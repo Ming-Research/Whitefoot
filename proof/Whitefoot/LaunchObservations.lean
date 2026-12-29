@@ -119,6 +119,26 @@ theorem membersFromSolo
         rw [value, read' _ o hit]
         simp [joinSides, even]
 
+/-- Build the launch reading from solo traces and the owning row,
+without requesting member observations for a point that is not running. -/
+theorem readingFromSolo {T K : Type} {prog : Prog T K} {layout : Realization T SourcePt}
+    {ms : Nat → Machine SourcePt} {n : Nat}
+    (owners : Owners (ms n) f)
+    (solo : ∀ st, RunningFrame c env (ms n) st.id st f → ∀ k j p q ask l r,
+      (siteReading c env history).Pair c.code.judges f.point k j p q ask l r →
+      ∀ left right, SoloAt c env (ms n) f k p left → SoloAt c env (ms n) f j q right →
+        Matches c (launchLedger c env (ms n) f history) f.act p q left right ∧
+        ∀ merged, pairMerged (reads c) ask.isSome p q = some merged →
+          ∃ fr sv, PairModel c.code.base.source (launchLedger c env (ms n) f history) f.act p q ask
+            left right (merged.ordered (decide (j < k))) fr sv)
+    (entries : ∀ st, RunningFrame c env (ms n) st.id st f → ∀ k j p q ask l r,
+      (siteReading c env history).Pair c.code.judges f.point k j p q ask l r →
+      rowSeparates c.code.base.source p q = true → AtRow c env prog layout ms n f p q) :
+    Reading c env prog layout ms n f history :=
+  ⟨owners, fun st run k j p q ask l r _ _ pair first second =>
+    membersFromSolo pair first second (solo st run k j p q ask l r pair), entries⟩
+
+#print axioms readingFromSolo
 #print axioms membersFromSolo
 
 end Kernel.LaunchFrame

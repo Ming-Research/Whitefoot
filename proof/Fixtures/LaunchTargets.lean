@@ -204,6 +204,19 @@ example {R : Reader} (w : Witness R) (src : SourceProgram) (start : EntryStart)
   ⟨LaunchTarget.witnessFacts w src start received env history places types views judges facts,
     LaunchTarget.witnessHeader w src start received env history m f loop r⟩
 
+/-- The launch prefix can satisfy NoneTaken. The solo observation
+starts at a machine which cannot satisfy that same condition. -/
+theorem soloTaken {c : Started SiteCode} {env : Env} {m start : Machine SourcePt}
+    {f : Frame SourcePt} {k : Nat} {y : StrandId}
+    (began : MemberStarts c env m f k y start) : ¬ NoneTaken start := by
+  obtain ⟨key, listed, _, taken, _⟩ := began.member
+  intro none
+  have no : key.taken = false := none (y, key) listed
+  rw [taken] at no
+  cases no
+
+#print axioms soloTaken
+
 /-- The lower member fixes the state order. A certified comparison
 cannot choose the reverse order, even if the state is absent. -/
 example {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledger}
