@@ -1734,6 +1734,7 @@ import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.SafetyProof.MemberOwnership
 import Whitefoot.SafetyProof.MemberEntry
 import Whitefoot.SafetyProof.LaunchBindings
 import Whitefoot.SafetyProof.LaunchPositions
