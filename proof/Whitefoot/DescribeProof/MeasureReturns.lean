@@ -11,6 +11,12 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b : Arrival
   {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {row : List RowEntry} {alive : String → Prop} {v u : SValuation}
 
+def TargetsBelow (row : List RowEntry) (st : State σ) (info : CallInfo σ) (v : SValuation)
+    (a : ArrivalAt σ) : Prop :=
+  ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
+    ∀ d h, st.formal? t.src.root = some d → a.capture d = some h →
+      ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
+
 /-- Only physical places under a parameter's row are compared. A parameter that is
 not followed needs nothing, nor one whose version the call did not change. -/
 structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State σ) (info : CallInfo σ)
@@ -24,9 +30,7 @@ structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
     ∀ w, contentValue (evalAll σ v st) old = some w → ∀ p, PathAt st info v a.store r p →
       ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
-  window : ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
-    ∀ d h, st.formal? t.src.root = some d → a.capture d = some h →
-      ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
+  window : TargetsBelow row st info v a
 
 theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
@@ -137,11 +141,19 @@ private theorem stored_fold {site : String} {c : TableCall} {S T : State σ} {r 
           rw [addNode_roots]
           exact root
 
+/-- Agreement needed at the physical operand of an operation. -/
+def MatchesWindows (row : List RowEntry) (s : Store)
+    (P : String → FormalReads → σ.Ty → Held → Option Owned → Prop) : Prop :=
+  ∀ r d ty h x, P r d ty h x → ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e h x
+
+variable {P Q : String → FormalReads → σ.Ty → Held → Option Owned → Prop}
+
 /-- Before a call, the version each table target reads agrees with the store
 at the window the target selects. -/
 theorem windows_before {op : String} (laws : StateLaws σ)
     (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
-    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
+    (before : AtFormals st v P) (agree : MatchesWindows row a.store P)
+    (below : TargetsBelow row st info v a)
     (table : σ.rowOp info.callee = some op) :
     ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
       (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt a.store p := by
@@ -154,7 +166,7 @@ theorem windows_before {op : String} (laws : StateLaws σ)
     have eq := Option.some.inj (first.symm.trans ver)
     subst old
     have held := captured laws cover formal ver (parameter_root rooted formal ver) cap
-    exact value.window (cuts.window op table t member d h formal held p q hit)
+    exact (below op table t member d h formal held p q hit).window (agree _ _ _ _ _ value)
   | none =>
     obtain ⟨z, placed, agreed⟩ := cover.2.2.2.1 (t.src.root, t.before) (mem_of_lookup _ ver)
     unfold RootAgreement at agreed
@@ -178,20 +190,21 @@ theorem windows_before {op : String} (laws : StateLaws σ)
       · cases hit
     · cases hit
 
-theorem call_valued_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
+theorem stored_formals (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (args : ReturnArgs σ st info v params) (returned : CallReturned σ st info v a b params result)
-    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
+    (before : AtFormals st v P) (agree : MatchesWindows row a.store P)
+    (below : TargetsBelow row st info v a)
+    (written : AtFormals (callWritten σ st info) u Q) (matchesAfter : MatchesWindows row b.store Q)
     (supply : u = v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
     (folded : Reached st u (rootContent st b) (PathAt st info u a.store)
       (PathAt st info u a.store) (callWritten σ st info)) :
-    AtFormals (callValued σ st info) u (ValueAt σ row alive b.store) := by
+    AtFormals (callValued σ st info) u Q := by
   have rooted := call_rooted formed
-  have written := call_written_bases laws wf formed cover returned before cuts supply folded
   cases table : σ.rowOp info.callee with
   | none => simpa only [callValued, table] using written
   | some op =>
-    have windows := windows_before laws rooted cover before cuts table
+    have windows := windows_before laws rooted cover before agree below table
     have inv := callValued_inv laws (wellFormed_iff.mp wf) (callFormed_of formed)
     have mid := folded.inv.wf.wellFormed
     have last := inv.wf.wellFormed
@@ -213,24 +226,37 @@ theorem call_valued_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     have original := cap
     rw [content_cases u wf mid sub (.inl held), supply, evalAll_supply v st _ newInputs_fresh] at original
     have physical := captured laws cover formal root (parameter_root rooted formal root) original
-    let P := fun name => ValueAt σ row alive b.store r d ty h (contentValue (evalAll σ u (callValued σ st info)) name)
-    have prior : P ver := by
-      unfold P
+    let Holds := fun name => Q r d ty h (contentValue (evalAll σ u (callValued σ st info)) name)
+    have prior : Holds ver := by
+      unfold Holds
       rw [contentValue_cases u mid last nodes (.inl (has_of_tyOf type))]
       exact value
     have step : ∀ k t, (k, t) ∈ (tableCall st info op).windows → r = t.src.root → ∀ prev name,
         (callValued σ st info).node? name = some ⟨name, .ver (.stored prev (tableCall st info op) k t), ty⟩ →
-        P prev → P name := by
+        Holds prev → Holds name := by
       intro k t member eq prev name node val
-      have same := ValueAt.stored laws wf formed args returned table windows member supply node val
-        (cuts.window op table t (windows_targets member) d h (by rw [← eq]; exact formal) physical)
-      change ValueAt σ row alive b.store r d ty h (contentValue (evalAll σ u (callValued σ st info)) name)
+      have same := stored_same laws wf formed args returned table windows member supply node fun p q chosen =>
+        (below op table t (windows_targets member) d h (by rw [← eq]; exact formal) physical p q chosen).window
+          (matchesAfter r d ty h _ val)
+      change Q r d ty h (contentValue (evalAll σ u (callValued σ st info)) name)
       rw [contentValue_eq, same, ← contentValue_eq]
       exact val
     obtain ⟨name, root', result'⟩ := stored_fold (site := info.site) (c := tableCall st info op) (S := callWritten σ st info) (tableCall st info op).windows
-      (fun _ hx => hx) (by simp only [callValued, table]) last P step found type prior
+      (fun _ hx => hx) (by simp only [callValued, table]) last Holds step found type prior
     have has := has_of_isVal (wf_known mid (r, d) (known_of_formal known)).2
     exact ⟨name, ty, h, root', (tyOf_cases mid last nodes (.inl (has_of_tyOf entry))).trans entry,
       (content_cases u mid last nodes (.inl has)).trans cap, result'⟩
+
+theorem call_valued_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
+    (args : ReturnArgs σ st info v params) (returned : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
+    (supply : u = v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+    (folded : Reached st u (rootContent st b) (PathAt st info u a.store)
+      (PathAt st info u a.store) (callWritten σ st info)) :
+    AtFormals (callValued σ st info) u (ValueAt σ row alive b.store) := by
+  have written := call_written_bases laws wf formed cover returned before cuts supply folded
+  exact stored_formals laws wf formed cover args returned before (fun _ _ _ _ _ x => x.agrees)
+    cuts.window written (fun _ _ _ _ _ x => x.agrees) supply folded
 
 end Kernel.StateProof

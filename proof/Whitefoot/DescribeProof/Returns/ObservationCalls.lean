@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.MeasureCallInputs
 import Whitefoot.DescribeProof.Returns.ObservationActs
 import Whitefoot.DescribeProof.ReferentVersions.Calls
 
@@ -64,5 +65,45 @@ theorem ObservationAgreement.returned {α : Type} {body : Body α} {id : ActId}
   have miss := apart _ _ path p other
   exact Bool.eq_false_iff.mpr fun hit => Bool.eq_false_iff.mp (Bool.or_eq_false_iff.mp miss).1
     (ov_covers_trans hit (placeOf_mono place path.place pre))
+
+open StateProof.Growing StateProof.Extend
+
+theorem observations_match {row : List RowEntry} :
+    MatchesWindows row a.store (Observations row a) := by
+  intro r d ty c x value e mem cat name
+  exact (value (tracked_row mem cat name) e (fun _ _ _ _ => mem) name).1
+
+/-- Use the valuation chosen by a previous continuation. The entry
+comparison is needed only at the selected table operands. -/
+theorem observations_from_call {α : Type} {body : Body α} {id : ActId}
+    {known : List (String × FormalReads)} {prior : SValuation → Prop}
+    (S : RowStart known body id st a) (laws : StateLaws σ) (selected : RowsSelected σ st body.row)
+    (formed : info.formedIn st = true)
+    (before : ∀ v, prior v → CoversUnder σ st a v → AtFormals st v (Observations body.row a))
+    (actual : ∀ v, prior v → CoversUnder σ st a v →
+      CallReturned σ st info v a b params result ∧ ReturnArgs σ st info v params ∧
+      TargetsBelow body.row st info v a) :
+    ∀ w, FromCall st info a b result.held prior w → CoversUnder σ (callContinuation σ st info) b w →
+      AtFormals (callContinuation σ st info) w (Observations body.row b) := by
+  rintro w ⟨⟨v, input, cover, keeps⟩, _, inputs⟩ raw
+  have wf := S.wf.wellFormed
+  obtain ⟨returned, args, below⟩ := actual v input cover
+  obtain ⟨u, _, keep, fresh, supply, folded, _⟩ :=
+    callWritesReached σ st info a b v params result laws wf formed cover returned
+  have initial := before v input cover
+  have written : AtFormals (callWritten σ st info) u (Observations body.row b) := by
+    apply initial.region_updates laws wf formed cover returned keep (by rw [supply]; rfl)
+      (by rw [supply]; rfl) fresh
+    intro r f ty c old new p formal cap _ _ _ _ capture value writes
+    rw [contentValue_eq] at value ⊢
+    exact ObservationAgreement.returned value S laws selected formed cover initial formal cap returned capture writes
+  have values := stored_formals laws wf formed cover args returned initial observations_match below
+    written observations_match supply folded
+  have same := call_keeps laws wf formed (raw.2.1.trans (returned.1.2.1.trans cover.2.1.symm))
+    (raw.1.trans (returned.1.2.2.1.trans cover.1.symm)) keeps inputs
+  rw [supply] at values
+  have inv := callValued_inv laws (wellFormed_iff.mp wf) (callFormed_of formed)
+  obtain ⟨quiet, final⟩ := callContinuation_quiet laws (wellFormed_iff.mp wf) formed
+  exact values.kept inv.wf.wellFormed final.wellFormed quiet.adds.nodes quiet.roots quiet.known same
 
 end Kernel.ReferentVersions
