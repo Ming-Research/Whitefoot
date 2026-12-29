@@ -61,8 +61,9 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       h.rows.texts h.rows.once reach (noMemberWaits choice h.contexts plain free reach s) stuck).1 owner
   | some o =>
     cases o with
-    | form => exact formStopsExcluded formedRowsEnd env h.rows.formed h.contexts.sites
-        h.contexts.permitted m s why reach stuck owner
+    | form =>
+      exact formStopsExcluded (b := R.started src start received) formedRowsEnd env
+        h.rows.formed h.contexts.sites h.contexts.permitted m s why reach stuck owner
     | typing => exact typingStopsExcluded typedRows h.rows.typed reads m s why reach stuck owner
     | unmodeled => exact h.rows.modeled m s why reach stuck owner
     | ownership => exact own m s why reach stuck owner
