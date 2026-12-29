@@ -27,7 +27,8 @@ structure Fork (c : C) (env : Env) (m p q : Machine P) (a b : StepSource) : Prop
 
 theorem silent_running (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m b = some q) (quiet : stepEvents m q = []) : q.ended = none := by
-  by_contra ended
+  apply Classical.byContradiction
+  intro ended
   obtain ⟨e, he, _⟩ := StepKeeps.endingEvent reach step (StepSquare.going step) ended
   simp [quiet] at he
 
@@ -119,7 +120,7 @@ theorem diamond (running : p.ended = none) :
     F.reach F.left F.right host (F.independent running)
   refine ⟨r, t, R, T, ?_, two.2.1, al⟩
   have h : EventsAlike (stepEvents p r) (stepEvents m q) := one.2.1
-  simpa [EventsAlike, F.silent] using h
+  simpa [F.silent] using h.1
 
 end Fork
 end Kernel.AccessComparison
