@@ -166,6 +166,13 @@ def markJoins (steps : List Turn) : List Bool :=
     unless checks == List.replicate 4 true do throw <| IO.userError s!"local sum layers {reprStr checks}"
     let c : Started SiteCode := ⟨mixed.code, {}, EntryStart.formed_empty⟩
     let some marks := traceOf c pick fuel (Machine.start c) | throw <| IO.userError "mark joins ran out of steps"
+    let some last := marks.getLast? | throw <| IO.userError "missing mixed launch"
+    let calls := last.post.members.filterMap fun (y, k) => do
+      guard (k.taken && isCall c.code last.post k == some true)
+      let (_, g) ← starts marks y k
+      let member := (c.code.launchView g.point).member k.index
+      return !member.mayWait && ({ member with mayWait := true } : Member SitePlace).barred c.code.judges
+    unless calls == [true, true] do throw <| IO.userError "mixed calls must exclude waiting"
     let joins := markJoins marks
     unless joins == [true, true] do throw <| IO.userError s!"inner mark joins {reprStr joins}"
 
@@ -245,5 +252,17 @@ def familyChecks : Bool :=
 
 #guard familyChecks
 #print axioms Kernel.CallProof.JoinedCopy.original
+
+/-- A reference to the starter's state is still not an opening by
+the child. Counting its parameter as a binder would change the answer. -/
+example (S : Store) (o : ObjId)
+    (starter : S.root? (.binding ([], 0) "state") = some (.ref ⟨.state o, []⟩))
+    (passed : S.root? (.binding ([0], 1) "arg") = some (.ref ⟨.state o, []⟩)) :
+    OpensState ["state"] S ([], 0) o ∧ ¬ OpensState [] S ([0], 1) o ∧
+    OpensState ["arg"] S ([0], 1) o :=
+  ⟨⟨"state", by simp, [], starter⟩, by simp [OpensState], ⟨"arg", by simp, [], passed⟩⟩
+
+#print axioms Kernel.CallProof.MemberEndpoint.copy_origin
+#print axioms Kernel.CallProof.MemberInputs.copy_step
 
 end MemberProbe.InheritedCopies

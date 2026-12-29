@@ -250,6 +250,21 @@ example : pairOk (fun _ _ => .unproved) (fun _ => none) increment increment = fa
 example : pairOk (fun _ _ => .unproved) enabled { increment with use := .write } increment = false := by decide
 example : pairOk (fun _ _ => .proved) enabled { increment with use := .write } increment = true := by decide
 
+private def oneCell : SiteView Nat := .loop { accesses := [increment] }
+
+-- Cell zero only excludes additional images while it is active.
+example : Physical.Ordinary oneCell 0 0 0 := fun _ _ _ _ _ => Nat.zero_le _
+example : ¬ Physical.Ordinary oneCell 1 0 0 :=
+  fun h => Nat.not_succ_le_self 0 (h increment (by simp [oneCell, SiteView.member]) rfl 0 rfl)
+
+-- The position word can be redirected even on an active entry.
+-- It must belong to the same selection as the value.
+example {D : PlaceReading Nat} {r : List (CellPlaces × Place)} {x w dest : Place}
+    (plain : ¬ CopyRoot x.root) (joint : D.found 0 0 x w)
+    (word : Physical.Image r True w dest) :
+    (Physical.reading oneCell 1 r D).found 0 0 x dest :=
+  ⟨x, w, joint, .plain plain, word⟩
+
 -- A hypothetical external write covered by this active entry cannot
 -- supply the witness required for the physical comparison.
 example {T : Type} [DecidableEq T] {J : Judges Nat} {r : LaunchReading SourcePt Nat T}

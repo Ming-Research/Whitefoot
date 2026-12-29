@@ -79,7 +79,8 @@ theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
     | some pair =>
       obtain ⟨cl, dest⟩ := pair
       rw [hit] at eq
-      exact ⟨q, cl, dest, plain, original, rfl, congrArg Place.root eq,
+      have sameRoot := congrArg Place.root eq
+      exact ⟨q, cl, dest, plain, original, hit, sameRoot,
         by rw [original]; exact stands_for_hit reach (List.mem_of_find?_eq_some look) hit⟩
   rcases fits with h | ⟨own, other⟩ | never
   · exact .inl (named h)
