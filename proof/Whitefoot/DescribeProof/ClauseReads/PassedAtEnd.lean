@@ -52,7 +52,7 @@ theorem entry_formed (reads : R.Reads src)
   rw [into_entry nodup mem] at here
   exact here
 
-private theorem found_at {α : Type} {f : α → String} : ∀ {l : List α} {n : Nat} {a : α}, (l.map f).Nodup →
+theorem found_at {α : Type} {f : α → String} : ∀ {l : List α} {n : Nat} {a : α}, (l.map f).Nodup →
     l[n]? = some a → l.findIdx? (fun x => f x == f a) = some n
   | [], _, _, _, h => by simp at h
   | b :: l, 0, a, _, h => by

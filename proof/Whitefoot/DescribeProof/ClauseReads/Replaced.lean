@@ -65,7 +65,7 @@ theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
     (param : d.b.params[j]? = some (x, t, .ref))
     (passed : (entryName x, v) ∈ bindings) (ht : v.targets = some ts)
     (compare : ∀ pre post ws dest args, d.node.evs = pre ++ .call d.fn args ws dest true :: post →
-      (∀ i a, args[i]? = some (.ref a) → ∃ r, r ∈ resolve (d.captures pre).input a) →
+      (∀ (i : Nat) (a : RPlace Ty), args[i]? = some (.ref a) → ∃ r, r ∈ resolve (d.captures pre).input a) →
       ReadApart d.context (d.captures pre).input d.b args 0 j) :
     ∀ f ∈ d.b.row, f.cat = .writes → ∀ u, (entryName f.path.param, u) ∈ bindings →
       ∀ c ∈ heldRowPlaces f.path (some u),
@@ -90,7 +90,7 @@ theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
   obtain ⟨facts, roots⟩ := d.comparisonAt cut
   have good := RowEdit.prefix_good (d := d.toRowRun) hp
   have shared := d.sharedAt sh.1 cut
-  have located : ∀ i a, eargs[i]? = some (.ref a) → ∃ r, r ∈ resolve (d.captures pre).input a := by
+  have located : ∀ (i : Nat) (a : RPlace Ty), eargs[i]? = some (.ref a) → ∃ r, r ∈ resolve (d.captures pre).input a := by
     intro i a actual
     obtain ⟨x, t, param⟩ : ∃ x t, d.b.params[i + 0]? = some (x, t, .ref) := by
       have typed := call.typed
@@ -190,7 +190,7 @@ theorem tail_read_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads 
         o.resolve { a with steps := a.steps ++ ss } = some l →
         ∃ l' ts, o.resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length)
     (written : callee.NamesNoSummary)
-    (located : ∀ i p, args[i]? = some (.ref p) → ∃ r, r ∈ resolve st p)
+    (located : ∀ (i : Nat) (p : RPlace T), args[i]? = some (.ref p) → ∃ r, r ∈ resolve st p)
     {rd : ContractRead} (hrd : rd ∈ callee.contractReads)
     {i : Nat} (idx : callee.params.findIdx? (·.name == rd.read.param) = some i) :
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st b args 0 i := by

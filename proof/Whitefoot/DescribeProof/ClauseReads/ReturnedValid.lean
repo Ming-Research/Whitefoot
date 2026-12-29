@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.Replaced
 import Whitefoot.DescribeProof.ClauseReads.Begins
 import Whitefoot.DescribeProof.ClauseReads.OwedReads
 import Whitefoot.DescribeProof.ClauseReads.ParameterNames
@@ -9,11 +10,12 @@ import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 An obligation of a function's end reads through a parameter only where the
 function's contract does, or an invariant its referent carries
 (`owed_read_named`). The activation that returned was begun by a call, by the
-start of the program or by a started call (`began`). A started call passes
-values alone. The other two bind each reference parameter twice, once under its
+start of the program, by a started call or by a transfer (`began`). A started
+call passes values alone. The others bind each reference parameter twice, once under its
 entry name, which the activation never binds again, and what the maker checked
 keeps every place the activation may write apart from what the reference needs:
-EFF-5's comparison at a call (`call_sides`), and what the implementation
+EFF-5 compares the arguments at ordinary calls and at transfers before
+scope exits (`call_sides`, `tail_read_apart`). The implementation
 establishes at the start (`DescribePremises.entryReads`). So chapter 7 gives
 that the reference is valid when the activation returned and that its place
 holds a value, as the activation began and at its return
@@ -133,8 +135,7 @@ private theorem returned_of (h : StaticPremises w permits src env start received
 where it returned, and its place holds a value in the store the read selects. -/
 theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
+    (ex : Execution (R.started src start received) env (m :: prior)) :
     ReturnedReferenceValid R src env start m prior := by
   intro s under n later k rs atEnd returns _ q sig into same o owed t ht x atEntry through param apart p held place
     value refers
@@ -177,7 +178,8 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
       (w.realized src env start received).AgreedRun k := fun k l sub =>
     (runsₙ.suffix ex' sub).owned
   have origin := began (R := w.realized src env start received) later n ex'
-    (fun k l sub => direct k l (sub.trans ((List.suffix_cons _ _).trans returns.before))) all live found (pre := []) frames
+    (fun _ _ sub => never_overlaps (runsₙ.toLandsAt.earlier ex' sub)) all live found (pre := []) frames
+  have origin := origin.resolve_right (fun wait => wait.2.1 pending)
   cases origin with
   | started begins owned =>
     refine ⟨_, entry_begins runsₙ.toLandsAt ex' returns.ready begins, fun root => ?_⟩
@@ -189,20 +191,78 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     rw [depth] at path
     have reach₀ := ownedₙ.earlier (.refl _) reach
     obtain ⟨b, body, _⟩ := reach₀.2.2.2.2.2
-    exact returned_of h.static code (CallWrites.start_begun reach₀ body).ready (CallWrites.start_checked reach₀ body) path.above ownedₙ
+    exact returned_of h.static code (CallWrites.start_begun reach₀ body).ready (CallWrites.start_checked reach₀ body) path ownedₙ
       running res act hf name entered owed ht through param apart
       (fun boundary of_name _ p _ _ rd hrd eq u ts given targets place chosen =>
         h.entryReads b body boundary of_name rd hrd u ts (by rw [eq]; exact given) targets place chosen)
       root refers
+  | @replaced n₁ earlier y g below sub cleared ready stack strand act depth path =>
+    subst s
+    rw [depth] at path
+    have atReady := runsₙ.suffix ex' sub
+    have ex₁ := execution_suffix _ n₁ earlier ex' sub
+    obtain ⟨begins, made, older, st, old, callers, before, events, args, rel, rest₁, fn, b, pos,
+      left, row, _, frames₁, body, point, begun, checked⟩ := clearing_checked atReady ex₁ cleared ready
+    have erest : rest₁ = below := (List.cons.inj (frames₁.symm.trans stack)).2
+    subst rest₁
+    have first : Begins (n :: later) y.id k.act n₁ earlier :=
+      ⟨begins.sub.trans sub, ⟨g, ready, act.symm⟩, by rw [act]; exact begins.first⟩
+    refine ⟨_, entry_begins runsₙ.toLandsAt ex' returns.ready first, fun root => ?_⟩
+    refine returned_of h.static code begun checked path ownedₙ running res act hf name entered owed ht through
+      param apart (fun boundary named i p hi mode' rd hrd eq u ts given targets c chosen => ?_) root refers
+    obtain ⟨e, inRow, cat, a₀, copied, hc⟩ := checked.writes c chosen
+    have madeAt := atReady.toLandsAt.earlier ex₁ left
+    let A := w.realized src env start received
+    obtain ⟨live₀, z, here, _, empty, run, _⟩ := row.ready
+    obtain rfl := Option.some.inj (row.found.symm.trans here)
+    have running₀ : RunningFrame A.code A.env made y.id st old :=
+      ⟨madeAt.reaches, live₀, row.found, empty, run, callers, row.frames⟩
+    have result : A.result made st old = .ok before events (.tail g.point args rel) := row.ran
+    obtain ⟨fn₀, j, b₀, node, a, out, at'⟩ := SharesKept.at_of madeAt.source running₀ result
+    let d := SharesKept.contextOf madeAt.source madeAt.owned.2 running₀ row.frames result at'
+    have enter : A.nodeOf g.point = some (fn₀, 0) := TailSteps.enters (d := d) rfl
+    have efn : fn₀ = fn := (Prod.mk.inj (Option.some.inj (enter.symm.trans point))).1
+    subst fn₀
+    have eb : b₀ = b := Option.some.inj (at'.body.symm.trans body)
+    subst b₀
+    letI := R.bodyTypes src
+    have va := h.ownership.views.agree
+    have caller : (R.bodies src)[fn]? = some b := body
+    obtain ⟨boundary', named', params, distinct⟩ := ViewsProof.body_view va caller
+    have ebound : boundary' = boundary := Option.some.inj (named'.symm.trans named)
+    subst boundary'
+    have byRef : b.params[i]? = some (p.name, p.type, .ref) := by
+      rw [params]
+      unfold Boundary.bodyParams
+      rw [List.getElem?_map, hi]
+      simp [mode']
+    refine CallWrites.tail_apart d rfl byRef given targets ?_ e inRow cat a₀ copied c hc
+    intro pre post ws dest actual splitAt located
+    have arg := ReleaseOwners.check_at (R := A) _ (ViewsProof.clauses va.program).arguments
+      at'.body at'.atNode at'.state splitAt
+    have atCall : Ev.call fn actual ws dest true ∈ node.evs := by
+      change node.evs = pre ++ Ev.call fn actual ws dest true :: post at splitAt
+      rw [splitAt]
+      simp
+    have idx := found_at (f := fun q : BoundaryParam R.BodyTy => q.name) distinct hi
+    have calls : boundaryOf (R.functions src) (w.views.name fn) = some boundary := named
+    obtain ⟨g₉, hg, beq⟩ := Option.map_eq_some_iff.1 calls
+    rw [(d.capturePositions pre).2.2.1] at located ⊢
+    exact ViewsProof.tail_read_apart va h.ownership.views.calls caller at'.atNode atCall arg calls
+      (fun _ _ _ _ view => by
+        obtain ⟨_, _, _, o_eq⟩ := ViewsProof.viewAt_some view
+        rw [o_eq]
+        exact h.paths.appended _ _)
+      (beq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1) located hrd (by rw [eq]; exact idx)
   | called begins from_ pending₀ mode₀ stack row act depth path =>
     refine ⟨_, entry_begins runsₙ.toLandsAt ex' returns.ready begins, fun root => ?_⟩
     rw [depth] at path
     obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, point, caller, atNode, last, called, _, body, _, of_name, params,
       compared⟩ := call_sides h.static from_.1 from_.2.2.2.2.2.1 (SharesKept.running_of from_ pending₀ mode₀ stack) stack row
     obtain ⟨pos, begun, checked, clear⟩ :=
-      CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above path.above))
+      CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above path))
         pending₀ mode₀ stack row point caller atNode last called body
-    refine returned_of h.static code begun.ready checked path.above ownedₙ running res act hf name entered owed ht through param apart
+    refine returned_of h.static code begun.ready checked path ownedₙ running res act hf name entered owed ht through param apart
       (fun boundary' of' i' p' hi mode' rd hrd eq u ts given targets => ?_) root refers
     obtain rfl := Option.some.inj (of_name.symm.trans of')
     obtain ⟨i, position, read⟩ := compared i' p' hi mode' rd hrd eq
@@ -218,8 +278,7 @@ end ClauseReads
 /-- **The references a function's postconditions read are valid** in the machine
 after its last row, that of the activation the program starts with too. -/
 theorem returnedReferencesValid : ReturnedReferencesValid := by
-  intro covered formed _ _ _ _ _ R w permits src env start received h free m prior so
+  intro _ formed _ _ _ _ _ R w permits src env start received h free m prior so
   exact ClauseReads.returned_valid (h.lands free so.execution) (formed R src h.accepts h.reads) so.execution
-    (ClauseReads.direct_before (h.lands free so.execution) covered so)
 
 end Kernel
