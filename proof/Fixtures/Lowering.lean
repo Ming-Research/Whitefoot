@@ -1,4 +1,5 @@
 import Lean
+import Whitefoot.Attempts
 import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Prelude.MapRows
@@ -921,14 +922,17 @@ that is not of its declared type's shape (`HostValuesFit`, a premise of the
 relation that reads the environment). -/
 def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
     (f : Frame Pt) (here : String) (res : RowResult Pt) : List Finding :=
+  -- attemptsAll visits the initial store and the continuation of each
+  -- completed access, including the terminal outside or finish.
+  let rootTy := stackRootTy L.prog { node := fun p => some p } st.frames
+  let origins := Row.attemptsAll st.reach (fun _ u _ =>
+    u.roots.all fun x => rootKeepsTypes cells (rootTy m.store) (rootTy u) m.store u x.1)
+    (L.rowAt f.point f.act) m.store []
+  let originFinding := if origins then [] else [("RowsKeepHandleTypes", here)]
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
   | some (c, st0, node), .ok store evs ctl =>
-    let rootTy := stackRootTy L.prog { node := fun p => some p } st.frames
     let typed := handleTypesKeptFrom (keyWidths (valOf vals f.act)) c L.prog (rowStoreBefore L m st f)
-        (RowEvent.accesses evs) ctl 0 0 st0 node.evs &&
-      (List.range ((RowEvent.accesses evs).length + 1)).all fun n =>
-        (rowStoreBefore L m st f n).all fun u =>
-          u.roots.all fun x => rootKeepsTypes cells (rootTy m.store) (rootTy u) m.store u x.1
+        (RowEvent.accesses evs) ctl 0 0 st0 node.evs
     let rels := (nodeReleases c st0 node.evs).1
     let kept := sameHandles (storeHandles m.store) (storeHandles store ++ ctl.carriedHandles)
     let tempsFit := rels.all fun (l, t) =>
@@ -963,14 +967,14 @@ def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals
           | _, _ => true
       | _ => true
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
-      (if typed then [] else [("RowsKeepHandleTypes", here)]) ++
+      (if typed then originFinding else [("RowsKeepHandleTypes", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
       (if copies then [] else [("ReturnedCopiesOwnNothing", here)]) ++
       (if resultWalked cells m f c.body.results ctl then [] else [("StartsWalkTheirType", here)]) ++
       (if (ctl.hostHandles env f.origin (m.counts f.origin) store).isEmpty then [] else
         [("HostValuesHoldNoHandle", here)]) ++
       (if controlValuesFit env c (valOf vals f.act) L.prog node store m f ctl then [] else [("HostValuesFit", here)])
-  | _, _ => []
+  | _, _ => originFinding
 
 /-- The frames of a strand, from `g` down, that do not agree with the
 analysis's state on entry to their node (`frameAgrees`, the roots' types read
