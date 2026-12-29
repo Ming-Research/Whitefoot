@@ -388,7 +388,7 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
     · obtain ⟨i, j, _, _, _, _, _, K⟩ := nodeRow_of (h.runsAt free (newest_reached so.execution))
         (h.rowsApart free so.inOrder) ready
       have noSite := h.base.supplied.1 f.point (by simp [supplied])
-      cases noSite.symm.trans (h.runs.1 f.point i j K.node)
+      cases noSite.symm.trans (h.runs.site f.point i j K.node)
   cases prior with
   | nil => exact absurd rfl more
   | cons made earlier =>

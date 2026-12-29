@@ -69,7 +69,7 @@ theorem passed_entry {m : Machine SourcePt} (h : RunsAt w permits src env start 
   have source : ∀ fn, (R.layout src).supplied pt ≠ some fn := by
     intro fn supplied
     have none := h.base.supplied.1 pt (by simp [supplied])
-    cases none.symm.trans (h.runs.1 pt i 0 node)
+    cases none.symm.trans (h.runs.site pt i 0 node)
   obtain ⟨g, mem, point, name⟩ : ∃ g ∈ (R.source src).fns, pt = entryOf g ∧ g.name = info.callee := by
     rcases at_ with own | ⟨offset, t, target, kind, _⟩
     · exact own

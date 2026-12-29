@@ -575,17 +575,30 @@ are CONST-2's (`ConstArgsUnwritten`). -/
 def constantsUnwritten (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
   programEvsAll tc pr bodies fun _ _ c st e => constantKeptAt c st e
 
-/-- The two views describe one execution: the point a frame runs at is one
-node in both, and both give the symbols captured there one value. The reading
-of a program (#762) owes the first two clauses, of the layout and the map it
-gives. The third is a condition on the choice of `Witness.ownVal` and
-`Witness.callVal`: #2088 owes one valuation that meets both
-chapters' statements. -/
-def RunsAgree {P : Type} (vm : ViewMap) (nodeOf : P → Option (Nat × Nat)) (r : Realization T P)
-    (val : Machine P → Frame P → Valuation) : Prop :=
-  (∀ pt fn j, nodeOf pt = some (fn, j) → r.site pt = some (vm.name fn, vm.node fn j)) ∧
-    (∀ pt name i, r.site pt = some (name, i) → ∃ fn j, nodeOf pt = some (fn, j)) ∧
-    ∀ m f, r.val m f = val m f
+/-- Each source node has the same site in both views. A supplied point
+instead names the linked function, and is its entry exactly where the
+layout puts that entry. The reading owes these correspondences and #2088
+owes one valuation meeting both chapters' statements. -/
+structure RunsAgree {P : Type} (vm : ViewMap) (nodeOf : NodeMap P T) (r : Realization T P)
+    (val : Machine P → Frame P → Valuation) : Prop where
+  site : ∀ pt fn j, nodeOf pt = some (fn, j) → r.site pt = some (vm.name fn, vm.node fn j)
+  placed : ∀ pt name i, r.site pt = some (name, i) → ∃ fn j, nodeOf pt = some (fn, j)
+  values : ∀ m f, r.val m f = val m f
+  supplied : ∀ pt a, nodeOf.supplied pt = some a →
+    nodeOf pt = none ∧ r.supplied pt = some (vm.name a.fn) ∧
+      (a.entry = true ↔ r.entry (vm.name a.fn) = some pt)
+  marked : ∀ pt name, r.supplied pt = some name → ∃ a, nodeOf.supplied pt = some a
+
+omit [DecidableEq T] in
+/-- A linked point cannot acquire a source site through the reverse map. -/
+theorem RunsAgree.no_site {P : Type} {vm : ViewMap} {nodeOf : NodeMap P T} {r : Realization T P}
+    {val : Machine P → Frame P → Valuation} (h : RunsAgree vm nodeOf r val)
+    {pt : P} {a : SuppliedPoint T} (atPoint : nodeOf.supplied pt = some a) : r.site pt = none := by
+  cases site : r.site pt with
+  | none => rfl
+  | some pair =>
+    obtain ⟨_, _, node⟩ := h.placed pt pair.1 pair.2 site
+    cases (h.supplied pt a atPoint).1.symm.trans node
 
 /-- What the store before a step owes to `apartGround` at two places a node's
 answers hold apart: wherever two entries of chapter 7's row cover them, one a

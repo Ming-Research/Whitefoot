@@ -216,7 +216,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     RunTo (R.started src start received) env ms p → NoneTaken (ms p) →
       letI := R.bodyTypes src
       CallsRunCovered (R.started src start received) env (R.functions src) (w.realization src) ms p
-  runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start
