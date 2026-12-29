@@ -259,7 +259,7 @@ theorem together {tc : TypeCells T} {s : Store} {act : ActId} {rt : Root → Opt
     {j : Nat} {picked : String → Option (Loc T)} {old : Valuation}
     {x y : Holder T} {l : Loc T} {held : Held} {ts : List Place}
     (hit : picked x.name = some l) (seen : s.root? (.binding act x.name) = some held)
-    (places : held.targets = some ts) (path : Resolved l)
+    (places : held.targets = some ts) (path : Joins.Resolved l)
     (holds : locHolds tc old s act l ts held.base = true)
     (typed : l.knownTyped tc old s rt act = true)
     (mem : l.atHeader j x.name ∈ y.targets) (keep : Retains j y x) :
