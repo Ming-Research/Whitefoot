@@ -122,4 +122,29 @@ theorem deliver {m n : Machine P} {sid : StrandId} {o : ObjId} {ob : Obj} {v : O
   · rw [Store.root?_setRoot_other _ _ (by simp), Store.root?_setRoot_self]
   · exact Store.root?_setRoot_self _ _ _
 
+/-- Pending work has priority over the continuation. Its private receiver
+starts empty and the same frame resumes with the transferred state. -/
+theorem pending {cells : TypeCells Ty} {ty : Ty} {m n : Machine P} {st : Strand P}
+    {f : Frame P} {fs : List (Frame P)} {o : ObjId} {v : Owned} {effects : List Effect}
+    (frames : st.frames = f :: fs) (queue : st.pending = [.endOfLife o (some (resultPlace f.act))])
+    (fit : receiverFit cells ty m st = true)
+    (value : m.store.get? ⟨.state o, []⟩ = some (.owned v))
+    (step : pendingStep m { st with steps := st.steps + 1, pending := [] }
+      (.endOfLife o (some (resultPlace f.act))) = .next n effects) :
+    m.store.get? (resultPlace f.act) = some (.owned (.agg false 0 .nil)) ∧
+    holdsFitExcept cells m.store ty ⟨.state o, []⟩ [] = true ∧
+    n.store.root? (.state o) = none ∧ n.store.get? (resultPlace f.act) = some (Held.owned v).received := by
+  simp only [receiverFit, frames, queue, Bool.and_eq_true, beq_iff_eq] at fit
+  obtain ⟨⟨⟨_, old⟩, object⟩, typed⟩ := fit
+  cases obj : m.obj? o with
+  | none => simp [obj] at object
+  | some ob =>
+    simp only [obj, Option.any, Bool.and_eq_true, beq_iff_eq] at object
+    simp only [pendingStep] at step
+    split at step
+    · rename_i next work done
+      cases step
+      exact ⟨old, typed, (deliver obj object.1.1 value done).2⟩
+    · cases step
+
 end Kernel.SuppliedWaiting

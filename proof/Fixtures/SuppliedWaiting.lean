@@ -77,7 +77,7 @@ private def proveWait (tc : TypeCells Ty) (s t : Store) (act upper : ActId) (des
     else none
   else none
 
-private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt) (out : Store)
+private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt) (out : Store) (tr : History)
     (f g : Frame SourcePt) : Bool := Id.run do
   let pos := if ref.isSome then [2] else [1]
   let name := hiddenName "result" pos
@@ -95,11 +95,11 @@ private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt)
       | Root.binding act x => if act == g.act then (b.decl? x).map Prod.fst else none
       | _ => none
     let wrong := out.setRoot (.binding f.act (entryName "window")) none
-    let agrees := fun store => frameAgrees tc (fun _ => 0) store m.trace rt b g.act [dest] [] a
+    let agrees := fun store trace => frameAgrees tc (fun _ => 0) store trace rt b g.act [dest] [] a
     return g.point.pos == pos && g.point.phase == 15 && f.dests == [dest] &&
       app.fn.boundary.row == [⟨.writes, "window", [.measure "len"], false⟩,
         ⟨.writes, "window", [.part .next], false⟩] &&
-      agrees m.store && agrees out &&
+      agrees m.store m.trace && agrees out tr &&
       pendingPosition tc m.store rt .unit dest && pendingPosition tc out rt .unit dest &&
       !pendingPosition tc out rt .unit (Place.binding g.act (binderName "w" [0])) &&
       (proveWait tc m.store out g.act f.act f.dests b ba a eq).isSome &&
@@ -112,10 +112,12 @@ private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt)
   | _ => return false
 
 private def returnedStore (p : Prog) (m : Machine SourcePt) (st : Strand SourcePt)
-    (f g : Frame SourcePt) (d : Place) :
+    (f g : Frame SourcePt) (d : Place) (es : List RowEvent) :
     Option { n : Machine SourcePt // n.store.get? (st.reached d) = some (.owned .unit) } :=
   if to : f.dests = [d] then
-    match step : applyControl p.env m st f [g] (.ret [.unit]) [] [] with
+    let acc := RowEvent.accesses es
+    match step : applyControl p.env m st f [g] (.ret [.unit]) acc
+        ((acc.filter Access.shared).map fun _ => Effect.shared) with
     | .next n _ => some ⟨n, (Kernel.SuppliedWaiting.returned to step).1⟩
     | _ => none
   else none
@@ -138,9 +140,9 @@ private def windowEdit (p : Prog) (holder : Option String) : Bool :=
           m.store.get? len == some (.owned (.int 64 false 0)) &&
           out.get? len == some (.owned (.int 64 false 1)) && out.get? slot == some (.owned (codeV 7)) &&
           kept (Place.binding f.act "window") && kept (Place.binding f.act (entryName "window")) &&
-          (holder.all fun x => kept (Place.binding g.act x)) && callerChecks p holder m out f g &&
+          (holder.all fun x => kept (Place.binding g.act x)) && callerChecks p holder m out (m.afterRow st.id out es).trace f g &&
           f.dests.any fun d =>
-            (returnedStore p (m.afterRow st.id out es) st f g d).any fun y =>
+            (returnedStore p (m.afterRow st.id out es) { st with steps := st.steps + 1 } f g d es).any fun y =>
               y.val.store.roots == n.store.roots && n.store.get? d == some (.owned .unit)
         | _ => false
     | _ => false
@@ -158,7 +160,9 @@ private def closeReceiver (p : Prog) : Option (Bool × Bool) := do
           m.store.get? ⟨.state o, []⟩ == some (.owned (codeV 5)) then
         let fits := fun (u : Machine SourcePt) => Kernel.SuppliedWaiting.receiverFit p.input.cells (.int 8 false) u st
         let wrong := m.store.setRoot (.state o) (some (.owned .unit))
-        some (fits m, fits { m with store := wrong })
+        let badReceiver := m.store.setRoot r.root none
+        let rejectsCount := (m.obj? o).any fun ob => !fits (m.setObj o { ob with handles := 1 })
+        some (fits m && !fits { m with store := badReceiver } && rejectsCount, fits { m with store := wrong })
       else none
     | _, _, _ => none
 
@@ -169,19 +173,46 @@ private def receiverAnswers := (forms.find? (·.what == "a started close")).bind
 
 /-- A successful trial supplies the same object and state lookups as
 the transition theorem, including the activation of the receiver. -/
-private def handBack (m : Machine SourcePt) (s : StrandId) (act : ActId) (o : ObjId) :
-    Option { n : Machine SourcePt // n.store.root? (.state o) = none ∧
-      n.store.get? (resultPlace act) = some (Held.owned (codeV 5)).received } :=
-  match obj : m.obj? o with
-  | none => none
-  | some ob =>
-    if kind : ob.kind = .shared then
-      if value : m.store.get? ⟨.state o, []⟩ = some (.owned (codeV 5)) then
-        match step : endOfLife m s o (some (resultPlace act)) with
-        | .ok (n, _) => some ⟨n, (Kernel.SuppliedWaiting.deliver obj kind value step).2⟩
-        | .error _ => none
+private def handBack (p : Prog) (m : Machine SourcePt) (st : Strand SourcePt) (o : ObjId) :
+    Option (Machine SourcePt) := do
+  match frames : st.frames with
+  | [f] =>
+    let r := resultPlace f.act
+    match queue : st.pending with
+    | [.endOfLife id (some dest)] =>
+      if same : (id, dest) = (o, r) then
+        have owed : st.pending = [.endOfLife o (some r)] := by
+          rw [queue, (Prod.mk.inj same).1, (Prod.mk.inj same).2]
+        if fit : Kernel.SuppliedWaiting.receiverFit p.input.cells (.int 8 false) m st then
+          if value : m.store.get? ⟨.state o, []⟩ = some (.owned (codeV 5)) then
+            match step : pendingStep m { st with steps := st.steps + 1, pending := [] } (.endOfLife o (some r)) with
+            | .next n _ =>
+              have moved := Kernel.SuppliedWaiting.pending frames owed fit value step
+              let checked : { u : Machine SourcePt // u.store.root? (.state o) = none ∧
+                  u.store.get? r = some (Held.owned (codeV 5)).received } := ⟨n, moved.2.2⟩
+              some checked.val
+            | _ => none
+          else none
+        else none
+      else none
+    | _ => none
+  | _ => none
+
+private def joinedStore (m : Machine SourcePt) (parent : Strand SourcePt) (i : StrandId)
+    (d : Place) (v : Held) : Option { n : Machine SourcePt // n.store.get? d = some v } :=
+  let before := m.emit parent.id [.join i]
+  match found : before.strand? i with
+  | some child =>
+    if to : child.resultTo = some d then
+      if got : child.result = some v then
+        if straight : d.redirectBy parent.reach.redirect = d then
+          match step : joinResults before parent.id parent.reach [i] with
+          | .ok n => some ⟨n, (Kernel.SuppliedWaiting.joined found to got straight step).1⟩
+          | _ => none
+        else none
       else none
     else none
+  | _ => none
 
 private def closeTrace (p : Prog) : Option Bool := do
   let l ← p.linked
@@ -209,13 +240,17 @@ private def closeTrace (p : Prog) : Option Bool := do
     (edge fun m x n y => atPoint x entry && x.pending.isEmpty && atPoint y f.point && pending y &&
       (m.obj? o).any (·.handles == 1) && Kernel.SuppliedWaiting.receiverFit p.input.cells (.int 8 false) n y) &&
     (edge fun m x n y => pending x && atPoint x f.point && atPoint y f.point && y.pending.isEmpty &&
-      (handBack m s f.act o).any fun w =>
-        w.val.store.roots == n.store.roots && n.store.get? receiver == some v &&
+      (handBack p m x o).any fun w =>
+        w.store.roots == n.store.roots && n.store.get? receiver == some v &&
         (n.obj? o).any (!·.live)) &&
     (edge fun m x _ y => atPoint x f.point && x.pending.isEmpty && m.store.get? receiver == some v &&
       y.completed && y.frames.isEmpty && y.result == some v && y.resultTo == some dest) &&
     edges.any fun (m, n) => (m.strand? s).any fun x =>
-      x.completed && x.result == some v && m.store.get? dest == none && n.store.get? dest == some v
+      x.completed && x.result == some v && m.store.get? dest == none && n.store.get? dest == some v &&
+      (m.strand? []).any fun parent =>
+        match parent.mode with
+        | .joining [i] [] _ => i == s && (joinedStore m parent i dest v).isSome
+        | _ => false
 
 #guard (forms.find? (·.what == "a started close")).bind closeTrace == some true
 

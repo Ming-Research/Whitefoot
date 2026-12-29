@@ -38,7 +38,7 @@ theorem linked {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Appl
   obtain ⟨a, b, orig, ha, hb, supply, rename⟩ := linkedDefinition built found
   cases Option.some.inj (ha.symm.trans index)
   cases Option.some.inj (hb.symm.trans spec)
-  refine ⟨i, inputs, b.fn, orig, a.id, rfl, op, ?_, found.trans (congrArg some rename)⟩
+  refine ⟨i, inputs, selected.fn, orig, app.id, rfl, op, ?_, found.trans (congrArg some rename)⟩
   unfold Prelude.supply at supply
   split at supply
   · have noWindow : windowRows.find? (fun r => r.op.spelling == "decision_cell_new") = none := by rfl
