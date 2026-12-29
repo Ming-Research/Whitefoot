@@ -91,8 +91,9 @@ theorem path_overlay (q : Path) {N R : PlaceSet} {o y z x : Owned}
           rw [(one' i listed).2 e] at hw
           cases hw)
         rw [ha, hb, hc]
-        exact path_overlay q (kids i w a hw ha) (kids' i w c hw hc) (takes.child hc hb)
-          (roomy.child hc hb) (by rw [← ha, ← hb]; exact same.part) sa sb
+        have atB := (at_part k u xs i).trans hb
+        exact path_overlay q (kids i w a hw ha) (kids' i w c hw hc) (takes.child hc atB)
+          (roomy.child hc atB) (by rw [← ha, ← hb]; exact same.part) sa sb
     refine ⟨Stands.join (p := [i]) (q := q) ?_ ?_, ?_⟩
     · intro r j s e
       exact (Reaches.one (hp := hp) (t := t) lz) r j ⟨s, by rw [e, List.append_assoc]; rfl⟩

@@ -74,7 +74,7 @@ theorem version_mix {S : State σ} (wf : S.WellFormed = true) (w : SValuation)
     by_cases has : ∃ x, w.own name = some (.owned x)
     · obtain ⟨x, hx⟩ := has
       rw [Writes.contentValue_eq, header_over wf w node whole prev typed hx, hx]
-      exact .inr (.inr ⟨o, x, _, rfl, rfl, rfl, FormsProof.headerOverlay_mix pj o x ty pats o (.left o x)⟩)
+      exact .inr (.inr ⟨o, x, _, rfl, rfl, rfl, headerOverlay_mix pj o x ty pats⟩)
     · exact .inl ((old (.inr (fun x hx => has ⟨x, hx⟩))).trans prev)
 
 /-- Before the summaries are added, the target's version is the
