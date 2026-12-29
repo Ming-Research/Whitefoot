@@ -266,5 +266,66 @@ theorem propagation_walk {R : Reader} {source : SourceProgram} {m : Machine Sour
   rw [shape, walk _ [], List.nil_append] at row
   exact settled_failure each named phase row
 
+open RootTypes in
+/-- Read the outcome at the type of the expression in this statement,
+using the operation declaration that typed its actual value. -/
+theorem propagation_outcome {bound : List (String × Owned)} (reads : StateReading src prm sp bound)
+    (hf : fn ∈ src.fns) {pos : SPos} (here : pos ∈ fnPositions fn) {s0 : Tree}
+    (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "let_stmt")
+    (passed : propagated? s0.stmt = some e) (decl : declaredCall? prm sp src fn.name e = some dc)
+    {r : Owned} (typed : σ.typed r dc.decl.resultTy = true) :
+    OutcomeRead σ prm src dc.decl.resultTy ((sp.declared fn.name).map (·.resultTy)) r := by
+  have listed : (pos, s0) ∈ statementsOf fn := List.mem_filterMap.2 ⟨pos, here, by rw [stands]; rfl⟩
+  refine reads.places.outcomes fn hf (pos, s0) listed e _ passed ?_ r typed
+  unfold propagated? at passed
+  obtain ⟨rhs, right, expr⟩ := Option.bind_eq_some_iff.1 passed
+  have root := root_of (stmt_derived reads hf stands)
+  have side : rhs.prod ∈ letRights := by rw [found_prod right]; decide
+  have prod := found_prod expr
+  have own := (right_own root kind (List.mem_of_find?_eq_some right) side).kid root
+    (List.mem_of_find?_eq_some expr) (by rw [prod]; decide)
+  have mem := own_expr reads hf here stands (by rw [kind]; decide) (by rw [kind]; decide) own prod
+  exact ListCalls.declared_expr_type reads hf mem prod decl
+
+/-- The current row's ret determines a failure even before the symbolic
+exit is selected. The outcome and the concrete decoder refer to the
+same value returned by the operation. -/
+theorem returned_failure {R : Reader} {source : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {sid : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
+    (pr : DescribePremises w permits source env start received) (covered : StepStaysCovered)
+    (formed : AcceptedCodeFormed) (ex : Execution (R.started source start received) env (m :: prior))
+    (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
+    (h : Here R source m prior sid f strand fn s0 st inputs)
+    (call : PassesCall (R.symbolic source) (SPt.of f.point))
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok store events (.ret rs))
+    (phase : f.point.phase = 0) (kind : s0.stmt.prod = "let_stmt")
+    (passed : propagated? s0.stmt = some e) (item : (rowExprs s0.stmt).head? = some e)
+    {scope : List (String × String)} {x : String} {next : Option Arrival}
+    (read : statementRead (R.params source) (R.source source) fn f.point = some (s0.stmt, scope, fuel))
+    (shape : Code.rowAt (R.code source) f.point f.act =
+      withExpr (R.params source) (R.source source) f.readAct scope fuel e
+        (settling (R.params source) (R.source source) fn f.point f.readAct s0.stmt x next)) :
+    leavesVia (R.params source) fn s0.stmt f.point
+      (takenAt (R.params source) (R.source source) fn.name fn.body s0.stmt f.point.pos f.point.phase) = none ∧
+    ∃ dc targs r failed,
+      declaredCall? (R.params source) (R.stateParams source) (R.source source) fn.name e = some dc ∧
+      dc.endsRow = false ∧ CalledInPlace R source m sid f dc.callee targs store events r ∧
+      OutcomeRead (R.setting source) (R.params source) (R.source source) dc.decl.resultTy
+        (((R.stateParams source).declared fn.name).map (·.resultTy)) r ∧
+      (R.params source).outcome (R.source source) r = .ok (false, failed) ∧ rs = [failed] := by
+  obtain ⟨_, _, _, _, dc, targs, u, own, r, read', item', decl, inside, op, typed⟩ :=
+    return_operation pr covered formed ex described walks h call row
+  cases read.symm.trans read'
+  cases item.symm.trans item'
+  obtain ⟨direct, failed, decoded, sameStore, sameEvents, result⟩ :=
+    propagation_walk pr.reads.places.releases h.named phase h.at_ row h.fn_ read item shape op
+  subst u own
+  exact ⟨direct, dc, targs, r, failed, decl, inside, op,
+    propagation_outcome pr.reads h.mem (h.listed pr.accepts pr.reads).2.2 h.stands kind passed decl typed,
+    decoded, result⟩
+
 end DescribeProof.InPlaceCalls
 end Kernel
