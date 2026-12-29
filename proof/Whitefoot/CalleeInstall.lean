@@ -35,7 +35,7 @@ theorem append_lookup {more : List (Strand SourcePt)} (same : n.strands = m.stra
   rfl
 
 theorem Aligned.install {more : List (Strand SourcePt)} (ok : Aligned c m) (look : m.strand? x.id = some x)
-    (free : Free m x) (live : x.completed = false) (wait : Waiting m x p)
+    (free : Free m x) (live : t.completed = false → x.completed = false) (wait : Waiting m x p)
     (same : n.strands = m.strands ++ more)
     (id : t.id = x.id) (member : t.member = x.member) (starter : t.starter = x.starter)
     (fits : Fits c p t)
@@ -47,8 +47,8 @@ theorem Aligned.install {more : List (Strand SourcePt)} (ok : Aligned c m) (look
   · rw [self, id, here] at found
     cases found
     refine ⟨p, ?_, fits⟩
-    intro mem _
-    obtain ⟨ne, par, h, rest, ids, cells, q, parent, data⟩ := wait (member ▸ mem) live
+    intro mem active
+    obtain ⟨ne, par, h, rest, ids, cells, q, parent, data⟩ := wait (member ▸ mem) (live active)
     rw [starter, id]
     exact ⟨ne, par, h, rest, ids, cells, q,
       (strand?_setStrand_other n (by rw [id]; exact ne)).trans (append_lookup same parent), data⟩
@@ -89,7 +89,7 @@ structure Moving (c : Started SiteCode) (m : Machine SourcePt) (x : Strand Sourc
 theorem Moving.set (mv : Moving c m x p) (same : n.strands = m.strands)
     (id : t.id = x.id) (member : t.member = x.member) (starter : t.starter = x.starter) (fits : Fits c p t) :
     Aligned c (n.setStrand t) :=
-  mv.ok.install (more := []) mv.look mv.free mv.live mv.wait (by simpa using same)
+  mv.ok.install (more := []) mv.look mv.free (fun _ => mv.live) mv.wait (by simpa using same)
     id member starter fits (by simp)
 
 theorem Stack.onward (stack : Stack c p (f :: fs)) {g : Frame SourcePt}

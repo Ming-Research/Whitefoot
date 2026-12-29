@@ -63,7 +63,7 @@ theorem Moving.control (mv : Moving c m x p) {ctl : Control SourcePt} {accs : Li
       obtain ⟨more, added, born⟩ := children x.id (u.counts f.origin).sites cells x.reach es entries pre 0
       have wide : (startMembers pre x.id f.origin (u.counts f.origin).sites cells x.reach 0 es).1.strands =
           m.strands ++ more := added.trans (congrArg (· ++ more) same)
-      refine mv.ok.install mv.look mv.free mv.live mv.wait wide rfl rfl rfl
+      refine mv.ok.install mv.look mv.free (fun _ => mv.live) mv.wait wide rfl rfl rfl
         ⟨mv.fits.1, frames.symm ▸ go hk.2 back⟩ ?_
       intro z hz ne
       obtain ⟨starter, joined, fit⟩ := born z hz
@@ -91,7 +91,7 @@ theorem Moving.control (mv : Moving c m x p) {ctl : Control SourcePt} {accs : Li
     cases h
     refine mv.set ?_ rfl rfl rfl ⟨?_, mode _⟩
     · exact (OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans same)
-    · exact (stack.onward rfl rfl hk.2 regular.2).top hk.1 regular.1 rfl
+    · exact (stack.onward (g := { f with point := resume }) rfl rfl hk.2 regular.2).top hk.1 regular.1 rfl
   | ret results =>
     cases fs <;> simp only [applyControl] at h
     all_goals repeat' split at h
@@ -117,9 +117,10 @@ theorem Moving.control (mv : Moving c m x p) {ctl : Control SourcePt} {accs : Li
     simp only [applyControl] at h
     cases h
     let child := f.origin ++ [(u.counts f.origin).started]
-    let z : Strand SourcePt := { id := child, frames := [{ point := entry, act := (child,0), origin := child }],
-      resultTo := dest, resultRelease := walk }
-    refine mv.ok.install (more := [z]) mv.look mv.free mv.live mv.wait ?_ rfl rfl rfl
+    let z : Strand SourcePt :=
+      { id := child, frames := [{ point := entry, act := (child,0), origin := child }],
+        resultTo := dest, resultRelease := walk }
+    refine mv.ok.install (more := [z]) mv.look mv.free (fun _ => mv.live) mv.wait ?_ rfl rfl rfl
       ⟨stack.onward rfl rfl hk.2 regular.2, mode _⟩ ?_
     · exact (Machine.emit_strands _ _ _).trans (congrArg (· ++ [z]) same)
     · intro v hv _

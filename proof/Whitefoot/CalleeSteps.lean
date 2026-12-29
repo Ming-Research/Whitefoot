@@ -1,0 +1,168 @@
+import Whitefoot.CalleeControl
+
+/-! # Frame alignment across machine steps, independently of the schedule -/
+
+namespace Kernel.CalleeRows
+
+open FrameStep StepWalk ReadyArrivalsProof DescribeProof.MemberStacks
+
+variable {c : Started SiteCode} {ty : SourceTyping} {env : Env} {m n : Machine SourcePt}
+  {x t : Strand SourcePt} {p : Option (Frame SourcePt)} {s : StrandId} {e : List Effect}
+
+private theorem Moving.resume (mv : Moving c m x p) {q : SourcePt}
+    (same : n.strands = m.strands) (back : Onward c x.frames q)
+    (id : t.id = x.id) (member : t.member = x.member) (starter : t.starter = x.starter)
+    (frames : t.frames = x.frames) (run : t.mode = .run) : Aligned c (n.setStrand (t.goto q)) := by
+  have mode : ∀ xs, t.mode.Onward (Onward c xs) := fun xs => by rw [run]; trivial
+  have stack := mv.fits.1
+  unfold Strand.goto
+  split
+  · rename_i f rest eq
+    have head := frames.symm.trans eq
+    rw [head] at stack
+    exact mv.set same id member starter ⟨stack.onward rfl rfl back.1 (back.2 _ _ head), mode _⟩
+  · exact mv.set same id member starter ⟨frames.symm ▸ stack, mode _⟩
+
+private theorem Moving.pending (mv : Moving c m x p) {a : Pending} {rest : List Pending}
+    (h : pendingStep m { x with steps := x.steps + 1, pending := rest } a = .next n e) :
+    Aligned c n := by
+  cases a <;> simp only [pendingStep] at h <;> split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact mv.set (release_strands (by assumption)) rfl rfl rfl mv.fits)
+    | (cases h; exact mv.set (endOfLife_strands (by assumption)) rfl rfl rfl mv.fits)
+    | (cases h; exact mv.set (Machine.emit_strands _ _ _) rfl rfl rfl mv.fits)
+
+theorem Aligned.strand (ok : Aligned c m) (i : Inputs c ty)
+    (h : stepStrand c env m s = .next n e) : Aligned c n := by
+  obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
+  obtain ⟨parent, wait, fit⟩ := ok s st hs
+  have move : Free m st → Moving c m st parent :=
+    fun free => ⟨ok, by rw [found_id hs]; exact hs, free, active, wait, fit⟩
+  have onward := fit.2
+  simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
+  split at h
+  · rename_i a rest owes
+    have owes : st.pending = a :: rest := owes
+    exact (move (by intro empty; rw [empty] at owes; cases owes)).pending h
+  · rename_i owes
+    split at h
+    · rename_i mode
+      have run : st.mode = .run := mode
+      simp only [rowStep] at h
+      split at h
+      · cases h
+      · rename_i f callers eq
+        have frames : st.frames = f :: callers := eq
+        have stack := fit.1.chain
+        rw [frames] at stack
+        split at h
+        · cases h
+        · rename_i row
+          obtain ⟨settled, roles⟩ := i.rows (f := f) stack.1 row
+          refine (move (free_run m run)).control ?_ run owes frames h settled roles
+          rw [Machine.noteClaims_strands, Machine.emit_strands]
+    · rename_i ids cells next eq
+      have mode : st.mode = .joining ids cells next := eq
+      rw [mode] at onward
+      split at h
+      · cases h
+      · rename_i ready
+        have mv := move (by
+          intro _ _ _ _ joins
+          rw [mode] at joins
+          cases joins
+          exact ready)
+        split at h
+        · rename_i reduced
+          split at h
+          · rename_i joined
+            cases h
+            refine mv.resume ?_ onward rfl rfl rfl rfl rfl
+            exact (Machine.emit_strands _ _ _).trans ((OwnStep.joinResults_strands _ joined).trans
+              ((OwnStep.reduceCells_strands _ reduced).trans (Machine.emit_strands _ _ _)))
+          · cases h
+        · cases h
+    · rename_i k dest writes next made eq
+      have mode : st.mode = .host k dest writes next made := eq
+      rw [mode] at onward
+      have mv := move (by intro _ _ _ _ joins; rw [mode] at joins; cases joins)
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h
+           exact mv.resume ((lifecycleWrite_strands (by assumption)).trans (Machine.emit_strands _ _ _))
+             onward rfl rfl rfl rfl rfl)
+    · rename_i o hd seen next eq
+      have mode : st.mode = .atomic o hd seen next := eq
+      rw [mode] at onward
+      have mv := move (by intro _ _ _ _ joins; rw [mode] at joins; cases joins)
+      simp only [atomicStep] at h
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h; exact mv.set (Machine.emit_strands _ _ _) rfl rfl rfl ⟨fit.1, onward⟩)
+        | (cases h; exact mv.resume (Machine.emit_strands _ _ _) onward rfl rfl rfl rfl rfl)
+        | (cases h; exact mv.set rfl rfl rfl rfl ⟨fit.1, onward⟩)
+
+private theorem Aligned.produced (ok : Aligned c m) (h : produceStep env m s = some n) :
+    Aligned c n := by
+  unfold produceStep at h
+  split at h
+  · cases h
+  · rename_i st hs
+    obtain ⟨parent, wait, fit⟩ := ok s st hs
+    split at h
+    · rename_i k dest writes next eq
+      have mode := fit.2
+      rw [eq] at mode
+      have free : Free m st := by intro _ _ _ _ joins; rw [eq] at joins; cases joins
+      split at h
+      · dsimp only at h
+        split at h
+        · rename_i made
+          cases h
+          obtain ⟨u, wrote, rfl⟩ := produce_writes made
+          refine Aligned.keep (m := (u.markHost m.trace.size).setStrand
+            { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) }) ?_ rfl
+          refine ok.install (more := []) (by rw [found_id hs]; exact hs) free id wait ?_
+            rfl rfl rfl ⟨fit.1, mode⟩ (by simp)
+          rw [List.append_nil]
+          exact (writePairs_strands wrote).trans (Machine.emit_strands _ _ _)
+        · cases h
+      · cases h
+    · cases h
+
+theorem Aligned.step (ok : Aligned c m) (i : Inputs c ty) {src : StepSource}
+    (step : stepAt c env m src = some n) : Aligned c n := by
+  cases src with
+  | terminate =>
+    simp only [stepAt, terminateStep] at step
+    repeat' split at step
+    all_goals first
+      | (cases step; done)
+      | (cases step; exact ok.keep rfl)
+  | host s =>
+    simp only [stepAt] at step
+    split at step
+    · exact ok.produced step
+    · cases step
+  | strand s =>
+    have step : stepBy c env m s = some n := step
+    obtain ⟨n', e, next⟩ := stepBy_next step
+    simp only [stepBy, next] at step
+    split at step
+    · cases step
+      exact (ok.strand i next).keep rfl
+    · cases step
+
+theorem Inputs.start (i : Inputs c ty) : Aligned c (Machine.start c) := by
+  have settle := SourceJoins.siteCode_rowsSettle (c := c) i.accepts i.formed
+    (sitesFollow_of_formed i.formed) i.texts i.once
+  intro s st hs
+  have mem : st ∈ (Machine.start c : Machine SourcePt).strands := List.mem_of_find?_eq_some hs
+  obtain rfl := List.mem_singleton.mp mem
+  exact ⟨none, fun impossible => by cases impossible, Stack.single settle.entry
+    (memberOf_plain c.code.entry_caller), True.intro⟩
+
+end Kernel.CalleeRows
