@@ -1,7 +1,7 @@
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
-import Whitefoot.SafetyProof.SelectedPrefix
+import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
@@ -20,6 +20,27 @@ example {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
     (edges : ∀ i, i < n → R.Carries (ms i) (sources i) (ms (i + 1))) :
     R.ArrivedOn ms sources n :=
   ⟨⟨run.1, taken⟩, checks, constants, rows, edges⟩
+
+section
+open StrandCount
+
+variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+  {ms : Nat → Machine P} {sources : Nat → StepSource} {n : Nat}
+
+/-- Normal termination must identify the actual last row, including its source. -/
+example (count : Count R (fun _ => 0) (ms n))
+    (done : (ms n).ended.isSome = true) (y : Strand P) (hy : y ∈ (ms n).strands) (root : y.id = []) :
+    ∃ f, y.frames = [f] ∧ ∃ j s st evs r, n = j + 1 ∧ sources j = .strand s ∧
+      R.RealizesAt (ms j) ∧ R.SourceFacts (ms j) ∧ RunningFrame R.code R.env (ms j) s st f ∧
+      R.result (ms j) st f = .ok (ms n).store evs (.ret r) := by
+  exact (count.final done y hy root).2.2.2.2
+
+/-- The queue must respond to release evidence at the selected turns. -/
+example {enabled : Prop} (count : Count R (fun _ => 0) (ms n))
+    (y : Strand P) (hy : y ∈ (ms n).strands) : Ready enabled y.id (ms n).store y.pending :=
+  (count.queue y hy).ready
+
+end
 
 open Probe
 
