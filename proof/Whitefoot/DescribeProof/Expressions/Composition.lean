@@ -12,9 +12,10 @@ tracks the keys of each projection.
 
 namespace Kernel.DescribeProof
 
-/-- Compose the five walks given the place step (#2200), formation of
-references (#2226) and of the length of selected entries (#2259), exchanges
-(#2224) and the targets of the direct borrows passed to a host (#2231). -/
+/-- Compose the five walks given the place step, the formation of references
+and that of the length of selected entries, which #2259 closes, exchanges
+(#2224) and the targets of the direct borrows passed to a host (#2231). #2259
+starts from #2200's conditional place step and from `references_form_of`. -/
 theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (borrows : HostArgumentBorrowsPresent) (exchange : EveryDescribed RowExchanges) : ExpressionsTakeActs := by
   intro covered formed typed ways selects refs known led keys writes others R w permits src env start received h free m prior so

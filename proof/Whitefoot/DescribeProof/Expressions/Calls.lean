@@ -90,10 +90,11 @@ theorem calls_take (borrows : HostArgumentBorrowsPresent) (H : Known w permits s
 
 end CallTaken
 
-/-- The call clause under the premises of expression evaluation. #2200
-supplies the place step for the induction on the argument expressions, #2226
-the formation of references, #2259 that of the length of selected entries and
-#2231 the targets of the direct borrows passed to a host. -/
+/-- The call clause under the premises of expression evaluation. #2259 closes
+the place step for the induction on the argument expressions (from #2200's
+conditional step), the formation of references (from `references_form_of`) and
+that of the length of selected entries. #2231 gives the targets of the direct
+borrows passed to a host. -/
 theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (borrows : HostArgumentBorrowsPresent)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
@@ -102,8 +103,8 @@ theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (entr
     (writes : EveryDescribed WritesTake) (others : OthersAndAtomic) : EveryDescribed CallsTake := by
   intro R w permits src env start received h free m prior so
   exact CallTaken.calls_take (w := w) (permits := permits) (received := received) borrows
-    (CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known led keys writes
-      others h free so)
+    (CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known led keys writes others
+      h free so)
 
 #print axioms callsTake_of_places
 
