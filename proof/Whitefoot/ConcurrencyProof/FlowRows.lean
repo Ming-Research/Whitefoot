@@ -551,7 +551,7 @@ theorem stmtRow_flows (texts : ReaderTexts prm src) (C : Stands c src pt pi t)
   have eight : pt.phase ≠ 8 := fun h => ends (.inr h)
   have past : (pt.pos, 3) ∈ c.flowEdges (pt.pos, k) := to_other C.at'
   have next_ := C.next
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun big => ?_) (fun small => ?_)
   · refine of_edge rfl past fun a eq => ?_
     rw [next_] at eq
