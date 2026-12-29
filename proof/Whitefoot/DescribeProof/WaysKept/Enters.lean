@@ -412,8 +412,8 @@ theorem ready_body (h : DescribePremises w permits src env start received)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     ∃ k n b node, w.nodeOf.node f.point = some (k, n) ∧ (R.bodies src)[k]? = some b ∧ b.nodes[n]? = some node := by
   obtain ⟨live, st, found, _, owes, mode, callers, frames⟩ := ready
-  obtain ⟨k, n, point, real⟩ := realizes_at (codeRealizes h.accepts h.ownership free)
-    (show RunningFrame (R.started src start received) env m s st f from
+  obtain ⟨k, n, point, real⟩ := realizes_at (h.runsAt free reach).source.1
+    (Realized.run_running.mpr <| show RunningFrame (R.started src start received) env m s st f from
       ⟨reach, live, found, owes, mode, callers, frames⟩)
   unfold stepRealizes at real
   cases at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) k n with
@@ -507,9 +507,9 @@ theorem row_gave (h : DescribePremises w permits src env start received)
         exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
       have res : (w.realized src env start received).result made st g =
           .ok store events (.call entry args dests resume) := row.ran
-      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 (Realized.run_running.mpr run) res
       obtain ⟨_, fa, cb, _, _, enter, callee, _, distinct, _, refs⟩ :=
-        rowCallArguments (SharesKept.contextOf owned.1 owned.2 run row.frames res at') rfl
+        rowCallArguments (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := enter
       have callee : (R.bodies src)[fa]? = some cb := callee
       have point : w.nodeOf.node entry = some (k, n) := point
@@ -536,9 +536,9 @@ theorem row_gave (h : DescribePremises w permits src env start received)
         exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
       have res : (w.realized src env start received).result made st g =
           .ok store events (.start entry args dest next walk) := row.ran
-      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 (Realized.run_running.mpr run) res
       obtain ⟨fa, cb, given⟩ := RowControl.start_args
-        (SharesKept.contextOf owned.1 owned.2 run row.frames res at') rfl
+        (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := given.point
       have callee : (R.bodies src)[fa]? = some cb := given.body
       have point : w.nodeOf.node entry = some (k, n) := point

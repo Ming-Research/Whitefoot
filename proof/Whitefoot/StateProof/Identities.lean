@@ -232,12 +232,23 @@ theorem headIdentitiesReadAlike : HeadIdentitiesReadAlike := by
 
 /-! ## The target a head's summary selects -/
 
-theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : ArrivalAt σ}
+theorem selected_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : ArrivalAt σ}
     (hs : SummaryHolds σ st h w a) {r : String} {ls : List HeaderLoc} (hp : (r, ls) ∈ h.summaries) {p : Place}
     (hpl : a.place r = some p) (hlive : σ.refValid a.history p.root = true) :
     ∃ x t ty, a.store.get? p = some x ∧
       t ∈ (headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r) ∧
-      targetAt σ (headerSummaries st h) w a.store t x ty = true := by
+      targetAt σ (headerSummaries st h) w a.store t x ty = true ∧
+      ((headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r)).filter
+        (RefTarget.selected w (evalAll σ w (headerSummaries st h))) = [t] ∧
+      (∃ key, t.choice = some key ∧ contentIn (evalAll σ w (headerSummaries st h)) key = some x) ∧
+      (t.path.subscripts.all fun y =>
+        match contentIn (evalAll σ w (headerSummaries st h)) y with
+        | some (.owned (.int 64 false z)) => typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false)
+        | _ => false) = true ∧
+      ∃ refTy, (headerSummaries st h).tyOf (h.summaryName r) = some refTy ∧ σ.referent refTy = some ty ∧
+        (t.capture = .plain → sameHeld (some x)
+          (nodeContent σ w (evalAll σ w (headerSummaries st h)) (headerSummaries st h).tyOf
+            ⟨h.summaryName r, .val (.ref [t]), refTy⟩) = true) := by
   unfold SummaryHolds summaryAgreement at hs
   have h1 := List.all_eq_true.1 hs (r, ls) hp
   dsimp only [Id.run, pure, bind] at h1
@@ -258,7 +269,7 @@ theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : Ar
       t ∈ (headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r) :=
     fun t ht => (List.mem_filter.1 ht).1
   generalize ((headerSummaries st h).targetsOf (headerSummaries st h).nodes.length
-      (h.summaryName r)).filter (RefTarget.selected w (evalAll σ w (headerSummaries st h))) = sel at h1 hmem
+      (h.summaryName r)).filter (RefTarget.selected w (evalAll σ w (headerSummaries st h))) = sel at h1 hmem ⊢
   rcases sel with _ | ⟨t, _ | ⟨t', rest⟩⟩
   · simp [hpl, hst, hty, hrf, hsame, hlive] at h1
   · cases hch : t.choice with
@@ -271,14 +282,35 @@ theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : Ar
     | false => simp [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx] at h1
     | true =>
     obtain rfl := Held.same_eq hsx
-    refine ⟨saved, t, ty, rfl, hmem t List.mem_cons_self, ?_⟩
-    cases hat : targetAt σ (headerSummaries st h) w a.store t saved ty with
-    | true => rfl
-    | false =>
-      simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx, hat, Bool.not_true, Bool.not_false,
-        Bool.false_eq_true, ite_false, ite_true] at h1
-      split at h1 <;> cases h1
+    refine ⟨saved, t, ty, rfl, hmem t List.mem_cons_self, ?_, rfl, ⟨key, hch, hsv⟩, ?_,
+      refTy, rfl, hrf, ?_⟩ <;>
+      simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx, Bool.not_true,
+        Bool.false_eq_true, ite_false] at h1
+    · split at h1
+      · contradiction
+      · split at h1
+        · contradiction
+        · next ok => simpa only [Bool.not_eq_true, Bool.not_eq_false'] using! ok
+    · split at h1
+      · contradiction
+      · next ok => simpa only [Bool.not_eq_true, Bool.not_eq_false'] using! ok
+    · intro plain
+      simp only [plain, bne_self_eq_false, Bool.false_eq_true, ite_false] at h1
+      split at h1
+      · contradiction
+      · split at h1
+        · contradiction
+        · exact h1
   · simp [hpl, hst, hty, hrf, hsame, hlive] at h1
+
+theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : ArrivalAt σ}
+    (hs : SummaryHolds σ st h w a) {r : String} {ls : List HeaderLoc} (hp : (r, ls) ∈ h.summaries) {p : Place}
+    (hpl : a.place r = some p) (hlive : σ.refValid a.history p.root = true) :
+    ∃ x t ty, a.store.get? p = some x ∧
+      t ∈ (headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r) ∧
+      targetAt σ (headerSummaries st h) w a.store t x ty = true := by
+  obtain ⟨x, t, ty, hx, ht, hat, _⟩ := selected_target hs hp hpl hlive
+  exact ⟨x, t, ty, hx, ht, hat⟩
 
 /-- The location that describes the selected target holds what the variable
 holds. -/

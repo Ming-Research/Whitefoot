@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.DirectRuns
 import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.OwnProofs.PassedFits
@@ -74,11 +75,11 @@ theorem passes_of_kept {e : Event} {q : Place}
 /-- History alone suffices for occupancy, even for a place below a
 passed argument whose type the caller's analysis no longer records.
 The edits and their covering row places come from the same execution. -/
-theorem kept_present {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
+theorem kept_present {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
     {args : List (String × Held)} {evs : List RowEvent} {out : List Owned}
     (h : CallWrites.Begun w m₁ before args)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.run.Reached n)
+    (run : R.run.Running n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root)
     (present : m₁.store.holds q = true)
     (passes : ∀ e ∈ stepEvents m₁ (n.afterRow w.call.strand store evs), CallWrites.Passes e q) :
@@ -87,9 +88,9 @@ theorem kept_present {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : F
     ∀ p, Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs)) p → p.root = q.root →
       ∃ c, w.chosen c ∧ c.covers p = true := by
   have stands := h.standing present
-  have inv₁ := inv_reaches h.reached.2.2.1 (inv_start R.code)
-  have invₙ := inv_reaches reach.2.2.1 (inv_start R.code)
-  have way : StepHeads.Path m₁ n := StepHeads.reaches_path (CallScope.reaches_of_above path.above) inv₁
+  have inv₁ := h.reached.2.2.1.inv
+  have invₙ := reach.2.2.1.inv
+  have way : StepHeads.Path m₁ n := StepHeads.reaches_path path.reaches inv₁
   have last : StepHeads.Path n (n.afterRow w.call.strand store evs) := (StepHeads.Path.refl n).row invₙ invₙ res w.call.strand
   have all := way.trans inv₁ last
   have parts := way.events last
@@ -104,11 +105,11 @@ theorem kept_present {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : F
     refine passes ⟨w.call.strand, ev.toEvKind, n.originOf w.call.strand, false⟩ ?_ a (same.symm.trans kind)
     rw [parts, events]
     exact List.mem_append_right _ (List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨ev, mem, rfl⟩, rfl⟩)
-  obtain ⟨atEnd, new, grows, spares⟩ := h.under.through h.reached path reach run res
+  obtain ⟨atEnd, new, grows, spares⟩ := h.under.through h.reached (path.onRun R) reach run res
   have events : stepEvents m₁ (n.afterRow w.call.strand store evs) = new :=
     StepCounts.stepEvents_append (by rw [grows]; simp)
-  obtain ⟨later, _, stay⟩ := h.under.moves_passing h.reached.2.2.1 path reach (fun _ => run.2.1) older stands
-  have holds := (atEnd.last_passing reach (allAgree_of_agreeing returnAgrees R n reach) run res ours older).2 q rfl rows
+  obtain ⟨later, _, stay⟩ := h.under.moves_passing h.reached.2.2.1 (path.onRun R) reach (fun _ => run.2.1) older stands
+  have holds := (atEnd.last_passing reach (allAgree_of_agreeing returnAgrees R.run n reach) run res ours older).2 q rfl rows
     (stay q rfl (fun e he => passes e (by rw [parts]; exact List.mem_append_left _ he)) (.inl present))
   -- The root changes by the writes of the events, each at a place the call may write.
   have edits := all.edits q.root fun act name eq => ⟨stands act name eq, by
@@ -129,11 +130,11 @@ theorem kept_present {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : F
 /-- **A place in a root there before a call, which each event of the call
 passes, holds a value of its type when the callee's last row has run**, as it
 did when the call was made. -/
-theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
+theorem kept_fits {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
     {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {out : List Owned}
     (h : CallWrites.Begun w m₁ before args) (checked : Checked w before args rt)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.run.Reached n)
+    (run : R.run.Running n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root) {T : Ty}
     (fit : holdsFitExcept R.tc before T q [] = true)
     (kind : typedAt R.tc before rt T q = true ∨ wordTyped R.tc before rt T q = true)
@@ -146,7 +147,7 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
     fun e he => passes_of_kept (spared_since valid bound old mem e he)
   by_cases constant : ∃ c, q.root = .constant c
   · obtain ⟨c, eq⟩ := constant
-    exact FitEdit.fit_of_same (get?_of_root (by rw [eq]; exact h.consts path.above res c)) fit
+    exact FitEdit.fit_of_same (get?_of_root (by rw [eq]; exact h.consts reach res c)) fit
   have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
   obtain ⟨value, there⟩ := EntriesTyped.occupied fit
   have same := h.unmoved older
@@ -156,7 +157,7 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
     rfl
   obtain ⟨holds, wrote, under⟩ := kept_present h path reach run res ours older present passes
   have whole := (Edits.same .refl same).trans wrote
-  have holes := h.holes checked path reach run res ours q.root
+  have holes := h.holes checked (path.onRun R) reach run res ours q.root
   have holes' : Holes R.tc rt (Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs))) q.root
       (CallWrites.written m₁.store w.body w.call.act q.root) before store := by
     refine ⟨holes.root, fun p wrote root => ?_, fun a ha p wrote x above lt over => ?_, holes.typed⟩
@@ -174,7 +175,7 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
 
 /-- The machine binds both a parameter and the copy that the row reads.
 Either name of a reference leads to that same pair of bindings. -/
-theorem passed_reference {w : Ongoing R} {m₁ : Machine P} {before : Store}
+theorem passed_reference {w : Ongoing R.run} {m₁ : Machine P} {before : Store}
     {args : List (String × Held)} {rt : Root → Option Ty}
     (h : CallWrites.Begun w m₁ before args) (checked : Checked w before args rt)
     {name : String} {v : Held} {ts : List Place} (given : (name, v) ∈ args) (ht : v.targets = some ts) :
@@ -199,11 +200,11 @@ theorem passed_reference {w : Ongoing R} {m₁ : Machine P} {before : Store}
 /-- Below a passed target the path is nonempty, so an occupied place
 holds an owned value. At the target itself the argument's type gives
 this, even when the target is a whole root. -/
-theorem occupied_under {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
+theorem occupied_under {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
     {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {out : List Owned}
     (h : CallWrites.Begun w m₁ before args) (checked : Checked w before args rt)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.run.Reached n)
+    (run : R.run.Running n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {name : String} {v : Held} {us : List Place}
     (given : (name, v) ∈ args) (ht : v.targets = some us) {p q : Place} (target : p ∈ us)
     (over : p.covers q = true) (present : before.holds q = true)

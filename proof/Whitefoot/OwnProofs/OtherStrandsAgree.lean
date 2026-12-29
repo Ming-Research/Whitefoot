@@ -24,7 +24,7 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
   have kept : m'.strand? t = some other := by
     apply Classical.byContradiction
     intro changed
-    have absent := ((frameRecords C P R.code R.env m m' (.strand s) reach.2.2.1 step).1 t ne
+    have absent := ((reach.2.2.1.records (src := .strand s) step).1 t ne
       (by rw [hother]; exact changed)).1
     rw [hother] at absent
     cases absent
@@ -41,8 +41,8 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
         exact ExitOthers.rangesWellFormed_of_frameAgrees agrees
       obtain ⟨new, after, apart⟩ := quiet.events
       rw [← frames]
-      exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach hfrom.carries live step hother kept rfl
-        (OtherStrands.same_of_quiet (src := .strand s) reach.2.2.1 step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
+      exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach hfrom.carries live hfrom.goes hother kept rfl
+        (reach.2.2.1.same_of_quiet (src := .strand s) step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
         ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
   · exact (owedStepAgrees C P Ty R m m' s st hfrom pending).2 going t other kept
 

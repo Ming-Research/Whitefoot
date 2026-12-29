@@ -248,7 +248,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   obtain ⟨member, g, hg, named, names, dc, own, givenBy⟩ :=
     EntryCalls.call_given h.accepts h.reads caller state ran' listed
   have redirect : strand.reach.redirect = [] := Hold.reach_redirect_nil strand
-    ((reached_strands h.source.1 h.reaches).2.2 strand (List.mem_of_find?_eq_some found)).redirect
+    ((reached_strands h.source.1 h.source.2.2.1).2.2 strand (List.mem_of_find?_eq_some found)).redirect
   refine (passed_spared h.accepts h.reads h.laws caller state member
     (EntryRows.owed_transfer h.reads listed state) hg named own givenBy given.1 (act := f.act) ?_ holds covers
     (StateProof.mem_of_lookup _ ref) content isRef type referent ?_ ?_).1

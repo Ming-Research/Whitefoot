@@ -80,16 +80,16 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
   obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
   have owned₁ := ((h.runsAt free (reach₀.tail (s := .strand s) step)).owned).1
   have ownedₙ := ((h.runsAt free reachₙ).owned).1
-  have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge reach₀ (src := .strand s) step⟩
+  have from_ : (w.realized src env start received).run.StepFrom made s strand n₁ :=
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 (src := .strand s) step, step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
   obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   obtain ⟨fn, j, b, node, e, fa, ws, cb, _, point, caller, atNode, last, called, _, body, _⟩ :=
-    ClauseReads.call_sides h.static owned₀ run₀ (SharesKept.running_of from_ pending mode stack) stack row.row
-  have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
+    ClauseReads.call_sides h.static owned₀ run₀ (Realized.run_running.mp (SharesKept.running_of from_ pending mode stack)) stack row.row
+  have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called (path.onRun (w.realized src env start received)) ownedₙ
     returns.running frames waits
   obtain ⟨pos, begun, checked, _⟩ :=
     CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called body
@@ -97,9 +97,9 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
   have older := (begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target
   rw [← inRoot] at older
-  have runₙ : RunningFrame (R.started src start received) env n s under k :=
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
-  have atN := (begun.under.through begun.reached path ownedₙ runₙ resₙ).1
+  have runₙ : (w.realized src env start received).run.Running n s under k :=
+    ⟨ownedₙ.2.2.1, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+  have atN := (begun.under.through begun.reached (path.onRun (w.realized src env start received)) ownedₙ runₙ resₙ).1
   constructor
   · have readable := CallWrites.kept_readable atN ownedₙ liveₙ returns.running (Or.inl older)
     have look : (n.afterRow s storeₙ evsₙ).strand? s = some under :=
@@ -117,7 +117,7 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
     rw [Machine.afterRow_store]
     refine FrameStep.get?_of_root (q := z) ?_
     rw [eq]
-    exact begun.consts path.above resₙ c
+    exact begun.consts ownedₙ resₙ c
 
 /-- A place a passed reference names has its type of the setting, and the value
 there is of the type chapter 7 gives that, at the call and at the return. At the
@@ -212,7 +212,7 @@ theorem argument_place (h : DescribePremises w permits src env start received)
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
     {x : String × Place} (hx : x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) :
     ∃ y tp U c d, y.covers x.2 = true ∧ ArgumentPlace R src
-      ((w.realized src env start received).rootTy strand.frames store) placeTy store atEnd.store a1.store a2.store
+      ((w.realized src env start received).run.rootTy strand.frames store) placeTy store atEnd.store a1.store a2.store
       passed A y tp U c d := by
   obtain ⟨name, x⟩ := x
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
@@ -265,7 +265,7 @@ theorem argument_place (h : DescribePremises w permits src env start received)
       exact .inl rfl
     have address := CallFill.address_of_typed (fun n eq => constant ⟨n, eq⟩) typed
     have roots := DescribeProof.WaysKept.rootType_match (placeTy := placeTy)
-      (rt := (w.realized src env start received).rootTy strand.frames store) fun r s at_ =>
+      (rt := (w.realized src env start received).run.rootTy strand.frames store) fun r s at_ =>
         DescribeProof.WaysKept.root_typed places
           (show stackRootTy (R.bodies src) w.nodeOf strand.frames store r = some s from at_)
     obtain ⟨el', known, _⟩ := DescribeProof.WaysKept.addressTy_led places.steps roots address
@@ -394,7 +394,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     · rcases places.windows.support t c z word words with eq | eq <;> exact ⟨_, eq⟩
   subst single
   obtain ⟨known, address⟩ : placeTy el = some U ∧ RowEdit.addressTy (R.cells src) store
-      ((w.realized src env start received).rootTy strand.frames store) y = some U := by
+      ((w.realized src env start received).run.rootTy strand.frames store) y = some U := by
     rcases at_.typed with eq | isWord | part
     · subst eq
       obtain rfl := Option.some.inj (foundC.symm.trans foundD)
@@ -479,7 +479,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
       rw [← (h.validity atEnd.trace _).1, ← leaves.1]
       exact valid2
     have storage : RowEdit.storageAt (w.realized src env start received).tc store
-        ((w.realized src env start received).rootTy strand.frames store) (y.below down) = some V := by
+        ((w.realized src env start received).run.rootTy strand.frames store) (y.below down) = some V := by
       change RowEdit.storageAt (R.cells src) _ _ _ = _
       unfold RowEdit.storageAt
       obtain ⟨_, elem⟩ := Option.isSome_iff_exists.mp elemV

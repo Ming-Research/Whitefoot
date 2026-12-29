@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.StepWalk
+import Whitefoot.ConcurrencyProof.ShiftWalk
 import Whitefoot.ConcurrencyProof.TraceKinds
 import Whitefoot.OwnProofs.Common
 
@@ -836,5 +836,25 @@ theorem constantsHeld_reached {Ty : Type} [Code C P] {c : C} {env : Env} {tc : T
     {prog : OwnProgram Ty} {m : Machine P} (h : constantsHeld tc prog (Machine.start c : Machine P).store = true)
     (hr : Reaches c env (Machine.start c) m) : constantsHeld tc prog m.store = true :=
   constantsHeld_same (reaches_keeps_constants hr).1 h
+
+/-! ## At a machine of a run -/
+
+section
+variable {Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.constants (h : R.At m) : ConstantsKept.ConstsSame (Machine.start R.code : Machine P).store m.store := by
+  refine (h.invariant (fun m => ConstantsKept.ConstsSame (Machine.start R.code : Machine P).store m.store ∧
+    ConstantsKept.PendingApart m) ⟨fun _ => rfl, ConstantsKept.pendingApart_start R.code⟩ fun u v src here old goes => ?_).1
+  have k : ConstantsKept.Kept u v := StepWalk.goes (ConstantsKept.constantsWalk R.code R.env src.concerns)
+    (ConstantsKept.constantsHost src.concerns) (ConstantsKept.Kept.refl old.2) rfl rfl (here.steps goes)
+    (fun _ _ k => k.keeps (ConstantsKept.Keeps.dropActivation _ _)) fun _ _ _ _ _ _ => (ConstantsKept.Kept.refl old.2).install fun _ mem => by cases mem
+  exact ⟨old.1.trans k.consts, k.now⟩
+
+theorem SeqRun.At.constantsHeld {tc : TypeCells Ty} {prog : OwnProgram Ty} (h : R.At m)
+    (start : Kernel.constantsHeld tc prog (Machine.start R.code : Machine P).store = true) :
+    Kernel.constantsHeld tc prog m.store = true :=
+  constantsHeld_same h.constants start
+
+end
 
 end Kernel
