@@ -1,0 +1,188 @@
+import Whitefoot.DescribeProof.MemberFrames
+import Whitefoot.OwnProofs.Store
+
+/-! The ordered loop's physical rows. The two intermediate points have no
+source arrival. A saved range, in contrast, still stands at the test. -/
+
+namespace Kernel.DescribeProof.Loop
+
+variable {w : MemberAt} {own : ActId} {r : StrandReach} {t u : Store}
+  {acc evs : List RowEvent} {ctl : Control SourcePt}
+
+private theorem read_ok {p : Place} {k : Held → Row SourcePt}
+    (h : execRow r (.read p k) t acc = .ok u evs ctl) :
+    ∃ v more, t.get? (p.redirectBy r.redirect) = some v ∧ execRow r (k v) t more = .ok u evs ctl := by
+  simp only [execRow] at h
+  split at h
+  · rename_i v _ get
+    exact ⟨v, _, get, h⟩
+  · cases h
+
+private theorem write_ok {a : ActId} {n : String} {v : Held} {next : Row SourcePt}
+    (plain : r.redirect = [])
+    (h : execRow r (.write (Place.binding a n) v next) t acc = .ok u evs ctl) :
+    ∃ more, execRow r next (t.setRoot (.binding a n) (some v)) more = .ok u evs ctl := by
+  simp only [execRow, plain] at h
+  split at h
+  · rename_i store _ put
+    change some (t.setRoot (.binding a n) (some v)) = some store at put
+    cases put
+    exact ⟨_, h⟩
+  · cases h
+
+def departing (a : ActId) (v : Held) : Bool :=
+  v.places.any fun p => match p.root with
+    | .binding b _ => b == a
+    | _ => false
+
+/-- In order, read each private binding and either leave its owner alone or
+replace the owner's binding. Later reads see the preceding writes. -/
+inductive Handed (w : MemberAt) (own : ActId) : List String → Store → Store → Prop
+  | done (t) : Handed w own [] t t
+  | skip {n ns} {t u : Store} {v : Held} : t.get? (Place.binding own n) = some v → departing own v = true →
+      Handed w own ns t u → Handed w own (n :: ns) t u
+  | put {n ns} {t u : Store} {v : Held} : t.get? (Place.binding own n) = some v → departing own v = false →
+      Handed w own ns (t.setRoot (.binding (w.owner own n) n) (some v)) u → Handed w own (n :: ns) t u
+
+theorem Handed.keeps {ns : List String} (h : Handed w own ns t u) (x : Root)
+    (other : ∀ n ∈ ns, x ≠ .binding (w.owner own n) n) : u.root? x = t.root? x := by
+  induction h with
+  | done => rfl
+  | skip _ _ _ ih => exact ih (fun n hn => other n (List.mem_cons_of_mem _ hn))
+  | put _ _ _ ih =>
+    rw [ih (fun n hn => other n (List.mem_cons_of_mem _ hn))]
+    exact Store.root?_setRoot_other _ _ (other _ List.mem_cons_self)
+
+theorem handBack (plain : r.redirect = [])
+    (h : execRow r (w.handBack own) t acc = .ok u evs ctl) :
+    ctl = .ret [] ∧ Handed w own (w.bound.filter fun n => (Place.binding own n).outsideCopies) t u := by
+  suffices ∀ ns t acc, execRow r (w.handBackEach own ns) t acc = .ok u evs ctl →
+      ctl = .ret [] ∧ Handed w own ns t u from this _ _ _ h
+  intro ns
+  induction ns with
+  | nil =>
+    intro t acc run
+    simp only [MemberAt.handBackEach, execRow] at run
+    cases run
+    exact ⟨rfl, .done _⟩
+  | cons n ns ih =>
+    intro t acc run
+    rw [MemberAt.handBackEach] at run
+    obtain ⟨v, more, get, row⟩ := read_ok run
+    rw [plain] at get
+    split at row
+    · rename_i skip
+      obtain ⟨ret, rest⟩ := ih _ _ row
+      exact ⟨ret, .skip get skip rest⟩
+    · rename_i put
+      obtain ⟨_, next⟩ := write_ok plain row
+      obtain ⟨ret, rest⟩ := ih _ _ next
+      exact ⟨ret, .put get (Bool.eq_false_iff.mpr put) rest⟩
+
+theorem outer_owner {inside : Option MemberAt} {a : ActId} {names : List String} {n : String}
+    (outer : w.outer = outerNames inside a names) (mem : n ∈ names) :
+    w.owner own n = homeIn inside a n := by
+  unfold MemberAt.owner
+  rw [outer]
+  clear outer
+  induction names with
+  | nil => simp at mem
+  | cons x xs ih =>
+    simp only [outerNames, List.map_cons, List.lookup_cons]
+    by_cases eq : n = x
+    · subst x
+      simp [homeIn]
+    · simpa [outerNames, eq, Ne.symm eq] using ih (by simpa [eq] using mem)
+
+/-- Control at the suspended starter, including one inside a member. -/
+def resume (inside : Option MemberAt) (fn : String) (pos : SPos) : SourcePt :=
+  backTo inside { fn, pos, phase := loopLaunchPhase }
+
+theorem resumed {inside : Option MemberAt} {fn : String} {pos : SPos} {c : SiteCode}
+    (fits : ∀ v, inside = some v → v.region.isPrefixOf pos = true ∧ v.fn = fn)
+    (site : c.isLoop fn pos = true) :
+    (resume inside fn pos).inside = inside ∧ c.between (resume inside fn pos) = true ∧
+    c.loopStep (resume inside fn pos) = true := by
+  cases inside with
+  | none => simp [resume, backTo, SourcePt.inside, SiteCode.between, SiteCode.loopStep, site]
+  | some v =>
+    obtain ⟨prefix_, rfl⟩ := fits v rfl
+    simp [resume, backTo, MemberAt.next, prefix_, SourcePt.inside, SiteCode.between, SiteCode.loopStep, site]
+
+theorem hidden_return {c : SiteCode} {pt : SourcePt} (role : pt.caller = some (.member w))
+    (phase : pt.phase = memberReturnPhase) (iter : c.iteration w = true) :
+    c.loopStep pt = true ∧ c.between pt = true := by
+  simp [SiteCode.loopStep, SiteCode.between, role, phase, iter]
+
+theorem saved {pt : SourcePt} {lo hi : Int} {refs : List (String × Held)} {inside : Option MemberAt}
+    (role : pt.caller = some (.launch (some (lo, hi)) refs inside)) (c : SiteCode) :
+    pt.sourcePhase = 2 ∧ pt.inside = inside ∧ c.between pt = false := by
+  simp [SourcePt.sourcePhase, SourcePt.inside, SiteCode.between, role]
+
+private theorem prepared {names : List String} {home : String → ActId}
+    {args : List (String × Held)} {k : List (String × Held) → SourcePt}
+    (h : execRow r (readRefs home names args (fun refs => .finish (.goto (k refs)))) t acc = .ok u evs ctl) :
+    u = t ∧ ∃ refs, ctl = .goto (k refs) ∧ refs.map Prod.fst = args.map Prod.fst ++ names ∧
+      ∀ x ∈ refs, x ∈ args ∨ t.get? ((Place.binding (home x.1) x.1).redirectBy r.redirect) = some x.2 := by
+  induction names generalizing acc args with
+  | nil =>
+    simp only [readRefs, execRow] at h
+    cases h
+    exact ⟨rfl, args, rfl, by simp, fun _ hx => .inl hx⟩
+  | cons n ns ih =>
+    rw [readRefs] at h
+    obtain ⟨v, _, get, next⟩ := read_ok h
+    obtain ⟨same, refs, go, eq, reads⟩ := ih next
+    refine ⟨same, refs, go, by simpa using eq, fun x hx => ?_⟩
+    rcases reads x hx with added | found
+    · rcases List.mem_append.mp added with old | new
+      · exact .inl old
+      · cases List.mem_singleton.mp new
+        exact .inr get
+    · exact .inr found
+
+variable {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {lo hi : Int}
+
+/-- A failed test preserves the actual lower value even for a descending range.
+A successful test records both values before any member is installed. -/
+theorem guardRow (info : posInfo fn pt.pos = some pi)
+    (binder : t.get? ((Place.binding own (loopBinder pi.stmt pt.pos)).redirectBy r.redirect) =
+      some (.owned (.int 64 false lo)))
+    (upper : t.get? ((Place.binding own (hiddenName "upper" pt.pos)).redirectBy r.redirect) =
+      some (.owned (.int 64 false hi)))
+    (h : execRow r (loopHeaderRow fn pt own) t acc = .ok u evs ctl) :
+    u = t ∧ ((hi ≤ lo ∧ ctl = .goto { pt with phase := leavePhase 1 }) ∨
+      (lo < hi ∧ ∃ refs, ctl = .goto { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase,
+        caller := some (.launch (some (lo, hi)) refs none) } ∧ refs.map Prod.fst = usedRefs fn [pt.pos] ∧
+        ∀ x ∈ refs, t.get? ((Place.binding own x.1).redirectBy r.redirect) = some x.2)) := by
+  simp only [loopHeaderRow, info] at h
+  obtain ⟨_, _, read, row⟩ := read_ok h
+  cases binder.symm.trans read
+  obtain ⟨_, _, read', row'⟩ := read_ok row
+  cases upper.symm.trans read'
+  split at row'
+  · rename_i lt
+    obtain ⟨same, refs, go, names, reads⟩ := prepared (k := fun refs =>
+      { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase,
+        caller := some (.launch (some (lo, hi)) refs none) }) row'
+    exact ⟨same, .inr ⟨lt, refs, go, names, fun x hx => (reads x hx).resolve_left List.not_mem_nil⟩⟩
+  · rename_i ge
+    simp only [execRow] at row'
+    cases row'
+    exact ⟨rfl, .inl ⟨by omega, rfl⟩⟩
+
+theorem endRow (info : posInfo fn pt.pos = some pi) (plain : r.redirect = [])
+    (upper : t.get? (Place.binding own (hiddenName "upper" pt.pos)) = some (.owned (.int 64 false hi)))
+    (h : execRow r (loopEndRow fn pt own) t acc = .ok u evs ctl) :
+    u = t.setRoot (.binding own (loopBinder pi.stmt pt.pos)) (some (.owned (.int 64 false hi))) ∧
+    ctl = .goto { pt with phase := 2 } := by
+  simp only [loopEndRow, info] at h
+  obtain ⟨_, _, read, row⟩ := read_ok h
+  rw [plain] at read
+  cases upper.symm.trans read
+  obtain ⟨_, next⟩ := write_ok plain row
+  simp only [execRow] at next
+  cases next
+  exact ⟨rfl, rfl⟩
+
+end Kernel.DescribeProof.Loop
