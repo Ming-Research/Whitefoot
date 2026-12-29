@@ -161,19 +161,37 @@ private def sibling (take : Bool) (arm : Bool) : String :=
        else ["  let r = &s.pair;", "  let Pair(left: a, right: b) = r^;", "  set n = a;"]) ++
       ["  let seen = n;"])
 
-private def observedSibling (take arm : Bool) : Option (Bool × List Stop) := do
+private def observedSibling (take arm : Bool) : Option (Bool × List String) := do
   let tree ← treeOf (sibling take arm)
   let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
   let ms := machines code
   let last ← ms.getLast?
   return ((ms.findSome? fun m => lookup m.store ([], 0) "seen") == some (num 5),
-    if take then (stopsOf code {} last).map Prod.snd else [])
+    (stopsOf code {} last).filterMap fun
+      | (_, .stuck why) => some why
+      | _ => none)
 
 #eval OwnFixture.expectEq "match and destructure a sibling before and after consumption"
   ([false, true].flatMap fun take => [false, true].map fun arm => observedSibling take arm)
   [some (true, []), some (true, []), some (false, []), some (false, [])]
 
 end Found
+
+/-- Both endpoints are legal even at the end of the run. The empty
+selections agree on their base and length, including after re-slicing. -/
+private def emptyRuns : Option Bool := do
+  let tree ← DeclaredPlaces.treeOf (DeclaredPlaces.program "" [
+    "  let v = array_filled::<u64, 2>(value: 4_u64);",
+    "  let r = &v[0_u64..2_u64];", "  let left = &r^[0_u64..0_u64];",
+    "  let right = &r^[2_u64..2_u64];", "  let x = left^.len;", "  let y = right^.len;"])
+  let ms := DeclaredPlaces.machines { source := readSource tree, params := DeclaredPlaces.params }
+  let base := outer (binderName "v" [0])
+  return ms.any fun machine =>
+    let get := lookup machine.store ([], 0)
+    get "left" == some (.range base.run []) && get "right" == get "left" &&
+      get "x" == some (num 0) && get "y" == get "x"
+
+#guard emptyRuns == some true
 
 section Windows
 open StateCounter RelProbe StateProbe StateCounter.CallValues
