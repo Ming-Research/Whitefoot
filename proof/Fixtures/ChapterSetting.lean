@@ -400,6 +400,23 @@ def scopedReads (entry : Bool) :=
 #guard derivesHeld pages [] (scopedBound false "p") && !derivesHeld pages [] (scopedBound false "q")
 #guard derivesHeld pages [] (scopedBound true "p") && !derivesHeld pages [] (scopedBound true "q")
 
+-- Exercise the walk directly with duplicate seeds. The index's page count
+-- is discovered only when the outer page relation repeats its base.
+def indexedWork : Bool :=
+  let outer := Term.index (.deref (.name "a")) (byRef "pages.len")
+  let todo := [(outer, "pages.len"), (outer, "pages.len")]
+  let base := fun _ : Term => some (MT.owned pagedT)
+  let n := measureWork σ base todo
+  match measureClosure (heldMeasureVisit σ base) n [] todo with
+  | .error _ => false
+  | .ok visits =>
+    let reached := fun t => ["pages.len", "len", "cap"].all fun m =>
+      visits.any fun item => item.1.1.beq t && item.1.2 == m
+    decide (todo.length + (visits.flatMap fun item => item.2.next).length ≤ n) &&
+      visits.length == 6 && reached outer && reached (.deref (.name "p"))
+
+#guard indexedWork
+
 -- A missing version must be requested. Revisiting the same read does not
 -- duplicate its relations. A made-only base does not enqueue capacity.
 def walk (typedNames : List String) : Bool :=
