@@ -25,7 +25,9 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
     ∃ (z : Strand SourcePt) (q : Place) (cl : CellPlaces) (dest : Place), (ms t).strand? s = some z ∧ q.outsideCopies = true ∧
       a.place = q.redirectBy z.reach.redirect ∧
       z.reach.redirect.find? (fun entry => entry.1.covers q) = some (cl, dest) ∧
-      cl.covers q = true ∧ a.place.root = dest.root ∧ (cl, dest) ∈ st.redirect := by
+      cl.covers q = true ∧ a.place.root = dest.root ∧ (cl, dest) ∈ st.redirect ∧
+      (ms t).standsFor a.place = q ∧ a.place = q.redirectBy st.redirect ∧
+      ∀ cell ∈ cells, cell.places.covers q ≠ true := by
   obtain ⟨act, i, root⟩ := copy
   obtain ⟨z, look, _⟩ := made.actor
   obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
@@ -76,11 +78,24 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
       have sameRoot := congrArg Place.root eq
       have destRoot : a.place.root = dest.root := sameRoot
       have sid := Lineage.foundId look
-      have inherited := L.inherited_redirect run jt le z (by rw [sid]; exact look)
-        (by rw [sid]; exact ys) (cl, dest)
-        (by rw [← ReplayPlaces.redirectOf]; exact List.mem_of_find?_eq_some found)
-        (by change ¬ OwnRoot y dest.root; rw [← destRoot]; exact outside)
-      exact ⟨cl, dest, look, plain, original, rfl, covered, destRoot, inherited⟩
+      have hit : z.redirect.find? (fun e => e.1.covers q) = some (cl, dest) := by
+        rw [← ReplayPlaces.redirectOf]
+        exact found
+      have mem := List.mem_of_find?_eq_some hit
+      have external : ¬ OwnRoot y dest.root := by rw [← destRoot]; exact outside
+      rcases L.inherits run jt le z (by rw [sid]; exact look) (by rw [sid]; exact ys) with
+        own | inherited
+      · exact (external (own _ mem)).elim
+      have redirected := original
+      rw [ReplayPlaces.redirectOf] at redirected
+      obtain ⟨same, misses⟩ := inherited.external (p := q) (by rw [← redirected]; exact outside)
+      have stands := stands_for_hit reach (List.mem_of_find?_eq_some look) hit
+      rw [← redirected] at stands
+      obtain ⟨front, shape, _, privateRoots⟩ := inherited
+      rw [shape] at mem
+      have tail := (List.mem_append.mp mem).resolve_left (fun h => external (privateRoots _ h))
+      exact ⟨cl, dest, look, plain, original, rfl, covered, destRoot, tail, stands,
+        redirected.trans same, misses⟩
     | none =>
       rw [found] at eq
       change a.place = q at eq
@@ -223,7 +238,7 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
       frame.calls frame.frames frame.keeps frame.readings frame.join
       (fun z o h seen pc look mode => (end_.no_guard R.run L jt (Nat.le_of_lt lt) ys
         z o h seen pc look mode).elim) (fun z fr fn i f b run own at_ => (frame.operands z fr fn i f b run own at_).summary)
-  · obtain ⟨z, q, cl, dest, look, plain, eq, _, hit, _, inherited⟩ :=
+  · obtain ⟨z, q, cl, dest, look, plain, eq, _, hit, _, inherited, _⟩ :=
       end_.copy_source R.run L jt lt ys made own copy
     exact (apart z look q plain eq (cl, dest) inherited hit).elim
   · exact absurd (I.opened_initial R L free frame.calls frame.waits frame.opens (Nat.le_of_lt lt) opened) (closed o root)

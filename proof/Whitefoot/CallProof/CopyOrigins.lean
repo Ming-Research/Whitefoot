@@ -41,8 +41,8 @@ theorem copy_origins (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun m => ∀ z ∈ m.strands, CopyOrigins m z) ?_ ?_ reach
   · intro z hz
     cases List.mem_singleton.mp hz
-    exact ⟨⟨by simp [Machine.start], by simp [Machine.start]⟩,
-      by simp [CopyRoots, Machine.start], by simp [Machine.start]⟩
+    exact ⟨⟨by simp, by simp⟩,
+      by simp [CopyRoots], by simp [Machine.start]⟩
   intro a n src past ih step z hz
   rcases HeldLive.stepRecords step with ⟨x, X, get, _, _, fol, all⟩ | same
   · have prior := (ih x (List.mem_of_find?_eq_some get)).keep past step
@@ -97,12 +97,30 @@ theorem stands_for_copy (reach : Reaches c env (Machine.start c) m)
   · rename_i other copy found
     obtain ⟨u, hu, look⟩ := List.exists_of_findSome?_eq_some found
     have mem := List.mem_of_find?_eq_some look
-    have same : dest.root = copy.root := (ov_covers_iff.mp (List.find?_some look)).1
+    have covers := List.find?_some look
+    change copy.covers ⟨dest.root, path⟩ = true at covers
+    have same : dest.root = copy.root := (ov_covers_iff.mp covers).1
     have eq : cl = other := copy_agree reach hz hu here mem same
     have nil : copy.path = [] := ((copy_origins reach u hu).valid.copies _ mem).2
     simp [eq, nil]
   · rename_i miss
     exact (List.find?_eq_none.mp (List.findSome?_eq_none_iff.mp miss z hz) (cl, dest) here
       (by simp [Place.covers, empty])).elim
+
+/-- The first matching redirect keeps exactly the suffix below the cell,
+including for an indexed family. -/
+theorem stands_for_hit (reach : Reaches c env (Machine.start c) m)
+    (hz : z ∈ m.strands) {q : Place} {cl : CellPlaces} {dest : Place}
+    (hit : z.redirect.find? (fun e => e.1.covers q) = some (cl, dest)) :
+    m.standsFor (q.redirectBy z.redirect) = q := by
+  have here := List.mem_of_find?_eq_some hit
+  have empty : dest.path = [] := ((copy_origins reach z hz).valid.copies _ here).2
+  have covered := List.find?_some hit
+  change (cl.below q).isSome = true at covered
+  obtain ⟨path, suffix⟩ := Option.isSome_iff_exists.mp covered
+  unfold Place.redirectBy
+  rw [hit]
+  simp only [empty, List.nil_append, suffix, Option.getD_some]
+  exact (stands_for_copy reach hz here path).trans (CellPlaces.above_below suffix)
 
 end Kernel.CallProof
