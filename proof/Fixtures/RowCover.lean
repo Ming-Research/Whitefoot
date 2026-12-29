@@ -550,11 +550,10 @@ def sumsBelow : Case :=
     roots := x.roots ++ [[(.refParam "w", "u64")]]
     inRun := [(2, 1), (2, 2)], ends := [(2, 5)], launches := [((2, 0), [1, 2])], sum := some (par "w") }
 
-/-- The programs that meet every premise, those of `ArgumentRuns` whose paths
-stay among them. The build's own `place_back` is apart: it reads the whole
-window (`suppliedAppend`). -/
+/-- The programs that meet every premise, including the linked placement
+and an independently written placement. -/
 def covering : List (String × Case) :=
-  kept.filter (·.1 != "a supplied append") ++ [("a supplied append within its row", suppliedWithin)] ++ [("a removal, then a read", takesThenReads),
+  kept ++ [("a supplied append within its row", suppliedWithin)] ++ [("a removal, then a read", takesThenReads),
     ("a removal of the first element, then a read", removesFirst),
     ("the first element of a ring taken, then a read", takesFrontWhole),
     ("an append, then a read of the element", appendsThenReads slots4 4),
@@ -583,10 +582,7 @@ parameter to name no accumulated cell. Check that distinction on every run. -/
 #eval IO.println (s!"reads and writes compared at passed places, in one execution of each: " ++
   ", ".intercalate (covering.map fun x => s!"{x.1} {x.2.counts}"))
 
-/- The build's `place_back` fetches the whole window before it writes the slot and
-the length, and its row names those two alone [PRE-1]. #2094 narrows the reads. -/
-#eval expectEq "the build's own place_back" suppliedAppend.unmet
-  [["RowCoveredFromStart", "NodesCoverAccesses", "SuppliedKeepsRow"]]
+#eval expectEq "the build's own place_back" suppliedAppend.unmet [[]]
 
 /- `take_front`'s row writes the whole window. Code that writes the ring's `head`
 and `len` alone keeps to that row and meets every statement, but not

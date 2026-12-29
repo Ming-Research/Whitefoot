@@ -102,6 +102,7 @@ private def slice (p : Place) (i j : Nat) : Option Held := do
   let .ok s _ _ := execRow {} row { acts := [([], 0)] } [] | none
   s.root? (.binding ([], 0) "part")
 
+#guard slice (outer "x") 0 0 != slice (outer "x") 2 2
 #guard [0, 1, 2].all fun i =>
   slice (outer "x") i i == some (.range (outer "x").run [] [outer "keys"])
 #guard slice (outer "y") 1 1 == some (.range (outer "y").run [] [outer "keys"])

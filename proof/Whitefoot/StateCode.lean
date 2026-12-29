@@ -1345,6 +1345,10 @@ def comparisonParts (σ : StateSetting) (sig : EntrySig σ) (store : Store)
     return (rows ++ contracts).flatten
   return groups.flatten
 
+/-- Whether this observation covers a supplied definition's access [SCOPE-3]. -/
+def ComparedPart.permitsAccess (p : ComparedPart) (write : Bool) (q : Place) : Bool :=
+  (!write || p.writes) && p.place.covers q
+
 def ComparedPart.separated : List ComparedPart → Bool
   | [] => true
   | a :: rest => rest.all a.compatible && separated rest

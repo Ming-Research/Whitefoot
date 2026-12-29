@@ -392,6 +392,25 @@ private def nextOnly : Option (Bool × Bool × Bool) := do
 
 #guard nextOnly == some (true, true, true)
 
+private def nextAccess (write : Bool) (path : Path) : Option Bool := do
+  let parts ← comparisonParts (windows [] writes) (sig [] writes) (store filled) (params [] writes 0 1)
+  return parts.any fun p => p.permitsAccess write ((pl "w").below path)
+
+#guard nextAccess false (Layout.slotPath 1) == some false
+#guard nextAccess false [] == some false
+#guard nextAccess true (Layout.slotPath 2) == some true
+#guard nextAccess true [Layout.len] == some true
+
+private def lookupWord (i : Nat) : ComparedPart :=
+  { argument := "b", place := (pl "w").below [i], writes := false, descriptor := true,
+    declared := some { path := [], selection := .window "next" } }
+
+#guard (lookupWord Layout.head).permitsAccess false ((pl "w").below [Layout.head])
+#guard !(lookupWord Layout.head).permitsAccess true ((pl "w").below [Layout.head])
+#guard !(lookupWord Layout.bounds).permitsAccess false ((pl "w").below [Layout.bounds])
+#guard !({ argument := "b", place := pl "w", writes := false, contractRead := true } :
+  ComparedPart).permitsAccess false (pl "w")
+
 #guard (eff5Check (answers true) (callee row) (site "w" "w")).isNone
 #guard pairsApart false (realization true 0 1) (machine filled) (site "w" "w") (callee row)
 
