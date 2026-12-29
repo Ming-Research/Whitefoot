@@ -167,7 +167,7 @@ theorem Passed.arguments
     ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
       ∀ e ∈ params, (e.name, e.held) ∈ args := by
   have given := passed.taken.2.2.2.2.2
-  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact given v hv cov
+  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> exact given v hv cov
 
 /-- The first arrival of the activation a row began reads what the row passed. -/
 theorem passed_arrived (h : LandsAt w permits src env entryStart received m)

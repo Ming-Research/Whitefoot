@@ -43,6 +43,7 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
     {inputs values : SValuation → Prop} {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
     (noStart : ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk)
+    (noTail : ∀ entry passed rel, c ≠ .tail entry passed rel)
     (noHost : ∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next)
     (noEnd : ∀ fn args status dest, c ≠ .endExecution fn args status dest)
     (given : ArgumentsGiven R src m s f st before info a inputs store events c a1 values) :
@@ -57,6 +58,7 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
     | exact last
     | exact absurd rfl (noCall _ _ _ _)
     | exact absurd rfl (noStart _ _ _ _ _)
+    | exact absurd rfl (noTail _ _ _)
     | exact absurd rfl (noHost _ _ _ _ _ _)
     | exact absurd rfl (noEnd _ _ _ _)
 
@@ -204,7 +206,12 @@ theorem returned_with_edge :
           (made.afterRow s a1.store own) ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   obtain ⟨five, _, noStart⟩ := row_at_call h covered so row noJoin ⟨start, before, info, after, at_.into⟩
-  obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart noHost noEnd given
+  have noTail : ∀ entry passed rel, c ≠ .tail entry passed rel := by
+    rintro entry passed rel rfl
+    have caller := Others.ready_plain (h.earlier so.execution row.before) row.ready
+    exact EntryCalls.row_begins h.accepts h.reads caller at_.state
+      (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.row)
+  obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart noTail noHost noEnd given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five
   obtain ⟨refs, params, result, all⟩ :=
     kept_with_refs h.static covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed here ran each

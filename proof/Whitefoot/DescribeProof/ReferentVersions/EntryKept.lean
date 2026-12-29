@@ -463,10 +463,10 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
       obtain ⟨name, at_, _⟩ := begins row (by exact fun no => no)
       exact finish row (.inl ⟨_, _, rfl⟩) ⟨name, at_⟩ rfl bound
     | start row stored valid =>
-      have bound := EntryRows.row_bound runs row (.inr ⟨_, _, _, rfl⟩)
+      have bound := EntryRows.row_bound runs row (.inr (.inl ⟨_, _, _, rfl⟩))
         (fun mem => Nat.lt_irrefl _ (bounds.child _ _ mem)) stored valid
       obtain ⟨name, at_, _⟩ := begins row (by exact fun no => no)
-      exact finish row (.inr ⟨_, _, _, rfl⟩) ⟨name, at_⟩ rfl bound
+      exact finish row (.inr (.inl ⟨_, _, _, rfl⟩)) ⟨name, at_⟩ rfl bound
 
 /-- Where an activation began: its function's entry, the node chapter 9 reads
 there, and each parameter's argument at both its names. -/

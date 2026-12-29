@@ -134,8 +134,12 @@ theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start 
         ∃ q, captureTyped (R.setting src) rty (sig.ranges.lookup x) store q u = true) := by
   obtain ⟨_, _, i, g, sig, node, mem, point, name, key, lookup, entered, unique⟩ :=
     passed_entry h ready found state listed ran enters
-  obtain ⟨param, passed, target, entry, dests, resume, ctl⟩ :=
+  obtain ⟨param, passed, target, control⟩ :=
     reference_call ran enters.passes given (owed_formed h.accepts listed state) hv cover ref content type
+  rcases control with ⟨entry, dests, resume, ctl⟩ | ⟨_, _, rfl⟩
+  swap
+  · exact False.elim (EntryCalls.row_begins h.accepts h.reads (Others.ready_plain h ready) state
+      (EntryRows.source_begins (ph := 0) (Others.ready_plain h ready) (by exact fun no => no) ran))
   subst c
   have same : entry = pt := Entering.unique (.inl ⟨dests, resume, rfl⟩) enters
   subst entry

@@ -365,13 +365,14 @@ def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
 namespace DescribeProof.EntryRows
 
 /-- The control `c` enters the function at `entry` with the arguments `args`:
-a call's, or a start's. -/
+a call, a start or a self-tail transfer. -/
 def Entering (c : Control SourcePt) (entry : SourcePt) (args : List (String × Held)) : Prop :=
-  (∃ dests resume, c = .call entry args dests resume) ∨ ∃ dest next walk, c = .start entry args dest next walk
+  (∃ dests resume, c = .call entry args dests resume) ∨
+  (∃ dest next walk, c = .start entry args dest next walk) ∨ ∃ rel, c = .tail entry args rel
 
 theorem Entering.passes {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)}
     (h : Entering c entry args) : c.passed = some args := by
-  rcases h with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
+  rcases h with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> rfl
 
 theorem entering_iff_passed (c : Control SourcePt) (args : List (String × Held)) :
     (∃ entry, Entering c entry args) ↔ c.passed = some args := by
@@ -382,8 +383,8 @@ theorem entering_iff_passed (c : Control SourcePt) (args : List (String × Held)
 
 theorem Entering.unique {c : Control SourcePt} {p q : SourcePt} {args : List (String × Held)}
     (hp : Entering c p args) (hq : Entering c q args) : p = q := by
-  rcases hp with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;>
-    rcases hq with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ <;> cases eq <;> rfl
+  rcases hp with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;>
+    rcases hq with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ | ⟨_, eq⟩ <;> cases eq <;> rfl
 
 end DescribeProof.EntryRows
 

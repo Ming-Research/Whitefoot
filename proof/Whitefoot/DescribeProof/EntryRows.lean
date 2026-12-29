@@ -230,15 +230,16 @@ theorem entering_names {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : V
   unfold stepRealizes stepRealizesAt at h
   split at h
   · cases h
-  · rename_i c0 st0 node _
+  · rename_i c0 st0 node ctx
     simp only [Bool.and_eq_true] at h
     have acts := h.1.1
     simp only [stepActs, Bool.and_eq_true] at acts
     have control := acts.2
+    have matched := control
     unfold controlMatches at control
     generalize nodeReleases c0 st0 node.evs = pair at control
     obtain ⟨_, _⟩ := pair
-    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
     · dsimp only at control
       rw [Bool.and_eq_true] at control
       have control := control.2
@@ -255,6 +256,9 @@ theorem entering_names {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : V
       · simp only [Bool.and_eq_true, beq_iff_eq] at control
         exact ⟨_, control.1.1.1, control.1.1.2.1⟩
       · cases control
+    · obtain ⟨_, here, names, _⟩ := controlMatches_tail matched
+      obtain ⟨b, hb, _, _, rfl⟩ := nodeAt?_some ctx
+      exact ⟨fn, here, by rw [hb]; exact names⟩
 
 /-- A row that enters a function binds each of its body's names once. -/
 theorem entering_distinct {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
@@ -301,7 +305,9 @@ theorem owed_row (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} 
     cases passed
     obtain ⟨e, enters, placed⟩ := fired
     obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters (.inl placed) listed
-    exact ⟨entry, .inr ⟨dest, next, walk, rfl⟩, at_, given, side.imp And.right And.right⟩
+    exact ⟨entry, .inr (.inl ⟨dest, next, walk, rfl⟩), at_, given, side.imp And.right And.right⟩
+  | tail entry xs rel =>
+    exact False.elim (EntryCalls.row_begins accepts reads caller state (source_begins caller begins ran))
   | _ => cases passed
 
 /-- What the row of a call or a start binds where it begins an activation that
@@ -396,7 +402,7 @@ theorem row_passed {w : Witness R} {permits : HostPermits} {made : Machine Sourc
     subst at_
     exact ⟨g, st, before, info, inputs, a1, values, rfl, row.ready, row.found, row.ran, hg, enters, state, traced, owed,
       given, callee, taken, wellFormed, folds, covers⟩
-  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
+  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩ | ⟨rel, rfl⟩
   · refine ⟨false, EntryCalls.row_begins h.accepts h.reads caller state
       (source_begins (ph := 0) caller (by exact fun no => no) row.ran), ?_⟩
     rintro before info (⟨_, q, after, into⟩ | ⟨no, _⟩)
@@ -409,6 +415,7 @@ theorem row_passed {w : Witness R} {permits : HostPermits} {made : Machine Sourc
     · cases no
     · exact (calls.starts described s f st0 row.ready row.found before info st inputs starts state traced store events
         entry args dest next walk row.ran).2
+  · exact False.elim (never_tails h covered described row)
 
 /-- What an activation that arrives for the first time after the program's
 start was started with: its caller's row passes it its function, and binds its
@@ -435,10 +442,10 @@ theorem entered {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
       row_passed runs covered described calls row (.inl ⟨_, _, rfl⟩) source
     exact ⟨_, _, _, _, _, _, fn, _, st, before, info, inputs, a1, values, at_, bound, passed⟩
   | start row stored valid =>
-    have bound := row_bound runs row (.inr ⟨_, _, _, rfl⟩)
+    have bound := row_bound runs row (.inr (.inl ⟨_, _, _, rfl⟩))
       (fun mem => Nat.lt_irrefl _ (bounds.child _ _ mem)) stored valid
     obtain ⟨fn, st, before, info, inputs, a1, values, at_, passed⟩ :=
-      row_passed runs covered described calls row (.inr ⟨_, _, _, rfl⟩) source
+      row_passed runs covered described calls row (.inr (.inl ⟨_, _, _, rfl⟩)) source
     exact ⟨_, _, _, _, _, _, fn, _, st, before, info, inputs, a1, values, at_, bound, passed⟩
 
 end Source

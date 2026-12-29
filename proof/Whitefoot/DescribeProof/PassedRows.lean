@@ -133,8 +133,12 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   obtain ⟨targets, selectors, kept, owners, based, _, _, _, _, _, ⟨_, fit⟩, capture⟩ :=
     EntryRows.passed_store h ready found state listed ran enters given holds covers ref content type referent
   refine ⟨?_, capture, kept⟩
-  obtain ⟨_, _, isRef, entry', dests, resume, ctl⟩ :=
+  obtain ⟨_, _, isRef, control⟩ :=
     reference_call ran enters.passes given (EntryRows.owed_formed h.accepts listed state) holds covers ref content type
+  rcases control with ⟨entry', dests, resume, ctl⟩ | ⟨_, _, rfl⟩
+  swap
+  · exact False.elim (EntryCalls.row_begins h.accepts h.reads caller state
+      (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) ran))
   subst ctl
   have ran' := EntryRows.source_begins (ph := 0) caller (by exact fun no => no) ran
   obtain ⟨member, g, hg, named, names, dc, own, givenBy⟩ :=

@@ -202,13 +202,14 @@ theorem enters_plain {w : Witness R} {permits : HostPermits} {made : Machine Sou
   obtain ⟨_, _, _, state⟩ := EntryRows.ready_state h.static covered described row.ready
     (SiteCode.has_of_ran h.contexts.sites caller row.ran)
   have at_ : ∃ name, EntryOf (R.params src) (R.source src) f.point.fn entry name := by
-    rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
+    rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩ | ⟨rel, rfl⟩
     · obtain ⟨name, at_, _⟩ := EntryCalls.row_begins h.accepts h.reads caller state
         (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.ran)
       exact ⟨name, at_⟩
     · obtain ⟨name, at_, _⟩ := EntryCalls.row_begins h.accepts h.reads caller state
         (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.ran)
       exact ⟨name, at_⟩
+    · exact False.elim (EntryRows.never_tails h covered described row)
   obtain ⟨name, own | ⟨offset, t, there, kind, _⟩⟩ := at_
   · obtain ⟨g, _, rfl, _⟩ := own
     exact (Formed.entry_point g).2.1
@@ -263,7 +264,7 @@ theorem prepared {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
       have plain : f.point.caller = none := by
         cases began with
         | call row _ _ => exact enters_plain runs covered described row (.inl ⟨_, _, rfl⟩) source
-        | start row _ _ => exact enters_plain runs covered described row (.inr ⟨_, _, _, rfl⟩) source
+        | start row _ _ => exact enters_plain runs covered described row (.inr (.inl ⟨_, _, _, rfl⟩)) source
       rw [role] at plain
       cases plain
   | some p =>

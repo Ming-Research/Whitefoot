@@ -26,13 +26,13 @@ def Control.evaluatesArguments : Control SourcePt → Bool
     | _ => true
   | _ => true
 
-/-- A start finishes in the argument store. A call into a body can take
+/-- A start or a self-tail transfer finishes in the argument store. A call into a body can take
 its destination [OP-12], preserving the shape above it and the active
 activations. A declared operation can be followed by further
 evaluation in this row, including consumptions [EXEC-3]. -/
 def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
   match c with
-  | .start .. => t = store
+  | .start .. | .tail .. => t = store
   | .host _ _ _ dest _ _ => ∀ q : Place, (store.get? dest = none → dest.overlaps q = false) →
       t.get? q = store.get? q
   | .call _ _ dests _ =>
@@ -51,7 +51,7 @@ binding of the activation and no store its entry, so every root keeps its
 place, and they pass no join, so the arrival keeps what the joins took.
 
 `store`, `events` and `c` are what the row of the frame `f` ended with in the
-machine `m`. A start keeps the whole store after the acts. An operation
+machine `m`. A start or transfer keeps the whole store after the acts. An operation
 run in place keeps it off the row's writes, which include consumptions
 while evaluating the assignment target. A call into a body or to the host agrees with it
 away from destinations left empty: an in-place update takes its target's value, which the acts read, and
@@ -73,7 +73,7 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s 
     a1.took = a.took ∧
     ArgumentStoresAgree a1.store store events c ∧
     match c with
-    | .call _ args _ _ | .start _ args _ _ _ =>
+    | .call _ args _ _ | .start _ args _ _ _ | .tail _ args _ =>
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧ ∀ e ∈ params, (e.name, e.held) ∈ args
     | .host fn args _ _ writes _ =>
