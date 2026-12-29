@@ -1,7 +1,7 @@
 import Fixtures.MemberProbe
 import Fixtures.OuterReferencesTesting
 import Whitefoot.SiteLaunches
-import Whitefoot.ReferenceOutputs
+import Whitefoot.ReferenceListing
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -240,6 +240,15 @@ theorem indexedCopies : indexed.code.siblingCopies = true := by decide +kernel
 #print axioms reboundFourCopies
 #print axioms reboundFiveCopies
 #print axioms indexedCopies
+
+theorem reboundFourChecks : ReferenceChecks (rebound 4).code :=
+  ⟨reboundFourOutputs, reboundFourCopies, reboundFourTransfers⟩
+
+theorem reboundFiveChecks : ReferenceChecks (rebound 5).code :=
+  ⟨reboundFiveOutputs, reboundFiveCopies, reboundFiveTransfers⟩
+
+theorem indexedChecks : ReferenceChecks indexed.code :=
+  ⟨indexedOutputs, indexedCopies, indexedTransfers⟩
 
 /-- Check both deliveries before looking at the site that reads the result.
 At the inner return the original activation must still have slot zero. -/

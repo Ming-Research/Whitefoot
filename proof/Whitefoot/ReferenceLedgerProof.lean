@@ -202,7 +202,7 @@ structure Closes (w : RefFlow) : Prop where
 theorem of_closes (h : (RefFlow.of c).closed = true) : Closes (RefFlow.of c) :=
   ⟨h, fun forms => of_names (by rw [of_reads] at forms; exact forms)⟩
 
-private theorem lookup_mem {B : Type} {k : FlowNode} {v : B} :
+theorem lookup_mem {B : Type} {k : FlowNode} {v : B} :
     ∀ {l : List (FlowNode × B)}, l.lookup k = some v → ∃ k', (k', v) ∈ l ∧ k' = k
   | [], h => by cases h
   | (a, b) :: rest, h => by

@@ -191,3 +191,62 @@ end RefersAsListed
 #print axioms RefersAsListed.launchInput
 
 end Kernel
+
+namespace Kernel
+
+/-- The source checks for output ownership, unused names and transfer
+of listed targets. These checks do not concern the run-time store. -/
+structure ReferenceChecks (c : SiteCode) : Prop where
+  separate : c.separateOutputs = true
+  copies : c.siblingCopies = true
+  transfers : c.transfers = true
+
+namespace ReferenceChecks
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {es : Launch.Entries SourcePt}
+  {cells : List Cell} {next : SourcePt} {j : Nat} {e : SourcePt × Launch.Args}
+  {s : SourceSite} {fn : SourceFn} {member : SoloMember} {r : String}
+
+theorem atSite {code : SiteCode} (checks : ReferenceChecks code)
+    (mem : s ∈ code.sites) (found : code.base.source.fn? s.fn = some fn) :
+    let reads := FnReads.of code.base.params code.base.source fn
+    reads.separateOutputs s = true ∧ reads.siblingCopies code.sites s = true ∧
+      (RefFlow.of reads).Closes ∧ (RefFlow.of reads).transfers s = true := by
+  have sep := List.all_eq_true.mp checks.separate s mem
+  have copies := List.all_eq_true.mp checks.copies s mem
+  have trans := List.all_eq_true.mp checks.transfers s mem
+  simp only [found, Option.any_some, Bool.and_eq_true] at sep copies trans
+  exact ⟨sep, copies, RefFlow.of_closes trans.1, trans.2⟩
+
+/-- Obtain an interval and the two table checks for the very same
+entry. The activation and member index are fixed by this launch. -/
+theorem startWriter (checks : ReferenceChecks c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs (.overlap es cells next))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none) (entry : es[j]? = some e)
+    (here : c.code.siteAt f.point = some s) (found : c.code.base.source.fn? s.fn = some fn)
+    (source : s.solo[if s.form == .run then j else 0]? = some member)
+    (ready : s.form = .run → s.ready fn f.point = true)
+    (writes : r ∈ (FnReads.of c.code.base.params c.code.base.source fn).outputs member) :
+    let reads := FnReads.of c.code.base.params c.code.base.source fn
+    let w := RefFlow.of reads
+    let writer : ActId := (f.origin ++ [(m.counts f.origin).started + j], 0)
+    let d : ReferenceDelivery := ⟨⟨f.origin, (m.counts f.origin).sites, j,
+      env.overlap f.origin (m.counts f.origin).sites⟩, f.act, reads.outputs member⟩
+    let after := L.step c.code m (.strand t.id) n
+    let input := L.atLaunch c.code.base.params c.code.base.source f
+    (∃ u, ReferenceDelivery.Pending c env r n after writer d u (input.refs f.act r)) ∧
+      after.refs writer = input.refs f.act ∧ after.headers writer = input.headers f.act ∧
+      ∃ first resume, w.memberEntry member = some first ∧ w.resume s = some resume ∧
+        w.passesTo s.launchNode first r = true ∧ w.exitsTo member resume r = true := by
+  obtain ⟨_, ⟨u, position⟩⟩ := ReferenceDelivery.Waiting.at_entry past run step live entry here found source writes
+  obtain ⟨_, refs, headers, _⟩ := Ledger.atLaunchEntry past run step live entry here found source
+  have transfer := (checks.atSite (List.mem_of_find?_eq_some here) found).2.2.2
+  refine ⟨⟨u, .launch past run step live entry here found source ready writes position⟩, refs, headers, ?_⟩
+  exact RefFlow.transfers.writer transfer (List.mem_of_getElem? source) (by rw [RefFlow.of_reads]; exact writes)
+
+#print axioms startWriter
+
+end ReferenceChecks
+end Kernel

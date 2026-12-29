@@ -273,3 +273,72 @@ def SiteCode.siblingCopies (c : SiteCode) : Bool :=
 #print axioms FnReads.siblingCopies.unused
 
 end Kernel
+
+namespace Kernel.RefFlow
+
+variable {w : RefFlow} {s : SourceSite} {m : SoloMember} {r : String} {q n e : FlowNode}
+
+/-- Read both sides of the source check for this particular output. -/
+theorem transfers.writer (ok : w.transfers s = true) (member : m ∈ s.solo)
+    (out : r ∈ w.reads.outputs m) :
+    ∃ entry resume, w.memberEntry m = some entry ∧ w.resume s = some resume ∧
+      w.passesTo s.launchNode entry r = true ∧ w.exitsTo m resume r = true := by
+  unfold transfers at ok
+  cases after : w.resume s with
+  | none => simp [after] at ok
+  | some resume =>
+    simp only [after, Option.any_some, Bool.and_eq_true] at ok
+    have one := List.all_eq_true.mp ok.1 m member
+    cases start : w.memberEntry m with
+    | none => simp [start] at one
+    | some entry =>
+      simp only [start, Option.any_some, Bool.and_eq_true] at one
+      exact ⟨entry, resume, rfl, rfl, List.all_eq_true.mp one.1 r (List.mem_append_right _ out),
+        List.all_eq_true.mp one.2 r out⟩
+
+/-- A name with no writer, including a name outside the finite table,
+passes directly to the continuation. -/
+theorem transfers.unchanged (ok : w.transfers s = true) (after : w.resume s = some q)
+    (noWriter : ∀ m ∈ s.solo, r ∉ w.reads.outputs m) {now : String → LastBound}
+    (here : (now r).target ∈ w.at_ s.launchNode r) :
+    (w.leaves s.launchNode now r).target ∈ w.at_ q r := by
+  cases named : w.names.contains r with
+  | false =>
+    unfold leaves
+    rw [passed_other named]
+    simpa only [at_, named] using here
+  | true =>
+    simp only [transfers, after, Option.any_some, Bool.and_eq_true] at ok
+    have one := List.all_eq_true.mp ok.2 r (List.mem_of_elem_eq_true named)
+    have empty : (s.solo.any fun m => (w.reads.outputs m).contains r) = false :=
+      List.any_eq_false.mpr fun m mem => by simp [noWriter m mem]
+    rw [empty, Bool.false_or] at one
+    exact passesTo.leaves one here
+
+/-- Presence of the output in the inputs suffices to locate the exit
+row. No witness of a table entry is required from the caller. -/
+theorem exitsTo.at_edge (ok : w.exitsTo m q r = true) (closed : w.Closes)
+    (inside : m.region.isPrefixOf n.1 = true) (edge : e ∈ w.reads.flowEdges n)
+    (outside : m.region.isPrefixOf e.1 = false) {now : String → LastBound}
+    (input : (w.reads.stepAt w.names n).Inputs (w.at_ n) (fun x => (now x).target) r)
+    (st : Store) (f : Frame SourcePt) : (w.binds n st f now r).target ∈ w.at_ q r := by
+  cases named : w.names.contains r with
+  | false =>
+    rw [binds_target]
+    simpa only [at_, named] using closed.step_of_inputs input edge
+  | true =>
+    cases row : w.table.lookup n with
+    | none =>
+      have present := input.present
+      unfold at_ at present
+      rw [named, row] at present
+      cases present
+    | some v =>
+      obtain ⟨_, mem, rfl⟩ := lookup_mem row
+      exact exitsTo.binds ok ⟨v, mem⟩ inside edge outside input st f
+
+#print axioms transfers.writer
+#print axioms transfers.unchanged
+#print axioms exitsTo.at_edge
+
+end Kernel.RefFlow
