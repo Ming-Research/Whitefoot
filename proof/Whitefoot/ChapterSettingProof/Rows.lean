@@ -89,8 +89,11 @@ private theorem typed_integer {v : Owned} {b : Nat} {s : Bool}
     exact ⟨z, rfl⟩
   | handle _ =>
     have bad : ((rowOf I.inv (.int b s)).release == .handle) = true := h
-    unfold rowOf at bad
-    split at bad <;> cases bad
+    have release : (rowOf I.inv (.int b s)).release = .no := by
+      unfold rowOf
+      split <;> first | contradiction | rfl
+    rw [release] at bad
+    cases bad
   | _ => exact (Bool.false_ne_true h).elim
 
 private theorem read_back {w : Owned} {u : Ty} (h : I.typed w (.owned u) = true) :
