@@ -99,4 +99,84 @@ theorem cross (ha : FromEffect actual formal site.args a e f) (hb : FromEffect a
     · exact own_compared row (hb.in_row wb) (.inl ne)
     · exact .inl (feet_compared read (hb.in_row wb) ne.symm)
 
+/-- When two paths collapse under one formal write, the actual layout
+can still distinguish them. The divergent components are physical
+offsets. No inequality on logical indices alone suffices. -/
+def DifferentBranches (a b : ComparedPart) : Prop :=
+  ∃ p pre u v xs ys, Branch p pre u xs a ∧ Branch p pre v ys b ∧ u ≠ v
+
+variable [DecidableEq T] {r : Realization T P} {m : Machine P} {fr : Frame P}
+  {fn : String} {i : Nat} {passed : List (String × Held)}
+
+/-- The actual effect responsible for a part, before looking up its
+cover in the formal. A clause may use either kind of formal cover. -/
+structure Origin (actual : Boundary T K) (args : List CallArg) (a : ComparedPart) (e : CallEffect) : Prop where
+  arg : actual.params.findIdx? (·.name == a.argument) = some e.arg
+  row : a.contractRead = false → e ∈ actual.substRow args ∧
+    ∃ d ss, a.declared = some d ∧ e.declared = some ss ∧ writtenAs d ss = true
+  clause : a.contractRead = true → e ∈ footprint actual args
+  write : a.writes = true → e.access.write = true
+
+theorem lift_effect (agree : agrees actual formal args = true) (origin : Origin actual args a e) :
+    ∃ f, FromEffect actual formal args a e f := by
+  cases c : a.contractRead with
+  | false =>
+    obtain ⟨row, steps⟩ := origin.row c
+    obtain ⟨f, hf, cov⟩ := (covered agree).1 e row
+    exact ⟨f, origin.arg, fun _ => ⟨row, hf, steps⟩, fun h => by cases c.symm.trans h, origin.write, cov⟩
+  | true =>
+    have foot := origin.clause c
+    obtain ⟨f, hf, cov⟩ := (covered agree).2 e foot
+    exact ⟨f, origin.arg, fun h => by cases c.symm.trans h, fun _ => ⟨foot, hf⟩, origin.write, cov⟩
+
+/-- Transfer the caller's comparison to the actual's observations.
+The two obligations after interpreting the actual paths concern single
+selections and the layout of pairs not compared by the formal. -/
+theorem transfer (judged : ArgumentsApart r m fr fn i site formal passed)
+    (agree : agrees actual formal site.args = true) {parts : List ComparedPart}
+    (origins : ∀ a ∈ parts, a.descriptor = false → ∃ e, Origin actual site.args a e ∧
+      ∀ f, FromEffect actual formal site.args a e f → Selection r m fr fn i a f)
+    (inside : ∀ a ∈ parts, ∀ b ∈ parts, a.argument = b.argument →
+      a.descriptor = false → b.descriptor = false → a.contractRead = false → b.contractRead = false →
+      (a.writes = true ∨ b.writes = true) →
+      (a.declared.any fun x => b.declared.any fun y => overlapAtEveryPosition x.declared y.declared) = false →
+      ∀ e f g k, FromEffect actual formal site.args a e f → FromEffect actual formal site.args b g k →
+      Pair formal site f k ∨ DifferentBranches a b) :
+    ComparedPart.separated parts = true := by
+  apply separated_of
+  intro a ha b hb
+  unfold ComparedPart.compatible
+  split
+  · rfl
+  rename_i wr
+  split
+  · rfl
+  rename_i desc
+  split
+  · rfl
+  rename_i exemption
+  have noExemption := exemption
+  have w : a.writes = true ∨ b.writes = true := by
+    cases wa : a.writes with
+    | true => exact .inl rfl
+    | false =>
+      cases wb : b.writes with
+      | true => exact .inr rfl
+      | false => rw [wa, wb] at wr; exact absurd rfl wr
+  have nd : a.descriptor = false ∧ b.descriptor = false := by simpa using desc
+  obtain ⟨e, he, sa⟩ := origins a ha nd.1
+  obtain ⟨g, hg, sb⟩ := origins b hb nd.2
+  obtain ⟨f, hf⟩ := lift_effect agree he
+  obtain ⟨k, hk⟩ := lift_effect agree hg
+  by_cases same : a.argument = b.argument
+  · simp [same] at exemption
+    rcases inside a ha b hb same nd.1 nd.2 exemption.1.1 exemption.1.2 w exemption.2 e f g k hf hk with
+      pair | ⟨p, pre, u, v, xs, ys, left, right, ne⟩
+    · exact selected_apart judged (sa f hf) (sb k hk) pair w
+    · have result := window_compatible left right ne
+      unfold ComparedPart.compatible at result
+      rw [ite_eq_right wr, ite_eq_right desc, ite_eq_right noExemption] at result
+      exact result
+  · exact selected_apart judged (sa f hf) (sb k hk) (cross hf hk same w) w
+
 end Kernel.StateProof.SuppliedComparison
