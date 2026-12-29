@@ -75,8 +75,10 @@ def typingRefusals (src : SourceProgram) : List String :=
   | _ => ["no bound unit"]
 
 /-- Every unread place of a program, each with the line it is written at. -/
-def unreadIn (src : SourceProgram) (g : Given := given) : List (ReadRecords.Form × String) :=
+def unreadWith (g : Given) (src : SourceProgram) : List (ReadRecords.Form × String) :=
   (unreadData g src).map fun u => (u.form, lineAt src u.site)
+
+def unreadIn (src : SourceProgram) : List (ReadRecords.Form × String) := unreadWith given src
 
 /-- A program that chapter 6 accepts and that leaves nothing unread. -/
 def whole (name : String) (src : SourceProgram) : IO Unit :=
@@ -199,7 +201,7 @@ def unreadClauses : SourceProgram := bundle
 
 #eval demand <|
   let absent := unreadIn (bundle "fn main() -> result: unit pure {\n  let x = absent();\n  return unit;\n}\n")
-  let unended := unreadIn constants { given with fuel := 1 }
+  let unended := unreadWith { given with fuel := 1 } constants
   (if absent.contains (.unresolvedCallee, "absent();") then [] else [s!"a callee of no name: {reprStr absent}"]) ++
     if unended.contains (.unfinishedWalk, "fn main() -> result: unit pure {") then [] else
       [s!"a walk not ended: {reprStr unended}"]
