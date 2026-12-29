@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallStatements
+import Whitefoot.FairEnd
 import Fixtures.Calls
 
 /-!
@@ -19,6 +20,8 @@ machine as code `c` and as the code `c'` that deduplicates one of its calls.
   [EXEC-7], and the deduplicated code ends otherwise.
 - (d) A row that returns the number of its activation, which no program's row
   does: the reason `PureLicenceSound` takes `RowsFollowRenaming`.
+- A pair returned into exchanged destinations. The two executions agree
+  through the exit call, including its argument and the status.
 
 The `#guard`s check the conclusion of `PureLicenceSound` on (a) and (b)
 (`SameObserved` under `Inputs.rename`), and that it fails where a condition
@@ -402,12 +405,22 @@ theorem sourceCallEnds_call (r : Realization FTy Pt) (g : Fn FTy Clause) (site :
     sourceCallEnds r g site (.call e args dests resume) :=
   ⟨e, args, he, Or.inl ⟨hs, dests, resume, rfl, hd⟩⟩
 
+private theorem ends_reads {ctl : Control Pt → Prop} {out : String → Prop}
+    (ps : List Place) (k : List Held → Row Pt) (h : ∀ vs, RowEnds ctl out (k vs)) :
+    RowEnds ctl out (readResults ps k) := by
+  induction ps generalizing k with
+  | nil => exact h []
+  | cons p ps ih => exact .read _ _ fun v => ih _ fun vs => h (v :: vs)
+
 /-- A copy calls nothing and goes on at `next`. -/
 theorem rowEnds_copyRow {ctl : Control Pt → Prop} {out : String → Prop} (next : Pt)
-    (h : ctl (.goto next)) : ∀ src dst : List Place, RowEnds ctl out (copyRow src dst next)
-  | _ :: ss, _ :: ds => RowEnds.read _ _ fun _ => RowEnds.write _ _ _ (rowEnds_copyRow next h ss ds)
-  | [], _ => RowEnds.finish _ h
-  | _ :: _, [] => RowEnds.finish _ h
+    (h : ctl (.goto next)) (src dst : List Place) : RowEnds ctl out (copyRow src dst next) := by
+  unfold copyRow
+  apply ends_reads
+  intro vs
+  induction dst.zip vs with
+  | nil => exact .finish _ h
+  | cons w ws ih => exact .write _ _ _ ih
 
 theorem callEnd_call (e : Pt) (args : List (String × Held)) (ds : List Place) (n : Pt) :
     callEnd (.call e args ds n) = some ⟨args.map (·.2), ds, n⟩ := rfl
@@ -1481,6 +1494,47 @@ example : ¬ LicensedReadsNone stampTwice progC realC "stamp" := by
     h.2 (1, 0) ([], 1) ⟨"stamp", by first | decide | decide +kernel, Or.inl ⟨0, by first | rfl | decide⟩⟩
   cases hr with
   | finish _ hc => exact hc
+
+/-! ## Two results whose destinations exchange places -/
+
+/-- The second call receives the same pair in reverse destination order.
+Its first write must not change the value copied to its second destination. -/
+def pairTwice : Rows := Rows.ofFns [
+  [ fun a => .finish (.call (1, 0) [] [v a "x", v a "y"] (0, 1)),
+    fun a => .finish (.call (1, 0) [] [v a "y", v a "x"] (0, 2)),
+    fun a => exitWith (v a "x") ],
+  [ fun _ => .finish (.ret [u8 1, u8 2]) ]
+]
+
+def pairDeduped : Rows := pairTwice.put (0, 1) fun a =>
+  copyRow [v a "x", v a "y"] [v a "y", v a "x"] (0, 2)
+
+#guard exitOf (run pairTwice) == some 2
+#guard exitOf (run pairDeduped) == some 2
+
+private def pairEnv : Env := {}
+private def pairEnv' : Env := { pairEnv with inputs := pairEnv.inputs.rename Renaming.refl }
+private def pairEnd := nthRoot pairTwice pairEnv 5
+private def copyEnd := nthRoot pairDeduped pairEnv' 4
+
+private def pairAgrees : Bool :=
+  pairEnd.ended.isSome && copyEnd.ended.isSome &&
+    decide (pairEnd.ended = some (exitStatus (.owned (u8 2)))) &&
+    decide (SameObserved Renaming.refl pairEnd.trace copyEnd.trace pairEnd.ended copyEnd.ended)
+
+private theorem pair_check : pairAgrees = true := by decide +kernel
+
+/-- Both executions reach the same observed exit, with no change of names. -/
+theorem pair_observed :
+    ∃ m n : Machine Pt,
+      Reaches pairTwice pairEnv (Machine.start pairTwice) m ∧ Final pairTwice pairEnv m ∧
+      Reaches pairDeduped pairEnv' (Machine.start pairDeduped) n ∧ Final pairDeduped pairEnv' n ∧
+      m.ended = some (exitStatus (.owned (u8 2))) ∧
+      SameObserved Renaming.refl m.trace n.trace m.ended n.ended := by
+  have h := pair_check
+  simp only [pairAgrees, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨pairEnd, copyEnd, nthRoot_le pairTwice pairEnv (Nat.zero_le 5), final_of_ended h.1.1.1,
+    nthRoot_le pairDeduped pairEnv' (Nat.zero_le 4), final_of_ended h.1.1.2, h.1.2, h.2⟩
 
 /-! ## (d) A row that computes with its activation's number -/
 
