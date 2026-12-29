@@ -25,10 +25,8 @@ private theorem tag_kept {x y : Option Owned} {v : Nat}
     (same : x.map Owned.shape = y.map Owned.shape) (tag : x.bind Owned.tag? = some v) :
     y.bind Owned.tag? = some v := by
   obtain ⟨a, rfl, ha⟩ := Option.bind_eq_some_iff.mp tag
-  cases a <;> try cases ha
   obtain ⟨a, rfl, eq⟩ := Option.map_eq_some_iff.mp same.symm
-  cases a <;> cases eq
-  exact ha
+  exact (shape_parts eq).1.trans ha
 
 /-- The last step selects a word at a storage type. Neither a stale tag
 nor a sibling of a different variant can establish the address. -/
@@ -45,13 +43,15 @@ theorem MeasureSupportAt.window (support : MeasureSupportAt σ part base w steps
   | @measure pre a i j rest t m _ path slot len ne =>
     change RegionReads.PathTyped _ _ (.measure i :: suffix) at typed
     cases typed with
-    | many _ _ impossible => cases impossible
+    | many _ _ _ impossible => cases impossible
     | measure _ _ elem => exact ⟨pre, i, j, rest, _, _, rfl, path, slot, len, ne, addr, elem⟩
   | @field pre x i tail exists_ _ ih =>
-    change RegionReads.PathTyped _ _ (.field i :: _) at typed
+    change RegionReads.PathTyped tc b (.field i :: (tail.map RowStep.toStepR ++ suffix)) at typed
+    generalize ht : tail.map (RowStep.toStepR (Ty := T)) ++ suffix = ts at typed
     cases typed with
-    | many _ _ impossible => cases impossible
+    | many _ _ _ impossible => cases impossible
     | @field _ u _ _ plain elem variants field more =>
+      subst ts
       have same := shapes pre ⟨_, rfl⟩ (by simp [RowStep.part])
       unfold shapeAt at same
       rw [present] at same
@@ -69,10 +69,12 @@ theorem MeasureSupportAt.window (support : MeasureSupportAt σ part base w steps
         simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using shapes)
       simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using next
   | @payload pre x tag i tail active _ ih =>
-    change RegionReads.PathTyped _ _ (.payload tag i :: _) at typed
+    change RegionReads.PathTyped tc b (.payload tag i :: (tail.map RowStep.toStepR ++ suffix)) at typed
+    generalize ht : tail.map (RowStep.toStepR (Ty := T)) ++ suffix = ts at typed
     cases typed with
-    | many _ _ impossible => cases impossible
+    | many _ _ _ impossible => cases impossible
     | @payload _ u _ _ fs _ plain elem variant field more =>
+      subst ts
       have same := shapes pre ⟨_, rfl⟩ (by simp [RowStep.part])
       unfold shapeAt at same
       rw [present] at same
@@ -91,5 +93,25 @@ theorem MeasureSupportAt.window (support : MeasureSupportAt σ part base w steps
       have next := ih more (by rw [at_append, present]) child (by
         simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using shapes)
       simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using next
+
+/-- A foreign write meeting the auxiliary word and the measured
+entry together protect every parent of both words. This requires no
+assumption about the types or the tags at those parents. -/
+theorem parent_spared {body : Body T} {act : ActId} {e f : RowEntry} {c q : Place} {i j : Nat}
+    (apart : ParameterWritesApart s body act)
+    (read : e ∈ body.row) (measured : UnderEntry s act e (c.below [i]))
+    (write : f ∈ body.row) (cat : f.cat = .writes) (other : e.path.param ≠ f.path.param)
+    (foreign : UnderEntry s act f q) (hit : q.overlaps (c.below [j]) = true)
+    {g : RowEntry} (member : g ∈ body.row) (writes : g.cat = .writes) (under : UnderEntry s act g p) :
+    p.covers c = false := by
+  refine Bool.eq_false_iff.mpr fun over => ?_
+  by_cases same : e.path.param = g.path.param
+  · have clear := apart g member writes f write (fun eq => other (same.trans eq.symm)) p q under foreign
+    have miss := ov_apart_of_covers clear (ov_covers_trans over (ov_covers_below c [j])) (ov_covers_refl q)
+    rw [Place.overlaps, Bool.or_comm] at miss
+    exact Bool.false_ne_true (miss.symm.trans hit)
+  · have clear := apart g member writes e read same p _ under measured
+    have cover := ov_covers_trans over (ov_covers_below c [i])
+    simp [Place.overlaps, cover] at clear
 
 end Kernel.ReferentVersions
