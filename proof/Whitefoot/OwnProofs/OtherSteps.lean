@@ -329,7 +329,7 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
       obtain ⟨⟨_, _, _, _, _, _, _, agrees⟩, _⟩ := before
       exact ExitOthers.rangesWellFormed_of_frameAgrees agrees
     rw [stack]
-    refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach live taken hs own stack
+    refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach hfrom.carries live taken hs own stack
       (FrozenFrames.still_step hfrom hs fun r _ => by rw [stored]) ?_ ranges (by rw [stored])
       ⟨new, [], ?_, fun e he => (apart e he).1, fun _ h => by cases h⟩ before
     · rw [stored]

@@ -120,7 +120,7 @@ theorem closes_premises (env : Env) (m : Machine Pt) (hr : Reaches closes env (M
     RunPremises closes env cells closes.pr closes.prog { node := some } (fun _ _ => Sym.own) m :=
   runPremises_of_walk (n := 16) closes_realizes (insOf_eq closes (by decide +kernel)) (by decide +kernel)
     (realizedTest_parts closes) (realizedTest_live closes) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
-    (by decide +kernel) env m hr
+    (by decide +kernel) (realizedTest_words closes) env m hr
 
 /-- info: 'OwnFixture.closes_realizes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

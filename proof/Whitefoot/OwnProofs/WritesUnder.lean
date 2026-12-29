@@ -64,6 +64,17 @@ theorem holds_above (ed : Edits (Under chosen) r s t) (root : z.root = r) (spare
     rw [value]
     exact ih
 
+/-- A place no chosen place covers holds a value of the same shape. -/
+theorem shape_after {q : Place} (ed : Edits (Under chosen) r s t) (root : q.root = r)
+    (out : ∀ c, chosen c → c.covers q ≠ true) : (t.get? q).map Held.shape = (s.get? q).map Held.shape := by
+  induction ed with
+  | refl => rfl
+  | put _ under _ put ih =>
+    obtain ⟨c, hc, over⟩ := under
+    exact (PlaceFrame.put_held put fun hit => out c hc (ov_covers_trans over hit)).trans ih
+  | same _ eq ih =>
+    exact (congrArg (Option.map Held.shape) (get?_of_root (by rw [root]; exact eq))).trans ih
+
 /-- The typed position reads the root's own value only. -/
 theorem typedAt_same [DecidableEq Ty] {ty : Ty} (same : t.root? z.root = s.root? z.root) :
     typedAt tc t rt ty z = typedAt tc s rt ty z := by

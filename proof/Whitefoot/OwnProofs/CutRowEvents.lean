@@ -312,6 +312,12 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty}
     simp only [evWrites] at mem
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
     exact .inl rfl
+  | decide h claim =>
+    cases claim with
+    | false => simp [evWrites] at mem
+    | true =>
+      obtain rfl := List.mem_singleton.mp (show w ∈ [Written.word _] by simpa [evWrites] using mem)
+      exact .inr fun v leaves => word_owned leaves
   | close x y =>
     obtain rfl := List.mem_singleton.mp mem
     exact .inr fun v => value_owned fun _ eq => by cases eq; rfl

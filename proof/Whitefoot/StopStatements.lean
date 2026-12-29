@@ -319,6 +319,23 @@ def StateContentsFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C
   ∀ m : Machine P, Reaches R.code R.env (Machine.start R.code) m →
     StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m
 
+/-- At each reachable machine the handles determine types that their frozen
+values fit, including in stores preceding each access of a row. -/
+def FrozenValuesFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  ∀ m, Reaches R.code R.env (Machine.start R.code) m →
+    FrozenContentsFit R.code R.env R.tc R.prog R.nodeOf m
+
+/-- The row and entry obligations suffice to establish frozen value fit
+throughout the execution [SHARE-1, SHARE-3]. -/
+def FrozenContentsFitOfRealization : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
+    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
+    FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val →
+    constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
+    RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
+    (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
+    RowsKeepHandleTypes R → literalsWithoutHandles R.prog = true → FrozenValuesFit R
+
 /-- Chapter 7 excludes its own stuck steps: in a race-free execution of code
 that realizes an accepted program, given what the other parts owe, no strand
 is stuck for a reason chapter 7's judgments exclude. This is the form the
@@ -335,7 +352,7 @@ def OwnershipStepsProgress : Prop :=
     resultsReceived R.tc R.prog = true → RowsKeepHandles R → HostValuesHoldNoHandle R →
     ExitsWalkTheirType R → StartsWalkTheirType R → EdgeInputs R →
     programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
-    (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
+    (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R → FrozenValuesFit R →
     RowsKeepHandleTypes R → literalsWithoutHandles R.prog = true →
     StopsExcluded R.code R.env .ownership
 

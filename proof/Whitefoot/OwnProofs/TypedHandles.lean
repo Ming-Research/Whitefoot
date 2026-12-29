@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.RowEntriesTyped
 # The handles a value holds at a type
 
 `typedHandles` lists the handles a value of a type is or holds, each with the
-kind and type of the object its part's handle type names. Here the list is every such
+kind and the content type of the object its part's handle type names. Here the list is every such
 pair a path of the value gives (`mem_typed`), and what a store holds below a
 root of a type is followed through a read and a write of one place: a read
 finds only pairs the root holds (`Good.read`), and a write of a place adds only
@@ -114,7 +114,7 @@ theorem mem_paths {o : ObjId} : ∀ (l : Path) (v : Owned), v.at? l = some (.han
 variable {Ty : Type} {tc : TypeCells Ty} {s t : Store}
 
 /-- Some path of `v`, a value of type `ty`, has a handle of `o` at a handle
-type that names an object of kind `u.1` and type `u.2`. -/
+type that names objects of kind and content type `u`. -/
 def Holds (tc : TypeCells Ty) (ty : Ty) (v : Owned) (o : ObjId) (u : ObjKind × Ty) : Prop :=
   ∃ l e, v.at? l = some (.handle o) ∧ typeAtPath tc ty v l = some e ∧ tc.handle e = true ∧ tc.object e = some u
 
@@ -141,7 +141,7 @@ theorem mem_typed {ty : Ty} {v : Owned} {o : ObjId} {u : ObjKind × Ty} :
 /-! ## The handles below a place -/
 
 /-- Below place `a`, a place of type `ty`, a handle of `o` stands at a handle
-type that names an object of kind `u.1` and type `u.2`. -/
+type that names objects of kind and content type `u`. -/
 def HeldAt (tc : TypeCells Ty) (s : Store) (a : Place) (ty : Ty) (o : ObjId) (u : ObjKind × Ty) : Prop :=
   ∃ l e, s.get? (a.below l) = some (.owned (.handle o)) ∧ walk tc s a ty l = some e ∧
     tc.handle e = true ∧ tc.object e = some u

@@ -71,7 +71,7 @@ theorem unmade_next (reach : R.Reached m) (o : StrandId) : m.obj? (o, (m.counts 
 structure Step (R : Realized C P Ty) (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (store : Store) (evs : List RowEvent) (v : Owned) (d : Place)
     (k : ObjKind) (o : ObjId) (n : P) : Prop where
-  reached : R.Reached m'
+  reached : R.Arrived m'
   live : m'.ended = none
   strand : m'.strand? s =
     some { st with steps := st.steps + 1, frames := { f with point := n } :: callers }

@@ -40,7 +40,7 @@ theorem stayed_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: call
   rw [stack] at mem
   rcases List.mem_cons.mp mem with eq | hg
   · rw [eq]
-    exact Keeps.land hfrom.1 wf (SharesKept.carried (g := f) hfrom.1 hfrom.2.2.2.1 hfrom.2.2.1 own hfr stack act
+    exact Keeps.land hfrom.1 wf (SharesKept.carried (g := f) hfrom.1 hfrom.carries hfrom.2.2.2.1 hfrom.2.2.1 own hfr stack act
       (.inl ⟨rfl, rfl⟩)) ((top.frame point act).types (congrFun types m'.store))
   · refine waiting_lands hfrom hfr own stack hg hg wf ?_
     exact (keeps g hg).types (congrFun types m'.store)
@@ -455,7 +455,7 @@ theorem joinResults_result {r : StrandReach} {i : StrandId} {n w : Machine P} {y
   | none => simp [joinResults, hy, to, result] at h
 
 /-- The state a node's events leave, from its state on entry. -/
-theorem out_of (reach : R.Reached m) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
+theorem out_of {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some a) :
     R.outAt fn j = some (passEvents (ctxAt R.tc (R.pr fn) b j) a node.evs).1 ∧
       nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true := by
@@ -657,7 +657,7 @@ theorem binder_type (reach : R.Reached m) (mem : st ∈ m.strands) (hfr : st.fra
 /-- A guard that takes effect opens the statement at the block it goes on to,
 whose bindings name the objects the strand then holds. -/
 theorem effect_saved (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st) {g : Frame P}
-    {rest : List (Frame P)} (hfr : st.frames = g :: rest) (reached : R.Reached m') (ended : m'.ended = none)
+    {rest : List (Frame P)} (hfr : st.frames = g :: rest) (reached : R.Arrived m') (ended : m'.ended = none)
     {X : Strand P} (own : m'.strand? s = some X) {next : P} (stack : X.frames = { g with point := next } :: rest)
     (stored : m'.store = m.store) {fn j k : Nat} {b : Body Ty}
     {node : Node Ty} (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b)

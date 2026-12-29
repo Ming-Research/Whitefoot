@@ -69,7 +69,7 @@ theorem own_apart {act : ActId} {r : String} {q : Place} (outside : outsideAct a
   rw [eq] at outside
   simp at outside
 
-theorem Separate.along {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) (from_ : RootsFrom S T)
+theorem Separate.within {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) (from_ : RootsWithin S T)
     (place : b.place = a.place) : Separate T b := by
   have off : ∀ r, Off S a r → Off T b r := by
     intro r apart p hp x has known q hq
@@ -92,6 +92,9 @@ theorem Separate.along {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) 
       · exact h.opened r r' old old' none_ none' ref ref' ne p q hp hq
       · exact absurd own ref'
     · exact absurd own ref
+
+theorem Separate.along {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) (from_ : RootsFrom S T)
+    (place : b.place = a.place) : Separate T b := h.within from_.toRootsWithin place
 
 /-- A state that differs in one root, which it observes no referent at, keeps
 the roots apart where that root's place is apart from the referents. -/
@@ -172,7 +175,7 @@ theorem act_apart (laws : StateLaws σ) {st : State σ} {act : Act σ} {a b : Ar
   have wf' := (Identities.perform_ok laws wf formed).2
   cases act with
   | declare x root y ver =>
-    obtain ⟨p, place, _, _, _, _, _, fresh, _, _, whole⟩ := taken
+    obtain ⟨p, place, _, _, _, _, _, fresh, _, _, whole, _⟩ := taken
     obtain ⟨_, _, _, hroots, _, _, hknown, hnames⟩ := declare_state formed
     have none_ : (st.perform (.declare x root y ver)).formal? root = none := by
       unfold State.formal?
@@ -197,7 +200,7 @@ theorem act_apart (laws : StateLaws σ) {st : State σ} {act : Act σ} {a b : Ar
     · exact .inr (.inl ⟨u, (List.mem_filter.1 old).1⟩)
   | atomic root ver ty site =>
     obtain ⟨p, ⟨place, apart⟩, _⟩ := taken
-    obtain ⟨hknown, hroots⟩ := atomic_from st root ver ty site
+    obtain ⟨hknown, hroots, _⟩ := atomic_from st root ver ty site
     have off : ∀ q, b.place root = some q → ∀ z, HasRoot st z → ∀ q', a.place z = some q' → q.root ≠ q'.root := by
       intro q hq z ⟨u, mem⟩ q' hq'
       rw [place] at hq
@@ -264,7 +267,7 @@ theorem formed_nexts (formed : CodeFormed σ c derives) {q : SPt} {T : State σ}
 /-- The state on entering a loop has no root that a next iteration's has not,
 and observes the same referents. -/
 theorem entering_from {h : HeaderInfo} {E N : State σ} {nexts : List (State σ)} (formed : h.formedIn E nexts = true)
-    (mem : N ∈ nexts) : RootsFrom N E := by
+    (mem : N ∈ nexts) : RootsWithin N E := by
   have ok := HeaderSummary.headerFormed_of formed
   refine ⟨(JoinStages.sameFormals_eq (ok.formals N mem)).symm, fun r ⟨u, hm⟩ => ?_⟩
   obtain ⟨_, _, _, found, _⟩ := ok.incoming N mem r u hm
@@ -348,14 +351,14 @@ theorem step_apart (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     obtain ⟨entry, separate⟩ := acts_apart laws taken (wf _ _ at_) (back _ _ next st at_) ⟨u, hu⟩
     have enters := (Identities.acts_ok laws eacts est (wf _ _ entering) formedIn.1.1.1).2
     have entered := headerWF (est.applyAll eacts) info _ enters formedIn.1.1.2
-    have again : RootsFrom (st.applyAll acts) (est.applyAll eacts) :=
+    have again : RootsWithin (st.applyAll acts) (est.applyAll eacts) :=
       entering_from formedIn.1.1.2 (List.mem_filterMap.2 ⟨(p, acts), next, by
         show (stateAt c derives p).map (·.applyAll acts) = _
         rw [at_]
         rfl⟩)
-    exact ⟨entry, fun h => (separate (h st at_)).along
-      ((again.trans (header_from laws derives enters formedIn.1.1.2 counter)).trans
-        (measures_from laws entered.2.2.2.2.2)) rfl⟩
+    exact ⟨entry, fun h => (separate (h st at_)).within
+      (again.trans ((header_from laws derives enters formedIn.1.1.2 counter).trans
+        (measures_from laws entered.2.2.2.2.2)).toRootsWithin) rfl⟩
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
@@ -436,7 +439,7 @@ theorem captured_outside {s : Store} {act : ActId} {y : String} {h : Held} {ty :
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at typed
     have all := (outside y _ es get rfl).2
-    rw [typed.1.1.2]
+    rw [typed.1.1.1.2]
     exact List.all_eq_true.1 all b.toPlace (by simp [Held.support, RefSupport.places, Held.base])
 
 theorem listed_known {β : Type} {k : String} {b : β} : ∀ l : List (String × β), (k, b) ∈ l →
@@ -535,7 +538,7 @@ structure RunsKnown (R : Reader) (src : SourceProgram) : Prop where
 
 theorem runsKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received) : RunsKnown R src where
+    (h : StaticPremises w permits src env start received) : RunsKnown R src where
   laws := h.laws
   reads := h.reads
   formed := formed R src h.accepts h.reads
@@ -615,7 +618,7 @@ theorem held_covered {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Pla
       have each := h.2
       rw [elem] at each
       have each' : (es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)) = true := each
-      rw [h.1.1.2]
+      rw [h.1.1.1.2]
       exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each' q mem)).1
 
 theorem Separate.beside (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SValuation} (h : Separate st a)

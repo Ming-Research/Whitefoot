@@ -186,8 +186,7 @@ private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames
     have mark := h.unmarked static
     simp only [Option.any_some]
     have parts := matched
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at parts
-    have unmarked := parts.1.1.2.trans mark
+    have unmarked := (matched_kind parts).2.trans mark
     simp only [accessMatches, unmarked, Bool.not_false, Bool.true_or] at matched ⊢
     exact matched
   · unfold writesMatchSources
@@ -297,9 +296,7 @@ theorem contents {row : Row P} {s : Store} {es : List RowEvent}
       rw [eq] at quiet
       simp [Node.beginsAtomic] at quiet
     · rfl
-  claims := fun a v mem claim => by
-    rw [made_claimless (d := d) (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)] at claim
-    cases claim
+  claims := h.kept.claims
   apart := fun _ _ _ _ _ _ _ saved uses root =>
     OpenBelow.entry_apart d.reached d.running d.point d.body saved (uses.imp (·.2) id) root
   begun := fun begins => by rw [h.begins_nothing] at begins; cases begins
@@ -488,7 +485,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
   have above := RowHeldFit.ancestors there
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesProgram at all
+    unfold RealizesOn at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have value : ∀ {t : Ty} {p : Place}, holdsFitExcept d.R.tc d.store t p [] = true → d.store.holds p = true :=
     fun fit => RowHeldFit.holds_of_fit fit rfl

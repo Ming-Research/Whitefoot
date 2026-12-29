@@ -21,8 +21,8 @@ namespace HandleTypes
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {H : List (ObjId × ObjKind × Ty)}
 
-/-- The row strand `s` runs at machine `m` creates object `o`, of kind `t.1` at
-type `t.2`. -/
+/-- The row strand `s` runs at machine `m` creates object `o`, of the kind and at
+the content type `t` gives. -/
 def Creates (R : Realized C P Ty) (m : Machine P) (s : StrandId) (o : ObjId) (t : ObjKind × Ty) : Prop :=
   ∃ (st : Strand P) (f : Frame P) (store : Store) (es : List RowEvent) (w : Owned → List ObjId)
     (v : Owned) (d : Place) (n : P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty),
@@ -35,44 +35,46 @@ omit [DecidableEq Ty] in
 /-- A strand's row creates one object, of one kind and at one type. -/
 theorem creates_one {o o' : ObjId} {t t' : ObjKind × Ty} (h : Creates R m s o t) (h' : Creates R m s o' t') :
     o = o' ∧ t = t' := by
-  obtain ⟨st, f, _, _, _, _, _, _, fn, j, b, node, x, src, run, result, point, body, at_, last, key⟩ := h
-  obtain ⟨st', f', _, _, _, _, _, _, fn', j', b', node', x', src', run', result', point', body', at', last', key'⟩ := h'
+  obtain ⟨st, f, _, _, _, _, _, _, fn, j, b, node, x, src, run, res, point, body, at_, last, key⟩ := h
+  obtain ⟨st', f', _, _, _, _, _, _, fn', j', b', node', x', src', run', res', point', body', at', last', key'⟩ := h'
   have e1 : st = st' := Option.some.inj (run.2.2.1.symm.trans run'.2.2.1)
   obtain ⟨_, top⟩ := run.2.2.2.2.2
   obtain ⟨_, top'⟩ := run'.2.2.2.2.2
   rw [e1] at top
   have e2 : f = f' := (List.cons.inj (top.symm.trans top')).1
+  rw [e1, e2] at res
+  have kind : t.1 = t'.1 := by
+    have same := res.symm.trans res'
+    simp only [RowResult.ok.injEq, Control.create.injEq] at same
+    exact same.2.2.1
   rw [e2] at point key
-  rw [e1, e2, result'] at result
   obtain ⟨e3, e4⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
   rw [e3] at body
   have e5 : b = b' := Option.some.inj (body.symm.trans body')
   rw [e4, e5] at at_
   have e6 : node = node' := Option.some.inj (at_.symm.trans at')
   rw [e6] at last
-  have kind : t'.1 = t.1 := by
-    cases result
-    rfl
-  exact ⟨key.trans key'.symm, Prod.ext kind.symm (Ev.share.inj (Option.some.inj (last.symm.trans last'))).2.2⟩
+  exact ⟨key.trans key'.symm, Prod.ext kind (Ev.share.inj (Option.some.inj (last.symm.trans last'))).2.2⟩
 
-/-- The objects that exist before the entry starts, each with its kind and the
-type of its value. -/
+/-- The objects that exist before the entry starts, each with the type of its
+state. -/
 def startCreations (R : Realized C P Ty) : List (ObjId × ObjKind × Ty) :=
   (Code.entryStart (P := P) R.code).objects.zipIdx.filterMap fun x =>
-    (R.nodeOf.object x.2).map fun t => (([], x.2), x.1.kind, t)
+    (R.nodeOf.object x.2).map fun t => (([], x.2), .shared, t)
 
 omit [DecidableEq Ty] in
-theorem mem_startCreations {o : ObjId} {t : ObjKind × Ty} :
-    (o, t) ∈ startCreations R ↔ StartedOf R.code R.nodeOf o t := by
+theorem mem_startCreations {o : ObjId} {t : ObjKind × Ty} : (o, t) ∈ startCreations R ↔
+    t.1 = .shared ∧ StartedAs R.code R.nodeOf o t.2 := by
   unfold startCreations
   rw [List.mem_filterMap]
   constructor
   · rintro ⟨⟨x, i⟩, mem, eq⟩
     obtain ⟨u, type, eq⟩ := Option.map_eq_some_iff.mp eq
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact ⟨i, x, rfl, List.mk_mem_zipIdx_iff_getElem?.mp mem, rfl, type⟩
-  · rintro ⟨i, x, rfl, get, kind, type⟩
-    exact ⟨(x, i), List.mk_mem_zipIdx_iff_getElem?.mpr get, by simp [type, kind]⟩
+    exact ⟨rfl, i, x, rfl, List.mk_mem_zipIdx_iff_getElem?.mp mem, type⟩
+  · obtain ⟨k, t⟩ := t
+    rintro ⟨(rfl : k = .shared), i, x, rfl, get, type⟩
+    exact ⟨(x, i), List.mk_mem_zipIdx_iff_getElem?.mpr get, by simp [type]⟩
 
 /-- `H` lists the creations on one path from the start to `m`, the last first,
 after them the objects of the start. -/
@@ -124,10 +126,10 @@ omit [DecidableEq Ty] in
 it. -/
 theorem of_created (path : Reaches R.code R.env (Machine.start R.code) m) {o : ObjId} {t : Ty}
     (h : CreatedAs R.code R.env R.prog R.nodeOf m o t) : ∃ H k, Trail R m H ∧ (o, k, t) ∈ H := by
-  rcases h with ⟨i, x, key, get, type⟩ | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result,
+  rcases h with started | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result,
     point, body, at_, last, key, step, tail⟩
   · obtain ⟨H, trail, sub⟩ := along path .start
-    exact ⟨H, x.kind, trail, sub _ (mem_startCreations.mpr ⟨i, x, key, get, rfl, type⟩)⟩
+    exact ⟨H, .shared, trail, sub _ (mem_startCreations.mpr ⟨rfl, started⟩)⟩
   obtain ⟨H, trail⟩ := of_reaches run.1
   have made : Creates R before s o (k, t) :=
     ⟨st, f, store, es, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, key⟩
@@ -138,10 +140,7 @@ omit [DecidableEq Ty] in
 /-- What a trail lists was created on a path to its machine. -/
 theorem created (h : Trail R m H) : ∀ o t, (o, t) ∈ H → CreatedAs R.code R.env R.prog R.nodeOf m o t.2 := by
   induction h with
-  | start =>
-    intro o t mem
-    obtain ⟨i, x, key, get, _, type⟩ := mem_startCreations.mp mem
-    exact .inl ⟨i, x, key, get, type⟩
+  | start => exact fun _ _ mem => .inl (mem_startCreations.mp mem).2
   | made _ made step ih =>
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
@@ -182,25 +181,38 @@ theorem creates_fresh {o : ObjId} {t : ObjKind × Ty} (h : Creates R m s o t) :
     rw [eq] at mem
     exact none_ ob mem
 
+omit [DecidableEq Ty] in
+/-- The machines before the last step of a trail are before its end too. -/
+private theorem past_back {on : Machine P → Prop} {m m' : Machine P} {src : StepSource}
+    (step : stepAt R.code R.env m src = some m') (past : ∀ u, StrictlyBefore R.code R.env m' u → on u) :
+    ∀ u, StrictlyBefore R.code R.env m u → on u := by
+  rintro u ⟨start, v, src', first, path⟩
+  exact past u ⟨start, v, src', first, path.trans (.step _ _ _ src step (.refl _))⟩
+
 section
-variable (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+variable {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+  (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
 include real
 
 /-- The objects a trail lists are those its machine records a walk for. -/
-theorem Trail.walked (h : Trail R m H) :
+theorem Trail.walked (h : Trail R m H)
+    (past : ∀ u, StrictlyBefore R.code R.env m u → on u := by realized_past) :
     (∀ o t, (o, t) ∈ H → ∃ w, (o, w) ∈ m.walks) ∧ ∀ o w, (o, w) ∈ m.walks → ∃ t, (o, t) ∈ H := by
-  have creates : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
+  have creates : ∀ m, on m → CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf m := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := real
     exact h.1
   induction h with
   | start =>
     refine ⟨fun o t mem => ?_, fun o w mem => ?_⟩
-    · obtain ⟨i, x, rfl, get, _⟩ := mem_startCreations.mp mem
+    · obtain ⟨i, x, rfl, get, _⟩ := (mem_startCreations.mp mem).2
       exact ⟨x.walk, EntryStart.mem_of_lookup (Machine.start_walk?_of_get get)⟩
     · obtain ⟨i, x, rfl, get, _⟩ := Machine.start_walk_mem mem
       obtain ⟨_, t, type, _⟩ := (StartState.realized real).objects i x get
-      exact ⟨(x.kind, t), mem_startCreations.mpr ⟨i, x, rfl, get, rfl, type⟩⟩
+      exact ⟨(.shared, t), mem_startCreations.mpr ⟨rfl, i, x, rfl, get, type⟩⟩
   | @made m m' H s o t before made step ih =>
+    have ih := ih (past_back step past)
+    have here : Reaches R.code R.env (Machine.start R.code) m → on m := fun start =>
+      past m ⟨start, m', .strand s, step, .refl _⟩
     obtain ⟨st, f, store, es, w, v, d, n, fn, j, b, node, x, src, run, result, _, _, _, _, key⟩ := made
     rcases WalkOrder.step_walks real before.reaches step with ⟨_, other⟩ |
         ⟨st', f', store', es', k', w', v', d', n', run', _, added⟩
@@ -224,6 +236,9 @@ theorem Trail.walked (h : Trail R m H) :
       · rw [(Prod.mk.inj (List.mem_singleton.mp mem)).1]
         exact ⟨t, List.mem_cons_self⟩
   | @kept m m' H src before none_ step ih =>
+    have ih := ih (past_back step past)
+    have here : Reaches R.code R.env (Machine.start R.code) m → on m := fun start =>
+      past m ⟨start, m', src, step, .refl _⟩
     have same : m'.walks = m.walks := by
       cases src with
       | strand s =>
@@ -231,7 +246,7 @@ theorem Trail.walked (h : Trail R m H) :
             ⟨st, f, store, es, k, w, v, d, n, run, result, _⟩
         · exact same
         · obtain ⟨fn, j, b, node, x, src, t, point, body, at_, last, _⟩ :=
-            creates m s st f store es k w v d n run result
+            creates m (here before.reaches) s st f store es k w v d n run result
           exact (none_ s _ (k, t) rfl
             ⟨st, f, store, es, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, rfl⟩).elim
       | host s =>
@@ -243,7 +258,8 @@ theorem Trail.walked (h : Trail R m H) :
     exact ih
 
 /-- An object the machine records a walk for is listed. -/
-theorem Trail.listed (h : Trail R m H) {o : ObjId} {w : Owned → List ObjId} (walk : m.walk? o = some w) :
+theorem Trail.listed (h : Trail R m H) {o : ObjId} {w : Owned → List ObjId} (walk : m.walk? o = some w)
+    (past : ∀ u, StrictlyBefore R.code R.env m u → on u := by realized_past) :
     ∃ t, (o, t) ∈ H := by
   obtain ⟨⟨q, u⟩, found, _⟩ := Option.map_eq_some_iff.mp walk
   have key : q = o := by simpa using List.find?_some found
@@ -251,16 +267,20 @@ theorem Trail.listed (h : Trail R m H) {o : ObjId} {w : Owned → List ObjId} (w
   exact (h.walked real).2 q u (List.mem_of_find?_eq_some found)
 
 /-- A trail lists an object once. -/
-theorem Trail.once (h : Trail R m H) : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t' := by
+theorem Trail.once (h : Trail R m H) (o : ObjId) (t t' : ObjKind × Ty) (mem : (o, t) ∈ H) (mem' : (o, t') ∈ H)
+    (past : ∀ u, StrictlyBefore R.code R.env m u → on u := by realized_past) : t = t' := by
+  revert o t t' mem mem'
   induction h with
   | start =>
     intro o t t' mem mem'
-    obtain ⟨i, x, rfl, get, kind, type⟩ := mem_startCreations.mp mem
-    obtain ⟨j, x', eq, get', kind', type'⟩ := mem_startCreations.mp mem'
+    obtain ⟨i, _, rfl, _, type⟩ := (mem_startCreations.mp mem).2
+    obtain ⟨j, _, eq, _, type'⟩ := (mem_startCreations.mp mem').2
     obtain rfl := (Prod.mk.inj eq).2
-    obtain rfl := Option.some.inj (get.symm.trans get')
-    exact Prod.ext (kind.symm.trans kind') (Option.some.inj (type.symm.trans type'))
+    exact Prod.ext ((mem_startCreations.mp mem).1.trans (mem_startCreations.mp mem').1.symm)
+      (Option.some.inj (type.symm.trans type'))
   | @made m m' H s o t before made step ih =>
+    have ih := ih (past_back step past)
+    have past := past_back step past
     have new : ∀ t', (o, t') ∉ H := fun t' mem => by
       obtain ⟨w, mem⟩ := (before.walked real).1 o t' mem
       exact (creates_fresh made).2 w mem
@@ -272,7 +292,7 @@ theorem Trail.once (h : Trail R m H) : ∀ o t t', (o, t) ∈ H → (o, t') ∈ 
     · rw [(Prod.mk.inj eq').1] at mem
       exact (new _ mem).elim
     · exact ih o' u u' mem mem'
-  | kept _ _ _ ih => exact ih
+  | kept _ _ step ih => exact ih (past_back step past)
 
 /-- What the list `H'` of the machine after a step of strand `s` from `m` is
 to the list `H` of `m`: it has the creation the step makes and no other new
@@ -287,7 +307,8 @@ structure Grows (R : Realized C P Ty) (H H' : List (ObjId × ObjKind × Ty)) (m 
 
 /-- A step that creates an object adds it to the list. -/
 theorem Trail.grows_made (h : Trail R m H) {o : ObjId} {t : ObjKind × Ty} (made : Creates R m s o t)
-    (step : stepAt R.code R.env m (.strand s) = some m') : Grows R H ((o, t) :: H) m s where
+    (past : ∀ u, StrictlyBefore R.code R.env m u → on u := by realized_past) :
+    Grows R H ((o, t) :: H) m s where
   keeps _ mem := List.mem_cons_of_mem _ mem
   made o' t' made' := by
     obtain ⟨rfl, rfl⟩ := creates_one made made'
@@ -297,16 +318,26 @@ theorem Trail.grows_made (h : Trail R m H) {o : ObjId} {t : ObjKind × Ty} (made
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
       exact .inr made
     · exact .inl mem
-  once := (Trail.made h made step).once real
+  once _ _ _ mem mem' := by
+    rcases List.mem_cons.mp mem with eq | mem <;> rcases List.mem_cons.mp mem' with eq' | mem'
+    · exact (Prod.mk.inj eq).2.trans (Prod.mk.inj eq').2.symm
+    · rw [(Prod.mk.inj eq).1] at mem'
+      obtain ⟨w, mem'⟩ := (h.walked real).1 _ _ mem'
+      exact ((creates_fresh made).2 w mem').elim
+    · rw [(Prod.mk.inj eq').1] at mem
+      obtain ⟨w, mem⟩ := (h.walked real).1 _ _ mem
+      exact ((creates_fresh made).2 w mem).elim
+    · exact h.once real _ _ _ mem mem'
   listed _ _ walk := h.listed real walk
   created := h.created
 
 /-- A step that creates none keeps it. -/
-theorem Trail.grows_kept (h : Trail R m H) (none_ : ∀ o t, ¬ Creates R m s o t) : Grows R H H m s where
+theorem Trail.grows_kept (h : Trail R m H) (none_ : ∀ o t, ¬ Creates R m s o t)
+    (past : ∀ u, StrictlyBefore R.code R.env m u → on u := by realized_past) : Grows R H H m s where
   keeps _ mem := mem
   made o t made := (none_ o t made).elim
   back _ _ := .inl
-  once := h.once real
+  once _ _ _ mem mem' := h.once real _ _ _ mem mem'
   listed _ _ walk := h.listed real walk
   created := h.created
 

@@ -30,25 +30,14 @@ their types. -/
 def Sound (d : RowRun C P Ty) (H : List (ObjId × ObjKind × Ty)) (u : Store) : Prop :=
   ∀ r T, Known d H r T → Good d.R.tc H u r T
 
-theorem sound_start (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m) : Sound d H d.m.store := by
-  intro r T known
-  rcases known with root | ⟨c, rfl⟩
-  · exact typed.roots r T root
-  · refine good_root fun v here => ?_
-    rcases registry.plain _ v here with ⟨_, _, eq⟩ | ⟨k, _, eq⟩ | empty
-    · cases eq
-    · cases k <;> cases eq
-    · cases v with
-      | owned v => exact (bare_of_handles empty).good
-      | _ => exact goodHeld_plain fun _ eq => nomatch eq
-
 theorem strand_mem (d : RowRun C P Ty) : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The type a stack gives a binding is its frame's function's declaration, or
 the one its caller gives a binding of the entry's caller. -/
-theorem root_decl {R : Realized C P Ty} {frames : List (Frame P)} {a : ActId} {x : String} {T : Ty} {u : Store}
-    (h : R.rootTy frames u (.binding a x) = some T) :
-    (∃ g ∈ frames, g.act = a ∧ ∃ fn k b, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
+theorem root_decl {R : Realized C P Ty} {st : Strand P} {a : ActId} {x : String} {T : Ty} {u : Store}
+    (h : R.rootTy st.frames u (.binding a x) = some T) :
+    (∃ g ∈ st.frames, g.act = a ∧ ∃ fn k b, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
       b.decl? x = some (T, .own)) ∨ R.nodeOf.callerTy (.binding a x) = some T := by
   simp only [Realized.rootTy, stackRootTy] at h
   split at h
@@ -62,10 +51,11 @@ theorem root_decl {R : Realized C P Ty} {frames : List (Frame P)} {a : ActId} {x
     · cases h
   · exact .inr h
 
-/-- A root with a type on a strand's stack is a constant's or has that type of
-the list. -/
-theorem stack_typed {R : Realized C P Ty} {m : Machine P} {st : Strand P} (mem : st ∈ m.strands)
-    (typed : Typed R H m) {r : Root} {T : Ty} (h : R.rootTy st.frames m.store r = some T) :
+omit [Code C P] in
+/-- A root with a type on a strand's stack has that type in the machine, but a
+constant's. -/
+theorem root_known {R : Realized C P Ty} {m : Machine P} {st : Strand P} (mem : st ∈ m.strands) (typed : Typed R H m)
+    {r : Root} {T : Ty} (h : R.rootTy st.frames m.store r = some T) :
     TypedRoot R H m.strands r T ∨ ∃ c, r = .constant c := by
   cases r with
   | binding a x =>
@@ -73,7 +63,7 @@ theorem stack_typed {R : Realized C P Ty} {m : Machine P} {st : Strand P} (mem :
     · exact .inl (.inl ⟨st, mem, g, hg, act, fn, k, point, b, body, decl⟩)
     · exact .inl (.inr outer)
   | state o =>
-    have names := WaitingKept.named_binder (R := R) mem (fun _ mem => mem) h
+    have names := WaitingKept.named_binder (R := R) mem (fun _ inside => inside) h
     obtain ⟨t, eq, listed⟩ := typed.binders o _ names
     obtain rfl := (Prod.mk.inj (Option.some.inj eq)).1
     exact .inl listed
@@ -84,7 +74,7 @@ theorem stack_typed {R : Realized C P Ty} {m : Machine P} {st : Strand P} (mem :
 /-- A root with a type on the row's stack is known at that type. -/
 theorem known_of (typed : Typed d.R H d.m) {r : Root} {T : Ty}
     (h : d.R.rootTy d.st.frames d.m.store r = some T) : Known d H r T :=
-  stack_typed (strand_mem d) typed h
+  root_known (strand_mem d) typed h
 
 /-- So is a root with a type a written place is judged at, a frozen value's
 with them [SHARE-1]. -/
@@ -99,10 +89,29 @@ theorem known_after (typed : Typed d.R H d.m) {u : Store}
   | true =>
     cases r with
     | frozen o =>
-      refine .inl ⟨.frozen, (reach_listed (fun _ => True) (rt := d.R.rootTy d.st.frames u)
+      refine .inl ((reach_listed (fun _ => True) (rt := d.R.rootTy d.st.frames u)
         (fun r t root => sound r t (known_of typed (by rw [← types]; exact root)))
-        (fun x t listed => sound _ t (.inl ⟨.frozen, listed⟩)) (fun _ _ _ => trivial) h).1⟩
+        (fun x t listed => sound _ t (.inl listed)) (fun _ _ _ => trivial) h).1)
     | _ => cases nf
+omit [Code C P] [DecidableEq Ty] in
+/-- Below a root that is no binding and no object's the store holds no
+handle. -/
+theorem constant_bare {R : Realized C P Ty} {m : Machine P} (registry : HandleMoves.Registry m) {r : Root} {T : Ty}
+    (constant : ∃ c, r = .constant c) : Good R.tc H m.store r T := by
+  obtain ⟨c, rfl⟩ := constant
+  refine good_root fun v here => ?_
+  rcases registry.plain _ v here with ⟨_, _, eq⟩ | ⟨k, _, eq⟩ | empty
+  · cases eq
+  · cases k <;> cases eq
+  · cases v with
+    | owned v => exact (bare_of_handles empty).good
+    | _ => exact goodHeld_plain fun _ eq => nomatch eq
+
+theorem sound_start (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m) : Sound d H d.m.store := by
+  intro r T known
+  rcases known with root | ⟨c, rfl⟩
+  · exact typed.roots r T root
+  · exact constant_bare registry ⟨c, rfl⟩
 
 /-- A root that is no constant is known at one type. -/
 theorem known_same (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') {r : Root}
@@ -126,7 +135,7 @@ theorem known_same (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H �
     · exact Option.some.inj (outer'.symm.trans outer)
   | state o =>
     rcases known_of typed h with mem | ⟨_, eq⟩
-    · exact listed_once once root mem
+    · exact (Prod.mk.inj (once o _ _ root mem)).2
     · cases eq
   | constant c => exact (nc c rfl).elim
   | word _ => simp [Realized.rootTy, stackRootTy] at h
@@ -145,7 +154,7 @@ theorem known_bind {y : String} {T : Ty} (known : Known d H (.binding d.f.act y)
 
 theorem run_lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
-  unfold RealizesProgram at all
+  unfold RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-! ## One access -/
@@ -247,7 +256,7 @@ theorem before_at {x : RowAccess d} {n : Nat} {u : Store} (count : (RowEvent.acc
 
 theorem kind_at {x : RowAccess d} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (ev : x.atEvent pre e sa) :
     x.access.kind = sa.kind :=
-  (RowOwners.match_loc (x.positions.2 _ _ _ ev).2.1).1
+  (matched_kind (x.positions.2 _ _ _ ev).2.1).1
 
 /-- What the accesses `rs` of the event after `pre`, made after its accesses
 `left`, find at the written places of a type is of the list. -/

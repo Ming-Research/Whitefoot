@@ -265,8 +265,8 @@ theorem begin_reads {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : Atomic
   exact ⟨u, at1, sound, fun p hp =>
     founds_all inside loud founds p (List.contains_iff_mem.mp (List.all_eq_true.mp (kept_at kept split) p hp))⟩
 
-/-- The objects a begin names are of the list, each at the type of the state its
-handle's type names. -/
+/-- The objects a begin names are of the list, each at the kind and the content type
+its handle's type names. -/
 theorem begin_held {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin x h g]) (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d) {o : ObjId} {hd : Atomic} {n : P}
@@ -340,8 +340,9 @@ theorem begin_pairs {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : Nod
       ∀ (tc : TypeCells Ty) (b : Body Ty) (t : Ty), (b.placeTy tc p).bind tc.state = some t →
         (i, .shared, t) ∈ handlesBegun tc b h g o hd := by
   have found : ∀ (tc : TypeCells Ty) (b : Body Ty) (t : Ty) (i : ObjId), (b.placeTy tc p).bind tc.state = some t →
-      ((b.placeTy tc p).bind tc.state).map (i, ObjKind.shared, ·) = some (i, .shared, t) := fun _ _ _ _ ty => by
-    rw [ty]
+      ((b.placeTy tc p).bind tc.object).map (i, ·) = some (i, .shared, t) := fun _ _ _ _ ty => by
+    obtain ⟨th, at_, state⟩ := Option.bind_eq_some_iff.mp ty
+    rw [at_, Option.bind_some, TypeCells.object_of_state state]
     rfl
   unfold controlMatches at hc
   generalize nodeReleases c st0 evs = pair at hc
@@ -392,7 +393,7 @@ variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f
 
 /-- The store a row leaves and the values its control carries hold only
 handles of the list, at their types. -/
-theorem row_typed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
+theorem row_typed (rows : RowsKeepHandleTypesAt R m) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
     (run : R.AgreedRun m) (registry : HandleMoves.Registry m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (running : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs ctl) :
@@ -405,7 +406,7 @@ theorem row_typed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node, at_, _, _⟩ := stepRealizes_ok hz
-  have kept := (rows m s st f fn j c a node store evs ctl running point at_ res).1
+  have kept := rows.1 s st f fn j c a node store evs ctl running point at_ res
   obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some at_
   have state := Realized.stateAt_of (R := R) body input
   suffices main : (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
@@ -437,7 +438,7 @@ the list at their types begins it on objects of the list, each of the type of
 the handle and of the declaration of each of the statement's bindings that
 names it. Of the machine this asks no frame's agreement and no fact but that
 the run reaches it. -/
-theorem begin_names (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _ => True) m)
+theorem begin_names (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (running : RunningFrame R.code R.env m s st f) {after : Store} {o : ObjId} {hd : Atomic} {n : P}
     (ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok after evs (.atomicBegin o hd n))
@@ -453,7 +454,7 @@ theorem begin_names (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
   rw [ran] at hz
   obtain ⟨c, a, node', at_, acts, _⟩ := stepRealizes_ok hz
-  have kept := (rows m s st f fn j c a node' after evs _ running point at_ res).1
+  have kept := rows.1 s st f fn j c a node' after evs _ running point at_ res
   obtain ⟨b', body', input, atNode', context⟩ := nodeAt?_some at_
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain rfl := Option.some.inj (atNode.symm.trans atNode')
@@ -486,7 +487,7 @@ theorem begin_names (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
 /-- Each object a strand begins a statement on is of the list, at the type
 `beginAtType` asks of the statement's bindings and handles and of each binding
 of the strand that names the object. -/
-theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _ => True) m)
+theorem begin_typed (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (mem : st ∈ m.strands) (live : m.ended = none) {after : Store} {os : List ObjId}
     (cap : beginCapture R.code m st = some (f, after, os)) {o : ObjId} (ho : o ∈ os) :
@@ -529,7 +530,7 @@ theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
       have eq := root'.symm.trans root
       cases eq
       rfl
-    rw [listed_once once ⟨_, held⟩ ⟨_, held'⟩]
+    rw [(Prod.mk.inj (once _ _ _ held held')).2]
     exact ⟨decl, ty⟩
   have state_of : ∀ {a : ActId} {y : String}, boundState after a y = some ⟨.state i, []⟩ →
       after.root? (.binding a y) = some (.ref ⟨.state i, []⟩) := by
@@ -580,7 +581,7 @@ theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
           obtain rfl := Option.some.inj (last'.symm.trans last)
           exact begun⟩] at got
         obtain ⟨t', decl', mem'⟩ := typed.binders i _ ⟨g', b', y, binder, ⟨[], got⟩, rfl⟩
-        rw [decl', listed_once once mem' ⟨_, held⟩]
+        rw [decl', (Prod.mk.inj (once i _ _ mem' held)).2]
 
 omit [DecidableEq Ty] in
 private theorem states_named {b : Body Ty} {t : Store} {act : ActId} {ys : List String}
@@ -594,20 +595,20 @@ private theorem states_named {b : Body Ty} {t : Store} {act : ActId} {ys : List 
   · cases eq
 
 private theorem alike_of_typed (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t')
-    {xs : List (ObjId × Option (Ty × BindMode))} (each : ∀ p ∈ xs, ∃ t, p.2 = some (t, .ref) ∧ ∃ k, (p.1, k, t) ∈ H) :
+    {xs : List (ObjId × Option (Ty × BindMode))} (each : ∀ p ∈ xs, ∃ t, p.2 = some (t, .ref) ∧ (p.1, .shared, t) ∈ H) :
     (xs.all fun p => xs.all fun q => p.1 != q.1 || p.2 == q.2) = true := by
   refine List.all_eq_true.mpr fun p hp => List.all_eq_true.mpr fun q hq => ?_
   obtain ⟨t, dp, hp⟩ := each p hp
   obtain ⟨u, dq, hq⟩ := each q hq
   by_cases same : p.1 = q.1
   · rw [same] at hp
-    rw [dp, dq, listed_once once hp hq]
+    rw [dp, dq, (Prod.mk.inj (once _ _ _ hp hq)).2]
     simp
   · simp [same]
 
 /-- The statement bindings of a running frame that name one object of the list
 are declared alike, those its row begins a statement with among them. -/
-theorem names_alike (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _ => True) m)
+theorem names_alike (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (running : RunningFrame R.code R.env m s st f) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j)) :
     rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
@@ -639,7 +640,7 @@ theorem names_alike (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
         obtain rfl : i = p.1 := by
           cases eq
           rfl
-        exact ⟨t, decl.trans declared, _, held⟩
+        exact ⟨t, decl.trans declared, held⟩
       · cases new
 
 end HandleTypes

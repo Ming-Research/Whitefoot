@@ -38,8 +38,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
-  7's descriptions and the state's summaries have the same targets (#2088),
-  the state at each head covers its arrivals (`StepStaysCovered`, open, #893)
+  7's descriptions and the state's summaries have the same targets (#2088)
   and the holder holds one place. It is still owed for the symbols a formation
   captures (`Sym.at`), which need that the lowering gives each formation its
   own (#1225); for the paths a summary holds no separate offsets of, a run's
@@ -136,6 +135,7 @@ structure OwnershipPremises : Prop where
   edges : RaceFreeRuns (R.started src start received) env → EdgeInputs (w.realized src env start received)
   waits : ∃ waits, WaitsFormed waits (R.bodies src)
   contents : RaceFreeRuns (R.started src start received) env → StateContentsFit (w.realized src env start received)
+  frozen : RaceFreeRuns (R.started src start received) env → FrozenValuesFit (w.realized src env start received)
   types : RaceFreeRuns (R.started src start received) env → RowsKeepHandleTypes (w.realized src env start received)
   literals : literalsWithoutHandles (R.bodies src) = true
 

@@ -48,7 +48,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.quiet free)
       (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
-      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
+      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free) (h.ownership.frozen free)
       (h.ownership.types free) h.ownership.literals
   have ctx : StopsExcluded (R.started src start received) env .contexts :=
     contextStopsExcluded accepts h.ownership choice h.contexts plain h.rows.texts h.rows.once free

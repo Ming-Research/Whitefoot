@@ -61,11 +61,11 @@ theorem entry_bindings (ctl : d.ctl = .tail entry bindings rel) (free : ∀ x v,
 state one of its statements holds. -/
 theorem passed_outside (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .tail entry bindings rel) {n : String}
     {v : Held} {ts : List Place} (mem : (n, v) ∈ bindings) (targets : v.targets = some ts) {r : Root}
-    (at' : ExitHistory.Selects ts v.base r) : RowEdits.Outside d r := by
+    (at' : ExitHistory.Selects ts v.base r) (off : ∀ o, r ≠ .word o) : RowEdits.Outside d r := by
   have outside := StackOrder.tail_outside d.toRowWhole ctl (n, v) mem ts targets
   refine ⟨SharesKept.of_points (Z := fun r => ∀ y, r ≠ .binding d.f.act y)
     ⟨fun q hq => outside_root (List.all_eq_true.mp outside.1 q hq),
-      fun q hq => outside_root (List.all_eq_true.mp outside.2 q hq)⟩ (.inl at'), ?_⟩
+      fun q hq => outside_root (List.all_eq_true.mp outside.2 q hq)⟩ (.inl at'), off, ?_⟩
   intro y binder o ks bound root
   subst root
   have leaves := StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran
@@ -79,7 +79,10 @@ theorem passed_type (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .tail 
     (at' : ExitHistory.Selects ts v.base r) :
     d.R.rootTy callers d.store r = d.R.rootTy d.st.frames d.store r := by
   rw [RowShares.boundary_types d.toRowContext (quiet ctl) d.finalBoundary, row_types stack fun _ hx => hx]
-  exact callers_type stack (passed_outside stack ctl mem targets at')
+  by_cases word : ∃ o, r = .word o
+  · obtain ⟨o, rfl⟩ := word
+    rfl
+  exact callers_type stack (passed_outside stack ctl mem targets at' fun o eq => word ⟨o, eq⟩)
 
 /-- The arguments' checks read the types of the roots they select alone. -/
 theorem argument_types {tc : TypeCells Ty} {s : Store} {rt rt' : Root → Option Ty} {b : Body Ty}
@@ -517,7 +520,7 @@ theorem callers_agree (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.fram
       rw [enters ctl, d.point]
       rfl
   have vals : ∀ z ∈ callers, d.R.val m' z = d.R.val d.m z := fun z hz =>
-    (capturesKept_step d.reached.1 d.m m' d.strand d.strand d.strand d.st X z z d.reached.2.2.1 h.2.2.2.1 h.2.2.1
+    (capturesKept_step d.m m' d.strand h.carries d.strand d.strand d.st X z z d.reached.2.2.1 h.2.2.2.1 h.2.2.1
       (by rw [stack]; exact List.mem_cons_of_mem _ hz) own rfl).2.2 _ _ _ _ stack hz frames hz
   have here := (Realized.suspendedAgree_valuedAt (R := d.R) (m := d.m) (x := m') (y := m')
     (frames := next d entry :: callers) rfl rfl [] _ callers vals).mp moved
@@ -595,7 +598,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
       rw [← Machine.afterRow_counts m s store evs] at passed
       exact passed
     obtain ⟨a', G, state, shared⟩ := entry_shares (v := R.val m' (next row entry)) (rt := R.rootTy X.frames m'.store)
-      (act := fresh row) reached at'.body
+      (act := fresh row) (Realized.bodyChecks_of_realizes reached.1) at'.body
       (Nat.lt_of_le_of_lt (Nat.zero_le _) (List.getElem?_eq_some_iff.mp at'.atNode).1) wf (by
         intro x t param
         obtain ⟨v, one, two, _⟩ := entry_pair bind.names bind.copies param

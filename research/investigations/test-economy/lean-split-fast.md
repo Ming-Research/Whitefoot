@@ -501,23 +501,153 @@ Fast alone reached 86 in the proposed replay. Even 81 cannot guarantee 35
 free places. A single build, the first static check, other projects,
 prechecks and ahead checks can all start outside this admission decision.
 
-Use the requesting work. Whitefoot's `ci.fast.work_input` names `work`.
+The switch was told by the requesting work. Whitefoot's `ci.fast.work_input` names `work`.
 The engine [formats the request's work number](https://github.com/Ming-Research/wf-agents/blob/2c765cd031414b4bedf5e45de4a96848d14a4551/crates/carry/src/host/github/fast.rs#L1947-L1953)
 and [includes it in the fast dispatch](https://github.com/Ming-Research/wf-agents/blob/2c765cd031414b4bedf5e45de4a96848d14a4551/crates/carry/src/host/github/fast.rs#L3361-L3390).
 [Run 52066263118](https://github.com/Ming-Research/Whitefoot/actions/runs/52066263118/job/160990455977)
 read the actual dispatch for work 2211. It carried the string `2211`,
 the requested commit and sender `ming-research-app[bot]`. GitHub lists the
 same actor for the switch runs 52044411026, 52051821140 and 52058726613.
-Only that actor with the exact work string `480` gets 84. Unknown inputs
-and other actors get 81. [Run 52065166750](https://github.com/Ming-Research/Whitefoot/actions/runs/52065166750)
+Only that actor with the exact work string `480` got 84. Unknown inputs
+and other actors got 81. [Run 52065166750](https://github.com/Ming-Research/Whitefoot/actions/runs/52065166750)
 shows that several trial refs coexist. Even a unique tip cannot distinguish
 two works asking about the same commit.
 
-Reading the dispatch identity costs no API requests. Raising the limit
+Reading the dispatch identity cost no API requests. Raising the limit
 can make the counter list more runs. At 70 held it stops at 72, while at
-81 or 84 it continues if there are more runs to count. Keep the existing
+81 it continues if there are more runs to count. Keep the existing
 single-machine fallback below 1,500 remaining requests.
 
-After the switch remove that match and its tests, leaving 81. To undo the
-increase restore 72 and the corresponding boundary expectations. Compare
-busy start decisions and formal waits again after deployment.
+The exception ended with the switch ("After the switch" below). To undo the
+increase restore 72 and the corresponding boundary expectations.
+
+## After a failed part (2026-12-28, item 2244)
+
+After a part had failed, the job `proof` still built what no part had
+finished, though nothing it found could make the check pass. The engineer read
+the first error only when that job ended.
+
+### What the wait was
+
+The 323 failed divided checks of `fast.yml` created from 2026-12-28 03:42 UTC
+to 18:50 UTC, with the seconds of each job and step as GitHub gives them:
+
+| From, to | Median | Most | Total |
+| --- | ---: | ---: | ---: |
+| first failed part, end of the last part | 330 s | 1,327 s | 1,812 min |
+| first failed part, end of `proof` | 578 s | 3,389 s | 3,535 min |
+| the step `proof` alone, all five stages | 43 s | 3,227 s | 940 min |
+
+Of the 940 minutes, 714 are in the 52 checks whose step took over 200 s. In 322
+of the 323 the only step that failed in a part was its build.
+
+Not running that step saves its 940 minutes. The first row, 1,812 minutes, is
+the wait for the other parts, which go on so that one report has all their
+errors: it stays, and so does the rest of the job, whose median is 116 s beside
+the step and the toolchain: it restores the kept build and joins, saves and
+names the results. The long jobs are not all builds: in run 52335048937 the job
+took 1,612 s, of which a `git fetch` that stood still took 1,416 s.
+
+### Why so much was left
+
+The step built again what the parts had finished or found current, for two
+reasons that the logs of two runs show.
+
+- In run 52231251222 the last job restored another kept build than the parts
+  had started from, main's newest, because the entry they used was gone. 1,096
+  modules were then stale, of which the parts had made 578. It built 1,136 in
+  1,503 s. All six parts had stopped at the same four errors of
+  `Whitefoot/DescribeProof/Forms/Binding.lean`.
+- In run 52335048937 the start was the same, but the files' times counted 1,661
+  modules as unfinished. A module that Lake finds current gets no new file, so
+  after a failed part nothing told it from one no part had reached. Lake found
+  them current when asked, but the kept entry named them as unfinished to the
+  next check.
+
+### What the job does now
+
+It puts the products together and runs `lake --no-build build`, which names
+each module that is out of date and builds none. The kept record leaves out
+those, what imports them and, where anything of the precompiled library is out
+of date, every module outside the library that imports from it, because Lake
+does not reach those and prints nothing. Without an answer from Lake the files'
+times decide as before, and the report says so.
+
+A hosted trial (run 52368874879) ran a copy of the three Lean jobs over a commit
+with errors in two unrelated modules, divided over three machines. Two parts
+failed. The step that joins the products and asks Lake took 8 s and the job
+99 s, and it built no module. The report had the three errors once each and
+listed 13 modules: two failed, seven that import one of them and four outside
+the library, of which Lake had printed nothing. A build that started from the
+entry kept there, with the errors taken out, built seven modules, all of them
+listed, and passed all five stages. The other six were current again, because
+taking the errors out gave back the sources of the build the trial had started
+from.
+
+## After the switch (2026-12-28, item 2216)
+
+The kernel switch (item 480) merged on 2026-12-27 at 11:02 UTC, so the limit of
+84 for it had no more use. Every request now has the limit of 81. Did the higher
+limit divide more checks, and did the formal checks wait for it?
+
+### Decisions under 81
+
+From 2026-12-27 06:54 UTC, when item 2211 merged, to 2026-12-28 22:43, the
+engine's `timed` and `timed_jobs` hold 2,387 fast Lean checks of Whitefoot whose
+`proof-start` passed:
+
+| Check | Number |
+| --- | ---: |
+| six parts | 643 |
+| three parts | 65 |
+| another number of parts | 7 |
+| one machine, `proof` 600 s or more | 224 |
+| one machine, `proof` under 600 s | 1,448 |
+
+The engine keeps no reason for a check on one machine. [Run 52401913913](https://github.com/Ming-Research/Whitefoot/actions/runs/52401913913)
+read the `proof-start` logs of the 224 long ones. Those of the 1,448 were not
+read, and some of these may have met the limit too.
+
+| Said | Checks |
+| --- | ---: |
+| three more jobs would pass 81 | 147 |
+| the build is estimated under 600 s | 62 |
+| under 600 s of work is left | 13 |
+| the job waited 30 s or more for its machine (55 and 80 s) | 2 |
+
+None said that a request failed or that too few requests were left. The jobs
+counted at the 147 refusals, lower bounds because the listing stops once no size
+fits:
+
+| Fast jobs counted | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Checks | 43 | 21 | 23 | 9 | 19 | 13 | 13 | 6 |
+
+The switch asked for four checks in this time: two took six machines and two
+short ones took one. Whether the limit of 84 mattered to the two was not read.
+
+### Waits of the formal checks
+
+In the same time the checks before a merge had 1,575 jobs on GitHub's machines.
+They waited 3.5 s on average, and 1,533 waited at most 4 s. The 35 that waited
+10 s or more lie at three moments. The counts are samples taken while formal jobs
+waited; `formal` includes a lot's search for the failing work, the first static
+check and the checks before a turn.
+
+| 12-28, UTC | Jobs | Longest wait | Running, all | Running, formal | Fast jobs running or waiting |
+| --- | ---: | ---: | --- | --- | --- |
+| 01:42 | 8 | 29 s | 75 to 78 | 24 to 28 | 53 to 59 |
+| 17:00 | 25 | 109 s | 60 to 71 | 4 to 19 | 56 to 68 |
+| 19:59 | 2 | 34 s | 120 to 127 | 75 to 83 | 45 to 47 |
+
+The 112 jobs of checks before a turn waited at most 4 s, and the 380 of searches
+at most 9 s. Taken at each of the 667 distinct times at which a job of a check
+before a merge started, the fast jobs running or waiting were at most 87, and
+over 81 at 28 of them. All running jobs were over 120 at 8 of them, with at
+most 47 fast jobs.
+
+So the sampled waits came with fewer fast jobs than even the old limit of 72,
+and nothing here asks for a lower limit. This is what was recorded, not a
+comparison with 72 under the same load. Jobs the engine does not record, such as
+those of trial workflows, are missing, and the cause of the waits at 01:42 and
+17:00, with far fewer than 120 recorded jobs, is unknown.

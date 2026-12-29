@@ -23,12 +23,12 @@ def commonShape : List ShapeStep → List ShapeStep → List ShapeStep
 location of the same static shape keeps that shape, and any other gives every
 place at or below the longest common prefix, which can then only shorten. A
 description's unknown tail absorbs what the location has below its own
-[REF-1]. -/
+[REF-1]. The cover keeps whether either may be a length of selected entries. -/
 def joinLoc (ls : List HeaderLoc) (l : HeaderLoc) : List HeaderLoc :=
   if ls.any (·.root == l.root) then
     ls.map fun d =>
       if d.root != l.root || (!d.cover && !l.cover && d.steps == l.steps) then d
-      else { d with steps := commonShape d.steps l.steps, cover := true }
+      else { d with steps := commonShape d.steps l.steps, cover := true, lengths := d.mayLength || l.mayLength }
   else ls ++ [{ l with suffix := [] }]
 
 /-- The locations of a reference value of the state. -/

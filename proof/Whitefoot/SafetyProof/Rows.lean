@@ -16,7 +16,7 @@ theorem readsOfRuns (accepts : R.Accepts src) (h : ChapterPremises w src env sta
       (w.realized src env start received).Reached m := fun m reach => (reached_of_realizes (R := w.realized src env start received)
     (codeRealizes accepts h.ownership free) (h.ownership.holds free) h.ownership.constants
     (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free) (h.ownership.starts free)
-    h.ownership.waits (h.ownership.contents free) (h.ownership.types free) h.ownership.literals m reach).1
+    h.ownership.waits (h.ownership.contents free) (h.ownership.frozen free) (h.ownership.types free) h.ownership.literals m reach).1
   readsTyped_of (R := w.realized src env start received) partBoundariesHold reached (h.ownership.attempts free)
     (h.ownership.headers free) h.ownership.named
     (referencesKinded reached (h.ownership.attempts free) h.ownership.named (h.ownership.counted free) h.rows.references)

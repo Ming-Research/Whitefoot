@@ -216,5 +216,79 @@ theorem releaseWalk_perm (law : LawfulCells tc) {t : Ty} {v : Owned} (h : fitsTy
     (releaseWalk tc t v).Perm v.handles :=
   walkF_perm law _ t v h
 
+/-- A part of parts that hold no handle holds none. -/
+private theorem part_bare : ∀ {ps : Parts} {i : Nat} {v : Owned}, ps.handles = [] → ps.get? i = some (some v) →
+    v.handles = []
+  | .nil, _, _, _, got => by simp [Parts.get?] at got
+  | .vacant _, 0, _, _, got => by simp [Parts.get?] at got
+  | .vacant r, _ + 1, _, none_, got => part_bare (ps := r) none_ got
+  | .full w r, 0, v, none_, got => by
+    simp only [Parts.get?, Option.some.injEq] at got
+    subst got
+    exact (List.append_eq_nil_iff.mp none_).1
+  | .full w r, _ + 1, _, none_, got => part_bare (ps := r) (List.append_eq_nil_iff.mp none_).2 got
+
+private theorem cells_bare : ∀ (s : Sparse) (start : Nat), s.handles = [] → ∀ c ∈ s.cells start, c.2.handles = []
+  | .nil _, _, _, _, mem => by simp [Sparse.cells] at mem
+  | .cell gap ps tail, start, none_, c, mem => by
+    obtain ⟨first, rest⟩ := List.append_eq_nil_iff.mp (show ps.handles ++ tail.handles = [] from none_)
+    simp only [Sparse.cells, List.mem_cons] at mem
+    rcases mem with rfl | mem
+    · exact first
+    · exact cells_bare tail _ rest c mem
+
+private theorem keyed_bare {g : Owned → List ObjId} (order : EntryOrder)
+    (ih : ∀ v : Owned, v.handles = [] → g v = []) (s : Sparse) (none_ : s.handles = []) :
+    Sparse.walk order g s = [] := by
+  unfold Sparse.walk
+  refine List.flatMap_eq_nil_iff.mpr fun c mem => ?_
+  have bare := cells_bare s 0 none_ c ((order.perm _).mem_iff.mp mem)
+  split
+  · rfl
+  · exact ih _ bare
+
+private theorem parts_bare {g : Ty → Owned → List ObjId} (ih : ∀ t (v : Owned), v.handles = [] → g t v = [])
+    (ts : List Ty) {ps : Parts} (none_ : ps.handles = []) : walkParts g ts ps = [] := by
+  unfold walkParts
+  refine List.flatMap_eq_nil_iff.mpr fun i _ => ?_
+  split
+  · rename_i got _
+    exact ih _ _ (part_bare none_ got)
+  · rfl
+
+private theorem walkF_bare (n : Nat) : ∀ t (v : Owned), v.handles = [] → walkF tc n t v = [] := by
+  induction n with
+  | zero => exact fun _ _ _ => rfl
+  | succ n ih =>
+    intro t v none_
+    cases v with
+    | handle o => simp [Owned.handles] at none_
+    | agg heap tag ps =>
+      have none_ : ps.handles = [] := none_
+      simp only [walkF]
+      cases he : tc.elem t with
+      | none =>
+        cases tc.variants t with
+        | nil => exact parts_bare ih _ none_
+        | cons a ts => exact parts_bare ih _ none_
+      | some e =>
+        dsimp only
+        split
+        · simp only [Parts.handles, Owned.handles, List.nil_append, List.append_nil, List.append_eq_nil_iff] at none_
+          exact keyed_bare tc.entryOrder (ih e) _ none_.1
+        · simp only [Parts.handles, Owned.handles, List.nil_append, List.append_eq_nil_iff] at none_
+          refine List.flatMap_eq_nil_iff.mpr fun i _ => ?_
+          split
+          · rename_i got
+            exact ih e _ (part_bare none_.1 got)
+          · rfl
+        · rfl
+    | _ => rfl
+
+/-- The derived walk of any type ends nothing in a value that holds no handle,
+whether or not the value fits the type. -/
+theorem releaseWalk_bare {t : Ty} {v : Owned} (none_ : v.handles = []) : releaseWalk tc t v = [] :=
+  walkF_bare _ t v none_
+
 end ReleaseWalks
 end Kernel

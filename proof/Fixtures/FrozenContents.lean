@@ -46,14 +46,24 @@ def contentAt (c : C) : Nat → Machine P → Option (Machine P)
 
 end
 
+private def cells : TypeCells String :=
+  { OwnFixture.cells with
+    handle := fun t => t == "Frozen<ByteLink>" || t == "Frozen<u8>" || t == "Shared<u8>"
+    object := fun t => match t with
+      | "Frozen<ByteLink>" => some (.frozen, "ByteLink")
+      | "Frozen<u8>" => some (.frozen, "u8")
+      | "Shared<u8>" => some (.shared, "u8")
+      | _ => none
+    fields := fun t => if t == "ByteLink" then ["Frozen<u8>"] else [] }
+
 /-- `f = frozen_new(7); x = f.inner`: a read of the frozen value. -/
 def readsFrozen : Script := ⟨[
-  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "f") (0, 1)),
+  [ fun a => .finish (.create .frozen (releaseWalk cells "u8") (u8 7) (v a "f") (0, 1)),
     fun a => .read (v a "f") (handleOf fun o => .read ⟨.frozen o, []⟩ fun x =>
       .write (v a "x") x (.finish (.goto (0, 2)))),
     fun a => .read (v a "x") fun x =>
       match x with
-      | .owned (.int _ _ n) => .finish (.scopeExit ["f", "x"] [(v a "f", Owned.handles)] (0, if n == 7 then 3 else 4))
+      | .owned (.int _ _ n) => .finish (.scopeExit ["f", "x"] [(v a "f", releaseWalk cells "Frozen<u8>")] (0, if n == 7 then 3 else 4))
       | _ => .outside "not a u8",
     fun _ => .finish (.ret [statusOwned 0]),
     fun _ => .finish (.ret [statusOwned 1]) ] ]⟩
@@ -103,16 +113,6 @@ def readsBinding : Script := ⟨[
 Here `f.inner.child.inner` and `g.inner.child.inner` name one byte. A
 reference into it depends on the handle at its own binding. The handle in
 the link is itself in a frozen value and needs no second selector. -/
-
-private def cells : TypeCells String :=
-  { OwnFixture.cells with
-    handle := fun t => t == "Frozen<ByteLink>" || t == "Frozen<u8>" || t == "Shared<u8>"
-    object := fun t => match t with
-      | "Frozen<ByteLink>" => some (.frozen, "ByteLink")
-      | "Frozen<u8>" => some (.frozen, "u8")
-      | "Shared<u8>" => some (.shared, "u8")
-      | _ => none
-    fields := fun t => if t == "ByteLink" then ["Frozen<u8>"] else [] }
 
 private def ctx : Ctx String :=
   { tc := cells, node := 0, pr := fun _ _ => false

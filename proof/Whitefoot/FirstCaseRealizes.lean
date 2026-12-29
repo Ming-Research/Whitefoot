@@ -121,6 +121,16 @@ theorem firstCase_realizes : FirstCaseRealizes := by
   change false = true at h
   contradiction
 
+/-- No type of the first case is a one-word cell's handle type. -/
+theorem firstCase_wordless : ∀ t, firstCaseCells.namesWord t = false := by
+  intro t
+  have none_ : (firstCaseCells.object t).any (·.1 == .word) = false := by
+    simp only [firstCaseCells]
+    split
+    · rfl
+    · split <;> rfl
+  rw [TypeCells.namesWord, none_, Bool.and_false]
+
 /-- Every machine an execution of the first case's generated code reaches
 meets the premises of the statements about runs. -/
 theorem firstCase_premises (env : Env) (m : Machine SourcePt)
@@ -135,7 +145,8 @@ theorem firstCase_premises (env : Env) (m : Machine SourcePt)
       simp only [TypeCells.frozenType, firstCaseCells]
       by_cases h : (t == "Shared<u64>") = true
       · simp [h]
-      · by_cases k : (t == "Shared<u8>") = true <;> simp [h, k]) env m hr
+      · by_cases k : (t == "Shared<u8>") = true <;> simp [h, k])
+    (fun _ x _ _ => wordsThere_of_wordless firstCase_wordless x) env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstCaseRun (env : Env) : Realized SourceCodeK SourcePt String :=

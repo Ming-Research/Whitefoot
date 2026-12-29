@@ -194,7 +194,7 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
       · exact absurd (reads s hs) nonread) (fun path a size _ matched held =>
       ((bare_usable (I.recut path) shape size quiet readyp (no_part ok) namedp).itself ((I.recut path).under memp)
         matched held (by simp)).2.1)
-  obtain ⟨_, l₂, hl₂, conc₂⟩ := RowOwners.match_loc matched₂
+  obtain ⟨_, l₂, hl₂, conc₂⟩ := RowOwners.match_loc matched₂ rfl
   simp only [accessHeld] at held₂
   split at held₂
   case h_2 => cases held₂
@@ -213,7 +213,10 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
     fun y hy => U.valid y (.inl hy)
   have apart := target_apart I.judged take (by rw [hx]; simp) hq
   refine ⟨b, a, U, made, ?_⟩
-  obtain ⟨_, m, hm, conc⟩ := RowOwners.match_loc T.matched
+  obtain ⟨_, m, hm, conc⟩ := RowOwners.match_loc T.matched (by
+    rcases at_ with res | ⟨_, _, rfl⟩
+    · exact OffWord.resolve sa res
+    · rfl)
   rcases at_ with res | ⟨kind, nw, rfl⟩
   · by_cases byte : KeyByte sa
     · obtain ⟨k, _, _, ref, locs, fresh, within, holds⟩ := byte_place res byte T.held

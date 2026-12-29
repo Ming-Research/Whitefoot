@@ -367,7 +367,7 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ :
       obtain ⟨t₂, same, mem'⟩ := (back.typed H eq).binders o _ binder
       obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj same)
       obtain ⟨_, grows⟩ := T.grows H eq
-      obtain rfl := listed_once grows.once mem' root
+      obtain ⟨_, rfl⟩ := Prod.mk.inj (grows.once o _ _ mem' root)
       exact ⟨t₁, typeUnder_walk (fun w hw => by
         rw [at_] at hw ⊢
         rw [dropped]
@@ -732,7 +732,7 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     intro a b k h eq
     omega
   exact {
-    registry := ⟨h.registry.state, h.registry.registered, h.registry.plain⟩
+    registry := ⟨h.registry.state, h.registry.registered, h.registry.plain, h.registry.bare⟩
     active := h.active
     shared := h.shared
     balance := fun o => (h.balance o).trans (shift _ _ _ _ (sum o))
@@ -823,7 +823,7 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
 
 /-- A row and its control keep the count of handles, but for a host call that
 ends the execution, of which `CountHost.ended` speaks. -/
-theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
+theorem control {ctl : Control P} (exits : ExitsWalkTheirTypeAt R m)
     (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
     (bare : ctl.hostHandles R.env f.origin (m.counts f.origin) u = [])
     (stays : ∀ name args status dest, ctl ≠ .endExecution name args status dest)
