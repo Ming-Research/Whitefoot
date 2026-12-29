@@ -59,16 +59,13 @@ theorem Issued.change (i : Issued c E y a s v X) :
     obtain ⟨p, args, ds, q, h⟩ := control
     rw [h] at ok
     have change := set (Strands.call_strands ok) id
-    rw [change] at eq
-    have same := congrArg (fun xs => actsOf xs) eq
-    rw [← same]
+    rw [← eq, congrArg (·.frames) change]
     exact .call _ org.symm pos ⟨_, _, _, _, h⟩
   | replaced g _ _ _ control =>
     obtain ⟨p, args, rel, h⟩ := control
     rw [h] at ok
     have change := set (Strands.tail_strands ok) id
-    rw [change] at eq
-    rw [← eq]
+    rw [← eq, congrArg (·.frames) change]
     exact .transfer _ org.symm pos
   | members gs pt _ control =>
     obtain ⟨es, cells, q, h⟩ := control
@@ -92,8 +89,7 @@ theorem Issued.change (i : Issued c E y a s v X) :
       exact .stay
     | false =>
       have change := set (ReplaySteps.inOrder_strands choice ok) id
-      rw [change] at eq
-      rw [← eq]
+      rw [← eq, congrArg (·.frames) change]
       let pre := Launch.incrementSite u i.head.origin
       let ds := (inOrderMembers pre i.head.origin (u.counts i.head.origin).sites 0 es).2
       change Change _ _ _ (actsOf (ds ++ {i.head with point := q} :: i.rest))
@@ -104,8 +100,7 @@ theorem Issued.change (i : Issued c E y a s v X) :
         unfold ds at mem
         rw [ReplayEffects.inOrder_frames] at mem
         obtain ⟨_, _, e⟩ := ReplayEffects.orderedFrames_act _ _ _ g mem
-        rw [e]
-        rfl
+        exact congrArg Prod.snd e
       · intro z hz d hd same
         obtain ⟨g, mem, rfl⟩ := List.mem_map.mp hz
         have no := (inOrder_new i.head.origin (u.counts i.head.origin).sites es pre 0 g mem).1
