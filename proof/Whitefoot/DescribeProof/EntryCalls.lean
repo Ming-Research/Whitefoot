@@ -565,7 +565,8 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     · exact .inr (by rw [started]; exact Option.some_ne_none _)
   have stands' : stmtAt f'.body e'.src.pos = some s0 := by rw [posEq]; exact stands
   obtain ⟨s, rowed, at_⟩ := placed
-  rcases symEdges_sited stands' here has with ⟨five, noStart, _⟩ | ⟨stage, s', rowed', x, sited, startEq, callEq, actsEq⟩ |
+  rcases symEdges_sited stands' here has with ⟨five, noStart, _⟩ |
+      ⟨stage, s', _, _, rowed', reading, ⟨_, names', _⟩, x, sited, startEq, callEq, actsEq⟩ |
       ⟨es, i, second, stage⟩
   · rcases kind with ⟨_, phase, _⟩ | ⟨_, started⟩
     · exact absurd (by rw [lies]; exact five) phase
@@ -581,7 +582,10 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       rcases sited.1 c' called' with ⟨five, _⟩ | ⟨_, dc, making, given⟩
       · cases five
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at given
-        exact ⟨dc, making, given⟩
+        obtain ⟨e, at_, read⟩ := making
+        have made := given.given reading.2 ⟨e, at_, read⟩
+        rw [names'.names, reading.1] at made
+        exact ⟨dc, ⟨e, at_, read⟩, made⟩
     obtain ⟨rfl, phaseSame⟩ := rowed_same posEq rowed rowed'
     have point : e'.src = p := point_ext fnEq posEq phaseSame (edgeCaller.trans caller.symm)
     have one := rowed_side (stmt_derived reads hf stands) rowed
@@ -593,7 +597,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       rw [← acts, ← given, posEq] at givenBy
       obtain ⟨q, after, into⟩ := into
       exact ⟨whole, _, rowed, .inl ⟨dc, q, after, into, made, givenBy⟩⟩
-    · obtain ⟨_, given, _, y, as, aty, spawned⟩ := sited.2 before info (startEq.trans started)
+    · obtain ⟨_, given, _, _, y, as, aty, spawned⟩ := sited.2 before info (startEq.trans started)
       obtain rfl := rowCall_same one aty.call at_
       exact ⟨whole, _, rowed, .inr ⟨as, starts, given, aty, spawned⟩⟩
   -- A result list has more than the one expression such a row evaluates.

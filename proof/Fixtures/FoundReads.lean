@@ -141,7 +141,7 @@ def takesInterval (hi captured : Nat) : Bool :=
 #guard takesInterval 1 1
 #guard !takesInterval 2 2
 #guard !takesInterval 1 0
-#guard !StatementInstances.slotsB σ (some partTy) refTy passed
+#guard !StatementInstances.takesSlotsB (σ := σ) (some partTy) (some refTy) passed
 
 -- [REF-4] At the upper endpoint of the one-slot parameter, [1..1]
 -- captures no slots. [0..1] cannot substitute another slot of the array.

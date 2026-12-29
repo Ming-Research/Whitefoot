@@ -451,7 +451,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
       own_execRow_finishes _ (ClauseReads.joinOne_phase (R.code src) g.point g.act) row.row
     obtain ⟨f, s0, e, cl, _, _, stands, here, called, rfl⟩ := call_site h free reach row.ready into
     rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-      ⟨_, _, empty⟩ | ⟨_, _, ⟨zero, _⟩ | ⟨eleven, _⟩, _⟩ | ⟨es, i, second, stage⟩
+      ⟨_, _, empty⟩ | ⟨_, _, _, _, ⟨zero, _⟩ | ⟨eleven, _⟩, _⟩ | ⟨es, i, second, stage⟩
     · rw [empty] at mem
       cases mem
     · cases phase.symm.trans zero

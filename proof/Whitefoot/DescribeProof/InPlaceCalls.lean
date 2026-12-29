@@ -507,18 +507,18 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
   have here := (edge_from he).1
   obtain ⟨_, stands⟩ := edge_stands here
   have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
-  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, x, sited, _, same, acts⟩ |
+  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
       ⟨_, _, _, stage⟩
   · rw [empty]
     exact rootless_nil
   · rw [called] at same
     obtain ⟨c', hc, _⟩ := Option.map_eq_some_iff.1 same
     rw [← acts call]
-    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, dc, _, given⟩
+    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, dc, making, read⟩
     · cases five
-    · exact (CallEdges.Given.evaluated ⟨_, _, _, _, dc, given⟩).1.operands.rootless
+    · exact (read.given measure making).rootless
   · obtain ⟨_, dc, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
-    exact (CallEdges.Given.evaluated ⟨_, _, _, _, dc, given⟩).1.operands.rootless
+    exact given.rootless
 
 /-- The acts of a continuation evaluate the arguments of a call its point's edge
 makes, but at the join of a started call. -/
@@ -534,13 +534,15 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
   subst at_
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, _, one⟩
+    rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, making, read⟩
     · cases joins
-    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
+    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at read
+      have one := read.given measure making
+      rw [place] at one
       rw [acts, given]
       exact ⟨_, dc, one⟩
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
@@ -572,7 +574,7 @@ theorem called_gives (reads : R.Reads src) {m : Machine SourcePt} {s : StrandId}
           (R.setting src).typed r' d.resultTy = true := by
   obtain ⟨strand, fn, stmt, scope, fuel, e, k, _, found, read, first, ⟨dc, declared, runs, rfl, ck, kids, rfl⟩, _⟩ := here
   have mem : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  obtain ⟨none_, formed, typed⟩ := reads.rows.inPlace fn mem f.point stmt scope fuel e dc ck read first declared runs kids
+  obtain ⟨none_, formed, _, typed⟩ := reads.rows.inPlace fn mem f.point stmt scope fuel e dc ck read first declared runs kids
   exact ⟨none_, dc.decl, CallEdges.declared_of declared, formed, typed⟩
 
 /-- A call with a declared callee moves no part of an argument of its own. -/

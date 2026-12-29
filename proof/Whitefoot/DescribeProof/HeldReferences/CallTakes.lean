@@ -155,14 +155,15 @@ variable {σ : StateSetting} {sp : SourceStateParams σ} {r : String}
 /-- The call a statement's edge has takes the place whose root the edge's acts
 consume. -/
 theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : ActReads σ} {fuel : Nat}
-    {acts : List (Act σ)} {info : CallInfo σ} (made : CallEdges.Called c.prm sp c.src caller s rd fuel acts info)
+    {acts : List (Act σ)} {info : CallInfo σ}
+    (made : ∃ dc, CallEdges.Making c.prm sp c.src caller s dc ∧ CallEdges.ReadBy c.prm c.src caller rd fuel s dc acts info)
     (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src)
     (at_ : ∀ x, List.lookup x c.scope = some r → c.place = Place.binding c.act r)
     (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1) (cons : Consumes r acts) :
     StatementTakes c caller s := by
   have walks := walks_take names measures at_ fuel
-  obtain ⟨dc, ⟨e, stands, declared⟩, _, how⟩ := made
-  rcases how with ⟨plain, _, _, _, _, given⟩ | ⟨kind, param, place, _, _, _, _, _, _, updated, given⟩
+  obtain ⟨dc, ⟨e, stands, declared⟩, how⟩ := made
+  rcases how with ⟨plain, _, _, _, given⟩ | ⟨⟨param, place⟩, _, _, _, _, _, kind, updated, given, _⟩
   · have has := info_take walks given cons
     refine ⟨fun e' at' _ => ?_, fun kind u is => ?_, fun kind u is => ?_⟩
     · obtain rfl := rowCall_same one stands at'
@@ -281,7 +282,7 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
   · simp only [stage] at h
     rcases rowed with ⟨zero, moved, rfl, rfl⟩ | ⟨eleven, m, moved, rfl, rfl⟩
     · simp only [moved] at h
-      rcases (stmtEdges_sitedBy (by exact rfl) ed h).1 cl called with ⟨_, none_⟩ | ⟨_, made⟩
+      rcases (stmtEdges_sited (by exact rfl) ed h).1 cl called with ⟨_, none_⟩ | ⟨_, made⟩
       · rw [none_] at cons
         exact (still_nil cons).elim
       · exact called_takes made rfl rfl (at_ _ (.inl rfl)) (one _ (.inl ⟨zero, moved, rfl⟩)) cons
@@ -301,7 +302,7 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
             simp only [hc] at eq
             subst eq
             have cons : Consumes r x.acts := cons
-            rcases (stmtEdges_sitedBy (by exact rfl) x hx).1 c' hc with ⟨_, none_⟩ | ⟨_, made⟩
+            rcases (stmtEdges_sited (by exact rfl) x hx).1 c' hc with ⟨_, none_⟩ | ⟨_, made⟩
             · rw [none_] at cons
               exact (still_nil cons).elim
             · exact called_takes made rfl rfl (at_ _ (.inr ⟨m, rfl⟩)) (one _ (.inr ⟨eleven, m, moved, rfl⟩)) cons

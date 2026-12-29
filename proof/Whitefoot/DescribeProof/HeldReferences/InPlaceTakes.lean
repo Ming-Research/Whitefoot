@@ -169,7 +169,7 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
     obtain rfl : s0.stmt = stmt0 := Option.some.inj staged
     obtain ⟨s, rowed, e', aty⟩ : ∃ s, Rowed f pt s0 s ∧ ∃ e', RowCall s e' := by
       rcases symEdges_sited stands h (.inl (by rw [called]; exact Option.some_ne_none _)) with
-        ⟨_, _, empty⟩ | ⟨_, s, rowed, x, sited, _, same, _⟩ | ⟨_, _, _, is⟩
+        ⟨_, _, empty⟩ | ⟨_, s, _, _, rowed, _, _, x, sited, _, same, _⟩ | ⟨_, _, _, is⟩
       · rw [empty] at cons
         exact (still_nil cons).elim
       · rw [called] at same
