@@ -59,14 +59,14 @@ private theorem storage_path (fit : fitsF tc (n + 1) t (.agg hp tag ps) ex = tru
   rcases (storage_fit_except fit top el).1 with keyed | shape
   · obtain ⟨_, _, rfl, _⟩ := keyed_fit_except fit top el keyed
     unfold RowKept.mapParts at get
-    exact through_slots rfl rfl rfl rfl (by intro x; contradiction) get
+    exact through_slots rfl rfl rfl rfl (by intro x eq; cases eq) get
   · unfold windowShapedExcept at shape
     split at shape
     · rename_i eq
       cases eq
       simp only [Bool.and_eq_true] at shape
       exact through_slots rfl rfl rfl (ReleaseWalks.after_handles _ shape.1.2)
-        (by intro x; contradiction) get
+        (by intro x eq; cases eq) get
     · contradiction
 
 def Clear (ex : List Path) (l : Path) : Prop := ∀ p ∈ ex, ¬ p <+: l
@@ -88,10 +88,10 @@ theorem fit_path (fit : fitsF tc n t v ex = true) (free : Clear ex l)
     cases l with
     | nil =>
       obtain rfl : v = .handle o := Option.some.inj get
-      exact ⟨t, rfl, by simpa [fitsF, free.top] using fit⟩
+      exact ⟨t, rfl, by simpa only [fitsF, free.top, Bool.false_eq_true, ↓reduceIte] using fit⟩
     | cons i l =>
       cases v with
-      | keyed => simp [fitsF, free.top] at fit
+      | keyed => simp only [fitsF, free.top, Bool.false_eq_true, ↓reduceIte] at fit
       | agg hp tag ps =>
         have shape := fit
         simp only [fitsF, free.top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,

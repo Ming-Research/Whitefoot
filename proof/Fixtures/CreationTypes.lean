@@ -116,3 +116,30 @@ example : ∃ u, typeAtPath pair pairTy remaining [1] = some u ∧ pair.handle u
     (by decide +kernel) (by intro p h; obtain rfl := List.mem_singleton.mp h; decide) rfl
 
 end Probe.HandleOrigins
+
+namespace Probe.HandleOrigins
+
+open Kernel
+
+/-- The same declaration type is used for an unresolved access, for a
+resolved one and for the typed handle positions in the store. -/
+example {Q T : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} {den : Machine SourcePt → Frame SourcePt → PlaceReading Q}
+    {tc : TypeCells T} {typeOf : Q → Option T} {outside : T → Prop}
+    {rootTy : Machine SourcePt → Root → Option T}
+    {track : Machine SourcePt → CreationList T → Prop} {initial : CreationList T}
+    (answers : AnswersFollowTypes J tc typeOf outside)
+    (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
+    (start : CreationTypesAt (Machine.start c : Machine SourcePt) initial)
+    (history : AfterRaceFree c env fun m => CreationHistory c env m track initial)
+    (roots : ∀ m H, track m H → HandleOrigin.RootEvidence tc rootTy m H)
+    (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c.code)
+    (read : ViewsHaveTheirMembers c.code J views) (cells : CellsStandForThemselves c env views den)
+    (positions : LaunchWordsApart c env J views den) {m : Machine SourcePt}
+    (reach : Reaches c env (Machine.start c) m) (free : ¬ Race m.trace) :
+    ViewsTellHandles c env J (viewsAt c views m) (denotesAt c env den m) m ∧
+      LaunchValuesCovered c env J (viewsAt c views m) (denotesAt c env den m) m :=
+  siteCode_handleViews answers writes (HandleOrigin.handlesLie start history roots)
+    permitted formed read cells positions reach free
+
+end Probe.HandleOrigins

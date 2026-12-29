@@ -73,7 +73,7 @@ theorem kept (types : CreationTypesAt m H) {src : StepSource}
     | none => rw [h] at life; cases life
     | some y =>
       rw [h] at life
-      exact ⟨y, rfl, life.1.trans eq⟩
+      exact ⟨y, h, life.1.trans eq⟩
 
 end CreationTypesAt
 
@@ -142,6 +142,15 @@ theorem at_roots (types : CreationTypesAt m H) (roots : RootEvidence tc rootTy m
   have eq : x = o := List.mem_singleton.mp mem
   subst x
   exact ⟨u, ty, handle, types.shared objects (good.root stored) get ty handle kind⟩
+
+omit [Code C P] in
+/-- Typed.roots supplies the registry for ordinary declared roots.
+The remaining shape includes the pending releases of the frame. -/
+theorem ordered_root [DecidableEq T] {R : Realized C P T} (typed : Typed R H m)
+    {r : Root} {t : T} {v : Owned} (decl : TypedRoot R H m.strands r t)
+    (objects : HandleObjects R.tc t) {holes : List Path} (shape : Retained R.tc t v holes) :
+    HandleObjects R.tc t ∧ Good R.tc H m.store r t ∧ ∃ ex, Retained R.tc t v ex :=
+  ⟨objects, typed.roots r t decl, holes, shape⟩
 
 theorem handlesLie (first : CreationTypesAt (Machine.start c : Machine P) initial)
     (history : AfterRaceFree c env fun m => CreationHistory c env m track initial)
