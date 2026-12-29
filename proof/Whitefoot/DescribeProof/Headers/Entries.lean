@@ -92,7 +92,7 @@ theorem joinsAndEntries : JoinsAndEntries := by
       rw [state'] at transfer'
       exact (transfer_covers (post := []) covered R src h.accepts h.reads h.laws h.sound
         (by rw [List.append_nil]; exact transfer') state (traced_run way.1) taken).1
-    obtain ⟨a0, v0, F⟩ := run_from_first covered h.static into stateE wf formedIn run admits
+    obtain ⟨a0, v0, F, _⟩ := run_from_first covered h.static into stateE wf formedIn run admits
     have rooted : ∀ x ∈ (est.applyAll eacts).known, ∀ y ∈ x.2.parameter :: x.2.params,
         ∃ ver, (y, ver) ∈ (est.applyAll eacts).roots := fun x hx y hy => (parts.params x hx y hy).1
     exact summaryInputs_of

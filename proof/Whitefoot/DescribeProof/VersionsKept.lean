@@ -408,7 +408,8 @@ theorem join_contents (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     (keeps : KeepsInputs st v w)
     (cover : CoversUnder σ (join σ j fork inputs).readMeasures b w) :
     JoinedContents st (join σ j fork inputs).readMeasures v w := by
-  obtain ⟨_, _, take, _⟩ := join_taken laws formed wfs input (by rw [cover.1]; exact took) cover.2.2.1
+  obtain ⟨_, _, take, _⟩ :=
+    join_taken laws formed wfs input (by rw [cover.1]; exact took) cover.2.2.1
   exact contents_of_take take rooted keeps
 
 /-- Over a join the versions follow the store as they did in the state of the

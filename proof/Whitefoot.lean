@@ -1760,6 +1760,7 @@ import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.ClauseReads.RootsLive
+import Whitefoot.DescribeProof.Headers.Along
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Back
 import Whitefoot.DescribeProof.Headers.Binder
@@ -1769,10 +1770,18 @@ import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.Headers.Effects
 import Whitefoot.DescribeProof.Headers.Entries
 import Whitefoot.DescribeProof.Headers.Further
+import Whitefoot.DescribeProof.Headers.Nested
 import Whitefoot.DescribeProof.Headers.Passed
+import Whitefoot.DescribeProof.Headers.Returned
+import Whitefoot.DescribeProof.Headers.Count
+import Whitefoot.DescribeProof.Headers.Bound
+import Whitefoot.DescribeProof.Headers.Increment
+import Whitefoot.DescribeProof.Headers.Iterations
+import Whitefoot.DescribeProof.Headers.Unwritten
 import Whitefoot.DescribeProof.Headers.Placing
 import Whitefoot.DescribeProof.Headers.Present
 import Whitefoot.DescribeProof.Headers.Records
+import Whitefoot.DescribeProof.Headers.Stretch
 import Whitefoot.DescribeProof.Headers.Stays
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole

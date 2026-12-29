@@ -34,15 +34,13 @@ structure Choice where
   rebound : Bool := false
   /-- The use is written also where what it refers to has ended. -/
   forced : Bool := false
-  /-- Include a write with no incoming state to resolve its target. -/
-  broad : Bool := false
 
 def Choice.text (c : Choice) : String :=
   String.intercalate ", " ([if c.ended then "ended" else "kept", if c.assigned then "assigned" else "never assigned",
     if c.copied then "copy" else "direct", if c.called then "after a call" else "in a loop"] ++
     (if c.ended then [if c.small then "another type" else "nothing left"] else []) ++
     (if c.lost then ["the new one ended"] else []) ++ (if c.rebound then ["held by an assigned binding"] else []) ++
-    (if c.broad then ["unknown write"] else []) ++ if c.forced then ["used"] else [])
+    if c.forced then ["used"] else [])
 
 /-- Whether the use is of what `q` was passed. -/
 def Choice.old (c : Choice) : Bool := c.copied || !c.assigned
@@ -79,8 +77,7 @@ def Choice.program (c : Choice) : String :=
   let use := if c.uses then [s!"let b = {if c.copied then "a" else "q"}^.right;"] else []
   programOf (if c.uses && c.old && !c.ended then "reads(q.right), writes(p)" else "writes(p)")
     (c.before ++ (if c.called then use else
-      ["for (i in 0_u64..2_u64) {", "  set r^ = i;"] ++ use.map ("  " ++ ·) ++
-        (if c.broad then ["  continue;", "  set r^ = i;"] else []) ++ ["}"]) ++ ["return 1_u64;"])
+      ["for (i in 0_u64..2_u64) {", "  set r^ = i;"] ++ use.map ("  " ++ ·) ++ ["}"]) ++ ["return 1_u64;"])
     (if c.small then "Small(part: 3_u8)" else "Missing()") (if c.ended then "&s.Taken.amount" else "&w")
 
 /-- The referents whose parameter keeps the reference it was passed, `UsedIn` decided over
@@ -108,15 +105,16 @@ def expected (c : Choice) (fixed : List String) (ss : List (String × List Refer
   [("every claim holds", cuts.all (claimsHold fixed)),
     ("q is fixed where never assigned", fixed.contains "p^" && fixed.contains "q^" == !c.assigned)] ++
   if c.ended then
-    [("q ends", c.assigned || cuts.any fun s => !s.holding.contains "q^"),
-      -- Only a header with an unresolved write replaces the version of q here.
-      ("only the broad header loses the version", gone.isEmpty == !c.broad),
-      ("what the version holds", gone.all fun s => s.mistyped.contains "q^" == c.small),
-      ("nothing is claimed of a lost version", gone.all fun s => !s.named.contains "q^" && !s.aimed.any (·.1 == "q^") &&
+    let after := cuts.filter fun s => s.stored.contains ("q^", if c.small then some false else none)
+    [("q ends", after.any fun s => !s.holding.contains "q^"),
+      ("the version stays typed", gone.isEmpty),
+      ("the original place stays empty or changes type", ss.getLast?.any fun last =>
+        last.2.any fun s => s.stored.contains ("q^", if c.small then some false else none)),
+      ("nothing is claimed of the ended place", after.all fun s => !s.named.contains "q^" && !s.aimed.any (·.1 == "q^") &&
         !(fixed.contains "q^" && s.holding.contains "q^"))] ++
     if c.assigned && !c.copied then
       [("the new reference is used", ss.any (·.2.any (reads "q"))), ("no act goes to q^", elsewhere),
-        ("q is valid again", (if c.broad then gone else cuts).any (·.holding.contains "q^"))]
+        ("q is valid again", after.any (·.holding.contains "q^"))]
     else []
   else
     [("no version is lost", gone.isEmpty)] ++
@@ -135,7 +133,7 @@ def differs (what text : String) (want : List String → List (String × List Re
       let fixed := fixedRoots text
       let bad := (want fixed ss).filterMap fun x => if x.2 then none else some x.1
       if bad.isEmpty then [] else
-        let cuts := (ss.flatMap (·.2)).map fun s => (s.named, s.holding, s.unheld, s.mistyped, s.aimed, s.through)
+        let cuts := (ss.flatMap (·.2)).map fun s => (s.named, s.holding, s.unheld, s.stored, s.aimed, s.through)
         [s!"{what}: {bad}, fixed {fixed}, named, valid, without content, of another type, aimed at, through:\n{repr cuts.eraseDups}"]
 
 /-- The combinations. Where what `q` was passed has ended, each is run with a value of
@@ -161,8 +159,7 @@ def copiesInBody : String :=
     "  let b = a^.right;", "}", "return 1_u64;"] "Missing()" "&w"
 
 #eval show IO Unit from do
-  let variants := table ++ ((table.filter fun c => c.ended && !c.called).map fun c => { c with broad := true })
-  let bad := (variants.flatMap fun c => differs c.text c.program (expected c)) ++
+  let bad := (table.flatMap fun c => differs c.text c.program (expected c)) ++
     differs "copied and assigned in each pass" copiesInBody fun fixed ss =>
       let cuts := ss.flatMap (·.2)
       [("every claim holds", cuts.all (claimsHold fixed)), ("q is assigned", !fixed.contains "q^"),

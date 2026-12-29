@@ -315,6 +315,20 @@ theorem overlays_blend (laws : StateLaws σ) {cs : List ChangedPlace} (ok : cs.a
         · rw [hv, hu]
           exact near_part laws (site t') (beside t') d1 d2 more
 
+/-- The common comparison for both the observations at a header and the
+paths outside a call's effects. If the list names the root, the overlay is
+already the store. Otherwise the four contents can be followed below it. -/
+theorem overlay_of_differs (laws : StateLaws σ) {cs : List ChangedPlace}
+    (ok : cs.any ChangedPlace.everyValue = false) {pj : Bool} {ty : σ.Ty} {o y : Owned} (x : Owned)
+    (ends : DiffersAt (namedAt σ cs pj ty) (roomsAt σ cs pj ty) o y) :
+    headerOverlay σ pj o x ty cs = x ∨
+      Overlays (namedAt σ cs pj ty) (roomsAt σ cs pj ty) o y x (headerOverlay σ pj o x ty cs) := by
+  obtain ⟨takes, roomy⟩ := overlay_takes laws ok pj o x ty
+  by_cases out : namedAt σ cs pj ty []
+  · left
+    simpa [Owned.at?] using takes [] out (.nil _) (.nil _)
+  · exact .inr ⟨out, ends, overlay_differs pj o x ty cs, takes, roomy, headerOverlay_mix pj o x ty cs⟩
+
 /-- Where the content `y` differs from `o` only at the listed places and is
 observed as `x`, so is the overlay of `o` that takes those places from `x`. -/
 theorem overlay_observed (laws : StateLaws σ) {cs : List ChangedPlace} (ok : cs.any ChangedPlace.everyValue = false)
@@ -325,22 +339,17 @@ theorem overlay_observed (laws : StateLaws σ) {cs : List ChangedPlace} (ok : cs
     (same : observePath σ idx region base ty (some y) pj = observePath σ idx region base ty (some x) pj) :
     observePath σ idx region base ty (some (headerOverlay σ pj o x ty cs)) pj =
       observePath σ idx region base ty (some x) pj := by
-  obtain ⟨takes, roomy⟩ := overlay_takes laws ok pj o x ty
-  by_cases out : namedAt σ cs pj ty []
-  · have whole : headerOverlay σ pj o x ty cs = x := by
-      simpa [Owned.at?] using takes [] out (.nil _) (.nil _)
-    rw [whole]
+  rcases overlay_of_differs laws ok x ends with whole | parts
+  · rw [whole]
   · exact (observe_blend idx laws (overlays_blend laws ok) region divides pj base ty y x _ count
-      ⟨_, _, o, .root cs pj ty, out, ends, overlay_differs pj o x ty cs, takes, roomy,
-        headerOverlay_mix pj o x ty cs⟩ same).trans same
+      ⟨_, _, o, .root cs pj ty, parts⟩ same).trans same
 
 /-- A content that differs from `o` only at the listed places is the overlay of `o`
 that takes them from it. -/
 theorem overlay_whole (laws : StateLaws σ) {cs : List ChangedPlace} (ok : cs.any ChangedPlace.everyValue = false)
     {pj : Bool} {ty : σ.Ty} {o x : Owned} (ends : DiffersAt (namedAt σ cs pj ty) (roomsAt σ cs pj ty) o x) :
     headerOverlay σ pj o x ty cs = x := by
-  obtain ⟨takes, roomy⟩ := overlay_takes laws ok pj o x ty
-  exact (headerOverlay_mix pj o x ty cs).settled ends (overlay_differs pj o x ty cs) takes roomy
+  exact (overlay_of_differs laws ok x ends).elim id Overlays.settled
 
 end HeaderPlaces
 end StateProof

@@ -18,14 +18,6 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v u : SValuat
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {row : List RowEntry} {alive : String → Prop}
 
-theorem call_rooted (formed : info.formedIn st = true) : st.formalsRooted = true := by
-  unfold CallInfo.formedIn at formed
-  rw [Bool.and_eq_true] at formed
-  have h := formed.1
-  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
-  exact h
-
 theorem regions_reached (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)

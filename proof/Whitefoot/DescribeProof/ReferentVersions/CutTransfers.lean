@@ -181,12 +181,9 @@ theorem AgreesAt.header_cut (agree : AgreesAt t e h (some incoming))
   refine Eq.trans ?_ actual
   by_cases named : N (tagsTo (some final) cut)
   · apply takes cut named left
-    by_cases empty : cut = []
-    · rw [empty]
-      exact .nil _
-    obtain ⟨_, _, _, atParent, _⟩ := right cut.dropLast (cut.getLast empty)
-      (by rw [List.dropLast_concat_getLast empty]; exact List.prefix_rfl)
-    simp [HasAbove, atParent]
+    rcases right.part none with rfl | ⟨_, above, _⟩
+    · exact .nil _
+    · exact above
   have localChange := change.at_ closed cut
   have localLaid := laid.at_ closed cut
   have tags := tags_kept laid closed cut named
