@@ -23,7 +23,7 @@ namespace Hold
 
 open ExitFacts BinderSet Pr Strands ControlSame
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-! ## What the control of a row says -/
 
@@ -55,7 +55,7 @@ theorem entry_body {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Bo
   all_goals exact False.elim hf
 
 /-- What a row at a node of a realized run says of the node and its control. -/
-structure RowFacts (R : Realized C P Ty) (f : Frame P) (u : Store) (ctl : Control P)
+structure RowFacts (R : SeqRun C P Ty) (f : Frame P) (u : Store) (ctl : Control P)
     (fn j : Nat) (b : Body Ty) (node : Node Ty) : Prop where
   point : R.nodeOf f.point = some (fn, j)
   body : R.prog[fn]? = some b
@@ -84,7 +84,7 @@ structure RowFacts (R : Realized C P Ty) (f : Frame P) (u : Store) (ctl : Contro
     ∀ x, (b.opensOnEntry[j]?).bind id ≠ some (some x)
 
 theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
-    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) : ∃ fn j b node, RowFacts R f u ctl fn j b node := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
   have exec := res
@@ -240,21 +240,15 @@ theorem pr_set_head {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {cal
     · exact Or.inl ⟨st, hmem, g, by rw [hfr]; exact List.mem_cons_of_mem _ hg, hact, Or.inl ho⟩
   · exact Or.inl ⟨y, hy', hpy⟩
 
-/-- A binding a frame's saved destination names is an earlier activation of the frame's
-own origin. -/
+/-- A binding a frame's saved destination names is of an earlier activation the frame's
+strand runs. -/
 theorem destsBelowAct {now : Prop} {K : Machine P → Prop} (h : R.ReachedOver now K m) {st : Strand P} (mem : st ∈ m.strands)
     {f : Frame P} (hf : f ∈ st.frames) {d : Place} (hd : d ∈ f.dests) {a : ActId} {x : String}
-    (hr : d.root = .binding a x) : a.1 = f.act.1 ∧ a.2 < f.act.2 := by
-  obtain ⟨hbef, hne⟩ := StackOrder.destsBelow h mem f hf d hd
-  rw [hr] at hbef hne
-  obtain ⟨e1, e2⟩ := hbef
-  refine ⟨e1, ?_⟩
-  rcases Nat.lt_or_eq_of_le e2 with lt | eq
-  · exact lt
-  · exfalso
-    have : a = f.act := Prod.ext e1 eq
-    subst this
-    exact hne x rfl
+    (hr : d.root = .binding a x) :
+    R.order.home a.1 = R.order.home f.act.1 ∧ R.order.rank a < R.order.rank f.act := by
+  obtain ⟨hbef, below⟩ := StackOrder.destsBelow h mem f hf d hd
+  rw [hr] at hbef
+  exact ⟨hbef.1, below a x hr⟩
 
 /-- No place that any strand's frame saves as a destination is the root of a binding of
 the running frame's activation: a frame saves only bindings of strictly older activations. -/
@@ -297,7 +291,7 @@ theorem da_new {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now 
 /-! ## What a row leaves -/
 
 /-- What a row step of a running strand leaves, as every control's proof reads it. -/
-structure RowStep (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P)
+structure RowStep (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (u : Store) (ctl : Control P) (M1 : Machine P)
     (fn j : Nat) (b : Body Ty) (node : Node Ty) : Prop where
   hmem : st ∈ m.strands
@@ -316,7 +310,7 @@ structure RowStep (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Fra
 control writes after the row is such a root. -/
 theorem row_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
     {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {callers : List (Frame P)}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (rf : RowFacts R f u ctl fn j b node)
     (hfr : st.frames = f :: callers) {a : ActId} {x : String} (hpr : Pr R m a x) :
     RootKept.Same (.binding a x) m.store u ∧
@@ -361,7 +355,7 @@ reference. -/
 theorem host_avoids {K : Machine P → Prop} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
     {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {n : P}
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {callers : List (Frame P)}
-    (reach : R.ReachedWith K m) (hinv : HoldInv R m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.ReachedWith K m) (hinv : HoldInv R m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.host name args waits dest writes n))
     (rf : RowFacts R f u (.host name args waits dest writes n) fn j b node)
     (hfr : st.frames = f :: callers) {a : ActId} {x : String} (hpr : Pr R m a x) :
@@ -546,7 +540,7 @@ theorem scopeExit_out {es : List String} {rs : List (Place × (Owned → List Ob
 
 theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     {s : StrandId} {es' : List RowEvent} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
-    (run : RunningFrame R.code R.env m s st f)
+    (run : R.Running m s st f)
     (res : R.result m st f = .ok u es' (.scopeExit es rs n))
     (S : RowStep R m st f callers u (.scopeExit es rs n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers

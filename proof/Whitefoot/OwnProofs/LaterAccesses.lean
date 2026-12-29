@@ -21,7 +21,7 @@ open EventCut
 /-- A row that has made the accesses of the events before `e` was cut at the
 boundary before it. -/
 theorem EventCut.inside_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
-    {pre post : List (Ev Ty)} {e : Ev Ty} (headers : HeadersMatchTheirStatements d.R)
+    {pre post : List (Ev Ty)} {e : Ev Ty} (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (hold : d.BoundariesHold) (split : d.node.evs = pre ++ e :: post)
