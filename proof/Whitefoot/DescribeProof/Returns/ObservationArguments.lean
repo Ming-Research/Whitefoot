@@ -33,7 +33,7 @@ theorem observation_roots : OneEach b.state ∧ b.state.formalsRooted = true := 
 include h covered free so in
 theorem observation_start {v : SValuation} (given : b.args v) :
     ∃ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name ∧
-      ∃ body, FnRow R w src g body ∧ RowStart (knownOf R src g) body b.g.readAct b.state b.a1 ∧
+      ∃ body, FnRow R w src g body ∧ ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1 ∧
         RowsSelected (R.setting src) b.state body.row ∧
         ((∀ u, b.inputs u → CoversUnder (R.setting src) b.st (R.reading src b.made b.earlier b.s b.g) u →
             AtFormals b.st u (Observations body.row (R.reading src b.made b.earlier b.s b.g))) →
@@ -58,7 +58,7 @@ theorem observation_start {v : SValuation} (given : b.args v) :
 include h covered free so in
 theorem observation_writer (frames : FramesAgree) (reach : ParametersReachStorage)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
-    {g : SourceFn} {body : Body R.BodyTy} (S : RowStart (knownOf R src g) body b.g.readAct b.state b.a1)
+    {g : SourceFn} {body : Body R.BodyTy} (S : ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1)
     (selected : RowsSelected (R.setting src) b.state body.row)
     {r : String} {z : Place} (listed : (r, z) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store)
     {d : FormalReads} (formal : b.state.formal? r = some d) :

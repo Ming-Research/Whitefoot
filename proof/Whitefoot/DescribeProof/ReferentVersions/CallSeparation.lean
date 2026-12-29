@@ -13,7 +13,7 @@ open StateProof StateProof.Growing StateProof.CallWrites DescribeProof.FormalsAp
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
   {info : CallInfo σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-  {α : Type} {body : Body α} {saved : Store} {act : ActId} {alive : String → Prop}
+  {α : Type} {body : Body α} {saved : Store} {act : ActId}
 
 def ReachedRows (st : State σ) (a : ArrivalAt σ) (body : Body α) : Prop :=
   ∀ r d ver ty h, st.formal? r = some d → st.rootVer r = some ver →
@@ -24,13 +24,13 @@ def ReachedRows (st : State σ) (a : ArrivalAt σ) (body : Body α) : Prop :=
 theorem other_at_apart (laws : StateLaws σ) (well : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
-    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    {P : String → FormalReads → σ.Ty → Held → Option Owned → Prop} (before : AtFormals st v P)
     (separate : Separate st a)
     (savedAt : ∀ r d, st.formal? r = some d →
       saved.root? (.binding act (entryName d.parameter)) = a.capture d)
     (reached : ReachedRows st a body) (apart : ParameterWritesApart saved body act)
     {r : String} {d : FormalReads} {h : Held} (formal : st.formal? r = some d) (cap : a.capture d = some h)
-    {e : RowEntry} (mem : e ∈ body.row) (name : e.path.param = d.parameter)
+    {e : RowEntry} (mem : ProtectedCut body.row e) (name : e.path.param = d.parameter)
     {q : Path} {z p : Place} (cut : CutPath e h q z) (other : OtherAt st info v a.store r p) :
     p.overlaps z = false := by
   obtain ⟨w, listed, t, ps, chosen, places, ne, member⟩ := other
@@ -72,11 +72,12 @@ theorem other_at_apart (laws : StateLaws σ) (well : st.WellFormed = true)
       obtain ⟨f, hf, cat, param, selects⟩ := reached _ _ _ _ _ dest ver type held region listedRegion
       exact ⟨f, hf, cat, param, by rw [param, savedAt _ _ dest, held], selects⟩
     obtain ⟨f, hf, cat, param, below⟩ := under
-    refine apart f hf cat e mem ?_ p z below (cut.under ?_)
-    · intro same
+    have different : e.path.param ≠ f.path.param := by
+      intro same
       have key := separate.named r d ((Iterations.formal?_known well r).symm.trans formal)
       have other := separate.named t.root target ((Iterations.formal?_known well t.root).symm.trans dest)
       exact ne (other.trans ((congrArg referentName (param.symm.trans (same.symm.trans name))).trans key.symm))
-    · rw [name, savedAt _ _ formal, cap]
+    exact apart f hf cat e (mem f hf cat different) different p z below
+      (cut.under (by rw [name, savedAt _ _ formal, cap]))
 
 end Kernel.ReferentVersions
