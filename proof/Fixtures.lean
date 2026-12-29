@@ -344,6 +344,7 @@ import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
+import Fixtures.QueryAnswers
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown
@@ -402,6 +403,9 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.SuppliedFrame
+import Fixtures.SuppliedWaiting
+import Fixtures.SuppliedCreation
 import Fixtures.SuppliedReturnBoundary
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
@@ -443,6 +447,9 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.CallOperandGap
+import Fixtures.OperandsFollow
+import Fixtures.OperandsFollowTesting
 import Fixtures.ArgumentStops
 import Fixtures.InstanceModes
 import Fixtures.MovedWholeBorrow
