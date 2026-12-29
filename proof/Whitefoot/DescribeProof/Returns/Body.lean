@@ -266,7 +266,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   intro cl tag hc use mem
   refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
   intro e he read valid ty referent present r refs used t only target
-  obtain ⟨roots, _, machine, live, i, bound⟩ := places e he read
+  obtain ⟨roots, _, machine, live, _, _, i, bound⟩ := places e he read
   have heads := heads_after (fun _ => restored.replayed.head trivial) away beforeVacant (kept under running) roots machine
   obtain ⟨number, slots⟩ := layout a2 restored v hv cov e he read valid ty referent present r refs used t only target
   cases entries : t.entriesLength with

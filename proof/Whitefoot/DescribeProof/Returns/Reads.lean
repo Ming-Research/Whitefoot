@@ -38,6 +38,7 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       (∀ p ∈ heldPlaces e.held, ∀ d ∈ (Control.call entry passed dests resume).vacated store, d.overlaps p = false) ∧
       WaysKept.HeadsKept store atEnd.store e.held ∧
       refValid atEnd.trace (.binding k.act (entryName e.name)) = true ∧
+      (entryName e.name, e.held) ∈ passed ∧ e.held.targets = some (heldPlaces e.held) ∧
       ∃ i, lastBind atEnd.trace (.binding k.act (entryName e.name)) =
         some (i, heldPlaces e.held, e.held.support) := by
   have shape := returnShape_of (continuation_formed code into state)
@@ -49,15 +50,15 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   have mem : (u.root, e.held) ∈ passed := by
     rw [name]
     exact (at_entry (info := info) (passed := passed) k.act).2 e he
-  obtain ⟨valid, _, _, ts, _, targets, fits, bound, roots⟩ :=
+  obtain ⟨valid, _, _, ts, _, targets, fits, copy, bound, roots⟩ :=
     read_passed (h.lands free ex) code ex direct row into (fun _ => CalleeNames.source_of_node h) state ends hc hu sel param
       referent mem
   have eq : heldPlaces e.held = ts := by
     cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
   rw [eq]
   obtain ⟨kept, heads⟩ := roots under running
-  rw [name] at valid bound
-  refine ⟨kept, ?_, heads, valid, bound⟩
+  rw [name] at valid bound copy
+  refine ⟨kept, ?_, heads, valid, copy, targets, bound⟩
   intro p hp d hd
   change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
   obtain ⟨dest, empty⟩ := List.mem_filter.mp hd

@@ -104,7 +104,7 @@ theorem restored_heads {w : Witness R} {permits : HostPermits} {env : Env} {star
     refValid b.atEnd.trace (.binding b.k.act (entryName e.name)) = true ∧
     ∃ i, lastBind b.atEnd.trace (.binding b.k.act (entryName e.name)) =
       some (i, heldPlaces e.held, e.held.support) := by
-  obtain ⟨roots, _, machine, valid, bound⟩ := read_places h (acceptedCodeFormed R src h.accepts h.reads)
+  obtain ⟨roots, _, machine, valid, _, _, bound⟩ := read_places h (acceptedCodeFormed R src h.accepts h.reads)
     free so.execution (ClauseReads.direct_before (h.lands free so.execution) covered so)
     b.row b.at_.into b.at_.state b.ends b.running e he read
   refine ⟨heads_after (BodyReturn.head_outside restored hv cov) ?_ ?_

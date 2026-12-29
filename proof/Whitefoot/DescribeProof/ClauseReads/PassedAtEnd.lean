@@ -166,6 +166,7 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
     refValid atEnd.trace (.binding k.act (entryName u.root)) = true ∧ v.counted ∧
       ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
         CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+        (entryName u.root, v) ∈ passed ∧
         (∃ i, lastBind atEnd.trace (.binding k.act (entryName u.root)) = some (i, ts, v.support)) ∧
         ∀ y, atEnd.strand? s = some y →
           (∀ p ∈ ts ++ v.support.places, KeptRoot s y.holding k.act p.root) ∧
@@ -243,7 +244,7 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
   have own : ((R.setting src).referent ty).bind (R.ownType src) = some p.type :=
     decls u.root ty p.type .ref rooted (StructuralRow.param_decl bound.distinct (List.mem_of_getElem? inBody))
   rw [referent] at own
-  exact ⟨done.2.1, done.2.2.1, p.type, ts, own, targets, done.2.2.2.1, done.1, done.2.2.2.2⟩
+  exact ⟨done.2.1, done.2.2.1, p.type, ts, own, targets, done.2.2.2.1, two, done.1, done.2.2.2.2⟩
 
 end ClauseReads
 end Kernel

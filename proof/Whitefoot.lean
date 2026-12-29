@@ -1971,6 +1971,7 @@ import Whitefoot.DescribeProof.Returns.Interval
 import Whitefoot.DescribeProof.Returns.NumberTables
 import Whitefoot.DescribeProof.Returns.Lengths
 import Whitefoot.DescribeProof.Returns.WindowPaths
+import Whitefoot.DescribeProof.Returns.EntryWords
 import Whitefoot.DescribeProof.Returns.Kept
 import Whitefoot.DescribeProof.Returns.Listed
 import Whitefoot.DescribeProof.Returns.Parameters
