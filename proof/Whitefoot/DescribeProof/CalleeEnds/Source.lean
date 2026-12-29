@@ -48,12 +48,17 @@ theorem source_result (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     (typed : typedHeld (R.setting src) (.owned (packResults rs)) info.resultTy = true)
     (tags : ∀ ns, x.info.mayHold = some ns → ∃ k, (packResults rs).tag? = some k ∧ k ∈ ns)
     (there : ∀ e ∈ params, info.readsThrough e.name → ((R.setting src).referent e.ty).isSome = true →
-      ∀ early, PassedThere (R.setting src) a.entry a.store a.history early e)
+      ∀ (initial final : Store) (hist : (R.setting src).History),
+        (R.setting src).refValid hist e.root =
+          (R.setting src).refValid (R.history src atEnd.trace) (.binding h.act (entryName e.name)) →
+        HeldAgree initial a1.store e.held → HeldAgree final atEnd.store e.held →
+        ∀ early, PassedThere (R.setting src) initial final hist early e)
     (firstSame : ConstantsKept (R.setting src).toRelSetting a.entry a1.store)
     (kept : ConstantsKept (R.setting src).toRelSetting a1.store a2.store)
-    (agree : ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true → info.readsThrough e.name →
-      (R.setting src).refValid a.history e.root = (R.setting src).refValid a2.history e.root ∧
-      HeldAgree a.entry a1.store e.held ∧ HeldAgree a.store a2.store e.held) :
+    (old : ∀ e ∈ params, HeldAgree a.entry a1.store e.held)
+    (history : ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true →
+      a2.history = R.history src atEnd.trace)
+    (now : ∀ e ∈ params, info.readsThrough e.name → HeldAgree a2.store atEnd.store e.held) :
     ResultGiven R src info a1 a2 params result := by
   have declared := continuation_declared reads into
   obtain ⟨name, entered, apart⟩ := checked_signature accepts reads hf entry declared callee
@@ -75,10 +80,18 @@ theorem source_result (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
   have same : ConstantsKept (R.setting src).toRelSetting a.store a2.store := by
     intro y t k hk
     exact (fold y t k hk).1.symm.trans ((firstSame y t k hk).trans (kept y t k hk))
+  have agree := body_agrees formed entered args endReads startAt fn frame atEntry old history now
+  have available : ∀ e ∈ params, info.readsThrough e.name → ((R.setting src).referent e.ty).isSome = true →
+      ∀ early, PassedThere (R.setting src) a.entry a.store a.history early e := by
+    intro e he through ref
+    obtain ⟨valid, earlier, later⟩ := agree e he ref through
+    refine there e he through ref a.entry a.store a.history ?_ earlier
+      (fun y hy => (later y hy).trans (now e he through y hy))
+    rw [valid, history e he ref, atEntry e he ((parameter_held formed args he).2 ref)]
   refine result_of_exit (a := a) laws reads shape args named ⟨_, value⟩ hasType firstSame same agree ?_
   refine derived laws sound entered.formed shape entered.contract entered.params.symm apart
     (fun y t k hk => (reads.constants y t k hk).1) record read cover saved fold ?_ frame' atEntry named.2
-    ⟨_, value⟩ (fun _ he => (parameter_held formed args he).1) there
+    ⟨_, value⟩ (fun _ he => (parameter_held formed args he).1) available
     (ex := x.info) (number := fun rt => ((R.setting src).variants info.resultTy).bind (indexIn rt.variant))
     (fun _ => rfl) ?_ proved ?_
   · intro y hy

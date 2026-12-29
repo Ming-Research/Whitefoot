@@ -92,7 +92,8 @@ theorem body_agrees {caller : State (R.setting src)} (formed : info.formedIn cal
     (frame : ExitReturnFrame (R.setting src) sig st r a w params result)
     (atEntry : ParametersAtEntry h.act params)
     (old : ∀ e ∈ params, HeldAgree a.entry a1.store e.held)
-    (history : a2.history = R.history src atEnd.trace)
+    (history : ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true →
+      a2.history = R.history src atEnd.trace)
     (now : ∀ e ∈ params, info.readsThrough e.name → HeldAgree a2.store atEnd.store e.held) :
     ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true → info.readsThrough e.name →
       (R.setting src).refValid a.history e.root = (R.setting src).refValid a2.history e.root ∧
@@ -104,7 +105,7 @@ theorem body_agrees {caller : State (R.setting src)} (formed : info.formedIn cal
   obtain ⟨same, valid⟩ := (endReads.2 start sig into fn e.name (List.mem_map.2 ⟨_, listed, rfl⟩)).2
     p e.held placed held plain
   refine ⟨?_, old e he, fun q hq => (same q hq).trans (now e he through q hq).symm⟩
-  rw [history, atEntry e he plain]
+  rw [history e he refers, atEntry e he plain]
   exact valid
 
 theorem joined_no_reference {σ : StateSetting} {info : CallInfo σ} {st : State σ}
