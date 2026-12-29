@@ -55,7 +55,7 @@ theorem binding_change (laws : StateLaws σ) (wf : WF S)
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
       have node := addNode_node?_self S _ (.ver k) ty (fresh_name fresh).new
       rcases kind with ⟨empty, y, value, rfl⟩ | nothing
-      · obtain rfl := canonical_nil empty
+      · obtain rfl := StateProof.canonical_nil empty
         cases wk with
         | value z =>
           obtain rfl : S.canon z = y := WriteKind.value.inj value
