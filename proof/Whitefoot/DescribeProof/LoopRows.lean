@@ -160,6 +160,7 @@ theorem guardRow (info : posInfo fn pt.pos = some pi)
   cases binder.symm.trans read
   obtain ⟨_, _, read', row'⟩ := read_ok row
   cases upper.symm.trans read'
+  simp only at row'
   split at row'
   · rename_i lt
     obtain ⟨same, refs, go, names, reads⟩ := prepared (k := fun refs =>
