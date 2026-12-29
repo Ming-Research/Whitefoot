@@ -249,4 +249,37 @@ theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand 
     rw [eq] at more left
     exact occupied release d vs t es more left
 
+/-- The operation supplies the value for the same declaration and
+write rules as a binding of an ordinary expression. -/
+theorem after_binding {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    {x ver : String} {pos : SPos}
+    (at_ : ArgumentsAt R src m prior s f start before info
+      ([.declare x (binderName x pos) info.result ver] ++ tail) st inputs a args)
+    (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
+      (FromCall (st.applyAll before) info a b result.held args))
+    (places : b.place = a.place) (typed : ResultEntry (R.setting src) info result)
+    {acc : List RowEvent} {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop} :
+    let S := callContinuation (R.setting src) (st.applyAll before) info
+    let out := FromCall (st.applyAll before) info a b result.held args
+    let root := binderName x pos
+    let acts : List (Act (R.setting src)) := [.declare x root info.result ver]
+    Stood R src m s f S strand (.write (Place.binding f.readAct root) result.held next) acc [] b →
+    (∀ d vs es, AlongFrom R src m prior s f S out (some b) acts d vs →
+      ValidAs m s f.readAct es (S.applyAll acts) d → d.place = b.place →
+      Does strand.reach Post True next d.store es) →
+    Does strand.reach Post True (.write (Place.binding f.readAct root) result.held next) b.store acc := by
+  intro S out root acts stood rest
+  obtain ⟨_, _, wf, _, _⟩ := call_continues_of_reads accepts reads laws at_.into at_.state
+  have formed := (call_transfer_of_reads reads accepts at_.into at_.state).2.2
+  have along := after_call edge (places.trans at_.place)
+  have listed : FormsProof.OnEdge R src f S acts := ⟨tail, after_listed at_⟩
+  refine does_write (act := .declare x root info.result ver) writes ready running plain along listed trivial
+    (fun _ => declares along (binder_own x pos) fun _ from_ _ =>
+      ResultDeclaration.result_value laws wf formed typed from_) stood ?_
+  intro d vs es more written _ kept
+  exact rest d vs es more written.valid kept
+
 end Kernel.DescribeProof.InPlaceCalls

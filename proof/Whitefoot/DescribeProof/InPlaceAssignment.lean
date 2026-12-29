@@ -142,17 +142,20 @@ theorem resumed_walk {fn : SourceFn} {k : Nat} {target : Option Arrival}
   cases Option.some.inj (called.symm.trans shape)
   exact ⟨_, roots, aside, b, out, dst, passed, acts.symm.trans going.acts, going⟩
 
-/-- From the call result through the target and write, the arrival
+/-- From the call result through a binding or assignment, the arrival
 keeps the entry, root placements, joins and constants. The written
 versions follow the store before the edge ends any scopes. -/
-theorem assignment_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.setting src)}
+theorem write_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.setting src)}
     {out : SValuation → Prop}
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
     (wf : st.WellFormed = true) (admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st a v)
     (follow : ∀ v, inputs v → CoversUnder (R.setting src) st a v → versionsFollow (R.setting src) st v a = true)
     (along : AlongFrom R src m prior s f st inputs (some a) after d out)
-    (edge : FormsProof.OnEdge R src f st after) (quiet : Formed.Rootless after) :
+    (edge : FormsProof.OnEdge R src f st after) (inside : Formed.Within after)
+    (effects : ∀ act ∈ after, Formed.writesEffect act = false)
+    (bindings : ∀ act ∈ after, ∀ root, FormsProof.placed act = some root →
+      referentBinding root = none ∧ a.place root = (R.reading src m prior s f).place root) :
     a.sameBut d ∧ ∀ v, out v → CoversUnder (R.setting src) (st.applyAll after) d v →
       versionsFollow (R.setting src) (st.applyAll after) v d = true := by
   have all := transfers_formed R src accepts reads (SPt.of f.point) st
@@ -161,17 +164,21 @@ theorem assignment_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R
   rw [actsFormed_append, Bool.and_eq_true] at formed
   have covered := (acts_covered laws along.taken wf formed.1 admits).2
   obtain ⟨entry, took, place⟩ := FormsProof.acts_keep laws along.taken wf formed.1 admits
-  refine ⟨⟨entry, funext (fun x => place x (FormsProof.unplaced quiet x)), took,
-    Headers.acts_constants along.taken covered⟩, ?_⟩
-  refine after_follows laws writes ready wf all follow along ⟨rest, listed⟩ ?_ ?_ ?_
-  · intro act mem
-    have no := quiet act mem
-    cases act <;> first | rfl | exact no
+  have same : d.place = a.place := by
+    funext root
+    by_cases new : ∃ act ∈ after, FormsProof.placed act = some root
+    · obtain ⟨act, mem, eq⟩ := new
+      obtain ⟨own, old⟩ := bindings act mem root eq
+      obtain ⟨v, hv, cov⟩ := covered
+      exact ((along.placed v hv cov root).resolve_right (fun h => h.1 own)).trans old.symm
+    exact place root (fun act mem eq => new ⟨act, mem, eq⟩)
+  refine ⟨⟨entry, same, took, Headers.acts_constants along.taken covered⟩, ?_⟩
+  refine after_follows laws writes ready wf all follow along ⟨rest, listed⟩ effects ?_ ?_
   · intro act mem cross
-    rw [quiet.within act mem] at cross
+    rw [inside act mem] at cross
     cases cross
   · intro pre root post eq
-    exact (quiet.within.leaves (root := root) (by rw [eq]; simp)).elim
+    exact (inside.leaves (root := root) (by rw [eq]; simp)).elim
 
 /-- Follow the assignment through the edge after the operation. If the
 target was occupied, the edge also releases the displaced owner. -/
@@ -277,7 +284,13 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   have onEdge : FormsProof.OnEdge R src f S after := ⟨taken, after_listed at_⟩
   refine ⟨d, roots, taken, late, aside, last, vs, dst, passed, split, ?_, going, ?_⟩
   · exact whole.trans (List.append_cancel_left (suffix.symm.trans ends))
-  · exact assignment_keeps h.accepts h.reads h.laws writeActs here.ready wf admits follow going.along onEdge rootless
+  · refine write_keeps h.accepts h.reads h.laws writeActs here.ready wf admits follow going.along onEdge
+      rootless.within ?_ ?_
+    · intro act mem
+      have no := rootless act mem
+      cases act <;> first | rfl | exact no
+    · intro act mem root eq
+      exact (FormsProof.unplaced rootless root act mem eq).elim
 
 /-- Take the assignment from the operation result through any displaced
 owner's release and the scope ends up to the next arrival. -/

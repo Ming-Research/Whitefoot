@@ -609,7 +609,7 @@ theorem give_takes
       edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
-      (fun _ => declares along (expr_rootless gives) (binder_own _ _) fun v holds covers =>
+      (fun _ => declares along (binder_own _ _) fun v holds covers =>
         ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun c last acc along' stood _ kept => ?_
     exact row.goes (within_append (expr_rootless gives).within (within_one rfl))
       (fun r => (congrFun kept r).trans (row.places along edge_.before (expr_rootless gives) r)) along' stood.valid
