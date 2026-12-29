@@ -135,7 +135,7 @@ theorem level_step (reach : Reaches c env (Machine.start c) m) (step : stepAt c 
     obtain ⟨_, rest⟩ := List.cons.inj (top.trans hk)
     rw [hK, List.map_cons, ← rest] at here
     rcases List.mem_cons.1 here with eq | low
-    · exact fresh (by rw [eq] at old; exact old)
+    · exact (fresh (by rw [eq] at old; exact old)).elim
     · exact absurd low apart
   | link _ _ hk hK hp =>
     obtain ⟨same, rest⟩ := List.cons.inj (top.trans hk)

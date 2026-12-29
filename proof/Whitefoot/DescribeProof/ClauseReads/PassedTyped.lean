@@ -86,7 +86,7 @@ theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env s
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
-    PassedAtReturn R src m prior := by
+    PassedAtReturn R src (fun fn => R.declaration src fn = none) prior := by
   intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
     params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
@@ -129,8 +129,11 @@ ended. -/
 theorem returnsReadThere : ReturnsReadThere := by
   intro covered formed _ _ _ R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
-  exact ClauseReads.returnReads_of_passed h.reads h.laws code so.execution
+  refine ClauseReads.returnReads_of_passed h.reads h.laws code so.execution ?_
     (ClauseReads.passed_at_return (h.lands free so.execution) code so.execution
       (ClauseReads.direct_before (h.lands free so.execution) covered so))
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ undeclared same declared
+  rw [same, undeclared] at declared
+  cases declared
 
 end Kernel

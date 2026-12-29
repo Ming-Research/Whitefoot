@@ -1687,6 +1687,7 @@ import Whitefoot.DescribeProof.ClauseReads.OwedReads
 import Whitefoot.DescribeProof.ClauseReads.ParameterNames
 import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 import Whitefoot.DescribeProof.ClauseReads.Return
+import Whitefoot.DescribeProof.ClauseReads.Host
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.DescribeProof.ClauseReads.EntryFree
