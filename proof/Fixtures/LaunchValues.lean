@@ -203,15 +203,22 @@ example (m : Machine SourcePt) (on : m.record = true) (pt : SourcePt)
   obtain ⟨j, right⟩ := bound
   exact ne (by simpa using (congrArg (fun a => a.2.1) (Option.some.inj (wrong.symm.trans right))))
 
-example {Ty : Type} [DecidableEq Ty] {h : Holder Ty} {root : Root} {ts : List Place}
-    {support : RefSupport} {i : Nat} {t : History} {a : AState Ty} {c : Ctx Ty}
-    {x : RPlace Ty} {w : Ty} {change : WindowChange} {xl l : Loc Ty}
-    (path : Trail root ts support i h t a) (ok : h.invalid = none)
-    (mem : h ∈ (endWindowRefs c a x w (callKeeps c a change)).holders)
-    (atWindow : xl ∈ resolve a x) (target : l ∈ h.targets) (inside : intoWindow c w xl l = true) :
-    Selected root ts support i t ∧ windowBounds a xl l ≠ [] ∧
-      ∀ q ∈ windowBounds a xl l, c.after q = true :=
-  ⟨(Trail.window c x w change path).selection ok mem, postBounds ok mem atWindow target inside⟩
+example {R : Reader} {w : Witness R} {src : SourceProgram} {code : Started SiteCode}
+    {env : Env} {ms : Nat → Machine SourcePt} {j i bound : Nat} {root : Root} {ts : List Place}
+    {v : Held} {t : History} {e : Event} {c ctx : Ctx R.BodyTy} {a mid b : AState R.BodyTy}
+    {x : RPlace R.BodyTy} {ty : R.BodyTy} {xl : Loc R.BodyTy} {h : Holder R.BodyTy}
+    {change : WindowChange} {s : Store} {act : ActId} {val : Valuation} {tests}
+    (path : Trail w src code env ms j root ts v i bound h t a)
+    (steps : RowEditEvents.Steps c a b tests)
+    (action : ActionMatches w src code env ms j t.size e c a b h tests root ts v.support)
+    (operation : WindowAt w src code env ms j ts v.support t.size e ctx mid x ty change xl val s act)
+    (ok : h.invalid = none) (mem : h ∈ b.holders) :
+    Selected root ts v.support i (t.push e) ∧ tests ≠ [] ∧
+      ∃ l ∈ h.targets, locHolds ctx.tc val s act l ts v.support.base = true ∧
+        windowBounds mid xl l ≠ [] ∧ ∀ q ∈ windowBounds mid xl l, ctx.after q = true := by
+  have prev := (path.selection ok (steps.survive ok mem).1).1
+  obtain ⟨kept, tested, _, bounds⟩ := rangeAtWindow prev steps action operation ok mem
+  exact ⟨kept, tested, bounds⟩
 
 end Probe.LaunchValues
 

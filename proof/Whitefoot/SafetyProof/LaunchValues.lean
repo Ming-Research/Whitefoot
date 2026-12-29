@@ -37,7 +37,7 @@ structure LaunchInputs (w : Witness R) (src : SourceProgram) (start : EntryStart
   loop : LoopInputs (R.started src start received) env ms j st g
   origins : ∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
     ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x →
-      ∃ root i ts, Origin (ms j) x v c a place root i ts
+      ∃ root i ts, Origin w src (R.started src start received) env ms j st g x v c a place root i ts
 
 structure BirthValues (w : Witness R) (src : SourceProgram) (start : EntryStart)
     (received : start.Formed) (_run : RunTo (R.started src start received) env ms p)
@@ -61,7 +61,9 @@ structure BirthValues (w : Witness R) (src : SourceProgram) (start : EntryStart)
       lo ≤ lo + k.index ∧ lo + k.index < hi ∧ 0 ≤ lo + k.index ∧ lo + k.index < 2 ^ 64
   reference : ∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
     ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x →
-      ∃ root i ts, v.targets = some ts ∧ Selected root ts v.support i (ms (j+1)).trace ∧
+      ∃ root i ts, v.targets = some ts ∧
+        Provenance w src (R.started src start received) env ms j st g x v root i ts ∧
+        Selected root ts v.support i (ms (j+1)).trace ∧
         (ms (j+1)).store.root? (.binding (y,0) x) = some v ∧
         ∃ d, Selected (.binding (y,0) x) ts v.support d (ms (j+1)).trace
 
@@ -88,7 +90,7 @@ theorem launchValues {src : SourceProgram} {start : EntryStart} {received : star
       installedIteration L site fn info form saved low high plain distinct⟩
   · intro x v prior rest saved last c a place use
     obtain ⟨root, i, ts, origin⟩ := past.origins x v prior rest saved last c a place use
-    exact ⟨root, i, ts, origin.targets, (savedSelection L past.prep origin saved last).2⟩
+    exact ⟨root, i, ts, origin.targets, savedSelection L past.prep origin saved last⟩
 
 #print axioms launchValues
 

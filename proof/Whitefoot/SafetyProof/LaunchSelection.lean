@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.LaunchPositions
+import Whitefoot.SafetyProof.LaunchActions
 import Whitefoot.OwnProofs.Joins
 
 /-! # The selection behind a saved launch argument [REF-2, OP-10] -/
@@ -49,7 +49,7 @@ theorem postBounds {c : Ctx Ty} {a : AState Ty} {x : RPlace Ty} {w : Ty}
 strand the correspondence maps a destructive event back to a failed
 ownership test. An intervening strand must rule out that event by its
 own access evidence. Scope and atomic completion are checked separately. -/
-def ActionMatches (c : Ctx Ty) (h : Holder Ty) (tests : List (InvEv (Loc Ty) String))
+def PhysicalMatches (c : Ctx Ty) (h : Holder Ty) (tests : List (InvEv (Loc Ty) String))
     (root : Root) (ts : List Place) (support : RefSupport) (e : Event) : Prop :=
   (∀ q ps b, e.kind = .refBind q ps b → q ≠ root) ∧
   completesState root ts support e = false ∧
@@ -77,14 +77,34 @@ theorem formed (t : History) (e : Event) {root : Root} {ts : List Place} {suppor
   have gt := of_decide_eq_true above
   omega
 
+variable {R : Reader} {w : Witness R} {src : SourceProgram} {code : Started SiteCode}
+  {env : Env} {ms : Nat → Machine SourcePt} {j : Nat}
+
+/-- Every matching window change of this event must occur inside the
+very same edit list. No choice of the ordinary invalidation tests can
+discharge this requirement. -/
+structure ActionMatches (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
+    (env : Env) (ms : Nat → Machine SourcePt) (j idx : Nat) (e : Event)
+    (c : Ctx R.BodyTy) (a b : AState R.BodyTy) (h : Holder R.BodyTy)
+    (tests : List (InvEv (Loc R.BodyTy) String)) (root : Root) (ts : List Place)
+    (support : RefSupport) : Prop where
+  physical : PhysicalMatches c h tests root ts support e
+  windows : ∀ ctx mid x ty change xl val s act,
+    WindowAt w src code env ms j ts support idx e ctx mid x ty change xl val s act →
+    c = ctx ∧ ∃ front back, tests = front ++ back ∧ RowEditEvents.Steps ctx a mid front ∧
+      WindowTransfer ctx mid b back h x ty change xl ∧
+      ∃ l ∈ h.targets, locHolds ctx.tc val s act l ts support.base = true ∧
+        overlapsLoc ctx.tc ctx.proves l (xl.extend [.part ty .filled]) = true ∧
+        mayProperPrefixAt ctx xl l = true
+
 theorem Selected.advance {root : Root} {ts : List Place} {support : RefSupport} {i : Nat}
-    {t : History} {e : Event} {c : Ctx Ty} {a b : AState Ty} {tests} {h : Holder Ty}
+    {t : History} {e : Event} {c : Ctx R.BodyTy} {a b : AState R.BodyTy} {tests} {h : Holder R.BodyTy}
     (prev : Selected root ts support i t) (steps : RowEditEvents.Steps c a b tests)
     (ok : h.invalid = none) (mem : h ∈ b.holders)
-    (action : ActionMatches c h tests root ts support e) :
+    (action : ActionMatches w src code env ms j t.size e c a b h tests root ts support) :
     h ∈ a.holders ∧ Selected root ts support i (t.push e) := by
   obtain ⟨prior, spared⟩ := steps.survive ok mem
-  obtain ⟨apart, calm, interpret⟩ := action
+  obtain ⟨apart, calm, interpret⟩ := action.physical
   have same : lastBind (t.push e) root = lastBind t root := by
     rw [Creation.last_push]
     split
@@ -107,34 +127,41 @@ theorem Selected.advance {root : Root} {ts : List Place} {support : RefSupport} 
 
 /-- One original binding, up to the use. Rebinding starts a new trail.
 A copied value does not replace the root or restart its history. -/
-inductive Trail (root : Root) (ts : List Place) (support : RefSupport)
-    (i : Nat) : Holder Ty → History → AState Ty → Prop where
-  | start {h : Holder Ty} {t : History} {e : Event} {a : AState Ty} (atIndex : i = t.size)
-      (bind : e.kind = .refBind root ts support) : Trail root ts support i h (t.push e) a
-  | step {h : Holder Ty} {t : History} {e : Event} {a b : AState Ty} {c : Ctx Ty} {tests}
-      (prev : Trail root ts support i h t a) (steps : RowEditEvents.Steps c a b tests)
-      (action : ActionMatches c h tests root ts support e) :
-      Trail root ts support i h (t.push e) b
-  | incoming {h : Holder Ty} {t : History} {a b : AState Ty} {node : Nat}
+inductive Trail (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
+    (env : Env) (ms : Nat → Machine SourcePt) (j : Nat) (root : Root) (ts : List Place)
+    (v : Held) (i bound : Nat) : Holder R.BodyTy → History → AState R.BodyTy → Prop where
+  | start {h : Holder R.BodyTy} {t : History} {e : Event} {a : AState R.BodyTy}
+      (source : Formation w src code env ms bound root v ts i h a)
+      (atIndex : i = t.size) (bind : e.kind = .refBind root ts v.support) :
+      Trail w src code env ms j root ts v i bound h (t.push e) a
+  | step {h : Holder R.BodyTy} {t : History} {e : Event} {a b : AState R.BodyTy}
+      {c : Ctx R.BodyTy} {tests}
+      (prev : Trail w src code env ms j root ts v i bound h t a) (steps : RowEditEvents.Steps c a b tests)
+      (action : ActionMatches w src code env ms j t.size e c a b h tests root ts v.support) :
+      Trail w src code env ms j root ts v i bound h (t.push e) b
+  | incoming {h : Holder R.BodyTy} {t : History} {a b : AState R.BodyTy} {node : Nat}
       (edge : Joins.Carries node a.holders b.holders)
       (previous : ∀ old ∈ a.holders, old.name = h.name → Joins.Retains node old h →
-        Trail root ts support i old t a) : Trail root ts support i h t b
-  | window {h : Holder Ty} {t : History} {a : AState Ty} (c : Ctx Ty) (x : RPlace Ty) (w : Ty)
-      (change : WindowChange) (prev : Trail root ts support i h t a) :
-      Trail root ts support i h t (endWindowRefs c a x w (callKeeps c a change))
+        Trail w src code env ms j root ts v i bound old t a) :
+      Trail w src code env ms j root ts v i bound h t b
 
-theorem Trail.selection {h : Holder Ty} {root : Root} {ts : List Place} {support : RefSupport}
-    {i : Nat} {t : History} {a : AState Ty} (path : Trail root ts support i h t a)
-    (ok : h.invalid = none) (mem : h ∈ a.holders) : Selected root ts support i t := by
+theorem Trail.selection {h : Holder R.BodyTy} {root : Root} {ts : List Place} {v : Held}
+    {i bound : Nat} {t : History} {a : AState R.BodyTy}
+    (path : Trail w src code env ms j root ts v i bound h t a)
+    (ok : h.invalid = none) (mem : h ∈ a.holders) :
+    Selected root ts v.support i t ∧
+      ∃ first state, Formation w src code env ms bound root v ts i first state := by
   induction path with
-  | start atIndex bind => rw [atIndex]; exact formed _ _ bind
+  | start source atIndex bind =>
+    refine ⟨?_, _, _, source⟩
+    rw [atIndex]
+    exact formed _ _ bind
   | step _ steps action ih =>
-    exact ((ih ok (steps.survive ok mem).1).advance steps ok mem action).2
+    obtain ⟨selected, origin⟩ := ih ok (steps.survive ok mem).1
+    exact ⟨(selected.advance steps ok mem action).2, origin⟩
   | incoming edge _ ih =>
     obtain ⟨old, atEdge, name, valid, retains⟩ := edge _ mem ok
     exact ih old atEdge name retains valid atEdge
-  | window c x w _ _ ih =>
-    exact ih ok (windowSurvival c _ x w _ _ ok mem).1
 
 #print axioms prepared
 #print axioms postBounds
