@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.ListCallTypes
+import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.RootTypes.Rows
@@ -319,5 +321,99 @@ theorem operation_item {R : Reader} {src : SourceProgram} {env : Env} {start : E
   intro t ht
   rw [types t ht]
   exact StateProof.typedHeld_of_typed h.laws typed
+
+/-- A call with a later arrival did not terminate execution. -/
+theorem not_ended {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events c) :
+    ∀ fn args status dest, c ≠ .endExecution fn args status dest := by
+  rintro fn args status dest rfl
+  obtain ⟨_, _, step, live, _⟩ := left_by h free ex ready arrives row
+  have ran : execRow strand.reach (Code.rowAt (R.started src start received) g.point g.act) made.store [] =
+      .ok store events (.endExecution fn args status dest) := row.row
+  obtain ⟨_, _, _, _, _, _, _, raw, rfl⟩ := row_step row.ready row.running ran step
+  simp only [applyControl] at raw
+  split at raw
+  · cases raw
+  · cases raw
+    exact Option.some_ne_none status live
+
+/-- The two forms of delivery share the source type. Only an operation
+needs the symbolic continuation to find the value produced in this row. -/
+theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (expressions : EveryDescribed ExpressionsTake)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events c)
+    (noBody : ∀ entry given dests resume, c ≠ .call entry given dests resume)
+    {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    {pi : PosInfo} (pos : posInfo fn g.point.pos = some pi) (plain : SourceNames.InfoPlain pi)
+    (scope : pi.scope = scopeAt fn g.point.pos) (stmt : pi.stmt = s0.stmt)
+    {es : List Tree} {i : Nat} {second : Bool} {e value : Tree}
+    (stage : listStage? (R.params src) (R.source src) g.point.fn pi.stmt g.point.phase = some (es, i, second))
+    (item : es[i]? = some e) {dc : DeclaredCall (R.setting src)}
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    (listed : listedExpr pi.scope es i second = some value)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      listRow (fun q _ => q) (R.params src) (R.source src) g.point g.readAct pi es i second) :
+    Filled (R.setting src) f.readAct i made.store m.store ((R.stateParams src).exprTy fn g.point.pos e) := by
+  have atStmt := stage
+  rw [stmt] at atStmt
+  obtain ⟨written, typed⟩ := item_type h.reads here.mem (here.listed h.accepts h.reads).2.2 here.stands atStmt item decl
+  obtain ⟨tree, dc', read, head, sc, declared, same⟩ := read_item pos plain stage item written decl listed
+  have atPoint := declared
+  rw [← here.named] at atPoint
+  have ran := row.row
+  rcases delivery_row item listed atPoint g.readAct with ⟨_, _, body⟩ | ⟨_, trees, _, target, known, host⟩ | op
+  · rw [shape, body] at ran
+    exact False.elim (own_execRow_finishes (Q := fun x => c ≠ x) strand.reach
+      (OwedRows.callRow_ends_at (fun _ _ _ _ _ _ => noBody _ _ _ _)) ran rfl)
+  · have hostShape := shape.trans host
+    rw [hostShape] at ran
+    have hosted : ∃ fn args waits dest writes next, c = .host fn args waits dest writes next := by
+      by_contra no
+      have over := not_ended h free so.execution ready arrives row
+      apply False.elim
+      refine own_execRow_finishes (Q := fun x => c ≠ x) strand.reach ?_ ran rfl
+      apply RowFinishes.of_withAtoms
+      intro hs
+      exact RowFinishes.of_enterTarget noBody (fun a b d l u n eq => no ⟨a, b, d, l, u, n, eq⟩) over
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := hosted
+    refine host_item (mk := fun q _ => q) (resume := { g.point with phase := afterListed es.length i })
+      (fuel := pi.fuel) (trees := trees) h free so.execution ready arrives row target ?_ rfl here.plain sc ?_
+    · rw [← row.own]
+      exact hostShape
+    · intro d found t ht
+      cases found.symm.trans known
+      rw [same]
+      exact Option.some.inj (ht.symm.trans typed)
+  · have opShape := shape.trans op
+    rw [opShape] at ran
+    have jump := own_execRow_finishes
+      (Q := fun x => x = .goto { g.point with phase := afterListed es.length i }) strand.reach
+      (RowFinishes.of_withExpr fun v => .write _ v _ (.finish _ rfl)) ran
+    subst c
+    obtain ⟨_, _, state, _, _, take⟩ := call_inputs h free covered formed expressions so row
+    rw [scope] at listed
+    rw [here.named] at atStmt
+    obtain ⟨q, before, info, after, into, result⟩ :=
+      list_continuation h.accepts h.reads here.caller state here.mem here.named here.stands atStmt listed declared
+    obtain ⟨_, _, at_, given⟩ := take q before info after into rfl
+    refine operation_item h free covered so ready arrives row rfl here.fn_ read head ?_ here.plain sc at_ given ?_
+    · exact opShape.trans (by rw [row.own])
+    · intro t ht
+      rw [result, same]
+      exact Option.some.inj (ht.symm.trans typed)
 
 end Kernel.DescribeProof.ListCalls

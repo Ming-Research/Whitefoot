@@ -163,6 +163,6 @@ theorem delivery_row {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {
     · obtain ⟨_, _, _, _, _, at_⟩ := instance_shape inst
       obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 at_
       exact .inr (.inl ⟨t, args, tok.start, target, known, by simp only [body, inst]⟩)
-    · exact .inr (.inr (by simp only [body, inst, objectOf, kids, plain, Bool.false_eq_true, resolved]))
+    · exact .inr (.inr (by simp only [body, inst, objectOf, kids, plain, Bool.false_eq_true, ↓reduceIte, resolved]))
 
 end Kernel.DescribeProof.ListCalls
