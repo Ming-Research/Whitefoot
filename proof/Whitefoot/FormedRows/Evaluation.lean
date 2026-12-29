@@ -245,13 +245,12 @@ private theorem steps_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
       simp only [Tree.tokensList, Tree.tokens, List.length_append, List.length_cons, List.length_nil] at le
       rw [withSteps]
       conv => arg 3; whnf
-      have enough := ih.atom a (by simp only [Tree.tokens]; omega)
       repeat' first
         | exact .outside _ (by decide +kernel)
         | exact ih.steps tail (by omega) hk
         | exact slot_ends fun _ => ih.steps tail (by omega) hk
         | (apply ends_keyBytes; intro)
-        | (apply enough; intro)
+        | (apply ih.atom a (by simp only [Tree.tokens]; omega); intro)
         | split
     | @range l dots u _ b lo hi =>
       obtain ⟨a, rfl⟩ := lo.node
