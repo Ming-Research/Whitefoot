@@ -1,4 +1,4 @@
-import Whitefoot.ChapterSettingProof.Inside
+import Whitefoot.ChapterSettingProof.Bounds
 
 /-!
 # Which laws of `StateLaws` the chapters' setting is still to be proved to meet
@@ -133,6 +133,12 @@ def ChapterEqualValues : Prop := ChapterLaw fun σ =>
       x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
     eqValue a b = true
 
+theorem chapterRanges : ChapterRanges := fun I _ => ChapterInput.ranges (I := I)
+
+theorem chapterMeasureInside : ChapterMeasureInside := fun I _ => ChapterInput.measure_inside (I := I)
+
+theorem chapterProjectionRowSlots : ChapterProjectionRowSlots := fun I _ => ChapterInput.projection_row_slots (I := I)
+
 /-! ## All of them -/
 
 /-- The chapters' setting meets every law of `StateLaws`, given those still
@@ -141,9 +147,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (rowFacts : ChapterRowFacts) (rowCommutes : ChapterRowCommutes) (rowCmp : ChapterRowCmp)
     (rowTruth : ChapterRowTruth) (rowQuery : ChapterRowQuery) (rowFactsNames : ChapterRowFactsNames)
     (rowFactsStable : ChapterRowFactsStable) (measureFactsNames : ChapterMeasureFactsNames)
-    (measureFactsStable : ChapterMeasureFactsStable) (ranges : ChapterRanges) (parts : ChapterParts)
+    (measureFactsStable : ChapterMeasureFactsStable) (parts : ChapterParts)
     (partReplaced : ChapterPartReplaced)
-    (measureInside : ChapterMeasureInside) (projectionRowSlots : ChapterProjectionRowSlots)
     (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (slotInside : ChapterSlotInside)
     (measurePresent : ChapterMeasurePresent) (equalValues : ChapterEqualValues) :
     StateLaws I.chapterSetting where
@@ -160,7 +165,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   measure_facts_names := measureFactsNames I L
   row_facts_stable := rowFactsStable I L
   measure_facts_stable := measureFactsStable I L
-  ranges := ranges I L
+  ranges := ChapterInput.ranges (I := I)
   variants := ChapterInput.variants_law
   parts := parts I L
   part_replaced := partReplaced I L
@@ -176,11 +181,11 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   slots_apart := ChapterInput.slots_apart
   steps_fields := ChapterInput.steps_fields
   steps_payloads := ChapterInput.steps_payloads
-  measure_inside := measureInside I L
+  measure_inside := ChapterInput.measure_inside (I := I)
   lookup_reads := ChapterInput.lookup_reads
   slots_beside := ChapterInput.slots_beside
   part_slots := ChapterInput.part_slots
-  projection_row_slots := projectionRowSlots I L
+  projection_row_slots := ChapterInput.projection_row_slots (I := I)
   projection_slots := ChapterInput.projection_slots
   referent_no_value := ChapterInput.referent_no_value
   referent_single := ChapterInput.referent_single
