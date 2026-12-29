@@ -2,7 +2,7 @@ import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
 import Whitefoot.QueryReads
-import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
@@ -11,53 +11,38 @@ namespace Kernel.ArrivalValues
 
 open ReadyArrivalsProof
 
-/-- The ordinal of a turn on a given execution can be recovered from
-its machine. This makes no uniqueness claim about histories. -/
-theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
-    (run : RunTo c env ms n) (v : Nat → Frame P → Valuation) :
-    ∃ val : Machine P → Frame P → Valuation, ∀ i ≤ n, val (ms i) = v i := by
-  classical
-  have inc : ∀ i < n, (ms i).taken < (ms (i + 1)).taken := by
-    intro i hi
-    obtain ⟨s, step⟩ := run.2 i hi
-    have earlier : RunTo c env ms i := ⟨run.1, fun j hj => run.2 j (Nat.lt_trans hj hi)⟩
-    exact StrandSteps.taken_lt (execution_reaches (PrefixInduction.actual earlier) _ _ (fromStart_last _ _)) step
-  have grows : ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by
-    intro j
-    induction j with
-    | zero => intro _ i hi; omega
-    | succ j ih =>
-      intro hj i hi
-      have lt := inc j hj
-      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with h | rfl
-      · exact Nat.lt_trans (ih (by omega) i h) lt
-      · exact lt
-  refine ⟨fun m => v (Classical.epsilon fun j => j ≤ n ∧ ms j = m), ?_⟩
-  intro i hi
-  have unique : ∀ j, j ≤ n ∧ ms j = ms i → j = i := by
-    rintro j ⟨hj, eq⟩
-    rcases Nat.lt_trichotomy j i with h | h | h
-    · exact False.elim ((Nat.ne_of_lt (grows i hi j h)) (congrArg Machine.taken eq))
-    · exact h
-    · exact False.elim ((Nat.ne_of_lt (grows j hj i h)) (congrArg Machine.taken eq.symm))
-  have ex : ∃ j, j ≤ n ∧ ms j = ms i := ⟨i, hi, rfl⟩
-  exact congrArg v (unique _ (Classical.epsilon_spec ex))
-
-/-- The established ownership interface can consume the rows and
-transports on just the steps that were taken. -/
-theorem onRun {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
-    {ms : Nat → Machine P} {n : Nat} (static : R.Static)
+/-- A row is due only at a turn that actually supplied a step. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+    {ms : Nat → Machine P} {n : Nat} (run : RunTo R.code R.env ms n)
+    (sources : Nat → StepSource)
+    (taken : ∀ i, i < n → stepAt R.code R.env (ms i) (sources i) = some (ms (i + 1)))
+    (checks : R.Static) (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (rows : ∀ i, i < n → R.RealizesAt (ms i))
-    (edges : ∀ i, i < n → ∀ src, stepAt R.code R.env (ms i) src = some (ms (i + 1)) →
-      R.Carries (ms i) src (ms (i + 1))) :
-    RealizesOn (fun m => ∃ i < n, m = ms i)
-      (fun u s v => ∃ i < n, u = ms i ∧ v = ms (i + 1) ∧ stepAt R.code R.env u s = some v)
-      R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
-  apply static.realizes
-  · rintro _ ⟨i, hi, rfl⟩
-    exact rows i hi
-  · rintro _ src _ ⟨i, hi, rfl, rfl, step⟩
-    exact edges i hi src step
+    (edges : ∀ i, i < n → R.Carries (ms i) (sources i) (ms (i + 1))) :
+    R.ArrivedOn ms sources n :=
+  ⟨⟨run.1, taken⟩, checks, constants, rows, edges⟩
+
+section
+
+variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+  {ms : Nat → Machine P} {sources : Nat → StepSource} {n : Nat}
+
+/-- Normal termination must identify the actual last row, including its source. -/
+example (count : R.CountOn ms sources n)
+    (done : (ms n).ended.isSome = true) (y : Strand P) (hy : y ∈ (ms n).strands) (root : y.id = []) :
+    ∃ f, y.frames = [f] ∧ ∃ j s st evs r, n = j + 1 ∧ sources j = .strand s ∧
+      R.RealizesAt (ms j) ∧ R.SourceFacts (ms j) ∧ RunningFrame R.code R.env (ms j) s st f ∧
+      R.result (ms j) st f = .ok (ms n).store evs (.ret r) := by
+  obtain ⟨f, frames, u, s, st, evs, r, ⟨j, eq, rfl, src, row, facts⟩, run, result⟩ :=
+    (count.final done y hy root).2.2.2.2
+  exact ⟨f, frames, j, s, st, evs, r, eq, src, row, facts, run, result⟩
+
+/-- The queue must respond to release evidence at the selected turns. -/
+example (count : R.CountOn ms sources n)
+    (y : Strand P) (hy : y ∈ (ms n).strands) : StrandCount.Ready (R.EdgedOn ms n) y.id (ms n).store y.pending :=
+  (count.queue y hy).ready
+
+end
 
 open Probe
 
@@ -80,6 +65,46 @@ def sameEnd : Option Bool := do
 
 #guard sameEnd == some true
 #guard (walk [[], []]).map (·.trace.size) != (walk [[], [0]]).map (·.trace.size)
+
+private def order (parentFirst : Bool) : Nat → StrandId
+  | 0 => []
+  | 1 => if parentFirst then [] else [0]
+  | _ => if parentFirst then [0] else []
+
+private def turn (first : Bool) (i : Nat) : Machine Pt :=
+  (walk ((List.range i).map (order first))).getD (Machine.start fork)
+
+private theorem scheduled (first : Bool) :
+    SelectedPrefix fork {} (turn first) (fun i => .strand (order first i)) 3 := by
+  refine ⟨rfl, fun i lt => ?_⟩
+  have cases' : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+  rcases cases' with rfl | rfl | rfl <;> cases first <;> rfl
+
+/-- Use the earlier trace size as a test value, without claiming that
+the script captures it. Giving both final turns the same new value
+must not change what a cut of either history reads. -/
+theorem retained (first : Bool) :
+    ∃ v : Machine Pt → Frame Pt → Valuation,
+      v (Machine.start fork) = (fun _ _ => (turn first 0).trace.size) ∧
+      (∀ f x, v (turn first 2) f x = (turn first 2).trace.size) ∧
+      (∀ f x, v (turn first 3) f x = 0) ∧
+      (∀ f x, v (turn first 2) f x ≠ (turn (!first) 2).trace.size) := by
+  have path := scheduled first
+  have earlier := path.cut (k := 2) (by decide)
+  have initial := earlier.cut (k := 0) (by decide)
+  obtain ⟨old, saved⟩ := oneRun earlier.run (fun i _ _ => (turn first i).trace.size)
+  obtain ⟨v, same, last⟩ := extendValues (earlier.extend (path.taken 2 (by decide))) old (fun _ _ => 0)
+  have kept := (same 2 (by decide)).trans (saved 2 (by decide))
+  have start := (same 0 (by decide)).trans (saved 0 (by decide))
+  refine ⟨v, ?_, ?_, ?_, ?_⟩
+  · rw [← initial.start]; exact start
+  · rw [kept]; exact fun _ _ => rfl
+  · rw [last]; exact fun _ _ => rfl
+  · rw [kept]
+    intro f x
+    change (turn first 2).trace.size ≠ (turn (!first) 2).trace.size
+    cases first <;> decide +kernel
+
 
 def a : ActId := ([], 0)
 def xs := Place.binding a "xs"
@@ -241,3 +266,6 @@ open HeaderIdentity in
     (changeKeys (values 0)) (store 0) a
 
 end Kernel.ArrivalValues
+
+#print axioms Kernel.Realized.CountOn.whole
+#print axioms Kernel.Realized.AgreedOn.run

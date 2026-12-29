@@ -1,0 +1,266 @@
+import Whitefoot.SafetyProof.SelectedPrefix
+import Whitefoot.OwnProofs.Arrivals
+import Whitefoot.DescribeProof.Prefix
+
+/-! # The ownership evidence of a Reader execution
+
+A suffix of the newest-first list identifies an earlier turn, including
+its own prior list. The last turn has arrived but need not have run a row.
+-/
+
+namespace Kernel
+
+open PrefixInduction ReadyArrivalsProof DescribeProof
+
+namespace SelectedPrefix
+
+variable {P : Type} {ms : Nat → Machine P} {m : Machine P} {xs : List (Machine P)} {n : Nat}
+
+theorem strictSuffix (sub : (m :: xs) <:+ prior ms n) :
+    ∃ i < n, m = ms i ∧ xs = prior ms i := by
+  induction n with
+  | zero => have := sub.length_le; simp [prior] at this
+  | succ n ih =>
+    rw [prior] at sub
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · obtain ⟨a,b⟩ := List.cons.inj eq
+      exact ⟨n, Nat.lt_succ_self _, a, b⟩
+    · obtain ⟨i,lt,a,b⟩ := ih shorter
+      exact ⟨i, Nat.lt_succ_of_lt lt, a, b⟩
+
+theorem suffix (sub : (m :: xs) <:+ ms n :: prior ms n) :
+    ∃ i ≤ n, m = ms i ∧ xs = prior ms i := by
+  rcases List.suffix_cons_iff.mp sub with eq | shorter
+  · exact ⟨n, Nat.le_refl _, List.cons.inj eq⟩
+  · obtain ⟨i,lt,a,b⟩ := strictSuffix shorter
+    exact ⟨i, Nat.le_of_lt lt, a, b⟩
+
+end SelectedPrefix
+
+namespace Realized
+
+variable {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+  {ms : Nat → Machine P} {ss : Nat → StepSource} {n i : Nat}
+
+/-- The release checks at the running rows of one source. The caller
+supplies these only when demanding the conditional part of the queue. -/
+structure ReleaseChecks (Q : Realized C P T) (u : Machine P) : Prop where
+  frames : Q.AllAgree u
+  moves : ∀ s st f fn j, RunningFrame Q.code Q.env u s st f → Q.nodeOf f.point = some (fn, j) →
+    EdgeMovesAt Q u st f fn j
+  owners : ∀ s st f fn j, RunningFrame Q.code Q.env u s st f → Q.nodeOf f.point = some (fn, j) →
+    Q.OwnersReleasedAt u st f
+
+structure EdgedOn (Q : Realized C P T) (ms : Nat → Machine P) (n : Nat) : Prop where
+  formed : releaseInputsFormed Q.prog = true
+  free : ¬ Race (ms n).trace
+  rows : ∀ j, j < n → Q.ReleaseChecks (ms j)
+
+theorem EdgedOn.cut (h : Q.EdgedOn ms n) (le : i ≤ n)
+    (more : (ms i).trace.toList <+: (ms n).trace.toList) : Q.EdgedOn ms i :=
+  ⟨h.formed, fun race => h.free (race_of_prefix race more), fun j lt => h.rows j (Nat.lt_of_lt_of_le lt le)⟩
+
+/-- A whole-run caller can supply the local checks at each source. -/
+theorem EdgedOn.of_whole (h : StrandCount.Edged Q (ms n))
+    (past : ∀ j, j < n → Q.premises (ms j)) : Q.EdgedOn ms n := by
+  refine ⟨h.2.1.1, h.2.2.1, fun j lt => ?_⟩
+  have p := past j lt
+  exact ⟨h.1 C P T Q _ p, fun s st f fn k run node =>
+    h.2.1.2 _ st f fn k ⟨p, ⟨s, run⟩, node⟩, fun s st f fn k run node =>
+    h.2.2.2 _ p st f fn k ⟨p, ⟨s, run⟩, node⟩⟩
+
+/-- The last edge is the return itself. A row on a different incoming
+history cannot discharge this condition. -/
+def ReturnedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop :=
+  StrandCount.ReturnedFrom Q (ms n) fun u s =>
+    ∃ j, n = j + 1 ∧ u = ms j ∧ ss j = .strand s ∧ Q.RealizesAt u ∧ Q.SourceFacts u
+
+abbrev CountOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) :=
+  StrandCount.Count Q (fun _ => 0) (ms n) none (Q.EdgedOn ms n) (Q.ReturnedOn ms ss n)
+
+abbrev BalanceOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) :=
+  Q.CountOn ms ss n ∨ ((ms n).ended.isSome = true ∧ HandlesCountedIn (ms n) ∧ EndsByHost (ms n).trace)
+
+theorem BalanceOn.counted (h : Q.BalanceOn ms ss n) : HandlesCountedIn (ms n) :=
+  h.elim StrandCount.Count.counted fun done => done.2.1
+
+theorem CountOn.initial (checks : Q.Static) (path : SelectedPrefix Q.code Q.env ms ss 0) :
+    Q.CountOn ms ss 0 := by
+  have count : StrandCount.Count Q (fun _ => 0) (ms 0) := by
+    rw [path.start]
+    exact CountSteps.initial checks.toEntryChecks checks.cells fun _ eq => nomatch eq
+  refine count.withHistory (fun y hy _ => StrandCount.Queue.empty ?_) (fun done _ => ?_)
+  · rw [path.start] at hy
+    rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
+  · rw [path.start] at done
+    cases done
+
+theorem ReturnedOn.whole (h : Q.ReturnedOn ms ss n) (path : SelectedPrefix Q.code Q.env ms ss n)
+    (reach : Q.Reached (ms n)) : StrandCount.Returned Q (ms n) := by
+  intro y hy root
+  obtain ⟨pending, kids, mode, holding, f, frames, u, s, st, evs, r, ⟨j, eq, rfl, _⟩, run, row⟩ := h y hy root
+  have le : j ≤ n := by omega
+  exact ⟨pending, kids, mode, holding, f, frames, _, s, st, evs, r,
+    reach.earlier run.1 (path.run.reaches le (Nat.le_refl _)), run, row⟩
+
+theorem CountOn.whole (h : Q.CountOn ms ss n) (path : SelectedPrefix Q.code Q.env ms ss n)
+    (reach : Q.Reached (ms n))
+    (past : StrandCount.Edged Q (ms n) → ∀ j, j < n → Q.premises (ms j)) :
+    StrandCount.Count Q (fun _ => 0) (ms n) :=
+  h.withHistory (fun _ _ q => ⟨StrandCount.ready_sub (fun edge => EdgedOn.of_whole edge (past edge))
+    q.ready (fun _ _ _ => rfl), q.items⟩) fun _ returned => ReturnedOn.whole returned path reach
+
+/-- The predecessor and its transport travel with the agreement proof. -/
+inductive AgreedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) : Nat → Prop
+  | start : ms 0 = Machine.start Q.code → Q.AllAgree (ms 0) → Q.AllShare (ms 0) → AgreedOn Q ms ss 0
+  | step {j : Nat} : AgreedOn Q ms ss j → Q.RealizesAt (ms j) → Q.SourceFacts (ms j) →
+      stepAt Q.code Q.env (ms j) (ss j) = some (ms (j + 1)) →
+      Q.Carries (ms j) (ss j) (ms (j + 1)) → Q.EntryNodes (ms (j + 1)) → (ms (j + 1)).statementsLive →
+      Q.AllAgree (ms (j + 1)) → Q.AllShare (ms (j + 1)) → Q.OpenFit (ms (j + 1)) ∧ Q.CallerFit (ms (j + 1)) →
+      AgreedOn Q ms ss (j + 1)
+
+theorem AgreedOn.run (h : Q.AgreedOn ms ss n) : Q.AgreedRun (ms n) := by
+  induction h with
+  | start eq agree share =>
+    rw [eq] at agree share ⊢
+    exact .start agree share
+  | step _ _ _ taken _ _ _ agree share fits ih => exact .step _ ih taken agree share fits
+
+theorem AgreedOn.cut (h : Q.AgreedOn ms ss n) (le : i ≤ n) : Q.AgreedOn ms ss i := by
+  induction h with
+  | start eq agree share =>
+    obtain rfl := Nat.eq_zero_of_le_zero le
+    exact .start eq agree share
+  | @step j old row facts taken carries entry live agree share fits ih =>
+    rcases Nat.lt_or_eq_of_le le with lt | rfl
+    · exact ih (Nat.le_of_lt_succ lt)
+    · exact .step old row facts taken carries entry live agree share fits
+
+/-- The count and the agreement carry the same history, including at
+a machine whose outgoing row has yet to be established. -/
+structure ArrivalOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop where
+  inv : OtherStep.Inv (ms n)
+  live : (ms n).statementsLive
+  agreed : Q.AgreedOn ms ss n
+  balance : Q.BalanceOn ms ss n
+
+theorem ArrivalOn.initial (checks : Q.Static) (path : SelectedPrefix Q.code Q.env ms ss 0) :
+    Q.ArrivalOn ms ss 0 := by
+  refine ⟨?_, ?_, .start path.start ?_ ?_, .inl (CountOn.initial checks path)⟩
+  · rw [path.start]
+    exact OtherStep.Inv.start Q.code
+  · rw [path.start]
+    exact HeldLive.All.initial Q.code
+  · rw [path.start]
+    exact checks.toEntryChecks.agrees
+  · rw [path.start]
+    exact checks.toEntryChecks.shares
+
+theorem ArrivalOn.nextLive (h : Q.ArrivalOn ms ss n)
+    (taken : stepAt Q.code Q.env (ms n) (ss n) = some (ms (n + 1))) :
+    OtherStep.Inv (ms (n + 1)) ∧ (ms (n + 1)).statementsLive :=
+  ⟨(OtherStep.Inv.step h.inv taken).next, HeldLive.All.step h.live h.inv (BalanceOn.counted h.balance) taken⟩
+
+structure LandedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop where
+  arrived : Q.ArrivedOn ms ss n
+  facts : ∀ j, j < n → Q.SourceFacts (ms j)
+  arrivals : ∀ j, j ≤ n → Q.ArrivalOn ms ss j
+  entries : ∀ j, j ≤ n → Q.EntryNodes (ms j)
+
+theorem LandedOn.initial (h : Q.ArrivedOn ms ss 0) (entry : Q.EntryNodes (ms 0)) :
+    Q.LandedOn ms ss 0 := by
+  refine ⟨h, fun j lt => False.elim (Nat.not_lt_zero j lt), ?_, ?_⟩
+  · intro j le
+    obtain rfl := Nat.eq_zero_of_le_zero le
+    exact ArrivalOn.initial h.checks h.path
+  · intro j le
+    obtain rfl := Nat.eq_zero_of_le_zero le
+    exact entry
+
+theorem LandedOn.cut (h : Q.LandedOn ms ss n) (le : i ≤ n) : Q.LandedOn ms ss i :=
+  ⟨h.arrived.cut le, fun _ lt => h.facts _ (Nat.lt_of_lt_of_le lt le),
+    fun _ upto => h.arrivals _ (Nat.le_trans upto le), fun _ upto => h.entries _ (Nat.le_trans upto le)⟩
+
+theorem LandedOn.count (h : Q.LandedOn ms ss n) (live : (ms n).ended = none) :
+    Q.CountOn ms ss n := by
+  rcases (h.arrivals n (Nat.le_refl _)).balance with count | done
+  · exact count
+  · simp [live] at done
+
+end Realized
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+  {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+  {n i : Nat} {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+
+/-- The two readings share one assignment. This does not change the
+reader, any layout or the targets supplied by the witness. -/
+def Witness.withValues (w : Witness R) (v : Machine SourcePt → Frame SourcePt → Valuation) : Witness R :=
+  { w with ownVal := v, callVal := v }
+
+theorem Witness.chooseOn (w : Witness R) (path : SelectedPrefix (R.started src start received) env ms ss n)
+    (values : Nat → Frame SourcePt → Valuation) :
+    ∃ v, ∀ i ≤ n, ((w.withValues v).realized src env start received).val (ms i) = values i ∧
+      ((w.withValues v).realization src).val (ms i) = values i := by
+  obtain ⟨v, atTurn⟩ := ArrivalValues.oneRun path.run values
+  exact ⟨v, fun i le => ⟨atTurn i le, atTurn i le⟩⟩
+
+/-- Launch freedom reads no valuation. Range counts are separate from
+the handle counts supplied by the ownership arrivals. -/
+structure LandsOn (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed) (ms : Nat → Machine SourcePt)
+    (ss : Nat → StepSource) (n : Nat) : Prop extends StaticPremises w permits src env start received where
+  landed : (w.realized src env start received).LandedOn ms ss n
+  launchFree : PlainPoints.LaunchFree (R.started src start received) env (ms n)
+  counted : ∀ i, i ≤ n → ∀ p h, (ms i).store.get? p = some h → h.counted
+
+namespace LandsOn
+
+variable (h : LandsOn w permits src env start received ms ss n)
+include h
+
+theorem cut (le : i ≤ n) : LandsOn w permits src env start received ms ss i := by
+  refine ⟨h.toStaticPremises, h.landed.cut le, ?_, fun _ upto => h.counted _ (Nat.le_trans upto le)⟩
+  rintro u ⟨reach, v, s, step, rest⟩
+  have path : Reaches (R.started src start received) env (ms i) (ms n) :=
+    h.landed.arrived.path.run.reaches le (Nat.le_refl _)
+  exact h.launchFree u ⟨reach, v, s, step, rest.trans path⟩
+
+theorem earlier (sub : (m :: xs) <:+ prior ms n) :
+    ∃ i < n, m = ms i ∧ xs = prior ms i ∧ LandsOn w permits src env start received ms ss i ∧
+      (w.realized src env start received).RealizesAt m ∧ (w.realized src env start received).SourceFacts m ∧
+      (w.realized src env start received).Carries m (ss i) (ms (i + 1)) := by
+  obtain ⟨i,lt,rfl,rfl⟩ := SelectedPrefix.strictSuffix sub
+  exact ⟨i, lt, rfl, rfl, h.cut (Nat.le_of_lt lt), h.landed.arrived.rows i lt, h.landed.facts i lt,
+    h.landed.arrived.edges i lt⟩
+
+theorem suffix (sub : (m :: xs) <:+ ms n :: prior ms n) :
+    ∃ i ≤ n, m = ms i ∧ xs = prior ms i ∧ LandsOn w permits src env start received ms ss i := by
+  obtain ⟨i,le,rfl,rfl⟩ := SelectedPrefix.suffix sub
+  exact ⟨i, le, rfl, rfl, h.cut le⟩
+
+theorem handles (sub : (m :: xs) <:+ ms n :: prior ms n) : HandlesCountedIn m := by
+  obtain ⟨j, _, rfl, _, atTurn⟩ := h.suffix sub
+  exact Realized.BalanceOn.counted (atTurn.landed.arrivals j (Nat.le_refl _)).balance
+
+theorem source : ∀ s act made earlier g strand store events c,
+    CallRow R src (prior ms n) s act made earlier g strand store events c → R.InSource src g.point := by
+  intro s act made earlier g strand store events c row
+  obtain ⟨i, _, eq, _, atRow, realized, _, _⟩ := h.earlier row.before
+  subst made
+  obtain ⟨live, st, found, _, pending, mode, rest⟩ := row.ready
+  apply SiteCode.has_of_ran h.contexts.sites _ row.row
+  exact plainPoints_running (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once atRow.launchFree
+    (PlainPoints.launchFreeAt_of_rows realized.rows) (s := s) (st := st)
+    ⟨atRow.landed.arrived.path.reaches, live, found, pending, mode, rest⟩
+
+theorem stored : ∀ u ∈ ms n :: prior ms n, ∀ p x, u.store.get? p = some x → x.counted := by
+  intro u mem
+  obtain ⟨_, _, eq⟩ := List.append_of_mem mem
+  obtain ⟨i, le, rfl, _, _⟩ := h.suffix ⟨_, eq.symm⟩
+  exact h.counted i le
+
+end LandsOn
+
+end Kernel

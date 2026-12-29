@@ -486,11 +486,14 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m�
 
 /-- The entry has returned: its strand owes, joins and holds nothing, and
 its one frame is where a return's row left it. -/
-def Returned (R : Realized C P Ty) (m : Machine P) : Prop :=
+def ReturnedFrom (R : Realized C P Ty) (m : Machine P) (source : Machine P → StrandId → Prop) : Prop :=
   ∀ y ∈ m.strands, y.id = [] → y.pending = [] ∧ kids y = [] ∧ y.mode = .run ∧ y.holding = [] ∧
     ∃ f, y.frames = [f] ∧
-    ∃ m₀ s st evs r, R.Reached m₀ ∧ RunningFrame R.code R.env m₀ s st f ∧
+    ∃ m₀ s st evs r, source m₀ s ∧ RunningFrame R.code R.env m₀ s st f ∧
       R.result m₀ st f = .ok m.store evs (.ret r)
+
+def Returned (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ReturnedFrom R m fun u _ => R.Reached u
 
 /-- What says that each place a scope exit or a self-tail transfer releases
 holds a value, and that a transfer names every owner its activation still has:
@@ -521,7 +524,8 @@ theorem Whole.before {s : StrandId} (whole : Whole R s m m₂ hist) : (says R hi
 handles `k`; and of their types, where the list of the creations on a path to
 the machine is given. -/
 structure Count (R : Realized C P Ty) (k : ObjId → Nat) (m : Machine P)
-    (hist : Option (List (ObjId × ObjKind × Ty)) := none) : Prop where
+    (hist : Option (List (ObjId × ObjKind × Ty)) := none)
+    (enabled : Prop := Edged R m) (returned : Prop := Returned R m) : Prop where
   registry : Registry m
   active : Active m.store
   /-- An object a strand's statement holds is a shared one. -/
@@ -529,7 +533,7 @@ structure Count (R : Realized C P Ty) (k : ObjId → Nat) (m : Machine P)
   balance : ∀ o, m.outstanding o = (storeHandles m.store).count o + hands m.strands o + heldCount o m.ended + k o
   visits : ∀ (k : ObjKind) o w v, (∀ y ∈ m.strands, o ∉ y.holding) → m.walk? o = some w →
     m.store.root? (k.root o) = some (.owned v) → Visits (w v) v
-  queue : ∀ y ∈ m.strands, Queue (Edged R m) m y
+  queue : ∀ y ∈ m.strands, Queue enabled m y
   due : ∀ o, m.outstanding o = 0 → Home m.store o → ∃ y ∈ m.strands, Owes y o
   cover : ∀ a ∈ m.store.acts, CallerAct R a ∨ ∃ y ∈ m.strands, a.1 = y.id ∧ Covers m.store y a
   wait : ∀ y ∈ m.strands, ∀ i ∈ awaited y.mode, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
@@ -537,18 +541,25 @@ structure Count (R : Realized C P Ty) (k : ObjId → Nat) (m : Machine P)
   binders : ∀ o d, StatementBindings.BinderNames R m o d →
     ∃ t, d = some (t, .ref) ∧ m.walk? o = some (releaseWalk R.tc t)
   program : m.endedByHost = false
-  final : m.ended.isSome = true → Returned R m
+  final : m.ended.isSome = true → returned
   live : ∀ o, life m o = some true → (∀ y ∈ m.strands, o ∉ y.holding) → Home m.store o
   once : (releasing m.strands).Nodup
   released : ∀ o ∈ releasing m.strands, life m o = some false ∧ Home m.store o
   typed : ∀ H, hist = some H → Typed R H m
 
-theorem Count.held {k : ObjId → Nat} (h : Count R k m hist) (o : ObjId) (none_ : k o = 0) :
+/-- Only the queue and the return depend on the evidence supplied by a history. -/
+theorem Count.withHistory {k : ObjId → Nat} {a b a' b' : Prop}
+    (h : Count R k m hist a b) (queue : ∀ y ∈ m.strands, Queue a m y → Queue a' m y)
+    (final : m.ended.isSome = true → b → b') : Count R k m hist a' b' :=
+  { h with queue := fun y hy => queue y hy (h.queue y hy)
+           final := fun done => final done (h.final done) }
+
+theorem Count.held {k : ObjId → Nat} {a b : Prop} (h : Count R k m hist a b) (o : ObjId) (none_ : k o = 0) :
     m.outstanding o = handlesHeld m o := by
   rw [held_eq m h.program, h.balance, none_]
   rfl
 
-theorem Count.counted (h : Count R (fun _ => 0) m hist) : HandlesCountedIn m := by
+theorem Count.counted {a b : Prop} (h : Count R (fun _ => 0) m hist a b) : HandlesCountedIn m := by
   intro o ob ho _
   have eq := h.held o rfl
   simpa [Machine.outstanding, ho] using eq

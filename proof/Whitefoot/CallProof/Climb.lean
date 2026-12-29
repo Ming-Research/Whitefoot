@@ -469,8 +469,8 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
           ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₀ g k begins' lt' at₀ node)))
       intro v cv y ts mem root res
       obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
-      exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches le (Nat.le_refl _))).1 s st fr fn i gf gb run at').2.1 _ s' st₀
-        g _ k v cv y ts us begins' (H.run.reaches lt' le) at₀ node mem res res'⟩
+      exact ⟨us, res', shapes, ((H.kept _ le).1 s st fr fn i gf gb run at').2.1 _ s' st₀
+        g _ k v cv y ts us begins' ⟨j', lt', rfl, rfl⟩ at₀ node mem res res'⟩
 
 end
 

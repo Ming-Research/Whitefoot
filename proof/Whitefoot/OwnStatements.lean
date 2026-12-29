@@ -363,14 +363,18 @@ end
 /-- The extra facts about construction and execution needed for STOR-3
 on an edge. A control that ends its own step other than a scope exit has
 no releases by `nodeFormed`. These facts read no release list. -/
-def EdgeInputs {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
-  releaseInputsFormed R.prog = true ∧
-  ∀ (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+def EdgeMovesAt {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat) : Prop :=
     ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
     (∀ e ∈ node.evs, e.endsStep = true → ∃ scopes, e = .scopeExit scopes) →
     ∀ store evs ctl, R.result m st f = .ok store evs ctl →
       edgeMovesFit R.tc b f.act st.reach (Code.rowAt R.code f.point f.act) f.point m.store
         node.evs (RowEvent.accesses evs) = true
+
+def EdgeInputs {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  releaseInputsFormed R.prog = true ∧
+  ∀ (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    EdgeMovesAt R m st f fn j
 
 /-- The releases a control leaves to its strand on the edge its node leaves by:
 a scope exit's, and a self-tail transfer's, which run before the activation it
@@ -719,9 +723,8 @@ def HandlesEndedOrKept {P : Type} (start : EntryStart) (m : Machine P) : Prop :=
 
 /-- Clauses 4 and 5 concern the store left by the row, even when its control
 cannot take the next step in the input order. -/
-def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+def Realized.OwnersReleasedAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) : Prop :=
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       (∀ (ends : List String) (rel : List (Place × (Owned → List ObjId))) (n : P),
         ctl = .scopeExit ends rel n → ∀ r ∈ ends.map (Root.binding f.act), ∀ v, store.root? r = some (.owned v) →
@@ -730,6 +733,11 @@ def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
         v.releaseWork = false) ∧
       (∀ entry args rel, ctl = .tail entry args rel → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
         v.releaseWork = true → Place.binding f.act x ∈ rel.map (·.1))
+
+def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+    R.OwnersReleasedAt m st f
 
 /-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
 allocation an owned value holds is ended or freed once.

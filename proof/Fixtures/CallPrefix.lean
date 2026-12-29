@@ -30,38 +30,26 @@ variable {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code 
   {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {vm : ViewMap} {nodeOf : P → Option (Nat × Nat)}
   {val : Machine P → Frame P → Valuation} {N : Nat}
 
+omit [TypeSys T] [ContractReads K] in
+/-- The provider only checked paths for the strand selected at this turn. -/
+theorem incoming {sources : Nat → StepSource} (path : SelectedPrefix c env ms sources N)
+    {j : Nat} (lt : j < N)
+    (paths : ∀ s st g act gn k gf gb site callee, BeginsAt c env (ms j) s st g (ms (j + 1)) act →
+      sources j = .strand s →
+      AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+      boundaryOf prog site.callee = some callee →
+      PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act) :
+    PassedOn c env prog r ms j := by
+  intro s st g act gn k gf gb site callee begins
+  exact paths s st g act gn k gf gb site callee begins (beginningSource path lt begins)
+
 /-- The step at every turn up to `N`, in turn. The machines before a turn give
 their facts from its earlier turns. -/
 theorem replay (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms N) (ordered : NoneTaken (ms N))
     (arrive : ∀ n, n ≤ N → CallArrival prog c r J R env e tc pr nodeOf val ms n)
-    (past : ∀ n, n ≤ N → (∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q) →
-      Before c env (CallFacts prog c r env) (ms n)) :
-    ∀ n, n ≤ N → CallsAt prog c r J R env e tc pr nodeOf val ms n := by
-  intro n
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-    intro le
-    have before := fun q (lt : q < n) => ih q lt (Nat.le_trans (Nat.le_of_lt lt) le)
-    exact callsStep B (run.before le)
-      (fun y hy => ordered y (members_of_reaches (run.started le) (run.reaches le (Nat.le_refl _)) hy))
-      before (past n le before) (arrive n le)
-
-/-- Where an execution that reaches turn `N` passes only the turns up to it,
-the machines strictly before a turn are its earlier turns. -/
-theorem past_of (run : RunTo c env ms N) (known : ∀ m, PassesThrough c env (ms N) m → ∃ k, k ≤ N ∧ m = ms k) {n : Nat}
-    (le : n ≤ N) (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q) :
-    Before c env (CallFacts prog c r env) (ms n) := by
-  intro u v src reach step path
-  have rest : Reaches c env (ms n) (ms N) := run.reaches le (Nat.le_refl _)
-  obtain ⟨k, upto, same⟩ := known u ⟨reach, .step _ _ _ src step (reaches_append path rest)⟩
-  have lt : k < n := by
-    refine Nat.lt_of_not_le fun no => ?_
-    have up := StrandSteps.taken_le (run.started le) (run.reaches no upto)
-    have down := Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step) (StrandSteps.taken_le (reach.tail step) path)
-    rw [same] at down
-    exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le down up)
-  rw [same]
-  exact (before k lt).facts
+    : ∀ n, n ≤ N → CallsAt prog c r J R env e tc pr nodeOf val ms n := by
+  obtain ⟨sources, path⟩ := SelectedPrefix.select run
+  exact callsOnPrefixes B path ordered fun n le _ => arrive n le
 
 end
 
@@ -220,13 +208,12 @@ theorem arrival (twice : Bool) {n : Nat} (le : n ≤ 5) : CallProof.CallArrival 
     Applied.reading {} entryCall cells (answersOf prog real fnName) (nodesOf layout) real.val (ms twice) n where
   rows := stay_local twice le
   refs := references twice le
-  passed m₀ s st g act gn k gf gb site callee begins :=
-    passed_stand twice _ m₀ s st g _ act gn k gf gb site callee begins (.refl _)
+  passed j eq := CallProof.passedOn (run_to twice) (passed_stand twice _) j (by omega)
   states := states_held twice n le
   opened := states_apart twice _
   changes q e := changes twice q (by omega)
   formed := frames_held twice n (Nat.lt_succ_of_le le)
-  positions := positions_kept twice _
+  positions := CallProof.positionsOn (run_to twice) le (positions_kept twice _)
   viewed _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
   separates _ _ _ _ _ _ _ _ taken := by cases taken
   permitted _ _ _ _ _ _ taken := by cases taken
@@ -236,9 +223,6 @@ theorem arrival (twice : Bool) {n : Nat} (le : n ≤ 5) : CallProof.CallArrival 
 theorem turns (twice : Bool) : ∀ n, n ≤ 5 → CallProof.CallsAt prog (code twice) real judge Applied.reading {}
     entryCall cells (answersOf prog real fnName) (nodesOf layout) real.val (ms twice) n :=
   replay (basis twice) (run_to twice) (in_order twice (Nat.le_refl 5)) (fun _ le => arrival twice le)
-    fun _ le before => past_of (run_to twice) (fun _ passed => by
-      obtain ⟨k, lt, same⟩ := turn_of (Nat.le_refl 5) passed.1 passed.2
-      exact ⟨k, Nat.le_of_lt_succ lt, same⟩) le before
 
 /-- The first turn, whose paths come from the call that starts the execution,
 and the caller's next node after the return. -/
@@ -399,12 +383,12 @@ theorem arrival {n : Nat} (le : n ≤ 2) : CallProof.CallArrival prog code real 
     cells (answersOf prog real fnName) (nodesOf layout) real.val ms n where
   rows := stay_local _
   refs := references.before (by omega)
-  passed := arrives _
+  passed j _ s st g act gn k gf gb site callee := arrives _ _ s st g act gn k gf gb site callee
   states := states_held n (by omega)
   opened := states_apart _
   changes q e := changes q (by omega)
   formed := frames_held n (by omega)
-  positions := positions_kept _
+  positions := CallProof.positionsOn run_to (by omega) (positions_kept _)
   viewed := runs_read.viewed n (by omega)
   separates _ _ g _ _ _ _ _ _ := separates g.point
   permitted _ g _ _ _ _ _ := permits g.point
@@ -416,12 +400,11 @@ theorem none_yet : NoneTaken (ms 2) := by
   rw [empty] at hx
   cases hx
 
-/-- The start, the call of `h`, and `h` about to launch. The walk over every
-execution gives the facts of the machines before a turn. -/
+/-- The start, the call of `h`, and `h` about to launch. Earlier judgments
+come from this sequence alone. -/
 theorem turns : ∀ n, n ≤ 2 → CallProof.CallsAt prog code real judge launchReading takeAll entryCall cells
     (answersOf prog real fnName) (nodesOf layout) real.val ms n :=
-  replay basis (run_to.before (by decide)) none_yet (fun _ le => arrival le) fun _ _ _ u _ _ _ _ _ =>
-    ⟨positions_kept u, states_missed u, states_apart u, arrives u, CallProof.callsJudgedTruly (answers u)⟩
+  replay basis (run_to.before (by decide)) none_yet (fun _ le => arrival le)
 
 -- The next step takes the permission.
 #guard (ms 3).members.any fun x => x.2.taken
@@ -437,3 +420,4 @@ end ArgumentPathCases.SiblingsApplied
 #print axioms ArgumentPathCases.Applied.call_apart
 #print axioms ArgumentPathCases.SiblingsApplied.turns
 #print axioms Kernel.CallProof.callsOnPrefixes
+#print axioms Kernel.CallProof.callsOnSelected
