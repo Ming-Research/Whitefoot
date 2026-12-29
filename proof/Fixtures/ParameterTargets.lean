@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.ReferentVersions.UseBindings
 import Whitefoot.DescribeProof.ReferentVersions.UseEvents
 import Whitefoot.DescribeProof.ReferentVersions.UseTraces
+import Whitefoot.DescribeProof.ReferentVersions.LocalEdits
 import Whitefoot.DescribeProof.ReferentVersions.SourceVersions
 import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
 import Fixtures.ReferentCombinations
@@ -30,6 +31,10 @@ open Kernel Kernel.ReferentVersions
 #print axioms moves_apart
 #print axioms valid_in_place
 #print axioms valid_at_origin
+#print axioms capture_root
+#print axioms local_place
+#print axioms capture_local_edit
+#print axioms FixedUse.local_edits
 
 private def slot : Place := .binding ([], 0) "slot"
 private def refRoot : Root := .binding ([], 1) "p"
