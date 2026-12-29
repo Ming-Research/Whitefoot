@@ -69,7 +69,7 @@ theorem advance (h : DescribePremises w permits src env start received)
       rw [act] at owes
       refine ⟨⟨md.trans mode, owes, _, rest, stack, act, point⟩, ?_⟩
       intro r kept read
-      exact input.continuing h free so since ((List.suffix_cons _ _).trans before)
+      exact input.continuing (n := n) h free so since ((List.suffix_cons _ _).trans before)
         running act row control ran later kept read
     · obtain ⟨x, idX, popped, strands⟩ := CallProof.return_frames ran (show n.ended = none from live)
       rw [ReplaySteps.rowMachine_strands] at strands
