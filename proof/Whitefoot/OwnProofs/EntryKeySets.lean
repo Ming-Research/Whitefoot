@@ -1373,7 +1373,7 @@ theorem production_keys {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRu
   have plain : StackOrder.Plain m.store m'.store := .production .refl step fun _ _ _ _ _ found eq =>
     (HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some found) eq).1
   have all := written_keys reach run old live mem plain (HostPlaces.production_written step hs mode red)
-    (waiting_off reach run mem mode) 
+    (waiting_off reach run mem mode)
     (fun q hq => OtherRoots.host_readable reach mem mode q hq (FrozenSteps.waiting_unfrozen reach run mem mode q hq))
   exact set_keys_one (st := st) strands rfl (fun y hy _ => all y hy) (all st mem)
 
