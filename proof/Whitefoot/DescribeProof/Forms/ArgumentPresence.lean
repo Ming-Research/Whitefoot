@@ -163,13 +163,13 @@ theorem operands_present (h : DescribePremises w permits src env start received)
     {why : String} (ran : execRow strand.reach
       (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) u acc = .stuck why)
     (owner : stuckOwner why = some .operations) :
-    OperandsPresent (rowWalking h free reach ready found plain writes False)
+    OperandsPresent (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)
       (R.params src) (R.source src) names fuel args t := by
   have atWalk : PrefixBorrows strand.reach (R.params src) (R.source src) f.readAct names fuel args k t acc := by
     rcases stores with rfl | ⟨q, took, off⟩
     · exact present
-    · exact present.update path (takes_apart h free reach ready found q) took off ran owner
-  refine prefix_present atWalk (OperandsPresent (rowWalking h free reach ready found plain writes False)
+    · exact present.update path (takes_apart (h.runsAt free reach) (h.tries free) ready found q) took off ran owner
+  refine prefix_present atWalk (OperandsPresent (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)
     (R.params src) (R.source src) names fuel) ?_ ?_
   · intro store
     rw [OperandsPresent]
@@ -189,7 +189,7 @@ theorem site_operands_present (borrows : ArgumentBorrowsPresent)
     (site : Kernel.ArgumentSite R src m s f strand names fuel args k u acc)
     (plain : strand.reach.redirect = []) (writes : WritesTake R src env start m prior)
     (stores : t = u ∨ ∃ q, DescribeProof.Took q acc ∧ SameOff q t u) :
-    OperandsPresent (rowWalking h free (newest_reached soFar.execution) site.ready site.found plain writes False)
+    OperandsPresent (rowWalking (h.runsAt free (newest_reached soFar.execution)) (h.tries free) site.ready site.found plain writes False)
       (R.params src) (R.source src) names fuel args t := by
   obtain ⟨why, ran, owner⟩ := site.stop
   exact operands_present h free (newest_reached soFar.execution) site.ready site.found plain writes site.path

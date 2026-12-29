@@ -588,7 +588,7 @@ theorem Here.first_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   obtain ⟨pi, stmt, read⟩ := statement_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands listed moved
-  have row := h.atRow premises expressions writes read
+  have row := h.atRow premises.static expressions writes read
   have begun := h.begun premises.validity source read
   have near := placeReads described _ _ _ inputs _ _ _ _ _ _ row.atReads
   have forms := placeForms described _ _ _ inputs _ _ _ _ _ _ row.atReads

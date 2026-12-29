@@ -289,7 +289,7 @@ theorem held_borrows {w : Witness R} {permits : HostPermits} (borrows : Argument
       (holdAll (R.params src) (R.source src) f.readAct names fuel f.point.pos rest next)) u acc with
   | ok store events ctl =>
     have ordinary := (holdAll_ends ends ops).exec (same.trans ran)
-    exact .inl (bound_in_completed h free (newest_reached so.execution) ready found plain cut ran
+    exact .inl (bound_in_completed (h.runsAt free (newest_reached so.execution)) (h.tries free) ready found plain cut ran
       fun {Ty} n => ordinary Ty n).present
   | stuck why =>
     by_cases owner : stuckOwner why = some .operations

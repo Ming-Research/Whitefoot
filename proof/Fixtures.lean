@@ -419,6 +419,8 @@ import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
+import Fixtures.EntriesBorrow
+import Fixtures.NumberChecks
 import Fixtures.ReferenceKeys
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
@@ -508,5 +510,6 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts

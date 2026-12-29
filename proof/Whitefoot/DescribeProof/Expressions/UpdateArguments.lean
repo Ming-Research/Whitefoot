@@ -149,7 +149,7 @@ theorem update_present (H : Known w permits src env start received m prior) (rea
     (replay : execRow strand.reach (withArgs (R.params src) (R.source src) f.readAct names fuel u.rest
         (enterUpdate u resume q old)) initial acc = .ok t events c)
     (same : t = store ∨ SameOff q t store) :
-    OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+    OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
       (R.params src) (R.source src) names fuel (u.rest.map (·.2)) initial := by
   refine arguments_present (fun walk => walk) u.rest replay ?_
   intro args t' acc' end_ x p keys mem
@@ -160,7 +160,7 @@ theorem update_present (H : Known w permits src env start received m prior) (rea
   apply keep
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
-  obtain ⟨reach, history⟩ := Others.owned_reached H.base H.free H.reach
+  obtain ⟨reach, history⟩ := H.runs.owned
   exact call_targets (A := w.realized src env start received) reach history
     ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys
     (List.mem_append_left _ (List.mem_cons_of_mem _ mem))
@@ -191,7 +191,7 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
       fin) acc (st.applyAll head.2.1) b)
     (replay : execRow strand.reach (withArgs (R.params src) (R.source src) f.readAct rd.names fuel' others
       fin) b.store acc = .ok t events c)
-    (present : OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+    (present : OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
       (R.params src) (R.source src) rd.names fuel' (others.map (·.2)) b.store)
     (ends : ∀ args t' acc', execRow strand.reach (fin args) t' acc' = .ok t events c →
       t' = t ∧ Q ((param, old) :: args) c ∧ ArgumentStoresAgree t store events c) :
@@ -210,9 +210,9 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
   have next := edge.after quiet first
   obtain ⟨wf, formed⟩ := next.on.formed H.base.accepts H.base.reads H.base.laws
   have given := H.for_walk (s := s) at_
-    (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+    (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
     ready (fun e => e) (fun stands => RowAt.valid stands)
-  have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms given n).2)
+  have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms H.entries given n).2)
     (later := []) (fuel := fuel') (k := fin) (st := st.applyAll head.2.1) (b := b)
     (held := out) (acc := acc) more rest (by rw [List.append_nil]; exact next) (placed.after first quiet) row
     present
@@ -293,7 +293,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
       (initial = t ∨ DescribeProof.Took q acc ∧ SameOff q initial t) →
       ∀ v, execRow strand.reach (withArgs (R.params src) (R.source src) f.readAct rd.names fuel' others (fin q y))
         initial acc = .ok v events c → (v = store ∨ SameOff q v store) →
-      OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+      OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
         (R.params src) (R.source src) rd.names fuel' (others.map (·.2)) initial) :
     Ends R src m prior s f st inputs rd before info dc.args Q store events c := by
   let enter := fun q y => withArgs (R.params src) (R.source src) f.readAct rd.names fuel' others (fin q y)
@@ -323,9 +323,9 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
       (FormsProof.Stood.start (R := R) (src := src) (m := m) (s := s) (f := f) (st0 := st) (strand := strand)
         (prior := prior) H.base.validity).valid.validWith⟩
   have given := H.for_walk (s := s) at_
-    (takingWalk H.base H.free H.reach ready found (H.straight ready found) H.writes)
+    (takingWalk H.runs H.tries ready found (H.straight ready found) H.writes)
     ready (fun e => e) (fun stands => stands.valid)
-  rcases target_read (fun n => (operands_taken H.places H.forms given n).1) (fuel := fuel') is none_ typed one
+  rcases target_read (fun n => (operands_taken H.places H.forms H.entries given n).1) (fuel := fuel') is none_ typed one
       edge placed (enter := enter) (moves := moves) atRow with
     ⟨why, stop, _⟩ | ⟨acc, q, y, t, b, out, first, says, path, off, next⟩
   · rw [actual, takeUpdated] at ran
@@ -337,7 +337,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     · rw [eq]
       exact ⟨store, run, .inl rfl⟩
     · obtain ⟨extra, more⟩ := own_execRow_extends _ _ _ _ _ _ _ run
-      have both := row_same_off (takes_apart H.base H.free H.reach ready found q) _ path took same
+      have both := row_same_off (takes_apart H.runs H.tries ready found q) _ path took same
       rw [run] at both
       obtain ⟨t', replay, kept⟩ := both
       exact ⟨t', replay, .inr ⟨kept, by rw [more]; exact took.more extra⟩⟩

@@ -373,7 +373,7 @@ theorem value_filled
     WritesValue R program env m s f strand i es.length ((R.stateParams program).exprTy fn f.point.pos e) := by
   intro t events ctl ran m1 st1 step found
   have jumps : PlainJump R program m f strand :=
-    fun _ _ _ jump => here.ordinary premises free reach
+    fun _ _ _ jump => here.ordinary_step premises free reach
       ((stepBy_started (R.started program start received) env m s).trans step) jump
   let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
   have form : ValueRow base f.point.pos s0.stmt e second s0.stmt base id e [] := .direct plain

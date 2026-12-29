@@ -390,7 +390,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   have reach := newest_reached so.execution
-  have good := (row_runs premises free reach h.ready h.at_).1
+  have good := (row_runs (premises.runsAt free reach) h.ready h.at_).1
   have recording : m.record = true := ExitHistory.recording good
   have logged : ExitHistory.Logged m.store (tracedBy m s []) := by
     have same : tracedBy m s [] = m.trace := by

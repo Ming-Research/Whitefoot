@@ -63,13 +63,12 @@ private theorem other_keeps (h : DescribePremises w permits src env start receiv
   obtain ⟨⟨_, step⟩, prev⟩ := execution_tail ex
   have reach := newest_reached prev
   have mine : f.readAct.1 = s := by
-    rw [Others.read_ready h free reach was]
-    exact ready_own h free reach was
-  obtain ⟨owned, run⟩ := Others.owned_reached h free reach
+    rw [Others.read_ready (h.runsAt free reach).toLandsAt was]
+    exact ready_own (h.runsAt free reach).toLandsAt was
+  obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
   obtain ⟨_, st, found, _, _, _, _, frames⟩ := was
   have busy : st.frames ≠ [] := by rw [frames]; exact List.cons_ne_nil _ _
-  have kept := Others.unread_kept owned run (Others.owned_reached h free (newest_reached ex)).1
-    step ready.1 found same busy
+  have kept := Others.unread_kept owned run ((h.lands free ex).edge reach step) step ready.1 found same busy
   exact kept.get? (r := .binding f.readAct x) [] mine
 
 variable {fn : SourceFn} {s0 e : Tree} {op : ObjectOp} {as : List Tree} {q : SourcePt}
@@ -89,7 +88,7 @@ private theorem handle_arrived (h : DescribePremises w permits src env start rec
     ∃ o, m.store.get? (.binding f.readAct (hiddenName "result" f.point.pos)) = some (.owned (.handle o)) := by
   have ex := so.execution
   have reached := newest_reached ex
-  have caller := Others.ready_plain h free reached ready
+  have caller := Others.ready_plain (h.runsAt free reached) ready
   have source : R.InSource src f.point := by
     show ((R.source src).fn? f.point.fn).isSome = true
     rw [fn_]
@@ -100,12 +99,12 @@ private theorem handle_arrived (h : DescribePremises w permits src env start rec
     omega
   | some p =>
   obtain ⟨made, earlier, g, left, _⟩ := last_left ex last
-  obtain ⟨n1, strand, store, events, ctl, sub, step, _, running, row, goes⟩ := next_point h free ex ready arrives left
+  obtain ⟨n1, strand, store, events, ctl, sub, step, _, running, row, goes⟩ := next_point (h.lands free ex) ex ready arrives left
   have soMade := soFar_before so left.1
   have reachMade := newest_reached soMade.execution
-  have sourceG := SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free reachMade left.2.1) row
+  have sourceG := SiteCode.has_of_ran h.contexts.sites (Others.ready_plain (h.runsAt free reachMade) left.2.1) row
   obtain ⟨strand', fnG, sG, stG, inputsG, here⟩ :=
-    here_of h covered free soMade (so.before _ left.1) left.2.1 sourceG
+    here_of (h.runsAt free reachMade) covered (so.before _ left.1) left.2.1 sourceG
   obtain rfl : strand' = strand := Option.some.inj (here.at_.symm.trans running)
   have mine : g.act = f.readAct := here.own.symm.trans left.2.2.1
   have writes : WritesHandle (.binding g.act (hiddenName "result" f.point.pos)) f.point ctl := by
@@ -155,13 +154,12 @@ private theorem handle_arrived (h : DescribePremises w permits src env start rec
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) x := fun {x rest} there =>
     newest_reached (execution_suffix (m :: prior) x rest ex (there.trans (List.suffix_cons m prior)))
   obtain ⟨st, seen, _, _, _, _, kept⟩ :=
-    store_since (R := w.realized src env start received) (fun _ reach => Others.owned_reached h free reach)
-      found mode frames cleanup prior m ex sub ready.1
+    store_since (R := w.realized src env start received) found mode frames cleanup prior m ex (h.lands free ex).landed sub ready.1
       fun x rest before size is => left.2.2.2 x rest before (by simp only [List.length_cons] at size; omega) g1
-        ((Others.read_ready h free (reach before) is).trans (act.trans mine)) is
+        ((Others.read_ready (h.runsAt free (reach before)).toLandsAt is).trans (act.trans mine)) is
   have own : f.readAct.1 = s := by
-    rw [Others.read_ready h free reached ready]
-    exact ready_own h free reached ready
+    rw [Others.read_ready (h.runsAt free reached).toLandsAt ready]
+    exact ready_own (h.runsAt free reached).toLandsAt ready
   obtain ⟨_, actual, there, _, pending, _⟩ := id ready
   obtain rfl : actual = st := Option.some.inj (there.symm.trans seen)
   rw [owes st1 found, owedPlaces_eq actual, pending] at kept
@@ -184,20 +182,24 @@ theorem handle_held (h : DescribePremises w permits src env start received) (cov
   induction prior with
   | nil =>
     intro m f so ready at_
-    rcases same_or_arrives so.execution ready with ⟨_, _, none_, _⟩ | launch | arrives
+    rcases same_or_arrives so.execution ready with ⟨_, _, none_, _⟩ | launch | ⟨_, _, _, _, there⟩ | arrives
     · cases none_
     · obtain ⟨_, _, _, _, _, launched⟩ := launch
-      simp [SourcePt.callAct?, Others.ready_plain h free (newest_reached so.execution) ready] at launched
+      simp [SourcePt.callAct?, Others.ready_plain (h.runsAt free (newest_reached so.execution)) ready] at launched
+    · rw [Others.ready_plain (h.runsAt free (newest_reached so.execution)) ready] at there
+      cases there
     · subst at_
       exact handle_arrived h covered free so ready arrives fn_ one stands kind update updated right call object
   | cons n earlier ih =>
     intro m f so ready at_
-    rcases same_or_arrives so.execution ready with ⟨_, _, eq, was, same⟩ | launch | arrives
+    rcases same_or_arrives so.execution ready with ⟨_, _, eq, was, same⟩ | launch | ⟨_, _, _, _, there⟩ | arrives
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
       obtain ⟨o, holds⟩ := ih n f (soFar_before so (List.suffix_refl _)) was at_
       exact ⟨o, (other_keeps h free so.execution ready was same _).trans holds⟩
     · obtain ⟨_, _, _, _, _, launched⟩ := launch
-      simp [SourcePt.callAct?, Others.ready_plain h free (newest_reached so.execution) ready] at launched
+      simp [SourcePt.callAct?, Others.ready_plain (h.runsAt free (newest_reached so.execution)) ready] at launched
+    · rw [Others.ready_plain (h.runsAt free (newest_reached so.execution)) ready] at there
+      cases there
     · subst at_
       exact handle_arrived h covered free so ready arrives fn_ one stands kind update updated right call object
 

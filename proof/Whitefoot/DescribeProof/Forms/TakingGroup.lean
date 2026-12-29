@@ -166,10 +166,13 @@ theorem EdgeStep.takes (took : EdgeStep R src env m prior s f strand fn st0 inpu
   obtain ⟨away, does, kept⟩ := took
   obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ := does.1 _ _ _ row
   obtain ⟨caller, slots⟩ := kept m1 _ _ _ step row e edge_ noCall noExit _ _ _ _ _ _ _ going
-  have taken := went_taken premises.validity (ExitHistory.recording (Others.owned_reached premises free reach).1) h.ready h.at_
+  have taken := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).owned.1) h.ready h.at_
     h.reach_plain h.own row ((stepBy_started (R.started src entryStart received) env m s).trans step) h.fn_ edge_
     noCall noExit noState h.started going
-    (edge_closes_with_slots h premises free reach others writes row edge_ noCall noExit away slots going)
+    (edge_closes_with_slots h (premises.runsAt free reach)
+      (machine_plain premises.static
+        (fun u source before step => premises.contexts.places u m source before (free u before) step) reach)
+      others writes row edge_ noCall noExit away slots going)
     (((SourcePt.reading_plain caller).1 _).trans h.own.symm) found on
   cases c <;> exact taken
 
@@ -205,7 +208,8 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
   have reads := premises.reads
   have accepts := premises.accepts
   have names := premises.contexts.names.source
-  have plain := machine_plain premises free reach
+  have plain := machine_plain premises.static
+      (fun u source before step => premises.contexts.places u m source before (free u before) step) reach
   have standing : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
     ⟨_, h.traced, .inl rfl⟩
   have prod : prodAt fn.body f.point.pos = some s0.stmt.prod := by simp [prodAt, h.stands]
@@ -233,7 +237,7 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
         obtain rfl := Option.some.inj (info.symm.trans info')
         rw [stmt, listed] at none_
         cases none_
-    · rcases ListStage.stage_continues premises free reach (Arrivals.stores_within premises free so.execution) others h
+    · rcases ListStage.stage_continues premises free reach (Arrivals.stores_within (premises.lands free so.execution) so.execution) others h
         expressions writes jumps listed passes with ⟨rfl, e, move, at_, moves⟩ | continues
       · have does := h.stage_takes premises expressions writes free so borrows described others listed at_ moves jumps
         exact .inr (.inl ⟨apart ret (by decide), does,
@@ -354,11 +358,11 @@ end FormsProof
 
 open DescribeProof FormsProof
 
-/-- `TakingFormsReachEdges` holds where the seven statements it is proved from
+/-- `TakingFormsReachEdges` holds where the eight statements it is proved from
 do. -/
 theorem taking_forms_reach_edges (borrows : ArgumentBorrowsPresent) (second : SecondRowsReachEdges)
-    (places : PlacesStep) (forms : ReferencesForm) (placeReads : FoundPlacesRead) (placeForms : FoundPlacesForm)
-    (targets : InPlaceTargetsReachSites) : TakingFormsReachEdges := by
+    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (placeReads : FoundPlacesRead) 
+    (placeForms : FoundPlacesForm) (targets : InPlaceTargetsReachSites) : TakingFormsReachEdges := by
   intro covered formed typed ways references referents alike keys writes expressions others R w permits
     src env entryStart received premises free m prior so
   have rows := second borrows covered formed typed ways references referents alike keys writes expressions others R w
@@ -369,7 +373,7 @@ theorem taking_forms_reach_edges (borrows : ArgumentBorrowsPresent) (second : Se
     permits src env entryStart received premises free m prior so
   have targets := targets covered formed typed ways references referents alike keys writes expressions others R w
     permits src env entryStart received premises free m prior so
-  have H := CallTaken.Known.of_walks places forms covered formed typed ways references referents alike keys writes others
+  have H := CallTaken.Known.of_walks places forms entries covered formed typed ways references referents alike keys writes others
     premises free so
   have expressions := expressions covered formed typed ways references referents alike keys writes others R w permits
     src env entryStart received premises free m prior so
@@ -383,7 +387,7 @@ theorem taking_forms_reach_edges (borrows : ArgumentBorrowsPresent) (second : Se
             stuckOwner why = some .operations → R.SiteReached src) ∨
         EdgeStep R src env m prior s f strand fn st0 inputs ∨ ListStage.Continues R src env m prior s f strand) := by
     intro described s f ready inSource group other strand at_ jumps
-    obtain ⟨strand', fn, s0, st0, inputs, h⟩ := here_of premises covered free so described ready inSource
+    obtain ⟨strand', fn, s0, st0, inputs, h⟩ := here_of (premises.runsAt free reach) covered described ready inSource
     obtain rfl := Option.some.inj (at_.symm.trans h.at_)
     exact ⟨fn, s0, st0, inputs, h,
       taking_step H expressions others borrows targets placeReads placeForms described h inSource group other jumps⟩

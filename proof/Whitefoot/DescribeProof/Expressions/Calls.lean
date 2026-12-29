@@ -39,7 +39,7 @@ theorem calls_take (borrows : HostArgumentBorrowsPresent) (H : Known w permits s
     CallsTake R src env start m prior where
   calls := by
     intro described s f strand ready found q before info after st inputs into state traced store events c ran evaluates
-    have caller := Others.ready_plain H.base H.free H.reach ready
+    have caller := Others.ready_plain H.runs ready
     have listed := List.mem_append_left (R.symbolic src).starts (EntryRows.into_listed H.base.accepts H.base.reads into)
     have stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
       ⟨_, traced, .inl rfl⟩
@@ -92,16 +92,17 @@ end CallTaken
 
 /-- The call clause under the premises of expression evaluation. #2200
 supplies the place step for the induction on the argument expressions, #2226
-the formation of references and #2231 the targets of the direct borrows passed
-to a host. -/
-theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (borrows : HostArgumentBorrowsPresent)
+the formation of references, #2259 that of the length of selected entries and
+#2231 the targets of the direct borrows passed to a host. -/
+theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (borrows : HostArgumentBorrowsPresent)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) (referents : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (writes : EveryDescribed WritesTake)
     (others : OthersAndAtomic) : EveryDescribed CallsTake := by
   intro R w permits src env start received h free m prior so
   exact CallTaken.calls_take (w := w) (permits := permits) (received := received) borrows
-    (CallTaken.Known.of_walks places forms covered formed typed ways references referents led keys writes others
+    (CallTaken.Known.of_walks places forms entries covered formed typed ways references referents led keys writes others
       h free so)
 
 #print axioms callsTake_of_places

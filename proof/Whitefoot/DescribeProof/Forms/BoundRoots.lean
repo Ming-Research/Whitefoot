@@ -420,16 +420,16 @@ theorem spent_by_write {env : Env} {start : EntryStart} {received : start.Formed
     (away : ∀ b z, RowEvent.access b z ∈ acc → b.kind = .write → b.place.root ≠ .binding f.readAct y)
     (aside : ∀ ev ∈ more, KeepsOff (.binding f.readAct y) ev) :
     Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct y) := by
-  rw [Others.read_ready h free reach ready] at whole away aside ⊢
+  rw [Others.read_ready (h.runsAt free reach).toLandsAt ready] at whole away aside ⊢
   letI := R.bodyTypes src
-  obtain ⟨owned, run⟩ := row_runs h free reach ready found
+  obtain ⟨owned, run⟩ := row_runs (h.runsAt free reach) ready found
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   let b : Access := { kind := .write, place := q }
   obtain ⟨t, change, put⟩ : ∃ t, RowAdvance strand.reach (.write q v (.finish ctl)) u b (RowEvent.ofWrite b q v)
       (.finish ctl) t ∧ u.put q (some v) = some t := by
     obtain ⟨added, after, t, step⟩ : ∃ added after t, RowAdvance strand.reach (.write q v (.finish ctl)) u
         { kind := .write, place := q.redirectBy strand.reach.redirect } added after t :=
-      row_goes h free reach ready found path
+      row_goes (h.runsAt free reach) (h.tries free) ready found path
     cases step with
     | write _ hd hp =>
       rw [plain] at hd hp
@@ -443,7 +443,7 @@ theorem spent_by_write {env : Env} {start : EntryStart} {received : start.Formed
   have result : (w.realized src env start received).result m strand f =
       .ok t (acc ++ RowEvent.ofWrite b q v) ctl := ran
   obtain ⟨fn, j, body, node, input, out, at_⟩ := SharesKept.at_of owned run result
-  let d := SharesKept.contextOf owned (Others.owned_reached h free reach).2 run stack result at_
+  let d := SharesKept.contextOf owned (h.runsAt free reach).owned.2 run stack result at_
   have noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     rintro e mem n p guard rfl
     have only := d.toRowRun.atomic_only mem

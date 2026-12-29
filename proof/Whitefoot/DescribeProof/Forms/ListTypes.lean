@@ -319,7 +319,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
       { f.point with phase := afterListed es.length i }) (prm := R.params program) (src := R.source program)
       (act := f.readAct) (fuel := fuel)
     obtain ⟨pre, v, more, rfl, silent⟩ := quiet _ _ _ _ _ ran
-    exact unselected_emit (ExitHistory.recording (Others.owned_reached premises free reach).1) rfl rfl rfl silent
+    exact unselected_emit (ExitHistory.recording (premises.runsAt free reach).owned.1) rfl rfl rfl silent
 
 /-- Delivery to the original item's slot, before any subsequent row. -/
 theorem object_filled {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree}
@@ -337,9 +337,9 @@ theorem object_filled {rd : ActReads (R.setting program)} {op : ObjectOp} {a : T
   intro t events ctl ran m1 st1 step found
   have reach := newest_reached so.execution
   have jumps : PlainJump R program m f strand :=
-    fun _ _ _ jump => here.ordinary premises free reach
+    fun _ _ _ jump => here.ordinary_step premises free reach
       ((stepBy_started (R.started program start received) env m s).trans step) jump
-  exact (object_row premises free reach (Arrivals.stores_within premises free so.execution)
+  exact (object_row premises free reach (Arrivals.stores_within (premises.lands free so.execution) so.execution)
     others here expressions writes jumps stageAt item form object).2 t events ctl ran m1 st1 step found
 
 end Kernel.FormsProof.ListStage

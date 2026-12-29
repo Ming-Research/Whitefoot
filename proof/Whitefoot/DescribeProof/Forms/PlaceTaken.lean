@@ -313,10 +313,10 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
         obtain ⟨after, mem⟩ := edgeR.before
         exact row.formed _ after mem) found.along.admits
     have at_ : b.place root = some place.place := by
-      have is := ((found.is w0 holds0 covers0).1 root atRoot).1
+      have is := (((found.is w0 holds0 covers0).at_root atRoot).1 root atRoot).1
       rw [empty] at is
       exact whole_at covers0 plain0 is
-    have own := ((found.is w0 holds0 covers0).1 root atRoot).2 direct
+    have own := (((found.is w0 holds0 covers0).at_root atRoot).1 root atRoot).2 direct
     refine does_consumed row along1 edge own (fun w _ covers => whole_place covers ?_ ?_ at_) stood1
       fun h c out acc' got' along2 taken2 stood2 same => ?_
     · rw [quiet.formal?]

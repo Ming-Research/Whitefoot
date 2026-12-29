@@ -302,7 +302,7 @@ theorem past_place (row : AtRow R src env entryStart m prior s f st0 strand fn p
       Past R src m s f st0 strand x (k h) acc (done ++ acts) b s1 →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
+          q.Reads (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) s1 acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       s0 acc := by

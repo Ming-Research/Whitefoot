@@ -36,7 +36,7 @@ theorem argument_refs (premises : DescribePremises w permits src env start recei
     (along : Along R src m prior s f st0 inputs acts a out) (formed : st0.actsFormed acts = true)
     (eating : Eating acts) :
     RefsLast (st0.applyAll acts) f.readAct (m.emit s (events.map RowEvent.toEvKind)).trace a := by
-  have logged := row_logged premises free reach here.ready here.at_ ran
+  have logged := row_logged (premises.runsAt free reach) here.ready here.at_ ran
   have from_ := acts_comes premises.laws along.taken here.wellFormed formed along.admits eating
   intro r mem p at_ held there refers
   obtain ⟨⟨r', mem', same⟩, placed, got, _⟩ := from_ r mem p at_ held there refers

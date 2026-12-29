@@ -202,7 +202,7 @@ theorem Here.resumed_set (h : Here R src m prior s f strand fn s0 st0 inputs)
     have slot := fun found got v hold covers => And.intro (h.slot_content mem (value := found) got v hold covers)
       (h.slot_value_typed premises.accepts premises.reads premises.laws one (.inr ⟨kind0, none_⟩) mem got v hold covers)
     rw [point] at row begun ⊢
-    exact set_after_takes row kind S.target walked place update updated (spare_of premises plain)
+    exact set_after_takes row kind S.target walked place update updated (spare_of premises.static plain)
       (fun r there => (apart r there).1) fits slotFree owned (fun r there => (apart r there).2 f.point.pos)
       (fun found got v hold covers => by rw [taken_name]; exact slot found got v hold covers) begun
 

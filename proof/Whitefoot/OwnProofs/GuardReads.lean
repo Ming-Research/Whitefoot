@@ -121,10 +121,12 @@ end GuardReads
 
 open GuardReads in
 /-- The frame still agrees at the beginning of the statement, even
-when another strand holds the object and the guard cannot be tested. -/
+when another strand holds the object and the guard cannot be tested. It asks for the
+arrival at the machine and nothing of the machine's own answers. -/
 theorem GuardReads.waiting_frame {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
-    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
+    {seen : List (Held × Nat)} {next : P} {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m)
+    (agreed : R.AgreedRun m) (live : m.ended = none) (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (hf : st.frames = f :: callers) :
     ∃ fn j b node a G x p guard, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
@@ -132,7 +134,6 @@ theorem GuardReads.waiting_frame {C P Ty : Type} [Code C P] [DecidableEq Ty] {R 
       frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
-  have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   -- the node the strand waits at begins the statement, and nothing else
   obtain ⟨free, wait⟩ : st.holding = [] ∧ Strands.AtomicWait R.prog R.nodeOf f next := by
@@ -192,7 +193,7 @@ theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : R
             holdsFitExcept R.tc m.store t ⟨.state i, []⟩ [] = true := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   obtain ⟨fn, j, b, node, a, G, x, p, guard, free, point, body, atNode, state, only, agree, shared⟩ :=
-    waiting_frame reach live hs hp hm hf
+    waiting_frame reach (allAgree_of_agreeing returnAgrees R m reach) live hs hp hm hf
   have last : node.evs.getLast? = some (.atomicBegin x p guard) := by rw [only]; rfl
   -- its bindings name the objects' states, which fit the types they declare
   have binder : ∀ y ∈ (Ev.atomicBegin x p guard).begun, y ∈ b.atomicBinders := fun y hy =>

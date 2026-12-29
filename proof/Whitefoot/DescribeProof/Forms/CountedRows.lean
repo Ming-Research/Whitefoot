@@ -194,7 +194,7 @@ theorem Here.loop_opens (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   obtain ⟨pi, is, read⟩ := h.loop_read kind
-  have row := h.atRow premises expressions writes read
+  have row := h.atRow premises.static expressions writes read
   have begun := h.begun premises.validity source read
   obtain ⟨fb, lo, hi, x, found, two, one⟩ := counted_shape (stmt_derived premises.reads h.mem h.stands) kind
   have here := (h.listed premises.accepts premises.reads).2.2
@@ -234,7 +234,7 @@ theorem Here.loop_updates (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   obtain ⟨pi, is, read⟩ := h.loop_read kind
-  have row := h.atRow premises expressions writes read
+  have row := h.atRow premises.static expressions writes read
   have begun := h.begun premises.validity source read
   have accepts := premises.accepts
   have reads := premises.reads
@@ -253,7 +253,7 @@ theorem Here.loop_updates (h : Here R src m prior s f strand fn s0 st0 inputs)
       cases lit
       exact h.counter_typed accepts reads laws mem fixed at_)
     (fun i ver at_ got => h.counter_counts accepts reads laws mem fixed own at_ got)
-    (spare_of premises plain) (fun r there => (slots_apart h accepts reads laws r there).1)
+    (spare_of premises.static plain) (fun r there => (slots_apart h accepts reads laws r there).1)
     (acceptedOperationsDefined covered acceptedCodeFormed R src accepts reads laws premises.sound) begun
   rw [← point] at takes
   rw [source, read.row, read.edges, ← h.own]

@@ -49,9 +49,7 @@ structure BindingRows (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
 places of a binding in the store before its write, so the record gives the
 place there, however many writes follow. -/
 theorem bound_in_completed {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
-    {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {permits : HostPermits} (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     {name : String} {p : Place} {keys : List Place} {next : Row SourcePt} {u store : Store}
     {acc events : List RowEvent} {ctl : Control SourcePt}
@@ -60,25 +58,25 @@ theorem bound_in_completed {env : Env} {start : EntryStart} {received : start.Fo
     (ran : execRow strand.reach (.write (Place.binding f.readAct name) (.ref p keys) next) u acc = .ok store events ctl)
     (ordinary : ∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = []) :
     DescribeProof.BoundBorrow u p keys := by
-  rw [Others.read_ready h free reach ready] at path ran
+  rw [Others.read_ready h.toLandsAt ready] at path ran
   let dst := Place.binding f.act name
   let value := Held.ref p keys
   let a : Access := { kind := .write, place := dst }
   obtain ⟨added, after, t, step⟩ : ∃ added after t, RowAdvance strand.reach (.write dst value next) u
       { kind := .write, place := dst.redirectBy strand.reach.redirect } added after t :=
-    row_goes h free reach ready found path
+    row_goes h tries ready found path
   have change : RowAdvance strand.reach (.write dst value next) u a (RowEvent.ofWrite a dst value) next t := by
     cases step with
     | write _ hd hp =>
       rw [plain] at hd hp
       exact .write (by rw [plain]; rfl) hd hp
   letI := R.bodyTypes src
-  obtain ⟨owned, run⟩ := row_runs h free reach ready found
+  obtain ⟨owned, run⟩ := row_runs h ready found
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   have result : (w.realized src env start received).result m strand f = .ok store events ctl :=
     (CutRow.path_runs path).trans ran
   obtain ⟨fn, j, b, node, input, out, at_⟩ := SharesKept.at_of owned run result
-  let d := SharesKept.contextOf owned (Others.owned_reached h free reach).2 run stack result at_
+  let d := SharesKept.contextOf owned h.owned.2 run stack result at_
   let x : RowAccess d.toRowRun := ⟨_, u, acc, a, _, _, t, path, change, (change.runs acc).symm.trans ran⟩
   have record : RowEvent.refBind (.binding d.f.act name) [p] value.support ∈ x.added :=
     List.mem_cons_of_mem _ List.mem_cons_self
@@ -94,19 +92,17 @@ theorem bound_in_completed {env : Env} {start : EntryStart} {received : start.Fo
     exact List.mem_flatMap.mpr ⟨e, by rw [split]; simp, List.mem_of_getElem? slot⟩
 
 theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
-    {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {permits : HostPermits} (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) :
     BindingRows R src m f strand := by
-  refine ⟨fun path => row_goes h free reach ready found path, ?_⟩
+  refine ⟨fun path => row_goes h tries ready found path, ?_⟩
   intro name p keys next u acc ending path
   let dst := Place.binding f.readAct name
   let value := Held.ref p keys
   let a : Access := { kind := .write, place := dst }
   obtain ⟨added, after, t, step⟩ : ∃ added after t, RowAdvance strand.reach (.write dst value next) u
       { kind := .write, place := dst.redirectBy strand.reach.redirect } added after t :=
-    row_goes h free reach ready found path
+    row_goes h tries ready found path
   have change : RowAdvance strand.reach (.write dst value next) u a (RowEvent.ofWrite a dst value) next t := by
     cases step with
     | write _ hd hp =>
@@ -121,7 +117,7 @@ theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} 
   left
   have ran : execRow strand.reach (.write dst value (.finish ctl)) u acc =
       .ok t (acc ++ RowEvent.ofWrite a dst value) ctl := (change.runs acc).trans rfl
-  exact bound_in_completed h free reach ready found plain path ran ordinary
+  exact bound_in_completed h tries ready found plain path ran ordinary
 
 /-- A successful direct borrow needs its target only if the rest of
 the row can contribute to the result. This includes normal exit, for

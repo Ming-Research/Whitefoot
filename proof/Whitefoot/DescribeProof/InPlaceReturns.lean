@@ -63,9 +63,8 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
 /-- Excluding a join and a start at a call point uses only the row. -/
 private theorem row_at_call {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
-    (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
@@ -73,10 +72,8 @@ private theorem row_at_call {w : Witness R} {permits : HostPermits} {env : Env}
     (noJoin : ∀ dest next, c ≠ .joinOne dest next) (call : PassesCall (R.symbolic src) (SPt.of g.point)) :
     (SPt.of g.point).phase ≠ 5 ∧ (∀ ms cells next, c ≠ .overlap ms cells next) ∧
       ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk := by
-  have ex : Execution (R.started src entryStart received) env (made :: earlier) :=
-    execution_suffix _ made earlier so.execution (row.before.trans (List.suffix_cons _ _))
-  have reach := newest_reached ex
-  have caller := Others.ready_plain h free reach row.ready
+  have ran := h.earlier so.execution row.before
+  have caller := Others.ready_plain ran row.ready
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨inputs, traced, _⟩ := (so.before _ row.before).1 s g row.ready
     (SiteCode.has_of_ran h.contexts.sites caller row.row)
@@ -87,7 +84,7 @@ private theorem row_at_call {w : Witness R} {permits : HostPermits} {env : Env}
     rintro ms cells next rfl
     obtain ⟨_, _, found, _, _, _, callers, frames⟩ := id row.ready
     cases found.symm.trans row.running
-    exact never_overlaps h free made reach ⟨row.ready, row.running, frames, row.row⟩
+    exact never_overlaps ran ⟨row.ready, row.running, frames, row.row⟩
   refine ⟨fun five => ?_, noSite, ?_⟩
   · rw [SPt.of_plain caller] at five
     have ran := row.row
@@ -103,11 +100,11 @@ private theorem row_at_call {w : Witness R} {permits : HostPermits} {env : Env}
     · exact (startedCallsPrecede acceptedCodeFormed R src h.accepts h.reads h.laws).alone _ _ _ starts call
 
 /-- A jump from the last row before this arrival leaves a running frame.
-The actual successor is in the execution, so its point cannot be a launch. -/
+The frame it leaves arrives, and a step to a launch is no arrival, or the row it
+stands at was executed too. -/
 private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
-    (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
@@ -116,9 +113,7 @@ private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
     next.caller = none := by
   obtain ⟨n, from_, sub, step, live, changed⟩ :=
     left_changed so.execution ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
-  have reach := newest_reached (execution_suffix (m :: prior) n (made :: earlier) so.execution sub)
-  obtain ⟨owned, run⟩ := Others.owned_reached h free (newest_reached
-    (execution_suffix (m :: prior) made earlier so.execution (row.before.trans (List.suffix_cons _ _))))
+  obtain ⟨owned, run⟩ := (h.earlier so.execution row.before).owned
   have mine : stepBy (R.started src entryStart received) env made s = some n := by
     by_cases same : from_ = .strand s
     · subst same
@@ -127,7 +122,8 @@ private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
         (ready_away row.ready row.running) step
       exact absurd (record_kept (R := w.realized src env entryStart received) owned row.running same away step live) changed
   have taken : (w.realized src env entryStart received).StepFrom made s strand n :=
-    ⟨owned, run.agree, row.running, mine, run.share, run, (Others.owned_reached h free reach).1.edge owned.2.2.1 mine⟩
+    ⟨owned, run.agree, row.running, mine, run.share, run,
+      (h.suffix so.execution sub).edge (by_ := .strand s) owned.2.2.1 mine⟩
   obtain ⟨_, st, found, going, pending, mode, callers, frames⟩ := id row.ready
   have same := Option.some.inj (found.symm.trans row.running)
   subst st
@@ -140,14 +136,22 @@ private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
     unfold Machine.strand?
     rw [Machine.afterRow_strands]
     exact row.running
-  exact Others.ready_plain h free reach now
+  rcases List.suffix_cons_iff.mp sub with same | shorter
+  · obtain ⟨rfl, _⟩ := List.cons.inj same
+    have same : f = { g with point := next } := by
+      obtain ⟨_, _, one, _, _, _, _, first⟩ := id ready
+      obtain ⟨_, _, two, _, _, _, _, second⟩ := id now
+      cases one.symm.trans two
+      exact (List.cons.inj (first.symm.trans second)).1
+    subst same
+    exact Others.arrives_plain h ready arrives
+  · exact Others.ready_plain (h.earlier so.execution shorter) now
 
 /-- At an arrival the call's row evaluated the arguments, including when
 the operation ended in an ordinary jump. -/
 theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
-    (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
@@ -156,22 +160,21 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     (noJoin : ∀ dest next, c ≠ .joinOne dest next) (call : PassesCall (R.symbolic src) (SPt.of g.point)) :
     (SPt.of g.point).phase ≠ 5 ∧ c.evaluatesArguments = true ∧
       ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk := by
-  obtain ⟨five, noSite, noStart⟩ := row_at_call h covered free so row noJoin call
+  obtain ⟨five, noSite, noStart⟩ := row_at_call h covered so row noJoin call
   refine ⟨five, ?_, noStart⟩
   cases c <;> first
     | rfl
     | exact absurd rfl (noJoin _ _)
     | exact absurd rfl (noSite _ _ _)
-    | simp only [Control.evaluatesArguments, jump_plain h free so ready arrives row]
+    | simp only [Control.evaluatesArguments, jump_plain h so ready arrives row]
 
 /-- What a call that the row made in place leaves its caller, from any
 continuation of the call and wherever its arguments are evaluated
 (`InPlaceCalls.kept`). -/
 theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
-    (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
@@ -191,10 +194,10 @@ theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
         StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
           (made.afterRow s a1.store own) ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
-  obtain ⟨five, _, noStart⟩ := row_at_call h covered free so row noJoin ⟨start, before, info, after, at_.into⟩
+  obtain ⟨five, _, noStart⟩ := row_at_call h covered so row noJoin ⟨start, before, info, after, at_.into⟩
   obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart noHost noEnd given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five
-  obtain ⟨params, result, all⟩ := kept h covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed
+  obtain ⟨params, result, all⟩ := kept h.static covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed
     here ran each
   exact ⟨own, r, targs, here, valid, _, params, result, rfl, all⟩
 

@@ -35,9 +35,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 the arrival's store. -/
 theorem present_mode (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) {names : List (String × String)} {n : Nat} {E : Prop} (ts : List Tree) :
-    ∀ {t : Store}, OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+    ∀ {t : Store}, OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
         (R.params src) (R.source src) names n ts t →
-      OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes E)
+      OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes E)
         (R.params src) (R.source src) names n ts t := by
   induction ts with
   | nil => exact fun _ => trivial
@@ -48,7 +48,7 @@ theorem site_present (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     {k : List Held → Row SourcePt} {t u : Store} {acc : List RowEvent}
     (site : ArgumentSite R src m s f strand names n ts k u acc)
     (stores : t = u ∨ ∃ q, DescribeProof.Took q acc ∧ SameOff q t u) (E : Prop) :
-    OperandsPresent (rowWalking H.base H.free H.reach site.ready site.found (H.straight site.ready site.found)
+    OperandsPresent (rowWalking H.runs H.tries site.ready site.found (H.straight site.ready site.found)
       H.writes E) (R.params src) (R.source src) names n ts t :=
   present_mode H site.ready site.found ts
     (FormsProof.site_operands_present borrows H.base H.free H.so described site (H.straight site.ready site.found)
@@ -95,10 +95,10 @@ theorem arguments_stuck (borrows : ArgumentBorrowsPresent) (H : Known w permits 
   have edge : FormsProof.OnEdge R src f st (ps.flatMap (·.2.1)) :=
     ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
   have given := H.for_reading (s := s) fn_ reading
-    (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True)
+    (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
     ready (fun e => e) (fun stands => RowAt.valid stands)
   refine apart ((arguments_done (Post := fun _ _ _ => True) rfl given
-    (fun n => (operands_taken H.places H.forms given n).2) (made.parts fun _ _ _ h => h) typed
+    (fun n => (operands_taken H.places H.forms H.entries given n).2) (made.parts fun _ _ _ h => h) typed
     (H.begin_walk state stands) edge row present fun b out own args done =>
       ⟨fun _ _ _ _ => trivial, fun _ _ _ => ?_⟩).2 why ran owner)
   have passed : execRow strand.reach
@@ -188,7 +188,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
       ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands, .nil _ _ _⟩,
         fun _ _ _ _ => .inl rfl⟩
     have given := H.operands ready found at_
-    have here := (operands_taken H.places H.forms given fuel').1.places fuel' (Nat.le_refl _) place is (.inl typed)
+    have here := (operands_taken H.places H.forms H.entries given fuel').1.places fuel' (Nat.le_refl _) place is (.inl typed)
       fuel _ as q acts (take :: more) st _ inputs [] _ edge (placed edge) atRow
     cases here with
     | gives events x _ b _ walk _ _ _ _ _ =>
@@ -220,9 +220,9 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
         fun _ _ _ _ => .inl rfl⟩
     have quiet := Formed.atom_rootless (x := head.2.2.1) one
     have given := H.for_walk (s := s) at_
-      (takingWalk H.base H.free H.reach ready found (H.straight ready found) H.writes)
+      (takingWalk H.runs H.tries ready found (H.straight ready found) H.writes)
       ready (fun e => e) (fun stands => stands.valid)
-    rcases target_read (fun n => (operands_taken H.places H.forms given n).1) (fuel := fuel') is measured typed one
+    rcases target_read (fun n => (operands_taken H.places H.forms H.entries given n).1) (fuel := fuel') is measured typed one
         edge (placed edge)
         (enter := fun q y => withArgs (R.params src) (R.source src) f.readAct rd.names fuel' others (fin q y))
         (moves := moves) atRow with
@@ -237,7 +237,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
         rcases off with eq | ⟨took, same⟩
         · rw [eq]
           exact stuck
-        · have both := row_same_off (takes_apart H.base H.free H.reach ready found q) _ path took same
+        · have both := row_same_off (takes_apart H.runs H.tries ready found q) _ path took same
           rw [stuck] at both
           exact both owner
       have argumentSite : ArgumentSite R src m s f strand rd.names fuel' (others.map (·.2))
@@ -245,9 +245,9 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
         ⟨ready, found, ⟨fn, tree, at_.found, stmtRead, phase t acc⟩, path, why, stuck, owner⟩
       have present := site_present borrows H described argumentSite (off.imp id fun h => ⟨q, h⟩) False
       have given := H.for_walk (s := s) at_
-        (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+        (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
         ready (fun e => e) (fun stands => RowAt.valid stands)
-      have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms given n).2)
+      have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms H.entries given n).2)
         (later := []) (fuel := fuel') (k := fin q y) (st := st.applyAll head.2.1) (b := b)
         (held := out) (acc := acc) more rest (by rw [List.append_nil]; exact edge.after quiet first)
         ((placed edge).after first quiet) next present
@@ -684,10 +684,10 @@ theorem call_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTargetsR
       tree.prod ≠ "return_stmt" ∧ propagated? tree = none)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
-  have caller := Others.ready_plain H.base H.free H.reach ready
+  have caller := Others.ready_plain H.runs ready
   cases alone : (R.code src).siteAt f.point with
   | some z =>
-    exact ((FormsProof.site_prepares H.base H.free H.reach ready caller alone).2 _ _).2 why ran owner |>.elim
+    exact ((FormsProof.site_prepares H.runs ready caller alone).2 _ _).2 why ran owner |>.elim
   | none =>
   obtain ⟨q, before, info, after, into⟩ := passes
   have listed := List.mem_append_left (R.symbolic src).starts (EntryRows.into_listed H.base.accepts H.base.reads into)

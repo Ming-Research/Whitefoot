@@ -24,6 +24,16 @@ namespace FormsProof
 
 open DescribeProof
 
+/-- A place reached through no reference is the storage its paths lead to: the
+number of selected entries has no root. -/
+theorem _root_.Kernel.PlaceAt.Reads.at_root {σ : StateSetting} {q : PlaceAt} {st : State σ} {a : ArrivalAt σ}
+    {v : SValuation} {p : KeyedPlace} (reads : q.Reads st a v p) {r : String} (root : q.root = some r) :
+    q.Is st a v p.place := by
+  rcases reads with is | ⟨_, _, _, none_, _⟩
+  · exact is
+  · rw [root] at none_
+    cases none_
+
 /-! ## Acts after acts -/
 
 section Acts
@@ -455,7 +465,7 @@ theorem does_place_near (expressions : ExpressionsTake R src env entryStart m pr
         (withPlace (R.params src) (R.source src) f.readAct rd.names near p) (.gives b.store events h)) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
+          q.Reads (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names near p k)
       a.store acc := by
@@ -528,7 +538,7 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
+          q.Reads (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       a.store acc :=

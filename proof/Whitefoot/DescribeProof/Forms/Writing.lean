@@ -152,12 +152,14 @@ theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand 
     (walked : ActsTaken (R.setting src) (st0.applyAll done) as a b held out) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
-        ValueTyped (st0.applyAll done) w v) {place : Place}
-    (is : ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ as)) b w → b.store.placeExists place = true →
-      q.InUse (st0.applyAll (done ++ as)) [act] → q.Is (st0.applyAll (done ++ as)) b w place)
-    (there : b.store.placeExists place = true) (w : SValuation) (holds : out w)
+        ValueTyped (st0.applyAll done) w v) {place : KeyedPlace}
+    (is : ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ as)) b w →
+      b.store.placeExists place.place = true → q.InUse (st0.applyAll (done ++ as)) [act] →
+        q.Reads (st0.applyAll (done ++ as)) b w place)
+    (there : b.store.placeExists place.place = true) (w : SValuation) (holds : out w)
     (covers : CoversUnder (R.setting src) (st0.applyAll (done ++ as)) b w) :
-    WrittenAt (st0.applyAll (done ++ as)) w b place (some h) act ∧ WriteStands (st0.applyAll (done ++ as)) w b act := by
+    WrittenAt (st0.applyAll (done ++ as)) w b place.place (some h) act ∧
+      WriteStands (st0.applyAll (done ++ as)) w b act := by
   have formed : st0.actsFormed (done ++ as) = true := by
     obtain ⟨after, mem⟩ := edge.before
     exact row.formed _ after mem
@@ -167,7 +169,7 @@ theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand 
     have all := row.formed _ after mem
     rw [actsFormed_append, Bool.and_eq_true] at all
     simpa only [State.actsFormed, Bool.and_true] using all.2
-  refine writing_written writes (is w holds covers there (writing_inUse writes used)) ?_
+  refine writing_written writes ((is w holds covers there (writing_inUse writes used)).written writes used) ?_
   rw [State.applyAll_append] at covers ⊢
   exact valued_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
     (place_rootless found) value w holds covers

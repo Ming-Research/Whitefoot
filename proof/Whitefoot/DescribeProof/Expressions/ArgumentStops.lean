@@ -35,7 +35,7 @@ theorem arguments_stop_of_reading (H : Known w permits src env start received m 
     {k : List (String × Held) → Row SourcePt} {acc : List RowEvent}
     (row : RowAt R src m s f strand False
       (withArgs (R.params src) (R.source src) f.readAct rd.names n as k) acc (st.applyAll pre) b)
-    (present : OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+    (present : OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
       (R.params src) (R.source src) rd.names n (as.map (·.2)) b.store)
     {why : String} (owner : stuckOwner why = some .operations)
     (stop : Walks (Q := SourcePt) strand.reach b.store
@@ -50,9 +50,9 @@ theorem arguments_stop_of_reading (H : Known w permits src env start received m 
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) c v →
         UndefinedBefore (R.setting src) (st.applyAll before) v before rest act := by
   have given := H.for_reading (s := s) fn_ listed
-    (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+    (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
     ready (fun e => e) (fun stands => RowAt.valid stands)
-  have taken := arguments_evaluated given (fun i => (operands_taken H.places H.forms given i).2)
+  have taken := arguments_evaluated given (fun i => (operands_taken H.places H.forms H.entries given i).2)
     (later := []) (fuel := n) (k := k) (acc := acc) made typed (by rw [List.append_nil]; exact edge)
     placed row present
   have stopped : WalkTaken (α := List (String × Held)) (st.applyAll pre) (ps.flatMap (·.2.1)) b out
@@ -65,7 +65,7 @@ theorem arguments_stop_of_reading (H : Known w permits src env start received m 
           (withArgs (R.params src) (R.source src) f.readAct rd.names n as k) b.store acc = .stuck why := by
         rcases off with same | ⟨took, same⟩
         · rwa [same]
-        have both := row_same_off (takes_apart H.base H.free H.reach ready found q) _ path took same
+        have both := row_same_off (takes_apart H.runs H.tries ready found q) _ path took same
         rw [ran] at both
         exact both owner
       cases taken with
@@ -105,7 +105,7 @@ theorem arguments_stop (H : Known w permits src env start received m prior) (rea
     {k : List (String × Held) → Row SourcePt} {acc : List RowEvent}
     (row : RowAt R src m s f strand False
       (withArgs (R.params src) (R.source src) f.readAct rd.names n as k) acc (st.applyAll pre) b)
-    (present : OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+    (present : OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
       (R.params src) (R.source src) rd.names n (as.map (·.2)) b.store)
     {why : String} (owner : stuckOwner why = some .operations)
     (stop : Walks (Q := SourcePt) strand.reach b.store

@@ -110,7 +110,7 @@ structure Found (p : Tree) (tag : String) (acts : List (Act (R.setting src))) (q
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k place) b.store acc ∧
     ∃ events, Walks (Q := SourcePt) strand.reach t
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) (.gives b.store events place)
-  is : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) b w → q.Is (st0.applyAll done) b w place.place
+  is : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) b w → q.Reads (st0.applyAll done) b w place
 
 variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- A read at a found place is taken, after other acts that place no root, give

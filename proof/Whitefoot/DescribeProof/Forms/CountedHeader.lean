@@ -121,8 +121,8 @@ theorem behind_counter {w : Witness R} {permits : HostPermits} (h : DescribePrem
   induction behind with
   | header =>
     intro S state
-    obtain ⟨est, stateE, rfl⟩ := RootsLive.header_made h into state
-    obtain ⟨_, _, wfE, formedIn, _⟩ := RootsLive.header_formed h into stateE
+    obtain ⟨est, stateE, rfl⟩ := RootsLive.header_made h.static into state
+    obtain ⟨_, _, wfE, formedIn, _⟩ := RootsLive.header_formed h.static into stateE
     have formed : est.actsFormed e.acts = true := by
       have mem := RootsLive.into_listed h.reads into fun eq => by cases eq
       have formed := (acceptedCodeFormed R src h.accepts h.reads).2 H (RootsLive.listed_order h.accepts h.reads mem)
@@ -155,7 +155,7 @@ theorem behind_counter {w : Witness R} {permits : HostPermits} (h : DescribePrem
         exact absurd (by rw [← is, named]; decide) word.1
   | invariant y p inv site at_ _ ih =>
     intro S state
-    obtain ⟨st, stateP, rfl⟩ := RootsLive.invariant_made h at_ state
+    obtain ⟨st, stateP, rfl⟩ := RootsLive.invariant_made h.static at_ state
     have wf : st.WellFormed = true := Formed.accepted_wellFormed R src h.accepts h.reads h.laws p st stateP
     exact (ih st stateP).quiet (RootsLive.invariant_quiet h.laws (R.derives src) (st := st.applyAll []) inv site wf)
 
@@ -397,7 +397,7 @@ theorem Here.loop_tests (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   obtain ⟨pi, is, read⟩ := h.loop_read kind
-  have row := h.atRow premises expressions writes read
+  have row := h.atRow premises.static expressions writes read
   obtain ⟨_, _, _, x, _, _, one⟩ := counted_shape (stmt_derived premises.reads h.mem h.stands) kind
   obtain ⟨⟨binder, upper⟩, atx, atu⟩ := h.header_named premises two kind one
   obtain ⟨vx, atx⟩ := Option.isSome_iff_exists.1 atx

@@ -38,6 +38,7 @@ structure Known (w : Witness R) (permits : HostPermits) (src : SourceProgram) (e
   writes : WritesTake R src env start m prior
   places : PlacesStep
   forms : ReferencesForm
+  entries : EntriesForm
 
 variable {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {tree : Tree}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {st : State (R.setting src)}
@@ -47,7 +48,7 @@ namespace Known
 
 /-- The premises common to completed calls and argument stops in each row
 group. Neither the expression theorem nor a successor machine is needed. -/
-theorem of_walks (places : PlacesStep) (forms : ReferencesForm)
+theorem of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) (referents : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (writes : EveryDescribed WritesTake)
@@ -62,7 +63,7 @@ theorem of_walks (places : PlacesStep) (forms : ReferencesForm)
       referents covered formed typed ways references R w permits src env start received h free m prior so,
       led covered formed typed ways references R w permits src env start received h free m prior so,
       keys R w permits src env start received h free m prior so,
-      writes R w permits src env start received h free m prior so, places, forms⟩
+      writes R w permits src env start received h free m prior so, places, forms, entries⟩
 
 /-- Coverage at the calling point supplies a valuation before any argument act. -/
 theorem begin_walk (H : Known w permits src env start received m prior)
@@ -80,17 +81,24 @@ theorem reach (H : Known w permits src env start received m prior) :
     Reaches (R.started src start received) env (Machine.start (R.started src start received)) m :=
   newest_reached H.so.execution
 
+/-- The row of the machine was executed as its node has it. -/
+theorem runs (H : Known w permits src env start received m prior) : RunsAt w permits src env start received m :=
+  H.base.runsAt H.free H.reach
+
+theorem tries (H : Known w permits src env start received m prior) : AttemptsMatch w src env start received :=
+  H.base.tries H.free
+
 /-- A strand reaches each place its code names. -/
 theorem straight (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) : strand.reach.redirect = [] :=
   Hold.reach_redirect_nil _ (exitStackOrigins _ _ _ (w.realized src env start received) m s strand
-    (Others.owned_reached H.base H.free H.reach).1 ready.1 found).1
+    H.runs.owned.1 ready.1 found).1
 
 theorem own (H : Known w permits src env start received m prior) (ready : Ready m s f) (found : m.strand? s = some strand) :
     f.readAct = f.act := by
   obtain ⟨_, st, found', _, _, _, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
-  exact Others.read_own H.base H.free H.reach found (by rw [frames]; exact List.mem_cons_self)
+  exact Others.read_own H.runs.toLandsAt found (by rw [frames]; exact List.mem_cons_self)
 
 /-- The first read of an update and the walk after a take use the same
 premises as the ordinary arguments. -/
@@ -102,8 +110,7 @@ theorem for_reading (H : Known w permits src env start received m prior)
     (edge : ∀ {acts st a held}, K.Edge acts st a held → EdgeOf R src m prior s f acts st a held)
     (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a) :
     OperandPremises env start received m prior s f K fn rd f.point.pos written where
-  premises := ⟨w, permits, H.base⟩
-  free := H.free
+  premises := ⟨w, permits, H.base.static⟩
   so := H.so
   covered := H.covered
   formed := H.formed

@@ -205,7 +205,7 @@ theorem for_walk (H : Known w permits src env start received m prior)
 theorem operands (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written) :
     OperandPremises env start received m prior s f
-      (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True) fn rd f.point.pos written :=
+      (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True) fn rd f.point.pos written :=
   H.for_walk at_ _ ready (fun e => e) (fun stands => RowAt.valid stands)
 
 end Known
@@ -261,7 +261,7 @@ def Present (H : Known w permits src env start received m prior) (ready : Ready 
       withArgs (R.params src) (R.source src) f.readAct rd.names fuel as fin →
     (∀ args t acc, FormsProof.Does strand.reach (fun t' events c => t' = t ∧ events = acc ∧ Q args c)
       (R.SiteReached src) (fin args) t acc) →
-    OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True)
+    OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
       (R.params src) (R.source src) rd.names fuel (as.map (·.2)) m.store
 
 theorem present_of_end (H : Known w permits src env start received m prior) (ready : Ready m s f)
@@ -296,7 +296,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
       withArgs (R.params src) (R.source src) f.readAct rd.names fuel' dc.args fin)
     (rest : ∀ args t acc, FormsProof.Does strand.reach (fun t' events c => t' = t ∧ events = acc ∧ Q args c)
       (R.SiteReached src) (fin args) t acc)
-    (present : OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True)
+    (present : OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
       (R.params src) (R.source src) rd.names fuel' (dc.args.map (·.2)) m.store) :
     FormsProof.Does strand.reach (Ends R src m prior s f st inputs rd before info dc.args Q)
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
@@ -304,9 +304,9 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
   have edge : FormsProof.OnEdge R src f st (ps.flatMap (·.2.1)) :=
     ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
   have given := H.for_reading (s := s) fn_ reading
-    (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True)
+    (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
     ready (fun e => e) (fun stands => RowAt.valid stands)
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms given n).2)
+  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries given n).2)
     (made.parts fun _ _ _ h => h) typed (H.begin_walk state stands) edge row
     present fun b out own args done => ?_
   obtain ⟨ok, stops⟩ := rest args b.store own
@@ -464,7 +464,7 @@ theorem row_stmt (H : Known w permits src env start received m prior) (ready : R
   rw [H.own ready found]
   refine Eq.trans ?_ (row f.act)
   show (R.code src).rowAt f.point f.act = sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
-  simp only [SiteCode.rowAt, site, Others.ready_plain H.base H.free H.reach ready]
+  simp only [SiteCode.rowAt, site, Others.ready_plain H.runs ready]
   unfold SiteCode.plainRow
   split
   · rfl
@@ -542,8 +542,8 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C
   obtain ⟨callee, cb, body, at_, _⟩ := call_entries reach.1 run res
   have same : callee = fa := (Prod.mk.inj (Option.some.inj (at_.symm.trans enter))).1
   rw [same] at body
-  obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall (entry := entry) (resume := resume) (args := args) (dests := dests)
-    rfl last calls body
+  obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall (entry := entry) (resume := resume) (bindings := args)
+    (dests := dests) rfl last calls body
   have values := d.callValues rowEventsAgreeShared rowBoundarySelected history.agree (entry := entry)
     (resume := resume) (args := args) (dests := dests) rfl enter body
   intro x p keys mem
@@ -574,7 +574,7 @@ theorem entered_arguments (H : Known w permits src env start received m prior) (
   refine ⟨.inl ⟨_, _, _, rfl⟩, fun names => ?_⟩
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
-  have kinds := call_kinds (R := w.realized src env start received) (Others.owned_reached H.base H.free H.reach).1
+  have kinds := call_kinds (R := w.realized src env start received) H.runs.owned.1
     ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran names
   exact ⟨fun b hb ref => (kinds b hb).symm.trans ref,
     fun b hb none_ _ => (kinds b hb).symm.trans none_⟩
@@ -589,7 +589,7 @@ theorem entered_present (H : Known w permits src env start received m prior) (re
   rintro args ⟨entry, dests, resume, rfl⟩ x p keys mem
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
-  obtain ⟨reach, history⟩ := Others.owned_reached H.base H.free H.reach
+  obtain ⟨reach, history⟩ := H.runs.owned
   exact call_targets (A := w.realized src env start received) reach history
     ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (List.mem_append_left _ mem)
 
@@ -625,7 +625,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
 
 theorem statement_plain (H : Known w permits src env start received m prior) (ready : Ready m s f) :
     PointReading.statement f.point = f.point :=
-  (SourcePt.reading_plain (Others.ready_plain H.base H.free H.reach ready)).2.1
+  (SourcePt.reading_plain (Others.ready_plain H.runs ready)).2.1
 
 theorem call_opens (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (at_ : At R src f.point fn tree rd fuel written) {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}

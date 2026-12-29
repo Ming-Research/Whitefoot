@@ -29,11 +29,10 @@ theorem slots_since {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
     ∀ j, m.store.get? (listSlot f.readAct j) =
       (m1.store.emptied st1.owedPlaces).get? (listSlot f.readAct j) := by
   have mine : f.readAct.1 = s := by
-    rw [Others.read_ready h free (newest_reached ex) ready]
-    exact ready_own h free (newest_reached ex) ready
+    rw [Others.read_ready (h.runsAt free (newest_reached ex)).toLandsAt ready]
+    exact ready_own (h.runsAt free (newest_reached ex)).toLandsAt ready
   obtain ⟨st, at_, _, _, _, _, kept⟩ :=
-    store_since (R := w.realized src env start received) (fun _ reach => Others.owned_reached h free reach)
-      found mode frames cleanup prior m ex sub ready.1 quiet
+    store_since (R := w.realized src env start received) found mode frames cleanup prior m ex (h.lands free ex).landed sub ready.1 quiet
   obtain ⟨_, actual, there, _, pending, _⟩ := ready
   have eq : actual = st := Option.some.inj (there.symm.trans at_)
   subst actual
