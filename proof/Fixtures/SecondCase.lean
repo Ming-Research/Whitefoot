@@ -55,7 +55,7 @@ def secondMachines : List (Machine SourcePt) :=
 #guard secondMachines.all fun m => m.record && m.trace.all (fun e => e.strand == [])
 
 -- The execution ends with status 0.
-#guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
+#guard (secondMachines.getLast?.bind (·.ended)) == some [.owned (exitStatusValue 0)]
 
 -- Chapter 12's views and GIVE-1 find nothing.
 #guard (sourceRejections secondCaseParams secondCaseSource secondCaseTyping).isEmpty
