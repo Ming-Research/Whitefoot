@@ -155,6 +155,58 @@ theorem propagation_edges (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (f
         List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
     all_goals rfl
 
+/-- The propagated exit uses the enclosing result type and its Err tag.
+The payload acts are the entire continuation when no cleanup is due. -/
+theorem failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form : formOf s = none)
+    (noValue : valueForm? s = none) (passed : propagated? s = some e) {x : String} (binds : bindsAfter s = [x])
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
+    (nonempty : stmtEdges prm sp src fn pt s rd fuel ≠ [])
+    (direct : leavesVia prm fn s pt (takenAt prm src fn.name fn.body s pt.pos pt.phase) = none)
+    {ty : σ.Ty} {tag : Nat} (result : (sp.declared fn.name).map (·.resultTy) = some ty)
+    (index : (σ.variants ty).bind (indexIn "Err") = some tag) :
+    ∃ edge ∈ stmtEdges prm sp src fn pt s rd fuel, ∃ c : SymCall σ,
+      edge.exit = some { value := s!"{pt.pos}.0 {"failed"}", info := .propagated tag } ∧
+      edge.call = some c ∧ c.info.resultTy = dc.decl.resultTy ∧
+      c.after = failing pt.pos 0 (some (ty, tag)) c.info.result := by
+  obtain ⟨acts, info, typed, edges⟩ := propagation_edges phase kind form noValue passed binds decl inside nonempty
+  simp only [edges, failureEdges, direct, failedExit, failureOf_some result index, Option.map_some,
+    Option.toList_some, List.map_cons, List.map_nil]
+  refine ⟨_, List.mem_append_right _ (List.mem_cons_self ..), _, rfl, rfl, typed, rfl⟩
+
+/-- Read a propagation at its original position. Both outcomes resume
+the same expression walk at the concrete settling continuation. -/
+theorem propagating_source {s0 : Tree} (caller : pt.caller = none) (named : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (phase : pt.phase = 0)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none)
+    (kind : s0.stmt.prod = "let_stmt") (form : formOf s0.stmt = none) (noValue : valueForm? s0.stmt = none)
+    {k : Tree} {x : Tok} {rest : List Tree} (kids : s0.stmt.kids = k :: .leaf x :: rest)
+    (ordinary : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = none)
+    (passed : propagated? s0.stmt = some e)
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false) (act : ActId) :
+    let n := s0.stmt.tokens.length * 4 + 8
+    (∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) n id) ∧
+    statementRead prm src fn pt = some (s0.stmt, scopeAt fn pt.pos, n) ∧
+    sourceRowOf prm src posInfo pt act =
+      withExpr prm src act (scopeAt fn pt.pos) n e
+        (settling prm src fn pt act s0.stmt x.text (followingWith fn.body pt.pos)) := by
+  dsimp only
+  have listed : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind]
+  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
+  refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  have same : fn.name = pt.fn := by simpa using List.find?_some named
+  rw [same] at decl
+  obtain ⟨call, object, library⟩ := operation_path decl inside
+  unfold propagated? at passed
+  rw [kids] at passed
+  obtain ⟨rhs, right, expr⟩ := Option.bind_eq_some_iff.1 passed
+  unfold sourceRowOf sourceRowWith
+  simp only [caller, named, info, stmt, scope, listed, moved]
+  obtain ⟨name, pos, ph, site⟩ := pt
+  obtain rfl : ph = 0 := phase
+  rw [propagating_row (pi := pi) (by rw [stmt, kind]) (by rw [stmt, form]) (by rw [stmt, noValue])
+    (stmt.trans kids : pi.stmt = k :: .leaf x :: rest) ordinary right expr call object library, stmt, scope, fuels, next]
+
 /-- A success can only write the payload and continue. A ret therefore
 comes from the failure continuation, with no deferred cleanup. -/
 theorem settled_failure (each : ReleasesEach prm) (named : pt.fn = fn.name) (phase : pt.phase = 0)
