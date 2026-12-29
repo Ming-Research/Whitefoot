@@ -94,7 +94,7 @@ theorem ReadAlong.overlay (change : DiffersAt N R old incoming)
         have value := same.1
         simpa [Owned.at?] using value
       subst input
-      rw [overlay_at_cut (.parts growth one kids) laid takes room mix]
+      rw [mix.settled (.parts growth one kids) laid takes room]
       exact .same _ _
     | cons i tail =>
       rcases laid.from_agg with here | ⟨rs, rfl, _, other, sub⟩
@@ -115,7 +115,7 @@ theorem ReadAlong.overlay (change : DiffersAt N R old incoming)
         · simp only [Owned.partCount] at eq
           rcases growth with sameSize | ⟨grows, le⟩
           · omega
-          · have := room [] hp t rs xs grows (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
+          · have := room [] hp t rs xs grows (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
             omega
         · exact eq.symm
       apply cons_read.mpr
@@ -124,7 +124,7 @@ theorem ReadAlong.overlay (change : DiffersAt N R old incoming)
       by_cases named : N [(some t, i)]
       · have eq : (rs.get? i).join = (xs.get? i).join := by
           by_cases lt : i < rs.length
-          · have get := takes [i] (by rw [tagsTo_agg]; exact named) (.one lt) (.one (even ▸ lt))
+          · have get := takes [i] (by rw [tagsTo_agg]; exact named) (.one lt) (.one _ _)
             rwa [at_part, at_part] at get
           have absent : ∀ ps : Parts, ps.length ≤ i → ps.get? i = none := by
             intro ps le
@@ -149,7 +149,8 @@ theorem ReadAlong.overlay (change : DiffersAt N R old incoming)
           (show (xs.get? i).join ≠ none from fun h => by rw [h] at presence; cases presence)
         rw [hy, hx] at child
         rw [hz, hx]
-        refine ih i o y ho hy (sub i o z ho hz) (takes.child hz hx) (room.child hz hx) ?_ child
+        have atInput : (Owned.agg hp t xs).at? [i] = some x := by rwa [at_part]
+        refine ih i o y ho hy (sub i o z ho hz) (takes.child hz atInput) (room.child hz atInput) ?_ child
         have step := mix.step i
         rw [at_part, at_part, at_part, ho, hx, hz] at step
         rcases step with eq | eq | ⟨_, _, _, a, b, c, m⟩
