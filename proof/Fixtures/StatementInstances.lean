@@ -81,7 +81,7 @@ theorem measuredSourceB_sound {st : State σ} {v : SValuation} {x : String}
   obtain ⟨val, allNodes⟩ := Bool.and_eq_true_iff.mp h
   refine ⟨val, fun n hn eq c hc => ?_⟩
   have ok := List.all_eq_true.mp allNodes n hn
-  simp only [if_pos eq, hc] at ok
+  simp only [ite_eq_left eq, hc] at ok
   exact ok
 
 /-- `ValueTyped`, decided. -/

@@ -381,4 +381,36 @@ def pageBound (x : String) := Stated.rel (.cmp .le (byRef "pages.len") (.measure
 #guard pages.WellFormed && !derivesHeld pages [] (pageBound "q")
 #guard derivesHeld pages [] (pageBound "p")
 
+def scopedBound (entry : Bool) (x : String) : Stated :=
+  let base := fun y => Term.deref (if entry then .entry (.name y) else .name y)
+  .range { name := "pages", binders := [], guards := [.cmp .eq (number 0) (number 0)],
+    concl := [.cmp .le (.measure (base "p") "pages.len") (.measure (base x) "cap")] }
+
+def scopedReads (entry : Bool) :=
+  let g := scopedBound entry "p"
+  let us := g.readUses
+  let hs := heldIn pages us (fun _ _ _ => false) [] g
+  let base := Term.deref (if entry then .entry (.name "p") else .name "p")
+  let reads := hs.flatMap Stated.readUses
+  reads.all (sourced pages us) && reads.any (fun u => u.term.beq (.measure base "len")) &&
+    !reads.any (fun u => u.term.beq base)
+
+#guard scopedReads false && scopedReads true
+#guard derivesHeld pages [] (scopedBound false "p") && !derivesHeld pages [] (scopedBound false "q")
+#guard derivesHeld pages [] (scopedBound true "p") && !derivesHeld pages [] (scopedBound true "q")
+
+-- A missing version must be requested. Revisiting the same read does not
+-- duplicate its relations. A made-only base does not enqueue capacity.
+def walk (typedNames : List String) : Bool :=
+  let env : Env σ := { st := raw, typed := typedNames, made := ["w"] }
+  let todo := [ (Term.name "w", "len"), (Term.name "w", "len") ]
+  let tr := fun e => allMeasures e { needs := true } todo
+  match tr env, tr (settle tr 64 env) with
+  | .error (.ver _), .ok visits =>
+    visits.map (fun v => v.1.2) == (if typedNames.isEmpty then ["len"] else ["len", "cap"])
+  | _, _ => false
+
+#guard walk [] && walk ["w"]
+#guard (neededMeasures [Term.index (.name "w") (number 0)]).map Prod.snd == ["len"]
+
 end ChapterSettingCases.Measured

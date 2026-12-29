@@ -375,7 +375,7 @@ theorem measureRels_hold (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some 
       obtain ⟨a, w, eq, val, read, fit, agree⟩ := active rfl z hz
       have same := eq ty hty
       subst a
-      exact laws.measures ty m u (.measure u m) f w z val read hz (fit rfl) agree r hr
+      exact laws.measures ty m _ (.measure _ m) f w z val read hz (fit rfl) agree r hr
     have hz' := hz
     rw [rel_evalVal_measure] at hz
     obtain ⟨⟨c, ty', e⟩, hrd⟩ := read_of_measure hz
