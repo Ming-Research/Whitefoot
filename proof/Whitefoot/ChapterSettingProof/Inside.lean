@@ -42,8 +42,8 @@ theorem runtime_words {t : Ty} {w : Owned} {i n : Nat}
     | none =>
       have ks : I.cells.keySet t = false := keys
       rw [el] at inner
-      simp only [no_variants noFields, ks, no_fields noFields, Bool.false_and,
-        Bool.false_eq_true, ↓reduceIte] at inner
+      simp only [no_variants noFields, ks, no_fields noFields,
+        Bool.false_eq_true] at inner
       cases ps with
       | nil => cases i <;> cases read
       | _ => cases inner
@@ -239,9 +239,10 @@ theorem linked_measures (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chap
       change (I.measureNat (.owned t) "cap" w).map Int.ofNat = _
       simp only [measureNat, (runtime_cells rt).1, Option.bind_some, MeasureCell.read,
         MeasureCell.part, MeasureCell.bounded, hc, Option.map_some]
+      rfl
     intro r hr
-    unfold measureNat at hn
-    unfold measureLink at hr
+    simp only [measureNat] at hn
+    simp only [measureLink] at hr
     cases cell : I.measureCell (.owned t) m with
     | none => rw [cell] at hn; cases hn
     | some a =>
