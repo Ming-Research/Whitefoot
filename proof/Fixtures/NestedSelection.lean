@@ -176,9 +176,11 @@ theorem nested :
   have decoded : Name.request ⟨f, r, true, [base]⟩ code (ledger 6) =
       some ⟨.binding child r, owner f, path, [base]⟩ := by
     change flowOf code.base.params code.base.source f.point = some w at flow
-    unfold here at target
+    change (((ledger 6).atLaunch code.base.params code.base.source f).now w.reads f.act r).target.place =
+      some q.toTargetPlace at target
     have got := both.2
-    unfold here at got
+    change capture ((ledger 6).atLaunch code.base.params code.base.source f) f.act q.toTargetPlace =
+      some path at got
     simp only [Name.request, Name.view, flow, Option.bind_eq_bind, Option.bind_some,
       ↓reduceIte, target, got, holder]
     all_goals rfl
