@@ -838,53 +838,6 @@ theorem savedFailureThroughJoinEntry {f : Frame P} {name : String} {next : P}
 
 #print axioms savedFailureThroughJoinEntry
 
-/-- Carry the saved value through atomic completion, the edge out of the
-atomic statement and entry to a whole-statement wait. The wait prefix can
-end while the parent is still blocked. -/
-theorem savedFailureFromAtomicToWait
-    {ended edgeReady edged joinReady joined last : Machine P}
-    {edgeStrand joinStrand : Strand P} {f edgeFrame joinFrame : Frame P}
-    {edgePoint joinPoint next : P} {name : String} {v : Owned}
-    {beforeEdge beforeJoin waiting : List StepSource}
-    (root : q.root = .binding f.act name)
-    (running : RunningFrame c env m s x f) (stored : m.store.get? q = some (.owned v))
-    (values : StartArgsAreValues c)
-    (rows : ∀ a, Reaches c env (Machine.start c) a → RowsStayLocalIn c env a)
-    (atomicEnd : stepAt c env m (.strand s) = some ended)
-    (atomicRow : Code.rowAt c f.point f.act = .finish (.atomicEnd edgePoint))
-    (afterAtomic : Confluence.Path (stepAt c env) ended beforeEdge edgeReady)
-    (beforeExit : OnReturnPath c env ended beforeEdge edgeReady (BeforeReturnRow s))
-    (edgeRunning : RunningFrame c env edgeReady s edgeStrand edgeFrame)
-    (edgeAct : edgeFrame.act = f.act)
-    (edgeStep : stepAt c env edgeReady (.strand s) = some edged)
-    (edgeRow : Code.rowAt c edgeFrame.point edgeFrame.act = .finish (.goto joinPoint) ∨
-      ∃ ends rel, Code.rowAt c edgeFrame.point edgeFrame.act = .finish (.scopeExit ends rel joinPoint) ∧
-        ∀ p walk, (p, walk) ∈ rel → (edgeStrand.reached p).overlaps q = false)
-    (afterEdge : Confluence.Path (stepAt c env) edged beforeJoin joinReady)
-    (beforeStart : OnReturnPath c env edged beforeJoin joinReady (BeforeReturnRow s))
-    (joinRunning : RunningFrame c env joinReady s joinStrand joinFrame)
-    (joinAct : joinFrame.act = f.act)
-    (joinStep : stepAt c env joinReady (.strand s) = some joined)
-    (joinRow : Code.rowAt c joinFrame.point joinFrame.act = .finish (.join next))
-    (unbound : joinsTakeUnboundStarts joinReady joinFrame
-      (execRow joinStrand.reach (Code.rowAt c joinFrame.point joinFrame.act) joinReady.store []) = true)
-    (contexts : ∀ i ∈ joinFrame.children, ∃ child, joinReady.strand? i = some child ∧ child.member = false)
-    (wait : Confluence.Path (stepAt c env) joined waiting last)
-    (other : ∀ src ∈ waiting, src ≠ .strand s) :
-    ResultUntouched c env m ((.strand s :: beforeEdge) ++ (.strand s :: beforeJoin) ++ .strand s :: waiting) last q ∧
-      last.store.get? q = some (.owned v) := by
-  obtain ⟨first, atEdge⟩ := savedFailureAfterAtomicEnd root running atomicEnd atomicRow stored values rows afterAtomic beforeExit
-  obtain ⟨second, atJoin⟩ := savedFailureAfterControlEdge (by rwa [edgeAct]) edgeRunning edgeStep
-    edgeRow atEdge values rows afterEdge beforeStart
-  obtain ⟨third, held⟩ := savedFailureThroughJoinEntry (by rwa [joinAct]) joinRunning joinStep
-    joinRow unbound contexts atJoin values rows wait other
-  have p₁ := Confluence.Path.cons _ _ _ _ _ atomicEnd afterAtomic
-  have p₂ := Confluence.Path.cons _ _ _ _ _ edgeStep afterEdge
-  have p₃ := Confluence.Path.cons _ _ _ _ _ joinStep wait
-  exact ⟨resultUntouchedAppend (p₁.append p₂) p₃ (resultUntouchedAppend p₁ p₂ first second) third, held⟩
-
-#print axioms savedFailureFromAtomicToWait
-
 /-- After a return queues its releases, the exit step and cleanup leave the
 failure alone and the eventual sink row returns the saved value. -/
 theorem savedFailureAfterScope {f : Frame P} {name : String} {ends : List String} {sink : P}
@@ -1035,5 +988,95 @@ theorem savedFailureThroughJoinToTake {f : Frame P} {fs : List (Frame P)} {name 
     savedFailureReturnedAtSink root joinedReach atSink afterJoin takes releases values rows path before⟩
 
 #print axioms savedFailureThroughJoinToTake
+
+/-- Carry the saved value through atomic completion, the edge out of the
+atomic statement and entry to a whole-statement wait. The wait prefix can
+end while the parent is still blocked. -/
+theorem savedFailureFromAtomicToWait
+    {ended edgeReady edged joinReady joined last : Machine P}
+    {edgeStrand joinStrand : Strand P} {f edgeFrame joinFrame : Frame P}
+    {edgePoint joinPoint next : P} {name : String} {v : Owned}
+    {beforeEdge beforeJoin waiting : List StepSource}
+    (root : q.root = .binding f.act name)
+    (running : RunningFrame c env m s x f) (stored : m.store.get? q = some (.owned v))
+    (values : StartArgsAreValues c)
+    (rows : ∀ a, Reaches c env (Machine.start c) a → RowsStayLocalIn c env a)
+    (atomicEnd : stepAt c env m (.strand s) = some ended)
+    (atomicRow : Code.rowAt c f.point f.act = .finish (.atomicEnd edgePoint))
+    (afterAtomic : Confluence.Path (stepAt c env) ended beforeEdge edgeReady)
+    (beforeExit : OnReturnPath c env ended beforeEdge edgeReady (BeforeReturnRow s))
+    (edgeRunning : RunningFrame c env edgeReady s edgeStrand edgeFrame)
+    (edgeAct : edgeFrame.act = f.act)
+    (edgeStep : stepAt c env edgeReady (.strand s) = some edged)
+    (edgeRow : Code.rowAt c edgeFrame.point edgeFrame.act = .finish (.goto joinPoint) ∨
+      ∃ ends rel, Code.rowAt c edgeFrame.point edgeFrame.act = .finish (.scopeExit ends rel joinPoint) ∧
+        ∀ p walk, (p, walk) ∈ rel → (edgeStrand.reached p).overlaps q = false)
+    (afterEdge : Confluence.Path (stepAt c env) edged beforeJoin joinReady)
+    (beforeStart : OnReturnPath c env edged beforeJoin joinReady (BeforeReturnRow s))
+    (joinRunning : RunningFrame c env joinReady s joinStrand joinFrame)
+    (joinAct : joinFrame.act = f.act)
+    (joinStep : stepAt c env joinReady (.strand s) = some joined)
+    (joinRow : Code.rowAt c joinFrame.point joinFrame.act = .finish (.join next))
+    (unbound : joinsTakeUnboundStarts joinReady joinFrame
+      (execRow joinStrand.reach (Code.rowAt c joinFrame.point joinFrame.act) joinReady.store []) = true)
+    (contexts : ∀ i ∈ joinFrame.children, ∃ child, joinReady.strand? i = some child ∧ child.member = false)
+    (wait : Confluence.Path (stepAt c env) joined waiting last)
+    (other : ∀ src ∈ waiting, src ≠ .strand s) :
+    ResultUntouched c env m ((.strand s :: beforeEdge) ++ (.strand s :: beforeJoin) ++ .strand s :: waiting) last q ∧
+      last.store.get? q = some (.owned v) ∧
+      ∀ {T : Type} {copy : T → Bool} {ty : T} {place : Place} {done ready afterScope finish : Machine P}
+        {between cleanup : List StepSource} {ends : List String} {rel : List (Place × (Owned → List ObjId))}
+        {sink : P},
+        joinStrand.reached place = q →
+        stepAt c env last (.strand s) = some done →
+        Confluence.Path (stepAt c env) done between ready →
+        (∀ src ∈ between, src ≠ .strand s) →
+        stepAt c env ready (.strand s) = some afterScope →
+        Code.rowAt c next joinFrame.act = .finish (.scopeExit ends rel sink) →
+        (∀ p walk, (p, walk) ∈ rel → (joinStrand.reached p).overlaps q = false) →
+        TakesToReturn copy [(place, ty)] [] (Code.rowAt c sink joinFrame.act) →
+        Confluence.Path (stepAt c env) afterScope cleanup finish →
+        OnReturnPath c env afterScope cleanup finish (BeforeReturnRow s) →
+        ResultUntouched c env m
+          ((.strand s :: beforeEdge) ++ (.strand s :: beforeJoin) ++ .strand s ::
+            (waiting ++ .strand s :: (between ++ .strand s :: cleanup))) finish q ∧
+          ∀ y, finish.strand? s = some y → y.pending = [] → ∀ after, stepAt c env finish (.strand s) = some after →
+            (∃ store events, execRow y.reach (Code.rowAt c sink joinFrame.act) finish.store [] = .ok store events (.ret [v])) ∧
+            CallerReceives joinStrand joinFrame v after := by
+  obtain ⟨first, atEdge⟩ := savedFailureAfterAtomicEnd root running atomicEnd atomicRow stored values rows afterAtomic beforeExit
+  obtain ⟨second, atJoin⟩ := savedFailureAfterControlEdge (by rwa [edgeAct]) edgeRunning edgeStep
+    edgeRow atEdge values rows afterEdge beforeStart
+  obtain ⟨third, held⟩ := savedFailureThroughJoinEntry (by rwa [joinAct]) joinRunning joinStep
+    joinRow unbound contexts atJoin values rows wait other
+  have p₁ := Confluence.Path.cons _ _ _ _ _ atomicEnd afterAtomic
+  have p₂ := Confluence.Path.cons _ _ _ _ _ edgeStep afterEdge
+  have p₃ := Confluence.Path.cons _ _ _ _ _ joinStep wait
+  refine ⟨resultUntouchedAppend (p₁.append p₂) p₃ (resultUntouchedAppend p₁ p₂ first second) third, held, ?_⟩
+  intro T copy ty place done ready afterScope finish between cleanup ends rel sink reached finishJoin
+    middle middleOther scope exitRow releases takes drain before
+  have joinRoot : q.root = .binding joinFrame.act name := by rwa [joinAct]
+  obtain ⟨alone, y, found, stack, mode, same, empty, children⟩ :=
+    savedFailureQuietJoinEntry joinRoot joinRunning joinStep joinRow unbound contexts
+  have afterEntry := joinRunning.1.tail joinStep
+  have value := (place_kept joinRunning.1 joinStep alone).trans atJoin
+  have samePlace (p : Place) : y.reached p = joinStrand.reached p := by simp only [Strand.reached, same]
+  have physical : y.reached place = q := (samePlace _).trans reached
+  obtain ⟨tail, _, returned⟩ := savedFailureThroughJoinAndScope (f := { joinFrame with children := [] })
+    (by rw [physical]; exact joinRoot) afterEntry found stack empty mode children
+    (by rw [physical]; exact value) values rows wait other finishJoin middle middleOther scope exitRow
+    (fun p walk mem => by rw [samePlace, physical]; exact releases p walk mem) takes drain before
+  rw [physical] at tail
+  let readyPath := wait.append (.cons _ _ _ _ _ finishJoin (middle.append (.cons _ _ _ _ _ scope drain)))
+  have early := resultUntouchedAppend p₁ p₂ first second
+  have full := resultUntouchedAppend (p₁.append p₂) (.cons _ _ _ _ _ joinStep readyPath) early
+    ((untouchedCons joinStep readyPath).2 ⟨alone, tail⟩)
+  refine ⟨full, fun z lookup clean after step => ?_⟩
+  obtain ⟨result, caller⟩ := returned z lookup clean after step
+  refine ⟨result, fun d mem dest => ?_⟩
+  have tailSame : y.frames.tail = joinStrand.frames.tail := by rw [stack]; rfl
+  rw [← samePlace]
+  exact caller d (by rwa [tailSame]) dest
+
+#print axioms savedFailureFromAtomicToWait
 
 end Kernel.CallProof
