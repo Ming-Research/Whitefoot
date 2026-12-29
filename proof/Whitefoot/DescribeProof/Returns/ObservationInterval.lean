@@ -110,22 +110,24 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
   exact accesses x
 
 /-- A write event on the old root that meets the auxiliary location
-must come from the control after a row or from host production. -/
+must name a host destination. Saved results have typed addresses
+in the stack below the returning frame. -/
 theorem SupportWindow.control {m n : Machine P} {e : Event} {a : Access}
     (h : SupportWindow w c j b) (during : w.At m) (reach : R.Reached m)
     (live : m.ended = none) (history : R.AgreedRun m)
     (addr : RowEdit.addressTy R.tc m.store (R.rootTy w.below m.store) c = some b)
+    (fixed : ∀ x, c.root ≠ .constant x)
     (leaves : w.Leaves m n e) (kind : e.kind = .access a) (write : a.kind ≠ .read)
     (hit : a.place.overlaps (c.below [j]) = true) :
-    (∃ st k above g, m.strand? w.call.strand = some st ∧ st.frames = k :: above ++ g :: w.below ∧
-      a.place ∈ k.dests) ∨ w.HostNames m a.place := by
+    w.HostNames m a.place := by
+  have same : a.place.root = c.root := by
+    by_cases eq : a.place.root = c.root
+    · exact eq
+    have miss : a.place.overlaps (c.below [j]) = false := ov_overlaps_of_root eq
+    exact (Bool.false_ne_true (miss.symm.trans hit)).elim
   rcases leaves.source with apart | ⟨st, f, callers, store, evs, ctl, ev, found, pending, mode, stack, res, mem, made⟩ |
     ⟨st, k, above, g, d, found, stack, hd, made⟩ | ⟨q, host, made⟩
-  · have same : a.place.root = c.root := by
-      by_contra ne
-      have miss : a.place.overlaps (c.below [j]) = false := ov_overlaps_false fun eq => (ne eq).elim
-      exact Bool.false_ne_true (miss.symm.trans hit)
-    exact (apart.2.1 a kind write (.inl (by rw [same]; exact h.old))).elim
+  · exact (apart.2.1 a kind write (.inl (by rw [same]; exact h.old))).elim
   · have access : a ∈ RowEvent.accesses evs := by
       rw [kind] at made
       cases ev with
@@ -141,10 +143,41 @@ theorem SupportWindow.control {m n : Machine P} {e : Event} {a : Access}
     exact (Bool.false_ne_true (miss.symm.trans hit)).elim
   · rw [kind] at made
     cases made
-    exact .inl ⟨st, k, above, g, found, stack, hd⟩
+    have all := history.agree.2 live _ _ found
+    rw [stack] at all
+    change d.root = c.root at same
+    have nc : ∀ x, d.root ≠ .constant x := by rw [same]; exact fixed
+    have low : w.below <:+ st.frames := by rw [stack]; exact ⟨k :: above ++ [g], by simp⟩
+    have tail : (above ++ g :: w.below) <:+ st.frames := by rw [stack]; exact List.suffix_cons _ _
+    have mem := List.mem_of_find?_eq_some found
+    obtain ⟨_, root⟩ := RowHeldFit.root_typed addr
+    have full := WaitingKept.root_suffix reach mem low root
+    have typed : ∃ t, typedAt R.tc m.store (R.rootTy (above ++ g :: w.below) m.store) t d = true := by
+      cases above with
+      | nil =>
+        obtain ⟨_, _, _, t, _, _, _, pos⟩ := OpenStates.pending_of_suspended (g :: w.below)
+          st.awaited k all.2 [] k g w.below rfl d hd
+        exact ⟨t, (Bool.and_eq_true_iff.mp pos).1⟩
+      | cons f fs =>
+        obtain ⟨_, _, _, t, _, _, _, pos⟩ := OpenStates.pending_of_suspended (f :: (fs ++ g :: w.below))
+          st.awaited k all.2 [] k f (fs ++ g :: w.below) rfl d hd
+        exact ⟨t, (Bool.and_eq_true_iff.mp pos).1⟩
+    obtain ⟨_, there⟩ := typed
+    have dest := CallFill.address_of_typed nc there
+    obtain ⟨_, decl⟩ := RowHeldFit.root_typed dest
+    have both := WaitingKept.root_suffix reach mem tail decl
+    rw [same] at decl both
+    have types := (decl.trans (both.symm.trans full)).trans root.symm
+    obtain ⟨_, elem⟩ := h.elem
+    obtain ⟨q, selected, over, _⟩ := leaves.spares.changes _ kind write (by change w.Old d.root; rw [same]; exact h.old)
+    have off := h.spared (p := d) (fun _ => ⟨q, selected, over⟩)
+    have window : RowEdit.addressTy R.tc m.store (R.rootTy (above ++ g :: w.below) m.store) c = some b :=
+      (RowOperands.addressTy_congr rfl types).trans addr
+    have miss := typed_spares_support window elem h.slot off dest
+    exact (Bool.false_ne_true (miss.symm.trans hit)).elim
   · rw [kind] at made
     cases made
-    exact .inr host
+    exact host
 
 omit [Code C P] in
 /-- A result written after the returning frame has been removed. -/
