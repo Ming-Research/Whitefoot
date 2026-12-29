@@ -1,3 +1,10 @@
+import Whitefoot.ChapterSettingProof.OwnSteps
+import Whitefoot.DescribeProof.WaysKept.WindowLayout
+import Whitefoot.DescribeProof.WaysKept.WindowEnds
+import Whitefoot.DescribeProof.WaysKept.ContainerTypes
+import Whitefoot.DescribeProof.WaysKept.Bridge
+import Whitefoot.PlaceTypes
+import Whitefoot.LayoutWords
 import Whitefoot.Value
 import Whitefoot.Scalars
 import Whitefoot.Sparse
