@@ -114,7 +114,8 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
       (fun _ _ _ _ _ _ eq => nomatch eq) (fun _ _ _ _ eq => nomatch eq) given
   obtain ⟨listed, owed⟩ := continuation_given pr.accepts pr.reads into five
   obtain ⟨refs, params, result, kept, held, post⟩ :=
-    kept_with_refs (prior := m :: prior) pr covered ex ⟨[], rfl⟩ current (fun _ _ _ _ eq => nomatch eq) (fun _ _ eq => nomatch eq)
+    kept_with_refs (prior := m :: prior) pr covered ex ⟨[], rfl⟩ current
+      (fun _ _ _ _ eq => nomatch eq) (fun _ _ eq => nomatch eq)
       at_ listed owed op ran each
   refine ⟨a1, args, own, r, targs, params, result, at_, op,
     .called q before [] info st inputs args a1 targs own r into h.state
