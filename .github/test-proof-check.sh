@@ -1582,6 +1582,45 @@ expect_split 'a failed build that was not restored' "fast-proof-v3-Linux-cfg-$fa
 rm proof/whitefoot-times
 expect_split 'no module timings' '' 2 5 '[]' '[]' '[]'
 
+# Eight pairs of leaves, each pair importing its own dependency. At
+# 100 s per module, balancing by resulting load spreads the pairs across
+# machines (400 s each, 3200 total). Packing by added cost keeps each
+# pair together (300 s each, 2400 total). Every chain still costs 200 s.
+(
+    mkdir -p "$work/pairs/proof" "$work/pairs/.github"
+    cd "$work/pairs"
+    cp "$script" .github/proof-check.sh
+    cp "$sources" proof-start.pl
+    for group in A B C D E F G H; do
+        echo 'def x := 1' > "proof/$group.lean"
+        for leaf in "${group}a" "${group}b"; do
+            echo "import $group" > "proof/$leaf.lean"
+            echo "import $leaf" >> proof/Whitefoot.lean
+        done
+        printf '100000 %s.lean\n' "$group" "${group}a" "${group}b" >> times
+    done
+    parts='[0,1,2,3,4,5,6,7]'
+    spread='["+Aa +Ea","+Ab +Eb","+Ba +Fa","+Bb +Fb","+Ca +Ga","+Cb +Gb","+Da +Ha","+Db +Hb"]'
+    paired='["+Aa +Ab","+Ba +Bb","+Ca +Cb","+Da +Db","+Ea +Eb","+Fa +Fb","+Ga +Gb","+Ha +Hb"]'
+    estimates='["200.000","200.000","200.000","200.000","200.000","200.000","200.000","200.000"]'
+    cp times proof/whitefoot-times
+    expect_split 'ordinary split keeps the existing placement' '' 8 300 "$parts" "$spread" "$estimates"
+    for known in 24 12 11; do
+        head -n "$known" times > proof/whitefoot-times
+        want=$paired
+        if [ "$known" -lt 12 ]; then want=$spread; fi
+        for seed in 1 2; do
+            rm -f split output
+            PERL_HASH_SEED=$seed KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' \
+                bash -e "$work/proof-divide.sh" > log 2>&1 || fail "formal division failed: $(cat log)"
+            got=$(sed -n '/<<END_OF_KEYS$/{n;p;}' split)
+            [ "$got" = "$parts
+$want
+$estimates" ] || fail "formal split with $known timings and seed $seed: $got"
+        done
+    done
+)
+
 # The workflow's own step: a waiting work's check before its turn, which the
 # engine names by the kind of the run, is not divided, and the next lot's early
 # run, a check and a run with no kind are, whatever the commit's subject says. A
