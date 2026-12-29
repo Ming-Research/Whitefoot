@@ -1723,6 +1723,7 @@ import Whitefoot.DescribeProof.Headers.Increment
 import Whitefoot.DescribeProof.Headers.Placing
 import Whitefoot.DescribeProof.Headers.Present
 import Whitefoot.DescribeProof.Headers.Records
+import Whitefoot.DescribeProof.Headers.Stretch
 import Whitefoot.DescribeProof.Headers.Stays
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
