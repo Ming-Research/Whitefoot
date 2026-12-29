@@ -106,7 +106,7 @@ theorem produced_row (laws : StateLaws σ) (counts : CountsFit σ) (wf : WF st)
   refine ⟨node, ?_⟩
   intro u from_ _ h t content type
   obtain ⟨v, held, covered, keeps⟩ := FormsProof.fromAct_keeps from_
-  obtain rfl := Option.some.inj (type.symm.trans node)
+  rw [Option.some.inj (type.symm.trans node)]
   simp only [Act.formedIn, Bool.and_eq_true] at ready
   obtain ⟨m, ys, found⟩ := applyRow_found laws before.wellFormed ready.1.1 r xs ty
   change contentIn (evalAll σ u ((st.applyAll acts).applyRow x r xs ty))
