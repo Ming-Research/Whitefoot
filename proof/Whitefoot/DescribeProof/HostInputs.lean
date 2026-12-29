@@ -348,12 +348,11 @@ private theorem read_zipped {α : Type} {g : String × Tree → Option α} {read
           unfold referenceInputs at rest ⊢
           rw [List.filterMap_cons, got]
           change (x :: ps.filterMap read).filter (·.targets.isSome) = (h :: hs).filter (·.targets.isSome)
+          rw [List.filter_cons, List.filter_cons, rest, modes.1]
           by_cases ref : h.targets.isSome = true
           · have same := Option.some.inj (got.symm.trans (each 0 n a p h rfl rfl found rfl ref))
-            subst x
-            simp only [List.filter_cons_of_pos ref, rest]
-          · have no : x.targets.isSome ≠ true := fun eq => ref (modes.1.symm.trans eq)
-            simp only [List.filter_cons_of_neg no, List.filter_cons_of_neg ref, rest]
+            rw [same]
+          · simp only [ref, ↓reduceIte]
 
 /-- Only a reference needs to be read from its atom walk. Matching
 parameter modes ensure the symbolic reads skip no position. -/
@@ -389,9 +388,9 @@ theorem target_operands (agree : DeclarationAgrees R src t sig ty written d)
   have size := congrArg List.length (passed_modes pass).1
   simp only [List.length_map, argument_count walk] at size
   have full := congrArg List.length order
-  rw [List.map_fst_zip (by rw [List.length_map]; exact size.symm), List.length_map, List.length_map] at full
+  rw [List.map_fst_zip (by rw [List.length_map]; exact Nat.le_of_eq size.symm), List.length_map, List.length_map] at full
   refine read_zipped (by rw [List.length_map]; exact size.symm) (argument_count walk) built
-    (full.trans (size.trans (argument_count walk).symm)) modes ?_
+    (full.trans (size.symm.trans (argument_count walk).symm)) modes ?_
   intro i n a p h name tree found held ref
   obtain ⟨_, _, val⟩ := Option.bind_eq_some_iff.1 found
   obtain ⟨⟨as, y⟩, evaluated, eq⟩ := Option.bind_eq_some_iff.1 val
