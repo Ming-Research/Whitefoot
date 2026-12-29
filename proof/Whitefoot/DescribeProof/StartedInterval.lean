@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ObjectsMade
 import Whitefoot.DescribeProof.ReturnEntry
 import Whitefoot.DescribeProof.SuppliedInterval
 
@@ -127,5 +128,43 @@ theorem start_successor {C P : Type} [Code C P] {c : C}
     have now := start_valid raw (afterRow_record record _ _ _) mem refers
     rw [Machine.afterRow_counts] at now
     exact now
+
+/-- The start that added the child bound the arguments of its returning
+activation. The ordering and the two lookups refer to the same transition. -/
+theorem started_entry {m made next n atEnd : Machine SourcePt}
+    {prior earlier later : List (Machine SourcePt)} {s t : StrandId}
+    {g k : Frame SourcePt} {st y under : Strand SourcePt} {callers : List (Frame SourcePt)}
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {args : List (String × Held)}
+    {dest : Option Place} {walk : Option (Owned → List ObjId)} {rs : List Owned}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : RanRow (R.started src start received) made s st g callers store events
+      (.start entry args dest resume walk))
+    (sub : (next :: made :: earlier) <:+ (n :: later))
+    (changed : next.strand? s ≠ made.strand? s)
+    (absent : made.strand? t = none) (born : next.strand? t = some y)
+    (ret : FrameReturns R src prior t under n later k rs atEnd) (alone : under.frames = [k]) :
+    ∃ f, Ready next t f ∧ f.point = entry ∧ k.act = f.act ∧ ¬ FrameStep.Allocated made f.act ∧
+      Bound next store f.act args := by
+  have here := soFar_before so ret.before
+  have first := execution_suffix _ next _ here.execution sub
+  obtain ⟨⟨_, step⟩, older⟩ := execution_tail first
+  have live : next.ended = none := by
+    cases ObjectsMade.reaches_between later n here.execution sub with
+    | refl => exact ret.ready.1
+    | step _ _ _ _ step _ => exact running_of_stepAt step
+  have reach := newest_reached older
+  have own := FrameLevels.own_step reach row.ready step live changed
+  obtain ⟨child, f, ready, point, act, fresh, stored, valid⟩ := start_successor reach own row absent born live
+  have same := child_activation h free covered here child ret.ready ret.running alone
+  have runs := h.runsAt free reach
+  have enters : Entering (.start entry args dest resume walk) entry args := .inr ⟨_, _, _, rfl⟩
+  have before := (List.suffix_cons made earlier).trans (sub.trans ret.before)
+  have names := row_distinct runs covered (so.before _ before) row enters
+    (enters_source h free reach row enters)
+  have new : f.act ∉ made.store.acts := fun a =>
+    fresh ((FrameStep.inv_reaches reach (FrameStep.inv_start _)).acts _ a)
+  exact ⟨f, ready, point, same.trans act.symm, fresh, row_bound runs row names new stored valid⟩
 
 end Kernel.DescribeProof.EntryRows
