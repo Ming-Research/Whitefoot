@@ -100,6 +100,13 @@ theorem UsesTyped.add (h : UsesTyped s v m us) (typed : MeasuresTyped σ s v)
         exact (h u (sub hu)).2 b y hb hy len
   · exact typed
 
+/-- Only mapped selections that reuse a version need a base. -/
+def ForSelections (m : ReadMap) (us : List ReadUse) (P : String → Prop) : Prop :=
+  ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → m.length u.root = none → P u.root
+
+def ClauseSelections (s : State σ) (xs : List String) (us : List ReadUse) (P : String → Prop) : Prop :=
+  ForSelections (s.valuesFor xs (fun _ => none) (some us)).2 us P
+
 /-- A point's batch keeps earlier demands and types each use of the map,
 including already named versions selected by a new relation. -/
 theorem point_measures {ev : String → Option String} {xs : List String}
@@ -107,7 +114,7 @@ theorem point_measures {ev : String → Option String} {xs : List String}
     (cov : CoversUnder σ s a w) (held : HeldAt σ s a xs) (sources : ReadSources σ s w a us)
     (pair : s.valuesFor xs ev (some us) = (t,m))
     (own : ∀ x h, (m.batch σ (pointFrame σ s w a)).lookup x = some h → w.own x = h)
-    (bases : SingleBases s w) (typed : MeasuresTyped σ s v) (keep : KeepsInputs s v w) :
+    (bases : ForSelections m us (SelectedBases s w)) (typed : MeasuresTyped σ s v) (keep : KeepsInputs s v w) :
     MeasuresTyped σ t w ∧ UsesTyped t w m us := by
   have inv := valuesFor_inv laws wf xs ev (some us)
   rw [pair] at inv
@@ -137,7 +144,7 @@ theorem point_measures {ev : String → Option String} {xs : List String}
         rw [none] at present
         cases present
     · intro b y sel hy len
-      obtain ⟨_, _, h, good⟩ := selected u hu b y sel hy len (bases.selected _)
+      obtain ⟨_, _, h, good⟩ := selected u hu b y sel hy len (bases u hu b y sel hy len)
       exact typedName_of_held wt h good
 
 theorem UsesTyped.clauses (h : UsesTyped s v m us) (laws : StateLaws σ)
@@ -179,7 +186,7 @@ theorem entry_measures {sig : EntrySig σ} (laws : StateLaws σ) (entry : EntryA
     cases hp
   obtain ⟨typed, uses⟩ := point_measures laws (wellFormed_iff.mp wf) ev roots held
     (entryRoots_sources laws entry _ roots) (t := pair.1) (m := pair.2) rfl own
-    (entry_single_bases entry roots) initial keep
+    (fun _ _ _ _ _ _ _ => (entry_single_bases entry roots).selected _) initial keep
   have formed : ∀ c ∈ entryClauses σ sig, ∃ ctx k, MapSource σ.toRelSetting ctx k c := by
     intro c hc
     obtain ⟨ctx, h⟩ := (entryClauses_hold entry c hc).1
@@ -193,15 +200,16 @@ theorem entry_measures {sig : EntrySig σ} (laws : StateLaws σ) (entry : EntryA
     (fun c hc => formed c (List.mem_append_right _ hc)) (fun c hc => sub c (List.mem_append_right _ hc))
     _ req).2⟩
 
-theorem singleBases_kept (bases : SingleBases s v) (keep : KeepsInputs s v w) : SingleBases s w := by
-  intro r d ver ty formal single root type x hx
+theorem selectedBases_kept {x : String} (bases : SelectedBases s v x) (keep : KeepsInputs s v w) :
+    SelectedBases s w x := by
+  intro r d ver ty chosen formal single root type x hx
   obtain ⟨n, hn, _⟩ := node?_of_tyOf type
   obtain ⟨mem, name⟩ := Growing.node_of_node? hn
   have h := keep n mem
   rw [name] at h
   unfold contentValue at hx
   rw [← h] at hx
-  exact bases r d ver ty formal single root type x hx
+  exact bases r d ver ty chosen formal single root type x hx
 
 theorem invariant_measures {out : SValuation → Prop}
     {derive : State σ → Obligation → Bool} {inv : LocalInvariant} {site : String}
@@ -210,7 +218,7 @@ theorem invariant_measures {out : SValuation → Prop}
     (available : ReadsAvailable σ s a [.rel inv.rel] out)
     (held : ReadsHeld σ s a (s.readsFor [.rel inv.rel])) (fold : StoresFold a)
     (input : out v) (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v)
-    (bases : SingleBases s v) :
+    (bases : ClauseSelections s (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses (SelectedBases s v)) :
     ∃ w, FromInput s a out w ∧ KeepsInputs s v w ∧
       CoversUnder σ (s.localInvariant derive inv site) a w ∧
       MeasuresTyped σ (s.localInvariant derive inv site) w := by
@@ -223,7 +231,7 @@ theorem invariant_measures {out : SValuation → Prop}
     obtain ⟨before, names, sources, own⟩ := batch accepted
     have ev : EntryVers s (fun _ => none) := fun _ _ eq => by cases eq
     obtain ⟨base, uses⟩ := point_measures laws (wellFormed_iff.mp wf) ev before names sources
-      (t := pair.1) (m := pair.2) rfl own (singleBases_kept bases keep) typed keep
+      (t := pair.1) (m := pair.2) rfl own (fun u hu b y sel hy len => selectedBases_kept (bases u hu b y sel hy len) keep) typed keep
     obtain ⟨ctx, k, formed⟩ := available.1 cl List.mem_cons_self
     rw [State.localInvariant, ite_eq_left accepted]
     exact uses.add base site cl .invariant none (shaped_of_formed laws formed) (fun _ h => h)
