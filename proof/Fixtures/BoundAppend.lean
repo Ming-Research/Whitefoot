@@ -59,9 +59,20 @@ private def wholeWrite : CallEffect := ⟨0, ⟨true, loc "w"⟩, some []⟩
 #guard (joinBoundary.substRow through.args).contains wholeWrite
 #guard !chosenBy call m frame "main" 0 through joinBoundary inside wholeWrite
 
-theorem nested_support : Selection call m frame "main" 0 inside wholeWrite := by
-  refine ⟨fun h => nomatch h, fun _ => .inr ?_, fun h => nomatch h⟩
-  exact ⟨.one (pl "w"), .inl ⟨rfl, rfl⟩, pl "w", List.mem_cons_self, rfl⟩
+theorem no_prefix (n : Nat) (z : Sel)
+    (at_ : call.selectedAt m frame "main" 0 (wholeWrite.access.path.upTo n) = some z) :
+    z.storage ≠ inside.place := by
+  have same : wholeWrite.access.path.upTo n = loc "w" := by
+    cases n <;> rfl
+  rw [same] at at_
+  have eq : some (Sel.one (pl "w")) = some z := at_
+  cases eq
+  decide +kernel
+
+theorem prefix_insufficient : ¬ Selection call m frame "main" 0 inside wholeWrite := by
+  intro h
+  obtain ⟨n, z, _, at_, eq⟩ := h.support rfl
+  exact no_prefix n z at_ eq
 
 private def base (a : ComparedPart) : Place := ⟨a.place.root, []⟩
 
