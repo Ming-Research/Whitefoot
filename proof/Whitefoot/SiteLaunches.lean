@@ -26,13 +26,10 @@ those bindings and the launching activation's of the same names exchanged
 (`swapOwner`). An exchange is its own inverse, so places apart in the store read
 so are apart in the machine.
 
-Of the three conditions `launchesSeparate` takes, the judges of a source's
-sites meet two for every source: that they separate as OWN-7's judgment does, or
-where the two accesses are never both made (`siteCode_separatesAsOwn7`), and the
-one about the parts of a window that a call moves (`siteCode_widenedApart`),
-since the places below two parameters that this reading answers apart
-(`rowSeparates`) name no such part. Of the third, `LaunchFactsHold`, what is
-left is that the derivation's answers are true, that two accesses answered never
+The judges separate as OWN-7 requires or exclude simultaneous accesses
+(`siteCode_separatesAsOwn7`). For parameters the enclosing row must cover
+both the original paths and their call-time widenings. The remaining
+conditions are that the derivation's answers are true, that two accesses answered never
 both made are not both made and that two offsets that are one value have one
 number (`SiteAnswersHold`), that the places the row keeps apart are apart
 (`SiteParametersApart`) and that the references are well formed
@@ -318,9 +315,9 @@ so. -/
 theorem siteAnswers_apart {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace)
     (a b : RPlace String) : siteAnswers R ask p q (.apart a b) = rowSeparates src p q := rfl
 
-theorem rowSeparates_kept {src : Source} {p q : SitePlace} (h : rowSeparates src p q = true) :
-    (p.current = none ∧ p.place.steps.all isKept = true) ∧ q.current = none ∧ q.place.steps.all isKept = true := by
-  unfold rowSeparates at h
+theorem rowCoversApart_paths {src : Source} {p q : SitePlace} (h : rowCoversApart src p q = true) :
+    (p.current = none ∧ p.place.steps.all comparableStep = true) ∧ q.current = none ∧ q.place.steps.all comparableStep = true := by
+  unfold rowCoversApart at h
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
   exact ⟨⟨h.1.1.1.1, h.1.1.2⟩, h.1.1.1.2, h.1.2⟩
 
@@ -344,21 +341,9 @@ theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.current = none ∧ p.pla
   rw [h.1]
   exact congrArg (fun ss => Loc.path { p.place with steps := ss }) (kept_duringCall _ h.2)
 
-theorem siteCode_widenedApart (c : Started SiteCode) (env : Env) :
-    WidenedApartHolds c env c.code.judges (siteReading c env) := by
-  intro m₀ f _ p q ask l l' v v' compared
-  obtain ⟨_, _, pair, _, _⟩ := compared
-  have el : p.loc = l := Option.some.inj pair.firstLoc
-  have el' : q.loc = l' := Option.some.inj pair.secondLoc
-  subst el el'
-  intro _ _ answered changed
-  have says : rowSeparates c.code.base.source p q = true := answered.answer
-  obtain ⟨hp, hq⟩ := rowSeparates_kept says
-  refine absurd ?_ changed
-  show comparedPaths (p.loc.mapSyms (siteSide (c.code.same p q) false)).duringCall
-      (q.loc.mapSyms (siteSide (c.code.same p q) true)).duringCall =
-    comparedPaths (p.loc.mapSyms (siteSide (c.code.same p q) false)) (q.loc.mapSyms (siteSide (c.code.same p q) true))
-  rw [Loc.duringCall_mapSyms, Loc.duringCall_mapSyms, SitePlace.loc_duringCall hp, SitePlace.loc_duringCall hq]
+theorem SitePlace.widened_loc {p : SitePlace} (h : p.current = none) :
+    p.widened.loc = p.loc.duringCall := by
+  simp only [SitePlace.widened, SitePlace.loc, h, Loc.duringCall]
 
 /-- Each answer the derivation gives about two places of two members of a
 launched site is true of the values the two members read, two of their offsets
@@ -401,12 +386,27 @@ def SiteParametersApartAt (c : Started SiteCode) (env : Env) (m₀ : Machine Sou
     (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
       rowSeparates c.code.base.source p q = true →
       (siteReading c env).Stands m₀ f v l.duringCall → (siteReading c env).Stands m₀ f v' l'.duringCall →
-      let ps := comparedPaths (l.mapSyms (siteSide (c.code.same p q) false))
-        (l'.mapSyms (siteSide (c.code.same p q) true))
+      ∀ wide : Bool,
+      let a := if wide then l.duringCall else l
+      let b := if wide then l'.duringCall else l'
+      let ps := comparedPaths (a.mapSyms (siteSide (c.code.same p q) false))
+        (b.mapSyms (siteSide (c.code.same p q) true))
       (siteReading c env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
 
 def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → SiteParametersApartAt c env m₀ f
+
+theorem siteCode_widenedApartAt {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt}
+    (parameters : SiteParametersApartAt c env m₀ f) :
+    WidenedApartHoldsAt c.code.judges (siteReading c env) m₀ f := by
+  intro p q ask l l' v v' compared a b answered _ stands stands'
+  unfold a b
+  rw [Loc.duringCall_mapSyms, Loc.duringCall_mapSyms]
+  exact parameters p q ask l l' v v' compared answered.answer stands stands' true
+
+theorem siteCode_widenedApart {c : Started SiteCode} {env : Env} (parameters : SiteParametersApart c env) :
+    WidenedApartHolds c env c.code.judges (siteReading c env) :=
+  fun m f launch => siteCode_widenedApartAt (parameters m f launch)
 
 /-- The references a launching frame names are well formed (#814). -/
 def SiteReferencesHold (c : Started SiteCode) (env : Env) : Prop :=
@@ -423,7 +423,7 @@ theorem siteCode_launchFactsAt {c : Started SiteCode} {env : Env} {m₀ : Machin
     fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).2.2, ?_,
     references⟩
   intro p q ask l l' v v' compared _ _ answered stands stands'
-  exact parameters p q ask l l' v v' compared answered.answer stands stands'
+  exact parameters p q ask l l' v v' compared answered.answer stands stands' false
 
 theorem siteCode_launchFacts {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
@@ -439,7 +439,7 @@ theorem siteCode_launchesSeparate {c : Started SiteCode} {env : Env} (answers : 
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
     LaunchesSeparate c env c.code.judges c.code.launchView (launchDenotes (siteReading c env)) :=
   launchesSeparate (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
-    (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env)
+    (siteCode_launchFacts answers parameters references) (siteCode_widenedApart parameters)
 
 /-- No place a member of a source's site writes overlaps a word another's place
 is found through, for a site of any form, where also no view writes such a word
@@ -449,7 +449,7 @@ theorem siteCode_launchWordsApart {c : Started SiteCode} {env : Env} (answers : 
     (spared : WritesSpareWords c env (siteReading c env)) :
     LaunchWordsApart c env c.code.judges c.code.launchView (launchDenotes (siteReading c env)) :=
   launchWordsApart (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
-    (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env) spared
+    (siteCode_launchFacts answers parameters references) (siteCode_widenedApart parameters) spared
 
 /-! ## The element a place names -/
 

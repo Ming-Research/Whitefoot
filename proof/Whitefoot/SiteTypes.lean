@@ -36,6 +36,25 @@ private def modules : Modules.Params where
 
 private def typing : L3Params := { opNames := [] }
 
+/-- A bundle by itself has no std module graph. Recover qualified host
+names from the host declarations in the same inventory as the cells.
+Keep the outer array constructor for element and offset judgments. -/
+private def linkedType (inv : Inventory) (src : Source) (w : Modules.TyW) : Option Ty := do
+  let host : Modules.Path → Option Ty := fun q => do
+    let path ← match q.root with
+      | .std => some ("std" :: q.comps)
+      | .here => some (src.expand q.comps)
+      | _ => none
+    let name := "::".intercalate path
+    guard (src.linked.isEmpty == false && (inv.find? (.host name)).isSome)
+    return .named (.host name) [] [] []
+  match w with
+  | [.name q 0] => host q
+  | [.name a 2, .name q 0, .const ⟨.num n, none⟩] =>
+    guard (a.single? == some "Array")
+    return arrayTy (← host q) n
+  | _ => none
+
 def read (src : Source) : SiteTypes :=
   if src.structs.isEmpty && src.enums.isEmpty && src.linked.isEmpty then
     { inv := Inventory.of [], table := some [], signatures := [] }
@@ -58,7 +77,12 @@ def read (src : Source) : SiteTypes :=
       | .decl d =>
         if d.kind != .func then none else
           let sc := NameScope.of modules typing p bundleModule file d
-          let mode := fun (x : Modules.Param) => (x.name, paramMT sc x)
+          let mode := fun (x : Modules.Param) =>
+            let t := paramMT sc x
+            let resolved := if t.reads then t else
+              ((linkedType inv src x.ty).map fun u =>
+                if x.kind == "&" then MT.ref (RefKind.ofReferent u) else .owned u).getD t
+            (x.name, resolved)
           let sig : SiteSignature :=
             { params := d.header.params.map mode, results := d.header.results.map mode, supplied := !d.body }
           some (d.name, sig)

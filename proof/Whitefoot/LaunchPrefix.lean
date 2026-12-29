@@ -62,7 +62,18 @@ theorem parameters (launch : LaunchingAt c env (ms n) f)
   have er : some q.loc = some l' := pair.secondLoc
   cases el
   cases er
-  exact joined (rows j le s t g fn i b active site found) left right says (shared first second nums)
+  have row := rows j le s t g fn i b active site found
+  unfold rowSeparates at says
+  obtain ⟨original, widened⟩ := Bool.and_eq_true_iff.mp says
+  intro wide
+  cases wide with
+  | false => exact joined row left right original (shared first second nums)
+  | true =>
+    obtain ⟨hp, hq⟩ := rowCoversApart_paths original
+    have both := joined (v := v) (w := w) (p := p.widened) (q := q.widened) (same := c.code.same p q)
+      row left right widened (shared first second nums)
+    rw [SitePlace.widened_loc hp.1, SitePlace.widened_loc hq.1] at both
+    exact both
 
 /-- Pull the boundary back along an actual prefix. A join does not erase a
 taken member record. -/
@@ -80,12 +91,17 @@ structure Inputs (c : Started SiteCode) (env : Env) (prog : Prog T K) (r : Reali
   run : RunTo c env ms n
   rows : ∀ j ≤ n, NoneTaken (ms j) → KeptRowApartAt c env prog r (ms j)
 
+theorem Inputs.parametersAt (inputs : Inputs c env prog r ms n f)
+    (order : NoneTaken (ms n)) (launch : LaunchingAt c env (ms n) f) :
+    SiteParametersApartAt c env (ms n) f :=
+  parameters launch inputs.reading fun j le => by
+    have before := earlier (inputs.run.started le) (inputs.run.reaches le (Nat.le_refl n)) order
+    exact (inputs.rows j le before).all before
+
 theorem facts (order : NoneTaken (ms n)) (launch : LaunchingAt c env (ms n) f) (inputs : Inputs c env prog r ms n f) :
     LaunchFactsHoldAt c.code.judges (siteReading c env) (ms n) f :=
   siteCode_launchFactsAt (answers launch inputs.laws inputs.reading)
-    (parameters launch inputs.reading fun j le => by
-      have before := earlier (inputs.run.started le) (inputs.run.reaches le (Nat.le_refl n)) order
-      exact (inputs.rows j le before).all before)
+    (inputs.parametersAt order launch)
     (references launch inputs.frames inputs.reading.owners)
 
 /-- Even with no next step, the site still needs the reference invariant. -/

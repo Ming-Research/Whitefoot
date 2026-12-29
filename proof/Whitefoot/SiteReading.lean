@@ -151,18 +151,30 @@ a field's names none here. -/
 def EffectEntry.covers (src : Source) (e : EffectEntry) (x : String) (steps : List (StepR String)) : Bool :=
   e.param == x && (e.fieldPath? src).any fun above => above.isPrefixOf steps
 
+/-- A descendant of an enclosing field may depend on the window
+header. Such a step needs a second coverage check during the call. -/
+def comparableStep : StepR String → Bool
+  | .measure _ | .part .. => true
+  | s => isKept s
+
+def SitePlace.widened (p : SitePlace) : SitePlace :=
+  { p with place := p.place.duringCall }
+
 /-- Whether the function two places are of keeps them apart by its effect row:
 they are below two of its reference parameters, and the row names a path at or
 above each, one of them by a write. Every caller has then proved the two paths
 disjoint [OWN-7, EFF-5]. A current target names no such path. -/
-def rowSeparates (src : Source) (p q : SitePlace) : Bool :=
-  p.current.isNone && q.current.isNone && p.place.steps.all isKept && q.place.steps.all isKept &&
+def rowCoversApart (src : Source) (p q : SitePlace) : Bool :=
+  p.current.isNone && q.current.isNone && p.place.steps.all comparableStep && q.place.steps.all comparableStep &&
     match p.place.root, q.place.root, src.fnDecl? p.fn with
     | .refParam x, .refParam y, some d =>
       let names := fun (written : Bool) (z : String) (r : SitePlace) =>
         (rowEntries d).any fun e => (e.writes || !written) && e.covers src z r.place.steps
       p.fn == q.fn && x != y && ((names true x p && names false y q) || (names false x p && names true y q))
     | _, _, _ => false
+
+def rowSeparates (src : Source) (p q : SitePlace) : Bool :=
+  rowCoversApart src p q && rowCoversApart src p.widened q.widened
 
 /-- Whether a step selects a run of elements. -/
 def selectsRun : StepR String → Bool
