@@ -1,5 +1,5 @@
 import Fixtures.MemberProbe
-import Whitefoot.ConcurrencyProof.CellLaws
+import Whitefoot.ConcurrencyProof.SourceDomains
 
 /-! # One binding address at two different cell types
 
@@ -33,24 +33,38 @@ def code : Started SiteCode :=
 def input (n : Int) : Env :=
   { inputs := { hostOutcome := fun _ _ => .owned (.int 64 false n) } }
 
+/-- The operation and the initial value checked by the probe come from the
+very row to which the source theorem applies. -/
+def checked {r : StrandReach} {pt : SourcePt} {act : ActId} {s t : Store}
+    {evs : List RowEvent} {ms : List (SourcePt × List (String × Held))}
+    {cell : Cell} {next : SourcePt}
+    (row : execRow r (Code.rowAt code pt act) s [] = .ok t evs (.overlap ms [cell] next)) :
+    {x : CellPart // x.In [cell] ∧ x.family.Lawful (Varied.sourceDomain x) ∧
+      Segments.Legal (Varied.sourceDomain x) x.family x.family.initialCopy} :=
+  let one := (SourceDomains.declarations (c := code) row).1
+  let part : (cell.part 0).In [cell] := Cell.part_in (i := 0) rfl (one cell (by simp))
+  let law := SourceDomains.lawful (c := code) row part
+  ⟨cell.part 0, part, law, Segments.legal_initial law⟩
+
 def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Nat)
   | 0, _ => .error "no launch within the fixture"
   | fuel + 1, m => do
     let some st := m.strand? [] | throw "no root strand"
     let some f := st.frames.head? | throw "no frame"
     let some post := stepBy code env.inOrder m [] | throw s!"no step in {f.point.fn} at {f.point.pos}"
-    match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+    match ran : execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
     | .ok store _ (.overlap ms [cell] _) =>
       let some site := code.code.siteAt f.point | throw "missing source site"
       let [decl] := site.cells code.code.base.params source | throw "expected one declared cell"
       let .op _ (.int bits false) := decl.how | throw "expected unsigned accumulation"
       let zero := some (Held.owned (.int bits false 0))
-      let .op e _ := cell.family | throw "expected an operation"
+      let x := (checked (pt := f.point) (act := f.act) ran).val
+      let .op e _ := x.family | throw "expected an operation"
       unless decide (Varied.cellTypeOf e = CellTy.int bits false) do
         throw "the domain of the launch differs from the declaration"
       unless ms.length == 2 && post.members.length == 2 && post.members.all (fun p => !p.2.taken) &&
           f.act == ([], 1) && cell.cell == Place.binding f.act (binderName "s" [0]) &&
-          store.get? cell.cell == zero && cell.family.initialCopy == zero do
+          store.get? cell.cell == zero && x.family.initialCopy == zero do
         throw s!"wrong launch in {f.point.fn} at {reprStr f.act}"
       return (cell.cell, bits)
     | _ => launch env fuel post
