@@ -1,4 +1,5 @@
 import Fixtures.MemberCopies
+import Whitefoot.StatementCover
 
 /-! # A call that accumulates an outer cell beside another call [PAR-1, PAR-4]
 
@@ -70,7 +71,7 @@ def expected : List (List Inherited) :=
   | .error e => throw <| IO.userError e
   | .ok found => unless found == expected do throw <| IO.userError (reprStr found)
 
-/-- The control: a call beside a mark of the same outer cell makes none. -/
+-- The control writes an array element beside a mark of the outer cell.
 #eval show IO Unit from do
   match observed mixed with
   | .error e => throw <| IO.userError e
