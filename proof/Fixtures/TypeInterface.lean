@@ -740,7 +740,7 @@ private def requestsSign (p : Program) : Bool :=
   let ds := ops.direct fixtureParams l3Fixture p (root (.decl dataMod "sign_of"))
   !ds.isEmpty && ds.all fun d =>
     d.scope.m == dataMod && d.scope.f == dataIface && d.scope.d.name == "Sign" &&
-    d.args.isEmpty && d.request == (⟨dataIface, 50, 139⟩ : Site) &&
+    d.args.isEmpty && d.request == (⟨dataIface, 57, 139⟩ : Site) &&
     (namedEntries d.scope.p).length == (namedEntries p).length
 
 #guard requestsSign pendingSign

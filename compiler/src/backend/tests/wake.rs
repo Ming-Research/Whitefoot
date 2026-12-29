@@ -533,17 +533,16 @@ fn an_and_or_an_or_of_two_atoms_is_one_postfix_program() {
 #[test]
 fn a_first_group_parks_and_asks_again_as_an_acquire_does() {
     let llvm = compile(
-        br#"struct Alpha {
-  n: u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let a0 = Alpha(n: 0_u64);
-  let a1 = Alpha(n: 1_u64);
-  let first = shared_new::<Alpha>(value: a0);
-  let second = shared_new::<Alpha>(value: a1);
+        br#"fn main() -> status: std::process::ExitStatus pure waits {
+  let first_source = std::time::cancel_source();
+  let first_watch = std::time::cancel_watch(source: &first_source);
+  let first = std::time::cancel_state(watch: &first_watch);
+  let second_source = std::time::cancel_source();
+  let second_watch = std::time::cancel_watch(source: &second_source);
+  let second = std::time::cancel_state(watch: &second_watch);
+  let seen = False();
   atomic p = &first, q = &second {
-    set p^.n = q^.n;
+    set seen = band(p^.fired, q^.fired);
   }
   return std::process::exit_status(code: 0_u8);
 }
@@ -602,38 +601,29 @@ fn group_record_flags(llvm: &str) -> Vec<(String, String)> {
     flags
 }
 
-fn two_alpha_group(block: &str) -> String {
-    format!(
-        r#"struct Alpha {{
-  n: u64;
-}}
-
-fn main() -> status: std::process::ExitStatus pure waits {{
-  let a0 = Alpha(n: 0_u64);
-  let a1 = Alpha(n: 1_u64);
-  let first = shared_new::<Alpha>(value: a0);
-  let second = shared_new::<Alpha>(value: a1);
-  let seen = 0_u64;
-  atomic p = &first, q = &second {{
-    {block}
-  }}
-  return std::process::exit_status(code: 0_u8);
-}}
-"#
-    )
-}
-
+/// The targets of a group are cancellation states, which no statement that
+/// names several writes [SHARE-2], so the record's third field is 0 for each
+/// target and the group's release starts no sweep.
 #[test]
 fn a_group_record_carries_each_target_s_write_flag() {
     let flag = |index: &str, value: &str| (index.to_owned(), value.to_owned());
-    // Reading both: the record's third field is 0 for each target, so the
-    // group's release starts no sweep.
-    let llvm = compile(two_alpha_group("set seen = p^.n +wrap q^.n;").as_bytes());
+    let llvm = compile(
+        br#"fn main() -> status: std::process::ExitStatus pure waits {
+  let first_source = std::time::cancel_source();
+  let first_watch = std::time::cancel_watch(source: &first_source);
+  let first = std::time::cancel_state(watch: &first_watch);
+  let second_source = std::time::cancel_source();
+  let second_watch = std::time::cancel_watch(source: &second_source);
+  let second = std::time::cancel_state(watch: &second_watch);
+  let seen = False();
+  atomic p = &first, q = &second {
+    set seen = band(p^.fired, q^.fired);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+    );
     assert_eq!(group_record_flags(&llvm), [flag("0", "0"), flag("1", "0")], "{llvm}");
-    // Writing p: two handles of one type may name one object, so a write
-    // through p may write q's object and both are released as written.
-    let llvm = compile(two_alpha_group("set p^.n = q^.n;").as_bytes());
-    assert_eq!(group_record_flags(&llvm), [flag("0", "1"), flag("1", "1")], "{llvm}");
 }
 
 #[test]

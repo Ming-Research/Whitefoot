@@ -464,8 +464,8 @@ private theorem Progress.inOrder (h : Progress a m) (y : StrandId) (site i : Nat
     exact (h.store _).member _
 
 private theorem Progress.reduce (h : Progress a m) {reach : StrandReach} {acts : List ActId}
-    {i : Nat} {cl : Cell} (ok : reduceCell m s reach acts i cl = .ok n) : Progress a n := by
-  let reads := acts.map fun act => EvKind.access { kind := .read, place := copyPlace act i }
+    {cl : CellPart} (ok : reduceCell m s reach acts cl = .ok n) : Progress a n := by
+  let reads := acts.map fun act => EvKind.access { kind := .read, place := cl.copy act }
   have quiet : ∀ k ∈ reads, Quiet k := by
     intro k hk
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
@@ -490,15 +490,12 @@ private theorem Progress.reduce (h : Progress a m) {reach : StrandReach} {acts :
 
 private theorem Progress.reduceAll (h : Progress a m) {reach : StrandReach} {acts : List ActId}
     {i : Nat} {cells : List Cell} (ok : reduceCells m s reach acts i cells = .ok n) :
-    Progress a n := by
-  induction cells generalizing m i with
-  | nil => cases ok; exact h
-  | cons cl cs ih =>
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact ih (h.reduce first) ok
-    · cases ok
+    Progress a n :=
+  reduceCells_keeps (R := Progress a) ok
+    (fun ks reads => h.emit s ks fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      trivial)
+    (fun _ _ _ _ g first => g.reduce first)
 
 private theorem Progress.results (h : Progress a m) {reach : StrandReach} {ids : List StrandId}
     (ok : joinResults m s reach ids = .ok n) : Progress a n := by
@@ -621,7 +618,8 @@ private theorem Progress.path (h : Progress a m) (path : Reaches c env m n) :
   | step _ _ _ _ first _ ih => exact ih (h.source first)
 
 private theorem initial (c : C) : Progress (Machine.start c) (Machine.start c) :=
-  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Queued], by simp [Machine.start]⟩
+  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Machine.startAt, Queued],
+    fun _ he o r k => absurd k (Machine.start_event_keeps he o r)⟩
 
 /-! ## Earlier accesses keep their classification -/
 
@@ -725,6 +723,7 @@ through. -/
 theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
     StepsFaithful c env J V den u where
   covered := covered path h.covered
+  positions := h.positions
   sites := ⟨fun n x f fs t evs entries cells pt hp =>
       h.sites.1 n x f fs t evs entries cells pt (through path.2 hp),
     fun n x f fs t evs ctl y k hp =>

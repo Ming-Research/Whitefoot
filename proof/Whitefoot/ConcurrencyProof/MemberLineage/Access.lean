@@ -56,7 +56,7 @@ theorem protect (trace : Trace N o ids m n) (changes : Changes m n o ids)
       · exact False.elim (outside sub)
       · exact False.elim (used.excludes fresh (by rw [eq]; exact self _))
   · intro e he acc eq name
-    have ok := trace.events he
+    have ok := trace.kind he fun _ _ _ h => by rw [eq] at h; cases h
     rw [eq] at ok
     change Allowed o ids acc.place at ok
     rcases ok with here | ⟨x, hx, there⟩
@@ -152,7 +152,7 @@ def Joined (N : StrandId → Prop) (m n : Machine P) (o : StrandId) (ids : List 
 
 theorem join {r : StrandReach} {cells : List Cell} {u v : Machine P}
     (roots : Roots m.store) (safe : Redirects o r.redirect)
-    (targets : ∀ cl ∈ cells, Local o (cl.cell.redirectBy r.redirect))
+    (targets : ∀ cl ∈ cells, Local o cl.cell)
     (children : ∀ j ∈ ids, ∀ t, m.strand? j = some t → Result j t)
     (reduce : reduceCells (m.emit s (ids.map EvKind.join)) s r (ids.map fun j => (j, 0))
       0 cells = .ok u) (deliver : joinResults u s r ids = .ok v) :
@@ -162,7 +162,8 @@ theorem join {r : StrandReach} {cells : List Cell} {u v : Machine P}
   let acts := ids.map fun j => ((j, 0) : ActId)
   let w := v.emit s (acts.flatMap (activationEnd v))
   have red : Quiet N o ids m u := by
-    refine .trans (.emit _ _ _ ?_) (.reductions targets reduce)
+    refine .trans (.emit _ _ _ ?_) (.reductions
+      (fun cl hc _ _ of_ => (Local.part (c := cl.places) (targets cl hc) of_.2.2).redirect safe) reduce)
     intro k hk
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hk
     exact hj

@@ -95,9 +95,9 @@ theorem evsAll_and {ok ok' : Nat → Body T → Ctx T → AState T → Ev T → 
   exact fold_and _ _ _ node.evs true true true st (fun _ _ => rfl) (h fn b j node st hb hn hs)
     (h' fn b j node st hb hn hs)
 
-variable [ContractReads K] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+variable [TypeSys T] [ContractReads K] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem viewAt_some {fn j : Nat} {f : Fn T K} {v : BodyView T} {n : Nat} {o : OverlapAt T}
     (h : viewAt prog states vm fn j = some (f, v, n, o)) :
     prog.fn? (vm.name fn) = some f ∧ f.body = some v ∧ n = vm.node fn j ∧
@@ -113,21 +113,19 @@ theorem viewAt_some {fn j : Nat} {f : Fn T K} {v : BodyView T} {n : Nat} {o : Ov
     obtain ⟨rfl, rfl, rfl, rfl⟩ := eq
     exact ⟨rfl, hw, rfl, rfl⟩
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem fn_name {name : String} {f : Fn T K} (h : prog.fn? name = some f) : f ∈ prog ∧ f.name = name := by
   unfold Prog.fn? at h
   have named := List.find?_some h
   exact ⟨List.mem_of_find?_eq_some h, by simpa using named⟩
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem functionsAll_at {ok : Nat → Body T → Fn T K → Bool} (h : functionsAll bodies prog vm ok = true) {k : Nat}
     {b : Body T} {f : Fn T K} (hb : bodies[k]? = some b) (hf : prog.fn? (vm.name k) = some f) : ok k b f = true := by
   obtain ⟨hk, _⟩ := List.getElem?_eq_some_iff.mp hb
   have here := List.all_eq_true.mp h k (List.mem_range.mpr hk)
   simp only [hb, hf] at here
   exact here
-
-variable [TypeSys T]
 
 /-- What chapter 9 judged of an accepted function: each node, its row's form
 and its row against its body. -/

@@ -1,7 +1,8 @@
 //! Function-kind parameters and hygienic named argument groups [FN-2..FN-6].
 //! These identities exist only during checking and monomorphization.
 
-mod contracts;
+pub(super) mod contracts;
+pub(super) mod supplied;
 
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
@@ -320,24 +321,7 @@ impl<'unit> Checker<'_, 'unit> {
                         )?;
                     }
                 }
-                let snapshot_site = if self.is_snapshot_export(value.declaration)? {
-                    let (key, _) = value.substitution.entries().first()
-                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                    Some(self.types.behavior_binding_site(
-                        self.types.function_templates[template].node,
-                        *key,
-                        &value.substitution,
-                    )?)
-                } else {
-                    None
-                };
-                let id = self.instantiate_function_signature(check_context, template, value.substitution)?;
-                if let Some(site) = snapshot_site {
-                    let selected = self.types.signatures.get(id.0 as usize)
-                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                    self.qualify_snapshot_selection(site, selected.declaration, &selected.substitution)?;
-                }
-                Ok(id)
+                self.instantiate_function_signature(check_context, template, value.substitution)
             }
             FunctionArgument::Parameter(key) => {
                 let context = self.types.symbolic_formal_context(check_context, key)?;
@@ -395,12 +379,9 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<FunctionArgument, CheckStop> {
         #[cfg(test)]
         counted::add(|counts| counts.expansions += 1);
-        // The draft states what a function argument or a binding entry may
-        // supply in [FN-3], and keeps [FN-2] for the arguments of a call.
-        let argument_rule = self
-            .types
-            .declarations
-            .cited(SemanticRule::Fn2, SemanticRule::Fn3);
+        // The specification states what a function argument or a binding entry may supply in
+        // [FN-3], and keeps [FN-2] for the arguments of a call.
+        let argument_rule = SemanticRule::Fn3;
         let callee = self
             .types
             .declarations
@@ -461,7 +442,6 @@ impl<'unit> Checker<'_, 'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 let parameters = self.types.parse_generic_parameters(check_context, source)?;
                 if parameters.is_empty()
-                    && self.types.declarations.rule_set() == crate::RuleSet::Draft
                     && self.types.declarations.tree.argument_list(node)?.is_some()
                 {
                     return self.types.declarations.behavior_mismatch(
@@ -478,10 +458,6 @@ impl<'unit> Checker<'_, 'unit> {
                     argument_rule,
                     0,
                 )?;
-                if self.is_snapshot_export(declaration)? {
-                    self.ensure_nominals_in_function(check_context, source, &substitution)?;
-                    self.qualify_snapshot_selection(node, declaration, &substitution)?;
-                }
                 self.types
                     .intern_function_reference(declaration, &substitution)
             }
@@ -687,7 +663,7 @@ impl<'unit> Checker<'_, 'unit> {
         };
         if !written.is_empty() {
             return self.types.declarations.behavior_mismatch(
-                self.types.declarations.cited(SemanticRule::Fn2, SemanticRule::Fn3),
+                SemanticRule::Fn3,
                 use_node,
                 "a binding group's written application carries type, const and function arguments only",
             );
@@ -737,7 +713,6 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
         node: NodeId,
-        instance: Option<super::super::model::FunctionId>,
         formal: &FunctionSignature,
         actual: &FunctionSignature,
     ) -> Result<
@@ -749,13 +724,6 @@ impl<'unit> Checker<'_, 'unit> {
         CheckStop,
     > {
         let bound_actual = actual.clone();
-        if actual.held_parameters.iter().any(|ordinal| !formal.held_parameters.contains(ordinal)) {
-            return self.types.declarations.behavior_mismatch(
-                SemanticRule::Fn4,
-                node,
-                "the actual held requirement is a subset of the formal held requirement",
-            );
-        }
         if formal.parameters.len() != actual.parameters.len()
             || formal.results.len() != actual.results.len()
         {
@@ -868,15 +836,19 @@ impl<'unit> Checker<'_, 'unit> {
                 "a formal that waits, because the supplied function waits",
             );
         }
-        let contract =
-            self.check_behavior_contracts(check_context, node, instance, formal, &bound_actual)?;
-        self.check_supplied_contract_reads(
-            check_context,
-            node,
-            formal,
-            actual,
-            [&boundary.reads, &boundary.writes],
-        )?;
+        let row: [&[CheckedStatePath]; 2] = [&boundary.reads, &boundary.writes];
+        let bound = supplied::Bound::of(formal, actual)?;
+        let contract = match self.types.bound_contracts.get(&bound) {
+            Some(judged) => judged.clone(),
+            None => {
+                // [CALL-6] what the function's contract reads is judged
+                // before what it states [REL-6].
+                self.check_supplied_contract_reads(check_context, node, formal, actual, row)?;
+                let judged = self.check_behavior_contracts(check_context, node, formal, &bound_actual)?;
+                self.types.bound_contracts.insert(bound, judged.clone());
+                judged
+            }
+        };
         // [FN-5] the immediate call judgment stays wholly in the formal
         // parameter namespace, including its row roots. Keep a second copy of
         // the same row rebased onto the actual parameter declarations only
@@ -946,12 +918,18 @@ impl<'unit> Checker<'_, 'unit> {
                 let _ = self.behavior_call_signature(
                     check_context,
                     *binding,
-                    None,
                     &signature,
                     &actual,
                 )?;
             }
         }
+        self.check_supplied_functions(check_context)
+    }
+
+    /// [FN-4, REL-6] judges each function supplied to an instance of the
+    /// checking view for one of its parameters: a function parameter supplied
+    /// to another template's is one, in the view of the symbolic templates.
+    pub(super) fn check_supplied_functions(&mut self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
         let mut contexts = self
             .types
             .view
@@ -991,7 +969,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .types
                     .behavior_binding_site(node, *key, &substitution)?;
                 let _ =
-                    self.behavior_call_signature(check_context, source, None, &formal, &actual)?;
+                    self.behavior_call_signature(check_context, source, &formal, &actual)?;
             }
         }
         Ok(())
@@ -1567,7 +1545,7 @@ impl<'unit> TypeContext<'unit> {
                 .is_some_and(|group| !group.parameters.is_empty())
         {
             return self.declarations.behavior_mismatch(
-                self.declarations.cited(SemanticRule::Fn2, SemanticRule::Fn3),
+                SemanticRule::Fn3,
                 node,
                 "a forwarded group writes its complete type and const application",
             );

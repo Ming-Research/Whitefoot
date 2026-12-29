@@ -169,7 +169,7 @@ private theorem storage_fit (law : LawfulCells tc) (hf : FitsIfPresent tc st t q
           simp [Layout.len, Parts.get?] at hp
       have shape := h.2
       simp only [dense, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
-      obtain ⟨hw, hs⟩ := shape
+      obtain ⟨hw, hs, _⟩ := shape
       unfold windowShapedExcept at hw
       split at hw
       · rename_i eq
@@ -507,7 +507,7 @@ variable [DecidableEq Ty]
 /-- All steps after the root or initial dereference. A measure can only
 be terminal, whereas this path ends in an index. -/
 private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
-    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.holds tc val st act = true)
+    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.answerHolds tc val st act = true)
     (last : p.steps.getLast? = some (.index u i))
     (bounds : boundedIn pr p = true) (variants : variantsProved pr p = true)
     (parts : namesPart p = false) (ht : slotStepTyped tc b p n = true)
@@ -619,7 +619,7 @@ theorem append_type {s : StepR Ty} (hp : b.placeTy tc p = some t)
   exact aux _ p.steps hp
 
 private theorem follow {k : Nat} {u : Ty} {i : Sym}
-    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.holds tc val st act = true)
+    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.answerHolds tc val st act = true)
     (last : p.steps.getLast? = some (.index u i))
     (bounds : boundedIn pr p = true) (variants : variantsProved pr p = true)
     (parts : namesPart p = false)
@@ -756,7 +756,7 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Ow
   | state x => cases root
   | refParam x =>
     simp only [slotRootTyped, Bool.and_eq_true, beq_iff_eq] at root
-    refine ⟨0, Nat.zero_le _, entry_start fits.1.2 root.1 root.2, ?_⟩
+    refine ⟨0, Nat.zero_le _, entry_start fits.2 root.1 root.2, ?_⟩
     intro n _ h
     obtain ⟨_, x, eq, _⟩ := deref n h
     cases eq
@@ -782,7 +782,7 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Ow
         obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hm
         exact nd n hn
       have live := ready.2 x (by simp [ownRoot, ctxAt, own, no]) nonempty
-      have fit := List.all_eq_true.mp fits.1.1 x live
+      have fit := List.all_eq_true.mp fits.1 x live
       refine ⟨0, Nat.zero_le _, ?_, fun n _ => nd n⟩
       intro sel hc
       cases hc
@@ -849,7 +849,7 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
   obtain ⟨k, le, fit, nderef⟩ := start frame (constantsHeld_reached constants reached)
     (List.mem_of_getElem? hb) place root nonempty typed
-  have all := follow law (proves m s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed
+  have all := follow law (proves m (Or.inr ⟨trivial, rfl⟩) s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed
     fit nderef (p.steps.length - k) (by omega)
   rw [Nat.add_sub_of_le le] at all
   have whole : p.take p.steps.length = p := by simp [RPlace.take]

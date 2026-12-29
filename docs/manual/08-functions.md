@@ -64,7 +64,7 @@ fn touch(s: &Segments<u64>) -> result: unit pure {
 
 ## 行里先写全部的读，再写全部的写，一条不能被另一条盖住
 
-`writes(p.x)` 已经包括对 `p.x` 的读，旁边再写 `reads(p.x)` 就是把一件事说两遍。同一件事只有一种写法，所以被盖住的条目要删掉。
+读和写各按参数的先后排，同一参数的按路径的字节序排。`writes(p.x)` 已经包括对 `p.x` 的读，旁边再写 `reads(p.x)` 是说两遍，要删掉。
 
 能过：
 
@@ -106,7 +106,7 @@ struct Stats {
   total: u64;
 }
 
-fn record(stats: &Stats) -> result: unit reads(stats.total), reads(stats.count), writes(stats.count) {
+fn record(stats: &Stats) -> result: unit reads(stats.count), reads(stats.total), writes(stats.count) {
   let old = stats^.count;
   let extra = stats^.total;
   set stats^.count = old +wrap extra;

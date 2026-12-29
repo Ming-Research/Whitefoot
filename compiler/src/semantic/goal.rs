@@ -1,71 +1,34 @@
 use crate::{DeclarationId, NodePath};
 
 use super::model::{
-    BindingId, CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedElement,
+    BindingId, CheckedConst, CheckedConversionMode, CheckedElement,
     CheckedFloatOperation, CheckedIntegerOperation, CheckedMeasure, CheckedNumericType,
-    CheckedPlaceStep, CheckedSetTarget, CheckedType, CheckedValue, FunctionId, MeasuredKind,
+    CheckedType, CheckedValue, FunctionId, MeasuredKind,
 };
 
-/// One function requirement, split into predicate and occurrence identity.
-///
-/// The requires-clause path belongs to diagnostics and retained metadata. It is
-/// deliberately outside [`GoalTemplate`]'s equality, so two requirements with
-/// the same alpha-expanded typed predicate compare equal even when their
-/// source occurrences differ.
+/// One requirement a function's calls and entry record: a written clause, or a
+/// type invariant taken over a parameter. What it states is in the unit's
+/// contract table.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedRequirement {
-    pub(crate) template: GoalTemplate,
-    /// Exact `requires_clause` occurrence. It is diagnostic/provenance
-    /// identity only and never an executable trap record.
+    /// The `requires_clause`'s relation or the `type_invariant` it is.
     pub(crate) clause: NodePath,
-    /// [TYPE-11] the parameter ordinal a type invariant is taken over, which
+    /// [REL-3] the parameter ordinal a type invariant is taken over, which
     /// tells apart the requirements one `type_invariant` gives two
     /// parameters; `None` for a written `requires_clause`.
     pub(crate) subject: Option<u32>,
 }
 
-/// The finite typed predicate carried by one [FN-8] callable boundary.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct GoalTemplate {
-    pub(crate) root: GoalExpression,
-}
-
-impl GoalTemplate {
-    pub(crate) fn new(root: GoalExpression) -> Self {
-        Self { root }
-    }
-}
-
-/// One fully substituted goal at a concrete call occurrence.
-///
-/// This wrapper prevents a caller from accidentally treating a formal-bearing
-/// template as a caller-state predicate. Construction succeeds only after
-/// every formal datum has been replaced by its pre-transfer actual image.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct ConcreteGoal {
-    pub(crate) root: GoalExpression,
-}
-
-impl ConcreteGoal {
-    pub(crate) fn new(root: GoalExpression) -> Self {
-        Self { root }
-    }
-}
-
-/// The concrete predicate and source occurrence retained for one user call.
-///
-/// The callee instance is the surrounding `CheckedExpression::UserCall`
-/// function id. The requires-clause path is occurrence/provenance identity only;
-/// it is deliberately absent from `ConcreteGoal` equality.
+/// One requirement a user call owes. The callee instance is the surrounding
+/// `CheckedExpression::UserCall` function id.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedCallRequirement {
     pub(crate) requires_clause: NodePath,
-    /// [TYPE-11] the requirement's subject ordinal [`CheckedRequirement::subject`].
+    /// The requirement's [`CheckedRequirement::subject`].
     pub(crate) subject: Option<u32>,
-    pub(crate) goal: ConcreteGoal,
 }
 
-/// One node of an alpha-expanded requirement predicate.
+/// One node of a formed value: a call's argument, or an offset its row takes.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum GoalExpression {
     Datum(GoalDatum),
@@ -81,35 +44,6 @@ pub(crate) enum GoalExpression {
 }
 
 impl GoalExpression {
-    /// The written-place annotations of one interned admission view. They
-    /// do not change the exact typed predicate identity [ENT-2, FN-8].
-    pub(crate) fn same_admission_view(&self, other: &Self) -> bool {
-        if self != other {
-            return false;
-        }
-        match (self, other) {
-            (Self::Datum(left), Self::Datum(right)) => {
-                match (left.admission(), right.admission()) {
-                    (Some(left), Some(right)) => left.same_view(right),
-                    (None, None) => true,
-                    _ => false,
-                }
-            }
-            (
-                Self::Operation {
-                    arguments: left, ..
-                },
-                Self::Operation {
-                    arguments: right, ..
-                },
-            ) => left
-                .iter()
-                .zip(right)
-                .all(|(left, right)| left.same_admission_view(right)),
-            _ => false,
-        }
-    }
-
     pub(crate) const fn ty(&self) -> CheckedType {
         match self {
             Self::Datum(datum) => datum.ty(),
@@ -125,26 +59,19 @@ impl GoalExpression {
         let Self::Datum(datum) = &mut self else {
             return None;
         };
-        let prior_type = datum.ty();
         let projections = datum.projections_mut();
-        // [ENT-2] extending a page referent selects storage below it; its
+        // [STATE-1] extending a page referent selects storage below it; its
         // page step no longer identifies the borrow's captured extent.
         if let Some(GoalProjection::Page(offset)) = projections.last_mut() {
             *offset = offset.goal_identity();
         }
         projections.push(projection);
-        if let Some(admission) = datum.admission_mut() {
-            if admission.written.is_none() && admission.root_type.is_none() {
-                admission.root_type = Some(prior_type);
-            }
-            admission.projections.push(projection);
-        }
         datum.set_ty(ty);
         Some(self)
     }
 }
 
-/// One typed leaf in a requirement template or concrete proof goal.
+/// One typed leaf of such a value.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum GoalDatum {
     /// A formal is identified by position, not source spelling or declaration.
@@ -159,7 +86,6 @@ pub(crate) enum GoalDatum {
         declaration: DeclarationId,
         projections: Vec<GoalProjection>,
         ty: CheckedType,
-        admission: GoalAdmission,
     },
     /// One caller place after lexical resolution. Borrow and reborrow actuals
     /// use their ultimate referent root rather than the temporary holder.
@@ -167,7 +93,6 @@ pub(crate) enum GoalDatum {
         root: BindingId,
         projections: Vec<GoalProjection>,
         ty: CheckedType,
-        admission: GoalAdmission,
     },
     /// One already-evaluated value that source cannot safely name again.
     ///
@@ -186,20 +111,6 @@ pub(crate) enum GoalDatum {
 }
 
 impl GoalDatum {
-    pub(crate) const fn admission(&self) -> Option<&GoalAdmission> {
-        match self {
-            Self::Place { admission, .. } | Self::NamedConst { admission, .. } => Some(admission),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn admission_mut(&mut self) -> Option<&mut GoalAdmission> {
-        match self {
-            Self::Place { admission, .. } | Self::NamedConst { admission, .. } => Some(admission),
-            _ => None,
-        }
-    }
-
     pub(crate) const fn ty(&self) -> CheckedType {
         match self {
             Self::Parameter { ty, .. }
@@ -231,131 +142,24 @@ impl GoalDatum {
     }
 }
 
-/// Written-place provenance for L0 admission at the complete projected
-/// endpoint [ENT-2]. A default annotation denotes only its current admitted
-/// endpoint; extending it records the prior type and every appended step.
-/// This annotation is outside exact goal identity [FN-8]; admission views
-/// compare its contents separately before sharing numeric metadata.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct GoalAdmission {
-    pub(crate) written: Option<Box<CheckedSetTarget>>,
-    pub(crate) root_type: Option<CheckedType>,
-    pub(crate) root_is_range: bool,
-    pub(crate) projections: Vec<GoalProjection>,
-}
-
-impl GoalAdmission {
-    pub(crate) fn written(target: CheckedSetTarget) -> Self {
-        Self {
-            written: Some(Box::new(target)),
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn plain(ty: CheckedType) -> Self {
-        Self {
-            root_type: Some(ty),
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn plain_range(ty: CheckedType) -> Self {
-        Self {
-            root_is_range: true,
-            ..Self::plain(ty)
-        }
-    }
-
-    fn same_view(&self, other: &Self) -> bool {
-        self.root_type == other.root_type
-            && self.root_is_range == other.root_is_range
-            && self.written_view() == other.written_view()
-            && self
-                .projections
-                .iter()
-                .copied()
-                .map(admission_projection)
-                .eq(other.projections.iter().copied().map(admission_projection))
-    }
-
-    fn written_view(&self) -> Option<(CheckedType, Vec<GoalProjection>, bool)> {
-        let target = self.written.as_deref()?;
-        let (path, offsets) = match target {
-            CheckedSetTarget::Place(_) => (Vec::new(), true),
-            CheckedSetTarget::Storage(place) => (
-                place
-                    .path
-                    .iter()
-                    .map(CheckedPlaceStep::goal_projection)
-                    .collect(),
-                place.has_term_offsets(),
-            ),
-            CheckedSetTarget::RangeIndex(place) => {
-                (place.goal_projections(), place.has_term_offsets())
-            }
-        };
-        // Source occurrence paths and capture sites are diagnostic identity,
-        // not a different admission view of the same typed predicate [ENT-2].
-        let indexed = matches!(target, CheckedSetTarget::RangeIndex(_))
-            || path
-                .iter()
-                .any(|step| {
-                    matches!(
-                        step,
-                        GoalProjection::Subscript(_) | GoalProjection::Entries(_)
-                    )
-                });
-        Some((
-            target.ty(),
-            if indexed {
-                path.into_iter().map(admission_projection).collect()
-            } else {
-                Vec::new()
-            },
-            !indexed || offsets,
-        ))
-    }
-}
-
-fn admission_projection(projection: GoalProjection) -> GoalProjection {
-    match projection {
-        GoalProjection::Subscript(offset) => GoalProjection::Subscript(offset.goal_identity()),
-        GoalProjection::Page(offset) => GoalProjection::Page(offset.goal_identity()),
-        other => other,
-    }
-}
-
-impl PartialEq for GoalAdmission {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-impl Eq for GoalAdmission {}
-
-impl std::hash::Hash for GoalAdmission {
-    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
-}
-
 /// Structural identity for an already-evaluated, occurrence-local value.
 ///
 /// Call actuals remain distinguishable from proof-obligation operands so
-/// FN-8's bind-first diagnostic cannot be selected for an [ENT-6] obligation.
+/// REL-6's bind-first diagnostic cannot be selected for an [DER-1] obligation.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum EvaluatedValueOccurrence {
     CallArgument { call: NodePath, argument: u32 },
-    ObligationOperand { site: NodePath, operand: u32 },
 }
 
 /// Ordered projection identity within one formal or named-constant datum.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum GoalProjection {
     Deref,
-    /// One declared readonly descriptor field [OP-15, MSR-2].
+    /// One declared readonly descriptor field [OP-15, STATE-1].
     Measure(CheckedMeasure),
     Field(u32),
     /// One refined enum payload, preserving both the variant and field
-    /// identity when a reference actual is substituted [REF-1, ENT-2].
+    /// identity when a reference actual is substituted [REF-1, STATE-1].
     Payload {
         variant: u32,
         field: u32,
@@ -363,7 +167,7 @@ pub(crate) enum GoalProjection {
     /// One [OP-4] subscript of the base reached so far, which [MSR-1] admits
     /// in a measure place so that `table[i].len` is a term. The offset is a
     /// logical one, its captured value is immutable once the place is formed
-    /// [REF-1], and the obligation it owes is discharged there [MSR-4].
+    /// [REF-1], and the obligation it owes is discharged there [DER-1].
     Subscript(super::places::CapturedValue),
     Page(super::places::CapturedValue),
     /// The entries one `&t^[ks]` formed at a call selects [SHARE-2], by that
@@ -375,15 +179,14 @@ pub(crate) enum GoalProjection {
     /// It occurs in exactly one position: the image of a `&[T]` actual that
     /// formed its range at the call and therefore names no binding. A range
     /// reference a binding names carries no step of its own, that binding
-    /// being the [ENT-2] measure place `view^`; this projection is what
+    /// being the [STATE-1] measure place `view^`; this projection is what
     /// keeps an anonymous range distinct from the storage it was formed over,
     /// whose `len` is a different quantity [MSR-1].
     Range(super::places::CapturedRange),
-    /// One [OP-4] subscript of an [ENT-2] clause (b) place inside a
-    /// `contract_block`, whose written offset is a value parameter of the same
-    /// callable.
+    /// One [OP-4] subscript of a place inside a `contract_block`, whose written offset is a value
+    /// parameter of the same callable.
     ///
-    /// [ENT-2] admits an offset that is "a written integer literal, a live
+    /// [STATE-1] admits an offset that is "a written integer literal, a live
     /// `own` fragment-integer tracked place, or an in-scope const generic", and in a
     /// declaration-boundary template a parameter is named by its ordinal and
     /// not by any binding: the caller substitutes its own actual for it, as
@@ -392,11 +195,6 @@ pub(crate) enum GoalProjection {
     /// instantiation and the callee body's own reading -- replace it with an
     /// ordinary [`GoalProjection::Subscript`] before any term is interned.
     FormalSubscript {
-        ordinal: u32,
-    },
-    /// A page selection whose offset names a value parameter, instantiated
-    /// like `FormalSubscript` while retaining the distinct [REF-4] page path.
-    FormalPage {
         ordinal: u32,
     },
     /// A clause (a) offset retaining its parameter ordinal and complete
@@ -414,7 +212,7 @@ pub(crate) enum GoalProjection {
 }
 
 impl GoalProjection {
-    /// The complete storage projection used by ENT-2 terms and ENT-5 kills.
+    /// The complete storage projection used by STATE-1 terms and STATE-3 kills.
     /// A formal subscript must be instantiated before it can prove separation.
     pub(crate) fn place_step(self) -> super::places::PlaceStep {
         use super::places::{CapturedValue, PlaceStep};
@@ -430,37 +228,14 @@ impl GoalProjection {
             Self::FormalSubscript { .. } | Self::FormalPlaceSubscript { .. } => {
                 PlaceStep::Index(CapturedValue::unknown())
             }
-            Self::FormalPage { .. } | Self::FormalPlacePage { .. } => {
+            Self::FormalPlacePage { .. } => {
                 PlaceStep::Page(CapturedValue::unknown())
             }
         }
     }
-
-    /// This projection with a formal-valued offset replaced by the offset
-    /// `offset` gives that formal's ordinal, and `None` when it gives none:
-    /// a place whose offset no [ENT-2] term names is no term.
-    pub(crate) fn instantiate_formal(
-        self,
-        offset: impl FnOnce(
-            u32,
-            Option<(super::places::FormalOffsetId, CheckedType)>,
-        ) -> Option<super::places::CapturedValue>,
-    ) -> Option<Self> {
-        match self {
-            Self::FormalSubscript { ordinal } => offset(ordinal, None).map(Self::Subscript),
-            Self::FormalPage { ordinal } => offset(ordinal, None).map(Self::Page),
-            Self::FormalPlaceSubscript { ordinal, place, ty } => {
-                offset(ordinal, Some((place, ty))).map(Self::Subscript)
-            }
-            Self::FormalPlacePage { ordinal, place, ty } => {
-                offset(ordinal, Some((place, ty))).map(Self::Page)
-            }
-            other => Some(other),
-        }
-    }
 }
 
-/// [ENT-2, FN-8] the offset one written actual supplies for a formal-valued
+/// [STATE-1, REL-3] the offset one written actual supplies for a formal-valued
 /// subscript of a declaration template: a written integer literal, an
 /// integer named const, whose value `named` gives, an in-scope const
 /// generic, or a clause (a) integer place, each with the identity its body
@@ -554,8 +329,8 @@ pub(crate) fn formal_offset_projections(
         .collect()
 }
 
-/// [ENT-2] whether one row is a widening conversion: a bare `cvt::<S, D>`
-/// with integer S and D whose pair is whole-type total [OP-6]. Such a
+/// [STATE-1] whether one row is a widening conversion: a bare `cvt::<S, D>`
+/// with integer S and D whose pair is whole-type total [OP-17]. Such a
 /// conversion denotes its operand's mathematical value, so a relation term
 /// or a comparison-origin operand over one is that operand itself.
 pub(crate) fn widening_integer_conversion(row: &GoalOperation) -> bool {
@@ -589,35 +364,10 @@ pub(crate) enum GoalOperation {
         source: CheckedNumericType,
         destination: CheckedNumericType,
     },
-    Boolean(CheckedBooleanOperation),
-    ValueEquality {
-        equal: bool,
-        operand_type: CheckedType,
-    },
-    ArrayMeasure {
-        measure: CheckedMeasure,
-        element: CheckedElement,
-        length: CheckedConst,
-    },
-    /// One array element value whose own OP-4 obligation has already been
-    /// discharged before this expression is used as a proof operand.
-    ArrayIndex {
-        element: CheckedElement,
-        length: CheckedConst,
-    },
-    BufferMeasure {
-        measure: CheckedMeasure,
-        element: CheckedElement,
-    },
-    /// One buffer element value whose own OP-4 obligation has already been
-    /// discharged before this expression is used as a proof operand.
-    BufferIndex {
-        element: CheckedElement,
-    },
     /// One [MSR-1] measure of a storage shape [TYPE-9]. The measured kind is
     /// part of the row identity because the measure table gives each its own
     /// row, and the written constant is what a fixed-capacity row carries
-    /// [MSR-2].
+    /// [STATE-1].
     ContainerMeasure {
         measure: CheckedMeasure,
         measured: MeasuredKind,
@@ -627,59 +377,4 @@ pub(crate) enum GoalOperation {
         /// shape stores the corresponding measure and has none here.
         constant: Option<CheckedConst>,
     },
-    /// One run element value whose own [OP-4] obligation has already been
-    /// discharged before this expression is used as a proof operand.
-    RunIndex {
-        measured: MeasuredKind,
-        element: CheckedElement,
-        constant: Option<CheckedConst>,
-    },
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::semantic::model::IntegerType;
-    use crate::semantic::places::{CaptureId, CapturedTerm, CapturedValue};
-
-    #[test]
-    fn range_of_arrays_keeps_run_kind_when_appending_element_projection() {
-        let array = CheckedType::Array {
-            element: CheckedElement(0),
-            length: CheckedConst::Value(1),
-        };
-        let offset = GoalProjection::Subscript(CapturedValue::new(
-            CaptureId::source(0),
-            CapturedTerm::Literal(0),
-        ));
-        let base = |admission| {
-            GoalExpression::Datum(GoalDatum::Place {
-                root: BindingId(0),
-                projections: Vec::new(),
-                ty: array,
-                admission,
-            })
-        };
-        let range = base(GoalAdmission::plain_range(array))
-            .with_projection(offset, array)
-            .unwrap();
-        let own = base(GoalAdmission::default())
-            .with_projection(offset, CheckedType::Integer(IntegerType::U8))
-            .unwrap();
-        let GoalExpression::Datum(range) = range else {
-            unreachable!()
-        };
-        let GoalExpression::Datum(own) = own else {
-            unreachable!()
-        };
-        let range = range.admission().unwrap();
-        let own = own.admission().unwrap();
-        assert_eq!(range.root_type, Some(array));
-        assert!(range.root_is_range);
-        assert_eq!(range.projections, vec![offset]);
-        assert_eq!(own.root_type, Some(array));
-        assert!(!own.root_is_range);
-        assert_eq!(own.projections, vec![offset]);
-        assert!(!range.same_view(own));
-    }
 }

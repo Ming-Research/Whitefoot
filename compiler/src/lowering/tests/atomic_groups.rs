@@ -1,5 +1,5 @@
-//! [SHARE-2] How a statement takes a type group, several targets of one
-//! type (compiler/waiting-contexts/state-locks): its first group holds
+//! [SHARE-2] How a statement takes a type group, several cancellation states
+//! (compiler/waiting-contexts/state-locks): its first group holds
 //! nothing before it, so it waits as a first object's acquire does and a
 //! guard's reservation can refuse it; a later group is taken by a holder of
 //! an earlier object, which a reservation admits. The record's write flags
@@ -38,41 +38,30 @@ fn group_takes(program: &IrProgram) -> Vec<(bool, u32)> {
     takes
 }
 
-/// A statement over two `Alpha` objects and, when `later`, three `Beta`
-/// objects, a group after the first in the type order.
-fn grouped(later: bool) -> String {
-    let (targets, block) = if later {
-        (
-            ", r = &third, s = &fourth, t = &fifth",
-            "\n    set r^.m = s^.m;\n    set t^.m = 3_u64;",
-        )
+/// A statement over two cancellation states and, when `beside`, an object of
+/// type `u64`, which comes before them in the type order.
+fn grouped(beside: bool) -> String {
+    let (target, block) = if beside {
+        ("work = &counter, ", "\n      set work^ = 1_u64;")
     } else {
-        ("", "")
+        ("", "\n      set seen = 1_u8;")
     };
     format!(
-        r#"struct Alpha {{
-  n: u64;
-}}
-
-struct Beta {{
-  m: u64;
-}}
-
-fn main() -> status: std::process::ExitStatus pure waits {{
-  let a0 = Alpha(n: 0_u64);
-  let a1 = Alpha(n: 1_u64);
-  let b0 = Beta(m: 0_u64);
-  let b1 = Beta(m: 1_u64);
-  let b2 = Beta(m: 2_u64);
-  let first = shared_new::<Alpha>(value: a0);
-  let second = shared_new::<Alpha>(value: a1);
-  let third = shared_new::<Beta>(value: b0);
-  let fourth = shared_new::<Beta>(value: b1);
-  let fifth = shared_new::<Beta>(value: b2);
-  atomic p = &first, q = &second{targets} {{
-    set p^.n = q^.n;{block}
+        r#"fn main() -> status: std::process::ExitStatus pure waits {{
+  let first_source = std::time::cancel_source();
+  let first_watch = std::time::cancel_watch(source: &first_source);
+  let first = std::time::cancel_state(watch: &first_watch);
+  let second_source = std::time::cancel_source();
+  let second_watch = std::time::cancel_watch(source: &second_source);
+  let second = std::time::cancel_state(watch: &second_watch);
+  let counter = shared_new::<u64>(value: 0_u64);
+  let seen = 0_u8;
+  atomic {target}p = &first, q = &second {{
+    let both = band(p^.fired, q^.fired);
+    if both {{{block}
+    }}
   }}
-  return std::process::exit_status(code: 0_u8);
+  return std::process::exit_status(code: seen);
 }}
 "#
     )
@@ -84,7 +73,7 @@ fn the_first_group_is_acquired_and_a_later_group_taken() {
         assert_eq!(group_takes(program), [(true, 2)]);
     });
     with_ir(grouped(true).as_bytes(), |program| {
-        assert_eq!(group_takes(program), [(true, 2), (false, 3)]);
+        assert_eq!(group_takes(program), [(false, 2)]);
     });
 }
 
@@ -128,42 +117,3 @@ fn main() -> status: std::process::ExitStatus pure waits {
     });
 }
 
-#[test]
-fn a_proof_only_key_set_target_keeps_its_descriptor_and_hold() {
-    let source = include_bytes!(
-        "../../../../tests/conformance/cases/share2-pos-binding-named-only-in-invariant-stmt.wf"
-    );
-    with_ir(source, |program| {
-        let mut filled = Vec::new();
-        let mut acquired = Vec::new();
-        let mut released = Vec::new();
-        for instruction in function(program, "main")
-            .blocks()
-            .iter()
-            .flat_map(|block| block.instructions())
-        {
-            match instruction {
-                IrInstruction::Define {
-                    operation: IrOperation::EntriesOfHold { hold, .. },
-                    ..
-                } => filled.push(*hold),
-                IrInstruction::Define {
-                    operation: IrOperation::TableHoldTake { record, .. },
-                    ..
-                } => acquired.push(*record),
-                IrInstruction::Define {
-                    operation: IrOperation::TableHoldRelease { record, .. },
-                    ..
-                } => released.push(*record),
-                _ => {}
-            }
-        }
-        assert_eq!(
-            filled.len(),
-            1,
-            "the target still forms its entries reference"
-        );
-        assert_eq!(acquired, filled);
-        assert_eq!(released, acquired);
-    });
-}

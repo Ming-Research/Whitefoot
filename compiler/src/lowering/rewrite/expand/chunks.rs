@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{CountedLoop, Decline, Layout, Regions, RewriteFailure, intern, whole_place};
 use crate::lowering::builder::{
-    accumulator_decline_detail, payload_family_decline_detail, undescribed_split_decline_detail,
+    accumulator_decline_detail, entered_map_decline_detail, payload_family_decline_detail, undescribed_split_decline_detail,
 };
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
@@ -90,6 +90,8 @@ pub(super) struct Candidate<'p> {
     pub(super) region: IrRegionId,
     actualization: LoopActualization,
     indexed: &'p [IndexedReduction],
+    /// As [`LoopOverlap::entered`] has them.
+    entered: &'p [NodePath],
     written: CheckedPlaces,
     enclosing: Option<usize>,
 }
@@ -199,6 +201,26 @@ fn scope_at(
         }
     }
     false
+}
+
+/// The bindings in scope at the loop `path` of `checked` that hold a value
+/// there.
+fn scope_of(checked: &CheckedFunction, path: &NodePath) -> Result<Vec<BindingId>, RewriteFailure> {
+    let awaits = checked
+        .waiting
+        .context_awaits
+        .iter()
+        .map(|planned| (&planned.statement, planned.before))
+        .collect::<HashMap<_, _>>();
+    let mut scope = checked
+        .parameters
+        .iter()
+        .map(|parameter| parameter.binding)
+        .collect::<Vec<_>>();
+    if !scope_at(checked.body.as_deref().unwrap_or_default(), path, &awaits, &mut scope) {
+        return Err(RewriteFailure::malformed());
+    }
+    Ok(scope)
 }
 
 /// The root that stands for `binding` at a capture: the path a reference
@@ -340,6 +362,7 @@ fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
 /// of the frame.
 pub(super) fn candidates<'p>(
     function: &IrFunction,
+    checked: &CheckedFunction,
     overlap: OverlapLowering,
     permissions: Option<&'p FunctionOverlap>,
     slots: &HashSet<BindingId>,
@@ -400,6 +423,7 @@ pub(super) fn candidates<'p>(
             region: IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?,
             actualization,
             indexed,
+            entered: &permission.entered,
             written: CheckedPlaces::default(),
             enclosing: None,
         });
@@ -408,6 +432,17 @@ pub(super) fn candidates<'p>(
     for (candidate, written) in candidates.iter_mut().zip(written_places(function, &loops)) {
         candidate.written = written;
     }
+    let mut kept = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        let path = node_of(function, candidate.region)?;
+        if enters_a_shared_map(function, checked, &path, &candidate)? {
+            declined.push((path, entered_map_decline_detail()));
+        } else {
+            kept.push(candidate);
+        }
+    }
+    let mut candidates = kept;
+    declined.sort_by(|(left, _), (right, _)| left.components.cmp(&right.components));
     // A candidate inside another is outlined from its chunk: the nearest
     // enclosing candidate's.
     for index in 0..candidates.len() {
@@ -421,6 +456,40 @@ pub(super) fn candidates<'p>(
         }
     }
     Ok((candidates, declined))
+}
+
+/// The statement of `region`.
+fn node_of(function: &IrFunction, region: IrRegionId) -> Result<NodePath, RewriteFailure> {
+    let node = function.analysis.regions[region.index()].node.ok_or(RewriteFailure::malformed())?;
+    function.analysis.nodes.get(node.index()).cloned().ok_or(RewriteFailure::malformed())
+}
+
+/// Whether a chunk of `candidate`, the loop at `path`, would select entries to
+/// write in a map its other iterations use: it forms one of the references
+/// `entered` holds, and [`narrow_borrows`] leaves it written through.
+fn enters_a_shared_map(
+    function: &IrFunction,
+    checked: &CheckedFunction,
+    path: &NodePath,
+    candidate: &Candidate<'_>,
+) -> Result<bool, RewriteFailure> {
+    if candidate.entered.is_empty() {
+        return Ok(false);
+    }
+    let scope = scope_of(checked, path)?;
+    let instructions = function.blocks.iter().flat_map(|block| block.instructions.iter().zip(&block.origins));
+    Ok(instructions.into_iter().any(|(instruction, origin)| {
+        matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
+            writable: Some(true),
+            write_places,
+            ..
+        }) if stays_writable(write_places, &scope, &candidate.written))
+            && function
+                .analysis
+                .nodes
+                .get(origin.node.index())
+                .is_some_and(|node| candidate.entered.contains(node))
+    }))
 }
 
 /// Outlines each of `candidates` ([`candidates`]) into a chunk in `layout`,
@@ -639,19 +708,24 @@ fn outline_families(
     Ok(indexed)
 }
 
+/// Whether a chunk of the loop with `scope` in scope, which writes `written`,
+/// writes through a borrow of `places` ([`narrow_borrows`]).
+fn stays_writable(places: &CheckedPlaces, scope: &[BindingId], written: &CheckedPlaces) -> bool {
+    places.each_overlaps(written, &|root| matches!(root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding)))
+}
+
 /// [PAR-2] a chunk writes through a borrow of a place in scope at its loop,
 /// `scope`, only where every such place the borrow may name overlaps one the
 /// loop writes, `written` [OWN-7]; the chunks of the loops in it included,
 /// which lie inside the chunk.
 fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[BindingId], written: &CheckedPlaces) {
-    let in_scope = |root| matches!(root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding));
     for instruction in outlined.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
             writable: writable @ Some(true),
             write_places,
             ..
         }) = instruction
-            && !write_places.each_overlaps(written, &in_scope)
+            && !stays_writable(write_places, scope, written)
         {
             *writable = Some(false);
         }
@@ -729,20 +803,7 @@ fn outline_one(
 
     // The captures: every binding in scope at the loop that holds a value
     // there, by binding id, but the accumulator, which the seed stands for.
-    let awaits = checked
-        .waiting
-        .context_awaits
-        .iter()
-        .map(|planned| (&planned.statement, planned.before))
-        .collect::<HashMap<_, _>>();
-    let mut scope = checked
-        .parameters
-        .iter()
-        .map(|parameter| parameter.binding)
-        .collect::<Vec<_>>();
-    if !scope_at(checked.body.as_deref().unwrap_or_default(), &path, &awaits, &mut scope) {
-        return Err(RewriteFailure::malformed());
-    }
+    let mut scope = scope_of(checked, &path)?;
     let accumulator = match actualization {
         LoopActualization::IndependentMap => None,
         LoopActualization::Reduction { accumulator, .. } => Some(accumulator),
