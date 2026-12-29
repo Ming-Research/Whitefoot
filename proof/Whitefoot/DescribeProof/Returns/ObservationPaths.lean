@@ -22,7 +22,7 @@ theorem listed_takes (laws : StateLaws σ) (one : OneEach st) (rooted : st.forma
     (parts : FormalParts st d (evalAll σ v st) a.entry a.store r ver p c ty)
     (listed : (r, z) ∈ callPlaces σ st info v a.store) :
     ∃ q x y, placeOf c q = some z ∧ contentValue (evalAll σ v st) ver = some x ∧
-      captureContents a.store c = some y ∧ Takes x y q := by
+      captureContents a.store c = some y ∧ StateProof.CallWrites.Takes x y q := by
   have cap := (formal_frame cover rooted mem formal parts).1
   have same : a.sameBut a := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
   obtain ⟨held, captured, picks⟩ := root_capture laws cover rooted same mem
@@ -42,7 +42,7 @@ theorem listed_takes (laws : StateLaws σ) (one : OneEach st) (rooted : st.forma
 /-- An observation above a listed write sees an aggregate where the
 old length lookup cannot admit an index. -/
 theorem alike_above_write {x y : Owned} {q : Path} {part : ObservedPart}
-    (taken : Takes x y q) (above : part.path <+: q) (strict : part.path ≠ q)
+    (taken : StateProof.CallWrites.Takes x y q) (above : part.path <+: q) (strict : part.path ≠ q)
     (support : part.prefixOnly = true ∨ part.lookup.isSome = true) :
     Alike (some x) (some y) part := by
   refine ⟨fun u pre _ => (taken.above u (pre.trans above)
@@ -63,7 +63,7 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
     (held : saved.root? (.binding act (entryName d.parameter)) = some (.range base es ks))
     (under : UnderEntry saved act e z)
     {q : Path} {w y : Owned} (path : placeOf (.range base es ks) q = some z)
-    (version : x = some w) (stored : captureContents s (.range base es ks) = some y) (taken : Takes w y q)
+    (version : x = some w) (stored : captureContents s (.range base es ks) = some y) (taken : StateProof.CallWrites.Takes w y q)
     {part : ObservedPart} {loc : Place} (physical : physicalObservation (.range base es ks) part = some loc) :
     Alike x (captureContents s (.range base es ks)) part := by
   obtain ⟨_, mem, _⟩ := under
