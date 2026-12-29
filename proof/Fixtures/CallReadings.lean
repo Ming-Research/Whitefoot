@@ -246,6 +246,10 @@ def countBoundary : Boundary Whitefoot.Ty RelClause :=
 #guard judged (rowText "reads(a.pages.len)") "part" id countBoundary []
   (some { reads := [("a", countRegion)] }) == some ([], true)
 
+-- Equal supporting words do not permit a different source spelling.
+#guard judged (rowText "reads(a.len)") "part" id countBoundary []
+  (some { reads := [("a", countRegion)] }) == some (["reads"], false)
+
 def lastRows : Rows := { reads := [("a", region (.window "last")), ("a", region (.measure "len"))] }
 
 #guard judged (rowText "reads(a.last), reads(a.len)") "part" id
