@@ -226,6 +226,21 @@ private theorem entry_under (ctl : d.ctl = .tail entry bindings rel) (bind : Ent
   exact cover _ (CallScope.tail_under_structural d.toRowWhole first written (row.structural bind.distinct hq parts)) q
     (held_places hq)
 
+/-- Carry the original caller's structural write boundary across a replacement.
+The full row checks the transfer, even when only a subset of its entries
+selects the places that can invalidate a waiting reference. -/
+theorem structuralWithin (ctl : d.ctl = .tail entry bindings rel)
+    (bind : EntryBindings d.b d.store act bindings) {chosen : Place → Prop}
+    (old : CallScope.Within chosen (d.b.structuralRow d.R.tc) d.f.act d.m.store) :
+    CallScope.Within chosen (d.b.structuralRow d.R.tc) act (bindArgs d.store act bindings) := by
+  intro r hr writes h found q hq
+  obtain ⟨inRow, parts⟩ := List.mem_filter.mp hr
+  have selected := CallScope.held_places (path := r.path) hq
+  rw [← found] at selected
+  obtain ⟨e, he, hw, z, hz, covers⟩ := (entry_under ctl bind inRow writes selected).2 parts
+  obtain ⟨c, hc, above⟩ := old.entry he hw hz
+  exact ⟨c, hc, ov_covers_trans above covers⟩
+
 /-- The new activation may write only under what the replaced one may, and at
 structural paths only under what it may there. -/
 theorem narrow (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBindings d.b d.store act bindings)
