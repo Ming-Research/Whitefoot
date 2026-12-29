@@ -18,6 +18,57 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {s : StrandId} {f : Frame SourcePt} {S : State (R.setting src)} {b : ArrivalAt (R.setting src)}
   {out : SValuation → Prop} {t : MomentView} {ends : List Root}
 
+/-- Read the moment of the actual control. A join uses the machine
+entering the wait. A scope exit records just the consumptions owed for
+owners still represented by the state. -/
+theorem operation_moment {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    {d : SymEdge (R.setting src)} {inputs : SValuation → Prop} {a : ArrivalAt (R.setting src)}
+    {first : List (Act (R.setting src))} {roots aside : List String}
+    (going : GoingFrom R src made earlier s g S inputs (some a) strand.reach d store events ctl
+      first [] [] roots aside b out)
+    (caller : d.dst.caller = g.point.caller)
+    {U : State (R.setting src)} (state : R.stateAt src (SPt.of f.point) = some U)
+    (fewer : ∀ x ∈ U.roots, ∃ y ∈ (S.applyAll d.acts).roots, y.1 = x.1) :
+    let owed := leftOwed strand.reach (S.applyAll d.acts) g.readAct ctl
+    R.Moment src m prior s f { trace := rowTrace made s store events owed, store := rowStore store owed }
+      (roots.map (Root.binding f.readAct)) := by
+  rcases going.leads with ⟨rfl | rfl, none_⟩ | ⟨rel, rfl⟩
+  · obtain rfl : roots = [] := none_
+    obtain ⟨_, saved, trace, moment⟩ := ListCalls.goto_arrival h free ex ready arrives row caller
+    have view : m.view = { trace := rowTrace made s store events [], store := rowStore store [] } := by
+      change ({ trace := m.trace, store := m.store } : MomentView) = _
+      rw [saved, trace]
+      unfold rowTrace
+      rw [List.append_nil] <;> rfl
+    rw [view] at moment
+    exact moment
+  · obtain rfl : roots = [] := none_
+    obtain ⟨n, sub, step, _⟩ := left_by h free ex ready arrives row
+    obtain ⟨_, _, _, _, _, _, saved, trace⟩ := join_step row.ready row.running row.row step
+    refine .inr ⟨_, _, _, _, _, _, _, row, rfl, n, sub, ?_⟩
+    change ({ trace := rowTrace made s store events [], store := rowStore store [] } : MomentView) =
+      { trace := n.trace, store := n.store }
+    rw [saved, trace]
+    unfold rowTrace
+    rw [List.append_nil] <;> rfl
+  · have owes := owed_next (r := strand.reach) (rel := rel) (act := f.readAct) (names := roots)
+      state fewer (fun x mem y hy eq => by
+        rw [going.acts] at hy
+        apply (left_roots hy).2
+        rw [eq]
+        exact mem)
+    refine .inr ⟨_, _, _, _, _, _, _, row, rfl, ?_⟩
+    unfold Reader.leftView
+    dsimp only [leftOwed, List.nil_append]
+    rw [row.own, owes]
+
 theorem measured_at (laws : StateLaws (R.setting src)) (wf : S.WellFormed = true)
     {late : List (Act (R.setting src))} (all : AllLeave late)
     (leaves : ∀ rest, List.Perm rest late → ∃ last, LeavesIn f.readAct t.trace ends S rest b last)
