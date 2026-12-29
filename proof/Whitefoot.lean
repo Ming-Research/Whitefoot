@@ -1677,6 +1677,7 @@ import Whitefoot.RowActsStatements.WriteComposition
 import Whitefoot.RowActsStatements.Forms
 import Whitefoot.DescribeProof.Forms.ArgumentPrefix
 import Whitefoot.RowActsStatements.HostArgumentBorrows
+import Whitefoot.RowActsStatements.HostReferences
 import Whitefoot.RowActsStatements.ArgumentBorrows
 import Whitefoot.DescribeProof.Forms.ArgumentBorrows
 import Whitefoot.RowActsStatements.Arrivals
