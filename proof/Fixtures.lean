@@ -305,6 +305,7 @@ import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
 import Fixtures.AccessComparison
 import Fixtures.RaceParts
+import Fixtures.OverlapCounts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.SerialCalls
@@ -315,6 +316,12 @@ import Fixtures.MemberTransfer
 import Fixtures.MemberRows
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions
+import Fixtures.AppendSite
+import Fixtures.AppendBirth
+import Fixtures.AppendOrder
+import Fixtures.AppendNested
+import Fixtures.SoloPrefixes
+import Fixtures.MemberEntry
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
@@ -409,6 +416,7 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.TrustedStarts
 import Fixtures.SuppliedFrame
 import Fixtures.SuppliedWaiting
 import Fixtures.SuppliedCreation
@@ -561,3 +569,4 @@ import Fixtures.VersionCutsTesting
 import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
+import Fixtures.SelectionCuts

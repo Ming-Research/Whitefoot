@@ -266,8 +266,11 @@ def lastTwo : EntryStart := passesRange (lent "k") [slotOf 1, slotOf 2]
 
 /-! ## Starts no caller can make -/
 
+section
+variable {U : Type} [DecidableEq U]
+
 /-- Whether the start passes argument `x` a value of type `t`. -/
-def passedValue (tc : TypeCells T) (s : EntryStart) (objectTy : Nat → T) (x : String) (t : T) : Bool :=
+def passedValue (tc : TypeCells U) (s : EntryStart) (objectTy : Nat → U) (x : String) (t : U) : Bool :=
   s.args.any fun a => a.1 == x &&
     match a.2 with
     | .owned v => startValue tc s.objects objectTy t v
@@ -284,7 +287,7 @@ def keepsHandle (written : List Place) (o : ObjId) (x : String) (v : Owned) : Bo
 
 /-- Whether each frozen object that the argument `h` of parameter `x` reaches
 is kept by a handle of the caller's bindings (`keepsHandle`). -/
-def argKept (b : Body T) (s : EntryStart) (x : String) (h : Held) : Bool :=
+def argKept (b : Body U) (s : EntryStart) (x : String) (h : Held) : Bool :=
   (h.targets.getD [] ++ h.support.places).all fun q =>
     match q.root with
     | .frozen o => s.caller.any fun y =>
@@ -292,10 +295,11 @@ def argKept (b : Body T) (s : EntryStart) (x : String) (h : Held) : Bool :=
     | _ => true
 
 /-- `FrozenKept` for handles of the caller's bindings, decided. -/
-def keptCheck (b : Body T) (s : EntryStart) : Bool :=
+def keptCheck (b : Body U) (s : EntryStart) : Bool :=
   b.params.all fun p => decide (p.2.2 = .own) || s.args.all fun a => a.1 != p.1 || argKept b s p.1 a.2
 
-theorem kept_of_check {b : Body T} {s : EntryStart} (check : keptCheck b s = true) : FrozenKept b s := by
+omit [DecidableEq U] in
+theorem kept_of_check {b : Body U} {s : EntryStart} (check : keptCheck b s = true) : FrozenKept b s := by
   intro x t h param arg p reached o root
   rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp check (x, t, .ref) param) with own | here
   · exact nomatch (of_decide_eq_true own : BindMode.ref = BindMode.own)
@@ -316,7 +320,7 @@ theorem kept_of_check {b : Body T} {s : EntryStart} (check : keptCheck b s = tru
 typing of the caller's bindings and of the objects, but for the objects'
 walks, decided. `startFormed_of_check` holds it to `StartFormed`: a condition
 added there has to be added here. -/
-def startCheck (tc : TypeCells T) (b : Body T) (s : EntryStart) (callerTy : String → T) (objectTy : Nat → T) : Bool :=
+def startCheck (tc : TypeCells U) (b : Body U) (s : EntryStart) (callerTy : String → U) (objectTy : Nat → U) : Bool :=
   formedCheck s && keptCheck b s &&
     s.objects.zipIdx.all (fun x => startValue tc s.objects objectTy (objectTy x.2) x.1.value) &&
     s.caller.all (fun x => startValue tc s.objects objectTy (callerTy x.1) x.2 && (!machineName x.1 &&
@@ -325,15 +329,16 @@ def startCheck (tc : TypeCells T) (b : Body T) (s : EntryStart) (callerTy : Stri
     b.params.all fun p => decide (p.2.2 = .own) ||
       s.args.all fun a => a.1 != p.1 || startSelects tc s callerTy objectTy b p.1 p.2.1 a.2
 
-theorem startFormed_of_check {tc : TypeCells T} {b : Body T} {s : EntryStart} {callerTy : String → T}
-    {objectTy : Nat → T} (check : startCheck tc b s callerTy objectTy = true)
-    (walks : ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.walk = releaseWalk tc (objectTy i)) :
-    StartFormed tc (some b) s := by
+theorem startFormed_meets_of_check {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy : String → U}
+    {objectTy : Nat → U} (check : startCheck tc b s callerTy objectTy = true)
+    (walks : ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.walk = releaseWalk tc (objectTy i))
+    {meets : (Nat → U) → Prop} (ok : meets objectTy) :
+    StartFormed tc (some b) s meets := by
   unfold startCheck at check
   simp only [Bool.and_eq_true] at check
   obtain ⟨⟨⟨⟨⟨formed, kept⟩, objects⟩, caller⟩, args⟩, refs⟩ := check
   refine ⟨formed_of_check formed, (fun b' eq => by obtain rfl := Option.some.inj eq; exact kept_of_check kept),
-    callerTy, objectTy, ⟨?_, ?_, ?_, ?_⟩, trivial⟩
+    callerTy, objectTy, ⟨?_, ?_, ?_, ?_⟩, ok⟩
   · intro i x get
     exact ⟨List.all_eq_true.mp objects (x, i) (List.mk_mem_zipIdx_iff_getElem?.mpr get), walks i x get⟩
   · intro x v mem
@@ -362,6 +367,14 @@ theorem startFormed_of_check {tc : TypeCells T} {b : Body T} {s : EntryStart} {c
     rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp here (x, h) arg) with other | here
     · simp at other
     · exact here
+
+theorem startFormed_of_check {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy : String → U}
+    {objectTy : Nat → U} (check : startCheck tc b s callerTy objectTy = true)
+    (walks : ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.walk = releaseWalk tc (objectTy i)) :
+    StartFormed tc (some b) s :=
+  startFormed_meets_of_check check walks trivial
+
+end
 
 /-- The entry of lowered code. -/
 def bodyOf (L : Lowered) : Body T := L.prog.getD 0 {}
