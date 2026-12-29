@@ -66,7 +66,7 @@ theorem Here.past_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   refine ⟨fun _ => by rw [phase]; decide, ?_⟩
   rcases h.source_or_blocked (by rw [phase]; decide) jumps with source | blocked
   case inr => exact blocked _ _
-  have row := h.atPoint premises read
+  have row := h.atPoint premises.static read
   have begun := h.begun premises.validity source read
   have point : f.point = ⟨fn.name, f.point.pos, 13, none⟩ :=
     RootTypes.source_same h.named rfl phase h.caller
@@ -107,7 +107,7 @@ theorem Here.join_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   refine ⟨fun _ => by rw [phase]; decide, ?_⟩
   rcases h.source_or_blocked (by rw [phase]; decide) jumps with source | blocked
   case inr => exact blocked _ _
-  have row := h.atPoint premises read
+  have row := h.atPoint premises.static read
   have begun := h.begun premises.validity source read
   have point : f.point = ⟨fn.name, f.point.pos, 14, none⟩ :=
     RootTypes.source_same h.named rfl phase h.caller

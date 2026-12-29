@@ -1929,6 +1929,7 @@ import Whitefoot.DescribeProof.Forms.Returning.SpentForms
 import Whitefoot.DescribeProof.Forms.Returning.SpentValues
 import Whitefoot.DescribeProof.Forms.Returning.ArgumentSlots
 import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
+import Whitefoot.DescribeProof.Forms.Returning.CallReturn
 import Whitefoot.DescribeProof.Forms.Returning.CallRows
 import Whitefoot.DescribeProof.Forms.Returning.Steps
 import Whitefoot.DescribeProof.Forms.Scopes

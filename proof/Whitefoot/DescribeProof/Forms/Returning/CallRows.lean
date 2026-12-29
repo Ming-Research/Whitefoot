@@ -121,13 +121,13 @@ theorem Here.call_step (h : Here R src m prior s f strand fn s0 st0 inputs) (acc
     (reads : R.Reads src) {e : Tree} (kind : s0.stmt.prod ≠ "atomic_stmt")
     (called : AllCall (R.params src) (R.stateParams src) (R.source src) fn.name e
       (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
-    (stops : ∀ dc, declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
+    (stops : PassesCall (R.symbolic src) (SPt.of f.point) →
       ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
         stuckOwner why = some .operations → R.SiteReached src) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
-  obtain ⟨dc, declared⟩ := called.2 (h.listed accepts reads).1
+  have passes := h.passes accepts reads called.1
   exact ⟨fun is => (kind (by simpa [prodAt, h.stands] using is)).elim,
-    fun _ _ _ _ no => (no (h.passes accepts reads called.1)).elim, stops dc declared⟩
+    fun _ _ _ _ no => (no passes).elim, stops passes⟩
 
 /-- The first row of a return or a propagation of a call. -/
 theorem Here.first_call (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src)
@@ -139,7 +139,7 @@ theorem Here.first_call (h : Here R src m prior s f strand fn s0 st0 inputs) (ac
       propagated? pi.stmt = some e)
     (calls : ¬ (callOf (R.params src) (R.source src) e = none ∧
       declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none))
-    (stops : ∀ dc, declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
+    (stops : PassesCall (R.symbolic src) (SPt.of f.point) →
       ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
         stuckOwner why = some .operations → R.SiteReached src) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
@@ -165,7 +165,7 @@ theorem Here.second_call (h : Here R src m prior s f strand fn s0 st0 inputs) (a
       propagated? move.stmt = some e)
     (calls : ¬ (callOf (R.params src) (R.source src) e = none ∧
       declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none))
-    (stops : ∀ dc, declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
+    (stops : PassesCall (R.symbolic src) (SPt.of f.point) →
       ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
         stuckOwner why = some .operations → R.SiteReached src) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
