@@ -134,3 +134,36 @@ example {m n : Machine Pt} {s : StrandId} {st : Strand Pt} {c : Script} {env : E
     exact more.elim (fun h => h empty) (fun h => h clear)
 
 end Probe.FieldRows
+
+namespace Probe.LaterEntry
+open Kernel
+
+-- The two bodies have distinct entry points. The first returns immediately,
+-- so the second frame becomes ready exactly one step after the launch.
+def code : Script := ⟨[
+  [fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+   fun _ => .finish (.ret [])],
+  [fun _ => .finish (.ret [])],
+  [fun _ => .finish (.ret [])]]⟩
+
+def env := ({} : Env).inOrder
+def initial : Machine Pt := Machine.start code
+def launched := (stepBy code env initial []).getD initial
+def ready := (stepBy code env launched []).getD launched
+
+def first : Frame Pt := {point := (1, 0), act := ([0], 0), origin := [0]}
+def second : Frame Pt := {point := (2, 0), act := ([1], 0), origin := [1]}
+def caller : Frame Pt := {point := (0, 1), act := ([], 0), origin := []}
+
+theorem second_entry :
+    stepBy code env initial [] = some launched ∧
+    OrderedMember initial launched [] second.origin 1 ∧
+    stepBy code env launched [] = some ready ∧
+    BeforeMember code env [] [second, caller] launched ready := by
+  have returned : stepBy code env launched [] = some ready := rfl
+  refine ⟨rfl, rfl, returned, .earlier launched ready ready (.strand [])
+    {id := [], frames := [first, second, caller], steps := 1} [first]
+    rfl rfl (.inl (by simp)) returned ?_⟩
+  exact .here ready {id := [], frames := [second, caller], steps := 2} rfl rfl rfl rfl
+
+end Probe.LaterEntry
