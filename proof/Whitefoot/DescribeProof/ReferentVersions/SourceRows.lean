@@ -37,7 +37,7 @@ private theorem seen_static (seen : Seen σ tc (Shaped tc) idx val ty obs
       | nil =>
         change Seen _ _ _ _ _ _ _ [.measure m] at seen
         cases seen with
-        | measure word _ => exact .measure word
+        | measure word words => exact .measure word words
       | cons s ss =>
         change Seen _ _ _ _ _ _ _ (.measure m :: _ :: _) at seen
         cases seen
@@ -93,7 +93,7 @@ private theorem group_cut (pre post : ObservationPath) (x y : SRowSelection)
     | stop => exact .stop
     | field part rest => exact .field part (ih rest)
     | payload part rest => exact .payload part (ih rest)
-    | measure word => exact .measure word
+    | measure word words => exact .measure word words
 
 private theorem group_measure (pre post : ObservationPath) (x y : SRowSelection)
     (head : ∃ m rest, pre ++ .group x :: post = .measure m :: rest) :
@@ -220,9 +220,9 @@ private theorem cut_alike {o o' : ObservationPath} (cut : CutAt σ ty o steps) (
     cases alike with
     | same _ rest => exact .payload part (ih rest)
     | offsets bad => exact absurd bad Bool.false_ne_true
-  | measure word =>
+  | measure word words =>
     cases alike with
-    | same => exact .measure word
+    | same => exact .measure word words
     | offsets bad => exact absurd bad Bool.false_ne_true
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in

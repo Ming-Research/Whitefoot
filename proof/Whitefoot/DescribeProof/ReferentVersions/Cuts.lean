@@ -1,3 +1,4 @@
+import Whitefoot.RegionReads
 import Whitefoot.DescribeProof.ReferentVersions.Apart
 import Whitefoot.DescribeProof.ReferentVersions.Writes
 
@@ -25,6 +26,7 @@ inductive CutAt (σ : StateSetting) : σ.Ty → ObservationPath → List RowStep
   | payload {ty v f tag i el o steps} : σ.payloadField ty v f = some (i, el) → CutAt σ el o steps →
       CutAt σ ty (.payload v f :: o) (.payload tag i :: steps)
   | measure {ty m i o} : (∀ a path, σ.measurePath ty a m = some path → path = [i]) →
+      RegionReads.WordsBesideSlots σ ty →
       CutAt σ ty (.measure m :: o) [.measure i]
 
 theorem CutAt.under {ty : σ.Ty} {o : ObservationPath} {steps : List RowStep}
@@ -53,7 +55,7 @@ theorem CutAt.under {ty : σ.Ty} {o : ObservationPath} {steps : List RowStep}
       split at mem
       · simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using ih mem
       · cases mem
-  | @measure t m i tail word =>
+  | @measure t m i tail word _ =>
     cases w with
     | none =>
       rw [step_measure] at mem

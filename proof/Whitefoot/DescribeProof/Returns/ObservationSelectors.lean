@@ -18,8 +18,9 @@ variable {σ : StateSetting} {ty : σ.Ty} {o : ObservationPath} {steps : List Ro
 /-- The only descriptor outside the cut that needs a separate comparison
 is a support word at a measure step. Keep its actual path and query. -/
 def MeasureSupportAt (σ : StateSetting) (cut : Path) (part : ObservedPart) : Prop :=
-  ∃ pre i t a m q, cut = pre ++ [i] ∧ q ∈ σ.layoutSupport t a (.measure m) ∧
-    part.path = pre ++ q ∧ part.descriptor = true ∧ part.lookup = none
+  ∃ pre i t a m j rest, cut = pre ++ [i] ∧ (j :: rest) ∈ σ.layoutSupport t a (.measure m) ∧
+    part.path = pre ++ (j :: rest) ∧ j ≠ Layout.slots ∧ j ≠ Layout.len ∧ j ≠ i ∧
+    part.descriptor = true ∧ part.lookup = none
 
 theorem CutAt.locate (cut : CutAt σ ty o steps)
     (mem : part ∈ observePath σ idx o base ty w false) :
@@ -47,7 +48,7 @@ theorem CutAt.locate (cut : CutAt σ ty o steps)
       split at mem
       · simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using ih mem
       · cases mem
-  | @measure t m i tail word =>
+  | @measure t m i tail word words =>
     rw [step_measure, List.mem_append, List.mem_singleton] at mem
     rcases mem with dep | eq
     · cases w with
@@ -60,7 +61,20 @@ theorem CutAt.locate (cut : CutAt σ ty o steps)
         · have eq := word a q (Option.mem_toList.mp atWord)
           subst q
           exact .inl (List.prefix_refl _)
-        · exact .inr (.inr ⟨base, i, t, a, m, q, rfl, extra, rfl, rfl, rfl⟩)
+        · obtain ⟨j, rest, rfl, slot, len⟩ := words a (.measure m) q member
+          by_cases same : j = i
+          · subst j
+            left
+            change base ++ [i] <+: base ++ (i :: rest)
+            exact ⟨rest, by simp⟩
+          have other : j ≠ Layout.len := by
+            intro eq
+            rcases len eq with lookup | ⟨_, bad⟩ | ⟨name, tag, backed⟩
+            · cases lookup
+            · cases bad
+            · cases tag
+              exact same (List.cons.inj (word a _ backed)).1
+          exact .inr (.inr ⟨base, i, t, a, m, j, rest, rfl, extra, rfl, slot, other, same, rfl, rfl⟩)
     · subst part
       cases w with
       | none => exact .inr (.inl ⟨by change base ++ [] <+: base ++ [i]; rw [List.append_nil]; exact ⟨_, rfl⟩, rfl, rfl⟩)
