@@ -156,7 +156,7 @@ private theorem outer_lookup {r : String} {names : List String} (mem : r ∈ nam
   | cons n ns ih =>
     by_cases same : r = n
     · subst n
-      simp [outerNames, List.lookup, homeIn]
+      simp [outerNames, homeIn]
     · have tail := ih ((List.mem_cons.mp mem).resolve_left same)
       unfold outerNames
       rw [List.map_cons, List.lookup]
@@ -174,7 +174,7 @@ theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
     (parent : ∀ v, inside = some v → r ∈ v.bound) :
     let v := runMember fn c.f inside starter p pi given
     v.owner own r = starter ∧ r ∈ v.bound ∧ (Place.binding own r).outsideCopies = true := by
-  obtain ⟨names, valid⟩ := ok.run info fn inside starter given
+  obtain ⟨names, valid⟩ := FnReads.agreesOnOutputs.run ok info fn inside starter given
   have bound : r ∈ (runMember fn c.f inside starter p pi given).bound := by rw [names]; exact out
   obtain ⟨mem, plain⟩ := valid r bound
   refine ⟨?_, bound, by simp [Place.outsideCopies, Place.binding, plain]⟩
@@ -222,7 +222,7 @@ theorem untouched.in_member {c : FnReads} {sites : List SourceSite} {first p : S
   have noUse : r ∉ usedRefs c.f [p] := by
     simpa [memberUses] using (Bool.and_eq_true_iff.mp unused).1
   have noReturn : r ∉ (runMember fn c.f inside starter p pi given).bound := by
-    rw [(ok.run info fn inside starter given).1]
+    rw [(FnReads.agreesOnOutputs.run ok info fn inside starter given).1]
     simpa using (Bool.and_eq_true_iff.mp unused).2
   refine ⟨?_, noReturn⟩
   have notGiven : r ∉ (runMember fn c.f inside starter p pi given).given := by
