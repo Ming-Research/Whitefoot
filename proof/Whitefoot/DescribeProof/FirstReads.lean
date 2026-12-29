@@ -658,7 +658,7 @@ theorem begins_listReturn {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (ret : p
     (phase : pt.phase = 17) (slots : ∀ j, N (listSlot act j).root) :
     Begins N (stmtRow mk prm src posInfo pt act f pi) := by
   have early : (leavePhase 0 ≤ 17) = False := eq_false (by decide)
-  simp only [stmtRow, early, phase, ret, show (17 == 0 || 17 == 16) = false by decide,
+  simp only [stmtRow, routeReturn, early, phase, ret, show (17 == 0 || 17 == 16) = false by decide,
     beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
   refine begins_listSlots slots ?_
   simp only [List.zip_nil_right, writeAll]
