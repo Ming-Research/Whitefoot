@@ -54,7 +54,8 @@ theorem layerLookup {q : SPt} {i : Into (siteStateSetting src) SPt}
         | .header e acts h => .header e acts { h with invariants :=
             (h.invariants.zipIdx.filter fun v => !(x::xs).contains (p, v.2)).map (·.1) }
         | _ => a) found
-      cases i <;> exact edited
+      cases i <;> refine Eq.trans ?_ edited <;> apply congrArg (List.lookup q) <;>
+        apply List.map_congr_left <;> rintro ⟨_, a⟩ _ <;> cases a <;> rfl
   dsimp only
   unfold enterAlone
   dsimp only
