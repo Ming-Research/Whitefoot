@@ -360,7 +360,7 @@ def TypesStep (R : Reader) (src : SourceProgram) : Prop :=
 
 theorem typed_prefixes {R : Reader} {src : SourceProgram} (know : FormalsApart.RunsKnown R src)
     (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src) (step : TypesStep R src) : TypedPrefixes R src := by
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (step : TypesStep R src) : TypedPrefixes R src := by
   intro p S pre post mem wf a b inputs out taken start w hw cov
   obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts plain mem
   refine (acts_with know.laws TypedWith taken wf (actsKept_append (xs := pre) kept).1

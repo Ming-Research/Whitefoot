@@ -89,6 +89,18 @@ references takes it: the number is at no place that steps of types lead to. -/
 def Reader.NoLengthReferences (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) → S.formsNoLength acts = true
 
+/-- An act that reaches entries from a map, as distinct from a run already passed in. -/
+def Act.selectsEntries {σ : StateSetting} : Act σ → Bool
+  | .entries .. => true
+  | _ => false
+
+/-- The held-reference induction uses steps of the map's type to reach each
+entry. Until those steps are available, it covers transfers without this
+formation. This is independent of borrowing a length. -/
+def Reader.NoEntrySelections (R : Reader) (src : SourceProgram) : Prop :=
+  ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+    ∀ act ∈ acts, act.selectsEntries = false
+
 /-- What a reference holds refers to values of the type `ty` in the store: the
 part of `ReadUse.available` that says nothing of a path below it. -/
 def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop :=
@@ -279,7 +291,7 @@ def SelectedTargetsKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
-`Reader.NoLengthReferences`, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
+`Reader.NoLengthReferences` and `Reader.NoEntrySelections`, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
@@ -311,7 +323,7 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
-`Reader.NoLengthReferences`, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
+`Reader.NoLengthReferences` and `Reader.NoEntrySelections`, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
 the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →

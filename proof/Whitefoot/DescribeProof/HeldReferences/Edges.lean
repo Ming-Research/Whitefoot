@@ -24,7 +24,7 @@ variable {σ : StateSetting}
 /-! ## What the code says of an edge -/
 
 theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
-    (plain : S.formsNoLength [act] = true) : Coded S act := by
+    (plain : S.formsNoLength [act] = true) (entries : act.selectsEntries = false) : Coded S act := by
   cases act with
   | write root place w ver =>
     cases w with
@@ -39,6 +39,7 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
     | effect => exact (Bool.false_ne_true h).elim
     | value _ => exact ⟨(fun e => nomatch e), fun e => nomatch e⟩
     | consumed => exact (Bool.false_ne_true h).elim
+  | entries => cases entries
   | constant name c => exact (Bool.false_ne_true h).elim
   | leave root => exact Option.isNone_iff_eq_none.1 h
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h
@@ -50,15 +51,17 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
   | _ => trivial
 
 theorem actsKept_of : ∀ {acts : List (Act σ)} {S : State σ} {made : List String}, S.actsFormed acts = true →
-    S.temporariesKept made acts = true → S.formsNoLength acts = true → ActsKept S made acts
-  | [], _, _, _, _, _ => trivial
-  | act :: acts, S, made, formed, kept, plain => by
+    S.temporariesKept made acts = true → S.formsNoLength acts = true →
+    (∀ act ∈ acts, act.selectsEntries = false) → ActsKept S made acts
+  | [], _, _, _, _, _, _ => trivial
+  | act :: acts, S, made, formed, kept, plain, entries => by
     have plain := Bool.and_eq_true_iff.1 plain
     have formed := Bool.and_eq_true_iff.1 formed
     simp only [State.temporariesKept, Bool.and_eq_true] at kept
     obtain ⟨⟨⟨binds, divides⟩, whole, edge⟩, rest⟩ := kept
-    refine ⟨formed.1, coded_of edge (Bool.and_eq_true_iff.2 ⟨plain.1, rfl⟩), ⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩,
-      actsKept_of formed.2 rest plain.2⟩
+    refine ⟨formed.1, coded_of edge (Bool.and_eq_true_iff.2 ⟨plain.1, rfl⟩) (entries act List.mem_cons_self),
+      ⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩,
+      actsKept_of formed.2 rest plain.2 (fun a ha => entries a (List.mem_cons_of_mem _ ha))⟩
     · rw [eq] at binds
       have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || made.contains (S.canon x)) = true := binds
       rw [refers] at one

@@ -508,7 +508,7 @@ theorem stores_entries {st : State σ} (c : Clear A st) (name length map set : S
   obtain ⟨t, ht, hu⟩ := List.mem_filterMap.1 hu
   unfold State.entriesTarget at hu
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hu
-  exact targetsOf_clear c t ht
+  exact ⟨targetsOf_clear c t ht, trivial⟩
 
 theorem stores_refPart {st : State σ} (c : Clear A st) (name ref : String) (path : SPath) (ty : σ.Ty) :
     Stores A st (st.refPart name ref path ty) := by

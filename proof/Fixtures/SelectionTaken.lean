@@ -4,6 +4,7 @@ import Fixtures.MapMeasures
 import Fixtures.NumberChecks
 import Fixtures.RowActsInstances
 import Whitefoot.DescribeProof.Expressions.SelectedEntries
+import Whitefoot.DescribeStatements.References
 
 /-!
 # The act that selects a map's entries, taken as the row takes it [PRE-1, REF-1, REF-2]
@@ -203,6 +204,15 @@ private def recorded (ks : Prelude.KeySet) : Option Held := do
   (List.replicate 3 (true, true))
 #guard rowGives (store MapMeasures.twoKeys.owned held) != some (selection twoOthers) &&
   recorded MapMeasures.twoKeys != some (selection twoOthers)
+
+-- The source forms a nonempty selection without borrowing its length.
+-- Only the last act lies outside the held-reference induction.
+#eval OwnFixture.expectEq "selection and length are independent premises"
+  ([true, false].map fun known =>
+    let xs := acts known
+    (rowGives (store MapMeasures.oneKey.owned held) == some (selection MapMeasures.oneKey),
+      (stateAtEntry σ signature).formsNoLength xs, xs.dropLast.any Act.selectsEntries, xs.any Act.selectsEntries))
+  (List.replicate 2 (true, true, false, true))
 
 /-! ## What stops both -/
 

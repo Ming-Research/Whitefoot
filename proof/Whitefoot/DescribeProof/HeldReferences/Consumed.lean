@@ -153,6 +153,10 @@ theorem pass_place {m : Nat} {t : Tree} {k : KeyedPlace → Row P} (h : ∀ x, T
     Takes c.place c.ends (withPlace c.prm c.src c.act c.scope m t k) :=
   (Takes.operands.operands c.prm c.src c.act c.scope m).2.1 t k k h
 
+theorem pass_bytes {ps : List Place} {k : Prelude.MapKey → Row P}
+    (h : ∀ key, Takes c.place c.ends (k key)) : Takes c.place c.ends (Row.readKeyBytes ps k) :=
+  Takes.operands.keyBytes ps k k h
+
 theorem pass_base {held : Bool} {q : KeyedPlace} {k : Held → Row P} (h : ∀ x, Takes c.place c.ends (k x)) :
     Takes c.place c.ends (withRunBase held q k) := Takes.operands.runBase held q k k h
 
@@ -249,6 +253,7 @@ theorem Steps.later {s : Tree} {ss : List Tree} (h : c.Steps ss) : c.Steps (s ::
           | with_reducible exact again _ _ _
           | (with_reducible apply Takes.read; intro)
           | (with_reducible apply pass_atom; intro)
+          | (with_reducible apply pass_bytes; intro)
           | (rename_i eq _; cases eq; done)
           | split
       | cons s' more =>
@@ -262,6 +267,7 @@ theorem Steps.later {s : Tree} {ss : List Tree} (h : c.Steps ss) : c.Steps (s ::
           | (rename_i eq _; cases eq; with_reducible exact element _ _ _)
           | (with_reducible apply Takes.read; intro)
           | (with_reducible apply pass_atom; intro)
+          | (with_reducible apply pass_bytes; intro)
           | split
   · cases m with
     | zero =>
@@ -283,7 +289,8 @@ theorem Steps.below {ss : List Tree} (h : c.Steps ss) : ∀ above : List Tree, c
 
 /-- A subscript whose offset takes the place. -/
 theorem Atom.head {s a : Tree} {o : Tok} {more ss : List Tree} (h : c.Atom a) (kids : s.kids = .leaf o :: a :: more)
-    (atom : a.prod = "atom") (single : hasNode more "range_tail" = false) : c.Steps (s :: ss) := by
+    (atom : a.prod = "atom") (single : hasNode more "range_tail" = false)
+    (unkeyed : c.prm.key c.src s = none) : c.Steps (s :: ss) := by
   cases a with
   | leaf t => simp [Tree.prod] at atom
   | node pr ak =>
@@ -307,7 +314,7 @@ theorem Atom.head {s a : Tree} {o : Tok} {more ss : List Tree} (h : c.Atom a) (k
         · exfalso; grind
         · rename_i eq
           cases kids.symm.trans eq
-          simp only [single, Bool.false_eq_true, ite_false]
+          simp only [single, Bool.false_eq_true, ite_false, unkeyed]
           exact h _ _
         · exfalso; grind
     · cases m with
@@ -532,18 +539,31 @@ theorem borrowed_run {w : Tree} {run : RunBorrow} (kids : n.kids = [.node "borro
 
 /-- A borrow of a place. -/
 theorem borrowed_place {w : Tree} (kids : n.kids = [.node "borrow_expr" [w, t]]) (formed : runBorrow? t = none)
-    (h : c.Way t) : c.Atom n := by
+    (ordinary : entriesBorrow? (c.prm.key c.src) t = none) (h : c.Way t) : c.Atom n := by
   intro m k
   cases m with
   | zero => exact atom_zero
   | succ m =>
-    simp only [withAtom, kids, formed]
+    simp only [withAtom, kids, formed, ordinary]
     split
     · next b found =>
       split
       · next holder held => exact (h.no_measured found held).elim
       · exact .outside _
     · exact h.takes _ _
+
+/-- An entry selection evaluates the map before the set. -/
+theorem borrowed_selection {w : Tree} (kids : n.kids = [.node "borrow_expr" [w, t]]) (formed : runBorrow? t = none)
+    {map set : Tree} (chosen : entriesBorrow? (c.prm.key c.src) t = some (map, set))
+    (h : c.Way map ∨ c.Way set) : c.Atom n := by
+  intro m k
+  cases m with
+  | zero => exact atom_zero
+  | succ m =>
+    simp only [withAtom, kids, formed, chosen]
+    rcases h with first | second
+    · exact first.takes _ _
+    · exact pass_place fun _ => second.takes _ _
 
 /-- A `move` of a place the walk to which takes `c.place`. -/
 theorem moved_place {o : Tok} (kids : n.kids = [.leaf o, t]) (h : c.Way t) : c.Atom n := by
@@ -651,6 +671,13 @@ theorem still_cons {a : Act σ} (one : ∀ ver, Act.write r [] .consumed ver ≠
 
 theorem still_one {a : Act σ} (one : ∀ ver, Act.write r [] .consumed ver ≠ a) : ¬ Consumes r [a] :=
   still_cons one still_nil
+
+theorem forming_still (q : PlaceAt) (name : String) (ty : σ.Ty) :
+    Gives (q.forming (σ := σ) name ty) fun a => ¬ Consumes r [a] := by
+  unfold PlaceAt.forming
+  split
+  · exact gives_some (still_one fun _ e => by cases e)
+  · exact gives_map (gives_any _) fun _ _ => still_one fun _ e => by cases e
 
 theorem reading_still (q : PlaceAt) (name : String) : Gives (q.reading (σ := σ) name) fun a => ¬ Consumes r [a] := by
   unfold PlaceAt.reading
@@ -816,6 +843,7 @@ structure WalksTake (c : Taking P) (rd : ActReads σ) (r : String) (fuel : Nat) 
   steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Consumes r x.1 → c.Steps ss
 
 theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src)
+    (keys : rd.key = c.prm.key c.src)
     (at_ : ∀ x, List.lookup x c.scope = some r → c.place = Place.binding c.act r) : ∀ fuel, WalksTake c rd r fuel
   | 0 => by
     refine ⟨fun _ _ => ?_, fun _ _ _ => ?_, fun _ _ _ _ => ?_, fun _ _ => ?_, fun _ _ _ => ?_⟩
@@ -825,7 +853,7 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
     · unfold placeActs; exact gives_none
     · unfold stepsActs; exact gives_none
   | fuel + 1 => by
-    have ih := walks_take names measures at_ fuel
+    have ih := walks_take names measures keys at_ fuel
     refine ⟨fun name a => ?_, fun name run e => ?_, fun name p b how => ?_, fun name p => ?_, fun name j ss => ?_⟩
     · unfold atomActs
       split
@@ -837,15 +865,39 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
         · next run formed =>
           exact gives_map (ih.run _ _ _) fun ⟨_, _⟩ h cons => Taking.borrowed_run kids formed (h cons)
         · next formed =>
-          refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          unfold PlaceAt.forming
           split
-          · exact gives_bind (Q := fun a => ¬ Consumes r [a]) (gives_some (still_one fun _ e => by cases e))
-              fun _ still => gives_some fun cons => Taking.borrowed_place kids formed (h (consumes_first cons still))
-          · exact gives_bind (Q := fun a => ¬ Consumes r [a])
-              (gives_map (gives_any _) fun _ _ => still_one fun _ e => by cases e)
-              fun _ still => gives_some fun cons => Taking.borrowed_place kids formed (h (consumes_first cons still))
+          · next map set chosen =>
+            refine gives_bind (ih.place _ _) fun ⟨_, p⟩ first => ?_
+            refine gives_bind (ih.place _ _) fun ⟨_, q⟩ second => ?_
+            dsimp only
+            unfold selectingActs
+            rw [keys] at chosen
+            intro result made cons
+            obtain ⟨_, made, eq⟩ := Option.bind_eq_some_iff.1 made
+            cases eq
+            obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+            obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.1 made
+            obtain ⟨_, hm, made⟩ := Option.bind_eq_some_iff.1 made
+            obtain ⟨ty', _, made⟩ := Option.bind_eq_some_iff.1 made
+            obtain ⟨_, hk, made⟩ := Option.bind_eq_some_iff.1 made
+            obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+            cases made
+            refine Taking.borrowed_selection kids formed chosen ?_
+            rcases consumes_split (consumes_first cons
+              (still_cons (fun _ e => by cases e) (still_one fun _ e => by cases e))) with h | h
+            · exact .inl (first (consumes_first h (forming_still p _ ty _ hm)))
+            · exact .inr (second (consumes_first h (forming_still q _ ty' _ hk)))
+          · next ordinary =>
+            rw [keys] at ordinary
+            refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            unfold PlaceAt.forming
+            split
+            · exact gives_bind (Q := fun a => ¬ Consumes r [a]) (gives_some (still_one fun _ e => by cases e))
+                fun _ still => gives_some fun cons => Taking.borrowed_place kids formed ordinary (h (consumes_first cons still))
+            · exact gives_bind (Q := fun a => ¬ Consumes r [a])
+                (gives_map (gives_any _) fun _ _ => still_one fun _ e => by cases e)
+                fun _ still => gives_some fun cons => Taking.borrowed_place kids formed ordinary (h (consumes_first cons still))
       · exact gives_none
       · next p kids =>
         refine gives_bind (Q := fun x => (Consumes r x.1 → c.Way p) ∧ placeActs rd name fuel p = some x)
@@ -978,11 +1030,15 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
           · next cond =>
             simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at cond
             split
-            · rename_i one two
-              exact gives_some fun cons => (consumes_split cons).elim
-                (fun first => (ih.atom _ _ _ one first).head kids cond.1.2 cond.2)
-                fun later => (ih.steps _ _ _ _ two later).later
             · exact gives_none
+            · rename_i unkeyed
+              rw [keys] at unkeyed
+              split
+              · rename_i one two
+                exact gives_some fun cons => (consumes_split cons).elim
+                  (fun first => (ih.atom _ _ _ one first).head kids cond.1.2 cond.2 unkeyed)
+                  fun later => (ih.steps _ _ _ _ two later).later
+              · exact gives_none
           · split
             · exact gives_none
             · exact gives_none

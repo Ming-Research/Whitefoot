@@ -24,11 +24,11 @@ variable {σ : StateSetting}
 /-- What the code of an edge says of an act beside what `Act.formedIn` asks: no act writes
 an effect or reads a constant, one that consumes takes a whole binding that is no
 parameter's referent, none has a parameter's root leave, none declares a root of a
-referent's name, and none refers to a length of selected entries. -/
+referent's name, and none forms a map selection or refers to a length of selected entries. -/
 def Coded (S : State σ) : Act σ → Prop
   | .write root path w _ => w ≠ .effect ∧ (w = .consumed → path = [] ∧ S.formal? root = none)
   | .through _ _ w _ => w ≠ .effect ∧ w ≠ .consumed
-  | .constant .. => False
+  | .constant .. | .entries .. => False
   | .leave root => S.formal? root = none
   | .declare _ root .. => referentBinding root = none
   | .refPart _ ref path _ => PartOrdinary S ref path
@@ -121,6 +121,7 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
     exact none_ rfl (alive_leave wS formed coded cover al taken output coverT
       (perform_addsWF laws wf _ formed).2.wellFormed)
   | constant name c => exact coded.elim
+  | entries => exact coded.elim
   | read name root path =>
     exact one rfl formed rfl taken output coverT (named_read laws wS formed cover al taken output coverT)
   | form name root path t extent =>
