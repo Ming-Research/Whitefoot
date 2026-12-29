@@ -31,7 +31,8 @@ private def check (act : ActId) (before after : Store) (i : Nat) : Bool × Bool 
    (after.get? (listSlot act i)).any fun h => typedHeld program.setting h (MT.owned (.int 8 false)))
 
 private def results : Option (List (Bool × Bool)) := do
-  let l ← link program.text (env := program.env)
+  let l ← link program.text (env := program.env) (typed := fun prm =>
+    { prm with callee := fun src path => if path == ["wrapped"] then .operation "+wrap" else prm.callee src path })
   let ms := program.run l
   guard ((ms.getLast?.bind (·.ended)).bind statusOf == some 14)
   let cases ← [1, 2].mapM fun i => do
