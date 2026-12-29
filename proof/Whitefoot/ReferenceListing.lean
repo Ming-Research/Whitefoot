@@ -250,3 +250,56 @@ theorem startWriter (checks : ReferenceChecks c.code) (past : Followed c env m L
 
 end ReferenceChecks
 end Kernel
+
+namespace Kernel
+
+/-- Each outstanding delivery is addressed to an older activation.
+This uses the actual launch, independently of the strand it ran on. -/
+theorem ReferenceDelivery.Pending.distinct {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {L : Ledger} {a : ActId} {d : ReferenceDelivery} {u : StrandId} {r : String} {input : Option LastBound}
+    (h : ReferenceDelivery.Pending c env r m L a d u input) : d.recipient ≠ a := by
+  induction h with
+  | @launch m n L t f fs store evs es cells next j e site fn member u past run step live entry here found
+      source ready writes position =>
+    have fresh := (Ledger.launchPosition past run step entry).1
+    have alive : f.act ∈ m.store.acts := by
+      apply (FrameReach.struct_reaches past.reached).alive t (List.mem_of_find?_eq_some run.lookup)
+      apply List.mem_append_left
+      simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+      exact List.mem_cons_self
+    intro eq
+    apply fresh
+    rw [← eq]
+    exact alive
+  | during _ _ _ _ _ ih => exact ih
+
+/-- A direct formation under an allowed binding is not filtered at
+return. This works for every suffix, including a captured array index. -/
+theorem RefFlow.outsideRoot.formed {w : RefFlow} {first p : SPos} {pi : PosInfo}
+    {x : BoundTarget} {q : TargetPlace} {name : String}
+    (allowed : w.outsideRoot (.statement first p) x = true)
+    (target : x.place = some q) (root : q.place.root = .binding name)
+    (ok : w.reads.agreesOnOutputs (.statement first p) = true)
+    (info : posInfo w.reads.f p = some pi)
+    (fn : String) (inside : Option MemberAt) (starter own : ActId) (given : List String)
+    (outside : homeIn inside starter name ≠ own) (path : Path) :
+    let v := runMember fn w.reads.f inside starter p pi given
+    let h := v.held own (.ref ⟨.binding own name, path⟩)
+    ∀ place ∈ h.places, ∀ n, place.root ≠ .binding own n := by
+  have home := RefFlow.outsideRoot.home allowed target root ok info fn inside starter own given
+  intro place mem n
+  change place ∈ [(runMember fn w.reads.f inside starter p pi given).place own
+    ⟨.binding own name, path⟩] at mem
+  rw [List.mem_singleton.mp mem]
+  simp [MemberAt.place, home, outside]
+
+theorem MemberAt.Direct.no_redirect {reach : StrandReach} (empty : reach.redirect = [])
+    (v : MemberAt) (a : ActId) (names : List String) : v.Direct a reach names := by
+  intro r _
+  simp [Place.redirectBy, empty]
+
+#print axioms ReferenceDelivery.Pending.distinct
+#print axioms RefFlow.outsideRoot.formed
+#print axioms MemberAt.Direct.no_redirect
+
+end Kernel

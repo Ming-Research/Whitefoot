@@ -345,7 +345,7 @@ theorem transfers.unchanged (ok : w.transfers s = true) (after : w.resume s = so
 
 /-- Presence of the output in the inputs suffices to locate the exit
 row. No witness of a table entry is required from the caller. -/
-theorem exitsTo.at_edge (ok : w.exitsTo m q r = true) (closed : w.Closes)
+theorem exitsTo.at_edge (ok : w.exitsTo m q r = true)
     (inside : m.region.isPrefixOf n.1 = true) (edge : e ∈ w.reads.flowEdges n)
     (outside : m.region.isPrefixOf e.1 = false) {now : String → LastBound}
     (input : (w.reads.stepAt w.names n).Inputs (w.at_ n) (fun x => (now x).target) r)
