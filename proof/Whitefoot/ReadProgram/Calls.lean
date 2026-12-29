@@ -393,7 +393,7 @@ def ofState (I : ChapterInput) (body : Body Ty) (st : AState Ty)
     | _ => body.placeTy I.cells ⟨r, []⟩
   { input := I, rootTy
     name := fun k => (names.find? (·.2 == k)).map (·.1)
-    capture := names.lookup
+    capture := fun x => names.lookup x
     summary := fun root head holder => do
       let measured ← locs.findSome? fun
         | .cover anchor id _ m =>

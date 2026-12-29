@@ -363,3 +363,48 @@ def joinedTargets : Bool := Id.run do
 #guard joinedTargets
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- A set used to select entries participates in a comparison even
+when the reference to the entries was saved earlier. -/
+def entrySelection : Bool := Id.run do
+  let I := (builtOf given constants).relationInput
+  let tab := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+  let ks := Ty.prelude "KeySet" []
+  let body : Body Ty :=
+    { params := [("m", tab, .ref), ("k", ks, .ref)]
+      nodes := [{ evs := [.formEntries "x" ⟨.binding "m", [.deref]⟩ ⟨.binding "k", [.deref]⟩ (.at 7)] }] }
+  let flow := referenceFacts I.cells (fun _ _ => false) body
+  let some st := flow.atOccurrence 0 1 | return false
+  let env := TargetReading.ofState I body st [] []
+  let some ps := env.targets st "x" | return false
+  let [p] := ps.paths | return false
+  let some (.path target) := env.resolve p | return false
+  return target.root == .refParam "m" && target.steps.map StepR.tag == [.keys] &&
+    target.steps.flatMap StepR.syms == [.at 7] && ps.selectors == [.mk (.refParam "k") []]
+
+#guard entrySelection
+
+/-- At entry, the caller's row compares a with b. The symbolic
+state alone says nothing about their separation. -/
+def rowAnswers : Bool := Id.run do
+  let b := builtOf given beforeRebind
+  let some f := b.source.fns.find? (fun f => f.params == ["a", "b"]) | return false
+  let some r := recordBody b f | return false
+  let some boundary := b.boundary? r.caller | return false
+  let t := Ty.run false Ty.u64
+  let body : Body Ty := { params := [("a", t, .ref), ("b", t, .ref)] }
+  let I := b.relationInput
+  let env := TargetReading.ofState I body (entryState body) [] []
+  let q := Query.apart (Ty := Ty) ⟨.refParam "a", []⟩ ⟨.refParam "b", []⟩
+  let raw := stateAnswers I (fun _ _ => none) [body] (fun _ _ => none) 0 0
+  let node := env.overlap body raw
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  return !node.pr q && (node.withRow boundary).pr q &&
+    !(node.withRow boundary).pr (.apart ⟨.refParam "b", []⟩ ⟨.refParam "b", []⟩)
+
+#guard rowAnswers
+
+end Kernel.ReadProgram.Fixtures
