@@ -1,4 +1,5 @@
 import Fixtures.RowPrograms
+import Fixtures.DerivedSites
 
 /-!
 # Rows that `TypedRowsEnd` and `FormedRowsEnd` speak of
@@ -127,6 +128,98 @@ theorem return_typed : Reached calls ({} : Env).unordered returnPt ∧
 
 -- The walk is no formality: an endpoint of another type is a fault.
 #guard (codeWalk types cells loops headerPt ([], 0)).sound [some (.value .word), some (.value .byte)] != true
+
+/-! ## Returning to a loop header after its iterations -/
+
+def fillSite : SiteCode :=
+  { base := secondCaseCode, sites := [{ fn := "fill", first := [0], form := .loop }] }
+
+def fillEnd : SourcePt := { fn := "fill", pos := [0], phase := loopLaunchPhase }
+def endpoint : Tape Cell := [some (.value .word)]
+
+-- The row reads the upper endpoint and writes the binder directly.
+def returnsToHeader (c : SiteCode) (pt : SourcePt) (act : ActId) : Bool :=
+  match c.rowAt pt act with
+  | .read p k =>
+    match k (.owned (.int 64 false 3)) with
+    | .write b (.owned (.int 64 false v)) (.finish (.goto q)) =>
+      p == Place.binding act (hiddenName "upper" pt.pos) &&
+        b == Place.binding act (binderName "i" (pt.pos ++ [0])) && v == 3 && q == { pt with phase := 2 }
+    | _ => false
+  | _ => false
+
+#guard returnsToHeader fillSite fillEnd ([], 0)
+#guard (codeWalk types cells fillSite fillEnd ([], 0)).sound endpoint
+#guard !(codeWalk types cells fillSite fillEnd ([], 0)).sound []
+#guard !(codeWalk types cells fillSite fillEnd ([], 0)).sound [some (.value .byte)]
+
+-- An ordinary update still reads the old value displaced by the assignment.
+def fillUpdate : SourcePt := { fillEnd with phase := 3 }
+#guard !(codeWalk types cells fillSite fillUpdate ([], 0)).sound endpoint
+#guard (codeWalk types cells fillSite fillUpdate ([], 0)).sound words
+
+-- Reach the first loop's end inside the run of two loops from DerivedSites.
+open DerivedSites in
+def nestedLoops : SiteCode :=
+  let body := [array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"]
+  siteCodeOf { params := secondCaseParams, source := mainOf body }
+
+def atNestedEnd (m : Machine SourcePt) : Bool :=
+  m.strands.any fun st =>
+    match st.frames with
+    | f :: _ =>
+      match f.point.caller with
+      | some (.member w) =>
+        w.region == [2] && f.point.pos == [2] && f.point.phase == loopLaunchPhase &&
+          returnsToHeader nestedLoops f.point f.act && (codeWalk types cells nestedLoops f.point f.act).sound endpoint
+      | _ => false
+    | [] => false
+
+#guard anyWithin nestedLoops ({} : Env) atNestedEnd 60 (Machine.start nestedLoops)
+
+-- A member's mark does not read a displaced value. The same assignment
+-- outside the member still reads it under secondCaseParams.
+def markingLoop : SiteCode :=
+  siteCodeOf { params := secondCaseParams, source := DerivedSites.summing [] ["    set s = 7_u64;"] }
+
+def atMark (m : Machine SourcePt) : Bool :=
+  m.strands.any fun st =>
+    match st.frames with
+    | f :: _ =>
+      let p := f.point
+      p.inside.isSome && p.pos == [1, 0, 0] && p.phase == 0 && markingLoop.marks p.fn p.pos &&
+        (codeWalk types cells markingLoop p f.act).sound [] &&
+        !(plainWalk types cells markingLoop { p with caller := none } f.act).sound [] &&
+        (plainWalk types cells markingLoop { p with caller := none } f.act).sound endpoint
+    | [] => false
+
+#guard anyWithin markingLoop ({} : Env) atMark 30 (Machine.start markingLoop)
+
+-- [PAR-4] With adjacent writes, the inner run can mark x too. Reading
+-- x immediately after its overwrite keeps that write out of the run,
+-- so only the assignment to s marks a cell of the iteration.
+def mixedMarks (between : List String) : SiteCode :=
+  let body := ["    let x = 0_u64;", "    set x = 7_u64;"] ++ between ++ ["    set s = 7_u64;"]
+  siteCodeOf { params := secondCaseParams, source := DerivedSites.summing [] body }
+
+def seesOverwrite (code : SiteCode) (index : Nat) (mark : Bool) (m : Machine SourcePt) : Bool :=
+  m.strands.any fun st =>
+    match st.frames with
+    | f :: _ =>
+      let p := f.point
+      let walk := codeWalk types cells code p f.act
+      p.inside.isSome && (code.siteAt p).isNone && p.pos == [1, 0, index] && p.phase == 0 &&
+        code.marks p.fn p.pos == mark && walk.sound [] == mark &&
+        (mark || walk.sound endpoint)
+    | [] => false
+
+def overwriteReached (code : SiteCode) (index : Nat) (mark : Bool) : Bool :=
+  anyWithin code ({} : Env) (seesOverwrite code index mark) 40 (Machine.start code)
+
+#guard overwriteReached (mixedMarks []) 1 true
+#guard overwriteReached (mixedMarks []) 2 true
+#guard overwriteReached (mixedMarks ["    let y = x;"]) 1 false
+#guard overwriteReached (mixedMarks ["    let y = x;"]) 3 true
 
 /-! ## The sources are formed -/
 

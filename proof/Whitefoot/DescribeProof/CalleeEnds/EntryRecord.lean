@@ -56,7 +56,8 @@ theorem calm_spares {act : Act σ} (calm : Calm F act) : Spares F act := by
   · subst eq
     exact calm
   · subst eq
-    obtain ⟨_, away, stays⟩ : ¬ F.passed r ∧ (∀ e ∈ F.known, e.1 ≠ r) ∧ ¬ F.stays r := calm
+    obtain ⟨_, away, _, stays⟩ : ¬ F.passed r ∧ (∀ e ∈ F.known, e.1 ≠ r) ∧
+      (∀ e ∈ F.known, e.2.parameter ≠ r) ∧ ¬ F.stays r := calm
     rcases lasting with stay | ⟨e, he, eq⟩
     · exact stays stay
     · exact away e he eq

@@ -19,8 +19,8 @@ proved.
   apart where one is written (`EntryArgumentsApart`, #2165).
   `SuppliedEntriesMeet` (#2176) says of the first arrival in a definition the
   build supplies what the trusted base asks of it (`EntryMeets`).
-- `ReturnsKeepStore` (#2179): what a call that ran a body did to the store
-  (`StoreKept`).
+- `ReturnsKeepStore` (`DescribeProof/Returns/Statements.lean`, #2179): what a
+  call that ran a body did to the store (`StoreKept`).
 - `ReturnsGiveGuarantees`: what its callee guarantees, and the way on
   from the return (`GoesOn`); and the same of a started call that is joined.
   It takes that the references a postcondition reads through are valid when
@@ -318,6 +318,33 @@ well. -/
 def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart)
     (_ : Machine SourcePt) (_ : List (Machine SourcePt)), Prop) : Prop := CallWritesApart → OfEntries S
 
+/-- Where a call's arguments are evaluated, steps of types lead to each place a
+reference it writes through holds from one of the root its target names
+(`rootPlaces`), and a parameter's referent the call writes to holds values of
+its type. `WritesLed` says this of a row's own write through a reference. -/
+def CallLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → ∀ start before info after st inputs a1 args,
+    ArgumentsAt R src m prior s f start before info after st inputs a1 args →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ y region r, (y, region) ∈ (R.setting src).rowWrites info.callee → info.refs.lookup y = some r →
+      LiveReference st (R.reading src m prior s f) inputs before a1 args v r →
+    ∀ t, ((st.applyAll before).targetsOf (st.applyAll before).nodes.length r).filter
+        (RefTarget.selected v (evalAll (R.setting src) v (st.applyAll before))) = [t] →
+    ∀ h rty, contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) = some h →
+      ((st.applyAll before).tyOf ((st.applyAll before).canon r)).bind (R.setting src).referent = some rty →
+      (∀ x ∈ h.typedPlaces rty, ∃ u ∈ rootPlaces (st.applyAll before) a1 t.root, ∃ q, x.1 = u.1.below q ∧
+        TypeLeads (R.setting src) (tagsAt a1.store u.1) u.2 q x.2) ∧
+      ∀ d c ty, (st.applyAll before).formal? t.root = some d → a1.capture d = some c →
+        ((st.applyAll before).rootVer t.root).bind (st.applyAll before).tyOf = some ty →
+        ReferentThere (R.setting src) a1.store ty c
+
+/-- `CallLed` at each call of an execution whose machines so far are described. The
+way to a reference's target is kept as `ReferencesSelect` keeps it (#2161). #2203
+proves it. -/
+def CallPlacesLed : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed CallLed
+
 /-! ## Entries (#1992) -/
 
 /-- The first arrival of an activation of a function of the source, as the
@@ -496,8 +523,6 @@ def ReturnKeepsStore (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
       ∃ a2 params result atEnd h rs,
         BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
           a1 args a2 params result atEnd h rs
-
-def ReturnsKeepStore : Prop := OfCalls ReturnKeepsStore
 
 /-! ## The references a function's postconditions read (#2030) -/
 

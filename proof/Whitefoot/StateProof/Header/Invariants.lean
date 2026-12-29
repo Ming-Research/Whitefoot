@@ -1201,9 +1201,9 @@ theorem StateProof.header_invariant_inputs :
     let after := w.supply (pair.2.batch σ (pointFrame σ st w a))
     CoversUnder σ (header σ derives entering h) a after ∧ KeepsHeaderValues σ entering h w after ∧
       KeepsInputs st w after ∧
-      (PointValues.SingleBases st w → ∀ u ∈ h.stated.flatMap Stated.readUses, ∀ b y,
+      (∀ u ∈ h.stated.flatMap Stated.readUses, ∀ b y,
         u.selection = some b → u.mapped pair.2 = some y → pair.2.length u.root = none →
-        ∃ x ty, Holds1 (header σ derives entering h) after y x ty ∧ typedHeld σ (.owned x) ty = true) := by
+        PointValues.SelectedBases st w u.root → ∃ x ty, Holds1 (header σ derives entering h) after y x ty ∧ typedHeld σ (.owned x) ty = true) := by
   intro σ derives entering h nexts input a v w out hd ha hapart hr hav hfrom hc
   obtain ⟨hl, hw, _, hf, _⟩ := id ha
   have w0 := wellFormed_iff.1 hw
@@ -1258,11 +1258,11 @@ theorem StateProof.header_invariant_inputs :
 
   · intro n _
     rw [evalAll_supply w _ _ hfresh]
-  · intro bases u hu b y sel mapped len
+  · intro u hu b y sel mapped len bases
     have supplied := bases
-    unfold PointValues.SingleBases at supplied
+    unfold PointValues.SelectedBases at supplied
     obtain ⟨x, ty, held, typed⟩ := selected u hu b y sel mapped len (by
-      unfold PointValues.SingleBases
+      unfold PointValues.SelectedBases
       rw [evalAll_supply w _ _ hfresh]
       exact supplied)
     refine ⟨x, ty, ⟨?_, ?_⟩, typed⟩
