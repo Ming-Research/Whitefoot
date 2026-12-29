@@ -63,10 +63,7 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads into five
   have enters : Entering (.call f.point passed dests resume) f.point passed := .inl ⟨_, _, rfl⟩
   obtain ⟨pt, at_, names, _⟩ := owed_row h.accepts h.reads plain state owed row.row enters.passes
-  have point : f.point = pt := by
-    rcases at_ with ⟨_, _, samePt⟩ | ⟨_, _, _, bad⟩
-    · exact (Control.call.inj samePt).1
-    · cases bad
+  have point : f.point = pt := enters.unique at_
   subst pt
   rw [← row.own] at traced
   have gives := passes covered formed typed others rows R w permits src env start received h free made earlier madeSo

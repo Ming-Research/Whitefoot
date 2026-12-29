@@ -222,6 +222,34 @@ theorem row_at (caller : p.caller = none) (found : src.fn? p.fn = some fn) (name
       simp only [found, info, stage, hasMove]
       rfl
 
+/-- After a whole-statement join, the row evaluates the same statement
+and names as the argument reading. A part move has already put its values
+in the hidden bindings. The transfer still uses phase 16 for releases. -/
+theorem row_after_join {pi : PosInfo} {names : List (String × String)} {fuel : Nat}
+    (caller : p.caller = none) (found : src.fn? p.fn = some fn)
+    (info : posInfo fn p.pos = some pi) (phase : p.phase = 16)
+    (stage : listStage? prm src p.fn pi.stmt p.phase = none)
+    (reading : statementRead prm src fn p = some (s, names, fuel)) :
+    ∃ actual : PosInfo, actual.stmt = s ∧ actual.scope = names ∧ actual.fuel = fuel ∧
+      ∀ act, sourceRowOf prm src posInfo p act = stmtRow (fun q _ => q) prm src posInfo p act fn actual := by
+  unfold statementRead at reading
+  simp only [info, Option.bind_eq_bind, Option.bind_some, stage] at reading
+  cases move : partMove? pi.scope pi.stmt with
+  | none =>
+    simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
+    refine ⟨pi, reading.1, reading.2.1, reading.2.2, fun act => ?_⟩
+    unfold sourceRowOf sourceRowWith
+    simp only [caller, found, info, stage, move]
+  | some m =>
+    simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
+    refine ⟨{ pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope },
+      reading.1, reading.2.1, reading.2.2, fun act => ?_⟩
+    have nz : p.phase ≠ 0 := by rw [phase]; decide
+    have moved : p.phase ≠ afterPartMove := by rw [phase]; decide
+    unfold sourceRowOf sourceRowWith
+    simp only [caller, found, info, stage, move, if_neg nz, if_neg moved]
+    <;> rfl
+
 end Row
 
 /-! ## The edge and the row of one point -/
