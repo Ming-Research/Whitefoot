@@ -72,8 +72,8 @@ callee's parameters are value parameters [WAIT-3], and of a declared operation
 the row carries out, it says that no argument is a direct borrow, since neither
 has such an event. In the first row of a statement that moves a part, each
 direct borrow written to the binding that holds it is one the node forms there
-(`heldFollows`). The frame reads its own activation, as each does until an
-overlap site's permission is taken. Part L2's construct table owes it, as it
+(`heldFollows`). The frame reads its own activation, as each does in an
+execution that launches no group. Part L2's construct table owes it, as it
 owes `RowsAttemptTheirNode`. -/
 def BorrowsFollowTheirNode {R : Reader} (src : SourceProgram)
     (D : Realized (Started SiteCode) SourcePt R.BodyTy) : Prop :=

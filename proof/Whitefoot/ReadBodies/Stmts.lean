@@ -8,15 +8,9 @@ by case after `stmtRow`, `listRow` and `holdRow`, and takes every edge from the
 functions the rows take it from (`throughCompletion`, `leavingRootsBy`,
 `testTarget`, `stmtContinuation`).
 
-Chapter 7 states some rows by more than one node, since an event binds what
-every successor of its node has, or stands alone in its node. The point then
-stands at the first of them:
-
-- a match that consumes its scrutinee or binds a payload, and a propagation,
-  test the value in the point's node and take or bind it in a node for each arm
-  or outcome [OWN-13, ERR-3];
-- a return in a function that starts a call as a whole statement keeps its
-  values in one node and joins in the next [WAIT-3].
+A match that consumes its scrutinee or binds a payload, and a propagation,
+test the value in the point's node and take or bind it in a node for each arm
+or outcome [OWN-13, ERR-3]. The point stands at the first of these nodes.
 -/
 
 namespace Kernel.ReadBodies
@@ -371,13 +365,10 @@ def returnWith (at_ : At Ty) (values : List (Src Ty)) (established : List String
   for ((x, t), s) in (at_.kept.zip ts).zip written do
     declare x t .own
     emit (.init x s)
-  if (atomicAround at_.f.body at_.pos).isSome then go at_ (some ((at_.pos, 12), [])) established
-  else if startsWhole at_.f.body then
-    let n := (← get).done.length
-    if !values.isEmpty then finish [.part (n + 1)]
-    emit .join
-    goAt at_.pos 9
-  else leave at_ (before ++ [.ret values none])
+  routeReturn at_.f.body at_.pos
+    (fun ph => go at_ (some ((at_.pos, ph), [])) established)
+    (fun ph => goAt at_.pos ph)
+    (leave at_ (before ++ [.ret values none]))
 
 /-- The value of an expression that a return gives. -/
 def returned (at_ : At Ty) (v : Value Ty) : Rd Ty (Option (Src Ty)) :=
