@@ -48,6 +48,26 @@ example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m :=
   raceInputsAtEdge choice formed views names plain reach edge past cells waits rows
 
+-- Specialize the history predicate to the fields that the race stage
+-- reads. The induction can keep further evidence in X.
+example {R : Reader} {src : SourceProgram} {permits : HostPermits} {env : Env} {start : EntryStart}
+    (w : Witness R) (base : R.TrustedBase permits src env start)
+    {m u : Machine SourcePt} {source : StepSource} {xs : List (Machine SourcePt)}
+    (X : Machine SourcePt → List (Machine SourcePt) → Prop) :
+    let c := R.started src start base.entry.2.formed
+    let r := w.launchReading src
+    let J := R.judges src
+    R.sites src = sitesOf (R.params src) (R.source src) →
+    ViewsHaveTheirMembers c.code J r.views → ReaderNames (R.params src) (R.source src) →
+    Execution c env (m :: u :: xs) → stepAt c env u source = some m → NoneTaken m →
+    Before c env (Histories c env X) m →
+    (∀ z ys, Execution c env (z :: ys) → X z ys → ¬ Race z.trace ∧ AtLaunch c env J r z) →
+    CellsStandIn c env r.views (launchDenotes r) m →
+    WaitsInViewIn c J (viewsAt c r.views m) env m → RowsStayLocalIn c env m →
+    ∃ (Q : Type) (j : Judges Q) (v : Views Q) (den : Denotes Q), JointInduction.RaceInputs c env j v den m :=
+  fun sites views names ex step none past project cells waits rows =>
+    ⟨_, _, _, _, readerRaceInputs w base sites views names ex step none (past.project project) cells waits rows⟩
+
 -- The destination supplies locality, cells, waits and counts. Its own
 -- launch judgments are unavailable until after this step. Keep the
 -- waiting exclusion for progress even if this edge takes permission.
