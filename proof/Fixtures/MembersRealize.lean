@@ -519,6 +519,16 @@ example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
     i.AnswersAt d (i.sourceStore m) m :=
   done.answersIn done.answers.changed
 
+-- The launch-capable branch consumes this prefix, even if no step follows it.
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    (inputs : i.OrderedInputs d) {ms n} (run : RunTo i.code i.env ms n)
+    (limit : NoneTaken (ms n))
+    (done : i.Done d i.sourceStore (ms n) (PrefixInduction.prior ms n)) :
+    OrderedChecks i.code i.env (ms n) :=
+  inputs.checks run limit done
+
+#print axioms orderedOwnership
+#print axioms SafetyAssembly.Input.OrderedInputs.checks
 #print axioms SafetyAssembly.Input.Simulation.stands
 #check SafetyAssembly.Input.SelectionAt
 #print axioms SafetyAssembly.Input.Done.forMember

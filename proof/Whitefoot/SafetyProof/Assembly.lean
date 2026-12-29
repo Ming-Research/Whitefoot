@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.Ordered
+import Whitefoot.SafetyProof.PrefixMembers
 import Whitefoot.CallProof.Progress
 import Whitefoot.SafetyProof.Calls
 
@@ -130,9 +130,7 @@ def AtCut (P : (Nat → Event) → Nat → Prop) : Prop :=
     CallProof.MemberEndpoint i.code i.env (R.judges i.src) (i.view d) (ms p) →
     ∀ before last, CallProof.TraceCut (ms p) before last → P ms p
 
-/-- The current chapter interface still asks for the raw store.
-Keep this specialization separate from the source prefix until #2143
-changes the ownership consumer. -/
+/-- Negative control for unrenamed member reads. -/
 abbrev rawStore (m : Event) := m.store
 
 structure Members : Prop where
@@ -151,13 +149,37 @@ structure Members : Prop where
     CallProof.MemberLaunch i.code i.env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes (i.view d) (ms j) g) k.index
   reduces : ReductionsAreDefined (P := SourcePt) i.code i.env
-  taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d rawStore)
+  taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore)
+
+/-- Per-step inputs for #2371 and #2327. The selected pair is for the
+current frame, including the first frame resumed after a hand-back. -/
+structure OrderedInputs : Prop where
+  access : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) →
+    i.Done d i.sourceStore (ms n) (prior ms n) →
+    ∀ s st f, RunningFrame i.code i.env (ms n) s st f →
+      MemberOwnership.Homes (ms n) f ∧
+      ∃ ok D C u, MemberOwnership.Rows i.code (ms n) st f ok D C u ∧
+        (∀ why ctl, D why ctl → stuckOwner why ≠ some .ownership) ∧
+        ∀ row now es, RowPrefix st.reach u (i.sourceStore (ms n)) row now es →
+          MemberOwnership.Available st.reach now row
+  other : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) →
+    i.Done d i.sourceStore (ms n) (prior ms n) → OtherOwnershipSites i.code i.env (ms n)
+
+theorem OrderedInputs.checks {i : Input R} {d : Reading R} (inputs : i.OrderedInputs d)
+    {ms n} (run : RunTo i.code i.env ms n) (limit : NoneTaken (ms n))
+    (done : i.Done d i.sourceStore (ms n) (prior ms n)) : OrderedChecks i.code i.env (ms n) := by
+  refine ⟨?_, inputs.other ms n run limit done⟩
+  intro s st f running why stop
+  obtain ⟨homes, _, _, _, _, pair, refusal, access⟩ := inputs.access ms n run limit done s st f running
+  have turn : MemberOwnership.Turn i.code i.env ms n s st f := ⟨run, ⟨running, limit⟩, homes⟩
+  exact done.rowProgress turn pair refusal (fun _ _ => access) stop
 
 structure Stops : Prop where
-  source : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Done d rawStore m xs →
+  ordered : i.OrderedInputs d
+  source : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Done d i.sourceStore m xs →
     ∀ s why, RunsSource (R := R) i.src m s →
       stepStrand i.code i.env m s = .stop (.stuck why) → stuckOwner why ≠ some .operations
-  supplied : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Done d rawStore m xs →
+  supplied : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Done d i.sourceStore m xs →
     SuppliedEntered (R := R) i.src i.env i.start m
   overlapped : RaceFreeRuns i.code i.env → ∀ m xs, Execution i.code i.env (m :: xs) → MembersOverlapped m →
     ∀ s why, stepStrand i.code i.env m s = .stop (.stuck why) → stuckOwner why ≠ some .operations
@@ -177,7 +199,7 @@ structure RowInputs : Prop where
 
 variable {i d}
 
-theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d rawStore)
+theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.sourceStore)
     (f : i.Formation d) (a : i.Effects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d) :
     ChapterPremises d.witness i.src i.env i.start i.base.entry.2.formed := by
   letI := R.bodyTypes i.src
@@ -189,23 +211,52 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d ra
       Finished i.code i.env (R.judges i.src) (i.view d) m := by
     obtain ⟨xs, ex⟩ := execution_of_reaches reach
     exact fullHistory sites s.grounds rules b.taken ex
-  have rows : ∀ m, NoneTaken m →
+  have unmapped (never : LaunchesNone i.code i.env) (m : Event)
+      (reach : Reaches i.code i.env (Machine.start i.code) m) :
+      ∀ st ∈ m.strands, ∀ frame ∈ st.frames, frame.point.inside = none := by
+    intro st mem frame frameMem
+    have bare := barePoints (c := i.code) (sourceJudged i.accepts) s.sites
+      (sitesFollow_of_formed s.sites) r.texts r.once reach
+      (fun u _ => PlainPoints.launchFree_of_none never u) st mem frame frameMem
+    rcases bare with plain | ⟨_, _, launched, _⟩
+    · simp [SourcePt.inside, plain]
+    · simp [SourcePt.inside, launched]
+  have rows (never : LaunchesNone i.code i.env) : ∀ m, NoneTaken m →
       RowsRealize i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal m := by
     intro m none strand st frame rest running stack
     obtain ⟨xs, ex⟩ := execution_of_reaches running.1
-    exact rowEvidence_iff.mp (ordered m xs ex none).rows strand st frame rest running stack
-  have answers : ProvesHolds i.code i.env (R.cells i.src) (R.answers i.src) d.nodes d.ownVal := by
+    have evidence := (ordered m xs ex none).rows (unmapped never m running.1) fun _ _ _ run =>
+      plainPoints_running (c := i.code) (sourceJudged i.accepts) s.sites (sitesFollow_of_formed s.sites)
+        r.texts r.once (fun u _ => PlainPoints.launchFree_of_none never u)
+        (PlainPoints.launchFree_of_none never m) run
+    exact rowEvidence_iff.mp evidence strand st frame rest running stack
+  have answers (never : LaunchesNone i.code i.env) :
+      ProvesHolds i.code i.env (R.cells i.src) (R.answers i.src) d.nodes d.ownVal := by
     intro m none strand st frame k j running
     obtain ⟨xs, ex⟩ := execution_of_reaches running.1
-    have atFrame := (ordered m xs ex none).answers
-    by_cases own : i.OwnReads m
-    · exact atFrame.plain own strand st frame k j running
-    exact atFrame.member own strand st frame k j running
+    have done := ordered m xs ex none
+    have atFrame := done.answersIn done.answers.changed
+    have same : i.sourceStore m = m.store := by
+      apply Classical.byContradiction
+      intro diff
+      obtain ⟨u, hu, g, hg, inside⟩ := i.changedMember diff
+      exact inside (unmapped never m running.1 u hu g hg)
+    rw [same] at atFrame
+    exact atFrame strand st frame k j running
   refine {
     ownership := {
       views := s.views
-      realizes := fun free => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, ⟨h.initial.received.realized, f.returns⟩,
-        rows, f.cuts free, ⟨f.creations free, f.host free⟩, f.captures free, h.initial.cells⟩
+      ordered := by
+        intro m xs ex limit
+        obtain ⟨ms, run, last, hist⟩ := indexed ex
+        have done := ordered m xs ex limit
+        rw [← last] at limit done ⊢
+        have same : i.Done d i.sourceStore (ms xs.length) (prior ms xs.length) := by
+          rw [hist]
+          exact done
+        exact t.ordered.checks run limit same
+      realizes := fun free never => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, ⟨h.initial.received.realized, f.returns⟩,
+        rows never, f.cuts free, ⟨f.creations free, f.host free⟩, f.captures free, h.initial.cells⟩
       holds := fun _ => answers
       afterOverlap := a.afterOverlap
       counted := a.counted
@@ -304,7 +355,7 @@ structure Pieces (R : Reader) (read : Input R → Reading R) : Prop where
   ordered : LaunchParts false
   taken : LaunchParts true
   static : ∀ i : Input R, i.Static (read i)
-  history : ∀ i : Input R, i.Local (read i) Input.rawStore
+  history : ∀ i : Input R, i.Local (read i) i.sourceStore
   formation : ∀ i : Input R, i.Formation (read i)
   effects : ∀ i : Input R, i.Effects (read i)
   members : ∀ i : Input R, i.Members (read i)

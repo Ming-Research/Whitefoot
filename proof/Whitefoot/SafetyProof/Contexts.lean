@@ -132,7 +132,7 @@ theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w s
   · exact StatementStops.statementStops_never (R := w.realized src env start received)
       (memberFree accepts h.sites texts once never)
       (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
-      (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+      (codeRealizes accepts own free never) (own.holds free never) own.constants (own.handles free) (own.quiet free)
       (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
   · exact (launched never).statements free m s why reach stuck
 
@@ -147,7 +147,7 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
   · exact StatementStops.guardStops_never (R := w.realized src env start received)
       (memberFree accepts h.sites texts once never)
       (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
-      (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+      (codeRealizes accepts own free never) (own.holds free never) own.constants (own.handles free) (own.quiet free)
       (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
       own.named
       (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck

@@ -87,7 +87,11 @@ def reading : RunReading SourcePt R.OverlapPlace R.BodyTy :=
 
 abbrev Event := Machine SourcePt
 abbrev Path := List Event
+/-- The original realization is needed only at ordinary points with
+no suspended member. A launch itself can have an ordinary predecessor. -/
 abbrev Rows (m : Event) :=
+  (∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none) →
+  (∀ s st f, RunningFrame i.code i.env m s st f → f.point.caller = none) →
   RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal m
 abbrev RawAnswers (m : Event) :=
   ProvesHoldsAt i.code i.env (R.cells i.src) (R.answers i.src) d.nodes d.ownVal m
