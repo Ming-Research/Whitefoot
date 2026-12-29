@@ -54,7 +54,9 @@ theorem ComparedOperands.observations {I : ChapterInput} {op : WinOp} {ts : List
     cases Option.some.inj (left.symm.trans right)
     exact ⟨⟨rfl, rfl, fun _ => rfl⟩, rfl⟩
   case takeBack t s _ _ pair last =>
-    refine ⟨fun h => by cases h, ?_⟩
+    constructor
+    · intro h
+      cases h
     intro a b ring v k layout ha hb view idx inside
     cases ha
     cases hb
