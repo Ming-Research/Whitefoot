@@ -86,6 +86,8 @@ private theorem emptyWritten {d : Tree} {contract : Contract}
       rw [empty] at read
       simp only [List.mapM_nil] at read
       split at read <;> cases read
+      rename_i _ req _
+      cases req
       rfl
     · cases read
       rfl
