@@ -22,8 +22,7 @@ theorem branches {ctx : MemberCtx} {table : List (Member SitePlace × Bool)}
     (SiteTypes.read ctx.src).ready ctx.f.name = true ∧
       ((SiteTypes.read ctx.src).signatures.isEmpty = true ∧ ctx.owesNothing = true ∨
        ctx.member.owesNothing ctx.prm ctx.src ctx.f
-         (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) = true) :=
-by
+         (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) = true) := by
   have yes : ctx.proved = true := by
     cases e : ctx.proved with
     | true => rfl
@@ -78,7 +77,7 @@ private theorem emptyWritten {d : Tree} {contract : Contract}
   · split at read
     · rename_i block found
       have no := List.any_eq_false.mp noneWritten block (List.mem_of_find?_eq_some found)
-      have key : (block.prod == "contract_block") = true := List.find?_some found
+      have key := List.find?_some found
       have empty : block.kids.filter (·.prod == "requires_clause") = [] := by
         apply List.filter_eq_nil_iff.mpr
         intro k hk yes
@@ -99,12 +98,12 @@ theorem noRequirements {ctx : MemberCtx} {pos : SPos} {n : Tree} {g : String}
     (callee : resolveCall ctx.prm ctx.src n = .function g)
     (contract : siteContract (SiteTypes.read ctx.src) ctx.src g = some info.contract)
     (carried : entryInvariants (siteStateSetting ctx.src) info.sig = []) (args : List Term) :
-    info.owed args = [] :=
-by
+    info.owed args = [] := by
   have checked := totalCall ok node call
   rw [callee] at checked
   obtain ⟨d, found, empty⟩ := (Option.any_eq_true _ _).mp checked
-  have noneWritten := Bool.not_eq_true.mp empty
+  have noneWritten : (d.kids.any fun k => k.prod == "contract_block" &&
+      hasNode k.kids "requires_clause") = false := by simpa using empty
   unfold siteContract at contract
   rw [found] at contract
   cases read : writtenContract d with
