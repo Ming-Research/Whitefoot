@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.ObservationOverlay
 import Whitefoot.DescribeProof.Returns.ObservationEntry
 
 /-!
@@ -138,3 +139,52 @@ theorem parent_spared {body : Body T} {act : ActId} {e f : RowEntry} {c q : Plac
     simp [Place.overlaps, cover] at clear
 
 end Kernel.ReferentVersions
+
+namespace Kernel.DescribeProof.Returns.BodyReturn
+
+open StateProof StateProof.CallWrites ReferentVersions
+
+variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+  {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+  {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+
+/-- Apply the trace comparison at the actual argument valuation.
+Only a reached auxiliary word requires a comparison outside the cut. -/
+theorem partial_of_support (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
+    {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
+    {a2 : ArrivalAt (R.setting src)}
+    (before : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name →
+      ∀ body, FnRow R w src g body → ∀ u, b.inputs u →
+      CoversUnder (R.setting src) b.st (R.reading src b.made b.earlier b.s b.g) u →
+      AtFormals b.st u (Observations body.row (R.reading src b.made b.earlier b.s b.g)))
+    (aux : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name →
+      ∀ body, FnRow R w src g body → ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1 →
+      RowsSelected (R.setting src) b.state body.row →
+      ∀ r ver, (r, ver) ∈ b.state.roots → ∀ d, b.state.formal? r = some d →
+      (∃ z, (r, z) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store) →
+      ∀ p base ks ty, Iterations.FormalParts b.state d (evalAll (R.setting src) v b.state) b.a1.entry b.a1.store
+        r ver p (.ref base ks) ty →
+      ∀ o e, DeclaredObservation R src body d ty o e →
+      ∀ part, MeasureSupportAt (R.setting src) part [] (ownedAt a2.store base) e.path.steps →
+      ∀ loc, physicalObservation (.ref base ks) part = some loc →
+      (∀ q, (r, q) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store → q.covers loc ≠ true) →
+      ∀ pre i j rest, e.path.below = pre ++ [i] → part.path = pre ++ (j :: rest) →
+      j ≠ Layout.slots → j ≠ Layout.len → j ≠ i →
+      ReadAlong (contentValue (evalAll (R.setting src) v b.state) ver) (ownedAt b.a1.store base) (pre ++ [j])) :
+    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
+  obtain ⟨g, hg, name, body, row, S, selected, lift⟩ := b.observation_start h covered free so given
+  have history := lift (before g hg name body row) cover
+  refine b.partial_of_ordinary h covered free so frames reach given cover (g := g) S selected history ?_
+  intro r ver mem d formal listed tracked other p base ks ty parts agree part seen loc physical missed
+  rcases b.ordinary_observation h covered free so hg name row mem formal tracked other parts agree seen with
+    same | ⟨o, e, decl, support⟩
+  · exact same
+  obtain ⟨pre, i, j, rest, cut, path, slot, len, ne⟩ := support.paths
+  have along := aux g hg name body row S selected r ver mem d formal listed p base ks ty parts
+    o e decl part support loc physical missed pre i j rest cut path slot len ne
+  exact along.alike (by rw [path]; exact ⟨rest, by simp⟩)
+
+end Kernel.DescribeProof.Returns.BodyReturn
