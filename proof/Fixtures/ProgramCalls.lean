@@ -195,4 +195,20 @@ def valuePaths (entry : Bool) : Option (List (Option CodePath)) := do
 #guard valuePaths true == some [some ⟨.binding (binderName "n" [0]), []⟩, none]
 #guard valuePaths false == some [none]
 
+/-- Rebinding a reference does not write the old target. An exchange
+through two references writes both targets, even without an ordinary call. -/
+def directEffects (body : String) (pos : SPos) : Option (List PathAccess) := do
+  let src := bundle ("fn main(p: &Slots<u8, 4>, q: &Slots<u8, 4>) -> result: unit writes(p), writes(q) {\n" ++
+    body ++ "  return unit;\n}\n")
+  let b := builtOf given src
+  let r ← recordBody b (← b.source.fn? "main")
+  let (i, stmt) ← r.statement pos
+  let targets := fun (_ : String) => some ({ paths := [.mk (.refParam "p") []] } : ActualPlaces)
+  let sc := r.places pos i targets (fun _ => none)
+  sc.contributions b.relationInput.cells false (fun _ => false) stmt
+
+#guard directEffects "  let x = &p^;\n  set x = &q^;\n" [1] == some []
+#guard directEffects "  swap(first: &p^, second: &q^);\n" [0] ==
+  some [⟨true, .mk (.refParam "p") []⟩, ⟨true, .mk (.refParam "q") []⟩]
+
 end Kernel.ReadProgram.Fixtures
