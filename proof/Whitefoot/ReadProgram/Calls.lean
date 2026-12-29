@@ -498,11 +498,13 @@ structure CallUse where
 
 def RecordBody.atUse (r : RecordBody) (I : ChapterInput) (flow : ReferenceFacts)
     (pos : SPos) (i j prior : Nat) (positions : List (String × Sym))
-    (captures : List (Modules.Site × Sym)) (raw : Query Ty → Bool) : Option CallUse := do
-  let st ← flow.atOccurrence j prior
-  let env := TargetReading.ofState I flow.body st positions (captures.map (·.2))
-  let value := fun (a : AtomW) => (captures.lookup a.site).bind env.name
-  return ⟨st, env, r.places pos i (env.targets st) value, env.overlap flow.body raw⟩
+    (captures : List (Modules.Site × Sym)) (raw : Query Ty → Bool) : Option CallUse :=
+  match flow.atOccurrence j prior with
+  | none => none
+  | some st =>
+    let env := TargetReading.ofState I flow.body st positions (captures.map (·.2))
+    let value := fun (a : AtomW) => (captures.lookup a.site).bind env.name
+    some ⟨st, env, r.places pos i (env.targets st) value, env.overlap flow.body raw⟩
 
 /-! ## Effects contributed by the statement itself [EFF-2] -/
 

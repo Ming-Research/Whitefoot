@@ -382,7 +382,17 @@ def entrySelection : Bool := Id.run do
   let some ps := env.targets st "x" | return false
   let [p] := ps.paths | return false
   let some (.path target) := env.resolve p | return false
-  return target.root == .refParam "m" && target.steps.map StepR.tag == [.keys] &&
+  letI : DecidableEq Ty := Ty.decEq
+  let node := env.overlap body (fun _ => false)
+  let arg : Arg Ty := .ref ⟨.binding "x", [.deref]⟩
+  let site : CallSite :=
+    { callee := "use", args := [.ref ps.paths], selectors := ps.selectors.map (0, ·) }
+  let write : CallEffect := { arg := 0, declared := none, access := ⟨true, .mk (.refParam "k") []⟩ }
+  let conflict := fun c => firstOverlap node (comparedPairs [write] [] (keySetReads c))
+  let omitted := { site with selectors := [] }
+  return node.sameSelectors st [arg] site && !node.sameSelectors st [arg] omitted &&
+    (conflict site).isSome && (conflict omitted).isNone &&
+    target.root == .refParam "m" && target.steps.map StepR.tag == [.keys] &&
     target.steps.flatMap StepR.syms == [.at 7] && ps.selectors == [.mk (.refParam "k") []]
 
 #guard entrySelection
