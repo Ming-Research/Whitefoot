@@ -56,16 +56,16 @@ variable {Q T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {J : Judges Q} {view : LaunchReading SourcePt Q T} {ms : Nat → Machine SourcePt}
   {p t n : Nat} {s : StrandId} {x : ActId} {a : Access}
 
-/-- The statement of this occurrence, with its source use and the
-corresponding view entry. A private original needs no statement. -/
+/-- Every execution reaching this machine must supply the entry for
+its own current statement. A private original needs no statement. -/
 def OriginalAt (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt Q T)
     (start now : Machine SourcePt) (g : Frame SourcePt) (y s : StrandId) (k : MemberKey) (a : Access) : Prop :=
   OwnRoot y (now.standsFor a.place).root ∨
     (∀ v l, (v, l) ∈ now.members → l.origin = k.origin → l.site = k.site →
       ¬ OwnRoot v (now.standsFor a.place).root) ∧
-    ∃ current : ExecutingStatements, ∃ ctx pt,
-      ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) now current ∧
-      c.code.ctxOf? now y = some ctx ∧ current.next y now s = some pt ∧
+    ∀ current : ExecutingStatements,
+      ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) now current →
+      ∃ ctx pt, c.code.ctxOf? now y = some ctx ∧ current.next y now s = some pt ∧
       ∃ u ∈ c.code.tells ctx pt,
         (u.use.cell? = none ∨ u.use.byCall = true ∨ now.atStatement y s = true ∧ c.code.touches ctx.f pt = true) ∧
         u.Covers (launchDenotes (siteReading c env) start g) k.index (now.asCell a) ∧

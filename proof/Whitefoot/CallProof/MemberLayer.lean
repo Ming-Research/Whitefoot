@@ -176,6 +176,21 @@ def ReservedCells (c : Started SiteCode) (env : Env) (ms : Nat → Machine Sourc
     ¬ Race (ms j).trace → ∀ entry ∈ st.redirect, ∃ act name,
       entry.1.root = .binding act name ∧ Lineage.Reserved (ms j) act.1
 
+private theorem trackStatements (run : RunTo c env ms t) (y : StrandId) :
+    ∃ current, ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none)
+      (ms t) current := by
+  induction t with
+  | zero =>
+    rw [run.1]
+    exact ⟨_, .refl⟩
+  | succ t ih =>
+    obtain ⟨_, tracked⟩ := ih (run.before (Nat.le_succ t))
+    obtain ⟨src, step⟩ := run.2 t (Nat.lt_succ_self t)
+    cases src with
+    | strand s => exact ⟨_, .step s tracked trivial step⟩
+    | host s => exact ⟨_, .host (.host s) tracked (by simp) step⟩
+    | terminate => exact ⟨_, .host .terminate tracked (by simp) step⟩
+
 theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) (end_ : MemberEndpoint c env J view (ms p))
     (reserved : ReservedCells c env ms p)
@@ -206,7 +221,9 @@ theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
     have pre : y <+: act.1 := List.isPrefixOf_iff_prefix.mp mine
     rw [L.id] at pre
     exact Nat.not_lt_of_ge (Nat.le_add_right _ k.index) (used _ _ pre)
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, u, mem, _, cover⟩ := source.member.resolve_left old
+  obtain ⟨current, tracked⟩ := trackStatements (R.run.before (Nat.le_of_lt lt)) y
+  obtain ⟨_, _, _, _, _, _, _, _, u, mem, _, cover⟩ :=
+    (source.member.resolve_left old).2 current tracked
   refine .inr ⟨?_, ?_⟩
   · rw [root]
     exact L.inherited_external R.run inherited
