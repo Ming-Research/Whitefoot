@@ -159,7 +159,8 @@ theorem ReadyAt.write {r : StrandReach} {place : Place} {v : Held} {t : Store} {
   obtain ⟨both, allowed⟩ := Bool.and_eq_true_iff.mp defined
   refine ⟨(Bool.and_eq_true_iff.mp both).1, fun no => (no rfl).elim,
     fun eq => (nomatch eq), fun _ => allowed, ?_, trivial⟩
-  rintro _ rfl
+  intro w eq
+  cases eq
   exact fits
 
 /-- The actual prefix keeps bindings in live activations. A successful
