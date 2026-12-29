@@ -172,7 +172,7 @@ it lies under. -/
 theorem arg_moved {x : String} {t : Ty} {z : Sel} (agree : rt' (selRoot z) = rt (selRoot z))
     (same : u.root? (selRoot z) = s.root? (selRoot z)) :
     argPlaced tc u rt' b x t z = argPlaced tc s rt b x t z := by
-  unfold argPlaced
+  unfold argPlaced argSelection
   rw [selectionTyped_rt agree t, selectionPlaced_rt agree t,
     RowOperands.typed_congr (s := u) (u := s) (by cases z <;> exact same),
     RowOperands.placed_congr (s := u) (u := s) (by cases z <;> exact same)]

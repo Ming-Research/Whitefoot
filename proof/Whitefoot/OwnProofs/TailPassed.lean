@@ -733,7 +733,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
               exact (wordPos_root (show s.root? q.root = u.root? q.root from first _ fun n _ => away n)).trans word
           cases strict.symm.trans word
     have same := late _ fun n _ => away n
-    unfold argPlaced at atNow' ⊢
+    unfold argPlaced argSelection at atNow' ⊢
     rw [← typesEnd, ← RowOperands.typed_congr same, ← RowOperands.placed_congr same]
     exact atNow'
   refine ⟨⟨?_, fun x t param v hv => ⟨(known x t param v hv).1, (known x t param v hv).2.1⟩, ?_, ?_⟩,
@@ -759,6 +759,6 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     obtain rfl : Sel.one q = z := Option.some.inj picked
     have none := RowEdit.wordPos_untyped
       (RowHeldFit.wordPos_of_typed (fun c root => const ⟨c, root⟩) word.word)
-    simp [argPlaced, Sel.storage, side, written, RowEdit.selectionTyped, none] at placed
+    simp [argPlaced, argSelection, Sel.storage, side, written, RowEdit.selectionTyped, none] at placed
 
 end Kernel

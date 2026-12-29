@@ -2561,7 +2561,7 @@ theorem CheckedCall.argumentPlaced {G : TargetMap}
       have same : a.after.root? (RowOperands.anchor z).root = a.before.root? (RowOperands.anchor z).root := by
         rw [set, Store.root?_setRoot_other _ _ other]
       show argPlaced d.R.tc a.after (d.R.rootTy d.st.frames now) cb name t z = true
-      unfold argPlaced
+      unfold argPlaced argSelection
       rw [RowOperands.typed_congr same, RowOperands.placed_congr same]
       exact placedNow
 
@@ -2713,7 +2713,7 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
     obtain rfl : Sel.one q = z := Option.some.inj sel
     have none := RowEdit.wordPos_untyped
       (RowHeldFit.wordPos_of_typed (fun c root => const ⟨c, root⟩) word.word)
-    simp [argPlaced, Sel.storage, side, written, RowEdit.selectionTyped, none] at placed
+    simp [argPlaced, argSelection, Sel.storage, side, written, RowEdit.selectionTyped, none] at placed
   rw [kept]
   intro i name p t v actual param typed arg
   obtain ⟨rt, x, found⟩ := h.argumentBefore (d := d) last callee body cut actual param typed arg

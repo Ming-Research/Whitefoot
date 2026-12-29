@@ -48,7 +48,7 @@ def startRootTy (callerTy : String → Ty) (objectTy : Nat → Ty) : Root → Op
 the entry's body `b` is a reference to a place of that type [TYPE-8], to a
 descriptor word where the row does not write through `x` [TYPE-2], or to
 elements of a storage of the parameter's element type, read from the types of
-the roots of the start (`argPlaced`, as for any argument), and whether each
+the roots of the start (including frozen roots), and whether each
 place it depends on is a key set's [PRE-1]. A place under a named constant is
 not typed here: the start does not hold the constant's value. -/
 def startSelects (tc : TypeCells Ty) (start : EntryStart) (callerTy : String → Ty) (objectTy : Nat → Ty)
@@ -58,7 +58,7 @@ def startSelects (tc : TypeCells Ty) (start : EntryStart) (callerTy : String →
   (h.sel?.any fun z =>
     match (match z with | .one q => q.root | .elems q _ => q.root) with
     | .constant _ => true
-    | _ => argPlaced tc store rootTy b x t z) &&
+    | _ => argSelection tc store rootTy b x t z) &&
     h.selectors.all fun q => (RowEdit.addressTy tc store rootTy q).any tc.keySet
 
 /-- What the implementation passes the entry, whose body is `entry`, is of

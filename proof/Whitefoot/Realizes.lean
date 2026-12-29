@@ -4515,15 +4515,18 @@ def wordTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) 
       (typeUnder tc store t ⟨q.root, []⟩ ⟨q.root, q.path.take n⟩).any fun u =>
         wordPath tc u (q.path.drop n)
 
-/-- What a reference argument for the parameter `x` of type `t` may select: a
-part of that type, or a placed descriptor word where the row of `b` does not
-write through `x`. What it selects in a frozen object's value has its handle's
-type, which these declared types do not give [SHARE-1]. -/
+/-- Check a reference argument against the type of its root. A descriptor
+word is available only to a parameter the row does not write through
+[TYPE-2, TYPE-8]. The start supplies root types even for frozen objects. -/
+abbrev argSelection (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty)
+    (x : String) (t : Ty) (z : Sel) : Bool :=
+  RowEdit.selectionTyped tc store rootTy t z || (!b.writesParam x && RowEdit.selectionPlaced tc store rootTy t z)
+
+/-- At a call the stack types omit frozen roots. The argument's source
+is checked separately through its recorded handle [SHARE-1]. -/
 def argPlaced (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty)
     (x : String) (t : Ty) (z : Sel) : Bool :=
-  z.storage.root.isFrozen || (RowEdit.selectionTyped tc store rootTy t z ||
-    (!b.writesParam x && RowEdit.selectionPlaced tc store rootTy t z))
-
+  z.storage.root.isFrozen || argSelection tc store rootTy b x t z
 
 /-- The key set `q` selected the entries an argument of the activation
 reaches: a parameter's entry binding holds it. -/

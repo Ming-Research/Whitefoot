@@ -321,7 +321,7 @@ theorem address {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.
         rfl
       · rw [root]
         rfl
-    simpa [argPlaced, written, nf] using some_
+    simpa [argPlaced, argSelection, written, nf] using some_
   have distinct := boundNames_nodup d.reached.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? h.body)
   have decl := StructuralRow.param_decl distinct (List.mem_of_getElem? param)
   have checked := List.all_eq_true.mp h.typed r inRow
