@@ -172,10 +172,9 @@ def Points.inputs (ps : Points) (b : Built) (o : Outer) (I : ChapterInput) :
     letI := b.typeSys
     let flow := referenceFacts I.cells (fun j =>
       let atPoint := facts j
-      let located : Option TargetReading := do
-        let pt ← ps.sourcePoint fn j
-        let (i, _) ← r.statement pt.pos
-        some (r.positionEnv I part.body (entryState part.body) pt.pos i atPoint.positions atPoint.captures)
+      let located := (ps.sourcePoint fn j).bind fun (pt : SourcePt) =>
+        (r.statement pt.pos).map fun stmt =>
+          r.positionEnv I part.body (entryState part.body) pt.pos stmt.1 atPoint.positions atPoint.captures
       let env := located.getD (TargetReading.ofState I part.body {} atPoint.positions [])
       ((env.overlap part.body (raw j)).withRow self).pr) part.body
     ⟨facts, raw, flow⟩
