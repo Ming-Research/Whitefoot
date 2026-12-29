@@ -118,6 +118,6 @@ theorem Issued.change (i : Issued c E y a s v X) :
         · subst o
           rw [ReplaySteps.rowMachine_counts]
           exact Nat.le_refl _
-        · rw [ReplaySteps.rowMachine_counts]
+        · exact Nat.le_of_eq (congrArg Counts.started (ReplaySteps.rowMachine_counts _ _ _ _ o).symm)
 
 end Kernel.CalleeRows
