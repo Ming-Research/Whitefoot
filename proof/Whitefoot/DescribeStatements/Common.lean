@@ -9,6 +9,7 @@ import Whitefoot.PlaceTypes
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
 import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.PartReadsListed
 
 /-!
 # The shared readings of symbolic execution (part L8)
@@ -392,6 +393,18 @@ def Launches (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) 
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
     a.how = .enter ∧ f.point.callAct?.isSome = true
 
+/-- Frame `f` stands where a site is launched from the values its members are
+given: a run whose outer references have been read, or a counted loop whose
+range has. -/
+def AtLaunch (f : Frame SourcePt) : Prop :=
+  ∃ range refs inside, f.point.caller = some (.launch range refs inside)
+
+/-- Strand `s` comes to a launch in frame `f`, in an execution's newest machine.
+The step to it read what the site's members are given. A run's strand is at the
+statement it was at, whose edge is not taken yet. -/
+def Prepares (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  (∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f) ∧ AtLaunch f
+
 /-- The edges the joins took that activation `act` of strand `s` had recorded
 before the newest machine: none where it had not arrived. -/
 def tookBefore (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId) (act : ActId) :
@@ -411,10 +424,11 @@ def StartsFrom (src : SourceProgram) (prior : List (Machine SourcePt)) (s : Stra
 /-- Strand `s` arrives at frame `f` in an execution's newest machine: by its
 last step, or at its start. The beginning of a site's members is no arrival of
 the activation that reached it (`Launches`), so a loop's iteration whose body
-begins with a site is counted once. -/
+begins with a site is counted once, and neither is the step that reads what the
+members are given (`Prepares`). -/
 def Arrives (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
-    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true)
+    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true) ∧ ¬ AtLaunch f
 
 /-- An arrival of a run reads a machine of the execution: its store, its
 history and where the activation's roots are there. -/
@@ -502,12 +516,18 @@ structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine Sour
 its last row was executed at the machine `n`, with `later` before it. `atEnd` is
 the machine after that row's events (`Machine.afterRow`): what the row itself
 did is in it, as of a row that returns what a call it makes in place gives, and
-the end of the activation's bindings, which its control makes next, is not. -/
+the end of the activation's bindings, which its control makes next, is not.
+
+`last` says that the row was executed at `n`: at no later machine before the
+newest is the frame about to execute it. Other strands may step while it is, and
+a row that reads a one-word cell can then return another value [SHARE-3]
+(`Fixtures/PreludeCalls.lean`). -/
 structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
     (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
   before : (n :: later) <:+ prior
   ready : Ready n s h
+  last : ∀ n' later', (n' :: later') <:+ prior → later.length < later'.length → ¬ Ready n' s h
   running : n.strand? s = some under
   row : ∃ store events,
     execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧
@@ -763,6 +783,41 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
       R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
       (R.reading src m prior s f).took = a.took →
       Traced src s act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
+
+/-- The stretch of a run that reads an execution (`Traced`) since a visit of the
+point `q`: the run reached `q` at the arrival `previous` with the valuations
+`earlier`, in the machines `visited`, and went on by the steps of `Traced`, each
+to a point for which `passes` holds. With `(· ≠ q)` for `passes` the visit is the
+last one: no later step arrives at `q`. -/
+inductive Since (src : SourceProgram) (s : StrandId) (act : ActId) (passes : SPt → Prop) (q : SPt)
+    (visited : List (Machine SourcePt)) (previous : ArrivalAt (R.setting src)) (earlier : SValuation → Prop) :
+    List (Machine SourcePt) → SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
+  | visit : R.Traced src s act visited q previous earlier →
+      Since src s act passes q visited previous earlier visited q previous earlier
+  | along (ms : List (Machine SourcePt)) (p r : SPt) (a b : ArrivalAt (R.setting src))
+      (before after : SValuation → Prop) :
+      Since src s act passes q visited previous earlier ms p a before →
+      SymStep (R.symbolic src) (R.derives src) p a before r b after → R.Run src r b after → passes r →
+      Since src s act passes q visited previous earlier ms r b after
+  | returned (ms : List (Machine SourcePt)) (p r : SPt) (a b : ArrivalAt (R.setting src))
+      (before after : SValuation → Prop) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
+      (a2 : ArrivalAt (R.setting src)) :
+      Since src s act passes q visited previous earlier ms p a before →
+      SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 r b after →
+      R.CallEnded src s act ms p r a a1 args a2 → passes r →
+      Since src s act passes q visited previous earlier ms r b after
+  | later (m : Machine SourcePt) (ms : List (Machine SourcePt)) (p : SPt) (a : ArrivalAt (R.setting src))
+      (inputs : SValuation → Prop) :
+      Since src s act passes q visited previous earlier ms p a inputs →
+      Since src s act passes q visited previous earlier (m :: ms) p a inputs
+  | settles (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt)
+      (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
+      Since src s act passes q visited previous earlier (m :: prior) (SPt.of f.point) a inputs →
+      Ready m s f ∨ WaitsAtGuard m s f → f.readAct = act →
+      Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
+      R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
+      (R.reading src m prior s f).took = a.took →
+      Since src s act passes q visited previous earlier (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
 
 /-- A run of activation `act` stands at `a` in the execution's newest machine:
 one that reads the execution (`Traced`), or, while the strand waits at the
@@ -1213,52 +1268,6 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start 
     execRow st.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] = .ok store evs ctl →
     ctl.passed = some args →
     letI := R.bodyTypes src; ArgumentsApart (w.realization src) m fr fn i site callee args
-
-/-- `name` is the name of the function the point `p` belongs to, as far as the
-source and the layout say: that of the source function `p` is in, or that of
-the library instance the layout marks `p` with. Every point of a definition the
-build supplies has one placeholder for its `fn` (`suppliedFn`), so there the
-mark alone gives the name. Nothing here says that `p` is in the source, and a
-point that is neither in a source function nor marked is left open. -/
-structure PointLayout.NamedAt (l : PointLayout SourcePt) (src : Source) (p : SourcePt) (name : String) : Prop where
-  source : ∀ f ∈ src.fns, p.fn = f.name → f.name = name
-  supplied : ∀ fn, l.supplied p = some fn → fn = name
-
-/-- Chapter 7's callees are the functions the symbolic code names. The name
-chapter 9's view gives the body of a point's node is that of the point's
-function, in the source or in the library (`functions`, `PointLayout.NamedAt`);
-which of the two it is follows from the call that entered it
-(`DescribeProof/CalleeNames.lean`), never from the node. Where the
-node of a point ends with a call, the call the symbolic code makes there is of
-that callee (`calls`), as `sameNode` has it of chapter 9's node. -/
-structure CalleesNamed (w : Witness R) (src : SourceProgram) : Prop where
-  functions : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) →
-    (R.layout src).NamedAt (R.source src) p (w.views.name k)
-  calls : ∀ (p : SourcePt) (k j : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (e : Ev R.BodyTy) (callee : Nat)
-    (writes : List (RPlace R.BodyTy)), w.nodeOf.node p = some (k, j) → (R.bodies src)[k]? = some b →
-    b.nodes[j]? = some node → node.evs.getLast? = some e → e.callee = some (callee, writes) →
-    ∀ q before (info : CallInfo (R.setting src)) after,
-      SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after → info.callee = w.views.name callee
-
-/-- What an activation of `b` receives in `args` keeps what the contract of
-`callee`, its boundary, reads apart from what the body's row writes, as EFF-5
-has it of a call: no place the row writes lies strictly above what a passed
-reference the contract reads through selects, or at or above its range's base
-or a key set it depends on. -/
-def ReadsKeptApart {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
-    (args : List (String × Held)) (store : Store) (act : ActId) : Prop :=
-  ∀ rd ∈ callee.contractReads, ∀ v ts,
-    (entryName rd.read.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
-      (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
-
-/-- What the implementation passes the entry function keeps the entry's contract
-reads apart from its writes (`ReadsKeptApart`). The row is chapter 7's, each
-path cut before its first position or window part, as the calls' are
-(`cutCallOk`). -/
-def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed) : Prop :=
-  letI := R.bodyTypes src
-  ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
-    ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
 /-- What an activation that a row entered finds at its first arrival, of the regions a
 caller compares: each position has one value in the entry's reading and in chapter 9's

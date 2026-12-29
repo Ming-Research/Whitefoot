@@ -39,6 +39,7 @@ theorem own_step_agrees {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} 
       ∀ t holding, t ≠ s → ∀ e ∈ new, EvApart (Readable t holding) e)
     (hrec : m'.record = m.record) (hroots : ∀ x ∈ m'.store.roots, x ∈ m.store.roots) :
     R.AllAgree m' := by
+  have carries := hfrom.carries
   obtain ⟨reach, agree, _, step, _⟩ := hfrom
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
@@ -68,7 +69,7 @@ theorem own_step_agrees {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} 
         ∀ e ∈ new1, EvApart (Readable t other.holding) e := by
       obtain ⟨new, htrace, hapart⟩ := hnew
       exact ⟨new, [], by simpa using htrace, hapart t other.holding hts, by simp⟩
-    exact ExitOthers.stackAgrees_of_unread hS reach hend step hother hother' rfl (hsame t other.holding hts)
+    exact ExitOthers.stackAgrees_of_unread hS reach carries hend step hother hother' rfl (hsame t other.holding hts)
       hrangeOld hrange hadd old
 
 end
@@ -180,6 +181,7 @@ theorem replaced_stack_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
       ∀ e ∈ new, ∃ roots, e.kind = .scopeEnd roots ∧ ∀ r ∈ roots, ∃ n, r = .binding a n)
     {holes releasing : List Place} (old : R.StackAgrees m holes releasing st.frames) :
     R.StackAgrees m' holes releasing st.frames := by
+  have carries := hfrom.carries
   obtain ⟨reach, _, hst, step, _⟩ := hfrom
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
@@ -252,7 +254,7 @@ theorem replaced_stack_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
       NamedIn (Kept a.1 g0.act a st.holding) m.store k.act x := fun k hk x states =>
     namedIn_of (A := Below a) (fun _ below held => below.kept held) (bounded k.act x (inFrames k hk x)) states
   have reach' : Reaches R.code R.env (Machine.start R.code) m' := reach.2.2.1.tail (s := .strand a.1) step
-  have carried := val_of_kept (R := R) (src := .strand a.1) reach.1 reach.2.2.1 (fun h => nomatch h) step hst hst' hfr
+  have carried := val_of_kept (R := R) (src := .strand a.1) carries reach.2.2.1 (fun h => nomatch h) step hst hst' hfr
   have apart : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart (Kept a.1 g0.act a st.holding) e) ∧
       ∀ e ∈ new1, EvApart (Kept a.1 g0.act a st.holding) e := by

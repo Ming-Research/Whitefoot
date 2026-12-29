@@ -36,11 +36,11 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
 /-! ## The bindings of the frames that wait -/
 
 /-- The binding `x` of the frame `g` is not live at the node it resumes at. -/
-def NotLive (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
+private def NotLive (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
   ∀ fn r b a, R.nodeOf g.point = some (fn, r) → R.prog[fn]? = some b → R.stateAt fn r = some a → x ∉ a.live
 
 /-- A name that may hold a reference is not live. -/
-theorem ref_dead (reach : R.Reached m) {fn r : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, r))
+private theorem ref_dead (reach : R.Reached m) {fn r : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, r))
     (body : R.prog[fn]? = some b) {x : String} (ref : ReferenceNames.MayHoldRef b x) : NotLive R g x := by
   intro fn' r' b' a point' body' state live
   rw [point] at point'
@@ -69,7 +69,7 @@ theorem ref_dead (reach : R.Reached m) {fn r : Nat} {b : Body Ty} (point : R.nod
 
 /-- A place under one the frame above may write, or in a root no frame below it
 names, is in no binding of those frames that is not live. -/
-theorem writes_dead (reach : R.Reached m) {frames : List (Frame P)} {p : Place} :
+private theorem writes_dead (reach : R.Reached m) {frames : List (Frame P)} {p : Place} :
     ∀ (gs : List (Frame P)) (holes : List Place) (above : Frame P), R.SuspendedAgree m frames holes above gs →
       WaitingWrites.Order R gs → WaitingWrites.Apart R m id above gs p →
       ∀ g ∈ gs, ∀ x, NotLive R g x → p.root ≠ .binding g.act x
@@ -220,7 +220,7 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
 /-- **A call's start.** At the machine after a calling step the call is under way,
 and each reference the state after the calling node holds valid is one the call
 keeps. -/
-theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: callers) {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) {fn j : Nat} {b : Body Ty} {o : AState Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (out : R.outAt fn j = some o)
@@ -230,7 +230,6 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       w.below = { f with point := resume } :: callers ∧ Fixed w (.binding f.act z.name) v ts ∧
       Tracked w S (.binding f.act z.name) v m' := by
   have reach := h.1
-  have reach' := h.next_reached
   have run := SharesKept.running_of h hp hm hs
   have ended := h.callEnded hp hm hs hr
   have history := h.2.2.2.2.2.1

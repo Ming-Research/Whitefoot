@@ -1,3 +1,5 @@
+import Whitefoot.PlaceTypes
+import Whitefoot.CallRuns
 import Whitefoot.DescribeStatements.Common
 
 /-!
@@ -28,6 +30,61 @@ def CreationTypesAgree {σ : StateSetting} {T : Type} (ownType : σ.Ty → Optio
 def ConstantsVisible {σ : StateSetting} (st : State σ) : Prop :=
   ∀ x, (σ.constant x).isSome = true → st.names.lookup x = none
 
+/-- `name` is the name of the function the point `p` belongs to, as far as the
+source and the layout say: that of the source function `p` is in, or that of
+the library instance the layout marks `p` with. Every point of a definition the
+build supplies has one placeholder for its `fn` (`suppliedFn`), so there the
+mark alone gives the name. Nothing here says that `p` is in the source, and a
+point that is neither in a source function nor marked is left open. -/
+structure PointLayout.NamedAt (l : PointLayout SourcePt) (src : Source) (p : SourcePt) (name : String) : Prop where
+  source : ∀ f ∈ src.fns, p.fn = f.name → f.name = name
+  supplied : ∀ fn, l.supplied p = some fn → fn = name
+
+/-- Chapter 7's callees are the functions the symbolic code names. The name
+chapter 9's view gives the body of a point's node is that of the point's
+function, in the source or in the library (`functions`, `PointLayout.NamedAt`);
+which of the two it is follows from the call that entered it
+(`DescribeProof/CalleeNames.lean`), never from the node. Where the
+node of a point ends with a call, the call the symbolic code makes there is of
+that callee (`calls`), as `sameNode` has it of chapter 9's node. -/
+structure CalleesNamed (w : Witness R) (src : SourceProgram) : Prop where
+  functions : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) →
+    (R.layout src).NamedAt (R.source src) p (w.views.name k)
+  calls : ∀ (p : SourcePt) (k j : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (e : Ev R.BodyTy) (callee : Nat)
+    (writes : List (RPlace R.BodyTy)), w.nodeOf.node p = some (k, j) → (R.bodies src)[k]? = some b →
+    b.nodes[j]? = some node → node.evs.getLast? = some e → e.callee = some (callee, writes) →
+    ∀ q before (info : CallInfo (R.setting src)) after,
+      SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after → info.callee = w.views.name callee
+
+/-- What an activation of `b` receives in `args` keeps what the contract of
+`callee`, its boundary, reads apart from what the body's row writes, as EFF-5
+has it of a call: no place the row writes lies strictly above what a passed
+reference the contract reads through selects, or at or above its range's base
+or a key set it depends on. -/
+def ReadsKeptApart {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
+    (args : List (String × Held)) (store : Store) (act : ActId) : Prop :=
+  ∀ rd ∈ callee.contractReads, ∀ v ts,
+    (entryName rd.read.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
+      (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
+
+/-- What the implementation passes the entry function keeps the entry's contract
+reads apart from its writes (`ReadsKeptApart`). The row is chapter 7's, each
+path cut before its first position or window part, as the calls' are
+(`cutCallOk`). -/
+def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed) : Prop :=
+  letI := R.bodyTypes src
+  ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
+    ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
+
+/-- The declaration used at calls and the signature of the same body
+give each reference parameter the same carried clauses [REL-3]. The
+result and the rest of the two place contexts need not coincide. -/
+def ParameterClausesAgree {σ : StateSetting} (sig : EntrySig σ) (d : DeclaredFn σ) : Prop :=
+  ∀ x ty, (x, ty, true) ∈ sig.params →
+    ∀ k, k = PlaceKind.requirement ∨ k = PlaceKind.postcondition →
+      (invariantPositions σ.toRelSetting d.ctx).filterMap (carriedAt σ x k) =
+        (invariantPositions σ.toRelSetting sig.ctx).filterMap (carriedAt σ x k)
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -50,9 +107,17 @@ which #814 needs for `ParametersReach.called`.
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
-(`AllSelectionsEnd`; #2090 takes the condition away). `entries` says what `regions`
+(`AllSelectionsEnd`; #2090 takes the condition away). `parts` says that the row or the
+contract names what chooses the slot of a ring's subscript and the payload of a value
+(`PartReadsListed`; #2170), without which a parameter's version and the store can lead
+a path to two places. `entries` says what `regions`
 does of the regions a caller compares at a function's entry (`EntryRegionsListed`;
-#2170), and `entered` what an activation finds of them there (`EntriesRead`; #814).
+#2170). `parameterClauses` compares the carried clauses at each reference
+parameter of a body with the declaration callers read (#2170), and
+`entered` says what an activation finds of its regions there (`EntriesRead`; #814).
+`callPaths` and `callRuns` say what the cover of a call's writes by its row takes
+of the program's paths and of the machines passed (`CallPathsRead`,
+`CallsRunCovered`), which the store after a call rests on.
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
 value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
 
@@ -88,19 +153,16 @@ with has the type of the event that makes it in chapter 7's body.
 `constantsSeen` says that no state has a binding in scope under the spelling of
 a named constant, which TYPE-6 forbids: a type invariant names the constants it
 reads by their spellings, and a state in which a binding hides one judges the
-invariant of the binding.
-
-`places` says that the types of values in places are the setting's step by step
-(`PlaceTypes`). -/
+invariant of the binding. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
   types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src)
+  places : ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
-  places : ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf
   started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
     (R.startOf src start).store start w.nodeOf.object
   created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
@@ -142,11 +204,20 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node
       (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
+  parts : PartReadsListed (R.derives src) ((R.symbolic src).transfers (R.derives src))
   entries : letI := R.bodyTypes src
     RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
       ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  parameterClauses : ∀ g ∈ (R.source src).fns, ∀ sig, (R.stateParams src).entry g = some sig →
+    ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d
   entered : RaceFreeRuns (R.started src start received) env → EntriesRead w src env start received
+  callPaths : letI := R.bodyTypes src
+    CallPathsRead (R.bodies src) (R.functions src) (w.realization src) w.views
+  callRuns : RaceFreeRuns (R.started src start received) env → ∀ (ms : Nat → Machine SourcePt) (p : Nat),
+    RunTo (R.started src start received) env ms p → NoneTaken (ms p) →
+      letI := R.bodyTypes src
+      CallsRunCovered (R.started src start received) env (R.functions src) (w.realization src) ms p
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start

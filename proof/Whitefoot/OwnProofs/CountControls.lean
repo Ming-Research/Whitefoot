@@ -690,7 +690,7 @@ theorem close {handle dest : Place} {n : P}
         mem_typed.mpr ⟨[], th, by simp [Owned.at?], by simp [typeAtPath], names, TypeCells.object_of_state state⟩)
 
 theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    (exits : ExitsWalkTheirType R) (T : Taken R m st f callers u evs (.scopeExit es rs n) M1 fn j b node hist hist' m₂)
+    (exits : ExitsWalkTheirTypeAt R m) (T : Taken R m st f callers u evs (.scopeExit es rs n) M1 fn j b node hist hist' m₂)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.scopeExit es rs n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
@@ -738,11 +738,10 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
       · obtain ⟨x, root⟩ := places pw hpw
         exact ⟨f.act, x, root, T.act⟩
       · obtain ⟨frames, inputs, free, _⟩ := back.early edge
-        have runs : R.runs m st f fn' j' := ⟨⟨T.reach.1, T.reach.2.1, T.reach.2.2.1, ExitHistory.recording T.reach,
-          free, T.reach.2.2.2⟩, ⟨st.id, T.running⟩, J.point⟩
+        have runs : R.runs m st f fn' j' := ⟨T.reach.premises (ExitHistory.recording T.reach) free, ⟨st.id, T.running⟩, J.point⟩
         exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl,
           releasesOrdered C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl⟩
-      · exact (exits m st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
+      · exact (exits st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
           k q w hk).2 v hv
     rw [← owes, ← store] at ready
     exact ready
@@ -832,7 +831,8 @@ theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
         · contradiction
     rw [here, at_] at point
     rw [← (Prod.mk.inj (Option.some.inj point)).1] at named
-    exact passed_good T.reach names (fun p hp => T.handed H eq e last p (same ▸ hp)) mem named
+    obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := T.reach.1
+    exact passed_good formed names (fun p hp => T.handed H eq e last p (same ▸ hp)) mem named
   · have found := strand?_of_nodup T.nodup hy
     exact absurd (act ▸ StrandOrigins.frameLive T.reach.2.2.1 found hg) fresh
 
@@ -916,7 +916,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
 /-- A self-tail transfer hands the handles of its arguments to the activation
 it enters, and owes the releases and the drop of the one it replaces. -/
 theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Owned → List ObjId))}
-    (exits : ExitsWalkTheirType R) (T : Taken R m st f callers u evs (.tail entry args rs) M1 fn j b node hist hist' m₂)
+    (exits : ExitsWalkTheirTypeAt R m) (T : Taken R m st f callers u evs (.tail entry args rs) M1 fn j b node hist hist' m₂)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.tail entry args rs) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
@@ -985,7 +985,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
   obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
   have ready : StrandCount.Ready (Edged R m₂) st.id u ((rs.map fun (p, w) => Pending.release p w) ++ [.drop f.act]) := by
     have runs : Edged R m₂ → R.runs m st f fn' j' := fun edge =>
-      ⟨⟨T.reach.1, T.reach.2.1, T.reach.2.2.1, ExitHistory.recording T.reach, (back.early edge).2.2.1, T.reach.2.2.2⟩,
+      ⟨T.reach.premises (ExitHistory.recording T.reach) (back.early edge).2.2.1,
         ⟨st.id, T.running⟩, J.point⟩
     refine ready_tail T.act (fun pw hpw => ?_) (fun edge => ?_) (fun k q w hk v hv => ?_) fun edge x v root owns => ?_
     · obtain ⟨x, root⟩ := places pw hpw
@@ -993,7 +993,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
     · obtain ⟨frames, inputs, _⟩ := back.early edge
       exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl,
         releasesOrdered C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl⟩
-    · exact (exits m st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
+    · exact (exits st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
         k q w hk).2 v hv
     · cases v with
       | owned v =>

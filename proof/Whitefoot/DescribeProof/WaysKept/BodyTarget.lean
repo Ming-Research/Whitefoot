@@ -72,26 +72,26 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
   have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro k l there g' now eq
-    rw [Others.read_ready h free
-      (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
-      Others.read_ready h free reach₀ row.ready, eq]
+    rw [Others.read_ready (h.runsAt free
+      (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior))))).toLandsAt now,
+      Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready, eq]
   obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames waits same
-  obtain ⟨owned₀, run₀⟩ := Others.owned_reached h free reach₀
-  have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1
-  have ownedₙ := (Others.owned_reached h free reachₙ).1
+  obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
+  have owned₁ := ((h.runsAt free (reach₀.tail (s := .strand s) step)).owned).1
+  have ownedₙ := ((h.runsAt free reachₙ).owned).1
   have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.2.2.2.2⟩
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge reach₀ (src := .strand s) step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
   obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   obtain ⟨fn, j, b, node, e, fa, ws, cb, _, point, caller, atNode, last, called, _, body, _⟩ :=
-    ClauseReads.call_sides h owned₀ run₀ (SharesKept.running_of from_ pending mode stack) stack row.row
+    ClauseReads.call_sides h.static owned₀ run₀ (SharesKept.running_of from_ pending mode stack) stack row.row
   have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
     returns.running frames waits
   obtain ⟨pos, begun, checked, _⟩ :=
-    CallWrites.call_checked from_ pending mode stack row.row point caller atNode last called body
+    CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called body
   obtain ⟨_, _, _, _, copy⟩ := passed_reference begun checked given ht
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
   have older := (begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target
@@ -227,7 +227,7 @@ theorem argument_place (h : DescribePremises w permits src env start received)
     · rw [eq] at hy
       cases hy
     · exact ⟨rty, refers⟩
-  have own : g.act = act := (Others.read_ready h free reach row.ready).symm.trans row.own
+  have own : g.act = act := (Others.read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
   have ends' : CalleeEnds R src prior s g.act earlier k rs atEnd := by rw [own]; exact ends
   obtain ⟨_, _, T, us, ownT, targets, fits, located⟩ := ClauseReads.compared_passed h know.formed free ex direct row
     into (fun _ _ node => CalleeNames.source_of_node h node) state ends' (.inl ⟨region, writes⟩) param referent (passedAt e he)
@@ -312,7 +312,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   obtain ⟨placeTy, places⟩ := h.places
   have sub := List.suffix_cons m prior
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans sub))
-  have law : LawfulCells (R.cells src) := CountRows.cells_lawful (Others.owned_reached h free reach).1
+  have law : LawfulCells (R.cells src) := CountRows.cells_lawful ((h.runsAt free reach).owned).1
   have present := body_present h know free ex direct row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2
   refine heads.target_from present ?_ settled.fixed.noLength settled.at_

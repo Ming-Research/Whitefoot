@@ -149,7 +149,7 @@ theorem host_signature (h : DescribePremises w permits src env start received)
     {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
     (declared : R.declaration src fn = some (sig, ty, written)) :
     sig.fn = fn ∧ ∀ x ∈ (R.setting src).rowWrites fn, x.2 = { path := [] } := by
-  have plain := ready_plain h free reach row.ready
+  have plain := ready_plain (h.runsAt free reach) row.ready
   have ran := EntryRows.source_begins (R := R) (src := src) (ph := 0) plain (by exact fun no => no) row.row
   obtain ⟨f, _, _, _, _, fired⟩ := EntryCalls.row_fired h.accepts h.reads plain state ran
   obtain ⟨_, ⟨_, _, target, ws, ends, _, _, _, instance_, kind⟩, _⟩ := fired

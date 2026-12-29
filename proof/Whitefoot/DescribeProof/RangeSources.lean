@@ -165,7 +165,7 @@ theorem walks_sourced (rd : ActReads σ) : ∀ fuel, WalksSourced rd fuel
         · exact gives_map (ih.run _ _ _) fun _ h => h.1
         · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          dsimp only
+          unfold PlaceAt.forming
           split
           · exact gives_bind (Q := fun a => rangeParent? a = none) (gives_some rfl) fun _ h' =>
               gives_some (sourced_append h.1 (sourced_one h'))

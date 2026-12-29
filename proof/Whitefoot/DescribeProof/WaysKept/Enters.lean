@@ -490,7 +490,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     have ex0 := (execution_tail ex).2
     have reach0 := newest_reached ex0
     have bounds := (PlaceFrame.reached reach0).2.2
-    have owned := Others.owned_reached h free reach0
+    have owned := (h.runsAt free reach0).owned
     have begun := first_began h free ex ready noTail first
     have away : ∀ {store : Store} {act : ActId} {args : List (String × Held)}, m.store = bindArgs store act args →
         ∀ q : Place, (∀ x, q.root ≠ .binding act x) → m.store.get? q = store.get? q := by
@@ -579,7 +579,7 @@ theorem enters (h : DescribePremises w permits src env start received)
   obtain ⟨s0, frames, fresh, same, passed⟩ := row_gave h free ex'
     (fun n later within => noTail n later (within.trans earlier)) ready first point body
   obtain ⟨atEntry, place⟩ := EntryRows.first_places ex' arrives first
-  have acts : f.readAct = f.act := Others.read_ready h free reach ready
+  have acts : f.readAct = f.act := Others.read_ready (h.runsAt free reach).toLandsAt ready
   obtain ⟨sig', entry', _, params, _⟩ := h.reads.entry g hg
   rw [entry] at entry'
   cases entry'
@@ -593,7 +593,7 @@ theorem enters (h : DescribePremises w permits src env start received)
     rw [eq]
     rfl
   refine arguments_hold (rt := stackRootTy (R.bodies src) w.nodeOf frames s0) (act := f.act) (s0 := s0) (b := b) types h.types.elements
-    (fun _ => word_type types.within types.one types.word (CountRows.cells_lawful (Others.owned_reached h free reach).1)
+    (fun _ => word_type types.within types.one types.word (CountRows.cells_lawful ((h.runsAt free reach).owned).1)
       h.typed)
     (fun r t typed => root_typed types typed) fresh (fun q out => by rw [store]; exact same q out) names ?_ arrived ?_
   · intro x ty isRef q mem at_

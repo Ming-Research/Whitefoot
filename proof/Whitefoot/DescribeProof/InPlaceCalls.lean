@@ -514,11 +514,11 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
   · rw [called] at same
     obtain ⟨c', hc, _⟩ := Option.map_eq_some_iff.1 same
     rw [← acts call]
-    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, dc, _, given⟩
+    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, _, _, given⟩
     · cases five
-    · exact (CallEdges.Given.evaluated ⟨_, _, _, _, dc, given⟩).1.rootless
-  · obtain ⟨_, dc, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
-    exact (CallEdges.Given.evaluated ⟨_, _, _, _, dc, given⟩).1.rootless
+    · exact given.rootless
+  · obtain ⟨_, _, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+    exact given.rootless
 
 /-- The acts of a continuation evaluate the arguments of a call its point's edge
 makes, but at the join of a started call. -/
@@ -596,7 +596,7 @@ section Return
 
 variable {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
-    (h : DescribePremises w permits src env entryStart received)
+    (h : StaticPremises w permits src env entryStart received)
     (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env ms)
     (within : prior <:+ ms) {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}

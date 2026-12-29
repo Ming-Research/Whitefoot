@@ -249,7 +249,7 @@ theorem WordHeld.step (h : WordHeld w p i T m) (binders : BindersKept w) (old : 
   · subst mine
     have byStep : stepBy R.code R.env m w.call.strand = some m' := step
     have from_ : R.StepFrom m w.call.strand st m' :=
-      ⟨reach, history.agree, found, byStep, history.share, history, after.2.2.2.2⟩
+      ⟨reach, history.agree, found, byStep, history.share, history, after.edge reach.2.2.1 step⟩
     obtain ⟨_, new, grows, all⟩ := h.during.step from_ direct deep fun _ => ends
     have events : stepEvents m m' = new := StepCounts.stepEvents_append (by rw [grows]; simp)
     have kept : ∀ {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}

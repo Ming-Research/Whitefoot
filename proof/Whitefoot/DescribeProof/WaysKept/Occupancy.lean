@@ -47,29 +47,29 @@ theorem body_occupied (h : DescribePremises w permits src env start received)
   have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro k l there g' now eq
-    rw [Others.read_ready h free
-      (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
-      Others.read_ready h free reach₀ row.ready, eq]
-  have own : g.act = act := (Others.read_ready h free reach₀ row.ready).symm.trans row.own
+    rw [Others.read_ready (h.runsAt free
+      (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior))))).toLandsAt now,
+      Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready, eq]
+  have own : g.act = act := (Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready).symm.trans row.own
   obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames (waits.trans own.symm) same
-  obtain ⟨owned₀, run₀⟩ := Others.owned_reached h free reach₀
-  have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1
-  have ownedₙ := (Others.owned_reached h free reachₙ).1
+  obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
+  have owned₁ := ((h.runsAt free (reach₀.tail (s := .strand s) step)).owned).1
+  have ownedₙ := ((h.runsAt free reachₙ).owned).1
   have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.2.2.2.2⟩
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge reach₀ (src := .strand s) step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
   obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   obtain ⟨fn, j, b, node, e, fa, ws, cb, _, point, caller, atNode, last, called, _, body, _⟩ :=
-    ClauseReads.call_sides h owned₀ run₀ (SharesKept.running_of from_ pending mode stack) stack row.row
+    ClauseReads.call_sides h.static owned₀ run₀ (SharesKept.running_of from_ pending mode stack) stack row.row
   have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
     returns.running frames (waits.trans own.symm)
-  obtain ⟨_, begun, checked, clear⟩ :=
-    CallWrites.call_checked from_ pending mode stack row.row point caller atNode last called body
+  obtain ⟨_, begun, checked, clear, _⟩ :=
+    CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row point caller atNode last called body
   obtain ⟨_, _, param, _, copy⟩ := passed_reference begun checked given ht
-  have sameAt := agrees p fun d hd gone => (clear param copy ht).1 d hd gone p target
+  have sameAt := agrees p fun d hd gone => clear _ _ param _ _ copy ht d hd gone p target
   have present₀ : store.holds q = true := by
     unfold Store.holds
     rw [← get_below sameAt over]

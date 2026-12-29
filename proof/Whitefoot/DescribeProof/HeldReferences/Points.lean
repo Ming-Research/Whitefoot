@@ -35,13 +35,14 @@ variable {R : Reader} {src : SourceProgram}
 /-- A call continuation may supply a result name. Its target is unknown,
 so the typing clause for temporaries starts vacuously in that case. -/
 theorem transfer_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src)
     (step : P → TypesStep R src) {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
     (taken : ActsTaken (R.setting src) S acts a b prior out)
     (start : ∀ v, prior v → CoversUnder (R.setting src) S a v → AtPoint P S v a) :
     ∀ w, out w → CoversUnder (R.setting src) (S.applyAll acts) b w → AtPoint P (S.applyAll acts) w b := by
-  obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts mem
+  obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts plain mem
   have each : ∀ pre act post, acts = pre ++ act :: post →
       StepAt (fun T u c xs => P → TypedWith T u c xs) (S.applyAll pre) act := by
     intro pre act post eq xs well formed coded ok c d v w cover lasts was from_ after hp
@@ -61,6 +62,7 @@ theorem transfer_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accep
   exact ⟨⟨A, al⟩, fun hp => (typed hp).1⟩
 
 theorem incoming_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src)
     (step : P → TypesStep R src) {p q : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (into : Formed.TransfersInto (R.symbolic src) p acts q) (state : R.stateAt src p = some S)
     {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop}
@@ -72,7 +74,7 @@ theorem incoming_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accep
     exact start S state
   change (p, R.stateAt src p, acts) ∈ _ at mem
   rw [state] at mem
-  exact transfer_points know accepts step mem (know.states p S state) taken (start S state)
+  exact transfer_points know accepts plain step mem (know.states p S state) taken (start S state)
 
 theorem entry_points {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed}

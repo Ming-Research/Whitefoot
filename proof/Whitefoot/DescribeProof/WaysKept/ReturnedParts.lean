@@ -102,11 +102,13 @@ theorem returned_parts (laws : StateLaws σ) (returned : CallReturned σ st info
         have down := ov_covers_trans up over
         rw [top w hw (ov_covers_trans down above)] at down
         exact ne (List.append_cancel_left (congrArg Place.path (covers_antisymm above down)))
-      obtain ⟨hp, tag, ps, ts, l, r, len⟩ := aggregate_unwritten returned away ⟨x₀, hx₀, ov_covers_trans above under⟩
-      unfold Place.below at l r
-      rw [ownedAt_suffix, left, Option.bind_some] at l
-      rw [ownedAt_suffix, right, Option.bind_some] at r
-      simp [shapeAt_some, l, r, Owned.shape, len]
+      rcases parent_unwritten returned away ⟨x₀, hx₀, ov_covers_trans above under⟩ with
+        ⟨_, _, _, _, l, r, len⟩ | ⟨_, _, l, r, len⟩ <;>
+        unfold Place.below at l r <;>
+        rw [ownedAt_suffix, left, Option.bind_some] at l <;>
+        rw [ownedAt_suffix, right, Option.bind_some] at r
+      · simp [shapeAt_some, l, r, Owned.shape, len]
+      · simp [shapeAt_some, l, r, Owned.shape]
     · obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp present
       exact setAt_of_at ne hw
   · intro y away

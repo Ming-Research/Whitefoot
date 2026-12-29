@@ -103,12 +103,11 @@ theorem held_unwritten (h : CallReturned σ st info v a a' params result) {p : P
     rw [this] at over
     cases over
 
-/-- A strict ancestor outside all writes has aggregate shape in both stores. -/
-theorem aggregate_unwritten (h : CallReturned σ st info v a a' params result) {d : Place}
+/-- A strict ancestor outside all writes has the same parent shape in both stores. -/
+theorem parent_unwritten (h : CallReturned σ st info v a a' params result) {d : Place}
     (off : ∀ w ∈ callPlaces σ st info v a.store, w.2.covers d = false)
     (over : ∃ w ∈ callPlaces σ st info v a.store, d.covers w.2 = true) :
-    ∃ hp tg ps qs, ownedAt a.store d = some (.agg hp tg ps) ∧
-      ownedAt a'.store d = some (.agg hp tg qs) ∧ ps.length = qs.length := by
+    StateProof.CallWrites.SameParent a.store a'.store d := by
   obtain ⟨w, mem, above⟩ := over
   unfold callPlaces at mem
   obtain ⟨x, write, rest⟩ := List.mem_flatMap.1 mem
@@ -129,9 +128,12 @@ theorem head_unwritten (h : CallReturned σ st info v a a' params result) {d : P
     (off : ∀ w ∈ callPlaces σ st info v a.store, w.2.covers d = false) :
     RowKept.SameHead (a.store.get? d) (a'.store.get? d) := by
   by_cases over : ∃ w ∈ callPlaces σ st info v a.store, d.covers w.2 = true
-  · obtain ⟨hp, tg, ps, qs', before, after, length⟩ := aggregate_unwritten h off over
-    rw [StateProof.ownedAt_get before, StateProof.ownedAt_get after]
-    exact .agg length
+  · rcases parent_unwritten h off over with
+      ⟨_, _, _, _, before, after, length⟩ | ⟨_, _, before, after, numbers⟩
+    · rw [StateProof.ownedAt_get before, StateProof.ownedAt_get after]
+      exact .agg length
+    · rw [StateProof.ownedAt_get before, StateProof.ownedAt_get after]
+      exact .keyed numbers
   · have same := held_unwritten h (p := d) fun w mem => by
       rw [Place.overlaps, off w mem, Bool.false_or]
       exact Bool.eq_false_iff.2 fun above => over ⟨w, mem, above⟩

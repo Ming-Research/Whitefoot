@@ -13,7 +13,8 @@ from the run up to the call, whose own calls ended before it (`return_points`,
 `run_points`), so no part of the proof takes `KeepsWays` itself. With the references an
 activation begins with (`enters`), both parts of `KeepsWays` follow (`keeps_ways`).
 The references a call writes through are live at the call (`arguments_held`), so
-`WaysKept` holds (`waysKept`).
+`waysKept_of` gives the result under the same `Reader.NoLengthReferences`
+condition as the run induction. The unrestricted statement is open (#2268).
 -/
 
 namespace Kernel.WaysKept
@@ -101,24 +102,24 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env start received m prior) (sources : ArgumentsHeld R src (m :: prior)) :
+    (plain : R.NoLengthReferences src) (so : DescribedSoFar (R := R) src env start received m prior) (sources : ArgumentsHeld R src (m :: prior)) :
     KeepsWays R src env start m prior := by
-  have know := FormalsApart.runsKnown covered formed h
-  have noTail := EntryRows.noTransfer_before h covered free so
-  have direct := ClauseReads.direct_before h covered free so
+  have know := FormalsApart.runsKnown covered formed h.static
+  have noTail := EntryRows.noTransfer_before (h.lands free so.execution) covered so
+  have direct := ClauseReads.direct_before (h.lands free so.execution) covered so
   have entries : EntersLed R src (m :: prior) := fun _ _ _ _ _ into arrived begins =>
     DescribeProof.WaysKept.enters h free so.execution noTail into arrived begins
   have keep := returns_keep h covered formed free so.execution direct
   have points := DescribeProof.HeldReferences.return_points (P := False) h covered formed free so.execution keep
-    sources (fun no => no.elim) (DescribeProof.HeldReferences.returning_validity h covered formed free so.execution)
+    sources plain (fun no => no.elim) (DescribeProof.HeldReferences.returning_validity h covered formed free so.execution)
   refine ⟨entries, ?_⟩
   intro s act p q a a1 a2 inputs args trace ended pre info post S into state taken params result back v hv cover
     r ver held mem place holds before still content
-  have run := DescribeProof.HeldReferences.run_points h free noTail so.execution know entries (fun no => no.elim)
+  have run := DescribeProof.HeldReferences.run_points h free noTail so.execution know entries plain (fun no => no.elim)
     points s act
   have here := DescribeProof.HeldReferences.traced_keeps run trace (List.suffix_refl _)
   have returned := (back v hv cover).1
-  obtain ⟨A, al, written⟩ := DescribeProof.HeldReferences.call_written know h.accepts into state taken
+  obtain ⟨A, al, written⟩ := DescribeProof.HeldReferences.call_written know h.accepts plain into state taken
     (fun u hu cu => (here S state u hu cu).2.1) hv cover returned
     (sources s act p q a a1 args a2 ended pre info post S into state inputs trace taken v hv cover)
   obtain ⟨kept, _⟩ := keep s act p q a a1 args a2 ended pre info post S into state inputs trace taken params result
@@ -128,7 +129,7 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
   refine ⟨fun known tg listed chosen ty at_ => ?_, fun known t ty typed refers => (kept t ty known typed refers).2,
     fun x hx d over ne => head_eq (heads x d over (.inl ⟨hx, ne⟩))⟩
   have wf := (call_continues know h.accepts into state).2.2.1
-  have call := (call_transfer know h.accepts into state).2.2
+  have call := (call_transfer h.accepts h.reads into state).2.2
   obtain ⟨T, u, state', hu, cu⟩ := know.covered p a inputs (traced_run trace)
   have outside : EntryRecords.OutsideRefs a1.entry act := by
     rw [(StateProof.acts_keepConstants taken hv).2.1]
@@ -148,9 +149,10 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     ((kept t ty0 known typed refers).1 tg listed chosen (by rw [same]; exact settled.at_))
 
 /-- **Each write of an execution keeps the ways to what the valid references select.** -/
-theorem _root_.Kernel.waysKept : WaysKept := by
-  intro covered formed _ R w permits src env start received h free m prior so
-  exact keeps_ways h covered formed free so
+theorem _root_.Kernel.waysKept_of : StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped →
+    EveryDescribed fun R src env start m prior => R.NoLengthReferences src → KeepsWays R src env start m prior := by
+  intro covered formed _ R w permits src env start received h free m prior so plain
+  exact keeps_ways h covered formed free plain so
     (DescribeProof.HeldReferences.arguments_held h covered formed free so.execution)
 
 end Kernel.WaysKept

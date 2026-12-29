@@ -151,9 +151,40 @@ def placedWhole (acts : List (Act σ)) (act : Act σ) : Option Bool :=
 
 #guard placedWhole [kept, toKept] (.write "k" [] (.value "b") "k2") == some false
 #guard placedWhole [kept, toKept, .form "h" "x^" [.index "i"] (T.ref u64) none, bind "h"] (.write "q" [] (.value "b") "q2") == some true
+-- The state of a shared object, whose root an atomic statement names `k^`, takes a value
+-- and no reference.
+#guard placedWhole [element] (.write "k^" [] (.value "b") "k2") == some false
+#guard placedWhole [element] (.write "k^" [] (.value "w") "k2") == some true
+#guard placedWhole [element] (.write "k" [] (.value "b") "k2") == some true
 -- A parameter is given a run of what it refers to, or that again.
 #guard placedWhole [run] (.write "x" [] (.value "run") "x1") == some true
 #guard placedWhole [whole] (.write "x" [] (.value "a") "x1") == some true
+
+/-! ## What a point's state has -/
+
+-- The referent of `x` is read at the place `x` was given, so no point has a state without it.
+#guard !formed .step (values ++ [.leave "x"])
+#guard formed .step (values ++ [kept, .leave "k"])
+
+/-! ## Before a start
+
+No edge into a point has the acts that evaluate what a started call is given, so
+`unformedCalls` asks the same of them, and so does the check of the conformance cases
+(`SrcCode.premiseProblems`). -/
+
+/-- A code with one point, which starts `call` after the acts. -/
+def started (acts : List (Act σ)) : SrcCode σ :=
+  { table := [({ fn := "f", pos := [0] }, .entry sig)], nexts := [], order := [{ fn := "f", pos := [0] }], arrivals := [],
+    starts := [({ fn := "f", pos := [0] }, values ++ acts, call)] }
+
+/-- How many calls are not formed, and how many premises of the code fail. -/
+def startProblems (acts : List (Act σ)) : Nat × Nat :=
+  let c := started acts
+  let states := statesOf c fun _ _ => false
+  ((unformedCalls c states).length, (c.premiseProblems (fun _ _ => false) fun q => states.lookup q).1.length)
+
+#guard startProblems [element, bind "b", replaced] == (0, 0)
+#guard startProblems [element, replaced, bind "b"] == (1, 1)
 
 /-! ## Uses the specification accepts -/
 

@@ -106,7 +106,7 @@ theorem body_target (h : DescribePremises w permits src env start received)
     (binding_before h.laws taken (wellFormed_iff.mp (know.states _ _ state)) formed
       (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds refers valid1).1
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
-  obtain ⟨i, _, recorded, _⟩ := ExitHistory.recordedAt (Others.owned_reached h free reach).1 _ _ _ atRoot refers
+  obtain ⟨i, _, recorded, _⟩ := ExitHistory.recordedAt ((h.runsAt free reach).owned).1 _ _ _ atRoot refers
   have bound := ((quiet_through_return h free ex (List.suffix_cons m prior) row ends).1 root).trans recorded
   have still : refValid atEnd.trace (.binding act root) = true := by
     rw [← (h.validity atEnd.trace _).1, ← leaves.1]

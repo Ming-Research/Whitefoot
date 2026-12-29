@@ -312,7 +312,7 @@ theorem assigns_given (h : Here R src m prior s f strand fn s0 st0 inputs) (acce
 /-- A row of the plain group goes on by an edge of its point, or reached an
 undefined site. -/
 theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received)
+    (premises : StaticPremises w permits src env entryStart received)
     (bindings : BindingRows R src m f strand)
     (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
@@ -326,7 +326,7 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   by_cases first : f.point.phase = 0
   · obtain ⟨pi, read⟩ := first_row (sp := R.stateParams src) h.caller h.fn_ h.stands group first
-    have row := h.atRow premises expressions writes read
+    have row := h.atRow premises.static expressions writes read
     have begun := h.begun premises.validity source read
     have opening : openingGroup (R.params src) (R.stateParams src) (R.source src) f.point.fn pi.stmt = .plain := by
       rcases plain_phase (read.group.trans group) with late | eight | ⟨one, _⟩ | ⟨_, opening⟩
@@ -348,7 +348,7 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     rw [source, read.row, read.edges, ← h.own]
     exact takes
   · obtain ⟨pi, rd, fuel, written, read⟩ := plain_row (sp := R.stateParams src) h.caller h.fn_ h.stands group
-    have takes := onward_takes (h.atRow premises expressions writes read) first (read.group.trans group) unnamed
+    have takes := onward_takes (h.atRow premises.static expressions writes read) first (read.group.trans group) unnamed
       (h.begun premises.validity source read)
     rw [source, read.row, read.edges, ← h.own]
     exact takes

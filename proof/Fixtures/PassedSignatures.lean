@@ -1,5 +1,6 @@
 import Whitefoot.SourceRowsRealize
 import Whitefoot.ChapterSetting
+import Fixtures.ChapterSetting
 import Fixtures.Lowering
 import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.EntryReturnStatements
@@ -39,68 +40,35 @@ structure SourceOnly (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] ≠
       .ok store events (.host fn args waits dest writes next)
 
+/-- The probe changes no field but those given here: `h` gives each of the
+others, whose statement reads nothing of the changed table. -/
 theorem premises (h : DescribePremises w permits src env start received) (only : SourceOnly R src env start)
-    (fn x : String) : DescribePremises (copied w fn x) permits src env start received where
-  accepts := ⟨h.accepts.binds, h.accepts.records, h.accepts.modules, h.accepts.ownership, h.accepts.calls,
-    h.accepts.complete, h.accepts.headers, h.accepts.requirements, h.accepts.states, h.accepts.contexts,
-    h.accepts.certificates⟩
-  reads := h.reads
-  types := h.types
-  bindings := h.bindings
-  places := h.places
-  started := h.started
-  created := h.created
-  constantsSeen := h.constantsSeen
-  base := {
-    entry := h.base.entry
-    host := ⟨h.base.host.histories, fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
-      (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim, h.base.host.inputs, h.base.host.status⟩
-    supplied := h.base.supplied
-    definitions := by
-      intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
-      cases (only.points f.point).symm.trans first
-    choice := h.base.choice }
-  laws := h.laws
-  sound := h.sound
-  validity := h.validity
-  ownership := ⟨h.ownership.views, h.ownership.realizes, h.ownership.holds, h.ownership.counted,
-    h.ownership.constants, h.ownership.attempts, h.ownership.headers, h.ownership.named, h.ownership.invariantReads,
-    h.ownership.certifiedSteps, h.ownership.states, h.ownership.results, h.ownership.owners, h.ownership.copies,
-    h.ownership.handles, h.ownership.quiet, h.ownership.walks, h.ownership.starts, h.ownership.edges,
-    h.ownership.waits, h.ownership.contents, h.ownership.types, h.ownership.literals⟩
-  calls := ⟨h.calls.realizes, h.calls.structural, h.calls.members, h.calls.cells⟩
-  contexts := ⟨h.contexts.own7, h.contexts.facts, h.contexts.apart, h.contexts.spared,
-    h.contexts.launchCells, h.contexts.members, h.contexts.places, h.contexts.waits, h.contexts.counted,
-    h.contexts.sites, h.contexts.views, h.contexts.cells, h.contexts.names, h.contexts.reduces⟩
-  rows := ⟨h.rows.formed, h.rows.typed, h.rows.references, h.rows.parameterRuns, h.rows.modeled, h.rows.texts, h.rows.once⟩
-  callsRead := h.callsRead
-  compared := h.compared
-  paths := h.paths
-  summaries := h.summaries
-  callees := ⟨h.callees.functions, h.callees.calls⟩
-  typed := h.typed
-  entryReads := h.entryReads
-  apart := h.apart
-  ranges := h.ranges
-  own := h.own
-  writes := h.writes
-  callWrites := h.callWrites
-  regions := h.regions
-  ends := h.ends
-  entries := h.entries
-  entered := h.entered
-  runs := h.runs
-  declarations := by
-    intro caller offset t target
-    cases (only.targets caller offset).symm.trans target
-  hostArguments := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
-    (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim
-  tableRows := by
-    intro _ _ _ f _ _ _ _ _ _ _ _ run
-    cases (only.points f.point).symm.trans run.first
-  closes := by
-    intro _ _ _ f _ _ _ _ _ _ _ _ _ run
-    cases (only.points f.point).symm.trans run.first
+    (fn x : String) : DescribePremises (copied w fn x) permits src env start received :=
+  { h with
+    accepts := { h.accepts with }
+    base := { h.base with
+      host := { h.base.host with
+        outcomes := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
+          (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim }
+      definitions := by
+        intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
+        cases (only.points f.point).symm.trans first }
+    ownership := { h.ownership with }
+    calls := { h.calls with }
+    contexts := { h.contexts with }
+    rows := { h.rows with }
+    callees := { h.callees with }
+    declarations := by
+      intro caller offset t target
+      cases (only.targets caller offset).symm.trans target
+    hostArguments := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
+      (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim
+    tableRows := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
+    closes := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first }
 
 -- The former public statement, retained for the conditional counterexample.
 def OldSignatureOf (R : Reader) (src : SourceProgram) (fn : String) (sig : EntrySig (R.setting src)) : Prop :=
@@ -186,21 +154,16 @@ private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s a
     refine .returned _ _ _ _ _ _ _ _ _ _ ih ret ?_
     obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf, row, point,
       read, ends, args, left⟩ := ended
-    obtain ⟨leaves, body, host⟩ := left
     refine ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf,
-      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, leaves,
-      fun entry passed dests resume eq => ⟨(body entry passed dests resume eq).1, ?_⟩, host⟩
-    case refine_2 =>
-      obtain ⟨top, rs, ⟨under, n, later, below, callers, fr, rest⟩, same⟩ := (body entry passed dests resume eq).2
-      exact ⟨top, rs, ⟨under, n, later, below, callers,
-        ⟨fr.before, fr.ready, fr.running, fr.row⟩, rest⟩, same⟩
+      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, left⟩
     cases ends with
     | body _ _ _ _ f rs returned bound =>
       obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns
       exact .body _ _ _ _ f rs ⟨under, n, later, below, callers,
-        ⟨fr.before, fr.ready, fr.running, fr.row⟩, rest⟩ bound
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩ bound
     | joined _ _ _ under n later f rs child fr frames dest bound =>
-      exact .joined _ _ _ under n later f rs child ⟨fr.before, fr.ready, fr.running, fr.row⟩ frames dest bound
+      exact .joined _ _ _ under n later f rs child
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩ frames dest bound
     | host name _ _ _ _ _ _ _ _ _ gave _ =>
       obtain ⟨_, _, _, _, declared, _⟩ := gave
       cases (only.empty name).symm.trans declared
@@ -351,29 +314,33 @@ private def selected (v : Held) := v.sel?.bind Sel.run?
 #guard OwnFixture.cells.entryView "Entries<u8>" == some "Option<u8>"
 #guard OwnFixture.cells.rangeElem? "Entries<u8>" == some "Option<u8>"
 
-/-- If the state type is represented by an entry view and the ownership
-reading maps it to the fixture cell, the existing type correspondence
-already fails. This does not depend on selecting any element. -/
-theorem entries_incompatible (I : ChapterInput) (t : Ty)
-    (view : (I.cells.entryView t).isSome = true)
-    (sp : SourceStateParams I.chapterSetting) (own : I.chapterSetting.Ty → Option String)
-    (mapped : own (.owned t) = some "Entries<u8>") :
-    ¬ TypesMatch sp OwnFixture.cells own := by
-  intro agree
-  have has := agree.ranges (.owned t) _ "Option<u8>" mapped (by decide)
-  change (I.element (.owned t)).isSome = true at has
-  simp [ChapterInput.element, view] at has
+/- The chapters' own setting and cells agree on selected entries: both
+give them elements, as `TypesMatch.ranges` asks (#2206). A capture tells
+them from an ordinary run by the base alone, so also where no entry is
+selected, and is no single place. -/
+private def entries : MT := .owned (Ty.prelude "Entries" [Ty.u8])
+private def ordinary : MT := .owned (.run false (Ty.option Ty.u8))
+private def captured (ty : MT) (mode : Option RangeMode) (h : Held) : Bool :=
+  captureTyped ChapterSettingCases.input.chapterSetting ty mode { acts := [], roots := [] } slot h
+#guard (ChapterSettingCases.input.cells.rangeElem? (Ty.prelude "Entries" [Ty.u8])).isSome &&
+  (ChapterSettingCases.input.chapterSetting.element entries).isSome
+#guard captured entries (some .run) (.range slot.keyedBase [] [slot])
+#guard !captured entries (some .run) (.range slot.run [] [slot])
+#guard !captured entries none (.range slot.keyedBase [] [slot])
+#guard captured ordinary (some .run) (.range slot.run [] [])
+#guard !captured ordinary (some .run) (.range slot.keyedBase [] [])
 
 /-- Even without an execution of the supplied body, its resolved entry
-requires a range where the target lists a range parameter. -/
+requires a range where the target lists a range parameter, of a map's
+entries exactly where its type is one of selected entries. -/
 theorem supplied_mode (agree : DeclarationsAgree R src) {caller : String} {call : Tree}
     {t : CallTarget} {pt : SourcePt} (found : instanceAt (R.params src) caller call = some t)
     (kind : t.kind = .supplied pt) (param : (x, .rangeRef) ∈ t.params)
     {ty el : (R.setting src).Ty} (element : (R.setting src).element ty = some el)
-    (store : Store) (base : Place) :
+    (store : Store) (base : RunBase) (keyed : ((R.setting src).entryElement ty).isSome = base.keyed) :
     ∃ sig, R.SignatureOf src pt t.name sig ∧
-      (∀ q, captureTyped (R.setting src) ty (sig.ranges.lookup x) store q (.ref base []) = false) ∧
-      captureTyped (R.setting src) ty (sig.ranges.lookup x) store base (.range base.run [] []) = true := by
+      (∀ q, captureTyped (R.setting src) ty (sig.ranges.lookup x) store q (.ref base.toPlace []) = false) ∧
+      captureTyped (R.setting src) ty (sig.ranges.lookup x) store base.toPlace (.range base [] []) = true := by
   obtain ⟨sig, result, written, decl, actual⟩ := Reader.signatureOf_instance agree found kind rfl
   obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 found
   obtain ⟨sig2, _, _, _, other, _, agrees⟩ := agree caller tok.start t target
@@ -381,7 +348,7 @@ theorem supplied_mode (agree : DeclarationsAgree R src) {caller : String} {call 
   subst sig2
   have mode : (sig.ranges.lookup x).isSome = true := agrees.ranges _ param
   obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 mode
-  exact ⟨sig, actual, by simp [captureTyped, hm], by simp [captureTyped, hm, element, placesApart, Place.run]⟩
+  exact ⟨sig, actual, by simp [captureTyped, hm], by simp [captureTyped, hm, element, placesApart, keyed]⟩
 
 /-- Even with the correct entry, an ordinary formal cannot receive a
 range. This implication does not assert the probe meets DescribePremises. -/

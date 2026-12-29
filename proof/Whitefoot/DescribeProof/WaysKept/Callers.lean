@@ -83,13 +83,13 @@ theorem quiet_through_return (h : DescribePremises w permits src env start recei
   have running := returned.running
   obtain ⟨last, events', ran, rfl⟩ := returned.row
   have reachEnd := newest_reached (execution_suffix ms n later ex (before.trans sub))
-  have reachedEnd := (owned_reached h free reachEnd).1
+  have reachedEnd := (h.runsAt free reachEnd).owned.1
   obtain ⟨quiet, allocated⟩ := called_quiet h free ex sub (c := .call entry passed dests resume) trivial row before after
   -- The last row of the call puts no reference into a binding of the caller.
   have other : act ≠ top.act := by
     intro eq
     refine row.last n later before after top ?_ ready
-    rw [read_ready h free reachEnd ready, eq]
+    rw [read_ready (h.runsAt free reachEnd).toLandsAt ready, eq]
   have closing : RunningFrame (R.started src start received) env n s under top := by
     obtain ⟨live, st, found, _, pending, mode, rest, stack⟩ := ready
     obtain rfl := Option.some.inj (running.symm.trans found)
@@ -158,7 +158,7 @@ theorem called_heads (h : DescribePremises w permits src env start received)
   have within := before.trans sub
   have reachMade := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
   have reachEnd := newest_reached (execution_suffix ms n later ex within)
-  have reachedMade := (owned_reached h free reachMade).1
+  have reachedMade := (h.runsAt free reachMade).owned.1
   have invMade : Inv made := inv_reaches reachMade (inv_start (R.started src start received))
   have invEnd : Inv n := inv_reaches reachEnd (inv_start (R.started src start received))
   -- The execution takes one machine to the other.

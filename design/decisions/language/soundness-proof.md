@@ -99,7 +99,7 @@ L8's `TransfersExtend` gives a loop header's intermediate states `headerSummarie
 - rejected: an agent proposed that the header's piece prove those two states well formed itself, the shared statement unchanged; the architect rejected it for the owner, because it repeats the transfer piece's work on the header, an estimated several hundred lines.
 
 ### decision l8-unwritten-kept-keeps-agreement-with-earlier-contents
-L8's `UnwrittenKept` compares each iteration with the one before, keeps agreement with every earlier content, and lets only a whole-root write or a summary empty or fill a root.
+L8's `UnwrittenKept` compares each iteration with the last, keeps agreement with all earlier contents, and lets only a whole-root write or a summary empty or fill a root, unobserved referents aside.
 - rejected: an agent proposed comparing each iteration with the arrival on entering the loop; the architect rejected it for the owner, because the symbolic run would have to record each loop's entering arrival, changing its structure, the composition and the instances that use it.
 - rejected: an agent proposed keeping the comparison under a condition that the loop keep the parts above each written place and each array's length; the architect rejected it for the owner, because composing overlays across iterations is unmeasured work guessed at over a thousand lines.
 - rejected: an agent proposed counting a written root that a loop may empty as written whole in STATE-5's header; the architect rejected it for the owner, because it revises the specification, the compiler and the model and gives the header fewer facts with no correct program newly accepted.
@@ -1009,7 +1009,7 @@ The Lean model's acceptance refuses to bind a reference, or divide one no variab
 - rejected: an agent proposed that acceptance judge the write too; the architect rejected it for the owner, because the state has no judgment of computed places as apart, and exchanges the language accepts would get no verdict.
 
 ### decision lean-ways-to-references-are-kept-by-a-premise-on-the-machine
-The Lean proof that a live reference selects one target takes as a premise that an activation's entry and its calls keep the ways to such targets, proved of the machine's own steps.
+Lean proves that entry and calls preserve paths to live references under NoLengthReferences, and the proof that a live reference selects one target takes path preservation as a premise.
 - rejected: an agent proposed proving that fact in the same work; the architect rejected it for the owner, because the results on ownership would first have to be connected to the layouts, which makes the work much larger.
 - rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
 
@@ -1038,15 +1038,36 @@ The Lean model's formation of a loop header judges that each further iteration k
 For each summarized reference, the Lean model checks at loop header formation that the summary covers every target and location from every input.
 - rejected: an agent proposed proving that the earlier pass covers every target of the final pass throughout symbolic execution; the architect rejected it for the owner, because the proof would follow every operation through both passes and the header can check coverage directly.
 
+### decision lean-joins-and-edge-acts-are-checked-at-formation
+The Lean model's formation checks that a join's inputs have the same roots, a loop is entered with no unmerged whole write, and an edge has only acts a function's own code makes.
+- rejected: an agent proposed proving these of the generated code; the architect rejected it for the owner, because the proofs that use these facts then owe nothing for them, at the cost that the model may refuse more programs.
+
 ### decision lean-an-iteration-keeps-the-places-of-the-headers-roots
 L8's comparison of two arrivals at a loop's header asks the same place only of the roots the header's state has and of the counter.
 - rejected: an agent proposed asking it of every root and clearing the places an atomic statement opened when it is left; the architect rejected it for the owner, because the definition of where names lie would change and merged proofs would be redone.
 - replaced: asking it of every root was on main; the architect changed it for the owner, because a run whose loop body has an atomic statement does not meet it.
 
+### decision l8-an-iteration-links-valuations-since-the-last-visit
+L8 links each valuation at a loop's back edge to some valuation at the header's last visit, and says what the loop keeps for every stretch of the run since that visit.
+- replaced: asking that all valuations of two iterations agree on the entering state was on main; the architect changed it for the owner, because nothing fixes the values of an arm not taken, so ordinary programs do not meet it.
+- rejected: an agent proposed keeping that comparison, clearing an untaken arm's values at a join and making all others unique; the architect rejected it for the owner, because shared join and header definitions would change and each statement and call would need a uniqueness proof.
+
 ### decision lean-ownership-check-judges-invariant-reads
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
 - rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.
+
+### decision lean-referent-paths-take-the-selection-reads-as-a-premise
+The Lean proof for paths below a reference parameter assumes the row or contract observes what selects a slot or payload when the type and bound alone do not determine it.
+- rejected: an agent proposed a second check at acceptance that the row names the element or enum; the architect rejected it for the owner, because a row can name just a field of the element and a requirement alone can establish a variant [EFF-2, REF-1].
+
+### decision lean-parameter-contents-are-claimed-while-the-parameter-is-valid
+The Lean proof claims typed content for the version of a parameter's referent only while the parameter is valid and never assigned, and for what a used reference selects.
+- rejected: an agent proposed that every parameter's version has content of its type at every point; the architect rejected it for the owner, because a parameter the row does not name can end in the function's own write, and a loop then takes a version with nothing there, or a value of another type.
+
+### decision lean-a-read-names-a-value-of-its-type
+In the Lean model a taken read, direct or through a reference, names a value of its node's type, also where it names an older value again.
+- rejected: an agent proposed leaving the step as it was and proving by an induction over the whole execution that older values have their types; the architect rejected it for the owner, because it would go through calls, joins and loop headers again for the same theorem.
 
 ### decision lean-header-formation-checks-the-list-of-writes
 When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.

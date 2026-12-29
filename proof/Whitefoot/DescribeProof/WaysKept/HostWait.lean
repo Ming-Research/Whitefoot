@@ -116,7 +116,7 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
   obtain ⟨m, tail, source, step⟩ := next_machine (n :: later) made earlier exn inside (Nat.succ_lt_succ lt)
   have running := RootsLive.runs_before exn live tail
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-  have own := (read_ready h free reach row.ready).symm.trans row.own
+  have own := (read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
   obtain ⟨going, x, found, done, idle, mode, rest, stack⟩ := id row.ready
   have eq : x = strand := Option.some.inj (found.symm.trans row.running)
   subst x
@@ -156,7 +156,7 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
     intro y l suffix size ready
     have below := (suffix.trans (List.suffix_cons n later)).trans before
     have path := newest_reached (execution_suffix ms y l ex (below.trans sub))
-    exact row.last y l below size f ((read_ready h free path ready).trans own) ready)
+    exact row.last y l below size f ((read_ready (h.runsAt free path).toLandsAt ready).trans own) ready)
   rcases stage with ⟨_, y, hy, _, _, run, _⟩ | ⟨y, _, _, _, _, hy, _, _, _, atHost, same⟩
   · have eq := Option.some.inj (hy.symm.trans look)
     subst y

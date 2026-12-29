@@ -118,7 +118,7 @@ private theorem slots_apart {b : Place} {es : List Place} (slots : SlotsOf b es)
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits} {env : Env}
   {start : EntryStart} {received : start.Formed}
 
-private theorem typed_target (h : DescribePremises w permits src env start received)
+private theorem typed_target (h : StaticPremises w permits src env start received)
     {s : Store} {rty : (R.setting src).Ty} {t : R.BodyTy} {q : Place}
     (own : R.ownType src rty = some t) (fit : holdsFitExcept (R.cells src) s t q [] = true) :
     (ownedAt s q).any (fun u => typedHeld (R.setting src) (.owned u) rty) = true := by
@@ -127,12 +127,13 @@ private theorem typed_target (h : DescribePremises w permits src env start recei
   refine ⟨u, by simp [ownedAt, there], StateProof.typedHeld_of_typed h.laws ?_⟩
   rw [h.typed rty t own u, shape]
 
-theorem passed_capture (h : DescribePremises w permits src env start received)
+theorem passed_capture (h : StaticPremises w permits src env start received)
     {s : Store} {rt : Root → Option R.BodyTy} {rty : (R.setting src).Ty} {t : R.BodyTy}
     {v : Held} {mode : Option RangeMode} (own : R.ownType src rty = some t)
     (ref : ReferenceAt (R.cells src) s rt t v)
     (kind : (v.base.isNone || ((R.cells src).rangeElem? t).isSome) = true)
-    (matchesMode : v.base.isSome = mode.isSome) :
+    (matchesMode : v.base.isSome = mode.isSome)
+    (keyed : ∀ b, v.base = some b → ((R.setting src).entryElement rty).isSome = b.keyed) :
     ∃ q, captureTyped (R.setting src) rty mode s q v = true := by
   cases v with
   | owned => exact False.elim ref
@@ -157,7 +158,8 @@ theorem passed_capture (h : DescribePremises w permits src env start received)
     obtain ⟨slots, distinct⟩ := ov_range_ok whole
     refine ⟨b.toPlace, ?_⟩
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true]
-    refine ⟨⟨⟨matchesMode.symm, beq_iff_eq.2 rfl⟩, slots_apart slots distinct⟩, el, element, fun p hp => ?_⟩
+    refine ⟨⟨⟨⟨matchesMode.symm, beq_iff_eq.2 rfl⟩, slots_apart slots distinct⟩, beq_iff_eq.2 (keyed b rfl)⟩,
+      el, element, fun p hp => ?_⟩
     refine ⟨?_, (Option.any_eq_true _ _).1 (typed_target h ownEl (targets p hp).fits)⟩
     obtain ⟨k, rfl⟩ := slots p hp
     exact ov_covers_below _ _

@@ -87,6 +87,13 @@ theorem payload_no_handle {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts = 
   rw [h] at all
   simpa [L3.rowHandle] using all
 
+theorem parts_no_handle {inv : Inventory} {t : Ty}
+    (h : ((rowOf inv t).parts.hasFields || (rowOf inv t).parts.hasElements) = true) : L3.rowHandle inv t = false := by
+  have all := rowOf_all (P := fun r => !(r.parts.hasFields || r.parts.hasElements) || !(r.release == .handle))
+    (by decide +kernel) inv t
+  simp only [h, Bool.not_true, Bool.false_or] at all
+  simpa [L3.rowHandle] using all
+
 /-- Two types are compared exactly. -/
 theorem MT.same_iff (a b : MT) : a.same b = true ↔ a = b := by
   cases a with
@@ -267,15 +274,6 @@ theorem referent_no_value (ty u : MT) (w : Owned) (h : I.chapterSetting.referent
   | owned _ => cases h
   | _ => rfl
 
-theorem referent_single (ty u : MT) (h : I.chapterSetting.referent ty = some u) : I.chapterSetting.referent u = none := by
-  cases ty with
-  | owned _ => cases h
-  | unread _ => cases h
-  | ref k =>
-    cases k <;> first
-      | (cases h; rfl)
-      | cases h
-
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
 
@@ -321,6 +319,24 @@ theorem int_no_field (b : Nat) (s : Bool) (f : String) :
     I.chapterSetting.field (I.chapterSetting.int b s) f = none := by
   show (if (rowOf I.inv (.int b s)).parts == .payloadFieldsOwned then none else none) = none
   split <;> rfl
+
+theorem entries_no_field (ty el : MT) (f : String) (h : I.chapterSetting.entryElement ty = some el) :
+    I.chapterSetting.field ty f = none := by
+  cases ty with
+  | owned t =>
+    have h : ((if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).map MT.owned) = some el := h
+    show I.field (.owned t) f = none
+    cases eq : I.field (.owned t) f with
+    | none => rfl
+    | some r =>
+      obtain ⟨i, m⟩ := r
+      have fields := (field_spec eq).1
+      by_cases row : ((rowOf I.inv t).parts == .entriesReached) = true
+      · rw [eq_of_beq row] at fields
+        cases fields
+      · rw [ite_eq_right row] at h
+        cases h
+  | _ => rfl
 
 theorem int_no_payload (b : Nat) (s : Bool) (v f : String) :
     I.chapterSetting.payloadField (I.chapterSetting.int b s) v f = none := rfl

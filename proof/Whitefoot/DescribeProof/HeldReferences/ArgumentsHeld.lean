@@ -120,7 +120,7 @@ theorem held_canonical {st : State σ} {a : ArrivalAt σ} {v : SValuation} {r : 
 spare it, is a source of an argument. -/
 theorem source_of_live {st : State σ} {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} {pre : List (Act σ)}
     {v : SValuation} {r : String} {h : Held} (live : LiveReference st a0 inputs pre a out v r)
-    (evals : AtomActs pre) (spare : PassedLive.Spared h a0 pre) (places : a.place = a0.place)
+    (evals : ArgumentActs pre) (spare : PassedLive.Spared h a0 pre) (places : a.place = a0.place)
     (twice : (st.applyAll pre).canon ((st.applyAll pre).canon r) = (st.applyAll pre).canon r) :
     ArgumentSource st pre a v ((st.applyAll pre).canon r) h := by
   unfold ArgumentSource
@@ -133,7 +133,7 @@ theorem source_of_live {st : State σ} {a0 a : ArrivalAt σ} {inputs out : SValu
       exact old
     · rw [twice]
       exact new
-    · rcases PassedLive.operand_act_cases (evals z (List.mem_append_right _ (List.mem_cons_of_mem _ hz))) with
+    · rcases PassedLive.argument_act_cases (evals z (List.mem_append_right _ (List.mem_cons_of_mem _ hz))) with
         moved | quiet
       · exact .inr moved
       · exact .inl quiet.1
@@ -223,9 +223,9 @@ theorem row_argument (h : DescribePremises w permits src env start received)
     (clear : ∀ y, store.root? (.binding g.act y) = none → u.endedBy (.consume (Place.binding g.act y)) = false) :
     ArgumentSource S before a1 v ((S.applyAll before).canon r) u := by
   have reach := newest_reached ex
-  have plain := Others.ready_plain h free reach ready
-  have read : g.readAct = g.act := Others.read_ready h free reach ready
-  have know := FormalsApart.runsKnown covered formed h
+  have plain := Others.ready_plain (h.runsAt free reach) ready
+  have read : g.readAct = g.act := Others.read_ready (h.runsAt free reach).toLandsAt ready
+  have know := FormalsApart.runsKnown covered formed h.static
   have five : g.point.phase ≠ 5 := by
     intro joins
     rw [ClauseReads.five_passes_none h.reads into joins] at ref
@@ -234,7 +234,7 @@ theorem row_argument (h : DescribePremises w permits src env start received)
   have empty := fun y (moved : MovedRows.MovedAmong y before) =>
     moved_empty h free reach ready running row calls into moved
   obtain ⟨live, evals, spare⟩ := passed_spared h.accepts h.reads h.laws plain state
-    (EntryCalls.continuation_member h.accepts h.reads into) (call_transfer know h.accepts into state).1 hf named own
+    (EntryCalls.continuation_member h.accepts h.reads into) (call_transfer h.accepts h.reads into state).1 hf named own
     givenBy taken (act := g.act)
     (fun y p none_ at_ => by
       rw [← read]
@@ -257,8 +257,8 @@ theorem arguments_held (h : DescribePremises w permits src env start received)
     _, body, hostArgs⟩ := ended
   have sub := (List.suffix_cons now prior).trans within
   have exMade := execution_suffix ms made earlier ex (row.before.trans sub)
-  have know := FormalsApart.runsKnown covered formed h
-  have call := (call_transfer know h.accepts into state).2.2
+  have know := FormalsApart.runsKnown covered formed h.static
+  have call := (call_transfer h.accepts h.reads into state).2.2
   have sent := given _ _ _ _ into state v hv cover
   obtain ⟨⟨x, region0⟩, _, actual⟩ := List.mem_filterMap.1 mem
   obtain ⟨r, listed, canonical⟩ := WaysKept.actual_ref actual
@@ -283,7 +283,7 @@ theorem arguments_held (h : DescribePremises w permits src env start received)
     obtain ⟨apart, passes⟩ := (body _ _ _ _ rfl).1
     obtain ⟨e, _, _, there, type, isRef, rty, referent⟩ := sent_reference named sent listed
     obtain rfl := Option.some.inj (content.symm.trans there)
-    have plain := Others.ready_plain h free (newest_reached exMade) row.ready
+    have plain := Others.ready_plain (h.runsAt free (newest_reached exMade)) row.ready
     have five : (SPt.of g.point).phase ≠ 5 := by
       intro joins
       rw [SPt.of_plain plain] at joins
@@ -293,13 +293,13 @@ theorem arguments_held (h : DescribePremises w permits src env start received)
       List.mem_append_left _ (List.mem_filter.2 ⟨EntryCalls.continuation_member h.accepts h.reads into,
         bne_iff_ne.2 five⟩)
     have back := FormsProof.acts_back taken ⟨v, hv, cover⟩
-    have places := PassedLive.operands_place (WaysKept.call_operands h.reads into).acts
+    have places := PassedLive.operands_place (WaysKept.call_operands h.reads into)
       (call_continues know h.accepts into state).2.1 taken ⟨v, hv⟩
     have arguments : ArgumentsGiven R src made s g S pre info (R.reading src made earlier s g) inputs store events
         (.call entry passed dests resume) a1 args :=
       ⟨taken, back.2.1, places, back.2.2.1, apart, passes _ _ _ _ into state⟩
-    obtain ⟨targets, selectors, _, based, _, _, _, _, _, ⟨_, fit⟩, _⟩ :=
-      EntryRows.passed_store h free exMade row.ready row.running state owed row.row (.inl ⟨dests, resume, rfl⟩)
+    obtain ⟨targets, selectors, _, _, based, _, _, _, _, _, ⟨_, fit⟩, _⟩ :=
+      EntryRows.passed_store (h.runsAt free (newest_reached exMade)) row.ready row.running state owed row.row (.inl ⟨dests, resume, rfl⟩)
         arguments hv cover (CallReads.lookup_of_mem (CallReads.nodup_right named.keys) listed) there type referent
     exact row_argument h covered formed free exMade row.ready row.running row.row trivial into state taken hv cover
       listed there isRef type referent fun _ none_ => empty_spares fit targets selectors based none_

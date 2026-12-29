@@ -139,7 +139,7 @@ theorem body_referent (h : DescribePremises w permits src env start received)
     ReferentThere (R.setting src) a2.store ty held := by
   obtain ⟨placeTy, places⟩ := h.places
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
-  have law : LawfulCells (R.cells src) := CountRows.cells_lawful (Others.owned_reached h free reach).1
+  have law : LawfulCells (R.cells src) := CountRows.cells_lawful ((h.runsAt free reach).owned).1
   have present := body_present h know free ex direct row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2
   refine referent_moves ?_ there

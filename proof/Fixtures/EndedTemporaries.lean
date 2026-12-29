@@ -20,6 +20,11 @@ use without that write, or before it, is accepted. What else that condition asks
 Two more checks of acceptance are shown on the same function. Once `x` is given another
 reference, no act writes or refers below `x^` (`State.passedKept`). No act puts a
 reference in an element or in what another refers to (`State.bindsWhole`).
+
+The last sections show the other checks on an edge's acts: which acts an edge has
+(`State.edgeAct`), what a run asks of the run it is taken of (`Act.formedIn`), and what
+a loop asks of the versions it is entered with (`State.wholeValues`). Each has a case it
+refuses beside one it accepts.
 -/
 
 namespace EndedTemporaries
@@ -163,5 +168,53 @@ def through (again : Bool) (zs : List Int) : Bool :=
 #guard resolved false [] == some (true, true, false)
 #guard resolved true [5] == some (true, true, false)
 #guard through false []
+
+/-! ## Which acts an edge has -/
+
+/-- `let k = w;` -/
+def local_ : Act σ := .declare "k" "k" "w" "k1"
+
+-- A binding of the function's own is consumed whole, no part of it, no referent of a
+-- parameter, and nothing through a reference [OWN-1].
+#guard start.edgeAct (.write "x" [] .consumed "x2") && judged [local_, .write "k" [] .consumed "k2"] == (true, true)
+#guard !start.edgeAct (.write "k" [.index "i"] .consumed "k2")
+#guard !start.edgeAct (.write "x^" [] .consumed "x2")
+#guard !start.edgeAct (.through "b" [] .consumed "x2") && start.edgeAct (.through "b" [] (.value "w") "x2")
+-- What a call leaves is the call's own [EFF-1].
+#guard !start.edgeAct (.write "x^" [] .effect "x2") && start.edgeAct (.write "x^" [] (.value "z") "x2")
+#guard !start.edgeAct (.through "b" [] .effect "x2")
+-- No edge gives a constant a root.
+#guard !start.edgeAct (.constant "c" "LIMIT") && start.edgeAct (.lit "c" (u 0) u64)
+-- A parameter's referent has no scope that ends, and no binding has its name.
+#guard !start.edgeAct (.leave "x^") && start.edgeAct (.leave "k")
+#guard !start.edgeAct (.declare "q" "q^" "w" "q1") && start.edgeAct (.declare "q" "q" "w" "q1")
+-- An edge asks this of each of its acts.
+#guard judged [.leave "x^"] == (true, false)
+#guard !(judged [local_, .declare "q" "q^" "w" "q1"]).2 && judged [local_, .declare "q" "q" "w" "q1"] == (true, true)
+
+/-! ## What a run is taken of -/
+
+/-- Whether a run of `p` is formed, where `p` reads a version of the type `ty` joined from
+these values. -/
+def ofJoined (ty : T) (inputs : List String) : Bool :=
+  let st := start.applyAll (literals [5, 6] ++ [run])
+  let st := (st.addNode "J" (.ver (.joined "J" inputs)) ty).addNode "p" (.val (.read "J" [])) ty
+  st.actsFormed [.formRange "s" "count" "x^" [] arrTy (.interval .contiguous "i" "j" (some "p")) (lit 1)]
+
+#guard ofJoined arrTy ["run"]
+-- One of the inputs has no known place, or the run it is taken of has another type.
+#guard !ofJoined arrTy ["run", "w"]
+#guard !ofJoined (T.ref u64) ["run"]
+
+/-! ## What a loop is entered with -/
+
+-- A value written to a whole root is the root's version itself. After a write through a
+-- reference the root's version is the one that chooses what was written.
+#guard (start.applyAll (literals [5, 6] ++ [replaced])).wholeValues
+#guard (start.applyAll (literals [5, 6] ++ [whole, .through "a" [] (.value "z") "x2"])).wholeValues
+-- A version that writes one to a whole older version is refused.
+#guard
+  let st := start.applyAll (literals [5, 6])
+  !((st.addNode "x1" (.ver (.write "entry x^" [] (.value "z"))) (T.arr u64)).setRoot "x^" "x1").wholeValues
 
 end EndedTemporaries

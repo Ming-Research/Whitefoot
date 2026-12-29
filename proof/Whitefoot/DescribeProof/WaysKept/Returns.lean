@@ -147,7 +147,7 @@ theorem body_machine_heads (h : DescribePremises w permits src env start receive
     {a a1 a2 : ArrivalAt (R.setting src)} (from_ : a.store = made.store)
     {st : State (R.setting src)} {before : List (Act (R.setting src))}
     {inputs args : SValuation → Prop} (taken : ActsTaken (R.setting src) st before a a1 inputs args)
-    (wf : WF st) (formed : st.actsFormed before = true) (reads : Operands before)
+    (wf : WF st) (formed : st.actsFormed before = true) (reads : ArgumentActs before)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     (history : a2.history = R.history src atEnd.trace)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
@@ -184,7 +184,7 @@ theorem body_heads (h : DescribePremises w permits src env start received)
     {a a1 a2 : ArrivalAt (R.setting src)} (from_ : a.store = made.store)
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {inputs args : SValuation → Prop} (taken : ActsTaken (R.setting src) st before a a1 inputs args)
-    (wf : WF st) (formed : st.actsFormed before = true) (reads : Operands before)
+    (wf : WF st) (formed : st.actsFormed before = true) (reads : ArgumentActs before)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
     (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
@@ -252,13 +252,13 @@ theorem return_cases (h : DescribePremises w permits src env start received)
   obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, passedArgs, within, row, rfl, rfl,
     ends, given, leaves, body, hostArgs⟩ := ended
   have sub := (List.suffix_cons now prior).trans within
-  have know := FormalsApart.runsKnown covered formed h
+  have know := FormalsApart.runsKnown covered formed h.static
   cases ends with
   | body entry passed dests resume top rs ends _ =>
     right
     change CalleeEnds R src prior s g.act earlier top rs atEnd at ends
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-    rw [← Others.read_ready h free reach row.ready, row.own] at ends
+    rw [← Others.read_ready (h.runsAt free reach).toLandsAt row.ready, row.own] at ends
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
     refine ⟨fun z d above hz => ?_, .inr ⟨now, prior, made, earlier, g, strand, store, events, entry, passed, dests,
       resume, top, rs, atEnd, within, row, rfl, rfl, ends, leaves,

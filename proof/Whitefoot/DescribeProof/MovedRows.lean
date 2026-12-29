@@ -808,7 +808,7 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
           have whole : ∀ act : Act σ, ¬ MovedAmong root [act] → MovedAmong root (_ ++ [act]) →
               ArgMoves prm src rd.names root a := fun act still m =>
             arg_moves (h.2.1 ((moved_append m).resolve_right still)) (.inr (.inl ⟨o, kids⟩))
-          dsimp only
+          unfold PlaceAt.forming
           split
           · exact gives_bind (Q := fun act => ¬ MovedAmong root [act])
               (gives_some (moved_one fun _ h => by cases h)) fun act h' => gives_some ⟨some_, whole act h'⟩

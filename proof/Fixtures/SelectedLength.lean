@@ -1,5 +1,6 @@
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
+import Fixtures.NumberChecks
 
 /-! Selection and borrowing in the opening of the entries length loop [PRE-1, MSR-1]. -/
 
@@ -127,7 +128,8 @@ place `map`: a length borrowed from the supplied selection, and one a header
 saved. Each has to pass the target check, find the word in the store and read
 the number of entries. `rival` is another map of the root. With `cover` the
 path is only a known prefix of the map's, as a header saves a holder of several
-shapes. The names of the checks that fail are given. -/
+shapes. A borrow of a length, or of a reference that may name one, is what
+`Reader.NoLengthReferences` leaves out. The names of the checks that fail are given. -/
 private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num : σ.Ty) (value : Owned)
     (path : SPath) (map : Place) (rival : Option (SPath × Place)) (cover : Bool) (ks : Prelude.KeySet) : List String :=
   let q := map.below [Layout.lengths, ks.keys.length]
@@ -147,9 +149,11 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
     "before" (.val (.ref [run])) ref
   let borrow : Act σ := .refPart "length" "before" [.field "len"] one
   let formed := borrow.formedIn st
+  let refused := !st.formsNoLength [borrow]
   let st := ((st.perform borrow).addNode "holder" (.val .own) one).addNode "kept" (.val (.ref [saved])) one
   let check := fun (ok : Bool) (what : String) => if ok then [] else [what]
-  check formed "formation" ++ ["length", "kept"].flatMap fun x =>
+  check formed "formation" ++ check refused "premise" ++
+  check (!st.formsNoLength [.refPart "again" "kept" [] one]) "premise of a part" ++ ["length", "kept"].flatMap fun x =>
     match st.targetsOf st.nodes.length x with
     | [t] =>
       let read : Act σ := .readThrough "count" x []
@@ -279,6 +283,13 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
     if observes then
       if throughReadPlace (ctx observes) read v store "held" t [] !=
           some (m.below [Layout.lengths, ks.keys.length]) then return "read address"
+      -- The facts of `NumberFound`, which a read through the saved reference takes (#2229).
+      let n := ks.keys.length
+      if !NumberChecks.found read a v "held" [] ⟨m, n, [first]⟩ then return "found"
+      if NumberChecks.found read a v "held" [] ⟨m, n + 1, [first]⟩ ||
+          NumberChecks.found read a v "held" [] ⟨m, n, [other]⟩ ||
+          NumberChecks.found read a v "held" [] ⟨other, n, [first]⟩ ||
+          NumberChecks.found read { a with history := [] } v "held" [] ⟨m, n, [first]⟩ then return "found elsewhere"
       let after := read.perform act
       if contentIn (evalAll (ctx observes) v after) (after.canon "count") !=
           some (.owned (.int 64 false ks.keys.length)) then return "value"

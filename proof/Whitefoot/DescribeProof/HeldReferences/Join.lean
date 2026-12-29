@@ -95,7 +95,7 @@ theorem settled_cond {S : State σ} {v : SValuation} {s : Store} {A : Place → 
     Settled σ S v s A { tg with cond := c } h ty :=
   ⟨was.at_, was.places, was.word, was.base, was.source,
     ⟨was.fixed.proj, was.fixed.proper, was.fixed.apart, was.fixed.source, was.fixed.slots, was.fixed.sunk,
-      was.fixed.counted⟩⟩
+      was.fixed.counted, was.fixed.noLength⟩⟩
 
 open JoinStages JoinCovered
 

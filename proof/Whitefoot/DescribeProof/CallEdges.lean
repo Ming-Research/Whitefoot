@@ -55,7 +55,7 @@ theorem given_update {prm : RowParams} {src : Source} {sp : SourceStateParams σ
   unfold updateActs at h
   simp only [Option.bind_eq_bind] at h
   obtain ⟨⟨as, q⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
-  have place_ := (walks_operands rd fuel).place _ _ _ found
+  have place_ := (argument_walks rd fuel).place _ _ _ found
   -- The updated place's own acts move only what its argument does.
   have moves : ∀ (take : Act σ), (∀ root ver, take ≠ .write root [] .consumed ver) →
       ∀ root name, ∀ x ∈ dc.args, Gives (if name == nm s!"argument {param}" then
@@ -96,6 +96,13 @@ theorem GivenBy.callee {prm : RowParams} {src : Source} {names : List (String ×
   cases eq
   rfl
 
+/-- Evaluating the arguments neither places a root nor ends its scope. -/
+theorem GivenBy.rootless {prm : RowParams} {src : Source} {names : List (String × String)}
+    {place : String → Option ReferentPlace} {sp : SourceStateParams σ} {dc : DeclaredCall σ} {acts : List (Act σ)}
+    {info : CallInfo σ} (h : GivenBy prm src names place sp dc acts info) : Rootless acts :=
+  have ⟨_, ⟨_, _, _, _, each, made⟩, _⟩ := h
+  (call_evaluates each made).1.operands.rootless
+
 /-- What the callee of a call is given comes from its own declaration. -/
 theorem Given.contract {sp : SourceStateParams σ} {acts : List (Act σ)} {info : CallInfo σ} (h : Given sp acts info) :
     ∃ d, sp.declared info.callee = some d ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧
@@ -109,7 +116,7 @@ theorem Given.contract {sp : SourceStateParams σ} {acts : List (Act σ)} {info 
 /-- What evaluates a call's arguments moves whole bindings and changes nothing
 else, and gives each reference the call is passed. -/
 theorem Given.evaluated {sp : SourceStateParams σ} {acts : List (Act σ)} {info : CallInfo σ} (h : Given sp acts info) :
-    Operands acts ∧ ∀ x r, (x, r) ∈ info.refs → GivesValue acts r := by
+    ArgumentActs acts ∧ ∀ x r, (x, r) ∈ info.refs → GivesValue acts r := by
   obtain ⟨_, _, _, _, dc, _, ⟨value, nm, result, site, each, made⟩, _⟩ := h
   exact call_evaluates each made
 
@@ -167,6 +174,7 @@ theorem SitedBy.sited {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
 section Statement
 
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String} {f : SourceFn} {pt : SourcePt}
+  {names : List (String × String)} {place : String → Option ReferentPlace}
 
 /-- Edges with neither a call nor a start. -/
 def Quiet (es : List (SymEdge σ)) : Prop := ∀ ed ∈ es, ed.call = none ∧ ed.start = none
@@ -390,7 +398,7 @@ theorem make_assigned (kind : (testKind? s).getD s.prod = "set_stmt") (expr : s.
     (h : declaredCall? prm sp src caller e = some dc) : Making prm sp src caller s dc :=
   ⟨e, call_assigned kind expr, h⟩
 
-theorem make_update {param : String} {place : Tree} {nm : String → String}
+theorem make_update {rd : ActReads σ} {fuel : Nat} {param : String} {place : Tree} {nm : String → String}
     {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ}
     (measure : rd.measure = measured? prm src) (kind : (testKind? s).getD s.prod = "set_stmt")
     (expr : s.kids.find? (·.prod == "expr") = some e) (h : declaredCall? prm sp src caller e = some dc)
@@ -447,9 +455,8 @@ local macro "plain" : tactic => `(tactic|
     (by first | exact fun _ => (by assumption) | exact not_assigned (by assumption) (by decide)))
 
 theorem NoUpdate.called {dc : DeclaredCall σ} {nm : String → String} {result site : String} {acts : List (Act σ)}
-    {info : CallInfo σ} (h : NoUpdate prm sp src caller s dc)
-    (measure : rd.measure = measured? prm src) (given : callInfoOf rd fuel dc nm result site = some (acts, info)) :
-    Called prm sp src caller s rd fuel acts info :=
+    {info : CallInfo σ} (measure : rd.measure = measured? prm src) (h : NoUpdate prm sp src caller s dc)
+    (given : callInfoOf rd fuel dc nm result site = some (acts, info)) : Called prm sp src caller s rd fuel acts info :=
   have ⟨⟨e, at_, made⟩, other⟩ := h
   ⟨dc, ⟨e, at_, made⟩, given_of measure (declared_of made) given, .inl ⟨other, _, _, _, _, given⟩⟩
 

@@ -171,8 +171,8 @@ theorem edge_lt {fn j k : Nat} {node : Node Ty} (form : programFormed R.tc R.pr 
   · have le : k ≤ j := by simpa [back] using h.1.2
     exact Nat.lt_of_le_of_lt le lt
 
-private theorem disjoint {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : String}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+private theorem disjoint {now : Prop} {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : String}
+    {K : Machine P → Prop} (reach : R.ReachedOver now K m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (ho : (analyzeBody R.tc (R.pr fn) b).pass.outs[j]? = some (some o))
     (edge : k ∈ node.succ ∨ node.back = some k)
     (ha : R.stateAt fn k = some a) (hx : Eligible b o x) :

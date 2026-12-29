@@ -166,7 +166,7 @@ theorem host_quiet {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
       (Nat.lt_succ_of_lt lt)).1
   · obtain ⟨_, _, run⟩ := ok
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-    have reached := (owned_reached h free reach).1
+    have reached := (h.runsAt free reach).owned.1
     refine (row_unbound (R := w.realized src env start received) (u := store) reached s
       (calls_bind_none calls row.row) act).trans ((immediate_silent ?_ run).quiet act)
     obtain ⟨_, _, _, targets, _, passed, fit, _⟩ := given
@@ -198,7 +198,7 @@ theorem delayed_heads {R : Reader} {src : SourceProgram} {env : Env} {start : En
   have refers := held_targets (h := held) (z := z) (List.mem_append.mpr (hz.imp_left And.left))
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-  have reached := (owned_reached h free reach).1
+  have reached := (h.runsAt free reach).owned.1
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reached _ _ _ root refers
   have calls : (Control.host fn args true dest writes next).Calls := trivial
   obtain ⟨quiet, allocated⟩ := called_quiet h free ex sub calls row before after
@@ -261,7 +261,7 @@ theorem host_machine_heads {R : Reader} {src : SourceProgram} {env : Env} {start
     simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at ok
     obtain ⟨_, _, run⟩ := ok
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-    have reached := (owned_reached h free reach).1
+    have reached := (h.runsAt free reach).owned.1
     have inv := inv_reaches reach (inv_start (R.started src start received))
     have allocated := inv.acts act (inv.bound act x (by rw [root]; rfl))
     have rel := (FrameStep.Rel.refl (s := s) inv).row (y := s) row.row
@@ -313,7 +313,7 @@ theorem return_heads (h : DescribePremises w permits src env start received)
     mem place holds valid1 valid2 with host | ⟨heads, _⟩
   · obtain ⟨now, prior, made, earlier, g, strand, store, events, fn, actual, waits, dest, writes, next,
       sent, value, values, last, within, row, _, rfl, given, wrote, _, leaves, _⟩ := host
-    have know := FormalsApart.runsKnown covered formed h
+    have know := FormalsApart.runsKnown covered formed h.static
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
     have still : refValid last.trace (.binding act root) = true := by
       rw [← (h.validity last.trace _).1, ← leaves.1]

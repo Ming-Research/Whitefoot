@@ -711,6 +711,16 @@ theorem resolves_later (h : Later S T v w) {ref : String} (known : Known S ref) 
   rw [rootSpots_later h]
   exact paths
 
+/-- So does what a reference to a length asks (`TemporarySelects`). -/
+theorem selects_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
+    {s : Store} (resolves : TemporarySelects σ S v s ref) : TemporarySelects σ T w s ref := by
+  intro unheld held t ty content type refers
+  rw [holders_later h known has_] at unheld
+  rw [h.names ref known, h.content has_] at content
+  rw [h.names ref known, h.type has_] at type
+  obtain ⟨selected, kept⟩ := resolves unheld held t ty content type refers
+  exact ⟨source_later h known has_ selected, kept_later h known has_ kept⟩
+
 /-- A place its acts name in a state is what they name later. -/
 theorem is_later (h : Later S T v w) {q : PlaceAt} {a : ArrivalAt σ} {p : Place} (is_ : q.Is S a v p) :
     q.Is T a w p := by

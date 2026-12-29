@@ -32,17 +32,17 @@ theorem path_no_referent (laws : StateLaws σ) : ∀ {path : SPath} {ty el : σ.
         simp only [pathTy] at h
         obtain ⟨⟨i, t⟩, part, eq⟩ := Option.bind_eq_some_iff.1 h
         obtain rfl : t = el := Option.some.inj eq
-        exact laws.part_no_referent ty t (.inl ⟨f, i, part⟩)
+        exact laws.part_plain ty t (.inl ⟨f, i, part⟩)
       | payload vn f =>
         simp only [pathTy] at h
         obtain ⟨⟨i, t⟩, part, eq⟩ := Option.bind_eq_some_iff.1 h
         obtain rfl : t = el := Option.some.inj eq
-        exact laws.part_no_referent ty t (.inr (.inl ⟨vn, f, i, part⟩))
+        exact laws.part_plain ty t (.inr (.inl ⟨vn, f, i, part⟩))
       | index i =>
         simp only [pathTy] at h
         obtain ⟨t, part, eq⟩ := Option.bind_eq_some_iff.1 h
         obtain rfl : t = el := Option.some.inj eq
-        exact laws.part_no_referent ty t (.inr (.inr part))
+        exact laws.part_plain ty t (.inr (.inr part))
     · rw [pathTy_cons] at h
       obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
       exact path_no_referent laws h e
@@ -188,7 +188,7 @@ theorem named_read (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
   obtain ⟨⟨has, isVal⟩, origin⟩ := read_origin laws wS formed cover al taken output
   refine ⟨⟨has, fun _ _ _ _ => ?_⟩, ?_⟩
   · rw [← output.2 _ isVal]
-    exact taken.2.2.2.2.2
+    exact taken.2.2.2.2.2.1
   intro h t ty content typed ref known
   obtain ⟨ver, p, hr, at_, valid, value, typeV, knownV, targets⟩ := origin h t ty content typed ref known
   have hasV := has_of_isVer (root_isVer (wellFormed_iff.1 wS) hr)
@@ -278,7 +278,7 @@ theorem formRef_mem {st : State σ} {name root : String} {path : SPath} {t : σ.
       unfold State.measureRead at mem
       dsimp only at mem
       have older : n ∈ ((st.addValue name (.ref [⟨[], root, ver, path.canonical st.canon, .plain,
-            st.projectionOf root, none⟩]) t).readPlace (st.formationTarget name) root path).nodes →
+            st.projectionOf root, none, false, false⟩]) t).readPlace (st.formationTarget name) root path).nodes →
           n ∈ st.nodes ∨ n.name = name ∨ Silent n.kind ∨ ∃ ver ts e' x ty, some e = some e' ∧ st.rootVer root = some ver ∧
             (((st.addValue name (.ref ts) t).tyOf ver).bind fun t => pathTy σ t (path.canonical st.canon)) = some ty ∧
             n = ⟨x, .val (.read ver (path.canonical st.canon)), ty⟩ := by
@@ -287,7 +287,7 @@ theorem formRef_mem {st : State σ} {name root : String} {path : SPath} {t : σ.
         · exact (added old).imp id .inl
         · exact .inr (.inr (.inl silent))
         · have canon : (st.addValue name (.ref [⟨[], root, ver, path.canonical st.canon, .plain,
-              st.projectionOf root, none⟩]) t).canon = st.canon :=
+              st.projectionOf root, none, false, false⟩]) t).canon = st.canon :=
             funext fun y => addValue_canon st name _ t y
           rw [canon] at typed eq
           have hr' : st.rootVer root = some ver' := by

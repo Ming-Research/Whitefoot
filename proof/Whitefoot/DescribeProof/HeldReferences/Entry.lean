@@ -100,7 +100,7 @@ theorem entry_fixed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     simp [pastAt, paramTarget, RefTarget.past, RefTarget.start, base, entryRoots_rootVer_ref ha.1 hp,
       typed, over, afterPath]
   have slots := args.2 x tx p
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun _ inside => nomatch inside⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, (fun _ inside => nomatch inside), rfl⟩
   · have proj : (entryRoots σ sig).projectionOf (referentName x) =
         ((formalReads σ sig x).mode.map fun _ => "&" ++ x) := by
       unfold State.projectionOf
@@ -119,16 +119,16 @@ theorem entry_fixed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     simp [slotUnder] at one
   · rintro b es ks rfl
     simp only [captureTyped, Bool.and_eq_true] at captured
-    exact captured.1.2
+    exact captured.1.1.2
   · intro par way b es ks cap
     simp only [paramTarget] at cap
     cases hm : (formalReads σ sig x).mode <;> rw [hm] at cap <;> cases cap
   · rintro b es ks rfl e mem el r here
     obtain ⟨over, slot⟩ := slots b es ks ty hp at_ held ref e mem
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at captured
-    rw [past e (by rw [captured.1.1.2]; exact over)] at here
+    rw [past e (by rw [captured.1.1.1.2]; exact over)] at here
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj here)
-    rw [captured.1.1.2]
+    rw [captured.1.1.1.2]
     refine ⟨fun empty => ?_, .inr slot⟩
     rw [empty] at slot
     simp [slotUnder] at slot
@@ -411,7 +411,7 @@ theorem begins_outside {R : Reader} {src : SourceProgram} {w : Witness R} {permi
   have before : EntryRecords.NoTransfer R src start received earlier :=
     fun node past within => noTail node past (within.trans sub)
   obtain ⟨entry, place⟩ := EntryRows.first_places there arrives first
-  exact ⟨by rw [entry]; exact place, EntryRecords.reading_outside h free before there ready⟩
+  exact ⟨by rw [entry]; exact place, EntryRecords.reading_outside (h.lands free there) before there ready⟩
 
 /-- The references each activation of an execution begins with are led to by steps of
 types, as `KeepsWays.enters` says of the newest machine. -/

@@ -48,7 +48,7 @@ theorem return_keeps (h : DescribePremises w permits src env start received)
     (settled : DescribeProof.HeldReferences.Settled (R.setting src) (st.applyAll before) v a1.store A tg held ty) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true ∧
       (ReferentThere (R.setting src) a1.store ty held → ReferentThere (R.setting src) a2.store ty held) := by
-  have know := FormalsApart.runsKnown covered formed h
+  have know := FormalsApart.runsKnown covered formed h.static
   have heads := return_heads h covered formed free ex ended into state taken admits covers returned mem place holds
     valid1 valid2
   rcases return_cases h covered formed free ex ended into state taken admits covers returned
