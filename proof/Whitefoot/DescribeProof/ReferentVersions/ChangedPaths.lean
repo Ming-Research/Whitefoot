@@ -70,7 +70,7 @@ theorem takes_returned_path {σ : StateSetting} {st : State σ} {info : CallInfo
     (ret : CallReturned σ st info v a b params result) (capt : Captured st v a b r h)
     (old : (st.rootVer r).bind (contentValue (evalAll σ v st)) = some w)
     (actual : captureContents b.store h = some p) (path : PathAt st info v a.store r q)
-    (first : ∀ y, PathAt st info v a.store r y → y <+: q → y = q) : Takes w p q := by
+    (first : ∀ y, PathAt st info v a.store r y → y <+: q → y = q) : CallWrites.Takes w p q := by
   obtain ⟨e, mem, t, ps, one, places, rfl, z, hz, eq⟩ := path
   obtain ⟨x, found, due⟩ := takes_written laws cover (call_rooted formed)
     (returned_of (u := v) rfl rfl rfl ret) mem one places old (capt.after.trans actual) hz
