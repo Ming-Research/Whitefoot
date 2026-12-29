@@ -3,6 +3,7 @@ import Whitefoot.SafetyProof.EdgeFacts
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.QuerySites
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Entries
 
 /-! # One input valuation for the two branches of an ownership answer
 
@@ -78,6 +79,35 @@ theorem measuredFrame
     (R.reading src (m.asStatements (R.code src)) (xs.map (Machine.asStatements (R.code src))) s f) inputs ⟨s, walk⟩
   exact ⟨st, u, inputs, record.lookup, walk, record.measured⟩
 
+def MeasuredOn (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (ms : List (Machine SourcePt)) (pt : SourcePt) (a : ArrivalAt (R.setting src)) : Prop :=
+  ∃ n ys s act st inputs v, (n :: ys) <:+ ms ∧
+    Execution (R.started src start received) env (n :: ys) ∧ NoneTaken n ∧
+    R.Walked src s act (n.asStatements (R.code src) :: ys.map (Machine.asStatements (R.code src)))
+      (SPt.of pt) a inputs ∧ R.stateAt src (SPt.of pt) = some st ∧ Measured st a inputs v
+
+/-- Locate a ready arrival in the statement view and recover its walk and
+measured valuation on that very prefix. The suffix and execution witnesses
+still identify the original machines, even when two views coincide. -/
+theorem readerMeasuredPrefixes
+    (steps : JointSteps (readerParts R src track frames separate incoming answers outgoing)
+      (R.started src start received) env)
+    (rules : CodeRules (R.symbolic src) (R.derives src))
+    (description : ∀ n ys, incoming n ys → R.DescribedAsSource src env start (n :: ys))
+    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m) :
+    ∀ x ∈ readyArrivals (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds
+      (R.symbolic src).opens referentBinding (fromStart ((m :: xs).map (Machine.asStatements (R.code src)))),
+      R.InSource src x.1 → MeasuredOn R src env start received (m :: xs) x.1 x.2 := by
+  refine property_in_view ex (Machine.asStatements (R.code src)) (Machine.asStatements_ids _)
+    (MeasuredOn R src env start received (m :: xs)) ?_
+  intro n ys sub s f ready source
+  have run := execution_suffix _ n ys ex sub
+  have order := noneTaken_suffix xs m n ys ex none_ sub
+  have here := joint steps rules run order
+  obtain ⟨st, v, inputs, lookup, walk, measured⟩ :=
+    measuredFrame here.arrived (description n ys here.incoming) ready source
+  exact ⟨n, ys, s, f.readAct, st, inputs, v, sub, run, order, walk, lookup, measured⟩
+
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {prog : OwnProgram T}
   {pr : Nat → Nat → Query T → Bool} {heads : Nat → Nat → Option String}
   {node : SourcePt → Option (Nat × Nat)} {atNode : Nat → Nat → Option (State (R.setting src))}
@@ -149,6 +179,7 @@ theorem readerAnswers (rules : MeasureRules R src) (sound : DerivesSound (R.sett
 #print axioms readerStands
 #print axioms readerPath
 #print axioms measuredFrame
+#print axioms readerMeasuredPrefixes
 #print axioms readerAnswers
 
 end Kernel.JointInduction
