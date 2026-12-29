@@ -110,7 +110,8 @@ theorem closeControl {ob : Obj} {x : String} {next : P} {rest : List (Frame P)}
     (value : m.store.get? ⟨.state o, []⟩ = some (.owned v)) (typed : fitsTy tc ty v = true)
     (step : applyControl env m st f rest (.close (Place.binding f.act x) (resultPlace f.act) next)
       as eff = .next n e) :
-    let y := { st with frames := { f with point := next } :: rest,
+    let y := { st with
+      frames := { f with point := next } :: rest,
       pending := if ob.handles = 1 then [.endOfLife o (some (resultPlace f.act))] else [] }
     n.strand? st.id = some y ∧ n.store.get? (Place.binding f.act x) = none ∧
     n.store.get? (resultPlace f.act) = some (.owned (.agg false 0 .nil)) ∧
