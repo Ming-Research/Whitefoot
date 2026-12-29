@@ -1,3 +1,8 @@
+import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.CallReads
+import Whitefoot.StateProof.CallWrites
+import Whitefoot.StateProof.ReadMap
+import Whitefoot.StateProof.Extend
 import Whitefoot.DescribeProof.InPlaceSteps
 import Whitefoot.DescribeProof.ListCallsFill
 import Whitefoot.DescribeProof.ArgumentVersions
@@ -75,6 +80,31 @@ theorem direct_result (h : DescribePremises w permits src env start received)
     rw [empty]
     rfl
 
+/-- A valuation exists at the cut before the caller resumes. Start with
+the caller's trace and extend a valuation of its arguments using the
+actual result and return clauses. -/
+theorem continuation_admits (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered)
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (post : ResultGiven R src info a1 a2 params result)
+    (returned : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
+      ReturnArgs (R.setting src) (st.applyAll before) info v params) :
+    ∃ u, FromCall (st.applyAll before) info a1 a2 result.held args u ∧
+      CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 u := by
+  obtain ⟨_, formed, call⟩ := call_transfer_of_reads h.reads h.accepts at_.into at_.state
+  obtain ⟨wf, _, v, hv, cov⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
+    formed at_.state (traced_run at_.traced) at_.taken
+  obtain ⟨back, given⟩ := returned v hv cov
+  have extend := StateProof.callContinuationCovered_of readMapMeans callWritesCovered
+    (StateProof.callReadMapAgrees_of transfersExtend tableReads)
+  obtain ⟨u, cover, keeps, value, supplied⟩ :=
+    extend _ _ _ _ _ v params result h.laws wf call cov back given post.typed post.posts post.invariants
+  exact ⟨u, ⟨⟨v, hv, cov, keeps⟩, value, supplied⟩, cover⟩
+
 /-- What remains for the statement once the operation has given its
 value. The result of the operation fixes both the arrival and its inputs. -/
 def Receives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
@@ -88,6 +118,7 @@ def Receives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : 
     let T := (S.applyAll (walkLeaves e c.after).2).readMeasures
     EdgeFrom R src made earlier s g S a2 vs →
     ∀ result, ResultEntry (R.setting src) c.info result → result.held = .owned r →
+    (∃ v, vs v ∧ CoversUnder (R.setting src) S a2 v) →
     (∀ v, vs v → CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) →
     ∃ b out t ends, ActsTaken (R.setting src) S (walkLeaves e c.after).2 a2 b vs out ∧
       a2.sameBut b ∧ R.Moment src m prior s f t ends ∧
@@ -134,9 +165,10 @@ theorem operation_goes_on (h : DescribePremises w permits src env start received
     (fun v _ _ => windows_held refs _ v _) (params := params) (result := result)
     (a2 := { a1 with history := R.history src (made.afterRow s a1.store own).trace })
     (fun v hv cov => (returned v hv cov).1)
-  rw [held] at follow
+  have admits := continuation_admits h covered at_ post returned
+  rw [held] at follow admits
   obtain ⟨b, out, t, ends, taken, same, moment, landed, remain⟩ :=
-    takes own r targs here edge result post.typed held follow
+    takes own r targs here edge result post.typed held admits follow
   rw [← held] at taken
   exact ⟨_, params, result, _, kept, post, call_way h free known parts so.execution ready arrives row closed
     moment hf live source dst called at_ kept.same taken same landed remain⟩

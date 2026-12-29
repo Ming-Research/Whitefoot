@@ -138,7 +138,7 @@ theorem receives_test {w : Witness R} {permits : HostPermits} {env : Env}
   intro own r targs here
   obtain ⟨saved, rfl, rfl⟩ := selected _ _ _ _ _ here
   dsimp only
-  intro _ _ _ _ follow
+  intro _ _ _ _ _ follow
   obtain ⟨taken, moment, landed⟩ :=
     test_result h free ex ready arrives row caller (args := args) (site := site) (truth := truth)
       wf formed type saved.symm empty (by simpa only [State.actsFormed, Bool.and_true] using all) follow
