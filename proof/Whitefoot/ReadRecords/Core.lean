@@ -18,15 +18,14 @@ namespace Kernel.ReadRecords
 
 open Modules (FileId Site Use Role WTok ArgumentSites)
 
-/-- A form of the source that the record view does not hold. A program with
-one gets no verdict: the entry refuses acceptance and is no rejection, but for
-a form the specification itself rejects (`Form.rule?`). -/
+/-- A source form the record view does not hold. Each prevents acceptance,
+and `Form.rule?` identifies those that require a rejection. -/
 inductive Form where
   /-- An `atomic` statement [GRAM-4]. -/
   | atomicStmt
   /-- A `spawn` call [GRAM-5]. -/
   | spawnCall
-  /-- The entry former in a body's place [GRAM-5, MSR-3]. -/
+  /-- An entry former written outside a postcondition [MSR-3]. -/
   | entryPlace
   /-- A record of the bound unit that the input does not give. -/
   | missingRecord
@@ -41,9 +40,8 @@ structure Unread where
   form : Form
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- The rule that rejects a program holding the form. The entry former in a
-body's place reads a referent with one version, so it is written outside a
-relation [REL-5, MSR-3]. -/
+/-- The rule that rejects a program holding the form. Condition 2 of [REL-5]
+enforces the postcondition placement of the entry former [MSR-3]. -/
 def Form.rule? : Form → Option String
   | .entryPlace => some "REL-5"
   | _ => none
