@@ -50,7 +50,12 @@ theorem creation_type (h : LandsAt w permits src env start received m)
     simp only [List.length_cons] at this ⊢
     omega))
   obtain ⟨z, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row ran
-  obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ := creates_at ran.source s z f store evs k walk v d next run row
+  obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ :=
+    creates_at ran.source s z f store evs k walk v d next run row (fun _ => by
+      have here := Realized.realizesAt_of (R := w.realized src env start received) ran.source.1
+        (m := n) (.inr ⟨trivial, rfl⟩)
+      obtain ⟨_, _, point, _⟩ := here.rows s z f run
+      exact Option.ne_none_iff_exists'.mpr ⟨_, point⟩)
   have step := (stepBy_started (R.started src start received) env n s).trans birth.step
   obtain rfl := one.one t (.inr ⟨n, n', s, z, f, store, evs, k, walk, v, d, next, run, row,
     NodeMap.creationType_of_share point body atNode last k, id, step, path⟩)

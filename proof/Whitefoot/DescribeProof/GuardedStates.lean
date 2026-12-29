@@ -237,7 +237,7 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
     obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
     have creates := creates_at ran.source
     obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ 
-      := creates s st f store es .shared walk v d next run row
+      := creates s st f store es .shared walk v d next run row (by intro eq; cases eq)
     have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     have path : Reaches (R.started src start received) env n' made := by
       rcases Nat.lt_or_ge later.length earlier.length with lt | le

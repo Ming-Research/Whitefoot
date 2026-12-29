@@ -4566,6 +4566,9 @@ def NodeMap.creationType {P : Type} (points : NodeMap P Ty) (prog : OwnProgram T
     let .share _ _ t ← node.evs.getLast? | none
     return t
   | none =>
+    -- Only decision_cell_new creates in a supplied body. A mark cannot
+    -- provide the source sharing event for a shared or frozen object.
+    let .word := kind | none
     let atPoint ← points.supplied p
     guard atPoint.entry
     let (k, t) ← atPoint.creation

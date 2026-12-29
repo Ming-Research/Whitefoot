@@ -114,14 +114,20 @@ theorem creates_at {K : Machine P → Prop} {n : Machine P} (reached : R.Reached
       (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (p : P),
       RunningFrame R.code R.env n s st f →
       execRow st.reach (Code.rowAt R.code f.point f.act) n.store [] = .ok store evs (.create k w v d p) →
+      (k = .word → R.nodeOf f.point ≠ none) →
       ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
         R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
         node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk R.tc t := by
-  intro s st f store evs k w v d p run row
+  intro s st f store evs k w v d p run row source
   have here := Realized.realizesAt_of (R := R) reached.1 (m := n) (.inr ⟨trivial, rfl⟩)
-  obtain ⟨fn, j, point, _⟩ := here.rows s st f run
   obtain ⟨t, origin, walk⟩ := here.walks s st f store evs k w v d p run row
   unfold NodeMap.creationType at origin
+  obtain ⟨⟨fn, j⟩, point⟩ := Option.ne_none_iff_exists'.mp (show R.nodeOf f.point ≠ none from by
+    intro no
+    rw [no] at origin
+    cases k with
+    | shared | frozen => cases origin
+    | word => exact source rfl no)
   rw [point] at origin
   cases body : R.prog[fn]? with
   | none => simp [body] at origin
