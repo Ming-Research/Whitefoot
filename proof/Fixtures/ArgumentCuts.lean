@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
+import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 import Whitefoot.DescribeProof.ReferentVersions.RunCases
 import Whitefoot.EntryReturnStatements
 import Whitefoot.WindowRecords

@@ -136,7 +136,7 @@ theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b pri
       obtain ⟨rfl, rfl⟩ := List.cons.inj eq
       exact move _ (makes name gives)
     | cons hd pre =>
-      obtain ⟨rfl, eq⟩ := List.cons.inj eq
-      exact madeHere pre one post name eq gives
+      obtain ⟨rfl, tailEq⟩ := List.cons.inj eq
+      exact madeHere pre one post name tailEq gives
 
 end Kernel.ReferentVersions
