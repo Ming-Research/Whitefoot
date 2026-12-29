@@ -52,8 +52,8 @@ theorem creation_type (h : LandsAt w permits src env start received m)
   obtain ⟨z, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row ran
   obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ := creates_at ran.source s z f store evs k walk v d next run row
   have step := (stepBy_started (R.started src start received) env n s).trans birth.step
-  obtain rfl := one.one t (.inr ⟨n, n', s, z, f, store, evs, k, walk, v, d, next, g, j, b, node, y, from_, run, row,
-    point, body, atNode, last, id, step, path⟩)
+  obtain rfl := one.one t (.inr ⟨n, n', s, z, f, store, evs, k, walk, v, d, next, run, row,
+    NodeMap.creationType_of_share point body atNode last k, id, step, path⟩)
   exact h.created f.point acts x st g j b node listed at_ point body atNode ty y from_ _ type last
 
 /-- What the last step did to the shared objects, from the description of the

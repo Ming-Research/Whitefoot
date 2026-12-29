@@ -198,8 +198,8 @@ theorem Taken.creation {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {des
   split at hk
   · rename_i x src t last
     simp only [Bool.and_eq_true, beq_iff_eq] at hk
-    exact ⟨x, src, t, last, hk.1.2, ⟨st, f, u, evs, w, v, dest, n, fn, j, b, node, x, src, T.running, T.res,
-      J.point, J.body, J.atNode, last, rfl⟩, hk.1.1.1.1⟩
+    exact ⟨x, src, t, last, hk.1.2, ⟨st, f, u, evs, w, v, dest, n, T.running, T.res,
+      NodeMap.creationType_of_share J.point J.body J.atNode last k, rfl⟩, hk.1.1.1.1⟩
   · contradiction
 
 /-- A row that gives a further handle ends in the event that reads the handle,

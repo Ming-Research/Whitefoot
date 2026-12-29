@@ -108,11 +108,33 @@ theorem first_step {K : Machine P → Prop} {o : ObjId} {m0 m : Machine P} {from
       unfold Machine.walk? at bare ⊢
       rw [added, FrameObjects.find?_new, bare, Option.none_or, ite_eq_right fun e => other e.symm]
 
-/-- Each creation of a machine whose row was executed walks its type. -/
+/-- Recover the source sharing event from a creation at a source node. -/
 theorem creates_at {K : Machine P → Prop} {n : Machine P} (reached : R.ReachedWith K n) :
-    CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf n := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨walks, _⟩, _⟩ := reached.1
-  exact walks n (.inr ⟨trivial, rfl⟩)
+    ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+      (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (p : P),
+      RunningFrame R.code R.env n s st f →
+      execRow st.reach (Code.rowAt R.code f.point f.act) n.store [] = .ok store evs (.create k w v d p) →
+      ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
+        R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
+        node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk R.tc t := by
+  intro s st f store evs k w v d p run row
+  have here := Realized.realizesAt_of (R := R) reached.1 (m := n) (.inr ⟨trivial, rfl⟩)
+  obtain ⟨fn, j, point, _⟩ := here.rows s st f run
+  obtain ⟨t, origin, walk⟩ := here.walks s st f store evs k w v d p run row
+  unfold NodeMap.creationType at origin
+  rw [point] at origin
+  cases body : R.prog[fn]? with
+  | none => simp [body] at origin
+  | some b =>
+    cases atNode : b.nodes[j]? with
+    | none => simp [body, atNode] at origin
+    | some node =>
+      cases last : node.evs.getLast? with
+      | none => simp [body, atNode, last] at origin
+      | some e =>
+        cases e <;> simp [body, atNode, last] at origin
+        subst t
+        exact ⟨fn, j, b, node, _, _, _, point, body, atNode, last, walk⟩
 
 /-- An object the newest machine of an execution records is one of the start, or a
 row of the execution made it. -/

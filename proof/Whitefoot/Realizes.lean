@@ -2307,12 +2307,21 @@ def releasesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
       releasesMatch tc val st act ls rs
   | _, _ => false
 
+/-- The ownership declaration and the exact point of a linked definition.
+Only its entry can carry a creation of a declared kind and content type. -/
+structure SuppliedPoint (Ty : Type) where
+  fn : Nat
+  instanceIndex : Nat
+  entry : Bool
+  creation : Option (ObjKind × Ty) := none
+
 /-- Where the points of a code stand in a program's bodies, with what no body
 declares: the types of the bindings of the entry's caller that the start holds
 (`EntryStart.caller`), by name, and of the states of the objects that exist
 before the entry starts, by number [PROG-3]. -/
 structure NodeMap (P Ty : Type) where
   node : P → Option (Nat × Nat)
+  supplied : P → Option (SuppliedPoint Ty) := fun _ => none
   caller : String → Option Ty := fun _ => none
   object : Nat → Option Ty := fun _ => none
 
@@ -4538,6 +4547,31 @@ def entryReturnsOne (prog : OwnProgram Ty) : Bool :=
   | some b => decide (b.results.length ≤ 1)
   | none => true
 
+/-- The type named by the creating event or linked definition. The row
+judgment checks the release walk separately, including at a point whose
+step has not yet been taken. -/
+def NodeMap.creationType {P : Type} (points : NodeMap P Ty) (prog : OwnProgram Ty)
+    (p : P) (kind : ObjKind) : Option Ty := do
+  match points.node p with
+  | some (fn, j) =>
+    let b ← prog[fn]?
+    let node ← b.nodes[j]?
+    let .share _ _ t ← node.evs.getLast? | none
+    return t
+  | none =>
+    let atPoint ← points.supplied p
+    guard atPoint.entry
+    let (k, t) ← atPoint.creation
+    guard (k == kind)
+    return t
+
+theorem NodeMap.creationType_of_share {P : Type} {points : NodeMap P Ty} {prog : OwnProgram Ty}
+    {p : P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {x : String} {src : Src Ty} {t : Ty}
+    (point : points p = some (fn, j)) (body : prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (share : node.evs.getLast? = some (.share x src t)) (kind : ObjKind) :
+    points.creationType prog p kind = some t := by
+  simp [NodeMap.creationType, point, body, atNode, share]
+
 /-- Each creation at this machine uses the walk of its declared type. -/
 abbrev CreationsWalkAt {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P) : Prop :=
@@ -4545,12 +4579,10 @@ abbrev CreationsWalkAt {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCel
     (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     RunningFrame c env m s st f →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.create k w v d n) →
-    ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
-      nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
-      node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
+    ∃ t, nodeOf.creationType prog f.point k = some t ∧ w = releaseWalk tc t
 
 /-- Every creation a step of a running frame makes carries, as a function,
-the derived walk of the content type its node's sharing names [STOR-3]: the
+the derived walk of its declared content type [STOR-3]: the
 walk the object's end of life applies to whatever value the object then
 holds. A function is no value a step can compare, so this is a premise of its
 own beside `stepRealizes`, which compares the walk at the created value. -/
@@ -4617,11 +4649,9 @@ def CreatedAs {C P : Type} [Code C P] (c : C) (env : Env) (prog : OwnProgram Ty)
   StartedAs c nodeOf o t ∨
   ∃ (before next : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (store : Store) (es : List RowEvent) (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place)
-    (n : P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty),
-    RunningFrame c env before s st f ∧
+    (n : P), RunningFrame c env before s st f ∧
     execRow st.reach (Code.rowAt c f.point f.act) before.store [] = .ok store es (.create k w v d n) ∧
-    nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
-    node.evs.getLast? = some (.share x src t) ∧
+    nodeOf.creationType prog f.point k = some t ∧
     o = (f.origin, (before.counts f.origin).creations) ∧ stepBy c env before s = some next ∧
     Reaches c env next m
 
@@ -4631,11 +4661,9 @@ theorem CreatedAs.later {C P : Type} [Code C P] {c : C} {env : Env} {prog : OwnP
     {nodeOf : NodeMap P Ty} {m m' : Machine P} {o : ObjId} {t : Ty} {src : StepSource}
     (h : CreatedAs c env prog nodeOf m o t) (step : stepAt c env m src = some m') :
     CreatedAs c env prog nodeOf m' o t := by
-  rcases h with start | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row,
-    point, body, hnode, share, key, taken, path⟩
+  rcases h with start | ⟨before, next, s, st, f, store, es, k, w, v, d, n, run, row, origin, key, taken, path⟩
   · exact .inl start
-  · exact .inr ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row, point, body,
-      hnode, share, key, taken, path.tail step⟩
+  · exact .inr ⟨before, next, s, st, f, store, es, k, w, v, d, n, run, row, origin, key, taken, path.tail step⟩
 
 /-- At a begin, take the actual control's objects, its target and those
 beside it, and the bindings in the store left by this row. The objects need

@@ -223,8 +223,13 @@ private def cellCreation : Option Bool := do
   let obj ← after.obj? first
   let .word := obj.kind | none
   let .some (.owned (.agg false 0 .nil)) := after.store.root? (.word first) | none
-  let points : NodeMap PC Ty := { node := fun | .source i => some (0, i) | _ => none }
-  return strandCreation c [] points m st == some (first, Ty.prelude "DecisionState" [])
+  let t := Ty.prelude "DecisionState" []
+  let points : NodeMap PC Ty :=
+    { node := fun | .source i => some (0, i) | _ => none
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some (.word, t)⟩ | _ => none }
+  return strandCreation c [] points m st == some (first, t) &&
+    (points.creationType [] (.enter 0) .shared).isNone &&
+    (points.creationType [] (.resume 0) .word).isNone
 
 #guard cellCreation.isSome
 #guard cellCreation == some true

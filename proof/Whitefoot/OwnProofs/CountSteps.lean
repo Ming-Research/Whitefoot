@@ -1267,7 +1267,7 @@ theorem trailed (plain : literalsWithoutHandles R.prog = true) {H : List (ObjId 
     | host s =>
       obtain ⟨_, _, _, _, _, alive, found, _, _, _, mode, _⟩ := HostCalls.produced_strands taken
       -- the strand waits, so its row creates nothing
-      have still : ∀ o t, ¬ Creates R m s o t := fun o t ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ => by
+      have still : ∀ o t, ¬ Creates R m s o t := fun o t ⟨_, _, _, _, _, _, _, _, running, _⟩ => by
         have runs := running.2.2.2.2.1
         rw [← Option.some.inj (found.symm.trans running.2.2.1), mode] at runs
         cases runs

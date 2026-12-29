@@ -507,11 +507,11 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
   · rw [added] at hw
     rcases List.mem_append.mp hw with old | fresh
     · exact oldRecord old
-    obtain ⟨fn, j, b, node, x, src, t, point, hb, hn, share, ht⟩ :=
+    obtain ⟨t, origin, ht⟩ :=
       creates m (here hrm) s st f store evs _ _ _ _ _ hrun hex
     obtain ⟨key, same⟩ := Prod.mk.inj (List.mem_singleton.mp fresh)
-    exact ⟨t, .inr ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
-      hrun, hex, point, hb, hn, share, key, hstep, .refl _⟩, same.trans ht⟩
+    exact ⟨t, .inr ⟨m, _, s, st, f, store, evs, _, _, _, _, _,
+      hrun, hex, origin, key, hstep, .refl _⟩, same.trans ht⟩
 
 end WalkOrder
 

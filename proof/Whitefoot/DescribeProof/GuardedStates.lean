@@ -250,8 +250,8 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
           (List.suffix_of_suffix_length_le sub sub' (by simp only [List.length_cons]; omega))) (inv made earlier sub)
             one.there)
     have eq : o = (f.origin, (n.counts f.origin).creations) := by assumption
-    obtain rfl := one.one t (.inr ⟨n, n', s, st, f, store, es, k, walk, v, d, next, g, j, b, node, y, from_, run, row,
-      point, body, at_, last, eq, step, path⟩)
+    obtain rfl := one.one t (.inr ⟨n, n', s, st, f, store, es, k, walk, v, d, next, run, row,
+      NodeMap.creationType_of_share point body at_ last k, eq, step, path⟩)
     refine .made f.point acts x st0 ty1 t
       ⟨later.length, n, n', s, f, place_of ((List.suffix_cons _ _).trans within), place_of within, absent,
         Option.isSome_iff_ne_none.2 here, ?_, ready, rfl⟩ listed H.state typed type1 type

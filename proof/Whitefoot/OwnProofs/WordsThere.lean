@@ -89,7 +89,7 @@ theorem listed_kind {on : Machine P → Prop} {over : Machine P → StepSource �
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, run, res, _, _, _, _, key⟩ := made
+      obtain ⟨_, _, _, _, _, _, _, _, run, res, _, key⟩ := made
       rw [key]
       exact created_kind run res step
     · exact BesideObjects.kinds_step before.reaches step (ih o t mem)
