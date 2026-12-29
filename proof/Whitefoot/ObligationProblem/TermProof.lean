@@ -865,7 +865,7 @@ theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
 
 /-- The slot a subscript inside a value's length selects. -/
 theorem slot_conds (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p : List Der.Step} {e : Affine}
-    {ty el : σ.Ty} {cs : List Lit} (h : slotConds E C v p e = .ok cs) (hh : ∀ d ∈ cs, d.holds I)
+    {ty el : σ.Ty} {cs : List Lit} (h : slotConds E C v p ty e = .ok cs) (hh : ∀ d ∈ cs, d.holds I)
     (he : σ.element ty = some el) {w : Owned} (ht : σ.typed w ty = true)
     (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) :
     ((ObservationStep.index (e.eval I.val)).part σ w ty).isSome = true := by
@@ -875,11 +875,18 @@ theorem slot_conds (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p : Li
   obtain ⟨n, hn, _⟩ := laws.measure_present ty "len" w ht (laws.element_len ty el he)
   have h1 := R.measure ha hs
   rw [hn] at h1
-  have h2 := hh _ (List.mem_cons_self)
-  have h3 := hh _ (List.mem_cons_of_mem _ List.mem_cons_self)
+  have whole : σ.selectsElement ty = true := by
+    cases hs : σ.selectsElement ty with
+    | true => rfl
+    | false =>
+      have := hh (.le (Der.Affine.ofConst 1)) (List.mem_append_left _ (by rw [hs]; exact List.mem_cons_self))
+      simp only [Lit.holds, Der.Affine.eval_ofConst] at this
+      omega
+  have h2 := hh _ (List.mem_append_right _ List.mem_cons_self)
+  have h3 := hh _ (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self))
   simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.add_def, Der.Affine.eval_sub, Der.Affine.eval_add,
     Der.Affine.eval_var, Der.Affine.eval_ofConst, h1, Option.getD_some] at h2 h3
-  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty el w (e.eval I.val) n ht he hn
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty el w (e.eval I.val) n ht he whole hn
     (by omega) (by omega))
   simp only [ObservationStep.part, he, hk, Option.isSome_some]
 

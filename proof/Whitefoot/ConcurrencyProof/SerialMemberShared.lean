@@ -168,21 +168,21 @@ theorem dests (h : Runner c env J T L n os o x st k) : ReplayMatch.Dests x := by
 /-- The starter claims each word as often as the member's row does: neither a
 copy nor a cell is a word. -/
 theorem claimed_below (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (i : ObjId) :
-    ∀ evs : List RowEvent, (∀ a ∈ RowEvent.accesses evs, ReplayKeep.OnSite o.site x.id a.place) →
+    ∀ evs : List RowEvent, (∀ a ∈ RowEvent.accesses evs, ReplayKeep.OnSite o.site (· ∈ o.parts) x.id a.place) →
       claimed (RowEvent.accesses (evs.map (RowEvent.onStack o.site x.id))) i = claimed (RowEvent.accesses evs) i
   | [], _ => rfl
   | .refBind _ _ _ :: evs, sites => claimed_below h mem i evs sites
   | .access a _ :: evs, sites => by
     have rest := claimed_below h mem i evs fun b hb => sites b (List.mem_cons_of_mem _ hb)
     have words : (o.site.onStack x.id a.place).root = .word i ↔ a.place.root = .word i := by
-      rcases ReplayKeep.placeCases (sites a List.mem_cons_self) with ⟨j, cl, hj, at', stack⟩ | ⟨_, stack⟩
+      rcases ReplayKeep.placeCases h.waiter.inside (sites a List.mem_cons_self) with ⟨X, _, hX, at', stack⟩ | ⟨_, stack⟩
       · constructor
         · intro root
-          have root : (o.site.starter.reached cl.cell).root = .word i := (congrArg Place.root stack).symm.trans root
-          rcases cell_counted h mem (List.mem_of_getElem? hj) with ⟨_, _, eq⟩ | ⟨_, _, eq, _⟩ <;>
+          have root : (o.site.starter.reached X.cell).root = .word i := (congrArg Place.root stack).symm.trans root
+          rcases cell_counted h mem hX with ⟨_, _, eq⟩ | ⟨_, _, eq, _⟩ <;>
             rw [eq] at root <;> cases root
         · intro root
-          have root : (copyPlace (x.id, 0) j).root = .word i := (congrArg Place.root at').symm.trans root
+          have root : (copyPlace (x.id, 0) X.index).root = .word i := (congrArg Place.root at').symm.trans root
           cases root
       · rw [stack]
     have one : claims i { a with place := o.site.onStack x.id a.place } = claims i a :=
@@ -195,7 +195,7 @@ theorem claimed_below (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (i
 levels share. Of the rows it takes what `SerialMemberStep.row_lowers` gives. -/
 theorem row_shared (h : Runner c env J T L n os o x st k) (mem : o ∈ os) {G : StrandId → Bool} {S : StrandId}
     (like : SerialLike.Like (fun _ => False) (fun _ => False) G L S m n) {evs evs' : List RowEvent}
-    (sites : ∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site x.id a.place)
+    (sites : ∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site (· ∈ o.parts) x.id a.place)
     (same : ∀ i, claimed (RowEvent.accesses evs') i = claimed (RowEvent.accesses evs) i) (s t : StrandId)
     (below above : Store) :
     SerialLike.Like (fun _ => False) (fun _ => False) G L S

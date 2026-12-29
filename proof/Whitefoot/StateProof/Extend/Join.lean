@@ -343,7 +343,7 @@ theorem versions_wf (hl : StateLaws σ) {j : String} {fork : State σ} {inputs :
       have hver := addNode_isVer (v := .joined j (inputs.map fun s => (s.rootVer r).getD ver)) (ty := ty)
         (hv (j ++ " " ++ r) (Bounds.jv_starts j r))
       have h2 := setRoot_wf h1.2 r hver
-      refine ⟨(ha.trans h1.1.adds).trans h2.1, h2.2, (addNode_aliases T _ _ _).trans hal, fun x hx hh => ?_⟩
+      refine ⟨(ha.trans h1.1).trans h2.1, h2.2, (addNode_aliases T _ _ _).trans hal, fun x hx hh => ?_⟩
       by_cases e : x = j ++ " " ++ r
       · rw [e]
         exact hver
@@ -353,7 +353,7 @@ theorem versions_wf (hl : StateLaws σ) {j : String} {fork : State σ} {inputs :
           unfold State.has at h3 ⊢
           rw [addNode_node?_ne T _ _ _ e] at h3
           exact h3
-        exact h1.1.adds.kept.isVer (hv x hx hh')
+        exact h1.1.kept.isVer (hv x hx hh')
   · intro x hx hh
     obtain ⟨n, hn, e⟩ := has_iff.1 hh
     have h1 := hB n hn
@@ -637,7 +637,7 @@ theorem placePart_wf {ver : String} {acc : State σ × List (PartKey × String)}
         · next hg =>
           rw [Bool.and_eq_true] at hg
           obtain ⟨h1, h2, h3, h4⟩ := Growing.fresh_parts hg.1
-          refine addNode_wf w fun _ => ⟨Option.isNone_iff_eq_none.1 h2, h4, fun y hy => ?_, ?_,
+          refine addVal_wf w fun _ => ⟨Option.isNone_iff_eq_none.1 h2, h4, fun y hy => ?_, ?_,
             readNamed_of_not_v (not_v_of_made h3)⟩
           · have hy' : y ∈ ver :: k.1.subscripts := hy
             rw [List.isEmpty_iff.1 hs, List.mem_singleton] at hy'

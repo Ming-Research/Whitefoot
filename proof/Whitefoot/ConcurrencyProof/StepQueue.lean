@@ -334,10 +334,10 @@ theorem release (h : Since b l m) {walk : Owned → List ObjId} {p : Place} {ps 
         rfl
   · contradiction
 
-theorem reduce (h : Since b l m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Since b l n := by
+theorem reduce (h : Since b l m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Since b l n := by
   have read : ∀ p : Place, Fine (.access { kind := .read, place := p }) := fun p => ⟨fun e => (nomatch e), rfl⟩
-  have reads : ∀ k ∈ acts.map fun x => EvKind.access { kind := .read, place := copyPlace x i }, Fine k := by
+  have reads : ∀ k ∈ acts.map fun x => EvKind.access { kind := .read, place := cl.copy x }, Fine k := by
     intro k hk
     obtain ⟨x, _, rfl⟩ := List.mem_map.mp hk
     exact read _
@@ -356,17 +356,12 @@ theorem reduce (h : Since b l m) {r : StrandReach} {acts : List ActId} {i : Nat}
       exact h.emit _ reads
 
 theorem reduces (h : Since b l m) {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
-    (ok : reduceCells m y r acts i cells = .ok n) : Since b l n := by
-  induction cells generalizing m i with
-  | nil =>
-    rw [reduceCells] at ok
-    cases ok
-    exact h
-  | cons cl cells ih =>
-    rw [reduceCells] at ok
-    split at ok
-    · next first => exact ih (h.reduce first) ok
-    · contradiction
+    (ok : reduceCells m y r acts i cells = .ok n) : Since b l n :=
+  reduceCells_keeps (R := Since b l) ok
+    (fun ks reads => h.emit _ fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact ⟨fun e => (nomatch e), rfl⟩)
+    (fun _ _ _ _ g first => g.reduce first)
 
 theorem results (h : Since b l m) {r : StrandReach} {ids : List StrandId}
     (ok : joinResults m y r ids = .ok n) : Since b l n := by

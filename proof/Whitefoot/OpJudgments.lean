@@ -749,7 +749,7 @@ def InPlace.noFailureExit (u : InPlace) : Bool :=
 -- spec OP-12 e30496f2571b8ed7
 -- spec OP-12 092803ea2d31e51b
 -- spec OP-12 8c5694d81bcf46d1
--- spec OP-12 49e502cc4c608599
+-- spec OP-12 b99377fb9028b53d
 -- spec OP-12 21ab60044be41602
 -- spec OP-12 8bf8e50f7640587a
 /-- OP-12 at a call whose first argument is the owned place p it assigns, in

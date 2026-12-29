@@ -11,8 +11,9 @@ has in the state. `SourceRootsTyped` says that the two agree at every root a
 place of the source starts from. The types of the values an edge makes follow
 from it, one edge at a time (`ExpressionsTakeActs`).
 
-It is static, of the symbolic code alone. It is open, and #2031 owes the
-proof. `Fixtures/TypedWalks.lean` compares both whole programs with it.
+It is static, of the symbolic code alone. `sourceRootsTyped` proves it
+(`DescribeProof/RootTypes/Proved.lean`). `Fixtures/TypedWalks.lean` compares
+both whole programs with it, and `Fixtures/RootTypes.lean` more forms.
 -/
 
 namespace Kernel
@@ -22,15 +23,15 @@ section Roots
 variable {σ : StateSetting}
 
 /-- The part moves whose held values are at a point of a function: that of its
-statement, or, at a stage of a return whose result list makes a handle, that
-of the expression the stage evaluates, as `symEdgesOf` reads them. Two
+statement, or, at a stage of a return whose result list holds a call or makes a
+handle, that of the expression the stage evaluates, as `symEdgesOf` reads them. Two
 expressions of one list hold their values in slots of the same name, one after
 the other, so the stage says whose they are. -/
 def heldMoves (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : List PartMove :=
   match stmtAt f.body pos with
   | none => []
   | some s =>
-    match listStage? prm src s.stmt phase with
+    match listStage? prm src f.name s.stmt phase with
     | some (es, i, _) => (es[i]?.bind fun e => partMove? (scopeAt f pos) (.node "return_stmt" [e])).toList
     | none => (partMove? (scopeAt f pos) s.stmt).toList
 

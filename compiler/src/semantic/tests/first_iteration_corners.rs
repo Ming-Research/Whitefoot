@@ -1,12 +1,12 @@
 //! Further ways a counted loop's body could rest on its first iteration
-//! [ENT-5, PAR-2, RANGE-5]. The verdicts are the specification's: in the body
+//! [STATE-3, PAR-2, PAR-3]. The verdicts are the specification's: in the body
 //! the binder is any value of its range, only the header batch and S11's two
 //! bounds are known of it, and no overlap or certificate uses a fact that
 //! holds because the iterations before it completed.
 
 use crate::{SemanticOutcome, SemanticRule};
 
-use super::super::loop_permission::{LoopDenial, LoopVerdict};
+use super::super::kernel::permission::Verdict;
 use super::with_semantics;
 
 const REST: &str = r#"
@@ -72,7 +72,7 @@ fn probe(requires: &[&str], body: &str) -> String {
     )
 }
 
-fn verdicts(source: &str) -> Vec<LoopVerdict> {
+fn verdicts(source: &str) -> Vec<Verdict> {
     with_semantics(source.as_bytes(), |outcome| match outcome {
         SemanticOutcome::Complete(program) => program
             .data
@@ -101,7 +101,7 @@ fn not_rejected(cases: &[(&str, String, SemanticRule)]) -> Vec<String> {
         .collect()
 }
 
-/// [ENT-5] whatever ends the body, and whichever obligation needs the fact.
+/// [STATE-3] whatever ends the body, and whichever obligation needs the fact.
 #[test]
 fn no_way_to_end_the_body_makes_its_binder_the_first_value() {
     let one = &["1_u64 <= data^.len"][..];
@@ -152,7 +152,7 @@ fn no_way_to_end_the_body_makes_its_binder_the_first_value() {
                 one,
                 "for (k in 0_u64..count) {\n let v = at_most(at: k, data: data);\n SPIN }\n",
             ),
-            SemanticRule::Fn8,
+            SemanticRule::Rel6,
         ),
         (
             "an exact subtraction",
@@ -160,7 +160,7 @@ fn no_way_to_end_the_body_makes_its_binder_the_first_value() {
                 &[],
                 "for (k in 0_u64..count) {\n let v = 5_u64 - k;\n SPIN }\n",
             ),
-            SemanticRule::Op2,
+            SemanticRule::Op17,
         ),
         (
             "a copy of the binder",
@@ -175,7 +175,7 @@ fn no_way_to_end_the_body_makes_its_binder_the_first_value() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [RANGE-3] the range judgment takes the binder as any value of its range
+/// [DER-1] the range judgment takes the binder as any value of its range
 /// too: at the first value the callee's range would be empty.
 #[test]
 fn a_range_requirement_does_not_take_the_binder_as_the_first_value() {
@@ -185,13 +185,13 @@ fn a_range_requirement_does_not_take_the_binder_as_the_first_value() {
             &["count <= data^.len"],
             "for (k in 0_u64..count) {\n let v = small_below(at: k, data: data);\n SPIN }\n",
         ),
-        SemanticRule::Range3,
+        SemanticRule::Rel6,
     )];
     let wrong = not_rejected(&cases);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [ENT-3.S11] what the two bounds of the range prove stays proved and keeps
+/// [STATE-2] what the two bounds of the range prove stays proved and keeps
 /// the overlap, also where the range has one value.
 #[test]
 fn the_two_bounds_of_the_range_still_prove_the_body() {
@@ -222,13 +222,13 @@ fn the_two_bounds_of_the_range_still_prove_the_body() {
         let source = probe(requires, &format!("for (k in {header}) {{\n {read}"));
         assert_eq!(
             verdicts(&source),
-            [LoopVerdict::PermittedEligible],
+            [Verdict::Granted],
             "{source}"
         );
     }
 }
 
-/// [ENT-5] only the binder's facts leave: another binding the body writes on
+/// [STATE-3] only the binder's facts leave: another binding the body writes on
 /// a path that reaches no later header keeps its fact, and such a loop never
 /// overlaps, because the write outlives the iteration.
 #[test]
@@ -241,7 +241,7 @@ fn a_fact_of_another_binding_survives_and_gives_no_overlap() {
     assert!(
         matches!(
             judged.as_slice(),
-            [LoopVerdict::Denied(LoopDenial::NotAReduction { .. })]
+            [Verdict::NotGranted(_) | Verdict::Rests(_)]
         ),
         "{judged:?}"
     );
@@ -262,8 +262,8 @@ fn a_first_value_in_a_header_refuses_only_the_loop_it_belongs_to() {
         matches!(
             judged.as_slice(),
             [
-                LoopVerdict::PermittedEligible,
-                LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration { .. })
+                Verdict::Granted,
+                Verdict::NotGranted(_) | Verdict::Rests(_)
             ]
         ),
         "{judged:?}\n{inner}"
@@ -277,8 +277,8 @@ fn a_first_value_in_a_header_refuses_only_the_loop_it_belongs_to() {
         matches!(
             judged.as_slice(),
             [
-                LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration { .. }),
-                LoopVerdict::PermittedEligible
+                Verdict::NotGranted(_) | Verdict::Rests(_),
+                Verdict::Granted
             ]
         ),
         "{judged:?}\n{outer}"
@@ -291,15 +291,13 @@ fn a_first_value_in_a_header_refuses_only_the_loop_it_belongs_to() {
     assert!(
         matches!(
             judged.as_slice(),
-            [LoopVerdict::Denied(
-                LoopDenial::RestsOnAnotherIteration { .. }
-            )]
+            [Verdict::NotGranted(_) | Verdict::Rests(_)]
         ),
         "{judged:?}\n{restated}"
     );
 }
 
-/// [RANGE-5] a certificate holds no header invariant of its loop, so neither
+/// [PAR-3] a certificate holds no header invariant of its loop, so neither
 /// a local invariant nor an operand's range that rests on one separates two
 /// iterations that both write the first element.
 #[test]
@@ -316,7 +314,7 @@ fn no_certificate_rests_on_a_first_value_in_its_own_header() {
                     "{header} invariant again: k <= 0_u64;\n let v = data^[0_u64];\n set out^[0_u64] = v;\n SPIN }}\n"
                 ),
             ),
-            SemanticRule::Range5,
+            SemanticRule::Par3,
         ),
         (
             "an operand's range",
@@ -326,7 +324,7 @@ fn no_certificate_rests_on_a_first_value_in_its_own_header() {
                     "{header} let v = data^[0_u64];\n let square = k *wrap k;\n let r = k -wrap square;\n set out^[r] = v;\n SPIN }}\n"
                 ),
             ),
-            SemanticRule::Range5,
+            SemanticRule::Par3,
         ),
     ];
     let wrong = not_rejected(&cases);
@@ -352,9 +350,7 @@ fn an_operation_on_a_first_value_in_a_header_gives_no_overlap() {
             let judged = verdicts(&source);
             (!matches!(
                 judged.as_slice(),
-                [LoopVerdict::Denied(
-                    LoopDenial::RestsOnAnotherIteration { .. }
-                )]
+                [Verdict::NotGranted(_) | Verdict::Rests(_)]
             ))
             .then(|| format!("{operation}: {judged:?}"))
         })

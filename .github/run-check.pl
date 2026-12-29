@@ -107,7 +107,6 @@ if ($budget_record ne '') {
 my $budget_file = $ENV{WHITEFOOT_TIME_BUDGET_FILE} // dirname(__FILE__) . '/time-budgets.txt';
 my %hosts = (linux => 'linux', darwin => 'macos', MSWin32 => 'windows', msys => 'windows', cygwin => 'windows');
 my $host = $hosts{$^O} // $^O;
-my %report_only = map { $_ => 1 } grep { length } split /,/, $ENV{WHITEFOOT_BUDGET_REPORT_ONLY} // '';
 my $limit = $ENV{WHITEFOOT_CHECK_TIMEOUT} // 1800;
 $limit =~ /^\d+$/ && $limit > 0 or die "WHITEFOOT_CHECK_TIMEOUT must be positive seconds\n";
 # The rows the table declares scaled: `scale ROW OFFSET REFERENCE` above the
@@ -207,6 +206,9 @@ while (1) {
     $cancelled //= 124 if $now - $started >= $limit;
     if (defined $cancelled && !defined $stopping) {
         $stopping = $now;
+        # Written before any line or signal that the stop itself may cut off.
+        record_stop($label, $cancelled == 124 ? 'deadline exceeded' : 'interrupted')
+            if !$left_children && $budget_record ne '';
         if ($owns_lock) {
             # A stage that reached its deadline left its label in the lock. Its
             # own stop line goes through its output pipe, which this stop may
@@ -257,10 +259,9 @@ if (defined $pending_record && !$record_failed) {
 exit $code;
 
 # Linux budgets select an exact CPU model's class; unknown models use the
-# slowest class. macOS overruns are report-only, and so are the labels named in
-# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated). No overrun fails a job: CI
-# lists them, and the wf-agents engine judges each stage's seconds against its
-# budget in the check before a merge and names the work (.github/junit.py
+# slowest class. No overrun fails a job: CI lists them, and the wf-agents
+# engine judges each stage's seconds against its budget in the check before a
+# merge and names the work (.github/junit.py
 # `stages` writes both for it). A missing budget or a table problem is a TABLE
 # entry, which budget_verdict fails on everywhere. The command's own exit
 # status never changes: CI appends typed entries to WHITEFOOT_TIME_BUDGET_RECORD
@@ -278,10 +279,12 @@ sub check_budget {
     # the engine without adding an entry to the job's budget verdict.
     return if defined $cancelled;
     if (defined $note) {
+        # The figure named is the one judged below, a scaled row's included.
+        $note .= ' (' . (defined $budget && $budget ne '-' ? "$budget s" : 'unavailable') . ')';
         print "== BUDGET NOTE: $note ==\n";
         record_budget('NOTE', $note);
     }
-    my ($verdict, $kind) = ('', 'ENFORCED');
+    my ($verdict, $kind) = ('', 'REPORT-ONLY');
     if (defined $problem) {
         $verdict = $problem;
         $kind = 'TABLE';
@@ -291,15 +294,11 @@ sub check_budget {
         $kind = 'TABLE';
     } elsif ($elapsed > $budget) {
         $verdict = sprintf "%s took %.1f s, over its %d s %s budget", $label, $elapsed, $budget, $host;
-        $kind = 'REPORT-ONLY' if $host eq 'macos' || $report_only{$label};
     } else {
         printf "== BUDGET %s: %.1f s of %d s (%s) ==\n", $label, $elapsed, $budget, $host;
         return;
     }
-    # No overrun fails a job, so the line says `report-only` of every one; the
-    # record keeps the entry's type, which the verdict reads.
-    my $word = $kind eq 'ENFORCED' ? 'report-only' : lc($kind);
-    warn "== OVER BUDGET: $word: $verdict ==\n";
+    warn "== OVER BUDGET: ", lc($kind), ": $verdict ==\n";
     record_budget($kind, $verdict);
 }
 
@@ -316,6 +315,15 @@ sub record_stage {
         warn "== STAGE TIMING COLLECTION FAILED: $problem ==\n";
         record_budget('COLLECTION', "$stage: $problem");
     }
+}
+
+# One line for every stage this wrapper stops at a deadline or an interrupt,
+# tab-separated: its label and why, in the file beside the overrun record, which
+# .github/junit.py reads to say the stage was stopped.
+sub record_stop {
+    my ($stage, $reason) = @_;
+    my $problem = append_record("$budget_record.stopped", "$stage\t$reason\n");
+    warn "== COULD NOT RECORD THE STOP: $problem ==\n" if defined $problem;
 }
 
 sub record_budget {
@@ -384,8 +392,8 @@ sub budget_for {
             return ($value, undef) if defined $class && $columns[$index] eq $class;
             $slowest = $value if $value ne '-' && (!defined $slowest || $value > $slowest);
         }
-        my $note = sprintf 'Linux CPU model "%s" has no class column; %s uses the slowest Linux class budget (%s)',
-            $model, $label, defined $slowest ? "$slowest s" : 'unavailable';
+        my $note = sprintf 'Linux CPU model "%s" has no class column; %s uses the slowest Linux class budget',
+            $model, $label;
         return ($slowest, undef, $note);
     }
     return (undef, undef);
@@ -472,9 +480,9 @@ sub budget_verdict {
     }
     my $over = join '', map { "$_\n" } @entries;
     my @collection = grep { /^  COLLECTION: / } @entries;
-    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED|COLLECTION): / } @entries;
+    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|COLLECTION): / } @entries;
     if (!@fixed && !@collection && !@record_faults) {
-        my $overruns = grep { /^  (?:REPORT-ONLY|ENFORCED): / } @entries;
+        my $overruns = grep { /^  REPORT-ONLY: / } @entries;
         print(($overruns
             ? "time budgets: overruns are listed and do not fail the job\n"
             : "time budgets: no overruns; notes follow\n"), $over);

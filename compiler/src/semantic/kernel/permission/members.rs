@@ -242,6 +242,11 @@ impl<'f> Tree<'f> {
             .any(|parent| parent == outer)
     }
 
+    /// The checked statement of `region`, where it is one's.
+    pub(crate) fn checked(&self, region: IrRegionId) -> Option<&'f CheckedStatement> {
+        self.statements.get(&self.node(region)?).copied()
+    }
+
     /// A region's source node.
     pub(crate) fn node(&self, region: IrRegionId) -> Option<NodePath> {
         let node = self.form.analysis.regions.get(region.index())?.node?;
@@ -300,8 +305,7 @@ impl<'f> Tree<'f> {
             return Some(Exclusion::OneWordCell);
         }
         let leaves = statements.iter().any(|region| {
-            self.node(*region)
-                .and_then(|node| self.statements.get(&node))
+            self.checked(*region)
                 .is_some_and(|statement| leaves(statement, &mut Vec::new(), 0, own))
         });
         leaves.then_some(Exclusion::Leaves)

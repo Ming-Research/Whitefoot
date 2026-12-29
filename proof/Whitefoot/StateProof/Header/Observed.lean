@@ -359,6 +359,7 @@ theorem takeFrom_mix (o x : Owned) (q : Path) : Mix o x (takeFrom x o q) := by
   unfold takeFrom
   split
   · next hx =>
+    replace hx := (Bool.and_eq_true_iff.1 hx).1
     cases q with
     | nil => exact .right o x
     | cons i rest =>
@@ -406,7 +407,7 @@ theorem roomFrom_mix (o x : Owned) (q : Path) : Mix o x (roomFrom x o q) := by
   · next hp t ps hp' t' qs ho hx =>
     split
     · next h =>
-      obtain ⟨rfl, rfl, hl⟩ := h
+      obtain ⟨rfl, rfl, hl, _⟩ := h
       cases hs : o.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
       | none => exact .left o x
       | some z =>
@@ -456,13 +457,13 @@ theorem layoutWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Opt
       exact List.prefix_append base r
 
 theorem positionWords_descriptor (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (sel : SRowSelection) : ∀ p ∈ positionWords σ projected base ty w sel, p.descriptor = true := by
+    (sel : SRowSelection) : ∀ p ∈ positionWords σ idx projected base ty w sel, p.descriptor = true := by
   cases sel with
   | interval => exact fun _ h => nomatch h
   | _ => exact layoutWords_descriptor projected base ty w _
 
 theorem positionWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (sel : SRowSelection) : ∀ p ∈ positionWords σ projected base ty w sel, base <+: p.path := by
+    (sel : SRowSelection) : ∀ p ∈ positionWords σ idx projected base ty w sel, base <+: p.path := by
   cases sel with
   | interval => exact fun _ h => nomatch h
   | _ => exact layoutWords_below projected base ty w _
@@ -543,8 +544,8 @@ theorem observe_first : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w 
     | group sel =>
       rw [step_group]
       cases positionsOf σ idx false ty w sel with
-      | none => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
-      | some ks => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
+      | none => exact words base _ _ _ (positionWords_below idx false base ty w sel) (List.prefix_refl _)
+      | some ks => exact words base _ _ _ (positionWords_below idx false base ty w sel) (List.prefix_refl _)
     | measure m =>
       rw [step_measure]
       exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_append _ _)
@@ -1046,8 +1047,8 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
       have hdiv := observe_divides (σ := σ) idx o hd
       have hk := below (noGroup_divides hd)
       rw [step_group, step_group] at h ⊢
-      have hw : positionWords σ projected base ty (some a) sel = positionWords σ projected base ty (some b) sel →
-          positionWords σ projected base ty (some c) sel = positionWords σ projected base ty (some a) sel ∧
+      have hw : positionWords σ idx projected base ty (some a) sel = positionWords σ idx projected base ty (some b) sel →
+          positionWords σ idx projected base ty (some c) sel = positionWords σ idx projected base ty (some a) sel ∧
           positionsOf σ idx projected ty (some c) sel = positionsOf σ idx projected ty (some a) sel := by
         intro h1
         cases projected with
@@ -1062,9 +1063,9 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
           | interval => exact ⟨rfl, rfl⟩
           | _ =>
             obtain ⟨hs, hw⟩ := layout_mix laws hm hh base ty _ _ h1
-            exact ⟨hw, (hs.2 idx).symm⟩
-      have ha := positionWords_descriptor (σ := σ) projected base ty (some a) sel
-      have hb := positionWords_descriptor (σ := σ) projected base ty (some b) sel
+            exact ⟨hw, (group_slots hs).symm⟩
+      have ha := positionWords_descriptor (σ := σ) idx projected base ty (some a) sel
+      have hb := positionWords_descriptor (σ := σ) idx projected base ty (some b) sel
       cases hka : positionsOf σ idx projected ty (some a) sel with
       | none =>
         rw [hka] at h hw
@@ -1181,9 +1182,10 @@ theorem regions_divide (d : FormalReads) (eval : Term → Option Int) (includeEn
     apply term_noGroup
     intro t sel
     split
-    · cases eval t with
-      | none => exact fun h => nomatch h
-      | some z => exact fun h => nomatch h
+    · unfold keptStep
+      split
+      · exact fun h => nomatch h
+      · split <;> exact fun h => nomatch h
     · exact fun h => nomatch h
   intro o ho
   rcases List.mem_append.1 ho with ho | ho

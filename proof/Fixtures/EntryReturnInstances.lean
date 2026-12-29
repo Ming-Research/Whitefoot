@@ -187,7 +187,8 @@ def returnedB (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : Arri
   callCompared σ st info v a.store params &&
     (((callWrites σ info st.canon).all fun w => (writtenAt st v a.store w).any fun (t, qs) => qs.all fun q =>
         attributedWrite st a t.root q && (placeApart st a t.root q (atCall := true) &&
-          (placeApart st a' t.root q (atCall := true) && ancestorsKept a.store a'.store q))) &&
+          (placeApart st a' t.root q (atCall := true) &&
+            ancestorsKept (callPlaces σ st info v a.store) a.store a'.store (t.root, q)))) &&
       (shownAlike σ st v a a' (callPlaces σ st info v a.store) &&
         (lookupsKept st a a' (callPlaces σ st info v a.store) && (namesRead (returnFrame σ params result a.store a'.store a'.history)
             (info.returnClauses.flatMap fun x => x.1.readUses) &&
@@ -339,7 +340,7 @@ there names (`Reader.SlotsHold`). -/
 def slotsB (q : SourcePt) (act : ActId) (now : ArrivalAt secondCaseStateSetting) (w : SValuation)
     (to_ : State secondCaseStateSetting) : Bool :=
   slotsAgree secondCaseStateSetting to_ w now act
-    (hiddenSlots secondCaseParams source sym (Code.rowAt code q act) q act)
+    (hiddenSlots secondCaseParams (secondCaseStateParams source) source sym (Code.rowAt code q act) q act)
 
 /-- The edges from `start`, whose arrival is `a` under `v`, lead to the
 machine's arrival `now` at a statement's point: every name the state there

@@ -1,6 +1,7 @@
 import Whitefoot.FirstCaseFacts
 import Whitefoot.Literal
 import Whitefoot.FirstCaseProof.Fixed
+import Whitefoot.ValidityDigest
 
 /-!
 # The parts of the coverage checks of the first case and its guarded division
@@ -24,14 +25,14 @@ def firstCaseFactsSpec : FactsSpec firstCaseStateSetting where
   src := firstCaseSource
   sym := firstCaseSym
   derives := firstCaseDerives
-  hist := fun _ => ()
+  hist := ValidityDigest.ofTrace
   referent := referentBinding
 
 def guardedDivisionFactsSpec : FactsSpec firstCaseStateSetting where
   src := guardedDivisionCode.source
   sym := codeSym guardedDivisionCode
   derives := firstCaseDerives
-  hist := fun _ => ()
+  hist := ValidityDigest.ofTrace
   referent := referentBinding
 
 def factsParts : Nat := 6
@@ -45,28 +46,29 @@ def guardedDivisionFix : Machine SourcePt → Machine SourcePt :=
   Machine.fixUp (atomicHeaderAt firstCaseParams guardedDivisionCode.source) firstCaseWalk
 
 def firstCaseKeyTree : List (Nat × Nat) :=
-  lit% keyTree firstCaseFactsSpec firstCaseCode ({} : Env).unordered firstCaseFix Machine.sameKeyB factsFuel
-
-def guardedDivisionKeyTree : List (Nat × Nat) :=
-  lit% keyTree guardedDivisionFactsSpec guardedDivisionCode ({} : Env).unordered guardedDivisionFix
+  lit% keyTree firstCaseFactsSpec ValidityDigest.step firstCaseCode ({} : Env).unordered firstCaseFix
     Machine.sameKeyB factsFuel
 
-def firstCaseKeys : List FactsKey :=
-  keysAlong firstCaseFactsSpec firstCaseCode ({} : Env).unordered firstCaseFix firstCaseKeyTree
+def guardedDivisionKeyTree : List (Nat × Nat) :=
+  lit% keyTree guardedDivisionFactsSpec ValidityDigest.step guardedDivisionCode ({} : Env).unordered
+    guardedDivisionFix Machine.sameKeyB factsFuel
 
-def guardedDivisionKeys : List FactsKey :=
-  keysAlong guardedDivisionFactsSpec guardedDivisionCode ({} : Env).unordered guardedDivisionFix
-    guardedDivisionKeyTree
+def firstCaseKeys : List (FactsKey firstCaseStateSetting) :=
+  keysAlong firstCaseFactsSpec ValidityDigest.step firstCaseCode ({} : Env).unordered firstCaseFix firstCaseKeyTree
+
+def guardedDivisionKeys : List (FactsKey firstCaseStateSetting) :=
+  keysAlong guardedDivisionFactsSpec ValidityDigest.step guardedDivisionCode ({} : Env).unordered
+    guardedDivisionFix guardedDivisionKeyTree
 
 def firstCaseFactsPart : Nat → Bool :=
-  closedFactsPart firstCaseFactsSpec firstCaseCode ({} : Env).unordered (envFreeNoCopies firstCaseCode)
-    firstCaseFix Machine.sameKeyB firstCaseKeys factsParts
+  closedFactsPart firstCaseFactsSpec ValidityDigest.step firstCaseCode ({} : Env).unordered
+    (envFreeNoCopies firstCaseCode) firstCaseFix Machine.sameKeyB firstCaseKeys factsParts
 
 /-- The guarded variant supplies both the symbolic code and the atomic headers.
 The node check also excludes redirected reads, as required to identify the
 divisor in the store. -/
 def guardedDivisionFactsPart : Nat → Bool :=
-  closedFactsPart guardedDivisionFactsSpec guardedDivisionCode ({} : Env).unordered
+  closedFactsPart guardedDivisionFactsSpec ValidityDigest.step guardedDivisionCode ({} : Env).unordered
     (envFreeNoCopies guardedDivisionCode) guardedDivisionFix Machine.sameKeyB guardedDivisionKeys factsParts
 
 end Kernel

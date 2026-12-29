@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::relation::{
-    DomainSide, Linear, Read, Relation, Root, Step as ReadStep, Sum, Version, Written, compare, equality_parts,
+    DomainSide, Linear, NoEquality, Read, Relation, Root, Step as ReadStep, Sum, Version, Written, compare, equality_parts,
 };
 use super::sources::operations::{self, Family, Mode, domain_atom};
 use super::state::facts::{Fact, Selected, relation_keys};
@@ -49,9 +49,6 @@ pub(crate) enum Stated {
         operation: IrBooleanOperation,
         operands: Vec<ValueId>,
     },
-    /// A value equality whose parts are not listed: a compiler limit, since
-    /// the program compares only values of an equality type [OP-16].
-    Unlisted,
     /// Nothing but its own truth.
     Nothing,
 }
@@ -132,11 +129,13 @@ fn form(state: &mut State<'_>, value: ValueId) -> Result<Stated, StateFailure> {
             },
             [left, right],
         ) => {
-            let listed = match state.checked(operand_type) {
-                Some(ty) => parts(state, *left, *right, ty)?,
-                None => None,
-            };
-            listed.map_or(Stated::Unlisted, |parts| Stated::Parts { parts, agrees: equal })
+            let ty = state
+                .checked(operand_type)
+                .ok_or_else(|| StateFailure(format!("an equality of values of {operand_type:?}")))?;
+            Stated::Parts {
+                parts: parts(state, *left, *right, ty)?,
+                agrees: equal,
+            }
         }
         _ => Stated::Nothing,
     })
@@ -151,14 +150,14 @@ fn query(family: &'static str, types: &[CheckedType], operands: &[ValueId]) -> P
 }
 
 /// The parts of `left == right` at type `ty`, over the values the state
-/// reads at each of them; `None` where they are not listed or the state has
-/// no value at one.
+/// reads at each of them. The program compares only values of an equality
+/// type [OP-16].
 fn parts(
     state: &mut State<'_>,
     left: ValueId,
     right: ValueId,
     ty: CheckedType,
-) -> Result<Option<Vec<Part>>, StateFailure> {
+) -> Result<Vec<Part>, StateFailure> {
     let side = |position: u32| Read {
         root: Root::Parameter(position),
         steps: Vec::new(),
@@ -166,9 +165,8 @@ fn parts(
         domain: DomainSide::ProvedBefore,
     };
     let types = state.types();
-    let Ok(listed) = equality_parts(&side(0), &side(1), ty, &|ty| types.parts(ty)) else {
-        return Ok(None);
-    };
+    let listed = equality_parts(&side(0), &side(1), ty, &|ty| types.parts(ty))
+        .map_err(|NoEquality| StateFailure(format!("an equality of values of {ty:?}, no equality type")))?;
     let mut values = HashMap::new();
     let mut parts = Vec::with_capacity(listed.len());
     for part in listed {
@@ -181,9 +179,8 @@ fn parts(
                 continue;
             }
             let operand = if read.root == Root::Parameter(0) { left } else { right };
-            let Some(value) = part_value(state, operand, &read)? else {
-                return Ok(None);
-            };
+            let value = part_value(state, operand, &read)?
+                .ok_or_else(|| StateFailure(format!("a compared value has no part {:?}", read.steps)))?;
             values.insert(read, value);
         }
         // Every read of the parts is in `values`.
@@ -198,7 +195,7 @@ fn parts(
             guards,
         });
     }
-    Ok(Some(parts))
+    Ok(parts)
 }
 
 /// The value one part's `read` selects of `operand`.
@@ -260,7 +257,7 @@ pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Resul
                 }
                 _ => false,
             },
-            Stated::Unlisted | Stated::Nothing => false,
+            Stated::Nothing => false,
         };
         // A truth literal's truth is a constant: where it is `holds` the
         // selection states nothing, and where it is not, a contradiction.

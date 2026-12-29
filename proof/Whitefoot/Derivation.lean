@@ -72,11 +72,9 @@ bounds and type ranges. -/
 def Ctx.clash (c : Ctx) (ls : List Lit) : Bool := theory c.strat.theory c.reads (c.bounds ++ ls)
 
 -- spec DER-1 ee3c03778f722d9b
--- spec DER-1 fab38040cfe0b11d
-/-- Whether a case is contradictory with the literals: by the theory step, or
-because the negation of one of its literals is among them. -/
-def Ctx.contra (c : Ctx) (ls cs : List Lit) : Bool :=
-  cs.any (fun l => ls.contains l.neg) || c.clash (ls ++ cs)
+-- spec DER-1 4800d00c7e9bd21e
+/-- Whether the theory step finds a case contradictory with the literals. -/
+def Ctx.contra (c : Ctx) (ls cs : List Lit) : Bool := c.clash (ls ++ cs)
 
 -- spec DER-1 218cff9cbf4bdeb4
 /-- The cases of a premise's negation. -/
@@ -212,7 +210,7 @@ def Ctx.sources (c : Ctx) (trying : Bool) (ls : List Lit) : List Source :=
   (if trying then (c.items ls).map .trial else [])
 
 -- spec DER-1 059addf238542815
--- spec DER-1 fab38040cfe0b11d
+-- spec DER-1 4800d00c7e9bd21e
 -- spec DER-1 987582820fe2eb61
 /-- The cases a source leaves: a premise and its negation, unless it is
 found contradictory or entailed; a fact's conclusion where its condition is

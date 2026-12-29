@@ -1,12 +1,12 @@
-//! The prelude storage rows [OP-10, OP-11, OP-13]: the callees whose Result
-//! value cell says more of the values a call leaves than its declared row
-//! does; the callees of whose result the draft says more than its contract;
-//! and the one place a callee is known as either by its name.
+//! The prelude storage rows [OP-10, OP-11, OP-13]: the callees whose Result value cell says more of
+//! the values a call leaves than its declared row does; the callees of whose result the
+//! specification says more than its contract; and the one place a callee is known as either by its
+//! name.
 
 use super::values::{Step, ValueId};
 use crate::semantic::model::CheckedMeasure;
 
-/// One prelude storage row of the draft operation table.
+/// One prelude storage row of the specification operation table.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum StorageRow {
     /// `swap`: each place takes the other's old value [OP-11].
@@ -162,19 +162,11 @@ impl StorageRow {
             _ => None,
         }
     }
-
-    /// Whether the row relocates its cell's storage and keeps every value
-    /// [OP-10, OP-13]: the active checker's mark on a call's write events.
-    /// The new checker reads [`Self::changes`] instead.
-    pub(crate) const fn relocates(self) -> bool {
-        matches!(self, Self::Grow | Self::GrowPaged)
-    }
 }
 
-/// What the draft says of the result of a prelude callee beyond its declared
-/// contract: what a construction given a value or elements holds [OP-13,
-/// STATE-3], and that the state a close hands back carries its type's
-/// invariants [STATE-2].
+/// What the specification says of the result of a prelude callee beyond its declared contract: what
+/// a construction given a value or elements holds [OP-13, STATE-3], and that the state a close
+/// hands back carries its type's invariants [STATE-2].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GivenResult {
     /// A box or a frozen object: its content is the first argument.

@@ -110,10 +110,9 @@ Whitefoot's extra merge preconditions:
    pull request states what changed and its selection ground, answered
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
-6. When the merge changes the active specification, `spec/next/`, `proof/`,
-   the conformance cases, `tests/programs/bound_context_block_end.wf`, whose
-   bytes the Lean model states, or `.github/check-spec-next.py`, whose overlay
-   `proof.yml` reads, `proof.yml` passes on the exact revision being merged.
+6. When the merge changes the specification, `proof/`, the conformance
+   cases or `tests/programs/bound_context_block_end.wf`, whose bytes the Lean
+   model states, `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
 content, its runner and adapter, gate-integrity tests, and any collection or
@@ -123,8 +122,7 @@ read.
 ## Specification and test integrity
 
 - The active specification is `spec/kernel-spec.md` followed by its appendix
-  file `spec/kernel-appendix.md`, which stays empty until the redesign's
-  appendices replace it; its bytes are the two files' concatenation. It is
+  file `spec/kernel-appendix.md`. Its bytes are the two files' concatenation. It is
   editable on a work branch; released `spec/kernel-spec-vN.md` archives are
   immutable, and `compiler/build.rs` derives the active identity from those
   bytes. Neither file carries a version and an amendment adds no archive, so
@@ -149,12 +147,6 @@ read.
   `make design-ready` requires the new entry. A spec/compiler discrepancy is
   a technical defect; implementation convenience never selects language
   behavior.
-- `spec/next/` drafts the redesigned specification beside the active one and
-  has no authority until the one merge that makes it active
-  ([its README](spec/next/README.md)). A change to it needs no `spec/log.md`
-  entry; that merge's entry records every rule's change. `tests/conformance/next/`
-  holds the draft's verdict ledger and new cases, and a change to it states
-  its selection ground, as conformance evidence does.
 - State each normative fact once; use rule-ID cross-references elsewhere.
   Rule IDs have one definition and bracketed references resolve. Express
   conditions as total positive rules or table data, without exception clauses.
@@ -250,9 +242,9 @@ program execution.
 - `make static`, run by the static group of `gate.yml`, which adds the
   conformance structure, the performance instrument and the compiler's
   lint check: repository invariants, the specification
-  archives, the draft specification's form, its rule map and its verdict
-  ledger, the table of the cases that show which events end a reference against
-  the draft and those cases, the README and its translation changed together, prose
+  archives and rule form, the grammar and type tables, the host records,
+  the table of cases showing which events end a reference against the
+  specification and the manifest, the README and its translation changed together, prose
   integrity, guidance references, the manual's size limits (an example of 20
   lines, a file of 16 KiB, the whole of 160 KiB; the owner raises them), Rust
   sources under `compiler/src/` over
@@ -326,17 +318,13 @@ program execution.
   `map-sanitizers.yml` on every push to a PR that changes the concurrent map's
   runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
   the PR's head),
-  `proof.yml` on every push to a PR that changes the specification, its draft
-  in `spec/next/`, `proof/`, the conformance cases,
-  `tests/programs/bound_context_block_end.wf`, the overlay's script
-  `.github/check-spec-next.py`, that workflow or its scripts for proof checking
-  and cache cleanup, drafts included,
-  and on such a push to `main` (both Lean models' sentence coverage, their
-  proofs, the draft model's theorem check, each model's run over the
-  conformance cases in its fragment, and the draft model's grammar data
-  against the draft's fences and its lexical, grammar and GIVE-1 judgment of
-  every case against the overlay, and the restored-cache regression with Lake
-  artifacts, on the PR's head),
+  `proof.yml` on every push to a PR that changes the specification, `proof/`,
+  the conformance cases, `tests/programs/bound_context_block_end.wf`, that
+  workflow or its scripts for proof checking and cache cleanup, drafts included,
+  and on such a push to `main` (the Lean model's sentence coverage, proofs,
+  theorem check, execution of cases in its fragment, grammar data against the
+  specification's fences, lexical, grammar and GIVE-1 judgments against the
+  manifest, and the restored-cache regression with Lake artifacts on the PR's head),
   the measurements `[ci.measure.<name>]` of `wf-agents.toml`
   (`compiler-compare`, `compare-firn`, `compute-placement`,
   `compute-regression`, `fast-check`, `firn-build`, `firn-bytes`,
@@ -372,9 +360,14 @@ program execution.
   asked for, Lean's rejection of the code in one of the eight ends the check
   without that job. A waiting work's
   check before its turn builds on one machine, to leave runners to the lots.
-  A fast one estimated at 600 s or more builds on six while machines are free
-  and few others are divided, and its job `proof` joins the products and judges
-  it.
+  A fast one estimated at 600 s or more builds on six or three, by the jobs the
+  runs of `fast.yml` hold, and its job `proof` joins the products and judges
+  it. Where one of those machines did not pass, `proof` builds nothing more and
+  reports the errors of all of them and the modules that are not built.
+  The engine tells each full workflow the kind of its run in the input `kind`
+  (`check`, `precheck` or `ahead`; `check` by default, so a run by hand is one),
+  which `fast.yml` and the runs of `run_tests` never carry. `proof.yml` tells a
+  check before a work's turn by it.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
@@ -385,7 +378,10 @@ program execution.
   queued lot's commit while the lot before it is checked; that run is never a
   pass. The lot's own check waits for it only when it was made on the same main
   tree and on works and heads that begin what is checked, and can then start
-  from the build it kept; other early runs are cancelled. While a work waits,
+  from the build it kept; other early runs are cancelled. As a lot's check
+  begins, the engine also starts the workflows that `earlier_commits` names in
+  `[ci.full]` on each of the lot's commits before the last, so that the search
+  for the work at fault finds them under way. While a work waits,
   the engine also runs the workflows that `precheck` names in `[ci.full]` on a
   throw-away commit before its turn; a pass there never replaces the check on
   the commit to merge, and such a run keeps no Lean build or module timings.
@@ -405,7 +401,7 @@ program execution.
   and `pinned-releases-are-kept-by-name`).
 Every build, check, test and measurement runs in CI. Use the existing named
 tests, checks and measurements where they give the result, including the
-`proof` check for the Lean models. For a focused result they cannot give,
+`proof` check for the Lean model. For a focused result they cannot give,
 such as a compiler probe over a set of cases, commit a
 `.github/workflows/tmp-<name>.yml` file with a push trigger that matches the
 engine's trial branches.
@@ -451,9 +447,7 @@ are recorded, use the latest 50 or all available if fewer. Add 1.1 times the
 maximum to its distance above the median, round up to 5 s, and apply a 10 s floor.
 Models with fewer than 20 eligible runs have no column unless the owner adds
 one. Unknown models use the stage's largest Linux budget, with a note.
-macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
-(comma-separated labels, for a stage whose time a change of the runner's image
-moves) are report-only. Windows rows keep their rule.
+No overrun fails a job. Windows rows keep their rule.
 CI lists overruns in the budget step log. Gate also includes them in its job
 summary. A missing row, an unreadable table or a timing collection error
 fails the job. In a check requested by the engine, each stage job uploads
@@ -487,11 +481,6 @@ The `gate` Cargo profile builds the Rust compiler
 with optimization, debug assertions and overflow checks; it does not change
 how WF source is compiled. `WHITEFOOT_TEST_TIMINGS=<scratch TSV>`
 records the phases of the shared test helpers for a slow compiler test.
-
-`WHITEFOOT_CHECK_WORK=<scratch TSV>` appends the checker's per-join,
-snapshot and closure work counters, whose columns
-`compiler/src/semantic/entailment/work.rs` documents; it is a temporary
-instrument for the many-arm join cost, removed after that fix.
 
 ## Review
 

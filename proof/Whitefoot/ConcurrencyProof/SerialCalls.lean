@@ -37,13 +37,15 @@ theorem serialCalls : SerialCalls := by
     | true =>
       obtain ⟨n₁, e, raw⟩ := stepBy_next (show stepBy c (env.below (L + 1)) n z = some n' from step)
       obtain rfl := ReplaySteps.commitOf step raw
-      obtain ⟨os, o, x, later, y, run, rfl, _, _⟩ := SerialMemberEffect.runs_member faithful pair level early raw
+      refine LevelRelated.of_each_over n₁.touches fun ps sub => ?_
+      obtain ⟨os, o, x, later, y, run, rfl, _, _, held⟩ :=
+        SerialMemberEffect.runs_member faithful pair level early raw ps
       obtain ⟨_, _, h⟩ := SerialMember.runner faithful run
       obtain ⟨empty, f, fs, store, evs, ctl, frames, row, calls⟩ := kind_calls h.look kind
       by_cases last : fs = [] ∧ ∃ r, ctl = .ret r
       · obtain ⟨rfl, r, rfl⟩ := last
-        exact member_returned faithful run early step raw empty frames row
-      · exact member_called faithful run early step raw empty frames row calls
+        exact member_returned faithful run early step raw held sub empty frames row
+      · exact member_called faithful run early step raw held sub empty frames row calls
           fun none r ret => last ⟨none, r, ret⟩
 
 end Kernel

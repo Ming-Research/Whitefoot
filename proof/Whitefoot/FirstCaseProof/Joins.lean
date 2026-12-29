@@ -1,4 +1,5 @@
 import Whitefoot.FirstCase
+import Whitefoot.BodyPositions
 import Whitefoot.SourceRowsProof
 
 /-!
@@ -110,65 +111,6 @@ theorem firstCase_no_whole_starts :
     firstCaseSource.fns.map (fun f => (f.name, startsWhole f.body)) = [("wait_until_set", false), ("main", false)] := by
   decide +kernel
 
-/-- The fuel of `positionsIn` suffices when every block left at zero fuel
-is empty. -/
-private def positionFuelSuffices : Nat → List Tree → Bool
-  | 0, ss => ss.isEmpty
-  | fuel + 1, ss => ss.all fun s => (blocksOf s).all (positionFuelSuffices fuel)
-
-private theorem indexed_mem_zip {α : Type} {xs : List α} {i : Nat} {x : α}
-    (h : xs[i]? = some x) : (i, x) ∈ (List.range xs.length).zip xs := by
-  obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp h
-  have bound : i < ((List.range xs.length).zip xs).length := by simpa
-  have mem := List.getElem_mem bound
-  simpa [List.getElem_zip] using mem
-
-private theorem stmtAt_mem_positionsIn (fuel : Nat) (ss : List Tree) (b pos : SPos) {s : Tree}
-    (covered : positionFuelSuffices fuel ss = true) (found : stmtAt ss pos = some s) :
-    b ++ pos ∈ positionsIn fuel ss b := by
-  induction fuel generalizing ss b pos with
-  | zero =>
-    have empty : ss = [] := by cases ss <;> simp_all [positionFuelSuffices]
-    subst ss
-    cases pos with
-    | nil => simp [stmtAt] at found
-    | cons i tail => cases tail <;> simp [stmtAt] at found
-  | succ fuel ih =>
-    simp only [positionFuelSuffices] at covered
-    cases pos with
-    | nil => simp [stmtAt] at found
-    | cons i tail =>
-      simp only [positionsIn]
-      cases tail with
-      | nil =>
-        have get : ss[i]? = some s := found
-        exact List.mem_flatMap.mpr ⟨(i, s), indexed_mem_zip get, List.mem_cons_self⟩
-      | cons k rest =>
-        cases hs : ss[i]? with
-        | none => simp [stmtAt, hs] at found
-        | some outer =>
-          cases hb : (blocksOf outer)[k]? with
-          | none => simp [stmtAt, hs, hb] at found
-          | some block =>
-            simp only [stmtAt, hs, hb] at found
-            have blocks := List.all_eq_true.mp covered outer (List.mem_of_getElem? hs)
-            have enough := List.all_eq_true.mp blocks block (List.mem_of_getElem? hb)
-            have inside := ih block ((b ++ [i]) ++ [k]) rest enough found
-            refine List.mem_flatMap.mpr ⟨(i, outer), indexed_mem_zip hs, List.mem_cons_of_mem _ ?_⟩
-            exact List.mem_flatMap.mpr ⟨(k, block), indexed_mem_zip hb, by simpa [List.append_assoc] using inside⟩
-
-private theorem firstCase_position_fuel :
-    (firstCaseSource.fns.all fun f => positionFuelSuffices ((f.body.map (·.tokens.length)).sum + 1) f.body) = true := by
-  decide +kernel
-
-private theorem firstCase_position_mem {f : SourceFn} {pos : SPos} {pi : PosInfo}
-    (hf : f ∈ firstCaseSource.fns) (hp : posInfo f pos = some pi) : pos ∈ f.positions := by
-  have covered := List.all_eq_true.mp firstCase_position_fuel f hf
-  cases found : stmtAt f.body pos with
-  | none => simp [posInfo, found] at hp
-  | some s =>
-    exact stmtAt_mem_positionsIn _ _ [] _ covered found
-
 /-- Every row of the first case can join only one context at a point in the
 join scan, even after a read or a consumption and in any activation. -/
 theorem firstCase_rows_join_only (pt : SourcePt) (act : ActId) :
@@ -199,7 +141,7 @@ theorem firstCase_rows_join_only (pt : SourcePt) (act : ActId) :
       change { pt with caller := none } = pt
       rw [← ordinary]
     unfold firstCaseJoinPoints joinPointsOf
-    refine List.mem_flatMap.mpr ⟨f, mem, List.mem_flatMap.mpr ⟨pt.pos, firstCase_position_mem mem hi, ?_⟩⟩
+    refine List.mem_flatMap.mpr ⟨f, mem, List.mem_flatMap.mpr ⟨pt.pos, mem_bodyPositions_of_info hi, ?_⟩⟩
     refine List.mem_filterMap.mpr ⟨pt.phase, List.mem_range.mpr (by rw [phase]; decide), ?_⟩
     dsimp only
     rw [eq, show (Code.rowAt firstCaseCode pt ([], 0)).joinsFirst = true from joins]

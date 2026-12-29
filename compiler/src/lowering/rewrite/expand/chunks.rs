@@ -10,12 +10,14 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{CountedLoop, Decline, Layout, Regions, RewriteFailure, intern, whole_place};
-use crate::lowering::builder::{accumulator_decline_detail, payload_family_decline_detail};
+use crate::lowering::builder::{
+    accumulator_decline_detail, entered_map_decline_detail, payload_family_decline_detail, undescribed_split_decline_detail,
+};
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
-    BindingId, CheckedFunction, CheckedPlaceListing, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace,
+    BindingId, CheckedFunction, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedPlaces, CheckedResolvedPlace,
     CheckedResolvedStep, CheckedStatement, CheckedType,
-    FunctionPermissions, IndexedReduction, LoopActualization, LoopPermission,
+    FunctionOverlap, IndexedReduction, LoopActualization, LoopOverlap, Split,
 };
 use crate::{
     IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrInstruction, IrNewContent, IrOrigin,
@@ -79,15 +81,57 @@ pub(crate) struct FamilyOwner {
     pub(crate) storage: usize,
 }
 
-/// One counted loop a range split outlines: its region, the permission
-/// that splits it, how the split combines its leaves, and the candidate it
-/// is nested in, whose chunk it is outlined from.
-#[derive(Clone, Copy)]
+/// One counted loop a range split outlines: its region, how the split
+/// combines its leaves, its indexed families, the places its iterations may
+/// write, and the candidate it is nested in, whose chunk it is outlined
+/// from.
+#[derive(Clone)]
 pub(super) struct Candidate<'p> {
     pub(super) region: IrRegionId,
-    permission: &'p LoopPermission,
     actualization: LoopActualization,
+    indexed: &'p [IndexedReduction],
+    /// As [`LoopOverlap::entered`] has them.
+    entered: &'p [NodePath],
+    written: CheckedPlaces,
     enclosing: Option<usize>,
+}
+
+/// The places the iterations of each of `loops` may write, by what the
+/// function's instructions record: the loops nested in one are part of it,
+/// and what computes its bounds is not. A call that updates an indexed family
+/// records all its row writes, more than the family's cells; a loop that
+/// names the storage in between at all has no permission [PAR-2], so no
+/// borrow is asked about there.
+fn written_places(function: &IrFunction, loops: &[IrRegionId]) -> Vec<CheckedPlaces> {
+    let regions = &function.analysis.regions;
+    let within = |mut region: IrRegionId, ancestor: IrRegionId| loop {
+        if region == ancestor {
+            return true;
+        }
+        match regions[region.index()].parent {
+            Some(parent) => region = parent,
+            None => return false,
+        }
+    };
+    let mut written = vec![Vec::new(); loops.len()];
+    for (block, number) in function.blocks.iter().zip(0_u32..) {
+        // A loop's own blocks start past the one its bounds are computed in,
+        // and its exit block may go on with the statements after it.
+        let around = loops
+            .iter()
+            .zip(&mut written)
+            .filter(|(region, _)| regions[region.index()].blocks.contains(&number));
+        for (region, written) in around {
+            for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
+                if let IrInstruction::Analysis(instruction) = instruction
+                    && within(origin.statement, *region)
+                {
+                    written.extend(instruction.written_places().cloned());
+                }
+            }
+        }
+    }
+    written.into_iter().map(CheckedPlaces::join).collect()
 }
 
 /// The bindings in scope at the statement `target` within `statements` that
@@ -157,6 +201,26 @@ fn scope_at(
         }
     }
     false
+}
+
+/// The bindings in scope at the loop `path` of `checked` that hold a value
+/// there.
+fn scope_of(checked: &CheckedFunction, path: &NodePath) -> Result<Vec<BindingId>, RewriteFailure> {
+    let awaits = checked
+        .waiting
+        .context_awaits
+        .iter()
+        .map(|planned| (&planned.statement, planned.before))
+        .collect::<HashMap<_, _>>();
+    let mut scope = checked
+        .parameters
+        .iter()
+        .map(|parameter| parameter.binding)
+        .collect::<Vec<_>>();
+    if !scope_at(checked.body.as_deref().unwrap_or_default(), path, &awaits, &mut scope) {
+        return Err(RewriteFailure::malformed());
+    }
+    Ok(scope)
 }
 
 /// The root that stands for `binding` at a capture: the path a reference
@@ -298,8 +362,9 @@ fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
 /// of the frame.
 pub(super) fn candidates<'p>(
     function: &IrFunction,
+    checked: &CheckedFunction,
     overlap: OverlapLowering,
-    permissions: Option<&'p FunctionPermissions>,
+    permissions: Option<&'p FunctionOverlap>,
     slots: &HashSet<BindingId>,
 ) -> Result<(Vec<Candidate<'p>>, Vec<Decline>), RewriteFailure> {
     let mut candidates = Vec::new();
@@ -323,18 +388,25 @@ pub(super) fn candidates<'p>(
         let Some(permission) = permissions
             .loops
             .iter()
-            .find(|judged: &&LoopPermission| judged.statement == *path)
+            .find(|judged: &&LoopOverlap| judged.statement == *path)
         else {
             continue;
         };
-        let Some(actualization) = permission.actualization else {
-            continue;
+        let (actualization, indexed) = match &permission.split {
+            Split::Nothing => continue,
+            Split::Undescribed => {
+                declined.push((path.clone(), undescribed_split_decline_detail()));
+                continue;
+            }
+            Split::Described {
+                actualization,
+                indexed,
+            } => (*actualization, indexed.as_slice()),
         };
         // A loop whose indexed family's root path steps below an enum
         // payload, and a reduction whose accumulator is kept in a slot, are
         // declined a split and lowered in place.
-        if permission
-            .indexed
+        if indexed
             .iter()
             .any(|family| family.root.path.iter().any(|step| matches!(step, CheckedPlaceStep::Payload { .. })))
         {
@@ -349,11 +421,28 @@ pub(super) fn candidates<'p>(
         }
         candidates.push(Candidate {
             region: IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?,
-            permission,
             actualization,
+            indexed,
+            entered: &permission.entered,
+            written: CheckedPlaces::default(),
             enclosing: None,
         });
     }
+    let loops = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
+    for (candidate, written) in candidates.iter_mut().zip(written_places(function, &loops)) {
+        candidate.written = written;
+    }
+    let mut kept = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        let path = node_of(function, candidate.region)?;
+        if enters_a_shared_map(function, checked, &path, &candidate)? {
+            declined.push((path, entered_map_decline_detail()));
+        } else {
+            kept.push(candidate);
+        }
+    }
+    let mut candidates = kept;
+    declined.sort_by(|(left, _), (right, _)| left.components.cmp(&right.components));
     // A candidate inside another is outlined from its chunk: the nearest
     // enclosing candidate's.
     for index in 0..candidates.len() {
@@ -367,6 +456,40 @@ pub(super) fn candidates<'p>(
         }
     }
     Ok((candidates, declined))
+}
+
+/// The statement of `region`.
+fn node_of(function: &IrFunction, region: IrRegionId) -> Result<NodePath, RewriteFailure> {
+    let node = function.analysis.regions[region.index()].node.ok_or(RewriteFailure::malformed())?;
+    function.analysis.nodes.get(node.index()).cloned().ok_or(RewriteFailure::malformed())
+}
+
+/// Whether a chunk of `candidate`, the loop at `path`, would select entries to
+/// write in a map its other iterations use: it forms one of the references
+/// `entered` holds, and [`narrow_borrows`] leaves it written through.
+fn enters_a_shared_map(
+    function: &IrFunction,
+    checked: &CheckedFunction,
+    path: &NodePath,
+    candidate: &Candidate<'_>,
+) -> Result<bool, RewriteFailure> {
+    if candidate.entered.is_empty() {
+        return Ok(false);
+    }
+    let scope = scope_of(checked, path)?;
+    let instructions = function.blocks.iter().flat_map(|block| block.instructions.iter().zip(&block.origins));
+    Ok(instructions.into_iter().any(|(instruction, origin)| {
+        matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
+            writable: Some(true),
+            write_places,
+            ..
+        }) if stays_writable(write_places, &scope, &candidate.written))
+            && function
+                .analysis
+                .nodes
+                .get(origin.node.index())
+                .is_some_and(|node| candidate.entered.contains(node))
+    }))
 }
 
 /// Outlines each of `candidates` ([`candidates`]) into a chunk in `layout`,
@@ -418,10 +541,10 @@ fn outline_tree(
     inherited: &[OutlinedFamily],
     removed: &mut HashSet<IrBlockId>,
 ) -> Result<Outlined, RewriteFailure> {
-    let candidate = outlining.candidates[index];
+    let candidate = &outlining.candidates[index];
     // Each indexed family's run, by a place the function and the chunk
     // share.
-    let indexed = outline_families(function, outlining.checked, candidate.permission, inherited)?;
+    let indexed = outline_families(function, outlining.checked, candidate.indexed, inherited)?;
     let mut nested = Vec::new();
     for inner in (0..outlining.candidates.len()).filter(|inner| outlining.candidates[*inner].enclosing == Some(index)) {
         let number = u32::try_from(nested.len()).map_err(|_| RewriteFailure::malformed())?;
@@ -462,15 +585,15 @@ struct Listed {
 fn outline_families(
     function: &mut IrFunction,
     checked: &CheckedFunction,
-    permission: &LoopPermission,
+    indexed: &[IndexedReduction],
     inherited: &[OutlinedFamily],
 ) -> Result<Vec<OutlinedFamily>, RewriteFailure> {
-    if permission.indexed.is_empty() && inherited.is_empty() {
+    if indexed.is_empty() && inherited.is_empty() {
         return Ok(Vec::new());
     }
     let places = CheckedPlaceMap::for_function(checked);
-    let mut listed = Vec::with_capacity(permission.indexed.len() + inherited.len());
-    for family in &permission.indexed {
+    let mut listed = Vec::with_capacity(indexed.len() + inherited.len());
+    for family in indexed {
         listed.push(Listed {
             family: family.clone(),
             resolved: resolved_place(family.root.root, &family.root.path, &places)?,
@@ -585,28 +708,30 @@ fn outline_families(
     Ok(indexed)
 }
 
+/// Whether a chunk of the loop with `scope` in scope, which writes `written`,
+/// writes through a borrow of `places` ([`narrow_borrows`]).
+fn stays_writable(places: &CheckedPlaces, scope: &[BindingId], written: &CheckedPlaces) -> bool {
+    places.each_overlaps(written, &|root| matches!(root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding)))
+}
+
 /// [PAR-2] a chunk writes through a borrow of a place in scope at its loop,
-/// `scope`, only where the loop `permission` splits writes it; the chunks of
-/// the loops in it included, which lie inside the chunk.
-fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[BindingId], permission: &LoopPermission) {
-    let in_scope = |root| matches!(root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding));
+/// `scope`, only where every such place the borrow may name overlaps one the
+/// loop writes, `written` [OWN-7]; the chunks of the loops in it included,
+/// which lie inside the chunk.
+fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[BindingId], written: &CheckedPlaces) {
     for instruction in outlined.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
             writable: writable @ Some(true),
             write_places,
             ..
         }) = instruction
-            && write_places.roots().iter().any(|root| in_scope(*root))
-            && write_places
-                .list(CheckedPlaceListing::HandOver)
-                .iter()
-                .any(|place| in_scope(place.root) && !permission.writes_overlap(place))
+            && !stays_writable(write_places, scope, written)
         {
             *writable = Some(false);
         }
     }
     for inner in nested {
-        narrow_borrows(&mut inner.function, &mut inner.layout.chunks, scope, permission);
+        narrow_borrows(&mut inner.function, &mut inner.layout.chunks, scope, written);
     }
 }
 
@@ -620,12 +745,12 @@ fn outline_one(
     regions: &Regions,
     statements: &HashMap<&NodePath, &CheckedStatement>,
     layout: &mut Layout,
-    Candidate {
+    &Candidate {
         region,
-        permission,
         actualization,
+        ref written,
         ..
-    }: Candidate<'_>,
+    }: &Candidate<'_>,
     chunk: u32,
     (mut nested, indexed): (Vec<Outlined>, Vec<OutlinedFamily>),
     removed: &mut HashSet<IrBlockId>,
@@ -678,20 +803,7 @@ fn outline_one(
 
     // The captures: every binding in scope at the loop that holds a value
     // there, by binding id, but the accumulator, which the seed stands for.
-    let awaits = checked
-        .waiting
-        .context_awaits
-        .iter()
-        .map(|planned| (&planned.statement, planned.before))
-        .collect::<HashMap<_, _>>();
-    let mut scope = checked
-        .parameters
-        .iter()
-        .map(|parameter| parameter.binding)
-        .collect::<Vec<_>>();
-    if !scope_at(checked.body.as_deref().unwrap_or_default(), &path, &awaits, &mut scope) {
-        return Err(RewriteFailure::malformed());
-    }
+    let mut scope = scope_of(checked, &path)?;
     let accumulator = match actualization {
         LoopActualization::IndependentMap => None,
         LoopActualization::Reduction { accumulator, .. } => Some(accumulator),
@@ -775,6 +887,7 @@ fn outline_one(
         displaces_live_value: false,
         releases_displaced_storage: false,
         atomic_read_out: false,
+        written_places: CheckedPlaces::default(),
     }));
     let arguments = header_roles
         .iter()
@@ -867,7 +980,7 @@ fn outline_one(
         }
     }
     outlined.blocks = blocks;
-    narrow_borrows(&mut outlined, &mut nested, &scope, permission);
+    narrow_borrows(&mut outlined, &mut nested, &scope, written);
     for region in &mut outlined.analysis.regions {
         region.entry = renumber(region.entry).unwrap_or(IrBlockId(0));
     }

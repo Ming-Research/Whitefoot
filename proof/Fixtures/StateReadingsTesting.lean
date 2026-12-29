@@ -55,7 +55,7 @@ theorem postulated_not_reading (bound : List (String × Owned)) :
     (exitStatusValue 0)
     [{ name := "code", root := .constant "code", held := .owned (.int 8 false 0), ty := MT.owned (.int 8 false) }]
     { name := "result", root := .constant "result", held := .owned (exitStatusValue 0), ty := MT.owned exitStatusTy }
-    {} () rfl rfl rfl
+    {} [] rfl rfl rfl
     (fun e he => by
       cases List.mem_singleton.mp he
       show typedHeld firstCaseStateSetting (.owned (.int 8 false 0)) (MT.owned (.int 8 false)) = true

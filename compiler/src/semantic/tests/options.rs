@@ -57,7 +57,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// The payload is a `Box` cell rather than the retired store-backed
 /// `Vector<'s, u8>`. There is one heap [STOR-8], so a cell carries no store
 /// brand, no provider parameter and no `allocates` row; its release is the
-/// compiler-derived free at owner scope exit [STOR-1, STOR-3]. The subject is
+/// compiler-derived free at owner scope exit [TYPE-12, STOR-3]. The subject is
 /// unchanged: one `Option` instance carrying a payload whose release is
 /// variant-dependent, and one drop on the return edge.
 #[test]

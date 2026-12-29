@@ -645,7 +645,7 @@ def run (lo hi : String) : St :=
   let st := entry.applyAll (reads "old" ++ [.form "ra" "a" [] (T.ref (T.arr u64)) none])
   let a0 := (st.rootVer "a").getD ""
   let row : RowRegion := { path := [], selection := .interval lo hi }
-  ((st.addNode "a1" (.ver (.region a0 a0 ⟨"a", "ra", none⟩ row)) (T.arr u64)).setRoot "a" "a1").applyAll (reads "new")
+  ((st.addNode "a1" (.ver (.region a0 a0 ⟨"a", "ra", none, []⟩ row)) (T.arr u64)).setRoot "a" "a1").applyAll (reads "new")
 
 #guard kept (run "at 2" "at 4") == [0, 1, 4, 5]
 #guard kept (run "at 2" "at 2") == [0, 1, 2, 3, 4, 5]
@@ -727,6 +727,13 @@ def wrong : St := joined.addFact "tight" [] (.rel (.cmp .le (n "J x value") (lit
 #guard formsOver [("a", "b")] [("a", "A1"), ("a", "A2"), ("b", "B1"), ("b", "B2")] ==
   [("A1", "B1"), ("A1", "b"), ("A2", "B1"), ("A2", "b"), ("A1", "B1"), ("a", "B1"), ("A1", "B2"), ("a", "B2")]
 #guard formsOver [("a", "b")] [("a", "A1"), ("c", "C1")] == [("A1", "b"), ("A1", "b")]
+/- What a measure's cell states of it gives an arm form and no state form. -/
+#guard !(stateForms stSetting (atFork.addFact "m" [] (.rel (.cmp .le (n "vy") (n "vx"))) .row)
+  [{ x0 := some "vy", v := "Y", ends := [] }] []).all fun f => f.F.terms.length != 2
+#guard (stateForms stSetting (atFork.addFact "m" [] (.rel (.cmp .le (n "vy") (n "vx"))) .measure)
+  [{ x0 := some "vy", v := "Y", ends := [] }] []).all fun f => f.F.terms.length != 2
+#guard (armForms stSetting atFork
+  [(0, atFork.addFact "m" [] (.rel (.cmp .le (n "vy") (n "vx"))) .measure)]).any fun f => f.F.terms.length == 2
 #guard (declaredOrder onEdge onEdge.roots).map (·.1) == ["x", "y"] && onEdge.roots.map (·.1) == ["x", "y"]
 #guard (declaredOrder yLast yLast.roots).map (·.1) == ["x", "y"] && yLast.roots.map (·.1) == ["y", "x"]
 #guard covered joined aOn vOn
@@ -1238,7 +1245,7 @@ def binder : List (Act stSetting) :=
 
 def second : St := first.applyAll (.atomic "obj" "obj2" u64 "second" :: binder)
 
-/-- The reading the draft left open: the second statement's state keeps the
+/-- The reading the specification left open: the second statement's state keeps the
 first statement's version. -/
 def stale : St := first.applyAll binder
 

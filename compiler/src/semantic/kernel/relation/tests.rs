@@ -225,7 +225,7 @@ const fn mirrored(written: Written) -> Written {
 }
 
 /// [REL-1] an atom compares an affine integer expression over the
-/// mathematical integers [OP-2], so the canonical atom holds at exactly the
+/// mathematical integers [OP-17], so the canonical atom holds at exactly the
 /// integer points where the written comparison holds; and it is in its one
 /// form: no zero coefficient, coefficients with divisor 1, and an equality or
 /// disequality whose first coefficient is positive. The reference is integer
@@ -327,7 +327,7 @@ fn comparisons_with_one_solution_set_form_one_atom() {
 /// `i128`), swapping the sides with the mirrored comparison, negating both
 /// sides of an equality or disequality, or writing `a < b` as
 /// `a + 1 <= b`, forms the atom the comparison forms. Each rewriting keeps
-/// the integer solution set [OP-2].
+/// the integer solution set [OP-17].
 #[test]
 fn rewritings_that_keep_the_solution_set_keep_the_atom() {
     let huge = Num::from(1_i128 << 100);
@@ -500,12 +500,10 @@ fn narrowing() -> SelectedRow {
     }
 }
 
-/// The environment of a clause of a function whose first parameter is a range
-/// reference over elements of type `element`, its second, `at` or `i`, a
-/// `u64`, its result a `u64` `r`, and whose row writes the first. It answers
-/// by the names the clause and its `define`s write, with no checker behind
-/// it, so it also forms a clause the active checker refuses before it forms
-/// the relation.
+/// The environment of a clause of a function whose first parameter is a range reference over
+/// elements of type `element`, its second, `at` or `i`, a `u64`, its result a `u64` `r`, and whose
+/// row writes the first. It answers by the names the clause and its `define`s write, with no
+/// checker behind it, so it also forms a clause the front end refuses before it forms the relation.
 struct ByName<'unit> {
     tree: SyntaxView<'unit>,
     element: CheckedType,
@@ -519,7 +517,7 @@ impl ByName<'_> {
         let define = defines
             .into_iter()
             .find(|node| self.tree.source_spelling(*node).is_ok_and(|text| text.starts_with(&start)))?;
-        self.tree.first_child_with(define, Production::Expr).ok()?
+        self.tree.first_child_with(define, Production::Relation).ok()?
     }
 }
 
@@ -608,14 +606,6 @@ impl Env for ByName<'_> {
         false
     }
 
-    fn admits_bare_truth(&self) -> bool {
-        false
-    }
-
-    fn limits_nodes(&self) -> bool {
-        true
-    }
-
     fn variant(&self, _: CheckedType, _: NodeId) -> Result<u32, Unanswered> {
         Err(Unanswered::Malformed)
     }
@@ -653,7 +643,7 @@ fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
             };
             let node = env
                 .tree
-                .descendants_with(env.tree.root(), Production::ClauseExpr)
+                .descendants_with(env.tree.root(), Production::Relation)
                 .expect("the clauses")
                 .into_iter()
                 .find(|node| env.tree.source_spelling(*node).is_ok_and(|text| text.contains(written)))
@@ -687,9 +677,7 @@ fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
 
 /// [REL-2, STATE-3] a float's conversion within its type is a row wherever it
 /// is written, so a subscript below its operand is the sum the program
-/// computes, a row too, and not the relation's exact integer. The active
-/// checker refuses the `define` of such a conversion, so no source program
-/// forms this relation yet.
+/// computes, a row too, and not the relation's exact integer.
 #[test]
 fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
     let clause = "cvt.defined::<f64, u8>(same)";
@@ -703,7 +691,7 @@ fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
         };
         let node = env
             .tree
-            .descendants_with(env.tree.root(), Production::ClauseExpr)
+            .descendants_with(env.tree.root(), Production::Relation)
             .expect("the clauses")
             .into_iter()
             .find(|node| env.tree.source_spelling(*node).is_ok_and(|text| text == clause))
@@ -736,4 +724,38 @@ fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
         positive: true,
     }));
     assert_eq!(formed, Formed::Plain(expected));
+}
+
+/// [REL-1] how many parts a type has is counted once for each type, so each
+/// more level of a struct of two structs of the level below asks for one more
+/// type, though it has twice the parts.
+#[test]
+fn a_level_of_nested_structs_adds_one_type_to_count() {
+    let word = CheckedType::Integer(crate::semantic::model::IntegerType::U64);
+    let level = |level: u32| CheckedType::Nominal(crate::semantic::model::NominalId(level));
+    let asked = |top: u32| {
+        let count = std::cell::Cell::new(0_u32);
+        let types = |ty| {
+            count.set(count.get() + 1);
+            match ty {
+                CheckedType::Nominal(id) if id.0 == 0 => Parts::Struct(vec![(0, word), (1, word)]),
+                CheckedType::Nominal(id) => Parts::Struct(vec![(0, level(id.0 - 1)), (1, level(id.0 - 1))]),
+                _ => Parts::Integer,
+            }
+        };
+        let side = |root| Read {
+            root: Root::Parameter(root),
+            steps: Vec::new(),
+            version: Version::Entry,
+            domain: DomainSide::ProvedBefore,
+        };
+        let parts = equality_parts(&side(0), &side(1), level(top), &types).expect("an equality type");
+        (parts.len(), parts.iter().any(|part| part.relation.names_unlisted()), count.get())
+    };
+    // 2^12 parts are listed, 2^13 are not.
+    assert_eq!((asked(11).0, asked(11).1), (4096, false));
+    let (deep, deeper) = (asked(12), asked(13));
+    assert_eq!((deep.0, deep.1, deeper.0, deeper.1), (1, true, 1, true));
+    assert_eq!(deeper.2 - deep.2, 1, "{deep:?}, {deeper:?}");
+    assert_eq!(asked(60).2 - deeper.2, 47);
 }
