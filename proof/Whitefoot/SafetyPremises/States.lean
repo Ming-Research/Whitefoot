@@ -7,20 +7,6 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 
 /-! ## Chapters 8, 10 and 11 -/
 
-/-- An execution up to the machine took a group's permission, whose members
-are strands of their own. A machine keeps every member its execution began, so
-this and `NoneTaken` speak of the whole execution so far. -/
-def MembersOverlapped {P : Type} (m : Machine P) : Prop := ∃ x ∈ m.members, x.2.taken = true
-
-/-- Each machine is of one of the two kinds. -/
-theorem memberKinds {P : Type} (m : Machine P) : NoneTaken m ∨ MembersOverlapped m := by
-  by_cases taken : ∃ x ∈ m.members, x.2.taken = true
-  · exact .inr taken
-  · refine .inl fun x hx => ?_
-    cases h : x.2.taken with
-    | false => rfl
-    | true => exact absurd ⟨x, hx, h⟩ taken
-
 /-- The running frame of strand `s`, where it has one, stands in a function of
 the source. -/
 def RunsSource (m : Machine SourcePt) (s : StrandId) : Prop :=
@@ -117,7 +103,8 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   derivation asks of an arrival is among them: that each reference the clauses
   of a loop's header or of an invariant statement read through points where the
   state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
-  exit's clauses read through (`ExitSources`, see the body return account); that each write leaves a
+  exit's clauses read through (`ExitSources`, proved from saved entry versions
+  in `DescribeProof/CalleeEnds/ExitSources.lean`, #2189). Each write leaves a
   value (`WriteGives`), as the accounts of row evaluation, body returns and
   in-place calls in `research/investigations/spec-redesign/LEAN-L8/` explain;
   and that each value whose measure a relation of the state reads has
