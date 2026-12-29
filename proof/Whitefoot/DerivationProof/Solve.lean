@@ -1973,19 +1973,22 @@ theorem mem_readPairs : ∀ {reads : List Read} {pr : Read × Read}, pr ∈ read
     · obtain ⟨h1, h2, h3⟩ := mem_readPairs h
       exact ⟨List.mem_cons_of_mem _ h1, List.mem_cons_of_mem _ h2, h3⟩
 
-theorem readPairs_append : ∀ (l m : List Read) (pr : Read × Read), pr ∈ readPairs l →
-    pr ∈ readPairs (l ++ m)
-  | [], _, _, h => by simp [readPairs] at h
-  | r :: rest, m, pr, h => by
-    rw [readPairs, List.mem_append] at h
-    rw [List.cons_append, readPairs, List.mem_append]
+theorem readPairs_sublist {l m : List Read} (sub : l.Sublist m) :
+    ∀ pr ∈ readPairs l, pr ∈ readPairs m := by
+  induction sub with
+  | slnil => exact fun _ h => h
+  | cons _ _ ih =>
+    intro pr h
+    rw [readPairs]
+    exact List.mem_append_right _ (ih pr h)
+  | cons₂ _ sub ih =>
+    intro pr h
+    rw [readPairs, List.mem_append] at h ⊢
     rcases h with h | h
-    · left
-      obtain ⟨s, hs, rfl⟩ := List.mem_map.mp h
+    · obtain ⟨s, hs, rfl⟩ := List.mem_map.mp h
       rw [List.mem_filter] at hs
-      exact List.mem_map.mpr ⟨s, List.mem_filter.mpr ⟨List.mem_append.mpr (Or.inl hs.1), hs.2⟩, rfl⟩
-    · right
-      exact readPairs_append rest m pr h
+      exact Or.inl (List.mem_map.mpr ⟨s, List.mem_filter.mpr ⟨sub.subset hs.1, hs.2⟩, rfl⟩)
+    · exact Or.inr (ih pr h)
 
 theorem underRead_some {v : Nat} {p : List Step} {r : Read} {q : List Step} {d : List Affine}
     (h : underRead v p r = some (q, d)) :
@@ -2049,14 +2052,15 @@ theorem sameLinks_mono {ls ls' : List Lit} {reads reads' : List Read}
     exact ⟨hne, hsh⟩
   exact ite_eq_left hc
 
-theorem links_mono {ls ls' : List Lit} {reads rs : List Read} (hsub : ∀ l ∈ ls, l ∈ ls')
-    {k : Link} (h : k ∈ links ls reads) : k ∈ links ls' (reads ++ rs) := by
+theorem links_mono {ls ls' : List Lit} {reads rs : List Read} (hr : reads.Sublist rs)
+    (hsub : ∀ l ∈ ls, l ∈ ls')
+    {k : Link} (h : k ∈ links ls reads) : k ∈ links ls' rs := by
   unfold links at h ⊢
   rcases List.mem_append.mp h with h | h
   · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp h
-    exact List.mem_append.mpr (Or.inl (List.mem_map.mpr ⟨pr, readPairs_append reads rs pr hpr, rfl⟩))
+    exact List.mem_append.mpr (Or.inl (List.mem_map.mpr ⟨pr, readPairs_sublist hr pr hpr, rfl⟩))
   · exact List.mem_append.mpr (Or.inr (sameLinks_mono hsub
-      (fun x hx => List.mem_append.mpr (Or.inl hx)) h))
+      (fun _ hx => hr.subset hx) h))
 
 theorem links_in {ls : List Lit} {reads : List Read} {k : Link} (h : k ∈ links ls reads) :
     LinkIn (litAtoms ls ++ readAtoms reads) k := by
@@ -2204,26 +2208,26 @@ theorem solve_some : ∀ (ch : TheoryChoice) (reads : List Read) (ls : List Lit)
 /-- The larger problem's solution gives only valuations the smaller
 problem's solution gives, and the smaller problem has one, where every literal
 of the smaller is one of the larger's, in any order. -/
-theorem solve_mono_sub (ch ch' : TheoryChoice) (reads rs : List Read) (ls ls' : List Lit)
-    (hsub : ∀ l ∈ ls, l ∈ ls') (sol' : Sol) (h' : solve ch' (reads ++ rs) ls' = some sol') :
+theorem solve_mono_sub (ch ch' : TheoryChoice) {reads rs : List Read} (hr : reads.Sublist rs) (ls ls' : List Lit)
+    (hsub : ∀ l ∈ ls, l ∈ ls') (sol' : Sol) (h' : solve ch' rs ls' = some sol') :
     ∃ sol, solve ch reads ls = some sol ∧
-      ∀ v, sol'.gives (litAtoms ls' ++ readAtoms (reads ++ rs)) v →
+      ∀ v, sol'.gives (litAtoms ls' ++ readAtoms rs) v →
         sol.gives (litAtoms ls ++ readAtoms reads) v := by
   rw [solve_eq] at h' ⊢
-  obtain ⟨_, hz', hl', _⟩ := run_some (litAtoms ls' ++ readAtoms (reads ++ rs)) ch' _ _ _
+  obtain ⟨_, hz', hl', _⟩ := run_some (litAtoms ls' ++ readAtoms rs) ch' _ _ _
     sol' h' (init_inv _) (fun e he => eq_atoms_in (mem_eqsOf.mp he)) (fun l hl => links_in hl)
   obtain ⟨res, hres, hS⟩ := run_complete (litAtoms ls ++ readAtoms reads) ch _ (eqsOf ls)
-    (links ls reads) (fun v => sol'.gives (litAtoms ls' ++ readAtoms (reads ++ rs)) v)
+    (links ls reads) (fun v => sol'.gives (litAtoms ls' ++ readAtoms rs) v)
     ⟨vals sol' (fun _ => 0), ⟨fun _ => 0, fun a _ => (apply_var_eval sol' a _).symm⟩⟩
     (init_inv _) (fun e he => eq_atoms_in (mem_eqsOf.mp he)) (fun l hl => links_in hl)
     (fun v hv e he => by
       obtain ⟨t, ht⟩ := hv
       have hmem : Lit.eq e ∈ ls' := hsub _ (mem_eqsOf.mp he)
-      have he' : AtomsIn (litAtoms ls' ++ readAtoms (reads ++ rs)) e := eq_atoms_in hmem
+      have he' : AtomsIn (litAtoms ls' ++ readAtoms rs) e := eq_atoms_in hmem
       rw [eval_on he' (fun a ha => (ht a ha).trans (apply_var_eval sol' a t)), ← apply_eval,
         hz' e (mem_eqsOf.mpr hmem), eval_zero])
     (fun l hl hd v hv => by
-      have hl2 : l ∈ links ls' (reads ++ rs) := links_mono hsub hl
+      have hl2 : l ∈ links ls' rs := links_mono hr hsub hl
       have hin := links_in hl2
       have hdz : ∀ d ∈ l.diffs, sol'.apply d = 0 := fun d hdd => by
         apply (Affine.eval_eq_zero_iff (Sol.apply_normal sol' d)).mp
@@ -2246,7 +2250,7 @@ theorem solve_mono (ch ch' : TheoryChoice) (reads rs : List Read) (ls ms : List 
     ∃ sol, solve ch reads ls = some sol ∧
       ∀ v, sol'.gives (litAtoms (ls ++ ms) ++ readAtoms (reads ++ rs)) v →
         sol.gives (litAtoms ls ++ readAtoms reads) v :=
-  solve_mono_sub ch ch' reads rs ls (ls ++ ms) (fun _ hl => List.mem_append_left _ hl) sol' h'
+  solve_mono_sub ch ch' (List.sublist_append_left reads rs) ls (ls ++ ms) (fun _ hl => List.mem_append_left _ hl) sol' h'
 
 end Kernel.Der.SolveProof
 

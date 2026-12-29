@@ -12,9 +12,9 @@ theorem Der.St.PartOf.holds {q st : St} (h : q.PartOf st) {I : Interp}
   obtain ⟨hr, hl, hi, hd, hc⟩ := hs
   refine ⟨fun r m => hr r (h.reads.subset m), ?_, ?_, ?_, fun c m => hc c (h.choices m)⟩
   · intro l m
-    exact hl l (List.mem_append.mpr ((List.mem_append.mp m).imp h.lits h.bounds))
+    exact hl l (List.mem_append.mpr ((List.mem_append.mp m).imp (fun a => h.lits a) (fun a => h.bounds a)))
   · intro i m
-    exact hi i (List.mem_append.mpr ((List.mem_append.mp m).imp h.facts h.insts))
+    exact hi i (List.mem_append.mpr ((List.mem_append.mp m).imp (fun a => h.facts a) (fun a => h.insts a)))
   · intro d m
     obtain ⟨d', m', he⟩ := h.defs d m
     rw [← he]
