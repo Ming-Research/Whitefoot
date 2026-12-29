@@ -1,0 +1,78 @@
+import Whitefoot.DescribeProof.ReferentVersions.SourceRows
+import Whitefoot.StateProof.RowTrail
+import Whitefoot.ViewsProof.Grounds
+
+/-!
+# The row above an observation beside another parameter's write
+
+The current scope of the proof includes RowAloneSeparates. It supplies
+a covering row even for a contract path compared with another parameter's
+write. No element need have been selected in the old store.
+-/
+
+namespace Kernel.DescribeProof.Returns
+
+open ViewsProof StateProof.UnderRow ReferentVersions
+
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {tc : TypeCells T}
+  {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+
+/-- The observed side may be covered by a read in either order of the comparison.
+The cut ends before any subscript. -/
+theorem compared_cut (rows : rowsAgree bodies prog states vm = true) (alone : RowAloneSeparates prog states)
+    {fn j : Nat} {b : Body T} {node : Node T} (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node)
+    {f : Fn T K} (hf : prog.fn? (vm.name fn) = some f)
+    {x : String} {ps ts : List (StepR T)} {c c' : CodePath} {flag : Bool}
+    {σ : StateSetting} {d : FormalReads} {idx : String → Option Int} {val : Valuation} {ty : σ.Ty} {t : T}
+    {obs : ObservationPath} {store : Store} {p : Place} {h : Held}
+    (ne : x ≠ d.parameter) (hc : (true, c) ∈ comparedCovers f.boundary)
+    (hc' : (flag, c') ∈ comparedCovers f.boundary)
+    (hr : (states (vm.name fn) (vm.node fn j)).resolve c = some (.path ⟨.refParam x, ps⟩))
+    (hr' : (states (vm.name fn) (vm.node fn j)).resolve c' = some (.path ⟨.refParam d.parameter, ts⟩))
+    (nd : .deref ∉ ps) (nd' : .deref ∉ ts)
+    (goes : RegionReads.Goes σ tc d idx val ty t obs ts) (held : captureTyped σ ty d.mode store p h = true) :
+    ∃ e ∈ b.row, e.path.param = d.parameter ∧ CutSelects σ ty h obs e.path := by
+  obtain ⟨listed, name⟩ := fn_name hf
+  have says := rowApart_of ne hc hc' hr hr' nd nd'
+  have row := alone f listed (vm.node fn j) ⟨.refParam x, ps⟩ ⟨.refParam d.parameter, ts⟩
+    (by rw [name]; exact says)
+  rw [name] at row
+  have over : ∀ {write : Bool}, (f.boundary.rowCovers.any fun (w, c) =>
+      (!write || w) && (states (vm.name fn) (vm.node fn j)).covers c ⟨.refParam d.parameter, ts⟩) = true →
+      ∃ e ∈ b.row, e.path.param = d.parameter ∧ CutSelects σ ty h obs e.path := by
+    intro write under
+    obtain ⟨e, he, _, covers⟩ := row_covers (self := f.boundary) (write := write) under
+    obtain ⟨root, y, hy, param, _, steps⟩ := entry_over rows hb hn hf he covers
+    have eq : d.parameter = e.root := SRoot.refParam.inj root
+    exact ⟨y, hy, param.trans eq.symm, cut_of_prefix goes held steps⟩
+  unfold coversApart at row
+  dsimp only at row
+  obtain ⟨_, pair⟩ := Bool.and_eq_true_iff.mp row
+  obtain ⟨_, either⟩ := Bool.and_eq_true_iff.mp pair
+  rcases Bool.or_eq_true_iff.mp either with both | both
+  · exact over (write := false) (Bool.and_eq_true_iff.mp both).2
+  · exact over (write := true) (Bool.and_eq_true_iff.mp both).2
+
+/-- Any write in the other parameter's declaration suffices. In particular
+the current call need not write that parameter or reveal where its write went. -/
+theorem observation_cut (rows : rowsAgree bodies prog states vm = true) (alone : RowAloneSeparates prog states)
+    {fn j : Nat} {b : Body T} {node : Node T} (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node)
+    {f : Fn T K} (hf : prog.fn? (vm.name fn) = some f)
+    {σ : StateSetting} {rt : Root → Option T} {val : Valuation} {s : Store} {act : ActId}
+    {S : State σ} {a : ArrivalAt σ} {d d' : FormalReads} {ty ty' : σ.Ty} {t u t' u' : T}
+    {h h' : Held} {x x' : Sel} {obs : ObservationPath} {p : Place} {row : RowRegion}
+    (F : FormalAt σ tc rt val f.boundary (states (vm.name fn) (vm.node fn j)) s act S a d ty t u h x)
+    (G : FormalAt σ tc rt val f.boundary (states (vm.name fn) (vm.node fn j)) s act S a d' ty' t' u' h' x')
+    (ne : d'.parameter ≠ d.parameter) (write : row ∈ d'.writes)
+    (read : obs ∈ d.regions σ (frozenIndex S a.entry (a.inputs d) d) false)
+    (held : captureTyped σ ty d.mode a.entry p h = true) :
+    (d.mode.isSome = true ∧ ∃ m rest, obs = .measure m :: rest) ∨
+      ∃ e ∈ b.row, e.path.param = d.parameter ∧ CutSelects σ ty h obs e.path := by
+  rcases F.listed.read _ val F.read obs read with length | ⟨w, c, ts, hc, res, goes⟩
+  · exact .inl length
+  obtain ⟨c', ps, hc', res', goes'⟩ := G.listed.written _ val G.read row write
+  have nd : .deref ∉ ps := fun hm => Bool.false_ne_true ((goes_from goes' G.sel G.mode G.elem G.keyed).2.plain _ hm)
+  have nd' : .deref ∉ ts := fun hm => Bool.false_ne_true ((goes_from goes F.sel F.mode F.elem F.keyed).2.plain _ hm)
+  exact .inr (compared_cut rows alone hb hn hf ne hc' hc res' res nd nd' goes held)
+
+end Kernel.DescribeProof.Returns

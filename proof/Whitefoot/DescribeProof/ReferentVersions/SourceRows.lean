@@ -52,6 +52,33 @@ private theorem run_static (seen : RunSeen σ tc (Shaped tc) idx val ty obs
     cases step <;> simp only [List.map_cons, RowStep.toStepR] at seen <;>
       cases seen <;> exact ⟨_, _, rfl⟩
 
+/-- A covering row can end above a contract's first subscript. Its static
+steps are enough even when that subscript currently selects no element. -/
+theorem cut_of_prefix {d : FormalReads} {t : T} {ts : List (StepR T)} {store : Store} {p : Place}
+    (goes : Goes σ tc d idx val ty t obs ts) (held : captureTyped σ ty d.mode store p h = true)
+    (pre : (path.place (Ty := T)).steps <+: ts) : CutSelects σ ty h obs path := by
+  have stepsEq : path.steps.map (RowStep.toStepR (Ty := T)) = ts.take (path.place (Ty := T)).steps.length :=
+    List.prefix_iff_eq_take.mp pre
+  unfold Goes at goes
+  cases h with
+  | owned => cases held
+  | ref =>
+    cases mode : d.mode with
+    | some => simp [captureTyped, mode] at held
+    | none =>
+      rw [mode] at goes
+      apply seen_static (tc := tc) (idx := idx) (val := val)
+      rw [stepsEq]
+      exact TypedPath.seen_take goes.1 _
+  | range =>
+    cases mode : d.mode with
+    | none => simp [captureTyped, mode] at held
+    | some =>
+      rw [mode] at goes
+      apply run_static (tc := tc) (idx := idx) (val := val) (ty := ty)
+      rw [stepsEq]
+      exact TypedPath.run_take goes.1 _
+
 private theorem group_cut (pre post : ObservationPath) (x y : SRowSelection)
     (cut : CutAt σ ty (pre ++ .group x :: post) steps) :
     CutAt σ ty (pre ++ .group y :: post) steps := by
@@ -127,25 +154,10 @@ theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {
     exact SRoot.refParam.inj root
   refine ⟨x, hx, eq_of_beq (cats.trans write), param.trans rootEq.symm, ?_⟩
   suffices selected : CutSelects σ ty h (row.region eval) x.path from ⟨selected, selected.reached⟩
-  unfold RegionReads.Goes at goes
-  cases h with
-  | owned => cases held
-  | ref =>
-    cases mode : d.mode with
-    | some => simp [captureTyped, mode] at held
-    | none =>
-      rw [mode] at goes
-      apply seen_static (tc := tc) (idx := fun x => eval (.name x)) (val := val)
-      rw [stepsEq]
-      exact TypedPath.seen_take goes.1 _
-  | range =>
-    cases mode : d.mode with
-    | none => simp [captureTyped, mode] at held
-    | some =>
-      rw [mode] at goes
-      apply run_static (tc := tc) (idx := fun x => eval (.name x)) (val := val) (ty := ty)
-      rw [stepsEq]
-      exact TypedPath.run_take goes.1 _
+  apply cut_of_prefix goes held
+  change x.path.steps.map (RowStep.toStepR (Ty := T)) <+: ts
+  rw [stepsEq]
+  exact List.take_prefix _ _
 
 /-! ## The offsets do not matter
 
