@@ -1,4 +1,5 @@
 import Whitefoot.CallProof.MemberInherited
+import Whitefoot.CallProof.Unopened
 
 /-! # Reading one call layer of a mixed launch [PAR-1, EFF-2] -/
 
@@ -91,6 +92,72 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
   · exact absurd own outside
   · exact False.elim never
 
+/-- The wait flag is read only for calls by this member's first frame.
+The member need not be the only kind of statement at its launch. -/
+def CallWaits (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (ms : Nat → Machine SourcePt) (p : Nat) (y : StrandId) (member : Member Q) : Prop :=
+  ∀ q s z fr child fn i f b site callee, q < p →
+    BeginsAt c env (ms q) s z fr (ms (q + 1)) child → fr.act = (y, 0) →
+    AtNode prog r fr.point fn i f b → (b.node i).callSite? = some site →
+    prog.fn? site.callee = some callee → callee.boundary.waits = true → member.mayWait = true
+
+/-- The launching function may itself wait. Only the function the member
+calls, and those below it, inherit the exclusion. -/
+theorem MemberInputs.child_calm (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next y k) (free : ¬ Race (ms j).trace)
+    (calls : CallNodes prog c env r ms p y)
+    (waits : CallWaits prog c env r ms p y ((view.views g.point).member k.index))
+    {q child z fr} (lt : q < p) (start : BeginsAt c env (ms q) s z fr (ms (q + 1)) child)
+    (own : fr.act = (y, 0)) : DoesNotWait prog r c env ms p child := by
+  have step := L.begins.begins.step
+  have reach := L.begins.begins.running.1
+  have sites : SitesFaithfulIn c J (viewsAt c view.views (ms (j + 1)))
+      (denotesAt c env (launchDenotes view) (ms (j + 1))) env (ms (j + 1)) :=
+    ⟨I.redirects.fits _ _ _ reach free step, I.redirects.waits _ _ _ reach free step⟩
+  have permitted := LaunchViews.permittedChoice_viewsAt I.redirects.permitted (reach.tail step)
+  obtain ⟨site, occurs, starts, _, _, entries, _⟩ :=
+    L.occurs R.run (n := j + 1) (Nat.lt_succ_self j) L.begins.lt
+  obtain ⟨fits, ok, _⟩ := JoinSiblingsApart.siteFacts sites permitted occurs starts
+  have atView := launch_view (views := view.views) (R.run.before (show j + 1 ≤ p from L.begins.lt))
+    L.site step (Nat.lt_succ_self j)
+  rw [L.origin, L.count, atView] at fits ok
+  rw [entries] at fits
+  have allowed := (view.views g.point).unbarred J fits ok L.index
+  intro t fn f le began found
+  rcases began.how with first | ⟨_, _, st₁, _, gn, i, gf, gb, call, starts₁, at₀, _, node, lt', rfl⟩ |
+      ⟨_, _, st₁, _, i, gf, gb, starts₁, at₀, _, node, lt'⟩
+  · exact absurd first (begun_not_first R.run start lt)
+  · obtain ⟨rfl, rfl, rfl⟩ := begins_once R.run start lt starts₁ (Nat.lt_of_lt_of_le lt' le)
+    cases w : f.boundary.waits with
+    | false => rfl
+    | true =>
+      have may := waits _ _ _ _ _ _ _ _ _ _ _ lt starts₁ own at₀ node found w
+      simp [Member.barred, may] at allowed
+  · obtain ⟨rfl, rfl, rfl⟩ := begins_once R.run start lt starts₁ (Nat.lt_of_lt_of_le lt' le)
+    exact (calls _ _ _ _ _ _ _ _ _ lt starts₁ own at₀ node).elim
+
+/-- The member's own bindings, including stores within a row, are
+accounted for by the ownership reading of the launch (#2118). -/
+def InitialOpening (c : Started SiteCode) (r : Realization T SourcePt)
+    (ms : Nat → Machine SourcePt) (y : StrandId) (t : Nat) (o : ObjId) : Prop :=
+  ∃ u z fr fn i S, u ≤ t ∧ z ∈ (ms u).strands ∧ fr ∈ z.frames ∧ fr.act = (y, 0) ∧
+    r.site fr.point = some (fn, i) ∧ (S = (ms u).store ∨ ∃ n, rowStoreBefore c (ms u) z fr n = some S) ∧
+    OpensState (r.states fn i).openedNames S fr.act o
+
+theorem MemberInputs.opened_initial (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next y k) (free : ¬ Race (ms j).trace)
+    (calls : CallNodes prog c env r ms p y)
+    (waits : CallWaits prog c env r ms p y ((view.views g.point).member k.index))
+    (opens : OpensOnlyWhereWaiting prog r) (le : t ≤ p) {o : ObjId}
+    (opened : OpenedUnder c env r ms p (y, 0) t o) : InitialOpening c r ms y t o := by
+  obtain ⟨u, z, fr, fn, i, S, early, here, frame, under, node, store, state⟩ := opened
+  rcases first_child under with own | ⟨q, s, st', g', child, own, start, lt, below⟩
+  · exact ⟨u, z, fr, fn, i, S, early, here, frame, own, node, store, state⟩
+  · have calm := I.child_calm R L free calls waits lt start own
+    exact (calm.unopened R opens le o ⟨u, z, fr, fn, i, S, early, here, frame, below, node, store, state⟩).elim
+
 /-- Local data for the initial call and its descendants. A launch may
 also have assignment members. No condition here is imposed on them. -/
 structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
@@ -98,6 +165,8 @@ structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (ms : Nat → Machine SourcePt) (p j t n : Nat) (g : Frame SourcePt) (y : StrandId)
     (index : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop where
   calls : CallNodes prog c env r ms p y
+  waits : CallWaits prog c env r ms p y ((view.views g.point).member index)
+  opens : OpensOnlyWhereWaiting prog r
   frames : FrameContributions prog c env r view ms p j g y index t x a
   keeps : ∀ u, u ≤ t → ∀ act, BegunFrom c env ms p (y, 0) act → InUse c env ms u act →
     ActivationKeepsArguments c env prog r ms u act
@@ -127,7 +196,7 @@ def CallLocal (prog : Prog T K) (c : Started SiteCode) (env : Env)
       j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index true →
       FreshIn ms j t n y a → OuterReads c env view ms p t y a → ¬ OwnRoot y a.place.root →
       InheritedApart (ms t) st s a.place ∧
-      (∀ o, a.place.root = .state o → ¬ OpenedUnder c env r ms p (y, 0) t o) ∧
+      (∀ o, a.place.root = .state o → ¬ InitialOpening c r ms y t o) ∧
       CallFrameFacts prog c env r view ms p j t n g y k.index s x a
 
 /-- A mutable holder read can be reconstructed without tracing any
@@ -157,7 +226,7 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
   · obtain ⟨z, q, cl, dest, look, plain, eq, _, hit, _, inherited⟩ :=
       end_.copy_source R.run L jt lt ys made own copy
     exact (apart z look q plain eq (cl, dest) inherited hit).elim
-  · exact absurd opened (closed o root)
+  · exact closed o root (I.opened_initial R L free frame.calls frame.waits frame.opens (Nat.le_of_lt lt) opened)
   · rw [root] at mutable
     cases mutable
 

@@ -172,7 +172,8 @@ def repeated : Program :=
       times 2 ["    set s = s +wrap i;", "    set s = s +wrap 1_u64;"] ++
       ["  return s;", "}"])
     watch := [("s", [0], u64V 3)]
-    among := [([1], 1, .loop)] }
+    -- Taking the inner run would allocate two different copies.
+    sites := some [{ fn := "main", first := [1], form := .loop }] }
 
 def bothStatements (c : SiteCode) (steps : List Turn) (z : StrandId) : Bool :=
   let writes := steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
