@@ -126,21 +126,6 @@ whether a different check would also reject the call. -/
 def beforeRebind := processBundle (include_str "../../tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf")
 def afterRebind := processBundle (include_str "../../tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf")
 
-private def inspectPoints (src : SourceProgram) : String := Id.run do
-  let b := builtOf given src
-  let o := outerOf b
-  let prm := rowInputs b o (selectedOf b)
-  let some inp := bodyInputs b o prm (chapterInput b o prm) | return "no signatures"
-  match @ReadBodies.readBodies Ty Ty.decEq inp (fun _ ds => .ok ds) with
-  | .error bad => return reprStr bad
-  | .ok bs =>
-    let ps : Points := ⟨bs, ⟨⟨b.source, prm⟩, []⟩⟩
-    return reprStr (bs.parts.map fun (n, part) => (n, part.map fun p =>
-      (p.points, p.captures.map fun (k, pos, ph, a) => (k, pos, ph, b.siteOf a),
-       p.points.map fun ((pos, ph), _) => ps.callOccurrence ⟨n, pos, ph, none⟩)))
-
-#eval [beforeRebind, afterRebind, throughAll].map inspectPoints
-
 def parameterActuals (src : SourceProgram) (pos : SPos) : Option (List CallArg) := do
   let b := builtOf given src
   let o := outerOf b
@@ -173,10 +158,68 @@ def segmentTarget : Option (List (Loc Ty)) := do
   let (_, _, actual) ← use.places.binding "all"
   actual.paths.mapM use.env.resolve
 
-#eval reprStr segmentTarget
 #guard segmentTarget.any fun xs => !xs.isEmpty && xs.all fun
   | .path q => q.root == .refParam "s" && q.steps.map StepR.tag == [.segAll]
   | _ => false
+
+/-- Check the actual comparison, since rejection for a missing row
+entry would not show overlap of the rebound arguments. -/
+def comparedAt (src : SourceProgram) (params : List String) (pos : SPos) :
+    Option (Option Eff5Fail × List CodePath × List (String × Term)) := do
+  let b := builtOf given src
+  let o := outerOf b
+  let f ← b.source.fns.find? (·.params == params)
+  let r ← recordBody b f
+  let self ← b.boundary? r.caller
+  let (i, stmt) ← r.statement pos
+  let ps ← readPoints b o []
+  let some use := ps.callUse r o { fn := f.name, pos } | none
+  let prog := functionsOf b o (fun _ => none)
+  let [(_, site)] ← r.callsAt o prog use.places i stmt | none
+  let callee ← boundaryOf prog site.callee
+  let (part, _) ← ps.bodies.nodesOf { fn := f.name, pos }
+  let offsets := part.captures.filterMap fun (k, _, _, _) => do
+    return (← use.env.name k, ← literalCapture part k)
+  let writes := (callee.substRow site.args).filterMap fun e =>
+    if e.access.write then some e.access.path else none
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  return (eff5Check (use.node.withRow self) callee site, writes, offsets)
+
+#guard (comparedAt beforeRebind ["a", "b"] [0]).any fun (failure, _, _) => failure.isNone
+#guard (comparedAt afterRebind ["a", "b"] [1]).any fun (failure, _, offsets) =>
+  match failure with
+  | some clash =>
+    let paths := [clash.first, clash.second]
+    (paths.any fun
+      | ⟨false, ⟨.refParam "b", [.range lo hi]⟩⟩ =>
+        offsets.lookup lo == some (.lit 64 false 0) && offsets.lookup hi == some (.lit 64 false 1)
+      | _ => false) && paths.any fun
+      | ⟨true, ⟨.refParam "b", [.index i]⟩⟩ => offsets.lookup i == some (.lit 64 false 0)
+      | _ => false
+  | none => false
+
+#guard (comparedAt throughAll ["s"] [3]).any fun (failure, writes, _) =>
+  failure.isNone && match writes with
+    | [⟨.refParam "s", [.index "@all", .index i, .part .last]⟩,
+       ⟨.refParam "s", [.index "@all", .index j, .measure "len"]⟩] => i == j
+    | _ => false
+
+private def probeRejections : Option (List OwnRejection) := do
+  let b := builtOf given afterRebind
+  let o := outerOf b
+  let f ← b.source.fns.find? (·.params == ["a", "b"])
+  let r ← recordBody b f
+  let self ← b.boundary? r.caller
+  let ps ← readPoints b o []
+  let pt : SourcePt := { fn := f.name, pos := [1] }
+  let (part, _) ← ps.bodies.nodesOf pt
+  let (fn, _) ← ps.code.nodeOf ps.bodies pt
+  let I := chapterInput b o ps.code.base.params
+  return (boundaryFacts b I self part.body [] (ps.answers b o I fn)).analysis.rejections
+
+#eval reprStr probeRejections
+#eval reprStr ((comparedAt throughAll ["s"] [3]).map fun (bad, writes, _) => (bad, writes))
 
 end Kernel.ReadProgram.Fixtures
 

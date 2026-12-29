@@ -66,14 +66,40 @@ def Points.sourcePoint (ps : Points) (fn j : Nat) : Option SourcePt := do
   let ((pos, phase), _) ← part.points.reverse.find? (fun p => p.2 ≤ j)
   return { fn := name, pos, phase }
 
+/-- A literal offset has no binding in Body.syms. Its value stays the
+same at later uses of the captured position, even across assignments. -/
+def literalCapture (part : ReadBodies.ReadBody Ty) (k : Sym) : Option Term := do
+  let (_, _, a) ← part.captures.lookup k
+  let [.leaf tok] := a.kids | none
+  let .ok (.int bits signed z) := Kernel.literalValue tok | none
+  return .lit bits signed z
+
+private def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
+    (j : Nat) (st : State I.chapterSetting) (q : Query Ty) : Option Obligation :=
+  let term := fun k => literalCapture part k <|> symTerm part.body j st k
+  let base := fun p => placeTerm part.body j st p
+  match q with
+  | .ne x y => cmpObligation .ne (term x) (term y)
+  | .lt x y => cmpObligation .lt (term x) (term y)
+  | .le x y => cmpObligation .le (term x) (term y)
+  | .ltLen i p => lenObligation I.chapterSetting .lt (term i) (base p)
+  | .leLen i p => lenObligation I.chapterSetting .le (term i) (base p)
+  | .ltPageCount _ i p => pageCountObligation I.chapterSetting (term i) (base p)
+  | _ => none
+
 def Points.answers (ps : Points) (b : Built) (o : Outer) (I : ChapterInput) :
     Nat → Nat → Query Ty → Bool :=
   let prm := ps.code.base.params
   let c := srcCode prm (stateParams b o prm I) b.source
   let states := statesOf c ObligationProblem.derives
   let heads := fun fn j => (ps.sourcePoint fn j).map fun pt => s!"L{pt.pos}"
-  stateAnswers I heads ps.bodies.prog fun fn j =>
-    (ps.sourcePoint fn j).bind fun pt => states.lookup (SPt.of pt)
+  let atNode := fun fn j => (ps.sourcePoint fn j).bind fun pt => states.lookup (SPt.of pt)
+  let raw := stateAnswers I heads ps.bodies.prog atNode
+  fun fn j q =>
+    raw fn j q || match ps.bodies.parts[fn]?, atNode fn j with
+      | some (_, some part), some st =>
+        (captureObligation I part j st q).any (ObligationProblem.derives st)
+      | _, _ => false
 
 /-- Identify the occurrence within the point, without using an ownership
 event to choose the callee, actuals or call kind. -/
