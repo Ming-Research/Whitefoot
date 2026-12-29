@@ -355,19 +355,21 @@ private def Tried.problems (t : Tried) (without : Option SourcePt := none) : Lis
     (run.take 2 ++ code).map (s!"{t.what}: " ++ ·)
 
 /-- Follow the failing propagation with and without a whole join. -/
-private def savedFailureInterval (starts : Bool) : Option (List String) := do
-  let t : Tried := { n := 0, seen := 6, code := 9, ofCall := false, starts }
+private def savedFailureInterval (t : Tried) : Option (List String) := do
+  let starts := t.starts
   let tree ← DeclaredPlaces.treeOf t.text
   let c : SourceCodeK := { source := readSource tree, params := triedParams }
-  let pos : SPos := [if starts then 2 else 1, 0, 1]
-  let throughSave := stepUntil c [] (rootAt (sp "tried" pos 12)) 100 (Machine.start c)
+  let pos : SPos := [if starts then 2 else 1] ++ (if t.outside then [] else [0, 1])
+  let savedPoint := sp "tried" pos (if t.outside then 14 else 12)
+  let throughSave := stepUntil c [] (rootAt savedPoint) 100 (Machine.start c)
   let before ← throughSave.dropLast.getLast?
   let saved ← throughSave.getLast?
   let st ← saved.strand? []
   let fr ← st.frames.head?
   let [dest] := fr.dests | none
   let q := st.reached (Place.binding fr.act (hiddenName "ret0" pos))
-  let operand := st.reached (Place.binding fr.act (binderName "given" [0]))
+  let operandName := if t.ofCall then hiddenName "result" pos else binderName "given" [0]
+  let operand := st.reached (Place.binding fr.act operandName)
   let failure ← before.store.get? operand
   let joining := fun (m : Machine SourcePt) => (m.strand? []).any fun s =>
     match s.mode with
@@ -400,7 +402,7 @@ private def savedFailureInterval (starts : Bool) : Option (List String) := do
     | _ => false
   let intervening := interval.flatMap fun (m, n) => stepEvents m n
   let final ← afterSave.getLast?
-  pure <| problem (rootAt (sp "tried" pos 12) saved && saved.store.get? q == some failure &&
+  pure <| problem (rootAt savedPoint saved && saved.store.get? q == some failure &&
       (stepEvents before saved).any touches) "the forwarding step did not save the original failure" ++
     waitProblems ++
     problem (if starts then eventsInOrder intervening [rootEvent (.join [0]), release]
@@ -413,10 +415,12 @@ private def savedFailureInterval (starts : Bool) : Option (List String) := do
       "the sink did not take the saved failure and deliver it to the caller"
 
 #eval expectNone "a saved failure is untouched while its child runs and its releases finish" <|
-  (savedFailureInterval true).getD ["the execution did not reach the return sink"]
+  (savedFailureInterval { n := 0, seen := 6, code := 9, ofCall := false, starts := true }).getD
+    ["the execution did not reach the return sink"]
 
 #eval expectNone "a saved failure leaves atomic directly for phase 9 without a start" <|
-  (savedFailureInterval false).getD ["the execution did not reach the return sink"]
+  (savedFailureInterval { n := 0, seen := 6, code := 9, ofCall := false, starts := false }).getD
+    ["the execution did not reach the return sink"]
 
 -- Without its edge from any of its points, a propagated failure is found by
 -- the run's comparison and by the check of the code.
@@ -457,6 +461,9 @@ private def ordinary := mainOf (before := ["fn idle() -> result: unit pure waits
 
 /-- Move the propagation before the block. Failure skips every write in it. -/
 private def outsideFailure : Tried := { n := 0, seen := 3, code := 9, ofCall := true, starts := true, outside := true }
+
+#eval expectNone "a resumed propagation saves before the standalone join and returns the original failure" <|
+  (savedFailureInterval outsideFailure).getD ["the execution did not reach the return sink"]
 
 #eval expectNone "a failed propagation joins before releasing cell" <|
   let (run, code) := outsideFailure.problems

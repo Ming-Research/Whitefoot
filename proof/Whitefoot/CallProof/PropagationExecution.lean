@@ -1,4 +1,5 @@
-import Whitefoot.SafetyProof.Ownership
+import Whitefoot.SafetyPremises.Common
+import Whitefoot.SourceSitesFollow
 import Whitefoot.CallProof.SavedFailureSource
 import Whitefoot.DescribeProof.Forms.Walks
 
@@ -91,7 +92,7 @@ private def failureTail (p : RowParams) (src : Source) (pt : SourcePt) (act : Ac
   let owed := p.release pt act ends
   if (atomicAround fn.body pt.pos).isSome then
     .write q (.owned v) (.finish (atomicControl p src pt act fn pi))
-  else if startsWhole fn.body then .write q (.owned v) (.finish (.join { pt with phase := 9 }))
+  else if startsWhole fn.body then .write q (.owned v) (.finish (.goto { pt with phase := 14 }))
   else if owed.isEmpty then .finish (.ret [v])
   else .write q (.owned v) (.finish (.scopeExit ends owed { pt with phase := 4 }))
 
@@ -143,14 +144,14 @@ private theorem dispatchRow {c : Started SiteCode} {p : RowParams} {src : Source
     simp only [propagateCont, failure, List.length_cons, List.length_nil, List.length_map,
       List.length_range, Bool.false_eq_true, Nat.reduceBEq, ↓reduceIte] at jump ⊢
     by_cases one : fn.results.length = 1
-    · simp only [one, failureTail, endingNames, ph, jump, kept, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+    · simp only [one, routeReturn, failureTail, endingNames, ph, jump, kept, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
       rfl
     · simp [Ne.symm one]
   · refine ⟨_, rfl, ?_⟩
     simp only [propagateCont, failure, List.length_cons, List.length_nil, List.length_map,
       List.length_range, Nat.reduceBEq, ↓reduceIte] at jump ⊢
     by_cases one : fn.results.length = 1
-    · simp only [one, failureTail, endingNames, ph, jump, kept, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+    · simp only [one, routeReturn, failureTail, endingNames, ph, jump, kept, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
       rfl
     · simp [Ne.symm one]
 
@@ -169,10 +170,12 @@ set_option maxHeartbeats 1500000 in
 /-- ERR-3 on the accepted program's own machine, from operand handoff.
 A successful dispatch fixes the result count. Only the branches that
 actually save the value have a protected interval. -/
-theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram} {witness : Witness R}
+theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
-    (accepts : R.Accepts program) (ownership : OwnershipPremises witness program env start received)
-    (free : RaceFreeRuns (R.started program start received) env)
+    (accepts : R.Accepts program)
+    (sites : SitesFormed (R.code program))
+    (texts : ReaderTexts (R.code program).base.params (R.code program).base.source)
+    (once : (R.typing program).SettlesAsRows (R.code program).base.params (R.code program).base.source)
     (r : ReadBodies R.BodyTy) (prm : RowParams)
     (params : R.params program = r.params (R.cells program) prm)
     {m saved last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
@@ -206,10 +209,9 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram} {wit
   have base : c.code.base = ⟨src, p⟩ := by
     change (⟨src, R.params program⟩ : SourceCodeK) = _
     rw [params]
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, realization, _⟩ := codeRealizes accepts ownership free
-  have realized : ∀ u, Reaches c env (Machine.start c) u →
-      RowsRealizeAt c env cells (R.answers program) (R.bodies program) witness.nodeOf witness.ownVal u :=
-    fun u _ => realization u trivial
+  have follow := sitesFollow_of_formed sites
+  have keptRows := SourceJoins.kept (c := c) accepts.contexts sites follow texts
+  have settle := siteCode_rowsSettle (c := c) accepts.contexts sites follow texts once
   obtain ⟨k, shape, dispatch⟩ := dispatchRow f.act base point failure
   obtain ⟨mid, events, cut⟩ := deliveredCut (operandEnds p src f.point f.act pi e st.reach) passed k
   rw [← shape, dispatch] at cut
@@ -231,21 +233,22 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram} {wit
     unfold Source.fn? at found
     have hit := List.find?_some found
     exact eq_of_beq hit
+  have found : src.fn? fn.name = some fn := by rw [named]; exact point.found
   simp only [failureTail] at cut ok
   by_cases atomic : (atomicAround fn.body f.point.pos).isSome = true
   · rw [ite_eq_left atomic] at cut ok
     obtain ⟨a, added, write⟩ := writeAdvance ok
     refine .inr ⟨⟨_, _, _, _, _, _, cut, write⟩, refs, ?_⟩
-    have found : src.fn? fn.name = some fn := by rw [named]; exact point.found
-    exact startedSavedFailureAtomicExecution r cells prm src base facts realized rows readerNames caller
-      names context found point.pos point.kind point.noMove one ty copies run step cut write path
+    exact startedSavedFailureExecution r cells prm src base facts keptRows settle rows readerNames caller
+      names context found point.pos point.kind point.noMove one ty copies _ (.inl rfl) run step cut write path
   rw [ite_eq_right atomic] at cut ok
   by_cases starts : startsWhole fn.body = true
   · rw [ite_eq_left starts] at cut ok
     obtain ⟨a, added, write⟩ := writeAdvance ok
-    exact .inr ⟨⟨_, _, _, _, _, _, cut, write⟩, refs,
-      (startedSavedFailureJoinExecution r cells prm src base facts (realized m reach) rows readerNames caller
-        names context point.plain point.found point.pos point.kind point.noMove one ty copies run step cut write path).2.2⟩
+    refine .inr ⟨⟨_, _, _, _, _, _, cut, write⟩, refs, ?_⟩
+    exact startedSavedFailureExecution r cells prm src base facts keptRows settle rows readerNames caller
+      names context found point.pos point.kind point.noMove one ty copies _
+      (.inr ⟨by simp [named, point.plain], starts⟩) run step cut write path
   rw [ite_eq_right starts] at cut ok
   let ends := endingNames p src f.point fn pi
   by_cases empty : (p.release f.point f.act ends).isEmpty = true
