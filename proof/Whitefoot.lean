@@ -351,6 +351,7 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateTypes
 import Whitefoot.StatePlaces
 import Whitefoot.StateRows
+import Whitefoot.ArgumentCuts
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
 import Whitefoot.StatePlacesProof
@@ -1512,6 +1513,7 @@ import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 import Whitefoot.StuckOwners
 import Whitefoot.Attempts
+import Whitefoot.OperandsFollow
 import Whitefoot.StopStatements
 import Whitefoot.RowStops
 import Whitefoot.RowPoints
@@ -1543,6 +1545,7 @@ import Whitefoot.OwnProofs.ExchangeEvents
 import Whitefoot.OwnProofs.PopEvents
 import Whitefoot.OwnProofs.UpdateEvents
 import Whitefoot.OwnProofs.LaterAccesses
+import Whitefoot.OwnProofs.EventBorrows
 import Whitefoot.OwnProofs.EventReadsTyped
 import Whitefoot.OwnProofs.ReadsTyped
 import Whitefoot.OwnProofs.ReferenceKinds
@@ -1673,9 +1676,10 @@ import Whitefoot.RowActsStatements.Storage
 import Whitefoot.RowActsStatements.WriteComposition
 import Whitefoot.RowActsStatements.Forms
 import Whitefoot.DescribeProof.Forms.ArgumentPrefix
-import Whitefoot.RowActsStatements.ArgumentBorrows
 import Whitefoot.RowActsStatements.HostArgumentBorrows
 import Whitefoot.RowActsStatements.HostReferences
+import Whitefoot.RowActsStatements.ArgumentBorrows
+import Whitefoot.DescribeProof.Forms.ArgumentBorrows
 import Whitefoot.RowActsStatements.Arrivals
 import Whitefoot.RowActsStatements.Composition
 import Whitefoot.ReferentVersions
@@ -2022,6 +2026,13 @@ import Whitefoot.DescribeProof.SiteBegins
 import Whitefoot.DescribeProof.ViewedArrivals
 import Whitefoot.DescribeProof.RunLaunches
 import Whitefoot.ArrivalValues
+import Whitefoot.QueryReads
+import Whitefoot.QueryComparison
+import Whitefoot.QueryPath
+import Whitefoot.QueryBase
+import Whitefoot.QueryMeasures
+import Whitefoot.QuerySites
+import Whitefoot.QueryAnswers
 import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
