@@ -261,6 +261,31 @@ private def anotherState : Owned → Owned
   | .agg b tag _ => .agg b tag (Parts.ofList [some (.agg false 0 (Parts.ofList [some (codeV 6)]))])
   | v => v
 
+/-- Evaluate the routed invariant separately from the handback check.
+Changing the meter to six preserves its bound but changes the value.
+Ten violates the bound. None selects no clause. -/
+private def closeBound (marker : String) (alter : Owned → Owned) : Option (Bool × Bool) := do
+  let p := metered marker true
+  let l ← p.linked
+  let d ← p.declared l.src "shared_close#1"
+  let [((_, _, f), (n, store, rs))] := definitionRuns l (p.run l) 1 | none
+  let [e] := closedInvariants p.setting d.resultTy | none
+  let x := d.contract.result
+  let (.rel clause, some variant) := e.atResult x | none
+  let frame := returnFrame p.setting [] ⟨x, .binding f.act x, .owned (alter (packResults rs)), d.resultTy⟩
+    n.store store (ValidityDigest.ofTrace n.trace)
+  let selected ← evalRel p.setting.toRelSetting frame (.isV (.name x) false variant)
+  return (selected, !selected || evalRel p.setting.toRelSetting frame clause == some true)
+
+private def badMeter : Owned → Owned
+  | .agg b tag _ => .agg b tag (Parts.ofList [some (.agg false 0 (Parts.ofList [some (codeV 10)]))])
+  | v => v
+
+#guard ["", "spawn "].all fun marker => closeBound marker id == some (true, true)
+#guard ["", "spawn "].all fun marker => closeBound marker anotherState == some (true, true)
+#guard ["", "spawn "].all fun marker => closeBound marker badMeter == some (true, false)
+#guard ["", "spawn "].all fun marker => closeBound marker (fun _ => .agg false 0 .nil) == some (false, true)
+
 /-- The machine with every object held by every strand. -/
 private def allHeld (m : Machine SourcePt) : Machine SourcePt :=
   { m with strands := m.strands.map fun y => { y with holding := m.objects.map (·.1) } }

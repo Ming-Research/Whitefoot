@@ -80,7 +80,7 @@ private theorem subst_over {F G : RelFrame σ} (same : Same F G) {m : List (Stri
   | range cl => exact ⟨over.1, fun r hr => (over.2 r hr).2⟩
 
 private theorem other {x y : String} (t : Term) (ne : y ≠ x) : img [(x, t)] y = .name y :=
-  img_none (by simp [List.lookup, ne])
+  img_none (by simp [List.lookup, show (y == x) = false by simpa using ne])
 
 private theorem single (e : RootEntry σ) (a b : Store) (trace : σ.History) :
     (RelFrame.lookup (σ := σ) { entry := a, now := b, history := trace, roots := [e] } e.name) = some e := by
@@ -92,8 +92,7 @@ theorem routed {x result : String} {c : Stated} {r root : Root} {v w : Owned} {t
     {a b : Store} {trace : σ.History}
     (names : StatedOver (fun y => y = x ∨ y ≠ "closed state" ∧ y ≠ result) c)
     (part : stepPayload σ "Some" "value" (.held root (.owned w), ty, false) = some (.value v, state, false))
-    (holds : Holds σ { entry := a, now := b, history := trace,
-      roots := [⟨x, r, .owned v, state⟩] } c) :
+    (holds : Holds σ { entry := a, now := b, history := trace, roots := [⟨x, r, .owned v, state⟩] } c) :
     Holds σ { entry := a, now := b, history := trace, roots := [⟨result, root, .owned w, ty⟩] }
       ((c.substMany [(x, .name "closed state")]).substMany
         [("closed state", .payload (.name result) "Some" "value")]) := by
@@ -183,9 +182,10 @@ theorem closedStatesHold : ClosedStatesHold := by
       (v := v) (w := packResults rs) (ty := ty) (state := state) (a := n.store) (b := atEnd.store)
       (trace := R.history src atEnd.trace) (agrees.closeNames closes i state field c carry) ?_ ?_
     · simp [stepPayload, Cursor.value?, Cursor.part, variants, index, tagged, field, payload]
-    · refine (StateProof.ValueFrames.holds_values
-        (f := { entry := n.store, now := n.store, history := R.history src atEnd.trace,
-          roots := [⟨((R.setting src).carriedClause c).1, .state o, .owned v, state⟩] })
+    · let f : RelFrame (R.setting src).toRelSetting := {
+        entry := n.store, now := n.store, history := R.history src atEnd.trace
+        roots := [⟨((R.setting src).carriedClause c).1, .state o, .owned v, state⟩] }
+      refine (StateProof.ValueFrames.holds_values (f := f) (g := { f with now := atEnd.store })
         ⟨rfl, rfl, fun _ _ _ _ => rfl, constants⟩ ?_ _).mp (inv c carry)
       intro en member
       exact ⟨v, by rw [List.mem_singleton.mp member]⟩
