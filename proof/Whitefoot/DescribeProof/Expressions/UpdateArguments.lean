@@ -277,6 +277,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     (read : updateActs rd fuel dc param place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (is : place.prod = "place") (typed : (f.point.pos, written (placeExpr place)) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written place)
     (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
     (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
     {fuel' : Nat} {fin : Place → Held → List (String × Held) → Row SourcePt}
@@ -327,7 +328,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
   have given := H.for_walk (s := s) at_
     (takingWalk H.runs H.tries ready found (H.straight ready found) H.writes)
     ready (fun e => e) (fun stands => stands.valid)
-  rcases target_read (fun n => (operands_taken H.places H.forms H.entries given n).1) (fuel := fuel') is none_ typed one
+  rcases target_read (fun n => (operands_taken H.places H.forms H.entries given n).1) (fuel := fuel') is none_ typed origin one
       edge placed (enter := enter) (moves := moves) atRow with
     ⟨why, stop, _⟩ | ⟨acc, q, y, t, b, out, first, says, path, off, next⟩
   · rw [actual, takeUpdated] at ran

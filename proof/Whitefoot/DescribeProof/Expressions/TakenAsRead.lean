@@ -479,7 +479,8 @@ theorem target_read {h : RunsAt w permits src env start received m}
     {writes : WritesTake R src env start m prior}
     (reads : ∀ n, PlacesTo (takingWalk h tries ready found plain writes) fn rd q written n) {fuel fuel' : Nat}
     {p : Tree} (is : p.prod = "place") (unmeasured : measured? (R.params src) (R.source src) p = none)
-    (typed : (q, written (placeExpr p)) ∈ typedExprs fn) {name x : String} {acts : List (Act (R.setting src))}
+    (typed : (q, written (placeExpr p)) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written p)
+    {name x : String} {acts : List (Act (R.setting src))}
     (gives : atomActs rd name fuel' (.node "atom" [p]) = some (acts, x)) {later : List (Act (R.setting src))}
     {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
     (edge : EdgeOf R src m prior s f (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
@@ -502,7 +503,7 @@ theorem target_read {h : RunsAt w permits src env start received m}
       (.node "atom" [.node "place" ps]) : (Held → Row SourcePt) → Row SourcePt) = fun k =>
         withPlace (R.params src) (R.source src) f.readAct rd.names fuel (.node "place" ps) fun z => .read z.place k :=
     funext fun k => withAtom_place rfl unmeasured k
-  have here := (reads (fuel + 1)).reads (fuel + 1) (Nat.le_refl _) _ rfl typed fuel' name acts x gives later st b held acc
+  have here := (reads (fuel + 1)).reads (fuel + 1) (Nat.le_refl _) _ rfl typed origin fuel' name acts x gives later st b held acc
     (fun _ => .outside "") edge placed (by
       rw [walkEq]
       refine ⟨row.valid, .inr ⟨_, ?_, row⟩⟩

@@ -576,6 +576,18 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
   have values : ∀ n ∈ args, borrowedOutright (atomExpr n) = none := fun n hn =>
     outright_back h.reads hf held_ (by rw [← back]; exact (operands n hn).2) (by rw [← back]; exact plain n hn)
+  have args_ : operandsOf e = args := by
+    unfold rowApplied at applied
+    dsimp only at applied
+    split at applied
+    · next hk => cases applied; simp only [operandsOf, hk]
+    · next hk => cases applied; simp only [operandsOf, hk]
+    · next hk =>
+      split at applied
+      · cases applied
+        simp only [operandsOf, hk]
+      · cases applied
+    · cases applied
   obtain ⟨spelling, targs, ps, ty, rfl, walk, made, rfl, rfl, call⟩ :=
     operation_shape applied gives Q f.readAct rd.names fuel
   have key : rowKeyParts (rowKeyOf spelling targs) = (spelling, targs) := by
@@ -587,19 +599,6 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
   rw [funext walk]
   rw [walk] at row
   rw [List.append_assoc] at edge
-  have args_ : operandsOf e = args := by
-    unfold rowApplied at applied
-    dsimp only at applied
-    split at applied
-    · next hk => cases applied; rw [operandsOf, hk]; rfl
-    · next hk => cases applied; rw [operandsOf, hk]; rfl
-    · next hk =>
-      split at applied
-      · cases applied
-        rw [operandsOf, hk]
-        rfl
-      · cases applied
-    · cases applied
   have first := operands_evaluated given atoms (fuel := fuel) made operands
     (fun n hn => origin_operands origin n (by rw [args_]; exact hn)) values edge placed row
   refine first.then_ends (V := fun hs => operated (R.params src) spelling targs hs)

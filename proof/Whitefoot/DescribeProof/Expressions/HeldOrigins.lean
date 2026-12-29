@@ -47,7 +47,7 @@ theorem FromRow.argument (source : FromRow prm src fn pt s w e) {a : Tree} (arg 
     FromRow prm src fn pt s w (atomExpr a) := by
   rcases source with rfl | ⟨row, hr, phase, pos, back, same, each⟩
   · exact .inl rfl
-  refine .inr ⟨row, hr, phase, pos, back, same, Each.node (fun is => absurd is (by decide)) ?_⟩
+  refine .inr ⟨row, hr, phase, pos, back, same, Each.node (fun is => absurd is (by change "expr" ≠ "psuffix"; decide)) ?_⟩
   intro k hk
   cases List.mem_singleton.mp hk
   exact RootTypes.operand_fit each _ arg
@@ -69,7 +69,7 @@ private theorem from_call {ck : List Tree} (call : RowCall s e) (kids : e.kids =
     · rcases kind with h | h <;> simp [Listed.nestedIn, h]
   have wrapped : Tree.node "call" ck ∈ s.kids → Each (Contains s) (.node "expr" [.node "call" ck]) := by
     intro ht
-    refine Each.node (fun is => absurd is (by decide)) ?_
+    refine Each.node (fun is => absurd is (by change "expr" ≠ "psuffix"; decide)) ?_
     intro t hm
     cases List.mem_singleton.mp hm
     exact direct _ ht (.inr rfl)
@@ -126,7 +126,7 @@ theorem ordinary (stands : stmtAt fn.body pt.pos = some s0)
       obtain ⟨_, _, one, _⟩ := SourceStarts.moved_return moved kind only
       rw [one] at many
       exact absurd many (by simp)
-  refine .inr ⟨(none, m), ?_, fun _ bad => nomatch bad, mem_bodyPositions stands, rfl, rfl, from_call call kids⟩
+  refine .inr ⟨(none, m), ?_, (fun _ bad => nomatch bad), mem_bodyPositions stands, rfl, rfl, from_call call kids⟩
   simp [heldRows, stands, none_, moved]
 
 theorem call {σ : StateSetting} {rd : ActReads σ} (stands : stmtAt fn.body pt.pos = some s0)
