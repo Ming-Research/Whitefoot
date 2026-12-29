@@ -30,6 +30,7 @@ variable {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code 
   {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {vm : ViewMap} {nodeOf : P → Option (Nat × Nat)}
   {val : Machine P → Frame P → Valuation} {N : Nat}
 
+omit [TypeSys T] [ContractReads K] in
 /-- The provider only checked paths for the strand selected at this turn. -/
 theorem incoming {sources : Nat → StepSource} (path : SelectedPrefix c env ms sources N)
     {j : Nat} (lt : j < N)
@@ -40,7 +41,7 @@ theorem incoming {sources : Nat → StepSource} (path : SelectedPrefix c env ms 
       PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act) :
     PassedOn c env prog r ms j := by
   intro s st g act gn k gf gb site callee begins
-  exact paths s st g act gn k gf gb site callee begins
+  exact paths s st g act gn k gf gb site callee begins (beginningSource path lt begins)
 
 /-- The step at every turn up to `N`, in turn. The machines before a turn give
 their facts from its earlier turns. -/
@@ -419,3 +420,4 @@ end ArgumentPathCases.SiblingsApplied
 #print axioms ArgumentPathCases.Applied.call_apart
 #print axioms ArgumentPathCases.SiblingsApplied.turns
 #print axioms Kernel.CallProof.callsOnPrefixes
+#print axioms Kernel.CallProof.callsOnSelected
