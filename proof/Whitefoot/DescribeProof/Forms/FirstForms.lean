@@ -507,17 +507,20 @@ theorem Here.first_kinds (h : Here R src m prior s f strand fn s0 st0 inputs) (a
 
 /-- The conditional an `else if` nests under a value form goes on as any other. -/
 theorem Here.opening_chained (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (premises : DescribePremises w permits src env entryStart received) {pi : PosInfo}
+    (premises : DescribePremises w permits src env entryStart received) {pt : SourcePt} {pi : PosInfo}
     {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {pm : PartMove}
-    (row : AtRow R src env entryStart m prior s f st0 strand fn f.point pi rd fuel written) (first : f.point.phase = 0)
+    (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) (first : pt.phase = 0)
     (r : RowRead (R.stateParams src) fn f.point.pos s0 pm pi.stmt rd written) (kind : pi.stmt.prod = "value_if")
     (uncalled : ∀ c ∈ rowExprs pi.stmt, callOf (R.params src) (R.source src) c = none ∧
       declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name c = none ∧
       objectOf (R.params src) (R.source src) c = none)
-    (begun : Begun R src m prior s f st0 inputs strand fn f.point pi [] (R.reading src m prior s f) inputs) :
-    Takes R src m prior s f st0 inputs strand fn f.point pi rd fuel (R.reading src m prior s f).store [] := by
+    (begun : Begun R src m prior s f st0 inputs strand fn pt pi [] (R.reading src m prior s f) inputs) :
+    Takes R src m prior s f st0 inputs strand fn pt pi rd fuel (R.reading src m prior s f).store [] := by
   have stands := h.stands
-  have named := h.named
+  obtain ⟨name, pos, phase, caller⟩ := pt
+  obtain rfl : phase = 0 := first
+  obtain rfl : pos = f.point.pos := row.pos
+  have named : name = fn.name := row.named
   have here := (h.listed premises.accepts premises.reads).2.2
   have kind0 : s0.stmt.prod = "value_if" := r.back.prod.symm.trans kind
   have derived := stmt_derived premises.reads h.mem h.stands
@@ -543,11 +546,6 @@ theorem Here.opening_chained (h : Here R src m prior s f strand fn s0 st0 inputs
   have stays : ∀ k, leavesAtomic fn.body f.point.pos f.point.pos (leavePhase k) = false :=
     fun k => Formed.own_stays stands _
   rw [← named] at declared
-  revert row begun declared quiet
-  generalize f.point = pt at first stays ⊢
-  obtain ⟨name, pos, phase, caller⟩ := pt
-  obtain rfl : phase = 0 := first
-  intro row begun declared quiet
   exact if_takes row (.inr kind) expr inside call declared object typed stays quiet begun
 
 /-- A match under a value form is no statement of its own: the row stops for no
