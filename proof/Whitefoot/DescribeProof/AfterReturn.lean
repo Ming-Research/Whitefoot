@@ -550,7 +550,7 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain rfl := Option.some.inj (found.symm.trans found')
     have reach := newest_reached (execution_suffix (n1 :: n :: later) x rest ex sub')
     have sorted := order x (good x reach).1 st found
-    have named := read_own h free reach found (f := top) (by rw [at_]; exact List.mem_cons_self)
+    have named := read_own (h.runsAt free reach).toLandsAt found (f := top) (by rw [at_]; exact List.mem_cons_self)
     rw [at_] at on sorted
     have lt := above_top on sorted
     change g.act.2 < top.act.2 at lt

@@ -460,7 +460,7 @@ theorem make_tested {k : String} (kind : (testKind? s).getD s.prod = k) (test : 
 end Making
 
 /-- Close `Placing` from the facts the edges' dispatch leaves. -/
-local macro "making" : tactic => `(tactic| first
+scoped macro "call_placed" : tactic => `(tactic| first
   | exact make_tuple (by assumption) (by assumption) (by assumption)
   | exact make_passed (by assumption) (by assumption) (by assumption)
   | exact make_bound (by assumption) (by first | assumption | with_unfolding_all assumption) (by assumption)
@@ -654,13 +654,13 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
       | exact (quiet_append (hEdge _ _ _ _) (hReturning _ _)).sited
       | exact (quiet_append (hEdge _ _ _ _) (hEdge _ _ _ _)).sited
       | exact hJoins _ _ _ _ _ (by assumption)
-      | exact (hCall _ _ _ _ (by making)).sited (by assumption)
-      | exact (hReturningCall _ _ _ (by making)).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ (by making)) (hReturningCall _ _ _ (by making))).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ (by making)) (hCall _ _ _ _ (by making))).sited (by assumption)
+      | exact (hCall _ _ _ _ (by call_placed)).sited (by assumption)
+      | exact (hReturningCall _ _ _ (by call_placed)).sited (by assumption)
+      | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hReturningCall _ _ _ (by call_placed))).sited (by assumption)
+      | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hCall _ _ _ _ (by call_placed))).sited (by assumption)
       | (refine Calling.sited (calling_flat ?_) (by assumption)
          rintro ⟨⟨_, _⟩, _⟩
-         exact hWith _ _ _ _ _ (by making))
+         exact hWith _ _ _ _ _ (by call_placed))
       | exact (hUpdate _ _ _ _ _ _ (make_update (nm := nm) (by assumption)
           (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption)
           (by assumption) distinct)).sited
