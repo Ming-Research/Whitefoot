@@ -129,7 +129,7 @@ theorem comparisonReads (atPt : AtPoint st a u) (op : Cmp) {l t : Term}
   let g := Stated.rel (.cmp op l t)
   have over : StatedOver (fun _ => True) g := ⟨⟨left.now, right.now⟩, fun _ _ => trivial⟩
   have rooted : StatedRooted (ReadName st a) (RefName st a) g := ⟨left.rooted, right.rooted⟩
-  have facts := formed_uses over rooted (by intro c e; cases e)
+  have facts := formed_uses over rooted (by intro c e; unfold g at e; cases e)
   have uses : UsesIn st [g] := by
     intro s hs
     obtain rfl := List.mem_singleton.mp hs
