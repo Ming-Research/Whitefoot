@@ -20,7 +20,7 @@ set_option maxHeartbeats 4000000 in
 private theorem records (op : WinOp) :
     ((Prelude.function? op.spelling).map fun f => (refIndices f.header.params, f.effectRow)) =
       some (windowRefs op, some (effects op)) := by
-  cases op <;> decide
+  cases op <;> decide +kernel
 
 private def refsAt (ps : List (BoundaryParam Ty)) (n : Nat) :=
   (ps.zipIdx n).filterMap fun (p, i) => if p.mode == .owned then none else some (p.name, i)
@@ -39,7 +39,8 @@ private theorem params {read : Modules.Param → Option (BoundaryParam Ty)}
     obtain ⟨name, mode⟩ := keeps x p hp
     have tail := ih hq (n+1)
     unfold refsAt refIndices at tail ⊢
-    cases k : x.kind == "&" <;> simp [List.zipIdx_cons, mode, name, k, tail]
+    simp only [List.zipIdx_cons, List.filterMap_cons, mode, name, tail]
+    cases k : x.kind == "&" <;> rfl
 
 private theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : Inventory}
     {s : Prelude.Specialization} (h : Prelude.specializationOf op.spelling ts cs inv = some s) :
@@ -60,7 +61,7 @@ private theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : 
     cases got
     constructor
     · rfl
-    · cases t <;> cases k : x.kind == "&" <;> simp [k]
+    · cases t <;> cases k : x.kind == "&" <;> rfl
   split at found
   · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
     obtain ⟨row, hr, found⟩ := Option.bind_eq_some_iff.mp found
@@ -81,7 +82,39 @@ private theorem specialized {op : WinOp} {ts : List Ty} {cs : List CArg} {inv : 
     | some t => exact ⟨t, rfl⟩
     | none =>
       have mem' : (e.root, p.type) ∈ ps.map fun q => (q.name, q.type) := List.mem_map.mpr ⟨p, mem, by rw [eq]⟩
-      exact False.elim (List.lookup_eq_none_iff.mp lookup _ mem' rfl)
+      have off := List.lookup_eq_none_iff.mp lookup _ mem'
+      simp at off
   · contradiction
+
+private def project (inv : Inventory) (ps : List (String × Ty)) (es : EffRow) :=
+  (es.filter (·.cat == .writes)).filterMap fun e =>
+    ((ps.lookup e.root).bind (regionOf inv · e.steps)).map (e.root, ·)
+
+/-- Unlike a general source row, these regions read back at any operand type. -/
+private theorem project_effects (inv : Inventory) (ps : List (String × Ty)) (op : WinOp)
+    (roots : ∀ e ∈ effects op, ∃ t, ps.lookup e.root = some t) :
+    project inv ps (effects op) = windowWrites op := by
+  have atRoot : ∀ x, (∃ e ∈ effects op, e.root = x) → ∃ t, ps.lookup x = some t := by
+    rintro x ⟨e, he, rfl⟩
+    exact roots e he
+  cases op
+  all_goals first
+    | rfl
+    | (obtain ⟨_, h⟩ := atRoot "window" ⟨_, List.mem_cons_self, rfl⟩
+       unfold project
+       simp only [effects, windowWrites, List.map_cons, List.map_nil, List.filter_cons,
+         List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, beq_self_eq_true, ↓reduceIte]
+       rfl)
+    | (obtain ⟨_, h⟩ := atRoot "cell" ⟨_, List.mem_cons_self, rfl⟩
+       unfold project
+       simp only [effects, windowWrites, List.map_cons, List.map_nil, List.filter_cons,
+         List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, beq_self_eq_true, ↓reduceIte]
+       rfl)
+    | (obtain ⟨_, h⟩ := atRoot "source" (by simp [effects, windowWrites])
+       obtain ⟨_, k⟩ := atRoot "destination" (by simp [effects, windowWrites])
+       unfold project
+       simp only [effects, windowWrites, List.cons_append, List.nil_append, List.map_cons, List.map_nil,
+         List.filter_cons, List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, k, beq_self_eq_true, ↓reduceIte]
+       rfl)
 
 end Kernel.ReadProgram
