@@ -141,7 +141,9 @@ theorem simple_after (stmt : pi.stmt = .node "let_stmt" [.leaf l, .leaf x, .leaf
     rw [stmt]
     simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at kind
     rcases kind with rfl | rfl | rfl | rfl <;>
-      simp only [rowExprs, Tree.prod, Tree.kids, List.findSome?_cons, found] <;> rfl
+      change (match ks.find? (·.prod == "expr") with
+        | some b => some b
+        | none => (none : Option Tree)).toList = [e] <;> rw [found] <;> rfl
   refine ⟨by rw [one]; simpa using orig, ?_⟩
   unfold effective
   cases move : partMove? pi.scope pi.stmt with
