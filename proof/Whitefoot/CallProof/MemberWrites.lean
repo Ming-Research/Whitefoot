@@ -80,14 +80,15 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
           (rootStore (ms q).store (ms (q + 1)).store fr.act X.path) fr.act
           (r.targets (ms q) fr) a.writes X.path a.place := by
     rcases F.climb below .self (passed.under above) (F.over_base (passed.under from_))
-        q s' z fr begins lt with ⟨res | ⟨e, et, runs, row⟩, _⟩ |
-        ⟨_, gn, h, gf, gb, X, at', bound, mem, mode, root, cov⟩
+        q s' z fr begins lt with ⟨⟨res, _⟩ | ⟨e, et, runs, row⟩, _⟩ |
+        ⟨_, res | ⟨gn, h, gf, gb, X, at', bound, mem, mode, root, cov⟩⟩
     · exact .inl res
     · have after := runs.after
       have early := R.earlier after (Nat.lt_of_le_of_lt et tp) le begins.begun runs.has row
         (untouched _ _ (by omega) et)
       obtain ⟨X, mem, mode, root, cov⟩ := R.call_over lt less le begins at_ node parent early
       exact .inr ⟨fn, i, f, b, X, at_, call_bound node, mem, mode, root, cov⟩
+    · exact .inl res
     · exact .inr ⟨gn, h, gf, gb, X, at', bound, mem, mode, root parent, cov⟩
   rcases path with res | ⟨gn, h, gf, gb, X, at', bound, mem, mode, ⟨arg, root⟩, cov⟩
   · exact .inl res
@@ -118,7 +119,7 @@ theorem Reading.child_node (F : Reading prog c r env ms p t n s x a)
     have qp := Nat.le_of_lt lt
     have jq : j < q := begun_later R.run L.begins.begins L.begins.lt .self qp
       (first ▸ running_allocated begins.running)
-    rcases result_named R.run lt begins res with ⟨ctl, row, d, mem, rfl⟩ | ⟨d, mem, rfl⟩
+    rcases result_named R.run lt begins res with ⟨ctl, row, d, mem, rfl⟩ | ⟨_, d, mem, rfl⟩
     · obtain ⟨_, look, act⟩ := F.made.actor
       have qt : q < t := begun_later R.run begins lt below (Nat.le_of_lt F.lt)
         (actor_allocated (R.run.started (Nat.le_of_lt F.lt)) (List.mem_of_find?_eq_some look) act)
