@@ -779,30 +779,36 @@ the general statements for the rows in `Whitefoot/SecondCaseWalk.lean`.
 
 ### Part 4. Ownership on the lowered execution
 
-`Fixtures/SecondCaseWalk.lean` checks the patched lowering from its start
-through a normal end with status 0. Only the root strand appears in the
-trace. Each running frame passes the step test from #1224 with the offset
-read from its own activation. The valuation can change between visits.
-No surviving reference target mentions a captured symbol, no valid
-holder is rebound at a loop header, and waiting callers have no captures.
-These checks give `RealizesProgram` in `Fixtures/SecondCaseRealizes.lean`.
+`Fixtures/SecondCaseJoint.lean` proves `enumerated` by kernel reduction.
+The walk checks local rows, bindings, symbolic edges, records and operands
+through the calls to `fill` and `total` and their resumptions. The last
+machine must have returned status 0 without host termination. Each visit
+may use a different valuation. The four back edges of `fill` use the
+header's write list for the indexed write through `values`.
 
-`SecondCasePrefixes.lean` follows the strand steps of each given execution
-in the walk. Opening its orders and using that the code reads no inputs
-keeps the same machines. A host termination precludes a running frame.
-At each index the accumulated records are precisely that execution's
-`arrivalRecords`. The witness keeps versions per activation, including the
-actual result supplied by a returning row even when the caller discards it.
-Every running frame must pass the cover check, including nodes that ask
-no questions. In [the phase and cleanup probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50556669512),
+For an execution under any environment, `moment_at` matches each position
+with the records of that prefix. Opening the orders leaves the same strand
+steps because this code reads no inputs. Host termination leaves no running
+frame. `SecondCasePath.lean` follows every intermediate symbolic edge and
+carries the actual result even when the caller discards it. The joint
+induction derives coverage and measure typing at one valuation from these
+paths. This includes arrivals with no questions.
+
+In [the phase and cleanup probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50556669512),
 using the preheader at (2, 5) lost the updated `sum` on all four visits.
 Before cleanup at (1, 7), the state still required `count` and `base`.
 
-`SecondCaseAnswers.lean` checks the machine answers directly and also
-derives them from the translated obligations. Each affirmative answer uses
-the named frame of that very prefix. The proof establishes `frameReads`
-and the truth of the obligation locally. It assumes no soundness result
-for the provisional interval theory the case then used. With the index missing at the first
+`holds_of_covered` combines that coverage with the local operand check
+and the derivation of the bound for each permitted key valuation.
+`runningRows` projects the outgoing row of the joint invariant.
+`Fixtures/SecondCaseRealizes.lean` uses it separately from the facts about
+captures and host steps. `Fixtures/SecondCaseOwnership.lean` applies
+`secondCase_owns` with this realization, the answers and race freedom.
+The remaining chapter 7 premises are `NoHoleObserved`, `ConsumedNotReused`
+and `ValidReferenceExists`.
+
+The earlier operand probes illustrate why each visit needs its own inputs.
+With the index missing at the first
 write, the [read check](https://github.com/Ming-Research/Whitefoot/actions/runs/50556311622)
 and the obligation both fail even though the state still derives the bound.
 At the second write, [substituting 0 for 1](https://github.com/Ming-Research/Whitefoot/actions/runs/50557229593)
@@ -810,19 +816,13 @@ leaves both comparisons true. The operand check detects the change.
 For both the written and resolved bases the proof transports `i < 4`
 using equality to the captured index and the length in the store.
 
-`Whitefoot/SecondCaseOwnership.lean` combines coverage, local soundness
-and agreement for the same prefix. The fixture instance uses that bridge
-and `secondCaseAccepted` from `Whitefoot/SecondCaseProof/Acceptance.lean`.
-Only `NoHoleObserved`, `ConsumedNotReused` and `ValidReferenceExists`
-remain as chapter 7 premises. Coverage and status 0 on both executions
-do not establish realization of the construct rows, which
-[the comparison below](#the-tables-code-against-the-realization-1942)
-judges on one execution.
+The construct rows have a separate [comparison below](#the-tables-code-against-the-realization-1942).
+The two executions are never matched by step number.
 
 The rows take a call statement's discarded result and the exit of a counted
 loop in steps of their own, for which the lowered bodies have no node. The
 lowered walk's witness follows the source's edges through those points
-(`sourcePath` in `Fixtures/SecondCaseWalk.lean`).
+(`sourcePath` in `Fixtures/SecondCaseLowered.lean`).
 
 ## The table's code against the realization (#1942)
 
