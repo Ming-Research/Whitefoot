@@ -29,24 +29,25 @@ theorem row_preserves (run : execRow r row s [] = .ok t evs ctl)
   · exact ih.compose (.apart put (apart a (ReplayRows.mem_of_run tail
       (by rw [step.one_access]; exact List.mem_singleton_self _))))
 
-def Together (W : Place → Prop) (b : I) (stores : I → Store) : Prop :=
+def PartStores (W : Place → Prop) (b : I) (stores : I → Store) : Prop :=
   ∀ i, Outside W (stores b) (stores i)
 
 variable {b : I} {stores after : I → Store}
 
 /-- Only the real execution supplies the operand and its accesses. -/
-theorem Together.quiet (h : Together W b stores)
+theorem PartStores.quiet (h : PartStores W b stores)
     (run : execRow r row (stores b) [] = .ok t evs ctl)
     (free : ∀ a ∈ RowEvent.accesses evs, Separate W a.place) :
     ∃ out : I → Store, (∀ i, execRow r row (stores i) [] = .ok (out i) evs ctl) ∧
-      Together W b out ∧ ∀ i x, W x → StorePut.Agrees (stores i) (out i) x := by
+      PartStores W b out ∧ ∀ i x, W x → StorePut.Agrees (stores i) (out i) x := by
   have each (i : I) := MemberRowRun.rowRuns row run (a := stores i)
     (fun a ha => (h i).symm _ (free a ha))
-  choose out runs edits using each
+  obtain ⟨out, both⟩ := Classical.axiomOfChoice each
+  have runs (i : I) := (both i).1
   have eq : out b = t := (RowResult.ok.inj ((runs b).symm.trans run)).1
   refine ⟨out, runs, fun i => ?_, fun i x hx => row_preserves (runs i) ?_⟩
   · rw [eq]
-    exact Outside.symm (fun z hz => (edits i).entry z ((h i).symm z hz))
+    exact Outside.symm (fun z hz => (both i).2.entry z ((h i).symm z hz))
   · intro a ha
     rw [Place.overlaps, Bool.or_comm]
     exact free a ha x hx
@@ -86,25 +87,25 @@ theorem read_part {v : Owned} {x : Place} (hit : x.redirectBy r.redirect = p)
     execRow r (.read x k) s acc = execRow r (k (.owned v)) s (acc ++ [accessAt .read p]) := by
   simp only [execRow, hit, live, get, accessAt]
 
-theorem Together.store {v : I → Owned} (h : Together W b stores) (masked : W p)
+theorem PartStores.store {v : I → Owned} (h : PartStores W b stores) (masked : W p)
     (can : ∀ i, Writable r (stores i) p (v i)) :
     ∃ out : I → Store, (∀ i, (stores i).put p (some (.owned (v i))) = some (out i)) ∧
-      Together W b out ∧ (∀ i, (out i).get? p = some (.owned (v i))) ∧
+      PartStores W b out ∧ (∀ i, (out i).get? p = some (.owned (v i))) ∧
       ∀ z, p.overlaps z = false → ∀ i, StorePut.Agrees (stores i) (out i) z := by
-  choose out put using fun i => (can i).put
+  obtain ⟨out, put⟩ := Classical.axiomOfChoice (fun i => (can i).put)
   exact ⟨out, put, fun i => (h i).varied masked (put b) (put i),
     fun i => StateProof.get?_put_self (put i), fun _ hz i => .apart (put i) hz⟩
 
 /-- Write the result of an earlier computation. A merely typed temporary
 cannot supply this evidence. -/
-theorem Together.result {T : Owned → Prop} {op : Owned → Owned → Owned} {e : Owned}
-    {v : I → Owned} {x : Place} (h : Together W b stores) (masked : W p)
+theorem PartStores.result {T : Owned → Prop} {op : Owned → Owned → Owned} {e : Owned}
+    {v : I → Owned} {x : Place} (h : PartStores W b stores) (masked : W p)
     (hit : x.redirectBy r.redirect = p)
     (kept : Keeps.Holds op T .result (fun i => (stores i).get? p) (fun i => some (.owned (v i))))
     (can : ∀ i, Writable r (stores i) p (v i)) (C : Control P) :
     ∃ out : I → Store,
       (∀ i, execRow r (.write x (.owned (v i)) (.finish C)) (stores i) [] =
-        .ok (out i) [accessAt .write p] C) ∧ Together W b out ∧
+        .ok (out i) [accessAt .write p] C) ∧ PartStores W b out ∧
       Change T (.op e op) (fun i => (stores i).get? p) (fun i => (out i).get? p) ∧
       ∀ z, p.overlaps z = false → ∀ i, StorePut.Agrees (stores i) (out i) z := by
   obtain ⟨out, put, agree, get, rest⟩ := h.store masked can
@@ -115,12 +116,12 @@ theorem Together.result {T : Owned → Prop} {op : Owned → Owned → Owned} {e
   · obtain ⟨u, _, old, value⟩ := done i
     exact ⟨u, old, (get i).trans value⟩
 
-theorem Together.mark {T : Owned → Prop} {v : Owned} {x : Place}
-    (h : Together W b stores) (masked : W p) (hit : x.redirectBy r.redirect = p)
+theorem PartStores.mark {T : Owned → Prop} {v : Owned} {x : Place}
+    (h : PartStores W b stores) (masked : W p) (hit : x.redirectBy r.redirect = p)
     (can : ∀ i, Writable r (stores i) p v) (C : Control P) :
     ∃ out : I → Store,
       (∀ i, execRow r (.write x (.owned v) (.finish C)) (stores i) [] =
-        .ok (out i) [accessAt .write p] C) ∧ Together W b out ∧
+        .ok (out i) [accessAt .write p] C) ∧ PartStores W b out ∧
       Change T (.mark v) (fun i => (stores i).get? p) (fun i => (out i).get? p) ∧
       ∀ z, p.overlaps z = false → ∀ i, StorePut.Agrees (stores i) (out i) z := by
   obtain ⟨out, put, agree, get, rest⟩ := h.store (v := fun _ => v) masked can
@@ -136,16 +137,16 @@ def operandEvents (left : Bool) (p : Place) (es : List RowEvent) :=
 
 /-- Both orders of evaluation reach the same continuation, with its own
 result in each run. Writes of the operand cannot change an old value. -/
-theorem Together.operation {T : Owned → Prop} {op : Owned → Owned → Owned}
+theorem PartStores.operation {T : Owned → Prop} {op : Owned → Owned → Owned}
     {eval : List Owned → Except String Owned} {left : Bool} {u : I → Owned}
     {E : Row Held} {x : Place} {d : Owned}
-    (h : Together W b stores) (masked : W p) (hit : x.redirectBy r.redirect = p)
+    (h : PartStores W b stores) (masked : W p) (hit : x.redirectBy r.redirect = p)
     (live : ∀ i, ({kind := .read, place := p} : Access).defined (stores i) r.holding = true)
     (old : ∀ i, (stores i).get? p = some (.owned (u i))) (typed : ∀ i, T (u i))
     (rule : Combines left eval op T) (td : T d)
     (operand : execRow r E (stores b) [] = .ok t evs (.goto (.owned d)))
     (free : ∀ a ∈ RowEvent.accesses evs, Separate W a.place) :
-    ∃ mid : I → Store, Together W b mid ∧
+    ∃ mid : I → Store, PartStores W b mid ∧
       (∀ i z, W z → StorePut.Agrees (stores i) (mid i) z) ∧
       Keeps.Holds op T .result (fun i => (mid i).get? p) (fun i => some (.owned (op (u i) d))) ∧
       ∀ i (k : Held → Row P), execRow r (accRow left eval x E k) (stores i) [] =
@@ -172,9 +173,9 @@ theorem Together.operation {T : Owned → Prop} {op : Owned → Owned → Owned}
 
 /-- The assignment reads the old value again before displacing it. The
 temporary is masked too, and after the write it only has a type guarantee. -/
-theorem Together.displaced {T : Owned → Prop} {op : Owned → Owned → Owned} {e : Owned}
+theorem PartStores.displaced {T : Owned → Prop} {op : Owned → Owned → Owned} {e : Owned}
     {hold : Held → Held} {x o : Place} {u v : I → Owned}
-    (h : Together W b stores) (masked : W p) (temp : W q) (sep : q.overlaps p = false)
+    (h : PartStores W b stores) (masked : W p) (temp : W q) (sep : q.overlaps p = false)
     (hit : x.redirectBy r.redirect = p) (slot : o.redirectBy r.redirect = q)
     (owned : ∀ w, hold (.owned w) = .owned w)
     (live : ∀ i, ({kind := .read, place := p} : Access).defined (stores i) r.holding = true)
@@ -185,7 +186,7 @@ theorem Together.displaced {T : Owned → Prop} {op : Owned → Owned → Owned}
     ∃ out : I → Store,
       (∀ i, execRow r (displace hold x o C (.owned (v i))) (stores i) acc =
         .ok (out i) (((acc ++ [accessAt .read p]) ++ [accessAt .write q]) ++ [accessAt .write p]) C) ∧
-      Together W b out ∧ Change T (.op e op) (fun i => (stores i).get? p) (fun i => (out i).get? p) ∧
+      PartStores W b out ∧ Change T (.op e op) (fun i => (stores i).get? p) (fun i => (out i).get? p) ∧
       Keeps.Holds op T .varied (fun i => (out i).get? p) (fun i => (out i).get? q) ∧
       ∀ z, p.overlaps z = false → q.overlaps z = false → ∀ i, StorePut.Agrees (stores i) (out i) z := by
   obtain ⟨mid, put, rel, get, away⟩ := h.store temp save
@@ -202,5 +203,43 @@ theorem Together.displaced {T : Owned → Prop} {op : Owned → Owned → Owned}
     exact ⟨w, start, (final i).trans value⟩
   · have back : p.overlaps q = false := by rw [Place.overlaps, Bool.or_comm]; exact sep
     exact ⟨u i, typed i, ((rest q back i).1.2 q (ov_covers_refl q)).symm.trans (get i)⟩
+
+
+/-- The direct assignment is the result case with a displacement temporary.
+Only the operand in the base store needs to be run by the caller. -/
+theorem PartStores.accumulate {T : Owned → Prop} {op : Owned → Owned → Owned} {e : Owned}
+    {eval : List Owned → Except String Owned} {left : Bool} {u : I → Owned}
+    {E : Row Held} {x o : Place} {d : Owned} {hold : Held → Held}
+    (h : PartStores W b stores) (masked : W p) (temp : W q) (sep : q.overlaps p = false)
+    (hit : x.redirectBy r.redirect = p) (slot : o.redirectBy r.redirect = q)
+    (owned : ∀ w, hold (.owned w) = .owned w)
+    (live : ∀ i, ({kind := .read, place := p} : Access).defined (stores i) r.holding = true)
+    (old : ∀ i, (stores i).get? p = some (.owned (u i))) (typed : ∀ i, T (u i))
+    (rule : Combines left eval op T) (td : T d)
+    (operand : execRow r E (stores b) [] = .ok t evs (.goto (.owned d)))
+    (free : ∀ a ∈ RowEvent.accesses evs, Separate W a.place)
+    (save : ∀ i, Writable r (stores i) q (u i))
+    (can : ∀ i, Writable r (stores i) p (op (u i) d)) (C : Control P) :
+    ∃ out : I → Store,
+      (∀ i, execRow r (accRow left eval x E (displace hold x o C)) (stores i) [] =
+        .ok (out i) (((operandEvents left p evs ++ [accessAt .read p]) ++ [accessAt .write q]) ++
+          [accessAt .write p]) C) ∧
+      PartStores W b out ∧ Change T (.op e op) (fun i => (stores i).get? p) (fun i => (out i).get? p) ∧
+      Keeps.Holds op T .varied (fun i => (out i).get? p) (fun i => (out i).get? q) ∧
+      ∀ z, W z → p.overlaps z = false → q.overlaps z = false →
+        ∀ i, StorePut.Agrees (stores i) (out i) z := by
+  obtain ⟨mid, rel, kept, result, prefixRun⟩ :=
+    h.operation (P := P) masked hit live old typed rule td operand free
+  have same (i : I) := kept i p masked
+  have read (i : I) := (same i).1.2 p (ov_covers_refl p)
+  have live' (i : I) : ({kind := .read, place := p} : Access).defined (mid i) r.holding = true := by
+    simpa only [Access.defined, Store.holds, (same i).1.1, read i] using live i
+  obtain ⟨out, runs, agree, change, varied, away⟩ := rel.displaced (e := e) masked temp sep hit slot
+    owned live' (fun i => (read i).symm.trans (old i)) typed result
+    (fun i => (save i).kept (kept i q temp)) (fun i => (can i).kept (same i)) C (operandEvents left p evs)
+  refine ⟨out, fun i => (prefixRun i _).trans (runs i), agree, ?_, varied,
+    fun z hz hp hq i => (kept i z hz).compose (away z hp hq i)⟩
+  rw [show (fun i => (stores i).get? p) = (fun i => (mid i).get? p) from funext read]
+  exact change
 
 end Kernel.Varied
