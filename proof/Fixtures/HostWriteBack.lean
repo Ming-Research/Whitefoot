@@ -102,4 +102,42 @@ private def low (q : Place) : Place := { q with path := [0] }
     us.map fun u => (u.place, u.valid, u.typed))
   [[(false, true, true), (false, true, true)], [(false, true, true)], [(false, true, true)], [(false, true, true)]]
 
+/-! ## A host fills a range before it delivers its result -/
+
+private def filling (values : List Held) : Prog :=
+  { element with
+    what := "a waiting write through a range"
+    text := FirstCaseCorners.textOf (mainOf ["  let v = slots_new::<u8, 2>();",
+      "  place_back(window: &v, value: 3_u8);", "  place_back(window: &v, value: 4_u8);",
+      "  let s = std::probe::fill(dest: &v[0_u64..2_u64]);", exits "s"] " waits")
+    env := ends 0 7 [codeV 7] values }
+
+private def byte (n : Int) : Held := .owned (codeV n)
+
+/-- Check the selected order, the contents before and after delivery, and
+the result binding separately. A short answer leaves the second byte alone. -/
+private def rangeResult (values : List Held) : Option (Bool × List (Option Int) × List (Option Int) × Option Int) := do
+  let p := filling values
+  let l ← p.linked
+  let call ← (SuppliedCallEnds.endsOf p l).find? (·.kind == "host, waiting")
+  let [atEnd] := call.ends | none
+  let base := Place.binding ([], 0) (binderName "v" [0])
+  let cells := [base.below (Layout.slotPath 0), base.below (Layout.slotPath 1)]
+  let params : List (RootEntry p.setting.toRelSetting) :=
+    [⟨"dest", base.root, .range base.run cells [], MT.ref (.run false u8)⟩]
+  let targets ← hostTargets? p.setting params ["dest"]
+  let read := fun (store : Store) (q : Place) => match store.get? q with
+    | some (.owned (.int 8 false n)) => some n
+    | _ => none
+  return (targets.map Prod.fst == cells && hostWritesFit p.setting targets values,
+    cells.map (read atEnd.store), cells.map (read call.moment.store),
+    read call.moment.store (.binding ([], 0) (binderName "s" [3])))
+
+#eval StartedArguments.expect "a full range write" (rangeResult [byte 10, byte 11])
+  (some (true, [some 10, some 11], [some 10, some 11], some 7))
+#eval StartedArguments.expect "a short range write" (rangeResult [byte 10])
+  (some (true, [some 10, some 4], [some 10, some 4], some 7))
+#eval StartedArguments.expect "the second element has the wrong type" (rangeResult [byte 10, .owned .unit])
+  (some (false, [some 10, none], [some 10, none], some 7))
+
 end HostWriteBack
