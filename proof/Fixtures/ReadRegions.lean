@@ -1,4 +1,5 @@
 import Whitefoot.ReadProgram.RegionProof
+import Whitefoot.ReadProgram.ComponentsProof
 
 /-! # The second selection in page_width needs a complete reading. -/
 
