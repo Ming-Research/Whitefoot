@@ -447,20 +447,21 @@ theorem Adds.extends {st T : State σ} (h : Adds st T) : st.Extends T := by
   · intro c hc
     exact h.carried c hc
 
-/-- `T` has what `st` has, at the same roots, names and known formals, and
-carries the same forms. -/
+/-- `T` has what `st` has, at the same roots, names and known formals, carries the
+same forms, and has no version `st` does not have. -/
 structure Quiet (st T : State σ) : Prop where
   adds : Adds st T
   roots : T.roots = st.roots
   names : T.names = st.names
   known : T.known = st.known
   carried : T.carried = st.carried
+  versions : ∀ n ∈ T.nodes, ∀ v, n.kind = .ver v → n ∈ st.nodes
 
-theorem Quiet.refl (st : State σ) : Quiet st st := ⟨Adds.refl st, rfl, rfl, rfl, rfl⟩
+theorem Quiet.refl (st : State σ) : Quiet st st := ⟨Adds.refl st, rfl, rfl, rfl, rfl, fun _ h _ _ => h⟩
 
 theorem Quiet.trans {a b c : State σ} (h1 : Quiet a b) (h2 : Quiet b c) : Quiet a c :=
   ⟨h1.adds.trans h2.adds, h2.roots.trans h1.roots, h2.names.trans h1.names, h2.known.trans h1.known,
-    h2.carried.trans h1.carried⟩
+    h2.carried.trans h1.carried, fun n h v k => h1.versions n (h2.versions n h v k) v k⟩
 
 theorem Quiet.rootVer {st T : State σ} (h : Quiet st T) (r : String) : T.rootVer r = st.rootVer r := by
   unfold State.rootVer
@@ -497,7 +498,7 @@ theorem Facts.kept {st T : State σ} (h : Facts st T) : NodesKept st T := kept_o
 
 theorem Facts.quiet {st T : State σ} (h : Facts st T) : Quiet st T :=
   ⟨⟨fun n hn => by rw [h.nodes]; exact hn, h.kept, h.facts, h.joins, fun c hc => by rw [h.carried]; exact hc⟩,
-    h.roots, h.names, h.known, h.carried⟩
+    h.roots, h.names, h.known, h.carried, fun n hn _ _ => by rw [← h.nodes]; exact hn⟩
 
 theorem Facts.canon {st T : State σ} (h : Facts st T) (x : String) : T.canon x = st.canon x :=
   canon_of_aliases h.aliases x
@@ -676,13 +677,25 @@ theorem addNode_kept (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty)
     rw [addNode_node?_ne st name k ty hx]
     exact hn
 
-theorem addNode_quiet (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
-    Quiet st (st.addNode name k ty) :=
-  ⟨⟨addNode_keeps st name k ty, addNode_kept st name k ty,
-      fun f hf => by rw [addNode_facts]; exact hf, addNode_joins st name k ty,
-      fun c hc => by rw [addNode_carried]; exact hc⟩,
-    addNode_roots st name k ty, addNode_names st name k ty, addNode_known st name k ty,
-    addNode_carried st name k ty⟩
+theorem addNode_adds (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
+    Adds st (st.addNode name k ty) :=
+  ⟨addNode_keeps st name k ty, addNode_kept st name k ty,
+    fun f hf => by rw [addNode_facts]; exact hf, addNode_joins st name k ty,
+    fun c hc => by rw [addNode_carried]; exact hc⟩
+
+theorem addNode_quiet (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
+    Quiet st (st.addNode name (.val v) ty) := by
+  refine ⟨addNode_adds st name _ ty, addNode_roots st name _ ty, addNode_names st name _ ty,
+    addNode_known st name _ ty, addNode_carried st name _ ty, fun n hn _ hk => ?_⟩
+  cases hh : st.has name with
+  | true =>
+    rw [addNode_of_has st name _ ty hh] at hn
+    exact hn
+  | false =>
+    rw [addNode_nodes st name _ ty hh] at hn
+    rcases List.mem_cons.1 hn with rfl | hn
+    · cases hk
+    · exact hn
 
 /-- What a node asks of the state it is added to: its name is free and no
 constant's, what it reads is there, and it is of the kind its form asks. -/
@@ -694,8 +707,8 @@ structure NodeOk (st : State σ) (n : SNode σ) : Prop where
   named : readNamed n = true
 
 theorem addNode_wf {st : State σ} (w : WF st) {name : String} {k : NodeKind} {ty : σ.Ty}
-    (h : st.has name = false → NodeOk st ⟨name, k, ty⟩) : QuietWF st (st.addNode name k ty) := by
-  refine ⟨addNode_quiet st name k ty, ?_⟩
+    (h : st.has name = false → NodeOk st ⟨name, k, ty⟩) : Adds st (st.addNode name k ty) ∧ WF (st.addNode name k ty) := by
+  refine ⟨addNode_adds st name k ty, ?_⟩
   cases hh : st.has name with
   | true =>
     rw [addNode_of_has st name k ty hh]
@@ -775,6 +788,11 @@ theorem addNode_has (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) 
     exact hh
   | false => exact has_of_node? (addNode_node?_self st name _ ty hh)
 
+/-- A value added is no version. -/
+theorem addVal_wf {st : State σ} (w : WF st) {name : String} {v : SVal} {ty : σ.Ty}
+    (h : st.has name = false → NodeOk st ⟨name, .val v, ty⟩) : QuietWF st (st.addNode name (.val v) ty) :=
+  ⟨addNode_quiet st name v ty, (addNode_wf w h).2⟩
+
 theorem addValue_wf {st : State σ} (w : WF st) {name : String} {sv : SVal} {ty : σ.Ty}
     (h : st.has name = false → NodeOk st ⟨name, .val sv, ty⟩) : QuietWF st (st.addValue name sv ty) := by
   unfold State.addValue
@@ -782,7 +800,7 @@ theorem addValue_wf {st : State σ} (w : WF st) {name : String} {sv : SVal} {ty 
   · exact ⟨Quiet.refl st, w⟩
   · next hh =>
     have hh' : st.has name = false := by simpa using hh
-    have h1 := addNode_wf w h
+    have h1 := addVal_wf w h
     refine h1.trans (addTypeFacts_wf h1.2 name ty (addNode_isVal fun h2 => ?_)).quiet
     rw [hh'] at h2
     cases h2
@@ -832,7 +850,7 @@ theorem alias_wf {st : State σ} (w : WF st) (name x : String) : QuietWF st (st.
   have hn := alias_nodes st name x
   refine ⟨⟨⟨fun n h => by rw [hn]; exact h, kept_of_nodes hn, fun f h => by rw [alias_facts]; exact h,
     alias_joins st name x, fun c h => by rw [alias_carried]; exact h⟩, alias_roots st name x, alias_names st name x,
-    alias_known st name x, alias_carried st name x⟩, ?_⟩
+    alias_known st name x, alias_carried st name x, fun n h _ _ => by rw [← hn]; exact h⟩, ?_⟩
   refine w.sameNodes hn ?_ ?_ ?_ ?_ ?_ ?_
   · rw [alias_facts]; exact w.facts
   · rw [alias_roots]; exact w.rootsVer

@@ -1,4 +1,4 @@
-import Whitefoot.Store
+import Whitefoot.Start
 
 /-!
 # Rows and what one step of a row does (EXEC-5)
@@ -25,12 +25,68 @@ inductive Family where
   | op (identity : Owned) (combine : Owned → Owned → Owned)
   | mark (constant : Owned)
 
-/-- One cell the members of an overlap site accumulate, and its family. The
-members' rows access the cell itself; when the site's permission is taken,
-the machine gives each member a copy of its own (`copyPlace`) [WAIT-2]. -/
+/-- What the members of an overlap site accumulate, and its family: one cell,
+or, with `elements`, each of the elements below `cell` that it takes, every
+one a cell of its own [PAR-4]. The row that launches the site gives them, so
+an element is known by its path and not by the members' values. The members'
+rows access the cells themselves; when the site's permission is taken, the
+machine gives each member one copy of its own (`copyPlace`) [WAIT-2]. -/
 structure Cell where
   cell : Place
   family : Family
+  elements : Option Elements := none
+
+/-- The places a cell stands for. -/
+def Cell.places (c : Cell) : CellPlaces := { toPlace := c.cell, elements := c.elements }
+
+/-- One place cell number `index` of a site stands for: the place, its family,
+and the path below a member's copy at which the copy holds its value. -/
+structure CellPart where
+  index : Nat
+  sub : Path
+  cell : Place
+  family : Family
+
+/-- The one part of cell number `i` that is one place. -/
+def Cell.part (c : Cell) (i : Nat) : CellPart := { index := i, sub := [], cell := c.cell, family := c.family }
+
+/-- The parts of a cell numbered `i`. A cell that is one place has one. -/
+def CellPart.Of (x : CellPart) (i : Nat) (c : Cell) : Prop :=
+  x.index = i ∧ x.family = c.family ∧ c.places.Part x.cell x.sub
+
+/-- The parts of the cells a site lists. -/
+def CellPart.In (x : CellPart) (cells : List Cell) : Prop :=
+  ∃ c, cells[x.index]? = some c ∧ x.Of x.index c
+
+@[simp] theorem CellPart.in_nil (x : CellPart) : x.In [] ↔ False :=
+  ⟨fun ⟨_, h, _⟩ => by simp at h, False.elim⟩
+
+theorem CellPart.In.mem {x : CellPart} {cells : List Cell} (h : x.In cells) :
+    ∃ c ∈ cells, x.family = c.family ∧ c.places.Part x.cell x.sub := by
+  obtain ⟨c, at_, _, fam, part⟩ := h
+  exact ⟨c, List.mem_of_getElem? at_, fam, part⟩
+
+theorem CellPart.In.bound {x : CellPart} {cells : List Cell} (h : x.In cells) : x.index < cells.length := by
+  obtain ⟨c, at_, _⟩ := h
+  exact (List.getElem?_eq_some_iff.mp at_).1
+
+/-- The path into the copy of a cell tells the part. -/
+theorem CellPart.In.same {x x' : CellPart} {cells : List Cell} (h : x.In cells) (h' : x'.In cells)
+    (index : x.index = x'.index) {l l' : Path} (pre : x.sub ++ l <+: x'.sub ++ l') : x = x' := by
+  obtain ⟨c, at_, _, fam, part⟩ := h
+  obtain ⟨c', at', _, fam', part'⟩ := h'
+  rw [index, at'] at at_
+  obtain rfl := Option.some.inj at_
+  obtain ⟨cell, sub⟩ := part.same part' pre
+  cases x
+  cases x'
+  simp_all
+
+/-- A cell that is one place is a part of itself. -/
+theorem Cell.part_in {c : Cell} {cells : List Cell} {i : Nat} (h : cells[i]? = some c) (one : c.elements = none) :
+    (c.part i).In cells := by
+  refine ⟨c, h, rfl, rfl, ?_⟩
+  simp [Cell.part, Cell.places, CellPlaces.Part, one]
 
 /-- A host function's identity: its qualified name in its host module
 [HOST-3]. -/
@@ -47,17 +103,61 @@ inductive Test where
 
 -- spec SHARE-1 00eb04b496506146
 -- spec SHARE-3 8a040f393bd3b2a1
-/-- What an atomic statement's header gives the machine: whether its handle
-is read-only [SHARE-1], one-word cells to read before the statement's point,
-each read a step of its own, and the test the point evaluates with the values
-those reads observed. SHARE-2 admits no guard that reaches a one-word cell, so
-the header of a source's statement names none (`atomicHeaderBy_words`): the
+/-- What an atomic statement's header gives the machine: whether its target's
+handle is read-only [SHARE-1], the objects it names beside its target,
+one-word cells to read before the statement's point, each read a step of its
+own, and the test the point evaluates with the values those reads observed.
+SHARE-2 admits no guard that reaches a one-word cell, so the header of a source's statement names none (`atomicHeaderBy_words`): the
 machine runs headers wider than the language's. A statement with no guard
 reads no word and tests `true`. -/
 structure Atomic where
   readOnly : Bool := false
   words : List Place := []
   test : List Held → Test := fun _ => .result true
+  /-- The objects the statement names beside its target, each of which settles
+  once [SHARE-2], in the order the row read their handles. One may be named
+  twice, or be the target. -/
+  beside : List ObjId := []
+
+/-- The objects of a list that are not among `seen`, each once, in order. -/
+def freshObjects (seen : List ObjId) : List ObjId → List ObjId
+  | [] => []
+  | o :: os => if seen.contains o then freshObjects seen os else o :: freshObjects (o :: seen) os
+
+-- spec SHARE-2 bddc4bde815bdf9b
+/-- The objects a statement on `target` names, the target first, each once:
+the statement counts as one handle of each [EXEC-2]. -/
+def Atomic.held (h : Atomic) (target : ObjId) : List ObjId := target :: freshObjects [target] h.beside
+
+theorem freshObjects_not_seen {o : ObjId} : ∀ {os seen : List ObjId}, o ∈ freshObjects seen os → o ∉ seen
+  | [], _, h => by cases h
+  | x :: xs, seen, h => by
+    simp only [freshObjects] at h
+    split at h
+    · exact freshObjects_not_seen h
+    · rename_i new
+      rcases List.mem_cons.mp h with rfl | rest
+      · simpa using new
+      · exact fun mem => freshObjects_not_seen rest (List.mem_cons_of_mem _ mem)
+
+theorem freshObjects_nodup : ∀ (os seen : List ObjId), (freshObjects seen os).Nodup
+  | [], _ => List.nodup_nil
+  | x :: xs, seen => by
+    simp only [freshObjects]
+    split
+    · exact freshObjects_nodup xs seen
+    · exact List.nodup_cons.mpr
+        ⟨fun mem => freshObjects_not_seen mem (List.mem_cons_self ..), freshObjects_nodup xs _⟩
+
+theorem Atomic.held_nodup (h : Atomic) (target : ObjId) : (h.held target).Nodup :=
+  List.nodup_cons.mpr
+    ⟨fun mem => freshObjects_not_seen mem (List.mem_cons_self ..), freshObjects_nodup _ _⟩
+
+theorem Atomic.target_mem_held (h : Atomic) (target : ObjId) : target ∈ h.held target :=
+  List.mem_cons_self ..
+
+theorem Atomic.held_ne_nil (h : Atomic) (target : ObjId) : h.held target ≠ [] := by
+  simp [Atomic.held]
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
 /-- Where control goes after a step, over the program's points `P`. -/
@@ -113,10 +213,11 @@ inductive Control (P : Type) where
   releases a frozen value [SHARE-1] but its end of life. -/
   | scopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) (next : P)
   /-- Begin an atomic statement on the object `target`, whose handle the row
-  read: from this step the statement counts as one handle of the object
-  until it completes [EXEC-2]; its guard's reads of one-word cells are steps
-  of their own, and it takes effect at a later step, when no other statement
-  holds the object and its guard is true [SHARE-3]. -/
+  read, and on each object the header names beside it: from this step the
+  statement counts as one handle of each until it completes [EXEC-2]; its
+  guard's reads of one-word cells are steps of their own, and it takes effect
+  at a later step, when no other statement holds any of these objects and its
+  guard is true [SHARE-3]. -/
   | atomicBegin (target : ObjId) (header : Atomic) (next : P)
   /-- Complete the executing atomic statement. -/
   | atomicEnd (next : P)
@@ -133,9 +234,12 @@ inductive Control (P : Type) where
   | input (dest : Place) (next : P)
   /-- A waiting host call of `fn` with the argument values `args` whose
   permitted histories end with its context's end event: the call starts, and
-  the context ends the execution with a status [EXEC-8, HOST-2]. The host's
-  termination is a step of the host's (`terminateStep`), not of a row. -/
-  | endExecution (fn : HostFn) (args : List Owned) (status : Held)
+  the context ends the execution with a status [EXEC-8, HOST-2]. `dest` is the
+  place the outcome of a call that completes would go to, where the program
+  names one: this call never completes, so the step writes nothing there. The
+  host's termination is a step of the host's (`terminateStep`), not of a
+  row. -/
+  | endExecution (fn : HostFn) (args : List Owned) (status : Held) (dest : Option Place := none)
 
 -- spec EXEC-1 095cbe38de2d13e3
 -- spec EXEC-5 37d029fb801eee2f
@@ -170,13 +274,19 @@ and no type whose Placement cell excludes a const item, a handle's type among
 them, is a const's type [CONST-2], so a constant's value does no work when
 released: it holds no handle and owns no allocation (`consts_static`). No two
 visible consts share a spelling [TYPE-6], so each name is given once
-(`consts_names`). A code with no constant gives none. -/
+(`consts_names`). A code with no constant gives none.
+
+A code also carries what its entry receives, which the start binds
+[PROG-3], and that a caller established it (`entryStart_formed`). A code
+that gives nothing has an entry that receives nothing. -/
 class Code (C : Type) (P : outParam Type) where
   entry : C → P
   rowAt : C → P → ActId → Row P
   consts : C → List (String × Owned) := fun _ => []
   consts_static : ∀ c, (consts c).all (fun x => !x.2.releaseWork) = true := by intro _; rfl
   consts_names : ∀ c, ((consts c).map (·.1)).Nodup := by intro _; exact List.nodup_nil
+  entryStart : C → EntryStart := fun _ => {}
+  entryStart_formed : ∀ c, (entryStart c).Formed := by intro _; exact EntryStart.formed_empty
 
 -- spec EXEC-5 c0d4d0b2f34d338c
 /-- Whether an access is defined in a store: its place exists, holds a value
@@ -215,20 +325,29 @@ inductive RowResult (P : Type) where
   | ok (s : Store) (events : List RowEvent) (c : Control P)
   | stuck (why : String)
 
-/-- What a strand's step reaches besides its own bindings: the object its
-executing atomic statement holds, whether that statement's handle is
-read-only, and, for an overlapped member, each cell it accumulates with the
-copy that stands for it [WAIT-2]. -/
+/-- What a strand's step reaches besides its own bindings: the objects its
+executing atomic statement holds, the statement's target first; whether the
+target's handle is read-only; and, for an overlapped member, the places of
+each cell it accumulates with the copy that stands for them [WAIT-2]. -/
 structure StrandReach where
   holding : List ObjId := []
   readOnly : Bool := false
-  redirect : List (Place × Place) := []
+  redirect : List (CellPlaces × Place) := []
 
 -- spec SHARE-2 18ef00b7a68701b6
-/-- The objects a write, consumption or claim is admitted under: a statement
-whose handle is read-only holds its object's state for reads only. -/
+/-- The objects a write, consumption or claim is admitted under: the target of
+the statement, the first object it holds, where the target's handle is not
+read-only. A statement holds the state of each object beside its target for
+reads only, and that of a target named through a read-only handle too. -/
 def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
-  if r.readOnly then [] else r.holding
+  if r.readOnly then [] else r.holding.take 1
+
+/-- What a statement may write it holds. -/
+theorem StrandReach.writeHolding_sub {r : StrandReach} {o : ObjId} (h : o ∈ r.writeHolding) : o ∈ r.holding := by
+  unfold StrandReach.writeHolding at h
+  split at h
+  · cases h
+  · exact List.mem_of_mem_take h
 
 /-- Why a write is not defined: its place does not exist or does not admit
 it. A row's write and a lifecycle step's write (`lifecycleWrite`) give this

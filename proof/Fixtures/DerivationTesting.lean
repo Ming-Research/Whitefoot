@@ -133,6 +133,15 @@ def theorySets : List (List Lit) := pairsOf theoryPool ++ triplesOf theoryPool
 
 def satisfiable (n : Nat) (b : Int) (ls : List Lit) : Bool := (box n b).any (fun x => ls.all (truth x))
 
+/- An exclusion and the negation of one with the same set are contradictory
+where their expressions agree at every solution, by an equality too, and not
+with another set or another value. -/
+#guard theoryChoices.all fun ch =>
+  theory ch [] [.excl ax [1, 4], .inSet ax [4, 1]] &&
+  theory ch [] [.excl ax [1, 4], .eq (ax - ay), .inSet ay [1, 4]] &&
+  !theory ch [] [.excl ax [1, 4], .inSet ax [1, 5]] &&
+  !theory ch [] [.excl ax [1, 4], .inSet ay [1, 4]]
+
 /-- The sets some order finds contradictory though a point makes every
 literal true [DerTheorySound]. -/
 def theoryUnsound : List Nat :=

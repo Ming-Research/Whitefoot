@@ -145,6 +145,9 @@ theorem lastReturn (h : Adds R m n) (idle : ∀ k, Kept hs k → R k) (s : Stran
   · exact h
   · exact (h.emit fun k hk => idle k (end_idle _ _ k hk)).dropOne _
 
+theorem note (h : Adds R m n) (o : StrandId) (site : Nat) (pt : P) : Adds R m (n.noteLaunch o site pt) :=
+  Adds.same h rfl
+
 theorem launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach}
     {entries : List (P × List (String × Held))} {i : Nat} (h : Adds R m n)
     (idle : ∀ k, Kept hs k → R k) : Adds R m (startMembers n y o site cells r i entries).1 := by
@@ -208,9 +211,9 @@ theorem endMany {xs : List ObjId} {ps : List Pending} (h : Adds R m n)
     have there := end_there first
     exact ih (endOne h (put y (keys y there.1)) first) (fun o mem => keys o (there.2 o mem)) rest
 
-theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : Adds R m n)
-    (idle : ∀ k, Kept r.writeHolding k → R k) (ok : reduceCell n s r acts i cl = .ok u) : Adds R m u := by
-  have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, Kept r.writeHolding k := by
+theorem reduce {r : StrandReach} {acts : List ActId} {cl : CellPart} (h : Adds R m n)
+    (idle : ∀ k, Kept r.writeHolding k → R k) (ok : reduceCell n s r acts cl = .ok u) : Adds R m u := by
+  have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }, Kept r.writeHolding k := by
     intro k hk
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
     exact ⟨fun _ => rfl, (by rintro _ ⟨⟩ o root; cases root), fun _ e => nomatch e⟩
@@ -233,18 +236,14 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : 
     · cases ok
       exact h.emit fun k hk => idle k (reads k hk)
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} (idle : ∀ k, Kept r.writeHolding k → R k) :
-    ∀ {cells : List Cell} {n u : Machine P} {i : Nat},
-    Adds R m n → reduceCells n s r acts i cells = .ok u → Adds R m u
-  | [], _, _, _, h, ok => by
-    cases ok
-    exact h
-  | cl :: cs, n, u, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact reduceAll idle (reduce h idle first) ok
-    · cases ok
+theorem reduceAll {r : StrandReach} {acts : List ActId} (idle : ∀ k, Kept r.writeHolding k → R k)
+    {cells : List Cell} {n u : Machine P} {i : Nat} (h : Adds R m n)
+    (ok : reduceCells n s r acts i cells = .ok u) : Adds R m u :=
+  reduceCells_keeps (R := Adds R m) ok
+    (fun ks reads => h.emit fun k hk => idle k (by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact ⟨fun _ => rfl, (by rintro _ ⟨⟩ o root; cases root), fun _ e => nomatch e⟩))
+    (fun _ _ _ _ g first => reduce g idle first)
 
 theorem results {r : StrandReach} (idle : ∀ k, Kept r.writeHolding k → R k) :
     ∀ {ids : List StrandId} {n u : Machine P},
@@ -281,13 +280,13 @@ that has a record or that the strand holds; a control of the last two ends
 handles in its step. -/
 def Used (m : Machine P) (st : Strand P) (ctl : Control P) (k : EvKind) : Prop :=
   Kept st.reach.writeHolding k ∨ (∃ o d next, ctl = .share o d next ∧ k = .share o) ∨
-    (∃ o h next, ctl = .atomicBegin o h next ∧ k = .atomicBegin o) ∨
+    (∃ t h next, ctl = .atomicBegin t h next ∧ ∃ o ∈ h.held t, k = .atomicBegin o) ∨
     (∃ o ∈ st.holding, ∃ next, ctl = .atomicEnd next ∧ k = .atomicEnd o) ∨
     (ctl.ends = true ∧ ∃ o, (m.obj? o ≠ none ∨ o ∈ st.holding) ∧ (k = .close o ∨ k = .handleEnd o))
 
 theorem Used.not_create {m : Machine P} {st : Strand P} {ctl : Control P} {k : EvKind} (h : Used m st ctl k) (o : ObjId) :
     k ≠ .create o := by
-  rcases h with h | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl | rfl⟩
+  rcases h with h | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl | rfl⟩
   · exact idle_not_create h.1 o
   all_goals exact fun e => nomatch e
 
@@ -351,9 +350,9 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     simp only [applyControl] at ok
     split at ok
     · cases ok
-      exact (launch (h.counts _ _) idle).set _
+      exact (note (launch (h.counts _ _) idle) _ _ _).set _
     · cases ok
-      refine Adds.set (Adds.emit ?_ ?_) _
+      refine Adds.set (note (Adds.emit ?_ ?_) _ _ _) _
       · refine Adds.same h ?_
         exact (inOrderTrace _ _ _ _ _).trans rfl
       · intro k hk
@@ -406,14 +405,16 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
     · split at ok
       · rename_i began
         cases ok
-        simp only [beginStatement] at began
-        repeat' split at began
+        refine Adds.set (beginStatements_keeps (R := Adds (Used m st (.atomicBegin k hd next)) m)
+          (fun named kept one => ?_) h began) _
+        simp only [beginStatement] at one
+        repeat' split at one
         all_goals first
           | contradiction
-          | (cases began
-             refine Adds.set (Adds.emit (h.obj _ _) fun k hk => ?_) _
+          | (cases one
+             refine Adds.emit (kept.obj _ _) fun k hk => ?_
              rw [List.mem_singleton.mp hk]
-             exact .inr (.inr (.inl ⟨_, _, _, rfl, rfl⟩)))
+             exact .inr (.inr (.inl ⟨_, _, _, rfl, _, named, rfl⟩)))
       · cases ok
   | atomicEnd next =>
     simp only [applyControl] at ok
@@ -465,7 +466,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
       cases ok
       exact ((write h idle put).counts _ _).set _
     · contradiction
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · contradiction
@@ -509,18 +510,23 @@ inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (b
   | share {f callers store evs o dest next} (ran : Ran c m x f callers store evs (.share o dest next))
       (counted : HeldLive.Counted m o) (seen : ∀ b ∈ RowEvent.accesses evs, .access b ∈ before) :
       Src c m x known before (.share o)
-  | begin {f callers store evs o h next} (ran : Ran c m x f callers store evs (.atomicBegin o h next))
+  | begin {f callers store evs t o h next} (ran : Ran c m x f callers store evs (.atomicBegin t h next))
+      (named : o ∈ h.held t)
       (seen : ∀ b ∈ RowEvent.accesses evs, .access b ∈ before) : Src c m x known before (.atomicBegin o)
-  | create {o : ObjId} (fresh : m.obj? o = none) (there : known o) : Src c m x known before (.create o)
-  | made {o : ObjId} (kind : ObjKind) (after : .create o ∈ before) (last : ∃ pre, before = pre ++ [.create o]) :
+  | create {o : ObjId} {f callers store evs kind walk value dest next} (fresh : m.obj? o = none) (there : known o)
+      (ran : Ran c m x f callers store evs (.create kind walk value dest next)) : Src c m x known before (.create o)
+  | made {o : ObjId} {f callers store evs walk value dest next} (kind : ObjKind) (after : .create o ∈ before)
+      (last : ∃ pre, before = pre ++ [.create o])
+      (ran : Ran c m x f callers store evs (.create kind walk value dest next)) :
       Src c m x known before (.access { kind := .write, place := ⟨kind.root o, []⟩ })
   | word {o h seen next p w} (owes : x.pending = []) (mode : x.mode = .atomic o h seen next)
       (here : h.words[seen.length]? = some p) (root : p.root = .word w) :
       Src c m x known before (.access { kind := .read, place := p })
-  | effect {o h seen next} (mode : x.mode = .atomic o h seen next) : Src c m x known before (.atomicEffect o)
+  | effect {t o h seen next point} (mode : x.mode = .atomic t h seen next) (named : o ∈ h.held t) :
+      Src c m x known before (.atomicEffect o point)
   | test {o h seen next reads prior a rest} (owes : x.pending = []) (mode : x.mode = .atomic o h seen next)
       (all : h.words[seen.length]? = none)
-      (tested : evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads))
+      (tested : evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] = .ok (true, reads))
       (split : reads = prior ++ a :: rest) (seen : ∀ b ∈ prior, .access b ∈ before) :
       Src c m x known before (.access a)
   | complete {o : ObjId} {f callers store evs next} (held : o ∈ x.holding)
@@ -783,11 +789,11 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       | [], right =>
         simp only [List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, _⟩ := right
-        exact ⟨.create absent there, .inr (.inl (by simpa using row_clean evs))⟩
+        exact ⟨.create absent there ran, .inr (.inl (by simpa using row_clean evs))⟩
       | [d], right =>
         simp only [List.cons_append, List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, rfl, _⟩ := right
-        exact ⟨.made kind (by simp) ⟨_, rfl⟩, .inr (.inr ⟨_, kind, _, rfl, row_clean evs, rfl⟩)⟩
+        exact ⟨.made kind (by simp) ⟨_, rfl⟩ ran, .inr (.inr ⟨_, kind, _, rfl, row_clean evs, rfl⟩)⟩
       | d :: d' :: mid, right =>
         simp at right
     · cases mid with
@@ -795,7 +801,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
         simp only [List.append_nil] at left
         simp only [List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, _⟩ := right
-        exact ⟨.create absent there, .inr (.inl (left ▸ row_clean evs))⟩
+        exact ⟨.create absent there ran, .inr (.inl (left ▸ row_clean evs))⟩
       | cons d mid =>
         simp only [List.cons_append, List.cons.injEq] at right
         obtain ⟨rfl, _⟩ := right
@@ -810,7 +816,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
     have seen : ∀ a ∈ RowEvent.accesses evs, EvKind.access a ∈ evs.map RowEvent.toEvKind ++ before :=
       fun a ha => List.mem_append_left _ (row_seen ha)
     refine ⟨?_, .inr (.inl clean)⟩
-    rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨o, h, next, rfl, rfl⟩ | ⟨o, held, next, rfl, rfl⟩ |
+    rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨t, h, next, rfl, o, named, rfl⟩ | ⟨o, held, next, rfl, rfl⟩ |
       ⟨ends, o, there, rfl | rfl⟩
     · exact (At.idle (c := c) (x := x) hk).src
     · refine .share ran (HeldLive.counted_of_handles (handles o) ?_) seen
@@ -823,7 +829,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       split at shared <;> try contradiction
       rename_i positive
       exact ⟨ob, found, by simpa using positive⟩
-    · exact .begin ran seen
+    · exact .begin ran named seen
     · exact .complete held ran
     all_goals
       have there : m.obj? o ≠ none ∨ o ∈ x.holding := there.imp (fun some none => some (by
@@ -964,22 +970,28 @@ theorem atomicPath {es : List Effect} {st : Strand P} {o : ObjId} {h : Atomic} {
       · rename_i reads tested
         cases raw
         refine Lists.path ((Lists.emit m st.id _ recs).same rfl) fun pre k post split => ?_
-        cases pre with
-        | nil =>
-          simp only [List.nil_append, List.cons.injEq] at split
-          obtain ⟨rfl, _⟩ := split
-          exact ⟨.effect mode, .inr (.inl fun _ => List.not_mem_nil)⟩
-        | cons d pre =>
-          simp only [List.cons_append, List.cons.injEq] at split
-          obtain ⟨rfl, split⟩ := split
-          obtain ⟨l₁, l₂, parts, rfl, tail⟩ := List.map_eq_append_iff.mp split
-          obtain ⟨a, l₃, rfl, rfl, _⟩ := List.map_eq_cons_iff.mp tail
-          refine ⟨.test owes mode all tested parts fun b hb =>
-            List.mem_cons_of_mem _ (List.mem_map.mpr ⟨b, hb, rfl⟩), .inr (.inl fun y mem => ?_)⟩
-          rcases List.mem_cons.mp mem with e | mem
-          · cases e
-          · obtain ⟨_, _, e⟩ := List.mem_map.mp mem
+        have clean : Clean pre := fun y mem => by
+          have there : EvKind.create y ∈ h.effects o ++ reads.map EvKind.access :=
+            split ▸ List.mem_append_left _ mem
+          rcases List.mem_append.mp there with there | there
+          · obtain ⟨_, _, _, e⟩ := Atomic.effects_of there
             cases e
+          · obtain ⟨_, _, e⟩ := List.mem_map.mp there
+            cases e
+        refine ⟨?_, .inr (.inl clean)⟩
+        rcases List.append_eq_append_iff.mp split with ⟨mid, rfl, parts⟩ | ⟨mid, front, parts⟩
+        · obtain ⟨l₁, l₂, eq, rfl, tail⟩ := List.map_eq_append_iff.mp parts
+          obtain ⟨a, l₃, rfl, rfl, _⟩ := List.map_eq_cons_iff.mp tail
+          exact .test owes mode all tested eq fun b hb =>
+            List.mem_append_right _ (List.mem_map.mpr ⟨b, hb, rfl⟩)
+        · cases mid with
+          | nil =>
+            obtain ⟨a, l₃, eq, rfl, _⟩ := List.map_eq_cons_iff.mp parts.symm
+            exact .test (prior := []) owes mode all tested eq fun b hb => absurd hb List.not_mem_nil
+          | cons d mid =>
+            obtain ⟨rfl, _⟩ := List.cons.inj parts
+            obtain ⟨_, named, _, rfl⟩ := Atomic.effects_of (front ▸ List.mem_append_right _ List.mem_cons_self)
+            exact .effect mode named
       · split at raw
         · cases raw
           exact idlePath ((Adds.refl m).set _)

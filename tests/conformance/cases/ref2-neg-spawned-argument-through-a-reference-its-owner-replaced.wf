@@ -1,0 +1,27 @@
+struct Part {
+  x: u64;
+  y: u64;
+}
+
+struct Whole {
+  p: Part;
+  xs: Array<u64, 4>;
+  opt: Option<u64>;
+}
+
+fn later(v: u64) -> result: u64 pure waits {
+  return v;
+}
+
+fn probe(start: Whole) -> result: u64 pure waits {
+  doc "REF-2, WAIT-3: The owner is replaced and the ended reference is then read in the argument of a started call.";
+  let w = start;
+  let r = &w.p;
+  set w = start;
+  let v = spawn later(v: r^.x);
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

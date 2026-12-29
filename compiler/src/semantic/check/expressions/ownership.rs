@@ -3,6 +3,24 @@
 use super::*;
 
 impl Checker<'_, '_> {
+    /// The rule a use of `place` breaks where it is bare and its type lacks copy, or is a `move` of
+    /// a copy value. Under the specification the spelling is OWN-16's; a consumption through a
+    /// reference, one whose position consumes however it is written included, is also of a place
+    /// rooted in no own-mode binding, which is OWN-1's, the rule defined first [DIAG-4]. A window
+    /// slot or an array element takes OWN-16 either way, since OWN-1 forms no rejection there.
+    pub(in crate::semantic::check) fn misspelled_use_rule(
+        &self,
+        place: NodeId,
+        consumes: bool,
+    ) -> Result<crate::SemanticRule, CheckStop> {
+        let declarations = &self.types.declarations;
+        Ok(if consumes && declarations.tree.place_has_dereference(place)? {
+            crate::SemanticRule::Own1
+        } else {
+            crate::SemanticRule::Own16
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::semantic::check) fn ownership_issue(
         &self,

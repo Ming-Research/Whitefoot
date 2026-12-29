@@ -20,7 +20,7 @@ fn affine_slot_windows_fill_overwrite_empty_and_release_per_element() {
     // carried retired with the `buffer` storage class and `buffer_vacant`
     // [BLK-2, TYPE-9], and v0.60 has no spelling for it to guard. What the
     // release walk still owes is the one `Some` cell the program leaves in a
-    // slot: the window is frame-resident [STOR-1], its element release is
+    // slot: the window is frame-resident [TYPE-12], its element release is
     // derived over the slots in ascending logical index order, and the `Box`
     // it holds is freed after its content [PROV-6, STOR-3, WIN-3].
     assert!(llvm.contains("call ptr @wf__heap_take"));

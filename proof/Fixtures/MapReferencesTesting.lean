@@ -58,9 +58,9 @@ private def usable (set : RPlace Ty) (e : Ev Ty) (told : Bool := false) (direct 
   | some "REF-2", some "REF-2" => some false
   | _, _ => none
 
-private def insert (p : RPlace Ty) : Ev Ty := .call 1 [.ref p] [p] none false
+private def insert (p : RPlace Ty) : Ev Ty := .call 1 [.ref p] [p] [] false
 private def rowOf (ps : List (List (StepR Ty))) : Ev Ty :=
-  .call 1 [.ref (wholeOf "sets")] (ps.map fun s => ⟨.binding "sets", s⟩) none false
+  .call 1 [.ref (wholeOf "sets")] (ps.map fun s => ⟨.binding "sets", s⟩) [] false
 private def part (w : WinPart) : List (StepR Ty) := [.part setsTy w]
 private def len : List (StepR Ty) := [.measure Layout.len]
 
@@ -174,7 +174,7 @@ private def innerCall (written : RPlace Ty) : Bool :=
          .formRef "slot" ⟨.binding "outer", [.deref, .index outerTy 1]⟩,
          .selectRef (via "slot") 1 [("group", 0)],
          .formEntries "inner" (wholeOf "m") ⟨.binding "group", [.deref, .field 0]⟩ 2,
-         .call 1 [.ref (via "inner"), .ref written] [written] none false] }] },
+         .call 1 [.ref (via "inner"), .ref written] [written] [] false] }] },
      { params := [("es", entriesOf Ty.u8, .ref), ("ks", keySetTy, .ref)],
        row := [⟨.reads, ⟨"es", []⟩⟩, ⟨.writes, ⟨"ks", []⟩⟩] }]
 #guard !innerCall (wholeOf "keys")
@@ -195,7 +195,7 @@ private def transfer (set : RPlace Ty) (one : Bool) : Bool :=
          { evs := [.init "tmp" (.leaf (.lit (Prelude.KeySet.owned {}))), .branch (wholeOf "more")], succ := [1, 2] },
          { evs := [.formEntries "picked" (via "m") set 0], succ := [3] },
          { evs := [.formEntries "picked" (via "m") (via "ks") 1], succ := [3] },
-         { evs := [.call 0 [.ref (via "m"), .ref (via "ks"), .own (.lit (.bool false)), .ref arg] [] none true] }] }]
+         { evs := [.call 0 [.ref (via "m"), .ref (via "ks"), .own (.lit (.bool false)), .ref arg] [] [] true] }] }]
 #guard !transfer (wholeOf "tmp") false
 #guard !transfer (wholeOf "tmp") true
 #guard transfer (via "ks") false
@@ -222,7 +222,7 @@ private def updateRules (source target : RPlace Ty) (argument : Arg Ty) (after :
       syms := [(5, "k")]
       nodes := [{ evs := [.formRef "k" source], succ := [1] },
         { evs := [.update target 1 [argument] []], succ := [2] }, { evs := after, succ := [3] },
-        { evs := [.ret none none], succ := [] }] }
+        { evs := [.ret [] none], succ := [] }] }
   (checkOwnership nestCells (fun _ _ _ => false) [caller, {}]).map (·.rule)
 
 private def byKey : Arg Ty := .own (.use ⟨.binding "m", [.key 5]⟩ .bare)
@@ -256,7 +256,7 @@ private def joinedRules (left right target : RPlace Ty) : List String :=
       locals := [("k", groupTy, .ref)]
       nodes := [{ evs := [], succ := [1, 2] }, { evs := [.formRef "k" left], succ := [3] },
         { evs := [.formRef "k" right], succ := [3] }, { evs := [.update target 1 [itself] []], succ := [4] },
-        { evs := [.ret none none], succ := [] }] }
+        { evs := [.ret [] none], succ := [] }] }
   (checkOwnership nestCells (fun _ _ _ => false) [caller, {}]).map (·.rule)
 
 /-- The rules that reject the same update in a loop, whose rounds each form
@@ -267,7 +267,7 @@ private def loopedRules (first next target : RPlace Ty) : List String :=
       locals := [("k", groupTy, .ref)]
       nodes := [{ evs := [.formRef "k" first], succ := [1] }, { evs := [], succ := [2, 3] },
         { evs := [.update target 1 [itself] [], .formRef "k" next], succ := [], back := some 1 },
-        { evs := [.ret none none], succ := [] }] }
+        { evs := [.ret [] none], succ := [] }] }
   (checkOwnership nestCells (fun _ _ _ => false) [caller, {}]).map (·.rule)
 
 private def otherGroup : RPlace Ty := ⟨.binding "other", [.field 0]⟩

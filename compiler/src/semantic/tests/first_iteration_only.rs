@@ -1,10 +1,10 @@
-//! A counted loop whose body never reaches its next iteration [ENT-5]: in
+//! A counted loop whose body never reaches its next iteration [STATE-3]: in
 //! the body the binder is any value of its range, so nothing is proved from
 //! its being the first one, and no overlap [PAR-2] rests on that.
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::loop_permission::{LoopDenial, LoopVerdict};
+use super::super::kernel::permission::Verdict;
 use super::with_semantics;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -33,7 +33,7 @@ const APART: &str = "(\n    k in 0_u64..count,\n    apart(a, b) {\n    }\n  )";
 const COPY: &str = "    let v = data^[k];\n    set out^[k] = v;\n";
 
 /// The verdicts of the loops of `once`, in source order.
-fn verdicts(source: &str) -> Vec<LoopVerdict> {
+fn verdicts(source: &str) -> Vec<Verdict> {
     with_semantics(source.as_bytes(), |outcome| match outcome {
         SemanticOutcome::Complete(program) => program
             .data
@@ -87,13 +87,15 @@ fn no_obligation_rests_on_the_binder_being_its_first_value() {
                 APART,
                 "    invariant first: k <= 0_u64;\n    let v = data^[0_u64];\n    set out^[0_u64] = v;\n",
             ),
-            SemanticRule::Inv1,
+            // The header's certificate comes before the body's invariant, and
+            // both writes are of one place.
+            SemanticRule::Par3,
         ),
         (
-            "a certificate from an operand's interval",
+            "an index from an operand's interval",
             once(
                 &["1_u64 <= data^.len", "1_u64 <= out^.len"],
-                APART,
+                PLAIN,
                 "    let v = data^[0_u64];\n    let square = k *wrap k;\n    let r = k -wrap square;\n    set out^[r] = v;\n",
             ),
             SemanticRule::Op4,
@@ -123,7 +125,7 @@ fn no_obligation_rests_on_the_binder_being_its_first_value() {
                 PLAIN,
                 &either,
             ),
-            SemanticRule::Inv1,
+            SemanticRule::Rel6,
         ),
     ];
     let wrong = cases
@@ -148,8 +150,8 @@ fn the_rejection_leads_to_a_guard_on_the_binder() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected a rejection, got {outcome:?}");
         };
-        let SemanticIssueKind::UndischargedBoundsObligation {
-            residual,
+        let SemanticIssueKind::UnprovedObligation {
+            obligation: residual,
             mechanical_fix,
             ..
         } = issue.kind()
@@ -158,7 +160,7 @@ fn the_rejection_leads_to_a_guard_on_the_binder() {
         };
         assert_eq!(residual, "k < data^.len");
         assert!(
-            mechanical_fix.contains("guard the access with `if k < data^.len`"),
+            mechanical_fix.contains("guard `data^[k]` with `if k < data^.len {"),
             "{mechanical_fix}"
         );
     });
@@ -166,7 +168,7 @@ fn the_rejection_leads_to_a_guard_on_the_binder() {
         "    if k < data^.len {\n      let v = data^[k];\n      set out^[k] = v;\n    }\n";
     assert_eq!(
         verdicts(&once(&requires, PLAIN, guarded)),
-        [LoopVerdict::PermittedEligible]
+        [Verdict::Granted]
     );
 }
 
@@ -185,7 +187,7 @@ fn a_bound_on_the_whole_range_keeps_the_overlap() {
     ] {
         assert_eq!(
             verdicts(&once(requires, PLAIN, COPY)),
-            [LoopVerdict::PermittedEligible]
+            [Verdict::Granted]
         );
     }
 }
@@ -204,9 +206,7 @@ fn a_header_invariant_on_the_first_value_gives_no_overlap() {
     assert!(
         matches!(
             verdicts.as_slice(),
-            [LoopVerdict::Denied(
-                LoopDenial::RestsOnAnotherIteration { .. }
-            )]
+            [Verdict::NotGranted(_) | Verdict::Rests(_)]
         ),
         "{verdicts:?}"
     );

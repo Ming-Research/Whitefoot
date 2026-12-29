@@ -524,7 +524,7 @@ theorem outsideKeepsBelow : OutsideKeepsBelow := by
       rw [endedTakesNoStep C P c (env.below L) m s (by rw [was]; rfl)] at step
       cases step
   have b : Between c env J T L m n n os :=
-    ⟨everywhere faithful _, pair.outside, pair.related.1.ended.1.symm.trans live, .refl n, pair.outside.reaches,
+    ⟨everywhere faithful _, pair.outside, pair.related.shared.ended.1.symm.trans live, .refl n, pair.outside.reaches,
       sites, holds⟩
   obtain ⟨y, look, ly, idle⟩ := stepping below reach step host
   obtain ⟨none, x, hx, _⟩ := b.back look
@@ -580,7 +580,7 @@ theorem outsideKeepsBelow : OutsideKeepsBelow := by
 open SerialSites in
 theorem serialTurnKept : SerialTurnKept := by
   intro C P Q _ c env J T L m n s faithful pair own moves early
-  obtain ⟨shared, os, distinct, opens, cover, defined, together⟩ := pair.related
+  obtain ⟨shared, os, distinct, opens, cover, defined, together, _⟩ := pair.related []
   have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
   have holds : m.LevelAt L n os :=
     (relatedByRegion C P Q c env J T L m n os ⟨faithful, pair.outside⟩ sites).mp ⟨defined, together⟩

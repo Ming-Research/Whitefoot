@@ -92,7 +92,7 @@ def store : Store := { roots := [(.binding act0 "a", .owned (.int 64 false 7))] 
 /-- A frame whose root `r` holds a range reference to the elements `es`. -/
 def frameOf (es : List Place) : RelFrame setting :=
   { entry := store, now := store, history := (),
-    roots := [{ name := "r", root := .binding act0 "r", held := .range elemPlace es, ty := T.arr }] }
+    roots := [{ name := "r", root := .binding act0 "r", held := .range elemPlace.run es, ty := T.arr }] }
 
 def t : Term := .deref (.name "r")
 

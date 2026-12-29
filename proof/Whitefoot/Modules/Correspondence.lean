@@ -186,10 +186,12 @@ def suffixes (depth : Nat) (field : Bool) : List STok → Bool
         | .lit s => s.startsWith "." && s != ".." && suffixes 0 false rest
         | _ => false
 
-/-- Whether an expression is one atom: one token, or a place, which is one
-atom with its suffixes [GRAM-5]. -/
+/-- Whether an expression is one atom: one token, a generic literal, whose
+suffix is a token of its own, or a place, which is one atom with its suffixes
+[GRAM-5]. -/
 def oneAtom : List STok → Bool
   | [_] => true
+  | [.lit s, .binder _] | [.lit s, .path _] => s.endsWith "_"
   | .lit "entry" :: .lit "(" :: rest => ((afterClose 0 rest).map (suffixes 0 false)).getD false
   | .binder _ :: rest | .path _ :: rest => suffixes 0 false rest
   | _ => false
