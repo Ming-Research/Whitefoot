@@ -27,7 +27,9 @@ theorem edge_binding (reads : R.Reads src) (edge : EdgeFrom R src m prior s f st
     have away : ∀ act ∈ acts, placed act ≠ some x := by
       intro act mem
       have ok := argsOnly act mem
-      cases act <;> first | exact fun e => nomatch e | cases ok
+      cases act with
+      | declare | atomic => cases ok
+      | _ => simp [placed]
     exact ((acts_back taken ⟨v, hv, cover⟩).2.2.2 x away).trans (reading_place own)
 
 /-- The place, the actual reference held there and its typed entry
