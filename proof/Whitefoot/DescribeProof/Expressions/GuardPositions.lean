@@ -331,8 +331,9 @@ theorem guardPositions_of_reads (R : Reader) (src : SourceProgram) (reads : R.Re
 theorem guards_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (others : OthersAndAtomic) :
     EveryDescribed GuardsTake :=
-  guards_taken places forms entries covered formed typed ways selects refs led keys others guardPositions_of_reads
+  guards_taken places forms entries covered formed typed ways selects refs known led keys others guardPositions_of_reads
 
 end Kernel.DescribeProof
