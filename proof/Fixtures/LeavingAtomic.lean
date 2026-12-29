@@ -350,6 +350,58 @@ private def Tried.problems (t : Tried) (without : Option SourcePt := none) : Lis
     let (run, code) := t.problems
     (run.take 2 ++ code).map (s!"{t.what}: " ++ ·)
 
+/-- Run the child while the forwarding activation is waiting at its whole join. -/
+private def savedFailureInterval : Option (List String) := do
+  let t : Tried := { n := 0, seen := 6, code := 9, ofCall := false, starts := true }
+  let tree ← DeclaredPlaces.treeOf t.text
+  let c : SourceCodeK := { source := readSource tree, params := triedParams }
+  let pos : SPos := [2, 0, 1]
+  let throughSave := stepUntil c [] (rootAt (sp "tried" pos 12)) 100 (Machine.start c)
+  let before ← throughSave.dropLast.getLast?
+  let saved ← throughSave.getLast?
+  let st ← saved.strand? []
+  let fr ← st.frames.head?
+  let [dest] := fr.dests | none
+  let q := st.reached (Place.binding fr.act (hiddenName "ret0" pos))
+  let operand := st.reached (Place.binding fr.act (binderName "given" [0]))
+  let failure ← before.store.get? operand
+  let joining := fun (m : Machine SourcePt) => (m.strand? []).any fun s =>
+    match s.mode with
+    | .joining ids _ next => ids == [[0]] && next == sp "tried" pos 9
+    | _ => false
+  let throughJoin := stepUntil c [] joining 100 saved
+  let waiting ← throughJoin.getLast?
+  let childSteps := stepUntil c [0] (fun _ => false) 100 waiting
+  let completed ← childSteps.getLast?
+  let rest := picked c {} 100 completed
+  let afterSave := thenBy (thenBy throughJoin (fun _ => childSteps)) (fun _ => rest)
+  let touches := fun (e : Event) => match e.kind with
+    | .access a => a.place.overlaps q
+    | _ => false
+  let pairs := afterSave.zip afterSave.tail
+  let interval := pairs.takeWhile fun (before, _) =>
+    !rootAt (sp "tried" pos 4) before || (before.strand? []).any (fun s => !s.pending.isEmpty)
+  let (sink, returned) ← pairs[interval.length]?
+  let atRelease := st.reached (Place.binding fr.act "cell")
+  let release := fun (e : Event) => match e.kind with
+    | .access a => e.strand == [] && a.kind == .consume && a.place == atRelease
+    | _ => false
+  let intervening := interval.flatMap fun (m, n) => stepEvents m n
+  let final ← rest.getLast?
+  pure <| problem (rootAt (sp "tried" pos 12) saved && saved.store.get? q == some failure &&
+      (stepEvents before saved).any touches) "the forwarding step did not save the original failure" ++
+    problem (joining waiting && childSteps.length > 1 && (completed.strand? [0]).any (·.completed))
+      "the child did not run to completion while the parent waited" ++
+    problem (eventsInOrder intervening [rootEvent (.join [0]), release]) "the join and release are out of order" ++
+    problem (intervening.all (!touches ·) && interval.all (fun (m, n) =>
+      m.store.acts.contains fr.act && n.store.acts.contains fr.act)) "the interval touched the result or ended its activation" ++
+    problem (sink.store.get? q == some failure && (stepEvents sink returned).any touches &&
+      returned.store.get? (st.reached dest) == some failure && final.ended.bind Fixture.statusOf == some 0)
+      "the sink did not take the saved failure and deliver it to the caller"
+
+#eval expectNone "a saved failure is untouched while its child runs and its releases finish" <|
+  savedFailureInterval.getD ["the execution did not reach the return sink"]
+
 -- Without its edge from any of its points, a propagated failure is found by
 -- the run's comparison and by the check of the code.
 #eval expectNone "a propagated failure without an edge is found" <|
