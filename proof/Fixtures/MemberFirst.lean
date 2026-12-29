@@ -104,4 +104,12 @@ theorem hostProgress : ∃ n es, runControl (supplyRow x) = .next n es :=
         Store.put, x, v, Place.binding, Option.some.injEq, forall_eq']
       decide +kernel)
 
+theorem soleStep {i : Bool} {m : M} {y : StrandId} {st : Strand Pt} {f : Frame Pt}
+    (ready : MemberEntry.Prepared (program i) takeAll m y st f) :
+    ∃ n, stepBy (program i) takeAll.solo m y = some n ∧
+      ∀ j e a, m.trace.size ≤ j → n.trace[j]? = some e → e.kind = .access a →
+        e.strand = y ∧ e.origin = y ∧ MemberEntry.Occurrence (program i) takeAll m n st f j a := by
+  obtain ⟨n, run⟩ := MemberEntry.firstRun ready
+  exact ⟨n, run.committed, run.occurrences⟩
+
 end Probe.MemberEntryCase

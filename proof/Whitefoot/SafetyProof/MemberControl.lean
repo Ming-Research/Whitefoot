@@ -121,7 +121,8 @@ theorem controlNext {accs : List Access} {eff : List Effect}
       exact dest
     obtain ⟨n, ok⟩ := writeNext (m := b) st.id there
     have made : share m st.id st.writes o (st.reached d) = .ok n := by
-      simp only [share, found, bne_iff_ne, live, ↓reduceIte]
+      simp only [share, found, bne_iff_ne]
+      rw [if_pos live]
       exact ok
     simp only [applyControl, made]
     exact ⟨_, _, rfl⟩
