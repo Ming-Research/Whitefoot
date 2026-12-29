@@ -41,6 +41,8 @@ theorem stood_after_call (reads : ReadsTrace (R.setting src) (R.history src))
       withExpr (R.params src) (R.source src) f.readAct scope fuel e k)
     {callee : String} {targs : List String} {own : List RowEvent} {r : Owned}
     (called : CalledInPlace R src m s f callee targs a.store own r) :
+    execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      execRow strand.reach (k (.owned r)) a.store own ∧
     Stood R src m s f st strand (k (.owned r)) own []
       { a with history := R.history src (m.afterRow s a.store own).trace } := by
   obtain ⟨_, _, _, _, _, _, _, found, named', read', item', _, _, walk⟩ := called
@@ -48,7 +50,8 @@ theorem stood_after_call (reads : ReadsTrace (R.setting src) (R.history src))
   cases named.symm.trans named'
   cases read.symm.trans read'
   cases item.symm.trans item'
-  refine ⟨?_, fun root _ => ?_⟩
+  refine ⟨?_, ?_, fun root _ => ?_⟩
+  · rw [shape, walk k [], List.nil_append]
   · rw [shape]
     obtain ⟨fin, ran, passes⟩ := ends_expr (P := SourcePt) (r := strand.reach)
       (R.params src) (R.source src) f.readAct scope fuel e m.store

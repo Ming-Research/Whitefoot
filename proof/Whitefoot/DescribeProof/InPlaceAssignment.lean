@@ -1,0 +1,124 @@
+import Whitefoot.DescribeProof.InPlaceBranches
+
+/-!
+# The row assigning an operation result (#2192)
+
+The machine evaluates the right side first. The target walk starts in
+the store of that evaluation, and the assignment continues along the
+ordinary edge with any release of the displaced value.
+-/
+
+namespace Kernel.DescribeProof.InPlaceCalls
+
+open FormsProof
+open _root_.Kernel.DescribeProof.Formed (early0)
+
+def assignmentEdge (prm : RowParams) (fn : SourceFn) (pt : SourcePt) (act : ActId)
+    (rel : List (Place × (Owned → List ObjId))) : Row SourcePt :=
+  edge (fun q _ => q) prm posInfo fn act pt.pos 0 [] (followingWith fn.body pt.pos) rel
+
+theorem assignment_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {source : Source} {fn : SourceFn} {pt : SourcePt} {s0 p e : Tree} {dc : DeclaredCall σ}
+    (caller : pt.caller = none) (named : source.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (phase : pt.phase = 0)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none)
+    (kind : s0.stmt.prod = "set_stmt")
+    (target : s0.stmt.kids.find? (·.prod == "place") = some p)
+    (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
+    (decl : declaredCall? prm sp source fn.name e = some dc) (inside : dc.endsRow = false) (act : ActId) :
+    let fuel := s0.stmt.tokens.length * 4 + 8
+    (∃ pi, ReadAt prm sp source fn pt s0 pi (actReads prm sp source fn pt) fuel id) ∧
+    statementRead prm source fn pt = some (s0.stmt, scopeAt fn pt.pos, fuel) ∧
+    sourceRowOf prm source posInfo pt act =
+      withExpr prm source act (scopeAt fn pt.pos) fuel e fun h =>
+        withPlace prm source act (scopeAt fn pt.pos) fuel p fun q =>
+          assignmentRow (prm.displaced source pt act) act q.place h (assignmentEdge prm fn pt act) := by
+  dsimp only
+  have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind]
+  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
+  refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  have same : fn.name = pt.fn := by simpa using List.find?_some named
+  rw [same] at decl
+  obtain ⟨call, object, library⟩ := operation_path decl inside
+  have update : updateOf prm source s0.stmt = none := by simp [updateOf, expr, call]
+  have updated : targetUpdateOf? prm source pt.fn s0.stmt = none := by simp [targetUpdateOf?, expr, library]
+  unfold sourceRowOf sourceRowWith
+  simp only [caller, named, info, stmt, scope, listed, moved]
+  obtain ⟨name, pos, ph, site⟩ := pt
+  obtain rfl : ph = 0 := phase
+  simp only [stmtRow, early0, stmt, kind, target, expr, update, updated, call, object, library,
+    next, scope, fuels, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte] <;> rfl
+
+variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st : State (R.setting src)} {inputs : SValuation → Prop}
+  {a : ArrivalAt (R.setting src)}
+
+variable {start : SPt} {before after : List (Act (R.setting src))}
+  {info : CallInfo (R.setting src)} {args : SValuation → Prop}
+  {result : RootEntry (R.setting src).toRelSetting}
+
+
+/-- Execute the actual row up to its final edge. The postcondition can
+distinguish the concrete store and events after displacement. -/
+theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
+    {fn : SourceFn} {s0 p e : Tree}
+    {w : Witness R} {permits : HostPermits} {received : entryStart.Formed}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (here : Here R src m prior s f strand fn s0 st inputs)
+    (at_ : ArgumentsAt R src m prior s f start before info after st inputs a args)
+    (typed : ResultEntry (R.setting src) info result)
+    (kind : s0.stmt.prod = "set_stmt")
+    (target : s0.stmt.kids.find? (·.prod == "place") = some p)
+    (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
+    {dc : DeclaredCall (R.setting src)}
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    (phase : f.point.phase = 0) (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = none)
+    (inside : dc.endsRow = false)
+    (expressions : ExpressionsTake R src env entryStart m prior)
+    (writeActs : WritesTake R src env entryStart m prior)
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    {own : List RowEvent} {r : Owned} {targs : List String}
+    (called : CalledInPlace R src m s f info.callee targs a.store own r)
+    (held : result.held = .owned r)
+    {tag resultName site : String} {nm : String → String}
+    (built : callInfoOf (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+      (s0.stmt.tokens.length * 4 + 8) dc nm resultName site = some (before, info))
+    (writes : targetActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+      (s0.stmt.tokens.length * 4 + 8) tag info.result p = some after)
+    {Post : Store → List RowEvent → Control SourcePt → Prop} :
+    let b := { a with history := R.history src (m.afterRow s a.store own).trace }
+    let S := callContinuation (R.setting src) (st.applyAll before) info
+    let out := FromCall (st.applyAll before) info a b result.held args
+    let go := assignmentEdge (R.params src) fn f.point f.readAct
+    EdgeFrom R src m prior s f S b out →
+    (∀ d vs es, AlongFrom R src m prior s f S out (some b) after d vs →
+      ValidAs m s f.readAct es (S.applyAll after) d →
+      Does strand.reach Post True (go []) d.store es) →
+    (∀ release d vs t es, AlongFrom R src m prior s f S out (some b) after d vs →
+      RowLeaves m s f.readAct es t (S.applyAll after) d [] [displacedName]
+        (owedConsumes strand.reach [] [(Place.binding f.readAct displacedName, release)]) →
+      Does strand.reach Post True (go [(Place.binding f.readAct displacedName, release)]) t es) →
+    Post store events ctl := by
+  intro b S out go edgeFrom vacant occupied
+  obtain ⟨⟨pi, readAt⟩, read, shape⟩ :=
+    assignment_row here.caller here.fn_ here.stands phase moved kind target expr decl inside f.readAct
+  have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase])
+  have startRow : Code.rowAt (R.code src) f.point f.act =
+      sourceRowOf (R.params src) (R.source src) posInfo f.point f.readAct := by
+    rw [here.own]
+    exact sourceRow
+  rw [← startRow] at shape
+  have item : (rowExprs s0.stmt).head? = some e := by simp [rowExprs, kind, expr]
+  obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
+  rw [exec] at ran
+  rw [← held] at ran stood
+  have row := here.atRow h expressions writeActs readAt
+  exact (after_assignment h free reach here at_ edgeFrom rfl typed kind target expr decl built writes
+    row go stood vacant occupied).1 _ _ _ ran
+
+end Kernel.DescribeProof.InPlaceCalls
