@@ -1460,6 +1460,7 @@ import Whitefoot.EventReads
 import Whitefoot.TypingProof
 import Whitefoot.FormedRows
 import Whitefoot.FormedRows.Syntax
+import Whitefoot.FormedRows.Operands
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads

@@ -250,7 +250,8 @@ theorem Checked.here {n : Tree} (h : Checked n) (live : active n.prod = true) : 
     | leaf => exact List.mem_cons_self
     | node q kids =>
       simp only [active, Tree.prod, Bool.not_eq_true'] at live
-      simp [ownNodes, live]
+      simp only [ownNodes, Bool.true_and, live, Bool.false_eq_true, ↓reduceIte]
+      exact List.mem_cons_self
 
 theorem Checked.kid {n k : Tree} (h : Checked n) (live : active n.prod = true)
     (mem : k ∈ n.kids) (name : k.prod ≠ "")
@@ -282,7 +283,14 @@ theorem Checked.literal {t : Tok} (h : Checked (.node "atom" [.leaf t])) {why : 
 theorem Checked.base {ks : List Tree} (h : Checked (.node "pbase" ks)) :
     ∃ x, ks = [.leaf x] := by
   have ok := h.here (by rfl)
-  unfold localCheck at ok
-  split at ok <;> first | exact ⟨_, rfl⟩ | contradiction
+  cases ks with
+  | nil => cases ok
+  | cons k rest =>
+    cases k with
+    | node => cases ok
+    | leaf t =>
+      cases rest with
+      | nil => exact ⟨t, rfl⟩
+      | cons => cases ok
 
 end Kernel.FormedRows
