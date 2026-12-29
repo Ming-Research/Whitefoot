@@ -151,3 +151,38 @@ example : completesState (.binding ([1],0) "r") [⟨.state ([],0),[]⟩] ⟨none
       ⟨[1], .atomicEnd ([],0), [1], false⟩ = true := by decide +kernel
 
 end Probe.LaunchValues
+
+namespace Probe.LaunchWindows
+open Kernel
+local instance : DecidableEq Ty := Ty.decEq
+
+private def window := Ty.prelude "Slots" [Ty.u8] [.lit 2]
+private def ctx (direct told : Bool) : Ctx Ty :=
+  { tc := L3.actualCells (Inventory.of []) (fun _ => none)
+    node := 0
+    body := { params := [("w",window,.own)]
+              locals := [("empty",Ty.run false Ty.u8,.ref),("whole",window,.ref)]
+              rowCalls := if direct then [0] else [] }
+    pr := fun _ q => match q with
+      | .leLen .. => told
+      | .le .. => true
+      | _ => false }
+
+private def form (c : Ctx Ty) (st : AState Ty) :=
+  evStep c st (.formRange "empty" (wholeOf "w") 0 0)
+private def initial (c : Ctx Ty) :=
+  (form c (evStep c (entryState c.body) (.formRef "whole" (wholeOf "w"))).1).1
+private def removal (c : Ctx Ty) :=
+  (evStep c (initial c) (.call 1 [.ref (wholeOf "w")]
+    [⟨.binding "w",[.part window .filled]⟩, ⟨.binding "w",[.measure Layout.len]⟩] [] false)).1
+private def check (c : Ctx Ty) (a : AState Ty) (x : String) :=
+  (placeRejection c a ⟨.binding x,[.deref]⟩).map (·.rule)
+
+#guard check (ctx true true) (initial (ctx true true)) "empty" == none
+#guard check (ctx true true) (removal (ctx true true)) "empty" == some "REF-2"
+#guard check (ctx true true) (removal (ctx true true)) "whole" == none
+#guard check (ctx true true) (form (ctx true true) (removal (ctx true true))).1 "empty" == none
+#guard check (ctx false true) (removal (ctx false true)) "empty" == none
+#guard check (ctx false false) (removal (ctx false false)) "empty" == some "REF-2"
+
+end Probe.LaunchWindows

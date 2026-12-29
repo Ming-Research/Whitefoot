@@ -79,8 +79,7 @@ theorem launchValues {src : SourceProgram} {start : EntryStart} {received : star
     (List.getElem?_eq_getElem L.index)
   refine ⟨sourceJudged accepted, permittedLaunches_started (received := received) base.choice
     _ _ _ _ _ _ reach L.site L.choice, L.installed, ?_, sourceMemberAt L.site L.index, fun _ site form => runAt L site form, ?_, ?_⟩
-  · rw [L.id]
-    exact child
+  · exact (congrArg (ms (j+1)).strand? L.id).trans child
   · intro s site form
     obtain ⟨f, pi, lo, hi, refs, inside, fn, info, saved, low, high, plain, distinct⟩ :=
       past.loop s site form
