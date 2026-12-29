@@ -88,6 +88,7 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.RowPlaces
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
@@ -293,6 +294,7 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
+import Fixtures.AccessComparison
 import Fixtures.RaceParts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
@@ -336,6 +338,7 @@ import Fixtures.TypeAgreement
 import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
+import Fixtures.ArrivalValues
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown
@@ -474,6 +477,7 @@ import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.MeasureContents
+import Fixtures.MeasureCuts
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
@@ -481,6 +485,7 @@ import Fixtures.RangesBelow
 import Fixtures.CallReach
 import Fixtures.SiblingArguments
 import Fixtures.RowCover
+import Fixtures.ReturnedStores
 import Fixtures.MemberReads
 import Fixtures.MemberBounds
 import Fixtures.MemberStores
@@ -510,6 +515,11 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.ReferentVersions
+import Fixtures.ReferentCombinations
+import Fixtures.ParameterReads
+import Fixtures.ReferentVersionsTesting
+import Fixtures.VersionCutsTesting
 import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
