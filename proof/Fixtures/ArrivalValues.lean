@@ -266,4 +266,15 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
 
 #print axioms Kernel.Realized.ArrivedOn.deliveryValues
 
+/-- Only the earlier rows of this execution supply the host values. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (h : Q.ArrivedOn ms ss n) {x : Strand P} (mem : x ∈ (ms n).strands)
+    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : x.mode = .host k dest writes next produced) :
+    Q.env.inputs.hostValues x.origin k writes = true ∧
+      (produced = none ∨ produced = some (Q.env.inputs.hostOutcome x.origin k)) :=
+  HostCalls.supplied_waiting h.onRun h.path.reaches mem mode
+    (fun u earlier => ⟨_, earlier, rfl⟩)
+
 end Kernel.ArrivalValues
