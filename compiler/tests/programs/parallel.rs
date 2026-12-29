@@ -280,6 +280,121 @@ fn a_range_cut_from_a_per_iteration_origin_keeps_every_update() {
     }
 }
 
+/// Loops and calls over the elements of one `s.all`: a map through a run
+/// formed before the loop and one formed in each round, and two calls on
+/// disjoint ranges. The segments have unequal lengths
+/// and one is empty, and the results are read back through the segments.
+const ALL_OF_SEGMENTS_PROGRAM: &str = r#"fn fill(window: &[u64], value: u64) -> result: unit writes(window) {
+  let count = window^.len;
+  for (j in 0_u64..count) {
+    set window^[j] = value;
+  }
+  return unit;
+}
+
+fn map(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  let count = all^.len;
+  for (i in 0_u64..count) {
+    set all^[i] = i;
+  }
+  return unit;
+}
+
+fn map_formed_inside(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
+  for (i in 0_u64..count) {
+    let all = &s^.all;
+    if i < all^.len {
+      set all^[i] = i;
+    }
+  }
+  return unit;
+}
+
+fn halves(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  if all^.len < 200000_u64 {
+    return unit;
+  }
+  fill(window: &all^[0_u64..100000_u64], value: 3_u64);
+  fill(window: &all^[100000_u64..200000_u64], value: 5_u64);
+  return unit;
+}
+
+fn wrong(run: &[u64], from: u64) -> count: u64 reads(run) {
+  let count = 0_u64;
+  let size = run^.len;
+  for (j in 0_u64..size) {
+    let expected = from +wrap j;
+    if run^[j] != expected {
+      set count = count +wrap 1_u64;
+    }
+  }
+  return count;
+}
+
+fn element(s: &Segments<u64>, segment: u64, at: u64) -> value: u64 reads(s) {
+  if segment < s^.len {
+    if at < s^[segment].len {
+      return s^[segment][at];
+    }
+  }
+  return 999_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let lengths = box_array_filled::<u64>(count: 4_u64, value: 70000_u64);
+  set lengths.inner[0_u64] = 3_u64;
+  set lengths.inner[1_u64] = 0_u64;
+  set lengths.inner[3_u64] = 129997_u64;
+  let s = box_segments_filled::<u64>(lengths: &lengths.inner[0_u64..4_u64], value: 0_u64);
+  halves(s: &s.inner);
+  let left = element(s: &s.inner, segment: 3_u64, at: 29996_u64);
+  let right = element(s: &s.inner, segment: 3_u64, at: 29997_u64);
+  if left != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if right != 5_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  map(s: &s.inner);
+  if s.inner.len == 4_u64 {
+    let bad = wrong(run: &s.inner[3_u64], from: 70003_u64);
+    if bad != 0_u64 {
+      return std::process::exit_status(code: 3_u8);
+    }
+  }
+  halves(s: &s.inner);
+  map_formed_inside(s: &s.inner, count: 200000_u64);
+  if s.inner.len == 4_u64 {
+    let bad = wrong(run: &s.inner[2_u64], from: 3_u64);
+    if bad != 0_u64 {
+      return std::process::exit_status(code: 4_u8);
+    }
+  }
+  let last = element(s: &s.inner, segment: 3_u64, at: 129996_u64);
+  if last != 199999_u64 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [OWN-7, REF-4, PAR-1, PAR-2] one formation of `s.all` is one run, so the
+/// parallel lowering may split a loop over its elements and overlap two calls
+/// on its parts. The results are the sequential ones on every worker count.
+#[test]
+fn loops_and_calls_over_one_run_of_all_segments_keep_their_results() {
+    let parallel = build_program(&super::support::compile_sources_with_cli_parallel_defaults(
+        &[("all_of_segments.wf", ALL_OF_SEGMENTS_PROGRAM.as_bytes())],
+    ));
+    for workers in ["1", "2", "4", "8"] {
+        let output = parallel.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "workers={workers}: {output:?}");
+        assert!(output.stderr.is_empty(), "workers={workers}: {output:?}");
+    }
+}
+
 /// One ordinary and one parallel build cover the real default-grain fold and
 /// unhooked runtime reports. The reference is independent Rust arithmetic.
 #[test]
@@ -684,85 +799,6 @@ fn key_sets_built_on_compute_workers_keep_their_contents() {
     }
 }
 
-/// [SHARE-1, SHARE-2, SHARE-3] eight contexts adding to the entries under
-/// eight keys of a shared map, and to a separate total object's state in the same
-/// statement, while two others hold all eight entries through a key set and
-/// compare their sum with the total, reach the counts every order of their
-/// statements gives, on one driver and on four. An entry not locked alone
-/// loses increments (status 2), a statement that took its entries and the
-/// total apart lets a reader see the sum and the total disagree (status 5),
-/// and a count that did not hold the map whole miscounts (status 1).
-#[test]
-fn shared_maps_keep_every_update_on_one_driver_and_on_four() {
-    run_on_one_driver_and_on_four("shared_maps.wf", 3);
-}
-
-/// Four contexts cover every logging/timing combination. Only the three
-/// held writers advance metadata, while all four preserve their entry updates
-/// and publish a sequence exactly on held writes. This checks the program's
-/// results; lock timing itself is not observable from these final counts.
-#[test]
-fn conditional_metadata_keeps_only_held_commits_on_one_driver_and_on_four() {
-    run_on_one_driver_and_on_four("lock_on_use.wf", 3);
-}
-
-/// A value read under a read-only whole-map hold must not lock its cell:
-/// that hold's release only opens the map gate. The old lowering left the
-/// first read's cell locked and the second read spun forever, so the shared
-/// program harness's deadline fails this case even with one context/driver.
-#[test]
-fn whole_map_value_reads_release_before_the_next_statement() {
-    let program = build_program(&compile_program("map_value_reads.wf"));
-    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-}
-
-/// [SHARE-3] guards that read entries of a map: four pairs pass values
-/// through one entry each, a sender waiting for its entry to be empty and a
-/// taker for it to hold a value, and two contexts wait on a guard reading an
-/// entry and a separate closed flag together, on one driver and on four. A
-/// guard that missed a write to the map it read would wait for ever, and a
-/// value passed twice or lost leaves the total wrong (status 1).
-#[test]
-fn guards_on_map_entries_wake_on_every_write_on_one_driver_and_on_four() {
-    run_on_one_driver_and_on_four("map_watch.wf", 2);
-}
-
-/// [SHARE-1, SHARE-3] a shared map exchanged with
-/// another while other statements lock its entries one key at a time keeps
-/// its entries' sum equal to the state's total, on one driver and on four. A
-/// statement that locked the table it read before the replacement would add
-/// to entries detached from the held map (status 1 or 3), and a hold whose
-/// entries an exchange moved away still locked would leave the next
-/// statement on those keys waiting for ever
-/// (compiler/waiting-contexts/state-locks).
-#[test]
-fn a_map_swapped_whole_keeps_its_identity_on_one_driver_and_on_four() {
-    run_on_one_driver_and_on_four("map_resets.wf", 2);
-}
-
-/// [SHARE-1, SHARE-2] a shared map whose values are unit serves as a set of
-/// byte-string keys: four contexts mark, unmark and test their own rows, then
-/// a count, a scan and a clear see exactly the marked keys, on one driver and
-/// on four. The entry's presence tag of `Option<unit>` is the only state the
-/// runtime keeps, so a tag read at the wrong offset, width or empty value
-/// would report a wrong membership (status 1 or 5), count (2), scan length
-/// (3), scanned keys (4) or clear (6, 7).
-#[test]
-fn a_map_of_unit_values_holds_a_set_of_keys_on_one_driver_and_on_four() {
-    run_on_one_driver_and_on_four("unit_set.wf", 2);
-}
-
-/// [SHARE-3] statements whose blocks meet several objects in opposite
-/// orders, and a statement that reaches a unit only on one path, end and
-/// keep every count on one driver and on four: each statement takes the
-/// objects in type order and equal-type objects by identity, so none waits for another in a cycle
-/// (compiler/waiting-contexts/state-locks).
-#[test]
-fn objects_met_in_any_order_are_taken_in_one_on_one_driver_and_on_four() {
-    run_on_one_driver_and_on_four("map_lock_order.wf", 2);
-}
-
 /// The computation of one statement in `meta_commit_overlap.wf` and
 /// `meta_commit_held.wf`, in nanoseconds: both programs run until the
 /// monotonic clock has advanced this far, whatever the host's load. It is
@@ -838,8 +874,8 @@ fn statements_on_different_keys_compute_together_and_meet_only_at_the_meta_commi
     assert_overlap_until_the_meta_commit(&overlap, &held);
 }
 
-/// The criterion above, over the two programs of one rule set.
-pub(super) fn assert_overlap_until_the_meta_commit(
+/// The criterion above, over the two programs.
+fn assert_overlap_until_the_meta_commit(
     overlap: &super::support::CompiledProgram,
     held: &super::support::CompiledProgram,
 ) {
@@ -911,22 +947,15 @@ fn indexed_histogram_and_extrema_preserve_sequential_results() {
     }
 }
 
-/// GET-like payload updates keep every increment on hits and never insert misses.
-#[test]
-fn map_payload_updates_preserve_absence_on_one_driver_and_on_four() {
-    run_on_one_driver_and_on_four("map_payload_updates.wf", 2);
-}
-
 /// [SHARE-3, WAIT-2] a statement that writes a map wakes the guards on it,
 /// however it writes. In forms 0 to 3 two contexts take turns by a value they
 /// add to below an entry's payload, holding the map whole: the match stands in
 /// the block, in a callee, in a callee beside a second map, or borrows the
 /// entry. Forms 4 and 5 swap the map with another and clear it. Forms 6 to 16
-/// write through a key set, as the target or in a map held whole; through a
-/// generic statement and a function parameter; through the second of two
-/// handles on one map, by entry and whole; before a return, a break, a give
-/// and a propagated error leave the block; and through a reference a branch
-/// chose. The release trusts the checker's write effects alone, so a form
+/// write through a key set, by a callee or in the block; through a generic
+/// statement and a function parameter; to an entry or below one of the whole
+/// map after a read of another map; before a return, a break, a give and a
+/// propagated error leave the block; and through a reference a branch chose. The release trusts the checker's write effects alone, so a form
 /// judged a read stops with the runtime's report that every context waits.
 #[test]
 fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
@@ -945,10 +974,10 @@ fn writes_below_an_entry_of_a_map_held_whole_wake_its_guards() {
 }
 
 /// [SHARE-3] a statement that only reads a map wakes no guard on it: beside
-/// eight reads of the whole map or of one entry, each with a guard or
-/// without, or guarded reads of a key set or of two entries, a context
-/// waiting for a value is woken once, by the one write. In the last form a
-/// statement over two maps, which would write them, parks beside it: its
+/// eight reads of one entry without a guard, or with one over the whole map,
+/// one entry, a key set or two entries, a context waiting for a value is
+/// woken once, by the one write. In the last form a statement that would
+/// write two maps of the state parks beside it: its
 /// false guard wakes nobody, so the write wakes those two alone. A
 /// guarded read holds its entry alone, and its release once woke the map's
 /// guards as a write does (two wakes). One driver runs the woken context
@@ -962,7 +991,7 @@ fn reads_of_a_map_wake_no_guard() {
                  uint64_t wf__monitor_clock_ns(void) { return 1; }\n";
     let program = build_program_with_guard_counters(&compile_program("map_read_wakes.wf"), clock);
     let mut woken = Vec::new();
-    for form in 0..7 {
+    for form in 0..6 {
         let arguments = vec![b"form".as_slice(); form];
         let output = program.run_with_settings_and_arguments(None, &[("WF_DRIVERS", "1")], &arguments);
         assert_eq!(output.status.code(), Some(0), "form {form}: {output:?}");
@@ -975,8 +1004,8 @@ fn reads_of_a_map_wake_no_guard() {
     }
     assert_eq!(
         woken,
-        ["1", "1", "1", "1", "1", "1", "2"],
-        "whole, entry, guarded whole, guarded entry, guarded key set, guarded pair of entries, false guard over two maps"
+        ["1", "1", "1", "1", "1", "2"],
+        "entry, guarded whole, guarded entry, guarded key set, guarded pair of entries, false guard over two maps"
     );
 }
 
@@ -1037,7 +1066,7 @@ fn failed_forms(program: &str, parallel: &str, forms: usize) -> Vec<String> {
 
 /// [SHARE-3, PAR-2] a loop that is the first to use what its statement names
 /// still runs in parts, which take no lock, so the statement takes the locks
-/// before it: of one object, of one map and of two, for a loop in a loop and
+/// before it: of one object, of one map in it and of two, for a loop in a loop and
 /// for one in a branch. Without a lock a statement reads another's write half
 /// done.
 #[test]
@@ -1126,15 +1155,15 @@ fn a_loop_that_selects_a_held_maps_entries_to_write_runs_in_place() {
 }
 
 /// [PAR-2, SHARE-2] a loop that selects a held map's entries by a key set of
-/// its round's own element of a window is split where no round writes a set,
-/// and runs in place where each writes its own.
+/// its round's own element of a window is split, also where each round writes
+/// its own, and runs in place where all select by the first.
 #[test]
 fn loops_over_a_window_of_key_sets_give_the_sequential_result() {
     let parallel = compile_program_with_overlap("key_set_window_loops.wf");
     let failed = failed_forms("key_set_window_loops.wf", &parallel, 3);
     let split = split_loops(&parallel, ["own_set", "last_set", "read_own_set"]);
     assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
-    assert_eq!(split, [("own_set", false), ("last_set", false), ("read_own_set", true)]);
+    assert_eq!(split, [("own_set", true), ("last_set", false), ("read_own_set", true)]);
 }
 
 /// Whether the function `name` of `module` takes a lock before its split
@@ -1150,37 +1179,42 @@ fn locks_before_split(module: &str, name: &str) -> bool {
 
 /// [SHARE-3, PAR-2] the lock comes before the split loop also where the loop
 /// writes the object, where an exit may leave the statement before it, and
-/// where the guard reads another object. A key set's entries are held from
-/// the statement's start.
+/// where the guard reads another part of the state. A key set's entries are
+/// held from the reference to them, which comes before the loop.
 #[test]
 fn a_statement_holds_what_a_writing_or_guarded_split_loop_first_uses() {
     let parallel = compile_program_with_overlap("split_loop_first_uses.wf");
     let failed = failed_forms("split_loop_first_uses.wf", &parallel, 5);
     let locked = ["write_cells", "after_exit"].map(|name| (name, locks_before_split(&parallel, name)));
-    let split = split_loops(&parallel, ["guarded_gate", "guarded_pair", "key_set_targets"]);
+    let split = split_loops(&parallel, ["guarded_gate", "guarded_entry", "key_set_entries"]);
     assert!(failed.is_empty(), "locked: {locked:?}, split: {split:?}\n{}", failed.join("\n"));
     assert_eq!(locked, [("write_cells", true), ("after_exit", true)]);
-    assert_eq!(split, [("guarded_gate", true), ("guarded_pair", true), ("key_set_targets", true)]);
+    assert_eq!(split, [("guarded_gate", true), ("guarded_entry", true), ("key_set_entries", true)]);
 }
 
-/// [SHARE-2, SHARE-3, PAR-2] loops over entries: of two entry targets in a
-/// loop in a branch, used again after it; selected by a key set in a loop in
-/// a loop; and of a target that may name the map whose entries the loop
-/// writes, which is not split.
+/// [SHARE-2, SHARE-3, PAR-2] loops over entries: of two maps in a loop in
+/// a branch, used again after it; selected by a key set in a loop in a loop;
+/// and selected in each round beside entries the loop writes, of the other
+/// map, or of the same one, which is not split.
 #[test]
 fn split_loops_over_entries_give_the_sequential_result() {
     let parallel = compile_program_with_overlap("split_loop_entries.wf");
     let failed = failed_forms("split_loop_entries.wf", &parallel, 4);
-    let split = split_loops(&parallel, ["entries_in_branch", "total_nested", "fill_beside_other"]);
+    let split = split_loops(&parallel, ["entries_in_branch", "total_nested", "fill_beside_other", "fill_beside_same"]);
     assert!(failed.is_empty(), "split: {split:?}\n{}", failed.join("\n"));
     assert_eq!(
         split,
-        [("entries_in_branch", true), ("total_nested", true), ("fill_beside_other", false)]
+        [
+            ("entries_in_branch", true),
+            ("total_nested", true),
+            ("fill_beside_other", true),
+            ("fill_beside_same", false),
+        ]
     );
 }
 
 /// [PAR-1, SHARE-2] a count of a held map runs beside no selection that
-/// writes, also through a second target that names the same map, and still
+/// writes, also in the block of a guarded statement, and still
 /// runs beside two calls that each read a selection. A selection for a
 /// reading call takes no write from one named before it by the same key set,
 /// and a branch on a call or a function parameter changes no result.
@@ -1188,12 +1222,14 @@ fn split_loops_over_entries_give_the_sequential_result() {
 fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
     let parallel = compile_program_with_overlap("selection_corners.wf");
     let failed = failed_forms("selection_corners.wf", &parallel, 6);
-    let selections = ["beside_alias", "beside_two"].map(|name| {
+    let selections = ["beside_named", "beside_two"].map(|name| {
         let body = definition(&parallel, name);
         let writes = body
             .lines()
-            .filter(|line| line.contains("@wf__table_held_entry("))
-            .map(|line| line.contains("i32 1)"))
+            .filter_map(|line| {
+                let reads = line.contains("@wf__table_held_entry(");
+                (reads || line.contains("@wf__map_own_entry(")).then_some(!reads)
+            })
             .collect::<Vec<_>>();
         (name, body.matches("@wf__par_acquire_lane(").count(), writes)
     });
@@ -1201,7 +1237,7 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
     assert!(failed.is_empty(), "handed out: {selections:?}, split: {split:?}\n{}", failed.join("\n"));
     assert_eq!(
         selections,
-        [("beside_alias", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
+        [("beside_named", 0, vec![true, true]), ("beside_two", 2, vec![false, false, true])]
     );
     assert_eq!(split, [("looked_up_in_rounds", true)]);
 }
@@ -1215,9 +1251,9 @@ fn a_selection_writes_only_where_no_reader_of_the_map_runs() {
 /// loaded machine can give, that both ended before.
 ///
 /// `statement` is the text that begins the one line where those members
-/// stand, and `denied` how the ledger names them there: the program holds
-/// other members denied for a handle.
-fn handles_end_in_order(name: &str, statement: &str, denied: &str) {
+/// stand, and `rule` the one that judges them: the program holds other members
+/// refused for a handle.
+fn handles_end_in_order(name: &str, statement: &str, rule: &str) {
     let source = String::from_utf8(read_program(name)).expect("the program is text");
     let lines = (1..)
         .zip(source.lines())
@@ -1227,13 +1263,14 @@ fn handles_end_in_order(name: &str, statement: &str, denied: &str) {
     let [line] = lines[..] else {
         panic!("{statement} begins {lines:?}");
     };
-    let site = format!("{name}:{line}  {denied}");
     let ledger = program_permission_ledger(name);
     assert!(
-        ledger
-            .iter()
-            .any(|entry| entry.contains(&site) && entry.contains("whose type holds a shared handle")),
-        "{site}: {ledger:#?}"
+        ledger.iter().any(|entry| {
+            entry.starts_with(&format!("{rule} "))
+                && entry.split(".wf:").nth(1).is_some_and(|rest| rest.starts_with(&format!("{line})")))
+                && entry.contains("not granted: a member writes or consumes an outside place that holds a shared handle")
+        }),
+        "{rule} at line {line}: {ledger:#?}"
     );
     let program = build_program(&compile_program_with_overlap(name));
     let output = program.run_with_settings(Some("4"), &[("WF_DRIVERS", "2")]);
@@ -1246,7 +1283,7 @@ fn statements_that_end_shared_handles_end_them_in_order() {
     handles_end_in_order(
         "parallel/handle_ends_in_two_calls.wf",
         "let long = end_after(",
-        "pair(end_after, end_after)",
+        "PAR-1",
     );
 }
 
@@ -1256,6 +1293,6 @@ fn iterations_that_end_shared_handles_end_them_in_order() {
     handles_end_in_order(
         "parallel/handle_ends_in_iterations.wf",
         "for (i in 0_u64..1024_u64) {",
-        "loop  denied",
+        "PAR-2",
     );
 }

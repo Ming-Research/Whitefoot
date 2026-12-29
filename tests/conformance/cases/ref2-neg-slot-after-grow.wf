@@ -1,0 +1,16 @@
+fn probe(w: &Box<Slots<u64>>) -> result: u64 writes(w) {
+  doc "REF-2, OP-10: grow moves the slots to new storage.";
+  if w^.inner.len == 0_u64 {
+    return 0_u64;
+  }
+  if 64_u64 <= w^.inner.cap {
+    return 0_u64;
+  }
+  let kept = &w^.inner[0_u64];
+  grow(cell: w, capacity: 64_u64);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

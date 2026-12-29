@@ -432,7 +432,7 @@ theorem Reading.suffix (reading : Reading pr l3 p sc) (facts : Supply pr l3 p st
   have stmts := (Bool.and_eq_true_iff.mp shape).2
   have atoms := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stmts stmt (Scope.ofIndexed pos))).1
   have valid : SourceRecord.literal text w = true :=
-    List.all_eq_true.mp atoms _ (List.mem_flatMap.mpr ⟨expr, he, lit⟩)
+    List.all_eq_true.mp atoms _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨expr, he, lit⟩))
   have same : referentItems sc (some j) s w = [w] := by
     unfold SourceRecord.literal at valid
     split at valid <;>

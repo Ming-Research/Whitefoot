@@ -50,7 +50,7 @@ def Parts.renameStrands (f : StrandId → StrandId) : Parts → Parts
   | .full v r => .full (Owned.renameStrands f v) (Parts.renameStrands f r)
 
 def Sparse.renameStrands (f : StrandId → StrandId) : Sparse → Sparse
-  | .nil => .nil
+  | .nil b => .nil b
   | .cell g ps r => .cell g (Parts.renameStrands f ps) (Sparse.renameStrands f r)
 end
 
@@ -75,7 +75,7 @@ theorem Parts.renameStrands_cancel {f g : StrandId → StrandId} (h : ∀ s, g (
 
 theorem Sparse.renameStrands_cancel {f g : StrandId → StrandId} (h : ∀ s, g (f s) = s) :
     ∀ s : Sparse, Sparse.renameStrands g (Sparse.renameStrands f s) = s
-  | .nil => by simp only [Sparse.renameStrands]
+  | .nil _ => by simp only [Sparse.renameStrands]
   | .cell _ ps r => by
     simp only [Sparse.renameStrands, Parts.renameStrands_cancel h ps, Sparse.renameStrands_cancel h r]
 end
@@ -111,6 +111,9 @@ def Root.rename (r : Renaming) : Root → Root
 
 def Place.rename (r : Renaming) (p : Place) : Place := ⟨p.root.rename r, p.path⟩
 
+/-- A base keeps whether its elements are entries of a map. -/
+def RunBase.rename (r : Renaming) (b : RunBase) : RunBase := ⟨b.toPlace.rename r, b.keyed⟩
+
 def Held.rename (r : Renaming) : Held → Held
   | .owned v => .owned (v.rename r)
   | .ref p ks => .ref (p.rename r) (ks.map (Place.rename r))
@@ -137,9 +140,13 @@ theorem Place.map_rename_symm (r : Renaming) (ps : List Place) :
   | nil => rfl
   | cons p ps ih => rw [List.map_cons, List.map_cons, Place.rename_symm, ih]
 
+theorem RunBase.rename_symm (r : Renaming) (b : RunBase) : (b.rename r.symm).rename r = b := by
+  cases b
+  simp only [RunBase.rename, Place.rename_symm]
+
 theorem Held.rename_symm (r : Renaming) (h : Held) : (h.rename r.symm).rename r = h := by
   cases h <;>
-    simp only [Held.rename, Owned.rename_symm, Place.rename_symm, Place.map_rename_symm]
+    simp only [Held.rename, Owned.rename_symm, Place.rename_symm, RunBase.rename_symm, Place.map_rename_symm]
 
 /-- A release's walk, renamed: the walk of the value under its old names,
 with the objects it gives renamed. -/
@@ -155,14 +162,15 @@ def Test.rename (r : Renaming) : Test → Test
 
 def Atomic.rename (r : Renaming) (a : Atomic) : Atomic :=
   { readOnly := a.readOnly, words := a.words.map (Place.rename r),
-    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r }
+    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r,
+    beside := a.beside.map r.obj }
 
 def Family.rename (r : Renaming) : Family → Family
   | .op identity combine =>
     .op (identity.rename r) fun a b => (combine (a.rename r.symm) (b.rename r.symm)).rename r
   | .mark constant => .mark (constant.rename r)
 
-def Cell.rename (r : Renaming) (c : Cell) : Cell := ⟨c.cell.rename r, c.family.rename r⟩
+def Cell.rename (r : Renaming) (c : Cell) : Cell := { c with cell := c.cell.rename r, family := c.family.rename r }
 
 /-- Arguments bound to parameters, renamed. -/
 def renameArgs (r : Renaming) (args : List (String × Held)) : List (String × Held) :=
@@ -196,7 +204,8 @@ def Control.rename (r : Renaming) : Control P → Control P
   | .host fn args waits dest writes next =>
     .host fn (args.map (Owned.rename r)) waits (dest.rename r) (writes.map (Place.rename r)) next
   | .input dest next => .input (dest.rename r) next
-  | .endExecution fn args status => .endExecution fn (args.map (Owned.rename r)) (status.rename r)
+  | .endExecution fn args status dest =>
+    .endExecution fn (args.map (Owned.rename r)) (status.rename r) (dest.map (Place.rename r))
 
 /-- A row, renamed: it makes the accesses the row makes, at the renamed
 places, and goes on from each value as the row does from the value under its

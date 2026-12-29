@@ -507,14 +507,14 @@ theorem life {x : ObjId} {r : Option Place} {ps : List Pending}
       cases List.mem_singleton.mp mem
       rfl
 
-theorem copies {acts : List ActId} {i : Nat} :
-    ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, k.writes = false := by
+theorem copies {acts : List ActId} {cl : CellPart} :
+    ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }, k.writes = false := by
   intro k hk
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
   rfl
 
-theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Went o F G m n := by
+theorem reduce {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Went o F G m n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -530,17 +530,13 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
     · cases ok
       exact emit _ _ copies
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} : ∀ {cells : List Cell} {m : Machine P} {i : Nat},
-    reduceCells m y r acts i cells = .ok n → Went o F G m n
-  | [], _, _, ok => by
-    cases ok
-    exact refl _
-  | _ :: _, _, _, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i first
-      exact (reduce first).trans (reduceAll ok)
-    · cases ok
+theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {m : Machine P} {i : Nat}
+    (ok : reduceCells m y r acts i cells = .ok n) : Went o F G m n :=
+  reduceCells_keeps (R := Went o F G m) ok
+    (fun ks reads => emit _ _ fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      rfl)
+    (fun _ _ _ _ g first => g.trans (reduce first))
 
 theorem results {r : StrandReach} : ∀ {ids : List StrandId} {m : Machine P},
     joinResults m y r ids = .ok n → Went o F G m n
@@ -667,6 +663,7 @@ theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId
   ended := fun h => h.next ((frameWalk c env s).ended h.rel) (.same rfl rfl rfl)
   drop := fun h owed left => h.next ((frameWalk c env s).drop h.rel owed left)
     (.drop _ fun _ n root i => ⟨_, n, _, root, owed, left, i⟩)
+  note := fun h => h.next ((frameWalk c env s).note h.rel) (.same rfl rfl rfl)
   write := fun h ok own => h.next ((frameWalk c env s).write h.rel ok own) (.write ok)
   counts := fun h ho ha hs hc => h.next ((frameWalk c env s).counts h.rel ho ha hs hc) (.same rfl rfl rfl)
   call := fun {_ m _ x args} h ho hx => h.next ((frameWalk c env s).call h.rel ho hx)

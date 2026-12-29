@@ -30,13 +30,46 @@ def labelStep (L : Labels) (s : SStep) : Option PathVal :=
 def stepsOf (L : Labels) (g : String → Mem) (path : SPath) : List PathVal :=
   path.map fun s => match s with
     | .index x => .sub (g x [])
-    | s => (labelStep L s).getD (.sel 0)
+    | s => (labelStep L s).getD (.sel L.length)
 
 /-- What a construction holds: below each field's step the value the field is
 given. -/
 def fieldsMem (L : Labels) (g : String → Mem) : List (SStep × String) → Mem
   | [], _ | _ :: _, [] => 0
   | (s, y) :: rest, a :: q => if labelStep L s = some a then g y q else fieldsMem L g rest (a :: q)
+
+/-- The length of the container some fields of a node lead to, `g` giving what
+each node holds; 0 where none is named. -/
+def lenVal (L : Labels) (g : String → Mem) : Option (String × List String) → Int
+  | none => 0
+  | some e => g e.1 (stepsOf L g (e.2.map .field) ++ [.sel ((labelAt L (.measure "len")).getD L.length)])
+
+/-- An offset's value. -/
+def ZBound.val (L : Labels) (g : String → Mem) (b : ZBound) : Int :=
+  b.names.foldr (fun x z => g x [] + z) (lenVal L g b.len + b.off)
+
+/-- Whether a step of a path is one of a changed place's. -/
+def ZoneStep.meets (L : Labels) (val : ZBound → Int) : ZoneStep → PathVal → Bool
+  | .field f, s => s.shape == some ((labelAt L (.field f)).getD L.length)
+  | .any, s => s.shape == none
+  | .span lo hi, .sub x => decide (val lo ≤ x) && hi.all fun h => decide (x < val h)
+  | .span _ _, .sel _ => false
+
+def meetsAll (L : Labels) (val : ZBound → Int) : List ZoneStep → List PathVal → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | st :: S, s :: q => st.meets L val s && meetsAll L val S q
+
+/-- Whether a path leads to or below a changed place, or reads the word it is. -/
+def Zone.hits (σ : StateSetting) (L : Labels) (val : ZBound → Int) (ty : σ.Ty) (z : Zone) (q : List PathVal) : Bool :=
+  meetsAll L val z.steps q && match z.word with
+    | none => true
+    | some (m, bs) =>
+      match q[z.steps.length]? with
+      | none => false
+      | some s => (wordReaders σ L (zoneTy σ ty z.steps) m).contains s.shape && match s, bs with
+        | .sub x, some bs => bs.any fun b => decide (val b ≤ x)
+        | _, _ => true
 
 /-- What a node without an owned value holds, by its definition. -/
 def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g : String → Mem) (n : SNode σ) : Mem :=
@@ -60,16 +93,16 @@ def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g
     | .ver (.joined j ins) =>
       match (v.took j).bind (ins[·]?) with
       | some y => g y
-      | none => fun _ => 0
+      | none => match ins with
+        | y :: _ => g y
+        | [] => fun _ => 0
     | .ver (.cond c choice chosen other) => if v.holds c && choiceHolds M choice then g chosen else g other
     | .ver (.header ..) =>
       match E.headerKept n with
       | some k => fun q => if k.2.any (·.covers (q.map PathVal.shape)) then 0 else g k.1 q
       | none => fun _ => 0
-    | _ =>
-      match E.keptFields n with
-      | some k => fun q => if Der.isPrefix (stepsOf E.labels g (k.2.map .field)) q then 0 else g k.1 q
-      | none => fun _ => 0
+    | .ver (.region old ..) | .ver (.stored old ..) | .ver (.slots old ..) => g old
+    | _ => fun _ => 0
 
 /-- What a node holds, over what the nodes it names hold. -/
 def nodeMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g : String → Mem) (n : SNode σ) : Mem :=
@@ -127,25 +160,6 @@ theorem copyOf_reads {E : Env σ} {n : SNode σ} {c : String × SPath} (h : E.co
       exact ⟨by simp [SNode.reads], fun y hy => by simp [SPath.subscripts] at hy⟩
     · cases h1
 
-theorem fields_subscripts : ∀ fs : List String, SPath.subscripts (fs.map .field) = []
-  | [] => rfl
-  | _ :: fs => fields_subscripts fs
-
-/-- The version a call's version keeps the content of is one it reads. -/
-theorem keptFields_reads {E : Env σ} {n : SNode σ} {k : String × List String} (h : E.keptFields n = some k) :
-    k.1 ∈ n.reads := by
-  unfold Env.keptFields at h
-  obtain ⟨h1, _⟩ := Option.filter_eq_some_iff.1 h
-  cases n with
-  | mk name kind ty =>
-    dsimp only at h1
-    split at h1
-    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h1
-      exact List.mem_cons_self
-    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h1
-      exact List.mem_cons_self
-    · cases h1
-
 /-- The version a header's keeps the content of is one it reads. -/
 theorem headerKept_reads {E : Env σ} {n : SNode σ} {k : String × List Der.ChangedShape} (h : E.headerKept n = some k) :
     k.1 ∈ n.reads := by
@@ -184,7 +198,10 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
         | _ => rfl
       · next j ins =>
         cases hy : (v.took j).bind (ins[·]?) with
-        | none => rfl
+        | none =>
+          cases ins with
+          | nil => rfl
+          | cons y rest => exact h y List.mem_cons_self
         | some y =>
           obtain ⟨i, _, hi⟩ := rel_bind_some hy
           dsimp only
@@ -194,12 +211,10 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
       · split
         · next k hk => rw [h k.1 (headerKept_reads hk)]
         · rfl
-      · split
-        · next k hk =>
-          rw [h k.1 (keptFields_reads hk), stepsOf_congr (g := g) (g' := g') fun x hx => by
-            rw [fields_subscripts] at hx
-            cases hx]
-        · rfl
+      · exact h _ List.mem_cons_self
+      · exact h _ List.mem_cons_self
+      · exact h _ List.mem_cons_self
+      · rfl
 
 theorem nodeMem_congr {E : Env σ} {v : SValuation} {M : List (String × Option Held)} {g g' : String → Mem}
     {n : SNode σ} (h : ∀ y ∈ n.reads, g y = g' y) : nodeMem E v M g n = nodeMem E v M g' n := by
@@ -255,9 +270,11 @@ def Env.joinVal (E : Env σ) (v : SValuation) (j : String) : Nat :=
 /-- Whether a condition holds of the cases taken. -/
 def Env.caseHolds (E : Env σ) (v : SValuation) (c : Cond) : Bool := c.all fun t => E.joinVal v t.join == t.input
 
-/-- The way a conditional version was made. -/
+/-- The way a conditional version was made, and the alternative a read through a
+reference took. -/
 def Env.selectVal (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (x : String) : Nat :=
   match E.st.node? x with
+  | some ⟨_, .val (.refRead reads selection), _⟩ => reads.findIdx (RefRead.selected (selection.origin v.took) v M)
   | some ⟨_, .ver (.cond c choice _ _), _⟩ =>
     if v.holds c && choiceHolds M choice then 0
     else (E.selectCases x).tail.findIdx (E.caseHolds v) + 1
@@ -274,6 +291,41 @@ def partMem (E : Env σ) (g : String → Mem) (x : String) (k : Nat) : Mem := fu
     if (fields.take k).any fun f => decide (labelStep E.labels f.1 = some a) then 0 else g x q
   | _, _ => g x q
 
+/-- What the alternative `i` of a read through a reference gives, where `h` gives
+the content of the version it reads. -/
+def altMem (E : Env σ) (g : String → Mem) (h : VerKey → Mem) (x : String) (i : Nat) : Mem :=
+  match E.st.node? x with
+  | some ⟨_, .val (.refRead reads _), _⟩ =>
+    match reads[i]? with
+    | some r => fun q => h (E.along r.target.cond r.version) (stepsOf E.labels g r.path ++ q)
+    | none => fun _ => 0
+  | _ => fun _ => 0
+
+/-- What a conditional version holds where its condition does. Elsewhere it is
+the content the write under the condition is made over, so that what the
+problem says of that write holds in either case. `t` gives the same of the older
+versions. -/
+def takenMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g t : String → Mem) (n : SNode σ) : Mem :=
+  match n.kind with
+  | .ver (.cond c choice _ other) =>
+    if v.holds c && choiceHolds M choice then g n.name
+    else match E.along c other with
+      | .node y => g y
+      | .taken y => t y
+      | _ => g n.name
+  | _ => g n.name
+
+def takenList (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g : String → Mem) :
+    List (SNode σ) → List (String × Mem)
+  | [] => []
+  | n :: rest => (n.name, takenMem E v M g (memIn (takenList E v M g rest)) n) :: takenList E v M g rest
+
+/-- What a version that is a node's holds. -/
+def wholeMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : VerKey → Mem
+  | .node x => E.mem v M x
+  | .taken x => memIn (takenList E v M (E.mem v M) E.st.nodes) x
+  | _ => fun _ => 0
+
 def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : VerKey → Mem
   | .node x => E.mem v M x
   | .raw x =>
@@ -281,6 +333,8 @@ def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : Ve
     | some n => fun q => leafHeld σ E.labels (frameHeld σ M n) n.ty q
     | none => fun _ => 0
   | .part x k => partMem E (E.mem v M) x k
+  | .alt x i => altMem E (E.mem v M) (wholeMem E v M) x i
+  | .taken x => wholeMem E v M (.taken x)
 
 def Env.versMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (k : Nat) : Mem :=
   match E.vers[k]? with

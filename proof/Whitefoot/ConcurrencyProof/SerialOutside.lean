@@ -110,14 +110,14 @@ structure Covers (o : LevelSite P) (u : Machine P) (st : Strand P) : Prop where
   look : u.strand? st.id = some st
   live : st.completed = false
   acts : ∀ a, o.actRegion a → Ordinary.Same u st.id a.1
-  roots : ∀ r, o.site.targets r →
+  roots : ∀ r, o.targets r →
     (∃ a name, r = .binding a name) ∨ ∃ i, r = .state i ∧ i ∈ st.reach.holding
 
 theorem Waiter.covers (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) u)
     (live : u.ended = none) {L : Nat} (w : Waiter L o u st) : Covers o u st := by
   refine ⟨w.look, w.live, fun a ha z ctx => w.side (all.state reach live) (all.ordinary reach live) ctx ha, ?_⟩
   rintro r ⟨cl, hc, rfl⟩
-  exact w.cell_root all reach live hc
+  exact w.cell_root cl hc
 
 /-- Nothing another strand may write is in the region, where a context is
 above one of the two and not above the other. -/
@@ -238,7 +238,7 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
         (FrameStep.inv_reaches reach (FrameStep.inv_start c)).bound
       refine ⟨fun r hr => ?_, fun a _ => by rw [acts]⟩
       refine Classical.byContradiction fun ne => ?_
-      obtain ⟨a, value, he, writes, over⟩ := changed ⟨r, []⟩ ne
+      obtain ⟨_, _, ⟨a, value, he, writes, rfl, _⟩, over⟩ := (changed r).changes (q := ⟨r, []⟩) rfl ne
       have ok : Ordinary.Local u y.id a.place ∧ (a.writes = true → Ordinary.Granted u u y a.place) :=
         checks _ (List.mem_map.mpr ⟨_, he, rfl⟩)
       refine free a.place (.inl (ok.2 writes).1) ?_
@@ -280,12 +280,22 @@ theorem apart_keeps (all : Everywhere (P := P) c env J T) (reach : Reaches c env
   have same : o.SameAt n v := ⟨kept.1, kept.2, starter.trans here.symm, members⟩
   refine ⟨?_, same⟩
   obtain ⟨st', look', idle', mode', frames'⟩ := site.waiting
-  refine ⟨?_, ⟨st', same.starter.trans look', idle', mode', frames'⟩, site.children,
-    ⟨site.ordered.1, fun z hz => ?_⟩, ?_⟩
+  refine ⟨?_, ⟨st', same.starter.trans look', idle', mode', frames'⟩,
+    fun t ht => site.reach t (same.starter.symm.trans ht), site.children,
+    ⟨site.ordered.1, fun z hz => ?_⟩, site.used, site.whole, fun x hx => site.stored x ?_, fun x hx y hy out => ?_, ?_⟩
   · obtain ⟨a, b, c', d, e, f, g, h, rest⟩ := site.launch
     exact ⟨a, b, c', d, e, f, g, h, rest.tail step⟩
   · obtain ⟨x, hx⟩ := site.ordered.2 z hz
     exact ⟨x, (members z hz).trans hx⟩
+  · have hx' : x ∈ joinedParts v.store (ended o v) 0 o.site.cells := hx
+    rw [stored_same same] at hx'
+    exact hx'
+  · have out : x ∉ joinedParts v.store (ended o v) 0 o.site.cells := out
+    rw [stored_same same] at out
+    rw [split_same members] at hy
+    have listed := (split_mem (o := o) (n := n) (x := y) (.inl hy)).1
+    exact (FrameStep.get?_of_root (q := x.copy (y.id, 0))
+      (same.roots _ (region_member listed (List.prefix_refl _) _))).trans (site.idle x hx y hy out)
   · intro z later first
     rw [split_same members] at first
     obtain ⟨rest, ⟨k, starts, pos⟩, copies, r, cs, red, hold, alone, record, trace, fits⟩ := site.running z later first
@@ -294,15 +304,15 @@ theorem apart_keeps (all : Everywhere (P := P) c env J T) (reach : Reaches c env
     obtain ⟨_, _, facts⟩ := all n reach
     obtain ⟨_, known⟩ := known all reach site
     obtain ⟨r', red', keep, _⟩ := known.reduced_same same red
-    refine ⟨rest, ⟨k, starts, ?_⟩, copies, r', cs, red', fun i cl hc => ?_, alone, record, trace,
-      fun i cl hc => ?_⟩
+    refine ⟨rest, ⟨k, starts, ?_⟩, copies, r', cs, red', fun X hX => ?_, alone, record, trace,
+      fun X hX => ?_⟩
     · exact (memberKept reach (facts.faithful.counted n ⟨reach, .refl _⟩) (all.state reach live) step
         look ly recorded starts.2.2.1 (Ne.symm (away z.id mem)) hz).2 _ _ pos
-    · rw [hold i cl hc]
-      exact (keep.get? _ (region_targets ⟨cl, List.mem_of_getElem? hc, rfl⟩)).symm
-    · obtain ⟨s, put⟩ := Option.isSome_iff_exists.mp (fits i cl hc)
+    · rw [hold X hX]
+      exact (keep.get? _ (region_targets ⟨X, hX, rfl⟩)).symm
+    · obtain ⟨s, put⟩ := Option.isSome_iff_exists.mp (fits X hX)
       obtain ⟨_, _, put'⟩ := SerialJoins.put_like
-        (keep.root _ (region_targets ⟨cl, List.mem_of_getElem? hc, rfl⟩)) put
+        (keep.root _ (region_targets ⟨X, hX, rfl⟩)) put
       rw [put']
       rfl
 

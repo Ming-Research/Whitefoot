@@ -56,7 +56,7 @@ def positionB (n u : Machine P) (z : Strand P) : Bool :=
   match u.strand? z.id with
   | some t =>
     Probe.Determinism.listSame Probe.Determinism.frameSame z.frames t.frames &&
-      z.completed == t.completed && z.redirect == t.redirect &&
+      z.completed == t.completed && Probe.Determinism.listSame Probe.Determinism.redirectSame z.redirect t.redirect &&
       Probe.Determinism.listSame Probe.Determinism.pendingSame
         (z.pending.filter (Pending.programPlace n)) (t.pending.filter (Pending.programPlace u)) &&
       t.pending.head?.all (Pending.programPlace u) &&
@@ -74,7 +74,8 @@ waits at its join in `n`: one for each position of the running member. With
 `fits` false they need not meet the clause on what the copies hold. -/
 def openAt (fits : Bool) (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite P) :=
   let site := l.1
-  let base : LevelSite P := { site, ids := l.2, actual := site.start, varied := site.start }
+  let parts := joinedParts site.start.store [] 0 site.cells
+  let base : LevelSite P := { site, parts, ids := l.2, actual := site.start, varied := site.start }
   match (base.split n).2, base.reduced n with
   | [], some _ => [base]
   | z :: later, some r =>
@@ -100,11 +101,14 @@ def openChoices (c : C) (env : Env) (n : Machine P) (ls : List (Launch P)) : Lis
     | _ => false).foldl (fun acc l =>
       (openAt true c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
 
-/-- `Machine.LevelShared` decided. An object's walk is a function the code
-fixes: only whether there is one is compared. -/
+/-- A value of two handles, which two orders of ending them tell apart. -/
+def twoHandles : Owned := .agg false 2 (.full (.handle ([], 0)) (.full (.handle ([], 1)) .nil))
+
+/-- `Machine.LevelShared` decided. An object's walk is a function: two are
+compared at `twoHandles`. -/
 def levelSharedB (m n : Machine P) : Bool :=
   ((m.objects ++ n.objects).map (·.1)).all (fun o =>
-      m.obj? o == n.obj? o && (m.walk? o).isSome == (n.walk? o).isSome) &&
+      m.obj? o == n.obj? o && (m.walk? o).map (· twoHandles) == (n.walk? o).map (· twoHandles)) &&
     ((m.origins ++ n.origins).map (·.1)).all (fun o => Probe.Determinism.countsSame (m.counts o) (n.counts o)) &&
     (history m.trace).map Event.proj == (history n.trace).map Event.proj &&
     heldSame m.ended n.ended && m.endedByHost == n.endedByHost &&

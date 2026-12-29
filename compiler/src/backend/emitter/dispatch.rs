@@ -764,8 +764,9 @@ impl FunctionEmitter<'_, '_> {
             Some("the function has overlap groups")
         } else if self.function.synthesis().is_some() {
             Some("the function is compiler-synthesized")
-        } else if !super::contexts::context_group_prelude(self.function).is_empty()
-            || !super::shared::record_prelude(self.program, self.function).is_empty()
+        } else if !super::contexts::context_group_prelude(self.function, &self.frame.bound_starts)
+            .is_empty()
+            || !super::shared::record_prelude(self.function).is_empty()
         {
             Some("the function has a context or shared-record prelude")
         } else {

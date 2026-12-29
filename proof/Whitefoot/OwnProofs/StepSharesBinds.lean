@@ -19,7 +19,7 @@ namespace StepShares
 
 open RowShares SharesKept
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
   {ctl : Control P}
 
@@ -35,20 +35,19 @@ theorem named_back {b : Body Ty} {node : Node Ty} {out : AState Ty} (live : m.en
   have mem' : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_of_mem _ mem
   have refs := after.refs g mem
   obtain ⟨fn, j, b, a, point, body, state, which⟩ := reads
-  rcases which with ⟨z, hz, valid, rfl⟩ | ⟨i, y, t, param, rfl⟩
-  · obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := (shares live s st hs g mem').1
-    rw [point] at point'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
-    rw [body] at body'
-    obtain rfl := Option.some.inj body'
-    rw [state] at state'
-    obtain rfl := Option.some.inj state'
-    obtain ⟨w, hw⟩ := witness_of_shared shared.1 hz valid
-    have now := refs.keep _ _ _ hw.1.1 hw.1.2.1
-    rw [now] at root
-    rw [← root]
-    exact hw.1.1
-  · exact refs.back _ held ts (Creation.argument_machine i) root targets
+  obtain ⟨z, hz, valid, rfl⟩ := which
+  obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := shares live s st hs g mem'
+  rw [point] at point'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+  rw [body] at body'
+  obtain rfl := Option.some.inj body'
+  rw [state] at state'
+  obtain rfl := Option.some.inj state'
+  obtain ⟨w, hw⟩ := witness_of_shared shared.1 hz valid
+  have now := refs.keep _ _ _ hw.1.1 hw.1.2.1
+  rw [now] at root
+  rw [← root]
+  exact hw.1.1
 
 /-- What the holders of a node's output state stand for is resolved. -/
 theorem output_paths (d : RowDone C P Ty)
@@ -68,46 +67,37 @@ read. -/
 theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs ctl) {fn j k : Nat} {b : Body Ty}
     {node : Node Ty} {a out : AState Ty} (at' : At R m st f store evs ctl fn j b node a out)
-    (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) (ordinary : node.transfers = false) (quiet : node.evs.any Ev.isTailCall = false) {X : Strand P}
+    (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) {X : Strand P}
     (own : m'.strand? s = some X) (holding : X.holding = st.holding) {f' : Frame P}
     (stack : f' ∈ X.frames) (act : f'.act = f.act) (next : R.nodeOf f'.point = some (fn, k))
     (ended : m'.ended = none) {u : Store}
-    (same : ∀ r, ExitFacts.accessible f.act r → ExitFacts.stateHeld st.holding r → u.root? r = store.root? r)
+    (same : ∀ r, ExitFacts.accessible R.order f.act r → ExitFacts.stateHeld st.holding r → u.root? r = store.root? r)
     (there : ∀ y held ts, store.root? (.binding f.act y) = some held → held.targets = some ts →
       m'.store.root? (.binding f.act y) = some held) :
     ∃ G, (∀ y ∈ out.holders, y.invalid = none → (∃ a, R.stateAt fn k = some a ∧
           ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
         HolderShared R.tc (R.val m f) u (R.rootTy st.frames u) b f.act G y) ∧
-      entryKeysApart u b f.act ∧ R.PreparedAt u st.frames f ∧ (∀ g ∈ callers, Keeps R (R.val m g) u st.frames g) ∧
-      ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r := by
+      entryKeysApart u b f.act ∧ (∀ g ∈ callers, Keeps R (R.val m g) u st.frames g) ∧
+      ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible R.order g.act r := by
   have reach := hfrom.1
   have live := live_of hfrom
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
   have run := running_of hfrom hp hm hfr
-  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
-  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
-  have ids : ∀ g ∈ st.frames, g.act.1 = s :=
-    fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
-      (ExitOthers.strand_id hs)
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' (at'.unbegun other)
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have sub : ∀ g ∈ callers, g ∈ st.frames := fun g hg => by rw [hfr]; exact List.mem_cons_of_mem _ hg
-  have below : ∀ g ∈ st.frames, g.act.2 ≤ f.act.2 := by
+  have reads : ∀ g ∈ st.frames, ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.accessible R.order f.act r := by
     have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some hs)
     rw [hfr] at order ⊢
-    intro g hg
-    rcases List.mem_cons.mp hg with rfl | hg
-    · exact Nat.le_refl _
-    · exact Nat.le_of_lt ((List.pairwise_cons.mp order).1 g hg).2
-  have reads : ∀ g ∈ st.frames, ∀ r, ExitFacts.accessible g.act r → ExitFacts.accessible f.act r := by
     intro g hg r acc
-    cases r with
-    | binding a x =>
-      exact ⟨acc.1.trans ((ids g hg).trans (ids f top).symm), Nat.le_trans acc.2 (below g hg)⟩
-    | constant _ | state _ => trivial
-    | frozen _ | word _ => exact acc
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact acc
+    · have lower := (List.pairwise_cons.mp order).1 g hg
+      exact acc.up lower.1 lower.2
   have bindings : ∀ g ∈ st.frames, ∀ n, u.root? (.binding g.act n) = store.root? (.binding g.act n) :=
-    fun g hg _ => same _ (reads g hg _ ⟨rfl, Nat.le_refl _⟩) trivial
+    fun g hg _ => same _ (reads g hg _ ExitFacts.accessible.self) trivial
   have types : R.rootTy st.frames u = R.rootTy st.frames store :=
     rootTy_same bindings
   have back : ∀ g ∈ callers, ∀ r, Named R u g r → Named R m.store g r := by
@@ -116,7 +106,7 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
     exact named_back live shares hs hfr after hg ⟨x, held, ts, root, rest⟩
   have reached := hfrom.next_reached
   obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
-  refine ⟨G, ?_, apart_same (fun n => bindings f top _) shared.2.2, ?_, ?_, ?_⟩
+  refine ⟨G, ?_, apart_same (fun n => bindings f top _) shared.2.2, ?_, ?_⟩
   · intro y hy valid ⟨a', state, z, hz, zvalid, name⟩
     have states := (stateRootsHeld C P Ty R m' s X reached ended own f'
       stack).2 fn k b a' next at'.body state
@@ -129,8 +119,6 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
     have inside := states.1 z hz zvalid held ts now targets
     rw [holding] at inside
     exact same r (of_points (StackOrder.targetsAfterRow reach run hres root targets) sel) (of_points inside sel)
-  · have empty : Idle store f.act := .of_empty (d.noPreparedRefs_of_noTail quiet)
-    exact (empty.kept (.of_same (bindings f top))).prepared
   · intro g hg
     refine Keeps.kept reach after.ranges (.of_same (bindings g (sub g hg))) (fun r named => ?_)
       (fun r _ _ => congrFun types r) (after.keeps g hg)
@@ -138,16 +126,6 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
     exact same r (reads g (sub g hg) r acc) held
   · intro g hg r named
     exact (named_at reach live hs (sub g hg) (back g hg r named)).1
-
-/-- A node whose last event is neither a self-tail call nor a scope exit has
-no self-tail call. -/
-theorem quiet_of {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
-    (formed : nodeFormed c a node.evs = true) (last : node.evs.getLast? = some e)
-    (tail : e.isTailCall = false) (exit : e.isScopeExit = false) : node.evs.any Ev.isTailCall = false := by
-  refine no_tail_of_ends tail exit ?_ last
-  cases h : tailCallEnds node.evs with
-  | true => rfl
-  | false => simp [nodeFormed, h] at formed
 
 /-! ## A row whose control writes one own binding -/
 
@@ -157,15 +135,14 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs ctl) {fn j k : Nat} {b : Body Ty}
     {node : Node Ty} {a out : AState Ty} (at' : At R m st f store evs ctl fn j b node a out)
     (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) {e : Ev Ty}
-    (last : node.evs.getLast? = some e) (tail : e.isTailCall = false) (exit : e.isScopeExit = false)
-    (transfer : ∀ callee n, e ≠ .transfer callee n) {x : String} (writes : x ∈ e.valueWrites)
+    (last : node.evs.getLast? = some e) {x : String} (writes : x ∈ e.valueWrites)
     (output : ∀ before, ∃ before', (evStep (ctxAt R.tc (R.pr fn) b j) before e).1.holders =
       (writeEffect (ctxAt R.tc (R.pr fn) b j) before' (wholeOf x)).holders)
     {n : P} (next : R.nodeOf n = some (fn, k)) (edge : k ∈ node.succ ∨ node.back = some k) {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s) (holding : X.holding = st.holding)
     (stack : X.frames = { f with point := n } :: callers) {u : Store}
-    (same : ∀ t o, m.strand? t = some o → ∀ r, StrandLocal.Readable t o.holding r → u.root? r = store.root? r)
-    (roots : ∀ z ∈ u.roots, z ∈ store.roots ∨ ∃ o v, z = (.state o, .owned v)) {v : Owned}
+    (same : ∀ t o, m.strand? t = some o → ∀ r, StrandLocal.Readable R.order.home t o.holding r → u.root? r = store.root? r)
+    (roots : ∀ z ∈ u.roots, z ∈ store.roots ∨ ∃ (kind : ObjKind) (o : ObjId) (v : Owned), z = (kind.root o, .owned v)) {v : Owned}
     (put : u.put (Place.binding f.act x) (some (.owned v)) = some m'.store) : R.AllShare m' := by
   intro ended
   suffices all : R.AllShare m' from all ended
@@ -174,15 +151,11 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have hs := hfrom.2.2.1
   have run := running_of hfrom hp hm hfr
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have ordinary := ordinary_of reach at' fun callee i eq => by
-    rw [last] at eq
-    exact transfer callee i (Option.some.inj eq)
-  have quiet := quiet_of at'.formed last tail exit
   have own := own_strand hfrom strands id
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-  have fid : f.act.1 = s :=
+  have fid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f top).trans (ExitOthers.strand_id hs)
-  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   obtain ⟨T, decl⟩ : ∃ T, b.decl? x = some (T, .own) := by
     have isOwn : b.isOwn x = true := Guards.own_of_formed at'.formed e (Ev.mem_of_getLast? last) x writes
     unfold Body.isOwn at isOwn
@@ -211,15 +184,15 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have held := Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)
   have ranges : rangesWellFormed u = true := by
     refine List.all_eq_true.mpr fun z hz => ?_
-    rcases roots z hz with old | ⟨o, v, rfl⟩
+    rcases roots z hz with old | ⟨kind, o, v, rfl⟩
     · exact List.all_eq_true.mp held.2 z old
     · rfl
   have outside : passedRefsOutside u f.act = true := by
     refine List.all_eq_true.mpr fun z hz => ?_
-    rcases roots z hz with old | ⟨o, v, rfl⟩
+    rcases roots z hz with old | ⟨kind, o, v, rfl⟩
     · exact List.all_eq_true.mp held.1 z old
-    · rfl
-  obtain ⟨G, tops, apart, prepared, keeps, below⟩ := across_row (k := k) hfrom hp hm hfr hres at' other ordinary quiet own holding
+    · cases kind <;> rfl
+  obtain ⟨G, tops, apart, keeps, below⟩ := across_row (k := k) hfrom hp hm hfr hres at' other own holding
     (f' := { f with point := n }) (by rw [stack]; exact List.mem_cons_self) rfl next ended
     (fun r acc held => same s st hs r (StrandLocal.readable_of_accessible fid r acc held)) (by
       intro y held ts root targets
@@ -231,20 +204,20 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have paths : ∀ y ∈ out.holders, y.invalid = none → ∀ l ∈ y.targets, Joins.Resolved l ∧ l.suffixResolved :=
     fun y hy _ => output_paths d at'.output y hy
   obtain ⟨wf, lands⟩ := bound_lands (G := G) hfrom hfr own stack rfl at'.point at'.body at'.atNode at'.left next edge
-    decl (before := before) (by rw [at'.output, pass_last last]; exact holders) paths ranges tops apart prepared keeps
+    decl (before := before) (by rw [at'.output, pass_last last]; exact holders) paths ranges tops apart keeps
     below outside names' put
   refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_) lands
   have other : r ≠ .binding f.act x := by
     intro eq
     subst eq
-    have mine : f.act.1 = t := reads
+    have mine : R.order.home f.act.1 = t := reads
     exact ne (mine.symm.trans fid)
   rw [set, Store.root?_setRoot_other _ _ other, same t o ho r reads]
   exact (row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads
 
-/-- A row that creates a shared object. -/
+/-- A row that creates an object. -/
 theorem _root_.Kernel.createStepShares : CreateStepShares := by
-  intro C P Ty _ _ R m m' s st f callers store evs w v d n hfrom hp hm hfr hres
+  intro C P Ty _ _ R m m' s st f callers store evs kind w v d n hfrom hp hm hfr hres
   have run := running_of hfrom hp hm hfr
   have id : st.id = s := ExitOthers.strand_id hfrom.2.2.1
   have made := WaitingCreate.step_of hfrom run hfr hres
@@ -255,20 +228,22 @@ theorem _root_.Kernel.createStepShares : CreateStepShares := by
   obtain ⟨⟨x, src, ty, last, place⟩, k, next, edge⟩ :=
     Creation.next_of_create (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
   subst place
-  refine bound_row hfrom hp hm hfr hres at' (fun _ _ _ eq => by cases eq) last rfl rfl (fun _ _ eq => by cases eq) List.mem_cons_self
+  refine bound_row hfrom hp hm hfr hres at' (fun _ _ _ eq => by cases eq) last List.mem_cons_self
     (fun before => ⟨(useLeaves (ctxAt R.tc (R.pr fn) b j) before src.leaves).1, rfl⟩) next edge strands
     id rfl rfl ?_ ?_ made.stored
   · intro t o ho r reads
     refine Store.root?_setRoot_other _ _ fun eq => ?_
     subst eq
-    exact Hold.unheld hfrom.1 ho f.origin reads
+    cases kind with
+    | shared => exact Hold.unheld hfrom.1 ho f.origin reads
+    | _ => exact reads
   · intro z hz
     rcases List.mem_cons.mp hz with rfl | hz
-    · exact .inr ⟨_, _, rfl⟩
+    · exact .inr ⟨kind, _, _, rfl⟩
     · exact .inl (List.mem_filter.mp hz).1
 
 /-- The binding and the node a further handle's row goes on at. -/
-theorem next_of_share {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem next_of_share {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {a : AState Ty} {node : Node Ty} {act : ActId} {o : ObjId} {d : Place} {n : P}
     (atNode : c.body.nodes[c.node]? = some node)
     (control : controlMatches c fn prog nodeOf val a node.evs store act (.share o d n) = true) :
@@ -333,14 +308,14 @@ theorem _root_.Kernel.shareStepShares : ShareStepShares := by
   obtain ⟨⟨x, h, last, place⟩, k, next, edge⟩ :=
     next_of_share (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
   subst place
-  exact bound_row hfrom hp hm hfr hres at' (fun _ _ _ eq => by cases eq) last rfl rfl (fun _ _ eq => by cases eq) List.mem_cons_self
+  exact bound_row hfrom hp hm hfr hres at' (fun _ _ _ eq => by cases eq) last List.mem_cons_self
     (fun before => ⟨before, rfl⟩) next edge strands id rfl rfl
     (fun _ _ _ _ _ => rfl) (fun z hz => .inl hz) stored
 
 /-! ## A row that starts a strand -/
 
 /-- The node a start's row goes on at. -/
-theorem next_of_start {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem next_of_start {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {a : AState Ty} {node : Node Ty} {act : ActId} {entry : P} {args : List (String × Held)}
     {dest : Option Place} {n : P} {walk : Option (Owned → List ObjId)}
     (atNode : c.body.nodes[c.node]? = some node)
@@ -362,20 +337,6 @@ theorem next_of_start {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P
     obtain ⟨g, k⟩ := pair
     simp only [next, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, List.contains_iff_mem] at onward
     exact ⟨k, by rw [onward.1], onward.2⟩
-
-/-- A running frame's function has the node it is at. -/
-theorem entry_node (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
-    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) : j < b.nodes.length := by
-  obtain ⟨fn', j', at0, hz⟩ := realizes_at reach.1 run
-  rw [point] at at0
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj at0)
-  unfold stepRealizes stepRealizesAt at hz
-  split at hz
-  · cases hz
-  · rename_i c a node hat
-    obtain ⟨b', body', _, atNode, _⟩ := nodeAt?_some hat
-    obtain rfl := Option.some.inj (body'.symm.trans body)
-    exact (List.getElem?_eq_some_iff.mp atNode).1
 
 /-- The strands of a machine that replaces one record and adds one. -/
 theorem started_after {S X : Strand P} (strands : m'.strands = Strands.setL (m.strands ++ [S]) X) (id : X.id = s)
@@ -433,30 +394,31 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨⟨callee, actuals, d, last, enter⟩, k, next, edge⟩ :=
     next_of_start (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
-  have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have quiet := quiet_of at'.formed last rfl rfl
-  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at'
     (at'.unbegun fun _ _ _ eq => by cases eq)
-  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowWhole
   -- the started strand's identity is new
-  have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
+  have inv := reach.2.2.1.inv
   have fresh : ∀ y ∈ m.strands, y.id ≠ S.id := by
     intro y hy eq
     have r := inv.ids y hy
     rw [eq, idS] at r
     exact Nat.lt_irrefl _ (r f.origin (m.counts f.origin).started (List.prefix_refl _))
   have ne : s ≠ S.id := fun eq => fresh st mem (sid.trans eq)
-  have fid : f.act.1 = s :=
+  have fid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f (by rw [hfr]; exact List.mem_cons_self)).trans sid
-  have same : ∀ t, t ≠ S.id → ∀ (holding : List ObjId) r, StrandLocal.Readable t holding r →
+  have homeS : R.order.home S.id = S.id :=
+    Strands.home_of_set (by rw [← strands]; exact fun y hy => hfrom.next_reached.2.2.1.home hy)
+      (List.mem_append_right _ List.mem_cons_self)
+  have same : ∀ t, t ≠ S.id → ∀ (holding : List ObjId) r, StrandLocal.Readable R.order.home t holding r →
       (commit m1 e).store.root? r = store.root? r := by
     intro t other holding r reads
     rw [stored]
     refine bindArgs_other _ _ _ _ fun x eq => ?_
     subst eq
-    have mine : S.id = t := reads
-    exact other mine.symm
+    have mine : R.order.home S.id = t := reads
+    exact other (mine.symm.trans homeS)
   have wf : rangesWellFormed (commit m1 e).store = true := by
     rw [stored]
     refine List.all_eq_true.mpr fun z hz => ?_
@@ -476,8 +438,8 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       (i := s) (Strands.strandAt_append_some hs) rfl
     rw [← strands] at eq
     exact eq
-  obtain ⟨G, tops, apart, prepared, keeps, _⟩ := across_row (k := k) hfrom hp hm hfr hres at'
-    (fun _ _ _ eq => by cases eq) ordinary quiet own rfl
+  obtain ⟨G, tops, apart, keeps, _⟩ := across_row (k := k) hfrom hp hm hfr hres at'
+    (fun _ _ _ eq => by cases eq) own rfl
     (f' := { f with point := n, children := f.children ++ [S.id] }) List.mem_cons_self rfl next ended
     (u := (commit m1 e).store)
     (fun r acc held => same s ne st.holding r (StrandLocal.readable_of_accessible fid r acc held)) (by
@@ -487,10 +449,10 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
   rcases started_after strands sid ho with ⟨_, eq⟩ | ⟨other, before⟩ | ⟨idT, eq⟩
   · rw [eq] at gmem ⊢
     exact moved_lands (G := G) hfrom hfr own rfl rfl at'.point at'.body at'.atNode at'.left next edge wf tops
-      apart prepared keeps g gmem
+      apart keeps g gmem
   · have old : t ≠ S.id := fun eq => fresh o (List.mem_of_find?_eq_some before)
       ((ExitOthers.strand_id before).trans eq)
-    refine others_keep reach hfrom.2.2.2.1 live hfrom.2.1 shares before ho rfl wf (fun r reads => ?_) g gmem
+    refine others_keep reach hfrom.carries hfrom.goes live hfrom.2.1 shares before ho rfl wf (fun r reads => ?_) g gmem
     rw [same t old o.holding r reads]
     exact (row_unread reach hfrom.2.1 run hfr hres other before).root r reads
   · -- the started strand's one frame is at its function's entry, with no reference parameter
@@ -507,7 +469,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       have is : (BindMode.ref == BindMode.own) = true := List.all_eq_true.mp owned _ param
       exact absurd is (by decide)
     rw [idT, eq] at ho
-    have start := entry_node reached ⟨reached.2.2.1, ended, ho, pendingS, modeS, [], framesS⟩ enter body
+    have start := hfrom.entryNodes ended ho pendingS modeS framesS enter body
     rw [eq, framesS] at gmem
     rw [eq, framesS]
     obtain rfl := List.mem_singleton.mp gmem
@@ -518,7 +480,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       have none : store.root? (.binding (S.id, 0) (entryName x.1)) = none := by
         rw [idS]
         exact StatementBindings.fresh_root reach hres
-          (fun inside => Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1).2.2.child _ _ inside)) _
+          (fun inside => Nat.lt_irrefl _ (reach.2.2.1.placed.2.2.child _ _ inside)) _
       rw [stored] at root
       rcases bindArgs_roots store _ args _ (ov_root?_mem root) with old | ⟨y, w, mem, eq⟩
       · unfold Store.root? at none
@@ -527,20 +489,12 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       · cases eq
         rw [plain _ mem] at targets
         cases targets
-    refine ⟨?_, fun fn' j' b' point' body' => ?_⟩
-    · obtain ⟨a', G', state, shared⟩ := entry_shares (v := R.val (commit m1 e)
-          { point := entry, act := (S.id, 0), origin := S.id })
-        (rt := R.rootTy [{ point := entry, act := (S.id, 0), origin := S.id }] (commit m1 e).store)
-        (act := (S.id, 0)) reached body start wf
-        (fun x t param => (refs param).elim) apart
-      exact ⟨callee, 0, cb, a', G', enter, body, state, shared⟩
-    · have point' : R.nodeOf entry = some (fn', j') := point'
-      rw [enter] at point'
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
-      rw [body] at body'
-      obtain rfl := Option.some.inj body'
-      exact ⟨fun i x t param => (refs (List.mem_of_getElem? param)).elim,
-        fun _ _ _ _ _ j u param => (refs (List.mem_of_getElem? param)).elim⟩
+    obtain ⟨a', G', state, shared⟩ := entry_shares (v := R.val (commit m1 e)
+        { point := entry, act := (S.id, 0), origin := S.id })
+      (rt := R.rootTy [{ point := entry, act := (S.id, 0), origin := S.id }] (commit m1 e).store)
+      (act := (S.id, 0)) (SeqRun.bodyChecks_of_realizes reached.1) body start wf
+      (fun x t param => (refs param).elim) apart
+    exact ⟨callee, 0, cb, a', G', enter, body, state, shared⟩
 
 end StepShares
 end Kernel

@@ -21,7 +21,7 @@ namespace ReplayTurn
 
 open ReplayEdits ReplayRows ReplayKeep
 
-variable {P : Type} {b : MemberSite P} {z : StrandId} {v q : Machine P} {current : Strand P}
+variable {C P : Type} [Code C P] {c : C} {outer : Env} {b : MemberSite P} {z : StrandId} {v q : Machine P} {current : Strand P}
   {u w m n m' n' m₂ n₂ : Machine P}
 
 /-! ## Lives and traces -/
@@ -54,43 +54,49 @@ theorem prefix_size {a d : Machine P} (h : a.trace.toList <+: d.trace.toList) :
   have l := h.length_le
   simpa using l
 
-theorem viewGrow (V : ReplayKeep.View b z v current u) (h : u.trace.toList <+: m.trace.toList) :
-    ReplayKeep.View b z v current m :=
+theorem viewGrow (V : ReplayKeep.View b (b.Uses c outer) z v current u) (h : u.trace.toList <+: m.trace.toList) :
+    ReplayKeep.View b (b.Uses c outer) z v current m :=
   ⟨V.layout, Nat.le_trans V.after (prefix_size h), V.seen⟩
 
 /-- `ReplayStorage` reads a machine's store, trace, objects and walks. -/
-theorem storage_same (S : ReplayStorage b z v q current m n) (record : m.record = true)
+theorem storage_same (S : ReplayStorage c outer b z v q current m n) (record : m.record = true)
     (le : b.start.trace.size ≤ m.trace.size) (recordM : m'.record = m.record)
     (trace : m'.trace = m.trace) (storeM : m'.store = m.store) (storeN : n'.store = n.store)
     (objM : m'.objects = m.objects) (objN : n'.objects = n.objects)
-    (walkM : m'.walks = m.walks) (walkN : n'.walks = n.walks) : ReplayStorage b z v q current m' n' :=
+    (walkM : m'.walks = m.walks) (walkN : n'.walks = n.walks) : ReplayStorage c outer b z v q current m' n' :=
   ((Stage.start S record).same recordM trace storeM storeN objM objN walkM walkN).close le
     (life_same objM) (life_same objN)
 
 /-! ## Events and records beside the stores -/
 
-theorem noteSet (S : Stage b z v q current u w m n) {s s₂ : StrandId} {ks ks₂ : List EvKind}
+theorem noteSet (S : Stage c outer b z v q current u w m n) {s s₂ : StrandId} {ks ks₂ : List EvKind}
     (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) (x x₂ : Strand P) :
-    Stage b z v q current u w ((m.emit s ks).setStrand x) ((n.emit s₂ ks₂).setStrand x₂) :=
+    Stage c outer b z v q current u w ((m.emit s ks).setStrand x) ((n.emit s₂ ks₂).setStrand x₂) :=
   (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
 
-theorem noteCount (S : Stage b z v q current u w m n) {s s₂ o o₂ : StrandId} {ks ks₂ : List EvKind}
-    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) (c c₂ : Counts) (x x₂ : Strand P) :
-    Stage b z v q current u w (((m.emit s ks).setCounts o c).setStrand x)
-      (((n.emit s₂ ks₂).setCounts o₂ c₂).setStrand x₂) :=
+theorem noteSite (S : Stage c outer b z v q current u w m n) {s s₂ o o₂ : StrandId} {ks ks₂ : List EvKind}
+    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) {site site₂ : Nat} {pt pt₂ : P} (x x₂ : Strand P) :
+    Stage c outer b z v q current u w (((m.emit s ks).noteLaunch o site pt).setStrand x)
+      (((n.emit s₂ ks₂).noteLaunch o₂ site₂ pt₂).setStrand x₂) :=
   (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
 
-theorem counted (S : Stage b z v q current u w m n) (o o₂ : StrandId) (c c₂ : Counts) :
-    Stage b z v q current u w (m.setCounts o c) (n.setCounts o₂ c₂) :=
+theorem noteCount (S : Stage c outer b z v q current u w m n) {s s₂ o o₂ : StrandId} {ks ks₂ : List EvKind}
+    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) (a a₂ : Counts) (x x₂ : Strand P) :
+    Stage c outer b z v q current u w (((m.emit s ks).setCounts o a).setStrand x)
+      (((n.emit s₂ ks₂).setCounts o₂ a₂).setStrand x₂) :=
+  (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
+
+theorem counted (S : Stage c outer b z v q current u w m n) (o o₂ : StrandId) (a a₂ : Counts) :
+    Stage c outer b z v q current u w (m.setCounts o a) (n.setCounts o₂ a₂) :=
   S.same rfl rfl rfl rfl rfl rfl rfl rfl
 
-theorem countSet (S : Stage b z v q current u w m n) {o o₂ : StrandId} (c c₂ : Counts)
+theorem countSet (S : Stage c outer b z v q current u w m n) {o o₂ : StrandId} (a a₂ : Counts)
     (x x₂ : Strand P) :
-    Stage b z v q current u w ((m.setCounts o c).setStrand x) ((n.setCounts o₂ c₂).setStrand x₂) :=
+    Stage c outer b z v q current u w ((m.setCounts o a).setStrand x) ((n.setCounts o₂ a₂).setStrand x₂) :=
   S.same rfl rfl rfl rfl rfl rfl rfl rfl
 
-theorem recordSet (S : Stage b z v q current u w m n) (x x₂ : Strand P) :
-    Stage b z v q current u w (m.setStrand x) (n.setStrand x₂) :=
+theorem recordSet (S : Stage c outer b z v q current u w m n) (x x₂ : Strand P) :
+    Stage c outer b z v q current u w (m.setStrand x) (n.setStrand x₂) :=
   S.same rfl rfl rfl rfl rfl rfl rfl rfl
 
 /-! ## New activations -/
@@ -104,13 +110,13 @@ theorem none_of_absent (inv : FrameStep.Inv m) {act : ActId} (absent : act ∉ m
 /-- The same members begun in order on both sides, each a new activation of a
 new origin of the child's subtree. -/
 theorem inOrderStage {s : StrandId} {o : StrandId} (site : Nat)
-    (young : ∀ act, ¬ FrameStep.Allocated u act → z <+: act.1 → Young b z act) (below : z <+: o)
+    (young : ∀ act, ¬ FrameStep.Allocated u act → z <+: act.1 → Young b (b.Uses c outer) z act) (below : z <+: o)
     (originU : u.originOf z = o) (originW : w.originOf s = o) (foundU : ∃ x, u.strand? z = some x)
     (foundW : ∃ x, w.strand? s = some x) :
     ∀ (entries : List (P × List (String × Held))) (m n : Machine P) (i : Nat),
-      Stage b z v q current u w m n → FrameStep.Rel z u m → FrameStep.Rel s w n →
+      Stage c outer b z v q current u w m n → FrameStep.Rel z u m → FrameStep.Rel s w n →
       n.counts o = m.counts o →
-      Stage b z v q current u w (inOrderMembers m o site i entries).1 (inOrderMembers n o site i entries).1
+      Stage c outer b z v q current u w (inOrderMembers m o site i entries).1 (inOrderMembers n o site i entries).1
   | [], _, _, _, S, _, _, _ => S
   | (entry, args) :: rest, m, n, i, S, relU, relW, same => by
     rw [inOrderMembers_cons, inOrderMembers_cons]
@@ -142,10 +148,10 @@ theorem zipMap {α : Type} {σ : Place → Place} {a d : Place → Place} :
 
 /-- What the two strands' controls rest on: a stage after their rows, the
 running frame's origin on both sides, and the two reaches. -/
-structure Turn (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
+structure Turn (c : C) (outer : Env) (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
     (u w m n : Machine P) (t s : Strand P) (f : Frame P) (ctl : Control P) : Prop where
-  stage : Stage b z v q current u w m n
-  view : ReplayKeep.View b z v current u
+  stage : Stage c outer b z v q current u w m n
+  view : ReplayKeep.View b (b.Uses c outer) z v current u
   relU : FrameStep.Rel z u m
   relW : FrameStep.Rel b.starter.id w n
   originU : u.originOf z = f.origin
@@ -154,7 +160,7 @@ structure Turn (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : St
   foundW : ∃ x, w.strand? b.starter.id = some x
   counts : n.counts f.origin = m.counts f.origin
   below : z <+: f.origin
-  young : ∀ act, ¬ FrameStep.Allocated u act → z <+: act.1 → Young b z act
+  young : ∀ act, ¬ FrameStep.Allocated u act → z <+: act.1 → Young b (b.Uses c outer) z act
   out : ((f.origin, (m.counts f.origin).creations) : ObjId) ∉ current.reach.holding
   sub : ∀ o ∈ t.writes, o ∈ current.reach.holding
   places : ∀ p ∈ ctl.places, b.onStack z (t.reached p) = s.reached p
@@ -162,8 +168,8 @@ structure Turn (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : St
 variable {t s : Strand P} {f : Frame P} {ctl : Control P}
 
 /-- A new activation of the running origin, begun on both sides. -/
-theorem Turn.called (T : Turn b z v q current u w m n t s f ctl) (args : List (String × Held)) :
-    Stage b z v q current u w
+theorem Turn.called (T : Turn c outer b z v q current u w m n t s f ctl) (args : List (String × Held)) :
+    Stage c outer b z v q current u w
       { m with store := bindArgs m.store (f.origin, (m.counts f.origin).acts) args }
       { n with store := bindArgs n.store (f.origin, (m.counts f.origin).acts) args } := by
   refine T.stage.begin (act := (f.origin, (m.counts f.origin).acts)) (args := args)
@@ -175,12 +181,12 @@ theorem Turn.called (T : Turn b z v q current u w m n t s f ctl) (args : List (S
 
 /-- A control that does not wait, other than a return, keeps the relation. -/
 theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Access}
-    {eff eff₂ e e₂ : List Effect} (T : Turn b z v q current u w m n t s f ctl)
+    {eff eff₂ e e₂ : List Effect} (T : Turn c outer b z v q current u w m n t s f ctl)
     (order : ∀ o i, env.overlap o i = false) (now : ctl.waits = false)
     (notEnd : ∀ k, ctl ≠ .atomicEnd k) (notRet : ∀ r, ctl ≠ .ret r)
     (stepU : applyControl env m t f fs ctl accs eff = .next m₂ e)
     (stepW : applyControl env n s f fs₂ ctl accs₂ eff₂ = .next n₂ e₂)
-    (later : m₂.trace.toList <+: v.trace.toList) : Stage b z v q current u w m₂ n₂ := by
+    (later : m₂.trace.toList <+: v.trace.toList) : Stage c outer b z v q current u w m₂ n₂ := by
   have S := T.stage
   cases ctl
   case ret r => exact absurd rfl (notRet r)
@@ -229,7 +235,7 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
       cases yes
     cases stepU
     cases stepW
-    refine noteSet (inOrderStage (s := b.starter.id) _ T.young T.below T.originU T.originW T.foundU T.foundW
+    refine noteSite (inOrderStage (s := b.starter.id) _ T.young T.below T.originU T.originW T.foundU T.foundW
       members _ _ 0
       (counted S f.origin f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }
         { m.counts f.origin with sites := (m.counts f.origin).sites + 1 })
@@ -406,11 +412,11 @@ theorem ended_record (record : m.record = true) (s : StrandId) (act : ActId) :
   exact record
 
 /-- The same activation of the subtree ended on both sides. -/
-theorem bothEnded (S : ReplayStorage b z v q current m n) (record : m.record = true) {act : ActId}
-    (s s₂ : StrandId) (copiesKept : b.cells ≠ [] → act ≠ (z, 0))
+theorem bothEnded (S : ReplayStorage c outer b z v q current m n) (record : m.record = true) {act : ActId}
+    (s s₂ : StrandId) (copiesKept : (∃ x, b.Uses c outer x) → act ≠ (z, 0))
     (entry : act ≠ (z, 0) → act ∉ q.store.acts ∧ ∀ k, q.store.root? (.binding act k) = none)
-    (targets : ∀ cl ∈ b.cells, ∀ k, (b.starter.reached cl.cell).root ≠ .binding act k) :
-    ReplayStorage b z v q current (ended m s act) (ended n s₂ act) := by
+    (targets : ∀ x, b.Uses c outer x → ∀ k, (b.starter.reached x.cell).root ≠ .binding act k) :
+    ReplayStorage c outer b z v q current (ended m s act) (ended n s₂ act) := by
   refine ReplayEdits.bothDrop S copiesKept entry targets (ended_store _ _ _) (ended_store _ _ _)
     (ended_obj _ _ _) (ended_obj _ _ _) (ended_walk _ _ _) (ended_walk _ _ _) (ended_trace record s act)
     ?_ (ReplayCleanup.releaseAt_kept (life_same (ended_objects _ _ _)) (ended_trace record s act))
@@ -420,10 +426,10 @@ theorem bothEnded (S : ReplayStorage b z v q current m n) (record : m.record = t
 
 /-- The child's first activation dropped on the starter's side alone, once
 the child's run has reached its end. -/
-theorem firstEnded (S : ReplayStorage b z v q current m n) (s : StrandId)
+theorem firstEnded (S : ReplayStorage c outer b z v q current m n) (s : StrandId)
     (finished : v.trace.size ≤ m.trace.size)
-    (targets : ∀ cl ∈ b.cells, ∀ k, (b.starter.reached cl.cell).root ≠ .binding (z, 0) k) :
-    ReplayStorage b z v q current m (ended n s (z, 0)) := by
+    (targets : ∀ x, b.Uses c outer x → ∀ k, (b.starter.reached x.cell).root ≠ .binding (z, 0) k) :
+    ReplayStorage c outer b z v q current m (ended n s (z, 0)) := by
   have keep : ∀ r : Root, (∀ k, r ≠ .binding (z, 0) k) →
       (ended n s (z, 0)).store.root? r = n.store.root? r ∧
         (ended n s (z, 0)).store.rootExists r = n.store.rootExists r := by
@@ -441,9 +447,9 @@ theorem firstEnded (S : ReplayStorage b z v q current m n) (s : StrandId)
     rw [ended_obj] at h
     exact h
   refine ⟨?_, ?_, ?_, ?_, ?_, ⟨S.older.1, ?_⟩, ?_, ?_⟩
-  · intro i cl hi
-    have k := keep _ (targets cl (List.mem_of_getElem? hi))
-    exact projects_left k.1 k.2 (S.copies i cl hi)
+  · intro x hx
+    have k := keep _ (targets x hx)
+    exact projects_left k.1 k.2 (S.copies x hx)
   · intro i e x le found
     exact absurd (Array.getElem?_eq_some_iff.mp found).1 (by omega)
   · intro p names apart cmp foot
@@ -469,22 +475,22 @@ theorem firstEnded (S : ReplayStorage b z v q current m n) (s : StrandId)
 /-- A return within the child, on both stacks. -/
 theorem returned {env : Env} {g g₂ : Frame P} {gs gs₂ : List (Frame P)} {r : List Owned}
     {accs accs₂ : List Access} {eff eff₂ e e₂ : List Effect}
-    (S : ReplayStorage b z v q current m n) (V : ReplayKeep.View b z v current m)
+    (S : ReplayStorage c outer b z v q current m n) (V : ReplayKeep.View b (b.Uses c outer) z v current m)
     (record : m.record = true)
-    (copiesKept : b.cells ≠ [] → f.act ≠ (z, 0))
+    (copiesKept : (∃ x, b.Uses c outer x) → f.act ≠ (z, 0))
     (entry : f.act ≠ (z, 0) → f.act ∉ q.store.acts ∧ ∀ k, q.store.root? (.binding f.act k) = none)
-    (targets : ∀ cl ∈ b.cells, ∀ k, (b.starter.reached cl.cell).root ≠ .binding f.act k)
+    (targets : ∀ x, b.Uses c outer x → ∀ k, (b.starter.reached x.cell).root ≠ .binding f.act k)
     (sub : ∀ o ∈ t.writes, o ∈ current.reach.holding)
     (dests : ∀ p ∈ f.dests, b.onStack z (t.reached p) = s.reached p)
     (stepU : applyControl env m t f (g :: gs) (.ret r) accs eff = .next m₂ e)
     (stepW : applyControl env n s f (g₂ :: gs₂) (.ret r) accs₂ eff₂ = .next n₂ e₂)
     (later : m₂.trace.toList <+: v.trace.toList) :
-    ReplayStorage b z v q current (commit m₂ e) (commit n₂ e₂) := by
+    ReplayStorage c outer b z v q current (commit m₂ e) (commit n₂ e₂) := by
   obtain ⟨x, okM, rfl⟩ := ret_parts stepU
   obtain ⟨y, okN, rfl⟩ := ret_parts stepW
   rw [zipMap (σ := b.onStack z) (a := t.reached) (d := s.reached) f.dests _ dests] at okN
   have D := bothEnded S record t.id s.id copiesKept entry targets
-  have V' : ReplayKeep.View b z v current (ended m t.id f.act) :=
+  have V' : ReplayKeep.View b (b.Uses c outer) z v current (ended m t.id f.act) :=
     viewGrow V ⟨_, (ended_trace record t.id f.act).symm⟩
   have W := Stage.writes V' sub _ (Stage.start D (ended_record record _ _)) okM okN later
   have objM : x.objects = (ended m t.id f.act).objects := writes_objects _ okM
@@ -496,15 +502,15 @@ theorem returned {env : Env} {g g₂ : Frame P} {gs gs₂ : List (Frame P)} {r :
 /-- The child's last return beside the starter's return to its suffix. -/
 theorem lastReturned {env : Env} {g₂ : Frame P} {gs₂ : List (Frame P)} {r : List Owned}
     {accs accs₂ : List Access} {eff eff₂ e e₂ : List Effect}
-    (S : ReplayStorage b z v q current m n) (V : ReplayKeep.View b z v current m)
+    (S : ReplayStorage c outer b z v q current m n) (V : ReplayKeep.View b (b.Uses c outer) z v current m)
     (record : m.record = true)
     (entry : f.act ≠ (z, 0) → f.act ∉ q.store.acts ∧ ∀ k, q.store.root? (.binding f.act k) = none)
-    (targets : ∀ cl ∈ b.cells, ∀ k, (b.starter.reached cl.cell).root ≠ .binding f.act k)
+    (targets : ∀ x, b.Uses c outer x → ∀ k, (b.starter.reached x.cell).root ≠ .binding f.act k)
     (dests : f.dests = []) (member : t.member = true) (id : t.id = z) (named : t.id.isEmpty = false)
     (stepU : applyControl env m t f [] (.ret r) accs eff = .next m₂ e)
     (stepW : applyControl env n s f (g₂ :: gs₂) (.ret r) accs₂ eff₂ = .next n₂ e₂)
     (finished : v.trace.size ≤ m₂.trace.size) :
-    ReplayStorage b z v q current (commit m₂ e) (commit n₂ e₂) := by
+    ReplayStorage c outer b z v q current (commit m₂ e) (commit n₂ e₂) := by
   obtain ⟨X, rfl⟩ := last_parts stepU member named
   obtain ⟨y, okN, rfl⟩ := ret_parts stepW
   rw [dests] at okN
@@ -520,7 +526,7 @@ theorem lastReturned {env : Env} {g₂ : Frame P} {gs₂ : List (Frame P)} {r : 
   · rw [eq]
     rw [id] at ne
     have D := bothEnded S record t.id s.id (fun _ => ne) entry targets
-    have V' : ReplayKeep.View b z v current (ended m t.id f.act) :=
+    have V' : ReplayKeep.View b (b.Uses c outer) z v current (ended m t.id f.act) :=
       viewGrow V ⟨_, (ended_trace record t.id f.act).symm⟩
     exact storage_same D (ended_record record _ _) V'.after rfl rfl rfl rfl rfl rfl rfl rfl
 

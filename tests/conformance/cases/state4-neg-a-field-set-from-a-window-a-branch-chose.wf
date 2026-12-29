@@ -1,0 +1,38 @@
+struct Count {
+  n: u64;
+}
+
+fn need(n: u64, most: u64) -> result: unit pure contract {
+  requires n <= most;
+} {
+  return unit;
+}
+
+fn probe(a: &Slots<u64>, b: &Slots<u64>, f0: Bool, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads(a.cap), reads(a.len), reads(b.cap), reads(b.len) {
+  doc "The window is one a branch chose, so its length and its capacity are chosen too, and the last join has no form that relates the field to that capacity.";
+  let w = a;
+  if f0 {
+    set w = b;
+  }
+  let c = w^.cap;
+  let p = Count(n: c);
+  if f1 {
+    let m = w^.len;
+    set p = Count(n: m);
+  }
+  let q = Count(n: c);
+  if f2 {
+    let m = w^.len;
+    set q = Count(n: m);
+  }
+  let t = p;
+  if f3 {
+    set t = q;
+  }
+  need(n: t.n, most: c);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

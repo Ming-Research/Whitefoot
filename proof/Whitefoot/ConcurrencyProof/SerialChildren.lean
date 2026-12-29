@@ -156,7 +156,7 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
             · exact quiet _ _ hs here hid .empty
             · exact quiet _ _ hs here hid (by rw [← below]; exact .tail frames)
           | tail entry args rel =>
-            exact quiet _ _ (ReplaySteps.tail_strands raw) here hid (.new rfl (.tail frames))
+            exact quiet _ _ (Strands.tail_strands raw) here hid (.new rfl (.tail frames))
           | start entry args dest p walk =>
             have new : M.strand? (f.origin ++ [(M.counts f.origin).started]) = none := by
               refine (StrandOrigins.strand?_same hMs _).trans ?_
@@ -228,9 +228,9 @@ theorem own (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') (look : 
               · cases raw
               · cases raw
                 exact quiet _ _ (Strands.setStrand_strands _ _)
-                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid .refl
+                  (by rw [Machine.emit_strands, Strands.setCounts_strands]; exact here) hid (goto p)
           | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid (goto p)
-          | endExecution fn args status =>
+          | endExecution fn args status dest =>
             apply stay
             simp only [applyControl] at raw
             split at raw
