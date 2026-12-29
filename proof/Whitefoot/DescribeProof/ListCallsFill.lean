@@ -12,7 +12,7 @@ The destination write follows both, including for a waiting host.
 
 namespace Kernel.DescribeProof.ListCalls
 
-open FormsProof.ListStage ReadyArrivalsProof
+open FormsProof.ListStage ReadyArrivalsProof FormsProof
 
 /-- Starting with the slots left by argument evaluation, carry each earlier
 slot through both waits and the actual prefix of host writes. The result
@@ -111,15 +111,21 @@ theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (straight : strand.redirect = [])
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
     (called : CalledInPlace R src made s g callee targs u own v)
-    (slots : Earlier f.readAct i made.store u) {ty : Option (R.setting src).Ty}
+    (sc : ScopePlain scope) {ty : Option (R.setting src).Ty}
     (typed : ∀ t, ty = some t → typedHeld (R.setting src) (.owned v) t = true) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
   rw [goto_store h free ex ready arrives row same]
-  obtain ⟨_, _, _, _, _, _, _, found, named', read', item', _, _, walk⟩ := called
+  obtain ⟨_, _, _, _, _, _, _, found, named', read', item', ⟨_, decl, here, _⟩, _, walk⟩ := called
   cases row.running.symm.trans found
   cases named.symm.trans named'
   cases read.symm.trans read'
   cases item.symm.trans item'
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  have plain := (machine_plain h free reach).store
+  have direct : strand.reach.redirect = [] := by unfold Strand.reach; split <;> exact straight
+  have kept := operation_slots sc direct plain decl here walk
+  rw [row.own] at kept
+  have slots : Earlier f.readAct i made.store u := fun j _ => kept j
   have ran := row.row
   have evaluated := walk (fun value => .write (listSlot f.readAct i) value (.finish (.goto next))) []
   rw [shape, evaluated, execRow] at ran

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.Forms.ListDelivery
 import Whitefoot.DescribeProof.Forms.Hidden
 
@@ -21,7 +22,8 @@ theorem open_separate {p : Place} (hp : p.Open) (act : ActId) (j : Nat) :
       rw [String.toList_append]
       exact List.prefix_append _ _)
   have apart : p.root ≠ .binding act s!"#list{j}" := open_root reserved hp
-  simp [listSlot, Place.binding, Place.overlaps, Place.covers, apart, Ne.symm apart]
+  simp [listSlot, Place.binding, Place.overlaps, Place.covers]
+  exact ⟨fun eq => (apart eq.symm).elim, apart⟩
 
 variable {r : StrandReach} {act : ActId} {u t : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
 
@@ -122,5 +124,27 @@ theorem host_slots {prm : RowParams} {src : Source} {scope : List (String × Str
             rw [found] at hp
             obtain ⟨a, ha, rfl⟩ := SourceNames.lookup_mem found
             exact open_separate ((all a ha).2 p (List.mem_append_left _ hp)) act j
+
+/-- Stop the operation walk immediately after the result is computed.
+Only the operand prefix can have touched storage at that point. -/
+theorem operation_slots {prm : RowParams} {src : Source} {scope : List (String × String)}
+    {fuel : Nat} {e : Tree} {σ : StateSetting} {sp : SourceStateParams σ} {caller : String}
+    {dc : DeclaredCall σ} {v : Owned}
+    (sc : ScopePlain scope) (straight : r.redirect = []) (plain : StorePlain u)
+    (decl : declaredCall? prm sp src caller e = some dc) (here : dc.endsRow = false)
+    (walk : Walks (Q := SourcePt) r u (withExpr prm src act scope fuel e) (.gives t events (.owned v))) :
+    ∀ j, t.get? (listSlot act j) = u.get? (listSlot act j) := by
+  rcases declared_cases decl with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+    ⟨ck, row, _, _, _, _, kids, _, resolves, _⟩
+  · cases here
+  · cases here
+  have ran := walk (fun _ => .finish (.ret [])) []
+  simp only [withExpr, kids, resolves, execRow, List.nil_append] at ran
+  obtain ⟨hs, _, _, _, _, rest, same⟩ := arguments_plain sc straight plain ran
+  unfold fromResult at rest
+  split at rest
+  · split at rest <;> cases rest
+    exact same
+  · cases rest
 
 end Kernel.FormsProof.ListStage
