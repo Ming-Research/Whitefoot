@@ -979,6 +979,9 @@ import Whitefoot.OwnProofs.WaitingAbove
 import Whitefoot.OwnProofs.WritableStates
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept
+import Whitefoot.OwnProofs.SuppliedWaiting
+import Whitefoot.OwnProofs.SuppliedResults
+import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.OwnProofs.Suspended
 import Whitefoot.OwnProofs.RowControl
 import Whitefoot.OwnProofs.RowStatements
