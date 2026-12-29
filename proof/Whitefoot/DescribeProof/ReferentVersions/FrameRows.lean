@@ -1,0 +1,46 @@
+import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.OwnWriteApart
+import Whitefoot.DescribeProof.ReferentVersions.SourceRows
+
+/-!
+# The ownership row of a running frame (#2199)
+
+The source node gives the entries for the state's written regions. The
+machine gives their separation and the saved arguments they are read from.
+-/
+
+namespace Kernel.ReferentVersions
+
+open StateProof DescribeProof DescribeProof.OwnWriteApart
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+  {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat}
+  {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+
+/-- The two source views have the same row at the node of a ready frame, and
+the frame keeps the places of different parameters' entries apart. -/
+theorem frame_rows (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (node : NodeRow R w src m f i j body fn b n o) :
+    ParameterWritesApart m.store body f.act ∧
+      (letI := R.bodyTypes src; o.sameRow fn.boundary.row body.row = true) := by
+  letI := R.bodyTypes src
+  obtain ⟨live, st, found, _, pend, mode, rest, frames⟩ := ready
+  have running : RunningFrame (R.started src start received) env m s st f :=
+    ⟨reach, live, found, pend, mode, rest, frames⟩
+  obtain ⟨i', j', body', a, _, point, code, state, inBody⟩ :=
+    stateAt_running (R := w.realized src env start received) (h.runsAt free reach).source.1 running
+      (fun _ => .inr ⟨trivial, rfl⟩)
+  have atNode : w.nodeOf f.point = some (i', j') := point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.node.symm.trans atNode))
+  have atBody : (R.bodies src)[i]? = some body' := code
+  obtain rfl := Option.some.inj (node.code.symm.trans atBody)
+  constructor
+  · exact .of_frame (SharesKept.agrees_top (h.runsAt free reach).owned.2.agree running frames point code state).1
+  · obtain ⟨atFn, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
+    have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows node.code atFn
+    exact List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp inBody).1)
+
+end Kernel.ReferentVersions
