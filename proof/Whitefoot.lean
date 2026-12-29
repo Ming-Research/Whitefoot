@@ -1108,6 +1108,7 @@ import Whitefoot.CallStatements
 import Whitefoot.MatchProof
 import Whitefoot.CellTypes
 import Whitefoot.OpFit
+import Whitefoot.CallProof.Dedup
 import Whitefoot.CallProof.ExecutionEnd
 import Whitefoot.CallProof.HostHistory
 import Whitefoot.CallProof.HostWrites
@@ -1122,6 +1123,9 @@ import Whitefoot.CallProof.Arms
 import Whitefoot.CallProof.ResultCounts
 import Whitefoot.CallProof.Progress
 import Whitefoot.CallProof.Forwarding
+import Whitefoot.CallProof.SavedFailure
+import Whitefoot.CallProof.SavedFailureSource
+import Whitefoot.CallProof.PropagationExecution
 import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
@@ -1723,6 +1727,19 @@ import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.SafetyProof.MemberEntry
+import Whitefoot.SafetyProof.LaunchBindings
+import Whitefoot.SafetyProof.LaunchPositions
+import Whitefoot.SafetyProof.LaunchActions
+import Whitefoot.SafetyProof.LaunchParameters
+import Whitefoot.SafetyProof.LaunchSelection
+import Whitefoot.SafetyProof.LaunchRecord
+import Whitefoot.SafetyProof.LaunchTrace
+import Whitefoot.SafetyProof.LaunchHeader
+import Whitefoot.SafetyProof.LaunchInputs
+import Whitefoot.SafetyProof.LaunchValues
+import Whitefoot.SafetyProof.LaunchCopies
+import Whitefoot.SafetyProof.LaunchCapture
+import Whitefoot.SafetyProof.SourceValues
 import Whitefoot.SafetyProof.MemberLaunch
 import Whitefoot.SafetyProof.LaunchResources
 import Whitefoot.SafetyProof.LaunchBatch
