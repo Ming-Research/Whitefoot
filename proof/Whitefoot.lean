@@ -1673,6 +1673,7 @@ import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.MemberEntry
 import Whitefoot.SafetyProof.MemberFirst
+import Whitefoot.SafetyProof.MemberControl
 import Whitefoot.SafetyProof.MemberControlOrder
 import Whitefoot.SafetyProof.MemberLaunch
 import Whitefoot.SafetyProof.LaunchResources

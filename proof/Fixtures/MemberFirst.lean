@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.MemberControl
 import Fixtures.MemberEntry
 import Fixtures.AppendOrder
 import Whitefoot.SafetyProof.MemberControlOrder
@@ -97,7 +98,10 @@ theorem createOrder :
 theorem hostProgress : ∃ n es, runControl (supplyRow x) = .next n es :=
   MemberEntry.controlNext (env := supplies) (m := born false) (st := actor) (f := current)
     (ctl := supplyRow x) (accs := []) (eff := []) (by
-      unfold MemberEntry.ControlReady supplyRow
+      change MemberEntry.Destinations [] x (.owned (u8 9))
+        [(x, .ref w), (x, .owned (u8 1))] (born false).store
+      simp only [MemberEntry.Destinations, MemberEntry.Writable, MemberEntry.FitsWrite,
+        Store.put, x, v, Place.binding, Option.some.injEq, forall_eq']
       decide +kernel)
 
 end Probe.MemberEntryCase
