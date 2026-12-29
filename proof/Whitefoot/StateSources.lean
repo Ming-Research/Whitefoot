@@ -172,7 +172,7 @@ def measureOf (st : State σ) (name x m : String) : State σ :=
   match st.tyOf x with
   | some ty =>
     let st := st.addSame name (.measure x m) (σ.int 64 false)
-    (σ.measureFacts ty m (st.termOf x) (.name (st.canon name))).zipIdx.foldl
+    (σ.fullMeasureFacts ty m (.name x) (.name (st.canon name))).zipIdx.foldl
       (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
   | none => st
 

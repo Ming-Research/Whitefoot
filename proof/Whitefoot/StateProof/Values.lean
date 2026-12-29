@@ -241,28 +241,49 @@ theorem relFact_true {st : State σ} {a : ArrivalAt σ} {v : SValuation} {fact :
 
 /-! ### Contents and values of nodes -/
 
+theorem frame_node_owned {st : State σ} (hw : st.WellFormed = true) {v : SValuation} {n : SNode σ}
+    (hn : n ∈ st.nodes) {sv : SVal} (hk : n.kind = .val sv) {w : Owned}
+    (hc : contentIn (evalAll σ v st) n.name = some (.owned w)) (entry now : Store) (history : σ.History) :
+    (frameOf σ st (evalAll σ v st) entry now history).lookup n.name =
+      some { name := n.name, root := .binding ([], 0) n.name, held := .owned w, ty := n.ty } := by
+  have hfh : frameHeld σ (evalAll σ v st) n = some (.owned w) := by
+    unfold frameHeld
+    rw [hc]
+  have hlook : (frameOf σ st (evalAll σ v st) entry now history).lookup n.name =
+      frameEntry σ (evalAll σ v st) n := by
+    rw [frame_lookup _ _ _ _ (wf_parts hw).1, node?_of_mem (wf_parts hw).1 hn]
+    rfl
+  rw [hlook]
+  obtain ⟨nm, kind, ty⟩ := n
+  cases hk
+  unfold frameEntry
+  rw [hfh]
+  rfl
+
 theorem evalVal_node {st : State σ} (hw : st.WellFormed = true) {v : SValuation} {n : SNode σ}
     (hn : n ∈ st.nodes) {sv : SVal} (hk : n.kind = .val sv) {w : Owned}
     (hc : contentIn (evalAll σ v st) n.name = some (.owned w)) (entry now : Store) (history : σ.History) :
     evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (.name n.name) =
       some (Val.ofOwned w) := by
-  have hfh : frameHeld σ (evalAll σ v st) n = some (.owned w) := by
-    unfold frameHeld
-    rw [hc]
-  have he : (frameOf σ st (evalAll σ v st) entry now history).lookup n.name =
-      some { name := n.name, root := .binding ([], 0) n.name, held := .owned w, ty := n.ty } := by
-    have hlook : (frameOf σ st (evalAll σ v st) entry now history).lookup n.name =
-        frameEntry σ (evalAll σ v st) n := by
-      rw [frame_lookup _ _ _ _ (wf_parts hw).1, node?_of_mem (wf_parts hw).1 hn]
-      rfl
-    rw [hlook]
-    obtain ⟨nm, kind, ty⟩ := n
-    cases hk
-    unfold frameEntry
-    rw [hfh]
-    rfl
+  have he := frame_node_owned hw hn hk hc entry now history
   have hb : List.lookup n.name (frameOf σ st (evalAll σ v st) entry now history).bound = none := rfl
   simp [evalVal, hb, he]
+
+theorem evalVal_node_measure {st : State σ} (hw : st.WellFormed = true) {v : SValuation} {n : SNode σ}
+    (hn : n ∈ st.nodes) {sv : SVal} (hk : n.kind = .val sv) {w : Owned}
+    (hc : contentIn (evalAll σ v st) n.name = some (.owned w)) (entry now : Store) (history : σ.History)
+    (m : String) (z : Int) (hz : σ.measure n.ty m w = some z) :
+    evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (.measure (.name n.name) m) =
+      some (.int z) := by
+  have he := frame_node_owned hw hn hk hc entry now history
+  have hb : List.lookup n.name (frameOf σ st (evalAll σ v st) entry now history).bound = none := rfl
+  have hr : readAt σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) false (.name n.name) =
+      some (.held (.binding ([], 0) n.name) (.owned w), n.ty, false) := by
+    simp only [readAt, hb, he]
+  rw [rel_evalVal_measure, hr]
+  change (σ.measure n.ty m w).map Val.int = some (.int z)
+  rw [hz]
+  rfl
 
 theorem evalVal_termOf {st : State σ} (hw : st.WellFormed = true) {v : SValuation} {n : SNode σ}
     (hn : n ∈ st.nodes) {sv : SVal} (hk : n.kind = .val sv) {w : Owned}
@@ -546,6 +567,24 @@ theorem measure_facts_true (hl : StateLaws σ) {T : State σ} (hw : T.WellFormed
     exact relFact_true h1 (by rw [h2]; decide)
       (hl.literal_measures ty m _ (.name name) _ w z (evalVal_termOf hw hn hk hx a.entry a.store a.history) hz
         (evalVal_node hw hm rfl hh a.entry a.store a.history) rel hrel)
+
+theorem linked_facts_true (hl : StateLaws σ) {T : State σ} (hw : T.WellFormed = true) (a : ArrivalAt σ)
+    {v : SValuation} {name m : String} {ty : σ.Ty} {n : SNode σ}
+    (hn : n ∈ T.nodes) {sv : SVal} (hk : n.kind = .val sv) (hty : T.tyOf n.name = some ty)
+    (hm : (⟨name, .val (.measure n.name m), σ.int 64 false⟩ : SNode σ) ∈ T.nodes)
+    (hc : (contentIn (evalAll σ v T) name).isSome = true) {f : Fact}
+    (typed : ∀ c, contentIn (evalAll σ v T) n.name = some (.owned c) → σ.typed c n.ty = true)
+    {rel : Rel} (mem : rel ∈ σ.fullMeasureFacts ty m (.name n.name) (.name name))
+    (stated : f.stated = .rel rel) (src : f.source = .measure) : FactTrue T a v f := by
+  obtain ⟨w, ty', z, hx, hty', hz, hh⟩ := measure_content hw hm hc
+  rw [hty] at hty'
+  cases hty'
+  have eq := (tyOf_of_mem (wf_parts hw).1 hn).symm.trans hty
+  cases Option.some.inj eq
+  exact relFact_true stated (by rw [src]; decide)
+    (hl.measures _ m _ (.name name) _ w z (evalVal_node hw hn hk hx a.entry a.store a.history) hz
+      (evalVal_node hw hm rfl hh a.entry a.store a.history) (typed w hx)
+      (evalVal_node_measure hw hn hk hx a.entry a.store a.history) rel mem)
 
 /-! ### Reads -/
 
@@ -973,6 +1012,7 @@ theorem measureOf_covers (hl : StateLaws σ) {st W : State σ} {a : ArrivalAt σ
     (hal : W.aliases.lookup name = none) (hne : ∀ y, name ≠ entryVerName y) (h1 : ReadSpec st x W)
     (hx : (∀ n ∈ W.nodes, n.name ≠ W.canon x) ∨ ∃ n ∈ W.nodes, n.name = W.canon x ∧ ∃ sv, n.kind = .val sv)
     (hcont : (contentIn (evalAll σ v (W.measureOf name x m)) ((W.measureOf name x m).canon name)).isSome = true)
+    (source : MeasuredSourceTyped (W.measureOf name x m) v (W.canon x))
     (hc : CoversUnder σ st a v) : CoversUnder σ (W.measureOf name x m) a v := by
   rcases hx with hx | ⟨n, hn, hname, sv, hk⟩
   · have hty : W.tyOf (W.canon x) = none := by
@@ -1007,7 +1047,7 @@ theorem measureOf_covers (hl : StateLaws σ) {st W : State σ} {a : ArrivalAt σ
     | some ty =>
       have hS := addSame_spec hl hca hhas hal hne (.measure (W.canon x) m) (σ.int 64 false)
       have hR : RelsAdded (W.addSame name (.measure (W.canon x) m) (σ.int 64 false))
-          (σ.measureFacts ty m ((W.addSame name (.measure (W.canon x) m) (σ.int 64 false)).termOf (W.canon x))
+          (σ.fullMeasureFacts ty m (.name (W.canon x))
             (.name ((W.addSame name (.measure (W.canon x) m) (σ.int 64 false)).canon name))).zipIdx .measure
           (W.measureOf name x m) := by
         unfold State.measureOf
@@ -1015,7 +1055,7 @@ theorem measureOf_covers (hl : StateLaws σ) {st W : State σ} {a : ArrivalAt σ
         rw [hty]
         exact foldl_relsAdded (src := .measure) (fun s r i => ⟨_, rfl⟩) _ _
       generalize W.addSame name (.measure (W.canon x) m) (σ.int 64 false) = S at hS hR
-      generalize W.measureOf name x m = T at hw' hcont hR ⊢
+      generalize W.measureOf name x m = T at hw' hcont hR source ⊢
       obtain ⟨hS, hm⟩ := hS
       have hdist := (wf_parts hw').1
       have hWT : ∀ n ∈ W.nodes, n ∈ T.nodes := fun n hn => by
@@ -1047,8 +1087,8 @@ theorem measureOf_covers (hl : StateLaws σ) {st W : State σ} {a : ArrivalAt σ
           rw [hkn, ← hcan]
           exact hcont
       · have hrel := mem_of_mem_zipIdx hi
-        rw [← hcan, ← hname, ← termOf_of_nodes hR.nodes hR.aliases] at hrel
-        exact Or.inr (measure_facts_true hl hw' a hnT hk htyT hm hcont (Or.inr ⟨rel, hrel, h2, h3⟩))
+        rw [← hcan, ← hname] at hrel
+        exact Or.inr (linked_facts_true hl hw' a hnT hk htyT hm hcont (source.2 n hnT hname) hrel h2 h3)
 
 theorem measureAt_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name root : String} {path : SPath} {m : String} (hw : st.WellFormed = true)
@@ -1056,7 +1096,7 @@ theorem measureAt_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     (htk : ActTaken σ st v a a' (.measureAt name root path m)) :
     ∃ u, CoversUnder σ (st.perform (.measureAt name root path m)) a' u ∧
       ActOutput st (.measureAt name root path m) v u := by
-  obtain ⟨rfl, _, _, _, hcont⟩ := htk
+  obtain ⟨rfl, _, _, _, hcont, source⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hfr : st.fresh name = true := hf'.1.1
@@ -1074,7 +1114,7 @@ theorem measureAt_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
       ((st.perform (.measureAt name root path m)).canon name)).isSome = true := hcont
   rw [hp] at hw' hcont' ⊢
   exact measureOf_covers hl hw hw' (N.canon hy2 (wf_canon hw)) (N.has hne (fresh_parts hfr).1)
-    ((N.aliases name hne).trans (fresh_alias hfr)) (fresh_ne_entry hfr) N.spec N.value hcont' hc
+    ((N.aliases name hne).trans (fresh_alias hfr)) (fresh_ne_entry hfr) N.spec N.value hcont' source hc
 
 theorem measureThrough_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name ref : String} {path : SPath} {m : String} (hw : st.WellFormed = true)
@@ -1082,7 +1122,7 @@ theorem measureThrough_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : 
     (htk : ActTaken σ st v a a' (.measureThrough name ref path m)) :
     ∃ u, CoversUnder σ (st.perform (.measureThrough name ref path m)) a' u ∧
       ActOutput st (.measureThrough name ref path m) v u := by
-  obtain ⟨rfl, _, _, _, hcont⟩ := htk
+  obtain ⟨rfl, _, _, _, hcont, source⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hfr : st.fresh name = true := hf'.1.1
@@ -1100,7 +1140,7 @@ theorem measureThrough_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : 
       ((st.perform (.measureThrough name ref path m)).canon name)).isSome = true := hcont
   rw [hp] at hw' hcont' ⊢
   exact measureOf_covers hl hw hw' (N.canon hy2 (wf_canon hw)) (N.has hne (fresh_parts hfr).1)
-    ((N.aliases name hne).trans (fresh_alias hfr)) (fresh_ne_entry hfr) N.spec N.value hcont' hc
+    ((N.aliases name hne).trans (fresh_alias hfr)) (fresh_ne_entry hfr) N.spec N.value hcont' source hc
 
 theorem lengthOf_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name ref : String} (hw : st.WellFormed = true)

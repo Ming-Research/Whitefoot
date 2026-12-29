@@ -53,7 +53,7 @@ theorem measured_typed (laws : StateLaws σ) (counts : CountsFit σ) {W : State 
   | some ty =>
     let S := W.addSame i (.measure (W.canon x) m) (σ.int 64 false)
     have mem := (addSame_spec laws canon new free apart (.measure (W.canon x) m) (σ.int 64 false)).2
-    have facts : RelsAdded S (σ.measureFacts ty m (S.termOf (W.canon x)) (.name (S.canon i))).zipIdx
+    have facts : RelsAdded S (σ.fullMeasureFacts ty m (.name (W.canon x)) (.name (S.canon i))).zipIdx
         .measure (W.measureOf i x m) := by
       unfold State.measureOf
       dsimp only

@@ -366,11 +366,11 @@ theorem measureOf_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x : S
       have hy' : y ∈ [st.canon x] := hy
       rw [List.mem_singleton.1 hy']
       exact has_of_isVal hval) rfl)
-    have ht := termOf_value_ok S.wf (S.quiet.adds.kept.isVal hval)
+    have ht := name_ok (S.quiet.adds.kept.isVal hval)
     have hr := name_ok (S.value trivial)
     exact QuietWF.trans ⟨S.quiet, S.wf⟩ (addRels_wf S.wf (fun i => s!"{name}:measure{i}") .measure fun r hm =>
-      ⟨hl.measure_facts_stable _ _ _ _ ht.stable hr.stable r (List.mem_append_left _ hm),
-        fun y hy => (hl.measure_facts_names _ _ _ _ r (List.mem_append_left _ hm) y hy).elim (ht.names y) (hr.names y)⟩).quiet
+      ⟨hl.measure_facts_stable _ _ _ _ ht.stable hr.stable r hm,
+        fun y hy => (hl.measure_facts_names _ _ _ _ r hm y hy).elim (ht.names y) (hr.names y)⟩).quiet
   · exact ⟨Quiet.refl st, w⟩
 
 theorem readMeasured_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath}

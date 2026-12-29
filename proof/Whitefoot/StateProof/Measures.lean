@@ -34,6 +34,19 @@ theorem valueMeasures_mem {r : Rel} {y m : String} (h : (y, m) ∈ r.valueMeasur
     exact ht
   · cases h
 
+theorem link_source {link : MeasureLink} {x y : String} {r : Rel} {p : String × String}
+    (mem : r ∈ link.relations (.name x) (.name y)) (read : p ∈ r.valueMeasures) : p.1 = x := by
+  cases link with
+  | none => cases mem
+  | capacity =>
+    obtain rfl := List.mem_singleton.mp mem
+    change p ∈ [(x, "cap")] at read
+    rw [List.mem_singleton.mp read]
+  | pages =>
+    simp only [MeasureLink.relations, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl | rfl <;> change p ∈ [(x, "len")] at read <;>
+      rw [List.mem_singleton.mp read]
+
 /-- A measure of a value that a fact with no condition reads. -/
 def PlainlyRead (st : State σ) (p : String × String) : Prop :=
   ∃ f ∈ st.facts, f.plain = true ∧ ∃ r, f.stated = .rel r ∧ p ∈ r.valueMeasures

@@ -411,6 +411,12 @@ one. -/
 def ValueTyped {σ : StateSetting} (st : State σ) (v : SValuation) (x : String) : Prop :=
   ∀ h t, contentIn (evalAll σ v st) (st.canon x) = some h → st.tyOf (st.canon x) = some t → typedHeld σ h t = true
 
+/-- The canonical base selected by a measure read can be an old node.
+Its type comes from this read even when no new value node is allocated. -/
+def MeasuredSourceTyped {σ : StateSetting} (s : State σ) (v : SValuation) (x : String) : Prop :=
+  s.isVal x = true ∧ ∀ n ∈ s.nodes, n.name = x → ∀ c,
+    contentIn (evalAll σ v s) n.name = some (.owned c) → σ.typed c n.ty = true
+
 /-- The erased expressions retained by STATE-1 can still read constants
 in the store. This includes absence for a folded integer with no place. -/
 def ConstantsKept (τ : RelSetting) (s t : Store) : Prop :=
@@ -997,7 +1003,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.measureAt name root path m) ∧ formalValid st a root = true ∧
       (st.versionRead root path || st.measureKnown root path m ||
         independentRead σ st v a (st.measuredName name) root path) = true ∧
-      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true ∧
+      MeasuredSourceTyped next v ((st.readMeasured (st.measuredName name) root path m).canon (st.measuredName name))
   | .lengthOf name ref =>
     let next := st.perform (.lengthOf name ref)
     a' = a ∧ NewNodesTaken σ st v (.lengthOf name ref) ∧ referenceValid st a v ref = true ∧
@@ -1044,7 +1051,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     let next := st.perform (.measureThrough name ref path m)
     a' = a ∧ NewNodesTaken σ st v (.measureThrough name ref path m) ∧ referenceValid st a v ref = true ∧
       (∃ t, st.selectedReadTargets ref v (evalAll σ v st) = [t]) ∧
-      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true ∧
+      MeasuredSourceTyped next v ((st.readMeasuredThrough (st.measuredName name) ref path m).canon (st.measuredName name))
   | .leave root =>
     a' = { a with history := a'.history } ∧ NewNodesTaken σ st v (.leave root) ∧ historyLeft st a a' root = true
   | act => a' = a ∧ NewNodesTaken σ st v act
