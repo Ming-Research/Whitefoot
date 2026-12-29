@@ -685,7 +685,7 @@ theorem aliveBack {env' : Env} {a d : Machine P} {o : ObjId} (path : Reaches c e
     have rel := inv.step first
     exact rel.life.alive (ih rel.next later)
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {env : Env} {m : Machine P}
 
 /-- What a member's run alone from its actual launch keeps at each of its
@@ -932,7 +932,7 @@ theorem paired (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m)
       (∀ x, u.strand? z = some x → x.completed = true →
         ∀ x : CellPart, x.In b.cells →
           let p := x.copy (z, 0)
-          x.family.Leaves (T x.cell) (s.get? p) (b.start.store.get? p) (u.store.get? p)
+          x.family.Leaves (T x) (s.get? p) (b.start.store.get? p) (u.store.get? p)
             (u₀.store.get? p)) := by
   obtain ⟨_, actual, rel⟩ := (facts.sites b occ).2 z key starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
   obtain ⟨_, u₀, path, strand, trace, origins, objects, kept⟩ := rel s b.start.store legal actual u run

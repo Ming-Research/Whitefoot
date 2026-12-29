@@ -167,7 +167,7 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
 
 /-- An access of strand `t` to a binding of `act` puts `act` on the side of
 `t` of what separates `s` and `t`. -/
-theorem side {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+theorem side {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
     (facts : MemberFacts c env J V den T N) (keeps : Keeps m N) (sep : Separated m s t)
     (he : e ∈ N.trace.toList) (es : e.strand = t) (under : t <+: e.origin) (kind : e.kind = .access a)
     {act : ActId} {name : String} (root : a.place.root = .binding act name) :
@@ -271,7 +271,7 @@ theorem context_side {act : StrandId} (context : IsContext m d) (sep : ¬ (d <+:
     · exact B.noContext h context
 
 section
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 /-- The strand outside accesses no binding of an activation begun under the
 member. -/
@@ -370,7 +370,7 @@ theorem selects_none {f : Frame P} {source : Place → Prop} {os : List ObjId}
     exact ih ((entry get has listed).2 t (.inr root))
 
 section
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 /-- Each word that a step of a strand under the member accesses, other than
 to clean it up, was created under the member. -/

@@ -64,5 +64,48 @@ theorem plain_value {o : Op} {t : CellTy} {family : Family} (h : (CellBy.op o t)
     ∀ v, CellTy.Values t v → Plain walk v := fun v typed =>
   ⟨accumulated_plain (o := o) (fam := family) (own := []) (t := t.ty) h typed, quiet v typed⟩
 
+/-- A source cell is an integer or a Boolean. The identity of the selected
+row, or the constant of a mark, has the declared type before any substitution. -/
+def cellTypeOf : Owned → CellTy
+  | .int bits signed _ => .int bits signed
+  | _ => .bool
+
+def sourceDomain : CellDomain := fun x =>
+  CellTy.Values (cellTypeOf (match x.family with
+    | .op e _ => e
+    | .mark v => v))
+
+theorem typeOf_typed {t : CellTy} {v : Owned} (h : CellTy.Values t v) :
+    cellTypeOf v = t := by
+  cases t with
+  | int b s =>
+    change HasType _ (.int b s) v at h
+    cases h with
+    | int => rfl
+    | handle _ _ release => contradiction
+  | bool =>
+    cases v with
+    | int b s z => cases h
+    | _ => rfl
+
+theorem sourceDomain_op {o : Op} {t : CellTy} {x : CellPart}
+    (row : (CellBy.op o t).family? = some x.family) :
+    sourceDomain x = CellTy.Values t ∧ x.family.Lawful (sourceDomain x) := by
+  have law := family_lawful row (t := t) (by intro _ _ eq; cases eq; rfl)
+  have selected : Family.ofRow (Inventory.of []) o t.ty = some x.family := row
+  obtain ⟨e, op, fam, laws, _⟩ := accumulating_apply selected
+  have domain : sourceDomain x = CellTy.Values t := by
+    unfold sourceDomain
+    rw [fam]
+    exact congrArg CellTy.Values (typeOf_typed (t := t) laws.1)
+  exact ⟨domain, domain.symm ▸ law⟩
+
+theorem sourceDomain_mark {x : CellPart} {v : Owned} {t : CellTy}
+    (mark : x.family = .mark v) (typed : CellTy.Values t v) :
+    sourceDomain x = CellTy.Values t := by
+  unfold sourceDomain
+  rw [mark]
+  exact congrArg CellTy.Values (typeOf_typed typed)
+
 end Varied
 end Kernel

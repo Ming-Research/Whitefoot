@@ -134,14 +134,14 @@ theorem copyAccess (c : Cell) (r : StrandReach) (y : StrandId) (i : Nat) (p : Pl
 
 /-- What a site asks of its targets, cell by cell. -/
 theorem targets [Code C P] {b : MemberSite P} (one : OnePlaceCells b.cells) {c : C} {env : Env} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} :
+    {den : Denotes Q} {T : CellDomain} :
     b.Targets c env V den T ↔
       b.cells.Pairwise (fun x z => (b.starter.reached x.cell).overlaps (b.starter.reached z.cell) = false) ∧
       ∀ cl ∈ b.cells,
         (match cl.family with
-         | .mark v => T cl.cell v ∧
+         | .mark v => T cl v ∧
            (b.store.get? (b.starter.reached cl.cell) = none ∨
-             ∃ w, b.store.get? (b.starter.reached cl.cell) = some (.owned w) ∧ T cl.cell w)
+             ∃ w, b.store.get? (b.starter.reached cl.cell) = some (.owned w) ∧ T cl w)
          | .op _ _ => True) ∧
         ∀ a ∈ cl.reductionAccesses b.starter.reach,
           LocalTo [b.before.store] b.frame.act b.starter.reach.redirect a.place ∧

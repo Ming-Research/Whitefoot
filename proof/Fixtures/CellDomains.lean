@@ -45,6 +45,9 @@ def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Na
       let [decl] := site.cells code.code.base.params source | throw "expected one declared cell"
       let .op _ (.int bits false) := decl.how | throw "expected unsigned accumulation"
       let zero := some (Held.owned (.int bits false 0))
+      let .op e _ := cell.family | throw "expected an operation"
+      unless decide (Varied.cellTypeOf e = CellTy.int bits false) do
+        throw "the domain of the launch differs from the declaration"
       unless ms.length == 2 && post.members.length == 2 && post.members.all (fun p => !p.2.taken) &&
           f.act == ([], 1) && cell.cell == Place.binding f.act (binderName "s" [0]) &&
           store.get? cell.cell == zero && cell.family.initialCopy == zero do
@@ -59,7 +62,14 @@ def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Na
     | throw <| IO.userError s!"large: {reprStr (launch (input 1) 80 (Machine.start code))}"
   unless p == q && a == 8 && b == 64 do
     throw <| IO.userError s!"expected one address at u8 and u64, got {reprStr (p, a, q, b)}"
-  unless a == b do
-    throw <| IO.userError s!"one place would need both u{a} and u{b}"
+
+theorem no_common_domain (p : Place) (T : Place → Owned → Prop)
+    (small : T p = Varied.CellTy.Values (.int 8 false))
+    (large : T p = Varied.CellTy.Values (.int 64 false)) : False := by
+  have zero : T p (.int 8 false 0) := by
+    rw [small]
+    exact .int 8 false 0 (by decide)
+  rw [large] at zero
+  cases zero
 
 end CellDomains
