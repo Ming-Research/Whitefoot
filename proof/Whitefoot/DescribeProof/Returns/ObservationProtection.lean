@@ -86,6 +86,7 @@ variable {σ : StateSetting} {st next : State σ} {a b : ArrivalAt σ} {out v : 
   {wk : WriteKind} {root r ver : String} {value : Option Held} {d : FormalReads} {ks : List Place}
   {known : List (String × FormalReads)}
 
+omit [DecidableEq T] in
 theorem Edit.off_capture (edit : Edit st next a b out wk root dest value)
     (laws : StateLaws σ) (S : RowStart known body act st a) (rooted : st.formalsRooted = true)
     (cover : CoversUnder σ st a v) (formal : st.formal? r = some d) (version : st.rootVer r = some ver)
@@ -103,6 +104,7 @@ theorem Edit.off_capture (edit : Edit st next a b out wk root dest value)
     destRoot p W.place (r, ver) (mem_of_lookup _ version) d formal _ cap base List.mem_cons_self
   exact ov_apart_of_covers off under (ov_covers_refl base)
 
+omit [DecidableEq T] in
 theorem Edit.parents (edit : Edit st next a b out wk root dest value)
     (laws : StateLaws σ) (S : RowStart known body act st a) (rooted : st.formalsRooted = true)
     (cover : CoversUnder σ st a v) (formal : st.formal? r = some d) (version : st.rootVer r = some ver)
@@ -166,6 +168,14 @@ theorem Edit.support_off {R : Reader} {w : Witness R} {permits : HostPermits} {s
       (cap := held) (by rw [param]; exact saved) active ?_
     intro q keys eq
     exact parents root target (S.formal destRoot) q keys (saved.trans (congrArg some eq))
+
+theorem ParentsAt.change {known : List (String × FormalReads)} {later : Store} {W : Place → Prop}
+    (parents : ParentsAt known s now act c) (change : StateProof.CallWrites.Changed W now later)
+    (off : ∀ y, W y → y.covers c = false) : ParentsAt known s later act c := by
+  intro r d lookup p keys saved q over ancestor
+  refine (change.shape ?_).trans (parents r d lookup p keys saved q over ancestor)
+  intro y write
+  exact Bool.eq_false_iff.mpr fun hit => Bool.eq_false_iff.mp (off y write) (ov_covers_trans hit ancestor)
 
 theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn} {body : Body R.BodyTy}
