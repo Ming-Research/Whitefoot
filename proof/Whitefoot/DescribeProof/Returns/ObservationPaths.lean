@@ -90,3 +90,60 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
     exact (taken.above [] List.nil_prefix nonempty).1
 
 end Kernel.DescribeProof.Returns
+
+namespace Kernel.DescribeProof.Returns.BodyReturn
+
+open StateProof StateProof.CallWrites StateProof.Iterations ReferentVersions
+
+/-- After transporting agreement through the arguments, only ordinary
+captures with another declared writer need the static read comparison.
+The witness for a projection is the individual listed write itself. -/
+theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
+    {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
+    {g : SourceFn} {body : Body R.BodyTy}
+    (S : ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1)
+    (selected : RowsSelected (R.setting src) b.state body.row)
+    (history : AtFormals b.state v (Observations body.row b.a1))
+    {a2 : ArrivalAt (R.setting src)}
+    (ordinary : ∀ r ver, (r, ver) ∈ b.state.roots → ∀ d, b.state.formal? r = some d →
+      (∃ z, (r, z) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store) →
+      Tracked body.row (fun _ => False) r d →
+      (∃ f ∈ body.row, f.cat = .writes ∧ f.path.param ≠ d.parameter) →
+      ∀ p base ks ty, FormalParts b.state d (evalAll (R.setting src) v b.state) b.a1.entry b.a1.store
+        r ver p (.ref base ks) ty →
+      ObservationAgreement body.row b.a1.store r d (.ref base ks) (contentValue (evalAll (R.setting src) v b.state) ver) →
+      ∀ part ∈ observed b.state d (evalAll (R.setting src) v b.state) b.a1.entry ty (ownedAt a2.store base),
+        ∀ loc, physicalObservation (.ref base ks) part = some loc →
+        (∀ q, (r, q) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store → q.covers loc ≠ true) →
+        StateProof.CallWrites.Alike (contentValue (evalAll (R.setting src) v b.state) ver) (ownedAt b.a1.store base) part) :
+    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
+  rintro r ver mem d formal ⟨z, listed⟩ p c ty parts different _ part seen loc physical missed
+  obtain ⟨one, rooted⟩ := b.observation_roots h
+  obtain ⟨e, member, cat, param, under⟩ := b.observation_writer h covered free so frames reach given cover
+    (g := g) S selected listed formal
+  obtain ⟨ver', _, held, root, _, captured, agree⟩ := history r d formal
+  have same := Option.some.inj (root.symm.trans (one.listed_ver mem))
+  have eq := Option.some.inj (captured.symm.trans parts.capture)
+  subst ver' held
+  change ObservationAgreement body.row b.a1.store r d c _ at agree
+  cases c with
+  | owned => exact False.elim (Bool.false_ne_true parts.held)
+  | range base es ks =>
+    obtain ⟨q, x, y, path, version, stored, taken⟩ := listed_takes h.laws one rooted cover mem formal parts listed
+    have saved := (S.saved _ _ (S.formal formal)).trans (formal_frame cover rooted mem formal parts).1
+    exact projected_alike agree member cat param saved under path version stored taken physical
+  | ref base ks =>
+    have tracked : Tracked body.row (fun _ => False) r d := tracked_row member cat param
+    refine ordinary r ver mem d formal ⟨z, listed⟩ tracked ?_ p base ks ty parts agree part seen loc physical missed
+    apply Classical.byContradiction
+    intro absent
+    exact different (agree.sole tracked fun f hf write => Classical.byContradiction fun ne =>
+      absent ⟨f, hf, write, ne⟩)
+
+end Kernel.DescribeProof.Returns.BodyReturn

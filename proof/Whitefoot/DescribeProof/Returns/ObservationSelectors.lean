@@ -65,7 +65,7 @@ theorem CutAt.locate (cut : CutAt σ ty o steps)
       cases w with
       | none => exact .inr (.inl ⟨by change base ++ [] <+: base ++ [i]; rw [List.append_nil]; exact ⟨_, rfl⟩, rfl, rfl⟩)
       | some a =>
-        simp only [Option.bind_some]
+        dsimp only [Option.bind_some]
         cases found : σ.measurePath t a m with
         | none => exact .inr (.inl ⟨by change base ++ [] <+: base ++ [i]; rw [List.append_nil]; exact ⟨_, rfl⟩, rfl, rfl⟩)
         | some q =>
