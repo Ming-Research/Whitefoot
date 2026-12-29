@@ -1582,6 +1582,44 @@ expect_split 'a failed build that was not restored' "fast-proof-v3-Linux-cfg-$fa
 rm proof/whitefoot-times
 expect_split 'no module timings' '' 2 5 '[]' '[]' '[]'
 
+# In units of 2 s the eight largest closures cost 100 each except B
+# (80). X, Z, Y cost 75, 73, 70. The ordinary split places them with
+# B, C, A, peaking at 173 and saving only Q. Packing with A, B, C
+# peaks at 165 and saves P + S + R = 25. The first cap that fits is
+# 165.7. Keep all closure costs fixed while changing Q by just 1 ms.
+(
+    mkdir -p "$work/overlap/proof" "$work/overlap/.github"
+    cd "$work/overlap"
+    cp "$script" .github/proof-check.sh
+    cp "$sources" proof-start.pl
+    for name in P Q R S D E F G H; do
+        echo 'def x := 1' > "proof/$name.lean"
+    done
+    printf 'import P\nimport Q\n' > proof/A.lean
+    echo 'import S' > proof/B.lean
+    echo 'import R' > proof/C.lean
+    echo 'import P' > proof/X.lean
+    echo 'import S' > proof/Z.lean
+    printf 'import Q\nimport R\n' > proof/Y.lean
+    printf 'import %s\n' A B C D E F G H X Y Z > proof/Whitefoot.lean
+    ordinary='["+A +Y","+C +Z","+D","+E","+F","+G","+H","+B +X"]'
+    packed='["+A +X","+C +Y","+D","+E","+F","+G","+H","+B +Z"]'
+    for extra in 1 0; do
+        {
+            printf '200000 %s.lean\n' D E F G H
+            printf '20000 %s.lean\n' P S
+            printf '10000 R.lean\n140000 B.lean\n190000 C.lean\n130000 X.lean\n126000 Z.lean\n'
+            printf '%s Q.lean\n%s A.lean\n%s Y.lean\n' "$((50000 + extra))" "$((130000 - extra))" "$((80000 - extra))"
+        } > proof/whitefoot-times
+        want=$ordinary
+        if [ "$extra" = 0 ]; then want=$packed; fi
+        rm -f split output
+        KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
+        got=$(sed -n '/^targets<</{n;p;}' split)
+        [ "$got" = "$want" ] || fail "formal split with $extra ms extra total work: $got, expected $want"
+    done
+)
+
 # Eight pairs of leaves, each pair importing its own dependency. At
 # 100 s per module, balancing by resulting load spreads the pairs across
 # machines (400 s each, 3200 total). Packing by added cost keeps each
