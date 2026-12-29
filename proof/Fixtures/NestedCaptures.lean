@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.Continuing
 import Fixtures.OwnershipCounterexamples
 
 /-! # A continuing path through an inner backedge (REF-1)
@@ -24,6 +25,10 @@ def body (early : Bool) : Body T :=
       nd [.formRef "s" (via "r")] [2],
       nd [.branch (B "again")] (if early then [3, 4] else [5, 3])] ++
       if early then [jump, bind, back] else [bind, back, jump] }
+
+example (early : Bool) (order : Continuing.Ordered (body early)) :
+    reboundAt (body early) 2 ⊆ reboundAt (body early) 1 :=
+  Continuing.rebound order (by cases early <;> decide) (by cases early <;> decide)
 
 def lower (early : Bool) : Lowered :=
   { prog := [body early], nodeFacts := [((0, if early then 4 else 3), .ltLen 7 (B "xs"))] }
