@@ -329,6 +329,8 @@ import Fixtures.SoloPrefixes
 import Fixtures.MemberEntry
 import Fixtures.MemberFirst
 import Fixtures.FirstLaunch
+import Fixtures.LaunchValues
+import Fixtures.LaunchRows
 import Fixtures.MemberLaunch
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
