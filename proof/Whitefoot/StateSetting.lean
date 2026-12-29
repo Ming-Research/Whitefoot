@@ -786,6 +786,10 @@ structure StateSetting extends RelSetting where
 def StateSetting.fullMeasureFacts (σ : StateSetting) (ty : σ.Ty) (m : String) (x y : Term) : List Rel :=
   σ.measureFacts ty m x y ++ (σ.measureLink ty m).relations x y
 
+/-- Synthetic join placement only establishes the measured word. -/
+def StateSetting.readFacts (σ : StateSetting) (linked : Bool) (ty : σ.Ty) (m : String) (x y : Term) : List Rel :=
+  if linked then σ.fullMeasureFacts ty m x y else σ.measureFacts ty m x y
+
 /-- Whether a subscript of a type selects one element: it does unless the type
 is a run of segments, where it selects a segment [TYPE-12, REF-4]. A setting
 that gives no cells has no such type. -/

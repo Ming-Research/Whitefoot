@@ -281,13 +281,11 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
     · rw [type_no_measure h] at read
       cases read
     cases eq
-    have source : T.termOf (st.canon y) = .name y ∨ ∃ b s z, T.termOf (st.canon y) = .lit b s z := by
-      unfold State.termOf
-      rw [hcy, sp.canon, hcy]
-      split
-      · exact .inr ⟨_, _, _, rfl⟩
-      · exact .inl rfl
-    have same := src ty m y k _ source r hm' x u read
+    rw [hcy] at hm'
+    have same : x = y := by
+      rcases List.mem_append.mp (show r ∈ σ.fullMeasureFacts ty m (.name y) (.name k) from hm') with lit | link
+      · exact src ty m y k _ (.inl rfl) r lit x u read
+      · exact link_source link read
     exact typedOfEarlier w rd.wf rd.quiet ht hr ha (name.trans same) hc
   refine kept_covers w.wellFormed rd.wf.wellFormed rd.quiet.adds.nodes sp.kept (fun f hf => ?_) hc
   rcases sp.facts f hf with h | ⟨ty, hty, h⟩
@@ -313,7 +311,14 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
   rw [hcy, ← hname] at hmade
   rw [← hname] at h
   have hck := measureNode_content rd.wf hmade htyT hcT hz hrange
-  exact measure_facts_true hl rd.wf.wellFormed a hnT hk htyT hmade (by rw [hck]; rfl) h
+  have present : (contentIn (evalAll σ v T) k).isSome = true := by rw [hck]; rfl
+  rcases h with type | ⟨rel, mem, stated, source⟩
+  · exact typeFact_true hl rd.wf.wellFormed a hmade rfl present type
+  refine linked_facts_true hl rd.wf.wellFormed a hnT hk htyT hmade present ?_ mem stated source
+  intro other content
+  rw [hcT] at content
+  cases content
+  exact htc
 
 theorem measuresRead_more (hl : StateLaws σ) : ∀ (n : Nat) (todo : List (String × String)) (st : State σ), WF st →
     (∀ p ∈ todo, PlainlyRead st p) → ReadMore st (st.measuresRead n todo)

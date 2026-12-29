@@ -469,7 +469,7 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
     p == actual && match σ.referent ty, actual.bind a.store.get? with
     | some target, some (.owned w) =>
       match σ.measure target "len" w with
-      | some k => evalInt σ.toRelSetting f e == some k
+      | some k => σ.typed w target && evalInt σ.toRelSetting f e == some k
       | none => false
     | _, _ => false
 
