@@ -48,7 +48,7 @@ theorem parts_inputs (laws : StateLaws σ) (wf : WF st) (roots : Rooted rd B st)
 
 theorem Inputs.values (laws : StateLaws σ) (counts : CountsFit σ) (wf : WF st)
     (formed : st.actsFormed acts = true) (taken : ActsTaken σ st acts a b prior out)
-    {v : SValuation} (held : out v) (covered : CoversUnder σ (st.applyAll acts) b v)
+    {v : SValuation} (held : out v)
     {memo : List (String × Option Held)}
     (same : ∀ n ∈ (st.applyAll acts).nodes,
       contentIn memo n.name = contentIn (evalAll σ v (st.applyAll acts)) n.name)
@@ -73,7 +73,7 @@ theorem Inputs.values (laws : StateLaws σ) (counts : CountsFit σ) (wf : WF st)
       obtain ⟨len, pairs⟩ := inputs
       rw [List.zip_cons_cons] at pairs
       obtain ⟨supplied, t, type, node⟩ := pairs n x List.mem_cons_self
-      have typed := supplied_value_typed laws counts supplied wf.wellFormed formed taken held covered
+      have typed := supplied_value_typed laws counts supplied wf.wellFormed formed taken held
         (read _ List.mem_cons_self)
       obtain ⟨k, mem, name⟩ := node_of_has (has_of_tyOf node)
       have content := same k mem
@@ -98,14 +98,14 @@ theorem produced_row (laws : StateLaws σ) (counts : CountsFit σ) (wf : WF st)
     (result : ∀ (ts : List σ.Ty) (ws : List Owned) (w : Owned),
       ns.map (fun n => rd.exprTy (atomExpr n)) = ts.map some → TypedAs σ ts ws → σ.apply r ws = some w →
         σ.typed w ty = true) {c : ArrivalAt σ} :
-    Produced ((st.applyAll acts).perform (.row x r xs ty)) c
+    Produced ((st.applyAll acts).perform (.row x r xs ty))
       (FromAct (st.applyAll acts) (.row x r xs ty) b c out) x ty := by
   have before := applyAll_wf laws wf formed
   have after : WF ((st.applyAll acts).applyRow x r xs ty) := RootTypes.perform_wf laws before ready
   have node := value_row laws before ready
   refine ⟨node, ?_⟩
-  intro _ u from_ _ h t content type
-  obtain ⟨v, held, covered, keeps⟩ := FormsProof.fromAct_keeps from_
+  intro _ u from_ h t content type
+  obtain ⟨v, held, _, keeps⟩ := FormsProof.fromAct_keeps from_
   rw [Option.some.inj (type.symm.trans node)]
   simp only [Act.formedIn, Bool.and_eq_true] at ready
   obtain ⟨m, ys, found⟩ := applyRow_found laws before.wellFormed ready.1.1 r xs ty
@@ -119,7 +119,7 @@ theorem produced_row (laws : StateLaws σ) (counts : CountsFit σ) (wf : WF st)
   rw [sameOperands_content laws found.same] at got
   obtain ⟨w, applied, rfl⟩ := Option.map_eq_some_iff.1 got
   obtain ⟨ws, values, gives⟩ := Option.bind_eq_some_iff.1 applied
-  obtain ⟨ts, types, valid⟩ := Inputs.values laws counts wf formed taken held covered
+  obtain ⟨ts, types, valid⟩ := Inputs.values laws counts wf formed taken held
     (fun n hn => (content_sub u before.wellFormed after.wellFormed found.kept n hn).trans (keeps n hn).symm)
     inputs (List.all_eq_true.1 ready.1.2) values
   have fits := result ts ws w types valid gives
@@ -138,7 +138,7 @@ theorem returned_operation (laws : StateLaws σ) (counts : CountsFit σ) (wf : W
       ns.map (fun n => rd.exprTy (atomExpr n)) = ts.map some → TypedAs σ ts ws → σ.apply r ws = some w →
         σ.typed w ty = true)
     (formed : st.actsFormed acts = true) (taken : ActsTaken σ st acts a b prior out) :
-    Produced (st.applyAll acts) b out x ty := by
+    Produced (st.applyAll acts) out x ty := by
   obtain ⟨_, _, ps, t, _, _, made, rfl, rfl, _⟩ := operation_shape applied eval Unit ([], 0) [] fuel
   obtain ⟨left, right⟩ := formed_append formed
   obtain ⟨c, mid, first, last⟩ := FormsProof.taken_split (ps.flatMap (·.1)) taken

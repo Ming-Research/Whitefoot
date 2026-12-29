@@ -51,7 +51,7 @@ theorem returned_call (laws : StateLaws σ) (wf : WF st) (ev : Evals prm sp src 
     {input : ArrivalAt σ} {result : RootEntry σ.toRelSetting} (given : ResultEntry σ info result)
     (after : (callContinuation σ st info).actsFormed acts = true)
     (taken : ActsTaken σ (callContinuation σ st info) acts a b (FromCall st info input a result.held prior) out) :
-    Produced ((callContinuation σ st info).applyAll acts) b out x ty := by
+    Produced ((callContinuation σ st info).applyAll acts) out x ty := by
   obtain ⟨name, type⟩ := info_result call
   rw [← name, ← ev.decl declared, ← type]
   exact produced_call laws wf formed given after taken
@@ -61,7 +61,7 @@ theorem returned_constructor (laws : StateLaws σ) (wf : WF st) (ev : Evals prm 
     (resolved : resolveCall prm src (.node "call" ck) = .construction k fields)
     {fuel : Nat} {v : String} (eval : exprActs prm sp src rd σ.truth fuel x e = some (acts, v))
     (formed : st.actsFormed acts = true) (taken : ActsTaken σ st acts a b prior out) :
-    Produced (st.applyAll acts) b out x ty ∧ Tagged (st.applyAll acts) x k := by
+    Produced (st.applyAll acts) out x ty ∧ Tagged (st.applyAll acts) x k := by
   obtain ⟨act, mem, made⟩ := construction_makes call resolved eval
   refine ⟨?_, makes_in laws wf formed mem made⟩
   cases fields with

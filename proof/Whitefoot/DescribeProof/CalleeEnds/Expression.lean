@@ -25,7 +25,7 @@ theorem returned_exchange (laws : StateLaws σ) (wf : WF st) {ck : List Tree}
     (unit : rd.litTy .unit = some ty)
     (eval : exprActs prm sp src rd σ.truth fuel x e = some (acts, v))
     (formed : st.actsFormed acts = true) (taken : ActsTaken σ st acts a b prior out) :
-    Produced (st.applyAll acts) b out x ty := by
+    Produced (st.applyAll acts) out x ty := by
   simp only [exprActs, call, resolved] at eval
   obtain ⟨⟨one, two⟩, _, eval⟩ := Option.bind_eq_some_iff.1 eval
   unfold exchangeActs at eval
@@ -47,7 +47,7 @@ theorem returned_expression (reads : StateReading src prm sp bound) (laws : Stat
     (result : rd.exprTy e = some ty) (wf : WF st) (roots : Rooted rd (nameTy sp f pos m rootTy) st)
     (eval : exprActs prm sp src rd σ.truth fuel x e = some (acts, v))
     (formed : st.actsFormed acts = true) (taken : ActsTaken σ st acts a b prior out) :
-    Produced (st.applyAll acts) b out x ty := by
+    Produced (st.applyAll acts) out x ty := by
   have row : RowReads prm sp src f pos m True rd := ⟨walk.exprs, walk.atoms, fun _ => walk⟩
   have ev := evals reads laws hf map row mem ((walk.exprs e).symm.trans result)
   have node := ev.value laws True.intro eval wf roots formed
@@ -55,8 +55,8 @@ theorem returned_expression (reads : StateReading src prm sp bound) (laws : Stat
     ⟨ak, rfl⟩ | ⟨r, args, applied⟩ | ⟨ck, k, fields, call, resolved⟩ | ⟨ck, call, resolved⟩
   · rw [exprActs_atom] at eval
     obtain ⟨rfl, supplied⟩ := supplied_atom eval
-    exact ⟨node, fun read _ held covered =>
-      supplied_value_typed laws counts supplied wf.wellFormed formed taken held covered read⟩
+    exact ⟨node, fun read _ held =>
+      supplied_value_typed laws counts supplied wf.wellFormed formed taken held read⟩
   · obtain ⟨operands, typed, _⟩ := applied_typed (rd := rd) (written := m.written) (q := pos) reads hf
       ⟨m, walk.atoms, fun _ => rfl, walk.exprs, walk.lits⟩ mem applied
     refine returned_operation laws counts wf roots applied eval ?_ node

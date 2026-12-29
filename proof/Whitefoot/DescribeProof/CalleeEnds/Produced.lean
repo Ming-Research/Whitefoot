@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.StartedCalls
+import Whitefoot.DescribeProof.KnownReferents.Transfers
 import Whitefoot.DescribeProof.RootTypes.Calls
 import Whitefoot.DescribeProof.CalleeEnds.Tags
 
@@ -16,37 +18,62 @@ open StateProof StateProof.Extend StateProof.Growing StateProof.ValueActs RootTy
 variable {σ : StateSetting} {st : State σ} {x : String} {ty : σ.Ty}
   {a b : ArrivalAt σ} {prior out : SValuation → Prop} {acts : List (Act σ)}
 
-structure Produced (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) (x : String) (ty : σ.Ty) : Prop where
+structure Produced (st : State σ) (prior : SValuation → Prop) (x : String) (ty : σ.Ty) : Prop where
   node : valueTy st x = some ty
-  typed : st.readsVal x = true → ∀ v, prior v → CoversUnder σ st a v → ValueTyped st v x
+  typed : st.readsVal x = true → ∀ v, prior v → ValueTyped st v x
+
+theorem Produced.grows {T : State σ} (made : Produced st prior x ty)
+    (more : Grows st T) (inputs : ∀ w, out w → ∃ v, prior v ∧ KeepsInputs st v w) :
+    Produced T out x ty := by
+  have kept : Keeps st T :=
+    ⟨KnownReferents.kept_of_mem (wellFormed_iff.1 more.two) more.nodes, more.names⟩
+  refine ⟨kept.value made.node, ?_⟩
+  intro read w hw h t content type
+  obtain ⟨v, earlier, same⟩ := inputs w hw
+  have old := made.node
+  unfold valueTy at old
+  have new := kept.value made.node
+  unfold valueTy at new
+  obtain rfl := Option.some.inj (type.symm.trans new)
+  obtain ⟨n, mem, name⟩ := node_of_has (has_of_tyOf old)
+  have canon := kept.names.canon (known_of_ty made.node)
+  rw [canon, ← name, content_sub w more.one more.two more.nodes n mem, ← same n mem, name] at content
+  obtain ⟨k, found, _⟩ := node?_of_tyOf old
+  rw [State.readsVal, canon, State.isVal, kept.nodes _ _ found] at read
+  refine made.typed ?_ v earlier h _ content old
+  rw [State.readsVal, State.isVal, found]
+  exact read
 
 theorem Produced.kept (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed acts = true)
-    (taken : ActsTaken σ st acts a b prior out) (made : Produced st a prior x ty) :
-    Produced (st.applyAll acts) b out x ty := by
-  induction taken with
-  | nil => exact made
-  | cons s act rest a c b pre post _ _ ih =>
-    simp only [State.actsFormed, Bool.and_eq_true] at formed
-    have next := perform_wf laws wf formed.1
-    have kept := keeps_act laws wf formed.1
-    refine ih next formed.2 ⟨kept.value made.node, ?_⟩
-    intro read w from_ _ h t content type
-    obtain ⟨v, earlier, covered, same⟩ := fromAct_keeps from_
-    have old := made.node
-    unfold valueTy at old
-    have new := kept.value made.node
-    unfold valueTy at new
-    obtain rfl := Option.some.inj (type.symm.trans new)
-    obtain ⟨n, mem, name⟩ := node_of_has (has_of_tyOf old)
-    have sub := (transfersExtend σ (fun _ _ => false) laws).2.1 s act wf.wellFormed formed.1
-    rw [kept.names.canon (known_of_ty made.node), ← name,
-      content_sub w wf.wellFormed next.wellFormed sub.1.1.1 n mem, ← same n mem, name] at content
-    have readable : s.readsVal x = true := by
-      obtain ⟨k, found, _⟩ := node?_of_tyOf old
-      rw [State.readsVal, kept.names.canon (known_of_ty made.node), State.isVal, kept.nodes _ _ found] at read
-      rw [State.readsVal, State.isVal, found]
-      exact read
-    exact made.typed readable v earlier covered h _ content old
+    (taken : ActsTaken σ st acts a b prior out) (made : Produced st prior x ty) :
+    Produced (st.applyAll acts) out x ty :=
+  made.grows (Grows.acts laws wf.wellFormed formed) (Identities.acts_keep laws taken wf.wellFormed formed)
+
+theorem Produced.measures (laws : StateLaws σ) (well : st.WellFormed = true) (made : Produced st prior x ty) :
+    Produced st.readMeasures prior x ty :=
+  made.grows (Grows.measures laws well) fun v hv => ⟨v, hv, Identities.keeps_refl _ _⟩
+
+/-- A covered arrival selects a live input, whose aliases the join keeps. -/
+theorem Produced.joined (laws : StateLaws σ) (made : Produced st prior x ty)
+    {j : String} {fork : State σ} {inputs : List (State σ)} {i : Nat}
+    (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
+    (place : inputs[i]? = some st) {u : SValuation}
+    (cover : CoversUnder σ (join σ j fork inputs).readMeasures b u) (took : b.took j = some i) :
+    Produced (join σ j fork inputs).readMeasures
+      (fun w => ∃ v, prior v ∧ CoversUnder σ st a v ∧ w = v.atJoin st a j i) x ty := by
+  have possible := input_possible laws formed wfs place cover took
+  have mem := List.mem_of_getElem? place
+  have unnamed : st.namesJoin j = false := by
+    have parts := formed
+    simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at parts
+    obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := parts
+    simpa using (names _ mem).1
+  obtain ⟨after, grows⟩ := (transfersExtend σ (fun _ _ => false) laws).2.2.2.2.2.2 j fork inputs formed wfs
+  apply Produced.measures laws after
+  refine made.grows ⟨wfs _ mem, after, (grows i _ place (.inl possible)).1,
+    keepsNames_join laws formed wfs place possible⟩ ?_
+  rintro _ ⟨v, held, _, rfl⟩
+  exact ⟨v, held, Identities.keeps_atJoin unnamed v a i⟩
 
 /-- A forwarded call has already returned on the path to this exit. -/
 theorem produced_call (laws : StateLaws σ) (wf : WF st) {info : CallInfo σ}
@@ -54,11 +81,11 @@ theorem produced_call (laws : StateLaws σ) (wf : WF st) {info : CallInfo σ}
     {input : ArrivalAt σ} (given : ResultEntry σ info result)
     (after : (callContinuation σ st info).actsFormed acts = true)
     (taken : ActsTaken σ (callContinuation σ st info) acts a b (FromCall st info input a result.held prior) out) :
-    Produced ((callContinuation σ st info).applyAll acts) b out info.result info.resultTy := by
+    Produced ((callContinuation σ st info).applyAll acts) out info.result info.resultTy := by
   have next := (callContinuation_wf laws wf formed).2
   have node := callContinuation_value laws wf formed
   refine Produced.kept laws next after taken ⟨node, ?_⟩
-  intro _ v from_ _ h t content type
+  intro _ v from_ h t content type
   obtain ⟨_, _, w, held, fits⟩ := given
   have value := from_.2.1
   rw [held] at value
@@ -80,7 +107,7 @@ inductive Allocates (x : String) (ty : σ.Ty) : Act σ → Prop
 
 theorem Allocates.produced {act : Act σ} (alloc : Allocates x ty act)
     (formed : act.formedIn st = true) (next : WF (st.perform act)) :
-    Produced (st.perform act) b (FromAct st act a b prior) x ty := by
+    Produced (st.perform act) (FromAct st act a b prior) x ty := by
   have fresh : st.fresh x = true := by
     cases alloc with
     | construct => exact (Bool.and_eq_true_iff.1 formed).1
@@ -94,7 +121,7 @@ theorem Allocates.produced {act : Act σ} (alloc : Allocates x ty act)
     | own => exact value_own formed
     | construct => exact value_construct formed
   refine ⟨node, ?_⟩
-  intro _ v from_ _ h t content type
+  intro _ v from_ h t content type
   obtain ⟨u, batch, _, _, _, took, _, same⟩ := from_
   have added : NewNodesTaken σ st (u.supply batch) act := by cases alloc <;> exact took.2
   obtain ⟨n, mem, name⟩ := node_of_has (has_of_isVal val)
@@ -106,7 +133,7 @@ theorem Allocates.produced {act : Act σ} (alloc : Allocates x ty act)
 
 theorem allocated_in (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed acts = true)
     (taken : ActsTaken σ st acts a b prior out) {act : Act σ} (mem : act ∈ acts)
-    (alloc : Allocates x ty act) : Produced (st.applyAll acts) b out x ty := by
+    (alloc : Allocates x ty act) : Produced (st.applyAll acts) out x ty := by
   induction taken with
   | nil => cases mem
   | cons s first rest a c b pre post _ tail ih =>
