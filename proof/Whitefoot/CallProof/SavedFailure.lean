@@ -752,9 +752,10 @@ theorem savedFailureThroughJoinAndScope {f : Frame P} {fs : List (Frame P)} {nam
       (fun _ _ _ h step absent => ⟨h.1.tail step, other_step h.1 step h.2 run absent⟩) between
       (fun pre src post _ _ eq _ _ _ => betweenOther src (by rw [eq]; exact List.mem_append_right pre List.mem_cons_self))
       ⟨joinedReach, found⟩ |>.2
-  have notEnded := (stepStrand_next_shape (stepBy_next (scope : stepBy c env ready s = some afterScope)).choose_spec.choose_spec).1
+  obtain ⟨_, _, rawScope⟩ := stepBy_next (scope : stepBy c env ready s = some afterScope)
+  have notEnded := (stepStrand_next_shape rawScope).1
   have running : RunningFrame c env ready s z g := ⟨readyReach, notEnded, still, pending, run, fs, landed⟩
-  have samePlace (p : Place) : z.reached p = x.reached p := by rw [Strand.reached, Strand.reached, same]
+  have samePlace (p : Place) : z.reached p = x.reached p := by simp only [Strand.reached, same]
   have hs : ready.store.get? (z.reached place) = some (.owned v) := by
     rw [samePlace]
     exact keptValue joinedReach afterJoin between readyAlone
