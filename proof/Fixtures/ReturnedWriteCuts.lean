@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
 import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
+import Whitefoot.DescribeProof.ReferentVersions.ReturnedRuns
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
 
@@ -37,6 +38,9 @@ example : EveryRun fun R src s id fn row _ _ history =>
   intro r d c old ty formal cap root type mode w x path
   exact S.projected_path h.laws (row.selected h hg listed name) call cover ret formal cap root type mode w path
 
+#print axioms Kernel.ReferentVersions.ReturnWrites.of_empty
+#print axioms Kernel.ReferentVersions.MeasuresKeptAtReturn.of_enclosing
+#print axioms Kernel.ReferentVersions.calls_of_stores
 #print axioms Kernel.ReferentVersions.RowStart.return_writes
 #print axioms Kernel.ReferentVersions.return_shapes
 #print axioms Kernel.ReferentVersions.returned_field_cut
