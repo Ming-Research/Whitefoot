@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.ClauseReads.WalkInputs
+import Whitefoot.DescribeProof.Forms.ReadPath
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.InvariantReads
 
@@ -253,34 +253,6 @@ theorem continuation_class {sig : EntrySig σ} (entry : sp.entry f = some sig) {
 
 /-! ## What an arrival reads -/
 
-/-- The headers' records a function's arrivals are made with. -/
-def fnHeaders (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
-    (settled : List (SPt × HeaderInfo)) : List (SPos × (HeaderInfo × (SPt × List (Act σ))) × List (ReadSite σ)) :=
-  ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).map
-    fun part => (part.2.2.1.1, part.2.2.1.2, localReads part.1)
-
-def edgeSites (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (e : SymEdge σ) :=
-  EdgeLayout.readSites (fnStages prm sp src f)
-    (EdgeLayout.occurrences (sp.localInvariant f) (chainOf f (sp.localInvariant f) e))
-
-/-- Read sites and choices use the same ordered occurrences as buildFn. -/
-def chainArrival (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
-    (settled : List (SPt × HeaderInfo)) (c : EdgeChain σ) (join : Option (String × Nat)) : Arrive σ :=
-  let edge := EdgeLayout.occurrences (sp.localInvariant f) c
-  let stages := fnStages prm sp src f
-  Arrive.withHeader { c.1.arrive join with
-      reads := EdgeLayout.readSites stages edge
-      events := EdgeLayout.events (fnReads prm sp src f) stages edge ++
-        join.toList.map fun (j, i) => .choose j i }
-    c.2.2.1 (separationSteps sp f (c.2.2.2.map (·.1)))
-    (c.2.2.2.bind fun x => (fnHeaders prm sp src f settled).lookup x.1)
-
-/-- An arrival over an edge, for the join input `join`. -/
-def arriveOf (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
-    (settled : List (SPt × HeaderInfo)) (e : SymEdge σ) (join : Option (String × Nat)) : Arrive σ :=
-  chainArrival prm sp src f settled
-    (EdgeLayout.finish (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e)) join
-
 /-- Each edge the code reaches has its arrival in the list. -/
 theorem arrive_listed {sig : EntrySig σ} (entry : sp.entry f = some sig) {e : SymEdge σ}
     (he : e ∈ liveEdges prm sp src f) :
@@ -413,40 +385,6 @@ def HeaderAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
 theorem localReads_mem {pts : List (SPt × Into σ SPt)} {y p : SPt} {acts : List (Act σ)} {inv : LocalInvariant}
     {site : String} (h : (y, .invariant p acts inv site) ∈ pts) : statementSite p acts inv ∈ localReads pts :=
   List.mem_filterMap.2 ⟨_, h, rfl⟩
-
-theorem stage_key (reads : List (EdgeLayout.Occurrence σ)) {pos s}
-    (formed : EdgeLayout.stage prm src f reads pos = some s) : s.key = pos := by
-  unfold EdgeLayout.stage at formed
-  cases group : reads.filter (·.key == pos) with
-  | nil => simp [group] at formed
-  | cons r rest =>
-    simp only [group, List.head?_cons, Option.bind_eq_bind, Option.bind_some] at formed
-    split at formed
-    · cases formed
-    · cases formed; rfl
-    · cases fork : forkOf prm src f ((r :: rest).map (·.source)) with
-      | none => rw [fork] at formed; cases formed
-      | some p =>
-        rw [fork, Option.bind_some] at formed
-        cases rest with
-        | nil => cases formed
-        | cons b bs =>
-          simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at formed
-          cases formed
-          rfl
-
-theorem find_stage {s} (hs : s ∈ fnStages prm sp src f) :
-    (fnStages prm sp src f).find? (·.key == s.key) = some s := by
-  cases found : (fnStages prm sp src f).find? (·.key == s.key) with
-  | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp found s hs)
-  | some t =>
-    have eq : t.key = s.key := beq_iff_eq.mp (List.find?_some
-      (p := fun r : EdgeLayout.Stage σ => r.key == s.key) found)
-    obtain ⟨pos, _, formed⟩ := List.mem_filterMap.mp hs
-    obtain ⟨pos', _, formed'⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some found)
-    have same : pos' = pos := (stage_key _ formed').symm.trans (eq.trans (stage_key _ formed))
-    rw [same] at formed'
-    exact formed'.symm.trans formed
 
 /-- All edges visiting the stage read the same statement at the same
 symbolic input, even when their earlier choices differ. -/

@@ -714,7 +714,7 @@ theorem return_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         unfold chainOf
         rw [given]
         first | done | rfl
-      have way := edge_way accepts reads hf he (outside rfl made he) chain
+      have way := edge_way accepts reads hf he (outside rfl made he) (by simp [given]) rfl chain
       rw [start, made.src, made.dst] at way
       exact way
     · obtain ⟨e, he, made, called, acts⟩ := release_point reads hf at_ member.kind member.whole next state
@@ -726,7 +726,7 @@ theorem return_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         first
           | done
           | rfl
-      have way := edge_way accepts reads hf he (outside rfl made he) chain
+      have way := edge_way accepts reads hf he (outside rfl made he) (by simp [called]) rfl chain
       rw [made.src, made.dst] at way
       exact way
 

@@ -1,0 +1,240 @@
+import Whitefoot.DescribeProof.ClauseReads.WalkInputs
+
+/-! # The symbolic transfers selected by a single read event -/
+
+namespace Kernel.DescribeProof.Formed
+
+open EdgeLayout
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
+
+theorem stage_key (reads : List (EdgeLayout.Occurrence σ)) {pos s}
+    (formed : EdgeLayout.stage prm src f reads pos = some s) : s.key = pos := by
+  unfold EdgeLayout.stage at formed
+  cases group : reads.filter (·.key == pos) with
+  | nil => simp [group] at formed
+  | cons r rest =>
+    simp only [group, List.head?_cons, Option.bind_eq_bind, Option.bind_some] at formed
+    split at formed
+    · cases formed
+    · cases formed; rfl
+    · cases fork : forkOf prm src f ((r :: rest).map (·.source)) with
+      | none => rw [fork] at formed; cases formed
+      | some p =>
+        rw [fork, Option.bind_some] at formed
+        cases rest with
+        | nil => cases formed
+        | cons b bs =>
+          simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at formed
+          cases formed
+          rfl
+
+theorem find_stage {s} (hs : s ∈ fnStages prm sp src f) :
+    (fnStages prm sp src f).find? (·.key == s.key) = some s := by
+  cases found : (fnStages prm sp src f).find? (·.key == s.key) with
+  | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp found s hs)
+  | some t =>
+    have eq : t.key = s.key := beq_iff_eq.mp (List.find?_some
+      (p := fun r : EdgeLayout.Stage σ => r.key == s.key) found)
+    obtain ⟨pos, _, formed⟩ := List.mem_filterMap.mp hs
+    obtain ⟨pos', _, formed'⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some found)
+    have same : pos' = pos := (stage_key _ formed').symm.trans (eq.trans (stage_key _ formed))
+    rw [same] at formed'
+    exact formed'.symm.trans formed
+
+private theorem first_key (key : ReadKey) (rs : List (EdgeLayout.Occurrence σ)) :
+    rs.find? (·.key == key) = (rs.filter (·.key == key)).head? := by
+  induction rs with
+  | nil => rfl
+  | cons x xs ih => by_cases h : x.key = key <;> simp [h, ih]
+
+theorem representative_slot {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {a} (ha : a ∈ fnReads prm sp src f) :
+    let rs := fnReads prm sp src f
+    let reps := representatives rs (rs.filter (·.key == a.key))
+    ∃ i, (reps.map (inputKey rs)).findIdx? (· == inputKey rs a) = some i ∧
+      (reps.map (readInput rs))[i]? = some (readInput rs a) := by
+  intro rs reps
+  let group := rs.filter (·.key == a.key)
+  have mem : a ∈ group := List.mem_filter.mpr ⟨ha, beq_self_eq_true _⟩
+  have key : inputKey rs a ∈ reps.map (inputKey rs) := by
+    cases found : group.find? (fun r => inputKey rs r == inputKey rs a) with
+    | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp found a mem)
+    | some b =>
+      exact List.mem_map.mpr ⟨b, List.mem_filterMap.mpr ⟨_, List.mem_eraseDups.mpr
+        (List.mem_map.mpr ⟨a, mem, rfl⟩), found⟩,
+        beq_iff_eq.mp (List.find?_some (p := fun r => inputKey rs r == inputKey rs a) found)⟩
+  cases hit : (reps.map (inputKey rs)).findIdx? (· == inputKey rs a) with
+  | none => exact absurd (beq_self_eq_true _) (List.findIdx?_eq_none_iff.mp hit _ key)
+  | some i =>
+    obtain ⟨lt, at', _⟩ := List.findIdx?_eq_some_iff_getElem.mp hit
+    have bound : i < reps.length := by simpa using lt
+    have hb : reps[i] ∈ reps := List.getElem_mem bound
+    obtain ⟨_, _, chosen⟩ := List.mem_filterMap.mp hb
+    have sub : reps[i] ∈ rs := (List.mem_filter.mp (List.mem_of_find?_eq_some chosen)).1
+    rw [List.getElem_map] at at'
+    refine ⟨i, rfl, ?_⟩
+    rw [List.getElem?_map, List.getElem?_eq_getElem bound, Option.map_some,
+      input_agree entry sub ha (beq_iff_eq.mp at')]
+
+/-- The selected input includes the pending acts. When a join is needed
+its choice is recorded immediately before this read. -/
+theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {a} (ha : a ∈ fnReads prm sp src f) :
+    let rs := fnReads prm sp src f
+    let out := output rs a.point
+    let input := readInput rs a
+    let rows := fnPointsOnEdges prm sp src f
+    let log := events rs (fnStages prm sp src f) [a]
+    ∃ inv site,
+      ((out, Into.invariant input.1 input.2 inv site) ∈ rows ∧ log = [.read a.key.1.1]) ∨
+      ∃ p j fk ins (n : Nat), (p, Into.join j fk ins) ∈ rows ∧ ins[n]? = some input ∧
+        (out, Into.invariant p [] inv site) ∈ rows ∧ log = [.choose j n, .read a.key.1.1] := by
+  intro rs out input rows log
+  obtain ⟨n, idx, slot⟩ := representative_slot entry ha
+  have mem := List.mem_of_getElem? slot
+  obtain ⟨s, made, _⟩ := stage_takes prm src f rs (pos := a.key) mem
+  have hs : s ∈ fnStages prm sp src f := List.mem_filterMap.mpr
+    ⟨a.key, List.mem_eraseDups.mpr (List.mem_map.mpr ⟨a, ha, rfl⟩), made⟩
+  have listed : ∀ x ∈ s.points, x ∈ rows := fun x hx =>
+    stage_listed prm sp src f (fn_tables prm sp src f [] entry).1 x (List.mem_flatMap.mpr ⟨s, hs, hx⟩)
+  have lookup := find_stage hs
+  rw [stage_key _ made] at lookup
+  have self : rs.find? (·.point == a.point) = some a := by
+    cases hit : rs.find? (·.point == a.point) with
+    | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hit a ha)
+    | some b => exact congrArg some (same_of_nodup_map (reads_unique entry) b
+        (List.mem_of_find?_eq_some hit) a ha (beq_iff_eq.mp (List.find?_some
+          (p := fun t : EdgeLayout.Occurrence σ => t.point == a.point) hit)))
+  change stage prm src f rs a.key = some s at made
+  change ((representatives rs (rs.filter (·.key == a.key))).map (inputKey rs)).findIdx?
+    (· == inputKey rs a) = some n at idx
+  change input ∈ (representatives rs (rs.filter (·.key == a.key))).map (readInput rs) at mem
+  unfold stage at made
+  cases group : rs.filter (·.key == a.key) with
+  | nil => simp [group] at made
+  | cons r rest =>
+    have point : out = r.point := by simp [out, output, previousRead, self, first_key, group]
+    rw [point]
+    rw [group] at idx mem
+    simp only [group, List.head?_cons, Option.bind_eq_bind, Option.bind_some] at made
+    refine ⟨r.inv, r.site, ?_⟩
+    split at made
+    · cases made
+    · rename_i one
+      rw [one] at mem
+      have eq := List.mem_singleton.mp mem
+      cases made
+      refine .inl ⟨?_, ?_⟩
+      · rw [eq]
+        exact listed _ List.mem_cons_self
+      · simp [log, events, lookup]
+    · cases fork : forkOf prm src f ((r :: rest).map (·.source)) with
+      | none => rw [fork] at made; cases made
+      | some fk =>
+        rw [fork, Option.bind_some] at made
+        cases rest with
+        | nil => cases made
+        | cons b bs =>
+          simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at made
+          cases made
+          refine .inr ⟨b.point, _, fk, _, n, listed _ List.mem_cons_self, ?_,
+            listed _ (List.mem_cons_of_mem _ List.mem_cons_self), ?_⟩
+          · change (representatives rs (rs.filter (·.key == a.key)) |>.map (readInput rs))[n]? = some input at slot
+            rw [group] at slot
+            exact slot
+          · simp [log, events, lookup, idx]
+
+/-- The headers' records a function's arrivals are made with. -/
+def fnHeaders (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) : List (SPos × (HeaderInfo × (SPt × List (Act σ))) × List (ReadSite σ)) :=
+  ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).map
+    fun part => (part.2.2.1.1, part.2.2.1.2, localReads part.1)
+
+def edgeSites (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (e : SymEdge σ) :=
+  EdgeLayout.readSites (fnStages prm sp src f)
+    (EdgeLayout.occurrences (sp.localInvariant f) (chainOf f (sp.localInvariant f) e))
+
+/-- Read sites and choices use the same ordered occurrences as buildFn. -/
+def chainArrival (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) (c : EdgeChain σ) (join : Option (String × Nat)) : Arrive σ :=
+  let edge := EdgeLayout.occurrences (sp.localInvariant f) c
+  let stages := fnStages prm sp src f
+  Arrive.withHeader { c.1.arrive join with
+      reads := EdgeLayout.readSites stages edge
+      events := EdgeLayout.events (fnReads prm sp src f) stages edge ++
+        join.toList.map fun (j, i) => .choose j i }
+    c.2.2.1 (separationSteps sp f (c.2.2.2.map (·.1)))
+    (c.2.2.2.bind fun x => (fnHeaders prm sp src f settled).lookup x.1)
+
+/-- An arrival over an edge, for the join input `join`. -/
+def arriveOf (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) (e : SymEdge σ) (join : Option (String × Nat)) : Arrive σ :=
+  chainArrival prm sp src f settled
+    (EdgeLayout.finish (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e)) join
+
+private theorem one_at {α β : Type} [BEq α] [LawfulBEq α] {l : List (α × β)}
+    (nd : (l.map Prod.fst).Nodup) {a : α} {b : β} (mem : (a,b) ∈ l) :
+    l.filter (·.1 == a) = [(a,b)] := by
+  induction l with
+  | nil => cases mem
+  | cons x xs ih =>
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp mem with rfl | later
+    · have miss : xs.filter (·.1 == a) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro y hy hit
+        exact nd.1 (List.mem_map.mpr ⟨y, hy, eq_of_beq hit⟩)
+      simp [miss]
+    · have ne : x.1 ≠ a := fun eq => nd.1 (List.mem_map.mpr ⟨_, later, eq.symm⟩)
+      simp [ne, ih nd.2 later]
+
+def edgeLog (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (e : SymEdge σ) :=
+  events (fnReads prm sp src f) (fnStages prm sp src f) (visits sp f e) ++
+    (finalChoice prm sp src f e.dst (edgeEnd prm sp src f e).1).toList.map fun (j, i) => EdgeEvent.choose j i
+
+theorem arrival_log {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {key as} (listed : (key, as) ∈ (buildFn prm sp src f settled).arrivals) :
+    ∃ e ∈ liveEdges prm sp src f, key = (e.src, e.dst) ∧
+      ∃ a, as = [a] ∧ a.events = edgeLog prm sp src f e := by
+  let make := fun e : SymEdge σ => arriveOf prm sp src f settled e
+    (finalChoice prm sp src f e.dst (edgeEnd prm sp src f e).1)
+  let pairs := (liveEdges prm sp src f).map fun e => ((e.src, e.dst), make e)
+  have shape : (buildFn prm sp src f settled).arrivals =
+      (pairs.map (·.1)).eraseDups.map (fun k => (k, (pairs.filter (·.1 == k)).map (·.2))) := by
+    let chains := (fnChains prm sp src f).map (finish (fnReads prm sp src f))
+    let raw := chains.map fun c =>
+      ((c.1.src, c.1.dst), chainArrival prm sp src f settled c (finalChoice prm sp src f c.1.dst c.2.2.1.1))
+    have eq : raw = pairs := by
+      unfold raw chains fnChains pairs
+      rw [List.map_map, List.map_map]
+      apply List.map_congr_left
+      intro e _
+      dsimp only [Function.comp_apply, finish]
+      rw [chainOf_edge]
+      rfl
+    rw [← eq]
+    unfold buildFn
+    rw [entry]
+    rfl
+  rw [shape] at listed
+  obtain ⟨k, hk, eq⟩ := List.mem_map.mp listed
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hk)
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+  have nd : (pairs.map Prod.fst).Nodup := by
+    unfold pairs
+    rw [List.map_map]
+    apply nodup_map_on (live_keys prm sp src f)
+    intro a ha b hb h
+    have same : (a.src, a.dst) = (b.src, b.dst) := h
+    obtain ⟨hs, hd⟩ := Prod.mk.inj same
+    exact Prod.ext hs (one_edge prm sp src f ha hb hs hd)
+  have single := one_at nd (show ((e.src, e.dst), make e) ∈ pairs from List.mem_map.mpr ⟨e, he, rfl⟩)
+  refine ⟨e, he, (Prod.mk.inj eq).1.symm, make e, ?_, ?_⟩
+  · rw [← (Prod.mk.inj eq).2]
+    exact congrArg (List.map Prod.snd) single
+  · unfold make arriveOf chainArrival
+    dsimp only
+    unfold Arrive.withHeader
+    split <;> rfl
+
+end Kernel.DescribeProof.Formed

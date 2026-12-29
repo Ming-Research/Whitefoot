@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.WalkInputs
 import Whitefoot.DescribeProof.RootTypes.Code
 import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.DescribeProof.Formed.Inputs
@@ -717,7 +718,7 @@ theorem base_all (hl : StateLaws σ) (P : Placed prm sp src f settled c derives)
   · -- A point that is no header's.
     obtain ⟨r, hr, eq⟩ := List.mem_map.1 hi
     obtain ⟨t, ht, is⟩ := List.mem_filterMap.1 hr
-    have arrive : ∀ e ∈ liveEdges prm sp src f, ∀ s,
+    have rawArrive : ∀ e ∈ liveEdges prm sp src f, ∀ s,
         stateAt c derives (chainOf f (sp.localInvariant f) e).2.2.1.1 = some s →
         Base f c derives want clean Res (chainOf f (sp.localInvariant f) e).2.2.1.1 →
         s.actsFormed (chainOf f (sp.localInvariant f) e).2.2.1.2 = true →
@@ -728,6 +729,16 @@ theorem base_all (hl : StateLaws σ) (P : Placed prm sp src f settled c derives)
         (fun q => ∃ t, q = { SPt.of e.src with tag := t } ∧ (t = "" ∨ ChainTag e.k t)) f
         (sp.localInvariant f) e (tagged e caller) fun t h => ⟨t, rfl, .inr h⟩).2 base
       exact (edge_arrives hl O he ((edge_ready hl P O he (chainIn e he) source).2 s hs) hf).1
+    have arrive : ∀ e ∈ liveEdges prm sp src f, ∀ s,
+        stateAt c derives (edgeEnd prm sp src f e).1 = some s →
+        Base f c derives want clean Res (edgeEnd prm sp src f e).1 →
+        s.actsFormed (edgeEnd prm sp src f e).2 = true →
+        At want Res e.dst.pos e.dst.phase (s.applyAll (edgeEnd prm sp src f e).2) := by
+      intro e he s hs base hf
+      obtain ⟨u, hu, dst, shape⟩ := end_origin entry he
+      rw [shape] at hs base hf ⊢
+      rw [← dst]
+      exact rawArrive u hu s hs base hf
     have fin : ∀ (s : State σ), t.caller = none → Measured s st → At want Res t.pos t.phase s →
         Base f c derives want clean Res (SPt.of t) := by
       intro s caller m A
@@ -893,6 +904,12 @@ theorem lists_typed (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
     obtain ⟨fn, pos, phase⟩ := (chain_from (fun q : SPt => q.fn = f.name ∧ q.pos = e.src.pos ∧ q.phase = e.src.phase)
       f (sp.localInvariant f) e (shares e he).1 (shares e he).2).2
     exact (ready e he).2.fine hl fn fun r ty h => by rw [pos, phase]; exact h
+  have retained : ∀ e ∈ liveEdges prm sp src f, Fine f want ((edgeEnd prm sp src f e).1,
+      stateAt c derives (edgeEnd prm sp src f e).1, (edgeEnd prm sp src f e).2) := by
+    intro e he
+    obtain ⟨u, hu, _, shape⟩ := end_origin entry he
+    rw [shape]
+    exact ends u hu
   refine ⟨?_, ?_, ?_⟩
   · intro t ht x hx
     have ht' := ht
@@ -993,11 +1010,11 @@ theorem lists_typed (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
       rcases joined_shape prm sp src f is with ⟨e, he, _, _, one⟩ | ⟨j, fk, ins, one, each, _⟩
       · rw [one] at hx
         cases List.mem_singleton.1 hx
-        exact ends e he
+        exact retained e he
       · rw [one] at hx
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
         obtain ⟨e, he, _, _, rfl⟩ := each y hy
-        exact ends e he
+        exact retained e he
     · -- The ends of the activations.
       obtain ⟨r, hr, ht⟩ := List.mem_flatMap.1 ht
       obtain ⟨e, he, found⟩ := List.mem_filterMap.1 hr
@@ -1073,8 +1090,10 @@ theorem lists_typed (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
     obtain ⟨part, hp, rfl⟩ := List.mem_map.1 hn
     obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, _, _, each⟩ := headerPart_shape prm sp src f settled found
-    obtain ⟨e, he, rfl⟩ := each x hx
-    exact ends e he
+    obtain ⟨y, hy, eq⟩ := back_origin (fnReads prm sp src f) [] part.2.1.2 x hx
+    obtain ⟨e, he, rfl⟩ := each y hy
+    rw [eq]
+    exact retained e he
   · intro s hs
     have starts : (buildFn prm sp src f settled).starts =
         (liveEdges prm sp src f).filterMap fun e => e.start.map (SPt.of e.src, ·) := by

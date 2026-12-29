@@ -5,8 +5,8 @@ import Whitefoot.DescribeProof.VersionsKept
 /-!
 # The way of an edge that makes no act (part L8, #2024)
 
-Transfers that make no act (`Formed.Onward`) keep the arrival but for the input
-a join at their end records, and are the way of one step (`goes_way`). The
+Transfers that make no act (`Formed.Onward`) update the arrival at each join
+and form the way of one step (`goes_way`). The
 versions follow the store at its end where they did at its start. The record
 of an activation that arrives from a member's return takes the same edge at
 that join (`member_record`).
@@ -33,22 +33,29 @@ theorem header_entered {σ : StateSetting} {c : SrcCode σ} {derives : State σ 
   obtain ⟨est, at_, _⟩ := Option.map_eq_some_iff.1 made
   exact ⟨est, at_⟩
 
+/-- Replay in a valuation agrees with every lookup in the machine's
+record, also for a prefix ending at a read. -/
+def edgeValuation (before : String → Option Nat) (events : List EdgeEvent) : String → Option Nat :=
+  events.foldl (fun t event => match event with
+    | .choose j i => fun x => if x == j then some i else t x
+    | .read _ => t) before
+
 /-- Transfers that make no act, and a last one that makes none, are the way of
 a step, at whose end the versions follow the store. -/
 theorem onward_way (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
-    {passes : SPt → ArrivalAt (R.setting src) → Prop} {a : ArrivalAt (R.setting src)} (valid : ∀ q, passes q a)
-    {q : SPt} {final : ArrivalAt (R.setting src)} (ends : passes q final) {p r : SPt}
-    (on : Formed.Onward (R.symbolic src) (R.derives src) p r) :
+    {passes : SPt → ArrivalAt (R.setting src) → Prop} {a : ArrivalAt (R.setting src)} (valid : ∀ q took, passes q { a with took := took })
+    {q : SPt} {final : ArrivalAt (R.setting src)} (ends : passes q final) {p r : SPt} {log}
+    (on : Formed.Onward (R.symbolic src) (R.derives src) p r log) :
     (∀ st inputs, R.stateAt src r = some st →
-      ∃ out, Arriving (R.symbolic src) (R.derives src) r [] st a inputs q final out) →
+      ∃ out, Arriving (R.symbolic src) (R.derives src) r [] st { a with took := edgeValuation a.took log } inputs q final out) →
     ∀ inputs, (∃ st, R.stateAt src p = some st) →
       VersionsFollowStore (R.symbolic src) (R.derives src) p a inputs →
       ∃ to_, R.StepWay src passes p a inputs q final to_ ∧
         VersionsFollowStore (R.symbolic src) (R.derives src) q final to_ := by
-  induction on with
+  induction on generalizing a with
   | here p =>
     intro last inputs ⟨st, at_⟩ follow
     obtain ⟨out, goes⟩ := last st inputs at_
@@ -60,8 +67,20 @@ theorem onward_way (laws : StateLaws (R.setting src))
         (FromInput (st.applyAll []) a inputs) := .invariant inv site into
     have followed := versions_step laws formed wf (parts _ _) at_ goes
       fun v given cover => follow st at_ v given cover
-    obtain ⟨to_, way, follows⟩ := ih last _ ⟨T, state⟩ followed
-    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x) tag way, follows⟩
+    obtain ⟨to_, way, follows⟩ := ih valid last _ ⟨T, state⟩ followed
+    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x _) tag way, follows⟩
+  | read _ _ _ _ ih =>
+    exact ih valid
+  | join p x r j fk ins i T into slot state tag _ ih =>
+    intro last inputs ⟨st, at_⟩ follow
+    let b := { a with took := fun y => if y == j then some i else a.took y }
+    have goes : Arriving (R.symbolic src) (R.derives src) p [] st a inputs x b
+        (fun w => ∃ v, inputs v ∧ CoversUnder (R.setting src) (st.applyAll []) a v ∧
+          w = v.atJoin (st.applyAll []) a j i) := .join j fk ins i into slot
+    have followed := versions_step laws formed wf (parts _ _) at_ goes
+      fun v given cover => follow st at_ v given cover
+    obtain ⟨to_, way, follows⟩ := ih (a := b) (fun q t => valid q t) last _ ⟨T, state⟩ followed
+    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x b.took) tag way, follows⟩
   | header p x r e eacts h T into next state tag _ ih =>
     intro last inputs ⟨st, at_⟩ follow
     obtain ⟨est, entering⟩ := header_entered formed into state
@@ -69,12 +88,12 @@ theorem onward_way (laws : StateLaws (R.setting src))
         (FromHeader (est.applyAll eacts) (st.applyAll []) h a inputs) := .headerNext e eacts h est into next entering
     have followed := versions_step laws formed wf (parts _ _) at_ goes
       fun v given cover => follow st at_ v given cover
-    obtain ⟨to_, way, follows⟩ := ih last _ ⟨T, state⟩ followed
-    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x) tag way, follows⟩
+    obtain ⟨to_, way, follows⟩ := ih valid last _ ⟨T, state⟩ followed
+    exact ⟨to_, .more _ _ _ _ _ _ _ _ _ (goes.transfer at_ (.nil st a inputs)) (valid x _) tag way, follows⟩
 
 /-- Where an arrival goes on from one point to another past transfers that make
 no act (`GoesOn`), those are the way of a step. The arrival at its end is the
-one at its start, but for the input the join there records. -/
+one at its start with all the choices along the edge recorded. -/
 theorem goes_way (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
@@ -86,19 +105,20 @@ theorem goes_way (laws : StateLaws (R.setting src))
     (follow : VersionsFollowStore (R.symbolic src) (R.derives src) p a inputs) :
     ∃ took to_, R.StepWay src passes p a inputs (SPt.of d) { a with took := took } to_ ∧
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of d) { a with took := took } to_ ∧
-      (((R.symbolic src).joinOf d = none ∧ took = a.took) ∨
-        ∃ j i, (R.symbolic src).joinOf d = some j ∧
-          ((R.symbolic src).preds d).findIdx? (· == from_) = some i ∧
-          took = fun x => if x == j then some i else a.took x) := by
-  obtain ⟨_, r, on, ⟨into, alone⟩ | ⟨j, fk, ins, i, into, input, joined, index⟩⟩ := goes
-  · obtain ⟨to_, way, follows⟩ := onward_way laws formed wf parts (fun q => valid q a.took) (q := SPt.of d)
-      (final := { a with took := a.took }) (valid _ a.took) on (fun st inputs _ => ⟨inputs, .step into⟩) inputs state
-      follow
-    exact ⟨a.took, to_, way, follows, .inl ⟨alone, rfl⟩⟩
-  · obtain ⟨to_, way, follows⟩ := onward_way laws formed wf parts (fun q => valid q a.took) (q := SPt.of d)
-      (final := { a with took := fun x => if x == j then some i else a.took x }) (valid _ _) on
+      ∃ log, (R.symbolic src).joinOf.itinerary from_ d = some log ∧ took = edgeValuation a.took log := by
+  obtain ⟨_, r, log, on, ⟨into, itinerary⟩ | ⟨j, fk, ins, i, into, input, itinerary⟩⟩ := goes
+  · obtain ⟨to_, way, follows⟩ := onward_way laws formed wf parts valid (q := SPt.of d)
+      (final := { a with took := edgeValuation a.took log }) (valid _ _) on
+      (fun st inputs _ => ⟨inputs, .step into⟩) inputs state follow
+    exact ⟨_, to_, way, follows, log, itinerary, rfl⟩
+  · let after := fun x => if x == j then some i else edgeValuation a.took log x
+    obtain ⟨to_, way, follows⟩ := onward_way laws formed wf parts valid (q := SPt.of d)
+      (final := { a with took := after }) (valid _ _) on
       (fun st inputs _ => ⟨_, .join j fk ins i into input⟩) inputs state follow
-    exact ⟨_, to_, way, follows, .inr ⟨j, i, joined, index, rfl⟩⟩
+    refine ⟨after, to_, way, follows, _, itinerary, ?_⟩
+    unfold edgeValuation
+    rw [List.foldl_append]
+    rfl
 
 /-! ## The state where a run stands -/
 
@@ -195,13 +215,6 @@ theorem took_lookup (j : String) (i : Nat) (x : String) : ∀ took : List (Strin
     split
     · exact mapped took same
     · exact added took same
-
-/-- Replay in a valuation agrees with every lookup in the machine's
-record, also for a prefix ending at a read. -/
-def edgeValuation (before : String → Option Nat) (events : List EdgeEvent) : String → Option Nat :=
-  events.foldl (fun t event => match event with
-    | .choose j i => fun x => if x == j then some i else t x
-    | .read _ => t) before
 
 theorem recordEdge_lookup (events : List EdgeEvent) (taken : Choices) :
     (fun x => (recordEdge taken events).lookup x) = edgeValuation (fun x => taken.lookup x) events := by
