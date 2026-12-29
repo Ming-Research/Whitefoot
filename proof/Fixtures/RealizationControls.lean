@@ -356,11 +356,47 @@ def endsHolding : Script := ⟨[
   [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
     fun _ => .finish (.endExecution "exit_now" [u8 0] (status 0)) ] ]⟩
 
+/-- A loop that transfers to its own entry once, then returns. -/
+def tails : Script := ⟨[
+  [ fun a => .finish (.call (1, 0) [("n", .owned (u8 1))] [v a "r"] (0, 1)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun a => .read (v a "n") fun x =>
+      match x with
+      | .owned (.int _ _ 0) => .finish (.ret [u8 7])
+      | _ => .finish (.tail (1, 0) [("n", .owned (u8 0))] []) ]
+]⟩
+
+/-- An object is created and its one handle closed, which takes its state. -/
+def closes : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
+    fun a => .finish (.close (v a "cell") (v a "got") (0, 2)),
+    fun _ => .finish (.ret [statusOwned 0]) ]
+]⟩
+
+/-- A host call, which waits or does not, then a return. -/
+def calls (waits : Bool) : Script := ⟨[
+  [ fun a => .finish (.host "read" [] waits (v a "x") [] (0, 1)),
+    fun _ => .finish (.ret [statusOwned 0]) ]
+]⟩
+
+/-- A host input, then a return. -/
+def takesInput : Script := ⟨[
+  [ fun a => .finish (.input (v a "x") (0, 1)),
+    fun _ => .finish (.ret [statusOwned 0]) ]
+]⟩
+
+/-- A host call that ends the execution. -/
+def ends : Script := ⟨[[ fun _ => .finish (.endExecution "exit_now" [u8 0] (status 0)) ]]⟩
+
 /-- The entry returns a status, and no host call ends the execution. -/
 def returnsStatus : Script := ⟨[
   [ fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 1))),
     fun _ => .finish (.ret [statusOwned 0]) ]
 ]⟩
+
+-- Check the status independently of the handle counts and how the run ends.
+#guard [tails, closes, calls true, calls false, takesInput, ends, returnsStatus].all fun c =>
+  exitOf (run c three) == some 0
 
 /-- The handles given and ended of the first object, where the execution ended
 with a handle-free status, and whether the host ended it. -/

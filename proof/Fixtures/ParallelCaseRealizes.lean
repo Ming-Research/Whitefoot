@@ -3,6 +3,7 @@ import Whitefoot.FirstCaseBodies
 import Whitefoot.FirstCaseProof.Fixed
 import Whitefoot.FirstCaseRealizes
 import Whitefoot.OverlapCase
+import Whitefoot.WalkTests
 
 /-!
 # The generated code of the first parallel case realizes its program
@@ -219,6 +220,28 @@ def launches (env : Env) (overlapped : Bool) : Bool :=
 
 #guard launches {} false
 #guard launches overlapTaken true
+
+/-! ## Both member entries in source order
+
+The calls borrow `left` and `right` directly. Neither borrow declares a
+reference variable in the starter. After a taken launch the member entries
+are outside the ownership prefix. -/
+
+private def entryBindings (pos : SPos) (j : Nat) : Bool :=
+  anyWithin code {} (fun m => (m.strand? []).any fun st =>
+    match m.ended, st.pending, st.mode, st.frames with
+    | none, [], .run, f :: _ =>
+      key f.point == member pos 0 && nodeOf f.point == some (0, j) &&
+        ((run {}).stateAt 0 j).any fun a =>
+          a.live.contains left && a.live.contains right && (validNames a).isEmpty &&
+          liveHeld a m.store f.readAct && !liveHeld a m.store f.act &&
+          [left, right].all fun x =>
+            (m.store.put (Place.binding f.readAct x) none).any fun missing =>
+              !liveHeld a missing f.readAct
+    | _, _, _, _ => false) 60 (Machine.start code)
+
+#guard entryBindings [2] 3
+#guard entryBindings [3] 4
 
 /-! ## A changed point or body is refused -/
 
