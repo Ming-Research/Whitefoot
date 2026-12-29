@@ -75,7 +75,7 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   have transfer := owed_transfer h.reads owed state
   obtain ⟨well, folds, someValue⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) state (traced_run traced) given.1
-  have handed : PassedTo R src made earlier s g strand store events (.call f.point passed dests resume) f.point
+  have handed : EntryRows.PassedTo R src made earlier s g strand store events (.call f.point passed dests resume) f.point
       passed st before info inputs a1 args :=
     ⟨row.ready, row.running, row.row, enters, names, state, traced, owed, declared, given, well, folds, someValue⟩
   obtain ⟨_, _, firstSt, sig, _, _, _, _, _, signed, found, run⟩ := supplied_entry h free nextSo.execution
