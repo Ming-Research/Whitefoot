@@ -216,7 +216,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     · have was : w.Old (.binding b x) := ⟨own.trans strand.symm, by rw [begun.first]; exact old⟩
       have steps := StepHeads.reaches_path (CallScope.reaches_of_above path.above) start
       have steps := steps.row start finish ran w.call.strand
-      rcases alive_or_absent begun path reach run ran steps (z := ⟨.binding b x, []⟩) was
+      rcases alive_or_absent begun path.above reach run ran steps (z := ⟨.binding b x, []⟩) was
           (ov_covers_refl _) with live | ⟨empty, gone⟩
       · exact edits (.binding b x) ⟨was, ⟨(fun _ eq => by cases eq), fun u y eq => (live u y eq).1⟩⟩
       · exact .same .refl (gone.trans empty.symm)

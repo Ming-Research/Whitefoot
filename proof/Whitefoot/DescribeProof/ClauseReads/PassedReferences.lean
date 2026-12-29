@@ -85,7 +85,11 @@ theorem passed_selection {m : Machine SourcePt} (h : LandsAt w permits src env s
     let a := (g.origin, (made.counts g.origin).acts)
     ∃ n₁ f, (n₁ :: made :: earlier) <:+ prior ∧ Ready n₁ s f ∧ f.act = a ∧
       n₁.store.root? (.binding a (entryName x)) = some v ∧ v.counted ∧
-      CallWrites.ContractSelection n₁.trace atEnd.trace (.binding a (entryName x)) ts v.support := by
+      CallWrites.ContractSelection n₁.trace atEnd.trace (.binding a (entryName x)) ts v.support ∧
+      (∀ dest ∈ dests, store.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false) ∧
+      ∀ y, atEnd.strand? s = some y →
+        (∀ q ∈ ts ++ v.support.places, KeptRoot s y.holding k.act q.root) ∧
+        WaysKept.HeadsKept store atEnd.store v := by
   intro a
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
   have runs₀ := h.earlier ex row.before
@@ -116,10 +120,14 @@ theorem passed_selection {m : Machine SourcePt} (h : LandsAt w permits src env s
   have safe := (clear param given ht read).2
   have at₁ : UpTo (R.started src start received) env m n₁ :=
     .of_path owned₁.2.2.1 (reaches_newest ex (before.trans (List.suffix_cons _ _)))
+  have selection := begun.ready.selection (st := under) (f := k) path ownedₙ
+    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht
+    (fun c hc => (safe c hc).1) (fun c hc => (safe c hc).2)
+  rw [Machine.afterRow_store]
   exact ⟨n₁, f, before, ready_of_running running, act₁, bound,
     h.counted n₁ at₁ ⟨.binding a (entryName x), []⟩ v ((Store.get?_root _ _).trans bound),
-    begun.ready.selection (st := under) (f := k) path ownedₙ ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
-      resₙ given ht (fun c hc => (safe c hc).1) (fun c hc => (safe c hc).2)⟩
+    selection, (clear param given ht read).1, Returns.copy_heads (st := under) (f := k) begun path ownedₙ
+      ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht selection⟩
 
 /-- **A reference a call passed is valid where the callee ended**, at the entry
 binding of the activation the call began, and selects values of its parameter's
@@ -172,7 +180,8 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
-  obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
+  have sameStrand := Option.some.inj (returns.running.symm.trans foundₙ)
+  subst stₙ
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
     returns.running frames waits
@@ -191,10 +200,16 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
     · exact (runsₙ.toLandsAt.before before).source
     · exact eq ▸ runsₙ.source
   rw [began, Machine.afterRow_store]
-  obtain ⟨_, begun, _⟩ := CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called
+  obtain ⟨_, begun, _, clear⟩ := CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called
     body
-  exact ⟨kept.1, kept.2, counted, fits, Returns.copy_heads begun path ownedₙ
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht kept.2⟩
+  have safe := (clear param given ht read).2
+  have selection := begun.ready.selection (st := under) (f := k) path.above ownedₙ
+    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht
+    (fun c hc => (safe c hc).1) (fun c hc => (safe c hc).2)
+  have heads := Returns.copy_heads (st := under) (f := k) begun path.above ownedₙ
+    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht selection
+  rw [began] at heads
+  exact ⟨kept.1, kept.2, counted, fits, heads⟩
 
 end ClauseReads
 end Kernel

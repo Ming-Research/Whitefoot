@@ -195,7 +195,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
       exact begun.stored
     · intro name h' mem q hq
       rw [same]
-      exact (passed_roots begun checked path (h.runsAt free endFrame.1).source
+      exact (passed_roots begun checked path.above (h.runsAt free endFrame.1).source
         endFrame.2.1 endFrame.2.2.1 clear mem q hq).1
     · rw [callee, ← eq]
       exact node

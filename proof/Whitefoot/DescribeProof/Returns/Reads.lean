@@ -18,10 +18,10 @@ open ClauseReads
 
 /-- The source comparison protects the entry selection across the actual
 suffix independently of the final holder and the return obligations. -/
-theorem original_read {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g k : Frame SourcePt}
-    {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {strand under : Strand SourcePt} {store : Store} {events : List RowEvent}
     {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
@@ -32,8 +32,12 @@ theorem original_read {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
     (state : R.stateAt src (SPt.of g.point) = some st)
-    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) :
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
+    (running : atEnd.strand? s = some under) :
     ∀ e ∈ parameters k.act info passed, info.readsThrough e.name →
+      (∀ p ∈ heldPlaces e.held ++ e.held.support.places, KeptRoot s under.holding k.act p.root) ∧
+      (∀ p ∈ heldPlaces e.held, ∀ d ∈ (Control.call entry passed dests resume).vacated store, d.overlaps p = false) ∧
+      WaysKept.HeadsKept store atEnd.store e.held ∧
       ∃ i, OriginalRead prior s made earlier g atEnd.trace e.name e.held i := by
   have shape := returnShape_of (continuation_formed code into state)
   have plain : ∀ x ty z, (R.setting src).constant x = some (ty, z) → (R.setting src).referent ty = none :=
@@ -48,61 +52,20 @@ theorem original_read {R : Reader} {w : Witness R} {permits : HostPermits} {src 
   obtain ⟨_, _, _, _, _, _, _, _, _, _, ts, at_, caller, atNode, last, called, callee,
     inBody, two, targets, _, read⟩ := read_compared lands code ex row into
       (fun _ => CalleeNames.source_of_node h) state hc hu sel param referent mem
-  obtain ⟨first, f, sub, ready, act₁, bound, _, selection⟩ :=
+  obtain ⟨first, f, sub, ready, act₁, bound, _, selection, clear, paths⟩ :=
     passed_selection lands ex row ends at_ caller atNode last called callee inBody two targets read
   have eq : heldPlaces e.held = ts := by
     cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
   rw [name, ← eq] at selection
   rw [name] at bound
   obtain ⟨i, _, recorded, _⟩ := selection.recorded
-  exact ⟨i, first, f, sub, ready, act₁, bound, recorded, selection⟩
-
-theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
-    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g k : Frame SourcePt}
-    {strand under : Strand SourcePt} {store : Store} {events : List RowEvent}
-    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
-    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
-    {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
-    (h : DescribePremises w permits src env start received)
-    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
-    (free : RaceFreeRuns (R.started src start received) env)
-    (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
-    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
-    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
-    (state : R.stateAt src (SPt.of g.point) = some st)
-    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
-    (running : atEnd.strand? s = some under) :
-    ∀ e ∈ parameters k.act info passed, info.readsThrough e.name →
-      (∀ p ∈ heldPlaces e.held ++ e.held.support.places, KeptRoot s under.holding k.act p.root) ∧
-      (∀ p ∈ heldPlaces e.held, ∀ d ∈ (Control.call entry passed dests resume).vacated store, d.overlaps p = false) ∧
-      WaysKept.HeadsKept store atEnd.store e.held ∧
-      refValid atEnd.trace (.binding k.act (entryName e.name)) = true ∧
-      ∃ i, lastBind atEnd.trace (.binding k.act (entryName e.name)) =
-        some (i, heldPlaces e.held, e.held.support) := by
-  have shape := returnShape_of (continuation_formed code into state)
-  have plain : ∀ x ty z, (R.setting src).constant x = some (ty, z) → (R.setting src).referent ty = none :=
-    fun x ty z hz => (h.reads.constants x ty z hz).1
-  rintro e he ⟨cl, tag, hc, u, hu, name, sel⟩
-  obtain ⟨ty, param, refers⟩ := (ClauseRoots.stated_uses (return_rooted h.laws plain shape hc) u hu).2 sel
-  obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.mp refers
-  have mem : (u.root, e.held) ∈ passed := by
-    rw [name]
-    exact (at_entry (info := info) (passed := passed) k.act).2 e he
-  obtain ⟨valid, _, _, ts, _, targets, fits, bound, roots⟩ :=
-    read_passed (h.lands free ex) code ex direct row into (fun _ => CalleeNames.source_of_node h) state ends hc hu sel param
-      referent mem
-  have eq : heldPlaces e.held = ts := by
-    cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
-  rw [eq]
-  obtain ⟨kept, heads⟩ := roots under running
-  rw [name] at valid bound
-  refine ⟨kept, ?_, heads, valid, bound⟩
+  obtain ⟨kept, heads⟩ := paths under running
+  rw [← eq] at kept clear
+  refine ⟨kept, ?_, heads, i, first, f, sub, ready, act₁, bound, recorded, selection⟩
   intro p hp d hd
   change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
   obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
-  exact fits.taken d dest (Option.isNone_iff_eq_none.mp empty) p hp
+  exact clear d dest (Option.isNone_iff_eq_none.mp empty) p hp
 
 namespace Supplied
 

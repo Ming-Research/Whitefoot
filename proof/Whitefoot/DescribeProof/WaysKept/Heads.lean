@@ -205,6 +205,24 @@ theorem Path.valid (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {bas
     (lt : q.path.length < z.path.length) : SameHead (m.store.get? q) (n.store.get? q) :=
   path.above live (spared_since valid last old mem) above lt
 
+theorem support_hit {base : RefSupport} {z : Place} (mem : z ∈ base.places)
+    {e : Event} {x : Access} (kind : e.kind = .access x) (writes : x.writes = true)
+    (over : x.place.covers z = true) :
+    ∃ ev, invEvOf (fun _ => none) e = some ev ∧ base.endedBy ev = true := by
+  unfold invEvOf
+  rw [kind]
+  dsimp only
+  have hit : base.endedBy (.write x.place) = true :=
+    List.any_eq_true.mpr ⟨z, mem, over⟩
+  cases hk : x.kind with
+  | read => simp [Access.writes, hk] at writes
+  | write => exact ⟨_, rfl, hit⟩
+  | consume =>
+    refine ⟨_, rfl, ?_⟩
+    split
+    · exact hit
+    · exact List.any_eq_true.mpr ⟨z, mem, over⟩
+
 theorem spared_support {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
     {z : Place} (mem : z ∈ base.places) {e : Event} (he : e ∈ stepEvents m n)
@@ -217,21 +235,7 @@ theorem spared_support {r : Root} {i : Nat} {ts : List Place} {base : RefSupport
   have later := Nat.lt_of_lt_of_le old (Nat.le_add_right m.trace.size j)
   simp only [refValid, refValidWith, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid
   have here := valid _ ⟨inside, decide_eq_true later⟩
-  have ends : ∃ ev, invEvOf (fun _ => none) e = some ev ∧ base.endedBy ev = true := by
-    unfold invEvOf
-    rw [kind]
-    dsimp only
-    have hit : base.endedBy (.write x.place) = true :=
-      List.any_eq_true.mpr ⟨z, mem, over⟩
-    cases hk : x.kind with
-    | read => simp [Access.writes, hk] at writes
-    | write => exact ⟨_, rfl, hit⟩
-    | consume =>
-      refine ⟨_, rfl, ?_⟩
-      split
-      · exact hit
-      · exact List.any_eq_true.mpr ⟨z, mem, over⟩
-  obtain ⟨ev, is, hit⟩ := ends
+  obtain ⟨ev, is, hit⟩ := support_hit mem kind writes over
   simp [at_, is, hit] at here
 
 /-- A write at the base of a range or a selecting set itself ends the
