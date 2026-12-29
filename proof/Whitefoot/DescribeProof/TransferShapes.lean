@@ -175,7 +175,7 @@ theorem source_call_and_next (R : Reader) (src : SourceProgram) (reads : R.Reads
     rw [edge] at good
     exact good
 
-private theorem recorded_turns {R : Reader} {src : SourceProgram} {start : EntryStart}
+theorem recorded_turns {R : Reader} {src : SourceProgram} {start : EntryStart}
     {received : start.Formed} {env : Env} {ms : Nat → Machine SourcePt} {n : Nat}
     (run : RunTo (R.started src start received) env ms n) :
     Execution (R.started src start received) env (ms n :: (List.range n).reverse.map ms) ∧

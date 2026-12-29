@@ -74,6 +74,38 @@ theorem constants_after (reads : R.Reads src) {env : Env} {start : EntryStart} {
   rw [last]
   rfl
 
+/-- At the caller's ready frame the symbolic phase is the executed phase. -/
+theorem ready_sourcePhase {c : SiteCode} {made : Machine SourcePt} {s : StrandId} {g : Frame SourcePt}
+    (calls : made.CallsOrLaunch c) (ready : Ready made s g) : g.point.sourcePhase = g.point.phase := by
+  obtain ⟨_, st', look, _, _, _, rest, frames⟩ := ready
+  have frame : g ∈ st'.frames := by rw [frames]; exact List.mem_cons_self
+  unfold Machine.strand? at look
+  have present := List.mem_of_find?_eq_some look
+  rcases (calls st' present g frame).1 with h | ⟨_, h⟩ | ⟨_, h⟩ <;> simp [SourcePt.sourcePhase, h]
+
+/-- A join uses the values saved at launch. No declaration lookup or
+source node of the child is needed, including for a supplied definition. -/
+theorem joined_available (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none)
+    {q : SPt} {g : Frame SourcePt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (phase : g.point.sourcePhase = g.point.phase)
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    {reach : StrandReach} {s store : Store} {events : List RowEvent} {dest : Place} {next : SourcePt}
+    (row : execRow reach (Code.rowAt (R.code src) g.point g.act) s [] = .ok store events (.joinOne dest next))
+    {st st' : State (R.setting src)} (formed : info.formedIn st = true) {v : SValuation}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {a z : Store} {history : (R.setting src).History}
+    (passed : ReturnArgs (R.setting src) st' info v params) (ended : ResultEntry (R.setting src) info result)
+    (stand : ∀ x, ((R.setting src).constant x).isSome = true → (z.get? ⟨.constant x, []⟩).isSome = true) :
+    ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      u.available (R.setting src) (returnFrame (R.setting src) params result a z history) := by
+  have none_ := joined_passes_none reads phase into row
+  refine return_available_values laws plain (returnShape_of formed) formed passed ended stand fun e he => ?_
+  rcases (passed.2.2 e he).2 with ⟨_, w, _, held, _⟩ | ⟨r, _, look, _⟩
+  · exact ⟨w, held⟩
+  · rw [none_] at look
+    cases look
+
 /-- Each reference parameter that a clause of a return reads through is there
 in the machine in which the callee's body ended (`PassedThere`): the reference
 the callee was passed is still valid, and what it names holds what its type
@@ -129,18 +161,8 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
   | inPlace c callee targs called own r noCall noJoin here first eq owned =>
     exact return_available_values laws plain shape formed passed ended stand owned
   | joined dest next t under n later h rs child returns alone to_ entry =>
-    obtain ⟨_, st', look, _, _, _, rest, frames⟩ := row.ready
-    have frame : g ∈ st'.frames := by rw [frames]; exact List.mem_cons_self
-    unfold Machine.strand? at look
-    have present := List.mem_of_find?_eq_some look
-    have source : g.point.sourcePhase = g.point.phase := by
-      rcases (calls made mem st' present g frame).1 with h | ⟨_, h⟩ | ⟨_, h⟩ <;> simp [SourcePt.sourcePhase, h]
-    have none_ := joined_passes_none reads source into row.row
-    refine return_available_values laws plain shape formed passed ended stand fun e he => ?_
-    rcases (passed.2.2 e he).2 with ⟨_, w, _, held, _⟩ | ⟨r, _, look, _⟩
-    · exact ⟨w, held⟩
-    · rw [none_] at look
-      cases look
+    have phase := ready_sourcePhase (calls made mem) row.ready
+    exact joined_available reads laws plain phase into row.row formed passed ended stand
   | body entry given_ dests resume h rs callee atEntry =>
     obtain ⟨named, _, w, held, _⟩ := ended
     refine return_available laws plain shape passed.1 passed.2.1 named ⟨w, held⟩ stand

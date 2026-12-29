@@ -187,6 +187,7 @@ private theorem plain_unwritten (c : SiteCode) (pt : SourcePt) (act : ActId) :
   repeat' first
     | exact sourceRowWith_unwritten _ _ _ _ _ _
     | exact .apart (loopHeaderRow_finishes (fun _ h => h) _ _ _)
+    | exact .apart (loopEndRow_finishes (fun _ h => h) _ _ _)
     | exact .apart (edge_finishes (fun _ h => h) (fun _ _ _ _ h => h))
     | split
 
