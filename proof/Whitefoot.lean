@@ -1463,6 +1463,7 @@ import Whitefoot.FormedRows.Syntax
 import Whitefoot.FormedRows.Operands
 import Whitefoot.FormedRows.Paths
 import Whitefoot.FormedRows.Evaluation
+import Whitefoot.FormedRows.Expressions
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads
