@@ -60,7 +60,7 @@ private theorem stop {xs rest : Frames} (org : ∀ f ∈ xs, f.act.1 = f.origin)
         have pre := chain.below g mem plain
         rw [← org g mem, act, same, ← org f List.mem_cons_self, e] at pre
         obtain ⟨more, eq⟩ := pre
-        rw [eq, List.length_append] at shorter
+        rw [← eq, List.length_append] at shorter
         exact (Nat.not_lt_of_ge (Nat.le_add_right _ _)) shorter
     rcases edge.cons with ⟨rfl, tail, eq⟩ | below
     · have take := List.isPrefixOf_iff_prefix.mpr (show y <+: f.origin by
