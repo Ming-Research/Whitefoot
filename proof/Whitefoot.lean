@@ -1542,6 +1542,8 @@ import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.SourceCellHandles
+import Whitefoot.EntryHandleTypes
+import Whitefoot.LiveRootTypes
 import Whitefoot.ConcurrencyProof.StandingFrames
 import Whitefoot.ConcurrencyProof.FlowRows
 import Whitefoot.ReferenceLedgerProof

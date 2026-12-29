@@ -78,7 +78,7 @@ private theorem chosen {prm : RowParams} {src : Source} {serves : Serves} {ms : 
     · rename_i w vs eq
       split at h
       · cases h
-        have mem : w ∈ (ms.map (·.withCells [r])).flatMap (·.marksOf r) := by rw [eq]; simp
+        have mem : v ∈ (ms.map (·.withCells [r])).flatMap (·.marksOf r) := by rw [eq]; simp
         obtain ⟨_, _, held⟩ := List.mem_flatMap.mp mem
         exact mark held
       · cases h
