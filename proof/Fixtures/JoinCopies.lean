@@ -109,7 +109,7 @@ def atReduction (c : SiteCode) (count : Nat) : Nat → Machine SourcePt → Bool
     return atReduction c count n next
 
 #guard outerOnly.sites.all fun s => sitePermitted outerOnly.base.params outerOnly.base.source s
-#guard atReduction outerOnly 1 fuel (Machine.start outerOnly)
-#guard atReduction both 3 fuel (Machine.start both)
+#guard atReduction outerOnly 3 fuel (Machine.start outerOnly)
+#guard atReduction both 1 fuel (Machine.start both)
 
 end Probe.JoinCopies
