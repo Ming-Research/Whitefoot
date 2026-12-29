@@ -1,0 +1,149 @@
+import Whitefoot.FormedRows.Refill
+
+/-! # The two rows of an operand that moves a part
+
+An offset saved by the first row becomes a move of two tokens in the
+second. Each original atom has at least one token, so doubling the token
+count also covers a borrow with several saved offsets and endpoints.
+-/
+
+namespace Kernel.FormedRows
+
+abbrev Saved (fuel : Nat) (held : List (String × Tree)) := ∀ x ∈ held, Operand fuel x.2
+
+private theorem positive {a : Tree} (h : AtomShape a) : 0 < a.tokens.length := by
+  cases h with
+  | read p => cases p; simp [Tree.tokens, Tree.tokensList]
+  | _ => simp [Tree.tokens, Tree.tokensList]
+
+variable {scope : List (String × String)} {ended : List String} {fuel : Nat}
+  {held : List (String × Tree)}
+
+private theorem saved_atom {a : Tree} (ha : Operand fuel a) (hh : Saved fuel held) :
+    let r := holdAtom scope ended held a
+    AtomShape r.1 ∧ r.1.tokens.length ≤ 2 * a.tokens.length ∧ Saved fuel r.2 := by
+  unfold holdAtom
+  split
+  · exact ⟨ha.shape, Nat.le_mul_of_pos_left _ (by decide), hh⟩
+  · refine ⟨.move _ (.base _ [] (by simp)), ?_, ?_⟩
+    · change 2 ≤ 2 * a.tokens.length
+      have := positive ha.shape
+      omega
+    · intro x hx
+      rcases List.mem_append.mp hx with mem | mem
+      · exact hh _ mem
+      cases List.mem_singleton.mp mem
+      exact ha
+
+private abbrev Acc := List Tree × List (String × Tree)
+
+private def saveStep (scope : List (String × String)) (ended : List String) : Acc → Tree → Acc :=
+  fun (done, held) step =>
+    match step.kids with
+    | bracket :: .node "atom" ks :: rest =>
+      let (offset, held) := holdAtom scope ended held (.node "atom" ks)
+      match rest with
+      | .node "range_tail" [dots, hi] :: close =>
+        let (upper, held) := holdAtom scope ended held hi
+        (done ++ [.node step.prod (bracket :: offset :: .node "range_tail" [dots, upper] :: close)], held)
+      | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
+    | _ => (done ++ [step], held)
+
+private abbrev count (ss : List Tree) := (Tree.tokensList ss).length
+
+private def Kept (fuel n : Nat) (acc : Acc) :=
+  Steps acc.1 ∧ count acc.1 ≤ n ∧ Saved fuel acc.2
+
+private theorem append_step {done : List Tree} {n : Nat} (hd : Steps done) (hh : Saved fuel held)
+    {s : Tree} (hs : StepShape s) (le : count done + s.tokens.length ≤ n) :
+    Kept fuel n (done ++ [s], held) := by
+  refine ⟨fun t mem => ?_, ?_, hh⟩
+  · rcases List.mem_append.mp mem with m | m
+    · exact hd _ m
+    cases List.mem_singleton.mp m
+    exact hs
+  · simpa [count, Tree.tokensList_append, Tree.tokensList] using le
+
+private theorem save_step {acc : Acc} {s : Tree} (hs : StepShape s)
+    (bound : 4 * s.tokens.length + 4 ≤ fuel) (hd : Steps acc.1) (hh : Saved fuel acc.2) :
+    Kept fuel (count acc.1 + 2 * s.tokens.length) (saveStep scope ended acc s) := by
+  obtain ⟨done, hsaved⟩ := acc
+  change Saved fuel hsaved at hh
+  change Steps done at hd
+  cases hs with
+  | index l r a =>
+    obtain ⟨ks, rfl⟩ := a.node
+    simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at bound
+    have one := saved_atom (scope := scope) (ended := ended)
+      ⟨a, by simp only [Tree.tokens]; omega⟩ hh
+    dsimp only [saveStep, Tree.kids, Tree.prod]
+    dsimp only at one
+    generalize holdAtom scope ended hsaved (.node "atom" ks) = pair at one ⊢
+    obtain ⟨off, saved⟩ := pair
+    obtain ⟨shape, le, ok⟩ := one
+    apply append_step hd ok (.index l r shape)
+    simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at le ⊢
+    omega
+  | @range l dots r _ b a hi =>
+    obtain ⟨ks, rfl⟩ := a.node
+    simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at bound
+    have one := saved_atom (scope := scope) (ended := ended)
+      ⟨a, by simp only [Tree.tokens]; omega⟩ hh
+    dsimp only [saveStep, Tree.kids, Tree.prod]
+    dsimp only at one
+    generalize holdAtom scope ended hsaved (.node "atom" ks) = pair at one ⊢
+    obtain ⟨off, saved⟩ := pair
+    obtain ⟨shape, le, ok⟩ := one
+    change Saved fuel saved at ok
+    have two := saved_atom (scope := scope) (ended := ended) ⟨hi, by omega⟩ ok
+    dsimp only at two ⊢
+    generalize holdAtom scope ended saved b = upper at *
+    obtain ⟨last, saved'⟩ := upper
+    obtain ⟨shape', le', ok'⟩ := two
+    apply append_step hd ok' (.range l dots r shape shape')
+    simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at le le' ⊢
+    omega
+  | deref t => exact append_step hd hh (.deref t) (by omega)
+  | field a b => exact append_step hd hh (.field a b) (by omega)
+  | payload a b c d => exact append_step hd hh (.payload a b c d) (by omega)
+
+private theorem save_steps {ss : List Tree} (hs : Steps ss) (bound : 4 * count ss + 4 ≤ fuel)
+    {acc : Acc} (hd : Steps acc.1) (hh : Saved fuel acc.2) :
+    Kept fuel (count acc.1 + 2 * count ss) (ss.foldl (saveStep scope ended) acc) := by
+  induction ss generalizing acc with
+  | nil => exact ⟨hd, Nat.le_add_right _ _, hh⟩
+  | cons s ss ih =>
+    have eq : count (s :: ss) = s.tokens.length + count ss := List.length_append
+    obtain ⟨steps, le, saved⟩ := save_step (scope := scope) (ended := ended) hs.head (by omega) hd hh
+    obtain ⟨final, len, ok⟩ := ih hs.tail (by omega) steps saved
+    rw [List.foldl_cons]
+    exact ⟨final, by omega, ok⟩
+
+theorem held_operand {a : Tree} (ha : AtomShape a) (bound : 4 * a.tokens.length + 4 ≤ fuel)
+    (hh : Saved fuel held) :
+    let r := holdOperand scope ended held a
+    Operand fuel r.1 ∧ Saved fuel r.2 := by
+  have plain : Operand fuel (holdAtom scope ended held a).1 ∧ Saved fuel (holdAtom scope ended held a).2 := by
+    obtain ⟨shape, le, saved⟩ := saved_atom (scope := scope) (ended := ended) ⟨ha, by omega⟩ hh
+    exact ⟨⟨shape, by omega⟩, saved⟩
+  cases ha with
+  | literal | move => exact plain
+  | read p => cases p; exact plain
+  | borrow t p =>
+    cases p with
+    | base x ss steps =>
+      have len : 4 * (count ss + 2) + 4 ≤ fuel := by
+        simp [count, Tree.tokens, Tree.tokensList] at bound ⊢
+        omega
+      have kept := save_steps (scope := scope) (ended := ended) (acc := ([], held))
+        steps (by omega) (fun _ h => by cases h) hh
+      let r := ss.foldl (saveStep scope ended) ([], held)
+      have done : Steps r.1 ∧ count r.1 ≤ 0 + 2 * count ss ∧ Saved fuel r.2 := kept
+      refine ⟨⟨.borrow t (.base x r.1 done.1), ?_⟩, done.2.2⟩
+      have := done.2.1
+      change 2 * (Tree.node "atom" [.node "borrow_expr" [.leaf t,
+        .node "place" (.node "pbase" [.leaf x] :: r.1)]]).tokens.length + 4 ≤ fuel
+      simp [count, Tree.tokens, Tree.tokensList] at this len ⊢
+      omega
+
+end Kernel.FormedRows

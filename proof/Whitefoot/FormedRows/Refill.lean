@@ -55,7 +55,7 @@ theorem CallShape.replace {ck} (h : CallShape fuel ck) (args : Atoms fuel ops) :
     obtain ⟨k, hk, eq⟩ := List.mem_map.mp mem
     have name := (replace_prod ops k).symm.trans (congrArg Tree.prod eq)
     cases k with
-    | leaf => cases name
+    | leaf => simp [Tree.prod] at name
     | node p js =>
       change p = "atom_list" at name
       subst p
@@ -66,7 +66,7 @@ theorem CallShape.replace {ck} (h : CallShape fuel ck) (args : Atoms fuel ops) :
     obtain ⟨k, hk, eq⟩ := List.mem_map.mp mem
     have name := (replace_prod ops k).symm.trans (congrArg Tree.prod eq)
     cases k with
-    | leaf => cases name
+    | leaf => simp [Tree.prod] at name
     | node p js =>
       change p = "fieldinit_list" at name
       subst p
