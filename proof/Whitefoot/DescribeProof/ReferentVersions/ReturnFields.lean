@@ -272,7 +272,7 @@ theorem RowStart.field_or_measure {st : State σ} {info : CallInfo σ} {v : SVal
   · by_cases isolated : ∀ other ∈ body.row, other.cat = .writes → other.path.param = d.parameter →
         other.path.below <+: e.path.below → other.path.below = e.path.below
     · exact Or.inr ⟨e, he, write, param, prefixPath, measured, isolated⟩
-    simp only [Classical.not_forall, Classical.not_imp] at isolated
+    simp only [Classical.not_forall] at isolated
     obtain ⟨other, ho, writesOther, sameRoot, preOther, ne⟩ := isolated
     obtain ⟨xs, walk, clean, same⟩ := staticCut.shorter preOther ne
     have sub := preOther.trans prefixPath

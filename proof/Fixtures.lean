@@ -205,6 +205,7 @@ import Fixtures.Probes
 import Fixtures.ModuleVerdicts
 import Fixtures.FloatVectors
 import Fixtures.IntVectors
+import Fixtures.WindowSelections
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples

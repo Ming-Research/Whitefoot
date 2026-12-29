@@ -18,6 +18,25 @@ example (op : WinOp) (x : String) (i : Nat) (mem : (x, i) ∈ windowRefs op) :
 
 example : (windowRefs .splitOff)[1]? = some ("destination", 2) := by decide
 
+-- The write must belong to this operand. Even a whole write through
+-- another parameter cannot justify it.
+example (x : String) : ¬ ∃ r, (x, r) ∈ ([] : List (String × RowRegion)) ∧ r.atWindow := by
+  simp
+
+example (x other : String) (ne : x ≠ other) :
+    ¬ ∃ r, (x, r) ∈ [(other, ({ path := [] } : RowRegion))] ∧ r.atWindow := by
+  rintro ⟨r, mem, _⟩
+  exact ne (congrArg Prod.fst (List.mem_singleton.mp mem))
+
+example (x : String) :
+    ∃ r, (x, r) ∈ [(x, ({ path := [] } : RowRegion))] ∧ r.atWindow :=
+  ⟨_, List.mem_cons_self, rfl, rfl, Or.inl rfl⟩
+
+-- A saved alternative must be selected under this valuation.
+example (t : TableTarget) (v : SValuation) (memo : List (String × Option Held))
+    (off : t.target.selected v memo = false) : t.place v memo = none := by
+  simp [TableTarget.place, off]
+
 -- A measure-only declaration and an additional field beyond a saved
 -- prefix both lose the justification for reading the complete window.
 example : ¬ RowRegion.atWindow { path := [], selection := .measure "len" } := by

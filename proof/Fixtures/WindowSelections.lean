@@ -1,0 +1,97 @@
+import Fixtures.ReferentVersions
+
+/-! # Empty slot selections and the two operands of append (#2263) -/
+
+namespace WindowSelections
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
+
+private def program (two : Bool) : SuppliedCallStates.Prog :=
+  let elem := Kernel.Ty.int 64 false
+  let win := Kernel.Ty.prelude "Slots" [elem] [.lit 4]
+  let make : CallForms.Pick := ("slots_new", [elem], [.lit 4])
+  let body := if two then [
+      "fn combine(p: &Slots<u64, 4>, q: &Slots<u64, 4>) -> made: u64 writes(p), writes(q) contract {",
+      "  requires p^.len == 0_u64;", "  requires q^.len == 0_u64;", "} {",
+      "  append(destination: p, source: q);"]
+    else ["fn combine(p: &Slots<u64, 4>) -> made: u64 writes(p) {",
+      "  let saved = p;", "  clear(window: saved);"]
+  { what := if two then "append two empty windows" else "clear through a copy"
+    text := FirstCaseCorners.textOf (body ++ [
+      "  let n = p^.len;", "  return n;", "}", "",
+      "fn main() -> status: std::process::ExitStatus pure {",
+      "  let a = slots_new::<u64, 4>();"] ++
+      (if two then ["  let b = slots_new::<u64, 4>();", "  let x = combine(p: &a, q: &b);"]
+       else ["  let x = combine(p: &a);"]) ++ [
+      "  if x == 0_u64 {", "    return std::process::exit_status(code: 7_u8);", "  }",
+      "  return std::process::exit_status(code: 1_u8);", "}"])
+    picks := if two then [("append", [win, win], []), make, make] else [("clear", [win, elem], []), make]
+    tys := [("a", .owned win), ("b", .owned win), ("p", .ref (.one win)), ("q", .ref (.one win)),
+      ("saved", .ref (.one win)), ("n", .owned elem), ("x", .owned elem)]
+    through := [("combine", if two then ["p", "q"] else ["p"])]
+    typed := fun prm => { prm with
+      measure := fun _ s => if s.tokens.any (·.text == "len") then some (.word [Layout.len]) else none }
+    env := SuppliedCallStates.ends 0 7 }
+
+local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
+  inferInstanceAs (DecidableEq MT)
+
+private def inspect (p : SuppliedCallStates.Prog) (two : Bool) : Except String Unit := do
+  let some l := p.linked | throw "missing link"
+  let some decl := l.src.fn? "combine" | throw "missing combine"
+  let c := p.sym l
+  let ks := p.carried_ l c (p.run l)
+  let read := fun (k : FactsCarry) (f : Frame SourcePt) =>
+    let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding (some k.records) [] f k.prev
+    (a, witnessValuation l.src a f.act f.point ((k.wits.lookup f.act).getD { last := f.point }))
+  let history := recordedWith (σ := p.setting) ValidityDigest.step
+  for (k, i) in ks.zipIdx do
+    let some f := atPoint k.prev | continue
+    if f.point.fn != "combine" then continue
+    let some (later, g) := (ks.drop (i + 1)).findSome? (fun next =>
+      (atPoint next.prev).bind fun g => if g.act == f.act then some (next, g) else none) | continue
+    let [edge] := (symEdgesOf l.prm (p.stateParams l) l.src decl f.point).filter
+        (fun e => e.dst == g.point) | throw "missing edge"
+    let some call := edge.call | continue
+    let some st := Kernel.stateAt c p.derives (SPt.of f.point) | throw "missing state"
+    let (a, v) := read k f
+    let (_, before, b, w) ← ReferentVersions.cuts history "combine" (read later g).2 st a v edge.acts
+    let some op := p.setting.rowOp call.info.callee | throw "missing operation"
+    unless op == (if two then "append" else "clear") do throw "wrong operation"
+    let expected := if two then [("destination", "p"), ("source", "q")] else [("window", "p")]
+    let targets := (tableCall before call.info op).targets
+    unless targets.length == expected.length do throw "wrong number of targets"
+    let memo := evalAll p.setting w before
+    let mut seen : List Place := []
+    for (t, (formal, name)) in targets.zip expected do
+      let some ref := call.info.refs.lookup formal | throw "missing argument"
+      let some (.ref place _) := contentIn memo (before.canon ref) | throw "missing argument value"
+      let some (physical, path) := t.place w memo | throw "missing selection"
+      let some d := before.formal? t.src.root | throw "missing caller formal"
+      let some (.ref base _) := b.capture d | throw "missing capture"
+      unless d.parameter == name && t.src.ref == before.canon ref && path.isEmpty &&
+          physical == place && base.below path == physical && !seen.contains physical do
+        throw s!"wrong argument or capture for {formal}"
+      seen := physical :: seen
+      unless (p.setting.rowWrites call.info.callee).any (fun (x, row) =>
+        x == formal && row.path.isEmpty && row.suffix.isEmpty &&
+          match row.selection with | .window _ => true | _ => false) do throw "no declared window part"
+      unless (p.setting.rowWrites "combine").any (fun (x, row) =>
+        x == name && row.path.isEmpty && row.selection == .whole) do throw "no whole caller write"
+      unless (callPlaces p.setting before call.info w b.store).contains (t.src.root, base.below [Layout.len]) do
+        throw "missing length write"
+    unless two || (callPlaces p.setting before call.info w b.store).length == 1 do
+      throw "clear selected a slot in an empty window"
+    return ()
+  throw "operation was never reached"
+
+#eval SuppliedCallStates.report "selected windows" [program false, program true]
+
+#eval show IO Unit from do
+  for two in [false, true] do
+    let p := program two
+    FirstCaseCorners.expectNone p.what <| CallForms.check (p.linked.map (·.code)) p.env 7
+      [("std::process::exit_status", [CallForms.codeV 7])]
+    if let .error why := inspect p two then throw (IO.userError s!"{p.what}: {why}")
+
+end WindowSelections
