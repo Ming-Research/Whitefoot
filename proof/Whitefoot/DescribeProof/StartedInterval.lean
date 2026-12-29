@@ -48,16 +48,15 @@ theorem child_activation (h : DescribePremises w permits src env start received)
   cases began with
   | start =>
     rw [← eq]
-    rfl
   | @call s st g callers store events entry resume args dests row stored valid =>
     obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
     have reach := newest_reached older
-    have ownStep := own_step reach row.ready step first.1 (by
-      intro same
+    have ownStep : stepBy (R.started src start received) env made s = some next := by
+      refine FrameLevels.own_step reach row.ready step first.1 fun same => ?_
       rw [same] at lookup
-      exact BegunFrames.call_unnumbered g.origin ((FrameReach.struct_reaches reach).allocated
-        (List.mem_of_find?_eq_some lookup) (List.mem_append_left _
-          (List.mem_map.2 ⟨_, List.mem_map.2 ⟨_, by rw [stack]; exact List.mem_cons_self, rfl⟩, rfl⟩)))
+      refine BegunFrames.call_unnumbered g.origin ((FrameReach.struct_reaches reach).allocated
+        (List.mem_of_find?_eq_some lookup) (List.mem_append_left _ ?_))
+      exact List.mem_map.2 ⟨_, List.mem_map.2 ⟨_, by rw [stack]; exact List.mem_cons_self, rfl⟩, rfl⟩
     obtain ⟨z, hz, frames⟩ := call_stack ownStep row
     have same := Option.some.inj (hz.symm.trans lookup)
     subst z
@@ -83,7 +82,7 @@ theorem start_successor {C P : Type} [Code C P] {c : C}
     (step : stepBy c env made s = some next)
     (row : RanRow c made s st g callers store events (.start entry args dest resume walk))
     (absent : made.strand? t = none) (born : next.strand? t = some y) (live : next.ended = none) :
-    ∃ f, Ready next t f ∧ f.point = entry ∧ f.act = (t, 0) ∧ ¬ FrameStep.Allocated made f.act ∧
+    t ≠ [] ∧ ∃ f, Ready next t f ∧ f.point = entry ∧ f.act = (t, 0) ∧ ¬ FrameStep.Allocated made f.act ∧
       next.store = bindArgs store f.act args ∧
       (made.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
         refValid next.trace (.binding f.act x) = true) := by
@@ -120,8 +119,9 @@ theorem start_successor {C P : Type} [Code C P] {c : C}
   obtain rfl := List.mem_singleton.1 new
   change g.origin ++ [(made.counts g.origin).started] = t at idY
   subst t
+  refine ⟨by simp, ?_⟩
   refine ⟨{ point := entry, act := (g.origin ++ [(made.counts g.origin).started], 0),
-      origin := g.origin ++ [(made.counts g.origin).started] },
+            origin := g.origin ++ [(made.counts g.origin).started] },
     ⟨live, _, born, rfl, rfl, rfl, [], rfl⟩, rfl, rfl, BegunFrames.start_unnumbered _, stored, ?_⟩
   · intro record x v ts mem refers
     have now := start_valid raw (afterRow_record record _ _ _) mem refers
