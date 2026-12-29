@@ -1982,6 +1982,7 @@ import Whitefoot.DescribeProof.Returns.WindowPaths
 import Whitefoot.DescribeProof.Returns.EntryWords
 import Whitefoot.DescribeProof.Returns.WindowSlots
 import Whitefoot.DescribeProof.Returns.ArgumentPlaces
+import Whitefoot.DescribeProof.Returns.Followed
 import Whitefoot.DescribeProof.Returns.Kept
 import Whitefoot.DescribeProof.Returns.Listed
 import Whitefoot.DescribeProof.Returns.Parameters
