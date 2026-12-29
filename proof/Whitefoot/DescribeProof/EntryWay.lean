@@ -42,7 +42,7 @@ section States
 
 variable {σ : StateSetting}
 
-theorem entry_before_measures (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true) :
+theorem raw_entry_state (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true) :
     QuietWF (entryRoots σ sig) (stateAtEntry σ sig) := by
   have w : WF (entryRoots σ sig) := wellFormed_iff.1 (entryRoots_wellFormed laws formed)
   have values := valuesFor_inv laws w (entryNames σ sig) (entryRoots σ sig).rootVer (some (entryUses σ sig))
@@ -68,7 +68,7 @@ theorem measures_state (laws : StateLaws σ) {base st : State σ} (h : QuietWF b
 
 theorem entry_state (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true) :
     QuietWF (entryRoots σ sig) (stateAtEntry σ sig).readMeasures :=
-  measures_state laws (entry_before_measures laws formed)
+  measures_state laws (raw_entry_state laws formed)
 
 theorem invariant_state (laws : StateLaws σ) {derives : State σ → Obligation → Bool} {base st : State σ}
     (h : QuietWF base st) (inv : LocalInvariant) (site : String) :
