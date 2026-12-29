@@ -1625,6 +1625,17 @@ $estimates" ] || fail "formal split with $known timings and seed $seed: $got"
     rm -f split output
     KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
     cmp control split || fail 'formal split moved an indivisible peak'
+
+    # With seven pairs, every feasible cap groups each pair on one
+    # machine. That cuts the peak from 400 to 300 s but leaves one idle.
+    sed '/^import H/d' proof/Whitefoot.lean > roots
+    mv roots proof/Whitefoot.lean
+    head -n 21 times > proof/whitefoot-times
+    rm -f control split output
+    GITHUB_OUTPUT=$PWD/control perl "$sources" split '' 8 300 > log
+    [ "$(sed -n '/^parts<</{n;p;}' control)" = "$parts" ] || fail 'seven pairs need an eight-part control'
+    KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
+    cmp control split || fail "formal split accepted an empty part: $(cat split)"
 )
 
 # The workflow's own step: a waiting work's check before its turn, which the

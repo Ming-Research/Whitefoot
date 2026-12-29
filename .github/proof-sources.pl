@@ -749,7 +749,6 @@ sub pack_shared {
             next CAP unless $best;
             $put->($best, $leaf);
         }
-        next if grep { !$_->{load} } @bins;
         return @bins if sum0(map { $_->{load} } @bins) <= $total;
     }
     return @$baseline;
