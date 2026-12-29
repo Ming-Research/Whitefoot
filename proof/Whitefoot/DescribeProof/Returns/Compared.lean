@@ -16,7 +16,7 @@ open StateProof
 variable {σ : StateSetting} {s t : Store} {params : List (RootEntry σ.toRelSetting)}
 
 private theorem frozen_same (st : State σ) (d : FormalReads)
-    (held : ∀ e ∈ params, StoresAlike.HeldAgree s t e.held)
+    (held : ∀ e ∈ params, FramesAlike.HeldAgree s t e.held)
     (constants : ∀ x ty k, σ.constant x = some (ty, k) →
       s.get? ⟨.constant x, []⟩ = t.get? ⟨.constant x, []⟩) :
     let memo := params.map fun e => (entryVerName e.name, some e.held)
@@ -47,7 +47,7 @@ private theorem frozen_same (st : State σ) (d : FormalReads)
   exact StoresAlike.evalInt_agree same term
 
 theorem comparison_same (sig : EntrySig σ)
-    (held : ∀ e ∈ params, StoresAlike.HeldAgree s t e.held)
+    (held : ∀ e ∈ params, FramesAlike.HeldAgree s t e.held)
     (constants : ∀ x ty k, σ.constant x = some (ty, k) →
       s.get? ⟨.constant x, []⟩ = t.get? ⟨.constant x, []⟩) :
     comparisonParts σ sig s params = comparisonParts σ sig t params := by
@@ -77,7 +77,7 @@ theorem comparison_at_call {entry : SourcePt} {R : Reader} {src : SourceProgram}
     (constants : ∀ x ty k, (R.setting src).constant x = some (ty, k) →
       a1.store.get? ⟨.constant x, []⟩ = store.get? ⟨.constant x, []⟩) :
     comparedApart (R.setting src) sig a1.store params = comparedApart (R.setting src) sig store params := by
-  have held : ∀ e ∈ params, StoresAlike.HeldAgree a1.store store e.held := by
+  have held : ∀ e ∈ params, FramesAlike.HeldAgree a1.store store e.held := by
     intro e he
     rcases (args.2.2 e he).2 with ⟨_, _, _, own, _⟩ | ⟨r, ty, ref, content, tp, refers, _⟩
     · rw [own]
