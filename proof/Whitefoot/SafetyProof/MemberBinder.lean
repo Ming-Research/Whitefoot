@@ -1,8 +1,24 @@
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Edges
+import Whitefoot.DescribeProof.RootTypes.Placed
+import Whitefoot.SourceSites
 
 namespace Kernel.MemberEntry
 open StateProof StateProof.HeaderBinder
+
+/-- The header and launch qualify the same binder by its body position. -/
+theorem countedRoot {f : SourceFn} {q : SPos} {pi : PosInfo} {h : HeaderInfo} {b : Counted}
+    (counts : DescribeProof.RootTypes.Counts f q h) (counter : h.counted = some b)
+    (position : posInfo f q = some pi) : b.root = loopBinder pi.stmt q := by
+  obtain ⟨s, x, found, _, binds, root, _⟩ := counts b counter
+  unfold posInfo at position
+  rw [found, Option.map_some] at position
+  cases position
+  change b.root = binderName ((bindsIn s.stmt 0).headD "") (q ++ [0])
+  rw [binds]
+  exact root
+
+#print axioms countedRoot
 
 /-- A later iteration starts with the old valuation and a new home.
 The caller has no back edge or coverage at that home. -/
@@ -22,8 +38,8 @@ theorem independentBinder {σ : StateSetting} (hl : StateLaws σ) {s T : State �
     (places : ∀ x, x ≠ b.root → child.place x = a.place x)
     (constants : ConstantsKept σ.toRelSetting a.store child.store)
     (reads : ReadsKept s (evalAll σ w s) a child (· == b.root))
-    {y : StrandId} (home : child.place b.root = some (.binding (y,0) b.name))
-    (get : child.store.root? (.binding (y,0) b.name) = some (.owned (.int 64 false (lower + k))))
+    {y : StrandId} (home : child.place b.root = some (.binding (y,0) b.root))
+    (get : child.store.root? (.binding (y,0) b.root) = some (.owned (.int 64 false (lower + k))))
     (typed : typedHeld σ (.owned (.int 64 false (lower + k))) ty = true)
     (inside : lower + k < upper) :
     CoversUnder σ T child
