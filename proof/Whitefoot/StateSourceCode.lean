@@ -813,8 +813,10 @@ computed from, including entries and the targets of all listed points' edges
 (`SymCode.orderedOn` over the table's points); the transfer into each point
 is formed in the states before it (`Into.formedIn`: each act in the state
 the acts before it leave, each join's inputs, each header with its
-next-header inputs, each call); and each point's state is well formed.
-`lookup` gives each point's state, as `statesOf` computes it. -/
+next-header inputs, each call); each point's state is well formed; and the
+acts before each start, which no edge into a point has, use no reference they
+could have ended and are acts an edge has (`State.temporariesKept`), as
+`unformedCalls` asks. `lookup` gives each point's state, as `statesOf` computes it. -/
 def SrcCode.premiseProblems {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool)
     (lookup : SPt → Option (State σ)) : List String × Nat :=
   let here := fun (q : SPt) => s!"{q.fn} at {q.pos}, phase {q.phase}{if q.tag.isEmpty then "" else ", " ++ q.tag}"
@@ -826,6 +828,9 @@ def SrcCode.premiseProblems {σ : StateSetting} (c : SrcCode σ) (derives : Stat
       | some st => if st.WellFormed then [] else [s!"{here q}: its state is not well formed"]
       | none => []
     formed ++ wf
-  (order ++ each, c.order.length)
+  let started := c.starts.filterMap fun (p, before, _) =>
+    if (lookup p).all (·.temporariesKept [] before) then none
+    else some s!"{here p}: the acts before the call it starts are not those an edge may have"
+  (order ++ each ++ started, c.order.length)
 
 end Kernel

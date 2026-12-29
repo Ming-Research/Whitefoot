@@ -287,16 +287,18 @@ theorem Base.opened (B : Base E v entry now hist) {c : Cond} (hv : v.holds c = t
     obtain ⟨h0, hh⟩ := Option.isSome_iff_exists.1 (B.valued_content hv hn (sv := .row r args) rfl hval)
     have h4 := Growing.val_content B.wf hn (sv := .row r args) rfl hh
     obtain ⟨w, h5, rfl⟩ := rel_map_some
-      (show ((args.mapM (contentValue (evalAll σ v E.st))).bind (σ.apply r)).map Held.owned = some h0 from h4)
-    obtain ⟨ws, h7, h8⟩ := rel_bind_some h5
-    have hargs : args.all E.st.isVal = true := by
+      (show ((args.mapM (operandValue σ (evalAll σ v E.st) E.st.tyOf)).bind (σ.apply r)).map Held.owned = some h0
+        from h4)
+    obtain ⟨ws, h6, h8⟩ := rel_bind_some h5
+    obtain ⟨h7, hall⟩ := operandValues_some args ws h6
+    have hargs : args.all E.st.isVal = true ∧ E.st.operandTypes r args = true := by
       have hw' := B.wf
       simp only [State.WellFormed, Bool.and_eq_true] at hw'
       have hk := hw'.2.1.1.1
       unfold State.nodeKinds at hk
       have h := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hk).2 _ hn
-      exact (Bool.and_eq_true_iff.1 h).1
-    have hvals : ∀ a ∈ args, E.st.isVal a = true := List.all_eq_true.1 hargs
+      exact Bool.and_eq_true_iff.1 h
+    have hvals : ∀ a ∈ args, E.st.isVal a = true := List.all_eq_true.1 hargs.1
     have hb : ∃ b, w = Owned.bool b := by
       rw [Bool.or_eq_true, Bool.or_eq_true] at hm
       rcases hm with (h1 | h1) | h1
@@ -317,6 +319,7 @@ theorem Base.opened (B : Base E v entry now hist) {c : Cond} (hv : v.holds c = t
         subst hws
         obtain ⟨t, _, ht⟩ := B.laws.row_cmp r op wx wy w _ _
           (frameOf σ E.st (evalAll σ v E.st) entry now hist) hop h8
+          (comparedValues_typed B.laws hargs.2 hop (hall (x, wx) (by simp)) (hall (y, wy) (by simp)))
           (termOf_value B.wf v entry now hist (hvals x (by simp)) g2)
           (termOf_value B.wf v entry now hist (hvals y (by simp)) g4)
         exact ⟨t, ht⟩
@@ -325,6 +328,7 @@ theorem Base.opened (B : Base E v entry now hist) {c : Cond} (hv : v.holds c = t
         exact ⟨t, ht⟩
       · obtain ⟨t, _, ht⟩ := B.laws.row_query r ws w _ _ h1 h8
           (evalVals_operands B.wf v entry now hist args ws hvals h7)
+          (terms_typed B.wf v entry now hist args ws hvals hall)
         exact ⟨t, ht⟩
     obtain ⟨b, rfl⟩ := hb
     have hnode : E.st.node? name = some ⟨name, .val (.row r args), ty⟩ := node?_of_mem B.names hn
