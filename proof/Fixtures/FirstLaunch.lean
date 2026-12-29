@@ -42,6 +42,22 @@ theorem noWaitingHost {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q
     waits = false :=
   edge.noWait checks tells formed members lookup frames path
 
+theorem noInput {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
+    {m u b : Machine SourcePt} {s : StrandId} {ty : SourceTyping}
+    (edge : Edge code env J views m u b s y k)
+    (checks : WaitPoints.Checks code.code ty) (tells : ViewsTellWaits code.code views)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {dest next t events}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store
+      (.finish (.input dest next)) t events) : False :=
+  edge.noInput checks tells lookup frames path
+
+theorem hostBindings {σ : StateSetting} {ty : σ.Ty} {targets : List (Place × σ.Ty)}
+    {t : Store} (live : (y, 0) ∈ t.acts) (result : String)
+    (slots : ∀ pair ∈ targets, ∃ name, child.reached pair.1 = Place.binding (y, 0) name) :
+    HostSlots σ child (Place.binding (y, 0) result) ty targets t :=
+  HostSlots.bindings live result slots
+
 theorem firstControl {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
     {m u b : Machine SourcePt} {s : StrandId}
     (edge : Edge code env J views m u b s y k)
