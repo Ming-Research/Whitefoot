@@ -104,6 +104,7 @@ def Elsewhere (act : ActId) (e : Event) : Prop := ∀ q ts b, e.kind = .refBind 
 theorem elsewhere_of_unbinding {act : ActId} {e : Event} (h : OtherSteps.Unbinding e) : Elsewhere act e :=
   fun q ts b kind => (h q ts b kind).elim
 
+omit [DecidableEq Ty] in
 /-- A step a strand owes puts no reference into a root. -/
 theorem owed_unbinding (record : m.record = true) (found : m.strand? s = some st) (due : st.pending ≠ [])
     (step : stepBy R.code R.env m s = some m') :
