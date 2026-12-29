@@ -167,7 +167,7 @@ theorem host_quiet {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   · obtain ⟨_, _, run⟩ := ok
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
     have reached := (h.runsAt free reach).owned.1
-    refine (row_unbound (R := w.realized src env start received) (u := store) reached s
+    refine (row_unbound (R := (w.realized src env start received).run) (u := store) reached s
       (calls_bind_none calls row.row) act).trans ((immediate_silent ?_ run).quiet act)
     obtain ⟨_, _, _, targets, _, passed, fit, _⟩ := given
     rw [← passed.2.2.2.2]
@@ -269,7 +269,7 @@ theorem host_machine_heads {R : Reader} {src : SourceProgram} {env : Env} {start
     have wrote := immediate_writes ((Machine.afterRow_record _ _ _ _).trans inv.record) run
     obtain ⟨es, trace, _⟩ := wrote.logs
     have calls : (Control.host fn args false dest writes next).Calls := trivial
-    have first := row_unbound (R := w.realized src env start received) (u := store) reached s
+    have first := row_unbound (R := (w.realized src env start received).run) (u := store) reached s
       (calls_bind_none calls row.row) act
     have mid := valid_prefix ⟨es, trace.symm⟩ ((quiet x).trans (first x).symm) valid
     intro z d above hz
