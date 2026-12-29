@@ -325,6 +325,26 @@ private def appendSelection (forget : Bool) : Option RowRegion := do
 #guard (placing 1).linked.any fun l => (definitionRuns l ((placing 1).run l) 1).any fun ((m, _, f), _) =>
   (storeGives (placing 1).setting "place_back" m.store (enteredWith (placing 1) l m f "place_back#1")).isSome
 
+/-- Keep the exact entry, exit and return of one linked execution.
+Change only the evaluator, either failing it or dropping its output. -/
+private def appendEvidence : Option (List Bool) := do
+  let p := placing 1
+  let name := "place_back#1"
+  let l ← p.linked
+  let d ← p.declared l.src name
+  let [((m, _, f), (_, store, rs))] := definitionRuns l (p.run l) 1 | none
+  let params := enteredWith p l m f name
+  guard (p.setting.rowOp name == some "place_back" && (windowPlaces params).length == 1)
+  let check := fun (eval : String → List (p.setting.Ty × Owned) → Option (List Owned × Owned)) =>
+    let σ := { p.setting with rowStored := eval }
+    rowExecuted σ name params
+      { name := d.contract.result, root := .binding f.act d.contract.result,
+        held := .owned (packResults rs), ty := d.resultTy } m.store store
+  return [check p.setting.rowStored, check (fun _ _ => none),
+    check (fun op os => (p.setting.rowStored op os).map fun out => ([], out.2))]
+
+#guard appendEvidence == some [true, false, false]
+
 /-! ## Actual entries and returns (#2176) -/
 
 private def placingVariable : Prog :=
