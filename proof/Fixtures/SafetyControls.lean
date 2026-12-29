@@ -590,6 +590,22 @@ def lendingSetting : StateSetting :=
     rowPaths := fun _ _ => []
     rowWrites := fun fn => if fn == "main" then [("r", { path := [] })] else [] }
 
+/-- A free name in an abstract invariant can be captured when the state
+binder is renamed or when the result is bound. The stored constant stays
+four throughout. A resolved constant name avoids both bindings. -/
+private def closeConstant (x binder : String) (v : Owned) : Option Int :=
+  let σ := { firstCaseRelSetting.withOwnership with
+    constant := fun y => if y == x then some (.owned (.int 8 false), some 4) else none }
+  let store : Store := { roots := [(.constant x, .owned (.int 8 false 4))] }
+  evalInt σ { entry := store, now := store, history := #[],
+    roots := [⟨binder, .binding ([], 0) binder, .owned v, .owned (.int 8 false)⟩] } (.name x)
+
+#guard closeConstant "closed state" "m" (.int 8 false 6) == some 4
+#guard closeConstant "closed state" "closed state" (.int 8 false 6) == some 6
+#guard closeConstant "result" "closed state" (.int 8 false 6) == some 4
+#guard closeConstant "result" "result" (.agg false 0 .nil) == none
+#guard closeConstant "@result" "result" (.agg false 0 .nil) == some 4
+
 /-- What its entry's condition reads of the source. -/
 def lendingStates (src : Source) : SourceStateParams lendingSetting where
   entry f := some { fn := f.name, params := firstCaseParamTys src f.name,

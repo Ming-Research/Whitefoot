@@ -1,4 +1,8 @@
+import Whitefoot.DescribeProof.EntryArguments
+import Whitefoot.DescribeProof.PassedRows
 import Whitefoot.DescribeProof.GuardedStates
+import Whitefoot.StateProof.NamedClauses
+import Whitefoot.StateProof.CarriedOwed
 import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.StateProof.ValueFrames
@@ -59,10 +63,131 @@ theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (obj
   have met := ((meets back.free).2 v held).2
   refine ⟨o, v, ?_, StateProof.invariantsMet_store ?_ met, ?_⟩
   · simpa [closedState?, variants, tagged, index, field] using payload
-  · intro x _ _ _
-    exact ((ConstantsKept.reaches_keeps_constants reach).1 x).trans
-      ((ConstantsKept.reaches_keeps_constants (newest_reached so'.execution)).1 x).symm
+  · exact Others.constants_kept reach (newest_reached so'.execution)
   · rw [endEq, Machine.afterRow_store]
     exact fun x _ _ _ => (ConstantsKept.execRow_consts _ _ row x).symm
 
+open RelSubst
+
+variable {σ : RelSetting}
+
+private theorem subst_over {F G : RelFrame σ} (same : Same F G) {m : List (String × Term)}
+    {Ok : String → Prop} {c : Stated} (over : StatedOver Ok c)
+    (names : ∀ y, Ok y → NRT F G y (img m y)) (holds : Holds σ F c) : Holds σ G (c.substMany m) := by
+  refine holds_subst_on (TOk := NoEntry) same m names c ?_ holds
+  cases c with
+  | rel r => exact over.2
+  | range cl => exact ⟨over.1, fun r hr => (over.2 r hr).2⟩
+
+private theorem other {x y : String} (t : Term) (ne : y ≠ x) : img [(x, t)] y = .name y :=
+  img_none (by simp [List.lookup, ne])
+
+private theorem single (e : RootEntry σ) (a b : Store) (trace : σ.History) :
+    (RelFrame.lookup (σ := σ) { entry := a, now := b, history := trace, roots := [e] } e.name) = some e := by
+  simp [RelFrame.lookup]
+
+/-- Rename the invariant's binder, then read it through the routed field.
+Only the binder changes its meaning at either substitution. -/
+theorem routed {x result : String} {c : Stated} {r root : Root} {v w : Owned} {ty state : σ.Ty}
+    {a b : Store} {trace : σ.History}
+    (names : StatedOver (fun y => y = x ∨ y ≠ "closed state" ∧ y ≠ result) c)
+    (part : stepPayload σ "Some" "value" (.held root (.owned w), ty, false) = some (.value v, state, false))
+    (holds : Holds σ { entry := a, now := b, history := trace,
+      roots := [⟨x, r, .owned v, state⟩] } c) :
+    Holds σ { entry := a, now := b, history := trace, roots := [⟨result, root, .owned w, ty⟩] }
+      ((c.substMany [(x, .name "closed state")]).substMany
+        [("closed state", .payload (.name result) "Some" "value")]) := by
+  let mid : RelFrame σ := { entry := a, now := b, history := trace, roots := [⟨"closed state", r, .owned v, state⟩] }
+  have rename : img [(x, Term.name "closed state")] x = .name "closed state" := img_some (by simp [List.lookup])
+  have renamed : Holds σ mid (c.substMany [(x, .name "closed state")]) := by
+    refine subst_over ⟨rfl, rfl, rfl⟩ names ?_ holds
+    intro y hy
+    by_cases eq : y = x
+    · rw [eq, rename]
+      exact NamedClauses.nrt_root (r := r) (h := .owned v) (ty := state) rfl rfl
+        (single ⟨x, r, .owned v, state⟩ a b trace) (single ⟨"closed state", r, .owned v, state⟩ a b trace)
+    · rw [other _ eq]
+      refine nrt_same ⟨rfl, rfl, rfl⟩ rfl ?_
+      simp [mid, RelFrame.lookup, Ne.symm eq, Ne.symm (hy.resolve_left eq).1]
+  have over : StatedOver (fun y => y = "closed state" ∨ y ≠ result) (c.substMany [(x, .name "closed state")]) := by
+    refine CarriedOwed.statedOver_subst (fun y hy => ?_) c names
+    by_cases eq : y = x
+    · rw [eq, rename]
+      exact ⟨trivial, fun z hz => Or.inl (List.mem_singleton.1 hz)⟩
+    · rw [other _ eq]
+      refine ⟨trivial, fun z hz => Or.inr ?_⟩
+      rw [List.mem_singleton.1 hz]
+      exact (hy.resolve_left eq).2
+  refine subst_over ⟨rfl, rfl, rfl⟩ over ?_ renamed
+  intro y hy
+  by_cases eq : y = "closed state"
+  · have replace : img [("closed state", Term.payload (.name result) "Some" "value")] "closed state" =
+        .payload (.name result) "Some" "value" := img_some (by simp [List.lookup])
+    rw [eq, replace]
+    exact nrt_payload (r := r) (w := v) (ty := state) (c := .value v)
+      rfl (single ⟨"closed state", r, .owned v, state⟩ a b trace)
+      rfl (single ⟨result, root, .owned w, ty⟩ a b trace) part rfl
+  · rw [other _ eq]
+    refine nrt_same ⟨rfl, rfl, rfl⟩ rfl ?_
+    simp [mid, RelFrame.lookup, Ne.symm eq, Ne.symm (hy.resolve_left eq)]
+
+theorem some_tag {f : RelFrame σ} {x : String} {r : Root} {w : Owned} {ty : σ.Ty}
+    (unbound : f.bound = []) (found : f.lookup x = some ⟨x, r, .owned w, ty⟩)
+    (selected : evalRel σ f (.isV (.name x) false "Some") = some true) :
+    ∃ vs tag, σ.variants ty = some vs ∧ w.tag? = some tag ∧ indexIn "Some" vs = some tag := by
+  rw [evalRel_isV _ _ _ _ rfl, readAt_root (by rw [unbound]; rfl) found] at selected
+  change isVOf σ false "Some" (.held r (.owned w), ty, false) = some true at selected
+  simp only [isVOf, Cursor.value?] at selected
+  cases hv : σ.variants ty with
+  | none => simp [hv] at selected
+  | some vs =>
+    cases hi : indexIn "Some" vs with
+    | none => simp [hv, hi] at selected
+    | some t =>
+      cases ht : w.tag? with
+      | none => simp [hv, hi, ht] at selected
+      | some tag =>
+        have eq : tag = t := by simpa [hv, hi, ht] using selected
+        exact ⟨vs, tag, rfl, rfl, eq ▸ hi⟩
+
 end Kernel.DescribeProof.ClosedStates
+
+namespace Kernel
+
+open DescribeProof DescribeProof.ClosedStates in
+/-- A close owes the state invariant exactly on the Some route [STATE-2]. -/
+theorem closedStatesHold : ClosedStatesHold := by
+  intro objects _ covered formed typed others rows ways references _ R w permits src env start received h free m prior so
+    s under n later k rs atEnd returns fn sig ty written marked close decl e mem
+  obtain ⟨caller, offset, t, target, name, closes⟩ := close
+  subst fn
+  obtain ⟨_, _, _, _, declared, _, agrees⟩ := h.declarations caller offset t target
+  cases decl.symm.trans declared
+  unfold Prelude.closedInvariants at mem
+  cases field : (R.setting src).payloadField ty "Some" "value" with
+  | none => simp [field] at mem
+  | some pair =>
+    obtain ⟨i, state⟩ := pair
+    simp only [field] at mem
+    obtain ⟨c, carry, rfl⟩ := List.mem_map.1 mem
+    intro selected
+    let root := Root.binding k.act sig.contract.result
+    let result : RootEntry (R.setting src).toRelSetting := ⟨sig.contract.result, root, .owned (packResults rs), ty⟩
+    obtain ⟨vs, tag, variants, tagged, index⟩ := some_tag (r := root) (w := packResults rs) (ty := ty)
+      (f := returnFrame (R.setting src) [] result n.store atEnd.store (R.history src atEnd.trace))
+      (x := sig.contract.result) rfl (single result _ _ _) selected
+    obtain ⟨o, v, payload, inv, constants⟩ := handback rowsPassArguments entryArgumentsApart objects
+      covered formed typed others rows ways references h free so returns marked
+      ⟨caller, offset, t, target, rfl, closes⟩ decl variants tagged index field
+    refine routed (σ := (R.setting src).toRelSetting) (r := .state o) (root := root)
+      (v := v) (w := packResults rs) (ty := ty) (state := state) (a := n.store) (b := atEnd.store)
+      (trace := R.history src atEnd.trace) (agrees.closeNames closes i state field c carry) ?_ ?_
+    · simp [stepPayload, Cursor.value?, Cursor.part, variants, index, tagged, field, payload]
+    · refine (StateProof.ValueFrames.holds_values
+        (f := { entry := n.store, now := n.store, history := R.history src atEnd.trace,
+          roots := [⟨((R.setting src).carriedClause c).1, .state o, .owned v, state⟩] })
+        ⟨rfl, rfl, fun _ _ _ _ => rfl, constants⟩ ?_ _).mp (inv c carry)
+      intro en member
+      exact ⟨v, by rw [List.mem_singleton.mp member]⟩
+
+end Kernel

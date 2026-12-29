@@ -1,3 +1,4 @@
+import Whitefoot.RelSubstitution
 import Whitefoot.DescribeStatements.Began
 import Whitefoot.SafetyPremises
 import Whitefoot.Prelude.Boundary
@@ -84,6 +85,12 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   supplied : d.ctx.supplied = true
   contract : d.contract =
     sig.contract.promising (if t.closes then Prelude.closedInvariants (R.setting src) ty else [])
+  /-- Neither substitution in a close captures a free name of the
+  invariant. This concerns resolved names, including those of constants. -/
+  closeNames : t.closes = true → ∀ i state, (R.setting src).payloadField ty "Some" "value" = some (i, state) →
+    ∀ c ∈ (R.setting src).carries state,
+      let clause := (R.setting src).carriedClause c
+      RelSubst.StatedOver (fun y => y = clause.1 ∨ y ≠ "closed state" ∧ y ≠ sig.contract.result) clause.2
   entered : ∀ e, t.kind = .supplied e →
     (R.layout src).entry t.name = some e ∧ (R.layout src).supplied e = some t.name ∧
       (R.source src).fn? e.fn = none
