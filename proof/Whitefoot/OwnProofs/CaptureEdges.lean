@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.CaptureArrival
 import Whitefoot.OwnProofs.CapturePrefix
+import Whitefoot.OwnProofs.HostSites
 
 /-! # Captures at the destination of a selected edge -/
 
@@ -167,9 +168,8 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
       CapturesCarried d.R.tc rb dest old next d.store d.f.act ∧
       HeaderLayouts d.R.tc rb dest next d.store rt d.f.act ∧
       (∀ n v, (n, v) ∈ reads → next (.at n) = v) ∧
-      (rangesWellFormed d.store = true →
-        RowBinding.Choices (Arrived d j G entry next) d.R.tc next d.store rt d.f.act
-          (TargetIdentities.renew j d.store d.f.act G) dest) := by
+      RowBinding.Choices (Arrived d j G entry next) d.R.tc next d.store rt d.f.act
+        (TargetIdentities.renew j d.store d.f.act G) dest := by
   classical
   have selected := row_selections d choices
   let chosen := fun (h : Holder Ty) =>
@@ -192,7 +192,7 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
     exact ⟨w, hit, tr.witness.1⟩
   obtain ⟨carried, layouts⟩ := frame.carried (Realized.ins_of_stateAt d.body landed)
   refine ⟨next, frame, carried, layouts, fun _ _ mem => CaptureFresh.formed compatible picked _ mem, ?_⟩
-  intro wf
+  have wf := SharesKept.ranges_after d
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have state := Realized.ins_of_stateAt d.body landed
   obtain ⟨idx, onEntry⟩ := TargetIdentities.analysis_input state
@@ -244,6 +244,57 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
       ⟨⟨stored, sel.places, member, holds, qualified, typed⟩,
         TargetIdentities.reads_renewed stored sel.places wf (onEntry x mem u member) away⟩,
       h, hm, name, w, tr, root, fun yes => (rebound yes).elim, fun _ => ⟨steps, sameVals u member⟩⟩
+
+section Continuation
+
+variable {C P : Type} [Code C P]
+
+private theorem continuation_edge {nodeOf : NodeMap P Ty} {fn : Nat} {node : Node Ty}
+    {ctl : Control P} {n : P} (edge : Strands.ControlEdge nodeOf fn node ctl)
+    (goes : n ∈ ctl.continuations) : Strands.EdgeTo nodeOf fn node n := by
+  cases ctl <;> simp only [Control.continuations, List.mem_singleton, List.not_mem_nil] at goes
+  all_goals first | contradiction | subst n
+  all_goals first | exact edge.2 | exact edge.2.2 | exact edge.1 | exact False.elim edge
+
+/-- The running row determines its own continuation, including the
+resume point of an ordinary or host call. This is the store after the
+row, before any effects of the control itself. -/
+theorem continuation_values {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
+    {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} {n : P}
+    (reach : R.Reached m) (prior : R.AgreedRun m) (run : R.Running m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
+    (goes : n ∈ ctl.continuations) :
+    ∃ fn j b node a out, ∃ site : SharesKept.At R m st f store evs ctl fn j b node a out,
+      let d := SharesKept.contextOf reach prior run stack res site
+      ∃ k dest, R.nodeOf n = some (fn, k) ∧ R.stateAt fn k = some dest ∧
+        ∀ (G : TargetMap) (entry : Holder Ty → Loc Ty → Prop) (reads : List (Nat × Nat)),
+          CaptureFresh.sourceShape b = true →
+          (∀ i v, (i, v) ∈ reads → CaptureFresh.freshAt b k i = true) →
+          (∀ i v w, (i, v) ∈ reads → (i, w) ∈ reads → v = w) →
+          RowBinding.Choices entry R.tc (R.val m f) m.store (R.rootTy st.frames m.store) f.act G a →
+          let rt := R.rootTy ({ f with point := n } :: callers) store
+          ∃ next, FrameValues R.tc (R.pr fn) b k dest store rt f.act (R.val m f) next ∧
+            CapturesCarried R.tc (reboundAt b k) dest (R.val m f) next store f.act ∧
+            HeaderLayouts R.tc (reboundAt b k) dest next store rt f.act ∧
+            (∀ i v, (i, v) ∈ reads → next (.at i) = v) ∧
+            RowBinding.Choices (Arrived d k G entry next) R.tc next store rt f.act
+              (TargetIdentities.renew k store f.act G) dest := by
+  obtain ⟨fn, j, b, node, a, out, site⟩ := SharesKept.at_of reach run res
+  let d := SharesKept.contextOf reach prior run stack res site
+  obtain ⟨k, dest, point, edge, state, _⟩ :=
+    HostSites.onward d (continuation_edge (RowControl.control_edge d) goes)
+  refine ⟨fn, j, b, node, a, out, site, k, dest, point, state, ?_⟩
+  intro G entry reads shape fresh same choices rt
+  have types : rt = R.rootTy st.frames store := by
+    unfold rt
+    rw [stack]
+    exact congrFun (stackRootTy_point (prog := R.prog) (f := f) (callers := callers)
+      site.point point) store
+  rw [types]
+  exact selected_row_values d edge state shape fresh same choices
+
+end Continuation
 
 /-- Entry choices for the existing activation that runs or newly waits at
 the destination of this edge. The destination's row has no role here. -/
