@@ -37,7 +37,7 @@ private theorem word {i n} (h : w.wordAt i = some n) : wordIn w i = some n := by
     · contradiction
   · contradiction
 
-theorem chapterSlots (I : ChapterInput) : Slots I.chapterSetting I.cells MT.ownedTy? := by
+theorem chapterSlots [DecidableEq Ty] (I : ChapterInput) : Slots I.chapterSetting I.cells MT.ownedTy? := by
   intro rt st q a ty b z k hb ha base hs
   have e : ty = MT.owned b := by
     change MT.ownedTy? ty = some b at hb
@@ -81,7 +81,8 @@ theorem slotStep (law : Slots σ tc own) (hb : own ty = some b)
     rw [base.slots]
     rfl
   refine ⟨?_, ?_, ?_, ?_⟩
-  · simp only [selStep, desc, Option.bind_some, slotPlaces, hi, path, eq]
+  · rw [path, eq]
+    simp only [selStep, desc, Option.bind_some, slotPlaces, hi]
     rfl
   · simp [Sel.stepBound, Sel.len?, len, hi, bound]
   · simp [Sel.stepShaped, Sel.lenShaped, seg, desc, cap]
