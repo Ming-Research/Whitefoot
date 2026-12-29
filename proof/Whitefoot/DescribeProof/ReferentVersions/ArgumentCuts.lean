@@ -56,6 +56,26 @@ theorem table_operand {op : String} {t : TableTarget} (mem : t ∈ (tableCall st
     obtain ⟨_, root, rfl⟩ := Option.map_eq_some_iff.mp selected
     exact ⟨i, x, ref, ⟨atIndex, lookup, member⟩, root, rfl⟩
 
+/-- Selection supplies the actual reference value, even when the table
+operation's set of changed slots is empty. -/
+theorem table_hit {t : TableTarget} {ref : String}
+    (src : t.src = st.writeSource (st.locationsOf t.target) t.target.root (st.canon ref))
+    (hit : t.place v (evalAll σ v st) = some (p, q)) :
+    t.target.selected v (evalAll σ v st) = true ∧
+    (∃ keys, contentIn (evalAll σ v st) (st.canon (st.canon ref)) = some (.ref p keys)) ∧
+    pathOf st v t.target.root (st.canon ref) p = some q := by
+  unfold TableTarget.place at hit
+  rw [src] at hit
+  split at hit
+  · rename_i selected
+    split at hit
+    · rename_i base keys value
+      obtain ⟨_, path, pair⟩ := Option.map_eq_some_iff.mp hit
+      cases pair
+      exact ⟨selected, ⟨keys, value⟩, path⟩
+    · cases hit
+  · cases hit
+
 /-- A successful lookup fixes the path in the original capture even when
 the target was reached by slicing a previously selected range. -/
 theorem table_capture {op : String} {t : TableTarget}
@@ -69,16 +89,7 @@ theorem table_capture {op : String} {t : TableTarget}
   rw [src] at formal
   have eq := Option.some.inj (held.symm.trans (saved d formal))
   subst c
-  refine ⟨cap.apart, ?_⟩
-  unfold TableTarget.place at hit
-  rw [src] at hit
-  split at hit
-  · split at hit
-    · obtain ⟨_, path, pair⟩ := Option.map_eq_some_iff.mp hit
-      cases pair
-      exact cap.path (st.canon ref) _ _ path
-    · cases hit
-  · cases hit
+  exact ⟨cap.apart, cap.path (st.canon ref) _ _ (table_hit src hit).2.2⟩
 
 variable {T K : Type}
 

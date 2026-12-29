@@ -27,11 +27,11 @@ theorem windowRef_written {op : WinOp} {x : String} {i : Nat} (mem : (x, i) ∈ 
     unfold matchesWindow
     cases op <;> decide
   obtain ⟨⟨y, r⟩, member, hit⟩ := List.any_eq_true.mp (List.all_eq_true.mp checked (x, i) mem)
-  obtain ⟨name, shape⟩ := Bool.and_eq_true.mp hit
-  have eq : y = x := beq_iff_eq.mp name
+  obtain ⟨name, shape⟩ := Bool.and_eq_true_iff.mp hit
+  have eq : y = x := eq_of_beq name
   subst y
-  obtain ⟨both, kind⟩ := Bool.and_eq_true.mp shape
-  obtain ⟨path, suffix⟩ := Bool.and_eq_true.mp both
+  obtain ⟨both, kind⟩ := Bool.and_eq_true_iff.mp shape
+  obtain ⟨path, suffix⟩ := Bool.and_eq_true_iff.mp both
   refine ⟨r, member, List.isEmpty_iff.mp path, List.isEmpty_iff.mp suffix, ?_⟩
   change (match r.selection with | .whole | .window _ => true | _ => false) = true at kind
   cases sel : r.selection <;> simp [sel] at kind ⊢
