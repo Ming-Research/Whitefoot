@@ -82,7 +82,7 @@ theorem locate_observation
       | nil =>
         change RegionReads.Seen _ _ _ _ _ _ _ [.measure i] at seen
         cases seen with
-        | @measure t m _ tail word words =>
+        | @measure _ m _ tail word words =>
           rw [step_measure, List.mem_append, List.mem_singleton] at mem
           rcases mem with dep | eq
           · cases w with
@@ -90,7 +90,7 @@ theorem locate_observation
             | some a =>
               simp only [layoutWords, Bool.false_eq_true, ↓reduceIte, List.mem_map] at dep
               obtain ⟨q, member, rfl⟩ := dep
-              change q ∈ (σ.measurePath t a m).toList ++ σ.layoutSupport t a (.measure m) at member
+              change q ∈ (σ.measurePath ty a m).toList ++ σ.layoutSupport ty a (.measure m) at member
               rcases List.mem_append.mp member with atWord | extra
               · have eq := word a q (Option.mem_toList.mp atWord)
                 subst q
@@ -108,13 +108,13 @@ theorem locate_observation
                   · cases bad
                   · cases tag
                     exact same (List.cons.inj (word a _ backed)).1
-                exact .inr (.inr (.measure t m extra rfl slot other same rfl rfl))
+                exact .inr (.inr (.measure ty m extra rfl slot other same rfl rfl))
           · subst part
             cases w with
             | none => exact .inr (.inl ⟨by change base ++ [] <+: base ++ [i]; rw [List.append_nil]; exact ⟨_, rfl⟩, rfl, rfl⟩)
             | some a =>
               dsimp only [Option.bind_some]
-              cases found : σ.measurePath t a m with
+              cases found : σ.measurePath ty a m with
               | none => exact .inr (.inl ⟨by change base ++ [] <+: base ++ [i]; rw [List.append_nil]; exact ⟨_, rfl⟩, rfl, rfl⟩)
               | some q =>
                 have eq := word a q found
