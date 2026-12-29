@@ -316,6 +316,33 @@ theorem passed_twice (all all' : List BoundTarget) (x : BoundTarget) :
       rw [ite_eq_left at_]
     · rfl
 
+/-- Passing the same header at member entry does not shorten the saved
+numbers again, even if the summary describes just a prefix of the path. -/
+theorem leaves_twice (now : String → LastBound) :
+    w.leaves n (w.leaves n now) r = w.leaves n now r := by
+  simp only [leaves, passed_twice, List.take_take, Nat.min_self]
+
+/-- The second visit at this same input cannot replace the original
+snapshot with its summary. -/
+theorem arrives_twice (now : String → LastBound) (key : String) :
+    w.arrives n (w.leaves n now) key = none := by
+  unfold arrives
+  cases header : (w.reads.stepAt w.names n).header with
+  | none => rfl
+  | some pair =>
+    obtain ⟨loop, names⟩ := pair
+    dsimp only
+    cases found : names.find? (fun x => targetName loop x == key) with
+    | none => rfl
+    | some x =>
+      have mem := List.contains_iff_mem.mpr (List.mem_of_find?_eq_some found)
+      have crossed : ((now x).target.crossed loop x (w.at_ n x)).loop = some loop := by
+        unfold BoundTarget.crossed
+        split
+        · assumption
+        · rfl
+      simp only [Option.bind_some, leaves, FlowStep.passed, header, mem, ↓reduceIte, crossed]
+
 /-- What the ledger keeps after a row is what the table's step gives. -/
 theorem binds_target (n : FlowNode) (st : Store) (f : Frame SourcePt) (now : String → LastBound) (r : String) :
     (w.binds n st f now r).target =
@@ -1290,14 +1317,15 @@ private theorem outputs_empty {prm : RowParams} {src : Source} {f : SourceFn} {o
   intro r mem
   obtain ⟨p, hp, made⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp mem)
   have outside := List.any_eq_false.mp no p hp
-  change ((FnReads.of prm src f).formsAt p).any
-    (fun e => p == m.region || !(declaredInside m f).contains e.1) = false at outside
+  change ¬ ((FnReads.of prm src f).formsAt p).any
+    (fun (r, _) => p == m.region || !(declaredInside m f).contains r) = true at outside
   cases eq : (FnReads.of prm src f).formsAt p with
   | none => simp [eq] at made
   | some pair =>
     obtain ⟨x, t⟩ := pair
-    simp only [eq, Option.any_some] at outside
-    simp [eq, outside] at made
+    simp only [eq, Option.any_some, Bool.not_eq_true] at outside
+    simp only [eq, Option.bind_some, outside, Bool.false_eq_true, ↓reduceIte] at made
+    cases made
 
 theorem sitesNoOutputs (base : SourceCodeK) : (siteCodeOf base).NoOutputs := by
   intro s hs f fn m hm
@@ -1395,7 +1423,7 @@ private theorem row_cases {c : SiteCode} {f : Frame SourcePt} {fn : SourceFn}
     | none => left; simp [Ledger.row, site, role]
     | some who =>
       cases who with
-      | call _ | launch .. => left; simp [Ledger.row, site, role]
+      | call _ | launch _ _ _ => left; simp [Ledger.row, site, role]
       | member v =>
         by_cases last : (c.hasMember v && f.point.phase == memberReturnPhase) = true
         · obtain ⟨valid, phase⟩ := Bool.and_eq_true_iff.mp last
@@ -1566,6 +1594,7 @@ theorem referencesListed {c : Started SiteCode} (quiet : c.code.NoOutputs)
             rw [ite_eq_left rfl, Option.getD_some, RefFlow.binds_target]
             unfold RefFlow.nodeAt
             rw [reads]
+            rfl
           · unfold Ledger.step Ledger.stepIn
             rw [ite_eq_left runs, frame]
             dsimp only
@@ -1603,10 +1632,8 @@ theorem referencesFollowed (base : SourceCodeK) (texts : ReaderTexts base.params
 
 /-- At any node, the ledger and the list cross the same header before a
 statement binds a variable or a site passes references to its members. -/
-private theorem listedAtNode {prm : RowParams} {src : Source} {L : Ledger} {g : Frame SourcePt}
-    (listed : RefersAsListed prm src L g.act g.point) (calls : ∀ a, g.point.caller ≠ some (.call a))
-    (ends : ∀ v, g.point.caller = some (.member v) → g.point.phase ≠ memberReturnPhase) {w : RefFlow}
-    (flow : flowOf prm src g.point = some w) (r : String) :
+theorem Ledger.listedAfterHeader {L : Ledger} {g : Frame SourcePt} {w : RefFlow} {r : String}
+    (listed : w.closed = true → (L.now w.reads g.act r).target ∈ w.at_ (w.nodeAt g.point) r) :
     w.targetsAt (w.nodeAt g.point) r = [none] ∨
       ((L.leave w g).now w.reads g.act r).target.place ∈ w.targetsAt (w.nodeAt g.point) r := by
   unfold RefFlow.targetsAt
@@ -1614,7 +1641,7 @@ private theorem listedAtNode {prm : RowParams} {src : Source} {L : Ledger} {g : 
   split
   · rename_i reads
     right
-    have mem := listed calls ends w flow (Bool.and_eq_true_iff.mp reads).1 r
+    have mem := listed (Bool.and_eq_true_iff.mp reads).1
     have same : ((L.leave w g).now w.reads g.act r).target =
         (w.reads.stepAt w.names (w.nodeAt g.point)).passed r (w.at_ (w.nodeAt g.point) r)
           (L.now w.reads g.act r).target := by
@@ -1625,6 +1652,14 @@ private theorem listedAtNode {prm : RowParams} {src : Source} {L : Ledger} {g : 
     rw [same]
     exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨_, mem, rfl⟩)
   · exact .inl rfl
+
+private theorem listedAtNode {prm : RowParams} {src : Source} {L : Ledger} {g : Frame SourcePt}
+    (listed : RefersAsListed prm src L g.act g.point) (calls : ∀ a, g.point.caller ≠ some (.call a))
+    (ends : ∀ v, g.point.caller = some (.member v) → g.point.phase ≠ memberReturnPhase) {w : RefFlow}
+    (flow : flowOf prm src g.point = some w) (r : String) :
+    w.targetsAt (w.nodeAt g.point) r = [none] ∨
+      ((L.leave w g).now w.reads g.act r).target.place ∈ w.targetsAt (w.nodeAt g.point) r := by
+  exact Ledger.listedAfterHeader fun closed => listed calls ends w flow closed r
 
 /-- So where a statement of a running frame begins, once control has passed the
 header that leads to it, the place each variable refers to is one that the
@@ -1742,6 +1777,38 @@ theorem Followed.launchPrefix {c : Started SiteCode} {env : Env} {m : Machine So
   obtain ⟨u, _, past, running, _, _, site⟩ := h.beforeEnd launch live
   exact ⟨u, past, running, site⟩
 
+/-- Only the name in the launch request needs a table entry. In particular
+a different name copied into the same member may still have an old target. -/
+theorem Ledger.outerListed {c : SiteCode} {L : Ledger} {g : Frame SourcePt} {s : SourceSite}
+    (site : c.siteAt g.point = some s) (rooted : g.point.Rooted)
+    {x : String × List (Option ResolvedPlace)} (mem : x ∈ c.outerReferences s)
+    (input : ∀ w, flowOf c.base.params c.base.source g.point = some w → w.closed = true →
+      (L.now w.reads g.act x.1).target ∈ w.at_ (w.nodeAt g.point) x.1) :
+    ∃ w, flowOf c.base.params c.base.source g.point = some w ∧
+      (none ∈ x.2 ∨ ∃ q : ResolvedPlace, some q ∈ x.2 ∧ some q.toTargetPlace =
+        ((L.atLaunch c.base.params c.base.source g).now w.reads g.act x.1).target.place) := by
+  cases fn : c.base.source.fn? s.fn with
+  | none => simp [SiteCode.outerReferences, fn] at mem
+  | some f =>
+    cases solo : s.solo with
+    | nil => simp [SiteCode.outerReferences, fn, solo] at mem
+    | cons member rest =>
+      simp only [SiteCode.outerReferences, fn, solo] at mem
+      obtain ⟨r, _, rfl⟩ := List.mem_map.mp mem
+      let ctx := MemberCtx.of c.base.params c.base.source f s.outer member
+      obtain ⟨name, node, _, _⟩ := siteNode site rooted ctx.flow
+      have flow : flowOf c.base.params c.base.source g.point = some ctx.flow := by
+        unfold flowOf
+        rw [← name, show c.base.source.fn? s.fn = some f from fn]
+        rfl
+      refine ⟨ctx.flow, flow, ?_⟩
+      unfold Ledger.atLaunch
+      rw [flow]
+      apply outerPlaceListed ctx s.launchNode r
+      have listed := Ledger.listedAfterHeader (g := g) (L := L) (r := r) (w := ctx.flow) (input _ flow)
+      rw [node] at listed
+      exact listed
+
 /-- For every execution and every reference in the actual launch list,
 the ledger's last binding gives a listed place or the list contains an
 unresolved entry. This says nothing about the values held in storage. -/
@@ -1763,27 +1830,9 @@ theorem launchBoundIsListed (base : SourceCodeK) (texts : ReaderTexts base.param
     exact List.mem_cons_self
   have before := (referencesListed (c := ⟨siteCodeOf base, start, received⟩) (sitesNoOutputs base) (sitesKeepReferences base) texts past).2
     runs y hy g hg
-  cases fn : base.source.fn? s.fn with
-  | none => simp [SiteCode.outerReferences, siteCodeOf, fn] at mem
-  | some f =>
-    cases solo : s.solo with
-    | nil => simp [SiteCode.outerReferences, siteCodeOf, fn, solo] at mem
-    | cons member rest =>
-      simp only [SiteCode.outerReferences, siteCodeOf, fn, solo] at mem
-      obtain ⟨r, _, rfl⟩ := List.mem_map.mp mem
-      let ctx := MemberCtx.of base.params base.source f s.outer member
-      obtain ⟨name, node, calls, ends⟩ := siteNode site before.1 ctx.flow
-      have flow : flowOf base.params base.source g.point = some ctx.flow := by
-        unfold flowOf
-        rw [← name, show base.source.fn? s.fn = some f from fn]
-        rfl
-      refine ⟨ctx.flow, flow, ?_⟩
-      unfold Ledger.atLaunch
-      rw [flow]
-      apply outerPlaceListed ctx s.launchNode r
-      have listed := listedAtNode (g := g) before.2 calls ends flow r
-      rw [node] at listed
-      exact listed
+  refine Ledger.outerListed (g := g) site before.1 mem fun w flow closed => ?_
+  obtain ⟨_, _, calls, ends⟩ := siteNode site before.1 w
+  exact before.2 calls ends w flow closed x.1
 
 -- The axioms the theorems depend on, printed where they are built.
 #print axioms referencesFollowed
