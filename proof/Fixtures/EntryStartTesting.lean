@@ -468,6 +468,20 @@ def keepsFrozen : EntryStart := lendsFrozen [("k", .handle ([], 0))]
 #guard exitOf (ran readsAfterRelease keepsFrozen) == some 0
 #guard startCheck frozenCells (bodyOf readsAfterRelease) keepsFrozen (fun _ => "Shared") (fun _ => "u64")
 
+-- The caller keeps the same handle and object in every case. The
+-- declared referent type and the path within the object still matter.
+private def frozenSelection (t : T) (h : Held) : Bool :=
+  startSelects frozenCells keepsFrozen (fun _ => "Shared") (fun _ => "u64")
+    (bodyOf readsAfterRelease) "r" t h
+
+#guard frozenSelection "u64" (.ref frozenValue)
+#guard !frozenSelection "Shared" (.ref frozenValue)
+#guard !frozenSelection "u64" (.ref (frozenValue.below [0]))
+#guard !frozenSelection "u64" (.ref frozenValue [lent "k"])
+#guard !startCheck frozenCells
+  { bodyOf readsAfterRelease with params := [("r", "Shared", .ref), ("h", "Shared", .own)] }
+  keepsFrozen (fun _ => "Shared") (fun _ => "u64")
+
 -- The entry gets the one handle and a reference formed through it. A caller
 -- that consumes the handle invalidates the reference [REF-2], so none passes
 -- both. The entry stops at its read.

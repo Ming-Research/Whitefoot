@@ -35,7 +35,7 @@ home = {'own': low, 'others': set(order) - low - above, 'users': above}[os.envir
 # Keep the diagnostic focused on the model and the frozen-row contrast.
 # Unrelated executable fixtures run in the formal proof check.
 if os.environ['PART'] == 'users':
-    home = {m for m in home if m.startswith('Whitefoot.') or m == 'Fixtures.FrozenContents'}
+    home = {m for m in home if m.startswith('Whitefoot.') or m in {'Fixtures.FrozenContents', 'Fixtures.EntryStartTesting'}}
 need = home.union(*[closure[m] for m in home])
 order = [m for m in order if m in need]
 kept = {}

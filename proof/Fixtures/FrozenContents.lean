@@ -406,7 +406,7 @@ private def readStore (val : Option Held) : Store :=
     (.frozen other, .owned (u8 7))] } (.binding act "f") val
 
 private def readCode (ty x : String) (next : Row Pt) : OwnFixture.Lowered :=
-  { prog := [reader ty], patch := [((0, 0), fun a => .read (v a x) fun _ => next)] }
+  { prog := [reader ty], patch := [((0, 0), fun _ => .read (v act x) fun _ => next)] }
 
 private def checkRead (L : OwnFixture.Lowered) (s : Store) (ty : String) :=
   let m := { cutMachine L with store := s }
