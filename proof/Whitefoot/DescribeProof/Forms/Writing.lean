@@ -148,21 +148,21 @@ theorem read_owned :
 /-- A target found, to be written with a value an earlier act named: the row
 goes on from the arrival after the target's acts, where one act of the edge is
 left, the write. -/
-theorem does_target (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+theorem does_target {origin : Option (ArrivalAt (R.setting src))} (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {tag v : String} {ws done : List (Act (R.setting src))}
-    (gives : targetActs rd fuel tag v p = some ws) (along : Along R src m prior s f st0 inputs done a held)
+    (gives : targetActs rd fuel tag v p = some ws) (along : AlongFrom R src m prior s f st0 inputs origin done a held)
     (edge : OnEdge R src f st0 (done ++ ws)) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
         ValueTyped (st0.applyAll done) w v)
     {Post : Store → List RowEvent → Control SourcePt → Prop} {k : KeyedPlace → Row SourcePt}
     (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc done a)
-    (rest : ∀ q act before b out acc, Along R src m prior s f st0 inputs before b out →
+    (rest : ∀ q act before b out acc, AlongFrom R src m prior s f st0 inputs origin before b out →
       Stood R src m s f st0 strand (k q) acc before b → before ++ [act] = done ++ ws →
       (b.store.placeExists q.place = true → ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll before) b w →
         WrittenAt (st0.applyAll before) w b q.place (some h) act ∧ WriteStands (st0.applyAll before) w b act) →
-      Does strand.reach Post (R.SiteReached src) (k q) b.store acc) :
-    Does strand.reach Post (R.SiteReached src)
+      Does strand.reach Post (RowSite R src origin) (k q) b.store acc) :
+    Does strand.reach Post (RowSite R src origin)
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) a.store acc := by
   cases found : placeActs rd tag fuel p with
   | none => simp [targetActs, found] at gives
@@ -279,9 +279,9 @@ theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand
 
 /-- An assignment's write over a value: the row reads the value, keeps it in
 the temporary and writes. The edge has only the write. -/
-theorem does_displaced (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
+theorem does_displaced {origin : Option (ArrivalAt (R.setting src))} (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
     {done : List (Act (R.setting src))} {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
-    {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
+    {Post : Store → List RowEvent → Control SourcePt → Prop} (along : AlongFrom R src m prior s f st0 inputs origin done a held)
     (edge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))
     (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
       WrittenAt (st0.applyAll done) v a p (some h) act ∧ WriteStands (st0.applyAll done) v a act)
@@ -289,19 +289,19 @@ theorem does_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
     (unnamed' : ∀ r ∈ (st0.applyAll (done ++ [act])).roots, r.1 ≠ displacedName)
     (stood : Stood R src m s f st0 strand
       (.read p fun o => .write (Place.binding f.readAct displacedName) o (.write p h next)) acc done a)
-    (rest : ∀ b out t acc, Along R src m prior s f st0 inputs (done ++ [act]) b out →
+    (rest : ∀ b out t acc, AlongFrom R src m prior s f st0 inputs origin (done ++ [act]) b out →
       (∀ walk, RowLeaves m s f.readAct acc t (st0.applyAll (done ++ [act])) b [] [displacedName]
         (owedConsumes strand.reach [] [(Place.binding f.readAct displacedName, walk)])) →
-      Does strand.reach Post (R.SiteReached src) next t acc) :
-    Does strand.reach Post (R.SiteReached src)
+      Does strand.reach Post (RowSite R src origin) next t acc) :
+    Does strand.reach Post (RowSite R src origin)
       (.read p fun o => .write (Place.binding f.readAct displacedName) o (.write p h next)) a.store acc := by
   have same : ∀ q : Place, q.redirectBy strand.reach.redirect = q := fun q => by rw [row.plain]; rfl
   have unread : ∀ why, "a read of a place that does not exist, holds no value or does not admit it" = why →
-      stuckOwner why = some .operations → R.SiteReached src := by
+      stuckOwner why = some .operations → RowSite R src origin := by
     intro why eq owner
     rw [← eq, read_owned] at owner
     cases owner
-  have unwritten : ∀ why, whyWriteUndefined = why → stuckOwner why = some .operations → R.SiteReached src := by
+  have unwritten : ∀ why, whyWriteUndefined = why → stuckOwner why = some .operations → RowSite R src origin := by
     intro why eq owner
     rw [← eq, ownership_owns.2.2.2] at owner
     cases owner
@@ -604,10 +604,10 @@ theorem valid_branch {acts : List (Act (R.setting src))} {v site : String} {trut
   exact valid r mem
 
 /-- A branch gives no root a place. -/
-theorem branch_along {acts : List (Act (R.setting src))} {v site : String} {truth : Bool}
-    {b : ArrivalAt (R.setting src)} {out : SValuation → Prop} (along : Along R src m prior s f st0 inputs acts a held)
+theorem branch_along {origin : Option (ArrivalAt (R.setting src))} {acts : List (Act (R.setting src))} {v site : String} {truth : Bool}
+    {b : ArrivalAt (R.setting src)} {out : SValuation → Prop} (along : AlongFrom R src m prior s f st0 inputs origin acts a held)
     (taken : ActsTaken (R.setting src) (st0.applyAll acts) [.branch v truth site] a b held out) :
-    Along R src m prior s f st0 inputs (acts ++ [.branch v truth site]) b out :=
+    AlongFrom R src m prior s f st0 inputs origin (acts ++ [.branch v truth site]) b out :=
   along.step taken (places_stay taken (rootless_one rfl))
 
 /-- The two edges of a conditional, on the value `v` of its condition. -/
