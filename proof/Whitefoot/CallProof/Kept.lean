@@ -436,7 +436,7 @@ theorem Given.named_context (G : Given prog c r J R env e ms p) {t : Nat} (le : 
   have ha : g.act ∈ framed st := head_framed frames
   have own := (StrandTrace.growth reach (G.run.reaches le (Nat.le_refl _))).owner (frame_owner reach look ha)
   refine (owner_context own context).trans ?_
-  obtain ⟨v, hv, roots⟩ := reaches_root (G.paths.rooted fn i a) reaches
+  obtain ⟨v, hv, roots⟩ := reaches_root (by rw [root]; rfl) (G.paths.rooted fn i a) reaches
   rw [rootSel_recall] at hv
   cases start : a.root with
   | binding z =>
@@ -620,12 +620,12 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
   obtain ⟨fn₁, k₁, gf₁, gb₁, at₁, _, node₁⟩ := launch.node G.laid G.paths G.run
   refine H.members_apart (w := w) G.rows G.runs launch launch' ne
     (G.launched _ _ _ _ _ _ lt₁ launch.site launch.choice launch.begins.begins.step)
-    (G.formed_at usedv (Nat.le_of_lt lt₁) launch.begins.begins.running) usedv usedv' ?_ ?_
+    (G.formed_at usedv (Nat.le_of_lt lt₁) launch.begins.begins.running) usedv usedv' P'.inside.ordinary ?_ ?_
   · -- What the step takes is of a binding of the first member, or a write under it names it.
     have wrote : ∀ {q : Nat} {st₀ : Strand P} {g : Frame P}, q ≤ n → RunningFrame c env (ms q) y st₀ g →
         BegunFrom c env ms n (v, 0) g.act → InUse c env ms n g.act → r.WriteNames prog (ms q) g (ms n).store w →
         MemberTouches true prog r c env ms n v w := fun le run from_ used names =>
-      H.wrote G.shut G.runs.passes G.runs.calls P'.const launch.begins from_ used le run names
+      H.wrote G.shut G.runs.passes G.runs.calls P'.inside.ordinary P'.const launch.begins from_ used le run names
     rcases how with ⟨i, root⟩ | ⟨q, st₀, g', le, run, same, _, names⟩ |
         ⟨i, st₀, g', next₀, lt, begins', which, names⟩
     · exact .inl ⟨fr.act, i, root, all _ top⟩
@@ -669,11 +669,11 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
     have usedg := InUse.before used begins lt
     obtain ⟨a, ha, start, touches⟩ := lent_touches G.paths (G.written f (List.mem_of_find?_eq_some hf)) at₀ reached node
       hf hb chosen arg named res held target sel plain inside
-    refine H.enter (k := false) G.shut G.runs.passes P'.const launch'.begins before (Nat.le_of_lt lt) begins.running at₀
+    refine H.enter (k := false) G.shut G.runs.passes P'.inside.ordinary P'.const launch'.begins before (Nat.le_of_lt lt) begins.running at₀
       (call_bound node) ha (fun no => by cases no) (fun o root => ?_) (fun no cover => ?_) touches
     · exact H.paths.opened gn gf gb k site paths (ch x) o at₀.fn at₀.body reached node (argument_mem arg)
         (chosen x paths arg) (start.symm.trans root)
-    · exact H.climb G.shut G.runs.passes G.runs.calls P'.const launch'.begins before usedg no j s st g gn k gf gb
+    · exact H.climb G.shut G.runs.passes G.runs.calls P'.inside.ordinary P'.const launch'.begins before usedg no j s st g gn k gf gb
         (Nat.le_of_lt lt) begins.running rfl at₀ cover
 
 /-- A step of a frame that a started context parts from the callee's strand
@@ -793,7 +793,7 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
       have old_ := inside_root inside' (roots _ (start_old reach₀
         (MemberRestriction.localRows (G.run.reaches (Nat.le_of_lt lt) (Nat.le_refl _)) G.rows)
         (List.mem_of_find?_eq_some look₀) (head_framed frames₀) hv))
-      exact old_
+      exact old_ inside.ordinary
     · intro k' root'
       rcases holds with ⟨_, _, other⟩ | ⟨_, other, _⟩ <;>
       · rw [root'] at other

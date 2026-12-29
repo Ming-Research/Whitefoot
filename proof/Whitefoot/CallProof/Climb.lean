@@ -23,6 +23,18 @@ variable {T K C P : Type}
 
 /-! ## Where the storages a reference reaches lie -/
 
+theorem reach_root {x : Sel} {ok : Root → Prop} (h : x.RootsIn ok) {z : Place} (hz : z ∈ x.reach) : ok z.root := by
+  cases x with
+  | one p => exact h.1 z hz
+  | elems b es =>
+    simp only [Sel.reach] at hz
+    split at hz
+    · rcases List.mem_append.mp hz with hz | hz
+      · exact h.1 z hz
+      · rw [List.mem_singleton.mp hz]
+        exact h.2 b rfl
+    · exact h.1 z hz
+
 /-- The root of a storage is one of those of what lies strictly inside it. -/
 theorem inside_root {u : Sel} {w : Place} (h : Inside u w) {ok : Root → Prop} (r : u.RootsIn ok) : ok w.root := by
   cases u with
@@ -39,29 +51,22 @@ section
 variable [DecidableEq T] {tc : TypeCells T} {val : Valuation} {st : Store} {act : ActId}
   {targets : Nat × String → Option Sel}
 
-/-- What a location selects lies under the roots of what its known prefix
+/-- What a location selects outside frozen storage lies under the roots of what its known prefix
 starts at. -/
 theorem select_roots {l : Loc T} {x : Sel} (held : l.heldAt tc val st act targets = true)
     (target : l.targetHeld tc val st act targets = true) (sel : l.select tc val st act targets = some x) :
-    ∃ v, rootSel st act l.known.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → x.RootsIn ok := by
+    ∃ v, rootSel st act l.known.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok →
+      x.RootsIn (fun R => R.isFrozen = false → ok R) := by
   obtain ⟨y, sy, enc⟩ := cut_stands (ViewsProof.cut_of_held held target sel 0)
   obtain ⟨_, v, hv, steps⟩ := steps_of_stands sy
   have same : v = y := Option.some.inj steps
   subst same
-  have under : ∀ (ok : Root → Prop), v.RootsIn ok → ∀ q, Under (some v) q → ok q.root := by
-    rintro ok r q ⟨p, hp, cov⟩
-    rw [covers_root cov]
-    exact cell_root r hp
-  refine ⟨v, hv, fun ok r => ⟨fun q hq => under ok r q (enc.1 q hq), fun b hb => ?_⟩⟩
-  rcases enc.2 b hb with low | ⟨es, eq⟩
-  · exact under ok r b low
-  · cases eq
-    exact r.2 b rfl
+  exact ⟨v, hv, fun _ r => roots_under enc (roots_imp r fun _ h _ => h) (fun _ h => by cases h)⟩
 
 /-- A path that reaches a storage starts at a root that selects places of the
 storage's root. -/
 theorem reaches_root {o : OverlapAt T} {a : CodePath} {w : Place}
-    (rooted : ∀ l, o.resolve a = some l → l.known.root = a.root) (h : o.ReachesStorage val st act targets a w) :
+    (nf : w.root.isFrozen = false) (rooted : ∀ l, o.resolve a = some l → l.known.root = a.root) (h : o.ReachesStorage val st act targets a w) :
     ∃ v, rootSel st act a.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → ok w.root := by
   obtain ⟨l, u, held, target, sel, how⟩ := h
   obtain ⟨v, hv, roots⟩ := select_roots held target sel
@@ -70,11 +75,11 @@ theorem reaches_root {o : OverlapAt T} {a : CodePath} {w : Place}
     refine ⟨v, hv, fun ok r => ?_⟩
     obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
     rw [covers_root cov]
-    exact cell_root (roots ok r) hq
+    exact cell_root (roots ok r) hq ((ov_frozen_covers cov).symm.trans nf)
   · have same : (l.extend [.part t p]).known.root = l.known.root := by
       cases l <;> rfl
     rw [← same, rooted _ res] at hv
-    exact ⟨v, hv, fun ok r => (roots ok r).1 w List.mem_cons_self⟩
+    exact ⟨v, hv, fun ok r => (roots ok r).1 w List.mem_cons_self nf⟩
 
 end
 
@@ -392,7 +397,7 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
   intro reaches
   have reached := (H.known le run at₀).2
   have after : j ≤ t := P'.after t _ le from_ (running_allocated run)
-  obtain ⟨v, hv, roots⟩ := reaches_root (H.paths.rooted gn k a.path) reaches
+  obtain ⟨v, hv, roots⟩ := reaches_root P'.inside.ordinary (H.paths.rooted gn k a.path) reaches
   rw [rootSel_recall] at hv
   cases root : a.path.root with
   | binding y =>
@@ -417,7 +422,7 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
     exact roots (fun R => w.root ≠ R) away rfl
   | refParam y =>
     refine spared t s st g gn k gf gb le run rfl at₀ (cover_of_write (accepted_row H.laid.accepted at₀.fn at₀.body) bound
-      mem write root (H.paths.cut gn k) (fun cv l hc rt res => ?_) reaches)
+      mem write root (H.paths.cut gn k) (fun cv l hc rt res => ?_) P'.inside.ordinary reaches)
     obtain ⟨ts, eq, _⟩ := H.paths.own gn gf gb k true cv y l at₀.fn at₀.body reached hc rt res
     exact ⟨ts, eq⟩
 
@@ -465,7 +470,7 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
       obtain rfl : gb = bd := Option.some.inj (at₀.body.symm.trans at'.body)
       obtain ⟨_, reached₀⟩ := H.known (Nat.le_of_lt lt) begins'.running at₀
       refine below j' s' st₀ g fn k gf gb (Nat.le_of_lt lt) begins'.running rfl at₀
-        (names_transfer names (H.paths.cells _ _ _ _) ?_ (same_referents
+        (names_transfer (fun _ => (recall_other rfl).trans (recall_other rfl).symm) names (H.paths.cells _ _ _ _) ?_ (same_referents
           ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₀ g k begins' lt' at₀ node)))
       intro v cv y ts mem root res
       obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res

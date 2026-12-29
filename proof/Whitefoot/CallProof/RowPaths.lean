@@ -25,18 +25,6 @@ open Joins RowComparison RowOperands StrandLocal
 section
 variable {T : Type} {tc : TypeCells T} {val : Valuation} {s S : Store} {d : Place}
 
-theorem reach_root {x : Sel} {ok : Root → Prop} (h : x.RootsIn ok) {z : Place} (hz : z ∈ x.reach) : ok z.root := by
-  cases x with
-  | one p => exact h.1 z hz
-  | elems b es =>
-    simp only [Sel.reach] at hz
-    split at hz
-    · rcases List.mem_append.mp hz with hz | hz
-      · exact h.1 z hz
-      · rw [List.mem_singleton.mp hz]
-        exact h.2 b rfl
-    · exact h.1 z hz
-
 theorem prefix_roots {x y : Sel} {ok : Root → Prop} (pre : x.IsPrefix y) (h : y.RootsIn ok) : x.RootsIn ok := by
   cases x with
   | one p =>

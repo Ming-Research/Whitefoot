@@ -118,7 +118,7 @@ variable {k : Bool} {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g₀ : Frame
 does, where each cover of the frame's function that touches it says so. -/
 theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoStateAt c env r ms n)
     (passes : MembersPassNoStateAt c env prog r ms n)
-    (const : ∀ o, w.root ≠ .constant o) (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {t : Nat} {s : StrandId}
+    (nf : w.root.isFrozen = false) (const : ∀ o, w.root ≠ .constant o) (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {t : Nat} {s : StrandId}
     {st : Strand P} {g : Frame P} {gn : String} {i : Nat} {gf : Fn T K} {gb : BodyView T} {a : PathAccess}
     (from_ : BegunFrom c env ms n (y, 0) g.act) (le : t ≤ n) (run : RunningFrame c env (ms t) s st g)
     (at₀ : AtNode prog r g.point gn i gf gb) (bound : i < gb.nodes.length) (mem : a ∈ nodeContributes prog gb i)
@@ -129,7 +129,7 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
     (touches : PathTouches k (r.states gn i) (r.val (ms t) g) ((ms t).store.recall (ms n).store g.act) g.act
       (r.targets (ms t) g) a.path w) : MemberTouches k prog r c env ms n y w := by
   have reached := (H.known le run at₀).2
-  obtain ⟨v, hv, roots⟩ := touch_root (H.paths.rooted gn i a.path) touches
+  obtain ⟨v, hv, roots⟩ := touch_root nf (H.paths.rooted gn i a.path) touches
   cases root : a.path.root with
   | binding x =>
     rw [root] at hv
@@ -150,7 +150,7 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
   | refParam z =>
     by_cases own : g.act = (y, 0)
     · exact .inr ⟨t, s, st, g, gn, i, gf, gb, a, z, le, run, own, at₀, bound, mem, write, root, touches⟩
-    · refine above own (cover_of_touch (accepted_row H.laid.accepted at₀.fn at₀.body) bound mem write root
+    · refine above own (cover_of_touch nf (accepted_row H.laid.accepted at₀.fn at₀.body) bound mem write root
         (H.paths.cut gn i) (fun v cv l hc rt res => ?_) touches)
       obtain ⟨ts, eq, _⟩ := H.paths.own gn gf gb i v cv z l at₀.fn at₀.body reached hc rt res
       exact ⟨ts, eq⟩
@@ -159,7 +159,7 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
 the member does. -/
 theorem Setting.climb (H : Setting prog c r env e ms n) (shut : CalleesOpenNoStateAt c env r ms n)
     (passes : MembersPassNoStateAt c env prog r ms n)
-    (calls : MembersCallAt c env prog r ms n) (const : ∀ o, w.root ≠ .constant o)
+    (calls : MembersCallAt c env prog r ms n) (nf : w.root.isFrozen = false) (const : ∀ o, w.root ≠ .constant o)
     (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {a : ActId} (h : BegunFrom c env ms n (y, 0) a) :
     InUse c env ms n a → a ≠ (y, 0) →
     ∀ (t : Nat) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (fd : Fn T K) (bd : BodyView T),
@@ -184,7 +184,7 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
           at₀.body reached₀ node at'.fn at'.body reached hen arg (linked.chosen en.root paths arg) res res')
         (fun x paths l arg res => H.paths.passed gn gf gb k' site paths (ch x) l at₀.fn at₀.body reached₀ node
           (argument_mem arg) (linked.chosen x paths arg) res) touches
-      refine H.enter shut passes const begins before (Nat.le_of_lt lt) begins₁.running at₀ (call_bound node)
+      refine H.enter shut passes nf const begins before (Nat.le_of_lt lt) begins₁.running at₀ (call_bound node)
         (call_contributes node (boundary_of at'.fn) ha) write (fun o root => ?_)
         (fun no cover => ih usedg no j' s' st₁ g gn k' gf gb (Nat.le_of_lt lt) begins₁.running rfl at₀ cover) there
       exact H.paths.opened gn gf gb k' site paths (ch z) o at₀.fn at₀.body reached₀ node (argument_mem arg)
@@ -195,7 +195,7 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
       have no : g.act ≠ (y, 0) := fun own => calls j j' s₀ s' st₀ st₁ g₀ g y key fr.act fn k' gf gb begins lt begins₁
         own at₀ node
       refine ih usedg no j' s' st₁ g fn k' gf gb (Nat.le_of_lt lt) begins₁.running rfl at₀
-        (touch_transfer touches (H.paths.cells _ _ _ _) ?_ (same_referents
+        (touch_transfer (fun _ => (recall_other rfl).trans (recall_other rfl).symm) touches (H.paths.cells _ _ _ _) ?_ (same_referents
           ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₁ g k' begins₁ lt' at₀ node)))
       intro v cv z ts mem root res
       obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
@@ -206,14 +206,14 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
 the member touches it. -/
 theorem Setting.wrote (H : Setting prog c r env e ms n) (shut : CalleesOpenNoStateAt c env r ms n)
     (passes : MembersPassNoStateAt c env prog r ms n)
-    (calls : MembersCallAt c env prog r ms n) (const : ∀ o, w.root ≠ .constant o)
+    (calls : MembersCallAt c env prog r ms n) (nf : w.root.isFrozen = false) (const : ∀ o, w.root ≠ .constant o)
     (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {t : Nat} {s : StrandId} {st : Strand P} {g : Frame P}
     (from_ : BegunFrom c env ms n (y, 0) g.act) (used : InUse c env ms n g.act) (le : t ≤ n)
     (run : RunningFrame c env (ms t) s st g) (names : r.WriteNames prog (ms t) g (ms n).store w) :
     MemberTouches true prog r c env ms n y w := by
   obtain ⟨gn, i, gf, gb, at₀, bound, a, mem, write, opened, reaches⟩ := names
-  exact H.enter shut passes const begins from_ le run at₀ bound mem (fun _ => write) opened
-    (fun no cover => H.climb shut passes calls const begins from_ used no t s st g gn i gf gb le run rfl at₀ cover)
+  exact H.enter shut passes nf const begins from_ le run at₀ bound mem (fun _ => write) opened
+    (fun no cover => H.climb shut passes calls nf const begins from_ used no t s st g gn i gf gb le run rfl at₀ cover)
     (reaches_touches.mp reaches)
 
 end
@@ -227,7 +227,7 @@ theorem Setting.at_launch {R : RunReading P Q T} (H : Setting prog c r env e ms 
     {gb : BodyView T} (at₀ : AtNode prog r g.point gn k₀ gf gb) (node : (gb.node k₀).callSite? = none)
     (used : InUse c env ms n (y, 0)) {k : Bool} {w : Place} {t : Nat} {s' : StrandId} {st' : Strand P} {fr : Frame P}
     {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {x : PathAccess} {z : String}
-    (A : MemberAccess k prog r c env ms n y w t s' st' fr fn i f b x z) :
+    (nf : w.root.isFrozen = false) (A : MemberAccess k prog r c env ms n y w t s' st' fr fn i f b x z) :
     gf.boundary.RowNames z ∧
       (∃ v, rootSel (ms j).store g.act (.refParam z) = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → ok w.root) ∧
       ∃ u ∈ ((R.views g.point).member key.index).accesses, ∃ q l, u.own = false ∧ u.use.cell? = none ∧
@@ -250,7 +250,7 @@ theorem Setting.at_launch {R : RunReading P Q T} (H : Setting prog c r env e ms 
   have refs := fun v => same_referents
     ((H.passed.called _ used' t s' st' fr gn i gf gb le run rfl at').2.1 j st.id st g k₀ began₀ after at₀ node)
     _ _ z v (row_cover he) (congrArg SRoot.refParam name)
-  obtain ⟨v, hv, roots⟩ := touch_root (H.paths.rooted gn i x.path) touches
+  obtain ⟨v, hv, roots⟩ := touch_root nf (H.paths.rooted gn i x.path) touches
   rw [root] at hv
   have hv₀ := (refs v hv).1
   rw [rootSel_recall] at hv₀
@@ -261,7 +261,7 @@ theorem Setting.at_launch {R : RunReading P Q T} (H : Setting prog c r env e ms 
   have to_ : l'.known.root = .refParam z := (reads_root reads).symm.trans from_
   have loc' := loc.alike reads (u := (ms j).store.recall (ms n).store g.act) (b := g.act) (by
     rw [from_, to_]
-    exact refs)
+    exact refs) (fun _ => (recall_other rfl).trans (recall_other rfl).symm)
   rw [H.paths.cells gn i gn k₀] at loc'
   exact ⟨⟨en, he, name⟩, ⟨v, hv₀, roots⟩, u, hu, q, l', own, cell, fun e => uses (write e), place, named, to_, loc'⟩
 
@@ -274,7 +274,7 @@ theorem Setting.members_apart {J : Judges Q} {R : RunReading P Q T} (H : Setting
     (hz : MemberLaunch c env ms n j st g members' cells' next' z key') (ne : y ≠ z)
     (permits : (R.views g.point).permits J = true)
     (held : heldWellFormed ((ms j).store.recall (ms n).store g.act) g.act = true) (usedy : InUse c env ms n (y, 0))
-    (usedz : InUse c env ms n (z, 0)) {w : Place} (writes : MemberTouches true prog r c env ms n y w)
+    (usedz : InUse c env ms n (z, 0)) {w : Place} (nf : w.root.isFrozen = false) (writes : MemberTouches true prog r c env ms n y w)
     (steps : MemberTouches false prog r c env ms n z w) : False := by
   obtain ⟨gn, k₀, gf, gb, at₀, reached₀, node⟩ := hy.node H.laid H.paths H.run
   have lt := hy.begins.lt
@@ -293,12 +293,12 @@ theorem Setting.members_apart {J : Judges Q} {R : RunReading P Q T} (H : Setting
     rcases steps with ⟨d', i', root', from'⟩ | ⟨_, _, _, _, _, _, _, _, _, _, A'⟩
   · obtain ⟨rfl, _⟩ := Root.binding.inj (root.symm.trans root')
     exact members_part H.run hy.begins hz.begins ne from_ from'
-  · exact parted hy.begins root from_ (H.at_launch reads.listed hz.begins at₀ node usedz A').2.1
-  · exact parted hz.begins root' from' (H.at_launch reads.listed hy.begins at₀ node usedy A).2.1
+  · exact parted hy.begins root from_ (H.at_launch reads.listed hz.begins at₀ node usedz nf A').2.1
+  · exact parted hz.begins root' from' (H.at_launch reads.listed hy.begins at₀ node usedy nf A).2.1
   · obtain ⟨names, _, u, hu, q, l, own, none_, uses, place, loc, root, there⟩ :=
-      H.at_launch reads.listed hy.begins at₀ node usedy A
+      H.at_launch reads.listed hy.begins at₀ node usedy nf A
     obtain ⟨names', _, u', hu', q', l', own', _, _, place', loc', root', there'⟩ :=
-      H.at_launch reads.listed hz.begins at₀ node usedz A'
+      H.at_launch reads.listed hz.begins at₀ node usedz nf A'
     obtain ⟨⟨xs, view, len⟩, states⟩ :=
       reads.viewed j lt st.id st g members cells next gn k₀ gf gb running hy.site hy.choice at₀
     obtain ⟨⟨xs', view', len'⟩, _⟩ :=
@@ -318,7 +318,7 @@ theorem Setting.members_apart {J : Judges Q} {R : RunReading P Q T} (H : Setting
     have usedg : InUse c env ms n g.act := InUse.before usedy hy.begins.begins lt
     have apart := H.apart (H.known (Nat.le_of_lt lt) running at₀).1 (Nat.le_of_lt lt) usedg st.id st g k₀ gf gb running
       rfl at₀ reached₀
-    refine touches_apart there there' (H.truly (Nat.le_of_lt lt) running at₀ apart held truly fun a b ea eb => ?_)
+    refine touches_apart nf there there' (H.truly (Nat.le_of_lt lt) running at₀ apart held truly fun a b ea eb => ?_)
     obtain rfl := SRoot.refParam.inj (root.symm.trans ea)
     obtain rfl := SRoot.refParam.inj (root'.symm.trans eb)
     exact ⟨.inl names, .inl names'⟩

@@ -485,6 +485,93 @@ theorem made (twice : Bool) : EntryCallMade (code twice) prog real entryCall := 
       steps := fun _ _ _ _ _ _ _ mem => (none_ mem).elim }
   · exact absurd (e.symm.trans (first _ mem rfl)) (by decide +kernel)
 
+namespace FrozenEntry
+
+/-! A local counterexample to inferring TYPE-2 from the entry path's root
+and PlainSteps. No source program or run is assumed here. -/
+
+def writer := bnd [refP "p"] [ent .writes "p" []]
+def actual := loc "h" [.field "inner"]
+def operand : Loc FTy := .path ⟨.binding "h", [.content]⟩
+def view : OverlapAt FTy where
+  tc := cells
+  opened := []
+  pr := fun _ => false
+  resolve p := some (.path ⟨p.root, p.steps.map fun
+    | .field "inner" => .content
+    | s => placed s⟩)
+
+def caller : EntryCall FTy where
+  site := { callee := "write", args := [.ref [actual]] }
+  state := view
+  val := fun _ => 0
+  act := ([], 0)
+  passed := fun _ => actual
+
+def activation : ActId := ([], 1)
+def target : Place := ⟨.frozen ([], 0), []⟩
+def start : Store :=
+  { acts := [caller.act, activation]
+    roots := [(.binding caller.act "h", .owned (.handle ([], 0))),
+      (.binding activation (entryName "p"), .ref target [.binding caller.act "h"]),
+      (.binding activation "p", .ref target [.binding caller.act "h"]),
+      (target.root, num 7)] }
+
+#guard operand.throughContent
+#guard rootSel start activation (.refParam "p") == some (.one target)
+
+theorem made_crossing : caller.Made writer view caller.val start activation := by
+  constructor
+  · exact Option.isNone_iff_eq_none.mp (by decide +kernel)
+  · intro q yes
+    cases (show false = true from yes)
+  · intro y paths arg
+    by_cases hy : y = "p"
+    · subst y
+      cases arg
+      exact List.mem_cons_self
+    · have none_ : writer.argument caller.site.args y = none := by
+        simp [Boundary.argument, writer, bnd, refP, List.findIdx?_cons, Ne.symm hy]
+      cases none_.symm.trans arg
+  · refine ⟨by decide +kernel, ?_⟩
+    intro w cv x u mem root sel
+    have covers : comparedCovers writer = [(true, ArgumentPathCases.par "p")] := by decide +kernel
+    rw [covers] at mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    obtain rfl : "p" = x := SRoot.refParam.inj root
+    have picked : rootSel start activation (.refParam "p") = some (.one target) := by decide +kernel
+    obtain rfl := Option.some.inj (sel.symm.trans picked)
+    refine ⟨⟨[actual], rfl⟩, ⟨?_, fun b hb => by cases hb⟩, fun _ => ?_⟩
+    · intro p hp
+      rw [List.mem_singleton.mp hp]
+      exact ⟨rfl, rfl⟩
+    · exact ⟨operand, .one target, rfl, by decide +kernel, rfl, by decide +kernel, .refl _⟩
+  · exact fun _ => .inl ⟨"h", rfl⟩
+  · rfl
+  · intro y l res
+    obtain rfl : l = operand := Option.some.inj res.symm
+    intro s hs
+    rw [show s = .content from List.mem_singleton.mp hs]
+    rfl
+  · rfl
+  · intro a l res
+    cases res
+    rfl
+  · intro w cv q x ts l' compared _ root res found
+    cases compared with
+    | read rd _ mem =>
+      have none_ : writer.contractReads = [] := List.isEmpty_iff.mp (by decide +kernel)
+      rw [none_] at mem
+      cases mem
+    | row e he =>
+      obtain rfl : e = ent .writes "p" [] := List.mem_singleton.mp he
+      obtain rfl : "p" = x := SRoot.refParam.inj root
+      obtain rfl : ts = [] := congrArg RPlace.steps (Loc.path.inj (Option.some.inj res.symm))
+      obtain rfl : l' = operand := Option.some.inj found.symm
+      exact ⟨List.not_mem_nil, operand, [], rfl, rfl, trivial, rfl⟩
+
+end FrozenEntry
+
 /-! ## The premises of the run -/
 
 /-- No strand waits at an atomic statement. -/

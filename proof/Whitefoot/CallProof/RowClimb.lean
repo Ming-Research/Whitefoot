@@ -98,7 +98,8 @@ theorem target_roots [DecidableEq T] {tc : TypeCells T} {val : Valuation} {targe
     {k : RPlace T} {t : Nat × String} {ss : List (StepR T)} {measured : PathCrossings}
     (held : (Loc.cover k t ss measured).heldAt tc val m act targets = true)
     (target : (Loc.cover k t ss measured).targetHeld tc val m act targets = true) {u : Sel} (hu : targets t = some u) :
-    ∃ v, rootSel m act k.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → u.RootsIn ok := by
+    ∃ v, rootSel m act k.root = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok →
+      u.RootsIn (fun R => R.isFrozen = false → ok R) := by
   refine select_roots (l := .cover k t [] measured) ?_ target hu
   simp only [Loc.heldAt, Bool.and_eq_true] at held ⊢
   refine ⟨⟨held.1.1, rfl⟩, ?_⟩
@@ -366,7 +367,7 @@ theorem RowPremises.refers_up (R : RowPremises prog c r env ms p) {q t e : Nat} 
     obtain ⟨l, u', res, held, target, sel, pre⟩ := keep (.inl ⟨en, he, rfl⟩)
     obtain ⟨v, hv, vr⟩ := select_roots held target sel
     rw [R.paths.rooted gn k _ _ res, rootSel_recall] at hv
-    have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur ok (prefix_roots pre (vr ok hv))
+    have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur (fun R => R.isFrozen = false → ok R) (prefix_roots pre (vr ok hv)) passed.unfrozen
     obtain ⟨y, root⟩ := R.passed_root qp (Nat.le_of_lt less) begins.running at₀ node (argument_mem arg)
       (passedp en.root paths arg).1 hv over passed
     rw [root] at hv
@@ -579,7 +580,7 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
   obtain ⟨v, hv, vr⟩ := select_roots held target sel
   have known := R.paths.rooted gn k _ _ res
   rw [known, rootSel_recall] at hv
-  have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur ok (prefix_roots pre (vr ok hv))
+  have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur (fun R => R.isFrozen = false → ok R) (prefix_roots pre (vr ok hv)) passed.unfrozen
   obtain ⟨y, root⟩ := R.passed_root qp (Nat.le_of_lt less) begins.running at₀ node argm chm hv over passed
   rw [root] at hv known path hits res''
   refine ⟨X.access, mem, writes, ⟨y, by rw [path]⟩, ?_⟩
@@ -627,7 +628,13 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
       obtain ⟨v', hv', roots'⟩ := target_roots held target hx
       rw [show k₁.root = .refParam y from known] at hv'
       obtain rfl := Option.some.inj (there.symm.trans hv')
-      exact roots' _ same
+      refine roots_imp (roots' _ same) ?_
+      intro R' imp
+      cases R' with
+      | frozen o =>
+        unfold agrees
+        rw [root_store_other (by intro h; cases h), recall_other (r := .frozen o) rfl]
+      | _ => exact imp rfl
 
 /-- An entry of the row covers the access as the run of members began one: so
 does the same entry for the frame that began it. -/

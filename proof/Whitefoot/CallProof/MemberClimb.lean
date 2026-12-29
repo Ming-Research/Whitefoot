@@ -151,7 +151,7 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
       rw [R.paths.rooted gn k _ _ res, rootSel_recall] at hv
       have chm := linked.chosen en.root ps arg
       obtain ⟨y, root⟩ := R.passed_root jp (Nat.le_of_lt jt) begins₁.running at₀ node (argument_mem arg)
-        chm hv (fun ok hv => ur ok (prefix_roots pre (vr ok hv))) (passed.under before)
+        chm hv (fun ok hv => ur (fun R => R.isFrozen = false → ok R) (prefix_roots pre (vr ok hv)) passed.unfrozen) (passed.under before)
       obtain ⟨X, mem, eq⟩ := row_access he arg chm
       have path : FullNode prog r (ms j) g ((ms j).store.recall (ms t).store g.act) gn k gb false d := by
         refine FullNode.of_covers (call_bound node) (call_contributes node (boundary_of at'.fn) mem) ?_ (fun h => nomatch h) ?_
