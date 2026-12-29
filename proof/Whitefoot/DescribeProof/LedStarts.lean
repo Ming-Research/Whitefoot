@@ -39,7 +39,7 @@ theorem folds_at_edge (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     StoresFold a := by
   cases edge with
   | point _ _ _ stands => exact folds_at_point covered formed pr stands exists_
-  | called _ _ _ _ _ _ _ _ _ _ _ _ _ stands taken _ _ =>
+  | called _ _ _ _ _ _ _ _ _ _ _ _ _ stands taken _ _ _ =>
     obtain ⟨_, ⟨u, hu, _⟩, _⟩ := exists_
     obtain ⟨prior_, entry, constants⟩ := acts_keepConstants taken hu
     exact storesFold_kept (folds_at_point covered formed pr stands prior_) entry constants
@@ -51,7 +51,7 @@ theorem entries_at_edge (know : FormalsApart.RunsKnown R src) (accepts : R.Accep
     (edge : EdgeFrom R src m prior s frame st a inputs) : EntryAt st a inputs f.params := by
   cases edge with
   | point _ _ state stands => exact (entries_run know hf (standing_run stands) fn _ state).1
-  | called q before after info initial _ _ _ _ _ _ into state stands taken _ _ =>
+  | called q before after info initial _ _ _ _ _ _ into state stands taken _ _ _ =>
     obtain ⟨call, transfer⟩ := CallWriteApart.call_formed accepts know.reads into state
     have ready := transfers_formed R src accepts know.reads _ initial before transfer
     have well := know.states _ _ state
