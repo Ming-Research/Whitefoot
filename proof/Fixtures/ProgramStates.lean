@@ -85,6 +85,15 @@ def whole (name : String) (src : SourceProgram) : IO Unit :=
   demand (if (typingRefusals src).isEmpty && (unreadIn src).isEmpty then [] else
     [s!"{name}: refused by {typingRefusals src}, unread {reprStr (unreadIn src)}"])
 
+/-! ## Dotted operation families [OP-7, OP-17] -/
+
+def shifted (op : String) : SourceProgram := bundle
+  ("fn main() -> result: u8 pure {\n  let n = " ++ op ++ "(514_u64, 1_u32);\n  let x = cvt.wrap::<u64, u8>(n);\n  return x;\n}\n")
+
+#eval whole "shift and narrow" (shifted "ishr.wrap")
+#eval judged "shift and narrow" (shifted "ishr.wrap") []
+#guard typingRefusals (shifted "ishr.nearest") == ["OP-7"]
+
 /-! ## Constants of one spelling -/
 
 #eval whole "a parameter and a binding of one name" constants
