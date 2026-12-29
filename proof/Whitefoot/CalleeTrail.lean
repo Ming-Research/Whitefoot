@@ -82,7 +82,7 @@ structure Issued (c : Started SiteCode) (E : Env → Prop) (y : StrandId) (a : A
   step : stepBy c env before s = some after
   result : after.strand? s = some X
   ran : StepUses.Ran c before st head rest store events ctl
-  turn : RowTurn (fun d => ¬ Allocated before d) (Took env before head) st head rest ctl after X
+  turn : RowTurn (fun d => ¬ Allocated before d) (CallProof.Took env before head) st head rest ctl after X
   updated : slot = (before.beginning? y a s).or prior
   numbered : slot ≠ none → Allocated before a
 
@@ -109,7 +109,7 @@ inductive Trail (c : Started SiteCode) (E : Env → Prop) (y : StrandId) (a : Ac
       (link : ∃ env m n src, E env ∧ stepAt c env m src = some n ∧
         m.strand? s = some x ∧ n.strand? s = some X) : Trail c E y a s X v
   | unchanged {x v w} (earlier : Trail c E y a s x v) (idle : ¬ Busy x)
-      (update : ∃ m, m.strand? s = some x ∧ w = (m.beginning? y a s).or v) :
+      (update : ∃ m : Machine SourcePt, m.strand? s = some x ∧ w = (m.beginning? y a s).or v) :
       Trail c E y a s x w
 
 structure Account (c : Started SiteCode) (E : Env → Prop) (y : StrandId) (a : ActId)
