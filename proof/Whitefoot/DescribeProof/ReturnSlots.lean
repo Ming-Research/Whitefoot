@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.BodyWrites
 import Whitefoot.DescribeProof.BoundRoots
 import Whitefoot.DescribeProof.JoinDelivery
@@ -218,19 +219,8 @@ private theorem after_list_begins {R : Reader} {src : SourceProgram} {fn : Sourc
       have next := (RootTypes.stage_next stage).2 q.phase large
       rw [mod] at next
       exact ⟨_, _, next⟩
-  show Begins _ ((R.code src).rowAt q a)
-  unfold SiteCode.rowAt
-  split
-  · exact launch_begins names _ _ _
-  · rw [same]
-    show Begins _ ((R.code src).plainRow q a)
-    have header : (q.phase == 2) = false := beq_eq_false_iff_ne.2 (by omega)
-    have leave : (q.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
-    unfold SiteCode.plainRow
-    split
-    · exact source
-    · simp only [header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-      exact source
+  exact FormsProof.row_begins reads (d := q) same (by omega)
+    (by unfold runLeavePhase; omega) (by unfold loopLaunchPhase; omega) source
 
 /-- A call writes only under the roots placed before it. A hidden
 slot separate from all of them keeps its value even for a table row. -/
@@ -297,7 +287,7 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     exact own
   obtain ⟨_, u, hu, cov⟩ := acts_covered h.laws at_.taken here.wellFormed pre here.admits
   have returned := ((return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2 u hu cov).1
-  have interval : ∀ j < i, atEnd.store.get? (listSlot g.act j) = store.get? (listSlot g.act j) := by
+  have interval : ∀ j < i, atEnd.store.get? (listSlot g.act j) = a1.store.get? (listSlot g.act j) := by
     intro j lt
     have apart : ∀ d ∈ [listSlot g.act i], d.overlaps (listSlot g.act j) = false := by
       intro d mem
@@ -307,7 +297,7 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       refine ⟨mine, fun x eq => ?_⟩
       exact (Nat.ne_of_lt higher) (congrArg Prod.snd (Root.binding.inj eq).1)
     rw [← kept_place (q := listSlot g.act j) kept running root (fun d mem => apart d (List.mem_filter.1 mem).1)]
-    refine Eq.trans (call_keeps_slot h.laws cov returned ?_) (argued.2.2.2.2.1 _ (fun d mem _ => apart d mem))
+    apply call_keeps_slot h.laws cov returned
     intro r mem p placed
     obtain ⟨r', earlierRoot, sameName⟩ := rootless_roots rootless st r mem
     rw [at_.place, ← sameName] at placed
@@ -316,16 +306,12 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     exact away
   have old : ∀ j < i, m.store.get? (listSlot f.readAct j) = made.store.get? (listSlot f.readAct j) := by
     intro j lt
-    have compared := argued.2.2.2.2.1 (listSlot g.act j) (by
-      intro d mem _
-      rw [List.mem_singleton.mp mem]
-      exact list_slot_apart lt)
     have own : g.readAct = g.act := (SourcePt.reading_plain here.caller).1 _
     have initial : a1.store.get? (listSlot g.readAct j) = made.store.get? (listSlot g.readAct j) :=
       ListStage.keeps_slot h.laws at_.taken here.wellFormed pre here.admits rootless
         (ListStage.slot_unplaced h others here j)
     rw [own] at initial
-    rw [same j lt, ← row.own, own, interval j lt, ← compared, initial]
+    rw [same j lt, ← row.own, own, interval j lt, initial]
   have name := listed live source
   have bound := (List.getElem?_eq_some_iff.1 name).1
   simp only [listedValues, List.length_map, List.length_zipIdx] at bound
