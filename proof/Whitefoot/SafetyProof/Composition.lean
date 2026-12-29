@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Progress
 import Whitefoot.SafetyProof.Calls
 import Whitefoot.SafetyProof.States
 import Whitefoot.SafetyProof.Contexts
@@ -29,6 +30,42 @@ def ChaptersGiveSafety : Prop :=
     R.NeverStuckAt src env start ∧ R.FactsHoldAt src env start ∧ R.RaceFreeAt src env start
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+
+/-- Classify a failed attempt at one machine. In particular the join
+argument concerns its current strands, even if a later step takes permission. -/
+theorem prefixProgress {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {c : Started SiteCode} {prog : Prog T K} {r : Realization T SourcePt} {tc : TypeCells T}
+    {env : Env} {m : Machine SourcePt} {s : StrandId} {why : String} {ty : SourceTyping}
+    (accepted : sourceRejections c.code.base.params c.code.base.source ty = [])
+    (formed : SourceFormed c.code.base.params c.code.base.source)
+    (sites : SitesFormed c.code) (permitted : SitesPermitted c.code)
+    (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
+    (laid : CallProof.Laid prog c r) (exact_ : TypeValuesExact tc r)
+    (reach : Reaches c env (Machine.start c) m)
+    (plain : ∀ st ∈ m.strands, ∀ ids cells next, st.mode = .joining ids cells next → cells = [])
+    (free : ¬ MemberWaits c m s) (typed : CallProof.DispatchTyped tc prog r m s)
+    (stop : stepStrand c env m s = .stop (.stuck why))
+    (own : stuckOwner why ≠ some .ownership) (types : stuckOwner why ≠ some .typing)
+    (ops : stuckOwner why ≠ some .operations) (modeled : stuckOwner why ≠ some .unmodeled)
+    (statements : why ∉ statementStops) (guards : why ∉ guardStops) : False := by
+  have follow := sitesFollow_of_formed sites
+  cases owner : stuckOwner why with
+  | none => exact (siteCode_stops accepted sites follow texts once reach free stop).1 owner
+  | some reason =>
+    cases reason with
+    | form => exact formStopsExcluded (b := c) formedRowsEnd env formed sites permitted m s why reach stop owner
+    | ownership => exact own owner
+    | typing => exact types owner
+    | operations => exact ops owner
+    | unmodeled => exact modeled owner
+    | calls => exact laid.progressAt laid.starts_paid typed exact_ reach stop (l6Stuck_of_owner owner)
+    | contexts =>
+      rcases siteCode_contextStops accepted sites follow texts once reach free stop owner with stmt | guard | reduce
+      · exact statements stmt
+      · exact guards guard
+      · exact SourceStops.noReductionStop (siteCode_rowsSettle accepted sites follow texts once)
+          reach plain stop reduce
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
@@ -115,6 +152,37 @@ theorem arrivalsAsStatements {ms : List (Machine SourcePt)} (ex : Execution (R.s
     rw [first, same] at hn
     cases hn
     exact ready_start (R.started src start received) env ha
+
+/-- Recover the reader's guarantees through the last machine before overlap.
+For facts the caller's history matters, even when several reach the same machine. -/
+theorem safetyOfPrefixes
+    (history : ∀ m prior, Execution (R.started src start received) env (m :: prior) → NoneTaken m →
+      (∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why)) ∧
+      ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+        (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
+        ((m :: prior).map (Machine.asStatements (R.code src))) ∧ ¬ Race m.trace) :
+    (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m →
+      ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)) ∧
+    R.FactsHoldAt src env start ∧
+    (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m → ¬ Race m.trace) := by
+  have endpoint (m : Machine SourcePt) (reach : Reaches (R.code src) env (R.startOf src start) m)
+      (none_ : NoneTaken m) :
+      (∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)) ∧ ¬ Race m.trace := by
+    obtain ⟨prior, ex⟩ := execution_of_reaches
+      ((reaches_started (c := R.started src start received)).mpr reach)
+    obtain ⟨moves, _, free⟩ := history m prior ex none_
+    refine ⟨?_, free⟩
+    intro s why
+    have step := moves s why
+    rwa [stepStrand_started] at step
+  refine ⟨fun m reach order => (endpoint m reach order).1, ?_,
+    fun m reach order => (endpoint m reach order).2⟩
+  intro ms ex order
+  have run := (executionFrom_started (c := R.started src start received) ms).mp ex
+  cases ms with
+  | nil => exact (run : False).elim
+  | cons m prior =>
+    exact arrivalsAsStatements run (history m prior run (order m List.mem_cons_self)).2.1
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro owned progress covered races typedRows R src permits env start base accepts ⟨w, h⟩

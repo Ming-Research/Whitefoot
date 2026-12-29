@@ -767,7 +767,7 @@ inductive MachineStop (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : 
       x.completed = true → x.resultTo.isSome = true → x.result = none → why = whyNoResult →
       MachineStop c env m s why
   | reducing {st : Strand P} {ids : List StrandId} {cells : List Cell} {next : P} : m.strand? s = some st →
-      st.mode = .joining ids cells next → why ∈ reduceStops → MachineStop c env m s why
+      st.mode = .joining ids cells next → cells ≠ [] → why ∈ reduceStops → MachineStop c env m s why
   | guard {st : Strand P} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} : m.ended = none →
       m.strand? s = some st → st.pending = [] → st.mode = .atomic o hd seen next → hd.words = [] →
       (hd.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
@@ -817,8 +817,12 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
         rotate_left
         · rename_i failed
           cases h
+          have nonempty : cells ≠ [] := by
+            intro empty
+            rw [empty, reduceCells_nil] at failed
+            cases failed
           unfold reduceCells at failed
-          exact (parts_reason _ _ failed).imp id (.reducing hs eq)
+          exact (parts_reason _ _ failed).imp id (.reducing hs eq nonempty)
         rename_i reduced
         split at h
         · cases h
@@ -854,6 +858,26 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
         · cases h
         · split at h <;> cases h
 
+/-- Child results can still be pending when no join has cells to combine. -/
+theorem noReductionStop {s : StrandId} {why : String} (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
+    (plain : ∀ st ∈ m.strands, ∀ ids cells next, st.mode = .joining ids cells next → cells = [])
+    (stuck : stepStrand c env m s = .stop (.stuck why)) : why ∉ reduceStops := by
+  rcases stopped rows reach stuck with row | stop
+  · exact fun mem => row.2 (List.mem_append_right _ (List.mem_append_right _ mem))
+  cases stop with
+  | reducing found mode nonempty _ =>
+    exact (nonempty (plain _ (List.mem_of_find?_eq_some found) _ _ _ mode)).elim
+  | beginning _ _ _ _ mem =>
+    have apart : ∀ r ∈ statementStops, r ∉ reduceStops := by decide +kernel
+    exact apart why mem
+  | guard _ _ _ _ _ _ _ mem =>
+    have apart : ∀ r ∈ guardStops, r ∉ reduceStops := by decide +kernel
+    exact apart why mem
+  | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
+  | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
+    subst eq
+    decide +kernel
+
 /-- Each reason a strand of a reached machine is stuck for is `Fine`, where it
 is no member whose next step waits. -/
 theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
@@ -868,7 +892,7 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
     | guard _ _ _ _ _ _ _ mem =>
       have all : ∀ r ∈ guardStops, Fine r := by decide +kernel
       exact all why mem
-    | reducing _ _ mem =>
+    | reducing _ _ _ mem =>
       have all : ∀ r ∈ reduceStops, Fine r := by decide +kernel
       exact all why mem
     | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
