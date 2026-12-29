@@ -34,7 +34,7 @@ theorem ends : ∃ m, Reaches secondCaseLowered inputs start m ∧ Final secondC
 
 theorem realization (env : Env) :
     RealizesProgram secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } valuation :=
-  realizationOfRows (enumerated.passed env).toQuietRun
+  realizationOfRows (enumerated.passed env).toQuietRun (runningRows enumerated env)
 
 private theorem machineFacts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m) :
     MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } m :=
