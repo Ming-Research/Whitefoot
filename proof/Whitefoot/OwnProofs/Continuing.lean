@@ -28,7 +28,7 @@ private def Valid (b : Body T) (h : Nat) (xs : List Nat) : Prop :=
 
 private theorem next_valid (b : Body T) (h : Nat) (xs : List Nat) :
     Valid b h (continuingStep b h xs) :=
-  ⟨List.Pairwise.sublist List.filter_sublist (by simp), fun _ hi => ⟨(step.mp hi).1, (step.mp hi).2.1⟩⟩
+  ⟨List.Pairwise.sublist List.filter_sublist (show (List.range b.nodes.length).Nodup by simp), fun _ hi => ⟨(step.mp hi).1, (step.mp hi).2.1⟩⟩
 
 private theorem grows {xs : List Nat} (ok : Valid b h xs) : xs ⊆ continuingStep b h xs :=
   fun i hi => step.mpr ⟨(ok.2 i hi).1, (ok.2 i hi).2, .inl hi⟩
@@ -51,7 +51,7 @@ private theorem progress (ord : Ordered b) (h : Nat) (k : Nat) :
     Valid b h xs ∧ backPreds b h ⊆ xs ∧ (continuingStep b h xs ⊆ xs ∨ k ≤ xs.length) := by
   induction k with
   | zero =>
-    exact ⟨⟨List.Pairwise.sublist List.filter_sublist (by simp), fun i hi => ⟨List.mem_range.mp (List.mem_filter.mp hi).1,
+    exact ⟨⟨List.Pairwise.sublist List.filter_sublist (show (List.range b.nodes.length).Nodup by simp), fun i hi => ⟨List.mem_range.mp (List.mem_filter.mp hi).1,
       ord h i hi⟩⟩, fun _ hi => hi, .inr (Nat.zero_le _)⟩
   | succ k ih =>
     let xs := rounds b h k
@@ -62,8 +62,9 @@ private theorem progress (ord : Ordered b) (h : Nat) (k : Nat) :
     · exact .inl (mono closed)
     right
     obtain ⟨i, hi, fresh⟩ : ∃ i ∈ continuingStep b h xs, i ∉ xs := by
-      by_contra! bad
-      exact closed fun i hi => bad i hi
+      apply Classical.byContradiction
+      intro bad
+      exact closed fun i hi => Classical.byContradiction fun fresh => bad ⟨i, hi, fresh⟩
     have more := (List.nodup_cons.mpr ⟨fresh, ih.1.1⟩).length_le_of_subset
       (List.cons_subset.mpr ⟨hi, inc⟩)
     exact Nat.le_trans (Nat.succ_le_succ (ih.2.2.resolve_left closed)) more
@@ -73,7 +74,8 @@ theorem closed (ord : Ordered b) (h : Nat) :
   obtain ⟨ok, _, done | size⟩ := progress ord h b.nodes.length
   · exact done
   intro i hi
-  by_contra fresh
+  apply Classical.byContradiction
+  intro fresh
   have sub : i :: continuing b h ⊆ List.range b.nodes.length :=
     List.cons_subset.mpr ⟨List.mem_range.mpr (step.mp hi).1,
       fun j hj => List.mem_range.mpr (ok.2 j hj).1⟩
@@ -98,7 +100,7 @@ theorem nested (ord : Ordered b) (hj : j ∈ continuing b h) :
       intro i hi
       have ge := ord j i hi
       obtain ⟨_, test⟩ := List.mem_filter.mp (show i ∈ backPreds b j from hi)
-      apply before ord (le.trans ge) _ hj
+      apply before ord (Nat.le_trans le ge) _ hj
       cases hn : b.nodes[i]? with
       | none => simp [hn] at test
       | some n => exact ⟨n, hn, .inr (by simpa [hn] using test)⟩
@@ -107,13 +109,13 @@ theorem nested (ord : Ordered b) (hj : j ∈ continuing b h) :
       intro i hi
       obtain ⟨_, ge, mem | ⟨t, ht, edge⟩⟩ := step.mp hi
       · exact ih mem
-      · exact before ord (le.trans ge) edge (ih ht)
+      · exact before ord (Nat.le_trans le ge) edge (ih ht)
   exact all b.nodes.length
 
 theorem rebound (ord : Ordered b) (head : h ∈ heads b) (hj : j ∈ continuing b h) :
     reboundAt b j ⊆ reboundAt b h := by
   unfold reboundAt
-  rw [if_pos (List.contains_iff_mem.mpr head)]
+  rw [ite_eq_left (List.contains_iff_mem.mpr head)]
   split
   · intro x hx
     obtain ⟨i, hi, mem⟩ := List.mem_flatMap.mp hx
