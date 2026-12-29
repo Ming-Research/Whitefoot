@@ -17,22 +17,28 @@ program.
 namespace ChapterRowsTesting
 
 open Kernel ChapterSettingCases
-open StateCounter.CallValues (records paramsOf)
-open StateCounter.CallPremisesTesting (recordRow)
 
-/-- `own`'s program with the table's rows. `typedOnly` says that a row answers
-only at operands of its types. -/
-def filled (typedOnly : Bool) (writes : String → List (String × RowRegion) := recordRow) : ChapterInput :=
+open WindowRecords
+
+def operation (name : String) : Option WinOp :=
+  (windowRows.find? (·.op.spelling == name)).map (·.op)
+
+def declaredWrites (name : String) := ((operation name).map windowWrites).getD []
+
+def filled (writes : String → List (String × RowRegion) := declaredWrites) : ChapterInput :=
   { input with
-    rowOp := fun f => (records.lookup f).map fun _ => f
+    rowOp := fun f => (operation f).map (·.spelling)
     rowWrites := writes
-    rowRefs := fun f => (paramsOf f).zipIdx.filterMap fun ((x, isRef), i) => if isRef then some (x, i) else none
-    rowStored := fun op os => do
-      guard (!typedOnly || os.all fun o => σ.typed o.2 o.1)
-      let (row, _) ← records.lookup op
+    rowRefs := fun f => ((operation f).map windowRefs).getD [] }
+
+def table : StateSetting := (filled declaredWrites).chapterSetting
+
+/-- Control without the state's domain checks. -/
+def unchecked : StateSetting :=
+  { table with rowStored := fun op os => do
+      let row ← windowRows.find? (·.op.spelling == op)
       let r ← row.eval Layouts.machine (← os.mapM fun o => MT.ownedTy? o.1) (os.map (·.2))
-      some (r.windows, r.result) }
-def table : StateSetting := (filled true).chapterSetting
+      return (r.windows, r.result) }
 
 /-- A window of the elements `es` with `cap` slots, from the slot `head` on. -/
 def win (t : Ty) (es : List Int) (cap : Nat) (head : Nat := 0) : MT × Owned :=
@@ -85,17 +91,32 @@ def boxed (w : MT × Owned) : MT × Owned :=
 #guard listed "grow" [boxed (win slotsT [7, 8] 3), number 5]
 #guard listed "grow_paged" [boxed (paged [1, 2, 3]), number 12]
 
+-- An empty window has no filled element to expose an unusable element type.
+-- The capacity changes in both cases, but the overlay needs an element type
+-- to make room for the new slot.
+def emptyGrowth (t : Ty) : Bool :=
+  let b := StateCounter.HeaderChanges.boxed t
+  let os := [boxed (win t [] 0), number 1]
+  os.all (fun o => σ.typed o.2 o.1) &&
+    (winGrow.admits [b, Ty.u64]).isSome &&
+    unchecked.rowStored "grow" os == some ([rebox (storage 0 1 0 [none])], .unit)
+
+def runSlots : Ty := Ty.prelude "Slots" [.run false Ty.u8]
+#guard emptyGrowth slotsT && listed "grow" [boxed (win slotsT [] 0), number 1]
+#guard emptyGrowth runSlots && (table.element (.owned runSlots)).isNone &&
+  !WindowLaws.changesListed unchecked "grow" [boxed (win runSlots [] 0), number 1]
+
 -- What it says of the elements and the words of a real window.
 def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
-#guard spared "place_back" "w" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
-#guard spared "take_back" "w" (win ringT [7, 8, 9] 4 3) == ([0, 1], ["cap", "head"])
-#guard spared "split_off" "dst" (win slotsT [5, 6] 4) == ([0, 1], ["cap"])
+#guard spared "place_back" "window" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
+#guard spared "take_back" "window" (win ringT [7, 8, 9] 4 3) == ([0, 1], ["cap", "head"])
+#guard spared "split_off" "destination" (win slotsT [5, 6] 4) == ([0, 1], ["cap"])
 
 -- An effect row that leaves out what the row writes breaks it: the length, and the slot appended to.
 def unwritten (r : RowRegion) : StateSetting :=
-  (filled true fun f => (recordRow f).filter fun e => e.2 != r).chapterSetting
+  (filled fun f => (declaredWrites f).filter fun e => e.2 != r).chapterSetting
 #guard !holds (unwritten { path := [], selection := .measure "len" }) "place_back" [win slotsT [7, 8] 4, value 9]
-#guard !holds (unwritten { path := [], selection := .all }) "remove_at" [win slotsT [7, 8, 9] 4, number 0]
+#guard !holds (unwritten { path := [], selection := .window "filled" }) "remove_at" [win slotsT [7, 8, 9] 4, number 0]
 
 /-- A ring whose start is stored as a `u8`, which is no value of the type. The
 table's own function reads it all the same, and no offset of it selects a slot. -/
@@ -105,7 +126,45 @@ def narrow : MT × Owned :=
 #guard !σ.typed narrow.2 narrow.1
 #guard (table.rowStored "place_back" [narrow, value 9]).isNone
 -- So the law needs rows that answer at typed operands alone.
-#guard ((filled false).chapterSetting.rowStored "place_back" [narrow, value 9]).isSome &&
-  !holds (filled false).chapterSetting "place_back" [narrow, value 9]
+#guard (unchecked.rowStored "place_back" [narrow, value 9]).isSome &&
+  !holds unchecked "place_back" [narrow, value 9]
+
+/-- Expected window contents and results, independent of the row evaluators. -/
+structure Example where
+  op : WinOp
+  args : List (MT × Owned)
+  windows : List Owned
+  result : Owned := .unit
+
+def examples : List Example :=
+  let w := fun es => win slotsT es 4
+  let ring := fun es => win ringT es 4 3
+  let inlineT := Ty.prelude "Slots" [Ty.u8] [.lit 4]
+  let v := value 9
+  [⟨.placeBack, [ring [7, 8], v], [(ring [7, 8, 9]).2], .unit⟩,
+   ⟨.takeBack, [ring [7, 8]], [(ring [7]).2], byte 8⟩,
+   ⟨.insertAt, [w [7, 8], number 1, v], [(w [7, 9, 8]).2], .unit⟩,
+   ⟨.removeAt, [ring [7, 8], number 0], [(ring [8]).2], byte 7⟩,
+   ⟨.append, [ring [7], w [8, 9]], [(ring [7, 8, 9]).2, (w []).2], .unit⟩,
+   ⟨.splitOff, [ring [7, 8], number 1, w [9]], [(ring [7]).2, (w [9, 8]).2], .unit⟩,
+   ⟨.placeFront, [ring [7, 8], v], [(win ringT [9, 7, 8] 4 2).2], .unit⟩,
+   ⟨.takeFront, [ring [7, 8]], [(win ringT [8] 4 0).2], byte 7⟩,
+   ⟨.clear, [paged [1]], [(paged []).2], .unit⟩,
+   ⟨.grow, [boxed (win slotsT [] 0), number 1], [rebox (storage 0 1 0 [none])], .unit⟩,
+   ⟨.growPaged, [boxed (paged [1]), number 12],
+     [rebox (storage 1 12 0 (some (big 1) :: List.replicate 11 none))], .unit⟩,
+   ⟨.freeEmpty, [win inlineT [] 4], [], .unit⟩,
+   ⟨.freeEmpty, [boxed (w [])], [], .unit⟩]
+
+#guard windowRows.all fun row => examples.any fun e => e.op.spelling == row.op.spelling
+#guard examples.all fun e => σ.rowStored e.op.spelling e.args == some (e.windows, e.result)
+#guard (σ.rowStored "free_empty" [win (Ty.prelude "Slots" [Ty.u8] [.lit 4]) [1] 4]).isNone
+#guard (σ.rowStored "free_empty" [boxed (win slotsT [1] 4)]).isNone
+
+def frontSlots := [win slotsT [7] 4, value 9]
+#guard frontSlots.all (fun o => σ.typed o.2 o.1) && (winPlaceFront.admits [slotsT, Ty.u8]).isNone &&
+  (winPlaceFront.eval Layouts.machine [slotsT, Ty.u8] (frontSlots.map (·.2))).isSome
+#guard (table.rowStored "place_front" frontSlots).isNone
+#guard (table.rowStored "grow" [boxed (win runSlots [] 0), number 1]).isNone
 
 end ChapterRowsTesting

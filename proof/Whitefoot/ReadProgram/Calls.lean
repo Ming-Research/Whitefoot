@@ -1,0 +1,300 @@
+import Whitefoot.Judge
+import Whitefoot.ReadProgram.Boundaries
+import Whitefoot.ReadRecords.Values
+
+/-!
+# The arguments and paths of a call (FN-2, EFF-5)
+
+The record names a call by its original span within its caller instance.
+Supplied functions use the very application that links the rows, including
+type arguments inferred at a window call. A construction, operation or
+exchange has no call boundary.
+-/
+
+namespace Kernel.ReadProgram
+
+open Modules (Inst CallW PlaceW AtomW)
+
+/-! ## Selection [GRAM-12, ERR-2] -/
+
+/-- The label of a non-default arm. Resolve names in the original record,
+then read the declaration from the same table that supplies the state.
+The record splits a character literal before its suffix [FORM-5]. -/
+def armLabel (b : Built) (sc : NameScope) (i : Nat) (a : Modules.ArmW) : Option Label := do
+  match a.head with
+  | .variant v .. => return .variant v
+  | .lit text suffix =>
+    if let some n := ReadRecords.bodyInt text.toList then return .int n
+    let [.prim ty] := suffix | none
+    let some (.char item _) := charShape (text ++ "_" ++ ty) | none
+    return .int (Int.ofNat item.value)
+  | .name x =>
+    let use := { constNameUse x (some i) a.site with admits := [.namedConst] }
+    let .ok (.target (.decl r _) _) := lookup sc use | none
+    let entry ← constantNamed b.constants (constantName (.named r))
+    return .int (← entry.int?)
+  | .otherwise => none
+
+/-- Each labeled arm selects one value. Only the last arm can be the
+default. Keep repeated values for ERR-2 to judge. -/
+def matchNode (b : Built) (sc : NameScope) (i : Nat) (t : Ty) (arms : List Modules.ArmW) :
+    Option (NodeView Ty) := do
+  let last ← arms.getLast?
+  let other := last.head == .otherwise
+  let labeled := if other then arms.dropLast else arms
+  let labels ← labeled.mapM (armLabel b sc i)
+  return .matchOn t (labels.map fun l => [l]) other
+
+def callTarget (b : Built) (o : Outer) (caller : Inst) (call : CallW) : Option String :=
+  let fn := b.parts.name caller
+  match o.calls.find? fun c => c.caller == fn && c.site == call.site with
+  | some c => some (match c.called with
+    | .inl (a, _) => a.id
+    | .inr h => h.name)
+  | none => do
+    let i ← ReadRecords.calledInstance b.parts.given.modules b.parts.typed caller call.site
+    let name := b.parts.name i
+    guard (b.callable? name).isSome
+    return name
+
+/-- The paths a place selects, the reads of its offsets and the key sets
+on which the selection depends [REF-1, PRE-1]. -/
+structure ActualPlaces where
+  paths : List CodePath
+  offsets : List CodePath := []
+  selectors : List CodePath := []
+
+/-- What the chapter 6 bindings and the flow of references give at a point.
+A reference binding gives its possible targets after dereferencing, including
+their key-set dependencies. A whole constant read has no path. -/
+structure PlaceScope where
+  inv : Inventory
+  binding : String → Option (Ty × BindMode × ActualPlaces)
+  value : AtomW → Option String
+
+/-- A parameter names either its own storage or the place its caller passed.
+No selection the caller made is spelled in this function [REF-1]. -/
+def Callable.parameter (c : Callable) (x : String) : Option (Ty × BindMode × ActualPlaces) := do
+  let (t, m) ← (c.params.lookup x).bind ReadBodies.held
+  let root := if m == .own then SRoot.binding x else .refParam x
+  return (t, m, { paths := [⟨root, []⟩] })
+
+/-- The written steps below a binding, with the values of their positions.
+A page selector and its subscript name one step. Its count reads the length
+word [OP-15]. -/
+def PlaceScope.steps (sc : PlaceScope) : Ty → List Modules.PStep → Option (List RStep)
+  | _, [] => some []
+  | t, step :: rest => do
+    let next (s : RStep) := do
+      let u ← l3Step sc.inv t s
+      return s :: (← sc.steps u rest)
+    match step with
+    | .referent => none
+    | .payload v x => next (.payload v x)
+    | .index i => next (.index (← sc.value i))
+    | .range lo hi => next (.range (← sc.value lo) (← sc.value hi))
+    | .field x =>
+      if x == "pages" && hasPages sc.inv t then
+        match rest with
+        | [.field "len"] => return [.measure "len"]
+        | .index a :: tail =>
+          let s := RStep.page (← sc.value a)
+          let u ← l3Step sc.inv t s
+          return s :: (← sc.steps u tail)
+        | _ => none
+      else if (l3Step sc.inv t (.measure x)).isSome then next (.measure x)
+      else next (.field x)
+
+mutual
+/-- Resolve a place of a record. Reading a reference argument by its name
+and reborrowing its referent give the same paths. -/
+def PlaceScope.read (sc : PlaceScope) : PlaceW → Option ActualPlaces
+  | ⟨x, ss, _⟩ => do
+    let (t, mode, base) ← sc.binding x
+    let below ← match mode, ss with
+      | .ref, .referent :: rest => sc.steps t rest
+      | .ref, [] => some []
+      | .ref, _ => none
+      | .own, _ => sc.steps t ss
+    let offsets ← sc.offsets ss
+    return { base with
+      paths := base.paths.map fun p => { p with steps := p.steps ++ below }
+      offsets := base.offsets ++ offsets }
+
+def PlaceScope.offsets (sc : PlaceScope) : List Modules.PStep → Option (List CodePath)
+  | [] => some []
+  | s :: ss => do return (← sc.offsetStep s) ++ (← sc.offsets ss)
+
+def PlaceScope.offsetStep (sc : PlaceScope) : Modules.PStep → Option (List CodePath)
+  | .index a => sc.offsetReads a
+  | .range lo hi => do return (← sc.offsetReads lo) ++ (← sc.offsetReads hi)
+  | _ => some []
+
+def PlaceScope.offsetReads (sc : PlaceScope) : AtomW → Option (List CodePath)
+  | .lit .. => some []
+  | .read p | .move p | .borrow p => do
+    let q ← sc.read p
+    return q.offsets ++ q.paths
+end
+
+/-- One argument at the point where its value has been captured. A copied
+place can have several targets. All are reads, whereas a move consumes the
+one place it names. A constant folded to a literal has no storage path. -/
+def argumentAt (tc : TypeCells Ty) (concrete : Bool)
+    (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String)
+    (formal : BoundaryParam Ty) (a : AtomW) : Option (CallArg × List CodePath) := do
+  if formal.mode != .owned then
+    let p ← match a with
+      | .read p | .borrow p => read p
+      | _ => none
+    guard (!p.paths.isEmpty)
+    return (.ref p.paths, p.selectors)
+  let v ← value a
+  match a with
+  | .lit .. => return (.byValue false none [] v, [])
+  | .borrow _ => none
+  | .read p | .move p =>
+    let actual ← read p
+    -- Chapter 6 has matched the argument's type to the instantiated
+    -- parameter. At a copy type a template's move denotes a read [FN-2].
+    let consumes := a.isMove && !(concrete && tc.copy formal.type)
+    guard (!consumes || actual.paths.length == 1)
+    return (.byValue consumes actual.paths.head? (actual.paths.drop 1 ++ actual.offsets) v, [])
+
+/-- Arguments are already in parameter order [GRAM-8]. Each key-set read
+keeps its argument's ordinal, including where two arguments use one set. -/
+def callAt (tc : TypeCells Ty) (concrete : Bool) (target : String) (callee : Boundary Ty RelClause) (c : CallW)
+    (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String) : Option CallSite := do
+  guard (c.args.length == callee.params.length)
+  let args ← (callee.params.zip c.args).mapM fun (formal, _, a) => argumentAt tc concrete read value formal a
+  return { callee := target, args := args.map (·.1)
+           selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·) }
+
+/-! ## From the names in a substituted path to the locations of OWN-7 -/
+
+/-- The ordinal or captured position of a step from a given type. -/
+def locationStep (I : ChapterInput) (capture : String → Option Sym) (t : Ty) : RStep → Option (StepR Ty)
+  | .field x => (I.field (.owned t) x).map fun f => .field f.1
+  | .payload v x => do
+    let k ← (I.variants (.owned t)).bind (indexIn v)
+    let (i, _) ← I.payloadField (.owned t) v x
+    return .payload k i
+  | .measure m => ((I.measureCell (.owned t) m).bind MeasureCell.part).map .measure
+  | .part w => some (.part t w)
+  | .page i => (capture i).map (.page t)
+  | .range lo hi => do return .range t (← capture lo) (← capture hi)
+  | .index i => do
+    let k ← capture i
+    if I.cells.keyed t then return .key k
+    if I.cells.segmented t then return .segment t k
+    return .index t k
+  | .below .. => none
+
+/-- A loop header supplies the type below its known prefix and remembers
+whether a path it summarized crossed a measure. A missing capture or type
+leaves the path unresolved. OWN-7 then grants no separation. -/
+def resolvePath (I : ChapterInput) (rootTy : SRoot → Option Ty) (capture : String → Option Sym)
+    (summary : Nat → String → Option (Ty × Bool)) (p : CodePath) : Option (Loc Ty) := do
+  let ty ← rootTy p.root
+  let start : Loc Ty := .path ⟨p.root, []⟩
+  let (loc, _) ← p.steps.foldlM (init := (start, ty)) fun (loc, t) s => do
+    match s with
+    | .below head holder =>
+      let .path anchor := loc | none
+      let (u, measured) ← summary head holder
+      return (.cover anchor (head, holder) [] measured, u)
+    | _ =>
+      let step ← locationStep I capture t s
+      let u ← l3Step I.inv t s
+      return (loc.extend [step], u)
+  return loc
+
+/-! ## Effects contributed by the statement itself [EFF-2] -/
+
+private def readsOf (ps : List CodePath) : List PathAccess :=
+  ps.map fun p => ⟨false, p⟩
+
+/-- The types along the newly written part of a borrow. A ring subscript
+reads the selected place even if the borrow goes on to select a field.
+A page selection reads its base's length. A segment captures its length
+only when the borrow ends there. -/
+private def formation (inv : Inventory) (base : CodePath) (t : Ty) (steps : List RStep) :
+    Option (List CodePath) := do
+  let mut ty := t
+  let mut path := base
+  let mut reads : List CodePath := []
+  let mut ring := false
+  let mut segment := false
+  for step in steps do
+    segment := false
+    match step with
+    | .index _ =>
+      match ty with
+      | .named (.prelude "Ring") .. => ring := true
+      | .named (.prelude "Segments") .. => segment := true
+      | _ => pure ()
+    | .page _ => reads := reads ++ [{ path with steps := path.steps ++ [.measure "len"] }]
+    | _ => pure ()
+    ty := (← l3Step inv ty step)
+    path := { path with steps := path.steps ++ [step] }
+  if ring then reads := reads ++ [path]
+  if segment then reads := reads ++ [{ path with steps := path.steps ++ [.measure "len"] }]
+  return reads
+
+/-- Passing a held reference repeats no selection its formation made. -/
+def PlaceScope.borrowReads (sc : PlaceScope) (p : PlaceW) : Option (List PathAccess) := do
+  let (t, mode, base) ← sc.binding p.base
+  let steps ← match mode, p.steps with
+    | .ref, .referent :: ss => some ss
+    | .ref, [] => some []
+    | .ref, _ => none
+    | .own, ss => some ss
+  let all := steps.getLast? == some (.field "all")
+  let below ← sc.steps t (if all then steps.dropLast else steps)
+  let ty ← below.foldlM (l3Step sc.inv) t
+  let captureAll := all && (rowOf sc.inv ty).subscript.contains .segmentOffset
+  let below ← if all && !captureAll then sc.steps t steps else some below
+  let paths ← base.paths.mapM fun root => do
+    let rs ← formation sc.inv root t below
+    if captureAll then return rs ++ [{ root with steps := root.steps ++ below ++ [.measure "len"] }]
+    return rs
+  return readsOf ((← sc.offsets steps) ++ paths.flatten)
+
+/-- At a generic instance OWN-16 can turn a written move into a copy. -/
+def PlaceScope.consumes (sc : PlaceScope) (tc : TypeCells Ty) (concrete : Bool) (p : PlaceW) : Option Bool := do
+  if !concrete then return true
+  let (t, m, _) ← sc.binding p.base
+  let steps ← sc.steps t (if m == .ref then p.steps.drop 1 else p.steps)
+  return !tc.copy (← steps.foldlM (l3Step sc.inv) t)
+
+private def PlaceScope.access (sc : PlaceScope) (p : PlaceW) (write : Bool) : Option (List PathAccess) := do
+  let places ← sc.read p
+  return readsOf places.offsets ++ places.paths.map fun q => ⟨write, q⟩
+
+/-- A boundary call contributes its row and by-value accesses separately
+in `exhibited`. Its reference formations are evaluated in the caller.
+Operations and constructors have no such boundary. -/
+def PlaceScope.contributions (sc : PlaceScope) (tc : TypeCells Ty) (concrete : Bool)
+    (hasBoundary : CallW → Bool) (s : Modules.StmtW) : Option (List PathAccess) := do
+  let mut out ← match s.kind with
+    | .assign p .. => sc.access p true
+    | .letDestr _ _ _ _ p moved => do
+      sc.access p (← if moved then sc.consumes tc concrete p else some false)
+    | _ => some []
+  for e in s.exprs do
+    let boundary := match e with
+      | .call c => hasBoundary c
+      | _ => false
+    for a in e.atoms do
+      match a with
+      | .lit .. => pure ()
+      | .borrow p => out := out ++ (← sc.borrowReads p)
+      | .read p | .move p =>
+        if !boundary then
+          let (_, m, _) ← sc.binding p.base
+          if m != .ref || !p.steps.isEmpty then
+            let write ← if a.isMove then sc.consumes tc concrete p else some false
+            out := out ++ (← sc.access p write)
+  return out
+
+end Kernel.ReadProgram

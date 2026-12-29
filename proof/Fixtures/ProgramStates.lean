@@ -85,6 +85,15 @@ def whole (name : String) (src : SourceProgram) : IO Unit :=
   demand (if (typingRefusals src).isEmpty && (unreadIn src).isEmpty then [] else
     [s!"{name}: refused by {typingRefusals src}, unread {reprStr (unreadIn src)}"])
 
+/-! ## Dotted operation families [OP-7, OP-17] -/
+
+def shifted (op : String) : SourceProgram := bundle
+  ("fn main() -> result: u8 pure {\n  let n = " ++ op ++ "(514_u64, 1_u32);\n  let x = cvt.wrap::<u64, u8>(n);\n  return x;\n}\n")
+
+#eval whole "shift and narrow" (shifted "ishr.wrap")
+#eval judged "shift and narrow" (shifted "ishr.wrap") []
+#guard typingRefusals (shifted "ishr.nearest") == ["OP-7"]
+
 /-! ## Constants of one spelling -/
 
 #eval whole "a parameter and a binding of one name" constants
@@ -122,6 +131,33 @@ def bySpelling (src : SourceProgram) (I : ChapterInput) : ChapterInput :=
 -- the second module's `size` has the first one's value
 #eval demand (if (refused sized (bySpelling sized)).any (·.1 == "state") then [] else
   [s!"a table by spelling accepts two values: {refused sized (bySpelling sized)}"])
+
+/-! ## A route binds a field even when its clause never reads it [REL-3] -/
+
+def routedNames : SourceProgram := bundle
+  "fn f<const n: u64>() -> result: u64 pure contract {\n  ensures result == n;\n} {\n  return n;\n}\n\nfn main() -> result: Option<u64> pure contract {\n  ensures when Some(value: n): 0_u64 < 1_u64;\n  ensures when Some(value: n): n == 3_u64;\n} {\n  let x = f::<3>();\n  return Some<u64>(value: x);\n}\n"
+
+-- Check the entire route, including binders absent from the body's reads.
+-- Looking at the verdict alone misses a global constant hidden from routeFailure.
+def routesApart (change : ChapterInput → ChapterInput) : Bool := Id.run do
+  let b := builtOf given routedNames
+  let I := change b.relationInput
+  let some main := b.callable? "main" | return false
+  let some c := main.contract b.parts I.relSetting some | return false
+  let names := c.ensures.flatMap fun e => e.route.toList.flatMap fun r => r.binds.map (·.bound)
+  let key := constantName (.parameter fThree "n")
+  let some f := b.callable? (ReadRecords.instanceName fThree) | return false
+  let some d := f.contract b.parts I.relSetting some | return false
+  return names == ["n", "n"] && names.all (fun x => (I.consts x).isNone) &&
+    (I.consts key).any (fun t => t.2 == some 3) && d.ensures.any fun e =>
+      match e.body with
+      | .rel (.cmp .eq (.name "result") (.name x)) => x == key
+      | _ => false
+
+#eval whole "route binders beside a const parameter" routedNames
+#eval judged "route binders beside a const parameter" routedNames []
+#guard routesApart id
+#guard !routesApart (bySpelling routedNames)
 
 /-! ## A step that decides nothing at an instance [PRF-1, FN-2] -/
 

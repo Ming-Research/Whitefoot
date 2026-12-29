@@ -56,17 +56,11 @@ def operationOf (tc : TypeCells Ty) (a : Prelude.Application) (s : Prelude.Speci
   if (windowRow? a s).isSome then some a.name else
     (s.fn.boundary.results.head?.bind (Prelude.construction (P := Unit) tc a.name a.types a.consts)).map fun _ => a.id
 
-/-- What such an operation gives at operands of its types. -/
-def operationGives (I : ChapterInput) (o : Outer) (op : String) (os : List (MT × Owned)) : Option (List Owned × Owned) := do
-  guard (os.all fun x => I.typed x.2 x.1)
-  match windowRows.find? (·.op.spelling == op) with
-  | some row =>
-    let r ← row.eval Layouts.machine (← os.mapM fun x => MT.ownedTy? x.1) (os.map (·.2))
-    return (r.windows, r.result)
-  | none =>
-    let (a, s) ← o.app? op
-    let r ← Prelude.constructionResult I.cells a.name a.types a.consts (← s.fn.boundary.results.head?) (os.map (·.2))
-    return ([], r)
+/-- A construction uses the type and constant arguments of its application.
+`ChapterInput.rowStored` checks operand values and evaluates window rows. -/
+def constructed (tc : TypeCells Ty) (o : Outer) (op : String) (os : List (MT × Owned)) : Option Owned := do
+  let (a, s) ← o.app? op
+  Prelude.constructionResult tc a.name a.types a.consts (← s.fn.boundary.results.head?) (os.map (·.2))
 
 /-- The names a graph leads to from some, through any number of edges: `n`
 steps, for `n` nodes. -/
@@ -99,7 +93,7 @@ def chapterInput (b : Built) (o : Outer) (prm : RowParams) : ChapterInput :=
     rowPaths := fun f x => (rowRegions b o .reads f).filterMap fun (y, r) => if y == x then some r else none
     rowWrites := rowRegions b o .writes
     rowOp := fun f => (o.app? f).bind fun (a, s) => operationOf I.cells a s
-    rowStored := operationGives I o
+    constructed := constructed I.cells o
     rowRefs := fun f => ((o.app? f).map fun x => windowParams x.2).getD []
     component := fun f => (graph.lookup f).getD [f]
     Carried := Lifted MT

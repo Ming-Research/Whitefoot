@@ -1,0 +1,143 @@
+import Fixtures.ChapterSetting
+import Whitefoot.TypeProof.Storage
+import Fixtures.ProgramCallables
+import Whitefoot.ReadProgram.Calls
+
+/-!
+# Calls read from records (FN-2, EFF-5)
+
+The names of the calls in the record must be the names the supplied
+declarations have. Paths with and without a field in common distinguish a
+rejection for overlap from a failure to resolve the paths.
+-/
+
+namespace Kernel.ReadProgram.Fixtures
+
+def entryTargets (src : SourceProgram) : Option (List String) := do
+  let b := builtOf given src
+  let o := outerOf b
+  let main ← b.callable? "main"
+  let (_, _, d) ← Modules.definitionOf b.parts.raw main.inst.fn
+  d.writtenCalls.mapM fun (_, c) => callTarget b o main.inst c
+
+#guard entryTargets constants == some [ReadRecords.instanceName fThree]
+#guard (entryTargets supplies).any fun ns =>
+  ns.length == 5 && ns.eraseDups.length == 5 && ns.all fun n => (suppliedIn supplies).any (·.1 == n)
+
+/-- The constructor is identified by instance, the window row by spelling.
+The first two calls construct empty windows with capacity four. The next
+two append at their respective element types. A front insertion needs a
+ring even when its operands individually have their declared types. -/
+def storageCalls : Bool := Id.run do
+  let b := builtOf given supplies
+  let o := outerOf b
+  let I := chapterInput b o (rowInputs b o (selectedOf b))
+  let some [a, b', x, y, _] := entryTargets supplies | return false
+  let empty := ChapterSettingCases.storage 0 4 0 [none, none, none, none]
+  let puts (width : Nat) (n : Int) (fn : String) :=
+    let v := Owned.int width false n
+    let t := Ty.prelude "Slots" [.int width false] [.lit 4]
+    let os := [(MT.owned t, empty), (.owned (.int width false), v)]
+    let full := ChapterSettingCases.storage 1 4 0 [some v, none, none, none]
+    I.rowOp fn == some "place_back" && I.rowStored "place_back" os == some ([full], Owned.unit) &&
+      (I.rowStored "place_front" os).isNone
+  return [a, b'].all (fun id => I.rowOp id == some id && I.rowStored id [] == some ([], empty)) &&
+    puts 8 1 x && puts 64 2 y
+
+#guard storageCalls
+
+/-- The same call reads one field and writes the other, or reads and writes
+the same field. The parameter names and caller's fields are deliberately
+different. -/
+def fieldCall (field : String) : SourceProgram := bundle
+  ("struct Pair {\n  a: u64;\n  b: u64;\n}\n\nfn put(dst: &u64, src: &u64) -> result: unit writes(dst), reads(src) {\n  set dst^ = src^;\n  return unit;\n}\n\nfn main(p: &Pair) -> result: unit writes(p) {\n  put(dst: &p^.a, src: &p^." ++ field ++ ");\n  return unit;\n}\n")
+
+def fieldComparison (field : String) : Option (Option Eff5Fail) := do
+  let b := builtOf given (fieldCall field)
+  let main ← b.callable? "main"
+  let (_, _, d) ← Modules.definitionOf b.parts.raw main.inst.fn
+  let (_, c) ← d.writtenCalls.head?
+  let o := outerOf b
+  let target ← callTarget b o main.inst c
+  let callee ← (b.callable? target).bind b.boundary?
+  let sc : PlaceScope := { inv := b.inv, binding := main.parameter, value := fun _ => none }
+  let site ← callAt b.relationInput.cells false target callee c sc.read sc.value
+  let rootTy : SRoot → Option Ty
+    | .refParam x => (main.params.lookup x).bind referentOf
+    | _ => none
+  let st : OverlapAt Ty :=
+    { tc := b.relationInput.cells, pr := fun _ => false, opened := []
+      resolve := resolvePath b.relationInput rootTy (fun _ => none) (fun _ _ => none) }
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  return eff5Check st callee site
+
+#guard fieldComparison "b" == some none
+#guard fieldComparison "a" == some (some
+  ⟨⟨true, .mk (.refParam "p") [.field "a"]⟩, ⟨false, .mk (.refParam "p") [.field "a"]⟩⟩)
+
+end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- Only the callee's assignment exhibits these two effects. Forming
+references to the fields in its caller adds no reads of the fields. -/
+def assignmentEffects (name : String) : Option (List PathAccess) := do
+  let b := builtOf given (fieldCall "b")
+  let c ← b.callables.find? fun c => (c.name == "main") == (name == "main")
+  let (_, _, d) ← Modules.definitionOf b.parts.raw c.inst.fn
+  let s ← d.stmts.head?
+  let sc : PlaceScope := { inv := b.inv, binding := c.parameter, value := fun _ => none }
+  sc.contributions b.relationInput.cells false (fun _ => true) s
+
+#guard assignmentEffects "main" == some []
+#guard assignmentEffects "put" == some [⟨true, .mk (.refParam "dst") []⟩, ⟨false, .mk (.refParam "src") []⟩]
+
+def borrowedIndex (name : String) : Option (List PathAccess) := do
+  let b := builtOf given constants
+  let t := Ty.prelude name [Ty.u8] [.lit 4]
+  let sc : PlaceScope :=
+    { inv := b.inv
+      binding := fun x => some (t, .ref, { paths := [.mk (.refParam x) []] })
+      value := fun _ => some "k" }
+  let i := Modules.AtomW.lit "0" default default
+  sc.borrowReads ⟨"p", [.referent, .index i], default⟩
+
+#guard borrowedIndex "Ring" == some [⟨false, .mk (.refParam "p") [.index "k"]⟩]
+#guard borrowedIndex "Slots" == some []
+
+/-- A template passes `move x` to a function taking T by value. Its
+argument is read at T = u8 and consumed at T = Box<u8> [FN-2, EFF-5]. -/
+def movedEffect (t : Ty) : Option (List PathAccess) := do
+  let callee : Boundary Ty RelClause :=
+    { params := [⟨"item", .owned, t⟩], results := [], row := [], waits := false
+      requires := [], ensures := [], supplied := false }
+  let call : Modules.CallW :=
+    { callee := default, args := [("item", .move ⟨"x", [], default⟩)], site := default }
+  let read := fun (_ : Modules.PlaceW) => some ({ paths := [.mk (.binding "x") []] } : ActualPlaces)
+  let tc := (builtOf given constants).relationInput.cells
+  let site ← callAt tc true "take" callee call read (fun _ => some "value")
+  return (byValueEffects site.args).map (·.access)
+
+#guard movedEffect Ty.u8 == some [⟨false, .mk (.binding "x") []⟩]
+#guard movedEffect (Ty.prelude "Box" [Ty.u8]) == some [⟨true, .mk (.binding "x") []⟩]
+
+/-- ERR-2 compares decoded values. A named constant and a character
+literal can denote the same integer even though their spellings differ. -/
+def matchEffects (n : String) : Option (Option Err2Fail) := do
+  let src := bundle ("const k: u8 = " ++ n ++ "_u8;\n\nfn main(x: u8) -> result: unit pure {\n  match x {\n    k => {\n      return unit;\n    }\n    'A'_u8 => {\n      return unit;\n    }\n    else => {\n      return unit;\n    }\n  }\n}\n")
+  let b := builtOf given src
+  let main ← b.callable? "main"
+  let (m, f, d) ← Modules.definitionOf b.parts.raw main.inst.fn
+  let sc := NameScope.of given.modules given.types b.parts.raw m f d
+  let s ← d.stmts.head?
+  let .matchS _ arms := s.kind | none
+  let .matchOn t labels other ← matchNode b sc 0 Ty.u8 arms | none
+  guard other
+  letI := b.typeSys
+  return err2Check t labels other
+
+#guard matchEffects "64" == some none
+#guard matchEffects "65" == some (some ⟨.twice (.int 65)⟩)
+
+end Kernel.ReadProgram.Fixtures
