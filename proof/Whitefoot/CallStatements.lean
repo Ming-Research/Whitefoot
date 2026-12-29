@@ -2,6 +2,7 @@ import Whitefoot.ArgumentPaths
 import Whitefoot.Renaming
 import Whitefoot.Statements
 import Whitefoot.Concurrency
+import Whitefoot.Rows
 
 /-!
 # The statements of part L6
@@ -454,11 +455,14 @@ def HostCallWithinRow : Prop :=
         ∃ (k : Nat) (dest : Place) (writes : List Place) (next : P),
           st.mode = .host k dest writes next none ∧ ∃ w ∈ writes, a.place = st.reached w
 
-/-- The rows of a step that copies the values of `src` to `dst`, in order,
-and goes on at `next`. -/
-def copyRow {P : Type} : List Place → List Place → P → Row P
-  | s :: ss, d :: ds, next => .read s fun h => .write d h (copyRow ss ds next)
-  | _, _, next => .finish (.goto next)
+/-- Collect the results before any write can overwrite a later source. -/
+def readResults {P : Type} : List Place → (List Held → Row P) → Row P
+  | [], k => k []
+  | p :: ps, k => .read p fun h => readResults ps fun hs => k (h :: hs)
+
+/-- Write the saved results in return order, then resume the caller. -/
+def copyRow {P : Type} (src dst : List Place) (next : P) : Row P :=
+  readResults (src.take dst.length) fun vs => writeAll (dst.zip vs) (.finish (.goto next))
 
 /-- What deduplication reads of a call node's control as `NodeRealized`
 gives it for a call that starts no strand: the argument values, the places
