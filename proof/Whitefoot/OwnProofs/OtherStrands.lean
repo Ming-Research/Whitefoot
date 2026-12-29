@@ -1399,25 +1399,36 @@ theorem release_unread (reach : R.Reached m) (live : m.ended = none) (found : m.
   · rw [root]
     exact OwedRetire.own_unread own ne
 
-/-- A step of a strand, one it owes included, leaves every root another strand
-with a frame can read as it was. What a step owes writes no store, or consumes
-a binding of an activation of its own strand, or the root of an object whose
-life has ended, which no strand holds. -/
-theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
-    (hother : m.strand? t = some other) (busy : other.frames ≠ []) :
+/-- Exactly the queue information needed to protect a different strand. -/
+structure PendingApart (s t : StrandId) (st other : Strand P) : Prop where
+  delivery : ∀ {o d tail}, st.pending = .endOfLife o (some d) :: tail →
+    ∃ a x, d = Place.binding a x ∧ a.1 = s
+  release : ∀ {p w tail}, st.pending = .release p w :: tail → ¬ Readable t other.holding p.root
+  drop : ∀ {a tail}, st.pending = .drop a :: tail → a.1 = s
+
+theorem pendingApart (reach : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
+    (ne : t ≠ s) (hother : m.strand? t = some other) : PendingApart s t st other := by
+  refine ⟨?_, fun due => release_unread reach live found ne hother due, ?_⟩
+  · intro o d tail due
+    have receiver : ExitFacts.lifeReceiver R st.frames (some d) tail :=
+      pendingHeadOrigin C P Ty R m s st (.endOfLife o (some d)) tail reach live found due
+    obtain ⟨f, callers, x, frames, eq⟩ := receiver.root
+    exact ⟨f.act, x, eq, (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some found) f
+      (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)⟩
+  · intro a tail due
+    exact (pendingHeadOrigin C P Ty R m s st (.drop a) tail reach live found due).2.1
+
+omit [DecidableEq Ty] in
+theorem pendingReads {c : C} {env : Env} (step : stepBy c env m s = some m')
+    (found : m.strand? s = some st) (pending : st.pending ≠ []) (ne : t ≠ s)
+    (hother : m.strand? t = some other) (later : m'.statementsLive)
+    (apart : PendingApart s t st other) :
     SameOn (Readable t other.holding) m.store m'.store := by
-  obtain ⟨reach, _, found, step, _⟩ := id hfrom
-  by_cases pending : st.pending = []
-  · exact same_of_quiet (src := .strand s) reach.2.2.1 step (step_quiet hfrom pending ne hother busy)
-  obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
-  have live := (stepStrand_next_shape next).1
   cases due : st.pending with
   | nil => exact absurd due pending
   | cons head tail =>
-    have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found due
     cases head with
     | endOfLife o receiver =>
-      have from_ : ExitFacts.lifeReceiver R st.frames receiver tail := origin
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found due
       have store : m'.store = m₁.store := by rw [after]; rfl
       have strands : m'.strands =
@@ -1429,10 +1440,10 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       refine ⟨fun r hr => StoreSame.endOfLife_same ends fun d to => ?_,
         fun b n _ => by rw [StoreSame.endOfLife_acts ends]⟩
       subst to
-      obtain ⟨f, callers, x, frames, rfl⟩ := from_.root
+      obtain ⟨act, x, rfl, own⟩ := apart.delivery due
       refine ⟨?_, ?_, ?_, ?_⟩
       · rintro rfl
-        exact ConsumeKeeps.life_unheld hfrom.next_live ends (by rw [after]; rfl) strands
+        exact ConsumeKeeps.life_unheld later ends (by rw [after]; rfl) strands
           (fun same => (ne ((ExitOthers.strand_id hother).symm.trans (same.trans sid))).elim)
           (List.mem_of_find?_eq_some hother) hr
       · rintro rfl
@@ -1440,11 +1451,9 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       · rintro rfl
         exact hr
       · rintro rfl
-        exact OwedRetire.own_unread
-          ((ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some found) f
-            (by rw [frames]; exact List.mem_cons_self)).trans sid) ne hr
+        exact OwedRetire.own_unread own ne hr
     | release p walk =>
-      have unread := release_unread reach live found ne hother due
+      have unread := apart.release due
       obtain ⟨m₁, pend, e, released, after⟩ := ConsumeKeeps.release_step_shape step found due
       obtain ⟨store, put, extends', _⟩ := ConsumeKeeps.release_shape released
       have kept := ConsumeKeeps.Released.of_put put
@@ -1456,7 +1465,7 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       rintro rfl
       exact unread hr
     | drop a =>
-      obtain ⟨_, own, _⟩ := origin
+      have own := apart.drop due
       obtain ⟨X, e, _, _, _, after⟩ := OwedRetire.drop_step_shape step found due
       have eq : m'.store = m.store.dropActivation a := by
         rw [after]
@@ -1472,22 +1481,30 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
         show b ∈ m.store.acts.filter (· != a) ↔ _
         simp [apart]
 
-/-- Nor does such a step add an event that puts a reference into one of these
-roots, or that ends a reference through one of them. -/
-theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
+
+/-- A step of a strand, one it owes included, leaves every root another strand
+with a frame can read as it was. What a step owes writes no store, or consumes
+a binding of an activation of its own strand, or the root of an object whose
+life has ended, which no strand holds. -/
+theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
     (hother : m.strand? t = some other) (busy : other.frames ≠ []) :
-    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable t other.holding) e := by
+    SameOn (Readable t other.holding) m.store m'.store := by
   obtain ⟨reach, _, found, step, _⟩ := id hfrom
   by_cases pending : st.pending = []
-  · obtain ⟨new, trace, apart⟩ := (step_quiet hfrom pending ne hother busy).events
-    exact ⟨new, trace, fun e he => (apart e he).1⟩
+  · exact same_of_quiet (src := .strand s) reach.2.2.1 step (step_quiet hfrom pending ne hother busy)
   obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
   have live := (stepStrand_next_shape next).1
-  have record := ExitHistory.recording reach
+  exact pendingReads step found pending ne hother hfrom.next_live (pendingApart reach live found ne hother)
+
+omit [DecidableEq Ty] in
+theorem pendingEvents {c : C} {env : Env} (step : stepBy c env m s = some m')
+    (found : m.strand? s = some st) (pending : st.pending ≠ []) (ne : t ≠ s)
+    (hother : m.strand? t = some other) (later : m'.statementsLive)
+    (apart : PendingApart s t st other) (record : m.record = true) :
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable t other.holding) e := by
   cases due : st.pending with
   | nil => exact absurd due pending
   | cons head tail =>
-    have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found due
     cases head with
     | endOfLife o receiver =>
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found due
@@ -1498,24 +1515,20 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
           OwedRetire.evApart_of_harmless (d := .word o) (.inl (kinds e he)) id⟩
       | some d =>
         -- the delivery consumes the root of the ended object and writes a binding of its own strand
-        have from_ : ExitFacts.lifeReceiver R st.frames (some d) tail := origin
-        obtain ⟨f, callers, x, frames, rfl⟩ := from_.root
+        obtain ⟨act, x, rfl, own⟩ := apart.delivery due
         obtain ⟨ob, _, _, _, strands, _, traced⟩ := ConsumeKeeps.life_shape ends
         obtain ⟨evs, a, grows, kinds⟩ := traced record
         have sid : st.id = s := ExitOthers.strand_id found
-        have own : f.act.1 = s :=
-          (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some found) f
-            (by rw [frames]; exact List.mem_cons_self)).trans sid
         have unheld : ¬ Readable t other.holding (ob.kind.root o) := by
           cases ob.kind with
           | frozen => exact id
           | word => exact id
           | shared =>
-            exact ConsumeKeeps.life_unheld hfrom.next_live ends (by rw [after]; rfl)
+            exact ConsumeKeeps.life_unheld later ends (by rw [after]; rfl)
               (st' := { st with steps := st.steps + 1, pending := pend ++ tail }) (by rw [after, ← strands]; rfl)
               (fun same => (ne ((ExitOthers.strand_id hother).symm.trans (same.trans sid))).elim)
               (List.mem_of_find?_eq_some hother)
-        refine ⟨evs ++ [⟨s, .access { kind := .write, place := Place.binding f.act x }, a, false⟩], ?_, fun e he => ?_⟩
+        refine ⟨evs ++ [⟨s, .access { kind := .write, place := Place.binding act x }, a, false⟩], ?_, fun e he => ?_⟩
         · rw [show m'.trace = m₁.trace by rw [after]; rfl, grows]
           apply Array.ext'
           simp
@@ -1529,7 +1542,7 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
           · exact .inr (by rw [kind]; exact ⟨rfl, rfl, rfl⟩)
         · rw [List.mem_singleton.mp he]
           refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩
-          have e : EvKind.access { kind := .write, place := Place.binding f.act x } = .access w := e
+          have e : EvKind.access { kind := .write, place := Place.binding act x } = .access w := e
           cases e
           exact OwedRetire.own_unread own ne
     | release p walk =>
@@ -1537,9 +1550,9 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       obtain ⟨store, _, extends', _⟩ := ConsumeKeeps.release_shape released
       obtain ⟨new, trace, kinds⟩ := extends'.trace record
       exact ⟨new, by rw [after]; exact trace, fun e he =>
-        OwedRetire.evApart_of_harmless (d := p.root) (kinds e he) (release_unread reach live found ne hother due)⟩
+        OwedRetire.evApart_of_harmless (d := p.root) (kinds e he) (apart.release due)⟩
     | drop a =>
-      obtain ⟨_, own, _⟩ := origin
+      have own := apart.drop due
       obtain ⟨X, e, _, _, _, after⟩ := OwedRetire.drop_step_shape step found due
       obtain ⟨new, trace, kinds⟩ := ExitSeparate.emit_new m s (activationEnd m a) record
       refine ⟨new, by rw [after]; exact trace, fun x hx => ?_⟩
@@ -1547,6 +1560,20 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       refine ExitOthers.evApart_scopeEnd eq fun r hr => ?_
       obtain ⟨n, rfl⟩ := mine r hr
       exact OwedRetire.own_unread own ne
+
+/-- Nor does such a step add an event that puts a reference into one of these
+roots, or that ends a reference through one of them. -/
+theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
+    (hother : m.strand? t = some other) (busy : other.frames ≠ []) :
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable t other.holding) e := by
+  obtain ⟨reach, _, found, step, _⟩ := id hfrom
+  by_cases pending : st.pending = []
+  · obtain ⟨new, trace, apart⟩ := (step_quiet hfrom pending ne hother busy).events
+    exact ⟨new, trace, fun e he => (apart e he).1⟩
+  obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
+  have live := (stepStrand_next_shape next).1
+  exact pendingEvents step found pending ne hother hfrom.next_live (pendingApart reach live found ne hother)
+    (ExitHistory.recording reach)
 
 end
 

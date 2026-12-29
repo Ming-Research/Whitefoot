@@ -395,6 +395,63 @@ theorem ArrivedOn.deliveryValues (h : Q.ArrivedOn ms ss n)
     | owned v => exact ⟨v, w, stored, rfl⟩
     | ref | range => simp [holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, stored] at fit
 
+/-- A binding release or a drop names the acting strand. An object release
+names a dead object, whereas every held state is live. Neither fact needs
+the extra conditions enabling occupancy and cleanup. -/
+theorem ArrivedOn.pendingApart (path : Q.ArrivedOn ms ss n) (h : Q.ArrivalOn ms ss n)
+    (live : (ms n).ended = none) {s t : StrandId} {st other : Strand P}
+    (found : (ms n).strand? s = some st) (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
+    OtherStrands.PendingApart s t st other := by
+  have mem : st ∈ (ms n).strands := List.mem_of_find?_eq_some found
+  have sid := ExitOthers.strand_id found
+  rcases h.balance with count | done
+  · have queue := count.queue st mem
+    have ready := queue.ready
+    refine ⟨?_, ?_, ?_⟩
+    · intro o d tail due
+      obtain ⟨_, receiver⟩ := path.delivery st mem o d (by rw [due]; exact List.mem_cons_self)
+      obtain ⟨f, callers, x, frames, eq⟩ := receiver.root
+      exact ⟨f.act, x, eq, (path.shape.1.2 st mem f (by rw [frames]; exact List.mem_cons_self)).1.trans sid⟩
+    · intro p w tail due
+      rw [due, StrandCount.Ready] at ready
+      have item := queue.items (.release p w) (by rw [due]; exact List.mem_cons_self)
+      rcases item with ⟨a, x, root⟩ | ⟨kind, o, rfl, _⟩
+      · rw [root]
+        exact OwedRetire.own_unread ((ready.1 a x root).1.trans sid) ne
+      · cases kind with
+        | frozen => exact id
+        | word => exact id
+        | shared =>
+          intro held
+          have listed : o ∈ StrandCount.releasing (ms n).strands := by
+            refine List.mem_flatMap.mpr ⟨st, mem, ?_⟩
+            rw [due]
+            exact List.mem_filterMap.mpr ⟨_, List.mem_cons_self, StrandCount.stateOf_root .shared o w⟩
+          have dead := (count.released o listed).1
+          obtain ⟨ob, look, alive⟩ := h.live other (List.mem_of_find?_eq_some lookup) o (.inl held)
+          simp [HandleCount.life, look, alive] at dead
+    · intro a tail due
+      rw [due, StrandCount.Ready] at ready
+      exact ready.1.trans sid
+  · rw [live] at done
+    cases done.1
+
+theorem ArrivedOn.pendingEffects (path : Q.ArrivedOn ms ss (n + 1)) (h : Q.ArrivalOn ms ss n)
+    {s t : StrandId} {st other : Strand P} (source : ss n = .strand s)
+    (found : (ms n).strand? s = some st) (due : st.pending ≠ [])
+    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
+    StrandLocal.SameOn (StrandLocal.Readable t other.holding) (ms n).store (ms (n + 1)).store ∧
+    ∃ new : List Event, (ms (n + 1)).trace = (ms n).trace ++ new.toArray ∧
+      ∀ e ∈ new, StrandLocal.EvApart (StrandLocal.Readable t other.holding) e := by
+  have step := path.path.taken n (Nat.lt_succ_self _)
+  have later := (h.nextLive step).2
+  rw [source] at step
+  have taken : stepBy Q.code Q.env (ms n) s = some (ms (n + 1)) := step
+  obtain ⟨_, _, next⟩ := stepBy_next taken
+  have apart := (path.cut (Nat.le_succ n)).pendingApart h (stepStrand_next_shape next).1 found ne lookup
+  exact ⟨OtherStrands.pendingReads taken found due ne lookup later apart,
+    OtherStrands.pendingEvents taken found due ne lookup later apart h.agreed.run.agree.1⟩
+
 theorem AgreedOn.caller (h : Q.AgreedOn ms ss n) (checks : Q.Static) : Q.CallerFit (ms n) := by
   cases h with
   | start eq _ _ =>
