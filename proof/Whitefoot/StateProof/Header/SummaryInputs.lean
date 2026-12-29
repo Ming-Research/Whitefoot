@@ -357,6 +357,8 @@ structure Arrived (E I : State σ) (h : HeaderInfo) (nexts : List (State σ)) (a
   laws : StateLaws σ
   wf : E.WellFormed = true
   formed : h.formedIn E nexts = true
+  listed : h.keptByNexts E nexts = true
+  source : I = E ∨ I ∈ nexts
   shares : SharesRoots E I
   roots : ∀ r ev ty, E.rootVer r = some ev → E.tyOf ev = some ty →
     ∃ ver, I.rootVer r = some ver ∧ I.tyOf ver = some ty
@@ -472,8 +474,8 @@ theorem follows (A : Arrived E I h nexts a0 a v0 v w) {root sv : String}
     (hs : h.summaries.any (·.1 == root) = false) :
     ∃ p, a.place root = some p ∧
       a.store.get? p = contentIn (evalAll σ w (headerSummaries E h)) sv := by
-  obtain ⟨p, hp, agree⟩ := Iterations.kept_from headerExtends headerOverlayObserved A.laws A.wf A.formed A.shares
-    A.covers A.first A.inputs.1 A.inputs.2.2.2 (r := (root, sv)) (mem_of_lookup _ hv) hs
+  obtain ⟨p, hp, agree⟩ := Iterations.kept_from A.laws A.wf A.formed A.listed A.source A.shares A.covers A.first
+    A.inputs.1 A.inputs.2.2.2 (r := (root, sv)) (mem_of_lookup _ hv) hs
   unfold RootAgreement at agree
   dsimp only at agree
   rw [formal_known A.wf A.wfS A.knownS, plain] at agree

@@ -125,6 +125,7 @@ structure CounterShape (entering : State σ) (h : HeaderInfo) (H : State σ) (b 
   name : H.names.lookup b.name = some b.root
   root : H.rootVer b.root = some b.ver
   type : H.tyOf b.ver = some tl
+  node : (⟨b.ver, .ver (.value b.value), tl⟩ : SNode σ) ∈ H.nodes
   names : ∀ y, y ≠ b.name → H.names.lookup y = entering.names.lookup y
   roots : ∀ r, r ≠ b.root → H.rootVer r = (headerSummaries entering h).rootVer r
   known : H.known = entering.known
@@ -182,14 +183,13 @@ theorem counter_shape (hl : StateLaws σ) (derives : State σ → Obligation →
     dsimp only
     rw [htlo]
     exact hB
-  refine ⟨?_, ?_, ?_, fun y hy => ?_, fun r hr => ?_, ?_⟩
+  have hn : (⟨b.ver, .ver (.value b.value), tl⟩ : SNode σ) ∈ (headerValues σ derives entering h).nodes := by
+    rw [hH.nodes]
+    exact List.mem_cons_self
+  refine ⟨?_, ?_, tyOf_of_mem wfH.nodup hn, hn, fun y hy => ?_, fun r hr => ?_, ?_⟩
   · rw [hH.names, List.lookup_cons, beq_self_eq_true]
   · unfold State.rootVer
     rw [hH.roots, List.lookup_cons, beq_self_eq_true]
-  · have hn : (⟨b.ver, .ver (.value b.value), tl⟩ : SNode σ) ∈ (headerValues σ derives entering h).nodes := by
-      rw [hH.nodes]
-      exact List.mem_cons_self
-    exact tyOf_of_mem wfH.nodup hn
   · rw [hH.names, List.lookup_cons, beq_eq_false_iff_ne.2 hy]
     show List.lookup y (s.names.filter (·.1 != b.name)) = _
     rw [lookup_filter_ne b.name y hy, quiet.names, hm.rooted.names]

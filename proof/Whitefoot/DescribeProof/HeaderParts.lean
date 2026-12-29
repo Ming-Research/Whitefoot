@@ -80,7 +80,7 @@ theorem partial_overlay (laws : StateLaws σ) {cs : List ChangedPlace} {pj : Boo
     ownedAlike free (headerOverlay σ pj o x ty cs) x = true := by
   obtain ⟨takes, room⟩ := overlay_takes laws ok pj o x ty
   exact alike_taken ends (overlay_differs pj o x ty cs) takes room
-    (headerOverlay_mix pj o x ty cs o (.left o x)) follows
+    (headerOverlay_mix pj o x ty cs) follows
 
 open StateProof.HeaderSummary (versionName)
 

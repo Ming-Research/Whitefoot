@@ -424,6 +424,7 @@ import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
 import Fixtures.IterationInputs
 import Fixtures.LoopStretches
+import Fixtures.CountedLoops
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
 import Fixtures.SelectedReferencesTesting
@@ -448,6 +449,7 @@ import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.MovedWholeBorrow
 import Fixtures.UnobservedReferent
+import Fixtures.EarlierContents
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
