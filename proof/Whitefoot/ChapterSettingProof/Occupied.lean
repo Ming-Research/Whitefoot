@@ -30,7 +30,7 @@ theorem valueSteps (plain : StructsPlain I) : StepsWithin I.chapterSetting I.cel
   rw [(partMode_some mode).2]
   rfl
 
-private theorem value_root {ty : MT} {w : Owned} (h : I.typed w ty = true) :
+theorem value_root {ty : MT} {w : Owned} (h : I.typed w ty = true) :
     ∃ s, valueTy ty = some s ∧ fitsTy I.cells s w = true := by
   have no := typed_no_run h
   cases ty with
@@ -68,9 +68,7 @@ theorem replaced (plain : StructsPlain I) (a x y : Owned) (ty el : MT) (path : P
   have put : st.put (b.below path) (some (.owned x)) = some after := by
     have root : st.root? r = some (.owned a) := here
     cases path with
-    | nil =>
-      obtain rfl := Option.some.inj (show some x = some y from edit)
-      rfl
+    | nil => cases a <;> cases edit
     | cons i p => simp [Store.put, Place.below, b, root, edit, after]
   rw [(valueTy_spec _ _ last).1] at new
   have kept := (FitEdit.put_fit cells_lawful put whole top addr ⟨c, got⟩

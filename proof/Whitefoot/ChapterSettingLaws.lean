@@ -1,5 +1,4 @@
-import Whitefoot.ChapterSettingProof.Occupied
-import Whitefoot.ChapterSettingProof.Measures
+import Whitefoot.ChapterSettingProof.Presence
 
 /-!
 # Which laws of `StateLaws` the chapters' setting is still to be proved to meet
@@ -164,6 +163,10 @@ theorem chapterEntriesTyped : ChapterEntriesTyped := by
   exact ChapterInput.occupied L.plain typed
     (.cons _ [] el el (.entry k el elem) (.nil _ _)) found
 
+theorem chapterSlotInside : ChapterSlotInside := fun I _ => ChapterInput.slot_inside (I := I)
+
+theorem chapterPartPresent : ChapterPartPresent := fun _ L => ChapterInput.part_present L.plain
+
 /-! ## All of them -/
 
 /-- The chapters' setting meets every law of `StateLaws`, given those still
@@ -173,8 +176,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (rowTruth : ChapterRowTruth) (rowQuery : ChapterRowQuery) (rowFactsNames : ChapterRowFactsNames)
     (rowFactsStable : ChapterRowFactsStable) (measureFactsNames : ChapterMeasureFactsNames)
     (measureFactsStable : ChapterMeasureFactsStable)
-    (partPresent : ChapterPartPresent)
-    (slotInside : ChapterSlotInside)
+   
     (equalValues : ChapterEqualValues) :
     StateLaws I.chapterSetting where
   theory_sound := (ChapterInput.theory_laws (I := I)).1
@@ -225,11 +227,11 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   element_len := ChapterInput.element_len
   slot_outside := ChapterInput.slot_outside
   parts_distinct := ChapterInput.parts_distinct
-  part_present := partPresent I L
+  part_present := chapterPartPresent I L
   part_inside := ChapterInput.part_inside
   slots_typed := chapterSlotsTyped I L
   entries_typed := chapterEntriesTyped I L
-  slot_inside := slotInside I L
+  slot_inside := chapterSlotInside I L
   run_slots := ChapterInput.run_slots
   slots_aligned := ChapterInput.slots_aligned
   support_beside_len := ChapterInput.support_beside_len

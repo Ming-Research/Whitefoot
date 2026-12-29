@@ -1,5 +1,6 @@
 import Whitefoot.ChapterSettingProof.OwnSteps
 import Whitefoot.ChapterSettingProof.Occupied
+import Whitefoot.ChapterSettingProof.Presence
 import Whitefoot.DescribeProof.WaysKept.WindowLayout
 import Whitefoot.DescribeProof.WaysKept.WindowEnds
 import Whitefoot.DescribeProof.WaysKept.ContainerTypes
