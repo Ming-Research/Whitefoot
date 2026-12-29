@@ -296,8 +296,8 @@ private theorem target_shape (d : RowDone C P Ty) {a : Place} (mem : a ∈ rowHo
     obtain ⟨T, decl, _⟩ := Option.bind_eq_some_iff.mp address
     exact ⟨⟨.constant c, []⟩, T, ov_covers_iff.mpr ⟨eq, List.nil_prefix⟩,
       by simp [RowEdit.addressTy, decl, RowEdit.route],
-      constant_fit_of d.toRowContext (ConstantsKept.ConstsSame.refl _) decl⟩
-  · obtain ⟨U, typedA, fit⟩ := EntryOccupancy.entry_fit d.toRowContext mem
+      constant_fit_of d.toRowContext.toInput (ConstantsKept.ConstsSame.refl _) decl⟩
+  · obtain ⟨U, typedA, fit⟩ := EntryOccupancy.entry_fit d.toRowContext.toInput mem
     exact ⟨a, U, ov_covers_refl a,
       address_of_placed (fun c eq => const ⟨c, eq⟩) typedA address under, fit⟩
 
@@ -334,7 +334,7 @@ theorem dest_above (respects : Respects d k) (writes : ∀ p, Entry d p → ∀ 
   have notOwn : ∀ y, q ≠ Place.binding d.f.act y := fun y eq => outside.own y (congrArg Place.root eq)
   have held := (dest_held respects hq kept above lt).resolve_left fun ⟨y, eq⟩ => notOwn y eq
   obtain ⟨e, he, write, r, hr, over⟩ := outside.entry (dest_origin d hq)
-  obtain ⟨a, mem, rfl, _⟩ := entry_hole d.toRowContext he write hr []
+  obtain ⟨a, mem, rfl, _⟩ := entry_hole d.toRowContext.toInput he write hr []
   have top := ov_covers_trans (ov_covers_below a _) over
   obtain ⟨x, U, coverA, addressX, fit⟩ := target_shape d mem ⟨T, address⟩ (ov_covers_trans top cover)
   exact dest_parts respects writes hq outside kept above lt
@@ -353,7 +353,7 @@ theorem dest_table (respects : Respects d k) (writes : ∀ p, Entry d p → ∀ 
     fun y eq => outside.own y (congrArg Place.root eq)
   have held := (dest_held respects hq kept above lt).resolve_left fun ⟨y, eq⟩ => notOwn y eq
   obtain ⟨g, he, write, r, hr, over⟩ := Outside.entry (p := c.below [Layout.lengths]) outside (dest_origin d hq)
-  obtain ⟨a, mem, rfl, _⟩ := entry_hole d.toRowContext he write hr []
+  obtain ⟨a, mem, rfl, _⟩ := entry_hole d.toRowContext.toInput he write hr []
   have top := ov_covers_trans (ov_covers_below a _) over
   have shape : ∃ x U, x.covers c = true ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d.toRowContext) x = some U ∧
       holdsFitExcept d.R.tc d.m.store U x [] = true := by
@@ -366,8 +366,8 @@ theorem dest_table (respects : Respects d k) (writes : ∀ p, Entry d p → ∀ 
       obtain ⟨V, decl, _⟩ := Option.bind_eq_some_iff.mp decl
       exact ⟨⟨.constant n, []⟩, V, ov_covers_iff.mpr ⟨root.trans eq, List.nil_prefix⟩,
         by simp [RowEdit.addressTy, decl, RowEdit.route],
-        constant_fit_of d.toRowContext (ConstantsKept.ConstsSame.refl _) decl⟩
-    · obtain ⟨U, typedA, fit⟩ := EntryOccupancy.entry_fit d.toRowContext mem
+        constant_fit_of d.toRowContext.toInput (ConstantsKept.ConstsSame.refl _) decl⟩
+    · obtain ⟨U, typedA, fit⟩ := EntryOccupancy.entry_fit d.toRowContext.toInput mem
       have nc : ∀ n, a.root ≠ .constant n := fun n eq => const ⟨n, eq⟩
       have low : a.covers (c.below [Layout.lengths, 0]) = true := by
         rw [below_two]

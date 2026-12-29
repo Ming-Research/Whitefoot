@@ -467,6 +467,6 @@ theorem rowEntriesTyped : RowEntriesTyped := by
     obtain ⟨x, t, mode⟩ := entry
     cases mode with
     | own => rfl
-    | ref => exact EntriesTyped.entry_or d.toRowContext param
+    | ref => exact EntriesTyped.entry_or d.toRowContext.toInput param
 
 end Kernel

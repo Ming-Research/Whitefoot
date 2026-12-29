@@ -79,7 +79,7 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
     (nd : (d.store.roots.map (·.1)).Nodup) {tr : History}
     (old : frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy d.st.frames d.store) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy callers d.store) b g.act L [] a = true := by
-  rw [RowShares.boundary_types d.toRowContext quiet d.finalBoundary] at old
+  rw [RowShares.boundary_types d.toRowContext.toInput quiet d.finalBoundary] at old
   have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d.toRowContext) (d.R.rootTy callers d.store) d.store d.store
       tr tr b g.act a L L :=
     { law := RowEdits.lawful d.toRowWhole

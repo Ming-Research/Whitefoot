@@ -555,7 +555,7 @@ slot when the row started is still one. -/
 theorem entryOccupancyKept : EntryOccupancyKept := by
   intro C P Ty _ _ d pre s prior cut t ht _ filled
   rcases List.mem_append.mp ht with hole | opened
-  · rw [occupancy_kept d cut hole]
+  · rw [occupancy_kept d.toInput cut hole]
     exact filled
   · obtain ⟨_, _, _, _, rfl, _⟩ := Body.mem_openState opened
     rfl

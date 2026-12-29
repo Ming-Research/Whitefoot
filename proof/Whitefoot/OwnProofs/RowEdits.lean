@@ -85,11 +85,11 @@ structure Respects (d : RowDone C P Ty) (k : Limits) : Prop where
 /-- An access of the row keeps the types of the entry targets. -/
 theorem targets_step (x : RowAccess d.toRowRun) (typed : TargetsTyped d x.before) : TargetsTyped d x.after := by
   intro a mem ty start
-  obtain ⟨n, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d.toRowContext mem
+  obtain ⟨n, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d.toRowContext.toInput mem
   rcases edit_of_advance x.advance with same | ⟨wr, edit, nc⟩
   · rw [← same]
     exact typed a mem ty start
-  · exact edit.typed (EntriesTyped.protected_write d.toRowContext row saved hz (placeTyped_of_typed start) x wr nc) (typed a mem ty start)
+  · exact edit.typed (EntriesTyped.protected_write d.toRowContext.toInput row saved hz (placeTyped_of_typed start) x wr nc) (typed a mem ty start)
 
 /-- A place with an origin among the structural entries covers no proper
 ancestor of a kept place. -/
@@ -177,8 +177,8 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     have outside : Outside d x.access.place.root := by
       rw [root]
       exact respects.outside z (.inl kept)
-    obtain ⟨e, he, writes, r, hr, cover⟩ := outside.entry (WriteSource.write_origin d.toRowContext x wr (Access.off_word outside.word))
-    obtain ⟨a, mem, rfl, ty, start⟩ := entry_hole d.toRowContext he writes hr []
+    obtain ⟨e, he, writes, r, hr, cover⟩ := outside.entry (WriteSource.write_origin d.toRowContext.toInput x wr (Access.off_word outside.word))
+    obtain ⟨a, mem, rfl, ty, start⟩ := entry_hole d.toRowContext.toInput he writes hr []
     exact ⟨a, respects.under a mem, ov_covers_trans (ov_covers_below _ _) cover, ty, typed a mem ty start⟩
   have clear : ∀ z, k.apart z → x.access.place.overlaps z = false := by
     intro z apart
@@ -186,7 +186,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     · have outside : Outside d x.access.place.root := by
         rw [root]
         exact respects.outside z (.inr apart)
-      exact respects.apart z apart _ (outside.entry (WriteSource.write_origin d.toRowContext x wr (Access.off_word outside.word))) nc
+      exact respects.apart z apart _ (outside.entry (WriteSource.write_origin d.toRowContext.toInput x wr (Access.off_word outside.word))) nc
     · exact ov_overlaps_of_root root
   have whole : ∀ y, x.access.place = Place.binding d.f.act y →
       Step k d.R.tc (startTy d.toRowContext) x.before x.access.place x.after := fun y place =>
@@ -202,7 +202,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
     cases e with
     | atomicBegin n h guard =>
-      obtain ⟨y, _, place, _⟩ := RowBegins.begin_record (d := d.toRowContext) (d.toRowRun.atomic_only mem) x nr
+      obtain ⟨y, _, place, _⟩ := RowBegins.begin_record (d := d.toRowContext.toInput) (d.toRowRun.atomic_only mem) x nr
       exact whole y place
     | _ => simp at isBegin
   | false =>
@@ -210,10 +210,10 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     have address : ∀ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place =
         some t → Step k d.R.tc (startTy d.toRowContext) x.before x.access.place x.after := by
       intro t address
-      have parts := WriteSource.write_structural d.toRowContext x nr address
+      have parts := WriteSource.write_structural d.toRowContext.toInput x nr address
       rw [same] at address
       exact ⟨edit, wf, nc, fun z kept => address_protected respects chain kept
-          (WriteSource.write_origin d.toRowContext x wr off) nc address parts,
+          (WriteSource.write_origin d.toRowContext.toInput x wr off) nc address parts,
         clear, under, .inr (.inl ⟨t, address⟩)⟩
     rcases RowEditAccess.access_place x nr off with
       ⟨_, _, ⟨t, at'⟩ | ⟨y, place, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
@@ -236,7 +236,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
         rw [← before, same] at storage
         have fixed : ∀ c, take.window.root ≠ .constant c := fun c eq => nc c (by rw [place]; exact eq)
         have away : ∀ z, k.kept z → Protected take.window z := fun z kept =>
-          structural_protected respects kept (WriteSource.take_structural d.toRowContext events boundary take) fixed
+          structural_protected respects kept (WriteSource.take_structural d.toRowContext.toInput events boundary take) fixed
         exact ⟨edit, wf, nc,
           fun z kept => protected_below (away z kept) (by rw [place]; exact ov_covers_below _ _), clear, under,
           .inr (.inr ⟨take.window, t, place, storage, away⟩)⟩
@@ -245,7 +245,7 @@ private theorem Reach.start : Reach d k d.m.store := ⟨fun _ => rfl, fun _ _ _ 
 
 private theorem Reach.advance (respects : Respects d k) (x : RowAccess d.toRowRun) (reach : Reach d k x.before) :
     Reach d k x.after := by
-  refine ⟨fun noBegin => (RowShares.access_types d.toRowContext noBegin x).trans (reach.types noBegin),
+  refine ⟨fun noBegin => (RowShares.access_types d.toRowContext.toInput noBegin x).trans (reach.types noBegin),
     targets_step x reach.typed, ?_⟩
   by_cases read : x.access.kind = .read
   · rw [x.advance.read_store read]
@@ -293,12 +293,12 @@ private theorem takes_none (respects : Respects d k) (x : RowAccess d.toRowRun)
     (mark : x.access.updateTarget = false) {q : Place} (kept : k.kept q) : x.access.place.covers q = false := by
   refine Bool.eq_false_iff.mpr fun hit => ?_
   have root := (ov_covers_iff.mp hit).1
-  rcases WriteSource.consume_origin d.toRowContext x kind mark with
+  rcases WriteSource.consume_origin d.toRowContext.toInput x kind mark with
     ⟨y, own⟩ | ⟨pre, op, dest, post, s, prior, events, boundary, take, i, place⟩
   · exact (respects.outside q (.inl kept)).own y (root.trans own)
   · have fixed : ∀ c, take.window.root ≠ .constant c := fun c eq => step.fixed c (by rw [place]; exact eq)
     have window : Protected take.window q :=
-      structural_protected respects kept (WriteSource.take_structural d.toRowContext events boundary take) fixed
+      structural_protected respects kept (WriteSource.take_structural d.toRowContext.toInput events boundary take) fixed
     rw [place] at hit
     have lt : take.window.path.length < q.path.length :=
       Nat.lt_of_lt_of_le below_lt (ov_covers_iff.mp hit).2.length_le

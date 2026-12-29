@@ -55,10 +55,10 @@ theorem RowDone.tailAgree (d : RowDone C P Ty) {pre post : List (Ev Ty)} {fn : N
     (events : d.node.evs = pre ++ .call fn eargs ws dest true :: post)
     (exits : ∀ y ∈ post, y.isScopeExit = true) {before : Store} {prior : List RowEvent}
     (cut : d.boundary pre before prior) : RowOperands.Agree d.b d.f.act before d.store := by
-  have total := RowOperands.tail_total d.toRowContext events exits
+  have total := RowOperands.tail_total d.toRowContext.toInput events exits
   have le : (d.captures pre).accesses ≤ (RowEvent.accesses d.events).length := by rw [total]; exact Nat.le_add_right _ _
   obtain ⟨n, count⟩ := Nat.exists_eq_add_of_le le
-  exact RowOperands.agree_chain d.toRowContext events total (Nat.le_refl _)
+  exact RowOperands.agree_chain d.toRowContext.toInput events total (Nat.le_refl _)
     (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1 n d.store (Nat.le_of_eq count.symm)
     (by rw [← count]; exact RowPrefixReferencesProof.final_snapshot d.toRowContext)
 

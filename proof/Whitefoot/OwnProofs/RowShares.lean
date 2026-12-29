@@ -2613,14 +2613,14 @@ theorem rowBoundaryWitnesses : RowBoundaryWitnesses := by
 /-- Part 5c4e: a row keeps the running frame's map. -/
 theorem rowKeepsSharing : RowKeepsSharing := by
   intro C P Ty _ _ d G entry
-  exact keeps_of (begin_obligations d G) entry
+  exact keeps_of (begin_obligations d.toInput G) entry
 
 /-- Part 5c4e: an access at a cover passes REF-2's tests for any selection of
 a holder that survives it and that no record after it rebinds. -/
 theorem rowCoversApart : RowCoversApart := by
   intro C P Ty _ _ d x h w _ survives selected cover
   obtain ⟨G, entry⟩ := d.shares
-  exact coversApart_of (begin_obligations d G) entry x h w survives selected cover
+  exact coversApart_of (begin_obligations d.toInput G) entry x h w survives selected cover
 
 /-! ## A node with a formation begins no statement -/
 

@@ -763,7 +763,7 @@ theorem rowEditShares : RowEditShares := by
     valid named witness
   obtain ⟨post, _, _, events, access, _⟩ := id atEvent
   have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [access]
-  exact sharesOfAnswers d pre e s prior G x sa h w boundary prefixFacts atEvent facts popOnly compare select
+  exact sharesOfAnswers d.toInput pre e s prior G x sa h w boundary prefixFacts atEvent facts popOnly compare select
     roots beginReads shared member (answers_of_survives (d := d.toInput) events mem popOnly survives valid)
     valid named witness
 

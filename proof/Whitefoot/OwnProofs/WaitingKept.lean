@@ -449,7 +449,7 @@ statement on a state. -/
 theorem end_types {x : Root} (state : ∀ o, x = .state o → d.node.beginsAtomic = false) :
     d.R.rootTy d.st.frames d.store x = startTy d.toRowContext x := by
   cases root : x with
-  | state o => exact congrFun (RowShares.boundary_types d.toRowContext (state o root) d.finalBoundary) _
+  | state o => exact congrFun (RowShares.boundary_types d.toRowContext.toInput (state o root) d.finalBoundary) _
   | _ => exact RowShares.rootTy_off_state d.R d.st.frames d.m.store d.store (fun _ h => by cases h)
 
 /-! ## A frame that waits below the running one -/
@@ -756,7 +756,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
       · exact same
       · rw [ov_overlaps_of_root same] at over
         cases over
-    obtain ⟨o, mem, rfl, _⟩ := entry_hole d.toRowContext he writes selected []
+    obtain ⟨o, mem, rfl, _⟩ := entry_hole d.toRowContext.toInput he writes selected []
     have oroot : o.root = .binding g.act x :=
       (ov_covers_iff.mp (ov_covers_trans (ov_covers_below o _) cover)).1.symm.trans proot
     obtain ⟨t', fit, typedO⟩ := entry_end d mem

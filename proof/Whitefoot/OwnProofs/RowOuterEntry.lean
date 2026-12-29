@@ -925,7 +925,7 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
   have final : h ∈ (d.captures d.node.evs).input.holders := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
-  rcases target_traced d d.finalBoundary final valid selected.root selected.places q hq with h1 | ⟨c, hc⟩ | ⟨z, hz, zc⟩ |
+  rcases target_traced d.toInput d.finalBoundary final valid selected.root selected.places q hq with h1 | ⟨c, hc⟩ | ⟨z, hz, zc⟩ |
     ⟨⟨o, ho⟩, hb⟩ | src | ⟨free, _⟩
   · rw [outside] at h1
     cases h1
@@ -933,13 +933,13 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
   · rw [notUnder z hz] at zc
     cases zc
   · have eroot : e.root = .state o := (ov_covers_iff.mp qe).1.trans ho
-    have hb' := (d.entry_state he eroot).2
+    have hb' := (d.toInput.entry_state he eroot).2
     rw [hb] at hb'
     cases hb'
   · rcases slot_cases (tc := d.R.tc) e with filled | ⟨p, j, rfl⟩
     · exact filled _ _
-    · rw [occupancy_kept d d.finalBoundary he]
-      exact counted d he src qe ne nonconst
+    · rw [occupancy_kept d.toInput d.finalBoundary he]
+      exact counted d.toInput he src qe ne nonconst
   · exact absurd (free e he qe) ne
 
 end Kernel

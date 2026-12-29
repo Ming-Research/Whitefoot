@@ -960,8 +960,6 @@ theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output 
   simp only [Joins.output, eqi, d.atNode, Option.getD_some]
   exact congrArg some (Joins.passEvents_fst _ _ _)
 
-/-! ## The completed row of a step -/
-
 /-- A row whose activation was passed a place in a state, a range's base or a
 key set included, begins no statement. -/
 theorem RowInput.no_begin_of_state (d : RowInput C P Ty) {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
@@ -1000,6 +998,8 @@ theorem RowInput.entry_state (d : RowInput C P Ty) {q : Place} {o : ObjId}
       exact ⟨d.apart x t .ref v q o param saved (.inl ⟨rfl, .inl atTarget⟩) root,
         d.no_begin_of_state param saved (.inl (.inl atTarget)) root⟩
   · simp at target
+
+/-! ## The completed row of a step -/
 
 section
 variable (s : StepRow C P Ty)
@@ -1103,7 +1103,6 @@ private theorem StepRow.claims (a : Access) (value : Option Held) (mem : RowEven
   begun := fun _ => ⟨rfl, rfl⟩
   full := rfl
   starts := rfl
-
 
 end
 
@@ -1262,7 +1261,7 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
       d.store d.events d.ctl d.result Q ?_ ?_
     · intro tail he noBind
       have noneHere : ¬ BindsRoot root d.events := by rw [he, List.nil_append]; exact noBind
-      obtain ⟨w, selected, _⟩ := selected_on_entry d.toRowContext h (entry C P Ty d h hm hv noneHere) hv
+      obtain ⟨w, selected, _⟩ := selected_on_entry d.toRowContext.toInput h (entry C P Ty d h hm hv noneHere) hv
       exact ⟨w, selected⟩
     · intro row s acc a added next t pre move run ih tail he noLater
       let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩

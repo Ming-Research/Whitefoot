@@ -315,7 +315,7 @@ theorem Tracked.row_host (d : RowDone C P Ty) {w : Ongoing d.R} (fixed : Fixed w
     (SharesKept.agrees_top d.history.agree d.running stack d.point d.body d.state).2 _ (out.entry origin)
   obtain ⟨t', _, type, _, _, address⟩ := h.address hy
   have types : d.R.rootTy d.st.frames d.store = startTy d.toRowContext :=
-    RowShares.boundary_types d.toRowContext (callBeginsNothing (d := d) h.last h.callee) d.finalBoundary
+    RowShares.boundary_types d.toRowContext.toInput (callBeginsNothing (d := d) h.last h.callee) d.finalBoundary
   rw [types] at address
   exact address_protected (WaitingKept.respects d) (WaitingKept.chain d) kept origin fixed' address
     fun prim => source (parts t' type prim).1

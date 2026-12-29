@@ -477,12 +477,12 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d)
       (boundSoFar d.f.act prior) p = some sel) : sel.run? = runs d.fn name ∧ Small sel := by
   have keys := EntryKeys.entryKeySetsHeld d
   have B := RowBoundary.boundary_sound d keys last _ pre s prior rfl cut
-  have F := RowFormedStep.before_of d split cut bound B.shaped
+  have F := RowFormedStep.before_of d.toInput split cut bound B.shaped
   have J := EventJudged.of_node d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.1 d.reached.1.2.2.2.1
     d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.atWhole (Realized.ins_of_stateAt d.body d.state)
     (d.whole_split split)
   obtain ⟨ss, x, part, fold, origin, rfl, grounded⟩ :=
-    RowFormedStep.selected_start d split cut F (B.fits keys split cut) B.occupied bound place fresh
+    RowFormedStep.selected_start d.toInput split cut F (B.fits keys split cut) B.occupied bound place fresh
   have direct : .deref ∉ (writtenSteps d.context p).2 := RowOperands.fresh_noDeref fresh
   obtain ⟨q, mem, root, steps⟩ := formed_base place
   have start : (∀ r, holderOf d.context p = some r → x.run? = runs d.fn r) ∧

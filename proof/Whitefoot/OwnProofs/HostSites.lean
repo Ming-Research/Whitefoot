@@ -152,7 +152,7 @@ theorem row_at (d : RowDone C P Ty) :
   exact at'
 
 theorem types (h : HostCall d dest writes) : d.R.rootTy d.st.frames d.store = startTy d.toRowContext :=
-  RowShares.boundary_types d.toRowContext (quiet h) d.finalBoundary
+  RowShares.boundary_types d.toRowContext.toInput (quiet h) d.finalBoundary
 
 theorem strand (d : RowDone C P Ty) : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
 
@@ -652,7 +652,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
         simp only [inRow, beq_self_eq_true, Bool.and_self, ↓reduceIte]
         exact target
       by_cases same : E = y.1
-      · rw [← same, EntryOccupancy.occupancy_kept d.toRowContext d.finalBoundary hole]
+      · rw [← same, EntryOccupancy.occupancy_kept d.toRowContext.toInput d.finalBoundary hole]
         exact d.entrySlot d.history.agree (d.entryValue decl inRow target) (fun _ root => d.entryHolds target root)
           (WriteSource.entry_place he cat (by rw [hr]; exact hz)) (by rw [same]; exact cover)
       · obtain ⟨U, fits, typed⟩ := RowHeldFit.entry_target d rowEntriesTyped hole

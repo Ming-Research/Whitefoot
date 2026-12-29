@@ -1107,7 +1107,7 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeS
 theorem rowShapeStep : RowShapeStep := by
   intro C P Ty _ _ d pre e post s s' prior prior' last split cut cut' shaped selected occupied
   have step (next : InnerBoundary d (pre ++ [e])) : BoundaryShaped d (pre ++ [e]) s' :=
-    Here.step (d := d.toInput) ⟨split, cut, RowFormedStep.before_at split cut (no_begin next) shaped, selected, occupied⟩ next cut'
+    Here.step (d := d.toInput) ⟨split, cut, RowFormedStep.before_at (d := d.toInput) split cut (no_begin next) shaped, selected, occupied⟩ next cut'
   cases post with
   | nil =>
     rcases last with inner | done
@@ -1118,7 +1118,7 @@ theorem rowShapeStep : RowShapeStep := by
       exact ended cut'
   | cons e' post =>
     have within := d.within.length_le
-    refine step ⟨RowFormedStep.boundaryHoles_nil d (post := post) (e := e') (by simp [split]), ?_⟩
+    refine step ⟨RowFormedStep.boundaryHoles_nil d.toInput (post := post) (e := e') (by simp [split]), ?_⟩
     rw [split] at within
     simp only [List.length_append, List.length_cons, List.length_nil] at within ⊢
     omega

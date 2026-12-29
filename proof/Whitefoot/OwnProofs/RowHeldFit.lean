@@ -1606,7 +1606,7 @@ end. -/
 theorem constant_fit (d : RowDone C P Ty) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames d.store (.constant c) = some T) :
     holdsFitExcept d.R.tc d.store T ⟨.constant c, []⟩ [] = true :=
-  constant_fit_of d.toRowContext (ConstantsKept.execRow_consts d.st.reach _ d.result) hT
+  constant_fit_of d.toRowContext.toInput (ConstantsKept.execRow_consts d.st.reach _ d.result) hT
 
 /-- A binding of the running activation the stack's declarations give a type is
 an own-mode binding of the body, declared with that type. -/
@@ -1668,7 +1668,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
     intro p hp
     cases hc : p.covers q with
     | false => rfl
-    | true => exact absurd (RowKept.exempt (dest_hole d.toRowContext h.name hp) hc) ex
+    | true => exact absurd (RowKept.exempt (dest_hole d.toRowContext.toInput h.name hp) hc) ex
   have noD : (exemptUnder q d.ctl.pendingDest).contains [] = false := by
     cases hc : (exemptUnder q d.ctl.pendingDest).contains [] with
     | false => rfl
@@ -1678,7 +1678,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       contradiction
   have toH : ∀ {t : Ty} {z : Place}, holdsFitExcept d.R.tc d.store t z d.ctl.pendingDest = true →
       holdsFitExcept d.R.tc d.store t z (endHoles d.toRowContext h.name) = true :=
-    fun f => holdsFit_mono (fun _ hz => dest_hole d.toRowContext h.name hz) f
+    fun f => holdsFit_mono (fun _ hz => dest_hole d.toRowContext.toInput h.name hz) f
   have pre : ∀ n, n < q.path.length → d.store.holds ⟨q.root, q.path.take n⟩ = true :=
     ancestors (List.all_eq_true.mp hs.existsAt q hq)
   cases hout : outsideAct d.f.act q with
@@ -1693,7 +1693,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       | _ => simp [hr] at hout
     obtain ⟨T, hT⟩ := root_typed tq
     rw [hroot] at hT
-    have declT := own_of_typed d.toRowContext hT
+    have declT := own_of_typed d.toRowContext.toInput hT
     have hown : d.b.isOwn x = true := by simp [Body.isOwn, declT]
     have hloc := hs.member
     obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
@@ -1717,7 +1717,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       simp [RowEdit.addressTy, Place.binding, hT, RowEdit.route]
     have cov : (Place.binding d.f.act x).covers q = true := ov_covers_iff.mpr ⟨hroot, List.nil_prefix⟩
     have occ := selected C P Ty d h w hm hv hs hfit q hq (.inl hout)
-      (fun hmem => by rw [entry_outside d.toRowContext hmem] at hout; contradiction) freeD
+      (fun hmem => by rw [entry_outside d.toRowContext.toInput hmem] at hout; contradiction) freeD
     exact toH (project law bf ta tq cov pre occ)
   | true =>
     -- outside the activation: the store holds a value at `q` or counts it filled
@@ -1745,7 +1745,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
           | false => rfl
           | true =>
             obtain ⟨l, hl, hcov⟩ := covers_of_exempt hc
-            rcases List.mem_append.mp (selection_holes d.toRowContext h.name hl) with h' | h'
+            rcases List.mem_append.mp (selection_holes d.toRowContext.toInput h.name hl) with h' | h'
             · exact absurd (RowKept.exempt h' hcov) ex
             · exact absurd ⟨l, h', hcov⟩ under
         exact .inl (holds_of_fit (old hout) noK)
@@ -1800,7 +1800,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
         | true => exact absurd ⟨x, hx, hc'⟩ under
       refine restore (X := rowEntryTargets d.m.store d.b d.f.act d.j)
         (K := selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) law ?_ ?_ ?_
-        (fun z hz => selection_holes d.toRowContext h.name hz) above (old hout) tq
+        (fun z hz => selection_holes d.toRowContext.toInput h.name hz) above (old hout) tq
       · intro x hx qx top freeHx t tx
         rcases List.mem_append.mp hx with hxE | hxO
         · obtain ⟨tx', fx, tyx⟩ := entry_target d typed hxE
@@ -1816,7 +1816,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
             contradiction
           exact outer C P Ty d h w hm hv hs hfit q hq hout nc
             (fun z hz => above z (List.mem_append_left _ hz)) x hxE qx ne
-            (fun p hp => freeHx p (dest_hole d.toRowContext h.name hp))
+            (fun p hp => freeHx p (dest_hole d.toRowContext.toInput h.name hp))
             (fun z hz hzc => top z (List.mem_append_left _ hz) hzc)
         · obtain ⟨_, o, hxo, _, _⟩ := open_target d openTyped hxO
           exfalso
@@ -1852,7 +1852,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       · -- a hole is a binding, holds nothing, or is a copied target
         -- (`RowOwners.dest_holds`), which holds no slots component's value
         intro z hz c _ _ qc hzc address el w hget
-        rcases end_hole d.toRowContext h.name hz with hD | ⟨o, ho⟩
+        rcases end_hole d.toRowContext.toInput h.name hz with hD | ⟨o, ho⟩
         · rcases RowOwners.dest_holds d hD with ⟨y, hy⟩ | hnone | ⟨_, _, copied⟩
           · rw [hy] at hzc
             have := congrArg (fun z : Place => z.path.length) hzc
@@ -1883,7 +1883,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
   · exact holdsFit_of_exempt ex
   have toH : ∀ {t : Ty} {z : Place}, holdsFitExcept d.R.tc d.store t z d.ctl.pendingDest = true →
       holdsFitExcept d.R.tc d.store t z (endHoles d.toRowContext h.name) = true :=
-    fun f => holdsFit_mono (fun _ hz => dest_hole d.toRowContext h.name hz) f
+    fun f => holdsFit_mono (fun _ hz => dest_hole d.toRowContext.toInput h.name hz) f
   have pre : ∀ n, n < q.path.length → d.store.holds ⟨q.root, q.path.take n⟩ = true :=
     ancestors (List.all_eq_true.mp hs.existsAt q hq)
   obtain ⟨z, ws, t, rfl, path, tz⟩ := wordPos_iff.mp word
@@ -1912,7 +1912,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
       | _ => simp [hr] at hout
     obtain ⟨T, hT⟩ := root_typed tz
     rw [hroot] at hT
-    have declT := own_of_typed d.toRowContext hT
+    have declT := own_of_typed d.toRowContext.toInput hT
     have hown : d.b.isOwn x = true := by simp [Body.isOwn, declT]
     have hloc := hs.member
     obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
@@ -1965,7 +1965,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
       | false => rfl
       | true =>
         obtain ⟨l, hl, hcov⟩ := covers_of_exempt hc
-        rcases List.mem_append.mp (selection_holes d.toRowContext h.name hl) with h' | h'
+        rcases List.mem_append.mp (selection_holes d.toRowContext.toInput h.name hl) with h' | h'
         · exact absurd (RowKept.exempt h' hcov) ex
         · exact absurd ⟨l, h', hcov⟩ under
 

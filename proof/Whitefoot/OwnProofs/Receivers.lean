@@ -225,7 +225,7 @@ theorem close_access (d : RowDone C P Ty) {x y : String} {pre : List (Ev Ty)}
     rfl
   obtain ⟨a, at_⟩ := d.toRowRun.access_at (d.captures pre).accesses (by rw [count]; exact Nat.lt_succ_self _)
   have ev : a.atEvent pre (.close x y) (RowShape.bindWrite x) := ⟨[], [], [], split, rfl, at_⟩
-  refine ⟨a, at_, RowShape.bind_place (d := d.toRowContext) ev rfl, ?_⟩
+  refine ⟨a, at_, RowShape.bind_place (d := d.toRowContext.toInput) ev rfl, ?_⟩
   have final := RowPrefixReferencesProof.final_snapshot d.toRowContext
   rw [count, ← at_, a.snapshot_after] at final
   exact Option.some.inj final
@@ -290,7 +290,7 @@ theorem handle_left (d : RowDone C P Ty) {x y : String} (last : d.node.evs.getLa
   obtain ⟨u, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨[.close x y], split.symm⟩
   have shaped := (RowBoundary.boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext)
     (RowShape.endShaped d) _ pre u prior rfl cut).shaped.1
-  rw [RowFormedStep.boundaryHoles_nil d.toRowContext (e := .close x y) (post := []) split,
+  rw [RowFormedStep.boundaryHoles_nil d.toRowContext.toInput (e := .close x y) (post := []) split,
     show (d.captures pre).input = _ from (d.toRowRun.capturePositions pre).2.2.1] at shaped
   unfold liveFit at shaped
   have fit := List.all_eq_true.mp shaped y live

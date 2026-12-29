@@ -420,7 +420,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
         exact ⟨x, by rw [out]⟩
       | _ => simp [hr] at out
     rw [hroot] at hT
-    have declared : d.b.decl? x = some (T, .own) := RowHeldFit.own_of_typed h.row (s := d.store) (x := x) hT
+    have declared : d.b.decl? x = some (T, .own) := RowHeldFit.own_of_typed h.row.toInput (s := d.store) (x := x) hT
     have mem' : g ∈ (h.row.captures pre).input.holders := by rw [h.state]; exact mem
     obtain ⟨w', selected', _⟩ := h.sound.selected g mem' valid
     have same : w'.held = w.held := Option.some.inj (selected'.root.symm.trans root)
