@@ -83,7 +83,8 @@ def asView (b : Body Ty) (view : Nat → NodeView Ty) : BodyView Ty :=
 def mainView : BodyView Ty :=
   asView (mainBody false) fun
     | 0 => .call { callee := "box_slots_new#0", args := [.byValue false none [] "4_u64"] } 1
-    | 3 => .call { callee := "place_back#1",
+    | 3 => .call {
+        callee := "place_back#1",
         args := [.ref [⟨.binding built, [.field "inner"]⟩], .byValue false none [] "3_u8"] } 1
     | 8 => .call { callee := "total", args := [.byValue true (some ⟨.binding built, []⟩) [] built] } 1
     | 9 => .call { callee := exitFn.name, args := [.byValue false (some ⟨.binding sumName, []⟩) [] sumName] } 1
@@ -101,7 +102,8 @@ def functions : Option (Prog Ty RelClause) := do
                     requires := [], ensures := [] } }
   let total : Fn Ty RelClause :=
     { name := "total", body := some (asView totalBody fun i => if i == 8 then .ret [(.owned, u8)] else .other),
-      boundary := { params := [⟨"run", .owned, box⟩], results := [u8], row := [], waits := false, supplied := false,
+      boundary := {
+        params := [⟨"run", .owned, box⟩], results := [u8], row := [], waits := false, supplied := false,
         requires := contract.requires.map fun s => { requirement := true, stated := s, closed := ["run"] },
         ensures := [] } }
   return [mainFn, total] ++ instances ++ [exitFn]
