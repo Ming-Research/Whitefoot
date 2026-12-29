@@ -32,7 +32,7 @@ theorem counter_value (laws : StateLaws σ) (wfE : E.WellFormed = true) (formed 
     rw [quiet.names, shape.name]
   obtain ⟨q, at_, same, _⟩ := plain_agrees covers (formal?_of_name name) ((quiet.rootVer b.root).trans shape.root)
   obtain rfl := Option.some.inj (place.symm.trans at_)
-  have node := quiet.adds.nodes _ shape.node
+  have node := quiet.adds.nodes _ (node?_mem shape.node).1
   obtain ⟨n, mem, named, _⟩ := wf_value wf node
   exact ⟨same.trans (node_content wf u node), named ▸ has_of_mem mem⟩
 
