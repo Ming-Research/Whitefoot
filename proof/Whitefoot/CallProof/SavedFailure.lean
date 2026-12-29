@@ -179,11 +179,13 @@ theorem returnPathOrFirst {holds : Machine P → StepSource → Machine P → Pr
       cases Option.some.inj (first.symm.trans step)
       exact ok
     | cons lead pre =>
-      obtain ⟨same, eq⟩ := List.cons.inj eq
+      have parts := List.cons.inj eq
+      have same := parts.1
+      have labels := parts.2
       subst lead
       obtain ⟨middle, first', prior⟩ := before.uncons
       cases Option.some.inj (first.symm.trans first')
-      exact rest pre src post u v eq prior step after
+      exact rest pre src post u v labels prior step after
   induction path with
   | nil a =>
     left
@@ -195,9 +197,10 @@ theorem returnPathOrFirst {holds : Machine P → StepSource → Machine P → Pr
       · exact .inl (extend first ok all)
       · exact .inr ⟨src :: pre, next, post, u, v, congrArg (List.cons src) eq,
           .cons a b u src pre first prior, extend first ok all, step, fails, suffix⟩
-    · exact .inr ⟨[], src, tail, a, b, rfl, .nil a, by
-          intro pre label post u v eq
-          cases pre <;> cases eq, first, ok, rest⟩
+    · have noSteps : OnReturnPath c env a [] a holds := by
+        intro pre label post u v eq
+        cases pre <;> cases eq
+      exact .inr ⟨[], src, tail, a, b, rfl, .nil a, noSteps, first, ok, rest⟩
 
 private def SinkQueueApart (s : StrandId) (q : Place) (m : Machine P) : Prop :=
   ∀ x, m.strand? s = some x → ∀ k ∈ x.pending, ReleaseApart q k
@@ -654,11 +657,10 @@ theorem savedFailureUntilNextRow {f : Frame P} {name : String} {next : P} {v : O
         u.store.get? q = some (.owned v) ∧ AtSink s x f next u ∧ u.strand? s = some y ∧ y.pending = [] ∧
         stepAt c env u (.strand s) = some w ∧ Confluence.Path (stepAt c env) w post n := by
   rcases returnPathOrFirst (holds := BeforeReturnRow s) path with
-    all | ⟨pre, src, post, u, w, splitAt, prior, all, step, fails, after⟩
+    all | ⟨pre, src, post, u, w, labels, prior, all, step, fails, after⟩
   · exact .inl (savedFailureAtContinuation root reach atNext stored releases values rows path all)
   · have own : src = .strand s := by
-      by_contra other
-      exact fails (fun h => (other h).elim)
+      exact Classical.byContradiction (fun other => fails (fun h => (other h).elim))
     subst src
     obtain ⟨kept, held, nextAt⟩ := savedFailureAtContinuation root reach atNext stored releases values rows prior all
     obtain ⟨y, here, _, _, _, _⟩ := nextAt
@@ -670,7 +672,7 @@ theorem savedFailureUntilNextRow {f : Frame P} {name : String} {next : P} {v : O
         apply fails
         intro _
         simp [here, h]
-    exact .inr ⟨pre, post, u, w, y, splitAt, prior, kept, held, nextAt, here, empty, step, after⟩
+    exact .inr ⟨pre, post, u, w, y, labels, prior, kept, held, nextAt, here, empty, step, after⟩
 
 #print axioms savedFailureUntilNextRow
 
