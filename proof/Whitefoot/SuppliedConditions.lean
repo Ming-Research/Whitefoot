@@ -56,6 +56,8 @@ promises (`ClosedStatesHold`).
   name: a referent's root (`x^`), a binding of a body (`x@p`) or what a reference
   parameter held at entry (`$inx`). A source parameter is none by its spelling
   [LEX-5].
+- `referents`: the type used by `callInfoBy` identifies exactly the reference
+  parameters marked by the signature. `ranges` distinguishes range references.
 - `result`: a declaration of one result gives it the type `ty`, and `ty` has a
   field for each of several, in their order [FN-1].
 - `supplied`: the build supplies the definition, so the caller adds none of the
@@ -76,6 +78,7 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   name : sig.fn = t.name
   params : sig.params.map (·.1) = t.params.map (·.1) ∧ d.params = t.params.map (·.1)
   modes : sig.params.map (·.2.2) = t.params.map (·.2 != .owned)
+  referents : ∀ p ∈ sig.params, ((R.setting src).referent p.2.1).isSome = p.2.2
   ranges : ∀ p ∈ t.params, (sig.ranges.lookup p.1).isSome = (p.2 == .rangeRef)
   result : d.resultTy = ty ∧
     (d.ctx.results.map (·.2) = [ty] ∨ ∀ i r, d.ctx.results[i]? = some r → (R.setting src).field ty r.1 = some (i, r.2))
