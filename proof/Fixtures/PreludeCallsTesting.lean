@@ -248,4 +248,45 @@ private def spare := value (KeySet.owned {})
 #guard stays "remove_at" [value (word 0)] == some false
 #guard stays "clear" [] == some false
 
+/- OP-10 ends even a selection whose bound still holds. The empty range
+has no targets or key sets. Its base distinguishes it from the other range. -/
+private def selectedBefore (name : String) :=
+  let w := here "w"
+  let first := w.below (Layout.slotPath 0)
+  let form := fun (rest : Row PC) =>
+    Row.write (here "elem") (.ref first) <|
+    Row.write (here "empty") (.range w.run []) <|
+    Row.write (here "prefix") (.range w.run [first]) <|
+    Row.write (here "whole") (.ref w) <|
+    Row.write (here "other") (.range (here "v").run []) rest
+  exec name [slotsTy 2, u8] [("w", window 2 0 (bytes [1, 2])), ("v", window 2 0 [])]
+    [borrow "w"] {} [] form
+
+private def validityAfter (name : String) := (selectedBefore name).map fun (_, m) =>
+  ["elem", "empty", "prefix", "whole", "other"].map fun x => refValid m.trace (here x).root
+
+#guard validityAfter "take_back" == some [false, false, false, true, true]
+#guard validityAfter "clear" == some [false, false, false, true, true]
+
+-- ref2-neg-empty-range-after-clear also starts with an empty window.
+#guard (exec "clear" [slotsTy 2, u8] [("w", window 2 0 [])] [borrow "w"] {} []
+  (Row.write (here "empty") (.range (here "w").run []))).map
+    (fun (_, m) => refValid m.trace (here "empty").root) == some false
+
+-- PRE-1 permits no whole-window access here. Ignore the setup write.
+private def accessesRoot (r : Option (Owned × Machine PC)) (x : String) : Bool :=
+  match r with
+  | none => true
+  | some (_, m) => (m.trace.toList.filterMap fun e =>
+      match e.kind with
+      | .access a => if a.place == here x then some a else none
+      | _ => none).length != 1
+
+#guard !accessesRoot (exec "place_back" [slotsTy 2, u8] [("w", window 2 0 (bytes [1]))]
+  [borrow "w", value (byte 2)]) "w"
+#guard !(writes (selectedBefore "take_back") "w").contains []
+#guard !(writes (selectedBefore "clear") "w").contains []
+#guard !(writes (removed 1) "w").contains []
+#guard !(writes (appended 4) "s").contains []
+
 end PreludeCallsTesting
