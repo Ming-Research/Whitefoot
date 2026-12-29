@@ -48,7 +48,9 @@ def launchFrom (code : SiteCode) (w : Option RefFlow) (first : SPos) :
     let on := fun turn => (stepBy code env.inOrder m []).bind fun m' =>
       launchFrom code w first n turn m' (L.stepIn (flowAt code w) m (.strand []) m')
     match launching, turn with
-    | some f, 0 => some ⟨launchStore m f, f.act, L.atLaunch code.base.params code.base.source f⟩
+    | some f, 0 =>
+      let ledger := L.atLaunch code.base.params code.base.source f
+      some ⟨siteStore code.base.source ledger m f, f.act, ledger⟩
     | some _, turn + 1 => on turn
     | none, turn => on turn
 
@@ -98,7 +100,7 @@ def shifted (L : Ledger) : Ledger :=
   let more := fun (e : LastBound) => { e with
     values := e.values.map (·.map (· + 1))
     whole := e.whole.map fun q => { q with offsets := q.offsets.map shiftLiteral } }
-  { refs := fun act r => (L.refs act r).map more, headers := fun act key => (L.headers act key).map more }
+  { L with refs := fun act r => (L.refs act r).map more, headers := fun act key => (L.headers act key).map more }
 
 /-- A ledger whose targets at the headers are what the variables refer to
 now. -/
@@ -277,12 +279,11 @@ def openingSite : SourceSite := run [4, 0, 0, 0, 2] 2
 
 /-- The executable selection and place mapping in LaunchReading.Selects.
 Require a unique write and a unique machine place in each member. -/
-def writeOf (f : Frame SourcePt) (l : Launch) (member : Member SitePlace) : Option Place := do
+def writeOf (m : Machine SourcePt) (f : Frame SourcePt) (L : Ledger) (member : Member SitePlace) : Option Place := do
   let [a] := member.accesses.filter (·.use.writes) | none
   let q ← a.place
-  let sel ← q.loc.select siteCells (fun _ => 0) l.store l.act (fun t => headerTarget l.ledger l.store l.act t.2)
-  let [p] := sel.reach | none
-  return p.renamed (swapOwner f.act (homeIn f.point.inside f.act))
+  let [p] ← memberSelection reopened L m f (fun _ => 0) q | none
+  return p
 
 def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (String × String)) :
     Nat → Nat → Machine SourcePt → Ledger → ArrivalState SourcePt → Option Place
@@ -299,7 +300,8 @@ def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (
     | .ok _ _ (.overlap ..) =>
       if turn > 0 then next (turn - 1) else
       let act := f.act
-      let l : Launch := ⟨launchStore m f, act, L.atLaunch openingParams reopened f⟩
+      let ledger := L.atLaunch openingParams reopened f
+      let l : Launch := ⟨siteStore reopened ledger m f, act, ledger⟩
       let some (.owned (.handle o)) := m.store.get? (Place.binding act (binderName "a" [0])) | none
       let some (.owned (.handle other)) := m.store.get? (Place.binding act (binderName "b" [1])) | none
       let recd ← ArrivalState.get records (recordKey [] f)
@@ -310,7 +312,12 @@ def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (
       guard (original == (⟨.state o, []⟩ : Place) || original == (⟨.state other, []⟩ : Place))
       guard (referredPlace m.store act q == some original && referredPlace l.store act s == some x)
       let .run [left, right] := code.launchView f.point | none
-      guard (writeOf f l left == some original && writeOf f l right == some x)
+      guard ((ledger.opened act).lookup (referentName s) == some original)
+      guard (writeOf m f ledger left == some original && writeOf m f ledger right == some x)
+      guard (writeOf m f { ledger with opened := fun _ => [] } left == none)
+      let wrong : Place := if original == ⟨.state o, []⟩ then ⟨.state other, []⟩ else ⟨.state o, []⟩
+      let stale := { ledger with opened := fun _ => [(referentName s, wrong)] }
+      guard (writeOf m f stale left == some wrong && wrong != original)
       let qs ← (code.outerReferences openingSite).lookup q
       guard (qs.map (selected l) == [some [original]])
       return original

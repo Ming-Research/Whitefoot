@@ -1218,10 +1218,8 @@ theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites,
         cases s <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
     refine (StandingFrames.step reach step (on live) (fun none_ act p h => ?_) (fun f frame act p alive other h => ?_)
       fun f frame alive before => ?_).resolve_left fun no => no runs
-    · have same : L.step c.code.base.params c.code.base.source m s n = L := by
-        unfold Ledger.step Ledger.stepIn
-        rw [none_]
-      rw [same]
+    · unfold Ledger.step Ledger.stepIn
+      rw [none_]
       exact h
     · have same : ∀ r, (L.step c.code.base.params c.code.base.source m s n).refs act r = L.refs act r := by
         intro r

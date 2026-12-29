@@ -47,7 +47,7 @@ theorem answers (launch : LaunchingAt c env (ms n) f)
   rintro p q ask l l' v w ⟨k, k', pair, first, second⟩
   obtain ⟨st, run⟩ := running launch first
   obtain ⟨nums, desc⟩ := read.members st run k k' p q ask l l' v w pair first second
-  exact ⟨answeredAt laws desc (launchStore (ms n) f) f.act, shared first second nums, made laws desc⟩
+  exact ⟨answeredAt laws desc (siteLaunchStore c env (ms n) f) f.act, shared first second nums, made laws desc⟩
 
 theorem parameters (launch : LaunchingAt c env (ms n) f)
     (read : Reading c env prog r ms n f)
@@ -62,7 +62,7 @@ theorem parameters (launch : LaunchingAt c env (ms n) f)
   have er : some q.loc = some l' := pair.secondLoc
   cases el
   cases er
-  exact joined (rows j le s t g fn i b active site found) left right says (shared first second nums)
+  exact joined (src₀ := c.code.base.source) (L := launchLedger c env (ms n) f) (rows j le s t g fn i b active site found) left right says (shared first second nums)
 
 /-- Pull the boundary back along an actual prefix. A join does not erase a
 taken member record. -/

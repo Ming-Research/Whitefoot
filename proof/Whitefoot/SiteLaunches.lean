@@ -1,5 +1,6 @@
 import Whitefoot.LaunchPlacesProof
 import Whitefoot.RootNames
+import Whitefoot.OwnProofs.Overlap
 import Whitefoot.ReferenceLedger
 
 /-!
@@ -50,6 +51,85 @@ namespace Kernel
 names them. -/
 def launchStore (m : Machine SourcePt) (f : Frame SourcePt) : Store :=
   m.store.renamed (swapOwner f.act (homeIn f.point.inside f.act))
+
+/-- Only launches in an atomic body can see the opening. Parameter
+snapshots keep their own namespace, even for arbitrary input strings. -/
+def inAtomicBody (src : Source) (pt : SourcePt) : Bool :=
+  (src.fn? pt.fn).any fun fn => (atomicAround fn.body pt.pos).isSome
+
+def openingKey (act : ActId) : Root → Bool
+  | .binding a x => a == act && namesOpened x && !isEntryName x
+  | _ => false
+
+/-- A state root names a whole object. Renaming activations leaves its
+target alone. Never consult the current binder for a missing opening. -/
+def stateEntries (L : Ledger) (act : ActId) : List (Root × Held) :=
+  (L.opened act).filterMap fun (x, p) =>
+    let r := Root.binding act x
+    match p with
+    | ⟨.state o, []⟩ => if openingKey act r then some (r, .ref ⟨.state o, []⟩) else none
+    | _ => none
+
+def siteStore (src : Source) (L : Ledger) (m : Machine SourcePt) (f : Frame SourcePt) : Store :=
+  let st := launchStore m f
+  if inAtomicBody src f.point then
+    { st with roots := stateEntries L f.act ++ st.roots.filter fun e => !openingKey f.act e.1 }
+  else st
+
+private theorem state_entry {L : Ledger} {act : ActId} {e : Root × Held} (h : e ∈ stateEntries L act) :
+    openingKey act e.1 = true ∧ passedOutside act e = true ∧ rangeHeldOk e = true := by
+  obtain ⟨⟨x, p⟩, _, made⟩ := List.mem_filterMap.mp h
+  dsimp only at made
+  split at made
+  · split at made
+    · cases made
+      exact ⟨by assumption, by simp [passedOutside, Held.targets, outsideAct, Held.support,
+        Held.base, Held.selectors, RefSupport.places], rfl⟩
+    · cases made
+  · cases made
+
+private theorem find_ordinary {act : ActId} {r : Root} (ordinary : openingKey act r = false)
+    (xs : List (Root × Held)) :
+    (xs.filter fun e => !openingKey act e.1).find? (·.1 == r) = xs.find? (·.1 == r) := by
+  induction xs with
+  | nil => rfl
+  | cons e xs ih =>
+    by_cases same : e.1 = r
+    · simp [List.filter_cons, same, ordinary]
+    · cases key : openingKey act e.1 <;> simp [List.filter_cons, key, same, ih]
+
+theorem siteStore_ordinary (src : Source) (L : Ledger) (m : Machine SourcePt) (f : Frame SourcePt)
+    (r : Root) (ordinary : openingKey f.act r = false) :
+    (siteStore src L m f).root? r = (launchStore m f).root? r := by
+  have missing : (stateEntries L f.act).find? (·.1 == r) = none := by
+    apply List.find?_eq_none.mpr
+    intro e mem eq
+    have key := (state_entry mem).1
+    rw [eq_of_beq eq, ordinary] at key
+    cases key
+  unfold siteStore
+  dsimp only
+  split
+  · simp only [Store.root?, List.find?_append, missing, Option.none_or, find_ordinary ordinary]
+  · rfl
+
+theorem siteStore_wellFormed (src : Source) (L : Ledger) {m : Machine SourcePt} {f : Frame SourcePt}
+    (held : heldWellFormed (launchStore m f) f.act = true) :
+    heldWellFormed (siteStore src L m f) f.act = true := by
+  unfold siteStore
+  dsimp only
+  split
+  · simp only [heldWellFormed, passedRefsOutside, rangesWellFormed, Bool.and_eq_true, List.all_eq_true] at held ⊢
+    constructor
+    · intro e mem
+      rcases List.mem_append.mp mem with added | old
+      · exact (state_entry added).2.1
+      · exact held.1 e (List.mem_filter.mp old).1
+    · intro e mem
+      rcases List.mem_append.mp mem with added | old
+      · exact (state_entry added).2.2
+      · exact held.2 e (List.mem_filter.mp old).1
+  · exact held
 
 /-! ## The values of a member's offsets -/
 
@@ -121,6 +201,10 @@ def holdsFormed (L : Ledger) (st : Store) (act : ActId) (r : String) (qs : List 
 noncomputable def launchLedger (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Ledger :=
   (ledgerAt c env m₀).atLaunch c.code.base.params c.code.base.source f
 
+noncomputable def siteLaunchStore (c : Started SiteCode) (env : Env) (m : Machine SourcePt)
+    (f : Frame SourcePt) : Store :=
+  siteStore c.code.base.source (launchLedger c env m f) m f
+
 /-- At each launch, an outer reference that a member names holds one of the
 places its view has for it, so an access through the reference reaches a place
 the view names. It follows from what a reference selects in the states (#2161) once those
@@ -128,7 +212,7 @@ describe the machine (#1881). The separation of a launch's places does not take
 it; that each access of a member is one its view lists does (#2158, #2144). -/
 def SiteReferencesFormed (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ s, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
-    holdsFormed (launchLedger c env m₀ f) (launchStore m₀ f) f.act x.1 x.2 = true
+    holdsFormed (launchLedger c env m₀ f) (siteLaunchStore c env m₀ f) f.act x.1 x.2 = true
 
 section Values
 variable (c : Started SiteCode) (env : Env)
@@ -253,11 +337,30 @@ noncomputable def siteReading (c : Started SiteCode) (env : Env) : LaunchReading
   value := SiteValue c env
   side p q := siteSide (c.code.same p q)
   joined _ _ := joinSides
-  targets m₀ f t := headerTarget (launchLedger c env m₀ f) (launchStore m₀ f) f.act t.2
-  store := launchStore
+  targets m₀ f t := headerTarget (launchLedger c env m₀ f) (siteLaunchStore c env m₀ f) f.act t.2
+  store := siteLaunchStore c env
   place pt act p := p.renamed (swapOwner act (homeIn pt.inside act))
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (homeIn pt.inside act)) h
   covers _ _ _ _ h := Place.renamed_covers h
+
+/-- Executable when following a particular execution, with the ledger at
+the launch supplied by that execution. -/
+def memberSelection (src : Source) (L : Ledger) (m : Machine SourcePt) (f : Frame SourcePt)
+    (v : Valuation) (q : SitePlace) : Option (List Place) :=
+  let st := siteStore src L m f
+  (q.loc.select siteCells v st f.act (fun t => headerTarget L st f.act t.2)).map fun sel =>
+    sel.reach.map (Place.renamed (swapOwner f.act (homeIn f.point.inside f.act)))
+
+theorem memberSelection_iff (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (f : Frame SourcePt)
+    (v : Valuation) (q : SitePlace) (x : Place) :
+    x ∈ (memberSelection c.code.base.source (launchLedger c env m f) m f v q).getD [] ↔
+      (siteReading c env).Selects m f v q.loc x := by
+  let r := siteReading c env
+  change x ∈ ((q.loc.select (r.cells f.point) v (r.store m f) f.act (r.targets m f)).map
+    fun sel => sel.reach.map (r.place f.point f.act)).getD [] ↔ r.Selects m f v q.loc x
+  unfold LaunchReading.Selects
+  cases eq : q.loc.select (r.cells f.point) v (r.store m f) f.act (r.targets m f) <;>
+    simp [List.mem_map, eq_comm]
 
 theorem siteCells_lawful : LawfulCells siteCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
@@ -388,7 +491,7 @@ def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
 
 /-- The references a launching frame names are well formed (#814). -/
 def SiteReferencesHold (c : Started SiteCode) (env : Env) : Prop :=
-  ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed ((siteReading c env).store m₀ f) f.act = true
+  ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed (launchStore m₀ f) f.act = true
 
 theorem siteCode_launchFactsAt {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt}
     (answers : SiteAnswersHoldAt c env m₀ f) (parameters : SiteParametersApartAt c env m₀ f)
@@ -399,7 +502,7 @@ theorem siteCode_launchFactsAt {c : Started SiteCode} {env : Env} {m₀ : Machin
         fun s _ => joinSides_second (answers p q ask l l' v v' compared).2.1 s⟩,
     fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).1,
     fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).2.2, ?_,
-    references⟩
+    siteStore_wellFormed c.code.base.source (launchLedger c env m₀ f) references⟩
   intro p q ask l l' v v' compared _ _ answered stands stands'
   exact parameters p q ask l l' v v' compared answered.answer stands stands'
 
