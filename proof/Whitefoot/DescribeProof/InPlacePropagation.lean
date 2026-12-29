@@ -327,5 +327,39 @@ theorem returned_failure {R : Reader} {source : SourceProgram} {w : Witness R} {
     propagation_outcome pr.reads h.mem (h.listed pr.accepts pr.reads).2.2 h.stands kind passed decl typed,
     decoded, result⟩
 
+/-- The decoder rules out the success alternative. The input payload
+and the enclosing error can have different tags and field indices. -/
+theorem decoded_failure {ty : σ.Ty} {result : Option σ.Ty} {r failed : Owned}
+    (read : OutcomeRead σ prm src ty result r) (decoded : prm.outcome src r = .ok (false, failed)) :
+    ∃ vs tag parts k y out n, σ.variants ty = some vs ∧ r = .agg false tag parts ∧
+      indexIn "Err" vs = some tag ∧ (σ.payloadField ty "Err" "error").map (·.1) = some k ∧
+      parts.get? k = some (some y) ∧ result = some out ∧ (σ.variants out).bind (indexIn "Err") = some n ∧
+      (σ.payloadField out "Err" "error").map (·.1) = some 0 ∧
+      failed = .agg false n (Parts.ofList [some y]) ∧ σ.typed failed out = true := by
+  obtain ⟨vs, tag, parts, variants, value, cases_⟩ := read
+  rcases cases_ with ⟨_, _, _, _, _, ok⟩ | ⟨index, k, y, out, n, field, pay, res, err, zero, typed, bad⟩
+  · cases ok.symm.trans decoded
+  · cases decoded.symm.trans bad
+    exact ⟨vs, tag, parts, k, y, out, n, variants, value, index, field, pay, res, err, zero, rfl, typed⟩
+
+/-- Select the exit and its construction from the decoded result of
+this row. Its output type and tag both come from the source reading. -/
+theorem decoded_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form : formOf s = none)
+    (noValue : valueForm? s = none) (passed : propagated? s = some e) {x : String} (binds : bindsAfter s = [x])
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
+    (nonempty : stmtEdges prm sp src fn pt s rd fuel ≠ [])
+    (direct : leavesVia prm fn s pt (takenAt prm src fn.name fn.body s pt.pos pt.phase) = none)
+    {r failed : Owned} (read : OutcomeRead σ prm src dc.decl.resultTy ((sp.declared fn.name).map (·.resultTy)) r)
+    (decoded : prm.outcome src r = .ok (false, failed)) :
+    ∃ edge ∈ stmtEdges prm sp src fn pt s rd fuel, ∃ c : SymCall σ, ∃ ty tag y,
+      edge.exit = some { value := s!"{pt.pos}.0 {"failed"}", info := .propagated tag } ∧
+      edge.call = some c ∧ c.info.resultTy = dc.decl.resultTy ∧
+      c.after = failing pt.pos 0 (some (ty, tag)) c.info.result ∧
+      failed = .agg false tag (Parts.ofList [some y]) ∧ σ.typed failed ty = true := by
+  obtain ⟨_, _, _, _, y, ty, tag, _, _, _, _, _, result, index, _, value, typed⟩ := decoded_failure read decoded
+  obtain ⟨edge, mem, c, exit, call, type, after⟩ :=
+    failure_edge phase kind form noValue passed binds decl inside nonempty direct result index
+  exact ⟨edge, mem, c, ty, tag, y, exit, call, type, after, value, typed⟩
+
 end DescribeProof.InPlaceCalls
 end Kernel
