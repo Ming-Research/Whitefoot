@@ -157,6 +157,7 @@ theorem RealizesAt.replaceValues (h : R.RealizesAt m) (eq : v m = R.val m) :
     rw [eq]
     exact h.values
 
+omit [DecidableEq T] in
 theorem replaceAnswers (h : R.AnswersAt m) (eq : v m = R.val m) :
     ({ R with val := v } : Realized C P T).AnswersAt m := by
   change ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf v m
@@ -201,6 +202,7 @@ theorem replaceAgreement (h : R.AllAgree m) (eq : v m = R.val m) :
       rw [fixed]
       exact (suspendedAgree_valuedAt (R := R) (m := m) (x := m) (y := m) rfl rfl _ _ _ (fun _ _ => rfl)).mpr old.2
 
+omit [Code C P] in
 theorem replaceSharing (h : R.AllShare m) (eq : v m = R.val m) :
     ({ R with val := v } : Realized C P T).AllShare m := by
   intro live s st found f mem

@@ -1600,6 +1600,7 @@ import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.SelectedPrefix
+import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.LaunchOrder

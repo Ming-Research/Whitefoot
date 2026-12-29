@@ -1045,7 +1045,7 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
   states := states_held
   changes := changes
   formed := frames_held
-  nodes n le := ⟨CallProof.positionsOn run_to le (positions_kept _), states_missed _, states_apart _⟩
+  nodes _ le := ⟨CallProof.positionsOn run_to le (positions_kept _), states_missed _, states_apart _⟩
   answers n _ := CallProof.callsJudgedTruly (answers (ms n))
 
 theorem siblings : SiblingsKeepArguments code takeAll prog real ms 5 := CallProof.siblingsKeepArguments given

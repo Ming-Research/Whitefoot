@@ -80,7 +80,7 @@ theorem retained (first : Bool) :
   · rw [kept]
     intro f x
     change (turn first 2).trace.size ≠ (turn (!first) 2).trace.size
-    cases first <;> decide
+    cases first <;> decide +kernel
 
 
 def a : ActId := ([], 0)

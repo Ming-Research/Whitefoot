@@ -195,12 +195,12 @@ theorem arrival (twice : Bool) {n : Nat} (le : n ≤ 5) : CallProof.CallArrival 
     Applied.reading {} entryCall cells (answersOf prog real fnName) (nodesOf layout) real.val (ms twice) n where
   rows := stay_local twice le
   refs := references twice le
-  passed j eq := passedOn (run_to twice) (passed_stand twice _) j (by omega)
+  passed j eq := CallProof.passedOn (run_to twice) (passed_stand twice _) j (by omega)
   states := states_held twice n le
   opened := states_apart twice _
   changes q e := changes twice q (by omega)
   formed := frames_held twice n (Nat.lt_succ_of_le le)
-  positions := positionsOn (run_to twice) le (positions_kept twice _)
+  positions := CallProof.positionsOn (run_to twice) le (positions_kept twice _)
   viewed _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
   separates _ _ _ _ _ _ _ _ taken := by cases taken
   permitted _ _ _ _ _ _ taken := by cases taken
@@ -375,7 +375,7 @@ theorem arrival {n : Nat} (le : n ≤ 2) : CallProof.CallArrival prog code real 
   opened := states_apart _
   changes q e := changes q (by omega)
   formed := frames_held n (by omega)
-  positions := positionsOn run_to (by omega) (positions_kept _)
+  positions := CallProof.positionsOn run_to (by omega) (positions_kept _)
   viewed := runs_read.viewed n (by omega)
   separates _ _ g _ _ _ _ _ _ := separates g.point
   permitted _ g _ _ _ _ _ := permits g.point
