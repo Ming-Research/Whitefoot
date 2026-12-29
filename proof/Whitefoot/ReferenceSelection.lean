@@ -57,7 +57,7 @@ theorem Hop.eval (h : Hop v x s y ds) (reads : Readable st ds) :
 the copied part ended at. -/
 inductive Walk (v : Valuation) : Sel → List (StepR String) → Sel → List Place → Prop
   | nil (x : Sel) : Walk v x [] x []
-  | cons {x y z s ss ds es} (head : Hop v x s y ds) (tail : Walk v y ss z es) :
+  | cons {x y z : Sel} {s : StepR String} {ss : List (StepR String)} {ds es : List Place} (head : Hop v x s y ds) (tail : Walk v y ss z es) :
       Walk v x (s :: ss) z (ds ++ es)
 
 theorem Walk.append (a : Walk v x ss y ds) (b : Walk v y ts z es) :
@@ -121,5 +121,89 @@ theorem coverTargets {L : Ledger} {q : ResolvedPlace} {t : CurrentTarget} (cover
     formedTargets L st act q = some y.places := by
   simp only [formedTargets, numbers, Option.bind_some, SitePlace.loc, cover, Loc.select,
     saved, walk.eval reads, Option.map_some]
+
+
+/-! ## Changing the holder's names -/
+
+def rename (g : Root → Root) : Sel → Sel
+  | .one p => .one (p.renamed g)
+  | .elems b ps => .elems ⟨b.toPlace.renamed g, b.keyed⟩ (ps.map (Place.renamed g))
+
+theorem Hop.rename (g : Root → Root) (h : Hop v x s y ds) :
+    Hop v (ReferenceSelection.rename g x) s (ReferenceSelection.rename g y) (ds.map (Place.renamed g)) := by
+  cases h with
+  | field p i => exact .field (p.renamed g) i
+  | index p t i k => exact .index (p.renamed g) t i k
+  | range p t l u k =>
+    simp only [ReferenceSelection.rename, List.map_map]
+    exact .range (p.renamed g) t l u k
+  | element b ps t i p k atIndex =>
+    refine .element _ _ _ _ _ k ?_
+    rw [List.getElem?_map, atIndex]
+    rfl
+  | slice b ps t l u k run =>
+    simp only [ReferenceSelection.rename, List.map_take, List.map_drop]
+    exact .slice _ _ _ _ _ k run
+
+theorem Walk.rename (g : Root → Root) (a : Walk v x ss y ds) :
+    Walk v (ReferenceSelection.rename g x) ss (ReferenceSelection.rename g y) (ds.map (Place.renamed g)) := by
+  induction a with
+  | nil => exact .nil _
+  | cons head _ ih =>
+    rw [List.map_append]
+    exact .cons (head.rename g) ih
+
+theorem word_renamed {g : Root → Root} (inj : ∀ a b, g a = g b → a = b) (p : Place) (i : Nat) :
+    wordAt (st.renamed g) (p.renamed g) i = wordAt st p i := by
+  unfold wordAt
+  have eq : (p.renamed g).below [i] = (p.below [i]).renamed g := rfl
+  rw [eq, Store.get?_renamed inj]
+  cases st.get? (p.below [i]) with
+  | none => rfl
+  | some h => cases h <;> rfl
+
+theorem Readable.rename {g : Root → Root} (inj : ∀ a b, g a = g b → a = b) (h : Readable st ds) :
+    Readable (st.renamed g) (ds.map (Place.renamed g)) := by
+  intro q hq
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
+  simp only [descriptor, word_renamed inj]
+  exact h p hp
+
+/-- Reading the entry copy works even after the parameter itself was rebound. -/
+def Holds (h : Held) (x : Sel) : Prop :=
+  match h with
+  | .ref p _ => x = .one p
+  | .range b ps _ => x = .elems b ps
+  | .owned _ => False
+
+theorem Holds.entry {h : Held} {r : String} (a : Holds h x)
+    (copy : st.root? (.binding act (entryName r)) = some h) :
+    rootSel st act (.refParam r) = some x := by
+  simp only [rootSel, copy]
+  cases h <;> simp [Holds] at a <;> rw [a]
+
+theorem Holds.targets {h : Held} (a : Holds h x) : h.targets = some x.places := by
+  cases h <;> simp [Holds] at a <;> rw [a] <;> rfl
+
+theorem Holds.renamed {h : Held} (g : Root → Root) (a : Holds h x) :
+    Holds (h.renamed g) (rename g x) := by
+  cases h <;> simp [Holds] at a <;> rw [a] <;> rfl
+
+def names (f : Frame SourcePt) := swapOwner f.act (homeIn f.point.inside f.act)
+
+theorem names_inj (f : Frame SourcePt) : ∀ a b, names f a = names f b → a = b := by
+  intro a b eq
+  simpa only [names, swapOwner_twice] using congrArg (names f) eq
+
+theorem launchLookup {m : Machine SourcePt} {f : Frame SourcePt} {r : String} {h : Held}
+    (read : m.store.root? (.binding (homeIn f.point.inside f.act r) r) = some h) :
+    (launchStore m f).root? (.binding f.act r) = some (h.renamed (names f)) := by
+  let b := Root.binding f.act r
+  have raw : m.store.root? (names f b) = some h := by
+    simpa only [names, b, swapOwner, if_pos rfl] using read
+  have eq := Store.root?_renamed (names_inj f) m.store (names f b)
+  rw [raw] at eq
+  simp only [names, swapOwner_twice, Option.map_some] at eq
+  exact eq
 
 end Kernel.ReferenceSelection
