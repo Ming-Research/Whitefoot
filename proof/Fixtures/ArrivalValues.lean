@@ -246,3 +246,5 @@ end Kernel.ArrivalValues
 #print axioms Kernel.Realized.CountOn.whole
 #print axioms Kernel.Realized.AgreedOn.run
 #print axioms Kernel.Realized.ArrivedOn.releaseQueue
+#print axioms Kernel.Realized.ArrivalOn.terminate
+#print axioms Kernel.Realized.ArrivedOn.shape

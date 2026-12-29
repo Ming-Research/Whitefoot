@@ -882,6 +882,79 @@ private theorem after_row (hm : ReleaseTrace m) (hb : bounded m) (s : StrandId) 
   unfold Machine.emit
   split <;> exact hb
 
+theorem initial {C : Type} [Code C P] (c : C) : ReleaseTrace (Machine.start c : Machine P) := by
+  refine ⟨rfl, fun o => ?_, no_free fun e he n => ?_⟩
+  · rw [start_ended, start_given, Nat.zero_add]
+  · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;> rw [k] <;> simp
+
+theorem advance (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : Realized C P Ty}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    {src : StepSource} (hrm : Reaches R.code R.env (Machine.start R.code) m)
+    (here : Reaches R.code R.env (Machine.start R.code) m → on m)
+    (shape : Strands.StrandsShape R.tc R.prog R.nodeOf m) (hm : ReleaseTrace m)
+    (hstep : stepAt R.code R.env m src = some m') : ReleaseTrace m' := by
+  cases src with
+  | host s =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, made, rfl⟩ := Strands.stepAt_host hstep
+    obtain ⟨_, written, rfl⟩ := HostCalls.produce_step made
+    have next := mark_ok (writes_ok (emit_quiet hm s _ (by simp [quiet])) written) m.trace.size
+    exact next
+  | terminate =>
+    obtain ⟨status, _, hrec, _, hobjs, _, _, ht⟩ := stepAt_terminate hstep
+    refine ⟨hrec.trans hm.1, fun o => ?_, ?_⟩
+    · have ho : m'.outstanding o = m.outstanding o := by
+        simp only [Machine.outstanding, Machine.obj?, hobjs]
+      rw [ht hm.1, ho]
+      simpa [handlesEnded, handlesGiven, Array.toList_push, List.filter_cons] using hm.2.1 o
+    · rw [ht hm.1, Array.toList_push]
+      apply append_frees hm.2.2
+      apply no_free
+      simp
+  | strand s =>
+    change stepBy R.code R.env m s = some m' at hstep
+    obtain ⟨m'', e, hss⟩ := stepBy_next hstep
+    have hm' : m' = commit m'' e := by
+      unfold stepBy at hstep
+      simp only [hss] at hstep
+      split at hstep
+      · exact (Option.some.inj hstep).symm
+      · cases hstep
+    subst hm'
+    change ReleaseTrace m''
+    obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
+    have hshape := shape.2.2 st (List.mem_of_find?_eq_some hs)
+    cases hp : st.pending with
+    | cons p rest =>
+      rw [stepStrand_pending hend hs hcomp hexh hp] at hss
+      exact pending_ok hm hss
+    | nil =>
+      rcases hshape.mode with hxm | ⟨_, _, _, _, _, hmode, _⟩ | ⟨_, _, _, _, _, _, _, hmode, _, _⟩ |
+          ⟨_, _, _, _, _, _, _, hmode⟩
+      · rw [stepStrand_row hend hs hcomp hexh hp hxm] at hss
+        have hreach : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
+        unfold rowStep at hss
+        rw [hreach] at hss
+        cases hfr : st.frames with
+        | nil => simp [hfr] at hss
+        | cons f callers =>
+          have hrun : RunningFrame R.code R.env m s st f := ⟨hrm, hend, hs, hp, hxm, callers, hfr⟩
+          obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
+          cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+          | stuck why => simp [hfr, hex] at hss
+          | ok store evs ctl =>
+            rw [hex] at hrz
+            simp only [hfr, hex] at hss
+            have hb : bounded m := (hWF C P R.code R.env m hrm).2.2.2.2.1
+            obtain ⟨ht, hb'⟩ := after_row hm hb st.id store evs
+            exact control_ok ht hb' (stepRealizes_controls hrz) hss
+      · exact joining_ok hm hend hs hcomp hexh hp hmode hss
+      · simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true, ↓reduceIte] at hss
+        exact atomic_ok hm hss
+      · obtain ⟨_, _, _, written, rfl⟩ := HostCalls.resume_step hend hs hcomp hexh hp hmode hss
+        exact set_ok (write_ok (emit_quiet hm s _ (by simp [quiet])) written) _
+
 /-- Every prefix of a realized execution, of any interleaving of its strands,
 has the balance and the free predecessor property.
 Well-formedness supplies freshness at creation. -/
@@ -892,70 +965,9 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
     (hr : Reaches R.code R.env (Machine.start R.code) m)
     (past : ∀ u, StrictlyBefore R.code R.env m u → on u := by realized_past) : ReleaseTrace m := by
   refine reaches_invariant_past (on := on) ReleaseTrace ?_ ?_ hr past
-  · refine ⟨rfl, fun o => ?_, no_free fun e he n => ?_⟩
-    · rw [start_ended, start_given, Nat.zero_add]
-    · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;> rw [k] <;> simp
+  · exact initial R.code
   · intro m m' src hrm here past hm hstep
-    have shape := reached_strands hreal hrm
-    cases src with
-    | host s =>
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, made, rfl⟩ := Strands.stepAt_host hstep
-      obtain ⟨_, written, rfl⟩ := HostCalls.produce_step made
-      have next := mark_ok (writes_ok (emit_quiet hm s _ (by simp [quiet])) written) m.trace.size
-      exact next
-    | terminate =>
-      obtain ⟨status, _, hrec, _, hobjs, _, _, ht⟩ := stepAt_terminate hstep
-      refine ⟨hrec.trans hm.1, fun o => ?_, ?_⟩
-      · have ho : m'.outstanding o = m.outstanding o := by
-          simp only [Machine.outstanding, Machine.obj?, hobjs]
-        rw [ht hm.1, ho]
-        simpa [handlesEnded, handlesGiven, Array.toList_push, List.filter_cons] using hm.2.1 o
-      · rw [ht hm.1, Array.toList_push]
-        apply append_frees hm.2.2
-        apply no_free
-        simp
-    | strand s =>
-      change stepBy R.code R.env m s = some m' at hstep
-      obtain ⟨m'', e, hss⟩ := stepBy_next hstep
-      have hm' : m' = commit m'' e := by
-        unfold stepBy at hstep
-        simp only [hss] at hstep
-        split at hstep
-        · exact (Option.some.inj hstep).symm
-        · cases hstep
-      subst hm'
-      change ReleaseTrace m''
-      obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
-      have hshape := shape.2.2 st (List.mem_of_find?_eq_some hs)
-      cases hp : st.pending with
-      | cons p rest =>
-        rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-        exact pending_ok hm hss
-      | nil =>
-        rcases hshape.mode with hxm | ⟨_, _, _, _, _, hmode, _⟩ | ⟨_, _, _, _, _, _, _, hmode, _, _⟩ |
-            ⟨_, _, _, _, _, _, _, hmode⟩
-        · rw [stepStrand_row hend hs hcomp hexh hp hxm] at hss
-          have hreach : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
-          unfold rowStep at hss
-          rw [hreach] at hss
-          cases hfr : st.frames with
-          | nil => simp [hfr] at hss
-          | cons f callers =>
-            have hrun : RunningFrame R.code R.env m s st f := ⟨hrm, hend, hs, hp, hxm, callers, hfr⟩
-            obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
-            cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
-            | stuck why => simp [hfr, hex] at hss
-            | ok store evs ctl =>
-              rw [hex] at hrz
-              simp only [hfr, hex] at hss
-              have hb : bounded m := (hWF C P R.code R.env m hrm).2.2.2.2.1
-              obtain ⟨ht, hb'⟩ := after_row hm hb st.id store evs
-              exact control_ok ht hb' (stepRealizes_controls hrz) hss
-        · exact joining_ok hm hend hs hcomp hexh hp hmode hss
-        · simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true, ↓reduceIte] at hss
-          exact atomic_ok hm hss
-        · obtain ⟨_, _, _, written, rfl⟩ := HostCalls.resume_step hend hs hcomp hexh hp hmode hss
-          exact set_ok (write_ok (emit_quiet hm s _ (by simp [quiet])) written) _
+    exact advance (R := R) hWF hreal hrm here (reached_strands hreal hrm past) hm hstep
 
 /-- Clause 1 holds even before the release walk and pending work finish. -/
 theorem ended_le (h : ReleaseTrace m) (o : ObjId) : handlesEnded m.trace o ≤ handlesGiven m.trace o :=

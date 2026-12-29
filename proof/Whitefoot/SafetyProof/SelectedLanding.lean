@@ -198,6 +198,55 @@ theorem ArrivalOn.nextLive (h : Q.ArrivalOn ms ss n)
     OtherStep.Inv (ms (n + 1)) ∧ (ms (n + 1)).statementsLive :=
   ⟨(OtherStep.Inv.step h.inv taken).next, HeldLive.All.step h.live h.inv (BalanceOn.counted h.balance) taken⟩
 
+/-- The structural induction uses the row at each actual turn. -/
+theorem ArrivedOn.shape (h : Q.ArrivedOn ms ss n) :
+    (Strands.StrandsShape Q.tc Q.prog Q.nodeOf (ms n) ∧ Strands.FramesOwn (ms n).strands) ∧
+      ReleaseTrace (ms n) := by
+  induction n with
+  | zero =>
+    rw [h.path.start]
+    exact ⟨⟨Strands.start_shape h.onRun, Strands.start_framesOwn⟩, ReleaseTrace.initial Q.code⟩
+  | succ n ih =>
+    have before := h.cut (Nat.le_succ n)
+    obtain ⟨shape, trace⟩ := ih before
+    have here : Reaches Q.code Q.env (Machine.start Q.code) (ms n) → ∃ i < n + 1, ms n = ms i :=
+      fun _ => ⟨n, Nat.lt_succ_self _, rfl⟩
+    have taken := h.path.taken n (Nat.lt_succ_self _)
+    exact ⟨step_inv1 h.onRun before.path.reaches here shape taken,
+      ReleaseTrace.advance (R := Q) reachableWellFormed h.onRun before.path.reaches here shape.1 trace taken⟩
+
+theorem AgreedOn.caller (h : Q.AgreedOn ms ss n) (checks : Q.Static) : Q.CallerFit (ms n) := by
+  cases h with
+  | start eq _ _ =>
+    rw [eq]
+    exact ReturnPlaces.caller_initial checks.arguments
+  | step _ _ _ _ _ _ _ _ _ fits => exact fits.2
+
+/-- External termination changes the trace and status while keeping all
+frames, the store and the live handle counts. -/
+theorem ArrivalOn.terminate (h : Q.ArrivalOn ms ss n) (checks : Q.Static)
+    (row : Q.RealizesAt (ms n)) (facts : Q.SourceFacts (ms n))
+    (edge : Q.Carries (ms n) (ss n) (ms (n + 1))) (entry : Q.EntryNodes (ms (n + 1)))
+    (taken : stepAt Q.code Q.env (ms n) (ss n) = some (ms (n + 1))) (src : ss n = .terminate) :
+    Q.ArrivalOn ms ss (n + 1) := by
+  obtain ⟨inv, live⟩ := h.nextLive taken
+  have step := taken
+  rw [src] at step
+  obtain ⟨status, ended, record, strands, _, _, store, trace⟩ := stepAt_terminate step
+  have kept := h.agreed.run.agree.1
+  have closed : (ms (n + 1)).ended ≠ none := by rw [ended]; simp
+  refine ⟨inv, live, .step h.agreed row facts taken edge entry live
+    ⟨record.trans kept, fun going => (closed going).elim⟩ (fun going => (closed going).elim) ⟨?_, ?_⟩,
+    .inr ⟨by rw [ended]; rfl, (BalanceOn.counted h.balance).terminate step,
+      .inl ⟨_, by rw [trace kept, Array.toList_push]; exact List.mem_append_right _ List.mem_cons_self, status, rfl⟩⟩⟩
+  · have fit := h.agreed.run.fits
+    unfold OpenFit StateNamed at fit ⊢
+    rw [strands, store]
+    exact fit
+  · unfold CallerFit
+    rw [strands, store]
+    exact h.agreed.caller checks
+
 structure LandedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop where
   arrived : Q.ArrivedOn ms ss n
   facts : ∀ j, j < n → Q.SourceFacts (ms j)
