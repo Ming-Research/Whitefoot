@@ -16,7 +16,8 @@ theorem Issued.headAt (i : Issued c E y a s v X) :
 theorem Issued.recorded (i : Issued c E y a s v X)
     (own : i.before.rowOf y s a i.head = true) :
     v = some ⟨i.head.point, i.before, s⟩ := by
-  have hit := beginning_iff.mpr (b := ⟨i.head.point, i.before, s⟩) ⟨_, i.headAt, own, rfl⟩
+  have hit : i.before.beginning? y a s = some ⟨i.head.point, i.before, s⟩ :=
+    beginning_iff.mpr ⟨_, i.headAt, own, rfl⟩
   rw [i.updated, hit]
   rfl
 
@@ -26,7 +27,7 @@ theorem Issued.self (i : Issued c E y a s v X)
   apply i.recorded
   have pre := List.isPrefixOf_iff_prefix.mpr inside
   simp [Machine.rowOf, Machine.memberLine, Machine.frameLine, i.look, i.ran.frames,
-    pre, owner, List.takeWhile_cons]
+    pre, owner]
 
 theorem Issued.fresh (i : Issued c E y a s v X) (new : ¬ Allocated i.before a) : v = none :=
   Classical.byContradiction fun h => new (i.numbered h)
@@ -36,7 +37,7 @@ There is no row turn between the issue and the outstanding operation. -/
 inductive Outstanding (c : Started SiteCode) (E : Env → Prop) (s : StrandId)
     (first : Strand SourcePt) : Strand SourcePt → Prop where
   | issued : Busy first → Outstanding c E s first first
-  | later {x X} (prev : Outstanding c E s first x)
+  | later {x X : Strand SourcePt} (prev : Outstanding c E s first x)
       (turn : LateTurn x X) (continues : Continuing x X) (busy : Busy X)
       (link : ∃ env m n src, E env ∧ stepAt c env m src = some n ∧
         m.strand? s = some x ∧ n.strand? s = some X) : Outstanding c E s first X
