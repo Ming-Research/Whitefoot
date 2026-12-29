@@ -1,0 +1,235 @@
+import Whitefoot.Safety
+import Whitefoot.SourceHandles
+import Whitefoot.ConcurrencyProof.HandleBridges
+import Whitefoot.ConcurrencyProof.StarterPlaces
+import Whitefoot.ConcurrencyProof.HandlePlaces
+import Whitefoot.OwnProofs.TypedHandles
+import Whitefoot.TypeProof.Storage
+
+/-! # The caller's creations and the types checked by SHARE-1 -/
+
+namespace Kernel
+
+variable {T P C : Type}
+
+/-- The type numbers used in the sharing table need not be the names
+of places in a member view. Only instances used at creations are needed. -/
+structure HandleTypeAgreement (tc : TypeCells T) (table : TypeTable) (number : T → Nat)
+    (valid : T → Prop) (decision : T) : Prop where
+  parts : ∀ t u, valid t → TypeReaches tc t u → number u ∈ table.parts (number t)
+  access : ∀ t u, valid t → TypeReaches tc t u → (tc.state u).isSome = true →
+    (table.facts (number u)).sharedAccess = true
+  word : ∀ h t, tc.object h = some (.word, t) → t = decision
+  enum : tc.variants decision = [[], [], []]
+  leaf : tc.elem decision = none
+  plain : tc.handle decision = false
+
+theorem actual_word_type {inv : Inventory} {lengths : Owned → Option (List Nat)} {h t : Ty}
+    (word : (L3.actualCells inv lengths).object h = some (.word, t)) :
+    t = Ty.prelude "DecisionState" [] := by
+  change L3.objectType inv h = _ at word
+  unfold L3.objectType at word
+  split at word <;> cases word
+  rfl
+
+/-- The actual content type is among the instances checked for this creation. -/
+def FrozenTypeCases (table : TypeTable) (number : T → Nat) (valid : T → Prop) (t : T) : Prop :=
+  valid t ∧ ∃ loc instances, number t ∈ instances ∧ shareTypes table (.typeArg loc .frozen instances) = none
+
+namespace HandleOrigin
+
+variable {tc : TypeCells T} {table : TypeTable} {number : T → Nat} {valid : T → Prop} {decision t : T}
+
+private theorem fold_passed {α : Type} (f : Option α → Nat → Option α)
+    (sticky : ∀ x n, f (some x) n = some x) {xs : List Nat} {i : Nat} {a : Option α}
+    (done : xs.foldl f a = none) (mem : i ∈ xs) : f none i = none := by
+  have preserved (x : α) (ys : List Nat) : ys.foldl f (some x) = some x := by
+    induction ys with
+    | nil => rfl
+    | cons n ns ih => rw [List.foldl_cons, sticky, ih]
+  induction xs generalizing a with
+  | nil => cases mem
+  | cons n ns ih =>
+    rw [List.foldl_cons] at done
+    rcases List.mem_cons.mp mem with rfl | tail
+    · cases a with
+      | some x => rw [sticky, preserved] at done; contradiction
+      | none =>
+        cases h : f none i with
+        | none => rfl
+        | some x => rw [h, preserved] at done; contradiction
+    · exact ih done tail
+
+private theorem checked_parts {loc : String} {xs : List Nat} {i j : Nat}
+    (checked : shareTypes table (.typeArg loc .frozen xs) = none)
+    (mem : i ∈ xs) (part : j ∈ table.parts i) : (table.facts j).sharedAccess ≠ true := by
+  unfold shareTypes at checked
+  have h := fold_passed _ (fun _ _ => rfl) checked mem
+  change shareTypes table (.typeArg loc .frozen [i]) = none at h
+  simp only [shareTypes, List.foldl_cons, List.foldl_nil] at h
+  split at h
+  · contradiction
+  split at h
+  · contradiction
+  · rename_i miss
+    exact List.find?_eq_none.mp miss j part
+
+theorem frozen (agree : HandleTypeAgreement tc table number valid decision)
+    (checked : FrozenTypeCases table number valid t) {m : Machine P} {v : Owned}
+    (paths : ∀ o p, v.at? p = some (.handle o) → RootChanges.KindIs m o .shared →
+      ∃ u, typeAtPath tc t v p = some u ∧ (tc.state u).isSome = true) :
+    m.holdsShared (.owned v) = false := by
+  apply Bool.eq_false_iff.mpr
+  intro h
+  obtain ⟨o, mem, kind⟩ := StarterPlaces.shared_iff.mp h
+  obtain ⟨p, atp⟩ := HandlePlaces.owned_path v mem
+  obtain ⟨u, ty, state⟩ := paths o p atp kind
+  have under := SourceHandles.reaches p.length p t u v (Nat.le_refl _) ty
+  obtain ⟨ok, loc, xs, member, passed⟩ := checked
+  exact checked_parts passed member (agree.parts t u ok under) (agree.access t u ok under state)
+
+theorem decision_empty (agree : HandleTypeAgreement tc table number valid decision)
+    {v : Owned} (fit : fitsTy tc decision v = true) : v.handles = [] := by
+  cases v with
+  | handle => simp [fitsTy, fitsF, agree.plain] at fit
+  | keyed => simp [fitsTy, fitsF] at fit
+  | agg hp tag ps =>
+    simp only [fitsTy, fitsF, List.contains_nil, Bool.false_eq_true, ↓reduceIte, agree.leaf, agree.enum,
+      Bool.and_eq_true] at fit
+    have last := fit.2.2
+    split at last
+    · rename_i fs h
+      have empty : fs = [] := by simpa using List.mem_of_getElem? h
+      subst fs
+      cases ps <;> first | rfl | cases last
+    · cases last
+  | _ => rfl
+
+end HandleOrigin
+
+abbrev CreationList (T : Type) := List (ObjId × ObjKind × T)
+
+/-- The ownership reading and creation list at the same entry. The lookup
+uses the actual kind, also for a frozen object or decision cell. -/
+structure EntryCreationTypes (start : EntryStart) (nodes : NodeMap P T) (objectTy : Nat → T)
+    (initial : CreationList T) : Prop where
+  read : ∀ i x, start.objects[i]? = some x → nodes.object i = some (objectTy i)
+  listed : ∀ o k t, (o, k, t) ∈ initial ↔
+    ∃ i x, start.objects[i]? = some x ∧ o = ([], i) ∧ k = x.kind ∧ t = objectTy i
+
+/-- The type read at each handle occurrence supplied by the caller. -/
+structure EntryHandleTypes (tc : TypeCells T) (start : EntryStart) (initial : CreationList T)
+    (callerTy : String → T) (objectTy : Nat → T) (entry : Option (Body T)) : Prop where
+  args : ∀ x v, (x, Held.owned v) ∈ start.args → ∃ b t, entry = some b ∧ (x, t, BindMode.own) ∈ b.params ∧
+    ∀ o ∈ v.handles, ∃ u, (o, u) ∈ typedHandles tc t v ∧ (o, u) ∈ initial
+  caller : ∀ x v, (x, v) ∈ start.caller → ∀ o ∈ v.handles, ∃ u,
+    (o, u) ∈ typedHandles tc (callerTy x) v ∧ (o, u) ∈ initial
+  objects : ∀ i x, start.objects[i]? = some x → ∀ o ∈ x.value.handles, ∃ u,
+    (o, u) ∈ typedHandles tc (objectTy i) x.value ∧ (o, u) ∈ initial
+
+namespace HandleOrigin
+
+variable {tc : TypeCells T} {table : TypeTable} {number : T → Nat} {valid : T → Prop} {decision : T}
+  {start : EntryStart} {nodes : NodeMap P T} {initial : CreationList T} {objectTy : Nat → T}
+
+variable {callerTy : String → T} {entry : Option (Body T)}
+
+theorem held_type (held : EntryHandleTypes tc start initial callerTy objectTy entry)
+    {o : ObjId} (mem : o ∈ start.handles) :
+    ∃ h k t, tc.object h = some (k, t) ∧ (o, k, t) ∈ initial := by
+  suffices ∃ v t u, (o, u) ∈ typedHandles tc t v ∧ (o, u) ∈ initial by
+    obtain ⟨v, t, ⟨k, u⟩, atTy, was⟩ := this
+    obtain ⟨_, h, _, _, _, obj⟩ := HandleTypes.mem_typed.mp atTy
+    exact ⟨h, k, u, obj, was⟩
+  rcases List.mem_append.mp mem with args | rest
+  · obtain ⟨⟨x, h⟩, hx, got⟩ := List.mem_flatMap.mp args
+    cases h with
+    | owned v =>
+      obtain ⟨_, t, _, _, all⟩ := held.args x v hx
+      exact ⟨v, t, all o got⟩
+    | _ => cases got
+  rcases List.mem_append.mp rest with caller | objects
+  · obtain ⟨⟨x, v⟩, hx, got⟩ := List.mem_flatMap.mp caller
+    exact ⟨v, callerTy x, held.caller x v hx o got⟩
+  · obtain ⟨x, hx, got⟩ := List.mem_flatMap.mp objects
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hx
+    exact ⟨x.value, objectTy i, held.objects i x hi o got⟩
+
+theorem entry_word (agree : HandleTypeAgreement tc table number valid decision)
+    (formed : start.Formed) (held : EntryHandleTypes tc start initial callerTy objectTy entry)
+    (types : EntryCreationTypes start nodes objectTy initial) {i : Nat} {x : StartObject}
+    (get : start.objects[i]? = some x) (word : x.kind = .word) : objectTy i = decision := by
+  obtain ⟨count, pos⟩ := formed.counted i x get
+  rw [count] at pos
+  obtain ⟨h, k, t, names, mem⟩ := held_type held (List.count_pos_iff.mp pos)
+  obtain ⟨j, y, found, eq, rfl, rfl⟩ := (types.listed _ _ _).mp mem
+  cases eq
+  obtain rfl := Option.some.inj (get.symm.trans found)
+  rw [word] at names
+  exact agree.word _ _ names
+
+variable [Code C P] [DecidableEq T] {c : C}
+
+theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision)
+    {v : Owned} {t : T} (checked : FrozenTypeCases table number valid t)
+    (typed : startValue tc (Code.entryStart (P := P) c).objects objectTy t v = true) :
+    (Machine.start c : Machine P).holdsShared (.owned v) = false := by
+  apply frozen agree checked
+  rintro o p atp ⟨ob, found, kind⟩
+  obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_obj?_some found
+  have test := List.all_eq_true.mp (Bool.and_eq_true_iff.mp typed).2 p (HandleTypes.mem_paths p v atp)
+  cases path : typeAtPath tc t v p with
+  | none => simp [atp, path] at test
+  | some u =>
+    have k : x.kind = .shared := kind
+    have state : tc.state u = some (objectTy i) := by
+      simpa [atp, path, startHandle, get, k] using test
+    exact ⟨u, rfl, by rw [state]; rfl⟩
+
+theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
+    {ct : String → T} {ot : Nat → T} {H : CreationList T}
+    (formed : (Code.entryStart (P := P) c).Formed)
+    (typed : StartTyped tc entry (Code.entryStart c) ct ot)
+    (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
+    (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
+    (checked : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
+      FrozenTypeCases table number valid (ot i))
+    (i : Nat) (x : StartObject) (get : (Code.entryStart c).objects[i]? = some x) :
+    match x.kind with
+    | .shared => True
+    | .frozen => (x.walk x.value).Perm x.value.handles ∧
+        (Machine.start c : Machine P).holdsShared (.owned x.value) = false
+    | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = [] := by
+  obtain ⟨value, walk⟩ := typed.objects i x get
+  have fit := startValue_fits value
+  have walks := derivedWalksListHandles T tc (ot i)
+  rw [walk]
+  split
+  · trivial
+  · rename_i frozen
+    exact ⟨walks.1 law _ fit, entry_frozen agree (checked i x get frozen) value⟩
+  · rename_i word
+    rw [entry_word agree formed held types get word] at fit
+    exact ⟨decision_empty agree fit, walks.2⟩
+
+/-- The caller checks the creation for the same typing that gives the
+derived walks. Nothing about those checks is added to StartFormed. -/
+theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
+    {meets : (Nat → T) → Prop}
+    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets)
+    (source : ∃ ct ot H, StartTyped tc entry (Code.entryStart c) ct ot ∧ meets ot ∧
+      EntryCreationTypes (Code.entryStart c) nodes ot H ∧
+        EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
+        ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
+          FrozenTypeCases table number valid (ot i))
+    (i : Nat) (x : StartObject) (get : (Code.entryStart c).objects[i]? = some x) :
+    match x.kind with
+    | .shared => True
+    | .frozen => (x.walk x.value).Perm x.value.handles ∧
+        (Machine.start c : Machine P).holdsShared (.owned x.value) = false
+    | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = [] := by
+  obtain ⟨_, _, _, typed, _, types, held, checked⟩ := source
+  exact chosen_lists law agree formed.formed typed types held checked i x get
+
+end HandleOrigin
+end Kernel

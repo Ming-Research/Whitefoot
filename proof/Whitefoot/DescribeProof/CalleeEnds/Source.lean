@@ -61,11 +61,11 @@ theorem source_result (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     (now : ∀ e ∈ params, info.readsThrough e.name → HeldAgree a2.store atEnd.store e.held) :
     ResultGiven R src info a1 a2 params result := by
   have declared := continuation_declared reads into
-  obtain ⟨name, entered, apart⟩ := checked_signature accepts reads hf entry declared callee
+  obtain ⟨name, entered, contract, apart⟩ := checked_signature accepts reads hf entry declared callee
   have here := point.trans fn.symm
   have record := exit_record accepts reads laws hf entry entered.formed hs here
   have saved := KnownReferents.entry_kept accepts reads laws hf entry entered.formed hs here cover
-  obtain ⟨read, proved⟩ := checked_exit accepts reads hf entry declared callee entered.contract hx here hs record.wf
+  obtain ⟨read, proved⟩ := checked_exit accepts reads hf entry declared callee contract hx here hs record.wf
   have startAt := entry_into reads hf entry
   have shape := returnShape_of formed
   have ty : st.tyOf (st.canon x.value) = some info.resultTy := produced.made.node
@@ -76,7 +76,7 @@ theorem source_result (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     exact read
   have typed := produced.made.typed readable w along _ _ content ty
   have hasType : typedHeld (R.setting src) result.held result.ty = true := by rw [value, named.2]; exact typed
-  have frame := exit_frame reads hf entry entered args mem bound own endReads initial startAt fn
+  have frame := exit_frame reads hf entry entered contract args mem bound own endReads initial startAt fn
     (st := st) (v := w) (r := x.value) (result := result) named.1
     (content.trans (congrArg some value.symm)) (ty.trans (congrArg some named.2.symm)) hasType
   have frame' : ExitReturnFrame (R.setting src) sig st (st.canon x.value) a w params result := by
@@ -95,7 +95,7 @@ theorem source_result (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
       (fun y hy => (later y hy).trans (now e he through y hy))
     rw [valid, history e he ref, atEntry e he ((parameter_held formed args he).2 ref)]
   refine result_of_exit (a := a) laws reads shape args named ⟨_, value⟩ hasType firstSame same agree ?_
-  refine derived laws sound entered.formed shape entered.contract entered.params.symm apart
+  refine derived laws sound entered.formed shape contract entered.params.symm apart
     (fun y t k hk => (reads.constants y t k hk).1) record read cover saved fold ?_ frame' atEntry named.2
     ⟨_, value⟩ (fun _ he => (parameter_held formed args he).1) available
     (ex := x.info) (number := fun rt => ((R.setting src).variants info.resultTy).bind (indexIn rt.variant))
@@ -113,7 +113,7 @@ theorem source_result (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     have owed : R.OwedAtEnd src sig o := by
       rcases List.mem_append.1 ho with post | inv
       · exact .inl ⟨x.info, fun rt => ((R.setting src).variants info.resultTy).bind (indexIn rt.variant), post⟩
-      · exact .inr ⟨q, p, before, info, after, into, name, entered.contract, inv⟩
+      · exact .inr ⟨q, p, before, info, after, into, name, contract, inv⟩
     exact EndReads.valid endReads startAt fn param (atEntry := early)
       (returned s under n later h rs atEnd ret plain _ sig startAt fn o owed t ht y early through param fresh)
 

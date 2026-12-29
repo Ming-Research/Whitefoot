@@ -59,6 +59,7 @@ theorem entry_agrees {st : State (R.setting src)} {before : List (Act (R.setting
 
 theorem exit_frame {f : SourceFn} (reads : R.Reads src) (hf : f ∈ (R.source src).fns)
     (entry : (R.stateParams src).entry f = some sig) (entered : EntryFrame.Entered sig info)
+    (contract : info.contract = sig.contract)
     {caller st : State (R.setting src)} {w : SValuation} (args : ReturnArgs (R.setting src) caller info w params)
     (mem : ∀ e ∈ params, (e.name, e.held) ∈ passed) (bound : EntryRows.Bound m store act passed)
     {n : Machine SourcePt} {later : List (Machine SourcePt)} {s : StrandId} {h : Frame SourcePt}
@@ -70,7 +71,7 @@ theorem exit_frame {f : SourceFn} (reads : R.Reads src) (hf : f ∈ (R.source sr
     (typed : typedHeld (R.setting src) result.held result.ty = true) :
     ExitReturnFrame (R.setting src) sig st r a v params result := by
   refine ⟨args.1.trans entered.params.symm, fun e he => ?_, fun e he => (args.2.2 e he).1,
-    named.trans (congrArg Contract.result entered.contract), content, ty, typed⟩
+    named.trans (congrArg Contract.result contract), content, ty, typed⟩
   obtain ⟨flag, listed⟩ := entered.listed args he
   have param : e.name ∈ sig.params.map (·.1) := List.mem_map.2 ⟨_, listed, rfl⟩
   obtain ⟨sig', entry', _, names, _⟩ := reads.entry f hf

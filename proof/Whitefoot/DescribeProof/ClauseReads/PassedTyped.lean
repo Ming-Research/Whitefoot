@@ -93,7 +93,7 @@ theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env s
     ∀ q before after (info : CallInfo (R.setting src)) st (a1 : ArrivalAt (R.setting src))
     inputs args params v,
     SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
-    R.declaration src info.callee = none →
+    (R.InSource src entry ∨ R.declaration src info.callee = none) →
     R.stateAt src (SPt.of g.point) = some st →
     ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry passed dests resume) a1 args → args v →
@@ -124,9 +124,21 @@ theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env s
   have mem : (u.root, e.held) ∈ passed := by
     rw [← name, ← name', ← held]
     exact passed' e' he'
+  have source : ∀ fa, w.nodeOf.node entry = some (fa, 0) →
+      DescribeProof.EntryOf (R.params src) (R.source src) g.point.fn entry info.callee →
+        ∃ f ∈ (R.source src).fns, entry = entryOf f ∧ f.name = info.callee := by
+    intro _ _ enters
+    rcases undeclared with inside | none_
+    · rcases enters with source | ⟨_, _, target, kind, _⟩
+      · exact source
+      obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ target
+      unfold Reader.InSource Source.has at inside
+      rw [(agrees.entered _ kind).2.2] at inside
+      cases inside
+    · exact DescribeProof.CalleeNames.source_of_undeclared h.declarations none_ enters
   obtain ⟨valid, counted, t, ts, own, targets, fits, _⟩ :=
     read_passed h code ex direct row into
-      (fun _ _ => DescribeProof.CalleeNames.source_of_undeclared h.declarations undeclared) state ends hs hu sel
+      source state ends hs hu sel
       param referent mem
   have places : heldPlaces e.held = ts := by
     cases eq : e.held with
@@ -150,7 +162,7 @@ theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env s
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
-    PassedAtReturn R src m prior := by
+    PassedAtReturn R src (fun pt fn => R.InSource src pt ∨ R.declaration src fn = none) prior := by
   intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
     params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
   have through : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩
@@ -166,8 +178,11 @@ ended. -/
 theorem returnsReadThere : ReturnsReadThere := by
   intro covered formed _ _ _ R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
-  exact ClauseReads.returnReads_of_passed h.reads h.laws code so.execution so.calls
+  refine ClauseReads.returnReads_of_passed h.reads h.laws code so.execution so.calls ?_
     (ClauseReads.passed_at_return (h.lands free so.execution) code so.execution
-      (ClauseReads.direct_before (h.lands free so.execution) covered so))
+      (ClauseReads.direct_before (h.lands free so.execution) covered so)) (fun _ _ none_ => .inr none_)
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ undeclared same declared
+  rw [same, undeclared] at declared
+  cases declared
 
 end Kernel

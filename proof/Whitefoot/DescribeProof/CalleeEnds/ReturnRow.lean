@@ -122,7 +122,8 @@ theorem return_row (reads : StateReading src prm sp bound) (laws : StateLaws σ)
       split
       · split
         · next acts v t atom read =>
-          obtain rfl := Option.some.inj (read.symm.trans ev.reads)
+          have same := Option.some.inj (read.symm.trans ev.reads)
+          subst t
           intro edge' he need
           obtain ⟨base, hb, rfl⟩ := List.mem_map.1 he
           refine deliveries_mk (st := st) (prior := prior) (s := s) (ex := ex) (ty := ty) stands ?_ base hb need

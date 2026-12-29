@@ -34,7 +34,8 @@ variable {R : Reader} {src : SourceProgram} {f : SourceFn} {sig : EntrySig (R.se
 theorem checked_signature (accepts : R.Accepts src) (reads : R.Reads src) (hf : f ∈ (R.source src).fns)
     (entry : (R.stateParams src).entry f = some sig)
     (given : DeclaredInfo (R.stateParams src) info) (callee : info.callee = f.name) :
-    info.callee = sig.fn ∧ EntryFrame.Entered sig info ∧ RouteNamesApart (R.setting src) info.contract := by
+    info.callee = sig.fn ∧ EntryFrame.Entered sig info ∧
+      info.contract = sig.contract ∧ RouteNamesApart (R.setting src) info.contract := by
   obtain ⟨d, declared, contract, ctx, -⟩ := given
   rw [callee] at declared
   obtain ⟨_, he, name, -⟩ := reads.entry f hf
@@ -43,7 +44,9 @@ theorem checked_signature (accepts : R.Accepts src) (reads : R.Reads src) (hf : 
   obtain ⟨_, he, -, hc, params, -⟩ := reads.declared f hf d declared
   rw [entry] at he
   cases he
-  refine ⟨callee.trans name.symm, ⟨EntryRows.entry_formed accepts reads hf entry, ?_, contract.trans hc, ?_⟩, ?_⟩
+  have same := contract.trans hc
+  refine ⟨callee.trans name.symm, ⟨EntryRows.entry_formed accepts reads hf entry, ?_,
+    congrArg Contract.params same, congrArg Contract.requires same, ?_⟩, same, ?_⟩
   · rw [ctx, params]
   · rw [ctx]
     exact reads.required f hf sig d entry declared
