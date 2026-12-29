@@ -620,8 +620,9 @@ fn shifted(literal: &Literal, offset: usize) -> Literal {
     }
 }
 
-/// [DER-1] the shortcut's ground: "a refuted set stays refuted at the same
-/// level with literals added and at every higher level". A generated
+/// [DER-1] The shortcut keeps no join choice. Even when pairs open only
+/// in the part, the model's `DerPartRefutes` gives agreement on success
+/// (see the module comment of `shortcut`). A generated
 /// problem, with two more atoms that literals of their own name, holds a
 /// generated negation of one to three alternatives over its first atoms;
 /// wherever the decision refutes the part connected to the negation, it
@@ -680,9 +681,10 @@ pub(super) fn nested_atoms(stream: &mut Stream) -> Vec<AtomKind> {
 /// [DER-1, STATE-1] a problem is contradictory only where no valuation
 /// satisfies its literals, one alternative of each choice, a join's among
 /// them, and each rule whose guards it satisfies, two reads of one version at
-/// equal subscripts taking one value; and DER-1's sentence "A set stays
-/// contradictory when literals are added to it" makes the problem
-/// contradictory wherever a part of it is. Over generated problems whose
+/// equal subscripts taking one value. The model's `DerPartSound` excludes
+/// such a valuation for any refuted part. `DerPartRefutes` also gives
+/// refutation of the whole for the shortcut's parts without join choices
+/// (see the module comment of `shortcut`). Over generated problems whose
 /// reads nest, of two versions, beside a read of a third version and a plain
 /// atom that literals of their own name, holding a generated negation of one
 /// to three alternatives: wherever the shortcut's part is refuted, no
