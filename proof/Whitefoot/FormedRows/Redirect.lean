@@ -75,7 +75,7 @@ theorem member_safe (formed : SourceFormed c.base.params c.base.source)
   have plain := plain_ends (c := c.marking) (act := act) marked fn (loop_kind sites fn)
     (phase_marked.mpr phase) no
   have eq : ({ pt with caller := none } : SourcePt) =
-      {fn := f.name, pos := pt.pos, phase := pt.phase} := by rw [key]; rfl
+      {fn := f.name, pos := pt.pos, phase := pt.phase} := by rw [key]
   rw [eq]
   constructor
   · apply move_row
