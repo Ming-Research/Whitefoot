@@ -689,6 +689,72 @@ fn a_place_is_reached_by_what_its_indices_hold() {
     assert!(Places::default().each_overlaps(&first, &here));
 }
 
+fn run(formation: u32, all: bool) -> PlaceStep {
+    let bound = |id| CapturedValue::new(CaptureId::source(id), CapturedTerm::Opaque);
+    PlaceStep::Range(CapturedRange {
+        start: bound(formation),
+        end: bound(formation + 1),
+        all,
+    })
+}
+
+/// [REF-1] Identifying a set may forget the formation of all, but cannot
+/// forget an ordinary range's bounds or turn an unknown index into a value.
+#[test]
+fn identifying_all_preserves_the_other_selectors() {
+    let sets = Arc::new(PlaceSets::default());
+    let place = |formation, all, index| ResolvedPlace {
+        root: PlaceRoot::Binding(BindingId(0)),
+        path: vec![run(formation, all), PlaceStep::Index(index)],
+        atomic_aliases: Vec::new(),
+    };
+    let zero = CapturedValue::new(CaptureId::source(7), CapturedTerm::Literal(0));
+    for (all, index, expected) in [
+        (false, zero, false),
+        (true, CapturedValue::unknown(), false),
+        (true, zero, true),
+    ] {
+        let [a, b] = [1, 3].map(|id| place(id, all, index));
+        for current in [false, true] {
+            assert_eq!(sets.one(&a).provably_same_while(&sets.one(&b), current), expected);
+            assert_eq!(a.same_storage_while(&b, current), expected);
+        }
+    }
+}
+
+/// [OWN-7] Reaching distinct leaves below two selections of all costs
+/// no extra path pairs compared with reusing one selection.
+#[test]
+fn comparing_two_formations_of_all_shares_the_joined_paths() {
+    let counts = [5, 10, 20, 40].map(|levels| {
+        let sets = Arc::new(PlaceSets::default());
+        let root = sets.one(&ResolvedPlace::binding(BindingId(0)));
+        let joined = (0..levels).fold(root, |above, _| {
+            above.below([PlaceStep::Field(0)]).or(&above.below([PlaceStep::Field(1)]))
+        });
+        let at = |id, i| {
+            let index = CapturedValue::new(CaptureId::source(7), CapturedTerm::Literal(i));
+            joined.below([run(id, true), PlaceStep::Index(index)])
+        };
+        let left = at(1, 0);
+        let results = [1, 3].map(|id| {
+            let right = at(id, 1);
+            counted::take();
+            let overlap = left.overlaps(&right, &Comparison::of(Known::OneState));
+            let work = counted::take();
+            eprintln!("{levels} levels, formation {id}, overlap {overlap}: {work:?}");
+            assert_eq!(work.own + work.handed_over, 0);
+            assert!(0 < work.pairs && work.pairs <= 24 * levels);
+            (overlap, work.pairs)
+        });
+        results
+    });
+    for [(same, baseline), (separate, pairs)] in counts {
+        assert!(!same && !separate);
+        assert!(pairs <= baseline);
+    }
+}
+
 /// The work of that question grows with the levels at which references
 /// joined, not with the paths, whether the other set holds the places, holds
 /// others beside them, or was formed by a descent of its own.
