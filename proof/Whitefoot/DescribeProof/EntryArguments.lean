@@ -15,15 +15,16 @@ import Whitefoot.StateProof.EntryApart
 `entryArgumentsApart` proves `EntryArgumentsApart`. A caller compares the places the
 row and the contract of the function it calls select from the arguments, and finds
 them apart where one is written (`comparedApart`). For a signature with only value parameters, `values_only` gives an empty comparison.
-For reference parameters the proof reads them where the
+For source functions the proof reads reference parameters where the
 activation begins, at the node of the function's first point: what chapter 9 says
 there of the function's own row holds in that machine's store (`NodeRow`), and
 `StateProof.EntryApart.comparedApart_entry` takes it to the places the states compare.
 
-`Reader.EntersWith` also names library entries. For the current `Reader.code`,
-ownership gives every ready frame a node, and `SuppliedConfined` gives a library
-entry none. Once #1872 links definitions, the library case will need the
-comparison at the caller, since there is no node inside the definition.
+For a supplied function, `incoming` recovers the actual declaration, the
+caller's comparison and the arguments it passed. `direct_installed` derives
+the observations there and transfers the list through evaluation and binding.
+The reading owes the types, positions and operand paths at the call.
+No site inside the library is used.
 
 What it needs of each reference parameter is its `EntryAt`:
 
@@ -204,31 +205,6 @@ theorem values_only (values : ∀ x ty, (x, ty, true) ∉ sig.params) :
   simp only [comparisonParts, empty, List.mapM_nil]
   rfl
 
-/-- Use the reference actually evaluated for this parameter, before the
-new activation has any bindings. -/
-def targetOf (args : List (RootEntry σ.toRelSetting)) (name : String) : Option Sel :=
-  (args.find? fun e => e.name == name).bind fun e => e.held.sel?
-
-/-- What the caller evaluated for each reference parameter. The lookup
-uses the actual names even when the site named a formal. -/
-def Captures (sig : EntrySig σ) (s : Store) (params : List (RootEntry σ.toRelSetting)) : Prop :=
-  ∀ x ty, (x, ty, true) ∈ sig.params → ∀ t, σ.referent ty = some t →
-    ∃ e y q, params.find? (fun a => a.name == x) = some e ∧ e.ty = ty ∧
-      captureTyped σ t (sig.ranges.lookup x) s q e.held = true ∧ e.held.sel? = some y
-
-/-- How chapter 7 types the places of the evaluated operands. -/
-def OperandTypes {T K : Type} [DecidableEq T] (sig : EntrySig σ) (tyOf : T → σ.Ty) (actual : Boundary T K)
-    (o : OverlapAt T) (rt : Root → Option T) (s : Store) (params : List (RootEntry σ.toRelSetting)) : Prop :=
-  ∀ x ty, (x, ty, true) ∈ sig.params → ∀ p ∈ actual.params, p.name = x →
-      ∀ e y q, params.find? (fun a => a.name == x) = some e → e.ty = ty →
-        captureTyped σ (tyOf p.type) (sig.ranges.lookup x) s q e.held = true → e.held.sel? = some y →
-      ∃ u,
-        (if (sig.ranges.lookup x).isSome then o.tc.elem p.type = some u else p.type = u) ∧
-        (∀ b es ks, e.held = .range b es ks → o.tc.entryView p.type = none → b.keyed = false) ∧
-        (∀ z ∈ y.places, ∀ c b v, z.covers c = true → RowEdit.addressTy o.tc s rt c = some b →
-          ownedAt s c = some v → ∃ n, fitsF o.tc n b v [] = true) ∧
-        ∀ z ∈ y.places, TypedPath.Comes o.tc rt s s z u
-
 /-- The declaration determines the regions and the caller supplies
 typed operands and the valuation of the positions in those regions.
 No state or program point of the supplied body occurs here. -/
@@ -320,23 +296,6 @@ theorem selection_of_path {a : ComparedPart} {e : CallEffect}
 
 variable {K : Type} [TypeSys T] [ContractReads K] {actual : Boundary T K} {site : CallSite}
   {ch : String → CodePath} {targets : String → Option Sel}
-
-/-- Resolution of the parameter-relative paths after substitution at
-one call. The starts of the paths are the operands evaluated there. -/
-structure DirectPaths (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
-    (site : CallSite) (actual : Boundary T K) (o : OverlapAt T) (v : Valuation)
-    (ch : String → CodePath) (targets : String → Option Sel) : Prop where
-  cells : o.tc = (r.states fn i).tc
-  chosenArg : ∀ x paths, actual.argument site.args x = some (.ref paths) → ch x ∈ paths
-  operand : ∀ x u, targets x = some u → ∃ paths l y, actual.argument site.args x = some (.ref paths) ∧
-    (r.states fn i).resolve (ch x) = some l ∧
-    LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l y ∧ u.IsPrefix y
-  rooted : ∀ c x ts, o.resolve c = some (.path ⟨.refParam x, ts⟩) → c.root = .refParam x
-  suffix : ∀ w c q x ts l, ComparedAs actual site.args ch w c q → c.root = .refParam x →
-    o.resolve c = some (.path ⟨.refParam x, ts⟩) → (r.states fn i).resolve (ch x) = some l →
-    ∃ us, SameFrom l.endsMany ts us ∧ SamePositions v (r.val m fr) ts us ∧
-      (r.states fn i).resolve q = some (l.extend us) ∧
-      ∀ k, ∃ n, (r.states fn i).resolve (q.upTo n) = some (l.extend (us.take k))
 
 /-- A contract observation can also be listed by a row cover. For a
 row observation retain the declaration for the same-argument test. -/
@@ -598,6 +557,9 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
       boundaryOf (R.functions src) site.callee = some formal ∧
       SuppliedBinding path name site actual formal ∧ site.callee = name ∧
       SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
+      (R.nodeStates src fn i).tc = R.cells src ∧
+      SuppliedEvaluation w src env entryStart received fr.point entry name fn i site actual sig tyOf
+        { R.nodeStates src fn i with resolve := resolve } ∧
       ArgumentsApart (w.realization src) m fr fn i site actual args := by
   letI := R.bodyTypes src
   obtain ⟨offset, path, t, token, lookup, kind, binds⟩ := supplied_token h.accepts h.reads caller outside state ran enters
@@ -607,7 +569,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
   cases foundDecl
   obtain ⟨tyOf, -, read⟩ := h.suppliedRead
   obtain ⟨fn, i, f, body, site, actual, formal, resolve, loc, found, code, call, named, selected, judged,
-    binding, regions⟩ := read fr.point offset path t token lookup entry kind sig ty written decl before info owed
+    binding, cells, regions, evaluation⟩ := read fr.point offset path t token lookup entry kind sig ty written decl before info owed
   have passed : ctl.passed = some args := by
     rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
   obtain ⟨_, declared, -, ctx, -⟩ := given.contract
@@ -627,7 +589,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
   subst formal
   exact ⟨fn, i, site, actual, actual, path, tyOf, resolve, loc, named, agrees.formed, order, plain,
     ⟨offset, t, token, lookup, rfl, kind, binds⟩,
-    selected, judged, binding, direct, regions,
+    selected, judged, binding, direct, regions, cells, evaluation,
     h.compared free m ordered sid strand fr fn i site actual store events ctl args running loc
       ⟨f, body, found, code, call⟩ judged ran passed⟩
 
@@ -804,6 +766,9 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
       boundaryOf (R.functions src) site.callee = some formal ∧
       SuppliedBinding path name site actual formal ∧ site.callee = name ∧
       SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
+      LawfulCells (R.nodeStates src fn i).tc ∧
+      Interpreted (w.realization src) made g fn i site actual sig tyOf
+        { R.nodeStates src fn i with resolve := resolve } params ∧
       ArgumentsApart (w.realization src) made g fn i site actual args ∧
       Captures sig made.store params ∧
       comparisonParts (R.setting src) sig made.store params = comparisonParts (R.setting src) sig a1.store params ∧
@@ -825,7 +790,8 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
     exact ⟨runs.reaches, live, found, pending, mode, frames⟩
   have outside := h.placed.supplied f.point (by rw [mark]; rfl)
   obtain ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, valid, order, plain, token,
-    selected, compared, binding, direct, regions, judged⟩ := supplied_comparison h free prior.inOrder run caller outside mark decl
+    selected, compared, binding, direct, regions, cells, evaluation, judged⟩ :=
+      supplied_comparison h free prior.inOrder run caller outside mark decl
       row.state row.given row.owed row.ran row.enters
   have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
     prior (so.before _ (List.suffix_refl _)) sid g strand row.ready row.found st before info inputs row.state row.owed
@@ -840,11 +806,18 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
     rw [named]
     exact .inr ⟨ty, written, entry, mark, decl⟩
   have acts := transfers_formed R src h.accepts h.reads _ _ _ (owed_transfer h.reads row.owed row.state)
-  exact ⟨sid, g, strand, store, events, c, args, st, before, info, inputs, a1, values, v, params, fn, i, site, actual,
-    formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named, valid, order, token, selected, compared, binding,
-    direct, regions, judged, supplied_stores h.reads so.execution arrives first (Others.read_ready lands ready) bound
-      signed order plain (owed_formed h.accepts row.owed row.state) rfl row.given acts whole row.taken.1
-      gives hv cov ordered mem⟩
+  have stores := supplied_stores h.reads so.execution arrives first (Others.read_ready lands ready) bound
+    signed order plain (owed_formed h.accepts row.owed row.state) rfl row.given acts whole row.taken.1
+    gives hv cov ordered mem
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, lawful⟩ := runs.source.1
+  refine ⟨sid, g, strand, store, events, c, args, st, before, info, inputs, a1, values, v, params, fn, i, site, actual,
+    formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named, valid, order, token, selected,
+    compared, binding, direct, regions, by rw [cells]; exact lawful, ?_, judged, stores⟩
+  obtain ⟨dests, resume, rfl⟩ := call
+  refine evaluation direct free made sid strand g prior.inOrder run rfl store events args dests resume row.ran
+    params ?_ mem stores.1
+  rw [← order]
+  simp only [CallInfo.sig, ← ordered.1, List.map_map, Function.comp_def]
 
 /-! ## The entries of the function's row -/
 
@@ -1058,21 +1031,22 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
   · unfold comparedApart
     rw [values_only values]
     rfl
-  obtain ⟨g, hg, point, entry⟩ : ∃ g ∈ (R.source src).fns,
-      f.point = entryOf g ∧ (R.stateParams src).entry g = some sig := by
-    rcases entered with source | ⟨_, _, _, _, supplied, _⟩
-    · exact source
-    · obtain ⟨i, j, _, _, _, _, _, K⟩ := nodeRow_of (h.runsAt free (newest_reached so.execution))
-        (h.rowsApart free so.inOrder) ready
-      have noSite := h.base.supplied.1 f.point (by simp [supplied])
-      cases noSite.symm.trans (h.runs.1 f.point i j K.node)
   cases prior with
   | nil => exact absurd rfl more
   | cons made earlier =>
-    obtain ⟨_, _, _, _, _, _, _, K, _, each⟩ := entry_node passes covered formed typed others rows ways references
-      h free so ready arrives first hg point entry
-    rw [(first_places so.execution arrives first).1]
-    exact EntryApart.comparedApart_entry h.laws (by rw [K.cells]; exact K.lawful) K.whole K.below K.own each
+    rcases entered with ⟨g, hg, point, entry⟩ | ⟨name, ty, written, entry, mark, decl⟩
+    · obtain ⟨_, _, _, _, _, _, _, K, _, each⟩ := entry_node passes covered formed typed others rows ways references
+        h free so ready arrives first hg point entry
+      rw [(first_places so.execution arrives first).1]
+      exact EntryApart.comparedApart_entry h.laws (by rw [K.cells]; exact K.lawful) K.whole K.below K.own each
+    · obtain ⟨sid, caller, strand, store, events, c, args, st, before, info, inputs, a1, vs, v, params,
+        fn, i, site, actual, formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named,
+        valid, order, token, selected, compared, binding, direct, regions, lawful, ⟨rt, val, ch, positions,
+        operands, paths⟩, judged, captures, moves, installed⟩ :=
+          incoming passes covered formed typed others rows h free so ready arrives first entry mark decl values
+      exact direct_installed (arrival := R.reading src m (made :: earlier) s f) (evaluated := a1.store)
+        (o := { R.nodeStates src fn i with resolve := resolve }) (params := params) (rt := rt)
+        h.laws lawful valid regions positions captures operands judged paths moves installed
 
 /-- What entries and returns are, with both statements of the entries proved. -/
 theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references : ReferencesSelect)

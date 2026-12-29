@@ -92,7 +92,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   rows : StaticRows w src start received
   callsRead : letI := R.bodyTypes src; ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
-  suppliedRead : SuppliedReading R src
+  suppliedRead : SuppliedReading w src env start received
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   callees : CalleesNamed w src

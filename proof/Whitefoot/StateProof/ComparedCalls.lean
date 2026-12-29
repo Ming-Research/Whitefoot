@@ -12,6 +12,11 @@ views select which pairs to compare by the declared paths, each on its own
 form of them (`overlapEverywhere`, `overlapAtEveryPosition`); `written_agree`
 shows that one never compares a pair the other leaves out. A word a lookup
 reads takes no part in the comparison (`ComparedPart.compatible`).
+
+`DescribeProof.EntryArguments.direct_apart` uses the same separation lemmas
+with individual path witnesses derived from the declaration and operands.
+`SuppliedComparison.transfer` also handles a wider formal effect, with
+separate layout evidence for internal pairs the formal does not compare.
 -/
 
 namespace Kernel

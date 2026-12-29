@@ -1,7 +1,7 @@
 import Whitefoot.SuppliedSites
 import Whitefoot.StateProof.SuppliedComparison
 import Whitefoot.CallRuns
-import Whitefoot.DescribeStatements.Common
+import Whitefoot.DescribeStatements.SuppliedOperands
 
 /-!
 `DescribePremises.ownership` supplies the chapter 7 answers.
@@ -103,10 +103,31 @@ def SuppliedBinding {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   else site.callee = String.intercalate "::" path ∧
     StateProof.SuppliedComparison.agrees actual formal site.args = true
 
+open DescribeProof.EntryArguments in
+/-- The counterpart of `EntriesRead` for direct calls, at the caller.
+The source operand reading identifies the path passed for each reference
+and types its places. Position terms use the ordered, frozen inputs.
+This only concerns the single calling row, before any library step. -/
+def SuppliedEvaluation (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (p entry : SourcePt) (name fn : String) (i : Nat) (site : CallSite)
+    (actual : Boundary R.BodyTy R.Clause) (sig : EntrySig (R.setting src)) (tyOf : R.BodyTy → (R.setting src).Ty)
+    (o : OverlapAt R.BodyTy) : Prop :=
+  letI := R.bodyTypes src
+  site.callee = name → RaceFreeRuns (R.started src start received) env →
+    ∀ m sid strand fr, NoneTaken m → RunningFrame (R.started src start received) env m sid strand fr →
+    fr.point = p → ∀ store events args dests resume,
+    execRow strand.reach (Code.rowAt (R.code src) p fr.act) m.store [] =
+      .ok store events (.call entry args dests resume) →
+    ∀ params : List (RootEntry (R.setting src).toRelSetting),
+      sig.params = params.map (fun e => (e.name, e.ty, ((R.setting src).referent e.ty).isSome)) →
+      (∀ e ∈ params, (e.name, e.held) ∈ args) → Captures sig m.store params →
+      Interpreted (w.realization src) m fr fn i site actual sig tyOf o params
+
 /-- Use the callee token of this statement and phase for the target
 lookup. The source site supplies the formal boundary and the selected
 instance supplies the actual declaration, including for a start. -/
-def SuppliedReading (R : Reader) (src : SourceProgram) : Prop :=
+def SuppliedReading (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop :=
   letI := R.bodyTypes src
   ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src) ∧
@@ -121,7 +142,10 @@ def SuppliedReading (R : Reader) (src : SourceProgram) : Prop :=
           boundaryOf (R.functions src) target.name = some actual ∧
           boundaryOf (R.functions src) site.callee = some formal ∧
           SuppliedBinding path target.name site actual formal ∧
-          SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve }
+          (R.nodeStates src fn i).tc = R.cells src ∧
+          SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
+          SuppliedEvaluation w src env start received p entry target.name fn i site actual sig tyOf
+            { R.nodeStates src fn i with resolve := resolve }
 
 /-- What an activation of `b` receives in `args` keeps what the contract of
 `callee`, its boundary, reads apart from what the body's row writes, as EFF-5
@@ -262,7 +286,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   rows : RowPremises w src env start received
   callsRead : letI := R.bodyTypes src; ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
-  suppliedRead : SuppliedReading R src
+  suppliedRead : SuppliedReading w src env start received
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     ComparedCallsApart w src env start received m
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
