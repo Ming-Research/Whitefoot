@@ -523,6 +523,9 @@ private theorem locations_carried (h : Carried S T v w) (keep : RefTarget → Bo
           | some p =>
             have eq := recurse p (by rw [cap]; rfl)
             simp only [Capture.parent?, eq]
+        | entries p set =>
+          have eq := recurse p (by rw [cap]; rfl)
+          simp only [Capture.parent?, eq]
         | _ => rfl
 
 /-- The root of a conserved projection. -/

@@ -436,7 +436,7 @@ theorem places_of_facts (given : OperandPremises env start received m prior s f 
     {n : Nat} (atoms : AtomsTo K fn rd q written n) : PlacesTo K fn rd q written (n + 1) where
   places := fun _ le _ is walked origin _ _ _ _ found _ _ _ _ _ _ edge placed stands =>
     Evaluated.map (g := fun h => h) (g' := fun h => h)
-      (places_found given facts atoms le is (.of_walked is walked origin) found edge placed stands)
+      (places_found given facts atoms le is (.of_selection is walked origin) found edge placed stands)
       (fun _ _ _ _ h => ⟨fun there => h.2.1 (.inl there), h.2.2⟩) fun _ _ same => same
   runs := fun _ le _ _ borrowed mem origin _ _ _ _ gives _ _ _ _ _ _ edge placed stands =>
     runs_found given facts atoms le borrowed mem origin gives edge placed stands

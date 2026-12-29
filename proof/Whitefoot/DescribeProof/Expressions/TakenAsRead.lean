@@ -149,6 +149,10 @@ theorem NoEnd.run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Ro
     NoEnd (withRun sub? base lo hi k) :=
   noEnd_operands.run sub? base lo hi k k rest
 
+theorem NoEnd.keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (rest : ∀ key, NoEnd (k key)) :
+    NoEnd (Row.readKeyBytes ps k) :=
+  noEnd_operands.keyBytes ps k k rest
+
 /-- The rows go on from no place whose last step is a name they have no field
 for. -/
 theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (none_ : prm.step src s = none) :
@@ -191,6 +195,7 @@ theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (n
             | exact element _ _ _ last'
             | exact range _ _ _ _ (by rename_i same _; rw [← same]; exact last')
             | exact element _ _ _ (by rename_i same _; rw [← same]; exact last')
+            | (refine NoEnd.keyBytes ?_; intro)
             | (refine RowFinishes.read _ _ ?_; intro)
             | (refine RowFinishes.of_withAtom ?_; intro)
             | split
@@ -392,8 +397,9 @@ def takingWalk (h : RunsAt w permits src env start received m)
         subst mem
         rfl
       have exists_ := take_defined step
-      simp only [Access.defined, Bool.and_eq_true] at exists_
-      refine .inr ⟨_, x, x, there, exists_.1.1, read_where_takes step there, .refl x,
+      unfold Access.defined at exists_
+      refine .inr ⟨_, x, x, there, (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp exists_).1).1,
+        read_where_takes step there, .refl x,
         ⟨(validWith_reads reads).mpr at_.valid, .inl rfl⟩, fun st1 roots => validOn_reads reads row.valid roots rfl,
         fun root below where_ _ place => ?_⟩
       have where_ : p.redirectBy strand.reach.redirect = _ := where_

@@ -341,7 +341,7 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     {p : Tree} {x : Tok} {steps more : List Tree} {r : String}
-    (on : Walked fn q written (.node p.prod (p.kids ++ more)))
+    (on : WalkSource fn q written (.node p.prod (p.kids ++ more)))
     (origin : RowOrigin R src f fn rd q written p) (kids : p.kids = .node "pbase" [.leaf x] :: steps)
     (scope : List.lookup x.text rd.names = some r) :
     ∃ rootTy : String → Option (R.setting src).Ty, (∀ ver, st.rootVer r = some ver → st.tyOf ver = rootTy r) ∧
@@ -475,7 +475,7 @@ theorem _root_.Kernel.OnEdge.own_selects (accepts : R.Accepts src) (reads : R.Re
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    {p : Tree} {more : List Tree} (on : Walked fn q written (.node p.prod (p.kids ++ more)))
+    {p : Tree} {more : List Tree} (on : WalkSource fn q written (.node p.prod (p.kids ++ more)))
     (origin : RowOrigin R src f fn rd q written p)
     {name : String} {fuel' : Nat} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     (gives : placeActs rd name fuel' p = some (as, at_)) (direct : at_.through = none) {r : String}
@@ -536,7 +536,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    {p : Tree} {more : List Tree} (on : Walked fn q written (.node p.prod (p.kids ++ more)))
+    {p : Tree} {more : List Tree} (on : WalkSource fn q written (.node p.prod (p.kids ++ more)))
     (origin : RowOrigin R src f fn rd q written p)
     {name : String} {fuel' : Nat} {at_ : PlaceAt}
     (gives : placeActs rd name fuel' p = some (acts, at_)) {later : List (Act (R.setting src))}
@@ -681,7 +681,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
         rfl
       have goes_on : ∀ {i : String} {k : Tree} {rest' : List Tree}, rest = k :: rest' → StepAs k (.index i) →
           ∃ t el, (R.setting src).referent ty = some t ∧ (R.setting src).element t = some el ∧
-            StepsSelect (R.params src) (R.source src) (R.setting src) el (rest'.map mv.written ++ more.map mv.written) := by
+            (R.params src).key (R.source src) (mv.written k) = none ∧ StepsSelect (R.params src) (R.source src) (R.setting src) el (rest'.map mv.written ++ more.map mv.written) := by
         intro i k rest' split_ step
         subst split_
         refine run_steps reads laws hf map typed (x := x) (above := above.map mv.written) (s := mv.written s1)
@@ -705,7 +705,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
           exact (range_written atoms (isAbove k0 mem0)).trans (each k0 mem0)
       · rw [path] at as_
         obtain ⟨k, rest', split_, step⟩ := steps_indexed as_
-        obtain ⟨t', el', refers', element', selects⟩ := goes_on split_ step
+        obtain ⟨t', el', refers', element', _, selects⟩ := goes_on split_ step
         rw [refers] at refers'
         cases refers'
         rw [element] at element'

@@ -224,9 +224,13 @@ theorem OperandPremises.read_on (given : OperandPremises env start received m pr
   exact ⟨u, before, first, given.emptied edge placed taken each ⟨v, holds, covers⟩, contents,
     fun x t => type_kept h.laws wf formed rootless⟩
 
+/-- A complete source place or a synthetic binding with no offsets. -/
+def WalkSource (fn : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
+  (q, written (placeExpr p)) ∈ typedExprs fn ∨ barePlace p = true
+
 /-- The offsets of a walked place are typed, and so is the run it goes on from. -/
 theorem walked_steps (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree} {x : Tok}
-    {steps : List Tree} (is : p.prod = "place") (walked : Walked fn q written p)
+    {steps : List Tree} (is : p.prod = "place") (walked : WalkSource fn q written p)
     (kids : p.kids = .node "pbase" [.leaf x] :: steps) :
     (∀ k ∈ steps, ∀ a ∈ k.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn) ∧
       ∀ above k rest, steps = above ++ k :: rest → (∀ a ∈ above, hasNode a.kids "range_tail" = false) →
@@ -320,10 +324,10 @@ theorem origin_run {e : Tree} {run : RunBorrow} (origin : RowOrigin R src f fn r
 /-- A place that a walked one goes on from, or that one itself: what comes before the last
 steps of a walked place, as the place a measure is read of does. -/
 def WalkedOn (R : Reader) (src : SourceProgram) (f : Frame SourcePt) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
-  (∃ more, Walked fn q written (.node p.prod (p.kids ++ more))) ∧ RowOrigin R src f fn rd q written p
+  (∃ more, WalkSource fn q written (.node p.prod (p.kids ++ more))) ∧ RowOrigin R src f fn rd q written p
 
 theorem WalkedOn.of_walked {fn : SourceFn} {q : SPos} {written : Tree → Tree} {p : Tree} (is : p.prod = "place")
-    (walked : Walked fn q written p) (origin : RowOrigin R src f fn rd q written p) : WalkedOn R src f fn rd q written p := by
+    (walked : WalkSource fn q written p) (origin : RowOrigin R src f fn rd q written p) : WalkedOn R src f fn rd q written p := by
   refine ⟨?_, origin⟩
   cases p with
   | leaf t => exact absurd is (by simp [Tree.prod])
@@ -331,6 +335,28 @@ theorem WalkedOn.of_walked {fn : SourceFn} {q : SPos} {written : Tree → Tree} 
     refine ⟨[], ?_⟩
     rw [List.append_nil]
     exact walked
+
+/-- A map prefix retains the typed selection as its source. -/
+theorem WalkedOn.of_selection {p : Tree} (is : p.prod = "place")
+    (walked : Walked fn q written p) (origin : RowOrigin R src f fn rd q written p) :
+    WalkedOn R src f fn rd q written p := by
+  rcases walked with mem | bare | ⟨whole, step, set, mem, last⟩
+  · exact .of_walked is (.inl mem) origin
+  · exact .of_walked is (.inr bare) origin
+  · unfold placedLast? at last
+    split at last
+    · next s hs =>
+      split at last
+      · cases last
+        obtain ⟨front, eq⟩ := List.getLast?_eq_some_iff.1 hs
+        refine ⟨⟨[s], .inl ?_⟩, origin⟩
+        change (q, written (placeExpr (.node whole.prod (whole.kids.dropLast ++ [s])))) ∈ typedExprs fn
+        rw [eq, List.dropLast_concat, ← eq]
+        cases whole with
+        | leaf t => cases eq
+        | node _ _ => exact mem
+      · cases last
+    · cases last
 
 /-- What `walked_steps` gives of a walked place, it gives of the places that one goes on
 from. -/

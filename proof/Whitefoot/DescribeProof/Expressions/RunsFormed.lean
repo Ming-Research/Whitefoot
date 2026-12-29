@@ -536,7 +536,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
   obtain ⟨mv, held_, back, _, _⟩ := reading_written prem.reads hf listed
   have seen := run_seen prem.reads hf held_ is borrowed (by rw [← back]; exact mem)
   have basePlace : run.base.prod = "place" := seen.1
-  have baseTyped : Walked fn q written run.base := .inl (by rw [back]; exact seen.2.1)
+  have baseTyped : WalkSource fn q written run.base := .inl (by rw [back]; exact seen.2.1)
   have baseOrigin := (origin_run origin borrowed).1 basePlace
   match fuel, le, stands with
   | 0, _, _ =>

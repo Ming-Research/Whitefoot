@@ -134,7 +134,7 @@ structure HandleAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s 
   valid : ValidWith m s f.readAct acc st a
 
 def handleWalking (plain : strand.reach.redirect = []) :
-    Walking (R.setting src) SourcePt f.readAct False where
+    Walking (R.setting src) SourcePt f.readAct True where
   Ends := fun t W e => Walks strand.reach t W e
   Stands := HandleAt R src m s f
   Left := ValidOn m s f.readAct
@@ -222,7 +222,7 @@ def HandlesRead (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     HandleReads m f.readAct a.store (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p
       fun _ => .outside "end of handle resolution")
 
-theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
@@ -235,7 +235,7 @@ theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries
   let K := handleWalking (R := R) (src := src) (m := m) (s := s) (f := f) (prior := prior) plain
   have given := at_reading (s := s) (f := f) covered formed typed ways selects refs known led keys others h free so
     K fn_ reads (.inr ⟨live, strand, callers, o, header, seen, next, found, idle, mode, frames⟩)
-    (fun edge => edge) (fun stands => ⟨_, HandleAt.valid stands⟩)
+    (fun edge => edge) (fun stands => ⟨_, HandleAt.valid stands⟩) (fun no => (no trivial).elim)
   have safe := checked R w permits src env start received h free m prior so live s f strand callers o header seen next
     found idle mode frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row
   have origin : RowOrigin R src f fn rd q written p := by
@@ -261,7 +261,7 @@ theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries
       · cases List.mem_singleton.mp other
         exact .plain
       · cases other
-  have result := (operands_taken places forms entries given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
+  have result := (operands_taken places forms entries selections given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
     walked origin fuel name acts at_ gives later st a held [] (fun _ => .outside "end of handle resolution")
     ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨safe, (fun _ mem => by cases mem), row.2.1⟩
   obtain ⟨actual, ran, taken⟩ := result.taken

@@ -180,7 +180,8 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
       { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos,
-        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src }
+        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src,
+        fixed := knownReference f }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
@@ -272,10 +273,13 @@ theorem cell (o : RowOrigin R src f fn rd q written e) (reads : R.Reads src)
 end RowOrigin
 
 /-- A place whose steps the reading speaks of at the position `q`, `written`
-giving the tree the source wrote: one it types there, or one with no steps to
-speak of. -/
+giving the tree the source wrote: one it types there, one with no steps to
+speak of, or the map prefix of a typed selection
+[OP-4]. The key set itself is a typed offset of the selection. -/
 def Walked (f : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
-  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true
+  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true ∨
+    ∃ whole step set, (q, written (placeExpr whole)) ∈ typedExprs f ∧
+      placedLast? whole = some (p, step, set)
 
 /-- The value named `x` after the acts has the type the reading gives the
 expression `e`, where it gives one. -/
