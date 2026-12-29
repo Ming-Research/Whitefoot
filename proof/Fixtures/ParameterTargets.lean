@@ -1,4 +1,5 @@
-import Whitefoot.DescribeProof.ReferentVersions.Remaining
+import Whitefoot.DescribeProof.ReferentVersions.SourceVersions
+import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
 import Fixtures.ReferentCombinations
 
 /-! # Direct uses and future uses through a copied reference (#2263) -/
@@ -7,7 +8,9 @@ namespace ParameterTargets
 
 open Kernel Kernel.ReferentVersions
 
-example : ParameterUsesChecked := parameterUsesChecked
-example : TargetVersionsHeld := targetVersionsHeld
+#print axioms source_versions
+#print axioms OriginCases.trackedTargets
+#print axioms ReferentVersionsAt.targets
+#print axioms FixedUse.valid
 
 end ParameterTargets
