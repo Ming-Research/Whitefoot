@@ -9,8 +9,8 @@ import Whitefoot.Safety
 
 `SelectionLoop.lean` selects from a map behind a parameter by a set behind a
 parameter. Here the map and the set are also bindings of the function itself,
-fields of one state, an element of a run of sets, and what a joined or saved
-reference leads to. Selections are also joined by a branch, saved by nested headers
+fields of one state, an element of a run of sets or of maps, the payload of an entry
+that another key set selected, and what a joined or saved reference leads to. Selections are also joined by a branch, saved by nested headers
 and borrowed in an argument, and a key's bytes come from a variable.
 
 Each program runs from its source, and its symbolic code is compared with every
@@ -39,9 +39,9 @@ of the sets, as the programs write them. -/
 private def refs : List (String × Ty) :=
   [("m", mapT), ("from", mapT), ("s", stateT)] ++ ["first", "second", "chosen"].map (·, keysT) ++
     ["es", "more", "before", "fresh", "picked", "again"].map (·, viewT) ++ ["length", "word"].map (·, Ty.u64) ++
-    ["slot", "under"].map (·, entryT)
-private def maps : List String := ["m^", "from^", "maps", "s^.users", "s^.other"]
-private def sets : List String := ["first^", "second^", "chosen^", "spare", "s^.keys", "s^.rest", "sets^[i]", "sets^[j]"]
+    ["slot", "under"].map (·, entryT) ++ [("ks", keysT), ("table", mapT)]
+private def maps : List String := ["m^", "from^", "maps", "s^.users", "s^.other", "table^", "tables^[i]", "tables^[j]"]
+private def sets : List String := ["first^", "second^", "chosen^", "spare", "s^.keys", "s^.rest", "sets^[i]", "sets^[j]", "ks^"]
 
 private def types : List (String × MT) :=
   refs.flatMap (fun (x, t) => [(x, one t), ("&" ++ x ++ "^", one t), (x ++ "^", .owned t)]) ++
@@ -58,7 +58,10 @@ private def types : List (String × MT) :=
   ["held", "None<u8>()", "m^[key]"].map (·, .owned entryT) ++
   ["gone", "movespare", "moveextra", "extra"].map (·, .owned keysT) ++ [("movemaps", .owned mapT)] ++
   [("flag", .owned Ty.bool), ("&m^[key]", one entryT), ("key", .ref (.run false Ty.u8)), ("sets", .ref (.run false keysT)),
-   ("byte", one Ty.u8), ("byte^", .owned Ty.u8)]
+   ("byte", one Ty.u8), ("byte^", .owned Ty.u8), ("mark", .owned Ty.bool), ("tables", .ref (.run false mapT)),
+   ("groups", one (Ty.prelude "Entries" [keysT])), ("grid", one (Ty.prelude "Entries" [mapT])),
+   ("groups^[0_u64]", .owned (Ty.option keysT)), ("None<KeySet>()", .owned (Ty.option keysT)),
+   ("grid^[0_u64]", .owned (Ty.option mapT))]
 
 private def textOf (t : Tree) : String := String.join (t.tokens.map (·.text))
 private def typeOf (x : String) : Option MT := types.lookup x
@@ -107,7 +110,7 @@ private def isRef : MT → Bool
 
 private def rangeOf : MT → Option RangeMode
   | .ref (.run false _) => some .contiguous
-  | t => if t.same (one viewT) then some .run else none
+  | t => if [Ty.u8, keysT, mapT].any fun e => t.same (one (Ty.prelude "Entries" [e])) then some .run else none
 
 private def reading : SourceStateParams σ where
   entry f := (f.params.mapM fun x => (bindingTy x).map fun t => (x, t, isRef t)).map fun params =>
@@ -143,7 +146,8 @@ private def helpers : String :=
 private def signatures : List (String × String) :=
   [("m", "&ConcurrentHashMap<u8>"), ("first", "&KeySet"), ("second", "&KeySet"), ("spare", "KeySet"), ("extra", "KeySet"),
    ("maps", "ConcurrentHashMap<u8>"), ("s", "&State"), ("sets", "&[KeySet]"), ("i", "u64"), ("j", "u64"), ("flag", "Bool"),
-   ("es", "&Entries<u8>"), ("more", "&Entries<u8>"), ("key", "&[u8]")]
+   ("es", "&Entries<u8>"), ("more", "&Entries<u8>"), ("key", "&[u8]"),
+   ("groups", "&Entries<KeySet>"), ("grid", "&Entries<ConcurrentHashMap<u8>>"), ("tables", "&[ConcurrentHashMap<u8>]"), ("mark", "Bool")]
 
 /-- A function `main` with the parameters `names` and this body. -/
 private def program (names : List String) (body : List String) : String :=
@@ -157,6 +161,10 @@ private def lent (x : String) : Place := .binding ([], 0) x
 private def two : Prelude.KeySet := MapMeasures.twoKeys
 private def single : Prelude.KeySet := MapMeasures.oneKey
 
+/-- A map that holds `Some(value: w)` under the one key of `single`. -/
+private def holding (w : Owned) : Owned :=
+  ((Owned.emptyMap 0).setAt [Layout.slots, Sparse.index [97]] (some (.agg false 1 (.full w .nil)))).getD .unit
+
 /-- The maps and sets of the caller, each a root of its own. `first` and the state's
 `keys` hold two keys, as `sets^[1]` does, and every other set one. -/
 private def start (f : SourceFn) (flag : Bool) : EntryStart :=
@@ -164,7 +172,9 @@ private def start (f : SourceFn) (flag : Bool) : EntryStart :=
       ("pair", two.owned), ("solo", single.owned),
       ("state", .agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0), some two.owned, some single.owned])),
       ("shelf", ChapterSettingCases.storage 2 2 0 [some single.owned, some two.owned]),
-      ("raw", ChapterSettingCases.storage 2 2 0 (ChapterSettingCases.full [97, 98]))],
+      ("raw", ChapterSettingCases.storage 2 2 0 (ChapterSettingCases.full [97, 98])),
+      ("bank", holding two.owned), ("atlas", holding (.emptyMap 0)), ("lone", single.owned),
+      ("rack", ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)])],
     args := f.params.filterMap fun x => (match x with
       | "m" => some (Held.ref (lent "table"))
       | "first" => some (.ref (lent "two"))
@@ -177,6 +187,10 @@ private def start (f : SourceFn) (flag : Bool) : EntryStart :=
       | "i" => some (.owned (.int 64 false 1))
       | "j" => some (.owned (.int 64 false 0))
       | "flag" => some (.owned (Owned.bool flag))
+      | "mark" => some (.owned (Owned.bool !flag))
+      | "groups" => some ((Sel.entries (lent "bank") single).capture [lent "solo"])
+      | "grid" => some ((Sel.entries (lent "atlas") single).capture [lent "lone"])
+      | "tables" => some (.range (lent "rack").run ([0, 1].map fun i => (lent "rack").below [Layout.slots, i]) [])
       | "es" => some ((Sel.entries (lent "far") two).capture [lent "pair"])
       | "more" => some ((Sel.entries (lent "near") single).capture [lent "solo"])
       | "key" => some (.range (lent "raw").run ([0, 1].map fun i => (lent "raw").below [Layout.slots, i]) [])
@@ -340,6 +354,81 @@ private def joinedWrite (set : String) : List String :=
     let names := ["m", "first", "second", "spare", "flag"]
     (valid names (joinedWrite set) "picked" 0 flag, judged names (joinedWrite set) flag))
   ([false, true, true, false].map fun ok => (some ok, "0", []))
+
+-- The map and the set are chosen apart from each other: `mark` is true where `flag` is not.
+#eval OwnFixture.expectEq "a map and a set joined under two conditions"
+  ([false, true].map fun flag => judged ["s", "first", "second", "flag", "mark"]
+    ["let from = &s^.users;", "let chosen = first;", "if flag {", "  set from = &s^.other;", "}", "if mark {",
+      "  set chosen = second;", "}", "let picked = &from^[chosen^];", "return picked^.len;"] flag)
+  [("1", []), ("2", [])]
+
+/-! ## Maps and sets inside entries and runs
+
+`ref2-neg-entries-over-a-set-in-an-entry-after-the-outer-set-is-written.wf`,
+`eff5-neg-key-set-inside-a-written-entry.wf` and
+`ref2-neg-entries-of-a-map-in-a-range-after-their-key-set-is-written.wf`. What an entry holds is
+reached with the key sets that selected the entry, and a selection keeps those of the map, then
+those of the set, then the set [REF-2]. -/
+
+private def within (scrutinee binder : String) (body : List String) : List String :=
+  [s!"match {scrutinee} \{", s!"  Some(value: {binder}) => \{"] ++ body.map ("    " ++ ·) ++
+    ["  }", "  None() => {", "    return 9_u64;", "  }", "}"]
+
+/-- The set, and the map, that an entry holds. -/
+private def innerSet : Place := ((lent "bank").entry [97]).below [0]
+private def innerMap : Place := ((lent "atlas").entry [97]).below [0]
+
+/-- The parameters, what encloses the borrow, the borrow, its map and its key sets. Every set that
+selects holds two keys. -/
+private def inner : List (List String × (List String → List String) × String × Place × List Place) :=
+  let grouped := within "groups^[0_u64]" "ks"
+  let gridded := within "grid^[0_u64]" "table"
+  let rack := fun i => (lent "rack").below [Layout.slots, i]
+  [(["m", "groups"], grouped, "m^[ks^]", lent "table", [lent "solo", innerSet]),
+   (["grid", "first"], gridded, "table^[first^]", innerMap, [lent "lone", lent "two"]),
+   (["grid", "groups"], gridded ∘ grouped, "table^[ks^]", innerMap, [lent "lone", lent "solo", innerSet]),
+   (["tables", "first", "i"], id, "tables^[i][first^]", rack 1, [lent "two"]),
+   (["tables", "sets", "i", "j"], id, "tables^[j][sets^[i]]", rack 0, [(lent "shelf").below [Layout.slots, 1]])]
+
+private def isBefore : Root → Bool
+  | .binding _ x => (x.takeWhile (· != '@')).toString == "before"
+  | _ => false
+
+/-- What `before` holds where the function returns, and whether it is valid. -/
+private def lastBefore (names body : List String) : Option (Held × Bool) := do
+  let m ← last? (runOf (← sourceOf names body) false)
+  let (r, h) ← m.store.roots.find? fun x => isBefore x.1
+  return (h, (ValidityDigest.ofTrace m.trace).valid r)
+
+#eval OwnFixture.expectEq "selections by and of what entries and runs hold"
+  (inner.map fun (names, wrap, borrow, map, keys) =>
+    let body := wrap (measured borrow)
+    (judged names (body ++ ["return 9_u64;"]), lastBefore names body == some ((Sel.entries map two).capture keys, true)))
+  (List.replicate 5 (("2", []), true))
+
+/-- The run of the first three with other key sets in `before`: one of the entry left out, and none. -/
+private def mistaken (i drop : Nat) : Option Bool := do
+  let (names, wrap, borrow, map, keys) ← inner[i]?
+  let src ← sourceOf names (wrap (measured borrow) ++ ["return 9_u64;"])
+  let ms := (runOf src false).map fun m =>
+    match m.store.roots.find? fun x => isBefore x.1 with
+    | some (r, _) => { m with store := m.store.setRoot r (some ((Sel.entries map two).capture (keys.drop drop))) }
+    | none => m
+  return (coverProblems { source := src, params := rows } (spec src) ms).isEmpty
+
+#eval OwnFixture.expectEq "the key sets of an entry left out" ([0, 1, 2].map fun i => [0, 1].map (mistaken i))
+  (List.replicate 3 [some true, some false])
+
+/-- Writes of the set in the entry, of the entry itself, and of a set beside it. -/
+private def innerWrites : List (String × Bool) :=
+  [("set ks^ = move spare;", false), ("set groups^[0_u64] = None<KeySet>();", false), ("set first^ = move spare;", true)]
+
+#eval OwnFixture.expectEq "what ends a selection by a set in an entry"
+  (innerWrites.map fun (write, _) =>
+    let names := ["m", "groups", "first", "spare"]
+    let body := within "groups^[0_u64]" "ks" ["let before = &m^[ks^];", write, "return 0_u64;"] ++ ["return 9_u64;"]
+    ((lastBefore names body).map (·.2), judged names body))
+  (innerWrites.map fun w => (some w.2, "0", []))
 
 /-! ## Saved by nested headers
 
