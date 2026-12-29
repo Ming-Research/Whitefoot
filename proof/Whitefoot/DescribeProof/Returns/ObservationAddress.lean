@@ -23,7 +23,7 @@ variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
 state while a caller has an atomic statement open. -/
 theorem lower_root (during : w.At m) (reach : R.run.Reached m) {st : Strand P} {f : Frame P}
     (run : RunningFrame R.code R.env m w.call.strand st f) (act : f.act = w.call.act)
-    (stack : st.frames = f :: w.below) {j : Nat} (point : R.nodeOf f.point = some (w.call.fn, j))
+    (stack : st.frames = f :: w.below) {j : Nat} (point : R.run.nodeOf f.point = some (w.call.fn, j))
     {r : Root} (old : w.Old r) : R.run.rootTy w.below m.store r = R.run.rootTy st.frames m.store r := by
   rw [stack]
   cases r with
