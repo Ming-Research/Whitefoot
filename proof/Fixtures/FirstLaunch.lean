@@ -62,9 +62,9 @@ theorem readDescendant (edge : Edge code env J views m u b s y k)
     (dest : child.reached place = ⟨a.place.root, a.place.path ++ d⟩)
     (value : t.get? ⟨a.place.root, a.place.path ++ d⟩ = StorePut.descend (some v) d)
     (full : StorePut.descend (some v) d = some h)
-    (allowed : ({kind := .read, place := child.reached place} : Access).admitted child.holding = true) :
+    (allowed : ({kind := .read, place := child.reached place} : Access).admitted child.reach.holding = true) :
     ReadyAt child.reach t (.read place next) ∧ t.get? (child.reached place) = some h :=
-  edge.readAt path (dest.symm ▸ value.trans full) allowed
+  edge.readAt path (by rw [dest, value, full]) allowed
 
 theorem shareCount (edge : Edge code env J views m u b s y k)
     {place : Place} {o : ObjId} (held : b.store.get? place = some (.owned (.handle o)))

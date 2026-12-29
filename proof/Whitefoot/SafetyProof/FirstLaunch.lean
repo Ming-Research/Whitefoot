@@ -158,7 +158,7 @@ theorem Edge.readAt (edge : Edge code env J views m u b s y k)
     {place : Place} {next : Held → Row SourcePt} {t : Store} {events : List RowEvent}
     (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.read place next) t events)
     {h : Held} (value : t.get? (child.reached place) = some h)
-    (allowed : ({kind := .read, place := child.reached place} : Access).admitted child.holding = true) :
+    (allowed : ({kind := .read, place := child.reached place} : Access).admitted child.reach.holding = true) :
     ReadyAt child.reach t (.read place next) ∧ t.get? (child.reached place) = some h := by
   have reach := edge.reached.tail (s := .strand s) edge.step
   have bound := path.boundAt (FrameStep.inv_reaches reach (FrameStep.inv_start code)).bound
@@ -180,6 +180,9 @@ theorem Edge.shareCount (edge : Edge code env J views m u b s y k)
   have same := FrameSample.afterRow_handles b y t events o
   rw [found, Option.map_some] at same
   obtain ⟨now, here, eq⟩ := Option.map_eq_some_iff.mp same
-  exact ⟨now, here, by simpa [pos] using eq⟩
+  refine ⟨now, here, fun zero => pos ?_⟩
+  apply eq_of_beq
+  rw [← eq, zero]
+  rfl
 
 end Kernel.MemberEntry
