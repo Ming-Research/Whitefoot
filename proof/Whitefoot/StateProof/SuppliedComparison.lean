@@ -123,11 +123,11 @@ theorem lift_effect (agree : agrees actual formal args = true) (origin : Origin 
   | false =>
     obtain ⟨row, steps⟩ := origin.row c
     obtain ⟨f, hf, cov⟩ := (covered agree).1 e row
-    exact ⟨f, origin.arg, fun _ => ⟨row, hf, steps⟩, fun h => by cases c.symm.trans h, origin.write, cov⟩
+    exact ⟨f, origin.arg, fun _ => ⟨row, hf, steps⟩, (fun h => by cases c.symm.trans h), origin.write, cov⟩
   | true =>
     have foot := origin.clause c
     obtain ⟨f, hf, cov⟩ := (covered agree).2 e foot
-    exact ⟨f, origin.arg, fun h => by cases c.symm.trans h, fun _ => ⟨foot, hf⟩, origin.write, cov⟩
+    exact ⟨f, origin.arg, (fun h => by cases c.symm.trans h), fun _ => ⟨foot, hf⟩, origin.write, cov⟩
 
 /-- Transfer the caller's comparison to the actual's observations.
 The two obligations after interpreting the actual paths concern single
