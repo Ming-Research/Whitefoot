@@ -605,7 +605,8 @@ theorem savedFailureSourceAtomicReturn {Ty : Type} [DecidableEq Ty]
   have take := savedFailureSourceTake code (pt 4) f.act fn pi rfl found pos kind noMove one copies (.inl rfl)
   have same : atFourteen.reached place = st.reached place := by
     simp only [Strand.reached_nil joinStraight, Strand.reached_nil straight]
-  obtain ⟨_, _, tail⟩ := savedFailureFromAtomicToWait root running stored values rows atomicEnd atomicRow
+  obtain ⟨_, _, tail⟩ := savedFailureFromAtomicToWait (f := { f with point := pt 12 })
+    root running stored values rows atomicEnd atomicRow
     atomicCleanup beforeEdge edgeRunning rfl edgeStep edge edgeCleanup beforeJoin joinRunning rfl joinStep
     joinRow unbound contexts wait other
   obtain ⟨untouched, received⟩ := tail same join between betweenOther scope exitRow
