@@ -289,7 +289,10 @@ def ownedKey : Owned → List Int
   | .keyed entries => 8 :: sparseKey entries
 
 def sparseKey : Sparse → List Int
-  | .nil numbers => [9, if numbers then 1 else 0]
+  | .nil (.map numbers) => [9, if numbers then 1 else 0]
+  | .nil (.filled .hole) => [11]
+  | .nil (.filled (.int bits signed value)) => [12, bits, if signed then 1 else 0, value]
+  | .nil (.filled (.bool b)) => [13, if b then 1 else 0]
   | .cell gap ps rest => 10 :: Int.ofNat gap :: (partsKey ps ++ sparseKey rest)
 
 /-- Parts as a list of numbers. -/
@@ -339,11 +342,17 @@ def pendingSame : Pending → Pending → Bool
   | .drop a, .drop a' => a == a'
   | _, _ => false
 
+/-- Whether two redirects are the same: which elements a cell takes is a
+function the code fixes, so the elements are compared by their steps. -/
+def redirectSame : CellPlaces × Place → CellPlaces × Place → Bool
+  | (c, p), (c', p') =>
+    c.toPlace == c'.toPlace && c.elements.map (·.steps) == c'.elements.map (·.steps) && p == p'
+
 def strandSame (s t : Strand P) : Bool :=
   s.id == t.id && listSame frameSame s.frames t.frames && modeSame s.mode t.mode &&
     listSame pendingSame s.pending t.pending && s.holding == t.holding &&
     s.readOnly == t.readOnly && s.completed == t.completed && s.member == t.member &&
-    s.starter == t.starter && s.redirect == t.redirect && s.within == t.within &&
+    s.starter == t.starter && listSame redirectSame s.redirect t.redirect && s.within == t.within &&
     s.withinReadOnly == t.withinReadOnly && s.resultTo == t.resultTo &&
     optHeldSame s.result t.result && s.steps == t.steps
 

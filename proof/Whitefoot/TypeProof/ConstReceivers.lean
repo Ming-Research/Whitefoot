@@ -2102,7 +2102,7 @@ theorem fn_local {l : LocalDecl}
   exact ⟨g, hg, name.trans named.symm⟩
 
 theorem Listed.call_facts (S : Listed pr l3 p m f d) (hc : (i, k) ∈ d.writtenCalls) :
-    (if k.bare.isEmpty && k.member.isNone then SourceRecord.pathShape k.callee
+    (if k.bare.isEmpty && k.member.isNone then SourceRecord.pathShape k.callee || SourceRecord.truthRow k.callee
       else SourceRecord.typePath k.callee) = true ∧
     (if k.member.isSome || isTypeSpelling (k.callee.comps.getLast?.getD "")
       then SourceRecord.roleCovered f (p.view f) (groupUse k.callee none default)
@@ -2126,10 +2126,13 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
   intro call
   have filed := (RootFields.record_of K.base.listed).1
   obtain ⟨form, role⟩ := K.base.call_facts hc
-  have form : SourceRecord.pathShape k.callee = true := by
+  have form : Resolution.Proper k.callee := by
     split at form
-    · exact form
-    · exact (Bool.and_eq_true_iff.mp form).1
+    · rcases Bool.or_eq_true_iff.mp form with path | row
+      · exact Resolution.proper path
+      · intro none
+        simp [SourceRecord.truthRow, none] at row
+    · exact Resolution.proper (Bool.and_eq_true_iff.mp form).1
   simp only [atCall, resolveCallee, TCtx.of] at call
   split at call
   · rename_i typed
@@ -2143,7 +2146,7 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
       | none =>
         rw [RootFields.miss_qualified rej] at get
         exact Resolution.noMiss (d := d) (dom := .typeName)
-          (u := typeCalleeUse k.callee (some i) k.member k.site) K.report filed (Resolution.proper form)
+          (u := typeCalleeUse k.callee (some i) k.member k.site) K.report filed form
           (List.all_eq_true.mp (show SourceRecord.roleCovered f (p.view f) (groupUse k.callee none default) = true
             from role) .typeName List.mem_cons_self)
           (by unfold typeCalleeUse; cases k.member <;> rfl) get
@@ -2207,7 +2210,7 @@ theorem Known.callee_found (K : Known pr l3 p m f d u) (hc : (i, k) ∈ d.writte
         | none =>
           rw [RootFields.miss_qualified rej] at get
           exact Resolution.noMiss (d := d) (dom := .callable) (u := fnArgUse k.callee (some i) k.site)
-            K.report filed (Resolution.proper form)
+            K.report filed form
             (List.all_eq_true.mp (show SourceRecord.roleCovered f (p.view f)
               (fnArgUse k.callee none default) = true from role) .callable List.mem_cons_self) rfl get
         | some r =>

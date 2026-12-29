@@ -24,7 +24,7 @@ fn add(a: u8, b: u8) -> result: u8 pure {
 
 被拒：没有任何事实说明 `a + b` 装得下。
 
-```whitefoot reject OP-2
+```whitefoot reject OP-17
 fn add(a: u8, b: u8) -> result: u8 pure {
   let sum = a + b;
   return sum;
@@ -33,7 +33,7 @@ fn add(a: u8, b: u8) -> result: u8 pure {
 
 被拒：把 `+defined` 的结果算出来不够，要放进 `if` 的条件里，真分支才有这个事实。
 
-```whitefoot reject OP-2
+```whitefoot reject OP-17
 fn add(a: u8, b: u8) -> result: u8 pure {
   let fits = a +defined b;
   let sum = a + b;
@@ -58,7 +58,7 @@ fn share(total: u64, count: u64) -> result: u64 pure contract {
 
 被拒：去掉 `requires`。
 
-```whitefoot reject OP-2
+```whitefoot reject OP-17
 fn share(total: u64, count: u64) -> result: u64 pure {
   let each = total / count;
   return each;
@@ -67,7 +67,7 @@ fn share(total: u64, count: u64) -> result: u64 pure {
 
 被拒：除法和取余没有 `wrap` 模式，因为除数为零时没有取模的商。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 fn share(total: i32, count: i32) -> result: i32 pure {
   let each = idiv.wrap::<i32>(total, count);
   return each;
@@ -119,7 +119,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：`1_u8` 是无符号的。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 fn main() -> status: std::process::ExitStatus pure {
   let y = ineg.wrap(1_u8);
   return std::process::exit_status(code: 0_u8);
@@ -144,7 +144,7 @@ fn shift(x: u32, k: u32) -> result: u32 pure {
 
 被拒：`k` 没有界。
 
-```whitefoot reject OP-2
+```whitefoot reject OP-17
 fn shift(x: u32, k: u32) -> result: u32 pure {
   let y = ishl(x, k);
   return y;
@@ -167,7 +167,7 @@ fn mix(a: u32, n: u32) -> result: u32 pure {
 
 被拒：旋转总有定义，没有 `irotl.checked`。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 fn mix(a: u32, n: u32) -> result: u32 pure {
   let r = irotl.checked(a, n);
   let m = ixor(r, a);
@@ -222,7 +222,7 @@ fn scale(x: f64, k: f64) -> result: f64 pure {
 
 被拒：少了 `.strict`。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 fn scale(x: f64, k: f64) -> result: f64 pure {
   let y = fmul(x, k);
   return y;
@@ -231,7 +231,7 @@ fn scale(x: f64, k: f64) -> result: f64 pure {
 
 被拒：反过来，`fneg` 不舍入，不能写 `.strict`。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 fn flip(x: f64) -> result: f64 pure {
   let y = fneg.strict(x);
   return y;
@@ -251,7 +251,7 @@ fn same(a: f64, b: f64) -> result: Bool pure {
 
 被拒：
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 fn same(a: f64, b: f64) -> result: Bool pure {
   let r = a == b;
   return r;
@@ -274,7 +274,7 @@ fn byte(v: u32) -> result: u8 pure contract {
 
 被拒：没有任何事实说明 `v` 放得进 `u8`。
 
-```whitefoot reject OP-6
+```whitefoot reject OP-17
 fn byte(v: u32) -> result: u8 pure {
   return cvt::<u32, u8>(v);
 }
@@ -293,7 +293,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：
 
-```whitefoot reject OP-6
+```whitefoot reject OP-17
 fn main() -> status: std::process::ExitStatus pure {
   let exact = cvt::<u32, f32>(16777217_u32);
   return std::process::exit_status(code: 0_u8);
@@ -317,7 +317,7 @@ fn narrow(v: u32) -> result: u8 pure {
 
 被拒：转换写在假分支。
 
-```whitefoot reject OP-6
+```whitefoot reject OP-17
 fn narrow(v: u32) -> result: u8 pure {
   if cvt.defined::<u32, u8>(v) {
     return 0_u8;
@@ -328,7 +328,7 @@ fn narrow(v: u32) -> result: u8 pure {
 
 被拒：守卫问的是另一个目标类型。
 
-```whitefoot reject OP-6
+```whitefoot reject OP-17
 fn narrow(v: u32) -> result: u8 pure {
   if cvt.defined::<u32, u16>(v) {
     return cvt::<u32, u8>(v);
@@ -382,7 +382,7 @@ fn low(v: i64) -> result: i32 pure {
 
 被拒：浮点没有“低位”。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 fn low(v: f64) -> result: i32 pure {
   return cvt.wrap::<f64, i32>(v);
 }
@@ -398,7 +398,7 @@ fn ratio(v: u64) -> result: f64 pure {
 
 被拒：整数目标要自己决定怎样处理小数和越界，没有舍入转换。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 fn ratio(v: f64) -> result: i32 pure {
   return cvt.nearest::<f64, i32>(v);
 }
@@ -418,7 +418,7 @@ fn bits(v: i8) -> result: u8 pure {
 
 被拒：位宽不同。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 fn bits(v: i8) -> result: u16 pure {
   return reinterpret::<i8, u16>(v);
 }

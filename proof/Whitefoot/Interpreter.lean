@@ -245,10 +245,49 @@ def copyName (i : Nat) : String := copyPrefix ++ toString i
 cell number `i` [WAIT-2]. -/
 def copyPlace (act : ActId) (i : Nat) : Place := Place.binding act (copyName i)
 
+/-- Where member activation `act` holds its copy of one place of a cell. -/
+def CellPart.copy (x : CellPart) (act : ActId) : Place := ⟨(copyPlace act x.index).root, x.sub⟩
+
 /-- A mark records presence only. An operation starts at its identity. -/
 def Family.initialCopy : Family → Option Held
   | .op identity _ => some (.owned identity)
   | .mark _ => none
+
+/-- What a member's copy of a cell holds at the launch. The copy of a family of
+cells is one keyed component without entries whose default is what each cell's
+own copy would hold (`Family.initialCopy`), so it needs neither the number of
+the cells nor which of them the member will reach. Only a value the operation
+table gives as an accumulation identity can be that default [OP-17]. With any
+other identity the member has no copy, and its access of a cell of the family
+is not defined. -/
+def Cell.initialCopy (c : Cell) : Option Held :=
+  match c.elements, c.family with
+  | none, f => f.initialCopy
+  | some _, .op identity _ => (EntryFill.of identity).map fun w => .owned (.keyed (.nil (.filled w)))
+  | some _, .mark _ => some (.owned (.keyed (.nil (.filled .hole))))
+
+/-- A copy starts as a cell's own copy would, or as a keyed component without
+entries. -/
+theorem Cell.initial_cases {c : Cell} {h : Held} (start : c.initialCopy = some h) :
+    c.family.initialCopy = some h ∨ ∃ w, h = .owned (.keyed (.nil (.filled w))) := by
+  unfold Cell.initialCopy at start
+  split at start
+  · exact .inl start
+  · obtain ⟨w, _, rfl⟩ := Option.map_eq_some_iff.mp start
+    exact .inr ⟨w, rfl⟩
+  · exact .inr ⟨.hole, (Option.some.inj start).symm⟩
+
+/-- A copy starts holding no reference. -/
+theorem Cell.initial_owned {c : Cell} {h : Held} (start : c.initialCopy = some h) : ∃ v, h = .owned v := by
+  rcases Cell.initial_cases start with own | ⟨w, rfl⟩
+  · cases family : c.family with
+    | op identity _ =>
+      rw [family] at own
+      exact ⟨identity, (Option.some.inj own).symm⟩
+    | mark _ =>
+      rw [family] at own
+      cases own
+  · exact ⟨_, rfl⟩
 
 -- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec WAIT-2 b9f9ca221f21ee68
@@ -272,10 +311,10 @@ def startMembers (m : Machine P) (s origin : StrandId) (site : Nat) (cells : Lis
     let act : ActId := (child, 0)
     let numbered := (List.range cells.length).zip cells
     let initial : List (String × Held) := numbered.filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h)
+      cl.initialCopy.map fun h => (copyName i, h)
     let member : Strand P :=
       { id := child, frames := [{ point := entry, act, origin := child }], member := true,
-        starter := s, redirect := (numbered.map fun (i, cl) => (cl.cell, copyPlace act i)) ++ r.redirect,
+        starter := s, redirect := (numbered.map fun (i, cl) => (cl.places, copyPlace act i)) ++ r.redirect,
         within := r.holding, withinReadOnly := r.readOnly }
     let m' : Machine P :=
       { m with store := bindArgs m.store act (args ++ initial), strands := m.strands ++ [member],
@@ -305,22 +344,22 @@ def inOrderMembers (m : Machine P) (origin : StrandId) (site : Nat) (k : Nat) :
 
 -- spec WAIT-2 b9f9ca221f21ee68
 -- spec PAR-4 ce48f978ad046b8d
-/-- At the join of an overlapped site, combine the members' copies of cell
-number `i` into the cell as the joining strand, whose step reaches `r`,
-reaches it: an operation's copies in member order, from the cell's value; a
-mark's constant to the cell when some member's copy holds a value. When the
-joining strand is itself a member of a taken site that accumulates the cell,
+/-- At the join of an overlapped site, combine the members' copies of one
+place of a cell into the place as the joining strand, whose step reaches `r`,
+reaches it: an operation's copies in member order, from the place's value; a
+mark's constant to the place when some member's copy holds a value. When the
+joining strand is itself a member of a taken site that accumulates the place,
 that is its own copy. -/
 def reduceCell (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List ActId)
-    (i : Nat) (c : Cell) : Except String (Machine P) :=
-  let reads := acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }
+    (c : CellPart) : Except String (Machine P) :=
+  let reads := acts.map fun a => EvKind.access { kind := .read, place := c.copy a }
   let target := c.cell.redirectBy r.redirect
   match c.family with
   | .op _ combine =>
     match m.store.get? target with
     | some (.owned v0) =>
       let copies := acts.filterMap fun a =>
-        match m.store.get? (copyPlace a i) with
+        match m.store.get? (c.copy a) with
         | some (.owned w) => some w
         | _ => none
       if copies.length != acts.length then .error "a member's copy holds no value" else
@@ -328,18 +367,242 @@ def reduceCell (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List Act
       lifecycleWrite m s r.writeHolding target (.owned (copies.foldl combine v0))
     | _ => .error "a reduced cell that holds no value"
   | .mark constant =>
-    let marked := acts.any fun a => (m.store.get? (copyPlace a i)).isSome
+    let marked := acts.any fun a => (m.store.get? (c.copy a)).isSome
     let m := m.emit s reads
     if marked then lifecycleWrite m s r.writeHolding target (.owned constant) else .ok m
 
-/-- Reduce into every cell of a join, in order, from cell number `i`. -/
-def reduceCells (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List ActId) :
-    Nat → List Cell → Except String (Machine P)
-  | _, [] => .ok m
+/-- The keys of the entries a member's copy of a family of cells stores. -/
+def Store.storedKeys (s : Store) (p : Place) : List Nat :=
+  match s.get? p with
+  | some (.owned (.keyed e)) => e.keys
+  | _ => []
+
+/-- A list without its repetitions. -/
+def withoutRepeats (l : List Nat) : List Nat :=
+  l.foldr (fun n rest => if rest.contains n then rest else n :: rest) []
+
+/-- The parts of cell number `i` a join combines: a cell that is one place,
+always; of a family, the cells some member's copy stores an entry for. No other
+cell of a family is read or written. -/
+def Cell.joined (s : Store) (acts : List ActId) (i : Nat) (c : Cell) : List CellPart :=
+  match c.elements with
+  | none => [c.part i]
+  | some e =>
+    ((withoutRepeats (acts.flatMap fun a => s.storedKeys (copyPlace a i))).filter e.takes).map fun n =>
+      { index := i, sub := [n, 0], cell := ⟨c.cell.root, c.cell.path ++ e.path n⟩, family := c.family }
+
+/-- The parts of a site's cells a join combines, from cell number `i`. -/
+def joinedParts (s : Store) (acts : List ActId) : Nat → List Cell → List CellPart
+  | _, [] => []
+  | i, c :: cs => c.joined s acts i ++ joinedParts s acts (i + 1) cs
+
+/-- The reads that find which cells of the families the copies store: each
+copy of a family, whole. -/
+def familyReads (acts : List ActId) : Nat → List Cell → List EvKind
+  | _, [] => []
   | i, c :: cs =>
-    match reduceCell m s r acts i c with
-    | .ok m => reduceCells m s r acts (i + 1) cs
+    (if c.elements.isSome then acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i } else []) ++
+      familyReads acts (i + 1) cs
+
+/-- Reduce into each of a list of parts, in order. -/
+def reduceParts (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List ActId) :
+    List CellPart → Except String (Machine P)
+  | [] => .ok m
+  | c :: cs =>
+    match reduceCell m s r acts c with
+    | .ok m => reduceParts m s r acts cs
     | .error e => .error e
+
+/-- Reduce into the cells of a join, in order, from cell number `i`. -/
+def reduceCells (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List ActId) (i : Nat)
+    (cells : List Cell) : Except String (Machine P) :=
+  reduceParts (m.emit s (familyReads acts i cells)) s r acts (joinedParts m.store acts i cells)
+
+/-! ### What a reduction reads and combines -/
+
+theorem Machine.emit_nil (m : Machine P) (s : StrandId) : m.emit s [] = m := by
+  unfold Machine.emit Machine.noteBindings
+  cases m
+  dsimp only
+  split <;> simp
+
+@[simp] theorem reduceCells_nil (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List ActId) (i : Nat) :
+    reduceCells m s r acts i [] = .ok m := by
+  simp only [reduceCells, familyReads, joinedParts, reduceParts, Machine.emit_nil]
+
+theorem mem_withoutRepeats {n : Nat} : ∀ {l : List Nat}, n ∈ withoutRepeats l ↔ n ∈ l
+  | [] => Iff.rfl
+  | a :: l => by
+    have ih := mem_withoutRepeats (n := n) (l := l)
+    show n ∈ (if (withoutRepeats l).contains a then withoutRepeats l else a :: withoutRepeats l) ↔ _
+    split
+    · rename_i h
+      rw [ih, List.mem_cons]
+      constructor
+      · exact .inr
+      · rintro (rfl | h')
+        · exact ih.mp (List.contains_iff_mem.mp h)
+        · exact h'
+    · rw [List.mem_cons, List.mem_cons, ih]
+
+theorem nodup_withoutRepeats : ∀ l : List Nat, (withoutRepeats l).Nodup
+  | [] => .nil
+  | a :: l => by
+    show (if (withoutRepeats l).contains a then withoutRepeats l else a :: withoutRepeats l).Nodup
+    split
+    · exact nodup_withoutRepeats l
+    · rename_i h
+      exact List.nodup_cons.mpr ⟨fun mem => h (List.contains_iff_mem.mpr mem), nodup_withoutRepeats l⟩
+
+/-- A family has one part for each cell it takes, and a cell that is one place
+one part. -/
+theorem Cell.joined_of {s : Store} {acts : List ActId} {i : Nat} {c : Cell} {x : CellPart}
+    (h : x ∈ c.joined s acts i) : x.Of i c := by
+  unfold Cell.joined at h
+  split at h
+  · rename_i one
+    obtain rfl := List.mem_singleton.mp h
+    simp [CellPart.Of, Cell.part, Cell.places, CellPlaces.Part, one]
+  · rename_i e many
+    obtain ⟨n, mem, rfl⟩ := List.mem_map.mp h
+    refine ⟨rfl, rfl, ?_⟩
+    simp only [Cell.places, CellPlaces.Part, many]
+    exact ⟨n, (List.mem_filter.mp mem).2, rfl, rfl⟩
+
+theorem joinedParts_of {s : Store} {acts : List ActId} {x : CellPart} : ∀ {cells : List Cell} {i : Nat},
+    x ∈ joinedParts s acts i cells → ∃ j c, cells[j]? = some c ∧ x.Of (i + j) c
+  | [], _, h => by cases h
+  | c :: cells, i, h => by
+    rcases List.mem_append.mp h with h | h
+    · exact ⟨0, c, rfl, Cell.joined_of h⟩
+    · obtain ⟨j, d, at_, of_⟩ := joinedParts_of h
+      refine ⟨j + 1, d, by simpa using at_, ?_⟩
+      have e : i + (j + 1) = i + 1 + j := by omega
+      rw [e]
+      exact of_
+
+/-- Each part a join combines is a part of a cell the site lists. -/
+theorem joinedParts_in {s : Store} {acts : List ActId} {x : CellPart} {cells : List Cell}
+    (h : x ∈ joinedParts s acts 0 cells) : x.In cells := by
+  obtain ⟨j, c, at_, of_⟩ := joinedParts_of h
+  rw [Nat.zero_add] at of_
+  obtain rfl := of_.1
+  exact ⟨c, at_, of_⟩
+
+theorem Cell.joined_nodup (s : Store) (acts : List ActId) (i : Nat) (c : Cell) : (c.joined s acts i).Nodup := by
+  unfold Cell.joined
+  split
+  · exact List.nodup_cons.mpr ⟨List.not_mem_nil, .nil⟩
+  · have base := (nodup_withoutRepeats (acts.flatMap fun a => s.storedKeys (copyPlace a i)))
+    rename_i e _
+    generalize withoutRepeats (acts.flatMap fun a => s.storedKeys (copyPlace a i)) = l at base
+    induction l with
+    | nil => exact .nil
+    | cons n l ih =>
+      obtain ⟨fresh, rest⟩ := List.nodup_cons.mp base
+      rw [List.filter_cons]
+      split
+      · rw [List.map_cons]
+        refine List.nodup_cons.mpr ⟨fun h => ?_, ih rest⟩
+        obtain ⟨k, mem, eq⟩ := List.mem_map.mp h
+        have sub := (CellPart.mk.inj eq).2.1
+        obtain rfl := (List.cons.inj sub).1
+        exact fresh (List.mem_filter.mp mem).1
+      · exact ih rest
+
+/-- A join combines each part once. -/
+theorem joinedParts_nodup (s : Store) (acts : List ActId) : ∀ (cells : List Cell) (i : Nat),
+    (joinedParts s acts i cells).Nodup
+  | [], _ => .nil
+  | c :: cells, i => by
+    rw [joinedParts]
+    refine List.nodup_append.mpr ⟨c.joined_nodup s acts i, joinedParts_nodup s acts cells (i + 1), ?_⟩
+    intro x here y there eq
+    subst eq
+    have a := (Cell.joined_of here).1
+    obtain ⟨j, _, _, of_⟩ := joinedParts_of there
+    have b := of_.1
+    omega
+
+/-- A cell that is one place is always combined, and a part of a family where
+some member's copy stores its entry. -/
+theorem mem_joinedParts {s : Store} {acts : List ActId} {x : CellPart} : ∀ {cells : List Cell} {i j : Nat} {c : Cell},
+    cells[j]? = some c → x ∈ c.joined s acts (i + j) → x ∈ joinedParts s acts i cells
+  | [], _, _, _, h, _ => by simp at h
+  | d :: cells, i, 0, c, h, mem => by
+    obtain rfl := Option.some.inj h
+    exact List.mem_append_left _ mem
+  | d :: cells, i, j + 1, c, h, mem => by
+    refine List.mem_append_right _ (mem_joinedParts (j := j) (c := c) (by simpa using h) ?_)
+    have e : i + 1 + j = i + (j + 1) := by omega
+    rw [e]
+    exact mem
+
+theorem familyReads_mem {acts : List ActId} {k : EvKind} : ∀ {cells : List Cell} {i : Nat},
+    k ∈ familyReads acts i cells → ∃ a ∈ acts, ∃ j, k = .access { kind := .read, place := copyPlace a j }
+  | [], _, h => by cases h
+  | c :: cells, i, h => by
+    rcases List.mem_append.mp h with h | h
+    · split at h
+      · obtain ⟨a, mem, rfl⟩ := List.mem_map.mp h
+        exact ⟨a, mem, i, rfl⟩
+      · cases h
+    · exact familyReads_mem h
+
+/-- A join combines the same parts at two stores where the copies it reads whole
+hold the same. -/
+theorem joinedParts_congr {s t : Store} {acts : List ActId}
+    (same : ∀ a ∈ acts, ∀ i, s.get? (copyPlace a i) = t.get? (copyPlace a i)) :
+    ∀ (cells : List Cell) (i : Nat), joinedParts s acts i cells = joinedParts t acts i cells
+  | [], _ => rfl
+  | c :: cells, i => by
+    have keys : (acts.flatMap fun a => s.storedKeys (copyPlace a i)) =
+        acts.flatMap fun a => t.storedKeys (copyPlace a i) := by
+      induction acts with
+      | nil => rfl
+      | cons a acts ih =>
+        rw [List.flatMap_cons, List.flatMap_cons, ih fun b mem => same b (List.mem_cons_of_mem _ mem)]
+        simp only [Store.storedKeys, same a List.mem_cons_self i]
+    have one : c.joined s acts i = c.joined t acts i := by
+      unfold Cell.joined
+      rw [keys]
+    rw [joinedParts, joinedParts, one, joinedParts_congr same cells (i + 1)]
+
+/-- What holds of a machine is kept by a list of reductions where each keeps it. -/
+theorem reduceParts_keeps {s : StrandId} {r : StrandReach} {acts : List ActId} {R : Machine P → Prop} :
+    ∀ {parts : List CellPart} {m n : Machine P}, reduceParts m s r acts parts = .ok n → R m →
+      (∀ m n x, x ∈ parts → R m → reduceCell m s r acts x = .ok n → R n) → R n
+  | [], m, n, ok, h, _ => by
+    simp only [reduceParts, Except.ok.injEq] at ok
+    exact ok ▸ h
+  | x :: parts, m, n, ok, h, each => by
+    rw [reduceParts] at ok
+    split at ok
+    · rename_i u first
+      exact reduceParts_keeps ok (each _ _ x List.mem_cons_self h first)
+        (fun a b y mem => each a b y (List.mem_cons_of_mem _ mem))
+    · cases ok
+
+/-- What holds of a machine is kept by a join's reductions where the reads of
+the copies keep it and each part's reduction does. -/
+theorem reduceCells_keeps {s : StrandId} {r : StrandReach} {acts : List ActId} {R : Machine P → Prop}
+    {cells : List Cell} {i : Nat} {m n : Machine P} (ok : reduceCells m s r acts i cells = .ok n)
+    (reads : ∀ ks : List EvKind,
+      (∀ k ∈ ks, ∃ a ∈ acts, ∃ j, k = .access { kind := .read, place := copyPlace a j }) → R (m.emit s ks))
+    (each : ∀ m n x, (∃ j c, cells[j]? = some c ∧ x.Of (i + j) c) → R m → reduceCell m s r acts x = .ok n → R n) :
+    R n := by
+  unfold reduceCells at ok
+  exact reduceParts_keeps ok (reads _ fun _ => familyReads_mem)
+    (fun a b x mem => each a b x (joinedParts_of mem))
+
+/-- `reduceCells_keeps` over all of a site's cells. -/
+theorem reduceCells_each {s : StrandId} {r : StrandReach} {acts : List ActId} {R : Machine P → Prop}
+    {cells : List Cell} {m n : Machine P} (ok : reduceCells m s r acts 0 cells = .ok n)
+    (reads : ∀ ks : List EvKind,
+      (∀ k ∈ ks, ∃ a ∈ acts, ∃ j, k = .access { kind := .read, place := copyPlace a j }) → R (m.emit s ks))
+    (each : ∀ m n x, x.In cells → R m → reduceCell m s r acts x = .ok n → R n) : R n := by
+  unfold reduceCells at ok
+  exact reduceParts_keeps ok (reads _ fun _ => familyReads_mem) (fun a b x mem => each a b x (joinedParts_in mem))
 
 -- spec WAIT-3 9dd439ed7b3159fa
 /-- At a join, write the result of each joined context that a binding
@@ -568,7 +831,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .atomicBegin target header next =>
     if !st.reach.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
     else
-      match beginStatement m s target with
+      match beginStatements m s (header.held target) with
       | .ok m => .next (m.setStrand { st with mode := .atomic target header [] next }) eff
       | .error e => .stop (.stuck e)
   | .atomicEnd next =>
@@ -660,18 +923,21 @@ def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
 -- spec SHARE-3 8a040f393bd3b2a1
 -- spec SHARE-3 00281fad6c0fb3d0
 -- spec SHARE-3 5a52cd7654cdbef6
-/-- A step of a begun atomic statement on object `o` with header `h`, whose
-guard has read the one-word cells' values `seen` so far. Each word the guard
+/-- A step of a begun atomic statement whose target is object `o`, with header
+`h`, whose guard has read the one-word cells' values `seen` so far. The
+statement holds every object it names, `h.held o`: it waits while another
+strand holds any of them, its guard's test reads the states of all, and only
+the target's state may be written (`StrandReach.writeHolding`). Each word the guard
 reads is a read of its own, a shared effect, before the statement's point;
-the point is a step at which no other statement holds the object and the
-guard's test, on the object's state then and on the values read, is true:
-the statement takes effect there, a shared effect, and holds the object until
+the point is a step at which no other statement holds an object of these and the
+guard's test, on their states then and on the values read, is true: the
+statement takes effect there, one shared effect, and holds the objects until
 it completes. Between a word's read and the point another strand may claim
 the word; a test that is false then reads the words again, and one that is
 false with every word's claims unchanged waits, the strand stopping until a
 step of another strand changes the state its test reads or claims a word. A
 source's header names no word [SHARE-2], so its statement goes to the point at
-once and its false guard waits for a change of the object's state alone. -/
+once and its false guard waits for a change of its objects' states alone. -/
 def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
     (seen : List (Held × Nat)) (next : P) : StrandStep P :=
   let s := st.id
@@ -685,13 +951,13 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
         { st with mode := .atomic o h (seen ++ [(v, n)]) next }) [.shared]
     | _, _, _ => .stop (.stuck "a guard's word read of a place that is no live one-word cell's word")
   | none =>
-    if m.strands.any (fun x => x.id != s && x.holding.contains o) then .stop (.waits (.atomic o))
+    if (h.held o).any (fun i => m.strands.any fun x => x.id != s && x.holding.contains i) then .stop (.waits (.atomic o))
     else
-      match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+      match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
       | .error e => .stop (.stuck e)
       | .ok (true, reads) =>
-        .next ((m.emit s (.atomicEffect o :: reads.map EvKind.access)).setStrand
-          (Strand.goto { st with mode := .run, holding := [o], readOnly := h.readOnly } next)) [.shared]
+        .next ((m.emit s (h.effects o ++ reads.map EvKind.access)).setStrand
+          (Strand.goto { st with mode := .run, holding := h.held o, readOnly := h.readOnly } next)) [.shared]
       | .ok (false, _) =>
         let claimed := (h.words.zip seen).any fun (p, (_, n)) =>
           match p.root with
@@ -887,49 +1153,326 @@ def stepAt [Code C P] (c : C) (env : Env) (m : Machine P) : StepSource → Optio
   | .host s => if m.hostMay env then produceStep env m s else none
   | .terminate => if m.hostMay env then terminateStep env m else none
 
-/-- The machine at the start of an execution: the entry, in the root
-context, in activation 0, and each named constant's root holding the value
-the code gives it, bound before any step for the program's lifetime
-[CONST-2]. -/
-def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
-  { store := { roots := (Code.consts c).map (fun x => (.constant x.1, .owned x.2)), acts := [([], 0)] },
-    strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] }],
-    record }
+/-- The events that prepare the entry's call: the creation of each object
+that exists before it and a share for each further handle, which the
+implementation makes as a caller would, then the binding of each reference
+argument [PROG-3, EXEC-2, REF-1]. -/
+def startEvents (s : EntryStart) : List EvKind :=
+  s.objects.zipIdx.flatMap (fun x =>
+      .create ([], x.2) :: List.replicate (x.1.handles - 1) (.share ([], x.2))) ++
+    bindEvents s.act s.args
 
-/-- Each root of the start's store is a named constant's, holding the value
-the code gives it. -/
+/-- The machine at the start of an execution of a code from `point`, whose
+named constants hold `consts` and whose entry receives `s`: the root context
+runs the entry in its activation, each argument is bound to its parameter as
+a call binds it, the storage and the objects the arguments reach exist, and
+each named constant's root holds its value, bound before any step for the
+program's lifetime [PROG-3, CONST-2]. -/
+def Machine.startAt (point : P) (consts : List (String × Owned)) (s : EntryStart) (record : Bool := true) :
+    Machine P :=
+  { store := {
+      roots := s.roots ++ consts.map (fun x => (.constant x.1, .owned x.2))
+      acts := s.acts },
+    objects := s.objects.zipIdx.map (fun x => (([], x.2), { kind := x.1.kind, handles := x.1.handles })),
+    strands := [{ id := [], frames := [{ point, act := s.act, origin := [] }] }],
+    trace := if record then
+        ((startEvents s).map fun k => ({ strand := [], kind := k, origin := [] } : Event)).toArray
+      else #[],
+    record,
+    walks := s.objects.zipIdx.map (fun x => (([], x.2), x.1.walk)),
+    origins := if s.caller.isEmpty && s.objects.isEmpty then []
+      else [([], { acts := s.act.2 + 1, creations := s.objects.length })] }
+
+/-- The machine at the start of an execution of a code: what its entry
+receives is the code's (`Code.entryStart`). -/
+def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
+  Machine.startAt (Code.entry c) (Code.consts c) (Code.entryStart c) record
+
+/-- Each root of the start's store is one the entry's call brings, or a named
+constant's, holding the value the code gives it. -/
 theorem Machine.start_root_mem [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
     (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) :
-    ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
-  have mem' : (r, h) ∈ (Code.consts c).map
+    (Code.entryStart c).Holds r h ∨ ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
+  have mem : (r, h) ∈ (Code.entryStart c).roots ++ (Code.consts c).map
       (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) := mem
-  obtain ⟨⟨x, v⟩, hx, he⟩ := List.mem_map.mp mem'
-  cases he
-  exact ⟨x, v, hx, rfl, rfl⟩
+  rcases List.mem_append.mp mem with mem | mem
+  · exact .inl (EntryStart.holds_of_mem mem)
+  · obtain ⟨⟨x, v⟩, hx, he⟩ := List.mem_map.mp mem
+    cases he
+    exact .inr ⟨x, v, hx, rfl, rfl⟩
 
-/-- What a root of the start's store holds: a named constant's value. -/
+/-- What a root of the start's store holds. -/
 theorem Machine.start_root?_some [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
     (hr : (Machine.start c record : Machine P).store.root? r = some h) :
-    ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v := by
-  unfold Store.root? at hr
-  cases hf : (Machine.start c record : Machine P).store.roots.find? (·.1 == r) with
-  | none => rw [hf] at hr; cases hr
-  | some e =>
-    rw [hf] at hr
-    have he : e.2 = h := Option.some.inj hr
-    obtain ⟨x, v, hx, hr', hv⟩ :=
-      Machine.start_root_mem (r := e.1) (h := e.2) (List.mem_of_find?_eq_some hf)
-    have hre : e.1 = r := by simpa using List.find?_some hf
-    exact ⟨x, v, hx, hre.symm.trans hr', he.symm.trans hv⟩
+    (Code.entryStart c).Holds r h ∨ ∃ x v, (x, v) ∈ Code.consts c ∧ r = .constant x ∧ h = .owned v :=
+  Machine.start_root_mem (EntryStart.mem_of_lookup hr)
 
-/-- A root other than a named constant's holds nothing at the start. -/
+/-- A root that neither the entry's call brings nor a named constant has holds
+nothing at the start. -/
 theorem Machine.start_root?_none [Code C P] {c : C} {record : Bool} {r : Root}
-    (hr : ∀ x, r ≠ .constant x) : (Machine.start c record : Machine P).store.root? r = none := by
+    (hs : ∀ h, ¬ (Code.entryStart c).Holds r h) (hr : ∀ x, r ≠ .constant x) :
+    (Machine.start c record : Machine P).store.root? r = none := by
   cases h : (Machine.start c record : Machine P).store.root? r with
   | none => rfl
   | some w =>
-    obtain ⟨x, _, _, e, _⟩ := Machine.start_root?_some h
-    exact absurd e (hr x)
+    rcases Machine.start_root?_some h with held | ⟨x, _, _, e, _⟩
+    · exact absurd held (hs w)
+    · exact absurd e (hr x)
+
+/-- A reference of the start's store is an argument, bound in the entry's
+activation. -/
+theorem Machine.start_reference [Code C P] {c : C} {record : Bool} {r : Root} {h : Held} {ts : List Place}
+    (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) (ref : h.targets = some ts) :
+    ∃ x, r = .binding (Code.entryStart c).act x ∧ (x, h) ∈ (Code.entryStart c).args := by
+  rcases Machine.start_root_mem mem with held | ⟨_, _, _, _, rfl⟩
+  · exact held.reference ref
+  · cases ref
+
+/-- Each place a reference of the start's store selects or depends on lies
+under a root of the caller's, a named constant's or a frozen object's. -/
+theorem Machine.start_admits [Code C P] {c : C} {record : Bool} {r : Root} {h : Held} {ts : List Place}
+    (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) (ref : h.targets = some ts)
+    {p : Place} (hp : p ∈ ts ∨ p ∈ h.support.places) : (Code.entryStart c).admits p.root := by
+  obtain ⟨x, _, arg⟩ := Machine.start_reference mem ref
+  refine (Code.entryStart_formed c).refs _ arg p ?_
+  rcases hp with hp | hp
+  · exact .inl (by show p ∈ h.targets.getD []; rw [ref]; exact hp)
+  · exact .inr hp
+
+/-- Each place a root of the start's store holds, as a reference's target or
+support, is an argument's and lies under a root a reference may reach. -/
+theorem Machine.start_selects [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) {p : Place}
+    (hp : p ∈ h.targets.getD [] ++ h.support.places) :
+    ∃ x, r = .binding (Code.entryStart c).act x ∧ (x, h) ∈ (Code.entryStart c).args ∧
+      (Code.entryStart c).admits p.root := by
+  cases ht : h.targets with
+  | none =>
+    cases h with
+    | owned => simp [Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors] at hp
+    | ref => cases ht
+    | range => cases ht
+  | some ts =>
+    obtain ⟨x, e, arg⟩ := Machine.start_reference mem ht
+    refine ⟨x, e, arg, Machine.start_admits mem ht ?_⟩
+    rw [ht] at hp
+    exact List.mem_append.mp hp
+
+/-- Every root of the start's store exists. -/
+theorem Machine.start_rootExists [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (mem : (r, h) ∈ (Machine.start c record : Machine P).store.roots) :
+    (Machine.start c record : Machine P).store.rootExists r = true := by
+  cases r with
+  | binding a x =>
+    have act : a ∈ (Code.entryStart c).acts := by
+      rcases Machine.start_root_mem mem with held | ⟨_, _, _, e, _⟩
+      · exact held.act_mem rfl
+      · cases e
+    exact List.contains_iff_mem.mpr act
+  | _ => rfl
+
+/-- The counts of the root context at the start, and of no other origin. -/
+theorem Machine.start_counts [Code C P] {c : C} {record : Bool} {o : StrandId} :
+    (Machine.start c record : Machine P).counts o =
+      if o = [] then
+        { acts := (Code.entryStart c).act.2 + 1, creations := (Code.entryStart c).objects.length }
+      else {} := by
+  show (((if (Code.entryStart c).caller.isEmpty && (Code.entryStart c).objects.isEmpty then []
+      else [(([] : StrandId),
+        ({ acts := (Code.entryStart c).act.2 + 1, creations := (Code.entryStart c).objects.length } : Counts))]).find?
+          (·.1 == o)).map (·.2)).getD {} = _
+  generalize Code.entryStart c = s
+  cases hc : s.caller with
+  | nil =>
+    cases ho : s.objects with
+    | nil => cases o <;> simp [EntryStart.act, hc]
+    | cons => cases o <;> simp [EntryStart.act, hc]
+  | cons => cases o <;> simp [EntryStart.act, hc]
+
+theorem EntryStart.keyed {α : Type} (l : List α) :
+    ((l.zipIdx.map (fun x => ((([], x.2) : ObjId), x.1))).map (·.1)).Nodup := by
+  have nd : (l.zipIdx.map Prod.snd).Nodup := by
+    rw [List.zipIdx_map_snd]
+    exact List.nodup_range'
+  unfold List.Nodup at nd ⊢
+  simp only [List.pairwise_map] at nd ⊢
+  exact nd.imp fun h e => h (Prod.mk.inj e).2
+
+/-- An object of the start is one the entry's call brings. -/
+theorem Machine.start_obj?_some [Code C P] {c : C} {record : Bool} {o : ObjId} {b : Obj}
+    (h : (Machine.start c record : Machine P).obj? o = some b) :
+    ∃ i x, o = ([], i) ∧ (Code.entryStart c).objects[i]? = some x ∧
+      b = { kind := x.kind, handles := x.handles } := by
+  have mem := EntryStart.mem_of_lookup h
+  obtain ⟨⟨x, i⟩, hx, e⟩ := List.mem_map.mp mem
+  cases e
+  exact ⟨i, x, rfl, List.mk_mem_zipIdx_iff_getElem?.mp hx, rfl⟩
+
+theorem Machine.start_obj?_of_get [Code C P] {c : C} {record : Bool} {i : Nat} {x : StartObject}
+    (h : (Code.entryStart c).objects[i]? = some x) :
+    (Machine.start c record : Machine P).obj? ([], i) = some { kind := x.kind, handles := x.handles } := by
+  refine EntryStart.lookup_of_mem ?_ (List.mem_map.mpr ⟨(x, i), List.mk_mem_zipIdx_iff_getElem?.mpr h, rfl⟩)
+  have k := EntryStart.keyed (Code.entryStart c).objects
+  rw [List.map_map] at k
+  show ((List.map _ _).map _).Nodup
+  rw [List.map_map]
+  exact k
+
+/-- An object of the start has the walk the entry's call brings. -/
+theorem Machine.start_walk?_of_get [Code C P] {c : C} {record : Bool} {i : Nat} {x : StartObject}
+    (h : (Code.entryStart c).objects[i]? = some x) :
+    (Machine.start c record : Machine P).walk? ([], i) = some x.walk := by
+  refine EntryStart.lookup_of_mem ?_ (List.mem_map.mpr ⟨(x, i), List.mk_mem_zipIdx_iff_getElem?.mpr h, rfl⟩)
+  have k := EntryStart.keyed (Code.entryStart c).objects
+  rw [List.map_map] at k
+  show ((List.map _ _).map _).Nodup
+  rw [List.map_map]
+  exact k
+
+/-- Exactly the objects counted by the root context's creations exist at the
+start. -/
+theorem Machine.start_obj?_none [Code C P] {c : C} {record : Bool} {o : ObjId} :
+    (Machine.start c record : Machine P).obj? o = none ↔
+      ((Machine.start c record : Machine P).counts o.1).creations ≤ o.2 := by
+  rw [Machine.start_counts]
+  obtain ⟨s, i⟩ := o
+  dsimp only
+  by_cases hs : s = []
+  · subst hs
+    rw [ite_eq_left rfl]
+    show _ ↔ (Code.entryStart c).objects.length ≤ i
+    constructor
+    · intro none
+      refine Nat.le_of_not_lt fun lt => ?_
+      have get := List.getElem?_eq_getElem lt
+      rw [Machine.start_obj?_of_get get] at none
+      cases none
+    · intro le
+      cases h : (Machine.start c record : Machine P).obj? ([], i) with
+      | none => rfl
+      | some b =>
+        obtain ⟨j, x, e, get, _⟩ := Machine.start_obj?_some h
+        obtain rfl : i = j := (Prod.mk.inj e).2
+        rw [List.getElem?_eq_none le] at get
+        cases get
+  · rw [ite_eq_right hs]
+    refine ⟨fun _ => Nat.zero_le _, fun _ => ?_⟩
+    cases h : (Machine.start c record : Machine P).obj? (s, i) with
+    | none => rfl
+    | some b =>
+      obtain ⟨j, x, e, _, _⟩ := Machine.start_obj?_some h
+      exact absurd (Prod.mk.inj e).1 hs
+
+/-- An object with no record at the start has no root there. -/
+theorem Machine.start_root?_object [Code C P] {c : C} {record : Bool} {k : ObjKind} {o : ObjId}
+    (absent : (Machine.start c record : Machine P).obj? o = none) :
+    (Machine.start c record : Machine P).store.root? (k.root o) = none := by
+  refine Machine.start_root?_none (fun h held => ?_) (ObjKind.root_ne_constant k o)
+  obtain ⟨i, x, rfl, get, _⟩ := held.objectRoot rfl
+  rw [Machine.start_obj?_of_get get] at absent
+  cases absent
+
+/-- A record of the start's is of an object the entry's call brings, whose
+number is below the root context's count of creations. -/
+theorem Machine.start_objects_mem [Code C P] {c : C} {record : Bool} {o : ObjId} {b : Obj}
+    (h : (o, b) ∈ (Machine.start c record : Machine P).objects) :
+    ∃ i x, o = ([], i) ∧ (Code.entryStart c).objects[i]? = some x ∧
+      b = { kind := x.kind, handles := x.handles } ∧
+      o.2 < ((Machine.start c record : Machine P).counts o.1).creations := by
+  obtain ⟨⟨x, i⟩, hx, e⟩ := List.mem_map.mp h
+  cases e
+  have get := List.mk_mem_zipIdx_iff_getElem?.mp hx
+  refine ⟨i, x, rfl, get, rfl, ?_⟩
+  rw [Machine.start_counts, ite_eq_left rfl]
+  exact (List.getElem?_eq_some_iff.mp get).1
+
+theorem Machine.start_objects_nodup [Code C P] (c : C) (record : Bool := true) :
+    ((Machine.start c record : Machine P).objects.map (·.1)).Nodup := by
+  have k := EntryStart.keyed (Code.entryStart c).objects
+  rw [List.map_map] at k
+  show ((List.map _ _).map _).Nodup
+  rw [List.map_map]
+  exact k
+
+/-- Every activation of the start is the root context's and counted. -/
+theorem Machine.start_acts [Code C P] {c : C} {record : Bool} {a : ActId}
+    (h : a ∈ (Machine.start c record : Machine P).store.acts) :
+    a.1 = [] ∧ a.2 < ((Machine.start c record : Machine P).counts a.1).acts := by
+  obtain ⟨root, le⟩ := EntryStart.of_mem_acts (s := Code.entryStart c) h
+  refine ⟨root, ?_⟩
+  rw [Machine.start_counts, ite_eq_left root]
+  exact Nat.lt_succ_of_le le
+
+theorem Machine.start_acts_pos [Code C P] (c : C) (record : Bool := true) (o : StrandId) :
+    0 < ((Machine.start c record : Machine P).counts o).acts := by
+  rw [Machine.start_counts]
+  split
+  · exact Nat.succ_pos _
+  · exact Nat.one_pos
+
+/-- Every object of the start is live and has a handle. -/
+theorem Machine.start_obj?_live [Code C P] {c : C} {record : Bool} {o : ObjId} {b : Obj}
+    (h : (Machine.start c record : Machine P).obj? o = some b) : b.live = true ∧ 0 < b.handles := by
+  obtain ⟨i, x, _, get, rfl⟩ := Machine.start_obj?_some h
+  exact ⟨rfl, ((Code.entryStart_formed c).counted i x get).2⟩
+
+/-- A walk of the start is of an object the entry's call brings. -/
+theorem Machine.start_walk_mem [Code C P] {c : C} {record : Bool} {o : ObjId} {w : Owned → List ObjId}
+    (h : (o, w) ∈ (Machine.start c record : Machine P).walks) :
+    ∃ i x, o = ([], i) ∧ (Code.entryStart c).objects[i]? = some x ∧ w = x.walk := by
+  obtain ⟨⟨x, i⟩, hx, e⟩ := List.mem_map.mp h
+  cases e
+  exact ⟨i, x, rfl, List.mk_mem_zipIdx_iff_getElem?.mp hx, rfl⟩
+
+/-- An event of the start is the root context's: the creation or a share of
+an object the entry's call brings, or the binding of a reference argument. -/
+theorem Machine.start_event [Code C P] {c : C} {record : Bool} {e : Event}
+    (h : e ∈ (Machine.start c record : Machine P).trace.toList) :
+    e.strand = [] ∧ e.origin = [] ∧ e.byHost = false ∧
+      ((∃ i x, (Code.entryStart c).objects[i]? = some x ∧ (e.kind = .create ([], i) ∨ e.kind = .share ([], i))) ∨
+        ∃ x v ts, (x, v) ∈ (Code.entryStart c).args ∧ v.targets = some ts ∧
+          e.kind = .refBind (.binding (Code.entryStart c).act x) ts v.support) := by
+  have h : e ∈ (if record then
+      ((startEvents (Code.entryStart c)).map fun k => ({ strand := [], kind := k, origin := [] } : Event)).toArray
+      else #[]).toList := h
+  cases record with
+  | false => simp at h
+  | true =>
+    simp only [↓reduceIte, List.toList_toArray] at h
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp h
+    refine ⟨rfl, rfl, rfl, ?_⟩
+    rcases List.mem_append.mp hk with hk | hk
+    · obtain ⟨⟨x, i⟩, hx, hk⟩ := List.mem_flatMap.mp hk
+      refine .inl ⟨i, x, List.mk_mem_zipIdx_iff_getElem?.mp hx, ?_⟩
+      rcases List.mem_cons.mp hk with rfl | hk
+      · exact .inl rfl
+      · exact .inr (List.eq_of_mem_replicate hk)
+    · obtain ⟨⟨x, v⟩, hx, hk⟩ := List.mem_filterMap.mp hk
+      obtain ⟨ts, ht, rfl⟩ := Option.map_eq_some_iff.mp hk
+      exact .inr ⟨x, v, ts, hx, ht, rfl⟩
+
+/-- The start ends no object's life. -/
+theorem Machine.start_event_keeps [Code C P] {c : C} {record : Bool} {e : Event}
+    (h : e ∈ (Machine.start c record : Machine P).trace.toList) (o : ObjId) (r : Bool) :
+    e.kind ≠ .endOfLife o r := by
+  obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event h <;> rw [k] <;> simp
+
+/-- The start accesses no place. -/
+theorem Machine.start_event_access [Code C P] {c : C} {record : Bool} {e : Event}
+    (h : e ∈ (Machine.start c record : Machine P).trace.toList) (a : Access) : e.kind ≠ .access a := by
+  obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event h <;> rw [k] <;> simp
+
+/-- Each object of a recorded start has its creation there. -/
+theorem Machine.start_created [Code C P] {c : C} {o : ObjId}
+    (h : (Machine.start c : Machine P).obj? o ≠ none) :
+    ∃ e ∈ (Machine.start c : Machine P).trace.toList, e.kind = .create o ∧ e.origin = o.1 := by
+  obtain ⟨b, hb⟩ := Option.ne_none_iff_exists'.mp h
+  obtain ⟨i, x, rfl, get, _⟩ := Machine.start_obj?_some hb
+  have mem : EvKind.create ([], i) ∈ startEvents (Code.entryStart c) :=
+    List.mem_append_left _ (List.mem_flatMap.mpr
+      ⟨(x, i), List.mk_mem_zipIdx_iff_getElem?.mpr get, List.mem_cons_self⟩)
+  refine ⟨{ strand := [], kind := .create ([], i), origin := [] }, ?_, rfl, rfl⟩
+  exact List.mem_map.mpr ⟨_, mem, rfl⟩
 
 /-- A map by an injective function keeps a list's entries distinct. -/
 theorem nodup_map_of_inj {α β : Type} {f : α → β} (inj : ∀ a b, f a = f b → a = b) :
@@ -944,21 +1487,28 @@ theorem nodup_map_of_inj {α β : Type} {f : α → β} (inj : ∀ a b, f a = f 
     subst hba
     exact h.1 hb
 
-/-- The roots of the start's store are distinct: one for each named constant
-(`Code.consts_names`). -/
+/-- The roots of the start's store are distinct: those the entry's call brings
+(`EntryStart.Formed`) and one for each named constant (`Code.consts_names`). -/
 theorem Machine.start_roots_nodup [Code C P] (c : C) (record : Bool := true) :
     ((Machine.start c record : Machine P).store.roots.map (·.1)).Nodup := by
-  have e : ∀ l : List (String × Owned),
-      (l.map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1) =
-        (l.map (·.1)).map Root.constant := by
-    intro l
-    induction l with
-    | nil => rfl
-    | cons a l ih => simp only [List.map_cons, ih]
-  show (((Code.consts c).map
+  show (((Code.entryStart c).roots ++ (Code.consts c).map
       (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1)).Nodup
-  rw [e]
-  exact nodup_map_of_inj (fun _ _ h => Root.constant.inj h) (Code.consts_names (P := P) c)
+  rw [List.map_append]
+  refine List.nodup_append.mpr ⟨(Code.entryStart_formed c).nodup_roots, ?_, ?_⟩
+  · have e : ∀ l : List (String × Owned),
+        (l.map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held)))).map (·.1) =
+          (l.map (·.1)).map Root.constant := by
+      intro l
+      induction l with
+      | nil => rfl
+      | cons a l ih => simp only [List.map_cons, ih]
+    rw [e]
+    exact nodup_map_of_inj (fun _ _ h => Root.constant.inj h) (Code.consts_names (P := P) c)
+  · intro a ha b hb eq
+    obtain ⟨⟨r, h⟩, hr, rfl⟩ := List.mem_map.mp ha
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hb
+    obtain ⟨x, _, rfl⟩ := List.mem_map.mp hy
+    exact (EntryStart.holds_of_mem hr).ne_constant _ eq
 
 /-- A root of a store whose roots are distinct holds what its entry holds. -/
 theorem Store.root?_of_mem {s : Store} {r : Root} {v : Held} (hn : (s.roots.map (·.1)).Nodup)
@@ -977,14 +1527,41 @@ theorem Store.root?_of_mem {s : Store} {r : Root} {v : Held} (hn : (s.roots.map 
         exact hn.1 (List.mem_map.mpr ⟨(r, v), hm, he.symm⟩)
       simpa [List.find?_cons, ne] using ih hn.2 hm
 
+/-- A root the entry's call brings holds, at the start, what the call gives
+it. -/
+theorem Machine.start_root?_of_holds [Code C P] {c : C} {record : Bool} {r : Root} {h : Held}
+    (held : (Code.entryStart c).Holds r h) : (Machine.start c record : Machine P).store.root? r = some h :=
+  Store.root?_of_mem (Machine.start_roots_nodup c record)
+    (List.mem_append_left _ (EntryStart.mem_of_holds held))
+
+/-- The start binds each argument in the entry's activation. -/
+theorem Machine.start_arg [Code C P] {c : C} {record : Bool} {x : String} {v : Held}
+    (arg : (x, v) ∈ (Code.entryStart (P := P) c).args) :
+    (Machine.start c record : Machine P).store.root? (.binding (Code.entryStart (P := P) c).act x) = some v :=
+  Machine.start_root?_of_holds (.arg arg)
+
 /-- A named constant's root holds, at the start, the value the code gives it. -/
 theorem Machine.start_root?_of_mem [Code C P] {c : C} {record : Bool} {x : String} {v : Owned}
     (h : (x, v) ∈ Code.consts c) :
-    (Machine.start c record : Machine P).store.root? (.constant x) = some (.owned v) := by
-  have mem : ((Root.constant x : Root), (Held.owned v : Held)) ∈
-      (Code.consts c).map (fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))) :=
-    List.mem_map.mpr ⟨(x, v), h, rfl⟩
-  exact Store.root?_of_mem (Machine.start_roots_nodup c record) mem
+    (Machine.start c record : Machine P).store.root? (.constant x) = some (.owned v) :=
+  Store.root?_of_mem (Machine.start_roots_nodup c record)
+    (List.mem_append_right _ (List.mem_map.mpr ⟨(x, v), h, rfl⟩))
+
+/-- A code that carries what its entry receives [PROG-3]: the code, the
+start, and that a caller established it. Its points and rows are the code's. -/
+structure Started (C : Type) where
+  code : C
+  start : EntryStart
+  formed : start.Formed
+
+instance [Code C P] : Code (Started C) P where
+  entry c := Code.entry c.code
+  rowAt c := Code.rowAt c.code
+  consts c := Code.consts c.code
+  consts_static c := Code.consts_static c.code
+  consts_names c := Code.consts_names c.code
+  entryStart c := c.start
+  entryStart_formed c := c.formed
 
 /-- The machines an execution of code may pass through, from `m`: each a
 step of some strand or of the host that the inputs allow. -/
@@ -992,6 +1569,13 @@ inductive Reaches [Code C P] (c : C) (env : Env) : Machine P → Machine P → P
   | refl (m : Machine P) : Reaches c env m m
   | step (m m' m'' : Machine P) (src : StepSource) :
       stepAt c env m src = some m' → Reaches c env m' m'' → Reaches c env m m''
+
+/-- A further step of a machine an execution reaches is reached. -/
+theorem Reaches.tail [Code C P] {c : C} {env : Env} {m m' m'' : Machine P} {s : StepSource}
+    (r : Reaches c env m m') : stepAt c env m' s = some m'' → Reaches c env m m'' := by
+  induction r with
+  | refl m => intro h; exact Reaches.step m m'' m'' s h (Reaches.refl m'')
+  | step m m₁ m₂ t h₁ _ ih => intro h; exact Reaches.step m m₁ m'' t h₁ (ih h)
 
 /-- `m` reaches `n` by steps after each of which strand `s` has more than `d`
 frames: the steps of a call its strand made with `d` frames, up to the
@@ -1013,13 +1597,13 @@ gives the source, a strand or one of the host's steps, that tries to step, is
 fair when each source that can step at some turn either steps or stops being
 able to at some later turn: weak fairness. A strand that does not wait, or
 whose host outcome has been produced or whose joined strand has completed,
-eventually takes its next step, and a begun atomic statement whose object
-stays free and whose guard stays true eventually takes effect: its strand can
+eventually takes its next step, and a begun atomic statement whose objects
+stay free and whose guard stays true eventually takes effect: its strand can
 then step (`atomicStep`).
 
 Weak fairness admits starvation. A begun statement that can take effect only
-while no other strand holds its object may lose that ability before each of
-its turns and never take effect: the contention case of
+while no other strand holds any of its objects may lose that ability before
+each of its turns and never take effect: the contention case of
 `Fixtures/Starvation.lean` has such an execution, which is fair
 (`contention_fair_not_starvationFree`). WAIT-2 promises that such a statement
 takes effect, and `StarvationFree` states that part of its promise.
@@ -1131,13 +1715,13 @@ def AtStatement (m : Machine P) (s : StrandId) (o : ObjId) (h : Atomic) (next : 
   ∃ st seen, m.strand? s = some st ∧ st.mode = .atomic o h seen next
 
 /-- The value at `m` of the guard of a statement on `o` with the header `h`:
-its test on the object's state and on the values the one-word cells it reads
-hold then; false where such a cell holds no value or the test is
-not defined. A header with no guard has the test that is true. -/
+its test on the states of all the objects the statement names (`h.held o`)
+and on the values the one-word cells it reads hold then; false where such a
+cell holds no value or the test is not defined. A header with no guard has the test that is true. -/
 def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
   match h.words.mapM m.store.get? with
   | some vs =>
-    match evalTest [o] (h.test vs) m.store [] with
+    match evalTest (h.held o) (h.test vs) m.store [] with
     | .ok (b, _) => b
     | .error _ => false
   | none => false
@@ -1146,9 +1730,9 @@ def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
 /-- An unbounded execution `ms` is free of starvation under `drivers` drivers
 when, while at most that many contexts compute for ever (`BoundedComputing`)
 and every statement's block ends (`BlocksEnd`), each atomic statement that has
-begun, and that has no guard or whose guard is true in its object's state and
-in the words its header names, none for a source's statement [SHARE-2], at
-every turn from some turn on, takes effect: at some later turn its strand is no
+begun, and that has no guard or whose guard is true in the states of the
+objects it names and in the words its header names, none for a source's
+statement [SHARE-2], at every turn from some turn on, takes effect: at some later turn its strand is no
 longer at that statement, unless the execution has ended [EXEC-8] or met
 exhaustion [SCOPE-3] by then.
 

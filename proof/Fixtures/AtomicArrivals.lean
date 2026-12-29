@@ -20,7 +20,7 @@ def leftEarly : String := waiting "" ["  let a = 1_u64;", "  let p = &a;", "  le
   "  loop {", "    atomic value = &cell {", "      set p = &value^;", "      set value^ = 5_u64;", "      break;", "    }", "  }",
   "  let e = a;", "  let z = e;"]
 
-def runs : List (List (Except String Step)) := [stateOutlived, leftEarly].map (stepsOf atomicParams)
+def runs : List (List (Except String Step)) := [stateOutlived, leftEarly].map (stepsOf atomicParams ·)
 
 /-- What a condition on the steps leaves over: the steps, or why one cannot be
 checked. -/
@@ -32,6 +32,9 @@ def unmet (ok : Step → Bool) : List String :=
 -- Every arrival at a point, and every one between the bindings that leave at an
 -- edge's end, counts the references valid that the moment's trace does.
 #eval expectRun "seen" (·.isEmpty) (.ok (unmet fun s => s.seen.all (·.moment)))
+-- And each holds what the moment's store does, the one before the bindings
+-- leave included.
+#eval expectRun "held" (·.isEmpty) (.ok (unmet fun s => s.made && s.seen.all fun x => x.held && x.placed))
 #eval expectRun "leaving" (·.isEmpty) (.ok (unmet fun s => s.leaving.all (·.1)))
 -- One before the completion does not: `p` is valid there, and the trace has the
 -- completion. So `EdgeTaken` has the completion before the bindings' ends.
@@ -39,6 +42,14 @@ def unmet (ok : Step → Bool) : List String :=
   (.ok (runs.map fun steps => (steps.filter fun
     | .ok s => s.completing.any (!·.1)
     | .error _ => false).length) : Except String (List Nat))
+-- The root the completion leaves is that of the state, `value^`, and in scope
+-- before no statement. The binding `value` is, before each of the block, and
+-- leaves at the end of a later edge, where `EdgeTaken` has it.
+#eval expectRun "apart" (·.isEmpty) (.ok (unmet (·.apart.1)))
+#eval expectRun "bindings" (·.all (·.contains true))
+  (.ok (runs.map fun steps => steps.map fun
+    | .ok s => !s.apart.2
+    | .error _ => false) : Except String (List (List Bool)))
 #eval expect "leftEarly" (·.isEmpty) (failures atomicParams leftEarly)
 
 end AtomicArrivals

@@ -39,20 +39,20 @@ theorem unshared {a : Access} (off : ∀ w, a.place.root ≠ .word w) : a.shared
 /-- A row's shared accesses are as many with each copy read as its cell: neither
 is a word. -/
 theorem ofRow_below (h : Runner c env J T L n os o x st k) (mem : o ∈ os) : ∀ (evs : List RowEvent),
-    (∀ a ∈ RowEvent.accesses evs, ReplayKeep.OnSite o.site x.id a.place) →
+    (∀ a ∈ RowEvent.accesses evs, ReplayKeep.OnSite o.site (· ∈ o.parts) x.id a.place) →
     ofRow (evs.map (RowEvent.onStack o.site x.id)) = ofRow evs
   | [], _ => rfl
   | .refBind _ _ _ :: evs, sites => ofRow_below h mem evs sites
   | .access a v :: evs, sites => by
     have rest := ofRow_below h mem evs fun b hb => sites b (List.mem_cons_of_mem _ hb)
     have one : ({ a with place := o.site.onStack x.id a.place } : Access).shared = a.shared := by
-      rcases ReplayKeep.placeCases (sites a List.mem_cons_self) with ⟨i, cl, hi, at', stack⟩ | ⟨_, stack⟩
+      rcases ReplayKeep.placeCases h.waiter.inside (sites a List.mem_cons_self) with ⟨cl, _, hc, at', stack⟩ | ⟨_, stack⟩
       · refine (unshared fun w root => ?_).trans (unshared fun w root => ?_).symm
         · have root : (o.site.onStack x.id a.place).root = .word w := root
           have root : (o.site.starter.reached cl.cell).root = .word w := (congrArg Place.root stack).symm.trans root
-          rcases cell_counted h mem (List.mem_of_getElem? hi) with ⟨_, _, eq⟩ | ⟨_, _, eq, _⟩ <;>
+          rcases cell_counted h mem hc with ⟨_, _, eq⟩ | ⟨_, _, eq, _⟩ <;>
             rw [eq] at root <;> cases root
-        · have root : (copyPlace (x.id, 0) i).root = .word w := (congrArg Place.root at').symm.trans root
+        · have root : (cl.copy (x.id, 0)).root = .word w := (congrArg Place.root at').symm.trans root
           cases root
       · rw [stack]
     show ((({ a with place := o.site.onStack x.id a.place } : Access) ::
@@ -66,7 +66,7 @@ theorem ofRow_below (h : Runner c env J T L n os o x st k) (mem : o ∈ os) : �
 /-- The effects of a row of the member are those of the starter's below. -/
 theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
     (empty : x.pending = [])
-    (raw : stepStrand c (env.below (L + 1)) n x.id = .next n' e) :
+    (raw : stepStrand c (env.below (L + 1)) n x.id = .next n' e) (held : o.Holds c env n'.touches) :
     ∃ m', stepStrand c (env.below L) m o.site.starter.id = .next m' e := by
   obtain ⟨st, k, h⟩ := runner faithful run
   have b := running_between faithful run
@@ -75,6 +75,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
   obtain ⟨hend, _, full⟩ := stepStrand_next_shape raw
   obtain ⟨t, lookA, control, _⟩ := h.position.control
   obtain ⟨_, _, _, _, _, mode, modeT, _⟩ := control
+  have whole := raw
   rw [stepStrand_row hend h.look h.live full empty mode] at raw
   unfold rowStep at raw
   split at raw
@@ -86,9 +87,10 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
   have frames : x.frames = f :: fs := frames
   have row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl := row
   obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, _, rowV, _, _, same, ⟨quiet, stays⟩, known, _⟩ :=
-    row_known h b run.listed run.first layer empty frames row
+    row_known h b run.listed run.first layer empty frames row whole held
   obtain ⟨_, _, below, evs₂, ctl₂, lookV', _, _, _, rowV', rowM, _⟩ :=
-    memberRowLowers C P Q c env J T L m n os o x later y f fs above evs ctl faithful run empty mode frames row
+    memberRowLowers C P Q c env J T L m n n' os o x later y f fs above evs ctl e faithful run empty mode frames row
+      whole held
   obtain rfl := Option.some.inj (lookV.symm.trans lookV')
   rw [rowV] at rowV'
   injection rowV' with _ eqE eqC
@@ -103,7 +105,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
     rfl
   have up : e = ofRow evs ++ added ctl := effects_added raw stays (by rintro _ _ _ rfl; simp [Control.waits] at quiet)
     (by rintro _ _ _ _ rfl; simp [Control.waits] at quiet) named
-  have live : m.ended = none := run.pair.related.1.ended.1.trans run.unended
+  have live : m.ended = none := run.pair.related.shared.ended.1.trans run.unended
   have framesM : y.frames =
       f :: (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) := by
     rw [framesY, frames]
@@ -128,15 +130,16 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
 /-- The effects of a step the member owes are those of the starter's below. -/
 theorem of_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
     {q : Pending} {rest : List Pending} (owes : x.pending = q :: rest)
-    (raw : stepStrand c (env.below (L + 1)) n x.id = .next n' e) :
+    (raw : stepStrand c (env.below (L + 1)) n x.id = .next n' e) (held : o.Holds c env n'.touches) :
     ∃ m', stepStrand c (env.below L) m o.site.starter.id = .next m' e := by
   obtain ⟨st, k, h⟩ := runner faithful run
   have b := running_between faithful run
   obtain ⟨⟨_, _, _, _, layer⟩, _, ⟨_, pendingY, liveY⟩, _⟩ :=
     memberStands C P Q c env J T L m n os o x later y faithful run
   obtain ⟨hend, _, full⟩ := stepStrand_next_shape raw
+  have whole := raw
   rw [stepStrand_pending hend h.look h.live full owes] at raw
-  have live : m.ended = none := run.pair.related.1.ended.1.trans run.unended
+  have live : m.ended = none := run.pair.related.shared.ended.1.trans run.unended
   have below := stepStrand_pending (c := c) live run.starter liveY (room faithful run.pair.inside.reaches)
     (p := q.onStack o.site x.id) (rest := rest.map (Pending.onStack o.site x.id)) (by rw [pendingY, owes]; rfl)
   obtain ⟨m', e', next⟩ := owed_defined fun why stuck =>
@@ -148,8 +151,9 @@ theorem of_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running 
       | endOfLife d r => cases program
       | drop a => rfl
       | release p walk =>
-        obtain ⟨_, _, _, _, effects⟩ := release_known h b run.listed run.first layer owes program
-        obtain ⟨_, holds, _⟩ := memberPendingLowers C P Q c env J T L m n os o x later y _ rest faithful run owes program
+        obtain ⟨_, _, _, _, effects⟩ := release_known h b run.listed run.first layer owes program whole held
+        obtain ⟨_, holds, _⟩ := memberPendingLowers C P Q c env J T L m n n' os o x later y _ rest e faithful run
+          owes program whole held
         exact (owed_same (holds p walk rfl).2.1).trans effects
     | false =>
       cases q with
@@ -173,13 +177,10 @@ running member of an open site: it has a frame, and its starter takes the step
 below. -/
 theorem runs_member {z : StrandId} (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n)
     (member : n.levelMember L z = true) (early : ¬ AfterIncomplete n (n.originOf z))
-    (raw : stepStrand c (env.below (L + 1)) n z = .next n' e) :
+    (raw : stepStrand c (env.below (L + 1)) n z = .next n' e) (ps : List Place) :
     ∃ os o x later y, m.Running c env T L n os o x later y ∧ x.id = z ∧ x.frames ≠ [] ∧
-      (StepSource.under L n (.strand z)).concerns = o.site.starter.id := by
-  obtain ⟨_, os, distinct, opens, cover, defined, together⟩ := pair.related
-  have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
-  have holds : m.LevelAt L n os :=
-    (relatedByRegion C P Q c env J T L m n os ⟨faithful, pair.outside⟩ sites).mp ⟨defined, together⟩
+      (StepSource.under L n (.strand z)).concerns = o.site.starter.id ∧ ∀ q ∈ os, q.Holds c env ps := by
+  obtain ⟨os, sites, holds, held⟩ := sites_of (J := J) ⟨faithful, pair.outside⟩ pair.related ps
   obtain ⟨hend, ⟨x, look, live⟩, _⟩ := stepStrand_next_shape raw
   obtain rfl : x.id = z := Lineage.foundId look
   have b : Between c env J T L m n n os :=
@@ -196,7 +197,7 @@ theorem runs_member {z : StrandId} (faithful : ChoiceFaithful (P := P) c env J T
     ⟨pair, sites, holds, ho, hend, first, by rw [← w.id]; exact hy⟩
   have goes : (StepSource.under L n (.strand x.id)).concerns = o.site.starter.id := by
     simp [StepSource.under, StepSource.concerns, member, look, starter]
-  exact ⟨os, o, x, later, y, run, rfl, frames, goes⟩
+  exact ⟨os, o, x, later, y, run, rfl, frames, goes, held⟩
 
 end Kernel.SerialMemberEffect
 
@@ -205,10 +206,10 @@ namespace Kernel
 open SerialSites SerialMemberEffect in
 theorem memberEffect : MemberEffect := by
   intro C P Q _ c env J T L m n n' z e faithful pair member early raw
-  obtain ⟨os, o, x, later, y, run, rfl, _, goes⟩ := runs_member faithful pair member early raw
+  obtain ⟨os, o, x, later, y, run, rfl, _, goes, held⟩ := runs_member faithful pair member early raw n'.touches
   rw [goes]
   cases owes : x.pending with
-  | nil => exact of_row faithful run owes raw
-  | cons q rest => exact of_owed faithful run owes raw
+  | nil => exact of_row faithful run owes raw (held o run.listed)
+  | cons q rest => exact of_owed faithful run owes raw (held o run.listed)
 
 end Kernel

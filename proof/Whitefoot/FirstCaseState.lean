@@ -336,12 +336,10 @@ def firstCaseBindings (prm : RowParams) (src : Source) (f : SourceFn) : List (St
           | none => acc
         | _ => acc
       else if s.prod == "atomic_stmt" then
-        match atomicTargets s with
-        | [(x, target)] =>
+        ((atomicTargets s).filterMap fun (x, target) =>
           match (firstCaseAtomTy env (.node "atom" [target])).bind firstCaseStateOf with
-          | some (.owned t) => (binderName x (pos ++ [0]), MT.ref (.one t)) :: acc
-          | _ => acc
-        | _ => acc
+          | some (.owned t) => some (binderName x (pos ++ [0]), MT.ref (.one t))
+          | _ => none) ++ acc
       else acc
     | none => acc
 
@@ -365,6 +363,7 @@ def stateParamsOf (prm : RowParams) (src : Source) : SourceStateParams firstCase
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
   rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-- The first case's symbolic code: part L8's code of its source under the

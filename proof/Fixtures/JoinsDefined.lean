@@ -177,14 +177,14 @@ private def joinBetween := body "fn note(x: u64) -> result: unit pure {\n  retur
 
 private def across : List SourceSite := [{ fn := "main", first := [3], count := 2 }]
 
-/-- A guard whose row consumes a place. The draft refuses this program for
+/-- A guard whose row consumes a place. The specification refuses this program for
 more than its guard: a `Bool` has copy, so [OWN-16] refuses the `move`. It
 shows the reason such a row stops for. -/
 private def movingGuard := body ""
   ["let t = 1_u64 == 1_u64;", "atomic value = &cell when move t {", "  set value^ = 1_u64;", "}"]
 
 /-- A guard that moves a value whose type has no copy into a call. Of the
-draft's rules only [SHARE-2] refuses it: a guard writes no path, and a
+specification's rules only [SHARE-2] refuses it: a guard writes no path, and a
 consumption is a write [EXEC-3]. -/
 private def consumingGuard := body
   ("nocopy struct Token {\n  n: u64;\n}\n\n" ++
@@ -199,10 +199,11 @@ private def stops (what text : String) (sites : List SourceSite) (want : String)
   problem (got == want) s!"{what}: {got}"
 
 -- The derived sites hold no such pair (`sitesOf` asks that one member follow
--- the other at once), so a proof over any listed sites has to ask it too.
+-- the other at once), and the launch refuses a listed site that does.
 #eval expectNone "codes whose joins or guards stop" <|
-  stops "a site across a join, not taken" joinBetween across s!"[{whyReturnUnjoined}]" ++
-  stops "a site across a join, taken" joinBetween across s!"[{whyReturnUnjoined}]" overlapTaken ++
+  stops "a site across a join, not taken" joinBetween across "[a member that the next does not directly follow]" ++
+  stops "a site across a join, taken" joinBetween across "[a member that the next does not directly follow]"
+    overlapTaken ++
   stops "the same program with no site" joinBetween [] "ended" ++
   stops "a guard that moves" movingGuard [] "[a guard that writes, consumes or claims]" ++
   stops "a started operation" startedOperation [] "[a join of a binding that no context this activation started writes]" ++

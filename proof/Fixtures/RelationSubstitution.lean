@@ -163,8 +163,8 @@ def heldAgrees (callee : RelFrame setting) (e : RootEntry setting) (arg : Term) 
 
 /-- `ArgsBind`'s conditions that the stores do not carry, decided: as many
 arguments as parameters, no bound variable, every root of the callee a
-parameter, no root named like a const, and each argument a read of the
-parameter's type that gives the value the parameter holds or names the place
+parameter, no root named like a const, and each argument a read or a literal
+of the parameter's type that gives the value the parameter holds or names the place
 its reference names, with the same validity. The stores agree by
 `calleeOf`. -/
 def bindsB (callee : RelFrame setting) (params : List String) (args : List Term) : Bool :=
@@ -172,7 +172,7 @@ def bindsB (callee : RelFrame setting) (params : List String) (args : List Term)
     callee.roots.all (fun e => params.contains e.name) &&
     ["BIG", "N", "TABLE", "ORIGIN"].all (fun c => (callee.lookup c).isNone && (fr.lookup c).isNone) &&
     (params.zip args).all fun (x, arg) =>
-      arg.isRead &&
+      arg.isOperand &&
         (match callee.lookup x with
          | none => false
          | some e => typeIs (typeOf setting fr.tyOf arg) e.ty && heldAgrees callee e arg)
@@ -349,5 +349,15 @@ def kWidthCtx : PlaceCtx setting := { params := [("s", .int 64 true)] }
 #guard owedHold kWidth [n "s"]
 #guard bindsB kWidthCallee kWidth.params [n "s"]
 #guard entryHolds kWidth kWidthCallee
+
+/-- The same called as `w(-3)`: a literal is what the call passes. One of
+another value is refused, and one that does not meet the requirement is owed. -/
+def kLitCallee : RelFrame setting := calleeOf [kParam "s" (.int 64 true (-3)) (.int 64 true)]
+
+#guard owedHold kWidth [.lit 64 true (-3)]
+#guard bindsB kLitCallee kWidth.params [.lit 64 true (-3)]
+#guard entryHolds kWidth kLitCallee
+#guard !bindsB kLitCallee kWidth.params [.lit 64 true 3]
+#guard !owedHold kWidth [.lit 64 true 3]
 
 end RelSubstProbe

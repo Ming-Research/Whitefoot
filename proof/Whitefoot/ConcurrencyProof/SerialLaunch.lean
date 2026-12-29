@@ -160,7 +160,8 @@ theorem Began.related (h : Mover c env J T L m b.before os b.starter)
     (earlyM : ¬ AfterIncomplete m (m.originOf b.starter.id))
     (stepM : stepAt c (env.below L) m (.strand b.starter.id) = some m')
     (like : Like (Off os) (Kept L b.before os) (b.before.levelMember L) L b.starter.id m' q)
-    (settled : Settled q b.start) : LevelRelated c env T L m' b.start := by
+    (settled : Settled q b.start) {ps : List Place} (held : ∀ o ∈ os, o.Holds c env ps) :
+    LevelRelatedAt c env T L ps m' b.start := by
   have b' := h.between
   have early : ¬ AfterIncomplete b.before (b.before.originOf (StepSource.strand b.starter.id).concerns) := by
     show ¬ AfterIncomplete b.before (b.before.originOf b.starter.id)
@@ -177,21 +178,23 @@ theorem Began.related (h : Mover c env J T L m b.before os b.starter)
   obtain ⟨V, den, facts⟩ := b'.all b.start reach
   have noQ : (env.below L).overlap b.frame.origin (b.before.counts b.frame.origin).sites = false := by
     simp [Env.below, level]
-  have site : (newSite b).OpenAt c env T L b.start := ⟨level, newSite_open facts w⟩
-  obtain ⟨r, low, left⟩ := newSite_lower facts w noQ stepQ
-  have near := lowerLocal C P Q c env J T L b.start (newSite b) above site r low
+  obtain ⟨parts, used, whole, reached⟩ := siteParts c env b ps
+  obtain ⟨s₀, first⟩ := firstStart facts w used whole
+  have site : (newSite b parts s₀).OpenAt c env T L b.start := ⟨level, newSite_open facts w used whole first⟩
+  obtain ⟨r, low, left⟩ := newSite_lower facts w first noQ stepQ
+  have near := lowerLocal C P Q c env J T L b.start (newSite b parts s₀) above site r low
   have keeps := fun o ho => outsideKeepsOpen C P Q c env J T L b.before b.start o _
     ⟨h.faithful, h.pair.outside⟩ (h.sites.sites o ho) host (h.out o ho) early step
   have stay := outsideKeepsBelow C P Q c env J T L m b.before m' os _ h.faithful h.pair h.sites h.holds host h.out
     earlyM stepM
-  have apart := fun p hp => (sitesApart C P Q c env J T L b.start (newSite b) p above site (keeps p hp).1
+  have apart := fun p hp => (sitesApart C P Q c env J T L b.start (newSite b parts s₀) p above site (keeps p hp).1
     (h.out p hp).1).2
   have acts : ∀ a, (∀ o ∈ os, ¬ o.actRegion a) → (a ∈ m'.store.acts ↔ a ∈ q.store.acts) := by
     intro a away
     have same : m'.store.acts.contains a = q.store.acts.contains a := like.live (.binding a "") away
     rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem] at same
     exact same
-  have sites : b.start.LevelSites c env T L (newSite b :: os) := by
+  have sites : b.start.LevelSites c env T L (newSite b parts s₀ :: os) := by
     refine ⟨?_, fun o ho => ?_, ?_⟩
     · refine List.nodup_cons.mpr ⟨fun mem => ?_, h.sites.distinct⟩
       obtain ⟨o, ho, eq⟩ := List.mem_map.mp mem
@@ -201,7 +204,7 @@ theorem Began.related (h : Mover c env J T L m b.before os b.starter)
       · exact (keeps o ho).1
     · intro st mem z member waits
       rcases w.strandOf mem with rfl | old | new
-      · exact ⟨newSite b, List.mem_cons_self, rfl⟩
+      · exact ⟨newSite b parts s₀, List.mem_cons_self, rfl⟩
       · rcases (w.levelMember level).mp member with was | here
         · obtain ⟨o, ho, id⟩ := h.sites.covers st old z was waits
           exact ⟨o, List.mem_cons_of_mem _ ho, id⟩
@@ -219,7 +222,7 @@ theorem Began.related (h : Mover c env J T L m b.before os b.starter)
             cases waits
       · obtain ⟨_, _, _, rfl⟩ := Launch.columnMem new
         cases waits
-  have at_ : m'.LevelAt L b.start (newSite b :: os) := by
+  have at_ : m'.LevelAt L b.start (newSite b parts s₀ :: os) := by
     refine ⟨fun o ho => ?_, fun y off => ?_, fun a off => ?_, fun z hz => ?_, fun s hs other => ?_, ?_⟩
     · rcases List.mem_cons.mp ho with rfl | ho
       · refine ⟨r, low, fun y hy => ?_, fun a ha => ?_, ?_⟩
@@ -303,7 +306,8 @@ theorem Began.related (h : Mover c env J T L m b.before os b.starter)
       ⟨like.taken.1.trans settled.taken.1, like.taken.2.1.trans settled.taken.2.1,
         like.taken.2.2.trans settled.taken.2.2⟩,
       like.recordL.trans (like.recordR.symm.trans settled.record)⟩
-  exact related_of above shared sites at_
+  exact related_of above shared sites at_ fun o ho => (List.mem_cons.mp ho).elim
+    (fun eq => eq ▸ reached s₀) (held o)
 
 /-- A launch the two levels treat differently, by a strand outside every open
 site. -/
@@ -315,8 +319,9 @@ theorem launch_differs (h : Mover c env J T L m n os x) {f : Frame P} {store : S
     (room : n.exhausted (env.below (L + 1)) = false ∧ m.exhausted (env.below L) = false)
     (earlyM : ¬ AfterIncomplete m (m.originOf x.id))
     (turnM : ∀ e, stepInTurn (env.below L) m x.id e = stepInTurn (env.below (L + 1)) n x.id e)
-    (step : stepAt c (env.below (L + 1)) n (.strand x.id) = some n') :
-    ∃ m', stepAt c (env.below L) m (.strand x.id) = some m' ∧ LevelRelated c env T L m' n' := by
+    (step : stepAt c (env.below (L + 1)) n (.strand x.id) = some n') {ps : List Place}
+    (held : ∀ o ∈ os, o.Holds c env ps) :
+    ∃ m', stepAt c (env.below L) m (.strand x.id) = some m' ∧ LevelRelatedAt c env T L ps m' n' := by
   have b := h.between
   have yes : (env.below (L + 1)).overlap f.origin (n.counts f.origin).sites = true := by
     simp [Env.below, taken, level]
@@ -354,7 +359,7 @@ theorem launch_differs (h : Mover c env J T L m n os x) {f : Frame P} {store : S
   obtain ⟨_, _, w⟩ := began (h.faithful.within (env.below_within (L + 1))) occurs
   subst done
   exact ⟨_, stepM, Began.related (b := ⟨n, x, f, es, cells, next, store, _⟩) h w level stepQ earlyM stepM
-    (like.commit _) ((settled_launch _ (SerialLaunchMember.quiet_bindings _ _)).commit _)⟩
+    (like.commit _) ((settled_launch _ (SerialLaunchMember.quiet_bindings _ _)).commit _) held⟩
 
 /-- The launch of a strand that is no member of a site that differs, as
 `SerialLaunch` asks for it. -/
@@ -364,10 +369,8 @@ theorem serialLaunch_outside (faithful : ChoiceFaithful (P := P) c env J T) (pai
     (step : stepAt c (env.below (L + 1)) n (.strand z) = some n') :
     ¬ AfterIncomplete m (m.originOf ((StepSource.strand z).under L n).concerns) ∧
       ∃ m', stepAt c (env.below L) m ((StepSource.strand z).under L n) = some m' ∧ LevelRelated c env T L m' n' := by
-  obtain ⟨_, os, distinct, opens, cover, defined, together⟩ := pair.related
-  have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
-  have holds : m.LevelAt L n os :=
-    (relatedByRegion C P Q c env J T L m n os ⟨faithful, pair.outside⟩ sites).mp ⟨defined, together⟩
+  refine LevelRelated.of_each_over [] fun ps _ => ?_
+  obtain ⟨os, sites, holds, held⟩ := sites_of (J := J) ⟨faithful, pair.outside⟩ pair.related ps
   have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
   obtain ⟨_, _, raw⟩ := stepBy_next step
   have live := (stepStrand_next_shape raw).1
@@ -400,7 +403,7 @@ theorem serialLaunch_outside (faithful : ChoiceFaithful (P := P) c env J T) (pai
   refine ⟨earlyM, ?_⟩
   have top : x.origin = f.origin := by simp only [Strand.origin, frames]
   by_cases differs : f.origin.length = L ∧ env.overlap f.origin (n.counts f.origin).sites = true
-  · exact launch_differs h owed mode frames row differs.1 differs.2 room earlyM turn step
+  · exact launch_differs h owed mode frames row differs.1 differs.2 room earlyM turn step held
   · obtain ⟨m', stepM, shared, sites', holds'⟩ := outsideStepLowers C P Q c env J T L m n n' os (.strand x.id)
       faithful pair sites holds host out early (fun _ => by
         show (n.originOf x.id).length ≠ L ∨ env.overlap (n.originOf x.id) (n.counts (n.originOf x.id)).sites = false
@@ -408,7 +411,8 @@ theorem serialLaunch_outside (faithful : ChoiceFaithful (P := P) c env J T) (pai
         by_cases level : f.origin.length = L
         · exact .inr (Bool.eq_false_iff.mpr fun yes => differs ⟨level, yes⟩)
         · exact .inl level) step
-    exact ⟨m', stepM, related_of ⟨faithful, serial_tail (src := .strand x.id) pair.outside early step⟩ shared sites' holds'⟩
+    exact ⟨m', stepM, related_of ⟨faithful, serial_tail (src := .strand x.id) pair.outside early step⟩ shared sites' holds'
+      held⟩
 
 end
 
@@ -423,9 +427,12 @@ theorem serialLaunch : SerialLaunch := by
     cases member : n.levelMember L z with
     | false => exact LaunchSite.serialLaunch_outside faithful pair member early kind step
     | true =>
-      obtain ⟨_, _, raw⟩ := stepBy_next (show stepBy c (env.below (L + 1)) n z = some n' from step)
-      obtain ⟨_, _, _, _, _, run, rfl, _, _⟩ := SerialMemberEffect.runs_member faithful pair member early raw
-      exact SerialLaunchMember.member_launch faithful run early kind step
+      obtain ⟨n₁, e, raw⟩ := stepBy_next (show stepBy c (env.below (L + 1)) n z = some n' from step)
+      obtain rfl := ReplaySteps.commitOf step raw
+      refine LevelRelated.of_each_over n₁.touches fun ps sub => ?_
+      obtain ⟨_, _, _, _, _, run, rfl, _, _, held⟩ :=
+        SerialMemberEffect.runs_member faithful pair member early raw ps
+      exact SerialLaunchMember.member_launch faithful run early kind step raw held sub
   | host z => cases kind
   | terminate => cases kind
 

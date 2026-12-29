@@ -36,7 +36,7 @@ theorem writeHolding_mem {st : Strand P} (hw : st.within = []) {o : ObjId}
     unfold StrandReach.writeHolding at h
     split at h
     · cases h
-    · exact h
+    · exact List.mem_of_mem_take h
 
 /-! ## A row writes only roots a strand does not read -/
 

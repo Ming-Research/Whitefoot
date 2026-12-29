@@ -121,7 +121,7 @@ private theorem known_noProper (f : Facts c.tc c.proves val entry now act)
       exact noProper (swap (f.disjoint hx hw.cut sep'))
     · have apart : c.proves (.apart p (w.extend [.part t .filled])) = true := by
         cases h : c.proves (.apart p (w.extend [.part t .filled])) <;> simp [structural, h] at sep ⊢
-      exact noProper (swap (comp.1 _ _ y (.one q) apart (hx.comparedAt roots) (appended_cut hw roots)))
+      exact noProper (comp.1 _ _ y (.one q) apart (hx.comparedAt roots) (appended_cut hw roots)).swap.beside
 
 private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
     {a b : RPlace Ty} {id : Nat × String} {ss ts : List (StepR Ty)} {crossed crossed' : Bool}

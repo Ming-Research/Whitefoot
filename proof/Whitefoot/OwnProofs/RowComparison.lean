@@ -28,22 +28,8 @@ theorem flip {a b : Place} (h : a.overlaps b = false) : b.overlaps a = false := 
 theorem swap (h : x.beside y) : y.beside x :=
   ⟨fun b hb a ha => flip (h.1 a ha b hb), h.2.2, h.2.1⟩
 
-/-- What two selections reach lies apart, and neither reaches above the base
-of the other. Everything under the two is then apart. -/
-def ApartAt (x y : Sel) : Prop :=
-  (∀ w ∈ x.reach, ∀ z ∈ y.reach, w.overlaps z = false) ∧
-    (∀ w ∈ x.reach, ∀ b ∈ y.base?, w.covers b = false) ∧
-    ∀ w ∈ y.reach, ∀ b ∈ x.base?, w.covers b = false
-
-theorem ApartAt.swap (h : ApartAt x y) : ApartAt y x :=
-  ⟨fun b hb a ha => flip (h.1 a ha b hb), h.2.2, h.2.1⟩
-
-theorem ApartAt.beside (h : ApartAt x y) : x.beside y :=
-  ⟨fun w hw z hz => h.1 w (Sel.places_reach hw) z (Sel.places_reach hz),
-    fun w hw => h.2.1 w (Sel.places_reach hw), fun w hw => h.2.2 w (Sel.places_reach hw)⟩
-
 theorem apart_of_walk
-    (h : ApartBaseO (some x) (some y) ∧ ApartBaseO (some y) (some x)) : ApartAt x y := by
+    (h : ApartBaseO (some x) (some y) ∧ ApartBaseO (some y) (some x)) : x.Apart y := by
   have base {u v : Sel} (h : ApartBaseO (some u) (some v)) :
       ∀ w ∈ u.reach, ∀ b ∈ v.base?, w.covers b = false := by
     intro w hw b hb
@@ -62,7 +48,7 @@ theorem beside_of_walk
 theorem apart_of_roots
     (h : ∀ a, a ∈ x.places ∨ x.base?.map RunBase.toPlace = some a →
       ∀ b, b ∈ y.places ∨ y.base?.map RunBase.toPlace = some b → a.root ≠ b.root) :
-    ApartAt x y := by
+    x.Apart y := by
   have from_ {u : Sel} {w : Place} (hw : w ∈ u.reach) :
       ∃ a : Place, (a ∈ u.places ∨ u.base?.map RunBase.toPlace = some a) ∧ a.root = w.root := by
     cases u with
@@ -109,9 +95,9 @@ theorem reach_under (h : Encloses (some u) x.places x.base?) :
       · cases he
         exact ⟨_, ov_reach_elems.mpr (.inr ⟨map, rfl⟩), ov_covers_refl _⟩
 
-theorem apart_under (h : ApartAt u v) (hx : Encloses (some u) x.places x.base?)
-    (hy : Encloses (some v) y.places y.base?) : ApartAt x y := by
-  have misses {u v x y : Sel} (h : ApartAt u v) (hx : Encloses (some u) x.places x.base?)
+theorem apart_under (h : u.Apart v) (hx : Encloses (some u) x.places x.base?)
+    (hy : Encloses (some v) y.places y.base?) : x.Apart y := by
+  have misses {u v x y : Sel} (h : u.Apart v) (hx : Encloses (some u) x.places x.base?)
       (hy : Encloses (some v) y.places y.base?) :
       ∀ w ∈ x.reach, ∀ b ∈ y.base?, w.covers b = false := by
     intro w hw b hb
@@ -129,14 +115,14 @@ theorem apart_under (h : ApartAt u v) (hx : Encloses (some u) x.places x.base?)
   obtain ⟨b, hb, hbz⟩ := reach_under hy z hz
   exact ov_apart_of_covers (h.1 a ha b hb) haw hbz
 
-theorem beside_under (h : ApartAt u v) (hx : Encloses (some u) x.places x.base?)
+theorem beside_under (h : u.Apart v) (hx : Encloses (some u) x.places x.base?)
     (hy : Encloses (some v) y.places y.base?) : x.beside y :=
   (apart_under h hx hy).beside
 
 omit [DecidableEq Ty] in
 theorem query_apart (h : (Query.apart p q).holds tc val entry act = true)
     (hp : concretize tc val entry act p = some u) (hq : concretize tc val entry act q = some v) :
-    ApartAt u v := by
+    u.Apart v := by
   have neg (b : Bool) : (!b) = true ↔ b = false := by cases b <;> decide
   simp only [Query.holds, hp, hq, Option.map_some, Option.getD_some, Option.bind_some,
     Bool.and_eq_true, List.all_eq_true, neg] at h
@@ -150,7 +136,7 @@ theorem query_apart (h : (Query.apart p q).holds tc val entry act = true)
 
 omit [DecidableEq Ty] in
 theorem query_of_apart (hu : concretize tc val entry act p = some u)
-    (hv : concretize tc val entry act q = some v) (apart : ApartAt u v) :
+    (hv : concretize tc val entry act q = some v) (apart : u.Apart v) :
     (Query.apart p q).holds tc val entry act = true := by
   have neg (b : Bool) : (!b) = true ↔ b = false := by cases b <;> decide
   simp only [Query.holds, hu, hv, Option.map_some, Option.getD_some, Option.bind_some,
@@ -198,21 +184,26 @@ theorem root_encloses (cut : AtComparedCut tc val entry now act p x) :
   rw [root]
   exact ⟨u, hu, outer⟩
 
-/-- Two paths whose roots select different storage select nothing in common
+/-- Two paths whose roots select different storage reach nothing in common
 below them. -/
-theorem rootsBeside_beside (h : RootsBeside entry now act p.root q.root)
+theorem rootsBeside_apart (h : RootsBeside entry now act p.root q.root)
     (hx : AtComparedCut tc val entry now act p x) (hy : AtComparedCut tc val entry now act q y) :
-    x.beside y := by
+    x.Apart y := by
   obtain ⟨u, hu, ux⟩ := root_encloses hx
   obtain ⟨v, hv, vy⟩ := root_encloses hy
-  exact beside_under (apart_of_roots (h u v hu hv)) ux vy
+  exact apart_under (apart_of_roots (h u v hu hv)) ux vy
+
+theorem rootsBeside_beside (h : RootsBeside entry now act p.root q.root)
+    (hx : AtComparedCut tc val entry now act p x) (hy : AtComparedCut tc val entry now act q y) :
+    x.beside y :=
+  (rootsBeside_apart h hx hy).beside
 
 theorem compared (h : RowComparisons c val entry now act) (ha : c.proves (.apart p q) = true)
     (hx : AtComparedCut c.tc val entry now act p x) (hy : AtComparedCut c.tc val entry now act q y) :
-    x.beside y := by
+    x.Apart y := by
   rcases (h p q x y ha hx hy).2 with ⟨_, _, _, _, _, _, hu, hv, _, hab⟩ | ⟨_, apart⟩
-  case inr => exact rootsBeside_beside apart hx hy
-  exact beside_under (query_apart hab hu.2.1 hv.2.1) (covering_encloses hu) (covering_encloses hv)
+  case inr => exact rootsBeside_apart apart hx hy
+  exact apart_under (query_apart hab hu.2.1 hv.2.1) (covering_encloses hu) (covering_encloses hv)
 
 /-- A cut of a known path, before any unknown tail. -/
 def Cut (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : ActId)
@@ -375,16 +366,23 @@ structure Facts (tc : TypeCells Ty) (pr : Query Ty → Bool) (val : Valuation)
     (entry now : Store) (act : ActId) : Prop where
   cells : LawfulCells tc
   held : heldWellFormed now act = true
-  answers : ∀ q, pr q = true → q.holds tc val entry act = true
+  answers : ∀ q, pr q = true → q.answerHolds tc val entry act = true
   apart : ∀ p q x y, pr (.apart p q) = true →
-    Cut tc val now act p x → Cut tc val now act q y → x.beside y
+    Cut tc val now act p x → Cut tc val now act q y → x.Apart y
 
 omit [DecidableEq Ty] in
 theorem Facts.ranges (f : Facts tc pr val entry now act) : rangesWellFormed now = true :=
   (Bool.and_eq_true_iff.mp f.held).2
 
+omit [DecidableEq Ty] in
+theorem Cut.bounded (h : Cut tc val now act p x) : Loc.boundedAt tc val now act (.path p) = true := by
+  obtain ⟨l, _, hl, hr, hp⟩ := h
+  obtain ⟨bound, shape⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hl).2
+  exact Bool.and_eq_true_iff.mpr ⟨bounded_prefix hr hp (pr := fun q => q.holds tc val now act) bound,
+    shaped_prefix hr hp shape⟩
+
 theorem Facts.sameStore (cells : LawfulCells tc) (held : heldWellFormed now act = true)
-    (answers : ∀ q, pr q = true → q.holds tc val now act = true) : Facts tc pr val now now act := by
+    (answers : ∀ q, pr q = true → q.answerHolds tc val now act = true) : Facts tc pr val now now act := by
   refine ⟨cells, held, answers, ?_⟩
   intro p q x y ha hx hy
   have ex := hx.facts.2.1
@@ -393,7 +391,7 @@ theorem Facts.sameStore (cells : LawfulCells tc) (held : heldWellFormed now act 
   obtain ⟨v, hv⟩ := present ey
   rw [hu] at ex
   rw [hv] at ey
-  exact beside_under (query_apart (answers _ ha) hu hv) ex ey
+  exact apart_under (query_apart (Query.apart_of_bounded (answers _ ha) hx.bounded hy.bounded) hu hv) ex ey
 
 /-! ## Different roots and equal roots -/
 
@@ -434,9 +432,9 @@ theorem Cut.roots (h : Cut tc val now act p x) (he : passedRefsOutside now act =
   · exact place b hu
   · exact root_base he _ e
 
-theorem Facts.disjoint (f : Facts tc pr val entry now act)
+theorem Facts.separate (f : Facts tc pr val entry now act)
     (hx : Cut tc val now act p x) (hy : Cut tc val now act q y)
-    (hj : judge tc pr p q = .disjoint) : x.beside y := by
+    (hj : judge tc pr p q = .disjoint) : x.Apart y := by
   unfold judge at hj
   split at hj
   · rename_i hr
@@ -452,21 +450,29 @@ theorem Facts.disjoint (f : Facts tc pr val entry now act)
     have start := ov_root_sibs (act := act) f.ranges p.root
     have h := ov_besideFrom f.cells f.answers f.ranges hj start.1 (fun _ => start.2) ox oy
     rw [ha, hb] at h
-    exact beside_under (apart_of_walk h) ex ey
+    exact apart_under (apart_of_walk h) ex ey
   split at hj
   · rename_i hr
     have he := (Bool.and_eq_true_iff.mp f.held).1
     have ha := (ov_rootsApartFor hr).1
     obtain ⟨px, bx⟩ := hx.roots he
     obtain ⟨py, by'⟩ := hy.roots he
-    exact ⟨fun w hw z hz => ov_overlaps_of_root (ov_rootOK_apart ha (px w hw) (py z hz)),
-      fun w hw b hb => (ov_no_prefix_of_apart
-        (ov_overlaps_of_root (ov_rootOK_apart ha (px w hw) (by' b hb)))).2,
-      fun z hz b hb => (ov_no_prefix_of_apart (flip
-        (ov_overlaps_of_root (ov_rootOK_apart ha (bx b hb) (py z hz))))).2⟩
+    have root {r : SRoot} {z : Sel} (hp : ∀ w ∈ z.places, RootOK act r w.root)
+        (hb : ∀ b ∈ z.base?, RootOK act r b.root) (a : Place)
+        (h : a ∈ z.places ∨ z.base?.map RunBase.toPlace = some a) : RootOK act r a.root := by
+      rcases h with h | h
+      · exact hp a h
+      · obtain ⟨b, eb, rfl⟩ := Option.map_eq_some_iff.mp h
+        exact hb b eb
+    exact apart_of_roots fun a h b h' => ov_rootOK_apart ha (root px bx a h) (root py by' b h')
   split at hj
   · exact f.apart _ _ _ _ ‹_› hx hy
   · contradiction
+
+theorem Facts.disjoint (f : Facts tc pr val entry now act)
+    (hx : Cut tc val now act p x) (hy : Cut tc val now act q y)
+    (hj : judge tc pr p q = .disjoint) : x.beside y :=
+  (f.separate hx hy hj).beside
 
 /-- The anchor and the mapped walk belong to the same candidate.
 Only the anchor must be resolved for the three comparison judgments. -/
@@ -1343,56 +1349,39 @@ theorem rowPath_now (e : RowPath) (roots : ∀ name, rootSel now act (.refParam 
     (e.steps.map RowStep.toStepR).foldl (ovStep tc val entry) (rootSel entry act (.refParam e.param))
   rw [fold_rowSteps, fold_rowSteps, roots]
 
-/-- Where the caller compared `w` with a place at or below `t`, what `w`
-selects is above nothing `t` selects: a place above `t` is above that place,
-which the comparison excludes [EFF-5]. -/
-theorem reached_paths {w t : RPlace Ty} (facts : Facts c.tc c.proves val entry now act)
-    (ground : ∀ a b, c.proves (.apart a b) = true → apartGround c.tc c.proves c.body val entry act a b = true)
+omit [DecidableEq Ty] in
+/-- An entry that covers a path starts where the path does and goes no
+further. -/
+theorem covered_steps {e : RowEntry} (path : e.path.place = p.take (e.path.place (Ty := Ty)).steps.length) :
+    (e.path.place (Ty := Ty)).root = p.root ∧ (e.path.place (Ty := Ty)).steps <+: p.steps := by
+  have root := congrArg RPlace.root path
+  have steps := congrArg RPlace.steps path
+  refine ⟨root, ?_⟩
+  rw [steps]
+  exact List.take_prefix _ _
+
+/-- Where entry `f` covers a path `g` at or below `t`, and `x` lies under a
+selection the entry's place was compared with, `x` is above nothing `t`
+selects: a place above `t` is above the entry's place, which the comparison
+excludes [EFF-5]. -/
+theorem covered_noProper {t g : RPlace Ty} {f : RowEntry} {name : String} {b : Bool}
+    (facts : Facts c.tc c.proves val entry now act)
     (roots : ∀ name, rootSel now act (.refParam name) = rootSel entry act (.refParam name))
-    (h : reachedApart c (.path w) (.path t) = true) (hx : Selected c.tc val now act G (.path w) x)
-    (hy : Selected c.tc val now act G (.path t) y) : NoProper x y := by
-  simp only [reachedApart, Bool.and_eq_true, List.any_eq_true, List.isPrefixOf_iff_prefix] at h
-  obtain ⟨param, g, _, ⟨rootT, pre⟩, answer⟩ := h
-  have rootT : t.root = .refParam g.path.param := beq_iff_eq.mp rootT
-  obtain ⟨a, hw⟩ : ∃ a, w.root = .refParam a := by
-    cases hw : w.root with
-    | refParam a => exact ⟨a, rfl⟩
-    | _ => simp [hw] at param
-  have rootG : (g.path.place (Ty := Ty)).root = .refParam g.path.param := rfl
-  have checked := ground _ _ answer
-  simp only [apartGround, hw, rootG, Bool.and_eq_true] at checked
-  obtain ⟨_, rows⟩ := checked.2
-  obtain ⟨e, _, eOk⟩ := List.any_eq_true.mp rows
-  obtain ⟨coverW, others⟩ := Bool.and_eq_true_iff.mp eOk
-  obtain ⟨f, _, fOk⟩ := List.any_eq_true.mp others
-  obtain ⟨fCovers, apart⟩ := Bool.and_eq_true_iff.mp fOk
-  obtain ⟨coverG, _⟩ := Bool.and_eq_true_iff.mp fCovers
-  obtain ⟨u, v, hu, hv, apart, clear, _⟩ := compared_places apart
-  have beside := query_apart apart hu hv
-  have entryU := hu
-  have hu := (rowPath_now (tc := c.tc) (val := val) e.path roots).trans hu
+    (hy : Selected c.tc val now act G (.path t) y) (rootT : t.root = g.root) (pre : t.steps <+: g.steps)
+    (coverG : entryCovers c.tc c.proves name b g f = true) {r : RPlace Ty}
+    (entryU : concretize c.tc val entry act r = some u) (hv : concretize c.tc val entry act f.path.place = some v)
+    (beside : u.Apart v) (clear : clearOfLength c.tc val entry act r f.path.place = true)
+    (underU : Encloses (some u) x.places x.base?) : NoProper x y := by
   have hv := (rowPath_now (tc := c.tc) (val := val) f.path roots).trans hv
-  have above {name : String} {b : Bool} {p : RPlace Ty} {e : RowEntry}
-      (cover : entryCovers c.tc c.proves name b p e = true) :
-      (e.path.place (Ty := Ty)).root = p.root ∧ (e.path.place (Ty := Ty)).steps <+: p.steps := by
-    obtain ⟨path, _⟩ := covered_prefix cover
-    have root := congrArg RPlace.root path
-    have steps := congrArg RPlace.steps path
-    refine ⟨root, ?_⟩
-    rw [steps]
-    exact List.take_prefix _ _
-  have cutX : Cut c.tc val now act e.path.place x :=
-    ⟨.path w, hx.resolved, hx.holds, (above coverW).1, (above coverW).2⟩
-  have underU := cutX.facts.2.1
-  rw [hu] at underU
-  have rootF : (f.path.place (Ty := Ty)).root = t.root := ((above coverG).1.trans rootG).trans rootT.symm
+  have aboveG := covered_steps (covered_prefix coverG).1
+  have rootF : (f.path.place (Ty := Ty)).root = t.root := aboveG.1.trans rootT.symm
   by_cases short : (f.path.place (Ty := Ty)).steps.length ≤ t.steps.length
   · have cutY : Cut c.tc val now act f.path.place y :=
-      ⟨.path t, hy.resolved, hy.holds, rootF, List.prefix_of_prefix_length_le (above coverG).2 pre short⟩
+      ⟨.path t, hy.resolved, hy.holds, rootF, List.prefix_of_prefix_length_le aboveG.2 pre short⟩
     have underV := cutY.facts.2.1
     rw [hv] at underV
     exact noProper (beside_under beside underU underV)
-  obtain ⟨rest, split⟩ := List.prefix_of_prefix_length_le pre (above coverG).2 (by omega)
+  obtain ⟨rest, split⟩ := List.prefix_of_prefix_length_le pre aboveG.2 (by omega)
   obtain ⟨walk, hwalk, capture⟩ := hy.exactPath
   have same : f.path.place = (⟨t.root, t.steps ++ rest⟩ : RPlace Ty) :=
     congr (congrArg RPlace.mk rootF) split.symm
@@ -1488,6 +1477,40 @@ theorem reached_paths {w t : RPlace Ty} (facts : Facts c.tc c.proves val entry n
   have captured := Sel.matchesCapture_prefix capture
   exact ⟨fun w hw z hz => proper.1 w hw z (captured.places_subset hz),
     fun w hw b hb => proper.2 w hw b (captured.base_eq ▸ hb)⟩
+
+/-- Where the caller compared `w` with a place at or below `t`, what `w`
+selects is above nothing `t` selects: a place above `t` is above that place,
+which the comparison excludes [EFF-5]. -/
+theorem reached_paths {w t : RPlace Ty} (facts : Facts c.tc c.proves val entry now act)
+    (ground : ∀ a b, c.proves (.apart a b) = true → apartGround c.tc c.proves c.body val entry act a b = true)
+    (roots : ∀ name, rootSel now act (.refParam name) = rootSel entry act (.refParam name))
+    (h : reachedApart c (.path w) (.path t) = true) (hx : Selected c.tc val now act G (.path w) x)
+    (hy : Selected c.tc val now act G (.path t) y) : NoProper x y := by
+  simp only [reachedApart, Bool.and_eq_true, List.any_eq_true, List.isPrefixOf_iff_prefix] at h
+  obtain ⟨param, g, _, ⟨rootT, pre⟩, answer⟩ := h
+  have rootT : t.root = .refParam g.path.param := beq_iff_eq.mp rootT
+  obtain ⟨a, hw⟩ : ∃ a, w.root = .refParam a := by
+    cases hw : w.root with
+    | refParam a => exact ⟨a, rfl⟩
+    | _ => simp [hw] at param
+  have rootG : (g.path.place (Ty := Ty)).root = .refParam g.path.param := rfl
+  have checked := ground _ _ answer
+  simp only [apartGround, hw, rootG, Bool.and_eq_true] at checked
+  obtain ⟨_, rows⟩ := checked.2
+  obtain ⟨e, _, eOk⟩ := List.any_eq_true.mp rows
+  obtain ⟨coverW, others⟩ := Bool.and_eq_true_iff.mp eOk
+  obtain ⟨f, _, fOk⟩ := List.any_eq_true.mp others
+  obtain ⟨fCovers, apart⟩ := Bool.and_eq_true_iff.mp fOk
+  obtain ⟨coverG, _⟩ := Bool.and_eq_true_iff.mp fCovers
+  obtain ⟨u, v, hu, hv, apart, clear, _⟩ := compared_places apart
+  have beside := query_apart apart hu hv
+  have entryU := hu
+  have hu := (rowPath_now (tc := c.tc) (val := val) e.path roots).trans hu
+  have aboveW := covered_steps (covered_prefix coverW).1
+  have cutX : Cut c.tc val now act e.path.place x := ⟨.path w, hx.resolved, hx.holds, aboveW.1, aboveW.2⟩
+  have underU := cutX.facts.2.1
+  rw [hu] at underU
+  exact covered_noProper facts roots hy (rootT.trans rootG.symm) pre coverG entryU hv beside clear underU
 
 theorem reached_noProper (facts : Facts c.tc c.proves val entry now act)
     (ground : ∀ a b, c.proves (.apart a b) = true → apartGround c.tc c.proves c.body val entry act a b = true)

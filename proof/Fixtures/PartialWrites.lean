@@ -140,6 +140,7 @@ def sp (src : Source) : SourceStateParams setting where
     | some s => if s.stmt.prod == "invariant_stmt" then
         (RelRead.localInvariant s.stmt).map fun i => { i with rel := i.rel.measures rel (tyOf f.name) } else none
     | none => none
+  separation f q := (stmtAt f.body q).bind fun s => RelRead.separation s.stmt
   rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-! ### Whether each call is usable, and what the headers list -/
@@ -157,9 +158,10 @@ def unusable (c : SrcCode setting) : List (SPos × String) :=
 def unrecorded (c : SrcCode setting) : SrcCode setting :=
   { c with arrivals := c.arrivals.map fun (key, es) => (key, es.map fun e => { e with writes := [] }) }
 
+/-- What each header lists but its loop's counter. -/
 def headers (c : SrcCode setting) : List (List ChangedPlace) :=
   c.table.filterMap fun x => match x.2 with
-    | .header _ _ h => some (h.writes.map (·.2))
+    | .header _ _ h => some ((h.writes.filter fun w => h.counted.map (·.root) != some w.1).map (·.2))
     | _ => none
 
 /-- What differs from: every call usable, `calls` unusable with no write

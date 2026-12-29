@@ -89,7 +89,7 @@ pub(super) fn binding_types(function: &CheckedFunction) -> Vec<Option<CheckedTyp
                 }
                 CheckedStatement::Atomic { targets, body, .. } => {
                     for target in targets {
-                        record(target.binding, target.referent);
+                        record(target.binding, target.state);
                     }
                     pending.push(body);
                 }

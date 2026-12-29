@@ -77,6 +77,13 @@ impl State<'_> {
                 }
                 self.sum(&copied, &constant)
             }
+            Node::Product(factors) => {
+                let mut copied = Vec::with_capacity(factors.len());
+                for factor in factors {
+                    copied.push(self.in_iteration(copy, factor)?);
+                }
+                self.product_of(copied)
+            }
             _ => {
                 let named = self.values.named(value);
                 let copied = self.values.intern(Node::InIteration { copy, value });
@@ -175,10 +182,12 @@ impl State<'_> {
 }
 
 /// The integer `value` is where it is an integer constant: an integer
-/// literal's value at its type, or a storage row's constant.
+/// literal's value at its type, a type parameter's 0 or 1, or a storage row's
+/// constant.
 pub(super) fn integer_constant(values: &Values, value: ValueId) -> Option<Num> {
     match values.node(value) {
         Node::Constant(constant) => Some(Num::from(*constant)),
+        Node::Identity { one, .. } => Some(Num::from(i128::from(*one))),
         Node::Sum { terms, constant } if terms.is_empty() => Some(constant.clone()),
         // The row's type is the checked type the value is read at.
         Node::Operation { row, operands } if operands.is_empty() => match (values.row_at(*row), values.ty(value)) {

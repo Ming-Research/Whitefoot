@@ -110,14 +110,14 @@ theorem held_shared (rows : RowsStayLocalIn c env m) :
     · have mem := List.mem_of_find?_eq_some look
       rcases all t ht with was | rfl | born
       · exact kinds_step path step (h t was o held)
-      · rcases fol.holds o held with was | ⟨_, f, fs, s, evs, hd, next, mode, pend, frames, row⟩
+      · rcases fol.holds o held with was | ⟨_, f, fs, s, evs, target, hd, next, mode, pend, frames, row, named⟩
         · exact kinds_step path step (h x mem o was)
         · refine kinds_step path step ?_
           cases src with
           | strand s₀ =>
             have id : x.id = s₀ := Lineage.foundId look
             have turn : StepTaken c env m u x.id := ⟨path, v, by rw [id]; exact step, after⟩
-            have live := ((rows.1 u x f fs s evs _ turn mem mode pend frames row).2.2.2.1).2
+            have live := ((rows.1 u x f fs s evs _ turn mem mode pend frames row).2.2.2.1 o named).2
             unfold Machine.liveRoot at live
             cases found : u.obj? o with
             | none =>
@@ -485,9 +485,9 @@ theorem outer_no_rise (conf : AllConfined w start y hz u) (other : ¬ Same w y x
   have sources := h.beside.rows.1 u x f fs s evs ctl ⟨h.before.1, v, taken, h.to⟩ h.mem mode pending frames row
   have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
     have picked := sources.2.2.2.1
-    rcases adds with ⟨d, next, rfl⟩ | ⟨hd, next, rfl⟩
+    rcases adds with ⟨d, next, rfl⟩ | ⟨t, hd, next, rfl, named⟩
     · exact picked
-    · exact picked.1
+    · exact (picked o named).1
   cases selects with
   | @selected p held _ _ local_ get has at_ =>
     cases held with

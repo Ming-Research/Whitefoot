@@ -34,7 +34,7 @@ fn later_arm_fails(source: &str, (held, failing): (&str, &str), text: &str) {
     assert_eq!(rejection(&rejected).as_deref(), Some(text), "{rejected}");
 }
 
-/// [OP-12, OWN-1] the update hands the old value to the call, so a later
+/// [OP-12, OWN-17] the update hands the old value to the call, so a later
 /// argument that reads the element reads a value that has moved. That holds
 /// whatever run of the array the element is named through, one whose equal
 /// literal endpoints make it empty included: no call meets the contract here,
@@ -48,7 +48,7 @@ fn an_element_an_update_took_is_not_measured_again_through_its_range() {
         let text = rejection(&source);
         assert!(
             text.as_deref()
-                .is_some_and(|text| text.contains("error[OWN-1]: UseAfterMove")),
+                .is_some_and(|text| text.contains("error[OWN-17]: UseAfterMove")),
             "{source}\n{text:?}"
         );
         let beside = source.replace("by: run^[0_u64].len", "by: 1_u64");
@@ -56,7 +56,7 @@ fn an_element_an_update_took_is_not_measured_again_through_its_range() {
     }
 }
 
-/// [OP-12, OWN-1] the update of a joined reference may have taken the value
+/// [OP-12, OWN-17] the update of a joined reference may have taken the value
 /// of the second arm.
 #[test]
 fn a_value_an_update_may_have_taken_through_a_later_arm_is_not_read_again() {
@@ -65,7 +65,7 @@ fn a_value_an_update_may_have_taken_through_a_later_arm_is_not_read_again() {
             "struct Held {{\n  value: Box<u64>;\n}}\n\nstruct Row {{\n  left: Held;\n  right: Held;\n  other: Held;\n}}\n\n{BUMPED}fn update(row: &Row, n: u64) -> result: unit writes(row) {{\n  let chosen = &row^.left;\n  if n > 0_u64 {{\n    set chosen = &row^.right;\n  }}\n  set chosen^.value = bumped(current: move chosen^.value, by: row^.other.value.inner);\n  return unit;\n}}\n"
         ),
         ("row^.other.value", "row^.right.value"),
-        r#"later.wf:21:63: error[OWN-1]: UseAfterMove
+        r#"later.wf:21:63: error[OWN-17]: UseAfterMove
   source:   set chosen^.value = bumped(current: move chosen^.value, by: row^.right.value.inner);
   marker:                                                               ^^^^^^^^^^^^^^^^^^^^^^
   mechanical_fix: introduce a new `let` binding before reuse"#,
@@ -77,7 +77,7 @@ fn a_value_an_update_may_have_taken_through_a_later_arm_is_not_read_again() {
 /// first in the joined reference, as where each place was judged in turn.
 #[test]
 fn a_move_refused_in_both_arms_is_reported_for_the_first() {
-    let spent = r#"later.wf:21:71: error[OWN-1]: UseAfterMove
+    let spent = r#"later.wf:21:71: error[OWN-17]: UseAfterMove
   source:     set row^.left.value = merged(current: move row^.left.value, more: move other^.value);
   marker:                                                                       ^^^^^^^^^^^^^^^^^
   mechanical_fix: introduce a new `let` binding before reuse"#;
@@ -125,7 +125,7 @@ fn a_payload_is_not_selected_after_a_write_to_a_later_arm() {
     );
 }
 
-/// [REF-1, ENT-3.S15] an arm's variant fact serves a payload selected again
+/// [REF-1, STATE-2] an arm's variant fact serves a payload selected again
 /// through the same subscript of a joined reference, until a write of the
 /// subscript's binding or of the element in the second arm.
 #[test]
@@ -163,7 +163,7 @@ fn a_reference_ends_with_the_scope_of_a_later_arms_local() {
     );
 }
 
-/// [REF-2, OWN-1] the value of the second arm moves out from under it.
+/// [REF-2, OWN-17] the value of the second arm moves out from under it.
 #[test]
 fn a_reference_ends_with_the_move_of_a_later_arms_owner() {
     later_arm_fails(
@@ -257,10 +257,10 @@ fn a_leaf_store_beside_an_entry_arm_keeps_an_unknown_depth_cursor() {
     }
 }
 
-/// [REF-2] the arm in the entry is judged on its own beside the leaves of the
-/// others, in each order of the three.
+/// [REF-2] a store of one leaf removes no selected path, so it keeps a cursor
+/// into the entry one of its arms names, in each order of the three.
 #[test]
-fn an_entry_arm_beside_leaf_arms_is_judged_on_its_own() {
+fn a_leaf_store_with_an_arm_in_an_entry_keeps_a_cursor_into_the_entry() {
     let (leaf, index, entry) = ("&root^.value", "&slot", "&kept^[1_u64].value");
     for arms in [
         [leaf, index, entry],
@@ -275,17 +275,6 @@ fn an_entry_arm_beside_leaf_arms_is_judged_on_its_own() {
             descent("        "),
             leaf_store(&arms)
         );
-        assert_eq!(
-            rejection(&source).as_deref(),
-            Some(
-                r#"later.wf:32:27: error[REF-2]: InvalidReferenceUse
-  source:         set root^.value = cursor^.value;
-  marker:                           ^^^^^^^^^^^^^
-  binder: cursor
-  event: a proper prefix of the reference's path was written
-  mechanical_fix: form the reference again after that event"#
-            ),
-            "{source}"
-        );
+        assert_eq!(rejection(&source), None, "{source}");
     }
 }
