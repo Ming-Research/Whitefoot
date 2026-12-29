@@ -33,6 +33,79 @@ structure ActualPlaces where
   offsets : List CodePath := []
   selectors : List CodePath := []
 
+/-- What the chapter 6 bindings and the flow of references give at a point.
+A reference binding gives its possible targets after dereferencing, including
+their key-set dependencies. A whole constant read has no path. -/
+structure PlaceScope where
+  inv : Inventory
+  binding : String → Option (Ty × BindMode × ActualPlaces)
+  value : AtomW → Option String
+
+/-- A parameter names either its own storage or the place its caller passed.
+No selection the caller made is spelled in this function [REF-1]. -/
+def Callable.parameter (c : Callable) (x : String) : Option (Ty × BindMode × ActualPlaces) := do
+  let (t, m) ← (c.params.lookup x).bind ReadBodies.held
+  let root := if m == .own then SRoot.binding x else .refParam x
+  return (t, m, { paths := [⟨root, []⟩] })
+
+/-- The written steps below a binding, with the values of their positions.
+A page selector and its subscript name one step. Its count reads the length
+word [OP-15]. -/
+def PlaceScope.steps (sc : PlaceScope) : Ty → List Modules.PStep → Option (List RStep)
+  | _, [] => some []
+  | t, step :: rest => do
+    let next (s : RStep) := do
+      let u ← l3Step sc.inv t s
+      return s :: (← sc.steps u rest)
+    match step with
+    | .referent => none
+    | .payload v x => next (.payload v x)
+    | .index i => next (.index (← sc.value i))
+    | .range lo hi => next (.range (← sc.value lo) (← sc.value hi))
+    | .field x =>
+      if x == "pages" && hasPages sc.inv t then
+        match rest with
+        | [.field "len"] => return [.measure "len"]
+        | .index a :: tail =>
+          let s := RStep.page (← sc.value a)
+          let u ← l3Step sc.inv t s
+          return s :: (← sc.steps u tail)
+        | _ => none
+      else if (l3Step sc.inv t (.measure x)).isSome then next (.measure x)
+      else next (.field x)
+
+mutual
+/-- Resolve a place of a record. Reading a reference argument by its name
+and reborrowing its referent give the same paths. -/
+def PlaceScope.read (sc : PlaceScope) : PlaceW → Option ActualPlaces
+  | ⟨x, ss, _⟩ => do
+    let (t, mode, base) ← sc.binding x
+    let below ← match mode, ss with
+      | .ref, .referent :: rest => sc.steps t rest
+      | .ref, [] => some []
+      | .ref, _ => none
+      | .own, _ => sc.steps t ss
+    let offsets ← sc.offsets ss
+    return { base with
+      paths := base.paths.map fun p => { p with steps := p.steps ++ below }
+      offsets := base.offsets ++ offsets }
+
+def PlaceScope.offsets (sc : PlaceScope) : List Modules.PStep → Option (List CodePath)
+  | [] => some []
+  | s :: ss => do return (← sc.offsetStep s) ++ (← sc.offsets ss)
+
+def PlaceScope.offsetStep (sc : PlaceScope) : Modules.PStep → Option (List CodePath)
+  | .index a => sc.offsetReads a
+  | .range lo hi => do return (← sc.offsetReads lo) ++ (← sc.offsetReads hi)
+  | _ => some []
+
+def PlaceScope.offsetReads (sc : PlaceScope) : AtomW → Option (List CodePath)
+  | .lit .. => some []
+  | .read p | .move p | .borrow p => do
+    let q ← sc.read p
+    return q.offsets ++ q.paths
+end
+
 /-- One argument at the point where its value has been captured. A copied
 place can have several targets. All are reads, whereas a move consumes the
 one place it names. A constant folded to a literal has no storage path. -/

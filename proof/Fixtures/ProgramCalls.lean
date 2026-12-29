@@ -36,16 +36,14 @@ def fieldComparison (field : String) : Option (Option Eff5Fail) := do
   let o := outerOf b
   let target ← callTarget b o main.inst c
   let callee ← (b.callable? target).bind b.boundary?
-  let t ← (main.params.lookup "p").bind referentOf
-  let root : SRoot := .refParam "p"
-  let read (p : Modules.PlaceW) : Option ActualPlaces := do
-    let [.referent, .field f] := p.steps | none
-    guard (p.base == "p")
-    return { paths := [⟨root, [.field f]⟩] }
-  let site ← callAt target callee c read (fun _ => none)
-  let st : OverlapAt Ty := { tc := b.relationInput.cells, pr := fun _ => false, opened := [],
-    resolve := fun p => resolvePath b.relationInput (fun r => if r == root then some t else none)
-      (fun _ => none) (fun _ _ => none) p }
+  let sc : PlaceScope := { inv := b.inv, binding := main.parameter, value := fun _ => none }
+  let site ← callAt target callee c sc.read sc.value
+  let rootTy : SRoot → Option Ty
+    | .refParam x => (main.params.lookup x).bind referentOf
+    | _ => none
+  let st : OverlapAt Ty :=
+    { tc := b.relationInput.cells, pr := fun _ => false, opened := []
+      resolve := resolvePath b.relationInput rootTy (fun _ => none) (fun _ _ => none) }
   letI := b.typeSys
   return eff5Check st callee site
 
