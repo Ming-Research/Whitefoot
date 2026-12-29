@@ -23,16 +23,15 @@ private theorem loopPhase {fn : SourceFn} {pos : SPos} {pi : PosInfo} {a : Arriv
     simp only [block, List.getLast?_append, List.getLast?_singleton, Option.some_or,
       List.dropLast_concat, here, Option.map_some, prod, ↓reduceIte] at into
     cases key : firstRunnable (ss.drop 0) 0 <;>
-      cases joins : joinsAt fn.body (pos ++ [0]) ss (firstRunnable (ss.drop 0) 0) <;>
-      simp only [joins, key] at into <;> cases into <;> unfold InitialPhase <;> decide
+      simp only [key] at into <;> split at into <;> cases into <;>
+      exact ⟨by intro h; cases h, by intro h; cases h⟩
 
 private theorem nextPhase (w : MemberAt) (pt : SourcePt) (h : InitialPhase pt.phase) :
     InitialPhase (w.next pt).phase := by
   unfold MemberAt.next
   split
   · split <;> exact h
-  · unfold InitialPhase
-    decide
+  · exact show InitialPhase 10 from by unfold InitialPhase; decide
 
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Launch.Entries SourcePt}
@@ -53,10 +52,9 @@ private theorem launchPhase (formed : SitesFormed code.code)
     obtain ⟨_, _, eq⟩ := each e mem
     obtain ⟨_, _, ⟨_, _, entry⟩ | entry⟩ := RowReasons.siteMember_entry eq
     · rw [entry]
-      unfold InitialPhase
-      decide
+      exact show InitialPhase 0 from by unfold InitialPhase; decide
     · rw [entry]
-      exact nextPhase _ _ (by unfold InitialPhase; decide)
+      exact nextPhase _ _ (show InitialPhase 0 from by unfold InitialPhase; decide)
   | loop | certified =>
     simp only [form] at sound
     obtain ⟨pi, info, prod, body⟩ := sound
@@ -64,11 +62,20 @@ private theorem launchPhase (formed : SitesFormed code.code)
     have phase := loopPhase info prod into
     change code.code.rowAt g.point g.act = _ at row
     simp only [SiteCode.rowAt, hit, siteRow, found, form, info, into] at row
-    split at row
-    · cases row
-      obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
-      exact nextPhase _ _ phase
-    · cases row
+    cases role : g.point.caller with
+    | none => rw [role] at row; cases row
+    | some caller =>
+      rw [role] at row
+      cases caller with
+      | call | member => cases row
+      | launch range refs inside =>
+        cases range with
+        | none => cases row
+        | some bounds =>
+          obtain ⟨lo, hi⟩ := bounds
+          cases row
+          obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+          exact nextPhase _ _ phase
 
 private theorem plain (c : SiteCode) (pt : SourcePt) (act : ActId) (h : InitialPhase pt.phase) :
     RowFinishes AtomicEnds.Stays (c.plainRow pt act) := by
