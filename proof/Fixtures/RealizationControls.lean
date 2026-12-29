@@ -253,7 +253,7 @@ def endsHolding : Script := ⟨[
 with a handle-free status, and whether the host ended it. -/
 def handlesAtEnd (c : Script) : Option (Nat × Nat × Bool) :=
   match run c three with
-  | .ended (.owned v) m =>
+  | .ended [(.owned v)] m =>
     if v.handles.isEmpty then
       some (handlesGiven m.trace ([], 0), handlesEnded m.trace ([], 0), OwnFixture.endsByHost m.trace)
     else none

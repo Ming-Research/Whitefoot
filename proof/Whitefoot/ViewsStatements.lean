@@ -64,7 +64,7 @@ def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : NodeMap P T)
     (val : Machine P → Frame P → Valuation) : Prop :=
   programFormed tc pr bodies = true ∧ namesFormed bodies = true ∧
-  nodeOf (Code.entry c) = some (0, 0) ∧ (EntryRealized c tc bodies nodeOf ∧ entryReturnsOne bodies = true) ∧
+  nodeOf (Code.entry c) = some (0, 0) ∧ EntryRealized c tc bodies nodeOf ∧
   (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) bodies nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames

@@ -215,7 +215,7 @@ private def stateRoot : String := referentName (binderName "value" [3, 0, 0, 0])
     [picked c.code {} 4000 (Machine.start c.code), passedAtCompletion c.code].flatMap fun ms =>
       let trace := (ms.getLast?.map (·.trace.toList)).getD []
       let other := fun (m : Machine SourcePt) => m.strands.any fun st => st.id != [] && !st.holding.isEmpty
-      problem ((ms.getLast?.bind (·.ended)).bind Fixture.statusOf == some 7) "the waiting context did not read 7" ++
+      problem ((ms.getLast?.bind (·.ended)).bind Fixture.resultStatus == some 7) "the waiting context did not read 7" ++
         problem (ms.any (rootAt (leaver 12)) && ms.any (rootAt (leaver 13))) "the run passes no completion" ++
         problem (ms.all fun m => !rootAt (leaver 12) m || (holds m [] && !other m))
           "the object is not held up to the completion" ++

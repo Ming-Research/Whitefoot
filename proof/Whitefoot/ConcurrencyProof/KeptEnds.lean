@@ -189,7 +189,7 @@ theorem _root_.Kernel.CommutingSteps.Allowed.enderQuiet (A : Allowed c env f (.s
 /-! ## The host's termination -/
 
 theorem terminate_of {k : Nat} {status : Held} (due : env.inputs.termination = some (k, status))
-    (le : k ≤ m.hostDone) : ∃ n, terminateStep env m = some n ∧ n.ended = some status := by
+    (le : k ≤ m.hostDone) : ∃ n, terminateStep env m = some n ∧ n.ended = some [status] := by
   unfold terminateStep
   rw [due]
   dsimp only

@@ -94,7 +94,7 @@ theorem ret_done (h : applyControl env m1 st f [] (.ret r) accs eff = .next m₂
 
 /-- How the entry's return leaves its machine. -/
 theorem ret_root (h : applyControl env m1 st f [] (.ret r) accs eff = .next m₂ e) (root : st.id = []) :
-    m₂ = ({ m1 with ended := some (.owned (r.head?.getD .unit)) } : Machine P).emit st.id [.ended] := by
+    m₂ = ({ m1 with ended := some (r.map Held.owned) } : Machine P).emit st.id [.ended] := by
   have alone := ret_children h
   simp only [applyControl, alone, root, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
     Bool.and_self] at h
@@ -725,11 +725,11 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
       rw [T.row.hmode] at hi
       cases hi
 
-/-- The execution ends with the handles the entry carried in its status. -/
-theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R k m hist) (live : m.ended = none)
+/-- The execution ends with the handles the entry carried in all its results. -/
+theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option (List Held)} (h : Count R k m hist) (live : m.ended = none)
     (objects : n.objects = m.objects) (store : n.store = m.store) (walks : n.walks = m.walks)
     (strands : n.strands = m.strands) (source : n.endedByHost = m.endedByHost) (ended : n.ended = v)
-    (more : m.trace.toList <+: n.trace.toList) (sum : ∀ o, heldCount o v = k o) (final : Returned R n) :
+    (more : m.trace.toList <+: n.trace.toList) (sum : ∀ o, (returnedHandles v).count o = k o) (final : Returned R n) :
     Count R (fun _ => 0) n hist := by
   cases n
   cases m
@@ -780,19 +780,11 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
     (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r)
       accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have alone := ret_children hss
-  have began : lastFn R.nodeOf st.frames = some fn := by
-    rw [T.row.hfr]
-    exact lastFn_single T.row.rf.point
-  obtain rfl := T.joins.entry st T.row.hmem T.going outer fn began
-  have few : r.length ≤ 1 := by
-    have takes : entryReturnsOne R.prog = true := T.reach.1.2.2.2.2.2.2.2.2.2.2.1.2
-    have one : b.results.length ≤ 1 := by simpa [entryReturnsOne, T.row.rf.body] using takes
-    rcases return_length T.reach T.running T.res (by rw [T.row.rf.point]; rfl) T.row.rf.body with len | ⟨_, len⟩ <;> omega
   have eq := ret_root hss outer
   have store : m₂.store = M1.store := by rw [eq, Machine.emit_store]
   have strands : m₂.strands = M1.strands := by rw [eq, Machine.emit_strands]
   have fields : m₂.objects = M1.objects ∧ m₂.walks = M1.walks ∧ m₂.endedByHost = M1.endedByHost ∧
-      m₂.ended = some (.owned (r.head?.getD .unit)) := by
+      m₂.ended = some (r.map Held.owned) := by
     rw [eq]
     unfold Machine.emit
     split <;> exact ⟨rfl, rfl, rfl, rfl⟩
@@ -817,10 +809,7 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
               (back.typed H eq).results y hy v result a x to link t (strands ▸ root), (back.typed H eq).delivers⟩⟩
   refine ended carried (T.moves.ended.trans T.live) fields.1 store fields.2.1 strands fields.2.2.1 fields.2.2.2
     more (fun o => ?_) (fun y hy id => ?_)
-  · match r, few with
-    | [], _ => rfl
-    | [v], _ => simp [heldCount, Held.handleList]
-    | _ :: _ :: _, few => simp at few
+  · rw [returnedHandles_owned]
   · rw [strands, T.row.hM1s] at hy
     have same : y = st := strand_eq_of_id T.reach hy T.row.hmem (id.trans outer.symm)
     rw [same]

@@ -397,7 +397,7 @@ def checkCases (cases : List Conformance.Case) : Array String :=
 a strand stopped stuck, how it ended, and the outcome as a report describes
 it. -/
 structure Ending where
-  value : Option Held
+  value : Option (List Held)
   stuck : Bool
   kept : String
   text : String
@@ -2226,7 +2226,7 @@ def main : IO UInt32 := do
       if kind == "run" then
         runCases := runCases + 1
         let expected := item.exit.getD 0
-        match o.value.bind Fixture.statusOf with
+        match o.value.bind Fixture.resultStatus with
         | some code =>
           if code == expected then ran := ran + 1
           else problems := problems.push s!"{id} (run): exit status {code}, expected {expected}"
@@ -2326,7 +2326,7 @@ def main : IO UInt32 := do
       problems := problems.push s!"{firstFile}: its derivation tree is not firstCaseTree (Whitefoot/FirstCase.lean)"
   | _ => problems := problems.push s!"{firstFile}: the syntactic stages reject it"
   match Kernel.run firstCaseCode firstCaseEnv with
-  | .ended (.owned v) _ =>
+  | .ended [(.owned v)] _ =>
     if v == exitStatusValue 0 then
       IO.println s!"runs: {firstFile}, the first concurrent case, ends with status 0"
     else problems := problems.push s!"{firstFile}: firstCaseCode ends with another status"
@@ -2343,7 +2343,7 @@ def main : IO UInt32 := do
       problems := problems.push s!"{relayFile}: its derivation tree is not relayTree (Whitefoot/RelayCase.lean)"
   | _ => problems := problems.push s!"{relayFile}: the syntactic stages reject it"
   match Kernel.run relayCode firstCaseEnv with
-  | .ended (.owned v) _ =>
+  | .ended [(.owned v)] _ =>
     if v == exitStatusValue 7 then
       IO.println s!"runs: {relayFile}, the relay case, ends with status 7"
     else problems := problems.push s!"{relayFile}: relayCode ends with another status"
@@ -2363,7 +2363,7 @@ def main : IO UInt32 := do
   | _ => problems := problems.push s!"{overlapFile}: the syntactic stages reject it"
   for (choice, env) in [("in order", ({} : Env)), ("taking its site", overlapTaken)] do
     match Kernel.run overlapCaseCode env with
-    | .ended (.owned v) _ =>
+    | .ended [(.owned v)] _ =>
       if v == exitStatusValue 0 then
         IO.println s!"runs: {overlapFile}, the first case of automatic overlap, ends {choice} with status 0"
       else problems := problems.push s!"{overlapFile}: overlapCaseCode ends {choice} with another status"
@@ -2380,7 +2380,7 @@ def main : IO UInt32 := do
       problems := problems.push s!"{secondFile}: its derivation tree is not secondCaseTree (Whitefoot/SecondCase.lean)"
   | _ => problems := problems.push s!"{secondFile}: the syntactic stages reject it"
   match Kernel.run secondCaseCode firstCaseEnv with
-  | .ended (.owned v) _ =>
+  | .ended [(.owned v)] _ =>
     if v == exitStatusValue 0 then
       IO.println s!"runs: {secondFile}, the second whole program, ends with status 0"
     else problems := problems.push s!"{secondFile}: secondCaseCode ends with another status"

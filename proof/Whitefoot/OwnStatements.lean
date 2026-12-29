@@ -694,8 +694,8 @@ def EndsByHost (t : History) : Prop :=
     ∃ (i : Nat) (d e : Event) (name : String) (args : List Owned) (k : Nat), t[i]? = some d ∧ t[i + 1]? = some e ∧
       d.strand = e.strand ∧ d.kind = .hostCall name args k ∧ e.kind = .ended
 
-/-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
-status: the handles a trace gives, those of the objects that exist before the
+/-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with handle-free
+results: the handles a trace gives, those of the objects that exist before the
 entry starts among them, are those it ends, those the states and values of objects
 still hold and those the bindings of the entry's caller hold, each as often as
 they hold it, and an object whose state or value is still there to hold one has itself
@@ -710,7 +710,7 @@ leads back to it [SHARE-1]. Such an object's life never ends [EXEC-2], and
 the execution returns with these handles, and no others, left. An end by the
 host (`EndsByHost`) leaves the outstanding handles in place. -/
 def HandlesEndedOrKept {P : Type} (start : EntryStart) (m : Machine P) : Prop :=
-  m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+  m.ended.isSome = true → (returnedHandles m.ended = []) →
     ¬ EndsByHost m.trace →
     (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o +
       (start.callerHandles m.store).count o) ∧

@@ -88,7 +88,7 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 -- context's atomic effect, the started context's, the end of one of its
 -- handles, the join, the shared object's end of life and the end, in order.
 #guard match Kernel.run firstCaseCode firstCaseEnv 2000 with
-  | .ended h m => h == .owned (exitStatusValue 0) && eventsInOrder m.trace.toList firstCaseOrder
+  | .ended h m => h == [.owned (exitStatusValue 0)] && eventsInOrder m.trace.toList firstCaseOrder
   | _ => false
 
 -- The interpreter's own execution is the first schedule of
@@ -472,7 +472,7 @@ def twoStarts : String :=
   | some src =>
     match Kernel.run (Fixture.codeOf src) {} 2000 with
     | .ended h m =>
-      Fixture.statusOf h == some 3 &&
+      Fixture.resultStatus h == some 3 &&
         eventsInOrder m.trace.toList [fun e => e.kind == .start [0], fun e => e.kind == .start [1],
           fun e => e.kind == .join [0], fun e => e.kind == .join [1]]
     | _ => false
@@ -491,7 +491,7 @@ def startInArm : String :=
   | some src =>
     let ms := picked (Fixture.codeOf src) {} 2000 (Machine.start (Fixture.codeOf src))
     (match ms.getLast? with
-      | some m => m.ended.bind Fixture.statusOf == some 5
+      | some m => m.ended.bind Fixture.resultStatus == some 5
       | none => false) &&
       inOrder (arrivedPoints ms []) [sp "main" [0, 0, 0] 5, sp "main" [0, 0, 0] 6, sp "main" [0, 0, 1]]
   | none => false
@@ -531,7 +531,7 @@ def joinBeforeUseParams : RowParams :=
     let code : SourceCodeK := { source := src, params := joinBeforeUseParams }
     let ms := picked code {} 2000 (Machine.start code)
     (match ms.getLast? with
-      | some m => m.ended.bind Fixture.statusOf == some 6
+      | some m => m.ended.bind Fixture.resultStatus == some 6
       | none => false) &&
       inOrder (arrivedPoints ms []) [sp "observe" [2] 5, sp "observe" [2] 6, sp "observe" [4]]
   | none => false
@@ -562,6 +562,6 @@ clause of `GuardedDivisionSafe` take `m.endedByHost = false`. -/
 def hostEndsAtOnce : Env := { inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
 
 #guard (stepAt firstCaseCode hostEndsAtOnce.unordered (Machine.start firstCaseCode) .terminate).any fun m =>
-  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
+  m.endedByHost && m.ended == some [(.owned (exitStatusValue 7))]
 
 end FirstCaseProbe

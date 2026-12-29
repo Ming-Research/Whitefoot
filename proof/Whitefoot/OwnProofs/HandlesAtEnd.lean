@@ -96,16 +96,15 @@ end Lists
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
-/-- After the entry's return with a handle-free status, each object has as many
-handles as the states and the caller's bindings hold of it, and each state still there belongs to an
+/-- After the entry's return with any results, each object has as many
+handles as the results, states and caller's bindings hold of it, and each state still there belongs to an
 object with a handle. -/
 theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : StartsWalkTheirType R)
     (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
     (reach : R.Reached m)
-    (count : Count R (fun _ => 0) m) (done : m.ended.isSome = true)
-    (status : ∀ v, m.ended = some (.owned v) → v.handles = []) :
+    (count : Count R (fun _ => 0) m) (done : m.ended.isSome = true) :
     (∀ o, m.outstanding o = (stateHandles m.store).count o +
-        ((Code.entryStart (P := P) R.code).callerHandles m.store).count o) ∧
+        ((Code.entryStart (P := P) R.code).callerHandles m.store).count o + (returnedHandles m.ended).count o) ∧
       ∀ o, Home m.store o → m.outstanding o ≠ 0 := by
   have joins := reached_joins starts reach
   have returned := count.final done
@@ -167,17 +166,9 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
         | _ => rfl
     · exact .inl state
     · exact .inr (.inr none_)
-  have free : ∀ o, heldCount o m.ended = 0 := by
-    intro o
-    cases h : m.ended with
-    | none => rfl
-    | some v =>
-      cases v with
-      | owned v => simp [heldCount, Held.handleList, status v h]
-      | _ => rfl
   refine ⟨fun o => ?_, fun o home zero => ?_⟩
   · have balance := count.balance o
-    rw [hands_none (fun y hy => ⟨(idle y hy).2.1, (idle y hy).2.2.2, (idle y hy).2.2.1⟩) o, free o, kept o]
+    rw [hands_none (fun y hy => ⟨(idle y hy).2.1, (idle y hy).2.2.2, (idle y hy).2.2.1⟩) o, kept o]
       at balance
     omega
   · obtain ⟨y, hy, owes⟩ := count.due o zero home
@@ -185,14 +176,22 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
 
 end HandlesAtEnd
 
-/-- The terminal part of release exactly once holds of every realized program
-whose reached machines agree with the analysis. -/
-theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
-    (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.TerminalHandles := by
-  intro wf row _ frames keeps bare exits starts graph copies _ m premises trace _ done status noHost
+/-- Every handle given is ended, retained in storage or delivered to the
+build in one of the results. Each occurrence contributes to the count. -/
+theorem terminalBalance {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) (wf : ReachableWellFormed) (row : RowEventsAgree)
+    (frames : R.ReachableFrames) (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
+    (m : Machine P) (premises : R.premises m) (trace : ReleaseTrace m)
+    (done : m.ended.isSome = true) (noHost : ¬ EndsByHost m.trace) :
+    (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o +
+      ((Code.entryStart (P := P) R.code).callerHandles m.store).count o + (returnedHandles m.ended).count o) ∧
+    ∀ (r : Root) (o : ObjId) (v : Held), r.object? = some o → (r, v) ∈ m.store.roots → v.handleList ≠ [] →
+      handlesEnded m.trace o < handlesGiven m.trace o := by
   have reach := Realized.reached_of_premises premises
   rcases CountSteps.counted keeps bare exits starts reach (hRun m reach) with count | ⟨_, _, host⟩
-  · obtain ⟨left, held⟩ := HandlesAtEnd.settled row frames starts graph copies reach count done status
+  · obtain ⟨left, held⟩ := HandlesAtEnd.settled row frames starts graph copies reach count done
     have balance := trace.2.1
     refine ⟨fun o => ?_, fun r o v object mem _ => ?_⟩
     · have := balance o
@@ -204,6 +203,15 @@ theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realize
       have := balance o
       omega
   · exact (noHost host).elim
+
+/-- The terminal part of release exactly once holds of every realized program
+whose reached machines agree with the analysis. -/
+theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) : R.TerminalHandles := by
+  intro wf row _ frames keeps bare exits starts graph copies _ m premises trace _ done status noHost
+  obtain ⟨balance, held⟩ := terminalBalance R hRun wf row frames keeps bare exits starts graph copies m
+    premises trace done noHost
+  exact ⟨fun o => by simpa [status] using balance o, held⟩
 
 /-- `ReleasedExactlyOnce` for every realized program: the trace proof joined to
 the scope and return, count and terminal parts. The agreement of the machines
@@ -270,7 +278,7 @@ def KeptByCaller (start : EntryStart) (s : Store) (o : ObjId) : Prop :=
 the end, a handle is left only of an object the caller's storage leads to. -/
 theorem HandlesEndedOrKept.fromCaller {P : Type} {start : EntryStart} {m : Machine P}
     (h : HandlesEndedOrKept start m) (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o)
-    (done : m.ended.isSome = true) (status : ∀ v, m.ended = some (.owned v) → v.handles = [])
+    (done : m.ended.isSome = true) (status : returnedHandles m.ended = [])
     (noHost : ¬ EndsByHost m.trace) (o : ObjId) :
     handlesEnded m.trace o = handlesGiven m.trace o ∨ KeptByCaller start m.store o := by
   obtain ⟨left, held⟩ := h done status noHost
@@ -338,7 +346,7 @@ theorem StatesOlder.acyclic {s : Store} (h : StatesOlder s) (o : ObjId) :
       exact Nat.lt_trans ih (h k _ v root _ mem)
   exact fun path => Nat.lt_irrefl _ (less path)
 
-/-- When the entry of a sequential program returns with a handle-free status,
+/-- When the entry of a sequential program returns with a handle-free results,
 a handle is left only of an object the caller's storage leads to, where the
 state of each object that existed before the entry held handles of earlier
 ones only. A created object's state holds nothing else, since it is given its
@@ -351,7 +359,7 @@ theorem fromCaller_of_sequential
     (m : Machine P) (hm : R.premises m) (rows : RowsKeepHandles R)
     (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
     (starts : StartsWalkTheirType R) (graph : programReleasesOwners R.tc R.pr R.prog = true)
-    (copies : ReturnedCopiesOwnNothing R) (done : m.ended.isSome = true) (status : ∀ v, m.ended = some (.owned v) → v.handles = [])
+    (copies : ReturnedCopiesOwnNothing R) (done : m.ended.isSome = true) (status : returnedHandles m.ended = [])
     (noHost : ¬ EndsByHost m.trace) (o : ObjId) :
     handlesEnded m.trace o = handlesGiven m.trace o ∨
       KeptByCaller (Code.entryStart (P := P) R.code) m.store o :=

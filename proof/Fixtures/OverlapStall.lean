@@ -73,7 +73,7 @@ def stallHostEnds : Env :=
 -- completed, so `OverlapStallRunsOn` takes a prefix the host has not
 -- terminated.
 #guard anyWithin overlapStallCode stallHostEnds.unordered
-  (fun m => m.endedByHost && m.ended == some (.owned (exitStatusValue 7)) && !membersCompleteTest m) 20
+  (fun m => m.endedByHost && m.ended == some [(.owned (exitStatusValue 7))] && !membersCompleteTest m) 20
   (Machine.start overlapStallCode)
 
 end OverlapStallProbe

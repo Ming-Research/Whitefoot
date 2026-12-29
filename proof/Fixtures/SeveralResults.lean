@@ -150,21 +150,29 @@ def entryOf (n : Nat) : Lowered where
       results := List.replicate n "Status",
       nodes := [nd [.ret (List.replicate n (.leaf (lit (status 0)))) none] []] }]
 
--- The entry has at most one result (`entryReturnsOne`), a limit #2017
--- removes. The other premises on the program hold.
-#guard OwnCounter.premisesHold (entryOf 1) && entryReturnsOne (entryOf 1).prog
-#guard OwnCounter.premisesHold (entryOf 2) && !entryReturnsOne (entryOf 2).prog
+#guard OwnCounter.premisesHold (entryOf 1) && OwnCounter.premisesHold (entryOf 2)
+#guard (Machine.start (entryOf 0) : Machine Pt).ended.isNone
+#guard (checkRun (entryOf 0)).machine.ended == some []
+#guard (checkRun (entryOf 1)).machine.ended == some [.owned (status 0)]
+#guard (checkRun (entryOf 1)).exit == some 0
+
+def unitEntry : Lowered where
+  prog := [{ results := ["unit"], nodes := [nd [.ret [.leaf (lit .unit)] none] []] }]
+
+#guard (checkRun unitEntry).machine.ended == some [.owned .unit]
 
 /-- Two entries differing only in the second value delivered to the build. -/
-def pairEntry (second : Nat) : Lowered where
+def pairEntry (second : Nat) (first : Nat := 0) : Lowered where
   prog := [{
     results := ["Status", "Status"],
-    nodes := [nd [.ret [.leaf (lit (status 0)), .leaf (lit (status second))] none] []] }]
+    nodes := [nd [.ret [.leaf (lit (status first)), .leaf (lit (status second))] none] []] }]
 
 #guard OwnCounter.premisesHold (pairEntry 1) && OwnCounter.premisesHold (pairEntry 2)
-#guard (checkRun (pairEntry 1)).machine.ended.isSome && (checkRun (pairEntry 2)).machine.ended.isSome
--- The machine currently loses the second result at the entry return (#2017).
-#guard [1, 2].all fun n => (checkRun (pairEntry n)).machine.ended == some (.owned (status 0))
+#guard (checkRun (pairEntry 1)).machine.ended != (checkRun (pairEntry 2)).machine.ended
+#guard [1, 2].all fun n =>
+  (checkRun (pairEntry n)).machine.ended == some [.owned (status 0), .owned (status n)]
+#guard (checkRun (pairEntry 0 1)).machine.ended == some [.owned (status 1), .owned (status 0)]
+#guard (checkRun (pairEntry 1)).releasedOnce
 
 /-- The second result is a handle. The first is either a status or a
 separately acquired handle of the same object. -/
@@ -184,7 +192,13 @@ def handleEntry (both : Bool) : Lowered where
     handlesEnded r.machine.trace o == 0
 #guard (checkRun (handleEntry false)).releasedOnce
 #guard (checkRun (handleEntry true)).releasedOnce
-#guard (checkRun (entryOf 0)).machine.ended != some (.owned .unit)
+#guard [false, true].all fun both =>
+  let r := checkRun (handleEntry both)
+  let h := Held.owned (.handle ([], 0))
+  let vs := [if both then h else .owned (status 0), h]
+  let withResults := fun xs => ({ r with machine := { r.machine with ended := some xs } } : Report)
+  r.machine.ended == some vs && !(returnedHandles r.machine.ended).isEmpty &&
+    !(withResults (vs.take 1)).releasedOnce && !(withResults (vs ++ [h])).releasedOnce
 #guard (checkRun (pairEntry 1)).exit.isNone
 
 end SeveralResults

@@ -8,7 +8,7 @@ import Whitefoot.RaceByEvents
 # What a run's machines keep of their handles
 
 Every handle that has not ended is in the store, in the result of a strand
-still to be joined, in the status the entry returned, or is the one an atomic
+still to be joined, in the results the entry returned, or is the one an atomic
 statement counts as (`Count.balance`, `hands`). With it a machine keeps what
 the next steps need: a state no strand holds is walked exactly
 (`Count.visits`), a strand's owed releases meet the values their walks fit, and
@@ -97,7 +97,7 @@ theorem sum_zero {f : Strand P → Nat} :
 
 /-- The machine's count of the handles held, by where they are. -/
 theorem held_eq (m : Machine P) (program : m.endedByHost = false) (o : ObjId) :
-    handlesHeld m o = (storeHandles m.store).count o + hands m.strands o + heldCount o m.ended := by
+    handlesHeld m o = (storeHandles m.store).count o + hands m.strands o + (returnedHandles m.ended).count o := by
   unfold handlesHeld hands part
   rw [filter_count, filter_marks, sum_add, program]
   have results : (m.strands.map fun y => if m.joinsLater y.id = true then
@@ -110,10 +110,9 @@ theorem held_eq (m : Machine P) (program : m.endedByHost = false) (o : ObjId) :
     by_cases h : m.joinsLater y.id = true
     · rw [ite_eq_left h, ite_eq_left ((joinsLater_iff m y.id).mp h)]
     · rw [ite_eq_right h, ite_eq_right fun mem => h ((joinsLater_iff m y.id).mpr mem)]
-  have status : (if m.endedByHost = true then 0 else (m.ended.toList.flatMap Held.handleList).count o) =
-      heldCount o m.ended := by
+  have status : (if m.endedByHost = true then 0 else (returnedHandles m.ended).count o) =
+      (returnedHandles m.ended).count o := by
     rw [program]
-    cases m.ended <;> simp [heldCount]
   rw [program] at status
   have marks : (m.strands.map fun y => if (y.holding.contains o || y.mode.begun o) = true then 1 else 0).sum =
       (m.strands.map fun y => mark y o).sum := rfl
@@ -526,7 +525,7 @@ structure Count (R : Realized C P Ty) (k : ObjId → Nat) (m : Machine P)
   active : Active m.store
   /-- An object a strand's statement holds is a shared one. -/
   shared : ∀ y ∈ m.strands, ∀ o ∈ y.holding, Shared m o
-  balance : ∀ o, m.outstanding o = (storeHandles m.store).count o + hands m.strands o + heldCount o m.ended + k o
+  balance : ∀ o, m.outstanding o = (storeHandles m.store).count o + hands m.strands o + (returnedHandles m.ended).count o + k o
   visits : ∀ (k : ObjKind) o w v, (∀ y ∈ m.strands, o ∉ y.holding) → m.walk? o = some w →
     m.store.root? (k.root o) = some (.owned v) → Visits (w v) v
   queue : ∀ y ∈ m.strands, Queue (Edged R m) m y

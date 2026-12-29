@@ -22,14 +22,14 @@ open Kernel OwnFixture
 
 theorem final_state {m : M} (reach : Reaches secondCaseLowered inputs start m)
     (final : Final secondCaseLowered inputs m) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧ m.endedByHost = false ∧ ¬ Race m.trace := by
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ m.endedByHost = false ∧ ¬ Race m.trace := by
   obtain ⟨w, hw⟩ := reaches_iff_path.mp reach
   have h := walk_final walked hw final
   simp only [leaf, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
   exact ⟨h.1.2, h.2, SecondCaseWalk.rootOnly h.1.1.2⟩
 
 theorem ends : ∃ m, Reaches secondCaseLowered inputs start m ∧ Final secondCaseLowered inputs m ∧
-    m.ended = some (.owned (exitStatusValue 0)) ∧ m.endedByHost = false := by
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ m.endedByHost = false := by
   obtain ⟨m, reach, final⟩ := walk_ends walked (.refl _)
   have h := final_state reach final
   exact ⟨m, reach, final, h.1, h.2.1⟩

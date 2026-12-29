@@ -79,7 +79,7 @@ private theorem Progress.counts (h : Progress a m) (y : StrandId) (c : Counts) :
     Progress a (m.setCounts y c) :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
-private theorem Progress.finish (h : Progress a m) (v : Held) :
+private theorem Progress.finish (h : Progress a m) (v : List Held) :
     Progress a { m with ended := some v } :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
@@ -529,7 +529,7 @@ private theorem Progress.mark (h : Progress a m) : Progress a (m.markHost a.trac
     exact h.ended v (by rw [← eq]; exact List.mem_append_right _ hv) o r life
 
 private theorem Progress.termination (h : Progress a m) (v : Held) :
-    Progress a { m with ended := some v, endedByHost := true,
+    Progress a { m with ended := some [v], endedByHost := true,
                         trace := if m.record then m.trace.push
                           { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
   refine ⟨?_, h.members, h.keeps, h.queued, ?_⟩

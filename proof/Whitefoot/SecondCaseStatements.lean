@@ -107,7 +107,7 @@ def SecondCaseEnds : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches secondCaseCode env.unordered (Machine.start secondCaseCode) m →
       Final secondCaseCode env.unordered m → m.endedByHost = false →
-        m.ended = some (.owned (exitStatusValue 0))
+        m.ended = some [(.owned (exitStatusValue 0))]
 
 /-- Every ready strand of every execution of the rows' code is covered by the
 state part L8 derives at its point [STATE-1]. -/

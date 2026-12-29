@@ -18,11 +18,11 @@ def FreesFollowConsumes (t : List Event) : Prop :=
     ∃ (d : Event) (a : Access), 0 < i ∧ t[i - 1]? = some d ∧ d.strand = e.strand ∧
       d.kind = .access a ∧ a.kind = .consume
 
-/-- At the root's return with a handle-free status every handle has ended.
+/-- At the root's return with handle-free results every handle has ended.
 `HandlesEndedOrKept` gives this where no state leads back to its own object
 and the entry's caller lent no storage that holds a handle. -/
 def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
-  m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+  m.ended.isSome = true → (returnedHandles m.ended = []) →
     ¬ EndsByHost m.trace →
     ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
 
@@ -811,7 +811,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     split at h
     · cases h
     · cases h
-      have next := emit_quiet (m := { m with ended := some status }) hm st.id
+      have next := emit_quiet (m := { m with ended := some [status] }) hm st.id
         [.hostCall name args (m.counts f.origin).hostCalls, .ended] (by simp [quiet])
       exact next
   all_goals simp [Control.realizable, Control.concurrent] at hc

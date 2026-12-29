@@ -34,8 +34,8 @@ structure Machine (P : Type) where
   strands : List (Strand P) := []
   trace : Array Event := #[]
   record : Bool := true
-  /-- The status the execution ended with, once it has ended. -/
-  ended : Option Held := none
+  /-- All results in order at entry return, or the single status of a context end or host termination. -/
+  ended : Option (List Held) := none
   /-- The host supplied the status by terminating the execution [HOST-2].
   Handle counts need its source even when recording is off. -/
   endedByHost : Bool := false

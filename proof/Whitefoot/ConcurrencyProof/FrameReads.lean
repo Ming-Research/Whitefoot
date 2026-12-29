@@ -1215,7 +1215,7 @@ theorem mark (h : Told s a m) : Told s a (m.markHost a.trace.size) := by
     exact h.scopes r no
 
 theorem hostEnded (h : Told s a m) (v : Held) :
-    Told s a { m with ended := some v, endedByHost := true,
+    Told s a { m with ended := some [v], endedByHost := true,
                       trace := if m.record then m.trace.push
                         { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
   refine h.extend [{ strand := [], kind := .hostTermination v, origin := [], byHost := true }]

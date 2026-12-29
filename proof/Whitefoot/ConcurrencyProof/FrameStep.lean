@@ -1538,7 +1538,7 @@ theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
 /-- The host's termination appends its event and changes nothing else the
 relation reads. -/
 theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
-    Rel s a { m with ended := some v, endedByHost := true,
+    Rel s a { m with ended := some [v], endedByHost := true,
                      trace := if m.record then m.trace.push
                        { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
   refine h.extend [{ strand := [], kind := .hostTermination v, origin := [], byHost := true }] ?_

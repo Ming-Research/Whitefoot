@@ -421,7 +421,7 @@ def Machine.handlesConfined {P : Type} (m : Machine P) (y : StrandId) (os : List
       | .constant _ => false) &&
     (m.strands.all fun st => y.isPrefixOf st.id ||
       !(st.reach.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
-    (m.endedByHost || !(m.ended.any fun h => h.handleList.contains o))
+    (m.endedByHost || !(m.ended.any fun hs => (hs.flatMap Held.handleList).contains o))
 
 /-- A callee can decide a fresh cell without a cell in its signature.
 The creating origin alone does not confine a handle in shared state:
@@ -799,7 +799,7 @@ def handlesHeld {P : Type} (m : Machine P) (o : ObjId) : Nat :=
   (m.store.roots.flatMap fun x => x.2.handleList).count o +
     ((m.strands.filter fun st => m.joinsLater st.id).flatMap fun st =>
       st.result.toList.flatMap Held.handleList).count o +
-    (if m.endedByHost then 0 else (m.ended.toList.flatMap Held.handleList).count o) +
+    (if m.endedByHost then 0 else (returnedHandles m.ended).count o) +
     (m.strands.filter fun st => st.holding.contains o || st.mode.begun o).length
 
 /-- Each live object's count of handles is the handles of it the machine
@@ -1830,11 +1830,11 @@ def TerminatedFollowsInOrder : Prop :=
     HostTerminated m →
     ∃ (u : Machine P) (status : Held) (env' : Env) (m' n : Machine P) (late merged : List Event),
       Reaches c env (Machine.start c) u ∧ ¬ HostTerminated u ∧ stepAt c env u .terminate = some m ∧
-      m.ended = some status ∧ history m.trace = history u.trace ++ [Event.termination status] ∧
+      m.ended = some [status] ∧ history m.trace = history u.trace ++ [Event.termination status] ∧
       MemberReordering u env env' ∧
       Reaches c (env'.inOrder.terminatedAt m'.hostDone status) (Machine.start c) m' ∧
       stepAt c (env'.inOrder.terminatedAt m'.hostDone status) m' .terminate = some n ∧
-      n.ended = some status ∧ history n.trace = history m'.trace ++ [Event.termination status] ∧
+      n.ended = some [status] ∧ history n.trace = history m'.trace ++ [Event.termination status] ∧
       (∀ e ∈ late, AfterIncomplete u e.origin) ∧ Merge (history m'.trace) late merged ∧
       HostOrderAdmits u merged (history u.trace)
 
