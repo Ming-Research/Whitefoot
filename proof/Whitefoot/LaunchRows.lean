@@ -27,7 +27,13 @@ private theorem cover (f : Frame SourcePt) (a b : Place) :
 private theorem frozen (f : Frame SourcePt) (p : Place) :
     (p.renamed (rename f)).root.isFrozen = p.root.isFrozen := by
   change (rename f p.root).isFrozen = _
-  cases p.root <;> simp only [rename, swapOwner] <;> split_ifs <;> rfl
+  cases p.root with
+  | binding a n =>
+    simp only [rename, swapOwner]
+    split
+    · rfl
+    · split <;> rfl
+  | _ => rfl
 
 private theorem apart {x y : Sel} (f : Frame SourcePt) (h : x.Apart y) : (image f x).Apart (image f y) := by
   have base {u v : Sel} (a : u.Apart v) :

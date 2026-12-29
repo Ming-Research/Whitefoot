@@ -43,12 +43,15 @@ theorem listed_apart (run : RunTo c env ms p)
   have pair := pairs u hu v hv
   have back := backs u hu v hv
   have hw := vw writing
+  have nf : d.place.root.isFrozen = false := by
+    have writable := actual.notImmutable notRight writing
+    cases h : d.place.root <;> first | rfl | simp [h, Root.immutableB] at writable
   have ordinary := W.ordinary notRight hv vc u.use
   rcases uc with ua | ⟨q, x, ua, hx, ca⟩ | ⟨_, q, x, ua, hx, ca, _⟩ <;>
     rcases vc with vb | ⟨b, t, vb, ht, cd⟩ <;>
     simp [pairOk, un, vn, hw, ordinary, ua, vb] at pair
-  · exact ov_apart_of_covers (apart_of_proved grounds.separation (o := k.origin) (n := k.site)
-      valid ne hx ht pair (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back)) ca cd
+  · exact ov_unfrozen_right nf (ov_clear_covers (apart_of_proved grounds.separation (o := k.origin) (n := k.site)
+      valid ne hx ht pair (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back)) ca cd)
   · exact ov_apart_of_covers (word_of_proved (grounds.positions spared) (o := k.origin) (n := k.site)
       valid ne hx ht ⟨v, hv, vn, vb, hw⟩ pair
       (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back)) ca cd

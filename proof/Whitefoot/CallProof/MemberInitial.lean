@@ -57,12 +57,12 @@ theorem RowPremises.initial_argument (R : RowPremises prog c r env ms p)
 sibling comparison, before any claim about the first store's contents. -/
 theorem RowPremises.current_refers (R : RowPremises prog c r env ms p)
     (L : MemberLaunch c env ms p j st g members cells next y k)
-    (tp : t ≤ p) {d : Place} (hit : CurrentEntry prog c env r ms t (y, 0) d) :
+    (tp : t ≤ p) {d : Place} (nf : d.root.isFrozen = false) (hit : CurrentEntry prog c env r ms t (y, 0) d) :
     RefersTo (ms (j + 1)).store (y, 0) d.root := by
   obtain ⟨q, _, _, fr, _, _, _, _, qt, run, first, at_, en, he, cov⟩ := hit
   have qp := Nat.le_trans qt tp
   obtain ⟨_, _, E⟩ := R.entry qp run at_ he
-  obtain ⟨u, hu, roots⟩ := entry_root E cov
+  obtain ⟨u, hu, roots⟩ := entry_root E nf cov
   rw [rootSel_recall] at hu
   exact R.refers_same qp L.begins.lt (first ▸ running_has run) L.begins.begins.begun ⟨en.root, u, hu, roots⟩
 

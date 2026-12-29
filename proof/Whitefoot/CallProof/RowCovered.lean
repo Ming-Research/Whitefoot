@@ -178,7 +178,7 @@ theorem RowPremises.base_cause (R : RowPremises prog c r env ms p)
       have has : (ms t).hasFrame f.act := ⟨y, hy, f, hh, rfl⟩
       refine .inr (.inr (.inr (.inr ⟨q, st, f, fn, i, f', b, le', run, rfl, at_, ?_,
         ⟨y, _, _, _, _, look, mode⟩, has,
-        R.node_reached (Nat.le_refl t) (by omega) tp has (.inl ⟨rfl, rfl⟩) run at_ reaches ?_⟩)))
+        R.node_reached (Nat.le_refl t) (by omega) tp has (.inl ⟨rfl, rfl⟩) run at_ reaches passed.unfrozen ?_⟩)))
       · rcases Nat.lt_or_ge q t with less | ge
         · exact .inr ⟨less, .inr ⟨rfl, idle (by rw [mode]; exact fun h => nomatch h)⟩⟩
         · exact .inl (Nat.le_antisymm le' ge)
@@ -285,7 +285,7 @@ theorem Reading.at_call (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
     · exact .inl ⟨z, res, ov_covers_trans there over⟩
     · exact claim (h.less (fun _ => writes) over)
   · refine claim ⟨bound, X, mem, ⟨y, root⟩, write, R.node_covers (Nat.le_succ q) qp (by omega) (running_has run)
-      (.inl ⟨rfl, rfl⟩) run at_ mem root true (fun m lem => ?_) touched⟩
+      (.inl ⟨rfl, rfl⟩) run at_ mem root passed.unfrozen true (fun m lem => ?_) touched⟩
     have here := cov m (Nat.le_trans lem (List.takeWhile_prefix _).length_le)
     exact here
 
@@ -334,7 +334,7 @@ theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ :
         have refers := R.refers_up begins lt le less (by omega) first.has at_ passed row
         exact F.answer begins₀ lt₀ no from_ passed first₀
           (R.refers_same qp (by omega) (running_has begins.running) first₀.has refers) (by omega) (touched.sooner (by omega))
-      · exact then_ (R.earlier (by omega) (by omega) le begins.begun first.has row touched)
+      · exact then_ (R.earlier (by omega) (by omega) le begins.begun first.has row passed.unfrozen touched)
     have same_fn : ((gb.node k).callSite? = none ∨ ∃ site facts, gb.node k = .tail site facts) →
         Claim prog c r env ms t n j g.act a.writes a.place →
         Claim prog c r env ms t n j g.act a.writes a.place ∧ NodeClaim prog c r env ms p t s x j g.act a.writes a.place := by

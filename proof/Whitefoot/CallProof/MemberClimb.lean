@@ -87,13 +87,13 @@ theorem RowPremises.recalled_entry (R : RowPremises prog c r env ms p) {q : Nat}
     {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (qt : q ≤ t) (tp : t ≤ p) (run : RunningFrame c env (ms q) s st fr)
     (at_ : AtNode prog r fr.point fn i f b) {e : Entry} (he : e ∈ f.boundary.row)
-    (cov : (r.states fn i).CoversDuring (r.val (ms q) fr)
+    (nf : d.root.isFrozen = false) (cov : (r.states fn i).CoversDuring (r.val (ms q) fr)
       (rootStore (ms q).store (ms t).store fr.act ⟨.refParam e.root, e.steps⟩) fr.act
       (r.targets (ms q) fr) false ⟨.refParam e.root, e.steps⟩ d) :
     CurrentEntry prog c env r ms t fr.act d := by
   have qp := Nat.le_trans qt tp
   obtain ⟨ts, k₀, E⟩ := R.entry qp run at_ he
-  obtain ⟨u, hu, _⟩ := entry_root E cov
+  obtain ⟨u, hu, _⟩ := entry_root E nf cov
   have initial : rootSel (ms q).store fr.act (.refParam e.root) = some u :=
     (referent_congr root_store_entry.symm).trans hu
   have there : rootSel ((ms q).store.recall (ms t).store fr.act) fr.act (.refParam e.root) = some u :=
@@ -106,7 +106,7 @@ theorem RowPremises.recalled_entry (R : RowPremises prog c r env ms p) {q : Nat}
     rw [recall_other (recalls_none no.1 no.2)]
     exact root_store_other (entry_holds initial no.1)
   exact ⟨q, s, st, fr, fn, i, f, b, qt, run, rfl, at_, e, he,
-    covers_alike_at rfl hu there roots rfl rfl E.plain E.cuts E.cuts cov⟩
+    covers_alike_at nf rfl hu there roots rfl rfl E.plain E.cuts E.cuts cov⟩
 
 /-- Follow a row to the member's own contributing node. Only the
 activations on this chain need to retain their arguments. A launch
@@ -135,7 +135,7 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
     have kept := keeps fr.act (.step before begins lt) used
     obtain ⟨began, reached⟩ := R.known qp run at'
     obtain ⟨ts, k₀, E⟩ := R.entry qp run at' he
-    obtain ⟨u, hu, ur⟩ := entry_root E cov
+    obtain ⟨u, hu, ur⟩ := entry_root E passed.unfrozen cov
     rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, rk, node, lt', rfl⟩ |
         ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, rk, node, lt'⟩
     · exact absurd first (begun_not_first R.run begins lt)
@@ -144,7 +144,7 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
         (R.positions q qp) kept run at' reached
       have ok : ParamKept (ms t) f.boundary en.root := .inl ⟨en, he, rfl⟩
       obtain ⟨⟨ps, arg⟩, hit⟩ := linked.readAt R.paths R.parts (R.unnamed _ (ViewsProof.fn_name at'.fn).1)
-        at₀ rk node at' reached he ok cov
+        at₀ rk node at' reached he ok passed.unfrozen cov
       obtain ⟨_, _, selects⟩ := linked.passed _ _ en.root u (row_cover he) rfl hu
       obtain ⟨_, _, res, held, target, sel, pre⟩ := selects ok
       obtain ⟨v, hv, vr⟩ := select_roots held target sel
@@ -177,7 +177,7 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
       rw [List.length_map, List.length_map, E.length, E₁.length] at len
       obtain rfl : k₀ = k₁ := by omega
       refine ih usedg no ⟨j, s₀, st₁, g, fn, k, gf, gb, Nat.le_of_lt jt, begins₁.running, rfl, at₀, en, he, ?_⟩
-      exact covers_alike_at (R.paths.cells _ _ _ _) hu there roots shapes vals E.plain E.cuts E₁.cuts cov
+      exact covers_alike_at passed.unfrozen (R.paths.cells _ _ _ _) hu there roots shapes vals E.plain E.cuts E₁.cuts cov
 
 /-- An ordinary access at a running frame gives the member's node in
 the current store, unless the access is to a result destination. The

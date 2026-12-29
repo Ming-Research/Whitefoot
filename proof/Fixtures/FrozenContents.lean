@@ -190,6 +190,30 @@ private def sharedSlots : Store :=
       [some (.handle child), some (.handle child)])),
       (.binding act "r", .ref (byte child) [firstSlot]), (.frozen child, .owned (u8 7))] }
 
+-- Two parameters refer to the same window. The descriptor read to
+-- find its first handle is below the window, even though the final byte
+-- is outside it. Compare the paths again at the handle.
+private def ringCells : TypeCells String :=
+  { aliases with subscript := fun _ => ⟨true, true, fun h c i => if c == 0 then 0 else (h + i) % c⟩ }
+
+private def window := Place.binding act "a"
+private def launchStore : Store :=
+  ["p", "q"].foldl (fun s name =>
+    s.setRoot (.binding act (entryName name)) (some (.ref window []))) sharedSlots
+private def selectedByte : RPlace String := ⟨.refParam "p", [.index "Links" 0, .content]⟩
+private def wholeWindow : RPlace String := ⟨.refParam "q", []⟩
+private def windowHead := window.below [Layout.head]
+
+#guard [selectedByte, wholeWindow].all fun p => p.heldAt ringCells Sym.own launchStore act
+#guard (concretize ringCells Sym.own launchStore act selectedByte).any fun z => z.places == [byte child]
+#guard (concretize ringCells Sym.own launchStore act wholeWindow).any fun z => z.places == [window]
+#guard ((Loc.path selectedByte).positionReads ringCells).any fun l =>
+  (l.select ringCells Sym.own launchStore act (fun _ => none)).any fun z => z.places == [windowHead]
+#guard Query.holds ringCells Sym.own launchStore act (.apart selectedByte wholeWindow)
+#guard judge ringCells (fun q => q.holds ringCells Sym.own launchStore act) selectedByte wholeWindow == .disjoint
+#guard !windowHead.covers window && windowHead.overlaps window
+#guard !(Query.holds ringCells Sym.own launchStore act (.apart (selectedByte.take 1) wholeWindow))
+
 private def atHead : RPlace String :=
   RPlace.atHeader 1 "r" ⟨.binding "a", [.index "Links" 0, .content]⟩
 

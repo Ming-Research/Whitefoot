@@ -72,7 +72,7 @@ theorem covering_root (K : RowFacts R w permits src env entryStart received m pr
         rw [sep.named y.1 e (by rw [← Iterations.formal?_known wf]; exact dy),
           sep.named x.1 d (by rw [← Iterations.formal?_known wf]; exact dx), same]
       obtain ⟨p, entry, cp⟩ := source y hy e dy
-      obtain ⟨q, ⟨_, _, _, _, X, hc, res, nd, reached, root, now, mem⟩, cq⟩ := source x hx d dx
+      obtain ⟨q, ⟨_, _, _, _, X, hc, res, nd, reached, root, now, mem, _⟩, cq⟩ := source x hx d dx
       have apart := (entry.away K.node.whole K.node.below different hc res nd reached root).1 X now q mem
       rw [overlaps_of_common (ov_covers_trans cp over) cq] at apart
       cases apart

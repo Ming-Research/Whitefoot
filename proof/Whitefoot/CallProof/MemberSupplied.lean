@@ -63,7 +63,7 @@ theorem RowPremises.supplied_source (R : RowPremises prog c r env ms p)
   obtain ⟨u, root⟩ := arg (passed.under parent)
   have back := R.node_covers (e := q) (t := q + 1) (n := 0) (d := a.place)
     (N := X.path.steps.length) (Nat.le_succ q) (Nat.le_of_lt qp) (Nat.lt_of_le_of_lt qt lt)
-    (running_has begins.running) (.inl ⟨rfl, rfl⟩) begins.running at_ mem root (w := a.writes)
+    (running_has begins.running) (.inl ⟨rfl, rfl⟩) begins.running at_ mem root passed.unfrozen (w := a.writes)
     true (fun m lem => cov m lem) (fresh.call_turn R.run L parent begins qp qt)
   rw [show X.path.upTo X.path.steps.length = X.path by simp [CodePath.upTo]] at back
   have full : FullNode prog r (ms q) fr (ms q).store fn i b a.writes a.place :=

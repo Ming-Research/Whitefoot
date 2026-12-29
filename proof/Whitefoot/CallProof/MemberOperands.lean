@@ -60,7 +60,7 @@ theorem operand_of_anchor {m : Machine SourcePt} {S : Store} {w : Bool} {d : Pla
   exact summary ⟨X, mem, root, mode, plain⟩
 
 theorem RowPremises.operand (R : RowPremises prog c r env ms p)
-    (lt : t < p) (run : RunningFrame c env (ms t) s z fr) (at_ : AtNode prog r fr.point fn i f b)
+    (nf : a.place.root.isFrozen = false) (lt : t < p) (run : RunningFrame c env (ms t) s z fr) (at_ : AtNode prog r fr.point fn i f b)
     {S : Store} (now : StoreAt c env ms t n S) (bound : i < b.nodes.length)
     {X : PathAccess} (op : OperandAt prog r (ms t) fr S fn i b a.writes a.place X)
     (fresh : ¬ Touched ms t t n a.place) :
@@ -70,7 +70,7 @@ theorem RowPremises.operand (R : RowPremises prog c r env ms p)
   have tp := Nat.le_of_lt lt
   have live := running_has run
   refine ⟨bound, X, mem, ⟨arg, root⟩, mode,
-    R.node_covers le tp lt live now run at_ mem root false (fun m lem => ?_) fresh, ?_⟩
+    R.node_covers le tp lt live now run at_ mem root nf false (fun m lem => ?_) fresh, ?_⟩
   · obtain ⟨q, hq, cov⟩ := cuts m lem
     unfold Realization.reachedAt at hq
     obtain ⟨l, hl, hq⟩ := List.mem_flatMap.mp hq
@@ -87,7 +87,7 @@ theorem RowPremises.operand (R : RowPremises prog c r env ms p)
     rw [same] at selected
     have named : NamedPath prog f b i X.path :=
       .inr ⟨X, mem, ⟨arg, root⟩, X.path.steps.length, by simp [CodePath.upTo]⟩
-    refine reached_back res (R.crossed le tp lt live now run at_ named root res)
+    refine reached_back nf res (R.crossed le tp lt live now run at_ named root res)
       (fun q h => ?_) hl false selected ⟨d, seen, covers⟩
     cases hit : q.covers a.place with
     | false => rfl
@@ -142,7 +142,7 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     have reaches := R.rows t lt s z fr fn i f b _ _ _ n a now run at_ ran.row here hnow
       (passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)) passed.1
     obtain ⟨X, op⟩ := operand_of_anchor reaches (summary _ _ _ ran.row here now hnow)
-    exact R.operand (a := a) lt run at_ (.inr ⟨s, z, fr, run, mine,
+    exact R.operand (a := a) passed.unfrozen lt run at_ (.inr ⟨s, z, fr, run, mine,
       (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) reaches.1 op untouched
   | control ran made _ =>
     obtain ⟨rfl, row⟩ := rowOf ran

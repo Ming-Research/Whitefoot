@@ -262,6 +262,9 @@ theorem _root_.Kernel.PassedTo.kind (h : PassedTo c env r ms p A t q) :
   · exact .inl ⟨d, x, root⟩
   · exact .inr ⟨o, root⟩
 
+theorem _root_.Kernel.PassedTo.unfrozen (h : PassedTo c env r ms p A t q) : q.root.isFrozen = false := by
+  rcases h.kind with ⟨_, _, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> rfl
+
 /-- A frame begun from the activation reaches a place that was passed outside
 itself (`PassedIn`). -/
 theorem passed_in (h : PassedTo c env r ms p A t q) {t' : Nat} (le : t' ≤ t) {y : Strand P} {fr : Frame P}

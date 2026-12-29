@@ -173,6 +173,7 @@ theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
     (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some whole)
     (route : Route (r.states fn i).tc whole l)
     {d : Place} {write : Bool} {endSel : Sel}
+    (nf : d.root.isFrozen = false)
     (stable : StableCuts ms j t (r.states fn i).tc (r.val (ms q) fr)
       (walkBase (ms q).store fr.act (r.targets (ms q) fr) l) (walkSteps l) d)
     (sel : l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms t).store fr.act
@@ -218,7 +219,7 @@ theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
     rw [end_]
     rw [← base t (Nat.lt_of_lt_of_le after qt) (Nat.le_refl _)]
     cases l <;> exact sel
-  obtain ⟨startSel, selected, covered, same⟩ := StepsAlike.backToLaunch alike
+  obtain ⟨startSel, selected, covered, same⟩ := StepsAlike.backToLaunch nf alike
     (fun h bound ⟨_, touched, covers⟩ =>
       stable _ (by omega) (show j + 1 + h < t by omega) (touched.under covers)) wide last hit
   refine ⟨startSel, ?_, covered, same⟩

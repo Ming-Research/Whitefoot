@@ -193,7 +193,7 @@ theorem RowPremises.node_covers (R : RowPremises prog c r env ms p) {e q t n : N
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} (le : e ≤ t) (qp : q ≤ p)
     (lt : t < p) (has : (ms e).hasFrame fr.act) (at_S : StoreAt c env ms t n S) (run : RunningFrame c env (ms q) s st fr)
     (at_ : AtNode prog r fr.point fn i f b) {X : PathAccess} (mem : X ∈ nodeContributes prog b i) {y : String}
-    (root : X.path.root = .refParam y) {w : Bool} {d : Place} (during : Bool) {N : Nat}
+    (root : X.path.root = .refParam y) {w : Bool} {d : Place} (nf : d.root.isFrozen = false) (during : Bool) {N : Nat}
     (h : ∀ m ≤ N, ∃ l ∈ (r.states fn i).reached w (X.path.upTo m),
       Hit (r.states fn i).tc (r.val (ms q) fr) (rootStore (ms q).store S fr.act X.path) fr.act (r.targets (ms q) fr) w d
         (if during then l.duringCall else l)) (untouched : ¬ Touched ms e t n d) :
@@ -205,7 +205,7 @@ theorem RowPremises.node_covers (R : RowPremises prog c r env ms p) {e q t n : N
   rw [up_to_cut _ small]
   obtain ⟨l₀, mem₀, z, sel, hit⟩ := h m small
   obtain ⟨l, res⟩ := reached_resolves mem₀
-  refine reached_back res (R.crossed (a := X.path.upTo m) le qp lt has at_S run at_ (.inr ⟨X, mem, ⟨y, root⟩, m, rfl⟩) root
+  refine reached_back nf res (R.crossed (a := X.path.upTo m) le qp lt has at_S run at_ (.inr ⟨X, mem, ⟨y, root⟩, m, rfl⟩) root
     res) (fun z hz => ?_) mem₀ during sel hit
   cases cov : z.covers d with
   | false => rfl
@@ -217,9 +217,9 @@ theorem RowPremises.node_reached (R : RowPremises prog c r env ms p) {e q t n : 
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} (le : e ≤ t) (qp : q ≤ p)
     (lt : t < p) (has : (ms e).hasFrame fr.act) (at_S : StoreAt c env ms t n S) (run : RunningFrame c env (ms q) s st fr)
     (at_ : AtNode prog r fr.point fn i f b) {w : Bool} {d : Place} (h : NodeReaches prog r (ms q) fr S fn i b w d)
-    (untouched : ¬ Touched ms e t n d) : NodePath prog r (ms q) fr (ms e).store fn i b w d := by
+    (nf : d.root.isFrozen = false) (untouched : ¬ Touched ms e t n d) : NodePath prog r (ms q) fr (ms e).store fn i b w d := by
   obtain ⟨bound, X, mem, ⟨y, root⟩, write, reaches⟩ := h
-  refine ⟨bound, X, mem, ⟨y, root⟩, write, R.node_covers le qp lt has at_S run at_ mem root false (fun m lem => ?_) untouched⟩
+  refine ⟨bound, X, mem, ⟨y, root⟩, write, R.node_covers le qp lt has at_S run at_ mem root nf false (fun m lem => ?_) untouched⟩
   obtain ⟨z, hz, cov⟩ := reaches m lem
   unfold Realization.reachedAt at hz
   obtain ⟨l, hl, hz⟩ := List.mem_flatMap.mp hz
@@ -251,7 +251,7 @@ theorem RowPremises.node_written_at (R : RowPremises prog c r env ms p) {q t : N
     (R.stored q lt) run at_.site at_.fn at_.body ran mem
     (passed_in (passed.root root.symm) le hy hh .self at_.site (.inl rfl))
   refine ⟨bound, X, contributed, ⟨y, rooted⟩, fun _ => write, R.node_covers eq qp lt has
-    (.inl ⟨rfl, rfl⟩) run at_ contributed rooted false (fun m lem => ?_) clean, ?_⟩
+    (.inl ⟨rfl, rfl⟩) run at_ contributed rooted passed.unfrozen false (fun m lem => ?_) clean, ?_⟩
   · obtain ⟨x, hx, above⟩ := over m lem
     unfold Realization.placesAt OverlapAt.places at hx
     obtain ⟨sel, hsel, hx⟩ := ViewsProof.mem_places hx
@@ -274,7 +274,7 @@ theorem RowPremises.node_written_at (R : RowPremises prog c r env ms p) {q t : N
       unfold OverlapAt.reached
       rw [res]
       exact List.mem_cons_self
-    refine reached_back res alike (fun u hu => ?_) reached false
+    refine reached_back passed.unfrozen res alike (fun u hu => ?_) reached false
       ((select_same (root_store_same rooted rfl) fr.act _ l).trans hsel)
       ⟨z, accessed_less (v := true) (fun _ => rfl) hz, cov⟩
     cases hit : u.covers d with
@@ -363,7 +363,7 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
         · exact fun ⟨⟨z, res, over⟩, left⟩ => ⟨⟨z, res, ov_covers_trans over cov⟩, left.later pre⟩
         · exact fun h => h.less (fun _ => writes) cov
       · exact .inr (R.node_reached (Nat.le_refl t) le tp (running_has run)
-          (.inr ⟨s₁, y, fr, run, mine, (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) run at_ reaches touched)
+          (.inr ⟨s₁, y, fr, run, mine, (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) run at_ reaches passed.unfrozen touched)
     | control ran made since =>
       obtain ⟨rfl, row⟩ := rowOf ran
       cases made with
