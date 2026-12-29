@@ -1,4 +1,5 @@
-import Fixtures.FormationCuts
+import Fixtures.RootKeys
+import Fixtures.CallViews
 import Fixtures.MapMeasures
 import Fixtures.ReferentVersionsTesting
 import Fixtures.EntryReturnInstances
@@ -75,14 +76,14 @@ private def runLoop (call : Bool) (ks ls : Prelude.KeySet) : Option (List Bool) 
     let fresh ← get "fresh"
     return (get, c, chosen, fresh)
   let word := fun n key => Held.ref (m.below [Layout.lengths, n]) [outer key]
-  return [admitted, backs.take 2 == (if call then [true, true] else [])] ++
-    ((seen.take 2).zipIdx.map fun ((get, c, chosen, fresh), i) =>
+  let rounds := (seen.take 2).zipIdx.map fun ((get, c, chosen, fresh), i) =>
     let (set, key) := if i == 0 then (ks, "first") else (ls, "second")
     let expected := fun (s : Prelude.KeySet) k => Held.range m.keyedBase (s.keys.map m.entry) [outer k]
     get "saved" == some (expected ks "first") && chosen == expected set key &&
     get "old" == some (word ks.keys.length "first") && get "kept" == get "old" &&
     fresh == word set.keys.length key && get "a" == some (num ks.keys.length) &&
-    (!call || get "echoed" == get "a") && get "b" == get "a" && c == num set.keys.length)
+    (!call || get "echoed" == get "a") && get "b" == get "a" && c == num set.keys.length
+  return [admitted, backs.take 2 == (if call then [true, true] else [])] ++ rounds
 
 private def examples : List (Prelude.KeySet × Prelude.KeySet) :=
   [(MapMeasures.twoKeys, MapMeasures.oneKey), (MapMeasures.twoKeys, ⟨2, 18, [[1], [2]]⟩),
@@ -166,14 +167,20 @@ private def observedSibling (take arm : Bool) : Option (Bool × List String) := 
   let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
   let ms := machines code
   let last ← ms.getLast?
+  if take then
+    guard ((lookup last.store ([], 0) "taken").isSome && (lookup last.store ([], 0) "s").isNone)
+    let f ← StatementInstances.atPoint last
+    guard (f.point.fn == "main" && f.point.pos == (if arm then [6] else [7]))
   return ((ms.findSome? fun m => lookup m.store ([], 0) "seen") == some (num 5),
     (stopsOf code {} last).filterMap fun
       | (_, .stuck why) => some why
       | _ => none)
 
+private def missingRead := "a read of a place that does not exist, holds no value or does not admit it"
+
 #eval OwnFixture.expectEq "match and destructure a sibling before and after consumption"
   ([false, true].flatMap fun take => [false, true].map fun arm => observedSibling take arm)
-  [some (true, []), some (true, []), some (false, []), some (false, [])]
+  [some (true, []), some (true, []), some (false, [missingRead]), some (false, [missingRead])]
 
 end Found
 
@@ -202,6 +209,7 @@ private def transfer : Option (List Bool) := do
   let dst := slots [4] 3
   let src := slots [7] 2
   let ([x, y], out) ← rowGives "append" [(list, dst), (list, src)] | none
+  let exposed ← y.setAt [Layout.len] (some (u64V 1))
   let ([z], placed) ← rowGives "place_back" [(list, y), (u64, u 9)] | none
   let ([w], read) ← rowGives "take_back" [(list, z)] | none
   let different := slots [9] 2
@@ -218,9 +226,22 @@ private def transfer : Option (List Bool) := do
     z == slots [9] 2 && read == u 9 && w == y,
     !(CallPremisesTesting.judged "append" [] [dst, src] [dst, src] [slots [4, 9] 3, y]).premises,
     snapshot src && !snapshot different,
-    ReferentVersionsTesting.leaves "append" [] [dst, different] [dst, src] [x, y] == [false, true]]
+    ReferentVersionsTesting.leaves "append" [] [dst, different] [dst, src] [x, y] == [false, true],
+    (exposed.at? [Layout.slots, 0]).isNone && (rowGives "take_back" [(list, exposed)]).isNone,
+    !(CallPremisesTesting.judged "place_back" [9] [y] [y] [exposed]).premises]
 
-#eval OwnFixture.expectEq "transfer then reuse a slot" transfer (some (List.replicate 8 true))
+#eval OwnFixture.expectEq "transfer then reuse a slot" transfer (some (List.replicate 10 true))
+
+open CallViews.LengthBesideElement
+
+/-- With the reduced layout of CallViews, writing just the length
+can expose a difference at the old second slot. -/
+private def visible (n : Int) : Bool :=
+  shownAlike (windows [element]) (body [element]) (values [element] 1)
+    (holding [element] 1 [1, 3, 7]) (holding [element] 1 [2, 3, n])
+    (places [element] 1 "resize")
+
+#guard visible 7 && !visible 9
 
 end Windows
 end SelectionCuts
