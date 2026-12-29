@@ -282,7 +282,7 @@ theorem params_there (accepts : R.Accepts src) (reads : R.Reads src) {f : Source
   | none => rfl
   | some e =>
     have named : d.parameter = referentName e.parameter := (names _ (StateProof.mem_of_lookup _ other)).2
-    have own : referentBinding d.parameter = none := ClauseReads.parameter_own reads hf (names _ mem).1
+    have own : referentBinding d.parameter = none := (FormsProof.params_own reads hf _ (names _ mem).1).1
     rw [named, referentBinding_referentName] at own
     cases own
 
