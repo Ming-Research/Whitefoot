@@ -85,6 +85,30 @@ end Select
 
 /-! ## A reference -/
 
+/-- A path from a spot of the selected root to each place of the reference. -/
+def SpotPaths (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (ref : String) (h : Held) (ty : σ.Ty) : Prop :=
+  ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+    ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2
+
+theorem spot_present {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThere σ s ty h) :
+    ∀ x ∈ h.typedPlaces ty, (ownedAt s x.1).isSome = true := by
+  obtain ⟨w, got, typed⟩ := there
+  intro x mem
+  cases h with
+  | owned _ => cases mem
+  | ref p ks =>
+    obtain rfl := List.mem_singleton.mp mem
+    change ownedAt s p = some w at got
+    exact Option.isSome_iff_exists.mpr ⟨w, got⟩
+  | range b es ks =>
+    obtain ⟨_, _, el, elem, all⟩ := typed
+    rw [Held.typedPlaces, elem] at mem
+    simp only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] at mem
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨u, hu, _⟩ := all p hp
+    exact Option.isSome_iff_exists.mpr ⟨u, hu⟩
+
 /-- A place selected from what a reference refers to is the one the reference's selected
 target names. -/
 theorem is_through (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
@@ -92,7 +116,8 @@ theorem is_through (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     {u : Owned} {h : Held} {refTy ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (type : st.tyOf (st.canon ref) = some refTy) (refers : σ.referent refTy = some ty)
     (valid : referenceValid st a v ref = true) (source : SelectedSource σ st v a.store ref h ty)
-    (kept : TargetKept σ st v ref)
+    (kept : TargetKept σ st v ref) (there : ReferentThere σ a.store ty h)
+    (paths : st.holdersOf ref = [] → SpotPaths σ st v a ref h ty)
     (selected : selectedPlace σ a.store (contentIndex (evalAll σ v st)) ty h (path.canonical st.canon) = some p)
     (got : ownedAt a.store p = some u)
     (alike : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
@@ -103,8 +128,8 @@ theorem is_through (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         heldWithin σ st v t (t.capture.source (st.canon ref)) = true) :
     (∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t path = some p) ∧
-      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref := by
-  refine ⟨?_, valid, fun _ h' t' ty' content' type' refers' => ?_⟩
+      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a ref := by
+  refine ⟨?_, valid, fun unheld h' t' ty' content' type' refers' => ?_⟩
   · obtain ⟨t, one, resolves⟩ := source
     have among : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
       rw [one]
@@ -123,7 +148,8 @@ theorem is_through (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     cases type'
     rw [refers] at refers'
     cases refers'
-    exact ⟨source, kept⟩
+    obtain ⟨t, one, at_⟩ := source
+    exact ⟨t, one, at_, kept t one, fun x mem => ⟨spot_present there x mem, paths unheld t one x mem⟩⟩
 
 /-! ## A reference to a number of selected entries -/
 
@@ -277,6 +303,7 @@ structure RefBase (σ : StateSetting) (prm : RowParams) (source : Source) (at_ :
   there : ReferentThere σ a.store ty h
   selected : SelectedSource σ st v a.store ref h ty
   kept : TargetKept σ st v ref
+  paths : st.holdersOf ref = [] → SpotPaths σ st v a ref h ty
   leads : (pathTy σ ty at_.path).isSome = true
   /-- The steps from a reference to one place. -/
   one : ∀ p ks w, h = .ref p ks → ownedAt a.store p = some w →
@@ -381,7 +408,7 @@ theorem Reached.is (laws : StateLaws (R.setting src)) {prm : RowParams}
       cases none_
     · rw [goes] at goes'
       cases goes'
-      exact is_through laws well covers content base.type base.refers base.valid base.selected base.kept selected got
+      exact is_through laws well covers content base.type base.refers base.valid base.selected base.kept base.there base.paths selected got
         (fun t one => base.alike t _ u one selected got) fun t one other => ⟨base.address t _ u one other selected got, base.within t one other⟩
   rcases says with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b, es, ks, content, says⟩⟩
   · cases empty : ownedAt a.store (Place.binding act r) with

@@ -136,6 +136,7 @@ theorem root_run (laws : StateLaws σ) (well : st.WellFormed = true)
     (from_ : rootSource st a root = some source) (least : 0 ≤ z) (order : z ≤ u)
     (made : RunMade (some (tc.subscript base)) a.store z u (.ref b source.selectors) run)
     (counted : ∀ r es ks, run = .range r es ks → σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
+    (indexed : ∀ v, prior v → CoversUnder σ st a v → PathCounted σ st v path)
     (each : ∀ v, prior v → CoversUnder σ st a v → EndsHold st v lo hi z u ∧
       ∀ ver, st.rootVer root = some ver → runBase σ st v a ver p source (path.canonical st.canon) = some b) :
     RunNamed st (.formRange name len root path ty (.interval mode lo hi none) (.sub (.name hi) (.name lo))) name run a prior := by
@@ -143,7 +144,7 @@ theorem root_run (laws : StateLaws σ) (well : st.WellFormed = true)
   exact run_named laws well formed cells refers elements type storage.element (fun _ => ⟨w, storage.typed⟩) at_ from_
     (storage.captures laws cells elements ordinary least order mode _) (counted _ _ _ rfl) fun v holds covers =>
       ⟨(each v holds covers).2, storage.selects laws cells (each v holds covers).1 least order _,
-        fun x none_ => by cases none_⟩
+        (fun x none_ => by cases none_), indexed v holds covers⟩
 
 /-- A run formed below a root, a part of the run that the reference `x` holds there. -/
 theorem root_part (laws : StateLaws σ) (well : st.WellFormed = true) (cells : σ.rangeCells = some tc)
@@ -156,6 +157,7 @@ theorem root_part (laws : StateLaws σ) (well : st.WellFormed = true) (cells : �
     (captured : captureTyped σ whole (some m) a.store r (.range r es ks) = true) (of_ : σ.element whole = some el)
     (least : 0 ≤ z) (order : z ≤ u) {sub? : Option Subscript} (made : RunMade sub? a.store z u (.range r es ks) run)
     (counted : ∀ r es ks, run = .range r es ks → σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
+    (indexed : ∀ v, prior v → CoversUnder σ st a v → PathCounted σ st v path)
     (each : ∀ v, prior v → CoversUnder σ st a v → EndsHold st v lo hi z u ∧
       contentIn (evalAll σ v st) (st.canon x) = some (.range r es ks) ∧
       validReferenceSource st a (evalAll σ v st) (st.canon x) true = true ∧
@@ -168,7 +170,7 @@ theorem root_part (laws : StateLaws σ) (well : st.WellFormed = true) (cells : �
     (captured_part captured of_ elements ordinary stored _ _) (counted _ _ _ rfl) fun v holds covers => by
       obtain ⟨ends, held, valid, leads⟩ := each v holds covers
       exact ⟨leads, selects_part held stored ends.lower ends.upper least order most _,
-        fun y same => by cases same; exact valid⟩
+        (fun y same => by cases same; exact valid), indexed v holds covers⟩
 
 /-- A run taken of the run the reference `ref` holds. -/
 theorem slice_part (laws : StateLaws σ) (well : st.WellFormed = true) (cells : σ.rangeCells = some tc) {ref : String}

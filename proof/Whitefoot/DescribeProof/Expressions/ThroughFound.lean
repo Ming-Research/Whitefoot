@@ -330,7 +330,7 @@ theorem through_own (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   | range b es ks =>
     obtain ⟨run, _, _, parent, _, _, _, each⟩ := source
     have below : ∀ e ∈ heldPlaces (.range b es ks), ∃ k, e = ⟨p0.root, p0.path ++ k⟩ := fun e listed =>
-      below_root none_ ((each e listed).2.2 "")
+      below_root none_ ((each e listed).2 "")
     have kind : t.capture.source (st.canon ref) = st.canon ref ∧ t.capture.below = [] := by
       cases capture : t.capture with
       | element _ _ =>
@@ -373,7 +373,7 @@ theorem through_own (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
         clear fun b es ks is_ => strict b es ks ?_
       · intro e listed
         rcases held_ with ⟨b, es, ks', rfl, ⟨_, _, parent, _, _, _, each⟩, _⟩ | ⟨q', ks', rfl, parent, _, _, known⟩
-        · exact below_root none_ ((each e listed).2.2 "")
+        · exact below_root none_ ((each e listed).2 "")
         · cases List.mem_singleton.1 listed
           exact below_root none_ (known "")
       · rw [source, canon, from_, is_]

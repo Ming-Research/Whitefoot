@@ -467,6 +467,34 @@ def sinceTaken (text : String) : Except String (List (String × List (Option Boo
   (· == [("as it was", [some true, some true, some true]), ("emptied", [some false, some true, some true]),
     ("moved", [some false, some false, none])]) (sinceTaken beside)
 
+/-- Take the spots just after the formation and again after consuming the
+offset. Removing either list breaks the route independently. -/
+def spotChecks (text : String) : Except String (List Bool) := do
+  let ⟨d, cuts, stops⟩ ← cutsAlong text
+  unless stops.isEmpty do throw s!"not taken: {stops}"
+  let some c := cuts.find? fun c => c.taken && c.ref?.isSome | throw "no use"
+  let some ref := c.ref? | throw "no reference"
+  let some t := c.target? | throw "no selected target"
+  let some ty := c.refers? | throw "no type"
+  let some h := c.held? | throw "no range"
+  let _ :: first :: _ := cuts.dropWhile fun k => !(formsRun k.act && mainName k.act == some ref)
+    | throw "no formation"
+  let σ := tracedOf d
+  let points := h.typedPlaces ty
+  let starts := rootSpots σ first.st first.v first.a t.root
+  let ends := rootSpots σ c.st c.v c.a t.root
+  let check := fun (xs ys : List (Place × σ.Ty)) => points.all fun x =>
+    xs.any fun u => ledB σ first.a.store u.1 u.2 x.1 x.2 &&
+      ys.any fun y => ledB σ c.a.store y.1 y.2 u.1 u.2
+  return [!points.isEmpty, (first.st.rootVer t.root).bind first.st.tyOf |>.isSome,
+    (first.st.targetsOf first.st.nodes.length ref).filter (RefTarget.selected first.v first.memo) == [t],
+    decide (contentIn first.memo (first.st.canon ref) = some h), check starts ends, check [] ends,
+    check starts [], (c.st.holdersOf ref).isEmpty, resolvesB c.st c.v c.a ref,
+    resolvesB c.st c.v { c.a with store := { c.a.store with roots := [] } } ref]
+
+#eval expectRun "a typed path from the run's formation through the consumed offset"
+  (· == [true, true, true, true, true, false, false, true, true, false]) (spotChecks beside)
+
 end PlacePremises
 
 /-! ## The other controls -/

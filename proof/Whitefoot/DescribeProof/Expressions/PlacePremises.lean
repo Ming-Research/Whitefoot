@@ -274,8 +274,43 @@ def MeasuredRootsHeld : Prop :=
     at_.through = none → at_.root = some r → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
 
+/-- At production only, the version of the selected root and a typed path
+from one of its spots to each element. GivenCut carries the actual row.
+#2272 supplies run sources and #2259 the other sources. -/
+def SpotStarts : Prop :=
+  ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h tr ty,
+    contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
+    st.tyOf (st.canon ref) = some tr → (R.setting src).referent tr = some ty →
+    (at_.path = [] → ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) →
+    ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+    ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
+      ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2
+
+/-- #2259 keeps an anchor for the path. Its holder can change. The new
+anchor need only lead to the old one, never all the way to the element. -/
+def SpotLinks : Prop :=
+  ∀ {p at_ ref between after later S a mid c out},
+    GivenCut R src m prior s f fn rd q written p at_ ref (between ++ after) later S a mid →
+    ThroughCut R src m prior s f fn rd q written p at_ ref after later (S.applyAll between) c out →
+    ActsTaken (R.setting src) S between a c mid out →
+    ∀ v w, mid v → CoversUnder (R.setting src) S a v → out w →
+    CoversUnder (R.setting src) (S.applyAll between) c w →
+    AfterTaken f.readAct S (S.applyAll between) a.store c.store v w →
+    (S.applyAll between).holdersOf ref = [] →
+    ∀ h tr ty, contentIn (evalAll (R.setting src) v S) (S.canon ref) = some h →
+    S.tyOf (S.canon ref) = some tr → (R.setting src).referent tr = some ty →
+    ∀ t, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v S)) = [t] →
+    ∀ ver base, S.rootVer t.root = some ver → S.tyOf ver = some base →
+    ∀ x ∈ h.typedPlaces ty, (ownedAt c.store x.1).isSome = true →
+    ∀ u ∈ rootSpots (R.setting src) S v a t.root, LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2 →
+    ∃ y ∈ rootSpots (R.setting src) (S.applyAll between) w c t.root,
+      LedFrom (R.setting src) c.store y.1 y.2 u.1 u.2
+
 /-- The premises about references that places in use go through, one for each owner. -/
 structure ThroughPremises : Prop where
+  starts : SpotStarts R src m prior s f fn rd q written
+  links : SpotLinks R src m prior s f fn rd q written
   live : ReferencesLive R src m prior s f fn rd q written
   alike : AddressesAlike R src m prior s f fn rd q written
   known : KnownRootsHeld R src m prior s f fn rd q written

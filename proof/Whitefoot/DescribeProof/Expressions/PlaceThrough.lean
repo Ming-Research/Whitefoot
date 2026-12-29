@@ -210,6 +210,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
     there
     selected := K0.selected
     kept := K0.kept
+    paths := K0.paths
     leads
     one := fun p0 ks w is here => ⟨(one p0 ks w is here).2 K0, (one p0 ks w is here).1⟩
     element

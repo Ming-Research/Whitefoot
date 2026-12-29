@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.PlacePremises
+import Whitefoot.DescribeProof.HeldReferences.Spots
 
 /-!
 # The steps of a place below a reference (part L8, #2200)
@@ -105,6 +106,7 @@ structure RefKnown (σ : StateSetting) (st : State σ) (c : ArrivalAt σ) (v : S
   there : ReferentThere σ c.store ty h
   selected : SelectedSource σ st v c.store ref h ty
   kept : TargetKept σ st v ref
+  paths : st.holdersOf ref = [] → SpotPaths σ st v c ref h ty
   within : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
     t.capture ≠ .plain → heldWithin σ st v t (t.capture.source (st.canon ref)) = true
 
@@ -204,6 +206,10 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     have gcut := cut.whole empty
     obtain ⟨selected, kept⟩ := P.live.selected gcut v holds covers h refTy ty content type refers
     exact ⟨P.live.valid cut v holds covers, P.live.typed cut v holds covers h refTy ty content type refers, selected, kept,
+      fun _ t one x hx => by
+        obtain ⟨_, _, _, _, path⟩ := P.starts gcut v holds covers h refTy ty content type refers
+          (fun _ => nonNumber) t one x hx
+        exact path,
       fun _ one other => (whole_target P gcut empty holds covers content type refers nonNumber one other).1⟩
   obtain ⟨e, mem, there⟩ := still
   have valid := P.live.valid cut v holds covers
@@ -227,9 +233,20 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     exact (A.carried.type has_).symm.trans type
   obtain ⟨selected1, kept1⟩ := P.live.selected gcut v1 holds1 covers1 h refTy ty content1 type1 refers
   have lies := fun t one other => P.within gcut v1 holds1 covers1 h t content1 one other fun nowhere => absurd nowhere empty
+  have paths : (st1.applyAll between).holdersOf ref = [] →
+      SpotPaths (R.setting src) (st1.applyAll between) v c ref h ty := by
+    intro unheld t one x hx
+    rw [filter_carried A.carried known has_] at one
+    obtain ⟨ver, base, hv, hb, u, hu, led⟩ :=
+      P.starts gcut v1 holds1 covers1 h refTy ty content1 type1 refers
+        (fun nil => absurd nil empty) t one x hx
+    have present := spot_present there_ x hx
+    obtain ⟨y, hy, link⟩ := P.links (between := between) gcut cut taken v1 v holds1 covers1 holds covers A
+      unheld h refTy ty content1 type1 refers t one ver base hv hb x hx present u hu led
+    exact ⟨y, hy, HeldReferences.ledFrom_trans link (led_emptied A.store led present)⟩
   refine ⟨valid, there_, A.source_after known has_ selected1
     (fun t one other => heldWithin_ordinary (lies t one other)) mem there,
-    A.kept_after known has_ kept1, fun t one plain => ?_⟩
+    A.kept_after known has_ kept1, paths, fun t one plain => ?_⟩
   rw [filter_carried A.carried known has_] at one
   obtain ⟨t', one', leads⟩ := selected1
   rw [one] at one'
@@ -294,7 +311,7 @@ theorem through_named (given : OperandPremises env start received m prior s f K 
   refine ⟨K0, ⟨fun r root => absurd (show none = some r from root) (by simp), fun ref' goes => ?_⟩⟩
   have goes : some ref = some ref' := goes
   cases goes
-  refine is_through prem.laws wf covers content type refers K0.valid K0.selected K0.kept selected got
+  refine is_through prem.laws wf covers content type refers K0.valid K0.selected K0.kept K0.there K0.paths selected got
     (fun t one => through_alike P cut split_ holds covers content type refers K0 selected got one) fun t one other =>
       ⟨P.alike.address cut split_ v holds covers h refTy ty t e U content type refers one other
           (fun nowhere => absurd nowhere steps) selected got,

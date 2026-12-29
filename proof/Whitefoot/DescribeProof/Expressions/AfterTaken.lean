@@ -52,7 +52,7 @@ theorem led_emptied {s u : Store} (h : Emptied s u) {p x : Place} {ty el : σ.Ty
     LedFrom σ u p ty x el := by
   obtain ⟨path, rfl, steps⟩ := way
   obtain ⟨w, value⟩ := Option.isSome_iff_exists.mp there
-  have root : (u.root? p.root).isSome = true := owned_root value
+  have root : (u.root? p.root).isSome = true := owned_root (p := p.below path) value
   have tags : tagsAt u p = tagsAt s p := by
     funext q
     unfold tagsAt tagAt
