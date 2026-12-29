@@ -331,17 +331,42 @@ theorem Follows.chain {i : Input R} {sizes taken m xs} (h : i.Follows sizes take
   | start => exact .refl _
   | next _ _ edge ih => exact ih.tail edge
 
+open InOrder in
+theorem projectionReads (sizes : Extra) (m : Event) :
+    SequentialArrivals.Reads (strand Point.own (stack d.nodes) (ofExtra sizes).number) m
+      (project (ofExtra sizes) d.nodes m) := by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
+  · intro x o
+    change (mode Point.own x.mode).begun o = x.mode.begun o
+    cases x.mode <;> rfl
+  · intro k
+    change (m.strands.map (strand Point.own (stack d.nodes) (ofExtra sizes).number)).any _ = _
+    rw [List.any_map]
+    refine congrArg (List.any m.strands) (funext fun x => ?_)
+    have waits : (mode Point.own x.mode).joins k = x.mode.joins k := by cases x.mode <;> rfl
+    change ((mode Point.own x.mode).joins k || (stack d.nodes x.frames).any fun g => g.children.contains k) =
+      (x.mode.joins k || x.frames.any fun f => f.children.contains k)
+    rw [waits, stack_children]
+
 /-- Fix the run and projection by the witness. Only the numbering
 and the step evidence for the supplied history remain to be produced. -/
 def Simulation (m : Event) (xs : Path) : Prop :=
   ∃ (sizes : Extra) (V : SequentialArrivals.Reading (i.real d) (InOrder.inOrder (i.real d) sizes m)),
     V.view = InOrder.project (ofExtra sizes) d.nodes ∧
+    V.strand = InOrder.strand InOrder.Point.own (InOrder.stack d.nodes) (ofExtra sizes).number ∧
     V.Goes = (InOrder.inOrder (i.real d) sizes m).Goes ∧
-    i.Follows sizes V.Taken m xs ∧ V.Lawful m ∧ V.KnownTo m
+    i.Follows sizes V.Taken m xs ∧ V.StepLaws m ∧ V.KnownTo m
 
 theorem Simulation.stands {i : Input R} {d : Reading R} {m xs}
-    (sim : i.Simulation d m xs) (entry : i.Initial d) : HandlesCountedIn m ∧ m.statementsLive := by
-  obtain ⟨sizes, V, _, _, path, law, known⟩ := sim
+    (sim : i.Simulation d m xs) (entry : i.Initial d) (limit : NoneTaken m) : HandlesCountedIn m ∧ m.statementsLive := by
+  obtain ⟨sizes, V, view, strand, _, path, steps, known⟩ := sim
+  have law : V.Lawful m := by
+    refine ⟨steps, limit, InOrder.order_home_root m, path.chain, ?_, ?_⟩
+    · rw [view]
+      exact InOrder.project_start (ofExtra sizes) d.nodes i.code
+    · intro u
+      rw [strand, view]
+      exact projectionReads d sizes u
   have here := SequentialArrivals.Reading.Stands.along law known path.chain
     (.initial law (entry.checks sizes m) entry.cells) (.refl m)
   exact ⟨here.counted law, here.live⟩
@@ -385,9 +410,9 @@ theorem Local.rules (h : i.Local d read) (basis : i.Basis d) (covered : StepStay
     (formed : SitesFormed (R.code i.src)) :
     OrderedRules i.code i.env (R.judges i.src) (i.view d) (i.Done d read) := by
   letI := R.bodyTypes i.src
-  refine ⟨fun m xs ex none past => ((h.simulate m xs ex none past).stands h.initial).1, ?_, h.launch⟩
+  refine ⟨fun m xs ex none past => ((h.simulate m xs ex none past).stands h.initial none).1, ?_, h.launch⟩
   intro m xs ex none past count order
-  have live := ((h.simulate m xs ex none past).stands h.initial).2
+  have live := ((h.simulate m xs ex none past).stands h.initial none).2
   have earlier := DescribeProof.earlier_history (X := i.Done d read) ex
     (fun u v src reach edge path ys run => (past u v src reach edge path ys run).1)
   have before : ∀ ms, ms <:+ xs → R.DescribedAsSource i.src i.env i.start ms := by
