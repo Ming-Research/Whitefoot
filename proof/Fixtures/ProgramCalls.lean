@@ -748,3 +748,36 @@ def secondBoundaries : Bool := Id.run do
 #guard callVerdicts secondText == some []
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+def slotWrite := processBundle
+  (include_str "../../tests/conformance/cases/eff1-pos-index-parameter-written-after-last-access.wf")
+def outsideRange := processBundle
+  (include_str "../../tests/conformance/cases/own7-pos-index-outside-range-separate.wf")
+def indexedResult := processBundle
+  (include_str "../../tests/conformance/cases/call4-pos-indexed-writable-set-result.wf")
+
+def assignmentPhases : Option Bool := do
+  let data ← (readChapters given indexedResult []).calls.toOption
+  let main ← data.readings.lookup "main"
+  let (_, call) ← data.points.bodies.nodeAt "main" ([2], 0)
+  let (_, store) ← data.points.bodies.nodeAt "main" ([2], 1)
+  return !(main.view.contributes call).any (·.write) && (main.view.contributes store).any fun a =>
+    a.write && ((data.nodeStates "main" store).resolve a.path).isSome
+
+def lateInvariant : Option String := do
+  let src := bundle "fn main(x: u64) -> result: unit pure {\n  return unit;\n  invariant late: x <= 1_u64;\n}\n"
+  let data ← (readChapters given src []).calls.toOption
+  let main ← data.readings.lookup "main"
+  let some (.unreachable j) := fn11Check main.view | none
+  return lineAt src (← main.sites.lookup j)
+
+#guard callVerdicts slotWrite == some []
+#guard callVerdicts outsideRange == some []
+#guard callVerdicts indexedResult == some []
+#guard assignmentPhases == some true
+#guard lateInvariant == some "invariant late: x <= 1_u64;"
+#eval ([slotWrite, outsideRange, indexedResult].map callVerdicts, assignmentPhases, lateInvariant)
+
+end Kernel.ReadProgram.Fixtures
