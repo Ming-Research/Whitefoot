@@ -106,6 +106,9 @@ import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
+import Fixtures.NestedSteps
+import Fixtures.NestedBinding
+import Fixtures.NestedBirth
 import Fixtures.NestedSelection
 import Fixtures.SharedOffsets
 import Fixtures.OverlapStall
