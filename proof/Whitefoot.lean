@@ -1846,6 +1846,7 @@ import Whitefoot.DescribeProof.ObjectPrefix
 import Whitefoot.DescribeProof.ListedActs
 import Whitefoot.DescribeProof.ObjectRows
 import Whitefoot.DescribeProof.ObjectSites
+import Whitefoot.DescribeProof.CreationTypes
 import Whitefoot.DescribeProof.ObjectsMade
 import Whitefoot.DescribeProof.GuardedStates
 import Whitefoot.DescribeProof.CreatedStates
