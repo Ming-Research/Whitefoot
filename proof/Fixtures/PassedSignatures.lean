@@ -80,6 +80,13 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     (fn x : String) : DescribePremises (copied w fn x) permits src env start received :=
   { h with
     accepts := { h.accepts with }
+    creationSites := {
+      source := h.creationSites.source
+      supplied := by
+        intro m s st f store es walk v d next run no row own lookup
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, mark, _⟩ :=
+          h.creationSites.supplied m s st f store es walk v d next run no row own lookup
+        cases (only.points f.point).symm.trans mark }
     base := { h.base with
       host := { h.base.host with
         outcomes := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
@@ -216,7 +223,11 @@ private theorem described (only : SourceOnly R src env start) (h : R.Described s
   cases ms with
   | nil => trivial
   | cons m prior =>
-    refine ⟨?_, ⟨h.2.made, h.2.brought⟩⟩
+    refine ⟨?_, ⟨h.2.made, h.2.brought, ?_⟩⟩
+    swap
+    · rintro _ _ _ _ _ ⟨_, _, _, _, f, _, _, _, _, _, created⟩
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, mark, _⟩ := created
+      cases (only.points f.point).symm.trans mark
     intro t f ready source
     obtain ⟨vals, trace, versions, slots, kept⟩ := h.1 t f ready source
     refine ⟨vals, traced only trace, versions, slots, ?_⟩
