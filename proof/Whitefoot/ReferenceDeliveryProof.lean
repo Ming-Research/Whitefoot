@@ -77,7 +77,7 @@ private theorem each {names : List String} (direct : v.Direct own reach names)
         · subst a
           simpa [kept, got, life, Store.root?_setRoot_self] using recd
         · have other : Root.binding a x ≠ .binding (v.owner own x) x := by simp [toOwner]
-          simpa [toOwner, got, Store.root?_setRoot_other _ _ other] using recd
+          simpa [toOwner, got, Store.root?_setRoot_other _ _ other] using recd.2
       · have ne : ∀ b, Root.binding b r ≠ .binding (v.owner own x) x := by intro b; simp [same]
         simpa [same, Store.root?_setRoot_other _ _ (ne own), Store.root?_setRoot_other _ _ (ne a)] using recd
 
