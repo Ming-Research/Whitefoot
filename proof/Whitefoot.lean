@@ -813,6 +813,7 @@ import Whitefoot.OwnProofs.RowEditShares
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.SuffixOverlap
 import Whitefoot.OwnProofs.Static
+import Whitefoot.OwnProofs.RowInput
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowPrefixBindings

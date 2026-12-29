@@ -44,6 +44,12 @@ open SelectionKept ExitHistory ExitFacts RowHeldFit
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+/-- All saved statement bindings have their declared types in the entry
+store, even when the corresponding user reference is no longer valid. -/
+def EntryStates (d : RowInput C P Ty) : Prop :=
+  ∀ x t q, x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) →
+      boundState d.m.store d.f.act x = some q → holdsFitExcept d.R.tc d.m.store t q [] = true
+
 /-! ## One selection from access to access -/
 
 section Selection
@@ -167,7 +173,7 @@ theorem step_sound (d : RowInput C P Ty) (x : RowAccess d.toRowRun)
 /-- Each slot a reference valid when the row starts selects is filled then:
 the slot holds a value, and the binding, the entry target or the open
 statement's state above it fits its type. -/
-theorem start_filled (d : RowInput C P Ty) {h : Holder Ty}
+theorem start_filled (d : RowInput C P Ty) (initial : EntryStates d) {h : Holder Ty}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none) {w : RowSelection Ty}
     (selected : RowSelected d.toRowRun h d.m.store [] w) : Filled d d.m.store w := by
   intro q hq qual
@@ -238,7 +244,7 @@ theorem start_filled (d : RowInput C P Ty) {h : Holder Ty}
       obtain ⟨_, label, _⟩ := OpenStateRootTyped.label_of_opened hb
       have proot : p.root = .state o := (ov_covers_iff.mp cover).1
       obtain ⟨T, declared⟩ := RowEditEvents.atomic_ref d.toRowRun binder
-      have shape := openStateShapedOnEntry C P Ty d x T _ hb declared hs
+      have shape := initial x T _ hb declared hs
       have last := openStateRootTypedFromInput C P Ty d x T _ hb declared hs
       have first : RowKept.startTy d (.state o) = some T :=
         (congrFun (RowShares.boundary_types d (OpenStateRootTyped.open_no_begin d label) d.finalBoundary)
@@ -275,11 +281,12 @@ theorem start_keys (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store) {
     cases decl
 
 /-- A reference valid when the row starts has a sound selection then. -/
-theorem start_sound (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store) {h : Holder Ty}
+theorem start_sound (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store)
+    (initial : EntryStates d) {h : Holder Ty}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none) : ∃ w, Sound d h w d.m.store [] := by
   obtain ⟨w, selected, fit⟩ := selected_on_entry d h mem valid
   exact ⟨w, selected, start_keys d keys mem valid selected fit, fun _ _ => RowFormedStep.heldFits_mono (by simp) fit,
-    start_filled d mem valid selected⟩
+    start_filled d initial mem valid selected⟩
 
 /-- After its last binding a reference has a sound selection, where the
 boundary before the binding's event is shaped and selected and the boundaries
@@ -497,7 +504,8 @@ theorem BoundarySound.fits (keys : EntryKeySetsHeld d d.m.store) (B : BoundarySo
 
 /-- Induct only as far as the supplied shape steps. In particular a strict
 prefix needs no shape hypothesis for the last event. -/
-theorem sound_through (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store) (limit : Nat)
+theorem sound_through (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store)
+    (initial : EntryStates d) (limit : Nat)
     (start : ∀ s prior, d.boundary [] s prior → BoundaryShaped d [] s)
     (advance : ∀ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s u : Store) (prior later : List RowEvent),
       (pre ++ [e]).length ≤ limit →
@@ -515,13 +523,13 @@ theorem sound_through (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store
     obtain ⟨rfl, rfl⟩ := RowShape.start_cut cut
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [here] at mem
-    exact start_sound d keys mem valid
+    exact start_sound d keys initial mem valid
   rw [List.concat_eq_append] at len cut ⊢
   obtain ⟨⟨post, whole⟩, _⟩ := id cut
   have split : d.node.evs = pre0 ++ e :: post := by rw [← whole]; simp
   obtain ⟨s0, prior0, cut0⟩ := d.toRowRun.boundary_exists pre0 ⟨e :: post, split.symm⟩
   have shorter0 : pre0.length < n := by rw [← len]; simp
-  have B0 := ih pre0.length shorter0 pre0 s0 prior0 rfl cut0 (Nat.le_trans shorter0.le leLimit)
+  have B0 := ih pre0.length shorter0 pre0 s0 prior0 rfl cut0 (Nat.le_trans (Nat.le_of_lt shorter0) leLimit)
   have c0 : (d.captures pre0).accesses = (RowEvent.accesses prior0).length :=
     (d.toRowRun.position_of_boundary _ _ _ cut0).2.1
   have c1 : (d.captures (pre0 ++ [e])).accesses = (RowEvent.accesses prior).length :=
@@ -541,7 +549,7 @@ theorem sound_through (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store
       have c2 : (d.captures pre').accesses = (RowEvent.accesses prior').length :=
         (d.toRowRun.position_of_boundary _ _ _ cut').2.1
       omega
-    exact ⟨(ih _ shorter pre' s' prior' rfl cut' (Nat.le_trans shorter.le leLimit)).occupied, entryInnerFilled d cut'⟩
+    exact ⟨(ih _ shorter pre' s' prior' rfl cut' (Nat.le_trans (Nat.le_of_lt shorter) leLimit)).occupied, entryInnerFilled d cut'⟩
   refine ⟨advance pre0 e post s0 s prior0 prior (by rw [len]; exact leLimit) split cut0 cut B0.shaped fits0
     B0.occupied, fun h mem valid => ?_⟩
   have total : (RowEvent.accesses prior).length ≤ (RowEvent.accesses d.events).length := by
@@ -575,7 +583,8 @@ theorem boundary_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d.toInpu
     ∀ n (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), pre.length = n → d.boundary pre s prior →
       BoundarySound d.toInput pre s prior := by
   intro n pre s prior len cut
-  exact sound_through d.toInput keys n (fun u es => rowShapeStart C P Ty d u es last)
+  exact sound_through d.toInput keys (openStateShapedOnEntry C P Ty d) n
+    (fun u es => rowShapeStart C P Ty d u es last)
     (fun p e post u v es fs _ => RowShape.rowShapeStep C P Ty d p e post u v es fs last)
     n pre s prior len cut (Nat.le_refl _)
 

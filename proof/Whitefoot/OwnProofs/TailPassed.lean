@@ -356,7 +356,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
         ((eargs.take k).flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input)).length ≤
           (RowEvent.accesses d.events).length := by
       rw [total, RowOperands.call_accesses]
-      omega
+      exact Nat.add_le_add_left takeLe _
     have first := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_refl _) (Nat.le_add_right _ _) limit
       start atNow
     have late := RowOperands.agree_between d.toRowContext.toInput events total (Nat.le_add_right _ _) limit (Nat.le_refl _)

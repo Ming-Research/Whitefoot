@@ -423,15 +423,14 @@ open RowShape
 /-- Only the strict prefixes need the mutual induction on shape, selection
 and occupancy. At the last event use the whole-value result directly. -/
 private theorem through_last (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store)
-    (initial : ∀ x t q, x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) →
-      boundState d.m.store d.f.act x = some q → holdsFitExcept d.R.tc d.m.store t q [] = true)
+    (initial : RowBoundary.EntryStates d)
     (quiet : d.node.beginsAtomic = false) (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent)
     (last : d.node.evs = pre ++ [e]) (cut : d.boundary pre s prior) :
     WholeBoundary d.toRowRun pre s ∧
       (Replaces e → WholeBoundary d.toRowRun (pre ++ [e]) d.store) := by
   have lt : pre.length < d.node.evs.length := by simp [last]
   have sound : RowBoundary.BoundarySound d pre s prior := by
-    refine RowBoundary.sound_through d keys pre.length ?_ ?_ _ pre s prior rfl cut (Nat.le_refl _)
+    refine RowBoundary.sound_through d keys initial pre.length ?_ ?_ _ pre s prior rfl cut (Nat.le_refl _)
     · intro u es atStart
       obtain ⟨rfl, _⟩ := start_cut (d := d) atStart
       have agrees := d.agrees
