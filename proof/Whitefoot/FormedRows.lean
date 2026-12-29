@@ -19,7 +19,7 @@ private theorem member_region {c : SiteCode} {w : MemberAt} (member : c.hasMembe
     ∃ s ∈ c.sites, s.fn = w.fn ∧ ∃ m ∈ s.solo, m.region = w.region := by
   rcases Bool.or_eq_true_iff.mp member with run | loop
   · obtain ⟨s, hs, ok⟩ := List.any_eq_true.mp run
-    simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff] at ok
+    simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at ok
     refine ⟨s, hs, ok.1.1, .statement s.first w.region, ?_, rfl⟩
     unfold SourceSite.solo
     rw [ok.1.2]
