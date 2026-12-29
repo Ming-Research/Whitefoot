@@ -1,4 +1,6 @@
-import Whitefoot.RowActsStatements.ArgumentBorrows
+import Whitefoot.ArgumentCuts
+import Whitefoot.DescribeProof.Forms.ArgumentPrefix
+import Whitefoot.DescribeProof.RowCalls
 
 /-!
 # Direct borrows on a row reaching the host (#2154, #2231)
