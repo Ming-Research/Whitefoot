@@ -151,7 +151,7 @@ theorem close_transfer {R : Reader} {src : SourceProgram} (laws : StateLaws (R.s
     rw [← args.1, List.map_map]
     exact (List.nodup_cons.1 args.2.1).1
   have listed : e ∈ info.contract.ensures := by
-    rw [promised, Contract.promising, if_pos closing]
+    rw [promised, Contract.promising, ite_eq_left closing]
     exact List.mem_append_right _ he
   have mem : e.atResult info.contract.result ∈ info.returnClauses :=
     List.mem_append_left _ (List.mem_map.2 ⟨e, listed, rfl⟩)
