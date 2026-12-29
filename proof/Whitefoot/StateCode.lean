@@ -1745,19 +1745,19 @@ def HeaderInfo.hasRoot {σ : StateSetting} (h : HeaderInfo) (entering : State σ
 /-- An arrival at a loop's header in a later iteration has each root of the
 header (`HeaderInfo.hasRoot`) where an earlier one has it: a root the body
 opens may be elsewhere in each iteration, as the state of an atomic statement
-is. It agrees with the earlier one at every place of a root of the entering
-state but those the header lists as changed: its content is the earlier content with the changed
-places, each subscript standing for any value, taken from the later.
-A summarized reference can be rebound as witnessed by `SummaryHolds`.
-Every content the earlier one agrees with so, the later one agrees with
-too, so the agreement holds between any two iterations: which parts a changed
-place names is read in the content overlaid, and each comes with the later
-content's presence, so agreement with one earlier content says nothing by
-itself of another. A root's content changes from or to no value only where the loop replaces its
-binding (`HeaderInfo.replacesBinding`), for the same reason. Of a referent the
-state observes nothing of, neither content nor presence is asked: its version
-does not follow the store (`formalAgreement`), and a write through another
-reference, which nothing compares with this one [EFF-5], may take it away. -/
+is. A root of the entering state holds a value where the earlier arrival has
+one, and the same reference, unless the loop replaces its binding
+(`HeaderInfo.replacesBinding`): a write below a root needs its value and
+leaves one. A summarized reference can be rebound as witnessed by
+`SummaryHolds`. Of a referent the state observes nothing of, no presence is
+asked: its version does not follow the store (`formalAgreement`), and a write
+through another reference, which nothing compares with this one [EFF-5], may
+take it away.
+
+That the contents agree at every place the header does not list is no part of
+this. The formation check of the header's list gives it of the versions
+(`HeaderInfo.keptByNexts`), and the input's state covers the later arrival
+(`StateProof/Header/Kept.lean`). -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
   (∀ r, h.hasRoot entering r → a'.place r = a.place r) ∧ a'.entry = a.entry ∧
   ConstantsKept σ.toRelSetting a.store a'.store ∧
@@ -1765,29 +1765,12 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
     match entering.formal? r.1 with
     | some d =>
       ∃ ref ty, a.capture d = some ref ∧ entering.tyOf r.2 = some ty ∧
-        let before := captureContents a.store ref
-        let after := captureContents a'.store ref
-        let pats := (h.writes.filter (·.1 == r.1)).map (·.2)
-        let over := fun o o' => headerOverlay σ (entering.projectionOf r.1).isSome o o' ty pats
-        let patched := match before, after with
-          | some o, some o' => some (over o o')
-          | _, _ => if h.replacesBinding r.1 then after else before
-        (before.isSome = after.isSome ∨ h.replacesBinding r.1 = true ∨
-          observedEach entering d (a.inputs d) a.entry ty after = []) ∧
-        observedEach entering d (a.inputs d) a.entry ty patched =
-          observedEach entering d (a.inputs d) a.entry ty after ∧
-        ∀ o o' o0, before = some o → after = some o' →
-          observedEach entering d (a.inputs d) a.entry ty (some (over o0 o)) =
-            observedEach entering d (a.inputs d) a.entry ty (some o) →
-          observedEach entering d (a.inputs d) a.entry ty (some (over o0 o')) =
-            observedEach entering d (a.inputs d) a.entry ty (some o')
+        ((captureContents a.store ref).isSome = (captureContents a'.store ref).isSome ∨
+          h.replacesBinding r.1 = true ∨
+          observedEach entering d (a.inputs d) a.entry ty (captureContents a'.store ref) = [])
     | none =>
-      match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
-      | some (.owned o), some (.owned o'), some ty =>
-        let over := fun o o' => headerOverlay σ (entering.projectionOf r.1).isSome o o' ty
-          ((h.writes.filter (·.1 == r.1)).map (·.2))
-        over o o' = o' ∧ ∀ o0, over o0 o = o → over o0 o' = o'
-      | x, y, _ => x = y ∨ h.replacesBinding r.1
+      a.store.get? p = a'.store.get? p ∨ h.replacesBinding r.1 = true ∨
+        ∃ o o', a.store.get? p = some (.owned o) ∧ a'.store.get? p = some (.owned o')
 
 -- spec STATE-5 7249828fa74b2fcc
 /-- A counted loop's binder at its header holds the lower endpoint's value on
@@ -2293,6 +2276,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   beside the slot sequence, so no element is one (L3). -/
   slots_beside : ∀ (ty el : σ.Ty) (a : Owned) (k : Option String) (z : Int), σ.element ty = some el →
     ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart (σ.slotsPath ty) d = true
+  /-- L3 keeps each word a lookup reads, and the slot sequence, directly in the
+  value they are of, or the value is its own slot sequence. -/
+  layout_flat : ∀ (ty : σ.Ty) (a : Owned) (q : LayoutQuery),
+    (∀ d ∈ layoutPaths σ ty a q, d.length ≤ 1) ∧ (σ.slotsPath ty).length ≤ 1
   /-- A value stored in another keeps its slots beside their descriptor. Only
   the private projection is its own slot sequence, and no part is of its type
   (L3). -/
@@ -2517,6 +2504,33 @@ def State.knownRooted {σ : StateSetting} (st : State σ) : Bool :=
 def State.hasRootsOf {σ : StateSetting} (st T : State σ) : Bool :=
   T.roots.all fun x => (st.rootVer x.1).isSome
 
+/-- Whether a next-header input's version of a counted loop's binder is the
+update's sum over the value the header gave the binder, with the operands in
+either order, since a sum the body has already made stands for the update's
+[STATE-3], and the input still has
+the fact that this value is below the upper endpoint's; and whether the header
+lists the binder whole and neither endpoint. The body can write neither the
+binder nor an endpoint, so each iteration adds one to the binder of the one
+before it (`NextBinder`). No rule of the specification asks this check: a loop
+that fails it is one the model does not judge. -/
+def HeaderInfo.countsIn {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : Bool :=
+  let one := fun x => match input.node? x with
+    | some ⟨_, .val (.lit (.int _ _ z)), _⟩ => z == 1
+    | _ => false
+  h.counted.all fun b =>
+    (match (input.rootVer b.root).bind input.node? with
+      | some ⟨_, .ver (.value sum), _⟩ => match input.node? sum with
+        | some ⟨_, .val (.row row [x, y]), _⟩ =>
+          row == "+" && (x == b.value && one y || y == b.value && one x)
+        | _ => false
+      | _ => false) &&
+    ((((input.names.lookup b.upper).bind input.rootVer).bind input.valueOf).any fun u =>
+      input.facts.any fun f => f.plain && match f.stated with
+        | .rel (.cmp .lt (.name x) t) => x == b.value && t == input.termOf u
+        | _ => false) &&
+    (h.writes.any fun w => w.1 == b.root && w.2.whole) &&
+    h.writes.all fun w => entering.names.lookup b.lower != some w.1 && entering.names.lookup b.upper != some w.1
+
 /-- Whether two states have the same roots. -/
 def State.sameRoots {σ : StateSetting} (st T : State σ) : Bool := st.hasRootsOf T && T.hasRootsOf st
 
@@ -2539,13 +2553,15 @@ declares, so the header has no root an arrival comes without. A whole value
 a root has as the loop is entered is its version's own (`State.wholeValues`),
 which a further iteration does not show again. The header
 lists every write an input's versions show (`HeaderInfo.unlisted`) so it
-can keep the entering content elsewhere. -/
+can keep the entering content elsewhere. Each input counts one further
+(`HeaderInfo.countsIn`). -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
   entering.knownRooted && (h.counted.all (fun b => (entering.rootVer b.root).isSome) && entering.wholeValues) &&
     nexts.all fun s =>
-    entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
-      s.roots.contains x) &&
+    h.countsIn entering s &&
+      entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
+        s.roots.contains x) &&
       State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes &&
       (h.unlisted entering s).isEmpty
 
