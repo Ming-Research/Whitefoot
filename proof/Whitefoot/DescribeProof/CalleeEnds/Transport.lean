@@ -85,8 +85,8 @@ theorem read_parameter (laws : StateLaws σ)
     {s : Stated} {tag : Option String} (hs : (s, tag) ∈ info.returnClauses)
     (x : String) (through : StatedThrough x s) : x ≠ info.contract.result ∧ ReturnReference σ info x ∧ info.readsThrough x := by
   have ref := statedRooted_through s (return_rooted laws plain shape hs) through
-  obtain ⟨ty, hp, _⟩ := ref
-  exact ⟨fun eq => outside (List.mem_map.2 ⟨_, hp, eq⟩), ref, s, tag, hs, stated_used s through⟩
+  obtain ⟨ty, hp, refers⟩ := ref
+  exact ⟨fun eq => outside (List.mem_map.2 ⟨_, hp, eq⟩), ⟨ty, hp, refers⟩, s, tag, hs, stated_used s through⟩
 
 theorem transfer {f g : RelFrame σ.toRelSetting} (laws : StateLaws σ)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none)
