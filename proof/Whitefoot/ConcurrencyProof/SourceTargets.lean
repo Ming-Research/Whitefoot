@@ -41,7 +41,7 @@ private theorem layers (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun a => ∀ z ∈ a.strands, ∀ e ∈ z.redirect, e.1.elements = none) ?_ ?_ reach
   · intro z hz
     cases List.mem_singleton.mp hz
-    simp [Machine.start]
+    simp
   intro a b src past ih step z hz
   rcases HeldLive.stepRecords step with ⟨x, X, get, _, now, fol, all⟩ | same
   · have prior := ih x (List.mem_of_find?_eq_some get)
@@ -73,6 +73,7 @@ theorem reached_path (reach : Reaches c env (Machine.start c) m)
     have one : cl.elements = none := layers reach st mem _ here
     have empty : dest.path = [] := ((CallProof.copy_origins reach st mem).valid.copies _ here).2
     simp [CellPlaces.below, one, whole, empty]
+    split <;> rfl
   · exact whole
 
 /-- No successful join is required. A matching waiting strand reaches
@@ -117,8 +118,9 @@ theorem distinct {b : MemberSite SourcePt} (names : CopiesUnnamedIn c env m)
   have left := Ordinary.originalCell names occ _ (List.getElem_mem hi)
   have right := Ordinary.originalCell names occ _ (List.getElem_mem hj)
   apply Bool.eq_false_iff.mpr
-  simp only [Place.overlaps, Bool.or_eq_true]
-  rintro (h | h)
+  intro hit
+  simp only [Place.overlaps, Bool.or_eq_true] at hit
+  rcases hit with h | h
   · exact ne (ov_covers_iff.mp (original valid left right h)).1.symm
   · exact ne (ov_covers_iff.mp (original valid right left h)).1
 
@@ -158,10 +160,11 @@ theorem lawfulIn (typed : OperandsTyped c env m) : CellsLawfulIn c Varied.source
   | op o ty =>
     obtain ⟨v, get, val⟩ := typed a st f ms cells next past atSite site found d decl o ty how
     rw [how] at family
-    let target : Cell := { cell := Place.binding
-      ((f.point.inside.map fun w => w.home f.act d.root).getD f.act) d.root, family := d.family }
+    let target : Cell :=
+      { cell := Place.binding ((f.point.inside.map fun w => w.home f.act d.root).getD f.act) d.root
+        family := d.family }
+    change d.family.Holds (Varied.sourceDomain (target.part i)) (a.store.get? (st.reached target.cell))
     rw [(Varied.sourceDomain_op (x := target.part i) family).1]
-    change d.family.Holds (Varied.CellTy.Values ty) (a.store.get? (st.reached target.cell))
     change a.store.get? (st.reached target.cell) = _ at get
     rw [get]
     cases d.family with
