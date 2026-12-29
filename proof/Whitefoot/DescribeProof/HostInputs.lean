@@ -472,33 +472,62 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
       (.host fn args waits dest writes next) a1 values)
     (five : (SPt.of g.point).phase ≠ 5)
     (agree : DeclarationAgrees R src t sig ty written d) (formed : sig.formed = true)
-    (name : fn = t.name) (declared : (R.stateParams src).declared t.name = some d)
-    {hs : List Held} {bindings : List (String × Held)} (pass : passArgs t.params hs = .ok bindings)
-    (control : ownedInputs hs = args)
-    (actual : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      (∃ p ∈ t.params, p.2 ≠ .owned) →
-      (operands (st.applyAll before) info v).map (·.targets.isSome) = hs.map (·.targets.isSome) →
-      referenceInputs (operands (st.applyAll before) info v) = referenceInputs hs) :
+    {r : StrandReach} {act : ActId} {scope : List (String × String)} {fuel : Nat}
+    {trees : List Tree} {mk : SourcePt → List Passed → SourcePt} {u : Store} {acc : List RowEvent}
+    {saved : Place} {resume : Option SourcePt} {nm : String → String} {result site : String}
+    {value : String → Tree → Option (List (Act (R.setting src)) × String)}
+    (ran : execRow r (targetRow mk (R.params src) (R.source src) act scope fuel t trees saved resume) u acc =
+      .ok store events (.host fn args waits dest writes next))
+    (built : callInfoBy value
+      { callee := t.name, decl := d, args := (t.params.map (·.1)).zip trees, way := .target t }
+      nm result site = some (before, info))
+    (reads : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ (i : Nat) n a (x : Held) as y, (t.params.map (·.1))[i]? = some n → trees[i]? = some a →
+      value (nm s!"argument {n}") a = some (as, y) → x.targets.isSome = true →
+      ∀ start finish pre here post left right, events = acc ++ (pre ++ here ++ post) →
+      Walks (Q := SourcePt) r u (withAtoms (R.params src) (R.source src) act scope fuel (trees.take i))
+        (.gives start pre left) →
+      Walks (Q := SourcePt) r start (withAtom (R.params src) (R.source src) act scope fuel a)
+        (.gives finish here x) →
+      Walks (Q := SourcePt) r finish (withAtoms (R.params src) (R.source src) act scope fuel (trees.drop (i + 1)))
+        (.gives store post right) →
+      contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon y) = some x) :
+    dest = saved ∧ resume = some next ∧ waits = t.waits ∧ fn = t.name ∧
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ReturnArgs (R.setting src) (st.applyAll before) info v params := by
-  obtain ⟨edge, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
+  obtain ⟨_, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
   have transfer := EntryRows.owed_transfer h.reads owed at_.state
   obtain ⟨_, _, v, hv, cov⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
   have each := given.2.2.2.2.2
   obtain ⟨params, ret, callee, owned, places⟩ := each v hv cov
-  have same := callee.symm.trans name
-  obtain ⟨_, dec, contract, ctx, result⟩ := edge.contract
-  rw [same] at dec
-  cases declared.symm.trans dec
+  obtain ⟨destination, resumed, waits_, _, hs, bindings, more, pass, control, order, walk, _⟩ := target_inputs ran
+  have shape : info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧
+      info.resultTy = d.resultTy := by
+    unfold callInfoBy at built
+    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 built
+    cases eq
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  obtain ⟨same, contract, ctx, type⟩ := shape
   have good := EntryRows.owed_formed h.accepts owed at_.state
+  have actual : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      (∃ p ∈ t.params, p.2 ≠ .owned) →
+      (operands (st.applyAll before) info v).map (·.targets.isSome) = hs.map (·.targets.isSome) →
+      referenceInputs (operands (st.applyAll before) info v) = referenceInputs hs := by
+    intro val valid cover _ modes
+    refine target_operands agree walk pass good ctx ?_ built modes ?_
+    · rfl
+    · intro i n a x as y name tree evaluated ref start finish pre here post split_ left one right
+      exact reads val valid cover i n a x as y name tree evaluated ref start finish pre here post _ _
+        (order.trans (congrArg (fun es => acc ++ es) split_)) left one right
   have held := operands_of_references agree formed pass ctx good ret owned control (actual v hv cov)
   have ranges := passed_ranges agree (ret.1.trans (by rw [ctx])) (bindings := bindings) (by rw [held]; exact pass)
   obtain ⟨targets, passed⟩ := host_passed agree formed same ctx good
     ret ranges owned places
-  refine ⟨same, contract, ctx, result.trans agree.result.1, params, targets, passed, ?_⟩
+  refine ⟨destination, resumed, waits_, callee.trans same, same, contract, ctx, type.trans agree.result.1,
+    params, targets, passed, ?_⟩
   intro u hu cover
   obtain ⟨other, args_, _, owned_, _⟩ := each u hu cover
   have otherHeld := operands_of_references agree formed pass ctx good args_ owned_ control (actual u hu cover)
