@@ -131,4 +131,124 @@ theorem Account.next (old : Account c E y a m t) (ne : (m.beginning? y a s).or (
   | some b => exact began_allocated old.shape hit
   | none => rw [hit] at ne; exact old.numbered s ne
 
+
+theorem Account.strand (old : Account c E y a m t) (allow : E env)
+    (step : stepBy c env m s = some n) :
+    Account c E y a n (stillExecuting t ((m.beginning? y a s).or (t s)) m s) := by
+  have move : stepAt c env m (.strand s) = some n := step
+  have growth := FrameReach.allocated_grows old.shape.inv move (d := a)
+  refine ⟨structural old.shape move, ?_, ?_⟩
+  · intro z
+    unfold stillExecuting
+    split
+    · exact fun h => growth (old.next h)
+    · exact fun h => growth (old.numbered z h)
+  intro z Z hz
+  have idZ := found_id hz
+  have mem : Z ∈ n.strands := List.mem_of_find?_eq_some hz
+  have kept : Z ∈ m.strands → Trail c E y a z Z (stillExecuting t ((m.beginning? y a s).or (t s)) m s z) := by
+    intro before
+    have look := strand?_of_nodup old.shape.nd before
+    rw [idZ] at look
+    have prior := old.trail z Z look
+    by_cases same : z = s
+    · subst z
+      simp only [stillExecuting, true_or, ↓reduceIte]
+      by_cases busy : Busy Z
+      · rw [busy.noRow look]
+        exact prior
+      · exact .unchanged prior busy ⟨m, look, rfl⟩
+    · simpa [stillExecuting, same, look] using prior
+  obtain ⟨u, eff, raw⟩ := stepBy_next step
+  have done := ReplaySteps.commitOf step raw
+  obtain ⟨_, ⟨st, look, _⟩, _⟩ := stepStrand_next_shape raw
+  have mem' : Z ∈ u.strands := by rw [done] at mem; exact mem
+  rcases strand_detail old.shape.inv look raw with same | ⟨X, idX, _, _, turn, all⟩
+  · exact kept (same Z mem')
+  rcases all Z mem' with rfl | ⟨before, _⟩ | ⟨_, mode, empty, g, frames, _⟩
+  · have eq := idZ.symm.trans (idX.trans (found_id look))
+    subst z
+    simp only [stillExecuting, true_or, ↓reduceIte]
+    have prior := old.trail s st look
+    rcases turn with ⟨f, fs, store, evs, ctl, ran, row⟩ | ⟨late, busy⟩
+    · exact .row prior ⟨env, allow, m, n, st, f, fs, store, evs, ctl, t s, old.shape,
+        look, step, hz, ran, row.same (by rw [done]; rfl), rfl, old.next⟩ rfl rfl
+    · have owes : Busy st := busy.imp_right And.left
+      rw [owes.noRow look]
+      exact .late prior late busy ⟨env, m, n, .strand s, allow, move, look, hz⟩
+  · exact kept before
+  · exact .seed mode empty ⟨g, frames⟩
+
+theorem Account.host (old : Account c E y a m t) (allow : E env)
+    (other : ∀ s, src ≠ .strand s) (step : stepAt c env m src = some n) :
+    Account c E y a n t := by
+  refine ⟨structural old.shape step,
+    fun z h => FrameReach.allocated_grows old.shape.inv step (old.numbered z h), ?_⟩
+  intro z Z hz
+  have kept : Z ∈ m.strands → Trail c E y a z Z (t z) := by
+    intro mem
+    have look := strand?_of_nodup old.shape.nd mem
+    rw [found_id hz] at look
+    exact old.trail z Z look
+  have mem : Z ∈ n.strands := List.mem_of_find?_eq_some hz
+  cases src with
+  | strand s => exact (other s rfl).elim
+  | terminate =>
+    simp only [stepAt, terminateStep] at step
+    repeat' split at step
+    all_goals first | (cases step; done) | (cases step; exact kept mem)
+  | host s =>
+    have link := step
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold produceStep at step
+    split at step <;> try contradiction
+    rename_i st look
+    split at step <;> try contradiction
+    rename_i k d ws q mode
+    split at step <;> try contradiction
+    dsimp only at step
+    split at step <;> try contradiction
+    rename_i made
+    cases step
+    obtain ⟨u, wrote, rfl⟩ := produce_writes made
+    let X := {st with mode := Mode.host k d ws q (some (env.inputs.hostOutcome st.origin k))}
+    have present : Z ∈ Strands.setL m.strands X := by
+      change Z ∈ Strands.setL u.strands X at mem
+      rw [writePairs_strands wrote, Machine.emit_strands] at mem
+      exact mem
+    rcases set_cases present with rfl | ⟨before, _⟩
+    · have eq := (found_id hz).symm.trans (found_id look)
+      subst z
+      refine .late (old.trail s st look) ?_ ?_ ⟨env, _, _, .host s, allow, link, look, hz⟩
+      · refine late_still rfl rfl (fun _ _ _ e => by cases e) ?_
+        intro _ _ _ _ _ eq
+        cases eq
+        exact ⟨_, mode⟩
+      · by_cases pending : st.pending = []
+        · exact .inr ⟨(by rw [mode]; intro e; cases e), pending, fun _ _ _ _ e => by cases e⟩
+        · exact .inl pending
+    · exact kept before
+
+theorem Account.follow {who : StrandId → Prop} {now : Table}
+    (old : Account c E y a m t) (allow : E env)
+    (path : FollowedRuns c env (Machine.beginning? y a) who m t n now) : Account c E y a n now := by
+  induction path with
+  | refl => exact old
+  | step _ _ _ step ih => exact ih.strand allow step
+  | host _ _ other step ih => exact ih.host allow other step
+
+theorem accountRun (path : FollowedRuns c env (Machine.beginning? y a) (fun _ => True)
+    (Machine.start c) (fun _ => none) m t) : Account c (· = env) y a m t :=
+  Account.initial.follow rfl path
+
+theorem accountAlone {now : Table} (pre : FollowedRuns c env (Machine.beginning? y a) (fun _ => True)
+    (Machine.start c) (fun _ => none) m t)
+    (path : FollowedRuns c env.solo (Machine.beginning? y a) (· = s) m t n now) :
+    Account c (fun e => e = env ∨ e = env.solo) y a n now :=
+  (Account.initial.follow (.inl rfl) pre).follow (.inr rfl) path
+
+#print axioms accountRun
+#print axioms accountAlone
+
 end Kernel.CalleeRows

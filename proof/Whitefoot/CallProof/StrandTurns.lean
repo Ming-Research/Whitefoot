@@ -735,6 +735,16 @@ def Continuing (x X : Strand P) : Prop :=
   x.pending ≠ [] ∨ (x.mode ≠ .run ∧ X.pending = [] ∧
     ∀ o hd seen next, X.mode = .atomic o hd seen next → ∃ prior, x.mode = .atomic o hd prior next)
 
+private theorem continuing_leave {x st : Strand P} {pt : P} (wait : x.mode ≠ .run)
+    (run : st.mode = .run) (empty : st.pending = []) : Continuing x (st.goto pt) := by
+  right
+  refine ⟨wait, ?_, ?_⟩
+  · unfold Strand.goto
+    split <;> exact empty
+  · intro _ _ _ _ eq
+    unfold Strand.goto at eq
+    split at eq <;> change st.mode = _ at eq <;> rw [run] at eq <;> cases eq
+
 def Detail (c : C) (env : Env) (m : Machine P) (x : Strand P) (n : Machine P) (X : Strand P) : Prop :=
   (∃ f fs store evs ctl, StepUses.Ran c m x f fs store evs ctl ∧
     RowTurn (fun a => ¬ FrameStep.Allocated m a) (Took env m f) x f fs ctl n X) ∨
@@ -797,14 +807,12 @@ theorem strand_detail {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fr
       have e := ReplaySteps.joining_strands going here live room owes mode ok
       have g := goto_same { x with steps := x.steps + 1, mode := Mode.run } next
       exact set_turn e g.1 g.2.1 g.2.2 (.inr ⟨late_leaves rfl rfl owes,
-        .inr ⟨by rw [mode]; intro eq; cases eq, by unfold Strand.goto; split <;> exact owes,
-          by intro _ _ _ _ eq; unfold Strand.goto at eq; split at eq <;> cases eq⟩⟩)
+        continuing_leave (by rw [mode]; intro eq; cases eq) rfl owes⟩)
     | host k dest writes next produced =>
       have e := ReplaySteps.resume_strands going here live room owes mode ok
       have g := goto_same { x with steps := x.steps + 1, mode := Mode.run } next
       exact set_turn e g.1 g.2.1 g.2.2 (.inr ⟨late_leaves rfl rfl owes,
-        .inr ⟨by rw [mode]; intro eq; cases eq, by unfold Strand.goto; split <;> exact owes,
-          by intro _ _ _ _ eq; unfold Strand.goto at eq; split at eq <;> cases eq⟩⟩)
+        continuing_leave (by rw [mode]; intro eq; cases eq) rfl owes⟩)
     | atomic o h seen next =>
       unfold stepStrand at ok
       simp only [going, here, room, live, owes, mode, Bool.false_eq_true, ↓reduceIte] at ok
@@ -825,7 +833,7 @@ theorem strand_detail {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fr
             pending := []
             mode := .atomic o h seen' next }) (by rw [Strands.setStrand_strands, same]) rfl rfl rfl
           (.inr ⟨late_still rfl owes.symm (fun _ _ _ e => by cases e) (fun _ _ _ _ _ e => by cases e),
-            .inr ⟨by rw [mode]; intro eq; cases eq, rfl, ?_⟩⟩)
+            .inr ⟨(by rw [mode]; intro eq; cases eq), rfl, ?_⟩⟩)
         · intro _ _ _ _ eq
           cases eq
           exact ⟨_, mode⟩
@@ -844,8 +852,7 @@ theorem strand_detail {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fr
              readOnly := h.readOnly } next
            exact set_turn (by rw [Strands.setStrand_strands, Machine.emit_strands]) g.1 g.2.1 g.2.2
              (.inr ⟨late_leaves rfl rfl rfl,
-               .inr ⟨by rw [mode]; intro eq; cases eq, by unfold Strand.goto; split <;> rfl,
-                 by intro _ _ _ _ eq; unfold Strand.goto at eq; split at eq <;> cases eq⟩⟩))
+               continuing_leave (by rw [mode]; intro eq; cases eq) rfl rfl⟩))
 
 theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : FrameStep.Inv m) (here : m.strand? s = some x)
     (ok : stepStrand c env m s = .next n es) :
