@@ -28,12 +28,12 @@ theorem ready_held (h : DescribePremises w permits src env start received)
     (there : m.store.get? (Place.binding g.readAct x) = some v)
     (valid : refValid m.trace (.binding g.readAct x) = true) :
     ∀ q ∈ v.places, ExitFacts.stateHeld strand.holding q.root := by
-  rw [Others.read_ready h free reach ready] at there valid
+  rw [Others.read_ready (h.runsAt free reach).toLandsAt ready] at there valid
   have own := ready_own h free reach ready
   obtain ⟨live, st, found, _, pending, mode, stack⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans running)
   exact BoundStates.running (R := w.realized src env start received) (f := g) (name := x)
-    (Others.owned_reached h free reach).1 ⟨reach, live, found, pending, mode, stack⟩ own there valid
+    (h.runsAt free reach).source ⟨reach, live, found, pending, mode, stack⟩ own there valid
 
 /-- The roots placed at this row are readable by the caller by
 `OthersKeep.apart`. For the places a reference selects, stack order
@@ -49,7 +49,7 @@ theorem join_places (h : DescribePremises w permits src env start received)
   have locates := keep.placed s g ready st state
   have reach := newest_reached so.execution
   have mine : g.readAct.1 = s := by
-    rw [Others.read_ready h free reach ready]
+    rw [Others.read_ready (h.runsAt free reach).toLandsAt ready]
     exact ready_own h free reach ready
   have held := ready_held h free reach ready running
   obtain ⟨_, st', found, _, _, _, callers, frames⟩ := ready
@@ -57,7 +57,7 @@ theorem join_places (h : DescribePremises w permits src env start received)
   have within := stores_within h free so.execution
   have placed := placed_readable (R := R) (src := src) (s := s) (f := g) (state := st)
     (holding := strand.holding) within mine fun o no => keep.apart s g strand callers o running frames no st state
-  have logged := ExitHistory.recordedAt (Others.owned_reached h free reach).1
+  have logged := ExitHistory.recordedAt (h.runsAt free reach).source
   refine ⟨?_, placed, placed_refs logged (SameOn.refl m.store) placed ?_, ?_⟩
   · intro new r mem p loc
     refine FormalsApart.apart_of_root fun eq => ?_
@@ -106,13 +106,13 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
   have decl := at_
   rw [after] at decl
   have reach := newest_reached so.execution
-  have logged := ExitHistory.recordedAt (Others.owned_reached h free reach).1
+  have logged := ExitHistory.recordedAt (h.runsAt free reach).source
   have mine : g.readAct.1 = s := by
-    rw [row.own, Others.read_ready h free reach ready]
+    rw [row.own, Others.read_ready (h.runsAt free reach).toLandsAt ready]
     exact ready_own h free reach ready
   obtain ⟨b, out, taken, alike, landed⟩ := join_declaration (prior := prior) h.accepts h.reads known h.validity
     logged row.own mine decl follows refs given.typed kept.returned stored write
-    (Others.ready_plain h free reach ready) phases
+    (Others.ready_plain (h.runsAt free reach) ready) phases
     (join_places h free (soFar_before so row.before) (keeps _ _ row.before) row.ready row.running at_.state)
   have walk : walkLeaves e c.after = ([], c.after) := by rw [after]; rfl
   have way := call_way h free known parts so.execution ready arrives row closed moment hf live source dst called

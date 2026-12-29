@@ -34,7 +34,7 @@ theorem ended_reference {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       ∀ v, u.get? p = some v → v.targets.isNone = false → p = Place.binding g.readAct r.1 := by
   obtain ⟨_, origin⟩ := RootPlaces.placed_at h covered free before running stack
   let Q := w.realized src env start received
-  have owned : Q.Reached n := (Others.owned_reached h free run.1).1
+  have owned : Q.Reached n := (h.runsAt free run.1).source
   intro r mem p loc away v get ref
   have root := reference_whole get ref
   cases targets : v.targets with
@@ -149,7 +149,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     exact List.suffix_cons _ _
   have reachN := newest_reached (execution_suffix (m :: prior) n later ex subN)
   let Q := w.realized src env start received
-  have ownedN : Q.Reached n := (Others.owned_reached h free reachN).1
+  have ownedN : Q.Reached n := (h.runsAt free reachN).source
   have liveN : n.ended = none := RootsLive.runs_before ex ready.1 subN
   have runN : RunningFrame (R.started src start received) env n s under k :=
     ⟨reachN, liveN, runningN, dueN, modeN, _, stackN⟩
@@ -174,7 +174,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     rw [kept.same.2.1, at_.place]
   refine ⟨under.holding, own, mine, higher, ?_, kept.history, fun _ mem => (List.mem_filter.1 mem).1,
     kept.kept under running, size, puts, ⟨M, o, o', trace⟩,
-    ExitHistory.recordedAt (Others.owned_reached h free reach).1, loggedEnd,
+    ExitHistory.recordedAt (h.runsAt free reach).source, loggedEnd,
     arguments_trace h free ex ready arrives row kept.ends, BoundRoots.return_quiet h free ex ready arrives row kept.ends,
     ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro x plain

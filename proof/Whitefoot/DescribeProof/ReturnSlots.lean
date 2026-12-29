@@ -407,7 +407,7 @@ theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {s
     ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
       ∀ v, m.store.get? p = some v → v.targets.isNone = false → p = Place.binding g.readAct r.1 := by
   obtain ⟨_, origin⟩ := RootPlaces.placed_at h covered free before running stack
-  have owned := (Others.owned_reached h free reach).1
+  have owned := (h.runsAt free reach).source
   obtain ⟨live, z, hz, _, due, mode, _⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans hz)
   have run : RunningFrame (R.started src start received) env m s now f :=
@@ -562,7 +562,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have own := row.own.symm.trans here.own
   have reach := newest_reached ex
   have mine : f.readAct.1 = s := by
-    rw [Others.read_ready h free reach ready]
+    rw [Others.read_ready (h.runsAt free reach).toLandsAt ready]
     exact ready_own h free reach ready
   have same := result_beside (u := a2.store) (d := (listSlot g.act i).root)
     (one_binding_written (d := listSlot g.act i)
@@ -582,7 +582,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     rw [(readMeasures_kept _).roots] at mem
     exact original r (Formed.leaves_roots gone r mem)
   refine Arrivals.taken_result (S := T) (gone := []) (out := out) (b := a2) h.validity ?_
-    (ExitHistory.recordedAt (Others.owned_reached h free reach).1) same
+    (ExitHistory.recordedAt (h.runsAt free reach).source) same
     (fun _ => ⟨⟨trivial, fun _ eq => nomatch eq⟩, fun eq => nomatch eq⟩) ?_ ?_ ?_
     (fun _ mem => absurd mem List.not_mem_nil) versions ?_
   · intro r mem

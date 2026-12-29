@@ -125,7 +125,7 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
   have described := so.before _ sub0
   obtain ⟨strand, store, events, entry, dest, next, rel, found, ran⟩ := start.row
   have ex := execution_suffix _ _ _ so.execution (sub0.trans (List.suffix_cons _ _))
-  have plain := Others.ready_plain h free (newest_reached ex) start.ready
+  have plain := Others.ready_plain (h.runsAt free (newest_reached ex)) start.ready
   obtain ⟨inputs0, traced, _⟩ := described.1 s g0 start.ready (SiteCode.has_of_ran h.contexts.sites plain ran)
   obtain ⟨st0, state0, formed0⟩ := StartsPrecede.start_formed h.accepts start.given
   have state0 : R.stateAt src (SPt.of g0.point) = some st0 := state0

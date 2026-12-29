@@ -84,7 +84,7 @@ theorem CleanupOnly.replace {head : Pending} {tail more : List Pending}
 /-- A step of a strand that runs in an activation and does not come to a row
 next is one it owes: with the owed releases made, the store holds after the step
 what it held before at each root the strand can read. -/
-theorem own_keeps (reach : R.Reached m) (after : R.Reached m') (found : m.strand? s = some st) (mode : st.mode = .run)
+theorem own_keeps (reach : R.Reached m) (after : R.Edge m (.strand s) m') (found : m.strand? s = some st) (mode : st.mode = .run)
     {g : Frame P} {callers : List (Frame P)} (frames : st.frames = g :: callers) (waits : ¬ Ready m s g)
     (plain : CleanupOnly st.pending) (step : stepBy R.code R.env m s = some m') :
     ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧ st'.holding = st.holding ∧ CleanupOnly st'.pending ∧
@@ -144,9 +144,9 @@ theorem own_keeps (reach : R.Reached m) (after : R.Reached m') (found : m.strand
           | shared =>
             intro held
             rw [kind] at hq
-            obtain ⟨x, look, dead⟩ := ExitHistory.pendingObjectsEnded after _ mem'
+            obtain ⟨x, look, dead⟩ := ExitHistory.pendingObjectsEnded after.arrived _ mem'
               (⟨ObjKind.root .shared o', []⟩ : Place) walk .shared o' (List.mem_append_left _ hq) rfl
-            obtain ⟨x', look', alive⟩ := after.statementsLive _ mem' o' (.inl held)
+            obtain ⟨x', look', alive⟩ := after.live _ mem' o' (.inl held)
             obtain rfl := Option.some.inj (look.symm.trans look')
             rw [dead] at alive
             cases alive
@@ -178,10 +178,9 @@ theorem own_keeps (reach : R.Reached m) (after : R.Reached m') (found : m.strand
 /-- From the machine `x`, at which the strand runs in an activation, to a later
 one before which it came to no row of it: with the owed releases made, the store
 holds the same at each root the strand can read. -/
-theorem store_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (mode0 : st.mode = .run)
+theorem store_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (mode0 : st.mode = .run)
     {g : Frame P} {callers : List (Frame P)} (frames0 : st.frames = g :: callers) (plain : CleanupOnly st.pending) :
-    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → R.Landed y →
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ Ready n s g) →
       ∃ st', y.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧ st'.holding = st.holding ∧ CleanupOnly st'.pending ∧
@@ -192,29 +191,28 @@ theorem store_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n
   intro before
   induction before with
   | nil =>
-    intro y _ sub _ _
+    intro y _ _ sub _ _
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons y0 before ih =>
-    intro y ex sub live none_
+    intro y ex lands sub live none_
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+    obtain ⟨lands0, reach, run, next⟩ := lands.back (newest_reached earlier) step
     have live0 := running_of_stepAt step
     obtain ⟨st1, found, mode, frames, holds, plain1, since⟩ :=
-      ih y0 earlier shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
+      ih y0 earlier lands0 shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
     have waits : ¬ Ready y0 s g := by
       refine none_ y0 before (List.suffix_refl _) ?_
       have := shorter.length_le
       simp only [List.length_cons] at this
       omega
-    obtain ⟨reach, run⟩ := good y0 (newest_reached earlier)
-    have next := (good y (newest_reached ex)).1
     by_cases mine : from_ = .strand s
     · subst mine
       obtain ⟨st2, found', mode', frames', holds', plain2, since'⟩ := own_keeps reach next found mode frames waits plain1 step
@@ -364,12 +362,12 @@ theorem Waiting.first {x : Machine P} {later : List (Machine P)} (found : x.stra
 /-- Until the next arrival either the strand is waiting or its last step
 just finished the join. The latter case exposes the machine before the step,
 where a join of one context finds its result. -/
-theorem wait_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
+theorem wait_since
     {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going : st.completed = false)
     (pend : st.pending = [])
     {ids : List StrandId} {next : P} (mode : st.mode = .joining ids [] next) {g : Frame P} {callers : List (Frame P)}
     (frames : st.frames = g :: callers) :
-    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → R.Landed y →
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ Ready n s { g with point := next }) →
       Waiting x later s st y before ∨
@@ -382,13 +380,13 @@ theorem wait_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
   intro before
   induction before with
   | nil =>
-    intro y _ sub _ _
+    intro y _ _ sub _ _
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · cases eq
       exact .inl (Waiting.first found0)
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons y0 before ih =>
-    intro y ex sub live none_
+    intro y ex lands sub live none_
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · cases eq
       exact .inl (Waiting.first found0)
@@ -398,18 +396,17 @@ theorem wait_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
       have := shorter.length_le
       simp only [List.length_cons] at this
       omega
-    have waited := (ih y0 earlier shorter (running_of_stepAt step)
+    obtain ⟨lands0, owned, run, after⟩ := lands.back reached step
+    have waited := (ih y0 earlier lands0 shorter (running_of_stepAt step)
       fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))).resolve_right fun finished => by
         obtain ⟨_, _, _, _, _, ready⟩ := finished
         exact none_ y0 before (List.suffix_refl _) far ready
     have found := waited.found
     by_cases mine : from_ = .strand s
     · subst mine
-      have hfrom := RootsLive.step_from good reached found step
+      have hfrom := RootsLive.step_from lands reached found step
       obtain ⟨z, hz, run, stack, owes, _, active⟩ := join_resumes hfrom pend frames mode
       exact .inr ⟨y0, before, rfl, waited, hfrom, live, z, hz, active.trans going, owes, run, _, stack⟩
-    obtain ⟨owned, run⟩ := good y0 reached
-    have after := (good y (newest_reached ex)).1
     have supplied := not_supplied (R := R) found away step
     have now := (record_kept owned found mine supplied step live).trans found
     obtain ⟨new, trace, apart⟩ := waited.trace
@@ -429,20 +426,19 @@ theorem wait_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
 activation started, to a later one before which it did not run: it waits still,
 or runs at the point the join goes on at. What it can read is the same, and no
 reference there is ended or made. -/
-theorem join_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going : st.completed = false)
+theorem join_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going : st.completed = false)
     (pend : st.pending = [])
     {ids : List StrandId} {next : P} (mode : st.mode = .joining ids [] next) {g : Frame P} {callers : List (Frame P)}
     (frames : st.frames = g :: callers) (all : JoinsAll R g) :
-    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → R.Landed y →
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ¬ Ready n s { g with point := next }) →
       (∃ st', y.strand? s = some st' ∧ (st' = st ∨ st'.mode = .run ∧ st'.frames = { g with point := next } :: callers ∧
         st'.pending = [] ∧ st'.holding = st.holding ∧ st'.completed = false)) ∧
         SameOn (Readable s st.holding) x.store y.store ∧
         ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
-  intro before y ex sub live none_
-  rcases wait_since good found0 going pend mode frames before y ex sub live none_ with
+  intro before y ex lands sub live none_
+  rcases wait_since found0 going pend mode frames before y ex lands sub live none_ with
     waiting | ⟨z, rest, _, waiting, hfrom, _⟩
   · exact ⟨⟨st, waiting.found, .inl rfl⟩, waiting.same, waiting.trace⟩
   obtain ⟨new, trace, apart⟩ := waiting.trace

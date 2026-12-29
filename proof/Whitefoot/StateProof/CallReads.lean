@@ -1650,10 +1650,11 @@ theorem result_content {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ
         have h3 : W = r := Option.some.inj h2
         rw [h1, h3]
 
-/-- The versions made by the writes of a call do not take the name
-reserved for its result. -/
+/-- The nodes added by writes and window updates have the site's prefix,
+which the name of the call result cannot have. -/
 theorem result_fresh {st : State σ} {info : CallInfo σ} (Fm : Formed info st)
-    (hW : Versions info.site st (callValued σ st info)) : (callValued σ st info).has info.result = false := by
+    (hW : Versions info.site st (callValued σ st info)) :
+    (callValued σ st info).has info.result = false := by
   have hr1 := (fresh_parts Fm.fresh).1
   cases hq : (callValued σ st info).has info.result with
   | false => rfl

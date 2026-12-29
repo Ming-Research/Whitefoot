@@ -101,6 +101,12 @@ def emptied (prm : RowParams) (text : String) : Except String (Nat × List Strin
       | _, _ => []
   return (judged.length, (judged.filter (!·.1)).map (·.2))
 
+/-- Whether the code of a program refers to no length of selected entries, as the proof of
+the two statements asks (`Reader.NoLengthReferences`). -/
+def withoutLengths (prm : RowParams) (text : String) : Except String Bool := do
+  let r ← followRun prm text
+  return (r.sym.transfers ObligationProblem.derives).all fun (_, st, acts) => st.all (·.formsNoLength acts)
+
 /-- What is wrong with a program: an act not taken, a live reference that does
 not select its target or refers to no value of its type, and a control that does
 not fail. -/
@@ -115,6 +121,9 @@ def wrong (text : String) (prm : RowParams := DeclaredPlaces.params) : List Stri
   (match failures prm text elsewhere with
     | .error e => [e]
     | .ok fs => if (live fs).isEmpty then ["another place is taken for the one held"] else []) ++
+  (match withoutLengths prm text with
+    | .error e => [e]
+    | .ok plain => if plain then [] else ["a length of selected entries is referred to"]) ++
   match untyped prm text true with
     | .error e => [e]
     | .ok (_, bad) => if bad.isEmpty then ["a value of another type is taken for one of the referent's"] else []

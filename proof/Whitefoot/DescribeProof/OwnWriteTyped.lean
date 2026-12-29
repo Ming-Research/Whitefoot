@@ -200,6 +200,21 @@ theorem write_led (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : 
         exact nomatch (show true = false from he)
     · cases eq
 
+/-- The type of a path in a root's version is that of the path in the version's type. -/
+theorem versionType_of {st : State σ} (wf : st.WellFormed = true) {root old : String} {ty : σ.Ty}
+    (mem : (root, old) ∈ st.roots) (hold : st.rootVer root = some old) (hty : st.tyOf old = some ty) (path : SPath) :
+    st.versionType root path = pathTy σ ty path := by
+  obtain ⟨n', v', hn, kind⟩ := Extend.isVer_iff.1 (Growing.wf_rootVer wf _ mem)
+  have ty' : n'.ty = ty := Option.some.inj ((Extend.tyOf_of_node? hn).symm.trans hty)
+  unfold State.versionType
+  rw [hold, Option.bind_some, show st.node? old = some n' from hn]
+  obtain ⟨name, k, t⟩ := n'
+  have kind : k = .ver v' := kind
+  subst kind
+  have ty' : t = ty := ty'
+  subst ty'
+  rfl
+
 /-! ## What a root observes is typed -/
 
 /-- What the state observes at the root `r`, whose version is `ver`, is typed: what
@@ -668,6 +683,53 @@ theorem write_typed (K : RowFacts R w permits src env start received m prior s f
   have apart := write_apart K outside on placed hv cover own at_ into put attributed
   exact write_typed_of_apart laws wf rooted formed cover at_ into put apart entry place target
 
+/-- What a write of the function's own leaves is of the type of its place: the reading
+gives the value and the place one type. -/
+theorem change_leaves (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+    (led : WritesLed R src env start m prior) (ready : Ready m s f)
+    (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
+    (known : act.WritesTyped st) {v : SValuation} (hv : held v) (cover : CoversUnder (R.setting src) st a v) {p : Place}
+    {h : Option Held} (at_ : WrittenAt st v a p h act) (stands : WriteStands st v a act) {store : Store}
+    (put : a.store.put p h = some store) : act.Leaves st h := by
+  have laws := K.premises.laws
+  obtain ⟨wf, formed, sep, _⟩ := trail_on K outside on ⟨v, hv⟩
+  simp only [State.actsFormed, Bool.and_true] at formed
+  cases act with
+  | write root path wk ver =>
+    obtain ⟨own, _, value⟩ := stands
+    have none_ := unreferred wf sep own
+    obtain ⟨_, old, _, _, _, _, _, _, W⟩ := written_wrote laws wf cover formed at_ (r := root) rfl put
+    have mem := mem_of_lookup _ W.rootVer
+    obtain ⟨goes, gives⟩ := at_
+    obtain ⟨p0, hp0, _⟩ := cover.2.2.2.1 (root, old) mem
+    obtain ⟨ty, hty⟩ := tyOf_of_has (has_of_isVer (Growing.wf_rootVer wf _ mem))
+    obtain ⟨_, tq, _, _, pathed, _⟩ := write_led laws cover none_ mem W.rootVer hty hp0 goes
+    intro g eq
+    cases wk with
+    | effect => exact False.elim known
+    | consumed => exact nomatch eq.symm.trans (show h = none from gives)
+    | value x =>
+      have typed := (versionType_of wf mem W.rootVer hty path).trans pathed
+      exact ⟨tq, typed, value x rfl g tq (gives.1.symm.trans eq) (known tq typed)⟩
+  | through ref path wk ver =>
+    obtain ⟨kind, valid, resolves, value⟩ := stands
+    obtain ⟨⟨t, only, goes⟩, gives⟩ := at_
+    obtain ⟨c, rty, hc, hrty, sel⟩ := through_parts goes
+    obtain ⟨there, _⟩ := led s f ready ref path wk ver st a held on v hv cover valid resolves t only c rty hc hrty
+    obtain ⟨_, _, _, tq, _, _, pathed, _⟩ := selected_led laws sel there
+    intro g eq
+    cases wk with
+    | effect => exact False.elim known
+    | consumed => exact absurd rfl kind
+    | value x =>
+      have typed : ((st.tyOf (st.canon ref)).bind (R.setting src).referent).bind (pathTy (R.setting src) · path) =
+          some tq := by
+        rw [hrty, Option.bind_some]
+        exact (ValueActs.pathTy_canonical st.canon path rty).symm.trans pathed
+      exact ⟨tq, typed, value x rfl g tq (gives.1.symm.trans eq) (known tq typed)⟩
+  | _ => trivial
+
 /-- What a state observes after a write at a binding, through a reference, or by a
 declaration, is typed. -/
 theorem change_typed (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
@@ -676,21 +738,21 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
     {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
     (placed : RootsPlaced R src m prior s f a) (known : act.WritesTyped st) {v : SValuation} (hv : held v)
     (cover : CoversUnder (R.setting src) st a v) {p : Place} {h : Option Held} (at_ : WrittenAt st v a p h act)
-    (stands : WriteStands st v a act) {a1 : ArrivalAt (R.setting src)} (put : a.store.put p h = some a1.store)
-    (entry : a1.entry = a.entry) (place : a1.place = a.place) : StoreTyped (R.setting src) (st.perform act) a1 := by
+    (stands : WriteStands st v a act) (leaves : act.Leaves st h) {a1 : ArrivalAt (R.setting src)}
+    (put : a.store.put p h = some a1.store) (entry : a1.entry = a.entry) (place : a1.place = a.place) : StoreTyped (R.setting src) (st.perform act) a1 := by
   letI := R.bodyTypes src
   have laws := K.premises.laws
   obtain ⟨wf, formed, sep, _⟩ := trail_on K outside on ⟨v, hv⟩
   simp only [State.actsFormed, Bool.and_true] at formed
   cases act with
   | write root path wk ver =>
-    obtain ⟨own, whole, value⟩ := stands
+    obtain ⟨own, whole, _⟩ := stands
     have none_ := unreferred wf sep own
     refine write_typed K outside on placed hv cover rfl at_ rfl put (by simp only [attributedWrite, none_]) entry place
       fun old mem hold => ?_
     exact direct_typed laws wf cover none_ known at_ whole value put place old mem hold
   | through ref path wk ver =>
-    obtain ⟨kind, valid, resolves, value⟩ := stands
+    obtain ⟨kind, valid, resolves, _⟩ := stands
     have at_' := at_
     obtain ⟨⟨t, only, goes⟩, gives⟩ := at_
     have into : WritesInto st v t.root (Act.through ref path wk ver : Act (R.setting src)) := ⟨t, only, rfl⟩
@@ -726,19 +788,24 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
   intro covered formed ways select _ frames reach led R w permits src env start received h free m prior so
   have ex := so.execution
   have led := led covered formed ways select R w permits src env start received h free m prior so
-  have noTail := EntryRows.noTransfer_before h covered free so
+  have runs := h.runsAt free (newest_reached ex)
+  have noTail := EntryRows.noTransfer_before runs.toLandsAt covered so
   refine ⟨fun s f strand ready found act st a held acc row known p g store written makes put => ?_,
     fun s f ready act changes =>
-      writes_follow covered formed h (EntryRecords.reading_outside h free noTail ex ready) changes⟩
-  have outside := EntryRecords.reading_outside h free noTail ex ready
-  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free ex so.inOrder ready
+      writes_follow covered formed h.static (EntryRecords.reading_outside runs.toLandsAt noTail ex ready) changes⟩
+  have outside := EntryRecords.reading_outside runs.toLandsAt noTail ex ready
+  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free so.inOrder) ready
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free m prior so s f ready i j node.node body fn b n o
     node.code node.view
-  have K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt := ⟨h, runsKnown covered formed h, node, reaches⟩
-  refine change_taken K free (newest_reached ex) ready found outside row known written makes put
+  have K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt :=
+    ⟨runs, (h.tries free).attempts, runsKnown covered formed h.static, node, reaches⟩
+  have leaves : ∀ v, held v → CoversUnder (R.setting src) st a v → act.Leaves st g := fun v hv cover =>
+    change_leaves K led ready outside row.1 known hv cover (written v hv cover).1 (written v hv cover).2 put
+  refine change_taken K ready found outside row known
+    (fun v hv cover => ⟨(written v hv cover).1, (written v hv cover).2, leaves v hv cover⟩) makes put
     fun v hv cover a1 stored entry place => ?_
   obtain ⟨at_, stands⟩ := written v hv cover
-  exact change_typed K led ready outside row.1 (row.2.2 v hv cover) known hv cover at_ stands (by rw [stored]; exact put)
+  exact change_typed K led ready outside row.1 (row.2.2 v hv cover) known hv cover at_ stands (leaves v hv cover) (by rw [stored]; exact put)
     entry place
 
 end DescribeProof.OwnWriteTyped

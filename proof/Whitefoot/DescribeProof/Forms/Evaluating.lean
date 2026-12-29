@@ -212,41 +212,6 @@ theorem reading_operand (q : PlaceAt) (name : String) : Gives (q.reading (σ := 
   · exact gives_some rfl
   · exact gives_map (gives_any _) fun _ _ => rfl
 
-/-! ## Acts that only read, or move a value out -/
-
-/-- Whether an act changes the store by no more than a consumption, and neither
-places a root nor lets one leave: it is one that evaluates an operand. -/
-def operand : Act σ → Bool
-  | .write _ _ .consumed _ | .through _ _ .consumed _ => true
-  | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .constant .. => false
-  | _ => true
-
-/-- Every act of a list is one of an operand's evaluation. -/
-def Operands (acts : List (Act σ)) : Prop := ∀ a ∈ acts, operand a = true
-
-theorem Operands.rootless {acts : List (Act σ)} (h : Operands acts) : Rootless acts := fun a mem => by
-  have := h a mem
-  cases a with
-  | write _ _ w _ | through _ _ w _ => cases w <;> first | rfl | cases this
-  | _ => first | rfl | cases this
-
-theorem operands_nil : Operands ([] : List (Act σ)) := fun _ h => by cases h
-
-theorem operands_append {xs ys : List (Act σ)} (h : Operands xs) (h' : Operands ys) : Operands (xs ++ ys) :=
-  fun a mem => (List.mem_append.1 mem).elim (h a) (h' a)
-
-theorem operands_cons {a : Act σ} {xs : List (Act σ)} (h : operand a = true) (h' : Operands xs) :
-    Operands (a :: xs) :=
-  fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (h' b)
-
-theorem operands_one {a : Act σ} (h : operand a = true) : Operands [a] := operands_cons h operands_nil
-
-theorem operands_flat {α : Type _} {l : List α} {f : α → List (Act σ)} (h : ∀ x ∈ l, Operands (f x)) :
-    Operands (l.flatMap f) := by
-  intro a mem
-  obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 mem
-  exact h x hx a mem
-
 /-- Whether an act is one of an atom's, a place's or a run's evaluation. Of
 these the move of a whole binding alone changes the store [OWN-1]. An
 evaluation forms a reference to a place without asking its extent, and a run by
@@ -272,14 +237,6 @@ theorem argument_cons {a : Act σ} {xs : List (Act σ)} (h : argumentAct a = tru
 theorem argument_one {a : Act σ} (h : argumentAct a = true) : ArgumentActs [a] := argument_cons h argument_nil
 
 theorem ArgumentActs.operands {acts : List (Act σ)} (h : ArgumentActs acts) : OperandActs acts := fun a mem => by
-  have is := h a mem
-  unfold argumentAct at is
-  split at is <;> first | rfl | cases is
-
-theorem ArgumentActs.rootless {acts : List (Act σ)} (h : ArgumentActs acts) : Rootless acts := h.operands.rootless
-
-/-- What evaluates an argument only reads, or moves a value out. -/
-theorem ArgumentActs.taken {acts : List (Act σ)} (h : ArgumentActs acts) : Operands acts := fun a mem => by
   have is := h a mem
   unfold argumentAct at is
   split at is <;> first | rfl | cases is
@@ -319,7 +276,7 @@ theorem argument_walks (rd : ActReads σ) : ∀ fuel, ArgumentWalks rd fuel
         · exact gives_map (ih.run _ _ _) fun _ h => h
         · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          dsimp only
+          unfold PlaceAt.forming
           split
           · exact gives_bind (Q := fun a => argumentAct a = true) (gives_some rfl) fun _ h' =>
               gives_some (argument_append h (argument_one h'))
@@ -633,7 +590,7 @@ theorem atom_gives (rd : ActReads σ) (fuel : Nat) (name : String) (a : Tree) :
       · exact gives_map (run_gives _ _ _ _ _) fun ⟨_, _⟩ h => h
       · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
         refine gives_bind (gives_any _) fun _ _ => ?_
-        dsimp only
+        unfold PlaceAt.forming
         split
         · exact gives_bind (Q := fun a => valueName? a = some name) (gives_some rfl) fun _ h =>
             gives_some (gives_last h)

@@ -1682,9 +1682,8 @@ storage, still has the parameters its referents' observations read
 there, are where the parameter still has what it was passed
 (`State.passedKept`); a run of a range formal's root itself is a part of
 the run its reference names; and a part of a run is of one whose place every path
-gives, and has its type [REF-4], as a slice is. A write through a reference has
-no target that may be a length of selected entries (`RefTarget.writable`). No
-transfer checks the
+gives, and has its type [REF-4], as a slice is. A write through a reference has no
+target that may be a length of selected entries (`RefTarget.writable`). No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool

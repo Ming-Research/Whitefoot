@@ -329,7 +329,7 @@ def RowBorrowPresent (R : Reader) (src : SourceProgram) (strand : Strand SourceP
     (rd : ActReads (R.setting src)) (fuel : Nat) (e : Tree) (t : Store) : Prop :=
   borrowedOutright e ≠ none → ∀ u events p keys, Walks (Q := SourcePt) strand.reach t
     (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) (.gives u events (.ref p keys)) →
-      u.placeExists p = true
+      u.borrowedThere p = true
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
 they give its value has it, one of its type where the reading types the
@@ -399,7 +399,7 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
+          q.Reads (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       a.store acc := by

@@ -66,19 +66,16 @@ theorem joined_at (h : DescribePremises w permits src env start received)
         SameOn (Readable s strand.holding) store z.store ∧
         ∃ new : List Event, z.trace = (made.afterRow s store events).trace ++ new.toArray ∧
           ∀ e ∈ new, EvApart (Readable s strand.holding) e := by
-  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n :=
-    fun _ reach => owned_reached h free reach
-  obtain ⟨x, sub, step, _, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨x, sub, step, _, _⟩ := left_by (h.runsAt free (newest_reached ex)).toLandsAt ex ready arrives row
   obtain ⟨t, y0, st, callers, child, found0, to0, found, mode, stack, due, active, holds, stored, trace⟩ :=
     Arrivals.waits_one row.ready row.running row.row step
   have reachMade := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
-  have own : g.act = f.readAct := (read_ready h free reachMade row.ready).symm.trans row.own
-  have until_ := Arrivals.wait_since (R := w.realized src env start received) good found active due mode
-    (g := { g with children := g.children.filter (· != t) }) stack prior m ex sub ready.1 fun n rest inside size there => by
+  have own : g.act = f.readAct := (read_ready (h.runsAt free reachMade).toLandsAt row.ready).symm.trans row.own
+  have until_ := Arrivals.wait_since (R := w.realized src env start received) found active due mode
+    (g := { g with children := g.children.filter (· != t) }) stack prior m ex (h.runsAt free (newest_reached ex)).landed sub ready.1 fun n rest inside size there => by
       refine row.last n rest inside (by simp only [List.length_cons] at size; omega) _ ?_ there
-      exact (read_ready h free (newest_reached (execution_suffix _ n rest ex
-        (inside.trans (List.suffix_cons _ _)))) there).trans own
+      exact (read_ready (h.runsAt free (newest_reached (execution_suffix _ n rest ex
+        (inside.trans (List.suffix_cons _ _))))).toLandsAt there).trans own
   rcases until_ with waiting | ⟨z, rest, rfl, waited, hfrom, back⟩
   · obtain ⟨_, _, found', _, _, run, _⟩ := ready
     obtain rfl := Option.some.inj (waiting.found.symm.trans found')

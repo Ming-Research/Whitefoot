@@ -190,7 +190,7 @@ theorem past_source (S : StartEdge prm sp src f e0.src e0 before info) (he0 : e0
     e = e0 ∨ PastStart f e0.src e.src := by
   obtain ⟨here, fn, caller⟩ := live_at prm sp src f he
   obtain ⟨_, fn0, caller0⟩ := live_at prm sp src f he0
-  rcases live_enters prm sp src f he _ _ _ S.less beyond with pos | past
+  rcases (live_enters prm sp src f he).past _ _ _ S.less beyond with pos | past
   · have pos : e.src.pos = e0.src.pos := pos.trans S.split.symm
     by_cases phase : e.src.phase = e0.src.phase
     · have same : e.src = e0.src := of_inj caller caller0 (fn.trans fn0.symm) (by

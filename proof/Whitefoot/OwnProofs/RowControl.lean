@@ -311,11 +311,11 @@ theorem stay (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f
   show d.R.FrameAgreesAt m' ({ d.f with children := cs } :: callers) { d.f with children := cs } [] [] ∧
     d.R.SuspendedAgree m' ({ d.f with children := cs } :: callers) [] { d.f with children := cs } callers
   constructor
-  · refine frameAgreesAt_of_valued (R := d.R) d.reached.1 d.reached.2.2.1 h.2.2.2.1 h.2.2.1 frames found now rfl
+  · refine frameAgreesAt_of_valued (R := d.R) h.carries d.reached.2.2.1 h.2.2.2.1 h.2.2.1 frames found now rfl
       d.point d.body d.state ?_
     rw [types]
     exact agree
-  · apply (suspendedAgree_after (R := d.R) d.reached.1 d.reached.2.2.1 h.2.2.2.1 h.2.2.1 frames found now
+  · apply (suspendedAgree_after (R := d.R) h.carries d.reached.2.2.1 h.2.2.2.1 h.2.2.1 frames found now
       ({ d.f with children := cs } :: callers) []).mp
     exact Creation.stack_types (R := d.R.valuedAt d.m) (fs := d.st.frames) types [] { d.f with children := cs }
       callers (StackNext.suspendedAgree_children waits)

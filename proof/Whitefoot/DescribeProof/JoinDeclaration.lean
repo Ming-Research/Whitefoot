@@ -71,9 +71,9 @@ theorem join_slots (plain : f.point.caller = none) (phase : f.point.phase = 5 �
       have at_ := List.find?_some site
       cases form : z.form <;> simp [form, plain] at at_
       omega
-  have header : (f.point.phase == 2) = false ∧ (f.point.phase == runLeavePhase) = false := by
-    rcases phase with h | h <;> rw [h] <;> exact ⟨rfl, rfl⟩
-  simp only [SiteCode.rowAt, noSite, plain, SiteTargets.plainRow_source header.1 header.2]
+  have header : (f.point.phase == 2) = false ∧ (f.point.phase == loopLaunchPhase) = false ∧ (f.point.phase == runLeavePhase) = false := by
+    rcases phase with h | h <;> rw [h] <;> exact ⟨rfl, rfl, rfl⟩
+  simp only [SiteCode.rowAt, noSite, plain, SiteTargets.plainRow_source header.1 header.2.1 header.2.2]
   exact FirstReads.phase_begins plain (by omega) _
 
 /-- Both a body and a join deliver one owned result this way. Only

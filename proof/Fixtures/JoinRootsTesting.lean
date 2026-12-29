@@ -4,8 +4,8 @@ import Fixtures.EmptyBlocks
 /-!
 # Roots at joins and headers of source programs (#2026)
 
-`Into.formedIn` asks that every input of a join has each root the join's state
-has, an input the basis leaves out among them [STATE-4], and that the state on
+`Into.formedIn` asks that every input of a join has the roots the join's state
+has and no other, an input the basis leaves out among them [STATE-4], and that the state on
 entering a counted loop has its binder's root. A program refused by either is
 one no theorem speaks of, and no proof would show it. The cases exercise
 the specification's rules. Every way to a join agrees on what is live [LIV-1], a body
@@ -225,6 +225,40 @@ def loops : List Trial := [
 
 #eval report loops
 
+/-! ## Ways that differ in their own bindings, with no input left out
+
+The inputs of a join agree on its roots though the ways to it had bindings of their own,
+or ended an outer one and made it again. A write of a whole binding through a reference
+before a loop gives the binding a version the header takes. -/
+
+def differing : List Trial := [
+  { what := "a binding one arm declares", out := false, e := 4
+    body := ["  if k >= 3_u64 {", "    let u = 4_u64;", "    set n = u;", "  } else {", "    set n = 1_u64;", "  }",
+      "  let e = n;"] },
+  { what := "the same, with the other arm run", out := false, e := 1
+    body := ["  if k < 3_u64 {", "    let u = 4_u64;", "    set n = u;", "  } else {", "    set n = 1_u64;", "  }",
+      "  let e = n;"] },
+  { what := "an outer binding one arm ends and makes again", out := false, e := 9
+    body := ["  if k >= 3_u64 {", "    burn(old: move s.token);", "    set s = make_purse(first: 9_u64);", "  }",
+      "  let e = s.token.number;"] },
+  { what := "an outer binding each arm ends", out := false, e := 2
+    body := ["  if k >= 3_u64 {", "    let h = 2_u64;", "    burn(old: move s.token);", "    set n = h;", "  } else {",
+      "    burn(old: move s.token);", "  }", "  let e = n;"] },
+  { what := "breaks that leave different bindings", out := false, e := 1
+    body := ["  loop {", "    let o = 5_u64;", "    if k >= 3_u64 {", "      let u = 1_u64;", "      set n = u;",
+      "      break;", "    }", "    let w = o;", "    set n = w;", "    break;", "  }", "  let e = n;"] },
+  { what := "a continue that leaves other bindings than the end of the body", out := false, e := 1
+    body := ["  for (i in 0_u64..2_u64) {", "    let o = i;", "    if o == 0_u64 {", "      let u = 7_u64;",
+      "      set n = u;", "      continue;", "    }", "    let w = o;", "    set n = w;", "  }", "  let e = n;"] },
+  { what := "a whole binding written through a reference before a loop", out := false, e := 5
+    body := ["  let r = &n;", "  set r^ = 5_u64;", "  for (i in 0_u64..2_u64) {", "    set k = i;", "  }",
+      "  let e = n;"] },
+  { what := "the same, with the binding written in the loop", out := false, e := 1
+    body := ["  let r = &n;", "  set r^ = 5_u64;", "  for (i in 0_u64..2_u64) {", "    set n = i;", "  }",
+      "  let e = r^;"] }]
+
+#eval report differing
+
 /-! ## In an atomic block
 
 The state an atomic statement opens is a root of its own, which each way to a
@@ -269,6 +303,13 @@ def endingK {σ : StateSetting} (out : List (SPt × List Nat)) (q : SPt) : Into 
       (p, if (out.lookup q).any (·.contains k) then acts ++ [.leave (binderName "k" [1])] else acts))
   | i => i
 
+/-- A join whose other inputs have not the root of `k`: the join has it not
+either, and an input left out has one more. -/
+def endingKBeside {σ : StateSetting} (out : List (SPt × List Nat)) (q : SPt) : Into σ SPt → Into σ SPt
+  | .join j f ins => .join j f (ins.zipIdx.map fun ((p, acts), k) =>
+      (p, if (out.lookup q).any (!·.contains k) then acts ++ [.leave (binderName "k" [1])] else acts))
+  | i => i
+
 /-- A header entered without the root of its binder. -/
 def unbound {σ : StateSetting} (_ : List (SPt × List Nat)) (_ : SPt) : Into σ SPt → Into σ SPt
   | .header e acts h => .header e (acts.filter fun
@@ -284,9 +325,11 @@ def countedOnce : Trial where
 #eval show IO Unit from do
   let same := [lostInArm, countedOnce].map fun t => unformed t asIs
   let ended := unformed lostInArm endingK
+  let beside := unformed lostInArm endingKBeside
   let without := unformed countedOnce unbound
   unless same == [some ([], true), some ([], true)] && ended == some ([([4], 0)], false) &&
+      beside.any (fun pair => pair.1.contains ([4], 0) && pair.2) &&
       without.any (fun pair => pair.1.contains ([3], 0)) do
-    throw (IO.userError s!"unchanged {repr same}, ended {repr ended}, without its binder {repr without}")
+    throw (IO.userError s!"unchanged {repr same}, ended {repr ended}, beside {repr beside}, without its binder {repr without}")
 
 end JoinRootsTesting

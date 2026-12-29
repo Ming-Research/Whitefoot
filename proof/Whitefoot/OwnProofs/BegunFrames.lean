@@ -234,7 +234,7 @@ theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Con
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res })
 
 /-- No binding of an activation a step begins holds a reference into it. -/
-theorem begun_outside (reach : R.ReachedWith K m) (after : R.ReachedWith K n)
+theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.ReachedOver now K n)
     (step : stepAt R.code R.env m src = some n) (live : n.ended = none) {a : ActId}
     (new : ¬ FrameStep.Allocated m a) {x : String} {v : Held} {ts : List Place}
     (get : n.store.root? (.binding a x) = some v) (refs : v.targets = some ts) :
@@ -255,8 +255,8 @@ theorem begun_outside (reach : R.ReachedWith K m) (after : R.ReachedWith K n)
   | strand s =>
     obtain ⟨z, eff, raw⟩ := stepBy_next step
     obtain rfl := ReplaySteps.commitOf step raw
-    rcases FrameSteps.step_quiet_running reach raw a with quiet | ⟨_, _, _, _, _, _, _, run, res, passes, passed⟩ |
-        ⟨old, _⟩
+    rcases FrameSteps.step_quiet reach raw a with quiet | ⟨_, _, _, _, _, _, _, run, res, passes, passed⟩ |
+        ⟨y, mem, g, here, eq⟩
     · have none_ := (quiet x).trans (before x)
       rw [show lastBind z.trace (.binding a x) = _ from last] at none_
       cases none_
@@ -270,6 +270,10 @@ theorem begun_outside (reach : R.ReachedWith K m) (after : R.ReachedWith K n)
         cases targets
       · rw [← support]
         exact outside _ mem ts targets
-    · exact absurd old new
+    · refine absurd ⟨?_, ?_⟩ new
+      · rw [eq]
+        exact StackOrder.counted reach mem here
+      · rw [eq, ← StackOrder.frameOrigin reach mem g here]
+        exact (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).frames y mem g here
 
 end Kernel.BegunFrames

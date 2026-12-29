@@ -270,13 +270,13 @@ theorem return_quiet (h : DescribePremises w permits src env start received)
     Quiet g.act (made.emit s (events.map RowEvent.toEvKind)).trace atEnd.trace := by
   let Q := w.realized src env start received
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      Q.Reached n := fun n reach => (Others.owned_reached h free reach).1
+      Q.Reached n := fun n reach => (h.runsAt free reach).source
   have reachMade := newest_reached (execution_suffix (m :: prior) made earlier ex
     (row.before.trans (List.suffix_cons m prior)))
   have goodMade := good made reachMade
-  have own : g.act = f.readAct := (Others.read_ready h free reachMade row.ready).symm.trans row.own
+  have own : g.act = f.readAct := (Others.read_ready (h.runsAt free reachMade).toLandsAt row.ready).symm.trans row.own
   have mine : g.act.1 = s := ready_own h free reachMade row.ready
-  obtain ⟨x, subx, step, livex, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨x, subx, step, livex, _⟩ := left_by (h.runsAt free (newest_reached ex)).toLandsAt ex ready arrives row
   obtain ⟨_, z, hz, _, due, mode, callers, frames⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans hz)
   have mem : strand ∈ made.strands := List.mem_of_find?_eq_some row.running
@@ -317,7 +317,7 @@ theorem return_quiet (h : DescribePremises w permits src env start received)
       have within := sub.trans ((List.suffix_cons n rest).trans returns_.before)
       have reachY := newest_reached (execution_suffix (m :: prior) y tail ex
         (within.trans (List.suffix_cons m prior)))
-      refine row.last y tail within ?_ g' ((Others.read_ready h free reachY there).trans (same.trans own)) there
+      refine row.last y tail within ?_ g' ((Others.read_ready (h.runsAt free reachY).toLandsAt there).trans (same.trans own)) there
       simp only [List.length_cons] at long
       omega)).2
   obtain ⟨store', events', ran, rfl⟩ := returns_.row
@@ -344,7 +344,7 @@ theorem return_within (h : DescribePremises w permits src env start received)
   obtain ⟨under, n, rest, below, cs, returns_, _, stack, called⟩ := ends.returns
   have reachN := newest_reached (execution_suffix (m :: prior) n rest ex
     (returns_.before.trans (List.suffix_cons m prior)))
-  have good : Q.Reached n := (Others.owned_reached h free reachN).1
+  have good : Q.Reached n := (h.runsAt free reachN).source
   obtain ⟨store, events, ran, rfl⟩ := returns_.row
   have mem : below ∈ under.frames := by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self
   obtain ⟨live, z, found, _, due, mode, frames⟩ := returns_.ready

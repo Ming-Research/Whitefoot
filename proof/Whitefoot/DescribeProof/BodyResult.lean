@@ -195,7 +195,7 @@ theorem part_unselected (h : DescribePremises w permits src env start received)
   have own := here.source_of_non_goto ran fun _ eq => by cases eq
   rw [own] at ran
   have off := held_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage second moved
-    (M := made) (s := s) (ExitHistory.recording (Others.owned_reached h free reach).1) (reach_straight here) ran _ mem
+    (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (reach_straight here) ran _ mem
   obtain ⟨z, _, eq⟩ := List.mem_map.1 mem
   cases eq
   exact ⟨_, _, rfl, off⟩
@@ -477,7 +477,7 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
       have own := here.source_of_non_goto ran fun _ eq => by cases eq
       rw [own] at ran
       exact listed_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage found moves
-        (M := made) (s := s) (ExitHistory.recording (Others.owned_reached h free reach).1) (reach_straight here) ran
+        (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (reach_straight here) ran
         name held)
     follow
   intro S

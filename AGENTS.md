@@ -111,8 +111,8 @@ Whitefoot's extra merge preconditions:
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
 6. When the merge changes the specification, `proof/`, the conformance
-   cases or `tests/programs/bound_context_block_end.wf`, whose bytes the Lean
-   model states, `proof.yml` passes on the exact revision being merged.
+   cases, or either program whose bytes the Lean model states
+   (`tests/programs/bound_context_block_end.wf` and `tests/programs/heap_run.wf`), `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
 content, its runner and adapter, gate-integrity tests, and any collection or
@@ -319,7 +319,8 @@ program execution.
   runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
   the PR's head),
   `proof.yml` on every push to a PR that changes the specification, `proof/`,
-  the conformance cases, `tests/programs/bound_context_block_end.wf`, that
+  the conformance cases, `tests/programs/bound_context_block_end.wf`,
+  `tests/programs/heap_run.wf`, that
   workflow or its scripts for proof checking and cache cleanup, drafts included,
   and on such a push to `main` (the Lean model's sentence coverage, proofs,
   theorem check, execution of cases in its fragment, grammar data against the
@@ -362,7 +363,8 @@ program execution.
   check before its turn builds on one machine, to leave runners to the lots.
   A fast one estimated at 600 s or more builds on six or three, by the jobs the
   runs of `fast.yml` hold, and its job `proof` joins the products and judges
-  it.
+  it. Where one of those machines did not pass, `proof` builds nothing more and
+  reports the errors of all of them and the modules that are not built.
   The engine tells each full workflow the kind of its run in the input `kind`
   (`check`, `precheck` or `ahead`; `check` by default, so a run by hand is one),
   which `fast.yml` and the runs of `run_tests` never carry. `proof.yml` tells a
@@ -446,9 +448,7 @@ are recorded, use the latest 50 or all available if fewer. Add 1.1 times the
 maximum to its distance above the median, round up to 5 s, and apply a 10 s floor.
 Models with fewer than 20 eligible runs have no column unless the owner adds
 one. Unknown models use the stage's largest Linux budget, with a note.
-macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
-(comma-separated labels, for a stage whose time a change of the runner's image
-moves) are report-only. Windows rows keep their rule.
+No overrun fails a job. Windows rows keep their rule.
 CI lists overruns in the budget step log. Gate also includes them in its job
 summary. A missing row, an unreadable table or a timing collection error
 fails the job. In a check requested by the engine, each stage job uploads

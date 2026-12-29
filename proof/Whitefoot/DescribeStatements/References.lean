@@ -72,7 +72,28 @@ inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation
       TakenSparing h ((st.applyAll before).perform act) since c a after out →
       LiveReference st a0 inputs (before ++ act :: since) a out v ref
 
+/-- Whether the part `path` of the reference `ref` is no length of selected entries, and
+no target of the reference may name one (`RefTarget.writable`) [MSR-1]. -/
+def State.partOrdinary (st : State σ) (ref : String) (path : SPath) : Bool :=
+  (st.targetsOf st.nodes.length ref).all fun t =>
+    t.writable && !(t.capture.isRun && ((st.tyOf (st.canon ref)).bind σ.referent).any fun ty =>
+      σ.entriesLength ty (path.canonical st.canon))
+
+/-- Whether no act of a list refers to a length of selected entries. -/
+def State.formsNoLength (st : State σ) : List (Act σ) → Bool
+  | [] => true
+  | act :: acts =>
+    (match act with
+      | .refPart _ ref path _ => st.partOrdinary ref path
+      | _ => true) && (st.perform act).formsNoLength acts
+
 end Live
+
+/-- No act of the program's code refers to a length of selected entries. The draft lets a
+program form such a reference, so this is false of some. The induction over held
+references takes it: the number is at no place that steps of types lead to. -/
+def Reader.NoLengthReferences (R : Reader) (src : SourceProgram) : Prop :=
+  ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) → S.formsNoLength acts = true
 
 /-- What a reference holds refers to values of the type `ty` in the store: the
 part of `ReadUse.available` that says nothing of a path below it. -/
@@ -88,14 +109,14 @@ type for each root of the store, each parameter's binding has a root to itself, 
 parameter's type, and what is passed for a reference parameter `x` refers to places
 that steps lead to from the types of their roots (`PlaceLed`). A write below such a
 place is then of no word of a layout. A parameter the row does not write through may
-refer to the word of a measure [TYPE-2]. Each element of a run passed lies in a slot
+refer to a descriptor word, at a word's type [TYPE-2]. Each element of a run passed lies in a slot
 below the place the run is taken of, and so is not that whole place [REF-4]. -/
 def ArgumentsLed (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   (∃ T : Root → Option σ.Ty,
     (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) ∧
     ∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
       σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1) ∧
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) ∧
   ∀ x tx p b es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some (.range b es ks) →
     σ.referent tx = some ty → ∀ e ∈ es, b.covers e = true ∧ (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
 
@@ -188,6 +209,23 @@ theorem KeepsWays.returned_heads {R : Reader} {src : SourceProgram} {env : Env} 
     cases Option.some.inj (at_.symm.trans at')
     exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result returned
 
+/-- Values of one tag and one number of parts have one tag. -/
+theorem tagAt_of_heads {s t : Store} {d : Place}
+    (same : (ownedAt t d).map (fun w => (w.tag?, w.partCount)) = (ownedAt s d).map (fun w => (w.tag?, w.partCount))) :
+    tagAt t d = tagAt s d := by
+  unfold tagAt
+  generalize ownedAt t d = x at same ⊢
+  generalize ownedAt s d = y at same ⊢
+  cases x with
+  | none =>
+    cases y with
+    | none => rfl
+    | some => simp at same
+  | some =>
+    cases y with
+    | none => simp at same
+    | some => exact congrArg Prod.fst (Option.some.inj same)
+
 /-- The same with the tags alone above the places the reference holds. The steps of
 types read no more of the values there. -/
 theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
@@ -216,23 +254,11 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
     valid1 valid2 content
   obtain ⟨target, there, heads⟩ := keeps.returned_heads s act p q a a1 a2 b inputs args out traced back ended before info after
     st into at_ v hv covers root ver h mem place holds valid1 valid2 content
-  refine ⟨target, there, fun z hz d over ne => ?_⟩
-  have same := heads z hz d over ne
-  unfold tagAt
-  generalize ownedAt a2.store d = x at same ⊢
-  generalize ownedAt a1.store d = y at same ⊢
-  cases x with
-  | none =>
-    cases y with
-    | none => rfl
-    | some => simp at same
-  | some =>
-    cases y with
-    | none => simp at same
-    | some => exact congrArg Prod.fst (Option.some.inj same)
+  exact ⟨target, there, fun z hz d over ne => tagAt_of_heads (heads z hz d over ne)⟩
 
-/-- #2136. It is to be proved of the machine's own steps, from chapter 7's typing
-of the store, and so takes no statement of what a row's acts are: those rest on
+/-- Each execution keeps the ways to what its valid references select. The proof
+(`waysKept_of`, under `Reader.NoLengthReferences` pending #2268) is of the machine's own steps, from chapter 7's typing of the store,
+and takes no statement of what a row's acts are: those rest on
 `ReferencesSelect`, which takes this. -/
 def WaysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
@@ -279,7 +305,7 @@ through a reference asks this of it already.
   `u64`. The state gives a subscript no type, and the selected target says only
   that it selects a slot. A header that saves the reference gives its own
   subscripts these values.
-- The fifth is of each root whose version's places are known, also one whose use
+- The fifth is of each root of a reference type whose version's places are known, also one whose use
   has ended [REF-2]: it holds a value. A use of a reference copies it, so its
   binding keeps it until its scope ends. A header takes the reference of
   each root it summarizes from here, ended or not.
@@ -315,12 +341,13 @@ def SelectsAs (S : ∀ σ : StateSetting, State σ → SValuation → Store → 
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true →
       SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
-    ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
+    ∀ root ver t, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).tyOf ver = some t →
+      ((R.setting src).referent t).isSome = true → (st.applyAll pre).placesKnown ver = true →
       ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
 
-/-- Along a run of an activation, each live reference whose places the state
-knows (`SelectsAs`) has exactly one selected target, and it resolves to the place the
-reference holds (`SelectedSource`). A read through the reference finds that target too
+/-- Along a run of an activation, each live reference whose places the state knows
+(`placesKnown`), whether or not the state reads its target (`SelectsAs`), has exactly
+one selected target, and it resolves to the place the reference holds (`SelectedSource`). A read through the reference finds that target too
 (`TargetKept`). What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop :=
@@ -351,8 +378,8 @@ of what a reference holds. Proved in `DescribeProof/ReferencesSelect/InputsKept.
 def SelectedTargetsKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
-/-- #2161. It is to be proved from what an act leaves of the history
-(`historyAfter`) and `DescribePremises.validity`. What other activations leave
+/-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
+`Reader.NoLengthReferences`, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
@@ -383,8 +410,9 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
-/-- #2161. It takes from `ReferencesSelect` where a reference refers to, and from
-`SourceRootsTyped` that an argument is of the type of the part it refers to. -/
+/-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
+`Reader.NoLengthReferences`, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
+the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed TypesReferents

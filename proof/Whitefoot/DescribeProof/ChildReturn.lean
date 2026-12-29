@@ -166,7 +166,7 @@ theorem returned (h : DescribePremises w permits src env start received)
       · exact ends.last z tail shorter size
     obtain ⟨rows, settle⟩ := JoinStarts.code_kept h
     have owed := Owing.all rows settle (newest_reached before)
-    have agreed := (Others.owned_reached h free reach).1
+    have agreed := (h.runsAt free reach).source
     have empty := ((reached_strands agreed.1 agreed.2.2.1).2.2 y mem).done done_
     obtain ⟨under, k, store, events, rs, ready, found, single, target, ran, value⟩ :=
       finished step (fun z hz toZ => ((owed z hz).result (by rw [toZ]; rfl)).2) mem old to_ done_ empty
