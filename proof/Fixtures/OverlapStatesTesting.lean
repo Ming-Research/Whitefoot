@@ -1,7 +1,7 @@
 import Fixtures.OverlapStates
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
-import Whitefoot.MemberSteps
+import Whitefoot.MemberSelections
 
 /-!
 # More programs with overlap sites, executed in order
@@ -364,7 +364,7 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     let .one target := actual | throw "expected element"
     let writes := match event with | .assign .. => true | _ => false
     unless (RowEvent.accesses es).any (fun a =>
-        a.place == target && a.kind == (if writes then .read else .write)) do
+        a.place == target && a.kind == (if writes then .write else .read)) do
       throw "selection missing from actual accesses"
     let raw := q.holds inp.tc val m.store f.readAct
     let own := q.holds inp.tc val m.store f.act
@@ -498,7 +498,7 @@ open Fixture OverlapStatesProbe
       unless holder == Place.binding f.act r && holder.renamed g == Place.binding f.readAct r &&
           sameHeld (m.store.get? holder) (some (.ref y)) &&
           sameHeld ((m.asStatements S.code).store.get? (holder.renamed g)) (some (.ref (y.renamed g))) &&
-          (RowEvent.accesses es).any (fun a => a.kind == .write && a.place == x) &&
+          (RowEvent.accesses es).any (fun a => a.kind == .write && a.place == y) &&
           !(RowEvent.accesses es).any (fun a => a.kind == .write && a.place == x) do
         throw (IO.userError "wrong target in continuation")
       resumed := resumed ++ [f.act]
