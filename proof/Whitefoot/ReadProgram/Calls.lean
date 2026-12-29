@@ -504,6 +504,17 @@ def boundaryFacts (b : Built) (I : ChapterInput) (self : Boundary Ty RelClause) 
   let env := TargetReading.ofState I body {} positions []
   referenceFacts I.cells (fun j => ((env.overlap body (raw j)).withRow self).pr) body
 
+private def positionPrefixes (rename : String → String) (p : CodePath) : List (CodePath × CodePath) :=
+  let named := p.steps.map fun
+    | .index x => RStep.index (rename x)
+    | .page x => RStep.page (rename x)
+    | .range a b => RStep.range (rename a) (rename b)
+    | s => s
+  (Modules.indexed p.steps).filterMap fun (j, step) =>
+    if step.isPosition then
+      some (CodePath.mk p.root (named.take (j + 1)), CodePath.mk p.root (p.steps.take (j + 1)))
+    else none
+
 /-- Keep a separate inverse for each position-bearing prefix. For example
 the two indices in dst[i] = src[i] have one static spelling but distinct
 ownership symbols. Read the record with fresh names first, so even repeated
@@ -525,18 +536,7 @@ def RecordBody.positionEnv (r : RecordBody) (I : ChapterInput) (body : Body Ty)
     | _ => sources
   let paths := (places.filterMap sc.read).flatMap fun a => a.paths ++ a.offsets ++ a.selectors
   let rename := fun x => ((raw.capture x).bind env.name).getD x
-  let mut prefixes : List (CodePath × CodePath) := []
-  for p in paths do
-    let mut steps : List RStep := []
-    for step in p.steps do
-      let named := match step with
-        | .index x => RStep.index (rename x)
-        | .page x => .page (rename x)
-        | .range a b => .range (rename a) (rename b)
-        | s => s
-      steps := steps ++ [named]
-      if step.isPosition then
-        prefixes := (⟨p.root, steps⟩, ⟨p.root, p.steps.take steps.length⟩) :: prefixes
+  let prefixes := paths.flatMap (positionPrefixes rename)
   return { env with prefixes := prefixes.mergeSort fun a b => a.1.steps.length >= b.1.steps.length }
 
 /-- A record occurrence and its point in the converged analysis.
