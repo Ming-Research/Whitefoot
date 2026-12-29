@@ -215,13 +215,13 @@ theorem firstRun (h : Prepared c env m y st f) : ∃ n, FirstRun c env m n y st 
   obtain ⟨raw, effects, control⟩ := controlNext (accs := RowEvent.accesses evs)
     (eff := rowEffects evs) ready
   let n := commit raw effects
-  have next : stepStrand c env.solo m y = .next raw effects := by
-    simp only [stepStrand, h.running, h.lookup, h.active, ReplayControl.soloRoom, h.free,
-      h.mode, Bool.false_eq_true, ↓reduceIte]
-    change rowStep c env.solo m (tick st) = _
+  have rawStep : rowStep c env.solo m (tick st) = .next raw effects := by
     rw [rowStep, show (tick st).frames = [f] from h.frames]
     simp only [show (tick st).reach = st.reach from rfl, row]
     exact control
+  have next : stepStrand c env.solo m y = .next raw effects := by
+    simpa only [stepStrand, h.running, h.lookup, h.active, ReplayControl.soloRoom, h.free,
+      h.mode, Bool.false_eq_true, ↓reduceIte, tick] using rawStep
   have step : stepBy c env.solo m y = some n := by
     simp only [stepBy, next, ReplayControl.soloTurn, ↓reduceIte, n]
   have run : Executed c env m n st f t evs ctl raw effects := ⟨path, row, control, rfl⟩
