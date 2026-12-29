@@ -18,7 +18,7 @@ theorem readInstalled (L : MemberLaunch code env ms p j st g es cs q y k)
     {v : Held} (got : (bindArgs {} (y, 0) ((es[k.index]'L.index).2 ++ Launch.copies cs)).root?
       (.binding (y, 0) x) = some v) :
     ReadyAt child.reach s (.read place next) ∧ s.get? (child.reached place) = some v :=
-  installedRead L batch path whereAt same got
+  installedRead L batch path x whereAt same got
 
 end Probe.FirstLaunch
 
