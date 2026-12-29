@@ -1867,6 +1867,7 @@ import Whitefoot.DescribeProof.WaysKept.Slots
 import Whitefoot.DescribeProof.WaysKept.Walks
 import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Arrival
+import Whitefoot.DescribeProof.Returns.BeforeCall
 import Whitefoot.DescribeProof.Returns.Body
 import Whitefoot.DescribeProof.Returns.CallerRoots
 import Whitefoot.DescribeProof.Returns.Compared
@@ -1882,6 +1883,7 @@ import Whitefoot.DescribeProof.Returns.ObservationArguments
 import Whitefoot.DescribeProof.Returns.ObservationCalls
 import Whitefoot.DescribeProof.Returns.ObservationCuts
 import Whitefoot.DescribeProof.Returns.ObservationEdits
+import Whitefoot.DescribeProof.Returns.ObservationPaths
 import Whitefoot.DescribeProof.Returns.Parameters
 import Whitefoot.DescribeProof.Returns.PartsReplaced
 import Whitefoot.DescribeProof.Returns.Positions

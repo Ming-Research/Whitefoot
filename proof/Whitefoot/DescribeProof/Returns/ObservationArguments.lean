@@ -62,7 +62,8 @@ theorem observation_writer (frames : FramesAgree) (reach : ParametersReachStorag
     (selected : RowsSelected (R.setting src) b.state body.row)
     {r : String} {z : Place} (listed : (r, z) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store)
     {d : FormalReads} (formal : b.state.formal? r = some d) :
-    Tracked body.row (fun _ => False) r d := by
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+      UnderEntry b.a1.entry b.g.readAct e z := by
   obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so b.row b.at_
   have auth := (call_apart K outside b.at_.into b.at_.state on
     (fun r => .inl (congrFun b.at_.place r)) given cover listed).1
@@ -76,10 +77,9 @@ theorem observation_writer (frames : FramesAgree) (reach : ParametersReachStorag
   have cap := (formal_frame cover rooted mem formal parts).1
   have rows := (S.rows h.laws selected cover rooted).2
   change attributedWrite b.state b.a1 r z = true at auth
-  unfold attributedWrite at auth
-  simp only [formal, cap, root, Option.bind_some, parts.verTy] at auth
-  obtain ⟨region, member, _⟩ := List.any_eq_true.mp auth
-  obtain ⟨e, he, cat, name, _⟩ := rows _ _ _ _ _ formal root parts.verTy cap region member
-  exact tracked_row he cat name
+  refine attributed_region formal cap root parts.verTy ?_ auth
+  intro region member _
+  obtain ⟨e, he, cat, name, cut⟩ := rows _ _ _ _ _ formal root parts.verTy cap region member
+  exact ⟨e, he, cat, name, by rw [name, S.saved _ _ (S.formal formal), cap], cut⟩
 
 end Kernel.DescribeProof.Returns.BodyReturn
