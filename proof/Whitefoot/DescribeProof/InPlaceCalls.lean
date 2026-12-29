@@ -387,7 +387,7 @@ theorem supplied_holds {src : Source} {prm : RowParams} {sp : SourceStateParams 
   have owned := values_owned helds
   have entry : ResultEntry σ info result := ⟨rfl, rfl, r, rfl, by rw [resultTy]; exact typed⟩
   have entered : EntryFrame.Entered (d.sig info.callee) info := by
-    refine ⟨signature, ?_, contract, fun x c mem => by rw [ctx]; exact mem⟩
+    refine ⟨signature, ?_, congrArg (·.params) contract, congrArg (·.requires) contract, fun x c mem => by rw [ctx]; exact mem⟩
     show (d.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome)).map _ = _
     rw [List.map_map, ctx]
     exact List.map_id _
@@ -512,18 +512,37 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
   subst at_
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with joins | ⟨_, dc, _, one⟩
+    rcases sited.1 c' called' with joins | ⟨_, dc, making, read⟩
     · cases joins
-    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
+    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at read
+      have one := read.given measure making
+      rw [place] at one
       rw [acts, given]
       exact ⟨_, dc, one⟩
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
     rw [acts, given]
     exact ⟨_, dc, one⟩
+
+/-- A join does not repeat the argument acts. At other calls the
+argument acts neither place a root nor end its scope. -/
+theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
+    Rootless before := by
+  by_cases five : p.phase = 5
+  · obtain ⟨_, _, e, he, at_, acts, _⟩ := continuation_edge reads into
+    obtain ⟨here, _, caller⟩ := edge_from he
+    rw [SPt.of_plain caller] at at_
+    obtain ⟨_, stands⟩ := edge_stands here
+    rw [at_] at five
+    rw [acts, (EntryCalls.symEdges_joined stands five e here).2]
+    exact rootless_nil
+  · obtain ⟨_, _, _, _, _, given⟩ := continuation_by reads into five
+    have h : CallEdges.Given (R.stateParams src) before info := ⟨_, _, _, _, _, given⟩
+    exact h.evaluated.1.operands.rootless
 
 /-- What a call is given at its continuation is its callee's declaration's, and
 the call owes its callee's requirements, but at the join of a started call. -/
@@ -550,7 +569,7 @@ theorem called_gives (reads : R.Reads src) {m : Machine SourcePt} {s : StrandId}
           (R.setting src).typed r' d.resultTy = true := by
   obtain ⟨strand, fn, stmt, scope, fuel, e, k, _, found, read, first, ⟨dc, declared, runs, rfl, ck, kids, rfl⟩, _⟩ := here
   have mem : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  obtain ⟨none_, formed, typed⟩ := reads.rows.inPlace fn mem f.point stmt scope fuel e dc ck read first declared runs kids
+  obtain ⟨none_, formed, _, typed⟩ := reads.rows.inPlace fn mem f.point stmt scope fuel e dc ck read first declared runs kids
   exact ⟨none_, dc.decl, CallEdges.declared_of declared, formed, typed⟩
 
 /-- A call with a declared callee moves no part of an argument of its own. -/
