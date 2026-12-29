@@ -312,6 +312,10 @@ import Whitefoot.ObligationProblem.Translate
 import Whitefoot.ArrayRows
 import Whitefoot.SecondCase
 import Whitefoot.ThirdCase
+import Whitefoot.ThirdCaseState
+import Whitefoot.ThirdCaseExecution
+import Whitefoot.ThirdCaseChecks
+import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance

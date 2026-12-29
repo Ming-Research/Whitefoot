@@ -391,6 +391,7 @@ import Fixtures.CallFormsTesting
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
+import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
 import Fixtures.DescribeCounterexamples
