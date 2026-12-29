@@ -42,7 +42,7 @@ structure WriterFacts (J : Judges Q) (r : LaunchReading SourcePt Q T) (m : Machi
       ∀ x, launchDenotes r m g l.index q x → cl.places.Part x []
   far : OwnRoot z d.place.root ∨ ∀ cl ∈ cells, cl.places.covers d.place ≠ true
 
-private theorem binding_cell (L : MemberLaunch c env ms p j st g members cells next z l)
+theorem MemberLaunch.binding_cell (L : MemberLaunch c env ms p j st g members cells next z l)
     {cl : Cell} (mem : cl ∈ cells) :
     (∃ act name, cl.cell.root = .binding act name) ∧ cl.elements = none := by
   obtain ⟨_, _, _, _, _, _, row⟩ := L.site
@@ -99,7 +99,7 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
   · intro index cl found v mem use
     obtain ⟨q, place, _⟩ := named index cl found l.index v mem use
     refine ⟨q, place, fun x selected => ?_⟩
-    have whole := (binding_cell L (List.mem_of_getElem? found)).2
+    have whole := (L.binding_cell (List.mem_of_getElem? found)).2
     have same := D.cells _ _ _ _ _ _ start clear L.site L.choice index cl found l.index v mem use q place x selected
     simp [CellPlaces.Part, Cell.places, whole, same]
   · by_cases own : OwnRoot z d.place.root
@@ -107,7 +107,7 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
     right
     intro cl mem covered
     obtain ⟨q, sub, part, over⟩ := (CellPlaces.covers_iff _ _).mp covered
-    obtain ⟨act, name, eq⟩ := (binding_cell L mem).1
+    obtain ⟨act, name, eq⟩ := (L.binding_cell mem).1
     have root : d.place.root = .binding act name := (ov_covers_iff.mp over).1.trans (part.root.trans eq)
     have program := Ordinary.notCleanup event.seen kind (by rw [root]; trivial)
       (fun _ state => by rw [root] at state; cases state)
@@ -117,10 +117,12 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
       (ov_prefix_trans below owner.under) program
     exact (far.resolve_left own) cl (targets.symm ▸ mem) covered
 
-theorem WriterFacts.ordinary {m : Machine SourcePt} {count : Nat}
+theorem WriterFacts.ordinary {D : PlaceReading Q} {m : Machine SourcePt} {count : Nat}
     (W : WriterFacts J r m g count cells z l d) (outside : ¬ OwnRoot z d.place.root)
     {v : FootAccess Q} (mem : v ∈ ((r.views g.point).member l.index).accesses)
-    (vc : v.place = none ∨ ∃ q x, v.place = some q ∧ launchDenotes r m g l.index q x ∧ x.covers d.place = true)
+    (vc : v.place = none ∨ ∃ q x, v.place = some q ∧ D l.index q x ∧ x.covers d.place = true)
+    (active : ∀ i, i < cells.length → v.use.cell? = some i →
+      ∀ q x, v.place = some q → D l.index q x → launchDenotes r m g l.index q x)
     (use : Use) : accumulatingPair ((r.views g.point).acc J) use v.use = false := by
   cases left : use.cell? with
   | none => simp [accumulatingPair, left]
@@ -140,6 +142,6 @@ theorem WriterFacts.ordinary {m : Machine SourcePt} {count : Nat}
       obtain ⟨q', x, named, selected, over⟩ := vc.resolve_left (by simp [place])
       cases Option.some.inj (named.symm.trans place)
       exact (W.far.resolve_left outside) _ (List.mem_of_getElem? found)
-        ((CellPlaces.covers_iff _ _).mpr ⟨x, [], selects x selected, over⟩)
+        ((CellPlaces.covers_iff _ _).mpr ⟨x, [], selects x (active _ bound right _ _ place selected), over⟩)
 
 end Kernel.CallProof

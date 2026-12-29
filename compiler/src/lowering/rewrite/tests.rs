@@ -1905,20 +1905,7 @@ fn spawns_are_rewritten() {
 /// A bound spawn nothing reads, before a loop that never ends: the plan
 /// awaits it at its block's end, which control never reaches, so the
 /// context is started and never awaited.
-const UNREACHED_AWAIT: &[u8] = br#"fn tick(value: u64) -> result: u64 pure waits {
-  return value;
-}
-
-fn spin(value: u64) -> result: u64 pure waits {
-  let unread = spawn tick(value: value);
-  loop {
-  }
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
+const UNREACHED_AWAIT: &[u8] = include_bytes!("../../../../tests/conformance/cases/wait3-pos-unreached-join.wf");
 
 #[test]
 fn a_spawn_whose_block_never_reaches_its_end_is_never_awaited() {
