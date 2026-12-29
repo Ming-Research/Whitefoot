@@ -574,6 +574,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       · exact ⟨hc.id, hc.mode, hc.holding, hc.within⟩
     · cases he
   case call entry args dests resume =>
+    rw [Control.carried_call] at hb
     simp only [applyControl, hc.id, origin] at he
     cases he
     let c := m.counts []
@@ -586,6 +587,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       exact h3
     · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
   case tail entry args rel =>
+    rw [Control.carried_tail] at hb
     simp only [applyControl, hc.id, origin] at he
     split at he
     · cases he
@@ -603,6 +605,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       exact h3
     · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
   case create k w v d next =>
+    simp [Control.carriedHandles, Control.handles, Control.passes] at hb
     simp only [applyControl, hc.id, hc.writes, origin] at he
     split at he
     · rename_i z hz
@@ -614,6 +617,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
     · cases he
   case ret result =>
+    rw [Control.carried_ret] at hb
     cases fs with
     | nil =>
       simp only [applyControl, hc.id, List.isEmpty_nil, Bool.true_and, ↓reduceIte] at he
