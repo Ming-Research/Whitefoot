@@ -387,7 +387,8 @@ def readOperand (m : Machine Probe.Pt) (st : Strand Probe.Pt) (f : Frame Probe.P
 
 /-- Read the two operands of the row the execution actually entered. -/
 def formation (m : Machine Probe.Pt) : Option (Nat × Nat × Nat) := do
-  let (st, f) ← OwnFixture.rootFrame m
+  let st ← m.strand? []
+  let f ← st.frames.head?
   let occurrence ← match f.point with
     | (0, 2) => some 0
     | (0, 3) => some 2
@@ -403,13 +404,14 @@ def arrived (right : Bool) : Option Bool := do
   let before ← runSteps right 2
   let (occurrence, lo, hi) ← formation before
   let after ← runSteps right 4
-  let (_, frame) ← OwnFixture.rootFrame after
+  let st ← after.strand? []
+  let frame ← st.frames.head?
   let header := frame.point.2
   let path := incoming occurrence
   let id (endPoint : Nat) := Sym.header header "r" (.binding "xs") [.range] endPoint
   let holder : Holder String := { name := "r", targets := [path.atHeader header "r"] }
   let actual : Valuation := fun s =>
-    if s == .at occurrence then lo else if s == .at (occurrence + 1) then hi else 0
+    if s == Sym.at occurrence then lo else if s == Sym.at (occurrence + 1) then hi else 0
   let val := combine header (fun name => if name == "r" then some path else none) actual
   let exchanged := combine header (arm (!right)) Combining.offsets
   return frame.point == (0, 5) && captured after &&
