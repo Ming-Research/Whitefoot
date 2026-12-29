@@ -1,3 +1,4 @@
+import Whitefoot.ReadBodies.Releases
 import Whitefoot.SafetyProof.SourceFirst
 
 namespace Probe.FirstLaunch
@@ -270,5 +271,19 @@ theorem wholeAfterRedirect {R : Reader} {src : SourceProgram} {start : EntryStar
     (lookup : b.strand? y = some child) (a : ActId) (x : String) :
     ∃ act name, child.reached (Place.binding a x) = Place.binding act name :=
   edge.wholeBinding lookup a x
+
+/-- The body reader can release a field of a binding. Its path need
+not be empty for the root to admit consumption. -/
+theorem scopeFromBodies {Ty : Type} [DecidableEq Ty]
+    (bodies : ReadBodies.ReadBodies Ty) (tc : TypeCells Ty)
+    {code : Started SiteCode} {f : Frame SourcePt} {child : Strand SourcePt}
+    {s t : Store} {events : List RowEvent} {ends : List String}
+    {rel : List (Place × (Owned → List ObjId))} {next : SourcePt}
+    (release : code.code.base.params.release = releaseParam tc bodies.edge)
+    (remaining : code.code.base.params.remaining = fun pt act _ => bodies.remaining tc pt act)
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) s
+      (.finish (.scopeExit ends rel next)) t events) :
+    ∀ x ∈ rel, ∃ a name, x.1.root = .binding a name :=
+  MemberEntry.scopeRoots (MemberEntry.bodyReleases bodies tc release remaining) path
 
 end Probe.FirstLaunch
