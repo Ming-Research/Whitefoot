@@ -35,18 +35,24 @@ theorem returned_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src
   have own : k.act.1 = s := (ExitHistory.frame_ids owned returns.ready.1 mem k top).trans
     (ExitOthers.strand_id returns.running)
   rcases frames_began (fun u path => never_overlaps (h.runsAt free path)) later n
-      (fun u l sub => by
-        intro _ _ _ _ _ _ _ _ _ r
-        have there := newest_reached (execution_suffix _ u l here.execution (sub.trans (List.suffix_cons _ _)))
-        exact source_never_tails (h.runsAt free there) covered (here.before _ sub) r
-          (row_source h free there r id (by intro _ eq; cases eq)))
-      here.execution returns.ready.1 under mem k top with first | ⟨next, made₀, earlier₀, t, f, sub, ready, began, eq, stays⟩
+      here.execution returns.ready.1 under mem k top with first | replacement |
+        ⟨next, made₀, earlier₀, t, f, sub, ready, began, eq, stays⟩
   · have order := StackOrder.activationOrder owned mem
     rw [frames] at order
     obtain ⟨base, lt⟩ := (List.pairwise_cons.mp order).1 below List.mem_cons_self
     rw [first] at base lt
     have le := StackOrder.entryFirst owned mem below (by rw [frames]; simp) (base.trans rfl)
     exact (Nat.not_lt_of_ge le lt).elim
+  · obtain ⟨next, u, l, y, j, sub, _, _, _, installed⟩ := replacement
+    obtain ⟨_, _, _, _, _, _, _, _, r⟩ := installed.ran
+    have sub' : (u :: l) <:+ later := by
+      have len := sub.length_le
+      simp only [List.length_cons] at len
+      exact List.suffix_of_suffix_length_le ((List.suffix_cons next _).trans sub)
+        (List.suffix_cons n later) (by simp only [List.length_cons]; omega)
+    have there := newest_reached (execution_suffix _ u l here.execution (sub'.trans (List.suffix_cons _ _)))
+    exact (source_never_tails (h.runsAt free there) covered (here.before _ sub') r
+      (row_source h free there r id (by intro _ e; cases e))).elim
   have ex := execution_suffix _ next _ here.execution sub
   obtain ⟨owned₀, _⟩ := (h.runsAt free (newest_reached ex)).owned
   obtain ⟨_, y, found, _, _, _, rest, stack⟩ := id ready

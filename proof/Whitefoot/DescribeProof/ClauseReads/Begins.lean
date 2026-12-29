@@ -26,13 +26,13 @@ section Origin
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The activation `a` of strand `s` executes its first row next at `n₁`, a
-machine of the execution `ms`: the machine before has no strand `s` or no
-activation `a`. -/
+machine of the execution `ms`. A replacement may already have a frame in
+earlier machines while its strand clears the outgoing activation. -/
 structure Begins (ms : List (Machine P)) (s : StrandId) (a : ActId) (n₁ : Machine P) (earlier : List (Machine P)) :
     Prop where
   sub : (n₁ :: earlier) <:+ ms
   ready : ∃ g : Frame P, Ready n₁ s g ∧ g.act = a
-  fresh : ∀ made older, earlier = made :: older → made.strand? s = none ∨ ¬ FrameStep.Allocated made a
+  first : ∀ made older, (made :: older) <:+ earlier → ∀ g, Ready made s g → g.act ≠ a
 
 /-- How the activation `a` of strand `s` began, which is in the strand's stack
 at `n`, the newest machine of the execution `ms`, with `d` frames below it. -/
@@ -54,7 +54,7 @@ inductive Began (R : Realized C P Ty) (ms : List (Machine P)) (n : Machine P) (s
 omit [Code C P] [DecidableEq Ty] in
 theorem Begins.extend {ms : List (Machine P)} {s : StrandId} {a : ActId} {n₁ n : Machine P}
     {earlier : List (Machine P)} (h : Begins ms s a n₁ earlier) : Begins (n :: ms) s a n₁ earlier :=
-  ⟨h.sub.trans (List.suffix_cons _ _), h.ready, h.fresh⟩
+  ⟨h.sub.trans (List.suffix_cons _ _), h.ready, h.first⟩
 
 variable {R : Realized C P Ty}
 
@@ -79,6 +79,47 @@ theorem ready_there {c : C} {env : Env} {m : Machine P} (reach : Reaches c env (
   unfold FrameReach.owned FrameReach.keys
   rw [frames]
   exact List.mem_append_left _ List.mem_cons_self
+
+/-- Freshness is needed at installation. Earlier ready frames already
+had an allocation and a strand there. -/
+theorem first_of_fresh {c : C} {env : Env} {m : Machine P} {prior : List (Machine P)}
+    {s : StrandId} {a : ActId} (ex : Execution c env (m :: prior))
+    (fresh : m.strand? s = none ∨ ¬ FrameStep.Allocated m a) :
+    ∀ n earlier, (n :: earlier) <:+ (m :: prior) → ∀ g, Ready n s g → g.act ≠ a := by
+  intro n earlier sub g ready same
+  have there := ready_there (newest_reached (execution_suffix _ n earlier ex sub)) ready
+  rw [same] at there
+  obtain ⟨⟨x, found⟩, allocated⟩ := there_from prior m ex sub there
+  rcases fresh with absent | new
+  · rw [found] at absent
+    cases absent
+  · exact new allocated
+
+/-- Every machine between installation and the first ready frame still
+has work pending on this strand. Other strands may step in between. -/
+theorem clearing_first {c : C} {env : Env} {g : Frame P} {m : Machine P} {prior : List (Machine P)}
+    {y : Strand P} (path : Clearing c env g m prior y) (ex : Execution c env (m :: prior)) :
+    ∀ n earlier, (n :: earlier) <:+ prior → ∀ f, Ready n y.id f → f.act ≠ g.act := by
+  induction path with
+  | installed _ _ _ row =>
+    exact first_of_fresh (execution_tail ex).2 (.inr (EntryRecords.transfer_fresh row))
+  | @more m n prior x y src path due _ _ same _ ih =>
+    have earlier := (execution_tail ex).2
+    rw [same]
+    intro u l sub f ready
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      have here := strand?_of_nodup (strandIds_nodup (newest_reached earlier)) (EntryRecords.clearing_top path).1
+      obtain ⟨_, z, found, _, empty, _⟩ := ready
+      obtain rfl := Option.some.inj (here.symm.trans found)
+      exact (due empty).elim
+    · exact ih earlier u l shorter f ready
+
+theorem begins_after_clearing {c : C} {env : Env} {g : Frame P} {m : Machine P}
+    {ms prior : List (Machine P)} {y : Strand P} (path : Clearing c env g m prior y)
+    (ex : Execution c env (m :: prior)) (sub : (m :: prior) <:+ ms) (ready : Ready m y.id g) :
+    Begins ms y.id g.act m prior :=
+  ⟨sub, ⟨g, ready, rfl⟩, clearing_first path ex⟩
 
 /-- The strand a row starts has one frame, whose activation the machine after
 the row begins with owned values. -/
@@ -156,7 +197,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
       simp at tail
     | nil =>
       obtain ⟨rfl, rfl⟩ := List.cons.inj shape
-      refine .first ⟨List.suffix_refl _, ⟨StartState.frame R.code, ?_, rfl⟩, fun _ _ eq => by cases eq⟩ sid.symm rfl
+      refine .first ⟨List.suffix_refl _, ⟨StartState.frame R.code, ?_, rfl⟩, fun _ _ sub => absurd (List.suffix_nil.mp sub) (List.cons_ne_nil _ _)⟩ sid.symm rfl
         rfl (.refl _)
       rw [← sid]
       exact ready_of_running (StartState.running R)
@@ -225,9 +266,8 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
             obtain rfl : x = y := Option.some.inj (found.symm.trans running.2.2.1)
             obtain ⟨rest, frames⟩ := running.2.2.2.2.2
             obtain ⟨rfl, _⟩ := List.cons.inj (pushed.symm.trans frames)
-            refine .called ⟨List.suffix_refl _, ⟨_, ready_of_running running, rfl⟩, fun made older eq => .inr ?_⟩ from_
+            refine .called ⟨List.suffix_refl _, ⟨_, ready_of_running running, rfl⟩, first_of_fresh older (.inr ?_)⟩ from_
               pending mode was res began (by rw [was]; rfl) (.refl _)
-            obtain ⟨rfl, _⟩ := List.cons.inj eq
             rw [began]
             exact fun old => Nat.lt_irrefl _ old.1
           | cons z pre =>
@@ -255,9 +295,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
             simp at tail
           | nil =>
             obtain ⟨rfl, _⟩ := List.cons.inj shape
-            refine .started ⟨List.suffix_refl _, ⟨_, ready_of_running running, rfl⟩, fun made older eq => .inl ?_⟩ owned
-            obtain ⟨rfl, _⟩ := List.cons.inj eq
-            exact there
+            refine .started ⟨List.suffix_refl _, ⟨_, ready_of_running running, rfl⟩, first_of_fresh older (.inl there)⟩ owned
 
 end Origin
 
@@ -308,7 +346,7 @@ theorem entry_begins {n : Machine SourcePt} (h : LandsAt w permits src env start
     (ex : Execution (R.started src start received) env (n :: later)) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready n s f) {n₁ : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (begins : Begins (n :: later) s f.act n₁ earlier) : (R.reading src n later s f).entry = n₁.store := by
-  obtain ⟨sub, ⟨g, now, act⟩, fresh⟩ := begins
+  obtain ⟨sub, ⟨g, now, act⟩, unseen⟩ := begins
   have ex₁ := execution_suffix _ n₁ earlier ex sub
   have own : f.readAct = f.act := Others.read_ready h ready
   have own₁ : g.readAct = f.act := (Others.read_ready (h.suffix ex sub) now).trans act
@@ -326,17 +364,8 @@ theorem entry_begins {n : Machine SourcePt} (h : LandsAt w permits src env start
     | cons made older =>
       obtain ⟨⟨from_, step⟩, ex₀⟩ := execution_tail ex₁
       have reach := newest_reached ex₀
-      have new : ¬ ((∃ x, made.strand? s = some x) ∧ FrameStep.Allocated made f.act) := by
-        rintro ⟨⟨x, there⟩, old⟩
-        rcases fresh made older rfl with absent | unborn
-        · rw [there] at absent
-          cases absent
-        · exact unborn old
-      have changed : ¬ n₁.strand? s = made.strand? s := by
-        intro same
-        refine new ?_
-        rw [← act]
-        exact ready_there reach (ready_of_same (running_of_stepAt step) now same)
+      have changed : ¬ n₁.strand? s = made.strand? s := fun same =>
+        unseen made older (List.suffix_refl _) g (ready_of_same (running_of_stepAt step) now same) act
       obtain ⟨z, hz, strand, frame⟩ := stepArrives reach step now changed
       obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
         (opens := (R.symbolic src).opens) older made
@@ -348,10 +377,8 @@ theorem entry_begins {n : Machine SourcePt} (h : LandsAt w permits src env start
           obtain ⟨made', earlier', k, ⟨sub', ready', own', _⟩, _, _⟩ :=
             left_from (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
               (opens := (R.symbolic src).opens) older made ex₀ s f.act r (by rw [hw]; exact got)
-          have reach' := newest_reached (execution_suffix _ made' earlier' ex₀ sub')
-          have there := ready_there reach' ready'
-          rw [← Others.read_ready ((h.suffix ex sub).suffix ex₁ (sub'.trans (List.suffix_cons _ _))) ready', own'] at there
-          exact new (there_from older made ex₀ sub' there)
+          exact unseen made' earlier' sub' k ready'
+            ((Others.read_ready ((h.suffix ex sub).suffix ex₁ (sub'.trans (List.suffix_cons _ _))) ready').symm.trans own')
       have e : R.recordsOf src (n₁ :: made :: older) = _ := recordsAt_cons (m := n₁) hw
       rw [← own₁, ← strand, ← frame] at none_ ⊢
       rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) hz, step_get_self, none_]

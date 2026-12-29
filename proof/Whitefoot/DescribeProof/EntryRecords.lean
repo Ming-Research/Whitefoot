@@ -166,14 +166,14 @@ private theorem direct_fresh {C P : Type} [Code C P] {c : C} {m n : Machine P}
   · exact BegunFrames.call_unnumbered _
   · exact BegunFrames.start_unnumbered _
 
-private theorem transfer_fresh {C P : Type} [Code C P] {c : C} {m n : Machine P}
+theorem transfer_fresh {C P : Type} [Code C P] {c : C} {m n : Machine P}
     {s : StrandId} {g : Frame P} {ps : List Pending} (row : Replaced c m n s g ps) :
     ¬ FrameStep.Allocated m g.act := by
   cases row
   exact BegunFrames.call_unnumbered _
 
-private theorem clearing_top {C : Type} [Code C SourcePt] {c : C} {g : Frame SourcePt} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} {y : Strand SourcePt} (path : Clearing c env g m prior y) :
+theorem clearing_top {C P : Type} [Code C P] {c : C} {g : Frame P} {m : Machine P}
+    {prior : List (Machine P)} {y : Strand P} (path : Clearing c env g m prior y) :
     y ∈ m.strands ∧ ∃ below, y.frames = g :: below := by
   induction path with
   | installed _ mem top _ => exact ⟨mem, _, top⟩
