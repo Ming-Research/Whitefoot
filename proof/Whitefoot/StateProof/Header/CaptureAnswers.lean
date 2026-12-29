@@ -1,6 +1,7 @@
 import Whitefoot.QuerySites
 import Whitefoot.OwnProofs.Common
 import Whitefoot.StateProof.Header.SavedPaths
+import Whitefoot.StateProof.Header.Correspondence
 
 /-! # Header comparisons at the shared arrival valuation -/
 
@@ -40,6 +41,19 @@ theorem recorded_index_reading {I : State σ} {entry : SValuation} {p q : SPath}
     (captured : val sym = z.toNat) :
     ∃ k, contentIndex (evalAll σ u st) published = some k ∧ 0 ≤ k ∧ val sym = k.toNat :=
   ⟨z, (same_subscript path atHeader atEntry).trans recorded, nonneg, captured⟩
+
+/-- A positional pair from the selected input and published paths reads
+the incoming operand at the cover chosen by the header correspondence. -/
+theorem recorded_capture_reading {I : State σ} {entry : SValuation} {t p : RefTarget}
+    (records : HeaderPaths.Recorded I st entry u t p)
+    {sym : Sym} {published original : String} {z : Int}
+    (pair : (published, original) ∈ p.path.subscripts.zip t.path.subscripts)
+    (operand : contentIndex (evalAll σ entry I) original = some z)
+    (nonneg : 0 ≤ z) (capture : val sym = z.toNat) :
+    ∃ k, contentIndex (evalAll σ u st) published = some k ∧ 0 ≤ k ∧ val sym = k.toNat := by
+  obtain ⟨k, incoming, _, atHead⟩ := records published original pair
+  have same : k = z := Option.some.inj (by simpa [contentIndex, contentValue, incoming] using operand)
+  exact ⟨z, by simpa [contentIndex, contentValue, atHead, same], nonneg, capture⟩
 
 /-- The value node reading a saved range's length counts the elements of
 the selected range, even when its two formation endpoints are absent
@@ -133,5 +147,30 @@ theorem headersAgree_of_inputs {C P : Type} [Code C P] [BEq P] [PointReading P]
   rw [← store]
   exact StateProof.Identities.headAnswersAgree σ T tc (heads fn) b j st u a.entry a.store a.history
     v f.act q clause wf translated syms lengths holds
+
+/-- Pick the header witness before reading any question. The row reads and
+header operands both consume that arrival, and the laws apply to every
+extension by keyed values. -/
+theorem laws_at_header {P : Type} {m : Machine P} {f : Frame P}
+    {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {entry : SValuation}
+    {own : σ.Ty → Option T} {rt : Root → Option T} {b : Body T} {input : AState T}
+    {derive : State σ → Obligation → Bool}
+    (read : HeaderPaths.Reading tc own b (pr fn) j (heads fn) E I h input)
+    (slots : HeaderPaths.Slots σ tc own)
+    (arrived : ArrivesAtHeader σ E h nexts I a entry) (describes : h.describesInput I = true)
+    (selects : StateProof.HeaderArrived.InputSelects I a entry)
+    (led : HeaderLed σ E I h entry a) (placed : HeaderPlaced σ E I h entry a)
+    (store : a.store = m.store) (sound : DerivesSound σ derive)
+    (questions : Questions tc prog pr fn j (headerSummaries E h))
+    (rows : ∀ b hb, RowReads (questions.sites b hb) a f.act val)
+    (reads : ∀ w, CoversUnder σ (headerSummaries E h) a w → SummaryFrom σ E I h entry w a →
+      HeaderPaths.Corresponds tc own rt b j (heads fn) input E I h a f.act entry w w →
+      AtPoint (headerSummaries E h) a w ∧ HeaderInputs tc prog heads pr fn j (headerSummaries E h) a w f.act val) :
+    ∃ w, CoversUnder σ (headerSummaries E h) a w ∧ HeaderInputs tc prog heads pr fn j (headerSummaries E h) a w f.act val ∧
+      AnswerLaws tc prog derive heads pr m f fn j (headerSummaries E h) a w val := by
+  obtain ⟨w, cover, _, origin, target⟩ :=
+    HeaderPaths.atHeader (rt := rt) (act := f.act) read slots arrived describes selects led placed
+  obtain ⟨point, inputReads⟩ := reads w cover origin target
+  exact ⟨w, cover, inputReads, lawsAt store point sound questions rows inputReads⟩
 
 end Kernel.ArrivalValues
