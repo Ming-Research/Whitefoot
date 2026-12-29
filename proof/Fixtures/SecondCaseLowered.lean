@@ -99,7 +99,6 @@ abbrev M := Machine Pt
 abbrev F := Frame Pt
 abbrev S := State secondCaseStateSetting
 abbrev A := ArrivalAt secondCaseStateSetting
-abbrev Wits := List (ActId × Wit)
 abbrev reading := secondCaseReading (P := Pt)
 abbrev start : M := Machine.start secondCaseLowered
 abbrev inputs := ({} : Env).unordered
@@ -152,29 +151,6 @@ def edgeWitness (a : A) (act : ActId) (result : Option Owned) (w : Wit) (q : Sou
     let v ← result
     return { next with last := q, own := (name, .owned v) :: next.own.filter (·.1 != name) }
   | none => return { next with last := q }
-
-/-- The source edges supply fresh versions once, even where successive
-lowered nodes share a header or split cleanup from a return. -/
-private def loweredWitness (a : A) (act : ActId)
-    (pt : SourcePt) (prev : Option Wit) (result : Option Owned) : Option Wit := do
-  let some w := prev | return { last := pt }
-  if w.last == pt then return w
-  (sourcePath w.last pt).foldlM (edgeWitness a act result) w
-
-def updateWits (prev m : M) (records : ArrivalState Pt) (old : Wits) : Wits :=
-  (readyOf m).foldl (fun wits sf =>
-    let (id, f) := sf
-    let w := do
-      let a ← reading.readAt records id f m
-      let pt ← secondCasePointOf f.point
-      loweredWitness a f.act (sourcePoint pt) (old.lookup f.act) (resultAt prev id)
-    (w.toList.map fun x => (f.act, x)) ++ wits.filter (·.1 != f.act)) old
-
-structure Snapshot where
-  current : M
-  records : ArrivalState Pt
-  wits : Wits
-  ok : Bool
 
 end LoweredWalk
 end SecondCaseRuns

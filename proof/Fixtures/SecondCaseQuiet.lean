@@ -117,19 +117,24 @@ theorem Quiet.mode {m : M} (q : Quiet m) {st : Strand Pt} (mem : st ∈ m.strand
   cases none
 
 /-- What an execution under `env` passes: a machine the walk reaches, or the
-host's termination of one. The row of a running frame does what its node says. -/
-structure Passed (env : Env) : Prop where
+host's termination of one. -/
+structure QuietRun (env : Env) : Prop where
   open_ : ∀ m : M, Reaches secondCaseLowered env start m → m.ended = none →
     Reaches secondCaseLowered inputs start m ∧ Quiet m
   every : ∀ m : M, Reaches secondCaseLowered env start m → ∃ x, Quiet x ∧ (m = x ∨ TerminatedFrom x m)
-  rows : ∀ (m : M) s strand f, RunningFrame secondCaseLowered env m s strand f → rowB m strand f = true
+
+def RunningRows (env : Env) : Prop :=
+  ∀ (m : M) s strand f, RunningFrame secondCaseLowered env m s strand f → rowB m strand f = true
+
+structure Passed (env : Env) : Prop extends QuietRun env where
+  rows : RunningRows env
 
 theorem Passed.of_walk {α : Type} {node : M → Bool} {carry : α → M → α} {leaf : α → M → Bool} {n : Nat} {a : α}
     (walked : walk secondCaseLowered inputs node carry leaf n a start = true)
     (tests : ∀ x, node x = true → nodeB x = true) (env : Env) : Passed env := by
   have quiet : ∀ x, node x = true → quietB x = true := fun x hx => (Bool.and_eq_true_iff.1 (tests x hx)).1
   have free : ∀ x, node x = true → envFree secondCaseLowered x = true := fun x hx => (quiet_of (quiet x hx)).free
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨⟨?_, ?_⟩, ?_⟩
   · intro m reach live
     rcases reaches_empty walked free (reaches_unordered reach) with h | ⟨_, _, ht⟩
     · exact ⟨h, quiet_of (quiet m (walk_reaches walked h))⟩

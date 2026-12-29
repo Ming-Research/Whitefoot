@@ -396,6 +396,12 @@ theorem joined (walked : Enumerated) (ex : Execution secondCaseLowered env (m ::
   rw [(walked.passed env).members (execution_reaches ex _ m (fromStart_last m xs))] at mem
   cases mem
 
+/-- A running row is the outgoing stage at the end of its own execution. -/
+theorem runningRows (walked : Enumerated) (env : Env) : RunningRows env := by
+  intro m s strand f run
+  obtain ⟨xs, ex⟩ := execution_of_reaches run.1
+  exact (joined walked ex).outgoing s strand f run
+
 /-- The answers at every frame, from the invariant. -/
 theorem answered (walked : Enumerated) (env : Env) :
     FrameAnswersThroughout secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation := by
