@@ -152,6 +152,33 @@ private def borrowed (prior : List (Ev T)) : Option (List Bool) :=
 #eval expectEq "a direct borrow with and without an earlier read event"
   ([[], [through]].map borrowed) [some [true], some [false]]
 
+/-- Two selectors with a shared earlier source, or a malformed description
+of that source. Sparse binding identifiers need no corresponding slot. -/
+private def formed (i : Sym) (x : Sym) : Bool :=
+  let b : Body T := { syms := [(x, "k")], offsets := #[some (via "r", .bare),
+    some (at_ "a" [.index slotsTy i], .bare), some (element 0, .bare)] }
+  accepted cells (fun _ _ _ => true) [b]
+
+#eval expectEq "earlier offsets only, without a conflicting binding"
+  ([formed 0 100, formed 0 0, formed 1 100, formed 2 100]) [true, false, false, false]
+
+private def described (e : Ev T) (sp : Spell := .bare) (take : Bool := false) : List String :=
+  let L := setup ((if take then [Ev.destructure (mv (B "s")) [] []] else []) ++ [e])
+  let prog := L.prog.modify 0 fun b => { b with offsets := #[some (via "r", sp),
+    some (at_ "a" [.index slotsTy 0], .bare)] }
+  OwnCounter.rejectionsOf { L with prog, facts := L.facts ++ [
+    (0, .le 0 2), (0, .leLen 2 (via "p")), (0, .le 2 0), (0, .leLen 0 (via "p"))] }
+
+#eval expectEq "a non-generic move of a copied offset" (described (bind (element 0)) .move)
+  ["OWN-16 at node 4"]
+
+#eval expectEq "the holder must be valid at each selector"
+  ([bind (element 0), bind (element 1), Ev.formRange "slice" (via "p") 0 2,
+    Ev.formRange "slice" (via "p") 2 0, bind (via "p" [.page "Paged<u64>" 0, .index slotsTy 2]),
+    bind (via "p" [.segment "Segments<u64>" 0, .index slotsTy 2])].map fun e =>
+      (described e, described e .bare true))
+  (List.replicate 6 ([], ["REF-2 at node 4"]))
+
 open Kernel.ReadBodies
 
 local instance : DecidableEq Ty := Ty.decEq

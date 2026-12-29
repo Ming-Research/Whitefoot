@@ -162,17 +162,30 @@ def keyPlace (k : String) : RPlace Ty := ⟨.binding k, [.deref]⟩
 def Body.keyVar? (b : Body Ty) (i : Sym) : Option String :=
   (b.syms.find? (·.1 == i)).map (·.2)
 
-/-- The judgment of the keys a written place reads: evaluating a map's
-subscript reads the bytes its reference names [OP-4], so a use of that
-reference while it is invalid is [REF-2]'s rejection. A step inside a
-reference variable's own target was judged at its formation. -/
+/-- Check a written step's operands in evaluation order. A map's byte key
+reads its reference, while integer operands may themselves name places. -/
+def stepOperandRejection (c : Ctx Ty) (st : AState Ty) (offset : Sym → Option OwnRejection) :
+    StepR Ty → Option OwnRejection
+  | .key i => (c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k)
+  | .index _ i | .segment _ i | .page _ i => offset i
+  | .range _ lo hi => (offset lo).orElse fun _ => offset hi
+  | _ => none
+
+/-- A selector is evaluated in the state left by earlier operands. Integer
+offsets are copies. A generic instance has already resolved its spelling. -/
+def offsetRejection (c : Ctx Ty) (st : AState Ty) : Sym → Option OwnRejection :=
+  c.body.foldOffset (fun _ => none) fun p sp child =>
+    (placeRejection c st p).orElse fun _ =>
+      ((writtenSteps c p).2.findSome? (stepOperandRejection c st child)).orElse fun _ =>
+        spellingRejection c p sp
+
+/-- Check only newly written selectors. Steps in a holder's saved target
+were checked at formation. -/
 def keyRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
-  (writtenSteps c p).2.findSome? fun
-    | .key i => (c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k)
-    | _ => none
+  (writtenSteps c p).2.findSome? (stepOperandRejection c st (offsetRejection c st))
 
 /-- The judgments of an access to a written place: of the place itself
-(`placeRejection`) and of the keys it reads (`keyRejection`). -/
+(`placeRejection`) and of the selectors it evaluates (`keyRejection`). -/
 def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   (placeRejection c st p).or (keyRejection c st p)
 
@@ -869,7 +882,8 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     | some r => (st, [r])
     | none =>
       let (st, rs) := callStep c st args writes []
-      match accessRejection c st p with
+      -- The call must spare the saved destination. Its offsets are already captured.
+      match placeRejection c st p with
       | some r => (st, rs ++ [r])
       | none => (writeEffect c st p, rs)
   | .swap p q =>
@@ -1634,13 +1648,13 @@ def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) 
 it: every judgment that asks the state a question it cannot prove rejects,
 which is no defect for a sound but unprovable program, and each rejection
 names its rule. The judgments read each loop head's settled summary, so a
-body whose summaries did not settle within `summaryFuel` is not accepted;
+body with inconsistent offset sources or whose summaries did not settle within `summaryFuel` is not accepted;
 `HeaderSummaryConverges` states that every body's do. -/
 def accepted (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (checkOwnership tc pr prog).isEmpty &&
     (List.range prog.length).all fun f =>
       match prog[f]? with
-      | some b => (analyzeBody tc (pr f) b).converged
+      | some b => b.offsetsFormed && (analyzeBody tc (pr f) b).converged
       | none => true
 
 /-- Whether the static judgment holds reference variable `r` valid on entry

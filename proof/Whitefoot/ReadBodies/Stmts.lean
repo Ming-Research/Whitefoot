@@ -21,7 +21,7 @@ variable {Ty : Type}
 def finish (next : List Next) (counted : Option String := none) (direct : Option (List (Ev Ty)) := none) :
     Rd Ty Unit := modify fun m =>
   { m with done := m.done ++ [{ evs := m.evs, next, counted, rowCall := m.rowCall, direct }],
-           evs := [], accessed := false, rowCall := false }
+           evs := [], rowCall := false }
 
 /-- Why a point has no edge. -/
 def noEdge : Unread := .form whyNormalExit
@@ -446,7 +446,6 @@ def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : L
   let (t, _) ← at_.placeTy place (place.kids.length - 1)
   let sp ← if moves then at_.moveOf place p else pure .bare
   checkUse at_ p t sp
-  access
   let args := (← atomsOf at_ rest).map argOf
   emit (.update p i args (writesOf cb args 1))
   if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
@@ -494,7 +493,6 @@ def beginAtomic (at_ : At Ty) : Rd Ty Unit := do
     | .ok r => pure r
     | .error why => throw (.untyped why)
   let blk := at_.pos ++ [0]
-  access
   let named ← targets.mapM fun (x, p) => do
     let _ ← declareSource at_ blk x
     return (binderName x blk, ← placeOf at_ (fuelOf p) p)
@@ -716,7 +714,6 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
         evalThen at_ e (assigned at_ e)
       else
         let (l, _) ← resumed at_
-        access
         store at_ (.src (.leaf l)) taken
   | "expr_stmt", 1 => go at_ at_.next
   | "expr_stmt", 3 =>

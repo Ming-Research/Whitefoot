@@ -692,7 +692,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
   | update p f args writes =>
     cases he : accessRejection c a p
     case some r => simp [evStep, he] at ok
-    cases he' : accessRejection c (callStep c a args writes []).1 p
+    cases he' : placeRejection c (callStep c a args writes []).1 p
     case some r => simp [evStep, he, he'] at ok
     simp only [evStep, he, he'] at ok ⊢
     obtain ⟨s, h, adds⟩ := call (d := d) names ha args writes [] hw ok
