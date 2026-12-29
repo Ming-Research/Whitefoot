@@ -68,7 +68,7 @@ theorem StoredBy.immutable (h : StoredBy ms j t v q)
   rw [same]
   apply Classical.byContradiction
   intro outside
-  have changeable := layer.notImmutable outside write
+  have changeable := layer.actual.notImmutable outside write
   rw [← same, root] at changeable
   cases changeable
 
@@ -88,7 +88,7 @@ theorem MemberInputs.holder_apart (I : MemberInputs c env r J view ms p)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (V : MemberLaunch c env ms p j st g members cells next v l)
     (ne : v ≠ y) (ys : y <+: s) (free : ¬ Race (ms j).trace)
-    {b : Access} (read : ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k b)
+    {b : Access} (read : ListedAt view.views (physical c view.views (launchDenotes view)) (ms p) (ms j) g y k b)
     (over : b.place.covers q = true) (stored : StoredBy ms j t v q) : False := by
   have diff : k.index ≠ l.index := fun eq => ne (by rw [V.id, L.id, eq])
   rcases stored with own | ⟨u, m, z, w, d, ju, ut, vz, prior, kind, cov⟩
@@ -113,7 +113,7 @@ theorem MemberInputs.holder_apart (I : MemberInputs c env r J view ms p)
   have W := I.redirects.writer run V ju (Nat.lt_trans ut lt) clear event access (by rw [strand]; exact vz)
   have launch : LaunchingAt c env (ms j) g :=
     ⟨run.started (Nat.le_of_lt L.begins.lt), free, _, _, _, _, L.site⟩
-  have apart := listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch) L V diff read actual write
+  have apart := listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch) L V diff read actual.actual write
   have impossible := ov_apart_of_covers apart over cov
   simp [Place.overlaps, ov_covers_refl] at impossible
 
@@ -159,7 +159,8 @@ theorem MemberInputs.selection_apart (I : MemberInputs c env r J view ms p)
     {z : Strand SourcePt} {f : Frame SourcePt} {source : Place → Prop} {o : ObjId}
     (sel : SelectsHandle (ms t).store z f source o)
     (reads : ∀ q, source q → q.root.immutableB = false →
-      ReadLayer view (ms p) (ms j) g y k { kind := .read, place := q })
+      ∃ b : Access, b.place.covers q = true ∧
+        ListedAt view.views (physical c view.views (launchDenotes view)) (ms p) (ms j) g y k b)
     (links : ∀ q i, source q → q.root = .frozen i → (ms t).liveAt i = true) :
     (ms t).liveAt o = true → ¬ v <+: o.1 := by
   intro live own

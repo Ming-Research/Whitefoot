@@ -302,20 +302,21 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
   have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
     before (so.before _ (List.suffix_refl _)) caller k strand passed.ready passed.found st acts info inputs
     passed.state passed.owed passed.traced store events c (entryOf fn') args passed.ran passed.enters a1 values passed.taken
+  have signed := source_signed h.accepts h.reads passed.mem entry passed.given passed.callee
   obtain ⟨given, -, -⟩ := passed_meets runs.toLandsAt so.execution
-    (references covered formed ways R w permits src env entryStart received h free made earlier before) bound passed
-    gives ready arrives first entry
+    (references covered formed ways R w permits src env entryStart received h free made earlier before) bound passed.toPassedTo
+    gives ready arrives first signed
   have reach := newest_reached so.execution
   have read : f.readAct = f.act := Others.read_ready runs.toLandsAt ready
   obtain ⟨atEntry, places⟩ := first_places so.execution arrives first
   have signature := entry_formed h.accepts h.reads hg entry
-  have entersAs := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
+  have entersAs := signed.entered
   -- The way from the entry, of which the states' premises speak.
   obtain ⟨_, _, ⟨_, _, _, way⟩, -⟩ := entry_way h.laws h.validity h.accepts h.reads hg entry signature so.execution
     first point atEntry (by
       rw [read]
       exact hidden_empty h.reads bound hg entry signature
-        (fun b hb => by rw [← entersAs.contract]; exact gives.names b hb) _ _)
+        (fun b hb => by rw [← entersAs.named]; exact gives.names b hb) _ _)
   -- What the caller's row bound.
   obtain ⟨-, _, found, -, -, -, callers, frames⟩ := passed.ready
   obtain rfl := Option.some.inj (found.symm.trans passed.found)

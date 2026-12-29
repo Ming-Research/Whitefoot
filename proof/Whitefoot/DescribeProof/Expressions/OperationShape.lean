@@ -87,7 +87,8 @@ theorem operation_of {σ : StateSetting} {sp : SourceStateParams σ} {dc : Decla
 /-- An operation enters no function and calls no host. -/
 theorem not_entered (kids : e.kids = [.node "call" ck])
     (resolved : resolveCall prm src (.node "call" ck) = .operation op)
-    {caller : String} {marked : Bool} {entry : SourcePt} (entered : Enters prm src caller marked e entry) : False := by
+    {caller : String} {marked : Bool} {entry : SourcePt}
+    {args : List (String × Held)} (entered : Enters prm src caller marked e entry args) : False := by
   obtain ⟨cs, kids', _, call⟩ := entered
   have eq : ck = cs := by simpa using kids.symm.trans kids'
   subst cs

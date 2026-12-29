@@ -3,7 +3,6 @@ import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeStatements
 import Whitefoot.ReadyArrivalsProof
-import Whitefoot.SafetyProof
 import Whitefoot.StateProof.Untouched
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.StrandSteps

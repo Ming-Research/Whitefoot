@@ -171,7 +171,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {before a : Store} {args : List (String × Held)} {entry resume : SourcePt} {dests : List Place} {events : List RowEvent}
     (handles : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R)
     (walks : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (F : CallTurns w prog r ms p j e) (begun : Begun w (ms (j + 1)) before args)
+    (F : CallTurns w prog r ms p j e) (begun : CallWrites.Begun w (ms (j + 1)) before args)
     (path : DirectPath R.code R.env w.call.strand w.call.depth (ms (j + 1)) (ms e))
     (run : RunningFrame R.code R.env (ms e) w.call.strand st f) (act : f.act = w.call.act)
     (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
