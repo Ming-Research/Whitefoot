@@ -24,7 +24,7 @@ theorem return_evals (reads : StateReading src prm sp bound) (laws : StateLaws �
     (stands : stmtAt f.body pos = some s0) (back : Back s0 m s) (row : RowReads prm sp src f pos m P rd)
     (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
     {ty : σ.Ty} (result : (sp.declared f.name).map (·.resultTy) = some ty) :
-    Evals prm sp src f.name P rd (nameTy sp f pos m rootTy) e ty := by
+    (pos, m.written e) ∈ typedExprs f ∧ Evals prm sp src f.name P rd (nameTy sp f pos m rootTy) e ty := by
   have original := back.prod.symm.trans kind
   have expr : s0.stmt.kids.filter (·.prod == "expr") = [m.written e] := by
     rw [back.kids, filter_back back.atoms, one]

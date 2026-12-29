@@ -2218,6 +2218,7 @@ import Whitefoot.DescribeProof.CalleeEnds.Produced
 import Whitefoot.DescribeProof.CalleeEnds.RecordedExit
 import Whitefoot.DescribeProof.CalleeEnds.ReturnTypes
 import Whitefoot.DescribeProof.CalleeEnds.Routes
+import Whitefoot.DescribeProof.CalleeEnds.Single
 import Whitefoot.DescribeProof.CalleeEnds.Source
 import Whitefoot.DescribeProof.CalleeEnds.Supplied
 import Whitefoot.DescribeProof.CalleeEnds.Tags
