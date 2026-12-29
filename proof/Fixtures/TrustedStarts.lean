@@ -1,3 +1,4 @@
+import Whitefoot.ReadBodies.Body
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
 import Fixtures.EntryStartTesting
@@ -210,11 +211,11 @@ private def inspectRetained (hidden : Bool) : Bool := Id.run do
 
 #guard inspectRetained true && inspectRetained false
 
-private def given : EntryStart :=
+private def handleInput : EntryStart :=
   { args := [("h", .owned (.handle ([], 0)))]
     objects := [⟨.shared, 1, codeV 5, releaseWalk actual byte⟩] }
 
-example : given.Formed := formed_of_check (by decide +kernel)
+example : handleInput.Formed := formed_of_check (by decide +kernel)
 
 private def test (direct : Bool) : SuppliedCallStates.Prog :=
   { what := "close the only handle", env := ends 0 5
@@ -225,11 +226,12 @@ private def test (direct : Bool) : SuppliedCallStates.Prog :=
     picks := if direct then closePicks.drop 1 else closePicks
     tys := [("h", .owned (shared byte)), ("r", .owned (optional byte)), ("n", .owned byte), ("v", .owned byte)] }
 
-private def givenBody : Body Ty := { params := [("h", shared byte, .own)] }
+private def givenBody : Body Ty :=
+  { params := [("h", shared byte, .own)], results := [.named (.host "std::process::ExitStatus") [] [] []] }
 
 example (h : (test true).setting.History) (store : Store) :
-    StartFormed actual (some givenBody) given
-      (StatesMeet (σ := (test true).setting) MT.ownedTy? h store given) := by
+    StartFormed actual (some givenBody) handleInput
+      (StatesMeet (σ := (test true).setting) MT.ownedTy? h store handleInput) := by
   refine startFormed_meets_of_check (callerTy := fun _ => .unit) (objectTy := fun _ => byte)
     (by decide +kernel) ?_ ?_
   · intro i x get
@@ -260,6 +262,27 @@ private def meetsAt (p : SuppliedCallStates.Prog) (l : Linked) (name : String)
     let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f m
     let args := d.ctx.params.filterMap fun (x, _) => (m.store.get? (.binding f.act x)).map (x, ·)
     SafetyControls.meetsChecked sig args a)
+
+/-- Read the first point with the same type information and linked
+instances as the execution. No later source nodes are assumed. -/
+private def firstPoint (p : SuppliedCallStates.Prog) (l : Linked) (sig : Body Ty) :=
+  (l.src.fn? "main").map fun f =>
+    let types : ReadBodies.BodyTypes Ty :=
+      { binding := fun _ x => (p.tys.lookup x).bind ReadBodies.held
+        place := fun _ q n => (p.placeTy (.node q.prod (q.kids.take (n + 1)))).bind ReadBodies.held
+        atom := fun _ a => (p.atomTy a).bind ReadBodies.held
+        expr := fun _ e => (p.exprTy l.prm l.src f e).bind ReadBodies.held
+        field := fun _ _ => none
+        variant := fun _ _ => none
+        measure := ReadBodies.measureOf p.input }
+    let sigs := l.code.definitions.map fun d =>
+      (d.fn.name, ({ params := d.fn.boundary.bodyParams, results := d.fn.boundary.results } : Body Ty))
+    let inp : ReadBodies.Inputs Ty :=
+      { prm := l.prm, src := l.src, tc := actual, types := fun _ => some types, sigs := ("main", sig) :: sigs }
+    let pt := l.src.entryPt
+    match ReadBodies.readPoint inp f types (pt.pos, pt.phase) {} with
+    | .ok m => toString m.done.length
+    | .error why => reprStr why
 
 /-- Number source statement positions for the entry control only.
 The linked realization itself decides which points have no site. -/
@@ -346,7 +369,7 @@ same source linked with the actual supplied definitions. -/
 private def inspectClose (direct : Bool) : Bool := Id.run do
   let p := test direct
   let some l := p.linked | return false
-  let input := if direct then given else {}
+  let input := if direct then handleInput else {}
   have formed : input.Formed := by
     unfold input
     split <;> exact formed_of_check (by decide +kernel)
@@ -424,7 +447,7 @@ private def slotEntry (i : Nat) := do
   let q ← a.place (referentName "r")
   let v ← m.store.get? (.binding f.act "r")
   let typed := startCheck actual slotBody input (fun _ => sized "Slots" 4) (fun _ => .unit)
-  return (typed, q == slotOf i, captureTyped readSlot.setting (.owned .u64) none a.entry q v,
+  return (typed, q == OwnFixture.EntryStartTesting.slotOf i, captureTyped readSlot.setting (.owned .u64) none a.entry q v,
     SafetyControls.meetsChecked sig input.args a)
 
 #guard slotEntry 2 == some (true, true, true, true)
@@ -507,10 +530,10 @@ theorem no_entry_call {K : Type} [TypeSys Ty] [ContractReads K]
   exact no_call cells read write _ e (made "main" f body atMain)
 
 open Probe.Calls in
-private def shrink (requires : List RelClause) : Boundary Ty RelClause :=
+private def shrink (reqs : List RelClause) : Boundary Ty RelClause :=
   ⟨[⟨"v", .ref, .u64⟩, ⟨"w", .ref, window⟩], [.u64],
     [ent .reads "v" [], ent .writes "w" [.part .last], ent .writes "w" [.measure "len"]],
-    false, requires, [], false⟩
+    false, reqs, [], false⟩
 
 private def resolved : OverlapAt Ty :=
   { tc := actual, opened := [], pr := fun _ => false
@@ -524,11 +547,11 @@ local instance : TypeSys Ty := L3.typeSys (Inventory.of []) fun _ _ _ => []
 
 #guard resolved.sameRow (shrink []).row pairBody.row
 
-theorem no_shrink_call (requires : List RelClause) (val : Valuation) (e : EntryCall Ty) :
-    ¬ e.Made (shrink requires) resolved val before (pair false).act :=
-  no_call (b := shrink requires) (o := resolved) rfl
-    ⟨⟨.refParam "v", []⟩, List.mem_append_left _ (by decide +kernel), rfl, rfl⟩
-    ⟨⟨.refParam "w", [.part .last]⟩, List.mem_append_left _ (by decide +kernel), rfl, rfl⟩ val e
+theorem no_shrink_call (reqs : List RelClause) (val : Valuation) (e : EntryCall Ty) :
+    ¬ e.Made (shrink reqs) resolved val before (pair false).act :=
+  no_call (b := shrink reqs) (o := resolved) rfl
+    ⟨⟨.refParam "v", []⟩, List.mem_append_left _ (by simp [Boundary.rowCovers, shrink, Probe.Calls.ent]), rfl, rfl⟩
+    ⟨⟨.refParam "w", [.part .last]⟩, List.mem_append_left _ (by simp [Boundary.rowCovers, shrink, Probe.Calls.ent]), rfl, rfl⟩ val e
 
 private def pops : SuppliedCallStates.Prog :=
   { what := "two removals before a read"
@@ -579,7 +602,10 @@ private def popTrace (separate : Bool) := do
 #guard [nullary, test false, test true].all fun p =>
   p.linked.any fun l => (p.refusals l (p.sym l)).isEmpty
 
-#eval pops.linked.map fun l => pops.refusals l (pops.sym l)
+#guard pops.linked.any fun l => pops.refusals l (pops.sym l) ==
+  ["a requirement at [0].0 call is not derived", "a requirement at [1].0 call is not derived"]
+#eval [(test false, { givenBody with params := [] }), (test true, givenBody), (pops, pairBody)].map fun (p,b) =>
+  p.linked.bind fun l => firstPoint p l b
 #eval pops.linked.bind fun l => (pops.written l.src "main").map fun (_, c, _) =>
   let b := shrink (c.requires.map fun r => { requirement := true, stated := r })
   comparedCovers b
