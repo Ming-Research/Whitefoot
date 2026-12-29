@@ -63,7 +63,7 @@ def Ran (c : Started SiteCode) (y : StrandId) (a : ActId) (b : Begun) : Prop :=
   ∃ h st fs store evs ctl,
     rowFrame? b.machine (.strand b.strand) = some h ∧
     b.machine.rowOf y b.strand a h = true ∧ b.point = h.point ∧
-    b.machine.strand? b.strand = some st ∧ st.frames = h :: fs ∧
+    b.machine.strand? b.strand = some st ∧ st.completed = false ∧ st.frames = h :: fs ∧
     execRow st.reach (Code.rowAt c h.point h.act) b.machine.store [] = .ok store evs ctl
 
 theorem ran (step : stepBy c env m s = some n) (start : m.beginning? y a s = some b) :
@@ -88,7 +88,7 @@ theorem ran (step : stepBy c env m s = some n) (start : m.beginning? y a s = som
     split at raw
     · cases raw
     rename_i store evs ctl executed
-    exact ⟨h, st, fs, store, evs, ctl, head, role, rfl, look, frames, executed⟩
+    exact ⟨h, st, fs, store, evs, ctl, head, role, rfl, look, active, frames, executed⟩
 
 end CalleeRows
 end Kernel

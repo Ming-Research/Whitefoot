@@ -107,7 +107,7 @@ theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs :
         obtain ⟨ds, eq, recorded⟩ := StandingFrames.inOrder_members f.origin (u.counts f.origin).sites es 0 pre
         refine new.children es _ (by rw [read]; exact entries) ?_
         exact listed future (before := pre.members) (more := ds)
-          ((emitted _ _ _ _).trans eq) recorded
+          (by rw [emitted]; exact eq) recorded
   cases ctl with
   | goto next =>
     simp only [applyControl] at h
