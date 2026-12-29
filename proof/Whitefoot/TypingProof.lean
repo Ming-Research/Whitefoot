@@ -49,15 +49,16 @@ theorem Arrives.of_started {b : Started SiteCode} {pt : SourcePt} (h : Arrives b
 /-- GRAM rules: no strand of an execution of a formed source's code is stuck
 for a reason of a row's form, whatever the entry receives. -/
 theorem formStopsExcluded (formed : FormedRowsEnd) {b : Started SiteCode} (env : Env)
-    (source : SourceFormed b.code.base.params b.code.base.source) : StopsExcluded b env .form := by
+    (source : SourceFormed b.code.base.params b.code.base.source)
+    (sites : SitesPermitted b.code) : StopsExcluded b env .form := by
   intro m s why reach stuck owner
   have own : ¬ OthersReason why := fun h => h.2 owner
   obtain ⟨x, f, fs, _, _, _, _, _, placed, row | ⟨o, hd, seen, next, _, _, _, may, test⟩⟩ := stops_at reach stuck own
-  · rcases (formed b.code f.point f.act source placed.of_started).1.stuck row.2 with h | h
+  · rcases (formed b.code f.point f.act source sites placed.of_started).1.stuck row.2 with h | h
     · exact h owner
     · rw [owner] at h
       cases h
-  · rcases ((formed b.code f.point f.act source placed.of_started).2 o hd next _ may).stuck test with h | h
+  · rcases ((formed b.code f.point f.act source sites placed.of_started).2 o hd next _ may).stuck test with h | h
     · exact h owner
     · exact own h
 

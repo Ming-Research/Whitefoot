@@ -4,7 +4,7 @@ import Whitefoot.SyntaxProof.LiteralRecord
 /-!
 # A site whose member makes a self-tail call
 
-`FormedRowsEnd` asks nothing of a code's sites. This source is formed
+Dropping the site permission from `FormedRowsEnd` makes it false. This source is formed
 (`SourceFormed`), and its one site, written by hand, is a run of a conditional
 and a declaration. The conditional's branch holds a self-tail call, which has
 no row in a member (`MemberAt.whyTail`), so a run is stuck there for a reason
@@ -69,14 +69,17 @@ theorem tail_row (act : ActId) : tailCode.rowAt tailPt act = .outside MemberAt.w
   kernel_rfl
 
 /-- `FormedRowsEnd` does not hold of a code whose sites are any. -/
-theorem formedRowsEnd_false : ¬ FormedRowsEnd := by
+theorem unrestricted_false : ¬ (∀ (code : SiteCode) (pt : SourcePt) (act : ActId),
+    SourceFormed code.base.params code.base.source → Arrives code pt → FormedRowEnds code pt act) := by
   intro h
   have ends := (h tailCode tailPt ([], 0) tail_formed tail_reached.arrives).1
   rw [tail_row] at ends
   cases ends with
   | outside _ other => exact other (by decide +kernel)
 
--- The judgment refuses the site.
-#guard !sitePermitted prm tailSource tailSite
+theorem tail_not_permitted : ¬ SitesPermitted tailCode := by
+  intro h
+  have refused : sitePermitted prm tailSource tailSite = false := by decide +kernel
+  exact Bool.false_ne_true (refused.symm.trans (h tailSite List.mem_cons_self))
 
 end Probe.MemberTails

@@ -1458,6 +1458,7 @@ import Whitefoot.TypingWalk
 import Whitefoot.TypingStatements
 import Whitefoot.EventReads
 import Whitefoot.TypingProof
+import Whitefoot.FormedRows
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads
