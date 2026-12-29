@@ -136,7 +136,7 @@ theorem stores_readInto (st : State σ) (name root : String) (path : SPath) :
       · exact .refl st
   · exact .refl st
 
-theorem stores_measureRead (st : State σ) (name x m : String) (base : String := st.canon x) : Stores A st (st.measureRead name x m base) := by
+theorem stores_measureRead (st : State σ) (name x m : String) (linked := true) (base : String := st.canon x) : Stores A st (st.measureRead name x m linked base) := by
   unfold State.measureRead
   dsimp only
   split
@@ -295,7 +295,7 @@ theorem stores_measuresRead : ∀ (n : Nat) (todo : List (String × String)) (st
     unfold State.measuresRead
     dsimp only
     split
-    · exact (stores_measureRead _ _ _ _ (st.scalarBase y m)).trans (stores_measuresRead n _ _)
+    · exact (stores_measureRead _ _ _ _ true (st.scalarBase y m)).trans (stores_measuresRead n _ _)
     · exact stores_measuresRead n _ _
 
 theorem stores_measuresRestated (st : State σ) : Stores A st st.measuresRestated := by
@@ -782,7 +782,7 @@ theorem stores_joinPlaces (j : String) (fork : State σ) (remaining : List (Nat 
     unfold measurePlace
     dsimp only
     split
-    · exact (stores_readInto _ _ _ _).trans (stores_measureRead _ _ _ _)
+    · exact (stores_readInto _ _ _ _).trans (stores_measureRead _ _ _ _ false)
     · exact .refl _
   unfold joinPlaces
   refine stores_folded (fun acc rv => ?_) joined (st, _, _)

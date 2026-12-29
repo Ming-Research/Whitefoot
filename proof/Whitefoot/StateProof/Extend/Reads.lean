@@ -311,9 +311,8 @@ theorem rel_factOk {st : State σ} (id : String) {r : Rel} (src : FactSource) (h
 
 theorem measureReadFrom_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x base : String} (m : String)
     (hbase : st.isVal base = true) (hx : st.isVal (st.canon x) = true) (hf : st.aliases.lookup name = none) (hc : (σ.constant name).isNone = true)
-    (hnv : name.startsWith "v " = false) (hv : st.has name = true → st.isVal name = true) :
-    Reads st (st.measureRead name x m base) name True := by
-  have hcc : st.canon (st.canon x) = st.canon x := w.canon (has_of_isVal hx)
+    (hnv : name.startsWith "v " = false) (hv : st.has name = true → st.isVal name = true) (linked := true) :
+    Reads st (st.measureRead name x m linked base) name True := by
   unfold State.measureRead
   dsimp only
   obtain ⟨n, sv, hnode, _⟩ := isVal_iff.1 hx
@@ -326,20 +325,21 @@ theorem measureReadFrom_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name
     exact has_of_isVal hbase
   have hname : (st.addValue name (.measure base m) (σ.int 64 false)).isVal name = true := addValue_isVal hv
   have hx1 := h1.quiet.adds.kept.isVal hx
-  have hform := termOf_form (st.addValue name (.measure base m) (σ.int 64 false)) (st.canon x)
-  have hcan : (st.addValue name (.measure base m) (σ.int 64 false)).canon (st.canon x) = st.canon x := by
-    rw [addValue_canon, hcc]
   have h2 := factsWF_foldl h1.wf
-    (σ.measureFacts n.ty m ((st.addValue name (.measure base m) (σ.int 64 false)).termOf (st.canon x))
+    (σ.readFacts linked n.ty m (.name (st.canon x))
       (.name name)).zipIdx
     (g := fun (st : State σ) ((f, i) : Rel × Nat) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure)
     fun s hs ws a ha => by
       obtain ⟨f, i⟩ := a
-      have hmem := mem_of_mem_zipIdx ha
+      have hmem : f ∈ σ.fullMeasureFacts n.ty m (.name (st.canon x)) (.name name) := by
+        have mem := mem_of_mem_zipIdx ha
+        cases linked
+        · exact List.mem_append_left _ mem
+        · exact mem
       refine addFact_wf ws _ _ _ _ _ (rel_factOk _ _ ?_ fun y hy => ?_)
-      · exact hl.measure_facts_stable _ _ _ _ hform.1 rfl f hmem
+      · exact hl.measure_facts_stable n.ty m (.name (st.canon x)) (.name name) rfl rfl f hmem
       · rcases hl.measure_facts_names _ _ _ _ f hmem y hy with h | h
-        · rw [hform.2 y h, hcan]
+        · rw [name_names h]
           exact hs.kept.isVal hx1
         · rw [name_names h]
           exact hs.kept.isVal hname
@@ -350,9 +350,9 @@ theorem measureReadFrom_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name
 
 theorem measureRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x : String} (m : String)
     (hx : st.isVal (st.canon x) = true) (hf : st.aliases.lookup name = none) (hc : (σ.constant name).isNone = true)
-    (hnv : name.startsWith "v " = false) (hv : st.has name = true → st.isVal name = true) :
-    Reads st (st.measureRead name x m) name True :=
-  measureReadFrom_wf hl w m hx hx hf hc hnv hv
+    (hnv : name.startsWith "v " = false) (hv : st.has name = true → st.isVal name = true) (linked := true) :
+    Reads st (st.measureRead name x m linked) name True :=
+  measureReadFrom_wf hl w m hx hx hf hc hnv hv linked
 
 /-! ## The paths of a reference value -/
 

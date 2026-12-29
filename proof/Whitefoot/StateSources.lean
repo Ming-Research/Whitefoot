@@ -153,12 +153,12 @@ def applyRow (st : State σ) (name r : String) (args : List String) (ty : σ.Ty)
 -- spec STATE-2 d7ebf074b0e86428
 /-- A read of a measure of a value, named `name`: what the measure's
 Measures cell states of it in every state. -/
-def measureRead (st : State σ) (name x m : String) (scalarBase : String := st.canon x) : State σ :=
+def measureRead (st : State σ) (name x m : String) (linked := true) (scalarBase : String := st.canon x) : State σ :=
   let x := st.canon x
   match st.tyOf x with
   | some ty =>
     let st := st.addValue name (.measure scalarBase m) (σ.int 64 false)
-    (σ.measureFacts ty m (st.termOf x) (.name name)).zipIdx.foldl
+    (σ.readFacts linked ty m (.name x) (.name name)).zipIdx.foldl
       (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
   | none => st
 
@@ -172,7 +172,7 @@ def measureOf (st : State σ) (name x m : String) : State σ :=
   match st.tyOf x with
   | some ty =>
     let st := st.addSame name (.measure x m) (σ.int 64 false)
-    (σ.measureFacts ty m (st.termOf x) (.name (st.canon name))).zipIdx.foldl
+    (σ.fullMeasureFacts ty m (.name x) (.name (st.canon name))).zipIdx.foldl
       (fun st (f, i) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure) st
   | none => st
 

@@ -34,6 +34,19 @@ theorem valueMeasures_mem {r : Rel} {y m : String} (h : (y, m) ∈ r.valueMeasur
     exact ht
   · cases h
 
+theorem link_source {link : MeasureLink} {x y : String} {r : Rel} {p : String × String}
+    (mem : r ∈ link.relations (.name x) (.name y)) (read : p ∈ r.valueMeasures) : p.1 = x := by
+  cases link with
+  | none => cases mem
+  | capacity =>
+    obtain rfl := List.mem_singleton.mp mem
+    change p ∈ [(x, "cap")] at read
+    rw [List.mem_singleton.mp read]
+  | pages =>
+    simp only [MeasureLink.relations, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl | rfl <;> change p ∈ [(x, "len")] at read <;>
+      rw [List.mem_singleton.mp read]
+
 /-- A measure of a value that a fact with no condition reads. -/
 def PlainlyRead (st : State σ) (p : String × String) : Prop :=
   ∃ f ∈ st.facts, f.plain = true ∧ ∃ r, f.stated = .rel r ∧ p ∈ r.valueMeasures
@@ -241,7 +254,7 @@ theorem measure_plain (m y : String) : Plain ("measure " ++ (m ++ " of " ++ y)).
 
 theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : String} (hr : PlainlyRead st (y, m))
     (hm : st.measured y m = true) :
-    ReadMore st (st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m (st.scalarBase y m)) := by
+    ReadMore st (st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m true (st.scalarBase y m)) := by
   obtain ⟨n, sv, hn, hnode, hname, hk, hhas, hd⟩ := measured_node hm
   have hv : st.isVal y = true := isVal_iff.2 ⟨n, sv, hnode, hk⟩
   have hcy : st.canon y = y := w.canon (has_of_isVal hv)
@@ -258,9 +271,9 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
   have rd := measureReadFrom_wf hl w (name := st.unused ("measure " ++ (m ++ " of " ++ y))) (x := y) m hbase
     (by rw [hcy]; exact hv) h2 (noConst_of_space hl hp.1) (not_v_of_plain hp)
     (fun h => by rw [h1] at h; cases h)
-  have sp := measureRead_spec st (st.unused ("measure " ++ (m ++ " of " ++ y))) y m h1 hne (st.scalarBase y m)
+  have sp := measureRead_spec st (st.unused ("measure " ++ (m ++ " of " ++ y))) y m h1 hne true (st.scalarBase y m)
   generalize st.unused ("measure " ++ (m ++ " of " ++ y)) = k at rd sp ⊢
-  generalize st.measureRead k y m (st.scalarBase y m) = T at rd sp ⊢
+  generalize st.measureRead k y m true (st.scalarBase y m) = T at rd sp ⊢
   refine ⟨rd.wf, rd.quiet, ?_, fun {a v} hc ht => ?_⟩
   · intro src v ht p hp a ha name c hc
     obtain ⟨x, u⟩ := p
@@ -272,13 +285,11 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
     · rw [type_no_measure h] at read
       cases read
     cases eq
-    have source : T.termOf (st.canon y) = .name y ∨ ∃ b s z, T.termOf (st.canon y) = .lit b s z := by
-      unfold State.termOf
-      rw [hcy, sp.canon, hcy]
-      split
-      · exact .inr ⟨_, _, _, rfl⟩
-      · exact .inl rfl
-    have same := src ty m y k _ source r hm' x u read
+    rw [hcy] at hm'
+    have same : x = y := by
+      rcases List.mem_append.mp (show r ∈ σ.fullMeasureFacts ty m (.name y) (.name k) from hm') with lit | link
+      · exact src ty m y k _ (.inl rfl) r lit x u read
+      · exact link_source link read
     exact typedOfEarlier w rd.wf rd.quiet ht hr ha (name.trans same) hc
   refine kept_covers w.wellFormed rd.wf.wellFormed rd.quiet.adds.nodes sp.kept (fun f hf => ?_) hc
   rcases sp.facts f hf with h | ⟨ty, hty, h⟩
@@ -317,11 +328,12 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
       rw [hz] at hz'
       cases hz'
       exact measureNode_content rd.wf hmade ht' (contentValue_some hu) hb hrange
-  rcases h with ht' | ⟨rel, hrel, h1, h2⟩
-  · exact typeFact_true hl rd.wf.wellFormed a hmade rfl (by rw [hck]; rfl) ht'
-  · exact relFact_true h1 (by rw [h2]; decide)
-      (hl.measures n.ty m _ (.name k) _ c z (evalVal_termOf rd.wf.wellFormed hnT hk hcT a.entry a.store a.history) hz
-        (evalVal_node rd.wf.wellFormed hmade rfl hck a.entry a.store a.history) rel hrel)
+  rcases h with type | ⟨rel, mem, stated, source⟩
+  · exact typeFact_true hl rd.wf.wellFormed a hmade rfl (by rw [hck]; rfl) type
+  exact relFact_true stated (by rw [source]; decide)
+    (hl.measures _ m _ (.name k) _ c z (evalVal_node rd.wf.wellFormed hnT hk hcT a.entry a.store a.history) hz
+      (evalVal_node rd.wf.wellFormed hmade rfl hck a.entry a.store a.history) htc
+      (evalVal_node_measure rd.wf.wellFormed hnT hk hcT a.entry a.store a.history) rel mem)
 
 theorem measuresRead_more (hl : StateLaws σ) : ∀ (n : Nat) (todo : List (String × String)) (st : State σ), WF st →
     (∀ p ∈ todo, PlainlyRead st p) → ReadMore st (st.measuresRead n todo)

@@ -312,7 +312,7 @@ def measuresRead : Nat → List (String × String) → State σ → State σ
   | _ + 1, [], st => st
   | n + 1, (y, m) :: todo, st =>
     if st.measured y m && (st.closureValue? y m).isNone then
-      let st' := st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m (st.scalarBase y m)
+      let st' := st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m true (st.scalarBase y m)
       measuresRead n (todo ++ plainMeasures (st'.facts.drop st.facts.length)) st'
     else measuresRead n todo st
 
@@ -730,7 +730,7 @@ def measurePlace {σ : StateSetting} (j : String) (fork : State σ) (remaining :
     let name := acc.1.unused (joinedVer j r ++ SPath.key pm.1 ++ " value")
     let st := acc.1.readInto name r pm.1
     let measured := st.unused (name ++ "." ++ pm.2)
-    let st := st.measureRead measured name pm.2
+    let st := st.measureRead measured name pm.2 false
     (st, acc.2.1 ++ [({ x0, v := st.canon measured, ends := measureEnds remaining r pm.1 pm.2 } : Bounded)], acc.2.2)
   else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
 
