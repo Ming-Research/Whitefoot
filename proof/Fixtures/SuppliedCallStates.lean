@@ -182,6 +182,7 @@ def Prog.placeTy (p : Prog) (place : Tree) : Option MT :=
           | [.leaf _, .leaf f] =>
             if (p.input.measureCell t f.text).isSome then some (.owned u64)
             else (p.input.field t f.text).map (·.2)
+          | [.leaf o, _, .leaf c] => if o.text == "[" && c.text == "]" then p.input.element t else none
           | _ => none
   | _ => none
 

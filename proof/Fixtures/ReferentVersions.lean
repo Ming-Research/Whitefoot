@@ -468,18 +468,7 @@ private def takingRow : Option String := do
 /-- The call in `f` occurs first in the text. Check both the value it
 returns and the length the caller reads through the original binding.
 `checkEnd` checks the argument passed to the host as well as the exit. -/
-private def takingProgram := taking ++ "\n" ++ FirstCaseCorners.textOf [
-  "fn main() -> status: std::process::ExitStatus pure {",
-  "  let w = slots_new::<u64, 4>();",
-  "  place_back(window: &w, value: 7_u64);",
-  "  let y = f(p: &w);",
-  "  if y == 7_u64 {",
-  "    if w.len == 0_u64 {",
-  "      return std::process::exit_status(code: 7_u8);",
-  "    }",
-  "  }",
-  "  return std::process::exit_status(code: 1_u8);",
-  "}"]
+private def takingProgram := include_str "Forwarded/take.wf"
 
 private def takingStates : SuppliedCallStates.Prog :=
   let elem : Kernel.Ty := .int 64 false
@@ -698,6 +687,38 @@ private def growingParts : SuppliedCallStates.Prog :=
       [("std::process::exit_status", [CallForms.codeV 7])]
   for (fn, target) in [("push", "place_back"), ("grow", "push")] do
     if let .error why := linkedCuts growing fn target 1 (target == "push") true then throw (IO.userError s!"{fn}: {why}")
+
+private def forwarded (append : Bool) : SuppliedCallStates.Prog :=
+  let elem := Kernel.Ty.int 64 false
+  let win := Kernel.Ty.prelude "Slots" [elem] [.lit 4]
+  let r := if append then "window" else "r"
+  let parts : List (String × RowRegion) :=
+    [(r, { path := [], selection := .measure "len" }),
+     (r, { path := [], selection := .window "next" })]
+  { what := if append then "append beside assignment" else "borrow beside another write"
+    text := if append then include_str "Forwarded/append.wf" else include_str "Forwarded/element.wf"
+    picks := [("place_back", [win, elem], []), ("slots_new", [elem], [.lit 4]), ("place_back", [win, elem], [])]
+    tys := if append then
+      [("old", .owned elem), (r, .ref (.one win)), ("v", .owned win), ("x", .owned elem)]
+      else [(r, .ref (.one win)), ("w", .owned win), ("v", .owned elem), ("x", .ref (.one elem)), ("e", .ref (.one elem))]
+    parts := if append then [("push_and_bump", parts)] else [("work", ("x", { path := [] }) :: parts)]
+    typed := takingStates.typed
+    env := SuppliedCallStates.ends 0 (if append then 4 else 3) }
+
+#eval SuppliedCallStates.report "forwarded measures" [forwarded true, forwarded false]
+
+#eval show IO Unit from do
+  for append in [true, false] do
+    let p := forwarded append
+    let req := if append then "  requires window^.len < window^.cap;\n" else "  requires 0_u64 < r^.len;\n"
+    let q := { p with text := p.text.replace req "" }
+    let some l := q.linked | throw (IO.userError q.what)
+    let c := q.sym l
+    let calls := callRejections c q.derives
+    let subs := subscriptRejections c q.derives
+    IO.println s!"{q.what} without requirement: {q.refused}"
+    unless (if append then !calls.isEmpty else !subs.isEmpty) do
+      throw (IO.userError s!"{q.what}: missing refusal")
 
 /-! ## Instances that fail
 
