@@ -109,9 +109,7 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     st inputs into h.state h.traced store events (.ret rs) row rfl
   have at_ : ArgumentsAt R src m prior s f q before info [] st inputs a1 args :=
     ⟨into, h.state, h.traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1, h.started⟩
-  obtain ⟨own, r, targs, ws, op, valid, ran, each⟩ :=
-    given_in_place (fun _ _ _ _ eq => nomatch eq) (fun _ _ _ _ _ eq => nomatch eq)
-      (fun _ _ _ _ _ _ eq => nomatch eq) (fun _ _ _ _ eq => nomatch eq) given
+  obtain ⟨own, r, targs, ws, op, valid, ran, each⟩ := given.2.2.2.2.2
   obtain ⟨listed, owed⟩ := continuation_given pr.accepts pr.reads into five
   obtain ⟨refs, params, result, kept, held, post⟩ :=
     kept_with_refs (prior := m :: prior) pr covered ex ⟨[], rfl⟩ current
