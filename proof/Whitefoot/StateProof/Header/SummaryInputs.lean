@@ -898,10 +898,10 @@ theorem find_one {α : Type} {p : α → Bool} {l : List α} {t : α} (h : l.fil
 /-- At each arrival at a header the summaries describe what each summarized
 root holds: the reference itself, and of a live one the one target that leads
 to where it refers. -/
-theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
+theorem summaryHolds_atArrival {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
     {v0 v w : SValuation} (A : Arrived E I h nexts a0 a v0 v w) (K : InputSelects I a v)
-    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) : SummaryInputs σ E I h v a := by
-  refine ⟨h.indexValues I v, ?_⟩
+    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) :
+    SummaryHolds σ E h (h.atArrival E I a v (h.indexValues I v)) a := by
   rw [← A.values]
   unfold SummaryHolds summaryAgreement
   refine List.all_eq_true.2 fun x hx => ?_
@@ -1003,6 +1003,11 @@ theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State 
     split
     · next uncounted => exact absurd (counted.symm.trans (Bool.not_eq_true' _ |>.mp uncounted)) (by decide)
     · rfl
+
+theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
+    {v0 v w : SValuation} (A : Arrived E I h nexts a0 a v0 v w) (K : InputSelects I a v)
+    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) : SummaryInputs σ E I h v a := by
+  exact ⟨h.indexValues I v, summaryHolds_atArrival A K led named⟩
 
 end HeaderArrived
 end StateProof
