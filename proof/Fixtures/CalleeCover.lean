@@ -99,7 +99,7 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
     let operand := if calleeOperandCoversTest c m y s f then [] else
       [s!"member {y}, activation {f.act}: an operand touches what the statement accumulates or storage told of nothing"]
     found ++ {
-      wrong := operand ++ bad.map fun a => s!"member {y}, activation {f.act} at {reprStr (now.map fun b =>
+      wrong := operand ++ bad.map fun a => s!"member {y}, activation {f.act}, call parent {reprStr f.point.callAct?}, race {races m.trace} at {reprStr (now.map fun b =>
         (b.point.fn, b.point.pos, b.point.phase))}: {if a.writes then "write" else "read"} of {reprStr a.place}"
       uncovered := bad.length
       outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length
@@ -185,8 +185,15 @@ def changed : Source := changing "q^ +wrap 7_u64"
 /-- A call of `f` with the iteration's own element. -/
 def ownElement (f : String) : List String := ["    let r = &a[i];", s!"    {f}(s: r, v: i);"]
 
+/-- Each call of `pair` launches two calls. One writes its local binding
+and one writes through its reference parameter. Both read its value parameter. -/
+def nestedCalls : Source :=
+  mainWith (put ++ onElement "pair" ["  let t = 0_u64;", "  put(s: &t, v: v);", "  put(s: s, v: v);"])
+    ["  let x = 0_u64;", "  let y = 0_u64;", "  pair(s: &x, v: 1_u64);", "  pair(s: &y, v: 2_u64);"]
+
 /-- Programs whose members call without accumulating. -/
 def shown : List (String × Source) := [
+  ("two calls inside a called function", nestedCalls),
   ("a call that writes an element", elements put (ownElement "put")),
   ("a call through a second function",
     elements (put ++ onElement "pass" ["  put(s: s, v: v);"]) (ownElement "pass")),
