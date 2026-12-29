@@ -1651,6 +1651,8 @@ import Whitefoot.CalleeCover
 import Whitefoot.CalleeRows
 import Whitefoot.CalleeHistory
 import Whitefoot.CalleeRoles
+import Whitefoot.CalleeStack
+import Whitefoot.CalleeInstall
 import Whitefoot.CellStatements
 import Whitefoot.CalleeStatements
 import Whitefoot.SourceSiblings

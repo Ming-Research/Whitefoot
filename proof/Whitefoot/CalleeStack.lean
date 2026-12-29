@@ -1,0 +1,161 @@
+import Whitefoot.CalleeRoles
+import Whitefoot.ConcurrencyProof.JoinLaunch
+
+/-! # The frames from a running strand through its waiting starters
+
+Only a function's origin must be a prefix of those above it. Two adjacent
+member frames can be siblings. Each such frame reads in the same body as
+the next frame below it, on this stack or on its starter's stack. -/
+
+namespace Kernel.CalleeRows
+
+open DescribeProof.MemberStacks FrameStep StrandOrigins
+
+abbrev Frames := List (Frame SourcePt)
+
+variable {c : Started SiteCode} {f g h : Frame SourcePt} {fs gs : Frames}
+  {m n : Machine SourcePt} {st t : Strand SourcePt} {p : Option (Frame SourcePt)}
+  {s y : StrandId} {q : SourcePt}
+
+def BelowOrigin (o : StrandId) (fs : Frames) : Prop :=
+  ∀ f ∈ fs, f.point.memberOf = none → f.origin <+: o
+
+def Chain (c : Started SiteCode) : Frames → Prop
+  | [] => True
+  | f :: fs => c.code.Good f.point ∧ BelowOrigin f.origin fs ∧
+      (f.point.memberOf ≠ none → ∀ g rest, fs = g :: rest → f.readAct = g.readAct) ∧ Chain c fs
+
+theorem Chain.rest (ch : Chain c (f :: fs)) : Chain c fs := ch.2.2.2
+
+theorem Chain.below (ch : Chain c (f :: fs)) : BelowOrigin f.origin (f :: fs) := by
+  intro g hg
+  rcases List.mem_cons.mp hg with rfl | mem
+  · exact fun _ => List.prefix_refl _
+  · exact ch.2.1 g mem
+
+theorem Chain.resume (ch : Chain c (f :: fs)) (good : c.code.Good g.point)
+    (act : g.act = f.act) (origin : g.origin = f.origin)
+    (same : g.point.memberOf = f.point.memberOf) : Chain c (g :: fs) := by
+  refine ⟨good, origin.symm ▸ ch.2.1, ?_, ch.rest⟩
+  intro role next rest eq
+  exact (same_read act same).trans (ch.2.2.1 (same ▸ role) next rest eq)
+
+theorem fresh (good : c.code.Good h.point) (body : h.point.memberOf = none)
+    (below : BelowOrigin h.origin fs) (ch : Chain c fs) : Chain c (h :: fs) :=
+  ⟨good, below, fun role => (role body).elim, ch⟩
+
+theorem wrap (good : c.code.Good h.point) (role : Wraps f.readAct h.point)
+    (pre : f.origin <+: h.origin) (ch : Chain c (f :: fs)) : Chain c (h :: f :: fs) := by
+  obtain ⟨_, _, entry⟩ := role
+  refine ⟨good, fun g mem body => (ch.below g mem body).trans pre, ?_, ch⟩
+  intro _ g rest eq
+  cases eq
+  exact readAct_of_some entry
+
+/-- Members installed in order have a common reading even though their
+activation numbers and origins differ. -/
+theorem ordered (ch : Chain c (f :: fs)) (o : StrandId) (base : o = f.origin)
+    (es : Launch.Entries SourcePt) (entries : ∀ e ∈ es, c.code.Good e.1 ∧ Wraps f.readAct e.1)
+    (d : Nat) : Chain c (ReplayEffects.orderedFrames o d es ++ f :: fs) ∧
+    ∀ h rest, ReplayEffects.orderedFrames o d es ++ f :: fs = h :: rest → h.readAct = f.readAct := by
+  induction es generalizing d with
+  | nil =>
+    refine ⟨ch, ?_⟩
+    intro h rest eq
+    cases eq
+    rfl
+  | cons e es ih =>
+    obtain ⟨pt,args⟩ := e
+    obtain ⟨tail, first⟩ := ih (fun e mem => entries e (List.mem_cons_of_mem _ mem)) (d+1)
+    obtain ⟨good, _, _, role⟩ := entries (pt,args) List.mem_cons_self
+    let x : Frame SourcePt := { point := pt, origin := o ++ [d], act := (o ++ [d], 0) }
+    have read : x.readAct = f.readAct := readAct_of_some role
+    have below : BelowOrigin x.origin (ReplayEffects.orderedFrames o (d+1) es ++ f :: fs) := by
+      intro g mem body
+      rcases List.mem_append.mp mem with member | past
+      · have all : ∀ (l : Launch.Entries SourcePt) (i : Nat), (∀ e ∈ l, Wraps f.readAct e.1) →
+            ∀ v ∈ ReplayEffects.orderedFrames o i l, v.point.memberOf ≠ none := by
+          intro l
+          induction l with
+          | nil => simp [ReplayEffects.orderedFrames]
+          | cons e l rec_ =>
+            obtain ⟨u,vs⟩ := e
+            intro i roles v hv
+            rcases List.mem_cons.mp hv with rfl | hv
+            · obtain ⟨_, _, eq⟩ := roles (u,vs) List.mem_cons_self
+              exact fun bad => by cases eq.symm.trans bad
+            · exact rec_ (i+1) (fun e he => roles e (List.mem_cons_of_mem _ he)) v hv
+        exact (all es (d+1) (fun e he => (entries e (List.mem_cons_of_mem _ he)).2) g member body).elim
+      · exact (ch.below g past body).trans (by rw [← base]; exact List.prefix_append _ _)
+    refine ⟨⟨good, below, fun _ g rest eq => read.trans (first g rest eq).symm, tail⟩, ?_⟩
+    intro h rest eq
+    cases eq
+    exact read
+
+/-- A live member strand has a waiting starter. Its first frame can
+therefore use the starter's head as the next frame down. -/
+def Waiting (m : Machine SourcePt) (st : Strand SourcePt) (p : Option (Frame SourcePt)) : Prop :=
+  st.member = true → st.completed = false →
+    st.starter ≠ st.id ∧ ∃ parent h rest ids cells next,
+      m.strand? st.starter = some parent ∧ parent.completed = false ∧ parent.pending = [] ∧
+      parent.frames = h :: rest ∧ p = some h ∧ parent.mode = .joining ids cells next ∧ st.id ∈ ids
+
+def Stack (c : Started SiteCode) (p : Option (Frame SourcePt)) (xs : Frames) : Prop :=
+  ∀ tail : Frames, (tail = [] ∨ ∃ h rest, tail = h :: rest ∧ p = some h) →
+    Chain c tail → Chain c (xs ++ tail)
+
+def Onward (c : Started SiteCode) (xs : Frames) (q : SourcePt) : Prop :=
+  c.code.Good q ∧ ∀ h rest, xs = h :: rest → q.memberOf = h.point.memberOf
+
+def Fits (c : Started SiteCode) (p : Option (Frame SourcePt)) (st : Strand SourcePt) : Prop :=
+  Stack c p st.frames ∧ st.mode.Onward (Onward c st.frames)
+
+def Aligned (c : Started SiteCode) (m : Machine SourcePt) : Prop :=
+  ∀ s st, m.strand? s = some st → ∃ p, Waiting m st p ∧ Fits c p st
+
+theorem Stack.chain (ok : Stack c p fs) : Chain c fs := by
+  simpa using ok [] (.inl rfl) True.intro
+
+theorem Aligned.line (ok : Aligned c m) (fuel : Nat) (look : m.strand? s = some st)
+    (live : st.completed = false) : Chain c (m.frameLine fuel s) := by
+  induction fuel generalizing s st with
+  | zero => exact True.intro
+  | succ k ih =>
+    obtain ⟨p, waits, stack, _⟩ := ok s st look
+    simp only [Machine.frameLine, look]
+    split
+    · rename_i member
+      obtain ⟨_, parent, h, rest, _, _, _, found, active, _, frames, eq, _⟩ := waits member live
+      refine stack _ ?_ (ih found active)
+      cases k with
+      | zero => exact .inl rfl
+      | succ k =>
+        simp only [Machine.frameLine, found, frames, List.cons_append]
+        exact .inr ⟨h, _, rfl, eq⟩
+    · simpa using stack.chain
+
+/-- Filtering out a sibling cannot hide an intervening function. Its
+origin would have to extend the selected body's origin. -/
+theorem Chain.to_body (ch : Chain c (h :: fs)) {a : ActId}
+    (present : ∃ g ∈ h :: fs, g.act = a ∧ y <+: g.origin)
+    (body : ∀ g ∈ h :: fs, g.act = a → g.point.memberOf = none)
+    (through : (((h :: fs).filter fun g => y.isPrefixOf g.origin).takeWhile
+      (·.act != a)).all (·.point.memberRole) = true) : h.readAct = a := by
+  induction fs generalizing h with
+  | nil =>
+    obtain ⟨g, mem, eq, _⟩ := present
+    obtain rfl := List.mem_singleton.mp mem
+    exact (readAct_of_none (body _ List.mem_cons_self eq)).trans eq
+  | cons next rest ih =>
+    by_cases same : h.act = a
+    · exact (readAct_of_none (body _ List.mem_cons_self same)).trans same
+    obtain ⟨g, mem, eq, pre⟩ := present
+    have below : g ∈ next :: rest := (List.mem_cons.mp mem).resolve_left (fun e => same (e ▸ eq))
+    have selected := List.isPrefixOf_iff_prefix.mpr
+      (pre.trans (ch.2.1 g below (body g mem eq)))
+    simp only [List.filter_cons, selected, ↓reduceIte, List.takeWhile_cons,
+      bne_iff_ne.mpr same, List.all_cons, Bool.and_eq_true] at through
+    exact (ch.2.2.1 (role_iff.mp through.1) next rest rfl).trans
+      (ih ch.rest ⟨g, below, eq, pre⟩ (fun v hv => body v (List.mem_cons_of_mem _ hv)) through.2)
+
+end Kernel.CalleeRows
