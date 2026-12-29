@@ -350,12 +350,12 @@ private def Tried.problems (t : Tried) (without : Option SourcePt := none) : Lis
     let (run, code) := t.problems
     (run.take 2 ++ code).map (s!"{t.what}: " ++ ·)
 
-/-- Run the child while the forwarding activation is waiting at its whole join. -/
-private def savedFailureInterval : Option (List String) := do
-  let t : Tried := { n := 0, seen := 6, code := 9, ofCall := false, starts := true }
+/-- Follow the failing propagation with and without a whole join. -/
+private def savedFailureInterval (starts : Bool) : Option (List String) := do
+  let t : Tried := { n := 0, seen := 6, code := 9, ofCall := false, starts }
   let tree ← DeclaredPlaces.treeOf t.text
   let c : SourceCodeK := { source := readSource tree, params := triedParams }
-  let pos : SPos := [2, 0, 1]
+  let pos : SPos := [if starts then 2 else 1, 0, 1]
   let throughSave := stepUntil c [] (rootAt (sp "tried" pos 12)) 100 (Machine.start c)
   let before ← throughSave.dropLast.getLast?
   let saved ← throughSave.getLast?
@@ -369,12 +369,20 @@ private def savedFailureInterval : Option (List String) := do
     match s.mode with
     | .joining ids _ next => ids == [[0]] && next == sp "tried" pos 9
     | _ => false
-  let throughJoin := stepUntil c [] joining 100 saved
-  let waiting ← throughJoin.getLast?
-  let childSteps := stepUntil c [0] (fun _ => false) 100 waiting
-  let completed ← childSteps.getLast?
-  let rest := picked c {} 100 completed
-  let afterSave := thenBy (thenBy throughJoin (fun _ => childSteps)) (fun _ => rest)
+  let (afterSave, waitProblems) ← if starts then do
+    let throughJoin := stepUntil c [] joining 100 saved
+    let waiting ← throughJoin.getLast?
+    let childSteps := stepUntil c [0] (fun _ => false) 100 waiting
+    let completed ← childSteps.getLast?
+    let afterSave := thenBy (thenBy throughJoin (fun _ => childSteps)) (picked c {} 100)
+    pure (afterSave, problem (joining waiting && childSteps.length > 1 && (completed.strand? [0]).any (·.completed))
+      "the child did not run to completion while the parent waited")
+  else
+    let afterSave := picked c {} 100 saved
+    let at_ := fun phase m => rootAt (sp "tried" pos phase) m
+    pure (afterSave, problem ((afterSave.zip afterSave.tail).any (fun (m, n) => at_ 13 m && at_ 9 n))
+      "the atomic exit did not go straight from phase 13 to phase 9" ++
+      problem (afterSave.all (!at_ 14 ·)) "the run entered phase 14 without a start")
   let touches := fun (e : Event) => match e.kind with
     | .access a => a.place.overlaps q
     | _ => false
@@ -387,12 +395,13 @@ private def savedFailureInterval : Option (List String) := do
     | .access a => e.strand == [] && a.kind == .consume && a.place == atRelease
     | _ => false
   let intervening := interval.flatMap fun (m, n) => stepEvents m n
-  let final ← rest.getLast?
+  let final ← afterSave.getLast?
   pure <| problem (rootAt (sp "tried" pos 12) saved && saved.store.get? q == some failure &&
       (stepEvents before saved).any touches) "the forwarding step did not save the original failure" ++
-    problem (joining waiting && childSteps.length > 1 && (completed.strand? [0]).any (·.completed))
-      "the child did not run to completion while the parent waited" ++
-    problem (eventsInOrder intervening [rootEvent (.join [0]), release]) "the join and release are out of order" ++
+    waitProblems ++
+    problem (if starts then eventsInOrder intervening [rootEvent (.join [0]), release]
+      else intervening.any release && intervening.all (fun e => !rootEvent (.join [0]) e))
+      "the join or release events differ from the expected path" ++
     problem (intervening.all (!touches ·) && interval.all (fun (m, n) =>
       m.store.acts.contains fr.act && n.store.acts.contains fr.act)) "the interval touched the result or ended its activation" ++
     problem (sink.store.get? q == some failure && (stepEvents sink returned).any touches &&
@@ -400,7 +409,10 @@ private def savedFailureInterval : Option (List String) := do
       "the sink did not take the saved failure and deliver it to the caller"
 
 #eval expectNone "a saved failure is untouched while its child runs and its releases finish" <|
-  savedFailureInterval.getD ["the execution did not reach the return sink"]
+  (savedFailureInterval true).getD ["the execution did not reach the return sink"]
+
+#eval expectNone "a saved failure leaves atomic directly for phase 9 without a start" <|
+  (savedFailureInterval false).getD ["the execution did not reach the return sink"]
 
 -- Without its edge from any of its points, a propagated failure is found by
 -- the run's comparison and by the check of the code.
