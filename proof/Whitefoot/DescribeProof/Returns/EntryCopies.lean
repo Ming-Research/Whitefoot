@@ -42,7 +42,7 @@ theorem alive_or_absent (begun : Begun w first before args)
   have start := inv_reaches begun.reached.2.2.1 (inv_start R.code)
   have last := inv_reaches run.1 (inv_start R.code)
   by_cases stands : Standing z.root first.store
-  · have stays := (begun.under.moves begun.reached.2.2.1 path reach (fun _ => run.2.1) old stands).1
+  · have stays := (begun.under.moves begun.reached.2.2.1 path.above reach (fun _ => run.2.1) old stands).1
     refine .inl fun a x eq => ⟨stands a x eq, ?_⟩
     rw [Machine.afterRow_store, RowFormedStep.row_acts ran]
     exact stays a x eq

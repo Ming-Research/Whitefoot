@@ -306,7 +306,7 @@ theorem Begun.edits {w : Ongoing R} {before store : Store} {args : List (String 
       unfold Store.holds at present
       rw [FrameStep.get?_of_root?_none held] at present
       cases present
-  obtain ⟨_, edits, stay⟩ := h.under.moves h.reached.2.2.1 path reach (fun _ => run.2.1) older stands
+  obtain ⟨_, edits, stay⟩ := h.under.moves h.reached.2.2.1 path.above reach (fun _ => run.2.1) older stands
   obtain ⟨edits', stay'⟩ := atEnd.last reach (allAgree_of_agreeing returnAgrees R n reach) run res ours older
   exact ⟨((FrameStep.Edits.same .refl same).trans edits).trans edits',
     fun spared => stay' q rfl spared (stay q rfl spared (.inl present))⟩

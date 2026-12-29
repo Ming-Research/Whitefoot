@@ -197,6 +197,12 @@ theorem above_snoc {d : Nat} (path : DirectPath c env s d m n) {n' : Machine P} 
   | refl => exact .step _ _ _ src step deep direct (.refl _)
   | step m m' n t first above old _ ih => exact .step _ _ _ t first above old (ih step direct)
 
+theorem above_append {d : Nat} (path : ReachesAbove c env s d m n) {n' : Machine P} (step : stepAt c env n src = some n')
+    (deep : ∀ st, n'.strand? s = some st → d < st.frames.length) : ReachesAbove c env s d m n' := by
+  induction path with
+  | refl => exact .step _ _ _ src step deep (.refl _)
+  | step m m' n t first above _ ih => exact .step _ _ _ t first above (ih step)
+
 /-- The first step and the stack depths belong to this particular list
 of machines. A path between the same endpoints alone would not suffice
 to bound writes by the steps of this execution. -/

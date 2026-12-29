@@ -817,14 +817,14 @@ private theorem step_hosts (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
 
 /-- Update the activation at the call's depth, retaining its first number
 and both the selection and the waiting frames of the original call. -/
-def Ongoing.replace (w : Ongoing R) (n : Nat) (later : w.call.act.2 < n) : Ongoing R :=
-  { w with call := { w.call with act := (w.call.act.1, n), positive := .inl (Nat.zero_lt_of_lt later) }
-           first := ⟨w.first.val, Nat.le_trans w.first.property (Nat.le_of_lt later)⟩ }
+def Ongoing.atNumber (w : Ongoing R) (n : Nat) (later : w.call.act.2 ≤ n) : Ongoing R :=
+  { w with call := { w.call with act := (w.call.act.1, n), positive := w.call.positive.imp_left (Nat.lt_of_lt_of_le · later) }
+           first := ⟨w.first.val, Nat.le_trans w.first.property later⟩ }
 
 /-- The row replacing the tracked frame. Transfers higher up the stack
 or on another strand leave that frame in place. -/
-def Ongoing.Transfer (w : Ongoing R) (m : Machine P) (s : StrandId) (st : Strand P) : Prop :=
-  s = w.call.strand ∧ ∃ f store evs entry args rel, st.frames = f :: w.below ∧
+def Ongoing.Transfer (w : Ongoing R) (m : Machine P) (s : StrandId) (st : Strand P) (n : Nat) : Prop :=
+  n = (m.counts w.call.act.1).acts ∧ s = w.call.strand ∧ ∃ f store evs entry args rel, st.frames = f :: w.below ∧
     f.act = w.call.act ∧ RunningFrame R.code R.env m s st f ∧
     R.result m st f = .ok store evs (.tail entry args rel)
 
@@ -833,7 +833,7 @@ it at the same depth. In the latter case the frame located by chapter 7's
 write bound is the one the machine just installed. -/
 theorem Ongoing.At.follow (at' : w.At m) (h : R.StepFrom m s st m')
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) :
-    w.At m' ∨ ∃ (n : Nat) (later : w.call.act.2 < n), w.Transfer m s st ∧ (w.replace n later).At m' := by
+    w.At m' ∨ ∃ (n : Nat) (later : w.call.act.2 < n), w.Transfer m s st n ∧ (w.atNumber n (Nat.le_of_lt later)).At m' := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   have close : ∀ (u : Ongoing R), u.body = w.body → u.call.fn = w.call.fn →
       u.below.length = u.call.depth → u.Drops m' → u.Stack m' →
@@ -856,7 +856,7 @@ theorem Ongoing.At.follow (at' : w.At m) (h : R.StepFrom m s st m')
     exact CallScope.strandStep (u := n) reach at'.body ⟨_, w.call.positive, at'.live⟩ taken stays
   have drops := at'.drops_after reach (src := .strand s) step
   suffices stack' : w.Stack m' ∨ ∃ (n : Nat) (later : w.call.act.2 < n),
-      w.Transfer m s st ∧ (w.replace n later).Stack m' by
+      w.Transfer m s st n ∧ (w.atNumber n (Nat.le_of_lt later)).Stack m' by
     rcases stack' with same | ⟨n, later, transfer, stack⟩
     · exact .inl (close w rfl rfl at'.depth drops same live)
     · exact .inr ⟨n, later, transfer, close _ rfl rfl at'.depth drops stack live⟩
@@ -882,7 +882,7 @@ theorem Ongoing.At.follow (at' : w.At m) (h : R.StepFrom m s st m')
         have origin := (StackOrder.frameOrigin reach (List.mem_of_find?_eq_some found) f
           (by rw [was]; exact List.mem_cons_self)).trans (congrArg Prod.fst act)
         rw [origin] at fresh
-        refine ⟨_, at'.live.2.counted reach, ⟨rfl, f, store, evs, f'.point, args, rel, was, act,
+        refine ⟨_, at'.live.2.counted reach, ⟨rfl, rfl, f, store, evs, f'.point, args, rel, was, act,
           SharesKept.running_of h run.2.2.2.1 run.2.2.2.2.1 was, row⟩, X, [], f', there, now, fresh,
           (fun _ hk => by cases hk), fun o => (kept o).trans (holding o), hosts⟩
       | cons k above =>
@@ -1438,11 +1438,11 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
 /-! ## From the call to its return -/
 
 /-- An execution that has not ended had not ended before. -/
-theorem goes_before {c : C} {env : Env} {d : Nat} (path : DirectPath c env s d m n) (live : n.ended = none) :
+theorem goes_before {c : C} {env : Env} {d : Nat} (path : ReachesAbove c env s d m n) (live : n.ended = none) :
     m.ended = none := by
   cases path with
   | refl => exact live
-  | step _ _ _ src step _ _ _ =>
+  | step _ _ _ src step _ _ =>
     cases ended : m.ended with
     | none => rfl
     | some v =>
@@ -1482,7 +1482,7 @@ theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
     (goes : w.below = [] → m'.ended = none) :
     w.At m' ∧ ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m m' e := by
   refine ⟨(at'.follow h stays).resolve_right ?_, at'.events h stays goes⟩
-  rintro ⟨_, _, ⟨_, _, _, _, _, _, _, _, _, run, row⟩, _⟩
+  rintro ⟨_, _, ⟨_, _, _, _, _, _, _, _, _, _, run, row⟩, _⟩
   exact direct.rows run row
 
 /-- The host's production of an outcome keeps the call under way, and spares
@@ -1543,6 +1543,51 @@ theorem Ongoing.At.production (at' : w.At m) (reach : R.Reached m)
         fun rs kind r hr kept => ends rs kind r hr (kept_readable at' reach live there kept),
         fun o kind kept => completes o kind (kept_readable at' reach live there kept)⟩
 
+/-- The frame at the original call depth after one step, including a
+replacement, host production or termination. -/
+theorem Ongoing.At.forward (at' : w.At m) (here : R.Reached m) (next : R.Reached m')
+    {src : StepSource} (step : stepAt R.code R.env m src = some m')
+    (deep : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) :
+    ∃ k le, (w.atNumber k le).At m' := by
+  cases src with
+  | strand s =>
+    have byStep : stepBy R.code R.env m s = some m' := step
+    obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
+    obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
+    have run := allAgree_of_agreeing returnAgrees R m here
+    have h : R.StepFrom m s st m' := ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 step⟩
+    rcases at'.follow h deep with kept | ⟨k, lt, _, moved⟩
+    · exact ⟨_, Nat.le_refl _, kept⟩
+    · exact ⟨k, Nat.le_of_lt lt, moved⟩
+  | host s => exact ⟨_, Nat.le_refl _, (at'.production here step).1⟩
+  | terminate =>
+    obtain ⟨_, _, _, strands, _, _, store, _⟩ := stepAt_terminate step
+    refine ⟨_, Nat.le_refl _, (show w.At m' from ⟨at'.body, ?_, at'.depth, at'.drops_after here step, ?_⟩)⟩
+    · unfold CallScope.Fixed
+      rw [strands, store]
+      exact at'.live
+    · obtain ⟨y, above, g, there, rest⟩ := at'.stack
+      refine ⟨y, above, g, ?_, rest⟩
+      show strandAt m'.strands w.call.strand = some y
+      rw [strands]
+      exact there
+
+/-- The same call over any finite interval above its caller. -/
+theorem Ongoing.At.along (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n) :
+    ∃ k le, (w.atNumber k le).At n := by
+  suffices ∀ k le, (w.atNumber k le).At m → ∃ j hj, (w.atNumber j hj).At n from
+    this _ (Nat.le_refl _) at'
+  clear at'
+  induction path with
+  | refl => exact fun k le now => ⟨k, le, now⟩
+  | step m m' n src step deep rest ih =>
+    intro k le now
+    have here := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest))
+    have next := reach.earlier (start.tail step) (CallScope.reaches_of_above rest)
+    obtain ⟨j, hj, after⟩ := now.forward here next step deep
+    exact ih (start.tail step) reach j (Nat.le_trans le hj) after
+
 /-- At each machine from one of the call to one of the call, the call is under
 way, and each event between them spares what was there before the call. -/
 theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
@@ -1563,7 +1608,7 @@ theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.s
         have run := allAgree_of_agreeing returnAgrees R m here
         obtain ⟨now, new, grows, all⟩ :=
           at'.step ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 byStep⟩ direct deep
-            fun empty => goes_before rest (goes empty)
+            fun empty => goes_before rest.above (goes empty)
         exact ⟨now, new, grows, fun e he => (all e he).spares⟩
       | host s =>
         obtain ⟨now, new, grows, all⟩ := at'.production here step

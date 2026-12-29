@@ -279,7 +279,7 @@ theorem CallTurns.progress (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j <
     obtain ⟨path, reach, live⟩ := F.more (i := i) gt lt
     have start := F.run.started (Nat.le_of_lt (Nat.lt_trans (show i < e from lt) F.last))
     exact ⟨(at_.steps start path reach (fun _ => live)).1, fun q old was =>
-      (at_.moves start path reach (fun _ => live) old (stays q old was)).1⟩
+      (at_.moves start path.above reach (fun _ => live) old (stays q old was)).1⟩
 
 theorem CallTurns.under (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (le : i ≤ e) : w.At (ms i) :=
   (F.progress i gt le).1
