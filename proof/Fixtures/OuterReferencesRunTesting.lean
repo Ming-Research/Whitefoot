@@ -393,14 +393,7 @@ def checkHeaders (c : SiteCode) (w : RefFlow) (env : Env) (reverse : Bool) :
     let some (s, after) := sources.findSome? fun s => (stepAt c env m s).map (s, ·)
       | return ["stopped before the two header reads"]
     let next := L.stepIn c (fun _ => some w) m s after
-    -- Control: copy the entire returning member's header table.
-    let changed := match rowFrame? m s with
-      | some g =>
-        if g.point.phase == memberReturnPhase then
-          { next with headers := fun a => if a = ([], 0) then L.headers g.act else next.headers a }
-        else next
-      | none => next
-    let go := checkHeaders c w env reverse n changed after
+    let go := checkHeaders c w env reverse n next after
     let some f := rowFrame? m s | return go
     if after.launches.length == m.launches.length || f.point.pos != [5] then return go
     let some site := c.siteAt f.point | return ["missing header consumer"]
