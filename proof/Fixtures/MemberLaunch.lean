@@ -92,9 +92,13 @@ theorem storedTwice :
     | _ => cases no
   let frame : Frame Pt := { point := (0, 2), act := ([], 0), origin := [] }
   let parent : Strand Pt := { id := [], frames := [frame], steps := 2 }
+  have lookup : incoming.strand? [] = some parent := by
+    rw [strandOf_eq (m := incoming) (y := []) (by decide +kernel)]
+    exact congrArg some (eq_of_sameStrand (by decide +kernel))
   have running : Launch.Running withHandles takeAll incoming parent frame [] incoming.store []
       (.overlap entries [] (0, 3)) :=
-    ⟨rfl, rfl, rfl, by decide +kernel, rfl, rfl, rfl, rfl⟩
+    ⟨Option.isNone_iff_eq_none.mp (by decide +kernel), lookup, rfl, by decide +kernel,
+      rfl, rfl, rfl, rfl⟩
   have h := MemberEntry.batchOfRow (b := outgoing) reach running rfl
     (go_ok (s := []) (m := incoming) (by decide +kernel)) prior (fun _ h => nomatch h) (by
       intro e he x hx
