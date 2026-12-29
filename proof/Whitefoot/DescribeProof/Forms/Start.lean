@@ -69,7 +69,7 @@ theorem listed_kept {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
     intro q hq mem
     have ok := formed.2 q hq
     simp only [SymCode.formedAt, SymCode.temporariesKept, Bool.and_eq_true] at ok
-    have one := List.all_eq_true.mp ok.1.2.1 _ mem
+    have one := List.all_eq_true.mp ok.1.2.1.1 _ mem
     simpa only [state, Option.all_some] using one
   have ordered : ∀ x ∈ c.table, x.1 ∈ c.order := fun x hx => by
     rw [order]

@@ -55,6 +55,11 @@ def PartsCell.hasFields : PartsCell → Bool
   | .contentOwned | .fieldsOwned | .payloadFieldsOwned => true
   | _ => false
 
+/-- Whether a Parts cell gives a type slots: its elements' or its entries'. -/
+def PartsCell.hasSlots : PartsCell → Bool
+  | .elementsOwned | .elementsReached | .entriesOwned | .entriesReached => true
+  | _ => false
+
 theorem fields_no_measure {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts.hasFields = true) :
     measuresOf inv t = [] := by
   have all := rowOf_all (P := fun r => !r.parts.hasFields || (r.measures.filter (· != .noMeasure)).isEmpty)
@@ -222,6 +227,38 @@ theorem payload_spec {t : Ty} {vn f : String} {i : Nat} {m : MT} (h : I.payloadF
 
 /-! ## The laws -/
 
+/-- A map's row holds entries, and neither fields nor payload fields. -/
+theorem entry_alone (ty el : MT) (h : I.chapterSetting.entry ty = some el) :
+    I.chapterSetting.element ty = none ∧ (∀ f, I.chapterSetting.field ty f = none) ∧
+      ∀ vn f, I.chapterSetting.payloadField ty vn f = none := by
+  have h : I.entry ty = some el := h
+  cases ty with
+  | owned t =>
+    have h : (if I.cells.keyed t then (I.cells.elem t).bind partMode else none) = some el := h
+    cases keyed : I.cells.keyed t with
+    | false => simp [keyed] at h
+    | true =>
+      have parts : (rowOf I.inv t).parts = .entriesOwned :=
+        eq_of_beq (show ((rowOf I.inv t).parts == .entriesOwned) = true from keyed)
+      refine ⟨?_, fun f => ?_, fun vn f => ?_⟩
+      · show (if I.cells.keyed t then none else (I.cells.elem t).bind partMode) = none
+        rw [keyed]
+        rfl
+      · cases found : I.chapterSetting.field (.owned t) f with
+        | none => rfl
+        | some x =>
+          have fields := (field_spec (i := x.1) (m := x.2) found).1
+          rw [parts] at fields
+          cases fields
+      · cases found : I.chapterSetting.payloadField (.owned t) vn f with
+        | none => rfl
+        | some x =>
+          obtain ⟨vs, _, _, tagged, _⟩ := payload_spec (i := x.1) (m := x.2) found
+          have payloads := (tagged_spec tagged).1
+          rw [parts] at payloads
+          cases payloads
+  | _ => cases h
+
 theorem same_ty (a b : MT) (h : I.chapterSetting.sameTy a b = true) : a = b := (MT.same_iff a b).1 h
 
 theorem same_ty_refl (a : MT) : I.chapterSetting.sameTy a a = true := (MT.same_iff a a).2 rfl
@@ -231,15 +268,6 @@ theorem referent_no_value (ty u : MT) (w : Owned) (h : I.chapterSetting.referent
   cases ty with
   | owned _ => cases h
   | _ => rfl
-
-theorem referent_single (ty u : MT) (h : I.chapterSetting.referent ty = some u) : I.chapterSetting.referent u = none := by
-  cases ty with
-  | owned _ => cases h
-  | unread _ => cases h
-  | ref k =>
-    cases k <;> first
-      | (cases h; rfl)
-      | cases h
 
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
@@ -286,6 +314,24 @@ theorem int_no_field (b : Nat) (s : Bool) (f : String) :
     I.chapterSetting.field (I.chapterSetting.int b s) f = none := by
   show (if (rowOf I.inv (.int b s)).parts == .payloadFieldsOwned then none else none) = none
   split <;> rfl
+
+theorem entries_no_field (ty el : MT) (f : String) (h : I.chapterSetting.entryElement ty = some el) :
+    I.chapterSetting.field ty f = none := by
+  cases ty with
+  | owned t =>
+    have h : ((if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).map MT.owned) = some el := h
+    show I.field (.owned t) f = none
+    cases eq : I.field (.owned t) f with
+    | none => rfl
+    | some r =>
+      obtain ⟨i, m⟩ := r
+      have fields := (field_spec eq).1
+      by_cases row : ((rowOf I.inv t).parts == .entriesReached) = true
+      · rw [eq_of_beq row] at fields
+        cases fields
+      · rw [ite_eq_right row] at h
+        cases h
+  | _ => rfl
 
 theorem int_no_payload (b : Nat) (s : Bool) (v f : String) :
     I.chapterSetting.payloadField (I.chapterSetting.int b s) v f = none := rfl

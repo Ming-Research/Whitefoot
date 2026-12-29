@@ -93,6 +93,16 @@ private def withoutTarget {σ : StateSetting} (st : State σ) : State σ :=
 -- body, which has left scope at the next input.
 #guard kept "let t = 1_u64;" (fun st => st) (enter := withoutTarget) == some [false]
 #guard kept "let t = 1_u64;" withoutTarget (enter := withoutTarget) == some [true]
+
+/-- The state where `a`'s version writes a value to a whole older version. -/
+private def wholeWrite {σ : StateSetting} (st : State σ) : State σ :=
+  let ver := (st.names.lookup "a").bind st.rootVer
+  { st with nodes := st.nodes.map fun n =>
+      if some n.name == ver then { n with kind := .ver (.write n.name [] (.value n.name)) } else n }
+
+-- A root is at no such version where the loop is entered, whatever it is at the
+-- next input.
+#guard kept "let t = 1_u64;" wholeWrite (enter := wholeWrite) == some [false]
 -- A reference the body binds again has a summary at the header, whatever its
 -- version is at the next input.
 #guard kept "set x = &a;" (fun st => st) == some [true]

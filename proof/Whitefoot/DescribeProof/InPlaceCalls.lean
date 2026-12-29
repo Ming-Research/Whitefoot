@@ -498,6 +498,28 @@ theorem edge_stands {f : SourceFn} {e : SymEdge (R.setting src)}
     simp only [stands] at h
     exact absurd h List.not_mem_nil
 
+/-- Argument evaluation places no root. At the join of a started call,
+the arguments were evaluated at launch, so the edge has no such acts. -/
+theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
+    Rootless before := by
+  obtain ⟨_, _, e, he, _, rfl, c, called, _⟩ := continuation_edge reads into
+  have here := (edge_from he).1
+  obtain ⟨_, stands⟩ := edge_stands here
+  have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
+  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, x, sited, _, same, acts⟩ |
+      ⟨_, _, _, stage⟩
+  · rw [empty]
+    exact rootless_nil
+  · rw [called] at same
+    obtain ⟨c', hc, _⟩ := Option.map_eq_some_iff.1 same
+    rw [← acts call]
+    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, _, _, given⟩
+    · cases five
+    · exact given.rootless
+  · obtain ⟨_, _, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+    exact given.rootless
+
 /-- The acts of a continuation evaluate the arguments of a call its point's edge
 makes, but at the join of a started call. -/
 theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
@@ -516,7 +538,7 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with joins | ⟨_, dc, _, one⟩
+    rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, _, one⟩
     · cases joins
     · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
       rw [acts, given]
