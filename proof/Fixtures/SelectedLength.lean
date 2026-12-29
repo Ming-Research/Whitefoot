@@ -1,3 +1,4 @@
+import Whitefoot.HeaderPaths
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
 import Fixtures.NumberChecks
@@ -103,6 +104,20 @@ private def stateValue := Owned.agg false 0 (Parts.ofList [some (.emptyMap 0), s
 
 private def savedAt (path : SPath) : HeaderLoc :=
   { root := "s", steps := path.shape ++ [.run .entries, .place (.field "len")] }
+
+/-! ## The two descriptions of a saved projection at a loop header -/
+
+private abbrev Paired := HeaderPaths.Steps setting cells MT.ownedTy?
+
+example : Paired (.owned ChapterSettingCases.arrayT)
+    [.run .range, .place (.index "*")]
+    [.range ChapterSettingCases.arrayT 0 1, .index (.run false Ty.u8) 2] := by
+  refine .run rfl rfl rfl (.index ?_ rfl rfl rfl .nil)
+  rfl
+
+example : Paired (.owned table) (savedAt []).steps [.keys 0, .measure Layout.len] := by
+  refine .run rfl rfl trivial ?_
+  constructor
 
 /-- Only the first map of the state is selected. -/
 private def nested (ks : Prelude.KeySet) : Bool :=
