@@ -69,6 +69,43 @@ theorem EdgedOn.of_whole (h : StrandCount.Edged Q (ms n))
     h.2.1.2 _ st f fn k ⟨p, ⟨s, run⟩, node⟩, fun s st f fn k run node =>
     h.2.2.2 _ p st f fn k ⟨p, ⟨s, run⟩, node⟩⟩
 
+/-- A scope exit queues its releases in order. A self-tail transfer then
+drops the activation, after releasing every owner it still contains. -/
+theorem ArrivedOn.releaseQueue (h : Q.ArrivedOn ms ss (n + 1))
+    {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
+    {store : Store} {evs : List RowEvent} {ctl : Control P} {rel : List (Place × (Owned → List ObjId))}
+    (run : RunningFrame Q.code Q.env (ms n) s st f) (point : Q.nodeOf f.point = some (fn, j))
+    (result : Q.result (ms n) st f = .ok store evs ctl) (exit : ctl.exitReleases = some rel)
+    (exits : ExitsWalkTheirTypeAt Q (ms n)) (own : f.act.1 = s)
+    (roots : ∀ pw ∈ rel, ∃ x, pw.1.root = .binding f.act x) :
+    let pending := rel.map fun (q, w) => Pending.release q w
+    StrandCount.Ready (Q.EdgedOn ms (n + 1)) s store pending ∧
+    ∀ entry args, ctl = .tail entry args rel →
+      StrandCount.Ready (Q.EdgedOn ms (n + 1)) s store (pending ++ [.drop f.act]) := by
+  have row := RunningAt.of_row h.checks (h.rows n (Nat.lt_succ_self n)) run point
+  obtain ⟨_, a, node, atNode⟩ := row.node
+  obtain ⟨b, body, state, index, _⟩ := nodeAt?_some atNode
+  have walk := exits s st f fn j b node a store evs ctl rel run point body index
+    (stateAt_of body state) result exit
+  have bindings : ∀ pw ∈ rel, ∃ act x, pw.1.root = .binding act x ∧ act.1 = s := by
+    intro pw mem
+    obtain ⟨x, eq⟩ := roots pw mem
+    exact ⟨_, x, eq, own⟩
+  have checked : Q.EdgedOn ms (n + 1) → (∀ pw ∈ rel, store.holds pw.1 = true) ∧
+      rel.Pairwise fun x y => x.1.covers y.1 = false := by
+    intro edge
+    have here := edge.rows n (Nat.lt_succ_self n)
+    exact ⟨row.occupied here.frames (here.moves s st f fn j run point) result exit,
+      row.ordered edge.formed result exit⟩
+  refine ⟨CountRows.ready_exit bindings checked (fun k q w hk => (walk k q w hk).2), ?_⟩
+  intro entry args tail
+  refine CountRows.ready_tail own bindings checked (fun k q w hk => (walk k q w hk).2) ?_
+  intro edge x v root owns
+  have named := (edge.rows n (Nat.lt_succ_self n)).owners s st f fn j run point store evs ctl result
+  cases v with
+  | owned v => exact named.2.2 entry args rel tail x v root owns
+  | _ => cases owns
+
 /-- The last edge is the return itself. A row on a different incoming
 history cannot discharge this condition. -/
 def ReturnedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop :=
@@ -160,6 +197,145 @@ theorem ArrivalOn.nextLive (h : Q.ArrivalOn ms ss n)
     (taken : stepAt Q.code Q.env (ms n) (ss n) = some (ms (n + 1))) :
     OtherStep.Inv (ms (n + 1)) ∧ (ms (n + 1)).statementsLive :=
   ⟨(OtherStep.Inv.step h.inv taken).next, HeldLive.All.step h.live h.inv (BalanceOn.counted h.balance) taken⟩
+
+/-- The structural induction uses the row at each actual turn. -/
+theorem ArrivedOn.shape (h : Q.ArrivedOn ms ss n) :
+    (Strands.StrandsShape Q.tc Q.prog Q.nodeOf (ms n) ∧ Strands.FramesOwn (ms n).strands) ∧
+      ReleaseTrace (ms n) := by
+  induction n with
+  | zero =>
+    rw [h.path.start]
+    exact ⟨⟨Strands.start_shape h.onRun, Strands.start_framesOwn⟩, ReleaseTrace.initial Q.code⟩
+  | succ n ih =>
+    have before := h.cut (Nat.le_succ n)
+    obtain ⟨shape, trace⟩ := ih before
+    have here : Reaches Q.code Q.env (Machine.start Q.code) (ms n) → ∃ i < n + 1, ms n = ms i :=
+      fun _ => ⟨n, Nat.lt_succ_self _, rfl⟩
+    have taken := h.path.taken n (Nat.lt_succ_self _)
+    exact ⟨step_inv1 h.onRun before.path.reaches here shape taken,
+      ReleaseTrace.advance (R := Q) reachableWellFormed h.onRun before.path.reaches here shape.1 trace taken⟩
+
+/-- The queue of a strand awaiting a delivery came from its own close.
+The host may change the mode, but leaves the queue and frames intact. -/
+theorem ArrivedOn.delivery (h : Q.ArrivedOn ms ss n) :
+    ∀ y ∈ (ms n).strands, ∀ o d, .endOfLife o (some d) ∈ y.pending →
+      y.pending = [.endOfLife o (some d)] ∧ ExitFacts.lifeReceiver Q y.frames (some d) [] := by
+  induction n with
+  | zero =>
+    intro y mem o d due
+    rw [h.path.start] at mem
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
+    subst mem
+    cases due
+  | succ n ih =>
+    have before := h.cut (Nat.le_succ n)
+    have old := ih before
+    have step := h.path.taken n (Nat.lt_succ_self _)
+    intro y mem o d due
+    cases src : ss n with
+    | terminate =>
+      rw [src] at step
+      rw [(HeldLive.terminateStrands step)] at mem
+      exact old y mem o d due
+    | host s =>
+      rw [src] at step
+      obtain ⟨st, _, _, _, _, _, _, was, _, _, _, strands⟩ := HostCalls.produced_strands step
+      rw [strands] at mem
+      rcases Strands.mem_setL mem with ⟨rfl, _⟩ | ⟨was', _⟩
+      · exact old st was o d due
+      · exact old y was' o d due
+    | strand s =>
+      rw [src] at step
+      have byStep : stepBy Q.code Q.env (ms n) s = some (ms (n + 1)) := step
+      obtain ⟨_, _, next⟩ := stepBy_next byStep
+      obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
+      have here : ∃ i < n + 1, ms n = ms i := ⟨n, Nat.lt_succ_self _, rfl⟩
+      have left := Receivers.delivery_step (R := Q) h.onRun here before.path.reaches before.shape.1.1
+        found byStep (fun fs dest => ExitFacts.lifeReceiver Q fs (some dest) [])
+        (fun {f callers store evs handle dest k} run _ result =>
+          .inr ⟨_, callers, dest, rfl, rfl, rfl, ExitHistory.close_receiver_at (R := Q) h.onRun here run result⟩)
+        (fun o d owes => (old st (List.mem_of_find?_eq_some found) o d owes).1) y mem
+      rcases left with ⟨was, _⟩ | plain | ⟨o', d', eq, receiver⟩
+      · exact old y was o d due
+      · exact (plain o d due).elim
+      · rw [eq] at due
+        cases List.mem_singleton.mp due
+        exact ⟨eq, receiver⟩
+
+/-- The description's delivery case only needs ownership of both values.
+The live result binding is typed by frame agreement, the delivered object
+by the close clause at this same source. -/
+theorem ArrivedOn.deliveryValues (h : Q.ArrivedOn ms ss n)
+    (agree : Q.AllAgree (ms n)) (facts : Q.SourceFacts (ms n)) (live : (ms n).ended = none)
+    {st : Strand P} (mem : st ∈ (ms n).strands) (mode : st.mode = .run)
+    {o : ObjId} {d : Place} {tail : List Pending} (due : st.pending = .endOfLife o (some d) :: tail)
+    {ob : Obj} (look : (ms n).obj? o = some ob) {state : Held}
+    (get : (ms n).store.get? ⟨ob.kind.root o, []⟩ = some state) :
+    ∃ v w, (ms n).store.root? d.root = some (.owned v) ∧ state = .owned w := by
+  obtain ⟨_, receiver⟩ := h.delivery st mem o d (by rw [due]; exact List.mem_cons_self)
+  rcases receiver with no | ⟨f, callers, dest, eq, frames, _, x, tx, t, fn, j, b, place, point, body, decl, result, _, inside⟩
+  · cases no
+  have same := Option.some.inj eq
+  subst dest
+  subst d
+  have fits := facts.contents.closeFit live st mem
+  have variants : Q.tc.variants tx = [[], [t]] := by
+    simp only [closeResult, Bool.and_eq_true, beq_iff_eq] at result
+    exact result.1.1.1.1.1
+  have whole : holdsFitExcept Q.tc (ms n).store t ⟨ob.kind.root o, []⟩ [] = true := by
+    unfold deliveredStateFit at fits
+    simpa [due, frames, Place.binding, point, body, decl, variants, look] using fits
+  obtain ⟨w, rfl⟩ : ∃ w, state = .owned w := by
+    cases state with
+    | owned w => exact ⟨w, rfl⟩
+    | ref | range => simp [holdsFitExcept, exemptUnder, get] at whole
+  have stack := agree.2 live st.id st (strand?_of_nodup h.shape.1.1.1 mem)
+  rw [Strand.awaited_run mode, frames] at stack
+  obtain ⟨⟨fn', j', b', a, named, read, atNode, frame⟩, _⟩ := stack
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (named.symm.trans point))
+  obtain rfl := Option.some.inj (read.symm.trans body)
+  unfold frameAgrees fitsIn liveFit at frame
+  simp only [Bool.and_eq_true, List.all_eq_true] at frame
+  have fit := frame.1.1.1.1 x (inside a atNode)
+  simp only [decl] at fit
+  cases stored : (ms n).store.root? (.binding f.act x) with
+  | none => simp [holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, stored] at fit
+  | some v =>
+    cases v with
+    | owned v => exact ⟨v, w, stored, rfl⟩
+    | ref | range => simp [holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, stored] at fit
+
+theorem AgreedOn.caller (h : Q.AgreedOn ms ss n) (checks : Q.Static) : Q.CallerFit (ms n) := by
+  cases h with
+  | start eq _ _ =>
+    rw [eq]
+    exact ReturnPlaces.caller_initial checks.arguments
+  | step _ _ _ _ _ _ _ _ _ fits => exact fits.2
+
+/-- External termination changes the trace and status while keeping all
+frames, the store and the live handle counts. -/
+theorem ArrivalOn.terminate (h : Q.ArrivalOn ms ss n) (checks : Q.Static)
+    (row : Q.RealizesAt (ms n)) (facts : Q.SourceFacts (ms n))
+    (edge : Q.Carries (ms n) (ss n) (ms (n + 1))) (entry : Q.EntryNodes (ms (n + 1)))
+    (taken : stepAt Q.code Q.env (ms n) (ss n) = some (ms (n + 1))) (src : ss n = .terminate) :
+    Q.ArrivalOn ms ss (n + 1) := by
+  obtain ⟨inv, live⟩ := h.nextLive taken
+  have step := taken
+  rw [src] at step
+  obtain ⟨status, ended, record, strands, _, _, store, trace⟩ := stepAt_terminate step
+  have kept := h.agreed.run.agree.1
+  have closed : (ms (n + 1)).ended ≠ none := by rw [ended]; simp
+  refine ⟨inv, live, .step h.agreed row facts taken edge entry live
+    ⟨record.trans kept, fun going => (closed going).elim⟩ (fun going => (closed going).elim) ⟨?_, ?_⟩,
+    .inr ⟨by rw [ended]; rfl, (BalanceOn.counted h.balance).terminate step,
+      .inl ⟨_, by rw [trace kept, Array.toList_push]; exact List.mem_append_right _ List.mem_cons_self, status, rfl⟩⟩⟩
+  · have fit := h.agreed.run.fits
+    unfold OpenFit StateNamed at fit ⊢
+    rw [strands, store]
+    exact fit
+  · unfold CallerFit
+    rw [strands, store]
+    exact h.agreed.caller checks
 
 structure LandedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop where
   arrived : Q.ArrivedOn ms ss n

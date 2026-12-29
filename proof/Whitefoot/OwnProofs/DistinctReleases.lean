@@ -910,10 +910,14 @@ end ExitPlaces
 open ExitPlaces in
 /-- No pending release of an exit is of the place of an earlier one or of a
 place under it. -/
-theorem releasesOrdered : OnReleaseEdge fun _ rel => rel.Pairwise fun x y => x.1.covers y.1 = false := by
-  intro C P Ty _ _ R m st f fn j hr he store evs ctl rel hrow hc
-  have real := realizes_of_runs hr
-  obtain ⟨c, a, nd, hat⟩ := nodeAt_running hr
+theorem Realized.RunningAt.ordered {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hr : R.RunningAt m st f fn j) (he : releaseInputsFormed R.prog = true)
+    {store : Store} {evs : List RowEvent} {ctl : Control P} {rel : List (Place × (Owned → List ObjId))}
+    (hrow : R.result m st f = .ok store evs ctl) (hc : ctl.exitReleases = some rel) :
+    rel.Pairwise fun x y => x.1.covers y.1 = false := by
+  have real := hr.1
+  obtain ⟨c, a, nd, hat⟩ := hr.node
   have formed := nodeFormed_of_programFormed real.2.1 hat
   obtain ⟨b, hb, hs, hn, rfl⟩ := nodeAt?_some hat
   have state := Realized.stateAt_of hb hs
@@ -922,7 +926,7 @@ theorem releasesOrdered : OnReleaseEdge fun _ rel => rel.Pairwise fun x y => x.1
   have good : ExitPlaces.Good a := by
     rw [(pass.atNode lt).before] at hs
     exact Option.some.inj (Option.some.inj hs) ▸ (pass.goodAt lt).1
-  have inputs := List.all_eq_true.mp (List.all_eq_true.mp he.1 b (List.mem_of_getElem? hb))
+  have inputs := List.all_eq_true.mp (List.all_eq_true.mp he b (List.mem_of_getElem? hb))
     nd (List.mem_of_getElem? hn)
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := real
   have declared := sourceNames names (List.mem_of_getElem? hb)
@@ -930,11 +934,15 @@ theorem releasesOrdered : OnReleaseEdge fun _ rel => rel.Pairwise fun x y => x.1
   have refs := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).1).2
   let d : ReleaseSite Ty := ⟨R.tc, R.val m f, store, f.act⟩
   have sep := ExitPlaces.node d (ctxAt R.tc (R.pr fn) b j) declared 0 a nd.evs good
-    (List.all_eq_true.mp refs) inputs (running_event_not_rejected hr hb hn state)
+    (List.all_eq_true.mp refs) inputs (hr.accepted hb hn state)
   apply concrete sep
   intro i q w hi
-  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running hr hrow hc hb hn state i q w hi
+  obtain ⟨l, t, hl, hq, _⟩ := hr.release hrow hc hb hn state i q w hi
   exact ⟨(l, t), hl, hq⟩
+
+theorem releasesOrdered : OnReleaseEdge fun _ rel => rel.Pairwise fun x y => x.1.covers y.1 = false := by
+  intro C P Ty _ _ R m st f fn j hr he store evs ctl rel hrow hc
+  exact (Realized.RunningAt.of_runs hr).ordered he.1 hrow hc
 
 open ExitPlaces in
 /-- STOR-3. No two pending releases of the same exit select the same place. -/

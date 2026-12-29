@@ -269,3 +269,25 @@ end Kernel.ArrivalValues
 
 #print axioms Kernel.Realized.CountOn.whole
 #print axioms Kernel.Realized.AgreedOn.run
+#print axioms Kernel.Realized.ArrivedOn.releaseQueue
+#print axioms Kernel.Realized.ArrivalOn.terminate
+#print axioms Kernel.Realized.ArrivedOn.shape
+
+namespace Kernel.ArrivalValues
+
+/-- The two owned values read by the description of a delivery. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n i : Nat}
+    (land : Q.LandedOn ms ss n) (lt : i < n) (live : (ms i).ended = none)
+    {st : Strand P} (mem : st ∈ (ms i).strands) (mode : st.mode = .run)
+    {o : ObjId} {d : Place} {tail : List Pending} (due : st.pending = .endOfLife o (some d) :: tail)
+    {ob : Obj} (look : (ms i).obj? o = some ob) {state : Held}
+    (get : (ms i).store.get? ⟨ob.kind.root o, []⟩ = some state) :
+    ∃ v w, (ms i).store.root? d.root = some (.owned v) ∧ state = .owned w := by
+  have history := (land.arrivals i (Nat.le_of_lt lt)).agreed.run
+  exact (land.arrived.cut (Nat.le_of_lt lt)).deliveryValues history.agree (land.facts i lt)
+    live mem mode due look get
+
+#print axioms Kernel.Realized.ArrivedOn.deliveryValues
+
+end Kernel.ArrivalValues

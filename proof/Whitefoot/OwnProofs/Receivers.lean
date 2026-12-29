@@ -430,15 +430,20 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
 
 /-! ## Every machine of an agreed run -/
 
-/-- What a step of a strand leaves in each queue: a strand's old one, one that
-owes no delivery, or that of a close whose binding holds a `None` that no
-reference its frame holds valid selects a part of. -/
-theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
+/-- Only a close can add a delivery. The selected row determines what
+the new queue knows of its receiver. -/
+theorem delivery_step {m' : Machine P} {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop}
+    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (here : on m)
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (shapes : StrandsShape R.tc R.prog R.nodeOf m)
+    (found : m.strand? s = some st) (step : stepBy R.code R.env m s = some m')
+    (post : List (Frame P) → Place → Prop)
+    (closedRow : ∀ {f callers store evs handle d k}, RunningFrame R.code R.env m s st f →
+      st.frames = f :: callers → R.result m st f = .ok store evs (.close handle d k) →
+      post ({ f with point := k } :: callers) d)
     (alone : ∀ o d, .endOfLife o (some d) ∈ st.pending → st.pending = [.endOfLife o (some d)]) :
     ∀ y ∈ m'.strands, (y ∈ m.strands ∧ y.id ≠ s) ∨ Plain y.pending ∨
-      ∃ o d, y.pending = [.endOfLife o (some d)] ∧ m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧
-        Clears R m'.store y.frames d := by
-  obtain ⟨reach, _, found, step, _⟩ := id h
+      ∃ o d, y.pending = [.endOfLife o (some d)] ∧ post y.frames d := by
   obtain ⟨u, e, next, eq⟩ := ConsumeKeeps.stepBy_commit step
   have strands : m'.strands = u.strands := by
     rw [eq]
@@ -446,7 +451,7 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
   obtain ⟨live, ⟨st0, found0, going⟩, fuel⟩ := stepStrand_next_shape next
   obtain rfl := Option.some.inj (found.symm.trans found0)
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
-  have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  have shape := shapes.2.2 st mem
   have sid : st.id = s := ExitOthers.strand_id found
   cases hp : st.pending with
   | cons p rest =>
@@ -468,12 +473,14 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
     have two : (∀ y ∈ u.strands, y ∈ m.strands ∨ Plain y.pending) →
         ∀ y ∈ m'.strands, (y ∈ m.strands ∧ y.id ≠ s) ∨ Plain y.pending ∨
           ∃ o d, y.pending = [.endOfLife o (some d)] ∧
-            m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧ Clears R m'.store y.frames d := by
+            post y.frames d := by
       intro all y hy
       rw [strands] at hy
       rcases all y hy with old | plain
       · by_cases same : y.id = s
-        · rw [Hold.strand_eq_of_id reach old mem (same.trans sid.symm)]
+        · have lookup := strand?_of_nodup shapes.1 old
+          rw [same, found] at lookup
+          rw [Option.some.inj lookup.symm]
           exact .inr (.inl nothing)
         · exact .inl ⟨old, same⟩
       · exact .inr (.inl plain)
@@ -487,7 +494,7 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
       cases hfr : st.frames with
       | nil => simp [hfr] at next
       | cons f callers =>
-        have run : RunningFrame R.code R.env m s st f := SharesKept.running_of h hp mode hfr
+        have run : RunningFrame R.code R.env m s st f := ⟨reach, live, found, hp, mode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at next
         | ok store es ctl =>
@@ -503,21 +510,19 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
             rcases mem_setL hy with ⟨rfl, _⟩ | ⟨old, ne⟩
             · right
               show Plain (pend ++ st.pending) ∨ ∃ o d, pend ++ st.pending = [.endOfLife o (some d)] ∧
-                m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧
-                Clears R m'.store ({ f with point := k } :: callers) d
+                post ({ f with point := k } :: callers) d
               rw [hp, List.append_nil]
               rcases ExitHistory.close_owes closed with rfl | ⟨o, r, rfl, rfl | rfl⟩
               · exact .inl Plain.nil
               · refine .inl ?_
                 intro _ _ mem
                 simp at mem
-              · exact .inr ⟨o, d, rfl, close_store h hp mode hfr (store := store) (evs := es) res,
-                  close_clears h hp mode hfr (store := store) (evs := es) res⟩
+              · exact .inr ⟨o, d, rfl, closedRow run hfr (store := store) (evs := es) res⟩
             · left
               have old : y ∈ (m.afterRow st.id store es).strands := old
               rw [Machine.afterRow_strands] at old
               exact ⟨old, fun same => ne (same.trans sid.symm)⟩
-          · obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
+          · obtain ⟨_, _, _, hz⟩ := realizes_at real run (fun _ => here)
             rw [res] at hz
             obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
             simp only [stepActs, Bool.and_eq_true] at acts
@@ -538,6 +543,21 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
     · refine two ?_
       rw [HostPlaces.resume_strands live found going fuel hp mode hfr next]
       exact replaced' nothing
+
+/-- What a step of a strand leaves in each queue: a strand's old one, one that
+owes no delivery, or that of a close whose binding holds a `None` that no
+reference its frame holds valid selects a part of. -/
+theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
+    (alone : ∀ o d, .endOfLife o (some d) ∈ st.pending → st.pending = [.endOfLife o (some d)]) :
+    ∀ y ∈ m'.strands, (y ∈ m.strands ∧ y.id ≠ s) ∨ Plain y.pending ∨
+      ∃ o d, y.pending = [.endOfLife o (some d)] ∧ m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧
+        Clears R m'.store y.frames d := by
+  refine delivery_step (R := R) h.1.1 (.inr ⟨trivial, rfl⟩) h.1.2.2.1 (reached_strands h.1.1 h.1.2.2.1)
+    h.2.2.1 h.2.2.2.1 (fun fs d => m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧
+      Clears R m'.store fs d) ?_ alone
+  intro f callers store evs handle d k run frames res
+  exact ⟨close_store h run.2.2.2.1 run.2.2.2.2.1 frames res,
+    close_clears h run.2.2.2.1 run.2.2.2.2.1 frames res⟩
 
 /-- A strand that owes an end of life that delivers owes nothing else, and the
 place it delivers to holds the whole `None` its close wrote, which no reference

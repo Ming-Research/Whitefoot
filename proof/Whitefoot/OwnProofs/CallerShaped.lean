@@ -626,14 +626,14 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
 
 /-- The caller's storage at the start holds the values the caller gave it,
 each of its type. -/
-theorem start_kept (reach : R.Reached m) : CallerFit R (Machine.start R.code) := by
+theorem caller_initial (real : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf) :
+    CallerFit R (Machine.start R.code) := by
   intro y hy
   rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
   refine ⟨fun k last => ?_, fun _ _ x t typed => ?_⟩
   · obtain rfl := Option.some.inj last
     rfl
-  · have real := StartState.realized reach.1
-    have given : R.nodeOf.caller x = some t := by simpa [NodeMap.callerTy, callerRoot] using typed
+  · have given : R.nodeOf.caller x = some t := by simpa [NodeMap.callerTy, callerRoot] using typed
     obtain ⟨v, held⟩ := real.typed x t given
     obtain ⟨t', given', fits⟩ := real.caller x v held
     obtain rfl := Option.some.inj (given.symm.trans given')
@@ -644,6 +644,9 @@ theorem start_kept (reach : R.Reached m) : CallerFit R (Machine.start R.code) :=
     unfold holdsFitExcept
     simp only [none_, get, show ([] : List Path).contains [] = false from rfl, Bool.false_or]
     exact fits
+
+theorem start_kept (reach : R.Reached m) : CallerFit R (Machine.start R.code) :=
+  caller_initial (StartState.realized reach.1)
 
 /-- At every machine of an agreed run each binding of the entry's caller
 holds a value of its type, every part filled but the places the root

@@ -324,19 +324,15 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
 end Strands
 
 open Strands in
-/-- Every machine a realized run reaches has the shape of its strands, and
-each strand's frames are its own. -/
-theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
+/-- Only the source row is used to advance the strand and frame shapes. -/
+theorem step_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
-    (hreal : RealizesOn on over c env tc pr prog nodeOf val) {m : Machine P}
-    (hr : Reaches c env (Machine.start c) m)
-    (past : ∀ u, StrictlyBefore c env m u → on u := by realized_past) :
-    StrandsShape tc prog nodeOf m ∧ FramesOwn m.strands := by
-  refine reaches_invariant_past (on := on) (fun m => StrandsShape tc prog nodeOf m ∧ FramesOwn m.strands)
-    ⟨start_shape hreal, start_framesOwn⟩ ?_ hr past
-  intro m₁ m₂ src hrm here _ hq hstep
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val) {m₁ m₂ : Machine P} {src : StepSource}
+    (hrm : Reaches c env (Machine.start c) m₁) (here : Reaches c env (Machine.start c) m₁ → on m₁)
+    (hq : StrandsShape tc prog nodeOf m₁ ∧ FramesOwn m₁.strands) (hstep : stepAt c env m₁ src = some m₂) :
+    StrandsShape tc prog nodeOf m₂ ∧ FramesOwn m₂.strands := by
   cases src with
   | strand s =>
     have hs : stepBy c env m₁ s = some m₂ := hstep
@@ -349,6 +345,21 @@ theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C
   | terminate =>
     obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate hstep
     exact ⟨StrandsShape.of_strands hs hq.1, by rw [hs]; exact hq.2⟩
+
+open Strands in
+/-- Every machine a realized run reaches has the shape of its strands, and
+each strand's frames are its own. -/
+theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
+    {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val) {m : Machine P}
+    (hr : Reaches c env (Machine.start c) m)
+    (past : ∀ u, StrictlyBefore c env m u → on u := by realized_past) :
+    StrandsShape tc prog nodeOf m ∧ FramesOwn m.strands := by
+  refine reaches_invariant_past (on := on) (fun m => StrandsShape tc prog nodeOf m ∧ FramesOwn m.strands)
+    ⟨start_shape hreal, start_framesOwn⟩ ?_ hr past
+  exact fun _ _ _ hrm here _ hq hstep => step_inv1 hreal hrm here hq hstep
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}

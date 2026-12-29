@@ -1645,16 +1645,20 @@ end Occupancy
 open Occupancy in
 /-- STOR-3. The row leaves each listed value in place for cleanup. The
 separate distinctness clause is not needed to establish presence. -/
-theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedReleases := by
-  intro C P Ty _ _ R m st f fn j hr inputs store evs ctl rel run hc pw hm
+theorem Realized.RunningAt.occupied {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hr : R.RunningAt m st f fn j) (frames : R.AllAgree m) (inputs : EdgeMovesAt R m st f fn j)
+    {store : Store} {evs : List RowEvent} {ctl : Control P} {rel : List (Place × (Owned → List ObjId))}
+    (run : R.result m st f = .ok store evs ctl) (hc : ctl.exitReleases = some rel) :
+    ∀ pw ∈ rel, store.holds pw.1 = true := by
+  intro pw hm
   obtain ⟨q, w⟩ := pw
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm
-  have real := realizes_of_runs hr
-  obtain ⟨prem, ⟨strand, running⟩, point⟩ := hr
-  obtain ⟨fn', j', hpoint, step⟩ := realizes_at real running
+  have real := hr.1
+  obtain ⟨⟨strand, running⟩, point⟩ := hr.2
+  obtain ⟨fn', j', hpoint, step⟩ := realizes_at real running (fun _ => rfl)
   rw [point] at hpoint
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hpoint)
-  have runs : R.runs m st f fn j := ⟨prem, ⟨strand, running⟩, point⟩
   unfold Realized.result at run
   rw [run] at step
   obtain ⟨ctx, a, node, atNode, acts, _⟩ := stepRealizes_ok step
@@ -1665,11 +1669,11 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
   have nd : a.live.Nodup := by
     rw [(pass.atNode lt).before] at ha
     exact Option.some.inj (Option.some.inj ha) ▸ (pass.goodAt lt).1.liveNodup
-  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running runs run hc hb hn state i q w hi
+  obtain ⟨l, t, hl, hq, _⟩ := hr.release run hc hb hn state i q w hi
   have listed := List.mem_of_getElem? hl
   obtain ⟨_, formed, _, typed, _, rows, _, _, names, _⟩ := real
   have ord := ordinary_of_release (nodeFormed_of_programFormed formed atNode) listed
-  have moves := inputs.2 m st f fn j runs b node hb hn ord store evs ctl run
+  have moves := inputs b node hb hn ord store evs ctl run
   have bodyMem := List.mem_of_getElem? hb
   have unbound : ∀ f args ws d ds, Ev.call f args ws (d :: ds) true ∉ node.evs := by
     intro f args ws d ds mem
@@ -1677,7 +1681,7 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
     simp only [evTyped] at check
     split at check <;> simp at check
   let c := ctxAt R.tc (R.pr fn) b j
-  have live := consumedNotReused_of_framesAgree frames C P Ty R m st f fn j runs a
+  have live := hr.held frames a
   have matched : Matched c (R.val m f) m.store (rowStoreBefore R.code m st f) f.act (RowEvent.accesses evs)
       (nodeAccesses (keyWidths (R.val m f)) c a node.evs) [] := by
     have quiet : ctl.pendingDest = [] := by
@@ -1688,8 +1692,13 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
       nodeAccessesUnderRow atNode rows⟩
   have full := node_full c (R.val m f) m.store store f.act (own_names names bodyMem)
     a 0 node.evs (RowEvent.accesses evs) (present f.act m.store) nd (fun x hx => live x state hx)
-    (running_event_not_rejected runs hb hn state) ord unbound matched
+    (hr.accepted hb hn state) ord unbound matched
     (takes_of_fit (c := c) moves) (fun _ h => moved_parts run moves h) (run_present f.act run)
   exact full.1 l t listed q hq
+
+theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedReleases := by
+  intro C P Ty _ _ R m st f fn j hr inputs store evs ctl rel run hc
+  exact (Realized.RunningAt.of_runs hr).occupied (frames C P Ty R m hr.1)
+    (inputs.2 m st f fn j hr) run hc
 
 end Kernel
