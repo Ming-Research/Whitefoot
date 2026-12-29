@@ -105,37 +105,25 @@ theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand
     | create kind walk => exact .inr (does_outside fun owner => absurd owner (object_apart (by simp)))
     | share =>
       show _ ∨ Does _ _ _ (Row.read p _) _ _
-      cases defined : ({ kind := .read, place := p.redirectBy strand.reach.redirect } : Access).defined t
-          strand.reach.holding with
-      | true =>
-        have there : t.placeExists (p.redirectBy strand.reach.redirect) = true :=
-          (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 defined).1).1
-        rcases walks_read (P := SourcePt) strand.reach t p with ⟨held, got, walk⟩ | ⟨why, owner, walk⟩
-        · cases held with
-          | owned v =>
-            rw [straight] at there got
-            have got : t.get? p = some (.owned v) := got
-            refine .inl ((PlaceFrame.borrowed_iff t p).mpr ⟨there, fun _ => ?_⟩)
-            simp [Store.ownsValue, got]
-          | ref _ _ =>
-            refine .inr (does_walk walk (fun _ _ _ eq => ?_) fun _ eq => nomatch eq)
-            cases eq
-            exact does_outside fun owner => absurd owner (object_apart (by simp))
-          | range _ _ _ =>
-            refine .inr (does_walk walk (fun _ _ _ eq => ?_) fun _ eq => nomatch eq)
-            cases eq
-            exact does_outside fun owner => absurd owner (object_apart (by simp))
-        · refine .inr (does_walk walk (fun _ _ _ eq => nomatch eq) fun why' eq owner' => ?_)
+      rcases walks_read (P := SourcePt) strand.reach t p with ⟨held, got, there, walk⟩ | ⟨why, owner, walk⟩
+      · cases held with
+        | owned v =>
+          rw [straight] at there got
+          have got : t.get? p = some (.owned v) := got
+          refine .inl ((PlaceFrame.borrowed_iff t p).mpr ⟨there, fun _ => ?_⟩)
+          simp [Store.ownsValue, got]
+        | ref _ _ =>
+          refine .inr (does_walk walk (fun _ _ _ eq => ?_) fun _ eq => nomatch eq)
           cases eq
-          rw [owner] at owner'
-          cases owner'
-      | false =>
-        have walk : Walks (Q := SourcePt) strand.reach t (fun k => .read p k)
-            (.stops "a read of a place that does not exist, holds no value or does not admit it") :=
-          fun k acc => by simp [execRow, defined]
-        refine .inr (does_walk walk (fun _ _ _ eq => nomatch eq) fun why eq owner => ?_)
+          exact does_outside fun owner => absurd owner (object_apart (by simp))
+        | range _ _ _ =>
+          refine .inr (does_walk walk (fun _ _ _ eq => ?_) fun _ eq => nomatch eq)
+          cases eq
+          exact does_outside fun owner => absurd owner (object_apart (by simp))
+      · refine .inr (does_walk walk (fun _ _ _ eq => nomatch eq) fun why' eq owner' => ?_)
         cases eq
-        exact absurd owner (by decide +kernel)
+        rw [owner] at owner'
+        cases owner'
   rw [List.nil_append] at along' stood'
   cases op with
   | create kind walk =>
@@ -149,7 +137,7 @@ theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand
     | range _ _ _ => exact does_outside fun owner => absurd owner (object_apart (by simp))
     | ref q support =>
       show Does _ _ _ (Row.read q _) _ _
-      rcases walks_read (P := SourcePt) strand.reach b.store q with ⟨y, _, walk⟩ | ⟨why, owner, walk⟩
+      rcases walks_read (P := SourcePt) strand.reach b.store q with ⟨y, _, _, walk⟩ | ⟨why, owner, walk⟩
       · refine does_walk
           (fin := .gives b.store [.access { kind := .read, place := q.redirectBy strand.reach.redirect } none] y) walk
           (fun t' events z eq => ?_) fun why eq => nomatch eq
