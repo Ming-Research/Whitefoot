@@ -117,10 +117,10 @@ def missesNone : Option (List (List String × List String × Bool × Bool)) := d
   let tree ← treeOf joinedInside
   let σ := tracedOf (typeDeclsOf tree)
   let c : SrcCode σ := Kernel.srcCode DeclaredPlaces.params (tracedParams tree) (readSource tree)
-  let some (q, .header e acts h) := c.table.find? (fun (q, i) =>
-    q.fn == "main" && q.pos == [3, 0, 0] && match i with | .header .. => true | _ => false) | none
+  let q : SPt := { fn := "main", pos := [3, 0, 0], tag := "header" }
+  let .header e acts h := SymCode.into c q | none
   let targets := [binderName "k" [0], binderName "n" [2]]
-  guard (targets.all fun r => (h.placesOf r).any ChangedPlace.everyValue)
+  guard (targets.all fun r => (h.placesOf r).any ChangedPlace.whole)
   let some [(p, back)] := c.nexts.lookup q | none
   targets.mapM fun r => do
     let less := { h with writes := h.writes.filter (·.1 != r) }
@@ -131,7 +131,10 @@ def missesNone : Option (List (List String × List String × Bool × Bool)) := d
     return (less.unlisted entering start, less.unlisted entering input,
       less.countsIn entering input, less.keptByNexts entering [input])
 
-#guard missesNone == some [([], [binderName "k" [0]], true, false), ([], [binderName "n" [2]], true, false)]
+#eval show IO Unit from do
+  let gaps := missesNone
+  unless gaps == some [([], [binderName "k" [0]], true, false), ([], [binderName "n" [2]], true, false)] do
+    throw (IO.userError s!"joinedInside omissions (header, back edge, counts, kept): {repr gaps}")
 
 /-- A part taken out through a reference and put back. -/
 def renewed : String := program ("nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
