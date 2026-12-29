@@ -219,6 +219,12 @@ private theorem begins_count {k : Held → Row P} (hk : ∀ h : Held, At N h →
   · exact hk _ (owned_at _)
   · exact begins_outside _
 
+private theorem begins_keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (hp : ∀ p ∈ ps, N p.root)
+    (hk : ∀ key, Begins N (k key)) : Begins N (Row.readKeyBytes ps k) := by
+  cases ps with
+  | nil => exact hk []
+  | cons p ps => exact hp p List.mem_cons_self
+
 /-- Each binding a scope gives is, of the activation `act`, at a root of `N`. -/
 def ScopeAt (N : Root → Prop) (act : ActId) (scope : List (String × String)) : Prop :=
   ∀ x r, List.lookup x scope = some r → N (.binding act r)
@@ -256,11 +262,15 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
         cases runBorrow? p with
         | none =>
           dsimp only
-          repeat' first
-            | exact begins_outside _
-            | exact place _ _ fun q hq => hk _ hq
-            | exact place _ _ fun q hq => at_ref hq
-            | split
+          cases entriesBorrow? (prm.key src) p with
+          | some ends => exact place _ _ fun q _ => place _ _ fun s hs => show N s.place.root from at_ref hs
+          | none =>
+            dsimp only
+            repeat' first
+              | exact begins_outside _
+              | exact place _ _ fun q hq => hk _ hq
+              | exact place _ _ fun q hq => at_ref hq
+              | split
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact begins_outside _
@@ -290,6 +300,7 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
           | exact base
           | exact steps _ _ _ (keyed_at base keys) hk
           | exact range _ _ _ _ hp hk
+          | (refine begins_keyBytes (fun q hq => (by assumption : At N _) q (range_places.mpr (.inl hq))) ?_; intro _)
           | (apply atom; intro _ _)
           | split
     · intro r k hk
