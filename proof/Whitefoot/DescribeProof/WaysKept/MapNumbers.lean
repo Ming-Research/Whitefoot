@@ -222,7 +222,7 @@ private theorem projected_number {par : Held} {es : List Place} :
     src.numberUnder σ (some p) (some par) (some cap) ty (some root) (some (projectRange s es)) path pre =
     src.numberUnder σ (some p) (some par) (some cap) ty (some root) (some (projectRange t es)) path pre := by
   cases ty <;> cases path <;>
-    simp [RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, projectRange_count, guard]
+    simp [RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, projectRange_count, guard, show (failure : Option Unit) = none from rfl]
 
 theorem recompute (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
     {par : Held} {memo : List (String × Option Held)}
