@@ -116,8 +116,8 @@ theorem Extra.no_clash {ch : TheoryChoice} {reads : List Read} {s : Sol} {ls : L
     (s.gives A) ⟨_, gives_solVal s A (fun _ => 0)⟩ (init_inv _)
     (fun _ hm => eq_atoms_in (mem_eqsOf.mp hm)) (fun _ hm => links_in hm)
     (fun v hvg e he => by
-      obtain ⟨t, ht⟩ := gives_eval hvg
-      rw [ht e (eq_atoms_in (mem_eqsOf.mp he))]
+      obtain ⟨t, ht⟩ := hvg
+      rw [eval_on (eq_atoms_in (reads := reads) (mem_eqsOf.mp he)) (w := solVal s t) ht, ← eval_apply_solVal]
       rcases List.mem_cons.mp (mem_eqsOf.mp he) with he | he
       · subst j
         cases hj with
@@ -131,8 +131,9 @@ theorem Extra.no_clash {ch : TheoryChoice} {reads : List Read} {s : Sol} {ls : L
         intro t
         rw [eval_apply_solVal]
         exact hd g hg _ (gives_solVal s A t)
-      obtain ⟨t, ht⟩ := gives_eval hvg
-      rw [ht l.eq (links_in hl).1, hlink l (hlinks ▸ hl) hz, eval_zero])
+      obtain ⟨t, ht⟩ := hvg
+      rw [eval_on (links_in hl).1 (w := solVal s t) ht, ← eval_apply_solVal,
+        hlink l (hlinks ▸ hl) hz, eval_zero])
     (fun v _ => ⟨v, fun _ _ => by rw [vals_init]⟩)
   have hr' : solve ch reads (j :: ls) = some res := by rw [solve_eq]; exact hr
   have R : ∀ v, s.gives A v → res.gives A v := by
@@ -142,5 +143,126 @@ theorem Extra.no_clash {ch : TheoryChoice} {reads : List Read} {s : Sol} {ls : L
   intro ht
   exact hj.no_tests h (tests_lift R (fun _ hl _ ha => mem_A_of_lit reads hl ha)
     (fun _ hm => hm) ((theory_eq_true derFMDecidesRational hr').mp ht))
+
+structure Good (c : Ctx) (L : List Lit) (s : Sol) : Prop where
+  solved : solve c.strat.theory c.reads L = some s
+  ok : ¬ Tests s L
+
+variable {c : Ctx} {L M N ls : List Lit} {s : Sol} {j : Lit}
+
+theorem good_of (h : theory c.strat.theory c.reads L ≠ true) : ∃ s, Good c L s := by
+  cases hs : solve c.strat.theory c.reads L with
+  | none => exact (h (theory_none hs)).elim
+  | some s => exact ⟨s, hs, fun ht => h ((theory_eq_true derFMDecidesRational hs).mpr ht)⟩
+
+theorem Good.zero (h : Good c L s) {e : Affine} (he : Lit.eq e ∈ L) : s.apply e = 0 := by
+  apply (Order.apply_zero_iff s e).mpr
+  intro t
+  rw [eval_apply_solVal]
+  exact (SolveProof.solve_some _ _ _ _ h.solved).1 t e he
+
+theorem Good.nonzero (h : Good c L s) {e : Affine} (he : Lit.ne e ∈ L) : s.apply e ≠ 0 :=
+  fun hz => h.ok (.inr (.inr (.inr (.inl ⟨e, he, beq_iff_eq.mpr hz⟩))))
+
+theorem scaled_sum {p q : Affine} (h : ∀ t, p.eval t + q.eval t = 1)
+    (x : Atom → Int) (d : Int) : p.evalScaled x d + q.evalScaled x d = d := by
+  rw [scaled_eval, scaled_eval, Int.add_add_add_comm, ← Int.mul_add, h, h, Int.mul_one]
+  omega
+
+theorem Good.impossible (h : Good c L s) {e : Affine} (he : Lit.le e ∈ L)
+    (hv : ∀ t, (s.apply e).eval t = 1) : False := by
+  obtain ⟨x, d, hd, rows⟩ := point h.ok
+  have hx := raw_bound h.ok hd (rows e he)
+  rw [scaled_eval, hv, hv, Int.mul_one] at hx
+  omega
+
+theorem apply_one (s : Sol) (t : Atom → Int) : (s.apply 1).eval t = 1 := by
+  rw [Sol.eval_apply, Affine.one_def, Affine.eval_ofConst]
+
+theorem apply_add (s : Sol) (a b : Affine) (t : Atom → Int) :
+    (s.apply (a + b)).eval t = (s.apply a).eval t + (s.apply b).eval t := by
+  rw [Sol.eval_apply, Sol.eval_apply, Sol.eval_apply, Affine.add_def, Affine.eval_add]
+
+theorem Good.exclude (h : Good c L s) (hj : Extra s L j) {w : List Lit}
+    (hw : w ∈ failing j) (hm : w ⊆ L) : False := by
+  cases hj with
+  | eq e hz =>
+    simp only [failing, List.mem_cons, List.not_mem_nil, or_false] at hw
+    rcases hw with rfl | rfl
+    · exact h.impossible (hm List.mem_cons_self) fun t => by
+        rw [apply_add, apply_one, hz, SolveProof.eval_zero, Int.zero_add]
+    · exact h.impossible (hm List.mem_cons_self) fun t => by
+        rw [Order.apply_eval_sub, apply_one, hz, SolveProof.eval_zero, Int.sub_zero]
+  | ne e hn _ =>
+    have he : w = [Lit.eq e] := List.mem_singleton.mp hw
+    subst w
+    exact hn (h.zero (hm List.mem_cons_self))
+  | le e he =>
+    have hw' : w = [Lit.le (1 - e)] := List.mem_singleton.mp hw
+    subst w
+    obtain ⟨x, d, hd, rows⟩ := point h.ok
+    have hx := raw_bound h.ok hd (rows (1 - e) (hm List.mem_cons_self))
+    have hs := scaled_sum (p := s.apply (1 - e)) (q := s.apply e)
+      (fun t => by rw [Order.apply_eval_sub, apply_one]; omega) x d
+    rcases he with ⟨k, hk, hv⟩ | ⟨g, hg, he⟩
+    · rw [scaled_eval (s.apply e), hv, hv] at hs
+      have := Int.mul_nonpos_of_nonneg_of_nonpos (show 0 ≤ d - 1 by omega) hk
+      omega
+    · rw [he] at hs
+      have := raw_bound h.ok hd (rows g hg)
+      omega
+
+/-- Quantifying over extensions keeps the same justification under a trial. -/
+def Always (c : Ctx) (M : List Lit) (P : List Lit → Sol → Prop) : Prop :=
+  ∀ ⦃L s⦄, c.bounds ++ M ⊆ L → Good c L s → P L s
+
+def Follows (c : Ctx) (M : List Lit) (j : Lit) : Prop :=
+  Always c M fun L s => Extra s L j
+
+theorem Always.mono {P : List Lit → Sol → Prop} (h : Always c M P) (sub : M ⊆ N) :
+    Always c N P := by
+  intro L s hL hs
+  apply h _ hs
+  intro l hl
+  exact hL (List.mem_append.mpr ((List.mem_append.mp hl).imp id (fun x => sub x)))
+
+theorem Follows.entails (h : Follows c M j) : c.entails M j = true := by
+  apply List.all_eq_true.mpr
+  intro w hw
+  apply Classical.byContradiction
+  intro hn
+  obtain ⟨s, hs⟩ := good_of (c := c) (L := c.bounds ++ (M ++ w)) hn
+  have sub : c.bounds ++ M ⊆ c.bounds ++ (M ++ w) := by
+    intro l hl
+    rw [← List.append_assoc]
+    exact List.mem_append_left _ hl
+  exact hs.exclude (h sub hs) hw (fun _ hl => List.mem_append_right _ (List.mem_append_right _ hl))
+
+theorem follows_clash (h : ∀ l ∈ ls, l ∈ M ∨ Follows c M l)
+    (hc : c.clash ls = true) : c.clash M = true := by
+  suffices aux : ∀ (xs : List Lit), (∀ l ∈ xs, l ∈ M ∨ Follows c M l) →
+      theory c.strat.theory c.reads (xs ++ (c.bounds ++ M)) = true → c.clash M = true by
+    apply aux ls h
+    apply derTheorySetMonotone c.strat.theory c.strat.theory c.reads (c.bounds ++ ls) _ _ hc
+    intro l hl
+    rcases List.mem_append.mp hl with hl | hl
+    · exact List.mem_append_right _ (List.mem_append_left _ hl)
+    · exact List.mem_append_left _ hl
+  intro xs
+  induction xs with
+  | nil => exact fun _ h => h
+  | cons a xs ih =>
+    intro ha ht
+    apply ih (fun l hl => ha l (List.mem_cons_of_mem _ hl))
+    rcases ha a List.mem_cons_self with hm | hf
+    · apply derTheorySetMonotone c.strat.theory c.strat.theory c.reads _ _ _ ht
+      intro l hl
+      rcases List.mem_cons.mp hl with rfl | hl
+      · exact List.mem_append_right _ (List.mem_append_right _ hm)
+      · exact hl
+    · apply Classical.byContradiction
+      intro hn
+      obtain ⟨s, hs⟩ := good_of (c := c) hn
+      exact (hf (fun _ hl => List.mem_append_right _ hl) hs).no_clash hs.solved hs.ok ht
 
 end Kernel.Der.Parts
