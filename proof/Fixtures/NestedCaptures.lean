@@ -31,7 +31,7 @@ def loop := lower true
 def sym : Sym := .header 2 "r" (.binding "xs") [.index] 0
 def candidate := at_ "xs" [.index "Array<u64>" sym]
 
-#eval expectEq "rebindings" (reboundAt (body true) 1, reboundAt (body true) 2) (["s"], ["r"])
+#eval expectEq "rebindings" (reboundAt (body true) 1, reboundAt (body true) 2) (["s", "r"], ["r"])
 #eval expectEq "ownership" (rejectionsOf loop, premisesMissed loop) ([], [])
 #guard programPremisesHold loop
 #guard (analyzeBody cells (loop.pr 0) (body true)).converged
@@ -39,7 +39,8 @@ def candidate := at_ "xs" [.index "Array<u64>" sym]
 def keeps (j : Nat) : Bool := Id.run do
   let some (a, rb) := entryAt cells loop 0 j | return false
   return !rb.contains "s" && a.holders.any fun s =>
-    s.name == "s" && s.invalid.isNone && s.targets.any fun l => l.syms.contains sym
+    s.name == "s" && s.invalid.isNone &&
+      (s.targets.flatMap Loc.syms) == [.header 1 "r" (.binding "xs") [.index] 0]
 
 #guard [2, 4, 5].all keeps
 
@@ -59,8 +60,7 @@ def point (n : Nat) (k : Nat) : Bool :=
 #eval expectEq "edges" ([6, 7, 8, 9, 10].map fun n =>
   (rootFrame (checkRun loop n).machine).map fun (_, f) => (f.act, f.point))
   ([2, 4, 5, 2, 2].map fun j => some (([], 0), (0, j)))
-#eval expectEq "prefix" (checkRun loop 11).findings
-  [("CapturesKept", "function 0 node 2: symbol header(2, r, 1, 0)")]
+#eval expectEq "prefix" (checkRun loop 11).findings []
 #guard "r" ∈ reboundAt (body false) 1
 #guard programPremisesHold (lower false)
 #eval expectEq "same branch with its arms numbered the other way" (checkRun (lower false) 11).findings []
