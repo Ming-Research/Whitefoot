@@ -1476,6 +1476,7 @@ import Whitefoot.FormedRows.Actions
 import Whitefoot.FormedRows.Statements
 import Whitefoot.FormedRows.Updates
 import Whitefoot.FormedRows.Store
+import Whitefoot.FormedRows.Branches
 import Whitefoot.FormedRows.Bindings
 import Whitefoot.FormedRows.BindParts
 import Whitefoot.OwnProofs.AttemptsRealized
