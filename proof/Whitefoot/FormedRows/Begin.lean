@@ -19,7 +19,7 @@ theorem begin_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "atomi
   have step := enter_ok (prm := prm) (src := src) (f := f) entry found
   have nonempty : 0 < (atomicTargets pi.stmt).length := by
     simp [statementPlaced, kind] at placed
-    exact List.length_pos_of_ne_nil placed.1
+    exact List.length_pos_iff.mpr placed.1
   have places : ∀ p ∈ (atomicTargets pi.stmt).map (·.2), Path pi.fuel p := by
     rw [eq] at checked ⊢
     exact fun _ mem => targets_formed checked mem
@@ -29,20 +29,22 @@ theorem begin_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "atomi
   all_goals repeat' first
     | commonPhase arrival
     | (with_reducible refine .outside _ ?_; exact choice_error nonempty (by assumption))
-    | (with_reducible refine handles_ends places ?_
-       intro os len
-       rw [List.length_map] at len
-       split
-       · refine writes_ends (.finish _ ⟨?_, rfl, rfl, step⟩)
-         intro seen
-         exact header_ends (pt := {fn := f.name, pos := pos, phase := _}) (act := act)
-           formed eq checked
-       · rename_i missing
-         have le := List.getElem?_eq_none_iff.mp missing
-         rename_i choice
-         have lt := chosen choice
-         omega)
+    | contradiction
     | dsimp only
     | split
+  rename_i k ro actual choice same
+  cases same
+  have lt := chosen choice
+  refine handles_ends places ?_
+  intro os len
+  rw [List.length_map] at len
+  split
+  · refine writes_ends (.finish _ ⟨?_, rfl, rfl, step⟩)
+    intro seen
+    exact header_ends (pt := {fn := f.name, pos := pos, phase := _}) (act := act)
+      (ro := ro) (seen := seen) formed eq checked
+  · rename_i missing
+    have le := List.getElem?_eq_none_iff.mp missing
+    omega
 
 end Kernel.FormedRows
