@@ -539,7 +539,7 @@ theorem mixed_started {l : List (ObjId × ObjKind × T)}
 /-- What part L4 asks of an entry's start is met by one that passes a
 reference, a number and a handle. -/
 theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
-  shared i x get := by
+  stack _ _ _ _ i x get := by
     cases i with
     | zero => cases get; rfl
     | succ => cases get

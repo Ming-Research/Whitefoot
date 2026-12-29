@@ -156,6 +156,37 @@ theorem retained_not_shared :
   have kind := all 0 ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩ rfl
   cases kind
 
+-- The entry copy has a generated name. It inherits the row use of r.
+example : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFrozen) ([], 0) := by
+  obtain ⟨y, t, param, _, _, kept⟩ := keepsFrozen_startFormed.frozen_source rfl (by decide +kernel)
+    (x := entryName "r") (h := .ref frozenValue) (by exact List.mem_cons_of_mem _
+      (List.mem_cons_of_mem _ List.mem_cons_self)) rfl (p := frozenValue) (.inl List.mem_cons_self)
+      (o := ([], 0)) rfl
+  change (y, t, BindMode.ref) ∈ [("r", "u64", BindMode.ref), ("h", "Shared", BindMode.own)] at param
+  rcases List.mem_cons.mp param with eq | rest
+  · obtain rfl := (Prod.mk.inj eq).1
+    exact kept
+  · cases (Prod.mk.inj (List.mem_singleton.mp rest)).2
+
+-- Only q is written. Initial formation of the copy requires no protection
+-- against that write, which covers the caller's sole handle.
+private def writeOnly := { bodyOf readsAfterStore with row := [OwnFixture.rowWrites "q"] }
+
+example : HandleKept (lendsBoth []) [] ([], 0) ∧ lent "k" ∈ startWrites writeOnly (lendsBoth []) := by
+  have formed : StartFormed frozenCells (some writeOnly) (lendsBoth []) :=
+    startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+      (by decide +kernel) (one_walk rfl)
+  obtain ⟨y, t, param, which, _, kept⟩ := formed.frozen_source rfl (by decide +kernel)
+    (x := entryName "r") (h := .ref frozenValue) (by exact List.mem_cons_of_mem _
+      (List.mem_cons_of_mem _ List.mem_cons_self)) rfl (p := frozenValue) (.inl List.mem_cons_self)
+      (o := ([], 0)) rfl
+  refine ⟨?_, by decide +kernel⟩
+  rcases List.mem_cons.mp param with eq | rest
+  · obtain rfl := (Prod.mk.inj eq).1
+    exact kept
+  · obtain rfl := (Prod.mk.inj (List.mem_singleton.mp rest)).1
+    exact absurd which (by decide +kernel)
+
 namespace InitialObjects
 
 private def frozen := Ty.prelude "Frozen" [.u64]
@@ -196,6 +227,37 @@ theorem scalar {C P : Type} [Code C P] (c : C) :
     EntryObjects (P := P) (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ : Started C)
       actual [{}] (nodes P (fun _ => .u64)) :=
   supplied c _ _ _ scalarCheck scalarWalk rfl rfl
+
+theorem scalar_realized {C P : Type} [Code C P] (c : C) :
+    EntryRealized (P := P) (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ : Started C)
+      actual [{}] (nodes P (fun _ => .u64)) where
+  toEntryObjects := scalar c
+  stack _ _ mem := by cases mem
+  typed x t decl := by
+    change (if x == "k" then some frozen else none) = some t at decl
+    split at decl
+    · rename_i eq
+      obtain rfl := beq_iff_eq.mp eq
+      exact ⟨_, List.mem_cons_self⟩
+    · cases decl
+  caller x v mem := by
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    exact ⟨frozen, rfl, by decide +kernel⟩
+  named x v mem := by
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    decide +kernel
+  args b found := by
+    change some ({} : Body Ty) = some b at found
+    cases found
+    refine ⟨rfl, rfl, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩
+    · intro _ _ mem; cases mem
+    · intro _ _ mem; cases mem
+    · intro _ _ mem; cases mem
+    · intro _ _ mem; cases mem
+    · intro _ _ mem; cases mem
+    · rintro _ ⟨_, mem, _⟩; cases mem
+    · intro _ mem; cases mem
+    · intro _ mem; cases mem
 
 example {C P : Type} [Code C P] (c : C) :
     (storeHandles (Machine.start (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ :

@@ -4,6 +4,7 @@ import Whitefoot.ConcurrencyProof.HandleBridges
 import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.ConcurrencyProof.MemberHandles
+import Whitefoot.OwnProofs.CallEntry
 import Whitefoot.OwnProofs.TypedHandles
 import Whitefoot.TypeProof.Storage
 
@@ -325,4 +326,33 @@ theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table
   exact chosen_lists law agree formed.formed typed types held checked i x get
 
 end HandleOrigin
+
+/-- Recover the actual parameter even when the binding is its entry copy.
+The caller protects the handle against the row's writes exactly when that
+row uses the parameter. An empty range still has its base in the support. -/
+theorem StartFormed.frozen_source {tc : TypeCells T} [DecidableEq T] {b : Body T}
+    {start : EntryStart} {meets : (Nat → T) → Prop}
+    (formed : StartFormed tc (some b) start meets)
+    (names : start.args.map Prod.fst = b.boundNames) (copies : entriesPaired b start.args = true)
+    {x : String} {h : Held} (arg : (x, h) ∈ start.args) (ref : h.targets.isSome = true)
+    {p : Place} (part : p ∈ h.targets.getD [] ∨ p ∈ h.support.places) {o : ObjId}
+    (root : p.root = .frozen o) :
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ start.args ∧
+      HandleKept start (if b.inRow y then startWrites b start else []) o := by
+  have bound : x ∈ b.boundNames := by
+    rw [← names]
+    exact List.mem_map_of_mem arg
+  have unique := EntryStart.lookup_of_mem formed.formed.args arg
+  rcases bound_name_cases bound with ⟨t, own⟩ | ⟨y, t, param, which⟩
+  · obtain ⟨_, _, typed, _⟩ := formed.typed
+    obtain ⟨v, mem, _⟩ := typed.args b rfl x t own
+    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.formed.args mem))
+    subst h
+    cases ref
+  · obtain ⟨v, direct, copy, _⟩ := entry_pair names copies param
+    have same : (x, v) ∈ start.args := which.elim (fun e => e.symm ▸ direct) (fun e => e.symm ▸ copy)
+    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.formed.args same))
+    subst v
+    exact ⟨y, t, param, which, direct, formed.kept b rfl y t h param direct p part o root⟩
+
 end Kernel
