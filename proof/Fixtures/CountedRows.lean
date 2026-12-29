@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.Arrivals
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # One test of what the count of handles reads of a row
@@ -83,7 +83,7 @@ def rowCounted (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame 
 variable {R : Realized C P Ty} {m : Machine P}
 
 theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)}
-    (looks : look = nodeAt? R.tc R.prog R.pr) (reached : R.Reached m) (agreed : R.AgreedRun m)
+    (looks : look = nodeAt? R.tc R.prog R.pr) (reached : R.run.Reached m) (agreed : R.run.AgreedRun m)
     (same : ∀ (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent) (ctl : Control P)
       (rel : List (Place × (Owned → List ObjId))), walks f.point = true → R.result m st f = .ok store evs ctl →
       ctl.exitReleases = some rel → ∀ (fn j : Nat) (b : Body Ty) (node : Node Ty) (a : AState Ty),
@@ -91,19 +91,26 @@ theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (C
       ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
         ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t)
     (all : ∀ s st f, RunningFrame R.code R.env m s st f → rowCounted R m st f walks look = true) :
-    CountSteps.SourceEvidence R m ∧ RowsKeepHandleTypesAt R m := by
+    CountSteps.SourceEvidence R.run m ∧ R.run.RowsKeepHandleTypesAt m := by
   subst looks
+  have all : ∀ s st f, R.run.Running m s st f → rowCounted R m st f walks = true :=
+    fun s st f run => all s st f (Realized.run_running.mp run)
   refine ⟨⟨reached, agreed, ?_, ?_, ?_, ?_⟩, ?_⟩
   · intro s st f fn j store evs ctl run point ok
+    change R.nodeOf f.point = some (fn, j) at point
+    change R.result m st f = .ok store evs ctl at ok
     have kept := all s st f run
     simp only [rowCounted, ok, point, Bool.and_eq_true, decide_eq_true_eq] at kept
     refine ⟨kept.1.1.1.1, fun b node a body at_ state x t mem none_ v got => ?_⟩
+    change R.prog[fn]? = some b at body
+    change R.stateAt fn j = some a at state
     have found : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
       simp [nodeAt?, body, Realized.ins_of_stateAt body state, at_, ctxAt]
     have both := kept.2
     rw [found] at both
     exact tempsFit_at (Bool.and_eq_true_iff.mp both).2 mem none_ got
   · intro s st f fn j b node a store evs ctl rel run point body at_ state ok exits k q w found
+    change R.result m st f = .ok store evs ctl at ok
     have kept := all s st f run
     simp only [rowCounted, ok, Bool.and_eq_true] at kept
     have ends := kept.1.1.1.2
@@ -112,25 +119,30 @@ theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (C
     exact ⟨same st f store evs ctl rel ends.1 ok exits fn j b node a point body at_ state k q w found,
       fun _ got => exitWalksEnd_at ends.2 found got⟩
   · intro s st f store evs ctl run ok
+    change R.result m st f = .ok store evs ctl at ok
     have kept := all s st f run
     simp only [rowCounted, ok, Bool.and_eq_true] at kept
     exact List.isEmpty_iff.mp kept.1.1.2
   · intro s st f store evs ctl run ok
+    change R.result m st f = .ok store evs ctl at ok
     have kept := all s st f run
     simp only [rowCounted, ok, Bool.and_eq_true] at kept
     cases ctl with
     | start => exact (Bool.false_ne_true kept.1.2).elim
     | _ => trivial
   · intro s st f fn j c a node store evs ctl run point at_ ok
+    change R.nodeOf f.point = some (fn, j) at point
+    change nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) at at_
+    change R.result m st f = .ok store evs ctl at ok
     have kept := all s st f run
     simp only [rowCounted, ok, point, Bool.and_eq_true] at kept
     have both := kept.2
     rw [at_] at both
     exact (Bool.and_eq_true_iff.mp both).1
 
-theorem evidence_of_rows (reached : R.Reached m) (agreed : R.AgreedRun m)
+theorem evidence_of_rows (reached : R.run.Reached m) (agreed : R.run.AgreedRun m)
     (all : ∀ s st f, RunningFrame R.code R.env m s st f → rowCounted R m st f = true) :
-    CountSteps.SourceEvidence R m ∧ RowsKeepHandleTypesAt R m :=
+    CountSteps.SourceEvidence R.run m ∧ R.run.RowsKeepHandleTypesAt m :=
   evidence_of_exits (walks := fun _ => false) rfl reached agreed
     (fun _ _ _ _ _ _ no => (Bool.false_ne_true no).elim) all
 
