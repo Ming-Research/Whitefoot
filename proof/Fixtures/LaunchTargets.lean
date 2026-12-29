@@ -25,6 +25,20 @@ example {c : Started SiteCode} {e : Env} {ms : Nat → Machine SourcePt} {src : 
   rw [← h.recorded n (Nat.le_refl _)]
   exact ⟨rfl, value.1⟩
 
+/-- A saved entry, including one inherited by a member, must come from
+a header in this prefix. The current row may itself pass that header. -/
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
+    {n : Nat} {history : Machine SourcePt → Ledger} (h : Ledger.OnPrefix c env ms src n history)
+    (f : Frame SourcePt) (key : String) (e : LastBound)
+    (entry : (launchLedger c env (ms n) f history).headers f.act key = some e) :
+    ∃ i ≤ n, ∃ g w loop rs r,
+      ((i < n ∧ rowFrame? (ms i) (src i) = some g) ∨ (i = n ∧ g = f)) ∧
+      flowOf c.code.base.params c.code.base.source g.point = some w ∧
+      (w.reads.stepAt w.names (w.nodeAt g.point)).header = some (loop, rs) ∧
+      (rs.find? fun x => targetName loop x == key) = some r ∧
+      e.target.loop ≠ some loop ∧ (history (ms i)).now w.reads g.act r = e := by
+  exact h.headerOrigin f key e entry
+
 /-- Requiring a statement view at a pending counted launch rules out both
 forms of iteration view, even before its first member has started. -/
 theorem pendingLoop {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
