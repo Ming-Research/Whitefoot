@@ -259,7 +259,7 @@ def LengthsCounted : Prop :=
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) → (Held.range rb es ks).counted
 
 /-- Where the length of what a reference to selected entries of a map refers to is read, the
-map stores the number of those entries (#2229). -/
+map stores the number of those entries (#2259). -/
 def EntriesCounted : Prop :=
   ∀ {recorded name ref later st c out}, InRow R src m prior s f recorded (.lengthOf name ref :: later) st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ p es ks,

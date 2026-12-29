@@ -220,9 +220,7 @@ def samePlaces : Held → Held → Bool
 
 /-- Compare two present runs. -/
 def sameRun (actual : Option Held) (expected : Held) : Bool :=
-  match actual, expected with
-  | some (.range _ es _), .range _ other _ => es == other
-  | _, _ => false
+  hasRange actual && sameHeld actual (some expected)
 
 def rebase : Held → Held
   | .range b es ks => .range (Place.run (b.toPlace.below [7])) es ks
