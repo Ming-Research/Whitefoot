@@ -103,15 +103,28 @@ theorem passesTo.leaves {w : RefFlow} {n q : FlowNode} {r : String} {now : Strin
 def leavesRegion (w : RefFlow) (m : SoloMember) (n : FlowNode) : Bool :=
   m.region.isPrefixOf n.1 && (w.reads.flowEdges n).any fun e => !m.region.isPrefixOf e.1
 
+/-- A promised delivery cannot select storage declared by the member.
+For an ordinary binding, check the same list that populates seenNames,
+excluding the reference variables that the member keeps privately. -/
+def outsideRoot (w : RefFlow) (m : SoloMember) (x : BoundTarget) : Bool :=
+  x.place.any fun q =>
+    match q.place.root with
+    | .binding name =>
+      !(declaredInside m w.reads.f).contains name &&
+      !(w.reads.memberUses m).contains name && !(w.reads.outputs m).contains name &&
+      (posInfo w.reads.f m.region).any fun pi =>
+        (namesOutside w.reads.f m.region pi.here).contains name
+    | .refParam _ | .constant _ | .state _ => true
+
 /-- All possible bindings at a normal exit must be usable at resumption.
 A path without an assignment contributes its entering target via allAfter.
 Require a nonempty output at some exit as well, so a missing member in
 the table cannot pass by omission. -/
 def exitsTo (w : RefFlow) (m : SoloMember) (q : FlowNode) (r : String) : Bool :=
   let outputs := fun (n : FlowNode) => w.reads.allAfter n.1 (w.reads.stepAt w.names n) (w.at_ n) (w.at_ n) r
-  (w.table.any fun (n, _) => w.leavesRegion m n && !(outputs n).isEmpty) &&
+  w.names.contains r && (w.table.any fun (n, _) => w.leavesRegion m n && !(outputs n).isEmpty) &&
     w.table.all fun (n, _) =>
-      if w.leavesRegion m n then (outputs n).all fun x => decide (x ∈ w.at_ q r)
+      if w.leavesRegion m n then (outputs n).all fun x => decide (x ∈ w.at_ q r) && w.outsideRoot m x
       else true
 
 theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : String}
@@ -119,14 +132,17 @@ theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : Str
     (listed : ∃ row, (n, row) ∈ w.table) (inside : m.region.isPrefixOf n.1 = true)
     (edge : e ∈ w.reads.flowEdges n) (outside : m.region.isPrefixOf e.1 = false)
     (input : (w.reads.stepAt w.names n).Inputs (w.at_ n) (fun x => (now x).target) r)
-    (st : Store) (f : Frame SourcePt) : (w.binds n st f now r).target ∈ w.at_ q r := by
+    (st : Store) (f : Frame SourcePt) :
+    (w.binds n st f now r).target ∈ w.at_ q r ∧ w.outsideRoot m (w.binds n st f now r).target = true := by
   obtain ⟨row, mem⟩ := listed
   have check := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 (n, row) mem
   have leave : (w.reads.flowEdges n).any (fun e => !m.region.isPrefixOf e.1) = true :=
     List.any_eq_true.mpr ⟨e, edge, by rw [outside]; rfl⟩
   simp only [leavesRegion, inside, leave, Bool.and_self, ↓reduceIte] at check
   rw [binds_target]
-  exact of_decide_eq_true (List.all_eq_true.mp check _ (w.reads.after_mem_of_inputs n.1 _ input))
+  have result := List.all_eq_true.mp check _ (w.reads.after_mem_of_inputs n.1 _ input)
+  obtain ⟨target, root⟩ := Bool.and_eq_true_iff.mp result
+  exact ⟨of_decide_eq_true target, root⟩
 
 /-- A copied name with no use in a member need not satisfy the input
 check there. A name with no writer still has to pass to the continuation. -/
@@ -333,25 +349,54 @@ theorem exitsTo.at_edge (ok : w.exitsTo m q r = true) (closed : w.Closes)
     (inside : m.region.isPrefixOf n.1 = true) (edge : e ∈ w.reads.flowEdges n)
     (outside : m.region.isPrefixOf e.1 = false) {now : String → LastBound}
     (input : (w.reads.stepAt w.names n).Inputs (w.at_ n) (fun x => (now x).target) r)
-    (st : Store) (f : Frame SourcePt) : (w.binds n st f now r).target ∈ w.at_ q r := by
-  cases named : w.names.contains r with
-  | false =>
-    rw [binds_target]
-    rw [same_entry named q e]
-    exact closed.step_of_inputs input edge
-  | true =>
-    cases row : w.table.lookup n with
-    | none =>
-      have present := input.present
-      unfold at_ at present
-      rw [named, row] at present
-      cases present
-    | some v =>
-      obtain ⟨_, mem, rfl⟩ := lookup_mem row
-      exact exitsTo.binds ok ⟨v, mem⟩ inside edge outside input st f
+    (st : Store) (f : Frame SourcePt) :
+    (w.binds n st f now r).target ∈ w.at_ q r ∧ w.outsideRoot m (w.binds n st f now r).target = true := by
+  have named := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
+  cases row : w.table.lookup n with
+  | none =>
+    have present := input.present
+    unfold at_ at present
+    rw [named, row] at present
+    cases present
+  | some v =>
+    obtain ⟨_, mem, rfl⟩ := lookup_mem row
+    exact exitsTo.binds ok ⟨v, mem⟩ inside edge outside input st f
 
 #print axioms transfers.writer
 #print axioms transfers.unchanged
 #print axioms exitsTo.at_edge
 
 end Kernel.RefFlow
+
+namespace Kernel
+
+/-- Resolve an allowed binding root in a run member. The target's home
+is inherited from the starter, even when the starter is itself a member. -/
+theorem RefFlow.outsideRoot.home {w : RefFlow} {first p : SPos} {pi : PosInfo}
+    {x : BoundTarget} {q : TargetPlace} {name : String}
+    (allowed : w.outsideRoot (.statement first p) x = true)
+    (target : x.place = some q) (root : q.place.root = .binding name)
+    (ok : w.reads.agreesOnOutputs (.statement first p) = true)
+    (info : posInfo w.reads.f p = some pi)
+    (fn : String) (inside : Option MemberAt) (starter own : ActId) (given : List String) :
+    (runMember fn w.reads.f inside starter p pi given).home own name = homeIn inside starter name := by
+  simp only [outsideRoot, target, Option.any_some, root, Bool.and_eq_true, Bool.not_eq_true'] at allowed
+  obtain ⟨⟨⟨_, unused⟩, unbound⟩, outside⟩ := allowed
+  change (posInfo w.reads.f p).any _ = true at outside
+  rw [info, Option.any_some] at outside
+  have seen := outer_lookup (List.mem_of_elem_eq_true outside) inside starter
+  have bound := (FnReads.agreesOnOutputs.run ok info fn inside starter given).1
+  have kept : (runMember fn w.reads.f inside starter p pi given).keeps name = false := by
+    unfold MemberAt.keeps
+    rw [bound, unbound]
+    have notUsed : name ∉ usedRefs w.reads.f [p] := by simpa [FnReads.memberUses] using unused
+    simp [runMember, notUsed]
+  unfold MemberAt.home
+  rw [kept, ite_eq_right (by decide)]
+  change ((outerNames inside starter (namesOutside w.reads.f p pi.here)).lookup name).getD own = _
+  rw [seen]
+  rfl
+
+#print axioms RefFlow.outsideRoot.home
+
+end Kernel
