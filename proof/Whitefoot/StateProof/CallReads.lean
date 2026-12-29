@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.Selections
+import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Std.Data.String.ToNat
 
 /-!
@@ -904,16 +904,6 @@ structure RefFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSettin
     (∀ q ks, h = .ref q ks → typedHeld σ (.owned W) target = true) ∧
     (st.readsTarget r = true → SelectedSource σ st v (S a) r h target)
   some : ∃ a, reqs R p a ≠ []
-
-/-- The paths of a name are those of the value it stands for. -/
-theorem targetsOf_canon {st : State σ} {r : String} (h : st.canon (st.canon r) = st.canon r) (n : Nat) :
-    st.targetsOf n (st.canon r) = st.targetsOf n r := by
-  unfold State.targetsOf
-  cases n with
-  | zero => rfl
-  | succ n =>
-    unfold State.targetsVia
-    rw [h]
 
 /-- What is said of a passed name is said of the value it stands for. -/
 theorem RefFacts.canon {st : State σ} (hw : st.WellFormed = true) {v : SValuation} {f : RelFrame σ.toRelSetting}

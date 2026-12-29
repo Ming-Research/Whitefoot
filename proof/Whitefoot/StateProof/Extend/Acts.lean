@@ -219,28 +219,6 @@ theorem readPlace_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root 
       cases h'
     | some ty => exact addValue_reads w _ hn.value fun _ => hn.node (fun y hy => by cases hy) rfl
 
-/-- Each element a map gives comes from one of the list. -/
-theorem mapM_mem {α β : Type} {f : α → Option β} : ∀ (l : List α) {r : List β}, l.mapM f = some r →
-    ∀ b ∈ r, ∃ a ∈ l, f a = some b
-  | [], r, h, b, hb => by
-    simp at h
-    subst h
-    cases hb
-  | c :: l, r, h, b, hb => by
-    rw [List.mapM_cons] at h
-    cases hc : f c with
-    | none => simp [hc] at h
-    | some d =>
-      cases hs : l.mapM f with
-      | none => simp [hc, hs] at h
-      | some s =>
-        simp [hc, hs] at h
-        subst h
-        rcases List.mem_cons.1 hb with hb | hb
-        · exact ⟨c, List.mem_cons_self, by rw [hb]; exact hc⟩
-        · obtain ⟨a, ha, he⟩ := mapM_mem l hs b hb
-          exact ⟨a, List.mem_cons_of_mem _ ha, he⟩
-
 /-- Each target a reference is read through is one a node stores, under more
 of the conditions that lead to it. -/
 theorem readTargets_ok {st : State σ} (w : WF st) {ref : String} {sel : RefSelection}
