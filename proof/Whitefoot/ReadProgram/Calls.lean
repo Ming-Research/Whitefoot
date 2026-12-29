@@ -347,10 +347,12 @@ def referenceFacts (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bod
   letI : DecidableEq Ty := Ty.decEq
   ⟨tc, pr, b, analyzeBody tc pr b⟩
 
+section
+local instance : DecidableEq Ty := Ty.decEq
+
 /-- The same event order as programEvsAll. A use after the last event
 may read the output, but an out-of-range occurrence has no state. -/
 def ReferenceFacts.atOccurrence (flow : ReferenceFacts) (j prior : Nat) : Option (AState Ty) := do
-  letI : DecidableEq Ty := Ty.decEq
   guard flow.analysis.converged
   let st ← (flow.analysis.pass.ins[j]?).bind id
   let n ← flow.body.nodes[j]?
@@ -358,6 +360,8 @@ def ReferenceFacts.atOccurrence (flow : ReferenceFacts) (j prior : Nat) : Option
   let c : Ctx Ty :=
     { tc := flow.cells, pr := flow.answers, body := flow.body, node := j, counted := countedAt flow.body j }
   return (passEvents c st (n.evs.take prior)).1
+
+end
 
 /-- Names for captured positions are local to the resolution table.
 The inverse checks the full symbol, including a header's root and path.

@@ -339,3 +339,27 @@ def withinNode : Bool := Id.run do
 #guard withinNode
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- The holder and loop alone cannot identify the anchor or its
+descriptor restriction. These two captures even print the same. -/
+def joinedTargets : Bool := Id.run do
+  let I := (builtOf given afterRebind).relationInput
+  let t := Ty.run false Ty.u64
+  let body : Body Ty := { params := [("a", t, .ref), ("b", t, .ref)], locals := [("x", t, .ref)] }
+  let path (x : String) (measured : Bool) : Loc Ty :=
+    let root := SRoot.refParam x
+    let sym := Sym.header 1 "x" root [.index] 0
+    .cover ⟨root, []⟩ (1, "x") [.index t sym] measured
+  let st := ({} : AState Ty).bindRef "x" [path "a" false, path "b" true]
+  let env := TargetReading.ofState I body st [] []
+  let some ps := env.targets st "x" | return false
+  let [a, b] := ps.paths | return false
+  letI : DecidableEq Ty := Ty.decEq
+  return env.resolve a == some (path "a" false) && env.resolve b == some (path "b" true) &&
+    a.steps != b.steps && (env.targets st "absent").isNone
+
+#guard joinedTargets
+
+end Kernel.ReadProgram.Fixtures
