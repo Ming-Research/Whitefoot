@@ -15,6 +15,10 @@ arrival:
 - below an ordinary root that is the place the root's version names (`own_placed`);
 - through a reference it is the one place its one selected target names (`is_through`).
 
+A reference can also refer to the readonly number of the entries a map's key set selects
+(`NumberRef`), which a read alone finds (`PlaceAt.IsNumber`). A walk through such a
+reference finds the number with the key sets of the selection (`Reached.number`).
+
 What is asked of a root is `OwnBase`, and of a reference `RefBase`: what the state and the
 store have of it at the cut, that acceptance settled the steps, and that the target's
 address is the place. Neither says that the place found is the one named.
@@ -121,6 +125,72 @@ theorem is_through (laws : StateLaws σ) (inside : PartsInside σ) {st : State �
     cases refers'
     exact ⟨source, kept⟩
 
+/-! ## A reference to a number of selected entries -/
+
+/-- The one target the reference selects names the readonly number `w` of a map, which no
+path leads to for a write. -/
+def NumberRef (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) (w : EntriesWord) : Prop :=
+  ∃ t ver, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+    t.capture ≠ .plain ∧ t.writable = false ∧ NumberAt st v s ref t [] ver w
+
+/-- A map with its table holds the number there. -/
+theorem number_stored {s : Store} {w : EntriesWord} (table : (ownedAt s w.map).any w.inMap = true) :
+    ownedAt s w.place = some w.value := by
+  obtain ⟨map, stored, inside⟩ := (Option.any_eq_true _ _).1 table
+  unfold EntriesWord.inMap at inside
+  split at inside
+  · change ownedAt s ⟨w.map.root, w.map.path ++ [Layout.lengths, w.count]⟩ = _
+    rw [ownedAt_suffix, stored]
+    exact eq_of_beq inside
+  · cases inside
+
+section Number
+
+variable {st : State σ} {a : ArrivalAt σ} {v : SValuation} {s : Store} {ref : String} {w : EntriesWord}
+
+/-- Such a reference holds the number's place, with the key sets of the selection. -/
+theorem NumberRef.content (n : NumberRef σ st v s ref w) : contentIn (evalAll σ v st) (st.canon ref) = some w.held := by
+  obtain ⟨_, _, _, _, _, found⟩ := n
+  obtain ⟨h, ty, content, _, selected, keys⟩ := found.physical
+  have selected : selectedReadPlace σ s (contentIndex (evalAll σ v st)) ty h [] = some w.place := selected
+  have none_ : EntriesWord.ofView σ ty h [] = none := by
+    have no : σ.entriesLength ty [] = false := Bool.and_false _
+    unfold EntriesWord.ofView
+    rw [no]
+    rfl
+  unfold selectedReadPlace at selected
+  rw [none_] at selected
+  have selected : selectedPlace σ s (contentIndex (evalAll σ v st)) ty h [] = some w.place := selected
+  cases h with
+  | owned _ => exact nomatch (show (none : Option Place) = some w.place from selected)
+  | range _ _ _ => exact nomatch (show (none : Option Place) = some w.place from selected)
+  | ref p ks =>
+    have here : p = w.place := Option.some.inj (show some p = some w.place from selected)
+    have keys : w.keys = ks := keys
+    rw [content, here, ← keys]
+    rfl
+
+theorem NumberRef.table (n : NumberRef σ st v s ref w) : (ownedAt s w.map).any w.inMap = true := by
+  obtain ⟨_, _, _, _, _, found⟩ := n
+  exact found.table
+
+theorem _root_.Kernel.PlaceAt.IsNumber.ref {q : PlaceAt} (is_ : q.IsNumber st a v w) :
+    q.path = [] ∧ ∃ ref, q.through = some ref ∧ NumberRef σ st v a.store ref w := by
+  obtain ⟨_, empty, ref, through, t, ver, mark, found⟩ := is_
+  exact ⟨empty, ref, through, t, ver, found.one, found.other, mark, found.number⟩
+
+/-- A place that storage paths lead to is no such number. -/
+theorem _root_.Kernel.PlaceAt.Is.ordinary {q : PlaceAt} {p : Place} (is_ : q.Is st a v p) (through : q.through = some ref)
+    (empty : q.path = []) (n : NumberRef σ st v a.store ref w) : False := by
+  obtain ⟨⟨t, one, place⟩, _⟩ := is_.2 ref through
+  obtain ⟨t', _, one', _, _, found⟩ := n
+  rw [one] at one'
+  cases one'
+  rw [empty, found.immutable] at place
+  cases place
+
+end Number
+
 end FormsProof
 
 namespace DescribeProof
@@ -148,6 +218,37 @@ theorem Reached.keys {prm : RowParams} {source : Source} {act : ActId} {at_ : Pl
     dsimp only
     rw [content]
     exact congrArg some says.1.symm
+
+/-- A walk through a reference to a number, with no step after it, finds the number. -/
+theorem Reached.number {prm : RowParams} {source : Source} {act : ActId} {at_ : PlaceAt} {steps : List Tree}
+    {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {v : SValuation} {kp : KeyedPlace}
+    (says : Reached prm source act at_ steps st b v kp) {ref : String} (through : at_.through = some ref)
+    (empty : at_.path = []) {w : EntriesWord} (n : NumberRef (R.setting src) st v b.store ref w) :
+    kp.place = w.place ∧ kp.keys = w.keys := by
+  rcases says with ⟨_, none_, _⟩ | ⟨ref', goes, ⟨p, ks, content, says⟩ | ⟨rb, es, ks, content, _⟩⟩
+  · rw [through] at none_
+    cases none_
+  · rw [through] at goes
+    cases goes
+    have same : Held.ref w.place w.keys = .ref p ks := Option.some.inj (n.content.symm.trans content)
+    injection same with here keys_
+    subst here
+    subst keys_
+    obtain ⟨keys, more, place, _, row, _⟩ := says
+    have leads := row _ (ownedAt_get (number_stored n.table))
+    rw [empty] at leads
+    have none_ : more = [] := by
+      cases steps with
+      | nil => exact leads.2
+      | cons k rest =>
+        obtain ⟨_, _, _, _, is, _⟩ := leads
+        cases is
+    subst none_
+    rw [List.append_nil] at place
+    exact ⟨place, keys⟩
+  · rw [through] at goes
+    cases goes
+    exact nomatch (show Held.ref w.place w.keys = .range rb es ks from Option.some.inj (n.content.symm.trans content))
 
 /-- What a cut has of an ordinary root a place's steps lead on from: its version and its
 typed value, that the setting takes the steps, and that acceptance settled them. -/

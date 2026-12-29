@@ -53,8 +53,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 taken and names what the row goes on with, where the base holds a value of that measure. -/
 theorem stored_named (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
-    (sized : ∀ z : Int, inTypeRange (R.setting src) (.owned (.int 64 false z)) ((R.setting src).int 64 false) = true →
-      (R.setting src).typed (.int 64 false z) ((R.setting src).int 64 false) = true)
+    (words : CountWords (R.setting src))
     {ps bs : List Tree} {how : MeasureRead} {t : Tok} {name : String} {act : Act (R.setting src)}
     (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
     (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (.node "place" bs, how))
@@ -68,7 +67,7 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps ((Tree.node "place" bs).kids.drop 1))
           (st.applyAll as) c v kp ∧
         (PlaceThere c.store kp.place → at_.InUse (st.applyAll as) (act :: later) →
-          at_.Is (st.applyAll as) c v kp.place) ∧ at_.Keys (st.applyAll as) v kp.keys)
+          at_.Reads (st.applyAll as) c v kp) ∧ at_.Keys (st.applyAll as) v kp.keys)
     (typed : TypedAfter rd (st.applyAll as) [act] (atomExpr (.node "atom" [.node "place" ps])) name) {h : Held}
     (has : FoundCut R src m prior s f fn rd q written (.node "place" bs) at_ (act :: later) (st.applyAll as) c out →
       at_.InUse (st.applyAll as) (act :: later) → ∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
@@ -93,14 +92,32 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
     fun none_ r root => (root_ordinary given found edge placed taken none_ root).1
   have goes : ∀ r, at_.root = some r → ∃ act' ∈ act :: later, act'.place? = some ⟨.root r, at_.path⟩ := fun r root =>
     ⟨act, List.mem_cons_self, measuring_root measuring root⟩
-  obtain ⟨last', taken', named⟩ := measure_names (h := h) prem.laws sized well
+  obtain ⟨last', taken', named⟩ := measure_names (h := h) prem.laws words.sized well
     ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_) measuring formed
     (fun _ type => measure_selects given measure mem last cut measuring type) fun v holds covers => by
       obtain ⟨u, got, says⟩ := has cut use v holds covers
-      obtain ⟨reached, is_, _⟩ := value v holds covers
-      have is_ := is_ (.inr ⟨u, got⟩) use
-      exact ⟨is_, fun u got => facts.reads prem.laws cut use goes ordinary holds covers reached is_ got,
-        measures.based cut measuring use v holds covers, u, got, says⟩
+      obtain ⟨reached, reads, _⟩ := value v holds covers
+      rcases reads (.inr ⟨u, got⟩) use with is_ | ⟨w, at_w, _, number⟩
+      · exact ⟨is_, fun u got => facts.reads prem.laws cut use goes ordinary holds covers reached is_ got,
+          measures.based cut measuring use v holds covers, u, got, says⟩
+      · -- A number of selected entries has no measure.
+        obtain ⟨empty, ref, through, n⟩ := number.ref
+        obtain ⟨_, _, fits⟩ := facts.number cut ref w through empty use v holds covers n
+        have same := number_stored n.table
+        rw [at_w, owned_of_get got] at same
+        cases same
+        obtain ⟨ty, type⟩ := measuring_typeAt measuring formed
+        obtain ⟨ref', rty, through', refers, leads⟩ := type.2 number.1
+        rw [through] at through'
+        cases through'
+        rw [empty] at leads
+        have leads : some rty = some ty := leads
+        cases leads
+        obtain ⟨_, _, value', _⟩ := says rty (fits rty refers) (measure_selects given measure mem last cut measuring type)
+        have none_ : (R.setting src).measure rty t.text w.value = none :=
+          words.unmeasured _ _ _ rty t.text (fits rty refers)
+        rw [none_] at value'
+        cases value'
   exact ⟨measuring_roots prem.laws well measuring formed, last', taken',
     fun w holds _ => stands_for typed (named w holds).1 (named w holds).2⟩
 
@@ -108,9 +125,7 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
 theorem stored_evaluated (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
     (inside : PartsInside (R.setting src))
-    (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
-    (sized : ∀ z : Int, inTypeRange (R.setting src) (.owned (.int 64 false z)) ((R.setting src).int 64 false) = true →
-      (R.setting src).typed (.int 64 false z) ((R.setting src).int 64 false) = true)
+    (words : CountWords (R.setting src))
     {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {ps : List Tree}
     (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn) {base : Tree} {how : MeasureRead}
     (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (base, how))
@@ -144,10 +159,10 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
         (Held → Row Q) → Row Q) = fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel
           (.node "place" bs) fun _ => k (.owned (.int 64 false z)) := funext fun k => withAtom_constant measure k
     rw [walk] at stands ⊢
-    refine (places_found given facts inside counts atoms le rfl walked found edge_ placed stands).bind_used
+    refine (places_found given facts inside words.counts atoms le rfl walked found edge_ placed stands).bind_used
       (V := fun _ (k : Held → Row Q) => k (.owned (.int 64 false z))) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
     intro events y y' c out taken left value alike beside
-    obtain ⟨roots, last', taken', named⟩ := stored_named given facts measures sized mem measure last walked found measuring
+    obtain ⟨roots, last', taken', named⟩ := stored_named given facts measures words mem measure last walked found measuring
       edge_ placed taken beside value (TypedAfter.after typed) (h := .owned (.int 64 false z)) fun cut use v holds covers => by
         obtain ⟨u, got⟩ := measures.present measure mem cut use v holds covers y (value v holds covers).1
         refine ⟨u, got, fun ty fits selects => ?_⟩
@@ -158,11 +173,11 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
         (Held → Row Q) → Row Q) = fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel
           (.node "place" bs) fun y => .read (y.below path).place k := funext fun k => withAtom_word measure k
     rw [walk] at stands ⊢
-    refine (places_found given facts inside counts atoms le rfl walked found edge_ placed stands).bind_used
+    refine (places_found given facts inside words.counts atoms le rfl walked found edge_ placed stands).bind_used
       (V := fun y (k : Held → Row Q) => .read (y.below path).place k) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
     intro events y y' c out taken left value alike beside
     cases alike
-    have named := fun (h : Held) => stored_named (h := h) given facts measures sized mem measure last walked found measuring
+    have named := fun (h : Held) => stored_named (h := h) given facts measures words mem measure last walked found measuring
       edge_ placed taken beside value (TypedAfter.after typed)
     have rootless : Formed.Rootless as := (Formed.walks_rootless rd fl).place _ _ _ found
     obtain ⟨well, formed⟩ := (given.edge (K.edge_after rootless edge_ taken)).formed prem.accepts prem.reads prem.laws
@@ -371,9 +386,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
 theorem reads_found (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
     (inside : PartsInside (R.setting src))
-    (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
-    (sized : ∀ z : Int, inTypeRange (R.setting src) (.owned (.int 64 false z)) ((R.setting src).int 64 false) = true →
-      (R.setting src).typed (.int 64 false z) ((R.setting src).int 64 false) = true)
+    (words : CountWords (R.setting src))
     {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {p : Tree} (is : p.prod = "place")
     (mem : (q, written (placeExpr p)) ∈ typedExprs fn) : AtomTaken K rd fuel (.node "atom" [p]) := by
   intro fuel' name acts x gives later st b held acc k edge placed stands
@@ -398,36 +411,34 @@ theorem reads_found (given : OperandPremises env start received m prior s f K fn
     have is : pr = "place" := is
     subst is
     cases measure : measured? (R.params src) (R.source src) (.node "place" ps) with
-    | none => exact place_read_evaluated given facts inside counts atoms (by omega) mem measure gives edge placed stands
+    | none => exact place_read_evaluated given facts inside words.counts atoms (by omega) mem measure gives edge placed stands
     | some made =>
       obtain ⟨base, how⟩ := made
       cases how with
       | constant z =>
-        exact stored_evaluated given facts measures inside counts sized atoms (by omega) mem measure (.inl ⟨z, rfl⟩) gives edge
+        exact stored_evaluated given facts measures inside words atoms (by omega) mem measure (.inl ⟨z, rfl⟩) gives edge
           placed stands
       | word path =>
-        exact stored_evaluated given facts measures inside counts sized atoms (by omega) mem measure (.inr ⟨path, rfl⟩) gives
+        exact stored_evaluated given facts measures inside words atoms (by omega) mem measure (.inr ⟨path, rfl⟩) gives
           edge placed stands
       | elements =>
-        exact length_evaluated given facts measures counts atoms (by omega) mem measure (.inl rfl) gives edge placed stands
+        exact length_evaluated given facts measures words.counts atoms (by omega) mem measure (.inl rfl) gives edge placed stands
       | entries =>
-        exact length_evaluated given facts measures counts atoms (by omega) mem measure (.inr rfl) gives edge placed stands
+        exact length_evaluated given facts measures words.counts atoms (by omega) mem measure (.inr rfl) gives edge placed stands
 
 /-- The step for places, from what the cuts of the edge have. -/
 theorem places_of_facts (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
     (inside : PartsInside (R.setting src))
-    (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
-    (sized : ∀ z : Int, inTypeRange (R.setting src) (.owned (.int 64 false z)) ((R.setting src).int 64 false) = true →
-      (R.setting src).typed (.int 64 false z) ((R.setting src).int 64 false) = true)
+    (words : CountWords (R.setting src))
     {n : Nat} (atoms : AtomsTo K fn rd q written n) : PlacesTo K fn rd q written (n + 1) where
   places := fun _ le _ is walked _ _ _ _ found _ _ _ _ _ _ edge placed stands =>
     Evaluated.map (g := fun h => h) (g' := fun h => h)
-      (places_found given facts inside counts atoms le is (.of_walked is walked) found edge placed stands)
+      (places_found given facts inside words.counts atoms le is (.of_walked is walked) found edge placed stands)
       (fun _ _ _ _ h => ⟨fun there => h.2.1 (.inl there), h.2.2⟩) fun _ _ same => same
   runs := fun _ le _ _ borrowed mem _ _ _ _ gives _ _ _ _ _ _ edge placed stands =>
-    runs_found given facts counts atoms le borrowed mem gives edge placed stands
-  reads := fun _ le _ is mem => reads_found given facts measures inside counts sized atoms le is mem
+    runs_found given facts words.counts atoms le borrowed mem gives edge placed stands
+  reads := fun _ le _ is mem => reads_found given facts measures inside words atoms le is mem
 
 end Measures
 

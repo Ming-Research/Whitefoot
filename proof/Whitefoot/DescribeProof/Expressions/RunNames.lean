@@ -458,6 +458,50 @@ theorem place_made {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {a
       obtain ⟨init, last, rfl, main⟩ := run_last ran
       exact ActsMake.left ⟨last, List.mem_append_right _ List.mem_cons_self, main⟩
 
+/-- Steps whose path is empty are none. -/
+theorem steps_none {rd : ActReads σ} {name : String} {steps : List Tree} {fuel j : Nat} {as : List (Act σ)}
+    (gives : stepsActs rd name fuel j steps = some (as, [])) : steps = [] ∧ as = [] := by
+  cases fuel with
+  | zero =>
+    unfold stepsActs at gives
+    cases gives
+  | succ fuel =>
+    cases steps with
+    | nil =>
+      unfold stepsActs at gives
+      cases gives
+      exact ⟨rfl, rfl⟩
+    | cons s rest =>
+      rcases steps_cons gives with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, is⟩ | ⟨_, _, _, _, _, is⟩
+      · cases is
+      · cases is
+
+/-- Where no step follows the reference a place goes through, the last act of the place
+gives that reference. -/
+theorem place_last {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {acts : List (Act σ)} {at_ : PlaceAt}
+    (found : placeActs rd name fuel p = some (acts, at_)) (empty : at_.path = []) {ref : String}
+    (through : at_.through = some ref) : ∃ init last, acts = init ++ [last] ∧ mainName last = some ref := by
+  cases fuel with
+  | zero =>
+    unfold placeActs at found
+    cases found
+  | succ fuel =>
+    obtain ⟨x, r, steps, _, _, ⟨_, _, _, none_, _⟩ | ⟨_, _, _, as, _, _, gives, is, _, goes, _⟩ |
+      ⟨_, _, _, run, as, made, bs, _, _, _, _, ran, gives, is, _, goes, _⟩⟩ := place_cases found
+    · rw [none_] at through
+      cases through
+    · rw [empty] at gives
+      obtain ⟨_, rfl⟩ := steps_none gives
+      rw [goes] at through
+      cases through
+      exact ⟨[], _, is, rfl⟩
+    · rw [empty] at gives
+      obtain ⟨_, rfl⟩ := steps_none gives
+      rw [goes] at through
+      cases through
+      obtain ⟨init, last, rfl, main⟩ := run_last ran
+      exact ⟨init, last, by rw [is, List.append_nil], main⟩
+
 /-- The paths a reading gives the places its bindings refer to have no offset it knows. -/
 def WildPlaces (rd : ActReads σ) : Prop :=
   ∀ r rp, rd.place r = some rp → ∀ n ∈ SPath.subscripts rp.path, n = "*"

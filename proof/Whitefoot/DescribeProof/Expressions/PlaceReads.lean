@@ -6,7 +6,9 @@ import Whitefoot.DescribeProof.Expressions.PlacesJoined
 
 `place_read_evaluated` is the part `reads` of the induction's step (`PlacesTo`) for an atom
 that is a place and no measure of one: the walk finds the place, and the act that reads it
-gives what the store has there.
+gives what the store has there. A number of selected entries is read by its own rule
+(`number_place_read`), and which of the two a place is can differ between valuations
+(`each_taken`).
 
 A place that holds a value of its own is read as `ReadsAt` says, of the type its path leads
 to (`read_fits`). One that holds a reference is a binding as a whole (`StepsSay.whole`), and
@@ -144,6 +146,40 @@ theorem read_fits (laws : StateLaws σ) (well : st.WellFormed = true) (reading :
       rw [refers, Option.bind_some] at leads
       exact ⟨t, value, typedHeld_of_typed laws (fits t (by rw [pathTy_canonical]; exact leads))⟩
 
+/-- The number of selected entries is of the type the read gives its name. -/
+theorem number_fits (laws : StateLaws σ) (well : st.WellFormed = true) (reading : at_.reading name = some act)
+    (formed : act.formedIn st = true) (root : at_.root = none) (empty : at_.path = []) {ref : String}
+    (through : at_.through = some ref) {u : Owned}
+    (fits : ∀ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty → σ.typed u ty = true) : ∃ t,
+      (st.perform act).tyOf ((st.perform act).canon name) = some t ∧ typedHeld σ (.owned u) t = true := by
+  simp only [PlaceAt.reading, root, through, empty, Option.map_some, Option.some.injEq] at reading
+  subst reading
+  obtain ⟨t, leads, value⟩ := RootTypes.value_readThrough laws (wellFormed_iff.1 well) formed
+  have leads : ((st.tyOf (st.canon ref)).bind σ.referent).bind (fun t => pathTy σ t []) = some t := leads
+  obtain ⟨rty, refers, is⟩ := Option.bind_eq_some_iff.1 leads
+  have is : some rty = some t := is
+  cases is
+  exact ⟨rty, value, typedHeld_of_typed laws (fits rty refers)⟩
+
+/-- An act taken under each valuation admitted before it, by whatever rule for each, is
+taken under all of them, and what each rule says of the valuations after it holds. -/
+theorem each_taken {a : ArrivalAt σ} {prior P : SValuation → Prop}
+    (each : ∀ v, prior v → CoversUnder σ st a v →
+      ∃ last, ActsTaken σ st [act] a a (fun u => u = v) last ∧ ∀ w, last w → P w) :
+    ∃ last, ActsTaken σ st [act] a a prior last ∧ ∀ w, last w → P w := by
+  refine ⟨_, taken_one fun v holds covers => ?_, fun w from_ => ?_⟩
+  · obtain ⟨_, taken, _⟩ := each v holds covers
+    cases taken with
+    | cons _ _ _ _ _ _ _ _ here rest =>
+      cases rest
+      exact here v rfl covers
+  · obtain ⟨v, batch, holds, covers, more⟩ := from_
+    obtain ⟨_, taken, says⟩ := each v holds covers
+    cases taken with
+    | cons _ _ _ _ _ _ _ _ _ rest =>
+      cases rest
+      exact says w ⟨v, batch, rfl, covers, more⟩
+
 end Reading
 
 end FormsProof
@@ -193,7 +229,8 @@ theorem CutFacts.reads (facts : CutFacts R src m prior s f fn rd q written) (law
       rw [ordinary through r root] at formal
       cases formal
     | some ref => exact facts.formal cut ref r d through root formal (goes r root) use v holds covers kp says u got
-  · obtain ⟨refTy, ty', base⟩ := facts.through cut ref h through use v holds covers kp says content
+  · obtain ⟨refTy, ty', base⟩ := facts.through cut ref h through use v holds covers
+      (fun empty _ n => is_.ordinary through empty n) kp says content
     have same := base.type
     rw [type] at same
     cases same
@@ -218,7 +255,9 @@ theorem CutFacts.whole (facts : CutFacts R src m prior s f fn rd q written) (law
         ∃ b es ks, h = .range b es ks ∧ ElementSays (R.params src) (R.source src) es ks
           (reachedSteps (p.kids.drop 1)) at_.path st c v kp) → False := by
     intro ref h goes content found
-    obtain ⟨_, _, base⟩ := facts.through cut ref h goes use v holds covers kp says content
+    obtain ⟨_, _, base⟩ := facts.through cut ref h goes use v holds covers (fun nowhere w n => by
+      rw [(says.number goes nowhere n).1, number_stored n.table] at empty
+      cases empty) kp says content
     obtain ⟨_, w, got⟩ := base.found laws found
     rw [got] at empty
     cases empty
@@ -305,17 +344,40 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
     have same := ownedAt_get value_
     rw [got] at same
     cases same
-    have names : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
-        at_.Names (st.applyAll as) c v y.place ∧ ReadsAt (st.applyAll as) c v at_ y.place u := fun v holds covers =>
-      let says := value v holds covers
-      let is_ := says.2.1 (.inl there) use
-      ⟨is_.names, facts.reads prem.laws cut use goes_ ordinary holds covers says.1 is_ got⟩
-    obtain ⟨last, taken', content⟩ := place_read prem.laws well
-      ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_) reading formed got names
+    have ways : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
+        (at_.Names (st.applyAll as) c v y.place ∧ ReadsAt (st.applyAll as) c v at_ y.place u) ∨
+          ∃ w : EntriesWord, w.place = y.place ∧ w.value = u ∧ at_.IsNumber (st.applyAll as) c v w ∧
+            ∀ ref, at_.through = some ref → TargetKept (R.setting src) (st.applyAll as) v ref ∧
+              ∀ ty, ((st.applyAll as).tyOf ((st.applyAll as).canon ref)).bind (R.setting src).referent = some ty →
+                (R.setting src).typed u ty = true := by
+      intro v holds covers
+      obtain ⟨reached, reads, _⟩ := value v holds covers
+      rcases reads (.inl there) use with is_ | ⟨w, at_w, _, is_⟩
+      · exact .inl ⟨is_.names, facts.reads prem.laws cut use goes_ ordinary holds covers reached is_ got⟩
+      · obtain ⟨empty, ref, through, n⟩ := is_.ref
+        have same := number_stored n.table
+        rw [at_w, value_] at same
+        cases same
+        refine .inr ⟨w, at_w, rfl, is_, fun ref' through' => ?_⟩
+        rw [through] at through'
+        cases through'
+        exact (facts.number cut ref w through empty use v holds covers n).2
+    obtain ⟨last, taken', content⟩ := each_taken (act := act) (prior := out)
+      (P := fun w => contentIn (evalAll (R.setting src) w ((st.applyAll as).perform act))
+        (((st.applyAll as).perform act).canon x) = some (.owned u)) fun v holds covers => by
+        rcases ways v holds covers with named | number
+        · exact place_read prem.laws well ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_)
+            reading formed got fun v' is _ => by
+              cases is
+              exact named
+        · exact number_place_read prem.laws well reading formed got fun v' is _ => by
+            cases is
+            exact number
     refine ⟨last, taken', fun w holds covers => stands_for typedAfter (content w holds) ?_⟩
     obtain ⟨⟨v, holds, covers⟩, _⟩ := acts_back taken' ⟨w, holds, covers⟩
-    obtain ⟨named, reads⟩ := names v holds covers
-    exact read_fits prem.laws well reading formed covers named reads got
+    rcases ways v holds covers with ⟨named, reads⟩ | ⟨w, _, _, ⟨root, empty, ref, through, _⟩, fits⟩
+    · exact read_fits prem.laws well reading formed covers named reads got
+    · exact number_fits prem.laws well reading formed root empty through (fits ref through).2
   | none =>
     obtain ⟨taken', named⟩ := named_after (st := st.applyAll as) (act := act) (name := x) (a := c) (prior := out)
       (h := h) fun v ⟨u, holds, before, _⟩ covers => by

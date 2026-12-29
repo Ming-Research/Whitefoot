@@ -16,6 +16,11 @@ after them, where only acts of operands (`EmptiesAll`) are left of the place's:
   binding, which ends what is known of a run no binding holds. `through_known` carries what
   was found over it.
 
+A reference can refer to the readonly number of the entries a map's key set selects
+(`HoldsNumber`). No location of storage names it, so the premises about where a target lies
+speak of other references (`AddressesAlike.address`, `TargetsWithin`), and of these
+`TargetsNumbers` does.
+
 No premise says that a walk goes on, that a place is found, or that the place found is the
 one the acts name.
 -/
@@ -70,6 +75,11 @@ structure GivenCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List
   cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out
   last : ∃ name fuel init act, placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧ mainName act = some ref
 
+/-- What a reference holds is the readonly number `w` of a map's selected entries, which has
+its place in the map's own table [PRE-1, MSR-1]. -/
+def HoldsNumber (s : Store) (h : Held) (w : EntriesWord) : Prop :=
+  h = w.held ∧ (ownedAt s w.map).any w.inMap = true
+
 /-- A reference a place in use goes through may be used and refers to values of its type,
 and where it is given it selects one target, whose input at a join is kept. So does what a
 parameter captured where a later act goes to its referent (#2161). A place that is all its
@@ -98,7 +108,7 @@ structure ReferencesLive : Prop where
 /-- Below a parameter's referent, the way of its version and the way of its capture lead to
 one place (#2191): for the referent a later act goes to (`root`) or a reference in use is
 known to refer to the whole of (`known`), for the plain target of a reference (`through`), and for the run or the saved reference another target is measured from
-(`address`). Each speaks of a value that is there, at the steps `front` a place starts with. -/
+(`address`), but not where the place is a number of selected entries. Each speaks of a value that is there, at the steps `front` a place starts with. -/
 structure AddressesAlike : Prop where
   root : ∀ {after later st c out act r front more d}, StandCut R src m prior s f rd after later st c out → act ∈ later →
     act.place? = some ⟨.root r, front ++ more⟩ → st.formal? r = some d → ∀ v, out v → CoversUnder (R.setting src) st c v →
@@ -126,7 +136,7 @@ structure AddressesAlike : Prop where
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
         (R.setting src).referent refTy = some ty →
           (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
-            t.capture ≠ .plain →
+            t.capture ≠ .plain → (at_.path = [] → ∀ w, ¬ HoldsNumber c.store h w) →
               selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v st)) ty h
                   (front.canonical st.canon) = some p → ownedAt c.store p = some u →
                 (rangeAddress (R.setting src) st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
@@ -172,20 +182,33 @@ def TargetsTyped : Prop :=
           (st.formal? t.root).isSome = true → VersionTyped st v t.root
 
 /-- Where a reference is given, what it refers to lies within the places its selected target
-names, unless that names the one place itself (#2256). -/
+names, unless that names the one place itself or the place is a number of selected entries
+(#2256). -/
 def TargetsWithin : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ t,
-      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
-        t.capture ≠ .plain → heldWithin (R.setting src) st v t (t.capture.source (st.canon ref)) = true
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h t,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
+        (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+          t.capture ≠ .plain → (at_.path = [] → ∀ w, ¬ HoldsNumber c.store h w) →
+            heldWithin (R.setting src) st v t (t.capture.source (st.canon ref)) = true
 
-/-- No place goes through a reference to the number of the entries a map's key set selects,
-which is read as a length alone (#2229). -/
-def TargetsPlaces : Prop :=
+/-- Where a reference to a number of selected entries is given and no step follows it, its
+target is of one of two kinds (#2259). It names the storage the number is in, as the target
+of a parameter that was passed the number does. Or it is marked as one that may name such a
+number, and the version of its root gives the same number that the reference holds
+(`NumberAt`); the acts then know no root of the reference. -/
+def TargetsNumbers : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ t,
-      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
-        t.entriesLength = false
+    at_.path = [] → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h w t,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → HoldsNumber c.store h w →
+        (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+          t.capture ≠ .plain →
+            (heldWithin (R.setting src) st v t (t.capture.source (st.canon ref)) = true ∧
+              (rangeAddress (R.setting src) st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+                t.capture.below).map Prod.fst = some w.place) ∨
+            (at_.root = none ∧ t.writable = false ∧
+              (t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root) ∧
+                ∃ ver, NumberAt st v c.store ref t [] ver w)
 
 /-- What the acts know of a reference that refers to the elements of a run: a target it can
 have is a run (`run`, #2161); the root the acts know it to refer to the whole of is one of
@@ -259,7 +282,7 @@ structure ThroughPremises : Prop where
   captures : CapturesKept R src m prior s f rd
   parameters : ParametersHeld R src m prior s f rd
   within : TargetsWithin R src m prior s f fn rd q written
-  places : TargetsPlaces R src m prior s f fn rd q written
+  numbers : TargetsNumbers R src m prior s f fn rd q written
 
 /-- The premises of the step for places. Each field is one owner's, or a law of the setting
 or of the source's cells. -/
@@ -332,6 +355,16 @@ theorem ThroughCut.given (cut : ThroughCut R src m prior s f fn rd q written p a
     rw [← State.applyAll_append, ← same]
     exact more
   · rw [same, State.applyAll_append]
+
+/-- Where no step follows the reference, the cut where a place was found is the one right
+after the act that gives it. -/
+theorem ThroughCut.whole (cut : ThroughCut R src m prior s f fn rd q written p at_ ref [] later st c out)
+    (empty : at_.path = []) : GivenCut R src m prior s f fn rd q written p at_ ref [] later st c out := by
+  refine ⟨cut, ?_⟩
+  obtain ⟨name, fuel, done, _, _, _, found, _⟩ := cut.acts
+  rw [List.append_nil] at found
+  obtain ⟨init, last, rfl, main⟩ := place_last found empty cut.through
+  exact ⟨name, fuel, init, last, by rw [List.append_nil]; exact found, main⟩
 
 /-- A cut where a place was found is one where the reference it goes through has been given. -/
 theorem FoundCut.through (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)

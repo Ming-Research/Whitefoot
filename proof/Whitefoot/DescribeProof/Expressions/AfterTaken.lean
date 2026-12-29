@@ -98,7 +98,7 @@ theorem selected_nil (s u : Store) (idx : String → Option Int) (ty : σ.Ty) (g
 /-- What a target's path names has the root of each place the reference holds. -/
 theorem source_known {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {S : Store}
     {proj : Option String} {p : Place} {baseTy target : σ.Ty} {t : RefTarget} {h : Held}
-    (ordinary : t.entriesLength = false) (source : SourceAt memo tyOf S proj p baseTy target t h) {e : Place} (mem : e ∈ heldPlaces h) :
+    (ordinary : t.capture ≠ .plain → t.entriesLength = false) (source : SourceAt memo tyOf S proj p baseTy target t h) {e : Place} (mem : e ∈ heldPlaces h) :
     ∃ parent q0, parentIn memo proj p = some parent ∧ q0.root = e.root ∧
       (KnownAt σ memo S p baseTy parent t.path q0 ∨
         selectedPlace σ S (contentIndex memo) baseTy parent t.path = some q0) := by
@@ -106,11 +106,11 @@ theorem source_known {memo : List (String × Option Held)} {tyOf : String → Op
   | owned _ => exact source.elim
   | ref q ks =>
     obtain rfl : e = q := List.mem_singleton.1 mem
-    rcases source with ⟨_, _, parent, at_, selected⟩ | ⟨_, _, _, parent, at_, ⟨q0, known, covers⟩, _⟩ | ⟨number, _⟩ |
+    rcases source with ⟨_, _, parent, at_, selected⟩ | ⟨_, _, _, parent, at_, ⟨q0, known, covers⟩, _⟩ | ⟨number, other, _⟩ |
       ⟨par, below, held, ty, _, _, _, _, _, selected, more⟩
     · exact ⟨parent, e, at_, rfl, .inr selected⟩
     · exact ⟨parent, q0, at_, (covers_root covers).symm, .inl known⟩
-    · rw [ordinary] at number
+    · rw [ordinary other] at number
       cases number
     · rcases more with ⟨b, es, ks', rfl, ⟨_, _, parent, at_, ⟨q0, known, covers⟩, _, each⟩, _⟩ |
         ⟨q', ks', rfl, parent, at_, ⟨q0, known, covers⟩, _⟩
@@ -131,7 +131,7 @@ theorem source_known {memo : List (String × Option Held)} {tyOf : String → Op
 /-- A target leads to what a reference holds in the store some roots have been taken from,
 where a place the reference holds has a root there. -/
 theorem targetAt_emptied {st : State σ} {v : SValuation} {s u : Store} (h : Emptied s u) {t : RefTarget} {g : Held}
-    {ty : σ.Ty} (ordinary : t.entriesLength = false) (at_ : targetAt σ st v s t g ty = true) {e : Place} (mem : e ∈ heldPlaces g)
+    {ty : σ.Ty} (ordinary : t.capture ≠ .plain → t.entriesLength = false) (at_ : targetAt σ st v s t g ty = true) {e : Place} (mem : e ∈ heldPlaces g)
     (there : (u.root? e.root).isSome = true) : targetAt σ st v u t g ty = true := by
   obtain ⟨p, ver, baseTy, hp, hr, hv, hty, source⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
     (tyOf := st.tyOf) at_ (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
@@ -157,10 +157,10 @@ theorem targetAt_emptied {st : State σ} {v : SValuation} {s u : Store} (h : Emp
       simp only [hp, hr, hv, hty, hpar, hbase, hb]
     | ref q ks =>
       obtain rfl : e = q := List.mem_singleton.1 mem
-      rcases source with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨number, _⟩ |
-        ⟨par, below, held, srcTy, capture, _, content, refers, _, selected, more⟩
-      · unfold targetAt
-        simp only [hp, hr, hv, hty, hpar, hbase, plain, ordinary, Bool.false_eq_true, ↓reduceIte]
+      rcases source with ⟨plain, _⟩ | ⟨saved, _, ordinary, _⟩ | ⟨number, other, _⟩ |
+        ⟨par, below, held, srcTy, capture, ordinary, content, refers, _, selected, more⟩
+      · cases marked : t.entriesLength <;> unfold targetAt <;>
+          simp only [hp, hr, hv, hty, hpar, hbase, plain, marked, Bool.false_eq_true, ↓reduceIte]
       · cases capture : t.capture with
         | saved l =>
           unfold targetAt
@@ -168,7 +168,7 @@ theorem targetAt_emptied {st : State σ} {v : SValuation} {s u : Store} (h : Emp
         | _ =>
           rw [capture] at saved
           cases saved
-      · rw [ordinary] at number
+      · rw [ordinary other] at number
         cases number
       · have hbelow : selectedPlace σ u (contentIndex (evalAll σ v st)) srcTy held below =
             selectedPlace σ s (contentIndex (evalAll σ v st)) srcTy held below := by
@@ -191,7 +191,7 @@ theorem targetAt_emptied {st : State σ} {v : SValuation} {s u : Store} (h : Emp
 /-- Each place a reference holds is of the storage of its target's root, where that is no
 parameter's referent. -/
 theorem target_root {st : State σ} {v : SValuation} {s : Store} {t : RefTarget} {g : Held} {ty : σ.Ty}
-    (ordinary : t.entriesLength = false)
+    (ordinary : t.capture ≠ .plain → t.entriesLength = false)
     (at_ : targetAt σ st v s t g ty = true) {e : Place} (mem : e ∈ heldPlaces g) (own : st.formal? t.root = none)
     {p : Place} (place : v.place t.root = some p) : e.root = p.root := by
   obtain ⟨p', ver, baseTy, hp, _, _, _, source⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
@@ -375,7 +375,7 @@ variable {act : ActId} {S T : State σ} {a b : Store} {v w : SValuation}
 theorem source_after (h : AfterTaken act S T a b v w) {ref : String} (known : Known S ref)
     (has_ : S.has (S.canon ref) = true) {held : Held} {ty : σ.Ty} (selected : SelectedSource σ S v a ref held ty)
     (ordinary : ∀ t, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
-      t.entriesLength = false)
+      t.capture ≠ .plain → t.entriesLength = false)
     {e : Place} (mem : e ∈ heldPlaces held) (there : (b.root? e.root).isSome = true) :
     SelectedSource σ T w b ref held ty := by
   have before : ∀ n, S.targetsOf n (S.canon ref) = S.targetsOf n ref := fun n =>
@@ -384,7 +384,7 @@ theorem source_after (h : AfterTaken act S T a b v w) {ref : String} (known : Kn
     rw [← h.carried.names ref known]
     exact targets_canon n (by rw [h.carried.names ref known]; exact h.carried.self has_)
   have back : ∀ t, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) = [t] →
-      t.entriesLength = false := fun t one => ordinary t (by rw [← filter_carried h.carried known has_]; exact one)
+      t.capture ≠ .plain → t.entriesLength = false := fun t one => ordinary t (by rw [← filter_carried h.carried known has_]; exact one)
   have moved : SelectedSource σ T w a (S.canon ref) held ty := by
     refine ClauseReads.selected_move h.carried.before h.carried.before h.carried.after (fun _ inside => inside)
       h.carried.adds.nodes rfl h.carried.known h.carried.inputs h.carried.took h.carried.place has_
@@ -408,7 +408,8 @@ theorem kept_after (h : AfterTaken act S T a b v w) {ref : String} (known : Know
   exact before
 
 /-- The root of its target still has the version it had. -/
-theorem root_after (h : AfterTaken act S T a b v w) {t : RefTarget} (ordinary : t.entriesLength = false) {held : Held} {ty : σ.Ty}
+theorem root_after (h : AfterTaken act S T a b v w) {t : RefTarget}
+    (ordinary : t.capture ≠ .plain → t.entriesLength = false) {held : Held} {ty : σ.Ty}
     (leads : targetAt σ S v a t held ty = true) {e : Place} (mem : e ∈ heldPlaces held)
     (there : (b.root? e.root).isSome = true) : T.rootVer t.root = S.rootVer t.root := by
   rcases h.roots t.root with same | ⟨gone, own, at_⟩
@@ -421,7 +422,7 @@ theorem within_after (h : AfterTaken act S T a b v w) {t : RefTarget} {held : He
     (leads : targetAt σ S v a t held ty = true) {e : Place} (mem : e ∈ heldPlaces held)
     (there : (b.root? e.root).isSome = true) {x : String} (has_ : S.has x = true)
     (within : heldWithin σ S v t x = true) : heldWithin σ T w t x = true := by
-  rw [heldWithin_carried h.carried has_ t (h.root_after (heldWithin_ordinary within) leads mem there)]
+  rw [heldWithin_carried h.carried has_ t (h.root_after (fun _ => heldWithin_ordinary within) leads mem there)]
   exact within
 
 end AfterTaken

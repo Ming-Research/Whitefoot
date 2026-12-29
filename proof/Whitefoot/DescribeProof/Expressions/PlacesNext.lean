@@ -25,8 +25,10 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
     (P : PlacesPremises R src m prior s f fn rd q written) : CutFacts R src m prior s f fn rd q written where
   own := fun cut direct r root use v holds covers kp reached w here =>
     own_base given P.measured P.inside P.counts P.settles cut direct r root use v holds covers kp reached w here
-  through := fun cut _ _ goes use _ holds covers _ reached content =>
-    ref_base given P.measured P.inside P.counts P.settles P.through cut goes use holds covers reached content
+  through := fun cut _ _ goes use _ holds covers ordinary _ reached content =>
+    ref_base given P.measured P.inside P.counts P.settles P.through cut goes use holds covers ordinary reached content
+  number := fun cut _ _ goes empty use _ holds covers n =>
+    number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n
   formal := by
     intro p at_ later st c out cut ref r d goes root formal to use v holds covers kp reached _ _
     obtain ⟨_, _, prem⟩ := given.premises
@@ -39,7 +41,10 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         cases goes'
         exact ⟨_, content⟩
     obtain ⟨refTy, ty, base⟩ :=
-      ref_base given P.measured P.inside P.counts P.settles P.through cut goes use holds covers reached content
+      ref_base given P.measured P.inside P.counts P.settles P.through cut goes use holds covers (fun empty w n => by
+        have none_ := (number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n).1.1
+        rw [root] at none_
+        cases none_) reached content
     exact formal_base P.through prem.laws cut goes use holds covers reached content base root formal to
   runs := P.runs
   elements := fun is walked found goes makes edge placed taken content _ =>
@@ -91,8 +96,12 @@ theorem constant_present (given : OperandPremises env start received m prior s f
           ∃ b' es ks, h = .range b' es ks ∧ ElementSays (R.params src) (R.source src) es ks
             (reachedSteps (b.kids.drop 1)) at_.path st c v kp) → ∃ u, ownedAt c.store kp.place = some u := by
       intro ref h goes content says
+      by_cases number : at_.path = [] ∧ ∃ w, NumberRef (R.setting src) st v c.store ref w
+      · obtain ⟨empty, w, n⟩ := number
+        exact ⟨w.value, by rw [(reached.number goes empty n).1]; exact number_stored n.table⟩
       obtain ⟨_, _, base⟩ :=
-        ref_base given P.measured P.inside P.counts P.settles P.through cut goes use holds covers reached content
+        ref_base given P.measured P.inside P.counts P.settles P.through cut goes use holds covers
+          (fun empty w n => number ⟨empty, w, n⟩) reached content
       exact (base.found prem.laws says).2
     rcases reached with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b', es, ks, content, says⟩⟩
     · obtain ⟨w, here⟩ := P.there measure mem cut none_ root use v holds covers
@@ -124,7 +133,7 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
 theorem places_next (given : OperandPremises env start received m prior s f K fn rd q written)
     (P : PlacesPremises R src m prior s f fn rd q written) {n : Nat} (atoms : AtomsTo K fn rd q written n) :
     PlacesTo K fn rd q written (n + 1) :=
-  places_of_facts given (cut_facts given P) (measure_facts given P) P.inside P.counts.counts P.counts.sized atoms
+  places_of_facts given (cut_facts given P) (measure_facts given P) P.inside P.counts atoms
 
 /-- The step holds wherever its premises do. -/
 theorem placesStep_of

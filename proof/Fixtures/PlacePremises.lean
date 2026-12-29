@@ -20,6 +20,9 @@ somewhere under one of them, so none holds of whatever state there is.
 The last program moves a part out of the binding its subscripts read, so its second row
 walks `&v[move #held0..move #held1][move #held2]`. The last subscript is taken after the
 run is formed, and what was so of the run where it was formed still holds.
+
+No program here refers to a number of selected entries. `Fixtures/EntriesBorrow.lean`
+decides `TargetsNumbers` at references to one.
 -/
 
 namespace PlacePremises
@@ -250,7 +253,6 @@ def says (c : Cut d) : List (String × Option Bool) :=
       let ref ← through
       guard (t.capture != .plain)
       return heldWithin σ c.st c.v t (t.capture.source (c.st.canon ref))),
-   ("places", c.target?.map fun t => !t.entriesLength),
    ("held.run", do
       let ref ← c.ref?
       guard (isRun c.held?)
@@ -380,7 +382,7 @@ def controls : List (String × String) := [
 /-- The premises no alteration of a whole run speaks of hold along the same runs. -/
 def unaltered (texts : List String) : Except String (List (String × Nat)) := do
   let runs ← texts.mapM cutsAlong
-  return ["live.refers", "places", "counted"].flatMap fun what =>
+  return ["live.refers", "counted"].flatMap fun what =>
     (runs.map fun r => ((counts r.2.1).lookup what).getD (0, 0)).filterMap fun x =>
       if x.1 != 0 && x.2 == 0 then none else some (what, x.2)
 
@@ -415,10 +417,6 @@ open Kernel RelProbe StateProbe StateCounter DescribeProof FormsProof
 
 /-- Only a type of references refers to something. -/
 example : (cx.referent (T.ref u64)).isSome = true ∧ cx.referent u64 = none := ⟨rfl, rfl⟩
-
-/-- A target that is the number of a map's selected entries is no place [TYPE-2]. -/
-example : ({ cond := [], root := "s", ver := "state", path := [], entriesLength := true } : RefTarget).entriesLength ≠ false := by
-  decide
 
 /-- A run with more elements than a `u64` counts. -/
 theorem uncounted : ¬ (Held.range (Place.run (pl "obj")) (List.replicate (2 ^ 64) (pl "obj")) []).counted := by

@@ -336,24 +336,6 @@ section Acts
 
 variable {σ : StateSetting} {rd : ActReads σ} {name : String}
 
-/-- Steps whose path is empty are none. -/
-theorem steps_none {steps : List Tree} {fuel j : Nat} {as : List (Act σ)}
-    (gives : stepsActs rd name fuel j steps = some (as, [])) : steps = [] ∧ as = [] := by
-  cases fuel with
-  | zero =>
-    unfold stepsActs at gives
-    cases gives
-  | succ fuel =>
-    cases steps with
-    | nil =>
-      unfold stepsActs at gives
-      cases gives
-      exact ⟨rfl, rfl⟩
-    | cons s rest =>
-      rcases steps_cons gives with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, is⟩ | ⟨_, _, _, _, _, is⟩
-      · cases is
-      · cases is
-
 /-- The acts of an atom that is a measure are the measure's. -/
 theorem atomActs_measured {ps : List Tree} {b : Tree} {how : MeasureRead} {fuel : Nat} {acts : List (Act σ)} {x : String}
     (measure : rd.measure (.node "place" ps) = some (b, how))

@@ -18,6 +18,8 @@ walker, and each field names where it is used:
 
 - `own`, `through`: what an ordinary root, or a reference, has at the cut where the place
   is used (`OwnBase`, `RefBase`);
+- `number`: that a place which is the number of a map's selected entries is read as one
+  (`PlaceAt.IsNumber`), where the reference refers to it (`NumberRef`);
 - `runs`: that the acts which form a run name it, at the cut after its endpoints;
 - `elements`: that a place reached through a reference to a run starts in that run at each
   cut of its later acts.
@@ -70,14 +72,22 @@ structure CutFacts : Prop where
       ∀ w, ownedAt c.store (Place.binding f.readAct r) = some w →
       ∃ ver base, OwnBase (R.setting src) (R.params src) (R.source src) f.readAct r (reachedSteps (p.kids.drop 1))
         at_.path st c v ver base w
-  /-- A reference the acts go through, where a later act uses the place. -/
+  /-- A reference the acts go through, where a later act uses the place, unless the place
+  is a number of selected entries. -/
   through : ∀ {p at_ later st c out}, FoundCut R src m prior s f fn rd q written p at_ later st c out →
     ∀ ref h, at_.through = some ref → at_.InUse st later →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ kp : KeyedPlace,
+    ∀ v, out v → CoversUnder (R.setting src) st c v →
+      (at_.path = [] → ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) → ∀ kp : KeyedPlace,
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp →
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
       ∃ refTy ty, RefBase (R.setting src) (R.params src) (R.source src) at_ ref (reachedSteps (p.kids.drop 1)) st c v h
         refTy ty
+  /-- A reference to such a number, which a place with no step after it is. -/
+  number : ∀ {p at_ later st c out}, FoundCut R src m prior s f fn rd q written p at_ later st c out →
+    ∀ ref w, at_.through = some ref → at_.path = [] → at_.InUse st later →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → NumberRef (R.setting src) st v c.store ref w →
+      at_.IsNumber st c v w ∧ TargetKept (R.setting src) st v ref ∧
+        ∀ ty, (st.tyOf (st.canon ref)).bind (R.setting src).referent = some ty → (R.setting src).typed w.value ty = true
   /-- A parameter's referent that the acts know the place to be below, where a later act
   goes to the place by it: the parameter may be used, has what it captured at entry, and
   its path leads where the version's does. A write by the reference asks none of this. -/
@@ -423,7 +433,8 @@ theorem root_ordinary (given : OperandPremises env start received m prior s f K 
     listed scope
   exact ⟨own, plain, fun v holds covers => placed.after taken rootless v holds covers x r scope⟩
 
-/-- The part `places` of the step: a walked place is the one its acts name. -/
+/-- The part `places` of the step: a walked place is the one its acts name, or the number
+of selected entries they read. -/
 theorem places_found (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (inside : PartsInside (R.setting src))
     (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
@@ -434,7 +445,7 @@ theorem places_found (given : OperandPremises env start received m prior s f K f
     (stands : K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc st b) :
     Evaluated K (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) k acts
       (fun st c v place => Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v place ∧
-        (PlaceThere c.store place.place → at_.InUse st later → at_.Is st c v place.place) ∧
+        (PlaceThere c.store place.place → at_.InUse st later → at_.Reads st c v place) ∧
           at_.Keys st v place.keys)
       Eq at_.paths acc st b held := by
   obtain ⟨w, permits, prem⟩ := given.premises
@@ -445,12 +456,18 @@ theorem places_found (given : OperandPremises env start received m prior s f K f
   refine ⟨says, fun there use => ?_, says.keys⟩
   have edge1 := K.edge_after rootless edge taken
   have cut := foundCut_of given is walked found edge placed taken beside
-  exact says.is prem.laws inside ((given.edge edge1).formed prem.accepts prem.reads prem.laws).1 covers there
+  by_cases number : at_.path = [] ∧ ∃ ref w, at_.through = some ref ∧
+      NumberRef (R.setting src) (st.applyAll acts) v c.store ref w
+  · obtain ⟨empty, ref, w, goes, n⟩ := number
+    obtain ⟨place, keys⟩ := says.number goes empty n
+    exact .inr ⟨w, place.symm, keys.symm, (facts.number cut ref w goes empty use v holds covers n).1⟩
+  refine .inl (says.is prem.laws inside ((given.edge edge1).formed prem.accepts prem.reads prem.laws).1 covers there
     (fun none_ r root =>
       let ⟨own, plain, at_place⟩ := root_ordinary given found edge placed taken none_ root
       ⟨own, plain, use.1 none_ r root, by rw [covers.2.1]; exact at_place v holds covers⟩)
     (fun none_ r root => facts.own cut none_ r root use v holds covers kp says)
-    (fun ref h goes content => facts.through cut ref h goes use v holds covers kp says content)
+    (fun ref h goes content => facts.through cut ref h goes use v holds covers
+      (fun empty w n => number ⟨empty, ref, w, goes, n⟩) kp says content))
 
 /-- A run has each type that is one of references. -/
 theorem range_typed {σ : StateSetting} (laws : StateLaws σ) {ty rty : σ.Ty} (refers : σ.referent ty = some rty)

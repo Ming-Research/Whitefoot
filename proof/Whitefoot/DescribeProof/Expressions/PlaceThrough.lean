@@ -75,13 +75,14 @@ theorem formal_reaches (P : ThroughPremises R src m prior s f fn rd q written)
   exact selected
 
 /-- What the cut where a place was found has of the reference it goes through, where a
-later act uses the place. -/
+later act uses the place and it is no number of selected entries. -/
 theorem ref_base (given : OperandPremises env start received m prior s f K fn rd q written)
     (measured : MeasuredSteps (R.params src) (R.source src)) (inside : PartsInside (R.setting src))
     (counts : CountWords (R.setting src)) (settles : PayloadsSettled R src f rd)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (cut : FoundCut R src m prior s f fn rd q written p at_ later T c out) (goes : at_.through = some ref)
-    (use : at_.InUse T later) (holds : out v) (covers : CoversUnder (R.setting src) T c v) {kp : KeyedPlace}
+    (use : at_.InUse T later) (holds : out v) (covers : CoversUnder (R.setting src) T c v)
+    (ordinary : at_.path = [] → ∀ w, ¬ NumberRef (R.setting src) T v c.store ref w) {kp : KeyedPlace}
     (reached : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) T c v kp)
     (content : contentIn (evalAll (R.setting src) v T) (T.canon ref) = some h) :
     ∃ refTy ty, RefBase (R.setting src) (R.params src) (R.source src) at_ ref (reachedSteps (p.kids.drop 1)) T c v h
@@ -149,7 +150,8 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
       have single : StepsSelected (R.params src) (R.source src) (R.setting src) ty (reachedSteps (p.kids.drop 1)) := by
         rcases selects.one with one | run
         · exact ⟨_, one ty refers⟩
-        · exact (run_holds_run wf run (through_known given P thr holds covers content type refers still).selected).elim
+        · exact (run_holds_run wf run (through_known given P thr holds covers content type refers still
+              fun empty => ⟨rfl, ordinary empty⟩).selected).elim
       obtain ⟨_, more, _, _, row, _⟩ := says
       refine ⟨still, single.leads prem.laws measured counts.slotted typed (row w (ownedAt_get here)) settled,
         fun p1 ks1 w1 same here1 => ?_, fun _ _ _ _ _ _ _ _ _ no => by cases no⟩
@@ -198,7 +200,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
         rw [here] at here'
         cases here'
         exact ⟨low, after, settled⟩
-  have K0 := through_known given P thr holds covers content type refers still
+  have K0 := through_known given P thr holds covers content type refers still fun empty => ⟨rfl, ordinary empty⟩
   have plain : at_.path = at_.path ++ [] := (List.append_nil _).symm
   exact ⟨refTy, ty, {
     type
@@ -212,8 +214,12 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
     element
     alike := fun t e u one selected got =>
       through_alike P thr plain holds covers content type refers K0 selected got one
-    address := fun t e u one other selected got =>
-      P.alike.address thr plain v holds covers h refTy ty t e u content type refers one other selected got
+    address := fun t e u one other selected got => by
+      by_cases empty : at_.path = []
+      · exact (whole_target P (thr.whole empty) empty holds covers content type refers (ordinary empty) one other).2 e u
+          selected got
+      · exact P.alike.address thr plain v holds covers h refTy ty t e u content type refers one other
+          (fun nowhere => absurd nowhere empty) selected got
     within := K0.within
     root := fun r e u root selected got => by
       cases formal : T.formal? r with
