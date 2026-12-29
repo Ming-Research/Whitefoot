@@ -34,7 +34,7 @@ theorem startedForwardingStartArgsAreValues (c : Started SiteCode) : StartArgsAr
 #print axioms startedForwardingRow
 #print axioms startedForwardingStartArgsAreValues
 
-private theorem runsAtCut {P : Type} {reach : StrandReach} {row rest : Row P} {initial current : Store}
+theorem runsAtCut {P : Type} {reach : StrandReach} {row rest : Row P} {initial current : Store}
     {events : List RowEvent} (cut : RowPrefix reach row initial rest current events) :
     execRow reach row initial [] = execRow reach rest current events := by
   induction cut with
@@ -78,7 +78,7 @@ theorem savedFailureWritten {C : Type} [Code C SourcePt] {code : C} {env : Env}
 
 #print axioms savedFailureWritten
 
-private theorem savedFailureSaveExitState {C : Type} [Code C SourcePt] {code : C} {env : Env}
+theorem savedFailureSaveExitState {C : Type} [Code C SourcePt] {code : C} {env : Env}
     {m n : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     {v : Owned} {next : SourcePt} {ctl : Control SourcePt} {rel : List (Place × (Owned → List ObjId))}
     {mid out : Store} {events added : List RowEvent} {a : Access}
@@ -384,7 +384,7 @@ theorem savedFailureSourceReleases {Ty : Type} [DecidableEq Ty] (r : ReadBodies 
   have eqName : name = hiddenName "ret0" pt.pos := (Root.binding.inj same).2
   exact saved (eqName ▸ edgeName r pt gone (releaseName selected))
 
-private def forwardingEdge (ends : List String) (releases : List (Place × (Owned → List ObjId)))
+def forwardingEdge (ends : List String) (releases : List (Place × (Owned → List ObjId)))
     (next : SourcePt) : Control SourcePt :=
   match ends, releases with
   | [], [] => .goto next
