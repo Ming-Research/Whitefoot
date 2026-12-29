@@ -372,7 +372,7 @@ theorem row_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands
   obtain ⟨settled, eq⟩ := part_exits R src g
   rw [eq] at hx
   obtain ⟨sig, entry, _⟩ := reads.entry g hg
-  obtain ⟨e, he, atFn, atPos⟩ := exits_at entry hx
+  obtain ⟨e, he, atFn, atPos, _⟩ := exits_at entry hx
   have he := (List.mem_filter.1 he).1
   rw [fnEdges_eq] at he
   obtain ⟨he, ends⟩ := List.mem_filter.1 he
@@ -406,8 +406,10 @@ theorem row_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands
       · cases he
     · split at he
       · refine stays ?_ he
-        refine exits_map (x := none) _ (fun e1 => ?_) (stmtEdges_continue _ _ _ _ _ ret' passed)
-        split <;> rfl
+        intro e1 mem
+        obtain ⟨original, inside, rfl⟩ := List.mem_map.1 mem
+        have none_ := stmtEdges_continue _ _ _ _ _ ret' passed original inside
+        split <;> exact none_
       · exact stays (stmtEdges_continue _ _ _ _ _ ret' passed) he
 
 end Rows

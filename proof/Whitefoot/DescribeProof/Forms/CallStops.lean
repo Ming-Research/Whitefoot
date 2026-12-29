@@ -357,7 +357,7 @@ theorem at_phase (at_ : At R src f.point fn tree rd fuel written) {ts : List Tre
   obtain ⟨pi, pos, stage⟩ := at_.unlisted
   refine ⟨pi, pos, ?_⟩
   rw [stage]
-  exact ⟨at_.phase, source⟩
+  exact ⟨at_.phase.imp_right Or.inl, source⟩
 
 theorem entered_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
