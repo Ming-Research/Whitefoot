@@ -278,30 +278,40 @@ def namesAlias : SiteView SitePlace → Bool
         t.loop == [4] && t.holder == binderName "r" [3]
   | _ => false
 
-def listed (pt : SourcePt) : Bool := namesAlias (code.code.launchView pt)
+-- Computing the full access list in the kernel exhausts the build's
+-- memory. Check the actual offsets and permission on the started trace
+-- here and prove the constructor and point independently below.
+#guard (rowFrame? (ms turn) (.strand [])).any fun f =>
+  let view := code.code.launchView f.point
+  namesAlias view && view.permits code.code.judges
 
 private def inner := loop [4, 0, 2, 0, 0]
 
--- Reduce the source analysis once, independently of the machine trace.
-set_option maxHeartbeats 800000 in
-private theorem innerAccess :
-    namesAlias ((inner.view code.code.base.source
+private def iteration : SiteView SitePlace → Bool
+  | .loop _ => true
+  | _ => false
+
+private theorem innerLoop :
+    iteration ((inner.view code.code.base.source
       (((inner.members code.code.base.params code.code.base.source).getD []).map (·.1))).getD (.run [])) =
       true := by
   decide +kernel
 
-private theorem listedAt {pt : SourcePt} (atSite : code.code.siteAt pt = some inner) :
-    listed pt = true := by
-  unfold listed SiteCode.launchView
-  rw [atSite]
-  exact innerAccess
+private theorem loopAt {pt : SourcePt} (atSite : code.code.siteAt pt = some inner) :
+    ∃ it, code.code.launchView pt = .loop it := by
+  have view : iteration (code.code.launchView pt) = true := by
+    unfold SiteCode.launchView
+    rw [atSite]
+    exact innerLoop
+  cases eq : code.code.launchView pt <;> rw [eq] at view
+  all_goals first | exact ⟨_, rfl⟩ | cases view
 
 theorem boundary :
     NoneTaken (ms turn) ∧
     (∃ st f members cells next, RunningFrame code env (ms turn) st.id st f ∧
       AtSite code (ms turn) st f members cells next ∧ LaunchingAt code env (ms turn) f ∧
       env.overlap f.origin ((ms turn).counts f.origin).sites = true ∧
-      listed f.point = true ∧ ∃ it, code.code.launchView f.point = .loop it) ∧
+      code.code.siteAt f.point = some inner ∧ ∃ it, code.code.launchView f.point = .loop it) ∧
     stepAt code env (ms turn) (.strand []) = some (ms (turn + 1)) ∧ ¬ NoneTaken (ms (turn + 1)) := by
   have ordered : NoneTaken (ms turn) := by
     have empty : (ms turn).members = [] := by decide +kernel
@@ -333,12 +343,8 @@ theorem boundary :
     rw [source] at point
     simp only [rowFrame?, site.1, Option.bind_some, site.2.1, site.2.2.1, frames,
       List.head?_cons] at point
-    have view := listedAt point
-    refine ⟨st, f, members, cells, pt, ⟨reach, active, site.1, site.2.1, site.2.2.1, site.2.2.2.1⟩,
-      site, ⟨reach, clean, st, members, cells, pt, site⟩, rfl, view, ?_⟩
-    unfold listed namesAlias at view
-    cases eq : code.code.launchView f.point <;> simp [eq] at view
-    exact ⟨_, rfl⟩
+    exact ⟨st, f, members, cells, pt, ⟨reach, active, site.1, site.2.1, site.2.2.1, site.2.2.2.1⟩,
+      site, ⟨reach, clean, st, members, cells, pt, site⟩, rfl, point, loopAt point⟩
 
 end AliasRun
 
