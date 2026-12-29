@@ -613,6 +613,23 @@ def lendingStart (held : Held) : EntryStart :=
 /-- The place of the caller's binding. -/
 def lentPlace : Place := ⟨.binding ([], 0) "k", []⟩
 
+/-- A control for the three signature conditions alone. The supplied selector
+is deliberately invalid for this u8. No claim about StartTyped is made. -/
+def writesSelector := lendingStart (.ref lentPlace [lentPlace])
+
+example : ∃ sig, lendingReader.entrySig lendingProgram = some sig ∧
+    Receives sig.params writesSelector.args ∧
+    EntryMeets lendingSetting sig (arrivalOf lendingReader lendingProgram writesSelector) ∧
+    WritesNoFrozen lendingSetting sig (arrivalOf lendingReader lendingProgram writesSelector) :=
+  entry_of_checked (R := lendingReader) (by decide +kernel)
+
+example : ¬ entryKeysApart { roots := writesSelector.roots }
+    ({ params := [("r", "u8", .ref)], row := [⟨.writes, ⟨"r", []⟩⟩] } : Body String) writesSelector.act := by
+  intro clear
+  have miss := (clear lentPlace ⟨("r", "u8", .ref), by simp, .ref lentPlace [lentPlace], rfl,
+    List.mem_singleton_self _⟩).2 ⟨.writes, ⟨"r", []⟩⟩ (by simp) rfl lentPlace (by decide +kernel)
+  exact Bool.true_ne_false miss
+
 /-- A reference to a place it may reach. -/
 theorem lendingStart_formed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
     (lendingStart (.ref q)).Formed where
