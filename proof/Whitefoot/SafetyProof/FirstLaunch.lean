@@ -30,6 +30,19 @@ theorem bindingRead {s : Store} {place : Place} {next : Held → Row SourcePt}
   rw [whereAt]
   rfl
 
+theorem activeAt (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    {row : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store row s events) :
+    (y, 0) ∈ s.acts := by
+  have active : (y, 0) ∈ (ms (j+1)).store.acts := by
+    rw [L.id]
+    exact (batch.batch.installed.entry k.index _ (List.getElem?_eq_getElem L.index)).2.2.1
+  have now := path.keeps (Q := fun u => (y, 0) ∈ u.acts) active fun move h => by
+    rw [RowFormedStep.advance_acts move]
+    exact h
+  exact now
+
 /-- This is the last installed value, even if two arguments share a name. -/
 theorem installedRead (L : MemberLaunch code env ms p j st g es cs q y k)
     (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
@@ -41,12 +54,7 @@ theorem installedRead (L : MemberLaunch code env ms p j st g es cs q y k)
     {v : Held} (got : (bindArgs {} (y, 0) ((es[k.index]'L.index).2 ++ Launch.copies cs)).root?
       (.binding (y, 0) x) = some v) :
     ReadyAt child.reach s (.read place next) ∧ s.get? (child.reached place) = some v := by
-  have active : (y, 0) ∈ (ms (j+1)).store.acts := by
-    rw [L.id]
-    exact (batch.batch.installed.entry k.index _ (List.getElem?_eq_getElem L.index)).2.2.1
-  have now := path.keeps (Q := fun u => (y, 0) ∈ u.acts) active fun move h => by
-    rw [RowFormedStep.advance_acts move]
-    exact h
+  have now := activeAt L batch path
   exact bindingRead x whereAt now (same.trans got)
 
 /-- The local judgments still needed at the indexed frame. The control
@@ -152,7 +160,15 @@ theorem Edge.noWait {ty : SourceTyping} (edge : Edge code env J views m u b s y 
     have bar := edge.unbarred formed members
     simp [Member.barred, may] at bar
 
-theorem ReadyAt.write {r : StrandReach} {place : Place} {v : Held} {t : Store} {next : Row SourcePt}
+theorem ReadyAt.read {P : Type} {r : StrandReach} {place : Place} {t : Store} {next : Held → Row P}
+    (defined : ({kind := .read, place := place.redirectBy r.redirect} : Access).defined
+      t r.holding = true) : ReadyAt r t (.read place next) := by
+  obtain ⟨both, allowed⟩ := Bool.and_eq_true_iff.mp defined
+  obtain ⟨live, full⟩ := Bool.and_eq_true_iff.mp both
+  exact ⟨live, fun _ => full, fun _ => allowed, fun no => (no rfl).elim,
+    fun _ eq => (nomatch eq), trivial⟩
+
+theorem ReadyAt.write {P : Type} {r : StrandReach} {place : Place} {v : Held} {t : Store} {next : Row P}
     (defined : ({kind := .write, place := place.redirectBy r.redirect} : Access).defined
       t r.writeHolding = true) (fits : FitsWrite t (place.redirectBy r.redirect) v) :
     ReadyAt r t (.write place v next) := by

@@ -175,3 +175,58 @@ theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.Trusted
 end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.sourceFirst
+
+namespace Kernel.MemberEntry
+open CallProof
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st child : Strand SourcePt}
+    {g f : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell} {q : SourcePt}
+    {y : StrandId} {k : MemberKey} {t : Store} {events : List RowEvent} {dest : Place} {next : SourcePt}
+
+private theorem bindingSlot {act : ActId} (live : act ∈ t.acts) (hs : List ObjId)
+    (x : String) (v : Owned) : Writable t hs (Place.binding act x) (.owned v) :=
+  ⟨FirstAccess.binding_there live x, rfl, rfl⟩
+
+/-- Installing the object preserves the activation for the subsequent handle write. -/
+theorem createBinding {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      (ms (j+1)).store (.finish (.create kind walk value dest next)) t events)
+    (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
+    CutOperands R src (ms (j+1)) child f t (.finish (.create kind walk value dest next)) := by
+  simp only [CutOperands, ControlOperands, target]
+  apply bindingSlot
+  rw [FrameStep.setRoot_acts]
+  exact activeAt L batch path
+
+theorem shareBinding {o : ObjId} {place : Place}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      (ms (j+1)).store (.finish (.share o dest next)) t events)
+    (stored : (ms (j+1)).store.get? place = some (.owned (.handle o)))
+    (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
+    CutOperands R src (ms (j+1)) child f t (.finish (.share o dest next)) := by
+  refine ⟨⟨place, stored⟩, ?_⟩
+  rw [target]
+  exact bindingSlot (activeAt L batch path) _ _ _
+
+theorem inputBinding {ty : (R.setting src).Ty}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      (ms (j+1)).store (.finish (.input dest next)) t events)
+    (declared : R.inputTy src f.point = some ty)
+    (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
+    CutOperands R src (ms (j+1)) child f t (.finish (.input dest next)) := by
+  refine ⟨ty, declared, fun v _ => ?_⟩
+  rw [target]
+  exact bindingSlot (activeAt L batch path) _ _ v
+
+end Kernel.MemberEntry
+
+#print axioms Kernel.MemberEntry.createBinding
+#print axioms Kernel.MemberEntry.shareBinding
+#print axioms Kernel.MemberEntry.inputBinding
