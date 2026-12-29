@@ -392,6 +392,10 @@ def referentsApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : R
 abbrev ReferentsApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
   referentsApart st a r = true
 
+/-- An ordinary root already at the opened place names the same state type. -/
+def SameStateType {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (p : Place) (ty : σ.Ty) : Prop :=
+  ∀ rv ∈ st.roots, st.formal? rv.1 = none → a.place rv.1 = some p → st.tyOf rv.2 = some ty
+
 /-- The placement premise of an atomic entry, decidable for a given place. Two
 names of one statement can be handles of the same settled object [SHARE-2]: then
 the first name's root stands there already, and the store holds what it held. The
@@ -1175,7 +1179,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         Holds σ.toRelSetting
           (frameOf σ (st.perform (.atomic root ver ty site))
             (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated) ∧
-      historyKept st a a' = true ∧ p.path = []
+      historyKept st a a' = true ∧ p.path = [] ∧ SameStateType st a p ty
   | .measureThrough name ref path m =>
     let next := st.perform (.measureThrough name ref path m)
     a' = a ∧ NewNodesTaken σ st v (.measureThrough name ref path m) ∧ referenceValid st a v ref = true ∧

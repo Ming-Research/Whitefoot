@@ -53,6 +53,9 @@ structure TypesMatch (sp : SourceStateParams σ) (tc : TypeCells Ty) (ownType : 
     ∀ (history : σ.History) (store : Store) (root : Root) (w : Owned),
       InvariantsMet σ history store root w t → InvariantsMet σ history store root w u
   typed : TypedValuesMatch σ ownType
+  /-- Two names of one shared object open its state at the same type. -/
+  state_injective : ∀ (h s : Ty) (t u : σ.Ty), tc.state h = some s →
+    ownType t = some s → ownType u = some s → t = u
   states : ∀ (t u : σ.Ty) (h : Ty), ownType t = some h → sp.stateOf t = some u →
     ∃ s, ownType u = some s ∧ tc.state h = some s
   fields : ∀ (t u : σ.Ty) (s : Ty) (name : String) (i : Nat), ownType t = some s → σ.field t name = some (i, u) →

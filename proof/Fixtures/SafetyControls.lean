@@ -1078,6 +1078,12 @@ theorem sharedType_two {ty : MT} {s : String} (h : sharedType carriedType ty = s
 
 /-- The premise holds of the right map. -/
 theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType carriedType) where
+  state_injective := by
+    intro h s t u state ht hu
+    have eq : "u8" = s := by
+      by_cases handle : h == "Shared" <;> simp [TypeCells.state, sharedCells, handle] at state <;> exact state
+    subst s
+    exact (sharedType_byte ht).trans (sharedType_byte hu).symm
   invariants := by
     intro t u s ht hu history store root w met c mem
     have byte : u = .owned (.int 8 false) := carrying_byte mem

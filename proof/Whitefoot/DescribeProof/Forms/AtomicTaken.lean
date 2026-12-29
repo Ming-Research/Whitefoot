@@ -74,7 +74,8 @@ same constants. The history after it can be another that counts the state's
 references as valid alike. -/
 theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
     (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) (cover : CoversUnder σ st a v)
-    (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) (apart : ReferentsApart st a p.root) {w : Owned}
+    (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) (apart : ReferentsApart st a p.root)
+    (same : SameStateType st a p ty) {w : Owned}
     (read : a.store.get? p = some (.owned w)) (typed : typedHeld σ (.owned w) ty = true)
     {seen : Store} (constants : ConstantsKept σ.toRelSetting a.entry seen)
     (alike : ConstantsKept σ.toRelSetting seen a.store) {old history : σ.History}
@@ -93,7 +94,7 @@ theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
   have fresh := (placementFresh_parts checks.1.1.1.2).2.1
   refine ⟨p, ⟨ite_eq_left rfl, apart, .inr rfl⟩, read.trans base.symm, rfl, rfl, fun r ne => ite_eq_right ne, fun _ _ => rfl,
     fun _ _ _ _ => rfl, nodes, atomic_store laws well.wellFormed after shape fresh rooted cover read typed,
-    atomic_facts laws well.wellFormed after formed v typed constants alike meets, kept, path⟩
+    atomic_facts laws well.wellFormed after formed v typed constants alike meets, kept, path, same⟩
 
 /-- The reference to the whole state names the place of the state, and carries no
 key set, as no reference leads to an ordinary root. -/
