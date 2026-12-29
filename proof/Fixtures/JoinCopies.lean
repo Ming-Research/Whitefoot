@@ -1,4 +1,6 @@
 import Fixtures.ElementCells
+import Fixtures.MemberProbe
+import Whitefoot.CellStatements
 
 /-! # Actual joins and damaged stores that distinguish the two reduction failures -/
 namespace Probe.JoinCopies
@@ -31,5 +33,43 @@ def mark := marks [some (u8 5),some (u8 6)] (u8 7) [0,1]
 #guard (after mark [[],[],[0],[1]]).any fun u =>
   (u.store.get? ⟨(copyPlace ([0],0) 0).root,[1,0]⟩).isNone &&
   (stepBy mark takeAll u []).any fun t => t.store.get? (v ([],0) "h") == some (.owned (arr [7,7]))
+
+end Probe.JoinCopies
+
+namespace Probe.JoinCopies
+open Kernel Probe Probe.ElementCells Probe.Concurrency
+
+def editsTrial : Option (Store × Place × Place) := do
+  let u ← after trial [[],[],[0],[1]]
+  let r := (copyPlace ([0],0) 0).root
+  return (u.store, ⟨r,[0,0]⟩, ⟨r,[1,0]⟩)
+
+def allOwned : Bool := Id.run do
+  let some (s, p, q) := editsTrial | return false
+  let some t := s.put p (some (.owned (u8 3))) | return false
+  let some u := t.put p (some (.owned (u8 4))) | return false
+  return u.get? p == some (.owned (u8 4)) && u.get? q == some (.owned (u8 0))
+
+#guard allOwned
+#guard editsTrial.any fun (s,p,_) => (s.put p none).any fun t => (t.get? p).isSome
+#guard editsTrial.any fun (s,p,_) =>
+  let root := copyPlace ([0],0) 0
+  (s.put root (some (.ref p))).any fun t => (ownedOf (t.get? root)).isSome
+#guard editsTrial.any fun (s,p,_) => (s.dropActivation ([0],0)).get? p == s.get? p
+
+def both := siteCodeOf (MemberProbe.codeOf DerivedSites.nested)
+def outerOnly : SiteCode := { both with sites := both.sites.filter (·.first == [1]) }
+def innerHeader : SourcePt := { fn := "main", pos := [1,0,0], phase := 2 }
+
+#guard outerOnly.sites == both.sites
+#guard (outerOnly.launching? innerHeader).isSome
+
+def scope (c : SiteCode) : Option Nat := do
+  let s ← c.sites.find? (·.first == [1])
+  let f ← c.base.source.fn? s.fn
+  let m ← s.solo.head?
+  return (c.tells (s.ctx c.base.params c.base.source f m) innerHeader).length
+
+#guard scope both == scope outerOnly
 
 end Probe.JoinCopies
