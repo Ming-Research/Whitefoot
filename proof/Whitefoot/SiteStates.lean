@@ -274,18 +274,27 @@ def quotientClause (f : Nat → ResultFact) : Option RangeClause := do
     name := "", binders := [⟨"%quotient bound", tK 0, tK (2 ^ 64)⟩],
     guards := [rLe (.sub a (.mul (.add j (tK 1)) b)) (tK (-1))], concl := [rLe q j] }
 
+/-- A checked unary row's domain predicate has the type of the exact
+occurrence, including its inferred type argument (as in judgeRowAct). -/
+def resultDomain (occ : Occurrence) (args : List Term) (p : Rel) : Rel :=
+  match occ.op with
+  | .inegChecked => (domainAtom rowIneg { occ with op := .ineg } args).getD p
+  | .iabsChecked => (domainAtom rowIabs { occ with op := .iabs } args).getD p
+  | _ => p
+
 /-- The facts at one occurrence, over its operands' values. -/
-def resultClauses (v : String) (args : List Term) (guards : List Rel) (ok : Bool) :
+def resultClauses (occ : Occurrence) (v : String) (args : List Term) (guards : List Rel) (ok : Bool) :
     ResultFact → List (Stated × Option (String × String))
-  | .whenC c f => if c then resultClauses v args guards ok f else []
-  | .whenG g f => resultClauses v args (guards ++ resultParts g) ok f
-  | .onOk f => resultClauses v args guards true f
+  | .whenC c f => if c then resultClauses occ v args guards ok f else []
+  | .whenG g f => resultClauses occ v args (guards ++ resultParts g) ok f
+  | .onOk f => resultClauses occ v args guards true f
   | f =>
     let r := if ok then Term.payload (.name v) "Ok" "value" else .name v
     let route := if ok then some (v, "Ok") else none
     let subst := ("r", r) :: args.zipIdx.map fun (t, i) => (opdName i, t)
     match f.substMany subst with
     | .plain p =>
+      let p := if ok && (p matches .bare (.row _ [] _)) then resultDomain occ args p else p
       let gs := guards.map (·.substMany subst)
       if gs.isEmpty then (resultParts p).map fun q => (.rel q, route)
       else [(.range { name := "", binders := [], guards := gs, concl := resultParts p }, route)]
@@ -299,15 +308,28 @@ def resultApplication (r : String) (args : List Term) : Term :=
   let (op, ts) := rowKeyParts r
   .row op ts (args.foldr Terms.cons .nil)
 
-/-- The translator interns row terms by syntax. In the product bound from
-ishr both the quotient and its divisor are row terms. Only unconditional
-equalities may identify those terms with operands at this point. -/
-def productOperands {σ : StateSetting} (st : State σ) (x : Term) : List Term :=
-  x :: st.facts.filterMap fun f =>
+/-- Row terms are interned by syntax. Carry their names into the next
+application at the point of evaluation. The table nests a power inside a
+quotient, and either inside a product. Keep the original operands too:
+division also states a product bound over the actual divisor's name. -/
+def rowOperands {σ : StateSetting} (st : State σ) (x : Term) (ops : List String) : List (Cond × Term) :=
+  ([], x) :: st.facts.filterMap fun f =>
     match f.source, f.stated with
-    | .row, .rel (.cmp .eq a b) =>
-      if f.plain && a.beq x && (b matches .row "/" .. | .row "ishl" ..) then some b else none
+    | .row, .rel (.cmp .eq a (.row op ts args)) =>
+      if f.route.isNone && a.beq x && ops.contains op then some (f.cond, .row op ts args) else none
     | _, _ => none
+
+def resultApplications {σ : StateSetting} (st : State σ) (r : String) (terms : List Term) : List (Cond × Term) :=
+  match (rowKeyParts r).1, terms with
+  | "ishl", _ => [([], resultApplication r terms)]
+  | "/", [x, y] => (rowOperands st y ["ishl"]).map fun (c, d) => (c, resultApplication r [x, d])
+  | "*", [x, y] =>
+    let ys := rowOperands st y ["/", "ishl"]
+    (rowOperands st x ["/", "ishl"]).flatMap fun (c, u) =>
+      ys.filterMap fun (d, w) =>
+        if c.any (fun a => d.any fun b => a.join == b.join && a.input != b.input) then none
+        else some ((c ++ d).eraseDups, resultApplication r [u, w])
+  | _, _ => []
 
 abbrev SiteState (src : Source) := State (siteStateSetting src)
 
@@ -341,6 +363,16 @@ def rowFamily (f : Fact) : Option (RangeClause × String × Term) :=
     | _, _ => none
   | _, _ => none
 
+/-- Specializing keeps the originating fact's condition and Ok route.
+Only the integer parameter disappears. -/
+def quotientInstance (f : Fact) (c : RangeClause) (var : String) (j : Nat) : Fact :=
+  let sub := [(var, tK j)]
+  let given := { c with
+    binders := []
+    guards := c.guards.map (·.substMany sub)
+    concl := c.concl.map (·.substMany sub) }
+  { f with id := s!"{f.id} at {j}", stated := .range given }
+
 open ObligationProblem in
 def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g : Stated)
     (families : List (Fact × RangeClause × String × Term)) : Option (State σ) := do
@@ -357,20 +389,31 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
   let first := opened.allLits
   let (next, inst) := Der.instRound schemas opened opened.reads first
   let (_, below) := Der.belowRound (Der.statedImpls p schemas.length ++ inst) next opened.reads
-  let lits := first ++ Der.implLits ((inst ++ below).map (·.2))
-  let mut out := st
+  -- Freeze the first round before inspecting its literals. In particular
+  -- the order of two quotient rows cannot buy a third round [DER-1].
+  let mut rows : List (Fact × RangeClause × String × Der.Atom × List Nat) := []
+  let mut produced : List Der.Impl := []
   for (f, c, var, q) in families do
     let ctx : ObligationProblem.Ctx := { cond := f.cond }
     let some r := (termTr E ctx q).toOption | continue
     let some e := (r.num E ctx).toOption | continue
     let [(a, 1)] := e.coeffs | continue
-    let js := (lits.flatMap (quotientBounds a)).eraseDups
+    let js := (first.flatMap (quotientBounds a)).eraseDups
     guard (js.length <= 256)
+    rows := (f, c, var, a, js) :: rows
     for j in js.filter (· < 2 ^ 64) do
-      let sub := [(var, tK j)]
-      let given := { c with binders := [], guards := c.guards.map (·.substMany sub),
-                             concl := c.concl.map (·.substMany sub) }
-      out := out.addFact s!"{f.id} at {j}" f.cond (.range given) .row f.route
+      let some schema := (schemaTr E (quotientInstance f c var j)).toOption | continue
+      let (made, _) := Der.instantiate next (originSchema p.vers schema) []
+      produced := made ++ produced
+  let second := Der.implLits ((inst ++ below).map (·.2) ++ produced)
+  let mut out := st
+  for (f, c, var, a, js) in rows.reverse do
+    -- DER-2 counts distinct instances of the original fact across both rounds.
+    let all := (js ++ second.flatMap (quotientBounds a)).eraseDups
+    guard (all.length <= 256)
+    for j in all.filter (· < 2 ^ 64) do
+      let given := quotientInstance f c var j
+      out := out.addFact given.id given.cond given.stated given.source given.route
   return out
 
 /-- The state a question uses. Only the finite instances of the stored
@@ -423,19 +466,13 @@ def siteAct {src : Source} (st : SiteState src) (act : Act (siteStateSetting src
   let occ := allIntervals st args occ
   let v := next.canon name
   let terms := args.map st.termOf
-  let given := (row.stepFacts occ.op occ.ctx).flatMap (resultClauses v terms [] false)
+  let given := (row.stepFacts occ.op occ.ctx).flatMap (resultClauses occ v terms [] false)
   let mut out := next
   for ((s, route), i) in given.zipIdx do
     if !out.facts.any (fun f => f.plain && route.isNone && f.stated.same s) then
       out := out.addFact s!"{name}:result{i}" [] s .row route
-  let applications := match (rowKeyParts r).1, terms with
-    | "*", [x, y] =>
-      let ys := productOperands st y
-      (productOperands st x).flatMap fun u => ys.map fun w => resultApplication r [u, w]
-    | "/", _ | "ishl", _ => [resultApplication r terms]
-    | _, _ => []
-  for (app, i) in applications.zipIdx do
-    out := out.addFact s!"{name}:application{i}" [] (.rel (rEq (.name v) app)) .row
+  for ((cond, app), i) in (resultApplications st r terms).zipIdx do
+    out := out.addFact s!"{name}:application{i}" cond (.rel (rEq (.name v) app)) .row
   return out
 
 def siteActs {src : Source} (st : SiteState src) (acts : List (Act (siteStateSetting src))) : SiteState src :=

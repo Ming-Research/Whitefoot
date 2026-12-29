@@ -863,10 +863,28 @@ def membersOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List Solo
 
 /-! ## What a certificate's reading leaves out -/
 
+open ObligationProblem in
+/-- A missing translation of an application or a quotient family leaves
+the comparison incomplete. Check a constant specialization for the shape
+of a family without adding that instance to the derivation. -/
+def rowTermsRead {σ : StateSetting} (st : State σ) : Bool :=
+  let rows := st.facts.filterMap fun f =>
+    match rowFamily f with
+    | some (c, var, _) => some (quotientInstance f c var 0)
+    | none => if f.source == .row && (f.stated matches
+        .rel (.cmp _ (.row ..) _) | .rel (.cmp _ _ (.row ..))) then some f else none
+  if rows.isEmpty then true else
+    let E := envOf st [] [] (st.facts ++ rows) [] false (.rel falsumRel)
+    rows.all fun f => match f.stated with
+      | .rel _ => (factTr E f).toOption.any fun x => !x.2.isEmpty
+      | .range _ => (schemaTr E f).toOption.any fun s => !s.concls.isEmpty
+
 /-- A comparison missing a place, an offset or a well-formed combined state. -/
 def pairPartial {src : Source} (R : SoloReader src) (p q : SitePlace) : Bool :=
   ([p, q].any fun x => x.current.isSome || x.offsets.any (· matches .header ..)) ||
-    p.place.root != q.place.root || !(pairMerged R true p q).any (fun m => (m.ordered false).WellFormed)
+    p.place.root != q.place.root || !(pairMerged R true p q).any (fun m =>
+      let st := m.ordered false
+      st.WellFormed && rowTermsRead st)
 
 namespace CertifiedAt
 

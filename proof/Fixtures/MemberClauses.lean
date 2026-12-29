@@ -73,6 +73,11 @@ def unary (op : String) (ok : Bool) : List String :=
     shiftQuotient same ++ quotientChain same ++ unary "iabs" same ++ unary "ineg" same ++
     guardCases same ++ remainder same ++ power same false ++ power same true) ++
     [0, 1, 2].flatMap checkedDomain ++
+    -- A third family round would prove this bound, which DER-1 does not grant.
+    check "n: u64, d: u64" "1_u64 <= d;\n  requires d <= 16_u64;\n  requires n < 8_u64 * d"
+      ["let q = n / d;", "let k = q / 2_u64;", "let h = k / 2_u64;",
+       "let a = array_filled::<u64, 2>(value: 0_u64);", "let v = a[h];"]
+      "an obligation at [0, 0, 4]" ++
     check "d: u64" "d <= 1_u64" ["let q = i / d;"] "an obligation at [0, 0, 0]" ++
     check "n: u64, d: u64" "1_u64 <= d;\n  requires d <= 16_u64;\n  requires n < 5_u64 * d"
       ["let q = n / d;", "let a = array_filled::<u64, 4>(value: 0_u64);", "let x = a[q];"]

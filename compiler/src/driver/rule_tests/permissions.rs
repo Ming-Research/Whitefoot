@@ -494,7 +494,11 @@ fn member_result_guards_and_row_operands() {
         let result = judge(&format!("{source}{MAIN}"));
         assert_eq!(result.is_ok(), valid, "{source}{result:?}");
         if let Err(failure) = &result {
-            assert!(matches!(failure.rule_id(), Some("REL-6" | "OP-17" | "OP-4")), "{source}{failure}");
+            if body.contains("let v = a[") {
+                assert_eq!(failure.rule_id(), Some("OP-4"), "{source}{failure}");
+            } else {
+                assert!(matches!(failure.rule_id(), Some("REL-6" | "OP-17" | "OP-4")), "{source}{failure}");
+            }
         }
         if valid {
             let record = judged(&source, "probe");
@@ -518,9 +522,11 @@ fn member_result_guards_and_row_operands() {
             check("x: i32", "x == x",
                 &format!("let z = {op}.checked(x); match z {{\n      Ok(value: k) => {{{ok}\n      }}\n      Err(error: err) => {{{err}\n      }}\n    }}"), same);
         }
+        // The checker currently selects quotient families only once. Record
+        // its OP-4 gap at factor 4 separately from the invalid factor 5 case.
         let factor = if same { 4 } else { 5 };
         check("n: u64, d: u64", &format!("1_u64 <= d; requires d <= 16_u64; requires n < {factor}_u64 * d"),
-            "let q = n / d; let k = q / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[k];", same);
+            "let q = n / d; let k = q / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[k];", false);
         for product in ["q * p", "p * q"] {
             check("a: u64, s: u32, t: u32", "a <= 1000_u64; requires s <= 20_u32; requires t <= 20_u32",
                 &format!("let p = ishl(1_u64, {shift}); let q = ishr(a, s); let product = {product}; bounded(x: product, y: a);"), same);
@@ -535,6 +541,8 @@ fn member_result_guards_and_row_operands() {
         check("x: u64", "1_u64 <= x",
             &format!("let z = x +checked 1_u64; match z {{\n      Ok(value: k) => {{{}\n      }}\n      Err(error: err) => {{{}\n      }}\n    }}{}", at(0), at(1), at(2)), arm == 0);
     }
+    check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 8_u64 * d",
+        "let q = n / d; let k = q / 2_u64; let h = k / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[h];", false);
     check("d: u64", "d <= 1_u64", "let q = i / d;", false);
     check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",
         "let q = n / d; let a = array_filled::<u64, 4>(value: 0_u64); let x = a[q];", false);
