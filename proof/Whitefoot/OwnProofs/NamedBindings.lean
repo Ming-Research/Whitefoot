@@ -154,7 +154,7 @@ theorem selectionBefore {T : Type} {g ok D C R entry source r u}
   have store := past.storeBefore (point := point)
   rw [RowEvent.accesses_renamed, List.length_map] at store
   exact ⟨src, viewed, past, store, atCut.attempt next, atCut.claimed, fun n actual hit =>
-    selectionAt atCut.seen pair.names pair.inj eq (p := p.take n) hit⟩
+    MemberSelections.selectionAt atCut.seen pair.names pair.inj eq (p := p.take n) hit⟩
 
 #print axioms selectionBefore
 

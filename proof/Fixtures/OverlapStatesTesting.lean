@@ -1,7 +1,7 @@
 import Fixtures.OverlapStates
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
-import Whitefoot.OwnProofs.NamedSelections
+import Whitefoot.OwnProofs.NamedAnswers
 
 /-!
 # More programs with overlap sites, executed in order
@@ -515,13 +515,21 @@ namespace OrderedAnswers
 
 open Kernel
 
-example {C P T : Type} [Code C P] [PointReading P] [DecidableEq T]
+theorem no_raw_state {C P T : Type} [Code C P] [PointReading P] [DecidableEq T]
     {c : C} {env : Env} {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
     {nodes : NodeMap P T} {val : Machine P → Frame P → Valuation}
-    {m : Machine P} {viewed : Store}
-    (answers : ∀ s st f k j, RunningFrame c env m s st f → nodes f.point = some (k, j) →
-      ∀ v, KeyVals (val m f) v → ∀ q, pr k j q = true →
-        q.answerHolds tc v viewed f.readAct = true) :
-    AnswersIn c env tc pr nodes val m viewed := answers
+    {m : Machine P} {viewed : Store} {s st f k j} {q : Query T}
+    (running : RunningFrame c env m s st f) (node : nodes f.point = some (k, j))
+    (yes : pr k j q = true) (missing : q.answerHolds tc (val m f) m.store f.readAct = false)
+    (answers : AnswersIn c env tc pr nodes val m viewed) :
+    q.answerHolds tc (val m f) viewed f.readAct = true ∧
+      ¬ ProvesHoldsAt c env tc pr nodes val m := by
+  refine ⟨InOrder.answerAt answers running node (KeyVals.refl _) yes, ?_⟩
+  intro raw
+  have bad := raw s st f k j running node _ (KeyVals.refl _) q yes
+  rw [missing] at bad
+  contradiction
+
+#print axioms no_raw_state
 
 end OrderedAnswers
