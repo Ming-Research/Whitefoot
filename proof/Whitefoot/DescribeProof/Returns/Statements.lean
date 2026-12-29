@@ -52,10 +52,10 @@ structure CallInterval (R : Reader) (src : SourceProgram) (env : Env) (start : E
   step : stepBy (R.started src start received) env made s = some next
   running : RunningFrame (R.started src start received) env next s y f
   point : f.point = entry
-  act : k.act = f.act
+  order : f.act.2 ≤ k.act.2
   bound : EntryRows.Bound next store f.act passed
   fresh : ¬ FrameStep.Allocated made f.act
-  path : CallWrites.DirectPath (R.started src start received) env s strand.frames.length next n
+  path : ReachesAbove (R.started src start received) env s strand.frames.length next n
 
 /-- The exit frame reads the returned values under the contract binder. -/
 def bodyResult {σ : StateSetting} (info : CallInfo σ) (act : ActId) (rs : List Owned) :

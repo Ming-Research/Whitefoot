@@ -165,16 +165,17 @@ at this depth, even if its activation number has changed. -/
 theorem waiting_top (last : w.At m) (reach : R.Reached m)
     (run : RunningFrame R.code R.env m w.call.strand st f)
     (waits : ∃ y rest, st.frames = f :: y :: rest ∧ ∃ g ∈ w.below, y.act = g.act) :
-    f.act = w.call.act ∧ st.frames = f :: w.below := by
+    f.act = w.call.act ∧ st.frames = f :: w.below ∧
+      ∃ j, R.nodeOf f.point = some (w.call.fn, j) := by
   obtain ⟨y, rest, frames, caller, mem, waitsFor⟩ := waits
-  obtain ⟨above, g, shape, number, _⟩ := last.parts run.2.2.1
+  obtain ⟨above, g, shape, number, node, _⟩ := last.parts run.2.2.1
   have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
   rw [frames] at shape order
   cases above with
   | nil =>
     rw [List.nil_append] at shape
-    exact ⟨(congrArg Frame.act (List.cons.inj shape).1).trans number,
-      frames.trans (congrArg (List.cons f) (List.cons.inj shape).2)⟩
+    obtain ⟨rfl, tail⟩ := List.cons.inj shape
+    exact ⟨number, frames.trans (congrArg (List.cons _) tail), node⟩
   | cons z above =>
     have tail := (List.cons.inj shape).2
     have inside := (front_order (above := above) (g := g) tail order.tail).1 caller mem
@@ -215,7 +216,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     F.reached.earlier run.1 (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p))
   obtain ⟨⟨k, le, last, _⟩, _⟩ := F.progress e F.after (Nat.le_refl _)
   have current := waiting_top last reach run waits
-  obtain ⟨act, stack⟩ := current
+  obtain ⟨act, stack, _⟩ := current
   have prior : ∀ g ∈ w.below, g.act.2 < w.call.act.2 := by
     obtain ⟨_, _, ready, is⟩ := begun.running
     obtain ⟨_, _, shape, _⟩ := begun.under.parts ready.2.2.1

@@ -77,8 +77,9 @@ theorem passed_roots (begun : CallWrites.Begun w first before args)
     {dests : List Place}
     (clear : ∀ x t, (x, t, BindMode.ref) ∈ w.body.params → ∀ v ts, (entryName x, v) ∈ args →
       v.targets = some ts → ∀ dest ∈ dests, before.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false)
+    {returning : ActId} (later : w.call.act.2 ≤ returning.2)
     {x : String} {v : Held} (given : (x, v) ∈ args) :
-    ∀ q ∈ heldPlaces v, KeptRoot w.call.strand st.holding w.call.act q.root ∧
+    ∀ q ∈ heldPlaces v, KeptRoot w.call.strand st.holding returning q.root ∧
       ∀ dest ∈ dests, before.get? dest = none → dest.overlaps q = false := by
   intro q hq
   have name : x ∈ w.body.boundNames := by
@@ -103,7 +104,7 @@ theorem passed_roots (begun : CallWrites.Begun w first before args)
       fun dest mem gone => clear y t param u ts copy ht dest mem gone q (places ▸ hq)⟩
     intro z same
     rw [same] at old
-    exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) old
+    exact Ongoing.young (w := w) (a := returning) (x := z) later old
 
 /-- An entry copy's targets and support are at roots the caller can
 read. Their paths keep their heads, with a strict bound only for targets. -/

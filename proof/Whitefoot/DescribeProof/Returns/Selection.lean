@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Returns.Statements
+import Whitefoot.DescribeProof.Returns.CallerRoots
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.OwnProofs.ConstantsKept
@@ -102,10 +103,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     intro y l there g' now eq
     rw [Others.read_ready (h.lands free (soFar_before so there).execution) now,
       Others.read_ready (h.runsAt free reach).toLandsAt row.ready, eq]
-  obtain ⟨next, step, _, segment⟩ := callee_segment so.execution row returns afterRow frames waits same
-  have direct := ClauseReads.direct_before (h.lands free so.execution) covered so
-  have path := segment.directPath (soFar_before so returns.before).execution
-    fun k l sub => direct k l (sub.trans ((List.suffix_cons _ _).trans returns.before))
+  obtain ⟨next, step, path, segment⟩ := callee_segment so.execution row returns afterRow frames waits same
   have firstSo := soFar_before so (segment.starts.trans returns.before)
   have ex := firstSo.execution
   have apart := entries R w permits src env start received h free next (made :: earlier) firstSo
@@ -120,8 +118,6 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   have lastOwned := (h.runsAt free (newest_reached (soFar_before so returns.before).execution)).source
   have from_ : (w.realized src env start received).StepFrom made s strand next :=
     ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
-  have lastAct := CallWrites.callee_act from_ pending mode stack row.row here body atNode last called path
-    lastOwned returns.running frames waits
   obtain ⟨_, begun, checked, clear, _⟩ :=
     CallWrites.call_checked_with_destinations from_ nextOwned pending mode stack row.row here body atNode last called
       calleeBody
@@ -177,17 +173,18 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   obtain rfl := Option.some.inj (returns.running.symm.trans hy)
   have lastRun : RunningFrame (R.started src start received) env n s under lastFrame :=
     ⟨newest_reached (soFar_before so returns.before).execution, alive, returns.running, noPending, mode', tailFrames⟩
-  obtain ⟨endStore, endEvents, ran, _⟩ := returns.row
-  obtain ⟨offset, point⟩ := begun.ready.point path.above lastOwned lastRun ran lastAct
+  obtain ⟨_, le, current⟩ := begun.under.along nextOwned.2.2.1 path lastOwned
+  obtain ⟨lastAct, _, offset, point⟩ := waiting_top current lastOwned lastRun
+    ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
+  have order : f.act.2 ≤ lastFrame.act.2 := by rw [lastAct]; exact le
   refine ⟨gives, declared, comparison.1, ⟨_, _, h.runs.1 lastFrame.point fa offset point⟩,
     comparison.2.1, ?_, bound.distinct,
-    ⟨under, n, later, next, y, f, returns, rfl, segment.starts, step, firstRun, rfl, lastAct, bound, fresh, path⟩,
+    ⟨under, n, later, next, y, f, returns, rfl, segment.starts, step, firstRun, rfl, order, bound, fresh, path⟩,
     ?_, comparison.2.2⟩
   · intro y hy x v hx
     obtain ⟨_, _, _, endEq⟩ := returns.row
     rw [endEq, ExitOthers.afterRow_strand?] at hy
-    rw [lastAct]
-    exact passed_roots begun checked path.above lastOwned returns.ready.1 hy clear hx
+    exact passed_roots (returning := lastFrame.act) begun checked path lastOwned returns.ready.1 hy clear order hx
 
   -- Use the node only for its chapter 9 name. Source membership comes
   -- from the lookup at the returning frame, never from the node.

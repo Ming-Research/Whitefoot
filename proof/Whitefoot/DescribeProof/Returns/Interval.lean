@@ -189,13 +189,8 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
       q before info afterActs into
     have lastOwned := (h.runsAt free endFrame.1).source
     obtain ⟨_, _, current⟩ := begun.under.along nextOwned.2.2.1 path lastOwned
-    obtain ⟨same, _⟩ := waiting_top current lastOwned endFrame
+    obtain ⟨_, _, offset, location⟩ := waiting_top current lastOwned endFrame
       ⟨below, restEnd, stackEnd, { g with point := resume }, List.mem_cons_self, waits⟩
-    obtain ⟨above, frame, shape, number, ⟨offset, location⟩, _⟩ := current.parts endFrame.2.2.1
-    have order := StackOrder.activationOrder lastOwned (List.mem_of_find?_eq_some endFrame.2.2.1)
-    rw [stackEnd] at shape order
-    obtain ⟨_, eqFrame⟩ := (front_order shape order).2.2.2 (same.trans number.symm)
-    subst frame
     have lastSite := h.runs.1 k.point fa offset location
     obtain ⟨eq, _⟩ := Prod.mk.inj (Option.some.inj (site.symm.trans lastSite))
     rw [eq] at hf node
@@ -207,7 +202,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     have matchBody : f.boundary = boundary := Option.some.inj ofName
     refine ⟨premises, after, last, F.begins, begun.stored, endFrame, ?_, i, f, b, cb, id, ?_, ?_, ?_, bindings⟩
     · intro name h' mem q hq
-      exact (passed_roots begun checked path lastOwned endFrame.2.1 endFrame.2.2.1 clear mem q hq).1
+      exact (passed_roots (returning := (g.origin, ((ms j).counts g.origin).acts)) begun checked path lastOwned endFrame.2.1 endFrame.2.2.1 clear (Nat.le_refl _) mem q hq).1
     · rw [callee]
       exact node
     · rw [callee]
