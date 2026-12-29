@@ -59,8 +59,8 @@ variable {start : SPt} {before after : List (Act (R.setting src))}
   {result : RootEntry (R.setting src).toRelSetting}
 
 
-/-- Execute the actual row up to its final edge. The postcondition can
-distinguish the concrete store and events after displacement. -/
+/-- Follow the assignment through the edge after the operation. If the
+target was occupied, the edge also releases the displaced owner. -/
 theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
     {fn : SourceFn} {s0 p e : Tree}
     {w : Witness R} {permits : HostPermits} {received : entryStart.Formed}
@@ -89,22 +89,16 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
     (built : callInfoOf (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
       (s0.stmt.tokens.length * 4 + 8) dc nm resultName site = some (before, info))
     (writes : targetActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-      (s0.stmt.tokens.length * 4 + 8) tag info.result p = some after)
-    {Post : Store → List RowEvent → Control SourcePt → Prop} :
+      (s0.stmt.tokens.length * 4 + 8) tag info.result p = some after) :
     let b := { a with history := R.history src (m.afterRow s a.store own).trace }
     let S := callContinuation (R.setting src) (st.applyAll before) info
     let out := FromCall (st.applyAll before) info a b result.held args
-    let go := assignmentEdge (R.params src) fn f.point f.readAct
     EdgeFrom R src m prior s f S b out →
-    (∀ d vs es, AlongFrom R src m prior s f S out (some b) after d vs →
-      ValidAs m s f.readAct es (S.applyAll after) d →
-      Does strand.reach Post True (go []) d.store es) →
-    (∀ release d vs t es, AlongFrom R src m prior s f S out (some b) after d vs →
-      RowLeaves m s f.readAct es t (S.applyAll after) d [] [displacedName]
-        (owedConsumes strand.reach [] [(Place.binding f.readAct displacedName, release)]) →
-      Does strand.reach Post True (go [(Place.binding f.readAct displacedName, release)]) t es) →
-    Post store events ctl := by
-  intro b S out go edgeFrom vacant occupied
+    (∃ v, out v ∧ CoversUnder (R.setting src) S b v) →
+    WentFrom R src m prior s f S out (some b) strand.reach
+      (mkEdge fn f.point [] 0 (followingWith fn.body f.point.pos) after none []) store events ctl := by
+  intro b S out edgeFrom admits
+  let go := assignmentEdge (R.params src) fn f.point f.readAct
   obtain ⟨⟨pi, readAt⟩, read, shape⟩ :=
     assignment_row here.caller here.fn_ here.stands phase moved kind target expr decl inside f.readAct
   have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase])
@@ -118,7 +112,29 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   rw [exec] at ran
   rw [← held] at ran stood
   have row := here.atRow h expressions writeActs readAt
-  exact (after_assignment h free reach here at_ edgeFrom rfl typed kind target expr decl built writes
-    row go stood vacant occupied).1 _ _ _ ran
+  obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
+  have formed := transfers_formed R src h.accepts h.reads _ _ _ (after_listed at_)
+  have rootless := Formed.target_rootless writes
+  have places : ∀ d vs, AlongFrom R src m prior s f S out (some b) after d vs →
+      ∀ x, d.place x = (R.reading src m prior s f).place x := by
+    intro d vs along x
+    exact ((FormsProof.acts_keep h.laws along.taken wf formed admits).2.2 x
+      (unplaced rootless x)).trans (congrFun at_.place x)
+  let post := WentFrom R src m prior s f S out (some b) strand.reach
+    (mkEdge fn f.point [] 0 (followingWith fn.body f.point.pos) after none [])
+  refine (after_assignment (Post := post) h free reach here at_ edgeFrom rfl typed kind target expr decl built writes
+    row go stood ?_ ?_).1 _ _ _ ran
+  · intro d vs es more valid
+    unfold go assignmentEdge
+    rw [← phase]
+    exact row.goes (k := 0) (owns := []) (target := followingWith fn.body f.point.pos)
+      rootless.within (places d vs more) more valid
+  · intro release d vs t es more left
+    unfold go assignmentEdge
+    rw [← phase]
+    refine row.goesWith (k := 0) (owns := []) (target := followingWith fn.body f.point.pos)
+      (fun x mem q ph n hn same => ?_) rootless.within (places d vs more) more left
+    rw [List.mem_singleton.1 mem] at same
+    exact (row.bindings q ph n hn).2 (Root.binding.inj same).2.symm
 
 end Kernel.DescribeProof.InPlaceCalls
