@@ -42,6 +42,21 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src 
       e.target.loop ≠ some loop ∧ (history (ms i)).now w.reads g.act r = e := by
   exact h.headerOrigin f key e entry
 
+/-- After transfer the original whole path reads the same numbers,
+even if the member has its own binding for the index. -/
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
+    {n : Nat} {history : Machine SourcePt → Ledger} (h : Ledger.OnPrefix c env ms src n history)
+    (f : Frame SourcePt) (loop : SPos) (r : String) (e : LastBound) (q : TargetPlace)
+    (entry : (launchLedger c env (ms n) f history).headers f.act (targetName loop r) = some e)
+    (path : e.whole = some q) :
+    ∃ i ≤ n, ∃ g : Frame SourcePt, ∃ w : RefFlow,
+      (history (ms i)).now w.reads g.act r = e ∧
+      ∃ v, offsetValues (q.offsets.map (launchOffset (history (ms i)) g.act)) = some v ∧
+        offsetValues (q.offsets.map (launchOffset (launchLedger c env (ms n) f history) f.act)) = some v := by
+  obtain ⟨i, le, g, w, _, _, _, _, _, _, incoming, _, _, v, numbers⟩ :=
+    LaunchTarget.namedOrigin h loop r entry path
+  exact ⟨i, le, g, w, incoming, v, numbers _ _, numbers _ _⟩
+
 /-- The whole path predates the header. Even if the visible description
 was shortened, every offset in the whole path is a formation literal. -/
 example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}

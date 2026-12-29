@@ -150,7 +150,7 @@ theorem namedOrigin {ms : Nat → Machine SourcePt} {src : Nat → StepSource} {
       ∃ v, ∀ L a, offsetValues (q.offsets.map (launchOffset L a)) = some v := by
   obtain ⟨i, le, g, w, p, rs, x, row, flow, header, find, fresh, incoming⟩ :=
     h.headerOrigin f (targetName loop r) e entry
-  have eq : targetName p x = targetName loop r := eq_of_beq (List.find?_some find)
+  have eq : targetName p x = targetName loop r := by simpa using List.find?_some find
   obtain ⟨rfl, rfl⟩ := sameName eq
   rw [← incoming] at path
   obtain ⟨current, kept⟩ := (h.cut le).wholePath path
