@@ -1,6 +1,6 @@
 import Whitefoot.ViewsProof.ReadApart
 import Whitefoot.DescribeProof.ClauseReads.Begins
-import Whitefoot.DescribeProof.EntryArrivals
+import Whitefoot.DescribeProof.EntryReceived
 import Whitefoot.OwnProofs.StartBegun
 import Whitefoot.OwnProofs.TailSteps
 

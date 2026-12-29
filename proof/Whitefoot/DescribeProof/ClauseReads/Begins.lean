@@ -349,7 +349,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
           | nil =>
             obtain ⟨rfl, rfl⟩ := List.cons.inj shape
             obtain ⟨_, y, g₁, running, began⟩ := CallWrites.call_entered from_ pending mode was res
-            obtain rfl : x = y := Option.some.inj (found.symm.trans running.2.2.1)
+            obtain rfl : X = y := Option.some.inj (found.symm.trans running.2.2.1)
             obtain ⟨rest, frames⟩ := running.2.2.2.2.2
             obtain ⟨rfl, _⟩ := List.cons.inj (pushed.symm.trans frames)
             left

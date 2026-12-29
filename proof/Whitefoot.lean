@@ -2013,6 +2013,7 @@ import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.DescribeProof.EntryGiven
+import Whitefoot.DescribeProof.EntryReceived
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.FrameLevels
