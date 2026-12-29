@@ -110,6 +110,13 @@ theorem walk_present (laws : StateLaws σ) {idx : String → Option Int} : ∀ (
       exact walk_present laws p c el tq r (laws.parts idx a ty [s] t el c typed one here) walk
     · exact laws.part_present ty el a o q typed part
 
+/-- `StateLaws.part_replaced` for the parts a walk reaches. -/
+theorem walk_replaced (laws : StateLaws σ) {idx : String → Option Int} {w w' w'' : Owned} {ty ty' : σ.Ty}
+    {path : SPath} {q : Path} (typed : σ.typed w ty = true) (walk : walkPath σ idx w ty path = some (q, ty'))
+    (typed' : σ.typed w' ty' = true) (put : w.setAt q (some w') = some w'') : σ.typed w'' ty = true :=
+  laws.part_replaced w w' w'' ty ty' q typed (leads_of_walk path w ty ty' q walk)
+    (walk_present laws path w ty ty' q typed walk) typed' put
+
 /-! ## What a put keeps of the values above and beside it -/
 
 theorem shape_put {a b : Owned} {q u : Path} {y : Option Owned} (h : a.setAt q y = some b) (hn : ¬ q <+: u) :
