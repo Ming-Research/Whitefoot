@@ -148,10 +148,12 @@ theorem read_owned :
 /-- A target found, to be written with a value an earlier act named: the row
 goes on from the arrival after the target's acts, where one act of the edge is
 left, the write. -/
-theorem does_target {origin : Option (ArrivalAt (R.setting src))} (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+theorem does_target {origin : Option (ArrivalAt (R.setting src))} {base : State (R.setting src)}
+    (row : AtRow R src env entryStart m prior s f base strand fn pt pi rd fuel written) {p : Tree}
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {tag v : String} {ws done : List (Act (R.setting src))}
     (gives : targetActs rd fuel tag v p = some ws) (along : AlongFrom R src m prior s f st0 inputs origin done a held)
-    (edge : OnEdge R src f st0 (done ++ ws)) {h : Held}
+    (edge : OnEdge R src f st0 (done ++ ws)) (wf : st0.WellFormed = true)
+    (formedAll : st0.actsFormed (done ++ ws) = true) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
         ValueTyped (st0.applyAll done) w v)
@@ -176,9 +178,8 @@ theorem does_target {origin : Option (ArrivalAt (R.setting src))} (row : AtRow R
       have edge : OnEdge R src f st0 (done ++ as ++ [act]) := by
         rw [List.append_assoc]
         exact edge
-      have formed : st0.actsFormed (done ++ as) = true := by
-        obtain ⟨after, mem⟩ := edge.before
-        exact row.formed _ after mem
+      rw [← List.append_assoc, actsFormed_append, Bool.and_eq_true] at formedAll
+      obtain ⟨formed, last⟩ := formedAll
       rw [actsFormed_append, Bool.and_eq_true] at formed
       refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside place found along edge
         (fun _ => ?_) stood fun h' b out acc along' walked stood is => ?_
@@ -186,13 +187,10 @@ theorem does_target {origin : Option (ArrivalAt (R.setting src))} (row : AtRow R
         exact ⟨act, path, mem, used, edge⟩
       · refine rest h' act (done ++ as) b out acc along' stood (List.append_assoc _ _ _) fun there w holds covers => ?_
         have used : act.formedIn (st0.applyAll (done ++ as)) = true := by
-          obtain ⟨after, mem⟩ := edge
-          have all := row.formed _ after mem
-          rw [actsFormed_append, Bool.and_eq_true] at all
-          simpa only [State.actsFormed, Bool.and_true] using all.2
+          simpa only [State.actsFormed, Bool.and_true] using last
         refine writing_written writes (is w holds covers there (writing_inUse writes used)) ?_
         rw [State.applyAll_append] at covers ⊢
-        exact valued_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
+        exact valued_kept row.laws walked (acts_wellFormed row.laws wf formed.1) formed.2
           (place_rootless found) value w holds covers
 
 variable (R src st0) in
@@ -279,7 +277,8 @@ theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand
 
 /-- An assignment's write over a value: the row reads the value, keeps it in
 the temporary and writes. The edge has only the write. -/
-theorem does_displaced {origin : Option (ArrivalAt (R.setting src))} (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
+theorem does_displaced {origin : Option (ArrivalAt (R.setting src))} {base : State (R.setting src)}
+    (row : AtRow R src env entryStart m prior s f base strand fn pt pi rd fuel written)
     {done : List (Act (R.setting src))} {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : AlongFrom R src m prior s f st0 inputs origin done a held)
     (edge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))
@@ -493,7 +492,7 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
         edge_.before stood present ?_
       intro h b out acc along _ stood value
-      refine does_target row within place writes along edge_
+      refine does_target row within place writes along edge_ row.wellFormed formed_
         (fun v holds covers => ⟨(value v holds covers).1, (value v holds covers).2 (given _ _ _ writes)⟩) stood
           fun q act before c last acc along' stood eq written => ?_
       have edge' : OnEdge R src f st0 (before ++ [act]) := by

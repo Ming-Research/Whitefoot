@@ -1,6 +1,8 @@
 import Whitefoot.DescribeProof.Forms.Writing
 import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.InPlaceReturns
+import Whitefoot.DescribeProof.EdgeBegins
+import Whitefoot.DescribeProof.ResultDeclaration
 
 /-!
 # Starting the statement rules at a completed operation (#2192)
@@ -68,5 +70,55 @@ theorem after_test (edge : EdgeFrom R src m prior s f st a inputs)
     AlongFrom R src m prior s f st inputs (some a) [.branch v truth site] a
       (FromAct st (.branch v truth site) a a inputs) :=
   branch_along (after_call edge place) (taken_branch (truth := truth) typed value)
+
+variable {start : SPt} {before after : List (Act (R.setting src))}
+  {info : CallInfo (R.setting src)} {args : SValuation → Prop} {b : ArrivalAt (R.setting src)}
+  {result : RootEntry (R.setting src).toRelSetting}
+
+/-- The second transfer starts at the call's continuation. The frame still
+names the original source point, even when the first transfer was nonempty. -/
+theorem after_listed (at_ : ArgumentsAt R src m prior s f start before info after st inputs a args) :
+    (SPt.of f.point, some (callContinuation (R.setting src) (st.applyAll before) info), after) ∈
+      (R.symbolic src).transfers (R.derives src) := by
+  have mem := HeaderCounters.into_mem at_.into fun e => by cases e
+  have found : (statesOf (R.symbolic src) (R.derives src)).lookup (SPt.of f.point) = some st := at_.state
+  unfold SrcCode.transfers
+  dsimp only
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, mem, ?_⟩))
+  simp only [found, Option.map_some, List.mem_cons, List.mem_singleton, or_true]
+
+/-- An assignment evaluates its target in the state the operation left.
+In particular, a subscript can read values changed by the operation. -/
+theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
+    {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)}
+    {fuel : Nat} {written : Tree → Tree}
+    (row : AtRow R src env entryStart m prior s f st strand fn pt pi rd fuel written)
+    (accepts : R.Accepts src) (reads : R.Reads src)
+    (at_ : ArgumentsAt R src m prior s f start before info after st inputs a args)
+    (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
+      (FromCall (st.applyAll before) info a b result.held args))
+    (places : b.place = a.place) (typed : ResultEntry (R.setting src) info result)
+    {p : Tree} {tag : String} (inside : Walked fn f.point.pos written p) (place : p.prod = "place")
+    (target : targetActs rd fuel tag info.result p = some after)
+    {acc : List RowEvent} {k : KeyedPlace → Row SourcePt}
+    {Post : Store → List RowEvent → Control SourcePt → Prop} :
+    let S := callContinuation (R.setting src) (st.applyAll before) info
+    let out := FromCall (st.applyAll before) info a b result.held args
+    let walk := withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k
+    Stood R src m s f S strand walk acc [] b →
+    (∀ q act done c held events, AlongFrom R src m prior s f S out (some b) done c held →
+      Stood R src m s f S strand (k q) events done c → done ++ [act] = after →
+      (c.store.placeExists q.place = true → ∀ w, held w → CoversUnder (R.setting src) (S.applyAll done) c w →
+        WrittenAt (S.applyAll done) w c q.place (some result.held) act ∧ WriteStands (S.applyAll done) w c act) →
+      Does strand.reach Post True (k q) c.store events) →
+    Does strand.reach Post True walk b.store acc := by
+  intro S out walk stood rest
+  obtain ⟨_, _, wf, good, _⟩ := call_continues_of_reads accepts reads row.laws at_.into at_.state
+  have formed := (call_transfer_of_reads reads accepts at_.into at_.state).2.2
+  have listed := after_listed at_
+  have onEdge : OnEdge R src f S after := ⟨[], by rw [List.append_nil]; exact listed⟩
+  exact does_target (h := result.held) (k := k) row inside place target (after_call edge (places.trans at_.place)) onEdge good
+    (transfers_formed R src accepts reads _ _ _ listed)
+    (fun _ from_ _ => ResultDeclaration.result_value row.laws wf formed typed from_) stood rest
 
 end Kernel.DescribeProof.InPlaceCalls
