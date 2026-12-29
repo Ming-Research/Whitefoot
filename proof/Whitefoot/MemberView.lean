@@ -24,6 +24,26 @@ the variable the source declares is. Every event keeps its position.
 
 namespace Kernel
 
+/-- A copied reference may keep its binding name while its targets and
+support change names with the other places in the event. -/
+def EvKind.renameRoots (g binding : Root → Root) : EvKind → EvKind
+  | .access a => .access (a.renamed g)
+  | .refBind r ts b =>
+    .refBind (binding r) (ts.map (Place.renamed g))
+      ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
+  | .scopeEnd rs => .scopeEnd (rs.map g)
+  | .hostNow fn args call outcome writes accesses =>
+    .hostNow fn args call (outcome.renamed g) (writes.map (Held.renamed g)) (accesses.map (Access.renamed g))
+  | .hostProduce call outcome writes => .hostProduce call (outcome.renamed g) (writes.map (Held.renamed g))
+  | k => k
+
+def Event.renameRoots (g binding : Root → Root) (e : Event) : Event :=
+  { e with kind := e.kind.renameRoots g binding }
+
+def EvKind.renamed (g : Root → Root) : EvKind → EvKind := EvKind.renameRoots g g
+
+def Event.renamed (g : Root → Root) (e : Event) : Event := { e with kind := e.kind.renamed g }
+
 namespace MemberAt
 
 variable (w : MemberAt) (own : ActId)

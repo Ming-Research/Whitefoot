@@ -119,26 +119,6 @@ theorem swapOwner_injective (act : ActId) (owner : String → ActId) {a b : Root
 /-- An access, its place under its root's other name. -/
 def Access.renamed (g : Root → Root) (a : Access) : Access := { a with place := a.place.renamed g }
 
-/-- A copied reference may keep its binding name while its targets and
-support change names with the other places in the event. -/
-def EvKind.renameRoots (g binding : Root → Root) : EvKind → EvKind
-  | .access a => .access (a.renamed g)
-  | .refBind r ts b =>
-    .refBind (binding r) (ts.map (Place.renamed g))
-      ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
-  | .scopeEnd rs => .scopeEnd (rs.map g)
-  | .hostNow fn args call outcome writes accesses =>
-    .hostNow fn args call (outcome.renamed g) (writes.map (Held.renamed g)) (accesses.map (Access.renamed g))
-  | .hostProduce call outcome writes => .hostProduce call (outcome.renamed g) (writes.map (Held.renamed g))
-  | k => k
-
-def Event.renameRoots (g binding : Root → Root) (e : Event) : Event :=
-  { e with kind := e.kind.renameRoots g binding }
-
-def EvKind.renamed (g : Root → Root) : EvKind → EvKind := EvKind.renameRoots g g
-
-def Event.renamed (g : Root → Root) (e : Event) : Event := { e with kind := e.kind.renamed g }
-
 /-- A record of a row, the roots it names under their other names. -/
 def RowEvent.renamed (g : Root → Root) : RowEvent → RowEvent
   | .access a v => .access (a.renamed g) (v.map (Held.renamed g))
