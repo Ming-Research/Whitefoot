@@ -6,13 +6,13 @@ permissions:
   contents: read
   actions: read
 env:
-  ARM: A
+  ARM: B
   SOURCE: ae584c9e35103b8f7a2ba667954f3504a296366c
   TREE: 621223010cf1d413be4296600dd92001ca8c41cb
   BASE: f12b0a9fe15ae4d91ff9586c6a2f384be9e5c62b
   CONFIG: Linux-4650bdff405cbacd31168f8d35730db2344ebb5465e5924c8ec9e34d51aef629
-  ORIGINAL: ''
-  FROZEN: ''
+  ORIGINAL: '18179846217'
+  FROZEN: '9e1f43e232f4843d47205f0d0359f85ca0bcd97caeddef2bfdd7b47e5c61125b'
 jobs:
   scope:
     name: Choose whether to check
@@ -112,30 +112,41 @@ jobs:
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
-  part:
-    name: Lean part (${{ matrix.part }})
+  p0:
+    name: Lean part (0)
     needs: scope
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(needs.scope.outputs.parts) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     outputs: &outputs
+      product: ${{ steps.product.outputs.artifact-id }}
+      stage: ${{ steps.stage.outputs.artifact-id }}
+      handoff: ${{ steps.route.outputs.handoff }}
+      build: ${{ steps.route.outputs.build }}
+      deadline: ${{ steps.route.outputs.deadline }}
       rejected: ${{ steps.verdict.outputs.rejected }}
     steps: &parts
       - name: Choose the producer
         id: route
         env:
-          INDEX: ${{ matrix.part }}
+          INHERITED: ${{ join(needs.*.outputs.deadline, '') }}
         run: |
           now=$(date +%s)
+          INDEX=${GITHUB_JOB#p}
           deadline=$((now+5700))
+          if (( INDEX >= 8 )); then
+            [[ $INHERITED =~ ^[0-9]+$ ]] || exit 1
+            deadline=$INHERITED
+          fi
           cpu=$(awk -F': ' '/^model name/ {print $2;exit}' /proc/cpuinfo || true)
           echo "actual=$cpu"
           part=$((INDEX%8))
           echo "part=$part" >> "$GITHUB_OUTPUT"
           echo "deadline=$deadline" >> "$GITHUB_OUTPUT"
+          echo "part=$part host=$INDEX deadline=$deadline"
+          if (( INDEX < 8 )) && [[ $cpu =~ ^AMD[[:space:]]EPYC[[:space:]]7763([[:space:]]|$) ]]; then
+            echo handoff=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "WHITEFOOT_PROOF_DEADLINE=$deadline" >> "$GITHUB_ENV"
           echo "PART=$part" >> "$GITHUB_ENV"
           echo "PRODUCER=Lean part ($INDEX)" >> "$GITHUB_ENV"
@@ -257,10 +268,123 @@ jobs:
       - name: Check the shared upload deadline
         if: steps.route.outputs.build == 'true'
         run: (( $(date +%s) < WHITEFOOT_PROOF_DEADLINE+300 )) || exit 124
+  p1:
+    name: Lean part (1)
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p2:
+    name: Lean part (2)
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p3:
+    name: Lean part (3)
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p4:
+    name: Lean part (4)
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p5:
+    name: Lean part (5)
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p6:
+    name: Lean part (6)
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p7:
+    name: Lean part (7)
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p8:
+    name: Lean part (8)
+    needs: [scope, p0]
+    if: needs.p0.result == 'success' && needs.p0.outputs.handoff == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p9:
+    name: Lean part (9)
+    needs: [scope, p1]
+    if: needs.p1.result == 'success' && needs.p1.outputs.handoff == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p10:
+    name: Lean part (10)
+    needs: [scope, p2]
+    if: needs.p2.result == 'success' && needs.p2.outputs.handoff == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p11:
+    name: Lean part (11)
+    needs: [scope, p3]
+    if: needs.p3.result == 'success' && needs.p3.outputs.handoff == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p12:
+    name: Lean part (12)
+    needs: [scope, p4]
+    if: needs.p4.result == 'success' && needs.p4.outputs.handoff == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p13:
+    name: Lean part (13)
+    needs: [scope, p5]
+    if: needs.p5.result == 'success' && needs.p5.outputs.handoff == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p14:
+    name: Lean part (14)
+    needs: [scope, p6]
+    if: needs.p6.result == 'success' && needs.p6.outputs.handoff == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
+  p15:
+    name: Lean part (15)
+    needs: [scope, p7]
+    if: needs.p7.result == 'success' && needs.p7.outputs.handoff == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: *outputs
+    steps: *parts
   proof:
     name: Lean model and proofs
-    needs: [scope, part]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.part.outputs.rejected != 'true' }}
+    needs: [scope, p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && !contains(needs.*.outputs.rejected, 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -474,7 +598,7 @@ jobs:
       - run: bash .github/test-proof-cache.sh
   results:
     name: Test results
-    needs: [scope, part, proof, cache]
+    needs: [scope, p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, proof, cache]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
