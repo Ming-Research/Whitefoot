@@ -248,16 +248,26 @@ def callAt (tc : TypeCells Ty) (concrete : Bool) (target : String) (callee : Bou
   return { callee := target, args := args.map (·.1)
            selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·) }
 
+inductive CallKind where
+  | boundary
+  | exchange
+  | operation
+  deriving BEq
+
+/-- Only the resolved prelude exchange has the accesses of OP-11. -/
+def RecordBody.callKind (r : RecordBody) (i : Nat) (c : CallW) : Option CallKind := do
+  match ← calleeOf r.scope (some i) c with
+  | .construct .. | .op _ => return .operation
+  | .prelude "swap" => return .exchange
+  | _ => return .boundary
+
 /-- Read every boundary call in evaluation order, including each expression
 of a return. Only operations without a callable boundary are left out. -/
 def RecordBody.callsAt (r : RecordBody) (o : Outer) (prog : Prog Ty RelClause) (sc : PlaceScope)
     (i : Nat) (stmt : Modules.StmtW) : Option (List (Modules.Site × CallSite)) := do
   let mut calls := []
   for c in stmt.calls do
-    match calleeOf r.scope (some i) c with
-    | some (.construct ..) | some (.op _) | some (.prelude "swap") => pure ()
-    | none => return ← none
-    | some _ =>
+    if (← r.callKind i c) == .boundary then
       let target ← callTarget r.built o r.caller.inst c
       let boundary ← boundaryOf prog target
       let site ← callAt r.built.relationInput.cells (concreteInstance r.caller.inst) target boundary c sc.read sc.value
@@ -368,27 +378,42 @@ private def PlaceScope.access (sc : PlaceScope) (p : PlaceW) (write : Bool) : Op
 /-- A boundary call contributes its row and by-value accesses separately
 in `exhibited`. Its reference formations are evaluated in the caller.
 Operations and constructors have no such boundary. -/
-def PlaceScope.contributions (sc : PlaceScope) (tc : TypeCells Ty) (concrete : Bool)
-    (hasBoundary : CallW → Bool) (s : Modules.StmtW) : Option (List PathAccess) := do
+def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
+    (s : Modules.StmtW) : Option (List PathAccess) := do
+  let tc := r.built.relationInput.cells
+  let concrete := concreteInstance r.caller.inst
   let mut out ← match s.kind with
-    | .assign p .. => sc.access p true
+    | .assign p _ live => do
+      if p.steps.isEmpty then
+        let (_, mode, _) ← sc.binding p.base
+        if !live || mode == .ref then return []
+      sc.access p true
     | .letDestr _ _ _ _ p moved => do
       sc.access p (← if moved then sc.consumes tc concrete p else some false)
     | _ => some []
   for e in s.exprs do
-    let boundary := match e with
-      | .call c => hasBoundary c
-      | _ => false
+    let kind ← match e with
+      | .call c => r.callKind i c
+      | _ => some .operation
     for a in e.atoms do
       match a with
       | .lit .. => pure ()
       | .borrow p => out := out ++ (← sc.borrowReads p)
       | .read p | .move p =>
-        if !boundary then
+        if kind == .operation then
           let (_, m, _) ← sc.binding p.base
           if m != .ref || !p.steps.isEmpty then
             let write ← if a.isMove then sc.consumes tc concrete p else some false
             out := out ++ (← sc.access p write)
+    if kind == .exchange then
+      for a in e.atoms do
+        let p ← match a with
+          | .borrow p | .read p => some p
+          | _ => none
+        -- The borrow above already contributed the offset reads.
+        let places ← sc.read p
+        guard (!places.paths.isEmpty)
+        out := out ++ places.paths.map fun q => ⟨true, q⟩
   return out
 
 end Kernel.ReadProgram

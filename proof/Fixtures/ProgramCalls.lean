@@ -89,7 +89,8 @@ def assignmentEffects (name : String) : Option (List PathAccess) := do
   let (_, _, d) ← Modules.definitionOf b.parts.raw c.inst.fn
   let s ← d.stmts.head?
   let sc : PlaceScope := { inv := b.inv, binding := c.parameter, value := fun _ => none }
-  sc.contributions b.relationInput.cells false (fun _ => true) s
+  let r ← recordBody b (← b.source.fn? c.name)
+  r.contributions sc 0 s
 
 #guard assignmentEffects "main" == some []
 #guard assignmentEffects "put" == some [⟨true, .mk (.refParam "dst") []⟩, ⟨false, .mk (.refParam "src") []⟩]
@@ -205,7 +206,7 @@ def directEffects (body : String) (pos : SPos) : Option (List PathAccess) := do
   let (i, stmt) ← r.statement pos
   let targets := fun (_ : String) => some ({ paths := [.mk (.refParam "p") []] } : ActualPlaces)
   let sc := r.places pos i targets (fun _ => none)
-  sc.contributions b.relationInput.cells false (fun _ => false) stmt
+  r.contributions sc i stmt
 
 #guard directEffects "  let x = &p^;\n  set x = &q^;\n" [1] == some []
 #guard directEffects "  swap(first: &p^, second: &q^);\n" [0] ==
