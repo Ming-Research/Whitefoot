@@ -8,7 +8,7 @@ namespace Kernel.ReadProgram
 
 section Walk
 
-variable {α : Type} [DecidableEq α] (step : List α → List α) (edge : α → α → Prop)
+variable {α : Type} (step : List α → List α) (edge : α → α → Prop)
 
 private def rounds : Nat → List α → List α
   | 0, xs => xs
@@ -22,7 +22,7 @@ private theorem invariant (p : α → Prop) (advance : ∀ xs, (∀ x ∈ xs, p 
 
 /-- A round that has not reached closure expands at least one remaining
 source of edges. Targets with no outgoing edges need no place in the bound. -/
-private theorem closed (one : ∀ xs y, y ∈ step xs ↔ y ∈ xs ∨ ∃ x ∈ xs, edge x y)
+private theorem closed [DecidableEq α] (one : ∀ xs y, y ∈ step xs ↔ y ∈ xs ∨ ∃ x ∈ xs, edge x y)
     (n : Nat) (xs todo : List α) (bound : todo.length ≤ n)
     (left : ∀ x y, edge x y → x ∈ todo ∨ y ∈ xs) :
     ∀ x ∈ rounds step n xs, ∀ y, edge x y → y ∈ rounds step n xs := by
@@ -104,7 +104,7 @@ private theorem lookup_map (fs : List SourceFn) (unique : (fs.map SourceFn.name)
       obtain ⟨f, hf, eq⟩ := List.mem_map.mp (StateProof.mem_of_lookup _ h)
       exact ⟨f, hf, (Prod.mk.inj eq).1, by simpa [h, (Prod.mk.inj eq).2] using hy⟩
   · rintro ⟨f, hf, rfl, hy⟩
-    rw [StateProof.CallReads.lookup_of_mem (by simpa [Function.comp_def] using unique)
+    rw [StateProof.CallReads.lookup_of_mem (l := fs.map fun d => (d.name, v d)) (by simpa [Function.comp_def] using unique)
       (List.mem_map.mpr ⟨f, hf, rfl⟩)]
     exact hy
 
@@ -125,7 +125,7 @@ theorem component_iff (b : Built) (o : Outer) (prm : RowParams)
   have get : ∀ d ∈ fs, next d.name = out d := by
     intro d hd
     unfold next
-    rw [StateProof.CallReads.lookup_of_mem (by simpa [Function.comp_def, fs] using unique)
+    rw [StateProof.CallReads.lookup_of_mem (l := fs.map fun d => (d.name, out d)) (by simpa [Function.comp_def, fs] using unique)
       (List.mem_map.mpr ⟨d, hd, rfl⟩)]
     rfl
   have path (d : SourceFn) (hd : d ∈ fs) (y : String) :
@@ -153,8 +153,39 @@ theorem component_iff (b : Built) (o : Outer) (prm : RowParams)
       (x, x :: ys.filter fun y => y != x && ((graph.lookup y).getD []).contains x) := by
     simp only [components, List.map_map, Function.comp_def, List.length_map, graph, via, next, out, fs]
   change g ∈ (((components prm b.source).lookup f.name).getD [f.name]) ↔ _
-  rw [shape, StateProof.CallReads.lookup_of_mem (by simpa [graph, Function.comp_def, fs] using unique)
-    (List.mem_map.mpr ⟨(f.name, via f), List.mem_map.mpr ⟨f, hf, rfl⟩, rfl⟩)]
+  have here : (f.name, f.name :: (via f).filter fun y => y != f.name &&
+      ((graph.lookup y).getD []).contains f.name) ∈ components prm b.source := by
+    rw [shape]
+    exact List.mem_map.mpr ⟨(f.name, via f), List.mem_map.mpr ⟨f, hf, rfl⟩, rfl⟩
+  rw [StateProof.CallReads.lookup_of_mem (by
+    rw [shape]
+    simpa [graph, Function.comp_def, fs] using unique) here]
   by_cases self : g = f.name <;> simp [self, path f hf, back]
+
+/-- The parallel check includes every declared boundary reachable from
+a call, provided the graph lists all sources of edges. -/
+theorem boundary_reach {Q : Type} (J : Judges Q) (start : List BNode)
+    (listed : ∀ x y, y ∈ J.next x → x ∈ J.nodes) {a b : BNode} (ha : a ∈ start)
+    (path : Relation.TransGen (fun x y => y ∈ J.next x) a b) : b ∈ J.reach start := by
+  let step := fun xs : List BNode => xs ++ ((xs.flatMap J.next).filter fun n => !xs.contains n).eraseDups
+  have one : ∀ xs y, y ∈ step xs ↔ y ∈ xs ∨ ∃ x ∈ xs, y ∈ J.next x := by
+    intro xs y
+    by_cases h : y ∈ xs <;> simp [step, h]
+  have fold (ns : List Nat) (xs : List BNode) :
+      ns.foldl (fun ys _ => step ys) xs = rounds step ns.length xs := by
+    induction ns generalizing xs with
+    | nil => rfl
+    | cons _ _ ih => exact ih (step xs)
+  have startIn (n : Nat) (xs : List BNode) (h : a ∈ xs) : a ∈ rounds step n xs := by
+    induction n generalizing xs with
+    | zero => exact h
+    | succ _ ih => exact ih _ ((one xs a).mpr (.inl h))
+  unfold Judges.reach
+  rw [fold, List.length_range]
+  have next := closed step (fun x y => y ∈ J.next x) one (J.nodes.length + 1)
+    start.eraseDups J.nodes (by omega) (fun x y h => .inl (listed x y h))
+  induction path with
+  | single e => exact next a (startIn _ _ (List.mem_eraseDups.mpr ha)) _ e
+  | tail _ e ih => exact next _ ih _ e
 
 end Kernel.ReadProgram
