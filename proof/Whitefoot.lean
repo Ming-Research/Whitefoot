@@ -2057,7 +2057,7 @@ import Whitefoot.DescribeProof.SiteRows
 import Whitefoot.DescribeProof.StrandStacks
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.MemberFrames
-import Whitefoot.DescribeProof.LoopLaunch
+import Whitefoot.DescribeProof.LoopControl
 import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges
