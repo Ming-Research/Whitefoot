@@ -50,7 +50,7 @@ theorem acceptedTransfersFormed (R : Reader) (src : SourceProgram) (accepts : R.
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
       replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
-        sts.all (·.hasRootsOf (Kernel.join _ j fs sts))) = true := joined
+        sts.all (·.sameRoots (Kernel.join _ j fs sts))) = true := joined
       obtain ⟨i, input⟩ := List.getElem?_of_mem mem
       obtain ⟨t, eq, place⟩ := mapM_get inputs sts hs i _ input
       change (stateAt _ _ p).map (·.applyAll acts) = some t at eq

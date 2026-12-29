@@ -344,7 +344,8 @@ structure Selects (I : State σ) (a : ArrivalAt σ) (v : SValuation) (ver : Stri
   there : ReferentThere σ a.store ty g
 
 structure InputSelects (I : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop where
-  held : ∀ r ver, I.rootVer r = some ver → I.placesKnown ver = true → ∃ g, contentIn (evalAll σ v I) ver = some g
+  held : ∀ r ver t, I.rootVer r = some ver → I.tyOf ver = some t → (σ.referent t).isSome = true →
+    I.placesKnown ver = true → ∃ g, contentIn (evalAll σ v I) ver = some g
   live : ∀ r ver p g t ty, I.rootVer r = some ver → a.place r = some p → σ.refValid a.history p.root = true →
     contentIn (evalAll σ v I) ver = some g → I.tyOf ver = some t → σ.referent t = some ty →
     I.placesKnown ver = true → I.readsTarget ver = true → Selects I a v ver g ty
@@ -914,7 +915,7 @@ theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State 
     (formal_known A.wf A.shares.wf A.shares.known r).trans (A.ok.typed r ls hx).2
   obtain ⟨p, hp, hstore, typed⟩ := plain_agrees A.covers formalI hv
   obtain ⟨known, reads, _⟩ := A.described hx hv
-  obtain ⟨g, hcon⟩ := K.held r ver hv known
+  obtain ⟨g, hcon⟩ := K.held r ver rty hv hverty (by rw [href]; rfl) known
   have hg : a.store.get? p = some g := hstore.trans hcon
   have hgt := typed g rty hg hverty
   have range := inTypeRange_of_typedHeld hgt
