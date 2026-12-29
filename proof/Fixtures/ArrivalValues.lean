@@ -307,6 +307,28 @@ def empty (n : Nat) : Bool :=
 
 #guard [0, 1, 3].map empty == [true, true, false]
 
+/-- Two source occurrences reach the same shape and the same empty value. -/
+def arm (right : Bool) : String → Option (Loc String)
+  | "r" => some (.path ⟨.binding "xs", [if right then .range "Array<u64>" 2 3 else .range "Array<u64>" 0 1]⟩)
+  | _ => none
+
+def offsets : Valuation
+  | .at 2 | .at 3 => 1
+  | .header .. => 7
+  | _ => 0
+
+def matchesArm (right : Bool) (v : Valuation) : Bool :=
+  [0, 1].all fun e => v (HeaderIdentity.identity e) == offsets (.at ((if right then 2 else 0) + e))
+
+#guard [false, true].all fun right =>
+  let v := combine 2 (arm right) offsets
+  holderSelected OwnFixture.cells v emptyStore a { name := "r", targets := [.path HeaderIdentity.range] } &&
+    matchesArm right v && !matchesArm (!right) v
+
+/-- A different step kind at the same depth is outside this renewal. -/
+#guard let i := Sym.header 2 "r" (.binding "xs") [.index] 0
+       combine 2 (arm true) offsets i == offsets i
+
 /-- A simultaneous swap reads both old names. -/
 def index (g : String) : Sym := .header 2 g (.binding "xs") [.index] 0
 
