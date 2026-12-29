@@ -13,11 +13,12 @@ theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} 
     (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
     (selected : ∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
       SelectionSource st v r ty' g path → selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q →
-      AboveAnchor h q → selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
+      LiesAlong h q → selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
     (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
     (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
   cases length : r.entriesLength with
-  | false => exact target_moves_from selected (fun p a => owned p a.along) length at_
+  | false => exact target_moves_from (fun u g path q source found above =>
+      selected u g path q source found above.along) (fun b above => owned b above.along) length at_
   | true =>
   cases h with
   | owned _ => rw [StateProof.HeaderBinder.targetAt_owned] at at_; cases at_
@@ -27,7 +28,8 @@ theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} 
       intro S
       simp [targetAt]
     rw [eq] at at_ ⊢
-    refine target_moves_from (fun u g path q source => selected u g path q ?_) (fun p a => owned p a.along) rfl at_
+    refine target_moves_from (fun u g path q source found above =>
+      selected u g path q ?_ found above.along) (fun b above => owned b above.along) rfl at_
     cases source with
     | root _ _ _ _ a b c d e => exact .root _ _ _ _ a b c d e
     | element _ _ _ _ a b c => exact .element _ _ _ _ a b c
@@ -64,14 +66,14 @@ theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} 
     · next e => rw [ite_eq_left e]; exact find
     · next e =>
       rw [ite_eq_right e]
-      exact selected _ _ _ _ origin find ⟨q, List.mem_cons_self, cover⟩
+      exact selected _ _ _ _ origin find (.inl ⟨q, List.mem_cons_self, cover⟩)
   by_cases plain : r.capture = .plain
   · have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty = ((pathTy σ baseTy r.path).any (σ.sameTy ty) &&
         selectedPlace σ S (contentIndex memo) baseTy parent r.path == some q) := by
       intro S
       simp [targetAt, hp, hr, hv, hty, hb, plain, memo]
     rw [eq, Bool.and_eq_true, beq_iff_eq] at at_ ⊢
-    exact ⟨at_.1, selected _ _ _ _ origin at_.2 ⟨q, List.mem_cons_self, ov_covers_refl _⟩⟩
+    exact ⟨at_.1, selected _ _ _ _ origin at_.2 (.inl ⟨q, List.mem_cons_self, ov_covers_refl _⟩)⟩
   cases saved : r.capture.isSaved with
   | true =>
     have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty =

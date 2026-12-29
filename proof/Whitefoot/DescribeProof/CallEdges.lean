@@ -3,7 +3,6 @@ import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.RangeSources
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.RowActsStatements.Common
-import Whitefoot.DescribeProof.RootTypes.Edges
 
 /-!
 # The edges that carry a call (part L8, #1992)
@@ -184,7 +183,7 @@ row has a call or a start, but for the join that binds a start's result, and
 the edge evaluates the arguments by the reading `rd`. -/
 def Sited (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (rd : ActReads σ) (fuel : Nat) (s : Tree)
     (phase : Nat) (ed : SymEdge σ) : Prop :=
-  (∀ c, ed.call = some c → (phase = 5 ∧ ed.acts = []) ∨ phase = 0 ∧
+  (∀ c, ed.call = some c → phase = 5 ∨ phase = 0 ∧
     ∃ dc, Making prm sp src caller s dc ∧ ReadBy prm src caller rd fuel s dc ed.acts c.info) ∧
   ∀ acts info, ed.start = some (acts, info) → phase = 0 ∧ Given sp acts info ∧
     (∃ e launch result site, RowStart s e ∧
@@ -261,15 +260,16 @@ theorem Quiet.sited {phase : Nat} {es : List (SymEdge σ)} (h : Quiet es) :
     ∀ ed ∈ es, Sited prm sp src caller rd fuel s phase ed := fun ed mem =>
   ⟨fun _ is => (by rw [(h ed mem).1] at is; cases is), fun _ _ is => (by rw [(h ed mem).2] at is; cases is)⟩
 
-theorem joining_sited {est : List String} {k : Nat} {q : Option Arrival}
+theorem joining_sited {est : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)}
     {call : Option (SymCall σ)} {owns : List (String × String)} {phase : Nat} (five : phase = 5) :
-    ∀ ed ∈ mkEdge f pt est k q [] call owns, Sited prm sp src caller rd fuel s phase ed := by
+    ∀ ed ∈ mkEdge f pt est k q acts call owns, Sited prm sp src caller rd fuel s phase ed := by
   intro ed mem
   unfold mkEdge at mem
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
-  cases call with
-  | none => exact ⟨fun _ is => (nomatch is), fun _ _ is => nomatch is⟩
-  | some _ => exact ⟨fun _ _ => .inl ⟨five, rfl⟩, fun _ _ is => nomatch is⟩
+  refine ⟨fun _ _ => .inl five, fun _ _ is => ?_⟩
+  revert is
+  dsimp only
+  split <;> exact fun is => nomatch is
 
 /-- Where no conditional and no `match` is, the statement is of the kind
 dispatched on. -/
@@ -625,8 +625,8 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
         | split
         | (dsimp only)
     · cases h
-  have hJoins : ∀ (k : Nat) q call owns, pt.phase = 5 →
-      ∀ ed ∈ edge k q [] call owns, Sited prm sp src f.name rd fuel s pt.phase ed := fun _ _ _ _ five => joining_sited five
+  have hJoins : ∀ (k : Nat) q acts call owns, pt.phase = 5 →
+      ∀ ed ∈ edge k q acts call owns, Sited prm sp src f.name rd fuel s pt.phase ed := fun _ _ _ _ _ five => joining_sited five
   have distinct : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y :=
     argument_names pt
   have hUpdate : ∀ (k : Nat) q acts (info : CallInfo σ) after owns,
@@ -653,7 +653,7 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
       | exact (hApart _ rfl).sited
       | exact (quiet_append (hEdge _ _ _ _) (hReturning _ _)).sited
       | exact (quiet_append (hEdge _ _ _ _) (hEdge _ _ _ _)).sited
-      | exact hJoins _ _ _ _ (by assumption)
+      | exact hJoins _ _ _ _ _ (by assumption)
       | exact (hCall _ _ _ _ (by making)).sited (by assumption)
       | exact (hReturningCall _ _ _ (by making)).sited (by assumption)
       | exact (calling_append (hCall _ _ _ _ (by making)) (hReturningCall _ _ _ (by making))).sited (by assumption)
@@ -833,7 +833,7 @@ stage of a result list among them, but for the join that binds a start's result,
 and evaluates them by what the point's walks read names by (`rowReads`). -/
 theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed : SymEdge σ}
     (h : ed ∈ symEdgesOf prm sp src f pt) (has : ed.call ≠ none ∨ ed.start ≠ none) :
-    (pt.phase = 5 ∧ ed.start = none ∧ ed.acts = []) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
+    (pt.phase = 5 ∧ ed.start = none) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
       ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = referentPlaceAt f pt.pos ∧ rd.measure = measured? prm src) ∧
         (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
           (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt)) ∧
@@ -842,7 +842,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
       ∃ es i second, listStage? prm src f.name s0.stmt pt.phase = some (es, i, second) := by
   have off : ∀ {rd : ActReads σ} {fuel : Nat} {s : Tree} {ph : Nat} {x : SymEdge σ}, Sited prm sp src f.name rd fuel s ph x →
       (x.call ≠ none ∨ x.start ≠ none) →
-      ph = 0 ∨ ph = 5 ∧ x.start = none ∧ x.acts = [] := by
+      ph = 0 ∨ ph = 5 ∧ x.start = none := by
     intro rd fuel s ph x sited has
     cases started : x.start with
     | some y => exact .inl (sited.2 y.1 y.2 started).1
@@ -850,7 +850,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
       rcases has with has | has
       · cases called : x.call with
         | none => exact absurd called has
-        | some c => exact (sited.1 c called).elim (fun h => .inr ⟨h.1, rfl, h.2⟩) fun h => .inl h.1
+        | some c => exact (sited.1 c called).elim (fun h => .inr ⟨h, rfl⟩) fun h => .inl h.1
       · exact absurd started has
   have give : ∀ {s : Tree} {rd : ActReads σ} {fuel : Nat} {x : SymEdge σ} {written : Tree → Tree},
       Sited prm sp src f.name rd fuel s 0 x → Rowed f pt s0 s →

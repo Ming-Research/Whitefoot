@@ -288,6 +288,6 @@ theorem restored_target {w : Witness R} {permits : HostPermits} {env : Env} {sta
   have tables := restored_tables h covered free so passes restored hv cov he read heads
   have full := fun p hp (_ : (ownedAt b.a1.store p).isSome = true) => present p hp
   exact WaysKept.target_moves_with_tables h.laws heads tables
-    (heads.paths full (fun p a c el tp path r origin _ _ => slots p a c el tp path r origin)) (heads.holds full) target
+    (heads.paths (anchorAt := WaysKept.LiesAlong e.held) (fun _ a => a) full (fun p a c el tp path r origin _ _ => slots p a c el tp path r origin)) (heads.holds full) target
 
 end Kernel.DescribeProof.Returns

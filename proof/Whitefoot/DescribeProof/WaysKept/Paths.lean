@@ -80,20 +80,21 @@ theorem HeadsKept.holds (heads : HeadsKept s t h)
 /-- For a nonempty walk the initial value and each intermediate value
 are strict ancestors. Only the final place may itself have been written. -/
 theorem HeadsKept.paths (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget}
+    {anchorAt : Place → Prop} (alongOf : ∀ q, anchorAt q → LiesAlong h q)
     (present : ∀ q ∈ heldPlaces h, (ownedAt s q).isSome = true → (ownedAt t q).isSome = true)
     (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
-      WalkOrigin st v tg p el path → path ≠ [] → AboveAnchor h (p.below r) → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
+      WalkOrigin st v tg p el path → path ≠ [] → anchorAt (p.below r) → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
       walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
     : ∀ (baseTy : σ.Ty) (parent : Held) (full : SPath) (q : Place),
       SelectionSource st v tg baseTy parent full →
       selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent full = some q →
-      AboveAnchor h q → selectedPlace σ t (contentIndex (evalAll σ v st)) baseTy parent full = some q := by
+      anchorAt q → selectedPlace σ t (contentIndex (evalAll σ v st)) baseTy parent full = some q := by
   have holds := heads.holds present
   intro baseTy parent full _ source found anchor
   refine selected_same_from found ?_
   intro p el tp tail a r start here walk eq nonempty
   subst eq
-  have along := anchor.along
+  have along := alongOf _ anchor
   have diff : p ≠ p.below r := by
     intro same
     have paths : p.path = p.path ++ r := congrArg Place.path same
@@ -114,7 +115,7 @@ theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SVa
       WalkOrigin st v tg p el path → path ≠ [] → AboveAnchor h (p.below r) → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
       walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
     (noLength : tg.entriesLength = false) (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
-  exact target_moves_from (heads.paths present slots) (fun b above => heads.holds present b above.along) noLength at_
+  exact target_moves_from (heads.paths (anchorAt := AboveAnchor h) (fun _ a => a.along) present slots) (fun b above => heads.holds present b above.along) noLength at_
 
 /-- The unrestricted slot comparison is sufficient too. -/
 theorem HeadsKept.target (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget} {ty : σ.Ty}
