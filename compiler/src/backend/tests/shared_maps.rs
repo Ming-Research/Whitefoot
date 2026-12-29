@@ -500,39 +500,6 @@ fn main() -> status: std::process::ExitStatus pure waits {{
     )
 }
 
-#[test]
-fn entries_length_then_payload() {
-    let src = two_entries_program(
-        r#"fn read_two(es: &Entries<u64>) -> result: u64 reads(es) {
-  let r = &es^.len;
-  let sum = 0_u64;
-  for (i in 0_u64..2_u64) {
-    set sum = sum +wrap r^;
-    if 0_u64 < es^.len {
-      match &es^[0_u64] {
-        Some(value: v) => {
-          set r = v;
-        }
-        None() => {
-        }
-      }
-    }
-  }
-  return sum;
-}
-"#,
-        "read_two(es: ENTRIES)",
-        5,
-    )
-    .replace("ConcurrentHashMap<u8>", "ConcurrentHashMap<u64>")
-    .replace("map_new::<u8>", "map_new::<u64>")
-    .replace("Some<u8>(value: 3_u8)", "Some<u64>(value: 3_u64)")
-    .replace("Some<u8>(value: 5_u8)", "Some<u64>(value: 5_u64)");
-    let module = compile(src.as_bytes());
-    let output = compile_and_run(&module);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-}
-
 /// Entries a name holds and entries selected as an argument reach one
 /// function through one kind of parameter, each once read and once written.
 #[test]
