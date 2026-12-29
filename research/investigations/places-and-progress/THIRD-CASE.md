@@ -201,6 +201,15 @@ the absence of further instance visits and agreement of the call effects.
 The normal input fixes a link for symbolic checks. #1901 must show the
 same declarations and source rows apply across execution inputs.
 
+The append binds no result in either body view. Chapter 7's RowStep
+can express a measure but cannot name a window part. Following
+Boundary.cut, it keeps window.len and ends window.next at window.
+Substitution gives built.inner.len and built.inner at the call. Chapter 9
+and the symbolic state retain len and next separately. #1900 must justify
+this projection in the concrete view agreement. #1420 must carry that
+agreement into the linked reading. A general extension of chapter 7's
+row representation belongs to #2018.
+
 #### Execution (#1901)
 
 The universal goals require a successful link for each environment and
@@ -219,7 +228,7 @@ including the two specialized library calls, is a model obligation for
 | NeverStuck | Check every strand at every reachable linked machine, including supplied steps. |
 | RaceFree | Exclude races on the entire trace of every such machine. |
 | FactsHold | For every execution with no overlap taken, project points for arrivals only, retaining frames and returns. Require a recorded state and Covers at each source arrival. |
-| Progress | Bound execution length, identify every stepping strand and account for final machines by completion, exhaustion or incompatible input order. |
+| Progress | Bound execution length, identify every stepping strand and account for final machines by completion, exhaustion or incompatible input order. The host call and entry return take successive host turns. Only the return takes an ending turn. |
 | Release | On normal completion observe one allocation at the constructor, transfer of the same value into total, one free at its return and no residual program allocation. Exclude pre-existing caller roots. |
 | Status | Prove the argument 12 independently of the reply and the returned outcome on normal completion. With the host history condition this gives status 12. |
 | Normal | Exhibit a permitted environment, link, history and completed execution from the empty start with the call and release. |

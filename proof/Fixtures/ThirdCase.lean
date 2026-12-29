@@ -125,7 +125,7 @@ def blockedAt (order ends : List StrandId) (doneCount : Nat) : Bool := Id.run do
   let some m := (FirstCaseCorners.picked l.code env 100 (Machine.start l.code)).getLast? | return false
   let .next _ effects := stepStrand l.code env m [] | return false
   return m.ended.isNone && !m.exhausted env && m.hostDone == doneCount &&
-    (replies m).length == doneCount && m.ends == 0 && !stepInTurn env m [] effects && orderBlocked env m
+    (replies m).length == doneCount && m.ends == 0 && !stepInTurn env m [] effects && orderBlocked env m l.code
 
 #guard blockedAt [[1]] [] 0
 #guard blockedAt [[], [1]] [] 1

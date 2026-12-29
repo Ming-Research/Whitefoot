@@ -31,7 +31,7 @@ def mainBody (late : Bool) : Body Ty where
         .init index (.leaf (useName lower)), .init more (.op Ty.bool [useName index, useName upper])], succ := [2] },
     { evs := [.branch (whole more)], reads := [lengthRead], counted := some index, succ := [3, 6] },
     { evs := [.call 3 [.ref (inner built), .own (.lit (.int 8 false 3))]
-        [⟨.binding built, [.field 0, .part slots .next]⟩, lengthRead.place] [] false], succ := [4] },
+        [lengthRead.place, inner built] [] false], succ := [4] },
     { evs := [.assign (whole index) (.op Ty.u64 [useName index])], succ := [5] },
     { evs := [.assign (whole more) (.op Ty.bool [useName index, useName upper])], back := some 2 },
     { evs := [.scopeExit [[lower, upper, index, more]]], succ := [7] },
@@ -59,11 +59,13 @@ def totalBody : Body Ty where
      { evs := [.scopeExit [(List.range 6).map byteName, ["run"]]], succ := [8] },
      { evs := [.ret [.leaf (useName (byteName 6))] none] }]
 
+/-- Chapter 7 cuts the append slot at the window, keeping the length
+measure. The call records these same paths after substitution. -/
 def bodies (late := false) : OwnProgram Ty := [
   mainBody late, totalBody,
   { params := [("capacity", Ty.u64, .own)], results := [box] },
   { params := [("window", slots, .ref), ("value", u8, .own)], results := [.unit],
-    row := [⟨.writes, ⟨"window", []⟩⟩] },
+    row := [⟨.writes, ⟨"window", [.measure Layout.len]⟩⟩, ⟨.writes, ⟨"window", []⟩⟩] },
   { params := [("code", u8, .own)], results := [exitStatusTy], host := some ⟨exitFn.name, false⟩ }]
 
 /-- There is no pair of reference arguments to separate, and no held
@@ -85,7 +87,7 @@ def mainView : BodyView Ty :=
     | 0 => .call { callee := "box_slots_new#0", args := [.byValue false none [] "4_u64"] } 1
     | 3 => .call {
         callee := "place_back#1",
-        args := [.ref [⟨.binding built, [.field "inner"]⟩], .byValue false none [] "3_u8"] } 1
+        args := [.ref [⟨.binding built, [.field "inner"]⟩], .byValue false none [] "3_u8"] } 0
     | 8 => .call { callee := "total", args := [.byValue true (some ⟨.binding built, []⟩) [] built] } 1
     | 9 => .call { callee := exitFn.name, args := [.byValue false (some ⟨.binding sumName, []⟩) [] sumName] } 1
     | 11 => .ret [(.owned, exitStatusTy)]
@@ -112,6 +114,9 @@ def overlap : OverlapAt Ty :=
   { tc := cells, pr := fun _ => false, opened := [],
     resolve := fun p => match p.steps with
       | [] => some (.path ⟨p.root, []⟩)
+      | [.part k] => some (.path ⟨p.root, [.part slots k]⟩)
+      | [.measure "len"] => some (.path ⟨p.root, [.measure Layout.len]⟩)
+      | [.measure "cap"] => some (.path ⟨p.root, [.measure Layout.cap]⟩)
       | [.field "inner"] => some (.path ⟨p.root, [.field 0]⟩)
       | [.field "inner", .part k] => some (.path ⟨p.root, [.field 0, .part slots k]⟩)
       | [.field "inner", .measure "len"] => some (.path ⟨p.root, [.field 0, .measure Layout.len]⟩)

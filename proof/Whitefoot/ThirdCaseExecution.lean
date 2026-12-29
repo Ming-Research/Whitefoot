@@ -35,8 +35,14 @@ def ForRuns (goal : Linked → Env → EntryStart → Prop) : Prop :=
   ∀ env, InputsAllowed env → ∀ start : EntryStart, start.Formed → start.args = [] →
     ∃ l, link thirdCaseSource env.inputs = some l ∧ goal l env start
 
-def orderBlocked (env : Env) (_m : M) : Bool :=
-  !namesNext [] env.inputs.hostOrder[0]? || !namesNext [] env.inputs.firstEnd[0]?
+/-- Both exit_status and the entry return take a host turn. Only the
+return takes an ending turn. Check the order for the pending step. -/
+def orderBlocked (env : Env) (m : M) (code : LinkedCode SourcePt) : Bool :=
+  match stepStrand code env m [] with
+  | .next _ effects =>
+    (effects.contains .host && !namesNext [] env.inputs.hostOrder[m.hostDone]?) ||
+    (effects.contains .ending && !namesNext [] env.inputs.firstEnd[m.ends]?)
+  | _ => false
 
 def top (m : M) := (m.strand? []).bind (·.frames.head?)
 
@@ -108,7 +114,7 @@ def ThirdCaseProgress : Prop :=
       tail.length ≤ bound ∧
       (∀ s next es, stepStrand l.code env m s = .next next es → s = []) ∧
       (Final l.code env m → m.ended.isSome ∨ m.exhausted env ∨
-        orderBlocked env m)
+        orderBlocked env m l.code)
 
 def ThirdCaseRelease : Prop :=
   ForRuns fun l env start =>
