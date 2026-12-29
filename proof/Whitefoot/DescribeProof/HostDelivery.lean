@@ -28,7 +28,10 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
     {st : State (R.setting src)} {info : CallInfo (R.setting src)} {a : ArrivalAt (R.setting src)}
     {args : SValuation → Prop} {params : List (RootEntry (R.setting src).toRelSetting)}
     (ended : CallEnds R src ms s made earlier g store events params atEnd (.host host owned waits dest writes next))
-    (noRow : (R.setting src).rowOp info.callee = none)
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {t : CallTarget} {d : DeclaredFn (R.setting src)} {names : List String}
+    (kind : t.kind = .host host names false) (agree : DeclarationAgrees R src t sig ty written d)
+    (callee : info.callee = t.name)
     (noneWritten : (R.setting src).rowWrites info.callee = [])
     (plain : ∀ x, ¬ info.readsThrough x)
     (folds : StoresFold a)
@@ -38,6 +41,8 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
     (result : RootEntry (R.setting src).toRelSetting) :
     StoreKept R src ms s made earlier g store events (.host host owned waits dest writes next)
       st info a args { a with history := R.history src atEnd.trace } params result atEnd := by
+  have noRow : (R.setting src).rowOp info.callee = none := by
+    rw [callee, agree.hostNoRow host names false kind]
   have empty : callWrites (R.setting src) info st.canon = [] := by simp [callWrites, noneWritten]
   refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, given, ?_, ended, rfl, ?_, ?_⟩
   · intro v hv cov available
@@ -83,7 +88,7 @@ theorem host_goes_on (h : DescribePremises w permits src env start received)
     (agree : DeclarationAgrees R src t sig ty written d)
     (ordinary : t.closes = false) (supplied : d.ctx.supplied = true)
     (contract : c.info.contract = d.contract) (ctx : c.info.ctx = d.ctx) (type : c.info.resultTy = ty)
-    (noRow : (R.setting src).rowOp c.info.callee = none)
+    (callee : c.info.callee = t.name)
     (fixed : ∀ x, dest.root ≠ .constant x)
     {value : Held} {values : List Held}
     (wrote : HostWrote (m :: prior) s made earlier g strand store events host owned waits dest writes next
@@ -105,7 +110,7 @@ theorem host_goes_on (h : DescribePremises w permits src env start received)
   refine ⟨post, delivered_way h covered formed free known parts so reads ready arrives row closed moment
     hf live source dst called at_ acts initial argued kept post ?_ (takes post)⟩
   intro v _ _ op rowOp
-  rw [noRow] at rowOp
+  rw [callee, agree.hostNoRow host names false kind] at rowOp
   cases rowOp
 
 end Kernel.DescribeProof.HostCalls

@@ -177,4 +177,10 @@ private def changed : Ensures :=
 #guard (changed.atResult "result").1.readUses.all (·.selection.isNone)
 #guard !stablePosts [changed]
 
+-- Use one setting with both kinds of call. The absence of a table
+-- operation leaves the host write row intact.
+#guard hostFns.all fun fn => ((placing 1).setting.rowOp fn.name).isNone
+#guard ((placing 1).setting.rowOp "place_back#1") == some "place_back"
+#guard !((placing 1).setting.rowWrites "std::time::now").isEmpty
+
 end HostWriteBack

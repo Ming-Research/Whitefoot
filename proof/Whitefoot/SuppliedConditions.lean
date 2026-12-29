@@ -85,6 +85,10 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   The absence of selected names alone does not exclude every dereference. -/
   hostStable : ∀ fn writes ends, t.kind = .host fn writes ends →
     ∀ e ∈ sig.contract.ensures, (e.atResult sig.contract.result).1.stable = true
+  /-- The target of a host call has no operation-table entry. Its effect
+  row can still select destinations, including whole ranges. -/
+  hostNoRow : ∀ fn writes ends, t.kind = .host fn writes ends →
+    (R.setting src).rowOp t.name = none
 
 /-- Each instance that a call of the source names has both declarations, and
 they agree (`DeclarationAgrees`). #2169 proves it. -/
