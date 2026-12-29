@@ -784,15 +784,17 @@ def takesOld (i : Nat) (p : SPos) : Bool :=
           | some (.result _) => true
           | _ => false
 
-/-- Whether the value cell `i` holds before the statement at a position is the old
-value an accumulating write of the member takes: the value the same writes of
-the cell left. A write that stores a constant takes none. -/
+/-- Whether the value cell `i` holds before the statement at a position is an old
+value an accumulating write of the member takes: every write that may have left
+it may have left the value that write takes, so that where branches meet, the
+value of each branch is one the write after them takes. A write that stores a
+constant takes none. -/
 def valueTaken (i : Nat) (p : SPos) : Bool :=
   let writes := c.lastWrites i
   (writes.lookup p).any fun here =>
     (c.member.positions c.f).any fun q =>
       c.takesOld i q &&
-        (writes.lookup q).any fun there => here.all there.contains && there.all here.contains
+        (writes.lookup q).any fun there => here.all there.contains
 
 /-- What a statement that gives a whole place a value does with cell `i`:
 accumulates it, by a row or a constant, or takes its value into a temporary. -/
