@@ -170,7 +170,7 @@ theorem Occurs.earlier {r es} (h : Occurs c r) (before : r.before es) :
   obtain ⟨rest, rfl⟩ := before
   rw [RowEvent.accesses_append]
   apply List.mem_append_right
-  have eq : ({ kind := .read, place := r.access.place } : Access) = r.access := by rw [h.actual]; rfl
+  have eq : ({ kind := .read, place := r.access.place } : Access) = r.access := by rw [h.actual]
   rw [eq]
   exact List.mem_cons_self
 
