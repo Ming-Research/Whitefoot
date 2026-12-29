@@ -59,7 +59,9 @@ def wordRun := run (code .word) takeAll 40
 -- parameter type containing a one-word cell. Neither member waits.
 private def boundary := oneSite [{ accesses := [] }, { accesses := [rd ["h"]], calls := [.callable 0] }]
 private def wordJudges : Judges Path' :=
-  { pathJudges with nodes := [.callable 0, .type 1], oneWord := (· == 1),
+  { pathJudges with
+    nodes := [.callable 0, .type 1]
+    oneWord := (· == 1)
     next := fun n => if n == .callable 0 then [.type 1] else [] }
 
 #guard wordCallsIn wordJudges boundary.view (machineOf wordRun)

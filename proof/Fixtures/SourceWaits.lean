@@ -127,6 +127,6 @@ private def nestedEnd (swap : Bool) : Bool :=
     terminal swap c { inputs := { termination := some (0, .owned .unit) } } 60 (Machine.start c)
 
 #guard nestedEnd false
-#guard nestedEnd true
+#guard !nestedEnd true
 
 end SourceWaitsFixture

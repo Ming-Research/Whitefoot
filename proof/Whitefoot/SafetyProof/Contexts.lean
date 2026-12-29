@@ -33,7 +33,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
       (launchDenotes (w.launchReading src)) h.cells positions
     have copies := siteCode_copiesUnnamed (c := R.started src start received) h.names plain h.places
     have tails := firstFramesMakeNoTail (R.started src start received) env (R.views src)
-    have waits := WaitsAreInTheView.of_parts
+    have waits := WaitsAreInTheView.of_parts (R.started src start received) env (R.judges src) (R.views src)
       (siteCode_membersWaitAsTold (c := R.started src start received) (ty := R.typing src)
         ⟨accepts.contexts, h.sites, texts, h.stay, h.callsWait⟩ h.tellsWaits) h.words
     have D : CallProof.RedirectInputs (R.started src start received) env (R.judges src) (w.launchReading src) :=
