@@ -45,6 +45,7 @@ import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
 import Fixtures.BoundAppend
+import Fixtures.CheckedWindow
 import Fixtures.EntryRanges
 import Fixtures.EntryPositions
 import Fixtures.CallConditions
