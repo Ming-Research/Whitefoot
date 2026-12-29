@@ -189,19 +189,21 @@ theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
 namespace FnReads
 
 /-- Resolve uses again at each statement's own scope. Also check exactly
-the group of names that a nested preparatory row passes to readRefs. -/
+the group of names that a nested preparatory row passes to readRefs.
+At the entry of a run member, siteAt excludes the enclosing run itself. -/
 def untouched (c : FnReads) (sites : List SourceSite) (m : SoloMember) (r : String) : Bool :=
   !(c.memberUses m).contains r && !(c.outputs m).contains r &&
     (m.positions c.f).all fun p =>
       !(usedRefs c.f [p]).contains r &&
       ((c.stepAt [] (p, 0)).through != some r) &&
-      sites.all fun s => s.first != p || !(usedRefs c.f s.positions).contains r
+      sites.all fun s => s.first != p || (s.form == .run && m.region == p) ||
+        !(usedRefs c.f s.positions).contains r
 
 theorem untouched.at_position {c : FnReads} {sites : List SourceSite} {m : SoloMember}
     {r : String} (safe : c.untouched sites m r = true) {p : SPos} (pos : p ∈ m.positions c.f) :
     r ∉ usedRefs c.f [p] ∧
     (∀ names phase, (c.stepAt names (p, phase)).through ≠ some r) ∧
-    (∀ s ∈ sites, s.first = p → r ∉ usedRefs c.f s.positions) := by
+    (∀ s ∈ sites, s.first = p → (s.form = .run → m.region ≠ p) → r ∉ usedRefs c.f s.positions) := by
   have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp safe).2 p pos
   simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne] at h
   refine ⟨fun mem => Bool.false_ne_true (h.1.1.symm.trans (List.contains_iff_mem.mpr mem)), ?_, ?_⟩
@@ -209,8 +211,24 @@ theorem untouched.at_position {c : FnReads} {sites : List SourceSite} {m : SoloM
     cases phase with
     | zero => exact h.1.2
     | succ k => simp [stepAt]
-  · intro s mem first
-    simpa [first] using List.all_eq_true.mp h.2 s mem
+  · intro s mem first nested
+    have check := List.all_eq_true.mp h.2 s mem
+    by_cases run : s.form = .run
+    · simpa [first, run, nested run] using check
+    · simpa [first, run] using check
+
+theorem untouched.preparation {c : FnReads} {code : SiteCode} {m : SoloMember}
+    {r : String} (safe : c.untouched code.sites m r = true) {pt : SourcePt}
+    (pos : pt.pos ∈ m.positions c.f) {v : MemberAt} (role : pt.caller = some (.member v))
+    (region : v.region = m.region) {s : SourceSite} (site : code.siteAt pt = some s) :
+    r ∉ usedRefs c.f s.positions := by
+  have data := List.find?_some site
+  simp only [Bool.and_eq_true, beq_iff_eq] at data
+  apply (untouched.at_position safe pos).2.2 s (List.mem_of_find?_eq_some site) data.1.2
+  intro run
+  have enabled := data.2
+  simp only [run, role, Bool.and_eq_true, bne_iff_ne, region, data.1.2] at enabled
+  exact enabled.2
 
 theorem untouched.in_member {c : FnReads} {sites : List SourceSite} {first p : SPos}
     {r : String} (safe : c.untouched sites (.statement first p) r = true)
@@ -250,6 +268,7 @@ def SiteCode.siblingCopies (c : SiteCode) : Bool :=
 
 #print axioms FnReads.agreesOnOutputs.direct
 #print axioms FnReads.untouched.at_position
+#print axioms FnReads.untouched.preparation
 #print axioms FnReads.untouched.in_member
 #print axioms FnReads.siblingCopies.unused
 

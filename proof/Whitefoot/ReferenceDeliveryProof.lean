@@ -161,7 +161,7 @@ theorem Spares.keeps (h : Spares v a s b) (L : Ledger) :
       exact (h r used.1.2 used.1.1).elim
   have noName (r : String) : ¬(b = v.owner a r ∧ v.delivers a s r = true) :=
     fun pair => h r pair.2 pair.1
-  exact ⟨funext fun r => if_neg (noName r), funext fun key => by simp [deliver, noKey],
+  exact ⟨funext fun r => ite_eq_right (noName r), funext fun key => by simp [deliver, noKey],
     funext fun key => by simp [deliver, noKey]⟩
 
 private theorem sends_same (h : Spares v a s b) (L : Ledger) (w : MemberAt) (t : Store) :
@@ -225,7 +225,7 @@ theorem deliver_commute (left : Spares v a s b) (right : Spares w b t a)
     cases L.sendsHeader w b t x k <;> cases L.sendsHeader v a s x k <;> rfl
   · funext x
     simp only [deliver]
-    split <;> split <;> simp_all only [↓reduceIte]
+    split <;> split <;> simp_all only
 
 #print axioms deliver_commute
 
