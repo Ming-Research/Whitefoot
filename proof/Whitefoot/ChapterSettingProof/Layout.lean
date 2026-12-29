@@ -925,6 +925,17 @@ theorem slots_beside (ty el : MT) (a : Owned) (k : Option String) (z : Int)
     obtain ⟨i, rfl, ne⟩ := lookupPaths_words hd'
     exact pathsApart_ne (Ne.symm ne) _ _
 
+theorem layout_flat (ty : MT) (a : Owned) (q : LayoutQuery) :
+    (∀ d ∈ layoutPaths I.chapterSetting ty a q, d.length ≤ 1) ∧ (I.chapterSetting.slotsPath ty).length ≤ 1 := by
+  refine ⟨fun d hd => ?_, ?_⟩
+  · have hd' : d ∈ I.lookupPaths ty q := hd
+    obtain ⟨i, rfl, _⟩ := lookupPaths_words hd'
+    exact Nat.le_refl 1
+  · show (if ty.isRun then [] else [Layout.slots]).length ≤ 1
+    split
+    · exact Nat.zero_le 1
+    · exact Nat.le_refl 1
+
 theorem part_slots (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
       (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el)
     (_ : (I.chapterSetting.element el).isSome = true) : I.chapterSetting.slotsPath el ≠ [] := by
