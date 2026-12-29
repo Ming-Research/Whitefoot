@@ -356,23 +356,48 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
     let [(a, 1)] := e.coeffs | continue
     let js := (lits.flatMap (quotientBounds a)).eraseDups
     guard (js.length <= 256)
-    for j in js do
+    for j in js.filter (· < 2 ^ 64) do
       let sub := [(var, tK j)]
       let given := { c with binders := [], guards := c.guards.map (·.substMany sub),
                              concl := c.concl.map (·.substMany sub) }
       out := out.addFact s!"{f.id} at {j}" f.cond (.range given) .row f.route
   return out
 
-def rowDerives {σ : StateSetting} (st : State σ) (o : Obligation) : Bool :=
+/-- The state a question uses. Only the finite instances of the stored
+families selected by this question are presented to DER-1. -/
+def rowProblem {σ : StateSetting} (st : State σ) (o : Obligation) : Option (State σ) :=
   let fs := st.facts.filterMap fun f => (rowFamily f).map (f, ·)
-  if fs.isEmpty then ObligationProblem.derives st o else
+  if fs.isEmpty then some st else
     let base := { st with facts := st.facts.filter fun f => (rowFamily f).isNone }
     let (ps, g) := match o with
       | .entails ps g => (ps, g)
       | .holds _ _ g _ | .routed _ _ g => ([], g)
       | .defined _ _ t => ([], Stated.rel (.paired t t))
       | .scopedDefined _ _ bs t => ([], Stated.range ⟨"", bs, [], [.paired t t]⟩)
-    (selectedFamilies base ps g fs).any fun s => ObligationProblem.derives s o
+    selectedFamilies base ps g fs
+
+def rowDerives {σ : StateSetting} (st : State σ) (o : Obligation) : Bool :=
+  (rowProblem st o).any fun s => ObligationProblem.derives s o
+
+/-- Try the table's domain relation first. A domain atom can also
+discharge an obligation, but requires a second derivation only if the
+first one failed. The last resort uses the ordinary judgment unchanged. -/
+def siteRowFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
+    (derives : SiteState src → Obligation → Bool) (st : SiteState src) (r : String)
+    (args : List String) : List SiteFault :=
+  match sp.rowReading st r args with
+  | some (.occurrence inv bounds occ) =>
+    if (occ.op.select? inv bounds occ.targs occ.tys).isNone then [.unread s!"the row {r}"]
+    else
+      let (view, operands) := st.bindOperands args
+      let named := operands.zipIdx.map fun (t, i) => (opdName i, t)
+      let ask := fun (g : Rel) => if derives view (.entails [] (.rel (g.substMany named))) then
+        DerivedAs.derived else .unproved
+      match judgeOp17 inv bounds ask false occ with
+      | .accept => []
+      | _ => judgeRowAct sp derives st r args
+  | some .always => []
+  | none => [.unread s!"the row {r}"]
 
 /-- Add the table facts to the state the ordinary act produced. A repetition
 may have narrower intervals even when the name is an alias. -/
@@ -382,7 +407,7 @@ def siteAct {src : Source} (st : SiteState src) (act : Act (siteStateSetting src
   let some occ := readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args | return next
   let some (row, ty) := occ.op.select? (Inventory.of []) [] occ.targs occ.tys | return next
   if !occ.op.isChecked && !(ty matches .int ..) then return next
-  if !occ.op.totalAt [] occ.targs && !(judgeRowAct (siteStateParams src) rowDerives st r args).isEmpty then
+  if !occ.op.totalAt [] occ.targs && !(siteRowFaults (siteStateParams src) rowDerives st r args).isEmpty then
     return st.perform (.own name (.owned ty))
   if basisContradictory (siteStateSetting src) st then return next
   let occ := allIntervals st args occ
@@ -425,6 +450,14 @@ def siteStatesOf {src : Source} (c : SrcCode (siteStateSetting src)) (derives : 
     | some st => (p, st) :: acc
     | none => acc) []
 
+/-- A launch only needs its own predecessors. In particular there is no
+need to derive the body again to look up the state before it. -/
+def siteStateAt {src : Source} (c : SrcCode (siteStateSetting src)) (derives : SiteState src → Obligation → Bool)
+    (point : SPt) : Option (SiteState src) :=
+  let needed := c.order.reverse.foldl (init := [point]) fun seen p =>
+    if seen.contains p then (SymCode.into c p).deps ++ seen else seen
+  (siteStatesOf { c with order := c.order.filter needed.contains } derives).lookup point
+
 /-- Each obligation is asked at the act that owes it. As in
 `SrcCode.transfers`, include the edges returning to a header and starts. -/
 def siteEdges {src : Source} (c : SrcCode (siteStateSetting src)) (states : List (SPt × SiteState src)) :
@@ -436,10 +469,17 @@ def siteEdges {src : Source} (c : SrcCode (siteStateSetting src)) (states : List
         [(p, (states.lookup p).map fun st => callContinuation _ (siteActs st before) info, after)]
       | _ => []) ++ c.nexts.flatMap (fun x => x.2.map fromPoint) ++ c.starts.map fun (p, before, _) => fromPoint (p, before)
 
-def siteWalk {src : Source} (st : SiteState src) : List (Act (siteStateSetting src)) →
+def siteActInputs {src : Source} (st : SiteState src) : List (Act (siteStateSetting src)) →
     List (SiteState src × Act (siteStateSetting src))
   | [] => []
-  | a :: rest => (st, a) :: siteWalk (siteAct st a) rest
+  | [a] => [(st, a)]
+  | a :: rest => (st, a) :: siteActInputs (siteAct st a) rest
+
+/-- Stop at the last act under judgment. Subsequent acts cannot contribute
+to its input. In particular, checking a row never republishes its own facts. -/
+def siteInputsFor {src : Source} (st : SiteState src) (acts : List (Act (siteStateSetting src)))
+    (wanted : Act (siteStateSetting src) → Bool) :=
+  siteActInputs st (acts.reverse.dropWhile (fun a => !wanted a)).reverse
 
 def siteFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
     (derives : SiteState src → Obligation → Bool) (st : Option (SiteState src))
@@ -447,10 +487,11 @@ def siteFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
   match st with
   | none => acts.filterMap fun a => if (a matches .row .. | .formRange .. | .slice ..) ||
       a.place?.any (fun p => !p.path.subscripts.isEmpty) then some .noState else none
-  | some start => (siteWalk start acts).zipIdx.flatMap fun ((here, a), i) =>
+  | some start => (siteInputsFor start acts fun a => (a matches .row .. | .formRange .. | .slice ..) ||
+      a.place?.any (fun p => !p.path.subscripts.isEmpty)).zipIdx.flatMap fun ((here, a), i) =>
     let subs := a.place?.toList.flatMap (judgeSubscripts derives start (acts.take i))
     subs ++ match a with
-      | .row _ r args _ => judgeRowAct sp derives here r args
+      | .row _ r args _ => siteRowFaults sp derives here r args
       | .formRange _ _ root path _ selector _ => judgeRange derives here root path selector
       | .slice _ _ ref mode lo hi _ _ => judgeRange derives here "" [] (.interval mode lo hi (some ref))
       | _ => []
@@ -502,13 +543,13 @@ def HeldProducts.hasPair (made : HeldProducts) (x y : String) : Bool :=
 aliased to a node from a single earlier arm can be established here. -/
 def productsAfter (src : Source) (st : State (siteStateSetting src)) (acts : List (Act (siteStateSetting src)))
     (made : HeldProducts) : HeldProducts :=
-  (siteWalk st acts).foldl (init := made) fun acc (here, act) =>
+  (siteInputsFor st acts (fun a => a matches .row ..)).foldl (init := made) fun acc (here, act) =>
     match act with
     | .row name r [a, b] _ =>
       let x := here.canon a
       let y := here.canon b
       if (rowKeyParts r).1 == "*" && !acc.hasPair x y &&
-          (judgeRowAct (siteStateParams src) rowDerives here r [a, b]).isEmpty then
+          (siteRowFaults (siteStateParams src) rowDerives here r [a, b]).isEmpty then
         (x, y, (here.perform act).canon name) :: acc
       else acc
     | _ => acc
@@ -855,9 +896,9 @@ def SoloMember.refuses (m : SoloMember) (src : Source) (fn : String) (c : SrcCod
   let derives := siteDerivationFor src c
   let states := siteStatesOf c derives
   let rows := ((siteEdges c states).filter fun x => m.holds fn x.1).flatMap fun (_, st, acts) =>
-    (st.toList.flatMap fun st => siteWalk st acts).filterMap fun
+    (st.toList.flatMap fun st => siteInputsFor st acts (fun a => a matches .row ..)).filterMap fun
       | (here, .row name r args _) =>
-        let faults := judgeRowAct (siteStateParams src) derives here r args
+        let faults := siteRowFaults (siteStateParams src) derives here r args
         if faults.isEmpty then none else some (name, faults.any fun
           | .unread _ => true
           | _ => false)

@@ -94,11 +94,11 @@ def launch : Option (State (siteStateSetting src) × Option (String × String)) 
   match s.first.head? with
   | some (.statement first _) =>
     let c := soloCode prm src s.f s.outer
-    ((siteStatesOf c (siteDerivationFor src c)).lookup { fn := s.f.name, pos := first }).map (·, none)
+    (siteStateAt c (siteDerivationFor src c) { fn := s.f.name, pos := first }).map (·, none)
   | some (.iteration q) =>
     let c := soloCode prm src s.f (s.outer ++ [.iteration q])
     let header : SPt := { fn := s.f.name, pos := q, tag := "header" }
-    match (siteStatesOf c (siteDerivationFor src c)).lookup header, c.table.lookup header with
+    match siteStateAt c (siteDerivationFor src c) header, c.table.lookup header with
     | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
     | _, _ => none
   | none => none

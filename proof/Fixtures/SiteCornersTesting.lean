@@ -139,14 +139,6 @@ def certificates : List String :=
     | some .holds => some s!"{what}: holds"
     | _ => none
 
-/-- Which verdicts were given, for the log. -/
-def verdictsGiven : List String :=
-  (overlapping.map fun (what, body) => s!"overlapping, {what}: {match verdictOf (fill [] body helpers) with
-      | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}") ++
-  allowed.map fun (what, steps, body, first) =>
-    s!"{what}: {match verdictOf (fill steps body helpers (first := first)) with
-      | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}"
-
 /-- A call right after the declaration of what it is given a reference to. -/
 def look (row : String) (body : List String) : Source :=
   programOf (["alias exit_status = std::process::exit_status;", "fn look(p: &u64) -> result: unit " ++ row ++ " {"] ++
@@ -239,8 +231,6 @@ def referring : List Program := [
     watch := [("a", [0], cells [0, 1, 2])], among := [([0], 1, .loop)], refers := true }]
 
 #eval show IO Unit from do
-  IO.println ("\n".intercalate (verdictsGiven ++ allowed.map fun (what, _, body, _) =>
-    s!"{what}, without a certificate: {reprStr (derived (plain body))}"))
   let problems := certificates ++
     ((refused.filter fun (_, src, p, form) => hasSite src p form).map fun x => s!"{x.1}: a site") ++
     ((refused.filter fun (_, src, _, _) => src.fns.isEmpty).map fun x => s!"{x.1}: does not read") ++
