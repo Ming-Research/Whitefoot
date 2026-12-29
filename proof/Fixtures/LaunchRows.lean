@@ -38,7 +38,7 @@ private def callValue (st : Strand SourcePt) (fr : Frame SourcePt) (s : Store) :
   | .ok _ _ (.call _ args _ _) => args.lookup "value"
   | _ => none
 
-private def readings : Option (List Bool) := do
+private def readings : Option Bool := do
   let m ← toLaunch 32 (Machine.start code)
   let a ← (← m.strand? [0]).frames.head?
   let b ← (← m.strand? [1]).frames.head?
@@ -48,25 +48,37 @@ private def readings : Option (List Bool) := do
   let spare := binderName "spare" [3]
   let current := m.store.root? (.binding a.act r)
   let arg := "%arg." ++ indexName
+  -- Only the counterfactual caller would read this local shadow.
   let shadow := m.store.setRoot (.binding c.act indexName) (some (.owned (.int 64 false 99)))
   let wrong := { c with point := { c.point with caller := some (.call c.act) } }
-  return [
-    m.store.root? (.binding parent indexName) == some (.owned (.int 64 false 2)),
-    m.store.root? (.binding parent r) == some (.ref (slot 1)),
-    current == some (.ref (slot 1)), current == some (.ref (slot 2)),
-    refValid m.trace (.binding a.act r),
-    homeIn a.point.inside a.act r == a.act,
-    m.store.root? (.binding a.act spare) == some (.ref (slot 0)),
-    homeIn a.point.inside a.act spare == parent,
-    homeIn a.point.inside a.act spare == a.act,
-    homeIn b.point.inside b.act spare == b.act,
-    c.point.callAct? == some parent,
-    m.store.root? (.binding c.act arg) == some (.ref (Place.binding parent indexName)),
-    (m.store.root? (.binding parent arg)).isNone,
-    callValue st c shadow == some (.owned (.int 64 false 2)),
-    callValue st c shadow == some (.owned (.int 64 false 99)),
-    callValue st wrong shadow == some (.owned (.int 64 false 99))]
+  -- The first member keeps r even after i changes. Both members receive
+  -- spare, but only the second uses its local copy.
+  let captured :=
+    m.store.root? (.binding parent indexName) == some (.owned (.int 64 false 2)) &&
+    m.store.root? (.binding parent r) == some (.ref (slot 1)) &&
+    current == some (.ref (slot 1)) && current != some (.ref (slot 2)) &&
+    refValid m.trace (.binding a.act r) &&
+    homeIn a.point.inside a.act r == a.act
+  let homes :=
+    m.store.root? (.binding a.act spare) == some (.ref (slot 0)) &&
+    m.store.root? (.binding b.act spare) == some (.ref (slot 0)) &&
+    homeIn a.point.inside a.act spare == parent &&
+    homeIn a.point.inside a.act spare != a.act &&
+    homeIn b.point.inside b.act spare == b.act
+  let wholeCall :=
+    c.point.callAct? == some parent &&
+    m.store.root? (.binding c.act arg) == some (.ref (Place.binding parent indexName)) &&
+    (m.store.root? (.binding parent arg)).isNone &&
+    callValue st c m.store == some (.owned (.int 64 false 2)) &&
+    callValue st c shadow == some (.owned (.int 64 false 2)) &&
+    callValue st c shadow != some (.owned (.int 64 false 99)) &&
+    callValue st wrong shadow == some (.owned (.int 64 false 99))
+  return captured && homes && wholeCall
 
+#guard readings == some true
+
+/-- Supply the saved endpoints at the launch point. Read the third binder
+from the store after the batch and check for a fourth entry in the row. -/
 private def iterations (form : SiteForm) (lo hi : Int) : Option (Nat × Option Int × Bool) :=
   let site : SourceSite := { fn := "pour", first := [0], form }
   let pt : SourcePt := { fn := "pour", pos := [0], caller := some (.launch (some (lo, hi)) [] none) }
@@ -79,14 +91,13 @@ private def iterations (form : SiteForm) (lo hi : Int) : Option (Nat × Option I
     some (es.length, third, es[3]?.isNone)
   | _ => none
 
-#eval readings
-#eval iterations .loop 2 5
-#guard readings.any fun results => results[3]? == some true
-#guard readings.any fun results => results[8]? == some true
-#guard readings.any fun results => results[14]? == some true
-#guard iterations .loop 2 5 == some (3, some 2, true)
-#guard iterations .certified 2 5 == some (3, some 2, true)
-#guard iterations .loop 2 2 == some (0, none, true)
-#guard iterations .loop 5 2 == some (0, none, true)
+private def boundaries (form : SiteForm) : Bool :=
+  let batch := iterations form 2 5
+  batch == some (3, some 4, true) && batch != some (3, some 2, true) &&
+    iterations form 2 2 == some (0, none, true) &&
+    iterations form 5 2 == some (0, none, true)
+
+#guard boundaries .loop
+#guard boundaries .certified
 
 end Probe.LaunchRows
