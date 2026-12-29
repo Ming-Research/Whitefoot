@@ -94,14 +94,13 @@ theorem Inputs.alone (i : Inputs c ty)
 #print axioms Inputs.run
 #print axioms Inputs.alone
 
-
 /-- Recover the actual step that scheduled the work. In isolation it may
 belong to the ordinary prefix, before the change of environment. -/
 theorem Saved.origin (h : Saved c env y a who start initial m s (some b)) :
     (∃ z, initial z = some b) ∨ ∃ after, stepBy c env b.machine b.strand = some after := by
   generalize eq : some b = v at h
   induction h with
-  | initialAt z => exact .inl ⟨z, eq.symm⟩
+  | initialAt z => exact .inl ⟨z, rfl⟩
   | beginAt _ _ step _ row _ =>
     cases eq
     obtain ⟨_, _, _, rfl⟩ := beginning_iff.mp row
