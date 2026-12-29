@@ -145,23 +145,24 @@ theorem delivery_row {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {
     (row = withExpr prm src act scope pi.fuel value fun h => .write (listSlot act i) h (.finish (.goto next))) := by
   simp only [listedExpr, item, Option.bind_some] at listed
   simp only [listRow, stageNames, item, Option.bind_some]
-  cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
-  | none =>
+  cases moves : partMove? pi.scope (.node "return_stmt" [e])
+  case' none =>
     simp only [moves, Option.some.injEq] at listed
     subst value
-  | some m =>
-    cases second with
-    | false => simp [moves] at listed
-    | true =>
-      simp only [moves, ↓reduceIte, Option.some.injEq] at listed
-      subst value
+    dsimp only
+  case' some m =>
+    cases second
+    · simp [moves] at listed
+    simp only [moves, ↓reduceIte, Option.some.injEq] at listed
+    subst value
+    simp only [↓reduceIte]
   all_goals
     rcases declared_cases decl with ⟨g, args, _, body, _⟩ | ⟨t, args, d, body, inst, known, rfl⟩ |
       ⟨ck, op, _, _, body, inst, kids, plain, resolved, _⟩
-    · exact .inl ⟨g, args, by simp only [↓reduceIte, body]⟩
+    · exact .inl ⟨g, args, by simp only [body]⟩
     · obtain ⟨_, _, _, _, _, at_⟩ := instance_shape inst
       obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 at_
-      exact .inr (.inl ⟨t, args, tok.start, target, known, by simp only [↓reduceIte, body, inst]⟩)
-    · exact .inr (.inr (by simp only [↓reduceIte, body, inst, objectOf, kids, plain, Bool.false_eq_true, resolved]))
+      exact .inr (.inl ⟨t, args, tok.start, target, known, by simp only [body, inst]⟩)
+    · exact .inr (.inr (by simp only [body, inst, objectOf, kids, plain, Bool.false_eq_true, resolved]))
 
 end Kernel.DescribeProof.ListCalls
