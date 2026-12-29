@@ -216,7 +216,7 @@ theorem RefersAsListed.ordinaryMoves {c : Started SiteCode} {env : Env} {m n : M
       unfold Strand.facing
       rw [run.mode, run.frames]
       exact List.mem_cons_self
-    have before : Listed c.code.base.params c.code.base.source L f.act f.point :=
+    have before : FollowedRefs.Listed c.code.base.params c.code.base.source L f.act f.point :=
       ⟨(listed t present f facing).1, fun calls last w found closed r =>
         (listed.running past run calls last found closed r).resolve_right (used w found closed r)⟩
     have frame : rowFrame? m (.strand t.id) = some f := by
@@ -235,7 +235,7 @@ theorem RefersAsListed.ordinaryMoves {c : Started SiteCode} {env : Env} {m n : M
         | member v => simp [Ledger.row, away, role, ends v role]
         | call | launch => simp [Ledger.row, away, role]
     have move := Moves.ordinaryStep (c := c.code) (L := L) live frame alive known (ordinary _)
-    have weaken : ∀ {a p}, Listed c.code.base.params c.code.base.source (L.step c.code m (.strand t.id) n) a p →
+    have weaken : ∀ {a p}, FollowedRefs.Listed c.code.base.params c.code.base.source (L.step c.code m (.strand t.id) n) a p →
         ListedFrame c env n (L.step c.code m (.strand t.id) n) a p :=
       fun h => ⟨h.1, fun calls last w found closed r => .inl (h.2 calls last w found closed r)⟩
     refine (move.of_rowAtWith (c := c.code) rows (fun _ site => by rw [away] at site; cases site)
@@ -244,5 +244,32 @@ theorem RefersAsListed.ordinaryMoves {c : Started SiteCode} {env : Env} {m n : M
       (fun _ new_ a x y => weaken (new_ a ⟨x, y⟩))
 
 #print axioms RefersAsListed.ordinaryMoves
+
+end Kernel
+
+namespace Kernel
+
+/-- A frame outside a member cannot hold a stale member copy. -/
+theorem RefersAsListed.outerGoto {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+    {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {p : SourcePt}
+    (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs (.goto p))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (away : c.code.siteAt f.point = none) (outer : f.point.inside = none)
+    (rows : c.code.hasRunRows = true)
+    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source) :
+    RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
+  have ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase := by
+    intro v role
+    simp [SourcePt.inside, role] at outer
+  refine listed.continuation past run step live ends (.inl ⟨p, rfl⟩)
+    (listed.ordinaryMoves past run live away ends (SiteCode.hasRunRows.rows rows) texts ?_)
+  intro _ _ _ _ unused
+  obtain ⟨_, _, _, _, inside, _⟩ := unused
+  rw [outer] at inside
+  cases inside
+
+#print axioms RefersAsListed.outerGoto
 
 end Kernel
