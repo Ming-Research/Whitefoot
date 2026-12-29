@@ -316,7 +316,52 @@ def emptyRanges : Except String Unit := do
       throw "empty loop lost its lower bound"
     unless exit.raw.members.isEmpty == (p == [1]) do throw "wrong preceding members"
 
+/-- Check the actual member identities and both readings of the binder. Changing
+only the second physical binder must fail the numeric check. -/
+def endpoints (lo hi : Nat) (expected : List Int) : Except String Unit := do
+  let source := text [] [s!"  for (i in {lo}_u64..{hi}_u64) " ++ "{", "    let x = i;", "  }"]
+  let some tree := DeclaredPlaces.treeOf source | throw "missing endpoint tree"
+  let S := subject tree
+  let target := loopAt "main" [0] expected
+  let visits := S.run.visits
+  let failures := S.failures ++ S.projectionFailures ++ target.check S.code visits
+  unless failures.isEmpty do throw s!"range {lo}..{hi}: {failures}"
+  let name := binderName "i" [0, 0]
+  let some final := visits.find? (fun x => x.frame.point.pos == [0] && x.frame.point.phase == leavePhase 1) |
+    throw "no loop exit"
+  unless sameHeld (final.raw.store.root? (.binding final.frame.readAct name))
+      (some (.owned (.int 64 false (max lo hi)))) do throw "wrong exit binder"
+  if expected.length > 1 then
+    let stale := visits.map fun x =>
+      if x.frame.point.pos == [0, 0, 0] && x.frame.point.phase == 0 &&
+          (x.raw.members.lookup x.frame.origin).any (·.index == 1) then
+        let store := x.raw.store.setRoot (.binding x.frame.act name) (some (.owned (.int 64 false lo)))
+        { x with raw := { x.raw with store } }
+      else x
+    let [why] := target.check S.code stale | throw "expected exactly one stale binder"
+    unless why.endsWith "wrong binder at iteration 1" do throw s!"unexpected failure {why}"
+
+/-- Two bindings belong to an enclosing member. Only the reference to the
+surviving activation may replace its previous value. -/
+def handBackTargets : Bool := Id.run do
+  let base : ActId := ([], 0)
+  let parent : ActId := ([0], 0)
+  let own : ActId := ([0, 1], 0)
+  let w : MemberAt := ⟨"main", [0, 0], base, [("r", parent), ("q", parent)], [], [], ["r", "q"]⟩
+  let old := Held.ref (Place.binding base "a")
+  let kept := Held.ref (Place.binding parent "b")
+  let localRef := Held.ref (Place.binding own "c")
+  let t := bindArgs (bindArgs (bindArgs {} base [("a", .owned (.int 64 false 1))]) parent
+    [("r", old), ("q", old), ("b", .owned (.int 64 false 2))]) own
+    [("r", kept), ("q", localRef), ("c", .owned (.int 64 false 3))]
+  let .ok u _ (.ret []) := execRow {} (w.handBack own) t [] | return false
+  return sameHeld (u.root? (.binding parent "r")) (some kept) &&
+    sameHeld (u.root? (.binding parent "q")) (some old) && (u.root? (.binding base "r")).isNone
+
 #eval show IO Unit from do
+  unless handBackTargets do throw (IO.userError "wrong handback")
+  for (lo, hi, expected) in [(4, 6, [4, 5]), (4, 4, []), (2^64 - 2, 2^64 - 1, [18446744073709551614])] do
+    if let .error why := endpoints lo hi expected then throw (IO.userError why)
   if let .error why := emptyRanges then throw (IO.userError why)
   let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
     throw (IO.userError "missing program")
