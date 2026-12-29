@@ -104,7 +104,7 @@ theorem written_above {callers : List (Frame P)} {fn' j' : Nat} {store₀ store 
   obtain ⟨_, begun, checked, _⟩ :=
     call_checked_with_destinations made after pending mode stack row point caller node last called body
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
-  have older := (begun.under.passed_old begun.reached run₁ act₁ (begun.root passed) ht).1 q hq
+  have older := (begun.under.passed_old begun.first begun.reached run₁ act₁ (begun.root passed) ht).1 q hq
   have present : store₀.holds q = true := by
     obtain ⟨value, there⟩ := EntriesTyped.occupied fit
     unfold Store.holds

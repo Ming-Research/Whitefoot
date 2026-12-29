@@ -74,11 +74,11 @@ theorem Ongoing.At.callee_strand (at' : w.At m) (reach : R.Reached m) (live : m.
 strand: a return drops the running frame's, a join those of strands that are
 done, and a strand that is done its first. -/
 theorem Ongoing.At.standing (at' : w.At m) (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m) (old : w.Old r) (there : Standing r m.store) :
+    (old : w.Old r) (there : Standing r m.store) :
     Standing r m'.store := by
   intro act name eq
   subst eq
-  have old : act.1 = w.call.act.1 ∧ act.2 < w.call.act.2 := old
+  have old : act.1 = w.call.act.1 ∧ act.2 < w.first.val := old
   have was := there act name rfl
   apply Classical.byContradiction
   intro gone
@@ -95,14 +95,9 @@ theorem Ongoing.At.standing (at' : w.At m) (h : R.StepFrom m s st m')
   obtain rfl : st = x := Option.some.inj (found.symm.trans is)
   rcases cases with ⟨rest, pending⟩ | ⟨pending, ids, cells, next, mode, t, mem, rfl⟩ |
     ⟨_, _, f, rest, stack, rfl⟩
-  · obtain ⟨_, ours, _⟩ : (st.frames = [] ∨ ExitFacts.replaced st.frames act) ∧ act.1 = s ∧ rest = [] :=
+  · obtain ⟨past, ours, _⟩ : (st.frames = [] ∨ ExitFacts.replaced st.frames act) ∧ act.1 = s ∧ rest = [] :=
       pendingHeadOrigin C P Ty R m s st _ rest reach live found pending
-    have none := direct.drops st acts act (by rw [pending]; exact List.mem_cons_self)
-    have same : s = w.call.strand := ours.symm.trans (old.1.trans own)
-    subst same
-    obtain rfl := Option.some.inj (found.symm.trans callee)
-    rw [none] at shape
-    simp at shape
+    exact at'.dropped found own ours past (by rw [pending]; exact List.mem_cons_self) name (.inl old)
   · have same : t = w.call.strand := old.1.trans own
     have shapes := (reached_strands reach.1 reach.2.2.1).2.2
     have empty : cells = [] := by
@@ -136,7 +131,7 @@ theorem Ongoing.At.standing (at' : w.At m) (h : R.StepFrom m s st m')
     rw [stack] at shape order
     have later := (front_order shape order).2.2.1
     rw [calleeAct] at later
-    exact Nat.not_lt.mpr later old.2
+    exact Nat.not_lt.mpr (Nat.le_trans w.first.property later) old.2
 
 /-- Each of the places a return writes, at roots of their own, holds a value
 after the writes. -/
@@ -292,7 +287,7 @@ theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
     Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
       ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
   obtain ⟨next, new, grows, all⟩ := at'.step h direct stays goes
-  have stands := at'.standing h direct old there
+  have stands := at'.standing h old there
   have rel := FrameStep.stepAt_rel (src := .strand s)
     (FrameStep.inv_reaches h.1.2.2.1 (FrameStep.inv_start R.code)) h.2.2.2.1
   exact ⟨stands, spared_moves next grows all rel old there stands (saved_present h) (waited_present h)⟩

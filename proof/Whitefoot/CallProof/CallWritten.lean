@@ -337,8 +337,8 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     | binding b i =>
       refine .inl ⟨b, i, rfl, fun from' => begun_after F.run begins ltj from' ?_⟩
       rw [is] at old
-      have old : b.1 = w.call.act.1 ∧ b.2 < w.call.act.2 := old
-      exact F.numbered b old.1 old.2
+      have old : b.1 = w.call.act.1 ∧ b.2 < w.first.val := old
+      exact F.numbered b old.1 (Nat.lt_of_lt_of_le old.2 w.first.property)
     | state o =>
       refine .inr ⟨o, rfl, fun op => F.unopened o (is ▸ old) ?_, ?_⟩
       · obtain ⟨t₀, y, h, fn, i, S, le₀, rest⟩ := op

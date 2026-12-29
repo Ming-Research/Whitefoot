@@ -331,7 +331,7 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
   obtain ⟨atEnd, events, trace, spares⟩ := h.under.through h.reached path reach run res
   obtain ⟨y₁, g₁, run₁, act₁⟩ := h.running
   refine ⟨value.fits ranged, ?_⟩
-  obtain ⟨old, _⟩ := h.under.passed_old h.reached run₁ act₁ (h.root passed) ht
+  obtain ⟨old, _⟩ := h.under.passed_old h.first h.reached run₁ act₁ (h.root passed) ht
   -- What the references of written parameters select fits at the end.
   have ends : ∀ y T, (y, T, BindMode.ref) ∈ w.body.params → w.body.writesParam y = true → ∀ u,
       (entryName y, u) ∈ args → selFitsExcept R.tc store [] T u.sel? = true := by
@@ -449,7 +449,7 @@ theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (Stri
     exact (h.kept path reach run res two ht (fun c hc => (clear c hc).1) fun c hc => (clear c hc).2).2
   obtain ⟨first, last⟩ := h.fits checked path reach run res ours param two ht fun c hc => (clear c hc).1
   obtain ⟨y₁, g₁, run₁, act₁⟩ := h.running
-  have older := (h.under.passed_old h.reached run₁ act₁ (h.root two) ht).1
+  have older := (h.under.passed_old h.first h.reached run₁ act₁ (h.root two) ht).1
   subst eq
   cases ht
   simp only [Held.sel?, selFitsExcept] at first last

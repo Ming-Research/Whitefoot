@@ -118,8 +118,7 @@ theorem caller_root (last : w.At m) (reach : R.Reached m)
   refine ⟨kept_readable last reach run.2.1 run.2.2.1 (.inl old), ?_⟩
   intro x eq
   subst root
-  have earlier : w.call.act.2 < w.call.act.2 := old.2
-  exact Nat.lt_irrefl _ earlier
+  exact Ongoing.young (w := w) (a := w.call.act) (x := x) (Nat.le_refl _) old
 
 /-- Every strict ancestor of the selected place was present at entry. -/
 def ParentsThere (s : Store) (d : Place) : Prop :=
@@ -214,7 +213,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     have start := FrameStep.inv_reaches begun.reached.2.2.1 (FrameStep.inv_start R.code)
     have finish := FrameStep.inv_reaches run.1 (FrameStep.inv_start R.code)
     by_cases old : b.2 < w.call.act.2
-    · have was : w.Old (.binding b x) := ⟨own.trans strand.symm, old⟩
+    · have was : w.Old (.binding b x) := ⟨own.trans strand.symm, by rw [begun.first]; exact old⟩
       have steps := StepHeads.reaches_path (CallScope.reaches_of_above path.above) start
       have steps := steps.row start finish ran w.call.strand
       rcases alive_or_absent begun path reach run ran steps (z := ⟨.binding b x, []⟩) was

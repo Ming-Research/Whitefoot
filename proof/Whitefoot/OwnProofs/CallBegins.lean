@@ -295,7 +295,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
   have during : w.At m' := by
     obtain ⟨y₀, _, _, there, _, _, _, kept, _⟩ := at₀.stack
     obtain rfl := Option.some.inj (found.symm.trans there)
-    exact ⟨callee, ⟨within_writes, at₀.live.2⟩, at₀.depth, y, [], _, found, frames, rfl,
+    exact ⟨callee, ⟨within_writes, at₀.live.2⟩, at₀.depth, at₀.drops, y, [], _, found, frames, rfl,
       (fun _ hk => by cases hk), kept, fun k d ws p v mode => by
         rw [going] at mode
         cases mode⟩

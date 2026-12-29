@@ -52,7 +52,8 @@ theorem alive_or_absent (begun : Begun w first before args)
       exact fun no => stands fun a x eq => Classical.byContradiction fun ne => no ⟨a, x, eq, ne⟩
     have here := (ov_covers_iff.mp above).1.symm.trans root
     rw [root] at old
-    obtain ⟨same, lt⟩ : a.1 = w.call.act.1 ∧ a.2 < w.call.act.2 := old
+    obtain ⟨same, lt⟩ : a.1 = w.call.act.1 ∧ a.2 < w.first.val := old
+    rw [begun.first] at lt
     have active : w.call.act ∈ first.store.acts := by
       rw [begun.stored, (FrameStep.bindArgs_roots _ _ _).1]
       exact List.mem_cons_self
@@ -96,7 +97,7 @@ theorem passed_roots (begun : Begun w first before args)
     have places : heldPlaces u = ts := by
       cases hu : u <;> rw [hu] at ht <;> cases ht <;> rfl
     obtain ⟨_, _, ready, act⟩ := begun.running
-    have old := (begun.under.passed_old begun.reached ready act (begun.root copy) ht).1 q (places ▸ hq)
+    have old := (begun.under.passed_old begun.first begun.reached ready act (begun.root copy) ht).1 q (places ▸ hq)
     have last := (begun.under.steps begun.reached.2.2.1 path reach fun _ => live).1
     refine ⟨⟨kept_readable last reach live found (.inl old), ?_⟩,
       fun dest mem gone => clear y t param u ts copy ht dest mem gone q (places ▸ hq)⟩
@@ -116,7 +117,7 @@ theorem copy_heads (begun : Begun w first before args)
       (∀ q ∈ ts ++ v.support.places, KeptRoot w.call.strand under.holding w.call.act q.root) ∧
       WaysKept.HeadsKept before store v := by
   obtain ⟨_, _, ready, act⟩ := begun.running
-  have roots := begun.under.passed_old begun.reached ready act (begun.root given) ht
+  have roots := begun.under.passed_old begun.first begun.reached ready act (begun.root given) ht
   have old : ∀ z ∈ ts ++ v.support.places, w.Old z.root := fun z hz =>
     (List.mem_append.mp hz).elim (roots.1 z) (roots.2 z)
   obtain ⟨last, new, trace, spared⟩ := begun.under.through begun.reached path reach run ran

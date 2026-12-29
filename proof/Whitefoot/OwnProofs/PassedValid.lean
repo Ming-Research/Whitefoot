@@ -32,7 +32,7 @@ variable {R : Realized C P Ty} {m m₀ m₁ n : Machine P} {s : StrandId} {st st
 its range's base and its key sets lie in roots there before the call: no
 binding of the callee, no object the callee created, and no binding of another
 strand. -/
-theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (reach : R.Reached m)
+theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (first : w.first.val = w.call.act.2) (reach : R.Reached m)
     (run : RunningFrame R.code R.env m w.call.strand st f) (here : f.act = w.call.act) {x : String} {v : Held}
     {ts : List Place} (root : m.store.root? (.binding w.call.act (entryName x)) = some v)
     (ht : v.targets = some ts) :
@@ -61,8 +61,8 @@ theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (reach : R.Reached 
       have ne : a ≠ f.act := by
         intro same
         simp [outsideAct, hr, same] at out
-      show a.1 = w.call.act.1 ∧ a.2 < w.call.act.2
-      rw [← here]
+      show a.1 = w.call.act.1 ∧ a.2 < w.first.val
+      rw [first, ← here]
       exact ⟨may.1, Nat.lt_of_le_of_ne may.2 fun same => ne (Prod.ext may.1 same)⟩
     | state o =>
       have named : Names m.trace f o := .inl ⟨x, k, ts, v.support, last, used o hr⟩
@@ -135,6 +135,7 @@ makes, or the one the program starts with. The machine's store is `before`
 with the arguments bound, and each reference among them is valid. -/
 structure Begun (w : Ongoing R) (m₁ : Machine P) (before : Store) (args : List (String × Held)) : Prop where
   under : w.At m₁
+  first : w.first.val = w.call.act.2
   reached : R.Reached m₁
   running : ∃ (y : Strand P) (g : Frame P), RunningFrame R.code R.env m₁ w.call.strand y g ∧ g.act = w.call.act
   stored : m₁.store = bindArgs before w.call.act args
@@ -164,7 +165,7 @@ theorem Begun.kept {w : Ongoing R} {before store : Store} {args : List (String �
       refValid (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) = true := by
   obtain ⟨_, events, whole, spared⟩ := h.under.through h.reached path reach run res
   obtain ⟨_, _, run₁, act⟩ := h.running
-  obtain ⟨roots, places⟩ := h.under.passed_old h.reached run₁ act (h.root passed) ht
+  obtain ⟨roots, places⟩ := h.under.passed_old h.first h.reached run₁ act (h.root passed) ht
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt h.reached _ v ts (h.root passed) ht
   have through := Ongoing.valid_through (w := w) (.inr ⟨x, rfl⟩) roots places targets support events bound
     (h.valid _ v ts passed ht) spared
@@ -205,7 +206,7 @@ theorem call_begun {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} 
   obtain ⟨_, _, traced, _⟩ := made.callControl pending mode stack row
   simp only [Machine.afterRow_counts] at traced
   obtain ⟨_, _, _, _, _, distinct, _⟩ := call_entries made.1.1 run₀ row
-  refine ⟨pos, at₁, after, ⟨y, g₁, run₁, act⟩, stored, distinct, fun x v ts passed ht => ?_⟩
+  refine ⟨pos, at₁, rfl, after, ⟨y, g₁, run₁, act⟩, stored, distinct, fun x v ts passed ht => ?_⟩
   rw [traced]
   exact bindEvents_valid _ _ _ _ _
     ((Machine.afterRow_record _ _ _ _).trans (ExitHistory.recording made.1)) (.inr ⟨_, v, ts, passed, ht, rfl⟩)
