@@ -17,7 +17,7 @@ variable {R : Reader}
 - `enters`: on entering a loop its binder holds the lower endpoint, and the
   summaries of the references the loop rebinds describe what each holds.
 - `goesOn`: a further iteration comes from an arrival at the header before it,
-  and keeps every part the loop does not change (`UnwrittenKept`) and the
+  and keeps the place of each root, what holds a value (`UnwrittenKept`) and the
   binder's count. Each valuation it admits has, on what is outside the loop, the
   values of one admitted at the arrival before it. -/
 structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
