@@ -223,4 +223,24 @@ def targetChecks : Bool :=
 #print axioms Kernel.CallProof.OperandMatch.summary
 #print axioms Kernel.CallProof.MemberInputs.opened_initial
 
+/-- The family follows a scalar, so its whole read and the part below
+it must use copy one. The element key precedes the field in the source. -/
+def familyChecks : Bool :=
+  let child : ActId := ([2], 0)
+  let base := Place.binding ([], 0) "rows"
+  let scalar : Cell := { cell := Place.binding ([], 0) "s", family := .mark .unit }
+  let rows : Cell := { cell := base, family := .mark .unit,
+    elements := some { steps := [none, some 3] } }
+  let copy := copyPlace child 1
+  let part := base.below [2, 3]
+  match familyReads [child] 0 [scalar, rows] with
+  | [.access a] =>
+    a.place == copy && a.place != copyPlace child 0 && a.place != copyPlace ([1], 0) 1 &&
+    rows.places.above [] == base && rows.places.above [2, 0] == part &&
+    rows.places.above [1, 0] != part && rows.places.below part == some [2, 0]
+  | _ => false
+
+#guard familyChecks
+#print axioms Kernel.CallProof.JoinedCopy.original
+
 end MemberProbe.InheritedCopies

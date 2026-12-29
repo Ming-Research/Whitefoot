@@ -46,8 +46,7 @@ private theorem first_layer (L : MemberLaunch c env ms p j st g members cells ne
   have fresh (w : Strand SourcePt) (old : w ∈ (ms j).strands) (sub : y <+: w.id) : False := by
     have used := (FrameStep.inv_reaches occ.1 (FrameStep.inv_start c)).ids w old
     rw [L.id] at sub
-    have := used _ _ sub
-    omega
+    exact Nat.not_lt_of_ge (Nat.le_add_right _ k.index) (used _ _ sub)
   obtain ⟨base, _, _, _, old, _, data⟩ := launchStep occ
   have mem : z ∈ b.start.strands := List.mem_of_find?_eq_some look
   rw [data.2.2.1] at mem
