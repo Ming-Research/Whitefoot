@@ -78,13 +78,15 @@ private theorem older (handles : R.run.RowsKeepHandles) (quiet : R.run.HostValue
   obtain ⟨rest, frames⟩ := run.2.2.2.2.2
   have counted := CountSteps.counted handles quiet walks starts reach (allAgree_of_agreeing returnAgrees R.run m reach)
   rcases counted with count | ended
-  · rcases count.cover a active with caller | ⟨y, hy, id, cover⟩
+  · rcases count.cover a active with caller | aside | ⟨y, hy, id, cover⟩
     · have zero : a.2 = 0 := congrArg Prod.snd caller.1
       have diff : a.2 ≠ w.call.act.2 := by
         intro eq
         exact ne (Prod.ext (own.trans strand.symm) eq)
       omega
-    · have look := OtherRoots.strand_of reach hy
+    · exact (aside.2 rfl).elim
+    · change a.1 = y.id at id
+      have look := OtherRoots.strand_of reach hy
       rw [← id, own, here] at look
       have eqy := Option.some.inj look
       subst y

@@ -215,7 +215,7 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} :
             exact absurd numbered new
         obtain ⟨r, record, entry⟩ := entry_first ex none_ ready
         have id : y.id = g'.act.1 :=
-          (ExitHistory.frame_ids owned live hy g' (by rw [eq]; exact List.mem_cons_self)).symm
+          (ExitHistory.frame_ids h.landed.arrived live hy g' (by rw [eq]; exact List.mem_cons_self)).symm
         rw [read, id] at record
         refine ⟨r, record, fun x v ts get refs => ?_⟩
         rw [entry] at get
