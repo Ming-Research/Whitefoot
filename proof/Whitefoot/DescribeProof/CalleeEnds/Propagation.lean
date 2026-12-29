@@ -1,0 +1,153 @@
+import Whitefoot.DescribeProof.CalleeEnds.ReturnRow
+
+/-!
+# The error branch of a propagating let (part L8, #2189)
+
+Only the failure arm produces the function's result. A successful let
+resumes the walk between statements, and a call that ends its row only
+delivers the outcome to be tested at phase 1.
+-/
+
+namespace Kernel.DescribeProof.CalleeEnds
+
+open RootTypes StateProof.Extend FormsProof LedAlike
+
+variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+  {bound : List (String × Owned)} {f : SourceFn} {pt : SourcePt} {s0 s : Tree} {m : PartMove}
+  {rd : ActReads σ} {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
+  {st : State σ} {ty : σ.Ty} {prior : SValuation → Prop} {ex : SymExit}
+
+theorem let_next (stands : stmtAt f.body pt.pos = some s0) (other : s.prod ≠ "return_stmt")
+    {acts : List (Act σ)} {call : Option (SymCall σ)} :
+    Deliveries st prior s ex ty (mkEdge f pt [] 0 (followingWith f.body pt.pos) acts call []) := by
+  intro edge mem need
+  unfold mkEdge at mem
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.1 mem
+  obtain ⟨b, found, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 ha)
+  rw [Formed.stays (phase := pt.phase) stands (.inl found)] at need
+  have between := (resume_between f.body (pt.pos.length * 2 + 8) true pt.pos.dropLast
+    (pt.pos.getLast?.getD 0 + 1) b found).1
+  have away : ¬ Finishing b.1.2 := by unfold Finishing; omega
+  cases call <;> rcases need with h | h | ⟨h, _⟩
+  all_goals first | exact absurd h other | exact absurd h away | cases h
+
+theorem let_again (stands : stmtAt f.body pt.pos = some s0) (other : s.prod ≠ "return_stmt")
+    {acts : List (Act σ)} {call : Option (SymCall σ)} :
+    Deliveries st prior s ex ty (mkEdge f pt [] 0 (some ((pt.pos, 1), [])) acts call []) := by
+  intro edge mem need
+  unfold mkEdge at mem
+  rw [Option.map_some, Formed.stays_here stands] at mem
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.1 mem
+  cases List.mem_singleton.1 ha
+  have away : ¬ Finishing 1 := by simp [Finishing]
+  cases call <;> rcases need with h | h | ⟨h, _⟩
+  all_goals first | exact absurd h other | exact absurd h away | cases h
+
+theorem deliveries_append {xs ys : List (SymEdge σ)}
+    (left : Deliveries st prior s ex ty xs) (right : Deliveries st prior s ex ty ys) :
+    Deliveries st prior s ex ty (xs ++ ys) := by
+  intro edge mem
+  exact (List.mem_append.1 mem).elim (left edge) (right edge)
+
+set_option maxHeartbeats 1800000 in
+theorem propagation_row (laws : StateLaws σ) (wf : WF st) (stands : stmtAt f.body pt.pos = some s0)
+    (dispatch : (testKind? s).getD s.prod = "let_stmt") (other : s.prod ≠ "return_stmt")
+    {e : Tree} (prop : propagated? s = some e)
+    (alone_ : ∀ c, s.kids.find? (·.prod == "call") ≠ some c)
+    (record : statementExit prm sp src f pt.pos s = some ex)
+    (result : (sp.declared f.name).map (·.resultTy) = some ty)
+    (phase : pt.phase = 0 ∨ pt.phase = 1) (rd : ActReads σ) (fuel : Nat) :
+    Deliveries st prior s ex ty (stmtEdges prm sp src f pt s rd fuel) := by
+  obtain ⟨k, index, eq⟩ := propagated_exit other (by rw [prop]; rfl) record result
+  unfold stmtEdges
+  extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
+    armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
+    form i moved fields apart values tag targets binders guard
+  have err : failure = some (ty, k) := by
+    obtain ⟨vs, variants, number⟩ := Option.bind_eq_some_iff.1 index
+    simp only [failure, resultTy, result, Option.bind_eq_bind, Option.bind_some, variants, number] <;> rfl
+  have makes : ∀ v, Failure ex ty (failed v) := by
+    intro v
+    rw [eq]
+    refine ⟨k, [(.payload "Err" "error", nm "error")], ?_, rfl⟩
+    simp only [failed, err]
+    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      (List.mem_cons_of_mem _ List.mem_cons_self)))
+  have ret : ∀ acts, Failure ex ty acts → Deliveries st prior s ex ty (returning 1 acts) :=
+    fun _ h => delivers_returning stands 1 exitValue _ _ (h.supplies laws wf)
+  have via : ∀ dc v, Deliveries st prior s ex ty (returningCall 1 dc (failed v)) := by
+    intro dc v
+    simp only [returningCall]
+    split
+    · split
+      · apply deliveries_end
+        exact Or.inr (makes v)
+      · exact deliveries_nil
+    · apply deliveries_flat
+      intro x hx
+      simp only [returned, List.mem_map] at hx
+      obtain ⟨p, _, rfl⟩ := hx
+      simp only [callEdge, callEdgeWith]
+      split
+      · apply deliveries_mk stands
+        obtain ⟨j, fs, mem, info⟩ := makes v
+        exact Or.inr ⟨j, fs, List.mem_append_left _ mem, info⟩
+      · exact deliveries_nil
+  have small : ¬ leavePhase 0 ≤ pt.phase := by unfold leavePhase; omega
+  rw [ite_eq_right small, dispatch]
+  rcases phase with zero | one
+  · rw [zero]
+    dsimp only
+    split
+    all_goals first
+      | exact deliveries_nil
+      | (rename_i h; exact absurd h (by decide))
+      | (rename_i h _; exact absurd h (by decide))
+      | skip
+    split
+    · next es found =>
+      simp only [apart] at found
+      split at found
+      · cases found
+        repeat' first | exact deliveries_nil | exact let_next stands other | split
+      · cases found
+    · split
+      · have none_ : s.kids.find? (·.prod == "call") = none := by
+          cases h : s.kids.find? (·.prod == "call") with
+          | some c => exact absurd h (alone_ c)
+          | none => rfl
+        simp only [none_, Option.bind_none]
+        exact deliveries_nil
+      · rw [prop]
+        dsimp only
+        split
+        · split
+          · simp only [callEdge, callEdgeWith]
+            split
+            · exact let_again stands other
+            · exact deliveries_nil
+          · refine deliveries_append ?_ (via _ _)
+            simp only [callEdge, callEdgeWith]
+            split
+            · exact let_next stands other
+            · exact deliveries_nil
+        · split
+          · next acts v _ =>
+            apply deliveries_append (let_next stands other)
+            apply ret
+            obtain ⟨j, fs, mem, info⟩ := makes v
+            exact ⟨j, fs, List.mem_append_right acts mem, info⟩
+          · exact deliveries_nil
+  · rw [one]
+    dsimp only
+    split
+    all_goals first
+      | exact deliveries_nil
+      | (rename_i h; exact absurd h (by decide))
+      | (rename_i h _; exact absurd h (by decide))
+      | skip
+    rw [ite_eq_left (show (propagated? s).isSome = true by rw [prop]; rfl)]
+    exact deliveries_append (let_next stands other) (ret _ (makes _))
+
+end Kernel.DescribeProof.CalleeEnds

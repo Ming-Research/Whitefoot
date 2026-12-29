@@ -37,12 +37,12 @@ theorem deliveries_flat {α : Type} {l : List α} {g : α → List (SymEdge σ)}
 
 /-- Leaving a scope can only append acts to the row that produces the result. -/
 theorem delivers_returning (stands : stmtAt f.body pt.pos = some s0)
-    (value : Option SymExit) (phases : List Nat) (release : Nat → List (Act σ))
+    (k : Nat) (value : Option SymExit) (phases : List Nat) (release : Nat → List (Act σ))
     {acts : List (Act σ)} (supply : Supplies st prior ex ty acts) :
     let returned : List (Arrival × List (Act σ)) := phases.map fun p => (((pt.pos, p), []), release p)
     Deliveries st prior s ex ty (if returned.isEmpty then
-      value.toList.map fun x => { src := pt, k := 0, dst := pt, passed := [], acts, call := none, exit := some x }
-    else returned.flatMap fun (q, rest) => mkEdge f pt [] 0 (some q) (acts ++ rest) none []) := by
+      value.toList.map fun x => { src := pt, k, dst := pt, passed := [], acts, call := none, exit := some x }
+    else returned.flatMap fun (q, rest) => mkEdge f pt [] k (some q) (acts ++ rest) none []) := by
   intro returned
   split
   · apply deliveries_end
@@ -80,7 +80,7 @@ theorem return_row (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
   have ret : ∀ acts, Supplies st prior ex ty acts → Deliveries st prior s ex ty (returning 0 acts) :=
-    fun _ supply => delivers_returning stands exitValue _ _ supply
+    fun _ supply => delivers_returning stands 0 exitValue _ _ supply
   have dispatch : (testKind? s).getD s.prod = "return_stmt" := by
     simp [testKind?, valueForm?, kind]
   have name : nm = exitName pt.pos := by
@@ -181,7 +181,7 @@ theorem return_later (laws : StateLaws σ) (wf : WF st) (stands : stmtAt f.body 
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
   have ret : ∀ acts, Supplies st prior ex ty acts → Deliveries st prior s ex ty (returning 0 acts) :=
-    fun _ supply => delivers_returning stands exitValue _ _ supply
+    fun _ supply => delivers_returning stands 0 exitValue _ _ supply
   have dispatch : (testKind? s).getD s.prod = "return_stmt" := by
     simp [testKind?, valueForm?, kind]
   have small : ¬ leavePhase 0 ≤ pt.phase := by unfold leavePhase; omega
@@ -213,5 +213,40 @@ theorem return_later (laws : StateLaws σ) (wf : WF st) (stands : stmtAt f.body 
       | skip
     apply ret
     exact supplies_pack (pt := pt) kind many record result laws wf
+
+set_option maxHeartbeats 1600000 in
+/-- A return or a failed propagation may still have releases, joins and
+atomic completion to run. None of these produces a new result. -/
+theorem finishing_row (laws : StateLaws σ) (wf : WF st) (stands : stmtAt f.body pt.pos = some s0)
+    (dispatch : (testKind? s).getD s.prod = "return_stmt" ∨ (testKind? s).getD s.prod = "let_stmt")
+    (finish : Finishing pt.phase) (ready : ExitValue st prior ex ty)
+    (rd : ActReads σ) (fuel : Nat) :
+    Deliveries st prior s ex ty (stmtEdges prm sp src f pt s rd fuel) := by
+  unfold stmtEdges
+  extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
+    armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
+    form i moved fields apart values tag targets binders guard
+  have ret : ∀ acts, Supplies st prior ex ty acts → Deliveries st prior s ex ty (returning 0 acts) :=
+    fun _ supply => delivers_returning stands 0 exitValue _ _ supply
+  have keep : ∀ acts, Supplies st prior ex ty acts := by
+    intro acts rest a b out formed run
+    exact ExitValue.kept laws wf formed run ready
+  have small : ¬ leavePhase 0 ≤ pt.phase := by unfold leavePhase; unfold Finishing at finish; omega
+  rw [ite_eq_right small]
+  generalize (testKind? s).getD s.prod = d at dispatch ⊢
+  generalize pt.phase = phase at finish ⊢
+  split
+  all_goals first
+    | exact deliveries_nil
+    | exact ret _ (keep _)
+    | (apply deliveries_end; exact keep _)
+    | (simp [Finishing] at finish; done)
+    | (simp at dispatch; done)
+    | skip
+  split
+  · apply deliveries_mk stands
+    exact keep _
+  · exact deliveries_nil
 
 end Kernel.DescribeProof.CalleeEnds
