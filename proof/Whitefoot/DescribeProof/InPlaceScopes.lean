@@ -61,7 +61,7 @@ theorem operation_moment {env : Env} {start : EntryStart} {received : start.Form
   · have owes := owed_next (r := strand.reach) (rel := rel) (act := f.readAct) (names := roots)
       state fewer (fun x mem y hy eq => by
         rw [going.acts] at hy
-        apply (left_roots hy).2
+        refine False.elim ((left_roots hy).2 ?_)
         rw [eq]
         exact mem)
     refine .inr ⟨_, _, _, _, _, _, _, row, rfl, ?_⟩
