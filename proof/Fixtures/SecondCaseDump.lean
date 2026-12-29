@@ -127,9 +127,8 @@ def headerWhy (t enter : S) (h : HeaderInfo) (a : A) (v : SValuation) : String :
 
 def unwrittenWhy (enter : S) (h : HeaderInfo) (a b : A) : String :=
   s!" unwritten roots {enter.roots.map fun r => (r.1, match enter.formal? r.1 with
-    | some d => ((a.capture d).bind fun ref => (enter.tyOf r.2).bind fun ty =>
-        (captureContents a.store ref).bind fun o => (captureContents b.store ref).map fun x =>
-          s!"seen {(observedEach enter d (a.inputs d) a.entry ty (some x)).length} regions {(d.regions T (frozenIndex enter a.entry (a.inputs d) d) false).length} rows {d.rows.length} req {d.requirements.length} post {d.postconditions.length} overlays {overlaysB T (enter.projectionOf r.1).isSome ty (h.placesOf r.1) o x}").getD "absent"
+    | some d => ((a.capture d).map fun ref =>
+        s!"held {(captureContents a.store ref).isSome} {(captureContents b.store ref).isSome} replaced {h.replacesBinding r.1}").getD "absent"
     | none => match (a.place r.1).bind a.store.get?, (a.place r.1).bind b.store.get? with
       | some x, some y => s!"same {sameHeld (some x) (some y)}"
       | x, y => s!"held {x.isSome} {y.isSome}")}"

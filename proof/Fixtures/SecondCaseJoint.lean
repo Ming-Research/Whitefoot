@@ -85,6 +85,9 @@ def lastMoment (k : Moment) (m : M) : Bool :=
 nothing of its environment. -/
 def Enumerated : Prop := walk secondCaseLowered inputs nodeB nextMoment lastMoment 128 firstMoment start = true
 
+theorem enumerated : Enumerated := by
+  decide +kernel
+
 /-! ## The evidence at a machine of any execution -/
 
 variable {env : Env} {m : M} {s : StrandId} {strand : Strand Pt} {f : F} {xs : List M}

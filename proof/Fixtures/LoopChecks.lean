@@ -8,10 +8,8 @@ import Whitefoot.SafetyProof.StatePath
 # What a loop's header reads of an arrival, checked at one valuation
 
 `enteredB` and `repeatedB` check `LoopEntered` and `LoopRepeated` of a loop that
-states no invariant and summarizes no reference. Of what an iteration keeps they
-check the parts the header does not list, against the visit before it. A root the
-header lists must be listed as a whole or by all of its elements (`coarse`), so
-that the header takes the later content whatever the earlier one was.
+states no invariant and summarizes no reference. The visits check placement and occupancy.
+The formed header's write list determines which contents survive.
 -/
 
 namespace PathInstances
@@ -20,88 +18,19 @@ open Kernel StateProof ReferentVersions StatementInstances EntryReturnInstances
 
 variable {σ : StateSetting}
 
-/-! ## The parts a loop leaves as they were -/
-
-/-- A changed place whose overlay takes the whole of the later content. -/
-def coarse (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) : Bool :=
-  c.word.isNone && (c.above.isNone && match c.path with
-    | [] => true
-    | [.index _] => (σ.element ty).isSome && (slotsBelow σ projected ty).isEmpty
-    | _ => false)
-
-theorem overlayPlace_coarse {projected : Bool} {ty : σ.Ty} {c : ChangedPlace} (h : coarse σ projected ty c = true)
-    (o x : Owned) : overlayPlace σ projected o x ty c = x := by
-  have take : takeFrom x o [] = x := by simp [takeFrom, Owned.takePart, Owned.at?, unmapped_nil]
-  obtain ⟨path, word, above⟩ := c
-  simp only [coarse, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-  obtain ⟨rfl, rfl, h⟩ := h
-  have rooms : ({ path := path } : ChangedPlace).roomsIn σ projected o ty = [] := rfl
-  have parts : ({ path := path } : ChangedPlace).partsIn σ projected o ty = [[]] := by
-    cases path with
-    | nil => rfl
-    | cons s rest =>
-      cases rest with
-      | cons => cases s <;> cases h
-      | nil =>
-        cases s with
-        | index t =>
-          obtain ⟨element, below⟩ := Bool.and_eq_true_iff.1 h
-          obtain ⟨el, element⟩ := Option.isSome_iff_exists.1 element
-          simp [ChangedPlace.partsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom, wildParts, element,
-            List.isEmpty_iff.1 below]
-        | _ => cases h
-  unfold overlayPlace
-  rw [rooms, parts]
-  exact take
-
-theorem headerOverlay_coarse {projected : Bool} {ty : σ.Ty} :
-    ∀ {pats : List ChangedPlace}, pats.any (coarse σ projected ty) = true →
-      ∀ o x, headerOverlay σ projected o x ty pats = x
-  | [], h => by cases h
-  | c :: cs, h => by
-    intro o x
-    rw [List.any_cons, Bool.or_eq_true] at h
-    show headerOverlay σ projected (overlayPlace σ projected o x ty c) x ty cs = x
-    rcases h with h | h
-    · rw [overlayPlace_coarse h]
-      exact headerOverlay_self projected x ty cs
-    · exact headerOverlay_coarse h _ _
-
-/-- The overlay of the listed places gives the later content, whatever the
-content it is laid on: a coarse place takes all of it, and where nothing is
-listed the two contents are the same. -/
-def overlaysB (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (pats : List ChangedPlace) (o x : Owned) : Bool :=
-  pats.any (coarse σ projected ty) || pats.isEmpty && sameHeld (some (.owned o)) (some (.owned x))
-
-theorem overlaysB_sound {projected : Bool} {ty : σ.Ty} {pats : List ChangedPlace} {o x : Owned}
-    (h : overlaysB σ projected ty pats o x = true) :
-    headerOverlay σ projected o x ty pats = x ∧ ∀ o0,
-      headerOverlay σ projected o0 x ty pats = x ∨ o = x ∧ headerOverlay σ projected o0 x ty pats = o0 ∧
-        headerOverlay σ projected o0 o ty pats = o0 := by
-  rcases Bool.or_eq_true_iff.1 h with h | h
-  · exact ⟨headerOverlay_coarse h o x, fun o0 => .inl (headerOverlay_coarse h o0 x)⟩
-  · obtain ⟨none_, same⟩ := Bool.and_eq_true_iff.1 h
-    obtain rfl := List.isEmpty_iff.1 none_
-    have eq : o = x := by
-      have eq := sameHeld_eq same
-      cases eq
-      rfl
-    exact ⟨eq, fun o0 => .inr ⟨eq, rfl, rfl⟩⟩
-
-/-- `UnwrittenKept` of two visits that read the same places and entry store. Of a
-referent the state observes nothing of, no content is compared. -/
+/-- Decide the store conditions of two visits with the same places and entry. -/
 def unwrittenB (enter : State σ) (h : HeaderInfo) (a b : ArrivalAt σ) : Bool :=
   enter.roots.all fun r => (a.place r.1).all fun p =>
     match enter.formal? r.1 with
     | some d => (a.capture d).any fun ref => (enter.tyOf r.2).any fun ty =>
-        (captureContents a.store ref).any fun o => (captureContents b.store ref).any fun x =>
-          (observedEach enter d (a.inputs d) a.entry ty (some x)).isEmpty ||
-            overlaysB σ (enter.projectionOf r.1).isSome ty (h.placesOf r.1) o x
+        decide ((captureContents a.store ref).isSome = (captureContents b.store ref).isSome) ||
+          (h.replacesBinding r.1 ||
+            (observedEach enter d (a.inputs d) a.entry ty (captureContents b.store ref)).isEmpty)
     | none =>
-      match a.store.get? p, b.store.get? p, enter.tyOf r.2 with
-      | some (.owned o), some (.owned x), some ty =>
-        overlaysB σ (enter.projectionOf r.1).isSome ty (h.placesOf r.1) o x
-      | x, y, _ => sameHeld x y
+      sameHeld (a.store.get? p) (b.store.get? p) || (h.replacesBinding r.1 ||
+        match a.store.get? p, b.store.get? p with
+        | some (.owned _), some (.owned _) => true
+        | _, _ => false)
 
 theorem unwrittenB_sound (constants : ∀ x, σ.constant x = none) {enter : State σ} {h : HeaderInfo} {a b : ArrivalAt σ}
     (place : b.place = a.place) (entry : b.entry = a.entry) (ok : unwrittenB enter h a b = true) :
@@ -117,38 +46,18 @@ theorem unwrittenB_sound (constants : ∀ x, σ.constant x = none) {enter : Stat
     simp only [formal] at one ⊢
     obtain ⟨ref, cap, one⟩ := any_some one
     obtain ⟨ty, type, one⟩ := any_some one
-    obtain ⟨o, before, one⟩ := any_some one
-    obtain ⟨x, after, one⟩ := any_some one
     refine ⟨ref, ty, cap, type, ?_⟩
-    simp only [before, after]
-    rcases Bool.or_eq_true_iff.1 one with unseen | one
-    · have none_ (w w' : Option Owned) : observedEach enter d (a.inputs d) a.entry ty w =
-          observedEach enter d (a.inputs d) a.entry ty w' :=
-        (observedEach_nil (List.isEmpty_iff.1 unseen)).trans (observedEach_nil (List.isEmpty_iff.1 unseen)).symm
-      exact ⟨.inl rfl, none_ _ _, fun _ _ _ _ _ _ => none_ _ _⟩
-    obtain ⟨over, every⟩ := overlaysB_sound one
-    refine ⟨.inl rfl, congrArg (fun z => observedEach enter d (a.inputs d) a.entry ty (some z)) over, ?_⟩
-    intro _ _ o0 eq eq' old
-    cases eq
-    cases eq'
-    rcases every o0 with all | ⟨same, _⟩
-    · exact congrArg (fun z => observedEach enter d (a.inputs d) a.entry ty (some z)) all
-    · subst same
-      exact old
+    simpa only [Bool.or_eq_true, decide_eq_true_eq, List.isEmpty_iff] using one
   | none =>
-    simp only [formal] at one ⊢
-    generalize a.store.get? p = before at one ⊢
-    generalize b.store.get? p = after at one ⊢
-    generalize enter.tyOf r.2 = type at one ⊢
-    rcases before with _ | o | _ | _ <;> rcases after with _ | x | _ | _ <;> rcases type with _ | ty <;>
-      first
-        | exact Or.inl (sameHeld_eq one)
-        | (obtain ⟨over, every⟩ := overlaysB_sound one
-           refine ⟨over, fun o0 old => ?_⟩
-           rcases every o0 with all | ⟨same, _, _⟩
-           · exact all
-           · subst same
-             exact old)
+    simp only [formal, Bool.or_eq_true] at one ⊢
+    rcases one with same | replaced | filled
+    · exact .inl (sameHeld_eq same)
+    · exact .inr (.inl replaced)
+    right
+    right
+    split at filled
+    · exact ⟨_, _, by assumption, by assumption⟩
+    · cases filled
 
 /-- `NextBinder` of two visits. -/
 def nextB (enter : State σ) (h : HeaderInfo) (a b : ArrivalAt σ) : Bool :=
