@@ -1,4 +1,5 @@
 import Whitefoot.LaunchFrames
+import Whitefoot.LaunchHistory
 import Whitefoot.MemberSteps
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.FormedFit
@@ -346,5 +347,53 @@ theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBo
   have last := replay kept (root.trans root'.symm) shape first
   simp only [headerTarget, entry, Option.bind_some, path, numbers, last,
     TargetIdentities.renew, ite_true, held]
+
+/-- Compare a site lookup with the native renewal in the owning activation.
+Both stores for the walk use the launch frame's names. The ledger at the
+incoming turn suffices to interpret the offsets, even after a transfer. -/
+theorem liveTarget {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Place}
+    {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
+    {n i : Nat} {history : Machine SourcePt → Ledger} (h : Ledger.OnPrefix c env ms src n history)
+    (le : i ≤ n) (g f : Frame SourcePt) (w : RefFlow) (loop : SPos) (r : String)
+    (e : LastBound) (q : TargetPlace) (v : Valuation) (x : Sel)
+    (incoming : (history (ms i)).now w.reads g.act r = e)
+    (owner : homeIn f.point.inside f.act r = g.act)
+    (entry : (launchLedger c env (ms n) f history).headers f.act (targetName loop r) = some e)
+    (path : e.whole = some q)
+    (numbers : offsetValues (q.offsets.map (launchOffset (history (ms i)) g.act)) = some v)
+    (held : ((ms i).store.root? (.binding g.act r)).bind Held.sel? = some x)
+    (kept : q.place.steps.all isKept = true)
+    (formed : shapedAlong siteCells v (launchStore (ms i) f) f.act q.place = true)
+    (first : concretize siteCells v (launchStore (ms i) f) f.act q.place =
+      some (named (LaunchFrame.rename f) x))
+    (live : Live tc rt holes v (launchStore (ms i) f) (launchStore (ms n) f)
+      f.act q.place (named (LaunchFrame.rename f) x))
+    (saved : Preserved tc rt (launchStore (ms i) f) (launchStore (ms n) f)
+      f.act q.place.root (named (LaunchFrame.rename f) x))
+    (k : Nat) (G : TargetMap) :
+    (siteReading c env history).targets (ms n) f (0, targetName loop r) =
+      (TargetIdentities.renew k (ms i).store g.act G (k, r)).map (named (LaunchFrame.rename f)) := by
+  have whole := path
+  rw [← incoming] at whole
+  obtain ⟨⟨ns, literals⟩, _⟩ := (h.cut le).wholeOrigin whole
+  let L := launchLedger c env (ms n) f history
+  change L.headers f.act (targetName loop r) = some e at entry
+  have read : offsetValues (q.offsets.map (launchOffset L f.act)) = some v := by
+    rw [literals, List.map_map] at numbers ⊢
+    exact numbers
+  have shape := liveShape live kept saved formed first
+  have last := replay kept saved.root shape first
+  have renewed := arrival (ms i) f r k G
+  rw [owner, held] at renewed
+  change headerTarget L (launchStore (ms n) f) f.act (targetName loop r) = _
+  calc
+    _ = TargetIdentities.renew k (launchStore (ms i) f) f.act G (k, r) := by
+      rw [← renewed]
+      simp only [headerTarget, entry, Option.bind_some, path, read, last, Option.map_some]
+    _ = _ := by
+      rw [← renewed]
+      simp only [TargetIdentities.renew, ite_true, held]
+
+#print axioms liveTarget
 
 end Kernel.LaunchTarget
