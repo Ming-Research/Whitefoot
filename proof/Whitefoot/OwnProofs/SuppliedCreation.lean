@@ -190,6 +190,24 @@ theorem ObjectEntry.row {store : Store} {events : List RowEvent} {kind : ObjKind
   rw [node, mark, op, kindEq]
   cases k <;> rfl
 
+/-- The same successful step that introduced the object fixes its identity
+and type throughout the suffix. The value comes from the constructor's
+argument before any consumption by the row. -/
+theorem ObjectEntry.createdAs {later : Machine (CallPoint P)} {store : Store}
+    {events : List RowEvent} {kind : ObjKind} {walk : Owned → List ObjId}
+    {value : Owned} {dest : Place} {next : CallPoint P}
+    (link : ObjectEntry c tc points f.point) (run : RunningFrame c env m s st f)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store events (.create kind walk value dest next))
+    (step : stepBy c env m s = some n) (path : Reaches c env n later) :
+    ∃ t, CreatedAs c env prog points later (f.origin, (m.counts f.origin).creations) t ∧
+      walk = releaseWalk tc t ∧ dest = resultPlace f.act ∧
+      (∃ i, f.point = .enter i ∧ next = .resume i) ∧
+      ∃ x, m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned value) := by
+  obtain ⟨t, lookup, facts⟩ := link.row (prog := prog) (m := m) (st := st) (f := f) ran
+  exact ⟨t, .inr ⟨m, n, s, st, f, store, events, kind, walk, value, dest, next,
+    run, ran, lookup, rfl, step, path⟩, facts⟩
+
 /-- The remaining classification obligation on the linker (#2301) includes
 resumptions. No step or resource availability is needed to classify a row. -/
 def Classified (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoint P) Ty) : Prop :=
