@@ -66,7 +66,7 @@ theorem ObservationAgreement.returned {α : Type} {body : Body α} {id : ActId}
   exact Bool.eq_false_iff.mpr fun hit => Bool.eq_false_iff.mp (Bool.or_eq_false_iff.mp miss).1
     (ov_covers_trans hit (placeOf_mono place path.place pre))
 
-open StateProof.Growing StateProof.Extend
+open StateProof.Growing StateProof.Extend StateProof.Writes
 
 theorem observations_match {row : List RowEntry} :
     MatchesWindows row a.store (Observations row a) := by
