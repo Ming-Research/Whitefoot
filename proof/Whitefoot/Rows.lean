@@ -447,7 +447,8 @@ structure RowParams where
   key : Source → Tree → Option KeyOffset := fun _ _ => none
   /-- Part L4's Measures cell [TYPE-12] for the base type at this source
   step: how the measure the step names is read, or none where the step
-  names no measure of that type. -/
+  names no measure of that type or one that a field declares, which is that
+  field [MSR-1] and has its path step (`step`). -/
   measure : Source → Tree → Option MeasureRead := fun _ _ => none
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return; part L6's

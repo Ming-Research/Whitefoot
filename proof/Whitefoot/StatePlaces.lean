@@ -219,6 +219,9 @@ def ReleasesEach (prm : RowParams) : Prop :=
 - `keys`: a subscript by a key has an offset of its kind (`KeyOperand`).
 - `sets`: a subscript by a key set is the last step of its place, whose borrow
   selects entries [OP-4].
+- `measures`: a step the rows read as a measure is no field to them [OP-15], so
+  no walk of a place goes on below it. A measure that a field declares is that
+  field [MSR-1], and the rows read it as one.
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
   the order of fields its type has, and an arm or a destructuring reads the
   fields its variant or struct has.
@@ -235,6 +238,7 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
   keys : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ s ∈ p.kids, KeyOperand prm src sp f x.1 s
   sets : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ (above : List Tree) (s next : Tree)
     (rest : List Tree), p.kids = above ++ s :: next :: rest → prm.key src s ≠ some .set
+  measures : ∀ s how, prm.measure src s = some how → prm.step src s = none
   constructions : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
     x.2.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .construction tag fields →
     sp.exprTy f x.1 x.2 = some t →

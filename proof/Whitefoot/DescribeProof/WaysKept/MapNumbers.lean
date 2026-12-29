@@ -260,7 +260,7 @@ private theorem projected_number (laws : StateLaws σ) (heads : HeadsKept s t h)
   rw [search] at found ⊢
   have own : pre.isEmpty = true → initial s = initial t := by
     intro empty
-    simp [initial, RangeSource.numberFor, empty, RangeSource.numberAtMap, projectRange_count]
+    simp [initial, RangeSource.numberFor, empty, RangeSource.numberAtMap, par, projectRange_count]
   have exactPart : ∀ S z, pre.isEmpty ≠ true → initial S = some z →
       ∃ q el, (q, el) ∈ wildParts σ true (some (projectRange S es)) root pre ∧
         hit q el ((projectRange S es).at? q) = some z := by
