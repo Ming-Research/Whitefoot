@@ -3,7 +3,7 @@ import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.CleanupOwned
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.OwnProofs.WalkOrder
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Where in an execution an object is made (#2011)
@@ -82,9 +82,9 @@ def MadeBy (R : Realized C P Ty) (n : Machine P) (s : StrandId) (o : ObjId) : Pr
 
 /-- The step at which an object first appears is its creating strand's step. -/
 theorem first_step {K : Machine P → Prop} {o : ObjId} {m0 m : Machine P} {from_ : StepSource}
-    (reached : R.ReachedWith K m0) (step : stepAt R.code R.env m0 from_ = some m) (was : m0.obj? o = none) (there : m.obj? o ≠ none) :
+    (reached : R.run.ReachedWith K m0) (step : stepAt R.code R.env m0 from_ = some m) (was : m0.obj? o = none) (there : m.obj? o ≠ none) :
     ∃ s, from_ = .strand s ∧ stepBy R.code R.env m0 s = some m ∧ MadeBy R m0 s o := by
-  have reach0 : Reaches R.code R.env (Machine.start R.code) m0 := reached.2.2.1
+  have reach0 : Reaches R.code R.env (Machine.start R.code) m0 := Realized.run_at.mp reached.2.2.1
   have keyed0 := ObjectWalks.reached reach0
   have keyed := ObjectWalks.reached (reach0.tail step)
   have walk := (walked keyed).1 there
@@ -100,16 +100,22 @@ theorem first_step {K : Machine P → Prop} {o : ObjId} {m0 m : Machine P} {from
     exact (kept ((WalkOrder.writes_walks written).trans (WalkOrder.emit_walks m0 _ _))).elim
   | terminate => exact (kept (WalkOrder.terminate_walks step)).elim
   | strand s =>
-    rcases WalkOrder.step_walks reached.1 reach0 step with ⟨same, _⟩ |
+    rcases WalkOrder.step_walks reached.1 (Realized.run_at.mpr reach0) step with ⟨same, _⟩ |
         ⟨st, f, store, es, k, w, v, d, n, run, row, added⟩
     · exact (kept same).elim
-    · refine ⟨s, rfl, step, st, f, store, es, k, w, v, d, n, run, row,
+    · refine ⟨s, rfl, step, st, f, store, es, k, w, v, d, n, Realized.run_running.mp run, row,
         Classical.byContradiction fun other => walk ?_⟩
       unfold Machine.walk? at bare ⊢
       rw [added, FrameObjects.find?_new, bare, Option.none_or, ite_eq_right fun e => other e.symm]
 
+/-- Each creation of a machine whose row was executed walks its type. -/
+theorem creates_at {K : Machine P → Prop} {n : Machine P} (reached : R.run.ReachedWith K n) :
+    R.run.creationsWalkAt n := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨walks, _⟩, _⟩ := reached.1
+  exact walks n (.inr ⟨trivial, rfl⟩)
+
 /-- Recover the source sharing event from a creation at a source node. -/
-theorem creates_at {K : Machine P → Prop} {n : Machine P} (reached : R.ReachedWith K n) :
+theorem source_creation_at {K : Machine P → Prop} {n : Machine P} (reached : R.run.ReachedWith K n) :
     ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
       (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (p : P),
       RunningFrame R.code R.env n s st f →
@@ -119,8 +125,7 @@ theorem creates_at {K : Machine P → Prop} {n : Machine P} (reached : R.Reached
         R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
         node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk R.tc t := by
   intro s st f store evs k w v d p run row source
-  have here := Realized.realizesAt_of (R := R) reached.1 (m := n) (.inr ⟨trivial, rfl⟩)
-  obtain ⟨t, origin, walk⟩ := here.walks s st f store evs k w v d p run row
+  obtain ⟨t, origin, walk⟩ := creates_at reached s st f store evs k w v d p (Realized.run_running.mpr run) row
   unfold NodeMap.creationType at origin
   obtain ⟨⟨fn, j⟩, point⟩ := Option.ne_none_iff_exists'.mp source
   rw [point] at origin

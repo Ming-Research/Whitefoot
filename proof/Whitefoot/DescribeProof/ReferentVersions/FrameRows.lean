@@ -28,10 +28,10 @@ theorem frame_rows (h : DescribePremises w permits src env start received)
       (letI := R.bodyTypes src; o.sameRow fn.boundary.row body.row = true) := by
   letI := R.bodyTypes src
   obtain ⟨live, st, found, _, pend, mode, rest, frames⟩ := ready
-  have running : RunningFrame (R.started src start received) env m s st f :=
-    ⟨reach, live, found, pend, mode, rest, frames⟩
+  have running : (w.realized src env start received).run.Running m s st f :=
+    Realized.run_running.mpr ⟨reach, live, found, pend, mode, rest, frames⟩
   obtain ⟨i', j', body', a, _, point, code, state, inBody⟩ :=
-    stateAt_running (R := w.realized src env start received) (h.runsAt free reach).source.1 running
+    stateAt_running (h.runsAt free reach).source.1 running
       (fun _ => .inr ⟨trivial, rfl⟩)
   have atNode : w.nodeOf f.point = some (i', j') := point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.node.symm.trans atNode))

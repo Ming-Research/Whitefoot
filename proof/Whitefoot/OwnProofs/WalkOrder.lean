@@ -337,15 +337,15 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
 
 /-- A strand's step adds the walk of the object its row creates to the walks
 recorded, and no other walk. -/
-theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
-    (hreal : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hrm : Reaches R.code R.env (Machine.start R.code) m) {s : StrandId}
+    (hreal : R.RealizesOn on over)
+    (hrm : R.At m) {s : StrandId}
     (hstep : stepBy R.code R.env m s = some m')
-    (here : Reaches R.code R.env (Machine.start R.code) m → on m := by realized_here) :
-    (m'.walks = m.walks ∧ ∀ st f store es k w v d n, RunningFrame R.code R.env m s st f →
+    (here : R.At m → on m := by realized_here) :
+    (m'.walks = m.walks ∧ ∀ st f store es k w v d n, R.Running m s st f →
       execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] ≠ .ok store es (.create k w v d n)) ∨
-    ∃ st f store es k w v d n, RunningFrame R.code R.env m s st f ∧
+    ∃ st f store es k w v d n, R.Running m s st f ∧
       execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es (.create k w v d n) ∧
       m'.walks = m.walks ++ [((f.origin, (m.counts f.origin).creations), w)] := by
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
@@ -358,10 +358,10 @@ theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P T
   have walked : m'.walks = m₂.walks := by rw [eq]; rfl
   rw [walked]
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
-  have still : m₂.walks = m.walks → (∀ f, ¬ RunningFrame R.code R.env m s st f) →
-      (m₂.walks = m.walks ∧ ∀ st f store es k w v d n, RunningFrame R.code R.env m s st f →
+  have still : m₂.walks = m.walks → (∀ f, ¬ R.Running m s st f) →
+      (m₂.walks = m.walks ∧ ∀ st f store es k w v d n, R.Running m s st f →
         execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] ≠ .ok store es (.create k w v d n)) ∨
-      ∃ st f store es k w v d n, RunningFrame R.code R.env m s st f ∧
+      ∃ st f store es k w v d n, R.Running m s st f ∧
         execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es (.create k w v d n) ∧
         m₂.walks = m.walks ++ [((f.origin, (m.counts f.origin).creations), w)] := by
     intro same idle
@@ -385,11 +385,11 @@ theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P T
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have hrun : RunningFrame R.code R.env m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
-        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
+          have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
+          obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
           rw [hex] at hrz
           simp only [hfr, hex] at hss
           have walks := control_walks (stepRealizes_controls hrz) hss
@@ -466,29 +466,34 @@ theorem terminate_walks {C : Type} [Code C P] {c : C} {env : Env} (hstep : stepA
 
 /-- Each recorded walk comes from a successful creation of this object.
 Retain its declared type even when distinct types have equal walks. -/
-theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
-    (hreal : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hr : Reaches R.code R.env (Machine.start R.code) m) (o : ObjId) (w : Owned → List ObjId)
+    (hreal : R.RealizesOn on over)
+    (hr : R.At m) (o : ObjId) (w : Owned → List ObjId)
     (hw : (o, w) ∈ m.walks)
-    (past : ∀ u, StrictlyBefore R.code R.env m u → on u := by realized_past) :
-    ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t := by
-  have creates : ∀ m, on m → CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf m := by
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
+    ∃ t, R.CreatedAs m o t ∧ w = releaseWalk R.tc t := by
+  have creates : ∀ m, on m → R.creationsWalkAt m := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := hreal
     exact h.1
   revert o w hw
-  refine reaches_invariant_past (on := on) (fun m => ∀ o w, (o, w) ∈ m.walks →
-      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t)
+  refine hr.invariant_past (on := on) (fun m => ∀ o w, (o, w) ∈ m.walks →
+      ∃ t, R.CreatedAs m o t ∧ w = releaseWalk R.tc t)
     (by
       intro o w hw
       obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_walk_mem hw
       obtain ⟨_, t, typed, _, walk⟩ := (StartState.realized hreal).objects i x get
-      exact ⟨t, .inl ⟨i, x, rfl, get, typed⟩, walk⟩) ?_ hr past
-  intro m m' s hrm here _ ih hstep o w hw
+      exact ⟨t, .inl ⟨i, x, rfl, get, typed⟩, walk⟩) ?_ past
+  intro m m' s hrm here _ ih goes o w hw
   have oldRecord (mem : (o, w) ∈ m.walks) :
-      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m' o t ∧ w = releaseWalk R.tc t := by
+      ∃ t, R.CreatedAs m' o t ∧ w = releaseWalk R.tc t := by
     obtain ⟨t, made, eq⟩ := ih o w mem
-    exact ⟨t, made.later hstep, eq⟩
+    exact ⟨t, made.later goes, eq⟩
+  cases hrm.steps goes with
+  | shift sh =>
+    rw [sh.same.2.1] at hw
+    exact oldRecord hw
+  | honest hstep => ?_
   cases s
   case host =>
     obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host hstep
@@ -511,13 +516,13 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
       creates m (here hrm) s st f store evs _ _ _ _ _ hrun hex
     obtain ⟨key, same⟩ := Prod.mk.inj (List.mem_singleton.mp fresh)
     exact ⟨t, .inr ⟨m, _, s, st, f, store, evs, _, _, _, _, _,
-      hrun, hex, origin, key, hstep, .refl _⟩, same.trans ht⟩
+      hrun, hex, origin, key, goes, .refl _⟩, same.trans ht⟩
 
 end WalkOrder
 
 /-- Each recorded object walk and each indexed scope-exit walk follows
 the release walk of its type [STOR-3]. -/
-theorem releaseWalkOrder : ReleaseWalkOrder := by
+theorem SeqRun.releaseWalkOrder : SeqRun.ReleaseWalkOrder := by
   intro C P Ty _ _ R m hp
   refine ⟨?_, ?_⟩
   · intro o w hw

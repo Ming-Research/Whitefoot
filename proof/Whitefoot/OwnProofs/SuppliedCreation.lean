@@ -232,7 +232,7 @@ theorem walks (classified : Classified c tc points)
       exact ⟨content, mapped.lookup, eq⟩
     obtain ⟨t, lookup, eq, _⟩ := object.row (prog := prog) (m := m) (st := st) (f := f) ran
     exact ⟨t, lookup, eq⟩
-  exact source _ _ _ _ _ _ _ _ _ _ run node ran
+  exact source _ _ _ _ _ _ _ _ _ _ run.1 node ran
 
 /-- Carry the successful creation along the actual path, with the origin
 and creation counter of the machine that took the step. -/

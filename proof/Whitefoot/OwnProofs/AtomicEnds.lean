@@ -25,7 +25,7 @@ set_option maxHeartbeats 4000000 in
 theorem stmtRow_stays (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) (seven : pt.phase ≠ 7) (twelve : pt.phase ≠ 12) :
     RowFinishes Stays (stmtRow mk prm src info pt act f pi) := by
-  simp only [stmtRow, callRow, updateRow, takeUpdated, ObjectOp.apply]
+  simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, ObjectOp.apply]
   refine RowFinishes.of_ite (fun _ => ?_) (fun _ => ?_)
   all_goals repeat' first
     | exact .outside _

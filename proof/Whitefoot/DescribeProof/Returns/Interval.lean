@@ -23,8 +23,8 @@ private theorem handles_counted (h : DescribePremises w permits src env start re
     ∀ u, PassesThrough (R.started src start received) env m u → HandlesCountedIn u := by
   intro u past
   obtain ⟨own, run⟩ := (h.runsAt free past.1).owned
-  exact (CountSteps.counted (h.ownership.handles free) (h.ownership.quiet free)
-    (h.ownership.walks free) (h.ownership.starts free) own run).elim StrandCount.Count.counted fun x => x.2.1
+  exact (CountSteps.counted (Realized.run_rowsKeepHandles h.memberFree (h.ownership.handles free)) (Realized.run_hostValues h.memberFree (h.ownership.quiet free))
+    (Realized.run_exits h.memberFree (h.ownership.walks free)) (Realized.run_starts h.memberFree (h.ownership.starts free)) own run).elim StrandCount.Count.counted fun x => x.2.1
 
 private theorem good_at (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
@@ -45,7 +45,15 @@ theorem row_facts (h : DescribePremises w permits src env start received)
   exact {
     run
     laid := ⟨h.accepts.calls, (h.calls.realizes free).1, h.calls.structural, h.calls.members, h.base.supplied⟩
-    destinations := fun q _ => (h.calls.realizes free).2.1 (ms q)
+    destinations := by
+      intro q _ s st fr fn i f b store evs ctl running site named body row
+      have dest := (h.calls.realizes free).2.1 (ms q) s st fr fn i f b store evs ctl running site named body row
+      obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+      have same := h.memberFree.acts (ms q) running.1 st (List.mem_of_find?_eq_some running.2.2.1) fr
+        (by rw [frames]; exact List.mem_cons_self)
+      unfold Realization.placesAt at dest
+      rw [same] at dest
+      exact dest
     paths := h.paths
     unnamed := h.summaries
     refs := F.refs
@@ -150,10 +158,10 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     ClauseReads.call_sides h.static owned run running stack row.row
   have next := reaches (j + 1) (Nat.le_trans after (Nat.le_of_lt last))
   have nextOwned := (h.runsAt free next).source
-  have from_ : (w.realized src env start received).StepFrom (ms j) s strand (ms (j + 1)) :=
-    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
+  have from_ : (w.realized src env start received).run.StepFrom (ms j) s strand (ms (j + 1)) :=
+    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 (src := .strand s) step, step⟩
   obtain ⟨_, _, stackEnd, waits⟩ := frames
-  have same := callee_act from_ pending mode stack row.row here body atNode final called path
+  have same := callee_act from_ pending mode stack row.row here body atNode final called (path.onRun (w.realized src env start received))
     (h.runsAt free endFrame.1).source endFrame.2.2.1 stackEnd waits
   obtain ⟨_, begun, checked, clear, _⟩ :=
     call_checked_with_destinations from_ nextOwned pending mode stack row.row here body atNode final called calleeBody
@@ -202,8 +210,8 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
       exact node
     · rw [matchBody]
       exact layout
-  obtain ⟨inside, mutableRoot, edits⟩ := caller_roots (h.ownership.handles free) (h.ownership.quiet free)
-    (h.ownership.walks free) (h.ownership.starts free) F begun path endFrame same finish ran stores
+  obtain ⟨inside, mutableRoot, edits⟩ := caller_roots (Realized.run_rowsKeepHandles h.memberFree (h.ownership.handles free)) (Realized.run_hostValues h.memberFree (h.ownership.quiet free))
+    (Realized.run_exits h.memberFree (h.ownership.walks free)) (Realized.run_starts h.memberFree (h.ownership.starts free)) F begun path endFrame same finish ran stores
   rw [same]
   exact edits.widen fun d hd _ => ⟨d, ⟨hd.1, inside d hd, mutableRoot d hd⟩, ov_covers_refl d⟩
 

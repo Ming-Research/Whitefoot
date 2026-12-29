@@ -133,10 +133,8 @@ theorem recorded_numbered {w : Witness R} {permits : HostPermits} {m : Machine S
   have here : f ∈ st.frames := by
     rw [frames]
     exact List.mem_cons_self
-  have reserved := (FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src start received))).frames st mem f here
-  rw [StackOrder.frameOrigin owned mem f here] at reserved
   rw [← same, read]
-  exact numbered_later before m made earlier ex sub ⟨StackOrder.counted owned mem here, reserved⟩
+  exact numbered_later before m made earlier ex sub (owned.2.2.1.allocated mem here)
 
 /-! ## Each activation of a running machine -/
 
@@ -193,7 +191,7 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} :
       exact ⟨r', record', by rw [entry]; exact outside⟩
     have stays : ∀ {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {u : Store} {es : List RowEvent}
         {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))},
-        RunningFrame (w.realized src env start received).code (w.realized src env start received).env m0 s st f →
+        (w.realized src env start received).run.Running m0 s st f →
         st.completed = false →
         (w.realized src env start received).result m0 st f ≠ .ok u es (.tail entry args rel) := by
       intro s st f u es entry args rel run goes res
@@ -201,7 +199,7 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} :
       have row : RanRow (R.started src start received) m0 s st f rest u es (.tail entry args rel) :=
         { ready := ⟨live0, st, found, goes, owes, mode, rest, frames⟩, found, frames, ran := res }
       exact noTail m0 before (List.suffix_refl _) row
-    rcases BegunFrames.step_frames owned0 stays step y hy with all | ⟨g', rest, eq, id, mode, owes, goes, new, inside⟩
+    rcases BegunFrames.step_frames owned0 stays step y hy with all | ⟨g', rest, eq, mode, owes, goes, new, inside⟩
     · exact old _ (all g hg)
     · rw [eq] at hg
       rcases List.mem_cons.mp hg with here | later
@@ -216,6 +214,8 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} :
             rw [read] at numbered
             exact absurd numbered new
         obtain ⟨r, record, entry⟩ := entry_first ex none_ ready
+        have id : y.id = g'.act.1 :=
+          (ExitHistory.frame_ids h.landed.arrived live hy g' (by rw [eq]; exact List.mem_cons_self)).symm
         rw [read, id] at record
         refine ⟨r, record, fun x v ts get refs => ?_⟩
         rw [entry] at get

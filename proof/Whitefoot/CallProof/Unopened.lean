@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.DirectRuns
 import Whitefoot.CallProof.ClosedStates
 import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallRuns
@@ -21,7 +22,7 @@ open CallWrites
 variable {T Ty K C P : Type}
 
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [DecidableEq Ty]
-  {R : Realized C P Ty} {w : Ongoing R} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}
+  {R : Realized C P Ty} {w : Ongoing R.run} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}
 
 /-- No frame begun by a nonwaiting function has an open state. -/
 theorem DoesNotWait.unopened {c : C} {env : Env} {A : ActId} (calm : DoesNotWait prog r c env ms p A)
@@ -43,10 +44,10 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
     (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf r R.val)
     (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     (starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act) (lt : j < p)
-    (begun : Begun w (ms (j + 1)) store args) (le : e ≤ p) :
+    (begun : CallWrites.Begun w (ms (j + 1)) store args) (le : e ≤ p) :
     ∀ o, w.Old (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o := by
   intro o old
-  obtain ⟨_, x, hx, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R x := old
+  obtain ⟨_, x, hx, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R.run x := old
   obtain ⟨waits, formed, declared⟩ := waiting
   obtain ⟨y, h, ready, is⟩ := begun.running
   obtain ⟨rest, stack⟩ := ready.2.2.2.2.2
@@ -56,9 +57,11 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
   obtain ⟨below, _, _, only⟩ := front_order shape order
   have same : h = fr := (only (is.trans act.symm)).2
   subst fr
-  have shut : WaitingAbove.Above R waits h.point rest :=
-    WaitingAbove.at_top (WaitingAbove.waitingTracking formed _) begun.reached ready stack
-  have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) ready
+  have active : R.run.Running (ms (j + 1)) w.call.strand y h :=
+    ⟨⟨ready.1, rfl, Realized.run_calm⟩, ready.2⟩
+  have shut : WaitingAbove.Above R.run waits h.point rest :=
+    WaitingAbove.at_top (WaitingAbove.waitingTracking formed _) begun.reached active stack
+  have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) (Realized.run_running.mp active)
     (agree.site _ _ _ point)).1
   rw [is] at first
   refine DoesNotWait.unopened ?_ M opens le o

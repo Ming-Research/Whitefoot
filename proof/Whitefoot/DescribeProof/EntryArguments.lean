@@ -16,7 +16,7 @@ there of the function's own row holds in that machine's store (`NodeRow`), and
 
 `Reader.EntersWith` also names library entries. For the current `Reader.code`,
 ownership gives every ready frame a node, and `SuppliedConfined` gives a library
-entry none. Once #1872 links definitions, the library case will need the
+entry none. Once #2301 links definitions, the library case will need the
 comparison at the caller, since there is no node inside the definition.
 
 What it needs of each reference parameter is its `EntryAt`:

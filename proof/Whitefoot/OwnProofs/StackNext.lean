@@ -26,7 +26,7 @@ variable {C P Ty : Type}
 
 /-! ## The strands a frame started are read by no clause -/
 
-theorem suspendedAgree_children [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {frames : List (Frame P)}
+theorem suspendedAgree_children [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame P)}
     {f : Frame P} {cs : List StrandId} {holes : List Place} {callers : List (Frame P)}
     (h : R.SuspendedAgree m frames holes f callers) :
     R.SuspendedAgree m frames holes { f with children := cs } callers := by
@@ -34,30 +34,30 @@ theorem suspendedAgree_children [DecidableEq Ty] {R : Realized C P Ty} {m : Mach
   | nil => exact h
   | cons g rest => exact h
 
-theorem rootTy_children {R : Realized C P Ty} {f : Frame P} {cs : List StrandId} {callers : List (Frame P)} :
+theorem rootTy_children {R : SeqRun C P Ty} {f : Frame P} {cs : List StrandId} {callers : List (Frame P)} :
     R.rootTy ({ f with children := cs } :: callers) = R.rootTy (f :: callers) := by
   funext s r
   cases r with
   | binding a x =>
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     cases ha : f.act == a <;> simp [List.find?, ha]
   | state o =>
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     simp [List.findSome?_cons]
   | _ => rfl
 
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st X : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- The running frame of a strand that runs a row, and the agreement of the
 strand's stack before the step. -/
 theorem before (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) :
-    RunningFrame R.code R.env m s st f ∧
+    R.Running m s st f ∧
       R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
   obtain ⟨_, _, hss⟩ := stepBy_next h.2.2.2.1
   have live := (stepStrand_next_shape hss).1
-  refine ⟨⟨h.1.2.2.1, live, h.2.2.1, hp, hm, callers, hfr⟩, ?_⟩
+  refine ⟨⟨⟨h.1.2.2.1, h.1.2.2.1.still h.2.2.2.1 h.2.2.1 hp hm hfr⟩, live, h.2.2.1, hp, hm, callers, hfr⟩, ?_⟩
   have stack := h.2.1.2 live s st h.2.2.1
   rw [Strand.awaited_run hm, hp] at stack
   rw [hfr] at stack ⊢
@@ -78,15 +78,15 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
     (waits : (R.valuedAt m).SuspendedAgree m' st.frames holes f callers) :
     R.StackAgrees m' holes releasing X.frames := by
   have reach := h.1.2.2.1
-  have step := h.2.2.2.1
+  have step := h.2.2.2.2.2.2.2
   have mem : f ∈ st.frames := by
     rw [frames]
     exact List.mem_cons_self
   have carried : CapturesCarried R.tc (reboundAt b k) a (R.val m f)
       (R.val m' { f with point := n, children := cs }) m'.store f.act :=
-    ((capturesKept_step m m' s h.carries s s st X f
-      { f with point := n, children := cs } reach step h.2.2.1 mem found rfl).1 callers now fn k b a there
-      body (Realized.ins_of_stateAt body state)).1
+    (((capturesKept_step m m' s h.carries s s st X f
+      { f with point := n, children := cs } reach step h.2.2.1 mem found rfl).1 callers now).resolve_left
+        (fun stays => h.goes_on stays.1) fn k b a there body (Realized.ins_of_stateAt body state)).1
   have types : R.rootTy ({ f with point := n, children := cs } :: callers) = R.rootTy st.frames := by
     rw [frames]
     exact (stackRootTy_point (f := { f with children := cs }) here there).trans rootTy_children

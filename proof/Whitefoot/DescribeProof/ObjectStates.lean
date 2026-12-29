@@ -51,7 +51,7 @@ theorem creation_type (h : LandsAt w permits src env start received m)
     omega))
   obtain ⟨z, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row ran
   obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ :=
-    creates_at ran.source s z f store evs k walk v d next run row
+    source_creation_at ran.source s z f store evs k walk v d next run row
       (h.creationSites.source n s z f store evs k walk v d next run row acts x listed)
   have step := (stepBy_started (R.started src start received) env n s).trans birth.step
   obtain rfl := one.one t (.inr ⟨n, n', s, z, f, store, evs, k, walk, v, d, next, run, row,

@@ -95,8 +95,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 theorem ready_id {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.act.1 = s := by
   obtain ⟨live, z, hz, _, _, _, callers, frames⟩ := id ready
-  rw [ExitHistory.frame_ids h.landed.arrived live (List.mem_of_find?_eq_some hz) f
-    (by rw [frames]; exact List.mem_cons_self), ExitOthers.strand_id hz]
+  exact (ExitHistory.frame_ids h.landed.arrived live (List.mem_of_find?_eq_some hz) f
+    (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id hz)
 
 /-- At the first point of a statement's block, the store of the newest machine
 holds the reference the statement's row bound to the state of the object it began
@@ -162,8 +162,7 @@ theorem recorded_inside {w : Witness R} {permits : HostPermits} {m : Machine Sou
     exact mem_targets List.mem_cons_self
   rcases camePoint.2 with aside | ⟨n, rest, g, sub, there, own⟩
   · exact absurd inside ((aside fn found).1 c atomic)
-  have ids : f.act.1 = s := by
-    exact ready_id h ready
+  have ids := ready_id h ready
   have there : Ready n f.act.1 g := there
   have own : g.act = f.act := own
   rw [ids] at there

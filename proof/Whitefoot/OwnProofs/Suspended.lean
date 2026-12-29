@@ -35,7 +35,7 @@ theorem level (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fram
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
       (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) ∧
       frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act (holes ++ above.dests) [] a = true := by
-  simp only [Realized.SuspendedAgree] at old
+  simp only [SeqRun.SuspendedAgree] at old
   obtain ⟨agree, waiting, _, _⟩ := old
   obtain ⟨fn, r, b, a, waits⟩ := waits_of d.reached waiting
   refine ⟨fn, r, b, a, ⟨stack, suffix, waits, apart, structural, writes⟩, ?_, ?_⟩
@@ -76,7 +76,7 @@ theorem here_at (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fr
     · obtain ⟨rfl, rest⟩ := List.cons.inj eq
       obtain ⟨rfl, rfl⟩ := List.cons.inj rest
       exact ⟨fn, r, b, a, here, share, _, agree⟩
-    · simp only [Realized.SuspendedAgree] at old
+    · simp only [SeqRun.SuspendedAgree] at old
       exact here_at d stack low (holes ++ top.dests) z ((List.suffix_cons top _).trans suffix)
         (fun p entry => (apart p entry).down here.waits (fun w hw => (here.waits.allows w hw).1) here.order)
         (fun p entry => (structural p entry).down here.waits (fun w hw => (here.waits.structural w hw).1) here.order)
@@ -95,12 +95,12 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
       d.R.SuspendedAgree d.m d.st.frames holes above rest →
       (d.R.valuedAt d.m).SuspendedAgree (d.m.afterRow d.strand d.store d.events) d.st.frames
         (d.ctl.pendingDest ++ holes) above rest
-  | [], _, _, _, _, _, _, _, _ => by simp [Realized.SuspendedAgree]
+  | [], _, _, _, _, _, _, _, _ => by simp [SeqRun.SuspendedAgree]
   | g :: rest, holes, above, suffix, apart, structural, writes, left, old => by
     obtain ⟨fn, r, b, a, here, share, held⟩ := level d stack suffix apart structural writes old
     have waits := here.waits
     have targets := share.imp fun _ held => held.1
-    simp only [Realized.SuspendedAgree] at old ⊢
+    simp only [SeqRun.SuspendedAgree] at old ⊢
     obtain ⟨_, waiting, pending, below⟩ := old
     have left' : ∀ q ∈ holes ++ above.dests, Left d q := by
       intro q hq
@@ -136,11 +136,11 @@ open WaitingWrites (entry_writes parts) in
 /-- Block F, part 4 (#1144): `SuspendedFramesAgree`, for every program. -/
 theorem suspendedFramesAgree : SuspendedFramesAgree := by
   intro C P Ty _ _ R m s st f callers store evs ctl reach run stack running old history res
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+  have wf := reach.2.2.1.wellFormed
   have nd' : (store.roots.map (·.1)).Nodup := by
     have exec := res
     unfold Realized.result at exec
-    exact (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec).1
+    exact (Reachability.Clean.row _ ⟨wf.2.1, reach.2.2.1.activationIds_nodup⟩ exec).1
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := running
   have hi := Realized.ins_of_stateAt body state
   have pass := (Joins.final_pass reach.1.1 reach.1.2.1 body).choose_spec
@@ -161,8 +161,8 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
     { R, m, strand := s, st, f, fn, j, b, node := b.nodes[j], input := a, output := _
       store, events := evs, ctl, reached := reach, running := run, point, body
       atNode, state
-      out := Realized.outAt_of (R := R) body (pass.atNode inside).after, result := res
-      agrees, shared := Realized.shares_of_running history.share run point body state, history }
+      out := SeqRun.outAt_of (R := R) body (pass.atNode inside).after, result := res
+      agrees, shared := SeqRun.shares_of_running history.share run point body state, history }
   have all := Suspended.ordinary d stack nd' callers [] f ⟨[], stack.symm⟩
     (fun _ entry => .inl (entry_writes (view := id) entry))
     (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (WaitingWrites.entry_not_constant d stack old) (by simp) old
