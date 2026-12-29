@@ -1,4 +1,6 @@
 import Whitefoot.SafetyProof.MemberBinder
+import Whitefoot.DescribeProof.RootTypes.Placed
+import Whitefoot.SourceSites
 
 namespace Probe.MemberBinder
 open Kernel Kernel.StateProof Kernel.StateProof.HeaderBinder
@@ -21,13 +23,17 @@ example {σ : StateSetting} (hl : StateLaws σ) {s T : State σ}
     (places : ∀ x, x ≠ b.root → child.place x = a.place x)
     (constants : ConstantsKept σ.toRelSetting a.store child.store)
     (reads : ReadsKept s (evalAll σ w s) a child (· == b.root))
-    {y : StrandId} (home : child.place b.root = some (.binding (y,0) b.name))
-    (get : child.store.root? (.binding (y,0) b.name) = some (.owned (.int 64 false (lower + k))))
+    {f : SourceFn} {q : SPos} {pi : PosInfo} {h : HeaderInfo}
+    (counts : DescribeProof.RootTypes.Counts f q h) (counter : h.counted = some b)
+    (position : posInfo f q = some pi)
+    {y : StrandId} (home : child.place b.root = some (.binding (y,0) b.root))
+    (get : child.store.root? (.binding (y,0) (loopBinder pi.stmt q)) = some (.owned (.int 64 false (lower + k))))
     (typed : typedHeld σ (.owned (.int 64 false (lower + k))) ty = true)
     (inside : lower + k < upper) :
     CoversUnder σ T child
-      (({w with place := child.place} : SValuation).supply [(b.value, some (.owned (.int 64 false (lower + k))))]) :=
-  MemberEntry.independentBinder hl hw hw' added fresh val ver localRoot noEntry low high lv uv
+      (({w with place := child.place} : SValuation).supply [(b.value, some (.owned (.int 64 false (lower + k))))]) := by
+  rw [← MemberEntry.countedRoot counts counter position] at get
+  exact MemberEntry.independentBinder hl hw hw' added fresh val ver localRoot noEntry low high lv uv
     prior free entry route places constants reads home get typed inside
 
 end Probe.MemberBinder
