@@ -384,6 +384,27 @@ open StrandLocal DescribeProof
 theorem invariant (le : i ≤ n) : OtherStep.Inv (ms i) :=
   OtherStep.Inv.path (h.path.cut le).reaches (.start Q.code)
 
+theorem stepFrom (lt : i < n) {s : StrandId} {st : Strand P}
+    (source : ss i = .strand s) (found : (ms i).strand? s = some st) :
+    (Q.selected ms ss n).StepFrom (ms i) s st (ms (i+1)) := by
+  have run := (h.arrival (Nat.le_of_lt lt)).agreed
+  have step := h.path.taken i lt
+  have next := h.edge lt
+  rw [source] at step next
+  exact ⟨h.reached lt, run.agree, found, step, run.share, run, next, i, lt, rfl, source.symm, rfl⟩
+
+theorem delivery (lt : i < n) {st : Strand P} (mem : st ∈ (ms i).strands)
+    {o : ObjId} {d : Place} (due : .endOfLife o (some d) ∈ st.pending) :
+    st.pending = [.endOfLife o (some d)] ∧
+    (ms i).store.root? d.root = some (.owned (.agg false 0 .nil)) ∧
+    Receivers.Clears (Q.selected ms ss n) (ms i).store st.frames d :=
+  Receivers.delivery_held (h.reached lt) (h.arrival (Nat.le_of_lt lt)).agreed st mem o d due
+
+theorem frameIds (le : i ≤ n) {st : Strand P} (live : (ms i).ended = none)
+    (mem : st ∈ (ms i).strands) :
+    (ms i).record = true ∧ ∀ f ∈ st.frames, (Q.selected ms ss n).order.home f.act.1 = st.id :=
+  ⟨ExitHistory.recording (h.arrived le), ExitHistory.frame_ids (h.arrived le) live mem⟩
+
 theorem otherEffects (lt : i < n) {s : StrandId} {st : Strand P}
     (other : ss i ≠ .strand s) (away : ss i ≠ .host s)
     (found : (ms i).strand? s = some st) (busy : st.frames ≠ []) :
@@ -450,7 +471,7 @@ theorem normalReturn (lt : i < n) (done : (ms (i+1)).ended.isSome = true)
       exact List.mem_of_find?_eq_some look
     obtain ⟨_, kids, _, held, _⟩ := returned st mem root
     refine ⟨src, h.reached lt, st, f, evs, results, ⟨⟨Selected.atTurn h.path (Nat.le_of_lt lt),
-      rfl, run_calm⟩, live, look, pending, mode, [], frames⟩, frames, pending, kids, held, ?_⟩
+      rfl, run_calm (R := Q) (m := ms i)⟩, live, look, pending, mode, [], frames⟩, frames, pending, kids, held, ?_⟩
     rw [last]
     exact exec
   · have recd : (ReplaySteps.rowMachine (ms i) st.id store evs).record = true :=
@@ -496,6 +517,23 @@ theorem releases (lt : i < n) (enabled : StrandCount.Edged (Q.selected ms ss n) 
   exact ⟨occupiedReleases_of_framesAgree frames C P T _ _ st f fn k run inputs store evs ctl rel ran exit,
     releasesOrdered C P T _ _ st f fn k run inputs store evs ctl rel ran exit,
     fun entry args => (owners _ prem st f fn k run store evs ctl ran).2.2 entry args rel⟩
+
+/-- The queue retains the order of the releases. Only after the
+preceding releases have run does a drop require a clean activation. -/
+theorem queue (le : i ≤ n) (live : (ms i).ended = none) {st : Strand P}
+    (mem : st ∈ (ms i).strands) :
+    let R := Q.selected ms ss n
+    StrandCount.Ready (StrandCount.Edged R (ms i)) R.order.home st.id (ms i).store st.pending := by
+  rcases (h.arrival le).balance with count | host
+  · exact (count.queue st mem).ready
+  · simp [live] at host
+
+theorem dropClean (le : i ≤ n) (live : (ms i).ended = none) {st : Strand P}
+    (mem : st ∈ (ms i).strands) {a : ActId} {rest : List Pending} (due : st.pending = .drop a :: rest)
+    (enabled : StrandCount.Edged (Q.selected ms ss n) (ms i)) : StrandCount.Clean (ms i).store a := by
+  have ready := h.queue le live mem
+  rw [due, StrandCount.Ready] at ready
+  exact ready.2.1 enabled
 
 end InputsOn
 end Kernel.Realized

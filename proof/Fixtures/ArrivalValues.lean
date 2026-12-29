@@ -302,6 +302,12 @@ theorem reader {R : Reader} {w : Witness R} {permits : HostPermits} {src : Sourc
   have land : LandsOn w permits src env start received ms ss n := ⟨static, inputs, ranges⟩
   exact ⟨land.source, land.stored, fun _ _ sub => land.handles sub⟩
 
+#print axioms Kernel.Realized.InputsOn.normalReturn
+#print axioms Kernel.Realized.InputsOn.delivery
+#print axioms Kernel.Realized.InputsOn.releases
+#print axioms Kernel.Realized.InputsOn.dropClean
+#print axioms Kernel.terminalHandles
+#print axioms Kernel.SeqRun.releaseStopsExcluded
 #print axioms Kernel.ArrivalValues.reader
 #print axioms Kernel.Witness.jointOn
 #print axioms Kernel.Realized.InputsOn.otherEffects
