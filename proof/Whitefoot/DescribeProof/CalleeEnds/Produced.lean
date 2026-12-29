@@ -166,7 +166,7 @@ theorem allocated_in (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed 
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have next := perform_wf laws wf formed.1
     rcases List.mem_cons.1 mem with rfl | later
-    · exact Produced.kept laws next formed.2 tail ((alloc.produced formed.1 next).restrict sub)
+    · exact Produced.kept (st := st.perform act) (acts := rest) laws next formed.2 tail ((alloc.produced formed.1 next).restrict sub)
     · exact ih next formed.2 tail later
 
 /-- Packing a result list and forwarding a propagated error both build
