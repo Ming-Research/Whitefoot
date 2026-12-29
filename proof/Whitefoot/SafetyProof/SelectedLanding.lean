@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.ExecutionEnd
 import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.OwnProofs.Arrivals
 import Whitefoot.OwnProofs.WholeRuns
@@ -351,7 +352,7 @@ theorem replaceValues {val : Machine P → Frame P → Valuation}
     have eq := same j (Nat.le_of_lt lt)
     refine ⟨?_, turn.walks, ?_, turn.machine, ?_, turn.keeps, turn.exits, turn.bare, turn.starts⟩
     · change RowsRealizeAt Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf val (ms j)
-      unfold RowsRealizeAt
+      unfold RowsRealizeAt RowsRealize AnswersGroundedAt
       rw [eq]
       exact turn.rows
     · change HostValuesFitAt Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf val (ms j)
@@ -397,6 +398,104 @@ theorem otherEffects (lt : i < n) {s : StrandId} {st : Strand P}
   exact ⟨Others.source_keeps (h.reached lt) run (h.edge lt) goes other away found busy,
     Others.source_elsewhere (h.reached lt) run (h.edge lt) goes other found busy,
     fun live => Others.source_apart (h.reached lt) run (h.edge lt) goes live other away found busy⟩
+
+/-- A normal end identifies the actual last turn. Count.final alone
+only supplies a running row at some earlier machine. -/
+theorem normalReturn (lt : i < n) (done : (ms (i+1)).ended.isSome = true)
+    (normal : ¬ EndsByHost (ms (i+1)).trace) :
+    let R := Q.selected ms ss n
+    StrandCount.Returned R (ms (i+1)) ∧ ss i = .strand [] ∧ R.Reached (ms i) ∧
+    ∃ st f evs results, R.Running (ms i) [] st f ∧ st.frames = [f] ∧
+      st.pending = [] ∧ StrandJoins.kids st = [] ∧ st.holding = [] ∧
+      execRow st.reach (Code.rowAt Q.code f.point f.act) (ms i).store [] =
+        .ok (ms (i+1)).store evs (.ret results) := by
+  have returned : StrandCount.Returned (Q.selected ms ss n) (ms (i+1)) := by
+    rcases (h.arrival (i := i+1) lt).balance with count | host
+    · exact count.final done
+    · exact (normal host.2.2).elim
+  refine ⟨returned, ?_⟩
+  have step := h.path.taken i lt
+  have live : (ms i).ended = none := by
+    cases eq : (ms i).ended with
+    | none => rfl
+    | some v =>
+      have stop := ExecutionEnd.final (c := Q.code) (env := Q.env) (n := ms i)
+        (by rw [eq]; rfl) (ss i)
+      rw [step] at stop
+      cases stop
+  have record := (h.arrival (Nat.le_of_lt lt)).agreed.agree.1
+  rcases endsOnlyByItsSource C P Q.code Q.env _ _ _ step live (fun eq => by rw [eq] at done; cases done)
+    with stop | ⟨s, fs, ctl, src, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
+  · rw [stop] at step
+    obtain ⟨status, _, _, _, _, _, _, traced⟩ := stepAt_terminate step
+    exact (normal (.inl ⟨_, by rw [traced record, Array.toList_push]
+                               exact List.mem_append_right _ List.mem_cons_self, status, rfl⟩)).elim
+  rw [src] at step
+  obtain ⟨m₂, e, control, eq⟩ :=
+    ReplaySteps.rowNextOf (show stepBy Q.code Q.env (ms i) s = some (ms (i+1)) from step)
+      look pending mode frames exec
+  rcases how with ⟨rfl, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
+  · have root := ReplaySteps.foundId look
+    have ret := CountControls.ret_root control root
+    have strands : (ms (i+1)).strands = (ms i).strands := by
+      rw [eq]
+      change m₂.strands = _
+      rw [ret, Machine.emit_strands, ReplaySteps.rowMachine_strands]
+    have last : (ms (i+1)).store = store := by
+      rw [eq]
+      change m₂.store = _
+      rw [ret, Machine.emit_store, ReplaySteps.rowMachine_store]
+    have mem : st ∈ (ms (i+1)).strands := by
+      rw [strands]
+      exact List.mem_of_find?_eq_some look
+    obtain ⟨_, kids, _, held, _⟩ := returned st mem root
+    refine ⟨src, h.reached lt, st, f, evs, results, ⟨⟨Selected.atTurn h.path (Nat.le_of_lt lt),
+      rfl, run_calm⟩, live, look, pending, mode, [], frames⟩, frames, pending, kids, held, ?_⟩
+    rw [last]
+    exact exec
+  · have recd : (ReplaySteps.rowMachine (ms i) st.id store evs).record = true :=
+      ((ms i).afterRow_record st.id store evs).trans record
+    apply False.elim
+    apply normal
+    rw [eq]
+    exact (CountHost.ends_by_host recd control).2.2.2
+
+/-- Enabling the queue is separate from proving balance. A row at
+the endpoint is relevant only if it independently satisfies runs. -/
+theorem enable (frames : FramesAgree) (formed : releaseInputsFormed Q.prog = true)
+    (clean : ¬ Race (ms n).trace)
+    (moves : ∀ i ≤ n, ∀ st f fn j, (Q.selected ms ss n).runs (ms i) st f fn j →
+      ∀ (b : Body T) (node : Node T), Q.prog[fn]? = some b → b.nodes[j]? = some node →
+      (∀ e ∈ node.evs, e.endsStep = true → ∃ scopes, e = .scopeExit scopes) →
+      ∀ store evs ctl, Q.result (ms i) st f = .ok store evs ctl →
+        edgeMovesFit Q.tc b f.act st.reach (Code.rowAt Q.code f.point f.act) f.point (ms i).store
+          node.evs (RowEvent.accesses evs) = true)
+    (owners : ∀ i ≤ n, (Q.selected ms ss n).premises (ms i) →
+      (Q.selected ms ss n).OwnersReleasedAtRows (ms i)) :
+    StrandCount.Edged (Q.selected ms ss n) (ms n) := by
+  refine ⟨frames, ⟨formed, ?_⟩, clean, ?_⟩
+  · intro m st f fn k run
+    obtain ⟨i, le, rfl⟩ := (Selected.at_iff h.path).mp run.1.2.2.1
+    exact moves i le st f fn k run
+  · intro m prem
+    obtain ⟨i, le, rfl⟩ := (Selected.at_iff h.path).mp prem.2.2.1
+    exact owners i le prem
+
+theorem releases (lt : i < n) (enabled : StrandCount.Edged (Q.selected ms ss n) (ms i))
+    {s : StrandId} {st : Strand P} {f : Frame P} {fn k : Nat}
+    (running : (Q.selected ms ss n).Running (ms i) s st f) (point : Q.nodeOf f.point = some (fn,k))
+    {store : Store} {evs : List RowEvent} {ctl : Control P} {rel : List (Place × (Owned → List ObjId))}
+    (ran : Q.result (ms i) st f = .ok store evs ctl) (exit : ctl.exitReleases = some rel) :
+    (∀ pw ∈ rel, store.holds pw.1 = true) ∧
+    (rel.Pairwise fun x y => x.1.covers y.1 = false) ∧
+    (∀ entry args, ctl = .tail entry args rel → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
+      v.releaseWork = true → Place.binding f.act x ∈ rel.map (·.1)) := by
+  obtain ⟨frames, inputs, clean, owners⟩ := enabled
+  have prem := (h.reached lt).premises (h.arrival (Nat.le_of_lt lt)).agreed.agree.1 clean
+  have run : (Q.selected ms ss n).runs (ms i) st f fn k := ⟨prem, ⟨s, running⟩, point⟩
+  exact ⟨occupiedReleases_of_framesAgree frames C P T _ _ st f fn k run inputs store evs ctl rel ran exit,
+    releasesOrdered C P T _ _ st f fn k run inputs store evs ctl rel ran exit,
+    fun entry args => (owners _ prem st f fn k run store evs ctl ran).2.2 entry args rel⟩
 
 end InputsOn
 end Kernel.Realized
@@ -489,7 +588,8 @@ theorem Witness.jointOn {R : Reader} (w : Witness R) {src : SourceProgram} {env 
       SelectedCallArrival (R.functions src) c r (R.judges src) reading env e (R.cells src)
         (R.answers src) w.nodeOf.node v ms j ss) →
     ∀ j, j ≤ n → (Q.selected ms ss j).Arrival (ms j) ∧ calls j := by
-  intro types c r Q calls basis provide
+  letI := R.bodyTypes src
+  intro c r Q calls basis provide
   have arrivals : ∀ j, j ≤ n → (Q.selected ms ss j).Arrival (ms j) :=
     fun j le => (own.cut le).arrival (Nat.le_refl j)
   have judgments : ∀ j, j ≤ n → calls j :=
