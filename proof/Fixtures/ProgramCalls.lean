@@ -535,3 +535,23 @@ def transferShape (call : String) : Option (Bool × Bool × Bool) := do
 #guard transferShape "main" == some (false, true, true)
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- A rebinding needs the new referent but never reads the old one.
+The assignment is taken from the same record as the later call. -/
+def rebindEffects (sourceKnown : Bool) : Option (List PathAccess) := do
+  let b := builtOf given afterRebind
+  let f ← b.source.fns.find? fun f => f.params == ["a", "b"]
+  let r ← recordBody b f
+  let (i, stmt) ← r.statement [0]
+  let current := fun x =>
+    if sourceKnown && x == "b" then some ({ paths := [.mk (.refParam "b") []] } : ActualPlaces)
+    else none
+  let sc := r.places [0] i current (fun a => some (toString a.site.start))
+  r.contributions sc i stmt
+
+#guard rebindEffects true == some []
+#guard rebindEffects false == none
+
+end Kernel.ReadProgram.Fixtures
