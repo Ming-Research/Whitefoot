@@ -105,7 +105,7 @@ theorem own_fits (laws : StateLaws σ) {a : ArrivalAt σ} {v : SValuation} (cove
     (own_version covers own at_ver here).symm.trans (ownedAt_get above)
   have whole : σ.typed V base = true := own_read_base covers own at_ver typed V (contentValue_of content)
   have there : ReferentThere σ a.store base (.ref p0) := ⟨V, above, typedHeld_of_typed laws whole⟩
-  exact selected_typed laws there selected
+  exact selected_value_typed laws there selected
     (by rw [pathTy_canonical]; exact leads) got
 
 /-- A value read at a place its acts name is of the type the read gives its name. -/

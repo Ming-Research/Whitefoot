@@ -14,7 +14,7 @@ them. What it takes besides is of three pieces, which the callers name:
 - of a reference a binding holds, that it selects one target that resolves and a read finds;
 - that what a reference refers to is typed (`ReferentThere`).
 
-That the value has its path's type (`selected_typed`) and that the root's own binding holds
+That the value has its path's type (`selected_value_typed`) and that the root's own binding holds
 no reference (`holder_of_below`) follow.
 -/
 
@@ -69,7 +69,7 @@ theorem selected_below {S : Store} {idx : String → Option Int} {ty : σ.Ty} {h
           exact ⟨e, .inr ⟨b, es, ks, rfl, List.mem_of_getElem? at_⟩, under selects⟩
 
 /-- What a path selects from a reference to typed values has the path's type. -/
-theorem selected_typed (laws : StateLaws σ) {S : Store} {idx : String → Option Int} {ty t : σ.Ty} {h : Held}
+theorem selected_value_typed (laws : StateLaws σ) {S : Store} {idx : String → Option Int} {ty t : σ.Ty} {h : Held}
     {path : SPath} {p : Place} {u : Owned} (there : ReferentThere σ S ty h)
     (selects : selectedPlace σ S idx ty h path = some p) (leads : pathTy σ ty path = some t)
     (got : S.get? p = some (.owned u)) : σ.typed u t = true := by
@@ -164,7 +164,7 @@ theorem formal_reads_at (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ}
   · obtain ⟨ver, ty', at_, typed, leads'⟩ := versionType_spec versioned
     rw [at_, Option.bind_some, typed] at type
     cases type
-    exact selected_typed laws (there h ty capture (by rw [at_, Option.bind_some, typed])) way
+    exact selected_value_typed laws (there h ty capture (by rw [at_, Option.bind_some, typed])) way
       (by rw [pathTy_canonical]; exact leads') got
   · obtain ⟨ver, at_, _⟩ := Option.bind_eq_some_iff.1 type
     obtain ⟨p0, place, agrees⟩ := covers.2.2.2.1 (root, ver) (StateProof.mem_of_lookup _ at_)
@@ -221,7 +221,7 @@ theorem reads_at (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : S
         · exact one
         · exact absurd (temporary_unheld (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 one).1).1) unheld
     exact ⟨valid, h, rty, content, refers, both.1, both.2, fun ty leads =>
-      selected_typed laws there (selected_through content refers place) leads got⟩
+      selected_value_typed laws there (selected_through content refers place) leads got⟩
 
 end FormsProof
 
