@@ -123,4 +123,42 @@ def narrow : MT × Owned :=
 #guard ((filled false).chapterSetting.rowStored "place_back" [narrow, value 9]).isSome &&
   !holds (filled false).chapterSetting "place_back" [narrow, value 9]
 
+/-- Expected window contents and results, independent of the row evaluators. -/
+structure Example where
+  op : WinOp
+  args : List (MT × Owned)
+  windows : List Owned
+  result : Owned := .unit
+
+def examples : List Example :=
+  let w := fun es => win slotsT es 4
+  let ring := fun es => win ringT es 4 3
+  let inlineT := Ty.prelude "Slots" [Ty.u8] [.lit 4]
+  let v := value 9
+  [⟨.placeBack, [ring [7, 8], v], [(ring [7, 8, 9]).2], .unit⟩,
+   ⟨.takeBack, [ring [7, 8]], [(ring [7]).2], byte 8⟩,
+   ⟨.insertAt, [w [7, 8], number 1, v], [(w [7, 9, 8]).2], .unit⟩,
+   ⟨.removeAt, [ring [7, 8], number 0], [(ring [8]).2], byte 7⟩,
+   ⟨.append, [ring [7], w [8, 9]], [(ring [7, 8, 9]).2, (w []).2], .unit⟩,
+   ⟨.splitOff, [ring [7, 8], number 1, w [9]], [(ring [7]).2, (w [9, 8]).2], .unit⟩,
+   ⟨.placeFront, [ring [7, 8], v], [(win ringT [9, 7, 8] 4 2).2], .unit⟩,
+   ⟨.takeFront, [ring [7, 8]], [(win ringT [8] 4 0).2], byte 7⟩,
+   ⟨.clear, [paged [1]], [(paged []).2], .unit⟩,
+   ⟨.grow, [boxed (win slotsT [] 0), number 1], [rebox (storage 0 1 0 [none])], .unit⟩,
+   ⟨.growPaged, [boxed (paged [1]), number 12],
+     [rebox (storage 1 12 0 (some (big 1) :: List.replicate 11 none))], .unit⟩,
+   ⟨.freeEmpty, [win inlineT [] 4], [], .unit⟩,
+   ⟨.freeEmpty, [boxed (w [])], [], .unit⟩]
+
+#guard windowRows.all fun row => examples.any fun e => e.op.spelling == row.op.spelling
+#guard examples.all fun e => σ.rowStored e.op.spelling e.args == some (e.windows, e.result)
+#guard (σ.rowStored "free_empty" [win (Ty.prelude "Slots" [Ty.u8] [.lit 4]) [1] 4]).isNone
+#guard (σ.rowStored "free_empty" [boxed (win slotsT [1] 4)]).isNone
+
+def frontSlots := [win slotsT [7] 4, value 9]
+#guard frontSlots.all (fun o => σ.typed o.2 o.1) && (winPlaceFront.admits [slotsT, Ty.u8]).isNone &&
+  (winPlaceFront.eval Layouts.machine [slotsT, Ty.u8] (frontSlots.map (·.2))).isSome
+#guard (table.rowStored "place_front" frontSlots).isNone
+#guard (table.rowStored "grow" [boxed (win runSlots [] 0), number 1]).isNone
+
 end ChapterRowsTesting
