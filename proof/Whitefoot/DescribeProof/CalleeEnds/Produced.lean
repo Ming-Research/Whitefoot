@@ -18,7 +18,7 @@ variable {σ : StateSetting} {st : State σ} {x : String} {ty : σ.Ty}
 
 structure Produced (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) (x : String) (ty : σ.Ty) : Prop where
   node : valueTy st x = some ty
-  typed : ∀ v, prior v → CoversUnder σ st a v → ValueTyped st v x
+  typed : st.readsVal x = true → ∀ v, prior v → CoversUnder σ st a v → ValueTyped st v x
 
 theorem Produced.kept (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed acts = true)
     (taken : ActsTaken σ st acts a b prior out) (made : Produced st a prior x ty) :
@@ -30,7 +30,7 @@ theorem Produced.kept (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed
     have next := perform_wf laws wf formed.1
     have kept := keeps_act laws wf formed.1
     refine ih next formed.2 ⟨kept.value made.node, ?_⟩
-    intro w from_ _ h t content type
+    intro read w from_ _ h t content type
     obtain ⟨v, earlier, covered, same⟩ := fromAct_keeps from_
     have old := made.node
     unfold valueTy at old
@@ -41,7 +41,12 @@ theorem Produced.kept (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed
     have sub := (transfersExtend σ (fun _ _ => false) laws).2.1 s act wf.wellFormed formed.1
     rw [kept.names.canon (known_of_ty made.node), ← name,
       content_sub w wf.wellFormed next.wellFormed sub.1.1.1 n mem, ← same n mem, name] at content
-    exact made.typed v earlier covered h _ content old
+    have readable : s.readsVal x = true := by
+      obtain ⟨k, found, _⟩ := node?_of_tyOf old
+      rw [State.readsVal, kept.names.canon (known_of_ty made.node), State.isVal, kept.nodes _ _ found] at read
+      rw [State.readsVal, State.isVal, found]
+      exact read
+    exact made.typed readable v earlier covered h _ content old
 
 /-- A forwarded call has already returned on the path to this exit. -/
 theorem produced_call (laws : StateLaws σ) (wf : WF st) {info : CallInfo σ}
@@ -53,7 +58,7 @@ theorem produced_call (laws : StateLaws σ) (wf : WF st) {info : CallInfo σ}
   have next := (callContinuation_wf laws wf formed).2
   have node := callContinuation_value laws wf formed
   refine Produced.kept laws next after taken ⟨node, ?_⟩
-  intro v from_ _ h t content type
+  intro _ v from_ _ h t content type
   obtain ⟨_, _, w, held, fits⟩ := given
   have value := from_.2.1
   rw [held] at value
@@ -89,7 +94,7 @@ theorem Allocates.produced {act : Act σ} (alloc : Allocates x ty act)
     | own => exact value_own formed
     | construct => exact value_construct formed
   refine ⟨node, ?_⟩
-  intro v from_ _ h t content type
+  intro _ v from_ _ h t content type
   obtain ⟨u, batch, _, _, _, took, _, same⟩ := from_
   have added : NewNodesTaken σ st (u.supply batch) act := by cases alloc <;> exact took.2
   obtain ⟨n, mem, name⟩ := node_of_has (has_of_isVal val)

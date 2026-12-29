@@ -565,8 +565,9 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
   obtain ⟨tree, top, listed⟩ := given.reads
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   obtain ⟨t, is, node⟩ := (given.edge edge).next.given h.accepts h.reads h.laws given.fn_ listed typed gives
-  obtain ⟨operands, result, spelled, key, plain⟩ := applied_typed h.reads hf listed typed applied
-  obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
+  have reading := reading_written h.reads hf listed
+  obtain ⟨operands, result, spelled, key, plain⟩ := applied_typed h.reads hf reading typed applied
+  obtain ⟨mv, held_, back, _, _⟩ := reading
   have values : ∀ n ∈ args, borrowedOutright (atomExpr n) = none := fun n hn =>
     outright_back h.reads hf held_ (by rw [← back]; exact (operands n hn).2) (by rw [← back]; exact plain n hn)
   obtain ⟨spelling, targs, ps, ty, rfl, walk, made, rfl, rfl, call⟩ :=

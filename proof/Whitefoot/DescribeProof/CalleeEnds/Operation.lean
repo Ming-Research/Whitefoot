@@ -104,7 +104,7 @@ theorem produced_row (laws : StateLaws σ) (counts : CountsFit σ) (wf : WF st)
   have after : WF ((st.applyAll acts).applyRow x r xs ty) := RootTypes.perform_wf laws before ready
   have node := value_row laws before ready
   refine ⟨node, ?_⟩
-  intro u from_ _ h t content type
+  intro _ u from_ _ h t content type
   obtain ⟨v, held, covered, keeps⟩ := FormsProof.fromAct_keeps from_
   rw [Option.some.inj (type.symm.trans node)]
   simp only [Act.formedIn, Bool.and_eq_true] at ready
