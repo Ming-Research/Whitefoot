@@ -80,7 +80,7 @@ local instance : DecidableEq Ty := Ty.decEq
 local instance : TypeSys Ty := L3.typeSys inv (fun _ _ _ => [])
 
 #eval show IO Unit from do
-  let some prog := functions | throw (IO.userError "missing chapter 9 view")
+  let some prog := HeapCase.functions | throw (IO.userError "missing chapter 9 view")
   for f in prog do
     IO.println s!"call view {f.name} {(fnCheck prog (fun _ => overlap) f).isNone}"
   for late in [false, true] do
