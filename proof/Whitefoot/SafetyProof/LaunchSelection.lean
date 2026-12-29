@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.LaunchPositions
+import Whitefoot.OwnProofs.Joins
 
 /-! # The selection behind a saved launch argument [REF-2, OP-10] -/
 
@@ -114,6 +115,10 @@ inductive Trail (h : Holder Ty) (root : Root) (ts : List Place) (support : RefSu
       (prev : Trail h root ts support i t a) (steps : RowEditEvents.Steps c a b tests)
       (action : ActionMatches c h tests root ts support e) :
       Trail h root ts support i (t.push e) b
+  | incoming {t : History} {a b : AState Ty} {node : Nat}
+      (edge : Joins.Carries node a.holders b.holders)
+      (previous : ∀ old ∈ a.holders, old.name = h.name → Joins.Retains node old h →
+        Trail old root ts support i t a) : Trail h root ts support i t b
   | window {t : History} {a : AState Ty} (c : Ctx Ty) (x : RPlace Ty) (w : Ty)
       (change : WindowChange) (prev : Trail h root ts support i t a) :
       Trail h root ts support i t (endWindowRefs c a x w (callKeeps c a change))
@@ -125,6 +130,9 @@ theorem Trail.selection {h : Holder Ty} {root : Root} {ts : List Place} {support
   | start atIndex bind => rw [atIndex]; exact formed _ _ bind
   | step _ steps action ih =>
     exact ((ih (steps.survive ok mem).1).advance steps ok mem action).2
+  | incoming edge _ ih =>
+    obtain ⟨old, atEdge, name, valid, retains⟩ := edge _ mem ok
+    exact ih old atEdge name retains valid atEdge
   | window c x w _ _ ih =>
     exact ih (windowSurvival c _ x w _ h ok mem).1
 

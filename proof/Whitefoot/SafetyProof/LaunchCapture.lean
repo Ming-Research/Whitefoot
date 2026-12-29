@@ -81,3 +81,33 @@ theorem installedCapture [DecidableEq Ty]
 #print axioms installedCapture
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- At a resolved window action keep the correspondence of the window
+and selection separately. An empty list alone cannot identify the base.
+The caller supplies the comparison for the particular substituted row. -/
+theorem rangeAtWindow {c : Ctx Ty} {a : AState Ty} {x : RPlace Ty} {w : Ty}
+    {xl l : Loc Ty} {h : Holder Ty} {change : WindowChange}
+    {root : Root} {i : Nat} {t : History} {base : RunBase} {ts keys : List Place}
+    {s : Store} {act : ActId} {val : Valuation}
+    (path : Trail h root ts ⟨some base,keys⟩ i t a)
+    (resolved : xl ∈ resolve a x) (selected : l ∈ h.targets)
+    (window : locHolds c.tc val s act xl [base.toPlace] none = true)
+    (range : locHolds c.tc val s act l ts (some base) = true)
+    (covers : locHolds c.tc val s act xl [base.toPlace] none = true →
+      locHolds c.tc val s act l ts (some base) = true → intoWindow c w xl l = true)
+    (ok : h.invalid = none)
+    (mem : h ∈ (endWindowRefs c a x w (callKeeps c a change)).holders) :
+    Selected root ts ⟨some base,keys⟩ i t ∧
+    (change = .removes → c.body.rowCalls.contains c.node = false) ∧
+    windowBounds a xl l ≠ [] ∧ ∀ q ∈ windowBounds a xl l, c.after q = true := by
+  have inside := covers window range
+  refine ⟨(Trail.window c x w change path).selection ok mem, ?_,
+    postBounds ok mem resolved selected inside⟩
+  rintro rfl
+  exact Bool.eq_false_iff.mpr fun direct => directRemoval c a x w xl l h direct resolved inside selected ok mem
+
+#print axioms rangeAtWindow
+end Kernel.MemberEntry
