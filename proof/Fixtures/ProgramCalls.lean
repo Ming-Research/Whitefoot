@@ -786,7 +786,8 @@ def slotPosition (src : SourceProgram) : Option Bool := do
   letI : DecidableEq Ty := Ty.decEq
   let js := List.range part.body.nodes.length
   guard (js.all fun j => (data.nodeStates f.name j).sameRow f.boundary.row part.body.row)
-  let a ← (js.flatMap rd.view.contributes).find? fun a => a.write && a.path.root == .refParam "window"
+  let accesses : List PathAccess := List.flatMap rd.view.contributes js
+  let a ← accesses.find? fun a => a.write && a.path.root == .refParam "window"
   let [.index name] := a.path.steps | none
   return name == "index"
 
