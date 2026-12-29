@@ -27,8 +27,8 @@ inductive BindsResult (fn : SourceFn) (pos : SPos) (stmt e : Tree) : String → 
 theorem BindsResult.kind {fn : SourceFn} {pos q : SPos} {stmt e : Tree} {x : String}
     (binds : BindsResult fn pos stmt e x q) : stmt.prod = "let_stmt" ∨ stmt.prod = "give_stmt" := by
   cases binds with
-  | ordinary _ _ _ _ kind .. => exact .inl kind
-  | give _ _ kind .. => exact .inr kind
+  | ordinary _ _ _ _ kind _ _ _ _ _ => exact .inl kind
+  | give _ _ kind _ _ => exact .inr kind
 
 def bindingEdge (prm : RowParams) (fn : SourceFn) (pt : SourcePt) (act : ActId) (dest : SPos) : Row SourcePt :=
   edge (fun q _ => q) prm posInfo fn act pt.pos 0 [] (followingWith fn.body dest) []
@@ -86,8 +86,8 @@ theorem binding_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
   obtain rfl : ph = 0 := phase
   have test : testKind? stmt = none := by
     cases binds with
-    | ordinary _ _ _ _ kind _ noValue .. => simp [testKind?, noValue, kind]
-    | give _ _ kind .. => simp [testKind?, valueForm?, kind]
+    | ordinary _ _ _ _ kind _ noValue _ _ _ => simp [testKind?, noValue, kind]
+    | give _ _ kind _ _ => simp [testKind?, valueForm?, kind]
   cases built : callInfoOf rd fuel dc (fun tag => s!"{pos}.{0} {tag}") s!"{pos}.0 {"result"}" s!"{pos}.0 {"call"}" with
   | none =>
     refine absurd ?_ nonempty
