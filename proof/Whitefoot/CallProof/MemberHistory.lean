@@ -89,6 +89,19 @@ structure CopyStatement (c : Started SiteCode) (env : Env) (view : LaunchReading
   operands : OperandCovers c.code (fun _ _ => launchDenotes (siteReading c env) start g) now y s k
   callees : CalleesAt c env now y s a
 
+/-- The actor either used its first matching redirect or read the
+numbered copy of a child directly during its join. -/
+def CopyOrigin (m : Machine SourcePt) (y s : StrandId) (a : Access) : Prop :=
+  ∃ z, m.strand? s = some z ∧
+    ((∃ q : Place, ∃ cl dest, q.outsideCopies = true ∧ a.place = q.redirectBy z.redirect ∧
+      z.redirect.find? (fun e => e.1.covers q) = some (cl, dest) ∧
+      a.place.root = dest.root ∧ m.standsFor a.place = q) ∨
+    (OwnRoot y a.place.root ∧ ∃ ids cells next, z.mode = .joining ids cells next ∧
+      ∃ act i path, act ∈ ids.map (fun w => (w, 0)) ∧
+        JoinedCopy m.store (ids.map fun w => (w, 0)) cells i path ∧
+        a = { kind := .read, place := ⟨(copyPlace act i).root, path⟩ } ∧
+        ∃ cl, cells[i]? = some cl ∧ m.standsFor a.place = cl.places.above path))
+
 /-- Sibling comparisons use the physical place. Ordinary accesses
 also retain the original selection for the range-base proof. -/
 structure LayerRecord (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt Q T)
@@ -96,6 +109,7 @@ structure LayerRecord (c : Started SiteCode) (env : Env) (view : LaunchReading S
     (a : Access) : Prop where
   actual : ListedAt view.views (physical c view.views (launchDenotes view)) end_ start g y k a
   ordinary : ¬ CopyRoot a.place.root → ListedAt view.views (launchDenotes view) end_ start g y k a
+  origin : CopyRoot a.place.root → CopyOrigin now y s a
   original : CopyRoot a.place.root → CopyStatement c env view start now g y s k a
 
 /-- What the induction retains at each layer. The launch must precede the
@@ -384,7 +398,7 @@ theorem MemberInputs.stepAtAccess (I : MemberInputs c env r J view ms p)
     exact (layers _ _ _ _ _ _ _ _ _ rfl L early free under).1
   · intro F j st g members cells next y k L early free under
     have listed := (layers _ _ _ _ _ _ _ _ _ rfl L early free under).2 F
-    exact ⟨I.unchanged L free copy listed, fun _ => listed, fun h => (copy h).elim⟩
+    exact ⟨I.unchanged L free copy listed, fun _ => listed, fun h => (copy h).elim, fun h => (copy h).elim⟩
 
 /-- One step available to the statement proofs. The outer induction
 provides only strictly earlier program writes. -/

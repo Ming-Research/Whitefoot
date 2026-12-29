@@ -1353,7 +1353,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
     (rest : Reaches c env v m) (goods : JoinWrites.Goods (JoinWrites.Released c env b) ids u)
     {z : StrandId} (hz : z ∈ ids) (below : z <+: src.concerns)
     {t : Strand P} (get : u.strand? src.concerns = some t) :
-    JoinWrites.Log (JoinWrites.Fits (JoinWrites.Released c env b) z t.reach) u.trace v.trace ∧
+    JoinWrites.Log (JoinWrites.StepFits (JoinWrites.Released c env b) z t) u.trace v.trace ∧
       ∀ x ∈ v.strands, x ∈ u.strands ∨ JoinWrites.Good (JoinWrites.Released c env b) z x := by
   have tail := Reaches.step _ _ _ src step rest
   have here := starterAt ready path tail
@@ -1556,8 +1556,8 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
-  have fits : JoinWrites.Fits (JoinWrites.Released c env b) z t.reach a.place := checked
-  have named := fits.resolve_right (fun h => (h.resolve_left mine).1 cl hc same)
+  have fits : JoinWrites.StepFits (JoinWrites.Released c env b) z t a.place := checked
+  have named := fits.resolve_right (fun h => (h.resolve_left (fun a => mine a.1)).1 cl hc same)
   obtain ⟨q, plain, hit⟩ := named
   have steps := preserves facts ready.live
   have state := steps.state ⟨before, tail⟩
@@ -1623,7 +1623,7 @@ theorem actualAccess (facts : MemberFacts c env J V den T m)
   have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
-  have fits : JoinWrites.Fits (JoinWrites.Released c env b) z t.reach d.place := checked
+  have fits : JoinWrites.StepFits (JoinWrites.Released c env b) z t d.place := checked
   rcases fits with named | owned | ⟨_, obKind, o, eq, notHeld⟩
   · obtain ⟨q, _, hit⟩ := named
     have steps := preserves facts ready.live
@@ -1635,7 +1635,7 @@ theorem actualAccess (facts : MemberFacts c env J V den T m)
     rw [hit]
     exact awayFromCells inner ⟨dest, List.mem_append.mpr (.inl mem)⟩
       (Ordinary.originalCell facts.faithful.names launch cl hc)
-  · exact (mine owned).elim
+  · exact (mine owned.1).elim
   · exfalso
     rw [eq] at ord held
     cases obKind with

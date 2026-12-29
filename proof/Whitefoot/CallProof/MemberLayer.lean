@@ -15,21 +15,12 @@ variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {y s : StrandId} {k : MemberKey} {a : Access} {x : ActId}
 
 omit [TypeSys T] [ContractReads K] in
-/-- An external machine copy must have been reached through a named
-place and the first matching cell of this strand. This also applies
-to a pending consumption, which has no current source operand. -/
-theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
+/-- Recover the original even when the physical root is private. -/
+theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
-    (outside : ¬ OwnRoot y a.place.root) (copy : CopyRoot a.place.root) :
-    ∃ (z : Strand SourcePt) (q : Place) (cl : CellPlaces) (dest : Place), (ms t).strand? s = some z ∧ q.outsideCopies = true ∧
-      a.place = q.redirectBy z.reach.redirect ∧
-      z.reach.redirect.find? (fun entry => entry.1.covers q) = some (cl, dest) ∧
-      cl.covers q = true ∧ a.place.root = dest.root ∧ (cl, dest) ∈ st.redirect ∧
-      (ms t).standsFor a.place = q ∧ a.place = q.redirectBy st.redirect ∧
-      ∀ cell ∈ cells, cell.places.covers q ≠ true := by
+    (copy : CopyRoot a.place.root) : CopyOrigin (ms t) y s a := by
   obtain ⟨act, i, root⟩ := copy
-  obtain ⟨z, look, _⟩ := made.actor
   obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
   have le := Nat.le_of_lt lt
   have reach := run.started le
@@ -37,9 +28,9 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
   have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches jt le
   obtain ⟨sites, names, permitted⟩ := end_
   have kept := LaunchAccesses.keptThrough sites permitted names occurs starts path rest
-  have record := kept.records s z look ys
   obtain ⟨src, step⟩ := run.2 t lt
-  obtain ⟨same, live, _⟩ := cause reach step made.listed
+  obtain ⟨same, live, z, look, why⟩ := cause reach step made.listed
+  have record := kept.records s z look ys
   have step' := by_strand step same live look (by
     rcases record.good.mode with running | ⟨ids, cs, pc, joining, _⟩
     · change z.mode = .run at running
@@ -48,7 +39,7 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
     · change z.mode = .joining ids cs pc at joining
       rw [joining]
       exact id)
-  have fits : JoinWrites.Fits LaunchAccesses.Never y z.reach a.place := by
+  have fits : JoinWrites.StepFits LaunchAccesses.Never y z a.place := by
     cases pending : z.pending with
     | nil =>
       obtain ⟨e, mem, kind, _⟩ := made_event made
@@ -66,46 +57,101 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
       · have clean := Ordinary.notCleanup event.seen kind (by rw [root]; trivial)
           (fun _ state => by rw [root] at state; cases state)
         cases clean.symm.trans flag
-  rcases fits with ⟨q, plain, eq⟩ | own | never
-  · refine ⟨z, q, ?_⟩
+  refine ⟨z, look, ?_⟩
+  have internal : a.place.outsideCopies ≠ true := by
+    have startsWith : (copyName i).startsWith copyPrefix = true := by
+      rw [copyName, String.startsWith_string_iff, String.toList_append]
+      exact ⟨_, rfl⟩
+    simp [Place.outsideCopies, root, startsWith]
+  have named (h : JoinWrites.Named z.reach a.place) :
+      ∃ q : Place, ∃ cl dest, q.outsideCopies = true ∧ a.place = q.redirectBy z.redirect ∧
+        z.redirect.find? (fun e => e.1.covers q) = some (cl, dest) ∧
+        a.place.root = dest.root ∧ (ms t).standsFor a.place = q := by
+    obtain ⟨q, plain, eq⟩ := h
+    rw [ReplayPlaces.redirectOf] at eq
     have original := eq
     unfold Place.redirectBy at eq
-    cases found : z.reach.redirect.find? (fun entry => entry.1.covers q) with
+    cases hit : z.redirect.find? (fun e => e.1.covers q) with
+    | none =>
+      rw [hit] at eq
+      change a.place = q at eq
+      exact (internal (eq.symm ▸ plain)).elim
     | some pair =>
       obtain ⟨cl, dest⟩ := pair
-      rw [found] at eq
-      have covered := List.find?_some found
-      have sameRoot := congrArg Place.root eq
-      have destRoot : a.place.root = dest.root := sameRoot
-      have sid := Lineage.foundId look
-      have hit : z.redirect.find? (fun e => e.1.covers q) = some (cl, dest) := by
-        rw [← ReplayPlaces.redirectOf]
-        exact found
-      have mem := List.mem_of_find?_eq_some hit
-      have external : ¬ OwnRoot y dest.root := by rw [← destRoot]; exact outside
-      rcases L.inherits run jt le z (by rw [sid]; exact look) (by rw [sid]; exact ys) with
-        own | inherited
-      · exact (external (own _ mem)).elim
-      have redirected := original
-      rw [ReplayPlaces.redirectOf] at redirected
-      obtain ⟨same, misses⟩ := inherited.external (p := q) (by rw [← redirected]; exact outside)
-      have stands := stands_for_hit reach (List.mem_of_find?_eq_some look) hit
-      rw [← redirected] at stands
-      obtain ⟨front, shape, _, privateRoots⟩ := inherited
-      rw [shape] at mem
-      have tail := (List.mem_append.mp mem).resolve_left (fun h => external (privateRoots _ h))
-      exact ⟨cl, dest, look, plain, original, rfl, covered, destRoot, tail, stands,
-        redirected.trans same, misses⟩
-    | none =>
-      rw [found] at eq
-      change a.place = q at eq
-      have startsWith : (copyName i).startsWith copyPrefix = true := by
-        rw [copyName, String.startsWith_string_iff, String.toList_append]
-        exact ⟨_, rfl⟩
-      rw [← eq, Place.outsideCopies, root] at plain
-      simp [startsWith] at plain
-  · exact absurd own outside
-  · exact False.elim never
+      rw [hit] at eq
+      exact ⟨q, cl, dest, plain, original, rfl, congrArg Place.root eq,
+        by rw [original]; exact stands_for_hit reach (List.mem_of_find?_eq_some look) hit⟩
+  rcases fits with h | ⟨own, other⟩ | never
+  · exact .inl (named h)
+  · obtain ⟨empty, ids, cs, pc, mode⟩ := other.resolve_left internal
+    obtain ⟨below, plain⟩ : (∀ i ∈ ids, y <+: i) ∧ ∀ cl ∈ cs, cl.cell.outsideCopies = true := by
+      rcases record.good.mode with running | ⟨js, cells', next', joining, info⟩
+      · change z.mode = .run at running
+        rw [mode] at running
+        cases running
+      · change z.mode = .joining js cells' next' at joining
+        rw [mode] at joining
+        cases joining
+        exact info
+    cases why with
+    | row ran _ | control ran _ _ =>
+      have runMode := ran.mode
+      rw [mode] at runMode
+      cases runMode
+    | late late =>
+      cases late with
+      | release owes | emptied owes _ | given owes => rw [empty] at owes; cases owes
+      | copied act idx path _ joining child source =>
+        rw [mode] at joining
+        cases joining
+        obtain ⟨_, _, _, cl, at_, eq, _⟩ := source.original reach look mode child
+        exact .inr ⟨own, ids, cs, pc, mode, act, idx, path, child, source, rfl, cl, at_, eq⟩
+      | reduced _ joining mem here _ =>
+        rw [mode] at joining
+        cases joining
+        obtain ⟨cl, at_, _, _, part⟩ := joinedParts_in mem
+        exact .inl (named ⟨_, part.outside.trans (plain cl (List.mem_of_getElem? at_)), here⟩)
+      | joined _ joining mem found to _ =>
+        rw [mode] at joining
+        cases joining
+        have none := (kept.records _ _ found (below _ mem)).good.result
+        cases to.symm.trans none
+      | word _ h _ | test _ h _ _ _ | resumed _ h _ | produced h _ _ =>
+        rw [mode] at h
+        cases h
+  · exact never.elim
+
+omit [TypeSys T] [ContractReads K] in
+/-- An external machine copy must have been reached through a named
+place and the first matching cell of this strand. This also applies
+to a pending consumption, which has no current source operand. -/
+theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
+    (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
+    (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
+    (outside : ¬ OwnRoot y a.place.root) (copy : CopyRoot a.place.root) :
+    ∃ (z : Strand SourcePt) (q : Place) (cl : CellPlaces) (dest : Place), (ms t).strand? s = some z ∧ q.outsideCopies = true ∧
+      a.place = q.redirectBy z.reach.redirect ∧
+      z.reach.redirect.find? (fun entry => entry.1.covers q) = some (cl, dest) ∧
+      cl.covers q = true ∧ a.place.root = dest.root ∧ (cl, dest) ∈ st.redirect ∧
+      (ms t).standsFor a.place = q ∧ a.place = q.redirectBy st.redirect ∧
+      ∀ cell ∈ cells, cell.places.covers q ≠ true := by
+  obtain ⟨z, look, source⟩ := end_.copy_origin run L jt lt ys made copy
+  obtain ⟨q, cl, dest, plain, redirected, hit, destRoot, stands⟩ :=
+    source.resolve_right (fun h => outside h.1)
+  have covered := List.find?_some hit
+  have sid := Lineage.foundId look
+  have mem := List.mem_of_find?_eq_some hit
+  have external : ¬ OwnRoot y dest.root := by rw [← destRoot]; exact outside
+  rcases L.inherits run jt (Nat.le_of_lt lt) z (by rw [sid]; exact look) (by rw [sid]; exact ys) with
+    own | inherited
+  · exact (external (own _ mem)).elim
+  obtain ⟨same, misses⟩ := inherited.external (p := q) (by rw [← redirected]; exact outside)
+  obtain ⟨front, shape, _, privateRoots⟩ := inherited
+  rw [shape] at mem
+  have tail := (List.mem_append.mp mem).resolve_left (fun h => external (privateRoots _ h))
+  exact ⟨z, q, cl, dest, look, plain, by rw [ReplayPlaces.redirectOf]; exact redirected,
+    by rw [ReplayPlaces.redirectOf]; exact hit, covered, destRoot, tail, stands,
+    redirected.trans same, misses⟩
 
 /-- #2185 supplies call statements and #2144 the non-call layer.
 Both see only previous writes and the strict outer records at this access. -/
@@ -141,7 +187,8 @@ theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
     cases flag with
     | false => exact others t n s x a lt made named history copy reading _ _ _ _ _ _ _ _ L early free under form outer
     | true => exact calls t n s x a lt made named history copy reading _ _ _ _ _ _ _ _ L early free under form outer
-  refine ⟨?_, fun plain => (plain copy).elim, fun _ => source⟩
+  refine ⟨?_, fun plain => (plain copy).elim,
+    fun h => end_.copy_origin R.run L early lt under made h, fun _ => source⟩
   by_cases own : OwnRoot y a.place.root
   · exact .inl own
   obtain ⟨z, q, cl, dest, _, plain, _, _, hit, root, inherited, stands, redirected, misses⟩ :=

@@ -48,8 +48,19 @@ def Released [Code C P] (c : C) (env : Env) (b : MemberSite P) (p : Place) : Pro
 
 /-- What a strand below child `z`, reaching `r`, may access, where it ends the
 lives of objects whose roots `R` admits. -/
-def Fits (R : Place → Prop) (z : StrandId) (r : StrandReach) (p : Place) : Prop :=
-  Named r p ∨ OwnRoot z p.root ∨ R p
+def FitsWith (direct : Prop) (R : Place → Prop) (z : StrandId) (r : StrandReach) (p : Place) : Prop :=
+  Named r p ∨ (OwnRoot z p.root ∧ (p.outsideCopies = true ∨ direct)) ∨ R p
+
+abbrev Fits := FitsWith False
+
+/-- Only a join can read a child copy directly. A pending release,
+even on a joining strand, still needs the original name. -/
+abbrev StepFits (R : Place → Prop) (z : StrandId) (t : Strand P) :=
+  FitsWith (t.pending = [] ∧ ∃ ids cells next, t.mode = .joining ids cells next) R z t.reach
+
+theorem Fits.step {R : Place → Prop} {z : StrandId} {t : Strand P} {p : Place}
+    (h : Fits R z t.reach p) : StepFits R z t p :=
+  h.imp_right fun rest => rest.imp_left fun own => ⟨own.1, .inl (own.2.resolve_right id)⟩
 
 theorem Fits.move {R : Place → Prop} {z : StrandId} {r r' : StrandReach} {p : Place}
     (h : Fits R z r p) (e : r.redirect = r'.redirect) : Fits R z r' p :=
@@ -73,6 +84,11 @@ namespace Log
 variable {W : Place → Prop} {l r t : Array Event} {v : Machine P}
 
 theorem refl : Log W l l := ⟨[], (List.append_nil _).symm, by simp⟩
+
+theorem step {R : Place → Prop} {z : StrandId} {x : Strand P}
+    (h : Log (Fits R z x.reach) l r) : Log (StepFits R z x) l r := by
+  obtain ⟨es, eq, ok⟩ := h
+  exact ⟨es, eq, fun e he => Checks.mono (fun _ a => Fits.step a) (ok e he)⟩
 
 theorem trans (h : Log W l r) (g : Log W r t) : Log W l t := by
   obtain ⟨a, ha, ea⟩ := h
@@ -724,13 +740,13 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
              fun x hx => Or.inl (by rw [Machine.emit_strands] at hx; exact hx)⟩)
         | (rename_i hw
            cases step
-           obtain ⟨l, same⟩ := writeLog (W := Fits R z st.reach) hw (Or.inr (Or.inl ownAct))
+           obtain ⟨l, same⟩ := writeLog (W := Fits R z st.reach) hw (Or.inr (Or.inl ⟨ownAct, .inl rfl⟩))
            refine ⟨l.setStrand _, finish same ⟨by simp, h.good.mode, ?_, h.good.result,
              h.good.member, h.good.holding⟩⟩
            intro q hq
            simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
            rcases hq with rfl | rfl
-           · exact Or.inr (Or.inl ownAct)
+           · exact Or.inr (Or.inl ⟨ownAct, .inl rfl⟩)
            · trivial)
         | (cases step
            exact ⟨Log.refl, finish rfl ⟨by simp, h.good.mode,
@@ -839,7 +855,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
       cases step
       have own : OwnRoot z (kind.root (f.origin, (m1.counts f.origin).creations)) := by
         cases kind <;> exact List.isPrefixOf_iff_prefix.mpr h.origin
-      obtain ⟨l, same⟩ := createLog (W := Fits R z st.reach) e (Or.inr (Or.inl own))
+      obtain ⟨l, same⟩ := createLog (W := Fits R z st.reach) e (Or.inr (Or.inl ⟨own, .inl (by cases kind <;> rfl)⟩))
         (named dest List.mem_cons_self)
       exact cont next _ (l.setCounts _ _) ((Strands.setCounts_strands _ _ _).trans same)
     · cases step
@@ -985,13 +1001,13 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
     (get : u.strand? s = some t) (hend : u.ended = none) (hc : t.completed = false)
     (hx : u.exhausted env = false) (facts : Stepping c R z u t)
     (step : stepBy c env u s = some v) :
-    Log (Fits R z t.reach) u.trace v.trace ∧ ∀ x ∈ v.strands, x ∈ u.strands ∨ Good R z x := by
+    Log (StepFits R z t) u.trace v.trace ∧ ∀ x ∈ v.strands, x ∈ u.strands ∨ Good R z x := by
   unfold stepBy at step
   split at step
   · next w e raw =>
     split at step
     · cases step
-      show Log (Fits R z t.reach) u.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ u.strands ∨ Good R z x
+      show Log (StepFits R z t) u.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ u.strands ∨ Good R z x
       cases hp : t.pending with
       | cons p rest =>
         -- Simplifying the goal rewrites both records alike, so neither
@@ -1000,8 +1016,9 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
             pendingStep u { t with steps := t.steps + 1, pending := rest } p := by
           simp only [stepStrand, hend, get, hc, hx, hp, Bool.false_eq_true, ↓reduceIte]
         rw [eqs] at raw
-        exact pendingMoves facts.good hp
+        obtain ⟨log, good⟩ := pendingMoves facts.good hp
           (fun o to ob eq look => facts.zero o to rest ob (by rw [hp, eq]) look) raw
+        exact ⟨Log.step log, good⟩
       | nil =>
         cases hm : t.mode with
         | run =>
@@ -1028,7 +1045,7 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
               obtain ⟨l, rest⟩ := controlMoves (st := { t with steps := t.steps + 1 })
                 ⟨facts.good.steps _, stack', hp, top.1, top.2,
                   own_execRow_finishes _ (checkedControl _) checked, now⟩ raw
-              refine ⟨log.trans l, fun x hx => ?_⟩
+              refine ⟨Log.step (log.trans l), fun x hx => ?_⟩
               rcases rest x hx with old | g
               · left
                 rw [Machine.noteClaims_strands, Machine.emit_strands] at old
@@ -1051,12 +1068,12 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
               split at raw
               · next m₄ joined =>
                 cases raw
-                obtain ⟨l, same⟩ := reducesLog (W := Fits R z t.reach) reduced
+                obtain ⟨l, same⟩ := reducesLog (W := StepFits R z t) reduced
                   (fun _ c x at_ of_ _ => Or.inl ⟨x.cell,
                     (of_.2.2.outside).trans (cellsNamed c (List.mem_of_getElem? at_)), rfl⟩) (by
                     intro a ha i path
                     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
-                    refine Or.inr (Or.inl ?_)
+                    refine Or.inr (Or.inl ⟨?_, .inr ⟨hp, js, cells, next, hm⟩⟩)
                     show z.isPrefixOf j = true
                     exact List.isPrefixOf_iff_prefix.mpr (below j hj))
                 have eq := resultsNone (fun i hi x hx => by
