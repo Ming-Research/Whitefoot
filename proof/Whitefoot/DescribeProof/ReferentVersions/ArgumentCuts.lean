@@ -1,0 +1,124 @@
+import Whitefoot.DescribeProof.MeasureReturns
+import Whitefoot.TableOperands
+import Whitefoot.ViewsProof.Written
+
+/-! # Matching a table operand with a caller's write (#2263) -/
+
+namespace Kernel.ReferentVersions
+
+open StateProof StateProof.CallWrites StateProof.Extend StateProof.Growing
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+  {a : ArrivalAt σ} {row : List RowEntry} {d : FormalReads} {h : Held}
+  {p z : Place} {q : Path} {e : RowEntry}
+
+/-- Locate the cut at the original element ordinal of a projected root. -/
+theorem CutPath.of_member (mem : z ∈ heldRowPlaces e.path (some h)) :
+    ∃ cut, CutPath e h cut z := by
+  cases h with
+  | owned => simp at mem
+  | ref base keys =>
+    rw [heldRowPlaces_ref, List.mem_singleton] at mem
+    exact ⟨e.path.below, rfl, mem⟩
+  | range base es keys =>
+    rw [heldRowPlaces_range] at mem
+    split at mem
+    · rename_i empty
+      obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp mem
+      exact ⟨[i], List.isEmpty_iff.mp empty, i, rfl, atIndex⟩
+    · cases mem
+
+/-- Use the very same row entry for the symbolic and physical prefix. -/
+theorem CutPath.common (mem : z ∈ heldRowPlaces e.path (some h))
+    (covers : z.covers p = true) (apart : CallWrites.Apart h) (path : placeOf h q = some p) :
+    ∃ cut tail, CutPath e h cut z ∧ q = cut ++ tail ∧ p = z.below tail := by
+  obtain ⟨cut, atCut⟩ := CutPath.of_member mem
+  obtain ⟨tail, eq⟩ := placeOf_order apart atCut.place path covers
+  rw [eq] at path
+  exact ⟨cut, tail, atCut, eq, Option.some.inj (path.symm.trans (placeOf_append atCut.place tail))⟩
+
+/-- Invert the operand list before losing the parameter position and lookup. -/
+theorem table_operand {op : String} {t : TableTarget} (mem : t ∈ (tableCall st info op).targets) :
+    ∃ i x ref, info.tableOperand st i x ref t.target ∧ st.rootVer t.target.root = some t.before ∧
+      t.src = st.writeSource (st.locationsOf t.target) t.target.root (st.canon ref) := by
+  obtain ⟨o, ho, ht⟩ := List.mem_flatMap.mp mem
+  obtain ⟨x, hx, choice⟩ := List.mem_filterMap.mp ho
+  obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp hx
+  cases lookup : info.refs.lookup x with
+  | none =>
+    simp only [lookup] at choice
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp choice
+    cases ht
+  | some ref =>
+    simp only [lookup, Option.some.injEq] at choice
+    subst o
+    obtain ⟨target, member, selected⟩ := List.mem_filterMap.mp ht
+    obtain ⟨_, root, rfl⟩ := Option.map_eq_some_iff.mp selected
+    exact ⟨i, x, ref, ⟨atIndex, lookup, member⟩, root, rfl⟩
+
+/-- A successful lookup fixes the path in the original capture even when
+the target was reached by slicing a previously selected range. -/
+theorem table_capture {op : String} {t : TableTarget}
+    (laws : StateLaws σ) (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
+    (mem : t ∈ (tableCall st info op).targets) (formal : st.formal? t.src.root = some d)
+    (held : a.capture d = some h) (hit : t.place v (evalAll σ v st) = some (p, q)) :
+    CallWrites.Apart h ∧ placeOf h q = some p := by
+  obtain ⟨_, _, ref, _, root, src⟩ := table_operand mem
+  have same : a.sameBut a := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
+  obtain ⟨c, cap, saved⟩ := root_capture laws cover rooted same (mem_of_lookup _ root)
+  rw [src] at formal
+  have eq := Option.some.inj (held.symm.trans (saved d formal))
+  subst c
+  refine ⟨cap.apart, ?_⟩
+  unfold TableTarget.place at hit
+  rw [src] at hit
+  split at hit
+  · split at hit
+    · obtain ⟨_, path, pair⟩ := Option.map_eq_some_iff.mp hit
+      cases pair
+      exact cap.path (st.canon ref) _ _ path
+    · cases hit
+  · cases hit
+
+variable {T K : Type}
+
+/-- EFF-2 projects the write of this operand even if no slot is selected.
+A whole or part entry adds no field to the static steps of the argument. -/
+theorem argument_entry {prog : Prog T K} {self callee : Boundary T K} {b : BodyView T}
+    {n dests i : Nat} {site : CallSite} {paths : List CodePath} {path : CodePath}
+    {e : Entry} {d : FormalReads} {t : RefTarget}
+    (eff : eff2Check prog self b = none) (bound : n < b.nodes.length)
+    (node : b.node n = .call site dests) (decl : boundaryOf prog site.callee = some callee)
+    (arg : site.args[i]? = some (.ref paths)) (member : path ∈ paths) (aligned : path.tablePrefix d t)
+    (entry : e ∈ callee.row) (write : e.cat = .writes)
+    (pos : callee.params.findIdx? (·.name == e.root) = some i) (shape : staticSteps e.steps = []) :
+    ∃ w ∈ self.row, w.cat = .writes ∧ w.root = d.parameter ∧ staticSteps w.steps <+: t.path.map SStep.code := by
+  let substituted := { path with steps := path.steps ++ e.steps.map (substStep callee site.args) }
+  have contributed : (⟨true, substituted⟩ : PathAccess) ∈ nodeContributes prog b n := by
+    unfold nodeContributes
+    rw [node]
+    simp only [decl]
+    apply List.mem_append_right
+    refine List.mem_map.mpr ⟨⟨i, ⟨true, substituted⟩, some e.steps⟩, ?_, rfl⟩
+    apply List.mem_append_left
+    refine List.mem_flatMap.mpr ⟨e, entry, ?_⟩
+    simp only [pos, arg, write, beq_self_eq_true]
+    exact List.mem_map.mpr ⟨path, member, rfl⟩
+  obtain ⟨y, hy, same, cuts⟩ := ViewsProof.exhibited_cut (self := self) bound contributed aligned.1
+  obtain ⟨w, hw, cat, len, place⟩ := ViewsProof.entry_states eff hy
+  obtain ⟨_, cut⟩ := cuts w.steps.length len
+  have eq : (⟨.refParam w.root, w.steps⟩ : CodePath) =
+      ⟨path.root, substituted.steps.take w.steps.length⟩ := place.symm.trans cut
+  have root := congrArg CodePath.root eq
+  have steps : w.steps = substituted.steps.take w.steps.length := congrArg CodePath.steps eq
+  have pre : w.steps <+: substituted.steps := by
+    rw [List.prefix_iff_eq_take]
+    exact steps
+  have kept := ViewsProof.takeWhile_prefix RStep.isStatic pre
+  change staticSteps w.steps <+: staticSteps (path.steps ++ e.steps.map (substStep callee site.args)) at kept
+  rw [ViewsProof.static_append, shape, List.append_nil] at kept
+  refine ⟨w, hw, cat same, ?_, kept.trans aligned.2⟩
+  have r : SRoot.refParam w.root = SRoot.refParam d.parameter := root.trans aligned.1
+  exact SRoot.refParam.inj r
+
+end Kernel.ReferentVersions

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
 import Whitefoot.DescribeProof.ReferentVersions.RunCases
 import Whitefoot.EntryReturnStatements
 import Whitefoot.WindowRecords
@@ -17,6 +18,19 @@ example (op : WinOp) (x : String) (i : Nat) (mem : (x, i) ∈ windowRefs op) :
 
 example : (windowRefs .splitOff)[1]? = some ("destination", 2) := by decide
 
+-- A measure-only declaration and an additional field beyond a saved
+-- prefix both lose the justification for reading the complete window.
+example : ¬ RowRegion.atWindow { path := [], selection := .measure "len" } := by
+  simp [RowRegion.atWindow]
+
+example (d : FormalReads) (t : RefTarget) (empty : t.path = []) :
+    ¬ CodePath.tablePrefix ⟨.refParam d.parameter, [.field "other"]⟩ d t := by
+  simp [CodePath.tablePrefix, empty, staticSteps, RStep.isStatic]
+
+example (d : FormalReads) (t : RefTarget) :
+    CodePath.tablePrefix ⟨.refParam d.parameter, []⟩ d t :=
+  ⟨rfl, List.nil_prefix⟩
+
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
   {env : Env} {start : EntryStart} {received : start.Formed} {s : StrandId}
   {g : SourceFn} {body : Body R.BodyTy} {q : SPt} {before after : List (Act (R.setting src))}
@@ -31,13 +45,13 @@ example {ms : List (Machine SourcePt)} {id : ActId} {p : SPt} {a : ArrivalAt (R.
     (trace : R.Traced src s id ms p a inputs) (name : p.fn = g.name)
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
     (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
-    (v : SValuation) (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
+    (v : SValuation) (admitted : args v) (cover : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
     ∀ op, (R.setting src).rowOp info.callee = some op →
       ∀ t ∈ (tableCall (st.applyAll before) info op).targets, ∀ d held,
       (st.applyAll before).formal? t.src.root = some d → a1.capture d = some held →
       ∀ z path, t.place v (evalAll (R.setting src) v (st.applyAll before)) = some (z, path) →
         BelowCut body.row d held z path :=
-  row.windowCuts h.static hg trace name into state taken v given cover
+  row.windowCuts h.static hg trace name into state taken v admitted cover
 
 -- #2249 has only the landed prefix and the evaluated arguments.
 example {m : Machine SourcePt} {xs : List (Machine SourcePt)} {f : Frame SourcePt}

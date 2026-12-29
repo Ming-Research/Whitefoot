@@ -1573,6 +1573,7 @@ import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.WriteActs
+import Whitefoot.TableOperands
 import Whitefoot.PartReadsListed
 import Whitefoot.RegionReads
 import Whitefoot.EntryRegions
@@ -2114,6 +2115,7 @@ import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
 import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
 import Whitefoot.DescribeProof.ReferentVersions.RunSupport
+import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
 import Whitefoot.DescribeProof.ReferentVersions.RunCases
 import Whitefoot.DescribeProof.ReferentVersions.Validity
 import Whitefoot.DescribeProof.ReferentVersions.Uses

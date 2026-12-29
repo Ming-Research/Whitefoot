@@ -11,6 +11,14 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b : Arrival
   {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {row : List RowEntry} {alive : String → Prop} {v u : SValuation}
 
+/-- Window operands under a formal have a common cut in the caller's row
+at argument evaluation, independently of whether the call returns. -/
+def WindowCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (a : ArrivalAt σ) : Prop :=
+  ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
+    ∀ d h, st.formal? t.src.root = some d → a.capture d = some h →
+      ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
+
 /-- Only physical places under a parameter's row are compared. A parameter that is
 not followed needs nothing, nor one whose version the call did not change. -/
 structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State σ) (info : CallInfo σ)
@@ -24,9 +32,7 @@ structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
     ∀ w, contentValue (evalAll σ v st) old = some w → ∀ p, PathAt st info v a.store r p →
       ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
-  window : ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
-    ∀ d h, st.formal? t.src.root = some d → a.capture d = some h →
-      ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
+  window : WindowCuts row st info v a
 
 theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
