@@ -70,3 +70,78 @@ def SiteCode.separateOutputs (c : SiteCode) : Bool :=
 #print axioms FnReads.agreesOnOutputs.run
 
 end Kernel
+
+namespace Kernel
+namespace RefFlow
+
+/-- The successor before an enclosing member's `next` hides an exit. -/
+def resume (w : RefFlow) (s : SourceSite) : Option FlowNode := do
+  if s.form != .run then return w.reads.node s.first loopLaunchPhase
+  let last ← s.positions.getLast?
+  let target ← followingWith w.reads.f.body last
+  let next := stmtContinuation posInfo w.reads.f last target
+  let called := (posInfo w.reads.f last).any fun pi => callStatement w.reads.prm w.reads.src pi.stmt
+  let phase := if next.1 == (last, 1) && !called then runLeavePhase else next.1.2
+  return w.reads.node next.1.1 phase
+
+def memberEntry (w : RefFlow) : SoloMember → Option FlowNode
+  | .statement _ p => some (w.reads.node p 0)
+  | .iteration p => (enterWith w.reads.f.body p 0).map fun a => w.reads.node a.1.1 a.1.2
+
+/-- Check the image of the launching header, not the output of the
+first assignment. This check is used both for the actual entry and for
+names that must survive a group without a writer. -/
+def passesTo (w : RefFlow) (n q : FlowNode) (r : String) : Bool :=
+  (w.at_ n r).all fun x =>
+    decide ((w.reads.stepAt w.names n).passed r (w.at_ n r) x ∈ w.at_ q r)
+
+theorem passesTo.leaves {w : RefFlow} {n q : FlowNode} {r : String} {now : String → LastBound}
+    (pass : w.passesTo n q r = true) (here : (now r).target ∈ w.at_ n r) :
+    (w.leaves n now r).target ∈ w.at_ q r :=
+  of_decide_eq_true (List.all_eq_true.mp pass _ here)
+
+/-- All possible bindings at a normal exit must be usable at resumption.
+A path without an assignment contributes its entering target via allAfter. -/
+def exitsTo (w : RefFlow) (m : SoloMember) (q : FlowNode) (r : String) : Bool :=
+  w.table.all fun (n, _) =>
+    if m.region.isPrefixOf n.1 && (w.reads.flowEdges n).any (fun e => !m.region.isPrefixOf e.1) then
+      (w.reads.allAfter n.1 (w.reads.stepAt w.names n) (w.at_ n) (w.at_ n) r).all fun x =>
+        decide (x ∈ w.at_ q r)
+    else true
+
+theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : String}
+    {now : String → LastBound} (ok : w.exitsTo m q r = true)
+    (listed : ∃ row, (n, row) ∈ w.table) (inside : m.region.isPrefixOf n.1 = true)
+    (edge : e ∈ w.reads.flowEdges n) (outside : m.region.isPrefixOf e.1 = false)
+    (input : (w.reads.stepAt w.names n).Inputs (w.at_ n) (fun x => (now x).target) r)
+    (st : Store) (f : Frame SourcePt) : (w.binds n st f now r).target ∈ w.at_ q r := by
+  obtain ⟨row, mem⟩ := listed
+  have check := List.all_eq_true.mp ok (n, row) mem
+  have leave : (w.reads.flowEdges n).any (fun e => !m.region.isPrefixOf e.1) = true :=
+    List.any_eq_true.mpr ⟨e, edge, by rw [outside]; rfl⟩
+  simp only [inside, leave, Bool.and_self, ↓reduceIte] at check
+  rw [binds_target]
+  exact of_decide_eq_true (List.all_eq_true.mp check _ (w.reads.after_mem_of_inputs n.1 _ input))
+
+/-- A copied name with no use in a member need not satisfy the input
+check there. A name with no writer still has to pass to the continuation. -/
+def transfers (w : RefFlow) (s : SourceSite) : Bool :=
+  (w.resume s).any fun q =>
+    (s.solo.all fun m =>
+      (w.memberEntry m).any fun entry =>
+        ((w.reads.memberUses m ++ w.reads.outputs m).all (w.passesTo s.launchNode entry)) &&
+          (w.reads.outputs m).all (w.exitsTo m q)) &&
+    w.names.all fun r =>
+      (s.solo.any fun m => (w.reads.outputs m).contains r) || w.passesTo s.launchNode q r
+
+end RefFlow
+
+def SiteCode.transfers (c : SiteCode) : Bool :=
+  c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
+    let w := RefFlow.of (.of c.base.params c.base.source f)
+    w.closed && w.transfers s
+
+#print axioms RefFlow.passesTo.leaves
+#print axioms RefFlow.exitsTo.binds
+
+end Kernel

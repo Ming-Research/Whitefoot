@@ -215,6 +215,19 @@ theorem indexedOutputs : indexed.code.separateOutputs = true := by decide +kerne
 #print axioms reboundFiveOutputs
 #print axioms indexedOutputs
 
+set_option maxRecDepth 16384 in
+theorem reboundFourTransfers : (rebound 4).code.transfers = true := by decide +kernel
+
+set_option maxRecDepth 16384 in
+theorem reboundFiveTransfers : (rebound 5).code.transfers = true := by decide +kernel
+
+set_option maxRecDepth 16384 in
+theorem indexedTransfers : indexed.code.transfers = true := by decide +kernel
+
+#print axioms reboundFourTransfers
+#print axioms reboundFiveTransfers
+#print axioms indexedTransfers
+
 /-- Check both deliveries before looking at the site that reads the result.
 At the inner return the original activation must still have slot zero. -/
 def nestedTransfers (c : SiteCode) (env : Env) (w : RefFlow) (taken : Bool) :
