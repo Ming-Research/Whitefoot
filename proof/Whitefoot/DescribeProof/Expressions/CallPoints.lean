@@ -247,8 +247,10 @@ theorem row_after_join {pi : PosInfo} {names : List (String × String)} {fuel : 
     have nz : p.phase ≠ 0 := by rw [phase]; decide
     have moved : p.phase ≠ afterPartMove := by rw [phase]; decide
     unfold sourceRowOf sourceRowWith
-    simp only [caller, found, info, stage, move, if_neg nz, if_neg moved]
-    <;> rfl
+    simp only [caller, found, info, stage, move, ite_eq_right nz, ite_eq_right moved]
+    obtain ⟨n, pos, ph, c⟩ := p
+    cases (show c = none from caller)
+    rfl
 
 end Row
 

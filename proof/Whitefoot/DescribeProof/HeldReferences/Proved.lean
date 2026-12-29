@@ -68,7 +68,7 @@ theorem selectsSources_of (covered : StepStaysCovered) (formed : AcceptedCodeFor
     (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
-  have points := standing_points h covered free so know keeps plain none_ returns stands
+  have points := standing_points h free so know keeps plain none_ returns stands
   have wf := know.states p st state
   obtain ⟨made, kept, init, here⟩ := prefix_points know h.accepts plain none_ transfer wf taken (points st state)
   obtain ⟨⟨A, al⟩, _⟩ := here v hv cover
@@ -110,7 +110,7 @@ theorem typesReferents_of (covered : StepStaysCovered) (formed : AcceptedCodeFor
     (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
-  have points := standing_points h covered free so know keeps plain types returns stands
+  have points := standing_points h free so know keeps plain types returns stands
   obtain ⟨_, _, _, here⟩ := prefix_points know h.accepts plain types transfer (know.states p st state) taken (points st state)
   exact (here v hv cover).2 trivial
 

@@ -262,6 +262,20 @@ theorem stmtRow_calls (one : pi.stmt.prod = "let_stmt" → (RootTypes.among letP
       simp only [stmtRow, Formed.early0, other, exprs, tail, call, BEq.rfl, Bool.true_or, ↓reduceIte]
       exact .inl ⟨_, _, rfl⟩
 
+/-- A sole marked self call joins before evaluating its arguments
+when there are whole-statement starts. The joined row goes directly
+to argument evaluation with the same scope and the actual phase. -/
+theorem stmtRow_tail {args : List Tree}
+    (kind : pi.stmt.prod = "return_stmt") (sole : pi.stmt.kids.filter (·.prod == "expr") = [e])
+    (resolved : tailArgs prm src f e = some args) (outside : (atomicAround f.body pos).isSome = false) :
+    stmtRow mk prm src info ⟨name, pos, 0, caller⟩ act f pi =
+      (if startsWhole f.body then .finish (.join (mk ⟨name, pos, 16, caller⟩ []))
+       else tailRow mk prm src info ⟨name, pos, 0, caller⟩ act pi.scope pi.fuel f args) ∧
+    stmtRow mk prm src info ⟨name, pos, 16, caller⟩ act f pi =
+      tailRow mk prm src info ⟨name, pos, 16, caller⟩ act pi.scope pi.fuel f args := by
+  have early : (leavePhase 0 ≤ 16) = False := eq_false (by decide)
+  simp [stmtRow, Formed.early0, early, kind, sole, resolved, outside]
+
 /-- The first row of an update in place takes the value of its target, evaluates
 the other arguments and enters the function. -/
 theorem stmtRow_updates {u : UpdateCall} (kind : pi.stmt.prod = "set_stmt") (update : updateOf prm src pi.stmt = some u) :
