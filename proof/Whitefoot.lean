@@ -922,6 +922,7 @@ import Whitefoot.OwnProofs.WriteSource
 import Whitefoot.OwnProofs.WrittenFits
 import Whitefoot.OwnProofs.WrittenRoots
 import Whitefoot.OwnProofs.WrittenUnfrozen
+import Whitefoot.OwnProofs.EntryAnchors
 import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.StoreEdits
 import Whitefoot.OwnProofs.RowEdits

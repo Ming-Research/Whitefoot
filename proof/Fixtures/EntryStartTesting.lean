@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.EntryAnchors
 import Fixtures.EntryArguments
 import Whitefoot.Equality
 import Whitefoot.TypeProof.Segments
@@ -473,6 +474,8 @@ private def frozenSelection (t : T) (h : Held) : Bool :=
     (bodyOf readsAfterRelease) "r" t h
 
 #guard frozenSelection "u64" (.ref frozenValue)
+#guard !frozenSelection "u64" (.ref frozenValue [lent "k"])
+#guard !(Held.ref frozenValue).anchored { roots := keepsFrozen.roots }
 #guard !frozenSelection "Shared" (.ref frozenValue)
 #guard !frozenSelection "u64" (.ref (frozenValue.below [0]))
 #guard !frozenSelection "u64" (.ref frozenValue [lent "k"])
@@ -602,6 +605,17 @@ theorem outer_startFormed : StartFormed cells (some (bodyOf readsLentState)) out
 
 theorem keepsFrozen_startFormed : StartFormed frozenCells (some (bodyOf readsAfterRelease)) keepsFrozen :=
   startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
+
+/-- The caller's handle protects the used argument even though the entry
+argument lists no selector. No translation premise is needed. -/
+theorem keepsFrozen_external :
+    ∃ q k, EntryAnchors.Source keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFrozen) q k ∧
+      EntryAnchors.Live { roots := keepsFrozen.roots } q k frozenValue := by
+  have formed := keepsFrozen_startFormed
+  exact EntryAnchors.used (x := "r") (ty := "u64") (h := .ref frozenValue) (o := ([], 0))
+    (formed.kept _ rfl)
+    (fun _ _ held => EntryStart.lookup_of_mem formed.formed.nodup_roots (EntryStart.mem_of_holds held))
+    List.mem_cons_self List.mem_cons_self rfl List.mem_cons_self rfl
 
 #guard accepted cells (fun _ _ _ => true) readsLentState.prog
 #guard accepted frozenCells (fun _ _ _ => true) readsAfterRelease.prog
