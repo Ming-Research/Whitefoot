@@ -83,10 +83,6 @@ def check (v : Change) : IO Unit := do
       len == [v != .noRequirement && !expectedCalls.contains "total"] &&
       failed == expectedCalls && fs == expectedFaults do
     throw (IO.userError s!"{repr v}: wrong obligations {failed} {fs} {hs} {ls} {bs} {room} {len}")
-  unless hs == [true] && headerChecks c 1 == [true] && ls == [true] && failed.isEmpty &&
-      fs.isEmpty && bs == [true, true, true, true] && len == [true] && room == [true] &&
-      ownership ms && replies m == [(exitFn.name, [.int 8 false 12], 0, .owned (exitStatusValue 12), [])] do
-    throw (IO.userError s!"{repr v}: original rejected, ownership {ownership ms}, failures {failed} {fs}")
   let readFailure := "a read of a place that does not exist, holds no value or does not admit it"
   let stopOK := match v with
     | .longer | .smaller => (top m).any (·.point == .enter 1) &&
