@@ -343,6 +343,11 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
   have onward : ∀ {callers : List (Frame SourcePt)} {g : Frame SourcePt} {q : SourcePt}, Tracked c f callers →
       g.act = f.act → g.point = backTo f.point.inside q → q.caller = none → Tracked c g callers :=
     fun {callers g q} linked act point plain => tracked_on linked (back q plain) (back_inside _ plain).1 f callers rfl g act point
+  have resumes : ∀ {g : Frame SourcePt} {q : SourcePt}, g.point = backTo f.point.inside q →
+      q.caller = none → g.point.inside = f.point.inside ∧ g.point.callAct? = none := by
+    intro g q point plain
+    rw [point]
+    exact back_inside _ plain
   have reads : ∀ {g : Frame SourcePt} {q : SourcePt}, g.act = f.act → g.point = backTo f.point.inside q →
       q.caller = none → g.readAct = reaching f.point.inside f.act ∧ g.point = backTo g.point.inside q := by
     intro g q act point plain
@@ -380,8 +385,8 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
       s.positions [] ms d rfl ok
     case parent =>
       intro pos e ok w hw
-      have back := back_inside f.point.inside (q := { fn := s.fn, pos := (stmtContinuation posInfo body last a).1.1, phase := if (stmtContinuation posInfo body last a).1 == (last, 1) && !(posInfo body last).any fun pi => callStatement c.base.params c.base.source pi.stmt then runLeavePhase else (stmtContinuation posInfo body last a).1.2 }) rfl
-      rw [point, act, back.1, back.2]
+      have back := resumes point rfl
+      rw [act, back.1, back.2]
       refine ⟨rfl, ?_⟩
       unfold siteMember at ok
       split at ok
@@ -413,8 +418,8 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
         (fun w hw => ?_) (fun h at_ => ?_) f.origin _ d fun e he => ?_
       · rw [next_inside] at hw
         cases hw
-        have back := back_inside f.point.inside (q := { fn := s.fn, pos := s.first, phase := loopLaunchPhase }) rfl
-        rw [point, act, back.1, back.2]
+        have back := resumes point rfl
+        rw [act, back.1, back.2]
         exact ⟨rfl, rfl, ⟨_, rfl⟩, ⟨_, rfl⟩⟩
       · refine .iterate s body _ hs form rfl rfl fn entered ?_ ?_
         · rw [at_]
