@@ -108,6 +108,17 @@ def atomicInput (rhs : String) : SourceProgram :=
 #guard (rejectedProgram (atomicInput "entry(p)^")) ==
   [("REL-5", ⟨mainFile, atomicPrefix.utf8ByteSize, (atomicPrefix ++ "entry(p)").utf8ByteSize⟩)]
 
+private def apartPrefix : String :=
+  "fn f(p: &u64) -> result: unit writes(p) {\n  for (\n    i in 0_u64..2_u64,\n    apart(a, b) {\n      use ("
+
+private def apartInput (lhs : String) : SourceProgram :=
+  inputOf (.bundle [mainFile]) libraryDirs
+    ((mainFile, apartPrefix ++ lhs ++ " <= 0_u64);\n    }\n  ) {\n    set p^ = 1_u64;\n  }\n  return unit;\n}\nfn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
+
+#guard (rejectedProgram (apartInput "p^")).isEmpty
+#guard rejectedProgram (apartInput "entry(p)^") ==
+  [("REL-5", ⟨mainFile, apartPrefix.utf8ByteSize, (apartPrefix ++ "entry(p)").utf8ByteSize⟩)]
+
 /-- A file at the place of the bundle's interface is no record of it
 [MOD-2]. -/
 def besideInterface : Program :=

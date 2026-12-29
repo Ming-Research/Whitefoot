@@ -287,6 +287,17 @@ private def twoCellReads (before : Bool) : Option (Bool × Bool) := do
 #guard (siteAt (twoCellCopies false) "main" [2] false).isNone
 #guard (siteAt (twoCellCopies true) "main" [2] false).isSome
 
+private def nestedCopy (before : Bool) (after : List String := []) : Source :=
+  let copy := ["    let t = s;"]
+  mainOf ("  let s = 0_u64;" :: times 2 (
+    (if before then copy else []) ++
+    ["    for (j in 0_u64..2_u64) {", "      set s = s +wrap 1_u64;", "    }"] ++
+    (if before then [] else copy) ++ after))
+
+#guard (siteAt (nestedCopy false) "main" [1] false).isNone
+#guard (siteAt (nestedCopy true) "main" [1] false).isSome
+#guard (siteAt (nestedCopy false ["    set s = s +wrap 1_u64;"]) "main" [1] false).isSome
+
 /-- What is wrong with the site of an accepted program. -/
 def Accepted.problem (a : Accepted) : Option String :=
   match siteAt a.source "main" a.first false with
