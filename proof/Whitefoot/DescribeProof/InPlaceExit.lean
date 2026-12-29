@@ -81,7 +81,7 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
     {q : SPt} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info []) :
-    ∃ (a1 : ArrivalAt (R.setting src)) args own r targs params result,
+    ∃ a1 : ArrivalAt (R.setting src), ∃ args own r targs params result,
       let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
       ArgumentsAt R src m prior s f q before info [] st inputs a1 args ∧
       CalledInPlace R src m s f info.callee targs a1.store own r ∧
@@ -114,7 +114,7 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
       (fun _ _ _ _ _ _ eq => nomatch eq) (fun _ _ _ _ eq => nomatch eq) given
   obtain ⟨listed, owed⟩ := continuation_given pr.accepts pr.reads into five
   obtain ⟨refs, params, result, kept, held, post⟩ :=
-    kept_with_refs pr covered ex ⟨[], rfl⟩ current (fun _ _ _ _ eq => nomatch eq) (fun _ _ eq => nomatch eq)
+    kept_with_refs (prior := m :: prior) pr covered ex ⟨[], rfl⟩ current (fun _ _ _ _ eq => nomatch eq) (fun _ _ eq => nomatch eq)
       at_ listed owed op ran each
   refine ⟨a1, args, own, r, targs, params, result, at_, op,
     .called q before [] info st inputs args a1 targs own r into h.state
