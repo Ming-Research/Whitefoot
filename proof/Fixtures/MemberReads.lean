@@ -1,4 +1,6 @@
 import Fixtures.ArgumentRuns
+import Fixtures.MemberProbe
+import Whitefoot.CalleeCover
 import Fixtures.ConcurrencyPremises
 import Whitefoot.PremiseFormsProof
 import Whitefoot.ConcurrencyProof.Separation
@@ -90,6 +92,27 @@ def listsRoot (r : Root) : Sites := { named with place := fun _ _ _ _ => some âŸ
 #guard [broad, listsRoot (.binding ([], 0) "h")].all fun s =>
   accessCoveredB s frozenMachine [0] (key 0) (part (.binding ([], 0) "h") .consume)
 #guard !accessCoveredB broad frozenMachine [0] (key 0) (part (.frozen ([1], 0)) .read)
+
+/-- Feed the reads recorded above to the three statement checks with no
+listed place. The rows have numbered points, so keep the membership and
+the empty redirection of these runs and use an empty source statement
+reading. This checks the judgments, not a source-to-row correspondence. -/
+def unlistedRead (runEnd : Machine Pt) (i : Nat) (r : Root) : List Bool := Id.run do
+  let some e := runEnd.trace.toList.find? (fun e =>
+    e.origin == [i] && e.kind == .access (readAt r)) | return []
+  let .access a := e.kind | return []
+  let c := siteCodeOf (MemberProbe.codeOf (DerivedSites.mainWith [] []))
+  let some x := c.calleeCtx? "main" | return []
+  let f : Frame SourcePt := { point := { fn := "main", pos := [] }, act := ([i], 1), origin := [i] }
+  let m : Machine SourcePt := { Machine.startAt f.point [] {} with members := runEnd.members }
+  let absent := fun _ : SitePlace => (none : Option Place)
+  return [accessCoveredTest c absent m [i] [i] (key i) none a,
+    calleeAccessCovered c m [i] f none a,
+    operandToldTest x absent m (ownRootB [i]) [] [a]]
+
+#guard unlistedRead frozenMachine 0 (.constant "k") == [true, true, true]
+#guard unlistedRead frozenMachine 1 (.frozen firstObject) == [true, true, true]
+#guard unlistedRead (machineOf wordRun) 1 (.word firstObject) == [false, false, false]
 
 #print axioms Root.immutableB_iff
 #print axioms AccessCovered.notImmutable
