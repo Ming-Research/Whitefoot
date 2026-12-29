@@ -104,15 +104,13 @@ def readSimple (w : Where) (n : Tree) : Got (Option StmtKind) :=
 
 /-! ## Proofs -/
 
-/-- Entry formers outside relations judged by the relation reader. The
-`pbase` spans the former, before any suffix of its place. -/
+/-- Entry formers in body subtrees whose expressions and relations are not
+checked by the record reader. The `pbase` ends before any suffix of its place. -/
 def entrySites (f : Modules.FileId) : Nat → Tree → List Modules.Site
   | 0, _ => []
   | fuel + 1, n =>
-    if ["invariant_stmt", "header_invariant"].contains n.prod then []
-    else
-      let here := if n.prod == "pbase" && writes n "entry" then [nodeSpan f n] else []
-      here ++ n.kids.flatMap (entrySites f fuel)
+    let here := if n.prod == "pbase" && writes n "entry" then [nodeSpan f n] else []
+    here ++ n.kids.flatMap (entrySites f fuel)
 
 def entryReports (w : Where) (n : Tree) : Met :=
   { unread := (entrySites w.file (steps n) n).map fun site => { site, form := .entryPlace } }
@@ -179,7 +177,7 @@ def blockAt : Nat → Where → List Nat → Nat → List Tree → Block
       { stmts := b.stmts ++ r.stmts, next := r.next, met := b.met ++ r.met }
 
 /-- A `stmt`. An `invariant` statement leaves none in the record. An `atomic`
-statement is reported whole, with any entry former outside a relation. -/
+statement is reported whole, with any entry former inside it. -/
 def stmtAt : Nat → Where → List Nat → Nat → Tree → Block
   | 0, w, _, k, n => .unread w n k
   | fuel + 1, w, scope, k, s =>
