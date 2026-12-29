@@ -388,7 +388,9 @@ theorem savedFailureAcrossJoin {f : Frame P} {fs : List (Frame P)} {name : Strin
   let inv := fun u => Reaches c env (Machine.start c) u ∧ u.strand? s = some x ∧ WholeChildren u ids
   have before : OnReturnPath c env m sources n (fun _ src _ => src ≠ .strand s) := by
     intro pre src post _ _ eq _ _ _
-    exact other src (eq ▸ List.mem_append_right pre List.mem_cons_self)
+    apply other src
+    rw [eq]
+    exact List.mem_append_right pre List.mem_cons_self
   have advance {u u' : Machine P} {src : StepSource} (h : inv u)
       (step : stepAt c env u src = some u') (other' : src ≠ .strand s) :=
     waitingStep root h.1 step other' h.2.1 frame mode h.2.2 values (rows u h.1) (rows u' (h.1.tail step))
