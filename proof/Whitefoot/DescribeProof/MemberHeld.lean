@@ -68,7 +68,8 @@ theorem homesFixed (accepts : sourceRejections b.code.base.params b.code.base.so
     subst z
     have given := supplied rows refs ra step rest
     have inv := struct_reaches ra
-    have before := numbered.before refs ra step given
+    have before : ∀ {r v}, t.store.root? r = some v → Numbered a v :=
+      fun read => numbered.before refs ra step given read
     have here := located accepts formed texts once ra (none_.before ra (.step _ _ _ src step rest))
     have running : t.ended = none := by
       cases rest with

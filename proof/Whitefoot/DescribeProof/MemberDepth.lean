@@ -43,7 +43,7 @@ private theorem depth {new gone B} (turn : Turn m x y new gone B)
     rw [hx]
     rw [hy, List.map_append, List.map_cons] at mapped
     have bound := (strip (fun k hk => (fresh k hk).1) old mapped).length_le
-    simpa using bound
+    simpa [Nat.lt_succ_iff] using bound
   | same eq | drop eq | joined _ eq => rw [eq] at le; exact le
   | pop _ _ hx hy | discard _ _ hx hy | link _ _ hx hy | tail _ _ hx hy =>
     rw [hx]
