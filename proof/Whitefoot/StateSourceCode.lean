@@ -573,16 +573,19 @@ structure Occurrence (σ : StateSetting) where
   inv : LocalInvariant
   site : String
 
+def readSlot (slot : SPt × Into σ SPt) :
+    Option (SPt × (SPt × List (Act σ)) × LocalInvariant × String) :=
+  match slot.2 with
+  | .invariant p acts i site => some (slot.1, (p, acts), i, site)
+  | _ => none
+
 def occurrences (inv : SPos → Option LocalInvariant) (chain : EdgeChain σ) : List (Occurrence σ) :=
   let positions := (chain.1.passed.takeWhile fun
     | .invariant _ => true
     | .header _ => false).filterMap fun
       | .invariant pos => if (inv pos).isSome then some pos else none
       | .header _ => none
-  let reads := chain.2.1.filterMap fun (point, into) =>
-    match into with
-    | .invariant p acts i site => some (point, (p, acts), i, site)
-    | _ => none
+  let reads := chain.2.1.filterMap readSlot
   positions.zipWith (fun pos (point, input, i, site) =>
     { source := chain.1.src, pos, point, input, inv := i, site }) reads
 
@@ -605,7 +608,7 @@ def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurre
     (pos : SPos) : Option (Stage σ) := do
   let group := reads.filter (·.pos == pos)
   let r ← group.head?
-  let out := output reads r.point
+  let out := r.point
   let inputs := distinctInputs (group.map fun t => (output reads t.input.1, t.input.2))
   match inputs with
   | [] => none

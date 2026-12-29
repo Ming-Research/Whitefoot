@@ -21,7 +21,7 @@ def check (what text : String) (refused : Refusals := {}) : IO Unit := do
 #eval check "delayed" (equal.replace "  invariant low" "  let after = x;\n  invariant low")
 #eval check "one arm" (nested.replace "1_u64 <= x" "2_u64 <= x") { invariant := 1 }
 
-open StatementInstances SelectedReferences
+open StatementInstances SelectedReferences ArrivalMoments
 
 /-- Run the actual call. Identify each path from the parameters still in
 the callee's store and the last row before y, independently of Arrive. -/
@@ -43,7 +43,7 @@ private def choices (a b : Nat) : Except String (List (String × Nat)) := do
   let some old := prior.records.get ([], prev.readAct) | .error "no previous record"
   let [edge] := run.sym.arrive prev.point f.point | .error "ambiguous machine edge"
   if a == 1 then
-    let [.choose j i, .read pos, .choose outer u] := edge.events | throw s!"wrong order {edge.events}"
+    let [.choose j i, .read pos, .choose outer u] := edge.events | throw s!"wrong order {repr edge.events}"
     let readsAt := fun events => edgeReads old.took events == [([0, 0, 2], [(j, i)])]
     let early := [EdgeEvent.choose j i, .choose outer u, .read pos]
     unless readsAt edge.events && !readsAt early && recordEdge old.took early == recd.took do

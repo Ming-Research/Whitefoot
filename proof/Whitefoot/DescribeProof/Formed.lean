@@ -574,8 +574,9 @@ theorem assigned_keys (points slots : List (SPt × Into σ SPt)) :
       rw [List.filterMap_cons_some h, List.map_cons, same]
       exact ih.cons_cons _
 
-theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+theorem fn_tables (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
+    (((fnChains prm sp src f).flatMap (·.2.1)).map (·.1)).Nodup ∧
     ((buildFn prm sp src f settled).table.map (·.1)).Nodup ∧
       ∀ x ∈ (buildFn prm sp src f settled).table, x.1.fn = f.name := by
   obtain ⟨e0fn, e0caller, e0loop⟩ := entry_point f
@@ -983,7 +984,10 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     obtain ⟨t, eq, _, caller, _⟩ := m4 x hx
     rw [eq, zero caller] at h5
     omega
-  refine ⟨?_, fun x hx => ?_⟩
+  refine ⟨?_, ?_, fun x hx => ?_⟩
+  · unfold fnChains
+    rw [List.flatMap_map, List.map_flatMap]
+    exact n2
   · apply keys.nodup
     rw [List.nodup_append, List.nodup_append, List.nodup_append, List.nodup_append]
     refine ⟨⟨⟨⟨n1, n2, d12⟩, n3, fun x hx y hy => ?_⟩, n4, fun x hx y hy => ?_⟩, n5, fun x hx y hy => ?_⟩
@@ -1013,13 +1017,241 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
       exact fn
     · exact (m5 _ h).1
 
+theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
+    ((buildFn prm sp src f settled).table.map (·.1)).Nodup ∧
+      ∀ x ∈ (buildFn prm sp src f settled).table, x.1.fn = f.name :=
+  (fn_tables prm sp src f settled entry).2
+
+/-! ## Each intermediate join supplies a read on the same edge -/
+
+open EdgeLayout
+
+private theorem zip_keys {α β γ : Type} (g : α → β → γ) (k : γ → SPt) (l : β → SPt)
+    (same : ∀ a b, k (g a b) = l b) : ∀ as bs,
+    ((List.zipWith g as bs).map k).Sublist (bs.map l)
+  | [], _ => by simp
+  | _ :: _, [] => by simp
+  | a :: as, b :: bs => by
+    rw [List.zipWith, List.map_cons, List.map_cons, same]
+    exact (zip_keys g k l same as bs).cons_cons _
+
+private theorem read_keys (slots : List (SPt × Into σ SPt)) :
+    ((slots.filterMap readSlot).map (·.1)).Sublist (slots.map (·.1)) := by
+  induction slots with
+  | nil => exact .slnil
+  | cons x xs ih =>
+    rw [List.map_cons]
+    cases h : readSlot x with
+    | none =>
+      rw [List.filterMap_cons_none h]
+      exact ih.cons _
+    | some y =>
+      have eq : y.1 = x.1 := by
+        unfold readSlot at h
+        split at h <;> cases h
+        rfl
+      rw [List.filterMap_cons_some h, List.map_cons, eq]
+      exact ih.cons_cons _
+
+theorem occurrence_keys (inv : SPos → Option LocalInvariant) (walks : List (EdgeChain σ)) :
+    ((walks.flatMap (occurrences inv)).map (·.point)).Sublist
+      (((walks.flatMap (·.2.1)).filterMap readSlot).map (·.1)) := by
+  induction walks with
+  | nil => exact .slnil
+  | cons c cs ih =>
+    rw [List.flatMap_cons, List.flatMap_cons, List.filterMap_append, List.map_append, List.map_append]
+    refine List.Sublist.append ?_ ih
+    unfold occurrences
+    exact zip_keys _ _ _ (fun _ _ => rfl) _ _
+
+theorem stage_shape (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurrence σ))
+    (unique : (reads.map (·.point)).Nodup) {pos : SPos} {s : Stage σ} (found : stage prm src f reads pos = some s) :
+    ∃ r ∈ reads, r.pos = pos ∧
+      ((∃ p acts, s.points = [(r.point, .invariant p acts r.inv r.site)]) ∨
+       ∃ b ∈ reads, b.pos = pos ∧ r.point ≠ b.point ∧
+         ∃ j fork inputs, s.points = [(b.point, .join j fork inputs),
+           (r.point, .invariant b.point [] r.inv r.site)]) := by
+  unfold stage at found
+  cases group : reads.filter (·.pos == pos) with
+  | nil => simp [group] at found
+  | cons r rest =>
+    have first := List.mem_filter.mp (show r ∈ reads.filter (·.pos == pos) by rw [group]; exact List.mem_cons_self)
+    refine ⟨r, first.1, beq_iff_eq.mp first.2, ?_⟩
+    simp only [group, List.head?_cons, Option.bind_eq_bind, Option.bind_some] at found
+    split at found
+    · cases found
+    · cases found
+      exact .inl ⟨_, _, rfl⟩
+    · cases fork : forkOf prm src f ((r :: rest).map (·.source)) with
+      | none => simp [fork] at found
+      | some p =>
+        cases rest with
+        | nil => simp [fork] at found
+        | cons b bs =>
+          simp only [fork, Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at found
+          cases found
+          have second := List.mem_filter.mp (show b ∈ reads.filter (·.pos == pos) by rw [group]; simp)
+          refine .inr ⟨b, second.1, beq_iff_eq.mp second.2, ?_, _, _, _, rfl⟩
+          have sub : (reads.filter (·.pos == pos)).Sublist reads := List.filter_sublist
+          have nd := sub.map Occurrence.point
+          rw [group] at nd
+          have unique := nd.nodup unique
+          rw [List.map_cons, List.nodup_cons, List.map_cons] at unique
+          exact fun eq => unique.1 (List.mem_cons.mpr (.inl eq))
+
+theorem stage_keys (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurrence σ))
+    (unique : (reads.map (·.point)).Nodup) :
+    let stages := (reads.map (·.pos)).eraseDups.filterMap (stage prm src f reads)
+    ((stages.flatMap (·.points)).map (·.1)).Nodup ∧
+      ∀ x ∈ stages.flatMap (·.points), x.1 ∈ reads.map (·.point) := by
+  let atPos := fun pos => (stage prm src f reads pos).toList.flatMap (·.points)
+  have each : ∀ pos, ((atPos pos).map (·.1)).Nodup ∧
+      ∀ k ∈ (atPos pos).map (·.1), ∃ r ∈ reads, r.point = k ∧ r.pos = pos := by
+    intro pos
+    unfold atPos
+    cases found : stage prm src f reads pos with
+    | none => simp
+    | some s =>
+      simp only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+      obtain ⟨r, hr, eq, ⟨p, acts, shape⟩ | ⟨b, hb, eb, diff, j, fork, inputs, shape⟩⟩ :=
+        stage_shape prm src f reads unique found
+      · rw [shape]
+        refine ⟨by simp, fun k hk => ⟨r, hr, ?_, eq⟩⟩
+        exact (show k = r.point by simpa using hk).symm
+      · rw [shape]
+        have ne := diff
+        refine ⟨by simp [Ne.symm ne], fun k hk => ?_⟩
+        simp only [List.map_cons, List.map_nil, List.mem_cons, List.mem_singleton] at hk
+        rcases hk with rfl | rfl
+        · exact ⟨b, hb, rfl, eb⟩
+        · exact ⟨r, hr, rfl, eq⟩
+  dsimp only
+  rw [filterMap_then, List.map_flatMap]
+  constructor
+  · refine nodup_flatMap id _ _ (by rw [List.map_id]; exact nodup_erased _ _ (Nat.le_refl _))
+      (fun q _ => (each q).1) (fun a _ b _ k ha hb => ?_)
+    obtain ⟨r, hr, er, ea⟩ := (each a).2 k ha
+    obtain ⟨t, ht, et, eb⟩ := (each b).2 k hb
+    have same := same_of_nodup_map unique r hr t ht (er.trans et.symm)
+    subst t
+    exact ea.symm.trans eb
+  · intro x hx
+    obtain ⟨pos, _, mem⟩ := List.mem_flatMap.mp hx
+    obtain ⟨r, hr, eq, _⟩ := (each pos).2 x.1 (List.mem_map.mpr ⟨x, mem, rfl⟩)
+    exact List.mem_map.mpr ⟨r, hr, eq⟩
+
+private theorem slot_lookup {p : SPt} {i : Into σ SPt} :
+    ∀ {l : List (SPt × Into σ SPt)}, (l.map (·.1)).Nodup → (p, i) ∈ l → l.lookup p = some i
+  | [], _, h => nomatch h
+  | (q, _) :: l, nd, h => by
+    rw [List.map_cons, List.nodup_cons] at nd
+    rw [List.lookup_cons]
+    rcases List.mem_cons.mp h with h | h
+    · cases h
+      rw [beq_self_eq_true]
+    · have ne : (p == q) = false :=
+        beq_eq_false_iff_ne.mpr fun eq => nd.1 (List.mem_map.mpr ⟨(p, i), h, eq⟩)
+      rw [ne]
+      exact slot_lookup nd.2 h
+
+theorem stage_listed (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (raw : (((fnChains prm sp src f).flatMap (·.2.1)).map (·.1)).Nodup) :
+    ∀ x ∈ (fnStages prm sp src f).flatMap (·.points), x ∈ fnPointsOnEdges prm sp src f := by
+  have sub := occurrence_keys (sp.localInvariant f) (fnChains prm sp src f)
+  have nd := sub.nodup ((read_keys _).nodup raw)
+  obtain ⟨unique, fromRead⟩ := stage_keys prm src f (fnReads prm sp src f) nd
+  rintro ⟨p, i⟩ hx
+  obtain ⟨slot, mem, eq⟩ := List.mem_map.mp (sub.subset (fromRead _ hx))
+  obtain ⟨⟨q, into⟩, hq, atSlot⟩ := List.mem_filterMap.mp mem
+  unfold readSlot at atSlot
+  split at atSlot
+  · rename_i prev acts inv site shape
+    cases atSlot
+    change q = p at eq
+    subst q
+    change into = _ at shape
+    subst into
+    refine List.mem_filterMap.mpr ⟨_, hq, ?_⟩
+    change (List.lookup p ((fnStages prm sp src f).flatMap (·.points))).map (p, ·) = some (p, i)
+    rw [slot_lookup unique hx]
+    rfl
+  · cases atSlot
+
+theorem chain_kinds (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
+    ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)) x,
+      x ∈ (passChain f inv base label start passed j pts).1 → x ∈ pts ∨ ∃ p acts i site, x.2 = .invariant p acts i site
+  | [], _, _, _, x, h => .inl (by simpa [passChain] using h)
+  | .header _ :: _, _, _, _, x, h => .inl (by simpa [passChain] using h)
+  | .invariant ipos :: rest, start, j, pts, x, h => by
+    unfold passChain at h
+    cases at' : inv ipos with
+    | none =>
+      rw [at'] at h
+      exact chain_kinds f inv base label rest start (j + 1) pts x h
+    | some i =>
+      rw [at'] at h
+      rcases chain_kinds f inv base label rest _ (j + 1) _ x h with h | h
+      · rcases List.mem_append.1 h with h | h
+        · exact .inl h
+        · cases List.mem_singleton.1 h
+          exact .inr ⟨_, _, _, _, rfl⟩
+      · exact .inr h
+
+theorem raw_slot (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : SymEdge σ)
+    (x : SPt × Into σ SPt) (hx : x ∈ (chainOf f inv e).2.1) :
+    (∃ before info after, x.2 = .continuation (SPt.of e.src) before info after) ∨
+      ∃ p acts i site, x.2 = .invariant p acts i site := by
+  unfold chainOf at hx
+  cases called : e.call with
+  | none =>
+    rw [called] at hx
+    rcases chain_kinds f inv _ _ _ _ _ _ x hx with h | h
+    · cases h
+    · exact .inr h
+  | some c =>
+    rw [called] at hx
+    rcases chain_kinds f inv _ _ _ _ _ _ x hx with h | h
+    · cases List.mem_singleton.mp h
+      exact .inl ⟨_, _, _, rfl⟩
+    · exact .inr h
+
+/-- Either a walk ends at its start, or its first local read takes that
+point as input. In particular this applies just after a header. -/
+theorem first_input (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
+    ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
+    (passChain f inv base label start passed j pts).2.1.1 = start.1 ∨
+      ∃ v acts i site, (v, Into.invariant start.1 acts i site) ∈
+        (passChain f inv base label start passed j pts).1
+  | [], _, _, _ => .inl rfl
+  | .header _ :: _, _, _, _ => .inl rfl
+  | .invariant pos :: rest, start, j, pts => by
+    rw [passChain]
+    cases h : inv pos with
+    | none => exact first_input f inv base label rest start (j + 1) pts
+    | some i =>
+      dsimp only
+      right
+      let parts := start.2.partition fun
+        | .leave r => (rootsBefore f pos).contains r
+        | _ => false
+      let later := parts.1
+      let now := parts.2
+      obtain ⟨_, eq, _⟩ := passChain_facts f inv base label rest
+        ({base with tag := s!"{label} invariant {j}"}, later) (j + 1)
+        (pts ++ [({base with tag := s!"{label} invariant {j}"}, .invariant start.1 now i s!"invariant {pos}")])
+      exact ⟨_, _, _, _, eq.symm ▸ List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)⟩
+
 /-! ## Every entry takes states only from points of the order -/
 
 theorem fn_fed (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig)
     (order : List SPt) (maximal : Maximal order (buildFn prm sp src f settled).table)
+    (read : ∀ q p acts inv site, (q, Into.invariant p acts inv site) ∈ (buildFn prm sp src f settled).table →
+      p ∈ order ∧ ∀ i, (p, i) ∈ (buildFn prm sp src f settled).table → ∀ d ∈ i.deps, d ∈ order)
     (machine : ∀ m, (m = entryOf f ∨ ∃ a ∈ (buildFn prm sp src f settled).arrivals, a.1.2 = m) →
-      SPt.of m ∈ order ∧ ∀ i, (SPt.of m, i) ∈ (buildFn prm sp src f settled).table → ∀ d ∈ i.deps, d ∈ order) :
+      SPt.of m ∈ order ∧ ∀ i, (SPt.of m, i) ∈ (buildFn prm sp src f settled).table → ∀ d ∈ i.deps,
+        d ∈ order ∧ ∀ j, (d, j) ∈ (buildFn prm sp src f settled).table → ∀ u ∈ j.deps, u ∈ order) :
     ∀ x ∈ (buildFn prm sp src f settled).table, ∀ d ∈ x.2.deps, d ∈ order := by
   have table := buildFn_table prm sp src f settled entry
   have entered : ∀ e ∈ liveEdges prm sp src f,
@@ -1047,19 +1279,13 @@ theorem fn_fed (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
       (m = entryOf f ∨ ∃ a ∈ (buildFn prm sp src f settled).arrivals, a.1.2 = m) → x.1 = SPt.of m →
       ∀ d ∈ x.2.deps, d ∈ order := by
     intro x hx m hm eq d hd
-    refine (machine m hm).2 x.2 ?_ d hd
-    rw [← eq]
-    exact hx
-  -- The chains of the live edges.
-  have chain : ∀ e ∈ liveEdges prm sp src f,
-      (∀ x ∈ (chainOf f (sp.localInvariant f) e).2.1, ∀ d ∈ x.2.deps, d ∈ order) ∧
-        (chainOf f (sp.localInvariant f) e).2.2.1.1 ∈ order := by
-    intro e he
-    refine (chain_facts f (sp.localInvariant f) e).2.2.2 order _ maximal (fun x hx => ?_) (sourceOf e (.inl he))
+    exact ((machine m hm).2 x.2 (by rw [← eq]; exact hx) d hd).1
+  have listed : ∀ y ∈ (fnStages prm sp src f).flatMap (·.points),
+      y ∈ (buildFn prm sp src f settled).table := by
+    intro y hy
     rw [table]
-    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
-    refine List.mem_flatMap.2 ⟨chainOf f (sp.localInvariant f) e, List.mem_map.2 ⟨e, he, rfl⟩, ?_⟩
-    exact hx
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (stage_listed prm sp src f (fn_tables prm sp src f settled entry).1 y hy))))
   intro x hx
   have mem := hx
   rw [table] at mem
@@ -1093,10 +1319,36 @@ theorem fn_fed (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
       simp only [Into.deps, List.mem_singleton] at hd
       subst hd
       exact last
-  · -- A chain.
-    obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 mem
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-    exact (chain e he).1 x mem
+  · -- A continuation, or one of the transfers of a shared read.
+    obtain ⟨slot, hs, assigned⟩ := List.mem_filterMap.mp mem
+    obtain ⟨c, hc, hs⟩ := List.mem_flatMap.mp hs
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hc
+    rcases raw_slot f (sp.localInvariant f) e slot hs with dep | ⟨p, acts, inv, site, kind⟩
+    · obtain ⟨before, info, after, kind⟩ := dep
+      simp only [assign, kind, Option.some.injEq] at assigned
+      subst x
+      rw [kind]
+      simpa [Into.deps] using sourceOf e (.inl he)
+    · simp only [assign, kind, Option.map_eq_some_iff] at assigned
+      obtain ⟨i, found, rfl⟩ := assigned
+      obtain ⟨s, hs, member⟩ := List.mem_flatMap.mp (mem_of_lookup _ _ _ found)
+      have here : ∀ y ∈ s.points, y ∈ (buildFn prm sp src f settled).table :=
+        fun y hy => listed y (List.mem_flatMap.mpr ⟨s, hs, hy⟩)
+      obtain ⟨pos, _, formed⟩ := List.mem_filterMap.mp hs
+      have nd := (occurrence_keys (sp.localInvariant f) (fnChains prm sp src f)).nodup
+        ((read_keys _).nodup (fn_tables prm sp src f settled entry).1)
+      obtain ⟨r, _, _, ⟨u, as', shape⟩ | ⟨b, _, _, _, j, fork, inputs, shape⟩⟩ :=
+        stage_shape prm src f (fnReads prm sp src f) nd formed
+      · rw [shape] at member here
+        rw [List.mem_singleton.mp member]
+        simpa [Into.deps] using (read _ _ _ _ _ (here _ List.mem_cons_self)).1
+      · rw [shape] at member here
+        have prior := read _ _ _ _ _ (here _ (List.mem_cons_of_mem _ List.mem_cons_self))
+        rcases List.mem_cons.mp member with eq | eq
+        · rw [eq]
+          exact prior.2 _ (here _ List.mem_cons_self)
+        · rw [List.mem_singleton.mp eq]
+          simpa [Into.deps] using prior.1
   · -- A header.
     obtain ⟨part, hp, mem⟩ := List.mem_flatMap.1 mem
     have whole : ∀ y ∈ part.1, y ∈ (buildFn prm sp src f settled).table := by
@@ -1109,7 +1361,23 @@ theorem fn_fed (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
     obtain ⟨new, list, _, _, _, fed⟩ :=
       passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := q, tag := "header" } "header"
         rest ({ fn := f.name, pos := q, tag := "header" }, []) 0 []
-    have entering := (chain e he).2
+    let H : SPt := { fn := f.name, pos := q, tag := "header" }
+    have headerMem := whole (H, Into.header (chainOf f (sp.localInvariant f) e).2.2.1.1
+        (chainOf f (sp.localInvariant f) e).2.2.1.2 info) (by
+      rw [shape]
+      exact List.mem_append_left _ List.mem_cons_self)
+    have entering : (chainOf f (sp.localInvariant f) e).2.2.1.1 ∈ order := by
+      rcases first_input (σ := σ) f (sp.localInvariant f) H "header" rest (H, []) 0 [] with eq | ⟨v, as', i, site, hv⟩
+      · have step := (machine e.dst (.inr (entered e he))).2
+          (.step (passChain (σ := σ) f (sp.localInvariant f) H "header" (H, []) rest 0 []).2.1.1
+            (passChain (σ := σ) f (sp.localInvariant f) H "header" (H, []) rest 0 []).2.1.2)
+          (whole _ (by rw [shape]; exact List.mem_append_right _ List.mem_cons_self))
+          H (List.mem_singleton.mpr eq.symm)
+        exact step.2 _ headerMem _ List.mem_cons_self
+      · have prior := read v H as' i site (whole _ (by
+          rw [shape]
+          exact List.mem_append_left _ (List.mem_cons_of_mem _ hv)))
+        exact prior.2 _ headerMem _ List.mem_cons_self
     have head : ({ fn := f.name, pos := q, tag := "header" } : SPt) ∈ order := by
       refine maximal (_, .header (chainOf f (sp.localInvariant f) e).2.2.1.1
         (chainOf f (sp.localInvariant f) e).2.2.1.2 info) (whole _ ?_) (by simpa [Into.deps] using entering)
@@ -1323,16 +1591,26 @@ theorem table_fed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (
     rw [table]
     exact List.mem_flatMap.2 ⟨f, hf, t ▸ hy⟩
   refine fn_fed _ _ _ f settled entry c.order (fun y hy => maximal y (sub y hy))
-    (fun m hm => ?_) x (t ▸ hx) d hd
+    (fun q p acts inv site hi => ?_) (fun m hm => ?_) x (t ▸ hx) d hd
+  · have clean := accepts.states
+    simp only [stateRejections, List.append_eq_nil_iff] at clean
+    have ok := List.flatMap_eq_nil_iff.mp (show invariantRejections c (R.derives src) = [] from
+      clean.1.1.1.2) _ (sub _ hi)
+    cases state : stateAt c (R.derives src) p with
+    | none => simp [state, refusedAt] at ok
+    | some st =>
+      obtain ⟨here, deps⟩ := states_fed c (R.derives src) p st state
+      exact ⟨here, fun i hi u hu => deps u (by rw [into_entry nodup (sub _ hi)]; exact hu)⟩
   obtain ⟨st, found⟩ := entered_stated R src accepts (m := m) (by
     rcases hm with rfl | ⟨arrival, ha, rfl⟩
     · exact .inl (List.mem_map.2 ⟨f, hf, rfl⟩)
     · refine .inr (List.mem_map.2 ⟨arrival, ?_, rfl⟩)
       rw [symbolic_arrivals]
       exact List.mem_flatMap.2 ⟨f, hf, a ▸ ha⟩)
-  obtain ⟨here, deps⟩ := states_fed c (R.derives src) (SPt.of m) st found
+  obtain ⟨here, deps⟩ := states_fed_inputs c (R.derives src) (SPt.of m) st found
   refine ⟨here, fun i hi d hd => ?_⟩
-  exact deps d (by rw [into_entry nodup (sub _ hi)]; exact hd)
+  have prior := deps d (by rw [into_entry nodup (sub _ hi)]; exact hd)
+  exact ⟨prior.1, fun j hj u hu => prior.2 u (by rw [into_entry nodup (sub _ hj)]; exact hu)⟩
 
 /-- The order of an accepted program's symbolic code is ordered. -/
 theorem ordered (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :

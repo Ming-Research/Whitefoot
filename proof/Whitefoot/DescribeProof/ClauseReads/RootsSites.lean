@@ -57,26 +57,6 @@ variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : Sourc
 /-! ## What a point of the table is -/
 
 /-- The points a walk adds are invariant statements. -/
-theorem chain_kinds (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
-    ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)) x,
-      x ∈ (passChain f inv base label start passed j pts).1 → x ∈ pts ∨ ∃ p acts i site, x.2 = .invariant p acts i site
-  | [], _, _, _, x, h => .inl (by simpa [passChain] using h)
-  | .header _ :: _, _, _, _, x, h => .inl (by simpa [passChain] using h)
-  | .invariant ipos :: rest, start, j, pts, x, h => by
-    unfold passChain at h
-    cases at' : inv ipos with
-    | none =>
-      rw [at'] at h
-      exact chain_kinds f inv base label rest start (j + 1) pts x h
-    | some i =>
-      rw [at'] at h
-      rcases chain_kinds f inv base label rest _ (j + 1) _ x h with h | h
-      · rcases List.mem_append.1 h with h | h
-        · exact .inl h
-        · cases List.mem_singleton.1 h
-          exact .inr ⟨_, _, _, _, rfl⟩
-      · exact .inr h
-
 theorem passChain_kinds (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String)
     (passed : List Passed) (start : SPt × List (Act σ)) (x : SPt × Into σ SPt)
     (h : x ∈ (passChain f inv base label start passed 0 []).1) : ∃ p acts i site, x.2 = .invariant p acts i site :=
