@@ -234,7 +234,9 @@ theorem single_ends {w : Witness R} {permits : HostPermits} {env : Env}
     (by rw [empty]; rfl) (last := a2) (out := vs) post returned ?_ ?_ ?_
   · rw [empty]
     exact .nil _ _ _
-  · exact ⟨at_.entry, fun _ _ _ _ x _ => ⟨congrFun at_.place x, fun _ _ _ _ _ => ⟨fun _ _ => rfl, rfl⟩⟩⟩
+  · refine ⟨at_.entry, fun _ _ _ _ x _ => ⟨congrFun at_.place x, fun _ _ _ _ _ => ⟨?_, rfl⟩⟩⟩
+    intro q _
+    exact congrArg (fun t : Store => t.get? q) (Machine.afterRow_store m s a1.store own).symm
   · intro v hv _
     rw [empty, name]
     have val := hv.2.1
