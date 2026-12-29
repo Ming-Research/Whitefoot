@@ -491,7 +491,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     have reach0 := newest_reached ex0
     have bounds := (PlaceFrame.reached reach0).2.2
     have owned := (h.runsAt free reach0).owned
-    have begun := first_began h free ex ready noTail first
+    have begun := first_began (h.lands free ex) ex ready noTail first
     have away : ∀ {store : Store} {act : ActId} {args : List (String × Held)}, m.store = bindArgs store act args →
         ∀ q : Place, (∀ x, q.root ≠ .binding act x) → m.store.get? q = store.get? q := by
       intro store act args stored q out
@@ -501,7 +501,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     | @call _ st g callers store events entry resume args dests row stored valid =>
       have new : (g.origin, (made.counts g.origin).acts) ∉ made.store.acts :=
         fun mem => Nat.lt_irrefl _ (bounds.number _ mem)
-      have bound := EntryRows.row_bound h free reach0 row (.inl ⟨_, _, rfl⟩) new stored valid
+      have bound := EntryRows.row_bound (h.runsAt free reach0) row (.inl ⟨_, _, rfl⟩) new stored valid
       have run : RunningFrame (R.started src start received) env made s st g := by
         obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
         obtain rfl := Option.some.inj (found'.symm.trans row.found)

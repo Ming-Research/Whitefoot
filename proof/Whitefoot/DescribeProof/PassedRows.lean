@@ -260,7 +260,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   · intro y moved held stored
     obtain ⟨a, hm, take, lies⟩ := OwedMoves.owed_consumes h.reads caller listed moved ran'
     exact owners y
-      ⟨a, hm, take, by simpa [redirect, Place.redirectBy] using lies⟩ stored
+      ⟨a, hm, take, by simpa [redirect, Place.redirectBy] using lies⟩ held stored
 
 /-- The same of every row of a run. -/
 theorem _root_.Kernel.rowsPassArguments : RowsPassArguments := by
