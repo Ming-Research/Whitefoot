@@ -28,7 +28,7 @@ private def Valid (b : Body T) (h : Nat) (xs : List Nat) : Prop :=
 
 private theorem next_valid (b : Body T) (h : Nat) (xs : List Nat) :
     Valid b h (continuingStep b h xs) :=
-  ⟨List.Pairwise.sublist List.filter_sublist (show (List.range b.nodes.length).Nodup by simp), fun _ hi => ⟨(step.mp hi).1, (step.mp hi).2.1⟩⟩
+  ⟨List.Pairwise.sublist List.filter_sublist List.nodup_range, fun _ hi => ⟨(step.mp hi).1, (step.mp hi).2.1⟩⟩
 
 private theorem grows {xs : List Nat} (ok : Valid b h xs) : xs ⊆ continuingStep b h xs :=
   fun i hi => step.mpr ⟨(ok.2 i hi).1, (ok.2 i hi).2, .inl hi⟩
@@ -51,7 +51,7 @@ private theorem progress (ord : Ordered b) (h : Nat) (k : Nat) :
     Valid b h xs ∧ backPreds b h ⊆ xs ∧ (continuingStep b h xs ⊆ xs ∨ k ≤ xs.length) := by
   induction k with
   | zero =>
-    exact ⟨⟨List.Pairwise.sublist List.filter_sublist (show (List.range b.nodes.length).Nodup by simp), fun i hi => ⟨List.mem_range.mp (List.mem_filter.mp hi).1,
+    exact ⟨⟨List.Pairwise.sublist List.filter_sublist List.nodup_range, fun i hi => ⟨List.mem_range.mp (List.mem_filter.mp hi).1,
       ord h i hi⟩⟩, fun _ hi => hi, .inr (Nat.zero_le _)⟩
   | succ k ih =>
     let xs := rounds b h k
@@ -121,5 +121,16 @@ theorem rebound (ord : Ordered b) (head : h ∈ heads b) (hj : j ∈ continuing 
     obtain ⟨i, hi, mem⟩ := List.mem_flatMap.mp hx
     exact List.mem_flatMap.mpr ⟨i, nested ord hj hi, mem⟩
   · simp
+
+theorem not_bound {x : String} {n : Node T} (head : h ∈ heads b)
+    (fixed : x ∉ reboundAt b h) (hj : j ∈ continuing b h) (node : b.nodes[j]? = some n) :
+    ∀ e ∈ n.evs, x ∉ e.boundRefs := by
+  intro e he bound
+  apply fixed
+  unfold reboundAt
+  rw [ite_eq_left (List.contains_iff_mem.mpr head)]
+  refine List.mem_flatMap.mpr ⟨j, hj, ?_⟩
+  rw [node]
+  exact List.mem_flatMap.mpr ⟨e, he, bound⟩
 
 end Kernel.Continuing
