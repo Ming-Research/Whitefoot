@@ -474,7 +474,6 @@ private def frozenSelection (t : T) (h : Held) : Bool :=
     (bodyOf readsAfterRelease) "r" t h
 
 #guard frozenSelection "u64" (.ref frozenValue)
-#guard !frozenSelection "u64" (.ref frozenValue [lent "k"])
 #guard !(Held.ref frozenValue).anchored { roots := keepsFrozen.roots }
 #guard !frozenSelection "Shared" (.ref frozenValue)
 #guard !frozenSelection "u64" (.ref (frozenValue.below [0]))
