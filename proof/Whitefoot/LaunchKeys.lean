@@ -17,7 +17,9 @@ private theorem noLetter (p : SPos) : 't' ∉ (toString p).toList := by
 
 private theorem chars (p : SPos) (x : String) :
     (targetName p x).toList = (x.toList ++ [' ', 'a']) ++ 't' :: ' ' :: (toString p).toList := by
-  simp [targetName, show " at ".toList = [' ', 'a', 't', ' '] by decide]
+  simp [targetName]
+  change x.toList ++ (" at ".toList ++ (toString p).toList) = _
+  simp only [show " at ".toList = [' ', 'a', 't', ' '] by decide, List.cons_append, List.nil_append]
 
 theorem sameName {p q : SPos} {x y : String} (eq : targetName p x = targetName q y) :
     p = q ∧ x = y := by
@@ -124,6 +126,44 @@ noncomputable def sharedReading (native : Machine SourcePt → Frame SourcePt �
 variable {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledger}
     {m : Machine SourcePt} {f : Frame SourcePt}
 
+private theorem literals (ns : List Nat) (L : Ledger) (a : ActId) :
+    ((ns.map SiteOffset.lit).map (launchOffset L a)).mapM id = some ns := by
+  induction ns with
+  | nil => rfl
+  | cons n ns ih =>
+    simp only [List.map_cons, List.mapM_cons, ih]
+    rfl
+
+/-- A lookup by source key fixes both names at the actual arrival. The
+whole path reads the same numbers in every activation, even after transfer. -/
+theorem namedOrigin {ms : Nat → Machine SourcePt} {src : Nat → StepSource} {n : Nat}
+    (h : Ledger.OnPrefix c env ms src n history) (loop : SPos) (r : String)
+    {e : LastBound} {q : TargetPlace}
+    (entry : (launchLedger c env (ms n) f history).headers f.act (targetName loop r) = some e)
+    (path : e.whole = some q) :
+    ∃ i ≤ n, ∃ g w rs,
+      ((i < n ∧ rowFrame? (ms i) (src i) = some g) ∨ (i = n ∧ g = f)) ∧
+      flowOf c.code.base.params c.code.base.source g.point = some w ∧
+      (w.reads.stepAt w.names (w.nodeAt g.point)).header = some (loop, rs) ∧
+      r ∈ rs ∧ e.target.loop ≠ some loop ∧ (history (ms i)).now w.reads g.act r = e ∧
+      q.current = none ∧ q.place.steps.all isKept = true ∧
+      ∃ v, ∀ L a, offsetValues (q.offsets.map (launchOffset L a)) = some v := by
+  obtain ⟨i, le, g, w, p, rs, x, row, flow, header, find, fresh, incoming⟩ :=
+    h.headerOrigin f (targetName loop r) e entry
+  have eq : targetName p x = targetName loop r := eq_of_beq (List.find?_some find)
+  obtain ⟨rfl, rfl⟩ := sameName eq
+  rw [← incoming] at path
+  obtain ⟨current, kept⟩ := (h.cut le).wholePath path
+  obtain ⟨ns, numbers⟩ := ((h.cut le).wholeOrigin path).1
+  refine ⟨i, le, g, w, rs, row, flow, header, List.mem_of_find?_eq_some find, fresh,
+    incoming, current, kept, ?_⟩
+  refine ⟨fun s => match s with
+    | .at j => ns[j]?.getD 0
+    | _ => 0, ?_⟩
+  intro L a
+  rw [numbers, offsetValues, literals]
+  rfl
+
 private theorem stands (native : Machine SourcePt → Frame SourcePt → TargetMap)
     (p : SitePlace) (v : Valuation)
     (h : (sharedReading native (siteReading c env history)).Stands m f v p.loc.duringCall) :
@@ -181,6 +221,7 @@ theorem witnessHeader {R : Reader} (w : Witness R)
       (siteReading (R.started src start received) env history).targets m f (0, targetName p x) :=
   sharedHeader (w.targets m f) _ p x
 
+#print axioms namedOrigin
 #print axioms sharedFacts
 #print axioms witnessHeader
 
