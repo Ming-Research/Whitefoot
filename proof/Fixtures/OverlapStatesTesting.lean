@@ -1,4 +1,5 @@
 import Fixtures.OverlapStates
+import Whitefoot.MemberSteps
 
 /-!
 # More programs with overlap sites, executed in order
@@ -246,3 +247,51 @@ def apart : String := "[a member that the next does not directly follow]"
 #guard endOf invariantBetween [at_ [3] 3] == apart
 
 end OverlapStatesTesting
+
+namespace MemberEventProbe
+
+open Kernel Fixture OverlapStatesProbe
+
+theorem different {a : ActId} {w : MemberAt} {xs : List (ActId × MemberAt)}
+    {e : Event} {r : Root} {ts : List Place} {b : RefSupport}
+    (bind : e.kind = .refBind r ts b)
+    (diff : w.asBase a r ≠ w.exchange a r) (copied : Bool) :
+    ¬ EventSeen copied ((a, w) :: xs) e := by
+  intro h
+  exact diff (h.2.1 r (by simp only [bind, EvKind.rootsNamed, List.mem_cons_self]))
+
+theorem privateCopy {a : ActId} {w : MemberAt} {xs : List (ActId × MemberAt)}
+    {e : Event} {r : Root} {ts : List Place} {b : RefSupport}
+    (bind : e.kind = .refBind r ts b) (moved : r ≠ w.asBase a r) :
+    ¬ EventSeen true ((a, w) :: xs) e := by
+  intro h
+  exact moved (h.1 r ts b bind)
+
+#eval show IO Unit from do
+  let source := text [] ["  if 0_u64 == 0_u64 {", "    let a = 1_u64;", "    let r = &a;",
+    "    let x = r^;", "    let y = r^;", "  }", "  let z = 5_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "missing tree")
+  let S := subject tree
+  let ms := inOrder S.code
+  let n := binderName "r" [0, 0, 1]
+  let seen := ms.filterMap fun m => do
+    let [(a, w)] := m.running | none
+    let f :: _ ← (m.strand? []).map (·.frames) | none
+    guard (f.point.phase == 0 && f.act == a && w.given.contains n)
+    let outer := Root.binding (w.owner a n) n
+    let inner := Root.binding a n
+    let base := Root.binding w.base n
+    let (j, _, _) ← lastBind m.trace outer
+    let (k, _, _) ← lastBind m.trace inner
+    let e ← m.trace[j]?
+    let copy ← m.trace[k]?
+    let view := m.asStatements S.code
+    let (i, _, _) ← lastBind view.trace base
+    return (w.region, j < k && !m.launchBinding e && m.launchBinding copy &&
+      w.asBase a outer == base && w.exchange a outer == outer && outer != base &&
+      w.asBase a inner == base && w.exchange a inner == base && inner != base &&
+      i == j && refValid view.trace base && refValid m.trace outer)
+  unless whole S.code && noneTaken ms && seen == [([0,0,2], true), ([0,0,3], true)] do
+    throw (IO.userError s!"outer binding and inner copies: {repr seen}, sites {repr (S.code.sites.map (·.first))}")
+
+end MemberEventProbe
