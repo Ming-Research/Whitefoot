@@ -155,7 +155,7 @@ def innerReads (c : SiteCode) (y : StrandId) (p : SitePlace) (flow : Option RefF
   | 0, _, _ => []
   | n + 1, m, L =>
     let here := if standsAt y p.fn p.here m then
-        [p.offsets.zipIdx.map fun (o, i) => memberOffset L y [] i o]
+        [p.offsets.zipIdx.map fun (o, i) => memberOffset c.base.params c.base.source m L y [] i o]
       else []
     match stepBy c env.solo m y with
     | none => here

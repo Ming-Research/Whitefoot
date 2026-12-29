@@ -141,13 +141,12 @@ structure MemberStarts (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) 
   member : ∃ key : MemberKey, (y, key) ∈ start.members ∧ (y, key) ∉ m₀.members ∧ key.taken = true ∧ key.index = k
 
 /-- Whether strand `y` stands, in a member's own statements, at the beginning of
-the statement at `here` of function `fn`. A frame above a callee's is no part of
-the member's own statements. -/
+the statement at `here` of function `fn`. Pending work can already have
+the next position on the stack before its row is ready to run. -/
 def standsAt (y : StrandId) (fn : String) (here : SPos) (u : Machine SourcePt) : Bool :=
-  match u.strand? y with
-  | some st => st.frames.all (·.point.caller.isSome) && st.frames.head?.any fun g =>
-      g.point.fn == fn && g.point.pos == here && g.point.phase == 0
-  | none => false
+  (rowFrame? u (.strand y)).any fun g =>
+    g.point.fn == fn && g.point.pos == here && g.point.phase == 0 &&
+      (u.strand? y).any fun st => st.frames.all (·.point.caller.isSome)
 
 /-- The value of an offset of a place of function `fn` that strand `y` reads at
 a machine: a literal's own, or, where the strand's member stands at the
@@ -181,10 +180,14 @@ inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start
       OffsetsSeen y fn os start initial u' (seenAt y fn os u' seen)
         (L.step c.code.base.params c.code.base.source u (.strand y) u')
 
-/-- A private header has no entry at launch. Its values belong to the
-member's first activation, even when an alias outlives a rebinding. -/
-def memberOffset (L : Ledger) (y : StrandId) (seen : List (Option Nat)) (i : Nat) (o : SiteOffset) : Option Nat :=
-  if o.isRead then seen[i]?.join else launchOffset L (y, 0) o
+/-- A plain loop's first statement passes the header itself. Include this
+arrival before the row binds anything, just as at a launch. The trace
+continues from the original ledger, advancing once for each actual step. -/
+def memberOffset (prm : RowParams) (src : Source) (u : Machine SourcePt) (L : Ledger)
+    (y : StrandId) (seen : List (Option Nat)) (i : Nat) (o : SiteOffset) : Option Nat :=
+  if o.isRead then seen[i]?.join else do
+    let g ← rowFrame? u (.strand y)
+    launchOffset (L.atLaunch prm src g) (y, 0) o
 
 /-- The values the symbols of a place may have for member `k` of the site
 launched at `m₀`, where its own run makes the access: the run stands at the
@@ -196,7 +199,8 @@ def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : Site
     ∃ L, OffsetsSeen c env y q.fn q.offsets start
       ((ledgerAt c env m₀).step c.code.base.params c.code.base.source m₀ (.strand f.act.1) start) u seen L ∧
       standsAt y q.fn q.here u = true ∧
-      ∀ i o, q.offsets[i]? = some o → q.localOffset o = true → memberOffset L y seen i o = some (v (.at i))
+      ∀ i o, q.offsets[i]? = some o → q.localOffset o = true →
+        memberOffset c.code.base.params c.code.base.source u L y seen i o = some (v (.at i))
 
 end Values
 
