@@ -104,9 +104,10 @@ def slotsOf (prm : RowParams) (text : String) : Option (List (List (Option Nat) 
 /-- Only a range with its lower endpoint held and its upper endpoint
 still written gets a different cell. -/
 private def mixedCell : RowParams :=
-  { byBracket with subscript := fun src s =>
-      if (s.tokens.any (·.text == "#held0")) && (s.tokens.any (·.text == "hi"))
-      then some (cell 5) else byBracket.subscript src s }
+  { byBracket with
+    subscript := fun src s =>
+      if (s.tokens.any (·.text == "#held0")) && (s.tokens.any (·.text == "hi")) then some (cell 5)
+      else byBracket.subscript src s }
 
 /-- Restoring just the upper endpoint gives another preimage of the
 typed source place. It does not occur in the generated second row. -/
