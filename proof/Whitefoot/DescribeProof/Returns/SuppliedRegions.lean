@@ -33,8 +33,8 @@ theorem SuppliedRegion.actual (shape : SuppliedRegion (σ.rowOp info.callee) row
     region = row := by
   have eq := Positions.actual_write actual
   cases shape with
-  | whole | measure => cases (σ.rowOp info.callee).isSome <;> simpa [Positions.substitute,
-      Positions.selection, RowRegion.reached] using eq
+  | whole | measure =>
+    simpa [Positions.substitute, Positions.selection, RowRegion.reached] using eq
   | window part precise =>
     rcases precise with table | fixed
     · simpa [table, Positions.substitute, Positions.selection] using eq
