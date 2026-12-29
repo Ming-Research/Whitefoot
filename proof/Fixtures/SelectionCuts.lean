@@ -104,7 +104,7 @@ private def slice (p : Place) (i j : Nat) : Option Held := do
 
 #guard [0, 1, 2].all fun i =>
   slice (outer "x") i i == some (.range (outer "x").run [] [outer "keys"])
-#guard slice (outer "z") 1 1 == some (.range (outer "y").run [] [outer "keys"])
+#guard slice (outer "y") 1 1 == some (.range (outer "y").run [] [outer "keys"])
 #guard slice (outer "x") 1 2 == some (.range (outer "x").run [(outer "x").below [Layout.slots, 1]] [outer "keys"]) &&
   (slice (outer "x") 2 3).isNone
 
