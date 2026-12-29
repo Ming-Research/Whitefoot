@@ -123,10 +123,10 @@ theorem strandAt_append_new {xs : List (Strand P)} {c : Strand P} (h : ∀ y ∈
 
 /-! ## The shape -/
 
-/-- The function whose node the point of the last of a list of frames is at:
+/-- The function of the last frame, including a supplied definition:
 for a strand, the activation it began with. -/
-def lastFn (nodeOf : P → Option (Nat × Nat)) (fs : List (Frame P)) : Option Nat :=
-  fs.getLast?.bind fun g => (nodeOf g.point).map Prod.fst
+def lastFn (nodeOf : NodeMap P Ty) (fs : List (Frame P)) : Option Nat :=
+  fs.getLast?.bind fun g => nodeOf.functionAt g.point
 
 /-- A strand's result fits type `t`: while the strand has not completed, the
 activation it began with runs a function whose result type is `t`, and once
@@ -355,17 +355,19 @@ theorem same_fn {p n : P} {fn j k : Nat} (hp : nodeOf p = some (fn, j)) (hn : no
 
 omit [DecidableEq Ty] in
 theorem fst_eq {n p : P} {fn j k : Nat} (hn : nodeOf n = some (fn, k)) (hp : nodeOf p = some (fn, j)) :
-    (nodeOf n).map Prod.fst = (nodeOf p).map Prod.fst := by
+    nodeOf.functionAt n = nodeOf.functionAt p := by
+  unfold NodeMap.functionAt
   rw [hn, hp]
   rfl
 
-theorem lastFn_cons_cons (nodeOf : P → Option (Nat × Nat)) (a b : Frame P) (rest : List (Frame P)) :
+omit [DecidableEq Ty] in
+theorem lastFn_cons_cons (nodeOf : NodeMap P Ty) (a b : Frame P) (rest : List (Frame P)) :
     lastFn nodeOf (a :: b :: rest) = lastFn nodeOf (b :: rest) := by
   first | rfl | simp [lastFn]
 
 omit [DecidableEq Ty] in
 theorem lastFn_head {g g' : Frame P} {rest : List (Frame P)}
-    (h : (nodeOf g'.point).map Prod.fst = (nodeOf g.point).map Prod.fst) :
+    (h : nodeOf.functionAt g'.point = nodeOf.functionAt g.point) :
     lastFn nodeOf (g' :: rest) = lastFn nodeOf (g :: rest) := by
   cases rest with
   | nil => exact h
@@ -737,7 +739,7 @@ theorem start_typed {fn f : Nat} {b : Body Ty} {eargs : List (Leaf Ty)} {name : 
 omit [DecidableEq Ty] in
 theorem lastFn_single {f : Frame P} {fn j : Nat} (h : nodeOf f.point = some (fn, j)) :
     lastFn nodeOf [f] = some fn := by
-  simp [lastFn, h]
+  simp [lastFn, NodeMap.functionAt, h]
 
 /-- What a step leaves gives that a returned value fits the function's
 result type (`retFits`). -/
@@ -1536,7 +1538,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
                     obtain ⟨cb, t, hcb, hcr, hdecl⟩ := start_typed hty
                     refine ⟨fn, k, b, t, hn, hb, hdecl, fun _ => ⟨f', cb, ?_, hcb, hcr⟩, ?_⟩
                     · rw [hSfr]
-                      simp [lastFn, hentry]
+                      simp [lastFn, NodeMap.functionAt, hentry]
                     · intro hv hv'
                       rw [hSresult] at hv'
                       cases hv'

@@ -279,7 +279,7 @@ theorem Taken.joined {v : Owned} (T : Taken R m st f [] u evs (.ret r) M1 fn j b
   obtain ⟨fn₀, b₀, last, body₀, result⟩ := fits.1 T.going
   have own : lastFn R.nodeOf st.frames = some fn := by
     rw [T.row.hfr]
-    simp [lastFn, T.row.rf.point]
+    simp [lastFn, NodeMap.functionAt, T.row.rf.point]
   rw [own] at last
   obtain rfl := Option.some.inj last
   obtain rfl := Option.some.inj (T.row.rf.body.symm.trans body₀)

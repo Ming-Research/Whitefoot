@@ -2327,6 +2327,13 @@ structure NodeMap (P Ty : Type) where
 
 instance {P Ty : Type} : CoeFun (NodeMap P Ty) fun _ => P → Option (Nat × Nat) := ⟨NodeMap.node⟩
 
+/-- The declaration of an activation. A definition's private continuation
+has the same declaration as its entry, without a source node at either. -/
+def NodeMap.functionAt {P Ty : Type} (points : NodeMap P Ty) (p : P) : Option Nat :=
+  match points.node p with
+  | some (fn, _) => some fn
+  | none => (points.supplied p).map (·.fn)
+
 /-- A map of the points alone, for an entry that receives nothing. -/
 instance {P Ty : Type} : Coe (P → Option (Nat × Nat)) (NodeMap P Ty) := ⟨fun f => { node := f }⟩
 

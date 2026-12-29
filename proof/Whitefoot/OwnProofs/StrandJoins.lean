@@ -740,7 +740,7 @@ theorem joins_before (starts : ∀ u, PassesThrough R.code R.env m u → StartsW
   refine reach.invariant (fun x => Reaches R.code R.env x m → Joins R x.strands) ?_ ?_ (.refl _)
   · intro _
     have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
-    constructor <;> simp [Machine.start, Machine.startAt, claimed, kids, awaited, lastFn, point]
+    constructor <;> simp [Machine.start, Machine.startAt, claimed, kids, awaited, lastFn, NodeMap.functionAt, point]
   · intro m₁ m₂ src here _ old step rest
     have path := Reaches.step m₁ m₂ m src step rest
     have old := old path
