@@ -4,7 +4,7 @@ import Whitefoot.FormedRows.Expressions
 
 namespace Kernel.FormedRows
 
-private theorem filled {p : Tree → Bool} {xs ys : List Tree} {P : Tree → Prop}
+theorem filled {p : Tree → Bool} {xs ys : List Tree} {P : Tree → Prop}
     (orig : ∀ x ∈ xs.filter p, P x) (new : ∀ y ∈ ys, P y) :
     ∀ x ∈ (refill p xs ys).filter p, P x := by
   induction xs generalizing ys with

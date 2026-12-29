@@ -87,9 +87,9 @@ theorem Supplied.start (h : Supplied t) (atoms : Atoms fuel args) {slot : Option
   split
   · exact .outside _ (by decide +kernel)
   split
-  · next e q kind target =>
+  · next e q kind =>
     obtain ⟨fn, role⟩ := h e kind
-    exact .finish _ ⟨.supplied fn role, ok q target⟩
+    exact .finish _ ⟨.supplied fn role, ok q rfl⟩
   all_goals exact .outside _ (by decide +kernel)
 
 theorem tail_ends {info : PosLookup} (found : src.fn? g.name = some g) (allowed : tail)

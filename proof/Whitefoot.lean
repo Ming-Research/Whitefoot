@@ -1470,6 +1470,7 @@ import Whitefoot.FormedRows.PartMove
 import Whitefoot.FormedRows.Atomic
 import Whitefoot.FormedRows.Calls
 import Whitefoot.FormedRows.Flow
+import Whitefoot.FormedRows.Listed
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads
