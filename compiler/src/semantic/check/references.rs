@@ -3237,6 +3237,30 @@ mod tests {
     use crate::semantic::places::{CaptureId, PlaceSets};
     use std::sync::Arc;
 
+    /// [REF-1] Identical selectors do not identify independent choices.
+    #[test]
+    fn all_keeps_the_origin_of_a_selected_target() {
+        let selected = |loop_id, formation| {
+            let bound = |id| CapturedValue::new(CaptureId::source(id), CapturedTerm::Opaque);
+            ReferenceSelection::Choice {
+                origin: ReferenceSelectionOrigin::Loop(LoopReferenceToken {
+                    loop_id: CheckedLoopId(loop_id),
+                    owner: BindingId(3),
+                }),
+                suffix: vec![PlaceStep::Range(CapturedRange {
+                    start: bound(formation),
+                    end: bound(formation + 1),
+                    all: true,
+                })],
+            }
+        };
+        let first = selected(1, 1);
+        for current in [false, true] {
+            assert!(!first.same_target_while(&selected(2, 3), current));
+            assert!(first.same_target_while(&selected(1, 3), current));
+        }
+    }
+
     /// The former effect-root classification, including find/any's absence rules.
     fn scanned_effect_classification(
         resolved: &crate::ResolvedSyntaxUnit,
