@@ -224,7 +224,7 @@ theorem call_operands {σ : StateSetting} {info : CallInfo σ} {st : State σ}
         let ty ← dc.decl.ctx.params.lookup n
         let (as, y) ← value (nm s!"argument {n}") a
         return (n, as, y, (σ.referent ty).isSome)) = some parts ∧
-      acts = parts.flatMap (·.2.1) ∧ ∀ v, operands st info v =
+      parts.map (·.1) = dc.args.map (·.1) ∧ acts = parts.flatMap (·.2.1) ∧ ∀ v, operands st info v =
         parts.filterMap fun p => contentIn (evalAll σ v st) (st.canon p.2.2.1) := by
   unfold callInfoBy at made
   obtain ⟨parts, built, eq⟩ := Option.map_eq_some_iff.1 made
@@ -242,7 +242,7 @@ theorem call_operands {σ : StateSetting} {info : CallInfo σ} {st : State σ}
       cases first
       cases last
       rw [List.map_cons, List.map_cons, ih rest tailBuilt]
-  refine ⟨parts, built, ?_, ?_⟩
+  refine ⟨parts, built, order, ?_, ?_⟩
   · cases eq
     rfl
   · intro v
@@ -308,13 +308,14 @@ theorem target_names (agree : DeclarationAgrees R src t sig ty written d)
   rw [← beq_iff_eq.1 named, ctx, agree.types, List.map_map]
   exact agree.params.1.symm
 
-private theorem read_zipped {α β : Type} {g : String × Tree → Option α} {read : α → Option β}
-    {names : List String} {trees : List Tree} {parts : List α} {hs : List β}
+private theorem read_zipped {α : Type} {g : String × Tree → Option α} {read : α → Option Held}
+    {names : List String} {trees : List Tree} {parts : List α} {hs : List Held}
     (count : names.length = trees.length) (size : hs.length = trees.length)
-    (built : (names.zip trees).mapM g = some parts)
+    (built : (names.zip trees).mapM g = some parts) (full : parts.length = hs.length)
+    (modes : (parts.filterMap read).map (·.targets.isSome) = hs.map (·.targets.isSome))
     (each : ∀ (i : Nat) n a p h, names[i]? = some n → trees[i]? = some a → g (n, a) = some p →
-      parts[i]? = some p → hs[i]? = some h → read p = some h) :
-    parts.filterMap read = hs := by
+      hs[i]? = some h → h.targets.isSome = true → read p = some h) :
+    referenceInputs (parts.filterMap read) = referenceInputs hs := by
   induction trees generalizing names parts hs with
   | nil =>
     simp at size
@@ -333,13 +334,29 @@ private theorem read_zipped {α β : Type} {g : String × Tree → Option α} {r
         obtain ⟨p, found, more⟩ := Option.bind_eq_some_iff.1 built
         obtain ⟨ps, tail, last⟩ := Option.bind_eq_some_iff.1 more
         cases last
-        have one := each 0 n a p h rfl rfl found rfl rfl
-        rw [List.filterMap_cons, one]
-        exact congrArg (List.cons h) (ih (names := names) (hs := hs)
-          (by simpa using count) (by simpa using size) tail fun i => each (i + 1))
+        have len : ps.length = hs.length := by simpa using full
+        cases got : read p with
+        | none =>
+          have short := List.length_filterMap_le read ps
+          have equal := congrArg List.length modes
+          simp only [List.length_map, List.filterMap_cons, got, List.length_cons] at equal
+          omega
+        | some x =>
+          simp only [List.filterMap_cons, got, List.map_cons, List.cons.injEq] at modes
+          have rest := ih (names := names) (hs := hs) (by simpa using count)
+            (by simpa using size) tail len modes.2 fun i => each (i + 1)
+          unfold referenceInputs at rest ⊢
+          rw [List.filterMap_cons, got]
+          change (x :: ps.filterMap read).filter (·.targets.isSome) = (h :: hs).filter (·.targets.isSome)
+          by_cases ref : h.targets.isSome = true
+          · have same := Option.some.inj (got.symm.trans (each 0 n a p h rfl rfl found rfl ref))
+            subst x
+            simp only [List.filter_cons_of_pos ref, rest]
+          · have no : x.targets.isSome ≠ true := fun eq => ref (modes.1.symm.trans eq)
+            simp only [List.filter_cons_of_neg no, List.filter_cons_of_neg ref, rest]
 
-/-- To identify all operands it suffices to read each symbolic result
-at the index where the concrete walk evaluated that atom. -/
+/-- Only a reference needs to be read from its atom walk. Matching
+parameter modes ensure the symbolic reads skip no position. -/
 theorem target_operands (agree : DeclarationAgrees R src t sig ty written d)
     {r : StrandReach} {prm : RowParams} {source : Source} {act : ActId}
     {scope : List (String × String)} {fuel : Nat} {u store : Store} {events : List RowEvent}
@@ -353,29 +370,34 @@ theorem target_operands (agree : DeclarationAgrees R src t sig ty written d)
     (formed : info.argumentsFormed st = true) (ctx : info.ctx = d.ctx)
     (args : dc.args = (t.params.map (·.1)).zip trees)
     (made : callInfoBy value dc nm result site = some (acts, info))
+    (modes : (operands st info v).map (·.targets.isSome) = hs.map (·.targets.isSome))
     (each : ∀ (i : Nat) n a h as y, (t.params.map (·.1))[i]? = some n → trees[i]? = some a →
       value (nm s!"argument {n}") a = some (as, y) →
-      ∀ start finish pre here post, events = pre ++ here ++ post →
+      h.targets.isSome = true → ∀ start finish pre here post, events = pre ++ here ++ post →
       Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel (trees.take i))
         (.gives start pre (hs.take i)) →
       Walks (Q := SourcePt) r start (withAtom prm source act scope fuel a) (.gives finish here h) →
       Walks (Q := SourcePt) r finish (withAtoms prm source act scope fuel (trees.drop (i + 1)))
         (.gives store post (hs.drop (i + 1))) →
       contentIn (evalAll (R.setting src) v st) (st.canon y) = some h) :
-    operands st info v = hs := by
-  obtain ⟨parts, built, _, read⟩ := call_operands made formed
+    referenceInputs (operands st info v) = referenceInputs hs := by
+  obtain ⟨parts, built, order, _, read⟩ := call_operands made formed
     (by rw [args]; exact target_names agree walk pass formed ctx)
   rw [args] at built
-  rw [read v]
+  rw [read v] at modes ⊢
+  rw [args] at order
   have size := congrArg List.length (passed_modes pass).1
   simp only [List.length_map, argument_count walk] at size
-  refine read_zipped (by rw [List.length_map]; exact size.symm) (argument_count walk) built ?_
-  intro i n a p h name tree found _ held
+  have full := congrArg List.length order
+  rw [List.map_fst_zip (by rw [List.length_map]; exact size.symm), List.length_map, List.length_map] at full
+  refine read_zipped (by rw [List.length_map]; exact size.symm) (argument_count walk) built
+    (full.trans (size.trans (argument_count walk).symm)) modes ?_
+  intro i n a p h name tree found held ref
   obtain ⟨_, _, val⟩ := Option.bind_eq_some_iff.1 found
   obtain ⟨⟨as, y⟩, evaluated, eq⟩ := Option.bind_eq_some_iff.1 val
   cases eq
   obtain ⟨start, finish, pre, here, post, order, before, one, after⟩ := argument_at walk tree held
-  exact each i n a h as y name tree evaluated start finish pre here post order before one after
+  exact each i n a h as y name tree evaluated ref start finish pre here post order before one after
 
 private theorem no_reference_inputs {hs : List Held}
     (flags : hs.map (·.targets.isSome) = t.params.map (·.2 != .owned))
@@ -397,7 +419,9 @@ theorem operands_of_references (agree : DeclarationAgrees R src t sig ty written
     (ctx : info.ctx = d.ctx) (good : info.argumentsFormed st = true)
     (ret : ReturnArgs (R.setting src) st info v params) (owned : HostValuesAgree params args)
     (control : ownedInputs hs = args)
-    (refs : (∃ p ∈ t.params, p.2 ≠ .owned) → referenceInputs (operands st info v) = referenceInputs hs) :
+    (refs : (∃ p ∈ t.params, p.2 ≠ .owned) →
+      (operands st info v).map (·.targets.isSome) = hs.map (·.targets.isSome) →
+      referenceInputs (operands st info v) = referenceInputs hs) :
     params.map (·.held) = hs := by
   have listed := parameter_modes formed (by rw [ctx]; exact agree.types) good ret
   have flags := congrArg (List.map fun p : String × (R.setting src).Ty × Bool => p.2.2) listed
@@ -411,7 +435,9 @@ theorem operands_of_references (agree : DeclarationAgrees R src t sig ty written
     exact owned.trans control.symm
   · by_cases someRef : ∃ p ∈ t.params, p.2 ≠ .owned
     · rw [held_operands good ret]
-      exact refs someRef
+      apply refs someRef
+      rw [← held_operands good ret]
+      exact modes.trans (passed_modes pass).2.symm
     · rw [no_reference_inputs modes someRef, no_reference_inputs (passed_modes pass).2 someRef]
 
 theorem passed_ranges (agree : DeclarationAgrees R src t sig ty written d)
@@ -452,6 +478,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     (control : ownedInputs hs = args)
     (actual : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       (∃ p ∈ t.params, p.2 ≠ .owned) →
+      (operands (st.applyAll before) info v).map (·.targets.isSome) = hs.map (·.targets.isSome) →
       referenceInputs (operands (st.applyAll before) info v) = referenceInputs hs) :
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
