@@ -20,7 +20,8 @@ variable {P : Type} {c : LinkedCode P} {env : Env} {tc : TypeCells Ty}
 
 /-- Linkage after specialization and the linker's renaming of the instance. -/
 def Entry (c : LinkedCode P) (tc : TypeCells Ty) (p : CallPoint P) : Prop :=
-  ∃ i inputs (fn : Fn Ty RelClause) d name, p = .enter i ∧ fn.name = "decision_cell_new" ∧
+  ∃ (i : Nat) (inputs : Inputs) (fn : Fn Ty RelClause) (d : Definition (CallPoint P)) (name : String),
+    p = .enter i ∧ fn.name = "decision_cell_new" ∧
     supplyNamed tc inputs fn (.enter i : CallPoint P) (.resume i) = some d ∧
     c.definitions[i]? = some { d with fn := { d.fn with name } }
 
@@ -75,7 +76,7 @@ theorem taken (link : Entry c tc f.point) (run : RunningFrame c env m s st f)
   obtain ⟨i, _, ran⟩ := entryRow link st.reach m.store
   obtain ⟨out, effects, ss⟩ := stepBy_next step
   unfold stepBy at step
-  rw [ss] at step
+  simp only [ss] at step
   split at step
   · cases step
     obtain ⟨_, ⟨x, hx, going⟩, fuel⟩ := stepStrand_next_shape ss

@@ -59,18 +59,18 @@ theorem caller {val : Valuation} {tr tr' : History} {L L' dests : List Place}
     {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {fn r fa : Nat}
     (body : prog[fn]? = some b) (above : prog[fa]? = some ba)
     (state : (analyzeBody tc (pr fn) b).pass.ins[r]? = some (some a))
-    (edits : Carries k tc val rt rt s t tr tr' b act a L L')
+    (edits : WaitingKept.Carries k tc val rt rt s t tr tr' b act a L L')
     (protectedEntries : ∀ e ∈ ba.row, e.cat = .writes →
       k.still (.binding upper (entryName e.path.param)))
     (destinations : ∀ q ∈ dests, k.kept q)
     (before : frameAgrees tc val s tr rt b act L [] a = true)
     (waiting : waitsHeld tc prog pr s fn r act fa upper dests = true)
-    (ready : ∀ i q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc s rt u q = true)
+    (ready : ∀ (i : Nat) q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc s rt u q = true)
     (away : ∀ z ∈ a.holders, z.invalid = none → ∀ x, s.root? (.binding act z.name) = some x →
       L'.all (fun d => !x.selectsInside d) = true) :
     frameAgrees tc val t tr' rt b act L' [] a = true ∧
     waitsHeld tc prog pr t fn r act fa upper dests = true ∧
-    (∀ i q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc t rt u q = true) ∧
+    (∀ (i : Nat) q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc t rt u q = true) ∧
     (∀ z ∈ a.holders, z.invalid = none → ∀ x, t.root? (.binding act z.name) = some x →
       L'.all (fun d => !x.selectsInside d) = true) := by
   have holders : ∀ z ∈ a.holders, z.invalid = none →
