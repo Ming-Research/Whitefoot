@@ -61,7 +61,7 @@ theorem pending_effect {P : Type} {m n : Machine P} {s : StrandId}
       cases ran
       have eq := updated u more (release_strands released) after
       rw [eq]
-      refine ⟨rfl, rfl, rfl, ?_, fun r kept => StoreSame.release_same released
+      refine ⟨rfl, rfl, rfl, ?_, fun r kept => StoreSame.release_same (u := u) released
         (.other fun same => head (same.symm ▸ kept))⟩
       intro q mem
       rcases List.mem_append.mp mem with added | old
@@ -93,7 +93,7 @@ theorem pending_effect {P : Type} {m n : Machine P} {s : StrandId}
             cases added
         · exact tail q old
       · intro r kept
-        apply StoreSame.endOfLife_same ended
+        apply StoreSame.endOfLife_same (u := u) ended
         intro d dest
         subst receiver
         exact ⟨fun eq => free (show StrandLocal.Readable s y.holding (.state o) from eq ▸ kept.1),
