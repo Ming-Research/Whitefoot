@@ -88,7 +88,7 @@ theorem write_beside (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
   | none => rfl
   | some d =>
     exact absurd (KnownReferents.known_param reads hg entry (EntryRows.entry_formed accepts reads hg entry) _
-      (StateProof.mem_of_lookup _ found)).2 (own _)
+      (StateProof.mem_of_lookup _ found)).2.1 (own _)
 
 /-- What a listed transfer from any start of an execution needs of its writes. -/
 theorem fills_at {env : Env} {start : EntryStart} {m : Machine SourcePt} {prior : List (Machine SourcePt)}

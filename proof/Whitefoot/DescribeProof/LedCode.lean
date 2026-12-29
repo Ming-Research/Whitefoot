@@ -274,6 +274,7 @@ theorem PathInputs.of_transfer {R : Reader} {src : SourceProgram} {p : SPt}
   intro r d formal
   rw [formal_known after, good.known] at formal
   obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws hf
-  exact known_param reads hf entry (RootTypes.entry_formed placed entry) (r, d) (mem_of_lookup _ formal)
+  have named := known_param reads hf entry (RootTypes.entry_formed placed entry) (r, d) (mem_of_lookup _ formal)
+  exact ⟨named.1, named.2.1⟩
 
 end Kernel.LedAlike

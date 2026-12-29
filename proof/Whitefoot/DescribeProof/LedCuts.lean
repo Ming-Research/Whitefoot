@@ -33,7 +33,7 @@ theorem earlier (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a 
     obtain ⟨mid, inputs, first, rest⟩ := FormsProof.taken_split [act] (ys := acts) taken
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨extends_, next⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act well formed.1
-    obtain ⟨u, from_, _, kept⟩ := ih rest next formed.2 held covers
+    obtain ⟨u, from_, _, kept⟩ := ih rest next formed.2 covers
     obtain ⟨v, before, covered, inputs⟩ := fromAct_keeps (from_one first u from_)
     refine ⟨v, before, covered, fun n mem => kept.sub n (extends_.1.1 n mem), ?_⟩
     intro n mem

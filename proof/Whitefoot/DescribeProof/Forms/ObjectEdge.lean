@@ -459,7 +459,7 @@ end After
 /-- Away from run entries, loop headers and run exits the source's first
 access is also the first access in the code. -/
 theorem unread_coded {R : Reader} {src : SourceProgram} {pt : SourcePt} {act : ActId} (caller : pt.caller = none)
-    (phase : pt.phase ≠ 0 ∧ pt.phase ≠ 2 ∧ pt.phase ≠ runLeavePhase)
+    (phase : pt.phase ≠ 0 ∧ pt.phase ≠ 2 ∧ pt.phase ≠ runLeavePhase ∧ pt.phase ≠ loopLaunchPhase)
     (row : Unread (sourceRowOf (R.params src) (R.source src) posInfo pt act)) :
     Unread (Code.rowAt (R.code src) pt act) := by
   show Unread ((R.code src).rowAt pt act)
@@ -470,8 +470,9 @@ theorem unread_coded {R : Reader} {src : SourceProgram} {pt : SourcePt} {act : A
     split
     · exact row
     · have head : (pt.phase == 2) = false := beq_eq_false_iff_ne.2 phase.2.1
-      have leave : (pt.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 phase.2.2
-      simp only [head, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      have leave : (pt.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 phase.2.2.1
+      have resume : (pt.phase == loopLaunchPhase) = false := beq_eq_false_iff_ne.2 phase.2.2.2
+      simp only [head, leave, resume, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       exact row
   | some z =>
     have form : z.form = .run := by
@@ -712,7 +713,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       (fun b inside => (refers b inside).imp' _ fun _ eq => eq) held place row mem (leaves_named names)
       rfl rfl rfl rfl rfl ?_ step found on⟩
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 8 } f.act) := by
-      refine unread_coded rfl (by simp [runLeavePhase]) ?_
+      refine unread_coded rfl (by simp [runLeavePhase, loopLaunchPhase]) ?_
       obtain ⟨pi, _, _, whole, _, row⟩ := late_stands (prm := R.params src) (sp := R.stateParams src)
         (pt := { fn := name, pos, phase := 8 }) rfl fn_ stands (.inr (.inl rfl))
       rw [row f.act]
@@ -746,7 +747,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       simp only [stmtRow, early12, ↓reduceIte]
     obtain ⟨T, state⟩ := H.goes_on h.accepts h.reads mem rfl
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 13 } f.act) :=
-      unread_coded rfl (by simp [runLeavePhase]) (unread_row (sp := R.stateParams src) rfl fn_ stands rfl
+      unread_coded rfl (by simp [runLeavePhase, loopLaunchPhase]) (unread_row (sp := R.stateParams src) rfl fn_ stands rfl
         (stated_edges h.accepts h.reads H.mem rfl named stands state))
     refine ⟨ends row, completed_edge h free reach validity others H nonempty
       (fun b inside => by

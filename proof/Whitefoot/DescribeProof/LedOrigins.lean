@@ -176,7 +176,7 @@ theorem place_inputs {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {
   obtain ⟨⟨after, good⟩, _⟩ := along (done ++ walked) (uses ++ rest) transfer nameEq (by simp only [List.append_assoc])
   rw [← State.applyAll_append, formal_known after, good.known] at formal
   obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws hf
-  obtain ⟨param, eq⟩ := known_param reads hf entry (RootTypes.entry_formed placed entry) (r, d)
+  obtain ⟨param, eq, _⟩ := known_param reads hf entry (RootTypes.entry_formed placed entry) (r, d)
     (StateProof.mem_of_lookup _ formal)
   change r = referentName d.parameter at eq
   have ready := transfers_formed R src accepts reads _ initial _ transfer

@@ -64,7 +64,7 @@ theorem SourceDestination.use {r : String} {d : FormalReads} {pre post : List (A
       (source_sound accepts know.reads know.laws) (source_walks R src accepts know.reads know.laws)
       member p st (pre ++ post) pre post listed name rfl
     rw [formal_known wf, good.known] at formal
-    exact absurd (names _ (StateProof.mem_of_lookup _ formal)).2
+    exact absurd (names _ (StateProof.mem_of_lookup _ formal)).2.1
       (RootTypes.binding_no_referent know.reads member bound d.parameter)
   · exact ⟨fn, member, name, holder, point⟩
 
