@@ -172,8 +172,8 @@ theorem operation_walk (h : DescribePremises w permits src env start received)
     (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
     (source : e.src = g.point) (dst : d.dst = e.dst) (caller : d.dst.caller = g.point.caller)
     (called : e.call = some c)
-    {given : ArrivalAt (R.setting src)} {values : SValuation → Prop}
-    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 initial inputs given values)
+    {given : ArrivalAt (R.setting src)} {domain values : SValuation → Prop}
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 initial domain given values)
     {taken late : List (Act (R.setting src))}
     (split : walkLeaves e c.after = (late, first ++ taken)) (whole : taken ++ late = roots.map Act.leave)
     (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
