@@ -1694,6 +1694,7 @@ import Whitefoot.DescribeStatements
 import Whitefoot.DescribeStatements.Began
 import Whitefoot.DescribeStatements.Common
 import Whitefoot.SuppliedSites
+import Whitefoot.DescribeStatements.SuppliedOperands
 import Whitefoot.DescribeStatements.Premises
 import Whitefoot.DescribeStatements.Formed
 import Whitefoot.DescribeStatements.Others
