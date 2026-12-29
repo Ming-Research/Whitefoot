@@ -208,18 +208,6 @@ theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
       (Machine.start R.code : Machine P).store rfl rfl] at args
     exact args
 
-theorem Ordered.creation_node (h : Ordered R sizes last) {u : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {rest : List (Frame P)} {store : Store} {es : List RowEvent} {kind : ObjKind}
-    {w : Owned → List ObjId} {x : Owned} {d : Place} {q : P}
-    (p : Passed R sizes last u) (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest)
-    (row : execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store es (.create kind w x d q)) :
-    ∃ pos, R.nodeOf f.point = some pos := by
-  rcases h.rows u p.reach p.finish (h.untaken p) s st f rest running frames with
-    ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
-  · exact ⟨_, at_⟩
-  · rw [(MemberControl.handover ends).1] at row
-    cases row
-
 theorem Ordered.creations (h : Ordered R sizes last)
     (walks : ∀ u, UpTo R.code R.env last u → CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf u) (v : Machine (Point P)) :
     (S).creationsWalkAt v := by

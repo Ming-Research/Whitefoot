@@ -1402,7 +1402,7 @@ theorem trailed (plain : literalsWithoutHandles R.prog = true) {H : List (ObjId 
     have source := SeqRun.ReachedOver.before arrived before.reaches taken
     have grows := before.grows_made source.1 made
     have running : ∃ st f, R.Running m s st f := by
-      obtain ⟨st, f, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ := made
+      obtain ⟨st, f, _, _, _, _, _, _, running, _⟩ := made
       exact ⟨st, f, running⟩
     obtain ⟨st, f, running⟩ := running
     have old := ih (SeqRun.ReachedOver.arrived source) (past.source taken) (fun u v s reach first rest =>
