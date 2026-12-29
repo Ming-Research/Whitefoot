@@ -24,6 +24,7 @@ theorem prefixLaid {permits : HostPermits} (w : Witness R)
     let r := w.realization src
     CallNodesRealized c (R.functions src) r → ControlCellsStructural c (R.functions src) r →
     MembersRealized c (R.functions src) r → CallProof.Laid (R.functions src) c r :=
+  letI := R.bodyTypes src
   fun nodes structural members =>
     ⟨accepted.calls, nodes, structural, members, suppliedCodeConfined w base.supplied⟩
 
