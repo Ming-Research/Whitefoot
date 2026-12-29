@@ -395,4 +395,59 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
         rw [delivered, ← reached]
         exact saved
 
+/-- The host may write fewer values than the row selects. At any place
+apart from the selected destinations, every such prefix keeps the old read. -/
+theorem puts_apart {q : Place} : ∀ (ps : List Place) (vs : List Held) {a b : Store},
+    Puts a (ps.zip vs) b → (∀ p ∈ ps, p.overlaps q = false) → b.get? q = a.get? q
+  | [], _, _, _, puts, _ => by
+    obtain rfl := puts
+    rfl
+  | _ :: _, [], _, _, puts, _ => by
+    obtain rfl := puts
+    rfl
+  | p :: ps, _ :: vs, _, _, ⟨_, _, put, rest⟩, away =>
+    (puts_apart ps vs rest fun x hx => away x (List.mem_cons_of_mem _ hx)).trans
+      (StateProof.get?_put_apart put (away p List.mem_cons_self))
+
+/-- Delivery already leaves the activation ready. For a continuation of
+that activation the last-row condition therefore identifies the delivered
+machine with the arrival itself. -/
+theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place}
+    {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events
+      (.host fn args waits dest writes next))
+    (same : next.caller = g.point.caller) :
+    f = { g with point := next } ∧
+    ∃ atEnd, HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next
+      (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls)
+      (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd ∧
+      ∃ before after,
+        SameOn (Readable s strand.holding) store before ∧
+        Puts before ((writes.map strand.reached).zip
+          (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) atEnd.store ∧
+        SameOn (Readable s strand.holding) atEnd.store after ∧
+        after.put (strand.reached dest) (some (env.inputs.hostOutcome g.origin
+          (made.counts g.origin).hostCalls)) = some m.store := by
+  obtain ⟨atEnd, wrote, before, after, delivered, rest, first, puts, second, sub, later, runs, put⟩ :=
+    host_delivered h free ex ready arrives row
+  have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct := by
+    rw [← row.own]
+    change next.callAct?.getD g.act = g.point.callAct?.getD g.act
+    unfold SourcePt.callAct?
+    rw [same]
+  rcases List.suffix_cons_iff.mp sub with eq | shorter
+  · injection eq with here _
+    subst delivered
+    obtain ⟨_, _, found, _, _, _, _, frames⟩ := ready
+    obtain ⟨_, _, found', _, _, _, _, frames'⟩ := runs
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    exact ⟨(List.cons.inj (frames.symm.trans frames')).1, atEnd, wrote, before, after, first, puts, second, put⟩
+  · exact absurd runs (row.last delivered rest shorter later _ own)
+
 end Kernel.DescribeProof.HostCalls
