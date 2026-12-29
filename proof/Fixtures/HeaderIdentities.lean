@@ -190,15 +190,22 @@ def selects (i k : Nat) :=
   summaryAgreement cx seed info first (visit 0) && summaryAgreement cx seed info second (visit 1) &&
     selects 0 0 && selects 1 1 && !selects 1 0 && !summaryAgreement cx seed info first (visit 1)
 
--- The index is present and paired, but the ownership identity cannot read it.
+-- Both visits read the selected offset through the same header identity.
 #guard
   match published.summaryOf (info.summaryName "r") with
   | [t] =>
     match (path.steps.flatMap StepR.syms).zip t.path.subscripts with
     | [(i, x)] => t.root == root && t.capture == .plain && published.isVal x &&
-        i == Element.subscript (root := .state "cell") && (identityIn (heads 0) published i).isNone
+        i == Element.subscript (root := .state "cell") && identityIn (heads 0) published i == some x &&
+        (let first := publish seed (visit 0) (val (visit 0) [("state0", data)])
+         let second := publish back (visit 1) first
+         identityVal (heads 0) published first (fun _ => 9) i == 0 &&
+         identityVal (heads 0) published second (fun _ => 9) i == 1)
     | _ => false
   | _ => false
+
+#guard answer published (.le (Element.subscript (root := .state "cell")) (Element.subscript (root := .state "cell")))
+#guard !answer published (.ne (Element.subscript (root := .state "cell")) (Element.subscript (root := .state "cell")))
 
 end Opened
 
