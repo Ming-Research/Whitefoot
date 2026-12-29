@@ -85,6 +85,21 @@ def boxed (w : MT × Owned) : MT × Owned :=
 #guard listed "grow" [boxed (win slotsT [7, 8] 3), number 5]
 #guard listed "grow_paged" [boxed (paged [1, 2, 3]), number 12]
 
+-- An empty window has no filled element to expose an unusable element type.
+-- The capacity changes in both cases, but the overlay needs an element type
+-- to make room for the new slot.
+def emptyGrowth (t : Ty) : Bool :=
+  let b := StateCounter.HeaderChanges.boxed t
+  let os := [boxed (win t [] 0), number 1]
+  os.all (fun o => σ.typed o.2 o.1) &&
+    (winGrow.admits [b, Ty.u64]).isSome &&
+    table.rowStored "grow" os == some ([rebox (storage 0 1 0 [none])], .unit)
+
+def runSlots : Ty := Ty.prelude "Slots" [.run false Ty.u8]
+#guard emptyGrowth slotsT && listed "grow" [boxed (win slotsT [] 0), number 1]
+#guard emptyGrowth runSlots && (table.element (.owned runSlots)).isNone &&
+  !WindowLaws.changesListed table "grow" [boxed (win runSlots [] 0), number 1]
+
 -- What it says of the elements and the words of a real window.
 def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
 #guard spared "place_back" "w" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
