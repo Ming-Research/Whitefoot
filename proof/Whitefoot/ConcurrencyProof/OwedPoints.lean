@@ -100,15 +100,20 @@ theorem resume_lands : ∀ (fuel : Nat) (here : Bool) (b : SPos) (i : Nat) (r : 
           · exact above h
           · cases h
 
+/-- The two ways a statement can return through the completion of an
+atomic block and reach the whole-activation join at phase 14. -/
+def ReturnsAt (t : Tree) : Prop :=
+  t.stmt.prod = "return_stmt" ∨ t.stmt.prod = "let_stmt" ∧ hasNode t.stmt.kids "propagate_let_rhs" = true
+
 /-- What the phase of a point at a statement says of it. -/
 structure Fits (body : List Tree) (pos : SPos) (phase : Nat) : Prop where
   starts : ∀ t r, stmtAt body pos = some t → spawnBinding? t = some r →
     phase = 0 ∨ phase = afterPartMove ∨ phase = 5 ∨ phase = 6
   joins : phase = 5 ∨ phase = 6 → ∃ t r, stmtAt body pos = some t ∧ spawnBinding? t = some r
   ends : phase = 4 ∨ phase = 9 ∨ phase = 14 → ∀ x, ¬ Owed body pos 0 x
-  whole : phase = 14 → startsWhole body = true
+  whole : phase = 14 → startsWhole body = true ∧ ∀ t, stmtAt body pos = some t → ReturnsAt t
   leaves : phase = 12 ∨ phase = 13 → ∀ t, stmtAt body pos = some t →
-    t.stmt.prod = "return_stmt" ∨ t.stmt.prod = "let_stmt" → ∀ x, ¬ Owed body pos 0 x
+    t.stmt.prod = "return_stmt" ∨ t.stmt.prod = "let_stmt" → ReturnsAt t ∧ ∀ x, ¬ Owed body pos 0 x
 
 /-- A phase that says nothing of its statement but that it binds no starting
 call. -/
@@ -181,7 +186,7 @@ theorem goes_own (other : ∀ t, stmtAt body pos = some t → spawnBinding? t = 
 /-- At the completion of an atomic statement on a way out of its block. -/
 theorem goes_leaving (other : ∀ t, stmtAt body pos = some t → spawnBinding? t = none) (h : phase = 12 ∨ phase = 13)
     (ends : ∀ t, stmtAt body pos = some t → t.stmt.prod = "return_stmt" ∨ t.stmt.prod = "let_stmt" →
-      ∀ x, ¬ Owed body pos 0 x) : Goes body pos (pos, phase) := by
+      ReturnsAt t ∧ ∀ x, ¬ Owed body pos 0 x) : Goes body pos (pos, phase) := by
   refine ⟨fun _ => owed_plain (by omega) (by omega), ⟨fun t r at' start => ?_, fun h => ?_, fun h => ?_, fun h => ?_,
     fun _ => ends⟩, by show phase ≠ 4; omega, by show phase ≠ 9; omega, by show phase ≠ 10; omega,
     by show phase ≠ 16; omega⟩
