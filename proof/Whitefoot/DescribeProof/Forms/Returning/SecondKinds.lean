@@ -65,12 +65,51 @@ theorem Here.second_expression (h : Here R src m prior s f strand fn s0 st0 inpu
   have no : ¬ CallsAny (R.params src) (R.stateParams src) (R.source src) fn.name (withOperands e ops) :=
     fun calls => h.second_not_all_calls accepts reads none_ moves second uncalled
       (calls_first rfl (moved.first ret passed) passed object started calls)
-  simp only [CallsAny, not_or, ne_eq, not_not] at no
+  simp only [CallsAny, not_or, ne_eq] at no
   unfold startedCall? at started
   cases spawn : spawnOf (R.params src) (R.source src) (withOperands e ops) with
   | some pair => simp [spawn] at started
   | none =>
     simp [spawn] at started
-    exact ⟨⟨no.1, no.2.1, spawn, started, object⟩, no.2.2⟩
+    exact ⟨⟨Classical.byContradiction no.1, Classical.byContradiction no.2.1, spawn, started, object⟩,
+      Classical.byContradiction no.2.2⟩
+
+/-- A multiple-result call keeps its tuple form through rewriting. Hence a
+non-calling second row with a named let form must take a place apart. -/
+theorem Here.second_forms (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts src) (reads : R.Reads src)
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
+    (uncalled : ¬ PassesCall (R.symbolic src) (SPt.of f.point)) :
+    (s0.stmt.prod = "let_stmt" → formOf s0.stmt = none) ∨
+    (s0.stmt.prod = "let_stmt" ∧ ∃ p ∈ s0.stmt.kids, p.prod = "place") := by
+  by_cases named : s0.stmt.prod = "let_stmt" ∧ formOf s0.stmt ≠ none
+  case neg => exact .inl fun kind => Classical.byContradiction fun some_ => named ⟨kind, some_⟩
+  obtain ⟨kind, some_⟩ := named
+  obtain ⟨o, form⟩ := Option.ne_none_iff_exists'.1 some_
+  have derived := stmt_derived reads h.mem h.stands
+  rcases let_forms derived kind form with ⟨rfl, c, mem, call⟩ | place
+  case inr => exact .inr ⟨kind, place⟩
+  obtain ⟨g, shape, prods, same⟩ := let_moved (root_of derived) moves kind
+  have whole : s0.stmt = .node "let_stmt" s0.stmt.kids := by
+    obtain ⟨ks, eq⟩ := node_of kind (by decide)
+    rw [eq] <;> rfl
+  have tuple : formOf move.stmt = some ("let_stmt", "tuple") := by
+    rw [shape, form_moved prods same, ← whole]
+    exact form
+  have noValue : valueForm? move.stmt = none := by
+    rw [shape]
+    cases found : valueForm? (.node "let_stmt" (s0.stmt.kids.map g)) with
+    | none => rfl
+    | some v =>
+      have found : (s0.stmt.kids.map g).find? (fun k => k.prod == "value_if" || k.prod == "value_match") = some v := found
+      obtain ⟨k, inside, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some found)
+      have is : k.prod = "value_if" ∨ k.prod = "value_match" := by simpa [prods] using List.find?_some found
+      have absent := let_alone derived.self kind mem (by rw [call]; decide) (q := k.prod)
+        (by rcases is with e | e <;> rw [e] <;> decide) (by rw [call]; rcases is with e | e <;> rw [e] <;> decide)
+      exact (List.find?_eq_none.1 absent k inside (beq_iff_eq.2 rfl)).elim
+  have lets := (partMove_prod moves).trans kind
+  have test : testKind? move.stmt = none := by simp [testKind?, noValue, lets]
+  exact (h.second_not_all_calls accepts reads none_ moves second uncalled (tuple_first rfl lets test tuple)).elim
 
 end Kernel.FormsProof
