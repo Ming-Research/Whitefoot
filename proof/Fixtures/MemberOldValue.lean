@@ -74,3 +74,28 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   firstOld L batch lookup top path kept cell hit atSite derived found member told kind
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.MemberEntry
+
+/-- No partial arithmetic or index expression using a saved value
+can pass merely because it is assigned to another temporary. -/
+example {c : MemberCtx} {i : Nat} {p : SPos} {t e : Tree} {r : SRoot} {σ : HeldState}
+    (checked : c.misuses p t i = false) (state : c.stateAt i p = some σ)
+    (assign : c.assigned? p t = some (r,e)) (depends : c.independent i σ p e = false)
+    (compound : ∀ ks, e.kids ≠ [.node "atom" ks]) (other : c.rowOver? i σ p e = none) : False := by
+  obtain ⟨row,found,_⟩ := oldExpression checked state assign depends compound
+  rw [other] at found
+  contradiction
+
+/-- A write spoils the old value on every checked outgoing edge. -/
+example {c : MemberCtx} {i : Nat} {p q : SPos} {states : HeldStates} {σ : HeldState}
+    {x : String} {edge : Option (SPos × Nat)}
+    (checked : c.holdsAlong i states = true) (atP : states.lookup p = some σ)
+    (written : c.writesCell i p = true) (temp : x ∈ c.kept)
+    (other : ∀ e, (c.stmt? p).bind (c.assigned? p) ≠ some (.binding x,e))
+    (go : edge ∈ c.goesTo p) (arrive : c.reaches edge = some (some q)) :
+    ∃ τ, states.lookup q = some τ ∧ τ.held x ≠ .old ∧ ∀ how, τ.held x ≠ .result how :=
+  spoiledAtNext checked atP written temp other go arrive
+
+end Probe.MemberOldValue
