@@ -218,6 +218,14 @@ private def signature (observes : Bool) : EntrySig (ctx observes) :=
 private def project (observes : Bool) (name : String) : List (Act (ctx observes)) :=
   [.read (name ++ " base") "es" [], .refPart name (name ++ " base") [.field "len"] (.ref (.one Ty.u64))]
 
+-- Reading the entries parameter and then borrowing its length are separate
+-- acts. Neither selects entries anew from a map.
+private def scope (acts : List (Act (ctx true))) : Bool × Bool :=
+  ((stateAtEntry (ctx true) (signature true)).formsNoLength acts, !(acts.any Act.selectsEntries))
+
+#guard scope (project true "initial").dropLast == (true, false)
+#guard scope (project true "initial") == (true, true)
+
 private def headPt : SPt := { fn := "walk", pos := [1] }
 
 private def loopCode (observes : Bool) : FnCode (ctx observes) :=
