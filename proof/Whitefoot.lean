@@ -1646,6 +1646,12 @@ import Whitefoot.ConcurrencyProof.WaitLaunch
 import Whitefoot.ConcurrencyProof.SourceWaits
 import Whitefoot.ConcurrencyProof.FlowRows
 import Whitefoot.ReferenceLedgerProof
+import Whitefoot.ReferenceDeliveryProof
+import Whitefoot.ReferenceLaunchProof
+import Whitefoot.ReferenceWaiting
+import Whitefoot.ReferencePending
+import Whitefoot.ReferenceOutputs
+import Whitefoot.ReferenceListing
 import Whitefoot.StatementCover
 import Whitefoot.CalleeCover
 import Whitefoot.CellStatements
