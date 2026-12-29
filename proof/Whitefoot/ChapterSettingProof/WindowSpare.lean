@@ -68,6 +68,18 @@ theorem shell_kept {i : Nat} {o : Option Owned} (notMap : ∀ m, a ≠ .keyed m)
 
 open WindowRecords
 
+/-- The conclusion of StoredLeaves for a single retained operand. -/
+def LeavesAt (σ : StateSetting) (op : WinOp) (x : String) (a b : Owned) (ty : σ.Ty) : Prop :=
+  headerOverlay σ false a b ty (changes op x) = b ∧
+  ((∀ row ∈ writes op x, row ≠ { path := [], selection := .whole, suffix := [] }) →
+  (a.tag?.isSome = true ∧ a.tag? = b.tag? ∧ a.partCount = b.partCount) ∧
+  (∀ (c : Owned) (q : LayoutQuery), c.tag? = a.tag? → c.partCount = a.partCount → ∀ d ∈ layoutPaths σ ty c q,
+    rowsSpare σ (writes op x) ty a d = true → a.at? d = b.at? d) ∧
+  (∀ (s : ObservationStep) (p q : Path) (el el' : σ.Ty), s.part σ a ty = some (p, el) →
+    s.part σ b ty = some (q, el') → rowsSpare σ (writes op x) ty a p = true → a.at? p = b.at? q) ∧
+  ∀ (z n n' : Int), (σ.element ty).isSome = true → σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' →
+    0 ≤ z → z < n → z < n' → (σ.slot ty a z).isSome = true ∧ (σ.slot ty b z).isSome = true)
+
 /-- Each partial write either declares the old filled slots or preserves
 all elements still in range in both versions. -/
 theorem partial_window {I : ChapterInput} {t : Ty} {s : WinShape} {op : WinOp} {x : String}
@@ -80,15 +92,7 @@ theorem partial_window {I : ChapterInput} {t : Ty} {s : WinShape} {op : WinOp} {
       ∀ i, i < v.len → i < es.length → v.elems[i]? = es[i]?)
     (order : changes op x = [lengthChange, slotsChange] ∨ changes op x = [slotsChange, lengthChange] ∨
       changes op x = [slotsChange, lengthChange, slotsChange]) :
-  headerOverlay I.chapterSetting false a b (.owned t) (changes op x) = b ∧
-  ((∀ row ∈ writes op x, row ≠ { path := [], selection := .whole, suffix := [] }) →
-  (a.tag?.isSome = true ∧ a.tag? = b.tag? ∧ a.partCount = b.partCount) ∧
-  (∀ (c : Owned) (q : LayoutQuery), c.tag? = a.tag? → c.partCount = a.partCount → ∀ d ∈ layoutPaths I.chapterSetting (.owned t) c q,
-    rowsSpare I.chapterSetting (writes op x) (.owned t) a d = true → a.at? d = b.at? d) ∧
-  (∀ (s : ObservationStep) (p q : Path) (el el' : I.chapterSetting.Ty), s.part I.chapterSetting a (.owned t) = some (p, el) →
-    s.part I.chapterSetting b (.owned t) = some (q, el') → rowsSpare I.chapterSetting (writes op x) (.owned t) a p = true → a.at? p = b.at? q) ∧
-  ∀ (z n n' : Int), (I.chapterSetting.element (.owned t)).isSome = true → I.chapterSetting.measure (.owned t) "len" a = some n → I.chapterSetting.measure (.owned t) "len" b = some n' →
-    0 ≤ z → z < n → z < n' → (I.chapterSetting.slot (.owned t) a z).isSome = true ∧ (I.chapterSetting.slot (.owned t) b z).isSome = true) := by
+    LeavesAt I.chapterSetting op x a b (.owned t) := by
   have cells := window_cells shape element
   have words := window_words cells typed
   obtain ⟨layout, view⟩ := viewOf_some read
