@@ -83,11 +83,18 @@ theorem permission :
     (sites.view b 0).permits judge = true ∧
     pairOk judge.separate (fun _ => none) (wr ["w"]) (rd ["w", "len"]) = false ∧
     judge.runPermits (outerView true true) = false := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  decide +kernel
 
 /-- A schedule abbreviation. Each use below proves the step succeeded. -/
 def go (c : Script) (env : Env) (s : StrandId) (m : M) : M :=
   (stepBy c env m s).getD m
+
+theorem go_ok {c : Script} {env : Env} {s : StrandId} {m : M}
+    (h : (stepBy c env m s).isSome = true) : stepBy c env m s = some (go c env s m) := by
+  unfold go
+  cases e : stepBy c env m s with
+  | none => rw [e] at h; cases h
+  | some _ => rfl
 
 def before (i : Bool) := go (program i) takeAll [] (Machine.start (program i))
 def born (i : Bool) := go (program i) takeAll [] (before i)
@@ -96,17 +103,17 @@ def written (i : Bool) := if i then go (program true) takeAll child innerBirth
   else go (program false) takeAll b (born false)
 
 theorem reached (i : Bool) : Reaches (program i) takeAll (Machine.start (program i)) (before i) :=
-  .step _ _ _ (.strand []) (by cases i <;> rfl) (.refl _)
+  .step _ (before i) _ (.strand []) (go_ok (by cases i <;> decide +kernel)) (.refl _)
 
 theorem launch (i : Bool) : stepBy (program i) takeAll (before i) [] = some (born i) := by
-  cases i <;> rfl
+  exact go_ok (by cases i <;> decide +kernel)
 
 theorem birth (i : Bool) : MemberStart (program i) takeAll (born i) b keyB (born i) :=
   ⟨before i, [], reached i, launch i, .refl _, by cases i <;> decide +kernel,
     by cases i <;> decide +kernel, rfl⟩
 
 theorem childBirth : MemberStart (program true) takeAll innerBirth child keyC innerBirth :=
-  ⟨born true, b, (reached true).tail (s := .strand []) (launch true), rfl, .refl _,
+  ⟨born true, b, (reached true).tail (s := .strand []) (launch true), go_ok (by decide +kernel), .refl _,
     by decide +kernel, by decide +kernel, rfl⟩
 
 def ordered := go (program false) takeAll.inOrder []
@@ -117,11 +124,11 @@ theorem orderedEntry :
     Reaches (program false) takeAll.inOrder (Machine.start (program false)) afterA ∧
     afterA.originOf [] = b ∧ afterA.store.get? len = some (.owned (OwnFixture.u 1)) ∧
     afterA.store.get? w = some (.owned (OwnFixture.storage 1 1 0 [some item])) := by
-  refine ⟨?_, rfl, rfl, rfl⟩
-  exact .step _ (before false) _ (.strand []) rfl
-    (.step _ serialLaunch _ (.strand []) rfl
-      (.step _ (ordered serialLaunch) _ (.strand []) rfl
-        (.step _ afterA _ (.strand []) rfl (.refl _))))
+  refine ⟨?_, by decide +kernel⟩
+  exact .step _ (ordered (Machine.start (program false))) _ (.strand []) (go_ok (by decide +kernel))
+    (.step _ serialLaunch _ (.strand []) (go_ok (by decide +kernel))
+      (.step _ (ordered serialLaunch) _ (.strand []) (go_ok (by decide +kernel))
+        (.step _ afterA _ (.strand []) (go_ok (by decide +kernel)) (.refl _))))
 
 def writeX : Access := { kind := .write, place := x }
 
@@ -129,18 +136,27 @@ def Wrote (m : M) (s o : StrandId) : Prop :=
   m.store.get? x = some (.owned (u8 9)) ∧
   m.trace.toList.getLast? = some { strand := s, origin := o, kind := .access writeX }
 
-/-- Actual and solo steps have the same successor here. The first
+def aloneWrite (i : Bool) := if i then go (program true) takeAll.solo child innerBirth
+  else go (program false) takeAll.solo b (born false)
+
+theorem wroteEarly : Wrote (written false) b b ∧ Wrote (aloneWrite false) b b := by
+  unfold Wrote
+  decide +kernel
+
+/-- Actual and solo steps agree on the event and destination. The first
 member is still at its first row when the second writes. -/
 theorem early :
     (born false).store.get? len = some (.owned (OwnFixture.u 0)) ∧
     (born false).store.get? x = some (.owned (u8 0)) ∧
     stepBy (program false) takeAll (born false) b = some (written false) ∧
-    stepBy (program false) takeAll.solo (born false) b = some (written false) ∧
-    StepsAlone (program false) takeAll.solo b (fun _ => True) (born false) (written false) ∧
-    Wrote (written false) b b ∧
+    stepBy (program false) takeAll.solo (born false) b = some (aloneWrite false) ∧
+    StepsAlone (program false) takeAll.solo b (fun _ => True) (born false) (aloneWrite false) ∧
+    (Wrote (written false) b b ∧ Wrote (aloneWrite false) b b) ∧
     ((written false).strand? [0]).map (·.completed) = some false ∧
     (written false).store.get? len = some (.owned (OwnFixture.u 0)) :=
-  ⟨rfl, rfl, rfl, rfl, .step _ (written false) _ trivial rfl (.refl _), ⟨rfl, rfl⟩, rfl, rfl⟩
+  ⟨by decide +kernel, by decide +kernel, go_ok (by decide +kernel), go_ok (by decide +kernel),
+    .step _ (aloneWrite false) _ trivial (go_ok (by decide +kernel)) (.refl _),
+    wroteEarly, by decide +kernel⟩
 
 def parent := go (program true) takeAll.solo b
 def orderedInner := parent (born true)
@@ -150,17 +166,20 @@ def resumed := parent (parent parentWrite)
 theorem nestedWrite :
     stepBy (program true) takeAll (born true) b = some innerBirth ∧
     stepBy (program true) takeAll innerBirth child = some (written true) ∧
-    stepBy (program true) takeAll.solo innerBirth child = some (written true) ∧
-    StepsAlone (program true) takeAll.solo child (fun _ => True) innerBirth (written true) ∧
-    Wrote (written true) child child ∧ Wrote parentWrite b child ∧
+    stepBy (program true) takeAll.solo innerBirth child = some (aloneWrite true) ∧
+    StepsAlone (program true) takeAll.solo child (fun _ => True) innerBirth (aloneWrite true) ∧
+    (Wrote (written true) child child ∧ Wrote (aloneWrite true) child child ∧ Wrote parentWrite b child) ∧
     (child, { keyC with taken := false }) ∈ orderedInner.members ∧
     StepsAlone (program true) takeAll.solo b (fun _ => True) (born true) resumed ∧
     resumed.originOf b = b ∧ resumed.store.get? x = some (.owned (u8 9)) :=
-  ⟨rfl, rfl, rfl, .step _ (written true) _ trivial rfl (.refl _),
-    ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, by decide +kernel,
-    .step _ orderedInner _ trivial rfl (.step _ parentWrite _ trivial rfl
-      (.step _ (parent parentWrite) _ trivial rfl (.step _ resumed _ trivial rfl (.refl _)))),
-    rfl, rfl⟩
+  ⟨go_ok (by decide +kernel), go_ok (by decide +kernel), go_ok (by decide +kernel),
+    .step _ (aloneWrite true) _ trivial (go_ok (by decide +kernel)) (.refl _),
+    by unfold Wrote; decide +kernel, by decide +kernel,
+    .step _ orderedInner _ trivial (go_ok (by decide +kernel))
+      (.step _ parentWrite _ trivial (go_ok (by decide +kernel))
+        (.step _ (parent parentWrite) _ trivial (go_ok (by decide +kernel))
+          (.step _ resumed _ trivial (go_ok (by decide +kernel)) (.refl _)))),
+    by decide +kernel⟩
 
 /-- The same event needs both entries. Removing either keeps the place
 reading and the trace fixed. -/
@@ -173,9 +192,9 @@ theorem twoViews :
     let i := n.trace.size - 1
     let e : Event := { strand := child, origin := child, kind := .access writeX }
     have cov : coveredInB sites (written true) = true := by decide +kernel
-    have he : n.trace[i]? = some e := by rfl
+    have he : n.trace[i]? = some e := by unfold i n e; decide +kernel
     intro z k mem yes pre
-    exact coveredIn_of_coveredInB cov i e writeX z k he rfl rfl mem yes pre
+    exact coveredIn_of_coveredInB cov i e writeX z k he rfl (by unfold i n; decide +kernel) mem yes pre
   constructor
   · intro h
     have bad := h b keyB (by decide +kernel) rfl ⟨[0], rfl⟩
@@ -282,8 +301,8 @@ theorem parentEvidence :
     (∀ st ∈ (written true).strands, MemberResources (written true) st) :=
   ⟨(outerPrefixes true).2 _ (.refl _), by unfold Race; decide +kernel,
     StrandSteps.taken_lt (src := .strand b) ((reached true).tail (s := .strand []) (launch true))
-      nestedWrite.1, rfl, rfl, (innerPrefixes.2 _ (.refl _)).resources,
-    (innerPrefixes.2 _ nestedWrite.2.2.2.1).resources⟩
+      nestedWrite.1, by decide +kernel, by decide +kernel, (innerPrefixes.2 _ (.refl _)).resources,
+    fun _ mem => resources_of (by decide +kernel) mem⟩
 
 /-- Exercise the same induction with two handles at birth. The child's
 solo cleanup leaves one handle, as its sibling has taken no step. -/
@@ -292,6 +311,6 @@ theorem frozen :
     (childEnd.obj? ([], 0)).map (·.handles) = some 1 ∧
     Local prog views childId (mach innerS) ∧ Local prog views childId childEnd := by
   have h := everyPrefix (S := views) child_birth ⟨12, by decide +kernel⟩
-  exact ⟨rfl, rfl, h.2 _ (.refl _), h.2 _ child_alone⟩
+  exact ⟨by decide +kernel, by decide +kernel, h.2 _ (.refl _), h.2 _ child_alone⟩
 
 end Probe.MemberEntryCase
