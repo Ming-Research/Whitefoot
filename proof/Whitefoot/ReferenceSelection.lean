@@ -200,13 +200,12 @@ theorem launchLookup {m : Machine SourcePt} {f : Frame SourcePt} {r : String} {h
     (launchStore m f).root? (.binding f.act r) = some (h.renamed (names f)) := by
   let b := Root.binding f.act r
   have raw : m.store.root? (names f b) = some h := by
-    simpa only [names, b, swapOwner, if_pos rfl] using read
+    simpa [names, b, swapOwner] using read
   have eq := Store.root?_renamed (names_inj f) m.store (names f b)
   rw [raw] at eq
   simp only [names, swapOwner_twice, Option.map_some] at eq
   exact eq
 
-end Kernel.ReferenceSelection
 /-- Physical root of a source path. An entry copy is a separate binding
 even when the parameter is one of a member's private variables. -/
 inductive RootAt (st : Store) (home : String → ActId) : SRoot → Sel → Prop
@@ -274,10 +273,10 @@ theorem Walk.extend {w : Valuation} (a : Walk v x ss y ds)
 /-- The header key used by a cover belongs to the variable which crossed
 the header, even after another variable copied that reference. -/
 inductive Route (L : Ledger) (act : ActId) (q : TargetPlace) : SRoot → Sel → Sel → List Place → Prop
-  | path {x y ds v} (plain : q.current = none)
+  | path {x y : Sel} {ds : List Place} {v : Valuation} (plain : q.current = none)
       (numbers : offsetValues (q.offsets.map (launchOffset L act)) = some v)
       (walk : Walk v x q.place.steps y ds) : Route L act q q.place.root x y ds
-  | cover {x y z ds es v w} (t : CurrentTarget) (e : LastBound) (base : TargetPlace)
+  | cover {x y z : Sel} {ds es : List Place} {v w : Valuation} (t : CurrentTarget) (e : LastBound) (base : TargetPlace)
       (current : q.current = some t) (entry : L.headers act (targetName t.loop t.holder) = some e)
       (whole : e.whole = some base)
       (saved : offsetValues (base.offsets.map (launchOffset L act)) = some v)
