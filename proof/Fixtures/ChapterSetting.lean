@@ -58,7 +58,8 @@ private theorem lawfulOfNames (ds : List (String × Decl))
   · intro id d h kind
     obtain ⟨⟨_, _⟩, he, rfl⟩ := Option.map_eq_some_iff.1 h
     have ok := List.all_eq_true.1 plain _ (List.mem_of_find?_eq_some he)
-    simpa [kind] using ok
+    simp at ok
+    exact ok.resolve_left (fun other => other kind)
   by_cases name : x = "limit"
   · subst name
     decide +kernel
