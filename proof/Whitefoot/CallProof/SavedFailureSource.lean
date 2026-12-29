@@ -183,8 +183,7 @@ theorem savedFailureSourceAtomicEdge {Ty : Type} [DecidableEq Ty] (r : ReadBodie
   have fixed : ({ fn := fn.name, pos := next.pos, phase := next.phase } : SourcePt) = next := by rw [target]
   have completes : throughCompletion fn.body pt.pos 13 ((next.pos, next.phase), []) =
       ((next.pos, next.phase), []) := by
-    unfold throughCompletion
-    rw [if_neg (by simp)]
+    simp [throughCompletion]
   simp only [edge, Option.map_some, completes, List.nil_append, fixed]
   generalize ended : leavingRootsBy posInfo fn pt.pos 13 next.pos next.phase [] = outgoing
   generalize queued : params.release { fn := fn.name, pos := pt.pos, phase := 13 } act outgoing = releases

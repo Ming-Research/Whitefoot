@@ -797,6 +797,30 @@ theorem savedFailureAfterControlEdge {f : Frame P} {name : String} {next : P}
 
 #print axioms savedFailureAfterControlEdge
 
+/-- After the whole-join row, a finite wait prefix keeps the value even
+if there is no successful join-completion step. -/
+theorem savedFailureThroughJoinEntry {f : Frame P} {name : String} {next : P}
+    {u : Machine P} {sources : List StepSource} {v : Owned}
+    (root : q.root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (step : stepAt c env m (.strand s) = some n)
+    (row : Code.rowAt c f.point f.act = .finish (.join next))
+    (unbound : joinsTakeUnboundStarts m f (execRow x.reach (Code.rowAt c f.point f.act) m.store []) = true)
+    (contexts : ∀ i ∈ f.children, ∃ child, m.strand? i = some child ∧ child.member = false)
+    (stored : m.store.get? q = some (.owned v)) (values : StartArgsAreValues c)
+    (rows : ∀ a, Reaches c env (Machine.start c) a → RowsStayLocalIn c env a)
+    (path : Confluence.Path (stepAt c env) n sources u)
+    (other : ∀ src ∈ sources, src ≠ .strand s) :
+    ResultUntouched c env m (.strand s :: sources) u q ∧ u.store.get? q = some (.owned v) := by
+  obtain ⟨alone, y, here, frames, mode, _, empty, children⟩ :=
+    savedFailureQuietJoinEntry root running step row unbound contexts
+  have reach := running.1.tail step
+  have waits := (savedFailureAcrossJoin (f := { f with children := [] }) root
+    reach here frames empty mode children values rows path other).1
+  exact ⟨(untouchedCons step path).2 ⟨alone, waits⟩,
+    keptValue reach ((place_kept running.1 step alone).trans stored) path waits⟩
+
+#print axioms savedFailureThroughJoinEntry
+
 /-- After a return queues its releases, the exit step and cleanup leave the
 failure alone and the eventual sink row returns the saved value. -/
 theorem savedFailureAfterScope {f : Frame P} {name : String} {ends : List String} {sink : P}
