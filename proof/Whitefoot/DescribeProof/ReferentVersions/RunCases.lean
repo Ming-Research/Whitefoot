@@ -160,7 +160,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     have since := returned_back h covered free so filled trace within hg name state ended into taken ret entry posts
       invs rest some_
     refine ⟨⟨support, returned_support h covered free so filled row trace within hg name state ended into taken ret
-      entry posts invs given⟩,
+      entry posts invs rest given⟩,
       ((traced_back h covered free so filled trace within hg name state whole taken ⟨first, holds⟩).trans
         (cuts.kept _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
           ⟨first, holds, cover⟩ (ret first holds cover).1.1.2.1)).trans

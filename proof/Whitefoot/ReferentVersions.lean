@@ -197,6 +197,8 @@ inductive TransferStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt
         (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
       InvariantsAtReturn (R.setting src) info
         (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
+      (∃ b after, ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
+        (FromCall (st.applyAll pre) info a1 a2 result.held args) after) →
       TransferStart R src m prior p (callContinuation (R.setting src) (st.applyAll pre) info) a2
         (FromCall (st.applyAll pre) info a1 a2 result.held args)
 

@@ -92,6 +92,9 @@ theorem returned_support {ms : List (Machine SourcePt)} (trace : R.Traced src s 
       (returnFrame (R.setting src) params result a1.store a2.store a2.history))
     (invs : InvariantsAtReturn (R.setting src) info
       (returnFrame (R.setting src) params result a1.store a2.store a2.history))
+    {b : ArrivalAt (R.setting src)} {after : SValuation → Prop}
+    (rest : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
+      (FromCall (st.applyAll pre) info a1 a2 result.held args) after)
     (some_ : ∃ v, FromCall (st.applyAll pre) info a1 a2 result.held args v) :
     ActsSupport body.row act (callContinuation (R.setting src) (st.applyAll pre) info) post a2
       (FromCall (st.applyAll pre) info a1 a2 result.held args) := by
@@ -106,7 +109,7 @@ theorem returned_support {ms : List (Machine SourcePt)} (trace : R.Traced src s 
   obtain ⟨kept, place, _⟩ := (ret v given cover).1.1
   exact listed_support h row (((begins st state).acts h.laws formed known taken ⟨v, given⟩).called h.laws call kept place)
     hg name listed (fills_at fills h.accepts h.reads h.laws hg name
-      (.returned s act state trace ended into taken ret entry posts invs) listed)
+      (.returned s act state trace ended into taken ret entry posts invs ⟨b, after, rest⟩) listed)
 
 /-- The acts of a transfer from either origin of a row's acts. -/
 theorem origin_support (origin : Origin R src m prior s act p st a inputs) (some_ : ∃ v, inputs v)
@@ -242,7 +245,7 @@ theorem returned_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act
   exact listed_back (post := []) h covered hg name S (by rw [List.append_nil]; exact listed) (by
     rw [List.append_nil]
     exact fills_at fills h.accepts h.reads h.laws hg name
-      (.returned s act state trace ended into taken ret entry posts invs) listed) rest some_
+      (.returned s act state trace ended into taken ret entry posts invs ⟨b, after, rest⟩) listed) rest some_
 
 theorem origin_back (origin : Origin R src m prior s act p st a inputs)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {pre post : List (Act (R.setting src))}

@@ -429,6 +429,49 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
       mem binding holds valid still
     exact heads.support_tags base.toPlace List.mem_cons_self d above
 
+/-- What holds before any post-call act. The return witnesses this
+continuation independently of the prefix to be checked. -/
+theorem continuation_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src) (types : P → TypesStep R src)
+    (ways : KeepsWays R src env start m prior)
+    (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
+    {s : StrandId} {act : ActId} {p q : SPt} {a b a1 a2 : ArrivalAt (R.setting src)}
+    {inputs args out : SValuation → Prop} (trace : R.Traced src s act (m :: prior) p a inputs)
+    (actual : SymReturn (R.symbolic src) (R.derives src) p a inputs a1 args a2 q b out)
+    (ended : R.CallEnded src s act (m :: prior) p q a a1 args a2)
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (at_ : R.stateAt src p = some S)
+    (taken : ActsTaken (R.setting src) S pre a a1 inputs args)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (returned : ∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v →
+      CallReturned (R.setting src) (S.applyAll pre) info v a1 a2 params result ∧
+      ReturnArgs (R.setting src) (S.applyAll pre) info v params)
+    (entry : ResultEntry (R.setting src) info result)
+    (ih : HoldsInState R src (AtPoint P) p a inputs) :
+    ∀ u, FromCall (S.applyAll pre) info a1 a2 result.held args u →
+      CoversUnder (R.setting src) (callContinuation (R.setting src) (S.applyAll pre) info) a2 u →
+      AtPoint P (callContinuation (R.setting src) (S.applyAll pre) info) u a2 := by
+  intro u hu cu
+  have laws := know.laws
+  have wf := know.states p S at_
+  obtain ⟨_, ok, call⟩ := call_transfer accepts know.reads into at_
+  have grown := (Identities.acts_ok laws pre S wf ok).2
+  obtain ⟨v, hv, cv, keeps⟩ := hu.1
+  have startAt := transfer_points know accepts plain types (call_transfer accepts know.reads into at_).1 wf taken
+    (ih S at_) v hv cv
+  obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
+  obtain ⟨callBack, given⟩ := returned v hv cv
+  have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
+  refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid hp)⟩
+  have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
+    params result v u A hv callBack given entry cv al keeps hu cu
+  have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+    (fun r x z g root place before still content =>
+      (ways.returns s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
+        v hv cv r x z g root place before still content).2.2)
+  exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
+    (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
+
 theorem return_points {w : Witness R} {permits : HostPermits} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
@@ -462,21 +505,7 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     have before := FormsProof.covers_down laws well cw
     refine AtPoint.quiet well more.wf.wellFormed more.quiet (fun _ _ => rfl) before cw
       (transfer_points know accepts plain types (continuation_listed into at_) called rest ?_ w hw before)
-    intro u hu cu
-    obtain ⟨v, hv, cv, keeps⟩ := hu.1
-    have startAt := transfer_points know accepts plain types (call_transfer accepts know.reads into at_).1 wf taken
-      (ih S at_) v hv cv
-    obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
-    obtain ⟨callBack, given⟩ := returned v hv cv
-    have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
-    refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid hp)⟩
-    have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
-      params result v u A hv callBack given entry cv al keeps hu cu
-    have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
-      (fun r x z g root place before still content =>
-        (ways.returns s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
-          v hv cv r x z g root place before still content).2.2)
-    exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
-      (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
+    exact continuation_points know accepts plain types ways validity resume trace actual ended into at_ taken
+      returned entry ih
 
 end Kernel.DescribeProof.HeldReferences
