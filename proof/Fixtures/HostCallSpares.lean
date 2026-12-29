@@ -1,3 +1,4 @@
+import Whitefoot.RowActsStatements.HostReferences
 import Fixtures.MapMeasures
 import Fixtures.OwnershipHostCornersTesting
 import Whitefoot.DescribeProof.PassedHost
@@ -117,5 +118,26 @@ def ends (L : Lowered) (j : Nat) (x : String) : Option (Bool × Bool) := do
 #eval expectNone "references at the host call" <| shapes.filterMap fun (n, L, j, own, other, _) =>
   let found := (ends (L other) j other, ends (L other) j own)
   if found == (some (true, false), some (false, true)) then none else some s!"{n}: {found}"
+
+/-! ## Equal lists of written places need not identify the reference -/
+
+-- Both empty slices contribute no places. An update adds its owned
+-- first operand, which cannot supply the missing base.
+example {σ : RelSetting} (ty : σ.Ty) (a b : Place) (old : Owned) (different : a ≠ b) :
+    (Held.range a.run []).targets = (Held.range b.run []).targets ∧
+    ¬ HostReferencesIn (σ := σ) [⟨"slice", a.root, .range a.run [], ty⟩]
+      [.owned old, .range b.run []] := by
+  refine ⟨rfl, fun h => ?_⟩
+  have mem := h _ List.mem_cons_self rfl
+  simp [Place.run, different] at mem
+
+-- The same entry selected using another key set gives the same write.
+example {σ : RelSetting} (ty : σ.Ty) (table entry a b : Place) (different : a ≠ b) :
+    (Held.range table.keyedBase [entry] [a]).targets = (Held.range table.keyedBase [entry] [b]).targets ∧
+    ¬ HostReferencesIn (σ := σ) [⟨"entries", table.root, .range table.keyedBase [entry] [a], ty⟩]
+      [.range table.keyedBase [entry] [b]] := by
+  refine ⟨rfl, fun h => ?_⟩
+  have mem := h _ List.mem_cons_self rfl
+  simp [different] at mem
 
 end HostCallSpares
