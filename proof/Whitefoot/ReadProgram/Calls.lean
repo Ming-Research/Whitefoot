@@ -335,6 +335,30 @@ def resolvePath (I : ChapterInput) (rootTy : SRoot → Option Ty) (capture : Str
 
 /-! ## Reference holders at an occurrence [REF-1, PRE-1] -/
 
+/-- Analyze once per function. Keep the ownership verdict together with
+the inputs, including any refusal and the loop convergence flag. -/
+structure ReferenceFacts where
+  cells : TypeCells Ty
+  answers : Nat → Query Ty → Bool
+  body : Body Ty
+  analysis : Analysis Ty
+
+def referenceFacts (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) : ReferenceFacts :=
+  letI : DecidableEq Ty := Ty.decEq
+  ⟨tc, pr, b, analyzeBody tc pr b⟩
+
+/-- The same event order as programEvsAll. A use after the last event
+may read the output, but an out-of-range occurrence has no state. -/
+def ReferenceFacts.atOccurrence (flow : ReferenceFacts) (j prior : Nat) : Option (AState Ty) := do
+  letI : DecidableEq Ty := Ty.decEq
+  guard flow.analysis.converged
+  let st ← (flow.analysis.pass.ins[j]?).bind id
+  let n ← flow.body.nodes[j]?
+  guard (prior ≤ n.evs.length)
+  let c : Ctx Ty :=
+    { tc := flow.cells, pr := flow.answers, body := flow.body, node := j, counted := countedAt flow.body j }
+  return (passEvents c st (n.evs.take prior)).1
+
 /-- Names for captured positions are local to the resolution table.
 The inverse checks the full symbol, including a header's root and path.
 A summary names the type at the selected target, before its suffix. -/
