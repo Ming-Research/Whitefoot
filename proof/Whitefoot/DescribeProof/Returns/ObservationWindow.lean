@@ -28,6 +28,30 @@ private theorem tag_kept {x y : Option Owned} {v : Nat}
   obtain ⟨a, rfl, eq⟩ := Option.map_eq_some_iff.mp same.symm
   exact (shape_parts eq).1.trans ha
 
+/-- The two sibling paths are known before recovering any address
+types. The support path may continue beyond the first child. -/
+theorem MeasureSupportAt.paths (support : MeasureSupportAt σ part base w steps) :
+    ∃ pre i j rest, base ++ steps.map RowStep.part = pre ++ [i] ∧ part.path = pre ++ (j :: rest) ∧
+      j ≠ Layout.slots ∧ j ≠ Layout.len ∧ j ≠ i := by
+  induction support with
+  | @measure pre a i j rest _ _ _ path slot len ne =>
+    exact ⟨pre, i, j, rest, rfl, path, slot, len, ne⟩
+  | field _ _ ih | payload _ _ ih =>
+    simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using ih
+
+/-- Agreement at a sibling includes every layout word under it. -/
+theorem ReadAlong.alike {x y : Option Owned} {q : Path}
+    (agree : ReadAlong x y q) (under : q <+: part.path) : StateProof.CallWrites.Alike x y part := by
+  have below : ∀ r : Path, q <+: r → x.bind (·.at? r) = y.bind (·.at? r) := by
+    rintro _ ⟨tail, rfl⟩
+    rw [at_append, at_append y, agree.1]
+  have value := below _ under
+  refine ⟨?_, fun _ _ => value, fun z _ _ => congrArg (fun a => lengthAdmits a z) value⟩
+  intro r pre _
+  rcases List.prefix_or_prefix_of_prefix pre under with above | deeper
+  · exact agree.2 _ above
+  · exact congrArg (Option.map Owned.shape) (below r deeper)
+
 /-- The last step selects a word at a storage type. Neither a stale tag
 nor a sibling of a different variant can establish the address. -/
 theorem MeasureSupportAt.window (support : MeasureSupportAt σ part base w steps)
@@ -81,7 +105,6 @@ theorem MeasureSupportAt.window (support : MeasureSupportAt σ part base w steps
       obtain ⟨v, held, tagged⟩ := Option.bind_eq_some_iff.mp (tag_kept same active)
       have target : partTy tc b v i = some u := by
         cases v <;> try cases tagged
-        cases tagged
         cases vs : tc.variants b with
         | nil => rw [vs] at variant; cases variant
         | cons =>
@@ -94,13 +117,13 @@ theorem MeasureSupportAt.window (support : MeasureSupportAt σ part base w steps
         simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using shapes)
       simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using next
 
-/-- A foreign write meeting the auxiliary word and the measured
+/-- A foreign entry meeting the auxiliary word and the measured
 entry together protect every parent of both words. This requires no
 assumption about the types or the tags at those parents. -/
 theorem parent_spared {body : Body T} {act : ActId} {e f : RowEntry} {c q : Place} {i j : Nat}
     (apart : ParameterWritesApart s body act)
     (read : e ∈ body.row) (measured : UnderEntry s act e (c.below [i]))
-    (write : f ∈ body.row) (cat : f.cat = .writes) (other : e.path.param ≠ f.path.param)
+    (write : f ∈ body.row) (other : e.path.param ≠ f.path.param)
     (foreign : UnderEntry s act f q) (hit : q.overlaps (c.below [j]) = true)
     {g : RowEntry} (member : g ∈ body.row) (writes : g.cat = .writes) (under : UnderEntry s act g p) :
     p.covers c = false := by
