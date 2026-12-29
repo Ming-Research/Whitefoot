@@ -2331,6 +2331,7 @@ import Whitefoot.DescribeProof.CalleeEnds.Single
 import Whitefoot.DescribeProof.CalleeEnds.Source
 import Whitefoot.DescribeProof.CalleeEnds.BodyEntry
 import Whitefoot.DescribeProof.CalleeEnds.Body
+import Whitefoot.DescribeProof.CalleeEnds.JoinedArguments
 import Whitefoot.DescribeProof.CalleeEnds.Supplied
 import Whitefoot.DescribeProof.CalleeEnds.Tags
 import Whitefoot.DescribeProof.CalleeEnds.Transport
