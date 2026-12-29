@@ -251,7 +251,7 @@ theorem sym_first {i : Sym} (live : ∀ x, c.body.syms.find? (·.1 == i) = some 
 
 /-- The first access of a place's resolution. -/
 theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = some sa) : First c a sa := by
-  unfold resolveAccesses at h
+  unfold resolveAccesses resolveWith at h
   cases through : holderOf c p with
   | some r =>
     simp only [through, List.cons_append, List.head?_cons, Option.some.injEq] at h
@@ -337,7 +337,7 @@ variable. -/
 theorem through_none (h : resolveAccesses kw c a p = []) : holderOf c p = none := by
   cases through : holderOf c p with
   | none => rfl
-  | some r => simp [resolveAccesses, through] at h
+  | some r => simp [resolveAccesses, resolveWith, through] at h
 
 /-- The first access of a place's resolution and of an access at the place
 after it. -/

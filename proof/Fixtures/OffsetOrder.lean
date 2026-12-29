@@ -200,7 +200,7 @@ private def described (e : Ev T) (sp : Spell := .bare) (take : Bool := false) : 
   let prog := L.prog.modify 0 fun b => { b with offsets := #[some (via "r", sp),
     some (at_ "a" [.index slotsTy 0], .bare)] }
   OwnCounter.rejectionsOf { L with prog, facts := L.facts ++ [
-    (0, .le 0 2), (0, .leLen 2 (via "p")), (0, .le 2 0), (0, .leLen 0 (via "p"))] }
+    (0, .le 0 2), (0, .leLen 2 (B "a")), (0, .le 2 0), (0, .leLen 0 (B "a"))] }
 
 #eval expectEq "a non-generic move of a copied offset" (described (bind (element 0)) .move)
   ["OWN-16 at node 4"]

@@ -111,87 +111,6 @@ storage written place `p` names. -/
 def wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : SAccess Ty :=
   ⟨.read, ls.map (·.extend [.measure w]), false, some (p.extend [.measure w]), none⟩
 
-/-- The reads resolving a written place makes, in order: the reference
-variable it reads through, or the atomic statement's binding whose reference
-names the state it is rooted at [SHARE-2], then, step by step, the binding each
-captured symbol is read from, and the descriptor words a subscript, range,
-page or part step reads from the storage before it. A key step reads the
-binding of its reference and the bytes it names, as many as `kw` gives
-(`keyAccesses`); a segment step reads its index.
-
-A segment index or `all` as the last written step is the formation of the
-reference, for OP-4 admits a run selector only there, below its length and
-below a further subscript, and it then reads what determines the length the
-reference captures [REF-4]. `all` reads the element total, and a segment index
-the run's boundaries (`Layout.bounds`), which are one part of the storage: the
-model has no separate word for `s[i].len`, so this part stands for it. Only a
-write of the whole run changes either, as in the specification. No row names these
-words, a ring's `head` or a segment's boundaries: each is one of
-`Loc.positionReads` of a location the place resolves to
-(`resolveAccesses_position`), so a row that covers a read of the location
-covers them. The `len` a page or a window part reads is not, and a path names
-it. -/
-def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
-  let head : List (SAccess Ty) :=
-    match holderOf c p, p.root with
-    | some r, _ => [⟨.read, [bindingLoc r], false, none, none⟩]
-    | none, .state x => [⟨.read, [bindingLoc x], false, none, none⟩]
-    | none, _ => []
-  let (d, written) := writtenSteps c p
-  head ++ (List.range written.length).flatMap fun n =>
-    let base := p.take (d + n)
-    let pre := resolve st base
-    let one := !pre.any Loc.elems
-    let last := n + 1 == written.length
-    let reads := fun (t : Ty) =>
-      if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
-    match written[n]? with
-    | some (.index t i) => symRead c.body i ++ reads t
-    | some (.key i) => keyAccesses kw c.body st i
-    | some (.segment _ i) => symRead c.body i ++ (if last then [wordRead pre base Layout.bounds] else [])
-    | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
-    | some (.range t lo hi) => symRead c.body lo ++ symRead c.body hi ++ reads t
-    | some (.page t k) => symRead c.body k ++ [wordRead pre base Layout.len] ++ reads t
-    | some (.part _ _) =>
-      [wordRead pre base Layout.len, wordRead pre base Layout.head, wordRead pre base Layout.cap]
-    | _ => []
-
-omit [DecidableEq Ty] in
-/-- Resolving a place only reads. -/
-theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
-    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) : sa.kind = .read := by
-  have sym (i : Sym) : (symRead (Ty := Ty) c.body i).all (fun sa => sa.kind == .read) = true := by
-    unfold symRead
-    split <;> rfl
-  have key (i : Sym) : (keyAccesses kw c.body st i).all (fun sa => sa.kind == .read) = true := by
-    unfold keyAccesses
-    split
-    · refine List.all_eq_true.mpr fun x hx => ?_
-      rcases List.mem_cons.mp hx with rfl | hx
-      · rfl
-      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
-        rfl
-    · rfl
-  have reads {xs : List (SAccess Ty)} (mem : sa ∈ xs)
-      (all : xs.all (fun sa => sa.kind == .read) = true) : sa.kind = .read := by
-    simpa using List.all_eq_true.mp all sa mem
-  unfold resolveAccesses at h
-  generalize writtenSteps c p = w at h
-  obtain ⟨d, written⟩ := w
-  dsimp only at h
-  rcases List.mem_append.mp h with h | h
-  · split at h <;> simp at h <;> subst h <;> rfl
-  · obtain ⟨n, _, h⟩ := List.mem_flatMap.mp h
-    refine reads h ?_
-    clear h
-    split
-    all_goals first
-      | exact key _
-      | exact sym _
-      | rfl
-      | (split <;> rfl)
-      | (simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl)
-
 /-- Whether a written place is the length of the run of elements a reference
 variable names, `r^.len`: the count the reference captured when it was formed,
 which no place holds. -/
@@ -242,6 +161,164 @@ theorem valueRead_static (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     valueRead oneRead c st p = [⟨.read, resolve st p, false, some p, none⟩] := by
   simp [valueRead, lengthOmitted, oneRead]
 
+/-- The reads resolving a written place makes, in order: the reference
+variable it reads through, or the atomic statement's binding whose reference
+names the state it is rooted at [SHARE-2], then, step by step, the operand of
+each captured symbol, and the descriptor words a subscript, range,
+page or part step reads from the storage before it. A key step reads the
+binding of its reference and the bytes it names, as many as `kw` gives
+(`keyAccesses`); a segment step reads its index.
+
+A segment index or `all` as the last written step is the formation of the
+reference, for OP-4 admits a run selector only there, below its length and
+below a further subscript, and it then reads what determines the length the
+reference captures [REF-4]. `all` reads the element total, and a segment index
+the run's boundaries (`Layout.bounds`), which are one part of the storage: the
+model has no separate word for `s[i].len`, so this part stands for it. Only a
+write of the whole run changes either, as in the specification. No row names these
+words, a ring's `head` or a segment's boundaries: each is one of
+`Loc.positionReads` of a location the place resolves to
+(`resolveAccesses_position`), so a row that covers a read of the location
+covers them. The `len` a page or a window part reads is not, and a path names
+it. -/
+def resolveWith (offset : Sym → List (SAccess Ty)) (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  let head : List (SAccess Ty) :=
+    match holderOf c p, p.root with
+    | some r, _ => [⟨.read, [bindingLoc r], false, none, none⟩]
+    | none, .state x => [⟨.read, [bindingLoc x], false, none, none⟩]
+    | none, _ => []
+  let (d, written) := writtenSteps c p
+  head ++ (List.range written.length).flatMap fun n =>
+    let base := p.take (d + n)
+    let pre := resolve st base
+    let one := !pre.any Loc.elems
+    let last := n + 1 == written.length
+    let reads := fun (t : Ty) =>
+      if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
+    match written[n]? with
+    | some (.index t i) => offset i ++ reads t
+    | some (.key i) => keyAccesses kw c.body st i
+    | some (.segment _ i) => offset i ++ (if last then [wordRead pre base Layout.bounds] else [])
+    | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
+    | some (.range t lo hi) => offset lo ++ offset hi ++ reads t
+    | some (.page t k) => offset k ++ [wordRead pre base Layout.len] ++ reads t
+    | some (.part _ _) =>
+      [wordRead pre base Layout.len, wordRead pre base Layout.head, wordRead pre base Layout.cap]
+    | _ => []
+
+/-- Fold over an operand, using that same walk at every depth. Keep both
+widths available so that the static and realized lists share one induction. -/
+def nestedReads (c : Ctx Ty) (st : AState Ty) : Sym → ReadWidths → List (SAccess Ty) :=
+  c.body.foldOffset (fun _ _ => []) fun p _ child kw =>
+    resolveWith (fun i => symRead c.body i ++ child i kw) kw c st p ++ valueRead kw c st p
+
+def offsetReads (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (i : Sym) : List (SAccess Ty) :=
+  symRead c.body i ++ nestedReads c st i kw
+
+def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  resolveWith (offsetReads kw c st) kw c st p
+
+/-- Resolution without the reads contributed by composite operands. -/
+def directAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  resolveWith (symRead c.body) kw c st p
+
+omit [DecidableEq Ty] in
+theorem nestedReads_induct {c : Ctx Ty} {st : AState Ty}
+    (P : (ReadWidths → List (SAccess Ty)) → Prop)
+    (empty : P (fun _ => []))
+    (step : ∀ (p : RPlace Ty) (child : Sym → ReadWidths → List (SAccess Ty)), (∀ i, P (child i)) →
+      P (fun kw => resolveWith (fun i => symRead c.body i ++ child i kw) kw c st p ++ valueRead kw c st p))
+    (i : Sym) : P (nestedReads c st i) := by
+  unfold nestedReads
+  cases i with
+  | header => rw [Body.foldOffset]; exact empty
+  | «at» n =>
+    induction n using Nat.strongRecOn with
+    | ind n ih =>
+      rw [Body.foldOffset]
+      split
+      · exact empty
+      · apply step
+        intro j
+        cases j with
+        | header => exact empty
+        | «at» m =>
+          dsimp only
+          split
+          · exact ih m (by assumption)
+          · exact empty
+
+/-- An integer operand and the descriptors needed to select it can only
+read ordinary storage. -/
+def SAccess.ordinaryRead (sa : SAccess Ty) : Bool :=
+  sa.kind == .read && !sa.updateTarget && !sa.isWord
+
+omit [DecidableEq Ty] in
+private theorem resolveWith_reads {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {offset : Sym → List (SAccess Ty)} (sym : ∀ i, (offset i).all SAccess.ordinaryRead = true) :
+    (resolveWith offset kw c st p).all SAccess.ordinaryRead = true := by
+  have key (i : Sym) : (keyAccesses kw c.body st i).all SAccess.ordinaryRead = true := by
+    unfold keyAccesses
+    split
+    · refine List.all_eq_true.mpr fun x hx => ?_
+      rcases List.mem_cons.mp hx with rfl | hx
+      · rfl
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
+        rfl
+    · rfl
+  unfold resolveWith
+  generalize writtenSteps c p = w
+  obtain ⟨d, written⟩ := w
+  dsimp only
+  rw [List.all_append, Bool.and_eq_true]
+  constructor
+  · split <;> rfl
+  · refine List.all_eq_true.mpr fun sa mem => ?_
+    obtain ⟨n, _, h⟩ := List.mem_flatMap.mp mem
+    have reads {xs : List (SAccess Ty)} (mem : sa ∈ xs)
+        (all : xs.all SAccess.ordinaryRead = true) : sa.ordinaryRead = true :=
+      List.all_eq_true.mp all sa mem
+    refine reads h ?_
+    clear h
+    split
+    all_goals first
+      | exact key _
+      | rfl
+      | (split <;> rfl)
+      | (simp only [List.all_append, sym, Bool.true_and] <;> first | rfl | split <;> rfl)
+
+omit [DecidableEq Ty] in
+theorem offsetReads_ordinary (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (i : Sym) :
+    (offsetReads kw c st i).all SAccess.ordinaryRead = true := by
+  have sym (j : Sym) : (symRead c.body j).all SAccess.ordinaryRead = true := by
+    unfold symRead
+    split <;> rfl
+  unfold offsetReads
+  rw [List.all_append, sym, Bool.true_and]
+  refine nestedReads_induct (c := c) (st := st)
+    (fun f => (f kw).all SAccess.ordinaryRead = true) rfl ?_ i
+  intro p child ih
+  rw [List.all_append, Bool.and_eq_true]
+  constructor
+  · apply resolveWith_reads
+    intro j
+    rw [List.all_append, sym, ih, Bool.true_and]
+  · unfold valueRead
+    split <;> rfl
+
+omit [DecidableEq Ty] in
+theorem resolveAccesses_ordinary {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) :
+    sa.kind = .read ∧ sa.updateTarget = false ∧ sa.isWord = false := by
+  have ok := List.all_eq_true.mp (resolveWith_reads (kw := kw) (c := c) (st := st) (p := p)
+    (offsetReads_ordinary kw c st)) sa h
+  simpa [SAccess.ordinaryRead, and_assoc] using ok
+
+omit [DecidableEq Ty] in
+theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) : sa.kind = .read :=
+  (resolveAccesses_ordinary h).1
+
 omit [DecidableEq Ty] in
 /-- A captured length is resolved by one read, of the reference. -/
 theorem captured_resolve {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
@@ -261,7 +338,7 @@ theorem captured_resolve {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RP
     have holder : holderOf c p = some r := by simp [holderOf, root, steps, ref]
     have parts : writtenSteps c p = (1, [.measure Layout.len]) := by simp only [writtenSteps, holder, steps]
     refine ⟨by simp [steps], r, ?_⟩
-    unfold resolveAccesses
+    unfold resolveAccesses resolveWith
     rw [parts, holder]
     rfl
   · cases h
@@ -3168,8 +3245,8 @@ def runLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
     let last := i + 1 == written.length
     let word : Option (Nat × Nat) :=
       match written[i]? with
-      | some (.page _ k) => some ((symRead c.body k).length, Layout.len)
-      | some (.segment _ k) => if last then some ((symRead c.body k).length, Layout.bounds) else none
+      | some (.page _ k) => some ((offsetReads (keyWidths val) c a k).length, Layout.len)
+      | some (.segment _ k) => if last then some ((offsetReads (keyWidths val) c a k).length, Layout.bounds) else none
       | some (.segAll _) => if last then some (0, Layout.cap) else none
       | _ => none
     if let some (index, w) := word then
