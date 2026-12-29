@@ -383,7 +383,8 @@ def pageBound (x : String) := Stated.rel (.cmp .le (byRef "pages.len") (.measure
 
 def scopedBound (entry : Bool) (x : String) : Stated :=
   let base := fun y => Term.deref (if entry then .entry (.name y) else .name y)
-  .range { name := "pages", binders := [], guards := [.cmp .eq (number 0) (number 0)],
+  .range {
+    name := "pages", binders := [], guards := [.cmp .eq (number 0) (number 0)],
     concl := [.cmp .le (.measure (base "p") "pages.len") (.measure (base x) "cap")] }
 
 def scopedReads (entry : Bool) :=

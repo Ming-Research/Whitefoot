@@ -1015,13 +1015,13 @@ theorem Base.measure_facts (B : Base E v entry now hist) {J : Interp} (hJ : Belo
   unfold allMeasures at walk
   have visit := (closure_valued (visit := visitMeasure E { needs := true }) (fun _ => True)
     (fun _ _ _ _ _ _ => trivial) _ _ _ _ walk (fun _ _ => trivial) item mem).1
-  obtain ⟨r, got, h1⟩ := bind_ok h1
-  have hr := (visit_spec visit).1 r (by
-    split at got
-    · rename_i eq
-      cases got
-      exact eq
-    · cases got)
+  cases got : item.2.result with
+  | none => rw [got] at h1; cases h1
+  | some r =>
+  rw [got] at h1
+  have hr := (visit_spec visit).1 r got
+  obtain ⟨r', ok, h1⟩ := bind_ok h1
+  cases ok
   obtain ⟨e, he, h1⟩ := bind_ok h1
   split at h1
   · cases h1
