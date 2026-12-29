@@ -2288,6 +2288,7 @@ import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
 import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
 import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
+import Whitefoot.DescribeProof.ReferentVersions.HeaderRuns
 import Whitefoot.DescribeProof.ReferentVersions.Outer
 import Whitefoot.DescribeProof.ReferentVersions.Stored
 import Whitefoot.DescribeProof.ReferentVersions.Separation

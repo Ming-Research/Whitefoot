@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
+import Whitefoot.DescribeProof.ReferentVersions.HeaderRuns
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 
@@ -13,6 +13,11 @@ example : EveryRun fun R src s id fn _ known used history =>
     LoopEntryPassed R src s id fn known used history :=
   loopsPassTheirEntry_of
 
+example : EveryRun fun R src s id fn row known used history =>
+    BareHeaders R src fn row → HeadersUnderCuts R src s id fn row known used history :=
+  headers_of_bare
+
+#print axioms headers_of_bare
 #print axioms PassedEntry.enter
 #print axioms PassedEntry.extend
 
