@@ -34,10 +34,10 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
     (callee : info.callee = t.name)
     (noneWritten : (R.setting src).rowWrites info.callee = [])
     (plain : ∀ x, ¬ info.readsThrough x)
-    (folds : StoresFold a)
+    (folds : StoresFold a) (typed : StoreTyped (R.setting src) st a)
     (given : ∀ v, args v → CoversUnder (R.setting src) st a v → ReturnArgs (R.setting src) st info v params)
     (checked : ∀ v, args v → CoversUnder (R.setting src) st a v →
-      StoreTyped (R.setting src) st a ∧ callCompared (R.setting src) st info v a.store params = true)
+      callCompared (R.setting src) st info v a.store params = true)
     (result : RootEntry (R.setting src).toRelSetting) :
     StoreKept R src ms s made earlier g store events (.host host owned waits dest writes next)
       st info a args { a with history := R.history src atEnd.trace } params result atEnd := by
@@ -46,7 +46,7 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
   have empty : callWrites (R.setting src) info st.canon = [] := by simp [callWrites, noneWritten]
   refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, given, ?_, ended, rfl, ?_, ?_⟩
   · intro v hv cov available
-    obtain ⟨typed, compared⟩ := checked v hv cov
+    have compared := checked v hv cov
     exact InPlaceCalls.returned_unchanged typed folds empty compared
       (by simp only [rowExecuted, noRow, Option.all_none])
       (by simp only [rowAgrees, noRow, Option.all_none])

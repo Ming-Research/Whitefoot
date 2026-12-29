@@ -495,12 +495,13 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     dest = saved ∧ resume = some next ∧ waits = t.waits ∧ fn = t.name ∧
     (∃ names, t.kind = .host fn names false) ∧
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
+    StoresFold a1 ∧ StoreTyped (R.setting src) (st.applyAll before) a1 ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ReturnArgs (R.setting src) (st.applyAll before) info v params := by
   obtain ⟨_, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
   have transfer := EntryRows.owed_transfer h.reads owed at_.state
-  obtain ⟨_, _, v, hv, cov⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
+  obtain ⟨wf, folds, v, hv, cov⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
   have each := given.2.2.2.2.2
   obtain ⟨params, ret, callee, owned, places⟩ := each v hv cov
@@ -528,6 +529,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
   obtain ⟨targets, passed⟩ := host_passed agree formed same ctx good
     ret ranges owned places
   refine ⟨destination, resumed, waits_, callee.trans same, kind, same, contract, ctx, type.trans agree.result.1,
+    folds, InPlaceCalls.covered_typed h.laws wf (InPlaceCalls.arguments_rooted good) cov,
     params, targets, passed, ?_⟩
   intro u hu cover
   obtain ⟨other, args_, _, owned_, _⟩ := each u hu cover

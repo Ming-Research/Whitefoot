@@ -322,6 +322,12 @@ theorem returned_unchanged (typed : StoreTyped σ st a) (folds : StoresFold a)
               · exact beq_self_eq_true _
               · exact decide_eq_true rfl
 
+/-- Both host and operation calls check the formal roots before
+evaluating the declared effects. -/
+theorem arguments_rooted (formed : info.argumentsFormed st = true) : st.formalsRooted = true := by
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
+  exact formed.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1
+
 /-- A call that passes values only leaves its caller the arrival its arguments
 are evaluated at, with any history: it wrote nothing there. -/
 theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
@@ -333,9 +339,7 @@ theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : 
       u.available σ (returnFrame σ params result a.store a.store history)) :
     CallReturned σ st info v a { a with history } params result := by
   have refs := refs_none formed args owned
-  have rooted : st.formalsRooted = true := by
-    simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
-    exact formed.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1
+  have rooted := arguments_rooted formed
   have writes := writes_none (st := st) refs
   have typed := covered_typed laws hw rooted hc
   have plain : ∀ p ∈ info.ctx.params, σ.referent p.2 = none := by
