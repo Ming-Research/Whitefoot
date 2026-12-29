@@ -54,7 +54,7 @@ theorem splitAt (lt : k < r.size) :
 theorem last (end_ : k+1 = r.size) :
     r.remaining o base tail (k+1) = tail ∧ r.lo + (k : Int) + 1 = r.hi := by
   constructor
-  · rw [remaining, List.drop_eq_nil_of_le (by rw [stack, Launch.columnSize, r.length, end_]), List.nil_append]
+  · rw [remaining, List.drop_eq_nil_of_le (by rw [stack, Launch.columnSize, r.length, end_]; exact Nat.le_refl _), List.nil_append]
   · unfold size at end_
     omega
 
@@ -63,7 +63,7 @@ theorem first : r.value 0 = .owned (.int 64 false r.lo) := by simp [value]
 theorem successor (lt : k+1 < r.size) :
     r.value (k+1) = .owned (.int 64 false (r.lo + (k : Int) + 1)) ∧
     r.remaining o base tail (k+1) = r.child o base (k+1) :: r.remaining o base tail (k+2) := by
-  exact ⟨by simp [value, add_assoc], r.splitAt o base tail lt⟩
+  exact ⟨by simp [value, Int.add_assoc], r.splitAt o base tail lt⟩
 
 theorem fits (lo : 0 ≤ r.lo) (hi : r.hi ≤ 18446744073709551615) (lt : k < r.size) :
     0 ≤ r.lo + (k : Int) ∧ r.lo + (k : Int) + 1 ≤ r.hi ∧

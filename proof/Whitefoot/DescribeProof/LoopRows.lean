@@ -144,18 +144,51 @@ private theorem prepared {names : List String} {home : String → ActId}
 
 variable {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {lo hi : Int}
 
+/-- The starter may itself be an iteration. Keep the enclosing member
+while moving the guard and the update to the bindings it actually uses. -/
+def withinFrame (inside : Option MemberAt) (a : ActId) (row : Row SourcePt) :=
+  match inside with
+  | none => row
+  | some v => v.row a row
+
+variable {inside : Option MemberAt}
+
+private theorem readIn (a : ActId) (n : String) (k : Held → Row SourcePt) :
+    withinFrame inside a (.read (Place.binding a n) k) =
+    .read (Place.binding (homeIn inside a n) n) fun v => withinFrame inside a (k v) := by
+  cases inside <;> simp [withinFrame, MemberAt.row, MemberAt.place, Place.binding, homeIn]
+
+private theorem gotoIn (a : ActId) (p : SourcePt) :
+    withinFrame inside a (.finish (.goto p)) = .finish (.goto (backTo inside p)) := by
+  cases inside <;> rfl
+
+private theorem refsIn (a : ActId) (names : List String) (args : List (String × Held))
+    (k : List (String × Held) → SourcePt) :
+    withinFrame inside a (readRefs (fun _ => a) names args (fun xs => .finish (.goto (k xs)))) =
+    readRefs (homeIn inside a) names args (fun xs => .finish (.goto (backTo inside (k xs)))) := by
+  induction names generalizing args with
+  | nil => exact gotoIn _ _
+  | cons n ns ih => simp only [readRefs, readIn, ih]
+
+private theorem writeIn (a : ActId) (n : String) (x : Int) (p : SourcePt) :
+    withinFrame inside a (.write (Place.binding a n) (.owned (.int 64 false x)) (.finish (.goto p))) =
+    .write (Place.binding (homeIn inside a n) n) (.owned (.int 64 false x))
+      (.finish (.goto (backTo inside p))) := by
+  cases inside <;> simp [withinFrame, MemberAt.row, MemberAt.place, Place.binding, homeIn,
+    MemberAt.held, MemberAt.control, backTo]
+
 /-- A failed test preserves the actual lower value even for a descending range.
 A successful test records both values before any member is installed. -/
 theorem guardRow (info : posInfo fn pt.pos = some pi)
-    (binder : t.get? ((Place.binding own (loopBinder pi.stmt pt.pos)).redirectBy r.redirect) =
+    (binder : t.get? ((Place.binding (homeIn inside own (loopBinder pi.stmt pt.pos)) (loopBinder pi.stmt pt.pos)).redirectBy r.redirect) =
       some (.owned (.int 64 false lo)))
-    (upper : t.get? ((Place.binding own (hiddenName "upper" pt.pos)).redirectBy r.redirect) =
+    (upper : t.get? ((Place.binding (homeIn inside own (hiddenName "upper" pt.pos)) (hiddenName "upper" pt.pos)).redirectBy r.redirect) =
       some (.owned (.int 64 false hi)))
-    (h : execRow r (loopHeaderRow fn pt own) t acc = .ok u evs ctl) :
-    u = t ∧ ((hi ≤ lo ∧ ctl = .goto { pt with phase := leavePhase 1 }) ∨
-      (lo < hi ∧ ∃ refs, ctl = .goto { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none) } ∧ refs.map Prod.fst = usedRefs fn [pt.pos] ∧
-        ∀ x ∈ refs, t.get? ((Place.binding own x.1).redirectBy r.redirect) = some x.2)) := by
-  simp only [loopHeaderRow, info] at h
+    (h : execRow r (withinFrame inside own (loopHeaderRow fn pt own)) t acc = .ok u evs ctl) :
+    u = t ∧ ((hi ≤ lo ∧ ctl = .goto (backTo inside { pt with phase := leavePhase 1 })) ∨
+      (lo < hi ∧ ∃ refs, ctl = .goto (backTo inside { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none) }) ∧ refs.map Prod.fst = usedRefs fn [pt.pos] ∧
+        ∀ x ∈ refs, t.get? ((Place.binding (homeIn inside own x.1) x.1).redirectBy r.redirect) = some x.2)) := by
+  simp only [loopHeaderRow, info, readIn] at h
   obtain ⟨_, _, read, row⟩ := read_ok h
   cases binder.symm.trans read
   obtain ⟨_, _, read', row'⟩ := read_ok row
@@ -163,23 +196,25 @@ theorem guardRow (info : posInfo fn pt.pos = some pi)
   simp only at row'
   split at row'
   · rename_i lt
+    rw [refsIn] at row'
     obtain ⟨same, refs, go, names, reads⟩ := prepared (k := fun refs =>
-      { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none) }) row'
+      backTo inside { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none) }) row'
     exact ⟨same, .inr ⟨lt, refs, go, names, fun x hx => (reads x hx).resolve_left List.not_mem_nil⟩⟩
   · rename_i ge
-    simp only [execRow] at row'
+    simp only [gotoIn, execRow] at row'
     cases row'
     exact ⟨rfl, .inl ⟨by omega, rfl⟩⟩
 
 theorem endRow (info : posInfo fn pt.pos = some pi) (plain : r.redirect = [])
-    (upper : t.get? (Place.binding own (hiddenName "upper" pt.pos)) = some (.owned (.int 64 false hi)))
-    (h : execRow r (loopEndRow fn pt own) t acc = .ok u evs ctl) :
-    u = t.setRoot (.binding own (loopBinder pi.stmt pt.pos)) (some (.owned (.int 64 false hi))) ∧
-    ctl = .goto { pt with phase := 2 } := by
-  simp only [loopEndRow, info] at h
+    (upper : t.get? (Place.binding (homeIn inside own (hiddenName "upper" pt.pos)) (hiddenName "upper" pt.pos)) = some (.owned (.int 64 false hi)))
+    (h : execRow r (withinFrame inside own (loopEndRow fn pt own)) t acc = .ok u evs ctl) :
+    u = t.setRoot (.binding (homeIn inside own (loopBinder pi.stmt pt.pos)) (loopBinder pi.stmt pt.pos)) (some (.owned (.int 64 false hi))) ∧
+    ctl = .goto (backTo inside { pt with phase := 2 }) := by
+  simp only [loopEndRow, info, readIn] at h
   obtain ⟨_, _, read, row⟩ := read_ok h
   rw [plain] at read
   cases upper.symm.trans read
+  simp only [writeIn] at row
   obtain ⟨_, next⟩ := write_ok plain row
   simp only [execRow] at next
   cases next
