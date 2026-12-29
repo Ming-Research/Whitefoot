@@ -17,10 +17,42 @@ theorem ordinaryHeader (f : SourceFn) (pt : SourcePt) (act : ActId) (pi : PosInf
     (info : posInfo f pt.pos = some pi) :
     loopHeaderRow f pt act = headerReads (Place.binding act (loopBinder pi.stmt pt.pos))
       (Place.binding act (hiddenName "upper" pt.pos)) (fun _ => act) (usedRefs f [pt.pos])
-      (fun lo hi refs => { pt with phase := loopLaunchPhase,
-        caller := some (.launch (some (lo,hi)) refs none) }) { pt with phase := leavePhase 1 } := by
+      (fun lo hi refs => { pt with phase := loopLaunchPhase, caller := some (.launch (some (lo,hi)) refs none) }) { pt with phase := leavePhase 1 } := by
   rw [loopHeaderRow, info]
   rfl
+
+/-- Nested preparation relocates the reads. The value a read returned
+already contains its selected places and is carried unchanged. -/
+theorem nestedRefs (w : MemberAt) (act : ActId) (names : List String)
+    (seen : List (String × Held)) (next : List (String × Held) → SourcePt) :
+    w.row act (readRefs (fun _ => act) names seen fun refs => .finish (.goto (next refs))) =
+      readRefs (w.home act) names seen fun refs => .finish (.goto (w.next (next refs))) := by
+  induction names generalizing seen with
+  | nil => simp [readRefs, MemberAt.row, MemberAt.control]
+  | cons n names ih =>
+    rw [readRefs, MemberAt.row, readRefs]
+    have eq : w.place act (Place.binding act n) = Place.binding (w.home act n) n := by
+      simp [MemberAt.place, Place.binding]
+    rw [eq]
+    exact congrArg (Row.read _) (funext fun h => ih (seen ++ [(n,h)]))
+
+theorem nestedHeader (w : MemberAt) (act : ActId) (lower upper : Place)
+    (names : List String) (next : Int → Int → List (String × Held) → SourcePt) (leave : SourcePt) :
+    w.row act (headerReads lower upper (fun _ => act) names next leave) =
+      headerReads (w.place act lower) (w.place act upper) (w.home act) names
+        (fun lo hi refs => w.next (next lo hi refs)) (w.next leave) := by
+  unfold headerReads
+  rw [MemberAt.row]
+  apply congrArg (Row.read _)
+  funext i
+  rw [MemberAt.row]
+  apply congrArg (Row.read _)
+  funext u
+  split
+  · split
+    · exact nestedRefs w act names [] _
+    · simp [MemberAt.row, MemberAt.control]
+  · simp [MemberAt.row]
 
 def UnsignedAt (s : Store) (p : Place) : Prop :=
   ∀ n, s.get? p = some (.owned (.int 64 false n)) → 0 ≤ n ∧ n < 2 ^ 64
@@ -65,6 +97,8 @@ theorem HeaderInput.saved {code : Started SiteCode} {env : Env} {ms : Nat → Ma
     · cases ran
   · cases ran
 
+#print axioms ordinaryHeader
+#print axioms nestedHeader
 #print axioms HeaderInput.saved
 
 end Kernel.MemberEntry
