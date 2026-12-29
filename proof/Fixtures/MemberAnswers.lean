@@ -1,7 +1,7 @@
 import Fixtures.OverlapStates
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
-import Whitefoot.SafetyProof.Ordered
+import Whitefoot.SafetyProof.Assembly
 
 /-! # The store read by an ordered iteration's length question
 
@@ -32,7 +32,7 @@ theorem no_raw_state {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssemb
     (node : d.nodes f.point = some (k, j)) (x : Sym) (root : SRoot)
     (yes : R.answers i.src k j (.ltLen x ⟨root, [.deref]⟩) = true)
     (absent : lenOf (R.cells i.src) (fun _ => 0) (ms n).store f.readAct ⟨root, [.deref]⟩ = none) :
-    ¬ i.MemberTurn d ms n := by
+    ¬ i.MemberTurn d SafetyAssembly.Input.rawStore ms n := by
   intro turn
   have ok := turn.state s st f k j run node _ (KeyVals.refl _) (.ltLen x ⟨root, [.deref]⟩) rfl yes
   rw [Query.holds, length_eq _ _ (fun _ => 0), absent] at ok

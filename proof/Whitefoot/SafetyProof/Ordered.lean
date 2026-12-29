@@ -88,7 +88,7 @@ abbrev Event := Machine SourcePt
 abbrev Path := List Event
 abbrev Rows (m : Event) :=
   RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal m
-abbrev Answers (m : Event) :=
+abbrev RawAnswers (m : Event) :=
   ProvesHoldsAt i.code i.env (R.cells i.src) (R.answers i.src) d.nodes d.ownVal m
 abbrev Description (m : Event) (xs : Path) :=
   ArrivalsDescribedIn (R.setting i.src) (R.symbolic i.src) (R.derives i.src) (R.history i.src)
@@ -103,6 +103,21 @@ abbrev Coverage (m : Event) (xs : Path) :=
 reads its starter's activation we need the member version from #2253. -/
 def OwnReads (m : Event) : Prop :=
   ∀ u, PassesThrough i.code i.env m u → ∀ s st f, RunningFrame i.code i.env u s st f → f.readAct = f.act
+
+/-- Only the store is projected. Running frames and valuations still
+belong to the original machine. -/
+abbrev sourceStore (m : Event) := (m.asStatements (R.code i.src)).store
+
+def AnswersAt (store : Store) (m : Event) : Prop :=
+  ∀ s st f k j, RunningFrame i.code i.env m s st f → d.nodes f.point = some (k, j) →
+    ∀ v, KeyVals (d.ownVal m f) v → ∀ q, R.answers i.src k j q = true →
+      q.answerHolds (R.cells i.src) v store f.readAct = true
+
+/-- OwnReads concerns every predecessor, so the member branch remains
+available on continuations after the member has returned. -/
+structure Answers (read : Event → Store) (m : Event) : Prop where
+  plain : i.OwnReads m → i.RawAnswers d m
+  member : ¬ i.OwnReads m → i.AnswersAt d (read m) m
 
 abbrev AtTurn (ms : Nat → Event) (n : Nat) :=
   letI := R.bodyTypes i.src
@@ -134,15 +149,15 @@ theorem selectedReads (m : Event) (xs : Path) : i.SelectedReads m xs := by
 
 /-- Ordered members read the launcher's bindings. These are the local
 inputs for #2253, including the suffix after a member has returned. -/
-structure MemberTurn (ms : Nat → Event) (n : Nat) : Prop where
+structure MemberTurn (read : Event → Store) (ms : Nat → Event) (n : Nat) : Prop where
   state : ∀ s st f k j, RunningFrame i.code i.env (ms n) s st f → d.nodes f.point = some (k, j) →
     ∀ v, KeyVals (d.ownVal (ms n) f) v → ∀ q, q.isApart = false → R.answers i.src k j q = true →
-      q.holds (R.cells i.src) v (ms n).store f.readAct = true
+      q.holds (R.cells i.src) v (read (ms n)) f.readAct = true
   apart : letI := R.bodyTypes i.src;
     ∀ s st f fn j b, RunningFrame i.code i.env (ms n) s st f →
       (i.calls d).site f.point = some (fn, j) → (R.functions i.src).fn? fn = some b →
       ∀ v, KeyVals (d.callVal (ms n) f) v →
-        RowApartOn (ParamKept (ms n) b.boundary) b.boundary (R.nodeStates i.src fn j) v (ms n).store f.readAct
+        RowApartOn (ParamKept (ms n) b.boundary) b.boundary (R.nodeStates i.src fn j) v (read (ms n)) f.readAct
   paths : letI := R.bodyTypes i.src;
     CallProof.PathsKept (R.functions i.src) i.code (i.calls d) i.env d.entry ms n
   selected : letI := R.bodyTypes i.src;
@@ -153,13 +168,20 @@ structure MemberTurn (ms : Nat → Event) (n : Nat) : Prop where
     RowRangesApartHoldsAt i.code i.env (R.functions i.src) (i.calls d) (ms n)
   own : OwnEntriesApartHoldsAt i.code i.env (R.functions i.src) (i.calls d) (ms n)
 
-theorem MemberTurn.kept {i : Input R} {d : Reading R} {ms n} (h : i.MemberTurn d ms n) :
-    letI := R.bodyTypes i.src
-    KeptRowApartAt i.code i.env (R.functions i.src) (i.calls d) (ms n) :=
+def KeptAt (store : Store) (m : Event) : Prop :=
+  letI := R.bodyTypes i.src
+  ∀ s st f fn j b, RunningFrame i.code i.env m s st f →
+    (i.calls d).site f.point = some (fn, j) → (R.functions i.src).fn? fn = some b →
+    RowApartOn (ParamKept m b.boundary) b.boundary (R.nodeStates i.src fn j) (d.callVal m f) store f.readAct
+
+variable {read : Event → Store}
+
+theorem MemberTurn.kept {i : Input R} {d : Reading R} {ms n} (h : i.MemberTurn d read ms n) :
+    i.KeptAt d (read (ms n)) (ms n) :=
   fun s st f fn j b run site body => h.apart s st f fn j b run site body _ (KeyVals.refl _)
 
-theorem MemberTurn.answers {i : Input R} {d : Reading R} {ms n} (h : i.MemberTurn d ms n)
-    (B : i.Basis d) (run : RunTo i.code i.env ms n) (none : NoneTaken (ms n)) : i.Answers d (ms n) := by
+theorem MemberTurn.answers {i : Input R} {d : Reading R} {ms n} (h : i.MemberTurn d read ms n)
+    (B : i.Basis d) (run : RunTo i.code i.env ms n) (none : NoneTaken (ms n)) : i.AnswersAt d (read (ms n)) (ms n) := by
   letI := R.bodyTypes i.src
   intro s st f k j running node v keys q yes
   cases ap : q.isApart with
@@ -198,66 +220,84 @@ structure MemberArrival (m : Event) (xs : Path) : Prop where
     R.StrandDescribed i.src (m.asStatements (R.code i.src)) (xs.map (Machine.asStatements (R.code i.src))) s f
   objects : R.ObjectStatesHold i.src i.env i.start (m :: xs)
 
-structure Done (m : Event) (xs : Path) : Prop where
+structure Done (read : Event → Store) (m : Event) (xs : Path) : Prop where
   viewed : R.DescribedAsSource i.src i.env i.start (m :: xs)
   plain : i.Plain m xs → R.Described i.src i.env i.start (m :: xs) ∧ CallsTake R i.src i.env i.start m xs
   live : m.statementsLive
   describes : i.Description m xs
   covered : i.Coverage m xs
-  answers : i.Answers d m
+  answers : i.Answers d read m
   rows : i.Rows d m
-  members : ¬ i.OwnReads m → ∀ ms n, RunTo i.code i.env ms n → ms n = m → prior ms n = xs → i.MemberTurn d ms n
+  members : ¬ i.OwnReads m → ∀ ms n, RunTo i.code i.env ms n → ms n = m → prior ms n = xs → i.MemberTurn d read ms n
   turns : i.OwnReads m → ∀ ms n, RunTo i.code i.env ms n → ms n = m → prior ms n = xs → i.AtTurn d ms n
 
-abbrev Past (m : Event) :=
+/-- The #2143 connection at a particular access. The caller supplies
+the selection made by the actual row. Capture also compares the base
+of an empty range, the key flag and the order of the selected places. -/
+def SelectionAt (m : Event) (f : Frame SourcePt) (v : Valuation)
+    (p : RPlace R.BodyTy) (actual : Sel) : Prop :=
+  ∃ viewed, concretize (R.cells i.src) v (i.sourceStore m) f.readAct p = some viewed ∧
+    viewed.capture [] = (actual.capture []).renamed (viewNames m.running)
+
+/-- Give the ownership consumer the same indexed history that supplied
+the source answer, including a suffix after the last return. -/
+theorem Done.forMember {i : Input R} {d : Reading R} {ms : Nat → Event} {n : Nat}
+    (done : i.Done d i.sourceStore (ms n) (prior ms n))
+    (run : RunTo i.code i.env ms n) (other : ¬ i.OwnReads (ms n)) :
+    i.AnswersAt d (i.sourceStore (ms n)) (ms n) ∧
+    i.KeptAt d (i.sourceStore (ms n)) (ms n) ∧
+    i.SelectedReads (ms n) (prior ms n) :=
+  ⟨done.answers.member other, (done.members other ms n run rfl rfl).kept, i.selectedReads _ _⟩
+
+abbrev Past (read : Event → Store) (m : Event) :=
   Before i.code i.env (Histories i.code i.env (fun u ys =>
-    i.Done d u ys ∧ Prior i.code i.env (R.judges i.src) (i.view d) u)) m
+    i.Done d read u ys ∧ Prior i.code i.env (R.judges i.src) (i.view d) u)) m
 
 abbrev Simulation (m : Event) :=
   SequentialArrivals.Supplied (InOrder.Program (Started SiteCode)) (InOrder.Point SourcePt) (i.real d) m
 
-structure Local : Prop where
+structure Local (read : Event → Store) : Prop where
   laws : StateLaws (R.setting i.src)
   sound : DerivesSound (R.setting i.src) (R.derives i.src)
   reads : R.Reads i.src
   validity : ReadsTrace (R.setting i.src) (R.history i.src)
   types : TypesMatch (R.stateParams i.src) (R.cells i.src) (R.ownType i.src)
-  simulate : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d m → i.Simulation d m
-  incoming : ∀ m xs, i.Past d m → m.statementsLive → HandlesCountedIn m → Ordered m →
+  simulate : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → i.Simulation d m
+  incoming : ∀ m xs, i.Past d read m → m.statementsLive → HandlesCountedIn m → Ordered m →
     i.Plain m xs → DescribedSoFar (R := R) i.src i.env i.start i.base.entry.2.formed m xs →
     DescribeProof.LocalAt R i.src i.env i.start i.base.entry.2.formed m xs
-  outgoing : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d m → i.Plain m xs →
-    R.Described i.src i.env i.start (m :: xs) → i.Coverage m xs → i.Answers d m → i.Rows d m →
+  outgoing : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → i.Plain m xs →
+    R.Described i.src i.env i.start (m :: xs) → i.Coverage m xs → i.Answers d read m → i.Rows d m →
     CallsTake R i.src i.env i.start m xs
-  viewed : ∀ m xs, i.Past d m → m.statementsLive → HandlesCountedIn m → Ordered m →
+  viewed : ∀ m xs, i.Past d read m → m.statementsLive → HandlesCountedIn m → Ordered m →
     ViewedSoFar (R := R) i.src i.env i.start i.base.entry.2.formed m xs →
     i.SelectedReads m xs → i.MemberArrival m xs
   arrival : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) → i.OwnReads (ms n) →
-    i.Past d (ms n) → (ms n).statementsLive → Ordered (ms n) →
+    i.Past d read (ms n) → (ms n).statementsLive → Ordered (ms n) →
     i.Coverage (ms n) (prior ms n) → i.Arriving d ms n
   member : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) → ¬ i.OwnReads (ms n) →
-    i.Past d (ms n) → (ms n).statementsLive → Ordered (ms n) →
-    i.Coverage (ms n) (prior ms n) → i.SelectedReads (ms n) (prior ms n) → i.MemberTurn d ms n
-  row : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d m → m.statementsLive →
-    Ordered m → i.Coverage m xs → i.Answers d m → i.Rows d m
+    i.Past d read (ms n) → (ms n).statementsLive → Ordered (ms n) →
+    i.Coverage (ms n) (prior ms n) → i.SelectedReads (ms n) (prior ms n) → i.MemberTurn d read ms n
+  row : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → m.statementsLive →
+    Ordered m → i.Coverage m xs → i.Answers d read m → i.Rows d m
   launch : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m →
-    i.Done d m xs → Ordered m → LaunchAt i.code i.env (R.judges i.src) (i.view d) m
+    i.Done d read m xs → Ordered m → LaunchAt i.code i.env (R.judges i.src) (i.view d) m
 
 variable {i d}
 
-theorem Local.ordered (h : i.Local d) : SymCode.Ordered (R.symbolic i.src) :=
+theorem Local.ordered (h : i.Local d read) : SymCode.Ordered (R.symbolic i.src) :=
   DescribeProof.Formed.ordered R i.src i.accepts h.reads
 
-theorem Local.rules (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCovered)
+theorem Local.rules (h : i.Local d read) (basis : i.Basis d) (covered : StepStaysCovered)
     (formed : SitesFormed (R.code i.src)) :
-    OrderedRules i.code i.env (R.judges i.src) (i.view d) (i.Done d) := by
+    OrderedRules i.code i.env (R.judges i.src) (i.view d) (i.Done d read) := by
   letI := R.bodyTypes i.src
   refine ⟨fun m xs ex none past => (h.simulate m xs ex none past).counted, ?_, h.launch⟩
   intro m xs ex none past count order
   obtain ⟨S, V, law, checks, cells, known⟩ := h.simulate m xs ex none past
   have live := (SequentialArrivals.Reading.Stands.along law known law.history
     (.initial law checks cells) (.refl m)).live
-  have earlier := DescribeProof.earlier_history (X := i.Done d) ex
+  have earlier := DescribeProof.earlier_history (X := i.Done d read) ex
     (fun u v src reach edge path ys run => (past u v src reach edge path ys run).1)
   have before : ∀ ms, ms <:+ xs → R.DescribedAsSource i.src i.env i.start ms := by
     intro ms sub
@@ -319,19 +359,21 @@ theorem Local.rules (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCove
     obtain ⟨old, facts⟩ := CallProof.earlier run before
     exact CallProof.callsStep basis run none old facts (h.arrival ms n run none own past live order cov)
   have members : ¬ i.OwnReads m → ∀ ms n, RunTo i.code i.env ms n → ms n = m → prior ms n = xs →
-      i.MemberTurn d ms n := by
+      i.MemberTurn d read ms n := by
     intro other ms n run last history
     subst m
     subst xs
     exact h.member ms n run none other past live order cov (i.selectedReads _ _)
-  have answers : i.Answers d m := by
-    by_cases own : i.OwnReads m
-    · obtain ⟨ms, run, last, history⟩ := indexed ex
+  have answers : i.Answers d read m := by
+    constructor
+    · intro own
+      obtain ⟨ms, run, last, history⟩ := indexed ex
       have proved := (turns own ms _ run last history).proves
       rw [last] at proved
       intro s st f fn j running point v keys q yes
       rw [own m ⟨running.1, .refl _⟩ s st f running]
       exact proved s st f fn j running point v keys q yes
+    intro own
     obtain ⟨ms, run, last, history⟩ := indexed ex
     subst m
     exact (members own ms _ run rfl history).answers basis run none
@@ -340,10 +382,10 @@ theorem Local.rules (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCove
     live, desc, cov, answers, rows, members, turns⟩
 
 /-- Projection for #2327. The next step may take the first permission. -/
-theorem Local.reached (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCovered)
-    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d))
+theorem Local.reached (h : i.Local d read) (basis : i.Basis d) (covered : StepStaysCovered)
+    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d read))
     (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) (none : NoneTaken m) :
-    Histories i.code i.env (i.Done d) m ∧ Finished i.code i.env (R.judges i.src) (i.view d) m := by
+    Histories i.code i.env (i.Done d read) m ∧ Finished i.code i.env (R.judges i.src) (i.view d) m := by
   obtain ⟨xs, ex⟩ := execution_of_reaches reach
   have get := fun ys (run : Execution i.code i.env (m :: ys)) =>
     orderedHistory sites (h.rules basis covered sites.formed) run none

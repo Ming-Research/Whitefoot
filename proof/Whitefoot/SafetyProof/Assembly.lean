@@ -65,19 +65,19 @@ theorem Static.siteInputs (s : i.Static d)
 
 /-- Keep the exact prior list for source arrivals. The incoming race
 evidence also excludes a member wait before any next turn is chosen. -/
-theorem atHistory (i : Input R) (d : Reading R) (basis : i.Basis d) (h : i.Local d)
+theorem atHistory (i : Input R) (d : Reading R) (basis : i.Basis d) (h : i.Local d i.sourceStore)
     (covered : StepStaysCovered)
-    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d))
+    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore))
     {m xs} (ex : Execution i.code i.env (m :: xs)) (none : NoneTaken m) :
-    i.Done d m xs ∧ Finished i.code i.env (R.judges i.src) (i.view d) m ∧ ∀ s, ¬ MemberWaits i.code m s :=
+    i.Done d i.sourceStore m xs ∧ Finished i.code i.env (R.judges i.src) (i.view d) m ∧ ∀ s, ¬ MemberWaits i.code m s :=
   orderedHistoryWithWaits sites (h.rules basis covered sites.formed) ex none
 
 /-- Prefix API for the same witness and started code, without a premise
 about later launches or the rest of the execution. -/
-theorem atMachine (basis : i.Basis d) (h : i.Local d) (covered : StepStaysCovered)
-    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d))
+theorem atMachine (basis : i.Basis d) (h : i.Local d i.sourceStore) (covered : StepStaysCovered)
+    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore))
     (m : Machine SourcePt) (reach : Reaches i.code i.env (Machine.start i.code) m) (none : NoneTaken m) :
-    Histories i.code i.env (i.Done d) m ∧ HandlesCountedIn m ∧ ¬ Race m.trace ∧ HandlesInOrder m := by
+    Histories i.code i.env (i.Done d i.sourceStore) m ∧ HandlesCountedIn m ∧ ¬ Race m.trace ∧ HandlesInOrder m := by
   obtain ⟨hist, now⟩ := h.reached basis covered sites m reach none
   exact ⟨hist, now.count, now.order⟩
 
@@ -175,6 +175,11 @@ def AtCut (P : (Nat → Event) → Nat → Prop) : Prop :=
     CallProof.MemberEndpoint i.code i.env (R.judges i.src) (i.view d) (ms p) →
     ∀ before last, CallProof.TraceCut (ms p) before last → P ms p
 
+/-- The current chapter interface still asks for the raw store.
+Keep this specialization separate from the source prefix until #2143
+changes the ownership consumer. -/
+abbrev rawStore (m : Event) := m.store
+
 structure Members : Prop where
   cells : CallProof.CellsAtLaunch i.code i.env (i.view d)
   row : letI := R.bodyTypes i.src;
@@ -191,13 +196,13 @@ structure Members : Prop where
     CallProof.MemberLaunch i.code i.env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes (i.view d) (ms j) g) k.index
   reduces : ReductionsAreDefined (P := SourcePt) i.code i.env
-  taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d)
+  taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d rawStore)
 
 structure Stops : Prop where
-  source : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Done d m xs →
+  source : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Done d rawStore m xs →
     ∀ s why, RunsSource (R := R) i.src m s →
       stepStrand i.code i.env m s = .stop (.stuck why) → stuckOwner why ≠ some .operations
-  supplied : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Done d m xs →
+  supplied : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Done d rawStore m xs →
     SuppliedEntered (R := R) i.src i.env i.start m
   overlapped : RaceFreeRuns i.code i.env → ∀ m xs, Execution i.code i.env (m :: xs) → MembersOverlapped m →
     ∀ s why, stepStrand i.code i.env m s = .stop (.stuck why) → stuckOwner why ≠ some .operations
@@ -217,7 +222,7 @@ structure RowInputs : Prop where
 
 variable {i d}
 
-theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d)
+theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d rawStore)
     (f : i.Formation d) (a : i.Effects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d) :
     ChapterPremises d.witness i.src i.env i.start i.base.entry.2.formed := by
   letI := R.bodyTypes i.src
@@ -237,7 +242,10 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d)
   have answers : ProvesHolds i.code i.env (R.cells i.src) (R.answers i.src) d.nodes d.ownVal := by
     intro m none strand st frame k j running
     obtain ⟨xs, ex⟩ := execution_of_reaches running.1
-    exact (ordered m xs ex none).answers strand st frame k j running
+    have atFrame := (ordered m xs ex none).answers
+    by_cases own : i.OwnReads m
+    · exact atFrame.plain own strand st frame k j running
+    exact atFrame.member own strand st frame k j running
   refine {
     ownership := {
       views := s.views
@@ -341,7 +349,7 @@ structure Pieces (R : Reader) (read : Input R → Reading R) : Prop where
   ordered : LaunchParts false
   taken : LaunchParts true
   static : ∀ i : Input R, i.Static (read i)
-  history : ∀ i : Input R, i.Local (read i)
+  history : ∀ i : Input R, i.Local (read i) Input.rawStore
   formation : ∀ i : Input R, i.Formation (read i)
   effects : ∀ i : Input R, i.Effects (read i)
   members : ∀ i : Input R, i.Members (read i)
