@@ -47,11 +47,53 @@ section Frame
 
 variable {E : Env σ} {C : Ctx} {f : RelFrame σ.toRelSetting} {I : Interp}
 
+theorem visit_spec {p : MeasureKey} {v : MeasureVisit σ} (h : visitMeasure E C p = .ok v) :
+    (∀ r, v.result = some r → termTr E C (.measure p.1 p.2) = .ok r) ∧
+    v.rels = measureRels σ (E.typeName C) p (v.result.any (·.typed)) := by
+  unfold visitMeasure at h
+  obtain ⟨r, hr, h⟩ := bind_ok h
+  cases pure_ok h
+  exact ⟨skip_ok hr, rfl⟩
+
+theorem visit_holds (laws : StateLaws σ) (R : RelReading E C f I)
+    {p : MeasureKey} {v : MeasureVisit σ} (h : visitMeasure E C p = .ok v) (hp : HasMeasure f p) :
+    ∀ r ∈ v.rels, evalRel σ.toRelSetting f r = some true := by
+  obtain ⟨tr, rels⟩ := visit_spec h
+  rw [rels]
+  apply measureRels_hold laws R.agree hp
+  intro flag z hz
+  cases eq : v.result with
+  | none => rw [eq] at flag; cases flag
+  | some r =>
+    rw [eq] at flag
+    have typed : r.typed = true := flag
+    have active := (active_measure laws R (tr r eq) hz).1
+    rw [typed] at active
+    exact active
+
+theorem closure_holds (laws : StateLaws σ) (R : RelReading E C f I) {r : Rel} {visits}
+    (walk : allMeasures E C (measuresIn ([r].flatMap Rel.reads)) = .ok visits)
+    (ht : evalRel σ.toRelSetting f r = some true) :
+    ∀ q ∈ visits.flatMap (fun v => v.2.rels), evalRel σ.toRelSetting f q = some true := by
+  intro q hq
+  obtain ⟨item, mem, inside⟩ := List.mem_flatMap.mp hq
+  have init : ∀ p ∈ measuresIn ([r].flatMap Rel.reads), HasMeasure f p := by
+    apply measures_valued
+    intro a ha
+    rw [List.mem_singleton.mp ha]
+    exact ⟨true, ht⟩
+  unfold allMeasures at walk
+  obtain ⟨visit, defined⟩ := closure_valued (visit := visitMeasure E C) (HasMeasure f)
+    (fun p v h hp => measures_valued (rs := v.rels) (fun a ha => ⟨true, visit_holds laws R h hp a ha⟩))
+    _ _ _ _ walk init item mem
+  exact visit_holds laws R visit defined q inside
+
 /-- What a true relation gives with no clause holds. -/
 theorem relFacts_hold (laws : StateLaws σ) (R : RelReading E C f I) (hneeds : C.needs = false) {r : Rel} {ls : List Lit}
     (h : relFacts E C r = .ok ls) (ht : evalRel σ.toRelSetting f r = some true) : ∀ l ∈ ls, l.holds I := by
   unfold relFacts at h
   obtain ⟨x, hx, h⟩ := bind_ok h
+  obtain ⟨visits, walk, h⟩ := bind_ok h
   obtain ⟨ms, hms, h⟩ := bind_ok h
   cases pure_ok h
   intro l hl
@@ -59,7 +101,7 @@ theorem relFacts_hold (laws : StateLaws σ) (R : RelReading E C f I) (hneeds : C
   · exact trueTr_hold laws R hneeds r x hx ht l hl
   · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl
     obtain ⟨r', hr', hy'⟩ := skipAll_mem hms y hy
-    exact ((relTr_den laws R r' y hy').truth (.inl hneeds) true (closure_holds laws R.agree ht r' hr')).1.2 rfl
+    exact ((relTr_den laws R r' y hy').truth (.inl hneeds) true (closure_holds laws R walk ht r' hr')).1.2 rfl
 
 /-- A route's test of a name whose type has a stand-in has a truth value. -/
 theorem route_valued (R : RelReading E C f I) (hb : C.bound = [])
@@ -122,44 +164,13 @@ theorem measure_range (laws : StateLaws σ) (R : RelReading E C f I) (hn : C.nee
       (r.typed = true → inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true) := by
   have D := termTr_den laws R.toReading _ r h
   obtain ⟨x, hx⟩ := D.valued hn hd hh
-  unfold termTr at h
-  obtain ⟨r0, hr0, h⟩ := bind_ok h
-  have D0 := termTr_den laws R.toReading t r0 hr0
-  cases hs : r0.shape with
-  | num e => rw [hs] at h; cases h
-  | «at» n p ty =>
-    rw [hs] at h
-    dsimp only at h
-    obtain ⟨a, ha, h⟩ := bind_ok h
-    obtain ⟨need, hneed, h⟩ := bind_ok h
-    cases pure_ok h
-    have A := D0.part hs
-    have hx' := hx
-    rw [rel_evalVal_measure] at hx'
-    obtain ⟨⟨c, ty0, e⟩, hrd⟩ := read_of_measure hx'
-    rw [hrd] at hx'
-    obtain ⟨z, hz, he⟩ := rel_map_some (show (c.measure σ.toRelSetting ty0 m).map Val.int = some x from hx')
-    cases he
-    refine ⟨z, hx, fun hty => ?_⟩
-    obtain ⟨hpl, rfl, hw⟩ := A.read _ _ _ hrd
-    have hv : ∃ w, c.value? = some w ∧ σ.measure ty0 m w = some z := by
-      rcases hpl with ⟨rt, hd', rfl⟩ | ⟨u, rfl⟩
-      · exact rel_bind_some hz
-      · exact rel_bind_some hz
-    obtain ⟨w, hw1, hmz⟩ := hv
-    have htw := (hw w hw1).2.2 hty
-    unfold measureNeed at hneed
-    rw [hn] at hneed
-    dsimp only at hty hd
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hty] at hneed
-    cases hneed
-    split at hd
-    · next hhm =>
-      obtain ⟨z', h1, h2⟩ := laws.measure_present ty0 m w htw hhm
-      rw [hmz] at h1
-      cases h1
-      exact h2
-    · cases hd
+  have step := hx
+  rw [rel_evalVal_measure] at step
+  obtain ⟨⟨c, ty, e⟩, read⟩ := read_of_measure step
+  rw [read] at step
+  obtain ⟨z, _, eq⟩ := rel_map_some (show (c.measure σ.toRelSetting ty m).map Val.int = some x from step)
+  cases eq
+  exact ⟨z, hx, (active_measure laws R h hx).2 hn (by rw [hd]; rfl)⟩
 
 end Frame
 
@@ -995,13 +1006,22 @@ theorem Base.typed_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below 
 theorem Base.measure_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
     {todo : List (Term × String)} {ls : List Lit} (h : measureFactsTr E todo = .ok ls) : ∀ l ∈ ls, l.holds J := by
   unfold measureFactsTr at h
+  obtain ⟨visits, walk, h⟩ := bind_ok h
   obtain ⟨lss, hlss, h⟩ := bind_ok h
   cases pure_ok h
   intro l hl
   obtain ⟨l1, hl1, hl⟩ := List.mem_flatten.1 hl
-  obtain ⟨p, _, h1⟩ := skipAll_mem hlss l1 hl1
-  obtain ⟨u, m⟩ := p
-  obtain ⟨r, hr, h1⟩ := bind_ok h1
+  obtain ⟨item, mem, h1⟩ := skipAll_mem hlss l1 hl1
+  unfold allMeasures at walk
+  have visit := (closure_valued (visit := visitMeasure E { needs := true }) (fun _ => True)
+    (fun _ _ _ _ _ _ => trivial) _ _ _ _ walk (fun _ _ => trivial) item mem).1
+  obtain ⟨r, got, h1⟩ := bind_ok h1
+  have hr := (visit_spec visit).1 r (by
+    split at got
+    · rename_i eq
+      cases got
+      exact eq
+    · cases got)
   obtain ⟨e, he, h1⟩ := bind_ok h1
   split at h1
   · cases h1
@@ -1033,6 +1053,6 @@ theorem Base.measure_facts (B : Base E v entry now hist) {J : Interp} (hJ : Belo
     · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl0
       obtain ⟨r', hr', hy'⟩ := skipAll_mem hrs y hy
       exact ((relTr_den B.laws R0 r' y hy').truth (.inl rfl) true
-        (measureRels_hold B.laws R0.agree ⟨z, hz⟩ r' hr')).1.2 rfl
+        (visit_holds B.laws R visit ⟨z, hz⟩ r' hr')).1.2 rfl
 
 end Kernel.ObligationProblem

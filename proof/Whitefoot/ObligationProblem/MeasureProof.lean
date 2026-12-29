@@ -6,7 +6,7 @@ import Whitefoot.ObligationProblem.RelProof
 Each read of a relation with a truth value is defined (`rel_valued`), so each
 measure it reads has a value, and what the setting states of a measure
 of the value measured holds in the frame. The relations it states read
-measures again; `closure_holds` follows them, so what `measuresOf` gathers
+measures again; `closure_holds` follows them, so what `allMeasures` gathers
 from a true relation is all true.
 -/
 
@@ -292,10 +292,74 @@ variable {σ : StateSetting} {f : RelFrame σ.toRelSetting} {T : String → Opti
 def HasMeasure (f : RelFrame σ.toRelSetting) (p : Term × String) : Prop :=
   ∃ z, evalVal σ.toRelSetting f (.measure p.1 p.2) = some (.int z)
 
+/-- Evidence from a translated measure on the path where its value exists.
+Only the translation's typed flag gives the type of the selected content. -/
+def ActiveMeasureBasesTyped (f : RelFrame σ.toRelSetting) (T : String → Option σ.Ty)
+    (t : Term) (m : String) (z : Int) (typed : Bool) : Prop :=
+  ∃ ty w, (∀ a, typeOf σ.toRelSetting T t = some a → ty = a) ∧
+    evalVal σ.toRelSetting f t = some (Val.ofOwned w) ∧ σ.measure ty m w = some z ∧
+    (typed = true → σ.typed w ty = true) ∧
+    ∀ k v, σ.measure ty k w = some v → evalVal σ.toRelSetting f (.measure t k) = some (.int v)
+
+theorem active_measure (laws : StateLaws σ) {E : Env σ} {C : Ctx} {I : Interp}
+    (R : RelReading E C f I) {t : Term} {m : String} {r : Res σ}
+    (h : termTr E C (.measure t m) = .ok r) {z : Int}
+    (hx : evalVal σ.toRelSetting f (.measure t m) = some (.int z)) :
+    ActiveMeasureBasesTyped f (E.typeName C) t m z r.typed ∧
+    (C.needs = true → r.need.isSome = true → r.typed = true →
+      inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true) := by
+  unfold termTr at h
+  obtain ⟨r0, hr0, h⟩ := bind_ok h
+  have D0 := termTr_den laws R.toReading t r0 hr0
+  cases hs : r0.shape with
+  | num e => rw [hs] at h; cases h
+  | «at» n p ty =>
+    rw [hs] at h
+    dsimp only at h
+    obtain ⟨a, _, h⟩ := bind_ok h
+    obtain ⟨need, hneed, h⟩ := bind_ok h
+    cases pure_ok h
+    have A := D0.part hs
+    rw [rel_evalVal_measure] at hx
+    obtain ⟨⟨c, ty0, e⟩, hrd⟩ := read_of_measure hx
+    rw [hrd] at hx
+    obtain ⟨z', hz, he⟩ := rel_map_some (show (c.measure σ.toRelSetting ty0 m).map Val.int = some (.int z) from hx)
+    cases he
+    obtain ⟨hpl, rfl, hw⟩ := A.read _ _ _ hrd
+    have hv : ∃ w, c.value? = some w ∧ σ.measure ty0 m w = some z := by
+      rcases hpl with ⟨rt, hd', rfl⟩ | ⟨u, rfl⟩ <;> exact rel_bind_some hz
+    obtain ⟨w, hw1, hmz⟩ := hv
+    have fit := (hw w hw1).2.2
+    refine ⟨⟨ty0, w, ?_, ?_, hmz, fit, ?_⟩, ?_⟩
+    · intro b hb
+      have eq := read_ty R.agree _ false b _ hb hrd
+      rw [RelSubst.read_type f _ false c ty0 e hrd] at eq
+      exact Option.some.inj eq
+    · rw [A.val, hrd]
+      simp only [relValueOf, Option.bind_some, hw1, Option.map_some]
+    · intro k v hk
+      simp only [evalVal, hrd]
+      rcases hpl with ⟨rt, hd', rfl⟩ | ⟨u, rfl⟩ <;>
+        simp only [Cursor.measure, hw1, Option.bind_some, hk, Option.map_some]
+    · intro hn hd hty
+      change r0.typed = true at hty
+      change need.isSome = true at hd
+      simp only [measureNeed, hn, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hty] at hneed
+      cases hneed
+      split at hd
+      · next declared =>
+        obtain ⟨v, hv, range⟩ := laws.measure_present ty0 m w (fit hty) declared
+        rw [hmz] at hv
+        cases hv
+        exact range
+      · cases hd
+
 /-- What a measure's cell states of a measure that has a value holds. -/
 theorem measureRels_hold (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b)
-    {p : Term × String} (hp : HasMeasure f p) :
-    ∀ r ∈ measureRels σ T p, evalRel σ.toRelSetting f r = some true := by
+    {p : Term × String} {linked : Bool} (hp : HasMeasure f p)
+    (active : linked = true → ∀ z, evalVal σ.toRelSetting f (.measure p.1 p.2) = some (.int z) →
+      ActiveMeasureBasesTyped f T p.1 p.2 z true) :
+    ∀ r ∈ measureRels σ T p linked, evalRel σ.toRelSetting f r = some true := by
   obtain ⟨u, m⟩ := p
   obtain ⟨z, hz⟩ := hp
   dsimp only at hz
@@ -306,6 +370,12 @@ theorem measureRels_hold (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some 
   · cases hr
   · cases hr
   · next ty h1 h2 hty =>
+    cases linked
+    case true =>
+      obtain ⟨a, w, eq, val, read, fit, agree⟩ := active rfl z hz
+      have same := eq ty hty
+      subst a
+      exact laws.measures ty m u (.measure u m) f w z val read hz (fit rfl) agree r hr
     have hz' := hz
     rw [rel_evalVal_measure] at hz
     obtain ⟨⟨c, ty', e⟩, hrd⟩ := read_of_measure hz
@@ -341,41 +411,26 @@ theorem measures_valued {rs : List Rel} (h : ∀ r ∈ rs, ∃ b, evalRel σ.toR
   obtain ⟨b, hb⟩ := h r hr
   exact measure_of_defined (rel_valued r b hb _ hm)
 
-theorem closure_valued (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) :
-    ∀ (n : Nat) (seen todo : List (Term × String)), (∀ p ∈ seen, HasMeasure f p) → (∀ p ∈ todo, HasMeasure f p) →
-      ∀ p ∈ measureClosure σ T n seen todo, HasMeasure f p
-  | 0, seen, _, h1, _ => by
-    unfold measureClosure
-    exact h1
-  | n + 1, seen, [], h1, _ => by
-    unfold measureClosure
-    exact h1
-  | n + 1, seen, q :: todo, h1, h2 => by
-    unfold measureClosure
-    have h3 : ∀ p ∈ todo, HasMeasure f p := fun p hp => h2 p (List.mem_cons_of_mem _ hp)
-    have hq := h2 q List.mem_cons_self
-    split
-    · exact closure_valued laws hT n seen todo h1 h3
-    · refine closure_valued laws hT n _ _ (fun p hp => ?_) fun p hp => ?_
-      · rcases List.mem_append.1 hp with hp | hp
-        · exact h1 p hp
-        · rw [List.mem_singleton.1 hp]
-          exact hq
-      · rcases List.mem_append.1 hp with hp | hp
-        · exact h3 p hp
-        · exact measures_valued (fun r hr => ⟨true, measureRels_hold laws hT hq r hr⟩) p hp
-
-/-- What the Measures cells state of the measures a relation with a truth value
-reads, and of those they read in turn, holds. -/
-theorem closure_holds (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some a → T x = some b → a = b) {r : Rel}
-    {b : Bool} (h : evalRel σ.toRelSetting f r = some b) :
-    ∀ r' ∈ (measuresOf σ T [r]).flatMap (measureRels σ T), evalRel σ.toRelSetting f r' = some true := by
-  intro r' hr'
-  obtain ⟨p, hp, hr'⟩ := List.mem_flatMap.1 hr'
-  refine measureRels_hold laws hT ?_ r' hr'
-  unfold measuresOf allMeasures at hp
-  refine closure_valued laws hT _ [] _ (fun p hp => by cases hp) (measures_valued fun r0 h0 => ?_) p hp
-  rw [List.mem_singleton.1 h0]
-  exact ⟨b, h⟩
+/-- Every returned visit came from the producer in this scope. An invariant
+on the queue is needed only for consumers that assume the seed is defined. -/
+theorem closure_valued {visit : MeasureKey → Tr σ (MeasureVisit σ)} (P : MeasureKey → Prop)
+    (step : ∀ p v, visit p = .ok v → P p → ∀ q ∈ v.next, P q) :
+    ∀ n seen todo visits, measureClosure visit n seen todo = .ok visits →
+      (∀ p ∈ todo, P p) → ∀ item ∈ visits, visit item.1 = .ok item.2 ∧ P item.1
+  | 0, _, _, _, h, _, _, mem => by cases h; cases mem
+  | _ + 1, _, [], _, h, _, _, mem => by cases h; cases mem
+  | n + 1, seen, p :: todo, visits, h, seed, item, mem => by
+    unfold measureClosure at h
+    have rest := fun q (hq : q ∈ todo) => seed q (List.mem_cons_of_mem _ hq)
+    split at h
+    · exact closure_valued P step n seen todo visits h rest item mem
+    · obtain ⟨v, hv, h⟩ := bind_ok h
+      obtain ⟨tail, ht, h⟩ := bind_ok h
+      cases pure_ok h
+      have hp := seed p List.mem_cons_self
+      rcases List.mem_cons.mp mem with rfl | later
+      · exact ⟨hv, hp⟩
+      · exact closure_valued P step n _ _ _ ht
+          (fun q hq => (List.mem_append.mp hq).elim (rest q) (step p v hv hp q)) item later
 
 end Kernel.ObligationProblem
