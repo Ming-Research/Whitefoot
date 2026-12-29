@@ -92,7 +92,7 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
     | none => rfl
     | some => simp [captureTyped, mode] at held
   rw [plain] at found
-  obtain ⟨he, param, _, _, cut, _⟩ := decl
+  have ⟨he, param, _, _, cut, _⟩ := decl
   by_cases extra : MeasureSupportAt (R.setting src) part [] w' e.path.steps
   · exact .inr ⟨o, e, decl, extra⟩
   exact .inl (agree.at_cut tracked he param cut found (fun dep => (extra dep).elim))

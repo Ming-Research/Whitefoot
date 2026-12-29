@@ -269,6 +269,7 @@ private theorem use_alike (σ : StateSetting) (d : FormalReads) (req : Bool)
   · simp only [ite_eq_right keep]
     exact .refl _
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Offset changes leave the field names and payload tags of a static path intact. -/
 private theorem seen_alike {o o' : ObservationPath}
     (seen : Seen σ tc (Shaped tc) idx val ty o (steps.map (RowStep.toStepR (Ty := T))))
