@@ -65,8 +65,10 @@ def checked (s : Step Pt) : Bool := counted s.after && ordered s
 def views : Sites :=
   let view := fun name => { accumulatorView with accesses :=
     [rd ["F"], { use := .consume, place := some [name] }] ++ accumulatorView.accesses }
-  { oneSite [view "a", view "b"] with
-    place := fun _ _ _ q => if q == ["F"] then some frozenValue else rootPlace q }
+  { view := fun o _ => if o == x then .run [{ accesses := [rd ["h"], rd ["F"]] }, { accesses := [] }]
+      else .run [view "a", view "b"]
+    place := fun o _ _ q => if q == ["F"] then some frozenValue
+      else if o == x && q == ["h"] then some (v (x, 0) "h") else rootPlace q }
 
 def fits (c : Script) (s : Step Pt) : Bool :=
   sitesAtChoice (choice [x, y]) (pathJudges (identities := ["add"])) views c s.before
@@ -84,7 +86,103 @@ def control (how : Launch) (turns : List StrandId) : Option (Bool × Bool × Boo
 def contributions := [x, y, x, y]
 
 #guard control .move contributions == some (true, true, true)
-#guard control .duplicate [] == some (true, true, true)
-#guard control .omitCell contributions == some (true, true, true)
+#guard control .duplicate [] == some (true, false, true)
+#guard control .omitCell contributions == some (false, true, false)
+
+def accessBy (m : Machine Pt) (p : Place) (k : AccessKind) : List StrandId :=
+  m.trace.toList.filterMap fun e => match e.kind with
+    | .access a => if a.place == p && a.kind == k then some e.origin else none
+    | _ => none
+
+def liveCount (m : Machine Pt) (n : Nat) : Bool :=
+  (m.obj? firstObject).any fun ob => ob.live && ob.handles == n && handlesHeld m firstObject == n
+
+/-- Check the edge that actually fails rather than accepting any failure
+of the conjunction in the control above. -/
+def faults : Bool := Id.run do
+  let env := choice [x, y]
+  let some dup := stepsAlong (script false false .duplicate) env launchTurns | return false
+  let some d := dup.getLast? | return false
+  let some bad := stepsAlong (script false false .omitCell) env (launchTurns ++ contributions) | return false
+  let some s := bad.getLast? | return false
+  let t := s.after.trace
+  return liveCount d.before 2 && (d.after.obj? firstObject).any (fun ob => ob.live && ob.handles == 2) &&
+    handlesHeld d.after firstObject == 3 && !handlesCountedAt d.after &&
+    handlesOrdered s && races t && !(everyPair t s.before.trace.size fun i j a b =>
+      !(a.origin == x && b.origin == y && a.kind == .access { kind := .write, place := target } &&
+        b.kind == .access { kind := .read, place := target } && conflict t i j && !hb t i j))
+
+#guard faults
+
+def localChecks (c : Script) (env : Env) (s : Step Pt) : Bool :=
+  sitesAtChoice env (pathJudges (identities := ["add"])) views c s.before &&
+    rowsStayLocalAt c env s.before && firstFrameChecks views c s.before &&
+    copyNamesAt c s.before && coveredInB views s.after
+
+/-- Look at the last end, death and cleanup separately. The live-object
+count alone says nothing once the object is dead. -/
+def lifetime (steps : List (Step Pt)) (ends reads : List StrandId) : Bool := Id.run do
+  let some last := steps.getLast? | return false
+  let some owner := ends.getLast? | return false
+  let m := last.after
+  let events := m.trace.toList
+  let enders := events.filterMap fun e => if e.kind == .handleEnd firstObject then some e.origin else none
+  let deaths := events.filterMap fun e => if e.kind == .endOfLife firstObject false then some e.origin else none
+  return enders == ends && deaths == [owner] && accessBy m frozenValue .read == reads &&
+    accessBy m frozenValue .consume == [owner] && (m.store.get? frozenValue).isNone &&
+    steps.any (fun s => liveCount s.before 1 && liveCount s.after 0 &&
+      s.after.trace.back?.any (fun e => e.origin == owner && e.kind == .handleEnd firstObject)) &&
+    steps.any (fun s => liveCount s.before 0 && (s.after.obj? firstObject).any (fun ob => !ob.live) &&
+      s.after.trace.back?.any (fun e => e.origin == owner && e.kind == .endOfLife firstObject false) &&
+      s.after.store.get? frozenValue == some (.owned (u8 7)))
+
+def joined (s : Step Pt) (keep : Bool) : Bool :=
+  let left := copyPlace (x, 0) 0
+  let right := copyPlace (y, 0) 0
+  let before := s.before.store
+  let after := s.after.store
+  before.get? target == some (.owned (u8 5)) && before.get? left == some (.owned (u8 3)) &&
+    before.get? right == some (.owned (u8 4)) && after.get? target == some (.owned (u8 12)) &&
+    (after.get? left).isNone && (after.get? right).isNone &&
+    accessBy s.after target .write == [[], []] && s.after.members.any (·.2.taken) &&
+    (if keep then liveCount s.before 1 && liveCount s.after 1
+     else (s.before.obj? firstObject).any fun ob => !ob.live)
+
+def taken (keep nested : Bool) (first last : StrandId) : Bool := Id.run do
+  let c := script keep nested
+  let ends := [first, last] ++ (if keep then [[]] else [])
+  let env := choice ends
+  let inner := if nested then [x, [0, 0], [0, 1], x] else []
+  let ready := launchTurns ++ inner ++ contributions ++ [x, y, first, last, first] ++
+    (if keep then [] else [last, last]) ++ [last]
+  let turns := ready ++ [[]] ++ (if keep then [[], [], [], []] else [[]]) ++ [[]]
+  let some steps := stepsAlong c env turns | return false
+  let some launch := steps[4]? | return false
+  let some join := steps[ready.length]? | return false
+  let some finish := steps.getLast? | return false
+  return launch.before.members.isEmpty && launch.after.members.map (·.2.taken) == [true, true] &&
+    liveCount launch.after (if keep then 3 else 2) && steps.all checked &&
+    steps.all (localChecks c env) && joined join keep &&
+    lifetime steps ends (if nested then [[0, 0], x, y] else [x, y]) &&
+    finish.after.ended == some (status 12)
+
+#guard taken false false x y
+#guard taken false false y x
+#guard taken true false x y
+#guard taken true true x y
+
+-- The release order is input. Scheduling Y first cannot change that input.
+#guard (stepsAlong (script false false) (choice [x, y])
+  (launchTurns ++ contributions ++ [x, y, y])).isNone
+
+def serial : Bool := Id.run do
+  let c := script true false
+  let env := endOrder [x, y, []]
+  let some steps := stepsAlong c env (List.replicate 20 []) | return false
+  let some finish := steps.getLast? | return false
+  return steps.all checked && finish.after.members.map (·.2.taken) == [false, false] &&
+    lifetime steps [x, y, []] [x, y] && finish.after.ended == some (status 12)
+
+#guard serial
 
 end Probe.OverlapCounts
