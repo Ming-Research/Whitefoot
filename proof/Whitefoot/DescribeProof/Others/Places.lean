@@ -222,14 +222,14 @@ theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entrySta
     rw [ref] at at_
     dsimp only at at_
     rw [point] at at'
-    have plain : ({ f.point with caller := none } : SourcePt).caller = none := rfl
+    have plain : ({ f.point with phase := f.point.sourcePhase, caller := none } : SourcePt).caller = none := rfl
     obtain ⟨fn, hf, named, s0, stands, _⟩ := Formed.point_edge h.accepts h.reads plain at'
     change f.point.fn = fn.name at named
     have found : (R.source src).fn? f.point.fn = some fn := by
       rw [named]
       exact Formed.found_fn h.reads hf
     obtain ⟨ver, has⟩ := rooted xmem
-    rcases root_open R src h.accepts h.reads h.laws hf (pt := { f.point with caller := none })
+    rcases root_open R src h.accepts h.reads h.laws hf (pt := { f.point with phase := f.point.sourcePhase, caller := none })
         named plain at' has (by rw [ref]; exact fun no => by cases no) with
       ⟨a, param, eq⟩ | ⟨b, ⟨t, a, target, stands', _, targets, eq⟩, o⟩
     · obtain rfl : z = a := by
@@ -248,7 +248,15 @@ theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entrySta
           simpa [declaredInBody] using this
         rw [opened, undeclared] at at_
         exact .inr (.inr ⟨z, referred_points at_⟩)
-    · obtain ⟨obj, q', holding, record', opened⟩ := open_held h covered so look frames found stands o stands' targets
+    · -- No launch here is a counted loop's, so the point is at its phase of the source's rows.
+      have phase : f.point.sourcePhase = f.point.phase := by
+        rcases (so.calls m List.mem_cons_self y mem f top).1 with plain | ⟨_, call⟩ | ⟨_, launch⟩
+        · simp only [SourcePt.sourcePhase, plain]
+        · simp only [SourcePt.sourcePhase, call]
+        · simp only [SourcePt.sourcePhase, launch]
+      have o : AtomicPoints.Open fn.body b f.point.pos f.point.sourcePhase := o
+      rw [phase] at o
+      obtain ⟨obj, q', holding, record', opened⟩ := open_held h covered so look frames found stands o stands' targets
       obtain rfl := Option.some.inj (record.symm.trans record')
       rw [show x.1 = (Opening.openedAt b a).1 from eq, opened] at at_
       exact .inr (.inl ⟨obj, holding, (Option.some.inj at_).symm⟩)
