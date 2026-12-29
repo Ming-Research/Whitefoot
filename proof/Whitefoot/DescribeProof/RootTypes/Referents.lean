@@ -176,6 +176,11 @@ theorem no_run {p l : Tree} {t : Tok} (last : p.kids.getLast? = some l) (one : l
     runBorrow? p = none := by
   simp [runBorrow?, last, one]
 
+/-- Such a place ends in no subscript, so a borrow of it selects no entries. -/
+theorem no_entries {key : Tree → Option KeyOffset} {p l : Tree} {t : Tok} (last : p.kids.getLast? = some l)
+    (one : l.kids = [.leaf t]) : entriesBorrow? key p = none := by
+  simp [entriesBorrow?, placedLast?, last, one]
+
 /-- Such a place names no measure. -/
 theorem no_measure {p l : Tree} {t : Tok} (last : p.kids.getLast? = some l) (one : l.kids = [.leaf t]) :
     measured? prm src p = none := by
@@ -200,7 +205,8 @@ theorem whole_type (map : MapGiven prm sp src f rootTy pageTy) {pr : String} {y 
       sp.exprTy f pos (placeExpr (.node pr (.node "pbase" [.leaf y] :: steps))) = some ty := by
   have fixed := fixed_place (prm := prm) (sp := sp) (src := src) (rootTy := rootTy) (pageTy := pageTy) (f := f) pos pr
     (.node "pbase" [.leaf y] :: steps)
-  rw [no_measure (p := .node pr (.node "pbase" [.leaf y] :: steps)) last one, ite_eq_right (by decide)] at fixed
+  rw [no_measure (p := .node pr (.node "pbase" [.leaf y] :: steps)) last one, ite_eq_right (by decide),
+    sourcePlaceTy_plain (no_entries (p := .node pr (.node "pbase" [.leaf y] :: steps)) last one)] at fixed
   unfold selectedTy at fixed
   rw [parts_below (p := .node pr (.node "pbase" [.leaf y] :: steps)) rfl hb below] at fixed
   obtain ⟨ty, e, h⟩ := map.expr mem fixed

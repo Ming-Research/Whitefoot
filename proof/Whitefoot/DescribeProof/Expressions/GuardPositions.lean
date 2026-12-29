@@ -253,12 +253,41 @@ private theorem body_not_place {a p : Tree} (D : Each RootTypes.Derived a)
   obtain ⟨_, rfl⟩ := node_of place (by decide)
   exact absurd (DeliveryProof.kid_ref tail (DeliveryProof.mem_bracedBlocks hb hp)) (by decide)
 
+/-- The map and the key set a place ends in are written within it. -/
+private theorem placed_tokens {whole map step set p : Tree} (last : placedLast? whole = some (map, step, set))
+    (part : p = map ∨ p = set) {t : Tok} (hit : t ∈ p.tokens) : t ∈ (placeExpr whole).tokens := by
+  suffices t ∈ whole.tokens by simpa [placeExpr, Tree.tokens, Tree.tokensList] using this
+  unfold placedLast? at last
+  split at last
+  · rename_i s end_
+    split at last
+    · rename_i ks _ kids
+      simp only [Option.some.injEq, Prod.mk.injEq] at last
+      obtain ⟨one, _, two⟩ := last
+      rcases part with eq | eq
+      · rw [eq, ← one] at hit
+        exact subset (List.dropLast_sublist _).subset hit
+      · rw [eq, ← two] at hit
+        have inner : t ∈ s.tokens := by
+          refine subset (ks := [.node "atom" [.node "place" ks]]) ?_
+            (by simpa [Tree.tokens, Tree.tokensList] using hit)
+          rw [kids]
+          intro k hk
+          rw [List.mem_singleton.mp hk]
+          exact List.mem_cons_of_mem _ List.mem_cons_self
+        refine subset (ks := [s]) ?_ (by simpa [Tree.tokensList] using inner)
+        intro k hk
+        rw [List.mem_singleton.mp hk]
+        exact List.mem_of_getLast? end_
+    · cases last
+  · cases last
+
 /-- The inner position includes the first statement as well as the guard.
-Neither can contribute a typed expression for the original handle. -/
-theorem target_not_inner (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+Neither can contribute a typed expression that holds the original handle. -/
+private theorem holder_not_inner (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     (hs : stmtAt f.body q = some s) (kind : s.stmt.prod = "atomic_stmt")
-    {p : Tree} (target : p ∈ (atomicTargets s.stmt).map (·.2)) :
-    (q ++ [0, 0], placeExpr p) ∉ typedExprs f := by
+    {p e : Tree} (target : p ∈ (atomicTargets s.stmt).map (·.2))
+    (holds : ∀ t ∈ p.tokens, t ∈ e.tokens) : (q ++ [0, 0], e) ∉ typedExprs f := by
   obtain ⟨inside, place⟩ := KnownReferents.target_place target
   rw [stmt_same (s := s.stmt) (by rw [kind]; decide)] at inside
   have seen := (KnownReferents.handle_seen reads hf hs kind target).1
@@ -273,7 +302,7 @@ theorem target_not_inner (reads : StateReading src prm sp bound) (hf : f ∈ src
   obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ nonempty
   have nd := unique reads hf hs
   have positive := (down _ _ nd inside).2 t ht
-  have hit : t ∈ (placeExpr p).tokens := by simp [placeExpr, Tree.tokens, Tree.tokensList, ht]
+  have hit : t ∈ e.tokens := holds t ht
   have nodup : (Tree.tokensList s.stmt.kids).Nodup := by
     have all := nd.1
     obtain ⟨ks, k⟩ := node_of kind (by decide)
@@ -322,18 +351,30 @@ theorem target_not_inner (reads : StateReading src prm sp bound) (hf : f ∈ src
     rw [equal, name] at place
     contradiction
 
+/-- A handle the inner reading walks has no steps: it is no place typed there,
+and neither the map nor the key set of one. -/
+theorem target_not_inner (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    (hs : stmtAt f.body q = some s) (kind : s.stmt.prod = "atomic_stmt")
+    {p : Tree} (target : p ∈ (atomicTargets s.stmt).map (·.2)) (walk : Walked f (q ++ [0, 0]) id p) :
+    barePlace p = true := by
+  rcases walk with typed | bare | ⟨whole, map, step, set, typed, last, part⟩
+  · exact (holder_not_inner reads hf hs kind target
+      (fun t ht => by simpa [placeExpr, Tree.tokens, Tree.tokensList] using ht) typed).elim
+  · exact bare
+  · exact (holder_not_inner reads hf hs kind target (fun _ ht => placed_tokens last part ht) typed).elim
+
 end GuardTokens
 
 theorem guardPositions_of_reads (R : Reader) (src : SourceProgram) (reads : R.Reads src) :
     GuardPositions (R.source src) := GuardTokens.positions reads
 
 /-- The guard walk needs only the common expression hypotheses. -/
-theorem guards_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem guards_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic) :
     EveryDescribed GuardsTake :=
-  guards_taken places forms entries covered formed typed ways selects refs known led keys others guardPositions_of_reads
+  guards_taken places forms entries selections covered formed typed ways selects refs known led keys others guardPositions_of_reads
 
 end Kernel.DescribeProof
