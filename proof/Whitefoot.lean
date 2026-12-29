@@ -2367,6 +2367,8 @@ import Whitefoot.ReadProgram.Applications
 import Whitefoot.ReadProgram.Boundaries
 import Whitefoot.ReadProgram.Callables
 import Whitefoot.ReadProgram.Calls
+import Whitefoot.ReadProgram.Control
+import Whitefoot.ReadProgram.Functions
 import Whitefoot.ReadProgram.Occurrences
 import Whitefoot.ReadProgram.Carries
 import Whitefoot.ReadProgram.ClauseAccess

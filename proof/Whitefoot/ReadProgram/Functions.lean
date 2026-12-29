@@ -1,0 +1,135 @@
+import Whitefoot.ReadProgram.Control
+
+/-! # Chapter 9 functions and the answers at their nodes -/
+
+namespace Kernel.ReadProgram
+
+local instance : DecidableEq Ty := Ty.decEq
+
+structure FunctionReading where
+  view : BodyView Ty
+  states : List (OverlapAt Ty)
+  sites : List (Nat × Modules.Site)
+  analysis : Analysis Ty
+
+structure CallReading where
+  points : Points
+  functions : Prog Ty RelClause
+  readings : List (String × FunctionReading)
+  cells : TypeCells Ty
+
+/-- The default is used only outside a read body. Every numbered
+node receives its own state, including a node without a call. -/
+def CallReading.nodeStates (c : CallReading) (name : String) (j : Nat) : OverlapAt Ty :=
+  ((c.readings.lookup name).bind fun r => r.states[j]?).getD
+    { tc := c.cells, opened := [], resolve := fun _ => none, pr := fun _ => false }
+
+private def RecordBody.boundaryCalls (r : RecordBody) (i : Nat) (stmt : Modules.StmtW) :
+    Option (List Modules.CallW) := do
+  let kinds ← stmt.calls.mapM (r.callKind i)
+  return (stmt.calls.zip kinds).filterMap fun (c, k) => if k == .boundary then some c else none
+
+/-- The call marker, the result list and the row that discards unused
+results determine how many bindings the call establishes. -/
+private def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
+    (site : CallSite) : Nat :=
+  match stmt.kind with
+  | .letList xs _ => xs.length
+  | .call _ =>
+    if site.starts then 0 else
+    match ps.code.base.source.fn? site.callee with
+    | some g => if (ps.code.base.params.discarded pt g).isSome then g.results.length else 0
+    | none => 1
+  | _ => 1
+
+private def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
+    (prog : Prog Ty RelClause) (I : ChapterInput) (flow : ReferenceFacts)
+    (pt : SourcePt) (i : Nat) (stmt : Modules.StmtW) (tree : Tree) (c : Modules.CallW)
+    (use : CallUse) : Option (NodeView Ty) := do
+  let target ← callTarget r.built o r.caller.inst c
+  let callee ← boundaryOf prog target
+  -- An argument value has a position even when it is not a subscript.
+  -- Place selections themselves require the actual capture at the point.
+  let value := fun (a : Modules.AtomW) =>
+    use.places.value a <|> some s!"@arg{a.site.start}.{a.site.stop}"
+  let site ← callAt I.cells (concreteInstance r.caller.inst) target callee c use.places.read value
+  let site := { site with starts := (spawnBinding? tree).isSome || (spawnStatement? tree).isSome }
+  let (tail, sole, direct) ← r.transferShape i c
+  if tail then
+    return .tail site (← tailAt I.cells I.partDepth flow.body use.state sole direct)
+  return .call site (destinations ps pt stmt site)
+
+/-- A call's ordinal in the record selects the corresponding occurrence
+in the shared numbering. Only its location and event offset come from
+the ownership pass. A missing occurrence cannot erase a recorded call. -/
+private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
+    (raw : Nat → Nat → Query Ty → Bool) (prog : Prog Ty RelClause)
+    (f : SourceFn) : Option FunctionReading := do
+  let r ← recordBody b f
+  let self ← b.boundary? r.caller
+  let part ← (ps.bodies.parts.lookup f.name).join
+  let fn ← ps.bodies.parts.findIdx? (·.1 == f.name)
+  let flow := boundaryFacts b I self part.body [] (raw fn)
+  guard flow.analysis.converged
+  let mut nodes := List.replicate part.body.nodes.length (NodeView.other : NodeView Ty)
+  let mut effects : List (Nat × List PathAccess) := []
+  let mut answers : List (Nat × OverlapAt Ty) := []
+  let mut sites : List (Nat × Modules.Site) := []
+  for pos in (part.points.map fun p => p.1.1).eraseDups do
+    let (i, stmt) ← r.statement pos
+    let tree ← stmtAt f.body pos
+    let calls ← r.boundaryCalls i stmt
+    let mut remaining := calls
+    let mut first : Option Nat := none
+    let mut last : Option Nat := none
+    for ((p, phase), _) in part.points do
+      if p != pos then continue
+      let pt : SourcePt := { fn := f.name, pos, phase }
+      let (_, js) ← ps.bodies.nodesOf pt
+      let captures := part.captures.filterMap fun (k, q, ph, a) =>
+        if p == q && phase == ph then (b.siteOf a).map (·, k) else none
+      for j in js do
+        let node ← part.body.nodes[j]?
+        let prior := node.evs.findIdx? fun
+          | .call .. | .update .. | .start .. => true
+          | _ => false
+        let some use := r.atUse I flow pos i j (prior.getD 0) [] captures (raw fn j) | none
+        answers := (j, use.node) :: answers
+        if phase == 0 && first.isNone then
+          first := some j
+          let accesses ← r.contributions use.places i stmt
+          effects := (j, accesses) :: effects
+        last := some j
+        if prior.isSome then
+          let c :: rest := remaining | none
+          remaining := rest
+          let kind ← r.callNode ps o prog I flow pt i stmt tree c use
+          nodes := nodes.set j kind
+          sites := (j, c.site) :: sites
+        else
+          sites := (j, stmt.site) :: sites
+    guard remaining.isEmpty
+    let j ← last
+    let finish ← r.finishNode pos tree i stmt
+    match finish, nodes[j]? with
+    | .other, _ | .ret _, some (.tail ..) => pure ()
+    | _, some .other => nodes := nodes.set j finish
+    | _, _ => none
+  let states ← (List.range nodes.length).mapM fun j => answers.lookup j
+  let view ← ps.control r nodes fun j => (effects.lookup j).getD []
+  return ⟨view, states, sites, flow.analysis⟩
+
+/-- Number source bodies once. Supplied functions have boundaries and
+no source nodes. The preliminary program is used for signatures only. -/
+def readCalls (b : Built) (o : Outer) (sites : List SourceSite) : Option CallReading := do
+  let ps ← readPoints b o sites
+  let I := chapterInput b o ps.code.base.params
+  let raw := ps.answers b o I
+  let prog := functionsOf b o (fun _ => none)
+  let readings ← b.source.fns.mapM fun f => do
+    let body ← readFunction ps b o I raw prog f
+    return (f.name, body)
+  let functions := functionsOf b o fun name => (readings.lookup name).map FunctionReading.view
+  return ⟨ps, functions, readings, I.cells⟩
+
+end Kernel.ReadProgram

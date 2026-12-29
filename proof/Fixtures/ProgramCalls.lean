@@ -4,7 +4,8 @@ import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
 import Fixtures.ProgramRows
 import Whitefoot.ReadProgram.Calls
-import Whitefoot.ReadProgram.Control
+import Whitefoot.ReadProgram.Functions
+import Fixtures.ProgramStates
 
 /-!
 # Calls read from records (FN-2, EFF-5)
@@ -621,9 +622,9 @@ def runControl (placed : Bool) : Option Bool := do
     "  set x = 1_u64;\n  set y = 2_u64;\n  return x;\n}\n"))
   let r ← recordBody b (← b.source.fn? "main")
   let site : SourceSite := { fn := "main", first := [0], count := 2 }
-  let ps ← readPoints b (outerOf b) (if placed then [site] else [])
-  let part ← (ps.bodies.parts.lookup "main").join
-  let view ← ps.control r (List.replicate part.body.nodes.length .other) (fun _ => [])
+  let data ← readCalls b (outerOf b) (if placed then [site] else [])
+  let ps := data.points
+  let view := (← data.readings.lookup r.fn.name).view
   guard (fn11Check view).isNone
   let (_, dest) ← ps.bodies.nodeAt "main" ([2], 0)
   let (_, src) ← ps.bodies.nodeAt "main" ([0], if placed then ReadBodies.runLaunchPoint else 0)
@@ -631,5 +632,43 @@ def runControl (placed : Bool) : Option Bool := do
 
 #guard runControl false == some false
 #guard runControl true == some true
+
+end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- Exercise the complete chapter 9 judgment, including row exactness
+and the source location of a conflicting call. -/
+def callVerdicts (src : SourceProgram) : Option (List String) := do
+  let b := builtOf given src
+  let data ← readCalls b (outerOf b) []
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  return data.functions.filterMap fun f =>
+    (fnCheck data.functions (data.nodeStates f.name) f).map fun bad =>
+      match bad with
+      | .eff5 j _ =>
+        let site := (data.readings.lookup f.name).bind fun r => r.sites.lookup j
+        "EFF-5 " ++ ((site.map (lineAt src)).getD "missing site")
+      | .fn1 _ => "FN-1"
+      | .fn11 _ => "FN-11"
+      | .fn10 .. => "FN-10"
+      | .wait1 .. => "WAIT-1"
+      | .eff1 _ => "EFF-1"
+      | .eff2 _ => "EFF-2"
+      | .err2 .. => "ERR-2"
+      | .err3 .. => "ERR-3"
+      | .unresolved .. => "unresolved"
+
+#guard callVerdicts constants == some []
+#guard callVerdicts twice == some []
+#guard callVerdicts (sameTypes "q") == some []
+#guard callVerdicts (relying false) == some []
+#guard callVerdicts (requiring "3_u64") == some []
+#guard callVerdicts beforeRebind == some []
+#guard callVerdicts afterRebind == some ["EFF-5 write_both(first: a, second: &b^[0_u64]);"]
+#guard callVerdicts throughAll == some []
+#eval [constants, twice, sameTypes "q", relying false, requiring "3_u64",
+       beforeRebind, afterRebind, throughAll].map callVerdicts
 
 end Kernel.ReadProgram.Fixtures

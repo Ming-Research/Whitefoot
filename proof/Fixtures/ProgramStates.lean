@@ -1,5 +1,6 @@
 import Fixtures.ProgramSource
 import Whitefoot.ReadProgram.Unread
+import Whitefoot.ReadProgram.Occurrences
 import Whitefoot.StateJudgments
 
 /-!
@@ -22,8 +23,8 @@ def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := 
   let b := builtOf given src
   let o := outerOf b
   let sel := selectedOf b
-  -- each target an assignment writes holds a value, whose release ends nothing
-  let prm := { rowInputs b o sel with displaced := fun _ _ _ => some (.held fun _ => []) }
+  let some ps := readPoints b o [] | [("unread body", none)]
+  let prm := ps.code.base.params
   let I := change (chapterInput b o prm)
   let sp := stateParams b o prm I
   let c := srcCode prm sp b.source
