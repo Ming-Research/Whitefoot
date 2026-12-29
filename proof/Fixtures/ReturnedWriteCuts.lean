@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
+import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
 
 /-! # A call's writes under the caller's typed cuts (#2263) -/
 
@@ -37,5 +38,8 @@ example : EveryRun fun R src s id fn row _ _ history =>
 #print axioms Kernel.ReferentVersions.RowStart.written_path
 #print axioms Kernel.ReferentVersions.RowStart.projected_path
 #print axioms Kernel.ReferentVersions.typed_paths_of_outermost
+
+#print axioms Kernel.ReferentVersions.mixed_differences
+#print axioms Kernel.ReferentVersions.takes_returned_path
 
 end ReturnedWriteCuts
