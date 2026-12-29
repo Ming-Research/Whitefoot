@@ -103,6 +103,7 @@ import Fixtures.CellSelection
 import Fixtures.VacantCell
 import Fixtures.FieldRows
 import Fixtures.CopyChanges
+import Fixtures.SavedParts
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
