@@ -102,7 +102,7 @@ theorem retainedScalar (b : Body Ty) (params : b.params = [])
     (σ : StateSetting) (own : σ.Ty → Option Ty) (h : σ.History) (store : Store) :
     StartFormed actual (some b) (retained false)
       (StatesMeet (σ := σ) own h store (retained false)) where
-  formed := formed_of_check (by decide +kernel)
+  formed := OwnFixture.EntryArguments.formed_of_check (by decide +kernel)
   kept := by
     intro b' eq x t v mem
     cases eq
