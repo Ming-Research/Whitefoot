@@ -83,7 +83,7 @@ def reachesWrite (c : Started SiteCode) (env : Env) (pre start : Machine SourceP
     path.heldAt siteCells (fun _ => i) (launchStore pre g) g.act &&
     (concretize siteCells (fun _ => i) (launchStore pre g) g.act path).any fun sel =>
       sel.reach.any fun d =>
-        (d.renamed (swapOwner g.act (ownerOf g.point.inside g.act))).covers a.place
+        (d.renamed (swapOwner g.act (homeIn g.point.inside g.act))).covers a.place
 
 def checkedWrite (c : Started SiteCode) (env : Env) (m pre start : Machine SourcePt)
     (g : Frame SourcePt) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
@@ -164,8 +164,8 @@ theorem write_of_check (run : RunTo c env ms p)
     | some sel =>
       rw [h] at selected
       obtain ⟨d, reach, covers⟩ := List.any_eq_true.mp (show sel.reach.any (fun d =>
-        (d.renamed (swapOwner g.act (ownerOf g.point.inside g.act))).covers a.place) = true from selected)
-      refine ⟨q, d.renamed (swapOwner g.act (ownerOf g.point.inside g.act)), rfl,
+        (d.renamed (swapOwner g.act (homeIn g.point.inside g.act))).covers a.place) = true from selected)
+      refine ⟨q, d.renamed (swapOwner g.act (homeIn g.point.inside g.act)), rfl,
         ⟨⟨u, mem, eq⟩, q.loc, (fun _ => i), rfl, value_of_check run L value, ?_⟩, covers⟩
       rw [show q.loc = .path q.place by simp [SitePlace.loc, plain]]
       exact ⟨⟨held, rfl⟩, sel, h, d, reach, rfl⟩
@@ -363,7 +363,7 @@ def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine
        a.place.root == .binding ([], 0) (binderName "y" [2]))
   let [(z, first), (w, second)] := hits | return false
   return z == writer && w == caller && launch.post.members.contains (writer, wk) &&
-    !launch.pre.members.contains (writer, wk) && launchedAs c launch.pre true ([3], 1, .loop) &&
+    !launch.pre.members.contains (writer, wk) && launchedAs c launch.pre taking ([3], 1, .loop) &&
     (c.launchView pt).permits c.judges &&
     checkEvent code taking.unordered steps m writer first false &&
     checkEvent code taking.unordered steps m caller second true &&
@@ -429,7 +429,7 @@ def privatePair : Program :=
   unless errors.isEmpty do throw <| IO.userError (reprStr errors)
   let c := privatePair.code
   for pick in picks do
-    let some (_, _, m) := along c taking.unordered pick (fun _ => true) [] fuel true [] (Machine.start c)
+    let some (_, _, m) := along c taking.unordered pick (fun _ => true) ⟨[], []⟩ fuel true [] (Machine.start c)
       | throw <| IO.userError "private calls ran out of steps"
     let some (key, pt) := m.launches.find? (fun (_, pt) => pt.fn == "main" && pt.pos == [0])
       | throw <| IO.userError "missing call group"

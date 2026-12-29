@@ -140,6 +140,11 @@ concurrency:
 
 env:
   WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
+  # A fetch from GitHub sometimes stalls for up to 20 minutes. Git gives up on
+  # one under 1000 bytes a second for 60 seconds, and actions/checkout tries
+  # it again, three times in all.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
 
 jobs:
   # Validate any batch manifest, decide whether an engine's dispatch needs checks,
@@ -366,6 +371,8 @@ jobs:
         id: stages
         if: ${{ !cancelled() && inputs.call }}
         env:
+          # A job run-check.pl stopped a stage of says so in the results.
+          WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}
           PART: ${{ matrix.part }}
         run: |
           python3 -B .github/junit.py stages --command proof --job "Lean part ($PART)" --unit="part-$PART" \
@@ -567,6 +574,8 @@ jobs:
         id: stages
         if: ${{ !cancelled() && inputs.call }}
         env:
+          # A job run-check.pl stopped a stage of says so in the results.
+          WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}
           UNIT: proof
         run: |
           python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit="$UNIT" \

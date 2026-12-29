@@ -883,7 +883,9 @@ theorem carried_holds (hl : StateLaws σ) {derives : State σ → Obligation →
     .holds .typeInvariant p.2 ((σ.carriedClause p.1).2.substMany
       [((σ.carriedClause p.1).1, (st.bindOperand "the value" "the value's version" x).2)]) none
   have h' : firstRefused derives (fun _ => (st.bindOperand "the value" "the value's version" x).1)
-      ((σ.carries ty).zipIdx.map asked) = [] := h
+      ((σ.carries ty).zipIdx.map asked) = [] := by
+    unfold judgeCarried at h
+    exact (List.append_eq_nil_iff.1 h).2
   have hd := firstRefused_nil h' (asked (k, i)) (List.mem_map.2 ⟨(k, i), hz, rfl⟩)
   exact view_derives hl sound hw hc folds hV typed root hd hr hs
 
