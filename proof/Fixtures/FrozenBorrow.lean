@@ -192,7 +192,11 @@ namespace RowPlaces.Frozen
 open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
 open Kernel.RowPlaces (Uses)
 
-def preRead : Held := (initial.store.get? param.place).getD (.owned (OwnFixture.u 0))
+def preRead : Held := lent.value
+
+theorem starterRead : Occurs context reference ∧ initial.store.get? param.place = some preRead :=
+  ⟨⟨⟨_, .entry⟩, rfl, rfl, rfl⟩, rfl⟩
+
 def born : Machine SourcePt :=
   (startMembers initial [] [] 0 [] strand.reach 0 [(frame.point, [("r", preRead)])]).1
 def childFrame : Frame SourcePt := { frame with act := ([0], 0), origin := [0] }
@@ -409,16 +413,16 @@ theorem layeredLive :
     handlesCounted_of_handlesCountedAt (by decide +kernel)⟩
 
 /-- The old handle has gone but its deferred cleanup has not run. -/
-def released : Machine SourcePt :=
-  match Kernel.release Owned.handles initial [] (callerLink "k").place with
-  | .ok (m, _) => m
-  | .error _ => initial
+def loss := Kernel.release Owned.handles initial [] (callerLink "k").place
+
+def released : Machine SourcePt := loss.toOption.get (by decide +kernel) |>.1
 
 theorem premature :
+    loss = .ok (released, [.endOfLife zero none]) ∧
     released.store.get? frozenValue = initial.store.get? frozenValue ∧
     released.liveRoot zero frozenValue.root = false ∧
     ¬ Retained lent released.store released.trace := by
-  refine ⟨by decide +kernel, by decide +kernel, fun h => ?_⟩
+  refine ⟨rfl, by decide +kernel, by decide +kernel, fun h => ?_⟩
   have bad : (none : Option Held) = some (.owned (.handle zero)) :=
     h.lookup (callerLink "k") List.mem_cons_self
   cases bad
@@ -434,7 +438,7 @@ theorem independent :
     ∃ t, (viaCaller "f").formed.put (callerLink "g").place (some (.owned (OwnFixture.u 5))) = some t ∧
       Retained (viaCaller "f") t #[replace "g"] := by
   have old : Retained (viaCaller "f") (viaCaller "f").formed #[] :=
-    ⟨Nat.zero_le _, by intro _ _ e he; cases he, twoEntries.1.lookup⟩
+    ⟨Nat.zero_le _, (by intro _ _ e he; cases he), twoEntries.1.lookup⟩
   let edit := (viaCaller "f").formed.put (callerLink "g").place (some (.owned (OwnFixture.u 5)))
   have someEdit : edit.isSome = true := by decide +kernel
   have eq : edit = some (edit.get someEdit) := (Option.some_get someEdit).symm

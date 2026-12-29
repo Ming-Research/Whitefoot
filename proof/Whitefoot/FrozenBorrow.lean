@@ -263,6 +263,11 @@ theorem Crossing.selects {es r o} (read : Crossing c es r o)
     SelectsHandle c.machine.store c.strand c.frame (ReadIn (RowEvent.accesses es)) o :=
   .selected (read.occurs.earlier read.earlier) local_ read.lookup List.mem_cons_self root
 
+theorem Crossing.extend {es r o} (h : Crossing c es r o) (tail : List RowEvent) :
+    Crossing c (es ++ tail) r o := by
+  obtain ⟨rest, eq⟩ := h.earlier
+  exact { h with earlier := ⟨rest ++ tail, by rw [eq, List.append_assoc, List.cons_append]⟩ }
+
 /-- Proof of the frozen component for this evaluation, without any
 whole-execution locality or safety premise. -/
 structure Checked (c : Context P) (ev : Evaluation) (o : ObjId) : Prop where
@@ -406,6 +411,9 @@ theorem atBirth {Q : Type} {code : Started SiteCode} {J : Judges Q} {V : SourceP
     (here : b.strand? y = some st) (frames : st.frames = f :: fs)
     (ran : execRow st.reach (Code.rowAt code f.point f.act) b.store [] = .ok out es control)
     (inputs : ∀ u s, MemberEntry.Edge code env J V endpt u b s y k →
+      ∀ parent g entries cells next, MemberEntry.SourceBatch code u b parent g entries cells next →
+      parent.id = s → k.index < entries.length →
+      y = g.origin ++ [(u.counts g.origin).started + k.index] →
       b.strand? y = some st → st.frames = f :: fs →
       execRow st.reach (Code.rowAt code f.point f.act) b.store [] = .ok out es control →
       let x : Context SourcePt := ⟨b, st, f, Code.rowAt code f.point f.act⟩
@@ -413,7 +421,13 @@ theorem atBirth {Q : Type} {code : Started SiteCode} {J : Judges Q} {V : SourceP
       RowPlaces.Uses (RowEvent.accesses es) control.guardWords (At x es ops)) :
     LocalRow ⟨b, st, f, Code.rowAt code f.point f.act⟩ env es control ops := by
   obtain ⟨u, s, edge⟩ := birth.launch
-  obtain ⟨other, reads⟩ := inputs u s edge here frames ran
+  obtain ⟨ms, p, j, run, last, lt, atU, atB⟩ := edge.history
+  obtain ⟨_, parent, g, entries, cells, next, id, launch, batch⟩ :=
+    edge.indexed ms p j run last lt atU atB
+  have child := launch.id
+  rw [atU] at child
+  obtain ⟨other, reads⟩ := inputs u s edge parent g entries cells next batch id launch.index child
+    here frames ran
   exact compose ⟨birth.live, birth.counted⟩ other reads
 
 end Kernel.FrozenBorrow
