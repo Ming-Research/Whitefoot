@@ -31,8 +31,8 @@ def Next (prm : RowParams) (src : Source) (f : SourceFn) (q : SourcePt) :=
 variable {prm : RowParams} {src : Source} {f : SourceFn} {p : SPos} {ph : Nat}
   {a : Arrival} {target : Option Arrival} {act : ActId} {tail : Prop}
 
-theorem Phase.low (small : ph < 20 := by decide) (three : ph ≠ 3 := by decide)
-    (fifteen : ph ≠ 15 := by decide) : Phase prm src f p ph :=
+theorem Phase.low (small : ph < 20 := by exact of_decide_eq_true rfl) (three : ph ≠ 3 := by exact of_decide_eq_true rfl)
+    (fifteen : ph ≠ 15 := by exact of_decide_eq_true rfl) : Phase prm src f p ph :=
   ⟨fun _ _ _ ge => (Nat.not_le_of_lt small ge).elim, fun eq => (three eq).elim,
     fun eq => (fifteen eq).elim⟩
 
@@ -80,10 +80,10 @@ theorem resumed {fuel : Nat} {here : Bool} {b : SPos} {i : Nat} :
       · rcases ph with eq | eq <;> rw [eq] <;> exact Phase.low
       rcases rest with ⟨_, eq⟩ | ⟨_, _, r, inner, eq⟩ | ⟨kind, eq⟩ | ⟨_, eq⟩ | ⟨_, r, inner, eq⟩
       · rw [eq]; exact Phase.low
-      · rw [← eq]; exact ih _ _ _ r inner
+      · rw [← eq]; exact ih r inner
       · rw [eq]; exact Phase.counted kind
       · rw [eq]; exact Phase.low
-      · rw [← eq]; exact ih _ _ _ r inner
+      · rw [← eq]; exact ih r inner
 
 theorem following_ok : Arrivals prm src f (followingWith f.body p) := resumed
 
@@ -120,8 +120,9 @@ theorem Arrivals.choose {info : PosLookup} {established : List String} {s : Tree
     Arrivals prm src f (testTarget info f p ph established s k target) := by
   intro q found
   obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp found
+  dsimp only
   split
-  · exact (h _ hr).completion
+  · exact Phase.completion (a := r) (h _ hr)
   · exact Phase.leaving kind
 
 theorem edge_ends {info : PosLookup} {established own : List String}
@@ -135,6 +136,7 @@ theorem edge_ends {info : PosLookup} {established own : List String}
     obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.mp found
     have step := Phase.completion (p := p) (ph := ph) (a := r) (h _ hr)
     rw [eq] at step
+    dsimp only
     split <;> exact .finish _ ⟨rfl, rfl, step⟩
 
 end Kernel.FormedRows
