@@ -355,7 +355,8 @@ private def frameChecks (l : Linked) (env : Env) (input : EntryStart) (formed : 
 
 /-- Witness the successful private creation before checking the ownership
 reading. The creator is not the source frame that invoked shared_new. -/
-private def sharedBirth : Option Bool := do
+private def sharedBirth (instanceName := "shared_new#0") (expected := byte) (argument := codeV 5)
+    (missing := false) : Option Bool := do
   let p := test false
   let l ← p.linked
   let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
@@ -369,20 +370,27 @@ private def sharedBirth : Option Bool := do
     let st ← m.strand? []
     let f ← st.frames.head?
     guard (f.point == .enter 0 && r.site f.point == none &&
-      r.supplied f.point == some "shared_new#0")
+      r.supplied f.point == some instanceName)
+    let arg := (Place.binding f.act "value").redirectBy st.reach.redirect
+    guard (m.store.get? arg == some (.owned argument))
     let .ok _ _ (.create .shared release v dest (.resume 0)) :=
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] | none
     guard (v == codeV 5 && (release v).isEmpty && dest == resultPlace f.act)
-    let next ← stepBy c p.env m []
+    let input := if missing then { m with store := m.store.setRoot arg.root none } else m
+    let next ← stepBy c p.env input []
     let o := (f.origin, (m.counts f.origin).creations)
     guard (m.obj? o).isNone
     let obj ← next.obj? o
     let .shared := obj.kind | none
     guard (next.store.root? (.state o) == some (.owned v))
-    return strandCreation c [] points m st == some (o, byte)
+    return strandCreation c [] points m st == some (o, expected)
 
-#guard sharedBirth.isSome
-#guard sharedBirth == some true
+#guard (sharedBirth (missing := false)).isSome
+#guard sharedBirth (missing := false) == some true
+#guard (sharedBirth (instanceName := "shared_new#1")).isSome
+#guard sharedBirth (expected := Ty.u64) == some true
+#guard (sharedBirth (argument := codeV 6)).isSome
+#guard (sharedBirth (missing := true)).isSome
 
 /-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/
