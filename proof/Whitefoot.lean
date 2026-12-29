@@ -1712,6 +1712,7 @@ import Whitefoot.CalleeExecution
 import Whitefoot.CalleeTrail
 import Whitefoot.CalleeWork
 import Whitefoot.CalleeSchedule
+import Whitefoot.CalleeSuspension
 import Whitefoot.CellStatements
 import Whitefoot.CalleeStatements
 import Whitefoot.SourceSiblings

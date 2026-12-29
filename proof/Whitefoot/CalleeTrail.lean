@@ -78,6 +78,7 @@ structure Issued (c : Started SiteCode) (E : Env → Prop) (y : StrandId) (a : A
   ctl : Control SourcePt
   prior : Option Kernel.Begun
   shape : FrameReach.Struct before
+  ready : ∀ {ty}, Inputs c ty → Aligned before.members c before
   look : before.strand? s = some st
   step : stepBy c env before s = some after
   result : after.strand? s = some X
@@ -109,17 +110,19 @@ inductive Trail (c : Started SiteCode) (E : Env → Prop) (y : StrandId) (a : Ac
       (link : ∃ env m n src, E env ∧ stepAt c env m src = some n ∧
         m.strand? s = some x ∧ n.strand? s = some X) : Trail c E y a s X v
   | unchanged {x v w} (earlier : Trail c E y a s x v) (idle : ¬ Busy x)
-      (update : ∃ m : Machine SourcePt, m.strand? s = some x ∧ w = (m.beginning? y a s).or v) :
+      (update : ∃ m : Machine SourcePt, m.strand? s = some x ∧ FrameReach.Struct m ∧
+        (∀ {ty}, Inputs c ty → Aligned m.members c m) ∧ w = (m.beginning? y a s).or v) :
       Trail c E y a s x w
 
 structure Account (c : Started SiteCode) (E : Env → Prop) (y : StrandId) (a : ActId)
     (m : Machine SourcePt) (t : Table) : Prop where
   shape : FrameReach.Struct m
+  ready : ∀ {ty ms}, Inputs c ty → Ready ms c m
   numbered : ∀ s, t s ≠ none → Allocated m a
   trail : ∀ s x, m.strand? s = some x → Trail c E y a s x (t s)
 
 theorem Account.initial : Account c E y a (Machine.start c) (fun _ => none) := by
-  refine ⟨FrameReach.struct_start c, fun _ h => (h rfl).elim, ?_⟩
+  refine ⟨FrameReach.struct_start c, fun i => i.ready, fun _ h => (h rfl).elim, ?_⟩
   intro s x look
   have mem : x ∈ (Machine.start c : Machine SourcePt).strands := List.mem_of_find?_eq_some look
   rw [List.mem_singleton.mp mem]
@@ -137,7 +140,7 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
     Account c E y a n (stillExecuting t ((m.beginning? y a s).or (t s)) m s) := by
   have move : stepAt c env m (.strand s) = some n := step
   have growth := FrameReach.allocated_grows old.shape.inv move (d := a)
-  refine ⟨structural old.shape move, ?_, ?_⟩
+  refine ⟨structural old.shape move, fun i => (old.ready i).step i move, ?_, ?_⟩
   · intro z
     unfold stillExecuting
     split
@@ -157,7 +160,7 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
       by_cases busy : Busy Z
       · rw [busy.noRow look]
         exact prior
-      · exact .unchanged prior busy ⟨m, look, rfl⟩
+      · exact .unchanged prior busy ⟨m, look, old.shape, fun i => (old.ready i).2 (Future.refl m), rfl⟩
     · simpa [stillExecuting, same, look] using prior
   obtain ⟨u, eff, raw⟩ := stepBy_next step
   have done := ReplaySteps.commitOf step raw
@@ -172,7 +175,7 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
     have prior := old.trail s st look
     rcases turn with ⟨f, fs, store, evs, ctl, ran, row⟩ | ⟨late, busy⟩
     · exact .row prior ⟨env, allow, m, n, st, f, fs, store, evs, ctl, t s, old.shape,
-        look, step, hz, ran, row.same (by rw [done]; rfl), rfl, old.next⟩ rfl rfl
+        (fun i => (old.ready i).2 (Future.refl m)), look, step, hz, ran, row.same (by rw [done]; rfl), rfl, old.next⟩ rfl rfl
     · have owes : Busy st := busy.imp_right And.left
       rw [owes.noRow look]
       exact .late prior late busy ⟨env, m, n, .strand s, allow, move, look, hz⟩
@@ -182,7 +185,7 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
 theorem Account.host (old : Account c E y a m t) (allow : E env)
     (other : ∀ s, src ≠ .strand s) (step : stepAt c env m src = some n) :
     Account c E y a n t := by
-  refine ⟨structural old.shape step,
+  refine ⟨structural old.shape step, fun i => (old.ready i).step i step,
     fun z h => FrameReach.allocated_grows old.shape.inv step (old.numbered z h), ?_⟩
   intro z Z hz
   have kept : Z ∈ m.strands → Trail c E y a z Z (t z) := by
