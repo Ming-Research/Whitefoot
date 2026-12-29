@@ -219,6 +219,11 @@ def finds (text why : String) (change : SiteCode → ReadBodies Ty → Placed �
   { p with nodeOf := fun pt =>
       if c.bodyPoint pt == some ([4], runReadPoint) then r.nodeAt "main" ([4], runLaunchPoint) else p.nodeOf pt }
 -- a member's end taken for a point inside the member
-#guard finds calls "no node" fun _ _ p => { p with memberEnd := fun _ => none }
+#guard finds calls "an end classified inside its member" fun _ _ p =>
+  { p with inMember := fun q => (p.memberEnd q).or (p.inMember q) }
+#guard finds calls "a member of another function" fun _ _ p =>
+  { p with inMember := fun q => (p.inMember q).map fun _ => "store" }
+#guard finds calls "an entry classified as a member" fun c _ p =>
+  { p with inMember := fun q => if q == Code.entry c then some q.fn else p.inMember q }
 
 end Kernel.ReadBodies.Fixtures

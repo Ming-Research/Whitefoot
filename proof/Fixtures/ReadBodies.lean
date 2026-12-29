@@ -60,14 +60,21 @@ def firstInputs : Inputs String where
 def showUnread (us : List UnreadPoint) : String :=
   "; ".intercalate (us.map fun u => s!"{u.fn} {u.pos} {u.phase}: {reprStr u.why}")
 
-/-- An event as the hand-written bodies write it: they hold a host operation's
-result as the value the run gives, which chapter 7 does not know. -/
-def valueWritten : Ev String → Ev String
-  | .init x (.op "std::process::ExitStatus" _) => .init x (.leaf (.lit (exitStatusValue 0)))
-  | e => e
+/-- The manually numbered header predates clause reads. The source has
+no written invariant, only the two captured bounds and the counted binder.
+The hand-written return holds the evaluated status of the literal 0_u8. -/
+def firstExpected (fn j : Nat) (b : Node String) : Node String :=
+  if fn == 0 && j == 2 then
+    { b with reads := b.reads ++ [FirstCaseBody.upper, FirstCaseBody.lower, FirstCaseBody.index].map
+        fun x => { place := FirstCaseBody.whole x } }
+  else if fn == 0 && j == 12 then
+    { b with evs := b.evs.map fun e =>
+        if e == .init FirstCaseBody.status (.leaf (.lit (exitStatusValue 0))) then
+          .init FirstCaseBody.status (.op "std::process::ExitStatus" [.lit (.int 8 false 0)])
+        else e }
+  else b
 
-/-- Where the read bodies differ from the hand-written ones, node by node at
-each point. What the relations read is compared apart. -/
+/-- Compare all fields, renumbering the edges through the point maps. -/
 def firstDifferences : List String :=
   match readBodies firstInputs with
   | .error us => [showUnread us]
@@ -84,9 +91,9 @@ def firstDifferences : List String :=
         let to := fun (k : Nat) => (firstCaseNodes.find? fun x => x.2 == (fn, k)).bind fun x => (r.bodyNode x.1).map (·.2)
         match (r.prog[fn']?).bind (·.nodes[j']?), (firstCaseBodies[fn]?).bind (·.nodes[j]?) with
         | some a, some b =>
-          let edges := b.succ ++ b.back.toList
+          let b := firstExpected fn j b
           if fn' == fn && a.evs == b.evs && a.reads == b.reads && a.counted == b.counted &&
-              (a.succ ++ a.back.toList).map some == edges.map to && a.back.isSome == b.back.isSome then []
+              a.succ.map some == b.succ.map to && a.back.toList.map some == b.back.toList.map to then []
           else [s!"{pt.fn} {pt.pos} {pt.phase}: {reprStr a}"]
         | _, _ => ["a node outside its body"]
 
