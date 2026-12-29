@@ -147,7 +147,9 @@ theorem viewed {v : View} (cells : WindowCells I t s)
     show (if (measuresOf I.inv t).contains .capConstant = true then
       ((constCapacityOf t).map (min v.len)).getD v.len else v.len) ≤ v.len
     split
-    · cases constCapacityOf t <;> simp
+    · cases constCapacityOf t with
+      | none => exact Nat.le_refl _
+      | some c => exact Nat.min_le_left _ _
     · exact Nat.le_refl _
   have below : ∀ z : Int, ∀ n, I.measureNat (.owned t) "len" a = some n → 0 ≤ z → z.toNat < n →
       I.slot (.owned t) a z = some ((v.head + z.toNat) % v.cap) := by
