@@ -234,6 +234,95 @@ private def windowPlace : Place := Place.binding ([], 0) (binderName "w" [0])
 #guard (placing 1).linked.any fun l => (definitionRuns l ((placing 1).run l) 1).any fun ((m, _, f), _) =>
   (storeGives (placing 1).setting "place_back" m.store (enteredWith (placing 1) l m f "place_back#1")).isSome
 
+/-! ## Actual entries and returns (#2176) -/
+
+private def placingVariable : Prog :=
+  { placing 1 with
+    text := FirstCaseCorners.textOf (mainOf ["  let w = slots_new::<u8, 1>();", "  let x = 7_u8;",
+      "  place_back(window: &w, value: x);", exits "3_u8"])
+    tys := owned ["w"] slots1 ++ owned ["x"] u8 }
+
+/-- The entry checks for the single-place references and owned arguments
+here. These signatures have no invariant requirements. Keep the reference
+check separate from the requirement, which itself reads the reference. -/
+private def entryChecks (p : Prog) (fn : String) (full ended : Bool) : Option (Bool × Bool × Bool) := do
+  let l ← p.linked
+  let d ← p.declared l.src fn
+  let [((m, s, f), (_, last, _))] := definitionRuns l (p.run l) 1 | none
+  let sig : EntrySig p.setting := {
+    fn, params := d.ctx.params.map fun (x, ty) => (x, ty, MT.isRef ty)
+    contract := d.contract, ctx := d.ctx }
+  guard (invariantPositions p.setting.toRelSetting sig.ctx).isEmpty
+  let store ← if full then m.store.put windowPlace (last.get? windowPlace) else some m.store
+  let trace := if ended then m.trace.push ⟨s, .scopeEnd [windowPlace.root], s, false⟩ else m.trace
+  let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f { m with store, trace }
+  let frame := entryFrame p.setting sig a
+  let typed := sig.params.all fun (x, ty, ref) => (a.place x).any fun at_ => (store.get? at_).any fun v =>
+    typedHeld p.setting v ty && (if ref then
+      (a.place (referentName x)).any fun q => (p.setting.referent ty).any fun rt =>
+        captureTyped p.setting rt none store q v
+    else match v with | .owned _ => true | _ => false)
+  guard (typed && comparedApart p.setting sig store frame.roots)
+  let valid := sig.params.all fun (x, _, ref) => !ref || (a.place x).any fun q => p.setting.refValid a.history q.root
+  let requires := sig.contract.requires.all fun
+    | .rel r => evalRel p.setting.toRelSetting frame r == some true
+    | _ => false
+  return (valid, requires, s != [])
+
+#guard entryChecks placingVariable "place_back#1" false false == some (true, true, false)
+#guard entryChecks placingVariable "place_back#1" true false == some (true, false, false)
+#guard (entryChecks placingVariable "place_back#1" false true).any fun r => !r.1
+#guard entryChecks (metered "spawn " true) "shared_close#1" false false == some (true, true, true)
+
+/-- Compare each intermediate binding with the entry binding. The altered
+run executes a write of another reference in the definition's activation. -/
+private def keptReference (p : Prog) (i : Nat) (fn x : String) (rebind : Bool) : Option Bool := do
+  let l ← p.linked
+  let d ← p.declared l.src fn
+  let ms := p.run l
+  let [((m, s, f), (n, store, rs))] := definitionRuns l ms i | none
+  let (_, k) ← (readyOf n).find? fun (t, g) => t == s && g.act == f.act
+  let .ok _ events (.ret _) ← rowOf l n s k | none
+  let last := n.afterRow s store events
+  let r := Root.binding f.act x
+  let saved := Root.binding f.act (entryName x)
+  let h ← m.store.root? r
+  let .ref q _ := h | none
+  let ty ← d.ctx.params.lookup x
+  let rt ← p.setting.referent ty
+  guard (refValid m.trace r && refValid m.trace saved && captureTyped p.setting rt none m.store q h)
+  let kept := fun (t : History) (root : Root) =>
+    decide (lastBind t root = lastBind m.trace root) && refValid t root
+  if rebind then
+    let st ← m.strand? s
+    let row : Row SourcePt := .write (.binding f.act x) (.ref (.binding f.act "value")) (.finish (.goto f.point))
+    let .ok changed evs _ := execRow st.reach row m.store [] | none
+    return kept (m.afterRow s changed evs).trace r
+  let inside := ms.filter fun a => a.strands.any fun st => st.frames.any fun g => g.act == f.act
+  let frame := returnFrame p.setting (enteredWith p l m f fn)
+    ⟨d.contract.result, .binding f.act d.contract.result, .owned (packResults rs), d.resultTy⟩
+    m.store store (ValidityDigest.ofTrace last.trace)
+  let posts := d.contract.ensures.all fun e => match e.atResult d.contract.result with
+    | (.rel rel, none) => evalRel p.setting.toRelSetting frame rel == some true
+    | _ => false
+  return !inside.isEmpty && inside.all (fun a => kept a.trace r && kept a.trace saved) &&
+    refValid n.trace r && kept last.trace saved && captureTyped p.setting rt none store q h &&
+    !d.contract.ensures.isEmpty && posts
+
+#guard keptReference placingVariable 1 "place_back#1" "window" false == some true
+#guard keptReference placingVariable 1 "place_back#1" "window" true == some false
+
+private def inserting : Prog := {
+  what := "insert an empty byte key"
+  text := FirstCaseCorners.textOf (mainOf ["  let keys = key_set_new(capacity: 1_u64);",
+    "  let bytes = slots_new::<u8, 1>();", "  let i = key_set_insert(keys: &keys, key: &bytes[0_u64..0_u64]);",
+    exits "3_u8"])
+  picks := [("key_set_new", [], []), ("slots_new", [u8], [.lit 1]), ("key_set_insert", [], [])]
+  tys := owned ["bytes"] slots1 ++ owned ["keys"] (Ty.prelude "KeySet") ++ owned ["i"] (.int 64 false)
+  env := ends 0 3 }
+
+#guard keptReference inserting 2 "key_set_insert#2" "keys" false == some true
+
 /-- Whether each close `metered` makes hands back the state its object held
 (`ClosesHandBackState`): the value is that of the state of the object the
 handle names, in a machine of the definition's run in which no strand holds the

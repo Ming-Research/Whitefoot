@@ -598,7 +598,7 @@ private def closeConstant (x binder : String) (v : Owned) : Option Int :=
     constant := fun y => if y == x then some (.owned (.int 8 false), some 4) else none }
   let store : Store := { roots := [(.constant x, .owned (.int 8 false 4))] }
   evalInt σ { entry := store, now := store, history := #[],
-              roots := [⟨binder, .binding ([], 0) binder, .owned v, .owned (.int 8 false)⟩] } (.name x)
+              roots := [⟨binder, .binding ([], 0) binder, .owned v, MT.owned (.int 8 false)⟩] } (.name x)
 
 #guard closeConstant "closed state" "m" (.int 8 false 6) == some 4
 #guard closeConstant "closed state" "closed state" (.int 8 false 6) == some 6
