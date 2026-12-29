@@ -14,10 +14,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/cache/restore@v6
-        with:
-          path: proof/whitefoot-times
-          key: proof-times-Linux-1df6db01328dc9860168d2252c231e0441c0c566
       - name: Replay logs on the corresponding import graphs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,6 +89,8 @@ jobs:
               observed={m:st.median(b[m]/f for b,f in zip(built,factor) if m in b) for m in set.union(*(set(b) for b in built))}
               line('RUN',run,sha,start,tim,'hits',restore.count(start),'wall,busy',wall,busy,'pre/post',min(pre),max(pre),min(post),max(post))
               line('HOST',*host,'common',len(common),vec(shared),'sec',vec(actual),'est',vec(prior),'limit',vec(limits))
+              line('META',get(r'batch manifest ([0-9a-f]+): works',scope)[:12] if 'batch manifest ' in scope and re.search('batch manifest [a-f0-9]+: works',scope) else '-', 'stop',re.findall('== STOP [^\n]+',log[parts[-1]])[:1])
+              line('REFERENCE',run, 'stage total',round(sum(actual)),'hosts',(max(shared)/min(shared)), 'clock',min(stamp(j['created_at']) for j in jobs.values()),max(stamp(j['completed_at']) for j in jobs.values()))
               return locals()
           def replay(data,training):
               sha,start=data['sha'],data['start']
@@ -125,27 +123,33 @@ jobs:
               def pack(cap):
                   bins=[0]*8
                   loads=[0]*8
-                  for leaf in leaves:
+                  for num,leaf in enumerate(leaves):
                       c=mask(leaf)
                       possible=[]
                       for i,b in enumerate(bins):
                           added=cost(c&~b)
-                          if loads[i]+added<=cap: possible.append((added,-loads[i],i))
+                          if loads[i]+added<=cap and (not b or len(leaves)-num>bins.count(0)):
+                              possible.append((added,-loads[i],i))
                           if not b: break
                       if not possible: return None
                       inc,_,i=min(possible)
                       loads[i]+=inc
                       bins[i]|=c
                   return bins if all(bins) else None
-              lo=cost(mask(leaves[0]))-1
+              lo=cost(mask(leaves[0]))
               hi=max(map(cost,base))
               best=base
-              for _ in range(10):
-                  cap=(lo+hi+1)//2
-                  proposal=pack(cap)
-                  if proposal: best=proposal; hi=max(map(cost,best))
-                  else: lo=cap
-                  if hi<=lo+1: break
+              total=sum(map(cost,base))
+              def accepted(cap):
+                  b=pack(cap)
+                  if b and max(map(cost,b))<max(map(cost,base)) and sum(map(cost,b))<=total: return b
+              for k in range(10):
+                  proposal=accepted(lo+(hi-lo)*k//10)
+                  if proposal:
+                      best=proposal
+                      break
+              line('cap',k,'loads',vec(cost(b)/4000 for b in best),'initial',round(total/4000),'new',round(sum(map(cost,best))/4000))
+              hi=max(map(cost,best))
               factor,actual,observed=data['factor'],data['actual'],data['observed']
               obs={m:observed.get(m,weights[i]/1000) for i,m in enumerate(order)}
               @functools.cache
@@ -158,8 +162,11 @@ jobs:
               diff=[len({m for m in order if bit[m]&b}^set(built)) for b,built in zip(real,data['built'])]
               line('GRAPH',len(order),len(leaves),'unknown',len(set(order)-training.keys()),'unseen',len(set(order)-observed.keys()),'diff',vec(diff),'exact',real==base,'min/max',round(cost(mask(leaves[0]))/4000),round(max(map(cost,base))/4000),round(hi/4000),'chain',round(max(map(chain,order))))
               line('OBS','total',vec(sum(b.values()) for b in data['built']),'common fraction',round(sum(data['shared'])/sum(sum(b.values()) for b in data['built']),3),'predicted',vec(score(b)*f for b,f in zip(real,factor)))
+              cross=set.intersection(*(set(b) for b in data['built']))
+              line('CAL','implied',vec(a/f for a,f in zip(actual,factor)),'cpuFactors',vec(f*100 for f in factor),'missing weight',round(sum(obs[m] for m in order if m not in observed)),'largest estimate seconds',max(data['prior']),'common modulesOnly',vec(sum(float(v)/(1000 if u=='ms' else 1) for name,v,u in re.findall(r'\] Built ([^ :]+) \(([0-9.]+)(ms|s)\)',data['log'][j]) if module(name) in cross) for j in data['parts']))
               rng=random.Random(2334)
               orders=[list(range(8))]+[rng.sample(range(8),8) for _ in range(200)]
+              line('EQUAL',vec(max(map(score,plan)) for plan in [real,base,best]))
               for label,plan in [('logged',real),('old',base),('pack',best)]:
                   assert functools.reduce(int.__or__,plan)==union(leaves)
                   scores=list(map(score,plan))
@@ -168,17 +175,13 @@ jobs:
                       secs=[scores[k]*factor[i] for i,k in enumerate(idx)]
                       out.append([max(secs),data['wall']+max(t-a+s for t,a,s in zip(end,actual,secs))-max(end),data['busy']+sum(secs)-sum(actual)])
                   line(label,'copies',sum(b.bit_count() for b in plan),'fixed',vec(out[0]),'med',vec(map(st.median,zip(*out[1:]))),'p10-90',vec(x[k] for col in zip(*out[1:]) for x in [sorted(col)] for k in [19,179]))
-          kept=path('proof/whitefoot-times')
-          original={m:int(ms)/1000 for ms,m in map(str.split,kept.read_text().splitlines())} if kept.exists() else {}
-          line('kept',len(original))
           train={}
           errors=[]
           for run in series:
               try:
                   d=load(run)
                   if run==52438140611: train=d['observed']; continue
-                  actual=original if d['tim'].startswith('1df6db0132') and original else train
-                  replay(d,actual)
+                  replay(d,train)
                   if run<52510245578: train.update(d['observed'])
               except Exception as e:
                   import traceback
