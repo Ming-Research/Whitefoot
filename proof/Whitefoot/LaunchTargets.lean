@@ -4,10 +4,58 @@ import Whitefoot.MemberSteps
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.SlotOfFit
+import Whitefoot.OwnProofs.RowBoundary
 
 /-! # Saved selections in the names of a launching frame [REF-1] -/
 
 namespace Kernel.LaunchTarget
+
+/-- Only the suffix is evaluated in the source store. The initial
+numbers belong to the reference through which this row forms the path.
+For a direct formation the initial list is empty, for a copy the suffix
+is empty. -/
+theorem formationNumbers {w : RefFlow} {n : FlowNode} {st : Store} {f : Frame SourcePt}
+    {now : String → LastBound} {r : String} {t : Tree} {q : ResolvedPlace}
+    {prior suffix : List Nat}
+    (forms : (w.reads.stepAt w.names n).forms = some (r, some t))
+    (old : (((w.reads.stepAt w.names n).through.map (w.leaves n now)).map (·.values)).getD [] =
+      prior.map some)
+    (read : w.reads.readFrom n.1 t
+      (((w.reads.stepAt w.names n).through.map (w.leaves n now)).bind (·.target.place)) = some q)
+    (fresh : (q.offsets.drop prior.length).map (fun
+      | .lit i => some i
+      | .value root _ => countIn st f root
+      | _ => none) = suffix.map some) :
+    (w.binds n st f now r).values = (prior ++ suffix).map some := by
+  simp only [RefFlow.binds, forms, ite_true, Option.bind_some, old, read,
+    Option.map_some, Option.getD_some, List.length_map, List.map_append]
+  exact congrArg (fun tail => prior.map some ++ tail) fresh
+
+/-- Renaming a captured offset for the new holder changes no selector.
+The visible path may have already been shortened at an earlier header. -/
+theorem formationPlace {w : RefFlow} {n : FlowNode} {st : Store} {f : Frame SourcePt}
+    {now : String → LastBound} {r : String} {t : Tree} {q : ResolvedPlace}
+    (forms : (w.reads.stepAt w.names n).forms = some (r, some t))
+    (read : w.reads.readFrom n.1 t
+      (((w.reads.stepAt w.names n).through.map (w.leaves n now)).bind (·.target.place)) = some q) :
+    (w.binds n st f now r).target.place.map (·.place) = some q.place := by
+  simp only [RefFlow.binds, forms, ite_true, FnReads.formed, Option.bind_some, read, Option.map_some]
+  split <;> rfl
+
+/-- A header can shorten a description again. Retain any initial segment
+of the formation numbers that still fits in the new description. -/
+theorem leavesNumbers {w : RefFlow} {n : FlowNode} {now : String → LastBound} {r : String}
+    {ns : List Nat} {q : TargetPlace}
+    (numbers : ns.map some <+: (now r).values)
+    (visible : (w.leaves n now r).target.place = some q)
+    (fits : ns.length ≤ q.offsets.length) :
+    ns.map some <+: (w.leaves n now r).values := by
+  dsimp only [RefFlow.leaves] at visible ⊢
+  rw [visible, Option.map_some, Option.getD_some]
+  have le : (ns.map some).length ≤ q.offsets.length := by simpa using fits
+  apply List.prefix_iff_eq_take.mpr
+  rw [List.take_take, Nat.min_eq_left le]
+  exact List.prefix_iff_eq_take.mp numbers
 
 /-- The order used by the site's numbered offsets agrees with the
 path-based names of the header. A field consumes no number, a range two. -/
@@ -297,6 +345,29 @@ theorem Preserved.keeps {C P T : Type} [Code C P] [DecidableEq T]
       cases held
       have clear := bases b (by rw [value]; rfl)
       exact absurd above (by rw [Sel.storage, clear]; decide)
+
+/-- Follow the live selection between two event boundaries of the same
+executed row. Earlier and later accesses need not keep this selection. -/
+theorem preservedBetween {C P T : Type} [Code C P] [DecidableEq T] (d : RowRun C P T)
+    {p q : List (Ev T)} {s u : Store} {left right : List RowEvent}
+    (start : d.boundary p s left) (finish : d.boundary q u right)
+    (ordered : (RowEvent.accesses left).length ≤ (RowEvent.accesses right).length)
+    {r : SRoot} {x : Sel} {tc : TypeCells T} {rt : Root → Option T}
+    (between : ∀ e : RowAccess d, (RowEvent.accesses left).length ≤ (RowEvent.accesses e.prior).length →
+      (RowEvent.accesses e.prior).length < (RowEvent.accesses right).length →
+      ∃ (h : Holder T) (w : RowSelection T), w.loc.root = r ∧ w.held.sel? = some x ∧
+        w.held.targets = some w.targets ∧ e.Keeps h w ∧ RowEdit.bindingsKept d.f.act h.name r e.access) :
+    Preserved tc rt s u d.f.act r x := by
+  obtain ⟨_, _, _, first, _⟩ := start
+  obtain ⟨⟨tail, eq⟩, count, _, last, _⟩ := finish
+  refine RowBoundary.segment d (Q := fun store _ => Preserved tc rt s store d.f.act r x)
+    first ⟨rfl, fun _ _ => rfl⟩ last ?_ ordered ?_
+  · intro event lo hi saved
+    obtain ⟨h, w, root, held, targets, keep, binding⟩ := between event lo hi
+    rw [← root] at saved binding ⊢
+    exact saved.keeps held targets keep binding
+  · rw [count, d.access_count, ← eq, (d.capturePositions q).2.2.2 tail, List.length_append]
+    exact Nat.le_add_right _ _
 
 /-- The physical storage bases on the original walk keep their declared
 types. Only ancestors of the live result need fit in the new store. -/
