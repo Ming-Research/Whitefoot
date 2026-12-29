@@ -4710,11 +4710,13 @@ structure EntryObjects {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog
   heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → StartedWith c nodeOf o u
 
 /-- The ownership premises of the entry call [PROG-3]. The caller's
-bindings have types and names distinct from machine bindings. The stack
-origin bound here covers starts whose objects all have shared state. -/
+bindings have types and names distinct from machine bindings. The existing stack
+proof still uses the shared-only bound when it encounters a reference.
+An entry receiving only values needs no such bound. -/
 structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : NodeMap P Ty) : Prop extends EntryObjects c tc prog nodeOf where
-  shared : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .shared
+  stack : ∀ (x : String) (h : Held), (x, h) ∈ (Code.entryStart c).args → h.targets.isSome = true →
+    ∀ (i : Nat) (obj : StartObject), (Code.entryStart c).objects[i]? = some obj → obj.kind = .shared
   typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
   caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
   named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
@@ -4729,7 +4731,7 @@ theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} 
   typed x t h := by rw [untyped x] at h; cases h
   caller x v h := by rw [start] at h; cases h
   named x v h := by rw [start] at h; cases h
-  shared i x h := by rw [start] at h; simp at h
+  stack x h arg := by rw [start] at arg; cases arg
   objects i x h := by rw [start] at h; simp at h
   heldByCaller x t v h := by rw [untyped x] at h; cases h
   heldByObjects i t x _ h := by rw [start] at h; simp at h

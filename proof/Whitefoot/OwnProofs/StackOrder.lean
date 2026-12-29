@@ -1566,7 +1566,8 @@ private theorem inv_set {low : Nat} {m u : Machine P} {xs : List (Strand P)} {y 
     exact ⟨_, hz, g, rest, frames, act, mem⟩
 
 private theorem inv_start [Code C P] (law : ord.Lawful) (root : ord.home [] = []) (c : C)
-    (shared : ∀ (i : Nat) x, (Code.entryStart (P := P) c).objects[i]? = some x → x.kind = .shared) :
+    (stack : ∀ (x : String) (h : Held), (x, h) ∈ (Code.entryStart (P := P) c).args → h.targets.isSome = true →
+      ∀ (i : Nat) (obj : StartObject), (Code.entryStart (P := P) c).objects[i]? = some obj → obj.kind = .shared) :
     Inv (Code.entryStart (P := P) c).act.2 ord (Machine.start c : Machine P) := by
   have none : ∀ b a, ¬ Owes (Machine.start c : Machine P).strands b a := by
     rintro b a ⟨x, hx, _, _, _, _, mem⟩
@@ -1575,7 +1576,7 @@ private theorem inv_start [Code C P] (law : ord.Lawful) (root : ord.home [] = []
     simp at mem
   refine ⟨?_, ?_⟩
   · intro r v hv ts ht
-    obtain ⟨x, rfl, _⟩ := Machine.start_reference hv ht
+    obtain ⟨x, rfl, arg⟩ := Machine.start_reference hv ht
     have older : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places →
         Before ord (Code.entryStart (P := P) c).act q.root ∧
           outsideAct (Code.entryStart (P := P) c).act q = true := by
@@ -1593,7 +1594,7 @@ private theorem inv_start [Code C P] (law : ord.Lawful) (root : ord.home [] = []
       | frozen o =>
         rw [at_] at admits
         obtain ⟨i, y, _, get, kind⟩ := admits
-        rw [shared i y get] at kind
+        rw [stack x v arg (by rw [ht]; rfl) i y get] at kind
         cases kind
     refine ⟨_, x, rfl, ⟨fun q hq => (older q (.inl hq)).1, fun b hb => (older b (.inr ?_)).1⟩,
       fun q hq => (older q (.inr (List.mem_append_right _ hq))).1,
@@ -2594,7 +2595,7 @@ private theorem shift_inv {low : Nat} {m m' : Machine P} {s : StrandId} {on : Ma
 private theorem reached {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) :
     Inv (Code.entryStart (P := P) R.code).act.2 R.order m := by
   refine h.invariant (Inv (Code.entryStart (P := P) R.code).act.2 R.order)
-    (inv_start h.2.2.1.lawful h.2.2.1.root R.code (StartState.realized h.1).shared) ?_
+    (inv_start h.2.2.1.lawful h.2.2.1.root R.code (StartState.realized h.1).stack) ?_
   intro m m' src hr _ inv goes
   have hrm := hr.2.2.1
   cases hrm.steps goes with
