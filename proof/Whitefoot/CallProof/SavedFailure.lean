@@ -394,9 +394,9 @@ theorem savedFailureAcrossJoin {f : Frame P} {fs : List (Frame P)} {name : Strin
   have advance {u u' : Machine P} {src : StepSource} (h : inv u)
       (step : stepAt c env u src = some u') (other' : src ≠ .strand s) :=
     waitingStep root h.1 step other' h.2.1 frame mode h.2.2 values (rows u h.1) (rows u' (h.1.tail step))
-  have persists {u : Machine P} {prefix : List StepSource}
-      (p : Confluence.Path (stepAt c env) m prefix u)
-      (excludes : OnReturnPath c env m prefix u (fun _ src _ => src ≠ .strand s)) : inv u :=
+  have persists {u : Machine P} {pastSources : List StepSource}
+      (p : Confluence.Path (stepAt c env) m pastSources u)
+      (excludes : OnReturnPath c env m pastSources u (fun _ src _ => src ≠ .strand s)) : inv u :=
     along (Inv := inv) (fun _ _ _ h step other' => ⟨h.1.tail step, (advance h step other').2⟩)
       p excludes ⟨reach, here, children⟩
   have h := persists path before
@@ -410,5 +410,92 @@ theorem savedFailureAcrossJoin {f : Frame P} {fs : List (Frame P)} {name : Strin
     rw [look, Option.map_some, none_]
 
 #print axioms savedFailureAcrossJoin
+
+/-- The row realization's whole-join check gives a result-less child only
+when the child's record is also known to exist. Preserve both facts on entry
+to the waiting mode, which clears the frame's list of children. -/
+theorem savedFailureJoinEntry {f : Frame P} {store : Store} {events : List RowEvent} {next : P}
+    (running : RunningFrame c env m s x f) (step : stepAt c env m (.strand s) = some n)
+    (row : execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events (.join next))
+    (unbound : joinsTakeUnboundStarts m f (execRow x.reach (Code.rowAt c f.point f.act) m.store []) = true)
+    (contexts : ∀ i ∈ f.children, ∃ child, m.strand? i = some child ∧ child.member = false) :
+    ∃ y, n.strand? s = some y ∧ y.frames = { f with children := [] } :: x.frames.tail ∧
+      y.mode = .joining f.children [] next ∧ y.reach = x.reach ∧ y.pending = [] ∧
+      (∀ i ∈ f.children, ∃ child, n.strand? i = some child ∧ child.member = false ∧ child.resultTo = none) := by
+  obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
+  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames row
+  have strands : raw.strands = Strands.setL m.strands
+      { x with steps := x.steps + 1, mode := .joining f.children [] next,
+        frames := { f with children := [] } :: fs } := by
+    simpa [applyControl, Strands.setStrand_strands, ReplaySteps.rowMachine_strands] using
+      (congrArg (fun z : StrandStep P => match z with | .next k _ => k.strands | _ => []) control).symm
+  let y := { x with steps := x.steps + 1, mode := .joining f.children [] next,
+    frames := { f with children := [] } :: fs }
+  have sid := ReplaySteps.foundId here
+  have found : n.strand? s = some y := by
+    rw [done, ReplaySteps.commit_strand]
+    exact ReplaySteps.found here sid strands
+  rw [row] at unbound
+  have children : WholeChildren m f.children := by
+    intro i hi
+    obtain ⟨child, there, member⟩ := contexts i hi
+    change (f.children.all fun i => ((m.strand? i).bind (·.resultTo)).isNone) = true at unbound
+    have none_ := List.all_eq_true.mp unbound i hi
+    rw [there] at none_
+    exact ⟨child, there, member, Option.isNone_iff_eq_none.mp none_⟩
+  refine ⟨y, found, ?_, rfl, rfl, empty, children.kept reach step⟩
+  simp [y, frames]
+
+#print axioms savedFailureJoinEntry
+
+/-- The phase between a completed join and the sink can queue a scope's
+releases without accessing the saved binding. -/
+theorem savedFailureScopeExit {f : Frame P} {name : String} {ends : List String}
+    {rel : List (Place × (Owned → List ObjId))} {sink : P}
+    (root : q.root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (step : stepAt c env m (.strand s) = some n)
+    (row : Code.rowAt c f.point f.act = .finish (.scopeExit ends rel sink))
+    (releases : ∀ p walk, (p, walk) ∈ rel → (x.reached p).overlaps q = false) :
+    LeavesResultAlone q m (.strand s) n ∧ AtSink s x f sink n ∧
+      ∀ y, n.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending → p.overlaps q = false := by
+  obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
+  have eval : execRow x.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok m.store [] (.scopeExit ends rel sink) := by rw [row]; rfl
+  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames eval
+  have strands := ReplaySteps.scopeExit_exact control
+  rw [ReplaySteps.rowMachine_strands, empty, List.nil_append, List.map_map] at strands
+  let y := { x with steps := x.steps + 1, frames := { f with point := sink } :: fs,
+    pending := rel.map fun r => Pending.release (x.reached r.1) r.2 }
+  have sid := ReplaySteps.foundId here
+  have there : n.strand? s = some y := by
+    rw [done, ReplaySteps.commit_strand]
+    exact ReplaySteps.found here sid strands
+  have listed : ∀ k ∈ y.pending, ∃ r ∈ rel, Pending.release (x.reached r.1) r.2 = k :=
+    fun _ hk => List.mem_map.mp hk
+  have frame : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+  have frame' : { f with point := sink } ∈ y.frames := List.mem_cons_self
+  refine ⟨⟨?_, remainsLive root reach step here there (inFrame frame) (inFrame frame')⟩, ?_, ?_⟩
+  · apply logApart
+    simp only [applyControl] at control
+    split at control
+    · cases control
+      rw [done]
+      have trace : (ReplaySteps.rowMachine m x.id m.store []).trace = m.trace := by
+        simp [ReplaySteps.rowMachine, Machine.emit, PlaceFrame.trace_note]
+      split
+      · exact trace ▸ JoinWrites.Log.refl
+      · exact JoinWrites.Log.emit trace _ _ (JoinWrites.quiet (by simp))
+    · cases control
+  · refine ⟨y, there, run, rfl, ?_, fun k hk => ?_⟩
+    · simp [y, frames]
+    · obtain ⟨r, _, rfl⟩ := listed k hk
+      exact .inl ⟨_, _, rfl⟩
+  · intro z hz p walk hk
+    cases Option.some.inj (hz.symm.trans there)
+    obtain ⟨⟨p', walk'⟩, mem, eq⟩ := listed _ hk
+    cases eq
+    exact releases p' walk' mem
+
+#print axioms savedFailureScopeExit
 
 end Kernel.CallProof
