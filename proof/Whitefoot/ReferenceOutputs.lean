@@ -100,14 +100,19 @@ theorem passesTo.leaves {w : RefFlow} {n q : FlowNode} {r : String} {now : Strin
     (w.leaves n now r).target ∈ w.at_ q r :=
   of_decide_eq_true (List.all_eq_true.mp pass _ here)
 
+def leavesRegion (w : RefFlow) (m : SoloMember) (n : FlowNode) : Bool :=
+  m.region.isPrefixOf n.1 && (w.reads.flowEdges n).any fun e => !m.region.isPrefixOf e.1
+
 /-- All possible bindings at a normal exit must be usable at resumption.
-A path without an assignment contributes its entering target via allAfter. -/
+A path without an assignment contributes its entering target via allAfter.
+Require a nonempty output at some exit as well, so a missing member in
+the table cannot pass by omission. -/
 def exitsTo (w : RefFlow) (m : SoloMember) (q : FlowNode) (r : String) : Bool :=
-  w.table.all fun (n, _) =>
-    if m.region.isPrefixOf n.1 && (w.reads.flowEdges n).any (fun e => !m.region.isPrefixOf e.1) then
-      (w.reads.allAfter n.1 (w.reads.stepAt w.names n) (w.at_ n) (w.at_ n) r).all fun x =>
-        decide (x ∈ w.at_ q r)
-    else true
+  let outputs := fun (n : FlowNode) => w.reads.allAfter n.1 (w.reads.stepAt w.names n) (w.at_ n) (w.at_ n) r
+  (w.table.any fun (n, _) => w.leavesRegion m n && !(outputs n).isEmpty) &&
+    w.table.all fun (n, _) =>
+      if w.leavesRegion m n then (outputs n).all fun x => decide (x ∈ w.at_ q r)
+      else true
 
 theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : String}
     {now : String → LastBound} (ok : w.exitsTo m q r = true)
@@ -116,10 +121,10 @@ theorem exitsTo.binds {w : RefFlow} {m : SoloMember} {q n e : FlowNode} {r : Str
     (input : (w.reads.stepAt w.names n).Inputs (w.at_ n) (fun x => (now x).target) r)
     (st : Store) (f : Frame SourcePt) : (w.binds n st f now r).target ∈ w.at_ q r := by
   obtain ⟨row, mem⟩ := listed
-  have check := List.all_eq_true.mp ok (n, row) mem
+  have check := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 (n, row) mem
   have leave : (w.reads.flowEdges n).any (fun e => !m.region.isPrefixOf e.1) = true :=
     List.any_eq_true.mpr ⟨e, edge, by rw [outside]; rfl⟩
-  simp only [inside, leave, Bool.and_self, ↓reduceIte] at check
+  simp only [leavesRegion, inside, leave, Bool.and_self, ↓reduceIte] at check
   rw [binds_target]
   exact of_decide_eq_true (List.all_eq_true.mp check _ (w.reads.after_mem_of_inputs n.1 _ input))
 
