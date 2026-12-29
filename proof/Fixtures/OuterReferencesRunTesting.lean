@@ -275,6 +275,24 @@ def exitControl : Bool := Id.run do
 
 #guard exitControl
 
+/-- The last step filters a reference to a member local even though
+the sequential table lists that local. The source check must reject
+this exit before promising to deliver r. -/
+def filteredExit : Bool := Id.run do
+  let (p, site) := MemberProbe.localTarget
+  let c : SiteCode := ⟨MemberProbe.codeOf p.source, [site]⟩
+  let some w := flowOf c.base.params p.source p.source.entryPt | return false
+  let some resume := w.resume site | return false
+  let writer := SoloMember.statement [3] [3]
+  let r := binderName "r" [2]
+  let localName := binderName "t" [3, 0, 0]
+  return (declaredInside writer w.reads.f).contains localName &&
+    (w.at_ resume r).any (fun b => b.place.any fun q => q.place.root == .binding localName) &&
+    !w.exitsTo writer resume r
+
+#guard MemberProbe.localStaysInside
+#guard filteredExit
+
 /-- Check both deliveries before looking at the site that reads the result.
 At the inner return the original activation must still have slot zero. -/
 def nestedTransfers (c : SiteCode) (env : Env) (w : RefFlow) (taken : Bool) :
