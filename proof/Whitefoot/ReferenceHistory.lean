@@ -172,3 +172,77 @@ theorem Followed.outerCandidate {c : Started SiteCode} {env : Env} {m : Machine 
 #print axioms Followed.outerCandidate
 
 end Kernel
+
+namespace Kernel
+
+def SiteCode.hasRunRows (code : SiteCode) : Bool :=
+  code.sites.all fun s => s.form == .run && (code.base.source.fn? s.fn).any fun fn =>
+    s.positions.all fun p => (stmtAt fn.body p).isSome
+
+theorem SiteCode.hasRunRows.rows {code : SiteCode} (ok : code.hasRunRows = true) :
+    ∀ s ∈ code.sites, s.HasRows code.base.source := by
+  intro s mem fn found
+  obtain ⟨form, rows⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok s mem)
+  rw [found] at rows
+  rw [eq_of_beq form]
+  intro p atPos
+  exact Option.isSome_iff_exists.mp (List.all_eq_true.mp
+    (show (s.positions.all fun q => (stmtAt fn.body q).isSome) = true from rows) p atPos)
+
+open FollowedRefs
+
+/-- At a point with no unused copies the ordinary flow proof applies
+even if other rows of this function launch writers. -/
+theorem RefersAsListed.ordinaryMoves {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+    {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+    (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl) (live : n.ended = none)
+    (away : c.code.siteAt f.point = none)
+    (ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase)
+    (rows : ∀ s ∈ c.code.sites, s.HasRows c.code.base.source)
+    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source)
+    (used : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w → w.closed = true →
+      ∀ r, ¬ UnusedAt c env m L f.act f.point w r) :
+    StandingFrames.LeadsAt (ListedFrame c env n (L.step c.code m (.strand t.id) n)) f
+      (m.counts f.origin) m.store.acts (n.members.drop m.members.length) ctl := by
+  apply StandingFrames.leadsAt_of_leadsTo
+  refine own_execRow_finishes t.reach ?_ run.row
+  cases known : c.code.base.source.fn? f.point.fn with
+  | none => exact unknown_row (c := c.code) known trivial
+  | some fn =>
+    have present := List.mem_of_find?_eq_some run.lookup
+    have facing : f ∈ t.facing := by
+      unfold Strand.facing
+      rw [run.mode, run.frames]
+      exact List.mem_cons_self
+    have before : Listed c.code.base.params c.code.base.source L f.act f.point :=
+      ⟨(listed t present f facing).1, fun calls last w found closed r =>
+        (listed.running past run calls last found closed r).resolve_right (used w found closed r)⟩
+    have frame : rowFrame? m (.strand t.id) = some f := by
+      simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+    have alive : f.act ∈ m.store.acts := by
+      apply (FrameReach.struct_reaches past.reached).alive t present
+      apply List.mem_append_left
+      simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+      exact List.mem_cons_self
+    have ordinary : ∀ w, L.row c.code w f m.store = L.ordinary w f m.store := by
+      intro w
+      cases role : f.point.caller with
+      | none => simp [Ledger.row, away, role]
+      | some who =>
+        cases who with
+        | member v => simp [Ledger.row, away, role, ends v role]
+        | call | launch => simp [Ledger.row, away, role]
+    have move := Moves.ordinaryStep (c := c.code) (L := L) live frame alive known (ordinary _)
+    have weaken : ∀ {a p}, Listed c.code.base.params c.code.base.source (L.step c.code m (.strand t.id) n) a p →
+        ListedFrame c env n (L.step c.code m (.strand t.id) n) a p :=
+      fun h => ⟨h.1, fun calls last w found closed r => .inl (h.2 calls last w found closed r)⟩
+    refine (move.of_rowAtWith (c := c.code) rows (fun _ site => by rw [away] at site; cases site)
+      rfl rfl texts before).mono fun _ h => ?_
+    exact h.mono (fun _ now => weaken now) (fun _ new_ a x y => weaken (new_ a ⟨x, y⟩))
+      (fun _ new_ a x y => weaken (new_ a ⟨x, y⟩))
+
+#print axioms RefersAsListed.ordinaryMoves
+
+end Kernel

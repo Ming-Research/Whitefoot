@@ -266,6 +266,21 @@ theorem reboundFiveChecks : ReferenceChecks (rebound 5).code :=
 theorem indexedChecks : ReferenceChecks indexed.code :=
   ⟨indexedOutputs, indexedCopies, indexedTransfers, indexedEntries⟩
 
+set_option maxRecDepth 16384 in
+theorem reboundFourRows : (rebound 4).code.hasRunRows = true := by decide +kernel
+
+#print axioms reboundFourRows
+
+set_option maxRecDepth 16384 in
+theorem reboundFiveRows : (rebound 5).code.hasRunRows = true := by decide +kernel
+
+#print axioms reboundFiveRows
+
+set_option maxRecDepth 16384 in
+theorem indexedRows : indexed.code.hasRunRows = true := by decide +kernel
+
+#print axioms indexedRows
+
 theorem reboundFourSteps : ReferenceChecks.RunSteps (rebound 4).code :=
   reboundFourChecks.runSteps (by decide +kernel)
 
