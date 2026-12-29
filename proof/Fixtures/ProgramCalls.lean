@@ -105,6 +105,32 @@ def fieldComparison (field : String) : Option (Option Eff5Fail) := do
 including the segment selection, even with the real binding types. -/
 def throughAll := bundle (include_str "../../tests/conformance/cases/eff5-pos-window-operation-through-all.wf")
 
+/-- The same parameter names its entry target before the assignment and
+the selected range of b afterwards. Inspect the actuals independently of
+whether a different check would also reject the call. -/
+def beforeRebind := bundle (include_str "../../tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf")
+def afterRebind := bundle (include_str "../../tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf")
+
+def parameterActuals (src : SourceProgram) (pos : SPos) : Option (List CallArg) := do
+  let b := builtOf given src
+  let o := outerOf b
+  let f ← b.source.fns.find? fun f => f.params == ["a", "b"]
+  let r ← recordBody b f
+  let (i, stmt) ← r.statement pos
+  let sc := r.places pos i (fun _ => none) (fun a => some (toString a.site.start))
+  let [(_, site)] ← r.callsAt o (functionsOf b o (fun _ => none)) sc i stmt | none
+  return site.args
+
+#eval reprStr (parameterActuals beforeRebind [0], parameterActuals afterRebind [1])
+#guard (parameterActuals beforeRebind [0]).any fun args =>
+  match args with
+  | [.ref [⟨.refParam "a", []⟩], .ref [⟨.refParam "b", [.index _]⟩]] => true
+  | _ => false
+#guard (parameterActuals afterRebind [1]).any fun args =>
+  match args with
+  | [.ref [⟨.refParam "b", [.range _ _]⟩], .ref [⟨.refParam "b", [.index _]⟩]] => true
+  | _ => false
+
 def segmentTarget : Option (List (Option TargetPlace)) := do
   let b := builtOf given throughAll
   let f ← b.source.fns.find? (·.name != "main")
