@@ -41,7 +41,7 @@ theorem bodyReader_follows {T : Type} [DecidableEq T] (b : ReadBodies T) (tc : T
       | path p =>
         obtain ⟨root, steps⟩ := p
         cases root <;> try rfl
-        cases fieldPath steps <;> simp [Place.renamed, names]
+        simp [Place.renamed, Function.comp_def, names]
       | _ => rfl
 
 theorem ReaderFollows.marking {c : SiteCode} (h : ReaderFollows c.base.params) :
@@ -86,8 +86,9 @@ theorem member {xs ys : List (ActId × MemberAt)} {own : ActId} {w : MemberAt}
       (execRow R (c.rowAt pt own) m.store []) (execRow R u m.asSource.store []) := by
   have row : c.rowAt pt own =
       w.row own (sourceRowOf c.marking.base.params c.base.source posInfo {pt with caller := none} own) := by
-    simp only [SiteCode.rowAt, site, caller, has, phase, ordinary ord, if_true, if_false,
-      beq_iff_eq, decide_eq_true_eq, not_false_eq_true, Bool.false_eq_true]
+    simp only [SiteCode.rowAt, site, caller, has, phase, ordinary ord, ite_true, ite_false,
+      beq_iff_eq]
+    rfl
   rw [row]
   exact ⟨MemberAt.namedRows running apart live held (rd.marking (c := c)) _ _ _ plain,
     w.sourceRow_asSource own running apart live held (rd.marking (c := c)) _ _ _ plain⟩
