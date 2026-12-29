@@ -8,6 +8,20 @@ namespace SuppliedReturnBoundary
 
 open Kernel Kernel.Prelude Fixture CallForms SuppliedCallStates
 
+open Kernel.DescribeProof.Returns.Supplied
+
+/-- Lost evidence and a different physical selection both rule out the
+conclusion of the trace extension used at a return. -/
+private def recordedAt (trace : History) (r : Root) (q : Place) (base : RefSupport) : Bool :=
+  refValid trace r && (lastBind trace r).any fun b => b.2.1 == [q] && b.2.2 == base
+
+theorem recorded_after {t : History} {r : Root} {q : Place} {base : RefSupport} {i : Nat}
+    (es : List Event) (last : lastBind t r = some (i, [q], base)) (valid : refValid t r = true)
+    (safe : ∀ e ∈ es, Preserves r [q] base e) :
+    recordedAt (t ++ es.toArray) r q base = true := by
+  obtain ⟨bound, live⟩ := Kernel.DescribeProof.Returns.Supplied.extend es t last valid safe
+  simp [recordedAt, bound, live]
+
 private def appendBoundary : Option (Bool × Bool × Bool × Bool) := do
   let p := placing 1
   let l ← p.linked
@@ -37,12 +51,18 @@ private def appendBoundary : Option (Bool × Bool × Bool × Bool) := do
   guard (m.store.get? len == some (.owned (.int 64 false 0)) &&
     out.get? len == some (.owned (.int 64 false 1)) && out.get? slot == some (.owned (codeV 7)))
   let writes := ((RowEvent.accesses es).filter (·.writes)).map (·.place)
+  let other := Place.binding f.act (binderName "w" [0])
+  let window ← out.get? q
+  let twin := out.setRoot other.root (some window)
+  guard (twin.get? q == some window && twin.get? other == some window)
   let matchesTarget := fun (x : Place) => writes == [x.below (Layout.slotPath 0), x.below [Layout.len]]
+  guard (recordedAt final.trace saved q h.support && !recordedAt final.trace saved other h.support)
   let without := final.trace.filter fun e => match e.kind with
     | .refBind r _ _ => r != saved
     | _ => true
-  return (matchesTarget q, matchesTarget (Place.binding f.act (binderName "w" [0])),
-    refValid final.trace saved && !refValid without saved, (lay.site entry).isNone && lay.supplied entry == some "place_back#1")
+  return (matchesTarget q, matchesTarget other,
+    !recordedAt without saved q h.support && !refValid without saved,
+    (lay.site entry).isNone && lay.supplied entry == some "place_back#1")
 
 #guard appendBoundary.map (fun b => (b.1, b.2.1, b.2.2.1)) == some (true, false, true)
 #guard appendBoundary.map (fun b => b.2.2.2) == some true

@@ -140,7 +140,7 @@ invalidation against the original places and support at each event. -/
 def Preserves (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Prop :=
   (∀ us b, e.kind ≠ .refBind r us b) ∧ OtherSteps.Spares r ts base e ∧ completesState r ts base e = false
 
-private theorem extend {r : Root} {ts : List Place} {base : RefSupport} {i : Nat}
+theorem extend {r : Root} {ts : List Place} {base : RefSupport} {i : Nat}
     (events : List Event) (t : History) (last : lastBind t r = some (i, ts, base))
     (valid : refValid t r = true) (ok : ∀ e ∈ events, Preserves r ts base e) :
     lastBind (t ++ events.toArray) r = some (i, ts, base) ∧ refValid (t ++ events.toArray) r = true := by
@@ -196,6 +196,7 @@ structure Run (b : BodyReturn R src m prior) (env : Env) (start : EntryStart) (r
     last earlier b.k next top first
   returns : FrameReturns R src prior b.s strand last earlier b.k b.rs b.atEnd
   sig : EntrySig (R.setting src)
+  named : sig.fn = b.info.callee
   instanceRun : ∃ result written, SuppliedRuns (R := R) src env start next b.s top first last b.s strand b.k
     b.info.callee sig result written
   logged : ExitHistory.Logged next.store next.trace
@@ -226,9 +227,13 @@ structure Capture (run : Run b env start received) (x : String) (v : Held) (ty :
   formal : ∃ pty, (x, pty, true) ∈ run.sig.params ∧ (R.setting src).referent pty = some ty
   base : Place
   initial : captureTyped (R.setting src) ty (run.sig.ranges.lookup x) run.next.store base v = true
-  typed : ∀ store es, execRow run.strand.reach (Code.rowAt (R.code src) b.k.point b.k.act)
+  typed : ∀ result written, SuppliedRuns (R := R) src env start run.next b.s run.top run.first
+      run.last b.s run.strand b.k b.info.callee run.sig result written →
+    ∀ pty, (x, pty, true) ∈ run.sig.params → (R.setting src).referent pty = some ty →
+    ∀ store es, execRow run.strand.reach (Code.rowAt (R.code src) b.k.point b.k.act)
       run.last.store [] = .ok store es (.ret b.rs) →
-    run.next.store.root? (.binding b.k.act x) = some v → writes b x →
+    run.next.store.root? (.binding b.k.act x) = some v →
+    (∃ region, (x, region) ∈ (R.setting src).rowWrites run.sig.fn) →
     captureTyped (R.setting src) ty (run.sig.ranges.lookup x) run.next.store base v = true →
     captureTyped (R.setting src) ty (run.sig.ranges.lookup x) store base v = true
 
@@ -259,7 +264,9 @@ theorem Capture.fit (c : Capture run x v ty) (h : StaticPremises w permits src e
   intro wrote
   obtain ⟨store, es, row, end_⟩ := run.returns.row
   rw [end_, Machine.afterRow_store]
-  exact c.typed store es row held wrote c.initial
+  obtain ⟨result, written, inst⟩ := run.instanceRun
+  obtain ⟨pty, param, referent⟩ := c.formal
+  exact c.typed result written inst pty param referent store es row held (by rw [run.named]; exact wrote) c.initial
 
 theorem written_passed (h : StaticPremises w permits src env start received)
     (c : Capture run x v ty) {region : RowRegion}
