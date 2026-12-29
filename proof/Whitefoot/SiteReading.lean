@@ -510,12 +510,10 @@ def plainAccesses (p : SPos) (s : Tree) : List (FootAccess SitePlace) :=
 
 /-! ## What a member's temporaries hold of a cell
 
-The judgment asks whether a value read from a cell reaches only the member's
-accumulating writes, as their old value [PAR-4]. So for each cell this file
-follows, along the member's control flow, what each of the member's own
-temporaries holds of it (`CellValue`), by one forward pass that a check on every
-control edge confirms (`holdsAlong`). What a statement does with such a value is
-then read at that statement alone. -/
+To judge the member's reads under [PAR-4], the forward analysis follows what
+each temporary holds of the cell (`CellValue`). It checks the result at every
+control edge (`holdsAlong`). The accumulation analysis then uses these facts
+at each statement. -/
 
 /-- The bindings a tree's nodes name where they run, by their names on the
 machine: a proof form's names are erased. -/

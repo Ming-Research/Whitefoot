@@ -422,9 +422,7 @@ def Judges.accOf (J : Judges Q) (serves : Serves) (members : List (Member Q)) : 
   J.cellAcc serves (members.flatMap fun m => m.accesses.map (·.use))
 
 -- spec PAR-1 2716062be4c1d280
-/-- Whether two accesses are a pair of accumulating accesses of one cell:
-each touches one cell that the members accumulate, a write that accumulates
-it or a read whose value reaches only such writes. -/
+/-- Whether both accesses accumulate the same cell under [PAR-4]. -/
 def accumulatingPair (acc : Nat → Option AccBy) (a b : Use) : Bool :=
   match a.cell?, b.cell? with
   | some c, some d => c == d && (acc c).isSome
