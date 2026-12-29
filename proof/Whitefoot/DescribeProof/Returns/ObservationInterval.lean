@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.HostSites
+import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.DescribeProof.Returns.ObservationSubtree
 import Whitefoot.OwnProofs.CallKeeps
 import Whitefoot.OwnProofs.UpdateReturn
@@ -24,6 +26,7 @@ structure SupportWindow (w : Ongoing R) (c : Place) (j : Nat) (b : T) : Prop whe
   slot : j ≠ Layout.slots
   len : j ≠ Layout.len
 
+omit [Code C P] [DecidableEq T] in
 theorem SupportWindow.spared (h : SupportWindow w c j b) (allowed : w.Allowed p) : p.covers c = false := by
   refine Bool.eq_false_iff.mpr fun hit => ?_
   obtain ⟨q, selected, over⟩ := allowed (by rw [← (ov_covers_iff.mp hit).1]; exact h.old)
@@ -80,5 +83,65 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
   obtain ⟨next, kept⟩ := support_row d outside off full elem h.slot h.len
   rw [UpdateReturn.row_types stack later]
   exact ⟨(RowOperands.addressTy_congr rfl types).trans next, kept⟩
+
+/-- A result written after the returning frame has been removed. -/
+theorem SupportWindow.result (h : SupportWindow w c j b) {rt : Root → Option T} {tr tr' : History} {v : Owned}
+    (addr : RowEdit.addressTy R.tc s rt c = some b) (allowed : w.Allowed p)
+    (write : UpdateReturn.Write R.tc rt s t tr tr' p u v) :
+    RowEdit.addressTy R.tc t rt c = some b ∧ ownedAt t (c.below [j]) = ownedAt s (c.below [j]) :=
+  h.put addr allowed write.address write.put
+
+omit [Code C P] [DecidableEq T] in
+/-- Once all destinations have been compared in the same store,
+each subsequent write preserves the address of the window. -/
+private theorem pairs_spare {rt : Root → Option T} {tc : TypeCells T} {x : StrandId} {hs : List ObjId}
+    {z : Place} : ∀ (xs : List (Place × Held)) {m n : Machine P}, writePairs m x hs xs = .ok n →
+      (∀ y ∈ xs, y.1.covers z = false) →
+      RowEdit.addressTy tc m.store rt z = some b →
+      RowEdit.addressTy tc n.store rt z = some b
+  | [], m, n, ok, _, addr => by
+    simp only [writePairs] at ok
+    cases ok
+    exact addr
+  | (q, v) :: xs, m, n, ok, miss, addr => by
+    simp only [writePairs] at ok
+    split at ok
+    · rename_i mid first
+      have off := miss (q, v) List.mem_cons_self
+      exact pairs_spare xs ok (fun y hy => miss y (List.mem_cons_of_mem _ hy))
+        ((RowEdit.addressTy_put (StoreSame.lifecycleWrite_put first)
+          (fun hit => (Bool.false_ne_true (off.symm.trans hit)).elim)).trans addr)
+    · cases ok
+
+/-- The host names its targets together. Its readiness evidence
+gives an address for each in that common store. -/
+theorem SupportWindow.host (h : SupportWindow w c j b)
+    {F : HostWrites.Frames P T} {dest : Place} {writes : List Place} {gives : List Held} {outcome : Held}
+    {m n : Machine P} {x : StrandId} {hs : List ObjId} {xs : List (Place × Held)}
+    (ready : HostSites.Ready R F m.store dest writes gives outcome)
+    (allowed : ∀ q ∈ dest :: writes, w.Allowed q)
+    (addr : RowEdit.addressTy R.tc m.store (R.rootTy F.all m.store) c = some b)
+    (names : ∀ y ∈ xs, y.1 ∈ dest :: writes)
+    (ok : writePairs m x hs xs = .ok n) :
+    RowEdit.addressTy R.tc n.store (R.rootTy F.all m.store) c = some b ∧
+      ownedAt n.store (c.below [j]) = ownedAt m.store (c.below [j]) := by
+  obtain ⟨_, _, _, _, last, ps, targets, _, each, _⟩ := ready.last
+  have lands : ∀ q ∈ dest :: writes, ∃ ty, HostWrites.Lands R F m.store q ty := by
+    intro q mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact ⟨_, last⟩
+    rw [targets] at mem
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
+    exact ⟨_, each y hy⟩
+  obtain ⟨_, elem⟩ := h.elem
+  have miss : ∀ y ∈ xs, y.1.overlaps (c.below [j]) = false := by
+    intro y hy
+    obtain ⟨_, place⟩ := lands _ (names y hy)
+    exact typed_spares_support addr elem h.slot (h.spared (allowed _ (names y hy)))
+      (CallFill.address_of_typed place.fixed (Bool.and_eq_true_iff.mp place.position).1)
+  have clear : ∀ y ∈ xs, y.1.covers c = false := fun y hy => h.spared (allowed _ (names y hy))
+  refine ⟨pairs_spare xs ok clear addr, ?_⟩
+  unfold ownedAt
+  rw [ReturnPlaces.writePairs_get xs ok miss]
 
 end Kernel.ReferentVersions
