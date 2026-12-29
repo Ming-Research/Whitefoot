@@ -392,7 +392,7 @@ def path (env : TargetReading) (l : Loc Ty) : Option CodePath := do
     | .path _ => some pre
     | .cover _ (head, holder) suffix _ => do
       let (t, _) ← env.summary head holder
-      return pre ++ [.below head holder] ++ (← env.codeSteps t suffix)
+      pure (pre ++ [.below head holder] ++ (← env.codeSteps t suffix))
   let p := CodePath.mk a.root steps
   letI : DecidableEq Ty := Ty.decEq
   guard (env.resolve p == some l)

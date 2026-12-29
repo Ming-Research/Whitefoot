@@ -316,3 +316,26 @@ def holderUse : Bool := Id.run do
 #guard holderUse
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- Two uses in one node straddle a rebinding. The query uses the
+converged input and exactly the preceding events of that node. -/
+def withinNode : Bool := Id.run do
+  let I := (builtOf given afterRebind).relationInput
+  let t := Ty.u64
+  let a : RPlace Ty := ⟨.binding "a", [.deref]⟩
+  let b : RPlace Ty := ⟨.binding "b", [.deref]⟩
+  let body : Body Ty :=
+    { params := [("a", t, .ref), ("b", t, .ref)]
+      nodes := [{ evs := [.read a, .formRef "a" b, .read a] }] }
+  let flow := referenceFacts I.cells (fun _ _ => false) body
+  let some before := flow.atOccurrence 0 0 | return false
+  let some later := flow.atOccurrence 0 2 | return false
+  let roots (st : AState Ty) := (Kernel.resolve st a).map Loc.root
+  return roots before == [.refParam "a"] && roots later == [.refParam "b"] &&
+    (flow.atOccurrence 0 4).isNone && (flow.atOccurrence 1 0).isNone
+
+#guard withinNode
+
+end Kernel.ReadProgram.Fixtures
