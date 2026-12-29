@@ -8,6 +8,8 @@ import Whitefoot.WalkClosure
 
 namespace Kernel.ArrivalValues
 
+open ReadyArrivalsProof
+
 /-- The ordinal of a turn on a given execution can be recovered from
 its machine. This makes no uniqueness claim about histories. -/
 theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
@@ -142,18 +144,7 @@ example (node : P → Option (Nat × Nat)) (lookup : Nat → Nat → Option (Sta
     (prior : List (Machine P)) (i j : Nat) (st : State σ) (arr : ArrivalAt σ)
     (mapped : node f.point = some (i, j)) (wrong : lookup i j ≠ some st) :
     r.aligned node lookup m s f prior ≠ some (i, j, st, arr) := by
-  intro eq
-  cases hs : lookup i j with
-  | none => simp [ArrivalReading.aligned, mapped, hs] at eq
-  | some other =>
-    cases hw : (arrivalRecords r.joinOf r.preds r.opens (fromStart (m :: prior)))[prior.length]? with
-    | none => simp [ArrivalReading.aligned, mapped, hs, hw] at eq
-    | some w =>
-      cases hr : r.readAt w s f m with
-      | none => simp [ArrivalReading.aligned, mapped, hs, hw, hr] at eq
-      | some a =>
-        simp [ArrivalReading.aligned, mapped, hs, hw, hr] at eq
-        exact wrong (hs.trans (congrArg some eq.1))
+  exact fun eq => wrong (alignedState mapped eq)
 
 example {st : State σ} {arr : ArrivalAt σ} {u v : SValuation}
     (cov : CoversUnder σ st arr u) (changed : v.took ≠ u.took) : ¬ CoversUnder σ st arr v :=
@@ -203,7 +194,7 @@ open HeaderIdentity in
   (.le Element.subscript Element.subscript : Query String)
 
 open HeaderIdentity in
-#guard !prOfStates ObligationProblem.derives HeaderIdentity.heads [body] (fun _ _ => none) 0 3
+#guard !prOfStates ObligationProblem.derives HeaderIdentity.heads [body] (fun _ _ => (none : Option StateCounter.Cx)) 0 3
   (.le Element.subscript Element.subscript)
 
 def changeKeys (v : Valuation) : Valuation := fun i => if i.keyed then v i + 1 else v i
@@ -216,5 +207,13 @@ example (v : Valuation) : KeyVals v (changeKeys v) := by
 
 open HeaderIdentity in
 #guard answer (head true) (.le 5 5)
+
+open HeaderIdentity in
+#guard (Query.le Element.subscript Element.subscript : Query String).toObligation body 3 Element.head |>.isNone
+
+open HeaderIdentity in
+#guard answer Element.head (.le Element.subscript Element.subscript) &&
+  (Query.le Element.subscript Element.subscript : Query String).holds OwnFixture.cells
+    (changeKeys (values 0)) (store 0) a
 
 end Kernel.ArrivalValues

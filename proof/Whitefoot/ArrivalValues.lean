@@ -51,7 +51,26 @@ theorem running {R : Reader} {src : SourceProgram} {start : EntryStart} {receive
   have mem := (readyOf_iff (strandIds_nodup run.1)).mpr (ClauseReads.ready_of_running run)
   exact cov _ (mem_readyArrivals (fromStart_last m prior) mem) source
 
-variable {σ : StateSetting} {P T : Type} [DecidableEq T]
+/-- Projection for clients that only need existential coverage. No
+question or affirmative answer is necessary to identify the frame. -/
+theorem aligned {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {y : Strand SourcePt} {f : Frame SourcePt}
+    {node : SourcePt → Option (Nat × Nat)} {atNode : Nat → Nat → Option (State (R.setting src))}
+    {i j : Nat} (ex : Execution (R.started src start received) env (m :: prior))
+    (run : RunningFrame (R.started src start received) env m s y f)
+    (point : node f.point = some (i, j))
+    (same : atNode i j = R.stateAt src (SPt.of f.point))
+    (source : R.InSource src f.point)
+    (cov : ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
+      (R.InSource src) (m :: prior)) :
+    ∃ st, (reading R src).aligned node atNode m s f prior = some (i, j, st, R.reading src m prior s f) ∧
+      Covers (R.setting src) st (R.reading src m prior s f) := by
+  obtain ⟨st, state, cover⟩ := running (prior := prior) run source cov
+  exact ⟨st, alignedAt ex run point same state, cover⟩
+
+variable {σ : StateSetting} {P T : Type}
 
 /-- The remaining semantic premises for this frame. Both translations
 use the valuation supplied before any question is considered. -/
@@ -89,6 +108,27 @@ theorem AnswerLaws.answer {m : Machine P} {f : Frame P} {fn j : Nat} {st : State
       (laws.sound b q o hb yes ho hd (ArrivalAt.modelsUnder_of_coversUnder cover))
   · exact laws.headers b q clause hb yes ho hq (laws.values b q clause hb yes ho hq hd cover)
 
+/-- A successful alignment reads exactly the mapped node's state. -/
+theorem alignedState [BEq P] [PointReading P] {r : ArrivalReading σ P}
+    {m : Machine P} {s : StrandId} {f : Frame P} {prior : List (Machine P)}
+    {i j : Nat} {st : State σ} {a : ArrivalAt σ}
+    (point : node f.point = some (i, j))
+    (aligned : r.aligned node atNode m s f prior = some (i, j, st, a)) :
+    atNode i j = some st := by
+  cases hs : atNode i j with
+  | none => simp [ArrivalReading.aligned, point, hs] at aligned
+  | some other =>
+    cases hw : (arrivalRecords r.joinOf r.preds r.opens (fromStart (m :: prior)))[prior.length]? with
+    | none => simp [ArrivalReading.aligned, point, hw] at aligned
+    | some w =>
+      cases hr : r.readAt w s f m with
+      | none => simp [ArrivalReading.aligned, point, hw, hr] at aligned
+      | some arrival =>
+        simp [ArrivalReading.aligned, point, hs, hw, hr] at aligned
+        exact congrArg some aligned.1
+
+variable [DecidableEq T]
+
 /-- The records and semantic evidence are required even where the
 filter answers no to every question. The row supplies apart answers. -/
 theorem answersAt {C : Type} [Code C P] [BEq P] [PointReading P] {c : C} {env : Env}
@@ -101,18 +141,7 @@ theorem answersAt {C : Type} [Code C P] [BEq P] [PointReading P] {c : C} {env : 
     StateAnswersAt c env tc pr node val m := by
   intro s y f i j run point
   obtain ⟨st, a, u, aligned, cover, laws⟩ := frames s y f i j run point
-  have state : atNode i j = some st := by
-    cases hs : atNode i j with
-    | none => simp [ArrivalReading.aligned, point, hs] at aligned
-    | some other =>
-      cases hw : (arrivalRecords r.joinOf r.preds r.opens (fromStart (m :: prior)))[prior.length]? with
-      | none => simp [ArrivalReading.aligned, point, hs, hw] at aligned
-      | some w =>
-        cases hr : r.readAt w s f m with
-        | none => simp [ArrivalReading.aligned, point, hs, hw, hr] at aligned
-        | some arrival =>
-          simp [ArrivalReading.aligned, point, hs, hw, hr] at aligned
-          exact congrArg some aligned.1
+  have state := alignedState point aligned
   intro v keys q ordinary yes
   exact laws.answer state cover yes (origin i j q ordinary yes) v keys
 
