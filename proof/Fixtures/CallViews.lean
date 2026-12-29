@@ -260,6 +260,15 @@ which the two differ. -/
 #guard !shownAlike (windows [element]) (body [element]) (values [element]) (holding [element] 0 [2, 3])
   (holding [element] 0 [2, 4]) (places [element] 0 "put_first" "a")
 
+-- Equal observations of element 0 alone do not give the shape above
+-- that element. This compares two values, without a machine execution.
+#guard
+  let view := fun (w : Owned) => element.parts (windows [element]) (fun _ => some 0) window (some w) false
+  let a := projV [1, 3, 7]
+  let b := projV [1, 3]
+  decide (view a = view b) && (view a).any fun p =>
+    p.path == [1] && !p.support && !partAlike (some a) (some b) p
+
 /-! ### A shorter length
 
 A length that took `a[1]` from view is a change `WaysKept.LengthChange` admits
