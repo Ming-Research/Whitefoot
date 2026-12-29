@@ -504,6 +504,8 @@ import Whitefoot.ConcurrencyProof.MemberTransfer
 import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.JoinWrites
+import Whitefoot.ConcurrencyProof.Redirects
+import Whitefoot.PhysicalReading
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.StepEvents
 import Whitefoot.ConcurrencyProof.LaunchAccesses
