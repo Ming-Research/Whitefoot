@@ -33,7 +33,7 @@ theorem saved_at (found : EntriesWord.saved σ (some p) parent ty h = some w) :
       cases Option.some.inj eq
       cases a with
       | range b es keys => exact ⟨b, es, keys, rfl⟩
-      | _ => simp [EntriesWord.ofView, Option.bind_eq_some_iff] at view
+      | _ => simp [EntriesWord.ofView] at view
     | none =>
       obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
       try dsimp only at found
@@ -43,6 +43,10 @@ theorem saved_at (found : EntriesWord.saved σ (some p) parent ty h = some w) :
         have eq := eq_of_beq (Bool.and_eq_true_iff.1 (of_guard_some same)).2
         exact ⟨rfl, congrArg (fun d => Held.ref d ks) eq.symm, by simp⟩
       · cases found
+
+private theorem guard_exists (P : Prop) [Decidable P] :
+    (∃ x, (guard P : Option Unit) = some x) ↔ P := by
+  by_cases ok : P <;> simp [guard, ok]
 
 /-- A successful owned lookup fixes the physical map and the word.
 The last guard is the only one that examines the value. -/
@@ -64,24 +68,22 @@ private theorem candidate {a : Option Owned}
     | none => simp [RangeSource.numberAtMap, empty, saved] at found
     | some z =>
       obtain ⟨map, held, _⟩ := saved_at saved
-      simp [RangeSource.numberAtMap, empty, saved, Option.bind_eq_some_iff] at found
-      have eq : z = w := by grind
-      subst z
-      refine ⟨map, by simp [empty, held], x, rfl, by grind, ?_⟩
+      simp [RangeSource.numberAtMap, empty, saved, Option.bind_eq_some_iff, guard_exists] at found
+      obtain ⟨proj, scalar, valid, rfl⟩ := found
+      refine ⟨map, by simp [held], x, rfl, valid, ?_⟩
       intro y good
-      simp [RangeSource.numberAtMap, empty, saved, good, Option.bind_eq_some_iff]
-      grind
+      simp [RangeSource.numberAtMap, empty, saved, good, Option.bind_eq_some_iff, guard_exists]
+      exact ⟨proj, scalar⟩
   | false =>
     cases view : EntriesWord.ofView σ u cap path with
     | none => simp [RangeSource.numberAtMap, empty, view] at found
     | some z =>
-      simp [RangeSource.numberAtMap, empty, view, Option.bind_eq_some_iff] at found
-      have eq : z = w := by grind
-      subst z
-      refine ⟨by grind, by simp [empty, view], x, rfl, by grind, ?_⟩
+      simp [RangeSource.numberAtMap, empty, view, Option.bind_eq_some_iff, guard_exists] at found
+      obtain ⟨proj, place, keyed, valid, rfl⟩ := found
+      refine ⟨place.symm, by simp [view], x, rfl, valid, ?_⟩
       intro y good
-      simp [RangeSource.numberAtMap, empty, view, good, Option.bind_eq_some_iff]
-      grind
+      simp [RangeSource.numberAtMap, empty, view, good, Option.bind_eq_some_iff, guard_exists]
+      exact ⟨proj, place, keyed⟩
 
 private theorem unique {p' : Place} {root' : σ.Ty} {a b : Option Owned} {z : EntriesWord}
     (first : src.numberAtMap σ (some p) none (some cap) ty (some root) a path = some w)
@@ -220,7 +222,7 @@ private theorem projected_number {par : Held} {es : List Place} :
     src.numberUnder σ (some p) (some par) (some cap) ty (some root) (some (projectRange s es)) path pre =
     src.numberUnder σ (some p) (some par) (some cap) ty (some root) (some (projectRange t es)) path pre := by
   cases ty <;> cases path <;>
-    simp [RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, projectRange_count]
+    simp [RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, projectRange_count, guard]
 
 theorem recompute (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
     {par : Held} {memo : List (String × Option Held)}
