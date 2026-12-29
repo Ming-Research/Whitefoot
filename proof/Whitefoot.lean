@@ -1884,6 +1884,7 @@ import Whitefoot.DescribeProof.Returns.ObservationCalls
 import Whitefoot.DescribeProof.Returns.ObservationCuts
 import Whitefoot.DescribeProof.Returns.ObservationEdits
 import Whitefoot.DescribeProof.Returns.ObservationEntry
+import Whitefoot.DescribeProof.Returns.ObservationOverlay
 import Whitefoot.DescribeProof.Returns.ObservationPaths
 import Whitefoot.DescribeProof.Returns.ObservationSelectors
 import Whitefoot.DescribeProof.Returns.Parameters
