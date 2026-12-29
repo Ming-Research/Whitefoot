@@ -232,4 +232,25 @@ theorem shareOperand {code : Started SiteCode} {child : Strand SourcePt}
     ∃ place, b.store.get? place = some (.owned (.handle o)) :=
   MemberEntry.shareSource path
 
+/-- Both allocation and sharing write a whole binding. A relocated
+destination uses the home of the same name in the actual member. -/
+theorem objectHome {code : Started SiteCode} {child : Strand SourcePt}
+    {f : Frame SourcePt} {s t : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {dest : Place}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) s (.finish ctl) t events)
+    (writes : (∃ o next, ctl = .share o dest next) ∨
+      ∃ kind walk value next, ctl = .create kind walk value dest next) :
+    ∃ x, dest = Place.binding f.act x ∨ ∃ w : MemberAt,
+      f.point.caller = some (.member w) ∧ dest = Place.binding (w.home f.act x) x := by
+  rcases writes with ⟨o, next, rfl⟩ | ⟨kind, walk, value, next, rfl⟩ <;>
+    exact MemberEntry.objectTarget path
+
+theorem wholeAfterRedirect {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} {m u b : Machine SourcePt} {s y : StrandId}
+    {child : Strand SourcePt} {k : MemberKey}
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (a : ActId) (x : String) :
+    ∃ act name, child.reached (Place.binding a x) = Place.binding act name :=
+  edge.reachedBinding lookup a x
+
 end Probe.FirstLaunch
