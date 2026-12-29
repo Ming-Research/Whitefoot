@@ -30,7 +30,7 @@ private def choices (a b : Nat) : Except String (List (String × Nat)) := do
   let run ← followRun DeclaredPlaces.params text
   let rows := run.carries.filterMap fun k => (atPoint k.prev).bind fun f =>
     if f.point.fn == "nested" then some (k, f) else none
-  let some ((_, prev), (k, f)) := (rows.zip (rows.drop 1)).find? (fun pair =>
+  let some ((prior, prev), (k, f)) := (rows.zip (rows.drop 1)).find? (fun pair =>
     pair.2.2.point.pos == [1] && pair.2.2.point.phase == 0) | .error "no arrival at y"
   let expected := if a == 1 then [0, 0, 1, if b == 1 then 0 else 1, 0] else [0]
   unless prev.point.pos == expected do throw s!"unexpected predecessor {prev.point.pos}"
@@ -40,6 +40,21 @@ private def choices (a b : Nat) : Except String (List (String × Nat)) := do
   let some recd := k.records.get ([], f.readAct) | .error "missing arrival record"
   let read := run.read k f
   unless recd.took.all (fun (j, i) => read.took j == some i) do throw "arrivalRead disagrees"
+  let some old := prior.records.get ([], prev.readAct) | .error "no previous record"
+  let [edge] := run.sym.arrive prev.point f.point | .error "ambiguous machine edge"
+  if a == 1 then
+    let [.choose j i, .read pos, .choose outer u] := edge.events | throw s!"wrong order {edge.events}"
+    let readsAt := fun events => edgeReads old.took events == [([0, 0, 2], [(j, i)])]
+    let early := [EdgeEvent.choose j i, .choose outer u, .read pos]
+    unless readsAt edge.events && !readsAt early && recordEdge old.took early == recd.took do
+      throw "prefix did not distinguish early outer choice"
+    let [site] := edge.reads | .error "expected exactly one read"
+    let some st := stateAt run.sym (ObligationProblem.derives (σ := tracedOf run.d)) site.input.1
+      | .error "no state at invariant"
+    unless ((st.applyAll site.input.2).rootVer (binderName "x" [0, 0, 0])).isSome do
+      throw "x left before the read"
+  else
+    unless edge.reads.isEmpty && (edgeReads old.took edge.events).isEmpty do throw "bypass read"
   return recd.took
 
 private def paths : Except String Bool := do

@@ -136,6 +136,8 @@ structure Arrive (σ : StateSetting) where
   src : SourcePt
   choice : Option Nat
   join : Option (String × Nat) := none
+  /-- Choices and reads between the two machine points, in execution order. -/
+  events : List EdgeEvent := []
   result : Option String := none
   owns : List (String × String) := []
   /-- The number of entries in `owns` preceding the header's values.
@@ -262,7 +264,12 @@ def SrcCode.arrive {σ : StateSetting} (c : SrcCode σ) (src dst : SourcePt) : L
 
 /-- The name of the join at a machine point, where its state is a join. -/
 def SrcCode.joinOf {σ : StateSetting} (c : SrcCode σ) : JoinMap SourcePt :=
-  { terminal := fun p => c.joins.lookup p }
+  { terminal := fun p => c.joins.lookup p
+    itinerary := fun from_ dst =>
+      if dst.caller.isSome then none else
+      match c.arrive from_ dst with
+      | [arrival] => some arrival.events
+      | _ => none }
 
 /-- A machine point's predecessors: the sources of the edges that reach it,
 a join's in its inputs' order. -/
@@ -550,6 +557,90 @@ def chainOf {σ : StateSetting} (f : SourceFn) (inv : SPos → Option LocalInvar
   let (vs, last, hdr) := passChain f inv s s!"edge {e.k}" start e.passed 0 pts0
   (e, vs, last, hdr)
 
+/-! ## Where walks meet before reaching the next row -/
+
+namespace EdgeLayout
+
+variable {σ : StateSetting}
+
+/-- One occurrence of a read on an incoming edge. The split of acts
+before and after the read has already been made by passChain. -/
+structure Occurrence (σ : StateSetting) where
+  source : SourcePt
+  pos : SPos
+  point : SPt
+  input : SPt × List (Act σ)
+  inv : LocalInvariant
+  site : String
+
+def occurrences (inv : SPos → Option LocalInvariant) (chain : EdgeChain σ) : List (Occurrence σ) :=
+  let positions := (chain.1.passed.takeWhile fun
+    | .invariant _ => true
+    | .header _ => false).filterMap fun
+      | .invariant pos => if (inv pos).isSome then some pos else none
+      | .header _ => none
+  let reads := chain.2.1.filterMap fun (point, into) =>
+    match into with
+    | .invariant p acts i site => some (point, (p, acts), i, site)
+    | _ => none
+  positions.zipWith (fun pos (point, input, i, site) =>
+    { source := chain.1.src, pos, point, input, inv := i, site }) reads
+
+/-- Positions reached more than once have one common output. A subsequent
+join counts that output once even if several machine edges took it. -/
+def output (reads : List (Occurrence σ)) (p : SPt) : SPt :=
+  match reads.find? (·.point == p) with
+  | none => p
+  | some r => { fn := p.fn, pos := r.pos, tag := "after invariant" }
+
+def distinctInputs (xs : List (SPt × List (Act σ))) : List (SPt × List (Act σ)) :=
+  (xs.map (·.1)).eraseDups.filterMap fun p => (xs.lookup p).map (p, ·)
+
+structure Stage (σ : StateSetting) where
+  pos : SPos
+  points : List (SPt × Into σ SPt)
+  choice : Option (String × List SPt)
+
+def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurrence σ))
+    (pos : SPos) : Option (Stage σ) := do
+  let group := reads.filter (·.pos == pos)
+  let r ← group.head?
+  let out := output reads r.point
+  let inputs := distinctInputs (group.map fun t => (output reads t.input.1, t.input.2))
+  match inputs with
+  | [] => none
+  | [(p, acts)] => return ⟨pos, [(out, .invariant p acts r.inv r.site)], none⟩
+  | _ =>
+    let fork ← forkOf prm src f (group.map (·.source))
+    let j := s!"JI{pos}"
+    let before := { out with tag := "before invariant" }
+    return ⟨pos, [(before, .join j fork inputs), (out, .invariant before [] r.inv r.site)],
+      some (j, inputs.map (·.1))⟩
+
+def events (reads : List (Occurrence σ)) (stages : List (Stage σ)) (edge : List (Occurrence σ)) :
+    List EdgeEvent :=
+  edge.flatMap fun r =>
+    let choice := do
+      let part ← stages.find? (·.pos == r.pos)
+      let (j, inputs) ← part.choice
+      let i ← inputs.findIdx? (· == output reads r.input.1)
+      return EdgeEvent.choose j i
+    choice.toList ++ [.read r.pos]
+
+def readSites (stages : List (Stage σ)) (edge : List (Occurrence σ)) : List (ReadSite σ) :=
+  edge.flatMap fun r => localReads ((stages.find? (·.pos == r.pos)).toList.flatMap (·.points))
+
+def finish (reads : List (Occurrence σ)) (c : EdgeChain σ) : EdgeChain σ :=
+  (c.1, c.2.1, (output reads c.2.2.1.1, c.2.2.1.2), c.2.2.2)
+
+/-- The predecessor of the next row can be shared by a number of source
+edges. Retain its first occurrence in source order. -/
+def distinctChains (chains : List (EdgeChain σ)) : List (EdgeChain σ) :=
+  let key := fun (c : EdgeChain σ) => (c.1.dst, c.2.2.1.1)
+  (chains.map key).eraseDups.filterMap fun k => chains.find? (fun c => key c == k)
+
+end EdgeLayout
+
 /-- Whether an edge enters the loop at `q` from its loop statement. -/
 def entersOwn {σ : StateSetting} (e : SymEdge σ) (q : SPos) : Bool := e.src.pos == q && e.src.phase == 0
 
@@ -614,26 +705,38 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let (ending, all) := fnEdges prm sp src f
     let live := reachable e0 all
     let edges := all.filter fun e => live.contains e.src
-    let chains := edges.map (chainOf f inv)
-    let chainPts := chains.flatMap fun (_, vs, _, _) => vs
+    let walks := edges.map (chainOf f inv)
+    let reads := walks.flatMap (EdgeLayout.occurrences inv)
+    let stages := (reads.map (·.pos)).eraseDups.filterMap (EdgeLayout.stage prm src f reads)
+    let chains := walks.map (EdgeLayout.finish reads)
+    let distinct := EdgeLayout.distinctChains chains
+    let chainPts := (chains.flatMap fun (_, vs, _, _) => vs.filter fun (_, into) =>
+      match into with | .invariant .. => false | _ => true) ++ stages.flatMap (·.points)
     -- Loop headers.
     let loops := (chains.filterMap fun (_, _, _, hdr) => hdr.map (·.1)).eraseDups
-    let headerParts := loops.filterMap (headerPartOf prm sp src f settled edges chains)
+    let headerParts := loops.filterMap (headerPartOf prm sp src f settled edges distinct)
     let headerPts := headerParts.flatMap (·.1)
     -- The entry, with the invariant statements before its first point.
     let E : SPt := { fn := f.name, pos := [], tag := "entry" }
     let (entryVs, entryLast, _) := passChain f inv E "entry" (E, []) passed0 0 []
     let entryPts : List (SPt × Into σ SPt) :=
       (E, .entry sig) :: entryVs ++ [(SPt.of e0, .step entryLast.1 entryLast.2)]
-    let joined := (joinTargets e0 chains).filterMap (joinedOf prm src f chains)
-    let joinOf := fun (e : SymEdge σ) =>
-      (joined.filterMap (·.2.2)).findSome? fun (q, j, es) =>
-        if q == e.dst then (es.findIdx? fun e' => e'.src == e.src && e'.k == e.k).map fun i => (j, i) else none
+    let joined := (joinTargets e0 distinct).filterMap (joinedOf prm src f distinct)
+    let joinOf := fun (e : SymEdge σ) (p : SPt) =>
+      (joined.filterMap (·.2.2)).findSome? fun (q, j, _) =>
+        if q == e.dst then
+          let ins := distinct.filter fun c => c.1.dst == q && c.2.2.2.isNone
+          (ins.findIdx? fun c => c.2.2.1.1 == p).map fun i => (j, i)
+        else none
     let headers : List (SPos × (HeaderInfo × (SPt × List (Act σ))) × List (ReadSite σ)) :=
       headerParts.map fun (pts, _, (q, passed), _, _) => (q, passed, localReads pts)
     let arrives : List ((SourcePt × SourcePt) × Arrive σ) := chains.map fun (e, vs, last, hdr) =>
       let hr := hdr.bind fun (q, _) => headers.lookup q
-      let a : Arrive σ := { e.arrive (joinOf e) with reads := localReads vs }
+      let edge := EdgeLayout.occurrences inv (e, vs, last, hdr)
+      let final := joinOf e last.1
+      let a : Arrive σ := { e.arrive final with
+        reads := EdgeLayout.readSites stages edge
+        events := EdgeLayout.events reads stages edge ++ final.toList.map fun (j, i) => .choose j i }
       ((e.src, e.dst), a.withHeader last (separationSteps sp f (hdr.map (·.1))) hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     let exits := (ending.filter fun e => live.contains e.src).filterMap SymEdge.exitPoints
