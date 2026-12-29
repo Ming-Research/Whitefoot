@@ -368,6 +368,22 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     let some a := acc[k]? | throw s!"missing access {k} of {acc.length}"
     unless a.place == target && a.kind == (if writes then .write else .read) do
       throw s!"wrong access {k}, expected {acc.findIdx (fun z => z.place == target && z.kind == (if writes then .write else .read))}"
+    let pr := prOfStates srcDerives noHeads bodies.prog
+      (fun a k => if (a, k) == (fn, j) then S.state (SPt.of f.point) else none)
+    let some (c, input, nd) := nodeAt? inp.tc bodies.prog pr fn j | throw "missing node input"
+    let static := nodeAccesses (keyWidths val) c input nd.evs
+    let some sa := static[k]? | throw s!"missing static access {k} of {static.length}"
+    let .ok now prior _ := execRow st.reach (Row.beforeAccess f.point k
+        (Code.rowAt S.code f.point f.act)) m.store [] | throw "missing access prefix"
+    let g := viewNames m.running
+    let nodes : NodeMap SourcePt Ty := { node := S.code.nodeOf bodies }
+    let start := (m.asStatements S.code).store
+    let current := now.renamed g
+    let types := stackRootTy bodies.prog nodes (readFrames nodes st.frames) current
+    let covered := accessMatches inp.tc val start current f.readAct [] (a.renamed g) sa
+    let held := accessHeld c val start current types f.readAct (prior.map (RowEvent.renamed g)) (a.renamed g) sa
+    unless (RowEvent.accesses prior).length == k && covered && held do
+      throw s!"access {k} at {n}, covered {covered}, held {held}, static count {static.length}"
     let wrong : Valuation := fun _ => if n == 0 then 1 else 0
     let some shifted := concretize inp.tc wrong (m.asStatements S.code).store f.readAct p | throw "wrong index missing"
     if (shifted.capture []).same ((actual.capture []).renamed (viewNames m.running)) then
@@ -377,8 +393,7 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     let raw := q.holds inp.tc val m.store f.readAct
     let own := q.holds inp.tc val m.store f.act
     let viewed := q.holds inp.tc val (m.asStatements S.code).store f.readAct
-    let answer := prOfStates srcDerives noHeads bodies.prog
-      (fun a k => if (a, k) == (fn, j) then S.state (SPt.of f.point) else none) fn j q
+    let answer := pr fn j q
     unless w.base == f.readAct && f.act != f.readAct && !i.keyed && answer && !raw && own && viewed do
       throw s!"iteration {n}, derived {answer}, raw {raw}, own {own}, viewed {viewed}"
     seen := seen ++ [n]

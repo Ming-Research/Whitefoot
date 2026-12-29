@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.OwnProofs.NamedAnswers
 import Whitefoot.OwnProofs.NamedFrame
 import Whitefoot.OwnProofs.NamedGrounds
@@ -176,6 +177,41 @@ theorem Turn.frame (turn : Turn code env ms n s st f)
   exact NamedRows.frame pair turn.homes at_ ran count sourceRun read
     (each (PrefixInduction.actual turn.run) turn.here point) claims matchesCtl leaves sources
 
+open DescribeProof.Loop
+
+/-- Start at the last occurrence of the returned name. The remaining
+writes preserve this destination. The next frame supplies its new homes
+and the retirement step must preserve the receiver's binding. -/
+theorem Turn.returned (turn : Turn code env ms n s st f)
+    (pair : Rows code (ms n) st f ok D C u)
+    {w : MemberAt} {own : ActId} {x : String} {names later : List String} {before after : Store}
+    (outer : w.outer = outerNames f.point.inside f.act names) (mem : x ∈ names)
+    (hand : Handed w own (x :: later) before after) (last : x ∉ later)
+    (kept : (ms n).store.root? (.binding (w.owner own x) x) = after.root? (.binding (w.owner own x) x)) :
+    ∃ h, before.get? (Place.binding own x) = some h ∧
+      (source code (ms n)).root? (.binding f.readAct x) =
+        (if departing own h then before.root? (.binding (w.owner own x) x) else some h).map
+          (Held.renamed (viewNames (ms n).running)) := by
+  have other : ∀ y ∈ later, Root.binding (w.owner own x) x ≠ .binding (w.owner own y) y := by
+    intro y hy same
+    exact last ((Root.binding.inj same).2.symm ▸ hy)
+  have current := pair.seen.root (.binding (w.owner own x) x)
+  rw [kept] at current
+  have rename : viewNames (ms n).running (.binding (w.owner own x) x) = .binding f.readAct x := by
+    rw [outer_owner outer mem]
+    exact turn.homes x
+  rw [rename] at current
+  cases hand with
+  | skip get gone tail =>
+    refine ⟨_, get, ?_⟩
+    rw [current, tail.keeps _ other, gone]
+    rfl
+  | put get stays tail =>
+    refine ⟨_, get, ?_⟩
+    rw [current, tail.keeps _ other, Store.root?_setRoot_self, stays]
+    rfl
+
+#print axioms Turn.returned
 #print axioms Turn.frame
 #print axioms Turn.answer
 #print axioms Turn.grounds
