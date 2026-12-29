@@ -11,6 +11,14 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b : Arrival
   {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {row : List RowEntry} {alive : String → Prop} {v u : SValuation}
 
+/-- Each window selected through a formal lies under a write of the caller's
+row. This uses only the argument valuation and the store before the call. -/
+def WindowCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (a : ArrivalAt σ) : Prop :=
+  ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
+    ∀ d h, st.formal? t.src.root = some d → a.capture d = some h →
+      ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
+
 /-- Only physical places under a parameter's row are compared. A parameter that is
 not followed needs nothing, nor one whose version the call did not change. -/
 structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State σ) (info : CallInfo σ)
@@ -24,9 +32,7 @@ structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
     ∀ w, contentValue (evalAll σ v st) old = some w → ∀ p, PathAt st info v a.store r p →
       ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
-  window : ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
-    ∀ d h, st.formal? t.src.root = some d → a.capture d = some h →
-      ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
+  window : WindowCuts row st info v a
 
 theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
@@ -139,9 +145,9 @@ private theorem stored_fold {site : String} {c : TableCall} {S T : State σ} {r 
 
 /-- Before a call, the version each table target reads agrees with the store
 at the window the target selects. -/
-theorem windows_before {op : String} (laws : StateLaws σ)
+theorem windows_before_of_cuts {op : String} (laws : StateLaws σ)
     (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
-    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : WindowCuts row st info v a)
     (table : σ.rowOp info.callee = some op) :
     ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
       (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt a.store p := by
@@ -154,7 +160,7 @@ theorem windows_before {op : String} (laws : StateLaws σ)
     have eq := Option.some.inj (first.symm.trans ver)
     subst old
     have held := captured laws cover formal ver (parameter_root rooted formal ver) cap
-    exact value.window (cuts.window op table t member d h formal held p q hit)
+    exact value.window (cuts op table t member d h formal held p q hit)
   | none =>
     obtain ⟨z, placed, agreed⟩ := cover.2.2.2.1 (t.src.root, t.before) (mem_of_lookup _ ver)
     unfold RootAgreement at agreed
@@ -177,6 +183,14 @@ theorem windows_before {op : String} (laws : StateLaws σ)
         rw [← land, contentValue_eq, ← same, ← ownedAt_eq, ownedAt_suffix]
       · cases hit
     · cases hit
+
+theorem windows_before {op : String} (laws : StateLaws σ)
+    (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
+    (table : σ.rowOp info.callee = some op) :
+    ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
+      (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt a.store p := by
+  exact windows_before_of_cuts laws rooted cover before cuts.window table
 
 theorem call_valued_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
