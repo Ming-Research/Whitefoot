@@ -198,11 +198,11 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     subst frame
     have lastSite := h.runs.1 k.point fa offset location
     obtain ⟨eq, _⟩ := Prod.mk.inj (Option.some.inj (site.symm.trans lastSite))
-    subst fn
+    rw [eq] at hf node
     have sameFn := Option.some.inj (declared.symm.trans hf)
-    subst entryFn
+    rw [sameFn] at sourceBody entryNode
     have sameBody := Option.some.inj (sourceBody.symm.trans hb)
-    subst entryBody
+    rw [sameBody] at entryNode
     rw [boundaryOf, hf] at ofName
     have matchBody : f.boundary = boundary := Option.some.inj ofName
     refine ⟨premises, after, last, F.begins, begun.stored, endFrame, ?_, i, f, b, cb, id, ?_, ?_, ?_, bindings⟩

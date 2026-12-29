@@ -133,6 +133,21 @@ theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits}
     rw [ctx]
     exact clauses x ty mem k kind
 
+/-- Rebinding only the holder leaves the comparison of the originally
+passed values unchanged. This does not identify the two physical frames. -/
+theorem compared_parameters {σ : StateSetting} (a b : ActId) (info : CallInfo σ)
+    (passed : List (String × Held)) (store : Store) :
+    comparedApart σ info.sig store (parameters a info passed) =
+      comparedApart σ info.sig store (parameters b info passed) := by
+  have rebind : parameters a info passed = (parameters b info passed).map
+      (fun e => { e with root := .binding a (entryName e.name) }) := by
+    unfold parameters
+    rw [List.map_filterMap]
+    refine congrArg (fun F => List.filterMap F info.ctx.params) (funext fun p => ?_)
+    cases passed.lookup p.1 <;> rfl
+  unfold comparedApart
+  rw [rebind, comparison_rebind info.sig (fun e => .binding a (entryName e.name))]
+
 /-- Transfer the entry comparison to the store left by the calling row.
 The intermediate arrival sees the same arguments as the entry, even
 when the row has vacated a destination for an in-place update. -/

@@ -87,7 +87,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       ∀ p ∈ heldPlaces v, KeptRoot s y.holding lastFrame.act p.root ∧
         ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) ∧
     (passed.map Prod.fst).Nodup ∧
-    (∃ under n later next y (f : Frame SourcePt), FrameReturns R src prior s under n later lastFrame rs atEnd ∧
+    (∃ under n later next y, ∃ f : Frame SourcePt, FrameReturns R src prior s under n later lastFrame rs atEnd ∧
       f.act = (g.origin, (made.counts g.origin).acts) ∧
       CallInterval R src env start received s made earlier strand store entry passed n later lastFrame next y f) ∧
     (∀ op, (R.setting src).rowOp info.callee = some op → ¬ R.InSource src lastFrame.point) ∧
@@ -157,7 +157,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
         exact actual.trans nodeName.symm
       obtain ⟨sig, entrySig, _⟩ := h.reads.entry fn mem
       refine ⟨.inl ⟨fn, mem, atEntry, callee⟩, ⟨sig, .inl ⟨fn, mem, atEntry, callee.symm, entrySig⟩⟩, ?_⟩
-      rw [lastAct]
+      rw [compared_parameters lastFrame.act f.act]
       exact source_compared (fn := fn) (strand := strand) (g := g) (events := events)
         (c := .call entry passed dests resume) (inputs := inputs) h free ex apart bound
         ⟨⟨row.ready, row.running, row.row, .inl ⟨dests, resume, by rw [atEntry]⟩,
