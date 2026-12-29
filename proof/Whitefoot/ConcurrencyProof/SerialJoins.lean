@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.MemberLineage
 import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
@@ -7,8 +8,6 @@ import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.MemberLineage.Paths
-import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 
 /-!
 # Strands that wait at a join, and what the join's reductions change
@@ -403,11 +402,8 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
   {T : Place → Owned → Prop} {a m n last : Machine P} {s : StrandId} {st : Strand P}
 
 theorem preserves (facts : MemberFacts c env J V den T last) (unended : last.ended = none) :
-    Lineage.Preserves c env last := by
-  apply Lineage.preservesOfRows facts.faithful.stayLocal unended
-  intro u v t turn mode pending run
-  exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
-    (Lineage.controls c env unended) mode pending run
+    Lineage.Preserves c env last :=
+  Lineage.ofPrefix facts.faithful.stayLocal facts.faithful.sites facts.permitted unended
 
 /-- An invariant of the machines an execution passes through on its way to
 `last`. -/
