@@ -1992,6 +1992,7 @@ import Whitefoot.DescribeProof.FrameLevels
 import Whitefoot.DescribeProof.ReturnEntry
 import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.DescribeProof.StartedInterval
+import Whitefoot.DescribeProof.StartedArguments
 import Whitefoot.DescribeProof.SuppliedInterval
 import Whitefoot.DescribeProof.SuppliedReferences
 import Whitefoot.DescribeProof.SuppliedReturns
