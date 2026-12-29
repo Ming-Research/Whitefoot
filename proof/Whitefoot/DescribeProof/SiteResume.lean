@@ -533,7 +533,14 @@ theorem call_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source sr
         exact absurd (off eq (tagClass_entryInvariant n)) (by decide)
     · exact absurd (off (Prod.mk.inj (List.mem_singleton.1 mem)).1 (untagged e0caller)) (by decide)
   · -- The points of the chains.
-    obtain ⟨c0, hc, mem⟩ := List.mem_flatMap.1 mem
+    have key : ({ fn := f.name, pos := pos, tag := "call 0" } : SPt) ∈
+        (fnPointsOnEdges (R.params src) (R.stateParams src) (R.source src) f).map (·.1) :=
+      List.mem_map.mpr ⟨_, mem, rfl⟩
+    unfold fnPointsOnEdges EdgeLayout.chainPoints at key
+    obtain ⟨⟨x, raw⟩, row, eq⟩ := List.mem_map.mp ((assigned_keys _ _).subset key)
+    change x = _ at eq
+    subst x
+    obtain ⟨c0, hc, mem⟩ := List.mem_flatMap.1 row
     obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
     obtain ⟨here, fn, caller⟩ := live_at _ _ _ f he
     obtain ⟨t, eq, _⟩ := (chain_facts f ((R.stateParams src).localInvariant f) e).1 _ mem

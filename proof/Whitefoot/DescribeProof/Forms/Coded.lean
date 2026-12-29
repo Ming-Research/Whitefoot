@@ -805,16 +805,22 @@ private theorem zip_right {α β γ : Type} (g : α → β → γ) :
     · obtain ⟨a, ha⟩ := zip_right g xs ys (by simpa using eq) y h
       exact ⟨a, List.mem_cons_of_mem _ ha⟩
 
-theorem occurrence_of_slot {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f)
-    (direct : e.call = none) {v p acts i site}
+theorem visit_of_slot (sp : SourceStateParams σ) (f : SourceFn) {e : SymEdge σ} {v p acts i site}
     (mem : (v, Into.invariant p acts i site) ∈ (chainOf f (sp.localInvariant f) e).2.1) :
-    ∃ r ∈ fnReads prm sp src f, r.point = v ∧ r.input = (p, acts) := by
+    ∃ r ∈ occurrences (sp.localInvariant f) (chainOf f (sp.localInvariant f) e),
+      r.point = v ∧ r.input = (p, acts) ∧ r.inv = i ∧ r.site = site := by
   let inv := sp.localInvariant f
   let c := chainOf f inv e
   have count : (c.2.1.filterMap readSlot).length = (readPositions inv c.1.passed).length := by
     unfold c chainOf
-    rw [direct]
-    simpa using walk_count f inv (SPt.of e.src) s!"edge {e.k}" e.passed (SPt.of e.src, e.acts) 0 []
+    cases e.call with
+    | none => simpa using walk_count f inv (SPt.of e.src) s!"edge {e.k}" e.passed (SPt.of e.src, e.acts) 0 []
+    | some call =>
+      let parts := call.after.partition fun | .leave _ => !e.passed.isEmpty | _ => false
+      let row := (e.callPoint, Into.continuation (SPt.of e.src) e.acts call.info parts.2)
+      have count := walk_count f inv (SPt.of e.src) s!"edge {e.k}" e.passed (e.callPoint, parts.1) 0 [row]
+      rw [show [row].filterMap readSlot = [] from rfl, List.length_nil, Nat.zero_add] at count
+      exact count
   have slot : (v, (p, acts), i, site) ∈ c.2.1.filterMap readSlot :=
     List.mem_filterMap.mpr ⟨_, mem, rfl⟩
   let make := fun (pos : ReadPlan) (point, input, i, site) =>
@@ -823,7 +829,7 @@ theorem occurrence_of_slot {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f)
     (c.2.1.filterMap readSlot))
   rw [List.length_map] at size
   obtain ⟨pos, hp⟩ := zip_right make _ _ (count.trans size.symm) _ slot
-  exact ⟨_, List.mem_flatMap.mpr ⟨c, List.mem_map.mpr ⟨e, he, rfl⟩, hp⟩, rfl, rfl⟩
+  exact ⟨_, hp, rfl, rfl, rfl, rfl⟩
 
 theorem initial_rep (reads group : List (EdgeLayout.Occurrence σ))
     (unique : (reads.map (·.point)).Nodup) (sub : ∀ r ∈ group, r ∈ reads)
@@ -881,10 +887,12 @@ theorem stage_takes (reads : List (EdgeLayout.Occurrence σ)) {pos : ReadKey} {x
 
 include settled in
 theorem initial_takes {sig : EntrySig σ} (entry : sp.entry f = some sig)
-    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (direct : e.call = none)
+    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (_direct : e.call = none)
     {v acts i site} (mem : (v, Into.invariant (SPt.of e.src) acts i site) ∈ (chainOf f (sp.localInvariant f) e).2.1) :
     ∃ y ∈ fnPointsOnEdges prm sp src f, (SPt.of e.src, acts) ∈ takes y.2 := by
-  obtain ⟨r, hr, _, input⟩ := occurrence_of_slot prm sp src f he direct mem
+  obtain ⟨r, visit, _, input, _⟩ := visit_of_slot sp f mem
+  have hr : r ∈ fnReads prm sp src f :=
+    List.mem_flatMap.mpr ⟨_, List.mem_map.mpr ⟨e, he, rfl⟩, visit⟩
   have raw := (fn_tables prm sp src f settled entry).1
   have unique := (occurrence_keys (sp.localInvariant f) (fnChains prm sp src f)).nodup
     ((read_keys _).nodup raw)

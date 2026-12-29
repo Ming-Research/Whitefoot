@@ -442,6 +442,26 @@ theorem stable_measured (hl : StateLaws σ) {Q : State σ → Prop} (stable : St
 variable {want way : SPos → Nat → String → σ.Ty → Prop} {clean : SPos → String → σ.Ty → Prop}
   {Res : SPos → Nat → State σ → Prop} {gone : SymEdge σ → List String}
 
+theorem edge_read_transfer (hl : StateLaws σ) (P : Placed prm sp src f settled c derives)
+    (entry : sp.entry f = some sig) (O : WalkOk prm sp src f settled sig c derives want way clean Res gone)
+    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) :
+    ∀ x ∈ (chainOf f (sp.localInvariant f) e).2.1,
+      ReadTransfer (fun p => stateAt c derives (EdgeLayout.output (fnReads prm sp src f) p))
+        (Res e.dst.pos e.dst.phase) x := by
+  rintro ⟨v, into⟩ mem q acts inv site eq
+  change into = _ at eq
+  subst into
+  obtain ⟨a, visit, point, input, hi, hs⟩ := visit_of_slot sp f mem
+  have ha := visit_mem he visit
+  have transfer := P.read_transfer hl entry (O.stable e.dst.pos e.dst.phase) ha (by
+    intro j n log st
+    obtain ⟨u, hu, b, hb, dst, same, apart⟩ := choice_visitors entry ha log
+    have target := (visit_dst visit).symm.trans dst
+    rw [target]
+    exact O.resJoin u hu b hb same apart st)
+  rw [point, input, hi, hs] at transfer
+  exact transfer q acts inv site rfl
+
 /-- An edge's chain from a state at its source: the acts before each invariant
 statement give what may come on the way, and at the end the roots `gone` are
 still to leave or gone. -/

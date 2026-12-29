@@ -7,6 +7,50 @@ namespace Kernel.DescribeProof.Formed
 open EdgeLayout
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
 
+/-- The remaining positions strictly shorten along a walk, so a
+single edge cannot contribute two occurrences at the same stage. -/
+private theorem planned_keys (e : SymEdge σ) (last : SPt × List (Act σ)) :
+    ∀ ps slots, ((plannedReads e last ps slots).map (·.key)).Nodup ∧
+      ∀ a ∈ plannedReads e last ps slots, a.key.1.2.1.length < ps.length
+  | [], _ => by simp [plannedReads, readPlans]
+  | _ :: _, [] => by simp [plannedReads, readPlans]
+  | p :: ps, (v, input, inv, site) :: slots => by
+    let a : EdgeLayout.Occurrence σ := ⟨e.src,
+      ((p, ps, slots.map (fun s => exits s.2.1.2) ++ [exits last.2]), e.dst), v, input, inv, site⟩
+    have step : plannedReads e last (p :: ps) ((v, input, inv, site) :: slots) =
+        a :: plannedReads e last ps slots := rfl
+    rw [step, List.map_cons, List.nodup_cons]
+    obtain ⟨unique, shorter⟩ := planned_keys e last ps slots
+    refine ⟨⟨?_, unique⟩, ?_⟩
+    · intro mem
+      obtain ⟨b, hb, eq⟩ := List.mem_map.mp mem
+      have lt := shorter b hb
+      rw [eq] at lt
+      exact (Nat.lt_irrefl ps.length) lt
+    · intro b hb
+      rcases List.mem_cons.mp hb with rfl | hb
+      · exact Nat.lt_succ_self _
+      · exact Nat.lt_succ_of_lt (shorter b hb)
+
+theorem visit_keys (sp : SourceStateParams σ) (f : SourceFn) (e : SymEdge σ) :
+    ((visits sp f e).map (·.key)).Nodup := by
+  let c := chainOf f (sp.localInvariant f) e
+  exact (planned_keys c.1 c.2.2.1 (readPositions (sp.localInvariant f) c.1.passed)
+    (c.2.1.filterMap readSlot)).1
+
+theorem different_visitors {a b} (ha : a ∈ fnReads prm sp src f) (hb : b ∈ fnReads prm sp src f)
+    (same : a.key = b.key) (apart : a.point ≠ b.point) :
+    ∃ e ∈ liveEdges prm sp src f, ∃ u ∈ liveEdges prm sp src f,
+      a.key.2 = e.dst ∧ e.dst = u.dst ∧ e.src ≠ u.src := by
+  obtain ⟨e, he, va⟩ := visit_origin ha
+  obtain ⟨u, hu, vb⟩ := visit_origin hb
+  have dst : e.dst = u.dst := (visit_dst va).symm.trans ((congrArg Prod.snd same).trans (visit_dst vb))
+  refine ⟨e, he, u, hu, visit_dst va, dst, fun srcEq => ?_⟩
+  have eq := same_of_nodup_map (live_keys prm sp src f) e he u hu
+    (Prod.ext srcEq (one_edge prm sp src f he hu srcEq dst))
+  subst u
+  exact apart (congrArg EdgeLayout.Occurrence.point (same_of_nodup_map (visit_keys sp f e) a va b vb same))
+
 theorem stage_key (reads : List (EdgeLayout.Occurrence σ)) {pos s}
     (formed : EdgeLayout.stage prm src f reads pos = some s) : s.key = pos := by
   unfold EdgeLayout.stage at formed
@@ -40,6 +84,42 @@ theorem find_stage {s} (hs : s ∈ fnStages prm sp src f) :
     have same : pos' = pos := (stage_key _ formed').symm.trans (eq.trans (stage_key _ formed))
     rw [same] at formed'
     exact formed'.symm.trans formed
+
+theorem choice_visitors {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {a} (ha : a ∈ fnReads prm sp src f) {j n}
+    (log : events (fnReads prm sp src f) (fnStages prm sp src f) [a] =
+      [.choose j n, .read a.key.1.1]) :
+    ∃ e ∈ liveEdges prm sp src f, ∃ u ∈ liveEdges prm sp src f,
+      a.key.2 = e.dst ∧ e.dst = u.dst ∧ e.src ≠ u.src := by
+  let rs := fnReads prm sp src f
+  have mem : a ∈ rs.filter (·.key == a.key) := List.mem_filter.mpr ⟨ha, beq_self_eq_true _⟩
+  have sub : (rs.filter (·.key == a.key)).Sublist rs := List.filter_sublist
+  have nd := (sub.map EdgeLayout.Occurrence.point).nodup (reads_unique entry)
+  cases group : rs.filter (·.key == a.key) with
+  | nil => rw [group] at mem; cases mem
+  | cons r tail =>
+    have hr := List.mem_filter.mp (show r ∈ rs.filter (·.key == a.key) by rw [group]; exact List.mem_cons_self)
+    have kr : r.key = a.key := beq_iff_eq.mp hr.2
+    cases tail with
+    | nil =>
+      have made : stage prm src f rs a.key =
+          some ⟨a.key, [(r.point, .invariant (readInput rs r).1 (readInput rs r).2 r.inv r.site)], none⟩ := by
+        unfold stage
+        rw [group]
+        simp [representatives, readInput]
+      have hs : (⟨a.key, [(r.point, .invariant (readInput rs r).1 (readInput rs r).2 r.inv r.site)], none⟩ : EdgeLayout.Stage σ) ∈
+          fnStages prm sp src f := List.mem_filterMap.mpr ⟨a.key, List.mem_eraseDups.mpr
+            (List.mem_map.mpr ⟨a, ha, rfl⟩), made⟩
+      have hit := find_stage (prm := prm) (sp := sp) (src := src) (f := f) hs
+      dsimp only at hit
+      simp [events, hit] at log
+    | cons b bs =>
+      have hb := List.mem_filter.mp (show b ∈ rs.filter (·.key == a.key) by
+        rw [group]; exact List.mem_cons_of_mem _ List.mem_cons_self)
+      rw [group, List.map_cons, List.map_cons, List.nodup_cons] at nd
+      have apart : r.point ≠ b.point := fun eq => nd.1 (List.mem_cons.mpr (.inl eq))
+      rw [← kr]
+      exact different_visitors hr.1 hb.1 (kr.trans (beq_iff_eq.mp hb.2).symm) apart
 
 private theorem first_key (key : ReadKey) (rs : List (EdgeLayout.Occurrence σ)) :
     rs.find? (·.key == key) = (rs.filter (·.key == key)).head? := by
