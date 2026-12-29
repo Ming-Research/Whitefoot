@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.BodyKept
+import Whitefoot.DescribeProof.Returns.WrittenArguments
 import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.DescribeProof.WaysKept.BelowArgument
 import Whitefoot.DescribeProof.WaysKept.CallerTarget
@@ -229,8 +230,9 @@ theorem argument_place (h : DescribePremises w permits src env start received)
     · exact ⟨rty, refers⟩
   have own : g.act = act := (Others.read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
   have ends' : CalleeEnds R src prior s g.act earlier k rs atEnd := by rw [own]; exact ends
-  obtain ⟨_, _, T, us, ownT, targets, fits, located⟩ := ClauseReads.compared_passed h know.formed free ex direct row
-    into (fun _ _ node => CalleeNames.source_of_node h node) state ends' (.inl ⟨region, writes⟩) param referent (passedAt e he)
+  obtain ⟨_, T, us, ownT, targets, fits, located, _⟩ :=
+    DescribeProof.Returns.written_passed h know.formed free ex direct row into state ends' writes param referent
+      (passedAt e he)
   have targets' : e.held.targets = some (heldPlaces e.held) := held_targets (List.mem_append_left _ hy)
   obtain rfl : heldPlaces e.held = us := Option.some.inj (targets'.symm.trans targets)
   obtain ⟨el, U, listed, ownU, fitCall, fitEnd, typed⟩ := passed_place h ownT fits located hy
