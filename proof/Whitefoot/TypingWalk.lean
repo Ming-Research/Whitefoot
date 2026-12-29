@@ -902,20 +902,23 @@ def loopHeaderWalk (f : SourceFn) (pt : SourcePt) : Walk T Unit := do
     Walk.word tc "a counted loop binder that is no u64"
     refsWalk (usedRefs f [pt.pos])
 
-/-- The walk of the row at a point outside any member (`SiteCode.plainRow`).
-The edge out of a run reads nothing. -/
+/-- The walk of `SiteCode.plainRow`, also used inside a statement member.
+After the iterations, `loopEndRow` reads only the upper endpoint and writes
+the binder directly. The edge out of a run reads nothing. -/
 def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.base.source.fn? pt.fn with
   | none => sourceWalk x tc code.base.params code.base.source pt act
   | some f =>
     if pt.phase == 2 && code.isLoop pt.fn pt.pos then loopHeaderWalk tc f pt
+    else if pt.phase == loopLaunchPhase && code.isLoop pt.fn pt.pos then
+      if (posInfo f pt.pos).isNone then .outside whyNormalExit
+      else Walk.word tc "a counted loop binder that is no u64"
     else if pt.phase == runLeavePhase && code.inRun pt.fn pt.pos then pure ()
     else sourceWalk x tc code.base.params code.base.source pt act
 
 /-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). A
-member's own row reads what the source's row reads there, in another activation
-(`MemberAt.row`), but for the value an assignment that marks a cell displaces
-(`SiteCode.marking`), and a member's return reads nothing. -/
+member runs the statement in another activation (`MemberAt.row`). Its marks
+displace no value (`SiteCode.marking`), and a member's return reads nothing. -/
 def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.siteAt pt, pt.caller with
   | some s, _ => siteWalk code.base.source s pt

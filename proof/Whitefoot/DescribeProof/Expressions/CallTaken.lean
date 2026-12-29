@@ -468,7 +468,7 @@ theorem row_stmt (H : Known w permits src env start received m prior) (ready : R
   unfold SiteCode.plainRow
   split
   · rfl
-  · rcases at_.phase with phase | phase <;> simp [phase, afterPartMove, runLeavePhase]
+  · rcases at_.phase with phase | phase <;> simp [phase, afterPartMove, runLeavePhase, loopLaunchPhase]
 
 /-- A row that evaluates a call's arguments is at a point with no overlap site. -/
 theorem siteless {r : StrandReach}

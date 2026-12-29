@@ -436,17 +436,19 @@ theorem taking_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads s
   have fn' : (R.source src).fn? e.dst.fn = some fn := by rw [sameFn]; exact fn_
   have unhashed : ∀ g ∈ (R.source src).fns, FnNamesOf Unhashed g := fun g hg => reads_unhashed reads hg
   rcases lands with came | ⟨here, late⟩ | ⟨here, two, kind⟩ | ⟨here, one, kind⟩
-  · refine SitePlaces.no_slots ?_ (row_begins reads plain (by
-      unfold runLeavePhase
-      rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega)
+  · have phases : e.dst.phase ≠ 2 ∧ e.dst.phase ≠ runLeavePhase ∧ e.dst.phase ≠ loopLaunchPhase := by
+      unfold runLeavePhase loopLaunchPhase
+      rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+    refine SitePlaces.no_slots ?_ (row_begins reads plain phases.1 phases.2.1 phases.2.2
       (fresh_begins unhashed plain (came_fresh fn' came) act))
     rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
   · have here : e.dst.pos = pt.pos := here
     have late : leavePhase 0 ≤ e.dst.phase ∨ e.dst.phase = 12 := late
-    have begins := row_begins reads plain (act := act) (by
-      unfold runLeavePhase
+    have phases : e.dst.phase ≠ 2 ∧ e.dst.phase ≠ runLeavePhase ∧ e.dst.phase ≠ loopLaunchPhase := by
+      unfold runLeavePhase loopLaunchPhase
       unfold leavePhase at late
-      omega) (later_begins plain late (by
+      omega
+    have begins := row_begins reads plain phases.1 phases.2.1 phases.2.2 (act := act) (later_begins plain late (by
       intro g pi found info
       obtain rfl : fn = g := Option.some.inj (fn'.symm.trans found)
       obtain ⟨s1, at_, eq⟩ := Option.map_eq_some_iff.1 info
@@ -483,6 +485,7 @@ theorem taking_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads s
     · rw [plain]
       show FirstReads.Begins _ ((R.code src).plainRow e.dst act)
       have leave : (e.dst.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
+      have resume : (e.dst.phase == loopLaunchPhase) = false := by rw [two]; rfl
       unfold SiteCode.plainRow
       split
       · exact fresh_begins unhashed plain fresh _
@@ -493,11 +496,11 @@ theorem taking_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads s
           · exact True.intro
           · rename_i pi info
             exact counter_apart (pt := e.dst) (unhashed k (List.mem_of_find?_eq_some found)) info act
-        · simp only [leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        · simp only [leave, resume, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
           exact fresh_begins unhashed plain fresh _
   · have here : e.dst.pos = pt.pos := here
     have one : e.dst.phase = 1 := one
-    refine SitePlaces.no_slots (.inl (by omega)) (row_begins reads plain (by unfold runLeavePhase; omega)
+    refine SitePlaces.no_slots (.inl (by omega)) (row_begins reads plain (by omega) (by unfold runLeavePhase; omega) (by unfold loopLaunchPhase; omega)
       (second_begins names plain (fun g pi found info => .inr ?_) act))
     obtain rfl : fn = g := Option.some.inj (fn'.symm.trans found)
     have is := info_prod (by rw [here]; exact kind) info
@@ -510,7 +513,7 @@ theorem second_slots (names : SourceNames.Fns (R.source src)) (reads : R.Reads s
     (act : ActId) :
     hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
   have eleven : pt.phase = 11 := second
-  refine SitePlaces.no_slots_kept (.inr (.inr (.inr eleven))) (row_begins reads plain (by unfold runLeavePhase; omega)
+  refine SitePlaces.no_slots_kept (.inr (.inr (.inr eleven))) (row_begins reads plain (by omega) (by unfold runLeavePhase; omega) (by unfold loopLaunchPhase; omega)
     (second_begins names plain (fun g pi found info => .inl ⟨second, pm, ?_⟩) act))
   obtain rfl : fn = g := Option.some.inj (fn_.symm.trans found)
   obtain ⟨pi', info', stmt, scope, _⟩ := position_info stands

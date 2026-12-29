@@ -535,10 +535,10 @@ theorem came_fresh {d : SourcePt} (fn_ : (R.source src).fn? d.fn = some fn) (cam
   · exact .inr (.inr (.inr (.inl ⟨h, prod k⟩)))
   · exact .inr (.inr (.inr (.inr (.inr ⟨.inr h, prod k⟩))))
 
-/-- Outside a loop header and the exit of a run, a launch reads only
-source names. In the absence of a site the source row applies directly. -/
-theorem row_begins {d : SourcePt} (reads : R.Reads src) (plain : d.caller = none)
-    (ph : d.phase ≠ 2 ∧ d.phase ≠ runLeavePhase) {act : ActId}
+/-- The row at a point is the statement's, or that of a site's launch, which
+begins at no hidden binding. -/
+theorem row_begins (reads : R.Reads src) {d : SourcePt} (plain : d.caller = none)
+    (header : d.phase ≠ 2) (leave : d.phase ≠ runLeavePhase) (resume : d.phase ≠ loopLaunchPhase) {act : ActId}
     (own : Begins (fun r => r ≠ .binding act (hiddenName "result" d.pos))
       (sourceRowOf (R.params src) (R.source src) posInfo d act)) :
     Begins (fun r => r ≠ .binding act (hiddenName "result" d.pos)) (Code.rowAt (R.code src) d act) := by
@@ -548,8 +548,12 @@ theorem row_begins {d : SourcePt} (reads : R.Reads src) (plain : d.caller = none
   · exact launch_begins (fun g hg => reads_unhashed reads hg) _ _ _
   · rw [plain]
     show Begins _ ((R.code src).plainRow d act)
-    rw [plainRow_source (beq_eq_false_iff_ne.2 ph.1) (beq_eq_false_iff_ne.2 ph.2)]
-    exact own
+    unfold SiteCode.plainRow
+    split
+    · exact own
+    · simp only [beq_eq_false_iff_ne.2 header, beq_eq_false_iff_ne.2 leave, beq_eq_false_iff_ne.2 resume,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      exact own
 
 /-- No hidden slot is listed where an edge of a plain statement goes. -/
 theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ : (R.source src).fn? pt.fn = some fn)
@@ -561,18 +565,20 @@ theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ 
   obtain ⟨sameFn, plain, lands⟩ := landed
   have fn' : (R.source src).fn? e.dst.fn = some fn := by rw [sameFn]; exact fn_
   rcases lands with came | ⟨here, zero, late⟩
-  · refine SitePlaces.no_slots ?_ (row_begins reads plain (by
-      unfold runLeavePhase
-      rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega)
+  · have phases : e.dst.phase ≠ 2 ∧ e.dst.phase ≠ runLeavePhase ∧ e.dst.phase ≠ loopLaunchPhase := by
+      unfold runLeavePhase loopLaunchPhase
+      rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
+    refine SitePlaces.no_slots ?_ (row_begins reads plain phases.1 phases.2.1 phases.2.2
       (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn' came) act))
     rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
   · obtain ⟨ret, passed, moved⟩ := first zero
     have here : e.dst.pos = pt.pos := here
     have late : leavePhase 0 ≤ e.dst.phase ∨ e.dst.phase = 12 := late
-    have begins := row_begins reads plain (act := act) (by
-      unfold runLeavePhase
+    have phases : e.dst.phase ≠ 2 ∧ e.dst.phase ≠ runLeavePhase ∧ e.dst.phase ≠ loopLaunchPhase := by
       unfold leavePhase at late
-      omega) (later_begins plain late (by
+      unfold runLeavePhase loopLaunchPhase
+      omega
+    have begins := row_begins reads plain phases.1 phases.2.1 phases.2.2 (act := act) (later_begins plain late (by
       intro g pi found info
       obtain rfl : fn = g := Option.some.inj (fn'.symm.trans found)
       obtain ⟨s1, at_, eq⟩ := Option.map_eq_some_iff.1 info

@@ -94,13 +94,14 @@ private theorem header_row {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree
     have row : (R.code src).rowAt g.point g.act = (R.code src).plainRow g.point g.act := by
       simp only [SiteCode.rowAt, site, here.caller]
     have leave : (g.point.phase == runLeavePhase) = false := by rw [phase]; rfl
+    have resume : (g.point.phase == loopLaunchPhase) = false := by rw [phase]; rfl
     cases header : (g.point.phase == 2 && (R.code src).isLoop g.point.fn g.point.pos) with
     | false =>
       right
       rw [row]
       show (R.code src).plainRow g.point g.act =
         sourceRowOf (R.code src).base.params (R.code src).base.source posInfo g.point g.act
-      simp only [SiteCode.plainRow, found, header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      simp only [SiteCode.plainRow, found, header, leave, resume, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     | true =>
       left
       obtain ⟨z, mem, is⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 header).2

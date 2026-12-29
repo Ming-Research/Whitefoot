@@ -17,7 +17,8 @@ of theirs is stuck for a reason of an operation's. Proved in
 def PiecesDescribe : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → RowTakesActs → ObjectStatesKept → ClauseReadsAvailable →
     AcceptedOperationsDefined → EntriesAndReturns → JoinsAndHeaders → OthersAndAtomic →
-    StartedCallsPrecede → HeaderPartsFollow → SiteStepsTaken →
+    StartedCallsPrecede → HeaderPartsFollow → SiteStepsTaken → LaunchNamesKept → RunLaunchesTaken → LoopStepsTaken →
+    MemberInnerSteps →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed),
     DescribePremises w permits src env start received →

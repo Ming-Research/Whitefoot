@@ -170,7 +170,7 @@ theorem AtFormals.binding (before : AtFormals st v P) (laws : StateLaws σ)
 
 /-- A quiet act leaves even the history unchanged. In particular a
 measure read cannot end a capture between two cuts. -/
-private theorem quiet_arrival {act : Act σ} {b : ArrivalAt σ}
+theorem quiet_arrival {act : Act σ} {b : ArrivalAt σ}
     (quiet : act.quiet = true) (taken : ActTaken σ st v a b act) : b = a := by
   cases act with
   | branch => exact taken.2.2
