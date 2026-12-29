@@ -433,4 +433,50 @@ theorem closure_valued {visit : MeasureKey → Tr σ (MeasureVisit σ)} (P : Mea
       · exact closure_valued P step n _ _ _ ht
           (fun q hq => (List.mem_append.mp hq).elim (rest q) (step p v hv hp q)) item later
 
+/-- Count the queue entries a list of first visits adds. -/
+def enqueued (visits : List (MeasureKey × MeasureVisit σ)) : Nat :=
+  (visits.flatMap fun item => item.2.next).length
+
+/-- With room for the seeds and the calls their distinct cells generate,
+the result contains every seed and is closed under every further read.
+This includes duplicate seeds and cycles back to an already visited cell. -/
+theorem closure_complete {visit : MeasureKey → Tr σ (MeasureVisit σ)} :
+    ∀ n seen todo visits, measureClosure visit n seen todo = .ok visits →
+      todo.length + enqueued visits ≤ n →
+      ∀ q ∈ todo ++ visits.flatMap (fun item => item.2.next), q ∈ seen ∨ q ∈ visits.map Prod.fst
+  | 0, _, todo, visits, h, bound, q, mem => by
+    cases h
+    have empty : todo.length = 0 := by omega
+    rw [List.length_eq_zero_iff.mp empty] at mem
+    cases mem
+  | _ + 1, _, [], _, h, _, _, mem => by cases h; cases mem
+  | n + 1, seen, p :: todo, visits, h, bound, q, mem => by
+    unfold measureClosure at h
+    rw [List.length_cons] at bound
+    split at h
+    · next duplicate =>
+      obtain ⟨a, ha, eq⟩ := List.any_eq_true.mp duplicate
+      obtain ⟨first, last⟩ := Bool.and_eq_true_iff.mp eq
+      have same : a = p := Prod.ext (rel_term_beq_eq _ _ first) (beq_iff_eq.mp last)
+      rw [List.cons_append] at mem
+      rcases List.mem_cons.mp mem with rfl | later
+      · exact .inl (same ▸ ha)
+      · exact closure_complete n seen todo visits h (by omega) q later
+    · obtain ⟨v, _, h⟩ := bind_ok h
+      obtain ⟨tail, ht, h⟩ := bind_ok h
+      cases pure_ok h
+      have count : enqueued ((p, v) :: tail) = v.next.length + enqueued tail := by
+        simp only [enqueued, List.flatMap_cons, List.length_append]
+      rw [count] at bound
+      rw [List.cons_append, List.flatMap_cons, ← List.append_assoc] at mem
+      rw [List.map_cons]
+      rcases List.mem_cons.mp mem with rfl | later
+      · exact .inr List.mem_cons_self
+      · rcases closure_complete n (p :: seen) (todo ++ v.next) tail ht
+          (by rw [List.length_append]; omega) q later with old | found
+        · rcases List.mem_cons.mp old with rfl | prior
+          · exact .inr List.mem_cons_self
+          · exact .inl prior
+        · exact .inr (List.mem_cons_of_mem _ found)
+
 end Kernel.ObligationProblem

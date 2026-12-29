@@ -414,4 +414,28 @@ def walk (typedNames : List String) : Bool :=
 #guard walk [] && walk ["w"]
 #guard (neededMeasures [Term.index (.name "w") (number 0)]).map Prod.snd == ["len"]
 
+-- The joined version reads only the chosen input. Repeat the read through
+-- the same reference so the second source has to be the first one's node.
+def joinedRead (links : Bool) (choice : Nat) (inactive : Option Owned) : Bool :=
+  let cfg : StateSetting := { σ with measureLink := if links then σ.measureLink else fun _ _ => .none }
+  let start : State cfg := { joins := [([], "J", [0, 1])] }
+  let left := start.addNode "left" (.ver .base) (.owned slotsT)
+  let both := left.addNode "right" (.ver .base) (.owned slotsT)
+  let joined := (both.addNode "now" (.ver (.joined "J" ["left", "right"])) (.owned slotsT)).setRoot "w" "now"
+  let ref := joined.formRef "r" "w" [] (.ref (.one slotsT)) none
+  let once := ref.perform (.measureThrough "one" "r" [] "len")
+  let twice := once.perform (.measureThrough "two" "r" [] "len")
+  let selected := if choice == 0 then "left" else "right"
+  let v : SValuation := {
+    base := fun x => if x == selected then some window else inactive,
+    own := fun _ => none, took := fun _ => some choice, place := fun x => some (place x) }
+  let src := ref.measuredName "one"
+  let memo := evalAll cfg v twice
+  twice.WellFormed && twice.canon (once.measuredName "two") == src &&
+    contentValue memo src == some window && contentValue memo (twice.canon "two") == some (.int 64 false 2) &&
+    (plainMeasures twice.facts).contains (src, "cap") == links
+
+#guard [0, 1].all fun choice => [none, some (byte 7)].all fun inactive =>
+  joinedRead false choice inactive && joinedRead true choice inactive
+
 end ChapterSettingCases.Measured
