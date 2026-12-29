@@ -152,8 +152,8 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
     rw [idZ] at look
     have prior := old.trail z Z look
     by_cases same : z = s
-    · subst z
-      rw [stillExecuting, if_pos (Or.inl rfl)]
+    · subst same
+      rw [stillExecuting, ite_eq_left (Or.inl rfl)]
       by_cases busy : Busy Z
       · rw [busy.noRow look]
         exact prior
@@ -167,8 +167,8 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
   · exact kept (same Z mem')
   rcases all Z mem' with rfl | ⟨before, _⟩ | ⟨_, mode, empty, g, frames, _⟩
   · have eq := idZ.symm.trans (idX.trans (found_id look))
-    subst z
-    rw [stillExecuting, if_pos (Or.inl rfl)]
+    subst eq
+    rw [stillExecuting, ite_eq_left (Or.inl rfl)]
     have prior := old.trail s st look
     rcases turn with ⟨f, fs, store, evs, ctl, ran, row⟩ | ⟨late, busy⟩
     · exact .row prior ⟨env, allow, m, n, st, f, fs, store, evs, ctl, t s, old.shape,
@@ -218,7 +218,8 @@ theorem Account.host (old : Account c E y a m t) (allow : E env)
       rw [writePairs_strands wrote, Machine.emit_strands] at mem
       exact mem
     rcases set_cases present with rfl | ⟨before, _⟩
-    · have eq := (found_id hz).symm.trans (found_id look)
+    · have id : X.id = s := show st.id = s from found_id look
+      have eq := (found_id hz).symm.trans id
       subst z
       refine .late (old.trail s st look) ?_ ?_ ⟨env, _, _, .host s, allow, link, look, hz⟩
       · refine late_still rfl rfl (fun _ _ _ e => by cases e) ?_
