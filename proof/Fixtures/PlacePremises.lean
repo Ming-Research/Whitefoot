@@ -311,6 +311,9 @@ def altered : List (String × (Cut d → Cut d)) := [
   ("unpassed", fun c => { c with a := { c.a with entry := { c.a.entry with roots := [] } } }),
   ("untold", untold),
   ("single", fun c => { c with within := c.within.map fun (x, p) => (x, { p with run := false }) }),
+  ("rebased", references fun h => match h with
+    | .range b es ks => .range (Place.run (b.toPlace.below [7])) es ks
+    | _ => h),
   ("shortened", references fun h => match h with
     | .range b es ks => .range b es.tail ks
     | _ => h)]
@@ -375,7 +378,7 @@ def controls : List (String × String) := [
   ("alike.root", "retyped"), ("alike.through", "unpassed"), ("alike.address", "retyped"), ("known", "moved"),
   ("captures", "moved"), ("parameters.valid", "ended"), ("parameters.typed", "retyped"), ("targets", "retyped"),
   ("within", "moved"), ("held.run", "untold"), ("held.known", "untold"), ("held.place", "single"),
-  ("runs", "shortened"), ("valid", "ended"), ("there", "emptied")]
+  ("runs", "shortened"), ("runs", "rebased"), ("valid", "ended"), ("there", "emptied")]
 
 #eval expectRun "the premises" (· == []) (mistakes [passed, below] controls)
 

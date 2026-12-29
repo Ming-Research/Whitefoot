@@ -21,6 +21,10 @@ private def cells := ChapterSettingCases.input.cells
 private def setting := ChapterSettingCases.input.chapterSetting
 private def store : Store := { acts := [([], 0)], roots := [(m.root, .owned (.emptyMap 0))] }
 
+/-- The count at the selection's own word (EntriesCounted, supplied by #2259). -/
+private def countAgrees (a : Store) (base : Place) (n : Nat) : Bool :=
+  (a.get? (base.below [Layout.lengths, n])).isSome
+
 /-- L4 locates the length even for an empty selection. A second key set
 of equal size gives the same number place with different dependencies. -/
 private def wordAgrees (ks : Prelude.KeySet) : Bool :=
@@ -34,7 +38,7 @@ private def wordAgrees (ks : Prelude.KeySet) : Bool :=
     RowEdit.lengthPlace cells store root q &&
     word.map (·.capture [first]) == some (.ref q [first]) &&
     word.map (·.capture [other]) == some (.ref q [other]) &&
-    store.get? q == some (.owned (.int 64 false n))
+    countAgrees store m n
 
 private def sets : List Prelude.KeySet := [{}, MapMeasures.oneKey, MapMeasures.twoKeys]
 #guard sets.all wordAgrees
@@ -48,6 +52,9 @@ private def miscounted : Store :=
 
 #guard store.get? (m.below [Layout.lengths, 0]) == some (.owned (u64V 0))
 #guard miscounted.get? (m.below [Layout.lengths, 0]) == some (.owned (u64V 7))
+
+#guard countAgrees store m 0
+#guard !countAgrees miscounted m 0
 
 /-- The state must find the same place using the declared type. A run of
 ordinary elements has no such place. -/
