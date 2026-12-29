@@ -97,7 +97,7 @@ theorem declared_comparison {t : CallTarget} {sig : EntrySig (R.setting src)}
   rw [← name] at found
   obtain rfl := Option.some.inj (declared.symm.trans found)
   have same : info.contract = sig.contract := by
-    rw [contract, agrees.contract, if_neg isClose]
+    rw [contract, agrees.contract, ite_eq_right isClose]
     simp [Contract.promising]
   rw [comparison_signature agrees.formed entered.same (name.symm.trans agrees.name.symm) same]
   · exact checked
@@ -107,5 +107,52 @@ theorem declared_comparison {t : CallTarget} {sig : EntrySig (R.setting src)}
     change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
     rw [ctx]
     exact clauses x ty mem k kind
+
+/-- #2169 reads both contexts from the same declaration. Membership
+of invariant positions alone does not identify the ordered clauses. -/
+def SuppliedContexts (R : Reader) (src : SourceProgram) : Prop :=
+  ∀ caller offset t entry sig ty written d,
+    (R.params src).target caller offset = some t → t.kind = .supplied entry →
+    R.declaration src t.name = some (sig, ty, written) →
+    (R.stateParams src).declared t.name = some d → sig.ctx = d.ctx
+
+/-- #2169 reads the parameter modes of the selected close instance. -/
+def CloseModes (R : Reader) (src : SourceProgram) : Prop :=
+  ∀ caller offset t entry, (R.params src).target caller offset = some t →
+    t.kind = .supplied entry → t.closes = true → ∀ p ∈ t.params, p.2 = .owned
+
+/-- The first conjunct of a supplied return, independently of its edits. -/
+theorem supplied_apart (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (b : BodyReturn R src m prior)
+    (passes : RowPassesArguments R src env start b.made b.earlier)
+    (entries : EveryDescribed EntryComparedApart)
+    (contexts : SuppliedContexts R src) (modes : CloseModes R src)
+    (inst : SuppliedAt R src b.g.point b.entry) :
+    (∃ sig, R.SignatureOf src b.entry b.info.callee sig) ∧
+      comparedApart (R.setting src) b.info.sig b.store b.params = true := by
+  obtain ⟨sig, signed, compared⟩ := supplied_comparison h covered free so b passes entries inst
+  refine ⟨⟨sig, signed.signature⟩, ?_⟩
+  obtain ⟨offset, t, other, ty, written, d, target, kind, _, decl, found, agrees, _, outside⟩ := inst
+  rcases signed.signature with ⟨fd, mem, eq, _⟩ | ⟨ty', written', _, marked, actual⟩
+  · refine absurd ?_ outside
+    show ((R.source src).fn? b.entry.fn).isSome = true
+    rw [eq, (Formed.entry_point fd).1]
+    exact Option.isSome_iff_exists.2 ⟨fd, Formed.found_fn h.reads mem⟩
+  have name := Option.some.inj ((agrees.entered _ kind).2.1.symm.trans marked)
+  rw [← name] at actual
+  have eq := (Prod.mk.inj (Option.some.inj (decl.symm.trans actual))).1
+  subst other
+  have given := (continuation_arguments h covered free so passes b.row b.at_ b.given).1
+  refine declared_comparison agrees found given name signed.entered ?_ ?_ b.store b.params compared
+  · intro x tp mem k which
+    rw [contexts _ _ _ _ _ _ _ _ target kind decl found]
+  · intro close p mem
+    have ref : p.2.2 ∈ sig.params.map (·.2.2) := List.mem_map.2 ⟨p, mem, rfl⟩
+    rw [agrees.modes] at ref
+    obtain ⟨q, hq, flag⟩ := List.mem_map.1 ref
+    rw [← flag, modes _ _ _ _ target kind close q hq]
+    rfl
 
 end Kernel.DescribeProof.Returns
