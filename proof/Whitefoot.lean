@@ -1568,6 +1568,7 @@ import Whitefoot.StateCallsAgree
 import Whitefoot.StateCallLengths
 import Whitefoot.WindowRecords
 import Whitefoot.CallPlaces
+import Whitefoot.CallOperands
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap

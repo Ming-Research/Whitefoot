@@ -1,4 +1,5 @@
-import Whitefoot.CallPlaces
+import Whitefoot.CallOperands
+import Fixtures.Concurrency
 import Fixtures.WriteActs
 
 /-! # Positions and multiplicities of actual effects -/
@@ -52,5 +53,34 @@ def effects (body : Bool) (es : EffRow) (i j : String) :=
 -- The older comparison checks only position kinds, even on a page.
 #guard ((actuals none "0" "k").zip (effects true row "k" "0")).all fun (a, b) =>
   a.2.root == b.2.root && b.2.isAt a.2.steps true
+
+open Probe.Concurrency
+
+def ops := bnd [refP "p", valP "x", valP "y", valP "z"] [ent .writes "p" []]
+
+def args : List CallArg :=
+  [.ref [loc "cell"], .byValue true (some (loc "box" [.field "data"])) [loc "i"] "v",
+    .byValue false (some (loc "copy")) [] "w", .byValue false none [loc "i"] "k"]
+
+def locate (_ : Nat) (p : CodePath) : Option (Located String) :=
+  match p.root with
+  | .binding "cell" => some { place := "cell", cell := some 0, forwarded := true }
+  | .binding "box" => if p.steps.isEmpty then some { place := "box" } else none
+  | .binding "copy" => some { place := "copy" }
+  | _ => none
+
+def places (as : List CallArg) :=
+  (callFootprint ops "mark" as locate).map fun (i, a) => (i, a.use, a.place)
+
+def expected : List (Nat × Use × Option String) :=
+  [(0, .callWrite 0 "mark" "p", some "cell"), (1, .consume, some "box"), (1, .read, none),
+    (2, .read, some "copy"), (3, .read, none)]
+
+#guard places args == expected
+#guard places (args.set 1 (.byValue true none [loc "i"] "v")) != expected
+#guard places (args.set 3 (.byValue false none [] "k")) != expected
+#guard places (args.set 3 (.byValue false none [loc "i", loc "i"] "k")) != expected
+#guard (markingJudges false).cellAcc .loop ((places args).map (·.2.1)) 0 == some (.mark "k")
+#guard (markingJudges false).cellAcc .loop [.write] 0 == none
 
 end ActualPlaces
