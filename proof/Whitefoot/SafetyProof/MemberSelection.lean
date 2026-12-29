@@ -73,8 +73,8 @@ theorem firstReference (values : BirthValues w src start received run L)
   obtain ⟨_,_,targets,held,_,_,installed,d,fresh⟩ := values.reference x v prior rest saved last c a place use
   have act : f.act = (y,0) := by
     rw [Option.some.inj (look.symm.trans values.child)] at top
-    rw [← Option.some.inj top, L.id]
-    rfl
+    rw [← Option.some.inj top]
+    exact congrArg (fun z => (z, (0 : Nat))) L.id.symm
   have on := (FrameStep.inv_reaches (run.started L.begins.lt)
     (FrameStep.inv_start (R.started src start received))).record
   refine ⟨(untouchedRoot path kept).trans installed, targets, d, held, ?_⟩
