@@ -43,8 +43,9 @@ def ends := ["    }", "  }"]
 
 /-- A declaration without a saved instance still owes ordinary derivation. -/
 def unsaved (src : Source) (limit : Int) : String :=
-  let c : RangeClause := { name := "low", binders := [{ var := "k", lo := .lit 64 false 0, hi := .lit 64 false 2 }],
-    guards := [], concl := [.cmp .le (.name "k") (.lit 64 false limit)] }
+  let c : RangeClause :=
+    { name := "low", binders := [{ var := "k", lo := .lit 64 false 0, hi := .lit 64 false 2 }],
+      guards := [], concl := [.cmp .le (.name "k") (.lit 64 false limit)] }
   let l : LocalScope := ⟨[.range c], []⟩
   let C := l.setting (stepSetting src [])
   let st := l.bindReads (σ := siteStateSetting src) {}
