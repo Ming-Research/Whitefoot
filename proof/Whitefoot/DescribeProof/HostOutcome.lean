@@ -1,13 +1,14 @@
 import Whitefoot.ConcurrencyProof.SerialRowStore
 import Whitefoot.DescribeProof.Moments
 import Whitefoot.OwnProofs.HostCalls
+import Whitefoot.OwnProofs.ExitStoreSame
 
 /-!
 # The host has answered a call before its caller's next arrival (part L8, #2192)
 
 A row that calls the host leaves the caller at the point the call goes on at.
 Before the activation comes to that point the host has given its outcome and
-written through the call's arguments (`host_wrote`):
+written through the call's arguments (`host_delivered`):
 
 - a call that does not wait does all of it in the step of its row (`now_wrote`);
 - a call that waits leaves the strand waiting for the outcome, no step of
@@ -33,12 +34,12 @@ theorem puts_written : ∀ (ws : List (Place × Held)) {a b : Store}, Puts a ws 
     rw [put]
     rfl
 
-theorem produced_store {P : Type} {m n : Machine P} {s : StrandId} {hs : List ObjId} {k : Nat} {v : Held}
-    {ws : List (Place × Held)} (ok : produce m s hs k v ws = .ok n) : n.store = hostWritten m.store ws := by
+theorem produced_puts {P : Type} {m n : Machine P} {s : StrandId} {hs : List ObjId} {k : Nat} {v : Held}
+    {ws : List (Place × Held)} (ok : produce m s hs k v ws = .ok n) : Puts m.store ws n.store := by
   obtain ⟨u, wrote, rfl⟩ := Kernel.HostCalls.produce_step ok
   have puts := puts_writes _ wrote
   rw [Machine.emit_store] at puts
-  exact puts_written _ puts
+  exact puts
 
 end Store
 
@@ -138,7 +139,7 @@ theorem resumed_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
     (sub : (x :: later) <:+ (y :: before)) {f : Frame P} (ready : Ready y s f) :
     ∃ (e b : Machine P) (l : List (Machine P)) (last : Machine P) (effects : List Effect),
       (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ b.strand? s = some st ∧
-      SameOn (Readable s st.holding) x.store b.store ∧
+      SameOn (Readable s st.holding) x.store b.store ∧ e.ended = none ∧
       lifecycleWrite (b.emit s [.hostResume k]) s st.writes (st.reached dest) v = .ok last ∧
       e = commit (last.setStrand (Strand.goto { { st with steps := st.steps + 1 } with mode := .run } next)) effects := by
   rcases first_change good found0 busy before y ex sub ready.1 with same |
@@ -161,13 +162,24 @@ theorem resumed_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
   obtain ⟨_, last, same, put, after⟩ := Kernel.HostCalls.resume_step open_ found going more idle mode raw
   cases same
   rw [after] at eq
-  exact ⟨e, b, l, last, effects, inside, size, found, kept, put, eq⟩
+  exact ⟨e, b, l, last, effects, inside, size, found, kept, running, put, eq⟩
 
 end Waits
 
 /-! ## The step of the row -/
 
 section Row
+
+private theorem committed {a b : Machine SourcePt} {s : StrandId} {z st : Strand SourcePt}
+    {effects : List Effect} (found : a.strand? s = some z) (same : b.strands = a.strands)
+    (sid : z.id = st.id) : (commit (b.setStrand st) effects).strand? s = some st := by
+  show Strands.strandAt (Strands.setL b.strands st) s = some st
+  rw [same]
+  exact Strands.strandAt_setL_self found sid
+
+private theorem waiting_store (m : Machine SourcePt) (s : StrandId) (es : List EvKind)
+    (st : Strand SourcePt) (effects : List Effect) :
+    (commit ((m.emit s es).setStrand st) effects).store = m.store := Machine.emit_store _ _ _
 
 variable {C : Type} [Code C SourcePt] {c : C} {env : Env} {made n1 : Machine SourcePt} {s : StrandId}
   {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {fn : HostFn}
@@ -181,7 +193,8 @@ theorem waits_after (ready : Ready made s g) (running : made.strand? s = some st
     (step : stepBy c env made s = some n1) :
     ∃ st, n1.strand? s = some st ∧ st.completed = false ∧ st.pending = [] ∧
       st.mode = .host (made.counts g.origin).hostCalls dest writes next none ∧ st.origin = g.origin ∧
-      st.writes = strand.writes ∧ st.reached = strand.reached ∧ st.frames ≠ [] := by
+      st.writes = strand.writes ∧ st.reached = strand.reached ∧ st.holding = strand.holding ∧
+      (∃ callers, st.frames = { g with point := next } :: callers) ∧ n1.store = store := by
   obtain ⟨_, z, hz, going, _⟩ := id ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
   obtain ⟨sid, _, idle, callers, _, N, es, raw, rfl⟩ := row_step ready running row step
@@ -198,9 +211,11 @@ theorem waits_after (ready : Ready made s g) (running : made.strand? s = some st
   · cases raw
     refine ⟨Kernel.HostCalls.waiting strand g callers
       ((made.afterRow s store events).counts g.origin).hostCalls dest writes next none,
-      set_ ?_ sid, going, idle, rfl, rfl, rfl, rfl, List.cons_ne_nil _ _⟩
-    rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
-    rfl
+      set_ ?_ sid, going, idle, rfl, rfl, rfl, rfl, rfl, ⟨callers, rfl⟩, ?_⟩
+    · rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
+      rfl
+    · rw [waiting_store]
+      exact Machine.afterRow_store _ _ _ _
 
 /-- The step of a call that does not wait records the outcome where the row's
 records end, writes the values the host gives, and then the result at its
@@ -215,8 +230,11 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
           some atEnd ∧
       lifecycleWrite atEnd s strand.writes (strand.reached dest)
         (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls) = .ok last ∧
-      n1.store = last.store ∧ n1.trace = last.trace := by
-  obtain ⟨_, z, hz, _, _, _, _, frames⟩ := id ready
+      n1.store = last.store ∧ n1.trace = last.trace ∧
+      Puts store ((writes.map strand.reached).zip (env.inputs.hostWrites g.origin
+        (made.counts g.origin).hostCalls)) atEnd.store ∧
+      (n1.ended = none → Ready n1 s { g with point := next }) := by
+  obtain ⟨_, z, hz, going, idle, run, _, frames⟩ := id ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
   obtain ⟨sid, _, _, _, _, N, es, raw, rfl⟩ := row_step ready running row step
   subst sid
@@ -225,7 +243,8 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
     (ExitOthers.afterRow_strand? made strand.id store events strand.id).trans running
   have recorded : (made.afterRow strand.id store events).record = true :=
     (Machine.afterRow_record _ _ _ _).trans record
-  generalize made.afterRow strand.id store events = after at raw look recorded ⊢
+  have original := Machine.afterRow_store made strand.id store events
+  generalize made.afterRow strand.id store events = after at raw look recorded original ⊢
   have origin : ∀ counts, (after.setCounts g.origin counts).originOf strand.id = g.origin := by
     intro counts
     show after.originOf strand.id = g.origin
@@ -259,7 +278,19 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
       obtain ⟨es1, trace1, _⟩ := logs_writes _ rec1 wrote
       have rec2 := (SerialRowStore.wrote_writes rec1 wrote).record.trans rec1
       obtain ⟨es2, trace2, _⟩ := (SerialRowStore.wrote_write rec2 put).logs
-      refine ⟨u, last, ?_, put, rfl, rfl⟩
+      refine ⟨u, last, ?_, put, rfl, rfl, ?_, ?_⟩
+      case refine_2 =>
+        have puts := puts_writes _ wrote
+        rw [Machine.emit_store] at puts
+        rw [← original]
+        exact puts
+      case refine_3 =>
+        intro live
+        refine ⟨live, { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers },
+          ?_, going, idle, run, callers, rfl⟩
+        refine committed look ?_ rfl
+        rw [lifecycleWrite_strands put, writePairs_strands wrote, Machine.emit_strands, Strands.setCounts_strands]
+        rfl
       unfold hostNowEnd?
       refine (ite_eq_left ?_).trans (congrArg Except.toOption wrote)
       show last.trace[after.trace.size]? = some _
@@ -274,7 +305,7 @@ end Row
 
 /-- Between a row that called the host and the activation's next arrival the
 host gave its outcome and wrote what the inputs say. -/
-theorem host_wrote {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
@@ -286,25 +317,40 @@ theorem host_wrote {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
       (.host fn args waits dest writes next)) :
     ∃ atEnd, HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next
       (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls)
-      (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd := by
+      (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd ∧
+      ∃ before after delivered rest,
+        SameOn (Readable s strand.holding) store before ∧
+        Puts before ((writes.map strand.reached).zip
+          (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) atEnd.store ∧
+        SameOn (Readable s strand.holding) atEnd.store after ∧
+        (delivered :: rest) <:+ (m :: prior) ∧ earlier.length < rest.length ∧
+        Ready delivered s { g with point := next } ∧
+        after.put (strand.reached dest) (some (env.inputs.hostOutcome g.origin
+          (made.counts g.origin).hostCalls)) = some delivered.store := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
       (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n :=
     fun n reach => owned_reached h free reach
-  obtain ⟨n1, sub, step, _, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨n1, sub, step, live1, _⟩ := left_by h free ex ready arrives row
   cases waits with
   | false =>
     have reach := newest_reached (execution_suffix (m :: prior) made earlier ex
       (row.before.trans (List.suffix_cons _ _)))
-    obtain ⟨atEnd, _, done, _⟩ :=
+    obtain ⟨atEnd, last, done, put, storeEq, _, puts, runs⟩ :=
       now_wrote row.ready row.running (ExitHistory.recording (good made reach).1) row.row step
-    refine ⟨atEnd, ?_⟩
+    refine ⟨atEnd, ?_, store, atEnd.store, n1, made :: earlier, .refl _, puts, .refl _, sub,
+      Nat.lt_succ_self _, runs live1, ?_⟩
+    case refine_2 =>
+      rw [storeEq]
+      exact StoreSame.lifecycleWrite_put put
     simp only [HostWrote, Bool.false_eq_true, ↓reduceIte]
     exact ⟨n1, sub, done⟩
   | true =>
-    obtain ⟨st, found, going, idle, mode, origin, holds, reached, busy⟩ := waits_after row.ready row.running row.row step
-    obtain ⟨live, z, hz, _, _, run, _⟩ := ready
+    obtain ⟨st, found, going, idle, mode, origin, holds, reached, holding, ⟨callers, frames⟩, store1⟩ :=
+      waits_after row.ready row.running row.row step
+    have busy : st.frames ≠ [] := by rw [frames]; exact List.cons_ne_nil _ _
+    obtain ⟨live, z, hz, _, _, run, _⟩ := id ready
     rcases produced_since (R := w.realized src env start received) good found busy going idle mode prior m ex sub
-        live with same | ⟨e, b, l, n, sub', size, there, _, made_, eq⟩
+        live with same | ⟨e, b, l, n, sub', size, there, first, made_, eq⟩
     · obtain rfl := Option.some.inj (hz.symm.trans same)
       rw [run] at mode
       cases mode
@@ -324,13 +370,28 @@ theorem host_wrote {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
           obtain rfl := Option.some.inj at_
           cases run
         · exact shorter
-      have wrote : e.store = hostWritten b.store
-          ((writes.map strand.reached).zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) := by
-        have made_store := produced_store made_
-        rw [eq]
-        exact made_store
-      refine ⟨e, ?_⟩
-      simp only [HostWrote, ↓reduceIte]
-      exact ⟨b, l, st, n, inside, Nat.lt_of_succ_le size, there, mode, origin, made_, eq, wrote⟩
+      have puts := produced_puts made_
+      have storeEq : e.store = n.store := by rw [eq]; rfl
+      rw [← storeEq] at puts
+      rw [holding, store1] at first
+      obtain ⟨d, u, l', last, effects, subD, sizeD, foundD, kept, liveD, put, delivered⟩ :=
+        resumed_since (R := w.realized src env start received) good at_ busy going idle rfl prior m ex sub' ready
+      change SameOn (Readable s st.holding) e.store u.store at kept
+      rw [holding] at kept
+      refine ⟨e, ?_, b.store, u.store, d, u :: l', first, puts, kept, subD, ?_, ?_, ?_⟩
+      · simp only [HostWrote, ↓reduceIte]
+        exact ⟨b, l, st, n, inside, Nat.lt_of_succ_le size, there, mode, origin, made_, eq, puts_written _ puts⟩
+      · simp only [List.length_cons] at size sizeD ⊢
+        omega
+      · rw [delivered] at liveD ⊢
+        simp only [Strand.goto, frames] at liveD ⊢
+        refine ⟨liveD, { st with steps := st.steps + 1, mode := .run,
+          frames := { g with point := next } :: callers }, ?_, going, idle, rfl, callers, rfl⟩
+        refine committed foundD ?_ rfl
+        rw [lifecycleWrite_strands put, Machine.emit_strands]
+      · have saved := StoreSame.lifecycleWrite_put put
+        rw [Machine.emit_store] at saved
+        rw [delivered, ← reached]
+        exact saved
 
 end Kernel.DescribeProof.HostCalls
