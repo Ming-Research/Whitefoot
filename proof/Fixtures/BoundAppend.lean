@@ -163,7 +163,7 @@ private theorem trace_sound {a : ComparedPart} {e : CallEffect} (h : trace a e =
     apply selection
     simpa only [hf.cover, Bool.not_true, Bool.false_or] using ok
 
-/-- The populated source contributes a filled-slot write and a length
+/- The populated source contributes a filled-slot write and a length
 write. Its length word never appears as traversal support. -/
 #guard (comparisonParts layout signature m.store values).any fun parts =>
   (parts.any fun a => a.argument == "source" && a.writes && a.place == (pl "v").below (Layout.slotPath 0)) &&
