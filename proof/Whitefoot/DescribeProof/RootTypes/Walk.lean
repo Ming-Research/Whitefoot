@@ -721,7 +721,7 @@ private theorem earlier_read (P : Placed prm sp src f settled c derives) (entry 
     · rw [direct] at row
       rw [List.mem_singleton.mp row] at hi
       exact dep _ hi (.inl (congrArg Prod.fst (List.mem_singleton.mp row)).symm) _ List.mem_cons_self
-    obtain ⟨q, j, fk, ins, n, shape, input⟩ := joined
+    obtain ⟨q, j, fk, ins, n, shape, input, _⟩ := joined
     have join : (q, Into.join j fk ins) ∈ fnPointsOnEdges prm sp src f :=
       stage_listed prm sp src f (fn_tables prm sp src f [] entry).1 _
         (List.mem_flatMap.mpr ⟨s, hs, by rw [shape]; exact List.mem_cons_self⟩)
@@ -1127,6 +1127,44 @@ theorem lists_typed (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
     exact ⟨⟨efn, rfl, rfl⟩, fun _ _ => ⟨efn, rfl, rfl⟩⟩
   have ready := fun e (he : e ∈ liveEdges prm sp src f) =>
     edge_ready hl P O he entry (source e.src (live_at prm sp src f he).2.2 (live_at prm sp src f he).2.1)
+  have readFine : ∀ a ∈ fnReads prm sp src f,
+      let z := EdgeLayout.readInput (fnReads prm sp src f) a
+      Fine f want (z.1, stateAt c derives z.1, z.2) := by
+    intro a ha
+    obtain ⟨b, hb, raw⟩ := read_input_origin entry ha
+    obtain ⟨e, he, _, _, _, row⟩ := read_origin prm sp src f hb
+    have R := (ready e he).1 _ row _ _ _ _ rfl
+    have fixed : EdgeLayout.output (fnReads prm sp src f) b.input.1 = b.input.1 := by
+      rw [← raw]
+      exact output_fixed entry a.input.1
+    rw [fixed] at R
+    rcases (chain_from (fun q : SPt => q.fn = f.name ∧ q.pos = e.src.pos ∧ q.phase = e.src.phase)
+        f (sp.localInvariant f) e (shares e he).1 (shares e he).2).1 _ row with
+      ⟨_, _, _, _, _, eq⟩ | ⟨_, _, _, _, eq, fn, pos, phase⟩
+    · cases eq
+    · simp only [Into.invariant.injEq] at eq
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := eq
+      rw [raw]
+      exact R.fine hl fn fun r ty h => by rw [pos, phase]; exact h
+  have joinFine : ∀ p j fk ins, (p, Into.join j fk ins) ∈ fnPointsOnEdges prm sp src f →
+      Fine f want (p, stateAt c derives p, []) := by
+    intro p j fk ins row
+    obtain ⟨_, a, ha, point, n, slot⟩ := staged_join entry row
+    obtain ⟨e, he, _, _, _, raw⟩ := read_origin prm sp src f ha
+    obtain ⟨t, atP, tag⟩ := (chain_facts f (sp.localInvariant f) e).1 _ raw
+    have loc : p.fn = f.name ∧ p.pos = e.src.pos ∧ p.phase = e.src.phase := by
+      rw [← point, show a.point = _ from atP]
+      exact (shares e he).2 t tag
+    have mem : (p, Into.join j fk ins) ∈ (buildFn prm sp src f settled).table := by
+      rw [table]
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ row)))
+    refine fine_acts hl loc.1 fun s hs _ => ?_
+    obtain ⟨u, hu, hf, types⟩ := P.join_input hl hs (P.into _ mem) slot
+    have K := ((ready e he).1 _ raw _ _ _ _ rfl u hu).done hl stable_true hf
+    refine ⟨P.wf _ _ hs, ?_, ?_⟩
+    · rw [loc.2.1, loc.2.2]
+      exact fun r ty h => (K.2.2 r ty (types r ty h)).1
+    · exact trivial
   have ends : ∀ e ∈ liveEdges prm sp src f, edgeEnd prm sp src f e = (chainOf f (sp.localInvariant f) e).2.2.1 → Fine f want ((chainOf f (sp.localInvariant f) e).2.2.1.1,
       stateAt c derives (chainOf f (sp.localInvariant f) e).2.2.1.1, (chainOf f (sp.localInvariant f) e).2.2.1.2) := by
     intro e he fixed
@@ -1168,41 +1206,56 @@ theorem lists_typed (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
         cases List.mem_singleton.1 hx
         exact R.2.fine hl last.1 fun r ty h => by rw [last.2.1, last.2.2]; exact L.walks _ r ty h
     · -- The points of the chains.
-      obtain ⟨ch, hc, ht⟩ := List.mem_flatMap.1 ht
-      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-      obtain ⟨_, efn, caller⟩ := live_at prm sp src f he
-      rcases (chain_from (fun q : SPt => q.fn = f.name ∧ q.pos = e.src.pos ∧ q.phase = e.src.phase)
-        f (sp.localInvariant f) e (shares e he).1 (shares e he).2).1 _ ht with
-        ⟨call, keep, called, _, plain, eq⟩ | ⟨q, now, inv, site, eq, fn, pos, phase⟩
-      · obtain ⟨st, hst⟩ := P.stated _ ht'
-        have came := P.came ht' hst
-        rw [eq] at came hx
-        obtain ⟨s0, h0, _, hf, hi, ha, _⟩ := came
-        have A := source e.src caller efn s0 h0
-        have K := O.edge e he s0 h0 A
-        rcases List.mem_cons.1 hx with eq | hx
-        · subst eq
-          refine fine_acts hl (by rw [SPt.of_plain caller]; exact efn) fun s hs _ => ?_
-          cases h0.symm.trans hs
-          rw [SPt.of_plain caller]
-          exact ⟨A.wf, A.typed, K.before call called hf⟩
-        · cases List.mem_singleton.1 hx
-          refine fine_acts hl (by rw [SPt.of_plain caller]; exact efn) fun s hs _ => ?_
-          rw [h0, Option.map_some] at hs
-          cases hs
-          rw [SPt.of_plain caller]
-          obtain ⟨w, typed⟩ := call_typed hl A.wf A.typed hf (K.before call called hf) hi
-          obtain ⟨core, left, e', plain', cond⟩ := K.after call called hf hi
-          have e2 := (partition_leaving e' fun a ha => plain a (by
-            by_cases none_ : e.passed = []
-            · exact .inr none_
-            · exact .inl (plain' none_ a ha))).2
-          rw [e2] at ha ⊢
-          rw [FormsProof.actsFormed_append, Bool.and_eq_true] at ha
-          exact ⟨w, typed, AllWanted.append.2 ⟨(cond ha.1).1, leaving_wanted _ _⟩⟩
-      · rw [eq] at hx
-        cases List.mem_singleton.1 hx
-        exact ((ready e he).1 _ ht q now inv site eq).fine hl fn fun r ty h => by rw [pos, phase]; exact h
+      rcases assigned_stage entry ht with ⟨e, he, raw, _, _, _, cont⟩ | ⟨a, ha, _, s, hs, made, row⟩
+      · obtain ⟨_, efn, caller⟩ := live_at prm sp src f he
+        rcases (chain_from (fun q : SPt => q.fn = f.name ∧ q.pos = e.src.pos ∧ q.phase = e.src.phase)
+          f (sp.localInvariant f) e (shares e he).1 (shares e he).2).1 _ raw with
+          ⟨call, keep, called, _, plain, eq⟩ | ⟨q, now, inv, site, eq, fn, pos, phase⟩
+        · obtain ⟨st, hst⟩ := P.stated _ ht'
+          have came := P.came ht' hst
+          rw [eq] at came hx
+          obtain ⟨s0, h0, _, hf, hi, ha, _⟩ := came
+          have A := source e.src caller efn s0 h0
+          have K := O.edge e he s0 h0 A
+          rcases List.mem_cons.1 hx with eq | hx
+          · subst eq
+            refine fine_acts hl (by rw [SPt.of_plain caller]; exact efn) fun s hs _ => ?_
+            cases h0.symm.trans hs
+            rw [SPt.of_plain caller]
+            exact ⟨A.wf, A.typed, K.before call called hf⟩
+          · cases List.mem_singleton.1 hx
+            refine fine_acts hl (by rw [SPt.of_plain caller]; exact efn) fun s hs _ => ?_
+            rw [h0, Option.map_some] at hs
+            cases hs
+            rw [SPt.of_plain caller]
+            obtain ⟨w, typed⟩ := call_typed hl A.wf A.typed hf (K.before call called hf) hi
+            obtain ⟨core, left, e', plain', cond⟩ := K.after call called hf hi
+            have e2 := (partition_leaving e' fun a ha => plain a (by
+              by_cases none_ : e.passed = []
+              · exact .inr none_
+              · exact .inl (plain' none_ a ha))).2
+            rw [e2] at ha ⊢
+            rw [FormsProof.actsFormed_append, Bool.and_eq_true] at ha
+            exact ⟨w, typed, AllWanted.append.2 ⟨(cond ha.1).1, leaving_wanted _ _⟩⟩
+        · rw [cont] at eq
+          cases eq
+      · obtain ⟨i, site, direct | joined⟩ := stage_slot entry ha made
+        · rw [direct] at row
+          rw [List.mem_singleton.mp row] at hx
+          cases List.mem_singleton.mp hx
+          exact readFine a ha
+        obtain ⟨p, j, fk, ins, _, shape, _, _, inputs⟩ := joined
+        rw [shape] at row
+        rcases List.mem_cons.mp row with eq | row
+        · rw [eq] at hx
+          simp only [entryLists] at hx
+          obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx
+          obtain ⟨b, hb, rfl⟩ := inputs z hz
+          exact readFine b hb
+        · rw [List.mem_singleton.mp row] at hx
+          cases List.mem_singleton.mp hx
+          exact joinFine p j fk ins (stage_listed prm sp src f (fn_tables prm sp src f [] entry).1 _
+            (List.mem_flatMap.mpr ⟨s, hs, by rw [shape]; exact List.mem_cons_self⟩))
     · -- A header's points.
       obtain ⟨part, hp, ht⟩ := List.mem_flatMap.1 ht
       obtain ⟨q, hq, found⟩ := List.mem_filterMap.1 hp

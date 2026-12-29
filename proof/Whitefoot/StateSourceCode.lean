@@ -649,11 +649,12 @@ def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurre
   | [(p, acts)] => return ⟨pos, [(out, .invariant p acts r.inv r.site)], none⟩
   | _ =>
     let fork ← forkOf prm src f (group.map (·.source))
-    let j := s!"JI{pos.1.1}"
     -- Two different predecessors supply at least two point keys. Keep
     -- the first for the read and the second for its incoming join.
     let second ← group[1]?
     let before := second.point
+    -- A position can have different continuations. Name the actual join slot.
+    let j := s!"I{before.phase :: before.pos}.{before.tag}"
     return ⟨pos, [(before, .join j fork inputs), (out, .invariant before [] r.inv r.site)],
       some (j, reps.map (inputKey reads))⟩
 

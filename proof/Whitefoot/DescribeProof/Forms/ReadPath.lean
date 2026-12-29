@@ -252,7 +252,8 @@ theorem stage_slot {sig : EntrySig σ} (entry : sp.entry f = some sig)
     let input := readInput rs a
     ∃ i site, s.points = [(out, .invariant input.1 input.2 i site)] ∨
       ∃ p j fk ins, ∃ n : Nat, s.points = [(p, .join j fk ins), (out, .invariant p [] i site)] ∧
-        ins[n]? = some input := by
+        ins[n]? = some input ∧ j = s!"I{p.phase :: p.pos}.{p.tag}" ∧
+        ∀ x ∈ ins, ∃ b ∈ rs, x = readInput rs b := by
   intro rs out input
   obtain ⟨n, _, slot⟩ := representative_slot entry ha
   have self : rs.find? (·.point == a.point) = some a := by
@@ -289,7 +290,13 @@ theorem stage_slot {sig : EntrySig σ} (entry : sp.entry f = some sig)
         | cons b bs =>
           simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at made
           cases made
-          exact .inr ⟨b.point, _, fk, _, n, rfl, slot⟩
+          refine .inr ⟨b.point, _, fk, _, n, rfl, slot, rfl, ?_⟩
+          intro x hx
+          obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hx
+          obtain ⟨_, _, chosen⟩ := List.mem_filterMap.mp hu
+          have mem : u ∈ r :: b :: bs := List.mem_of_find?_eq_some chosen
+          rw [← group] at mem
+          exact ⟨u, (List.mem_filter.mp mem).1, rfl⟩
 
 theorem assigned_stage {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {x} (hx : x ∈ fnPointsOnEdges prm sp src f) :
@@ -324,6 +331,41 @@ theorem assigned_stage {sig : EntrySig σ} (entry : sp.entry f = some sig)
     rcases List.mem_cons.mp row with eq | tail
     · exact finish b hb kb (congrArg Prod.fst eq).symm
     · exact finish r hr kr (congrArg Prod.fst (List.mem_singleton.mp tail)).symm
+
+theorem staged_join {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {p j fk ins} (row : (p, Into.join j fk ins) ∈ fnPointsOnEdges prm sp src f) :
+    j = s!"I{p.phase :: p.pos}.{p.tag}" ∧
+    ∃ a ∈ fnReads prm sp src f, a.point = p ∧ ∃ n : Nat, ins[n]? = some (readInput (fnReads prm sp src f) a) := by
+  rcases assigned_stage entry row with ⟨_, _, _, _, _, _, eq⟩ | ⟨a, ha, point, s, _, made, mem⟩
+  · cases eq
+  obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made
+  · rw [direct] at mem
+    cases List.mem_singleton.mp mem
+  obtain ⟨_, _, _, _, n, shape, slot, name, _⟩ := joined
+  rw [shape] at mem
+  rcases List.mem_cons.mp mem with eq | tail
+  · cases eq
+    exact ⟨name, a, ha, point, n, slot⟩
+  · cases List.mem_singleton.mp tail
+
+/-- The acts after a shared read occur on the representative's own
+walk too. This gives the source position at which to type those acts. -/
+theorem read_input_origin {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {a} (ha : a ∈ fnReads prm sp src f) :
+    ∃ b ∈ fnReads prm sp src f, readInput (fnReads prm sp src f) a = b.input := by
+  obtain ⟨e, he, visit⟩ := visit_origin ha
+  rcases input_shape entry he (p := a.input.1) (k := some a.key) (acts := a.input.2)
+      (.inr ⟨a, visit, rfl⟩) with ⟨miss, _⟩ | ⟨r, hr, prev, next, _⟩
+  · exact ⟨a, ha, by unfold readInput output; rw [miss]; rfl⟩
+  obtain ⟨u, hu, member⟩ := visit_origin hr
+  have follows := shared_next f (sp.localInvariant f) u member rfl
+  rw [next] at follows
+  rcases follows with eq | ⟨b, hb, eq⟩
+  · cases (Prod.mk.inj (Prod.mk.inj eq).2).1
+  refine ⟨b, visit_mem hu hb, ?_⟩
+  unfold readInput output
+  rw [prev]
+  exact Prod.ext (Prod.mk.inj eq).1 (Prod.mk.inj (Prod.mk.inj eq).2).2
 
 /-- The headers' records a function's arrivals are made with. -/
 def fnHeaders (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
