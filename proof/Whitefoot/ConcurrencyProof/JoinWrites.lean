@@ -714,8 +714,10 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
   have discard : Fits R z st.reach (discardedResultPlace f.act) := by
     refine .inr (.inl ⟨ownAct, .inl ?_⟩)
     change (!("%spawn-result".startsWith copyPrefix)) = true
-    rw [Bool.not_eq_true', Bool.eq_false_iff, String.startsWith_string_iff]
-    decide
+    rw [Bool.not_eq_true', Bool.eq_false_iff]
+    intro hpre
+    have apart : ¬ copyPrefix.toList <+: "%spawn-result".toList := by decide
+    exact apart (String.startsWith_string_iff.mp hpre)
   cases ctl
   case goto next =>
     simp only [applyControl] at step
