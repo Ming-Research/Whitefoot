@@ -169,8 +169,8 @@ theorem refUse : Occurs (probeFor .byRef) vr := by
   refine ⟨⟨_, .step (.step .entry (.read (a := g) (v := gr.result) rfl ?_ ?_))
     (.read (a := param) (v := rr.result) rfl ?_ ?_)⟩, rfl, ?_, rfl⟩ <;> rfl
 
-theorem stale : ¬ ∃ route, Checked (probeFor .byRef) ⟨vr, route⟩ zero := by
-  rintro ⟨route, h⟩
+theorem stale : ¬ Checked (probeFor .byRef) (evaluated .byRef) zero := by
+  intro h
   cases h.source with
   | borrowed _ _ _ _ base _ _ _ =>
     have missing : (none : Option Held) = some (.owned (.handle zero)) :=
