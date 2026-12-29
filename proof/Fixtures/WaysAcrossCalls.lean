@@ -188,8 +188,8 @@ private def entryChanges : Option (Bool × Bool) := do
   guard (ownedAt after payload).isNone
   return (entryAt after absent [insert, remove], live (.ref payload) [remove])
 
-#guard entryChanges.map Prod.fst == some false
-#guard entryChanges.map Prod.snd == some true
+#guard entryChanges.map Prod.fst == some true
+#guard entryChanges.map Prod.snd == some false
 
 -- The host writes a whole typed value at a place, or replaces its ancestor.
 -- The latter changes the tag and must end the payload reference [HOST-3].

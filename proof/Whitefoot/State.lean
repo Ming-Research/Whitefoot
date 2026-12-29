@@ -346,9 +346,9 @@ def Owned.partCount : Owned → Nat
   | .agg _ _ ps => ps.length
   | _ => 0
 
-/-- Whether no value above the part at a path is a map. No step of a type
-leads through a map's entry: a type with elements holds them in a sequence
-[TYPE-12]. -/
+/-- Whether the path avoids descending through keyed storage. Ordinary integer
+subscripts in `walkPath` select sequence elements [TYPE-12]. A map entry has a
+separate physical slot step in `TypeStep.entry`. -/
 def Owned.unmapped (w : Owned) (q : Path) : Bool :=
   (List.range q.length).all fun i =>
     match w.at? (q.take i) with
@@ -413,8 +413,8 @@ def Parts.withRoom (n : Nat) : Parts → Parts
   | .vacant r => .vacant (r.withRoom n)
   | .full a r => .full a (r.withRoom n)
 
-/-- The value `w` with the part at `q` that a version's write leaves, and none
-where the path leads through a map, where no write of a program goes. -/
+/-- The value `w` with the part at `q` that a version's write leaves.
+This operation returns none for paths through keyed storage. -/
 def Owned.writeAt (w : Owned) (q : Path) (x : Option Owned) : Option Owned :=
   if w.unmapped q then w.setAt q x else none
 
@@ -888,10 +888,10 @@ def RangeSource.placed (src : RangeSource) (σ : StateSetting) (l : HeaderLoc) (
   | _, _, _, _ => false
 
 /-- Whether the path `q` of a content of type `ty` leads to an entry of a map that
-a header's location names, where the entry's type is `at_`. No step of a type leads
-through a map (`Owned.unmapped`), so `HeaderLoc.names`, which also judges writes,
-leaves the entry out. Every key has its place, stored or not [PRE-1], so only the
-map is looked for in the content. -/
+a header's location names, where the entry's type is `at_`. The ordinary paths
+of `HeaderLoc.names` exclude keyed storage (`Owned.unmapped`). This separate
+check looks up only the map because every key has an entry place, even when
+the key is absent [PRE-1]. -/
 def HeaderLoc.namesEntry (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty at_ : σ.Ty) (q : Path) :
     Bool :=
   l.mode.isSome &&
