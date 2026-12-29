@@ -371,12 +371,16 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
       g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args ∧
       installed.trace.toList <+: m.trace.toList ∧
       (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
+      (∀ x v, (entryName x, v) ∈ args → m.store.root? (.binding g.act (entryName x)) = some v) ∧
       ∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∃ i event,
         installed.trace[i]? = some event ∧ event.kind = .refBind (.binding g.act x) ts v.support ∧
         lastBind m.trace (.binding g.act x) = some (i, ts, v.support) := by
-  obtain ⟨_, _, installed, _, _, sub, before, _, row, _, grows, bindings⟩ := EntryRecords.clearing_installation path h ex
+  obtain ⟨_, _, installed, _, _, sub, before, _, row, _, grows, bindings, copies⟩ := EntryRecords.clearing_installation path h ex
   obtain ⟨_, _, _, _, _, _, _, ran, dests, fresh, bound⟩ := replacement_bound (h.earlier ex before) row
-  refine ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, grows, bindings, ?_⟩
+  refine ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, grows, bindings, ?_, ?_⟩
+  · intro x v mem
+    rw [copies, bound.stored]
+    exact bindArgs_lookup _ _ _ bound.distinct mem
   intro x v ts mem targets
   have root : installed.store.root? (.binding g.act x) = some v := by
     rw [bound.stored]

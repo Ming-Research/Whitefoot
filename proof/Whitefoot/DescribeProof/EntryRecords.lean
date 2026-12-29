@@ -179,6 +179,58 @@ theorem clearing_top {C P : Type} [Code C P] {c : C} {g : Frame P} {m : Machine 
   | installed _ mem top _ => exact ⟨mem, _, top⟩
   | more _ _ _ mem _ frames ih => exact ⟨mem, by rw [frames]; exact ih.2⟩
 
+/-- A pending step leaves every live frame's entry copies intact. A
+release of a binding excludes entry names, a close delivers to a source
+name, and a drop retires an activation outside the stack. -/
+private theorem pending_copy {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
+    {m n : Machine P} {st : Strand P} {g : Frame P} (reach : A.Reached m) (live : m.ended = none)
+    (found : m.strand? st.id = some st) (due : st.pending ≠ []) (mem : g ∈ st.frames)
+    (step : stepBy A.code A.env m st.id = some n) (x : String) :
+    n.store.root? (.binding g.act (entryName x)) = m.store.root? (.binding g.act (entryName x)) := by
+  cases queue : st.pending with
+  | nil => exact (due queue).elim
+  | cons job rest =>
+    have origin := pendingHeadOrigin C P Ty A m st.id st job rest reach live found queue
+    cases job with
+    | release p walk =>
+      obtain ⟨_, _, _, released, rfl⟩ := ConsumeKeeps.release_step_shape step found queue
+      refine StoreSame.release_same (r := .binding g.act (entryName x)) released (.other ?_)
+      intro eq
+      rcases origin with ⟨k, o, rfl⟩ | ⟨_, _, _, _, root, names, _⟩ | ⟨_, empty, _⟩ | ⟨_, _, _, _, root, names, _⟩
+      · cases k <;> cases eq
+      · exact names x (Root.binding.inj (root.symm.trans eq)).2
+      · rw [empty] at mem
+        cases mem
+      · exact names x (Root.binding.inj (root.symm.trans eq)).2
+    | endOfLife o receiver =>
+      obtain ⟨_, _, ended, rfl⟩ := ConsumeKeeps.endOfLife_step_shape step found queue
+      refine StoreSame.endOfLife_same (r := .binding g.act (entryName x)) ended ?_
+      intro d delivered
+      refine ⟨by simp, by simp, by simp, ?_⟩
+      rcases origin with none_ | ⟨f, _, _, to, _, _, y, _, _, _, _, _, rfl, _, body, decl, _⟩
+      · rw [none_] at delivered
+        cases delivered
+      obtain rfl := Option.some.inj (delivered.symm.trans to)
+      obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := reach.1
+      have source := ExitPlaces.sourceNames names (List.mem_of_getElem? body) y (by rw [decl]; rfl)
+      intro eq
+      have same : entryName x = y := (Root.binding.inj eq).2
+      rw [← same, Creation.entry_machine] at source
+      cases source
+    | drop a =>
+      obtain ⟨_, _, _, _, _, after⟩ := OwedRetire.drop_step_shape step found queue
+      have store : n.store = m.store.dropActivation a := by
+        rw [after]
+        show ((m.emit st.id (activationEnd m a)).dropActivation a).store = _
+        rw [Machine.dropActivation_store, Machine.emit_store]
+      rw [store]
+      refine RootKept.dropActivation_same m.store a (r := .binding g.act (entryName x)) ?_
+      intro y eq
+      rcases origin.1 with empty | replaced
+      · rw [empty] at mem
+        cases mem
+      exact replaced.ne g mem (Root.binding.inj eq).1
+
 /-- Locate the installation in the execution and preserve the binding
 index, targets and support of every name through the entire cleanup.
 Other strands can extend the history in this interval. -/
@@ -192,14 +244,15 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
       stepAt (R.started src start received) env made source = some installed ∧
       Replaced (R.started src start received) made installed y.id g ps ∧
       (m.ended = none → installed.ended = none) ∧ installed.trace.toList <+: m.trace.toList ∧
-      ∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x) := by
+      (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
+      ∀ x, m.store.root? (.binding g.act (entryName x)) = installed.store.root? (.binding g.act (entryName x)) := by
   induction path with
   | installed step _ _ row =>
-    exact ⟨_, _, _, _, _, List.suffix_refl _, List.suffix_refl _, step, row, id, List.prefix_refl _, fun _ => rfl⟩
+    exact ⟨_, _, _, _, _, List.suffix_refl _, List.suffix_refl _, step, row, id, List.prefix_refl _, (fun _ => rfl), fun _ => rfl⟩
   | @more m n prior st y from_ path due step _ same _ ih =>
     have earlier := (execution_tail ex).2
     have live0 := running_of_stepAt step
-    obtain ⟨_, _, _, _, _, sub, before, put, row, live, grows, bindings⟩ :=
+    obtain ⟨_, _, _, _, _, sub, before, put, row, live, grows, bindings, copies⟩ :=
       ih (h.earlier ex (List.suffix_refl _)).toLandsAt earlier
     obtain ⟨mem, below, top⟩ := clearing_top path
     have reach := newest_reached earlier
@@ -217,10 +270,25 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
     obtain ⟨es, trace, apart⟩ := quiet
     rw [same]
     refine ⟨_, _, _, _, _, sub.trans (List.suffix_cons _ _), before.trans (List.suffix_cons _ _),
-      put, row, fun _ => live live0, grows.trans ?_, fun x => ?_⟩
+      put, row, fun _ => live live0, grows.trans ?_, (fun x => ?_), fun x => ?_⟩
     · rw [trace, Array.toList_append]
       exact List.prefix_append _ _
     · rw [trace, last_elsewhere x es m.trace apart, bindings]
+    · refine Eq.trans ?_ (copies x)
+      have member : g ∈ st.frames := by rw [top]; exact List.mem_cons_self
+      by_cases own : from_ = .strand st.id
+      · subst from_
+        exact pending_copy owned live0 found due member step x
+      have away : from_ ≠ .host st.id := by
+        intro host
+        subst from_
+        obtain ⟨z, _, _, _, _, _, here, _, _, _, mode, _⟩ := HostCalls.produced_strands step
+        obtain rfl := Option.some.inj (here.symm.trans found)
+        have running := (FrameSteps.ready (ExitHistory.rootTracking _) owned live0 mem).pending due
+        rw [running] at mode
+        cases mode
+      have kept := source_keeps owned run next step own away found (by rw [top]; simp)
+      exact kept.root (.binding g.act (entryName x)) (ExitHistory.frame_ids owned live0 mem g member)
 
 /-- The last binding of each reference at first readiness still comes from
 the transfer, even when another strand ran during the releases. -/
@@ -232,7 +300,7 @@ private theorem clearing_outside {w : Witness R} {permits : HostPermits} {g : Fr
     {x : String} {i : Nat} {ts : List Place} {base : RefSupport}
     (last : lastBind m.trace (.binding g.act x) = some (i, ts, base)) :
     ts.all (outsideAct g.act) = true ∧ base.places.all (outsideAct g.act) = true := by
-  obtain ⟨_, _, _, _, _, _, before, step, row, alive, _, bindings⟩ := clearing_installation path h ex
+  obtain ⟨_, _, _, _, _, _, before, step, row, alive, _, bindings, _⟩ := clearing_installation path h ex
   rw [bindings] at last
   exact BegunFrames.begun_outside_trace (h.earlier ex before).source.bare step (alive live) (transfer_fresh row) last
 
