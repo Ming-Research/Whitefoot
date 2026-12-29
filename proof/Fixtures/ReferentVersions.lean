@@ -558,7 +558,7 @@ private def takeProblems (p : SuppliedCallStates.Prog) : Option ((Bool × Nat ×
 
 open Kernel.ObligationProblem in
 private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) :
-    Option (Bool × Bool × Nat × Nat × Nat) := do
+    Option (Bool × Nat × Nat) := do
   let l ← p.linked
   let c := p.sym l
   let (pt, acts, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
@@ -580,15 +580,25 @@ private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) :
   let eqs := problem.facts.filter fun f => match f.2 with
     | .eq _ => true
     | _ => false
-  let added := E.reached.filter fun n => match n.kind with
-    | .val (.measure x "len") => x == old || x == cur
-    | _ => false
-  return ((t.measureValue? first "len").isSome, (t.measureValue? last "len").isSome,
-    added.length, eqs.length, (Der.complete problem .negated).1.atomCount)
+  let existing ← t.measureValue? first "len"
+  guard (t.measureValue? last "len").isNone
+  let existingVer ← (E.ver (.node existing)).toOption
+  let existingAtom ← (E.key (.read existingVer [])).toOption
+  let repeated ← E.reached.anyM fun n => do
+    let .val (.measure x "len") := n.kind | return false
+    if x != old then return false
+    let v ← (E.ver (.node n.name)).toOption
+    let a ← (E.key (.read v [])).toOption
+    let w ← (E.ver (.node x)).toOption
+    let b ← (E.endAt {} w [] (.measure "len")).toOption
+    return a != existingAtom && eqs.any fun f => f.2.atoms.contains a && f.2.atoms.contains b
+  return (repeated, eqs.length, (Der.complete problem .negated).1.atomCount)
 
 #eval show IO Unit from do
-  for checked in [false, true] do
-    IO.println s!"return closure checked={checked}: {repr (returnProblem takingStates checked)}"
+  let some direct := returnProblem takingStates false | throw (IO.userError "missing direct return problem")
+  let some checked := returnProblem takingStates true | throw (IO.userError "missing checked return problem")
+  unless !checked.1 && checked == direct do
+    throw (IO.userError s!"duplicate entry scalar, equalities, atoms: direct {repr direct}, checked {repr checked}")
 
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
