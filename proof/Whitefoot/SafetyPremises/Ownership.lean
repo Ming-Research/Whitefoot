@@ -34,8 +34,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
-  range base. The relation excludes overlapped runs (#1890).
-  It is false of a program that reaches any of them. `RealizesProgram` follows from the
+  range base. Chapter 7 covers the prefix through the first launch that
+  takes a site's permission. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
@@ -47,13 +47,12 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   element or a whole parameter (#2088); and as a function of the machine and
   the frame, where those statements speak of a run (#2088). #762 reads both
   views from one source.
-- `holds`: the node's answers hold at each machine (`FrameAnswersThroughout`).
-  Up to the first overlap (`ProvesHolds`), `ProvesHoldsOfCover` treats the
+- `holds`: the node's answers hold at each machine up to the first launch that
+  takes a permission (`ProvesHolds`). `ProvesHoldsOfCover` treats the
   state's answers, which #762 reads. Its premises belong to #2088, including
   `RunningCovered`, which asks for coverage of every running frame at a node.
   `CallProof.rowAnswer` treats a pair of roots kept by `RootsKept` at a valuation
-  for which `RowApartOn` holds. After a permission was taken the state need not cover
-  a member's arrival. The premises for those machines belong to #2118.
+  for which `RowApartOn` holds.
 - `counted`: each range a machine holds has a count that is a `u64`, whether
   or not a frame runs there (`RangesCounted`; part L4, #814).
 - `constants`: the code gives each named constant a value of its declared
@@ -114,15 +113,19 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   of the type its result expects (`StatesFit` carries `guardFit`, `openFit` and
   `closeFit`, #1953).
 
-`OwnershipStepsProgress` gives from these that no row is stuck for a reason
-of chapter 7's. -/
+- `afterOverlap`: #2118 owes the ownership stops after the first taken
+  launch, including an undefined write by a reduction at the join.
+  `OwnershipStepsProgress` excludes the stops up to and including the
+  launch itself. -/
 structure OwnershipPremises : Prop where
   views : letI := R.bodyTypes src; ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src)
     (R.nodeStates src) w.views
   realizes : RaceFreeRuns (R.started src start received) env →
     RealizesRest (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.started src start received) env →
-    FrameAnswersThroughout (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+    ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  afterOverlap : RaceFreeRuns (R.started src start received) env →
+    OwnershipStopsIn (R.started src start received) env MembersOverlapped
   counted : RaceFreeRuns (R.started src start received) env →
     RangesCounted (P := SourcePt) (R.started src start received) env
   constants : constantsHeld (R.cells src) (R.bodies src)

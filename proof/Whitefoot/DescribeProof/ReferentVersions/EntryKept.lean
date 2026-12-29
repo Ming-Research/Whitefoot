@@ -416,7 +416,7 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
       have point := reach.1.2.2.2.2.2.2.2.2.2.1
       have same : (i, j) = (0, 0) := Option.some.inj (node.symm.trans point)
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-      have checks := Realized.EntryChecks.of_realizes reach.1 (Or.inr ⟨trivial, rfl⟩)
+      have checks := SeqRun.EntryChecks.of_realizes reach.1 reach.2.2.1 (Or.inr ⟨trivial, rfl⟩)
       have bound := StartState.bindings checks code
       obtain ⟨v, one, two, _⟩ := entry_pair bound.names bound.copies param
       have stored := StartState.store_eq (P := SourcePt) (R.started src start received)

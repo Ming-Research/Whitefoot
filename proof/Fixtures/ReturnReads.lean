@@ -47,7 +47,7 @@ def spares (old : Root → Bool) (chosen : List Place) (e : Event) : Bool :=
 
 /-- What it accepts is spared by any call whose kept roots are among `old` and
 whose written paths select `chosen`. -/
-theorem spares_sound {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {w : CallWrites.Ongoing R}
+theorem spares_sound {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {w : CallWrites.Ongoing R}
     {old : Root → Bool} {chosen : List Place} (kept : ∀ r, w.Kept r → old r = true)
     (picked : ∀ c ∈ chosen, w.chosen c) {e : Event} (h : spares old chosen e = true) : w.Spares e where
   binds r ts base kind k := by simp [spares, kind, kept r k] at h

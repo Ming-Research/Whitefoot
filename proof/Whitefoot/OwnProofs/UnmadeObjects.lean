@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.ConcurrencyProof.ObjectRoots
 import Whitefoot.OwnProofs.StackOrder
 
@@ -55,24 +56,24 @@ end
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {o : ObjId}
 
 /-- A machine where an object has no record was reached through such machines alone. -/
-theorem passed_absent (h : R.Reached m) (absent : m.obj? o = none) :
-    R.ReachedWith (fun n => n.obj? o = none) m :=
+theorem passed_absent (h : R.run.Reached m) (absent : m.obj? o = none) :
+    R.run.ReachedWith (fun n => n.obj? o = none) m :=
   ⟨h.1, absent, h.2.2.1, h.2.2.2.1,
-    fun _ _ src start step rest => absent_before (.step _ _ _ src step rest) start absent, h.2.2.2.2.2⟩
+    fun _ _ src start step rest => absent_before (.step _ _ _ src step (Realized.run_passes.mp rest)) (Realized.run_at.mp start) absent, h.2.2.2.2.2⟩
 
 /-- No reference of the store names an object without a record. -/
-theorem unmade_refs (h : R.Reached m) (absent : m.obj? o = none) {r : Root} {v : Held} {ts : List Place}
+theorem unmade_refs (h : R.run.Reached m) (absent : m.obj? o = none) {r : Root} {v : Held} {ts : List Place}
     (hv : m.store.root? r = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (· ≠ .state o) :=
   unnamed (passed_absent h absent) (fun _ none_ => none_) (ov_root?_mem hv) ht
 
 /-- Nor does one of the store a row leaves that begins no atomic statement on it. -/
-theorem unmade_after {k : ObjKind} (h : R.Reached m) (absent : m.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P}
+theorem unmade_after {k : ObjKind} (h : R.run.Reached m) (absent : m.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P}
     {t : Store} {evs : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m sid st f)
     (res : R.result m st f = .ok t evs ctl) (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') {r : Root} {v : Held}
     {ts : List Place} (hv : t.root? r = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (· ≠ k.root o) :=
-  unnamedAfterRow (passed_absent h absent) (fun _ none_ => none_) run res other (ov_root?_mem hv) ht
+  unnamedAfterRow (passed_absent h absent) (fun _ none_ => none_) (Realized.run_running.mpr run) res other (ov_root?_mem hv) ht
 
 end StackOrder
 end Kernel

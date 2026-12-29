@@ -35,7 +35,7 @@ theorem step_from {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     {strand : Strand SourcePt} (at_ : m.strand? s = some strand)
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
-    (w.realized src env entryStart received).StepFrom m s strand m1 := by
+    (w.realized src env entryStart received).run.StepFrom m s strand m1 := by
   exact DescribeProof.RootsLive.step_from
     (h.runsAt free (Reaches.tail (s := StepSource.strand s) reach step)).landed reach at_ step
 
@@ -258,7 +258,7 @@ theorem created_taken {k : ObjKind} {w : Witness R} {permits : HostPermits}
       (∃ o, a.store.put d (some (.owned (.handle o))) = some a1.store) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
-  obtain ⟨x, after, rfl, put, kept, trace, found⟩ := create_leaves hfrom run frames row
+  obtain ⟨x, after, rfl, put, kept, trace, found⟩ := create_leaves hfrom (Realized.run_running.mpr run) frames row
   rw [afterRow_events] at trace
   have later := ends_created rfl trace
   have unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
@@ -304,7 +304,7 @@ theorem shared_taken {w : Witness R} {permits : HostPermits}
       (∃ o, a.store.put d (some (.owned (.handle o))) = some a1.store) ∧ EndsQuiet m m1 s evs := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
-  obtain ⟨put, trace, found⟩ := share_leaves hfrom run frames row
+  obtain ⟨put, trace, found⟩ := share_leaves hfrom (Realized.run_running.mpr run) frames row
   rw [afterRow_events] at trace
   have later := ends_shared rfl trace
   obtain ⟨a1, out, along1, same, history, stored⟩ := arrives_shared writes ready at_ along edge formed reads (typed _)

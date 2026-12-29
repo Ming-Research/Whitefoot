@@ -54,7 +54,7 @@ theorem claim_leaves {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.ac
         cases root
       · refine absurd ?_ typed
         rw [root]
-        simp [Realized.rootTy, stackRootTy]
+        simp [SeqRun.rootTy, stackRootTy]
   obtain ⟨_, at_, kind⟩ := matched_word hmatch word
   have claim : x.access.claim = true := by
     cases c : x.access.claim with
@@ -125,11 +125,11 @@ theorem whole_words (d : RowWhole C P Ty) (o : ObjId) : Kept o d.m.store d.store
       · exact .inl (RootKept.Same.trans kept same)
       · exact .inr ⟨was, v, same.trans now, bare⟩
 
-variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+variable {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
 /-- `whole_words` of a running frame's row. -/
 theorem row_words {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
-    {node : Node Ty} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {node : Node Ty} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (o : ObjId) : Kept o m.store u := by
@@ -148,7 +148,7 @@ theorem row_words {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, state := Realized.stateAt_of body hi
-      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }) o
+      out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }) o
 
 end WordsKept
 end Kernel
