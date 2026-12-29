@@ -109,7 +109,7 @@ structure Born (x X y : Strand P) : Prop where
     X.reach.redirect <:+ y.redirect
   layer : y.redirect = [] ∨ ∃ ids cells next, X.mode = .joining ids cells next ∧
     y.redirect = (((List.range cells.length).zip cells).map fun (i, cl) =>
-      (cl.places, copyPlace (y.id, 0) i)) ++ X.redirect
+      (cl.places, copyPlace (y.id, 0) i)) ++ X.reach.redirect
   copies : ∀ e ∈ y.redirect, e ∈ X.reach.redirect ∨ ∃ i, e.2 = copyPlace (y.id, 0) i
 
 /-- Strands `v` and `w` are different members of one site of `n` whose
@@ -651,9 +651,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                 rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h0, h3, h4, h5, h6, h7, h8, layer, h9⟩
                 · exact .inl (by rw [← hM1s]; exact old)
                 · refine .inr ⟨⟨h1, h2, h0, by rw [origin]; exact h3, fun h => ?_, fun _ =>
-                    ⟨h5, active, hp, ?_, h6, h7, h8⟩, .inr ⟨_, _, _, rfl, by
-                      rw [show x.reach.redirect = x.redirect by unfold Strand.reach; split <;> rfl] at layer
-                      exact layer⟩, h9⟩, fun rec => ?_⟩
+                    ⟨h5, active, hp, ?_, h6, h7, h8⟩, .inr ⟨_, _, _, rfl, layer⟩, h9⟩, fun rec => ?_⟩
                   · rw [h4] at h
                     cases h
                   · show List.contains _ y.id = true

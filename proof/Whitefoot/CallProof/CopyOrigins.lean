@@ -53,7 +53,7 @@ theorem copy_origins (reach : Reaches c env (Machine.start c) m) :
         by rw [fol.same.redirect]; exact prior.owner⟩
     rcases born.layer with empty | ⟨ids, cells, next, _, shape⟩
     · exact ⟨⟨by simp [empty], by simp [empty]⟩, by simp [CopyRoots, empty], by simp [empty]⟩
-    rw [fol.same.redirect] at shape
+    rw [ReplayPlaces.redirectOf, fol.same.redirect] at shape
     have pre := (MemberBeside.ownerOf past get).under
     simp only [Machine.originOf, get] at pre
     rw [← Lineage.foundId get] at pre
