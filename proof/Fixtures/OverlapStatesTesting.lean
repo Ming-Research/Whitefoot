@@ -1,6 +1,7 @@
 import Fixtures.OverlapStates
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
+import Whitefoot.MemberSteps
 
 /-!
 # More programs with overlap sites, executed in order
@@ -347,11 +348,27 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     let some node := b.nodes[j]? | throw "no index node"
     let some event := node.evs.head? | throw "missing event"
     let some p := event.places.find? (·.steps.length == 2) | throw "missing index"
-    let [.deref, .index _ i] := p.steps | throw "wrong index path"
+    let [.deref, .index ty i] := p.steps | throw "wrong index path"
     let some x := b.syms.lookup i | throw "no offset name"
     let some (.owned (.int 64 false n)) := m.store.get? (Place.binding f.act x) | throw "missing i"
     let q := Query.ltLen i { p with steps := [.deref] }
     let val : Valuation := fun _ => n.toNat
+    let .binding name := p.root | throw "expected the local holder"
+    let holder := w.place f.act (Place.binding f.act name)
+    let some actual := (selStep inp.tc val m.store (.one holder) .deref).bind
+        (fun u => selStep inp.tc val m.store u (.index ty i)) | throw "actual path"
+    let some viewed := concretize inp.tc val (m.asStatements S.code).store f.readAct p | throw "source path"
+    unless (viewed.capture []).same ((actual.capture []).renamed (viewNames m.running)) do
+      throw "selected different storage"
+    let .ok _ es _ := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] | throw "no row"
+    let .one target := actual | throw "expected element"
+    let writes := match event with | .assign .. => true | _ => false
+    unless (RowEvent.accesses es).any (fun a =>
+        a.place == target && a.kind == (if writes then .write else .read)) do
+      throw "selection missing from actual accesses"
+    let acc := RowEvent.accesses es
+    dbg_trace "selected access {acc.findIdx (fun a => a.place == target && a.kind == (if writes then .write else .read))} of {acc.length}"
+    unless q.answerHolds inp.tc val m.store f.readAct do throw "ownership length answer missing"
     let raw := q.holds inp.tc val m.store f.readAct
     let own := q.holds inp.tc val m.store f.act
     let viewed := q.holds inp.tc val (m.asStatements S.code).store f.readAct
@@ -439,4 +456,65 @@ def handBackTargets : Bool := Id.run do
     "    let q = r;", "    for (j in 0_u64..2_u64) {", "      let x = q^[j];", "    }", "  }"]
   if let .error why := inspect nested [2, 0, 1, 0, 0] [0, 1, 0, 1] then throw (IO.userError s!"nested {why}")
 
+/- The inner return must update the outer copy, and the first write
+through the resumed holder must reach the new target. -/
+#eval show IO Unit from do
+  let source := text [] ["  let x = 1_u64;", "  let y = x;", "  if x == 1_u64 {",
+    "    let r = &x;", "    set r = &y;", "    let k = 3_u64;", "    set r^ = k;", "  }",
+    "  let z = 5_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "no rebinding tree")
+  let S := subject tree (some [{ fn := "main", first := [2], count := 2 },
+    { fn := "main", first := [2, 0, 1], count := 2 }])
+  let r := binderName "r" [2, 0, 0]
+  let x := Place.binding ([], 0) (binderName "x" [0])
+  let y := Place.binding ([], 0) (binderName "y" [1])
+  let ms := inOrder S.code
+  let mut owners := []
+  let mut resumed := []
+  for m in ms do
+    let some st := m.strand? [] | continue
+    let f :: _ := st.frames | continue
+    let some w := f.point.inside | continue
+    if w.region == [2, 0, 1] && f.point.phase == memberReturnPhase then
+      let dest := w.owner f.act r
+      let .ok after es (.ret []) := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] |
+        throw (IO.userError "no return")
+      unless dest != f.act && dest != f.readAct &&
+          sameHeld (m.store.root? (.binding dest r)) (some (.ref x)) &&
+          sameHeld (after.root? (.binding dest r)) (some (.ref y)) &&
+          es.any (fun e => match e with
+            | .refBind root ts _ => root == .binding dest r && ts == [y]
+            | _ => false) do throw (IO.userError "wrong binding at return")
+      owners := owners ++ [dest]
+    if f.point.pos == [2, 0, 3] && f.point.phase == 0 then
+      let g := viewNames m.running
+      let holder := w.place f.act (Place.binding f.act r)
+      let .ok _ es _ := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] |
+        throw (IO.userError "no resumed row")
+      dbg_trace "resumed write {(RowEvent.accesses es).findIdx (fun a => a.kind == .write && a.place == y)}"
+      unless holder == Place.binding f.act r && holder.renamed g == Place.binding f.readAct r &&
+          sameHeld (m.store.get? holder) (some (.ref y)) &&
+          sameHeld ((m.asStatements S.code).store.get? (holder.renamed g)) (some (.ref (y.renamed g))) &&
+          (RowEvent.accesses es).any (fun a => a.kind == .write && a.place == y) &&
+          !(RowEvent.accesses es).any (fun a => a.kind == .write && a.place == x) do
+        throw (IO.userError "wrong target in continuation")
+      resumed := resumed ++ [f.act]
+  unless owners.length == 1 && owners == resumed && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
+    throw (IO.userError s!"return and continuation {repr owners}, {repr resumed}")
+
 end LoopSelection
+
+namespace OrderedAnswers
+
+open Kernel
+
+example {C P T : Type} [Code C P] [PointReading P] [DecidableEq T]
+    {c : C} {env : Env} {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
+    {nodes : NodeMap P T} {val : Machine P → Frame P → Valuation}
+    {m : Machine P} {viewed : Store}
+    (answers : ∀ s st f k j, RunningFrame c env m s st f → nodes f.point = some (k, j) →
+      ∀ v, KeyVals (val m f) v → ∀ q, pr k j q = true →
+        q.answerHolds tc v viewed f.readAct = true) :
+    ProvesHoldsAt c env tc pr nodes val m := answers
+
+end OrderedAnswers
