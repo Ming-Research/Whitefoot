@@ -14,27 +14,6 @@ namespace TemporaryBases
 
 open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
 
-/-- One act, taken as `TemporaryReferences.takeOne` does, and two it has no case
-for: the taking of a run of a reference, where the machine selects the run its
-operands name (`sliceAt`), and the read of a run's length, both as `ActTaken` asks. -/
-def takeOne {σ : StateSetting} [DecidableEq σ.Ty] (history : HistoryOf σ) (later : SValuation) (st : State σ)
-    (act : Act σ) (a : ArrivalAt σ) (v : SValuation) : Option (ArrivalAt σ × SValuation) :=
-  match act with
-  | .slice name _ ref mode lo hi ty extent =>
-    let batch := supplied st act later
-    let u := v.supply batch
-    if (st.nodes.all fun n => (batch.lookup n.name).isNone) && newNodesB st u act &&
-        sliceAt σ st u a name ref mode lo hi ty (st.canonTerm extent)
-    then some (a, placed u a) else none
-  | .lengthOf name ref =>
-    let batch := supplied st act later
-    let u := v.supply batch
-    let next := st.perform act
-    if (st.nodes.all fun n => (batch.lookup n.name).isNone) && newNodesB st u act && referenceValid st a u ref &&
-        (contentIn (evalAll σ u next) (next.canon name)).isSome
-    then some (a, placed u a) else none
-  | _ => TemporaryReferences.takeOne history later st act a v
-
 /-- What the acts of an edge do from an arrival: how many runs of a reference are
 taken, and the first act that is not taken, by its place among them. Each run is
 taken from the arrival `edit` gives. -/
@@ -43,7 +22,7 @@ def slicesOn {σ : StateSetting} [DecidableEq σ.Ty] (edit : ArrivalAt σ → Ar
   | _, _, [], _, _ => (0, none)
   | i, st, act :: acts, a, v =>
     let slice := match act with | .slice .. => true | _ => false
-    match takeOne history later st act (if slice then edit a else a) v with
+    match takeActsWith history later st [act] (if slice then edit a else a) v with
     | none => (0, some i)
     | some (b, w) =>
       let (n, stop) := slicesOn edit history later (i + 1) (st.perform act) acts b w
