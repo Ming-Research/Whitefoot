@@ -75,9 +75,13 @@ theorem placed_of_named (laws : StateLaws σ) (ok : HeaderFormed h E nexts)
     (root : d.root = l.root) {t : RefTarget} {base : Option Place} {parent : Option Held}
     {p : Place} {q : Path} {w : Owned} {ty el : σ.Ty} {tail_ : SPath}
     (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q)
-    (empty : l.suffix = []) (named : Named σ d t.projection.isSome w ty tail_ el q) :
+    (empty : l.suffix = []) (noLength : t.entriesLength = false) (named : Named σ d t.projection.isSome w ty tail_ el q) :
     t.placed σ l base parent (some ty) (some w) (some el) p = true := by
   unfold RefTarget.placed RangeSource.placed
+  rw [noLength, ite_eq_right Bool.false_ne_true]
+  dsimp only
+  rw [Bool.or_eq_true, Bool.or_eq_true]
+  refine .inl (.inl ?_)
   rw [path]
   exact named.names laws (takes_location ok describes hr hl hv hd root) empty
 
@@ -168,7 +172,8 @@ theorem NamesHeld.mixed {x y z : Option Owned}
 
 /-- What the run induction has to supply after the header's root versions
 are computed. Its locations still belong to the input, before summarizing
-the holder. It speaks only of valid bindings with a selected target. -/
+the holder. It speaks only of valid bindings with a selected target. The header's location
+for the target's root names no length of selected entries, which has no path from the root. -/
 def NamesAtHeader (E I : State σ) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt σ) : Prop :=
   let B := headerBases E h
   let S := headerSummaries E h
@@ -179,7 +184,7 @@ def NamesAtHeader (E I : State σ) (h : HeaderInfo) (v : SValuation) (a : Arriva
     ∀ g, a.store.get? p = some g →
     let x := (B.rootVer t.root).getD ""
     let proj := B.projectionOf t.root
-    NamesHeld σ (I.allLocations ver) t.root proj (w.place t.root) (proj.bind (contentIn memo))
+    (∀ l ∈ ls, l.root = t.root → l.entriesLength = false) ∧ NamesHeld σ (I.allLocations ver) t.root proj (w.place t.root) (proj.bind (contentIn memo))
       (S.tyOf x) (E.versionType r []) g [contentValue memo x]
 
 /-- Both kinds of arrival use the same reduction to the live incoming
@@ -201,7 +206,7 @@ theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : 
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
   obtain ⟨ver, hv, _⟩ := (Option.any_eq_true _ _).1 check
-  have at_ := n r ls hr b hb live u one (by rw [root]; exact ok.located r ls hr l hl) ver hv g hg
+  obtain ⟨short, at_⟩ := n r ls hr b hb live u one (by rw [root]; exact ok.located r ls hr l hl) ver hv g hg
   rw [root] at at_
   obtain ⟨d, hd, dr, _, q, T, bt, el, path, hbt, type, _, ns⟩ := at_ p hp
   obtain ⟨c, hc, named⟩ := ns _ (List.mem_singleton_self _)
@@ -215,6 +220,7 @@ theorem headerPlaced (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : 
   have hbt' : S.tyOf t.ver = some bt := hbt
   have hc' : contentValue memo t.ver = some c := hc
   rw [choice, type, hbt', hc']
-  exact placed_of_named (t := t) laws ok describes hr hl hv hd dr path (empty r ls hr l hl) named
+  exact placed_of_named (t := t) laws ok describes hr hl hv hd dr path (empty r ls hr l hl)
+    (short l hl root.symm) named
 
 end Kernel.StateProof.SavedInput

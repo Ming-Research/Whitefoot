@@ -187,6 +187,7 @@ private theorem plain_unwritten (c : SiteCode) (pt : SourcePt) (act : ActId) :
   repeat' first
     | exact sourceRowWith_unwritten _ _ _ _ _ _
     | exact .apart (loopHeaderRow_finishes (fun _ h => h) _ _ _)
+    | exact .apart (loopEndRow_finishes (fun _ h => h) _ _ _)
     | exact .apart (edge_finishes (fun _ h => h) (fun _ _ _ _ h => h))
     | split
 
@@ -207,7 +208,8 @@ private theorem member_unwritten (w : MemberAt) (act : ActId) {row : Row SourceP
 theorem SiteCode.rowAt_unwritten (c : SiteCode) (pt : SourcePt) (act : ActId) :
     CallsUnwritten (Code.rowAt c pt act) := by
   refine c.rowAt_cases pt act (K := CallsUnwritten) ?_ (sourceRowWith_unwritten _ _ _ _ _ _)
-    (fun _ => plain_unwritten _ _ _) (.finish _) ?_ (fun w _ _ => member_unwritten w act (plain_unwritten _ _ _))
+    (fun _ => plain_unwritten _ _ _) (.finish _) (fun w => .apart (w.handBack_finishes act fun h => h)) ?_
+    (fun w _ _ => member_unwritten w act (plain_unwritten _ _ _))
   · intro s _
     unfold siteRow
     dsimp only

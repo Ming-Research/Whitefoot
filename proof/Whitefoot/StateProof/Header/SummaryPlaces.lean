@@ -46,7 +46,8 @@ theorem summary_location {B : State σ} (wf : S.WellFormed = true) (hx : S.has x
   | true =>
     have cap : (h.target B r l).capture = .plain := by simp [HeaderInfo.target, plain]
     have loc := locations_direct wf hx ht (by rw [cap]; rfl) (fun _ => by rw [cap]; simp)
-    rw [cap] at loc
+    have one : (h.target B r l).capture.isRun = false := by rw [cap]; rfl
+    rw [rootLoc_one _ one, cap] at loc
     have test := plain
     simp only [HeaderLoc.plain, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at test
     obtain ⟨⟨cover, mode⟩, _⟩ := test

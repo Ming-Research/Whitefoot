@@ -392,7 +392,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st
     · rw [hq] at hcapt h1 h2
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true] at hcapt
-      obtain ⟨⟨⟨hm, _⟩, _⟩, ho⟩ := hcapt
+      obtain ⟨⟨⟨⟨hm, _⟩, _⟩, _⟩, ho⟩ := hcapt
       rw [hm] at h1 h2
       cases hel : σ.element ty with
       | none => rw [hel] at ho; cases ho
@@ -816,20 +816,35 @@ def SingleBases (st : State σ) (v : SValuation) : Prop :=
     st.rootVer r = some ver → st.tyOf ver = some ty →
     ∀ w, contentValue (evalAll σ v st) ver = some w → σ.typed w ty = true
 
+/-- Only a whole selection from the unique target can reuse a formal
+version for a single capture. Other parameters may have ended. -/
+def SelectsRoot (st : State σ) (x r : String) : Prop :=
+  ∃ holder ver tg, st.names.lookup x = some holder ∧ st.rootVer holder = some ver ∧
+    st.targetsOf st.nodes.length ver = [tg] ∧ tg.path = [] ∧ tg.root = r
+
+def SelectedBases (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ r d ver ty, SelectsRoot st x r → st.formal? r = some d → d.mode.isSome = false →
+    st.rootVer r = some ver → st.tyOf ver = some ty →
+    ∀ w, contentValue (evalAll σ v st) ver = some w → σ.typed w ty = true
+
+theorem SingleBases.selected (bases : SingleBases st v) (x : String) : SelectedBases st v x :=
+  fun r d ver ty _ => bases r d ver ty
+
 /-- Keep typing conditional so that observation agreement remains available
 to callers which have no need to measure the selected value. -/
 def OwnTyped (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (rs : List (RootEntry σ.toRelSetting)) (us : List ReadUse) (x : String)
     (h : Held) (target : σ.Ty) (w : Owned) : Prop :=
   OwnAgrees a rs us x h target w ∧
-    (SingleBases st v → (∀ p es ks, h ≠ .range p es ks) → typedHeld σ (.owned w) target = true)
+    (SelectedBases st v x → (∀ p es ks, h ≠ .range p es ks) → typedHeld σ (.owned w) target = true)
 
 /-- **A formal's own whole selection** gives a content each read the clauses
 ask for finds as the store holds it. -/
 theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a v rs)
-    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store) (x ver : String) (h : Held) (target : σ.Ty) :
+    (hkept : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store) (x ver : String) {holder : String}
+    (hx : st.names.lookup x = some holder) (holderVer : st.rootVer holder = some ver) (h : Held) (target : σ.Ty) :
     OwnOk st s v a.store us x ver h target (OwnTyped st v a rs us x h target) := by
-  intro t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW _ hp hr hb hSA hpath hvr hks
+  intro t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW sole hp hr hb hSA hpath hvr hks
   cases hf : t.formal? tg.root with
   | none => rw [versionRead_none _ hf] at hvr; cases hvr
   | some d =>
@@ -886,9 +901,10 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
     have hSA : tg.capture = .plain ∧ ∃ ty', pathTy σ baseTy tg.path = some ty' ∧ σ.sameTy target ty' = true := by
       have hrun := hSA.ref_kind
       rw [hrun, Bool.or_false, beq_iff_eq] at hkind
-      rcases hSA with ⟨h1, h2, _⟩ | ⟨h1, _⟩ | ⟨_, _, _, _, h1, _⟩
+      rcases hSA with ⟨h1, h2, _⟩ | ⟨h1, _⟩ | ⟨_, hn, _⟩ | ⟨_, _, _, _, h1, _⟩
       · exact ⟨h1, h2⟩
       · rw [hkind] at h1; cases h1
+      · exact absurd hkind hn
       · rw [hkind] at h1; cases h1
     obtain ⟨hplaincap, ty1, hpt, hsty⟩ := hSA
     rw [hpath] at hpt
@@ -924,7 +940,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
         rw [htb]
         simp only [typedHeld, Bool.and_eq_true]
         refine ⟨hin V hv, ?_⟩
-        apply bases _ _ _ _ hf0 hmode hr hb V
+        apply bases _ _ _ _ ⟨_, _, tg, hx, holderVer, sole, hpath, rfl⟩ hf0 hmode hr hb V
         unfold contentValue at hv ⊢
         rw [C.content tv (has_of_tyOf hb)] at hv
         exact hv
@@ -938,7 +954,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
     have hmode : d.mode.isSome = true := by
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true] at hcapt
-      exact hcapt.1.1.1
+      exact hcapt.1.1.1.1
     have hproj : st.projectionOf tg.root = some d.capture := by
       rw [projection_of_formal hf0, ite_eq_left hmode]
     obtain ⟨hhas, hcty⟩ := C.base _ _ _ _ hr hb hproj
@@ -960,7 +976,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
       refine contents_self rfl _ ?_ V
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true] at hcapt
-      exact hcapt.1.2
+      exact hcapt.1.1.2
 
 /-- The same, with what the root is. -/
 theorem own_formal (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a v rs)
@@ -969,7 +985,7 @@ theorem own_formal (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf s
     OwnOk st s v a.store us x ver h target
       (fun W' => OwnTyped st v a rs us x h target W' ∧ st.selectsFormal x = true) := by
   intro t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW htg hp hr hb hSA hpath hvr hks
-  obtain ⟨W', h1, h2⟩ := own_ok hl C D hkept x ver h target t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW
+  obtain ⟨W', h1, h2⟩ := own_ok hl C D hkept x ver hx hv h target t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW
     htg hp hr hb hSA hpath hvr hks
   refine ⟨W', ⟨h1, ?_⟩, h2⟩
   have hf : (st.formal? tg.root).isSome = true := by
@@ -978,7 +994,7 @@ theorem own_formal (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf s
     | some d => rw [(hst.kept.formal? _).symm.trans hf]; rfl
   unfold State.selectsFormal
   rw [hx, Option.bind_some, hv]
-  exact List.any_eq_true.2 ⟨tg, htg, hf⟩
+  exact List.any_eq_true.2 ⟨tg, by rw [htg]; exact List.mem_singleton.2 rfl, hf⟩
 
 end Own
 
@@ -1091,7 +1107,7 @@ theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
     (∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
       ReadMapAgrees σ m s (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
     ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → m.length u.root = none →
-      (st.selectsFormal u.root = false ∨ SingleBases st v) → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true := by
+      (st.selectsFormal u.root = false ∨ SelectedBases st v u.root) → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true := by
   have hwf := Extend.wellFormed_iff.1 hw
   have hinv := Extend.valuesFor_inv hl hwf xs ev (some us)
   rw [hr] at hinv
@@ -1329,7 +1345,7 @@ theorem covered_with_facts (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
     (∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
       ReadMapAgrees σ m s (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
     ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → m.length u.root = none →
-      SingleBases st v → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true := by
+      SelectedBases st v u.root → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true := by
   obtain ⟨⟨G, hwt, j1⟩, h2, h3, h4, selected⟩ := values_of_versions hl hw hev (frameOf_of_covers hc) (fun x hx r ver hxr hv => by
       have h1 := List.all_eq_true.1 hheld x hx
       obtain ⟨p, hp, hag⟩ := hc.2.2.2.1 (r, ver) (mem_of_lookup _ hv)
@@ -1365,7 +1381,7 @@ theorem covered_with_selections (hl : StateLaws σ) (hw : st.WellFormed = true) 
     (∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
       ReadMapAgrees σ m s (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
     ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → m.length u.root = none →
-      SingleBases st v → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true :=
+      SelectedBases st v u.root → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true :=
   (covered_with_facts hl hw hev hc hheld hsrc hr hown).2
 
 theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)

@@ -23,16 +23,16 @@ variable {σ : StateSetting} {S : State σ} {a : ArrivalAt σ} {v : SValuation}
 theorem Sourced.heldWithin (laws : StateLaws σ) (wf : S.WellFormed = true) {t : RefTarget} {g : Held} {ref : String}
     (n : Sourced S v a t g) (has : S.has (S.canon ref) = true)
     (own : NamedReference S v a (S.canon ref) t.root g (S.locationsOf t (S.canon ref)))
-    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) :
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (ordinary : t.entriesLength = false) :
     Kernel.heldWithin σ S v t (t.capture.source (S.canon ref)) = true := by
   have direct : Kernel.heldWithin σ S v t (S.canon ref) = true := by
     have c := canon_of_has wf has
-    exact NamedReference.heldWithin (a := a) laws (ref := S.canon ref) (by rw [c]; exact own) (by rw [c]; exact content)
+    exact NamedReference.heldWithin (a := a) laws (ref := S.canon ref) (by rw [c]; exact own) (by rw [c]; exact content) ordinary
   cases cap : t.capture with
   | element y below =>
     obtain ⟨h, hasY, value, _, _, names⟩ := n.2 y below cap
     have c := canon_of_has wf hasY
-    exact NamedReference.heldWithin (a := a) laws (ref := y) (by rw [c]; exact names) (by rw [c]; exact value)
+    exact NamedReference.heldWithin (a := a) laws (ref := y) (by rw [c]; exact names) (by rw [c]; exact value) ordinary
   | _ => exact direct
 
 /-- More conditions on a path leave the locations of the other. -/

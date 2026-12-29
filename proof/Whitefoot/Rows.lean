@@ -95,11 +95,11 @@ def leafTexts (kids : List Tree) : List String :=
     | .node _ _ => none
 
 /-- Whether a `param` node writes a range-reference kind [TYPE-8]: a run of
-elements in brackets, or the prelude's `Run`, the one form whose reference is
-a run that may cross page boundaries. -/
+elements in brackets, or the prelude's `Run`, which may cross pages, or the keyed
+selection whose elements need not be contiguous. -/
 def writesRange (p : Tree) : Bool :=
   hasLeaf p.kids "&" &&
-    (hasLeaf p.kids "[" || ((p.kids.find? (·.prod == "type")).bind fun t => t.tokens.head?).any (·.text == "Run"))
+    (hasLeaf p.kids "[" || ((p.kids.find? (·.prod == "type")).bind fun t => t.tokens.head?).any (fun t => t.text == "Run" || t.text == "Entries"))
 
 /-- The function a `fn_decl` node declares. -/
 def readFn (n : Tree) : SourceFn :=
@@ -211,15 +211,23 @@ the body is the block at `[]`, and block `k` of the statement at `q` is at
 abbrev SPos := List Nat
 
 /-- Where a member of an overlap site stands that runs its own rows: the
-function, the statement it is or the loop body it is one iteration of, and the
-activation each binding declared outside it belongs to, and those of them that
-are reference variables whose value the launch gave the member, which it reads
-in its own activation. -/
+function, the statement it is or the loop body it is one iteration of, the
+activation whose statement that is, which reached the outermost site the
+member stands in, the activation each binding declared outside it belongs to,
+the reference variables it reads from its launch arguments, and the activation each binding
+the function declares outside the member is read in where it is launched. The
+last are the bindings out of scope there too: a reference may still name one
+after its scope has ended [REF-2]. The member keeps the reference variables
+it may bind (`bound`) locally too and hands them back at its last step unless
+they name a place of its own activation (`MemberAt.handBack`). -/
 structure MemberAt where
   fn : String
   region : SPos
+  base : ActId
   outer : List (String × ActId)
   given : List String
+  seen : List (String × ActId)
+  bound : List String
   deriving DecidableEq, Repr, Inhabited
 
 /-- For messages: the places a held reference names, or that it is a value. -/
@@ -278,15 +286,30 @@ at the release. -/
 def SourcePt.returnsMember (pt : SourcePt) : Bool :=
   pt.callAct?.isSome && (pt.phase == memberReturnPhase || pt.phase == discardPhase)
 
-/-- The points of a member that is a call are the caller's statement, read in
-the caller. Any other member runs the points of its statements in an activation
-of its own; what chapter 11 says of an arrival there, whose names of outer
-bindings are of other activations, is #2117's. -/
+/-- The member a point stands in that is no call, a launching point's own
+included. -/
+def SourcePt.inside (pt : SourcePt) : Option MemberAt :=
+  match pt.caller with
+  | some (.member w) => some w
+  | some (.launch _ _ w) => w
+  | _ => none
+
+/-- The phase of the source's rows a point stands at. The point that launches a
+counted loop's iterations holds the range the loop's header read, and is that
+header, whose test chose the first iteration. -/
+def SourcePt.sourcePhase (pt : SourcePt) : Nat :=
+  match pt.caller with
+  | some (.launch (some _) _ _) => 2
+  | _ => pt.phase
+
+/-- The points of a member are statements of the activation that reached its
+site, read there: a call's own statement, and each statement of any other
+member, which runs in an activation of its own. -/
 instance : PointReading SourcePt where
-  act pt own := pt.callAct?.getD own
+  act pt own := pt.callAct?.getD ((pt.inside.map (·.base)).getD own)
   statement pt := if pt.callAct?.isSome then
       { pt with phase := if pt.phase == discardPhase then discardPhase else 0, caller := none }
-    else { pt with caller := none }
+    else { pt with phase := pt.sourcePhase, caller := none }
 
 /-- A point that is no member's is read in its frame's own activation, as
 itself. -/
@@ -294,7 +317,8 @@ theorem SourcePt.reading_plain {pt : SourcePt} (h : pt.caller = none) :
     (∀ own, PointReading.act pt own = own) ∧ PointReading.statement pt = pt ∧ pt.returnsMember = false := by
   obtain ⟨fn, pos, phase, caller⟩ := pt
   cases h
-  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, SourcePt.callAct?]
+  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, SourcePt.callAct?, SourcePt.inside,
+    SourcePt.sourcePhase]
 
 /-- What a call of a function with no source body does on the machine: it
 enters the supplied definition at a point, which the code that links the
@@ -412,7 +436,8 @@ structure RowParams where
   subscript : Source → Tree → Option Subscript := fun _ _ => none
   /-- Part L4's Measures cell [TYPE-12] for the base type at this source
   step: how the measure the step names is read, or none where the step
-  names no measure of that type. -/
+  names no measure of that type or one that a field declares, which is that
+  field [MSR-1] and has its path step (`step`). -/
   measure : Source → Tree → Option MeasureRead := fun _ _ => none
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return; part L6's
@@ -668,6 +693,32 @@ def scopeIn (keeps : Tree → SPos → List (String × String)) :
 what the enclosing blocks bind before it. -/
 def scopeAt (f : SourceFn) (pos : SPos) : List (String × String) :=
   scopeIn (fun _ _ => []) f.body [] pos (f.params.reverse.map fun p => (p, p))
+
+/-- A whole binding made at an evaluation point. An initializer records its
+declaration position, including when a nested delivery supplies its value.
+An assignment has no declaration here. An unread expression still has a
+destination [GIVE-1, REF-1]. -/
+structure SourceBinding where
+  name : String
+  declaration : Option SPos
+  value : Option Tree
+
+def sourceBindingAt (f : SourceFn) (p : SPos) : Option SourceBinding :=
+  (stmtAt f.body p).bind fun s0 =>
+    let s := s0.stmt
+    let expr := s.kids.find? (·.prod == "expr")
+    if s.prod == "let_stmt" then
+      match bindsAfter s0, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr") with
+      | [x], some e => some ⟨binderName x p, some p, some e⟩
+      | _, _ => none
+    else if s.prod == "set_stmt" then
+      match s.kids.find? (·.prod == "place") with
+      | some (.node _ [.node "pbase" [.leaf x]]) =>
+        ((scopeAt f p).lookup x.text).map fun n => ⟨n, none, expr⟩
+      | _ => none
+    else if s.prod == "give_stmt" then
+      (enclosingInit f.body p).map fun (q, x) => ⟨binderName x q, some q, expr⟩
+    else none
 
 /-- The hidden bindings written once by a counted loop's preheader, newest
 first [GRAM-13]. -/

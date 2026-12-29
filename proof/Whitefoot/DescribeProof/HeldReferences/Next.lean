@@ -23,6 +23,15 @@ theorem content_kept {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFor
   obtain ⟨n, hn, rfl⟩ := node_of_has has
   rw [content_sub w wS wT sub n hn, ← keeps n hn]
 
+theorem present_move {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) {u w : SValuation} (keeps : KeepsInputs S u w) {x : String}
+    (has : S.has x = true) (was : Present σ S u x) : Present σ T w x := by
+  intro t typed ref known
+  rw [tyOf_cases wS wT sub (.inl has)] at typed
+  rw [known_in wS wT sub has] at known
+  rw [content_kept wS wT sub keeps has]
+  exact was t typed ref known
+
 /-- The places a state covers are those of its roots. -/
 theorem cover_mem {st : State σ} {v : SValuation} {a : ArrivalAt σ} {y : Place} : y ∈ coverPlaces σ st v a ↔
     ∃ r ver, (r, ver) ∈ st.roots ∧ ((st.formal? r = none ∧ a.place r = some y) ∨
@@ -102,6 +111,7 @@ structure Renewed (σ : StateSetting) (S T : State σ) (w : SValuation) (a b : A
   older : (∃ old, (r, old) ∈ S.roots ∧ S.tyOf old = T.tyOf ver ∧ b.place r = a.place r ∧ T.formal? r = S.formal? r) ∨
     (T.formal? r = none ∧ ∀ p, b.place r = some p → ∀ r' old p', (r', old) ∈ S.roots → a.place r' = some p' →
       p.root ≠ p'.root)
+  filled : Present σ T w ver
 
 theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation} {a b : ArrivalAt σ}
     (cover : CoversUnder σ S a u) {A B : Place → σ.Ty → Prop} (al : Alive σ S u a A) {P : Held → Prop}
@@ -136,7 +146,7 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
     rcases roots r ver mem with ⟨old, place, same, _⟩ | new
     · exact .inl ⟨ver, old, (typeS old).symm, place, same⟩
     · exact new.older
-  refine ⟨aligned, inside, ?_, ?_, ?_, ?_, clean, ?_, ?_, ?_⟩
+  refine ⟨aligned, inside, ?_, ?_, ?_, ?_, clean, ?_, ?_, ?_, ?_⟩
   · intro r ver p ty mem formal at_ typed
     rcases roots r ver mem with ⟨old, place, same, stay⟩ | new
     · have formalS := same.symm.trans formal
@@ -236,6 +246,10 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
     · exact al.apart r old t r' old' p p' m (same.symm.trans formal) (e.trans typed) ref m'
         (by rw [← same']; exact formal') (place.symm.trans at_) at'
     · exact off p at_ r' old' p' m' at'
+  · intro r ver mem
+    rcases roots r ver mem with ⟨old, _⟩ | new
+    · exact present_move wS c.wf c.sub c.keeps (hasS old) (al.filled r ver old)
+    · exact new.filled
 
 /-- A state with the same roots at the same arrival, under a valuation that keeps what the
 older one held. -/

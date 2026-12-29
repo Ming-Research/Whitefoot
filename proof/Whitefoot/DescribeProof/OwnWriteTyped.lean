@@ -676,7 +676,7 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
         rintro base es ks rfl
         have held := F.held
         simp only [captureTyped, Bool.and_eq_true] at held
-        exact held.1.2
+        exact held.1.1.2
   | declare y root x ver =>
     obtain ⟨own, at_p, content, _⟩ := at_
     have new : ∀ r ∈ st.roots, r.1 ≠ root := by
@@ -730,18 +730,20 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
   intro covered formed ways select _ frames reach led R w permits src env start received h free m prior so
   have ex := so.execution
   have led := led covered formed ways select R w permits src env start received h free m prior so
-  have noTail := EntryRows.noTransfer_before h covered free so
+  have runs := h.runsAt free (newest_reached ex)
+  have noTail := EntryRows.noTransfer_before runs.toLandsAt covered so
   refine ⟨fun s f strand ready found act st a held acc row known p g store written makes put => ?_,
     fun s f ready act changes =>
-      writes_follow covered formed h (EntryRecords.reading_outside h free noTail ex ready) changes⟩
-  have outside := EntryRecords.reading_outside h free noTail ex ready
-  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free ex so.inOrder ready
+      writes_follow covered formed h.static (EntryRecords.reading_outside runs.toLandsAt noTail ex ready) changes⟩
+  have outside := EntryRecords.reading_outside runs.toLandsAt noTail ex ready
+  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free so.inOrder) ready
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free m prior so s f ready i j node.node body fn b n o
     node.code node.view
-  have K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt := ⟨h, runsKnown covered formed h, node, reaches⟩
+  have K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt :=
+    ⟨runs, (h.tries free).attempts, runsKnown covered formed h.static, node, reaches⟩
   have leaves : ∀ v, held v → CoversUnder (R.setting src) st a v → act.Leaves st g := fun v hv cover =>
     change_leaves K led ready outside row.1 known hv cover (written v hv cover).1 (written v hv cover).2 put
-  refine change_taken K free (newest_reached ex) ready found outside row known
+  refine change_taken K ready found outside row known
     (fun v hv cover => ⟨(written v hv cover).1, (written v hv cover).2, leaves v hv cover⟩) makes put
     fun v hv cover a1 stored entry place => ?_
   obtain ⟨at_, stands⟩ := written v hv cover

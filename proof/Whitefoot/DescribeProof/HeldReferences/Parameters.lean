@@ -87,7 +87,7 @@ theorem point_entry (know : FormalsApart.RunsKnown R src) :
     have more := readMeasures_more laws (wellFormed_iff.1 h.1)
     exact h.along more.wf.wellFormed more.quiet.adds.nodes more.quiet.known
   · intro p _ sig _ hf
-    have start := entry_before_measures laws hf
+    have start := raw_entry_state laws hf
     exact ⟨start.2.wellFormed, sig, hf, start.1.adds.nodes, by rw [start.1.known]; exact fun _ h => h⟩
   · intro p _ q acts S _ _ h ok
     exact h.acts laws ok

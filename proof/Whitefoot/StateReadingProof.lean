@@ -1,3 +1,4 @@
+import Whitefoot.SourceRowsProof
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
 import Whitefoot.StatePlacesProof
@@ -106,16 +107,9 @@ def rowKeyRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
-/-- Whether an expression takes the value of no borrow of a place, and borrows no
-length of selected entries. -/
+/-- Whether an expression takes the value of no borrow of a place. -/
 def borrowsPlain (prm : RowParams) (src : Source) (e : Tree) : Bool :=
-  (valueOperands prm src e).all (fun a => (borrowedOutright (atomExpr a)).isNone) &&
-    match borrowedOutright e with
-    | none => true
-    | some p =>
-      match measured? prm src p with
-      | some (_, .entries) => false
-      | _ => true
+  (valueOperands prm src e).all fun a => (borrowedOutright (atomExpr a)).isNone
 
 /-- Whether an expression that constructs a value without a field writes none. -/
 def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
@@ -145,11 +139,21 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
     (x.2.stmt.kids.find? (·.prod == "apart_clause")).isNone) = true
   noCarried : (src.decls.all fun d => (d.kids.filter (·.prod == "type_invariant")).isEmpty) = true
 
+/-- The two whole programs resolve calls in the source or the operation
+table. Neither maps a call position to a supplied instance. -/
+private theorem noInstances {src : Source} {prm : RowParams}
+    (empty : ∀ caller offset, prm.target caller offset = none) : InstanceArgumentsWritten src prm := by
+  intro pt f pi marked e t as _ _ _ inst
+  obtain ⟨offset, found⟩ := instanceOf?_target inst
+  rw [empty] at found
+  cases found
+
 /-- What the kernel decides, and what holds of a reading at every state,
 value and type, make a reading that is true of a source without invariants and
 separation certificates. -/
 theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (facts : ReadingFacts (readSource tree) prm sp)
+    (instances : InstanceArgumentsWritten (readSource tree) prm)
     (parses : ∃ (kind : RecordKind) (bs : Bytes) (toks : List Tok), judgeRecord kind bs = .derived tree toks)
     (table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
       OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws)
@@ -192,6 +196,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
+  instanceArguments := instances
   rowKeys := by
     intro f hf p hp ck row kids target
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.rowKeys f hf) p hp
@@ -203,16 +208,10 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [target] at h
     exact eq_of_beq h
   borrows := by
-    intro f hf x hx
+    intro f hf x hx a ha
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
     unfold borrowsPlain at h
-    rw [Bool.and_eq_true, List.all_eq_true] at h
-    refine ⟨fun a ha => Option.isNone_iff_eq_none.1 (h.1 a ha), fun p borrowed b is => ?_⟩
-    have refused := h.2
-    rw [borrowed] at refused
-    dsimp only at refused
-    rw [is] at refused
-    cases refused
+    exact Option.isNone_iff_eq_none.1 (List.all_eq_true.1 h a ha)
   nullary := by
     intro f hf x hx ck tag kids target
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.nullary f hf) x hx
@@ -658,7 +657,8 @@ private theorem firstCase_released : ∀ f ∈ firstCaseSource.fns, ∀ (pt : So
 /-- The reading of the first case is true of it. -/
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
-  refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
+  refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts
+    (noInstances (fun _ _ => rfl)) ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read firstCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
     (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
@@ -796,7 +796,8 @@ private theorem secondCase_released : ∀ f ∈ secondCaseSource.fns, ∀ (pt : 
 /-- The reading of the second case is true of it. -/
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
-  refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
+  refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts
+    (noInstances (fun _ _ => rfl)) ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read secondCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)

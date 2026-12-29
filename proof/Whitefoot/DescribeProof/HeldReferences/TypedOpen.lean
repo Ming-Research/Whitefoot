@@ -97,9 +97,10 @@ theorem typed_entry_holds {R : Reader} {src : SourceProgram}
 a place whose contents are shared. This includes read-only measures. -/
 theorem referent_shared (cover : CoversUnder σ S a v)
     (same : Shared (coverPlaces σ S v a) a.store b.store) {tg : RefTarget} {h : Held} {ty : σ.Ty}
-    (at_ : targetAt σ S v a.store tg h ty = true) (there : ReferentThere σ a.store ty h) :
+    (at_ : targetAt σ S v a.store tg h ty = true) (noLength : tg.entriesLength = false)
+    (there : ReferentThere σ a.store ty h) :
     ReferentThere σ b.store ty h := by
-  obtain ⟨p, k, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open at_
+  obtain ⟨p, k, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open at_ noLength
   have stand := stand_of cover hp hr ht hb
   refine referent_move there ?_
   intro x mem y old typed
@@ -132,7 +133,7 @@ theorem typed_settled {R : Reader} {src : SourceProgram} (know : FormalsApart.Ru
   | none =>
     have earlier := prior r k q mem own at_ still
     obtain ⟨_, _, target⟩ := al.held r k q mem at_ earlier h t ty content typed ref known
-    exact referent_shared (b := b) before same target.at_
+    exact referent_shared (b := b) before same target.at_ target.fixed.noLength
       (was st state u holds before r k q h t ty mem at_ earlier content typed ref known)
 
 theorem Opening.there (op : Opening S a T b root ver) (cover : CoversUnder σ S a v)
@@ -183,10 +184,11 @@ theorem typed_declare (laws : StateLaws σ) (wf : S.WellFormed = true) {x y : St
   obtain ⟨_, al, follows⟩ := lasts
   obtain ⟨adds, well⟩ := perform_addsWF laws (wellFormed_iff.1 wf) _ formed
   obtain ⟨op, ty, ht, node⟩ := (alive_declare laws wf formed cover al taken output coverT
-    (fun _ typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).2) plain).2
+    (fun _ typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).2)
+    (fun t typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).1.2 t typed refers) plain).2
   have move : ∀ z ∈ made, TypedName (S.perform (.declare x root y ver)) w b.store z := by
     intro z mem
-    refine typed_name_move wf well.wellFormed adds.nodes output.1 (follows z mem).1 ?_
+    refine typed_name_move wf well.wellFormed adds.nodes output.1 (follows z mem).1.1 ?_
     intro h t el content typed ref known
     obtain ⟨_, _, settled⟩ := (follows z mem).2 h t el content typed ref known
     exact op.there cover settled (was.2 z mem h t el content typed ref known)
@@ -196,7 +198,7 @@ theorem typed_declare (laws : StateLaws σ) (wf : S.WellFormed = true) {x y : St
   have mem := kept.binds y rfl (by rw [ht, Option.bind_some, ref]; rfl)
   rw [Writes.content_node well w node rfl] at content
   rw [(passes_on well.wellFormed (node?_mem node).1 (.inr (.inl rfl))).2] at known
-  exact move _ mem h _ el content ((tyOf_cases wf well.wellFormed adds.nodes (.inl (follows _ mem).1)).trans ht) ref known
+  exact move _ mem h _ el content ((tyOf_cases wf well.wellFormed adds.nodes (.inl (follows _ mem).1.1)).trans ht) ref known
 
 /-- Fresh inputs for the next act do not change the references already
 held, or the values of temporaries from the preceding acts. -/
@@ -210,8 +212,8 @@ theorem typed_supply (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
   have move := carried_same wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl a A
   refine ⟨⟨A, alive_same wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl cover al, ?_⟩, ?_, ?_⟩
   · intro x mem
-    obtain ⟨has, tracked⟩ := follows x mem
-    exact ⟨has, move.tracked x has (fun _ _ => trivial) tracked⟩
+    obtain ⟨⟨has, there⟩, tracked⟩ := follows x mem
+    exact ⟨⟨has, present_move wf wf (fun _ h => h) keeps has there⟩, move.tracked x has (fun _ _ => trivial) tracked⟩
   · unfold TypedAt
     rw [contents]
     exact was.1
@@ -235,6 +237,6 @@ theorem typed_step (laws : StateLaws σ)
   | declare => exact typed_declare laws wf formed coded kept cv lasts' was' taken output coverT
   | atomic => exact typed_atomic laws wf formed cv lasts' was' taken output coverT
   | leave => exact typed_leave laws wf formed cv lasts' was' taken output
-  | _ => exact typed_quiet_act laws wf (params cv) formed rfl kept cv lasts' was' taken output coverT
+  | _ => exact typed_quiet_act laws wf (params cv) formed coded rfl kept cv lasts' was' taken output coverT
 
 end Kernel.DescribeProof.HeldReferences

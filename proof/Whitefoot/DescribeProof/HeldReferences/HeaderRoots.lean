@@ -259,7 +259,7 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     rw [name] at typed
     exact (al.root r x p _ mem ordinary place typed).1
   refine ⟨fun u tu x tx hu hx => al.aligned u tu x tx hu.1 hx.1,
-    ?_, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed (entered_plain stay), ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed (entered_plain stay), ?_, ?_, ?_⟩
   · intro x tx spot
     obtain ⟨y, mem, covers⟩ := al.inside x tx spot.1
     exact ⟨y, header_covers laws derives A formed stay keeps apart
@@ -304,6 +304,12 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     obtain ⟨z, old', _⟩ := header_input_type laws derives A formed shares stay mem' typed'
     rw [formal] at ordinary other
     exact al.apart r y t r' z p p' old ordinary yt ref old' other place place'
+  · intro r x mem t typed ref known
+    obtain ⟨ty, refers⟩ := Option.isSome_iff_exists.1 ref
+    obtain ⟨y, old, yt, ky, same⟩ := header_binding laws derives A formed own described retained cover al after
+      mem typed refers known
+    rw [same]
+    exact al.filled r y old t yt ref ky
 
 /-- The first arrival needs only the references carried by the entering
 acts. The same valuation supplies both parts of the invariant. -/

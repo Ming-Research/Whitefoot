@@ -37,7 +37,7 @@ def HoldsWithin (t : Store) : Prop :=
     ∀ q ∈ v.places, ExitFacts.accessible act q.root
 
 theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
-    (reach : R.Reached m) : HoldsWithin m.store := by
+    {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) : HoldsWithin m.store := by
   intro act x v hv q hq
   cases ht : v.targets with
   | none =>
@@ -159,13 +159,12 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- Every machine of an execution holds references only into what the activation
 of each may read. -/
-theorem stores_within {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
-    ∀ n ∈ ms, HoldsWithin n.store := by
+theorem stores_within {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) : ∀ n ∈ m :: prior, HoldsWithin n.store := by
   intro n hn
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem hn
-  exact holds_within (R := w.realized src env start received)
-    (owned_reached h free (newest_reached (execution_suffix ms n earlier ex ⟨later, eq.symm⟩))).1
+  exact holds_within (R := w.realized src env start received) (h.suffix ex ⟨later, eq.symm⟩).landed.arrived
 
 /-- Each root an arrival places is at one the activation it is read in may
 read. -/
@@ -405,6 +404,7 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
   · exact launch_begins names _ _ _
   · rw [plain]
     show Begins _ ((R.code src).plainRow pt act)
+    have resume : (pt.phase == loopLaunchPhase) = false := beq_eq_false_iff_ne.2 (by unfold loopLaunchPhase; omega)
     have leave : (pt.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
     unfold SiteCode.plainRow
     split
@@ -416,7 +416,7 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
         · exact True.intro
         · rename_i pi info
           exact counter_apart (pt := pt) (names k (List.mem_of_find?_eq_some found)) info act
-      · simp only [leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      · simp only [resume, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
         exact fresh_begins names plain fresh _
 
 /-- The slots agree at an arrival where they agreed at one whose store has what

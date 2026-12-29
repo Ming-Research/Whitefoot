@@ -99,7 +99,7 @@ L8's `TransfersExtend` gives a loop header's intermediate states `headerSummarie
 - rejected: an agent proposed that the header's piece prove those two states well formed itself, the shared statement unchanged; the architect rejected it for the owner, because it repeats the transfer piece's work on the header, an estimated several hundred lines.
 
 ### decision l8-unwritten-kept-keeps-agreement-with-earlier-contents
-L8's `UnwrittenKept` compares each iteration with the one before, keeps agreement with every earlier content, and lets only a whole-root write or a summary empty or fill a root.
+L8's `UnwrittenKept` compares each iteration with the last, keeps agreement with all earlier contents, and lets only a whole-root write or a summary empty or fill a root, unobserved referents aside.
 - rejected: an agent proposed comparing each iteration with the arrival on entering the loop; the architect rejected it for the owner, because the symbolic run would have to record each loop's entering arrival, changing its structure, the composition and the instances that use it.
 - rejected: an agent proposed keeping the comparison under a condition that the loop keep the parts above each written place and each array's length; the architect rejected it for the owner, because composing overlays across iterations is unmeasured work guessed at over a thousand lines.
 - rejected: an agent proposed counting a written root that a loop may empty as written whole in STATE-5's header; the architect rejected it for the owner, because it revises the specification, the compiler and the model and gives the header fewer facts with no correct program newly accepted.
@@ -669,6 +669,10 @@ L4 proves from which functions wait that a strand beginning an atomic statement 
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
+### decision l4-a-decision-cells-word-is-read-by-an-event-of-its-own
+Chapter 7's Lean model describes a read or a claim of a decision cell's word as an event that names the cell's handle, and no path reaches the word.
+- rejected: an agent proposed a path that goes through the handle into the word; the architect rejected it for the owner, because several handles may name one cell and any may claim it, so places that do not overlap would no longer be apart.
+
 ### decision l4-shared-state-evidence-is-a-fact-of-machines-passed
 L4 takes a begin's agreement with the creation and the state's fit at guards, row ends and a close's delivery as facts of the machines passed, but for a consumed update destination.
 - replaced: a premise of the realization over every machine an execution reaches was on main; the architect changed it for the owner, because proving it step by step would then assume later machines.
@@ -848,13 +852,18 @@ In the Lean machine and symbolic code, a test's edge into a block that runs no s
 - rejected: an agent proposed finding the edge again from the store before the row; the architect rejected it for the owner, because a scope's releases come between leaving a point and arriving at the next, so records would change at steps that do not arrive.
 
 ### decision lean-members-in-order-are-read-in-the-activation-that-reached-their-site
-Part L8 reads a call launched outside any overlap member as an arrival, at its statement, of the activation that reached the site; run in order, the next such call goes on from the state it left.
+Part L8 reads each member run in order in the activation that reached the site, renaming bindings in the store, references and trace so the next member continues from the state it left.
 - rejected: an agent proposed keeping the meaning of an arrival and giving each member a symbolic code and state of its own; the architect rejected it for the owner, because one statement would have two states to prove equal and keep equal.
 - rejected: an agent proposed proving a step-by-step correspondence with the program without sites and carrying its conclusions over; the architect rejected it for the owner, because numbering and inputs differ, every chapter's premises would be converted, and it is the most work.
+- rejected: an agent proposed looking each variable up in the activation that holds it, with no renaming; the architect rejected it for the owner, because a loop's binder and a body's locals would change place at each iteration, and the state chapter's definitions of a step need one place.
 
 ### decision lean-members-are-given-outer-references-by-value
 At an overlap site the Lean model reads the outer reference variables its members use one step before the launch and hands each member their values, overlapped or run in order.
 - rejected: an agent proposed letting a member's row follow one more reference, through the launching activation's variable; the architect rejected it for the owner, because the deep proofs that a member's rows stay local would change, and with them the statement another item is proving.
+
+### decision lean-members-hand-back-the-references-they-bind
+In Lean, overlapped or in order, a member's last step writes back each reference variable it binds that outlives it, unless the reference names a place in the member's own activation.
+- rejected: an agent proposed the starter taking the reference back at the join as it does an accumulated variable; the architect rejected it for the owner, because it changes the join step all groups share and its proofs, and a group run in order has no join.
 
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
@@ -1025,15 +1034,36 @@ The Lean model's formation of a loop header judges that each further iteration k
 For each summarized reference, the Lean model checks at loop header formation that the summary covers every target and location from every input.
 - rejected: an agent proposed proving that the earlier pass covers every target of the final pass throughout symbolic execution; the architect rejected it for the owner, because the proof would follow every operation through both passes and the header can check coverage directly.
 
+### decision lean-joins-and-edge-acts-are-checked-at-formation
+The Lean model's formation checks that a join's inputs have the same roots, a loop is entered with no unmerged whole write, and an edge has only acts a function's own code makes.
+- rejected: an agent proposed proving these of the generated code; the architect rejected it for the owner, because the proofs that use these facts then owe nothing for them, at the cost that the model may refuse more programs.
+
 ### decision lean-an-iteration-keeps-the-places-of-the-headers-roots
 L8's comparison of two arrivals at a loop's header asks the same place only of the roots the header's state has and of the counter.
 - rejected: an agent proposed asking it of every root and clearing the places an atomic statement opened when it is left; the architect rejected it for the owner, because the definition of where names lie would change and merged proofs would be redone.
 - replaced: asking it of every root was on main; the architect changed it for the owner, because a run whose loop body has an atomic statement does not meet it.
 
+### decision l8-an-iteration-links-valuations-since-the-last-visit
+L8 links each valuation at a loop's back edge to some valuation at the header's last visit, and says what the loop keeps for every stretch of the run since that visit.
+- replaced: asking that all valuations of two iterations agree on the entering state was on main; the architect changed it for the owner, because nothing fixes the values of an arm not taken, so ordinary programs do not meet it.
+- rejected: an agent proposed keeping that comparison, clearing an untaken arm's values at a join and making all others unique; the architect rejected it for the owner, because shared join and header definitions would change and each statement and call would need a uniqueness proof.
+
 ### decision lean-ownership-check-judges-invariant-reads
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
 - rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.
+
+### decision lean-referent-paths-take-the-selection-reads-as-a-premise
+The Lean proof for paths below a reference parameter assumes the row or contract observes what selects a slot or payload when the type and bound alone do not determine it.
+- rejected: an agent proposed a second check at acceptance that the row names the element or enum; the architect rejected it for the owner, because a row can name just a field of the element and a requirement alone can establish a variant [EFF-2, REF-1].
+
+### decision lean-parameter-contents-are-claimed-while-the-parameter-is-valid
+The Lean proof claims typed content for the version of a parameter's referent only while the parameter is valid and never assigned, and for what a used reference selects.
+- rejected: an agent proposed that every parameter's version has content of its type at every point; the architect rejected it for the owner, because a parameter the row does not name can end in the function's own write, and a loop then takes a version with nothing there, or a value of another type.
+
+### decision lean-a-read-names-a-value-of-its-type
+In the Lean model a taken read, direct or through a reference, names a value of its node's type, also where it names an older value again.
+- rejected: an agent proposed leaving the step as it was and proving by an induction over the whole execution that older values have their types; the architect rejected it for the owner, because it would go through calls, joins and loop headers again for the same theorem.
 
 ### decision lean-header-formation-checks-the-list-of-writes
 When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.
@@ -1052,3 +1082,13 @@ The Lean model compares members using all values and facts each has at its acces
 That a library definition does what its row of the operation table says is a condition the Lean proof has to prove, and no part of the trusted base.
 - rejected: an agent proposed one more sentence for it in the trusted base's condition on these definitions; the architect rejected it for the owner, because the definitions are written from the table, and what can be proved should not be trusted.
 - rejected: an agent proposed that a caller's state know only the postconditions; the architect rejected it for the owner, because the state would then know fewer facts than the draft gives.
+
+### decision third-whole-program-uses-the-heap
+The third Lean case uses the unchanged heap_run program for its boxed window, library calls, move and derived release.
+- rejected: an agent proposed the IPv4 checksum program for constants and ranges; the architect rejected it for the owner, because it lacks release and needed constant, range and length support (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
+- rejected: an agent proposed a new example combining all four features; the architect rejected it for the owner, because it would need the same three additions and give up an existing program (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
+
+### decision heap-case-separates-acceptance-and-execution
+The heap case separates the window model, the statements, the acceptance and execution proofs and their composition, with both proofs using the same statements.
+- rejected: an agent proposed a single sequential proof change; the architect rejected it for the owner, because it would hold the window fix until both proofs were ready, prevent parallel work and require one large review.
+- rejected: an agent proposed extending the provisional derivation for an earlier start; the architect rejected it for the owner, because the equality, length and version work would be discarded and part of the acceptance proof repeated.

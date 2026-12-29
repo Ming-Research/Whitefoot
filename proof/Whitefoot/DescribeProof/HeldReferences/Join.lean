@@ -106,7 +106,8 @@ theorem settled_cond {S : State σ} {v : SValuation} {s : Store} {A : Place → 
     {h : Held} {ty : σ.Ty} (was : Settled σ S v s A tg h ty) (c : Cond) :
     Settled σ S v s A { tg with cond := c } h ty :=
   ⟨was.at_, was.places, was.word, was.base, was.source,
-    ⟨was.fixed.proj, was.fixed.proper, was.fixed.apart, was.fixed.source, was.fixed.slots, was.fixed.sunk⟩⟩
+    ⟨was.fixed.proj, was.fixed.proper, was.fixed.apart, was.fixed.source, was.fixed.slots, was.fixed.sunk,
+      was.fixed.counted, was.fixed.noLength⟩⟩
 
 open JoinStages JoinCovered
 
@@ -218,7 +219,7 @@ theorem alive_join {j : String} {fork : State σ} {inputs : List (State σ)} {i 
       intro known
       rw [← known_in wf take.jwf take.sub has]
       exact (joined_selected take.jwf node input take.took (evalAll σ w J) known).1
-    refine .inr ⟨?_, ?_, ?_, ?_, ?_, .inl ⟨y, old, sameTy.symm, rfl, formal r⟩⟩
+    refine .inr ⟨?_, ?_, ?_, ?_, ?_, .inl ⟨y, old, sameTy.symm, rfl, formal r⟩, ?_⟩
     · intro plain p t place typed
       exact al.root r y p t old ((formal r).symm.trans plain) place (sameTy.symm.trans typed)
     · intro _ p place valid
@@ -239,6 +240,11 @@ theorem alive_join {j : String} {fork : State σ} {inputs : List (State σ)} {i 
       cases found
       intro eq
       cases eq
+    · intro t typed ref known
+      have same : contentIn (evalAll σ w J) x = contentIn (evalAll σ w J) y :=
+        (node_content take.jwf w node).trans (joined_content J w (evalAll σ w J) x ty take.took input)
+      rw [same, content_kept wf take.jwf take.sub keeps has]
+      exact al.filled r y old t (sameTy.symm.trans typed) ref (before known)
 
 /-- Each binding that survives the join has a version on the input
 taken. Its referent type needs no information about roots that disappear

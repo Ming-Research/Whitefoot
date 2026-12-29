@@ -57,10 +57,12 @@ theorem head_unwritten (h : CallReturned σ st info v a a' params result) {d : P
       have this : q.covers d = false := off _ mem
       rw [← eq, ov_covers_refl] at this
       cases this
-    obtain ⟨hp, tg, ps, qs', before, after, length⟩ :=
+    obtain ⟨hp, tg, ps, qs', before, after, length⟩ | ⟨m, n, before, after, numbers⟩ :=
       StateProof.CallWrites.ancestors_agg (all q listed).2.2.2 above ne fun y hy => off _ hy
-    rw [StateProof.ownedAt_get before, StateProof.ownedAt_get after]
-    exact .agg length
+    · rw [StateProof.ownedAt_get before, StateProof.ownedAt_get after]
+      exact .agg length
+    · rw [StateProof.ownedAt_get before, StateProof.ownedAt_get after]
+      exact .keyed numbers
   · have same := held_unwritten h (p := d) fun w mem => by
       rw [Place.overlaps, off w mem, Bool.false_or]
       exact Bool.eq_false_iff.2 fun above => over ⟨w, mem, above⟩

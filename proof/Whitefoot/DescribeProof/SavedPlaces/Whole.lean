@@ -6,23 +6,32 @@ import Whitefoot.DescribeProof.SavedPlaces.Steps
 
 The invariant along a run is carried from the entry of an activation through its
 steps and returns. What it says of the input to a header gives both visits.
+`SavedPlacesNamed` speaks of every program. It is proved here of a program with
+`Reader.NoLengthReferences`, as what each live reference selects is
+(`HeldReferences/Proved.lean`). #2268 is to take that premise away.
 -/
 
 namespace Kernel.DescribeProof.SavedPlaces
 
 open StateProof HeldReferences
 
-theorem savedPlacesNamed : SavedPlacesNamed := by
-  intro covered formed _ ways _ R w permits src env start received h free m prior so
-  have know := FormalsApart.runsKnown covered formed h
+/-- What `SavedPlacesNamed` says of a program that refers to no length of selected
+entries. The run that gives the names gives what each reference selects, so it takes
+neither `ReferencesSelect` nor `SourceRootsTyped`. -/
+theorem savedPlaces_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
+    EveryDescribed fun R src _ _ m prior => R.NoLengthReferences src →
+      HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior := by
+  intro R w permits src env start received h free m prior so plain
+  have know := FormalsApart.runsKnown covered formed h.static
   have accepts := h.accepts
   have way := ways R w permits src env start received h free m prior so
   have types := typed_steps know accepts
   have validity := returning_validity h covered formed free so.execution
-  have resume := returning_empty_tags h covered formed free so.execution
-  have returns := return_points (P := True) h covered formed free so.execution way (fun _ => types) validity
+  have resume := returning_empty_tags h covered formed free so.execution so.calls
+  have returns := return_points (P := True) h covered formed free so.execution so.calls way plain (fun _ => types) validity
   have live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True) := fun s act =>
-    run_points h free (EntryRows.noTransfer_before h covered free so) so.execution know way (fun _ => types) returns s act
-  exact visits h covered (inputs_named know accepts way types (names_step know accepts) validity resume live)
+    run_points h free (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
+      know way plain (fun _ => types) returns s act
+  exact visits h.static covered (inputs_named know accepts way plain types (names_step know accepts) validity resume live)
 
 end Kernel.DescribeProof.SavedPlaces

@@ -131,7 +131,7 @@ theorem captured_step (laws : StateLaws σ) (entries : HasEntry S) (act : Act σ
     · exact .inl (Prod.mk.inj eq).1
     · exact .inr ⟨k, (List.mem_filter.1 old).1⟩
   | atomic root ver ty site =>
-    obtain ⟨known, roots⟩ := atomic_from S root ver ty site
+    obtain ⟨known, roots, _⟩ := atomic_from S root ver ty site
     obtain ⟨_, _, _, entry, _, places, _⟩ := taken
     have parts := formed
     simp only [Act.formedIn, Bool.and_eq_true] at parts

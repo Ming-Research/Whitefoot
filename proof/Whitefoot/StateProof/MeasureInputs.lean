@@ -116,7 +116,7 @@ theorem entry_inputs (laws : StateLaws σ) (entry : EntryArrival σ sig a) :
       rw [Option.some.inj (h.symm.trans hr)]⟩
   let pair := (entryRoots σ sig).valuesFor (entryNames σ sig) (entryRoots σ sig).rootVer (some (entryUses σ sig))
   exact (covered_with_selections laws wf ev roots held (entryRoots_sources laws entry _ roots)
-    (t := pair.1) (m := pair.2) rfl own).2.2.2.2 u member b y sel mapped len bases
+    (t := pair.1) (m := pair.2) rfl own).2.2.2.2 u member b y sel mapped len (bases.selected _)
 
 section Read
 

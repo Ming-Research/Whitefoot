@@ -243,6 +243,50 @@ theorem choice_root (formed : h.formedIn E nexts = true)
   rw [ite_eq_right eq] at selected
   cases selected
 
+theorem of_not_not_true {b : Bool} (h : ¬ (!b) = true) : b = true := by
+  cases b with
+  | true => rfl
+  | false => exact absurd rfl h
+
+/-- The one target the summary of a live holder selects has values of `u64` at the
+subscripts of its path. -/
+theorem summary_counts {st : State σ} {h : HeaderInfo} {w : SValuation} {a : ArrivalAt σ}
+    (hs : SummaryHolds σ st h w a) {r : String} {ls : List HeaderLoc} (hp : (r, ls) ∈ h.summaries) {p : Place}
+    (hpl : a.place r = some p) (hlive : σ.refValid a.history p.root = true) {t : RefTarget}
+    (one : ((headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r)).filter
+      (RefTarget.selected w (evalAll σ w (headerSummaries st h))) = [t]) :
+    CountedPath σ (headerSummaries st h) w t.path := by
+  obtain ⟨x, refTy, ty, hst, hty, hrf, t', one', _⟩ := ClauseReads.summary_agrees hs hp hpl hlive
+  obtain rfl := (List.cons.inj (one.symm.trans one')).1
+  unfold SummaryHolds summaryAgreement at hs
+  have h1 := List.all_eq_true.1 hs (r, ls) hp
+  dsimp only [Id.run, pure, bind] at h1
+  cases hsame : sameHeld (some x) (contentIn (evalAll σ w (headerSummaries st h)) (h.summaryName r)) with
+  | false => simp [hpl, hst, hty, hrf, hsame] at h1
+  | true =>
+  generalize hsel : ((headerSummaries st h).targetsOf (headerSummaries st h).nodes.length
+      (h.summaryName r)).filter (RefTarget.selected w (evalAll σ w (headerSummaries st h))) = sel at h1
+  obtain rfl := hsel.symm.trans one
+  cases hch : t.choice with
+  | none => simp [hpl, hst, hty, hrf, hsame, hlive, hch] at h1
+  | some key =>
+  cases hsv : contentIn (evalAll σ w (headerSummaries st h)) key with
+  | none => simp [hpl, hst, hty, hrf, hsame, hlive, hch, hsv] at h1
+  | some saved =>
+  cases hsx : saved.same x with
+  | false => simp [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx] at h1
+  | true =>
+  simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx, Bool.not_true, Bool.false_eq_true, ite_false] at h1
+  split at h1
+  · cases h1
+  · next ok =>
+    have all := of_not_not_true ok
+    intro y mem
+    have each := List.all_eq_true.1 all y mem
+    split at each
+    · next z eq => exact ⟨z, eq, each⟩
+    · cases each
+
 /-- Pair the unique target selected by the summary with the settled
 input target it describes. The incoming binding supplies the location
 facts even if the header has shortened its path. -/
@@ -258,7 +302,8 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
     ∃ l ∈ ls, ∃ tg, l.describes tg = true ∧ Settled σ I v a.store P tg g ty ∧
       ((headerSummaries E h).targetsOf (headerSummaries E h).nodes.length x).filter
         (RefTarget.selected w (evalAll σ w (headerSummaries E h))) = [h.target (headerBases E h) r l] ∧
-      targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r l) g ty = true := by
+      targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r l) g ty = true ∧
+      CountedPath σ (headerSummaries E h) w (h.target (headerBases E h) r l).path := by
   have ok := HeaderSummary.headerFormed_of formed
   have wf := (headerSummaries_made laws (wellFormed_iff.1 A.wE) (headerOk_of formed)).wf.wellFormed
   obtain ⟨_, _, D⟩ := (HeaderSummary.summariesShape ok).done r ls hr
@@ -280,21 +325,22 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
   have member : tg ∈ I.targetsOf I.nodes.length y :=
     (List.mem_filter.1 (show tg ∈ (I.targetsOf I.nodes.length y).filter (RefTarget.selected v (evalAll σ v I))
       by rw [one]; exact List.mem_cons_self)).1
-  obtain ⟨l, hl, fits⟩ := List.any_eq_true.1 (List.all_eq_true.1 input.1.2 tg member)
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.1 (List.all_eq_true.1 input.1.2 tg member)
+  have fits : l.describes tg = true := (Bool.and_eq_true_iff.1 both).1
   have root : l.root = tg.root := by
     unfold HeaderLoc.describes at fits
     exact beq_iff_eq.1 ((Bool.and_eq_true _ _).mp fits).1
   have summed : h.summaries.any (·.1 == r) = true := List.any_eq_true.2 ⟨(r, ls), hr, by simp⟩
   obtain ⟨target, selected, good⟩ := summary_selected wf formed from_.1 hz summed typed ref at_ held valid
-  have targets : (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length x =
-      ls.map (h.target (headerBases E h) r) := by
+  have shared : (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length x =
+      (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length (h.summaryName r) := by
     have name : x = HeaderSummary.versionName h r := D.root (r, x) mem rfl
     rw [name]
-    exact (show (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length
-      (HeaderSummary.versionName h r) =
-      (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length (h.summaryName r)
-      from ReadKey.targetsOf_node wf (node?_mem D.version).1).trans
-        (ReadKey.targetsOf_node wf (node?_mem D.value).1)
+    exact ReadKey.targetsOf_node wf (node?_mem D.version).1
+  have targets : (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length x =
+      ls.map (h.target (headerBases E h) r) :=
+    shared.trans (ReadKey.targetsOf_node wf (node?_mem D.value).1)
+  have counts := summary_counts from_.1 hr at_ valid (shared ▸ selected)
   have hit : target ∈ ((headerSummaries E h).targetsOf (headerSummaries E h).nodes.length x).filter
       (RefTarget.selected w (evalAll σ w (headerSummaries E h))) := by rw [selected]; exact List.mem_cons_self
   rw [targets] at hit
@@ -303,7 +349,7 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
   have root' := choice_root formed wf hr hl' from_ at_ valid (HeaderArrived.incoming_one hy one) chosen
   have equal := SavedPaths.one_location ok hr hl' hl (root'.trans root.symm)
   subst l'
-  exact ⟨l, hl, tg, fits, settled, selected, good⟩
+  exact ⟨l, hl, tg, fits, settled, selected, good, counts⟩
 
 /-- Shortening a path never introduces a step. A nonempty path in the
 summary therefore has the same parent location in the input. -/

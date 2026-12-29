@@ -314,7 +314,8 @@ open StateProof StateProof.Extend StateProof.Growing HeldReferences
 
 example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt}
-    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src) (types : TypesStep R src)
+    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src) (types : TypesStep R src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       HoldsInState R src SavedAt (SPt.of f.point) (R.reading src m prior s f) inputs)
@@ -334,11 +335,11 @@ example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List 
       (S.targetsOf S.nodes.length (S.canon ref)).filter
         (RefTarget.selected w (evalAll (R.setting src) w S)) = [t] →
       contentIn (evalAll (R.setting src) w S) (S.canon ref) = some g →
-      t.capture ≠ .plain →
+      t.entriesLength = false → t.capture ≠ .plain →
       heldWithin (R.setting src) S w t (t.capture.source (S.canon ref)) = true := by
   obtain ⟨made, _, within_⟩ :=
-    source_within_prefix know accepts types trace point step listed origin taken output cover
-  exact ⟨made, fun _ _ _ available known refer one content _ => within_ available known refer one content⟩
+    source_within_prefix know accepts plain types trace point step listed origin taken output cover
+  exact ⟨made, fun _ _ _ available known refer one content ordinary _ => within_ available known refer one content ordinary⟩
 
 end Kernel.DescribeProof.SavedPlaces
 

@@ -166,7 +166,7 @@ theorem host_quiet {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
       (Nat.lt_succ_of_lt lt)).1
   · obtain ⟨_, _, run⟩ := ok
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-    have reached := (owned_reached h free reach).1
+    have reached := (h.runsAt free reach).owned.1
     refine (row_unbound (R := w.realized src env start received) (u := store) reached s
       (calls_bind_none calls row.row) act).trans ((immediate_silent ?_ run).quiet act)
     obtain ⟨_, _, _, targets, _, passed, fit, _⟩ := given
@@ -198,7 +198,7 @@ theorem delayed_heads {R : Reader} {src : SourceProgram} {env : Env} {start : En
   have refers := held_targets (h := held) (z := z) (List.mem_append.mpr (hz.imp_left And.left))
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-  have reached := (owned_reached h free reach).1
+  have reached := (h.runsAt free reach).owned.1
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reached _ _ _ root refers
   have calls : (Control.host fn args true dest writes next).Calls := trivial
   obtain ⟨quiet, allocated⟩ := called_quiet h free ex sub calls row before after
@@ -261,7 +261,7 @@ theorem host_machine_heads {R : Reader} {src : SourceProgram} {env : Env} {start
     simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at ok
     obtain ⟨_, _, run⟩ := ok
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-    have reached := (owned_reached h free reach).1
+    have reached := (h.runsAt free reach).owned.1
     have inv := inv_reaches reach (inv_start (R.started src start received))
     have allocated := inv.acts act (inv.bound act x (by rw [root]; rfl))
     have rel := (FrameStep.Rel.refl (s := s) inv).row (y := s) row.row
@@ -296,6 +296,7 @@ theorem return_heads (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (calls : ∀ n ∈ ms, n.CallsOrLaunch (R.code src))
     {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
     {inputs args : SValuation → Prop} (ended : R.CallEnded src s act ms p q a a1 args a2)
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
@@ -312,12 +313,12 @@ theorem return_heads (h : DescribePremises w permits src env start received)
   obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, passedArgs, within, row, rfl, rfl,
     ends, given, leaves⟩ := ended
   have sub := (List.suffix_cons now prior).trans within
-  have know := FormalsApart.runsKnown covered formed h
+  have know := FormalsApart.runsKnown covered formed h.static
   cases ends with
   | body entry passed dests resume top rs ends _ =>
     change CalleeEnds R src prior s g.act earlier top rs atEnd at ends
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-    rw [← Others.read_ready h free reach row.ready, row.own] at ends
+    rw [← Others.read_ready (h.runsAt free reach).toLandsAt row.ready, row.own] at ends
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
     intro z d above hz
     exact body_heads h free ex sub row ends (a := R.reading src made earlier s g) rfl taken
@@ -343,7 +344,8 @@ theorem return_heads (h : DescribePremises w permits src env start received)
         (host_machine_heads h free ex within row host wrote (held := held) before_ still z d above hz)
     · exact head_unwritten returned fun x hx => Bool.eq_false_iff.2 fun cover => over ⟨x, hx, cover⟩
   | joined =>
-    exact unwritten_heads returned (ClauseReads.joined_passes_none h.reads into row.row)
+    have phase := ClauseReads.ready_sourcePhase (calls made ((row.before.trans sub).subset List.mem_cons_self)) row.ready
+    exact unwritten_heads returned (ClauseReads.joined_passes_none h.reads phase into row.row)
   | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
     have call := ClauseReads.continuation_formed know.formed into state
     have argsAt := given _ _ _ _ into state v admits covers

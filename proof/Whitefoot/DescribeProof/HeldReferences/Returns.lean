@@ -108,8 +108,8 @@ theorem anchor_tags {S : State σ} {v : SValuation} {s t : Store} {h : Held} {tg
     cases es with
     | nil => exact empty base ks rfl
     | cons e rest =>
-      obtain ⟨_, _, _, _, _, _, _, _, _, way⟩ := targetAt_open target
-      exact (held e List.mem_cons_self).upper (way.2.each e List.mem_cons_self).1
+      obtain ⟨_, _, _, _, run⟩ := targetAt_run target
+      exact (held e List.mem_cons_self).upper (run.each e List.mem_cons_self).1
 
 theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
     (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) (al : Alive σ S v a A)
@@ -119,7 +119,7 @@ theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
       σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
       contentIn (evalAll σ v S) ver = some g → ∀ x ∈ heldPlaces g, TagsAbove a.store b.store x) :
     Alive σ S v b (UnchangedAbove a.store b.store A) := by
-  refine ⟨aligned_return al.aligned, ?_, ?_, ?_, ?_, al.refers, al.clean, al.plain, al.own, ?_⟩
+  refine ⟨aligned_return al.aligned, ?_, ?_, ?_, ?_, al.refers, al.clean, al.plain, al.own, ?_, al.filled⟩
   · intro x tx hx
     obtain ⟨y, mem, above⟩ := al.inside x tx hx.1
     exact ⟨y, (cover_places place).2 mem, above⟩
@@ -192,7 +192,7 @@ theorem alive_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v 
     rcases call_root_version laws wf formed mem with old | ⟨_, _, y, root, ty⟩
     · exact ⟨x, old, (tyOf_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ old)))).symm⟩
     exact ⟨y, mem_of_lookup _ root, ty.symm⟩
-  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro x tx hx
     obtain ⟨y, mem, over⟩ := al.inside x tx hx
     refine ⟨y, cover_kept wf well sub inputs ?_ mem, over⟩
@@ -255,6 +255,12 @@ theorem alive_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v 
     obtain ⟨k, prior, _⟩ := older s z other
     rw [formal] at own hd
     exact al.apart r y t s k p u old own (ty.trans typed) ref prior hd at_ there
+  · intro r x mem
+    rcases call_root_version laws wf formed mem with old | ⟨_, unknown, _⟩
+    · exact present_move wf well sub inputs (has_of_isVer (wf_rootVer wf _ old)) (al.filled r x old)
+    intro _ _ _ known
+    rw [unknown] at known
+    cases known
 
 /-- A row attributed to the selected root rules out a read-only
 argument. Keep the type of each argument place, even when the row
@@ -297,6 +303,7 @@ def ArgumentSource (S : State σ) (pre : List (Act σ)) (a : ArrivalAt σ)
 /-- Recover the argument places in the very set used to interpret the
 caller's bindings. The set is chosen before the argument and its row. -/
 theorem call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src)
     {p q : SPt} {pre post : List (Act (R.setting src))} {S : State (R.setting src)}
     {info : CallInfo (R.setting src)} {a b c : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
@@ -316,9 +323,9 @@ theorem call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
           Settled (R.setting src) T v b.store A tg h ty ∧
           rowPlaces (R.setting src) T v b.store (T.canon ref) tg row = some qs ∧
           ∀ d ∈ qs, ∀ x ∈ h.typedPlaces ty, A x.1 x.2 := by
-  have listed := (call_transfer know accepts into state).1
+  have listed := (call_transfer accepts know.reads into state).1
   have wf := know.states p S state
-  obtain ⟨A, al, tracked⟩ := transfer_tracked know accepts (p := p) (pre := pre) (post := [])
+  obtain ⟨A, al, tracked⟩ := transfer_tracked know accepts plain (p := p) (pre := pre) (post := [])
     (by rw [List.append_nil]; exact listed) wf taken here holds cover
   refine ⟨A, al, ?_⟩
   intro ref row h t ty mem source content typed refers known
@@ -328,7 +335,7 @@ theorem call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
   · exact .inr (.inl made)
   refine .inr (.inr ⟨h, ?_, content⟩)
   subst pre
-  obtain ⟨_, ok, _⟩ := transfer_kept know accepts listed
+  obtain ⟨_, ok, _⟩ := transfer_kept know accepts plain listed
   exact saved_argument know.laws (before := before) (since := since) (act := act) wf ok gives old new operands
     (fun r ver x hx place => spare r ver x hx (by rw [← cover.2.1]; exact place))
 
@@ -407,7 +414,8 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
-    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (calls : ∀ n ∈ ms, n.CallsOrLaunch (R.code src)) :
     ReturningEmptyTags R src ms := by
   intro s act p q a a1 args a2 ended pre info post S into state inputs _ taken
   dsimp only
@@ -421,7 +429,7 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
     cases known
   | none =>
     have holds := (ordinary_held cover mem formal binding).1.trans content
-    have heads := WaysKept.return_heads h covered formed free ex ended into state taken hv cover back
+    have heads := WaysKept.return_heads h covered formed free ex calls ended into state taken hv cover back
       mem binding holds valid still
     exact heads.support_tags base.toPlace List.mem_cons_self d above
 
@@ -430,12 +438,14 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
-    (ways : KeepsWays R src env start m prior) (types : P → TypesStep R src)
+    (calls : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src))
+    (ways : KeepsWays R src env start m prior)
+    (plain : R.NoLengthReferences src) (types : P → TypesStep R src)
     (validity : ReturningValidity R src (m :: prior))
     : ReturnPoints R src (m :: prior) P := by
-  have know := FormalsApart.runsKnown covered formed h
+  have know := FormalsApart.runsKnown covered formed h.static
   have accepts := h.accepts
-  have resume := returning_empty_tags h covered formed free ex
+  have resume := returning_empty_tags h covered formed free ex calls
   intro s act p q a b a1 a2 inputs args out trace back ended ih T state w hw cw
   have laws := know.laws
   have actual := back
@@ -456,10 +466,10 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     have more := readMeasures_more laws (wellFormed_iff.1 well)
     have before := FormsProof.covers_down laws well cw
     refine AtPoint.quiet well more.wf.wellFormed more.quiet (fun _ _ => rfl) before cw
-      (transfer_points know accepts types (continuation_listed into at_) called rest ?_ w hw before)
+      (transfer_points know accepts plain types (continuation_listed into at_) called rest ?_ w hw before)
     intro u hu cu
     obtain ⟨v, hv, cv, keeps⟩ := hu.1
-    have startAt := transfer_points know accepts types (call_transfer know accepts into at_).1 wf taken
+    have startAt := transfer_points know accepts plain types (call_transfer accepts know.reads into at_).1 wf taken
       (ih S at_) v hv cv
     obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
     obtain ⟨callBack, given⟩ := returned v hv cv

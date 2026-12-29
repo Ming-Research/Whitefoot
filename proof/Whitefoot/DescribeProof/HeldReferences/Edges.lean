@@ -8,7 +8,7 @@ import Whitefoot.DescribeProof.VersionsKept
 # The edges between two points
 
 What acceptance says of the acts of an edge (`State.temporariesKept`) is what they are
-followed by (`actsKept_of`, `edge_kept`). A point whose state adds values and facts to
+followed by (`actsKept_of`). A point whose state adds values and facts to
 that of the edge keeps each reference its target (`lasts_measured`), and so does a change
 others make while the activation stands at a point (`lasts_settled`).
 -/
@@ -23,7 +23,8 @@ variable {σ : StateSetting}
 
 /-! ## What the code says of an edge -/
 
-theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true) : Coded S act := by
+theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
+    (plain : S.formsNoLength [act] = true) : Coded S act := by
   cases act with
   | write root place w ver =>
     cases w with
@@ -41,16 +42,23 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true) : Code
   | constant name c => exact (Bool.false_ne_true h).elim
   | leave root => exact Option.isNone_iff_eq_none.1 h
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h
+  | refPart name ref path ty =>
+    have h : S.partOrdinary ref path = true := (Bool.and_eq_true_iff.1 plain).1
+    refine fun t mem => ?_
+    have one := Bool.and_eq_true_iff.1 (List.all_eq_true.1 h t mem)
+    exact ⟨one.1, by simpa only [Bool.not_eq_true'] using one.2⟩
   | _ => trivial
 
 theorem actsKept_of : ∀ {acts : List (Act σ)} {S : State σ} {made : List String}, S.actsFormed acts = true →
-    S.temporariesKept made acts = true → ActsKept S made acts
-  | [], _, _, _, _ => trivial
-  | act :: acts, S, made, formed, kept => by
+    S.temporariesKept made acts = true → S.formsNoLength acts = true → ActsKept S made acts
+  | [], _, _, _, _, _ => trivial
+  | act :: acts, S, made, formed, kept, plain => by
+    have plain := Bool.and_eq_true_iff.1 plain
     have formed := Bool.and_eq_true_iff.1 formed
     simp only [State.temporariesKept, Bool.and_eq_true] at kept
     obtain ⟨⟨⟨binds, divides⟩, whole, edge⟩, rest⟩ := kept
-    refine ⟨formed.1, coded_of edge, ⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩, actsKept_of formed.2 rest⟩
+    refine ⟨formed.1, coded_of edge (Bool.and_eq_true_iff.2 ⟨plain.1, rfl⟩), ⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩,
+      actsKept_of formed.2 rest plain.2⟩
     · rw [eq] at binds
       have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || made.contains (S.canon x)) = true := binds
       rw [refers] at one
@@ -67,34 +75,6 @@ theorem actsKept_of : ∀ {acts : List (Act σ)} {S : State σ} {made : List Str
       · exact .inr (List.contains_iff_mem.1 one)
 
 variable {c : SrcCode σ} {derives : State σ → Obligation → Bool}
-
-/-- The acts of an edge into a point that has a state, and of a next-header input. -/
-theorem edge_kept (formed : CodeFormed σ c derives) {p q : SPt} {T st : State σ} {acts : List (Act σ)}
-    (state : stateAt c derives q = some T)
-    (edge : (p, acts) ∈ (SymCode.into c q : Into σ SPt).edges ++ SymCode.nextInputs c q)
-    (at_ : stateAt c derives p = some st) (ok : st.actsFormed acts = true) : ActsKept st [] acts := by
-  have here := formed.2 q (Formed.states_fed c derives q T state).1
-  simp only [SymCode.formedAt, SymCode.temporariesKept, Bool.and_eq_true] at here
-  have one := List.all_eq_true.1 here.1.2.1.1 (p, acts) edge
-  change (stateAt c derives p).all (·.temporariesKept [] acts) = true at one
-  rw [at_] at one
-  exact actsKept_of ok one
-
-/-- The acts after a call's return, where the call's result is a reference made. -/
-theorem after_kept (formed : CodeFormed σ c derives) {p q : SPt} {T st : State σ} {before after : List (Act σ)}
-    {info : CallInfo σ} (state : stateAt c derives q = some T)
-    (into : SymCode.into c q = .continuation p before info after) (at_ : stateAt c derives p = some st)
-    (ok : (callContinuation σ (st.applyAll before) info).actsFormed after = true) :
-    ActsKept (callContinuation σ (st.applyAll before) info)
-      [(callContinuation σ (st.applyAll before) info).canon info.result] after := by
-  have here := formed.2 q (Formed.states_fed c derives q T state).1
-  simp only [SymCode.formedAt, SymCode.temporariesKept, Bool.and_eq_true] at here
-  have one := here.1.2.1.2
-  rw [into] at one
-  change ((stateAt c derives p).all fun st => (callContinuation σ (st.applyAll before) info).temporariesKept
-    [(callContinuation σ (st.applyAll before) info).canon info.result] after) = true at one
-  rw [at_] at one
-  exact actsKept_of ok one
 
 theorem rooted_at (formed : CodeFormed σ c derives) {q : SPt} {T : State σ} (state : stateAt c derives q = some T) :
     T.formalsRooted = true := by
@@ -114,8 +94,9 @@ theorem lasts_quiet {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForm
   have took : w.took = u.took := coverT.1.trans coverS.1.symm
   have place : w.place = u.place := coverT.2.1.trans coverS.2.1.symm
   exact ⟨A, alive_same wS wT quiet.adds.nodes quiet.roots quiet.formal? keeps took place coverS al, fun x mem =>
-    ⟨quiet.adds.kept.has (follows x mem).1,
-      (carried_same wS wT quiet.adds.nodes quiet.roots quiet.formal? keeps took place a A).tracked x (follows x mem).1
+    ⟨⟨quiet.adds.kept.has (follows x mem).1.1,
+        present_move wS wT quiet.adds.nodes keeps (follows x mem).1.1 (follows x mem).1.2⟩,
+      (carried_same wS wT quiet.adds.nodes quiet.roots quiet.formal? keeps took place a A).tracked x (follows x mem).1.1
         (fun _ _ => trivial) (follows x mem).2⟩⟩
 
 theorem lasts_measured (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = true) (quiet : Quiet S T)

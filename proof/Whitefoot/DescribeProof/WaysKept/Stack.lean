@@ -289,7 +289,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
     (after : earlier.length < later.length) (live : n.ended = none) {a : ActId} (mine : a.1 = act.1)
     (there : a ∈ made.store.acts) : a ∈ n.store.acts := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => owned_reached h free reach
+      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => (h.runsAt free reach).owned
   have within := before.trans sub
   have exn := execution_suffix ms n later ex within
   have inside : (made :: earlier) <:+ (n :: later) := by
@@ -300,7 +300,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
   obtain ⟨reached, run⟩ := good made reach
   have plain : ∀ (x : Machine SourcePt) (rest : List (Machine SourcePt)), (x :: rest) <:+ ms → ∀ f, Ready x s f →
       f.readAct = f.act := fun x rest sub' f ready =>
-    read_ready h free (newest_reached (execution_suffix ms x rest ex sub')) ready
+    read_ready (h.runsAt free (newest_reached (execution_suffix ms x rest ex sub'))).toLandsAt ready
   have own : g.act = act := (plain made earlier (row.before.trans sub) g row.ready).symm.trans row.own
   obtain ⟨going, st, found, done, pending, mode, callers, frames⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
@@ -341,7 +341,8 @@ theorem called_live (h : DescribePremises w permits src env start received)
   have first : ∃ X, n1.strand? s = some X ∧ (act :: callers.map (·.act)) <:+ stackActs X := by
     by_cases mine : from_ = .strand s
     · subst mine
-      have from_ := RootsLive.step_from (R := w.realized src env start received) good reach found step
+      have from_ := RootsLive.step_from (R := w.realized src env start received)
+        (h.runsAt free (newest_reached (execution_suffix (n :: later) n1 (made :: earlier) exn sub1))).landed reach found step
       obtain ⟨n', e, control, eq⟩ := rowStep_of_stepFrom from_ pending mode frames row.row
       have set_ : ∀ {X : Strand SourcePt},
           n'.strands = Strands.setL (made.afterRow s store events).strands X → X.id = s → n1.strand? s = some X := by

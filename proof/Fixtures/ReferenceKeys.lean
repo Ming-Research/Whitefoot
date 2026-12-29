@@ -121,14 +121,17 @@ def text : String :=
   "fn walk(m: &ConcurrentHashMap<u8>, first: &KeySet) -> result: u64 reads(m), reads(first) {\n" ++
   "  let before = &m^[first^];\n  let length = &before^.len;\n  return length^;\n}\n"
 
-/-- A field below a run cannot be formed by the ordinary part act. -/
+/-- A field below a run cannot be formed by the part act, unless it is the length of
+selected entries, the one field below a selection (`Fixtures/SelectedLength.lean`). -/
 theorem no_length_part {σ : StateSetting} (st : State σ) (name ref : String) (ty : σ.Ty)
-    (t : RefTarget) (mem : t ∈ st.targetsOf st.nodes.length ref) (run : t.capture.isRun = true) :
+    (t : RefTarget) (mem : t ∈ st.targetsOf st.nodes.length ref) (run : t.capture.isRun = true)
+    (ordinary : ((st.tyOf (st.canon ref)).bind σ.referent).any (fun ty => σ.entriesLength ty [.field "len"]) = false) :
     ¬ (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true := by
   intro formed
   simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
   have offset := (formed.2 t mem).1
-  simp [run, State.startsAtOffset] at offset
+  rw [run, ordinary] at offset
+  simp [State.startsAtOffset] at offset
 
 /-- Check the actual expression in the reading, the row and the generated acts.
 The selector and the table location both matter, even though the value is just 2. -/
@@ -157,8 +160,8 @@ def observed : Option (Bool × Bool × Bool) := do
   let (acts, _) ← atomActs rd "length" 60 atom
   let [.read x b [], .refPart n y [.field "len"] ty] := acts | none
   guard (b == r && x == y)
-  -- Give the binding a run target. The offset requirement proved above
-  -- is independent of the element type and how the binding got that run.
+  -- Give the binding an ordinary run, which is no selection of entries. The
+  -- offset requirement proved above does not depend on how it got that run.
   let sig := { sigOf [(r, T.ref (.projection u64), true)] with ranges := [(r, .run)] }
   let st := entryRoots cx sig
   let after := st.perform (.read x b [])
@@ -166,7 +169,8 @@ def observed : Option (Bool × Bool × Bool) := do
   return (borrowsPlain prm src e, result.root? (.binding act "result") == some expected,
     (Act.refPart n y [.field "len"] ty : Act cx).formedIn after)
 
-#guard observed == some (false, true, false)
+#eval OwnFixture.expectEq "Entries borrow reading, machine target, ordinary run formation"
+  observed (some (true, true, false))
 
 end EntriesLength
 
@@ -222,18 +226,18 @@ def onVariable (ks : List Place) := val owned [] [fieldValue ownField ks]
 def onParameter (ks : List Place) := valuation [fieldValue field ks]
 def onReference (ks : List Place) := val owned [] [("q", .ref (pl "x") keys), fieldValue ownField ks]
 
-open StatementInstances (newNodesB_sound)
+open StatementInstances (newNodesB_sound countedB_sound)
 
 theorem direct_taken : ActTaken cx owner (onVariable []) owned owned direct := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 theorem parameter_taken : ActTaken cx entry (onParameter keys) arrival arrival part := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 def target : RefTarget := { cond := [], root := "x", ver := "x0", path := [] }
 
 theorem projected_taken : ActTaken cx holding (onReference keys) owned owned below := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, target, ownField, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, target, ownField, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 theorem direct_rejects_added : ¬ ActTaken cx owner (onVariable keys) owned owned direct := by
   rintro ⟨_, _, _, _, _, same, _⟩
@@ -305,12 +309,12 @@ def sliceTarget : RefTarget :=
 def elementTarget : RefTarget := { sliceTarget with capture := .element "s" [.index "i0"] }
 
 theorem element_taken : ActTaken cx sliced (input keys) start start element := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, sliceTarget, slot 1, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, sliceTarget, slot 1, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 /-- No input for either result name supplies these keys. The state follows
 the recorded parent of the element when the field extends its path. -/
 theorem field_taken : ActTaken cx selected (input keys) start start lo := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, elementTarget, (slot 1).below [0], ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, elementTarget, (slot 1).below [0], ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 def result (ks : List Place) :=
   let st := selected.perform lo

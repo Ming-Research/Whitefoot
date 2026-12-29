@@ -110,6 +110,7 @@ structure OpenAvoids (F : Fixes) (o : OpenHeader σ) : Prop where
   holders : ∀ r ∈ o.holders, ¬ F.Whole r
   summaries : o.info.summaries = []
   binder : ∀ b, o.info.counted = some b → ¬ F.Whole b.root
+  writes : ∀ w ∈ o.info.writes, ¬ F.Whole w.1
 
 theorem header_avoids {o : OpenHeader σ} (A : OpenAvoids F o)
     (resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace)))
@@ -119,7 +120,9 @@ theorem header_avoids {o : OpenHeader σ} (A : OpenAvoids F o)
   refine ⟨fun w hw => ?_, holders, targets, A.binder⟩
   have hw : w ∈ (o.header resolve).writes := hw
   unfold OpenHeader.header at hw
-  exact A.scope _ (List.contains_iff_mem.1 (List.mem_filter.1 hw).2)
+  rcases List.mem_append.1 hw with hw | hw
+  · exact A.scope _ (List.contains_iff_mem.1 (List.mem_filter.1 hw).2)
+  · exact A.writes w hw
 
 theorem header_first {o : OpenHeader σ} (A : OpenAvoids F o)
     (resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))) :
@@ -167,15 +170,21 @@ theorem headerOf_avoids (W : FnWalks F prm sp src f) {q : SPos} {head : SourcePt
     dsimp only at h
     split at h
     · cases h
-      exact ⟨scope, holding _, rfl, fun b hb => by cases hb⟩
+      exact ⟨scope, holding _, rfl, (fun b hb => by cases hb), fun w hw => by cases hw⟩
     · split at h
       · rename_i kind
         split at h
         · rename_i x binds
           cases h
-          refine ⟨scope, holding _, rfl, fun b hb => ?_⟩
-          cases hb
-          exact W.counted q s0 x at' (by simpa using kind) binds
+          have own := W.counted q s0 x at' (by simpa using kind) binds
+          refine ⟨scope, holding _, rfl, fun b hb => ?_, fun w hw => ?_⟩
+          · cases hb
+            exact own
+          · dsimp only at hw
+            split at hw
+            · cases List.mem_singleton.1 hw
+              exact own
+            · cases hw
         · cases h
       · cases h
   · cases h
@@ -664,12 +673,12 @@ theorem good_states (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : St
     exact done (good_invariant laws (S f hf) _ g.1 g.2 inv site) m
 
 /-- It holds as well in each state on the way through a list of acts. -/
-theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
+theorem walked_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
     (S : ∀ f ∈ (R.source prog).fns, (G f).Sound)
     (W : ∀ f ∈ (R.source prog).fns, FnWalks (G f) (R.params prog) (R.stateParams prog) (R.source prog) f)
     {f : SourceFn} (hf : f ∈ (R.source prog).fns) : ∀ p st acts pre post,
       (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog) → p.fn = f.name → acts = pre ++ post →
-        WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre) := by
+        (WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre)) ∧ Walks (G f) acts := by
   intro p st acts pre post mem fn eq
   have formed := transfers_formed R prog accepts reads p st acts mem
   have states := good_states accepts reads laws S W
@@ -681,13 +690,13 @@ theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : Sta
   -- The lists that start in the state of their point.
   have plain : ∀ {q : SPt} {as : List (Act (R.setting prog))}, q.fn = g.name → Walks (G g) as →
       (p, some st, acts) = (q, stateAt (R.symbolic prog) (R.derives prog) q, as) →
-      WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre) := by
+      (WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre)) ∧ Walks (G f) acts := by
     intro q as here w e
     obtain ⟨ep, e⟩ := Prod.mk.inj e
     obtain ⟨h, ea⟩ := Prod.mk.inj e
     rw [same here ep, ← ea] at w
     have start := states q st h.symm f hf ((congrArg SPt.fn ep.symm).trans fn)
-    exact w.good laws (S f hf) start.1 start.2 formed pre post eq
+    exact ⟨w.good laws (S f hf) start.1 start.2 formed pre post eq, w⟩
   rcases part with ⟨t, ht, hx⟩ | ⟨n, hn, y, hy, e⟩ | ⟨s, hs, e⟩
   · have I := inTable t ht
     obtain ⟨p', into⟩ := t
@@ -715,9 +724,54 @@ theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : Sta
       have args := I.2.1.done laws (S g hg) start.1 start.2 hb
       have call := good_call laws (S g hg) args.1 args.2 hi
       rw [Option.some.inj es] at formed ⊢
-      rw [ea] at formed eq
+      rw [ea] at formed eq ⊢
       rw [← same I.1 ep]
-      exact I.2.2.good laws (S g hg) call.1 call.2 formed pre post eq
+      exact ⟨I.2.2.good laws (S g hg) call.1 call.2 formed pre post eq, I.2.2⟩
+  · exact plain (inNexts n hn y hy).1 (inNexts n hn y hy).2 e
+  · exact plain (inStarts s hs).1 (inStarts s hs).2 e
+
+theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
+    (S : ∀ f ∈ (R.source prog).fns, (G f).Sound)
+    (W : ∀ f ∈ (R.source prog).fns, FnWalks (G f) (R.params prog) (R.stateParams prog) (R.source prog) f)
+    {f : SourceFn} (hf : f ∈ (R.source prog).fns) : ∀ p st acts pre post,
+      (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog) → p.fn = f.name → acts = pre ++ post →
+        WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre) := by
+  intro p st acts pre post mem fn eq
+  exact (walked_along accepts reads laws S W hf p st acts pre post mem fn eq).1
+
+/-- The acts of each transfer of a function walk as those of its table do. -/
+theorem transfer_walks (reads : R.Reads prog)
+    (W : ∀ f ∈ (R.source prog).fns, FnWalks (G f) (R.params prog) (R.stateParams prog) (R.source prog) f)
+    {f : SourceFn} (hf : f ∈ (R.source prog).fns) {p : SPt} {st : State (R.setting prog)}
+    {acts : List (Act (R.setting prog))}
+    (mem : (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog)) (fn : p.fn = f.name) :
+    Walks (G f) acts := by
+  obtain ⟨g, hg, part⟩ := RootTypes.transfers_parts R prog mem
+  obtain ⟨sig, entry, _⟩ := reads.entry g hg
+  obtain ⟨inTable, inNexts, inStarts⟩ := part_walks R prog (W g hg) entry
+  have plain : ∀ {q : SPt} {S : Option (State (R.setting prog))} {as : List (Act (R.setting prog))}, q.fn = g.name →
+      Walks (G g) as → (p, some st, acts) = (q, S, as) → Walks (G f) acts := by
+    intro q S as here w e
+    obtain ⟨ep, e⟩ := Prod.mk.inj e
+    obtain ⟨_, ea⟩ := Prod.mk.inj e
+    have same : g = f :=
+      same_of_nodup_map reads.functionKeys g hg f hf (here.symm.trans ((congrArg SPt.fn ep.symm).trans fn))
+    rw [ea, ← same]
+    exact w
+  rcases part with ⟨t, ht, hx⟩ | ⟨n, hn, y, hy, e⟩ | ⟨s, hs, e⟩
+  · have I := inTable t ht
+    obtain ⟨p', into⟩ := t
+    cases into with
+    | entry sig => cases hx
+    | step q as | invariant q as _ _ => exact plain I.1 I.2 (List.mem_singleton.1 hx)
+    | header q as h => exact plain I.1.1 I.1.2 (List.mem_singleton.1 hx)
+    | join j fk ins =>
+      obtain ⟨y, hy, e⟩ := List.mem_map.1 hx
+      exact plain (I y hy).1 (I y hy).2 e.symm
+    | continuation q before info after =>
+      rcases List.mem_cons.1 hx with e | hx
+      · exact plain I.1 I.2.1 e
+      · exact plain I.1 I.2.2 (List.mem_singleton.1 hx)
   · exact plain (inNexts n hn y hy).1 (inNexts n hn y hy).2 e
   · exact plain (inStarts s hs).1 (inStarts s hs).2 e
 

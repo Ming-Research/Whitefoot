@@ -85,7 +85,7 @@ theorem typed_formRange (laws : StateLaws σ) (wf : S.WellFormed = true)
   obtain ⟨_, ver, _, _, _, _, _, _, hr, _, _, _, _, _, own, _, _, refers, _, captured⟩ :=
     rangeAt_parts taken.2.2.1
   have node : (S.perform (.formRange name len root path t sel e)).node? name = some ⟨name, .val (.ref
-      [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none⟩]), t⟩ := by
+      [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩]), t⟩ := by
     show (S.formRange name len root path t sel (S.canonTerm e)).node? name = _
     unfold State.formRange
     rw [hr]
@@ -99,15 +99,15 @@ theorem typed_formRange (laws : StateLaws σ) (wf : S.WellFormed = true)
 /-- All acts preserving the arrival, including the ones that introduce
 a new reference name. -/
 theorem typed_quiet_act (laws : StateLaws σ) (wf : S.WellFormed = true) (params : FormalTypes S)
-    {act : Act σ} (formed : act.formedIn S = true) (quiet : act.quiet = true) (kept : ActKept S made act)
-    (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {act : Act σ} (formed : act.formedIn S = true) (coded : Coded S act) (quiet : act.quiet = true)
+    (kept : ActKept S made act) (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
     (taken : ActTaken σ S v a b act) (output : ActOutput S act v w)
     (coverT : CoversUnder σ (S.perform act) b w) :
     TypedWith (S.perform act) w b (madeNext S made act) := by
   cases act with
   | read => exact typed_read laws wf formed cover lasts was taken output
   | form => exact typed_form laws wf params formed cover lasts was taken output coverT
-  | refPart => exact typed_refPart laws wf formed kept cover lasts was taken output coverT
+  | refPart => exact typed_refPart laws wf formed coded kept cover lasts was taken output coverT
   | slice => exact typed_slice laws wf formed lasts was taken output
   | formRange => exact typed_formRange laws wf formed lasts was taken output
   | _ =>

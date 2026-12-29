@@ -173,7 +173,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     unfold State.referenceRange at rangeOk
     rw [Bool.and_eq_true] at rangeOk
     exact rangeOk.1
-  obtain ⟨_, _, ranged, slots⟩ := id taken
+  obtain ⟨_, _, ranged, slots, _⟩ := id taken
   obtain ⟨tc, ver, bt, p, source, b0, g, cells, hr, hbt, at_, hs, hb, selection, own, target, el, refers, elem, captured⟩ :=
     rangeAt_parts ranged
   obtain ⟨baseTy, hty, typed⟩ := Option.bind_eq_some_iff.1 hbt
@@ -194,8 +194,8 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
   obtain rfl : b0 = b1.toPlace := by
     have h := captured
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at h
-    exact h.1.1.2
-  let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none⟩
+    exact h.1.1.1.2
+  let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩
   have node : (S.perform (.formRange name len root path ty sel e)).node? name =
       some ⟨name, .val (.ref [tg]), ty⟩ := by
     show (S.formRange name len root path ty sel (S.canonTerm e)).node? name = _
@@ -372,7 +372,8 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       (typed_selection laws ks sel1 typed1 there) elem0 fits tags
     refine ⟨NamedReference.after wf wt q output.1 placeKept (root := root) hr ?_, level⟩
     rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
-    refine NamesHeld.direct_run (t := tg) (mode := mode) (steps := tg.capture.steps) ?_ (capture_apart laws cover hr) lands
+    refine NamesHeld.direct_run (t := tg) (mode := mode) (steps := tg.capture.steps)
+      (keyed := Locations.keyedRef (S.perform (.formRange name len root path ty sel e)) name) ?_ (capture_apart laws cover hr) lands
       walk elem0 newType below (fun k hk => (present ver hr q1 lands k hk).2) fun k hk => (present ver hr q1 lands k hk).1
     have loc := locations_direct wt hasT member noParent fun l eq => by
       rw [show sel.canonical S.canon = .saved l from eq] at isRun noParent

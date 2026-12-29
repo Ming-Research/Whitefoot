@@ -407,7 +407,7 @@ theorem trail_of_takes {l d : HeaderLoc} (takes : l.takesIn d = true) (empty : l
   refine ⟨mode, ?_⟩
   by_cases cover : l.cover = true
   · rw [ite_eq_left cover] at takes
-    obtain ⟨X, steps⟩ := List.isPrefixOf_iff_prefix.1 takes
+    obtain ⟨X, steps⟩ := List.isPrefixOf_iff_prefix.1 (Bool.and_eq_true_iff.1 takes).1
     have storage : d.storage = l.storage ++ shapeStorage X := by
       unfold HeaderLoc.storage
       rw [← steps, storage_append]
@@ -425,9 +425,10 @@ theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {
 /-! ## Parts of what a location names -/
 
 /-- The location of a place below an element of a run, or below a saved
-reference (`State.locationsIn`). -/
-def childLoc (l : HeaderLoc) (way : SPath) : HeaderLoc :=
-  if l.cover then { l with suffix := l.suffix ++ way.shape, mode := none }
+reference (`State.locationsIn`). A cover also says whether the place may be a
+length of selected entries, as `number` says of the part. -/
+def childLoc (l : HeaderLoc) (way : SPath) (number : Bool) : HeaderLoc :=
+  if l.cover then { l with suffix := l.suffix ++ way.shape, mode := none, lengths := l.lengths || number }
   else { l with steps := l.steps ++ way.shape, mode := none }
 
 /-- The location of a run taken of what the location names. -/
@@ -439,8 +440,8 @@ and the way below one place starts there. -/
 def Way (l : HeaderLoc) (way rest : SPath) : Prop :=
   (l.mode.isSome = true ∧ ∃ x, way = .index x :: rest) ∨ (l.mode = none ∧ way = rest)
 
-theorem trail_child {l : HeaderLoc} {way rest : SPath} (h : Way l way rest) (T : SPath) :
-    trail (childLoc l way) T = trail l T ++ rest.map star := by
+theorem trail_child {l : HeaderLoc} {way rest : SPath} (h : Way l way rest) (number : Bool) (T : SPath) :
+    trail (childLoc l way number) T = trail l T ++ rest.map star := by
   have last : way.map star = lastOf l.mode ++ rest.map star := by
     rcases h with ⟨run, x, rfl⟩ | ⟨one, rfl⟩
     · simp [lastOf, run, star]
@@ -460,8 +461,8 @@ theorem trail_run (l : HeaderLoc) (steps : List RangeStep) (m : RangeMode) (T : 
 /-- A part below what a location names is named by the part's location. -/
 theorem Named.child {l : HeaderLoc} {projected : Bool} {w : Owned} {ty el el' : σ.Ty} {T way rest : SPath}
     {q r : Path} (n : Named σ l projected w ty T el q) (h : Way l way rest)
-    (steps : (r, el') ∈ wildParts σ (projected && q.isEmpty) (w.at? q) el rest) (stands : Stands (w.at? q) r) :
-    Named σ (childLoc l way) projected w ty T el' (q ++ r) := by
+    (steps : (r, el') ∈ wildParts σ (projected && q.isEmpty) (w.at? q) el rest) (stands : Stands (w.at? q) r)
+    (number : Bool) : Named σ (childLoc l way number) projected w ty T el' (q ++ r) := by
   refine ⟨?_, Stands.join n.stands stands⟩
   rw [trail_child h]
   refine wild_join (trail l T) (y := (q, el)) (z := (r, el')) n.along ?_

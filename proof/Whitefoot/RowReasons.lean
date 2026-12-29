@@ -949,7 +949,7 @@ theorem siteMember_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : 
     {e : SourcePt × List (String × Held)} (h : siteMember prm src s f inside act refs p = .ok e) :
     ∃ pi, posInfo f p = some pi ∧
       ((callStatement prm src pi.stmt = true ∧ partMove? pi.scope pi.stmt = none ∧ e.1 = s.entry act p) ∨
-        e.1 = (runMember s.fn inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p }) := by
+        e.1 = (runMember s.fn f inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p }) := by
   unfold siteMember at h
   split at h
   · cases h
@@ -1121,8 +1121,16 @@ theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : So
           · exact .finish _ (.inl plain)
         · exact .outside _ (by decide +kernel)
     · split
-      · exact ends_edge (mk := fun q _ => q) fun _ _ none => .inl none
-      · exact source
+      · unfold loopEndRow
+        split
+        · exact .outside _ (by decide +kernel)
+        · refine .read _ _ fun _ => ?_
+          split
+          · exact .write _ _ _ (.finish _ (.inl plain))
+          · exact .outside _ (by decide +kernel)
+      · split
+        · exact ends_edge (mk := fun q _ => q) fun _ _ none => .inl none
+        · exact source
 
 /-- The reader's parameters give the same texts where a member's marks displace
 no value. -/
@@ -1202,7 +1210,7 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
   obtain ⟨f, fn, _, sound⟩ := formed s hs
   have loop : s.form ≠ .run → RowEnds (Control.Settled c.Placed) RowFine (siteRow c.base.params c.base.source s pt act) := by
     intro form
-    have region : ∀ pi, c.hasMember (loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))) = true := by
+    have region : ∀ pi, c.hasMember (loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))) = true := by
       intro pi
       unfold SiteCode.hasMember loopMember
       rw [Bool.or_eq_true]
@@ -1213,11 +1221,12 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
     have row : RowEnds (Control.Settled c.Placed) RowFine
         (match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
           | some pi, some (first, _), some (.launch (some (lower, upper)) _ _) =>
-            let w := loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))
+            let w := loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))
             .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
                 (w.next { fn := s.fn, pos := first.1, phase := first.2 },
                   (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
-              (s.launchCells c.base.params c.base.source pt act) (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+              (s.launchCells c.base.params c.base.source pt act)
+              (backTo pt.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }))
           | _, _, _ => .outside whyNormalExit) := by
       split
       · refine .finish _ ⟨fun e he => ?_, backTo_placed held rfl⟩
@@ -1382,7 +1391,7 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
         simp only [role] at placed
         simp only [SiteCode.rowAt, site, role, placed, ↓reduceIte]
         split
-        · exact .finish _ True.intro
+        · exact w.handBack_ends act True.intro
         · rename_i on
           refine w.row_ends act (fun ctl h => control_placed placed act h ?_) (by decide +kernel)
             (plainRow_ends (c := c.marking) (marking_texts texts) rfl (fun f pi s fn info rows =>

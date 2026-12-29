@@ -467,6 +467,7 @@ private theorem locations_later (h : Later S T v w) (keep : RefTarget → Bool) 
           have short : after.length < older.length := by rw [split_, List.length_append, List.length_cons]; omega
           exact ih m (pre ++ node :: before) k after (by simp [nodes, split_]) (by omega) (by omega) cache
         dsimp only
+        rw [h.type has_]
         cases cap : t.capture with
         | element p path =>
           have eq := recurse p (by rw [cap]; rfl)
@@ -709,6 +710,16 @@ theorem resolves_later (h : Later S T v w) {ref : String} (known : Known S ref) 
   refine ⟨tg, by rw [filter_later h known has_, one], at', inputs_later h inputs, ?_⟩
   rw [rootSpots_later h]
   exact paths
+
+/-- So does what a reference to a length asks (`TemporarySelects`). -/
+theorem selects_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
+    {s : Store} (resolves : TemporarySelects σ S v s ref) : TemporarySelects σ T w s ref := by
+  intro unheld held t ty content type refers
+  rw [holders_later h known has_] at unheld
+  rw [h.names ref known, h.content has_] at content
+  rw [h.names ref known, h.type has_] at type
+  obtain ⟨selected, kept⟩ := resolves unheld held t ty content type refers
+  exact ⟨source_later h known has_ selected, kept_later h known has_ kept⟩
 
 /-- A place its acts name in a state is what they name later. -/
 theorem is_later (h : Later S T v w) {q : PlaceAt} {a : ArrivalAt σ} {p : Place} (is_ : q.Is S a v p) :
