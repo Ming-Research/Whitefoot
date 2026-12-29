@@ -212,6 +212,18 @@ private def described (e : Ev T) (sp : Spell := .bare) (take : Bool := false) : 
       (described e, described e .bare true))
   (List.replicate 6 ([], ["REF-2 at node 4"]))
 
+/-- A launch must supply r even when the only use of r in the member
+is inside the inner index. A substituted write is not another use. -/
+private def memberHolders (e : Ev T) : List String :=
+  let b : Body T := { locals := [("r", "u64", .ref), ("p", slotsTy, .ref), ("unused", "u64", .ref)],
+    offsets := #[some (via "r", .bare), some (at_ "a" [.index slotsTy 0], .bare)] }
+  (e.memberPlaces b).filterMap (holderOf (ctxAt cells (fun _ _ => true) b 0))
+
+#eval expectEq "a member needs a reference used only inside its index"
+  (memberHolders (.read (element 1))) ["p", "r"]
+#eval expectEq "a substituted write never evaluates the argument again"
+  (memberHolders (.call 1 [] [element 1] [] false)) ["p"]
+
 open Kernel.ReadBodies
 
 local instance : DecidableEq Ty := Ty.decEq

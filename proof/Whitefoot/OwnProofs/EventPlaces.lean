@@ -56,7 +56,7 @@ variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {b : RPlace T
 wherever it has a referent step, and so does a word of it. -/
 theorem named_word (named : Named c a b) (typed : stepsTyped c.tc c.body (b.extend [.part t .last]) = true) :
     Named c a (b.extend [.measure w]) := by
-  refine ⟨fun _ through mem => ?_, named.root, fun s hs i hi => ?_, fun i hi => named.keyed i ?_⟩
+  refine ⟨fun _ through mem => ?_, named.root, fun s hs i hi => ?_, fun i hi => named.keyed i ?_, ?_⟩
   · have direct := no_deref typed ⟨.part t .last, by simp [RPlace.extend], rfl⟩
       ((FirstEvent.holder_extend _ _ _ (by simp)).trans
         ((FirstEvent.holder_extend _ _ _ (by simp)).symm.trans through))
@@ -67,6 +67,7 @@ theorem named_word (named : Named c a b) (typed : stepsTyped c.tc c.body (b.exte
     · rw [List.mem_singleton.mp hs] at hi
       cases hi
   · exact (List.mem_append.mp hi).resolve_right (by simp)
+  · simpa [OffsetReads.Inner, RPlace.innerPlaces, RPlace.extend, StepR.offsets, StepR.syms] using named.inner
 
 theorem ready_word (ready : FirstEvent.Ready c a b) : FirstEvent.Ready c a (b.extend [.measure w]) :=
   ⟨fun x hx => ready.1 x ((FirstEvent.holder_extend c b [.measure w] (by simp)).symm.trans hx),
@@ -84,12 +85,13 @@ theorem ready_last (ready : FirstEvent.Ready c a b) : FirstEvent.Ready c a (b.ex
 
 theorem named_last (named : Named c a b) (typed : stepsTyped c.tc c.body (b.extend [.part t .last]) = true) :
     Named c a (b.extend [.part t .last]) := by
-  refine ⟨no_deref typed, named.root, fun s hs i hi => ?_, fun i hi => named.keyed i ?_⟩
+  refine ⟨no_deref typed, named.root, fun s hs i hi => ?_, fun i hi => named.keyed i ?_, ?_⟩
   · rcases List.mem_append.mp hs with hs | hs
     · exact named.syms s hs i hi
     · rw [List.mem_singleton.mp hs] at hi
       cases hi
   · exact (List.mem_append.mp hi).resolve_right (by simp)
+  · simpa [OffsetReads.Inner, RPlace.innerPlaces, RPlace.extend, StepR.offsets, StepR.syms] using named.inner
 
 end Words
 
@@ -97,7 +99,6 @@ section Static
 variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {a b : AState Ty} {gone : List String} {e : Ev Ty}
   {n : Nat} {left right : List (SAccess Ty)} {sa : SAccess Ty}
 
-omit [DecidableEq Ty] in
 /-- A reference a map's key in a named place is read through holds a value
 before the event, so it is valid there. -/
 theorem named_keys {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (inv : RowOwners.RInv c a) (named : Named c a p) :
@@ -294,6 +295,7 @@ structure EventJudged (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) : Prop where
   inv : RowOwners.RInv c a
   good : Joins.Good (RowBinding.StateRoot c.body) a
   clean : (evStep c a e).2 = []
+  inners : operandsNamed c a e = true
   named : ∀ p ∈ e.places, Named c a p
   syms : ∀ i ∈ e.captures, ∀ x, c.body.syms.find? (·.1 == i) = some x → a.readable x.2 = true
   direct : ∀ p ∈ e.places, stepsTyped c.tc c.body p = true
@@ -317,12 +319,14 @@ theorem EventJudged.of_node {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty �
   have here : e ∈ node.evs := by rw [split]; simp
   obtain ⟨inv, ok⟩ := RowOwners.state_facts checked formed calls names body atNode ins
   have typed := callsTyped_at calls body (List.mem_of_getElem? atNode) here
+  have nested := RowOwners.evs_check _ places body atNode ins split
+  simp only [Bool.and_eq_true] at nested
   have named := RowPart.named_of places calls body atNode ins split
   have at_ : nodeAt? tc prog pr fn j = some (ctxAt tc (pr fn) b j, input, node) := by
     simp [nodeAt?, body, ins, atNode, ctxAt]
   refine ⟨inv.events (prog := prog) (fn := fn) fun x hx => ok x (before x hx),
     RowBinding.good_after checked formed calls body atNode ins before, event_not_rejected checked at_ pre e post split,
-    named.1, named.2, typed.2.1, (Bool.and_eq_true_iff.mp (RowOwners.evs_check _ places body atNode ins split)).2, ?_,
+    nested.1.1.1.1, named.1, named.2, typed.2.1, (Bool.and_eq_true_iff.mp (RowOwners.evs_check _ places body atNode ins split)).2, ?_,
     laterArguments_of_accepted checked body atNode ins split, _, _, typed.1⟩
   unfold programArgsApart at apart
   have af := List.all_eq_true.mp apart fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp body).1)
@@ -812,7 +816,7 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
           obtain rfl := Option.some.inj eq
           exact (Bool.and_eq_true_iff.mp typed).1
         · cases typed
-      refine form ⟨no_deref shape, n.root, ?_, ?_⟩ (FirstEvent.formation ok) (RowPrefixReferencesProof.formation_checks ok).1 whole
+      refine form ⟨no_deref shape, n.root, ?_, ?_, OffsetReads.range t J.inners⟩ (FirstEvent.formation ok) (RowPrefixReferencesProof.formation_checks ok).1 whole
         (whole_one r)
       · intro s hs i hi'
         rcases List.mem_append.mp hs with hs | hs

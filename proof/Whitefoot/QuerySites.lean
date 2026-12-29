@@ -15,10 +15,7 @@ variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {u : SValuation}
 
 /-- As in Ev.capturesSymbol, a substituted effect is not an operand. -/
 def writtenOperands (e : Ev T) : List (RPlace T) :=
-  match e with
-  | .call f args _ dst tail => (Ev.call f args [] dst tail).places
-  | .update p f args _ => (Ev.update p f args []).places
-  | _ => e.places
+  e.writtenEvent.places
 
 variable [DecidableEq T]
 

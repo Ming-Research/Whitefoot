@@ -1576,6 +1576,7 @@ import Whitefoot.FormedRows.Redirect
 import Whitefoot.FormedRows.MemberCall
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.RowPart
+import Whitefoot.OwnProofs.OffsetReads
 import Whitefoot.OwnProofs.PlaceReads
 import Whitefoot.OwnProofs.ReferenceReads
 import Whitefoot.OwnProofs.FirstAccess

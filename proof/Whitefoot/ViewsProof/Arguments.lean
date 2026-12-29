@@ -112,7 +112,7 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
           | none => rw [hx] at here; cases here
           | some x =>
             rw [hx] at here
-            exact ⟨x, rfl, here⟩
+            exact ⟨x, rfl, (Bool.and_eq_true_iff.mp here).1⟩
         · intro a ha
           exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp paths a ha)
         · intro sub ws hr

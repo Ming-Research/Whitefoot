@@ -1496,6 +1496,39 @@ def Ev.guardPlaces : Ev Ty → List (RPlace Ty)
   | .atomicBegin _ _ g => g.guard
   | _ => []
 
+/-- The captured values a step takes as offsets or endpoints: all but the
+reference a map's key is read through [OP-4]. -/
+def StepR.offsets : StepR Ty → List Sym
+  | .key _ => []
+  | s => s.syms
+
+/-- Written operands, including the operands of their own selectors.
+A key holder supplies bytes directly and has no integer operand. -/
+def Body.offsetPlaces (b : Body Ty) : Sym → List (RPlace Ty) :=
+  b.foldOffset (fun _ => []) fun p _ child =>
+    p :: (p.steps.flatMap StepR.offsets).flatMap child
+
+def RPlace.innerPlaces (p : RPlace Ty) (b : Body Ty) : List (RPlace Ty) :=
+  (p.steps.flatMap StepR.offsets).flatMap b.offsetPlaces
+
+def Ev.endsOfRange : Ev Ty → List Sym
+  | .formRange _ _ lo hi => [lo, hi]
+  | _ => []
+
+def Ev.operandPlaces (e : Ev Ty) (b : Body Ty) : List (RPlace Ty) :=
+  e.places.flatMap (·.innerPlaces b) ++ e.endsOfRange.flatMap b.offsetPlaces
+
+/-- Substituted effects use the values captured at the call. Only the
+written arguments evaluate their operands. -/
+def Ev.writtenEvent : Ev Ty → Ev Ty
+  | .call f args _ dst tail => .call f args [] dst tail
+  | .update p f args _ => .update p f args []
+  | e => e
+
+def Ev.memberPlaces (e : Ev Ty) (b : Body Ty) : List (RPlace Ty) :=
+  e.places ++ e.writtenEvent.operandPlaces b ++
+    e.guardPlaces.flatMap fun p => p :: p.innerPlaces b
+
 /-- Whether the symbol of each key step a place writes is captured from a
 declared reference to a range of primitive elements, the byte run a map's
 subscript takes [OP-4]. Every other step takes no key. -/
