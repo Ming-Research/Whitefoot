@@ -72,14 +72,18 @@ theorem UnusedAt.excludes (unused : UnusedAt c env m L a pt w r) :
 
 /-- The pending case is witnessed by an actual launch interval. It
 cannot be invoked merely because a frame faces a later statement. -/
-def RefersAsListed (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (L : Ledger) : Prop :=
-  StandingFrames.On (fun act point => point.Rooted ∧
+def ListedFrame (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (L : Ledger)
+    (act : ActId) (point : SourcePt) : Prop :=
+  point.Rooted ∧
     ((∀ b, point.caller ≠ some (.call b)) →
     (∀ v, point.caller = some (.member v) → point.phase ≠ memberReturnPhase) →
     ∀ flow, flowOf c.code.base.params c.code.base.source point = some flow → flow.closed = true →
     ∀ name, (L.now flow.reads act name).target ∈ flow.at_ (flow.nodeAt point) name ∨
       (∃ writer d u input, ReferenceDelivery.Pending c env name m L writer d u input ∧ d.recipient = act) ∨
-      UnusedAt c env m L act point flow name)) m
+      UnusedAt c env m L act point flow name)
+
+def RefersAsListed (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (L : Ledger) : Prop :=
+  StandingFrames.On (ListedFrame c env m L) m
 
 theorem RefersAsListed.of_all
     (all : StandingFrames.On (FollowedRefs.Listed c.code.base.params c.code.base.source L) m) :
@@ -87,6 +91,63 @@ theorem RefersAsListed.of_all
   intro y hy g hg
   obtain ⟨rooted, listed⟩ := all y hy g hg
   exact ⟨rooted, fun calls ends flow found closed name => .inl (listed calls ends flow found closed name)⟩
+
+theorem RefersAsListed.start (c : Started SiteCode) (env : Env) :
+    RefersAsListed c env (Machine.start c) {} :=
+  .of_all (initialListed c)
+
+/-- Only a delivery to this name can replace its input while the frame
+stands still. A writer that takes its own step must still be on its
+stack if it did not deliver. -/
+theorem ListedFrame.standing {src : StepSource} (before : ListedFrame c env m L a pt)
+    (step : stepAt c env m src = some n) (live : n.ended = none)
+    (same : ∀ name, ¬Writes c.code m L src a name →
+      (L.step c.code m src n).refs a name = L.refs a name)
+    (delivery : ∀ flow, flowOf c.code.base.params c.code.base.source pt = some flow →
+      flow.closed = true → ∀ name, Writes c.code m L src a name →
+      ((L.step c.code m src n).now flow.reads a name).target ∈ flow.at_ (flow.nodeAt pt) name)
+    (continues : ∀ name writer d u input, Pending c env name m L writer d u input →
+      d.recipient = a → ¬Writes c.code m L src a name →
+      ∀ f, rowFrame? m src = some f → f.act = writer →
+        (∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase) ∧
+        ∃ post, n.strand? u = some post ∧ writer ∈ Stack post) :
+    ListedFrame c env n (L.step c.code m src n) a pt := by
+  refine ⟨before.1, fun calls ends flow found closed name => ?_⟩
+  by_cases writes : Writes c.code m L src a name
+  · exact .inl (delivery flow found closed name writes)
+  have kept := same name writes
+  rcases before.2 calls ends flow found closed name with ok | ⟨b, d, u, x, pending, eq⟩ | unused
+  · left
+    unfold Ledger.now
+    rw [kept]
+    exact ok
+  · have apart : ¬Writes c.code m L src d.recipient name := by rw [eq]; exact writes
+    exact .inr (.inl ⟨b, d, u, x, pending.during step live apart
+      (continues name b d u x pending eq writes), eq⟩)
+  · obtain ⟨member, v, x, inherited, rest⟩ := unused
+    exact .inr (.inr ⟨member, v, x, inherited.keep step kept, rest⟩)
+
+theorem RefersAsListed.noRow {src : StepSource} (before : RefersAsListed c env m L)
+    (past : Followed c env m L) (step : stepAt c env m src = some n)
+    (live : n.ended = none) (empty : rowFrame? m src = none) :
+    RefersAsListed c env n (L.step c.code m src n) := by
+  refine (StandingFrames.stepAtFrame (K := ListedFrame c env m L)
+    (K' := ListedFrame c env n (L.step c.code m src n)) past.reached step before
+    (fun _ act p h => ?_) (fun _ frame => by rw [empty] at frame; contradiction)
+    (fun _ frame => by rw [empty] at frame; contradiction)).resolve_left (fun bad => bad live)
+  apply h.standing step live
+  · intro name _
+    unfold Ledger.step Ledger.stepIn
+    rw [ite_eq_left live, empty]
+  · rintro _ _ _ _ ⟨_, _, _, frame, _⟩
+    rw [empty] at frame
+    contradiction
+  · intro _ _ _ _ _ _ _ _ _ frame
+    rw [empty] at frame
+    contradiction
+
+#print axioms RefersAsListed.start
+#print axioms RefersAsListed.noRow
 
 theorem RefersAsListed.launchInput (listed : RefersAsListed c env m L)
     {g : Frame SourcePt} (launch : LaunchingAt c env m g) (site : c.code.siteAt g.point = some s)

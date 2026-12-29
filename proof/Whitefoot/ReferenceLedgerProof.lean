@@ -1461,6 +1461,48 @@ private theorem row_cases {c : SiteCode} {f : Frame SourcePt} {fn : SourceFn}
     · simp only [Classical.not_imp, Bool.not_eq_true] at ready
       exact .inr (.inl ⟨s, rfl, ready⟩)
 
+theorem initialListed (c : Started SiteCode) :
+    StandingFrames.On (FollowedRefs.Listed c.code.base.params c.code.base.source {}) (Machine.start c) := by
+  intro y hy
+  have hy : y = { id := [], frames := [{ point := c.code.base.source.entryPt, act := c.start.act, origin := [] }] } :=
+    List.mem_singleton.mp hy
+  subst hy
+  refine StandingFrames.at_run rfl fun g hg => ?_
+  rw [List.mem_singleton.mp hg]
+  show FollowedRefs.Listed _ _ _ _ c.code.base.source.entryPt
+  unfold Source.entryPt
+  cases main : c.code.base.source.fn? "main" with
+  | none =>
+    refine ⟨⟨fun v eq => (by cases eq), fun _ _ _ eq => (by cases eq)⟩, fun _ _ w eq => ?_⟩
+    unfold flowOf at eq
+    dsimp only at eq
+    rw [main] at eq
+    cases eq
+  | some f =>
+    have name : f.name = "main" := by simpa using List.find?_some main
+    have enters := FlowRows.entry_enters (src := c.code.base.source) (g := f) (by rw [name]; exact main)
+    refine ⟨⟨fun v eq => ?_, fun _ _ _ eq => ?_⟩, fun _ _ w eq closed r => ?_⟩
+    · have eq : (entryWith f).1.inside = some v := eq
+      unfold SourcePt.inside at eq
+      rw [enters.1] at eq
+      cases eq
+    · have eq : (entryWith f).1.caller = _ := eq
+      rw [enters.1] at eq
+      cases eq
+    · unfold flowOf at eq
+      obtain ⟨g, found, eq⟩ := Option.map_eq_some_iff.mp eq
+      subst eq
+      have := (RefFlow.of_closes closed).entry r
+      have node : (RefFlow.of (.of c.code.base.params c.code.base.source g)).nodeAt (entryWith f).1 =
+          RefFlow.entry (RefFlow.of (.of c.code.base.params c.code.base.source g)).reads := by
+        unfold RefFlow.nodeAt RefFlow.entry
+        rw [enters.2 g found, RefFlow.of_reads]
+        rfl
+      show _ ∈ (RefFlow.of (.of c.code.base.params c.code.base.source g)).at_
+        ((RefFlow.of (.of c.code.base.params c.code.base.source g)).nodeAt (entryWith f).1) r
+      rw [node]
+      exact this
+
 /-- In every execution of a source's code, what each variable was last bound
 to is one of the targets its function's table lists for it, at the point of
 every frame that runs or goes on from there once its strand has waited. -/
@@ -1472,46 +1514,7 @@ theorem referencesListed {c : Started SiteCode} (quiet : c.code.NoOutputs)
       (m.ended = none → StandingFrames.On (FollowedRefs.Listed c.code.base.params c.code.base.source L) m) := by
   induction h with
   | start =>
-    refine ⟨.refl _, fun _ => ?_⟩
-    intro y hy
-    have hy : y = { id := [], frames := [{ point := c.code.base.source.entryPt, act := c.start.act, origin := [] }] } :=
-      List.mem_singleton.mp hy
-    subst hy
-    refine StandingFrames.at_run rfl fun g hg => ?_
-    rw [List.mem_singleton.mp hg]
-    show FollowedRefs.Listed _ _ _ _ c.code.base.source.entryPt
-    unfold Source.entryPt
-    cases main : c.code.base.source.fn? "main" with
-    | none =>
-      refine ⟨⟨fun v eq => (by cases eq), fun _ _ _ eq => (by cases eq)⟩, fun _ _ w eq => ?_⟩
-      unfold flowOf at eq
-      dsimp only at eq
-      rw [main] at eq
-      cases eq
-    | some f =>
-      have name : f.name = "main" := by simpa using List.find?_some main
-      have enters := FlowRows.entry_enters (src := c.code.base.source) (g := f) (by rw [name]; exact main)
-      refine ⟨⟨fun v eq => ?_, fun _ _ _ eq => ?_⟩, fun _ _ w eq closed r => ?_⟩
-      · have eq : (entryWith f).1.inside = some v := eq
-        unfold SourcePt.inside at eq
-        rw [enters.1] at eq
-        cases eq
-      · have eq : (entryWith f).1.caller = _ := eq
-        rw [enters.1] at eq
-        cases eq
-      · unfold flowOf at eq
-        obtain ⟨g, found, eq⟩ := Option.map_eq_some_iff.mp eq
-        subst eq
-        have := (RefFlow.of_closes closed).entry r
-        have node : (RefFlow.of (.of c.code.base.params c.code.base.source g)).nodeAt (entryWith f).1 =
-            RefFlow.entry (RefFlow.of (.of c.code.base.params c.code.base.source g)).reads := by
-          unfold RefFlow.nodeAt RefFlow.entry
-          rw [enters.2 g found, RefFlow.of_reads]
-          rfl
-        show _ ∈ (RefFlow.of (.of c.code.base.params c.code.base.source g)).at_
-          ((RefFlow.of (.of c.code.base.params c.code.base.source g)).nodeAt (entryWith f).1) r
-        rw [node]
-        exact this
+    exact ⟨.refl _, fun _ => initialListed c⟩
   | @step m n L s past step ih =>
     obtain ⟨reach, on⟩ := ih
     refine ⟨reach.tail step, fun runs => ?_⟩

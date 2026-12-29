@@ -35,16 +35,16 @@ def Writes (c : SiteCode) (m : Machine SourcePt) (L : Ledger) (src : StepSource)
     f.point.phase = memberReturnPhase ∧ L.owed f.act = some d ∧
     b = v.owner f.act r ∧ v.delivers f.act m.store r = true
 
-theorem Waiting.keeps (wait : Waiting m a d u) (reach : Reaches c env (Machine.start c) m)
-    (apart : ¬Writes c.code m L src d.recipient r) :
-    (L.step c.code m src n).refs d.recipient r = L.refs d.recipient r := by
-  have alive := (wait.alive reach).2
+theorem keepsBeside (alive : a ∈ m.store.acts)
+    (other : ∀ f, rowFrame? m src = some f → a ≠ f.act)
+    (apart : ¬Writes c.code m L src a r) :
+    (L.step c.code m src n).refs a r = L.refs a r := by
   unfold Ledger.step Ledger.stepIn
   split
   · cases frame : rowFrame? m src with
     | none => rfl
     | some f =>
-      have other := (wait.not_running reach frame).symm
+      have other := other f frame
       dsimp only
       split
       · exact ite_eq_left alive
@@ -67,6 +67,11 @@ theorem Waiting.keeps (wait : Waiting m a d u) (reach : Reaches c env (Machine.s
             · simp [Ledger.ordinary, other]
           · simp [Ledger.ordinary, other]
   · rfl
+
+theorem Waiting.keeps (wait : Waiting m a d u) (reach : Reaches c env (Machine.start c) m)
+    (apart : ¬Writes c.code m L src d.recipient r) :
+    (L.step c.code m src n).refs d.recipient r = L.refs d.recipient r := by
+  exact keepsBeside (wait.alive reach).2 (fun _ frame => (wait.not_running reach frame).symm) apart
 
 /-- An interval starting at an actual launch. A step of a different
 activation need not prove that the writer remains. A step of the writer
