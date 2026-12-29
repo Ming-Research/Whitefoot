@@ -207,7 +207,7 @@ theorem join_parts {derive : State σ → Obligation → Bool} {lookup : SPt →
     obtain ⟨each, joined⟩ := formed
     rw [hf, hs] at joined
     replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
-      sts.all (·.hasRootsOf (Kernel.join σ j fs sts))) = true := joined
+      sts.all (·.sameRoots (Kernel.join σ j fs sts))) = true := joined
     have parts := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp joined).1
     exact ⟨fs, sts, hs, (Option.some.inj made).symm, parts.1, parts.2, each⟩
 

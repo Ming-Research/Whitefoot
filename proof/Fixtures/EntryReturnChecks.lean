@@ -1,3 +1,4 @@
+import Fixtures.ActChecks
 import Whitefoot.EntryReturnStatements
 
 /-!
@@ -9,18 +10,13 @@ proves, and reads no execution.
 
 namespace EntryReturnInstances
 
-open Kernel
+open Kernel StatementInstances
 
 /-! ## Checks, each with what it proves -/
 
 section Checks
 
 variable {σ : StateSetting}
-
-theorem any_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) : ∃ x, o = some x ∧ p x = true := by
-  cases o with
-  | none => cases h
-  | some x => exact ⟨x, rfl, h⟩
 
 def sameRoots : List (Root × Held) → List (Root × Held) → Bool
   | [], [] => true

@@ -89,7 +89,7 @@ theorem edge_good (covered : StepStaysCovered) (h : StaticPremises w permits src
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
       replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
-        sts.all (·.hasRootsOf (join (R.setting src) j fs sts))) = true := joined
+        sts.all (·.sameRoots (join (R.setting src) j fs sts))) = true := joined
       have formed := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 joined).1).1
       rw [Option.some.injEq] at made
       subst made

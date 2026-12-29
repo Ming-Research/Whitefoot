@@ -131,9 +131,9 @@ the hosts' and its own declarations; no enum declares a variant twice, and no
 struct or variant a field [TYPE-6]; and a constant's name holds none of the
 characters the names of a state's symbols have. A row leaves in its windows what
 its record's effect row does not write (`RowKeeps`), and changes in them what
-its record lists (`RowChanges`): the setting takes `rowOp`, `rowStored`,
-`rowRefs` and the written entries as inputs, so this is owed where they are
-filled. -/
+its record lists (`RowChanges`). The setting computes the windows. The
+program supplies `rowOp`, `rowRefs` and the written entries. Agreement with
+the records gives both laws by `row_keeps` and `row_changes` in RowWindows. -/
 structure Lawful (I : ChapterInput) : Prop where
   program : L3.ProgramInventory I.inv
   variantNames : ∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup
@@ -258,15 +258,6 @@ theorem referent_no_value (ty u : MT) (w : Owned) (h : I.chapterSetting.referent
   | owned _ => cases h
   | _ => rfl
 
-theorem referent_single (ty u : MT) (h : I.chapterSetting.referent ty = some u) : I.chapterSetting.referent u = none := by
-  cases ty with
-  | owned _ => cases h
-  | unread _ => cases h
-  | ref k =>
-    cases k <;> first
-      | (cases h; rfl)
-      | cases h
-
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
 
@@ -312,6 +303,24 @@ theorem int_no_field (b : Nat) (s : Bool) (f : String) :
     I.chapterSetting.field (I.chapterSetting.int b s) f = none := by
   show (if (rowOf I.inv (.int b s)).parts == .payloadFieldsOwned then none else none) = none
   split <;> rfl
+
+theorem entries_no_field (ty el : MT) (f : String) (h : I.chapterSetting.entryElement ty = some el) :
+    I.chapterSetting.field ty f = none := by
+  cases ty with
+  | owned t =>
+    have h : ((if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).map MT.owned) = some el := h
+    show I.field (.owned t) f = none
+    cases eq : I.field (.owned t) f with
+    | none => rfl
+    | some r =>
+      obtain ⟨i, m⟩ := r
+      have fields := (field_spec eq).1
+      by_cases row : ((rowOf I.inv t).parts == .entriesReached) = true
+      · rw [eq_of_beq row] at fields
+        cases fields
+      · rw [ite_eq_right row] at h
+        cases h
+  | _ => rfl
 
 theorem int_no_payload (b : Nat) (s : Bool) (v f : String) :
     I.chapterSetting.payloadField (I.chapterSetting.int b s) v f = none := rfl

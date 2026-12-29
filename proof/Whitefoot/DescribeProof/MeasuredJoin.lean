@@ -76,7 +76,7 @@ theorem Measured.sourceJoin (m : Measured s a prior v)
     obtain ⟨_,joined⟩ := formed
     rw [hf,hs] at joined
     replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
-      sts.all (·.hasRootsOf (join _ j fs sts))) = true := joined
+      sts.all (·.sameRoots (join _ j fs sts))) = true := joined
     have check := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp joined).1).1
     have wfs : ∀ t ∈ sts, t.WellFormed = true := by
       intro t ht
