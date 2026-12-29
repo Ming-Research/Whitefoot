@@ -169,11 +169,14 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
     (f.point.phase = 0 ∧ Prepares f.point (Code.rowAt (R.code src) f.point f.act)) ∨
     (f.point.phase = 2 ∧ Code.rowAt (R.code src) f.point f.act = loopHeaderRow fn f.point f.act)
 
-theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
+theorem here_at {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env entryStart received)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (quiet : PlainPoints.LaunchFreeAt (R.started src entryStart received) env m)
+    (redirect : ∀ st ∈ m.strands, st.redirect = [])
+    (caller : f.point.caller = none)
     (covered : StepStaysCovered) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
     (source : R.InSource src f.point) :
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
-  have caller := Others.ready_plain h ready
   obtain ⟨inputs, walked, follows, slots, started⟩ := described.1 s f ready source
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨st0, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
@@ -183,8 +186,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits sr
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
   refine ⟨strand, fn, s0, st0, inputs, {
     ready, at_, mem, named, caller, stands, state, walked, follows, slots, started
-    plain := ((reached_strands h.source.1 h.source.2.2.1).2.2 strand
-      (List.mem_of_find?_eq_some at_)).redirect
+    plain := redirect strand (List.mem_of_find?_eq_some at_)
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
     own := (SourcePt.reading_plain caller).1 f.act
     wellFormed := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
@@ -229,14 +231,21 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits sr
         exact fun _ _ => does_outside fun owner => normalExit_apart owner
       · exfalso
         have impossible := fun ms cells next =>
-          never_launches h running at_ owes mode frames (store := m.store) (events := [])
-            (ms := ms) (cells := cells) (next := next)
+          quiet s strand f m.store [] ms cells next ⟨reach, running, at_, owes, mode, callers, frames⟩
         change ∀ ms cells next, execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] ≠
           .ok m.store [] (.overlap ms cells next) at impossible
         rw [row] at impossible
         exact impossible _ _ _ rfl
     · rw [row]
       exact prepares_refs _ _ _
+
+theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
+    (covered : StepStaysCovered) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
+    (source : R.InSource src f.point) :
+    ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
+  exact here_at h.static h.reaches h.noLaunch
+    (fun st mem => ((reached_strands h.source.1 h.source.2.2.1).2.2 st mem).redirect)
+    (Others.ready_plain h ready) covered described ready source
 
 namespace Here
 

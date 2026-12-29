@@ -1,5 +1,5 @@
 import Whitefoot.SafetyProof.ReaderCalls
-import Whitefoot.SafetyProof.ReaderWindows
+import Whitefoot.SafetyProof.ReaderReturns
 import Whitefoot.DescribeProof.StartsPrecede
 
 /-! # The local description and the measured edges of a Reader arrival -/
@@ -34,8 +34,7 @@ structure Transfers (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
   writesBefore : CallWriteApartBefore R src env start m xs
   writesAfter : CallWriteApartAfter R src env start m xs
   callee : CalleeGuarantees R src env start m xs
-  resume : RowWindows R src xs → CallWriteApart R src env start m xs →
-    CalleeGuarantees R src env start m xs → ReturnGoesOn R src env start m xs
+  delivery : Deliveries R src env start m xs
   inPlace : InPlaceCallDescribed R src env start m xs
   host : HostCallDescribed R src env start m xs
 
@@ -48,7 +47,7 @@ theorem Transfers.edges (t : Transfers R src env start track m xs)
   exact ⟨t.support, t.invariants, t.entry, t.further⟩
 
 theorem Transfers.partsAt (t : Transfers R src env start track m xs)
-    (windows : RowWindows R src xs)
+    (onReturn : ReturnGoesOn R src env start m xs)
     (priorRows : ∀ u ys, (u :: ys) <:+ xs → RowResults R src env start u ys)
     (localRows : ∀ u ∈ m :: xs, RowsStayLocalIn (R.started src start received) env u) :
     PartsAt R src env start received m xs where
@@ -60,7 +59,7 @@ theorem Transfers.partsAt (t : Transfers R src env start track m xs)
   invariants := t.invariants
   entries := t.entries
   store := t.store
-  guarantees := returnGives t.callee (t.resume windows (writesAtReturn t.writesBefore t.writesAfter) t.callee)
+  guarantees := returnGives t.callee onReturn
   inPlace := t.inPlace
   host := t.host
   entry := t.entry

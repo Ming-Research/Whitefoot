@@ -117,7 +117,11 @@ theorem describe (h : StaticPremises w permits src env start received)
     exact ((earlier _ _ sub).separate ms ss j (path.cut (Nat.le_of_lt lt)) rfl rfl).inputs.rows
   have windows := windowsAtRow (R := R) (src := src) (xs := prior ms n) fun u ys sub =>
     (earlier u ys sub).outgoing.2.2.2.1
-  have fields := transfer.partsAt windows (fun u ys sub => (earlier u ys sub).outgoing.2.1) localRows
+  have reads := readsAtPrefix h.reads h.laws so.execution land.stored transfer.localReturns
+    transfer.externalReturns transfer.invariants
+  have onReturn := resume land covered so calls reads windows
+    (writesAtReturn transfer.writesBefore transfer.writesAfter) transfer.callee transfer.delivery
+  have fields := transfer.partsAt onReturn (fun u ys sub => (earlier u ys sub).outgoing.2.1) localRows
   have here := selectedLocal land fields (arrival.effects ms ss n land covered so fields)
   have facts := programFacts h covered
   exact ⟨prefix_description facts so calls here _ (List.suffix_refl _), members,
@@ -143,11 +147,12 @@ theorem steps (h : StaticPremises w permits src env start received)
       RowInputs (w.realized src env start received) m ∧
       RowResults R src env start m xs ∧ more m xs) :
     JointSteps (B.parts track env more) (R.started src start received) env := by
-  have plain : ∀ u, PlainPoints.LaunchFreeAt (R.started src start received) env u :=
-    fun u s st f t es members cells next run => never u s st f run t es members cells next
+  have plain := PlainPoints.launchFree_of_none never
+  have noMembers : (w.realized src env start received).MemberFree :=
+    Kernel.memberFree h.accepts h.contexts.sites h.rows.texts h.rows.once never
   exact {
     frames _ _ _ _ past :=
-      framesFromPast (D := B.parts track env more) frames (memberFree h plain)
+      framesFromPast (D := B.parts track env more) frames noMembers
         (fun _ _ x => x.1) carries past
     counted _ _ ex _ _ land := FramesOn.counted (Q := w.realized src env start received) land ex
     race _ _ _ _ ex edge none_ past _ _ :=
@@ -194,7 +199,7 @@ theorem steps (h : StaticPremises w permits src env start received)
       refine ⟨⟨row.rows, row.walks, row.host, row.machine, ?_, row.keeps, row.exits, row.bare, row.starts⟩,
         results, now.complete results.rows, windows, extra⟩
       intro s st f fn j running point v keys q yes
-      rw [(memberFree h plain).own (Realized.run_running.mpr running)]
+      rw [noMembers.own (Realized.run_running.mpr running)]
       exact holds s st f fn j running point v keys q yes
   }
 

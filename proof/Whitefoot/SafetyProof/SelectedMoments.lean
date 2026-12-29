@@ -44,7 +44,8 @@ theorem leftOn (h : LandsOn w permits src env start received ms ss n)
     have lt : i < n := le
     have step := path.taken i lt
     have source : ss i = .strand s := by
-      by_contra other
+      apply Classical.byContradiction
+      intro other
       have away := not_supplied (R := (w.realized src env start received).selected ms ss n)
         row.running (ready_away row.ready row.running) step
       exact changed (record_kept (h.landed.reached lt) row.running other away step live)

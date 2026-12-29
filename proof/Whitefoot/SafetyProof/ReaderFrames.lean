@@ -51,7 +51,7 @@ theorem source : ∀ s act made earlier g strand store events c,
   apply SiteCode.has_of_ran h.contexts.sites _ row.row
   exact plainPoints_running (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
     (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once atRow.launchFree
-    (fun a b f t es members cells next run => h.landed.free.launches (ms i) a b f run t es members cells next) (s := s) (st := st)
+    (PlainPoints.launchFree_of_none h.landed.free.launches (ms i)) (s := s) (st := st)
     ⟨atRow.landed.path.reaches, live, found, pending, mode, rest⟩
 
 theorem stored : ∀ u ∈ ms n :: prior ms n, ∀ p x, u.store.get? p = some x → x.counted := by
@@ -124,14 +124,6 @@ theorem framesFromPast (rules : FrameRules Q) (free : Q.MemberFree)
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {start : EntryStart} {received : start.Formed}
-
-theorem memberFree (h : StaticPremises w permits src env start received)
-    (plain : ∀ u, PlainPoints.LaunchFreeAt (R.started src start received) env u) :
-    (w.realized src env start received).MemberFree :=
-  ⟨fun _ reach => plainPoints (c := R.started src start received) (sourceJudged h.accepts)
-    h.contexts.sites (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once
-    reach (fun u _ => plain u),
-    fun m s st f run store evs members cells next => plain m s st f store evs members cells next run⟩
 
 /-- Range sizes in the store are distinct from the count of handles. -/
 theorem readerLanding (h : StaticPremises w permits src env start received)
