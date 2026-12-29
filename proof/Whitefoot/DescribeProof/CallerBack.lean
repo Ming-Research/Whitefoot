@@ -32,7 +32,7 @@ theorem ended_reference {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st) :
     ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p → (∀ x, p.root ≠ .binding k.act x) →
       ∀ v, u.get? p = some v → v.targets.isNone = false → p = Place.binding g.readAct r.1 := by
-  obtain ⟨_, origin⟩ := RootPlaces.placed_at h covered free before running stack
+  obtain ⟨_, origin⟩ := RootPlaces.placed_at (h.lands free before.execution) covered before running stack
   let Q := w.realized src env start received
   have owned : Q.Reached n := (h.runsAt free run.1).source
   intro r mem p loc away v get ref
@@ -163,9 +163,9 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       (ret.before.trans (List.suffix_cons m prior)))
     obtain ⟨_, _, ran', eq⟩ := ret.row
     rw [eq, Machine.afterRow_store]
-    exact row_logged h free reach' ret.ready ret.running ran'
+    exact row_logged (h.runsAt free reach') ret.ready ret.running ran'
   have own : f.readAct = g.act := row.own.symm.trans here.own
-  have mine : g.act.1 = s := ready_own h free (newest_reached beforeCall.execution) here.ready
+  have mine : g.act.1 = s := ready_own (h.runsAt free (newest_reached beforeCall.execution)).toLandsAt here.ready
   have mineF : f.readAct.1 = s := by rw [own]; exact mine
   have original := caller_roots h.laws rootless wf formed
   have readable := caller_kept_root h free beforeCall.execution others here higher held
@@ -201,7 +201,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       r' prev p loc v get ref
   · intro x v get valid q mem
     rw [← own] at get valid
-    have near := Arrivals.stores_within h free ex m List.mem_cons_self f.readAct x v get q mem
+    have near := Arrivals.stores_within (h.lands free ex) ex m List.mem_cons_self f.readAct x v get q mem
     have obj := ready_held h free reach ready found x v get valid q mem
     rw [holding] at obj
     rw [own] at near

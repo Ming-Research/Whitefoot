@@ -57,14 +57,14 @@ theorem Within.row {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} 
 /-- The arguments a call or a transfer binds are all the records of the
 activation it begins, and the store holds each. -/
 private theorem entered {N : Machine P} {u : Store} {act : ActId} {args : List (String × Held)}
-    (reach : R.Reached N) (distinct : (args.map Prod.fst).Nodup) (store : N.store = bindArgs u act args)
+    (reach : R.ReachedOver False R.SourceFacts N) (distinct : (args.map Prod.fst).Nodup) (store : N.store = bindArgs u act args)
     (passed : FrameSteps.Passed N.trace act args) : Within N.trace act := by
   intro x i ts b last
   obtain ⟨v, mem, targets, rfl⟩ := passed x i ts b last
   exact StackOrder.targetsAt reach (by rw [store]; exact Kernel.bindArgs_root distinct mem) targets
 
 /-- It holds of each frame through a run. -/
-def tracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
+def tracking (R : Realized C P Ty) : FrameSteps.Tracking R R.SourceFacts where
   At _ t _ g _ := Within t g.act
   Wait _ t _ g _ := Within t g.act
   Closed _ := True
@@ -275,7 +275,7 @@ theorem return_quiet (h : DescribePremises w permits src env start received)
     (row.before.trans (List.suffix_cons m prior)))
   have goodMade := good made reachMade
   have own : g.act = f.readAct := (Others.read_ready (h.runsAt free reachMade).toLandsAt row.ready).symm.trans row.own
-  have mine : g.act.1 = s := ready_own h free reachMade row.ready
+  have mine : g.act.1 = s := ready_own (h.runsAt free reachMade).toLandsAt row.ready
   obtain ⟨x, subx, step, livex, _⟩ := left_by (h.runsAt free (newest_reached ex)).toLandsAt ex ready arrives row
   obtain ⟨_, z, hz, _, due, mode, callers, frames⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans hz)
@@ -391,6 +391,13 @@ theorem returned_valid (h : DescribePremises w permits src env start received)
     rw [eq] at near
     exact Nat.not_le_of_lt higher near.2
 
+theorem reached_plain (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
+    m.Plain :=
+  FormsProof.machine_plain h.static
+    (fun u source before step => h.contexts.places u m source before (free u before) step) reach
+
 /-- A reserved name is selected by no record the callee's last row left, since
 the next arrival's trace has none that selects it. -/
 theorem returned_unreferred (h : DescribePremises w permits src env start received)
@@ -415,7 +422,7 @@ theorem returned_unreferred (h : DescribePremises w permits src env start receiv
     unfold Creation.appendEvents
     rw [Array.append_assoc, Array.getElem?_append_left below]
     exact at_
-  exact FormsProof.reserved_unreferred (FormsProof.machine_plain h free (newest_reached ex)) hidden i e there
+  exact FormsProof.reserved_unreferred (BoundRoots.reached_plain h free (newest_reached ex)) hidden i e there
     r ts b kind q mem
 
 end Return

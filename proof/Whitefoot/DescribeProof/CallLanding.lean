@@ -728,6 +728,10 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
   have hJoins : ∀ (k : Nat) q acts call owns, pt.phase = 5 →
       LandsAs prm sp src rd fuel f pt s (edge k q acts call owns) :=
     fun _ _ _ _ _ five _ _ _ _ => .inl five
+  have assigned : ∀ {expr dc}, (testKind? s).getD s.prod = "set_stmt" →
+      declaredCall? prm sp src f.name expr = some dc →
+      s.kids.find? (·.prod == "expr") = some expr → Making prm sp src f.name s dc :=
+    fun kind decl side => ⟨_, call_assigned kind side, decl⟩
   have hUpdate : ∀ (k : Nat) (dc : DeclaredCall σ) (param : String) (place : Tree) acts info put owns, Making prm sp src f.name s dc →
       (testKind? s).getD s.prod = "set_stmt" → updatedBy? prm src f.name s = some (param, place) →
       updateActs rd fuel dc param place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
@@ -824,8 +828,8 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       | exact hJoins _ _ _ _ _ (by assumption)
       | exact hListed _ _ _ (by assumption) (by assumption) (by assumption) (by assumption) rfl
       | exact hPacked _ _ _ (by assumption) (by assumption) (by assumption) (by assumption)
-      | exact hUpdate _ _ _ _ _ _ _ _ ⟨_, call_assigned (by assumption)
-          (by first | assumption | with_unfolding_all assumption), by assumption⟩ (by assumption) (by assumption) (by assumption)
+      | exact hUpdate _ _ _ _ _ _ _ _ (assigned (by assumption) (by assumption)
+          (by first | assumption | with_unfolding_all assumption)) (by assumption) (by assumption) (by assumption)
       | exact hAgain _ _ (made_here (by call_placed)) (by first
           | exact land_passed (by assumption) (by assumption)
           | exact land_returned (by assumption)

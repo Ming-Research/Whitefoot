@@ -292,7 +292,7 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   obtain ⟨written, same⟩ := returned_list_slot h free ex ready arrives here.caller row kept.ends
   obtain ⟨frame, higher, _, _, _, under, _, running, _⟩ := returned_writes h free ex ready arrives row kept.ends
   have mine : g.act.1 = s := by
-    have own := ready_own h free (newest_reached ex) ready
+    have own := ready_own (h.runsAt free (newest_reached ex)).toLandsAt ready
     rw [frame] at own
     exact own
   obtain ⟨_, u, hu, cov⟩ := acts_covered h.laws at_.taken here.wellFormed pre here.admits
@@ -373,10 +373,10 @@ theorem caller_kept_root {R : Reader} {w : Witness R} {permits : HostPermits} {s
     {holding : List ObjId} (held : ∀ o ∈ strand.holding, o ∈ holding) :
     ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
       KeptRoot s holding callee p.root := by
-  have within := Arrivals.stores_within h free ex
+  have within := Arrivals.stores_within (h.lands free ex) ex
   have mine : g.readAct.1 = s := by
     rw [here.own]
-    exact ready_own h free (newest_reached ex) here.ready
+    exact ready_own (h.runsAt free (newest_reached ex)).toLandsAt here.ready
   obtain ⟨_, z, found, _, _, _, callers, frames⟩ := here.ready
   rw [Option.some.inj (found.symm.trans here.at_)] at frames
   intro r mem p loc
@@ -406,7 +406,7 @@ theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {s
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st) :
     ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
       ∀ v, m.store.get? p = some v → v.targets.isNone = false → p = Place.binding g.readAct r.1 := by
-  obtain ⟨_, origin⟩ := RootPlaces.placed_at h covered free before running stack
+  obtain ⟨_, origin⟩ := RootPlaces.placed_at (h.lands free before.execution) covered before running stack
   have owned := (h.runsAt free reach).source
   obtain ⟨live, z, hz, _, due, mode, _⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans hz)
@@ -512,7 +512,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
       (ret.before.trans (List.suffix_cons m prior)))
     obtain ⟨_, _, ran, eq⟩ := ret.row
     rw [eq, Machine.afterRow_store]
-    exact row_logged h free reach ret.ready ret.running ran
+    exact row_logged (h.runsAt free reach) ret.ready ret.running ran
   obtain ⟨under, _, _, _, _, _, _, endRun, _, _, _, _, _, _, higher, held, stack, ⟨now, found, resumed⟩, _, endEq, _⟩ :=
     returned_at h free ex ready arrives row kept.ends
   have running : atEnd.strand? s = some under := by
@@ -563,7 +563,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have reach := newest_reached ex
   have mine : f.readAct.1 = s := by
     rw [Others.read_ready (h.runsAt free reach).toLandsAt ready]
-    exact ready_own h free reach ready
+    exact ready_own (h.runsAt free reach).toLandsAt ready
   have same := result_beside (u := a2.store) (d := (listSlot g.act i).root)
     (one_binding_written (d := listSlot g.act i)
       (empty := Control.vacated store (.call entry given [listSlot g.act i] resume)) rfl
@@ -608,7 +608,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     exact references r' prev p loc v get ref
   · intro x v get ok q mem
     have member : q ∈ v.places := List.mem_append_left _ (by cases v <;> exact mem)
-    have near := Arrivals.stores_within h free ex m List.mem_cons_self f.readAct x v get q member
+    have near := Arrivals.stores_within (h.lands free ex) ex m List.mem_cons_self f.readAct x v get q member
     have obj := ready_held h free reach ready found x v get ok q member
     rw [holding] at obj
     refine ⟨⟨StrandLocal.readable_of_accessible mine q.root near obj, ?_⟩, ?_⟩
@@ -616,7 +616,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
       rw [own, eq] at near
       change k.act.1 = g.act.1 ∧ k.act.2 ≤ g.act.2 at near
       exact Nat.not_le_of_lt higher near.2
-    · have plain := (machine_plain h free reach).store (.binding f.readAct x) v get q member
+    · have plain := (BoundRoots.reached_plain h free reach).store (.binding f.readAct x) v get q member
       exact fun eq => list_name_reserved i (plain.named g.act _ eq)
   · intro v hv _
     exact body_list_slots h known free ex ready arrives stage point row live source listed at_ kept post

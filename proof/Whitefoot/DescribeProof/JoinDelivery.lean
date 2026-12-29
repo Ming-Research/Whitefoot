@@ -29,7 +29,7 @@ theorem ready_held (h : DescribePremises w permits src env start received)
     (valid : refValid m.trace (.binding g.readAct x) = true) :
     ∀ q ∈ v.places, ExitFacts.stateHeld strand.holding q.root := by
   rw [Others.read_ready (h.runsAt free reach).toLandsAt ready] at there valid
-  have own := ready_own h free reach ready
+  have own := ready_own (h.runsAt free reach).toLandsAt ready
   obtain ⟨live, st, found, _, pending, mode, stack⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans running)
   exact BoundStates.running (R := w.realized src env start received) (f := g) (name := x)
@@ -50,11 +50,11 @@ theorem join_places (h : DescribePremises w permits src env start received)
   have reach := newest_reached so.execution
   have mine : g.readAct.1 = s := by
     rw [Others.read_ready (h.runsAt free reach).toLandsAt ready]
-    exact ready_own h free reach ready
+    exact ready_own (h.runsAt free reach).toLandsAt ready
   have held := ready_held h free reach ready running
   obtain ⟨_, st', found, _, _, _, callers, frames⟩ := ready
   rw [show st' = strand from Option.some.inj (found.symm.trans running)] at frames
-  have within := stores_within h free so.execution
+  have within := stores_within (h.lands free so.execution) so.execution
   have placed := placed_readable (R := R) (src := src) (s := s) (f := g) (state := st)
     (holding := strand.holding) within mine fun o no => keep.apart s g strand callers o running frames no st state
   have logged := ExitHistory.recordedAt (h.runsAt free reach).source
@@ -109,7 +109,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
   have logged := ExitHistory.recordedAt (h.runsAt free reach).source
   have mine : g.readAct.1 = s := by
     rw [row.own, Others.read_ready (h.runsAt free reach).toLandsAt ready]
-    exact ready_own h free reach ready
+    exact ready_own (h.runsAt free reach).toLandsAt ready
   obtain ⟨b, out, taken, alike, landed⟩ := join_declaration (prior := prior) h.accepts h.reads known h.validity
     logged row.own mine decl follows refs given.typed kept.returned stored write
     (Others.ready_plain (h.runsAt free reach) ready) phases

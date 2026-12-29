@@ -241,7 +241,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
   have ex := so.execution
   have reach := newest_reached ex
   have beforeCall := soFar_before so row.before
-  have others := Others.keeps_arrivals h covered free beforeCall
+  have others := Others.keeps_arrivals (h.lands free beforeCall.execution) covered beforeCall
   have delivery : CallLanding.StatementDelivery (R.params src) (R.source src) fn g.point t g.act dests resume e c :=
     ⟨stmt, rd, fuel, l, rowed, landed, places, next, lands⟩
   have inside := delivery.inside here.stands
@@ -315,7 +315,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
       (by rw [List.length_zip, length, Nat.min_self]; exact many)
       (fun j r x at_ => fields j r (List.getElem?_zip_eq_some.1 at_).1) post.typed kept.returned ⟨_, _, rfl⟩
       (by rw [← act]; exact arrival_empty h free reach ready only)
-      (reserved_unreferred (machine_plain h free reach) only.reserved).unselected.own
+      (reserved_unreferred (BoundRoots.reached_plain h free reach) only.reserved).unselected.own
       (fun _ _ _ _ last _ _ sel =>
         BoundRoots.returned_unreferred h free ex ready arrives row kept.ends only.reserved last sel)
       whole_ each follow (by
@@ -399,7 +399,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
           obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hp
           exact BoundRoots.returned_unreferred h free ex ready arrives row kept.ends (hidden n hn).reserved last sel))
       (fun x v get q mem n hn eq =>
-        (hidden n hn).reserved (((machine_plain h free reach).store (.binding g.act x) v get q mem).named g.act _ eq))
+        (hidden n hn).reserved (((BoundRoots.reached_plain h free reach).store (.binding g.act x) v get q mem).named g.act _ eq))
       each follow (fun out took v hv => by
         rw [back.own, act, point]
         rcases resumed with again | none_
@@ -471,7 +471,7 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
   have reach := newest_reached beforeCall.execution
   obtain ⟨none_, out, took, taken⟩ := take_list_result h known free covered so ready arrives stage
     (by rw [frame, resumes]) row live source listed at_ kept post argued
-    (Others.keeps_arrivals h covered free beforeCall) here land reads
+    (Others.keeps_arrivals (h.lands free beforeCall.execution) covered beforeCall) here land reads
     (fun x move name found moves held _ => by
       have ran := row.row
       have own := here.source_of_non_goto ran fun _ eq => by cases eq
@@ -511,7 +511,7 @@ does one that joined a started call. -/
 theorem returnsGoOn : ReturnsGoOn :=
   returnsGoOn_of fun back writes covered formed typed others rows ways references reads R w permits src env start
       received h free m prior so =>
-    body_takes_result h covered free (codeKnown covered formed startedCallsPrecede h) formed
+    body_takes_result h covered free (codeKnown covered formed startedCallsPrecede h.static) formed
       (writes covered formed typed others rows ways references reads R w permits src env start received h free m prior so)
       (back writes covered formed typed others rows ways references reads R w permits src env start received h free m
         prior so)

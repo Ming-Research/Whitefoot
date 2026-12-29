@@ -42,8 +42,16 @@ theorem direct (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.
     (a1 := b) put apart same.1 same.2.1
     (direct_typed laws well cov own known at_ (by intro eq; cases eq) (by rintro _ eq; cases eq; exact value)
       put same.2.1)
-  exact ⟨p, some result.held, by simp [formalValid, own], goes, gives, put, same, attributed, apart, stored,
-    history, by simp [leadsAlike, own]⟩
+  refine ⟨p, some result.held, by simp [formalValid, own], goes, gives, put, same, attributed, apart, stored,
+    history, by simp [leadsAlike, own], ?_⟩
+  obtain ⟨_, old, _, _, _, _, _, _, W⟩ := OwnWriteApart.written_wrote laws well cov ok at_ (r := root) rfl put
+  have mem := mem_of_lookup _ W.rootVer
+  obtain ⟨p0, hp0, _⟩ := cov.2.2.2.1 (root, old) mem
+  obtain ⟨ty, hty⟩ := tyOf_of_has (has_of_isVer (Growing.wf_rootVer well _ mem))
+  obtain ⟨_, tq, _, _, pathed, _⟩ := write_led laws cov own mem W.rootVer hty hp0 goes
+  have atType := (versionType_of well mem W.rootVer hty path).trans pathed
+  intro g eq
+  exact ⟨tq, atType, value g tq (content.trans eq) (known tq atType)⟩
 
 /-- The write uses the single target selected in the returned store.
 When it is a formal, the parameter's own observations are checked at
@@ -80,7 +88,15 @@ theorem through (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info
     (through_typed laws well cov rooted goes known content.symm value owned storage regions put same.1 same.2.1)
   have picked := List.mem_filter.mp (only.symm ▸ List.mem_singleton_self t :
     t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)))
-  exact ⟨t, p, some result.held, picked.1, picked.2, only, valid, goes, gives, put, same, attributed,
-    apart, stored, history, temp⟩
+  refine ⟨t, p, some result.held, picked.1, picked.2, only, valid, goes, gives, put, same, attributed,
+    apart, stored, history, temp, ?_⟩
+  obtain ⟨c, rty, hc, hrty, sel⟩ := through_parts goes
+  obtain ⟨there, _⟩ := storage c rty hc hrty
+  obtain ⟨_, _, _, tq, _, _, pathed, _⟩ := selected_led laws sel there
+  have atType : ((S.tyOf (S.canon ref)).bind σ.referent).bind (pathTy σ · path) = some tq := by
+    rw [hrty, Option.bind_some]
+    exact (ValueActs.pathTy_canonical S.canon path rty).symm.trans pathed
+  intro g eq
+  exact ⟨tq, atType, value g tq (content.trans eq) (known tq atType)⟩
 
 end Kernel.DescribeProof.WriteBack
