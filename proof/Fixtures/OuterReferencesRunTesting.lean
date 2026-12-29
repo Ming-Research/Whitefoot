@@ -369,4 +369,57 @@ def schedules (nested : Bool) : List Env :=
           s!"{p.name}, outer {env.overlap [] 0}, inner {env.overlap [0] 0}: {msg}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
+/-- Each member saves a different loop-header target. The second
+delivery must not restore its original copy of the other header. -/
+def twoHeaders : Program :=
+  { name := "two returned loop headers"
+    source := mainOf [array "a" 4, "  let r = &a[0_u64];", "  let q = &a[0_u64];",
+      "  for (i in 1_u64..2_u64) {", "    set r = &a[i];", "  }",
+      "  for (j in 2_u64..3_u64) {", "    set q = &a[j];", "  }",
+      "  let x = r^;", "  let y = q^;"]
+    sites := some [{ fn := "main", first := [3], count := 2 }, { fn := "main", first := [5], count := 2 }]
+    watch := [("r", [1], refToElement [0] 1), ("q", [2], refToElement [0] 2),
+      ("x", [5], u64V 0), ("y", [6], u64V 0)] }
+
+def checkHeaders (c : SiteCode) (w : RefFlow) (env : Env) (reverse : Bool) :
+    Nat → Ledger → Machine SourcePt → List String
+  | 0, _, _ => ["no header consumer"]
+  | n + 1, L, m => Id.run do
+    let sources := if reverse then (stepSources m).reverse else stepSources m
+    let some (s, after) := sources.findSome? fun s => (stepAt c env m s).map (s, ·)
+      | return ["stopped before the two header reads"]
+    let next := L.stepIn c (fun _ => some w) m s after
+    let go := checkHeaders c w env reverse n next after
+    let some f := rowFrame? m s | return go
+    if after.launches.length == m.launches.length || f.point.pos != [5] then return go
+    let some site := c.siteAt f.point | return ["missing header consumer"]
+    let here := L.atLaunch c.base.params c.base.source f
+    let st := launchStore m f
+    let check := fun (name : String) (i : Nat) => Id.run do
+      let r := binderName name [i]
+      let key := targetName [i + 2] r
+      let root := Place.binding f.act r
+      let slot := (Place.binding f.act (binderName "a" [0])).below (Layout.slotPath i)
+      let e := here.now w.reads f.act r
+      let some saved := here.headers f.act key | return [s!"missing {key}, target {reprStr e.target}"]
+      let some qs := (c.outerReferences site).lookup r | return [s!"no targets for {r}"]
+      if !here.saved f.act key || !e.usesHeader key || saved.values != [some i] ||
+          saved.target.formed != some [i + 2, 0, 0] || e.whole.map (·.offsets) != some [.lit i] ||
+          !refValid m.trace root.root || !st.placeExists slot || st.get? root != some (.ref slot) ||
+          qs.any (·.isNone) || !qs.any (fun q => q.any fun q => some q.toTargetPlace == e.target.place &&
+            formedTargets here st f.act q == some [slot]) then
+        return [s!"wrong {key}, saved {reprStr saved.values}, target {reprStr e.target}, choices {reprStr qs}"]
+      return []
+    return check "r" 1 ++ check "q" 2
+
+#eval show IO Unit from do
+  let p := twoHeaders
+  let c := p.code
+  let some w := flowOf c.base.params p.source p.source.entryPt | throw <| IO.userError "no header flow"
+  let problems := wrong p ++ (schedules false).flatMap fun env =>
+    [true, false].flatMap fun reverse =>
+      (checkHeaders c w env reverse fuel {} (Machine.start c)).map fun msg =>
+        s!"{p.name}, overlap {env.overlap [] 0}, reverse {reverse}: {msg}"
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
 end OuterReferencesRunTesting
