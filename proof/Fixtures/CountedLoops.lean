@@ -29,18 +29,6 @@ def counts (prm : RowParams) (text : String) : Option (List (SPos × Bool)) :=
     (headerInputs c (stateAt c ObligationProblem.derives)).filterMap fun (q, _, h, entering, input) =>
       if h.counted.isSome then some (q.pos, h.countsIn entering input) else none
 
-/-- Whether each place other than a counter a loop's header lists, taken from the list, is
-one some next input shows as written. -/
-def missesNone (prm : RowParams) (text : String) : Bool :=
-  (treeOf text).any fun tree =>
-    let σ := tracedOf (typeDeclsOf tree)
-    let c : SrcCode σ := Kernel.srcCode prm (tracedParams tree) (readSource tree)
-    let rows := headerInputs c (stateAt c ObligationProblem.derives)
-    let short := rows.flatMap fun (q, _, h, entering, input) =>
-      ((withoutPlace h).filter fun w => (h.counted.map (·.root)) != some w.1).map fun (r, _, less) =>
-        (q, r, (less.unlisted entering input).contains r)
-    !short.isEmpty && short.all fun (q, r, _) => short.any fun (q', r', shown) => q' == q && r' == r && shown
-
 def allCount (prm : RowParams) (text : String) : Bool :=
   (counts prm text).any fun cs => !cs.isEmpty && cs.all (·.2)
 
@@ -120,9 +108,30 @@ def joinedInside : String := program ""
    "  let e = k;", "  let g = m;"]
 
 #guard allCount DeclaredPlaces.params joinedInside
-#guard missesNone DeclaredPlaces.params joinedInside
 #eval expectRun "joinedInside" (fun bs => keptAt [3] 2 bs && keptAt [3, 0, 0] 4 bs)
   (visitsAlong DeclaredPlaces.params joinedInside)
+
+/-- The two arms of joinedInside assign w to k and n. For each omission,
+check for gaps at the inner header and again after the body and increment. -/
+def missesNone : Option (List (List String × List String × Bool × Bool)) := do
+  let tree ← treeOf joinedInside
+  let σ := tracedOf (typeDeclsOf tree)
+  let c : SrcCode σ := Kernel.srcCode DeclaredPlaces.params (tracedParams tree) (readSource tree)
+  let some (q, .header e acts h) := c.table.find? (fun (q, i) =>
+    q.fn == "main" && q.pos == [3, 0, 0] && match i with | .header .. => true | _ => false) | none
+  let targets := [binderName "k" [0], binderName "n" [2]]
+  guard (targets.all fun r => (h.placesOf r).any ChangedPlace.everyValue)
+  let some [(p, back)] := c.nexts.lookup q | none
+  targets.mapM fun r => do
+    let less := { h with writes := h.writes.filter (·.1 != r) }
+    let states := statesOf c ObligationProblem.derives
+    let entering := (← states.lookup e).applyAll acts
+    let start ← states.lookup q
+    let input := (← states.lookup p).applyAll back
+    return (less.unlisted entering start, less.unlisted entering input,
+      less.countsIn entering input, less.keptByNexts entering [input])
+
+#guard missesNone == some [([], [binderName "k" [0]], true, false), ([], [binderName "n" [2]], true, false)]
 
 /-- A part taken out through a reference and put back. -/
 def renewed : String := program ("nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
