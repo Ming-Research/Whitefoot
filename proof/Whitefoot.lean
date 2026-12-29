@@ -403,6 +403,7 @@ import Whitefoot.ConcurrencyProof.CopyLifetime
 import Whitefoot.ConcurrencyProof.CopyAccess
 import Whitefoot.ConcurrencyProof.CopyProgress
 import Whitefoot.ConcurrencyProof.CopyRedirect
+import Whitefoot.ConcurrencyProof.CopyRows
 import Whitefoot.ConcurrencyProof.CopyWriteback
 import Whitefoot.ConcurrencyProof.SourceCopyProgress
 import Whitefoot.ConcurrencyProof.JoinHistory

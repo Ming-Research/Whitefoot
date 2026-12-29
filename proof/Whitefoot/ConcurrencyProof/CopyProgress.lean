@@ -20,7 +20,8 @@ edits because a write event alone does not distinguish a reference. -/
 structure Writes (m n : Machine P) (q : Place) : Prop where
   exactPart : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
     a.place.overlaps q = true → a.place = q ∧ a.kind ≠ .consume
-  root : q.path = [] → Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+  root : q.path = [] → FrameStep.Written (stepEvents m n) q →
+    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
     (p = q → ∃ v, w = some (.owned v))) q.root m.store n.store
 
 /-- A key no step has written still has its initial value. An operation
@@ -60,10 +61,16 @@ theorem IntervalStep.contents (h : IntervalStep c env last b z k m n src)
       exact had
     have writes := classify active under x hx e f op
     by_cases whole : x.sub = []
-    · apply staysOwned (writes.root whole) had
-      rintro _ w ⟨⟨event, mem, a, kind, write, rfl, clear⟩, value⟩ hit
-      obtain ⟨eq, keep⟩ := writes.exactPart event mem a kind write hit
-      exact ⟨eq, fun empty => keep (clear empty), fun _ => value eq⟩
+    · by_cases written : FrameStep.Written (stepEvents m n) (x.copy (z, 0))
+      · apply staysOwned (writes.root whole written) had
+        rintro _ w ⟨⟨event, mem, a, kind, write, rfl, clear⟩, value⟩ hit
+        obtain ⟨eq, keep⟩ := writes.exactPart event mem a kind write hit
+        exact ⟨eq, fun empty => keep (clear empty), fun _ => value eq⟩
+      have same : n.store.get? (x.copy (z, 0)) = m.store.get? (x.copy (z, 0)) := by
+        apply unchanged (copyEdits rel old.1 first)
+        rintro _ _ ⟨event, mem, a, kind, write, rfl, _⟩
+        exact Bool.eq_false_iff.mpr fun hit => written ⟨event, mem, a, kind, write, hit⟩
+      rwa [same]
     · exact indexedCopy rel old.1 first whole had writes.exactPart
   · intro no
     have start := Lineage.append h.launch.1
