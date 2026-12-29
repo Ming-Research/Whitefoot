@@ -229,7 +229,7 @@ def wrong (p : Program) : List String :=
       (if ref.ended.isSome && vs.values == expected then []
         else [s!"{p.name}: the source ends otherwise, with {shown vs}{standing ref}"]) ++
       (let required := p.among ++ (p.sites.getD []).map fun s => (s.first, s.count, s.form)
-       let modes := if (p.sites.getD []).length > 1 then
+       let modes := if (p.sites.getD []).length > 1 || p.among.any (fun x => x.1.length > 1) then
            [(false, false), (true, true), (true, false), (false, true)]
          else [(false, false), (true, true)]
        modes.flatMap fun (outer, inner) =>
