@@ -1,0 +1,118 @@
+import Fixtures.HandleOrigins
+import Whitefoot.CreationTypes
+import Whitefoot.LiveRootTypes
+
+/-! # Calling the entry with all three object kinds -/
+
+namespace Probe.HandleOrigins
+
+open Kernel OwnFixture.EntryArguments OwnFixture.EntryStartTesting
+
+local instance : DecidableEq Ty := Ty.decEq
+
+private def frozen : StartObject := ⟨.frozen, 1, .int 64 false 7, releaseWalk actual .u64⟩
+private def decision := Ty.prelude "DecisionState" []
+private def cell : StartObject := ⟨.word, 1, .agg false 0 .nil, releaseWalk actual decision⟩
+private def mixed : EntryStart :=
+  { caller := [("f", .handle ([], 0)), ("d", .handle ([], 1)), ("s", .handle ([], 2))]
+    objects := [frozen, cell, inside] }
+
+private def ct (x : String) : Ty :=
+  if x == "f" then .prelude "Frozen" [.u64] else if x == "d" then .prelude "DecisionCell" [] else shared
+private def ot (i : Nat) : Ty := if i == 1 then decision else .u64
+
+private theorem typed : StartTyped actual (some {}) mixed ct ot where
+  objects := by
+    intro i x get
+    match i with
+    | 0 | 1 | 2 => cases get; exact ⟨by decide +kernel, rfl⟩
+    | _ + 3 => cases get
+  caller := by
+    intro x v mem
+    simp only [mixed, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+    rcases mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+  args := by intro b eq x t mem; cases eq; cases mem
+  refs := by intro b eq x t mem; cases eq; cases mem
+
+private theorem acceptedStart : StartFormed actual (some {}) mixed where
+  formed := formed_of_check (by decide +kernel)
+  kept := by intro b eq; cases eq; intro x t h mem; cases mem
+  typed := ⟨ct, ot, typed, trivial⟩
+
+private def program : Started Script :=
+  ⟨⟨[[fun _ => .finish (.goto (0, 1)), fun _ => .finish (.ret [])]]⟩, mixed, acceptedStart.formed⟩
+
+private def initial (k q : ObjKind) : CreationList Ty :=
+  [(([], 0), k, .u64), (([], 1), q, decision), (([], 2), .shared, .u64)]
+private def nodes : NodeMap Pt Ty := { node := fun _ => none, object := fun i => some (ot i) }
+
+private theorem listed : EntryCreationTypes mixed nodes ot (initial .frozen .word) where
+  read := by intros; rfl
+  listed := by
+    intro o k t
+    constructor
+    · intro h
+      simp only [initial, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+      · exact ⟨0, frozen, rfl, rfl, rfl, rfl⟩
+      · exact ⟨1, cell, rfl, rfl, rfl, rfl⟩
+      · exact ⟨2, inside, rfl, rfl, rfl, rfl⟩
+    · rintro ⟨i, x, get, rfl, rfl, rfl⟩
+      match i with
+      | 0 | 1 | 2 => cases get; decide +kernel
+      | _ + 3 => cases get
+
+private theorem suppliedTypes : EntryHandleTypes actual mixed (initial .frozen .word) ct ot (some {}) where
+  args := by intro x v mem; cases mem
+  caller := by
+    intro x v mem o has
+    simp only [mixed, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+    rcases mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      obtain rfl := List.mem_singleton.mp has
+    · exact ⟨(.frozen, .u64), by decide +kernel⟩
+    · exact ⟨(.word, decision), by decide +kernel⟩
+    · exact ⟨(.shared, .u64), by decide +kernel⟩
+  objects := by
+    intro i x get o has
+    match i with
+    | 0 | 1 | 2 => cases get; cases has
+    | _ + 3 => cases get
+
+private theorem first : CreationTypesAt (Machine.start program : Machine Pt) (initial .frozen .word) :=
+  CreationTypesAt.start (c := program) listed
+
+example : ¬ EntryCreationTypes mixed nodes ot (initial .shared .word) := by
+  intro h
+  have mem := (h.listed ([], 0) .frozen .u64).mpr ⟨0, frozen, rfl, rfl, rfl, rfl⟩
+  exact (by decide +kernel : (([], 0), ObjKind.frozen, Ty.u64) ∉ initial .shared .word) mem
+
+example : ¬ EntryCreationTypes mixed nodes ot (initial .frozen .shared) := by
+  intro h
+  have mem := (h.listed ([], 1) .word decision).mpr ⟨1, cell, rfl, rfl, rfl, rfl⟩
+  exact (by decide +kernel : (([], 1), ObjKind.word, decision) ∉ initial .frozen .shared) mem
+
+#guard creationsListAt program (Machine.start program)
+#guard (stepAt program {} (Machine.start program) (.strand [])).isSome
+
+example {m : Machine Pt} (step : stepAt program {} (Machine.start program) (.strand []) = some m) :
+    CreationTypesAt m (initial .frozen .word) :=
+  first.kept (.refl _) step
+
+example : ∃ h k t, actual.object h = some (k, t) ∧ (([], 2), k, t) ∈ initial .frozen .word :=
+  HandleOrigin.held_type suppliedTypes (by decide +kernel)
+
+private def pair : TypeCells Ty :=
+  { actual with fields := fun _ => [.u64, shared], variants := fun _ => [] }
+private def pairTy := Ty.prelude "Option" [.u64]
+private def remaining : Owned := .agg false 0 (.vacant (.full (.handle ([], 2)) .nil))
+
+#guard fitsTyExcept pair pairTy remaining [[0]] && !fitsTy pair pairTy remaining
+#guard !fitsTyExcept pair pairTy remaining [[1]]
+#guard !(fitsTy actual (.prelude "Option" [shared]) (.agg false 0 (.full (.handle ([], 2)) .nil)))
+
+example : ∃ u, typeAtPath pair pairTy remaining [1] = some u ∧ pair.handle u = true :=
+  HandleOrigin.fit_path (n := remaining.size + 1) (ex := [[0]]) (o := ([], 2))
+    (by decide +kernel) (by intro p h; obtain rfl := List.mem_singleton.mp h; decide) rfl
+
+end Probe.HandleOrigins

@@ -1543,6 +1543,8 @@ import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.SourceCellHandles
 import Whitefoot.EntryHandleTypes
+import Whitefoot.CreationTypes
+import Whitefoot.RetainedHandles
 import Whitefoot.LiveRootTypes
 import Whitefoot.ConcurrencyProof.StandingFrames
 import Whitefoot.ConcurrencyProof.FlowRows

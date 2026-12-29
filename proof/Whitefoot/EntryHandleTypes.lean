@@ -186,6 +186,32 @@ theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision
       simpa [atp, path, startHandle, get, k] using test
     exact ⟨u, rfl, by rw [state]; rfl⟩
 
+theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
+    {ct : String → T} {ot : Nat → T} {H : CreationList T}
+    (formed : (Code.entryStart (P := P) c).Formed)
+    (typed : StartTyped tc entry (Code.entryStart c) ct ot)
+    (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
+    (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
+    (checked : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
+      FrozenTypeCases table number valid (ot i))
+    (i : Nat) (x : StartObject) (get : (Code.entryStart c).objects[i]? = some x) :
+    match x.kind with
+    | .shared => True
+    | .frozen => (x.walk x.value).Perm x.value.handles ∧
+        (Machine.start c : Machine P).holdsShared (.owned x.value) = false
+    | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = [] := by
+  obtain ⟨value, walk⟩ := typed.objects i x get
+  have fit := startValue_fits value
+  have walks := derivedWalksListHandles T tc (ot i)
+  rw [walk]
+  split
+  · trivial
+  · rename_i frozen
+    exact ⟨walks.1 law _ fit, entry_frozen agree (checked i x get frozen) value⟩
+  · rename_i word
+    rw [entry_word agree formed held types get word] at fit
+    exact ⟨decision_empty agree fit, walks.2⟩
+
 /-- The caller checks the creation for the same typing that gives the
 derived walks. Nothing about those checks is added to StartFormed. -/
 theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
@@ -204,17 +230,7 @@ theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table
     | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = [] := by
   obtain ⟨ct, ot, typed, ok⟩ := formed.typed
   obtain ⟨H, types, held, checked⟩ := source ct ot typed ok
-  obtain ⟨value, walk⟩ := typed.objects i x get
-  have fit := startValue_fits value
-  have walks := derivedWalksListHandles T tc (ot i)
-  rw [walk]
-  split
-  · trivial
-  · rename_i frozen
-    exact ⟨walks.1 law _ fit, entry_frozen agree (checked i x get frozen) value⟩
-  · rename_i word
-    rw [entry_word agree formed.formed held types get word] at fit
-    exact ⟨decision_empty agree fit, walks.2⟩
+  exact chosen_lists law agree formed.formed typed types held checked i x get
 
 end HandleOrigin
 end Kernel
