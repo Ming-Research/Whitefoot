@@ -84,9 +84,56 @@ def literalCapture (part : ReadBodies.ReadBody Ty) (k : Sym) : Option Term := do
   let .ok (.int bits signed z) := Kernel.literalValue tok | none
   return .lit bits signed z
 
+/-- Ownership numbers its captures consecutively from zero. Reserve
+the following numbers for entry parameters and then for argument sites.
+A captured parameter can keep its spelling only at its entry version. -/
+structure PositionFacts where
+  positions : List (String × Sym)
+  captures : List (Modules.Site × Sym)
+  terms : List (Sym × Term)
+
+private def argumentTerm {σ : StateSetting} (st : State σ) (f : SourceFn) (pos : SPos) :
+    Modules.AtomW → Option Term
+  | .lit text [.prim suffix] _ => do
+    let (_, bits, signed) ← intSuffixes.find? (·.1 == suffix)
+    return .lit bits signed (← ReadRecords.bodyInt text.toList)
+  | .read ⟨x, [], _⟩ | .move ⟨x, [], _⟩ => do
+    let key ← (scopeAt f pos).lookup x
+    return .name (← st.sourceNameOf key)
+  | _ => none
+
+def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
+    (self : Boundary Ty RelClause) {σ : StateSetting} (state : SPos → Nat → Option (State σ))
+    (pos : SPos) (phase : Nat) : PositionFacts := Id.run do
+  let base := part.captures.length
+  let mut positions := (Modules.indexed self.valueParams).map fun (i, x) => (x, Sym.at (base + i))
+  let mut captures : List (Modules.Site × Sym) := []
+  let mut terms : List (Sym × Term) := []
+  let here := state pos phase
+  for (k, p, ph, a) in part.captures do
+    if p == pos && ph == phase then
+      if let some site := r.built.siteOf a then captures := (site, k) :: captures
+    if let some x := part.body.syms.lookup k then
+      if self.valueParams.contains x && (state p ph).any (fun st => st.rootVer x == some (entryVerName x)) then
+        if p == pos && ph == phase then positions := (x, k) :: positions
+        else positions := positions ++ [(x, k)]
+  if let some (_, stmt) := r.statement pos then
+    for c in stmt.calls do
+      for (_, a) in c.args do
+        let k := Sym.at (base + self.valueParams.length + a.site.start)
+        captures := captures ++ [(a.site, k)]
+        if let some st := here then
+          if let some t := argumentTerm st r.fn pos a then
+            terms := (k, t) :: terms
+            if let .name x := t then
+              if self.valueParams.contains x && st.names.lookup x == some x &&
+                  st.rootVer x == some (entryVerName x) then
+                positions := positions ++ [(x, k)]
+  return ⟨positions, captures, terms⟩
+
 private def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
-    (j : Nat) (st : State I.chapterSetting) (q : Query Ty) : Option Obligation :=
-  let term := fun k => literalCapture part k <|> symTerm part.body j st k
+    (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (q : Query Ty) : Option Obligation :=
+  let term := fun k => facts.terms.lookup k <|> literalCapture part k <|> symTerm part.body j st k
   let base := fun p => placeTerm part.body j st p
   match q with
   | .ne x y => cmpObligation .ne (term x) (term y)
@@ -97,19 +144,32 @@ private def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
   | .ltPageCount _ i p => pageCountObligation I.chapterSetting (term i) (base p)
   | _ => none
 
-def Points.answers (ps : Points) (b : Built) (o : Outer) (I : ChapterInput) :
-    Nat → Nat → Query Ty → Bool :=
+structure PointInputs where
+  facts : Nat → PositionFacts
+  raw : Nat → Query Ty → Bool
+  flow : ReferenceFacts
+
+def Points.inputs (ps : Points) (b : Built) (o : Outer) (I : ChapterInput) :
+    RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs :=
   let prm := ps.code.base.params
   let c := srcCode prm (stateParams b o prm I) b.source
   let states := statesOf c ObligationProblem.derives
   let heads := fun fn j => (ps.sourcePoint fn j).map fun pt => s!"L{pt.pos}"
   let atNode := fun fn j => (ps.sourcePoint fn j).bind fun pt => states.lookup (SPt.of pt)
-  let raw := stateAnswers I heads ps.bodies.prog atNode
-  fun fn j q =>
-    raw fn j q || match ps.bodies.parts[fn]?, atNode fn j with
-      | some (_, some part), some st =>
-        (captureObligation I part j st q).any (ObligationProblem.derives st)
-      | _, _ => false
+  let basic := stateAnswers I heads ps.bodies.prog atNode
+  fun r part self fn =>
+    let state := fun pos phase => states.lookup (SPt.of { fn := r.fn.name, pos, phase })
+    let table := part.points.map fun ((pos, ph), _) =>
+      ((pos, ph), positionFacts r part self state pos ph)
+    let facts := fun j => ((ps.sourcePoint fn j).bind fun pt =>
+      table.lookup (pt.pos, pt.phase)).getD ⟨[], [], []⟩
+    let raw := fun j q => basic fn j q || (atNode fn j).any fun st =>
+      (captureObligation I part j st (facts j) q).any (ObligationProblem.derives st)
+    letI := b.typeSys
+    let flow := referenceFacts I.cells (fun j =>
+      let env := TargetReading.ofState I part.body {} (facts j).positions []
+      ((env.overlap part.body (raw j)).withRow self).pr) part.body
+    ⟨facts, raw, flow⟩
 
 /-- Identify the occurrence within the point, without using an ownership
 event to choose the callee, actuals or call kind. -/
@@ -129,11 +189,9 @@ def Points.callUse (ps : Points) (r : RecordBody) (o : Outer) (pt : SourcePt) :
   | some (fn, j, prior), some (part, _), some (i, _), some self =>
     let b := r.built
     let I := chapterInput b o ps.code.base.params
-    let raw := ps.answers b o I fn
-    let flow := boundaryFacts b I self part.body [] raw
-    let captures := part.captures.filterMap fun (k, pos, phase, a) =>
-      if pos == pt.pos && phase == pt.phase then (b.siteOf a).map (·, k) else none
-    r.atUse I flow pt.pos i j prior [] captures (raw j)
+    let inputs := ps.inputs b o I r part self fn
+    let facts := inputs.facts j
+    r.atUse I inputs.flow pt.pos i j prior facts.positions facts.captures (inputs.raw j)
   | _, _, _, _ => none
 
 end Kernel.ReadProgram
