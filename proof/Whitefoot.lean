@@ -333,6 +333,13 @@ import Whitefoot.ObligationProblem.Leaf
 import Whitefoot.ObligationProblem.Translate
 import Whitefoot.ArrayRows
 import Whitefoot.SecondCase
+import Whitefoot.ThirdCase
+import Whitefoot.ThirdCaseState
+import Whitefoot.ThirdCaseExecution
+import Whitefoot.ThirdCaseChecks
+import Whitefoot.ThirdCaseBodies
+import Whitefoot.ThirdCaseStatements
+import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
@@ -1185,6 +1192,7 @@ import Whitefoot.Completion
 import Whitefoot.Naming
 import Whitefoot.Derivation
 import Whitefoot.DerivationStatements
+import Whitefoot.DerivationParts
 import Whitefoot.DerivationProof.Affine
 import Whitefoot.DerivationProof.Solve
 import Whitefoot.DerivationProof.FM
@@ -1195,6 +1203,13 @@ import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
 import Whitefoot.DerivationProof.Compose
+import Whitefoot.DerivationProof.PartBounds
+import Whitefoot.DerivationProof.PartTheory
+import Whitefoot.DerivationProof.PartPairs
+import Whitefoot.DerivationProof.PartGains
+import Whitefoot.DerivationProof.PartTrials
+import Whitefoot.DerivationProof.PartSettle
+import Whitefoot.DerivationProof.Parts
 import Whitefoot.DerivationProof.Evaluate
 import Whitefoot.ObligationProblem.TheoryProof
 import Whitefoot.ObligationProblem.LeafProof
@@ -1886,7 +1901,10 @@ import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.WaysKept.Heads
+import Whitefoot.DescribeProof.WaysKept.MapNumbers
+import Whitefoot.DescribeProof.WaysKept.MapPaths
 import Whitefoot.DescribeProof.WaysKept.Paths
+import Whitefoot.DescribeProof.WaysKept.SelectedLength
 import Whitefoot.DescribeProof.WaysKept.Slots
 import Whitefoot.DescribeProof.WaysKept.Walks
 import Whitefoot.DescribeProof.Returns.Ancestors
@@ -1896,6 +1914,7 @@ import Whitefoot.DescribeProof.Returns.CallerRoots
 import Whitefoot.DescribeProof.Returns.Compared
 import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.Returns.End
+import Whitefoot.DescribeProof.Returns.Delivery
 import Whitefoot.DescribeProof.Returns.EntryCopies
 import Whitefoot.DescribeProof.Returns.EntryNode
 import Whitefoot.DescribeProof.Returns.Interval
@@ -1905,6 +1924,7 @@ import Whitefoot.DescribeProof.Returns.Parameters
 import Whitefoot.DescribeProof.Returns.PartsReplaced
 import Whitefoot.DescribeProof.Returns.Positions
 import Whitefoot.DescribeProof.Returns.Reads
+import Whitefoot.DescribeProof.Returns.Supplied
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown

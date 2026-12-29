@@ -201,10 +201,20 @@ theorem ReachesIn.below {o : Option Owned} {x p : Path} (h : ReachesIn o (x ++ p
     exact (List.prefix_append_right_inj x).2 pre)
   exact ⟨hp, t, ps, by rw [← bind_at_append]; exact h1, h2⟩
 
-/-- A content has the part that steps with its tags lead to, where the values
-above it are sequences with the parts the path goes on to. -/
-theorem tags_wildParts {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
-    ∀ (o : Option Owned) (p : Path), s = tagsTo o p → ReachesIn o p → (p, t) ∈ wildParts σ projected o ty P := by
+/-- Every next index on this path is listed, including explicit sparse keys. -/
+def ListedIn (o : Option Owned) (p : Path) : Prop :=
+  ∀ q i, q ++ [i] <+: p → ∃ w, (o.bind fun a => a.at? q) = some w ∧ i ∈ w.partNumbers
+
+theorem ListedIn.below {o : Option Owned} {x p : Path} (h : ListedIn o (x ++ p)) :
+    ListedIn (o.bind fun w => w.at? x) p := by
+  intro q i pre
+  obtain ⟨w, hw, mem⟩ := h (x ++ q) i (by
+    rw [List.append_assoc]
+    exact (List.prefix_append_right_inj x).2 pre)
+  exact ⟨w, by rw [← bind_at_append]; exact hw, mem⟩
+
+theorem tags_listed {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
+    ∀ (o : Option Owned) (p : Path), s = tagsTo o p → ListedIn o p → (p, t) ∈ wildParts σ projected o ty P := by
   induction h with
   | here =>
     intro o p e _
@@ -220,7 +230,7 @@ theorem tags_wildParts {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged
       obtain ⟨e1, e2⟩ := List.cons.inj e
       obtain rfl := (Prod.mk.inj e1).2
       rw [wildParts, hf]
-      exact List.mem_map.2 ⟨(p, _), ih _ p e2 (ReachesIn.below (x := [_]) reach), rfl⟩
+      exact List.mem_map.2 ⟨(p, _), ih _ p e2 (ListedIn.below (x := [_]) reach), rfl⟩
   | @payload projected ty el t vn f vs n i rest s hv hf hn _ ih =>
     intro o p e reach
     cases p with
@@ -230,7 +240,7 @@ theorem tags_wildParts {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged
       obtain ⟨e1, e2⟩ := List.cons.inj e
       obtain ⟨tag, rfl⟩ := Prod.mk.inj e1
       rw [wildParts_payload hv hf (by rw [← tag, hn]; simp)]
-      exact List.mem_map.2 ⟨(p, t), ih _ p e2 (ReachesIn.below (x := [i]) reach), rfl⟩
+      exact List.mem_map.2 ⟨(p, t), ih _ p e2 (ListedIn.below (x := [i]) reach), rfl⟩
   | @index projected ty el t x b e rest s he hb _ ih =>
     intro o p eq reach
     have shape : p = slotsBelow σ projected ty ++ e.2 :: s.map Prod.snd := by
@@ -247,14 +257,24 @@ theorem tags_wildParts {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged
       rw [h1, h2]
     obtain ⟨_, e2⟩ := List.append_inj eq len
     obtain ⟨_, e3⟩ := List.cons.inj e2
-    obtain ⟨hp, tg, ps, slots, below⟩ := reach (slotsBelow σ projected ty) e.2
+    obtain ⟨_, slots, below⟩ := reach (slotsBelow σ projected ty) e.2
       ⟨p', by rw [List.append_assoc]; rfl⟩
     have rest := reach.below
     rw [slots] at e3 rest
     rw [Option.bind_some] at e3
     rw [wildParts, he, slots]
-    refine List.mem_flatMap.2 ⟨e.2, List.mem_range.2 below, List.mem_map.2 ⟨(p', t), ih _ p' e3 ?_, rfl⟩⟩
-    exact ReachesIn.below (x := [e.2]) rest
+    refine List.mem_flatMap.2 ⟨e.2, below, List.mem_map.2 ⟨(p', t), ih _ p' e3 ?_, rfl⟩⟩
+    exact ListedIn.below (x := [e.2]) rest
+
+/-- A content has the part that steps with its tags lead to, where the values
+above it are sequences with the parts the path goes on to. -/
+theorem tags_wildParts {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
+    ∀ (o : Option Owned) (p : Path), s = tagsTo o p → ReachesIn o p → (p, t) ∈ wildParts σ projected o ty P := by
+  intro o p eq reach
+  refine tags_listed h o p eq ?_
+  intro q i pre
+  obtain ⟨hp, tg, ps, at_, lt⟩ := reach q i pre
+  exact ⟨_, at_, List.mem_range.2 lt⟩
 
 /-! ## What a place names -/
 

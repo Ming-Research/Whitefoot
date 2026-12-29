@@ -1,3 +1,4 @@
+import Whitefoot.Prelude.LinkedPoints
 import Fixtures.CallFormsTesting
 import Fixtures.CallValues
 import Fixtures.ChapterSetting
@@ -229,39 +230,9 @@ def Prog.derives (p : Prog) : State p.setting → Obligation → Bool := Obligat
 
 /-! ## The run, read at the points of the source -/
 
-/-- A point of the linked code as the rows name it: a definition's entry, where
-they enter it, and its continuation a second phase of that. -/
-def pointOf : CallPoint SourcePt → SourcePt
-  | .source q => q
-  | .enter i => suppliedPt i
-  | .resume i => { suppliedPt i with phase := 1 }
-
-def linkedAt (q : SourcePt) : CallPoint SourcePt :=
-  if q.fn == suppliedFn then (if q.phase == 0 then .enter (q.pos.headD 0) else .resume (q.pos.headD 0)) else .source q
+export Kernel.Prelude.LinkedPoints (pointOf linkedAt frameOf modeOf strandOf machineOf)
 
 #guard [CallPoint.source (FirstCaseCorners.sp "main" [1]), .enter 3, .resume 2].all fun q => linkedAt (pointOf q) == q
-
-def frameOf (f : Frame (CallPoint SourcePt)) : Frame SourcePt :=
-  { point := pointOf f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
-
-def modeOf : Mode (CallPoint SourcePt) → Mode SourcePt
-  | .run => .run
-  | .joining ss cells next => .joining ss cells (pointOf next)
-  | .host k dest writes next out => .host k dest writes (pointOf next) out
-  | .atomic o h seen next => .atomic o h seen (pointOf next)
-
-def strandOf (s : Strand (CallPoint SourcePt)) : Strand SourcePt :=
-  { id := s.id, frames := s.frames.map frameOf, mode := modeOf s.mode, pending := s.pending, holding := s.holding,
-    readOnly := s.readOnly, completed := s.completed, member := s.member, starter := s.starter, redirect := s.redirect,
-    within := s.within, withinReadOnly := s.withinReadOnly, resultTo := s.resultTo, result := s.result,
-    resultRelease := s.resultRelease, steps := s.steps }
-
-/-- A machine of the linked code with each point as the rows name it. -/
-def machineOf (m : Machine (CallPoint SourcePt)) : Machine SourcePt :=
-  { store := m.store, objects := m.objects, strands := m.strands.map strandOf, trace := m.trace, record := m.record,
-    ended := m.ended, endedByHost := m.endedByHost, shared := m.shared, hostDone := m.hostDone, ends := m.ends,
-    walks := m.walks, origins := m.origins, members := m.members, endedBindings := m.endedBindings,
-    launches := m.launches.map fun (k, q) => (k, pointOf q) }
 
 def Prog.run (p : Prog) (l : Linked) : List (Machine SourcePt) :=
   (FirstCaseCorners.picked l.code p.env 4000 (Machine.start l.code)).map machineOf
@@ -294,8 +265,7 @@ def Prog.facts (p : Prog) (l : Linked) (c : SrcCode p.setting) : FactsSpec p.set
   { src := l.src, sym := c, derives := p.derives, hist := ValidityDigest.ofTrace, referent := referentBinding }
 
 /-- The checks of a run's machines in order. -/
-def Prog.carried_ (p : Prog) (l : Linked) (c : SrcCode p.setting) (ms : List (Machine SourcePt)) : List FactsCarry :=
-  let F := p.facts l c
+def linkedCarries {σ : StateSetting} (l : Linked) (F : FactsSpec σ) (ms : List (Machine SourcePt)) : List FactsCarry :=
   match ms with
   | [] => []
   | m :: rest =>
@@ -304,9 +274,12 @@ def Prog.carried_ (p : Prog) (l : Linked) (c : SrcCode p.setting) (ms : List (Ma
       | [] => []
       | k :: _ =>
         let arrivals := stepArrivals k.prev next
-        let results := arrivals.filterMap (resultWitness l c k next)
+        let results := arrivals.filterMap (resultWitness l F.sym k next)
         let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
         factsFrom F k.records wits k.problems arrivals next :: ks).reverse
+
+def Prog.carried_ (p : Prog) (l : Linked) (c : SrcCode p.setting) (ms : List (Machine SourcePt)) : List FactsCarry :=
+  linkedCarries l (p.facts l c) ms
 
 /-- What fails at the machines, of the frames in the source alone. -/
 def Prog.runProblems (p : Prog) (l : Linked) (c : SrcCode p.setting) (ms : List (Machine SourcePt)) : List String :=
