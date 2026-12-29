@@ -207,18 +207,20 @@ theorem tuple_call (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
   refine ⟨by omega, fun k r at_ => ?_⟩
   have one := rowed_side derived rowed
   rcases symEdges_sited stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨five, _⟩ | ⟨_, s', rowed', x, sited, _, info, _⟩ | ⟨_, _, _, other⟩
+    ⟨five, _⟩ | ⟨_, s', _, _, rowed', ⟨_, measure⟩, _, x, sited, _, info, _⟩ | ⟨_, _, _, other⟩
   · have eleven : afterPartMove = 11 := rfl
     rcases rowed with ⟨z, _⟩ | ⟨z, _⟩ <;> omega
   · obtain ⟨rfl, _⟩ := rowed_same rfl rowed rowed'
     have info : x.call.map (·.info) = some y.info := by rw [info, called]; rfl
     obtain ⟨x', cx, is⟩ := Option.map_eq_some_iff.1 info
-    rcases sited.1 x' cx with ⟨five, _⟩ | ⟨_, dc, ⟨e, made, declared⟩, given⟩
+    rcases sited.1 x' cx with five | ⟨_, dc, making, read⟩
     · exact absurd five (by decide)
+    have given := read.given measure making
+    obtain ⟨e, made, declared⟩ := making
     obtain rfl := rowCall_same one made (.tuple kind form call)
     rcases declared_cases declared with ⟨g', as', d, is', dec, rfl⟩ | ⟨_, _, _, none_, _⟩ | ⟨_, _, _, _, none_, _⟩
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (calls.symm.trans is'))
-      obtain ⟨d', dec', _, _, type_⟩ := Given.contract ⟨_, given⟩
+      obtain ⟨d', dec', _, _, type_⟩ := Given.contract ⟨_, _, _, _, _, given⟩
       rw [given.callee] at dec'
       obtain rfl := Option.some.inj (dec.symm.trans dec')
       have field := reads.places.lists g (List.mem_of_find?_eq_some (callOf_fn calls)) (by omega) d dec k r at_

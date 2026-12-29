@@ -203,7 +203,9 @@ theorem resumed_slots (reads : R.Reads src) (found : (R.source src).fn? f.name =
         act = [] := by
     subst at_
     refine own_slots found stands (by rw [← same]; exact kind) late ?_
-    refine FormsProof.row_begins reads rfl (show ph ≠ 2 by omega) (show ph ≠ runLeavePhase by unfold runLeavePhase; omega) ?_
+    refine FormsProof.row_begins reads (d := pointOf f.name ((pt.pos, ph), [])) rfl
+      (show ph ≠ 2 by omega) (show ph ≠ runLeavePhase by unfold runLeavePhase; omega)
+      (show ph ≠ loopLaunchPhase by unfold loopLaunchPhase; omega) ?_
     obtain ⟨pi, st, eq⟩ := later_row (prm := R.params src) (act := act) (pt := pointOf f.name ((pt.pos, ph), []))
       (q := pt) rfl found stands rfl rowed late
     rw [eq]
@@ -221,10 +223,10 @@ theorem resumed_slots (reads : R.Reads src) (found : (R.source src).fn? f.name =
     · right
       subst eq
       have came := resume_came _ _ _ _ _ followed
-      have phases : a.1.2 ≠ 2 ∧ a.1.2 ≠ runLeavePhase := by
-        unfold runLeavePhase
+      have phases : a.1.2 ≠ 2 ∧ a.1.2 ≠ runLeavePhase ∧ a.1.2 ≠ loopLaunchPhase := by
+        unfold runLeavePhase loopLaunchPhase
         rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> omega
-      refine SitePlaces.no_slots ?_ (FormsProof.row_begins reads rfl phases.1 phases.2
+      refine SitePlaces.no_slots ?_ (FormsProof.row_begins reads (d := pointOf f.name a) rfl phases.1 phases.2.1 phases.2.2
         (fresh_begins (fun g hg => reads_unhashed reads hg) rfl
           (FormsProof.came_fresh (d := pointOf f.name a) found came) act))
       rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only <;> omega
