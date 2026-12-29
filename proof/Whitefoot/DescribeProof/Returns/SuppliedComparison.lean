@@ -35,7 +35,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
     EntryCalls.row_fired h.accepts h.reads plain b.at_.state
       (source_begins (ph := 0) plain (by exact fun no => no) b.row.row)
   obtain ⟨names, _, _⟩ := EntryCalls.owed_enters h.reads plain hf named atStmt fired placed owed
-  have passed : PassedTo R src b.made b.earlier b.s b.g b.strand b.store b.events b.control b.entry
+  have passed : EntryRows.PassedTo R src b.made b.earlier b.s b.g b.strand b.store b.events b.control b.entry
       b.passed b.st b.before b.info b.inputs b.a1 b.args :=
     ⟨b.row.ready, b.row.running, b.row.row, .inl ⟨b.dests, b.resume, rfl⟩, names, b.at_.state, b.at_.traced,
       owed, declared, b.given, well, folds, someValue⟩
