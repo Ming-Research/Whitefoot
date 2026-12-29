@@ -502,7 +502,7 @@ owner beside the part, and `q` to a binding that stays. -/
 def twoParted : String := program (purseDecl ++ stockDecl ++
     "fn joined(old: Token, other: Shelf) -> made: u64 pure {\n  return old.number;\n}\n\n")
   ["  let s = make_purse(first: 6_u64);", "  let b = make_stock(first: 2_u64);", "  let k = 1_u64;", "  let r = &s.count;",
-   "  let d = &b.count;", "  let q = &k;", "  let t = joined(old: move s.token, other: move b.shelf);", "  let e = q^;"]
+   "  let d = &b.count;", "  let q = &k;", "  let a = &s.count;", "  let t = joined(old: move s.token, other: move b.shelf);", "  let e = q^;"]
 
 /-- An in-place update that is given another part of the target's owner. `r`
 refers to that part, and `n` into the target, which the update writes. -/
@@ -684,13 +684,33 @@ def unwritten {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
     | .write _ (_ :: _) (.value _) _ => false
     | _ => true
 
+/-- Validity in the machine before and immediately after the first consume.
+The next operand has not been read and neither owner has been released. -/
+private def firstMove : Option (List Bool × List Bool) := do
+  let tree ← treeOf twoParted
+  let code : SourceCode := { source := readSource tree, params := sparing }
+  (machines code).findSome? fun m => do
+    let f ← atPoint m
+    guard (f.point.fn == "main" && f.point.pos == [7] && f.point.phase == 0)
+    let strand ← m.strand? []
+    let .ok _ events _ := execRow strand.reach (Code.rowAt code f.point f.act) m.store [] | none
+    let .access first _ :: .access save _ :: .access second _ :: _ := events | none
+    guard (first.kind == .consume && first.place == ⟨.binding f.act (binderName "s" [0]), [1]⟩ &&
+      save.kind == .write && second.kind == .consume && second.place == ⟨.binding f.act (binderName "b" [1]), [1]⟩)
+    let refs := [binderName "r" [3], binderName "a" [6], binderName "d" [4], binderName "q" [5]]
+    let valid := fun (t : History) => refs.map fun x => refValid t (.binding f.act x)
+    return (valid m.trace, valid (m.emit [] ((events.take 1).map RowEvent.toEvKind)).trace)
+
+-- Only r ends. The sibling fields and the unrelated binding remain live.
+#guard firstMove == some ([true, true, true, true], [false, true, true, true])
+
 def twoPartedSteps := stepsOf sparing twoParted
 def gaveUpSteps := stepsOf handling gaveUp
 def updatedSteps := stepsOf DeclaredPlaces.params updated
 
 def takingSteps := [twoPartedSteps, gaveUpSteps, updatedSteps]
 
-#guard takingSteps.map (·.length) == [12, 12, 8]
+#guard takingSteps.map (·.length) == [13, 12, 8]
 #guard takingSteps.flatMap (failing (·.moment)) == []
 #guard takingSteps.flatMap (failing (·.held)) == []
 #guard takingSteps.flatMap (failing (·.placed)) == []
@@ -701,12 +721,12 @@ def takingSteps := [twoPartedSteps, gaveUpSteps, updatedSteps]
 -- list's one, by its seventh step.
 #guard releasesOf twoPartedSteps == [{ placed := true, partWay := [(true, true), (true, false)] }]
 #guard releasesOf (gaveUpSteps.take 7) == [{ placed := true, partWay := [(true, true)] }]
-#guard failing (·.row) twoPartedSteps == ["main [6] 0 to [6] 11"]
+#guard failing (·.row) twoPartedSteps == ["main [7] 0 to [7] 11"]
 #guard failing (·.row) gaveUpSteps == ["give_up [3] 0 to [3] 21"]
 -- Without the ends of the owners, an owner still has what the machine released,
 -- and the reference into it is still valid.
-#guard failing (·.held) (stepsOf sparing twoParted (change := unended)) == ["main [6] 0 to [6] 11"]
-#guard failing (·.moment) (stepsOf sparing twoParted (change := unended)) == ["main [6] 0 to [6] 11"]
+#guard failing (·.held) (stepsOf sparing twoParted (change := unended)) == ["main [7] 0 to [7] 11"]
+#guard failing (·.moment) (stepsOf sparing twoParted (change := unended)) == ["main [7] 0 to [7] 11"]
 #guard failing (·.held) (stepsOf handling gaveUp (change := unended)) == ["give_up [3] 0 to [3] 21"]
 #guard failing (·.moment) (stepsOf handling gaveUp (change := unended)) == ["give_up [3] 0 to [3] 21"]
 -- The in-place update takes a part whose owner stays, and the write after the
