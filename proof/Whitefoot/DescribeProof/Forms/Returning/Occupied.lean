@@ -93,7 +93,7 @@ theorem arrived_at_once
   have own : g.act = f.readAct := (Others.read_ready (h.runsAt free (reach row.before)).toLandsAt row.ready).symm.trans row.own
   obtain ⟨st, seen, _, stack, _⟩ :=
     Arrivals.store_since (R := w.realized src env start received)
-      (fun _ reach => (h.runsAt free reach).owned) found mode frames cleanup prior m ex sub ready.1
+      found mode frames cleanup prior m ex (h.lands free ex).landed sub ready.1
       fun x rest before size is => row.last x rest before (by simp only [List.length_cons] at size; omega) g1
         ((Others.read_ready (h.runsAt free (reach before)).toLandsAt is).trans (act.trans own)) is
   obtain ⟨_, actual, there, _, _, _, _, top⟩ := id ready
@@ -214,7 +214,7 @@ theorem predecessor_ordinary
     (stage (pt := g.point) (s0 := s0) stageAt).2.2.1 item (by
       intro t evs control ran m1 st1 step found
       have reach := newest_reached (soFar_before so row.before).execution
-      have jumps : PlainJump R src n g strand := fun _ _ _ jump => here.ordinary h free reach
+      have jumps : PlainJump R src n g strand := fun _ _ _ jump => here.ordinary_step h free reach
         ((stepBy_started (R.started src start received) env n s).trans step) jump
       obtain ⟨type, inside, name⟩ := ordinary_source here h.accepts h.reads h.laws stageAt item form original object
       have filled := (ordinary_row h free reach others here expressions writes jumps stageAt item form undeclared
@@ -332,7 +332,7 @@ private theorem other_step (h : DescribePremises w permits src env start receive
   rw [Others.read_ready (h.runsAt free reach).toLandsAt was]
   obtain ⟨live, st, found, _, _, _, _, frames⟩ := was
   have busy : st.frames ≠ [] := by rw [frames]; exact List.cons_ne_nil _ _
-  have kept := Others.unread_kept owned run (h.runsAt free (newest_reached ex)).source
+  have kept := Others.unread_kept owned run ((h.lands free ex).edge reach step)
     step ready.1 found same busy
   have own : f.act.1 = s := by
     refine (ExitHistory.frame_ids owned live (List.mem_of_find?_eq_some found) f ?_).trans
@@ -365,13 +365,15 @@ theorem occupied_of_arrivals (h : DescribePremises w permits src env start recei
     by_cases zero : count es.length f.point.phase = 0
     · rw [zero]
       exact Occupied.start
-    rcases same_or_arrives so.execution ready with ⟨n, earlier, rfl, was, same⟩ | launch | arrives
+    rcases same_or_arrives so.execution ready with ⟨n, earlier, rfl, was, same⟩ | launch | ⟨_, _, _, _, there⟩ | arrives
     · have sub := List.suffix_refl (n :: earlier)
       have old := ih earlier.length (by rw [← size]; exact Nat.lt_succ_self _)
         (soFar_before so sub) (so.before _ sub) was name place plain rfl
       exact old.keep fun j _ => other_step h free so.execution ready was same j
     · obtain ⟨_, _, _, _, _, launched⟩ := launch
       simp [SourcePt.callAct?, plain] at launched
+    · rw [plain] at there
+      cases there
     · obtain ⟨n, earlier, g, sub, was, called, atPos, caller, act, delivery⟩ :=
         arrivals m prior f so now ready name place plain zero arrives
       have old := ih earlier.length (by have := sub.length_le; simp only [List.length_cons] at this; omega)

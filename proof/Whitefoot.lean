@@ -1892,6 +1892,7 @@ import Whitefoot.DescribeProof.Forms.Returning.CallSlots
 import Whitefoot.DescribeProof.Forms.Returning.Occupied
 import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.Returning.ListRows
+import Whitefoot.DescribeProof.Forms.Returning.SecondCalls
 import Whitefoot.DescribeProof.Forms.Returning.SecondRow
 import Whitefoot.DescribeProof.Forms.Returning.CalleeEnded
 import Whitefoot.DescribeProof.Forms.Returning.ListCalls
