@@ -93,8 +93,7 @@ pub(crate) fn position(left: PlaceStep, right: PlaceStep) -> PositionAt {
         {
             PositionAt::Same
         }
-        (PlaceStep::Range(first), PlaceStep::Range(second))
-            if first.start.provably_same(second.start) && first.end.provably_same(second.end) =>
+        (PlaceStep::Range(first), PlaceStep::Range(second)) if first.same_selector(second) =>
         {
             PositionAt::Same
         }

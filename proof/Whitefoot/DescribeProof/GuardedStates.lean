@@ -40,25 +40,12 @@ open Others Began FormsProof ObjectRoots AtomicPoints AtomicWaits EndedStates Ob
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
-/-- The execution to `m` made or brought the object as one whose state has chapter 7's
-type `t`. -/
-abbrev Typed (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
-    (m : Machine SourcePt) (o : ObjId) (t : R.BodyTy) : Prop :=
-  CreatedAs (R.started src start received) env (R.bodies src) w.nodeOf m o t
-
 theorem typed_along {w : Witness R} {m n : Machine SourcePt} {o : ObjId} {t : R.BodyTy}
     (path : Reaches (R.started src start received) env m n) (h : Typed w src env start received m o t) :
     Typed w src env start received n o t := by
   induction path with
   | refl => exact h
   | step _ _ _ _ first _ ih => exact ih (CreatedAs.later h first)
-
-/-- The object is recorded at `n`, where it has the one type `own`. -/
-structure OneType (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
-    (n : Machine SourcePt) (o : ObjId) (own : R.BodyTy) : Prop where
-  there : n.obj? o ≠ none
-  typed : Typed w src env start received n o own
-  one : ∀ t, Typed w src env start received n o t → t = own
 
 /-- Two machines of one execution give an object one type. -/
 theorem OneType.same {w : Witness R} {m n n' : Machine SourcePt} {prior later later' : List (Machine SourcePt)} {o : ObjId}

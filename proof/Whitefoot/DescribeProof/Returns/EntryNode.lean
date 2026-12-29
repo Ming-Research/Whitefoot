@@ -67,15 +67,16 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
     row at_ given
   have firstSo := soFar_before so (actual.prefixOfReturn.trans ended)
   have ready := ClauseReads.ready_of_running actual.running
-  obtain ⟨arrives, first⟩ := fresh_arrival h free firstSo.execution ready actual.fresh
+  obtain ⟨arrives, first⟩ := EntryRows.fresh_arrival h free firstSo.execution ready actual.fresh
   have handed : EntryRows.Passed R src made earlier s g strand store events (.call (entryOf fn) passed dests resume)
       fn passed st before info inputs a1 args :=
-    ⟨row.ready, row.running, row.row, mem, .inl ⟨dests, resume, rfl⟩, at_.state, at_.traced, owed, declared, callee,
-      given, well, folds, someValue⟩
+    ⟨⟨row.ready, row.running, row.row, .inl ⟨dests, resume, rfl⟩, .inl ⟨fn, mem, rfl, callee.symm⟩,
+      at_.state, at_.traced, owed, declared, given, well, folds, someValue⟩, mem, callee⟩
   obtain ⟨v, hv, cov⟩ := someValue
-  have values := return_args f.act actual.bound.distinct (handed.arguments hv cov)
-  obtain ⟨arrived, _⟩ := EntryRows.passed_arrived (h.lands free firstSo.execution) firstSo.execution actual.bound handed gives ready arrives
-    first entrySig hv cov values (at_entry (info := info) (passed := passed) f.act).2
+  have values := return_args f.act actual.bound.distinct (handed.toPassedTo.arguments hv cov)
+  obtain ⟨arrived, _⟩ := EntryRows.passed_arrived (h.lands free firstSo.execution) firstSo.execution actual.bound
+    handed.toPassedTo gives ready arrives first (EntryRows.source_signed h.accepts h.reads mem entrySig declared callee)
+    hv cov values (at_entry (info := info) (passed := passed) f.act).2
   have roots := entry_roots (EntryRows.entered_signature h.accepts h.reads mem entrySig declared callee) values arrived
   obtain ⟨i, j, body, b', v', n', o, K, rt, each⟩ := EntryArguments.entry_node passes covered formed typed others rows
     ways references h free firstSo ready arrives first mem actual.point entrySig

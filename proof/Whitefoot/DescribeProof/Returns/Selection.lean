@@ -47,50 +47,6 @@ theorem continuation_arguments {R : Reader} {w : Witness R} {permits : HostPermi
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
   exact ⟨declared, owed, gives, well, folds, someValue⟩
 
-open ReadyArrivalsProof Others in
-/-- A newly allocated activation has no earlier record. Its first
-ready frame is an arrival even when the caller resumes at the same point. -/
-theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed} {next made : Machine SourcePt}
-    {earlier : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (ex : Execution (R.started src start received) env (next :: made :: earlier))
-    (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) :
-    Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
-  obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
-  have read := read_ready (h.lands free ex) ready
-  have missing : recordOf R src (made :: earlier) s f.readAct = none := by
-    cases found : recordOf R src (made :: earlier) s f.readAct with
-    | none => rfl
-    | some r =>
-      have old := EntryRecords.recorded_numbered (h.lands free older) older found
-      rw [read] at old
-      exact (fresh old).elim
-  have changed : next.strand? s ≠ made.strand? s := by
-    intro same
-    have old := ready_of_same (running_of_stepAt step) ready same
-    have present := ready_recorded (R := R) (src := src) older old
-    rw [missing] at present
-    cases present
-  obtain ⟨a, mem, strand, frame⟩ := stepArrives (newest_reached older) step ready changed
-  have h0 : (fromStart (next :: made :: earlier))[earlier.length]? = some made := by
-    have len : (fromStart (made :: earlier)).length = earlier.length + 1 := by simp [fromStart]
-    rw [fromStart_cons, snoc_get, len, ite_eq_left (Nat.lt_succ_self _)]
-    exact fromStart_last made earlier
-  have h1 : (fromStart (next :: made :: earlier))[earlier.length + 1]? = some next :=
-    fromStart_last next (made :: earlier)
-  have plain := ready_plain (h.runsAt free (newest_reached ex)) ready
-  refine ⟨⟨a, ?_, strand, frame, ?_, ?_⟩, ?_⟩
-  · rw [← arrivalsAt_succ h0 h1] at mem
-    exact mem
-  · simp [SourcePt.callAct?, plain]
-  · rintro ⟨_, _, _, there⟩
-    exact Option.some_ne_none _ (there.symm.trans plain)
-  · change (recordOf R src (made :: earlier) s f.readAct).map (·.last) = none
-    rw [missing]
-    rfl
-
 theorem CallInterval.stored {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {s : StrandId} {made n next : Machine SourcePt} {earlier later : List (Machine SourcePt)}
     {strand y : Strand SourcePt} {store : Store} {entry : SourcePt} {passed : List (String × Held)}
@@ -179,7 +135,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   have bound : EntryRows.Bound next store f.act passed :=
     ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := w.realized src env start received)
       owned row.row absent, begun.valid⟩
-  obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
+  obtain ⟨arrives, first⟩ := EntryRows.fresh_arrival h free ex ready fresh
   have plain := Others.ready_plain (h.runsAt free reach) row.ready
   have begins : ∃ name, EntryCalls.EntryAt (R.params src) (R.source src) g.point entry name ∧
       EntryCalls.Gives R src g.point false name :=
@@ -201,8 +157,9 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       rw [lastAct]
       exact source_compared (fn := fn) (strand := strand) (g := g) (events := events)
         (c := .call entry passed dests resume) (inputs := inputs) h free ex apart bound
-        ⟨row.ready, row.running, row.row, mem, .inl ⟨dests, resume, by rw [atEntry]⟩,
-          at_.state, at_.traced, owed, declared, callee, given, well, folds, someValue⟩
+        ⟨⟨row.ready, row.running, row.row, .inl ⟨dests, resume, by rw [atEntry]⟩,
+          .inl ⟨fn, mem, rfl, callee.symm⟩, at_.state, at_.traced, owed, declared, given, well, folds, someValue⟩,
+          mem, callee⟩
         (by rw [← atEntry]; exact gives) ready arrives first atEntry
     obtain ⟨sig, ty, written, d, decl, found, agrees⟩ := h.declarations _ _ _ there
     obtain ⟨layout, first, missing⟩ := agrees.entered entry kind

@@ -37,7 +37,7 @@ theorem body_names (h : StaticPremises w permits src env start received)
   obtain ⟨_, reading⟩ := h.callsRead
   obtain ⟨_, same, agree, _⟩ := stateCallsAgree h.reads reading mem atName
   cases Option.some.inj (same.symm.trans entry)
-  rw [params, entered.contract, ← contract_params entered.formed, agree.params]
+  rw [params, entered.named, ← contract_params entered.formed, agree.params]
   rw [Boundary.bodyParams, List.map_map]
   rfl
 

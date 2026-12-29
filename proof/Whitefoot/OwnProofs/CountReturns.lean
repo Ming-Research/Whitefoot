@@ -402,8 +402,8 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
       (says R hist' m₂.strands) := by
     have ends := T.moves.trans (.emit M1 st.id (activationEnd M1 f.act))
     refine (ends.trans (.drop (ends.unique T.unique) (T.count.out T.row.hmem (ends.weaken (fun _ h => h) (fun _ h => h)
-      (d := fun o => (r.flatMap Owned.handles).count o) fun o => by simp [Control.carriedHandles])) fun x v root => ?_)).weaken
-        (fun _ h => h) (fun _ h => h) fun o => by simp [Control.carriedHandles]
+      (d := fun o => (r.flatMap Owned.handles).count o) fun o => by simp [Control.carried_ret])) fun x v root => ?_)).weaken
+        (fun _ h => h) (fun _ h => h) fun o => by simp [Control.carried_ret]
     rw [Machine.emit_store, T.row.hM1] at root
     exact clean x v root
   have moved : Moves st.id st.holding [] [] [] (fun o => (r.flatMap Owned.handles).count o)
@@ -574,13 +574,13 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
           (M1.lastReturn st.id f.act).store = u.dropActivation f.act) := by
       rcases Machine.lastReturn_cases M1 st.id f.act with ⟨_, same⟩ | ⟨_, same⟩
       · rw [same]
-        exact ⟨T.moves, .inl T.row.hM1⟩
+        exact ⟨by simpa [Control.carried_ret] using T.moves, .inl T.row.hM1⟩
       · rw [same]
         have ends := T.moves.trans (.emit M1 st.id (activationEnd M1 f.act))
         refine ⟨(ends.trans (.drop (ends.unique T.unique) (T.count.out T.row.hmem (ends.weaken (fun _ h => h)
           (fun _ h => h) (d := fun o => (r.flatMap Owned.handles).count o)
-          fun o => by simp [Control.carriedHandles])) fun x v root => ?_)).weaken
-            (fun _ h => h) (fun _ h => h) fun o => by simp [Control.carriedHandles], .inr ?_⟩
+          fun o => by simp [Control.carried_ret])) fun x v root => ?_)).weaken
+            (fun _ h => h) (fun _ h => h) fun o => by simp [Control.carried_ret], .inr ?_⟩
         · rw [Machine.emit_store, T.row.hM1] at root
           exact clean x v root
         · rw [Machine.dropActivation_store, Machine.emit_store, T.row.hM1]
@@ -678,7 +678,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
       generalize says R hist' m₂.strands = Θ at put ⊢
       rw [eq]
       exact (put.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by
-        simp [Control.carriedHandles, Held.handleList]
+        simp [Control.carried_ret, Held.handleList]
     have exact_ : Visits (releaseWalk R.tc t v) v := ReleaseWalks.releaseWalk_perm (cells_lawful T.reach) fit
     refine T.count.one T.live T.nodup mv T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_) (fun _ h no => (no h).elim)
       ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
@@ -804,7 +804,7 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
     · simp
     · exact List.prefix_refl _
   have carried : Count R (fun o => (r.flatMap Owned.handles).count o) M1 hist' := by
-    refine T.count.same T.live T.nodup (by rw [← strands]; exact T.moves) T.row.hmem rfl rfl
+    refine T.count.same T.live T.nodup (by rw [← strands]; simpa [Control.carried_ret] using T.moves) T.row.hmem rfl rfl
       (by rw [T.row.hM1s, setL_self T.nodup T.row.hmem]) rfl rfl (.refl _) (fun o => ?_) (fun _ h => h) T.row.hpend0
       T.row.hpend0 T.going (fun g hg => ⟨g, hg, rfl⟩) (fun i hi => by rw [T.row.hmode] at hi; cases hi) ?_
       (fun _ _ h => h)
