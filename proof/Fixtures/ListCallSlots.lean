@@ -1,5 +1,6 @@
 import Fixtures.CallFormsTesting
 import Fixtures.EdgesTaken
+import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The slots of a returned list across its calls (#2124)
@@ -63,5 +64,41 @@ def stage (from_ to_ : Nat) (full : List String) : EdgesTaken.Step :=
 #eval EdgesTaken.expect "another earlier result when the last item completes"
   (EdgesTaken.stepsOf DeclaredPlaces.params twoParts "parts" [4] 25 (store := EdgesTaken.other "#list0"))
   [some { stage 25 17 ["#list0", "#list1", "#list2"] with slots := false }]
+
+/-! ## Two names for the same read -/
+
+private def repeated := program
+  ("fn last() -> z: u64 pure {\n  return 9_u64;\n}\n\n" ++
+   "fn repeat_read(n: u64) -> (x: u64, y: u64, z: u64) pure {\n  return n, n, last();\n}\n\n")
+  ["  let (a, b, c) = repeat_read(n: 4_u64);"]
+
+-- Both names have been produced at 24. Check reuse explicitly before
+-- comparing both concrete slots with the one node and testing a wrong type.
+#guard (treeOf repeated).any fun tree =>
+  let pt : SourcePt := { fn := "repeat_read", pos := [0], phase := 24 }
+  (stateAt (symOf tree) srcDerives (SPt.of pt)).any fun st =>
+    st.has (st.canon "[0].0 value") && st.canon "[0].0 value" == st.canon "[0].22 value"
+#guard EdgesTaken.slotTypes DeclaredPlaces.params repeated "repeat_read" [0] 24 ==
+  [EdgesTaken.checkedSlot "#list0", EdgesTaken.checkedSlot "#list1"]
+
+/-! ## A multi-result call on the second row of a let -/
+
+private def halves := program (purseDecl ++
+  "fn halves(token: Token) -> (a: u64, b: u64) pure {\n  return token.number, token.mark;\n}\n\n")
+  ["  let q = make_purse(first: 7_u64);", "  let (a, b) = halves(token: move q.token);", "  let z = b;"]
+
+#guard (treeOf halves).any fun tree =>
+  let src := readSource tree
+  let prm := DeclaredPlaces.params
+  let code : SourceCode := { source := src, params := prm }
+  let pt : SourcePt := { fn := "main", pos := [1], phase := afterPartMove }
+  pointGroup prm (declaredParams tree none) src pt == .taking &&
+    (machines code).any fun m => (readyOf m).any fun (s, f) =>
+      f.point == pt && (m.strand? s).any fun strand =>
+        match execRow strand.reach (Code.rowAt code f.point f.act) m.store [] with
+        | .ok _ _ (.call entry _ dests resume) =>
+          entry.fn == "halves" && dests == (["a", "b"].map fun x => Place.binding f.act (binderName x [1])) &&
+            resume.pos == [2]
+        | _ => false
 
 end ListCallSlots
