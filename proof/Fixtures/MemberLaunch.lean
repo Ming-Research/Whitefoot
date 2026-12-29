@@ -92,10 +92,11 @@ theorem storedTwice :
     | _ => cases no
   let frame : Frame Pt := { point := (0, 2), act := ([], 0), origin := [] }
   let parent : Strand Pt := { id := [], frames := [frame], steps := 2 }
-  have h := MemberEntry.batchOfRow (b := outgoing) (st := parent)
-    (g := frame) (fs := []) (es := entries)
-    (cs := []) (q := (0, 3)) reach ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ rfl
-    (go_ok (s := []) (by decide +kernel)) prior (fun _ h => nomatch h) (by
+  have running : Launch.Running withHandles takeAll incoming parent frame [] incoming.store []
+      (.overlap entries [] (0, 3)) :=
+    ⟨rfl, rfl, rfl, by decide +kernel, rfl, rfl, rfl, rfl⟩
+  have h := MemberEntry.batchOfRow (b := outgoing) reach running rfl
+    (go_ok (s := []) (m := incoming) (by decide +kernel)) prior (fun _ h => nomatch h) (by
       intro e he x hx
       simp only [entries, List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl
@@ -104,6 +105,13 @@ theorem storedTwice :
       · cases hx)
   have res := h.resources
   exact ⟨res.live, res.counted, (h.held _).trans (by decide +kernel), by decide +kernel⟩
+
+/-- A spurious third handle still points to a live object but breaks its count. -/
+theorem uncountedCopy :
+    let store := outgoing.store.setRoot (.binding ([0], 0) "i") (some (.owned (.handle ([], 0))))
+    let bad := { outgoing with store := store }
+    storedHandlesLiveB bad = true ∧ handlesCountedAt bad = false := by
+  decide +kernel
 
 /-- A client at the signature of the transfer callback has no suffix. -/
 theorem callback {code : Started SiteCode} {env : Env} {u b : Machine SourcePt}
