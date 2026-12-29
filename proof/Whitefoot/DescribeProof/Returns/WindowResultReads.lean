@@ -127,7 +127,7 @@ private theorem same_result {ts : List Ty} {op : WinOp} {xs ys : List Owned} {x 
   rw [atB] at slot
   exact Option.some.inj (atA.symm.trans slot)
 
-private theorem operand_types (os : List (MT × Owned)) :
+theorem operand_types (os : List (MT × Owned)) :
     os.mapM (fun x => MT.ownedTy? x.1) = (os.map Prod.fst).mapM MT.ownedTy? := by
   induction os with
   | nil => rfl
