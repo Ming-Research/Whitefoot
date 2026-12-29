@@ -847,7 +847,7 @@ def writeAnalysis (i : Nat) : WriteAnalysis :=
         match c.valueAt i σ p e with
         | some .old | some (.result _) => some (x, some (inputs p σ e))
         | _ => some (x, none)
-    (point, written, targets.map (·.1), seed, assigned)
+    (point, written, targets.map Prod.fst, seed, assigned)
   let demandAfter := fun (demands : List ((SPos × Nat) × List String)) (targets : List (SPos × Nat)) =>
     targets.flatMap fun q => (demands.lookup q).getD []
   let rec closeDemands : Nat → List ((SPos × Nat) × List String) → List ((SPos × Nat) × List String)
