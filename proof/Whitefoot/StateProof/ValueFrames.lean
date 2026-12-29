@@ -89,10 +89,15 @@ def Alike (a b : Option (ReadSoFar τ)) : Prop := StableRead a b ∧ Plain a ∧
 
 def alikeSim (f g : RelFrame τ) : ReadSim f g True where
   W := Alike
+  D := Alike
   S := Alike
   weak := fun h => h
+  strong := fun h => h
   empty := ⟨.same _, plain_none, plain_none⟩
   flag := by
+    intro _ a b h
+    exact ⟨h.1.flag, plain_flag true h.2.1, plain_flag true h.2.2⟩
+  flagged := by
     intro _ a b h
     exact ⟨h.1.flag, plain_flag true h.2.1, plain_flag true h.2.2⟩
   field := by
@@ -153,11 +158,6 @@ theorem name_alike (h : StableFrame f g) (left : Values f) (right : Values g) (x
   ent := fun _ => ⟨⟨h.readName x true, plain_name left true x, plain_name right true x⟩, by
     rw [Frames.evalVal_entry_name, Frames.evalVal_entry_name]
     exact (h.readName x true).value, rfl⟩
-
-theorem mapR_name : ∀ r : Rel, mapR Term.name r = r
-  | .truth1 _ a => by simp only [mapR, mapR_name a]
-  | .truth2 _ a b => by simp only [mapR, mapR_name a, mapR_name b]
-  | .cmp .. | .defined .. | .paired .. | .isV .. | .unchanged _ | .bare _ => by simp only [mapR, mapT_name]
 
 theorem rel (h : StableFrame f g) (left : Values f) (right : Values g) (r : Rel) :
     evalRel τ f r = evalRel τ g r := by
