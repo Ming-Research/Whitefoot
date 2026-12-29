@@ -41,7 +41,7 @@ private def refs : List (String × Ty) :=
     ["es", "more", "before", "fresh", "picked", "again"].map (·, viewT) ++ ["length", "word"].map (·, Ty.u64) ++
     ["slot", "under"].map (·, entryT) ++ [("ks", keysT), ("table", mapT)]
 private def maps : List String := ["m^", "from^", "maps", "s^.users", "s^.other", "table^", "tables^[i]", "tables^[j]", "mapped^", "run^[i]",
-  "shelved[i]"]
+  "shelved[i]", "states^[i].users", "states^[j].other"]
 private def sets : List String := ["first^", "second^", "chosen^", "spare", "s^.keys", "s^.rest", "sets^[i]", "sets^[j]", "ks^"]
 
 private def types : List (String × MT) :=
@@ -63,7 +63,8 @@ private def types : List (String × MT) :=
    ("groups", one (Ty.prelude "Entries" [keysT])), ("grid", one (Ty.prelude "Entries" [mapT])),
    ("groups^[0_u64]", .owned (Ty.option keysT)), ("None<KeySet>()", .owned (Ty.option keysT)),
    ("grid^[0_u64]", .owned (Ty.option mapT)), ("shelved", .owned (Ty.prelude "Array" [mapT] [.lit 2])), ("mapped", one mapT),
-   ("tables^", .owned (.run false mapT))] ++
+   ("tables^", .owned (.run false mapT)), ("states", .ref (.run false stateT)), ("grid^.len", .owned Ty.u64),
+   ("&grid^.len", one Ty.u64)] ++
   ["run", "&tables^[0_u64..2_u64]", "&shelved[0_u64..2_u64]"].map (·, .ref (.run false mapT))
 
 private def textOf (t : Tree) : String := String.join (t.tokens.map (·.text))
@@ -151,7 +152,7 @@ private def signatures : List (String × String) :=
    ("maps", "ConcurrentHashMap<u8>"), ("s", "&State"), ("sets", "&[KeySet]"), ("i", "u64"), ("j", "u64"), ("flag", "Bool"),
    ("es", "&Entries<u8>"), ("more", "&Entries<u8>"), ("key", "&[u8]"),
    ("groups", "&Entries<KeySet>"), ("grid", "&Entries<ConcurrentHashMap<u8>>"), ("tables", "&[ConcurrentHashMap<u8>]"), ("mark", "Bool"),
-   ("shelved", "Array<ConcurrentHashMap<u8>, 2>")]
+   ("states", "&[State]"), ("shelved", "Array<ConcurrentHashMap<u8>, 2>")]
 
 /-- A function `main` with the parameters `names` and this body. -/
 private def program (names : List String) (body : List String) : String :=
@@ -178,7 +179,9 @@ private def start (f : SourceFn) (flag : Bool) : EntryStart :=
       ("shelf", ChapterSettingCases.storage 2 2 0 [some single.owned, some two.owned]),
       ("raw", ChapterSettingCases.storage 2 2 0 (ChapterSettingCases.full [97, 98])),
       ("bank", holding two.owned), ("atlas", holding (.emptyMap 0)), ("lone", single.owned),
-      ("rack", ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)])],
+      ("rack", ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)]),
+      ("yard", ChapterSettingCases.storage 2 2 0 ([0, 1].map fun _ => some (.agg false 0 (Parts.ofList
+        [some (.emptyMap 0), some (.emptyMap 0), some two.owned, some single.owned]))))],
     args := f.params.filterMap fun x => (match x with
       | "m" => some (Held.ref (lent "table"))
       | "first" => some (.ref (lent "two"))
@@ -196,6 +199,7 @@ private def start (f : SourceFn) (flag : Bool) : EntryStart :=
       | "grid" => some ((Sel.entries (lent "atlas") single).capture [lent "lone"])
       | "shelved" => some (.owned (ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)]))
       | "tables" => some (.range (lent "rack").run ([0, 1].map fun i => (lent "rack").below [Layout.slots, i]) [])
+      | "states" => some (.range (lent "yard").run ([0, 1].map fun i => (lent "yard").below [Layout.slots, i]) [])
       | "es" => some ((Sel.entries (lent "far") two).capture [lent "pair"])
       | "more" => some ((Sel.entries (lent "near") single).capture [lent "solo"])
       | "key" => some (.range (lent "raw").run ([0, 1].map fun i => (lent "raw").below [Layout.slots, i]) [])
@@ -423,6 +427,48 @@ private def counted (borrow : String) : List String := [s!"let before = &{borrow
 #eval OwnFixture.expectEq "a borrowed length of what entries and runs hold"
   (inner.map fun (names, wrap, borrow, _) => (borrow, judged names (wrap (measured borrow) ++ ["return 9_u64;"])))
   (inner.map fun (_, _, borrow, _) => (borrow, "2", []))
+
+/-- Lengths a header saves, of maps that lie below the elements of a parameter: by two positions,
+with a branch, of entries, by two fields of the element, and the parameter's own length beside
+one of a map below its entry. The first round reads the first length, the second the other. -/
+private def savedInner : List (List String × List String × String) :=
+  let round := fun (first : List String) (next : List String) =>
+    first ++ ["let seen = 0_u64;", "for @each (k in 0_u64..2_u64) {", "  set seen = length^;"] ++ next.map ("  " ++ ·) ++
+      ["}", "return seen;"]
+  let taken := fun borrow => [s!"let before = &{borrow};", "let length = &before^.len;"]
+  let again := fun borrow => [s!"let fresh = &{borrow};", "set length = &fresh^.len;"]
+  [(["tables", "first", "second", "i", "j"], round (taken "tables^[i][first^]") (again "tables^[j][second^]"), "1"),
+   (["tables", "first", "second", "i", "j"], round (taken "tables^[i][second^]") (again "tables^[j][first^]"), "2"),
+   (["grid", "first", "second"],
+      within "grid^[0_u64]" "table" (round (taken "table^[first^]") (again "table^[second^]")) ++ ["return 9_u64;"], "1"),
+   (["states", "first", "second", "i", "j"],
+      round (taken "states^[i].users[first^]") (again "states^[j].other[second^]"), "1"),
+   (["grid", "first"], round ["let length = &grid^.len;"]
+      (within "grid^[0_u64]" "table" (again "table^[first^]")), "2")]
+
+#eval OwnFixture.expectEq "saved lengths of what entries and runs hold"
+  (savedInner.map fun (names, body, _) => judged names body) (savedInner.map fun (_, _, n) => (n, []))
+
+/-- The programs above with another number in `length` from its binding on: the state tells it. -/
+private def otherLength (borrow : String) (names : List String) (wrap : List String → List String) : Bool :=
+  (sourceOf names (wrap (measured borrow) ++ ["return 9_u64;"])).any fun src =>
+    let ms := (runOf src false).map fun m =>
+      match m.store.roots.find? fun x => match x.1 with
+        | .binding _ x => (x.takeWhile (· != '@')).toString == "length"
+        | _ => false with
+      | some (r, .ref p ks) => { m with store := m.store.setRoot r (some (.ref ⟨p.root, p.path.dropLast ++ [1]⟩ ks)) }
+      | _ => m
+    (coverProblems { source := src, params := rows } (spec src) ms).isEmpty
+
+#eval OwnFixture.expectEq "another length of what entries and runs hold"
+  (inner.map fun (names, wrap, borrow, _) => otherLength borrow names wrap) (List.replicate 9 false)
+
+-- A length is written by no program, wherever its map lies [PRE-1, MSR-1].
+#eval OwnFixture.expectEq "a write through a length of what entries and runs hold"
+  (inner.map fun (names, wrap, borrow, _) =>
+    (lacks names (wrap [s!"let before = &{borrow};", "let length = &before^.len;", "set length^ = 0_u64;", "return 0_u64;"] ++
+      ["return 9_u64;"])).isEmpty)
+  (List.replicate 9 false)
 
 /-- The run of the first three with other key sets in `before`: one of the entry left out, and none. -/
 private def mistaken (i drop : Nat) : Option Bool := do

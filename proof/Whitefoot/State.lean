@@ -694,20 +694,30 @@ def RangeSource.numberAtMap (src : RangeSource) (σ : StateSetting) (base : Opti
   guard (if parent.isSome then v.partCount == w.count else w.inMap v)
   return w
 
+/-- The place of the part at a path of a root's version. A range formal's version
+lists the elements its reference captured (`parent`), so there the first step says
+which of them the part lies in [REF-4]. -/
+def partPlace (base : Option Place) (parent : Option Held) (q : Path) : Option Place :=
+  match parent, q with
+  | none, q => base.map (·.below q)
+  | some (.range _ es _), k :: rest => (es[k]?).map (·.below rest)
+  | _, _ => none
+
 /-- A captured selection fixes the physical map. Check its declared path
-and the corresponding part of the current version before reading the table. -/
+and the corresponding part of the current version before reading the table. A map
+below the root, or below an element of a range formal's capture, is a value of its
+own there, with its whole table. -/
 def RangeSource.numberFor (src : RangeSource) (σ : StateSetting) (base : Option Place)
     (parent capture : Option Held) (ty rootTy : Option σ.Ty)
     (version : Option Owned) (path : SPath) (mapPath : SPath := []) : Option EntriesWord := do
   if mapPath.isEmpty then
     src.numberAtMap σ base parent capture ty rootTy version path
   else do
-    guard parent.isNone
-    let b ← base
+    guard (src.projection.isSome == parent.isSome)
     let u ← rootTy
     let v ← version
-    (wildParts σ false version u mapPath).findSome? fun (q, el) =>
-      src.numberAtMap σ (some (b.below q)) none capture ty (some el) (v.at? q) path
+    (wildParts σ parent.isSome version u mapPath).findSome? fun (q, el) =>
+      { src with projection := none }.numberAtMap σ (partPlace base parent q) none capture ty (some el) (v.at? q) path
 
 /-- `numberFor`, or, where the path is only a known prefix of the map's own,
 as below a cover a header saved, the number of a map the types' steps lead to
@@ -716,12 +726,11 @@ def RangeSource.numberUnder (src : RangeSource) (σ : StateSetting) (base : Opti
     (parent capture : Option Held) (ty rootTy : Option σ.Ty)
     (version : Option Owned) (path mapPath : SPath) : Option EntriesWord :=
   src.numberFor σ base parent capture ty rootTy version path mapPath <|> do
-    guard parent.isNone
-    let b ← base
+    guard (src.projection.isSome == parent.isSome)
     let u ← rootTy
     let v ← version
-    (valuesBelow σ false v u mapPath).findSome? fun (q, w, el) =>
-      src.numberAtMap σ (some (b.below q)) none capture ty (some el) (some w) path
+    (valuesBelow σ parent.isSome v u mapPath).findSome? fun (q, w, el) =>
+      { src with projection := none }.numberAtMap σ (partPlace base parent q) none capture ty (some el) (some w) path
 
 def RangeSource.number (src : RangeSource) (σ : StateSetting) (base : Option Place)
     (parent capture : Option Held) (ty rootTy : Option σ.Ty)
@@ -913,8 +922,8 @@ map is a place of the root's version a write may name, so `HeaderLoc.names` leav
 both out. -/
 def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base : Option Place) (parent : Option Held)
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
+  let keys := (parent.map Held.selectors).getD []
   if t.entriesLength then
-    let keys := (parent.map Held.selectors).getD []
     let src : RangeSource := ⟨t.root, "", t.projection, []⟩
     l.root == t.root && l.entriesLength && t.path.shape == l.path.shape &&
       (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
@@ -927,7 +936,7 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
        | _, _, _, _ => false) ||
       (t.lengths && l.root == t.root && l.cover && l.mode.isNone && l.suffix.isEmpty && t.path.shape == l.path.shape &&
         (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
-        (src.numberUnder σ base parent (some (.ref p [])) at_ ty w [] t.path).isSome)
+        (src.numberUnder σ base parent (some (.ref p keys)) at_ ty w [] t.path).isSome)
 
 /-- The places a reference holds: its own, or the elements of its run. -/
 def heldPlaces : Held → List Place
