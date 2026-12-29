@@ -105,7 +105,7 @@ theorem test_result {w : Witness R} {permits : HostPermits} {env : Env}
   rw [afterRow_events]
   exact (h.validity _ _).1
 
-open _root_.Kernel.DescribeProof.Formed (walkLeaves)
+open _root_.Kernel.DescribeProof.Formed (walkLeaves early0)
 
 /-- The test's continuation consists of just the branch. The test target
 defers any scope cleanup to its own row. -/
@@ -142,5 +142,60 @@ theorem receives_test {w : Witness R} {permits : HostPermits} {env : Env}
       wf formed type saved.symm empty (by simpa only [State.actsFormed, Bool.and_true] using all) follow
   exact ⟨_, _, m.view, [], taken, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, moment, landed,
     fun _ _ _ _ ended => absurd ended List.not_mem_nil⟩
+
+/-- The target chosen by the test already accounts for completion of a
+block. Any roots to leave belong to a later row, even for an empty arm. -/
+theorem test_edge {σ : StateSetting} {fn : SourceFn} {pt : SourcePt} {stmt : Tree}
+    {k : Nat} {target : Option Arrival} {q : Arrival} {acts : List (Act σ)} {c : SymCall σ}
+    (stays : leavesAtomic fn.body pt.pos pt.pos (leavePhase k) = false)
+    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase pt.pos (leavePhase k) [] = [])
+    (chosen : testTarget posInfo fn pt.pos pt.phase [] stmt k target = some q) :
+    ∃ e ∈ mkEdge fn pt [] k (testTarget posInfo fn pt.pos pt.phase [] stmt k target) acts (some c) [],
+      e.dst = { fn := pt.fn, pos := q.1.1, phase := q.1.2 } ∧ e.call = some c ∧ e.exit = none := by
+  have fixed := target_through stays chosen
+  have empty := target_quiet quiet chosen
+  obtain ⟨⟨pos, phase⟩, passed⟩ := q
+  unfold mkEdge
+  rw [chosen, Option.map_some, fixed]
+  dsimp only at empty
+  simp only [Option.toList_some, List.map_cons, List.map_nil, empty, List.append_nil, List.mem_singleton]
+  exact ⟨_, rfl, rfl, rfl, rfl⟩
+
+/-- Ordinary and value conditionals use the same two lists of call edges.
+A nonempty list supplies the argument acts, even when the other arm has
+no normal successor. -/
+theorem test_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {fn : SourceFn} {name : String} {pos : SPos} {caller : Option SiteCaller}
+    {stmt cond : Tree} {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
+    (kind : testKind? stmt = some "if_stmt")
+    (expr : ((valueForm? stmt).getD stmt).kids.find? (·.prod == "expr") = some cond)
+    (decl : declaredCall? prm sp src fn.name cond = some dc) (here : dc.endsRow = false)
+    (existsEdge : stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ stmt rd fuel ≠ []) :
+    let pt : SourcePt := ⟨name, pos, 0, caller⟩
+    let target := fun i => testTarget posInfo fn pos 0 [] stmt i
+      (testEdge fn.body pos stmt (followingWith fn.body pos) i)
+    ∃ (acts : List (Act σ)) (info : CallInfo σ), info.resultTy = dc.decl.resultTy ∧
+      stmtEdges prm sp src fn pt stmt rd fuel =
+        mkEdge fn pt [] 0 (target 0) acts
+          (some { info, after := [.branch info.result true s!"{pos}.{0} {"true"}"], applies := dc.applies }) [] ++
+        mkEdge fn pt [] 1 (target 1) acts
+          (some { info, after := [.branch info.result false s!"{pos}.{0} {"false"}"], applies := dc.applies }) [] := by
+  intro pt target
+  cases found : callInfoOf rd fuel dc (fun tag => s!"{pos}.{0} {tag}") s!"{pos}.0 {"result"}" s!"{pos}.0 {"call"}" with
+  | none =>
+    apply False.elim
+    apply existsEdge
+    simp only [stmtEdges, early0, kind, Option.getD_some, expr, decl, here, Bool.false_eq_true, ↓reduceIte, found,
+      List.append_nil]
+  | some pair =>
+    obtain ⟨acts, info⟩ := pair
+    have names : info.result = s!"{pos}.0 {"result"}" ∧ info.resultTy = dc.decl.resultTy := by
+      unfold callInfoOf callInfoBy at found
+      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 found
+      cases eq
+      exact ⟨rfl, rfl⟩
+    refine ⟨acts, info, names.2, ?_⟩
+    simp only [pt, target, stmtEdges, early0, kind, Option.getD_some, expr, decl, here, Bool.false_eq_true,
+      ↓reduceIte, found, Nat.reduceBEq, List.append_nil, names.1]
 
 end Kernel.DescribeProof.InPlaceCalls
