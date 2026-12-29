@@ -54,6 +54,16 @@ def wordRun := run (code .word) takeAll 40
 #guard exitOf wordRun == some 0
 #guard observed (machineOf wordRun) 1 (.word firstObject)
 #guard !wordCallsIn pathJudges site.view (machineOf wordRun)
+
+-- The same external read is covered when the second call declares a
+-- parameter type containing a one-word cell. Neither member waits.
+private def boundary := oneSite [{ accesses := [] }, { accesses := [rd ["h"]], calls := [.callable 0] }]
+private def wordJudges : Judges Path' :=
+  { pathJudges with nodes := [.callable 0, .type 1], oneWord := (· == 1),
+    next := fun n => if n == .callable 0 then [.type 1] else [] }
+
+#guard wordCallsIn wordJudges boundary.view (machineOf wordRun)
+#guard wordCallsIn wordJudges site.view (machineOf wordRun)
 #guard !accessCoveredB site (machineOf wordRun) [1] (key 1) (readAt (.word firstObject))
 
 #guard memberCoveredB site frozenMachine [0] (key 0)

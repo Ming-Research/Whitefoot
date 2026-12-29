@@ -34,7 +34,7 @@ private def returning := textOf [
 
 private def pair : SourceSite := { fn := "main", first := [0], count := 2 }
 
-private def indirect (declared : Bool) := textOf [
+private def indirect (declared : Bool) (nested : Bool := false) := textOf [
   "fn quiet() -> done: unit pure {",
   "  return unit;",
   "}",
@@ -50,8 +50,7 @@ private def indirect (declared : Bool) := textOf [
   "  return unit;",
   "}",
   "fn main() -> status: std::process::ExitStatus pure waits {",
-  "  quiet();",
-  "  middle();",
+  if nested then "  for (i in 0_u64..1_u64) { quiet(); middle(); }" else "  quiet(); middle();",
   "  return std::process::exit_status(code: 0_u8);",
   "}"]
 
@@ -99,5 +98,35 @@ private def atomicMark (declared taken swap marked : Bool) : Bool :=
 #guard !earlyJoin true
 #guard [false, true].all fun taken => !atomicMark true taken true true
 #guard [false, true].all fun taken => !atomicMark false taken false true
+
+-- Choose strand steps explicitly so that the host can end execution just
+-- before the atomic entry. The default picker would end it at once.
+private def terminal (swap : Bool) (c : SiteCode) (env : Env) : Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | fuel + 1, m =>
+    let witness := (stepAt c env m .terminate).any fun last =>
+      last.endedByHost && last.strands.any fun st =>
+        match st.mode, st.pending, st.frames with
+        | .run, [], f :: _ =>
+          match execRow st.reach (Code.rowAt c f.point f.act) last.store [] with
+          | .ok _ _ (.atomicBegin ..) =>
+            let marked := fun (i : Nat) => last.members.any fun (y, k) =>
+              y.isPrefixOf f.origin && k.index == i && !k.taken &&
+                ((viewsAt c c.launchView last k.origin k.site).member (if swap && i == 1 then 0 else k.index)).mayWait
+            marked 0 && marked 1
+          | _ => false
+        | _, _, _ => false
+    witness || (stepAt c env m (.strand [])).any (terminal swap c env fuel)
+
+private def nestedEnd (swap : Bool) : Bool :=
+  match codeFor (indirect true true) (releasing [("leaf", binderName "cell" [0])]) with
+  | none => false
+  | some base =>
+    let c : SiteCode := ⟨base, [{ fn := "main", first := [0], form := .loop },
+      { pair with first := [0, 0, 0] }]⟩
+    terminal swap c { inputs := { termination := some (0, .owned .unit) } } 60 (Machine.start c)
+
+#guard nestedEnd false
+#guard nestedEnd true
 
 end SourceWaitsFixture
