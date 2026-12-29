@@ -51,6 +51,66 @@ theorem assignment_row {σ : StateSetting} {prm : RowParams} {sp : SourceStatePa
   simp only [stmtRow, early0, stmt, kind, target, expr, update, updated, call, object, library,
     next, scope, fuels, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte] <;> rfl
 
+/-- An operation in an assignment is evaluated before the target.
+The symbolic edge records that target walk in the call continuation. -/
+theorem assignment_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {fn : SourceFn} {name : String} {pos : SPos} {caller : Option SiteCaller}
+    {stmt p e : Tree} {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
+    (kind : stmt.prod = "set_stmt")
+    (target : stmt.kids.find? (·.prod == "place") = some p)
+    (expr : stmt.kids.find? (·.prod == "expr") = some e)
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
+    (existsEdge : stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ stmt rd fuel ≠ []) :
+    let pt : SourcePt := ⟨name, pos, 0, caller⟩
+    let nm := fun (tag : String) => s!"{pos}.{0} {tag}"
+    ∃ (before : List (Act σ)) (info : CallInfo σ) (after : List (Act σ)),
+      callInfoOf rd fuel dc nm s!"{pos}.0 {"result"}" s!"{pos}.0 {"call"}" = some (before, info) ∧
+      targetActs rd fuel (nm "written") info.result p = some after ∧
+      stmtEdges prm sp src fn pt stmt rd fuel =
+        mkEdge fn pt [] 0 (followingWith fn.body pos) before (some { info, after, applies := dc.applies }) [] := by
+  intro pt nm
+  obtain ⟨call, _, library⟩ := operation_path decl inside
+  have update : updatedBy? prm src fn.name stmt = none := by
+    simp [updatedBy?, updateOf, targetUpdateOf?, expr, call, library]
+  have test : testKind? stmt = none := by simp [testKind?, valueForm?, kind]
+  cases written : targetActs rd fuel s!"{pos}.{0} {"written"}" s!"{pos}.0 {"result"}" p with
+  | none =>
+    exact absurd (by simp only [stmtEdges, early0, test, Option.getD_none, kind, target, expr, decl, update,
+      inside, Bool.false_eq_true, ↓reduceIte, written]) existsEdge
+  | some after =>
+    cases built : callInfoOf rd fuel dc (fun tag => s!"{pos}.{0} {tag}") s!"{pos}.0 {"result"}" s!"{pos}.0 {"call"}" with
+    | none =>
+      exact absurd (by simp only [stmtEdges, early0, test, Option.getD_none, kind, target, expr, decl, update,
+        inside, Bool.false_eq_true, ↓reduceIte, written, built]) existsEdge
+    | some pair =>
+      obtain ⟨before, info⟩ := pair
+      refine ⟨before, info, after, built, ?_, ?_⟩
+      · rw [(RootTypes.info_result built).1]
+        exact written
+      · simp only [pt, stmtEdges, early0, test, Option.getD_none, kind, target, expr, decl, update,
+          inside, Bool.false_eq_true, ↓reduceIte, written, built]
+
+/-- Removing a call from an edge and starting at its result preserves
+the destination and the exact sequence of scope ends. -/
+theorem resumed_edge {σ : StateSetting} {fn : SourceFn} {pt : SourcePt} {names : List String}
+    {k : Nat} {target : Option Arrival} {before : List (Act σ)} {c : SymCall σ}
+    {owns : List (String × String)} {e : SymEdge σ}
+    (mem : e ∈ mkEdge fn pt names k target before (some c) owns) :
+    ∃ gone : List String, e.call = some { c with after := c.after ++ gone.map Act.leave } ∧
+      ∃ d ∈ mkEdge fn pt names k target c.after none owns,
+        d.dst = e.dst ∧ d.passed = e.passed ∧ d.acts = c.after ++ gone.map Act.leave ∧
+        ∀ other ∈ mkEdge fn pt names k target c.after none owns, other = d := by
+  unfold mkEdge at mem ⊢
+  cases h : target.map (throughCompletion fn.body pt.pos pt.phase) with
+  | none => simp [h] at mem
+  | some q =>
+    obtain ⟨⟨pos, phase⟩, passed⟩ := q
+    rw [h] at mem
+    simp only [Option.toList_some, List.map_cons, List.map_nil, List.mem_singleton] at mem ⊢
+    subst e
+    exact ⟨leavingRootsBy posInfo fn pt.pos pt.phase pos phase names, rfl, _, rfl, rfl, rfl, rfl,
+      fun _ eq => eq⟩
+
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st : State (R.setting src)} {inputs : SValuation → Prop}
   {a : ArrivalAt (R.setting src)}
