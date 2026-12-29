@@ -718,22 +718,36 @@ def measureClosure (visit : MeasureKey → Tr σ (MeasureVisit σ)) :
       let rest ← measureClosure visit n (p :: seen) (todo ++ v.next)
       return (p, v) :: rest
 
-/-- Count every possible read, including ones skipped by the translator.
-Each link comparison has two measure operands, each repeating the base's
-own reads. Each declared cell is visited at most once per distinct base. -/
-def measureWork (σ : StateSetting) (baseType : Term → Option σ.Ty) (todo : List MeasureKey) : Nat :=
-  let bases := todo.foldl (init := ([] : List Term)) fun seen p =>
-    if seen.any (·.beq p.1) then seen else p.1 :: seen
-  bases.foldl (init := todo.length) fun n t =>
+/-- A relation repeats the base in formation's form, including the
+measures in its indices. They need their own cells even if the initial
+queue mentions only the outer selection. -/
+def measureBases (t : Term) : List Term :=
+  t :: t.norm :: (measuresIn t.reads).map Prod.fst
+
+def linkCount : MeasureLink → Nat
+  | .none => 0
+  | .capacity => 1
+  | .pages => 3
+
+/-- Each link comparison repeats the base's reads in both operands. -/
+def measureCost (σ : StateSetting) (ty : σ.Ty) (t : Term) (m : String) : Nat :=
+  let literal := σ.measureFacts ty m t (.measure t m)
+  (measuresIn (literal.flatMap Rel.reads)).length +
+    linkCount (σ.measureLink ty m) * 2 * ((measuresIn t.reads).length + 1)
+
+/-- Reserve the reads of each declared cell once per distinct base,
+independently of which links the current translation can justify. -/
+def measureBudget (σ : StateSetting) (baseType : Term → Option σ.Ty) (todo : List MeasureKey) :
+    List (MeasureKey × Nat) :=
+  let bases := (todo.flatMap fun p => measureBases p.1).foldl (init := ([] : List Term)) fun seen t =>
+    if seen.any (·.beq t) then seen else t :: seen
+  bases.flatMap fun t =>
     match baseType t with
-    | none => n
-    | some ty => (σ.partMeasures ty).foldl (init := n) fun k m =>
-        let literal := σ.measureFacts ty m t (.measure t m)
-        let links := match σ.measureLink ty m with
-          | .none => 0
-          | .capacity => 1
-          | .pages => 3
-        k + (measuresIn (literal.flatMap Rel.reads)).length + links * 2 * ((measuresIn t.reads).length + 1)
+    | none => []
+    | some ty => (σ.partMeasures ty).map fun m => ((t, m), measureCost σ ty t m)
+
+def measureWork (σ : StateSetting) (baseType : Term → Option σ.Ty) (todo : List MeasureKey) : Nat :=
+  todo.length + ((measureBudget σ baseType todo).map Prod.snd).sum
 
 def allMeasures (E : Env σ) (C : Ctx) (todo : List MeasureKey) :=
   measureClosure (visitMeasure E C) (measureWork σ (typeOf σ.toRelSetting (E.typeName C)) todo) [] todo
