@@ -216,6 +216,7 @@ import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipHandleCycle
 import Fixtures.ObjectContents
+import Fixtures.CountedRows
 import Fixtures.CountedRuns
 import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
@@ -418,6 +419,8 @@ import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
+import Fixtures.EntriesBorrow
+import Fixtures.NumberChecks
 import Fixtures.ReferenceKeys
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
@@ -494,9 +497,11 @@ import Fixtures.PassedSignatures
 import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
+import Fixtures.ReusedReads
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike
+import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
@@ -504,5 +509,6 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts

@@ -25,7 +25,7 @@ private theorem contract_params {σ : StateSetting} {sig : EntrySig σ} (formed 
   exact beq_iff_eq.1 formed.1.1.1.1.1.2
 
 /-- The same parameter names in the ownership body, boundary and contract. -/
-theorem body_names (h : DescribePremises w permits src env start received)
+theorem body_names (h : StaticPremises w permits src env start received)
     {i : Nat} {b : Body R.BodyTy} (body : (R.bodies src)[i]? = some b)
     {g : SourceFn} (mem : g ∈ (R.source src).fns) (name : g.name = w.views.name i)
     {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig)
@@ -41,10 +41,7 @@ theorem body_names (h : DescribePremises w permits src env start received)
   rw [Boundary.bodyParams, List.map_map]
   rfl
 
-theorem passed_entry (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env start received m prior)
+theorem passed_entry {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
     {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     (ready : Ready m s f) (found : m.strand? s = some strand)
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
@@ -58,8 +55,7 @@ theorem passed_entry (h : DescribePremises w permits src env start received)
     ∃ i g sig, w.nodeOf pt = some (i, 0) ∧ g ∈ (R.source src).fns ∧ pt = entryOf g ∧
       g.name = info.callee ∧ g.name = w.views.name i ∧ (R.stateParams src).entry g = some sig ∧
       EntryFrame.Entered sig info ∧ ∀ other, R.SignatureOf src pt info.callee other ↔ other = sig := by
-  have reach := newest_reached so.execution
-  have plain := Others.ready_plain h free reach ready
+  have plain := Others.ready_plain h ready
   obtain ⟨pt', enters', at_, given, _⟩ := owed_row h.accepts h.reads plain state listed ran enters.passes
   have eq := enters'.unique enters
   subst pt'
@@ -68,7 +64,7 @@ theorem passed_entry (h : DescribePremises w permits src env start received)
   obtain rfl := Option.some.inj (there.symm.trans found)
   have row : RanRow (R.started src start received) m s _ f callers store events c :=
     ⟨readyRow, there, frames, ran⟩
-  obtain ⟨_, _, _, real⟩ := row.realized h free reach
+  obtain ⟨_, _, _, real⟩ := row.realized h
   obtain ⟨i, node, names⟩ := entering_names enters real
   have source : ∀ fn, (R.layout src).supplied pt ≠ some fn := by
     intro fn supplied
@@ -91,7 +87,7 @@ theorem passed_entry (h : DescribePremises w permits src env start received)
       simp [empty]
     | some b =>
       rw [body] at names
-      exact passed_names names (body_names h body mem key lookup entered)
+      exact passed_names names (body_names h.static body mem key lookup entered)
   · intro other
     constructor
     · rintro (⟨g', mem', _, name', lookup'⟩ | ⟨_, _, _, marker, _⟩)
@@ -132,7 +128,7 @@ private theorem written_element {σ : StateSetting} {sig : EntrySig σ}
 
 /-- The range bit in the state and in the chapter 9 parameter comes from
 the same declaration. Chapter 7 records the referent type in either case. -/
-theorem passed_parameter (h : DescribePremises w permits src env start received)
+theorem passed_parameter (h : StaticPremises w permits src env start received)
     {i : Nat} {b : Body R.BodyTy} (body : (R.bodies src)[i]? = some b)
     (distinct : b.boundNames.Nodup)
     {g : SourceFn} (mem : g ∈ (R.source src).fns) (name : g.name = w.views.name i)

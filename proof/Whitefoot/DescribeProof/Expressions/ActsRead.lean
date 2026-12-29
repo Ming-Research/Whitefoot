@@ -181,7 +181,7 @@ theorem whole_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
       ((st.perform (.read name root [])).canon name) = some h := by
     rw [performed, ← is]
     exact holds
-  refine ⟨⟨rfl, ?_, ?_, valid, ?_, ?_⟩, ?_, shown, n.ty, ?_, by rw [nty]; exact typed⟩
+  refine ⟨⟨rfl, ?_, ?_, valid, ?_, ?_, ?_⟩, ?_, shown, n.ty, ?_, by rw [nty]; exact typed⟩
   · unfold NewNodesTaken
     rw [performed]
     exact new_nodes named wf' mem is holds (by rw [nty]; exact typed)
@@ -192,6 +192,8 @@ theorem whole_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
     rfl
   · rw [shown]
     rfl
+  · rw [performed]
+    exact named_typed wf' mem is holds (by rw [nty]; exact typed)
   · rw [performed, ← is]
     exact isVal_of_node (wf_parts wf').1 mem kind
   · rw [performed, ← is]

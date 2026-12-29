@@ -2,6 +2,7 @@ import Whitefoot.CallProof.RowSources
 import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.PointsLaid
 import Whitefoot.OwnProofs.BegunFrames
 
 /-!
@@ -144,24 +145,26 @@ end Steps
 
 namespace EntryRows
 
+open _root_.Kernel.DescribeProof.Formed
+
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {w : Witness R} {permits : HostPermits}
 
 /-- An activation that had no number in the machine before arrives for the first
-time where its strand executes a row of it next. -/
-theorem fresh_arrival (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {next made : Machine SourcePt}
+time where its strand executes a row of it next. `plain` says that its point is
+not one a site's member or a guard's call stands at. -/
+theorem fresh_arrival {next made : Machine SourcePt} (h : LandsAt w permits src env entryStart received next)
     {earlier : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env (next :: made :: earlier)) {s : StrandId}
-    {f : Frame SourcePt} (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) :
+    {f : Frame SourcePt} (ready : Ready next s f) (plain : f.point.caller = none) (fresh : ¬ FrameStep.Allocated made f.act) :
     Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
   obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
-  have read := Others.read_ready h free (newest_reached ex) ready
+  have read := Others.read_ready h ready
   have missing : Others.recordOf R src (made :: earlier) s f.readAct = none := by
     cases found : Others.recordOf R src (made :: earlier) s f.readAct with
     | none => rfl
     | some r =>
-      have old := EntryRecords.recorded_numbered h free older found
+      have old := EntryRecords.recorded_numbered (h.earlier ex (List.suffix_refl _)).toLandsAt older found
       rw [read] at old
       exact (fresh old).elim
   have changed : next.strand? s ≠ made.strand? s := by
@@ -177,7 +180,6 @@ theorem fresh_arrival (h : DescribePremises w permits src env entryStart receive
     exact fromStart_last made earlier
   have h1 : (fromStart (next :: made :: earlier))[earlier.length + 1]? = some next :=
     fromStart_last next (made :: earlier)
-  have plain := Others.ready_plain h free (newest_reached ex) ready
   refine ⟨⟨a, ?_, strand, frame, ?_, ?_⟩, ?_⟩
   · rw [← arrivalsAt_succ h0 h1] at mem
     exact mem
@@ -222,14 +224,14 @@ theorem supplied_entry (h : DescribePremises w permits src env entryStart receiv
     ∃ offset t strand sig ty written, (R.params src).target g.point.fn offset = some t ∧ t.kind = .supplied f.point ∧
       t.name = info.callee ∧ Signed R src f.point info sig ∧ m.strand? s = some strand ∧
       SuppliedRuns src env entryStart m s strand f m s strand f info.callee sig ty written := by
-  obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
+  obtain ⟨arrives, first⟩ := fresh_arrival (h.lands free ex) ex ready (Others.ready_plain (h.runsAt free (newest_reached ex)) ready) fresh
   rcases passed.names with ⟨g', hg', at_, _⟩ | ⟨offset, t, there, kind, named⟩
   · refine absurd ?_ outside
     show ((R.source src).fn? f.point.fn).isSome = true
     rw [at_, (entry_point g').1]
     exact Option.isSome_iff_exists.2 ⟨g', found_fn h.reads hg'⟩
   obtain ⟨sig, ty, written, decl, entry, marked, signed⟩ := supplied_signed h.declarations passed.given there kind named
-  obtain ⟨given, requires, invariants⟩ := passed_meets h free ex selects bound passed gives ready arrives first signed
+  obtain ⟨given, requires, invariants⟩ := passed_meets (h.lands free ex) ex selects bound passed gives ready arrives first signed
   have compared := apart (List.cons_ne_nil _ _) s f ready arrives first sig signed.signature.entersWith
   obtain ⟨live, strand, found, _, owes, mode, rest, frames⟩ := ready
   have runs : RunningFrom (R.code src) env (R.startOf src entryStart) m s strand f :=
@@ -301,9 +303,12 @@ theorem suppliedEntriesMeet : SuppliedEntriesMeet := by
     have mem := List.mem_of_find?_eq_some found
     have top : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
     obtain ⟨fn, marked, notFirst, kept⟩ := library_frame h free so.execution mem top outside
-    rcases frames_began (never_overlaps h free) prior m
-        (fun n later sub => never_tails h covered free
-          (execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _))) (so.before _ sub))
+    rcases frames_began (fun n path => never_overlaps (h.runsAt free path)) prior m
+        (fun n later sub => by
+          intro _ _ _ _ _ _ _ _ _ row
+          have there := newest_reached (execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _)))
+          exact source_never_tails (h.runsAt free there) covered (so.before _ sub) row
+            (row_source h free there row id (by intro _ eq; cases eq)))
         so.execution live st mem f top with first | ⟨next, made, earlier, t, g, sub, ready, began, same⟩
     · exact absurd first notFirst
     have so' : DescribedSoFar (R := R) src env entryStart received next (made :: earlier) := by
@@ -316,9 +321,10 @@ theorem suppliedEntriesMeet : SuppliedEntriesMeet := by
     have calls := (rows covered formed typed others R w permits src env entryStart received h free made earlier
       before).calls
     obtain ⟨caller, k, st0, store, events, c, args, st1, acts, info, inputs, a1, values, bound, passed⟩ :=
-      began_with h covered free so' calls began
+      began_with (h.lands free so'.execution) covered so' calls
+        (fun row enters => enters_source h free (newest_reached before.execution) row enters) began
     obtain ⟨since, points⟩ := kept next (made :: earlier) sub
-    obtain ⟨_, x, foundx, _, _, _, restx, framesx⟩ := ready
+    obtain ⟨_, x, foundx, _, _, _, restx, framesx⟩ := id ready
     have markedg := points x (List.mem_of_find?_eq_some foundx) g (by rw [framesx]; exact List.mem_cons_self) same (by
       rcases passed.names with ⟨g', hg', eq, _⟩ | ⟨offset, t, there, kind, _⟩
       · exact ⟨g'.name, by rw [eq]; exact h.placed.entries g' hg'⟩

@@ -42,7 +42,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
       ∀ y v, acc.place = Place.binding f.act y → m.store.get? acc.place = some v →
         v.targets = none ∨ Kernel.refValid m.trace (.binding f.act y) = true := by
   obtain ⟨fn, j, b, node, a, _, x, target, guard, _, point, body, atNode, state, only, agree, _⟩ :=
-    GuardReads.waiting_frame reach live hs hp hm hf
+    GuardReads.waiting_frame reach (allAgree_of_agreeing returnAgrees R m reach) live hs hp hm hf
   refine ⟨fn, j, b, node, a, x, target, guard, point, body, atNode, state, only, ?_⟩
   rintro ⟨binder, p⟩ handle
   intro kw sa resolving acc dests matched held y v at_ get
@@ -222,22 +222,23 @@ def HandlesRead (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     HandleReads m f.readAct a.store (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p
       fun _ => .outside "end of handle resolution")
 
-theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm)
+theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (others : OthersAndAtomic)
     (checked : EveryDescribed HandlesRead) : EveryDescribed HandlesTake := by
   intro R w permits src env start received h free m prior so live s f strand callers o header seen next found idle mode
     frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row fin walk
-  have good := (Others.owned_reached h free (newest_reached so.execution)).1
+  have good := (h.runsAt free (newest_reached so.execution)).source
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good live found).1
   let K := handleWalking (R := R) (src := src) (m := m) (s := s) (f := f) (prior := prior) plain
-  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
+  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs known led keys others h free so
     K fn_ reads (.inr ⟨live, strand, callers, o, header, seen, next, found, idle, mode, frames⟩)
     (fun edge => edge) (fun stands => ⟨_, HandleAt.valid stands⟩)
   have safe := checked R w permits src env start received h free m prior so live s f strand callers o header seen next
     found idle mode frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row
-  have result := (operands_taken places forms given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
+  have result := (operands_taken places forms entries given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
     walked fuel name acts at_ gives later st a held [] (fun _ => .outside "end of handle resolution")
     ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨safe, (fun _ mem => by cases mem), row.2.1⟩
   obtain ⟨actual, ran, taken⟩ := result.taken
