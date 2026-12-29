@@ -142,9 +142,9 @@ theorem MemberInputs.unchanged (I : MemberInputs c env r J view ms p)
   · exact .inl own
   refine .inr ⟨ext, ?_⟩
   by_cases imm : a.place.root.immutableB = true
-  · rw [if_pos imm] at uses ⊢
+  · rw [ite_eq_left imm] at uses ⊢
     exact uses
-  rw [if_neg imm] at uses ⊢
+  rw [ite_eq_right imm] at uses ⊢
   obtain ⟨u, mem, cover⟩ := uses
   exact ⟨u, mem, Physical.unchanged (I.joint _ _ _ _ _ _ _ _ L free) plain cover⟩
 
