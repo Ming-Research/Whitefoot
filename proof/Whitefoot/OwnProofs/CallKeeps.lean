@@ -683,7 +683,7 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
     | host s => exact ih (start.tail step) reach goes k le
         (t.produce fixed₁ here (allAgree_of_agreeing returnAgrees R m here) step)
     | terminate =>
-      obtain ⟨j, hj, now⟩ := t.during.forward here next step deep
+      obtain ⟨j, hj, now⟩ := t.during.forward here (next.edge here.2.2.1 step) step deep
       refine ih (start.tail step) reach goes j (Nat.le_trans le hj) ?_
       obtain ⟨status, _, _, strands, _, _, store, trace⟩ := stepAt_terminate step
       have found : ∀ y, m'.strand? w.call.strand = some y → m.strand? w.call.strand = some y := fun y hy => by

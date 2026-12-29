@@ -1545,8 +1545,8 @@ theorem Ongoing.At.production (at' : w.At m) (reach : R.Reached m)
 
 /-- The frame at the original call depth after one step, including a
 replacement, host production or termination. -/
-theorem Ongoing.At.forward (at' : w.At m) (here : R.Reached m) (next : R.Reached m')
-    {src : StepSource} (step : stepAt R.code R.env m src = some m')
+theorem Ongoing.At.forward (at' : w.At m) (here : R.Reached m) {src : StepSource}
+    (edge : R.Edge m src m') (step : stepAt R.code R.env m src = some m')
     (deep : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) :
     ∃ k le, (w.atNumber k le).At m' := by
   cases src with
@@ -1555,7 +1555,7 @@ theorem Ongoing.At.forward (at' : w.At m) (here : R.Reached m) (next : R.Reached
     obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
     obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
     have run := allAgree_of_agreeing returnAgrees R m here
-    have h : R.StepFrom m s st m' := ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 step⟩
+    have h : R.StepFrom m s st m' := ⟨here, run.agree, found, byStep, run.share, run, edge⟩
     rcases at'.follow h deep with kept | ⟨k, lt, _, moved⟩
     · exact ⟨_, Nat.le_refl _, kept⟩
     · exact ⟨k, Nat.le_of_lt lt, moved⟩
@@ -1585,7 +1585,7 @@ theorem Ongoing.At.along (at' : w.At m) (start : Reaches R.code R.env (Machine.s
     intro k le now
     have here := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest))
     have next := reach.earlier (start.tail step) (CallScope.reaches_of_above rest)
-    obtain ⟨j, hj, after⟩ := now.forward here next step deep
+    obtain ⟨j, hj, after⟩ := now.forward here (next.edge here.2.2.1 step) step deep
     exact ih (start.tail step) reach j (Nat.le_trans le hj) after
 
 /-- At each machine from one of the call to one of the call, the call is under

@@ -174,19 +174,8 @@ theorem call_returns (lands : R.Landed y) (at' : w.At n1) (below : w.below = k :
     have path := call_lasts at' below start later m landed older shorter idle
     obtain ⟨_, _, now⟩ := at'.along start path reached
     rcases call_goes reached now edge step with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
-    · cases src with
-      | strand s =>
-        obtain ⟨_, moved⟩ := stepFrom_of reached edge step
-        rcases now.follow moved deep with kept | ⟨_, _, _, kept⟩
-        · exact absurd acts (caller_waits last kept below)
-        · exact absurd acts (caller_waits last kept below)
-      | host s => exact absurd acts (caller_waits last (now.production reached step).1 below)
-      | terminate =>
-        obtain ⟨_, _, _, strands, _⟩ := stepAt_terminate step
-        obtain ⟨x, f, callers, found, rest⟩ := acts
-        refine absurd ⟨x, f, callers, ?_, rest⟩ (caller_waits reached now below)
-        rw [← found]
-        exact congrArg (Strands.strandAt · w.call.strand) strands.symm
+    · obtain ⟨_, _, after⟩ := now.forward reached edge step deep
+      exact absurd acts (caller_waits last after below)
     · change st.frames = g :: w.below at frames
       rw [below] at frames
       exact ⟨m, st, g, store, evs, out, reached, path, h, pending, mode, frames, res⟩

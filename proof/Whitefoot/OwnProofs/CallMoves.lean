@@ -287,7 +287,7 @@ theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
     Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
       ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
   obtain ⟨new, grows, all⟩ := at'.events h stays goes
-  have next := at'.forward h.1 h.next_reached (src := .strand s) h.2.2.2.1 stays
+  have next := at'.forward h.1 h.2.2.2.2.2.2 h.2.2.2.1 stays
   have stands := at'.standing h old there
   have rel := FrameStep.stepAt_rel (src := .strand s)
     (FrameStep.inv_reaches h.1.2.2.1 (FrameStep.inv_start R.code)) h.2.2.2.1
@@ -353,7 +353,7 @@ theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.s
     intro j hj at'
     have here : R.Reached m := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest))
     have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest)
-    obtain ⟨k, le, now⟩ := at'.forward here next step deep
+    obtain ⟨k, le, now⟩ := at'.forward here (next.edge here.2.2.1 step) step deep
     have one : Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
         ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
       cases src with
