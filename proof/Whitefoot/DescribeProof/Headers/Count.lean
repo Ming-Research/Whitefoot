@@ -127,7 +127,6 @@ theorem CountStep.increment {src : Source} {prm : RowParams} {sp : SourceStatePa
   change (([x, y].mapM (operandValue σ (evalAll σ v S) S.tyOf)).bind (σ.apply "+")).map Held.owned = some result at raw
   obtain ⟨out, computed, rfl⟩ := Option.map_eq_some_iff.1 raw
   obtain ⟨ws, operands, applied⟩ := Option.bind_eq_some_iff.1 computed
-  have operands := (operandValues_some _ _ operands).1
   obtain ⟨t, i, j, rfl, rfl⟩ := added reading applied
   obtain ⟨a, rest, eq, left, more⟩ := DomainAtom.mapM_cons_some (operandValues_some _ _ operands).1
   cases eq
