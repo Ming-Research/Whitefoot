@@ -1,3 +1,6 @@
+import Whitefoot.StateReadingProof
+import Whitefoot.ChapterSettingProof.Values
+import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.SiteStates
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.StateProof.Bounds
@@ -69,5 +72,103 @@ theorem basisInterval_mem (laws : StateLaws σ) (wf : s.WellFormed = true)
     cases eq : σ.theorySup fs (.name (s.canon x)) with
     | none => exact hi
     | some k => exact bound _ _ _ operand eq
+
+
+variable {src : Source}
+
+private theorem siteInt (laws : StateLaws (siteStateSetting src)) (ty : MT) (b : Nat) (sign : Bool)
+    (w : Owned) (shape : ty.ownedTy? = some (.int b sign))
+    (typed : (siteStateSetting src).typed w ty = true) : ∃ z, w = .int b sign z := by
+  cases ownedTy_some shape
+  change (if (SiteTypes.read src).signatures.isEmpty then secondCaseTyped else
+    (SiteTypes.read src).cellsOf.typed) w (.owned (.int b sign)) = true at typed
+  split at typed
+  · exact mtTyped_int typed
+  · rename_i nonempty
+    have h : (siteStateSetting src).typed w (.owned (.int b sign)) = true := by
+      change (if (SiteTypes.read src).signatures.isEmpty then secondCaseTyped else
+        (SiteTypes.read src).cellsOf.typed) w _ = true
+      rw [if_neg nonempty]
+      exact typed
+    obtain ⟨lo, hi, hr⟩ : ∃ lo hi, MT.range (.owned (.int b sign)) = some (lo, hi) := by
+      cases sign <;> exact ⟨_, _, rfl⟩
+    obtain ⟨b', sign', z, rfl, _⟩ := laws.ranges _ _ _ _ h hr
+    have fit : (Ty.int b sign == Ty.int b' sign' && inRange b' sign' z) = true :=
+      ChapterInput.proper_of_typed typed
+    have eq : (b == b' && sign == sign') = true := (Bool.and_eq_true_iff.mp fit).1
+    simp only [Bool.and_eq_true, beq_iff_eq] at eq
+    obtain ⟨rfl, rfl⟩ := eq
+    exact ⟨z, rfl⟩
+
+/-- A zipped interval belongs to the argument at the same index. Existing
+literal intervals survive the refinement unchanged. -/
+theorem memberIntervals {st : State (siteStateSetting src)} {a : ArrivalAt (siteStateSetting src)}
+    {args : List String} {raw : Occurrence} {ws : List Owned}
+    (laws : StateLaws (siteStateSetting src)) (wf : st.WellFormed = true)
+    (cover : CoversUnder _ st a v) (fold : StoresFold a)
+    (nodes : ∀ u ∈ args, st.isVal (st.canon u) = true)
+    (len : args.length = ws.length)
+    (held : ∀ u w, (u, w) ∈ args.zip ws → OperandHolds _ st v u (.owned w))
+    (types : args.mapM (fun x => (st.tyOf (st.canon x)).bind MT.ownedTy?) = some raw.tys)
+    (literal : SingletonIntervals raw ws) : IntervalsRead (allIntervals st args raw) ws := by
+  intro i I hi
+  unfold allIntervals at hi
+  dsimp only at hi
+  rw [List.getElem?_map] at hi
+  obtain ⟨⟨⟨x, ty⟩, known⟩, hz, he⟩ := Option.map_eq_some_iff.mp hi
+  obtain ⟨hp, hk⟩ := List.getElem?_zip_eq_some.mp hz
+  obtain ⟨hx, ht⟩ := List.getElem?_zip_eq_some.mp hp
+  cases known with
+  | some J =>
+    cases he
+    exact literal.mem i _ hk
+  | none =>
+    cases ty with
+    | int b sign =>
+      obtain ⟨t, shape, bound⟩ := Option.bind_eq_some_iff.mp he
+      obtain ⟨rfl, rfl⟩ := IntTy.ofShape?_some shape
+      obtain ⟨y, hy, hty⟩ := mapM_get types ht
+      rw [hx] at hy
+      cases hy
+      obtain ⟨w, hw⟩ := get_of_length len hx
+      have holds := held x w (zip_mem hx hw)
+      obtain ⟨u, hu, typed⟩ := holds.2
+      rw [hu] at hty
+      have own : MT.ownedTy? u = some (.int t.bits t.signed) := hty
+      obtain ⟨z, rfl⟩ := siteInt laws u _ _ w own (typedHeld_owned typed)
+      have range : (siteStateSetting src).range u = some (t.lo, t.hi) := by
+        rw [ownedTy_some own]
+        cases t <;> rfl
+      obtain ⟨_, _, _, eq, lo, hi⟩ := laws.ranges _ _ _ _ (typedHeld_owned typed) range
+      cases eq
+      exact ⟨_, _, z, hw, basisInterval_mem laws wf cover fold (nodes x (List.mem_of_getElem? hx))
+        holds (IntTy.mem_iff.mpr ⟨lo, hi⟩) bound⟩
+    | _ => cases he
+
+/-- Keep the actual OP-17 route, including a constant or the corner test
+of a product. Only the interval evidence changes from the raw reading. -/
+theorem siteOccurrence_domain {st : State (siteStateSetting src)} {a : ArrivalAt (siteStateSetting src)}
+    {prm : RowParams} {r : String} {args : List String} {raw : Occurrence} {ws : List Owned}
+    (laws : StateLaws (siteStateSetting src)) (queries : QueriesRead (siteStateSetting src).toRelSetting MT.ownedTy?)
+    (wf : st.WellFormed = true) (cover : CoversUnder _ st a v) (fold : StoresFold a)
+    (read : readOccurrence MT.ownedTy? st r args = some raw)
+    (reading : (siteStateParams src prm).rowReading st r args =
+      some (.occurrence (Inventory.of []) [] (withIntervals st args raw)))
+    (nodes : ∀ u ∈ args, st.isVal (st.canon u) = true)
+    (len : args.length = ws.length)
+    (held : ∀ u w, (u, w) ∈ args.zip ws → OperandHolds _ st v u (.owned w))
+    (judged : judgeRowAct (siteStateParams src prm) ObligationProblem.derives st r args = []) :
+    raw.op.domainAt raw.targs ws ≠ some false := by
+  have safe := judged_occurrence_with laws (ObligationProblem.derives_sound laws) (siteInt laws) queries
+    wf cover fold reading read len held (by
+      intro f ops R
+      unfold withIntervals
+      split
+      · exact ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length, R.itvs.mem, R.vals⟩
+      · exact ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length,
+          memberIntervals laws wf cover fold nodes len held (readOccurrence_spec read).2.2.1 R.itvs, R.vals⟩)
+    judged
+  unfold withIntervals at safe
+  split at safe <;> exact safe
 
 end Kernel
