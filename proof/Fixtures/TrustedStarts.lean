@@ -66,6 +66,43 @@ theorem hiddenStart (b : Body Ty) (params : b.params = [])
       cases eq
       simp [params] at mem
 
+/-- At this root the path is empty, so only the table's agreement
+on the type itself is needed. Any earlier rejection also persists. -/
+theorem frozen_rejected {entry : Option (Body Ty)} {ct : String → Ty} {ot : Nat → Ty}
+    (typed : StartTyped actual entry (retained true) ct ot)
+    (table : TypeTable) (number : Ty → Nat) (loc : String) (xs : List Nat)
+    (member : number (ot 1) ∈ xs)
+    (self : number (ot 1) ∈ table.parts (number (ot 1)))
+    (access : actual.state (ot 1) = some (ot 0) →
+      (table.facts (number (ot 1))).sharedAccess = true) :
+    shareTypes table (.typeArg loc .frozen xs) ≠ none := by
+  let obj : StartObject := ⟨.frozen, 1, .handle ([], 0), releaseWalk actual handle⟩
+  have fit := (typed.objects 1 obj rfl).1
+  have state := (Bool.and_eq_true_iff.mp fit).2
+  change decide (actual.state (ot 1) = some (ot 0)) = true at state
+  have shared := access (of_decide_eq_true state)
+  have tail (f : Option PermissionRejection → Nat → Option PermissionRejection)
+      (sticky : ∀ r i, f (some r) i = some r) (ys : List Nat) (r : PermissionRejection) :
+      ys.foldl f (some r) = some r := by
+    induction ys with
+    | nil => rfl
+    | cons i more ih => rw [List.foldl_cons, sticky, ih]
+  obtain ⟨pre, post, rfl⟩ := List.append_of_mem member
+  intro passed
+  unfold shareTypes at passed
+  rw [List.foldl_append, List.foldl_cons] at passed
+  generalize List.foldl _ none pre = prior at passed
+  cases prior with
+  | some r => rw [tail _ (fun _ _ => rfl)] at passed; contradiction
+  | none =>
+    simp only at passed
+    split at passed
+    · rw [tail _ (fun _ _ => rfl)] at passed; contradiction
+    split at passed
+    · rw [tail _ (fun _ _ => rfl)] at passed; contradiction
+    · rename_i miss
+      exact List.find?_eq_none.mp miss _ self shared
+
 theorem no_creation_lists {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P)
     (formed : (retained true).Formed) :
     ¬ CreationsListHandles (⟨c, retained true, formed⟩ : Started C) env m := by
@@ -190,6 +227,25 @@ private def meetsAt (p : SuppliedCallStates.Prog) (l : Linked) (name : String)
     let args := d.ctx.params.filterMap fun (x, _) => (m.store.get? (.binding f.act x)).map (x, ·)
     SafetyControls.meetsChecked sig args a)
 
+/-- Inspect each ready row of the child on the linked code. Local
+bindings cannot be PassedIn, and a close continues in the same instance. -/
+private def closeRows (l : Linked) (ms : List (Machine SourcePt)) (child : StrandId)
+    (act : ActId) (fn : String) : Bool :=
+  let layout := CalleeNames.layoutOf l
+  ms.all fun m => (readyOf m).all fun (s,f) =>
+    if s != child || f.act != act then true else
+    layout.supplied f.point == some fn && layout.site f.point == none && !l.src.has f.point &&
+    match rowOf l m s f with
+    | some (.ok _ evs ctl) =>
+      (RowEvent.accesses evs).all (fun a => match a.place.root with
+        | .binding owner _ => owner == act
+        | _ => false) &&
+      match ctl with
+      | .close _ _ next => layout.supplied (LinkedPoints.pointOf next) == some fn
+      | .ret rs => rs.length == 1
+      | _ => false
+    | _ => false
+
 /-- Check the first missing definition on the source machine, and the
 same source linked with the actual supplied definitions. -/
 private def inspectClose (direct : Bool) : Bool := Id.run do
@@ -209,6 +265,9 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
       | .stop (.stuck why) => some (m,s,f,why)
       | _ => none
     | return false
+  let some st := m.strand? s | return false
+  unless m.ended.isNone && st.pending.isEmpty && st.frames.head?.any (fun top =>
+      top.act == f.act && top.point == f.point) do return false
   unless why == whyUnlinked && layout.supplied f.point == some expected &&
       layout.entry expected == some f.point && meetsAt p l expected m s f && (!s.isEmpty) == direct &&
       CalleeNames.instancesAt l "main" f.point == [expected] do return false
@@ -219,7 +278,7 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
     !st.pending.isEmpty && m.store.get? (resultPlace frame.act) == some (.owned (.agg false 0 .nil))
   let delivered := linked.any fun m =>
     m.store.get? (.binding input.act (binderName "r" [i])) == some (.owned v)
-  return !child.isEmpty && layout.entry fn == some frame.point && layout.supplied frame.point == some fn &&
+  return !child.isEmpty && closeRows l linked child frame.act fn && layout.entry fn == some frame.point && layout.supplied frame.point == some fn &&
     layout.site frame.point == none && !l.src.has frame.point && l.src.has l.src.entryPt &&
     meetsAt p l fn entry child frame && typedHeld p.setting (.owned v) d.resultTy &&
     d.contract.ensures.isEmpty && closedState? p.setting.toRelSetting d.resultTy v == some (codeV 5) &&
@@ -384,9 +443,11 @@ private def popTrace (separate : Bool) := do
     (pair separate).args arrival
   let entryOK := valid "v" && valid "w" && apart && req == [true] && params && validDigest &&
     SafetyControls.writesChecked sig arrival && roots.length == 2
-  return (entryOK, ms.length, last.ended == some (.owned (OwnFixture.u 7)), stop,
+  return (entryOK, ms.length, last.ended == some (Held.owned (OwnFixture.u 7)), stop,
     last.store.get? first == none)
 
+#eval popTrace false
+#eval popTrace true
 #guard popTrace false == some (true, 5, false,
   "a read of a place that does not exist, holds no value or does not admit it", true)
 #guard popTrace true == some (true, 6, true, "other", true)
