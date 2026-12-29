@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.WaitCalls
 import Whitefoot.SafetyPremises.Common
 import Whitefoot.CallProof.MemberFrozen
 
@@ -32,8 +33,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   `S5-PREMISES/2204.md` lists each with its owner and grounds, and those
   that no item owns yet.
 - `places`: rows name places of their frames (#1921).
-- `waits`: a member waits, or reads a one-word cell of others, only where its
-  view says so (#1922).
+- `tellsWaits` and `callsWait`: members' views
+  retain the waiting flags by index, and calls obey WAIT-1 with terminating
+  host instances declared waiting (#2169). Together with acceptance and
+  `RowPremises.texts` and the exit restriction from `permitted` these give waiting coverage (#1922).
+- `words`: the separate condition on reaching other members' one-word cells
+  (see `S5-PREMISES/1922.md`).
 - `counted`: the count of handles on the store, which part L4 gives
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
   and their types (#1225), the source says which functions wait (`WaitsFormed`,
@@ -86,7 +91,9 @@ structure ContextPremises : Prop where
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
           (w.realization src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
-  waits : WaitsAreInTheView (R.started src start received) env (R.judges src) (R.views src)
+  tellsWaits : ViewsTellWaits (R.code src) (R.views src)
+  callsWait : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true
+  words : WordCallsAreTold (R.started src start received) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
   permitted : SitesPermitted (R.code src)
   sites : SitesFormed (R.code src)
