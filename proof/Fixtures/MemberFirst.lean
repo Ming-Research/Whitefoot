@@ -1,6 +1,6 @@
 import Fixtures.MemberEntry
-import Whitefoot.OwnProofs.CutRow
-import Whitefoot.ConcurrencyProof.SerialMemberCalls
+import Fixtures.AppendOrder
+import Whitefoot.SafetyProof.MemberFirst
 
 namespace Probe.MemberEntryCase
 open Kernel Probe.Concurrency Probe.JoinHandleProof
@@ -33,7 +33,7 @@ theorem soloCovers :
     EnclosingCover sites.view sites.denotes (aloneWrite false) b writeX ∧
     EnclosingCover sites.view sites.denotes (aloneWrite true) child writeX := by
   constructor
-  · exact (outerPrefixes false).2 _ early.2.2.2.2.1 |>.atMember.cover
+  · exact ((outerPrefixes false).2 _ early.2.2.2.2.1).atMember.cover
       ((aloneWrite false).trace.size - 1) { strand := b, origin := b, kind := .access writeX }
       writeX (by decide +kernel) (by exact ⟨[], by simp⟩) rfl (by decide +kernel)
   · exact (innerPrefixes.2 _ nestedWrite.2.2.2.1).atMember.cover
