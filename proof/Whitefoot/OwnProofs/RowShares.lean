@@ -255,7 +255,7 @@ private theorem typed_binder (d : RowRun C P Ty) {s : Store} {g : Frame P} {b : 
       obtain ⟨fn, j⟩ := pt
       exact ⟨fn, j, rfl, by simpa [hp] using hb⟩
   obtain ⟨t', decl⟩ := binder_ref d hprog hn
-  simp only [Realized.rootTy, stackRootTy] at typed
+  simp only [SeqRun.rootTy, stackRootTy] at typed
   cases hf : d.st.frames.find? (·.act == g.act) with
   | none =>
     have away := List.find?_eq_none.mp hf g hg
@@ -345,7 +345,7 @@ theorem word_untyped (d : RowContext C P Ty) (s : Store) {a : Access} (word : a.
     d.R.rootTy d.st.frames s a.place.root = none := by
   obtain ⟨o, place⟩ := Access.word_of word
   rw [place]
-  simp [Realized.rootTy, stackRootTy]
+  simp [SeqRun.rootTy, stackRootTy]
 
 /-- An access of a cell's word keeps the stack's root types. -/
 theorem word_roots {d : RowContext C P Ty} {x : RowAccess d.toRowRun} (nr : x.access.kind ≠ .read)
@@ -2476,7 +2476,7 @@ theorem binder_untyped {d : RowRun C P Ty} {n : String} (hn : n ∈ d.b.atomicBi
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The stack's root types read the store at state roots only. -/
-theorem rootTy_off_state (R : Realized C P Ty) (frames : List (Frame P)) (s u : Store) {r : Root}
+theorem rootTy_off_state (R : SeqRun C P Ty) (frames : List (Frame P)) (s u : Store) {r : Root}
     (hr : ∀ o, r ≠ .state o) : R.rootTy frames u r = R.rootTy frames s r := by
   cases r <;> first | rfl | exact absurd rfl (hr _)
 

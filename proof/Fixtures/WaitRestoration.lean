@@ -201,9 +201,12 @@ theorem relay_rows :
           handleArgument args "total" ([], 1)
       | _ => false) = true ∧
       holdsState (machineAfter relayCode 12) ([], 0) 8 7 = true ∧
-      joinsEveryChild relayCode (machineAfter relayCode 12) = true :=
+      (match controlAt relayCode (machineAfter relayCode 12) [] with
+      | some (.goto next) => next.fn == "run" && next.phase == 14
+      | _ => false) = true ∧
+      joinsEveryChild relayCode (machineAfter relayCode 13) = true :=
   ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-    by decide +kernel, by decide +kernel, by decide +kernel⟩
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 theorem relay_obligations :
     Creation conditions "Watched" cell (.int 8 false 0) [rootDuty] ∧

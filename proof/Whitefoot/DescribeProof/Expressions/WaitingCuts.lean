@@ -76,8 +76,7 @@ theorem target_scope {bound : List (String × Owned)} (reads : StateReading src 
     split at other
     · cases List.mem_singleton.mp other
       refine ⟨rfl, rfl, .inr (bare_direct (direct target) ?_)⟩
-      exact walk.resolve_left (GuardTokens.target_not_inner reads hf here atomic
-        (List.mem_map.mpr ⟨(x, p), target, rfl⟩))
+      exact GuardTokens.target_not_inner reads hf here atomic (List.mem_map.mpr ⟨(x, p), target, rfl⟩) walk
     · cases other
 
 private theorem direct_of_reads {rd : ActReads σ} {nm : Nat → String → String} {fuel : Nat}

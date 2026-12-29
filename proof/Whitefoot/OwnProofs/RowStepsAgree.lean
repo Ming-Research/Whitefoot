@@ -36,7 +36,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A step that goes on at a node of the same function keeps the invariant
 where the stack it leaves its strand agrees. -/
-private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+private theorem next_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {n : P}
     (hfrom : R.StepFrom m s st m') (pend : st.pending = []) (mode : st.mode = .run) {M : Machine P} {e : List Effect}
     (left : m' = commit (M.setStrand
@@ -96,11 +96,11 @@ theorem gotoStepAgrees : GotoStepAgrees := by
   · intro carried
     rw [hs] at carried ⊢
     rw [ht]
-    have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+    have ho := SeqRun.outAt_of (R := R) hb (pass.atNode lt).after
     exact edgeKeepsAgreement C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn edge ho ha'
       carried (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn
-        ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres)
-  · exact (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m)
+        ha ho before (SeqRun.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres)
+  · exact (SeqRun.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m)
       (x := m.afterRow s store evs) (y := m') (frames := st.frames)
       (hs.trans (Machine.afterRow_store m s store evs).symm) ht [] f callers (fun _ _ => rfl)).mp hw
 
@@ -112,9 +112,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- After the first write of a creation, some object is named by no root of
 the store, and the trace still records what each binding selects. -/
-private theorem created_tracked {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+private theorem created_tracked {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {store : Store} {es : List RowEvent} {ctl : Control P} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store es ctl) (k : ObjKind) (o : ObjId) (x : Owned)
+    (run : R.Running m s st f) (res : R.result m st f = .ok store es ctl) (k : ObjKind) (o : ObjId) (x : Owned)
     (a : StrandId) :
     ∃ o', Tracked o' (store.setRoot (k.root o) (some (.owned x)))
       (WaitingCreate.stateWritten (m.afterRow s store es) s a k o x).trace := by

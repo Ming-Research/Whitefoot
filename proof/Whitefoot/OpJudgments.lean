@@ -55,7 +55,7 @@ def obligationOf (row : ScalarRow) (occ : Occurrence) : Option OpObligation :=
     | _ => some (.domain occ.op.spelling)
 
 -- spec OP-17 6fdb795c94c7db46
--- spec OP-17 5f5d2400eb831788
+-- spec OP-17 554e243d000fb80d
 /-- How an occurrence's obligation stands: when every operand is constant, the
 domain atom has its predicate's value at those values, of either sign;
 otherwise a positive domain atom is derived from a positive fact with the
