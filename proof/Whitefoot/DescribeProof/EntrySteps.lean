@@ -558,31 +558,6 @@ theorem first_origin {w : Witness R} {permits : HostPermits} {m : Machine Source
       exact direct
     · exact (replacement.pending empty).elim
 
-theorem Clearing.has_transfer {C P : Type} [Code C P] {c : C} {env : Env} {g : Frame P}
-    {m : Machine P} {prior : List (Machine P)} {y : Strand P} (path : Clearing c env g m prior y) :
-    ∃ n later s st f callers store events entry args rel, (n :: later) <:+ prior ∧
-      RanRow c n s st f callers store events (.tail entry args rel) := by
-  induction path with
-  | installed _ _ _ row =>
-    obtain ⟨_, _, _, _, _, _, _, _, ran⟩ := row.ran
-    exact ⟨_, _, _, _, _, _, _, _, _, _, _, List.suffix_refl _, ran⟩
-  | more _ _ _ _ _ _ ih =>
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, sub, ran⟩ := ih
-    exact ⟨_, _, _, _, _, _, _, _, _, _, _, sub.trans (List.suffix_cons _ _), ran⟩
-
-/-- An activation that executes its first row in a machine after the start was
-started by the step to that machine, where no row before transferred. -/
-theorem first_began {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {made : Machine SourcePt}     {earlier : List (Machine SourcePt)}
-    (ex : Execution (R.started src entryStart received) env (m :: made :: earlier)) {s : StrandId}
-    {f : Frame SourcePt} (ready : Ready m s f)
-    (noTail : ∀ n later, (n :: later) <:+ (made :: earlier) → ∀ {s st f callers store events entry args rel},
-      ¬ RanRow (R.started src entryStart received) n s st f callers store events (.tail entry args rel))
-    (first : R.lastPoint src (made :: earlier) s f = none) : Began (R.started src entryStart received) made m s f := by
-  rcases first_origin h ex ready first with direct | ⟨_, _, path⟩
-  · exact direct
-  · obtain ⟨n, later, _, _, _, _, _, _, _, _, _, sub, ran⟩ := path.has_transfer
-    exact (noTail n later sub ran).elim
-
 /-- The one frame that executes a row next at the start of the program. -/
 theorem first_start {m : Machine SourcePt} (ex : Execution (R.started src entryStart received) env [m])
     {s : StrandId} {f : Frame SourcePt}

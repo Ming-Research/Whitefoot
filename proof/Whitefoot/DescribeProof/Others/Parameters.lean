@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.Others.Holds
 import Whitefoot.OwnProofs.CutRow
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.StartStore
+import Whitefoot.OwnProofs.TailSteps
 
 /-!
 # Where a reference parameter pointed as its activation began (part L8, #2021)
@@ -380,6 +381,79 @@ theorem argument_typed (reach : R.Reached m) (agreed : R.AgreedRun m) (run : Run
     cases ref
   · rw [Creation.entry_machine] at user
     cases user
+
+/-- A reference handed to a replacement is typed below the departing
+frame. The entry copy selects the same roots as its parameter. -/
+theorem transfer_typed (d : RowDone C P Ty) {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (stack : d.st.frames = d.f :: fs)
+    (ctl : d.ctl = .tail entry args rel) {x : String} {v : Held} {ts : List Place}
+    (mem : (x, v) ∈ args) (targets : v.targets = some ts) {r : Root}
+    (sel : ExitHistory.Selects ts v.base r) : ∃ T, d.R.rootTy fs d.store r = some T := by
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, bind⟩, _⟩ := d.checkedTail ctl
+  have values := d.tailValues rowBoundarySelected ctl
+  have nodup : (args.map Prod.fst).Nodup := by rw [bind.names]; exact bind.distinct
+  have same : ∀ w, (x, w) ∈ args → v = w := fun w there =>
+    (Prod.mk.inj (Formed.same_of_nodup_map nodup (x, v) mem (x, w) there rfl)).2
+  have name : x ∈ d.b.boundNames := by
+    rw [← bind.names]
+    exact List.mem_map_of_mem mem
+  rcases bound_name_cases name with ⟨t, param⟩ | ⟨y, t, param, is⟩
+  · obtain ⟨w, there, _⟩ := values.1.owned x t param
+    rw [same _ there] at targets
+    cases targets
+  obtain ⟨w, one, two, _⟩ := entry_pair bind.names bind.copies param
+  have eq : v = w := same w (by rcases is with rfl | rfl; exact one; exact two)
+  subst w
+  obtain ⟨z, chosen, typed⟩ := values.2 y t param v one
+  rw [TailSteps.passed_type (d := d) stack ctl mem targets sel]
+  exact SharesKept.selects_typed targets chosen (SharesKept.arg_placed typed) sel
+
+/-- At installation, the new references reach only the surviving stack,
+its open states, constants and the entry caller. This needs no running
+turn of the replacement, whose pending queue still includes the drop. -/
+theorem transferred_given (reach : R.Reached m) (agreed : R.AgreedRun m)
+    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: fs)
+    {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (res : R.result m st f = .ok u evs (.tail entry args rel)) {n : Machine P} (after : R.Arrived n)
+    (store : n.store = bindArgs u (f.origin, (m.counts f.origin).acts) args)
+    {x : String} {p : Place} (h : PointsTo n.store (f.origin, (m.counts f.origin).acts) x p) :
+    Pointed R st.holding (f.origin, (m.counts f.origin).acts) fs p := by
+  obtain ⟨v, ts, bound, targets, place⟩ := h
+  have reaches := StackOrder.targetsAt after bound targets
+  have unbegun : (f.origin, (m.counts f.origin).acts) ∉ m.store.acts := fun inside =>
+    Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1).2.2.number _ inside)
+  rw [store] at bound
+  have mem := EntryKeys.bound_value (StatementBindings.fresh_root reach res unbegun x) bound
+  have passes : StackOrder.ArgumentsOutside (f.origin, (m.counts f.origin).acts) args :=
+    (row_passes reach run res).1
+  have outside := passes (x, v) mem ts targets
+  have away : outsideAct (f.origin, (m.counts f.origin).acts) p = true := by
+    rcases points_place place with here | here
+    · exact List.all_eq_true.mp outside.1 p here
+    · exact List.all_eq_true.mp outside.2 p here
+  obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of reach run res
+  let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at'
+  have ctl : d.ctl = .tail entry args rel := rfl
+  obtain ⟨T, typed⟩ : ∃ T, R.rootTy fs u p.root = some T :=
+    transfer_typed d stack ctl mem targets (points_selects place)
+  refine ⟨?_, fun y same => ?_, fun o root => ?_, fun a y root => ?_, fun c root => ?_⟩
+  · rcases points_place place with here | here
+    · exact reaches.1 p here
+    · exact reaches.2 p here
+  · simp [outsideAct, same] at away
+  · have uses : ExitFacts.UsesState ts v.support o := .inl (root ▸ points_selects place)
+    have named := (StateHeld.row_leaves atomicStackHolds reach run stack res).tails entry args rel rfl o
+      ⟨x, v, ts, mem, targets, uses⟩
+    have ready := FrameSteps.ready (StateHeld.heldTracking atomicStackHolds R) reach run.2.1
+      (List.mem_of_find?_eq_some run.2.2.1)
+    have frames := ready.running run.2.2.2.2.1
+    rw [stack] at frames
+    simp only [FrameSteps.Stack] at frames
+    exact (show StateHeld.NamesHeld R _ _ _ _ from frames.1.2.2) o named
+  · rw [root] at typed
+    exact typed_value reach typed
+  · rw [root] at typed
+    exact ⟨u, T, typed⟩
 
 /-- What a reference that a call passes to the activation it begins points to, above the
 caller's frames. -/
