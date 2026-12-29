@@ -50,11 +50,6 @@ theorem rowOf_all {P : TypeRow → Bool} (all : (table ++ hostTable).all P = tru
     P (rowOf inv t) = true :=
   List.all_eq_true.1 all _ (rowOf_mem inv t)
 
-/-- Whether a Parts cell gives a type elements. -/
-def PartsCell.hasElements : PartsCell → Bool
-  | .elementsOwned | .elementsReached | .entriesReached => true
-  | _ => false
-
 /-- Whether a Parts cell gives a type fields, its content or payload fields. -/
 def PartsCell.hasFields : PartsCell → Bool
   | .contentOwned | .fieldsOwned | .payloadFieldsOwned => true
@@ -420,7 +415,11 @@ theorem steps_payloads (ty : MT) (vn f : String) (i : Nat) (el : MT)
 theorem element_len (ty el : MT) (h : I.chapterSetting.element ty = some el) :
     I.chapterSetting.hasMeasure ty "len" = true := by
   cases ty with
-  | owned t => exact elements_len (element_spec h).1
+  | owned t =>
+    obtain ⟨row, e, el, _⟩ := element_spec h
+    change ((I.measureCell (.owned t) "len").isSome &&
+      (!(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome)) = true
+    exact Bool.and_eq_true_iff.2 ⟨elements_len row, by rw [el]; simp⟩
   | _ => cases h
 
 /-- What the type's Measures cell states of a measure holds of the number the

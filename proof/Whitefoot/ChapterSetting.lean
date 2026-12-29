@@ -219,6 +219,11 @@ structure ChapterInput where
   /-- The most parts below one another in a value of the program's types (L3). -/
   partDepth : Nat
 
+/-- Whether a Parts cell gives a type elements. -/
+def PartsCell.hasElements : PartsCell → Bool
+  | .elementsOwned | .elementsReached | .entriesReached => true
+  | _ => false
+
 namespace ChapterInput
 
 variable (I : ChapterInput)
@@ -505,7 +510,10 @@ def relSetting : RelSetting where
   element := I.element
   slotsPath ty := if ty.isRun then [] else [Layout.slots]
   slot := I.slot
-  hasMeasure ty m := (I.measureCell ty m).isSome
+  hasMeasure
+    | .owned t, m => (I.measureCell (.owned t) m).isSome &&
+        (!(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome)
+    | _, _ => false
   measure ty m w := (I.measureNat ty m w).map Int.ofNat
   History := ValidityDigest
   refValid := ValidityDigest.valid

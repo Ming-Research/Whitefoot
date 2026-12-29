@@ -377,13 +377,13 @@ theorem handle_unseen :
   subst u
   exact ⟨rfl, by decide +kernel⟩
 
-/-- Without the element argument the row still gives Array a length, but
-the layout has no slot type and accepts an empty struct. -/
-theorem missingElement_refutes : ¬ ChapterMeasurePresent := by
-  intro law
-  obtain ⟨z, read, _⟩ := law input input_lawful (.owned (Ty.prelude "Array" [])) "len" (.agg false 0 .nil)
-    (by decide +kernel) (by decide +kernel)
-  cases read
+/-- The row alone would advertise a length on an empty aggregate with no slot type. -/
+theorem missingElement_excluded :
+    let t := MT.owned (Ty.prelude "Array" [])
+    let a := Owned.agg false 0 .nil
+    (input.measureCell t "len").isSome = true ∧ σ.typed a t = true ∧
+      σ.measure t "len" a = none ∧ σ.hasMeasure t "len" = false := by
+  decide +kernel
 
 -- Probe the existing type information at every step, including leaves.
 private def complete (s : StateSetting) : Nat → s.Ty → Bool

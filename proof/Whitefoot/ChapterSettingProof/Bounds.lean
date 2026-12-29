@@ -11,7 +11,7 @@ theorem int_value {b : Nat} {s : Bool} {w : Owned}
     ∃ z, w = .int b s z ∧ inRange b s z = true := by
   have fit : fitsTy I.cells (.int b s) w = true := h
   cases w with
-  | agg .. => exact Bool.noConfusion (show true = false from fitsTy_agg_steps fit)
+  | agg _ _ _ => exact Bool.noConfusion (show true = false from fitsTy_agg_steps fit)
   | handle o =>
     have no := ((cells_lawful (I := I)).2.2.2.2.2.1 (.int b s) rfl).1
     exact absurd (show I.cells.handle (.int b s) = true from fit) (by rw [no]; decide)
@@ -53,5 +53,6 @@ theorem projection_row_slots (ty el : MT) (a b : Owned) (sel : SRowSelection) id
     rw [proj]
     cases sel <;> simp only [rowSlots, child, Option.isNone_some, Bool.false_eq_true,
       ↓reduceIte, show (MT.owned (.run false e)).isRun = true from rfl, same]
+  | _ => cases elem
 
 end Kernel.ChapterInput
