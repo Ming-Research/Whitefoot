@@ -149,7 +149,7 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
   let p := test direct
   let some l := p.linked | return false
   let input := if direct then given else {}
-  let c : SiteCode := ⟨⟨l.src, l.prm⟩, []⟩
+  let c := siteCodeOf ⟨l.src, l.prm⟩
   let layout := CalleeNames.layoutOf l
   let bare := traceFrom c p.env input
   let linked := (traceFrom l.code p.env input).map machineOf
@@ -229,7 +229,7 @@ private def pair (separate : Bool) : EntryStart :=
 
 private def typedPair (separate : Bool) : Bool :=
   let input := pair separate
-  let b : Body Ty := { params := [("v", .u64, .ref), ("w", window, .ref)]
+  let b : Body Ty := { params := [("v", .u64, .ref), ("w", window, .ref)],
                         row := [⟨.reads, ⟨"v", []⟩⟩, ⟨.writes, ⟨"w", []⟩⟩] }
   let caller := fun (x : String) => if x == "a" then window else Ty.u64
   formedCheck input && input.caller.all (fun (x,v) => startValue actual [] (fun _ => .unit) (caller x) v) &&
@@ -256,6 +256,19 @@ theorem no_call {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
     (by simp [PlainSteps]) ⟨rfl, rfl⟩
   have same : first = a := outside.1 rfl
   exact (by decide : first ≠ a) same
+
+/-- The entry node must actually be present. Its two covers suffice
+regardless of which valuation the realization gives the arguments. -/
+theorem no_entry_call {K : Type} [TypeSys Ty] [ContractReads K]
+    (c : SiteCode) (formed : (pair false).Formed)
+    {prog : Kernel.Prog Ty K} {r : Realization Ty SourcePt} {f : Fn Ty K} {body : BodyView Ty}
+    (atMain : AtNode prog r (Code.entry c) "main" body.entry f body)
+    (cells : (r.states "main" body.entry).tc = actual)
+    (read : (r.states "main" body.entry).CoverAt f.boundary false "v" [])
+    (write : (r.states "main" body.entry).CoverAt f.boundary true "w" [.part window .last]) :
+    ¬ ∃ e, EntryCallMade (⟨c, pair false, formed⟩ : Started SiteCode) prog r e := by
+  rintro ⟨e, made⟩
+  exact no_call cells read write _ e (made "main" f body atMain)
 
 open Probe.Calls in
 private def shrink : Boundary Ty RelClause :=
@@ -297,7 +310,9 @@ private def popTrace (separate : Bool) := do
   let state := { pops.input with rowPaths := fun fn x =>
     if fn == "main" && x == "v" then [{ path := [] }] else pops.input.rowPaths fn x }
   let decl ← l.src.decls.find? fun (d : Tree) => d.prod == "fn_decl" && (readFn d).name == "main"
-  let contract ← writtenContract decl
+  let raw ← writtenContract decl
+  let contract := raw.measures state.chapterSetting.toRelSetting
+    [("v", .ref (.one .u64)), ("w", .ref (.one window))] (some (.owned .u64))
   let sig : EntrySig state.chapterSetting :=
     { fn := "main", contract, ctx := {}
       params := [("v", .ref (.one .u64), true), ("w", .ref (.one window), true)] }
@@ -312,9 +327,11 @@ private def popTrace (separate : Bool) := do
     | _ => "other"
   let req := contract.requires.map (decideStated state.chapterSetting.toRelSetting
     (entryFrame state.chapterSetting sig arrival))
+  let validDigest := ["v", "w"].all fun x => state.chapterSetting.refValid arrival.history
+    (.binding (pair separate).act x)
   let params := SafetyControls.meetsChecked { sig with contract := { contract with requires := [] } }
     (pair separate).args arrival
-  return (valid "v", valid "w", apart, req, params, roots.length, ms.length, last.ended.isSome, stop,
+  return (valid "v", valid "w", apart, req, params, validDigest, SafetyControls.writesChecked sig arrival, roots.length, ms.length, last.ended.isSome, stop,
     last.store.get? first == none)
 
 #eval popTrace false
