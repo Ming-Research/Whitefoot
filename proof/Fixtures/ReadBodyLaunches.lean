@@ -46,6 +46,48 @@ def placed (c : SiteCode) (r : ReadBodies Ty) : Placed :=
 def edges (r : ReadBodies Ty) (n : Nat × Nat) : List (Nat × Nat) :=
   (((r.prog[n.1]?).bind (·.nodes[n.2]?)).elim [] fun d => d.succ ++ d.back.toList).map (n.1, ·)
 
+/-- The extra edge of chapter 9, from the launch to the starter's
+continuation. Chapter 7 has only the edge into the members. -/
+def starterEdge (c : SiteCode) (r : ReadBodies Ty) (s : SourceSite) : Option ((Nat × Nat) × (Nat × Nat)) := do
+  let ph := if s.form == .run then runLaunchPoint else loopLaunchPhase
+  let launch ← r.nodeAt s.fn (s.first, ph)
+  let past ← match s.form with
+    | .run => do
+      let last ← s.positions.getLast?
+      c.afterNode r (s.entry ([], 0) last)
+    | _ => c.nodeOf r { fn := s.fn, pos := s.first, phase := leavePhase 1 }
+  return (launch, past)
+
+/-- Only the structural fields used by numbered and reachableVertices.
+These fixtures have no supplied definitions. The call reader supplies
+the full chapter 9 view separately. -/
+def callGraph (c : SiteCode) (r : ReadBodies Ty) (fn : Nat) : BodyView Ty :=
+  let extra := c.sites.filterMap (starterEdge c r)
+  let size := (r.prog[fn]?).elim 0 (·.nodes.length)
+  let succ := fun j => ((edges r (fn, j)) ++ (extra.lookup (fn, j)).toList).map (·.2)
+  { nodes := [], statements := [], entry := 0, normalExit := size, returnSink := size + 1,
+    vertices := size + 2, succ, contributes := fun _ => [] }
+
+/-- The code starts at the entry of main. Every source function enters
+at its own first node, outside any member. -/
+def entryFaults (c : SiteCode) (r : ReadBodies Ty) (p : Placed) : List String :=
+  let start := (c.base.source.fn? "main").map entryOf
+  (if start == some (Code.entry c) then [] else ["wrong code entry"]) ++
+  (if c.sites.all fun s => (starterEdge c r s).any fun (a, b) =>
+      a.1 == b.1 && (r.prog[a.1]?).any fun f => a.2 < f.nodes.length && b.2 < f.nodes.length
+    then [] else ["missing starter edge"]) ++
+  c.base.source.fns.flatMap fun f =>
+    let e := entryOf f
+    let outside := (p.inMember e).isNone && (p.memberEnd e).isNone
+    (if outside then [] else ["an entry classified as a member"]) ++
+    match r.parts.findIdx? (·.1 == f.name) with
+    | none => ["missing function"]
+    | some fn =>
+      let graph := callGraph c r fn
+      (if p.nodeOf e == some (fn, graph.entry) then [] else ["wrong function entry"]) ++
+      (if graph.numbered && (r.prog[fn]?).any fun b => !b.nodes.isEmpty && b.edgesFormed then []
+       else ["unnumbered body"])
+
 /-- Whether the members of a launch follow it: the launch leads to the first of
 a run, the end of each to the next, and the end of the last to where the
 starter goes on. Each iteration of a loop starts where the launch leads, or
@@ -64,8 +106,10 @@ def faultsAt (c : SiteCode) (r : ReadBodies Ty) (p : Placed) (m : Machine Source
     (f : Frame SourcePt) : List String :=
   let pt := f.point
   match p.memberEnd pt with
-  | some _ =>
-    (if (p.nodeOf pt).isNone && (p.inMember pt).isNone then [] else ["a member's end at a node"]) ++
+  | some fn =>
+    (if fn == pt.fn then [] else ["an end of another function"]) ++
+    (if (p.inMember pt).isNone then [] else ["an end classified inside its member"]) ++
+    (if (p.nodeOf pt).isNone then [] else ["a member's end at a node"]) ++
     match Code.rowAt c pt f.act with
     | .finish (.ret []) => []
     | _ => ["a member's end that does more than return"]
@@ -73,8 +117,15 @@ def faultsAt (c : SiteCode) (r : ReadBodies Ty) (p : Placed) (m : Machine Source
     match p.nodeOf pt with
     | none => ["no node"]
     | some n =>
-      let inside := (p.inMember pt).isSome
-      let member := fun q => (p.inMember q).isSome || (p.memberEnd q).isSome
+      let inside := p.inMember pt == some pt.fn
+      let member := fun q => p.inMember q == some pt.fn || p.memberEnd q == some pt.fn
+      let outside := fun q => (p.inMember q).isNone && (p.memberEnd q).isNone
+      let graph := callGraph c r n.1
+      let reachable := reachableVertices graph
+      let localNode := fun q => (p.nodeOf q).any fun k => k.1 == n.1 && reachable.contains k.2
+      (if (r.parts[n.1]?).map (·.1) == some pt.fn &&
+          (r.prog[n.1]?).any (fun b => n.2 < b.nodes.length) then [] else ["a node of another function"]) ++
+      (if inside || outside pt then [] else ["a member of another function"]) ++
       match execRow st.reach (Code.rowAt c pt f.act) m.store [] with
       | .stuck why => [s!"stuck, {why}"]
       | .ok _ _ ctl =>
@@ -83,15 +134,23 @@ def faultsAt (c : SiteCode) (r : ReadBodies Ty) (p : Placed) (m : Machine Source
             (if ((r.prog[n.1]?).bind (·.nodes[n.2]?)).any (·.evs.isEmpty) then [] else ["a launch with events"]) ++
             (if (edges r n).length == 1 then [] else ["a launch with other edges"]) ++
             (if ms.all fun x => member x.1 then [] else ["a member that starts at no member's point"]) ++
+            (if ms.all fun x => localNode x.1 || p.memberEnd x.1 == some pt.fn then []
+             else ["an unreachable member entry"]) ++
+            (if (starterEdge c r s) == (p.nodeOf next).map (n, ·) then [] else ["wrong starter successor"]) ++
             (if follows p r s.form n (ms.map (·.1)) next then [] else ["members that do not follow the launch"])
+          | .overlap .., none => ["a launch with no site"]
           | _, _ => []
-        launch ++ ctl.continuations.flatMap fun q =>
+        launch ++ (if inside && ctl.leaves then ["a member leaves its activation"] else []) ++
+        ctl.continuations.flatMap fun q =>
+          (if p.memberEnd q == some pt.fn ||
+              (p.nodeOf q).any (fun k => k.1 == n.1 && (graph.succ n.2).contains k.2) then []
+           else ["missing call graph successor"]) ++
           (match ctl with
             | .overlap .. => if (p.nodeOf q).isSome then [] else ["no node past the members"]
             | _ => match p.memberEnd q with
               | some _ => if (p.memberEndNode q).any (edges r n).contains then [] else ["a member's end off the body"]
               | none => if (p.nodeOf q).any (edges r n).contains then [] else [s!"an edge the body has not, to {q.pos} {q.phase}"]) ++
-          (if member q == inside then [] else ["a step in or out of a member"])
+          (if (if inside then member q else outside q) then [] else ["a step in or out of a member"])
 
 def schedules : List (Env × (Nat → Nat → Nat)) :=
   [({}, fun _ _ => 0), (MemberProbe.taking, fun _ _ => 0), (MemberProbe.taking, fun _ k => k - 1)]
@@ -116,6 +175,7 @@ def launchDifferences (whole : String) (listed : List (String × DerivedSites.Li
       | .error us => [showUnread us]
       | .ok r =>
         let p := change c r (placed c r)
+        entryFaults c r p ++
         (if staticPremises inp.tc inRange r.prog then [] else
           ["the static premises: " ++ toString (unformed inp.tc r.prog ++
             (checkOwnership inp.tc inRange r.prog).map (·.rule))]) ++
