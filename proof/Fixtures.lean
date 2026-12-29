@@ -523,3 +523,4 @@ import Fixtures.FormationCuts
 import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions
+import Fixtures.WindowInputs
