@@ -383,8 +383,8 @@ private def calls (k : KeyOffset) : RowParams := { rows with key := fun src s =>
 
 #eval show IO Unit from do
   let (src, _, _) ← loaded
-  OwnFixture.expectEq "acts of a byte key" (keyedActs keyOf src) [(false, false), (false, false)]
-  -- The same places with no key in their brackets have acts, so the key is what leaves them out.
+  OwnFixture.expectEq "acts of a byte key" (keyedActs keyOf src) [(true, true), (true, true)]
+  -- Control for the ordinary subscript path.
   OwnFixture.expectEq "acts of the same places without a key" (keyedActs (fun _ _ => none) src) [(true, true), (true, true)]
 
 #eval show IO Unit from do
@@ -464,11 +464,12 @@ private def given (body : List String) : String :=
 #eval OwnFixture.expectEq "the references after a write of an entry"
   ((outcome (opened ++ ["  let slot = &before^[0_u64];", "  set slot^ = None<u8>();", "  return 0_u64;"])).map (·.1))
   (some (true, true))
--- The state has a place for an entry of a parameter's selection, and none for one of a map's.
+-- Both sources of entries support the same operations [OP-4, PRE-1].
 #eval OwnFixture.expectEq "an entry of a parameter" ((uses "es").map fun s => problemsOf (given [s]))
   (List.replicate 3 (some ([], [])))
 #eval OwnFixture.expectEq "an entry selected of a map"
-  ((uses "before").map fun s => refusedBefore [4] (program (opened ++ [s, "  return 0_u64;"]))) [true, true, true]
+  ((uses "before").map fun s => problemsOf (program (opened ++ [s, "  return 0_u64;"])))
+  (List.replicate 3 (some ([], [])))
 
 /-! A loop's header saves the reference to an entry of one of two selections. -/
 
@@ -540,15 +541,14 @@ private def arguments (first : Prelude.KeySet) : Option (List Bool × String × 
   (["0", "1", "2"].map fun n => some ([true, true, true], n, []))
 #eval OwnFixture.expectEq "the code of the calls" (refusal calling) []
 
-/-! A callee may read a selection of a map. It may not write one, whether passed on directly or
-saved by a header, since the state has no place for its entries. -/
+/-! A callee may read or write entries of a selection passed on directly or saved by a header. -/
 
 private def direct (callee : String) : String :=
   helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet" "writes(m), reads(first)"
     ["  let picked = &m^[first^];", s!"  let third = {callee}(es: picked);", "  return 0_u64;"]
 
 #eval OwnFixture.expectEq "a selection read by a callee" (refusal (direct "size")) []
-#eval OwnFixture.expectEq "a selection written by a callee" (refusal (direct "fill")).isEmpty false
+#eval OwnFixture.expectEq "a selection written by a callee" (refusal (direct "fill")) []
 
 private def passing (callee : String) : String :=
   helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet" "writes(m), reads(first), reads(second)"
@@ -556,7 +556,7 @@ private def passing (callee : String) : String :=
      "    set picked = &m^[second^];", "  }", "  return 0_u64;"]
 
 #eval OwnFixture.expectEq "a saved selection read by a callee" (refusal (passing "size")) []
-#eval OwnFixture.expectEq "a saved selection written by a callee" (refusal (passing "fill")).isEmpty false
+#eval OwnFixture.expectEq "a saved selection written by a callee" (refusal (passing "fill")) []
 #eval OwnFixture.expectEq "a parameter's selection written by a callee"
   (refusal (helpers ++ given ["  let third = fill(es: es);"])) []
 

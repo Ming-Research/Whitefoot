@@ -554,11 +554,10 @@ private def loops : List (List String × List String × String) :=
 
 /-! ## One entry of a selection of a map, however the selection is held
 
-The model has no place for such an entry and refuses the step that uses it. The same
-program that reads the length in place of the entry lacks nothing, so the entry is what
-is refused. Two parameters' selections joined have their entries. -/
+Compare the length alone with uses of the first entry on both sides of a branch.
+The maps start empty, so a match on that entry takes the None arm. -/
 
-/-- The statements that use the entry of `x`, each followed by a match on it. -/
+/-- Five uses of the first entry of `x`, including a match on it. -/
 private def uses (x : String) : List (List String) :=
   [[s!"let held = {x}^[0_u64];"], [s!"set {x}^[0_u64] = None<u8>();"], [s!"let slot = &{x}^[0_u64];"], [s!"let third = fill(es: {x});"],
    [s!"match {x}^[0_u64] \{", "  Some(value: byte) => {", "    return 1_u64;", "  }", "  None() => {", "  }", "}"]]
@@ -575,10 +574,10 @@ private def holders : List (List String × List String × String) :=
    (["m", "first", "second"], ["let picked = &m^[first^];", "for @outer (k in 0_u64..2_u64) {", "  for @inner (n in 0_u64..2_u64) {",
       "    set picked = &m^[second^];", "  }", "}"], "picked")]
 
-#eval OwnFixture.expectEq "entries of a map's selection refused"
+#eval OwnFixture.expectEq "entries of a map's selection"
   (holders.map fun (names, made, x) => (lacks names (made ++ [s!"let seen = {x}^.len;", "return 0_u64;"]),
-    (uses x).map fun use => !(lacks names (made ++ use ++ ["return 0_u64;"])).isEmpty))
-  (List.replicate 8 ([], List.replicate 5 true))
+    (uses x).map fun use => [false, true].map fun flag => judged names (made ++ use ++ ["return 0_u64;"]) flag))
+  (List.replicate 8 ([], List.replicate 5 (List.replicate 2 ("0", []))))
 
 private def parameters : List (List String × List String × String) :=
   [(["es"], [], "es"), (["es"], ["let again = es;"], "again"),
@@ -603,7 +602,7 @@ private def parameters : List (List String × List String × String) :=
       judged names [s!"let seen = {call};", "return seen;"])
   [("2", []), ("2", []), ("1", []), ("2", [])]
 #eval OwnFixture.expectEq "borrowed in an argument and written"
-  (lacks ["m", "first"] ["let seen = fill(es: &m^[first^]);", "return seen;"]).isEmpty false
+  (lacks ["m", "first"] ["let seen = fill(es: &m^[first^]);", "return seen;"]) []
 
 /-! ## A key's bytes in a variable, and a key set outside a borrow
 
@@ -620,7 +619,7 @@ private def underKey (use : String) : String × Option Bool × Bool :=
 
 #eval OwnFixture.expectEq "an entry under a key a variable holds"
   (["set m^[key] = None<u8>();", "let held = m^[key];", "let under = &m^[key];"].map underKey)
-  (List.replicate 3 ("0", some true, true))
+  (List.replicate 3 ("0", some true, false))
 
 #eval OwnFixture.expectEq "the reference to the entry under the key"
   (((sourceOf ["m", "first", "key"] (keyed "let under = &m^[key];")).bind fun src =>
