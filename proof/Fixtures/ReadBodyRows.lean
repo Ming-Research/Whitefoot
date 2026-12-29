@@ -98,6 +98,17 @@ def programs : List (String × String) := [
   ("a call in a result list", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
       "fn pair(n: u64) -> (x: u64, y: u64) pure { return same(x: n), n; }")
     "let (a, b) = pair(n: 3_u64);"),
+  ("a call assigned and delivered", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
+      "fn f(a: u64) -> result: u64 pure { let b = 2_u64; set b = same(x: a); " ++
+      "let c = if b < 1_u64 { give same(x: b); } else { give b; } return c; }")
+    "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("a call dispatched as an integer", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
+      "fn f(n: u64) -> result: u64 pure { match same(x: n) { 0_u64 => { return n; } else => { return 0_u64; } } }")
+    "let x = f(n: 0_u64); let y = f(n: 1_u64);"),
+  ("a discarded handle", withMain "" "shared_new::<u64>(value: 1_u64);"),
+  ("an owner updated in place", withMain ("fn same(h: Shared<u64>) -> result: Shared<u64> pure { return move h; } " ++
+      "fn f(h: Shared<u64>) -> result: Shared<u64> pure { set h = same(h: move h); return move h; }")
+    "let a = shared_new::<u64>(value: 1_u64); let b = f(h: move a);"),
   ("arithmetic", withMain "fn f(a: u64, b: u64) -> result: u64 pure { let c = a +wrap b; return c; }"
     "let x = f(a: 1_u64, b: 2_u64);"),
   ("conditionals", withMain ("fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return 1_u64; } " ++
