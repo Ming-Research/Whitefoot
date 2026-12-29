@@ -1,4 +1,6 @@
 import Fixtures.OverlapStates
+import Fixtures.ReadBodyRows
+import Whitefoot.ReadBodies.Launches
 
 /-!
 # More programs with overlap sites, executed in order
@@ -246,3 +248,48 @@ def apart : String := "[a member that the next does not directly follow]"
 #guard endOf invariantBetween [at_ [3] 3] == apart
 
 end OverlapStatesTesting
+
+namespace LoopSelection
+
+open Kernel Fixture OverlapStatesProbe
+
+-- Read the offset and its base from the actual assignment of the iteration.
+def inspect : Except String Unit := do
+  let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
+    throw "missing program"
+  let some tree := DeclaredPlaces.treeOf source | throw "missing tree"
+  let S := subject tree
+  let some inp := ReadBodies.Fixtures.inputsFrom (Modules.Fixtures.Forms.headText ++
+    source.replace "std::process::" "") | throw "missing typed inputs"
+  let .ok bodies := ReadBodies.readLaunched inp S.code.sites | throw "missing body"
+  let ms := inOrder S.code
+  let mut seen := []
+  for m in ms do
+    let some st := m.strand? [] | continue
+    let f :: _ := st.frames | continue
+    if f.point.pos != [2, 0, 1] || f.point.phase != 0 then continue
+    let some w := f.point.inside | throw "no member"
+    let some (fn, j) := S.code.nodeOf bodies f.point | throw "no node"
+    let some b := bodies.prog[fn]? | throw "no function"
+    let some node := b.nodes[j]? | throw "no assignment node"
+    let some (.assign p _) := node.evs.head? | throw "first event is not an assignment"
+    let [.deref, .index _ i] := p.steps | throw "wrong assignment path"
+    let some x := b.syms.lookup i | throw "no offset name"
+    let some (.owned (.int 64 false n)) := m.store.get? (Place.binding f.act x) | throw "missing i"
+    let q := Query.ltLen i { p with steps := [.deref] }
+    let val : Valuation := fun _ => n.toNat
+    let raw := q.holds inp.tc val m.store f.readAct
+    let own := q.holds inp.tc val m.store f.act
+    let viewed := q.holds inp.tc val (m.asStatements S.code).store f.readAct
+    let answer := prOfStates srcDerives noHeads bodies.prog
+      (fun _ _ => S.state (SPt.of f.point)) fn j q
+    unless w.base == f.readAct && f.act != f.readAct && !i.keyed && answer && !raw && own && viewed do
+      throw s!"iteration {n}, derived {answer}, raw {raw}, own {own}, viewed {viewed}"
+    seen := seen ++ [n]
+  unless seen == [0, 1, 2] && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
+    throw s!"incomplete run, found {seen}"
+
+#eval show IO Unit from do
+  if let .error why := inspect then throw (IO.userError why)
+
+end LoopSelection
