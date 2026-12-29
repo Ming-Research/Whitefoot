@@ -207,6 +207,24 @@ def selects (i k : Nat) :=
 #guard answer published (.le (Element.subscript (root := .state "cell")) (Element.subscript (root := .state "cell")))
 #guard !answer published (.ne (Element.subscript (root := .state "cell")) (Element.subscript (root := .state "cell")))
 
+def formalView : Cx :=
+  { published with names := [], known := [(root, { parameter := "cell", capture := "entry", mode := none,
+    params := [], byValue := [], result := "", reads := [], writes := [], requirements := [], postconditions := [] })] }
+
+def indexOf (st : Cx) (r : SRoot) := identityIn (heads 0) st (Element.subscript (root := r))
+
+#guard (indexOf formalView (.refParam "cell")).isSome && (indexOf formalView (.state "cell")).isNone
+#guard [SRoot.state "other", .refParam "cell", .binding root, .constant "cell"].all fun r =>
+  (indexOf published r).isNone
+
+-- A listed holder whose lifetime ended still holds the reference.
+#guard
+  let a := { visit 0 with history := [] }
+  let first := publish seed a (val a [("state0", data)])
+  let ts := published.targetsOf published.nodes.length (info.summaryName "r")
+  !cx.refValid a.history (rootOf "r") && summaryAgreement cx seed info first a &&
+    !ts.isEmpty && (ts.filter (RefTarget.selected first (evalAll cx first published))).isEmpty
+
 end Opened
 
 /-! ## Same field tag, different target
