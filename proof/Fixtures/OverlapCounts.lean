@@ -146,8 +146,7 @@ def permissionCase (bytes : Bytes) : Option (Bool × Bool × Bool) := do
   return (same, granted, calls)
 
 #guard permissionCase overlapCaseBytes == some (false, true, true)
-#guard permissionCase sameBindingBytes ==
-  some (true, true, true)
+#guard permissionCase sameBindingBytes == some (true, false, false)
 
 def localChecks (c : Script) (env : Env) (s : Step Pt) : Bool :=
   sitesAtChoice env (pathJudges (identities := ["add"])) views c s.before &&
