@@ -125,10 +125,10 @@ theorem plainPoints {ty : SourceTyping} {c : Started SiteCode} {env : Env}
     ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.readAct = f.act := by
   intro st mem f frame
   have point := barePoints accepts formed follow texts once reach past st mem f frame
-  show (f.point.callAct?).getD f.act = f.act
+  show (f.point.callAct?).getD ((f.point.inside.map (·.base)).getD f.act) = f.act
   rcases point with plain | ⟨_, _, launched, _⟩
-  · simp only [SourcePt.callAct?, plain, Option.getD_none]
-  · simp only [SourcePt.callAct?, launched, Option.getD_none]
+  · simp only [SourcePt.callAct?, SourcePt.inside, plain, Option.map_none, Option.getD_none]
+  · simp only [SourcePt.callAct?, SourcePt.inside, launched, Option.map_none, Option.getD_none]
 
 /-- Where the next row begins no site either, the frame that runs it stands at
 a point of the source with no caller. -/

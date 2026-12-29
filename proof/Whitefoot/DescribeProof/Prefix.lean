@@ -57,6 +57,7 @@ theorem earlier_history {C : Type} [Code C SourcePt] {c : C}
 
 /-- Earlier descriptions and argument transfers are used at the exact same suffix. -/
 theorem prefix_inputs (ex : Execution (R.started src start received) env (m :: prior)) (order : NoneTaken m)
+    (members : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src))
     (past : ∀ u v from_, Reaches (R.started src start received) env (Machine.start (R.started src start received)) u →
       stepAt (R.started src start received) env u from_ = some v →
       Reaches (R.started src start received) env v m → ∀ ys, Execution (R.started src start received) env (u :: ys) →
@@ -65,7 +66,7 @@ theorem prefix_inputs (ex : Execution (R.started src start received) env (m :: p
       ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later := by
   have earlier := earlier_history (X := fun u ys =>
     R.Described src env start (u :: ys) ∧ CallsTake R src env start u ys) ex past
-  refine ⟨⟨ex, order, ?_⟩, fun n later sub => (earlier n later sub).2⟩
+  refine ⟨⟨ex, order, members, ?_⟩, fun n later sub => (earlier n later sub).2⟩
   intro ms sub
   cases ms with
   | nil => exact True.intro
@@ -198,8 +199,14 @@ theorem prefix_conclusions
     ∀ s why, RunsSource (R := R) src m s → stepStrand (R.code src) env m s = .stop (.stuck why) →
       stuckOwner why = some .operations → R.SiteReached src := by
   have all := prefix_description facts so calls here
-  exact ⟨arrivals_described so.execution all,
-    (prefix_pieces facts so calls here outgoing).rows.stops (all _ (List.suffix_refl _))⟩
+  refine ⟨?_, (prefix_pieces facts so calls here outgoing).rows.stops (all _ (List.suffix_refl _))⟩
+  have arrivals := arrivals_in_view (R := R) (src := src) (start := start) (received := received)
+    so.execution id (fun _ => rfl) (by
+    intro n earlier sub
+    rw [List.map_id]
+    exact (all (n :: earlier) sub).1)
+  rw [List.map_id] at arrivals
+  exact arrivals
 
 end Fields
 
@@ -207,19 +214,21 @@ end Fields
 common induction over executions supplies them. -/
 theorem description_step (facts : ProgramFacts R src)
     (ex : Execution (R.started src start received) env (m :: prior)) (order : NoneTaken m)
+    (members : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src))
     (past : ∀ u v from_, Reaches (R.started src start received) env (Machine.start (R.started src start received)) u →
       stepAt (R.started src start received) env u from_ = some v →
       Reaches (R.started src start received) env v m → ∀ ys, Execution (R.started src start received) env (u :: ys) →
         R.Described src env start (u :: ys) ∧ CallsTake R src env start u ys)
     (here : DescribedSoFar (R := R) src env start received m prior → LocalAt R src env start received m prior) :
     R.DescribedBefore src env start (m :: prior) := by
-  obtain ⟨so, calls⟩ := prefix_inputs ex order past
+  obtain ⟨so, calls⟩ := prefix_inputs ex order members past
   exact prefix_description facts so calls (here so)
 
 /-- Along one history, each machine is described before its outgoing calls are
 used, and those before the next machine. -/
 theorem prefixes_described (facts : ProgramFacts R src) : ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt),
     Execution (R.started src start received) env (m :: prior) → NoneTaken m →
+    (∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src)) →
     (∀ n later, (n :: later) <:+ (m :: prior) → DescribedSoFar (R := R) src env start received n later →
       LocalAt R src env start received n later) →
     (∀ n later, (n :: later) <:+ (m :: prior) → DescribedSoFar (R := R) src env start received n later →
@@ -229,8 +238,8 @@ theorem prefixes_described (facts : ProgramFacts R src) : ∀ (prior : List (Mac
   intro prior
   induction prior with
   | nil =>
-    intro m ex order inputs outgoing
-    have so : DescribedSoFar (R := R) src env start received m [] := ⟨ex, order, fun ms sub => by
+    intro m ex order members inputs outgoing
+    have so : DescribedSoFar (R := R) src env start received m [] := ⟨ex, order, members, fun ms sub => by
       rw [List.suffix_nil.mp sub]
       exact True.intro⟩
     have none_ : ∀ n later, (n :: later) <:+ ([] : List (Machine SourcePt)) → CallsTake R src env start n later :=
@@ -241,11 +250,12 @@ theorem prefixes_described (facts : ProgramFacts R src) : ∀ (prior : List (Mac
       exact outgoing _ _ (List.suffix_refl _) so
     · exact none_ n later shorter
   | cons m0 rest ih =>
-    intro m ex order inputs outgoing
+    intro m ex order members inputs outgoing
     have onto : ∀ {ms}, ms <:+ (m0 :: rest) → ms <:+ (m :: m0 :: rest) := fun sub => sub.trans (List.suffix_cons _ _)
     obtain ⟨before, calls⟩ := ih m0 (execution_tail ex).2 (noneTaken_before ex order)
+      (fun n hn => members n (List.mem_cons_of_mem _ hn))
       (fun n later sub => inputs n later (onto sub)) (fun n later sub => outgoing n later (onto sub))
-    have so : DescribedSoFar (R := R) src env start received m (m0 :: rest) := ⟨ex, order, before⟩
+    have so : DescribedSoFar (R := R) src env start received m (m0 :: rest) := ⟨ex, order, members, before⟩
     refine ⟨prefix_description facts so calls (inputs m _ (List.suffix_refl _) so), fun n later sub => ?_⟩
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq

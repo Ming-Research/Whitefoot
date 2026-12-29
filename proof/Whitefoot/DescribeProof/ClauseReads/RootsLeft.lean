@@ -35,7 +35,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
 /-- A step of the strand itself, with what the proofs of its steps ask. -/
 theorem step_from (lands : R.Landed m') (reach : Reaches R.code R.env (Machine.start R.code) m) (found : m.strand? s = some st)
     (step : stepBy R.code R.env m s = some m') : R.run.StepFrom m s st m' := by
-  obtain ⟨_, owned, run, next, step⟩ := lands.back (src := .strand s) reach step
+  obtain ⟨_, owned, run, next⟩ := lands.back (src := .strand s) reach step
   exact ⟨owned, run.agree, found, step, run.share, run, next, step⟩
 
 /-! ## A strand that waits at the node it executed, or for the host -/

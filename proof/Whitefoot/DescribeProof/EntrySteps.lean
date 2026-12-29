@@ -439,7 +439,7 @@ theorem RanRow.realized {w : Witness R} {permits : HostPermits}
   obtain ⟨fn, j, node, real⟩ := realizes_at h.source.1
     (Realized.run_running.mpr <| show RunningFrame (R.started src entryStart received) env m s st' f from
       ⟨h.reaches, live, row.found, owes, mode, callers, row.frames⟩)
-  have ran : execRow st'.reach (Code.rowAt (w.realized src env entryStart received).code f.point f.act) m.store [] =
+  have ran : execRow st'.reach (Code.rowAt (w.realized src env entryStart received).run.code f.point f.act) m.store [] =
       .ok store events ctl := row.ran
   rw [ran] at real
   exact ⟨fn, j, node, real⟩

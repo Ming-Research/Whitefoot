@@ -233,7 +233,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     · obtain ⟨_, _, look, _, _, fs, frames⟩ := id ready
       exact ⟨y, List.mem_of_find?_eq_some look, h, by rw [frames]; exact List.mem_cons_self, is⟩
   have first : FirstRuns R.code R.env ms j A (j + 1) :=
-    ⟨Nat.lt_succ_self _, ⟨s, y, h, Realized.run_running.mp ready, is⟩, fun _ _ _ _ gt lt => by omega⟩
+    ⟨Nat.lt_succ_self _, ⟨s, y, h, ⟨Realized.run_at.mp ready.1, ready.2⟩, is⟩, fun _ _ _ _ gt lt => by omega⟩
   have source := not_supplied premises.run premises.laid premises.paths starts (Nat.lt_trans after last)
     (Nat.le_of_lt last) endFrame act node
   refine ⟨premises, untouched, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, direct, begun.under, deep, ?_, counted,

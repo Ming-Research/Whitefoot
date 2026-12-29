@@ -57,9 +57,11 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
   obtain ⟨below, _, _, only⟩ := front_order shape order
   have same : h = fr := (only (is.trans act.symm)).2
   subst fr
+  have active : R.run.Running (ms (j + 1)) w.call.strand y h :=
+    ⟨⟨ready.1, rfl, Realized.run_calm⟩, ready.2⟩
   have shut : WaitingAbove.Above R.run waits h.point rest :=
-    WaitingAbove.at_top (WaitingAbove.waitingTracking formed _) begun.reached ready stack
-  have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) (Realized.run_running.mp ready)
+    WaitingAbove.at_top (WaitingAbove.waitingTracking formed _) begun.reached active stack
+  have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) (Realized.run_running.mp active)
     (agree.1 _ _ _ point)).1
   rw [is] at first
   refine DoesNotWait.unopened ?_ M opens le o

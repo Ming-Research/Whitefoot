@@ -223,7 +223,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       · exact .same .refl (gone.trans empty.symm)
     · obtain ⟨_, _, ready, is⟩ := begun.running
       have away : b ∉ (ms (j + 1)).store.acts := fun active =>
-        old (older (w := w) handles quiet walks starts begun.reached (Realized.run_running.mp ready) is strand own ne active)
+        old (older (w := w) handles quiet walks starts begun.reached (⟨Realized.run_at.mp ready.1, ready.2⟩) is strand own ne active)
       have out : b ∉ (ms e).store.acts := fun active =>
         old (older (w := w) handles quiet walks starts reach run act strand own ne active)
       obtain ⟨bound, acts', _⟩ := FrameStep.execRow_frame (Code.rowAt R.code f.point f.act)

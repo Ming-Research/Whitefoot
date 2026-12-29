@@ -211,17 +211,22 @@ the body is the block at `[]`, and block `k` of the statement at `q` is at
 abbrev SPos := List Nat
 
 /-- Where a member of an overlap site stands that runs its own rows: the
-function, the statement it is or the loop body it is one iteration of, and the
-activation each binding declared outside it belongs to, those of them that are
-reference variables whose value the launch gave the member (`given`), and those
-whose binding the member may write (`bound`). It has both in its own
-activation. Its last step writes back each binding in `bound` unless the
-reference names a place in that activation (`MemberAt.handBack`). -/
+function, the statement it is or the loop body it is one iteration of, the
+activation whose statement that is, which reached the outermost site the
+member stands in, the activation each binding declared outside it belongs to,
+the reference variables it reads from its launch arguments, and the activation each binding
+the function declares outside the member is read in where it is launched. The
+last are the bindings out of scope there too: a reference may still name one
+after its scope has ended [REF-2]. The member keeps the reference variables
+it may bind (`bound`) locally too and hands them back at its last step unless
+they name a place of its own activation (`MemberAt.handBack`). -/
 structure MemberAt where
   fn : String
   region : SPos
+  base : ActId
   outer : List (String × ActId)
   given : List String
+  seen : List (String × ActId)
   bound : List String
   deriving DecidableEq, Repr, Inhabited
 
@@ -281,17 +286,35 @@ at the release. -/
 def SourcePt.returnsMember (pt : SourcePt) : Bool :=
   pt.callAct?.isSome && (pt.phase == memberReturnPhase || pt.phase == discardPhase)
 
-/-- The points of a member that is a call are the caller's statement, read in
-the caller. Any other member runs the points of its statements in an activation
-of its own; what chapter 11 says of an arrival there, whose names of outer
-bindings are of other activations, is #2117's. -/
+/-- The member a point stands in that is no call, a launching point's own
+included. -/
+def SourcePt.inside (pt : SourcePt) : Option MemberAt :=
+  match pt.caller with
+  | some (.member w) => some w
+  | some (.launch _ _ w) => w
+  | _ => none
+
+/-- The phase of the source's rows a point stands at. The point that launches a
+counted loop's iterations holds the range the loop's header read, and is that
+header, whose test chose the first iteration. -/
+def SourcePt.sourcePhase (pt : SourcePt) : Nat :=
+  match pt.caller with
+  | some (.launch (some _) _ _) => 2
+  | _ => pt.phase
+
+/-- The points of a member are statements of the activation that reached its
+site, read there: a call's own statement, and each statement of any other
+member, which runs in an activation of its own. -/
 instance : PointReading SourcePt where
-  act pt own := pt.callAct?.getD own
+  act pt own := pt.callAct?.getD ((pt.inside.map (·.base)).getD own)
   statement pt := if pt.callAct?.isSome then
       { pt with phase := if pt.phase == discardPhase then discardPhase else 0, caller := none }
-    else { pt with caller := none }
-  plain pt := pt.callAct?.isNone
-  plain_act pt a none_ := by rw [Option.isNone_iff_eq_none.mp none_]; rfl
+    else { pt with phase := pt.sourcePhase, caller := none }
+  plain pt := pt.callAct?.isNone && pt.inside.isNone
+  plain_act pt a plain := by
+    obtain ⟨call, inside⟩ := Bool.and_eq_true_iff.mp plain
+    rw [Option.isNone_iff_eq_none.mp call, Option.isNone_iff_eq_none.mp inside]
+    rfl
 
 /-- A point that is no member's is read in its frame's own activation, as
 itself. -/
@@ -299,7 +322,8 @@ theorem SourcePt.reading_plain {pt : SourcePt} (h : pt.caller = none) :
     (∀ own, PointReading.act pt own = own) ∧ PointReading.statement pt = pt ∧ pt.returnsMember = false := by
   obtain ⟨fn, pos, phase, caller⟩ := pt
   cases h
-  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, SourcePt.callAct?]
+  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, SourcePt.callAct?, SourcePt.inside,
+    SourcePt.sourcePhase]
 
 /-- What a call of a function with no source body does on the machine: it
 enters the supplied definition at a point, which the code that links the
