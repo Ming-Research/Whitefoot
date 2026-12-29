@@ -1,4 +1,4 @@
-import Whitefoot.CallProof.MemberTrace
+import Whitefoot.CallProof.AccessTurns
 import Whitefoot.Determinism
 import Fixtures.MemberOrigins
 import Whitefoot.ConcurrencyProof.ReleasePrefix
