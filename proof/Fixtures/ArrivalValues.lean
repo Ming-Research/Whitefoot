@@ -448,8 +448,11 @@ def extent (captured : Option (List Place)) : Option Int := do
   let saved := ({} : State StateCounter.cx).addValue "saved" .own StateCounter.EqualExtents.refTy
   let st := saved.addValue "length" (.extent "saved") RelProbe.u64
   guard st.WellFormed
-  let val : SValuation := { base := fun _ => none, took := fun _ => none, place := fun _ => none,
-    own := fun name => if name == "saved" then captured.map (fun es => .range xs.run es) else none }
+  let val : SValuation :=
+    { base := fun _ => none
+      took := fun _ => none
+      place := fun _ => none
+      own := fun name => if name == "saved" then captured.map (fun es => .range xs.run es) else none }
   let count ← st.extentOf "saved"
   contentIndex (evalAll StateCounter.cx val st) count
 
