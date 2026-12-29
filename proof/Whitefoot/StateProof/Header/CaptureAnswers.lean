@@ -53,7 +53,7 @@ theorem recorded_capture_reading {I : State σ} {entry : SValuation} {t p : RefT
     ∃ k, contentIndex (evalAll σ u st) published = some k ∧ 0 ≤ k ∧ val sym = k.toNat := by
   obtain ⟨k, incoming, _, atHead⟩ := records published original pair
   have same : k = z := Option.some.inj (by simpa [contentIndex, contentValue, incoming] using operand)
-  exact ⟨z, by simpa [contentIndex, contentValue, atHead, same], nonneg, capture⟩
+  exact ⟨z, by simp [contentIndex, contentValue, atHead, same], nonneg, capture⟩
 
 /-- The value node reading a saved range's length counts the elements of
 the selected range, even when its two formation endpoints are absent
