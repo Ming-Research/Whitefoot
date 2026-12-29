@@ -199,3 +199,95 @@ theorem spoiledAtNext {q : SPos} {states : HeldStates} {x : String} {edge : Opti
 #print axioms spoiledAtNext
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+variable {c : MemberCtx} {i : Nat} {p : SPos} {t e : Tree} {x : String}
+
+/-- Without a taking use of this very cell, the original unclassified
+read survives every pass over the statement's accesses. -/
+private theorem stillPlain {a : FootAccess SitePlace} (kind : a.use = .cellRead i false)
+    (xs : List MemberCtx.Accumulation)
+    (absent : ∀ b ∈ xs, i = b.cell → b.taken ≠ true)
+    {l : List (FootAccess SitePlace)} (mem : a ∈ l) :
+    a ∈ xs.foldl (fun acc b => acc.map b.tell) l := by
+  induction xs generalizing l with
+  | nil => exact mem
+  | cons b bs ih =>
+    apply ih (fun d hd => absent d (List.mem_cons_of_mem _ hd))
+    refine List.mem_map.mpr ⟨a, mem, ?_⟩
+    have no : ¬ (i == b.cell && b.taken) = true := by
+      intro yes
+      obtain ⟨same, taken⟩ := Bool.and_eq_true_iff.mp yes
+      exact absent b (by simp) (beq_iff_eq.mp same) taken
+    simp only [MemberCtx.Accumulation.tell, kind, if_neg no]
+
+private theorem savedTaken (save : c.assigned? p t = some (.binding x,e))
+    (other : c.isCell (.binding x) ≠ some i)
+    {b : MemberCtx.Accumulation} (mem : b ∈ c.accumulates p t)
+    (same : i = b.cell) (taken : b.taken = true) : c.valueTaken i p = true := by
+  obtain ⟨j, _, found⟩ := List.mem_filterMap.mp mem
+  unfold MemberCtx.accumulatesCell at found
+  obtain ⟨σ, _, found⟩ := Option.bind_eq_some_iff.mp found
+  simp only [save, Option.bind_some] at found
+  split at found
+  · rename_i target
+    have eq : b.cell = j := by
+      split at found
+      · contradiction
+      · split at found
+        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp found
+          rfl
+        · cases found
+          rfl
+        · contradiction
+    exact absurd ((beq_iff_eq.mp target).trans (congrArg some (same.trans eq).symm)) other
+  · split at found
+    · split at found
+      · cases found
+        rw [same]
+        exact taken
+      · contradiction
+    · split at found
+      · cases found
+        rw [same]
+        exact taken
+      · contradiction
+    · contradiction
+
+/-- Preserve the entire origin, including the crossing of an iteration
+edge. A common taking statement must account for every alternative at p. -/
+theorem temporaryOrigins (here : p ∈ c.member.positions c.f) (stmt : c.stmt? p = some t)
+    (save : c.assigned? p t = some (.binding x,e)) (other : c.isCell (.binding x) ≠ some i)
+    {a : FootAccess SitePlace} (read : a ∈ c.plainAccesses p t) (kind : a.use = .cellRead i false)
+    (all : ∀ b ∈ c.view.accesses, b.use.cell? = some i → b.use.accumulates = true) :
+    ∃ analysis origins, c.writes[i]? = some analysis ∧
+      analysis.get.origins.lookup (p,0) = some origins ∧
+      ((p,0) ∈ analysis.get.takenLater ∨
+        ∃ q ∈ analysis.get.takes, ∃ there, analysis.get.origins.lookup q = some there ∧
+          ∀ origin ∈ origins, origin ∈ there) := by
+  have taken : c.valueTaken i p = true := by
+    apply Classical.byContradiction
+    intro no
+    have mem : a ∈ c.view.accesses := by
+      refine List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨p, here, ?_⟩))
+      rw [MemberCtx.statementAccesses, stmt]
+      exact List.mem_append.mpr (.inl (stillPlain kind _ (fun _ hb eq yes =>
+        no (savedTaken save other hb eq yes)) read))
+    have ok := all a mem (by rw [kind]; rfl)
+    rw [kind] at ok
+    cases ok
+  unfold MemberCtx.valueTaken at taken
+  obtain ⟨analysis, lookup, atRead⟩ := (Option.any_eq_true _ _).mp taken
+  obtain ⟨origins, found, proof⟩ := (Option.any_eq_true _ _).mp atRead
+  refine ⟨analysis, origins, lookup, found, ?_⟩
+  rcases Bool.or_eq_true_iff.mp proof with later | common
+  · exact .inl (List.contains_iff_mem.mp later)
+  · obtain ⟨q, take, matchAt⟩ := List.any_eq_true.mp common
+    obtain ⟨there, atWrite, covered⟩ := (Option.any_eq_true _ _).mp matchAt
+    exact .inr ⟨q, take, there, atWrite, fun o h =>
+      List.contains_iff_mem.mp (List.all_eq_true.mp covered o h)⟩
+
+#print axioms temporaryOrigins
+
+end Kernel.MemberEntry
