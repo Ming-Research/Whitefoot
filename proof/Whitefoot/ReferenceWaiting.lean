@@ -64,7 +64,8 @@ private theorem above_turn {new gone : List ActId} {born : List (Strand SourcePt
     rw [now, List.map_cons] at remains ⊢
     refine .deeper (before.pop nd ?_)
     rcases List.mem_cons.mp remains with eq | mem
-    · exact (fresh (eq ▸ old)).elim
+    · rw [eq] at old
+      exact (fresh old).elim
     · exact mem
   | link _ _ was now =>
     rw [was, List.map_cons] at before
@@ -165,6 +166,82 @@ theorem Waiting.step (h : Waiting m a d u) (reach : Reaches c env (Machine.start
     · cases Option.some.inj (look.symm.trans found)
       exact above_turn move.turn ok present held remains
 
+private theorem survives_turn {new gone : List ActId} {born : List (Strand SourcePt)}
+    (turn : Turn m st post new gone born) (active : a ∈ Stack st)
+    (other : st.mode = .run → st.pending = [] → ∀ g fs, st.frames = g :: fs → g.act ≠ a) :
+    a ∈ Stack post := by
+  have below {b : ActId} {ks : List StrandId} {rest : List FrameReach.Key}
+      (mode : st.mode = .run) (empty : st.pending = [])
+      (was : FrameReach.keys st = (b, ks) :: rest) : a ∈ rest.map Prod.fst := by
+    unfold Stack at active
+    rw [was, List.map_cons] at active
+    refine (List.mem_cons.mp active).resolve_left ?_
+    cases frames : st.frames with
+    | nil => simp [FrameReach.keys, frames] at was
+    | cons g fs =>
+      simp only [FrameReach.keys, frames, List.map_cons, FrameReach.key, List.cons.injEq,
+        Prod.mk.injEq] at was
+      exact fun eq => other mode empty g fs frames (was.1.1.trans eq.symm)
+  unfold Stack at active ⊢
+  cases turn with
+  | same eq | drop eq | joined _ eq => rw [eq]; exact active
+  | push _ _ was now =>
+    rw [now, List.map_append, ← was]
+    exact List.mem_append_right _ active
+  | pop mode empty was now | discard mode empty was now =>
+    rw [now]
+    exact below mode empty was
+  | tail mode empty was now =>
+    rw [now, List.map_cons]
+    exact List.mem_cons_of_mem _ (below mode empty was)
+  | link _ _ was now =>
+    rw [was, List.map_cons] at active
+    rw [now, List.map_cons]
+    exact active
+
+private theorem strand_of_running (step : stepAt c env m src = some n) (live : n.ended = none)
+    (look : m.strand? src.concerns = some st) (mode : st.mode = .run) :
+    src = .strand src.concerns := by
+  cases src with
+  | strand => rfl
+  | host s =>
+    change m.strand? s = some st at look
+    simp [stepAt, produceStep, look, mode] at step
+  | terminate =>
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    cases live
+
+/-- Only execution of the writer itself can remove the blocker. -/
+theorem Waiting.beside (h : Waiting m a d u) (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) (live : n.ended = none)
+    (other : ∀ g, rowFrame? m src = some g → g.act ≠ a) : Waiting n a d u := by
+  obtain ⟨child, get, active, _⟩ := id h
+  have ok := struct_reaches reach
+  have nd := strandIds_nodup (reach.tail step)
+  have id := Lineage.foundId get
+  rcases FrameReach.taken ok.inv ok.nd ok.org step with ⟨same, _⟩ |
+      ⟨x, y, _, _, _, look, move, _⟩
+  · exact h.step (post := child) reach step (by unfold Machine.strand?; rw [same]; exact get) active
+  by_cases eq : child.id = x.id
+  · have atX : m.strand? u = some x := by rw [← id, eq, Lineage.foundId look]; exact look
+    have same := Option.some.inj (get.symm.trans atX)
+    subst x
+    have found := strand?_of_nodup nd move.has
+    rw [move.id, id] at found
+    refine h.step reach step found (survives_turn move.turn active ?_)
+    intro mode empty g fs frames
+    apply other g
+    rw [strand_of_running step live look mode]
+    simp [rowFrame?, look, empty, mode, frames]
+  · have found := strand?_of_nodup nd (move.rest child (List.mem_of_find?_eq_some get) eq)
+    rw [id] at found
+    exact h.step reach step found active
+
 private theorem unique_holder (ok : FrameReach.Struct m) {x y : Strand SourcePt}
     (hx : x ∈ m.strands) (hy : y ∈ m.strands) (left : a ∈ Stack x) (right : a ∈ Stack y) : x = y :=
   found_unique ok.nd hx hy ((ok.apart x hx y hy a (List.mem_append_left _ left)).1 a
@@ -217,6 +294,7 @@ end ReferenceDelivery
 #print axioms ReferenceDelivery.Waiting.of_birth
 #print axioms ReferenceDelivery.Waiting.at_entry
 #print axioms ReferenceDelivery.Waiting.step
+#print axioms ReferenceDelivery.Waiting.beside
 #print axioms ReferenceDelivery.Waiting.not_running
 
 end Kernel
