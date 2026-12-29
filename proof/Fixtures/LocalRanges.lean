@@ -1,4 +1,5 @@
 import Fixtures.SiteStates
+import Whitefoot.LocalRanges
 
 /-! # Lexical requirements at local certificate steps -/
 
@@ -20,7 +21,7 @@ def formation (src : Source) : List String :=
     (bodyPositions f.body).filterMap fun p => do
       let inv ← sp.localInvariant f p
       let steps ← inv.certificate
-      let sc := stepScope src {}
+      let sc := (LocalScope.atPoint sp f p).scope (stepScope src {})
       match formSteps (stepSetting src []) sc steps with
       | .ok [_] => some "formed"
       | .ok _ => some "wrong count"
