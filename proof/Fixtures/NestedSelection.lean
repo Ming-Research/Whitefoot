@@ -50,6 +50,28 @@ private theorem some_of_any {α : Type} {o : Option α} {p : α → Bool} (h : o
   | none => cases h
   | some x => exact ⟨_, rfl, h⟩
 
+theorem arrive {i : Nat} {f : Frame SourcePt} (old : PrefixAt i)
+    (ok : (stepAt subject env (machine i) (turn i)).isSome = true)
+    (before : matchesAt i child = true)
+    (quiet : rebound (machine i) (machine (i+1)) (.binding child r) = false)
+    (read : (machine (i+1)).store.root? (.binding child r) = (machine i).store.root? (.binding child r))
+    (kept : descriptor (machine (i+1)).store base = descriptor (machine i).store base)
+    (same : owner (focus i) a = parent) (array : owner f a = parent)
+    (decoded : Name.request ⟨f, r, true, [base]⟩ code (ledger (i+1)) =
+      some ⟨.binding child r, owner f, path, [base]⟩) :
+    Checked subject env (machine (i+1)) (ledger (i+1))
+      (needsOf code (single f true) (machine (i+1)) (ledger (i+1))) := by
+  refine old.step (runs ok) (single f true) ?_
+  intro nm eqn
+  change nm = (⟨f, r, true, [base]⟩ : Kernel.ReferenceSelection.Name) at eqn
+  subst nm
+  constructor
+  · exact ⟨_, decoded, .kept (req i child) (owner f) (prior before) quiet read (same.trans array.symm)⟩
+  · intro p hp
+    change p ∈ [base] at hp
+    rw [List.mem_singleton.mp hp]
+    exact .kept (word i) kept
+
 /-- An explicit, nonempty launch selection. The activation that holds the
 array is the parent, while the read of r uses the member's private copy. -/
 theorem nested :
@@ -74,7 +96,7 @@ theorem nested :
   have record := both.1
   unfold actual at record
   obtain ⟨w, flow, target⟩ := Option.bind_eq_some_iff.mp record
-  let watch : Watch := fun _ _ name => name = ⟨f, r, true, [base]⟩
+  let watch := single f true
   have seen : watch (machine 6) (ledger 6) ⟨f, r, true, [base]⟩ := rfl
   have decoded : Name.request ⟨f, r, true, [base]⟩ code (ledger 6) =
       some ⟨.binding child r, owner f, path, [base]⟩ := by
@@ -87,21 +109,8 @@ theorem nested :
     simp only [Name.request, Name.path, Name.view, flow, Option.bind_eq_bind, Option.bind_some,
       ↓reduceIte, target, got, Option.map_some, Name.atPath, holder]
     all_goals rfl
-  have there : Checked subject env (machine 6) (ledger 6) (needsOf code watch (machine 6) (ledger 6)) := by
-    refine inMember.step (runs (i := 5) (by decide +kernel)) watch ?_
-    intro nm eqn
-    change nm = (⟨f, r, true, [base]⟩ : Kernel.ReferenceSelection.Name) at eqn
-    subst nm
-    constructor
-    · refine ⟨_, decoded, .kept (req 5 child) (owner f) (prior (i := 5) (act := child) (by decide +kernel))
-        (by decide +kernel) (by decide +kernel) ?_⟩
-      change owner (focus 5) a = owner f a
-      rw [array]
-      decide +kernel
-    · intro p hp
-      change p ∈ [base] at hp
-      rw [List.mem_singleton.mp hp]
-      exact .kept (word 5) (by decide +kernel)
+  have there := arrive (i := 5) inMember (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) array decoded
   obtain ⟨history, available⟩ := there.facts
   have launch : LaunchingAt subject env (machine 6) f :=
     ⟨history.reached, by unfold Race; decide +kernel, siteOf found⟩
