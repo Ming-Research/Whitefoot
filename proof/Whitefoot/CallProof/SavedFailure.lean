@@ -450,6 +450,72 @@ theorem savedFailureJoinEntry {f : Frame P} {store : Store} {events : List RowEv
 
 #print axioms savedFailureJoinEntry
 
+/-- Entering a whole join through a row with no operands preserves the
+saved binding and establishes the exact child records used by the wait. -/
+theorem savedFailureQuietJoinEntry {f : Frame P} {name : String} {next : P}
+    (root : q.root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (step : stepAt c env m (.strand s) = some n)
+    (row : Code.rowAt c f.point f.act = .finish (.join next))
+    (unbound : joinsTakeUnboundStarts m f (execRow x.reach (Code.rowAt c f.point f.act) m.store []) = true)
+    (contexts : ∀ i ∈ f.children, ∃ child, m.strand? i = some child ∧ child.member = false) :
+    LeavesResultAlone q m (.strand s) n ∧
+      ∃ y, n.strand? s = some y ∧ y.frames = { f with children := [] } :: x.frames.tail ∧
+        y.mode = .joining f.children [] next ∧ y.reach = x.reach ∧ y.pending = [] ∧
+        ∀ i ∈ f.children, ∃ child, n.strand? i = some child ∧ child.member = false ∧ child.resultTo = none := by
+  have eval : execRow x.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok m.store [] (.join next) := by rw [row]; rfl
+  obtain ⟨y, there, landed, mode, same, pending, children⟩ :=
+    savedFailureJoinEntry running step eval unbound contexts
+  obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
+  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames eval
+  refine ⟨⟨?_, remainsLive root reach step here there (inFrame (f := f) (by rw [frames]; exact List.mem_cons_self))
+    (inFrame (f := { f with children := [] }) (by rw [landed]; exact List.mem_cons_self))⟩,
+    y, there, landed, mode, same, pending, children⟩
+  have trace : n.trace = m.trace := by
+    rw [done]
+    simp only [applyControl] at control
+    cases control
+    simp only [ScopeExit.commit_setStrand_trace, ReplaySteps.rowMachine, PlaceFrame.trace_note,
+      List.map_nil, Machine.emit_nil]
+  apply logApart
+  rw [trace]
+  exact JoinWrites.Log.refl
+
+/-- A control edge with no operands and no pending releases moves only
+the forwarding frame's point. -/
+theorem savedFailureGoto {f : Frame P} {name : String} {next : P}
+    (root : q.root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (step : stepAt c env m (.strand s) = some n)
+    (row : Code.rowAt c f.point f.act = .finish (.goto next)) :
+    LeavesResultAlone q m (.strand s) n ∧
+      ∃ y, n.strand? s = some y ∧ y.mode = .run ∧ y.reach = x.reach ∧ y.pending = [] ∧
+        y.frames = { f with point := next } :: x.frames.tail := by
+  obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
+  have eval : execRow x.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok m.store [] (.goto next) := by rw [row]; rfl
+  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames eval
+  let y : Strand P := { x with steps := x.steps + 1, frames := { f with point := next } :: fs }
+  have strands := Strands.goto_strands control
+  rw [ReplaySteps.rowMachine_strands] at strands
+  have there : n.strand? s = some y := by
+    rw [done, ReplaySteps.commit_strand]
+    exact ReplaySteps.found here (ReplaySteps.foundId here) strands
+  refine ⟨⟨?_, remainsLive root reach step here there (inFrame (f := f) (by rw [frames]; exact List.mem_cons_self))
+    (inFrame (f := { f with point := next }) List.mem_cons_self)⟩,
+    y, there, run, rfl, empty, by rw [frames]; rfl⟩
+  have trace : n.trace = m.trace := by
+    rw [done]
+    simp only [applyControl] at control
+    cases control
+    simp only [ScopeExit.commit_setStrand_trace, ReplaySteps.rowMachine, PlaceFrame.trace_note,
+      List.map_nil, Machine.emit_nil]
+  apply logApart
+  rw [trace]
+  exact JoinWrites.Log.refl
+
+#print axioms savedFailureQuietJoinEntry
+#print axioms savedFailureGoto
+
 /-- The phase between a completed join and the sink can queue a scope's
 releases without accessing the saved binding. -/
 theorem savedFailureScopeExit {f : Frame P} {name : String} {ends : List String}

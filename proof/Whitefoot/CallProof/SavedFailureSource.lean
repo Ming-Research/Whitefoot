@@ -125,19 +125,19 @@ theorem savedFailureSourceReleases {Ty : Type} [DecidableEq Ty] (r : ReadBodies 
 The unbound condition is the existing `RowsRealizeAt` join conjunct. -/
 theorem savedFailureSourceJoinEntry {code : SourceCodeK} {env : Env} {m n : Machine SourcePt}
     {s : StrandId} {x : Strand SourcePt} {f : Frame SourcePt} {fn : SourceFn} {pi : PosInfo}
+    {q : Place} {name : String} (root : q.root = .binding f.act name)
     (running : RunningFrame code env m s x f) (step : stepAt code env m (.strand s) = some n)
     (plain : f.point.caller = none) (found : code.source.fn? f.point.fn = some fn)
     (pos : posInfo fn f.point.pos = some pi) (phase : f.point.phase = 14) (kind : pi.stmt.prod = "let_stmt")
     (starts : startsWhole fn.body = true) (noMove : partMove? pi.scope pi.stmt = none)
     (unbound : joinsTakeUnboundStarts m f (execRow x.reach (Code.rowAt code f.point f.act) m.store []) = true)
     (contexts : ∀ i ∈ f.children, ∃ child, m.strand? i = some child ∧ child.member = false) :
+    LeavesResultAlone q m (.strand s) n ∧
     ∃ y, n.strand? s = some y ∧ y.frames = { f with children := [] } :: x.frames.tail ∧
       y.mode = .joining f.children [] { f.point with phase := 9 } ∧ y.reach = x.reach ∧ y.pending = [] ∧
       ∀ i ∈ f.children, ∃ child, n.strand? i = some child ∧ child.member = false ∧ child.resultTo = none := by
-  have row := savedFailureJoinRow code f.point f.act fn pi plain found pos phase kind starts noMove
-  apply savedFailureJoinEntry running step (store := m.store) (events := []) _ unbound contexts
-  rw [row]
-  rfl
+  exact savedFailureQuietJoinEntry root running step
+    (savedFailureJoinRow code f.point f.act fn pi plain found pos phase kind starts noMove) unbound contexts
 
 /-- The generated row at phase 12 completes the atomic statement before
 the failure can proceed to the return edge. -/
@@ -151,6 +151,45 @@ theorem savedFailureSourceAtomicEnd (code : SourceCodeK) (pt : SourcePt) (act : 
   have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
   simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
   simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 12 from by decide, ↓reduceIte, plain]
+
+/-- Phase 13 takes the edge out of the atomic statement. It either goes
+straight to its continuation or queues separate releases first. -/
+theorem savedFailureSourceAtomicEdge {Ty : Type} [DecidableEq Ty] (r : ReadBodies Ty) (cells : TypeCells Ty)
+    (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (fn : SourceFn) (pi : PosInfo)
+    (st : Strand SourcePt) (straight : st.redirect = [])
+    (names : FnNames fn) (plain : pt.caller = none) (found : src.fn? pt.fn = some fn)
+    (pos : posInfo fn pt.pos = some pi) (kind : pi.stmt.prod = "let_stmt")
+    (noMove : partMove? pi.scope pi.stmt = none) (phase : pt.phase = 13)
+    (next : SourcePt) (target : next = { fn := fn.name, pos := pt.pos, phase := if startsWhole fn.body then 14 else 9 }) :
+    let row := Code.rowAt (⟨src, r.params cells prm⟩ : SourceCodeK) pt act
+    row = .finish (.goto next) ∨
+      ∃ ends rel, row = .finish (.scopeExit ends rel next) ∧ ∀ p walk, (p, walk) ∈ rel →
+        (st.reached p).overlaps (st.reached (.binding act (hiddenName "ret0" pt.pos))) = false := by
+  let params := r.params cells prm
+  have row : Code.rowAt (⟨src, params⟩ : SourceCodeK) pt act =
+      edge (fun q _ => q) params posInfo fn act pt.pos 13 [] (some ((next.pos, next.phase), [])) := by
+    change sourceRowOf params src posInfo pt act = _
+    have stage : listStage? params src pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
+    simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
+    simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 13 from by decide, ↓reduceIte, target]
+  rw [row]
+  let ends := leavingRootsBy posInfo fn pt.pos 13 next.pos next.phase []
+  let rel := params.release { fn := fn.name, pos := pt.pos, phase := 13 } act ends
+  have separated : ∀ p walk, (p, walk) ∈ rel →
+      (st.reached p).overlaps (st.reached (.binding act (hiddenName "ret0" pt.pos))) = false :=
+    fun _ _ mem => savedFailureSourceReleases r cells prm _ act ends st straight
+      (savedFailureLeavingRoots names _ _ _ _) mem
+  have fixed : ({ fn := fn.name, pos := next.pos, phase := next.phase } : SourcePt) = next := by rw [target]
+  simp only [edge, Option.map_some, throughCompletion, bne_self_eq_false, Bool.false_and, ↓reduceIte,
+    List.nil_append, fixed]
+  change (match ends, rel with
+    | [], [] => .finish (.goto next)
+    | _, rs => .finish (.scopeExit ends rs next)) = .finish (.goto next) ∨
+    ∃ es rs, _ = .finish (.scopeExit es rs next) ∧ ∀ p walk, (p, walk) ∈ rs →
+      (st.reached p).overlaps (st.reached (.binding act (hiddenName "ret0" pt.pos))) = false
+  split
+  · exact Or.inl rfl
+  · exact Or.inr ⟨ends, rel, rfl, separated⟩
 
 /-- In phase 9 a nonempty generated release list yields a scope exit to
 phase 4, and every queued release misses the saved binding. -/
@@ -223,6 +262,7 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
 #print axioms savedFailureLeavingRoots
 #print axioms savedFailureSourceJoinEntry
 #print axioms savedFailureSourceAtomicEnd
+#print axioms savedFailureSourceAtomicEdge
 #print axioms savedFailureSourceReturnExit
 #print axioms savedFailureSourceTake
 
