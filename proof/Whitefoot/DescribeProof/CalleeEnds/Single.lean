@@ -20,6 +20,9 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {st : State σ} {ty : σ.Ty} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
   {ex : SymExit} {acts : List (Act σ)}
 
+/-- The phase-zero name shared by the producing and ending edges. -/
+def exitName (pos : SPos) (tag : String) : String := s!"{pos}.0 {tag}"
+
 def Constructs (prm : RowParams) (src : Source) (e : Tree) (k : Nat) : Prop :=
   ∃ ck fields, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .construction k fields
 
@@ -31,7 +34,7 @@ theorem Constructs.unnamed {k : Nat} (h : Constructs prm src e k) :
 theorem single_exit (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
     (record : statementExit prm sp src f pos s = some ex) :
     ex.value = (if (declaredCall? prm sp src f.name e).isSome || (objectOf prm src e).isSome then
-      s!"{pos}.0 result" else s!"{pos}.0 value") ∧
+      (exitName pos "result") else (exitName pos "value")) ∧
     ∀ ns, ex.info.mayHold = some ns → ∃ k ∈ ns, Constructs prm src e k := by
   simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, one, Option.some.injEq] at record
   subst ex
@@ -51,7 +54,7 @@ theorem single_exit (kind : s.prod = "return_stmt") (one : s.kids.filter (·.pro
 theorem named_exit (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
     (record : statementExit prm sp src f pos s = some ex)
     (named : ((declaredCall? prm sp src f.name e).isSome || (objectOf prm src e).isSome) = true)
-    (made : Produced st prior s!"{pos}.0 result" ty) : ExitValue st prior ex ty := by
+    (made : Produced st prior (exitName pos "result") ty) : ExitValue st prior ex ty := by
   obtain ⟨name, tags⟩ := single_exit kind one record
   rw [ite_eq_left named] at name
   refine ⟨by rw [name]; exact made, ?_⟩
@@ -68,7 +71,7 @@ theorem expression_exit (reads : StateReading src prm sp bound) (laws : StateLaw
     (plain : declaredCall? prm sp src f.name e = none) (ordinary : objectOf prm src e = none)
     (walk : WalkReads prm sp src f pos m rd) (mem : (pos, m.written e) ∈ typedExprs f)
     (result : rd.exprTy e = some ty) (wf : WF st) (roots : Rooted rd (nameTy sp f pos m rootTy) st)
-    {fuel : Nat} {v : String} (eval : exprActs prm sp src rd σ.truth fuel s!"{pos}.0 value" e = some (acts, v))
+    {fuel : Nat} {v : String} (eval : exprActs prm sp src rd σ.truth fuel (exitName pos "value") e = some (acts, v))
     {rest : List (Act σ)} (formed : st.actsFormed (acts ++ rest) = true)
     (taken : ActsTaken σ st (acts ++ rest) a b prior out) :
     ExitValue (st.applyAll (acts ++ rest)) out ex ty := by
@@ -94,13 +97,11 @@ theorem packed_exit (kind : s.prod = "return_stmt")
     (result : (sp.declared f.name).map (·.resultTy) = some ty)
     (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed acts = true)
     (taken : ActsTaken σ st acts a b prior out) {fs : List (SStep × String)}
-    (mem : Act.construct s!"{pos}.0 values" 0 fs ty ∈ acts) :
+    (mem : Act.construct (exitName pos "values") 0 fs ty ∈ acts) :
     ExitValue (st.applyAll acts) out ex ty := by
   simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, result] at record
-  split at record
-  · next t one => exact absurd one (many t)
-  · cases record
-    exact ExitValue.construct laws wf formed taken mem (fun _ eq => by cases eq)
+  cases record
+  exact ExitValue.construct laws wf formed taken mem (fun _ eq => by cases eq)
 
 /-- The failure branch constructs the Err alternative numbered in the
 function's own result type. -/
@@ -108,7 +109,7 @@ theorem propagated_exit (kind : s.prod ≠ "return_stmt") (passed : (propagated?
     (record : statementExit prm sp src f pos s = some ex)
     (result : (sp.declared f.name).map (·.resultTy) = some ty) :
     ∃ k, (σ.variants ty).bind (indexIn "Err") = some k ∧
-      ex = ⟨s!"{pos}.0 failed", .propagated k⟩ := by
+      ex = ⟨(exitName pos "failed"), .propagated k⟩ := by
   simp only [statementExit, beq_false_of_ne kind, Bool.false_eq_true, ↓reduceIte, passed,
     result, Option.bind_eq_bind, Option.bind_some, Option.map_eq_some_iff] at record
   obtain ⟨⟨t, k⟩, hk, rfl⟩ := record
