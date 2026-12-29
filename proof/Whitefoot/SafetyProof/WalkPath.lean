@@ -177,7 +177,7 @@ structure EdgeFacts (R : Reader) (src : SourceProgram) (track : ActId → Formal
         ActsSupport (track act).row act (callContinuation (R.setting src) (st.applyAll pre) info) post a2
           (FromCall (st.applyAll pre) info a1 a2 result.held args)
 
-  settles : ∀ s f, Ready m s f ∨ WaitsAtGuard m s f → ∀ act, f.readAct = act → ∀ a inputs,
+  settles : ∀ s f, Ready m s f ∨ Reader.WaitsAtGuard m s f → ∀ act, f.readAct = act → ∀ a inputs,
     R.Walked src s act (m :: prior) (SPt.of f.point) a inputs →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
     (track act).before a (R.reading src m prior s f)

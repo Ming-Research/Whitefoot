@@ -92,7 +92,7 @@ theorem takeAct_base {history : HistoryOf σ} {later : SValuation} {st : State �
         exact ⟨rfl, rfl, rfl⟩
       · cases h
     · cases h
-  | refPart =>
+  | refPart | measureThrough =>
     simp only [takeAct] at h
     split at h
     · split at h
@@ -100,7 +100,7 @@ theorem takeAct_base {history : HistoryOf σ} {later : SValuation} {st : State �
         exact ⟨rfl, rfl, rfl⟩
       · cases h
     · cases h
-  | constant | formRange | slice | measureThrough | lengthOf => simp [takeAct] at h
+  | constant => simp [takeAct] at h
   | _ =>
     simp only [takeAct] at h
     split at h

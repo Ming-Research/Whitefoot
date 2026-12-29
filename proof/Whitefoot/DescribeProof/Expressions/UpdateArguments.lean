@@ -312,7 +312,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
   have transfer := EntryRows.listed_transfer H.base.reads listed state
   have on : FormsProof.OnEdge R src f st (head.2.1 ++ ps.flatMap (·.2.1)) := ⟨[], by simpa using transfer⟩
   have edge : EdgeOf R src m prior s f (head.2.1 ++ ps.flatMap (·.2.1)) st (R.reading src m prior s f) inputs :=
-    ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands, .nil _ _ _⟩,
+    ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands.standing, .nil _ _ _⟩,
       fun _ _ _ _ => .inl rfl⟩
   have placed : NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs := fun _ _ _ x r scope =>
     FormsProof.reading_place (edge.on.named H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2
