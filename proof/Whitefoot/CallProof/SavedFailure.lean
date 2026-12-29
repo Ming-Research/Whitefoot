@@ -927,6 +927,7 @@ theorem savedFailureEdgeUntilNextRow {f : Frame P} {name : String} {next : P}
       ∃ pre post ready after y, sources = pre ++ .strand s :: post ∧
         Confluence.Path (stepAt c env) m (.strand s :: pre) ready ∧
         ResultUntouched c env m (.strand s :: pre) ready q ∧ ready.store.get? q = some (.owned v) ∧
+        AtSink s x f next ready ∧
         RunningFrame c env ready s y { f with point := next } ∧
         stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post u := by
   obtain ⟨alone, atNext, releases⟩ := savedFailureControlEdgeState root running step edge
@@ -935,12 +936,13 @@ theorem savedFailureEdgeUntilNextRow {f : Frame P} {name : String} {next : P}
   rcases savedFailureUntilNextRow root reach atNext held releases values rows path with
     ⟨kept, stored', _⟩ | ⟨pre, post, ready, after, y, labels, prior, kept, stored', atReady, here, empty, one, suffix⟩
   · exact .inl ⟨(resultUntouchedCons step path).2 ⟨alone, kept⟩, stored'⟩
-  · obtain ⟨z, there, run, _, frames, _⟩ := atReady
+  · obtain ⟨z, there, run, same, frames, queue⟩ := atReady
     cases Option.some.inj (there.symm.trans here)
     obtain ⟨_, _, raw⟩ := stepBy_next (one : stepBy c env ready s = some after)
     have readyReach := reach.trans (reaches_iff_path.mpr ⟨pre, prior⟩)
     exact .inr ⟨pre, post, ready, after, y, labels, .cons _ _ _ _ _ step prior,
       (resultUntouchedCons step prior).2 ⟨alone, kept⟩, stored',
+      ⟨y, here, run, same, frames, queue⟩,
       ⟨readyReach, (stepStrand_next_shape raw).1, here, empty, run, _, frames⟩, one, suffix⟩
 
 #print axioms savedFailureEdgeUntilNextRow

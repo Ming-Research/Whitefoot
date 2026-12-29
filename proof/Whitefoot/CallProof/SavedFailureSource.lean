@@ -720,7 +720,10 @@ theorem startedSavedFailureAtomicEdge {Ty : Type} [DecidableEq Ty]
     rw [startedForwardingRow c f.point f.act plain (by simp [phase]), base]
     exact savedFailureSourceAtomicEdge r cells prm src f.point f.act fn pi st straight names
       plain found pos kind noMove phase next rfl
-  exact savedFailureEdgeUntilNextRow root run step edge stored (startedForwardingStartArgsAreValues c) rows path
+  rcases savedFailureEdgeUntilNextRow root run step edge stored (startedForwardingStartArgsAreValues c) rows path with
+    kept | ⟨pre, post, ready, after, y, labels, prior, kept, held, _, run', nextStep, suffix⟩
+  · exact .inl kept
+  · exact .inr ⟨pre, post, ready, after, y, labels, prior, kept, held, run', nextStep, suffix⟩
 
 #print axioms startedSavedFailureAtomicEdge
 
@@ -799,6 +802,89 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
 #print axioms savedFailureSourceAtomicEdge
 #print axioms savedFailureSourceReturnExit
 #print axioms savedFailureSourceTake
+
+/-- The phase-9 row of the started program either takes the saved failure
+directly or exits its scope before phase 4 takes it. The finite execution
+determines how far cleanup runs and whether the take occurs. -/
+theorem startedSavedFailureReturn {Ty : Type} [DecidableEq Ty]
+    (r : ReadBodies Ty) (cells : TypeCells Ty) (prm : RowParams) (src : Source)
+    {c : Started SiteCode} (base : c.code.base = ⟨src, r.params cells prm⟩)
+    {env : Env} {m n last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {fn : SourceFn} {pi : PosInfo} {v : Owned} {sources : List StepSource} (ty : Ty)
+    (names : FnNames fn) (straight : st.redirect = []) (plain : f.point.caller = none)
+    (found : src.fn? f.point.fn = some fn) (pos : posInfo fn f.point.pos = some pi)
+    (kind : pi.stmt.prod = "let_stmt") (noMove : partMove? pi.scope pi.stmt = none)
+    (phase : f.point.phase = 9) (one : fn.results.length = 1)
+    (copies : (r.params cells prm).copyResult fn 0 = some (cells.copy ty)) :
+    let q := st.reached (.binding f.act (hiddenName "ret0" f.point.pos))
+    RunningFrame c env m s st f → stepAt c env m (.strand s) = some n → m.store.get? q = some (.owned v) →
+    (∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u) →
+    Confluence.Path (stepAt c env) n sources last →
+    (ResultUntouched c env m (.strand s :: sources) last q ∧ last.store.get? q = some (.owned v)) ∨
+      ∃ pre post ready after sink y, (.strand s :: sources) = pre ++ .strand s :: post ∧
+        Confluence.Path (stepAt c env) m pre ready ∧ ResultUntouched c env m pre ready q ∧
+        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last ∧
+        ready.strand? s = some y ∧
+        (∃ store evs, execRow y.reach (Code.rowAt c sink f.act) ready.store [] = .ok store evs (.ret [v])) ∧
+        CallerReceives st f v after := by
+  intro q run step stored rows path
+  let place := Place.binding f.act (hiddenName "ret0" f.point.pos)
+  let params := r.params cells prm
+  let ends := returnScope posInfo fn pi.stmt f.point.pos 9 (takenAt params src f.point.fn fn.body pi.stmt f.point.pos 9)
+  let four := { f.point with phase := 4 }
+  have root : q.root = .binding f.act (hiddenName "ret0" f.point.pos) := by
+    change (st.reached place).root = _
+    rw [Strand.reached_nil straight]
+    rfl
+  have takeNow {u w : Machine SourcePt} {pt : SourcePt} {y : Strand SourcePt}
+      (reach : Reaches c env (Machine.start c) u) (atSink : AtSink s st f pt u)
+      (held : u.store.get? q = some (.owned v))
+      (takes : TakesToReturn cells.copy [(place, ty)] [] (Code.rowAt c pt f.act))
+      (here : u.strand? s = some y) (empty : y.pending = []) (one : stepAt c env u (.strand s) = some w) :
+      (∃ store evs, execRow y.reach (Code.rowAt c pt f.act) u.store [] = .ok store evs (.ret [v])) ∧
+        CallerReceives st f v w := by
+    have never {holds : Machine SourcePt → StepSource → Machine SourcePt → Prop} :
+        OnReturnPath c env u [] u holds := by
+      intro pre src post before after eq
+      cases pre <;> cases eq
+    obtain ⟨_, x, found, _, _, _, _, delivers⟩ := failure_at_sink reach atSink held takes [] u (.nil u) never
+    cases Option.some.inj (found.symm.trans here)
+    exact (delivers never).2 w empty one
+  cases releases : (params.release f.point f.act ends).isEmpty with
+  | true =>
+    have picks : TakesToReturn cells.copy [(place, ty)] [] (Code.rowAt c f.point f.act) := by
+      rw [startedForwardingRow c f.point f.act plain (by simp [phase]), base]
+      apply savedFailureSourceTake _ f.point f.act fn pi plain found pos kind noMove one copies
+      exact .inr ⟨phase, by simpa only [← phase] using releases⟩
+    have atNine : AtSink s st f f.point m := by
+      obtain ⟨_, _, here, empty, mode, fs, frames⟩ := run
+      refine ⟨st, here, mode, rfl, ?_, ?_⟩
+      · rw [frames]
+      · intro job mem
+        rw [empty] at mem
+        cases mem
+    refine .inr ⟨[], sources, m, n, f.point, st, rfl, .nil m, ?_, step, path, run.2.2.1,
+      takeNow run.1 atNine stored picks run.2.2.1 run.2.2.2.1 step⟩
+    intro pre src post before after eq
+    cases pre <;> cases eq
+  | false =>
+    obtain ⟨row, apart⟩ := savedFailureSourceReturnExit r cells prm src f.point f.act fn pi st straight names
+      plain found pos kind noMove phase ends rfl releases
+    have edge : Code.rowAt c f.point f.act = .finish (.scopeExit ends (params.release f.point f.act ends) four) := by
+      rw [startedForwardingRow c f.point f.act plain (by simp [phase]), base]
+      exact row
+    rcases savedFailureEdgeUntilNextRow root run step (.inr ⟨_, _, edge, apart⟩) stored
+          (startedForwardingStartArgsAreValues c) rows path with
+      kept | ⟨pre, post, ready, after, y, labels, prior, kept, held, atReady, readyRun, take, suffix⟩
+    · exact .inl kept
+    · have picks : TakesToReturn cells.copy [(place, ty)] [] (Code.rowAt c four f.act) := by
+        rw [startedForwardingRow c four f.act plain (by simp [four]), base]
+        exact savedFailureSourceTake _ four f.act fn pi plain found pos kind noMove one copies (.inl rfl)
+      exact .inr ⟨.strand s :: pre, post, ready, after, four, y, congrArg (List.cons (.strand s)) labels,
+        prior, kept, take, suffix, readyRun.2.2.1,
+        takeNow readyRun.1 atReady held picks readyRun.2.2.1 readyRun.2.2.2.1 take⟩
+
+#print axioms startedSavedFailureReturn
 
 /-- Follow the actual edge out of the atomic statement when its function
 does not start a whole context. Its continuation is phase 9, and the prefix
