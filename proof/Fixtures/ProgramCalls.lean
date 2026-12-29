@@ -518,3 +518,20 @@ def tailRelease : Bool := Id.run do
 #guard tailRelease
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+def transferShape (call : String) : Option (Bool × Bool × Bool) := do
+  let src := bundle ("fn other(n: u64) -> result: u64 pure {\n  return n;\n}\n\n" ++
+    "fn main(n: u64) -> result: u64 pure {\n  return " ++ call ++ "(n: n);\n}\n")
+  let b := builtOf given src
+  let r ← recordBody b (← b.source.fn? "main")
+  let (i, stmt) ← r.statement [0]
+  let [c] := stmt.calls | none
+  r.transferShape i c
+
+#guard transferShape "musttail main" == some (true, true, true)
+#guard transferShape "musttail other" == some (true, true, false)
+#guard transferShape "main" == some (false, true, true)
+
+end Kernel.ReadProgram.Fixtures
