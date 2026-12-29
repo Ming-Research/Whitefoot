@@ -619,14 +619,6 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
       | some name => !sourceCall && name == op
       | none => sourceCall && call.info.callee == op
     if matchesTarget then
-      if op == "take_back" then
-        let m := (callReadMap p.setting before call.info).2
-        for shift in [false, true] do
-          let probe := values.supply (m.inputs.map fun i =>
-            let es := if i.atEntry then [7] else []
-            (i.name, some (.owned (StateCounter.CallValues.slots (if shift then 8 :: es else es) 4))))
-          let report := checkCovers p.setting next returned probe (fun _ => "")
-          dbg_trace "take shifted={shift} inputs={m.inputs.length} problems={report.problems}"
       let some (root, _) := writes.find? (fun (r, _) =>
         (before.formal? r).isSome && !ownWritesB before w returned r)
         | throw s!"{op} did not distinguish the old version"
