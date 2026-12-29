@@ -416,6 +416,12 @@ theorem new_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     dsimp only at mem
     rw [addFact_nodes] at mem
     exact run rfl mem
+  | entries name len map set t e =>
+    have mem : n ∈ (S.selectEntries name len map set t (S.canonTerm e)).nodes := mem
+    unfold State.selectEntries at mem
+    dsimp only at mem
+    rw [addFact_nodes] at mem
+    exact run rfl mem
   | formRange name len root path t sel e =>
     have mem : n ∈ (S.formRange name len root path t sel (S.canonTerm e)).nodes := mem
     unfold State.formRange at mem

@@ -1,0 +1,224 @@
+import Fixtures.RowActsInstances
+import Fixtures.MapMeasures
+import Fixtures.DeclaredPlaces
+import Whitefoot.OpJudgments
+import Whitefoot.StateReadingProof
+import Whitefoot.TypingStatements
+
+/-!
+# Selecting a map's entries from the source [OP-4, PRE-1]
+
+The program is the conformance case itself, read from its file. Its first borrow
+selects entries by a `KeySet` place, and its two writes each select the entry under
+a byte string. Each is evaluated alone, over a store that holds its operands.
+-/
+
+namespace KeySelections
+
+open Kernel Fixture
+
+private def path : System.FilePath :=
+  "../tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf"
+
+private def act : ActId := ([], 0)
+private def at_ (x : String) := Place.binding act x
+private def names : Owned := OwnFixture.storage 2 2 0 [some (.int 8 false 97), some (.int 8 false 98)]
+
+/-- `m` and `t` refer to one map, and `first` to a set of its own. -/
+private def store (set : Prelude.KeySet) : Store :=
+  [("table", Held.owned (.emptyMap 0)), ("keys", .owned set.owned), ("names", .owned names),
+    ("m", .ref (at_ "table")), ("t", .ref (at_ "table")), ("first", .ref (at_ "keys"))].foldl
+    (fun s x => s.setRoot (at_ x.1).root (some x.2)) ({ acts := [act] } : Store)
+
+private def outcome (s : Store) (row : Row Unit) (want : Held) : String :=
+  match execRow {} row s [] with
+  | .stuck why => why
+  | .ok t _ _ => if t.root? (at_ "result").root == some want then "selected" else "another selection"
+
+private def keep (h : Held) : Row Unit := .write (at_ "result") h (.finish (.goto ()))
+
+/-- The reader's answer at the case's map subscripts: by a set where the bracket
+holds a place, else by a key's bytes. -/
+private def params : RowParams :=
+  { Fixture.params with
+    key := fun _ s =>
+      match s.kids with
+      | [_, .node "atom" [.node "place" _], _] => some .set
+      | [_, .node "atom" [.node "borrow_expr" _], _] => some .bytes
+      | _ => none }
+
+/-- `let before = &m^[first^];`, with the keys in the set's order. -/
+private def selection (src : Source) (set : Prelude.KeySet) : String := Id.run do
+  let some f := src.fn? "walk" | return "no function"
+  let some (_, e) := (typedExprs f).find? fun x => x.1 == [1] && (borrowedOutright x.2).isSome | return "no borrow"
+  let [atom] := e.kids | return "no atom"
+  let table := at_ "table"
+  return outcome (store set) (withAtom params src act (scopeAt f [1]) 60 atom keep)
+    (.range table.keyedBase (set.keys.map table.entry) [at_ "keys"])
+
+/-- The targets `t^[&names[..]]` of the two writes in `main`. -/
+private def written (src : Source) : List String := Id.run do
+  let some f := src.fn? "main" | return ["no function"]
+  let targets := (typedExprs f).filter fun x => (x.2.tokens.map (·.text)).take 3 == ["t", "^", "["]
+  return (targets.zip [[97], [98]]).map fun (x, key) =>
+    match x.2.kids with
+    | [.node "atom" [p]] =>
+      outcome (store {}) (withPlace params src act [("t", "t"), ("names", "names")] 60 p fun q => keep q.borrowed)
+        (.ref ((at_ "table").entry key))
+    | _ => "no place"
+
+#eval show IO Unit from do
+  let bytes := (← IO.FS.readBinFile path).toList.map (·.toNat)
+  let .derived tree _ := judgeRecord .source bytes | throw (IO.userError "the case does not parse")
+  let src := readSource tree
+  let sets := [{}, MapMeasures.oneKey, MapMeasures.twoKeys]
+  OwnFixture.expectEq "entries under a key set, then under a byte string"
+    (sets.map (selection src), written src) (List.replicate 3 "selected", List.replicate 2 "selected")
+
+/-! ## The typing walk at a byte key
+
+The walk takes no byte key: it ends with a fault, so no source with one meets
+`SourceTyped`. -/
+
+private def types : SourceTypes OwnFixture.T :=
+  { literal := fun _ => none, truth := "bool", row := fun _ _ _ => none, construction := fun _ => none,
+    runs := fun _ _ => none }
+
+/-- For each of the two writes in `main`, whether the walk of its target's `t^` finds
+no fault, and whether that of the whole target finds none, where `t` gives a reference
+and the key's one byte a read of no kind. -/
+private def followed (src : Source) : List (Bool × Bool) := Id.run do
+  let some f := src.fn? "main" | return []
+  let sound (p : Tree) : Bool :=
+    (Walk.place types OwnFixture.cells params src [("t", "t"), ("names", "names")] 60 p).sound [some .ref, none]
+  return (typedExprs f).filterMap fun x =>
+    match x.2.kids, (x.2.tokens.map (·.text)).take 3 with
+    | [.node "atom" [p]], ["t", "^", "["] => some (sound (.node "place" p.kids.dropLast), sound p)
+    | _, _ => none
+
+#eval show IO Unit from do
+  let bytes := (← IO.FS.readBinFile path).toList.map (·.toNat)
+  let .derived tree _ := judgeRecord .source bytes | throw (IO.userError "the case does not parse")
+  OwnFixture.expectEq "the walks of a map and of its entry under a key's bytes"
+    (followed (readSource tree)) (List.replicate 2 (true, false))
+
+/-- A read that the tape gives no kind, as it does each byte of a key, may give any
+value, and a row that takes it for a key's byte then stops for a reason of typing. So
+over such a tape `TypedRowsEnd` would be false of a walk that went past the bytes. -/
+theorem key_byte_unfollowed {T P : Type} [DecidableEq T] (tc : TypeCells T) (tape : Tape T) (p : Place)
+    (ps : List Place) (k : Prelude.MapKey → Row P) :
+    ¬ Kernel.Goes tc (none :: tape) (Row.readKeyBytes (p :: ps) k) := by
+  intro goes
+  simp only [Row.readKeyBytes] at goes
+  cases goes with
+  | read _ _ _ _ next =>
+    have stop : Kernel.Goes tc tape (.outside "a key element must be owned" : Row P) := next (.ref p []) trivial
+    cases stop with
+    | outside _ _ owner => exact owner (by decide +kernel)
+
+/-! ## Where the map and the set lie
+
+Each program is one borrow. `s` is a struct of a map and a set, `held` a reference
+to another map that already carries a key set, `kept` a reference to a set that
+carries another, and `twin` holds the keys of the set in `s`. The expected order
+of the key sets is the map's, those the set is reached with, and the set itself. -/
+
+private def pairStore (set : Prelude.KeySet) : Store :=
+  [("s", Held.owned (.agg false 0 (Parts.ofList [some (.emptyMap 0), some set.owned]))), ("table", .owned (.emptyMap 0)),
+    ("twin", .owned set.owned), ("a", .owned ({} : Prelude.KeySet).owned), ("b", .owned ({} : Prelude.KeySet).owned),
+    ("bad", .owned (.int 64 false 3)), ("p", .ref (at_ "s")), ("held", .ref (at_ "table") [at_ "a"]),
+    ("kept", .ref ((at_ "s").below [1]) [at_ "b"]), ("again", .ref ((at_ "s").below [1])),
+    ("far", .ref (at_ "nowhere"))].foldl
+    (fun s x => s.setRoot (at_ x.1).root (some x.2)) ({ acts := [act] } : Store)
+
+/-- The fields of `s`, whose type the fixture's reading does not have. -/
+private def paired : RowParams :=
+  { params with
+    step := fun _ s => match s.tokens.map (·.text) with
+      | [".", "users"] => some 0
+      | [".", "chosen"] => some 1
+      | _ => none }
+
+private def names_ : List (String × String) :=
+  ["s", "table", "twin", "a", "b", "bad", "p", "held", "kept", "again", "far"].map fun x => (x, x)
+
+/-- The atom a one-line program borrows or reads. -/
+private def atomOf (text : String) : Option (Source × Tree) := do
+  let src := readSource (← DeclaredPlaces.treeOf s!"fn main() -> result: u64 pure \{\n  let x = {text};\n  return 0_u64;\n}\n")
+  let f ← src.fn? "main"
+  let rhs ← (← stmtAt f.body [0]).stmt.kids.find? (·.prod == "ordinary_let_rhs")
+  let [atom] := (← rhs.kids.find? (·.prod == "expr")).kids | none
+  return (src, atom)
+
+private def ran (set : Prelude.KeySet) (text : String) : Option (Row Unit × RowResult Unit) := do
+  let (src, atom) ← atomOf text
+  let row := withAtom paired src act names_ 60 atom keep
+  return (row, execRow {} row (pairStore set) [])
+
+/-- What fails of a borrow that is to select the entries of the map at `map` in the
+order of the set's keys, with these key sets in this order, reading the set at
+`by_` once and last. -/
+private def selects (text : String) (map by_ : Place) (keys : List Place) : List String :=
+  [{}, MapMeasures.oneKey, MapMeasures.twoKeys].filterMap fun set =>
+    match ran set text with
+    | none => some "no program"
+    | some (_, .stuck why) => some why
+    | some (_, .ok t evs _) =>
+      let accesses := RowEvent.accesses evs
+      let sets := (accesses.filter (·.kind == .read)).map (·.place)
+      if t.root? (at_ "result").root != some (.range map.keyedBase (set.keys.map map.entry) keys) then some "another selection"
+      else if sets.getLast? != some by_ || (sets.filter (· == by_)).length != 1 then some "another reading of the set"
+      else none
+
+private def stops (text : String) : String :=
+  match ran MapMeasures.oneKey text with
+  | some (_, .stuck why) => why
+  | some _ => "no stop"
+  | none => "no program"
+
+private def users := (at_ "s").below [0]
+private def chosen := (at_ "s").below [1]
+
+#eval OwnFixture.expectEq "selections by the places of the map and the set"
+  [selects "&s.users[s.chosen]" users chosen [chosen], selects "&p^.users[p^.chosen]" users chosen [chosen],
+   selects "&held^[s.chosen]" (at_ "table") chosen [at_ "a", chosen],
+   selects "&s.users[kept^]" users chosen [at_ "b", chosen], selects "&s.users[again^]" users chosen [chosen],
+   selects "&held^[kept^]" (at_ "table") chosen [at_ "a", at_ "b", chosen],
+   selects "&held^[twin]" (at_ "table") (at_ "twin") [at_ "a", at_ "twin"]] (List.replicate 7 [])
+
+-- The check tells a missing part, another order and an equal set apart, also of no entries.
+#eval OwnFixture.expectEq "selections with other key sets"
+  ([[at_ "b", chosen], [at_ "a", chosen], [at_ "a", at_ "b"], [at_ "b", at_ "a", chosen], [at_ "a", at_ "b", at_ "twin"]].map
+    fun keys => selects "&held^[kept^]" (at_ "table") chosen keys)
+  (List.replicate 5 (List.replicate 3 "another selection"))
+
+/-! ## What stops a selection
+
+The map's place is evaluated before the set's, so where neither can be, the map's
+stops the row. -/
+
+#eval OwnFixture.expectEq "stops"
+  (["&table^[s.none]", "&s.none[table^]", "&s.users[s.none]", "&s.users[far^]", "&s.users[bad]", "s.users[s.chosen]",
+    "&s.users[s.chosen][0_u64]"].map stops)
+  ["a referent step of a value that is no reference", "a field place waits for part L4",
+   "a field place waits for part L4", "a read of a place that does not exist, holds no value or does not admit it",
+   "the selecting key set is malformed", "entries selected outside a borrow", "entries selected outside a borrow"]
+
+/-! ## The types at a bracket [OP-4] -/
+
+private def judged (base offset : Ty) (use : SubscriptUse) : Verdict :=
+  judgeOp4 (Inventory.of []) (fun _ => .derived)
+    { base, offset, use, offsetTerm := .name "i", baseTerm := .name "m" }
+
+private def map := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+private def array := Ty.prelude "Array" [Ty.u8] [.lit 2]
+
+#guard (judged map keySetTy .borrowPlace).accepts && (judged map byteRunTy .other).accepts && (judged array Ty.u64 .other).accepts
+-- A key set outside the end of a borrow, an integer of a map, and a key set or a byte key of an array.
+#guard [judged map keySetTy .other, judged map Ty.u64 .other, judged map Ty.u64 .borrowPlace, judged array keySetTy .borrowPlace,
+    judged array byteRunTy .other].all fun v =>
+  match v with
+  | .reject "OP-4" _ "offset" _ _ => true
+  | _ => false
+
+end KeySelections

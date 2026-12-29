@@ -524,7 +524,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       (contentIn (evalAll σ v (st.perform (.measureAt name root path m)))
         ((st.perform (.measureAt name root path m)).canon name)).isSome
     then some a else none
-  | .constant .. => none
+  | .constant .. | .entries .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
@@ -722,7 +722,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       simp only [Bool.and_eq_true] at c
       exact ⟨rfl, newNodesB_sound c.1.1.1, c.1.1.2, c.1.2, c.2⟩
     · cases h
-  | constant => simp [takeAct] at h
+  | constant | entries => simp [takeAct] at h
   | leave root =>
     simp only [takeAct] at h
     split at h
