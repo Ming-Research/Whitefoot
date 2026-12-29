@@ -106,4 +106,63 @@ def expected : List (List Inherited) :=
   | .error e => throw <| IO.userError e
   | .ok found => unless found == (picks.map fun _ => []) do throw <| IO.userError (reprStr found)
 
+/-! ## A cell local to the call, and the two sides of a join -/
+
+def localSum : Program :=
+  { name := "two calls each combining a local sum"
+    source := programOf (["fn work(p: &u64) -> result: unit writes(p) {", "  let s = 0_u64;"] ++
+      times 2 ["    set s = s +wrap i;"] ++
+      ["  set p^ = s;", "  return unit;", "}", "fn main() -> result: u64 pure {",
+       "  let x = 0_u64;", "  let y = 0_u64;", "  work(p: &x);", "  work(p: &y);", "  return x;", "}"])
+    watch := [("x", [0], u64V 1), ("y", [1], u64V 1)]
+    among := [([2], 2, .run), ([1], 1, .loop)] }
+
+/-- The iteration owns its copy. Only the surrounding call owns the
+original. With the statement removed, only that call still covers it. -/
+def localWrites (c : SiteCode) (steps : List Turn) : List Bool :=
+  steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (z, a) => do
+    guard (a.kind == .write && !a.place.outsideCopies)
+    let k ← t.pre.members.lookup z
+    let y := k.origin
+    let outer ← t.pre.members.lookup y
+    let p := t.pre.standsFor a.place
+    let stands := fun q : SitePlace =>
+      if q.place.root == .binding (binderName "s" [0]) then some p else none
+    let check := fun w key => accessCoveredTest c stands t.pre w z key
+    return k.taken && outer.taken && isCall c t.pre outer == some true &&
+      ownRootB z a.place.root && !ownRootB z p.root && ownRootB y p.root &&
+      check y outer none a && !check z k none a && check z k (t.pre.ownRow? z z) a
+
+/-- At each inner mark join, read both child copies directly and
+write the starter's own copy. They all stand for the same binding. -/
+def markJoins (steps : List Turn) : List Bool :=
+  steps.filterMap fun t => do
+    let st ← t.pre.strand? t.who
+    let .joining ids [cl] _ := st.mode | none
+    guard (!t.who.isEmpty && st.pending.isEmpty)
+    let target := cl.cell.redirectBy st.reach.redirect
+    let events := stepAccesses t.pre t.post
+    let reads := events.filterMap fun (s, a) =>
+      if s == t.who && a.kind == .read then some a.place else none
+    let writesHere := events.filterMap fun (s, a) =>
+      if s == t.who && a.kind == .write then some a.place else none
+    let copies := ids.map fun z => (cl.part 0).copy (z, 0)
+    return ids.length == 2 && cl.cell == Place.binding ([], 0) (binderName "s" [1]) &&
+      target == copyPlace (t.who, 0) 0 && t.pre.standsFor target == cl.cell &&
+      reads == copies && !reads.contains target && writesHere == [target] &&
+      copies.all fun p => t.pre.standsFor p == cl.cell
+
+#eval show IO Unit from do
+  let errors := wrong localSum
+  unless errors.isEmpty do throw <| IO.userError (reprStr errors)
+  for pick in picks do
+    let work : Started SiteCode := ⟨localSum.code, {}, EntryStart.formed_empty⟩
+    let some sum := traceOf work pick fuel (Machine.start work) | throw <| IO.userError "local sum ran out of steps"
+    let checks := localWrites localSum.code sum
+    unless checks == List.replicate 4 true do throw <| IO.userError s!"local sum layers {reprStr checks}"
+    let c : Started SiteCode := ⟨mixed.code, {}, EntryStart.formed_empty⟩
+    let some marks := traceOf c pick fuel (Machine.start c) | throw <| IO.userError "mark joins ran out of steps"
+    let joins := markJoins marks
+    unless joins == [true, true] do throw <| IO.userError s!"inner mark joins {reprStr joins}"
+
 end MemberProbe.InheritedCopies
