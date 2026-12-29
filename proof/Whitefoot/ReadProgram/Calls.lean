@@ -134,15 +134,14 @@ def Callable.parameter (c : Callable) (x : String) : Option (Ty × BindMode × A
 
 /-- A whole integer constant became a literal in the expanded source, so
 it contributes no access. Resolve it in the record where it was written. -/
-def RecordBody.folded (r : RecordBody) (i : Nat) (x : String) : Option Ty := do
+def RecordBody.folded (r : RecordBody) (i : Nat) (x : String) : Option (Ty × Int) := do
   let stmt ← r.scope.d.stmts[i]?
   let key ← match lookup r.scope (constNameUse x (some i) stmt.site) with
     | .ok (.target (.decl d _) _) => some (ConstId.named d)
     | .ok (.local l) => some (.parameter r.caller.inst l.name)
     | _ => none
   let c ← constantNamed r.built.constants (constantName key)
-  guard c.int?.isSome
-  return c.type
+  return (c.type, ← c.int?)
 
 /-- A parameter's type and mode come from the signature. Like a local,
 a reference parameter takes its current target from the flow [REF-1].
@@ -157,7 +156,7 @@ def RecordBody.places (r : RecordBody) (pos : SPos) (i : Nat)
     mode := fun x => (names.lookup x).bind fun key => (declared x key).map Prod.snd
     binding := fun x => do
       match names.lookup x with
-      | none => return (← r.folded i x, .own, { paths := [] })
+      | none => return ((← r.folded i x).1, .own, { paths := [] })
       | some key =>
         let (t, m) ← declared x key
         if m == .own then return (t, m, { paths := [⟨.binding key, []⟩] })

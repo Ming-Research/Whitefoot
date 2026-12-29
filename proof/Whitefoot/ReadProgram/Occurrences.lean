@@ -92,14 +92,16 @@ structure PositionFacts where
   captures : List (Modules.Site × Sym)
   terms : List (Sym × Term)
 
-private def argumentTerm {σ : StateSetting} (st : State σ) (f : SourceFn) (pos : SPos) :
+private def argumentTerm {σ : StateSetting} (st : State σ) (r : RecordBody) (i : Nat) (pos : SPos) :
     Modules.AtomW → Option Term
   | .lit text [.prim suffix] _ => do
     let (_, bits, signed) ← intSuffixes.find? (·.1 == suffix)
     return .lit bits signed (← ReadRecords.bodyInt text.toList)
   | .read ⟨x, [], _⟩ | .move ⟨x, [], _⟩ => do
-    let key ← (scopeAt f pos).lookup x
-    return .name (← st.sourceNameOf key)
+    if let some key := (scopeAt r.fn pos).lookup x then
+      return .name (← st.sourceNameOf key)
+    let (.int bits signed, value) ← r.folded i x | none
+    return .lit bits signed value
   | _ => none
 
 def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
@@ -118,13 +120,13 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
       if self.valueParams.contains x && (state p ph).any (fun st => st.rootVer x == some (entryVerName x)) then
         if p == pos && ph == phase then positions := (x, k) :: positions
         else positions := positions ++ [(x, k)]
-  if let some (_, stmt) := r.statement pos then
+  if let some (i, stmt) := r.statement pos then
     for c in stmt.calls do
       for (_, a) in c.args do
         let k := Sym.at (base + self.valueParams.length + a.site.start)
         captures := captures ++ [(a.site, k)]
         if let some st := here then
-          if let some t := argumentTerm st r.fn pos a then
+          if let some t := argumentTerm st r i pos a then
             terms := (k, t) :: terms
             if let .name x := t then
               if self.valueParams.contains x && st.names.lookup x == some x &&
