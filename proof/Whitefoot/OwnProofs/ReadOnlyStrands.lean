@@ -1,4 +1,4 @@
-import Whitefoot.Attempts
+import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.ReturnStep
@@ -22,14 +22,14 @@ namespace WritableStates
 open ExitFacts Pr Strands Hold
 open StateLanding (atomic_of_binder)
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ M1 : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m₂ M1 : Machine P}
 
 /-- A read-only strand has no frame inside a statement on a writable handle. -/
-def Closed (R : Realized C P Ty) (y : Strand P) : Prop :=
+def Closed (R : SeqRun C P Ty) (y : Strand P) : Prop :=
   y.readOnly = true → ∀ g ∈ y.frames, ¬ Writable R g
 
 /-- Every strand of the machine is so. -/
-def AllClosed (R : Realized C P Ty) (m : Machine P) : Prop :=
+def AllClosed (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, Closed R y
 
 omit [Code C P] [DecidableEq Ty] in
@@ -232,9 +232,9 @@ theorem pending_closed (old : AllClosed R m) {s : StrandId} {st : Strand P} {e :
 /-- A guard that takes effect makes its strand read-only as the statement's
 handle is, and no frame below is inside a statement: the strand held no
 object. -/
-theorem atomic_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) {s : StrandId} {st : Strand P}
+theorem atomic_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reached m) {s : StrandId} {st : Strand P}
     {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)}
-    (hend : m.ended = none) (hs : m.strand? s = some st) (hp : st.pending = [])
+    (hend : m.ended = none) (calm : R.Calm m) (hs : m.strand? s = some st) (hp : st.pending = [])
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest) (hh0 : st.holding = [])
     (hwait : AtomicWait R.prog R.nodeOf g next) (words : hd.words[seen.length]? = none)
     (free : (hd.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false)
@@ -265,7 +265,7 @@ theorem atomic_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
     have only := StepShares.single_of (StepShares.out_of reach hb hnode state).2 last rfl
     have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b' j, a, node) := by
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb state, hnode, ctxAt]
-    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words
+    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 calm hend hs hp hm words
       free hfr hn1 lookup).1
     rw [read] at same
     simp only [readOnlyStatement, only] at same
@@ -282,7 +282,7 @@ theorem atomic_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
     cases no
 
 /-- Every step of a strand keeps it. -/
-theorem strand_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) (old : AllClosed R m)
+theorem strand_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reached m) (old : AllClosed R m)
     {s : StrandId} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) : AllClosed R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -303,11 +303,11 @@ theorem strand_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
+          have running : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
@@ -333,19 +333,28 @@ theorem strand_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
       · refine closed_set hstr old fun read => ?_
         rw [frames]
         rw [only] at read
-        exact atomic_closed headers reach hend hs hp hmode hfr hh0 hwait words free read
+        exact atomic_closed headers reach hend (reach.2.2.1.calm hexh) hs hp hmode hfr hh0 hwait words free read
     · exact closed_set (resumed_strands hend hs hcomp hexh hp hfr hmode hss) old
         (closed_sub own (fun _ hg => hg) rfl)
 
 /-- In a realized run no frame of a read-only strand is inside a statement on
 a writable handle. -/
-theorem readOnly_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) : AllClosed R m := by
+theorem readOnly_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reached m) : AllClosed R m := by
   refine reach.invariant (fun m => AllClosed R m) ?_ ?_
   · intro y hy read
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases read
   · intro m₁ m₂ src here _ old step
+    cases here.2.2.1.steps step with
+    | shift sh =>
+      intro y hy
+      rcases sh.mem hy with rfl | ⟨before, _⟩
+      · refine closed_head (old sh.st (List.mem_of_find?_eq_some sh.found)) sh.frames rfl rfl ?_
+        rintro ⟨fn, j, b, x, point, rest⟩
+        exact ⟨fn, j, b, x, sh.node.symm.trans point, rest⟩
+      · exact old y before
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m₁ s = some m₂ := step

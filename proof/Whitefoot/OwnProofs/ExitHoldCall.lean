@@ -14,7 +14,7 @@ namespace Hold
 
 open ExitFacts BinderSet Pr Strands ControlSame
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- No frame has the activation the next call of an origin begins. -/
 theorem act_ne_called {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
@@ -28,7 +28,7 @@ theorem act_ne_called {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOv
 theorem id_ne_started {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
     y.id ≠ o ++ [(m.counts o).started] := by
   intro hid
-  have r := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).ids y hy
+  have r := reach.2.2.1.inv.ids y hy
   rw [hid] at r
   exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
 
@@ -36,9 +36,9 @@ theorem id_ne_started {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOv
 theorem act_ne_started {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o ++ [(m.counts o).started], 0) := by
   intro hact
-  have e1 : g.act.1 = y.id := ((reached_inv1 reach.1 reach.2.2.1).2 y hy g hg).1
-  rw [hact] at e1
-  exact id_ne_started reach hy o e1.symm
+  have r := (reach.2.2.1.allocated hy hg).2
+  rw [hact] at r
+  exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame open at a statement whose head frame was moved along an edge with the label
@@ -256,7 +256,7 @@ one at the function's first node, whose label is closed. The releases it queues
 are of bindings of the activation it replaces [FN-10]. -/
 theorem tail_inv {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
     {s : StrandId} {es' : List RowEvent} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es' (.tail entry args rel))
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es' (.tail entry args rel))
     (S : RowStep R m st f callers u (.tail entry args rel) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.tail entry args rel) accs eff = .next m₂ e) : HoldInv R m₂ := by

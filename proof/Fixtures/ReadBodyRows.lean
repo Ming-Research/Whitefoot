@@ -105,6 +105,8 @@ def programs : List (String × String) := [
   ("a call dispatched as an integer", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
       "fn f(n: u64) -> result: u64 pure { match same(x: n) { 0_u64 => { return n; } else => { return 0_u64; } } }")
     "let x = f(n: 0_u64); let y = f(n: 1_u64);"),
+  ("a discarded source result", withMain
+    "fn make() -> made: Shared<u8> pure { let h = shared_new::<u8>(value: 7_u8); return move h; }" "make();"),
   ("a discarded handle", withMain "" "shared_new::<u64>(value: 1_u64);"),
   ("an owner updated in place", withMain ("fn same(h: Shared<u64>) -> result: Shared<u64> pure { return move h; } " ++
       "fn f(h: Shared<u64>) -> result: Shared<u64> pure { set h = same(h: move h); return move h; }")
@@ -232,7 +234,7 @@ def startTypes : BodyTypes String where
   measure _ _ := none
 
 def startInputs : Option (Inputs String) := (FirstCaseProbe.sourceOf FirstCaseProbe.twoStarts).map fun src => {
-  prm := firstCaseParams, src, tc := firstCaseCells
+  prm := firstCaseParams.withResultTypes firstCaseCells (fun _ g => some g.resultTypes), src, tc := firstCaseCells
   types := fun _ => some startTypes
   sigs := [("main", { results := ["std::process::ExitStatus"] }),
     ("give_back", { params := [("x", "u8", .own)], results := ["u8"] })] }
@@ -240,21 +242,15 @@ def startInputs : Option (Inputs String) := (FirstCaseProbe.sourceOf FirstCasePr
 #eval expectNone "two starting calls joined before a later statement" <|
   startInputs.elim ["no program"] (comparedAt "u64" ·)
 
-/-- A start that is a whole statement is joined as `main` returns. The table's
-row stores the returned value and joins in one step, where chapter 7 has a
-node for each, so the bodies alone are judged. -/
+/-- A whole-statement start joins after `main` saves its return value [WAIT-3]. -/
 def wholeStart : String :=
   "fn give_back(x: u8) -> result: u8 pure waits {\n  return x;\n}\n\n" ++
   "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
   "  let a = 1_u8;\n  let b = 2_u8;\n  spawn give_back(x: a);\n  return std::process::exit_status(code: b);\n}\n"
 
-#eval expectEq "a start that is a whole statement"
-  ((startInputs.bind fun inp => (FirstCaseProbe.sourceOf wholeStart).map fun src => { inp with src }).map fun inp =>
-    match readBodies inp with
-    | .error us => showUnread us
-    | .ok r => if staticPremises inp.tc inRange r.prog then "accepted" else
-        toString (unformed inp.tc r.prog ++ (checkOwnership inp.tc inRange r.prog).map (·.rule)))
-  (some "accepted")
+#eval expectNone "a start that is a whole statement" <|
+  (startInputs.bind fun inp => (FirstCaseProbe.sourceOf wholeStart).map fun src => { inp with src }).elim
+    ["no program"] (comparedAt "u64" ·)
 
 /-! ## Controls: other orders of the nodes
 

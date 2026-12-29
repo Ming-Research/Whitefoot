@@ -172,16 +172,16 @@ theorem extend {r : Root} {o : ObjId} : ∀ (new : List Event) {t : History} {i 
 
 /-! ## The strands that wait -/
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st y : Strand P} {o : ObjId} {g : Frame P} {x : String}
 
 /-- Strand `y` waits, its running frame `g` at the begin of a statement that
 binds `x`, for the guard to take effect on its objects, of which `o` is one. -/
-def Waits (R : Realized C P Ty) (y : Strand P) (o : ObjId) (g : Frame P) (x : String) : Prop :=
+def Waits (R : SeqRun C P Ty) (y : Strand P) (o : ObjId) (g : Frame P) (x : String) : Prop :=
   (∃ t hd seen next, y.mode = .atomic t hd seen next ∧ o ∈ hd.held t) ∧ (∃ rest, y.frames = g :: rest) ∧ Pr.BeginAt R g x
 
 /-- Every waiting statement's binding holds a valid reference. -/
-def Valid (R : Realized C P Ty) (m : Machine P) : Prop :=
+def Valid (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   ∀ y ∈ m.strands, ∀ o g x, Waits R y o g x → refValid m.trace (.binding g.act x) = true
 
 /-- That reference is the one the trace last recorded there, to the state of
@@ -205,15 +205,15 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
   have live := (stepStrand_next_shape taken).1
   have shape := (reached_inv1 reach.1 reach.2.2.1).1
   have acts : st ∈ m.strands := List.mem_of_find?_eq_some found
-  have own : g.act.1 = y.id :=
+  have own : R.order.home g.act.1 = y.id :=
     ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)
-  have self : g.act.1 = s → y = st := by
+  have self : R.order.home g.act.1 = s → y = st := by
     intro same
     have here : m.strand? y.id = some y := strand?_of_nodup shape.1 mem
     rw [← own, same, found] at here
     exact (Option.some.inj here).symm
   -- an activation its strand has left is none of a strand that waits
-  have finished : ∀ (a : ActId) z, a.1 = s → (st.frames = [] ∨ ExitFacts.replaced st.frames a) →
+  have finished : ∀ (a : ActId) z, R.order.home a.1 = s → (st.frames = [] ∨ ExitFacts.replaced R.order st.frames a) →
       Root.binding a z ≠ .binding g.act x := by
     intro a z ours left same
     have act : a = g.act := (Root.binding.inj same).1
@@ -247,7 +247,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
       have aside : Root.binding f.act x' ≠ .binding g.act x := by
         intro same
         obtain ⟨act, rfl⟩ := Root.binding.inj same
-        have fid : f.act.1 = s :=
+        have fid : R.order.home f.act.1 = s :=
           (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans sid
         obtain rfl := self (by rw [← act]; exact fid)
         obtain ⟨rfl, _⟩ := List.cons.inj (stack.symm.trans frames)
@@ -288,7 +288,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         cases k <;> cases same
       · intro same
         have act : f.act = g.act := (Root.binding.inj (root.symm.trans same)).1
-        have fid : f.act.1 = s :=
+        have fid : R.order.home f.act.1 = s :=
           (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans
             (ExitOthers.strand_id found)
         obtain rfl := self (by rw [← act]; exact fid)
@@ -356,7 +356,7 @@ theorem step_keeps (h : R.StepFrom m s st m') (mem : y ∈ m.strands) (waits : W
     obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
     obtain rfl := Option.some.inj (found.symm.trans found')
     have here : m.strand? y.id = some y := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 mem
-    have own : g.act.1 = y.id :=
+    have own : R.order.home g.act.1 = y.id :=
       ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)
     have calm : ∀ {Z : Root → Prop}, OtherStrands.Quiet Z m m' → Z (.binding g.act x) →
         ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, Keeps (.binding g.act x) o e := by
@@ -639,7 +639,7 @@ private theorem production_valid (reach : R.Reached m) (record : m.record = true
   · obtain ⟨_, waits, _, last⟩ := bound reach before waits
     have here : m.strand? y.id = some y := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 before
     obtain ⟨_, ⟨_, frames⟩, _⟩ := id waits
-    have own : g.act.1 = y.id :=
+    have own : R.order.home g.act.1 = y.id :=
       ExitHistory.frame_ids reach live before g (by rw [frames]; exact List.mem_cons_self)
     obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach record step
       (fun same => ne (same.trans named.symm)) here).events
@@ -656,12 +656,29 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
     cases mode
   | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) step
+    have goes := step
+    cases here.2.2.1.steps goes with
+    | shift sh =>
+      intro y mem o g x waits
+      rcases sh.mem mem with rfl | ⟨before, ne⟩
+      · obtain ⟨⟨_, _, _, _, mode, _⟩, _⟩ := waits
+        have mode : sh.st.mode = _ := mode
+        rw [sh.mode] at mode
+        cases mode
+      · obtain ⟨_, waits, _, last⟩ := bound here before waits
+        obtain ⟨_, ⟨_, frames⟩, _⟩ := id waits
+        have own : R.order.home g.act.1 = y.id :=
+          ExitHistory.frame_ids here sh.live before g (by rw [frames]; exact List.mem_cons_self)
+        obtain ⟨new, grows, apart⟩ := (OtherStrands.shift_quiet here.2.2.1 sh ne y.holding).events
+        rw [grows]
+        exact extend new last (old here y before _ g x waits) fun e he => keeps_of_quiet (apart e he) own
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step
       obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
-      exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.edge here.2.2.1 taken⟩ (old here)
+      exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.edge here.2.2.1 goes, goes⟩ (old here)
     | host s => exact production_valid here run.agree.1 step (old here)
     | terminate =>
       obtain ⟨status, _, _, strands, _, _, _, grows⟩ := stepAt_terminate step

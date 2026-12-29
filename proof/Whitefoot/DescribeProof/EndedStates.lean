@@ -52,7 +52,7 @@ theorem atomic_whole {w : Witness R} {permits : HostPermits} {m : Machine Source
 /-- Every machine reached that has not ended keeps the count of its handles. -/
 theorem counted {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
     (h : LandsAt w permits src env start received m) (live : m.ended = none) :
-    StrandCount.Count (w.realized src env start received) (fun _ => 0) m :=
+    StrandCount.Count (w.realized src env start received).run (fun _ => 0) m :=
   h.count m (.inr ⟨trivial, rfl⟩) live
 
 /-- Where the statement at `b` began on an object, the edge of its first row gave
@@ -396,7 +396,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
     obtain ⟨v, root⟩ := Option.isSome_iff_exists.1 some_
     obtain rfl := count.registry.shared (o := o) (k := k) ⟨ob, found, shared⟩ root
     have get : m'.store.get? ⟨.state o, []⟩ = some v := root
-    have bare := StackOrder.object_owned (R := w.realized src env start received)
+    have bare := StackOrder.object_owned (R := (w.realized src env start received).run)
       h.landed.arrived (k := .shared) (o := o) get
     cases v with
     | owned z => exact ⟨z, get⟩
@@ -437,8 +437,8 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} {m : Machine Source
   have mine : from_ = .strand s := by
     apply Classical.byContradiction
     intro other
-    have away := not_supplied (R := w.realized src env start received) found (ready_away first found) step
-    have same := record_kept (R := w.realized src env start received)
+    have away := not_supplied (R := (w.realized src env start received).run) found (ready_away first found) step
+    have same := record_kept (R := (w.realized src env start received).run)
       (h.earlier so.execution sub).source found other away step live
     have again := ready_of_same live first same.symm
     rcases List.suffix_cons_iff.1 sub' with eq | shorter
