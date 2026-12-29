@@ -53,7 +53,7 @@ theorem ComparedOperands.observations {I : ChapterInput} {op : WinOp} {ts : List
     intro _ _ _ _ _ _ left right _ _ _
     cases Option.some.inj (left.symm.trans right)
     exact ⟨⟨rfl, rfl, fun _ => rfl⟩, rfl⟩
-  case @takeBack t s _ _ pair last =>
+  case takeBack t s _ _ pair last =>
     refine ⟨fun h => by cases h, ?_⟩
     intro a b ring v k layout ha hb view idx inside
     cases ha
@@ -62,7 +62,7 @@ theorem ComparedOperands.observations {I : ChapterInput} {op : WinOp} {ts : List
     subst ring
     cases Option.some.inj (show some (v.len - 1) = some k from idx)
     exact ⟨pair.reads, last (WindowLayout.machine s.isRing) v (by simp [viewOf, Layouts.machine, pair.shape, view]) (by omega)⟩
-  case @removeAt t s _ _ _ _ pair filled =>
+  case removeAt t s _ _ _ _ pair filled =>
     refine ⟨fun _ => rfl, ?_⟩
     intro a b ring v k layout ha hb view _ inside
     cases ha
@@ -77,6 +77,20 @@ def ComparedOutputs (op : WinOp) (inputs ws us : List Owned) : Prop :=
   ∀ (k : Nat) (name : String) (i : Nat), (windowRefs op)[k]? = some (name, i) →
     ws[k]? = us[k]? ∨ ∃ old actual out, inputs[i]? = some old ∧
       us[k]? = some actual ∧ ws[k]? = some out ∧ PartialOutputs old actual out
+
+/-- A selected version output has an actual partner at the same
+ordinal, including when both vectors contain an identical window. -/
+theorem ComparedOutputs.partner {op : WinOp} {inputs ws us : List Owned}
+    {k i : Nat} {name : String} {old out : Owned}
+    (outputs : ComparedOutputs op inputs ws us)
+    (ref : (windowRefs op)[k]? = some (name, i)) (input : inputs[i]? = some old)
+    (selected : ws[k]? = some out) :
+    ∃ actual, us[k]? = some actual ∧ (out = actual ∨ PartialOutputs old actual out) := by
+  rcases outputs k name i ref with same | ⟨_, actual, _, first, second, third, partialWrite⟩
+  · exact ⟨out, same.symm.trans selected, .inl rfl⟩
+  cases Option.some.inj (first.symm.trans input)
+  cases Option.some.inj (third.symm.trans selected)
+  exact ⟨actual, second, .inr partialWrite⟩
 
 private theorem identical {op : WinOp} {inputs ws us : List Owned} (eq : ws = us) :
     ComparedOutputs op inputs ws us := by
