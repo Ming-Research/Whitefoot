@@ -120,8 +120,14 @@ def mark (s : Store) : Bool :=
 #guard good.placeExists slot && bad.placeExists slot && (good.get? slot).isNone && (bad.get? slot).isNone
 #guard (good.put slot (some (MemberProbe.u64V 7))).isSome && (bad.put slot (some (MemberProbe.u64V 7))).isNone
 #guard mark good && !mark bad
--- CopyStarts tests existence at each nonempty subpath.
-#guard !(bad.placeExists slot)
+example (T : Place → Owned → Prop) : ¬ b.CopyStarts T [0] bad := by
+  intro h
+  have part : (CellPart.mk 0 [0, 0] ⟨cl.cell.root, [0]⟩ cl.family).In b.cells :=
+    ⟨cl, rfl, rfl, rfl, 0, rfl, rfl, rfl⟩
+  have allowed := (h.2 _ part).2.2
+  change [0, 0] = ([] : List Nat) ∨ bad.placeExists slot = true at allowed
+  revert allowed
+  decide +kernel
 end CopyStartProbe
 
 namespace SiblingRead
@@ -131,9 +137,16 @@ def count : Place := ⟨.binding ([], 0) "s", [0]⟩
 def other : Place := ⟨count.root, [1]⟩
 def parent : Place := ⟨count.root, []⟩
 
--- Quiet tests the varied root for each access.
-def quiet (p : Place) : Bool := !(p.root == count.root)
+def observed (p : Place) : Machine Unit :=
+  { trace := #[{ strand := [], origin := [], kind := .access { kind := .read, place := p } }] }
 
-#guard quiet other
-#guard !quiet parent && !quiet count
+def quiet (p : Place) : Prop :=
+  Varied.Quiet (fun r => r == count.root) 0 (observed p)
+
+example : quiet other := by
+  simp [quiet, Varied.Quiet, observed, other, count]
+
+example : ¬ quiet parent ∧ ¬ quiet count := by
+  simp [quiet, Varied.Quiet, observed, parent, count]
+
 end SiblingRead
