@@ -1,6 +1,7 @@
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
+import Whitefoot.QueryReads
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.WalkClosure
 

@@ -1956,6 +1956,7 @@ import Whitefoot.DescribeProof.SiteBegins
 import Whitefoot.DescribeProof.ViewedArrivals
 import Whitefoot.DescribeProof.RunLaunches
 import Whitefoot.ArrivalValues
+import Whitefoot.QueryReads
 import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
