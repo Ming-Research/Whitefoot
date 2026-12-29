@@ -188,9 +188,11 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
     fun root mem pos => going.early root mem fn fn_ pos, fun root mem o at_ => ?_,
     end_holds left closes.places closes.empty closes.away, fun gone' perm => ?_, fun next state r mem ended => ?_,
     fun r _ => going.places r, fun r mem => ?_, ?_, fun v holds covers => ?_⟩
-  · obtain ⟨_, eq, place, _⟩ := ofGone _ mem
-    cases eq
-    rw [place] at at_
+  · have hr : root ∈ extra ++ roots := by
+      obtain ⟨x, hx, eq⟩ := List.mem_map.mp mem
+      cases eq
+      exact hx
+    rw [going.places root, reading_place (going.bound root hr)] at at_
     cases (show Root.binding f.readAct root = .state o from congrArg Place.root (Option.some.inj at_))
   · exact going_leaves reads recording going rfl closes.rooted closes.whole closes.logged closes.extras gone' perm
   · obtain ⟨n, hn, eq⟩ := List.mem_map.1 ended
