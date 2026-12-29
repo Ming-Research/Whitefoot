@@ -801,6 +801,11 @@ def insideRange := processBundle
 #guard slotPosition earlyWrite == some false
 #guard (callVerdicts insideRange).any fun xs => xs.any (·.startsWith "EFF-5 record_run(")
 #guard callVerdicts (bundle "fn main(x: u64) -> result: unit pure { invariant early: x <= 1_u64; return unit; }") == some []
+#eval [slotWrite, outsideRange, indexedResult].map fun src =>
+  let b := builtOf given src
+  match readCallsChecked b (outerOf b) [] with
+  | .error es => es
+  | .ok _ => []
 #eval ([slotWrite, outsideRange, indexedResult, insideRange].map callVerdicts, assignmentPhases,
   lateInvariant, slotPosition slotWrite, slotPosition earlyWrite)
 

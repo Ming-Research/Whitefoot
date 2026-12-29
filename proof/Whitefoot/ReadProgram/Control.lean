@@ -109,11 +109,11 @@ def Points.control (ps : Points) (r : RecordBody) (nodes : List (NodeView Ty))
     let last ← js.getLast?
     let targets ← recordEdges ss t
     -- An else containing only invariants is empty in the record.
-    let targets := match t with
+    let targets : List RecordTarget := match t with
       | .stmt i => match ss[i]? with
         | some s => match s.kind with
           | .ifS _ a b =>
-            if (inserted.lookup (.exit (s.scope ++ [b]))).isSome then
+            if (inserted.lookup (RecordTarget.exit (s.scope ++ [b]))).isSome then
               [.block (s.scope ++ [a]), .block (s.scope ++ [b])]
             else targets
           | _ => targets
