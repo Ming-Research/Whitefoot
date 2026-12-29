@@ -86,7 +86,6 @@ theorem batchStore (s z : StrandId) (site : Nat) (cs : List Cell) (r : StrandRea
     exact ⟨more.1, more.2.1.trans (by rw [bound]; exact b.2.1),
       more.2.2.1.trans keep.1, more.2.2.2.trans keep.2⟩
 
-end Kernel.MemberEntry
 /-- A joining parent adds claims only on the fresh ids. Inherited access
 in a child's within list does not make it a second holder. -/
 theorem batchHands {xs : List (Strand P)} {st : Strand P} {z : StrandId} {d : Nat}
@@ -118,7 +117,7 @@ theorem batchHands {xs : List (Strand P)} {st : Strand P} {z : StrandId} {d : Na
   have same : part (claimed xs) st o = part (claimed (setL (xs ++ extra) parent)) parent o := by
     have marks : mark st o = mark parent o := by simp [mark, mode, parent, Launch.tick, Mode.begun]
     unfold part
-    rw [marks, if_congr (keep st mem) rfl rfl]
+    rw [marks, propext (keep st mem)]
     rfl
   exact Nat.add_right_cancel (h.trans (congrArg (hands xs o + ·) same.symm))
 
