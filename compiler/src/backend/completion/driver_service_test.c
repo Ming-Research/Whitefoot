@@ -948,13 +948,14 @@ static void take_reservation(unsigned index) {
 }
 
 #if !defined(_WIN32)
-static void takeover_leaves_queued_write(void) {
+static void takeover_preserves_periodic_file_work(void) {
     handoff_fixture();
     CHECK(wf_file_adapter_helper_count(&wf_bridge_adapter) == 0u);
     int descriptors[2];
     CHECK(pipe(descriptors) == 0);
     wf_context writer = {.driver = &wf_driver_root};
-    wf_context ready = {.driver = &wf_driver_root};
+    service_frame ready = {.kind = FRAME_WAIT_FINISH, .stage = 1u};
+    wf_context_root.root = wf_context_root.resume = &ready;
     const char byte = 'x';
     wf__completion_file_write_submit(descriptors[1], &byte, sizeof(byte), writer.operation.bytes);
     wf_completion_record *record = (wf_completion_record *)writer.operation.bytes;
@@ -962,7 +963,8 @@ static void takeover_leaves_queued_write(void) {
     CHECK(record->route == WF_COMPLETION_ROUTE_FILE_ADAPTER);
     CHECK(wf_file_adapter_queued(&wf_bridge_adapter) == 1u);
     wf_context_adopt_wait(&wf_driver_root, &writer);
-    wf_run_push(&wf_driver_root, &ready);
+    wf_run_push(&wf_driver_root, &wf_context_root);
+    wf_driver_root.runs_since_reap = WF_DRIVER_REAP_RUNS - 1u;
 
     uint64_t outside = wf_driver_leave_service(&wf_driver_root);
     CHECK(wf_driver_reassign(&wf_driver_root, outside));
@@ -971,9 +973,10 @@ static void takeover_leaves_queued_write(void) {
      * and fails this assertion instead of hanging the test. */
     CHECK(wf_bridge_record_state(record) == WF_COMPLETION_PENDING);
     CHECK(wf_file_adapter_queued(&wf_bridge_adapter) == 1u);
-    CHECK(wf_run_take(&wf_driver_root) == &ready);
+    CHECK(wf_run_take(&wf_driver_root) == &wf_context_root);
 
-    CHECK(wf_bridge_progress());
+    /* The next resumption owes a full reap, even across a takeover. */
+    CHECK(wf_context_run(&wf_driver_root, &wf_context_root));
     CHECK(wf_bridge_record_state(record) == WF_COMPLETION_DONE);
     char received;
     CHECK(record->result.value == sizeof(byte));
@@ -1387,8 +1390,8 @@ int main(void) {
     wf_test_guard_phase("return versus monitor, borrow exclusion and repeated stale epochs");
     reassignment_races();
 #if !defined(_WIN32)
-    wf_test_guard_phase("takeover leaves a queued pipe write for the adapter's own progress");
-    takeover_leaves_queued_write();
+    wf_test_guard_phase("takeover leaves a queued pipe write for the next periodic reap");
+    takeover_preserves_periodic_file_work();
 #endif
     wf_test_guard_phase("the monitor asks a long run beside others to yield, then hands its role over");
     monitor_watch_stages();
