@@ -2,6 +2,7 @@ import Fixtures.FormedReferences
 import Whitefoot.LaunchFrames
 import Whitefoot.MemberSteps
 import Whitefoot.OwnProofs.TargetIdentities
+import Whitefoot.SiblingStatements
 
 /-! # Reading a saved target at a launch [REF-1]
 
@@ -12,6 +13,22 @@ of the storage it visits. -/
 namespace FormedReferences.LaunchTargets
 
 open Kernel DerivedSites
+
+/-- Requiring a statement view at a pending counted launch rules out both
+forms of iteration view, even before its first member has started. -/
+theorem pendingLoop {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {R : RunReading P Q T}
+    {m : Machine P} {s : StrandId} {st : Strand P} {g : Frame P}
+    {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
+    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (running : RunningFrame c env m s st g) (site : AtSite c m st g members cells next)
+    (choice : env.overlap g.origin (m.counts g.origin).sites = true) (node : AtNode prog r g.point fn i f b)
+    (view : (∃ it, R.views g.point = .loop it) ∨ (∃ cert, R.views g.point = .certified cert)) :
+    ¬ RunsViewedAt c env prog r R m := by
+  intro viewed
+  obtain ⟨xs, eq, _⟩ := (viewed s st g members cells next fn i f b running site choice node).1
+  rw [eq] at view
+  rcases view with ⟨_, h⟩ | ⟨_, h⟩ <;> cases h
 
 /-- Put a selection saved in machine names into the launching frame's names. -/
 def named (g : Root → Root) : Sel → Sel
