@@ -111,6 +111,8 @@ structure Seen where
   each with whether its parameter holds a valid reference and whether its version
   has content of its type. -/
   aimed : List (String × Bool × Bool) := []
+  /-- Current versions equal to the entry snapshot at this cut. -/
+  snapshots : List String
   /-- Whether each selected range element needed for a further step is present. -/
   selected : List Bool
   /-- Those whose version is not the store where the row writes. -/
@@ -147,6 +149,9 @@ def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Ac
       let ty ← st.tyOf (← st.rootVer r)
       return (r, (ownedAt a.store p).map (σ.typed · ty))
     holding := formals.filter fun r => formalValid st a r
+    snapshots := formals.filter fun r => (st.rootVer r).any fun ver =>
+      let memo := evalAll σ v st
+      (contentValue memo (entryVerName r)).any fun old => contentValue memo ver == some old
     aimed := (later.flatMap fun act => match act.place? with
       | some ⟨.through ref, _⟩ =>
         ((st.targetsOf st.nodes.length ref).filter fun t =>
@@ -375,7 +380,8 @@ def copiedThenAssigned := calling pairDecl "p: &Pair, q: &Pair" "reads(p), reads
       held ss && (ss.flatMap fun edge => edge.2.flatMap (·.beforeWriteback)) == ["p^"]) ++
     report "copied" "f" (copied "&p^") ++ report "copied by name" "f" (copied "p") ++
     report "copied twice" "f" copiedTwice wholeBorrow ++
-    report "copied part" "f" copiedPart ++ report "copied element" "f" copiedElement
+    report "copied part" "f" copiedPart ++ report "copied element" "f" copiedElement (fun ss =>
+      held ss && ss.any (·.2.any fun s => s.aimed.any (·.1 == "x^") && !s.snapshots.contains "x^"))
   unless bad.isEmpty do throw (IO.userError ("parameters' referents:\n" ++ "\n".intercalate bad))
 
 /-! ## A copy of a parameter that is assigned another reference
@@ -387,7 +393,8 @@ valid itself. -/
 
 #eval show IO Unit from do
   let bad := report "copied, then assigned" "f" copiedThenAssigned fun ss =>
-    (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
+    ss.any (·.2.any fun s => s.aimed.any (·.1 == "p^") && s.snapshots.contains "p^") &&
+      (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
       ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty && s.selected.all id && s.unlike.isEmpty)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
@@ -436,7 +443,8 @@ def copiedMeasure := calling ("struct Row {\n  used: u64;\n  cells: Array<u64, 3
   ["  let c = array_filled::<u64, 3>(value: 1_u64);", "  let s = Row(used: 2_u64, cells: c);"] "p: &s"
 
 #eval show IO Unit from do
-  let through := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s => s.aimed == [("p^", false, true)])
+  let through := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s =>
+    s.aimed == [("p^", false, true)] && s.snapshots.contains "p^")
   let bad := report "copied, then ended" "f" copiedThenEnded through ++
     report "copied, then ended, a measure" "f" copiedMeasure through
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))

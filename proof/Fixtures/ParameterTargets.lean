@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.ReferentVersions.UseTraces
 import Whitefoot.DescribeProof.ReferentVersions.LocalEdits
 import Whitefoot.DescribeProof.ReferentVersions.SourceVersions
 import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
+import Whitefoot.DescribeProof.ReferentVersions.SnapshotTargets
 import Fixtures.ReferentCombinations
 
 /-! # Direct uses and future uses through a copied reference (#2263) -/
@@ -14,6 +15,8 @@ open Kernel Kernel.ReferentVersions
 
 #print axioms source_versions
 #print axioms OriginCases.trackedTargets
+#print axioms snapshot_targets
+#print axioms targets_of_changes
 #print axioms ReferentVersionsAt.targets
 #print axioms FixedUse.valid
 

@@ -2299,6 +2299,7 @@ import Whitefoot.DescribeProof.ReferentVersions.LoopVisits
 import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 import Whitefoot.DescribeProof.ReferentVersions.SourceVersions
 import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
+import Whitefoot.DescribeProof.ReferentVersions.SnapshotTargets
 import Whitefoot.DescribeProof.ReferentVersions.Origins
 import Whitefoot.DescribeProof.ReferentVersions.EntryKept
 import Whitefoot.DescribeProof.ReferentVersions.EvaluatedFields
