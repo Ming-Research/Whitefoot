@@ -1,9 +1,83 @@
 import Whitefoot.CallProof.SavedFailure
 import Whitefoot.ReadBodies.Releases
+import Whitefoot.SourceCopies
 
 namespace Kernel.CallProof
 
 open ReadBodies (ReadBodies)
+
+private theorem savedNameReserved (pos : SPos) : ¬ OpenName (hiddenName "ret0" pos) :=
+  hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) pos
+
+private theorem savedPlaceApart (pos : SPos) (act : ActId) {p : Place} (plain : p.Open) :
+    p.overlaps (.binding act (hiddenName "ret0" pos)) = false :=
+  ov_overlaps_of_root fun eq => savedNameReserved pos (plain.named _ _ eq)
+
+/-- Existing source row and execution invariants rule out live references
+and recorded reference bindings that select the saved temporary. -/
+theorem savedFailureSourceReferences {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    (names : ReaderNames c.code.base.params c.code.base.source) (caller : c.start.CallerPlain)
+    (reach : Reaches c env (Machine.start c) m) (localRows : RowsStayLocalIn c env m)
+    (act : ActId) (pos : SPos) :
+    (∀ root h, m.store.root? root = some h → ∀ p ∈ h.places,
+      p.overlaps (.binding act (hiddenName "ret0" pos)) = false) ∧
+    (∀ e ∈ m.trace.toList, ∀ root targets support, e.kind = .refBind root targets support →
+      ∀ p, p ∈ targets ∨ p ∈ support.places → p.overlaps (.binding act (hiddenName "ret0" pos)) = false) := by
+  have plain := CopiesUnnamed.plain (c := c) caller (SiteCode.rowAt_plain names) localRows ⟨reach, .refl _⟩
+  refine ⟨fun root h found p mem => savedPlaceApart pos act (plain.store root h found p mem), ?_⟩
+  intro e mem root targets support kind p chosen
+  have event := plain.trace e mem
+  rw [kind] at event
+  exact savedPlaceApart pos act (event p chosen)
+
+private theorem savedNameDiffersFromResult (pos : SPos) :
+    hiddenName "ret0" pos ≠ hiddenName "result" pos := by
+  intro same
+  have head := congrArg (fun s : String => s.toList.take 4) same
+  simp only [hiddenName, binderName, String.toList_append,
+    show "#".toList = ['#'] by decide +kernel,
+    show "ret0".toList = ['r', 'e', 't', '0'] by decide +kernel,
+    show "result".toList = ['r', 'e', 's', 'u', 'l', 't'] by decide +kernel] at head
+  cases head
+
+/-- A return's scope lists the source bindings and possibly the statement's
+operand temporary. Neither is the binding in which the return value was saved. -/
+theorem savedFailureReturnScope {fn : SourceFn} (names : FnNames fn)
+    (prm : RowParams) (src : Source) (caller : String) (s : Tree) (pos : SPos) (phase : Nat) :
+    hiddenName "ret0" pos ∉ returnScope posInfo fn s pos phase (takenAt prm src caller fn.body s pos phase) := by
+  intro mem
+  rcases List.mem_append.mp mem with taken | scoped
+  · unfold takenAt takenNames at taken
+    repeat' split at taken
+    all_goals first
+      | exact savedNameDiffersFromResult pos (List.mem_singleton.mp taken)
+      | cases taken
+  · exact savedNameReserved pos (SourceNames.pointScope_plain names pos phase _ (List.mem_filter.mp scoped).1)
+
+/-- The exit from phase 13 establishes no binding. The outgoing roots come
+from the source scope and therefore exclude the reserved result name. -/
+theorem savedFailureLeavingRoots {fn : SourceFn} (names : FnNames fn)
+    (pos toPos : SPos) (phase toPhase : Nat) :
+    hiddenName "ret0" pos ∉ leavingRootsBy posInfo fn pos phase toPos toPhase [] := by
+  intro mem
+  apply savedNameReserved pos
+  have here := SourceNames.pointScope_plain names pos phase
+  unfold leavingRootsBy at mem
+  dsimp only at mem
+  have out := (List.mem_filter.mp mem).1
+  split at out
+  · cases out
+  · simp only [List.nil_append] at out
+    repeat' split at out
+    all_goals first
+      | exact here _ out
+      | exact here _ (List.mem_of_mem_drop out)
+      | (rcases List.mem_append.mp out with inner | outer
+         · exact here _ ((List.takeWhile_sublist _).subset inner)
+         · rcases List.mem_cons.mp outer with eq | outer
+           · rw [eq]
+             exact binder_open (SourceNames.enclosingInit_plain names (by assumption)) _
+           · exact here _ (List.mem_of_mem_drop outer))
 
 private theorem releaseName {Ty : Type} [DecidableEq Ty] {b : Body Ty} {st : AState Ty}
     {scopes : List (List String)} {x : String} {t : Ty} (mem : (x, t) ∈ edgeReleases b st scopes) :
@@ -118,6 +192,9 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
     | range => exact ⟨whyReturnRef, rfl, by unfold L6Stuck; decide⟩
 
 #print axioms savedFailureSourceReleases
+#print axioms savedFailureSourceReferences
+#print axioms savedFailureReturnScope
+#print axioms savedFailureLeavingRoots
 #print axioms savedFailureSourceJoinEntry
 #print axioms savedFailureSourceAtomicEnd
 #print axioms savedFailureSourceTake
