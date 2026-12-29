@@ -112,7 +112,10 @@ def position : Base cells body 0 state base RelProbe.T.wordStorage :=
 
 theorem visit : Visit position arrival a offset (.one xs) := by
   let w := OwnFixture.storage 3 3 0 [some (OwnFixture.u 0), some (OwnFixture.u 0), some (OwnFixture.u 0)]
-  exact ⟨.intro (.owned w) ⟨_, rfl, .own w, by intro rt ref; cases ref, .stop _ _⟩⟩
+  refine ⟨.intro (.owned w) ⟨_, rfl, .own w, ?_⟩⟩
+  refine And.intro ?_ (.stop _ _)
+  intro rt ref
+  cases ref
 
 example : PathRead state arrival (.name "xs") RelProbe.T.wordStorage (.one xs) ∧
     concretize cells (changeKeys offset) contents a base = some (.one xs) :=
