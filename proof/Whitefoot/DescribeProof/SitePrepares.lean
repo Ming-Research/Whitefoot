@@ -374,7 +374,8 @@ theorem keeps_prepared {made m : Machine SourcePt} {earlier : List (Machine Sour
     exact no
   obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier' ready0)
   have last := newest_last earlier' ready0 record
-  obtain ⟨r', record', entry, took, opened⟩ := arrival_record ex mem (r := r) (by rw [← same]; exact record)
+  obtain ⟨r', record', entry, took, opened⟩ := arrival_record (strandIds_nodup reach) mem (r := r)
+    (by rw [← same]; exact record)
     (by rw [last]; exact stays) (by rw [last]; exact closed)
     (SiteEdges.joinOf_marked reads (by rw [role]; exact Option.some_ne_none _))
   obtain ⟨entry, place, took⟩ := reading_kept record record' same entry took opened

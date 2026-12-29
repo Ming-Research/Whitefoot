@@ -248,7 +248,15 @@ theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entrySta
           simpa [declaredInBody] using this
         rw [opened, undeclared] at at_
         exact .inr (.inr ⟨z, referred_points at_⟩)
-    · obtain ⟨obj, q', holding, record', opened⟩ := open_held h covered so look frames found stands o stands' targets
+    · -- No launch here is a counted loop's, so the point is at its phase of the source's rows.
+      have phase : f.point.sourcePhase = f.point.phase := by
+        rcases (so.calls m List.mem_cons_self y mem f top).1 with plain | ⟨_, call⟩ | ⟨_, launch⟩
+        · simp only [SourcePt.sourcePhase, plain]
+        · simp only [SourcePt.sourcePhase, call]
+        · simp only [SourcePt.sourcePhase, launch]
+      have o : AtomicPoints.Open fn.body b f.point.pos f.point.sourcePhase := o
+      rw [phase] at o
+      obtain ⟨obj, q', holding, record', opened⟩ := open_held h covered so look frames found stands o stands' targets
       obtain rfl := Option.some.inj (record.symm.trans record')
       rw [show x.1 = (Opening.openedAt b a).1 from eq, opened] at at_
       exact .inr (.inl ⟨obj, holding, (Option.some.inj at_).symm⟩)
