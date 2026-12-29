@@ -465,8 +465,8 @@ def loopEdges (transfer : String) : Option (List (List RecordTarget)) := do
   (List.range ss.length).mapM (recordTargets ss)
 
 #guard loopEdges "break" == some [
-  [.block [0], .stmt 4], [.block [0, 1], .block [0, 2]], [.stmt 4], [.sink], [.sink]]
+  [.block [0], .stmt 4], [.block [0, 1], .stmt 3], [.stmt 4], [.sink], [.sink]]
 #guard loopEdges "continue" == some [
-  [.block [0]], [.block [0, 1], .block [0, 2]], [.block [0]], [.sink], [.sink]]
+  [.block [0]], [.block [0, 1], .stmt 3], [.block [0]], [.sink], [.sink]]
 
 end Kernel.ReadProgram.Fixtures
