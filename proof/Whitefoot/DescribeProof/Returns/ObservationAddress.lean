@@ -17,14 +17,14 @@ namespace Kernel.ReferentVersions
 open CallWrites StateProof StateProof.PlacesAgree
 
 variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
-  {m n : Machine P} {w : Ongoing R} {base : Place}
+  {m n : Machine P} {w : Ongoing R.run} {base : Place}
 
 /-- The current frame cannot supply an older binding or reopen a
 state while a caller has an atomic statement open. -/
-theorem lower_root (during : w.At m) (reach : R.Reached m) {st : Strand P} {f : Frame P}
+theorem lower_root (during : w.At m) (reach : R.run.Reached m) {st : Strand P} {f : Frame P}
     (run : RunningFrame R.code R.env m w.call.strand st f) (act : f.act = w.call.act)
     (stack : st.frames = f :: w.below) {j : Nat} (point : R.nodeOf f.point = some (w.call.fn, j))
-    {r : Root} (old : w.Old r) : R.rootTy w.below m.store r = R.rootTy st.frames m.store r := by
+    {r : Root} (old : w.Old r) : R.run.rootTy w.below m.store r = R.run.rootTy st.frames m.store r := by
   rw [stack]
   cases r with
   | binding a x =>
@@ -33,23 +33,23 @@ theorem lower_root (during : w.At m) (reach : R.Reached m) {st : Strand P} {f : 
       have lt : a.2 < w.call.act.2 := old.2
       rw [← eq, act] at lt
       exact Nat.lt_irrefl _ lt
-    simp only [Realized.rootTy, stackRootTy, List.find?_cons, ne]
+    simp only [SeqRun.rootTy, stackRootTy, List.find?_cons, ne]
   | state o =>
     obtain ⟨_, k, mem, opened⟩ := old
     have no : (w.body.atomicBinders.find? fun x =>
         m.store.root? (.binding f.act x) == some (.ref ⟨.state o, []⟩)) = none := by
       refine List.find?_eq_none.mpr fun y hy is => ?_
-      exact OpenBelow.callers_closed reach run stack point during.body hy
+      exact OpenBelow.callers_closed reach (Realized.run_running.mpr run) stack point during.body hy
         (r := .state o) ⟨_, _, beq_iff_eq.mp is, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ k mem opened
-    simp only [Realized.rootTy, stackRootTy, List.findSome?_cons, point, Option.bind_some, during.body, no,
+    simp only [SeqRun.rootTy, stackRootTy, List.findSome?_cons, point, Option.bind_some, during.body, no,
       Option.bind_none]
   | _ => rfl
 
 theorem ObservationOrigin.entry_facts (origin : ObservationOrigin w m n base)
-    (reach : R.Reached m) (agree : R.AllAgree m) :
+    (reach : R.run.Reached m) (agree : R.run.AllAgree m) :
     ∃ rt, entriesTyped R.tc m.store rt w.body w.call.act = true ∧
       entryTargetsFit R.tc m.store w.body w.call.act [] = true ∧
-      R.rootTy w.below m.store base.root = rt base.root := by
+      R.run.rootTy w.below m.store base.root = rt base.root := by
   obtain ⟨st, f, run, act⟩ := origin.running
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   obtain ⟨above, g, shape, here, ⟨j, point⟩, _⟩ := origin.during.parts run.2.2.1
@@ -59,10 +59,10 @@ theorem ObservationOrigin.entry_facts (origin : ObservationOrigin w m n base)
   obtain ⟨rfl, rfl⟩ := only (act.trans here.symm)
   obtain ⟨_, rfl⟩ := List.cons.inj shape
   obtain ⟨i, k, _, _, _, loc, _, state, _⟩ :=
-    stateAt_running (R := R) reach.1 run (fun _ => .inr ⟨trivial, rfl⟩)
+    stateAt_running (R := R.run) reach.1 (Realized.run_running.mpr run) (fun _ => .inr ⟨trivial, rfl⟩)
   rw [point] at loc
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj loc)
-  have top := (SharesKept.agrees_top agree run stack point origin.during.body state).1
+  have top := (SharesKept.agrees_top agree (Realized.run_running.mpr run) stack point origin.during.body state).1
   rw [act] at top
   simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at top
   exact ⟨_, top.1.2.1.2.1, top.1.1.1.2, lower_root origin.during reach run act stack point origin.old⟩
@@ -101,19 +101,19 @@ theorem fits_below_address (law : LawfulCells tc) (fit : holdsFitExcept tc s t b
 end
 
 theorem ObservationOrigin.written_address (origin : ObservationOrigin w m n base)
-    (reach : R.Reached m) (agree : R.AllAgree m) (law : LawfulCells R.tc)
+    (reach : R.run.Reached m) (agree : R.run.AllAgree m) (law : LawfulCells R.tc)
     {x : String} {t : T} {e : RowEntry} {ks : List Place}
     (param : (x, t, .ref) ∈ w.body.params) (member : e ∈ w.body.row)
     (root : e.path.param = x) (writes : e.cat = .writes)
     (held : m.store.root? (.binding w.call.act (entryName x)) = some (.ref base ks))
     (fixed : ∀ y, base.root ≠ .constant y) :
-    RowEdit.addressTy R.tc m.store (R.rootTy w.below m.store) base = some t ∧
-      FitsBelow R.tc m.store (R.rootTy w.below m.store) base := by
+    RowEdit.addressTy R.tc m.store (R.run.rootTy w.below m.store) base = some t ∧
+      FitsBelow R.tc m.store (R.run.rootTy w.below m.store) base := by
   obtain ⟨rt, typed, fits, same⟩ := origin.entry_facts reach agree
   obtain ⟨binding, fit⟩ := written_binding typed fits param member root writes
   have addr : RowEdit.addressTy R.tc m.store rt base = some t :=
     CallFill.address_of_typed fixed (by simpa only [bindingTyped, held] using binding)
-  have lower : RowEdit.addressTy R.tc m.store (R.rootTy w.below m.store) base = some t :=
+  have lower : RowEdit.addressTy R.tc m.store (R.run.rootTy w.below m.store) base = some t :=
     (RowOperands.addressTy_congr rfl same).trans addr
   exact ⟨lower, fits_below_address law (by simpa only [rootSel, held, selFitsExcept] using fit) lower⟩
 

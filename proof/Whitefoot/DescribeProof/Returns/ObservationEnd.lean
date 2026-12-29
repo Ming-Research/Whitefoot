@@ -17,7 +17,7 @@ open CallWrites DescribeProof ClauseReads
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
   {env : Env} {start : EntryStart} {received : start.Formed}
   {now made first atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
-  {W : Ongoing (w.realized src env start received)}
+  {W : Ongoing (w.realized src env start received).run}
   {f : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
   {ctl : Control SourcePt}
 
@@ -29,7 +29,7 @@ theorem support_end {base c : Place} {j : Nat} {b : R.BodyTy}
     (origin : ObservationOrigin W first made base) (h : SupportWindow W c j b)
     (fixed : ∀ x, c.root ≠ .constant x)
     (addr : RowEdit.addressTy (R.cells src) first.store
-      ((w.realized src env start received).rootTy W.below first.store) c = some b)
+      ((w.realized src env start received).run.rootTy W.below first.store) c = some b)
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (row : CallRow R src prior W.call.strand W.call.act made earlier f strand store events ctl)
     (ends : CallEnds R src (now :: prior) W.call.strand made earlier f store events params atEnd ctl)

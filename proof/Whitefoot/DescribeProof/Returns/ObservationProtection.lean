@@ -200,8 +200,9 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
   have running : RunningFrame (R.started src start received) env m0 s st f :=
     ⟨reach, live, found, pend, mode, rest, frames⟩
   have runs := h.runsAt free reach
+  have running := (Realized.run_running (R := w.realized src env start received)).mpr running
   obtain ⟨i', j', b, _, _, loc, code, state, _⟩ :=
-    stateAt_running (R := w.realized src env start received) runs.source.1 running
+    stateAt_running (R := (w.realized src env start received).run) runs.source.1 running
       (fun _ => .inr ⟨trivial, rfl⟩)
   have atNode : w.nodeOf f.point = some (i', j') := loc
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (K.node.symm.trans atNode))

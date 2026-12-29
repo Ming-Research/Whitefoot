@@ -16,7 +16,7 @@ namespace Kernel.ReferentVersions
 
 open CallWrites
 
-variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+variable {C P T : Type} [Code C P] [DecidableEq T] {R : SeqRun C P T}
   {w : Ongoing R} {c p : Place} {b u : T} {j : Nat} {s t : Store}
 
 /-- A window address is interpreted with the root types of the
@@ -127,7 +127,7 @@ theorem SupportWindow.control {m n : Machine P} {e : Event} {a : Access}
     · exact eq
     have miss : a.place.overlaps (c.below [j]) = false := ov_overlaps_of_root eq
     exact (Bool.false_ne_true (miss.symm.trans hit)).elim
-  rcases leaves.source with apart | ⟨st, f, callers, store, evs, ctl, ev, found, pending, mode, stack, res, mem, made⟩ |
+  rcases leaves.source with apart | ⟨st, f, callers, store, evs, ctl, ev, calm, found, pending, mode, stack, res, mem, made⟩ |
     ⟨st, k, above, g, d, found, stack, hd, made⟩ | ⟨q, host, made⟩
   · exact (apart.2.1 a kind write (.inl (by rw [same]; exact h.old))).elim
   · have access : a ∈ RowEvent.accesses evs := by
@@ -137,8 +137,8 @@ theorem SupportWindow.control {m n : Machine P} {e : Event} {a : Access}
         cases made
         exact List.mem_filterMap.mpr ⟨_, mem, rfl⟩
       | refBind => cases made
-    have run : RunningFrame R.code R.env m w.call.strand st f :=
-      ⟨reach.2.2.1, live, found, pending, mode, callers, stack⟩
+    have run : R.Running m w.call.strand st f :=
+      ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, calm⟩, live, found, pending, mode, callers, stack⟩
     obtain ⟨fn, j', body, node, i, out, here⟩ := SharesKept.at_of reach run res
     let d : RowDone C P T := SharesKept.contextOf reach history run stack res here
     have miss := (SupportWindow.row d h during rfl stack addr).2.2.2 a access write
@@ -257,9 +257,9 @@ theorem SupportWindow.host_apart {m : Machine P}
     p.overlaps (c.below [j]) = false := by
   obtain ⟨_, elem⟩ := h.elem
   obtain ⟨st, found, called | waiting⟩ := host
-  · obtain ⟨f, callers, store, evs, name, args, waits, dest, ws, next, pending, mode, stack, res, hp⟩ := called
-    have run : RunningFrame R.code R.env m w.call.strand st f :=
-      ⟨reach.2.2.1, live, found, pending, mode, callers, stack⟩
+  · obtain ⟨f, callers, store, evs, name, args, waits, dest, ws, next, calm, pending, mode, stack, res, hp⟩ := called
+    have run : R.Running m w.call.strand st f :=
+      ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, calm⟩, live, found, pending, mode, callers, stack⟩
     obtain ⟨fn, j', body, node, i, out, here⟩ := SharesKept.at_of reach run res
     let d : RowDone C P T := SharesKept.contextOf reach history run stack res here
     obtain ⟨call⟩ := HostPlaces.host_call d (name := name) (args := args) (waits := waits)

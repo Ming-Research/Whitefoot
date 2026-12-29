@@ -16,7 +16,7 @@ open CallWrites DescribeProof DescribeProof.RootsLive
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
   {env : Env} {start : EntryStart} {received : start.Formed}
   {now made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
-  {W : Ongoing (w.realized src env start received)}
+  {W : Ongoing (w.realized src env start received).run}
   {f : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
   {ctl : Control SourcePt}
 
@@ -48,10 +48,11 @@ private theorem until_next_row (lands : LandsAt w permits src env start received
     have next := lands.earlier ex sub
     have run := execution_suffix _ n _ ex (sub.trans (List.suffix_cons _ _))
     obtain ⟨⟨source, step⟩, _⟩ := execution_tail run
-    have atM := (during.steps (lands.earlier ex row.before).reaches path prev.source
+    have atM := (during.steps (lands.earlier ex row.before).source.2.2.1
+      (path.onRun (w.realized src env start received)) prev.source
       (fun _ => Kernel.live_of_step step)).1
     have straight := direct _ _ priorM
-    have edge := next.source.edge prev.reaches step
+    have edge := next.source.edge prev.source.2.2.1 step
     rcases call_goes prev.source atM edge step straight with deep |
         ⟨st, g, u, evs, out, from_, pending, mode, stack, ret⟩
     · exact above_snoc path step straight deep
@@ -84,7 +85,7 @@ theorem support_waiting {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd :
     (origin : ObservationOrigin W first made base) (h : SupportWindow W c j b)
     (fixed : ∀ x, c.root ≠ .constant x)
     (addr : RowEdit.addressTy (R.cells src) first.store
-      ((w.realized src env start received).rootTy W.below first.store) c = some b)
+      ((w.realized src env start received).run.rootTy W.below first.store) c = some b)
     {fn : HostFn} {args : List Owned} {dest : Place} {writes : List Place} {next : SourcePt}
     {v : Held} {values : List Held}
     (row : CallRow R src prior W.call.strand W.call.act made earlier f strand store events
@@ -107,7 +108,8 @@ theorem support_waiting {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd :
   obtain ⟨_, _, _, step⟩ := next_machine _ atEnd _ ex (sub.trans (List.suffix_cons _ _)) longer
   have live := Kernel.live_of_step step
   obtain ⟨_, _, initial, here⟩ := origin.running
-  have during := (origin.during.steps initial.1 origin.path atCall.source (fun _ => row.ready.1)).1
+  have during := (origin.during.steps (Realized.run_at.mpr initial.1)
+    (origin.path.onRun (w.realized src env start received)) atCall.source (fun _ => row.ready.1)).1
   have segment := until_next_row lands ex direct during row (fun _ eq => by cases eq) _ _ sub within
   have total := append_path origin.path segment
   have a := h.from_entry origin.during initial here origin.chosen fixed origin.path atCall.source (fun _ => row.ready.1) addr
@@ -137,7 +139,7 @@ theorem support_immediate {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd
     (origin : ObservationOrigin W first made base) (h : SupportWindow W c j b)
     (fixed : ∀ x, c.root ≠ .constant x)
     (addr : RowEdit.addressTy (R.cells src) first.store
-      ((w.realized src env start received).rootTy W.below first.store) c = some b)
+      ((w.realized src env start received).run.rootTy W.below first.store) c = some b)
     {fn : HostFn} {args : List Owned} {dest : Place} {writes : List Place} {next : SourcePt}
     {v : Held} {values : List Held}
     (row : CallRow R src prior W.call.strand W.call.act made earlier f strand store events
@@ -155,6 +157,7 @@ theorem support_immediate {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd
   subst y
   have run : RunningFrame (R.started src start received) env made W.call.strand strand f :=
     ⟨atCall.reaches, live, row.running, pending, mode, _, stack⟩
+  have run := (Realized.run_running (R := w.realized src env start received)).mpr run
   have res : (w.realized src env start received).result made strand f =
       .ok store events (.host fn args false dest writes next) := row.row
   obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of atCall.source run res

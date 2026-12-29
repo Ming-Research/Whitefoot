@@ -16,9 +16,9 @@ open CallWrites
 
 section
 variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
-  {m n : Machine P} {w : Ongoing R}
+  {m n : Machine P} {w : Ongoing R.run}
 
-def rowChoices (w : Ongoing R) (s : Store) : Ongoing R :=
+def rowChoices (w : Ongoing R.run) (s : Store) : Ongoing R.run :=
   { w with chosen := fun q => q ∈ writeEntryPlaces s w.body w.call.act }
 
 /-- At entry there are no younger frames and no pending host writes. -/
@@ -40,7 +40,7 @@ theorem at_row_choices {before : Store} {args : List (String × Held)} (begun : 
 
 /-- The comparison needs the ready entry and its path to the call,
 independently of the valuation selected by the symbolic trace. -/
-structure ObservationOrigin (w : Ongoing R) (m n : Machine P) (base : Place) : Prop where
+structure ObservationOrigin (w : Ongoing R.run) (m n : Machine P) (base : Place) : Prop where
   during : w.At m
   chosen : ∀ q, w.chosen q → q ∈ writeEntryPlaces m.store w.body w.call.act
   running : ∃ st f, RunningFrame R.code R.env m w.call.strand st f ∧ f.act = w.call.act
@@ -55,17 +55,17 @@ theorem origin_of_begun {before : Store} {args : List (String × Held)} (begun :
   obtain ⟨st, f, run, here⟩ := begun.running
   have during := at_row_choices begun
   have old := during.passed_old begun.reached run here root (ts := [base]) rfl
-  exact ⟨during, fun _ h => h, begun.running, old.1 base List.mem_cons_self, path⟩
+  exact ⟨during, fun _ h => h, ⟨st, f, Realized.run_running.mp run, here⟩, old.1 base List.mem_cons_self, path⟩
 
 /-- At the next ready row of this activation the same lower frames
 determine its depth, and the running node belongs to the saved body. -/
 theorem ObservationOrigin.ready {base : Place} (origin : ObservationOrigin w m n base)
-    (reach : R.Reached n) {f : Frame P} (ready : Ready n w.call.strand f) (here : f.act = w.call.act) :
+    (reach : R.run.Reached n) {f : Frame P} (ready : Ready n w.call.strand f) (here : f.act = w.call.act) :
     w.At n ∧ (∃ j, R.nodeOf f.point = some (w.call.fn, j)) ∧
       ∃ st, n.strand? w.call.strand = some st ∧ st.frames = f :: w.below := by
   obtain ⟨_, _, first, _⟩ := origin.running
   obtain ⟨live, st, found, _, _, _, callers, stack⟩ := ready
-  have now := (origin.during.steps first.1 origin.path reach (fun _ => live)).1
+  have now := (origin.during.steps (Realized.run_at.mpr first.1) (origin.path.onRun R) reach (fun _ => live)).1
   obtain ⟨above, g, shape, act, point, _⟩ := now.parts found
   have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some found)
   rw [stack] at shape order
@@ -90,11 +90,11 @@ theorem origin_at_ready {n : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} (ready : Ready n s f)
     {x : String} {base : Place} {ks : List Place}
     (root : (R.reading src n prior s f).entry.root? (.binding f.act (entryName x)) = some (.ref base ks)) :
-    ∃ W : Ongoing (w.realized src env start received), ∃ m earlier,
+    ∃ W : Ongoing (w.realized src env start received).run, ∃ m earlier,
       Begins (n :: prior) s f.act m earlier ∧ (R.reading src n prior s f).entry = m.store ∧
       W.call.strand = s ∧ W.call.act = f.act ∧ ObservationOrigin W m n base := by
-  have all : ∀ k l, (k :: l) <:+ (n :: prior) → (w.realized src env start received).Reached k ∧
-      (w.realized src env start received).AgreedRun k := fun k l sub => (runs.suffix ex sub).owned
+  have all : ∀ k l, (k :: l) <:+ (n :: prior) → (w.realized src env start received).run.Reached k ∧
+      (w.realized src env start received).run.AgreedRun k := fun k l sub => (runs.suffix ex sub).owned
   obtain ⟨live, st, found, _, _, _, rest, frames⟩ := id ready
   have origin := began (R := w.realized src env start received) prior n ex direct all live found (pre := []) frames
   cases origin with
@@ -107,7 +107,7 @@ theorem origin_at_ready {n : Machine SourcePt} {prior : List (Machine SourcePt)}
     have saved := entry_begins runs.toLandsAt ex ready begins
     rw [saved, act] at root
     rw [depth] at path
-    have initial := runs.source.earlier (.refl _) runs.reaches
+    have initial := runs.source.earlier (Realized.run_at.mpr (.refl _)) (Realized.run_passes.mpr runs.reaches)
     obtain ⟨b, body, _⟩ := initial.2.2.2.2.2
     have begun := start_begun initial body
     refine ⟨_, _, _, begins, saved, ?_, ?_, origin_of_begun begun root path⟩
@@ -118,9 +118,9 @@ theorem origin_at_ready {n : Machine SourcePt} {prior : List (Machine SourcePt)}
     rw [saved, act] at root
     rw [depth] at path
     obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, point, caller, atNode, last, called, _, body, _⟩ :=
-      call_sides runs.static from_.1 from_.2.2.2.2.2.1 (SharesKept.running_of from_ pending mode stack) stack row
+      call_sides runs.static from_.1 from_.2.2.2.2.2.1 (Realized.run_running.mp (SharesKept.running_of from_ pending mode stack)) stack row
     obtain ⟨pos, begun, _⟩ :=
-      call_checked from_ (runs.source.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above path.above))
+      call_checked from_ (runs.source.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path.above)))
         pending mode stack row point caller atNode last called body
     refine ⟨_, _, _, begins, saved, ?_, ?_, origin_of_begun begun root path⟩
     · rfl
@@ -137,7 +137,7 @@ theorem origin_at_call {m now made : Machine SourcePt} {ms prior earlier : List 
     (row : CallRow R src prior s act made earlier f strand store events ctl)
     {x : String} {base : Place} {ks : List Place}
     (root : (R.reading src made earlier s f).entry.root? (.binding act (entryName x)) = some (.ref base ks)) :
-    ∃ W : Ongoing (w.realized src env start received), ∃ first before,
+    ∃ W : Ongoing (w.realized src env start received).run, ∃ first before,
       Begins (made :: earlier) s act first before ∧ (R.reading src made earlier s f).entry = first.store ∧
       W.call.strand = s ∧ W.call.act = act ∧ ObservationOrigin W first made base ∧
       strand.frames = f :: W.below ∧ ∃ j, w.nodeOf f.point = some (W.call.fn, j) := by
@@ -164,7 +164,7 @@ open FormsProof
 /-- The independent description at the calling machine identifies the
 entry node. Only its function is used, never its choice of inputs. -/
 theorem ObservationOrigin.body_eq {m made first : Machine SourcePt} {prior earlier before : List (Machine SourcePt)}
-    {W : Ongoing (w.realized src env start received)} {base : Place}
+    {W : Ongoing (w.realized src env start received).run} {base : Place}
     (origin : ObservationOrigin W first made base)
     (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env)
