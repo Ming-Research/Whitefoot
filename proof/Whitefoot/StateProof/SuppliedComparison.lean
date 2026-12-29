@@ -105,6 +105,22 @@ offsets. No inequality on logical indices alone suffices. -/
 def DifferentBranches (a b : ComparedPart) : Prop :=
   ∃ p pre u v xs ys, Branch p pre u xs a ∧ Branch p pre v ys b ∧ u ≠ v
 
+/-- In insert_at the filled slots and next can both be covered by
+one write. The existence of next bounds both logical offsets by the
+capacity, exactly the domain of the slot law in LawfulCells. -/
+theorem filled_next {p : Place} {slot : Nat → Nat} {n c i j : Nat} {xs ys : Path}
+    (inj : ∀ x y, x < c → y < c → slot x = slot y → x = y)
+    (filled : i ∈ (partOffsets .filled n c).map slot)
+    (next : j ∈ (partOffsets .next n c).map slot)
+    (left : Branch p [Layout.slots] i xs a) (right : Branch p [Layout.slots] j ys b) :
+    DifferentBranches a b := by
+  refine ⟨p, [Layout.slots], i, j, xs, ys, left, right, ?_⟩
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp filled
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp next
+  obtain ⟨rfl, lt⟩ := mem_partOffsets_next.mp hy
+  have before := mem_partOffsets_filled.mp hx
+  exact fun eq => (Nat.ne_of_lt before) (inj _ _ (Nat.lt_trans before lt) lt eq)
+
 variable [DecidableEq T] {r : Realization T P} {m : Machine P} {fr : Frame P}
   {fn : String} {i : Nat} {passed : List (String × Held)}
 
