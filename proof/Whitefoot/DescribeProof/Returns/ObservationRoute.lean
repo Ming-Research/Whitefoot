@@ -160,7 +160,7 @@ theorem FnRow.edit_route {R : Reader} {w : Witness R} {permits : HostPermits} {s
           ∃ suffix, RegionReads.PathTyped (R.cells src) t ((e.path.place (Ty := R.BodyTy)).steps ++ suffix) := by
   letI := R.bodyTypes src
   obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
-  obtain ⟨t, param, signature⟩ := listed_at_entry h hg listed name node code view formal version type
+  obtain ⟨t, param, signature⟩ := listed_at_entry h.static hg listed name node code view formal version type
   obtain ⟨region, member, plain, part, mem, terminal, z, physical, above⟩ :=
     attributed_selection formal capture version type attr
   let eval := frozenIndex (st.applyAll pre) a.entry (a.inputs d) d

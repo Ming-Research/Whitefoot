@@ -51,7 +51,7 @@ theorem observation_entry {g : SourceFn} {body : Body R.BodyTy}
   subst body'
   have full : (SPt.of b.g.point, some b.st, b.before ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     simpa using (call_formed h.accepts h.reads b.at_.into b.at_.state).2
-  obtain ⟨t, param, listed⟩ := listed_at_entry h hg full name node K.code K.view formal root type
+  obtain ⟨t, param, listed⟩ := listed_at_entry h.static hg full name node K.code K.view formal root type
   obtain ⟨atFn, _, _, atState⟩ := ViewsProof.viewAt_some K.view
   obtain ⟨e, mem, cat, ne⟩ := other
   obtain ⟨c, ps, member, res, nd⟩ := declared_writer (own := fn.boundary) same
