@@ -701,7 +701,7 @@ theorem read_origin {r} (hr : r ∈ fnReads prm sp src f) :
   cases into <;> cases eq
   exact hu
 
-theorem output_origin (reads : List (Occurrence σ)) (p : SPt) :
+theorem output_origin (reads : List (EdgeLayout.Occurrence σ)) (p : SPt) :
     output reads p = p ∨ ∃ a ∈ reads, a.point = p ∧
       ∃ b ∈ reads, b.pos = a.pos ∧ output reads p = b.point := by
   unfold output previousRead
@@ -709,17 +709,17 @@ theorem output_origin (reads : List (Occurrence σ)) (p : SPt) :
   | none => exact .inl rfl
   | some a =>
     refine .inr ⟨a, List.mem_of_find?_eq_some first,
-      beq_iff_eq.mp (List.find?_some (p := fun r => r.point == p) first), ?_⟩
+      beq_iff_eq.mp (List.find?_some (p := fun r : EdgeLayout.Occurrence σ => r.point == p) first), ?_⟩
     simp only [Option.map_some, Option.getD_some]
     cases second : reads.find? (·.pos == a.pos) with
     | none => exact ⟨a, List.mem_of_find?_eq_some first, rfl, rfl⟩
     | some b =>
       exact ⟨b, List.mem_of_find?_eq_some second,
-        beq_iff_eq.mp (List.find?_some (p := fun r => r.pos == a.pos) second), rfl⟩
+        beq_iff_eq.mp (List.find?_some (p := fun r : EdgeLayout.Occurrence σ => r.pos == a.pos) second), rfl⟩
 
 /-- Within a stage the read takes the join, or the transfer takes an
 input of a representative. All these points are at the same position. -/
-theorem stage_input (reads : List (Occurrence σ)) {pos s} (found : stage prm src f reads pos = some s)
+theorem stage_input (reads : List (EdgeLayout.Occurrence σ)) {pos s} (found : stage prm src f reads pos = some s)
     {y : SPt × Into σ SPt} (hy : y ∈ s.points) {x} (hx : x ∈ takes y.2) :
     ∃ a ∈ reads, a.pos = pos ∧ a.point = y.1 ∧
       ∃ b ∈ reads, b.pos = pos ∧ (x = readInput reads b ∨ x = (b.point, [])) := by

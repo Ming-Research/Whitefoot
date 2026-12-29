@@ -190,6 +190,41 @@ theorem terminal_slot (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
     obtain ⟨lt, at', _⟩ := List.findIdx?_eq_some_iff_getElem.mp hit
     exact ⟨n, ins[n], rfl, List.getElem?_eq_getElem lt, beq_iff_eq.mp at'⟩
 
+/-- The index used by the arrival selects the same point and pending
+acts in the symbolic join. With one predecessor there is only a step. -/
+theorem terminal_transfer (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (headed : headerOf e.passed = none)
+    {r} (made : joinedOf prm src f (fnDistinct prm sp src f) e.dst = some r) :
+    let p := EdgeLayout.output (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e).2.2.1.1
+    let ins := (fnDistinct prm sp src f).filter fun c => c.1.dst == e.dst && c.2.2.2.isNone
+    ∃ b ∈ ins, b.2.2.1.1 = p ∧
+      ((r.1.2 = .step p b.2.2.1.2 ∧ r.2.2 = none) ∨
+        ∃ j fk n es, r.1.2 = .join j fk (ins.map (·.2.2.1)) ∧ r.2.2 = some (e.dst, j, es) ∧
+          ins.findIdx? (fun c => c.2.2.1.1 == p) = some n ∧
+          (ins.map (·.2.2.1))[n]? = some (p, b.2.2.1.2)) := by
+  intro p ins
+  obtain ⟨n, b, index, at', point⟩ := terminal_slot prm sp src f he headed
+  have point : b.2.2.1.1 = p := point
+  have mem : b ∈ ins := List.mem_of_getElem? at'
+  refine ⟨b, mem, point, ?_⟩
+  unfold joinedOf at made
+  dsimp only at made
+  split at made
+  · cases made
+  · rename_i e1 vs1 last1 hdr1 one
+    have single : ins = [(e1, vs1, last1, hdr1)] := one
+    rw [single] at mem
+    cases List.mem_singleton.mp mem
+    cases made
+    exact .inl ⟨by rw [← point], rfl⟩
+  · split at made
+    · cases made
+      refine .inr ⟨_, _, n, _, rfl, rfl, index, ?_⟩
+      have atB : ins[n]? = some b := at'
+      rw [List.getElem?_map, atB, Option.map_some]
+      exact congrArg some (Prod.ext point rfl)
+    · cases made
+
 /-- Every retained back input uses the output of one original walk,
 with precisely that walk's pending acts. -/
 theorem back_origin (reads : List (EdgeLayout.Occurrence σ)) :
