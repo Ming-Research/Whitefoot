@@ -44,12 +44,8 @@ structure WriterFacts (J : Judges Q) (r : LaunchReading SourcePt Q T) (m : Machi
 
 theorem MemberLaunch.binding_cell (L : MemberLaunch c env ms p j st g members cells next z l)
     {cl : Cell} (mem : cl ∈ cells) :
-    (∃ act name, cl.cell.root = .binding act name) ∧ cl.elements = none := by
-  obtain ⟨_, _, _, _, _, _, row⟩ := L.site
-  obtain ⟨_, _, _, listed, _⟩ := SiteCode.launch_row (c := c.code) row
-  rw [listed] at mem
-  obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
-  exact ⟨⟨_, _, rfl⟩, rfl⟩
+    (∃ act name, cl.cell.root = .binding act name) ∧ cl.elements = none :=
+  SiteCode.binding_cell (c := c.code) L.site mem
 
 omit [DecidableEq T] in
 theorem MemberLaunch.occurs (L : MemberLaunch c env ms p j st g members cells next z l)
