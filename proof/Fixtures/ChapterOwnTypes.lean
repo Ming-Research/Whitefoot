@@ -89,6 +89,7 @@ private theorem entriesFree {x : String} {t : Ty} (decl : entriesBody.decl? x = 
 example : coversBindings (ChapterInput.Placeable input) := by
   intro x t decl u part
   have free := entriesFree decl
+  clear decl
   induction part with
   | here => exact (ChapterInput.part_free free).1
   | part child _ ih => exact ih (ChapterInput.runFree_child fields free child)
