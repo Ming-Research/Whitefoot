@@ -1053,7 +1053,7 @@ theorem initial (checks : R.EntryChecks) (law : LawfulCells R.tc) (first : ∀ H
   · rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at ho
     cases ho
   · rw [Machine.start_outstanding]
-    simp [hands, part, mark, claimed, kids, awaited, heldCount, Mode.begun, Machine.start, Machine.startAt]
+    simp [hands, part, mark, claimed, kids, awaited, Mode.begun, Machine.start, Machine.startAt]
   · obtain ⟨i, x, rfl, get, _, value⟩ := state h
     obtain rfl := Held.owned.inj value
     obtain ⟨_, t, _, fits, walked⟩ := entry.objects i x get

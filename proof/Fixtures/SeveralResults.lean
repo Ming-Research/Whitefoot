@@ -201,4 +201,14 @@ def handleEntry (both : Bool) : Lowered where
     !(withResults (vs.take 1)).releasedOnce && !(withResults (vs ++ [h])).releasedOnce
 #guard (checkRun (pairEntry 1)).exit.isNone
 
+-- A host end exempts the terminal balance alone. Extra ends and a free
+-- without a consuming access must still fail independently.
+#guard match OwnCounter.terminatedAfterShare with
+  | none => false
+  | some r =>
+    let append := fun ks => ({ r with machine := r.machine.emit [] ks } : Report)
+    let e := EvKind.handleEnd ([], 0)
+    r.releasedOnce && (append [e]).releasedOnce && !(append [e, e]).releasedOnce &&
+      !(append [.free 0]).releasedOnce
+
 end SeveralResults
