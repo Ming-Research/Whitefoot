@@ -1,0 +1,55 @@
+program	module	function	result	node#role#ordinal	subject
+firn	commands	list_room	decided true	1167.0.13.0.4.0.0#OP-5#0	target >= old_length
+firn	commands	run_combine	not proved CallRequirement	1914.0.8.0.3.0.0.0.0#requires:set_combine_body:1947.0.3.0#0	open: REL-6 at `set_combine_body(sequence: &sequence, journal: &journal, slots: slots, keys: &keys, access_keys: &keys, ranks: &ranks, client: client, env: env, operation: operation, storing: storing, members: &members)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_copy	not proved CallRequirement	1081.0.13.0.5.0.0.0.0#requires:copy_body:1077.0.3.0#0	open: REL-6 at `copy_body(sequence: &sequence, journal: &journal, access_keys: &keys, slots: slots, source: pair.source, target: pair.target, client: client, replace: plan.replace)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_del	not proved Bounds	1045.0.8.0.4.0.2.0.0.0.0.1.3.0.0.0.2#OP-4#0	open: OP-4 at `&slots^[at]`: at < &slots^.len; first not derived: -
+firn	commands	run_exists	not proved CallRequirement	1046.0.15.0.4.0.3.0.2.0.1.0.1.0.0#requires:refresh_access_at:363.0.3.0#0	open: REL-6 at `refresh_access_at(journal: &journal, slots: slots, access_keys: &keys, index: rank, client: client)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_exists	not proved CallRequirement	1046.0.15.0.5.0.1.0.0#requires:log_group_commit:302.0.3.0#0	open: REL-6 at `pkg::store::log_group_commit(meta: m, sequence: &sequence, budget: &log_budget)`: log_budget.group_start <= m^.log.inner.len; first not derived: log_budget.group_start <= m^.log.inner.len
+firn	commands	run_exists	not proved HeaderInvariant	1046.0.15.0.4.0.1#INV-1#0	open: REL-6 at `invariant aligned: slots^.len == keys.len`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_exists	not proved HeaderInvariant	1046.0.15.0.4.0.2#INV-1#0	open: REL-6 at `invariant group_offset: log_budget.group_start <= m^.log.inner.len`: log_budget.group_start <= m^.log.inner.len; first not derived: log_budget.group_start <= m^.log.inner.len
+firn	commands	run_lmove	not proved CallRequirement	1205.0.9.0.3.0.0.0.0#requires:lmove_body:1239.0.3.0#0	open: REL-6 at `lmove_body(sequence: &sequence, journal: &journal, access_keys: &ks, slots: slots, source: pair.source, destination: pair.target, client: client, from_head: from_head, to_head: to_head)`: ks.len == slots^.len; first not derived: ks.len == slots^.len
+firn	commands	run_msetnx	not proved Bounds	2459.0.14.0.5.0.4.0.0.0.0.1.3.0.0.0.2#OP-4#0	open: OP-4 at `&slots^[rank]`: rank < &slots^.len; first not derived: -
+firn	commands	run_msetnx	not proved CallRequirement	2459.0.14.0.5.0.3.0.0#requires:refresh_access_at:363.0.3.0#0	open: REL-6 at `refresh_access_at(journal: &journal, slots: slots, access_keys: &keys, index: rank, client: client)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_msetnx	not proved CallRequirement	2459.0.14.0.5.0.3.0.0#requires:refresh_access_at:363.0.3.1#0	open: REL-6 at `refresh_access_at(journal: &journal, slots: slots, access_keys: &keys, index: rank, client: client)`: rank < slots^.len; first not derived: rank < slots^.len
+firn	commands	run_msetnx	not proved CallRequirement	2459.0.14.0.7.0.1.0.0#requires:log_group_commit:302.0.3.0#0	open: REL-6 at `pkg::store::log_group_commit(meta: m, sequence: &sequence, budget: &log_budget)`: log_budget.group_start <= m^.log.inner.len; first not derived: log_budget.group_start <= m^.log.inner.len
+firn	commands	run_msetnx	not proved HeaderInvariant	2459.0.14.0.5.0.1#INV-1#0	open: REL-6 at `invariant aligned: slots^.len == keys.len`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_msetnx	not proved HeaderInvariant	2459.0.14.0.5.0.2#INV-1#0	open: REL-6 at `invariant group_offset: log_budget.group_start <= m^.log.inner.len`: log_budget.group_start <= m^.log.inner.len; first not derived: log_budget.group_start <= m^.log.inner.len
+firn	commands	run_msetnx	not proved HeaderInvariant	2459.0.14.0.6.0.1.0.1#INV-1#0	open: REL-6 at `invariant stored_group_offset: log_budget.group_start <= m^.log.inner.len`: log_budget.group_start <= m^.log.inner.len; first not derived: log_budget.group_start <= m^.log.inner.len
+firn	commands	run_rename	not proved CallRequirement	1079.0.10.0.5.0.0.0.0#requires:rename_body:1073.0.3.0#0	open: REL-6 at `rename_body(sequence: &sequence, journal: &journal, access_keys: &keys, slots: slots, source: pair.source, target: pair.target, client: client, fresh: fresh)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_sintercard	not proved CallRequirement	1915.0.9.0.3.0.0.0.0#requires:sintercard_body:1952.0.3.0#0	open: REL-6 at `sintercard_body(sequence: &sequence, journal: &journal, slots: slots, keys: &keys, access_keys: &keys, ranks: &ranks, client: client, env: env, limit: plan.limit)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_smove	not proved CallRequirement	1906.0.7.0.3.0.0.0.0#requires:smove_body:1941.0.3.0#0	open: REL-6 at `smove_body(sequence: &sequence, journal: &journal, access_keys: &keys, slots: slots, source: pair.source, destination: pair.target, client: client)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_zalg	not proved CallRequirement	2637.0.10.0.3.0.0.0.0#requires:zalg_body:2635.0.3.0#0	open: REL-6 at `zalg_body(sequence: &sequence, journal: &journal, slots: slots, keys: &keys, access_keys: &keys, ranks: &ranks, client: client, plan: &plan, operation: operation, storing: storing, counting: counting, result: &result)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_zmpop	not proved CallRequirement	2669.0.9.0.3.0.0.0.0#requires:zmpop_body:2666.0.3.0#0	open: REL-6 at `zmpop_body(sequence: &sequence, journal: &journal, slots: slots, access_keys: &keys, ranks: &ranks, client: client, input: input, args: args, from_top: plan.from_top)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	commands	run_zrangestore	not proved CallRequirement	2728.0.14.0.3.0.0.0.0#requires:zrangestore_body:2726.0.3.0#0	open: REL-6 at `zrangestore_body(sequence: &sequence, journal: &journal, slots: slots, access_keys: &keys, ranks: &ranks, client: client, walk: &walk, source: pair.source, target: pair.target, result: &result)`: keys.len == slots^.len; first not derived: keys.len == slots^.len
+firn	package/halo/vm	move_results	not proved Bounds	259.0.8.0.5.0.5.0.4.0.0.3#OP-4#0	open: OP-4 at `[d]`: d < length; first not derived: -
+firn	package/halo/vm	move_results	not proved IntegerDomain	259.0.8.0.5.0.5.0.1.0.0.0#OP-17#0	open: OP-17 at `dest + i`: dest +defined i; first not derived: -
+firn	scripting	eval	not proved CallRequirement	348.0.32.0.10.0.3.0.2.16.0.2.0.8.0.1.0.1.0.0.3.0.0#requires:restore_access_entries:272.0.3.0#0	open: REL-6 at `pkg::store::restore_access_entries(journal: &env.access, declared: &declared, slots: t)`: declared.len == t^.len; first not derived: declared.len == t^.len
+firn	scripting	eval	not proved CallRequirement	348.0.32.0.10.0.3.0.2.16.0.2.0.8.0.1.0.2.2.0.1.0#requires:answer_call_entries:346.0.4.0#0	open: REL-6 at `answer_call_entries::<ScriptCommands>(sequence: &sequence, engine: &pooled.engine, env: &env, slots: t, declared: &declared, undo: &undo, due: &due, meta: m, effects: &effects, keys_env: keys_env, client: client, time: time, budget: more)`: declared.len == t^.len; first not derived: declared.len == t^.len
+firn	scripting	eval	not proved CallRequirement	348.0.32.0.10.0.3.0.2.16.0.2.0.8.0.1.0.5.0.0.2.0.0#requires:restore_access_entries:272.0.3.0#0	open: REL-6 at `pkg::store::restore_access_entries(journal: &env.access, declared: &declared, slots: t)`: declared.len == t^.len; first not derived: declared.len == t^.len
+firn	scripting	eval	not proved HeaderInvariant	348.0.32.0.10.0.3.0.2.16.0.2.0.8.0.0#INV-1#0	open: REL-6 at `invariant aligned: t^.len == declared.len`: declared.len == t^.len; first not derived: declared.len == t^.len
+firn	server	config_dir_walk	decided true	433.0.6.0.3.0.6.0.1.0.3.0.0#OP-5#0	second < to
+halo	package/halo/vm	move_results	not proved Bounds	259.0.8.0.5.0.5.0.4.0.0.3#OP-4#0	open: OP-4 at `[d]`: d < length; first not derived: -
+halo	package/halo/vm	move_results	not proved IntegerDomain	259.0.8.0.5.0.5.0.1.0.0.0#OP-17#0	open: OP-17 at `dest + i`: dest +defined i; first not derived: -
+snowghost	css/selectors	classify_n_text	not proved CallRequirement	605.0.24.0.0.0#requires:digits_span_to_i32_negated:601.0.3.0#0	open: REL-6 at `digits_span_to_i32_negated(values: values, start: digits_start, end: end)`: digits_start <= end; first not derived: digits_start <= end
+snowghost	css/selectors	sibling_positions	decided true	901.0.17.0.0#OP-5#0	0_u64 < table.inner.len
+snowghost	css/selectors	sibling_positions	decided true	901.0.20.0.4.0.2.0.1.3.0.1.0.1.5.0.0#OP-5#0	fits_0
+snowghost	css/selectors	sibling_positions	decided true	901.0.20.0.4.0.2.0.1.3.0.1.0.1.7.0.9.0.0#OP-5#0	fits_2
+snowghost	css/selectors	sibling_positions	decided true	901.0.20.0.7.0.2.0.1.3.0.1.0.1.5.0.0#OP-5#0	fits_1
+snowghost	css/selectors	sibling_positions	decided true	901.0.20.0.7.0.2.0.1.3.0.1.0.1.7.0.5.0.0#OP-5#0	fits_3
+snowghost	dom	relocate	unanswered LocalInvariant	522.0.7.0.4.0#PRF-1#0	bare name
+snowghost	image/png	expand_gray_alpha16	unanswered LocalInvariant	32.0.7.0.2.0#PRF-1#0	decimal multiplicity
+snowghost	image/png	expand_indexed8	unanswered LocalInvariant	28.0.6.0.8.0#PRF-1#0	decimal multiplicity
+snowghost	image/png	expand_indexed_packed	unanswered LocalInvariant	29.0.9.0.18.0#PRF-1#0	decimal multiplicity
+snowghost	image/png	expand_rgb16	unanswered LocalInvariant	35.0.12.0.2.0#PRF-1#0	decimal multiplicity
+snowghost	image/png	expand_rgb8	unanswered LocalInvariant	34.0.11.0.2.0#PRF-1#0	decimal multiplicity
+snowghost	image/png	expand_rgb8_opaque	unanswered LocalInvariant	33.0.5.0.2.0#PRF-1#0	decimal multiplicity
+snowghost	image/png	expand_rgba16	unanswered LocalInvariant	37.0.7.0.2.0#PRF-1#0	decimal multiplicity
+snowghost	image/png	scatter_pixels	unanswered LocalInvariant	90.0.10.0.10.0#PRF-1#0	decimal multiplicity
+snowghost	layout	atom_is	decided true	1219.0.5.0.7.0.3.0.2.0.0#OP-5#0	position < atoms^.text.inner.len
+snowghost	oracle/layout	mode_of	decided true	1338.0.4.0.1.2.0.5.0.2.0.2.0.2.0.0#OP-5#0	at < mode_words.len
+snowghost	proto/style	intern_one_group	unanswered LocalInvariant	795.0.10.0.5.0#PRF-1#0	decimal multiplicity
+snowghost	proto/style	verify_group	unanswered LocalInvariant	798.0.12.0.4.0#PRF-1#0	decimal multiplicity
+snowghost	style	match_all	not proved LocalInvariant	963.0.18.0.8.0#PRF-1#0	winners_within
+snowghost	style	match_all	redundant certificate	-	winners_within
+snowghost	style	word_index	decided true	995.0.10.0.3.0.4.0.2.0.2.0.3.0.0#OP-5#0	inner
+snowghost	tools/html_entities	entity_before	decided true	77.0.12.0.3.0.0#OP-5#0	cap_ok

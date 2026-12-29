@@ -16,7 +16,7 @@ fn gate(x: u8) -> out: u8 pure waits contract {
 fn start(a: u8) -> total: u8 pure waits {
   let pending = spawn gate(x: a);
   invariant ready: pending >= 0_u8 {
-    use 0 times (a >= 0_u8);
+    use (a >= 0_u8);
   }
   let seen = pending;
   let quotient = 100_u8 / a;

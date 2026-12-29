@@ -1,0 +1,20 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn spend(value: Cell) -> result: u64 pure {
+  return value.n;
+}
+
+fn probe(start: Cell, fresh: Cell) -> result: u64 pure {
+  doc "REF-2: An argument moves the owner.";
+  let w = move start;
+  let r = &w.n;
+  let got = spend(value: move w);
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

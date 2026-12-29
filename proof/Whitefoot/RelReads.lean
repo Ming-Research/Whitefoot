@@ -323,7 +323,7 @@ theorem rel_derefStep_owned (v : Owned) : derefStep (.owned v) .whole = none := 
 
 theorem rel_derefStep_ref (p : Place) (keys : List Place) : derefStep (.ref p keys) .whole = some (.inl p) := rfl
 
-theorem rel_derefStep_range (b : Place) (es keys : List Place) :
+theorem rel_derefStep_range (b : RunBase) (es keys : List Place) :
     derefStep (.range b es keys) .whole = none := rfl
 
 /-- The cursor a valid reference's referent selection reaches in the store `s`:
@@ -789,6 +789,12 @@ end
 
 theorem Term.isRow_of_isRead {t : Term} (h : t.isRead = true) : t.isRow = false := by
   cases t <;> first | rfl | (simp [Term.isRead] at h)
+
+theorem Term.isRow_of_isOperand {t : Term} (h : t.isOperand = true) : t.isRow = false := by
+  cases t <;> first | rfl | (simp [Term.isOperand, Term.isRead] at h)
+
+theorem Term.isOperand_of_isRead {t : Term} (h : t.isRead = true) : t.isOperand = true := by
+  cases t <;> first | rfl | exact h
 
 theorem Term.isRow_of_ne {t : Term} (h : ∀ q tys args, t ≠ .row q tys args) : t.isRow = false := by
   cases t <;> first | rfl | exact absurd rfl (h _ _ _)

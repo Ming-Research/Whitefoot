@@ -1,11 +1,9 @@
-//! [SHARE-1, SHARE-3] the maps a value holds at paths of struct fields, itself
-//! included. Under the draft's rules each such map of a shared object's state
-//! has a lock of its own, and a statement that holds another part of the
-//! state reads the map's address without that lock, so the map stays where it
-//! is while it is reachable: a write of a value over one exchanges the
-//! entries and keeps the address. A map below an element, a `Box`, an enum's
-//! payload or another map's entry has no lock of its own and moves as its
-//! address does.
+//! [SHARE-1, SHARE-3] the maps a value holds at paths of struct fields, itself included. Each such
+//! map of a shared object's state has a lock of its own, and a statement that holds another part of
+//! the state reads the map's address without that lock, so the map stays where it is while it is
+//! reachable: a write of a value over one exchanges the entries and keeps the address. A map below
+//! an element, a `Box`, an enum's payload or another map's entry has no lock of its own and moves
+//! as its address does.
 
 use super::*;
 

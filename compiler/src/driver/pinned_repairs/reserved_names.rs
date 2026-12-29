@@ -1,4 +1,4 @@
-//! Names written with a reserved lowercase spelling [FORM-3, OP-1], each
+//! Names written with a reserved lowercase spelling [FORM-3, OP-7], each
 //! pinned with the rename its rejection names carried out.
 //!
 //! A fixed grammar word is refused by the grammar where IDENT is expected, and
@@ -34,9 +34,10 @@ pub(super) const RESERVED_NAMES: &[RepairPair] = &[
   return std::process::exit_status(code: checked);
 }
 "#,
-        rule: "FORM-3",
+        rule: "TYPE-6",
         sentences: &[
-            "\n  mechanical_fix: `checked` is reserved: it is a mode word, the mode suffix of the operation spellings `+checked`, `-checked`, `*checked`, `/checked`, `%checked`, `ineg.checked`, `cvt.checked` and `iabs.checked`, and no declaration may use a mode word [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `checked_value`\n",
+            "]: ReservedName\n",
+            "\n  mechanical_fix: `checked` is reserved: it is a mode word, the mode suffix of the operation spellings `+checked`, `-checked`, `*checked`, `/checked`, `%checked`, `ineg.checked`, `cvt.checked` and `iabs.checked`, and no declaration may use a mode word [OP-7, TYPE-6]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `checked_value`\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   let checked_value = 1_u8;
@@ -59,7 +60,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "FORM-3",
         sentences: &[
-            "\n  mechanical_fix: `is` is reserved: it is a fixed word of the grammar of a routed postcondition's result route [GRAM-2] and a range variant relation [GRAM-5], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `is_value`\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: `is` is reserved: it is a fixed word of the grammar of a routed postcondition's result route [REL-1] and a relation [REL-1], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `is_value`\n",
         ],
         repaired: &[br#"fn pass(is_value: u8) -> result: u8 pure {
   return is_value;
@@ -82,9 +84,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: value);
 }
 "#,
-        rule: "FORM-3",
+        rule: "TYPE-6",
         sentences: &[
-            "\n  mechanical_fix: `wrap` is reserved: it is a mode word, the mode suffix of the operation spellings `+wrap`, `-wrap`, `*wrap`, `ineg.wrap`, `cvt.wrap`, `ishl.wrap`, `ishr.wrap` and `iabs.wrap`, and no declaration may use a mode word [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `wrap_value`\n",
+            "]: ReservedName\n",
+            "\n  mechanical_fix: `wrap` is reserved: it is a mode word, the mode suffix of the operation spellings `+wrap`, `-wrap`, `*wrap`, `ineg.wrap`, `cvt.wrap`, `ishl.wrap`, `ishr.wrap` and `iabs.wrap`, and no declaration may use a mode word [OP-7, TYPE-6]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `wrap_value`\n",
         ],
         repaired: &[br#"fn pass(wrap_value: u8) -> result: u8 pure {
   return wrap_value;
@@ -93,32 +96,6 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   let value = pass(wrap_value: 1_u8);
   return std::process::exit_status(code: value);
-}
-"#],
-    },
-    RepairPair {
-        // The construction's field label is a use of the field.
-        name: "reserved-field-grammar-word.wf",
-        rejected: br#"struct Gauge {
-  held: u8;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let gauge = Gauge(held: 1_u8);
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "FORM-3",
-        sentences: &[
-            "\n  mechanical_fix: `held` is reserved: it is a fixed word of the grammar of a held clause [GRAM-2], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `held_value`\n",
-        ],
-        repaired: &[br#"struct Gauge {
-  held_value: u8;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let gauge = Gauge(held_value: 1_u8);
-  return std::process::exit_status(code: 0_u8);
 }
 "#],
     },
@@ -136,9 +113,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FORM-3",
+        rule: "TYPE-6",
         sentences: &[
-            "\n  mechanical_fix: `sat` is reserved: it is a mode word, the mode suffix of the operation spellings `+sat`, `-sat` and `*sat`, and no declaration may use a mode word [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `sat_value`\n",
+            "]: ReservedName\n",
+            "\n  mechanical_fix: `sat` is reserved: it is a mode word, the mode suffix of the operation spellings `+sat`, `-sat` and `*sat`, and no declaration may use a mode word [OP-7, TYPE-6]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `sat_value`\n",
         ],
         repaired: &[br#"struct Meter {
   sat_value: u8;
@@ -146,43 +124,6 @@ fn main() -> status: std::process::ExitStatus pure {
 
 fn main() -> status: std::process::ExitStatus pure {
   let meter = Meter(sat_value: 1_u8);
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
-        name: "reserved-match-binder-grammar-word.wf",
-        rejected: br#"fn probe(found: Option<u8>) -> result: u8 pure {
-  match found {
-    Some(value: held) => {
-      return held;
-    }
-    None() => {
-      return 0_u8;
-    }
-  }
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "FORM-3",
-        sentences: &[
-            "\n  mechanical_fix: `held` is reserved: it is a fixed word of the grammar of a held clause [GRAM-2], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `held_value`\n",
-        ],
-        repaired: &[br#"fn probe(found: Option<u8>) -> result: u8 pure {
-  match found {
-    Some(value: held_value) => {
-      return held_value;
-    }
-    None() => {
-      return 0_u8;
-    }
-  }
-}
-
-fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#],

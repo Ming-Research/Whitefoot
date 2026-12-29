@@ -1,0 +1,12 @@
+struct Split {
+  whole: u64;
+  left: u64;
+  right: u64;
+  invariant adds(s): s.left + s.right == s.whole;
+}
+
+const it: Split = Split(whole: 5_u64, left: 2_u64, right: 3_u64);
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,21 @@
+nocopy struct Inner {
+  x: u64;
+  y: u64;
+}
+
+nocopy struct Outer {
+  part: Inner;
+  z: u64;
+}
+
+fn probe(start: Outer) -> result: u64 pure {
+  doc "REF-2: The record is moved, and the reference names a field of it.";
+  let w = move start;
+  let r = &w.z;
+  let gone = move w;
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

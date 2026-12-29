@@ -1,0 +1,181 @@
+import Fixtures.SuppliedCallConditions
+
+/-!
+# States over library and host calls combined with other forms (#2023)
+
+`SuppliedCallStates.lean` has each statement form once, outside atomic blocks
+and with borrows of whole bindings. Here the calls stand in atomic blocks and
+on the edges that leave one, move parts, sit in loops, and take references that
+come from a parameter, a variable or a field. The oracle is the machine: at
+each point of a run the state must agree with the store. What a state may and
+may not derive is worked out from the draft's rules named beside each check.
+-/
+
+namespace SuppliedCallTesting
+
+open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates SuppliedCallConditions
+
+private def u8 : Ty := .int 8 false
+private def owned (xs : List String) (t : Ty) : List (String × MT) := xs.map (·, .owned t)
+private def refs (xs : List String) (t : Ty) : List (String × MT) := xs.map (·, .ref (.one t))
+private def text (before body : List String) (waits : String := "") : String :=
+  FirstCaseCorners.textOf (before ++ mainOf body waits)
+
+/-! ## Atomic blocks, parts and joins -/
+
+private def ticketOwn : List (String × Decl) :=
+  [("Ticket", { record [("value", u8)] with modifier := .nocopy }), ("Halves", record [("kept", ownTy "Ticket"), ("seen", u8)]),
+   ("parts results", record [("a", u8), ("b", u8), ("c", ownTy "Ticket")])]
+
+private def combined : List Prog := [
+  { what := "library calls in an atomic block", text := inAtomic, env := ends 0 8
+    picks := [("shared_new", [u8], []), ("box_new", [u8], []), ("box_new", [u8], []), ("shared_close", [u8], [])]
+    tys := owned ["cell"] (shared u8) ++ refs ["value"] u8 ++ owned ["b"] (boxed u8) ++ owned ["n", "v"] u8 },
+  { what := "calls whose results leave an atomic block", text := leavingWithCalls, env := ends 0 80
+    picks := [("box_new", [u8], []), ("shared_new", [u8], []), ("shared_share", [u8], []), ("box_new", [u8], []), ("box_new", [u8], [])]
+    handles := [("both", "cell"), ("main", binderName "cell" [0])]
+    own := [("both results", record [("boxed", boxed u8), ("before", u8), ("after", u8)])]
+    tys := owned ["cell", "other"] (shared u8) ++ refs ["value"] u8 ++ owned ["first", "boxed"] (boxed u8) ++
+      owned ["c"] Ty.bool ++ owned ["x", "seen", "before", "after", "n"] u8 },
+  { what := "a result list that moves two parts", text := twoParts, env := ends 0 224, own := ticketOwn
+    tys := owned ["p", "q", "t", "f"] (ownTy "Ticket") ++ owned ["x", "y"] (ownTy "Halves") ++ refs ["r"] u8 ++
+      owned ["w", "d", "e", "g", "n"] u8 },
+  { what := "a discarded library call that takes a part", text := partArgument, env := ends 0 4
+    picks := [("shared_new", [u8], []), ("release", [shared u8], [])]
+    own := [("Holder", record [("cell", shared u8), ("seen", u8)])]
+    tys := owned ["c"] (shared u8) ++ owned ["h"] (ownTy "Holder") ++ owned ["s"] u8 },
+  -- OP-12, SHARE-2: the host's result replaces the state the block holds.
+  { what := "a host call that updates an atomic state", env := answering [(([], 0), codeV 8), (([], 1), statusV 8)]
+    text := text [] ["  let cell = shared_new::<u8>(value: 5_u8);", "  let n = 0_u8;", "  atomic value = &cell {",
+      "    set value^ = std::probe::step(value: value^, by: 3_u8);", "    set n = value^;", "  }", exits "n"] " waits"
+    picks := [("shared_new", [u8], [])], handles := [("main", binderName "cell" [0])]
+    tys := owned ["cell"] (shared u8) ++ refs ["value"] u8 ++ owned ["n"] u8 },
+  -- WAIT-3: both starts are joined at the first statement that names either.
+  { what := "two started closes", env := ends 0 47
+    text := text [] ["  let g = shared_new::<u8>(value: 4_u8);", "  let h = shared_new::<u8>(value: 7_u8);",
+      "  let p = spawn shared_close::<u8>(shared: move g);", "  let q = spawn shared_close::<u8>(shared: move h);",
+      "  let n = 0_u8;", "  match q {", "    Some(value: v) => {", "      set n = v;", "    }", "    None() => {", "    }", "  }",
+      "  match p {", "    Some(value: w) => {", "      let t = w *wrap 10_u8;", "      set n = n +wrap t;", "    }",
+      "    None() => {", "    }", "  }", exits "n"] " waits"
+    picks := [("shared_new", [u8], []), ("shared_new", [u8], []), ("shared_close", [u8], []), ("shared_close", [u8], [])]
+    tys := owned ["g", "h"] (shared u8) ++ owned ["p", "q"] (optional u8) ++ owned ["n", "v", "w", "t"] u8 },
+  { what := "a match on a host outcome", env := ends 0 6 [errV 6] [.owned (codeV 50)]
+    text := text [] ["  let x = 1_u8;", "  let n = 0_u8;", "  match std::probe::attempt(into: &x, n: 3_u8) {",
+      "    Ok(value: a) => {", "      set n = 9_u8;", "    }", "    Err(error: b) => {", "      set n = b;", "    }", "  }",
+      exits "n"] " waits"
+    tys := owned ["x", "n", "a", "b"] u8 },
+  { what := "two calls of one host function in a list", env := answering [(([], 0), codeV 3), (([], 1), codeV 5), (([], 2), statusV 35)]
+    text := text ["fn pair(b: u8) -> (first: u8, second: u8) pure {",
+        "  return std::probe::step(value: b, by: 1_u8), std::probe::step(value: 4_u8, by: b);", "}", ""]
+      ["  let (a, c) = pair(b: 2_u8);", "  let t = a *wrap 10_u8;", "  let s = t +wrap c;", exits "s"]
+    own := [("pair results", record [("first", u8), ("second", u8)])], tys := owned ["b", "a", "c", "t", "s"] u8 }]
+
+#eval report "calls combined with other forms" combined
+
+/-! ## Windows -/
+
+private def slotsNew : Pick := ("slots_new", [u8], [.lit 1])
+private def place : Pick := ("place_back", [slots1, u8], [])
+private def take : Pick := ("take_back", [slots1, u8], [])
+
+private def windowed (what : String) (picks : List Pick) (body : List String) (before : List String := []) (code : Int := 7) : Prog :=
+  { what, env := ends 0 code, picks, text := text before (["  let w = slots_new::<u8, 1>();"] ++ body ++ [exits s!"{code}_u8"])
+    tys := owned ["w"] slots1 ++ owned ["x", "y", "v"] u8 ++ refs ["r"] slots1, through := [("push", ["r"])] }
+
+private def placeOf (r v : String) : String := s!"  place_back(window: {r}, value: {v});"
+
+/-- A value placed and taken twice: the second place needs the room the take
+leaves, and the taken element is the placed one [OP-17], which the run compares. -/
+private def cycle : Prog := windowed "a value placed and taken" [slotsNew, place, take, place, take]
+  [placeOf "&w" "7_u8", "  let x = take_back(window: &w);", placeOf "&w" "9_u8", "  let y = take_back(window: &w);"]
+
+/-- A reference variable names the window. -/
+private def byVariable : Prog := windowed "a window by a reference variable" [slotsNew, place, take]
+  ["  let r = &w;", placeOf "r" "7_u8", "  let x = take_back(window: r);"]
+
+private def push (owes : List String) : List String :=
+  ["fn push(r: &Slots<u8, 1>, v: u8) -> done: unit writes(r)" ++
+      (if owes.isEmpty then " {" else " contract {")] ++ owes ++ (if owes.isEmpty then [] else ["} {"]) ++
+    [placeOf "r" "v", "  return unit;", "}", ""]
+
+/-- A function of the source places through its parameter, whose room is its
+requirement [REL-3]. The instances are named in the order of the text. -/
+private def byParameter (owes : List String) : Prog := windowed "a window by a parameter" [place, slotsNew]
+  ["  push(r: &w, v: 7_u8);"] (push owes)
+
+#eval report "windows" [cycle, byVariable, byParameter ["  requires r^.len < r^.cap;"]]
+
+-- The second element taken is not the first. That it is the one placed shows in
+-- what the state evaluates to at the run, and no derivation reads it yet
+-- (`State.oneValue`).
+#guard !derivesAt cycle [5] "y" 7
+
+#eval FirstCaseCorners.expectNone "windows without room or elements" <|
+  refusedFor (byParameter []) "a requirement at" ++
+    refusedFor (windowed "an empty window" [slotsNew, take] ["  let x = take_back(window: &w);"]) "a requirement at" ++
+    refusedFor (windowed "a second take" [slotsNew, place, take, take]
+      [placeOf "&w" "7_u8", "  let x = take_back(window: &w);", "  let y = take_back(window: &w);"]) "a requirement at" ++
+    refusedFor (windowed "a full window by a variable" [slotsNew, place, place]
+      ["  let r = &w;", placeOf "r" "7_u8", placeOf "&w" "8_u8"]) "a requirement at" ++
+    -- STATE-5: the header forgets the length the body's call writes.
+    refusedFor (windowed "a place in a loop" [slotsNew, place]
+      ["  for (i in 0_u64..2_u64) {", "  " ++ placeOf "&w" "7_u8", "  }"]) "a requirement at"
+
+/-! ## What a host call's write changes -/
+
+private def stirring (what : String) (body : List String) (writes : List Held := [.owned (codeV 50)]) : Prog :=
+  { what, env := answering ([(([], 0), codeV 4), (([], 1), codeV 4), (([], 2), statusV 9)]) writes
+    text := text ["struct Pair {", "  low: u8;", "  high: u8;", "}", ""] (body ++ [exits "9_u8"])
+    own := [("Pair", record [("low", u8), ("high", u8)])]
+    tys := owned ["x", "y", "a", "b", "t", "u"] u8 ++ owned ["p"] (ownTy "Pair") ++ refs ["r"] u8 }
+
+private def looped : Prog := stirring "a host call in a loop" ["  let x = 1_u8;", "  let y = 2_u8;", "  for (i in 0_u64..2_u64) {",
+  "    let a = std::probe::stir(left: &x, into: &y);", "  }", "  let t = x;", "  let u = y;"]
+
+/-- One call more, so that each program here makes three host calls. -/
+private def again : String := "  let b = std::probe::step(value: 1_u8, by: 1_u8);"
+
+private def intoField : Prog := stirring "a host call that writes a field" ["  let x = 1_u8;", "  let p = Pair(low: 3_u8, high: 4_u8);",
+  "  let a = std::probe::stir(left: &x, into: &p.high);", "  let t = p.low;", "  let u = p.high;", again]
+
+private def intoVariable : Prog := stirring "a host call that writes by a reference variable" ["  let x = 1_u8;", "  let y = 2_u8;",
+  "  let r = &y;", "  let a = std::probe::stir(left: &x, into: r);", "  let t = x;", "  let u = y;", again]
+
+#eval report "host writes" [looped, intoField, intoVariable]
+
+-- A write kills the facts of the place it names and of no other [STATE-3,
+-- CALL-6]; a loop's header does so for what its body writes [STATE-5].
+#eval FirstCaseCorners.expectNone "facts over host writes" <|
+  [(looped, 5, 1), (intoField, 5, 3), (intoVariable, 6, 1)].flatMap fun (p, after, kept) =>
+    FirstCaseCorners.problem (derivesAt p [after] "t" kept) s!"{p.what}: the value it only reads is lost" ++
+      FirstCaseCorners.problem (![2, 4].any fun n => derivesAt p [after] "u" n) s!"{p.what}: the value it wrote over is derived"
+
+/-! ## The order of a result list -/
+
+private def listed (what list : String) : Prog :=
+  { stirring what [] with
+    env := answering [(([], 0), codeV 4), (([], 1), statusV 9)] [.owned (codeV 50)]
+    text := text ["fn pair(x: u8) -> (first: u8, second: u8) pure {", "  let y = 2_u8;", s!"  return {list};", "}", ""]
+      ["  let (a, b) = pair(x: 1_u8);", exits "9_u8"]
+    own := [("pair results", record [("first", u8), ("second", u8)])] }
+
+private def call : String := "std::probe::stir(left: &x, into: &y)"
+private def callFirst : Prog := listed "a call, then what it wrote" s!"{call}, y"
+private def callLast : Prog := listed "a value, then a call that writes it" s!"y, {call}"
+
+/-- Whether the state once the list's values are held derives that the value
+made at `phase` is `n`. -/
+private def heldIs (p : Prog) (phase : Nat) (n : Int) : Option Bool := do
+  let l ← p.linked
+  let st ← (Kernel.statesOf (p.sym l) p.derives).lookup { fn := "pair", pos := [1], phase := 17 }
+  let (view, term) := st.bindOperand "probe" "probe version" s!"{([1] : SPos)}.{phase} value"
+  return [Cmp.ge, .le].all fun op => p.derives view (.holds .localInvariant 0 (.rel (.cmp op term (.lit 8 false n))) none)
+
+#eval report "a list's order" [callFirst, callLast]
+-- GRAM-13: the expressions run in order, so a value read before the call is the
+-- old one and a value read after it is what the call wrote.
+#eval FirstCaseCorners.expectNone "a value beside a call that writes it" <|
+  FirstCaseCorners.problem (heldIs callLast 0 2 == some true) s!"read before the call: {heldIs callLast 0 2}" ++
+    FirstCaseCorners.problem (heldIs callFirst 22 2 == some false) s!"read after the call: {heldIs callFirst 22 2}"
+
+end SuppliedCallTesting

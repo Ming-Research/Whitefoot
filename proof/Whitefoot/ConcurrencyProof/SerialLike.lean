@@ -261,6 +261,11 @@ theorem setCounts (x : StrandId) (v : Counts) : Like Z K G L S (m.setCounts x v)
   · rw [StepWalk.counts_setCounts_other m v e, StepWalk.counts_setCounts_other n v e]
     exact h.counts o
 
+theorem noteLaunch (x : StrandId) (site : Nat) (pt : P) :
+    Like Z K G L S (m.noteLaunch x site pt) (n.noteLaunch x site pt) :=
+  ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, h.counts, h.history, h.roots, h.live, h.strands,
+    h.gone, h.members, h.level, h.here⟩
+
 theorem noteClaims (xs : List Access) : Like Z K G L S (m.noteClaims xs) (n.noteClaims xs) := by
   unfold Machine.noteClaims
   induction xs generalizing m n with
@@ -449,6 +454,17 @@ theorem begin (x : ObjId) : Both Z K G L S (beginStatement m y x) (beginStatemen
     · exact .error _ _
   · exact .error _ _
 
+theorem beginAll (xs : List ObjId) : Both Z K G L S (beginStatements m y xs) (beginStatements n y xs) := by
+  induction xs generalizing m n with
+  | nil => exact .ok h
+  | cons x xs ih =>
+    simp only [beginStatements]
+    rcases (h.begin (y := y) x).out with ⟨_, er⟩ | ⟨_, _, he, hl, hr⟩
+    · simp only [er]
+      exact .error _ _
+    · simp only [hl, hr]
+      exact ih he
+
 theorem endOne {y' : StrandId} (x : ObjId) (r : Option Place) :
     Work Z K G L S (endHandle m y x r) (endHandle n y' x r) := by
   simp only [endHandle, h.objects]
@@ -545,11 +561,11 @@ theorem life {y' : StrandId} {x : ObjId} {r : Option Place}
         · split
           · exact .error _ _
           · rename_i state _
-            cases put : (n₁.store.setRoot (ob.kind.root x) none).put p (some state) with
+            cases put : (n₁.store.setRoot (ob.kind.root x) none).put p (some state.received) with
             | none => exact .error _ _
             | some t =>
               obtain ⟨s, below, like⟩ := (he.setRoot (ob.kind.root x) none).put at_ put
-              have below' : (m₁.store.setRoot (ob.kind.root x) none).put p (some state) = some s := below
+              have below' : (m₁.store.setRoot (ob.kind.root x) none).put p (some state.received) = some s := below
               simp only [below']
               exact .ok (like.quietBoth y y' (quiet_two rfl rfl) (quiet_two rfl rfl)) _
 
@@ -587,12 +603,12 @@ theorem start {site : Nat} {cells : List Cell} {r : StrandReach} (other : o.leng
         frames := [{ point := entry, act := (o ++ [(n.counts o).started], 0),
                      origin := o ++ [(n.counts o).started] }],
         member := true, starter := y,
-        redirect := (numbered.map fun (i, cl) => (cl.cell, copyPlace (o ++ [(n.counts o).started], 0) i)) ++
+        redirect := (numbered.map fun (i, cl) => (cl.places, copyPlace (o ++ [(n.counts o).started], 0) i)) ++
           r.redirect,
         within := r.holding, withinReadOnly := r.readOnly }
     have free : G member.id = false := fresh _ (Nat.le_refl _)
     have next := ((((h.bind (o ++ [(n.counts o).started], 0) (args ++ numbered.filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h))).push member free).key (o ++ [(n.counts o).started])
+      cl.initialCopy.map fun h => (copyName i, h))).push member free).key (o ++ [(n.counts o).started])
       { origin := o, site, index := i, taken := true } fun _ => other).setCounts o
         { n.counts o with started := (n.counts o).started + 1 }).quiet y
       (quiet_start (o ++ [(n.counts o).started]) (o ++ [(n.counts o).started], 0) args)
@@ -625,25 +641,25 @@ private theorem refused {p : Place} {v : Held} (no : ({ kind := .write, place :=
     exact absurd (Bool.and_eq_true_iff.mp defined).2 no
   · exact ⟨_, rfl⟩
 
-theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
+theorem reduce {r : StrandReach} {acts : List ActId} {cl : CellPart}
     (target : Admits Z r.writeHolding (cl.cell.redirectBy r.redirect))
-    (copies : ∀ a ∈ acts, Z (.binding a (copyName i))) :
-    Both Z K G L S (reduceCell m y r acts i cl) (reduceCell n y r acts i cl) := by
-  obtain ⟨p, family⟩ := cl
-  have copy : ∀ a ∈ acts, m.store.get? (copyPlace a i) = n.store.get? (copyPlace a i) :=
-    fun a ha => h.get (p := copyPlace a i) (copies a ha)
-  have reads := SerialJoins.quiet_reads acts i
+    (copies : ∀ a ∈ acts, Z (.binding a (copyName cl.index))) :
+    Both Z K G L S (reduceCell m y r acts cl) (reduceCell n y r acts cl) := by
+  obtain ⟨i, below, p, family⟩ := cl
+  have copy : ∀ a ∈ acts, m.store.get? ⟨.binding a (copyName i), below⟩ = n.store.get? ⟨.binding a (copyName i), below⟩ :=
+    fun a ha => h.get (p := ⟨.binding a (copyName i), below⟩) (copies a ha)
+  have reads := SerialJoins.quiet_reads acts ⟨i, below, p, family⟩
   cases family with
   | op e op =>
     by_cases adm : ({ kind := .write, place := p.redirectBy r.redirect } : Access).admitted r.writeHolding = true
-    · have values : (acts.filterMap fun a => match m.store.get? (copyPlace a i) with
+    · have values : (acts.filterMap fun a => match m.store.get? ⟨.binding a (copyName i), below⟩ with
           | some (.owned w) => some w
-          | _ => none) = acts.filterMap fun a => match n.store.get? (copyPlace a i) with
+          | _ => none) = acts.filterMap fun a => match n.store.get? ⟨.binding a (copyName i), below⟩ with
           | some (.owned w) => some w
           | _ => none :=
         WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
       have all : ∀ k ∈ EvKind.access { kind := .read, place := p.redirectBy r.redirect } ::
-          acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }), hostKind k = false := by
+          acts.map (fun a => EvKind.access { kind := .read, place := ⟨.binding a (copyName i), below⟩ }), hostKind k = false := by
         intro k hk
         rcases List.mem_cons.mp hk with rfl | hk
         · rfl
@@ -663,7 +679,7 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
             exact absurd many few
           · exact (h.quiet y all all).write target _
       · exact .error _ _
-    · have bad : ∃ w, reduceCell n y r acts i ⟨p, .op e op⟩ = .error w := by
+    · have bad : ∃ w, reduceCell n y r acts ⟨i, below, p, .op e op⟩ = .error w := by
         simp only [reduceCell]
         split
         · split
@@ -675,27 +691,36 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
       exact .error _ _
   | mark x =>
     simp only [reduceCell]
-    rw [show (acts.any fun a => (m.store.get? (copyPlace a i)).isSome) =
-      acts.any fun a => (n.store.get? (copyPlace a i)).isSome from
-        SerialJoins.any_like acts fun a ha => by rw [copy a ha]]
+    rw [show (acts.any fun a => (m.store.get? ((CellPart.mk i below p (.mark x)).copy a)).isSome) =
+      acts.any fun a => (n.store.get? ((CellPart.mk i below p (.mark x)).copy a)).isSome from
+        SerialJoins.any_like acts fun a ha => congrArg Option.isSome (copy a ha)]
     split
     · exact (h.quiet y reads reads).write target _
     · exact .ok (h.quiet y reads reads)
 
-theorem reduces {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
+theorem reduceEach {r : StrandReach} {acts : List ActId} {cells : List CellPart}
     (targets : ∀ cl ∈ cells, Admits Z r.writeHolding (cl.cell.redirectBy r.redirect))
     (copies : ∀ a ∈ acts, ∀ name, Z (.binding a name)) :
-    Both Z K G L S (reduceCells m y r acts i cells) (reduceCells n y r acts i cells) := by
-  induction cells generalizing m n i with
+    Both Z K G L S (reduceParts m y r acts cells) (reduceParts n y r acts cells) := by
+  induction cells generalizing m n with
   | nil => exact .ok h
   | cons cl cells ih =>
-    simp only [reduceCells]
-    rcases (h.reduce (y := y) (i := i) (targets _ List.mem_cons_self) fun a ha => copies a ha _).out with
+    simp only [reduceParts]
+    rcases (h.reduce (y := y) (targets _ List.mem_cons_self) fun a ha => copies a ha _).out with
       ⟨_, er⟩ | ⟨_, _, he, hl, hr⟩
     · simp only [er]
       exact .error _ _
     · simp only [hl, hr]
       exact ih he fun c hc => targets c (List.mem_cons_of_mem _ hc)
+
+theorem reduces {r : StrandReach} {acts : List ActId} {cells : List Cell}
+    (targets : ∀ x ∈ joinedParts n.store acts 0 cells, Admits Z r.writeHolding (x.cell.redirectBy r.redirect))
+    (copies : ∀ a ∈ acts, ∀ name, Z (.binding a name)) :
+    Both Z K G L S (reduceCells m y r acts 0 cells) (reduceCells n y r acts 0 cells) := by
+  have reads := SerialJoins.quiet_family acts 0 cells
+  unfold reduceCells
+  rw [joinedParts_congr (fun a ha j => h.get (p := copyPlace a j) (copies a ha _)) cells 0]
+  exact (h.quiet y reads reads).reduceEach targets copies
 
 theorem results {r : StrandReach} {ids : List StrandId} (known : ∀ i ∈ ids, K i)
     (dests : ∀ i ∈ ids, ∀ x d, n.strand? i = some x → x.resultTo = some d →

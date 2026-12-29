@@ -126,7 +126,8 @@ def Strand.untimed (st : Strand P) : Strand P := { st with steps := 0 }
 /-- Two machines hold the same state (`Machine.Alike`) but for the cleanup of
 frozen and one-word objects: which strand's step, of which origin, made each
 of its events, where they stand among a strand's events, and how many steps
-each strand took. The events themselves are the same. -/
+each strand took. The events themselves are the same. The record of launches
+(`Machine.launches`) is left out, as in `Machine.Alike`. -/
 structure Machine.AlikeButCleanup (m n : Machine P) : Prop where
   store : SameStore m.store n.store
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts

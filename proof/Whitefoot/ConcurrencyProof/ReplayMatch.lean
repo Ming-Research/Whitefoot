@@ -300,23 +300,22 @@ theorem launched
 theorem targetsOff
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     (entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)) {a : ActId} (pre : z <+: a.1) :
-    ∀ cl ∈ b.cells, ∀ name, (b.starter.reached cl.cell).root ≠ .binding a name := by
-  intro cl mem name hr
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
-  have atQ := FrameStep.placeExists_root (given.input.copies i cl hi).1
+    ∀ x, b.Uses c env x → ∀ name, (b.starter.reached x.cell).root ≠ .binding a name := by
+  intro x used name hr
+  have atQ := FrameStep.placeExists_root (given.input.copies x used).1
   rw [hr] at atQ
   have first := entry a pre (List.contains_iff_mem.mp atQ)
   obtain ⟨_, _, _, _, absent⟩ := launched given
   obtain ⟨_, _, _, _, _, ⟨_, row⟩, _⟩ := given.ready.wait.launch
-  have hw : ({ kind := .write, place := cl.cell.redirectBy b.starter.reach.redirect } : Access) ∈
-      cl.reductionAccesses b.starter.reach := by
-    unfold Cell.reductionAccesses
-    cases cl.family <;> simp
-  have d : Access.defined { kind := .write, place := cl.cell.redirectBy b.starter.reach.redirect }
+  have hw : ({ kind := .write, place := x.cell.redirectBy b.starter.reach.redirect } : Access) ∈
+      x.reductionAccesses b.starter.reach := by
+    unfold CellPart.reductionAccesses
+    cases x.family <;> simp
+  have d : Access.defined { kind := .write, place := x.cell.redirectBy b.starter.reach.redirect }
       b.store b.starter.writes = true := by
     simpa [Access.writes] using
-      (((given.facts.sites b given.ready.wait.launch).1.2 cl mem).2 _ hw).2.1
-  have place : b.store.placeExists (b.starter.reached cl.cell) = true := defined_exists d
+      (((given.facts.sites b given.ready.wait.launch).1.2 x used).2 _ hw).2.1
+  have place : b.store.placeExists (b.starter.reached x.cell) = true := defined_exists d
   have root := FrameStep.placeExists_root place
   rw [hr, first] at root
   have began : (z, 0) ∈ b.store.acts := List.contains_iff_mem.mp root
@@ -339,7 +338,7 @@ theorem youngAt
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     (entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)) {u : Machine P}
     (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u) :
-    ∀ act, ¬ FrameStep.Allocated u act → z <+: act.1 → Young b z act := by
+    ∀ act, ¬ FrameStep.Allocated u act → z <+: act.1 → Young b (b.Uses c env) z act := by
   obtain ⟨_, birth, _, _⟩ := ReplaySides.childBirth given
   have inv := (ReplayCleanup.birthSafe birth).2
   have along : ∀ act ∈ b.start.store.acts, FrameStep.Allocated u act := by
@@ -500,8 +499,8 @@ theorem olderFrozen (frk : FrozenRootKept)
 /-! ## The two rows -/
 
 /-- The relation at the beginning of a step, no access made. -/
-theorem pairedStart {u w : Machine P} (S : ReplayStorage b z v q current u w) (record : u.record = true) :
-    Paired (settingOf b v q current u w) b z [] u.store w.store := by
+theorem pairedStart {u w : Machine P} (S : ReplayStorage c env b z v q current u w) (record : u.record = true) :
+    Paired (settingOf c env b v q current u w) b z [] u.store w.store := by
   obtain ⟨es, L, tr, lg, R⟩ := (Stage.start S record).runs
   have none : es = [] := by
     have l := congrArg List.length tr
@@ -533,7 +532,7 @@ theorem rowMatched (frk : FrozenRootKept)
       ∃ ob, w.obj? o = some ob ∧ ob.live = true)
     (seen : ∀ x ∈ RowEvent.accesses evs, ∃ i e, u.trace.size ≤ i ∧ u'.trace[i]? = some e ∧
       e.kind = .access x) :
-    ctl = ctl₂ ∧ Paired (settingOf b v q current u w) b z (RowEvent.accesses evs) store store₂ ∧
+    ctl = ctl₂ ∧ Paired (settingOf c env b v q current u w) b z (RowEvent.accesses evs) store store₂ ∧
       RowEvent.accesses evs₂ = (RowEvent.accesses evs).map (onto (b.onStack z)) ∧
       ∀ x ∈ RowEvent.accesses evs, ∀ o, (b.onStack z x.place).root = .word o ↔ x.place.root = .word o := by
   have view := ReplayRelease.viewOf given pos.begun
@@ -564,11 +563,11 @@ theorem rowMatched (frk : FrozenRootKept)
     | constant name => simp [hr, consumed] at a
     | frozen o => simp [hr, consumed] at a
     | word o => simp [hr, consumed] at a
-  have ahead : ∀ x ∈ RowEvent.accesses evs, (settingOf b v q current u w).ahead x := by
+  have ahead : ∀ x ∈ RowEvent.accesses evs, (settingOf c env b v q current u w).ahead x := by
     intro x mem
     obtain ⟨i, e, le, _, foundV, kind, rel⟩ := info x mem
     exact ⟨i, e, le, foundV, kind, rel⟩
-  have site : ∀ x ∈ RowEvent.accesses evs, OnSite b z x.place :=
+  have site : ∀ x ∈ RowEvent.accesses evs, OnSite b (b.Uses c env) z x.place :=
     fun x mem => view.ahead (q := q) (w := w) x (ahead x mem)
   have words : ∀ x ∈ RowEvent.accesses evs, ∀ o, x.place.root = .word o → z <+: o.1 := by
     intro x mem o root
@@ -579,10 +578,10 @@ theorem rowMatched (frk : FrozenRootKept)
     have same : o' = o := Root.word.inj (root'.symm.trans root)
     rw [← same]
     exact pre
-  have targetRoot : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl → ∀ o : ObjId,
-      (b.starter.reached cl.cell).root ≠ .frozen o ∧ (b.starter.reached cl.cell).root ≠ .word o := by
-    intro i cl hi o
-    rcases view.layout.roots cl (List.mem_of_getElem? hi) with ⟨a, name, hr⟩ | ⟨o', _, hr⟩ <;>
+  have targetRoot : ∀ x, b.Uses c env x → ∀ o : ObjId,
+      (b.starter.reached x.cell).root ≠ .frozen o ∧ (b.starter.reached x.cell).root ≠ .word o := by
+    intro x used o
+    rcases view.layout.roots x used with ⟨a, name, hr⟩ | ⟨o', _, hr⟩ <;>
       rw [hr] <;> exact ⟨fun h => (by cases h), fun h => (by cases h)⟩
   have binds : ∀ (i : Nat) (o : ObjId), (copyPlace (z, 0) i).root ≠ .frozen o ∧
       (copyPlace (z, 0) i).root ≠ .word o := by
@@ -597,26 +596,26 @@ theorem rowMatched (frk : FrozenRootKept)
   have wordsIff : ∀ x ∈ RowEvent.accesses evs, ∀ o, (b.onStack z x.place).root = .word o ↔
       x.place.root = .word o := by
     intro x mem o
-    rcases placeCases (site x mem) with ⟨i, cl, hi, at', stands⟩ | ⟨_, stands⟩
+    rcases placeCases view.layout.inside (site x mem) with ⟨X, d, used, at', stands⟩ | ⟨_, stands⟩
     · rw [stands, at']
-      exact ⟨fun h => absurd h (targetRoot i cl hi o).2, fun h => absurd h (binds i o).2⟩
+      exact ⟨fun h => absurd h (targetRoot X used o).2, fun h => absurd h (binds X.index o).2⟩
     · rw [stands]
   let R : List Access → Store → Store → Prop := fun L s₀ t₀ =>
-    Paired (settingOf b v q current u w) b z L s₀ t₀ ∧ ∀ o : ObjId, ¬ z <+: o.1 →
+    Paired (settingOf c env b v q current u w) b z L s₀ t₀ ∧ ∀ o : ObjId, ¬ z <+: o.1 →
       s₀.root? (.frozen o) = u.store.root? (.frozen o) ∧ t₀.root? (.frozen o) = w.store.root? (.frozen o)
   have reads : ∀ x ∈ RowEvent.accesses evs, onto (b.onStack z) x ∈ RowEvent.accesses evs₂ →
       ∀ L s₀ t₀, R L s₀ t₀ → s₀.get? x.place = t₀.get? (b.onStack z x.place) := by
     intro x mem beside L s₀ t₀ hR
     obtain ⟨S, old⟩ := hR
-    rcases placeCases (site x mem) with ⟨i, cl, hi, at', stands⟩ | ⟨off, stands⟩
+    rcases placeCases view.layout.inside (site x mem) with ⟨X, d, used, at', stands⟩ | ⟨off, stands⟩
     · rw [stands]
-      have h := (S.copies i cl hi).2 x.place.path
-      have e : s₀.get? x.place = s₀.get? ⟨(copyPlace (z, 0) i).root,
-          (copyPlace (z, 0) i).path ++ x.place.path⟩ := congrArg s₀.get? at'
+      have h := (S.copies X used).2 d
+      have e : s₀.get? x.place = s₀.get? ⟨(X.copy (z, 0)).root, (X.copy (z, 0)).path ++ d⟩ :=
+        congrArg s₀.get? at'
       exact e.trans h.symm
     · rw [stands]
-      have compared : ReplayCompared z (settingOf b v q current u w).holding
-          (settingOf b v q current u w).both x.place.root → s₀.get? x.place = t₀.get? x.place :=
+      have compared : ReplayCompared z (settingOf c env b v q current u w).holding
+          (settingOf c env b v q current u w).both x.place.root → s₀.get? x.place = t₀.get? x.place :=
         fun cmp => ((S.ahead x (ahead x mem) off cmp).2 x.place (ov_covers_refl _)).symm
       have a := adm x mem
       unfold Access.admitted at a
@@ -656,9 +655,9 @@ theorem rowMatched (frk : FrozenRootKept)
     intro o pre
     have own : Root.frozen o ≠ x.place.root := fun e => pre ((free o).2 (.inl e.symm))
     have other : Root.frozen o ≠ (b.onStack z x.place).root := by
-      rcases placeCases (site x mem) with ⟨i, cl, hi, _, stands⟩ | ⟨_, stands⟩
+      rcases placeCases view.layout.inside (site x mem) with ⟨X, d, used, _, stands⟩ | ⟨_, stands⟩
       · rw [stands]
-        exact fun e => (targetRoot i cl hi o).1 e.symm
+        exact fun e => (targetRoot X used o).1 e.symm
       · rw [stands]
         exact own
     exact ⟨(put_root_other ps own).trans (hR.2 o pre).1, (put_root_other pt other).trans (hR.2 o pre).2⟩

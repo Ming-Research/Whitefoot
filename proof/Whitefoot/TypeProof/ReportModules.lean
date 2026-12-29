@@ -180,7 +180,7 @@ theorem selected {u : BoundUnit} (bound : Modules.boundUnit q = .ok u) :
 
 private theorem locals (r : RecordView) : r.untyped.locals = r.locals := by
   let get := fun (d : DeclView) =>
-    d.localDecls.filterMap fun l => if l.sort == .result then none else l.domain.map (l.name, ·)
+    d.localDecls.filterMap fun l => l.domain.map (l.name, ·)
   change r.untyped.decls.flatMap get = r.decls.flatMap get
   rw [decls, List.flatMap_map]
   rfl

@@ -104,7 +104,7 @@ def fieldEnding (i j : Nat) : Lowered :=
       locals := [("rows", "Array<Outer>", .own)],
       nodes := [
         nd [.init "rows" (.leaf (lit (full [outer 1 2, outer 3 4])))] [1],
-        nd [.call 1 [.ref (B "rows"), .own (lit (u i)), .own (lit (u j))] [B "rows"] none false] [2],
+        nd [.call 1 [.ref (B "rows"), .own (lit (u i)), .own (lit (u j))] [B "rows"] [] false] [2],
         nd [.scopeExit [["rows"]]] [3],
         nd [retStatus 0] []] },
       { params := [("rows", "Array<Outer>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
@@ -122,7 +122,7 @@ def twoParams (told : Bool) : Lowered :=
       locals := [("x", "WinNode", .own), ("y", "WinNode", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit leafNode)), .init "y" (.leaf (lit (over leafNode)))] [1],
-        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x", B "y"] none false] [2],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x", B "y"] [] false] [2],
         nd [.scopeExit [["x", "y"]]] [3],
         nd [retStatus 0] []] },
       { params := [("a", "WinNode", .ref), ("b", "WinNode", .ref)], row := [rowWrites "a", rowWrites "b"],
@@ -136,7 +136,7 @@ def besideParam : Lowered :=
       locals := [("x", "OuterPair", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit (strct [outer 1 2, outer 3 4])))] [1],
-        nd [.call 1 [.ref (at_ "x" [.field 0]), .ref (B "x")] [at_ "x" [.field 0], at_ "x" [.field 1]] none false] [2],
+        nd [.call 1 [.ref (at_ "x" [.field 0]), .ref (B "x")] [at_ "x" [.field 0], at_ "x" [.field 1]] [] false] [2],
         nd [.scopeExit [["x"]]] [3],
         nd [retStatus 0] []] },
       { params := [("a", "Outer", .ref), ("b", "OuterPair", .ref)], row := [rowWrites "a", rowWrites "b" [.field 1]],

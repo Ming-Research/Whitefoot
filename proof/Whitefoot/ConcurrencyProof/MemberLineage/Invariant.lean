@@ -92,10 +92,10 @@ structure Waiting (b : MemberSite P) (m : Machine P) (st parent : Strand P)
   holding : st.reach.holding = parent.reach.holding
   readOnly : st.reach.readOnly = parent.reach.readOnly
   inherited : parent.reach.redirect <:+ st.redirect
-  copies : ∀ i cl, b.cells[i]? = some cl → (cl.cell, copyPlace (st.id, 0) i) ∈ st.redirect
+  copies : ∀ i cl, b.cells[i]? = some cl → (cl.places, copyPlace (st.id, 0) i) ∈ st.redirect
   /-- The launch put this member's copies before the parent's redirects. -/
   exact : st.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
-    (cl.cell, copyPlace (st.id, 0) i)) ++ parent.reach.redirect
+    (cl.places, copyPlace (st.id, 0) i)) ++ parent.reach.redirect
 
 theorem Waiting.atParent (h : Waiting b m st parent ids) : m.strand? parent.id = some parent :=
   by rw [foundId h.lookup]; exact h.lookup
