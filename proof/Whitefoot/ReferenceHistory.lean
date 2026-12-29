@@ -32,7 +32,8 @@ theorem runSite (checks : ReferenceChecks c.code)
     | false =>
       simp only [SiteCode.rowAt, here, siteRow, found, form, ready, Bool.false_eq_true, ↓reduceIte] at row
       have prep : ∃ refs, ctl = .goto { f.point with caller := some (.launch none refs f.point.inside) } :=
-        own_execRow_finishes t.reach
+        own_execRow_finishes (Q := fun k => ∃ refs,
+          k = .goto { f.point with caller := some (.launch none refs f.point.inside) }) t.reach
           (readRefs_finishes (homeIn f.point.inside f.act)
             (k := fun refs => .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) }))
             (fun refs => .finish _ ⟨refs, rfl⟩) (usedRefs fn s.positions) []) row
@@ -115,5 +116,59 @@ theorem Followed.runningAt {c : Started SiteCode} {env : Env} {m n : Machine Sou
             by rw [key]; exact step⟩
 
 #print axioms Followed.runningAt
+
+end Kernel
+
+namespace Kernel
+
+/-- Induct on the same execution prefix as the ledger. Only rows away
+from sites remain for the ordinary and hand-back cases. -/
+theorem Followed.listedOfRows {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
+    (past : Followed c env m L) (live : m.ended = none)
+    (sites : ReferenceChecks.RunSteps c.code)
+    (away : ∀ {u v : Machine SourcePt} {R : Ledger}
+      {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+      {store : Store} {evs : List RowEvent} {ctl : Control SourcePt},
+      Followed c env u R → RefersAsListed c env u R →
+      Launch.Running c env u t f fs store evs ctl →
+      stepBy c env u t.id = some v → v.ended = none → c.code.siteAt f.point = none →
+      RefersAsListed c env v (R.step c.code u (.strand t.id) v)) :
+    RefersAsListed c env m L := by
+  induction past with
+  | start => exact .start c env
+  | @step u v R src before step ih =>
+    cases frame : rowFrame? u src with
+    | none =>
+      have active : u.ended = none := by
+        cases ended : u.ended with
+        | none => rfl
+        | some value =>
+          exfalso
+          cases src <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
+      exact (ih active).noRow before step live frame
+    | some f =>
+      obtain ⟨t, fs, store, evs, ctl, rfl, run, move⟩ := Followed.runningAt frame step
+      cases here : c.code.siteAt f.point with
+      | none => exact away before (ih run.live) run move live here
+      | some site =>
+        exact sites (start := c.start) (formed := c.formed) (ih run.live) before run move live here
+
+/-- Recover the candidate of a named reference at a launch, including
+a launch still observable when the execution has ended. -/
+theorem Followed.outerCandidate {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {L : Ledger}
+    (past : Followed c env m L)
+    (listed : ∀ {u R}, Followed c env u R → u.ended = none → RefersAsListed c env u R)
+    {f : Frame SourcePt} (launch : LaunchingAt c env m f)
+    {s : SourceSite} (site : c.code.siteAt f.point = some s)
+    {x : String × List (Option ResolvedPlace)} (mem : x ∈ c.code.outerReferences s) :
+    ∃ w, flowOf c.code.base.params c.code.base.source f.point = some w ∧
+      (none ∈ x.2 ∨ ∃ q : ResolvedPlace, some q ∈ x.2 ∧ some q.toTargetPlace =
+        ((L.atLaunch c.code.base.params c.code.base.source f).now w.reads f.act x.1).target.place) := by
+  obtain ⟨u, prior, live, atSite⟩ := past.launchPrefix launch
+  obtain ⟨rooted, input⟩ := (listed prior live).launchInput atSite site mem
+  exact Ledger.outerListed site rooted mem input
+
+#print axioms Followed.listedOfRows
+#print axioms Followed.outerCandidate
 
 end Kernel
