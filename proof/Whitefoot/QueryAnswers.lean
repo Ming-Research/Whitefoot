@@ -64,12 +64,10 @@ theorem PrefixReads.answers (reads : PrefixReads sites env start received m prio
     ⟨reads.laws, reads.counts, wf, cover, stand, folds, selecting⟩
   exact ⟨st, u, state, cover, lawsAt rfl pt reads.sound (sites.questions _ _ _ _ point state) rows header⟩
 
--- Match the activation used by CallProof.everyAnswer. This result
--- transfers to the source reading where the two activations agree.
-attribute [local instance] PointReading.own
-
 /-- The row induction supplies answers about apartness at the same turn.
-Its earlier call judgments concern steps leading to this machine. -/
+Its earlier call judgments concern steps leading to this machine.
+Like `CallProof.everyAnswer`, this reads the frame's own activation.
+Using the result for a member's source reading still needs #2253. -/
 theorem PrefixReads.withRows {K : Type} [TypeSys R.BodyTy] [ContractReads K]
     {prog : Prog R.BodyTy K} {r : Realization R.BodyTy SourcePt} {e : EntryCall R.BodyTy}
     {ms : Nat → Machine SourcePt} {n : Nat} {vm : ViewMap}
@@ -77,7 +75,8 @@ theorem PrefixReads.withRows {K : Type} [TypeSys R.BodyTy] [ContractReads K]
     (rows : CallProof.Setting prog (R.started src start received) r env e ms n)
     (plain : CoversUnkeyed prog r) (ordered : NoneTaken (ms n))
     (alike : NodesAlike (R.cells src) (R.answers src) prog r vm node val) :
-    ProvesHoldsAt (R.started src start received) env (R.cells src) (R.answers src) node val (ms n) :=
+    @ProvesHoldsAt R.BodyTy (Started SiteCode) SourcePt _ (PointReading.own SourcePt)
+      (R.started src start received) env (R.cells src) (R.answers src) node val (ms n) :=
   CallProof.everyAnswer rows plain ordered alike (reads.answers (PrefixInduction.actual rows.run) ordered)
 
 end Kernel.ArrivalValues

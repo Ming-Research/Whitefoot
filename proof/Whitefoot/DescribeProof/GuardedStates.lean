@@ -332,7 +332,7 @@ theorem guard_opens {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     (look : m.strand? s = some st) (mode : st.mode = .atomic primary header seen next) (frames : st.frames = f :: callers) :
     GuardOpens R src env start m prior f st (header.held primary) where
   holds := by
-    have shapes := (reached_inv1 h.landed.arrived.1 h.reaches).1
+    have shapes := (reached_inv1 h.landed.arrived.1 h.landed.arrived.2.2.1).1
     rcases (shapes.2.2 st (List.mem_of_find?_eq_some look)).mode with run | ⟨_, _, _, _, _, other, _⟩ |
         ⟨_, _, _, _, _, _, _, _, none_, _⟩ | ⟨_, _, _, _, _, _, _, other⟩
     · rw [mode] at run
