@@ -318,14 +318,14 @@ private def selectedType (inv : Inventory) (t : Ty) (s : RStep) : StepR Ty → O
 whether a path it summarized crossed a measure. A missing capture or type
 leaves the path unresolved. OWN-7 then grants no separation. -/
 def resolvePath (I : ChapterInput) (rootTy : SRoot → Option Ty) (capture : String → Option Sym)
-    (summary : Nat → String → Option (Ty × Bool)) (p : CodePath) : Option (Loc Ty) := do
+    (summary : SRoot → Nat → String → Option (Ty × Bool)) (p : CodePath) : Option (Loc Ty) := do
   let ty ← rootTy p.root
   let start : Loc Ty := .path ⟨p.root, []⟩
   let (loc, _) ← p.steps.foldlM (init := (start, ty)) fun (loc, t) s => do
     match s with
     | .below head holder =>
       let .path anchor := loc | none
-      let (u, measured) ← summary head holder
+      let (u, measured) ← summary anchor.root head holder
       return (.cover anchor (head, holder) [] measured, u)
     | _ =>
       let step ← locationStep I capture t s
@@ -371,12 +371,36 @@ structure TargetReading where
   rootTy : SRoot → Option Ty
   name : Sym → Option String
   capture : String → Option Sym
-  summary : Nat → String → Option (Ty × Bool)
+  summary : SRoot → Nat → String → Option (Ty × Bool)
 
 namespace TargetReading
 
 def resolve (env : TargetReading) : CodePath → Option (Loc Ty) :=
   resolvePath env.input env.rootTy env.capture env.summary
+
+/-- Index full symbols, including the root and step tags of a header
+capture. Positions of the boundary keep their parameter names. Fresh
+positions are outside the source alphabet, including a later use of
+the same binding at a new value. -/
+def ofState (I : ChapterInput) (body : Body Ty) (st : AState Ty)
+    (positions : List (String × Sym)) (extra : List Sym) : TargetReading :=
+  let locs := st.holders.flatMap fun h =>
+    h.targets ++ h.dependencies.flatMap fun d => [d.target, d.selector]
+  let syms := (extra ++ locs.flatMap Loc.syms).eraseDups
+  let names := positions ++ (Modules.indexed syms).map fun (j, k) => ("@pos" ++ toString j, k)
+  let rootTy := fun r => match r with
+    | .state x => (body.decl? x).map (·.1)
+    | _ => body.placeTy I.cells ⟨r, []⟩
+  { input := I, rootTy
+    name := fun k => (names.find? (·.2 == k)).map (·.1)
+    capture := names.lookup
+    summary := fun root head holder => do
+      let measured ← locs.findSome? fun
+        | .cover anchor id _ m =>
+          if anchor.root == root && id == (head, holder) then some m else none
+        | _ => none
+      let t ← if holder.startsWith "$keys" then rootTy root else (body.decl? holder).map (·.1)
+      return (t, measured) }
 
 /-- A segment run and a key set have no written effect-row position.
 Use an unspellable position so EFF-2 stops its static prefix there.
@@ -419,7 +443,7 @@ def path (env : TargetReading) (l : Loc Ty) : Option CodePath := do
   let steps ← match l with
     | .path _ => some pre
     | .cover _ (head, holder) suffix _ => do
-      let (t, _) ← env.summary head holder
+      let (t, _) ← env.summary a.root head holder
       pure (pre ++ [.below head holder] ++ (← env.codeSteps t suffix))
   let p := CodePath.mk a.root steps
   letI : DecidableEq Ty := Ty.decEq

@@ -92,7 +92,7 @@ def fieldComparison (field : String) : Option (Option Eff5Fail) := do
     | _ => none
   let st : OverlapAt Ty :=
     { tc := b.relationInput.cells, pr := fun _ => false, opened := []
-      resolve := resolvePath b.relationInput rootTy (fun _ => none) (fun _ _ => none) }
+      resolve := resolvePath b.relationInput rootTy (fun _ => none) (fun _ _ _ => none) }
   letI : DecidableEq Ty := Ty.decEq
   letI := b.typeSys
   return eff5Check st callee site
@@ -303,7 +303,7 @@ def holderUse : Bool := Id.run do
     input := b.relationInput, rootTy
     capture := fun x => if x == "lo" then some (.at 2) else if x == "hi" then some (.at 3) else none
     name := fun k => if k == .at 2 then some "lo" else if k == .at 3 then some "hi" else none
-    summary := fun _ _ => none }
+    summary := fun _ _ _ => none }
   let sc := r.places [1] i (env.targets st) (fun _ => none)
   let some first := sc.read ⟨"a", [], default⟩ | return false
   let some second := sc.read ⟨"a", [.referent], default⟩ | return false
