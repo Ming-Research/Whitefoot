@@ -28,6 +28,12 @@ abbrev Listed := SPos × Nat × SiteForm
 constructors and the struct of the invariant example, and read run lengths [REF-4]. -/
 def params : RowParams :=
   { secondCaseParams with
+    arm := fun _ a =>
+      match (firstLeaf? a.kids).map (·.text) with
+      | some "Both" => some (0, ["left", "right"])
+      | some "Empty" => some (0, [])
+      | some "Full" => some (1, ["value"])
+      | _ => none
     measure := fun _ s => if s.tokens.any (·.text == "len") then some .elements else none
     callee := fun src path =>
       match src.expand path with
@@ -205,6 +211,25 @@ def stateWrites (other : String) : Source :=
   programOf ["struct Pair {", "  left: u64;", "  right: u64;", "}",
     "fn paint(h: &Shared<Pair>) -> result: unit reads(h) waits {", "  atomic s = &h^ {",
     "    set s^.left = 1_u64;", s!"    set s^.{other} = 2_u64;", "  }", "  return unit;", "}"]
+
+def pickedPayload (other : String) : Source :=
+  programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
+    "fn pick(c: &Choice, spare: u64, fallback: u64) -> result: unit writes(c) {",
+    "  let r = match c^ {", "    Full(value: v) => {", "      give v;", "    }",
+    "    Empty() => {", "      give &fallback;", "    }", "  }",
+    "  set r^ = 1_u64;", s!"  set {other} = 2_u64;", "  return unit;", "}"]
+
+def ownedMatch (other : String) : Source :=
+  programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
+    "fn pick(c: Choice, spare: u64, fallback: u64) -> result: u64 pure {",
+    "  let z = match c {", "    Full(value: v) => {", "      give v;", "    }",
+    "    Empty() => {", "      give fallback;", "    }", "  }",
+    s!"  set {other} = 2_u64;", "  return z;", "}"]
+
+def reboundState : Source :=
+  programOf ["fn paint(h: &Shared<u64>, x: u64) -> result: unit reads(h) waits {",
+    "  atomic s = &h^ {", "    let a = s;", "    set s = &x;",
+    "    set a^ = 1_u64;", "    set s^ = 2_u64;", "  }", "  return unit;", "}"]
 
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
@@ -638,10 +663,15 @@ def expected : List (String × Source × List Listed) := [
   ("write of the scrutinee", selectedValue "x", []),
   ("write of a value read in one arm", selectedValue "y", []),
   ("write of the delivered binding", selectedValue "z", []),
+  ("an owned enum payload delivered to a binding", ownedMatch "spare", [([0], 2, .run)]),
+  ("a read confined to the second arm", ownedMatch "fallback", []),
+  ("a reference delivered from a payload or a local", pickedPayload "spare", [([1], 2, .run)]),
+  ("one of its possible targets", pickedPayload "fallback", []),
   ("writes through sibling payload bindings", armWrites "b", [([0, 0, 0], 2, .run)]),
   ("writes through the same payload binding", armWrites "a", []),
   ("writes to distinct fields of an open state", stateWrites "right", [([0, 0, 0], 2, .run)]),
   ("writes to the same field of an open state", stateWrites "left", []),
+  ("original state through a copy beside the new target", reboundState, [([0, 0, 2], 2, .run)]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
     [([0], 3, .run)]),
   ("iterations that add to one binding", summing [] [add], [([1], 1, .loop)]),
@@ -865,5 +895,44 @@ def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id
     let got := derived src
     if got == sites then none else some s!"{what}: {reprStr got}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+/-- An arm's position is not its variant number. Both targets reach the join. -/
+def payloadTargets : Bool := Id.run do
+  let src := pickedPayload "spare"
+  let some f := src.fn? "pick" | return false
+  let flow := RefFlow.of (FnReads.of params src f)
+  let qs := flow.targets [1] (binderName "r" [0])
+  let ps := qs.map fun x => x.map (·.place)
+  return ps.length == 2 && ps.contains (some ⟨.refParam "c", [.payload 1 0]⟩) &&
+    ps.contains (some ⟨.binding "fallback", []⟩)
+
+#guard payloadTargets
+
+/-- Compare the actual entering edge and the symbolic program with the
+declaration, including every state beside the mutable one. -/
+def opensAll (src : Source) (states : List (String × Ty)) : Bool := Id.run do
+  let some f := src.fn? "paint" | return false
+  let pt : SourcePt := { fn := "paint", pos := [0] }
+  let [e] := (fnEdges params (siteStateParams src params) src f).2.filter (·.src == pt) | return false
+  let expected := states.map fun (x, _) =>
+    let b := binderName x [0, 0]
+    (referentName b, b)
+  let types := siteBindings src f params
+  return e.dst.pos == [0, 0, 0] && e.opens == expected && (siteSym params src f).opens pt == expected &&
+    states.all fun (x, t) =>
+      let b := binderName x [0, 0]
+      (types.lookup b).any (MT.same (.ref (.one t))) &&
+        e.acts.any fun
+          | .atomic r _ u _ => r == referentName b && MT.same u (.owned t)
+          | _ => false
+
+def beside : Source :=
+  programOf ["fn paint(h: &Shared<u64>, stop: &SharedRead<std::time::CancelState>) -> result: unit reads(h), reads(stop) waits {",
+    "  atomic s = &h^, flag = &stop^ {", "    let fired = flag^.fired;", "    set s^ = 1_u64;",
+    "  }", "  return unit;", "}"]
+
+#guard opensAll reboundState [("s", .int 64 false)]
+#guard opensAll beside [("s", .int 64 false), ("flag", .named (.host "std::time::CancelState") [] [] [])]
+#guard !opensAll beside [("s", .int 64 false)]
 
 end DerivedSites
