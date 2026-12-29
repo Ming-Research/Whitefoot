@@ -11,21 +11,17 @@ private theorem lookupEdit {α : Type} (edit : SPt → α → α)
     obtain ⟨p, a⟩ := x
     by_cases h : q = p
     · subst p
-      simp only [List.lookup_cons, beq_self_eq_true, if_true, Option.some.injEq] at found
+      simp only [List.lookup_cons, beq_self_eq_true, Option.some.injEq] at found
       subst i
       simp
-    · simp only [List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr h, Bool.false_eq_true, if_false] at found ⊢
+    · simp only [List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr h] at found ⊢
       exact ih found
 
 private theorem omitted {α : Type} (q : SPt) (xs : List (SPt × α)) :
     (xs.filter (·.1 != q)).lookup q = none := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    obtain ⟨p, a⟩ := x
-    by_cases h : q = p
-    · subst p; simpa using ih
-    · simp [h, Ne.symm h, ih]
+  simp
+  intro a _ _ ne
+  exact Ne.symm ne
 
 variable {src : Source} {fn : String} {c : SrcCode (siteStateSetting src)} {m : SoloMember}
 
@@ -49,13 +45,16 @@ theorem layerLookup {q : SPt} {i : Into (siteStateSetting src) SPt}
         | _ => i) := by
     cases lost with
     | nil =>
-
-      cases i <;> simp [SrcCode.without, base, found, List.zipIdx_map_fst]
+      cases i <;> simp [SrcCode.without, base, found]
+      have keep (l : List (HeaderInvariant × Nat)) : l.filter (fun _ => true) = l := by
+        induction l <;> simp_all only [List.filter_cons, List.filter_nil, ite_true]
+      rw [keep, List.zipIdx_map_fst]
     | cons x xs =>
-      exact lookupEdit (fun p (a : Into (siteStateSetting src) SPt) => match a with
+      have edited := lookupEdit (fun p (a : Into (siteStateSetting src) SPt) => match a with
         | .header e acts h => .header e acts { h with invariants :=
             (h.invariants.zipIdx.filter fun v => !(x::xs).contains (p, v.2)).map (·.1) }
         | _ => a) found
+      cases i <;> exact edited
   dsimp only
   unfold enterAlone
   dsimp only
@@ -82,9 +81,9 @@ theorem statementEntry {i : Into (siteStateSetting src) SPt} (later : first ≠ 
   let e : SPt := { fn := f.name, pos := first }
   have step : ((SoloMember.statement first p).code f.name (soloCode prm src f outer)).table.lookup q =
       some (.step e []) := by
-    simp only [SoloMember.code, beq_eq_false_iff_ne.mpr later, Bool.false_eq_true, if_false]
+    simp only [SoloMember.code, beq_eq_false_iff_ne.mpr later, Bool.false_eq_true, ite_false]
     have edited := lookupEdit (fun t (a : Into (siteStateSetting src) SPt) => if t == q then .step e [] else a) found
-    simpa only [q, beq_self_eq_true, if_true] using edited
+    simpa only [q, beq_self_eq_true, ite_true] using edited
   rw [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
   exact layerLookup step
 
@@ -102,7 +101,13 @@ theorem iterationEntry {e : SPt} {acts : List (Act (siteStateSetting src))} {h :
       | .header x ys z => if t == q then .header x ys { z with writes := [], summaries := [], invariants := [] }
           else a
       | _ => a) found
-    simpa only [q, beq_self_eq_true, if_true] using edited
+    simp only [SoloMember.code]
+    simp only [q, beq_self_eq_true, ite_true] at edited
+    refine Eq.trans ?_ edited
+    apply congrArg (List.lookup q)
+    apply List.map_congr_left
+    rintro ⟨x, i⟩ _
+    cases i <;> rfl
   dsimp only
   rw [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil, nexts]
   exact ⟨layerLookup step, omitted q (soloCode prm src f outer).nexts⟩
