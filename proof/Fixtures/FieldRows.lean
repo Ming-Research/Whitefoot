@@ -91,11 +91,12 @@ theorem checked (i : Bool) : execRow {}
   unfold accRow
   simp only [↓reduceIte]
   rw [read_part (p := count) (v := old i) rfl (by cases i <;> rfl) (by cases i <;> rfl),
-    Operand.execRow_graft go, operated_run ((combines_add true).value (old i) (u8 2) trivial trivial)]
+    List.nil_append, Operand.execRow_graft go, operated_run ((combines_add true).value (old i) (u8 2) trivial trivial)]
+  have save (a : Store) : a.put tmp (some (.owned (old i))) = some (a.setRoot tmp.root (some (.owned (old i)))) := rfl
   unfold displace
   simp only [id_eq]
   rw [read_part (p := count) (v := old i) rfl (by cases i <;> rfl) (by cases i <;> rfl),
-    write_part (p := tmp) rfl (by cases i <;> exact ⟨rfl, rfl⟩) (Store.put_root _ _ _)]
+    write_part (p := tmp) rfl (by cases i <;> exact ⟨rfl, rfl⟩) (save _)]
   cases i <;> rw [execRow] <;> rfl
 
 example (i : Bool) : (expected i).get? count = some (.owned (u8 (if i then 11 else 7))) ∧

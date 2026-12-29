@@ -759,6 +759,7 @@ import Whitefoot.ConcurrencyProof.CellSteps
 import Whitefoot.ConcurrencyProof.CellRuns
 import Whitefoot.ConcurrencyProof.PartRuns
 import Whitefoot.ConcurrencyProof.PartRows
+import Whitefoot.ConcurrencyProof.PartComparison
 import Whitefoot.ConcurrencyProof.HeldValues
 import Whitefoot.ConcurrencyProof.HeldRuns
 import Whitefoot.ConcurrencyProof.HeldRows
