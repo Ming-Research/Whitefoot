@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.WaysKept.Slots
+import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.Entry
 import Fixtures.StateCounterexamples
 import Fixtures.CallsTesting
@@ -340,7 +341,7 @@ private def setting : StateSetting :=
   { windows [] with
     rowOp := fun fn => if fn == "shorten" then some fn else none
     rowWrites := fun fn => if fn == "outer" || fn == "shorten" then
-      [("a", last), ("a", len), ("b", len)] else []
+      [("a", last), ("a", len), ("b", len)] else (windows []).rowWrites fn
     rowRefs := fun _ => [("a", 0), ("b", 1)]
     rowStored := fun _ os => do
       let (_, second) ← os[1]?
@@ -356,7 +357,13 @@ private def inner : CallInfo setting :=
   { callee := "shorten", values := [], refs := [("a", "&a"), ("b", "&b")],
     ctx := outer.ctx, contract := outer.contract, result := "ret", resultTy := u64, site := "shorten" }
 
-private def comparedWindows (z : Int) : Bool × Bool :=
+private def resize : CallInfo setting :=
+  { callee := "resize", values := [], refs := [("window", "&a")],
+    ctx := { params := [("window", T.ref window)] },
+    contract := { params := ["window"], result := "out", requires := [], ensures := [] },
+    result := "ret2", resultTy := u64, site := "resize" }
+
+private def comparedWindows (z : Int) : Bool × Bool × Bool :=
   let st := entryRoots setting outer
   let s := storeOf [("x", .owned (projV [2, 3, 4])), ("y", .owned (projV [2, 3, 7])),
     ("a", .ref (pl "x")), ("b", .ref (pl "y"))]
@@ -372,13 +379,22 @@ private def comparedWindows (z : Int) : Bool × Bool :=
   let memo := evalAll setting v st
   let atVersion := call.gives setting v memo st.tyOf
   let result : RootEntry setting.toRelSetting := ⟨"out", rootOf "out", o 0, u64⟩
+  let written := callWritten setting st inner
+  let valued := callValued setting st inner
+  let supplied := v.supply (StateProof.CallWrites.newInputs st written (rootContent st b))
+  let version := (valued.rootVer "a^").bind (contentValue (evalAll setting supplied valued))
+  let grown := { b with store := b.store.setRoot (rootOf "x") (some (.owned (projV [2, 3, 7]))) }
+  let changes := callPlaces setting valued resize supplied b.store
   (rowExecuted setting inner.callee params result s b.store && rowAgrees setting st inner v a b params &&
+    decide (version = some (projV [1, 3, z])) && changes == [("a^", (pl "x").below [0])] &&
     decide (atVersion = some ([projV [1, 3, z], projV [2, 3, z]], u 0)),
     decide (atVersion.bind (fun pair => pair.1.head?) =
-      (storeGives setting "shorten" s params).bind (fun pair => pair.1.head?)))
+      (storeGives setting "shorten" s params).bind (fun pair => pair.1.head?)),
+    shownAlike setting valued supplied b grown changes)
 
-#guard comparedWindows 7 == (true, true)
-#guard comparedWindows 9 == (true, true)
+-- The last slot becomes visible again after writing only the length.
+#guard comparedWindows 7 == (true, true, true)
+#guard comparedWindows 9 == (true, false, false)
 
 end HiddenSlot
 
