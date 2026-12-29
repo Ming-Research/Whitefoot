@@ -74,6 +74,22 @@ def emptyAt (n : Nat) : Bool :=
   launchOffset (empty 1) ([], 0) (.header [0] "r" (.binding "a") 1)
 #guard (launchOffset (empty 1) ([], 0) (.header [0] "r" (.binding "b") 1)).isNone
 
+/-- A field takes no offset. Shortening the path after the range drops
+the element index but retains the second endpoint at position one. -/
+example (w old : Valuation) (e : LastBound) (L : Ledger)
+    (entry : L.headers ([], 0) (targetName [0] "r") = some e)
+    (root : e.target.place.map (·.place.root) = some (.binding "a"))
+    (numbers : e.values = [some (old (.at 0)), some (old (.at 1)), some (old (.at 2))])
+    (agree : Joins.HeaderAgree w old 2 "r" (.binding "a") []
+      [.field 0, .range arrayCell (.at 0) (.at 1), .index arrayCell (.at 2)]) :
+    launchOffset L ([], 0) (.header [0] "r" (.binding "a") 1) =
+      some (w (.header 2 "r" (.binding "a") [.field 0, .range] 1)) := by
+  refine LaunchTarget.retainedOffset (p := ⟨.binding "a",
+    [.field 0, .range arrayCell (.at 0) (.at 1), .index arrayCell (.at 2)]⟩)
+    (n := 2) entry root ?_ agree rfl
+  rw [numbers]
+  exact ⟨[], rfl⟩
+
 /-- Follow the root strand to the first launch it takes. Observe the holder
 before the header row, separately from the offsets the ledger takes along. -/
 def check (c : Case) (w : RefFlow) (loop : SPos) (r : String) :
