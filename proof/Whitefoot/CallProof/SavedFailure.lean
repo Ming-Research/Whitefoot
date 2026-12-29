@@ -159,6 +159,45 @@ private theorem terminationApart (reach : Reaches c env (Machine.start c) m)
   · rw [store]
     cases q.root <;> simp
 
+/-- A finite execution either stays in a phase or has a first step that
+leaves it, with the remaining execution from the same interleaving. -/
+theorem returnPathOrFirst {holds : Machine P → StepSource → Machine P → Prop}
+    {sources : List StepSource} (path : Confluence.Path (stepAt c env) m sources n) :
+    OnReturnPath c env m sources n holds ∨
+      ∃ pre src post u v, sources = pre ++ src :: post ∧
+        Confluence.Path (stepAt c env) m pre u ∧ OnReturnPath c env m pre u holds ∧
+        stepAt c env u src = some v ∧ ¬ holds u src v ∧ Confluence.Path (stepAt c env) v post n := by
+  have extend {a b d : Machine P} {label : StepSource} {tail : List StepSource}
+      (first : stepAt c env a label = some b) (ok : holds a label b)
+      (rest : OnReturnPath c env b tail d holds) : OnReturnPath c env a (label :: tail) d holds := by
+    intro pre src post u v eq before step after
+    cases pre with
+    | nil =>
+      cases before
+      have same : label = src := (List.cons.inj eq).1
+      subst src
+      cases Option.some.inj (first.symm.trans step)
+      exact ok
+    | cons lead pre =>
+      obtain ⟨rfl, eq⟩ := List.cons.inj eq
+      obtain ⟨middle, first', prefix⟩ := before.uncons
+      cases Option.some.inj (first.symm.trans first')
+      exact rest pre src post u v eq prefix step after
+  induction path with
+  | nil a =>
+    left
+    intro pre src post u v eq
+    cases pre <;> cases eq
+  | cons a b d src tail first rest ih =>
+    by_cases ok : holds a src b
+    · rcases ih with all | ⟨pre, next, post, u, v, eq, prefix, all, step, fails, suffix⟩
+      · exact .inl (extend first ok all)
+      · exact .inr ⟨src :: pre, next, post, u, v, congrArg (List.cons src) eq,
+          .cons a b u src pre first prefix, extend first ok all, step, fails, suffix⟩
+    · exact .inr ⟨[], src, tail, a, b, rfl, .nil a, by
+          intro pre label post u v eq
+          cases pre <;> cases eq, first, ok, rest⟩
+
 private def SinkQueueApart (s : StrandId) (q : Place) (m : Machine P) : Prop :=
   ∀ x, m.strand? s = some x → ∀ k ∈ x.pending, ReleaseApart q k
 
