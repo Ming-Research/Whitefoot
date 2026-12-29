@@ -190,7 +190,7 @@ theorem callDerivedGivesInvariants : CallDerivedGivesInvariants := by
   have hcaller : Holds σ.toRelSetting caller (((σ.carriedClause c).2.substMany
       [((σ.carriedClause c).1, if isRef then Term.deref (.name x) else .name x)]).substMany
         (sig.contract.params.zip args)) := hD st _ caller (hder _ hown) hmod
-  refine stated_call hmeas hargs _ ?_ hcaller
+  refine stated_call (.of_setting hmeas _) hargs _ ?_ hcaller
   refine statedOver_subst (Ok := fun y => y = (σ.carriedClause c).1 ∨ (σ.constant y).isSome = true) ?_ _
     (statedOver_of_formed inv_ne_post (fun B y h => rootTy_binder (q0 := ((σ.carriedClause c).1, bt)) rfl h) _ hformed)
   intro y hy

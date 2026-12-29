@@ -12,7 +12,7 @@ Each statement's writes must be disjoint from the other's reads and writes under
 
 ### decision both-paths-read-in-the-first-state
 Both statements' paths and each member's obligations, not counting a local invariant's proof, are read in the state before the run's first member; the first's ensures map the second's indices into it.
-- replaced: counting a local invariant's proof as an obligation of its member, in the draft, was on main; the owner changed it, because an added proof could cost statements their permission (data: `research/investigations/overlap-judged-alone/README.md`).
+- replaced: counting a local invariant's proof as an obligation of its member was on main; the owner changed it, because an added proof could cost statements their permission (data: `research/investigations/overlap-judged-alone/README.md`).
 - rejected: an agent proposed comparing the two paths in different entry states; the owner rejected it, because an index known only after an append must not look distinct from the append slot it names.
 - rejected: an agent proposed that no proof block, header invariants of inner loops and `apart` certificates included; the owner rejected it, because a loop with `apart` could lose its own overlap for that of two statements outside it (data: `research/investigations/overlap-judged-alone/README.md`).
 
@@ -23,3 +23,5 @@ An overlap not proved disjoint denies permission, and a path the implementation 
 ### decision a-call-overlaps-by-its-declared-row
 A call's accesses are those its declared row states, and a row wider than its body's writes is judged as written.
 - rejected: an agent proposed judging a call by what its callee's body writes; the owner rejected it, because an edit inside a function would then silently change whether its callers run in parallel, and no downstream loop gains from it.
+- rejected: an agent proposed that passing a reference for a parameter the row does not name count as a read of what it refers to; the architect rejected it for the owner, because a contract is erased, so what it reads counts for nothing in permission.
+- rejected: an agent proposed that a call read each place its callee's contract reads; the architect rejected it for the owner, because a contract is erased, and a call that requires `i < w^.len` could no longer overlap an append to `w`.

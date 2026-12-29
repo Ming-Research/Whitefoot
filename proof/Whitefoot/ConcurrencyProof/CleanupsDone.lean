@@ -805,6 +805,7 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
+  note := fun h => h.same rfl
 
 theorem tidyHost (s : StrandId) : HostWalk s (fun _ (m : Machine P) => Tidy m) where
   mark := fun h => h.same rfl
@@ -817,7 +818,7 @@ theorem tidy_reaches [Code C P] {c : C} {env : Env} (reach : Reaches c env (Mach
   refine reaches_invariant Tidy ?_ (fun m m' src _ h step =>
     (tidyWalk c env src.concerns).source (tidyHost src.concerns) h step) reach
   intro t ht
-  simp only [Machine.start, List.mem_singleton] at ht
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
   rw [ht]
   exact neat_nil
 

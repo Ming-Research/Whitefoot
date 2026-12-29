@@ -6,7 +6,7 @@ import Whitefoot.WalkTests
 # The first case's states against the independent prediction
 
 `research/investigations/places-and-progress/PREDICTION.md`, "Facts at each
-actual arrival", predicts from the draft alone which facts the first case's
+actual arrival", predicts from the specification alone which facts the first case's
 states hold and which they must not. `predictedStates` reads them in the
 states of the first case's symbolic code (`firstCaseSym`), and
 `predictedPoints` lists the points they name, each of which some execution

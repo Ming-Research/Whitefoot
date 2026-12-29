@@ -1,0 +1,7 @@
+fn run<fn visit(w: &Paged<u64>, k: u64) -> result: unit reads(w.pages.len), writes(w.len)>(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

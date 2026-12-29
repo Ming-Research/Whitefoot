@@ -5,7 +5,7 @@ import Whitefoot.TypeProof.Execution
 # Short walks of part L13 (#1062)
 
 A fuel too short for the execution-closure walk or for the walk of a type's
-parts must not make the model accept a program the draft rejects. The two
+parts must not make the model accept a program the specification rejects. The two
 programs are `stor8-neg-entry-closure-allocates` and
 `stor8-neg-entry-closure-holds-heap-layout` with `wipe`'s value four
 `Option`s deep. At fuel 64 each is rejected by MOD-17.

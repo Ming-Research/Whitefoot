@@ -311,3 +311,343 @@ the list of jobs `results` waits for. The commit added one definition to
 
 The start was a passed build, so the roots in a failed build's key are covered
 only by the cases of `test-proof-check.sh`.
+
+## Room by free machines (2026-12-26, item 2110)
+
+### Why long checks still took one machine
+
+The logs of `proof-start` of the 80 fast checks between 00:55 and 04:01 UTC
+whose `proof` took 600 s or more with no part (run 51896933980 read them):
+
+| Said | Checks |
+| --- | ---: |
+| 8 or more other checks are divided or have just begun, of at most 8 | 73 |
+| the commit's check cannot build a part (older than the division) | 7 |
+
+The count of `proof-room.sh` is of runs, not of machines: it holds a divided
+run while its last job runs alone, and a run of the last 30 s that asks for
+tests only.
+
+### What the machines carried
+
+From the engine's `timed` and `timed_jobs`, 2026-12-25 00:00 to 2026-12-26 04:15
+UTC unless said:
+
+- All recorded jobs on GitHub's machines, 00:00 to 04:15 on 12-26: over 80 at
+  once for 524 s of 15,300 s, 100 at most.
+- One check before a merge holds 31 jobs at once at most. Two rounds of 70
+  and 50 held several checks.
+- Jobs of other projects: 1.5 on average, 21 at most, over 10 for 465 s.
+- Checks before a work's turn: 3 at most.
+
+F below is the most jobs `fast.yml` may hold, the check's own parts
+included, for it to divide.
+
+### The rule replayed
+
+An estimate, not a reading. The rule counts the unfinished jobs of every
+unfinished run of `fast.yml`, and 6 more for a run whose `proof-start` has not
+ended. The 152 large checks of 00:00 to 04:15 on 12-26 are placed at their
+recorded starts over the recorded other jobs of `fast.yml`; each counts 6 more
+for its first 25 s. A build is the job `proof`'s seconds less 110, or for a
+divided one its longest part less 65 over 0.504. N machines take 25 s to start,
+then N jobs of 65 s plus the build times 0.504 (six) or 0.649 (three,
+`lean-split-build.md`), then one job of 162 s; one machine takes the build plus
+133 s. A check takes six machines where the count and six are at most F, else
+three by the same rule, else one.
+
+| F | On 6 / 3 / 1 | Mean large check (s) | Jobs of `fast.yml`: mean, p99, most |
+| --- | --- | ---: | --- |
+| 60 | 77 / 20 / 55 | 1,168 | 39, 68, 70 |
+| 66 | 93 / 13 / 46 | 1,124 | 42, 72, 77 |
+| 70 | 99 / 16 / 37 | 1,098 | 44, 76, 80 |
+| **72** | **103 / 13 / 36** | **1,088** | **44, 76, 82** |
+| 75 | 110 / 10 / 32 | 1,072 | 45, 81, 85 |
+
+With no division the mean is 1,513 s. With the limit of eight runs, replayed
+without the runs of tests only that the script counted, it is 1,192 s with 83
+divided and at most 70 jobs; 76 were divided as recorded. The jobs can pass F
+because a check on one machine, and every other job, start regardless.
+
+72 is taken: the most `fast.yml` held in the replay, 82, one check before a
+merge, 31, and the checks before a turn, 3, are 116 of the 120, which leaves 4
+for other projects (1.5 on average). At 75 the three are 119.
+
+### Requests of the rule
+
+Estimates. A large check asks for its own jobs, the queued and the running
+runs, and the jobs of each other unfinished run: 19 runs on average and 33 at
+most at once from 00:00 to 04:15 on 12-26 (1 + 2 + 19 = 22). Today it asks for
+about 13 (its jobs, 7 pages of runs, 5 of marks), so about 9 more, and at most
+80 large checks an hour make 720 more. "Requests" above puts the busiest hour
+at 3,920 of 5,000, counting up to twice the real number; with 720 and the few
+more divided checks it is about 4,800, and about 5,200 if the new requests are
+counted twice too. The room is not sure in the busiest hour, so a check that
+finds under 1,500 requests left (`gh api rate_limit`, which costs none) builds
+on one machine: the joining and the results of every workflow use the same
+allowance.
+
+### The script on live runs
+
+Run 51898719817 ran `.github/proof-room.sh` against the unfinished runs of
+`fast.yml` on 2026-12-26, with a limit of 1,000 jobs so that it listed them
+all. Over 32 runs it counted 51 jobs, each run's count that of the rule applied
+to the job listing printed beside it: runs on one machine, with parts running
+and with parts done. A matrix not expanded is listed as
+`Lean part (${{ matrix.part }})`, completed and skipped, parts as
+`Lean part (N)`, a skipped `proof-start` as completed, and a step with its
+conclusion. No run in the snapshot was still choosing its start. It made 36
+requests (its jobs, the allowance, 2 listings and 32 runs): more than the 22
+estimated above for an average moment, at about the replay's most of 33 runs.
+With the limit of 72 the listing stops once no size fits.
+
+## More room in a busy period (2026-12-27, item 2211)
+
+Can more large fast checks divide without adding pressure on the formal jobs?
+Use the recorded arrivals from 02:00 to 04:00 UTC on December 27, including
+the switch at 03:39, with jobs already in flight. Compare 72, 81 with 84
+for the switch, 84 and 96. Count six, three and one, the jobs outstanding
+including divisions yet to appear, and simultaneous runner demand alongside
+the recorded formal jobs and their waits. Treat a new excess over 120 at
+formal starts as grounds to lower the proposed limit. Prefer room for the
+six formal workflows together even if their peaks did not coincide. The
+comparison estimates allocation, without attributing a time gain to the
+different workloads of checks that did and did not divide.
+
+### Recorded jobs and decisions
+
+The engine's `timed` and `timed_jobs` by work and record position, for jobs
+on `github` created from December 26 at 23:10 through December 27 before
+05:45 UTC, gave 811 distinct runs. This includes 170 minutes before the
+window for jobs already in flight and 105 minutes after it for later jobs
+of those runs. Use the recorded start and duration of each job. Runs still
+open and absent from the engine's records at collection contribute no jobs.
+Of Whitefoot's 221 fast `proof-start` jobs created in the two hours,
+50 checks had six parts and 10 had three. For the undivided checks whose
+`proof` ran at least 600 s, [run 52064960177](https://github.com/Ming-Research/Whitefoot/actions/runs/52064960177)
+read the 54 start logs. Seven were below threshold by work or estimate.
+The other 47 stopped at 72, reporting these counts before the new parts.
+
+| Fast jobs counted | 70 | 71 | 72 | 74 | 75 | 76 | 77 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Checks | 21 | 3 | 3 | 4 | 4 | 9 | 3 |
+
+These are lower bounds. The script stops listing when three no longer fit.
+The switch [at 03:39](https://github.com/Ming-Research/Whitefoot/actions/runs/52051821140/job/160944431852)
+waited 3 s, had 10,742 s of work left, reached 70, and ran its single
+`proof` for 3,628 s. Work is the sum used to select the starting build.
+It differs from the estimate of elapsed build time.
+
+The 123 Whitefoot `full` jobs created in the window waited a median 2 s,
+95th percentile 3 s, maximum 4 s. At most 21 ran at once. No other project
+or separate precheck contributed running jobs in this sample. These are
+the engine's records of concluded runs. They can miss external activity,
+cancelled runs and checks still open at collection.
+
+### Replaying 107 decisions
+
+Keep arrivals fixed. Start with the 26 fast runs spanning 02:00 and include
+every other recorded job as it arrives. Count Whitefoot's `fast.yml` including
+the first static checks. Reconsider the 60 divided checks and the 47 known
+refusals in order one second before each `proof-start` ended. A shorter
+single-machine job could also have been refused. The largest start wait in
+the sample was 4 s. Assume the recorded decisions to ask for room stand.
+
+Count jobs from creation through queue and execution, excluding the deciding
+job itself, at least one per other unfinished run. Add six for each other
+start still deciding or awaiting its first granted part. At 64 decisions
+this added jobs, at most 36. For simultaneous runner use count only from
+start to end, excluding the end, at one-second resolution.
+
+Keep the recorded jobs for an unchanged allocation. For a change use the
+earlier replay's build estimate (single job less 110 s, or longest part less
+65 s divided by 0.504 for six or 0.649 for three). From the first original
+part or single job's creation, allow 3 s queue per stage. All new parts take
+the longest part time, 65 s plus the estimate times the corresponding factor,
+then the join takes 162 s. A new single job takes the estimate plus 110 s.
+Move cleanup to proof completion and results to the last prerequisite,
+preserving their waits and lengths. Keep formal jobs in place. The last
+column samples total demand when formal jobs actually started.
+
+| Limit | Six / three / one | Fast p99 / peak | All peak | Peak at formal starts |
+| --- | ---: | ---: | ---: | ---: |
+| Recorded | 50 / 10 / 47 | 79 / 84 | 94 | 87 |
+| 72 | 45 / 12 / 50 | 75 / 79 | 93 | 90 |
+| 81 | 59 / 7 / 41 | 82 / 86 | 103 | 95 |
+| 81, switch 84 | 59 / 7 / 41 | 82 / 86 | 103 | 95 |
+| 84 | 61 / 9 / 37 | 84 / 88 | 105 | 95 |
+| 96 | 72 / 6 / 29 | 94 / 98 | 113 | 104 |
+
+These estimates do not reproduce the exact listing times or predict queue
+seconds. In particular the replay at 72 divides the 03:39 check. Moving
+every decision to ten seconds before the end gives 45 / 13 / 49 at 72
+and 59 / 6 / 42 at 81 with 84 for the switch. Giving every fast arrival an
+extra three seconds before its first job is visible, counted as seven,
+gives 46 / 7 / 54 and 58 / 6 / 43 respectively. Neither sensitivity puts
+the proposed policy over 120. The two switch checks in the window get the
+same allocations at 81 and 81/84 in these comparisons.
+
+### Choice and limits
+
+Use 81 with 84 for the switch. At 77 held, three fit at 81 and six at 84.
+The difference gives a switch check a chance at three more machines.
+Uniform 84 divides four more checks in the main replay but leaves only
+36 jobs at admission. At 96 only 24 remain. The six full workflows at
+`2f89f7b71f` can together ask for 35 by adding their separate maxima.
+Gate has 11 Linux jobs, proof eight parts and cache, sanitizers eight and
+reason, I/O hosts two and reason, map sanitizers two and design readiness
+one. Their short jobs may miss one another and path selection can skip work.
+Fast alone reached 86 in the proposed replay. Even 81 cannot guarantee 35
+free places. A single build, the first static check, other projects,
+prechecks and ahead checks can all start outside this admission decision.
+
+The switch was told by the requesting work. Whitefoot's `ci.fast.work_input` names `work`.
+The engine [formats the request's work number](https://github.com/Ming-Research/wf-agents/blob/2c765cd031414b4bedf5e45de4a96848d14a4551/crates/carry/src/host/github/fast.rs#L1947-L1953)
+and [includes it in the fast dispatch](https://github.com/Ming-Research/wf-agents/blob/2c765cd031414b4bedf5e45de4a96848d14a4551/crates/carry/src/host/github/fast.rs#L3361-L3390).
+[Run 52066263118](https://github.com/Ming-Research/Whitefoot/actions/runs/52066263118/job/160990455977)
+read the actual dispatch for work 2211. It carried the string `2211`,
+the requested commit and sender `ming-research-app[bot]`. GitHub lists the
+same actor for the switch runs 52044411026, 52051821140 and 52058726613.
+Only that actor with the exact work string `480` got 84. Unknown inputs
+and other actors got 81. [Run 52065166750](https://github.com/Ming-Research/Whitefoot/actions/runs/52065166750)
+shows that several trial refs coexist. Even a unique tip cannot distinguish
+two works asking about the same commit.
+
+Reading the dispatch identity cost no API requests. Raising the limit
+can make the counter list more runs. At 70 held it stops at 72, while at
+81 it continues if there are more runs to count. Keep the existing
+single-machine fallback below 1,500 remaining requests.
+
+The exception ended with the switch ("After the switch" below). To undo the
+increase restore 72 and the corresponding boundary expectations.
+
+## After a failed part (2026-12-28, item 2244)
+
+After a part had failed, the job `proof` still built what no part had
+finished, though nothing it found could make the check pass. The engineer read
+the first error only when that job ended.
+
+### What the wait was
+
+The 323 failed divided checks of `fast.yml` created from 2026-12-28 03:42 UTC
+to 18:50 UTC, with the seconds of each job and step as GitHub gives them:
+
+| From, to | Median | Most | Total |
+| --- | ---: | ---: | ---: |
+| first failed part, end of the last part | 330 s | 1,327 s | 1,812 min |
+| first failed part, end of `proof` | 578 s | 3,389 s | 3,535 min |
+| the step `proof` alone, all five stages | 43 s | 3,227 s | 940 min |
+
+Of the 940 minutes, 714 are in the 52 checks whose step took over 200 s. In 322
+of the 323 the only step that failed in a part was its build.
+
+Not running that step saves its 940 minutes. The first row, 1,812 minutes, is
+the wait for the other parts, which go on so that one report has all their
+errors: it stays, and so does the rest of the job, whose median is 116 s beside
+the step and the toolchain: it restores the kept build and joins, saves and
+names the results. The long jobs are not all builds: in run 52335048937 the job
+took 1,612 s, of which a `git fetch` that stood still took 1,416 s.
+
+### Why so much was left
+
+The step built again what the parts had finished or found current, for two
+reasons that the logs of two runs show.
+
+- In run 52231251222 the last job restored another kept build than the parts
+  had started from, main's newest, because the entry they used was gone. 1,096
+  modules were then stale, of which the parts had made 578. It built 1,136 in
+  1,503 s. All six parts had stopped at the same four errors of
+  `Whitefoot/DescribeProof/Forms/Binding.lean`.
+- In run 52335048937 the start was the same, but the files' times counted 1,661
+  modules as unfinished. A module that Lake finds current gets no new file, so
+  after a failed part nothing told it from one no part had reached. Lake found
+  them current when asked, but the kept entry named them as unfinished to the
+  next check.
+
+### What the job does now
+
+It puts the products together and runs `lake --no-build build`, which names
+each module that is out of date and builds none. The kept record leaves out
+those, what imports them and, where anything of the precompiled library is out
+of date, every module outside the library that imports from it, because Lake
+does not reach those and prints nothing. Without an answer from Lake the files'
+times decide as before, and the report says so.
+
+A hosted trial (run 52368874879) ran a copy of the three Lean jobs over a commit
+with errors in two unrelated modules, divided over three machines. Two parts
+failed. The step that joins the products and asks Lake took 8 s and the job
+99 s, and it built no module. The report had the three errors once each and
+listed 13 modules: two failed, seven that import one of them and four outside
+the library, of which Lake had printed nothing. A build that started from the
+entry kept there, with the errors taken out, built seven modules, all of them
+listed, and passed all five stages. The other six were current again, because
+taking the errors out gave back the sources of the build the trial had started
+from.
+
+## After the switch (2026-12-28, item 2216)
+
+The kernel switch (item 480) merged on 2026-12-27 at 11:02 UTC, so the limit of
+84 for it had no more use. Every request now has the limit of 81. Did the higher
+limit divide more checks, and did the formal checks wait for it?
+
+### Decisions under 81
+
+From 2026-12-27 06:54 UTC, when item 2211 merged, to 2026-12-28 22:43, the
+engine's `timed` and `timed_jobs` hold 2,387 fast Lean checks of Whitefoot whose
+`proof-start` passed:
+
+| Check | Number |
+| --- | ---: |
+| six parts | 643 |
+| three parts | 65 |
+| another number of parts | 7 |
+| one machine, `proof` 600 s or more | 224 |
+| one machine, `proof` under 600 s | 1,448 |
+
+The engine keeps no reason for a check on one machine. [Run 52401913913](https://github.com/Ming-Research/Whitefoot/actions/runs/52401913913)
+read the `proof-start` logs of the 224 long ones. Those of the 1,448 were not
+read, and some of these may have met the limit too.
+
+| Said | Checks |
+| --- | ---: |
+| three more jobs would pass 81 | 147 |
+| the build is estimated under 600 s | 62 |
+| under 600 s of work is left | 13 |
+| the job waited 30 s or more for its machine (55 and 80 s) | 2 |
+
+None said that a request failed or that too few requests were left. The jobs
+counted at the 147 refusals, lower bounds because the listing stops once no size
+fits:
+
+| Fast jobs counted | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Checks | 43 | 21 | 23 | 9 | 19 | 13 | 13 | 6 |
+
+The switch asked for four checks in this time: two took six machines and two
+short ones took one. Whether the limit of 84 mattered to the two was not read.
+
+### Waits of the formal checks
+
+In the same time the checks before a merge had 1,575 jobs on GitHub's machines.
+They waited 3.5 s on average, and 1,533 waited at most 4 s. The 35 that waited
+10 s or more lie at three moments. The counts are samples taken while formal jobs
+waited; `formal` includes a lot's search for the failing work, the first static
+check and the checks before a turn.
+
+| 12-28, UTC | Jobs | Longest wait | Running, all | Running, formal | Fast jobs running or waiting |
+| --- | ---: | ---: | --- | --- | --- |
+| 01:42 | 8 | 29 s | 75 to 78 | 24 to 28 | 53 to 59 |
+| 17:00 | 25 | 109 s | 60 to 71 | 4 to 19 | 56 to 68 |
+| 19:59 | 2 | 34 s | 120 to 127 | 75 to 83 | 45 to 47 |
+
+The 112 jobs of checks before a turn waited at most 4 s, and the 380 of searches
+at most 9 s. Taken at each of the 667 distinct times at which a job of a check
+before a merge started, the fast jobs running or waiting were at most 87, and
+over 81 at 28 of them. All running jobs were over 120 at 8 of them, with at
+most 47 fast jobs.
+
+So the sampled waits came with fewer fast jobs than even the old limit of 72,
+and nothing here asks for a lower limit. This is what was recorded, not a
+comparison with 72 under the same load. Jobs the engine does not record, such as
+those of trial workflows, are missing, and the cause of the waits at 01:42 and
+17:00, with far fewer than 120 recorded jobs, is unknown.

@@ -374,7 +374,7 @@ fn cleanup(state: Rehash) -> result: unit pure {
   return unit;
 }
 
-fn advance(source: &Box<Slots<Slot>>, target: &Box<Slots<Slot>>, progress: &Progress, budget: u64) -> (examined: u64, moved: u64) writes(source), writes(target), writes(progress.observed_state), writes(progress.source_next), writes(progress.next_probe), writes(progress.phase) {
+fn advance(source: &Box<Slots<Slot>>, target: &Box<Slots<Slot>>, progress: &Progress, budget: u64) -> (examined: u64, moved: u64) writes(source), writes(target), writes(progress.next_probe), writes(progress.observed_state), writes(progress.phase), writes(progress.source_next) {
   doc "Each transfer is two exchanges: the source slot's occupant goes into the held field and the held occupant goes into its target slot, so the displaced vacant value is released by the ordinary scope exit.";
   let source_cursor = progress^.source_next;
   let probe_cursor = progress^.next_probe;
@@ -470,7 +470,7 @@ fn checked_insert(slots: &Box<Slots<Slot>>, key: u64, id: u64, kind: u64, expect
   return verdict;
 }
 
-fn state_hash(state: &Rehash) -> result: u64 reads(state.source), reads(state.target), reads(state.progress.observed_state), reads(state.progress.source_next), reads(state.progress.next_probe), reads(state.progress.phase) {
+fn state_hash(state: &Rehash) -> result: u64 reads(state.progress.next_probe), reads(state.progress.observed_state), reads(state.progress.phase), reads(state.progress.source_next), reads(state.source), reads(state.target) {
   let source = digest(slots: &state^.source);
   let target = digest(slots: &state^.target);
   let (control, key, id) = read_slot(slot: &state^.progress.observed_state);

@@ -60,12 +60,14 @@ fn churn(seed: u64) -> result: Bool pure {
   place_back(window: &slots, value: move first);
   place_back(window: &slots, value: move second);
   let taken = take_back(window: &slots);
-  if taken.inner != next {
+  let taken_probe = opaque_u64(value: taken.inner);
+  if taken_probe != next {
     return False();
   }
   place_back(window: &slots, value: move taken);
   let again = take_back(window: &slots);
-  if again.inner != next {
+  let again_probe = opaque_u64(value: again.inner);
+  if again_probe != next {
     return False();
   }
   let ring = ring_new::<Box<u64>, 4>();
@@ -74,7 +76,8 @@ fn churn(seed: u64) -> result: Bool pure {
   place_front(window: &ring, value: move front);
   place_back(window: &ring, value: move back);
   let last = take_back(window: &ring);
-  if last.inner != next {
+  let last_probe = opaque_u64(value: last.inner);
+  if last_probe != next {
     return False();
   }
   let after = array_filled::<u64, 3>(value: seed);
@@ -101,4 +104,8 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
     }
   }
   return exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }

@@ -162,90 +162,28 @@ theorem RowAccess.positions {d : RowRun C P Ty} (x : RowAccess d) :
   simp only [accessHeld, hp] at held
   split at held
   · rename_i sel he
-    obtain ⟨mem, typed⟩ := Bool.and_eq_true_iff.mp held
+    obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp held).imp_left Bool.and_eq_true_iff.mp
     have resolved := RowEdit.fresh_resolves he
     exact ⟨sel, resolved, List.contains_iff_mem.mp mem, he, typed⟩
   · cases held
 
+/-- A read of a written place is at a place one of its locations could be
+written at, or at the length of selected entries. -/
+theorem RowAccess.read_source {d : RowRun C P Ty} (x : RowAccess d) {pre : List (Ev Ty)} {e : Ev Ty}
+    {sa : SAccess Ty} (at' : x.atEvent pre e sa) {p : RPlace Ty} (hp : sa.place = some p)
+    (read : x.access.kind = .read) :
+    RowEdit.lengthPlace d.context.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = true ∨
+      ∃ l ∈ sa.locs, l.stored d.context.tc (d.R.val d.m d.f) (formationStore d.m.store x.before d.f.act l.known.root)
+        d.f.act x.access.place = true := by
+  have held := (x.positions.2 pre e sa at').2.2.1
+  simp only [accessHeld, hp] at held
+  split at held
+  · have source := (Bool.and_eq_true_iff.mp held).2
+    simp only [read, bne_self_eq_false, Bool.false_or, Bool.or_eq_true, List.any_eq_true] at source
+    exact source
+  · cases held
+
 /-! ## Checks that relate two positions in an event -/
-
-private theorem enabled_check {α : Type} {xs : List α} {p : α → Bool} {b : Bool} {x : α}
-    (check : (!xs.any p || b) = true) (mem : x ∈ xs) (hit : p x = true) : b = true := by
-  have active : xs.any p = true := List.any_eq_true.mpr ⟨x, mem, hit⟩
-  rw [active, Bool.not_true, Bool.false_or] at check
-  exact check
-
-/-- The suffix is nonempty at every step through `pre`, even if
-the event we are looking for is the last one. -/
-private theorem selections_suffix (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (accs : List Access) (s : CaptureState Ty)
-    (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
-    (h : eventSelectionsMatch c val act before accs s.input s.index s.accesses (pre ++ e :: post) = true) :
-    let a := pre.foldl (captureEvent c val act before) s
-    eventSelectionsMatch c val act before accs a.input a.index a.accesses (e :: post) = true := by
-  induction pre generalizing s with
-  | nil => exact h
-  | cons first pre ih =>
-    rw [List.cons_append, eventSelectionsMatch.eq_def] at h
-    have rest := (Bool.and_eq_true_iff.mp h).2
-    have ne : (pre ++ e :: post).isEmpty = false := by cases pre <;> rfl
-    rw [ne, Bool.false_or] at rest
-    exact ih (captureEvent c val act before s first) rest
-
-private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
-    (post : List (Ev Ty)) (events : d.node.evs = pre ++ e :: post)
-    (kind : e.checksSavedSelections = true)
-    (checked : (!d.node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
-        d.input 0 0 d.node.evs) = true) :
-    let a := d.captures pre
-    eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
-      a.input a.index a.accesses (e :: post) = true := by
-  refine selections_suffix d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
-    ⟨d.input, 0, 0, []⟩ pre e post ?_
-  rw [← events]
-  have mem : e ∈ d.node.evs := by rw [events]; simp
-  exact enabled_check checked mem kind
-
-/-- A self-tail call's preparation, where the selections the node's events were
-given are checked: in a completed row (`RowWhole.savedSelections`), and in any
-row that gave a temporary a reference (`RowRun.prepared`). -/
-theorem RowRun.preparation_positions (d : RowRun C P Ty)
-    (checked : (!d.node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
-        d.input 0 0 d.node.evs) = true) (pre : List (Ev Ty))
-    (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
-    (post : List (Ev Ty)) (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
-    d.preparedAt pre fn args writes dest := by
-  let a := d.captures pre
-  let e := Ev.call fn args writes dest true
-  let operands := args.flatMap fun
-    | .own l => leafAccesses d.widths d.context a.input l
-    | .ref p => resolveAccesses d.widths d.context a.input p
-  let start := a.accesses + operands.length
-  let stop := a.accesses + (evAccesses d.widths d.context a.input a.index e).length
-  have finish : (d.captures (pre ++ [e])).accesses = stop := by
-    unfold RowRun.captures capturesThrough
-    rw [List.foldl_append]
-    rfl
-  have count : stop = start + args.length := by
-    have suffix : evAccesses d.widths d.context a.input a.index e = operands ++
-        (List.range args.length).map (fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩) :=
-      rfl
-    unfold stop start
-    rw [suffix, List.length_append, List.length_map, List.length_range, Nat.add_assoc]
-  have check := selections_at d pre e post events rfl checked
-  dsimp only at check
-  rw [eventSelectionsMatch] at check
-  have ok := (Bool.and_eq_true_iff.mp check).1
-  change (match d.snapshot (stop - args.length), d.snapshot stop with
-    | some source, some prepared => preparedRefsMatch d.context (d.R.val d.m d.f) d.f.act args source prepared
-    | _, _ => false) = true at ok
-  rw [show stop - args.length = start by rw [count, Nat.add_sub_cancel]] at ok
-  refine ⟨finish.trans count, ?_⟩
-  split at ok <;> try contradiction
-  rename_i source prepared hs hp
-  exact ⟨source, prepared, hs, (congrArg d.snapshot finish).trans hp, ok⟩
 
 theorem rowPrefixPositions : RowPrefixPositions := by
   intro C P Ty _ _ d

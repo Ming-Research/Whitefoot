@@ -257,7 +257,7 @@ theorem whole_content {s : State σ} (hw : s.WellFormed = true) {v : SValuation}
     {n : SNode σ} (hn : n ∈ s.nodes) (_hk : ∃ sv, n.kind = .val sv) (h : HoldsRead s ver [] n) {x : Held}
     (hc : contentIn (evalAll σ v s) ver = some x) (hr : inTypeRange σ x n.ty = true) :
     contentIn (evalAll σ v s) n.name = some x := by
-  rcases h with h | ⟨_, m, hm, hname, hmk⟩
+  rcases h.whole_cases rfl with h | ⟨m, hm, hname, hmk⟩
   · rw [node_content hw v hn, evalNode_val h]
     have h1 : nodeContent σ v (evalAll σ v s) s.tyOf n = some x := by
       unfold nodeContent
@@ -325,8 +325,8 @@ theorem whole_version (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = 
     have hcan : (t.readVer n.name ver []).canon n.name = n.name :=
       hg.canon_self hw ((grow_readVer hfree ver []).has hh)
     have hcn : contentIn (evalAll σ v s) n.name = some x :=
-      whole_content hw hmem ⟨_, hk⟩ (Or.inl hk) hc (by rw [hnt]; exact hin)
-    refine ⟨n, (grow_readVer hfree ver []).mem n hn, hcan.symm, hnt, ⟨_, hk⟩, Or.inl hk, hcn, fun f hf => ?_⟩
+      whole_content hw hmem ⟨_, hk⟩ (.read hk) hc (by rw [hnt]; exact hin)
+    refine ⟨n, (grow_readVer hfree ver []).mem n hn, hcan.symm, hnt, ⟨_, hk⟩, .read hk, hcn, fun f hf => ?_⟩
     rw [readVer_eq, hty'] at hf
     dsimp only at hf
     cases ho : olderRead t ver (SPath.canonical [] t.canon) ty with
@@ -371,14 +371,12 @@ theorem whole_read (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = tru
 
 /-- A node of a state follows the inputs its kind names, with as many steps
 as the state has nodes. -/
-theorem targetsOf_node {t : State σ} (hw : t.WellFormed = true) {n : SNode σ} (hn : n ∈ t.nodes) :
+theorem targetsOf_node_of {t : State σ} (hself : ∀ y, t.has y = true → t.canon y = y)
+    (hdis : noRepeat (t.nodes.map (·.name)) = true) (hold : readsOlder t.nodes = true) {n : SNode σ}
+    (hn : n ∈ t.nodes) :
     t.targetsOf t.nodes.length n.name = State.targetInputs n.kind id fun c y =>
       if c.isEmpty then t.targetsOf t.nodes.length y
       else (t.targetsOf t.nodes.length y).map fun u => { u with cond := c ++ u.cond } := by
-  have hself : ∀ y, t.has y = true → t.canon y = y := by
-    intro y hy
-    obtain ⟨m, hm, rfl⟩ := node_of_has hy
-    exact wf_canon hw m hm
   obtain ⟨pre, older, hns⟩ := List.append_of_mem hn
   obtain ⟨k, hk⟩ : ∃ k, t.nodes.length = k + 1 := by
     rw [hns, List.length_append, List.length_cons]
@@ -389,7 +387,6 @@ theorem targetsOf_node {t : State σ} (hw : t.WellFormed = true) {n : SNode σ} 
     | nil => exact fun _ h => h
     | cons x a ih => exact fun b h => ih b (readsOlder_cons h).2
   have hreads : ∀ y ∈ n.reads, ∃ m ∈ older, m.name = y := by
-    have hold := (wf_parts hw).2.1
     rw [hns] at hold
     exact (readsOlder_cons (hsuf pre _ hold)).1
   have reach : ∀ y ∈ n.reads, t.targetsVia (fun _ => true) k y = t.targetsVia (fun _ => true) t.nodes.length y := by
@@ -404,7 +401,7 @@ theorem targetsOf_node {t : State σ} (hw : t.WellFormed = true) {n : SNode σ} 
       rw [hk, List.length_append, List.length_cons] at h
       omega
     exact targets_same (t := t) (s := t) (holds := fun _ => true) (fun _ _ => rfl) (fun y hy => ⟨hself y hy, hself y hy⟩)
-      (wf_parts hw).1 (wf_parts hw).2.1 (o2.length + 1) (pre ++ n :: p2) m o2 (by simp [hns, ho])
+      hdis hold (o2.length + 1) (pre ++ n :: p2) m o2 (by simp [hns, ho])
       (Nat.lt_succ_self _) k t.nodes.length (by omega) (by omega)
   have hstart : t.targetsOf t.nodes.length n.name = State.targetInputs n.kind id fun c y =>
       if (!(fun _ : Cond => true) c) = true then [] else
@@ -415,7 +412,7 @@ theorem targetsOf_node {t : State σ} (hw : t.WellFormed = true) {n : SNode σ} 
     conv =>
       lhs
       unfold State.targetsVia
-    rw [hself _ (has_of_mem hn), node?_of_mem (wf_parts hw).1 hn]
+    rw [hself _ (has_of_mem hn), node?_of_mem hdis hn]
     first
       | done
       | rfl
@@ -444,11 +441,19 @@ theorem targetsOf_node {t : State σ} (hw : t.WellFormed = true) {n : SNode σ} 
     exact follow _ _ (mem_of_mem_zipIdx hy)
   · rfl
 
+theorem targetsOf_node {t : State σ} (hw : t.WellFormed = true) {n : SNode σ} (hn : n ∈ t.nodes) :
+    t.targetsOf t.nodes.length n.name = State.targetInputs n.kind id fun c y =>
+      if c.isEmpty then t.targetsOf t.nodes.length y
+      else (t.targetsOf t.nodes.length y).map fun u => { u with cond := c ++ u.cond } := by
+  refine targetsOf_node_of (fun y hy => ?_) (wf_parts hw).1 (wf_parts hw).2.1 hn
+  obtain ⟨m, hm, rfl⟩ := node_of_has hy
+  exact wf_canon hw m hm
+
 /-- The whole read of a version takes the version's paths. -/
 theorem targets_read {t : State σ} (hw : t.WellFormed = true) {ver : String} {n : SNode σ} (hn : n ∈ t.nodes)
     (h : HoldsRead t ver [] n) :
     t.targetsOf t.nodes.length n.name = t.targetsOf t.nodes.length ver := by
-  rcases h with h | ⟨_, m, hm, hname, hmk⟩
+  rcases h.whole_cases rfl with h | ⟨m, hm, hname, hmk⟩
   · rw [targetsOf_node hw hn, h]
     rfl
   · rw [← hname, targetsOf_node hw hm, hmk]

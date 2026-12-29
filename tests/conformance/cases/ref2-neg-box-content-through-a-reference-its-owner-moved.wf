@@ -1,0 +1,18 @@
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+fn probe(start: Own) -> result: u64 pure {
+  doc "REF-2: The owner of the box is moved and its content is then read through the ended reference.";
+  let w = move start;
+  let c = &w.cell;
+  let gone = move w;
+  return c^.inner;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

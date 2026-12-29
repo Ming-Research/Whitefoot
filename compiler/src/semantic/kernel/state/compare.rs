@@ -2,18 +2,15 @@
 //! loop-header rules read: how a read path stands to a written one, with the
 //! conditions under which they meet instead of a proof.
 //!
-//! Where the active judgment (`places::places_overlap`) separates two steps
-//! only by a proved answer, this comparison gives the negation of that
-//! answer as a condition and leaves it to the derivation; where the active
-//! judgment separates them without one, it answers disjoint; every pair its
-//! table does not list may overlap. A condition relates integers only: two
-//! map keys of different classes, or a key beside another step, may overlap
-//! with no condition, since two key sets can hold one key at different
-//! positions. The unknown steps of a loop-carried reference are one place where
-//! both paths take the same ones [REF-1]; beside any other step they may
-//! overlap. A range's `len` is the difference of the endpoints its
-//! formation captured [REF-4], immutable values [OWN-7], so no storage holds
-//! it and no write reaches it.
+//! Where the structural judgment (`places::places_overlap`) separates two steps only by a proved
+//! answer, this comparison gives the negation of that answer as a condition and leaves it to the
+//! derivation; where the structural judgment separates them without one, it answers disjoint; every
+//! pair its table does not list may overlap. A condition relates integers only: two map keys of
+//! different classes, or a key beside another step, may overlap with no condition, since two key
+//! sets can hold one key at different positions. The unknown steps of a loop-carried reference are
+//! one place where both paths take the same ones [REF-1]; beside any other step they may overlap. A
+//! range's `len` is the difference of the endpoints its formation captured [REF-4], immutable
+//! values [OWN-7], so no storage holds it and no write reaches it.
 //!
 //! [`compare`] stands one path beside another and gives every condition of
 //! the two together, which a write's conditional value holds. The places of
@@ -273,10 +270,10 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
         }
         (
             Step::Measure(_),
-            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::Part { .. },
+            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::All | Step::Part { .. },
         )
         | (
-            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::Part { .. },
+            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::All | Step::Part { .. },
             Step::Measure(_),
         ) => Pair::Disjoint,
         // A read of every element contains a written element or run.

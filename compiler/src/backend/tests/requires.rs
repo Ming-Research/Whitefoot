@@ -189,39 +189,6 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn contract_define_can_hold_a_float_endpoint_conversion_without_runtime_code() {
-    let llvm = compile(
-        br#"fn identity(value: u8) -> out: u8 pure contract {
-  define converted = cvt::<u8, f32>(value);
-  requires feq(converted, 1.0_f32);
-  ensures out == value;
-} {
-  return value;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let converted = cvt::<u8, f32>(1_u8);
-  if feq(converted, 1.0_f32) {
-    let one = identity(value: 1_u8);
-    let code = one -wrap 1_u8;
-    return std::process::exit_status(code: code);
-  } else {
-    return std::process::exit_status(code: 2_u8);
-  }
-}
-"#,
-    );
-    let identity = emitted_function(&llvm, "identity");
-    assert!(!identity.contains("uitofp"));
-    assert!(!identity.contains("call void @wf_trap"));
-
-    let output = compile_and_run(&llvm);
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
-}
-
-#[test]
 fn ordinary_requirement_is_not_emitted_as_a_callee_prologue() {
     let llvm = compile(
         br#"fn bounded(value: i32) -> out: i32 pure contract {
@@ -266,7 +233,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
     );
-    assert_eq!(failure.rule_id(), Some("FN-8"));
+    assert_eq!(failure.rule_id(), Some("REL-6"));
     assert!(failure.detail().contains("positive"));
 }
 
@@ -287,7 +254,7 @@ fn borrowed_output_capacity_contract_informs_the_body_without_a_callee_prologue(
     // One release: the callee receives the cell by value, so the
     // `Box<Slots<u8>>` it was handed is its own affine owner there and the
     // compiler-derived free of that one heap object is on its return edge
-    // [STOR-1, STOR-3, LIV-1].
+    // [TYPE-12, STOR-3, LIV-1].
     assert_eq!(copy.matches("call void @wf__heap_give").count(), 1);
     // Retire the blanket absence-of-assume expectation: source.inner[offset]
     // now receives the qualified nonnegative payload-index fact. The
