@@ -274,7 +274,8 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
     (mode : x.mode = .host k dest writes next produced) :
     Q.env.inputs.hostValues x.origin k writes = true ∧
       (produced = none ∨ produced = some (Q.env.inputs.hostOutcome x.origin k)) :=
-  HostCalls.supplied_waiting h.onRun h.path.reaches mem mode
-    (fun u earlier => ⟨_, earlier, rfl⟩)
+  h.hostValues mem mode
+
+#print axioms Kernel.Realized.ArrivedOn.hostValues
 
 end Kernel.ArrivalValues
