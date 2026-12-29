@@ -244,7 +244,7 @@ theorem upTo (h : R.Landed m) (at_ : UpTo R.code R.env m u) : R.Landed u := by
 /-- The step to the machine, from a source on a way there. -/
 theorem edge (h : R.Landed m) (reach : Reaches R.code R.env (Machine.start R.code) u)
     (step : stepAt R.code R.env u src = some m) : R.run.Edge u src m :=
-  ⟨SeqRun.capturesKept_of_realizes h.arrived.1 ⟨run_at.mpr reach, step, .refl _⟩, h.arrived, h.nodes, h.live⟩
+  ⟨Kernel.capturesKept_of_realizes h.arrived.1 ⟨run_at.mpr reach, step, .refl _⟩, h.arrived, h.nodes, h.live⟩
 
 /-- What a step of an execution to a landed machine gives of its source. -/
 theorem back (h : R.Landed m) (reach : Reaches R.code R.env (Machine.start R.code) u)

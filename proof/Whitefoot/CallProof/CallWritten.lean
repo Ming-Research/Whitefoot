@@ -213,7 +213,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     (rows : RowsStayLocalIn R.code R.env (ms p)) (counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i))
     (running : RunningFrame R.code R.env (ms j) s st g)
     (step : stepBy R.code R.env (ms j) s = some (ms (j + 1)))
-    (begun : Begun (calling R.run (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
+    (begun : CallWrites.Begun (calling R.run (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
     (direct : ∀ i, i < p → Direct R.code R.env (ms i))
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)

@@ -44,7 +44,7 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
     (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf.node r R.val)
     (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     (starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act) (lt : j < p)
-    (begun : Begun w (ms (j + 1)) store args) (le : e ≤ p) :
+    (begun : CallWrites.Begun w (ms (j + 1)) store args) (le : e ≤ p) :
     ∀ o, w.Old (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o := by
   intro o old
   obtain ⟨_, x, hx, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R.run x := old

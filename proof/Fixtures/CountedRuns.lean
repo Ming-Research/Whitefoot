@@ -67,7 +67,7 @@ example : ¬ RealizesProgram entryOnly.code entryOnly.env entryOnly.tc entryOnly
         have running : RunningFrame entryOnly.code entryOnly.env m [] st f :=
           ⟨Reaches.tail (s := .strand []) (.refl _) step, live, found, pending, mode, rest, stack⟩
         obtain ⟨_, _, here, _⟩ := realizes_at (Realized.run_realizes (noMembers 0) real) (Realized.run_running.mpr running)
-        exact Option.noConfusion (missing.symm.trans here)
+        cases missing.symm.trans here
       · cases runs
 
 private theorem entryChecks (last : Nat) : (throughNode last).run.EntryChecks := by
