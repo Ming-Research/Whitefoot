@@ -597,7 +597,7 @@ theorem summaryCoverage (hextends : HeaderExtends) (hkept : HeaderIterationsKept
     (hinputs : HeaderInputs σ entering h a v w) (evidence : SummaryEvidence entering h a w) :
     CoversUnder σ (headerSummaries entering h) a w := by
   obtain ⟨hroots, hnew⟩ := evidence
-  obtain ⟨hl, hw, _, hf, harr⟩ := id ha
+  obtain ⟨hl, hw, _, hf, _, harr⟩ := id ha
   obtain ⟨hx, hw', _⟩ := hextends σ (fun _ _ => false) hl entering h nexts hw hf
   obtain ⟨a0, v0, hc0, _, hk0, _, hentry, hconst, htook⟩ := headerArrival_first harr
   obtain ⟨hkeeps, hwt, hwp, _⟩ := id hinputs
@@ -642,8 +642,8 @@ theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterat
 theorem headerCoversEveryIteration_of (hextends : HeaderExtends) (hkept : HeaderIterationsKept)
     (hsummaries : HeaderSummariesAgree) (hbinder : HeaderBinderCovered) (hinvariants : HeaderInvariantsCovered) :
     HeaderCoversEveryIteration := by
-  intro σ derives entering h nexts a hd hl hw hnexts hf hapart hrejection input v out hout harr havail
-  have ha : ArrivesAtHeader σ entering h nexts input a v := ⟨hl, hw, hnexts, hf, harr⟩
+  intro σ derives entering h nexts a hd hl hw hnexts hf hlist hapart hrejection input v out hout harr havail
+  have ha : ArrivesAtHeader σ entering h nexts input a v := ⟨hl, hw, hnexts, hf, hlist, harr⟩
   obtain ⟨_, hws, _, hwv, hx, hwh⟩ := hextends σ derives hl entering h nexts hw hf
   have hin := (hsummaries σ entering h nexts input a v ha).1
   obtain ⟨w1, hc1, hk1, hs1, ho1⟩ := headerSummaries_covered hextends hkept hsummaries ha

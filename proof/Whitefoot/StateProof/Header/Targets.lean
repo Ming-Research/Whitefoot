@@ -15,10 +15,11 @@ variable {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {nexts : List (St
 judgment of the edge supplies the cover check of the input. -/
 theorem arrived (ha : ArrivesAtHeader σ E h nexts I a v) (hd : h.describesInput I = true) :
     ∃ a0 v0, Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)) := by
-  obtain ⟨laws, wf, next, formed, arr⟩ := ha
+  obtain ⟨laws, wf, next, formed, kept, arr⟩ := ha
   have parts := headerParts_of laws formed
   obtain ⟨first, u, F⟩ := fromFirst (fun e he x hx => (parts.params e he x hx).1) arr
-  refine ⟨first, u, laws, wf, formed, sharesRoots_of wf next parts arr, ?_, headerArrival_covers arr, F, hd, rfl⟩
+  refine ⟨first, u, laws, wf, formed, kept, headerArrival_source arr,
+    sharesRoots_of wf next parts arr, ?_, headerArrival_covers arr, F, hd, rfl⟩
   intro x ev ty root type
   rcases headerArrival_source arr with rfl | mem
   · exact ⟨ev, root, type⟩
