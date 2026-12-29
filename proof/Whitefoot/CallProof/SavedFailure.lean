@@ -51,7 +51,7 @@ private theorem releaseApart_step {a : ActId} {name : String} {job : Pending} {r
   cases job with
   | release p walk =>
     obtain ⟨raw, pending, effects, release, rfl⟩ := ConsumeKeeps.release_step_shape step here queue
-    obtain ⟨log, strands, added⟩ := JoinWrites.releaseLog release head
+    obtain ⟨log, strands, added⟩ := JoinWrites.releaseLog (W := fun p => p.overlaps q = false) release head
     let y := { x with steps := x.steps + 1, pending := pending ++ rest }
     have there : (commit (raw.setStrand y) effects).strand? s = some y := by
       rw [ReplaySteps.commit_strand]
@@ -67,14 +67,14 @@ private theorem releaseApart_step {a : ActId} {name : String} {job : Pending} {r
     | none =>
       obtain ⟨raw, pending, life, rfl⟩ := ConsumeKeeps.endOfLife_step_shape step here queue
       obtain ⟨log, strands, ob, walk, _, rfl⟩ := JoinWrites.lifeLog (W := fun p => p.overlaps q = false) life
-      let y := { x with steps := x.steps + 1, pending := [.release ⟨ob.kind.root o, []⟩ walk] ++ rest }
+      let y := { x with steps := x.steps + 1, pending := Pending.release ⟨ob.kind.root o, []⟩ walk :: rest }
       have there : (commit (raw.setStrand y) []).strand? s = some y := by
         rw [ReplaySteps.commit_strand]
         exact ReplaySteps.found here sid (by rw [Strands.setStrand_strands, strands])
       refine ⟨y, there, rfl, fun k hk => ?_, log⟩
-      rcases List.mem_append.mp hk with added | old
-      · obtain rfl := List.mem_singleton.mp added
-        exact ov_overlaps_of_root (by rw [root]; cases ob.kind <;> intro eq <;> cases eq)
+      rcases List.mem_cons.mp hk with added | old
+      · subst k
+        exact ov_overlaps_of_root (by rw [root]; cases ob.kind <;> simp [ObjKind.root])
       · exact tail k old
   | drop => exact head.elim
 
@@ -259,5 +259,65 @@ theorem savedFailureReturnedAtSink {st : Strand P} {fr : Frame P} {sink : P} {na
   exact returns after pending step
 
 #print axioms savedFailureReturnedAtSink
+
+/-- Completing a join without result destinations or reduction cells keeps
+the saved binding. Its events announce joins and end the children's scopes. -/
+private theorem joinApart {f : Frame P} {fs : List (Frame P)} {name : String} {ids : List StrandId} {next : P}
+    (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m (.strand s) = some n) (here : m.strand? s = some x)
+    (frames : x.frames = f :: fs) (empty : x.pending = []) (mode : x.mode = .joining ids [] next)
+    (noResult : ∀ i ∈ ids, (m.strand? i).map (·.resultTo) = some none) :
+    LeavesResultAlone q m (.strand s) n ∧
+      ∃ y, n.strand? s = some y ∧ y.frames = { f with point := next } :: fs ∧
+        y.mode = .run ∧ y.reach = x.reach ∧ y.pending = [] := by
+  obtain ⟨raw, effects, taken⟩ := stepBy_next (step : stepBy c env m s = some n)
+  obtain ⟨hend, ⟨z, hz, active⟩, room⟩ := stepStrand_next_shape taken
+  cases Option.some.inj (hz.symm.trans here)
+  have strands := ReplaySteps.joining_strands hend here active room empty mode taken
+  let y := ({ x with steps := x.steps + 1, mode := .run } : Strand P).goto next
+  have there : n.strand? s = some y := by
+    rw [ReplaySteps.commitOf step taken, ReplaySteps.commit_strand]
+    exact ReplaySteps.found here (by rw [StepWalk.goto_id]; exact ReplaySteps.foundId here) strands
+  have atNext : y.frames = { f with point := next } :: fs := by simp [y, Strand.goto, frames]
+  have nextMem : f.act ∈ heldOf y.frames y.pending :=
+    inFrame (f := { f with point := next }) (by rw [atNext]; exact List.mem_cons_self)
+  have initialMem : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+  refine ⟨⟨?_, remainsLive root reach step here there (inFrame initialMem) nextMem⟩,
+    y, there, atNext, ?_, ?_, ?_⟩
+  · have committed := ReplaySteps.commitOf step taken
+    simp only [stepStrand, hend, here, active, room, empty, mode, Bool.false_eq_true,
+      ↓reduceIte, reduceCells_nil] at taken
+    split at taken
+    · contradiction
+    · split at taken
+      · rename_i landed results
+        have same := JoinWrites.resultsNone (h := results) (quietIds := fun i hi w hw => by
+          have look : m.strand? i = some w := by
+            unfold Machine.strand? at hw ⊢
+            rw [Machine.emit_strands] at hw
+            exact hw
+          have kept := noResult i hi
+          rw [look] at kept
+          exact Option.some.inj kept)
+        subst landed
+        cases taken
+        rw [committed]
+        apply logApart
+        have events := JoinWrites.Log.emit (W := fun p => p.overlaps q = false) (m := m) rfl s
+          (ids.map EvKind.join) (JoinWrites.quiet (by simp))
+        let joined := m.emit s (ids.map EvKind.join)
+        let acts : List ActId := ids.map fun i => (i, 0)
+        let ends := acts.flatMap (activationEnd joined)
+        have ending : JoinWrites.Log (fun p => p.overlaps q = false) joined.trace (joined.emit s ends).trace := by
+          apply JoinWrites.Log.emit rfl
+          apply JoinWrites.quiet
+          intro a mem
+          obtain ⟨act, _, has⟩ := List.mem_flatMap.mp mem
+          exact JoinWrites.endQuiet _ act a has
+        exact ((events.trans ending).drops acts).setStrand y
+      · contradiction
+  · simp [y, Strand.goto, frames]
+  · simp [y, Strand.goto, frames, Strand.reach]
+  · simp [y, Strand.goto, frames, empty]
 
 end Kernel.CallProof
