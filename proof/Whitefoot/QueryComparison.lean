@@ -15,7 +15,7 @@ theorem sourceName {x r : String} (found : st.sourceNameOf r = some x) : st.name
   obtain ⟨⟨y, z⟩, h, rfl⟩ := Option.map_eq_some_iff.mp found
   have test := List.find?_some h
   simp only [Bool.and_eq_true, beq_iff_eq] at test
-  exact test.2.trans (congrArg some test.1)
+  exact test.2
 
 theorem foundSymbol (xs : List (Sym × String)) (i : Sym) :
     (xs.find? (·.1 == i)).map (·.2) = xs.lookup i := by
@@ -25,7 +25,7 @@ theorem foundSymbol (xs : List (Sym × String)) (i : Sym) :
     rcases p with ⟨s, x⟩
     by_cases eq : s = i
     · subst s; simp
-    · simp [eq, Ne.symm eq, ih]
+    · simp [List.lookup, eq, ih]
 
 /-- The lowering's formation record (#1225), restricted to the first
 event's integer operands. It records a physical binding read, independently
@@ -50,7 +50,7 @@ theorem offsetTerm (cover : CoversUnder σ st a u) (formation : Formation b j st
     {i : Sym} (site : OffsetAt b j st i) {t : Term} (tr : symTerm b j st i = some t) (keys : KeyVals val v) :
     Operand st a t ∧ evalInt σ.toRelSetting (a.frameOf st) t = some (v i : Int) := by
   cases i with
-  | header .. => cases tr
+  | header => cases tr
   | «at» n =>
     cases hn : b.nodes[j]? with
     | none => simp [symTerm, hn] at tr
