@@ -60,6 +60,26 @@ private theorem names_nodup : ∀ {l : List String}, l.Nodup → (∀ a ∈ l, �
       · exact apart b (List.mem_cons_of_mem _ hb) a List.mem_cons_self eq
       · exact fresh (List.mem_singleton.mp mem ▸ hb)
 
+/-- Once the base name has resolved, a final dereference reads the
+reference and follows its target without consulting any more names. -/
+private theorem final_deref_scope {prm : RowParams} {src : Source} {act : ActId}
+    {outer : List (String × String)} (inner : List (String × String))
+    {n : Nat} {p : KeyedPlace} {step : Tree} {tok : Tok} (leaf : step.kids = [.leaf tok])
+    {k : KeyedPlace → Row SourcePt} :
+    withSteps prm src act outer (n + 1 + 1) p [step] k =
+      withSteps prm src act inner (n + 1 + 1) p [step] k := by
+  conv => lhs; rw [withSteps]
+  conv => rhs; rw [withSteps]
+  simp only [leaf]
+  refine congrArg (Row.read p.place) (funext fun h => ?_)
+  cases h with
+  | ref q ks =>
+    show withSteps prm src act outer (n + 1) { place := q, keys := ks } [] k =
+      withSteps prm src act inner (n + 1) { place := q, keys := ks } [] k
+    rw [withSteps, withSteps]
+  | range => rfl
+  | owned => rfl
+
 /-- The reads of a waiting handle at each symbolic prefix. Coverage gives the
 valuation at the cut, and no expression theorem is used. -/
 theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
@@ -124,8 +144,8 @@ theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       cases lookup : rd.names.lookup y.text with
       | none => rw [lookup] at outer; exact outer
       | some r =>
-        rw [lookup] at outer
-        simp only [withSteps, leaf] at outer ⊢
+        simp only [lookup] at outer
+        rw [final_deref_scope rd.names leaf] at outer
         exact outer
     · cases bare
   · cases bare
