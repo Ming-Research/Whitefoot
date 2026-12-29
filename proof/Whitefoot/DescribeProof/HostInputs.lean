@@ -109,6 +109,35 @@ theorem argument_at
 
 end Arguments
 
+def ownedInputs (hs : List Held) : List Owned :=
+  hs.filterMap fun | .owned w => some w | _ => none
+
+def referenceInputs (hs : List Held) : List Held :=
+  hs.filter (·.targets.isSome)
+
+/-- The control retains all owned values. Once the positions of the
+references are known, only the references themselves remain to compare. -/
+private theorem reassemble {xs ys : List Held}
+    (modes : xs.map (·.targets.isSome) = ys.map (·.targets.isSome))
+    (owned : ownedInputs xs = ownedInputs ys)
+    (refs : referenceInputs xs = referenceInputs ys) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => simpa using modes.symm
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at modes
+    | cons y ys =>
+      rw [List.map_cons, List.map_cons, List.cons.injEq] at modes
+      obtain ⟨kind, tail⟩ := modes
+      have same : x = y := by
+        cases x <;> cases y <;> simp [Held.targets, ownedInputs, referenceInputs] at kind owned refs ⊢
+        all_goals first | exact owned.1 | exact refs.1
+      subst y
+      apply congrArg (List.cons x)
+      apply ih tail
+      · cases x <;> simpa [ownedInputs] using owned
+      · cases x <;> simpa [referenceInputs, Held.targets] using refs
+
 /-- Recover the complete list before the control discards references.
 The argument events and store are precisely those of the row. -/
 theorem target_inputs {r : StrandReach} {prm : RowParams} {source : Source}
@@ -119,7 +148,7 @@ theorem target_inputs {r : StrandReach} {prm : RowParams} {source : Source}
     (ran : execRow r (targetRow mk prm source act scope fuel t trees dest resume) u acc =
       .ok store events (.host fn args waits d writes next)) :
     d = dest ∧ resume = some next ∧ waits = t.waits ∧ (∃ names, t.kind = .host fn names false) ∧
-    ∃ hs bindings more, passArgs t.params hs = .ok bindings ∧ events = acc ++ more ∧
+    ∃ hs bindings more, passArgs t.params hs = .ok bindings ∧ ownedInputs hs = args ∧ events = acc ++ more ∧
       Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) ∧
       FormsProof.Passes (P := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) := by
   obtain ⟨fin, walk, prefix_⟩ := ends_arguments (P := SourcePt) (r := r) prm source act scope fuel trees u
@@ -149,7 +178,7 @@ theorem target_inputs {r : StrandReach} {prm : RowParams} {source : Source}
           | false =>
             simp only [Bool.false_eq_true, ↓reduceIte, execRow] at ran
             cases ran
-            exact ⟨rfl, rfl, rfl, ⟨names, rfl⟩, hs, bindings, more, pass, rfl, walk, prefix_⟩
+            exact ⟨rfl, rfl, rfl, ⟨names, rfl⟩, hs, bindings, more, pass, rfl, rfl, walk, prefix_⟩
 
 /-- Read the operands in parameter order, before the split into owned
 arguments and reference writes. -/
@@ -242,8 +271,9 @@ theorem held_operands {σ : StateSetting} {st : State σ} {info : CallInfo σ} {
     exact congrArg (List.cons p.held) (ih fun e he => each e (List.mem_cons_of_mem _ he))
 
 theorem passed_modes : ∀ {ps : List (String × PassMode)} {hs : List Held} {bindings : List (String × Held)},
-    passArgs ps hs = .ok bindings → hs.map (·.base.isSome) = ps.map (·.2 == .rangeRef)
-  | [], [], _, _ => rfl
+    passArgs ps hs = .ok bindings → hs.map (·.base.isSome) = ps.map (·.2 == .rangeRef) ∧
+      hs.map (·.targets.isSome) = ps.map (·.2 != .owned)
+  | [], [], _, _ => ⟨rfl, rfl⟩
   | [], _ :: _, _, pass => by cases pass
   | _ :: _, [], _, pass => by cases pass
   | (x, mode) :: ps, v :: hs, _, pass => by
@@ -252,8 +282,9 @@ theorem passed_modes : ∀ {ps : List (String × PassMode)} {hs : List Held} {bi
     | error why => rw [tail] at pass; cases pass
     | ok rest =>
       rw [tail] at pass
-      rw [List.map_cons, List.map_cons, passed_modes tail]
-      cases mode <;> cases v <;> first | rfl | cases pass
+      obtain ⟨ranges, refs⟩ := passed_modes tail
+      simp only [List.map_cons, ranges, refs]
+      cases mode <;> cases v <;> first | exact ⟨rfl, rfl⟩ | cases pass
 
 variable {R : Reader} {src : SourceProgram} {t : CallTarget} {sig : EntrySig (R.setting src)}
   {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {d : DeclaredFn (R.setting src)}
@@ -269,7 +300,7 @@ theorem target_names (agree : DeclarationAgrees R src t sig ty written d)
     (pass : passArgs t.params hs = .ok bindings)
     (formed : info.argumentsFormed st = true) (ctx : info.ctx = d.ctx) :
     ((t.params.map (·.1)).zip trees).map Prod.fst = info.contract.params := by
-  have size := congrArg List.length (passed_modes pass)
+  have size := congrArg List.length (passed_modes pass).1
   simp only [List.length_map, argument_count walk] at size
   rw [List.map_fst_zip (by rw [List.length_map]; exact Nat.le_of_eq size.symm)]
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
@@ -336,7 +367,7 @@ theorem target_operands (agree : DeclarationAgrees R src t sig ty written d)
     (by rw [args]; exact target_names agree walk pass formed ctx)
   rw [args] at built
   rw [read v]
-  have size := congrArg List.length (passed_modes pass)
+  have size := congrArg List.length (passed_modes pass).1
   simp only [List.length_map, argument_count walk] at size
   refine read_zipped (by rw [List.length_map]; exact size.symm) (argument_count walk) built ?_
   intro i n a p h name tree found _ held
@@ -345,6 +376,25 @@ theorem target_operands (agree : DeclarationAgrees R src t sig ty written d)
   cases eq
   obtain ⟨start, finish, pre, here, post, order, before, one, after⟩ := argument_at walk tree held
   exact each i n a h as y name tree evaluated start finish pre here post order before one after
+
+theorem operands_of_references (agree : DeclarationAgrees R src t sig ty written d)
+    (formed : sig.formed = true) {info : CallInfo (R.setting src)} {st : State (R.setting src)} {v : SValuation}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {bindings : List (String × Held)}
+    {hs : List Held} {args : List Owned} (pass : passArgs t.params hs = .ok bindings)
+    (ctx : info.ctx = d.ctx) (good : info.argumentsFormed st = true)
+    (ret : ReturnArgs (R.setting src) st info v params) (owned : HostValuesAgree params args)
+    (control : ownedInputs hs = args) (refs : referenceInputs (operands st info v) = referenceInputs hs) :
+    params.map (·.held) = hs := by
+  apply reassemble
+  · have listed := parameter_modes formed (by rw [ctx]; exact agree.types) good ret
+    have flags := congrArg (List.map fun p : String × (R.setting src).Ty × Bool => p.2.2) listed
+    rw [List.map_map] at flags ⊢
+    exact flags.trans (agree.modes.trans (passed_modes pass).2.symm)
+  · unfold ownedInputs
+    rw [List.filterMap_map]
+    exact owned.trans control.symm
+  · rw [held_operands good ret]
+    exact refs
 
 theorem passed_ranges (agree : DeclarationAgrees R src t sig ty written d)
     {params : List (RootEntry (R.setting src).toRelSetting)} {bindings : List (String × Held)}
@@ -358,7 +408,7 @@ theorem passed_ranges (agree : DeclarationAgrees R src t sig ty written d)
   intro e mem
   obtain ⟨i, at_⟩ := List.mem_iff_getElem?.1 mem
   have named := congrArg (fun l : List String => l[i]?) keys.symm
-  have modes := congrArg (fun l : List Bool => l[i]?) (passed_modes pass)
+  have modes := congrArg (fun l : List Bool => l[i]?) (passed_modes pass).1
   simp only [List.getElem?_map, at_, Option.map_some] at named modes
   obtain ⟨p, there, eq⟩ := Option.map_eq_some_iff.1 named
   rw [there] at modes
@@ -381,8 +431,9 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     (agree : DeclarationAgrees R src t sig ty written d) (formed : sig.formed = true)
     (name : fn = t.name) (declared : (R.stateParams src).declared t.name = some d)
     {hs : List Held} {bindings : List (String × Held)} (pass : passArgs t.params hs = .ok bindings)
+    (control : ownedInputs hs = args)
     (actual : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      operands (st.applyAll before) info v = hs) :
+      referenceInputs (operands (st.applyAll before) info v) = referenceInputs hs) :
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -398,13 +449,14 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
   rw [same] at dec
   cases declared.symm.trans dec
   have good := EntryRows.owed_formed h.accepts owed at_.state
-  have held := (held_operands good ret).trans (actual v hv cov)
+  have held := operands_of_references agree formed pass ctx good ret owned control (actual v hv cov)
   have ranges := passed_ranges agree (ret.1.trans (by rw [ctx])) (bindings := bindings) (by rw [held]; exact pass)
   obtain ⟨targets, passed⟩ := host_passed agree formed same ctx good
     ret ranges owned places
   refine ⟨same, contract, ctx, result.trans agree.result.1, params, targets, passed, ?_⟩
   intro u hu cover
-  obtain ⟨other, args_, _⟩ := each u hu cover
-  exact InPlaceCalls.args_alike args_ ret.1 (held.trans ((held_operands good args_).trans (actual u hu cover)).symm)
+  obtain ⟨other, args_, _, owned_, _⟩ := each u hu cover
+  have otherHeld := operands_of_references agree formed pass ctx good args_ owned_ control (actual u hu cover)
+  exact InPlaceCalls.args_alike args_ ret.1 (held.trans otherHeld.symm)
 
 end Kernel.DescribeProof.HostCalls

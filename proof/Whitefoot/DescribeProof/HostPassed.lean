@@ -87,6 +87,35 @@ section Passed
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {params : List (RootEntry σ.toRelSetting)}
 
+theorem parameter_modes {sig : EntrySig σ} (formed : sig.formed = true)
+    (types : info.ctx.params = sig.params.map fun p => (p.1, p.2.1))
+    (good : info.argumentsFormed st = true) (ret : ReturnArgs σ st info v params) :
+    params.map (fun e => (e.name, e.ty, e.held.targets.isSome)) = sig.params := by
+  have kinds := (EntryFrame.given good ret).2
+  have flags : ∀ e ∈ params, e.held.targets.isSome = (σ.referent e.ty).isSome := by
+    intro e he
+    obtain ⟨_, one⟩ := kinds e he
+    rcases one.kind with ⟨none_, _, held⟩ | ⟨some_, _, ⟨_, _, held⟩ | ⟨_, _, _, held⟩⟩
+    · rw [held, none_]
+      rfl
+    all_goals
+      rw [held, some_]
+      rfl
+  have base : params.map (fun e => (e.name, e.ty)) = sig.params.map fun p => (p.1, p.2.1) := ret.1.trans types
+  have left : params.map (fun e => (e.name, e.ty, e.held.targets.isSome)) =
+      (params.map fun e => (e.name, e.ty)).map fun y => (y.1, y.2, (σ.referent y.2).isSome) := by
+    rw [List.map_map]
+    refine List.map_congr_left fun e he => ?_
+    show (e.name, e.ty, e.held.targets.isSome) = (e.name, e.ty, (σ.referent e.ty).isSome)
+    rw [flags e he]
+  have right : (sig.params.map fun p => (p.1, p.2.1)).map (fun y => (y.1, y.2, (σ.referent y.2).isSome)) =
+      sig.params := by
+    rw [List.map_map]
+    refine (List.map_congr_left fun p hp => ?_).trans (List.map_id sig.params)
+    show (p.1, p.2.1, (σ.referent p.2.1).isSome) = p
+    rw [EntrySig.formed_refs formed p hp]
+  rw [left, base, right]
+
 /-- What a call passes meets the host's declaration `sig` where the caller's
 context has its parameters and the row writes through its reference parameters.
 `ranges` compares a parameter's value with its declared kind, which its type
@@ -100,30 +129,7 @@ theorem passed_of {sig : EntrySig σ} {args : List Owned} {writes : List Place} 
     (places : writes = (σ.rowWrites info.callee).flatMap fun w => selectedBy params w.1) :
     ∃ targets, HostPassed σ sig args writes params targets := by
   have kinds := (EntryFrame.given good ret).2
-  have flags : ∀ e ∈ params, e.held.targets.isSome = (σ.referent e.ty).isSome := by
-    intro e he
-    obtain ⟨_, one⟩ := kinds e he
-    rcases one.kind with ⟨none_, _, held⟩ | ⟨some_, _, ⟨_, _, held⟩ | ⟨_, _, _, held⟩⟩
-    · rw [held, none_]
-      rfl
-    all_goals
-      rw [held, some_]
-      rfl
-  have listed : params.map (fun e => (e.name, e.ty, e.held.targets.isSome)) = sig.params := by
-    have base : params.map (fun e => (e.name, e.ty)) = sig.params.map fun p => (p.1, p.2.1) := ret.1.trans types
-    have left : params.map (fun e => (e.name, e.ty, e.held.targets.isSome)) =
-        (params.map fun e => (e.name, e.ty)).map fun y => (y.1, y.2, (σ.referent y.2).isSome) := by
-      rw [List.map_map]
-      refine List.map_congr_left fun e he => ?_
-      show (e.name, e.ty, e.held.targets.isSome) = (e.name, e.ty, (σ.referent e.ty).isSome)
-      rw [flags e he]
-    have right : (sig.params.map fun p => (p.1, p.2.1)).map (fun y => (y.1, y.2, (σ.referent y.2).isSome)) =
-        sig.params := by
-      rw [List.map_map]
-      refine (List.map_congr_left fun p hp => ?_).trans (List.map_id sig.params)
-      show (p.1, p.2.1, (σ.referent p.2.1).isSome) = p
-      rw [EntrySig.formed_refs formed p hp]
-    rw [left, base, right]
+  have listed := parameter_modes formed types good ret
   obtain ⟨targets, found, selected⟩ := targets_selected (σ.rowWrites info.callee) (params := params) fun w hw => by
     obtain ⟨p, hp, at_, refers⟩ := rows w hw
     have mem := hp
