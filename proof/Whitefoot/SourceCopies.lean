@@ -369,6 +369,28 @@ private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Sou
           | (apply atom; intro _ _)
           | split
 
+/-- Before its continuation an operand only reads and consumes. Keep
+the stronger information about consumed places for reserved slots. -/
+inductive OperandPrefix (post : Row P → Prop) : Row P → Prop where
+  | done {row} : post row → OperandPrefix post row
+  | outside (why : String) : OperandPrefix post (.outside why)
+  | read {p : Place} {k : Held → Row P} : p.outsideCopies = true →
+      (∀ h : Held, h.Plain → OperandPrefix post (k h)) → OperandPrefix post (.read p k)
+  | consume {p : Place} {mark : Bool} {k : Held → Row P} : p.Open →
+      (∀ h : Held, h.Plain → OperandPrefix post (k h)) → OperandPrefix post (.consume p k mark)
+
+private theorem prefix_closed {post : Row P → Prop} : WalkClosed (OperandPrefix post) :=
+  ⟨.outside, fun open_ => .read open_.outside, .consume⟩
+
+theorem atom_prefix {post : Row P → Prop} (hs : ScopePlain scope) {n : Tree} {k : Held → Row P}
+    (hk : ∀ h : Held, h.Plain → post (k h)) : OperandPrefix post (withAtom prm src act scope fuel n k) :=
+  (closed_operands prefix_closed prm src act hs fuel).1 n k fun h hh => .done (hk h hh)
+
+theorem place_prefix {post : Row P → Prop} (hs : ScopePlain scope) {n : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q : KeyedPlace, q.place.Open → q.borrowed.Plain → post (k q)) :
+    OperandPrefix post (withPlace prm src act scope fuel n k) :=
+  (closed_operands prefix_closed prm src act hs fuel).2.1 n k fun q hq => .done (hk q (ref_place hq) hq)
+
 theorem plain_withAtom (hs : ScopePlain scope) {n : Tree} {k : Held → Row P}
     (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (withAtom prm src act scope fuel n k) :=
   (closed_operands plain_closed prm src act hs fuel).1 n k hk
@@ -512,7 +534,7 @@ variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} 
   {scope : List (String × String)} {fuel : Nat} {f : SourceFn}
 
 /-- What a call binds: its arguments, and once more each reference it passes. -/
-private theorem boundArgs_plain {refs : List String} {args : List (String × Held)} (h : ArgsPlain args) :
+theorem boundArgs_plain {refs : List String} {args : List (String × Held)} (h : ArgsPlain args) :
     ArgsPlain (boundArgs refs args) := by
   intro a ha
   rcases List.mem_append.mp ha with ha | ha
@@ -520,7 +542,7 @@ private theorem boundArgs_plain {refs : List String} {args : List (String × Hel
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
     exact ⟨SourceNames.entry _, (h b (List.mem_filter.mp hb).1).2⟩
 
-private theorem passArgs_plain : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
+theorem passArgs_plain : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
     passArgs ps hs = .ok args → (∀ p ∈ ps, PlainName p.1) → (∀ v ∈ hs, v.Plain) → ArgsPlain args
   | [], [], _, h, _, _ => by
     cases h

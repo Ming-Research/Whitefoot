@@ -1750,6 +1750,7 @@ import Whitefoot.DescribeProof.Forms.SecondStatement
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.ListSlots
 import Whitefoot.DescribeProof.Forms.ListDelivery
+import Whitefoot.DescribeProof.Forms.ListHolding
 import Whitefoot.DescribeProof.Forms.ListReady
 import Whitefoot.DescribeProof.Forms.PlainTrees
 import Whitefoot.DescribeProof.Forms.Landing
