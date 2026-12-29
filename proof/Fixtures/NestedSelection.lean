@@ -36,10 +36,6 @@ def home (_ : String) := parent
 def slot := base.below (Layout.slotPath 1)
 def path : RPlace String := ⟨.binding a, [.index arrayCell (.at 1)]⟩
 
-def empty : Needs := ⟨fun _ => False, fun _ => False⟩
-def need (act : ActId) (atHome : String → ActId) : Needs :=
-  ⟨fun d => d = ⟨.binding act r, atHome, path, [base]⟩, fun p => p = base⟩
-
 def turn (i : Nat) : StepSource := .strand (if i < 4 then [] else [0])
 
 def machine : Nat → M
@@ -50,53 +46,95 @@ def ledger : Nat → Ledger
   | 0 => {}
   | i + 1 => (ledger i).step code (machine i) (turn i) (machine (i+1))
 
-structure Reached (i : Nat) (needs : Needs) : Prop where
-  history : Followed subject env (machine i) (ledger i)
-  reach : Reaches subject env (Machine.start subject) (machine i)
-  storage : Available (machine i).store needs
+def focus (i : Nat) : Frame SourcePt :=
+  (rowFrame? (machine i) (turn i)).getD { point := source.entryPt, act := parent, origin := [] }
 
-theorem Reached.advance {i : Nat} {before after : Needs} (old : Reached i before)
-    (ok : (stepAt subject env (machine i) (turn i)).isSome = true)
-    (edge : Edge (machine i).store (machine (i+1)).store before after) : Reached (i+1) after := by
-  have step : stepAt subject env (machine i) (turn i) = some (machine (i+1)) := by
-    rw [machine]
-    cases eq : stepAt subject env (machine i) (turn i) with
-    | none => rw [eq] at ok; cases ok
-    | some => rfl
-  exact ⟨.step old.history step, old.reach.tail step, old.storage.step edge⟩
+def single (f : Frame SourcePt) (crossed : Bool) : Watch :=
+  fun _ _ name => name = ⟨f, r, crossed, [base]⟩
 
-theorem formedAt : Reached 2 (need parent home) := by
-  have start : Reached 0 empty :=
-    ⟨.start, .refl _, Initial.available ⟨fun _ h => False.elim h, fun _ h => False.elim h⟩⟩
-  have array : Reached 1 empty := start.advance (by decide +kernel)
-    ⟨fun _ h => False.elim h, fun _ h => False.elim h⟩
-  apply array.advance (by decide +kernel)
+def heldAt (i : Nat) := needsOf code (single (focus i) false) (machine i) (ledger i)
+
+def req (i : Nat) (act : ActId) : Request :=
+  ⟨.binding act r, owner (focus i), path, [base]⟩
+
+abbrev PrefixAt (i : Nat) := Checked subject env (machine i) (ledger i) (heldAt i)
+
+theorem runs {i : Nat} (ok : (stepAt subject env (machine i) (turn i)).isSome = true) :
+    stepAt subject env (machine i) (turn i) = some (machine (i+1)) := by
+  rw [machine]
+  cases eq : stepAt subject env (machine i) (turn i) with
+  | none => rw [eq] at ok; cases ok
+  | some => rfl
+
+def matchesAt (i : Nat) (act : ActId) : Bool :=
+  (rowFrame? (machine i) (turn i)).isSome && owner (focus i) r == act &&
+    Name.path ⟨focus i, r, false, [base]⟩ code (ledger i) == some path
+
+theorem recorded {i : Nat} {act : ActId} (check : matchesAt i act = true) :
+    Name.request ⟨focus i, r, false, [base]⟩ code (ledger i) = some (req i act) := by
+  simp only [matchesAt, Bool.and_eq_true, beq_iff_eq] at check
+  simp only [Name.request, check.2, Option.map_some, Name.atPath, check.1.2, req]
+
+theorem prior {i : Nat} {act : ActId} (check : matchesAt i act = true) :
+    (heldAt i).binding (req i act) := ⟨_, rfl, recorded check⟩
+
+theorem word (i : Nat) : (heldAt i).descriptor base :=
+  ⟨⟨focus i, r, false, [base]⟩, rfl, List.mem_singleton_self _⟩
+
+theorem formedAt : PrefixAt 2 := by
+  let empty : Watch := fun _ _ _ => False
+  have start : Checked subject env (machine 0) (ledger 0) ⟨fun _ => False, fun _ => False⟩ :=
+    .start ⟨fun _ h => False.elim h, fun _ h => False.elim h⟩
+  have array := start.step (runs (i := 0) (by decide +kernel)) empty (fun _ h => False.elim h)
+  refine array.step (runs (i := 1) (by decide +kernel)) (single (focus 2) false) ?_
+  rintro _ rfl
   constructor
-  · rintro _ rfl
-    refine Change.form _ home a _ (.ref slot) _ ?_ (by decide +kernel)
+  · refine ⟨req 2 parent, recorded (by decide +kernel), ?_⟩
+    refine RowChange.form parent r a (owner (focus 2)) [.index arrayCell (.at 1)] (.ref slot) [base]
+      (by decide +kernel) ?_ (by decide +kernel)
+    have owned : owner (focus 2) a = parent := by decide +kernel
+    rw [owned]
     exact .cons (.index base [] arrayCell directSubscript 1 2 0 2 rfl (by decide +kernel)
       (by decide) rfl) (.nil _)
-  · rintro _ rfl
+  · intro p mem
+    obtain rfl := List.mem_singleton.mp mem
     exact .supplied 2 0 2 (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
-theorem carry {i : Nat} {u v : ActId} {names : String → ActId} (old : Reached i (need u home))
+theorem carry {i : Nat} {act : ActId} (old : PrefixAt i)
     (ok : (stepAt subject env (machine i) (turn i)).isSome = true)
-    (read : (machine (i+1)).store.root? (.binding v r) = (machine i).store.root? (.binding u r))
+    (before : matchesAt i act = true) (after : matchesAt (i+1) act = true)
+    (quiet : rebound (machine i) (machine (i+1)) (.binding act r) = false)
+    (read : (machine (i+1)).store.root? (.binding act r) = (machine i).store.root? (.binding act r))
     (kept : descriptor (machine (i+1)).store base = descriptor (machine i).store base)
-    (same : home a = names a) : Reached (i+1) (need v names) := by
-  apply old.advance ok
+    (same : owner (focus i) a = owner (focus (i+1)) a) : PrefixAt (i+1) := by
+  refine old.step (runs ok) (single (focus (i+1)) false) ?_
+  rintro _ rfl
   constructor
-  · rintro _ rfl
-    exact .transfer ⟨.binding u r, home, path, [base]⟩ _ names rfl read same
-  · rintro _ rfl
-    exact .kept rfl kept
+  · exact ⟨_, recorded after, .kept (req i act) _ (prior before) quiet read same⟩
+  · intro p mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact .kept (word i) kept
 
-theorem inMember : Reached 5 (need child home) := by
-  have prepared : Reached 3 (need parent home) :=
-    carry formedAt (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-  have launched : Reached 4 (need child home) :=
-    carry prepared (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-  exact carry launched (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+theorem inMember : PrefixAt 5 := by
+  have prepared : PrefixAt 3 := carry (act := parent) formedAt (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+  have launched : PrefixAt 4 := by
+    refine prepared.step (runs (i := 3) (by decide +kernel)) (single (focus 4) false) ?_
+    rintro _ rfl
+    constructor
+    · refine ⟨req 4 child, recorded (by decide +kernel), ?_⟩
+      refine .copied (req 3 parent) child r (owner (focus 4)) (prior (by decide +kernel))
+        (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) ?_
+      change owner (focus 3) a = owner (focus 4) a
+      decide +kernel
+    · intro p mem
+      obtain rfl := List.mem_singleton.mp mem
+      exact .kept (word 3) (by decide +kernel)
+  exact carry (act := child) launched (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+#guard (formation code (machine 2) (machine 3) (turn 2) (ledger 2) parent r).isSome
 
 def nestedFrame (m : M) : Option (Frame SourcePt) := do
   let st ← m.strand? [0]
@@ -164,10 +202,6 @@ theorem nested :
   obtain ⟨candidate, listed, ok⟩ := choice
   obtain ⟨q, rfl, both⟩ := some_of_any ok
   simp only [Bool.and_eq_true, beq_iff_eq] at both
-  have there : Reached 6 (need child (owner f)) :=
-    carry inMember (by decide +kernel) (by decide +kernel) (by decide +kernel) array.symm
-  have launch : LaunchingAt subject env (machine 6) f :=
-    ⟨there.reach, by unfold Race; decide +kernel, siteOf found⟩
   have record := both.1
   unfold actual at record
   obtain ⟨w, flow, target⟩ := Option.bind_eq_some_iff.mp record
@@ -181,21 +215,24 @@ theorem nested :
     have got := both.2
     change capture ((ledger 6).atLaunch code.base.params code.base.source f) f.act q.toTargetPlace =
       some path at got
-    simp only [Name.request, Name.view, flow, Option.bind_eq_bind, Option.bind_some,
-      ↓reduceIte, target, got, holder]
+    simp only [Name.request, Name.path, Name.view, flow, Option.bind_eq_bind, Option.bind_some,
+      ↓reduceIte, target, got, Option.map_some, Name.atPath, holder]
     all_goals rfl
-  have available : Available (machine 6).store (needsOf code watch (machine 6) (ledger 6)) := by
+  have there : Checked subject env (machine 6) (ledger 6) (needsOf code watch (machine 6) (ledger 6)) := by
+    refine inMember.step (runs (i := 5) (by decide +kernel)) watch ?_
+    rintro _ rfl
     constructor
-    · rintro d ⟨name, eq, req⟩
-      change name = (⟨f, r, true, [base]⟩ : Kernel.ReferenceSelection.Name) at eq
-      subst name
-      rw [decoded] at req
-      cases req
-      exact there.storage.binding _ rfl
-    · rintro p ⟨name, eq, memBase⟩
-      change name = (⟨f, r, true, [base]⟩ : Kernel.ReferenceSelection.Name) at eq
-      subst name
-      exact there.storage.words p (List.mem_singleton.mp memBase)
+    · refine ⟨_, decoded, .kept (req 5 child) (owner f) (prior (by decide +kernel))
+        (by decide +kernel) (by decide +kernel) ?_⟩
+      change owner (focus 5) a = owner f a
+      rw [array]
+      decide +kernel
+    · intro p hp
+      obtain rfl := List.mem_singleton.mp hp
+      exact .kept (word 5) (by decide +kernel)
+  obtain ⟨history, available⟩ := there.facts
+  have launch : LaunchingAt subject env (machine 6) f :=
+    ⟨history.reached, by unfold Race; decide +kernel, siteOf found⟩
   have use := required_of_request seen decoded flow target
   obtain ⟨h, ps, selected⟩ := available.select (q := q) use
   have stored : (machine 6).store.root? (.binding child r) = some (.ref slot) := by decide +kernel
@@ -210,7 +247,7 @@ theorem nested :
     exact swapOwner_twice _ _ _
   have slots := selected.targets
   simp [Held.renamed, Held.targets, Place.renamed, slot, base, Place.binding, Place.below] at slots
-  refine ⟨f, qs, q, (Held.ref slot).renamed (names f), there.history, launch, site, act, array, holder, ⟨k, member, taken⟩, valid,
+  refine ⟨f, qs, q, (Held.ref slot).renamed (names f), history, launch, site, act, array, holder, ⟨k, member, taken⟩, valid,
     mem, listed, both.1, ?_⟩
   rw [← slots] at selected
   unfold parent at renamed
