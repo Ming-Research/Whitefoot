@@ -132,7 +132,9 @@ def Mapped (points : NodeMap (CallPoint P) Ty) (p : CallPoint P) : Prop :=
 theorem Mapped.lookup {p : CallPoint P} (h : Mapped points p) :
     points.creationType prog p .word = some content := by
   obtain ⟨i, fn, _, node, mark⟩ := h
-  simp [NodeMap.creationType, node, mark]
+  unfold NodeMap.creationType
+  rw [node, mark]
+  rfl
 
 /-- The remaining classification obligation on the linker (#2301) includes
 resumptions. No step or resource availability is needed to classify a row. -/

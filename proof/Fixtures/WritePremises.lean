@@ -330,7 +330,8 @@ theorem linked_agree : RunsAgree linkedNames (linked 1 true) library library.val
   cases found
   refine ⟨rfl, rfl, ?_⟩
   change (true && p == 0) = true ↔ some 0 = some p
-  simp [eq_comm]
+  simp only [Bool.true_and, beq_iff_eq, Option.some.injEq]
+  exact eq_comm
 
 theorem wrong_function : ¬ RunsAgree linkedNames (linked 0 true) library library.val := by
   intro h
