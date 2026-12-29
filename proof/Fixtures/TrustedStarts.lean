@@ -86,21 +86,29 @@ theorem frozen_rejected {entry : Option (Body Ty)} {ct : String → Ty} {ot : Na
     induction ys with
     | nil => rfl
     | cons i more ih => rw [List.foldl_cons, sticky, ih]
-  obtain ⟨pre, post, rfl⟩ := List.append_of_mem member
+  have single (f : Option PermissionRejection → Nat → Option PermissionRejection)
+      (sticky : ∀ r i, f (some r) i = some r) (passed : xs.foldl f none = none) :
+      f none (number (ot 1)) = none := by
+    obtain ⟨pre, post, eq⟩ := List.append_of_mem member
+    rw [eq, List.foldl_append, List.foldl_cons] at passed
+    cases h : pre.foldl f none with
+    | some r => rw [h, sticky, tail f sticky] at passed; contradiction
+    | none =>
+      rw [h] at passed
+      cases g : f none (number (ot 1)) with
+      | none => rfl
+      | some r => rw [g, tail f sticky] at passed; contradiction
   intro passed
   unfold shareTypes at passed
-  rw [List.foldl_append, List.foldl_cons] at passed
-  generalize List.foldl _ none pre = prior at passed
-  cases prior with
-  | some r => rw [tail _ (fun _ _ => rfl)] at passed; contradiction
-  | none =>
-    simp only at passed
-    split at passed
-    · rw [tail _ (fun _ _ => rfl)] at passed; contradiction
-    split at passed
-    · rw [tail _ (fun _ _ => rfl)] at passed; contradiction
-    · rename_i miss
-      exact List.find?_eq_none.mp miss _ self shared
+  have check := single _ (fun _ _ => rfl) passed
+  change shareTypes table (.typeArg loc .frozen [number (ot 1)]) = none at check
+  simp only [shareTypes, List.foldl_cons, List.foldl_nil] at check
+  split at check
+  · contradiction
+  split at check
+  · contradiction
+  · rename_i miss
+    exact List.find?_eq_none.mp miss _ self shared
 
 theorem no_creation_lists {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P)
     (formed : (retained true).Formed) :
@@ -445,8 +453,13 @@ private def popTrace (separate : Bool) := do
   return (entryOK, ms.length, last.ended == some (Held.owned (OwnFixture.u 7)), stop,
     last.store.get? first == none)
 
-#eval [nullary, test false, test true].map fun p =>
-  p.linked.map fun l => p.refusals l (p.sym l)
+#guard [nullary, test false, test true].all fun p =>
+  p.linked.any fun l => (p.refusals l (p.sym l)).isEmpty
+
+#print axioms frozen_rejected
+#print axioms no_creation_lists
+#print axioms stuck_entry
+#print axioms no_entry_call
 #guard popTrace false == some (true, 5, false,
   "a read of a place that does not exist, holds no value or does not admit it", true)
 #guard popTrace true == some (true, 6, true, "other", true)
