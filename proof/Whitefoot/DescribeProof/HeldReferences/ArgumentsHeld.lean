@@ -228,7 +228,7 @@ theorem row_argument (h : DescribePremises w permits src env start received)
   have know := FormalsApart.runsKnown covered formed h.static
   have five : g.point.phase ≠ 5 := by
     intro joins
-    rw [ClauseReads.five_passes_none h.reads into joins] at ref
+    rw [ClauseReads.five_passes_none h.reads (by simp [SourcePt.sourcePhase, plain]) into joins] at ref
     cases ref
   obtain ⟨f, hf, named, names, dc, own, givenBy⟩ := argument_scope h.reads plain into five
   have empty := fun y (moved : MovedRows.MovedAmong y before) =>
@@ -268,7 +268,8 @@ theorem arguments_held (h : DescribePremises w permits src env start received)
   have named := (callFormed_of call).formed
   cases ends with
   | joined =>
-    rw [ClauseReads.joined_passes_none h.reads into row.row] at listed
+    have plain := Others.ready_plain (h.runsAt free (newest_reached exMade)) row.ready
+    rw [ClauseReads.joined_passes_none h.reads (by simp [SourcePt.sourcePhase, plain]) into row.row] at listed
     cases listed
   | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
     rw [InPlaceCalls.refs_none (Bool.and_eq_true_iff.1 call).1 sent owned] at listed
@@ -287,7 +288,7 @@ theorem arguments_held (h : DescribePremises w permits src env start received)
     have five : (SPt.of g.point).phase ≠ 5 := by
       intro joins
       rw [SPt.of_plain plain] at joins
-      rw [ClauseReads.five_passes_none h.reads into joins] at listed
+      rw [ClauseReads.five_passes_none h.reads (by simp [SourcePt.sourcePhase, plain]) into joins] at listed
       cases listed
     have owed : (SPt.of g.point, pre, info) ∈ (R.symbolic src).owedCalls :=
       List.mem_append_left _ (List.mem_filter.2 ⟨EntryCalls.continuation_member h.accepts h.reads into,

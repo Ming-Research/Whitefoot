@@ -61,6 +61,7 @@ theorem soFar_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (sub : (n :: later) <:+ prior) : DescribedSoFar (R := R) src env entryStart received n later :=
   { execution := execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _))
     inOrder := noneTaken_suffix prior m n later so.execution so.inOrder (sub.trans (List.suffix_cons _ _))
+    calls := fun x hx => so.calls x ((sub.trans (List.suffix_cons _ _)).subset hx)
     before := fun ms shorter => so.before ms ((shorter.trans (List.suffix_cons _ _)).trans sub) }
 
 /-- The run at a call goes on after it, by the arrival after the call that a

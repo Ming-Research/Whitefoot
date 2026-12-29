@@ -155,7 +155,7 @@ theorem body_present (h : DescribePremises w permits src env start received)
   refine returned_present (wellFormed_iff.mp well) (ClauseReads.continuation_formed know.formed into state)
     returned given (leaves.2 _ _ _ _ into state v admits covers) ?_
   intro e he _ p hp over
-  exact body_occupied h free ex direct row ends atRoot refers still actual.1 (passedAt e he)
+  exact body_occupied h free ex direct row ends atRoot refers still actual.1.1 (passedAt e he)
     (held_targets (h := e.held) (List.mem_append_left _ hp)) hp over hz
 
 end Kernel.WaysKept

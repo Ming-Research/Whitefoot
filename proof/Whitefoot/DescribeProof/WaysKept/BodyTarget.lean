@@ -236,7 +236,7 @@ theorem argument_place (h : DescribePremises w permits src env start received)
   obtain ⟨el, U, listed, ownU, fitCall, fitEnd, typed⟩ := passed_place h ownT fits located hy
   have apartY : ∀ dest ∈ dests, store.get? dest = none → dest.overlaps y = false :=
     fun dest hd gone => fits.taken dest hd gone y hy
-  have callY : a1.store.get? y = store.get? y := actual.1 y apartY
+  have callY : a1.store.get? y = store.get? y := actual.1.1 y apartY
   obtain ⟨endY, constY⟩ := body_end_store h free ex direct row kept (passedAt e he) targets' hy rfl apartY
   obtain ⟨c, valC, shapeC⟩ := ClauseReads.fits_value fitCall
   obtain ⟨d, valD, shapeD⟩ := ClauseReads.fits_value fitEnd

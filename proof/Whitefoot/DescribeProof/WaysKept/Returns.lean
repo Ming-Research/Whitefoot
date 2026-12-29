@@ -87,6 +87,7 @@ theorem joined_keeps {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q
     {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
     {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {dest : Place} {next : SourcePt}
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (source : g.point.sourcePhase = g.point.phase)
     (row : CallRow R src prior s act made earlier g strand store events (.joinOne dest next))
     {st : State (R.setting src)} {v : SValuation} {a a' : ArrivalAt (R.setting src)}
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
@@ -96,7 +97,7 @@ theorem joined_keeps {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q
       (∀ ty : (R.setting src).Ty, ReferentThere (R.setting src) a.store ty held →
         ReferentThere (R.setting src) a'.store ty held) ∧
       ∀ d : Place, RowKept.SameHead (a.store.get? d) (a'.store.get? d) :=
-  unwritten_keeps returned (ClauseReads.joined_passes_none reads into row.row)
+  unwritten_keeps returned (ClauseReads.joined_passes_none reads source into row.row)
 
 /-- The expression whose evaluation ends a call in place resolves to an
 operation. In particular this case cannot stand for a call resolved to
@@ -275,7 +276,10 @@ theorem return_cases (h : DescribePremises w permits src env start received)
       leaves, actual.1, (actual.2 _ _ _ _ into state v admits covers).1⟩
   | joined =>
     right
-    obtain ⟨targets, typed, heads⟩ := joined_keeps (held := held) h.reads into row returned
+    have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+    have plain := Others.ready_plain (h.runsAt free reach) row.ready
+    obtain ⟨targets, typed, heads⟩ := joined_keeps (held := held) h.reads into
+      (by simp [SourcePt.sourcePhase, plain]) row returned
     exact ⟨fun _ d _ _ => heads d, .inl ⟨targets, typed⟩⟩
   | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
     right

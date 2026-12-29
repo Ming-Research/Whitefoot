@@ -28,11 +28,7 @@ The values beside it, the shapes above it and the active bindings remain. -/
 def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
   match c with
   | .call _ _ dests _ =>
-      (∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.overlaps q = false) →
-        t.get? q = store.get? q) ∧
-      t.acts = store.acts ∧
-      ∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.covers q ≠ true) →
-        (t.get? q).map Held.shape = (store.get? q).map Held.shape
+      BodyStoresAgree t store dests
   | .host _ _ _ dest _ _ => ∀ q : Place, (store.get? dest = none → dest.overlaps q = false) →
       t.get? q = store.get? q
   | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
