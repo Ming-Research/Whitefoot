@@ -109,7 +109,7 @@ theorem batchHands {xs : List (Strand P)} {st : Strand P} {z : StrandId} {d : Na
     intro y hy
     obtain ⟨l, r, split, set⟩ := split_set nd (st' := parent) (List.mem_append_left extra mem) rfl
     have old : claimed xs = claimed (xs ++ extra) := by rw [claimed_append, empty, List.append_nil]
-    rw [old, split, set, claimed_append, claimed_append, claimed_cons, claimed_cons]
+    rw [old, set, split, claimed_append, claimed_append, claimed_cons, claimed_cons]
     simp [kids, mode, parent, Launch.tick, awaited, fresh y hy]
   have h := hands_set nd mem (st' := parent) rfl
     (fun x hx => ⟨(no x hx).1, (no x hx).2.1, (no x hx).2.2.1⟩)
@@ -117,8 +117,11 @@ theorem batchHands {xs : List (Strand P)} {st : Strand P} {z : StrandId} {d : Na
   have same : part (claimed xs) st o = part (claimed (setL (xs ++ extra) parent)) parent o := by
     have marks : mark st o = mark parent o := by simp [mark, mode, parent, Launch.tick, Mode.begun]
     unfold part
-    rw [marks, propext (keep st mem)]
-    rfl
+    rw [marks]
+    by_cases h : st.id ∈ claimed xs
+    · rw [if_pos h, if_pos ((keep st mem).mp h)]
+      <;> rfl
+    · rw [if_neg h, if_neg (mt (keep st mem).mpr h)]
   exact Nat.add_right_cancel (h.trans (congrArg (hands xs o + ·) same.symm))
 
 end Kernel.MemberEntry

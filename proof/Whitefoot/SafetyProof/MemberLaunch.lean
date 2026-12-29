@@ -19,7 +19,8 @@ theorem atCut (run : RunTo c env ms p) (lt : j < p)
   obtain ⟨i, st, g, es, cs, q, L⟩ := member_launched (run.before (show j + 1 ≤ p from lt)) listed taken
   have bound := L.begins.lt
   have eq : i = j := by
-    by_contra ne
+    apply Classical.byContradiction
+    intro ne
     have earlier : i + 1 ≤ j := by omega
     exact fresh (members_of_reaches (run.started (show i + 1 ≤ p by omega))
       (run.reaches earlier (Nat.le_of_lt lt)) L.begins.listed)
@@ -33,7 +34,8 @@ theorem atCut (run : RunTo c env ms p) (lt : j < p)
     intro same
     have modes := (congrArg Strand.mode (Option.some.inj same)).trans ready.mode
     cases modes
-  by_contra ne
+  apply Classical.byContradiction
+  intro ne
   have inv := FrameStep.inv_reaches (run.started (Nat.le_of_lt lt)) (FrameStep.inv_start c)
   have rel := FrameStep.stepAt_rel (src := .strand s) inv step
   exact Option.noConfusion (ready.lookup.symm.trans (rel.strands st.id ne changed).1)
