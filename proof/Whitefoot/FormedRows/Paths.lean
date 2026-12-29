@@ -25,7 +25,8 @@ private theorem around (b a x : String)
   split at owner
   · cases owner
   obtain ⟨e, found, kind⟩ := Option.map_eq_some_iff.mp owner
-  have matchesEntry : e.2.any (·.matches (b ++ x ++ a)) = true := List.find?_some found
+  have matchesEntry := List.find?_some found
+  change e.2.any (·.matches (b ++ x ++ a)) = true at matchesEntry
   obtain ⟨r, mem, hit⟩ := List.any_eq_true.mp matchesEntry
   have no := apart e (List.mem_of_find?_eq_some found) kind r mem
   have start : b.toList <+: (b ++ x ++ a).toList := by
@@ -132,7 +133,7 @@ theorem PlaceShape.run {p r} (h : PlaceShape p) (read : runBorrow? p = some r) :
       obtain ⟨held, le⟩ := base_of_holder base
       have last := steps z (by simp)
       simp only [runBorrow?, Tree.kids, Tree.prod, ← List.cons_append, List.getLast?_concat,
-        List.dropLast_concat, Option.bind_some] at read
+        List.dropLast_concat] at read
       cases last with
       | range l dots u lo hi =>
         cases read
