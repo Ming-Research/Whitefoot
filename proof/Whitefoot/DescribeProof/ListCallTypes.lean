@@ -102,7 +102,7 @@ theorem read_item {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {es : List Tree
     simp only [moves, Option.some.injEq] at listed
     subst value
     refine ⟨_, dc, rfl, ?_, plain.scope, decl, rfl⟩
-    simp [rowExprs, Tree.prod, Tree.kids, written.prod]
+    simpa [rowExprs, Tree.prod, Tree.kids] using written.prod
   | some m =>
     obtain ⟨x, dc', rows, made, same⟩ := held_decl moves written decl
     have inside : e ∈ pi.stmt.kids.filter (·.prod == "expr") := by
@@ -116,5 +116,52 @@ theorem read_item {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {es : List Tree
       simp [moves, rows] at listed
       subst value
       exact ⟨_, dc', rfl, by rw [rows]; rfl, (heldNames held pt.pos).append plain.scope, made, same⟩
+
+/-- A row without a listed expression only holds operands. Its successor
+is the second row of this item, before the stage for the next item. -/
+theorem holding {prm : RowParams} {src : Source} {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {second : Bool}
+    (item : es[i]? = some e) (none_ : listedExpr pi.scope es i second = none) (act : ActId) :
+    ∃ m, listRow (fun q _ => q) prm src pt act pi es i second =
+      holdRow (fun q _ => q) prm src pt act pi m (20 + 2 * i + 1) := by
+  simp only [listedExpr, item, Option.bind_some] at none_
+  cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
+  | none => simp [moves] at none_
+  | some m =>
+    cases second with
+    | true => simp [moves] at none_
+    | false => exact ⟨m, by simp only [listRow, item, moves, Bool.false_eq_true, ↓reduceIte]⟩
+
+/-- At a declared call the machine either calls a function of the
+source, passes arguments to an instance, or writes an operation's value. -/
+theorem delivery_row {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {second : Bool}
+    {value : Tree} (item : es[i]? = some e) (listed : listedExpr pi.scope es i second = some value)
+    (decl : declaredCall? prm sp src pt.fn value = some dc) (act : ActId) :
+    let scope := stageNames pi.scope pt.pos es i
+    let row := listRow (fun q _ => q) prm src pt act pi es i second
+    let next := { pt with phase := afterListed es.length i }
+    (∃ g args, row = callRow (fun q _ => q) prm src act scope pi.fuel g args [listSlot act i] (some next)) ∨
+    (∃ t args offset, prm.target pt.fn offset = some t ∧ sp.declared t.name = some dc.decl ∧
+      row = targetRow (fun q _ => q) prm src act scope pi.fuel t args (listSlot act i) (some next)) ∨
+    (row = withExpr prm src act scope pi.fuel value fun h => .write (listSlot act i) h (.finish (.goto next))) := by
+  simp only [listedExpr, item, Option.bind_some] at listed
+  simp only [listRow, stageNames, item, Option.bind_some]
+  cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
+  | none =>
+    simp only [moves, Option.some.injEq] at listed
+    subst value
+  | some m =>
+    cases second with
+    | false => simp [moves] at listed
+    | true =>
+      simp only [moves, ↓reduceIte, Option.some.injEq] at listed
+      subst value
+  all_goals
+    rcases declared_cases decl with ⟨g, args, _, body, _⟩ | ⟨t, args, d, body, inst, known, rfl⟩ |
+      ⟨ck, op, _, _, body, inst, kids, plain, resolved, _⟩
+    · exact .inl ⟨g, args, by simp only [↓reduceIte, body]⟩
+    · obtain ⟨_, _, _, _, _, at_⟩ := instance_shape inst
+      obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 at_
+      exact .inr (.inl ⟨t, args, tok.start, target, known, by simp only [↓reduceIte, body, inst]⟩)
+    · exact .inr (.inr (by simp only [↓reduceIte, body, inst, objectOf, kids, plain, Bool.false_eq_true, resolved]))
 
 end Kernel.DescribeProof.ListCalls
