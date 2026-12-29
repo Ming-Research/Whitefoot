@@ -226,8 +226,6 @@ The frame invariant is proved, so what the judgment holds valid on entry to a
 node is valid at the machine that runs the node's row, up to the first taken
 launch. -/
 
-theorem framesAgree : FramesAgree := framesAgree_of_agreeing returnAgrees
-
 theorem valid_of_static {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} (accepts : R.Accepts src)
     (h : OwnershipPremises w src env start received)
