@@ -179,6 +179,8 @@ example : ¬ HeaderCuts [] (fun _ => True) projected projected
 
 namespace Call
 
+open Kernel.StateProof.CallWrites
+
 def plain : FormalReads := { formal with mode := none, requirements := [] }
 
 def held : RefTarget := { root := "s", ver := "entry s", path := [], cond := [], capture := .plain }
@@ -234,8 +236,17 @@ example : ReturnWrites row (fun _ => True) st info values before after where
     cases root
     change some T.pair = some ty at type
     cases type
-    refine ⟨⟨pairV 4 5 6, rfl, rfl⟩, fun w _ p _ => ⟨[], ⟨⟨⟨.writes, ⟨"p", []⟩⟩, List.mem_cons_self, rfl, rfl,
+    refine ⟨⟨pairV 4 5 6, rfl, rfl⟩, ?_⟩
+    intro w _ p written
+    refine ⟨?_, Or.inr ⟨[], ⟨⟨⟨.writes, ⟨"p", []⟩⟩, List.mem_cons_self, rfl, rfl,
       pl "w", rfl, rfl⟩, fun _ => ⟨rfl, pairV 4 5 6, rfl, rfl⟩⟩, List.nil_prefix⟩⟩
+    obtain ⟨e, listed, t, ps, one, places, rootEq, z, member, path⟩ := written
+    have mem : ("s", z) ∈ callPlaces stSetting st info values before.store := mem_callPlaces.mpr
+      ⟨e, listed, t, by rw [one]; exact List.mem_cons_self, rootEq, by rw [places]; exact member⟩
+    have physical : placeOf held_ p = some z :=
+      path_plain (src := st.rangeSource "s" e.1) (b := pl "w") (ks := []) (parent := none) rfl path
+    exact ⟨z, mem, physical, ⟨.writes, ⟨"p", []⟩⟩, List.mem_cons_self, rfl, rfl, [], pl "w", p,
+      ⟨rfl, rfl⟩, rfl, (Option.some.inj physical).symm⟩
   window := by
     intro op table
     cases table
@@ -266,7 +277,7 @@ example (new : String) (root : (callWritten stSetting st info).rootVer "s" = som
     ¬ ReturnWrites [] (fun _ => True) st info values before after := by
   intro writes
   obtain ⟨_, cuts⟩ := writes.changed "s" plain held_ "now" new T.pair rfl (.inl trivial) rfl rfl rfl root changed
-  obtain ⟨_, ⟨⟨_, mem, _⟩, _⟩, _⟩ := cuts (pairV 1 2 3) rfl p written
+  obtain ⟨_, _, _, _, mem, _⟩ := (cuts (pairV 1 2 3) rfl p written).physical
   cases mem
 
 -- A window an operation of the table updates is under a cut whole.

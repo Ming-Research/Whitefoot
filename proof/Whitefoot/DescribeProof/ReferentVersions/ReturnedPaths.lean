@@ -56,16 +56,35 @@ theorem RowStart.projected_path (S : RowStart known body act st a) (laws : State
     S.written_path laws selected formed cover ret formal cap root type path
   exact ⟨cut, ⟨⟨e, mem, write, param, z, atCut⟩, by simp [mode]⟩, tail, eq.symm⟩
 
-/-- Only outermost writes need a comparison of the shapes above them.
-A second write can replace a whole ancestor of a listed descendant. -/
-theorem typed_paths_of_outermost {row : List RowEntry} {w : Owned} {s : Store}
-    (outer : ∀ x, PathAt st info v a.store r x →
-      (∀ y, PathAt st info v a.store r y → y <+: x → y = x) →
-      ∃ cut, TypedCut σ row d ty h w s cut ∧ cut <+: x)
+/-- Every selected path needs attribution, even if both parts are absent.
+For ordinary references it suffices to type the differing outermost writes. -/
+theorem RowStart.returned_path (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some h)
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    {w y : Owned} (actual : captureContents b.store h = some y)
+    (outer : d.mode = none → ∀ x, PathAt st info v a.store r x →
+      (∀ z, PathAt st info v a.store r z → z <+: x → z = x) → w.at? x ≠ y.at? x →
+      ∃ cut, TypedCut σ body.row d ty h w b.store cut ∧ cut <+: x)
     (path : PathAt st info v a.store r q) :
-    ∃ cut, TypedCut σ row d ty h w s cut ∧ cut <+: q := by
-  obtain ⟨x, written, pre, first⟩ := outermost (Q := PathAt st info v a.store r) q.length q (Nat.le_refl _) path
-  obtain ⟨cut, typed, above⟩ := outer x written first
-  exact ⟨cut, typed, above.trans pre⟩
+    ReturnedPath body.row st info v a b r d ty h w q := by
+  refine ⟨S.written_path laws selected formed cover ret formal cap root type path, ?_⟩
+  rw [actual]
+  by_cases same : w.at? q = y.at? q
+  · exact Or.inl same
+  right
+  cases mode : d.mode with
+  | some _ =>
+    exact S.projected_path laws selected formed cover ret formal cap root type (by simp [mode]) w path
+  | none =>
+    obtain ⟨x, written, pre, first⟩ := outermost (Q := PathAt st info v a.store r) q.length q (Nat.le_refl _) path
+    have diff : w.at? x ≠ y.at? x := by
+      intro eq
+      apply same
+      obtain ⟨tail, rfl⟩ := pre
+      rw [rel_at?_append, rel_at?_append, eq]
+    obtain ⟨cut, typed, above⟩ := outer mode x written first diff
+    exact ⟨cut, typed, above.trans pre⟩
 
 end Kernel.ReferentVersions

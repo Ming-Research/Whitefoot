@@ -20,8 +20,9 @@ open StateProof StateProof.CallWrites DescribeProof DescribeProof.FormalsApart
 /-- The places a call wrote under a parameter, beside the separation of the
 other parameters, which the row gives. Where the content of the version of a
 parameter followed is a new one, the store the call returned has what the reference
-names, and each written place is under a typed cut. A window an operation of the table updates
-is under a cut whole. -/
+names. Each written place has a caller entry. Its old part agrees with the
+returned capture or lies under a typed cut. A table operation's window is
+under a cut whole. -/
 structure ReturnWrites {σ : StateSetting} (row : List RowEntry) (alive : String → Prop) (st : State σ) (info : CallInfo σ)
     (v : SValuation) (a b : ArrivalAt σ) : Prop where
   changed : ∀ r d h old new ty, st.formal? r = some d → Tracked row alive r d → a.capture d = some h →

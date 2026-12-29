@@ -37,7 +37,7 @@ example : EveryRun fun R src s id fn row _ _ history =>
 
 #print axioms Kernel.ReferentVersions.RowStart.written_path
 #print axioms Kernel.ReferentVersions.RowStart.projected_path
-#print axioms Kernel.ReferentVersions.typed_paths_of_outermost
+#print axioms Kernel.ReferentVersions.RowStart.returned_path
 
 #print axioms Kernel.ReferentVersions.mixed_differences
 #print axioms Kernel.ReferentVersions.takes_returned_path
@@ -51,5 +51,15 @@ example {Q : Path → Prop} {w x : Owned} {a b : Path}
 example {Q : Path → Prop} {w x : Owned} {p : Path}
     (left : w.at? p = none) (right : x.at? p = none) : ¬ DifferingWrite Q w x p :=
   fun diff => diff.2.2 (left.trans right.symm)
+
+example {Q : Path → Prop} {w x value : Owned} {p : Path}
+    (written : Q p) (first : ∀ z, Q z → z <+: p → z = p)
+    (left : w.at? p = none) (right : x.at? p = some value) : DifferingWrite Q w x p :=
+  ⟨written, first, by rw [left, right]; simp⟩
+
+example {w x : Owned} {p q : Path} (pre : p <+: q) (same : w.at? p = x.at? p) :
+    w.at? q = x.at? q := by
+  obtain ⟨tail, rfl⟩ := pre
+  rw [rel_at?_append, rel_at?_append, same]
 
 end ReturnedWriteCuts
