@@ -79,8 +79,9 @@ theorem traced_observations (h : DescribePremises w permits src env start receiv
     refine formals_step (Observations body.row mid) h.laws know.formed know.states state goes acted ?_ T dest v given cover
     intro e eacts hd est into enter edge target eq outputs
     rw [eq, outputs] at run
+    intro u admitted raw
     exact observations_at_header covered h.laws h.sound h.accepts.headers know.formed know.states
-      (states_once h.accepts h.reads h.laws) target into state enter edge acted run
+      (states_once h.accepts h.reads h.laws) target into state enter edge acted run admitted raw
   | returned ms p q a b inputs after a1 args a2 earlier back ended ih =>
     intro sub name T state w given cover
     have before := (ReferencesSelect.return_fn know.reads back).trans name
