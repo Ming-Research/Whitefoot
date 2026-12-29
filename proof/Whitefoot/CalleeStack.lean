@@ -160,4 +160,53 @@ theorem Chain.to_body (ch : Chain c (h :: fs)) {a : ActId}
     exact (ch.2.2.1 (role_iff.mp through.1) next rest rfl).trans
       (ih ch.rest ⟨g, below, eq, pre⟩ (fun v hv => body v (List.mem_cons_of_mem _ hv)) through.2)
 
+
+theorem Aligned.tag (ok : Aligned ms c m) {fuel : Nat} (mem : f ∈ m.frameLine fuel s) :
+    Tagged ms f := by
+  induction fuel generalizing s with
+  | zero => simp [Machine.frameLine] at mem
+  | succ fuel ih =>
+    cases look : m.strand? s with
+    | none => simp [Machine.frameLine, look] at mem
+    | some x =>
+      simp only [Machine.frameLine, look] at mem
+      rcases List.mem_append.mp mem with here | more
+      · obtain ⟨_, _, stack, _⟩ := ok _ _ look
+        exact stack.tags f here
+      · split at more
+        · exact ih more
+        · cases more
+
+/-- Only function activations remain, even if an ordered sibling has
+already been installed on this stack. -/
+theorem Aligned.called (ok : Aligned ms c m) :
+    m.CalledBy y s f ↔ f ∈ m.memberLine y s ∧ f.act ≠ (y, 0) ∧ ¬ FirstOf ms f := by
+  have tag : f ∈ m.memberLine y s → (f.point.memberRole = true ↔ FirstOf ms f) :=
+    fun mem => role_iff.trans (ok.tag (List.mem_filter.mp mem).1)
+  constructor
+  · rintro ⟨mem, ne, no⟩
+    exact ⟨mem, ne, fun first => Bool.false_ne_true (no.symm.trans ((tag mem).mpr first))⟩
+  · rintro ⟨mem, ne, no⟩
+    exact ⟨mem, ne, Bool.eq_false_iff.mpr fun role => no ((tag mem).mp role)⟩
+
+theorem Aligned.read (ok : Aligned ms c m) {a : ActId} (look : m.strand? s = some st)
+    (live : st.completed = false) (frames : st.frames = h :: fs)
+    (row : m.rowOf y s a h = true) (body : ¬ (a.2 = 0 ∧ ∃ k, (a.1,k) ∈ ms)) :
+    h.readAct = a := by
+  have chain := ok.line (m.strands.length + 1) look live
+  have tags : ∀ g ∈ m.frameLine (m.strands.length + 1) s, Tagged ms g := fun _ hg => ok.tag hg
+  simp only [Machine.rowOf, Machine.memberLine, Bool.and_eq_true, List.any_eq_true,
+    beq_iff_eq, Machine.frameLine, look, frames, List.cons_append] at row
+  simp only [Machine.frameLine, look, frames, List.cons_append] at chain tags
+  obtain ⟨⟨_, g, mem, eq⟩, through⟩ := row
+  obtain ⟨inside, pre⟩ := List.mem_filter.mp mem
+  refine chain.to_body ⟨g, inside, eq, List.isPrefixOf_iff_prefix.mp pre⟩ ?_ through
+  intro v hv same
+  apply Classical.byContradiction
+  intro member
+  have first := (tags v hv).mp member
+  unfold FirstOf at first
+  rw [same] at first
+  exact body first
+
 end Kernel.CalleeRows
