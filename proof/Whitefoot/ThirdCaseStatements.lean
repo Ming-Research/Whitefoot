@@ -73,6 +73,16 @@ def ThirdCaseRecords : Prop :=
 def ThirdCaseModules : Prop :=
   ∃ fuel, ∀ sel : Modules.Select, (∀ xs, sel xs = none ↔ xs = []) → verdict fuel sel = .accept
 
+def ThirdCaseLayout : Prop :=
+  input.field (.owned box) "inner" = some (0, .owned slots) ∧
+  input.element (.owned slots) = some (.owned u8) ∧
+  input.measurePath (.owned slots) "len" = some [Layout.len] ∧
+  input.measurePath (.owned slots) "cap" = some [Layout.cap] ∧
+  input.rowWrites "place_back#1" =
+    [("window", { path := [], selection := .measure "len" }),
+     ("window", { path := [], selection := .window "next" })] ∧
+  ∀ i : Nat, (cells.subscript slots).slot 0 4 i = i
+
 def ThirdCaseReading : Prop :=
   Check fun l _ =>
     HeadersRead l.src l.prm (stateParams l) ∧ LocalsRead l.src l.prm (stateParams l) ∧
@@ -87,7 +97,7 @@ def ThirdCaseContexts : Prop :=
     ∀ f ∈ l.src.fns, ∀ x ∈ statementsOf f, (x.2.stmt.kids.find? (·.prod == "apart_clause")) = none
 
 def ThirdCaseAccepted : Prop :=
-  ThirdCaseParses ∧ ThirdCaseRecords ∧ ThirdCaseModules ∧ ThirdCaseReading ∧
+  ThirdCaseParses ∧ ThirdCaseRecords ∧ ThirdCaseModules ∧ ThirdCaseLayout ∧ ThirdCaseReading ∧
   ThirdCaseOwnership ∧ ThirdCaseCalls ∧ ThirdCaseComplete ∧ ThirdCaseHeaders ∧
   ThirdCaseLocal ∧ ThirdCaseRoom ∧ ThirdCaseLength ∧ ThirdCaseBounds ∧
   ThirdCaseStates ∧ ThirdCaseContexts

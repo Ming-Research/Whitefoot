@@ -1,5 +1,5 @@
 import Whitefoot.ThirdCaseStatements
-import Fixtures.FirstCaseCorners
+import Fixtures.SuppliedCallStates
 
 /-! Controls for the heap program's acceptance and execution. -/
 namespace ThirdCaseTesting
@@ -47,6 +47,12 @@ def check (v : Change) : IO Unit := do
   let c := sym l
   let ms := FirstCaseCorners.picked l.code env 100 (Machine.start l.code)
   let some m := ms.getLast? | throw (IO.userError "empty execution")
+  if v == .original then
+    unless bundle.binds && canonical thirdCaseTree thirdCaseBytes && (giveFailures thirdCaseTree).isEmpty &&
+        (sourceRejections l.prm src firstCaseTyping).isEmpty &&
+        src.expand ["ExitStatus"] == ["std", "process", "ExitStatus"] &&
+        src.expand ["exit_status"] == ["std", "process", "exit_status"] do
+      throw (IO.userError "heap record, alias or context")
   let failed := callsFailed c
   let fs := faults (stateRejections (stateParams l) src c derives)
   let hs := headerChecks c (if v == .noHeader then 0 else 1)
@@ -83,13 +89,20 @@ def check (v : Change) : IO Unit := do
         stopped == some "window operation outside its domain"
     | .shorter => atPoint m "total" [3] && stopped == some readFailure
     | .late => atPoint m "main" [4] && stopped == some readFailure && frees m == [1]
-    | .noRelease => atPoint m "total" [7] 4 && allocations m == 1 && (frees m).isEmpty &&
+    | .noRelease => atPoint m "total" [7] && allocations m == 1 && (frees m).isEmpty &&
         stopped == some "a return while a binding of the activation holds a value whose release does work"
     | _ => false
   if [.longer, .smaller, .shorter, .late, .noRelease].contains v then
     unless stopOK && m.ended.isNone && (replies m).isEmpty do
       throw (IO.userError s!"{repr v}: wrong stop {stopped} at {(top m).map (fun f => (LinkedPoints.pointOf f.point).phase)}")
   else
+    let F : FactsSpec setting :=
+      { src, sym := c, derives, hist := ValidityDigest.ofTrace, referent := referentBinding }
+    let carries := SuppliedCallStates.linkedCarries ⟨src, l.prm, l.code⟩ F (ms.map LinkedPoints.machineOf)
+    let some last := carries.getLast? | throw (IO.userError "missing fact monitor result")
+    let problems := last.problems.filter (fun p => src.has p.point)
+    unless problems.isEmpty do
+      throw (IO.userError s!"{repr v}: source facts {problems.map (·.text)}")
     let movedAt := if v == .noLocal then [2] else [3]
     unless ownership ms movedAt && m.ended == some (.owned (exitStatusValue n)) && !m.endedByHost &&
         replies m == [(exitFn.name, [.int 8 false n], 0, .owned (exitStatusValue n), [])] do
@@ -106,18 +119,17 @@ local instance : TypeSys Ty := L3.typeSys inv (fun _ _ _ => [])
 
 #eval show IO Unit from do
   let some prog := HeapCase.functions | throw (IO.userError "missing chapter 9 view")
+  unless input.field (.owned box) "inner" == some (0, .owned slots) &&
+      input.element (.owned slots) == some (.owned HeapCase.u8) &&
+      input.measurePath (.owned slots) "len" == some [Layout.len] &&
+      input.measurePath (.owned slots) "cap" == some [Layout.cap] &&
+      input.rowWrites "place_back#1" == [("window", { path := [], selection := .measure "len" }),
+        ("window", { path := [], selection := .window "next" })] do
+    throw (IO.userError "heap layout or selected writes")
   for f in prog do
-    match fnCheck prog (fun _ => overlap) f with
-    | none => pure ()
-    | some (.eff5 i e) => IO.println s!"{f.name} EFF-5 {i} {repr e}"
-    | some (.eff2 _) => IO.println s!"{f.name} EFF-2"
-    | some (.fn11 _) => IO.println s!"{f.name} FN-11"
-    | some _ => IO.println s!"other failure at {f.name}"
-  match verdict 64 (fun xs => xs.head?.map (·.2)) with
-  | .accept => IO.println "heap modules accepted"
-  | .reject r => IO.println s!"heap module {r.rule} {r.payload}"
-  | .input why => IO.println s!"heap input {why}"
-  | .unfinished => IO.println "heap module walk unfinished"
+    unless (fnCheck prog (fun _ => overlap) f).isNone do
+      throw (IO.userError s!"chapter 9 refused {f.name}")
+  let .accept := verdict 64 (fun xs => xs.head?.map (·.2)) | throw (IO.userError "heap module check")
   unless accepted cells answers (bodies false) &&
       (checkOwnership cells answers (bodies true)).map (fun r => (r.rule, r.node)) == [("OWN-17", 9)] do
     throw (IO.userError s!"ownership: {repr (checkOwnership cells answers (bodies false))} {repr (checkOwnership cells answers (bodies true))}")

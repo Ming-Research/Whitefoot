@@ -265,8 +265,7 @@ def Prog.facts (p : Prog) (l : Linked) (c : SrcCode p.setting) : FactsSpec p.set
   { src := l.src, sym := c, derives := p.derives, hist := ValidityDigest.ofTrace, referent := referentBinding }
 
 /-- The checks of a run's machines in order. -/
-def Prog.carried_ (p : Prog) (l : Linked) (c : SrcCode p.setting) (ms : List (Machine SourcePt)) : List FactsCarry :=
-  let F := p.facts l c
+def linkedCarries {σ : StateSetting} (l : Linked) (F : FactsSpec σ) (ms : List (Machine SourcePt)) : List FactsCarry :=
   match ms with
   | [] => []
   | m :: rest =>
@@ -275,9 +274,12 @@ def Prog.carried_ (p : Prog) (l : Linked) (c : SrcCode p.setting) (ms : List (Ma
       | [] => []
       | k :: _ =>
         let arrivals := stepArrivals k.prev next
-        let results := arrivals.filterMap (resultWitness l c k next)
+        let results := arrivals.filterMap (resultWitness l F.sym k next)
         let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
         factsFrom F k.records wits k.problems arrivals next :: ks).reverse
+
+def Prog.carried_ (p : Prog) (l : Linked) (c : SrcCode p.setting) (ms : List (Machine SourcePt)) : List FactsCarry :=
+  linkedCarries l (p.facts l c) ms
 
 /-- What fails at the machines, of the frames in the source alone. -/
 def Prog.runProblems (p : Prog) (l : Linked) (c : SrcCode p.setting) (ms : List (Machine SourcePt)) : List String :=
