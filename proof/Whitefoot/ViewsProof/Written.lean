@@ -306,7 +306,7 @@ theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {
   obtain ⟨z, hz, over⟩ := covers n anchored
   cases write with
   | true =>
-    rw [BodyView.rowSteps, if_pos (written rfl)]
+    rw [BodyView.rowSteps, ite_eq_left (written rfl)]
     exact ⟨z, hz, over⟩
   | false =>
     have matchCut := projection rfl fn f v i hf hv m fr site y hy x root n anchored

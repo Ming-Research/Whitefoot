@@ -72,8 +72,9 @@ theorem RowPremises.node_entry (R : RowPremises prog c r env ms p) {q : Nat}
     rw [List.length_take]
     omega)
   rw [up_to_cut _ leA] at here
-  rw [CodePath.upTo, eq]
-  exact (R.paths.projection fn f b i at_.fn at_.body (ms q) fr at_.site X mem _ root m leA).during here
+  have aligned := R.paths.projection fn f b i at_.fn at_.body (ms q) fr at_.site X mem _ root m leA
+  rw [← eq] at aligned
+  exact aligned.during here
 
 theorem RowPremises.current_entry (R : RowPremises prog c r env ms p) {q : Nat}
     {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}

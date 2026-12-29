@@ -301,7 +301,7 @@ theorem writtenBackCovered {c : C} {env : Env} {prog : Prog T K} {r : Realizatio
   obtain ⟨e, member, same, cuts⟩ := ViewsProof.exhibited_cut (self := f.boundary) bound contributed root
   refine ⟨e, member, same.trans write, fun n len => ?_⟩
   obtain ⟨anchored, path'⟩ := cuts n len
-  rw [BodyView.rowSteps, if_pos write] at path'
+  rw [BodyView.rowSteps, ite_eq_left write] at path'
   rw [path']
   exact over n anchored
 

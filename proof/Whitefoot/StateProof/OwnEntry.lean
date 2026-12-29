@@ -128,7 +128,7 @@ theorem written_entry {prog : Prog T K} {self : Boundary T K} {v : BodyView T} (
     show (w.cat == .writes, (⟨.refParam w.root, w.steps⟩ : CodePath)) = _
     rw [cat (same.trans write)]
     rfl
-  · rw [BodyView.rowSteps, if_pos write] at cut
+  · rw [BodyView.rowSteps, ite_eq_left write] at cut
     rw [← path, cut]
     exact (ViewsProof.stepwise_at steps res).2.2 _ anchored
 
