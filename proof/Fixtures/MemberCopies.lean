@@ -83,7 +83,7 @@ def reachesWrite (c : Started SiteCode) (env : Env) (pre start : Machine SourceP
     path.heldAt siteCells (fun _ => i) (launchStore pre g) g.act &&
     (concretize siteCells (fun _ => i) (launchStore pre g) g.act path).any fun sel =>
       sel.reach.any fun d =>
-        (d.renamed (swapOwner g.act (ownerOf g.point.inside g.act))).covers a.place
+        (d.renamed (swapOwner g.act (homeIn g.point.inside g.act))).covers a.place
 
 def checkedWrite (c : Started SiteCode) (env : Env) (m pre start : Machine SourcePt)
     (g : Frame SourcePt) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
@@ -164,8 +164,8 @@ theorem write_of_check (run : RunTo c env ms p)
     | some sel =>
       rw [h] at selected
       obtain ⟨d, reach, covers⟩ := List.any_eq_true.mp (show sel.reach.any (fun d =>
-        (d.renamed (swapOwner g.act (ownerOf g.point.inside g.act))).covers a.place) = true from selected)
-      refine ⟨q, d.renamed (swapOwner g.act (ownerOf g.point.inside g.act)), rfl,
+        (d.renamed (swapOwner g.act (homeIn g.point.inside g.act))).covers a.place) = true from selected)
+      refine ⟨q, d.renamed (swapOwner g.act (homeIn g.point.inside g.act)), rfl,
         ⟨⟨u, mem, eq⟩, q.loc, (fun _ => i), rfl, value_of_check run L value, ?_⟩, covers⟩
       rw [show q.loc = .path q.place by simp [SitePlace.loc, plain]]
       exact ⟨⟨held, rfl⟩, sel, h, d, reach, rfl⟩
@@ -174,7 +174,7 @@ theorem write_of_check (run : RunTo c env ms p)
 call. In these programs the callee runs on the call member itself. -/
 def checkEvent (c : Started SiteCode) (env : Env) (steps : List Turn) (m : Machine SourcePt)
     (actor : StrandId) (a : Access) (call : Bool) : Bool :=
-  steps.all fun t => t.post.members.all fun pair =>
+  a.place.outsideCopies && steps.all fun t => t.post.members.all fun pair =>
     if pair.1.isPrefixOf actor && pair.2.taken && !t.pre.members.contains pair then
       match (t.pre.strand? t.who).bind (·.frames.head?) with
       | none => false
@@ -192,13 +192,23 @@ def Recorded (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt) 
 
 variable {steps : List Turn}
 
+theorem checked_plain {actor call} (ok : checkEvent c env steps (ms p) actor a call = true) :
+    ¬ CopyRoot a.place.root := by
+  rintro ⟨act, i, root⟩
+  have plain := (Bool.and_eq_true_iff.mp ok).1
+  have startsWith : (copyName i).startsWith copyPrefix = true := by
+    rw [copyName, String.startsWith_string_iff, String.toList_append]
+    exact ⟨_, rfl⟩
+  rw [Place.outsideCopies, root] at plain
+  simp [startsWith] at plain
+
 theorem event_at (run : RunTo c env ms p) (recorded : Recorded c env ms p steps)
     (L : MemberLaunch c env ms p j st g xs cs next y k) (under : y <+: s)
     {call : Bool} (ok : checkEvent c env steps (ms p) s a call = true) :
     callAt c.code g.point k.index = some (call && y == s) ∧
     checkedWrite c env (ms p) (ms j) (ms (j + 1)) g y k a = true := by
   have turn := recorded j L.begins.lt st.id L.begins.begins.step
-  have test := List.all_eq_true.mp (List.all_eq_true.mp ok _ turn) _ L.begins.listed
+  have test := List.all_eq_true.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 _ turn) _ L.begins.listed
   obtain ⟨_, _, start, _, pre, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
   have fresh := start.2.2.2.2.2.1
   rw [pre] at fresh
@@ -227,6 +237,7 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
     (fresh : FreshIn ms j t n y a) :
     Layers c env (siteReading c env) ms p t n s x a ∧
       ListedAt c.code.launchView (launchDenotes (siteReading c env)) (ms p) (ms j) g y k a := by
+  have plain := checked_plain ok
   have below : y <+: s := actor ▸ List.prefix_refl _
   obtain ⟨checked, probe⟩ := event_at R.run recorded L below ok
   rw [beq_iff_eq.mpr actor, Bool.and_true] at checked
@@ -234,10 +245,10 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
   have mutable := probe.1.1.2
   have call := I.mutable_step R cut end_ tails lt made named history mutable inputs
   have other : LayerStepAt false prog c env r (siteReading c env) ms p t n s x a := by
-    intro i z f entries cells pc v l M _ _ under _ _ _
+    intro i z f entries cells pc v l M _ _ under _ _ _ _
     have listed := write_of_check R.run M (event_at R.run recorded M under ok).2
     exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
-  obtain ⟨outside, finish⟩ := I.stepAtAccess R cut call other lt made named history
+  obtain ⟨outside, finish⟩ := I.stepAtAccess R cut call (fun h => (plain h).elim) other lt made named history
   have reading : Reading prog c r env ms p t n s x a :=
     ⟨R, lt, made, named, fun i z st f A begins _ _ => outside i z st f A begins,
       fun u m pre v w d prior write program => (history u m pre v w d prior write program).1⟩
@@ -245,9 +256,9 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
   obtain ⟨flag, form⟩ := sourceMemberAt L.site L.index
   have yes := Option.some.inj ((callAt_source form).symm.trans checked)
   subst flag
-  refine ⟨layers, (call _ _ _ _ _ _ _ _ L early free below form fresh ?_).2 reading⟩
+  refine ⟨layers, (call _ _ _ _ _ _ _ _ L early free below form plain fresh ?_).2 reading⟩
   intro i z f entries cells pc v l M it clean above _
-  exact ⟨a, ov_covers_refl _, layers _ _ _ _ _ _ _ _ M it clean (ov_prefix_trans above below)⟩
+  exact ⟨a, ov_covers_refl _, (layers _ _ _ _ _ _ _ _ M it clean (ov_prefix_trans above below)).ordinary plain⟩
 
 /-- The assignment and call share j, g and the launch store. Extract
 the earlier physical write from the same history the call step uses. -/
@@ -269,7 +280,7 @@ theorem earlier_assignment (run : RunTo c env ms p) (recorded : Recorded c env m
   subst flag other
   simp only [checkedWrite, Bool.and_eq_true, Bool.not_eq_true'] at test
   exact ⟨form, assignment, (history u h (.inl ut) v w d prior test.1.1.1 named).2
-    _ _ _ _ _ _ _ _ W ju free (List.prefix_refl _)⟩
+    _ _ _ _ _ _ _ _ W ju free (List.prefix_refl _) |>.ordinary (checked_plain ok)⟩
 
 #print axioms earlier_assignment
 #print axioms apply_call
@@ -408,9 +419,9 @@ theorem private_calls {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads 
     have under := List.isPrefixOf_iff_prefix.mpr below
     simpa [kind, strand, under, OwnRoot] using seen
   constructor
-  · intro t n s x a lt made _ _ _ j st g xs cs next y k L _ _ below _ _ _ outside
+  · intro t n s x a lt made _ _ _ j st g xs cs next y k L _ _ below _ _ _ _ outside
     exact False.elim (outside (own t n s x a lt made j st g xs cs next y k L below))
-  · intro t n s x a lt made _ _ j st g xs cs next y k L _ _ below _ _ _
+  · intro t n s x a lt made _ _ j st g xs cs next y k L _ _ below _ _ _ _
     have here := own t n s x a lt made j st g xs cs next y k L below
     exact ⟨⟨a, ov_covers_refl _, .inl here⟩, fun _ => .inl here⟩
 

@@ -258,6 +258,12 @@ def selected : Walk T Unit := do
   | .run true => pure ()
   | _ => outside "a length of a value that is no reference to selected entries"
 
+/-- The read of the key set entries are selected by (`Row.readKeySet`). -/
+def keySet (tc : TypeCells T) : Walk T Unit := do
+  match ← next with
+  | .value t => if tc.keySet t then pure () else outside "the selecting key set is malformed"
+  | _ => outside "the selector must name a key set"
+
 variable (x : SourceTypes T) (tc : TypeCells T) (prm : RowParams) (src : Source) (scope : List (String × String))
 
 mutual
@@ -275,12 +281,15 @@ def atom : Nat → Tree → Walk T (Kind T)
       match runBorrow? p with
       | some r => runOf fuel r
       | none =>
-        match measured? prm src p with
-        | some (b, .entries) =>
-          match referentHolder? b with
-          | some holder => do place fuel holder; selected; pure .ref
-          | none => outside "a length of a place that selects no entries"
-        | _ => do place fuel p; pure .ref
+        match entriesBorrow? (prm.key src) p with
+        | some (m, set) => do place fuel m; place fuel set; keySet tc; pure (.run true)
+        | none =>
+          match measured? prm src p with
+          | some (b, .entries) =>
+            match referentHolder? b with
+            | some holder => do place fuel holder; selected; pure .ref
+            | none => outside "a length of a place that selects no entries"
+          | _ => do place fuel p; pure .ref
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => do place fuel b; wordOf tc n
@@ -320,7 +329,10 @@ def place : Nat → Tree → Walk T Unit
       | none => outside s!"the name {y.text} is not in scope"
     | _ => outside "an entry place waits for part L4"
 
-/-- A place's steps (`withSteps`). -/
+/-- A place's steps (`withSteps`). A subscript by a key's bytes has no walk and ends
+with a fault. Its row reads as many bytes as the key holds, a number no kind tells,
+and stops at one that is no byte, which the tape does not exclude: it gives these
+reads no kind. -/
 def steps : Nat → List Tree → Walk T Unit
   | 0, _ => outside "a place nested deeper than its tokens"
   | _ + 1, [] => pure ()
@@ -343,12 +355,16 @@ def steps : Nat → List Tree → Walk T Unit
       | .value _, _ => outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then rangeStep fuel .ref s rest
-      else do
-        if (← atom fuel a) = .value tc.word then
-          match prm.subscript src s with
-          | some sub => do slot tc sub; steps fuel rest
-          | none => outside "a subscript waits for part L4"
-        else outside "a subscript offset that is no u64"
+      else
+        match prm.key src s with
+        | none => do
+          if (← atom fuel a) = .value tc.word then
+            match prm.subscript src s with
+            | some sub => do slot tc sub; steps fuel rest
+            | none => outside "a subscript waits for part L4"
+          else outside "a subscript offset that is no u64"
+        | some .bytes => untyped
+        | some .set => outside "entries selected outside a borrow"
     | _ => outside "a place step of no form"
 
 /-- The steps after a range step over a base (`withRangeStep`). -/
@@ -898,20 +914,23 @@ def loopHeaderWalk (f : SourceFn) (pt : SourcePt) : Walk T Unit := do
     Walk.word tc "a counted loop binder that is no u64"
     refsWalk (usedRefs f [pt.pos])
 
-/-- The walk of the row at a point outside any member (`SiteCode.plainRow`).
-The edge out of a run reads nothing. -/
+/-- The walk of `SiteCode.plainRow`, also used inside a statement member.
+After the iterations, `loopEndRow` reads only the upper endpoint and writes
+the binder directly. The edge out of a run reads nothing. -/
 def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.base.source.fn? pt.fn with
   | none => sourceWalk x tc code.base.params code.base.source pt act
   | some f =>
     if pt.phase == 2 && code.isLoop pt.fn pt.pos then loopHeaderWalk tc f pt
+    else if pt.phase == loopLaunchPhase && code.isLoop pt.fn pt.pos then
+      if (posInfo f pt.pos).isNone then .outside whyNormalExit
+      else Walk.word tc "a counted loop binder that is no u64"
     else if pt.phase == runLeavePhase && code.inRun pt.fn pt.pos then pure ()
     else sourceWalk x tc code.base.params code.base.source pt act
 
 /-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). A
-member's own row reads what the source's row reads there, in another activation
-(`MemberAt.row`), but for the value an assignment that marks a cell displaces
-(`SiteCode.marking`), and a member's return reads nothing. -/
+member runs the statement in another activation (`MemberAt.row`). Its marks
+displace no value (`SiteCode.marking`), and a member's return reads nothing. -/
 def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.siteAt pt, pt.caller with
   | some s, _ => siteWalk code.base.source s pt

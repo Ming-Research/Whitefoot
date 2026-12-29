@@ -1559,7 +1559,7 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
 }
 
 /// The structural judgment's step for one of the state's.
-fn active_step(step: Step) -> PlaceStep {
+fn active_step(step: Step, formation: u32) -> PlaceStep {
     match step {
         Step::Field(field) => PlaceStep::Field(field),
         Step::Payload { variant, field } => PlaceStep::Payload { variant, field },
@@ -1571,7 +1571,10 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
         Step::Part { part, .. } => PlaceStep::Part(part),
         Step::Measure(measure) => PlaceStep::Measure(measure),
-        Step::All => panic!("the structural judgment has no `all` step"),
+        Step::All => PlaceStep::Range(CapturedRange {
+            all: true,
+            ..captured_range(ValueId(formation), ValueId(formation + 1))
+        }),
         Step::Tag => panic!("the structural judgment has no tag step"),
         Step::Tail(_) => panic!("the structural judgment has no step of a loop header's description"),
     }
@@ -1597,9 +1600,9 @@ fn question(condition: &Condition) -> Question {
 /// Checks `compare` against the structural judgment over every ordered pair of `paths`, the
 /// structural judgment reading one window length where `shared`.
 fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
-    let place = |path: &[Step]| ResolvedPlace {
+    let place = |path: &[Step], formation| ResolvedPlace {
         root: PlaceRoot::Binding(BindingId(0)),
-        path: path.iter().map(|step| active_step(*step)).collect(),
+        path: path.iter().map(|step| active_step(*step, formation)).collect(),
         atomic_aliases: Vec::new(),
     };
     let mut pairs = 0;
@@ -1607,7 +1610,7 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
         for written in paths {
             pairs += 1;
             let mine = compare(read, written);
-            let (left, right) = (place(read), place(written));
+            let (left, right) = (place(read, 10), place(written, 12));
             let oracle = Recorder::new(None, shared);
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
@@ -1722,7 +1725,9 @@ fn compare_agrees_with_the_active_overlap_judgment() {
     ]);
     let mut unshared = steps.iter().map(|step| vec![*step]).collect::<Vec<_>>();
     unshared.extend(parts.map(|part| vec![Step::Part { part, length: None }]));
-    let pairs = agree(&shared, true) + agree(&unshared, false);
+    // Separate formations must reach the same index question in both judgments.
+    let runs = [a, b].map(|i| vec![Step::All, Step::Index(i)]);
+    let pairs = agree(&shared, true) + agree(&unshared, false) + agree(&runs, false);
     assert!(pairs > 900, "{pairs} pairs");
 }
 

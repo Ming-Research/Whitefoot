@@ -60,7 +60,7 @@ acts evaluate the arguments in a scope of the function's own names. -/
 theorem call_by (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {f : SourceFn} (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 : Tree}
     (stands : stmtAt f.body p.pos = some s0) {e : Tree} {entry : SourcePt}
-    (enters : Enters (R.params src) (R.source src) f.name false e entry)
+    {args : List (String × Held)} (enters : Enters (R.params src) (R.source src) f.name false e entry args)
     (placed : Placed (R.params src) (R.source src) f p s0 e)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
@@ -173,7 +173,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have movedOwn : ∀ y, MovedRows.MovedAmong y before → referentBinding y = none := by
     intro y moved
     obtain ⟨_, _, moves⟩ := givenBy.2.2.1 y moved
-    obtain ⟨_, inScope⟩ := moves.1.2.2
+    obtain ⟨_, inScope⟩ := moves.1.2.2.1
     exact (own _ (StateProof.mem_of_lookup _ inScope)).1
   have placed : ∀ y p, referentBinding y = none → (R.reading src m prior s f).place y = some p →
       p = Place.binding f.act y := by

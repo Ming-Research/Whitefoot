@@ -87,6 +87,33 @@ theorem entriesLength (rel : OperandRelation R) (k : Place → List Place → Ro
   simp only [withEntriesLength]
   split <;> first | exact hk _ _ | exact rel.outside _
 
+theorem keyBytes (rel : OperandRelation R) (ps : List Place) (k : Prelude.MapKey → Row P)
+    (l : Prelude.MapKey → Row P') (hk : ∀ key, R (k key) (l key)) :
+    R (Row.readKeyBytes ps k) (Row.readKeyBytes ps l) := by
+  induction ps generalizing k l with
+  | nil => exact hk []
+  | cons p ps ih =>
+    refine rel.read p fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih _ _ fun key => hk (b :: key)
+      | none => exact rel.outside _
+    | ref | range => exact rel.outside _
+
+theorem mapEntries (rel : OperandRelation R) (p q : KeyedPlace) (k : Held → Row P) (l : Held → Row P')
+    (hk : ∀ h, R (k h) (l h)) :
+    R (Row.mapEntries p.borrowed q.borrowed k) (Row.mapEntries p.borrowed q.borrowed l) := by
+  refine rel.read q.place fun h => ?_
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v with
+    | some keys => exact hk _
+    | none => exact rel.outside _
+  | ref | range => exact rel.outside _
+
 /-- An atom may use a place or a run, and a step of the place may use an
 atom. Each call decreases the same fuel. -/
 theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act : ActId)
@@ -119,11 +146,15 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
         cases runBorrow? p with
         | none =>
           dsimp only
-          split
-          · split
-            · exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun q ks => hk (.ref q ks))
-            · exact rel.outside _
-          · exact place _ _ _ fun q => hk q.borrowed
+          cases entriesBorrow? (prm.key src) p with
+          | some ends => exact place _ _ _ fun q => place _ _ _ fun s => rel.mapEntries q s _ _ hk
+          | none =>
+            dsimp only
+            split
+            · split
+              · exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun q ks => hk (.ref q ks))
+              · exact rel.outside _
+            · exact place _ _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact rel.outside _
@@ -150,6 +181,7 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
           | exact range _ _ _ _ _ hk
           | exact element _ _ _ _ hk
           | (apply rel.read; intro)
+          | (apply rel.keyBytes; intro)
           | (apply atom; intro)
           | split
     · intro r k l hk
@@ -836,6 +868,17 @@ theorem loopHeaderRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q 
       · exact .finish _ (goes _)
     · exact .outside _
 
+/-- The step after a loop's iterations only goes on. -/
+theorem loopEndRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q (.goto q)) (f : SourceFn)
+    (pt : SourcePt) (act : ActId) : RowFinishes Q (loopEndRow f pt act) := by
+  unfold loopEndRow
+  split
+  · exact .outside _
+  · refine .read _ _ fun _ => ?_
+    split
+    · exact .write _ _ _ (.finish _ (goes _))
+    · exact .outside _
+
 /-- An edge that owes nothing of its own goes on, or ends scopes with the
 releases the reader gives. -/
 theorem edge_finishes {Q : Control SourcePt → Prop} {prm : RowParams} {f : SourceFn} {act : ActId} {pos : SPos}
@@ -863,8 +906,10 @@ theorem SiteCode.plainRow_finishes {Q : Control SourcePt → Prop} (c : SiteCode
   · split
     · exact loopHeaderRow_finishes goes _ _ _
     · split
-      · exact edge_finishes goes exits
-      · exact source
+      · exact loopEndRow_finishes goes _ _ _
+      · split
+        · exact edge_finishes goes exits
+        · exact source
 
 theorem siteRow_finishes (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.Plain (siteRow prm src s pt act) := by

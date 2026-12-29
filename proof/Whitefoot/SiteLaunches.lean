@@ -1,4 +1,5 @@
 import Whitefoot.LaunchPlacesProof
+import Whitefoot.RootNames
 import Whitefoot.ReferenceLedger
 
 /-!
@@ -45,67 +46,10 @@ store names (`withSteps_element`).
 
 namespace Kernel
 
-/-! ## The store as a member's frame names it -/
-
-/-- Exchange activation `act` with `owner n` in each binding named `n`. -/
-def swapOwner (act : ActId) (owner : String → ActId) : Root → Root
-  | .binding a n =>
-    if a = act then .binding (owner n) n else if a = owner n then .binding act n else .binding a n
-  | r => r
-
-theorem swapOwner_twice (act : ActId) (owner : String → ActId) (r : Root) :
-    swapOwner act owner (swapOwner act owner r) = r := by
-  cases r with
-  | binding a n =>
-    by_cases h : a = act
-    · subst h
-      by_cases e : owner n = a <;> simp [swapOwner, e]
-    · by_cases e : a = owner n
-      · subst e
-        simp [swapOwner, h]
-      · simp [swapOwner, h, e]
-  | _ => rfl
-
-/-- A place under a root's other name. -/
-def Place.renamed (g : Root → Root) (p : Place) : Place := { p with root := g p.root }
-
-/-- What a root holds, each place it names under its root's other name. -/
-def Held.renamed (g : Root → Root) : Held → Held
-  | .owned v => .owned v
-  | .ref p ks => .ref (p.renamed g) (ks.map (·.renamed g))
-  | .range b es ks => .range ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (·.renamed g)) (ks.map (·.renamed g))
-
-/-- A store with its roots under other names. -/
-def Store.renamed (g : Root → Root) (s : Store) : Store :=
-  { s with roots := s.roots.map fun x => (g x.1, x.2.renamed g) }
-
-theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r) {x y : Place}
-    (h : (x.renamed g).overlaps (y.renamed g) = true) : x.overlaps y = true := by
-  have same : ∀ {a b : Place}, (a.renamed g).covers (b.renamed g) = true → a.covers b = true := by
-    intro a b h
-    simp only [Place.covers, Place.renamed, Bool.and_eq_true, beq_iff_eq] at h ⊢
-    exact ⟨by rw [← inverse b.root, h.1, inverse], h.2⟩
-  simp only [Place.overlaps, Bool.or_eq_true] at h ⊢
-  exact h.imp same same
-
-theorem Place.renamed_covers {g : Root → Root} {x y : Place} (h : x.covers y = true) :
-    (x.renamed g).covers (y.renamed g) = true := by
-  simp only [Place.covers, Place.renamed, Bool.and_eq_true, beq_iff_eq] at h ⊢
-  exact ⟨by rw [h.1], h.2⟩
-
-/-- The activation that holds the binding `n`, as a frame of activation `act`
-names it: that of the member it stands in, for one declared outside, or for the
-reference a parameter declared outside was given (`entryName`), but its own for
-a reference variable the member keeps (`MemberAt.keeps`). -/
-def ownerOf (inside : Option MemberAt) (act : ActId) (n : String) : ActId :=
-  match inside with
-  | none => act
-  | some w => if w.keeps n then act else ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD act
-
 /-- The launching machine's store with its roots named as the launching frame
 names them. -/
 def launchStore (m : Machine SourcePt) (f : Frame SourcePt) : Store :=
-  m.store.renamed (swapOwner f.act (ownerOf f.point.inside f.act))
+  m.store.renamed (swapOwner f.act (homeIn f.point.inside f.act))
 
 /-! ## The values of a member's offsets -/
 
@@ -311,8 +255,8 @@ noncomputable def siteReading (c : Started SiteCode) (env : Env) : LaunchReading
   joined _ _ := joinSides
   targets m₀ f t := headerTarget (launchLedger c env m₀ f) (launchStore m₀ f) f.act t.2
   store := launchStore
-  place pt act p := p.renamed (swapOwner act (ownerOf pt.inside act))
-  keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (ownerOf pt.inside act)) h
+  place pt act p := p.renamed (swapOwner act (homeIn pt.inside act))
+  keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (homeIn pt.inside act)) h
   covers _ _ _ _ h := Place.renamed_covers h
 
 theorem siteCells_lawful : LawfulCells siteCells := by
@@ -603,14 +547,15 @@ the value it reads of the offset: the element an access reaches is the one the
 view names where the offset has that value (`OffsetsSeen`). -/
 theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
     {fuel : Nat} {b : KeyedPlace} {s a : Tree} {o e : Tok} {rest : List Tree} {k : KeyedPlace → Row Q}
-    (form : s.kids = [.leaf o, a, .leaf e]) (cell : prm.subscript src s = some directSubscript) :
+    (form : s.kids = [.leaf o, a, .leaf e]) (integer : prm.key src s = none)
+    (cell : prm.subscript src s = some directSubscript) :
     withSteps prm src act scope (fuel + 1) b (s :: rest) k =
       withAtom prm src act scope fuel a fun h =>
         match h with
         | .owned (.int 64 false i) =>
           withSteps prm src act scope fuel (b.below (Layout.slotPath i.toNat)) rest k
         | _ => .outside "a subscript offset that is no u64" := by
-  simp only [withSteps, form, cell]
+  simp only [withSteps, form, integer, cell]
   rfl
 
 -- The axioms the theorems depend on, printed where they are built.

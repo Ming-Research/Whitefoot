@@ -344,7 +344,8 @@ structure Selects (I : State σ) (a : ArrivalAt σ) (v : SValuation) (ver : Stri
   there : ReferentThere σ a.store ty g
 
 structure InputSelects (I : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop where
-  held : ∀ r ver, I.rootVer r = some ver → I.placesKnown ver = true → ∃ g, contentIn (evalAll σ v I) ver = some g
+  held : ∀ r ver t, I.rootVer r = some ver → I.tyOf ver = some t → (σ.referent t).isSome = true →
+    I.placesKnown ver = true → ∃ g, contentIn (evalAll σ v I) ver = some g
   live : ∀ r ver p g t ty, I.rootVer r = some ver → a.place r = some p → σ.refValid a.history p.root = true →
     contentIn (evalAll σ v I) ver = some g → I.tyOf ver = some t → σ.referent t = some ty →
     I.placesKnown ver = true → I.readsTarget ver = true → Selects I a v ver g ty
@@ -357,6 +358,8 @@ structure Arrived (E I : State σ) (h : HeaderInfo) (nexts : List (State σ)) (a
   laws : StateLaws σ
   wf : E.WellFormed = true
   formed : h.formedIn E nexts = true
+  listed : h.keptByNexts E nexts = true
+  source : I = E ∨ I ∈ nexts
   shares : SharesRoots E I
   roots : ∀ r ev ty, E.rootVer r = some ev → E.tyOf ev = some ty →
     ∃ ver, I.rootVer r = some ver ∧ I.tyOf ver = some ty
@@ -472,8 +475,8 @@ theorem follows (A : Arrived E I h nexts a0 a v0 v w) {root sv : String}
     (hs : h.summaries.any (·.1 == root) = false) :
     ∃ p, a.place root = some p ∧
       a.store.get? p = contentIn (evalAll σ w (headerSummaries E h)) sv := by
-  obtain ⟨p, hp, agree⟩ := Iterations.kept_from headerExtends headerOverlayObserved A.laws A.wf A.formed A.shares
-    A.covers A.first A.inputs.1 A.inputs.2.2.2 (r := (root, sv)) (mem_of_lookup _ hv) hs
+  obtain ⟨p, hp, agree⟩ := Iterations.kept_from A.laws A.wf A.formed A.listed A.source A.shares A.covers A.first
+    A.inputs.1 A.inputs.2.2.2 (r := (root, sv)) (mem_of_lookup _ hv) hs
   unfold RootAgreement at agree
   dsimp only at agree
   rw [formal_known A.wf A.wfS A.knownS, plain] at agree
@@ -511,7 +514,7 @@ theorem target_selected (bases : State σ) (w : SValuation) (memo : List (String
 theorem described (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈ h.summaries) {ver : String}
     (hv : I.rootVer r = some ver) : I.placesKnown ver = true ∧ I.readsTarget ver = true ∧
       ∀ t ∈ I.targetsOf I.nodes.length ver, ∃ l ∈ ls, l.describes t = true ∧
-        (!l.cover || !t.entriesLength || (I.projectionOf t.root).isNone) = true := by
+        (!l.cover || !t.entriesLength || (I.projectionOf t.root).isNone || !t.path.isEmpty) = true := by
   have D := List.all_eq_true.1 A.describes (r, ls) hr
   dsimp only at D
   rw [hv] at D
@@ -836,13 +839,13 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
       · exact tnum.trans (by simp [HeaderLoc.entriesLength, cover])
       · exact (tnum.trans (beq_iff_eq.1 (Bool.and_eq_true_iff.1 exact_).1)).trans num
     have marked : t0.entriesLength = true → (t.entriesLength = true ∧ t0.capture ≠ .plain ∧ p2 = []) ∨
-        (t.entriesLength = false ∧ E.projectionOf l.root = none) := by
+        (t.entriesLength = false ∧ (E.projectionOf l.root = none ∨ t0.path ≠ [])) := by
       intro num
       rcases cases_ with cover | exact_
       · refine Or.inr ⟨tnum.trans (by simp [HeaderLoc.entriesLength, cover]), ?_⟩
-        have none_ : I.projectionOf t0.root = none := by simpa [cover, num] using apart
+        have apart : I.projectionOf t0.root = none ∨ t0.path ≠ [] := by simpa [cover, num] using apart
         rw [← projI, root]
-        exact none_
+        exact apart
       obtain ⟨marker, precise⟩ := Bool.and_eq_true_iff.1 exact_
       simp [num] at precise
       refine Or.inl ⟨(tnum.trans (beq_iff_eq.1 marker)).trans num, precise.1, ?_⟩
@@ -895,10 +898,10 @@ theorem find_one {α : Type} {p : α → Bool} {l : List α} {t : α} (h : l.fil
 /-- At each arrival at a header the summaries describe what each summarized
 root holds: the reference itself, and of a live one the one target that leads
 to where it refers. -/
-theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
+theorem summaryHolds_atArrival {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
     {v0 v w : SValuation} (A : Arrived E I h nexts a0 a v0 v w) (K : InputSelects I a v)
-    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) : SummaryInputs σ E I h v a := by
-  refine ⟨h.indexValues I v, ?_⟩
+    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) :
+    SummaryHolds σ E h (h.atArrival E I a v (h.indexValues I v)) a := by
   rw [← A.values]
   unfold SummaryHolds summaryAgreement
   refine List.all_eq_true.2 fun x hx => ?_
@@ -914,7 +917,7 @@ theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State 
     (formal_known A.wf A.shares.wf A.shares.known r).trans (A.ok.typed r ls hx).2
   obtain ⟨p, hp, hstore, typed⟩ := plain_agrees A.covers formalI hv
   obtain ⟨known, reads, _⟩ := A.described hx hv
-  obtain ⟨g, hcon⟩ := K.held r ver hv known
+  obtain ⟨g, hcon⟩ := K.held r ver rty hv hverty (by rw [href]; rfl) known
   have hg : a.store.get? p = some g := hstore.trans hcon
   have hgt := typed g rty hg hverty
   have range := inTypeRange_of_typedHeld hgt
@@ -1000,6 +1003,11 @@ theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State 
     split
     · next uncounted => exact absurd (counted.symm.trans (Bool.not_eq_true' _ |>.mp uncounted)) (by decide)
     · rfl
+
+theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
+    {v0 v w : SValuation} (A : Arrived E I h nexts a0 a v0 v w) (K : InputSelects I a v)
+    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) : SummaryInputs σ E I h v a := by
+  exact ⟨h.indexValues I v, summaryHolds_atArrival A K led named⟩
 
 end HeaderArrived
 end StateProof

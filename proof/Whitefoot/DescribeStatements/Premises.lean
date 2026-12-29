@@ -11,6 +11,31 @@ namespace Kernel
 
 variable {R : Reader}
 
+namespace DescribeProof.GuardedStates
+
+/-- The execution to `m` made or brought the object as one whose state has chapter 7's
+type `t`. -/
+abbrev Typed (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (m : Machine SourcePt) (o : ObjId) (t : R.BodyTy) : Prop :=
+  CreatedAs (R.started src start received) env (R.bodies src) w.nodeOf m o t
+
+/-- The object is recorded at `n`, where it has the one type `own`. -/
+structure OneType (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (n : Machine SourcePt) (o : ObjId) (own : R.BodyTy) : Prop where
+  there : n.obj? o ≠ none
+  typed : Typed w src env start received n o own
+  one : ∀ t, Typed w src env start received n o t → t = own
+
+end DescribeProof.GuardedStates
+
+/-- At the handback, the type carried by Some.value is the object's one
+recorded state type. #2303 owes this correspondence for the actual close. -/
+def CloseHandleTyped (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop :=
+  CloseReturns R src env start received fun args first last result ty state =>
+    ∀ o n prior, HandedBack (R.setting src).toRelSetting args first last result ty o n prior →
+      ∃ own, DescribeProof.GuardedStates.OneType w src env start received n o own ∧ R.ownType src state = some own
+
 /-- The typing of the objects brought at entry agrees with the witness
 on every object present at entry, and the values meet that typing. -/
 def StartedStatesMeet {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (history : σ.History)
@@ -75,6 +100,17 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
+/-- Which points stand in a function of the source.
+
+- `source`: a point at a node of a body does, and so does a point where a member
+  of an overlapped run ends.
+- `supplied`: a point of a definition the build supplies does not.
+- `entries`: the layout enters each function of the source at its first point. -/
+structure PointsPlaced {R : Reader} (w : Witness R) (src : SourceProgram) : Prop where
+  source : ∀ p, ((R.layout src).site p).isSome = true ∨ (w.memberEnd p).isSome = true → R.InSource src p
+  supplied : ∀ p, ((R.layout src).supplied p).isSome = true → ¬ R.InSource src p
+  entries : ∀ g ∈ (R.source src).fns, (R.layout src).entry g.name = some (entryOf g)
+
 /-- The declaration used at calls and the signature of the same body
 give each reference parameter the same carried clauses [REL-3]. The
 result and the rest of the two place contexts need not coincide. -/
@@ -119,6 +155,8 @@ of the program's paths and of the machines passed (`CallPathsRead`,
 `CallsRunCovered`), which the store after a call rests on.
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
 value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
+`placed` says which points the source's functions have and which the library
+definitions (`PointsPlaced`; #762, and #1872 for the definitions it links).
 
 `paths` and `summaries` say of chapter 9's view what the reading of a program
 gives (#2170, #762): place resolution takes a path step by step
@@ -133,11 +171,11 @@ chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
 entry's own arguments (`EntryReadsApart`), which no call in the program makes.
 It has the limit the calls have (#2018).
 
-The last four are of the functions with no source body
+The last seven are of the functions with no source body
 (`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
-state and the trusted base agree on the declaration and the postconditions with the arguments passed
-(#2169); `tableRows` and `closes`, what a library function does beyond its
-postconditions (#1872).
+state and the trusted base agree on the declaration, and on the postconditions and the places written with
+the arguments passed (#2169); `tableRows` (#1872), `keeps` and `guards` (#2302), what
+a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
@@ -217,21 +255,31 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
       letI := R.bodyTypes src
       CallsRunCovered (R.started src start received) env (R.functions src) (w.realization src) ms p
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  placed : PointsPlaced w src
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start
-  closes : ClosesHandBackState R src env start
+  closes : ClosesHandBackState R src env start received
+  closeTypes : CloseHandleTyped w src env start received
+  keeps : SuppliedKeepsParameters R src env start
+  guards : SuppliedGuardsDefined R src env start
 
 /-- What a piece takes of one execution in which no overlap site's permission is
-taken: every machine before the newest is described. -/
+taken: every machine before the newest is described. The members that run are
+calls (`CallsOrLaunch`). A run of calls that reads references first leaves a
+`.launch` frame. The pieces speak of it too, but `piecesDescribe` uses them only
+while every machine satisfies `CallsOnly`, and `EveryViewed` from the first
+that does not. -/
 structure DescribedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   execution : Execution (R.started src start received) env (m :: prior)
   inOrder : NoneTaken m
+  calls : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src)
   before : R.DescribedBefore src env start prior
 
 /-- A statement of every program a piece takes, where no execution has a race,
-and of every execution of it in which no overlap site's permission is taken. -/
+and of every execution of it in which no overlap site's permission is taken and
+every machine satisfies `CallsOrLaunch`. -/
 def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
