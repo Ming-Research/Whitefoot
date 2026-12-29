@@ -55,15 +55,18 @@ theorem headerEdge (rules : MeasureRules R src)
     (available : ReadsAvailable (R.setting src)
       (headerValues (R.setting src) (R.derives src) (est.applyAll eacts) info) b info.stated
       (FromHeader (est.applyAll eacts) s info b out))
-    {row : List RowEntry} (start : HeaderStart row (est.applyAll eacts) v first initial)
-    (incoming : AtFormals s v (ValueAt (R.setting src) row b.store))
-    (cuts : HeaderCuts row (est.applyAll eacts) s info (loopStates R src q) b v) :
+    {row : List RowEntry} {alive : String → Prop} (start : HeaderStart row alive (est.applyAll eacts) v first initial)
+    (incoming : AtFormals s v (ValueAt (R.setting src) row alive b.store))
+    (cuts : HeaderCuts row alive (est.applyAll eacts) s info (loopStates R src q) b v)
+    (tracked : let t := headerValues (R.setting src) (R.derives src) (est.applyAll eacts) info
+               ClauseSelections t (HeaderInvariants.clauseNames info) (info.stated.flatMap Stated.readUses)
+                 (TracksSelection row alive t)) :
     let enter := est.applyAll eacts
     let done := FromHeader enter s info b out
     let raw := header (R.setting src) (R.derives src) enter info
     ∃ z, MeasuredHeader (R.derives src) enter info (loopStates R src q) b done z ∧
-      HeaderStart row enter z first initial ∧ MeasuredPoint x q b done raw.readMeasures z ∧
-      KeepsInputs enter v z ∧ AtFormals raw.readMeasures z (ValueAt (R.setting src) row b.store) := by
+      HeaderStart row alive enter z first initial ∧ MeasuredPoint x q b done raw.readMeasures z ∧
+      KeepsInputs enter v z ∧ AtFormals raw.readMeasures z (ValueAt (R.setting src) row alive b.store) := by
   have code := acceptedCodeFormed R src rules.accepts rules.reads
   obtain ⟨t,here,_⟩ := (acceptedTransfersFormed R src rules.accepts rules.reads rules.laws).state
     _ _ _ (traced_run trace)
@@ -80,7 +83,7 @@ theorem headerEdge (rules : MeasureRules R src)
       ((FormsProof.formed_into code here).1 point xs mem st atP)).2
   obtain ⟨z,raw,saved,keep,values⟩ := hist.withValues rules.laws sound (wellFormed_iff.mp enter)
     every ok.1.1.2 ok.1.2 (headers q e eacts info est edge lookup) m.input available
-    ok.2.2 start incoming cuts
+    ok.2.2 start incoming cuts tracked
   exact ⟨z,raw,saved,finish rules trace (by simp only [edge,transferRule,lookup,Option.map_some])
     raw.raw,keep,values.measures rules.laws raw.raw.wf.wellFormed⟩
 

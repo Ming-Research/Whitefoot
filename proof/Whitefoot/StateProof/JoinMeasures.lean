@@ -16,8 +16,8 @@ variable {σ : StateSetting} {st first fork J : State σ} {inputs : List (State 
 /-- The union of nodes is larger than the set of versions the execution
 passes. The latter suffice, including the elements of projected ranges. -/
 theorem JoinCovered.Take.versions (h : Take j fork inputs i k st first J w)
-    (keep : KeepsInputs st v w) (typed : VersionsTyped st v) : VersionsTyped J w := by
-  intro root ver ty found type
+    (keep : KeepsInputs st v w) {root : String} (typed : VersionTyped st v root) : VersionTyped J w root := by
+  intro ver ty found type
   obtain ⟨e, old, eq, value⟩ := h.passed (rv := (root, ver)) (mem_of_lookup _ found)
   have ht := eq.symm.trans type
   have known := formal_same (h.wf st h.mem) h.jwf h.known root
@@ -27,17 +27,17 @@ theorem JoinCovered.Take.versions (h : Take j fork inputs i k st first J w)
   have same : contentIn (evalAll σ w J) ver = contentIn (evalAll σ v st) e := value.trans kept.symm
   unfold contentValue
   rw [same, projectionOf_congr known]
-  exact typed root e ty old ht
+  exact typed e ty old ht
 
-theorem VersionsTyped.quiet (typed : VersionsTyped st v) (wf : WF st) (next : WF J)
-    (q : Quiet st J) : VersionsTyped J v := by
-  intro root ver ty found type
+theorem VersionTyped.quiet {root : String} (typed : VersionTyped st v root) (wf : WF st) (next : WF J)
+    (q : Quiet st J) : VersionTyped J v root := by
+  intro ver ty found type
   rw [q.rootVer] at found
   have has := has_of_isVer (wf_rootVer wf.wellFormed (root, ver) (mem_of_lookup _ found))
   rw [tyOf_cases wf.wellFormed next.wellFormed q.adds.nodes (.inl has)] at type
   unfold contentValue
   rw [content_cases v wf.wellFormed next.wellFormed q.adds.nodes (.inl has), q.projectionOf]
-  exact typed root ver ty found type
+  exact typed ver ty found type
 
 namespace NoDemand
 
@@ -139,7 +139,7 @@ theorem join_input (laws : StateLaws σ) (formed : joinFormed j fork inputs = tr
     let u := v.atJoin st a j i
     let raw := join σ j fork inputs
     KeepsInputs st v u ∧ CoversUnder σ raw (joinArrival a j i) u ∧
-      CarriedHold σ raw u a.entry a.store a.history ∧ (VersionsTyped st v → VersionsTyped raw u) ∧
+      CarriedHold σ raw u a.entry a.store a.history ∧ (∀ r, VersionTyped st v r → VersionTyped raw u r) ∧
       MeasuresTyped σ raw u ∧ CarriedTyped raw u ∧
       ∃ k first, Take j fork inputs i k st first (joinWhole σ j fork inputs) u := by
   let b := joinArrival a j i
@@ -194,7 +194,7 @@ theorem join_input (laws : StateLaws σ) (formed : joinFormed j fork inputs = tr
     fun c hc p hp => names p (.inr ⟨c,hc,hp⟩)
   have pretyped : MeasuresTyped σ st u :=
     fun p hp => typed.inherited source source (fun _ h => h) kept (p := p) hp
-  refine ⟨kept, covered, holds, (fun versions => (take.versions kept versions).quiet whole q.2 q.1), ?_,
+  refine ⟨kept, covered, holds, (fun _ versions => (take.versions kept versions).quiet whole q.2 q.1), ?_,
     next.inherited whole q.2 q.1.adds.nodes (fun _ _ => rfl) q.1.carried, k, first, take⟩
   exact parts_typed (fork := fork) laws theory source pretyped take.took rem
     (joinedVers j (joinWhole σ j fork inputs)) _ whole take.sub

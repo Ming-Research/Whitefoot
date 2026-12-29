@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.CountHost
+import Whitefoot.OwnProofs.WordsKept
 
 /-!
 # The states of a sequential program hold older objects (#1039)
@@ -736,11 +737,18 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       have wf := reachableWellFormed C P R.code R.env m run.1
       have root := Store.root?_of_mem
         (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 mem
-      have off : ∀ y, k.root q ≠ .binding f.act y := by cases k <;> simp [ObjKind.root]
-      have kept := BinderSet.row_keeps reach run hx rf.point rf.body rf.hn (r := k.root q)
-        (fun _ => by cases k <;> first | contradiction | rfl)
-        (fun y eq => (off y eq).elim) fun y eq => (off y eq).elim
-      exact h.older k q v (root_mem (kept.symm.trans root))
+      cases k with
+      | shared => contradiction
+      | word =>
+        rcases WordsKept.row_words reach run hx rf.point rf.body rf.hn q with same | ⟨_, z, now, bare⟩
+        · exact h.older .word q v (root_mem (Eq.trans (Eq.symm same) root))
+        · have eq : v = .owned z := Option.some.inj (root.symm.trans now)
+          subst v
+          exact below_bare (v := .owned z) bare
+      | frozen =>
+        have kept := BinderSet.row_keeps reach run hx rf.point rf.body rf.hn (r := .frozen q)
+          (fun _ => rfl) (fun _ eq => nomatch eq) (fun _ eq => nomatch eq) fun _ eq => nomatch eq
+        exact h.older .frozen q v (root_mem (kept.symm.trans root))
     have hx' : Safe x (f :: fs) := ⟨h.one, h.origins, older, hb₁⟩
     let ks := evs.map RowEvent.toEvKind
     let y := (x.emit [] ks).noteClaims (RowEvent.accesses evs)
@@ -806,7 +814,7 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       subst eq sid
       have reach : R.Reached x := here
       obtain ⟨ks, u, wrote, rfl⟩ := OtherRoots.produced_writes reach mem mode step
-      obtain ⟨_, written, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
+      obtain ⟨_, written, _⟩ := CountHost.waiting_bare (fun u _ => bare u) reach (agreed x reach) mem mode
       rw [hc.id, hc.writes] at wrote
       have done := Safe.writes _ (h.emit ks)
         (fun w hw => written _ (List.of_mem_zip (a := w.1) (b := w.2) hw).2) wrote
@@ -853,7 +861,7 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       · have mem : st ∈ x.strands := List.mem_of_find?_eq_some hst
         have reach : R.Reached x := here
         obtain ⟨g, rest, frames, _⟩ := StackOrder.waitingPlaces reach mem mode
-        obtain ⟨outcome, _, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
+        obtain ⟨outcome, _, _⟩ := CountHost.waiting_bare (fun u _ => bare u) reach (agreed x reach) mem mode
         obtain ⟨v, m₁, given, wrote, rfl⟩ := HostCalls.resume_step hend hst comp exh hp mode hs
         have none_ : v.handleList = [] := by
           rcases (HostCalls.supplied_waiting reach.1 pathx mem mode).2 with none' | some'

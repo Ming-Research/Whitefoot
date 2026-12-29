@@ -193,15 +193,14 @@ theorem begin_slot {d : RowRun C P Ty} (only : d.node.evs = [.atomicBegin n p g]
   obtain ⟨pre, e, sa, at'⟩ := x.positions.1
   have get := RowAccess.static_at at'
   have matched := (x.positions.2 _ _ _ at').2.1
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
   rw [whole] at get
   by_cases lt : (RowEvent.accesses x.prior).length < lead.length
   · rw [List.getElem?_append_left lt] at get
-    exact .inl (matched.1.1.1.trans (reads sa (List.mem_of_getElem? get)))
+    exact .inl ((matched_kind matched).1.trans (reads sa (List.mem_of_getElem? get)))
   · rw [List.getElem?_append_right (Nat.le_of_not_lt lt), List.getElem?_map] at get
     obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp get
     refine .inr ⟨_, y, hy, by omega, ?_⟩
-    obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp matched.2
+    obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (matched_storage matched rfl)
     obtain rfl : l = bindingLoc y := List.mem_singleton.mp hl
     have conc := (Bool.and_eq_true_iff.mp hit).1
     simpa [bindingLoc, concretizesB, concretize, formationStore, rootSel, Sel.places, Loc.known] using conc

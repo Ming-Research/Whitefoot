@@ -16,34 +16,45 @@ namespace Kernel
 
 open StateProof
 
-variable {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+variable {σ : StateSetting} {fixed : String → Prop} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
 
-/-- The base for any selected target, including one that is not the
-explicit root of a later act. -/
-theorem ReferentVersionsAt.versionsTyped {later : List (Act σ)}
-    (atCut : ReferentVersionsAt st v a later) (covers : CoversUnder σ st a v) :
-    VersionsTyped st v :=
-  FormsProof.versions_typed covers atCut.bases
+/-- The version of the root an act to come names has its type. For a measure below
+a parameter's referent, `uses` says that the parameter is valid and never assigned. -/
+theorem ReferentVersionsAt.rootTyped {later : List (Act σ)}
+    (atCut : ReferentVersionsAt fixed st v a later) (uses : ParametersValidAt fixed st a later)
+    (covers : CoversUnder σ st a v) {act : Act σ} (mem : act ∈ later) {r : String} {path : SPath}
+    (place : act.place? = some ⟨.root r, path⟩) : VersionTyped st v r :=
+  FormsProof.read_version_typed covers fun d formal ver ty =>
+    atCut.bases r (uses.uses act mem r path place (by rw [formal]; rfl)) (uses.valid act mem r path place) d ver ty formal
+
+/-- The version of the root below which an act through a reference goes has its type. -/
+theorem TargetVersionsAt.rootTyped {later : List (Act σ)}
+    (atCut : TargetVersionsAt (fun _ => True) st v later) (covers : CoversUnder σ st a v)
+    {act : Act σ} (mem : act ∈ later) {ref : String} {path : SPath} (place : act.place? = some ⟨.through ref, path⟩)
+    {t : RefTarget} (target : t ∈ st.targetsOf st.nodes.length ref)
+    (selected : t.selected v (evalAll σ v st) = true) : VersionTyped st v t.root :=
+  FormsProof.read_version_typed covers fun _ formal _ _ root type =>
+    atCut.typed mem place target selected trivial formal root type
 
 /-- An indirect formation or write continues below the selected element
 of a formal range. Its current version supplies the child and its type,
 even if no remaining act mentions the root directly. -/
-theorem ReferentVersionsAt.through_element {later : List (Act σ)}
-    (cut : ReferentVersionsAt st v a later) {act : Act σ} (mem : act ∈ later)
+theorem TargetVersionsAt.through_element {claimed : String → Prop} {later : List (Act σ)}
+    (cut : TargetVersionsAt claimed st v later) {act : Act σ} (mem : act ∈ later)
     {ref i : String} {rest : SPath} (place : act.place? = some ⟨.through ref, .index i :: rest⟩)
     (more : rest ≠ []) {t : RefTarget} (target : t ∈ st.targetsOf st.nodes.length ref)
     (selected : t.selected v (evalAll σ v st) = true)
     {d : FormalReads} {m : RangeMode} (formal : st.formal? t.root = some d)
-    (mode : d.mode = some m) (run : t.capture = .formal m)
+    (below : claimed t.root) (mode : d.mode = some m) (run : t.capture = .formal m)
     {b : RunBase} {es ks : List Place} (cap : contentIn (evalAll σ v st) d.capture = some (.range b es ks))
     {j : Nat} {p : Place} (picked : es[j]? = some p)
     {ver : String} {ty : σ.Ty} (root : st.rootVer t.root = some ver) (type : st.tyOf ver = some ty) :
     ∃ w x el, contentValue (evalAll σ v st) ver = some w ∧ w.at? [j] = some x ∧
       σ.element ty = some el ∧ σ.typed x el = true := by
-  have base := cut.bases t.root d ver ty formal root type
+  have base := cut.typed mem place target selected below formal root type
   rw [Iterations.projection_mode formal, mode] at base
   obtain ⟨el, w, element, value, typed⟩ := base
-  have full := cut.through act mem ref _ place t target selected i rest (by rw [run]; rfl) more
+  have full := cut.elements act mem ref _ place t target selected below i rest (by rw [run]; rfl) more
     d formal (by rw [mode]; rfl) b es ks cap j p picked ver w root value
   obtain ⟨x, child⟩ := Option.isSome_iff_exists.mp full
   exact ⟨w, x, el, value, child, element, typed _ _ child⟩
@@ -128,7 +139,7 @@ theorem capture_content {s : Store} {h : Held} {ty : σ.Ty} {mode : Option Range
       exact typed_of_typedHeld typed
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at hc
-    obtain ⟨⟨⟨proj, _⟩, _⟩, el, element, each⟩ := hc
+    obtain ⟨⟨⟨⟨proj, _⟩, _⟩, _⟩, el, element, each⟩ := hc
     refine ⟨projectRange s es, rfl, ?_⟩
     rw [proj]
     refine ⟨el, _, element, rfl, fun i x hx => ?_⟩
@@ -189,63 +200,6 @@ theorem at_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival
       rw [like.1.names]
       exact entryRoots_names_param entry.1 param
     exact ⟨⟨entryVerName x, by rw [like.1.roots]; exact entryRoots_root_param entry.1 param⟩, formal?_of_name name⟩
-
-theorem entry_filled (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival σ sig a)
-    (like : Extend.QuietWF (entryRoots σ sig) st) (cover : CoversUnder σ st a v)
-    {r ver : String} {d : FormalReads} {h : Held} (formal : st.formal? r = some d)
-    (root : st.rootVer r = some ver) (cap : a.capture d = some h) :
-    FilledSlots h (contentValue (evalAll σ v st) ver) := by
-  have mem := mem_of_lookup _ root
-  have name : ver = entryVerName r := (entryRoots_root_mem entry.1 (like.1.roots ▸ mem)).1
-  obtain ⟨_, _, agreement⟩ := cover.2.2.2.1 (r, ver) mem
-  dsimp only at agreement
-  unfold RootAgreement at agreement
-  rw [formal] at agreement
-  obtain ⟨c, _, parts⟩ := Iterations.formalParts_of laws agreement
-  have actual := captured laws cover formal root (at_entry laws entry like cover formal).2.2 parts.capture
-  have eq := Option.some.inj (actual.symm.trans cap)
-  rw [← eq, name, parts.snapshot]
-  exact filled_capture parts.held
-
-theorem entry_versions (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival σ sig a)
-    (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v) (later : List (Act σ)) :
-    ReferentVersionsAt (stateAtEntry σ sig).readMeasures v a later ∧
-      ParametersValidAt (stateAtEntry σ sig).readMeasures a later := by
-  have like := DescribeProof.entry_state laws entry.1
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
-  · intro r d ver ty formal root type
-    exact (at_entry laws entry like cover formal).1.typed root type
-  · intro use mem r path place steps known valid
-    obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
-    exact (at_entry laws entry like cover formal).1
-  · intro _ _ r i rest _ _ d formal _ _ b es ks cap z q _ _ slot ver w root value
-    exact entry_filled laws entry like cover formal root cap b es ks rfl z.toNat q slot w value
-  · intro _ _ _ _ _ _ _ _ _ _ _ _ d formal _ b es ks cap j p slot ver w root value
-    have saved := captured laws cover formal root (at_entry laws entry like cover formal).2.2 cap
-    exact entry_filled laws entry like cover formal root saved b es ks rfl j p slot w value
-  · intro use mem r path place
-    cases formal : (stateAtEntry σ sig).readMeasures.formal? r with
-    | none => unfold formalValid; rw [formal]; rfl
-    | some d => exact (at_entry laws entry like cover formal).2.1
-
-/-- At a cut the trace gives validity through the row's `ValidWith` field,
-even when the remaining formation has no event of its own. -/
-theorem of_trace {P : Type} {m : Machine P} {s : StrandId} {act : ActId} {acc : List RowEvent}
-    (valid : ValidWith m s act acc st a) {r ver : String} {d : FormalReads}
-    (formal : st.formal? r = some d) (root : st.rootVer d.parameter = some ver)
-    (placed : a.place d.parameter = some (Place.binding act d.parameter))
-    (trace : refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act d.parameter) = true) :
-    formalValid st a r = true := by
-  have kept := List.all_eq_true.mp valid (d.parameter, ver) (mem_of_lookup _ root)
-  rw [Bool.or_eq_true, Bool.not_eq_true'] at kept
-  rcases kept with ended | kept
-  · rw [trace] at ended
-    cases ended
-  · unfold formalValid
-    rw [formal]
-    change (a.place d.parameter).any (fun q => σ.refValid a.history q.root) = true
-    rw [placed]
-    exact kept
 
 end ReferentVersions
 

@@ -389,7 +389,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     rcases hp with rfl | rfl
     · exact (access (swapOperandAccess hx)).place
     · exact (access (swapOperandAccess hy)).place
-  | read q | test q _ | branch q =>
+  | read q | test q _ | branch q | decide q _ =>
     obtain rfl := List.mem_singleton.mp hp
     exact (access (by simpa [evStep] using h)).place
   | selectRef q v bs =>
@@ -608,7 +608,7 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
   | swap p q =>
     simp only [evStep]
     split <;> first | exact h | exact (h.write c p).write c q
-  | read | test | storeRef | branch | join => exact h
+  | read | decide | test | storeRef | branch | join => exact h
   | start _ args _ => exact h.restrict (leaves c a args).1
   | joinOne x | input x _ => exact h.write c (wholeOf x)
   | handle x _ => exact h.write c (wholeOf x)

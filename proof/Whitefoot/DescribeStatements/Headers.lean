@@ -4,7 +4,7 @@ namespace Kernel
 
 variable {R : Reader}
 
-/-! ## Piece 4: joins and headers (#2183, #2198 and #2195) -/
+/-! ## Piece 4: joins and headers (#2265, #2198 and #2195) -/
 
 /-- What the joins and the loops' headers on a way take.
 

@@ -44,18 +44,21 @@ theorem FixedUse.unplaced (use : FixedUse (R := R) (src := src) st pre r d) (for
   cases impossible
 
 /-- The physical event at a prefix cannot destroy the entry capture.
+As in `FromAct`, an act's own inputs are given to new names alone.
 The comparison concerns no other reference stored in the frame. -/
 def EventsSpare (st : State (R.setting src)) (a : ArrivalAt (R.setting src))
     (inputs : SValuation → Prop) (pre : List (Act (R.setting src))) (d : FormalReads) (q : Place) : Prop :=
   ∀ before act after, pre = before ++ act :: after →
   ∀ c e prior, ActsTaken (R.setting src) st before a c inputs prior →
   ∀ u, prior u → CoversUnder (R.setting src) (st.applyAll before) c u →
-  ∀ batch, ActTaken (R.setting src) (st.applyAll before) (u.supply batch) c e act →
+  ∀ batch : List (String × Option Held), (∀ n ∈ (st.applyAll before).nodes, batch.lookup n.name = none) →
+  ActTaken (R.setting src) (st.applyAll before) (u.supply batch) c e act →
   ∀ h, a.capture d = some h → SparesBinding (st.applyAll before) c e (u.supply batch) d.parameter q h act
 
 theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
     (accepts : R.Accepts src) (know : RunsKnown R src)
-    {row : List RowEntry} (cases_ : OriginCases R src m prior s f.readAct row)
+    {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
+    (cases_ : OriginCases R src m prior s f.readAct f.point.fn row known used)
     (edge : EdgeFrom R src m prior s f st a inputs)
     {post : List (Act (R.setting src))}
     (listed : (SPt.of f.point, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -76,11 +79,12 @@ theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
   have initial := ((acts_back taken possible).2.2.2 d.parameter away).symm.trans here
   simp only [formalValid, formal, Option.all_some, here, Option.any_some]
   refine valid_prefix (q := Place.binding f.readAct d.parameter) taken possible live ?_
-  intro before act after eq c e held earlier u given cover batch one
+  intro before act after eq c e held earlier u given cover batch fresh one
   obtain ⟨at_, kept, plain⟩ := use.roots before (act :: after) eq
   have origin : Origin R src m prior s f.readAct (SPt.of f.point) st a inputs := .inr ⟨f, rfl, rfl, edge⟩
   rw [eq, List.append_assoc] at listed
-  have values := cases_.values know accepts origin listed earlier u given cover
+  have values := cases_.values (alive := fun _ => False) know accepts origin listed earlier
+    (fun _ _ no => no.elim) u given cover
   obtain ⟨ver, _, _, root, _⟩ := values r d at_
   obtain ⟨q, h, binding, cap⟩ := binding_at know.laws cover at_ root kept plain
   obtain ⟨_, entry, _, loc⟩ := acts_back earlier ⟨u, given, cover⟩
@@ -89,7 +93,7 @@ theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
   subst q
   unfold ArrivalAt.capture at cap
   rw [same, entry] at cap
-  exact ⟨_, h, binding, safe before act after eq c e held earlier u given cover batch one h cap⟩
+  exact ⟨_, h, binding, safe before act after eq c e held earlier u given cover batch fresh one h cap⟩
 
 /-- At a continuation the trace includes precisely the events of the
 call the machine evaluated. No event of the suffix is required. -/
@@ -112,54 +116,56 @@ theorem origin_trace (edge : EdgeFrom R src m prior s f st a inputs) :
       into, state, empty, rfl, call, rfl⟩, ?_⟩
     exact congrArg (R.history src) (afterRow_events m s first.store own)
 
-/-- Separate the source use, the machine test at the start of its
-transfer, and the physical edits in the prefix. The same tests apply
+/-- Separate the source use of a referent, the machine test at the start of
+its transfer, and the physical edits in the prefix. The fixed holder behind the
+use keeps the version the parameter was entered with. The same tests apply
 when a waiting strand evaluates a handle or guard. -/
 def UseChecks (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∀ st a inputs, EdgeFrom R src m prior s f st a inputs →
     ∀ pre post : List (Act (R.setting src)), (SPt.of f.point, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src) →
     ∀ act ∈ post, ∀ r path, act.place? = some ⟨.root r, path⟩ →
-    ∀ d, (st.applyAll pre).formal? r = some d →
+    ∀ d, (st.applyAll pre).formal? r = some d → SourceDestination R src (SPt.of f.point) r ∧
       (∀ t, OriginTrace R src m s f st t → Kernel.refValid t (.binding f.readAct d.parameter) = true) ∧
       EventsSpare (R := R) (src := src) st a inputs pre d (Place.binding f.readAct d.parameter)
 
 theorem UseChecks.frame (checks : UseChecks R src m prior s f)
     (accepts : R.Accepts src) (know : RunsKnown R src)
-    {row : List RowEntry} (cases_ : OriginCases R src m prior s f.readAct row)
+    {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
+    (cases_ : OriginCases R src m prior s f.readAct f.point.fn row known used)
     (history : ReadsTrace (R.setting src) (R.history src)) :
     FrameParametersValid R src m prior s f := by
-  intro acc later state last held row w given cover act mem root path place
+  intro acc later state last held row w given cover
   obtain ⟨⟨initial, first, before, after, admitted, listed, rfl, edge, taken⟩, _, locations⟩ := row
-  cases formal : (initial.applyAll before).formal? root with
-  | none => simp only [formalValid, formal, Option.all_none]
-  | some param =>
-    rw [List.append_assoc] at listed
-    obtain ⟨live, spare⟩ := checks initial first admitted edge before (later ++ after) listed
-      act (List.mem_append_left _ mem) root path place param formal
-    obtain ⟨t, origin, same⟩ := origin_trace edge
-    have start : Origin R src m prior s f.readAct (SPt.of f.point) initial first admitted :=
-      .inr ⟨f, rfl, rfl, edge⟩
-    have fixed := cases_.source _ _ _ _ start before (later ++ after) listed act
-      (List.mem_append_left _ mem) root path place param formal
-    have use := (fixed.use know accepts listed formal).fixed know accepts listed formal
-    refine use.valid accepts know cases_ edge listed taken ⟨w, given, cover⟩ (locations w given cover) formal ?_ spare
-    rw [same, (history t _).1]
-    exact live t origin
+  rw [List.append_assoc] at listed
+  refine ⟨fun act mem root path place => ?_, fun act mem root path place known => ?_⟩
+  · cases formal : (initial.applyAll before).formal? root with
+    | none => simp only [formalValid, formal, Option.all_none]
+    | some param =>
+      obtain ⟨fixed, live, spare⟩ := checks initial first admitted edge before (later ++ after) listed
+        act (List.mem_append_left _ mem) root path place param formal
+      obtain ⟨t, origin, same⟩ := origin_trace edge
+      have use := (fixed.use know accepts listed formal).fixed know accepts listed formal
+      refine use.valid accepts know cases_ edge listed taken ⟨w, given, cover⟩ (locations w given cover) formal ?_ spare
+      rw [same, (history t _).1]
+      exact live t origin
+  · obtain ⟨param, formal⟩ := Option.isSome_iff_exists.mp known
+    exact (checks initial first admitted edge before (later ++ after) listed act (List.mem_append_left _ mem) root path
+      place param formal).1.use know accepts listed formal
 
 /-- Use the very same activation cases for version and history induction.
 An evaluating frame with no cut needs no assumption about its activation. -/
 theorem parameters_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
     (history : ReadsTrace (R.setting src) (R.history src))
     (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row, OriginCases R src m prior s id row)
+      ∃ row known, OriginCases R src m prior s id p.fn row known (UsedIn R src p.fn))
     (checks : ∀ s f, EvaluatingFrame m s f → UseChecks R src m prior s f)
     (env : Env) (start : EntryStart) : EvaluatingParametersValid R src env start m prior := by
   intro strand frame active acc later state last held row
   obtain ⟨initial, first, _, _, admitted, _, _, edge, _⟩ := row.1
   have source : Origin R src m prior strand frame.readAct (SPt.of frame.point) initial first admitted :=
     .inr ⟨frame, rfl, rfl, edge⟩
-  obtain ⟨_, cases_⟩ := localCases _ _ _ _ _ _ source
+  obtain ⟨_, _, cases_⟩ := localCases _ _ _ _ _ _ source
   exact (checks strand frame active).frame accepts know cases_ history acc later state last held row
 
 end Kernel.ReferentVersions

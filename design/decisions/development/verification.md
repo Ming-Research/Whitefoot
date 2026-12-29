@@ -351,15 +351,19 @@ A formal Lean check estimated at 300 s or more builds on eight machines; a last 
 - rejected: an agent proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean check estimated at 600 s or more that waited under 30 s tries six machines, then three, up to 81 fast jobs (84 for the engine's kernel switch), else one, and `proof` judges it.
+A fast Lean check estimated at 600 s or more that waited under 30 s tries six machines, then three, up to 81 fast jobs, else one, and `proof` judges it.
 - replaced: A limit of 72 fast jobs was on main; the architect changed it for the owner, because it kept 47 long checks on one machine in two hours and the replay at 81 with 84 for the switch divided nine more (data: `research/investigations/test-economy/lean-split-fast.md`).
-- rejected: an agent proposed 81 for every request; the architect rejected it for the owner, because at 77 jobs held the kernel switch would get three machines instead of six (data: `research/investigations/test-economy/lean-split-fast.md`).
+- replaced: A limit of 84 for the engine's kernel switch and 81 for the rest was on main; the architect changed it for the owner, because the exception was to end with the switch, which has merged (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed 84 for every request; the architect rejected it for the owner, because four more checks divided in the replay but only 36 places remained at admission against 35 possible formal jobs (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed 96 for every request; the architect rejected it for the owner, because the remaining 24 places fell short of the 35 jobs the formal workflows can start together (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: Building every fast Lean check on one machine was on main; the architect changed it for the owner, because a check of 1,710 s is estimated to take 1,070 s on six (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed four machines with fourteen checks divided at once; the architect rejected it for the owner, because a check saves less, closer to the 20% it must save to merge (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed eight machines with six checks divided at once; the architect rejected it for the owner, because it saves about as much time as six with more jobs over the 120 GitHub runs at once (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: At most eight divided checks at once, six machines or one, was on main; the architect changed it for the owner, because 73 of 80 long checks met the limit while GitHub's machines were mostly free (data: `research/investigations/test-economy/lean-split-fast.md`).
+
+### decision a-fast-lean-check-builds-nothing-after-a-failed-part
+Where a part of a divided fast Lean check did not pass, its last job builds nothing more and reports every part's errors and the modules that are not built.
+- replaced: Building what was left after a failed part was on main; the architect changed it for the owner, because the check had already failed and the step took 43 s at the median and up to 54 minutes in 323 failed checks (data: `research/investigations/test-economy/lean-split-fast.md`).
 
 ### decision lean-compiles-each-module-with-one-thread
 Every Lean build compiles each module with one thread, so that two machines make the same bytes for a module; Lake still compiles several modules at once.

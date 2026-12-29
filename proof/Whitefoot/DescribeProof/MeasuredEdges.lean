@@ -12,19 +12,21 @@ variable {R : Reader} {src : SourceProgram} {x : MeasureHistory R src} {p q : SP
 /-- The selection in a local clause uses the completed contents at the
 end of its acts, before the local clause or its measures are added. -/
 theorem invariant (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
-    {row : List RowEntry} {inv : LocalInvariant} {site : String}
+    {row : List RowEntry} {alive : String → Prop} {inv : LocalInvariant} {site : String}
     (sound : DerivesSound (R.setting src) (R.derives src))
     (edge : SymCode.into (R.symbolic src) q = .invariant p acts inv site)
     (taken : ActsTaken (R.setting src) s acts a b prior out)
     (apart : (s.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true)
     (available : ReadsAvailable (R.setting src) (s.applyAll acts) b [.rel inv.rel] out)
     (held : ReadsHeld (R.setting src) (s.applyAll acts) b ((s.applyAll acts).readsFor [.rel inv.rel]))
-    (start : AtFormals s v (ValueAt (R.setting src) row a.store)) (support : ActsSupport row x.act s acts a prior) :
+    (start : AtFormals s v (ValueAt (R.setting src) row alive a.store)) (support : ActsSupport row x.act s acts a prior)
+    (tracked : ClauseSelections (s.applyAll acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+      (TracksSelection row alive (s.applyAll acts))) :
     let t := s.applyAll acts
     let raw := t.localInvariant (R.derives src) inv site
     ∃ u w, ActInputs (R.setting src) s acts a b v u ∧ Measured t b out u ∧
       Measured raw b (FromInput t b out) w ∧ MeasuredPoint x q b (FromInput t b out) raw.readMeasures w ∧
-      KeepsInputs s v w ∧ AtFormals raw.readMeasures w (ValueAt (R.setting src) row b.store) := by
+      KeepsInputs s v w ∧ AtFormals raw.readMeasures w (ValueAt (R.setting src) row alive b.store) := by
   have forms := acceptedTransfersFormed R src rules.accepts rules.reads rules.laws
   have ok := forms.invariant _ _ _ _ _ _ edge h.lookup
   have shape := source_transfer_shape R src rules.reads q
@@ -32,7 +34,7 @@ theorem invariant (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R sr
   obtain ⟨u,mid,trace,carry⟩ := h.measured.afterActs rules.laws rules.cells taken ok shape
   have values := carry start support
   obtain ⟨w,m,keep⟩ := mid.invariant rules.laws site sound apart available held
-    (raw_bases rules.laws mid.covered values).1
+    (fun u hu b y sel hy len => selected_of_tracked rules.laws mid.covered values (tracked u hu b y sel hy len))
   refine ⟨u,w,trace,mid,m,finish rules (.along _ _ _ _ _ _ _ h.trace
     (.invariant q p acts inv site s a b prior out edge h.lookup taken)
     (.invariant q p acts inv site s a b prior out edge h.lookup (traced_run h.trace) taken apart available held))
@@ -55,10 +57,10 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
       Measured t a2 (FromCall (s.applyAll before) info a1 a2 result.held args) z ∧
       ActInputs (R.setting src) t after a2 b z w ∧ Measured (t.applyAll after) b out w ∧
       MeasuredPoint x q b out (t.applyAll after).readMeasures w ∧ KeepsInputs s v w ∧
-      ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) → ActsSupport row x.act s before a prior →
-        ReturnCuts row (s.applyAll before) info u a1 a2 →
+      ∀ row alive, AtFormals s v (ValueAt (R.setting src) row alive a.store) → ActsSupport row x.act s before a prior →
+        ReturnCuts row alive (s.applyAll before) info u a1 a2 →
         ActsSupport row x.act t after a2 (FromCall (s.applyAll before) info a1 a2 result.held args) →
-        AtFormals (t.applyAll after).readMeasures w (ValueAt (R.setting src) row b.store) := by
+        AtFormals (t.applyAll after).readMeasures w (ValueAt (R.setting src) row alive b.store) := by
   have trace := Reader.Traced.returned _ _ _ _ _ _ _ _ _ _ h.trace back ended
   cases back with
   | mk _ _ before after info st _ _ _ _ _ _ _ params result edge atP first call res posts invs last =>
@@ -79,7 +81,7 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
       exact left.keeps_after rules.laws h.measured.wf.wellFormed pre
         (Identities.keeps_trans kept (Identities.keeps_down arg.wf.wellFormed wf.wellFormed adds.nodes
           (right.keeps rules.laws wf.wellFormed post)))
-    intro row start preSupport cuts postSupport
+    intro row alive start preSupport cuts postSupport
     have values := supply.values arg rules.laws ok done passed (argsBefore start preSupport) cuts
     exact (argsAfter values postSupport).measures rules.laws raw.wf.wellFormed
 
@@ -90,11 +92,11 @@ theorem settles (rules : MeasureRules R src) {f : Frame SourcePt}
     (settled : Settles (R.symbolic src) (R.derives src) (SPt.of f.point) prior a b)
     (valid : R.ValidFrom src x.act (SPt.of f.point) a b) (took : b.took = a.took) :
     MeasuredPoint x (SPt.of f.point) b prior s v ∧
-      ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) →
-        AtFormals s v (ValueAt (R.setting src) row b.store) := by
+      ∀ row alive, AtFormals s v (ValueAt (R.setting src) row alive a.store) →
+        AtFormals s v (ValueAt (R.setting src) row alive b.store) := by
   subst b
   have away := settled.2.2 s h.lookup v h.measured.input h.measured.covered
   exact ⟨⟨.settles _ _ f a prior h.trace ready act settled valid took,h.lookup,
-    h.measured.others rules.laws settled.1 settled.2.1 took away⟩,fun _ old => values_untouched old away⟩
+    h.measured.others rules.laws settled.1 settled.2.1 took away⟩,fun _ _ old => values_untouched old away⟩
 
 end Kernel.StateProof.MeasuredPoint

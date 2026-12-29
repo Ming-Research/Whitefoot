@@ -233,9 +233,10 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
     simp only [locSelects, Bool.and_eq_true, List.all_eq_true] at hs
     exact hs.1 q hq
 
-/-- The code of a realized run realizes the accepted program. -/
+/-- The code of a run realizes the accepted program as far as the machine. -/
 theorem realizes_of_runs {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
-    (hr : R.runs m st f fn j) : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
+    (hr : R.runs m st f fn j) :
+    RealizesOn (UpTo R.code R.env m) (Crossed R.code R.env m) R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
   obtain ⟨hp, _, _⟩ := hr
   unfold Realized.premises RunPremises at hp
   exact hp.1
@@ -484,7 +485,7 @@ theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused 
   obtain ⟨c, st0, node, hat⟩ := nodeAt_running hr
   have hformed := nodeFormed_of_programFormed (by
     have h := realizes_of_runs hr
-    unfold RealizesProgram at h
+    unfold RealizesOn at h
     exact h.2.1) hat
   obtain ⟨b, hb, hs, _, rfl⟩ := nodeAt?_some hat
   have ha' : R.stateAt fn j = some st0 := Realized.stateAt_of hb hs

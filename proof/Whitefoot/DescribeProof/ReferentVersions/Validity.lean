@@ -105,7 +105,8 @@ theorem valid_prefix {acts : List (Act σ)} {prior out : SValuation → Prop}
     (safe : ∀ pre act post, acts = pre ++ act :: post →
       ∀ c d inputs, ActsTaken σ st pre a c prior inputs →
       ∀ u, inputs u → CoversUnder σ (st.applyAll pre) c u →
-      ∀ batch, ActTaken σ (st.applyAll pre) (u.supply batch) c d act →
+      ∀ batch : List (String × Option Held), (∀ n ∈ (st.applyAll pre).nodes, batch.lookup n.name = none) →
+      ActTaken σ (st.applyAll pre) (u.supply batch) c d act →
       ∃ x h, BindingAt (st.applyAll pre) c x q h ∧
         SparesBinding (st.applyAll pre) c d (u.supply batch) x q h act) :
     σ.refValid b.history q.root = true := by
@@ -113,8 +114,8 @@ theorem valid_prefix {acts : List (Act σ)} {prior out : SValuation → Prop}
   | nil => exact live
   | cons st act acts a b c prior out here rest ih =>
     obtain ⟨w, from_, _⟩ := (acts_back rest possible).1
-    obtain ⟨u, batch, hu, cover, _, one, _⟩ := from_
-    obtain ⟨_, _, binding, spared⟩ := safe [] act acts rfl a b prior (.nil st a prior) u hu cover batch one
+    obtain ⟨u, batch, hu, cover, fresh, one, _⟩ := from_
+    obtain ⟨_, _, binding, spared⟩ := safe [] act acts rfl a b prior (.nil st a prior) u hu cover batch fresh one
     refine ih possible (binding.step one spared live) ?_
     intro pre next post eq d e inputs earlier
     exact safe (act :: pre) next post (congrArg (List.cons act) eq) d e inputs

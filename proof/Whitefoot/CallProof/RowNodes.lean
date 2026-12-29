@@ -114,7 +114,7 @@ variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
 
 /-- At a node that calls and transfers to nothing, a row ends with no transfer and
 no run of members. -/
-theorem call_control (laid : Laid prog c r env) {m : Machine P} {s : StrandId} {st : Strand P}
+theorem call_control (laid : Laid prog c r) {m : Machine P} {s : StrandId} {st : Strand P}
     {fr : Frame P} {ctl : Control P} (row : RowAt c env m s st fr ctl) {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (at_ : AtNode prog r fr.point fn i f b) (reached : i ∈ reachableVertices b) {site : CallSite}
     (node : (b.node i).callSite? = some site) (stays : ∀ site facts, b.node i ≠ .tail site facts) :
@@ -246,7 +246,8 @@ theorem RowPremises.node_written_at (R : RowPremises prog c r env ms p) {q t : N
   · rw [← root] at copy
     exact (passed.1 copy).elim
   rw [same] at cov root
-  obtain ⟨bound, X, contributed, write, ⟨y, rooted⟩, full, over⟩ := written_by_node R.laid.accepted R.laid.realized R.written
+  obtain ⟨bound, X, contributed, write, ⟨y, rooted⟩, full, over⟩ := written_by_node R.laid.accepted R.laid.nodes
+    (R.destinations q lt) R.written
     (R.stored q lt) run at_.site at_.fn at_.body ran mem
     (passed_in (passed.root root.symm) le hy hh .self at_.site (.inl rfl))
   refine ⟨bound, X, contributed, ⟨y, rooted⟩, fun _ => write, R.node_covers eq qp lt has
@@ -316,14 +317,15 @@ theorem RowPremises.own_earlier (R : RowPremises prog c r env ms p) {t : Nat} (l
   exact R.own_place (Nat.lt_trans less lt) (Nat.le_of_lt less) row no mem passed
 
 /-- An access of the step of a running frame at a node, at a place its activation
-was passed, is at a destination of the activation's results or lies under a path
+was passed, is at a destination of the activation's results, which the row
+returns to, or lies under a path
 of the node, read in the machine before the step. -/
 theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp : t < p) {s₁ : StrandId} {y : Strand P} {fr : Frame P}
     (run : RunningFrame c env (ms t) s₁ y fr) (mine : stepBy c env (ms t) s₁ = some (ms (t + 1))) {fn : String} {i : Nat}
     {f : Fn T K} {b : BodyView T} (at_ : AtNode prog r fr.point fn i f b) {j : Nat} {s₀ : StrandId} {st₀ : Strand P}
     {g : Frame P} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act) (lt : j < p) :
     ∀ (n : Nat) (s : StrandId) (x : ActId) (a : Access), MadeAt ms t n s x a → PassedTo c env r ms p fr.act t a.place →
-      InResult (ms (j + 1)) fr.act a.place ∨ NodePath prog r (ms t) fr (ms t).store fn i b a.writes a.place := by
+      (InResult (ms (j + 1)) fr.act a.place ∧ Leaves c env ms t n fr.act) ∨ NodePath prog r (ms t) fr (ms t).store fn i b a.writes a.place := by
   have le : t ≤ p := Nat.le_of_lt tp
   have reach := R.run.started le
   have step : stepAt c env (ms t) (.strand s₁) = some (ms (t + 1)) := mine
@@ -358,11 +360,11 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
           omega
         rw [same] at made' pre
         refine (earlier n' (by unfold Precedes at pre; omega) s' x' a' made' (passed.root (covers_root cov).symm)).imp ?_ ?_
-        · exact fun ⟨z, res, over⟩ => ⟨z, res, ov_covers_trans over cov⟩
+        · exact fun ⟨⟨z, res, over⟩, left⟩ => ⟨⟨z, res, ov_covers_trans over cov⟩, left.later pre⟩
         · exact fun h => h.less (fun _ => writes) cov
       · exact .inr (R.node_reached (Nat.le_refl t) le tp (running_has run)
           (.inr ⟨s₁, y, fr, run, mine, (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) run at_ reaches touched)
-    | control ran made =>
+    | control ran made since =>
       obtain ⟨rfl, row⟩ := rowOf ran
       cases made with
       | named q mem adm =>
@@ -371,7 +373,9 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
         · exact (R.own_place tp (Nat.le_refl t) row no mem passed).elim
       | closed q mem adm => exact (R.own_place tp (Nat.le_refl t) row no mem passed).elim
       | returned q mem vs ret adm =>
-        exact .inl ⟨_, (kept R.run t le y hy).dests fr hh q mem j s₀ st₀ g after begins, ov_covers_refl _⟩
+        cases ret
+        exact .inl ⟨⟨_, (kept R.run t le y hy).dests fr hh q mem j s₀ st₀ g after begins, ov_covers_refl _⟩,
+          t, s₁, y, fr, _, _, _, run, rfl, mine, ran.row, .inl ⟨_, rfl⟩, .inr ⟨rfl, since⟩⟩
       | discarded vs ret => exact (passed.not_own rfl .self).elim
       | created kind walk v dest next is =>
         subst is

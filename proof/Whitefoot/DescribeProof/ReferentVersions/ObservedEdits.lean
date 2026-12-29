@@ -570,7 +570,7 @@ theorem edit_typed (laws : StateLaws σ) (rooted : st.formalsRooted = true)
     rw [content] at hpart' put base
     have held := F.held
     simp only [captureTyped, Bool.and_eq_true] at held
-    have distinct := held.1.2
+    have distinct := held.1.1.2
     cases q with
     | nil => cases whereAt
     | cons j tail =>
