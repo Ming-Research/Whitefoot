@@ -35,7 +35,7 @@ def OperandTypes {T K : Type} [DecidableEq T] (sig : EntrySig σ) (tyOf : T → 
           ownedAt s c = some v → ∃ n, fitsF o.tc n b v [] = true) ∧
         ∀ z ∈ y.places, TypedPath.Comes o.tc rt s s z u
 
-variable {T P K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+variable {T P K : Type} [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K]
 
 /-- Resolution of the parameter-relative paths after substitution at
 one call. The starts of the paths are the operands evaluated there. -/
@@ -46,7 +46,7 @@ structure DirectPaths (r : Realization T P) (m : Machine P) (fr : Frame P) (fn :
   chosenArg : ∀ x paths, actual.argument site.args x = some (.ref paths) → ch x ∈ paths
   operand : ∀ x u, targets x = some u → ∃ paths l y, actual.argument site.args x = some (.ref paths) ∧
     (r.states fn i).resolve (ch x) = some l ∧
-    LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l y ∧ u.IsPrefix y
+    LocStands (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) l y ∧ u.IsPrefix y
   rooted : ∀ c x ts, o.resolve c = some (.path ⟨.refParam x, ts⟩) → c.root = .refParam x
   suffix : ∀ w c q x ts l, ComparedAs actual site.args ch w c q → c.root = .refParam x →
     o.resolve c = some (.path ⟨.refParam x, ts⟩) → (r.states fn i).resolve (ch x) = some l →

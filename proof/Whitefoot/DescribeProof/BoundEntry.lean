@@ -80,7 +80,7 @@ theorem liesOn_cut (sub : front <+: ts) (nd : .deref ∉ ts)
       exact under_cut (List.prefix_of_prefix_length_le sub (List.prefix_append _ _) len)
         (fun h => nd (List.mem_append.mpr (.inl h))) ok walk hq (ov_covers_trans above cov)
 
-variable [TypeSys T] [ContractReads K] {actual formal : Boundary T K} {site : CallSite}
+variable [PointReading P] [TypeSys T] [ContractReads K] {actual formal : Boundary T K} {site : CallSite}
   {r : Realization T P} {m : Machine P} {fr : Frame P} {fn : String} {i : Nat}
   {o : OverlapAt T} {ch : String → CodePath} {targets : String → Option Sel}
 

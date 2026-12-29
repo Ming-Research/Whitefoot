@@ -157,7 +157,7 @@ theorem lift_effect (agree : agrees actual formal args = true) (origin : Origin 
 /-- Transfer the caller's comparison to the actual's observations.
 The two obligations after interpreting the actual paths concern single
 selections and the layout of pairs not compared by the formal. -/
-theorem transfer (judged : ArgumentsApart r m fr fn i site formal passed)
+theorem transfer [PointReading P] (judged : ArgumentsApart r m fr fn i site formal passed)
     (agree : agrees actual formal site.args = true) {parts : List ComparedPart}
     (origins : ∀ a ∈ parts, a.descriptor = false → ∃ e, Origin actual site.args a e ∧
       Selection r m fr fn i a e ∧ ∀ f, FromEffect actual formal site.args a e f → Selection r m fr fn i a f)

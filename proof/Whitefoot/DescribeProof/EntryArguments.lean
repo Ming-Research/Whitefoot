@@ -238,12 +238,12 @@ section Paths
 
 open CallProof ComparedCalls PlacesSeen
 
-variable {T P : Type} [DecidableEq T] {r : Realization T P} {m : Machine P} {fr : Frame P}
+variable {T P : Type} [PointReading P] [DecidableEq T] {r : Realization T P} {m : Machine P} {fr : Frame P}
   {fn : String} {i : Nat} {o : OverlapAt T} {v : Valuation} {l : Loc T}
   {ts us : List (StepR T)} {u u' : Sel}
 
 private theorem at_path {p : CodePath} {x : Sel} (res : (r.states fn i).resolve p = some l)
-    (stands : LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l x) :
+    (stands : LocStands (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) l x) :
     r.standsAt m fr fn i p = true ∧ r.selectedAt m fr fn i p = some x := by
   unfold Realization.standsAt Realization.selectedAt OverlapAt.selected
   rw [res]
@@ -254,7 +254,7 @@ selects every part on that path. A range may reach only its initial
 elements. A traversal may end before the final step. -/
 theorem selection_of_path {a : ComparedPart} {e : CallEffect}
     (cells : o.tc = (r.states fn i).tc)
-    (operand : LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l u')
+    (operand : LocStands (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) l u')
     (pre : u.IsPrefix u') (nd : .deref ∉ ts) (shapes : SameFrom l.endsMany ts us)
     (vals : SamePositions v (r.val m fr) ts us)
     (resolve : (r.states fn i).resolve e.access.path = some (l.extend us))
@@ -305,7 +305,7 @@ def Located (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (
     (a : ComparedPart) (e : CallEffect) : Prop :=
   ∃ (l : Loc T) (x y : Sel) (ts us : List (StepR T)), targets a.argument = some x ∧
     (r.states fn i).resolve (ch a.argument) = some l ∧
-    LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l y ∧
+    LocStands (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) l y ∧
     x.IsPrefix y ∧ .deref ∉ ts ∧ SameFrom l.endsMany ts us ∧ SamePositions v (r.val m fr) ts us ∧
     (r.states fn i).resolve e.access.path = some (l.extend us) ∧
     (∀ k, ∃ n, (r.states fn i).resolve (e.access.path.upTo n) = some (l.extend (us.take k))) ∧
