@@ -1,5 +1,6 @@
 import Fixtures.SourceStatementsOnSeveral
 import Fixtures.StatementInstances
+import Whitefoot.DescribeProof.HeldReferences.Spots
 import Whitefoot.RowActsStatements.Storage
 import Whitefoot.StateTypesProof
 
@@ -47,6 +48,19 @@ private structure Entry where
 /-- An arrival with one more root placed. -/
 private def placing (a : ArrivalAt σ1) (root : String) (p : Place) : ArrivalAt σ1 :=
   { a with place := fun r => if r = root then some p else a.place r }
+
+/-- Placement alone admits the repeated place, but alignment cannot give that
+place two distinct types. This tests the placement premise in isolation. -/
+theorem repeated_place_types {σ : StateSetting} (a : ArrivalAt σ) (p : Place)
+    (t u : σ.Ty) (different : t ≠ u) :
+    let S : State σ := { roots := [("first", "v")], nodes := [⟨"v", .ver .base, t⟩] }
+    let b := { a with place := fun _ => some p }
+    AtomicPlacement S b b "again" p ∧
+      ¬ ∃ A, DescribeProof.HeldReferences.Aligned σ b.store A ∧ A p t ∧ A p u := by
+  refine ⟨⟨rfl, rfl, .inr rfl⟩, ?_⟩
+  rintro ⟨A, aligned, first, second⟩
+  exact different (DescribeProof.HeldReferences.ledFrom_type
+    (aligned p t p u first second (StateProof.covers_self p)))
 
 /-- The entries among the acts of an edge, each from the arrival the one before it
 leads to. The object is the one the store has at the name's binding. -/

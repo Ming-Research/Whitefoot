@@ -135,7 +135,7 @@ theorem opened_formed (laws : StateLaws σ) (well : t.WellFormed = true) (shape 
     form_taken (a := a) (v := v.supply batch) laws well formed (p := p)
       (by rw [placeUnder_supply fresh]; exact whole_place covers shape.own (by rw [version]; rfl) place)
       (by unfold formalValid; rw [shape.own]; rfl) (by unfold leadsAlike; rw [shape.own]; rfl)
-      (by rw [evalAll_supply v t batch fresh]; exact fun _ _ => ⟨w, value⟩)
+      (by rw [evalAll_supply v t batch fresh]; exact fun _ _ => ⟨w, value⟩) counted_nil
   refine ⟨⟨[(name, some (.ref p []))], own_fresh new _,
       (given_ [(name, some (.ref p []))] (own_fresh new _)).1.2 ?_⟩,
     fun batch fresh taken => ?_⟩
