@@ -1693,6 +1693,7 @@ import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.LaunchOrder
+import Whitefoot.SafetyProof.ReaderFrames
 import Whitefoot.SafetyProof.ReaderRace
 import Whitefoot.SafetyProof.States
 import Whitefoot.SafetyProof.Calls
