@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.HostPassed
 import Whitefoot.DescribeProof.InPlaceCalls
 
@@ -10,6 +11,82 @@ the check on the full argument list before the control was made.
 -/
 
 namespace Kernel.DescribeProof.HostCalls
+
+open FormsProof
+
+/-- The walk of all the arguments has one end independently of what
+the target does with their values. -/
+theorem ends_arguments {P : Type} {r : StrandReach} (prm : RowParams) (source : Source)
+    (act : ActId) (scope : List (String × String)) (fuel : Nat) (trees : List Tree) :
+    Ends (P := P) r (withAtoms prm source act scope fuel trees) := by
+  induction trees with
+  | nil => exact Ends.gives []
+  | cons a tail ih =>
+    exact Ends.andThen (V := fun h k => withAtoms prm source act scope fuel tail fun hs => k (h :: hs))
+      (ends_atom prm source act scope fuel a) fun h =>
+        Ends.andThen (V := fun hs k => k (h :: hs)) ih fun hs => Ends.gives (h :: hs)
+
+/-- Recover the complete list before the control discards references.
+The argument events and store are precisely those of the row. -/
+theorem target_inputs {r : StrandReach} {prm : RowParams} {source : Source}
+    {act : ActId} {scope : List (String × String)} {fuel : Nat} {trees : List Tree}
+    {mk : SourcePt → List Passed → SourcePt} {t : CallTarget} {dest : Place} {resume : Option SourcePt}
+    {u store : Store} {acc events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {d : Place} {writes : List Place} {next : SourcePt}
+    (ran : execRow r (targetRow mk prm source act scope fuel t trees dest resume) u acc =
+      .ok store events (.host fn args waits d writes next)) :
+    d = dest ∧ resume = some next ∧ waits = t.waits ∧ (∃ names, t.kind = .host fn names false) ∧
+    ∃ hs bindings more, passArgs t.params hs = .ok bindings ∧ events = acc ++ more ∧
+      Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) ∧
+      Passes (P := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) := by
+  obtain ⟨fin, walk, prefix_⟩ := ends_arguments (P := SourcePt) (r := r) prm source act scope fuel trees u
+  unfold targetRow at ran
+  cases fin with
+  | stops why =>
+    rw [walk (fun hs => enterTarget mk t hs dest resume) acc] at ran
+    cases ran
+  | gives v more hs =>
+    rw [walk (fun hs => enterTarget mk t hs dest resume) acc] at ran
+    unfold enterTarget withPassed at ran
+    cases pass : passArgs t.params hs with
+    | error why => simp [pass, execRow] at ran
+    | ok bindings =>
+      rw [pass] at ran
+      cases resume with
+      | none => cases ran
+      | some q =>
+        cases kind : t.kind with
+        | supplied entry => rw [kind] at ran; cases ran
+        | host hostFn names ends =>
+          rw [kind] at ran
+          cases ends with
+          | true =>
+            simp only [↓reduceIte] at ran
+            split at ran <;> cases ran
+          | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte, execRow] at ran
+            cases ran
+            exact ⟨rfl, rfl, rfl, ⟨names, rfl⟩, hs, bindings, more, pass, rfl, walk, prefix_⟩
+
+/-- Read the operands in parameter order, before the split into owned
+arguments and reference writes. -/
+def operands {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) : List Held :=
+  info.contract.params.filterMap fun x =>
+    (info.passed x).bind fun y => contentIn (evalAll σ v st) (st.canon y)
+
+theorem held_operands {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} (good : info.argumentsFormed st = true)
+    (ret : ReturnArgs σ st info v params) : params.map (·.held) = operands st info v := by
+  obtain ⟨names, each⟩ := EntryFrame.given good ret
+  unfold operands
+  rw [← names]
+  clear names ret
+  induction params with
+  | nil => rfl
+  | cons p ps ih =>
+    obtain ⟨y, entry⟩ := each p List.mem_cons_self
+    rw [List.map_cons, List.map_cons, List.filterMap_cons, entry.passed, Option.bind_some, entry.content]
+    exact congrArg (List.cons p.held) (ih fun e he => each e (List.mem_cons_of_mem _ he))
 
 theorem passed_modes : ∀ {ps : List (String × PassMode)} {hs : List Held} {bindings : List (String × Held)},
     passArgs ps hs = .ok bindings → hs.map (·.base.isSome) = ps.map (·.2 == .rangeRef)
@@ -64,7 +141,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     (name : fn = t.name) (declared : (R.stateParams src).declared t.name = some d)
     {hs : List Held} {bindings : List (String × Held)} (pass : passArgs t.params hs = .ok bindings)
     (actual : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ∀ params, ReturnArgs (R.setting src) (st.applyAll before) info v params → params.map (·.held) = hs) :
+      operands (st.applyAll before) info v = hs) :
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -79,13 +156,14 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
   obtain ⟨_, dec, contract, ctx, result⟩ := edge.contract
   rw [same] at dec
   cases declared.symm.trans dec
-  have held := actual v hv cov params ret
+  have good := EntryRows.owed_formed h.accepts owed at_.state
+  have held := (held_operands good ret).trans (actual v hv cov)
   have ranges := passed_ranges agree (ret.1.trans (by rw [ctx])) (bindings := bindings) (by rw [held]; exact pass)
-  obtain ⟨targets, passed⟩ := host_passed agree formed same ctx (EntryRows.owed_formed h.accepts owed at_.state)
+  obtain ⟨targets, passed⟩ := host_passed agree formed same ctx good
     ret ranges owned places
   refine ⟨same, contract, ctx, result.trans agree.result.1, params, targets, passed, ?_⟩
   intro u hu cover
   obtain ⟨other, args_, _⟩ := each u hu cover
-  exact InPlaceCalls.args_alike args_ ret.1 (held.trans (actual u hu cover other args_).symm)
+  exact InPlaceCalls.args_alike args_ ret.1 (held.trans ((held_operands good args_).trans (actual u hu cover)).symm)
 
 end Kernel.DescribeProof.HostCalls
