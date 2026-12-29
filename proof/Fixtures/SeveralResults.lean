@@ -166,4 +166,25 @@ def pairEntry (second : Nat) : Lowered where
 -- The machine currently loses the second result at the entry return (#2017).
 #guard [1, 2].all fun n => (checkRun (pairEntry n)).machine.ended == some (.owned (status 0))
 
+/-- The second result is a handle. The first is either a status or a
+separately acquired handle of the same object. -/
+def handleEntry (both : Bool) : Lowered where
+  prog := [{
+    locals := [("h", "Shared", .own)] ++ (if both then [("g", "Shared", .own)] else []),
+    results := [if both then "Shared" else "Status", "Shared"],
+    nodes := [nd [.share "h" (.leaf (lit (u 7))) "u64"] [1]] ++
+      (if both then [nd [.handle "g" (B "h")] [2]] else []) ++
+      [nd [.ret [.leaf (if both then mv (B "g") else lit (status 0)), .leaf (mv (B "h"))] none] []] }]
+
+#guard [false, true].all fun both => OwnCounter.premisesHold (handleEntry both)
+#guard [false, true].all fun both =>
+  let r := checkRun (handleEntry both)
+  let o : ObjId := ([], 0)
+  r.machine.ended.isSome && handlesGiven r.machine.trace o == (if both then 2 else 1) &&
+    handlesEnded r.machine.trace o == 0
+#guard (checkRun (handleEntry false)).releasedOnce
+#guard (checkRun (handleEntry true)).releasedOnce
+#guard (checkRun (entryOf 0)).machine.ended != some (.owned .unit)
+#guard (checkRun (pairEntry 1)).exit.isNone
+
 end SeveralResults
