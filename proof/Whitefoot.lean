@@ -1818,6 +1818,7 @@ import Whitefoot.DescribeProof.InPlaceStore
 import Whitefoot.DescribeProof.InPlaceTest
 import Whitefoot.DescribeProof.InPlaceBranches
 import Whitefoot.DescribeProof.InPlaceAssignment
+import Whitefoot.DescribeProof.InPlaceFollowing
 import Whitefoot.DescribeProof.HostOutcome
 import Whitefoot.DescribeProof.HostResult
 import Whitefoot.DescribeProof.HostDelivery

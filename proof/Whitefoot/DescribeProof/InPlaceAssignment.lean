@@ -181,7 +181,8 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
     (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
-    (here : Here R src m prior s f strand fn s0 st inputs)
+    {reading : SValuation → Prop}
+    (here : Here R src m prior s f strand fn s0 st reading)
     {edge : SymEdge (R.setting src)} {actual : SymCall (R.setting src)}
     (at_ : ArgumentsAt R src m prior s f start before info (Formed.walkLeaves edge actual.after).2 st inputs a args)
     (typed : ResultEntry (R.setting src) info result)
@@ -289,7 +290,8 @@ theorem receives_assignment {env : Env} {entryStart : EntryStart} {strand : Stra
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
-    (here : Here R src made earlier s g strand fn s0 st inputs)
+    {reading : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st reading)
     (kept : OthersKeep R src env made earlier)
     {edge : SymEdge (R.setting src)} {c : SymCall (R.setting src)}
     (live : edge ∈ Formed.liveEdges (R.params src) (R.stateParams src) (R.source src) fn)

@@ -142,7 +142,8 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
 The continuation keeps the types of roots in scope, so the same target
 typing rule applies as for an assignment of an ordinary expression. -/
 theorem assignment_typed {strand : Strand SourcePt} {fn : SourceFn} {s0 p e : Tree}
-    (h : Here R src m prior s f strand fn s0 st inputs)
+    {reading : SValuation → Prop}
+    (h : Here R src m prior s f strand fn s0 st reading)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args)
     (kind : s0.stmt.prod = "set_stmt")
@@ -194,7 +195,8 @@ theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand 
     (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
-    (here : Here R src m prior s f strand fn s0 st inputs)
+    {reading : SValuation → Prop}
+    (here : Here R src m prior s f strand fn s0 st reading)
     (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args)
     (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
       (FromCall (st.applyAll before) info a b result.held args))

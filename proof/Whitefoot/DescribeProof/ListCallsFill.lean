@@ -433,14 +433,15 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
 
 /-- Releases and steps of other strands do not advance this frame beyond
 the destination of its scope exit before the next ready arrival. -/
-private theorem exit_point {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+theorem exit_point {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {next : SourcePt} {rel : List (Place × (Owned → List ObjId))}
-    (row : CallRow R src prior s f.readAct made earlier g strand store events (.scopeExit [] rel next)) :
+    {names : List String}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.scopeExit names rel next)) :
     f.point = next := by
   obtain ⟨_, sub, step, _, _⟩ := left_by h free ex ready arrives row
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
