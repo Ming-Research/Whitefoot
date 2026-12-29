@@ -19,7 +19,7 @@ theorem direct_source (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     (member : fn ∈ (R.source src).fns) (name : p.fn = fn.name)
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (formal : (st.applyAll pre).formal? r = some d) :
-    d.parameter ∈ fn.params ∧ Walks (sourceFixes (R.stateParams src) fn) (pre ++ post) ∧
+    d.parameter ∈ fn.params ∧ KnownReferents.Walks (sourceFixes (R.stateParams src) fn) (pre ++ post) ∧
     ∀ act ∈ post, ∀ path, act.place? = some ⟨.root r, path⟩ → path ≠ [] →
       SourceDestination R src p r := by
   obtain ⟨⟨wf, good⟩, walk⟩ := walked_along (G := sourceFixes (R.stateParams src)) accepts reads laws
@@ -31,7 +31,7 @@ theorem direct_source (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
   refine ⟨param, walk, ?_⟩
   intro act mem path use steps
   have sources := LedAlike.transfer_sources reads laws member listed name
-  obtain ⟨holder, points⟩ := (sources act (List.mem_append_right _ mem) r path use d.parameter param root).1 steps
+  obtain ⟨_, points⟩ := (sources act (List.mem_append_right _ mem) r path use d.parameter param root).1 steps
   exact ⟨fn, member, name, (KnownReferents.origin points).2⟩
 
 /-- Check a single selected through-write. The filter equation in
@@ -60,7 +60,7 @@ theorem spare_selected {σ : StateSetting} {S : State σ} {v : SValuation} {a b 
 cannot itself remove the parameter binding. -/
 theorem spare_leave {a b : ArrivalAt (R.setting src)} {v : SValuation} {q : Place} {h : Held}
     {x : String} (param : d.parameter ∈ fn.params)
-    (walk : Walks (sourceFixes (R.stateParams src) fn) (pre ++ post))
+    (walk : KnownReferents.Walks (sourceFixes (R.stateParams src) fn) (pre ++ post))
     (mem : Act.leave x ∈ pre) (safe : h.endedBy (.scopeEnd (a.leaving x)) = false) :
     SparesBinding st a b v d.parameter q h (.leave x) := by
   refine ⟨?_, safe⟩
@@ -83,7 +83,7 @@ theorem fixed_direct (covered : StepStaysCovered) (formed : AcceptedCodeFormed) 
     .inr ⟨f, rfl, rfl, edge⟩
   obtain ⟨g, member, name, _⟩ := origin_row h covered free so origin
   have dest := (direct_source h.accepts h.reads h.laws member name listed formal).2.2 act mem path use steps
-  have know := runsKnown covered formed h.static
+  have know := FormalsApart.runsKnown covered formed h.static
   exact ⟨dest, (dest.use know h.accepts listed formal).fixed know h.accepts listed formal⟩
 
 end Kernel.ReferentVersions
