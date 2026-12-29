@@ -398,7 +398,7 @@ theorem taking_forms_reach_edges (borrows : ArgumentBorrowsPresent) (second : Se
       · exact rows.goes described s f ready inSource group eleven noCall m1 st1 g step live noneTaken found on act strand
           store events c at_ row
       · obtain ⟨fn, s0, st0, inputs, h, passes | took | took⟩ := steps described s f ready inSource group eleven strand at_
-          (plainJump_step premises free reach ready at_ step live)
+          (plainJump_step premises free reach ready at_ step)
         · exact absurd passes.1 noCall
         · have taken := took.takes h premises free reach others H.writes step row found on
           cases c <;> exact taken

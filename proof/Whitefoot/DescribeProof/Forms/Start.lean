@@ -123,7 +123,7 @@ theorem plainJump_step {w : Witness R} {permits : HostPermits}
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     {st : Strand SourcePt} {m1 : Machine SourcePt} (ready : Ready m s f) (at_ : m.strand? s = some st)
-    (step : stepBy (R.code src) env m s = some m1) (live : m1.ended = none) : PlainJump R src m f st := by
+    (step : stepBy (R.code src) env m s = some m1) : PlainJump R src m f st := by
   intro store events next row
   have reached := reach.tail (s := .strand s) (m'' := m1)
     ((stepBy_started (R.started src entryStart received) env m s).trans step)
