@@ -1,5 +1,6 @@
 import Whitefoot.Judge
 import Whitefoot.ReadProgram.Boundaries
+import Whitefoot.ReadRecords.Values
 
 /-!
 # The arguments and paths of a call (FN-2, EFF-5)
@@ -13,6 +14,36 @@ exchange has no call boundary.
 namespace Kernel.ReadProgram
 
 open Modules (Inst CallW PlaceW AtomW)
+
+/-! ## Selection [GRAM-12, ERR-2] -/
+
+/-- The label of a non-default arm. Resolve names in the original record,
+then read the declaration from the same table that supplies the state.
+The record splits a character literal before its suffix [FORM-5]. -/
+def armLabel (b : Built) (sc : NameScope) (i : Nat) (a : Modules.ArmW) : Option Label := do
+  match a.head with
+  | .variant v .. => return .variant v
+  | .lit text suffix =>
+    if let some n := ReadRecords.bodyInt text.toList then return .int n
+    let [.prim ty] := suffix | none
+    let some (.char item _) := charShape (text ++ "_" ++ ty) | none
+    return .int (Int.ofNat item.value)
+  | .name x =>
+    let use := { constNameUse x (some i) a.site with admits := [.namedConst] }
+    let .ok (.target (.decl r _) _) := lookup sc use | none
+    let entry ← constantNamed b.constants (constantName (.named r))
+    return .int (← entry.int?)
+  | .otherwise => none
+
+/-- Each labeled arm selects one value. Only the last arm can be the
+default. Keep repeated values for ERR-2 to judge. -/
+def matchNode (b : Built) (sc : NameScope) (i : Nat) (t : Ty) (arms : List Modules.ArmW) :
+    Option (NodeView Ty) := do
+  let last ← arms.getLast?
+  let other := last.head == .otherwise
+  let labeled := if other then arms.dropLast else arms
+  let labels ← labeled.mapM (armLabel b sc i)
+  return .matchOn t (labels.map fun l => [l]) other
 
 def callTarget (b : Built) (o : Outer) (caller : Inst) (call : CallW) : Option String :=
   let fn := b.parts.name caller
