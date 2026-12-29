@@ -46,7 +46,7 @@ theorem arriving_value (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some] at formedIn
     subst made
-    exact ExitValue.measures laws (applyAll_wf laws (wf _ _ at_) formedIn).wellFormed
+    exact ExitValue.measures laws (RootTypes.applyAll_wf laws (wf _ _ at_) formedIn).wellFormed
       ((supply receives).taken formedIn taken)
   | join j fork inputs i into input =>
     rw [into] at made formedIn receives
@@ -76,7 +76,7 @@ theorem arriving_value (laws : StateLaws σ) (formed : CodeFormed σ c derives)
         obtain ⟨y, hy, eq⟩ := mapM_from inputs sts hs s hs'
         obtain ⟨s0, h0, rfl⟩ := Option.map_eq_some_iff.1 eq
         exact (Grows.acts laws (wf _ _ h0).wellFormed (formedEach y hy s0 h0)).two
-      obtain ⟨t, eq, place⟩ := mapM_get inputs sts hs i _ input
+      obtain ⟨t, eq, place⟩ := FormsProof.mapM_get inputs sts hs i _ input
       replace eq : (stateAt c derives p).map (·.applyAll acts) = some t := eq
       rw [at_, Option.map_some, Option.some.injEq] at eq
       subst eq
@@ -111,9 +111,9 @@ theorem returned_value (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
     subst made
     obtain ⟨⟨preOk, callOk⟩, postOk⟩ := formedIn
-    have ready := applyAll_wf laws (wf _ _ at_) preOk
+    have ready := RootTypes.applyAll_wf laws (wf _ _ at_) preOk
     have calledWF := (callContinuation_wf laws ready callOk).2
-    apply ExitValue.measures laws (applyAll_wf laws calledWF postOk).wellFormed
+    apply ExitValue.measures laws (RootTypes.applyAll_wf laws calledWF postOk).wellFormed
     rcases delivered with forward | failed
     · exact forward.taken laws ready callOk given postOk taken
     · exact (failed.supplies laws calledWF).taken postOk taken
@@ -131,7 +131,7 @@ theorem edge_state {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
       (Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase s := by
   obtain ⟨_, fn, caller, _⟩ := Formed.edge_at _ _ _ _ mem
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
-  obtain ⟨rootTy, pageTy, map⟩ := map_read reads hf
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
   have ok := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry
     (RootTypes.entry_formed P entry) counts
   rw [SPt.of_plain caller] at state

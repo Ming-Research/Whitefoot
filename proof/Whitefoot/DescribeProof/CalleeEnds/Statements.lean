@@ -83,30 +83,40 @@ theorem statement_delivery (reads : StateReading src prm sp bound) (laws : State
     (inputs : pt.phase = 0 → WalkReads prm sp src f pt.pos m rd ∧ Rooted rd (nameTy sp f pt.pos m rootTy) st)
     (wf : WF st) (record : statementExit prm sp src f pt.pos s = some ex)
     (result : (sp.declared f.name).map (·.resultTy) = some ty)
-    (ready : Finishing pt.phase ∨ (s.prod = "return_stmt" ∧ pt.phase = 1) → ExitValue st prior ex ty)
     (packed : pt.phase = 17 → 2 ≤ (s0.stmt.kids.filter (·.prod == "expr")).length)
     (fuel : Nat) {e : SymEdge σ} (mem : e ∈ stmtEdges prm sp src f pt s rd fuel)
     (same : e.dst.pos = pt.pos) (need : Needed s e) :
-    e.passed = [] ∧ Delivers st prior ex ty e.acts e.call := by
+    e.passed = [] ∧ ((Finishing pt.phase ∨ (s.prod = "return_stmt" ∧ pt.phase = 1) → ExitValue st prior ex ty) →
+      Delivers st prior ex ty e.acts e.call) := by
   have kinds := exit_kinds (pt := pt) (stmt_derived reads hf stands).self back record
   have dispatch : (testKind? s).getD s.prod = "return_stmt" ∨ (testKind? s).getD s.prod = "let_stmt" := by
     rcases kinds with ret | h
     · exact .inl (by simp [testKind?, valueForm?, ret])
     · exact .inr h.2.1
-  by_cases finish : Finishing pt.phase
-  · exact finishing_row laws wf stands dispatch finish (ready (.inl finish)) rd fuel e mem need
+  by_cases carried : Finishing pt.phase ∨ (s.prod = "return_stmt" ∧ pt.phase = 1)
+  · have condition : Finishing pt.phase ∨ ((testKind? s).getD s.prod = "return_stmt" ∧ pt.phase = 1) := by
+      rcases carried with h | ⟨kind, one⟩
+      · exact .inl h
+      · exact .inr ⟨by simp [testKind?, valueForm?, kind], one⟩
+    obtain ⟨passed, call⟩ := finishing_row stands dispatch condition rd fuel e mem
+    refine ⟨passed, fun ready => ?_⟩
+    rw [call]
+    intro rest a b out formed run
+    exact ExitValue.kept laws wf formed run (ready carried)
+  have finish : ¬ Finishing pt.phase := fun h => carried (.inl h)
+  suffices h : e.passed = [] ∧ Delivers st prior ex ty e.acts e.call from ⟨h.1, fun _ => h.2⟩
   rcases kinds with ret | ⟨bind, kind, ⟨expr, prop⟩, alone⟩
   · by_cases zero : pt.phase = 0
     · obtain ⟨walk, roots⟩ := inputs zero
       exact return_row reads laws counts hf map here stands back walk wf roots ret zero record result fuel e mem need
-    by_cases stage : pt.phase = 1 ∨ pt.phase = 17
-    · refine return_later laws wf stands ret record result stage (fun h => ready (.inr ⟨ret, h⟩)) ?_ rd fuel e mem need
+    by_cases stage : pt.phase = 17
+    · refine return_later laws wf stands ret record result stage ?_ rd fuel e mem need
       intro last
       have many := packed last
       rw [back.kids, filter_back back.atoms, List.length_map] at many
       exact many
     exact False.elim (other_row stands back.prod dispatch (exit_unspawned (.inl ret)) zero
-      (fun h => stage (.inl h)) (fun h => absurd (Or.inr h) stage) finish rd fuel mem same need)
+      (fun h => carried (.inr ⟨ret, h⟩)) (fun h => absurd h stage) finish rd fuel mem same need)
   · by_cases phase : pt.phase = 0 ∨ pt.phase = 1
     · exact propagation_row laws wf stands kind (by rw [bind]; decide) prop alone record result phase rd fuel e mem need
     have unspawned := exit_unspawned (s := s) (.inr ⟨bind, by rw [prop]; rfl⟩)
@@ -137,16 +147,18 @@ theorem row_delivery (reads : StateReading src prm sp bound) (laws : StateLaws �
     (reached : Reached prm sp src f pt.pos pt.phase st)
     (record : statementExit prm sp src f pt.pos (RootTypes.rowStmt f pt.pos s0) = some ex)
     (result : (sp.declared f.name).map (·.resultTy) = some ty)
-    (ready : Finishing pt.phase ∨ (s0.stmt.prod = "return_stmt" ∧ pt.phase = 1) → ExitValue st prior ex ty)
     (packed : pt.phase = 17 → 2 ≤ (s0.stmt.kids.filter (·.prod == "expr")).length)
     {e : SymEdge σ} (mem : e ∈ symEdgesOf prm sp src f pt)
     (same : e.dst.pos = pt.pos) (need : Needed (RootTypes.rowStmt f pt.pos s0) e) :
-    e.passed = [] ∧ Delivers st prior ex ty e.acts e.call := by
+    e.passed = [] ∧ ((Finishing pt.phase ∨ (s0.stmt.prod = "return_stmt" ∧ pt.phase = 1) → ExitValue st prior ex ty) →
+      Delivers st prior ex ty e.acts e.call) := by
   unfold symEdgesOf at mem
   rw [stands] at mem
   dsimp only at mem
   split at mem
-  · exact (list_intermediate stands).deliveries e mem need
+  · have h : e.passed = [] ∧ Delivers st prior ex ty e.acts e.call :=
+      (list_intermediate stands).deliveries e mem need
+    exact ⟨h.1, fun _ => h.2⟩
   · next staged =>
     have stage : listStage? prm src f.name s0.stmt pt.phase = none :=
       Option.eq_none_iff_forall_ne_some.2 fun ⟨es, i, second⟩ h => staged es i second h
@@ -157,7 +169,7 @@ theorem row_delivery (reads : StateReading src prm sp bound) (laws : StateLaws �
       have back : Back s0 noMove s0.stmt :=
         ⟨HeldAtoms.nil, rfl, (map_same fun k _ => written k).symm, .inl written⟩
       exact statement_delivery (rd := scopeReads prm sp src f pt.pos) reads laws counts hf map here stands back
-        (fun _ => ⟨scope_walks, scope_rooted reads hf map here wf typed⟩) wf record result ready packed _ mem same need
+        (fun _ => ⟨scope_walks, scope_rooted reads hf map here wf typed⟩) wf record result packed _ mem same need
     · next m moves =>
       rw [rowStmt_some moves] at record need
       have held := unstaged_held stands stage
@@ -179,16 +191,16 @@ theorem row_delivery (reads : StateReading src prm sp bound) (laws : StateLaws �
           obtain ⟨original, inside, rfl⟩ := List.mem_map.1 mem
           have needed : Needed m.stmt original := by split at need <;> exact need
           have pos : original.dst.pos = pt.pos := by split at same <;> exact same
-          obtain ⟨passed, delivered⟩ := statement_delivery (pt := { pt with phase := 0 })
+          obtain ⟨passed, deliver⟩ := statement_delivery (prior := prior) (pt := { pt with phase := 0 })
             (rd := heldReads m pt.pos (scopeReads prm sp src f pt.pos)) reads laws counts hf map here stands back
             (fun _ => ⟨second_walks H, second_rooted reads hf map here wf typed hm H⟩) wf record result
-            (by simp [Finishing]) (by simp) _ inside pos needed
+            (by simp) _ inside pos needed
+          have delivered := deliver (by simp [Finishing])
           obtain ⟨src, k, dst, crossed, acts, call, owns, start, object, exit⟩ := original
-          cases call <;> exact ⟨passed, Delivers.append delivered _⟩
-        · refine statement_delivery (rd := heldReads m pt.pos (scopeReads prm sp src f pt.pos))
+          cases call <;> exact ⟨passed, fun _ => Delivers.append delivered _⟩
+        · rw [← back.prod]
+          exact statement_delivery (rd := heldReads m pt.pos (scopeReads prm sp src f pt.pos))
             reads laws counts hf map here stands back (fun zero => absurd (beq_iff_eq.2 zero) other)
-            wf record result ?_ packed _ mem same need
-          rw [back.prod]
-          exact ready
+            wf record result packed _ mem same need
 
 end Kernel.DescribeProof.CalleeEnds
