@@ -43,6 +43,45 @@ def sameEnd : Option Bool := do
 #guard sameEnd == some true
 #guard (walk [[], []]).map (·.trace.size) != (walk [[], [0]]).map (·.trace.size)
 
+private def order (parentFirst : Bool) : Nat → StrandId
+  | 0 => []
+  | 1 => if parentFirst then [] else [0]
+  | _ => if parentFirst then [0] else []
+
+private def turn (first : Bool) (i : Nat) : Machine Pt :=
+  (walk ((List.range i).map (order first))).getD (Machine.start fork)
+
+private theorem scheduled (first : Bool) :
+    SelectedPrefix fork {} (turn first) (fun i => .strand (order first i)) 3 := by
+  refine ⟨rfl, fun i lt => ?_⟩
+  have cases' : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+  rcases cases' with rfl | rfl | rfl <;> cases first <;> rfl
+
+/-- Use the earlier trace size as a test value, without claiming that
+the script captures it. Giving both final turns the same new value
+must not change what a cut of either history reads. -/
+theorem retained (first : Bool) :
+    ∃ v : Machine Pt → Frame Pt → Valuation,
+      v (Machine.start fork) = (fun _ _ => (turn first 0).trace.size) ∧
+      (∀ f x, v (turn first 2) f x = (turn first 2).trace.size) ∧
+      (∀ f x, v (turn first 3) f x = 0) ∧
+      (∀ f x, v (turn first 2) f x ≠ (turn (!first) 2).trace.size) := by
+  have path := scheduled first
+  have earlier := path.cut (k := 2) (by decide)
+  have initial := earlier.cut (k := 0) (by decide)
+  obtain ⟨old, saved⟩ := oneRun earlier.run (fun i _ _ => (turn first i).trace.size)
+  obtain ⟨v, same, last⟩ := extendValues (earlier.extend (path.taken 2 (by decide))) old (fun _ _ => 0)
+  have kept := (same 2 (by decide)).trans (saved 2 (by decide))
+  have start := (same 0 (by decide)).trans (saved 0 (by decide))
+  refine ⟨v, ?_, ?_, ?_, ?_⟩
+  · rw [← initial.start]; exact start
+  · rw [kept]; exact fun _ _ => rfl
+  · rw [last]; exact fun _ _ => rfl
+  · rw [kept]
+    intro f x
+    cases first <;> decide
+
+
 def a : ActId := ([], 0)
 def xs := Place.binding a "xs"
 def elem (i : Nat) := xs.below [Layout.slots, i]
