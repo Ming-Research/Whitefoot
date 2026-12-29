@@ -83,7 +83,7 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
     cases origin with
     | point _ _ state stands => exact ⟨know.states _ _ state, point _ stands _ state⟩
     | called q before after info S inputs args a1 targs own r into state stands first _ same refs =>
-      obtain ⟨edge, formed, call⟩ := call_transfer know accepts into state
+      obtain ⟨edge, formed, call⟩ := call_transfer accepts know.reads into state
       have wf := know.states _ _ state
       have well := (ReferencesSelect.acts_joins know.laws before S wf formed).2
       have quiet := callContinuation_quiet know.laws (wellFormed_iff.1 well) call

@@ -319,7 +319,7 @@ theorem call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
           Settled (R.setting src) T v b.store A tg h ty ∧
           rowPlaces (R.setting src) T v b.store (T.canon ref) tg row = some qs ∧
           ∀ d ∈ qs, ∀ x ∈ h.typedPlaces ty, A x.1 x.2 := by
-  have listed := (call_transfer know accepts into state).1
+  have listed := (call_transfer accepts know.reads into state).1
   have wf := know.states p S state
   obtain ⟨A, al, tracked⟩ := transfer_tracked know accepts plain (p := p) (pre := pre) (post := [])
     (by rw [List.append_nil]; exact listed) wf taken here holds cover
@@ -463,7 +463,7 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
       (transfer_points know accepts plain types (continuation_listed into at_) called rest ?_ w hw before)
     intro u hu cu
     obtain ⟨v, hv, cv, keeps⟩ := hu.1
-    have startAt := transfer_points know accepts plain types (call_transfer know accepts into at_).1 wf taken
+    have startAt := transfer_points know accepts plain types (call_transfer accepts know.reads into at_).1 wf taken
       (ih S at_) v hv cv
     obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
     obtain ⟨callBack, given⟩ := returned v hv cv

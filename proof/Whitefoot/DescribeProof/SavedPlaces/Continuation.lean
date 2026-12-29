@@ -69,7 +69,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     intro u hu cu
     obtain ⟨v, hv, cv, keeps⟩ := hu.1
     have point := traced_keeps live trace (List.suffix_refl _) S at_
-    have listed := (call_transfer know accepts into at_).1
+    have listed := (call_transfer accepts know.reads into at_).1
     have saved := transfer_saved know accepts plain types step listed wf taken
       (fun x hx cx => saved_at know at_ cx (point x hx cx).2 (ih S at_ x hx cx)) v hv cv
     have named := saved.named

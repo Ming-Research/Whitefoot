@@ -286,7 +286,7 @@ def elementBehind : Prog :=
     picks := ("place_back", [slots, opt], []) :: p.picks.drop 1
     tys := ("x", .ref (.one opt)) :: p.tys
     through := []
-    regioned := [("work", [("x", { path := [] }), ("r", { path := [], selection := .window "next" }),
+    parts := [("work", [("x", { path := [] }), ("r", { path := [], selection := .window "next" }),
       ("r", { path := [], selection := .measure "len" })])] }
 
 #eval expect elementBehind 1
