@@ -329,6 +329,7 @@ def boolConstruction (src : Source) (call : Tree) (tag : Nat) (fields : List Str
 
 /-- The type of an expression, given the bindings in scope by source name. -/
 def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Option (Nat × MT))
+    (objectTy : List (String × MT) → Tree → Option MT)
     (result : String → Option MT) (env : List (String × MT)) (e : Tree) : Option MT :=
   match e.kids with
   | [a, .node "infix_tail" [op, _]] =>
@@ -340,7 +341,7 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
     match resolveCall prm src call with
     | .construction tag fields => if boolConstruction src call tag fields then some (.owned Ty.bool) else none
     | .function g => result g
-    | .object _ => firstCaseExprTyIn prm src env e
+    | .object _ => objectTy env e
     | .operation "array_filled" =>
       match callTargs ck with
       | [t, n] =>
@@ -401,7 +402,8 @@ def secondCasePlaceTy := placeTyWith secondCaseRelSetting.field
 def secondCaseAtomTy := atomTyWith secondCaseRelSetting.field
 
 def secondCaseExprTyIn (prm : RowParams) (src : Source) :=
-  exprTyWith prm src secondCaseRelSetting.field fun g => (secondCaseResult src g).map fun (_, t) => MT.owned t
+  exprTyWith prm src secondCaseRelSetting.field (firstCaseExprTyIn prm src) fun g =>
+    (secondCaseResult src g).map fun (_, t) => MT.owned t
 
 def secondCaseBindings (src : Source) (f : SourceFn) (prm : RowParams := secondCaseParams) : List (String × MT) :=
   bindingsWith f ((secondCaseParamTys src f.name).map fun (x, t, _) => (x, t))
