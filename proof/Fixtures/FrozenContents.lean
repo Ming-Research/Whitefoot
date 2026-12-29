@@ -197,22 +197,41 @@ private def ringCells : TypeCells String :=
   { aliases with subscript := fun _ => ⟨true, true, fun h c i => if c == 0 then 0 else (h + i) % c⟩ }
 
 private def window := Place.binding act "a"
+private def readerAct : ActId := ([], 1)
 private def launchStore : Store :=
   ["p", "q"].foldl (fun s name =>
-    s.setRoot (.binding act (entryName name)) (some (.ref window []))) sharedSlots
+    s.setRoot (.binding readerAct (entryName name)) (some (.ref window [])))
+    { sharedSlots with acts := [readerAct, act] }
 private def selectedByte : RPlace String := ⟨.refParam "p", [.index "Links" 0, .content]⟩
 private def wholeWindow : RPlace String := ⟨.refParam "q", []⟩
 private def windowHead := window.below [Layout.head]
 
-#guard [selectedByte, wholeWindow].all fun p => p.heldAt ringCells Sym.own launchStore act
-#guard (concretize ringCells Sym.own launchStore act selectedByte).any fun z => z.places == [byte child]
-#guard (concretize ringCells Sym.own launchStore act wholeWindow).any fun z => z.places == [window]
+#guard heldWellFormed launchStore readerAct
+#guard [selectedByte, wholeWindow].all fun p => p.heldAt ringCells Sym.own launchStore readerAct
+#guard (concretize ringCells Sym.own launchStore readerAct selectedByte).any fun z => z.places == [byte child]
+#guard (concretize ringCells Sym.own launchStore readerAct wholeWindow).any fun z => z.places == [window]
 #guard ((Loc.path selectedByte).positionReads ringCells).any fun l =>
-  (l.select ringCells Sym.own launchStore act (fun _ => none)).any fun z => z.places == [windowHead]
-#guard Query.holds ringCells Sym.own launchStore act (.apart selectedByte wholeWindow)
-#guard judge ringCells (fun q => q.holds ringCells Sym.own launchStore act) selectedByte wholeWindow == .disjoint
+  (l.select ringCells Sym.own launchStore readerAct (fun _ => none)).any fun z => z.places == [windowHead]
+#guard Query.holds ringCells Sym.own launchStore readerAct (.apart selectedByte wholeWindow)
+#guard judge ringCells (fun q => q.holds ringCells Sym.own launchStore readerAct) selectedByte wholeWindow == .disjoint
 #guard !windowHead.covers window && windowHead.overlaps window
-#guard !(Query.holds ringCells Sym.own launchStore act (.apart (selectedByte.take 1) wholeWindow))
+#guard !(Query.holds ringCells Sym.own launchStore readerAct (.apart (selectedByte.take 1) wholeWindow))
+
+-- Bare parameters can both select the frozen byte. A write flag in a
+-- symbolic effect does not by itself supply write permission.
+private def frozenArgs : Store :=
+  [("p", firstSlot), ("q", window.below (Layout.slotPath 1))].foldl (fun s arg =>
+    s.setRoot (.binding readerAct (entryName arg.1)) (some (.ref (byte child) [arg.2])))
+    { sharedSlots with acts := [readerAct, act] }
+
+private def bare (x : String) : RPlace String := ⟨.refParam x, []⟩
+
+#guard heldWellFormed frozenArgs readerAct
+#guard [bare "p", bare "q"].all fun p =>
+  p.heldAt ringCells Sym.own frozenArgs readerAct &&
+    (concretize ringCells Sym.own frozenArgs readerAct p).any fun z => z.places == [byte child]
+#guard Query.holds ringCells Sym.own frozenArgs readerAct (.apart (bare "p") (bare "q"))
+#guard (byte child).overlaps (byte child) && !(Access.admitted ⟨.write, byte child, false, false⟩ [])
 
 private def atHead : RPlace String :=
   RPlace.atHeader 1 "r" ⟨.binding "a", [.index "Links" 0, .content]⟩

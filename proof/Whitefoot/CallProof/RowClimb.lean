@@ -592,6 +592,7 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
   have same : v.RootsIn agrees := by
     refine roots_imp (roots_and (R.refs.referents q q g.act y v qp qp (running_has begins.running) hv)
       (R.refs.referents q (q + 1) g.act y v qp qp' (running_has begins.running) hv)) fun R' no => ?_
+    unfold agrees
     rw [recall_other (recalls_none no.1 no.2)]
     exact root_store_other (entry_holds hv no.1)
   have there : rootSel ((ms q).store.recall (ms (q + 1)).store g.act) g.act (.refParam y) = some v :=
