@@ -110,7 +110,7 @@ theorem MemberInputs.child_calm (I : MemberInputs c env r J view ms p)
     (waits : CallWaits prog c env r ms p y ((view.views g.point).member k.index))
     {q child z fr} (lt : q < p) (start : BeginsAt c env (ms q) s z fr (ms (q + 1)) child)
     (own : fr.act = (y, 0)) : DoesNotWait prog r c env ms p child := by
-  have step := L.begins.begins.step
+  have step : stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) := L.begins.begins.step
   have reach := L.begins.begins.running.1
   have sites : SitesFaithfulIn c J (viewsAt c view.views (ms (j + 1)))
       (denotesAt c env (launchDenotes view) (ms (j + 1))) env (ms (j + 1)) :=
@@ -155,7 +155,7 @@ theorem MemberInputs.opened_initial (I : MemberInputs c env r J view ms p)
   obtain ⟨u, z, fr, fn, i, S, early, here, frame, under, node, store, state⟩ := opened
   rcases first_child under with own | ⟨q, s, st', g', child, own, start, lt, below⟩
   · exact ⟨u, z, fr, fn, i, S, early, here, frame, own, node, store, state⟩
-  · have calm := I.child_calm R L free calls waits lt start own
+  · have calm : DoesNotWait prog r c env ms p child := I.child_calm R L free calls waits lt start own
     exact (calm.unopened R opens le o ⟨u, z, fr, fn, i, S, early, here, frame, below, node, store, state⟩).elim
 
 /-- Local data for the initial call and its descendants. A launch may
@@ -226,7 +226,7 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
   · obtain ⟨z, q, cl, dest, look, plain, eq, _, hit, _, inherited⟩ :=
       end_.copy_source R.run L jt lt ys made own copy
     exact (apart z look q plain eq (cl, dest) inherited hit).elim
-  · exact closed o root (I.opened_initial R L free frame.calls frame.waits frame.opens (Nat.le_of_lt lt) opened)
+  · exact absurd (I.opened_initial R L free frame.calls frame.waits frame.opens (Nat.le_of_lt lt) opened) (closed o root)
   · rw [root] at mutable
     cases mutable
 
