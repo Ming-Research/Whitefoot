@@ -311,6 +311,7 @@ import Whitefoot.ObligationProblem.Leaf
 import Whitefoot.ObligationProblem.Translate
 import Whitefoot.ArrayRows
 import Whitefoot.SecondCase
+import Whitefoot.ThirdCase
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
