@@ -72,7 +72,7 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
     (typed : RegionReads.PathTyped tc t (steps.map RowStep.toStepR ++ suffix))
     (addr : RowEdit.addressTy tc s rt p = some t) (fit : FitsBelow tc s rt p)
     (window : RowEdit.addressTy tc s rt c = some b) (elem : tc.elem b = some u) (slot : j ≠ Layout.slots)
-    (same : ∀ q : Place, q.covers c = true → (ownedAt now q).map Owned.shape = (ownedAt s q).map Owned.shape)
+    (same : ∀ q : Place, p.covers q = true → q.covers c = true → (ownedAt now q).map Owned.shape = (ownedAt s q).map Owned.shape)
     (off : (p.below (steps.map RowStep.part)).covers c = false) :
     (p.below (steps.map RowStep.part)).overlaps (c.below [j]) = false := by
   induction active generalizing t with
@@ -92,7 +92,7 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
       | @field _ a _ _ plain none variants field more =>
         subst ts
         obtain ⟨x, eq⟩ := Option.isSome_iff_exists.mp present
-        have shapes := same p over
+        have shapes := same p (ov_covers_refl p) over
         rw [eq] at shapes
         obtain ⟨v, held, _⟩ := Option.map_eq_some_iff.mp shapes.symm
         obtain ⟨_, good⟩ := fit _ _ _ (ov_covers_refl p) addr held
@@ -103,7 +103,8 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
         have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain none target)
         simp only [List.map_cons, RowStep.part] at off ⊢
         rw [← List.singleton_append, ← below_twice] at off ⊢
-        exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h)) off
+        exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h))
+          (fun _ h => same _ (ov_covers_trans (ov_covers_below p _) h)) off
   | @payload p tag i tail present _ ih =>
     cases over : p.covers c with
     | false =>
@@ -117,7 +118,7 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
       | @payload _ a _ _ fs _ plain none variant field more =>
         subst ts
         obtain ⟨x, eq, hx⟩ := Option.bind_eq_some_iff.mp present
-        have shapes := same p over
+        have shapes := same p (ov_covers_refl p) over
         rw [eq] at shapes
         obtain ⟨v, held, parts⟩ := Option.map_eq_some_iff.mp shapes.symm
         have tagged := (shape_parts parts).1.trans hx
@@ -132,7 +133,8 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
         have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain none target)
         simp only [List.map_cons, RowStep.part] at off ⊢
         rw [← List.singleton_append, ← below_twice] at off ⊢
-        exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h)) off
+        exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h))
+          (fun _ h => same _ (ov_covers_trans (ov_covers_below p _) h)) off
 
 open DescribeProof
 
