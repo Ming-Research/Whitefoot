@@ -309,27 +309,14 @@ theorem return_heads (h : DescribePremises w permits src env start received)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
     (valid2 : (R.setting src).refValid a2.history (.binding act root) = true) :
     HeadsKept a1.store a2.store held := by
-  obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, passedArgs, within, row, rfl, rfl,
-    ends, given, leaves⟩ := ended
-  have sub := (List.suffix_cons now prior).trans within
-  have know := FormalsApart.runsKnown covered formed h.static
-  cases ends with
-  | body entry passed dests resume top rs ends _ =>
-    change CalleeEnds R src prior s g.act earlier top rs atEnd at ends
-    have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-    rw [← Others.read_ready (h.runsAt free reach).toLandsAt row.ready, row.own] at ends
+  rcases return_cases h covered formed free ex ended into state taken admits covers returned
+    mem place holds valid1 valid2 with host | ⟨heads, _⟩
+  · obtain ⟨now, prior, made, earlier, g, strand, store, events, fn, actual, waits, dest, writes, next,
+      sent, value, values, last, within, row, _, rfl, given, wrote, _, leaves, _⟩ := host
+    have know := FormalsApart.runsKnown covered formed h.static
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
-    intro z d above hz
-    exact body_heads h free ex sub row ends (a := R.reading src made earlier s g) rfl taken
-      (wellFormed_iff.1 (know.states _ _ state)) acts
-      (call_operands h.reads into) admits covers returned leaves.1 (leaves.2 _ _ _ _ into state v admits covers)
-      mem place holds valid1 valid2 above hz
-  | host fn inputs waits dest writes next running result values found host wrote =>
-    obtain rfl := Option.some.inj (row.running.symm.trans found)
-    obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
-    have history : a2.history = R.history src atEnd.trace := leaves.1
-    have still : refValid atEnd.trace (.binding act root) = true := by
-      rw [← (h.validity atEnd.trace _).1, ← history]
+    have still : refValid last.trace (.binding act root) = true := by
+      rw [← (h.validity last.trace _).1, ← leaves.1]
       exact valid2
     intro z d above hz
     by_cases over : ∃ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, x.2.covers d = true
@@ -340,13 +327,8 @@ theorem return_heads (h : DescribePremises w permits src env start received)
       obtain ⟨before_, _, heads⟩ := binding_before h.laws taken (wellFormed_iff.1 (know.states _ _ state))
         acts (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds (held_targets hz') valid1
       exact (heads z hz' d above).symm.trans
-        (host_machine_heads h free ex within row host wrote (held := held) before_ still z d above hz)
+        (host_machine_heads h free ex within row given wrote (held := held) before_ still z d above hz)
     · exact head_unwritten returned fun x hx => Bool.eq_false_iff.2 fun cover => over ⟨x, hx, cover⟩
-  | joined =>
-    exact unwritten_heads returned (ClauseReads.joined_passes_none h.reads into row.row)
-  | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
-    have call := ClauseReads.continuation_formed know.formed into state
-    have argsAt := given _ _ _ _ into state v admits covers
-    exact unwritten_heads returned (InPlaceCalls.refs_none (Bool.and_eq_true_iff.1 call).1 argsAt owned)
+  · exact heads
 
 end Kernel.WaysKept

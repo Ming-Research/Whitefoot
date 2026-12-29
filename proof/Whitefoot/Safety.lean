@@ -2,6 +2,7 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
+import Whitefoot.MemberView
 import Whitefoot.LaunchViews
 import Whitefoot.SourceViews
 import Whitefoot.Realize
@@ -435,14 +436,16 @@ structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Ev
 every caller establishes it (`EntryStart.Formed`), each frozen object a
 reference argument reaches keeps a handle the entry does not end
 (`FrozenKept`), and all of it is of its types under one typing of the caller's
-bindings and of the objects (`StartTyped`), over the cells chapter 7 reads and
-the entry's body. `meets` is what that typing of the objects owes beside
+bindings and of the objects (`StartTyped`), over the cells chapter 7 reads,
+the entry's body and the program's named constants, of which there are none
+where none is given. `meets` is what that typing of the objects owes beside
 (`StatesMeet`). -/
 structure StartFormed {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (entry : Option (Body Ty))
-    (start : EntryStart) (meets : (Nat → Ty) → Prop := fun _ => True) : Prop where
+    (start : EntryStart) (meets : (Nat → Ty) → Prop := fun _ => True)
+    (constants : List (String × Ty × Owned) := []) : Prop where
   formed : start.Formed
   kept : ∀ b, entry = some b → FrozenKept b start
-  typed : ∃ callerTy objectTy, StartTyped tc entry start callerTy objectTy ∧ meets objectTy
+  typed : ∃ callerTy objectTy, StartTyped tc entry constants start callerTy objectTy ∧ meets objectTy
 
 /-- The state of each shared object of the start is a value of its type, as
 chapters 8, 10 and 11 read types, and meets every invariant the type carries
@@ -530,7 +533,7 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
           (R.startOf src start))) ∧
     StartFormed (R.cells src) (R.bodies src)[0]? start
       (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
-        (R.startOf src start).store start)
+        (R.startOf src start).store start) ((R.bodies src).constants (Code.consts (R.code src)))
   host : HostMeets permits (R.setting src) (R.history src) (R.declaration src) (R.hostArguments src)
     (R.inputTy src) (R.code src) env (R.startOf src start)
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)
@@ -554,11 +557,14 @@ true (`Covers`). The checker records nothing in a definition the build supplies,
 so nothing is said of an arrival there (`InSource`). A member that overlaps an earlier one may arrive before the
 earlier one has written, so nothing is said of an execution once it overlaps
 members; `NeverStuckAt` and `RaceFreeAt` speak of it all the same, and PAR-1
-says what every place holds at the end of the members. -/
+says what every place holds at the end of the members. The states are of the
+source's statements, so the arrivals are read as those have them
+(`Machine.asStatements`): a member run in order is a statement of the activation
+that reached its site [PAR-1, PAR-2]. -/
 def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
   ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms → (∀ m ∈ ms, NoneTaken m) →
     ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
-        referentBinding (fromStart ms), R.InSource src x.1 →
+        referentBinding (fromStart (ms.map (Machine.asStatements (R.code src)))), R.InSource src x.1 →
       ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
 
 /-- No machine the program's execution reaches from `start` under `env` has a

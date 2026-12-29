@@ -5,8 +5,11 @@ import Whitefoot.RowWalks
 import Whitefoot.SourceRootTypes
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.LedPlaces
+import Whitefoot.PlaceTypes
+import Whitefoot.MemberView
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
+import Whitefoot.OwnProofs.StrandLocal
 import Whitefoot.PartReadsListed
 
 /-!
@@ -636,6 +639,29 @@ def Control.goesOnFrom {P : Type} (made atEnd : Machine P) : Control P → Machi
   | .joinOne _ _ => made
   | _ => atEnd
 
+/-- The destinations a row that enters a body left empty, `store` being the
+store after its own accesses: an in-place update takes its target's value, and
+the return writes the result there [OP-12]. The state gives the target its old
+value until that write, and the machine holds nothing there. -/
+def Control.vacated {P : Type} (store : Store) : Control P → List Place
+  | .call _ _ dests _ => dests.filter fun d => (store.get? d).isNone
+  | _ => []
+
+/-- The roots that a strand's frames can read (`StrandLocal.Readable`) and that
+the end of the activation `act` leaves: `held` are the objects the strand
+holds. -/
+def KeptRoot (s : StrandId) (held : List ObjId) (act : ActId) (r : Root) : Prop :=
+  StrandLocal.Readable s held r ∧ ∀ x, r ≠ .binding act x
+
+/-- Argument evaluation agrees with the machine outside vacated destinations,
+including the shapes of their ancestors and the list of active bindings. -/
+def BodyStoresAgree (t store : Store) (dests : List Place) : Prop :=
+  (∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.overlaps q = false) →
+    t.get? q = store.get? q) ∧
+  t.acts = store.acts ∧
+  ∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.covers q ≠ true) →
+    (t.get? q).map Held.shape = (store.get? q).map Held.shape
+
 namespace Reader
 
 variable (R : Reader)
@@ -654,13 +680,55 @@ abbrev CallLeaves (src : SourceProgram) (from_ atEnd : Machine SourcePt) (p q : 
         ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
           a2.store.get? w.2 = atEnd.store.get? w.2
 
+/-- The calling row that enters a body and the acts that evaluate its
+arguments agree off the destinations the row left empty [OP-12]. For each
+covered valuation, the parameter values the acts give occur among the
+bindings the row passes. The witnesses need not be the exit frame. -/
+def BodyArguments (src : SourceProgram) (p q : SPt) (a1 : ArrivalAt (R.setting src))
+    (args : SValuation → Prop) (store : Store) (passed : List (String × Held)) (dests : List Place) : Prop :=
+  BodyStoresAgree a1.store store dests ∧
+  ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+    R.stateAt src p = some st → ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∃ sent, ReturnArgs (R.setting src) (st.applyAll before) info v sent ∧ ∀ e ∈ sent, (e.name, e.held) ∈ passed
+
+/-- Where a call that entered a body ended, in the frame `h`, the caller's store
+with the destinations the call left empty emptied (`Control.vacated`) is the one its
+last row left, at every root the caller's strand can read (`KeptRoot`). A
+destination left empty holds its old value in the one and nothing in the other
+until the return writes it [OP-12]. -/
+def BodyStore (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (c : Control SourcePt) (store : Store)
+    (atEnd : Machine SourcePt) (a2 : ArrivalAt (R.setting src)) : Prop :=
+  ∃ h rs, CalleeEnds R src prior s g.act earlier h rs atEnd ∧ ∀ under, atEnd.strand? s = some under →
+    StrandLocal.SameOn (KeptRoot s under.holding h.act) atEnd.store (a2.store.emptied (c.vacated store))
+
+/-- At a host call the row store precedes the host's writes. Only a vacant
+result destination can interrupt the store comparison. The call name
+is read at the same valuation as the arguments. No binding of the caller
+`act` that the row left empty holds a place, a range's base or a key set of
+a reference the call passes: a move among the arguments that ended one of
+them is refused at the call [PRE-1, EFF-5]. The control of the row names the
+places the host writes alone, so this is said of the arguments themselves. -/
+def HostArguments (src : SourceProgram) (p q : SPt) (act : ActId) (a1 : ArrivalAt (R.setting src))
+    (args : SValuation → Prop) (store : Store) (fn : HostFn) (dest : Place) : Prop :=
+  (∀ z : Place, (store.get? dest = none → dest.overlaps z = false) → a1.store.get? z = store.get? z) ∧
+  ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+    R.stateAt src p = some st → ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      fn = info.callee ∧ ∃ sent, ReturnArgs (R.setting src) (st.applyAll before) info v sent ∧ ∀ e ∈ sent, ∀ y,
+        store.root? (.binding act y) = none → e.held.endedBy (.consume (Place.binding act y)) = false
+
 /-- A call that activation `act` of strand `s` made at the point `p`, and that
 goes on at `q`, ended. The arrival `a` before it is the reading of the machine
 that made it: the activation can have made other calls there, in other passages
 of a loop, and the history one of those ended with counts other references as
 valid. The arrival `a2` after it has what the machine in which it ended
 (`CallEnds`) and the one it goes on from (`Control.goesOnFrom`) give it
-(`CallLeaves`). -/
+(`CallLeaves`). The parameters of that end are the arguments the state
+gives the call (`ReturnArgs`). In particular, when the row itself computes
+the result, it is those arguments that are all values. A call that enters
+a body retains its actual bindings and the comparison of the two stores at the
+call (`BodyArguments`) and at the return (`BodyStore`).
+The row and the return are both earlier than `now`. -/
 def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p q : SPt)
     (a a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
   ∃ now prior made earlier g strand store events c atEnd params,
@@ -670,7 +738,11 @@ def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Mac
     (∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
       R.stateAt src p = some st → ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ReturnArgs (R.setting src) (st.applyAll before) info v params) ∧
-    R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2
+    R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2 ∧
+    (∀ entry passed dests resume, c = .call entry passed dests resume →
+      R.BodyArguments src p q a1 args store passed dests ∧ R.BodyStore src prior s earlier g c store atEnd a2) ∧
+    ∀ fn inputs waits dest writes next, c = .host fn inputs waits dest writes next →
+      R.HostArguments src p q g.act a1 args store fn dest
 
 /-- Each reference of the roots of the state at `p` that is valid at `a'` was
 valid at `a`, an earlier arrival of activation `act` there. What other sources
@@ -911,23 +983,24 @@ def StartedHold (src : SourceProgram) (ms : List (Machine SourcePt)) (s : Strand
   ∀ n later g args acts info, R.StartRow src ms s f.readAct n later g args acts info →
     InReach ms s f.readAct later (SPt.of g.point) → R.ArgumentsKept src (SPt.of f.point) inputs info args
 
+/-- Strand `s`, which executes the row of frame `f` next in the newest machine,
+is at the arrival of a symbolic run that reads the execution, whose versions
+follow the store, whose hidden slots hold what the run names, and which keeps
+the arguments of the calls the activation started (`StartedHold`). -/
+def StrandDescribed (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) : Prop :=
+  ∃ inputs, R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    R.SlotsHold src f (R.reading src m prior s f) inputs ∧
+    R.StartedHold src (m :: prior) s f inputs
+
 /-- What the induction carries at an execution's newest machine: each strand
-that executes a row of the source next is at the arrival of a symbolic run that reads the
-execution, whose versions follow the store, whose hidden slots hold what the
-run names, and which keeps the arguments of the calls the activation started
-(`StartedHold`), and the unheld objects' states satisfy their invariants. A
-frame in a definition the build supplies is at no point of the symbolic code, so
-nothing is said of it (`InSource`); its caller's frame waits below it, and is
-described again once it returned. -/
+that executes a row of the source next is described (`StrandDescribed`), and the unheld
+objects' states satisfy their invariants. -/
 def Described (src : SourceProgram) (env : Env) (start : EntryStart) : List (Machine SourcePt) → Prop
   | [] => True
   | m :: prior =>
-    (∀ s f, Ready m s f → R.InSource src f.point → ∃ inputs,
-      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      R.SlotsHold src f (R.reading src m prior s f) inputs ∧
-      R.StartedHold src (m :: prior) s f inputs) ∧
-    R.ObjectStatesHold src env start (m :: prior)
+    (∀ s f, Ready m s f → R.InSource src f.point → R.StrandDescribed src m prior s f) ∧ R.ObjectStatesHold src env start (m :: prior)
 
 /-- The execution so far is described at every machine of it. -/
 def DescribedBefore (src : SourceProgram) (env : Env) (start : EntryStart) (prior : List (Machine SourcePt)) : Prop :=

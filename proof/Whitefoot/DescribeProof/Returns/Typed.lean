@@ -87,7 +87,7 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
       ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) :
     ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
   letI := R.bodyTypes src
-  obtain ⟨counted, t, ts, own, targets, fits, shapes⟩ :=
+  obtain ⟨counted, t, ts, own, targets, fits, _, shapes⟩ :=
     written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
       (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given
   have places : heldPlaces v = ts := by

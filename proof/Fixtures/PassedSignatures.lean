@@ -153,9 +153,15 @@ private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s a
   | returned _ _ _ _ _ _ _ _ _ _ _ ret ended ih =>
     refine .returned _ _ _ _ _ _ _ _ _ _ ih ret ?_
     obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf, row, point,
-      read, ends, args, left⟩ := ended
+      read, ends, args, leaves, body, host⟩ := ended
     refine ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf,
-      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, left⟩
+      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, leaves,
+      fun entry passed dests resume eq => ⟨(body entry passed dests resume eq).1, ?_⟩, host⟩
+    case refine_2 =>
+      obtain ⟨top, rs, callee, same⟩ := (body entry passed dests resume eq).2
+      obtain ⟨under, n, later, below, callers, fr, rest⟩ := callee.returns
+      exact ⟨top, rs, ⟨under, n, later, below, callers,
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩, same⟩
     cases ends with
     | body _ _ _ _ f rs returned bound =>
       obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns
@@ -185,7 +191,7 @@ private theorem described (only : SourceOnly R src env start) (h : R.Described s
 theorem history (only : SourceOnly R src env start) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior) :
     DescribedSoFar (R := shadow R fn x) src env start received m prior :=
-  ⟨so.execution, so.inOrder, fun ms suffix => described only (so.before ms suffix)⟩
+  ⟨so.execution, so.inOrder, so.calls, fun ms suffix => described only (so.before ms suffix)⟩
 
 /-- The same described execution and the same calling row witness failure
 of OldRowsPassArguments after changing the unused table. This needs a source
