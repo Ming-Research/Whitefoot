@@ -23,11 +23,18 @@ def projections : Option Bool := do
 
 #guard projections == some true
 
+private def describe (l : CallForms.Linked) (f : SourceFn) (m : SoloMember) : String :=
+  let c := MemberCtx.of l.prm l.src f [] m
+  let acc := c.accesses.map fun a => (a.use, a.place.map fun p => (p.place, p.mayHold))
+  let errors := m.unproved l.prm l.src f (soloCode l.prm l.src f [m])
+  s!"{f.name} {m.region} {repr (c.tys.map fun (x,t) => (x,t.text))} {repr acc} wait {c.waits} leave {c.leaves} binds {c.bindsReference} boundary {repr c.boundaries} proved {c.proved} {repr errors}"
+
 /-- Keep a failed link distinct from a denied permission. -/
 def together (lines : List String) (picks : List CallForms.Pick) (fn : String) (i : Nat) : Option Bool := do
   let l ← CallForms.link (FirstCaseCorners.textOf lines) picks
   let f ← l.src.fn? fn
   guard (stmtAt f.body [i + 1]).isSome
+  dbg_trace "{describe l f (.statement [i] [i])}\n{describe l f (.statement [i] [i+1])}"
   return (sitesOf l.prm l.src).any fun s =>
     s.fn == fn && s.form == .run && s.positions.contains [i] && s.positions.contains [i + 1]
 
@@ -105,6 +112,7 @@ def loopSiteOf (index : String) : Option Bool := do
 def certificateOf (index : String) : Option CertificateVerdict := do
   let l ← clockLoop index true
   let [loop] := certifiedOf l.src | none
+  dbg_trace "{describe l loop.f (.iteration loop.loop)} {repr (loop.unfollowed l.prm l.src)}"
   let verdict := loop.verdict l.prm l.src
   guard (verdict == loop.verdictTable l.prm l.src)
   return verdict
