@@ -1,6 +1,8 @@
 import Whitefoot.CallProof.Forwarding
+import Whitefoot.ConcurrencyProof.HandleTurns
 import Whitefoot.ConcurrencyProof.HostTermination
 import Whitefoot.ConcurrencyProof.StepsPass
+import Whitefoot.OwnProofs.ConsumeKeeps
 
 namespace Kernel.CallProof
 
@@ -17,7 +19,7 @@ private def ReleaseApart (q : Place) : Pending → Prop
   | _ => False
 
 private theorem inFrame {f : Frame P} (mem : f ∈ x.frames) : f.act ∈ heldOf x.frames x.pending :=
-  List.mem_append_left _ (List.mem_map_of_mem _ mem)
+  List.mem_append_left _ (List.mem_map_of_mem mem)
 
 private theorem remainsLive {a : ActId} {name : String} (root : q.root = .binding a name)
     (reach : Reaches c env (Machine.start c) m) {src : StepSource}
@@ -138,7 +140,7 @@ private theorem otherAccessesApart {f : Frame P} {name : String} {src : StepSour
   rename_i a
   have cannot := stepping.foreign two values he (.inl (.of_owner (fact.owner f.act held))) (name := name)
   cases overlap : a.place.overlaps q with
-  | false => rfl
+  | false => simp [overlap]
   | true =>
     exact (cannot (StepsPass.names_access kind ((StepsPass.overlap_root overlap).trans root))).elim
 
@@ -172,7 +174,7 @@ private theorem cleanupStep {st : Strand P} {fr : Frame P} {sink : P} {name : St
   have root' : q.root = .binding f.act name := root
   have stays (there : n.strand? s = some x) : SinkQueueApart s q n := by
     intro y hy
-    obtain rfl := Option.some.inj (hy.symm.trans there)
+    rw [Option.some.inj (hy.symm.trans there)]
     exact queue x here
   by_cases own : src = .strand s
   · subst own
@@ -232,5 +234,30 @@ theorem resultUntouchedAtSink {st : Strand P} {fr : Frame P} {sink : P} {name : 
   exact (advances h step (before pre src post u u' rfl past step future)).1
 
 #print axioms resultUntouchedAtSink
+
+/-- The reached sink takes the original failure after its own queued releases
+and any intervening sources, whenever its ordinary return step is taken. -/
+theorem savedFailureReturnedAtSink {st : Strand P} {fr : Frame P} {sink : P} {name : String}
+    {T : Type} {copy : T → Bool} {ty : T} {v : Owned} {place : Place} {sources : List StepSource}
+    (root : (st.reached place).root = .binding fr.act name)
+    (reach : Reaches c env (Machine.start c) m) (atSink : AtSink s st fr sink m)
+    (stored : m.store.get? (st.reached place) = some (.owned v))
+    (takes : TakesToReturn copy [(place, ty)] [] (Code.rowAt c sink fr.act))
+    (releases : ∀ x, m.strand? s = some x → ∀ p walk,
+      .release p walk ∈ x.pending → p.overlaps (st.reached place) = false)
+    (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (path : Confluence.Path (stepAt c env) m sources n)
+    (before : OnReturnPath c env m sources n (BeforeReturnRow s)) :
+    n.store.get? (st.reached place) = some (.owned v) ∧
+    ∀ x, n.strand? s = some x → x.pending = [] → ∀ after, stepAt c env n (.strand s) = some after →
+      (∃ store events, execRow x.reach (Code.rowAt c sink fr.act) n.store [] = .ok store events (.ret [v])) ∧
+      CallerReceives st fr v after := by
+  obtain ⟨_, x, here, _, _, _, _, keeps⟩ := failure_at_sink reach atSink stored takes sources n path before
+  obtain ⟨held, returns⟩ := keeps (resultUntouchedAtSink root reach atSink releases values rows before)
+  refine ⟨held, fun y hy pending after step => ?_⟩
+  rw [Option.some.inj (hy.symm.trans here)] at pending ⊢
+  exact returns after pending step
+
+#print axioms savedFailureReturnedAtSink
 
 end Kernel.CallProof
