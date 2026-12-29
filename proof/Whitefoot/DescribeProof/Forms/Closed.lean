@@ -140,7 +140,7 @@ theorem edge_closes_with_slots (h : Here R src m prior s f strand fn s0 st0 inpu
     logged := logged
     extras := fun x mem => (going.extras x mem).elim
       (fun only => (owed_unreferred quiet (hidden only.reserved)).unselected)
-      fun spent => owed_unselected (OwnWrite.recording premises h.ready h.at_) quiet spent.2
+      fun spent => owed_unselected (ExitHistory.recording premises.source) quiet spent.2
     formal := fun x mem => ((states_referents laws code (accepted_wellFormed R src accepts reads laws) _ _ h.state).acts
       laws (StateProof.Extend.wellFormed_iff.1 h.wellFormed) formed).own (going.bound x mem)
     follows := along_follows laws writes h.ready h.wellFormed h.formed h.follows going.along on

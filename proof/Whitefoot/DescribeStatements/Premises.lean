@@ -77,7 +77,7 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
 
 /-- The body `b` does not declare by reference a binding that keeps a value a
 return at `pos` returns until its activation ends, where the function has
-several results: a function returns owned values only [REF-3].
+several results: a function returns owned values only [REF-3]. -/
 def ReturnSlotsOwned {T : Type} (results : List String) (b : Body T) (pos : SPos) : Prop :=
   results.length ≠ 1 → ∀ i, i < results.length → ∀ t, b.decl? (hiddenName s!"ret{i}" pos) ≠ some (t, .ref)
 
