@@ -282,7 +282,7 @@ theorem created {w : Witness R} (accepts : R.Accepts src) (reads : R.Reads src)
   rw [takenEq, state] at transfer
   have formed := (formed_append (transfers_formed R src accepts reads _ st _ transfer)).1
   obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st _ [] (as ++ after) transfer named rfl
-  obtain ⟨_, _, map⟩ := map_read reads hf
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
   obtain ⟨u, arg, actual⟩ := row_typed reads laws hf map reading
     (fun _ h => held_at reads hf map wf wanted h)
     (roots_typed reads hf map.toMapGiven wf wanted) wf typed gives formed
