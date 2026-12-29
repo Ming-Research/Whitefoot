@@ -16,7 +16,7 @@ private def appendBoundary : Option (Bool × Bool × Bool × Bool) := do
   let (s, caller, passed) ← ms.findSome? fun m => (readyOf m).findSome? fun (s, g) =>
     match rowOf l m s g with
     | some (.ok _ _ (.call pt args _ _)) =>
-      if pt == entry then some (s, g.act, args) else none
+      if pointOf pt == entry then some (s, g.act, args) else none
     | _ => none
   let h ← passed.lookup "window"
   let q := Place.binding caller (binderName "w" [0])
@@ -56,7 +56,8 @@ private def joined : Option Bool := do
     match st.frames, st.resultTo with
     | [f], some dest =>
       (CalleeNames.layoutOf l).supplied f.point == some "shared_close#1" && f.dests.isEmpty &&
-        last.store.get? (resultPlace f.act) == some result && call.moment.store.get? dest == some result
+        (p.run l).any fun m => (m.strand? st.id).any fun child =>
+          child.completed && child.result == some result && call.moment.store.get? dest == some result
     | _, _ => false
 
 #guard joined == some true
