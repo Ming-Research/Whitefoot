@@ -331,6 +331,8 @@ import Fixtures.MemberFirstRow
 import Fixtures.MemberOldValue
 import Fixtures.MemberBinder
 import Fixtures.MemberLayers
+import Fixtures.LaunchValues
+import Fixtures.LaunchRows
 import Fixtures.MemberLaunch
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
