@@ -458,6 +458,21 @@ theorem passed_ranges (agree : DeclarationAgrees R src t sig ty written d)
   rw [← eq, agree.ranges p (List.mem_of_getElem? there)]
   exact Option.some.inj modes
 
+private theorem owned_parameters {params : List (RootEntry (R.setting src).toRelSetting)}
+    {bindings : List (String × Held)}
+    (pass : passArgs t.params (params.map (·.held)) = .ok bindings)
+    (refs : ¬ ∃ p ∈ t.params, p.2 ≠ .owned) : ∀ e ∈ params, ∃ w, e.held = .owned w := by
+  have empty := no_reference_inputs (t := t) (passed_modes pass).2 refs
+  unfold referenceInputs at empty
+  have owned : ∀ e ∈ params, ∃ w, e.held = .owned w := by
+    intro e he
+    have off := List.filter_eq_nil_iff.1 empty e.held (List.mem_map_of_mem he)
+    cases eq : e.held with
+    | owned w => exact ⟨w, rfl⟩
+    | ref => rw [eq] at off; exact (off rfl).elim
+    | range => rw [eq] at off; exact (off rfl).elim
+  exact owned
+
 /-- Declared calls have no separate value accesses. Only a host with
 reference parameters needs a comparison of observed places. -/
 theorem host_compared {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
@@ -474,15 +489,7 @@ theorem host_compared {before : List (Act (R.setting src))} {info : CallInfo (R.
   · unfold callCompared
     rw [accesses, List.mapM_nil]
     exact checked refs
-  have empty := no_reference_inputs (t := t) (passed_modes pass).2 refs
-  unfold referenceInputs at empty
-  have owned : ∀ e ∈ params, ∃ w, e.held = .owned w := by
-    intro e he
-    have off := List.filter_eq_nil_iff.1 empty e.held (List.mem_map_of_mem he)
-    cases eq : e.held with
-    | owned w => exact ⟨w, rfl⟩
-    | ref => rw [eq] at off; exact (off rfl).elim
-    | range => rw [eq] at off; exact (off rfl).elim
+  have owned := owned_parameters (R := R) (src := src) (t := t) (params := params) pass refs
   apply InPlaceCalls.compared_none accesses
   intro p hp
   rw [← ret.1] at hp
@@ -528,6 +535,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
     StoresFold a1 ∧ StoreTyped (R.setting src) (st.applyAll before) a1 ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
+      ((¬ ∃ p ∈ t.params, p.2 ≠ .owned) → info.refs = [] ∧ ∀ e ∈ params, ∃ w, e.held = .owned w) ∧
       (((∃ p ∈ t.params, p.2 ≠ .owned) → comparedApart (R.setting src) info.sig a1.store params [] = true) →
         ∀ u, callCompared (R.setting src) (st.applyAll before) info u a1.store params = true) ∧
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -564,7 +572,10 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     ret ranges owned places
   refine ⟨destination, resumed, waits_, callee.trans same, kind, same, contract, ctx, type.trans agree.result.1,
     folds, InPlaceCalls.covered_typed h.laws wf (InPlaceCalls.arguments_rooted good) cov,
-    params, targets, passed, host_compared (R := R) (src := src) (t := t) declared good ret passedArgs a1.store, ?_⟩
+    params, targets, passed, ?_, host_compared (R := R) (src := src) (t := t) declared good ret passedArgs a1.store, ?_⟩
+  · intro none_
+    have owned_ := owned_parameters (R := R) (src := src) (t := t) (params := params) passedArgs none_
+    exact ⟨InPlaceCalls.refs_none good ret owned_, owned_⟩
   intro u hu cover
   obtain ⟨other, args_, _, owned_, _⟩ := each u hu cover
   have otherHeld := operands_of_references agree formed pass ctx good args_ owned_ control (actual u hu cover)
