@@ -1524,17 +1524,7 @@ theorem step_records (reach : R.ReachedWith K m) (step : stepStrand R.code R.env
             have same : a ≠ f.act := by
               intro equal
               have frame : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-              have origin := StackOrder.frameOrigin reach mem f frame
-              have first := congrArg Prod.fst equal
-              rcases begins with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, _, eq⟩ | ⟨_, _, _, eq⟩
-              · have lt := StackOrder.counted reach mem frame
-                rw [← equal, eq] at lt
-                exact Nat.lt_irrefl _ lt
-              · rw [eq, ← origin] at first
-                exact origin_ne_child _ _ first.symm
-              · have lt := StackOrder.counted reach mem frame
-                rw [← equal, eq] at lt
-                exact Nat.lt_irrefl _ lt
+              exact begins.fresh (equal.symm ▸ reach.2.2.1.allocated mem frame)
             exact .inr (.inl ⟨begun, st, f, store, es, ctl, args, run, res, begins, fun new =>
               passed fun name => (row_quiet reach run res st.id same name).trans (new name)⟩)
     · exact .inl ((join_silent hend hs hc hex hp mode (StackOrder.result_plain reach) step).quiet a)

@@ -167,16 +167,11 @@ theorem caller_quiet (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
       rcases step_records reach raw a with same | ⟨_, _, _, _, _, _, _, _, _, begins, _⟩ |
           ⟨st, f, _, _, _, run, _, eq, _⟩
       · exact same
-      · rcases begins with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, _, eq⟩ | ⟨_, _, _, eq⟩
-        · rw [eq] at there
-          exact (BegunFrames.call_unnumbered _ there).elim
-        · rw [eq] at there
-          exact (BegunFrames.start_unnumbered _ there).elim
-        · rw [eq] at there
-          exact (BegunFrames.call_unnumbered _ there).elim
+      · exact (begins.fresh there).elim
       · obtain ⟨_, _, found, due, mode, callers, frames⟩ := run
         have ids := (FrameSteps.ready (tracking R) reach live0 (List.mem_of_find?_eq_some found)).ids f
           (by rw [frames]; exact List.mem_cons_self)
+        change f.act.1 = st.id at ids
         have same : t = s := by
           rw [← ExitOthers.strand_id found, ← ids, ← eq, own]
         subst same
@@ -282,9 +277,9 @@ theorem return_quiet (h : DescribePremises w permits src env start received)
   have mem : strand ∈ made.strands := List.mem_of_find?_eq_some row.running
   have inFrames : g ∈ strand.frames := by rw [frames]; exact List.mem_cons_self
   have count := StackOrder.counted goodMade mem inFrames
-  have origin := StackOrder.frameOrigin goodMade mem g inFrames
+  have origin : g.origin = g.act.1 := StackOrder.frameOrigin goodMade mem g inFrames
   have inv := FrameStep.inv_reaches reachMade (FrameStep.inv_start (R.started src start received))
-  have allocated : FrameStep.Allocated made g.act := ⟨count, by rw [← origin]; exact inv.frames _ mem g inFrames⟩
+  have allocated : FrameStep.Allocated made g.act := goodMade.2.2.1.allocated mem inFrames
   have first : Quiet g.act (made.emit s (events.map RowEvent.toEvKind)).trace x.trace := by
     obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOf (c := R.started src start received)
       step row.running due mode frames row.row

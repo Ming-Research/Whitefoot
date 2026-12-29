@@ -60,17 +60,13 @@ theorem passed_held (reach : R.run.Reached m) (step : stepAt R.code R.env m (.st
     {i : Nat} {ts : List Place} {b : RefSupport}
     (last : lastBind n.trace (.binding act name) = some (i, ts, b)) (uses : UsesState ts b o) :
     n.heldAt o (.statement act.1) = true := by
-  have fresh : ¬ FrameStep.Allocated m act := by
-    rcases passes with ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
-    · exact BegunFrames.call_unnumbered _
-    · exact BegunFrames.start_unnumbered _
-    · exact BegunFrames.call_unnumbered _
+  have fresh : ¬ FrameStep.Allocated m act := passes.fresh
   obtain ⟨v, arg, target, rfl⟩ := passed (FrameSteps.unrecorded reach act fresh) name i ts b last
   obtain ⟨rest, stack⟩ := run.2.2.2.2.2
   have leaves := StateHeld.row_leaves atomicStackHolds reach run stack res
   rcases passes with ⟨entry, dests, next, rfl, rfl⟩ | ⟨entry, dest, next, walk, rfl, _⟩ | ⟨entry, rel, rfl, rfl⟩
   · have frame : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
-    have origin := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
+    have origin : f.origin = f.act.1 := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
     change n.heldAt o (.statement f.origin) = true
     rw [origin]
     refine row_still reach step run res (fun _ eq => by cases eq) ?_
@@ -81,7 +77,7 @@ theorem passed_held (reach : R.run.Reached m) (step : stepAt R.code R.env m (.st
     rw [none_] at target
     cases target
   · have frame : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
-    have origin := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
+    have origin : f.origin = f.act.1 := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
     change n.heldAt o (.statement f.origin) = true
     rw [origin]
     exact row_still reach step run res (fun _ eq => by cases eq)
