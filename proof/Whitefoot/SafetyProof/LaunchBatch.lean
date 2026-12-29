@@ -58,7 +58,9 @@ theorem batchOfRow (reach : Reaches c env (Machine.start c) u)
   let site := ((u.afterRow st.id u.store []).counts g.origin).sites
   let out := (startMembers base st.id g.origin site cs st.reach 0 es).1
   have start : (base.counts g.origin).started = (u.counts g.origin).started :=
-    congrArg Counts.started (Launch.preparedCount u st.id g.origin u.store [])
+    by
+      have same := congrArg Counts.started (Launch.preparedCount u st.id g.origin u.store [])
+      exact same
   have store : base.store = u.store := Machine.afterRow_store u st.id u.store []
   have unchanged : base.objects = u.objects ∧ base.ended = u.ended := by
     unfold base Launch.prepare Launch.incrementSite Machine.afterRow
@@ -104,7 +106,6 @@ theorem batchOfRow (reach : Reaches c env (Machine.start c) u)
     rw [same, ← start]
     exact got
   · intro i e he j cl hj
-    dsimp only
     rw [eq.1, ← start]
     exact Launch.startedCopy base st.id g.origin site cs st.reach 0 es he
       (fun x hx => (args e (List.mem_of_getElem? he) x hx).1) (before _ (Nat.le_add_right _ _)) hj
@@ -172,7 +173,7 @@ theorem sourceBatch (L : MemberLaunch code env ms p j st g es cs q y k)
   obtain ⟨fs, store, evs, ready⟩ := L.running
   have row := ready.row
   have src := SiteCode.launch_row (c := code.code) row
-  obtain ⟨site, _, made, cells, finish⟩ := src
+  obtain ⟨site, here, made, cells, finish⟩ := src
   change execRow st.reach (Code.rowAt code.code g.point g.act) (ms j).store [] = _ at row
   rw [finish] at row
   change RowResult.ok (ms j).store [] (.overlap es cs q) = _ at row
@@ -205,7 +206,7 @@ theorem sourceBatch (L : MemberLaunch code env ms p j st g es cs q y k)
     refine ⟨outside.2 e he x hx, check.2.2.2.2.2 _ ?_, argFree made e he x hx⟩
     exact List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨x, hx, rfl⟩⟩
   have batch := batchOfRow L.begins.begins.running.1 ready L.choice L.begins.begins.step prior extra args
-  refine ⟨src, batch, initial, ?_⟩
+  refine ⟨⟨site, here, made, cells, finish⟩, batch, initial, ?_⟩
   intro z t f _ _ _ _ _ _ _ _ success
   exact ((SiteCode.rowAt_plain (c := code.code) names f.point f.act).checked
     _ _ _ _ _ batch.resources.plain (by simp) success).1
