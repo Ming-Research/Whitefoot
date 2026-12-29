@@ -106,4 +106,19 @@ def borrowedIndex (name : String) : Option (List PathAccess) := do
 #guard borrowedIndex "Ring" == some [⟨false, .mk (.refParam "p") [.index "k"]⟩]
 #guard borrowedIndex "Slots" == some []
 
+/-- A template passes `move x` to a function taking T by value. Its
+argument is read at T = u8 and consumed at T = Box<u8> [FN-2, EFF-5]. -/
+def movedEffect (t : Ty) : Option (List PathAccess) := do
+  let callee : Boundary Ty RelClause :=
+    { params := [⟨"item", .owned, t⟩], results := [], row := [], waits := false
+      requires := [], ensures := [], supplied := false }
+  let call : Modules.CallW :=
+    { callee := default, args := [("item", .move ⟨"x", [], default⟩)], site := default }
+  let read := fun (_ : Modules.PlaceW) => some ({ paths := [.mk (.binding "x") []] } : ActualPlaces)
+  let site ← callAt "take" callee call read (fun _ => some "value")
+  return (byValueEffects site.args).map (·.access)
+
+#guard movedEffect Ty.u8 == some [⟨false, .mk (.binding "x") []⟩]
+#guard movedEffect (Ty.prelude "Box" [Ty.u8]) == some [⟨true, .mk (.binding "x") []⟩]
+
 end Kernel.ReadProgram.Fixtures
