@@ -1342,6 +1342,45 @@ structure ReadOrigins where
   source : String
   conditions : List (String × Cond)
 
+/-- Each forbidden conjunction pairs a record's guard with an input
+excluded by that record. Only choices used by this read are needed. -/
+def exclusions (st : State σ) (choices : Cond) : List Cond :=
+  st.joins.flatMap fun (g, j, ins) =>
+    (choices.filter fun w => w.join == j && !ins.contains w.input).map fun w => w :: g
+
+/-- An edge satisfies its own literal and contradicts other inputs of
+the same join. A remaining empty conjunction rules the edge out. -/
+def specializeRoute (w : Took) (cs : List Cond) : List Cond :=
+  (cs.filter fun c => c.all fun u => u.join != w.join || u.input == w.input).map fun c =>
+    c.filter fun u => u.join != w.join
+
+abbrev RouteTable := List (String × List Cond)
+
+/-- Distinguish an unseen source from one reached without restrictions.
+Two guards can leave the same restriction after different choices. -/
+def addRoute (table : RouteTable) (x : String) (cs : List Cond) : RouteTable :=
+  if cs.any List.isEmpty then table else
+    let common := match table.lookup x with
+      | none => cs
+      | some old => old.filter fun c => cs.any fun d => d.all c.contains && c.all d.contains
+    (x, common) :: table
+
+def routeStep (table : RouteTable) (e : String × RefJoin) : RouteTable :=
+  match table.lookup e.1 with
+  | none => table
+  | some cs => e.2.inputs.foldl (fun t input =>
+      addRoute t input.2 (specializeRoute ⟨e.2.choice, input.1⟩ cs)) table
+
+/-- Propagate from this read's root in the order used by RefSelection.origin.
+Each edge contributes once, including when several inputs share a child. -/
+def routeTable (st : State σ) (s : RefSelection) (targets : List (String × RefTarget)) : RouteTable :=
+  let choices := (s.joins.flatMap fun e => e.2.inputs.map fun i => (⟨e.2.choice, i.1⟩ : Took)) ++
+    targets.flatMap fun t => t.2.cond
+  s.joins.foldl routeStep [(s.root, st.exclusions choices.eraseDups)]
+
+def routeAllows (table : RouteTable) (name : String) (c : Cond) : Bool :=
+  (table.lookup name).any fun cs => cs.all fun d => !(d.all c.contains)
+
 /-- Resolve each reference value from its older nodes once. Aliases use
 the same origin or join, and each join contributes only its incoming
 edges. The table at a read contains only the joins reachable from it. -/
@@ -1354,7 +1393,7 @@ def readTargets (st : State σ) (ref : String) : Option (RefSelection × List (S
     | .ver (.joined j ins) =>
       let known := st.joins.filter (·.2.1 == j)
       let live := ins.zipIdx.filterMap fun (name, i) => do
-        guard (known.isEmpty || known.any (fun e => e.2.2.contains i))
+        guard (!(known.any fun e => e.1.isEmpty) || known.any (fun e => e.2.2.contains i))
         let source ← prior name
         return (i, source)
       if live.isEmpty then acc else
@@ -1380,11 +1419,13 @@ def readTargets (st : State σ) (ref : String) : Option (RefSelection × List (S
     | some node => State.targetInputs node.kind
         (fun ts => ts.map fun t => (name, { t with cond := cond ++ t.cond })) (fun _ _ => [])
     | none => []
-  let targets := targets.filter fun (_, t) =>
-    st.joins.all fun (whenEntered, j, inputs) =>
+  let selection : RefSelection := { root := selected.source, joins := reachable.reverse }
+  let routes := st.routeTable selection targets
+  let targets := targets.filter fun (name, t) =>
+    routeAllows routes name t.cond && st.joins.all fun (whenEntered, j, inputs) =>
       !(whenEntered.all t.cond.contains) ||
         t.cond.all fun choice => choice.join != j || inputs.contains choice.input
-  return ({ root := selected.source, joins := reachable.reverse }, targets)
+  return (selection, targets)
 
 def selectedReadTargets (st : State σ) (ref : String) (v : SValuation)
     (memo : List (String × Option Held)) : List RefTarget :=

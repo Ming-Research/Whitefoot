@@ -989,6 +989,9 @@ condition. Check the contract selection and the version selection together. -/
 The same inner join is reached under distinct guards. -/
 private def sharedWindows (parents : Nat) (missing : Option Nat) : State ChapterSettingCases.σ :=
   let base := joinedWindows false
+  let entries : List (SNode ChapterSettingCases.σ) := ["a", "b"].flatMap fun x =>
+    [⟨entryVerName ("param" ++ x), .ver (.value ("&" ++ x)), .ref (.one slotsT)⟩,
+     ⟨entryVerName x, .ver .base, .owned slotsT⟩]
   let nodes : List (SNode ChapterSettingCases.σ) :=
     [⟨"top", .ver (.joined "top" (List.replicate parents "outer" ++ ["left"])), .ref (.one slotsT)⟩,
      ⟨"outer", .ver (.joined "outer" ["joined", "joined", "left"]), .ref (.one slotsT)⟩]
@@ -998,7 +1001,8 @@ private def sharedWindows (parents : Nat) (missing : Option Nat) : State Chapter
   let records : List (Cond × String × List Nat) := restrictions.zipIdx.filterMap fun (g, i) =>
     if missing == some i then none else some (g, "j", [0])
   { base with
-      nodes := nodes ++ base.nodes
+      nodes := nodes ++ entries ++ base.nodes
+      known := base.known.map fun (r, d) => (r, { d with parameter := "param" ++ r })
       joins := ([], "top", List.range (parents + 1)) :: ([], "outer", [0, 1, 2]) :: records }
 
 private def sharedRead (st : State ChapterSettingCases.σ) (root : String)

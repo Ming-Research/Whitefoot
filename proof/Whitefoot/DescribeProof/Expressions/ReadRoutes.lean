@@ -9,8 +9,7 @@ down each input of each join. A read through the reference takes them from
 `State.readTargets`, which visits each node once: a node several routes lead to
 has one entry, under the conditions all of them have, and the inputs a join left
 out give none. `readTargets_selected` is that at an arrival the two select the
-same target, where the state keeps the inputs the target's conditions name
-(`InputsKept`).
+same target under the active join records.
 -/
 
 namespace Kernel
@@ -268,7 +267,7 @@ def liveInputs (st : State σ) (j : String) (ins : List String) (prior : String 
     List (Nat × State.ReadOrigins) :=
   let known := st.joins.filter (·.2.1 == j)
   ins.zipIdx.filterMap fun (name, i) => do
-    guard (known.isEmpty || known.any (fun e => e.2.2.contains i))
+    guard (!(known.any fun e => e.1.isEmpty) || known.any (fun e => e.2.2.contains i))
     let source ← prior name
     return (i, source)
 
@@ -299,16 +298,17 @@ def storedTargets (st : State σ) : String × Cond → List (String × RefTarget
   | none => []
 
 /-- Whether the state's joins keep each input a target's conditions name. -/
-def entered (st : State σ) : String × RefTarget → Bool := fun (_, t) =>
-  st.joins.all fun (whenEntered, j, inputs) =>
+def entered (st : State σ) (routes : State.RouteTable) : String × RefTarget → Bool := fun (name, t) =>
+  State.routeAllows routes name t.cond && st.joins.all fun (whenEntered, j, inputs) =>
     !(whenEntered.all t.cond.contains) ||
       t.cond.all fun choice => choice.join != j || inputs.contains choice.input
 
 theorem readTargets_eq (st : State σ) (ref : String) :
     st.readTargets ref = ((st.nodes.foldr (originStep st) ([], [])).1.lookup (st.canon ref)).bind fun selected =>
-      some ({ root := selected.source,
-              joins := ((st.nodes.foldr (originStep st) ([], [])).2.foldl reachStep ([selected.source], [])).2.reverse },
-        (selected.conditions.flatMap (storedTargets st)).filter (entered st)) := rfl
+      let sel : RefSelection := { root := selected.source,
+        joins := ((st.nodes.foldr (originStep st) ([], [])).2.foldl reachStep ([selected.source], [])).2.reverse }
+      let ts := selected.conditions.flatMap (storedTargets st)
+      some (sel, ts.filter (entered st (st.routeTable sel ts))) := rfl
 
 /-- The nodes that a reference value's walk stops at, goes on from, or finds
 nothing at. -/
@@ -377,7 +377,7 @@ structure Entries (l : List (SNode σ)) (acc : List (String × State.ReadOrigins
   named : ∀ x s, acc.1.lookup x = some s → x ∈ l.map (·.name) ∧ s.source ∈ l.map (·.name) ∧ Keyed s.conditions
   joined : ∀ e ∈ acc.2, e.1 ∈ l.map (·.name)
   leads : ∀ x ∈ l.map (·.name), ∀ t,
-    (st.targetsOf st.nodes.length x).filter (RefTarget.selected v memo) = [t] → InputsKept st t.cond →
+    (st.targetsOf st.nodes.length x).filter (RefTarget.selected v memo) = [t] → v.choosesIn st →
       ∃ s, acc.1.lookup x = some s ∧ LeadsTo st v memo acc.2 s t
 
 variable {st v memo}
@@ -388,7 +388,7 @@ theorem Entries.add {l : List (SNode σ)} {acc : List (String × State.ReadOrigi
     {joins : List (String × RefJoin)} (more : joins = acc.2 ∨ ∃ j, joins = (n.name, j) :: acc.2)
     (source : s.source ∈ (n :: l).map (·.name)) (keyed : Keyed s.conditions)
     (leads : ∀ t, (st.targetsOf st.nodes.length n.name).filter (RefTarget.selected v memo) = [t] →
-      InputsKept st t.cond → LeadsTo st v memo joins s t) :
+      v.choosesIn st → LeadsTo st v memo joins s t) :
     Entries st v memo (n :: l) ((n.name, s) :: acc.1, joins) := by
   refine ⟨fun x s' found => ?_, fun e inside => ?_, fun x inside t one kept => ?_⟩
   · dsimp only at found
@@ -431,7 +431,7 @@ theorem Entries.add {l : List (SNode σ)} {acc : List (String × State.ReadOrigi
 theorem Entries.pass {l : List (SNode σ)} {acc : List (String × State.ReadOrigins) × List (String × RefJoin)} {n : SNode σ}
     (E : Entries st v memo l acc)
     (none_ : ∀ t, (st.targetsOf st.nodes.length n.name).filter (RefTarget.selected v memo) = [t] →
-      InputsKept st t.cond → False) : Entries st v memo (n :: l) acc := by
+      v.choosesIn st → False) : Entries st v memo (n :: l) acc := by
   refine ⟨fun x s found => ?_, fun e inside => List.mem_cons_of_mem _ (E.joined e inside), fun x inside t one kept => ?_⟩
   · obtain ⟨a, b, c⟩ := E.named x s found
     exact ⟨List.mem_cons_of_mem _ a, List.mem_cons_of_mem _ b, c⟩
@@ -583,7 +583,7 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
       rw [own y read] at found
       exact ⟨y, input, found⟩
     have taken : ∀ t, (st.targetsOf st.nodes.length n.name).filter (RefTarget.selected v memo) = [t] →
-        InputsKept st t.cond → ∃ i s u, v.took j = some i ∧
+        v.choosesIn st → ∃ i s u, v.took j = some i ∧
           (i, s) ∈ liveInputs st j ins (fun x => acc.1.lookup (st.canon x)) ∧ LeadsTo st v memo acc.2 s u ∧
           t = { u with cond := [⟨j, i⟩] ++ u.cond } := by
       intro t one kept
@@ -592,21 +592,21 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
       have read : y ∈ n.reads := by
         rw [reads]
         exact List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 input)
-      obtain ⟨s, found, leads⟩ := E.leads y (older y read) u below fun w listed =>
-        kept w (List.mem_append_right _ listed)
+      obtain ⟨s, found, leads⟩ := E.leads y (older y read) u below kept
       refine ⟨i, s, u, took, ?_, leads, rfl⟩
       unfold liveInputs
       refine List.mem_filterMap.2 ⟨(y, i), input, ?_⟩
-      have keeps : ((st.joins.filter (·.2.1 == j)).isEmpty ||
+      have keeps : (!((st.joins.filter (·.2.1 == j)).any fun e => e.1.isEmpty) ||
           (st.joins.filter (·.2.1 == j)).any (fun e => e.2.2.contains i)) = true := by
-        rcases kept ⟨j, i⟩ (List.mem_append_left _ List.mem_cons_self) with apart | ⟨e, listed, same, has⟩
-        · have empty : st.joins.filter (·.2.1 == j) = [] :=
-            List.filter_eq_nil_iff.2 fun e listed => by simpa using apart e listed
-          rw [empty]
-          rfl
-        · rw [Bool.or_eq_true]
-          refine .inr (List.any_eq_true.2 ⟨e, List.mem_filter.2 ⟨listed, by simpa using same⟩, ?_⟩)
-          exact List.contains_iff_mem.2 has
+        cases h : (st.joins.filter (·.2.1 == j)).any (fun e => e.1.isEmpty) with
+        | false => rfl
+        | true =>
+          obtain ⟨e, listed, empty⟩ := List.any_eq_true.1 h
+          obtain ⟨mem, same⟩ := List.mem_filter.1 listed
+          obtain ⟨k, has, atK⟩ := kept e mem (by rw [List.isEmpty_iff.1 empty]; rfl)
+          rw [show e.2.1 = j by simpa using same, took] at atK
+          cases atK
+          exact Bool.or_eq_true.2 (.inr (List.any_eq_true.2 ⟨e, listed, List.contains_iff_mem.2 has⟩))
       dsimp only
       rw [keeps, own y read, found]
       rfl
@@ -686,14 +686,157 @@ theorem entries_all (well : st.WellFormed = true) : ∀ (l before : List (SNode 
 
 end Entries
 
-/-! ## The read's own selection -/
+/-! ## Restrictions common to the routes reaching a source -/
 
-/-- Where the reference's paths select one target at an arrival, and the state
-keeps the inputs the target's conditions name, a read through the reference
-selects it, under conditions that hold. -/
-theorem readTargets_selected {st : State σ} (well : st.WellFormed = true) {v : SValuation} (chooses : v.choosesIn st)
+private def Avoids (v : SValuation) (cs : List Cond) : Prop :=
+  ∀ c ∈ cs, v.holds c ≠ true
+
+private def ReachedBy (v : SValuation) (table : State.RouteTable) (x : String) : Prop :=
+  ∃ cs, table.lookup x = some cs ∧ Avoids v cs
+
+private theorem avoids_exclusions {st : State σ} {v : SValuation}
+    (chooses : v.choosesIn st) (choices : Cond) : Avoids v (st.exclusions choices) := by
+  intro c hc held
+  obtain ⟨⟨g, j, ins⟩, listed, hc⟩ := List.mem_flatMap.1 hc
+  obtain ⟨w, hw, rfl⟩ := List.mem_map.1 hc
+  have pair : (w.join == j && !ins.contains w.input) = true := (List.mem_filter.1 hw).2
+  obtain ⟨same, missing⟩ := Bool.and_eq_true.1 pair
+  have guardHeld : v.holds g = true := holds_iff.2 fun u hu =>
+    holds_iff.1 held u (List.mem_cons_of_mem _ hu)
+  obtain ⟨i, hi, took⟩ := chooses _ listed guardHeld
+  have atW := holds_iff.1 held w List.mem_cons_self
+  dsimp only at hi took
+  rw [show w.join = j by simpa using same, took] at atW
+  have has : ins.contains w.input = true := List.contains_iff_mem.2 ((Option.some.inj atW) ▸ hi)
+  rw [has] at missing
+  cases missing
+
+private theorem avoids_edge {v : SValuation} {cs : List Cond} {w : Took}
+    (safe : Avoids v cs) (took : v.took w.join = some w.input) :
+    Avoids v (State.specializeRoute w cs) := by
+  intro d hd held
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hd
+  obtain ⟨listed, compatible⟩ := List.mem_filter.1 hc
+  apply safe c listed
+  refine holds_iff.2 fun u hu => ?_
+  by_cases same : u.join = w.join
+  · have inp : u.input = w.input := by
+      simpa [same] using List.all_eq_true.1 compatible u hu
+    rw [same, inp, took]
+  · exact holds_iff.1 held u (List.mem_filter.2 ⟨hu, by simpa using same⟩)
+
+private theorem reached_keep {v : SValuation} {table : State.RouteTable} {x : String}
+    (old : ReachedBy v table x) (y : String) (ds : List Cond) :
+    ReachedBy v (State.addRoute table y ds) x := by
+  unfold State.addRoute
+  split
+  · exact old
+  obtain ⟨cs, found, safe⟩ := old
+  by_cases same : x = y
+  · subst y
+    rw [found]
+    refine ⟨cs.filter (fun c => ds.any fun d => d.all c.contains && c.all d.contains), by simp, ?_⟩
+    exact fun c hc => safe c (List.mem_filter.1 hc).1
+  · exact ⟨cs, by simp [List.lookup_cons, same, found], safe⟩
+
+private theorem reached_add {v : SValuation} {ds : List Cond} (safe : Avoids v ds)
+    (table : State.RouteTable) (x : String) : ReachedBy v (State.addRoute table x ds) x := by
+  have possible : ds.any List.isEmpty = false := by
+    cases h : ds.any List.isEmpty with
+    | false => rfl
+    | true =>
+      obtain ⟨c, hc, empty⟩ := List.any_eq_true.1 h
+      exact (safe c hc (by rw [List.isEmpty_iff.1 empty]; rfl)).elim
+  unfold State.addRoute
+  rw [possible, ite_eq_right Bool.false_ne_true]
+  cases table.lookup x with
+  | none => exact ⟨ds, by simp, safe⟩
+  | some old =>
+    refine ⟨old.filter (fun c => ds.any fun d => d.all c.contains && c.all d.contains), by simp, ?_⟩
+    intro c hc held
+    obtain ⟨d, hd, both⟩ := List.any_eq_true.1 (List.mem_filter.1 hc).2
+    apply safe d hd
+    exact holds_iff.2 fun w hw => holds_iff.1 held w
+      (List.contains_iff_mem.1 (List.all_eq_true.1 (Bool.and_eq_true.1 both).1 w hw))
+
+private def sendRoute (j : String) (cs : List Cond) (t : State.RouteTable) (edge : Nat × String) :=
+  State.addRoute t edge.2 (State.specializeRoute ⟨j, edge.1⟩ cs)
+
+private theorem send_keep {v : SValuation} {x : String} (j : String) (cs : List Cond) :
+    ∀ (edges : List (Nat × String)) (t : State.RouteTable), ReachedBy v t x →
+      ReachedBy v (edges.foldl (sendRoute j cs) t) x
+  | [], _, h => h
+  | _ :: es, _, h => send_keep j cs es _ (reached_keep h _ _)
+
+private theorem send_taken {v : SValuation} {j : String} {i : Nat} {cs : List Cond} {y : String}
+    (safe : Avoids v cs) (took : v.took j = some i) :
+    ∀ (edges : List (Nat × String)) (t : State.RouteTable), edges.lookup i = some y →
+      ReachedBy v (edges.foldl (sendRoute j cs) t) y
+  | [], _, h => by cases h
+  | (k, z) :: es, t, h => by
+    rw [List.lookup_cons] at h
+    cases eq : i == k with
+    | true =>
+      rw [eq, ite_eq_left rfl] at h
+      cases h
+      have same : i = k := by simpa using eq
+      subst k
+      exact send_keep j cs es _ (reached_add (avoids_edge (w := ⟨j, i⟩) safe took) t z)
+    | false =>
+      rw [eq, ite_eq_right Bool.false_ne_true] at h
+      exact send_taken safe took es _ h
+
+private theorem route_follow {v : SValuation} {o : String} :
+    ∀ (l : List (String × RefJoin)) (table : State.RouteTable) (x : String), ReachedBy v table x →
+      l.foldl (RefJoin.follow v.took) (some x) = some o →
+      ReachedBy v (l.foldl State.routeStep table) o
+  | [], _, _, h, eq => by cases eq; exact h
+  | (name, j) :: l, table, x, h, eq => by
+    rw [List.foldl_cons] at eq ⊢
+    by_cases same : x = name
+    · subst x
+      obtain ⟨cs, found, safe⟩ := h
+      rw [follow_here] at eq
+      cases e : (v.took j.choice).bind (fun i => j.inputs.lookup i) with
+      | none => rw [e, follow_none] at eq; cases eq
+      | some y =>
+        rw [e] at eq
+        obtain ⟨i, took, hy⟩ := Option.bind_eq_some_iff.1 e
+        refine route_follow l _ y ?_ eq
+        unfold State.routeStep
+        dsimp only
+        rw [found]
+        exact send_taken safe took j.inputs table hy
+    · rw [follow_other same] at eq
+      refine route_follow l _ x ?_ eq
+      unfold State.routeStep
+      split
+      · exact h
+      · exact send_keep _ _ _ _ h
+
+private theorem route_allows {st : State σ} {v : SValuation} {s : RefSelection} {o : String}
+    (chooses : v.choosesIn st) (origin : s.origin v.took = some o)
+    (ts : List (String × RefTarget)) {c : Cond} (holds : v.holds c = true) :
+    State.routeAllows (st.routeTable s ts) o c = true := by
+  have reached : ReachedBy v (st.routeTable s ts) o := by
+    unfold State.routeTable
+    refine route_follow s.joins _ s.root ?_ origin
+    unfold ReachedBy
+    rw [List.lookup_cons, beq_self_eq_true, ite_eq_left rfl]
+    exact ⟨_, rfl, avoids_exclusions chooses _⟩
+  obtain ⟨cs, found, safe⟩ := reached
+  unfold State.routeAllows
+  rw [found]
+  refine List.all_eq_true.2 fun d hd => ?_
+  cases e : d.all c.contains with
+  | false => rfl
+  | true => exact (safe d hd (holds_iff.2 fun w hw =>
+      holds_iff.1 holds w (List.contains_iff_mem.1 (List.all_eq_true.1 e w hw)))).elim
+
+/-- A conditional record can restrict a route only under its guard. -/
+theorem readTargets_chosen {st : State σ} (well : st.WellFormed = true) {v : SValuation} (chooses : v.choosesIn st)
     {memo : List (String × Option Held)} {ref : String} {t : RefTarget}
-    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v memo) = [t]) (kept : InputsKept st t.cond) :
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v memo) = [t]) :
     ∃ c, v.holds c = true ∧ st.selectedReadTargets ref v memo = [{ t with cond := c }] := by
   have named : st.canon ref ∈ st.nodes.map (·.name) := by
     cases found : st.node? (st.canon ref) with
@@ -716,7 +859,7 @@ theorem readTargets_selected {st : State σ} (well : st.WellFormed = true) {v : 
     exact wf_canon well n mem
   rw [← targetsOf_canon self] at one
   obtain ⟨s, found, o, c, node, ts, t0, b, follow, entry, holds, node_, kind, only, rfl⟩ :=
-    (entries_all (memo := memo) well st.nodes [] rfl).leads _ named t one kept
+    (entries_all (memo := memo) well st.nodes [] rfl).leads _ named t one chooses
   have keyed := ((entries_all (v := v) (memo := memo) well st.nodes [] rfl).named _ s found).2.2
   have chosen0 : RefTarget.selected v memo t0 = true := by
     have inside : t0 ∈ ts.filter (RefTarget.selected v memo) := by
@@ -742,6 +885,10 @@ theorem readTargets_selected {st : State σ} (well : st.WellFormed = true) {v : 
     rw [eq, List.append_nil, leads _ List.mem_cons_self]
     exact follow
   rw [origin]
+  generalize hroutes : st.routeTable
+    { root := s.source,
+      joins := ((st.nodes.foldr (originStep st) ([], [])).2.foldl reachStep ([s.source], [])).2.reverse }
+    (s.conditions.flatMap (storedTargets st)) = table
   obtain ⟨before, after, split⟩ := List.append_of_mem entry
   have apart : ∀ e ∈ before ++ after, e.1 ≠ o := by
     unfold Keyed at keyed
@@ -780,7 +927,7 @@ theorem readTargets_selected {st : State σ} (well : st.WellFormed = true) {v : 
         · cases inside
     · cases inside
   have rest : ∀ l : List (String × Cond), (∀ e ∈ l, e.1 ≠ o) →
-      ((l.flatMap (storedTargets st)).filter (entered st)).filterMap (fun (name, t) =>
+      ((l.flatMap (storedTargets st)).filter (entered st table)).filterMap (fun (name, t) =>
         if some o == some name && t.selected v memo then some t else none) = [] := by
     intro l others
     refine List.filterMap_eq_nil_iff.2 fun x inside => ?_
@@ -804,7 +951,7 @@ theorem readTargets_selected {st : State σ} (well : st.WellFormed = true) {v : 
     dsimp only
     rw [holds_append, holds, Bool.true_and]
   have enters : ∀ u : RefTarget, RefTarget.selected v memo u = true →
-      entered st (o, { u with cond := c ++ u.cond }) = true := by
+      entered st table (o, { u with cond := c ++ u.cond }) = true := by
     intro u chosen
     have all_ : v.holds (c ++ u.cond) = true := by
       unfold RefTarget.selected at chosen
@@ -812,6 +959,9 @@ theorem readTargets_selected {st : State σ} (well : st.WellFormed = true) {v : 
       rw [holds_append, holds, chosen.1]
       rfl
     unfold entered
+    refine Bool.and_eq_true.2 ⟨?_, ?_⟩
+    · rw [← hroutes]
+      exact route_allows chooses origin _ all_
     dsimp only
     refine List.all_eq_true.2 fun e listed => ?_
     obtain ⟨when_, j, inputs⟩ := e
@@ -834,7 +984,7 @@ theorem readTargets_selected {st : State σ} (well : st.WellFormed = true) {v : 
         rw [ne]
         rfl
   have middle : ∀ us : List RefTarget,
-      ((us.map fun u => (o, ({ u with cond := c ++ u.cond } : RefTarget))).filter (entered st)).filterMap
+      ((us.map fun u => (o, ({ u with cond := c ++ u.cond } : RefTarget))).filter (entered st table)).filterMap
         (fun (name, t) => if some o == some name && t.selected v memo then some t else none) =
       (us.filter (RefTarget.selected v memo)).map fun u => { u with cond := c ++ u.cond } := by
     intro us
@@ -860,6 +1010,13 @@ theorem readTargets_selected {st : State σ} (well : st.WellFormed = true) {v : 
     List.filterMap_append, rest before fun e inside => apart e (List.mem_append_left _ inside),
     rest after fun e inside => apart e (List.mem_append_right _ inside), here, middle ts, only]
   rfl
+
+/-- Compatibility for ordinary reads whose execution also supplies TargetKept. -/
+theorem readTargets_selected {st : State σ} (well : st.WellFormed = true) {v : SValuation} (chooses : v.choosesIn st)
+    {memo : List (String × Option Held)} {ref : String} {t : RefTarget}
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v memo) = [t]) (_kept : InputsKept st t.cond) :
+    ∃ c, v.holds c = true ∧ st.selectedReadTargets ref v memo = [{ t with cond := c }] :=
+  readTargets_chosen well chooses one
 
 end FormsProof
 
