@@ -18,18 +18,23 @@ namespace WindowRecords
 
 theorem windowRef_written {op : WinOp} {x : String} {i : Nat} (mem : (x, i) ∈ windowRefs op) :
     ∃ r, (x, r) ∈ windowWrites op ∧ r.atWindow := by
-  cases op <;> simp [windowRefs] at mem
-  all_goals
-    first
-    | obtain ⟨rfl, rfl⟩ := mem
-    | rcases mem with (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
-  all_goals
-    first
-    | exact ⟨{ path := [] }, by decide, rfl, rfl, .inl rfl⟩
-    | exact ⟨{ path := [], selection := .window "filled" }, by decide, rfl, rfl, .inr ⟨_, rfl⟩⟩
-    | exact ⟨{ path := [], selection := .window "free" }, by decide, rfl, rfl, .inr ⟨_, rfl⟩⟩
-    | exact ⟨{ path := [], selection := .window "next" }, by decide, rfl, rfl, .inr ⟨_, rfl⟩⟩
-    | exact ⟨{ path := [], selection := .window "last" }, by decide, rfl, rfl, .inr ⟨_, rfl⟩⟩
+  let matchesWindow := fun (r : RowRegion) =>
+    (r.path.isEmpty && r.suffix.isEmpty) && match r.selection with
+      | .whole | .window _ => true
+      | _ => false
+  have checked : (windowRefs op).all (fun a =>
+      (windowWrites op).any fun w => w.1 == a.1 && matchesWindow w.2) = true := by
+    unfold matchesWindow
+    cases op <;> decide
+  obtain ⟨⟨y, r⟩, member, hit⟩ := List.any_eq_true.mp (List.all_eq_true.mp checked (x, i) mem)
+  obtain ⟨name, shape⟩ := Bool.and_eq_true.mp hit
+  have eq : y = x := beq_iff_eq.mp name
+  subst y
+  obtain ⟨both, kind⟩ := Bool.and_eq_true.mp shape
+  obtain ⟨path, suffix⟩ := Bool.and_eq_true.mp both
+  refine ⟨r, member, List.isEmpty_iff.mp path, List.isEmpty_iff.mp suffix, ?_⟩
+  change (match r.selection with | .whole | .window _ => true | _ => false) = true at kind
+  cases sel : r.selection <;> simp [sel] at kind ⊢
 
 end WindowRecords
 
