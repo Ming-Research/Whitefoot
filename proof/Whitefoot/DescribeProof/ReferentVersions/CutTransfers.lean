@@ -127,8 +127,8 @@ theorem restrict_overlay {a b : Owned} (takes : TakesAt N final input) (room : R
     have eq := takes (cut ++ p) (by rw [tagsTo_append, Option.bind_some, held]; exact named)
       (reach_more left held l) (reach_more right actual r)
     rwa [rel_at?_append, rel_at?_append input, held, actual, Option.bind_some, Option.bind_some] at eq
-  · intro p hp tag ps qs grow l r a1 b1
-    refine room (cut ++ p) hp tag ps qs (by rw [tagsTo_append, Option.bind_some, held]; exact grow)
+  · intro p hp hp' tag ps qs grow l r a1 b1
+    refine room (cut ++ p) hp hp' tag ps qs (by rw [tagsTo_append, Option.bind_some, held]; exact grow)
       (reach_more left held l) (reach_more right actual r) ?_ ?_
     · rw [rel_at?_append, held]
       exact a1
