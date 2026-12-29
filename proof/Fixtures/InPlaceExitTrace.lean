@@ -71,4 +71,34 @@ theorem ordinary {m : Machine SourcePt} {prior : List (Machine SourcePt)} {f : F
   obtain ⟨y, mem, here, a, out, traced, reads, value⟩ := old
   exact ⟨y, mem, here, a, out, .inl traced, reads, value⟩
 
+variable {m atEnd : Machine SourcePt} {prior : List (Machine SourcePt)} {f : Frame SourcePt}
+  {rs : List Owned} {p : SPt} {a : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+
+/-- Even with an arbitrary earlier history the direct branch cannot
+substitute another result or the machine after a different set of events. -/
+theorem direct_agrees (direct : R.DirectExit src m prior s f rs atEnd p a out)
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {actual : List Owned}
+    (found : m.strand? s = some strand)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store events (.ret actual)) :
+    rs = actual ∧ atEnd = m.afterRow s store events := by
+  obtain ⟨_, _, _, _, lookup, step, endEq, _⟩ := direct
+  cases Option.some.inj (lookup.symm.trans found)
+  cases step.symm.trans ran
+  exact ⟨rfl, endEq⟩
+
+/-- On the first row the ordinary trace cannot hide a wrong return value. -/
+theorem first_result (first : First s f.readAct (m :: prior))
+    (only : ∀ y ∈ (R.symbolic src).exits, { y.point with tag := "" } = SPt.of f.point →
+      ∃ q acts, SymCode.into (R.symbolic src) y.point = .step q acts ∧ AtCall R src q)
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {actual : List Owned}
+    (found : m.strand? s = some strand)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store events (.ret actual)) (wrong : rs ≠ actual) :
+    ¬ R.EndsAt src m prior s f rs atEnd := by
+  rintro ⟨y, mem, here, _, _, trace, _⟩
+  rcases trace with old | direct
+  · exact no_trace old first (.inr (only y mem here))
+  · exact wrong (direct_agrees direct found ran).1
+
 end Kernel.InPlaceExitTrace
