@@ -221,6 +221,28 @@ theorem along_acts (laws : StateLaws σ)
     · intro pre next post eq quiet d e inputs earlier
       exact change (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
         (.cons st act pre a b d prior inputs here earlier)
+  | known st act acts a b c prior y g out val here _ ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    have wf := (Identities.perform_ok laws well formed.1).2
+    refine ih wf formed.2 ?_ ?_
+    · rintro w ⟨⟨u, batch, given, cov, fresh, one, output⟩, _⟩ cover
+      have old := start u given cov
+      have supplied : AtFormals st (u.supply batch) (inv a) := by
+        unfold AtFormals
+        rw [evalAll_supply u st batch fresh]
+        exact old
+      cases quiet : act.quiet with
+      | true =>
+        have eq := quiet_arrival quiet one
+        have keep := (Extend.perform_quiet laws (Extend.wellFormed_iff.1 well) act formed.1 quiet).1
+        rw [eq]
+        exact supplied.kept well wf keep.adds.nodes keep.roots keep.known output.1
+      | false =>
+        exact change [] act acts rfl quiet a b prior (.nil st a prior) (u.supply batch)
+          ⟨u, batch, given, rfl, fresh⟩ (coversUnder_supply batch fresh cov) supplied w one output cover
+    · intro pre next post eq quiet d e inputs earlier
+      exact change (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
+        (.known st act pre a b d prior y g inputs val here earlier)
 
 theorem AtFormals.measures (before : AtFormals st v P) (laws : StateLaws σ) (well : st.WellFormed = true) :
     AtFormals st.readMeasures v P := by

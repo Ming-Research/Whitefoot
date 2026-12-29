@@ -120,5 +120,13 @@ theorem valid_prefix {acts : List (Act σ)} {prior out : SValuation → Prop}
     intro pre next post eq d e inputs earlier
     exact safe (act :: pre) next post (congrArg (List.cons act) eq) d e inputs
       (.cons st act pre a b d prior inputs here earlier)
+  | known st act acts a b c prior y g out val here rest ih =>
+    obtain ⟨w, from_, _⟩ := (acts_back rest possible).1
+    obtain ⟨u, batch, hu, cover, fresh, one, _⟩ := from_.1
+    obtain ⟨_, _, binding, spared⟩ := safe [] act acts rfl a b prior (.nil st a prior) u hu cover batch fresh one
+    refine ih possible (binding.step one spared live) ?_
+    intro pre next post eq d e inputs earlier
+    exact safe (act :: pre) next post (congrArg (List.cons act) eq) d e inputs
+      (.known st act pre a b d prior y g inputs val here earlier)
 
 end Kernel.ReferentVersions

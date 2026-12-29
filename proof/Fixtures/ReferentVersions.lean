@@ -571,7 +571,7 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
       let h : SPt := { fn, pos, tag := "header" }
       let .header .. := SymCode.into c h | throw s!"missing header at {pos}"
       let some hs := Kernel.stateAt c p.derives h | throw s!"missing header state at {pos}"
-      let (atHeader, values, _) ← ArrivalMoments.walk history c p.derives (arrival.store, arrival.history)
+      let (atHeader, values, _) ← ArrivalMoments.walk id history c p.derives (arrival.store, arrival.history)
         u arrival.took (SPt.of f.point) a v (edge.passed.length + 2) h
       unless check [seenOf hs values atHeader []] do throw s!"disagreement at header {pos}"
       headers := headers + 1
