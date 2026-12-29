@@ -178,3 +178,17 @@ theorem creationAtFinish {R : Reader} {src : SourceProgram} {start : EntryStart}
   createBinding L batch path x target
 
 end Probe.FirstLaunch
+
+namespace Probe.FirstLaunch
+open Kernel Kernel.MemberEntry
+
+/-- Even an empty member must pass the check for work left in its frame. -/
+theorem returnAtBirth {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} {m u b : Machine SourcePt} {s y : StrandId}
+    {child : Strand SourcePt} {f : Frame SourcePt} {k : MemberKey}
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f]) :
+    CutOperands R src b child f b.store (.finish (.ret [])) :=
+  edge.emptyReturn lookup frames
+
+end Probe.FirstLaunch
