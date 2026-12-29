@@ -738,7 +738,7 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
     {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
     (placed : RootsPlaced R src m prior s f a) (known : act.WritesTyped st) {v : SValuation} (hv : held v)
     (cover : CoversUnder (R.setting src) st a v) {p : Place} {h : Option Held} (at_ : WrittenAt st v a p h act)
-    (stands : WriteStands st v a act) (leaves : act.Leaves st h) {a1 : ArrivalAt (R.setting src)}
+    (stands : WriteStands st v a act) {a1 : ArrivalAt (R.setting src)}
     (put : a.store.put p h = some a1.store) (entry : a1.entry = a.entry) (place : a1.place = a.place) : StoreTyped (R.setting src) (st.perform act) a1 := by
   letI := R.bodyTypes src
   have laws := K.premises.laws
@@ -746,13 +746,13 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
   simp only [State.actsFormed, Bool.and_true] at formed
   cases act with
   | write root path wk ver =>
-    obtain ⟨own, whole, _⟩ := stands
+    obtain ⟨own, whole, value⟩ := stands
     have none_ := unreferred wf sep own
     refine write_typed K outside on placed hv cover rfl at_ rfl put (by simp only [attributedWrite, none_]) entry place
       fun old mem hold => ?_
     exact direct_typed laws wf cover none_ known at_ whole value put place old mem hold
   | through ref path wk ver =>
-    obtain ⟨kind, valid, resolves, _⟩ := stands
+    obtain ⟨kind, valid, resolves, value⟩ := stands
     have at_' := at_
     obtain ⟨⟨t, only, goes⟩, gives⟩ := at_
     have into : WritesInto st v t.root (Act.through ref path wk ver : Act (R.setting src)) := ⟨t, only, rfl⟩
@@ -805,7 +805,7 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
     (fun v hv cover => ⟨(written v hv cover).1, (written v hv cover).2, leaves v hv cover⟩) makes put
     fun v hv cover a1 stored entry place => ?_
   obtain ⟨at_, stands⟩ := written v hv cover
-  exact change_typed K led ready outside row.1 (row.2.2 v hv cover) known hv cover at_ stands (leaves v hv cover) (by rw [stored]; exact put)
+  exact change_typed K led ready outside row.1 (row.2.2 v hv cover) known hv cover at_ stands (by rw [stored]; exact put)
     entry place
 
 end DescribeProof.OwnWriteTyped

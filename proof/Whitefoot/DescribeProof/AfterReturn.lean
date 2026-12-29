@@ -364,7 +364,7 @@ theorem held_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
     have old := ih y0 earlier shorter (running_of_stepAt step)
       (fun n rest sub' => between n rest (sub'.trans (List.suffix_cons _ _))) prev atPrev
     have reach := (good y (newest_reached ex)).1
-    rcases Parameters.step_holding (R := R) (good y0 (newest_reached earlier)).1 reach step
+    rcases Parameters.step_holding (R := R) (good y0 (newest_reached earlier)).1 reach.arrived step
       (List.mem_of_find?_eq_some atPrev) (List.mem_of_find?_eq_some found)
       ((ExitOthers.strand_id found).trans (ExitOthers.strand_id atPrev).symm) with same | empty | empty
     · exact same.symm ▸ old
