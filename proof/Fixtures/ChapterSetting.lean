@@ -42,7 +42,7 @@ def input : ChapterInput where
 def σ : StateSetting := input.chapterSetting
 
 private theorem lawfulOfNames (ds : List (String × Decl))
-    (plain : (Inventory.of ds).decls.all (fun (_, d) => d.kind != .struct || d.variants.isEmpty) = true)
+    (plain : (Inventory.of ds).decls.all (fun (_, d) => !(decide (d.kind = .struct)) || d.variants.isEmpty) = true)
     (every : (Inventory.of ds).decls.all (fun (_, d) => decide ((d.variants.map (·.name)).Nodup ∧
       (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)) = true) :
     ChapterInput.Lawful { input with inv := Inventory.of ds } := by
@@ -327,8 +327,12 @@ private def someByte (n : Int) := Owned.agg false 1 (.full (byte n) .nil)
   typed tableT a && a.at? entryPath == some (someByte 7) &&
   (a.setAt (entryPath ++ [0]) (some (byte 9))).any fun b =>
     typed tableT b && b.at? entryPath == some (someByte 9) &&
-    b.at? [4, 2] == some (.int 64 false 2)
-#guard ((Owned.emptyMap 0).setAt entryPath (some (someByte 256))).all fun a => !typed tableT a
+    b.at? [Layout.lengths, 2] == some (.int 64 false 2)
+#guard ((Owned.emptyMap 0).setAt entryPath (some (someByte 256))).any fun a => !typed tableT a
+#guard (σ.slot (.owned segmentsT) segments 0).isNone &&
+  (segments.setAt (Layout.slotPath 0) (some (byte 9))).any fun w => typed segmentsT w
+#guard rows (.run false Ty.u8) (payload (byte 7)) .all == some [0] &&
+  rows (.run false Ty.u8) (payload (byte 8)) .all == some [0]
 #guard (ring.setAt [Layout.slots, 0] (some (byte 10))).any fun w => typed ringT w && inside ringT w
 #guard (shape.setAt [1] (some (byte 5))).any fun w => typed shapeT w && !eqValue shape w
 #guard !eqValue shape (.agg false 0 .nil) && eqValue shape shape

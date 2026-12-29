@@ -2,14 +2,11 @@ import Whitefoot.ChapterSettingProof.Equality
 import Whitefoot.ChapterSettingProof.Presence
 
 /-!
-# Which laws of `StateLaws` the chapters' setting is still to be proved to meet
+# Laws of the chapters' setting
 
-`ChapterSettingProof/Parts.lean`, `Layout.lean`, `Values.lean` and `Windows.lean` prove most
-laws of `ChapterInput.chapterSetting`. Each other one is a statement here, open until
-its proof: #2085 proves those of the operation table's rows and #2084 those of
-types, measures and parts. `ChapterInput.stateLaws` gives `StateLaws` of the
-setting from them, so a law added to `StateLaws` is proved or stated here in
-the same change.
+`ChapterInput.stateLaws` combines the proofs in `ChapterSettingProof` with
+the operation table laws (#2085) and measure fact laws (#2113). Each new
+law of `StateLaws` needs a proof or a statement here in the same change.
 -/
 
 namespace Kernel
@@ -150,12 +147,12 @@ theorem chapterPartReplaced : ChapterPartReplaced := fun _ L => ChapterInput.rep
 theorem chapterSlotsTyped : ChapterSlotsTyped := by
   intro I L ty el a c k typed elem found
   exact ChapterInput.occupied L.plain typed
-    (.cons _ [] el el (.slot k el elem) (.nil _ _)) found
+    (.cons _ [] el el (.slot k el elem) (.nil _ _)) (by simpa only [List.append_nil] using found)
 
 theorem chapterEntriesTyped : ChapterEntriesTyped := by
   intro I L ty el a c k typed elem found
   exact ChapterInput.occupied L.plain typed
-    (.cons _ [] el el (.entry k el elem) (.nil _ _)) found
+    (.cons _ [] el el (.entry k el elem) (.nil _ _)) (by simpa only [List.append_nil] using found)
 
 theorem chapterSlotInside : ChapterSlotInside := fun I _ => ChapterInput.slot_inside (I := I)
 
@@ -198,7 +195,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   measure_facts_names := measureFactsNames I L
   row_facts_stable := rowFactsStable I L
   measure_facts_stable := measureFactsStable I L
-  ranges := ChapterInput.ranges (I := I)
+  ranges := chapterRanges I L
   variants := ChapterInput.variants_law
   parts := chapterParts I L
   part_replaced := chapterPartReplaced I L
@@ -215,12 +212,12 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   slots_apart := ChapterInput.slots_apart
   steps_fields := ChapterInput.steps_fields
   steps_payloads := ChapterInput.steps_payloads
-  measure_inside := ChapterInput.measure_inside (I := I)
+  measure_inside := chapterMeasureInside I L
   lookup_reads := ChapterInput.lookup_reads
   slots_beside := ChapterInput.slots_beside
   part_slots := ChapterInput.part_slots
   entries_no_field := ChapterInput.entries_no_field
-  projection_row_slots := ChapterInput.projection_row_slots (I := I)
+  projection_row_slots := chapterProjectionRowSlots I L
   projection_slots := ChapterInput.projection_slots
   referent_no_value := ChapterInput.referent_no_value
   int_no_referent := ChapterInput.int_no_referent
