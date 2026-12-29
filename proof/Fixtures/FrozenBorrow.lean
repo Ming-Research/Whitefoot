@@ -1,4 +1,5 @@
 import Fixtures.RowPlaces
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.FrozenBorrow
 import Whitefoot.PremiseFormsProof
 
@@ -227,8 +228,16 @@ theorem childRow (env : Env) :
     execRow child.reach childContext.row born.store [] =
       .ok born.store childEvents (.goto frame.point) ∧
     LocalRow childContext env childEvents (.goto frame.point) childOps := by
-  refine ⟨rfl, rfl, compose ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
+  refine ⟨rfl, ?_, compose ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
     handlesCounted_of_handlesCountedAt (by decide +kernel)⟩ ?_ ?_⟩
+  · have first : RowAdvance child.reach childContext.row born.store incoming [.access incoming none]
+        (.read frozenValue fun _ => .finish (.goto frame.point)) born.store :=
+      .read (v := preRead) rfl rfl rfl
+    have second : RowAdvance child.reach (.read frozenValue fun _ => .finish (.goto frame.point))
+        born.store value [.access value none] (.finish (.goto frame.point)) born.store :=
+      .read (v := useValue.result) rfl rfl rfl
+    rw [first.runs, second.runs, execRow]
+    rfl
   · refine ⟨rfl, ?_, pair (a := incoming) (b := value) ?_ ?_,
       pair (a := incoming) (b := value) ?_ ?_, trivial, ?_, ?_, ?_⟩
     · simp [childEvents, RowEvent.validOrigin, incoming, value]
@@ -265,5 +274,127 @@ theorem noHandle :
     cases eq
   · obtain ⟨v, eq, _⟩ := (h zero List.mem_cons_self).1
     cases eq
+
+end RowPlaces.Frozen
+
+namespace RowPlaces.Frozen
+
+open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
+
+/- The entry may receive either a reference through both handles or
+a reference to the inner handle, which it then reads itself. -/
+def innerId : ObjId := ([], 1)
+def inside : Place := ⟨.frozen innerId, []⟩
+def innerLink : Link := ⟨frozenValue, innerId⟩
+def nestedStart (p : Place) : EntryStart :=
+  { loan with args := OwnFixture.EntryArguments.passes "r" p
+              objects := [⟨.frozen, 1, .handle innerId, Owned.handles⟩,
+                ⟨.frozen, 1, OwnFixture.u 5, Owned.handles⟩] }
+
+def nested (p : Place) : Context Nat :=
+  ⟨Machine.startAt 0 [] (nestedStart p), { id := [], frames := [probeFrame] }, probeFrame,
+    .read param.place fun h => match h with
+    | .ref q _ => .read q fun v => match v with
+      | .owned (.handle i) => .read ⟨.frozen i, []⟩ fun _ => .finish (.goto 1)
+      | _ => .finish (.goto 1)
+    | _ => .outside "expected a reference"⟩
+
+def arg (p : Place) : Read :=
+  ⟨[], (nested p).machine.store, param.place, param, .ref p⟩
+def fromArg (p : Place) (v : Owned) : Read :=
+  ⟨[.access param none], (nested p).machine.store, p, {kind := .read, place := p}, .owned v⟩
+def passedLoan (p : Place) (ls : List Link) : Loan :=
+  ⟨ls, p, .ref p, (nested p).machine.store, 0⟩
+def bothLinks := [innerLink, callerLink "k"]
+def inherited : Evaluation :=
+  ⟨fromArg inside (OwnFixture.u 5), .borrowed (arg inside) (passedLoan inside bothLinks) 2⟩
+
+private theorem nestedKind (p : Place) (l : Link) (hl : l ∈ bothLinks) :
+    Kind (nested p).machine l.obj .frozen := by
+  simp only [bothLinks, List.mem_cons, List.not_mem_nil, or_false] at hl
+  intro ob get
+  rcases hl with rfl | rfl <;>
+    change some ({kind := .frozen, handles := 1} : Obj) = some ob at get <;> cases get <;> rfl
+
+theorem inheritedBoth : Checked (nested inside) inherited innerId := by
+  have first : Occurs (nested inside) (arg inside) := ⟨⟨_, .entry⟩, rfl, rfl, rfl⟩
+  have lookup : ∀ l ∈ bothLinks, l.atStore (nested inside).machine.store := by
+    intro l hl
+    simp only [bothLinks, List.mem_cons, List.not_mem_nil, or_false] at hl
+    rcases hl with rfl | rfl <;> rfl
+  refine ⟨⟨⟨_, .step .entry (.read (a := param) (v := .ref inside) rfl rfl rfl)⟩, rfl, rfl, rfl⟩,
+    .borrowed first ⟨[], rfl⟩ ⟨.inner innerLink entryLoan.formation.1 rfl, lookup,
+      .inl List.mem_cons_self, rfl⟩ ?_ lookup ⟨Nat.zero_le _, ?_, lookup⟩ (nestedKind inside) rfl⟩
+  · exact ⟨⟨"r", rfl⟩, rfl, ⟨[inside], rfl, by decide +kernel⟩, by decide +kernel,
+      by decide +kernel, by decide +kernel⟩
+  · intro l hl
+    change l ∈ bothLinks at hl
+    simp only [bothLinks, List.mem_cons, List.not_mem_nil, or_false] at hl
+    rcases hl with rfl | rfl <;> exact List.all_eq_true.mp (by decide +kernel)
+
+def container := nested frozenValue
+def middle := fromArg frozenValue (.handle innerId)
+def outer := Route.borrowed (arg frozenValue) (passedLoan frozenValue [callerLink "k"]) 2
+def lastRead : Read :=
+  ⟨[.access param none, .access value none], container.machine.store, inside,
+    {kind := .read, place := inside}, .owned (OwnFixture.u 5)⟩
+
+theorem readInner : Checked container ⟨middle, outer⟩ zero := by
+  have first : Occurs container (arg frozenValue) := ⟨⟨_, .entry⟩, rfl, rfl, rfl⟩
+  have lookup : ∀ l ∈ [callerLink "k"], l.atStore container.machine.store := by
+    intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    rfl
+  refine ⟨⟨⟨_, .step .entry (.read (a := param) (v := .ref frozenValue) rfl rfl rfl)⟩, rfl, rfl, rfl⟩,
+    .borrowed first ⟨[], rfl⟩ ⟨entryLoan.formation.1, lookup, .inl List.mem_cons_self, rfl⟩
+    ?_ lookup ⟨Nat.zero_le _, ?_, lookup⟩ ?_ rfl⟩
+  · exact ⟨⟨"r", rfl⟩, rfl, ⟨[frozenValue], rfl, by decide +kernel⟩, by decide +kernel,
+      by decide +kernel, by decide +kernel⟩
+  · intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    exact List.all_eq_true.mp (by decide +kernel)
+  · exact fun l hl => nestedKind frozenValue l (List.mem_cons_of_mem _ hl)
+
+theorem newCrossing : Checked container ⟨lastRead, .nested outer zero middle⟩ innerId := by
+  refine ⟨⟨⟨_, .step (.step .entry (.read (a := param) (v := .ref frozenValue) rfl rfl rfl))
+    (.read (a := value) (v := .owned (.handle innerId)) rfl rfl rfl)⟩, rfl, rfl, rfl⟩,
+    .nested ⟨readInner.use, ⟨[], rfl⟩, rfl, rfl⟩ readInner.source ?_ ?_ rfl
+      (nestedKind frozenValue innerLink List.mem_cons_self)⟩
+  · intro l hl
+    change l ∈ bothLinks at hl
+    simp only [bothLinks, List.mem_cons, List.not_mem_nil, or_false] at hl
+    rcases hl with rfl | rfl <;> rfl
+  · intro l hl
+    change l ∈ bothLinks at hl
+    simp only [bothLinks, List.mem_cons, List.not_mem_nil, or_false] at hl
+    rcases hl with rfl | rfl <;> exact List.all_eq_true.mp (by decide +kernel)
+
+theorem shareThroughBorrow :
+    Selected container lastRead.prior ⟨middle, some (outer, zero)⟩ innerId ∧
+    ¬ Selected container middle.prior ⟨middle, some (outer, zero)⟩ innerId := by
+  refine ⟨⟨⟨readInner.use, ⟨[], rfl⟩, rfl, rfl⟩, readInner.source⟩, fun h => ?_⟩
+  obtain ⟨rest, eq⟩ := h.1.earlier
+  have := congrArg List.length eq
+  simp at this
+
+theorem layeredLive :
+    ∀ l ∈ bothLinks, container.machine.liveRoot l.obj (.frozen l.obj) = true :=
+  newCrossing.source.allLive ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
+    handlesCounted_of_handlesCountedAt (by decide +kernel)⟩
+
+/-- The old handle has gone but its deferred cleanup has not run. -/
+def released : Machine SourcePt :=
+  match Machine.release Owned.handles initial [] (callerLink "k").place with
+  | .ok (m, _) => m
+  | .error _ => initial
+
+theorem premature :
+    released.store.get? frozenValue = initial.store.get? frozenValue ∧
+    released.liveRoot zero frozenValue.root = false ∧
+    ¬ Retained lent released.store released.trace := by
+  refine ⟨by decide +kernel, by decide +kernel, fun h => ?_⟩
+  have bad : (none : Option Held) = some (.owned (.handle zero)) :=
+    h.lookup (callerLink "k") List.mem_cons_self
+  cases bad
 
 end RowPlaces.Frozen
