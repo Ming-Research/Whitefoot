@@ -87,8 +87,7 @@ private theorem writes {inv : Inventory} (xs : List RowEntry) (ok : ∀ e ∈ xs
     have tail := ih (fun d hd => ok d (List.mem_cons_of_mem _ hd))
     have head := (paired (ok e (by simp))).2
     by_cases cat : e.entry.cat = .writes
-    · simp [byCat, paths, cat, regionsWritten, head cat] at tail ⊢
-      exact tail
+    · simpa [byCat, paths, cat, regionsWritten, head cat] using tail
     · simpa [byCat, paths, cat] using tail
 
 private theorem reads {inv : Inventory} (xs : List RowEntry) (ok : ∀ e ∈ xs, e.formedAt inv) (x : String) :
@@ -102,8 +101,7 @@ private theorem reads {inv : Inventory} (xs : List RowEntry) (ok : ∀ e ∈ xs,
     have head := (paired (ok e (by simp))).1
     by_cases cat : e.entry.cat = .reads
     · by_cases root : e.entry.root = x
-      · simp [byCat, paths, cat, root, regionsWritten, head] at tail ⊢
-        exact tail
+      · simpa [byCat, paths, cat, root, regionsWritten, head] using tail
       · simpa [byCat, paths, cat, root] using tail
     · simpa [byCat, paths, cat] using tail
 
