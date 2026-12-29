@@ -46,13 +46,13 @@ theorem savedFailureReturnScope {fn : SourceFn} (names : FnNames fn)
     (prm : RowParams) (src : Source) (caller : String) (s : Tree) (pos : SPos) (phase : Nat) :
     hiddenName "ret0" pos ∉ returnScope posInfo fn s pos phase (takenAt prm src caller fn.body s pos phase) := by
   intro mem
-  rcases List.mem_append.mp mem with taken | scoped
+  rcases List.mem_append.mp mem with taken | inScope
   · unfold takenAt takenNames at taken
     repeat' split at taken
     all_goals first
       | exact savedNameDiffersFromResult pos (List.mem_singleton.mp taken)
       | cases taken
-  · exact savedNameReserved pos (SourceNames.pointScope_plain names pos phase _ (List.mem_filter.mp scoped).1)
+  · exact savedNameReserved pos (SourceNames.pointScope_plain names pos phase _ (List.mem_filter.mp inScope).1)
 
 /-- The exit from phase 13 establishes no binding. The outgoing roots come
 from the source scope and therefore exclude the reserved result name. -/
@@ -152,6 +152,32 @@ theorem savedFailureSourceAtomicEnd (code : SourceCodeK) (pt : SourcePt) (act : 
   simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
   simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 12 from by decide, ↓reduceIte, plain]
 
+/-- In phase 9 a nonempty generated release list yields a scope exit to
+phase 4, and every queued release misses the saved binding. -/
+theorem savedFailureSourceReturnExit {Ty : Type} [DecidableEq Ty] (r : ReadBodies Ty) (cells : TypeCells Ty)
+    (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (fn : SourceFn) (pi : PosInfo)
+    (st : Strand SourcePt) (straight : st.redirect = [])
+    (names : FnNames fn) (plain : pt.caller = none) (found : src.fn? pt.fn = some fn)
+    (pos : posInfo fn pt.pos = some pi) (kind : pi.stmt.prod = "let_stmt")
+    (noMove : partMove? pi.scope pi.stmt = none) (phase : pt.phase = 9)
+    (ends : List String) (scope : ends = returnScope posInfo fn pi.stmt pt.pos 9
+      (takenAt (r.params cells prm) src pt.fn fn.body pi.stmt pt.pos 9))
+    (hasReleases : ((r.params cells prm).release pt act ends).isEmpty = false) :
+    Code.rowAt (⟨src, r.params cells prm⟩ : SourceCodeK) pt act =
+        .finish (.scopeExit ends ((r.params cells prm).release pt act ends) { pt with phase := 4 }) ∧
+      ∀ p walk, (p, walk) ∈ (r.params cells prm).release pt act ends →
+        (st.reached p).overlaps (st.reached (.binding act (hiddenName "ret0" pt.pos))) = false := by
+  constructor
+  · change sourceRowOf (r.params cells prm) src posInfo pt act = _
+    have stage : listStage? (r.params cells prm) src pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
+    simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
+    simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 9 from by decide, ← scope, hasReleases, Bool.false_eq_true,
+      ↓reduceIte, plain]
+  · intro p walk mem
+    apply savedFailureSourceReleases r cells prm pt act ends st straight _ mem
+    rw [scope]
+    exact savedFailureReturnScope names _ _ _ _ _ _
+
 /-- The forwarding activation's generated sink takes precisely its hidden
 result binding, with the copy flag supplied by the result's type. -/
 theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
@@ -197,6 +223,7 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
 #print axioms savedFailureLeavingRoots
 #print axioms savedFailureSourceJoinEntry
 #print axioms savedFailureSourceAtomicEnd
+#print axioms savedFailureSourceReturnExit
 #print axioms savedFailureSourceTake
 
 end Kernel.CallProof
