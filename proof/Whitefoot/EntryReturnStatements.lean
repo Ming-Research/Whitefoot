@@ -27,8 +27,9 @@ proved.
   the callee returns (`ReturnedReferencesValid`, proved), that what the clauses of
   a library or host function read is there (`SuppliedReturnsReadThere`, #2176),
   and that the state a close hands back satisfies its type's invariants
-  (`ClosedStatesHold`, #2176). It is in two halves, which
-  `returnsGiveGuarantees` puts together: `CalleesGuarantee` (#2189) and
+  (`ClosedStatesHold`, #2176, with the handback facts from #2303). It is in two halves, which
+  `returnsGiveGuarantees` puts together: `CalleesGuarantee`
+  (proved in `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
 - `InPlaceCallsDescribed` (#2192): all of it for a call that a row makes in
@@ -636,7 +637,7 @@ contract. For a function of the source, that each read reaches a value (`exitRea
 `ReturnedReferencesValid` and from what the obligation names and what its route
 binds (`FormsProof.exitReads_of`, of `ExitNamed` and `RouteFits`). `CalleesGuarantee`
 takes neither of those two, nor the source of each referent (`ExitSources`): its
-proof is to give them. -/
+proof gives them at the covered exit. -/
 def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events entry given dests resume,
@@ -817,14 +818,12 @@ structure CalleeGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ : Ent
   body : BodyGives R src m prior
   joined : JoinGives R src m prior
 
-/-- #2189. It takes nothing that a formed contract, the run of the callee or its
-entry gives: `ExitNamed`, `RouteFits`, `ExitSources` and that the call is given
-the contract of the function that ended are its proof's to show. Of a callee the
-build supplies, the earlier machine at its last row has its entry witness
-(`SuppliedEntered`) for both a body and a joined call. The trusted base
-gives its result (`SuppliedMeets`), what its clauses read is there
-(`ReadsThere.returns`), and `ClosedStateHolds` gives what a close's
-contract at the call says beyond the trusted one. -/
+/-- #2189. The proof identifies the declaration of the frame that returned.
+For source functions it establishes `ExitNamed`, `RouteFits` and `ExitSources`
+at the exit. For a supplied definition the trusted guarantee applies from
+the actual entry through the final row. `SuppliedReferencesValid` gives
+validity at the two bindings read through, independently of the postconditions.
+`ClosedStateHolds` gives the extra clauses of a close. -/
 def CalleesGuarantee : Prop :=
   JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →

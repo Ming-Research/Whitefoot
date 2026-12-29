@@ -117,7 +117,8 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   derivation asks of an arrival is among them: that each reference the clauses
   of a loop's header or of an invariant statement read through points where the
   state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
-  exit's clauses read through (`ExitSources`, see the body return account); that each write leaves a
+  exit's clauses read through (`ExitSources`, proved from saved entry versions
+  in `DescribeProof/CalleeEnds/ExitSources.lean`, #2189). Each write leaves a
   value (`WriteGives`), as the accounts of row evaluation, body returns and
   in-place calls in `research/investigations/spec-redesign/LEAN-L8/` explain;
   and that each value whose measure a relation of the state reads has
