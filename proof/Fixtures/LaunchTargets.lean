@@ -62,6 +62,47 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src 
   · exact .inl ⟨r, param⟩
   · exact .inr ⟨i, Nat.lt_of_lt_of_le lt le, frame, flow, r, tree, formed⟩
 
+/-- Compare the actual site key with the owner's native node key.
+The old walk uses the incoming ledger, before launch or any transfer. -/
+example {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Place}
+    {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
+    {n i : Nat} {history : Machine SourcePt → Ledger} (h : Ledger.OnPrefix c env ms src n history)
+    (le : i ≤ n) (g f : Frame SourcePt) (w : RefFlow) (loop : SPos) (r : String)
+    (e : LastBound) (q : TargetPlace) (v : Valuation) (x : Sel)
+    (incoming : (history (ms i)).now w.reads g.act r = e)
+    (owner : homeIn f.point.inside f.act r = g.act)
+    (entry : (launchLedger c env (ms n) f history).headers f.act (targetName loop r) = some e)
+    (path : e.whole = some q)
+    (numbers : offsetValues (q.offsets.map (launchOffset (history (ms i)) g.act)) = some v)
+    (held : ((ms i).store.root? (.binding g.act r)).bind Held.sel? = some x)
+    (kept : q.place.steps.all isKept = true)
+    (formed : shapedAlong siteCells v (launchStore (ms i) f) f.act q.place = true)
+    (first : concretize siteCells v (launchStore (ms i) f) f.act q.place =
+      some (LaunchTarget.named (LaunchFrame.rename f) x))
+    (live : LaunchTarget.Live tc rt holes v (launchStore (ms i) f) (launchStore (ms n) f)
+      f.act q.place (LaunchTarget.named (LaunchFrame.rename f) x))
+    (saved : LaunchTarget.Preserved tc rt (launchStore (ms i) f) (launchStore (ms n) f)
+      f.act q.place.root (LaunchTarget.named (LaunchFrame.rename f) x))
+    (k : Nat) (G : TargetMap) :
+    (siteReading c env history).targets (ms n) f (0, targetName loop r) =
+      (TargetIdentities.renew k (ms i).store g.act G (k, r)).map (LaunchTarget.named (LaunchFrame.rename f)) :=
+  LaunchTarget.liveTarget h le g f w loop r e q v x incoming owner entry path numbers held kept formed
+    first live saved k G
+
+private def memberFrame : Frame SourcePt :=
+  let outer : ActId := ([], 0)
+  let member : MemberAt := ⟨"main", [1], outer, [], [], [("a", outer)], []⟩
+  { point := { fn := "main", pos := [1], caller := some (.member member) }, act := ([1], 0), origin := [] }
+
+/-- Swapping owners must move the keyed base and both slots in order. -/
+example :
+    let a := Place.binding ([], 0) "a"
+    let b := Place.binding memberFrame.act "a"
+    LaunchTarget.named (LaunchFrame.rename memberFrame)
+      (.elems ⟨a, true⟩ [a.below (Layout.slotPath 3), a.below (Layout.slotPath 1)]) =
+      .elems ⟨b, true⟩ [b.below (Layout.slotPath 3), b.below (Layout.slotPath 1)] := by
+  rfl
+
 /-- Requiring a statement view at a pending counted launch rules out both
 forms of iteration view, even before its first member has started. -/
 theorem pendingLoop {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
