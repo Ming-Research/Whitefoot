@@ -236,6 +236,7 @@ theorem SupportWindow.host (h : SupportWindow w c j b)
     (ok : writePairs m x hs xs = .ok n) :
     RowEdit.addressTy R.tc n.store (R.rootTy F.all m.store) c = some b ∧
       ownedAt n.store (c.below [j]) = ownedAt m.store (c.below [j]) := by
+  obtain ⟨_, elem⟩ := h.elem
   have miss : ∀ y ∈ xs, y.1.overlaps (c.below [j]) = false := by
     intro y hy
     obtain ⟨_, place⟩ := ready_place ready (names y hy)
