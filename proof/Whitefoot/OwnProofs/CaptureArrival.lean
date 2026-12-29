@@ -383,28 +383,29 @@ theorem projection_choices (d : RowDone C P Ty) {G : TargetMap}
     RowBinding.Choices tracks d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s)
       d.f.act G (d.captures pre).input := by
   intro h mem valid
-  obtain ⟨w, pick, origin⟩ := selected h mem valid
-  have suffix := below h mem valid w pick origin
-  have paths := (RowEdit.prefix_good (d := d.toRowRun) cut.1).holders.paths h mem w.loc pick.member
+  obtain ⟨⟨value, targets, loc⟩, pick, origin⟩ := selected h mem valid
+  have suffix := below h mem valid ⟨value, targets, loc⟩ pick origin
+  have paths := (RowEdit.prefix_good (d := d.toRowRun) cut.1).holders.paths h mem loc pick.member
   obtain ⟨sel, keys, held, places, base⟩ :
-      ∃ (sel : Sel) (keys : List Place), w.held = sel.capture keys ∧
-        sel.places = w.targets ∧ sel.base? = w.held.base := by
-    have found := pick.places
-    cases eq : w.held with
+      ∃ (sel : Sel) (keys : List Place), value = sel.capture keys ∧
+        sel.places = targets ∧ sel.base? = value.base := by
+    have found : value.targets = some targets := pick.places
+    cases eq : value with
     | owned => rw [eq] at found; cases found
-    | ref q ks => exact ⟨.one q, ks, rfl, Option.some.inj (eq ▸ found : (Held.ref q ks).targets = some w.targets), rfl⟩
+    | ref q ks =>
+      rw [eq] at found
+      exact ⟨.one q, ks, rfl, Option.some.inj found, rfl⟩
     | range b es ks =>
       rw [eq] at found
       exact ⟨.elems b es, ks, rfl, Option.some.inj found, rfl⟩
-  refine ⟨w.loc, pick.member, origin, sel, keys, pick.root.trans (congrArg some held),
+  refine ⟨loc, pick.member, origin, sel, keys, pick.root.trans (congrArg some held),
     ⟨⟨paths.1, ?_, ?_⟩, pick.2.2, paths.suffix, ?_⟩⟩
   · rw [places, base]
     exact pick.selection
   · have reads := (Bool.and_eq_true_iff.mp suffix).1
-    cases eq : w.loc with
+    cases loc with
     | path => trivial
     | cover anchor id tail _ =>
-      rw [eq] at reads
       simp only [Loc.readsBelow] at reads
       cases map : G id with
       | none => simp [map] at reads
@@ -412,12 +413,12 @@ theorem projection_choices (d : RowDone C P Ty) {G : TargetMap}
         cases walk : stepsFrom d.R.tc (d.R.val d.m d.f) s start tail with
         | none => simp [map, walk] at reads
         | some out =>
-          simp only [map, walk, Bool.and_eq_true, pick.places, Option.any_some] at reads
+          have found : value.targets = some targets := pick.places
+          simp only [map, walk, Bool.and_eq_true, found, Option.any_some] at reads
           exact ⟨start, map, reads.1, out, walk, by rw [places, base]; exact reads.2⟩
-  · cases eq : w.loc with
+  · cases loc with
     | path => trivial
     | cover =>
-      rw [eq] at suffix
       exact (Bool.and_eq_true_iff.mp suffix).2
 
 theorem row_selections (d : RowDone C P Ty) {G : TargetMap} {entry : Holder Ty → Loc Ty → Prop}
