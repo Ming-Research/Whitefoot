@@ -55,7 +55,15 @@ def starterEdge (c : SiteCode) (r : ReadBodies Ty) (s : SourceSite) : Option ((N
     | .run => do
       let last ← s.positions.getLast?
       c.afterNode r (s.entry ([], 0) last)
-    | _ => c.nodeOf r { fn := s.fn, pos := s.first, phase := leavePhase 1 }
+    | _ => do
+      let update ← r.nodeAt s.fn (s.first, 3)
+      let f ← c.base.source.fn? s.fn
+      let pi ← posInfo f s.first
+      let node ← (r.prog[update.1]?).bind (·.nodes[update.2]?)
+      let binder : RPlace Ty := wholeOf (loopBinder pi.stmt s.first)
+      let upper : RPlace Ty := wholeOf (hiddenName "upper" s.first)
+      guard (node.evs.head? == some (.assign binder (.leaf (.use upper .bare))))
+      pure update
   return (launch, past)
 
 /-- Only the structural fields used by numbered and reachableVertices.
