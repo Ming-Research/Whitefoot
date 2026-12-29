@@ -400,9 +400,11 @@ import Whitefoot.ConcurrencyProof.SerialShared
 import Whitefoot.ConcurrencyProof.SerialJoins
 import Whitefoot.ConcurrencyProof.CopyEdits
 import Whitefoot.ConcurrencyProof.CopyLifetime
+import Whitefoot.ConcurrencyProof.CopyLayer
 import Whitefoot.ConcurrencyProof.CopyAccess
 import Whitefoot.ConcurrencyProof.CopyProgress
 import Whitefoot.ConcurrencyProof.CopyRedirect
+import Whitefoot.ConcurrencyProof.CopyReturn
 import Whitefoot.ConcurrencyProof.CopyRows
 import Whitefoot.ConcurrencyProof.CopyWriteback
 import Whitefoot.ConcurrencyProof.SourceCopyProgress

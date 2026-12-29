@@ -21,8 +21,9 @@ structure Writes (m n : Machine P) (q : Place) : Prop where
   exactPart : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
     a.place.overlaps q = true → a.place = q ∧ a.kind ≠ .consume
   root : q.path = [] → FrameStep.Written (stepEvents m n) q →
+    (∀ act name, q.root = .binding act name → act ∈ n.store.acts) →
     Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
-    (p = q → ∃ v, w = some (.owned v))) q.root m.store n.store
+      (p = q → ∃ v, w = some (.owned v))) q.root m.store n.store
 
 /-- A key no step has written still has its initial value. An operation
 has a value even after writes. -/
@@ -62,7 +63,12 @@ theorem IntervalStep.contents (h : IntervalStep c env last b z k m n src)
     have writes := classify active under x hx e f op
     by_cases whole : x.sub = []
     · by_cases written : FrameStep.Written (stepEvents m n) (x.copy (z, 0))
-      · apply staysOwned (writes.root whole written) had
+      · have present : ∀ act name, (x.copy (z, 0)).root = .binding act name → act ∈ n.store.acts := by
+          intro act name eq
+          change Root.binding (z, 0) (copyName x.index) = .binding act name at eq
+          cases eq
+          exact first
+        apply staysOwned (writes.root whole written present) had
         rintro _ w ⟨⟨event, mem, a, kind, write, rfl, clear⟩, value⟩ hit
         obtain ⟨eq, keep⟩ := writes.exactPart event mem a kind write hit
         exact ⟨eq, fun empty => keep (clear empty), fun _ => value eq⟩

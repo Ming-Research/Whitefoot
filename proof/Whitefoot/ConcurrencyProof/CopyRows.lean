@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.CellRuns
+import Whitefoot.ConcurrencyProof.CopyReturn
 import Whitefoot.ConcurrencyProof.CopyProgress
 import Whitefoot.ConcurrencyProof.CopyWriteback
 import Whitefoot.OwnProofs.ExitControlSame
@@ -122,6 +122,12 @@ inductive WriteSite (c : C) (m : Machine P) : StepSource → Place → Prop
   | row {q : Place} {y : StrandId} {st : Strand P} {f : Frame P} {fs : List (Frame P)} :
       m.strand? y = some st → st.mode = .run → st.pending = [] → st.frames = f :: fs →
       EndsInPut st.reach (Code.rowAt c f.point f.act) q → WriteSite c m (.strand y) q
+  | ret {q : Place} {y : StrandId} {st : Strand P} {f g : Frame P} {gs : List (Frame P)}
+      {store : Store} {evs : List RowEvent} {results : List Owned} :
+      m.strand? y = some st → st.mode = .run → st.pending = [] → st.frames = f :: g :: gs →
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.ret results) →
+      (∀ a ∈ RowEvent.accesses evs, a.writes = true → a.place.root ≠ q.root) →
+      WriteSite c m (.strand y) q
   | join {q : Place} {y : StrandId} {st : Strand P} {ids : List StrandId} {cells : List Cell} {next : P} :
       m.strand? y = some st → st.pending = [] → st.mode = .joining ids cells next →
       WriteSite c m (.strand y) q
@@ -135,12 +141,14 @@ theorem IntervalStep.writes {last : Machine P} {b : MemberSite P} {k : MemberKey
       a.place = x.copy (z, 0) → WriteSite c m src (x.copy (z, 0))) :
     Writes m n (x.copy (z, 0)) := by
   refine ⟨exactPart, ?_⟩
-  rintro whole ⟨e, mem, a, kind, write, hit⟩
+  rintro whole ⟨e, mem, a, kind, write, hit⟩ live
   have eq := (exactPart e mem a kind write hit).1
   cases site whole e mem a kind write eq with
   | row look mode idle frames finish =>
     obtain ⟨u, v, put⟩ := rowPut (c := c) (env := env) h.step look mode idle frames finish
     exact lastEdit (n := n) whole put ⟨e, mem, a, kind, write, eq, nofun⟩
+  | ret look mode idle frames row quiet =>
+    exact returnEdits (inv_reaches h.before (inv_start c)) (env := env) h.step look mode idle frames row quiet live
   | join look pending mode =>
     exact joinedEdits h.state h.before h.step look pending mode under x
 
