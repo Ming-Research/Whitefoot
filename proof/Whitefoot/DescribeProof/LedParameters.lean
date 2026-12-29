@@ -73,7 +73,7 @@ theorem capture_on_transfer {R : Reader} {src : SourceProgram}
   have fixed := fixed_at reads hf param point p.pos
   obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws hf
   have name : root = referentName d.parameter :=
-    (known_param reads hf entry (RootTypes.entry_formed placed entry) (root, d) descriptor).2.1
+    (known_param reads hf entry (RootTypes.entry_formed placed entry) (root, d) descriptor).2
   have exactRoot : referentAt f p.pos d.parameter = some root := by rw [name, fixed]
   have knows := known R src accepts reads laws f hf p st _ pre post transfer fn rfl
   have kept := parameter_kept knows (good.passed d.parameter ⟨param, point⟩) formal exactRoot

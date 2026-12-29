@@ -73,7 +73,7 @@ theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w perm
   obtain ⟨x, xty, rty, param, referent, rfl⟩ := EntryArguments.known_param formed mem
   obtain ⟨_, typed⟩ := (RootTypes.coded R src h.accepts h.reads h.laws hg).along p st _ pre post listed name rfl
   have want := typed r ty (RootTypes.rootTyOf_some root type)
-  obtain ⟨t, fixed, refers⟩ := want.referent x (List.mem_append_left _ names.1) names.2.1
+  obtain ⟨t, fixed, refers⟩ := want.referent x (List.mem_append_left _ names.1) names.2
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read h.reads hg
   have one : rootTy x = some t := fixed rootTy pageTy map.toMapGiven
   obtain ⟨u, given, two⟩ := map.given (some xty, rootTy x) (by

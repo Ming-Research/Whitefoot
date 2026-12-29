@@ -265,6 +265,10 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rw [hd, he] at h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact ⟨sig, rfl, h.1.1, called f hf d sig hd he h.1.1, h.1.2, h.2⟩
+  routeNames := by
+    intro _ _ _ _ _ _ _ b _
+    rw [constants b.bound]
+    rfl
   literals := by
     intro d hd t ht v ty hv hty
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.literals d hd) t ht

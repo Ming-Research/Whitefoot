@@ -1,6 +1,6 @@
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.ConcurrencyProof.ObjectRoots
 import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # No reference names an object that is not made yet (part L8, #2123)

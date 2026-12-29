@@ -77,7 +77,6 @@ theorem unmade_last (h : R.run.Reached m) (absent : m.obj? o = none) {r : Root} 
         cases kind
     exact ⟨fun q mem => apart q (.inl mem), fun q mem => apart q (.inr mem)⟩
   intro x y src reach _ before step r i ts b last
-  change stepAt R.code R.env x src = some y at step
   by_cases strand : ∃ id, src = .strand id
   · obtain ⟨id, rfl⟩ := strand
     change stepBy R.code R.env x id = some y at step

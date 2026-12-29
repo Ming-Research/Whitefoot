@@ -20,12 +20,12 @@ variable {σ : StateSetting} {F : DescribeProof.KnownReferents.Fixes} {st : Stat
 def HoldsAt (F : DescribeProof.KnownReferents.Fixes) (s : State σ) : Prop :=
   WF s ∧ DescribeProof.KnownReferents.Good F s ∧ ParameterRoots s
 
-theorem steps (laws : StateLaws σ) (sound : F.Sound) {acts : List (Act σ)}
+theorem steps (laws : StateLaws σ) (sound : F.Sound) (stay : ParamsStay F) {acts : List (Act σ)}
     (walks : DescribeProof.KnownReferents.Walks F acts) (before : HoldsAt F st) (formed : st.actsFormed acts = true) :
     HoldsAt F (st.applyAll acts) := by
   obtain ⟨w, g, inputs⟩ := before
   obtain ⟨wf, good⟩ := walks.done laws sound w g formed
-  exact ⟨wf, good, walk laws sound walks w g inputs formed⟩
+  exact ⟨wf, good, walk laws sound stay walks w g inputs formed⟩
 
 theorem at_call (laws : StateLaws σ) (sound : F.Sound) (before : HoldsAt F st)
     {info : CallInfo σ} (formed : info.formedIn st = true) :
