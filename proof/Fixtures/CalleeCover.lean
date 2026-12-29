@@ -132,7 +132,15 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
         let p := m.standsFor a.place
         let want := if p == Place.binding f.act (binderName "t" [0]) then [1] else [2]
         guard (want == [1] || !f.act.holds p.root)
-        guard (!now.any fun b => b.point.fn == "pair" && b.point.pos == want &&
+        -- The call wrapper has no binding for v. Its value offset must
+        -- resolve through the saved caller at this call position only.
+        let callerValue := fun (b : Begun) =>
+          match b.machine.store.get? (Place.binding f.act "v") with
+          | some (.owned (.int 64 false v)) =>
+            b.offset y f.act (.value "v" want) == some v.toNat &&
+              (b.offset y f.act (.value "v" [])).isNone
+          | _ => false
+        guard (!now.any fun b => callerValue b && b.point.fn == "pair" && b.point.pos == want &&
           b.point.callAct? == some f.act && b.point.phase == 0 && (c.launching? b.point).isNone)
         return s!"expected pair call {want}, got {reprStr (now.map fun b =>
           (b.point.fn, b.point.pos, b.point.phase, b.point.callAct?, (c.launching? b.point).isSome))}"
