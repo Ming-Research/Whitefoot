@@ -862,7 +862,7 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
 before dropping the child activations. -/
 theorem missingCopy (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) {s : StrandId}
     (h : stepStrand c env m s = .stop (.stuck "a member's copy holds no value")) :
-    ∃ (st : Strand P) ids cells next, m.strand? s = some st ∧ st.mode = .joining ids cells next ∧
+    ∃ st : Strand P, ∃ ids cells next, m.strand? s = some st ∧ st.mode = .joining ids cells next ∧
       st.pending = [] ∧ waitingAtJoin m ids = none ∧
       reduceCells (m.emit s (ids.map EvKind.join)) s st.reach (ids.map fun z => (z, 0)) 0 cells =
         .error "a member's copy holds no value" := by
