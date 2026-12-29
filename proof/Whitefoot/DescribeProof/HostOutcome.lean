@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.SerialRowStore
 import Whitefoot.DescribeProof.Moments
+import Whitefoot.EntryReturnStatements
 import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.ExitStoreSame
 
