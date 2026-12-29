@@ -63,6 +63,23 @@ variable {T : Type} [DecidableEq T] {tc : TypeCells T} {prog : OwnProgram T}
   {node : SourcePt → Option (Nat × Nat)} {atNode : Nat → Nat → Option (State (R.setting src))}
   {val : Machine SourcePt → Frame SourcePt → Valuation}
 
+/-- Even at an unqueried node, the record, state and typed valuation all
+belong to the actual supplied history. -/
+theorem alignedFrame
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (arrived : (readerParts R src track frames separate incoming answers outgoing).Arrived m xs)
+    (described : R.Described src env start (m :: xs))
+    {s : StrandId} {y : Strand SourcePt} {f : Frame SourcePt} {i j : Nat}
+    (run : RunningFrame (R.started src start received) env m s y f)
+    (point : node f.point = some (i, j)) (source : R.InSource src f.point)
+    (same : atNode i j = R.stateAt src (SPt.of f.point)) :
+    ∃ st u inputs, (reading R src).aligned node atNode m s f xs = some (i, j, st, R.reading src m xs s f) ∧
+      R.Walked src s f.readAct (m :: xs) (SPt.of f.point) (R.reading src m xs s f) inputs ∧
+      Measured st (R.reading src m xs s f) inputs u := by
+  obtain ⟨st, u, inputs, lookup, walk, measured⟩ :=
+    measuredFrame arrived described (ClauseReads.ready_of_running run) source
+  exact ⟨st, u, inputs, alignedAt ex run point same lookup, walk, measured⟩
+
 /-- Evidence about operands at a single node. Neither branch takes the
 truth of a query or the result of deriving an obligation as input. -/
 def ReadsAt (tc : TypeCells T) (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool)
@@ -70,10 +87,10 @@ def ReadsAt (tc : TypeCells T) (prog : OwnProgram T) (pr : Nat → Nat → Query
     (u : SValuation) (f : Frame SourcePt) (i j : Nat) (v : Valuation) : Prop :=
   ClauseReads.Selecting st a u ∧
   (∃ questions : Questions tc prog pr i j st, ∀ b h, RowReads (questions.sites b h) a f.act v) ∧
-  HeaderInputs tc prog heads pr i j st a u f.act v
+  ArrivalValues.HeaderInputs tc prog heads pr i j st a u f.act v
 
 theorem readerAnswers (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src))
-    (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    (ex : Execution (R.started src start received) env (m :: xs))
     (arrived : (readerParts R src track frames separate incoming answers outgoing).Arrived m xs)
     (described : R.Described src env start (m :: xs))
     (same : ∀ p i j, node p = some (i, j) → atNode i j = R.stateAt src (SPt.of p))
@@ -90,14 +107,15 @@ theorem readerAnswers (rules : MeasureRules R src) (sound : DerivesSound (R.sett
       Measured st (R.reading src m xs s f) inputs u →
       ReadsAt tc prog pr heads st (R.reading src m xs s f) u f i j (val m f)) :
     StateAnswersAt (R.started src start received) env tc pr node val m := by
-  apply startedAnswers ex none_ same origin
-  intro _ s y f i j run point
-  obtain ⟨st, u, inputs, lookup, walk, measured⟩ :=
-    measuredFrame arrived described (ClauseReads.ready_of_running run) (source _ _ _ point)
+  apply ArrivalValues.answersAt (reading R src) xs origin
+  intro s y f i j run point
+  obtain ⟨st, u, inputs, aligned, walk, measured⟩ :=
+    alignedFrame ex arrived described run point (source _ _ _ point) (same _ _ _ point)
+  have lookup := (same _ _ _ point).symm.trans (alignedState point aligned)
   obtain ⟨selects, ⟨questions, rows⟩, header⟩ := reads s y f i j run point st u inputs lookup walk measured
   have pt : AtPoint st (R.reading src m xs s f) u :=
     ⟨rules.laws, counts, measured.wf.wellFormed, measured.covered, constants,
       constantsInStore_stores measured.stores rfl rfl, selects⟩
-  exact ⟨st, u, lookup, measured.covered, lawsAt rfl pt sound questions rows header⟩
+  exact ⟨st, _, u, aligned, measured.covered, lawsAt rfl pt sound questions rows header⟩
 
 end Kernel.JointInduction
