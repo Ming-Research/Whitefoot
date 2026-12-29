@@ -185,13 +185,26 @@ private def returnedStore (p : Prog) (m : Machine SourcePt) (st : Strand SourceP
 private def windowEdit (p : Prog) (holder : Option String) : Bool :=
   p.linked.any fun l =>
   let ms := p.run l
-  (ms.zip (ms.drop 1)).any fun (m, n) => m.strands.any fun st =>
+  ((ms.zip (ms.drop 1)).zip (ms.drop 2)).any fun ((before, m), n) => m.strands.any fun st =>
     match st.frames with
     | [f, g] =>
       let q := Place.binding g.act (binderName "w" [0])
       let slot := q.below (Layout.slotPath 0)
       let len := q.below [Layout.len]
-      f.point == suppliedPt 1 && f.dests.length == 1 && g.point.fn == "main" &&
+      let entered := (before.strand? st.id).any fun x =>
+        match x.frames with
+        | [source] =>
+          match rowOf l before st.id source with
+          | some (.ok _ _ (.call entry args dests resume)) =>
+            source.act == g.act && source.point.fn == g.point.fn &&
+            pointOf entry == f.point && pointOf resume == g.point && dests == f.dests &&
+            CalleeNames.calledAt l source.point.fn f.point == ["place_back#1"] &&
+            args.lookup "window" == m.store.get? (Place.binding f.act "window") &&
+            args.lookup "value" == some (.owned (codeV 7)) &&
+            holder.all fun x => before.store.get? (Place.binding source.act x) == args.lookup "window"
+          | _ => false
+        | _ => false
+      entered && f.point == suppliedPt 1 && f.dests.length == 1 && g.point.fn == "main" &&
         match rowOf l m st.id f with
         | some (.ok out es (.ret [.unit])) =>
           let kept := fun (d : Place) =>
@@ -274,6 +287,62 @@ private def joinedStore (m : Machine SourcePt) (parent : Strand SourcePt) (i : S
     else none
   | _ => none
 
+/-- Read the parent activation, argument, instance and result binding from
+the source row that actually started this child. -/
+private def startOf (l : Linked) (m n : Machine SourcePt) (s : StrandId) (d : Place)
+    (entry : SourcePt) (o : ObjId) : Option (ActId × String) := do
+  let parent ← m.strand? []
+  let [g] := parent.frames | none
+  let some (.ok _ _ (.start e args (some q) next none)) := rowOf l m [] g | none
+  let .binding act x := q.root | none
+  let after ← n.strand? []
+  let [g'] := after.frames | none
+  let child ← n.strand? s
+  let [f] := child.frames | none
+  guard (g.point.fn == "main" && g.act == act && g'.act == act && g'.point == pointOf next &&
+    g'.children.contains s && q == Place.binding act x && q == d && child.resultTo == some q &&
+    f.point == entry && pointOf e == entry && f.act == (s, 0) &&
+    CalleeNames.calledAt l g.point.fn entry == ["shared_close#1"] &&
+    args.lookup "shared" == some (.owned (.handle o)) &&
+    m.store.get? (Place.binding act (binderName "h" [0])) == some (.owned (.handle o)) &&
+    n.store.get? (Place.binding act (binderName "h" [0])) == none)
+  return (act, x)
+
+open SuppliedFrame in
+private def parentStep (p : Prog) (m n : Machine SourcePt) (act : ActId) (x : String) : Bool := Id.run do
+  let some before := m.strand? [] | return false
+  let some after := n.strand? [] | return false
+  let [g] := before.frames | return false
+  let [g'] := after.frames | return false
+  let h := binderName "h" [0]
+  let ty := optional (.int 8 false)
+  let handle := shared (.int 8 false)
+  let d := Place.binding act x
+  let tc := p.input.cells
+  let b : Body Ty := {
+    locals := [(h, handle, .own), (x, ty, .own)]
+    nodes := [{ evs := [.init h (.op handle [])], succ := [1] },
+      { evs := [.start 1 [.use (wholeOf h) .move] (some x)], succ := [2] },
+      { evs := [.joinOne x], succ := [3] }, {}] }
+  let some (some a) := (analyzeBody tc (noProof 0) b).pass.ins[2]? | return false
+  unless g.act == act && g'.act == act && g.point.fn == "main" && g'.point.fn == "main" do return false
+  if live : a.live = [] then
+    if refs : a.holders = [] then
+      if roots : n.store.activationRoots act = m.store.activationRoots act then
+        if same : (n.store.activationRoots act).all (fun r => n.store.root? r == m.store.root? r) then
+          if empty : n.store.get? d = none then
+            if passed : passedRefsOutside n.store act then
+              if ranges : rangesWellFormed n.store then
+                if old : frameAgrees tc (fun _ => 0) m.store m.trace (types b act) b act [d] [] a then
+                  if pos : pendingPosition tc m.store (types b act) ty d then
+                    have kept := SuppliedFrame.parent (b := b) (tr' := n.trace) (dest := x)
+                      rfl rfl live refs roots (fun r mem => beq_iff_eq.mp (List.all_eq_true.mp same r mem))
+                      empty passed ranges old pos
+                    let proof : PLift (frameAgrees tc (fun _ => 0) n.store n.trace (types b act) b act [d] [] a = true ∧
+                        pendingPosition tc n.store (types b act) ty d = true) := ⟨kept⟩
+                    return (some proof).isSome
+  return false
+
 private def closeTrace (p : Prog) : Option Bool := do
   let l ← p.linked
   let ms := p.run l
@@ -286,6 +355,7 @@ private def closeTrace (p : Prog) : Option Bool := do
     | [f], [.endOfLife o (some r)], some d =>
       if lay.supplied f.point == some name && r == resultPlace f.act then some (st.id, f, d, o) else none
     | _, _, _ => none
+  let (act, binder) ← edges.findSome? fun (m, n) => startOf l m n s dest entry o
   let v := (Held.owned (codeV 5)).received
   let receiver := resultPlace f.act
   let pending := fun (x : Strand SourcePt) => match x.pending with
@@ -295,7 +365,7 @@ private def closeTrace (p : Prog) : Option Bool := do
     | [g] => g.act == f.act && g.point == q && g.dests.isEmpty && x.resultTo == some dest
     | _ => false
   let edge := fun (test : Machine SourcePt → Strand SourcePt → Machine SourcePt → Strand SourcePt → Bool) =>
-    edges.any fun (m, n) => (m.strand? s).any fun x => (n.strand? s).any fun y => test m x n y
+    edges.any fun (m, n) => (m.strand? s).any fun x => (n.strand? s).any fun y => test m x n y && parentStep p m n act binder
   return !s.isEmpty && entry != f.point && lay.supplied entry == some name &&
     (edge fun m x n y => atPoint x entry && x.pending.isEmpty && atPoint y f.point && pending y &&
       (m.obj? o).any (·.handles == 1) && Kernel.SuppliedWaiting.receiverFit p.input.cells (.int 8 false) n y) &&

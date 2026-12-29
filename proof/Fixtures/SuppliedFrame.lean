@@ -166,4 +166,30 @@ theorem carries {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body T
     cases Option.some.inj (hv.symm.trans got)
     simp [away]
 
+/-- After moving its only owner to a child, a source frame has no live
+locals until join. Its dormant bindings still have to be protected. -/
+theorem parent {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body Ty}
+    {act : ActId} {dest : String} {a : AState Ty} {ty : Ty}
+    (params : b.params = []) (row : b.row = []) (live : a.live = []) (refs : a.holders = [])
+    (roots : t.activationRoots act = s.activationRoots act)
+    (same : ∀ r ∈ t.activationRoots act, t.root? r = s.root? r)
+    (empty : t.get? (Place.binding act dest) = none)
+    (passed : passedRefsOutside t act = true) (ranges : rangesWellFormed t = true)
+    (old : frameAgrees tc (fun _ => 0) s tr (types b act) b act [Place.binding act dest] [] a = true)
+    (pos : pendingPosition tc s (types b act) ty (Place.binding act dest) = true) :
+    frameAgrees tc (fun _ => 0) t tr' (types b act) b act [Place.binding act dest] [] a = true ∧
+    pendingPosition tc t (types b act) ty (Place.binding act dest) = true := by
+  have owners : ownersLive t b act [Place.binding act dest] [] a = true := by
+    simp only [frameAgrees, ownersLive, Bool.and_eq_true] at old
+    refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, ?_⟩
+    · intro r mem
+      rw [same r mem]
+      exact List.all_eq_true.mp old.1.1.2.1 r (roots ▸ mem)
+    · simp [Place.binding] at empty ⊢
+      rw [empty]
+  constructor
+  · simp [frameAgrees, fitsIn, liveFit, entryTargetsFit, owners, rowsApartHeld, refsTyped,
+      entriesTyped, heldWellFormed, live, refs, params, row, passed, ranges]
+  · simpa [pendingPosition, typedAt, Place.binding, typeUnder, Place.covers, slotFilled, lastPart] using pos
+
 end SuppliedFrame

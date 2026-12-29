@@ -147,7 +147,10 @@ theorem closeControl {ob : Obj} {x : String} {next : P} {rest : List (Frame P)}
       · simp only [installedStore, Machine.emit_store, Machine.setObj]
         exact (Store.root?_setRoot_other _ _ (show Root.binding f.act resultName ≠
           Root.binding f.act x by simp [apart])).trans empty
-      · rw [installedObj, HeldLive.obj?_emit, HeldLive.obj?_setObj_self]
+      · rw [installedObj, HeldLive.obj?_emit, HeldLive.obj?_setObj_self, HeldLive.obj?_emit]
+        change (m.obj? o).map _ = _
+        rw [obj]
+        rfl
       · intro one
         have state : (m.store.setRoot (.binding f.act x) none).get? ⟨.state o, []⟩ =
             some (.owned v) := (Store.root?_setRoot_other _ _ (by simp)).trans value
@@ -155,9 +158,11 @@ theorem closeControl {ob : Obj} {x : String} {next : P} {rest : List (Frame P)}
             some (.owned (.agg false 0 .nil)) :=
           (Store.root?_setRoot_other _ _ (show Root.binding f.act resultName ≠
             Root.binding f.act x by simp [apart])).trans empty
+        have lookup' : ({ m with store := m.store.setRoot (.binding f.act x) none } : Machine P).obj? o =
+            some ob' := obj
         simp only [receiverFit, one, ↓reduceIte, installedStore, installedObj, HeldLive.obj?_emit,
-          HeldLive.obj?_setObj_self, Machine.emit_store]
-        simpa [Machine.setObj, kept, HandleCounts.less, kind, live, one, holdsFitExcept,
+          HeldLive.obj?_setObj_self, Machine.emit_store, lookup', Option.map_some]
+        simpa [Machine.setObj, Machine.emit_store, kept, HandleCounts.less, kind, live, one, holdsFitExcept,
           exemptUnder, state, fitsTyExcept, fitsTy] using typed
     · cases done
     · cases done
