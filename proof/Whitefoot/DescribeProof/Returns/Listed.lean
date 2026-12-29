@@ -297,7 +297,7 @@ private theorem listed_copy {K : Type} [TypeSys T] [ContractReads K]
     (bindings : EntryBindings cb before id passed) (stored : first = bindArgs before act passed)
     (param : (name, ty, true) ∈ sig.params) (arg : (name, h) ∈ passed)
     (away : ∀ q ∈ heldPlaces h, ∀ x, q.root ≠ .binding act x) :
-    first.root? (.binding act (entryName name)) = some h ∧ StoresAlike.HeldAgree before first h := by
+    first.root? (.binding act (entryName name)) = some h ∧ FramesAlike.HeldAgree before first h := by
   have named : name ∈ own.params.map (·.name) := by
     rw [← agree.params]
     exact List.mem_map.mpr ⟨_, param, rfl⟩
@@ -331,7 +331,7 @@ theorem passed_capture {R : Reader} {src : SourceProgram} {entry : SourcePt}
       (R.setting src).referent ty = some rty → S.tyOf (S.canon ref) = some ty →
       contentIn (evalAll (R.setting src) v S) (S.canon ref) = some h →
       (∃ p, captureTyped (R.setting src) rty (sig.ranges.lookup name) a1.store p h = true) ∧
-      StoresAlike.HeldAgree a1.store store h := by
+      FramesAlike.HeldAgree a1.store store h := by
   intro S name ref h ty rty lookup refers tp content
   obtain ⟨_, captures, kept⟩ := gives.references v hv cov name ref h ty rty lookup content tp refers
   obtain ⟨p, typed⟩ := captures sig signature
@@ -379,7 +379,7 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
       σ.referent ty = some rty → st.tyOf (st.canon ref) = some ty →
       contentIn (evalAll σ v st) (st.canon ref) = some h →
       (∃ p, captureTyped σ rty (sig.ranges.lookup name) a1.store p h = true) ∧
-      StoresAlike.HeldAgree a1.store store h)
+      FramesAlike.HeldAgree a1.store store h)
     (reads : EntryReadings c env prog r (ms (j + 1)) k.act sig params) :
     ListedAt (fun d => (StandsUnderRow c env prog r (ms (j + 1)) k.act d ∧
       ParentsThere (ms (j + 1)).store d) ∧ KeptRoot s₁ under.holding k.act d.root ∧
