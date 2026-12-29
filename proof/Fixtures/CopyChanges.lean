@@ -145,7 +145,7 @@ theorem admits (s : Store)
   dsimp only
   rw [read]
   refine ⟨typed, .inr ⟨_, rfl, typed⟩, .inr ⟨?_, ?_⟩⟩
-  · exact StorePut.slotExists (i := 0) live parent (by decide)
+  · exact StorePut.slotExists (i := 0) live parent (Nat.lt_succ_self 0)
   · change keyedRead (s.get? ⟨copyRoot, [n]⟩) = none
     rw [parent]
     rfl
