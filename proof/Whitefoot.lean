@@ -2415,3 +2415,4 @@ file only imports its modules; each module's header says what it holds.
 says which statements are proved.
 -/
 import Whitefoot.SafetyProof.MemberJudgments
+import Whitefoot.SafetyProof.MemberIntervals

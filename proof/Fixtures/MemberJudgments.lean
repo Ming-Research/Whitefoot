@@ -1,5 +1,5 @@
 import Whitefoot.SafetyProof.MemberJudgments
-import Whitefoot.OpProof.JudgedDomain
+import Whitefoot.SafetyProof.MemberIntervals
 
 /-! # Clients of the local judgments for one overlapped member -/
 
