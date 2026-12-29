@@ -103,6 +103,24 @@ def localRoots (next : String) : Source :=
 #guard (DerivedSites.derived (DerivedSites.localLoop "c")).contains ([2], 1, .loop)
 #guard !(DerivedSites.derived (DerivedSites.localLoop "d")).contains ([2], 1, .loop)
 
+/-- The first slice has an opaque start at the inner header. Both slices
+and the final element must still address the same kind of storage. -/
+def slicedHeader (ty : String) (kind : RangeKind) : Bool := Id.run do
+  let src := DerivedSites.pourRuns "reads(a)" [("a", ty)] (DerivedSites.times 2 [
+    "    let r = &a^[0_u64..2_u64];", "    for (k in 0_u64..2_u64) {",
+    "      if 1_u64 <= r^.len {", "        let q = &r^[0_u64..1_u64];",
+    "        let x = q^[0_u64];", "      }", "      set r = &a^[1_u64..3_u64];", "    }"])
+  let some f := src.fn? "pour" | return false
+  let ctx := MemberCtx.of params src f [] (.iteration [0])
+  return ctx.accesses.any fun a => a.place.any fun p =>
+    match p.place.steps with
+    | [.range x .., .range y .., .index z _] =>
+      [x, y, z].all (fun cell => siteCells.rangeKind cell == some kind) && p.offsets.any p.localOffset
+    | _ => false
+
+#guard slicedHeader "&Run<u64>" .run
+#guard slicedHeader "&[u64]" .contiguous
+
 /-- The same private holder has two shapes. Neither the header's target
 nor its endpoints can be shared across the outer iterations. -/
 def localCover (access : String) : Source :=

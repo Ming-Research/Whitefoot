@@ -148,4 +148,32 @@ def copySlots : Option Bool := do
 
 #guard copySlots == some true
 
+/-- At the read through `saved`, the assignment to `r` has already run.
+Read the endpoints from the member's header, in each of its two rounds. -/
+def innerReads (c : SiteCode) (y : StrandId) (p : SitePlace) (flow : Option RefFlow) :
+    Nat → Machine SourcePt → Ledger → List (List (Option Nat))
+  | 0, _, _ => []
+  | n + 1, m, L =>
+    let here := if standsAt y p.fn p.here m then
+        [p.offsets.zipIdx.map fun (o, i) => memberOffset L y [] i o]
+      else []
+    match stepBy c env.solo m y with
+    | none => here
+    | some u => here ++ innerReads c y p flow n u
+        (L.stepIn (fun pt => if pt.fn == p.fn then flow else flowOf params c.base.source pt) m (.strand y) u)
+
+def savedReads : Option (List (List (Option Nat))) := do
+  let src := localLoop "c"
+  let c : SiteCode := ⟨{ source := src, params }, [{ fn := "main", first := [2], form := .loop }]⟩
+  let (m, f) ← launched c
+  let start ← stepBy c env m []
+  let (y, _) ← start.members.find? fun x => x.2.taken && x.2.index == 1
+  let p ← element c
+  guard (p.offsets.take 2 |>.all (fun o => p.localOffset o && !o.isRead))
+  guard (c.same p p == [none, none, some 2])
+  let L := ({} : Ledger).step params src m (.strand []) start
+  return innerReads c y p (flowOf params src f.point) 60 start L
+
+#guard savedReads == some [[some 0, some 4, some 0], [some 1, some 5, some 0]]
+
 end SharedOffsets
