@@ -33,6 +33,21 @@ that showed each one needed.
 
 namespace Kernel
 
+/-- Every handle delivered at execution end, once per occurrence in result order. -/
+def returnedHandles (ending : Option (List Held)) : List ObjId :=
+  (ending.getD []).flatMap Held.handleList
+
+@[simp] theorem returnedHandles_none : returnedHandles none = [] := rfl
+
+theorem returnedHandles_owned (vs : List Owned) :
+    returnedHandles (some (vs.map Held.owned)) = vs.flatMap Owned.handles := by
+  induction vs with
+  | nil => rfl
+  | cons v vs ih =>
+    simp only [returnedHandles, Option.getD_some, List.map_cons, List.flatMap_cons,
+      Held.handleList] at ih ⊢
+    rw [ih]
+
 /-- The environment that overlaps nothing, with everything else of `env`. -/
 def Env.inOrder (env : Env) : Env :=
   { env with overlap := fun _ _ => false }

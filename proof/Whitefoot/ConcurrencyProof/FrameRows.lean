@@ -439,7 +439,7 @@ theorem controlAlike {ctl : Control P} (h : Pair Z A (· = st.id) f.origin a b k
     rename_i cm
     cases ok
     refine ⟨[.hostCall fn args (m.counts f.origin).hostCalls, .ended], _, ?_,
-      ((h.ends status).emit (y := st.id) rfl _).setCounts
+      ((h.ends [status]).emit (y := st.id) rfl _).setCounts
         { m.counts f.origin with hostCalls := (m.counts f.origin).hostCalls + 1 },
       emit_members _ _ _, emit_members _ _ _, fun k hk => ?_⟩
     · simp only [applyControl]

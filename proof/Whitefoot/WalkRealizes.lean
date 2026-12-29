@@ -628,8 +628,8 @@ theorem realizes_of_tested {env : Env}
     RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
   unfold staticPremises at hstatic
   simp only [Bool.and_eq_true] at hstatic
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, ⟨hreceived, h10⟩, ?_,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := hstatic
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, hreceived, ?_,
     ⟨fun m _ => hcreate m, fun m _ => hvalues m⟩, fun m m' src _ => capturesKept_const hcap m m' src, hcells⟩
   intro m _ s st f hrun
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := realizedAt_running hins (tested m hrun.1 hrun.2.1) hrun
