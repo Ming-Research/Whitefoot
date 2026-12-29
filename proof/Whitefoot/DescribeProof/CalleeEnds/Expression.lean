@@ -26,10 +26,7 @@ theorem returned_exchange (laws : StateLaws σ) (wf : WF st) {ck : List Tree}
     (eval : exprActs prm sp src rd σ.truth fuel x e = some (acts, v))
     (formed : st.actsFormed acts = true) (taken : ActsTaken σ st acts a b prior out) :
     Produced (st.applyAll acts) b out x ty := by
-  unfold exprActs at eval
-  rw [call] at eval
-  dsimp only at eval
-  rw [resolved] at eval
+  simp only [exprActs, call, resolved] at eval
   obtain ⟨⟨one, two⟩, _, eval⟩ := Option.bind_eq_some_iff.1 eval
   unfold exchangeActs at eval
   obtain ⟨⟨_, _⟩, _, eval⟩ := Option.bind_eq_some_iff.1 eval
