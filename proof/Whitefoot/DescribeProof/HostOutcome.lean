@@ -290,7 +290,6 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
           ?_, going, idle, run, callers, rfl⟩
         refine committed look ?_ rfl
         rw [lifecycleWrite_strands put, writePairs_strands wrote, Machine.emit_strands, Strands.setCounts_strands]
-        rfl
       unfold hostNowEnd?
       refine (ite_eq_left ?_).trans (congrArg Except.toOption wrote)
       show last.trace[after.trace.size]? = some _
