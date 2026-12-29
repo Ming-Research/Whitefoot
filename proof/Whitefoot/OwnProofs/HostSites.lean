@@ -528,7 +528,7 @@ theorem parts_apart
   rw [stack] at order
   rcases src with ⟨e, he, cat, z, hz, cover⟩ | ⟨x, root⟩ | ⟨o, root, opened, _⟩
   · rw [KeySetCalls.entries_same d] at hz
-    exact .inl ⟨z, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place (b := parts d.R d.b) he cat hz⟩, cover⟩
+    exact .inl (WaitingWrites.entry_writes (d := d) (view := (parts d.R)) ⟨e, he, cat, z, hz, cover⟩)
   · refine .inr fun foot => ?_
     rw [root] at foot
     obtain ⟨y, hy, _, le⟩ := foot
