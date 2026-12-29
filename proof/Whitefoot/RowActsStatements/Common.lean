@@ -179,7 +179,8 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
       { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos,
-        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src }
+        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src,
+        fixed := knownReference f }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
@@ -201,10 +202,14 @@ def barePlace (p : Tree) : Bool :=
   | _ => false
 
 /-- A place whose steps the reading speaks of at the position `q`, `written`
-giving the tree the source wrote: one it types there, or one with no steps to
-speak of. -/
+giving the tree the source wrote: one it types there, one with no steps to
+speak of, or the map or the key set of a place it types there that ends in a
+subscript holding a place [OP-4]. A borrow of the entries walks those two, and
+their steps are steps of the place it borrows. -/
 def Walked (f : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
-  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true
+  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true ∨
+    ∃ whole map step set, (q, written (placeExpr whole)) ∈ typedExprs f ∧
+      placedLast? whole = some (map, step, set) ∧ (p = map ∨ p = set)
 
 /-- The value named `x` after the acts has the type the reading gives the
 expression `e`, where it gives one. -/

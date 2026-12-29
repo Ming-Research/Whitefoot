@@ -103,6 +103,31 @@ private theorem entriesEnds {k : Place → List Place → Row P} (hk : ∀ q ks,
   simp only [withEntriesLength]
   split <;> first | exact hk _ _ | exact .outside _ (by unfold L6Stuck; decide)
 
+private theorem keyBytesEnds {ps : List Place} {k : Prelude.MapKey → Row P} (hk : ∀ key, Fine ctl (k key)) :
+    Fine ctl (Row.readKeyBytes ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk []
+  | cons p ps ih =>
+    refine .read _ _ fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih fun key => hk (b :: key)
+      | none => exact .outside _ (by unfold L6Stuck; decide)
+    | ref | range => exact .outside _ (by unfold L6Stuck; decide)
+
+private theorem mapEntriesEnds {p q : KeyedPlace} {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) :
+    Fine ctl (Row.mapEntries p.borrowed q.borrowed k) := by
+  refine .read _ _ fun h => ?_
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v with
+    | some keys => exact hk _
+    | none => exact .outside _ (by unfold L6Stuck; decide)
+  | ref | range => exact .outside _ (by unfold L6Stuck; decide)
+
 private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withAtom prm src act scope fuel n k)) ∧
@@ -133,11 +158,15 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
         cases runBorrow? p with
         | none =>
           dsimp only
-          split
-          · split
-            · exact place _ _ fun _ => .read _ _ (entriesEnds fun q ks => hk (.ref q ks))
-            · exact .outside _ (by unfold L6Stuck; decide)
-          · exact place _ _ fun q => hk q.borrowed
+          cases entriesBorrow? (prm.key src) p with
+          | some ends => exact place _ _ fun q => place _ _ fun s => mapEntriesEnds hk
+          | none =>
+            dsimp only
+            split
+            · split
+              · exact place _ _ fun _ => .read _ _ (entriesEnds fun q ks => hk (.ref q ks))
+              · exact .outside _ (by unfold L6Stuck; decide)
+            · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by unfold L6Stuck; decide)
@@ -166,6 +195,7 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
           | exact element _ _ _ hk
           | exact .outside _ (by unfold L6Stuck; decide)
           | refine RowEnds.read _ _ fun _ => ?_
+          | refine keyBytesEnds fun _ => ?_
           | refine atom _ _ fun _ => ?_
           | split
     · intro r k hk
