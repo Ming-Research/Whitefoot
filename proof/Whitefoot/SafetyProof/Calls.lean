@@ -44,11 +44,11 @@ theorem prefixCallBasis {permits : HostPermits} (w : Witness R)
     OpensOnlyWhereWaiting prog r → CoversUnkeyed prog r →
     RunsAgree w.views w.nodeOf.node r w.ownVal →
     (∀ pt k j, w.nodeOf pt = some (k, j) → k < (R.bodies src).length) →
-    CallProof.CallBasis prog c r e (R.cells src) (R.answers src) w.views w.nodeOf.node w.ownVal := by
+    CallProof.CallBasis prog c r e (R.cells src) (R.answers src) w.views w.nodeOf.node w.ownVal :=
   letI := R.bodyTypes src
-  intro nodes structural members agree constants paths cells written made opens unkeyed runs listed
-  obtain ⟨_, _, ok, reads⟩ := constants
-  exact ⟨prefixLaid w base accepted nodes structural members, ViewsProof.constArgs_of_const2 ok reads,
+  fun nodes structural members agree constants paths cells written made opens unkeyed runs listed =>
+  have ⟨_, _, ok, reads⟩ := constants
+  ⟨prefixLaid w base accepted nodes structural members, ViewsProof.constArgs_of_const2 ok reads,
     paths, cells, written, siteCode_startArgsAreValues (R.code src), made, opens, unkeyed,
     NodesAlike.of_views agree runs listed⟩
 
