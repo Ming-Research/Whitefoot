@@ -309,6 +309,23 @@ theorem other_value : ¬ RunsAgree names (fun _ => some (0, 0)) (realization tru
   have same := congrFun (h.2.2 (ComparedCalls.machine (.owned .unit)) ComparedCalls.frame) (symIx "i")
   exact absurd same (by decide +kernel)
 
+/-- A supplied point at the entry of the same definition in both views. -/
+private def library : Realization FTy Nat :=
+  { realization true 0 1 with site := fun _ => none,
+    supplied := fun _ => some "append", entry := fun _ => some 0 }
+
+private def linkedNames : ViewMap :=
+  { names with name := fun i => if i = 1 then "append" else "main" }
+
+private def linked (fn : Nat) (entry : Bool) : NodeMap Nat FTy :=
+  { node := fun _ => none, supplied := fun p => some ⟨fn, 0, entry && p == 0, none⟩ }
+
+theorem wrong_function_admitted : RunsAgree linkedNames (linked 0 true) library library.val :=
+  ⟨fun _ _ _ h => by cases h, fun _ _ _ h => by cases h, fun _ _ => rfl⟩
+
+theorem continuation_admitted : RunsAgree linkedNames (linked 1 false) library library.val :=
+  ⟨fun _ _ _ h => by cases h, fun _ _ _ h => by cases h, fun _ _ => rfl⟩
+
 end Runs
 
 /-! ## Where an arrival has its roots -/
