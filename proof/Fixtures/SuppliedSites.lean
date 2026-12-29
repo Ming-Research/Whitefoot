@@ -154,6 +154,8 @@ def loopSiteOf (index : String) : Option Bool := do
 def certificateOf (index : String) : Option CertificateVerdict := do
   let l ← clockLoop index true
   let [loop] := certifiedOf l.src | none
+  let missing := { l.src with linked := [] }
+  guard (loop.verdict l.prm missing == .unread)
   let verdict := loop.verdict l.prm l.src
   guard (verdict == loop.verdictTable l.prm l.src)
   return verdict
@@ -260,6 +262,26 @@ def needsAppend : Option Bool := do
 #eval show IO Unit from do
   unless needsAppend == some true do throw (IO.userError "take_back must require the preceding append")
 
+/-- Within one member the append's guarantee is available at the take.
+The caller gives capacity alone, so the window may start empty. -/
+def withinMember : Option Bool := do
+  let byte := Ty.int 8 false
+  let slots := Ty.prelude "Slots" [byte] [.lit 2]
+  let l ← CallForms.link (FirstCaseCorners.textOf (helper [
+    "fn edit(w: &Slots<u8, 2>, flag: Bool) -> result: unit writes(w) contract {",
+    "  requires w^.len < w^.cap;", "} {", "  if flag {",
+    "    place_back(window: w, value: 7_u8);", "    let x = take_back(window: w);",
+    "  }", "  let y = 0_u8;"]))
+    [("place_back", [slots, byte], []), ("take_back", [slots, byte], [])]
+  let f ← l.src.fn? "edit"
+  let m := SoloMember.statement [0] [0]
+  let c := soloCode l.prm l.src f [m]
+  let names := c.owedCalls.map fun (_, _, call) => call.callee
+  return names.contains "place_back#0" && names.contains "take_back#1" &&
+    (m.unproved l.prm l.src f c).isEmpty
+
+#guard withinMember == some true
+
 private def refused (lines : List String) (picks : List CallForms.Pick) (word : Bool) : Option Bool := do
   let l ← CallForms.link (FirstCaseCorners.textOf (helper (lines ++ ["  let x = 0_u8;"]))) picks
   let f ← l.src.fn? "check"
@@ -278,27 +300,18 @@ private def refused (lines : List String) (picks : List CallForms.Pick) (word : 
     [("place_back", [Ty.prelude "Slots" [Ty.prelude "Shared" [.int 8 false]] [.lit 2],
       Ty.prelude "Shared" [.int 8 false]], [])] false == some true
 
+open Kernel.Modules.Fixtures.Forms in
 /-- The record reader supplies the actual signature and effect row.
 Exercise the same selection with no declaration and with no target. -/
-open Kernel.Modules.Fixtures.Forms in
 def clockRecord : Option Bool := do
   let std := Modules.Reader.stdDir
   let iface := libFile "time" "module.wfm"
   let text := FirstCaseCorners.textOf (helper [
     "fn sample(c: &std::time::Clock) -> result: unit writes(c) {",
     "  let a = std::time::now(clock: c);", "  let b = 0_u8;"])
-  let files := [(mainFile, text), ((std, "modules.wfg"), "pkg::time: [];
-"),
-    (iface, "public opaque nocopy struct Clock {
-}
-
-public opaque struct Instant {
-  ticks: u64;
-}
-
-" ++
-      "public fn now(clock: &Clock) -> result: Instant writes(clock) doc "Reads the clock.";
-")]
+  let files := [(mainFile, text), ((std, "modules.wfg"), "pkg::time: [];\n"),
+    (iface, "public opaque nocopy struct Clock {\n}\n\npublic opaque struct Instant {\n  ticks: u64;\n}\n\n" ++
+      "public fn now(clock: &Clock) -> result: Instant writes(clock) doc \"Reads the clock.\";\n")]
   let p := ReadRecords.readProgram (inputOf (.bundle [mainFile]) [[], std, std ++ ["time"]] files)
   let app ← hostDeclaration { ownStorageOnHeap := fun _ => false, partStep := fun _ => [] }
     { opNames := [] } p ⟨std, ["time"]⟩ "now"
