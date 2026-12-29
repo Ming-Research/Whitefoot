@@ -31,7 +31,7 @@ theorem installedRead (L : MemberLaunch code env ms p j st g es cs q y k)
     exact same.trans got
   have full : s.holds (child.reached place) = true := by rw [Store.holds, read]; rfl
   have there : s.placeExists (child.reached place) = true := whereAt.symm ▸ live
-  refine ⟨⟨there, fun _ => full, ?_, fun no => (no rfl).elim, fun _ eq => nomatch eq, trivial⟩, read⟩
+  refine ⟨⟨there, fun _ => full, ?_, fun no => (no rfl).elim, fun _ eq => (nomatch eq), trivial⟩, read⟩
   intro _
   change ({ kind := .read, place := child.reached place } : Access).admitted _ = true
   rw [whereAt]
@@ -61,7 +61,7 @@ theorem Edge.firstAt (edge : Edge code env J views m u b s y k)
       ∀ child f, b.strand? y = some child → child.frames = [f] →
         FrameInputs code env b child f) :
     Layers code env J views ms p j y ∧
-    ∃ (t : Strand SourcePt) g es cs q child f n, t.id = s ∧
+    ∃ t : Strand SourcePt, ∃ g es cs q child f n, t.id = s ∧
       MemberLaunch code env ms p j t g es cs q y k ∧ SourceBatch code u b t g es cs q ∧
       b.strand? y = some child ∧ child.frames = [f] ∧ f.act = (y, 0) ∧
       es[k.index]?.map Prod.fst = some f.point ∧ FirstRun code env b n y child f := by
