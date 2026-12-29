@@ -481,7 +481,8 @@ theorem host_compared {before : List (Act (R.setting src))} {info : CallInfo (R.
     have off := List.filter_eq_nil_iff.1 empty e.held (List.mem_map_of_mem he)
     cases eq : e.held with
     | owned w => exact ⟨w, rfl⟩
-    | ref .. | range .. => rw [eq] at off; exact (off rfl).elim
+    | ref => rw [eq] at off; exact (off rfl).elim
+    | range => rw [eq] at off; exact (off rfl).elim
   apply InPlaceCalls.compared_none accesses
   intro p hp
   rw [← ret.1] at hp
