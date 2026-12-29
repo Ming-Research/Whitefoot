@@ -90,8 +90,9 @@ def CallsBringNoneBack (R : Reader) (src : SourceProgram) (s : StrandId) (id : A
   ∀ ms p a prior, ms <:+ history → R.Traced src s id ms p a prior → p.fn = fn → ∀ q a1 args a2,
     R.CallEnded src s id ms p q a a1 args a2 →
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
-    R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args → (∃ v, args v) →
-    Back known used a1 a2
+    R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args →
+    (∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll pre) a1 v) →
+    a2.place = a1.place → Back known used a1 a2
 
 /-- The places a call wrote under each parameter are under typed cuts of the row
 (`ReturnWrites`), for the parameters that last until the call returns. -/
@@ -151,7 +152,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
       entry posts invs b after rest some_
     obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
     have given := (unplaced_kept rest some_).1
-    have ⟨_, ⟨first, holds, _⟩, _⟩ := given
+    have ⟨_, ⟨first, holds, cover, _⟩, _⟩ := given
     have support := traced_support h covered free so filled row trace within hg name state edge
     have whole : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
       rw [List.append_nil]
@@ -161,7 +162,8 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     refine ⟨⟨support, returned_support h covered free so filled row trace within hg name state ended into taken ret
       entry posts invs given⟩,
       ((traced_back h covered free so filled trace within hg name state whole taken ⟨first, holds⟩).trans
-        (cuts.kept _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken ⟨first, holds⟩)).trans
+        (cuts.kept _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
+          ⟨first, holds, cover⟩ (ret first holds cover).1.1.2.1)).trans
         since, fun alive lasts before => ?_⟩
     obtain ⟨other, row', begins⟩ := traced_start h covered free so trace within hg name
     obtain rfl := row.unique row'

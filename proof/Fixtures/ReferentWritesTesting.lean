@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.ReferentVersions.Remaining
+import Whitefoot.DescribeProof.ReferentVersions.CallValidity
 
 /-! # Occupied writes and fixed parameters across calls (#2263) -/
 
