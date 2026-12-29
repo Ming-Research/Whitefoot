@@ -905,7 +905,7 @@ theorem rows_stand (accepts : sourceRejections c.base.params c.base.source ty = 
     exact rows
   have hf : f ∈ c.base.source.fns := List.mem_of_find?_eq_some fn
   have name : f.name = pt.fn := by simpa using List.find?_some fn
-  refine ⟨fun h => ?_, fits.whole, ?_, ?_, ?_⟩
+  refine ⟨fun h => ?_, fun h => (fits.whole h).1, ?_, ?_, ?_⟩
   · obtain ⟨t', ⟨x, ck⟩, there, start⟩ := fits.joins h
     rw [at'] at there
     cases there

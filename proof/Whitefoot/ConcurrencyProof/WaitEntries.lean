@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.WaitCalls
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.RowReasons
+import Whitefoot.SourceSitesFollow
 
 /-! # Waiting at a call, after the row has selected its expression
 
@@ -60,7 +61,7 @@ theorem entry_reason {entry : SourcePt} {marked : Bool} (texts : ReaderTexts prm
       have external_ : resolveCall prm src (.node "call" ck0) = .function n := (resolved (prm := prm) (src := src) same).symm.trans callee
       exact ⟨s, at', .inr ⟨_, mem, rfl, by
         unfold callWaits
-        rw [external_, found]
+        simp only [external_, found]
         exact Bool.or_eq_true_iff.mpr (.inr wait)⟩⟩
   · obtain ⟨tok, _, there⟩ := Option.bind_eq_some_iff.1 inst
     obtain ⟨caller, phase, absent⟩ := texts.supplied _ tok.start t entry there kind
@@ -68,5 +69,39 @@ theorem entry_reason {entry : SourcePt} {marked : Bool} (texts : ReaderTexts prm
     rintro (h | wait)
     · exact started h
     · simp [absent] at wait
+
+/-- Even the detour through atomic completion cannot put an ordinary
+binding at the whole-activation join. -/
+theorem no_ordinary_join {ph : Nat} (fits : OwedJoins.Fits f.body pos ph)
+    (at' : stmtAt f.body pos = some s) (binding : s.stmt.prod = "let_stmt")
+    (plain : hasNode s.stmt.kids "propagate_let_rhs" = false) : ph ≠ 14 := by
+  intro h
+  have origin := (fits.whole h).2 s at'
+  simp [OwedJoins.ReturnsAt, binding, plain] at origin
+
+theorem no_member_return {c : SiteCode} {w : MemberAt} (stay : MembersStayInRegion c)
+    (hw : c.hasMember w = true) (fn : c.base.source.fn? w.fn = some f)
+    (inside : w.region <+: pos) (at' : stmtAt f.body pos = some s) : ¬ OwedJoins.ReturnsAt s := by
+  obtain ⟨site, hs, name, m, hm, region⟩ := SiteCode.member_region hw
+  have quiet := stay site hs f (by rw [name]; exact fn) m hm
+  have here : pos ∈ m.positions f :=
+    List.mem_filter.mpr ⟨mem_bodyPositions at', List.isPrefixOf_iff_prefix.mpr (by rw [region]; exact inside)⟩
+  have node : ∀ n ∈ s.stmt.own, (pos,n) ∈ m.statementNodes f := by
+    intro n mem
+    unfold SoloMember.statementNodes
+    refine List.mem_flatMap.mpr ⟨pos, here, ?_⟩
+    rw [at']
+    exact List.mem_map.mpr ⟨_, mem, rfl⟩
+  intro origin
+  suffices m.leaves f = true by simp [quiet] at this
+  unfold SoloMember.leaves
+  apply List.any_eq_true.mpr
+  rcases origin with kind | ⟨_, rhs⟩
+  · exact ⟨_, node _ (SourceStarts.own_self s.stmt), by simp [kind]⟩
+  · obtain ⟨n, mem, kind⟩ := List.any_eq_true.mp rhs
+    have kind : n.prod = "propagate_let_rhs" := by simpa using kind
+    have own := ((SourceStarts.Below.refl s.stmt).kid mem (by simp [kind])
+      (.inr (by simp [kind]))).own (by decide)
+    exact ⟨_, node _ own, by simp [kind]⟩
 
 end Kernel.WaitCalls
