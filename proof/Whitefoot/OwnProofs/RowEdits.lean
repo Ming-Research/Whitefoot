@@ -215,24 +215,24 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
       exact ⟨edit, wf, nc, fun z kept => address_protected respects chain kept
           (WriteSource.write_origin d.toRowContext.toInput x wr off) nc address parts,
         clear, under, .inr (.inl ⟨t, address⟩)⟩
-    rcases RowEditAccess.access_place x nr off with
+    rcases RowEditAccess.access_place_run x nr off with
       ⟨_, _, ⟨t, at'⟩ | ⟨y, place, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
     · exact address t at'
     · exact whole y place
     · obtain ⟨s, prior, boundary⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
       obtain ⟨take⟩ := d.toRowRun.take_accesses pre op dest post events s prior boundary
       rcases take.accesses x sa atEvent nonread written with slot | length
-      · obtain ⟨before, access⟩ := RowPop.matching_access (slot.trans take.takeIndex.symm)
+      · obtain ⟨before, access⟩ := RowPop.matching_access_run (slot.trans take.takeIndex.symm)
         obtain ⟨_, _, _, _, operand⟩ := take.takeOperand (op.extend [.part take.windowTy .last]) rfl
         obtain ⟨t, _, at'⟩ := RowEditClass.typed_address operand
           (by rw [take.takeKind]; decide) (by intro write; rw [take.takeKind] at write; cases write)
         rw [← before, ← access] at at'
         exact address t at'
-      · obtain ⟨before, access⟩ := RowPop.matching_access (length.trans take.shortenIndex.symm)
+      · obtain ⟨before, access⟩ := RowPop.matching_access_run (length.trans take.shortenIndex.symm)
         have place : x.access.place = take.window.below [Layout.len] := by
           rw [access]
           exact take.shortenPlace
-        obtain ⟨t, storage⟩ := RowPop.shorten_storage take
+        obtain ⟨t, storage⟩ := RowPop.shorten_storage (d := d.toRowContext.toInput) take
         rw [← before, same] at storage
         have fixed : ∀ c, take.window.root ≠ .constant c := fun c eq => nc c (by rw [place]; exact eq)
         have away : ∀ z, k.kept z → Protected take.window z := fun z kept =>
