@@ -53,6 +53,11 @@ theorem callsOnly_of_check {m : Machine SourcePt} (h : onlyCalls m = true) : m.C
 
 #guard (OverlapStatesProbe.inOrder storedCode).all onlyCalls
 #guard (memberStores (·.act)).isEmpty
+#eval memberStores (·.readAct)
+#eval (OverlapStatesProbe.inOrder storedCode).flatMap fun m =>
+  (readyOf m).filterMap fun (_, f) => do
+    let a ← f.point.callAct?
+    return (f.point.pos, f.point.phase, f.act, f.readAct, a, m.store.roots.map (·.1))
 #guard memberStores (·.readAct) == [([2], 0, 0, 0), ([2], 3, 3, 0), ([3], 0, 3, 0), ([3], 3, 3, 5)]
 
 end Kernel.OverlapFacts
