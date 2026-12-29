@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.InPlaceSteps
 import Whitefoot.DescribeProof.Forms.Routes
 import Whitefoot.DescribeProof.StartedCalls
@@ -66,6 +67,68 @@ theorem operation_exit (h : Here R src m prior s f strand fn s0 st inputs)
   · have plain : e.src.caller = none := by rw [source]; exact h.caller
     dsimp only [y]
     rw [SPt.of_plain plain]
+
+/-- At the last row the operation has only owned operands. Its clauses
+can therefore be read directly, without the later machine required by
+ReturnReadsOf. The current row is last in the history through itself. -/
+theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
+    (h : Here R src m prior s f strand fn s0 st inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
+    {q : SPt} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info []) :
+    ∃ (a1 : ArrivalAt (R.setting src)) args own r targs params result,
+      let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
+      ArgumentsAt R src m prior s f q before info [] st inputs a1 args ∧
+      CalledInPlace R src m s f info.callee targs a1.store own r ∧
+      EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) a2
+        (FromCall (st.applyAll before) info a1 a2 (.owned r) args) ∧
+      ResultGiven R src info a1 a2 params result ∧ result.held = .owned r ∧
+      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
+        ReturnArgs (R.setting src) (st.applyAll before) info v params := by
+  have five : (SPt.of f.point).phase ≠ 5 := by
+    intro five
+    rw [SPt.of_plain h.caller] at five
+    have ran := row
+    rw [source_at_join h.caller five] at ran
+    unfold sourceRowOf at ran
+    obtain ⟨_, _, eq⟩ := sourceRow_joins five ran
+    cases eq
+  have current : CallRow R src (m :: prior) s f.readAct m prior f strand store events (.ret rs) := by
+    refine ⟨⟨[], rfl⟩, h.ready, rfl, ?_, h.at_, row⟩
+    intro n later sub longer
+    have le := sub.length_le
+    simp only [List.length_cons] at le
+    omega
+  obtain ⟨_, a1, args, given⟩ := walks.calls.calls described s f strand h.ready h.at_ q before info []
+    st inputs into h.state h.traced store events (.ret rs) row rfl
+  have at_ : ArgumentsAt R src m prior s f q before info [] st inputs a1 args :=
+    ⟨into, h.state, h.traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1, h.started⟩
+  obtain ⟨own, r, targs, ws, op, valid, ran, each⟩ :=
+    given_in_place (fun _ _ _ _ eq => nomatch eq) (fun _ _ _ _ _ eq => nomatch eq)
+      (fun _ _ _ _ _ _ eq => nomatch eq) (fun _ _ _ _ eq => nomatch eq) given
+  obtain ⟨listed, owed⟩ := continuation_given pr.accepts pr.reads into five
+  obtain ⟨refs, params, result, kept, held, post⟩ :=
+    kept_with_refs pr covered ex ⟨[], rfl⟩ current (fun _ _ _ _ eq => nomatch eq) (fun _ _ eq => nomatch eq)
+      at_ listed owed op ran each
+  refine ⟨a1, args, own, r, targs, params, result, at_, op,
+    .called q before [] info st inputs args a1 targs own r into h.state
+      ⟨_, h.traced, .inl rfl⟩ at_.taken op valid refs, post, held, ?_⟩
+  intro v hv cov
+  have passed := kept.given v hv cov
+  refine ⟨kept.call v hv cov ?_, passed⟩
+  have good := ClauseReads.continuation_formed (formed R src pr.accepts pr.reads) into h.state
+  let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
+  have stand := ClauseReads.constants_after pr.reads ex (made := m) List.mem_cons_self
+    (a := R.reading src m prior s f) (a2 := a2) rfl at_.taken hv kept.same.2.2.2
+  refine ClauseReads.return_available_values pr.laws (fun x ty k hk => (pr.reads.constants x ty k hk).1)
+    (ClauseReads.returnShape_of good) good passed post.typed stand ?_
+  cases kept.ended <;> assumption
 
 /-- The operation and the remaining acts share a row. The continuation
 receives the prefix history, while the exit reads the whole row. -/
