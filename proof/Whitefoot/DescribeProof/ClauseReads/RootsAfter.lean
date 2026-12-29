@@ -268,7 +268,7 @@ theorem after_stands (covered : StepStaysCovered) {w : Witness R} {permits : Hos
   have own : g.act = f.readAct := (Others.read_ready hn.toLandsAt row.ready).symm.trans row.own
   obtain ⟨live, strand', found, active, pend, runs, callers, frames⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
-  have running : RunningFrame (R.started src start received) env n s strand g := ⟨reach, live, found, pend, runs, callers, frames⟩
+  have running : (w.realized src env start received).run.Running n s strand g := ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, live, found, pend, runs, callers, frames⟩
   have res : (w.realized src env start received).result n strand g = .ok store events c := row.row
   obtain ⟨fn, k, b', node', a, out, at'⟩ := SharesKept.at_of owned running res
   have same : some (i, j) = some (fn, k) := point.symm.trans at'.point

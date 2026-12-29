@@ -601,15 +601,16 @@ def EntriesApartAt (tc : TypeCells T) (pr : Query T → Bool) (b : Body T) (val 
     ∀ c, q.root = .constant c → entryCovers tc pr x true p e = true →
       coveringPathsApart tc val st act e.path.place ⟨.constant c, []⟩ = true
 
-/-- `EntriesApartAt` at every running frame, for the places its node's answers
+/-- `EntriesApartAt` at every running frame, in the activation it is read in and up
+to the first launch that takes a permission (#2118 owes the rest), for the places its node's answers
 hold apart, asked in the order the answer has and, for a constant named
 first, in the other. -/
-def CutEntriesApart {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells T)
+def CutEntriesApart {C P : Type} [Code C P] [PointReading P] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body T),
-    RunningFrame c env m s st f → nodeOf f.point = some (fn, j) → bodies[fn]? = some b →
-    ∀ p q, pr fn j (.apart p q) = true → EntriesApartAt tc (pr fn j) b (val m f) m.store f.act p q ∧
-      ((∃ k, p.root = .constant k) → EntriesApartAt tc (pr fn j) b (val m f) m.store f.act q p)
+    OrderedFrame c env m s st f → nodeOf f.point = some (fn, j) → bodies[fn]? = some b →
+    ∀ p q, pr fn j (.apart p q) = true → EntriesApartAt tc (pr fn j) b (val m f) m.store f.readAct p q ∧
+      ((∃ k, p.root = .constant k) → EntriesApartAt tc (pr fn j) b (val m f) m.store f.readAct q p)
 
 end Kernel

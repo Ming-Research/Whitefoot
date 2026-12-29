@@ -472,6 +472,46 @@ theorem rooted_subst (hm : Carries A D A' D' m) :
 
 end Substituted
 
+/-! ## More names, and the same bound variables -/
+
+section Wider
+
+variable {A D A' D' : String → Prop} {V V' : List String}
+
+theorem rooted_mono (hA : ∀ y, A y → A' y) (hD : ∀ y, D y → D' y) (hV : ∀ y, y ∈ V ↔ y ∈ V') {t : Term}
+    (h : Rooted A D V t) : Rooted A' D' V' t := by
+  have moved := rooted_map (A' := A') (D' := D') (V' := V') (φ := Term.name) t h (fun y _ =>
+    ⟨fun ha => ha.imp (hV y).1 (hA y), fun out hd x hx => by
+      have same : y = x := Option.some.inj hx
+      rw [← same]
+      exact ⟨fun mem => out ((hV y).2 mem), hD y hd⟩⟩)
+  rwa [mapT_name] at moved
+
+theorem relRooted_mono (hA : ∀ y, A y → A' y) (hD : ∀ y, D y → D' y) (hV : ∀ y, y ∈ V ↔ y ∈ V') :
+    ∀ r : Rel, RelRooted A D V r → RelRooted A' D' V' r
+  | .truth1 _ a, h => relRooted_mono hA hD hV a h
+  | .truth2 _ a b, h => ⟨relRooted_mono hA hD hV a h.1, relRooted_mono hA hD hV b h.2⟩
+  | .cmp _ _ _, h | .defined _ _ _, h | .paired _ _, h => ⟨rooted_mono hA hD hV h.1, rooted_mono hA hD hV h.2⟩
+  | .isV _ _ _, h | .unchanged _, h | .bare _, h => rooted_mono hA hD hV h
+
+theorem bindersRooted_mono (hA : ∀ y, A y → A' y) (hD : ∀ y, D y → D' y) :
+    ∀ (bs : List Binder) {V V' : List String}, (∀ y, y ∈ V ↔ y ∈ V') → BindersRooted A D V bs →
+      BindersRooted A' D' V' bs
+  | [], _, _, _, _ => trivial
+  | b :: bs, _, _, hV, h =>
+    ⟨⟨rooted_mono hA hD hV h.1.1, rooted_mono hA hD hV h.1.2⟩,
+      bindersRooted_mono hA hD bs (fun y => by rw [List.mem_cons, List.mem_cons, hV y]) h.2⟩
+
+/-- A clause whose reads begin among some names has them begin among more. -/
+theorem statedRooted_mono (hA : ∀ y, A y → A' y) (hD : ∀ y, D y → D' y) :
+    ∀ s : Stated, StatedRooted A D s → StatedRooted A' D' s
+  | .rel r, h => relRooted_mono hA hD (fun _ => Iff.rfl) r h
+  | .range c, h =>
+    ⟨bindersRooted_mono hA hD c.binders (fun _ => Iff.rfl) h.1, fun g hg =>
+      relRooted_mono hA hD (fun _ => Iff.rfl) g (h.2 g hg)⟩
+
+end Wider
+
 /-! ## The uses such a clause makes -/
 
 section Uses
@@ -494,7 +534,9 @@ private theorem rooted_bare {V : List String} : ∀ (t : Term) (x : String), bar
   | .index .., _, h, _ | .measure .., _, h, _ | .row .., _, h, _ | .add .., _, h, _ | .sub .., _, h, _ | .mul .., _, h, _ => by
     simp [bareName] at h
 
-private theorem deref_uses {bs : List Binder} {whole s : Term} {u : ReadUse}
+/-- A use of what a term refers to is of the name the term is, or one the term
+itself makes. -/
+theorem deref_uses {bs : List Binder} {whole s : Term} {u : ReadUse}
     (h : u ∈ Term.usesIn bs whole (.deref s)) : bareName s = some u.root ∨ u ∈ Term.usesIn bs whole s := by
   cases s with
   | name x =>

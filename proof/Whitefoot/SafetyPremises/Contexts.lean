@@ -31,7 +31,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 - `members`: local row, state and call inputs on paths to the endpoint
   (`CallProof.MemberLocals`). The section on remaining inputs in
   `S5-PREMISES/2204.md` lists each with its owner and grounds, and those
-  that no item owns yet.
+  that no item owns yet. L4's `EffectCover` stops at the first taken launch,
+  so #2118 owes what they take of chapter 7 after it.
 - `places`: rows name places of their frames (#1921).
 - `tellsWaits` and `callsWait`: members' views
   retain the waiting flags by index, and calls obey WAIT-1 with terminating
@@ -43,8 +44,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
   and their types (#1225), the source says which functions wait (`WaitsFormed`,
   #762), no literal of the bodies holds a handle (#762) and the states'
-  contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
-  objects from that count.
+  contents fit (`StateContentsFit`, #1953). L4 gives this count through
+  the first taken launch and #2118 owes it thereafter. #827 proves the
+  liveness of held objects from that count.
 - `permitted`: the reader uses only sites with permission (#762), as
   `sitesPermitted_of_sitesOf` proves for the derived sites.
 - `sites` and `views`: the reader's sites are of statements and counted loops

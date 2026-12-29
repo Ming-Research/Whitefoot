@@ -29,17 +29,17 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- While the frame holds a reference in the binding of an atomic statement
 of its function, no frame of `rest` has a statement open. -/
-def Below (R : Realized C P Ty) (u : Store) (g : Frame P) (rest : List (Frame P)) : Prop :=
+def Below (R : SeqRun C P Ty) (u : Store) (g : Frame P) (rest : List (Frame P)) : Prop :=
   ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → ∀ y ∈ b.atomicBinders,
     (∃ r, RootPoints u g.act y r) → ∀ x ∈ rest, StateRuns.Closed R x
 
-variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+variable {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
   {callers : List (Frame P)} {u : Store} {es : List RowEvent} {ctl : Control P}
 
 /-- What a row leaves in the bindings of its function's statements: a
 reference it held before, or that of a statement it begins, where the strand
 holds nothing. -/
-private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl)
     (idle : ∀ o hd n, ctl = .atomicBegin o hd n → st.holding = []) (input : Below R m.store f callers)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : Hold.RowFacts R f u ctl fn j b node) :
@@ -78,7 +78,7 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
 /-- A new activation holds no reference in the binding of a statement of its
 function: its references are its parameters' and their entry copies'. -/
 private theorem entered_below {K : Machine P → Prop} (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) {entry : P}
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) {entry : P}
     {args : List (String × Held)} {dests : List Place} {rest : List (Frame P)}
     (refs : ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
       (args.map Prod.fst).Nodup ∧ cb.boundNames.Nodup ∧
@@ -110,14 +110,14 @@ private theorem entered_below {K : Machine P → Prop} (reach : R.ReachedWith K 
   · have top := top_frame reach run
     have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
       intro eq
-      have lt := top.2.2
+      have lt := top.2.1
       rw [← eq] at lt
       exact Nat.lt_irrefl _ lt
     exact unbound reach run res ne (fresh_call reach f.origin) hx point
 
 /-- The fact as one of the induction over a run. It reads the store, and the
 points of the frames. -/
-def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
+def belowTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Tracking R K where
   At u _ _ g rest := Below R u g rest
   Wait _ _ _ _ _ := True
   Closed _ := True
@@ -125,6 +125,7 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
+  move _ _ at_ here k := fun fn' j' b' pt hb => k fn' j' b' (at_.trans (here.symm.trans pt)) hb
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := fun _ _ _ _ _ _ _ _ _ hx => absurd hx List.not_mem_nil
@@ -167,7 +168,7 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
 
 /-- While a running frame holds a reference in the binding of an atomic
 statement of its function, no caller has a statement open. -/
-theorem callers_closed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem callers_closed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders) {r : Root}
     (sel : RootPoints m.store f.act y r) : ∀ x ∈ callers, ¬ StateHeld.Opened R x := by
@@ -182,7 +183,7 @@ theorem callers_closed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run
 /-- No state a statement binding of the running frame selects is one the
 frame names: a frame below one that names a state has a statement open
 (`StateHeld.NamesHeld`). -/
-theorem binder_unnamed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
+theorem binder_unnamed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f) {fn j : Nat} {b : Body Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders)
     {o : ObjId} (sel : RootPoints m.store f.act y (.state o)) : ¬ StateHeld.Names m.trace f o := by
   intro named
@@ -197,7 +198,7 @@ theorem binder_unnamed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run
 
 /-- A state the running frame's entry bindings name is one no statement binding
 of the frame names. -/
-theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     {x : String} {v : Held} {q : Place} {o : ObjId} (saved : m.store.root? (.binding f.act (entryName x)) = some v)
     (uses : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
