@@ -150,6 +150,47 @@ def subscript (l : Nat := 2) (g : String := "r") (root : SRoot := .binding "xs")
 
 end Element
 
+namespace MixedRoots
+
+-- REF-1 gives each root its own index even when every step kind
+-- agrees and the alternatives arrive in a different order.
+def roots : List String :=
+  ["xs", referentName "left", referentName "right", State.constRootName "table"]
+
+def publish (rs : List String) : Cx :=
+  let h := { Element.loop with summaries := [("r", rs.map fun x =>
+    { root := x, steps := [.place (.index "*")] })] }
+  headerSummaries Element.entering h
+
+def reads (r : SRoot) (x : String) : Bool :=
+  let expected := (Element.loop.indexPath "r" x [.index "*"]).subscripts.head?
+  expected.isSome && [roots, roots.reverse].all fun rs =>
+    identityIn (heads 0) (publish rs) (Element.subscript (root := r)) == expected
+
+#guard reads (.binding "xs") "xs" && reads (.constant "table") (State.constRootName "table")
+#guard reads (.state "left") (referentName "left") && reads (.state "right") (referentName "right")
+#guard (identityIn (heads 0) (publish roots)
+  (Element.subscript (root := .binding (State.constRootName "table")))).isNone
+
+end MixedRoots
+
+namespace ThreeLoops
+open OwnFixture (nd B)
+
+-- REF-1 structural reachability. From 6 the route to 0 goes through
+-- both inner backedges (6 → 3 → 4 → 1 → 2 → 0). Node 7 only exits.
+def graph : Body String :=
+  { body with nodes := [
+      nd [] [1], nd [] [2, 3], nd [] [] (some 0),
+      nd [] [4, 5], nd [] [] (some 1), nd [] [6, 7],
+      nd [.formRef "r" (B "xs")] [] (some 3),
+      nd [.formRef "s" (B "xs")] [] ] }
+
+#guard reboundAt graph 3 == ["r"] && (reboundAt graph 4).isEmpty
+#guard reboundAt graph 0 == ["r"]
+
+end ThreeLoops
+
 /-! ## An indexed path from the state of an atomic statement
 
 The state has its own root (`stateBinds`, `SRoot.state`). On entry `r`
