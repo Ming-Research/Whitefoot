@@ -182,13 +182,13 @@ theorem start_described {m : Machine SourcePt} (h : LandsAt w permits src env en
 
 /-- The activation a row began holds no hidden slot of a statement. -/
 theorem hidden_empty (reads : R.Reads src) {m : Machine SourcePt} {store : Store} {act : ActId}
-    {args : List (String × Held)} (bound : Bound m store act args) {g : SourceFn} (hg : g ∈ (R.source src).fns)
+    {args : List (String × Held)} (bound : EntryBindings m store act args) {g : SourceFn} (hg : g ∈ (R.source src).fns)
     {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig) (formed : sig.formed = true)
     (names : ∀ b ∈ args, ∃ x ∈ sig.contract.params, b.1 = x ∨ b.1 = entryName x) (x : String) (pos : SPos) :
     m.store.get? (Place.binding act (hiddenName x pos)) = none := by
   refine FrameStep.get?_of_root?_none ?_
   show m.store.root? (.binding act (hiddenName x pos)) = none
-  rw [bound.stored, bindArgs_unnamed store act args (hidden_unnamed reads hg entry formed names x pos)]
+  rw [bound.roots, bindArgs_unnamed store act args (hidden_unnamed reads hg entry formed names x pos)]
   exact bound.fresh _
 
 end Source
@@ -217,8 +217,8 @@ theorem entriesDescribed : EntriesDescribed := by
       passed.owed passed.traced store events c (entryOf fn) args passed.ran passed.enters a1 values passed.taken
     obtain ⟨sig, entry, -⟩ := h.reads.entry fn passed.mem
     have signed := source_signed h.accepts h.reads passed.mem entry passed.given passed.callee
-    obtain ⟨given, requires, invariants⟩ := passed_meets lands so.execution
-      (references covered formed ways R w permits src env entryStart received h free made earlier before) bound
+    obtain ⟨given, requires, invariants⟩ := passed_meets lands so.execution (List.suffix_refl _)
+      (references covered formed ways R w permits src env entryStart received h free made earlier before) bound.received
       passed.toPassedTo gives ready arrives first signed
     have compared := apart passes covered formed typed others rows ways references R w permits src env
       entryStart received h free m (made :: earlier) so (List.cons_ne_nil _ _) s f ready arrives first sig
@@ -227,7 +227,7 @@ theorem entriesDescribed : EntriesDescribed := by
     refine described_first lands so.execution arrives first passed.mem point entry
       ⟨given, compared, requires, invariants⟩ ?_
     rw [Others.read_ready lands ready]
-    exact hidden_empty h.reads bound passed.mem entry signature.formed
+    exact hidden_empty h.reads bound.bindings passed.mem entry signature.formed
       (fun b hb => by rw [← signature.named]; exact gives.names b hb) _ _
 
 end Kernel

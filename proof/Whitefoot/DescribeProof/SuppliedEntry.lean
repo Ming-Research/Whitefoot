@@ -306,7 +306,7 @@ theorem supplied_entry (h : DescribePremises w permits src env entryStart receiv
     rw [at_, (entry_point g').1]
     exact Option.isSome_iff_exists.2 ⟨g', found_fn h.reads hg'⟩
   obtain ⟨sig, ty, written, decl, entry, marked, signed⟩ := supplied_signed h.declarations passed.given there kind named
-  obtain ⟨given, requires, invariants⟩ := passed_meets (h.lands free ex) ex selects bound passed gives ready arrives first signed
+  obtain ⟨given, requires, invariants⟩ := passed_meets (h.lands free ex) ex (List.suffix_refl _) selects bound.received passed gives ready arrives first signed
   have compared := apart (List.cons_ne_nil _ _) s f ready arrives first sig signed.signature.entersWith
   obtain ⟨live, strand, found, _, owes, mode, rest, frames⟩ := ready
   have runs : RunningFrom (R.code src) env (R.startOf src entryStart) m s strand f :=

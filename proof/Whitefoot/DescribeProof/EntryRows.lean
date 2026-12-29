@@ -232,6 +232,23 @@ structure Bound (m : Machine SourcePt) (store : Store) (act : ActId) (args : Lis
   fresh : ∀ x, store.root? (.binding act x) = none
   valid : ∀ x v ts, (x, v) ∈ args → v.targets = some ts → refValid m.trace (.binding act x) = true
 
+/-- The incoming activation still has exactly its initial bindings.
+Cleanup may have removed roots of the outgoing activation. -/
+structure EntryBindings (m : Machine SourcePt) (store : Store) (act : ActId) (args : List (String × Held)) : Prop where
+  roots : ∀ x, m.store.root? (.binding act x) = (bindArgs store act args).root? (.binding act x)
+  distinct : (args.map (·.1)).Nodup
+  fresh : ∀ x, store.root? (.binding act x) = none
+
+theorem Bound.bindings {m : Machine SourcePt} {store : Store} {act : ActId} {args : List (String × Held)}
+    (h : Bound m store act args) : EntryBindings m store act args :=
+  ⟨fun _ => by rw [h.stored], h.distinct, h.fresh⟩
+
+theorem EntryBindings.placed {m : Machine SourcePt} {store : Store} {act : ActId} {args : List (String × Held)}
+    (h : EntryBindings m store act args) (x : String) (v : Held) (mem : (x, v) ∈ args) :
+    m.store.root? (.binding act x) = some v := by
+  rw [h.roots]
+  exact bindArgs_lookup store act args h.distinct mem
+
 /-- The entering row names exactly the bindings of the callee at its entry point. -/
 theorem entering_names {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
@@ -373,7 +390,7 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
       g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args ∧
       ConstantsKept.ConstsSame made.store m.store ∧ installed.trace.toList <+: m.trace.toList ∧
       (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
-      (∀ x v, (x, v) ∈ args → m.store.root? (.binding g.act x) = some v) ∧
+      EntryBindings m store g.act args ∧
       (∀ a : ActId, a.1 = y.id → a ≠ f.act → a ≠ g.act → ∀ x,
         m.store.root? (.binding a x) = store.root? (.binding a x)) ∧
       ∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∃ i event,
@@ -385,9 +402,7 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
   · intro x
     exact ((reaches_keeps_constants (newest_reached ex)).1 x).trans
       ((reaches_keeps_constants (h.earlier ex before).reaches).1 x).symm
-  · intro x v mem
-    rw [copies g.act id_ ne, bound.stored]
-    exact bindArgs_lookup _ _ _ bound.distinct mem
+  · exact ⟨fun x => (copies g.act id_ ne x).trans (bound.bindings.roots x), bound.distinct, bound.fresh⟩
   · intro a strand outside different x
     rw [copies a strand (fun eq => outside (eq.trans outgoing.symm)), bound.stored]
     exact bindArgs_other _ _ _ _ (fun _ eq => different (Root.binding.inj eq).1)

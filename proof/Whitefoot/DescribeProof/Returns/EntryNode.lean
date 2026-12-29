@@ -74,7 +74,7 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
       at_.state, at_.traced, owed, declared, given, well, folds, someValue⟩, mem, callee⟩
   obtain ⟨v, hv, cov⟩ := someValue
   have values := return_args f.act actual.bound.distinct (handed.toPassedTo.arguments hv cov)
-  obtain ⟨arrived, _⟩ := EntryRows.passed_arrived (h.lands free firstSo.execution) firstSo.execution actual.bound
+  obtain ⟨arrived, _⟩ := EntryRows.passed_arrived (h.lands free firstSo.execution) firstSo.execution actual.bound.received
     handed.toPassedTo gives ready arrives first (EntryRows.source_signed h.accepts h.reads mem entrySig declared callee)
     hv cov values (at_entry (info := info) (passed := passed) f.act).2
   have roots := entry_roots (EntryRows.entered_signature h.accepts h.reads mem entrySig declared callee) values arrived
