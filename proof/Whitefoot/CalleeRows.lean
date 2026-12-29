@@ -31,14 +31,14 @@ theorem body_reads_self (body : ¬ f.point.OfMember) : f.readAct = f.act := by
   simp [role.1, role.2]
 
 theorem supplied_body {prm : RowParams} {src : Source} (texts : ReaderTexts prm src)
-    {caller at_ t entry} (given : prm.target caller at_ = some t) (kind : t.kind = .supplied entry) :
+    {caller at_ t entry} (lookup : prm.target caller at_ = some t) (kind : t.kind = .supplied entry) :
     ¬ entry.OfMember := by
-  simp [SourcePt.OfMember, (texts.supplied _ _ _ _ given kind).1]
+  simp [SourcePt.OfMember, (texts.supplied _ _ _ _ lookup kind).1]
 
-example {prm : RowParams} {src : Source} (texts : ReaderTexts prm src)
-    {caller at_ t entry} (given : prm.target caller at_ = some t) (kind : t.kind = .supplied entry)
+theorem supplied_not_call {prm : RowParams} {src : Source} (texts : ReaderTexts prm src)
+    {caller at_ t entry} (lookup : prm.target caller at_ = some t) (kind : t.kind = .supplied entry)
     (marked : entry.caller = some (.call a)) : False := by
-  apply supplied_body texts given kind
+  apply supplied_body texts lookup kind
   simp [SourcePt.OfMember, marked]
 
 theorem beginning_iff : m.beginning? y a s = some b ↔
@@ -48,7 +48,7 @@ theorem beginning_iff : m.beginning? y a s = some b ↔
   | none => simp [Machine.beginning?, Machine.ownRow?, head]
   | some h =>
     cases role : m.rowOf y s a h <;>
-      simp [Machine.beginning?, Machine.ownRow?, head, role, eq_comm]
+      simp [Machine.beginning?, Machine.ownRow?, head, role] <;> exact eq_comm
 
 theorem offset (head : rowFrame? b.machine (.strand b.strand) = some h) (r : String) :
     b.offset y a (.value r b.point.pos) = countIn b.machine.store h r := by
