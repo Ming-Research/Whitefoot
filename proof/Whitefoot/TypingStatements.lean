@@ -44,6 +44,7 @@ inductive Goes (tc : TypeCells T) : Tape T → Row P → Prop where
   | outside (tape : Tape T) (why : String) : stuckOwner why ≠ some .typing → Goes tc tape (.outside why)
   | finish (tape : Tape T) (ctl : Control P) : Goes tc tape (.finish ctl)
 
+omit [DecidableEq T] in
 /-- Reading a captured key consumes one typed byte per selected place.
 The continuation sees the untouched suffix, even for an empty key. -/
 theorem Goes.readKeyBytes {tc : TypeCells T} {tape : Tape T} (ps : List Place)

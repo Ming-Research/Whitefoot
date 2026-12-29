@@ -1212,18 +1212,22 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
         | some n =>
           have held := makes.2.2
           simp only [accessHeld, place, key, Option.all_some, keyHeld] at held
-          split at held
-          · simp only [Option.any_eq_true, Bool.and_eq_true] at held
-            obtain ⟨byte, _, _, valid⟩ := held
-            rw [get] at valid
-            cases h with
-            | owned v =>
-              change (Prelude.KeySet.byte (some v)).isSome = true
-              have eq : Prelude.KeySet.byte (some v) = some byte := eq_of_beq valid
-              rw [eq]
-              rfl
-            | ref | range => cases valid
-          · cases held
+          cases fresh : RowEdit.fresh d.context d.val d.entry u (d.types u) d.f.act
+              (boundSoFar d.f.act acc) (keyPlace x) with
+          | none => simp [fresh] at held
+          | some sel =>
+            cases sel with
+            | one => simp [fresh] at held
+            | elems =>
+              simp only [fresh, Option.any_eq_true, Bool.and_eq_true, get] at held
+              obtain ⟨byte, _, _, valid⟩ := held
+              cases h with
+              | owned v =>
+                change (Prelude.KeySet.byte (some v)).isSome = true
+                have eq : Prelude.KeySet.byte (some v) = some byte := eq_of_beq valid
+                rw [eq]
+                rfl
+              | ref | range => cases valid
     cases key : sa.subject with
     | some k => exact subject_kind key
     | none =>
