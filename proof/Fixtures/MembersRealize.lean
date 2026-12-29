@@ -501,6 +501,10 @@ example (m : Machine GPt) (none : NoneTaken m) :
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := accepted.1.1
   exact (rows m trivial).1 none
 
+#check PrefixInduction.OrderedSites.race
+#check SafetyAssembly.Input.atMachine
+#check SafetyAssembly.Input.MemberTurn.kept
+#check SafetyAssembly.Input.MemberTurn.answers
 #check PrefixInduction.orderedHistory
 #check PrefixInduction.fullHistory
 #check SafetyAssembly.neverStuck

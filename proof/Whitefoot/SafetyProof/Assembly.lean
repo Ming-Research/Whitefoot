@@ -37,6 +37,7 @@ structure Static : Prop where
   listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length
   places : RowsNameTheirPlaces (P := SourcePt) i.code i.env
   waits : WaitsAreInTheView i.code i.env (R.judges i.src) (R.views i.src)
+  permitted : SitesPermitted (R.code i.src)
   sites : SitesFormed (R.code i.src)
   membersAt : ViewsHaveTheirMembers (R.code i.src) (R.judges i.src) (R.views i.src)
   launchCells : CellsStandForThemselves i.code i.env (R.views i.src) (launchDenotes (i.view d))
@@ -60,13 +61,54 @@ theorem Static.siteInputs (s : i.Static d) : SiteInputs i.code i.env (R.judges i
 
 /-- Prefix API for the same witness and started code, without a premise
 about later launches or the rest of the execution. -/
-theorem atMachine (s : i.Static d) (h : i.Local d) (covered : StepStaysCovered)
+theorem atMachine (basis : i.Basis d) (h : i.Local d) (covered : StepStaysCovered)
+    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d))
     (m : Machine SourcePt) (reach : Reaches i.code i.env (Machine.start i.code) m) (none : NoneTaken m) :
     Histories i.code i.env (i.Done d) m ∧ HandlesCountedIn m ∧ ¬ Race m.trace ∧ HandlesInOrder m := by
-  obtain ⟨hist, now⟩ := h.reached s.basis covered s.siteInputs s.grounds m reach none
+  obtain ⟨hist, now⟩ := h.reached basis covered sites m reach none
   exact ⟨hist, now.count, now.order⟩
 
 variable (i d)
+
+section Entry
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- In particular, the safety of writing through an argument with
+respect to selector keys needs evidence separate from StartFormed. -/
+structure ReceivedArgs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
+    (args : List (String × Held)) : Prop where
+  names : args.map Prod.fst = b.boundNames
+  copies : entriesPaired b args = true
+  selections : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args →
+    ∃ z, v.sel? = some z ∧ argPlaced tc s rt b x t z = true
+  values : ArgumentValues tc s rt b args
+  apart : rowsApartHeld s b act = true
+  keys : entryKeysApart s b act
+  constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
+
+structure Received {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
+    (nodeOf : NodeMap P Ty) : Prop where
+  typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
+  caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
+  named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
+  objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
+    x.kind = .shared ∧ ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
+  heldByCaller : ∀ x t v, nodeOf.caller x = some t → (x, v) ∈ (Code.entryStart c).caller →
+    ∀ o u, (o, u) ∈ typedHandles tc t v → u.1 = .shared ∧ StartedAs c nodeOf o u.2
+  heldByObjects : ∀ i t x, nodeOf.object i = some t → (Code.entryStart c).objects[i]? = some x →
+    ∀ o u, (o, u) ∈ typedHandles tc t x.value → u.1 = .shared ∧ StartedAs c nodeOf o u.2
+  heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → u.1 = .shared ∧ StartedAs c nodeOf o u.2
+  args : ∀ b, prog[0]? = some b → ReceivedArgs tc (Machine.start c).store
+    (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
+
+theorem Received.realized {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} (e : Received c tc prog nodeOf) : EntryRealized c tc prog nodeOf := by
+  refine ⟨e.typed, e.caller, e.named, e.objects, e.heldByCaller, e.heldByObjects, e.heldByArgs, ?_⟩
+  intro b found
+  have a := e.args b found
+  exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys, a.constants⟩
+
+end Entry
 
 /-- The rest of realization. The running rows come from the history. -/
 structure Formation : Prop where
@@ -74,7 +116,7 @@ structure Formation : Prop where
   names : namesFormed (R.bodies i.src) = true
   entry : d.nodes (Code.entry i.code) = some (0, 0)
   activation : ∀ a, PointReading.act (Code.entry (P := SourcePt) i.code) a = a
-  received : EntryRealized i.code (R.cells i.src) (R.bodies i.src) d.nodes
+  received : Received i.code (R.cells i.src) (R.bodies i.src) d.nodes
   returns : entryReturnsOne (R.bodies i.src) = true
   cuts : RaceFreeRuns i.code i.env →
     CutEntriesApart i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal
@@ -129,6 +171,12 @@ structure Members : Prop where
           i.AtCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   calls : letI := R.bodyTypes i.src;
           i.AtCut d (CallProof.CallLocal (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+  copies : letI := R.bodyTypes i.src;
+    ∀ call, i.AtCut d (CallProof.CopyLocal call (R.functions i.src) i.code i.env (i.calls d) (i.view d))
+  reserved : i.AtCut d (CallProof.ReservedCells i.code i.env)
+  joint : i.AtCut d fun ms p => ∀ j st g xs cs next y k,
+    CallProof.MemberLaunch i.code i.env ms p j st g xs cs next y k →
+    ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes (i.view d) (ms j) g) k.index
   reduces : ReductionsAreDefined (P := SourcePt) i.code i.env
   taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d)
 
@@ -162,7 +210,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d)
   letI := R.bodyTypes i.src
   have rules := h.rules s.basis covered
   have ordered := fun m xs (run : Execution i.code i.env (m :: xs)) (none : NoneTaken m) =>
-    (orderedHistory s.siteInputs s.grounds rules run none).1
+    (orderedHistory (s.siteInputs.orderedSites s.grounds) rules run none).1
   have all (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :
       Finished i.code i.env (R.judges i.src) (i.view d) m := by
     obtain ⟨xs, ex⟩ := execution_of_reaches reach
@@ -179,7 +227,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d)
   refine {
     ownership := {
       views := s.views
-      realizes := fun free => ⟨f.program, f.names, ⟨f.entry, f.activation⟩, ⟨f.received, f.returns⟩,
+      realizes := fun free => ⟨f.program, f.names, ⟨f.entry, f.activation⟩, ⟨f.received.realized, f.returns⟩,
         rows, f.cuts free, ⟨f.creations free, f.host free⟩, f.captures free, f.cells⟩
       holds := fun _ => answers
       afterOverlap := a.afterOverlap
@@ -222,10 +270,13 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d)
       launchCells := b.cells
       members := fun ms p run endpoint before last cut =>
         ⟨b.row ms p run endpoint before last cut, b.states ms p run endpoint before last cut,
-          b.other ms p run endpoint before last cut, b.calls ms p run endpoint before last cut⟩
+          b.other ms p run endpoint before last cut, b.calls ms p run endpoint before last cut,
+          b.copies true ms p run endpoint before last cut, b.copies false ms p run endpoint before last cut,
+          b.reserved ms p run endpoint before last cut, b.joint ms p run endpoint before last cut⟩
       places := s.places
       waits := s.waits
       counted := fun _ _ _ _ _ _ u through => (all u through.1).count
+      permitted := s.permitted
       sites := s.sites
       views := s.membersAt
       cells := s.launchCells
@@ -271,7 +322,6 @@ theorem afterOverlap (p : LaunchParts true) : OverlappedGroupsGiveFacts :=
 structure Pieces (R : Reader) (read : Input R → Reading R) : Prop where
   covered : StepStaysCovered
   typed : TypedRowsEnd
-  formed : FormedRowsEnd
   ordered : LaunchParts false
   taken : LaunchParts true
   static : ∀ i : Input R, i.Static (read i)
@@ -286,12 +336,10 @@ variable {R : Reader} {read : Input R → Reading R}
 
 theorem safetyAt (p : Pieces R read) (i : Input R) :
     R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start := by
-  have handles := handlesOrdered_of statementUsesOrdered handlesMove holdersKeepOrder
-  have races := chapterTwelveRaceFree_of bindingsOrdered statesOrdered handles (frozenWordsOrdered_of handles)
   have chapters := Input.chapters p.covered (p.static i) (p.history i) (p.formation i)
     (p.effects i) (p.members i) (p.stops i) (p.rows i)
-  exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress p.covered races
-    p.typed p.formed (inOrder p.ordered) (afterOverlap p.taken) R i.src i.permits i.env i.start i.base
+  exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress p.covered HolderOrder.chapterTwelveRaceFree
+    p.typed (inOrder p.ordered) (afterOverlap p.taken) R i.src i.permits i.env i.start i.base
     i.accepts ⟨(read i).witness, chapters⟩
 
 theorem neverStuck (p : Pieces R read) : R.NeverStuck :=
