@@ -34,7 +34,7 @@ theorem bodyReader_follows {T : Type} [DecidableEq T] (b : ReadBodies T) (tc : T
     | none => rfl
     | some pair =>
       obtain ⟨body, js⟩ := pair
-      simp only [Option.bind_eq_bind, Option.bind_some]
+      simp only [Option.bind_eq_bind, Option.bind]
       apply mapReleases
       rintro ⟨l, t⟩
       cases l with
@@ -86,8 +86,8 @@ theorem member {xs ys : List (ActId × MemberAt)} {own : ActId} {w : MemberAt}
       (execRow R (c.rowAt pt own) m.store []) (execRow R u m.asSource.store []) := by
   have row : c.rowAt pt own =
       w.row own (sourceRowOf c.marking.base.params c.base.source posInfo {pt with caller := none} own) := by
-    simp [SiteCode.rowAt, site, caller, has, phase, ordinary ord]
-    <;> rfl
+    simp only [SiteCode.rowAt, site, caller, has, phase, ordinary ord, if_true, if_false,
+      beq_iff_eq, decide_eq_true_eq, not_false_eq_true, Bool.false_eq_true]
   rw [row]
   exact ⟨MemberAt.namedRows running apart live held (rd.marking (c := c)) _ _ _ plain,
     w.sourceRow_asSource own running apart live held (rd.marking (c := c)) _ _ _ plain⟩

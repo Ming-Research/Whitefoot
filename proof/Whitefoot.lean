@@ -687,6 +687,7 @@ import Whitefoot.MemberView
 import Whitefoot.MemberSteps
 import Whitefoot.MemberSelections
 import Whitefoot.MemberReaders
+import Whitefoot.MemberRowReading
 import Whitefoot.MergedStates
 import Whitefoot.SiteCells
 import Whitefoot.SiteJudges
