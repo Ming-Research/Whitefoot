@@ -125,8 +125,8 @@ private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput
     | _, some .other => nodes := nodes.set j finish
     | _, _ => none
   let states ← (List.range nodes.length).mapM fun j => answers.lookup j
-  let view ← ps.control r nodes fun j => (effects.lookup j).getD []
-  return ⟨view, states, sites, flow.analysis⟩
+  let (view, written) ← ps.control r nodes fun j => (effects.lookup j).getD []
+  return ⟨view, states, sites ++ written, flow.analysis⟩
 
 /-- Number source bodies once. Supplied functions have boundaries and
 no source nodes. The preliminary program is used for signatures only. -/

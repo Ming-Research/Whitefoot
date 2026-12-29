@@ -47,11 +47,29 @@ def RecordBody.controlPoint (r : RecordBody) (pt : ReadBodies.BodyPt) : Option (
   | .ifS .. | .matchS .. => return (.stmt i, branch)
   | _ => return (.stmt i, none)
 
+/-- Local invariants have no execution node. Insert them before the next
+statement of their own block, or before its exit for a trailing group. -/
+private def RecordBody.afterInvariant (r : RecordBody) (pos : SPos) : Option RecordTarget := do
+  let block := pos.dropLast
+  let ss ← blockAt r.fn.body block
+  let next := (← pos.getLast?) + 1
+  if let some j := firstRunnable (ss.drop next) next then
+    return .stmt (← r.statement (block ++ [j])).1
+  if block.isEmpty then return .exit []
+  let branch ← block.getLast?
+  let (_, parent) ← r.statement block.dropLast
+  let child ← match parent.kind with
+    | .loop _ k | .letValue _ k | .forLoop _ _ _ _ k => some k
+    | .ifS _ a b => [a, b][branch]?
+    | .matchS _ arms => arms[branch]?.map (·.inner)
+    | _ => none
+  return .exit (parent.scope ++ [child])
+
 /-- Give each structural vertex without an execution point a number
 above the body nodes. In particular an unreachable statement must remain
 in the traversal even when the machine has no point for it. -/
 def Points.control (ps : Points) (r : RecordBody) (nodes : List (NodeView Ty))
-    (contributes : Nat → List PathAccess) : Option (BodyView Ty) := do
+    (contributes : Nat → List PathAccess) : Option (BodyView Ty × List (Nat × Modules.Site)) := do
   let ss := r.scope.d.stmts
   let name := r.fn.name
   let part ← (ps.bodies.parts.lookup name).join
@@ -71,24 +89,50 @@ def Points.control (ps : Points) (r : RecordBody) (nodes : List (NodeView Ty))
       vertices := vertices + 1
     else
       chains := chains ++ [(t, js)]
-  let first := fun t => (chains.lookup t).bind List.head?
+  let original := fun t => (chains.lookup t).bind List.head?
+  let mut written : List (Nat × Modules.Site) := []
+  for (i, s) in Modules.indexed ss do
+    written := (← original (.stmt i), s.site) :: written
+  let mut inserted : List (RecordTarget × Nat) := []
+  for pos in fnPositions r.fn do
+    let s ← stmtAt r.fn.body pos
+    if s.stmt.prod == "invariant_stmt" then
+      let target ← r.afterInvariant pos
+      inserted := inserted ++ [(target, vertices)]
+      written := (vertices, ← r.built.siteOf s.stmt) :: written
+      vertices := vertices + 1
+  let first := fun t => inserted.lookup t <|> original t
   let mut edges : List (Nat × Nat) := []
-  for (t, js) in chains do
+  for (t, execution) in chains do
+    let before := inserted.filterMap fun (u, j) => if u == t then some j else none
+    let js := before ++ execution
     let last ← js.getLast?
-    let dests ← (← recordEdges ss t).mapM first
+    let targets ← recordEdges ss t
+    -- An else containing only invariants is empty in the record.
+    let targets := match t with
+      | .stmt i => match ss[i]? with
+        | some s => match s.kind with
+          | .ifS _ a b =>
+            if (inserted.lookup (.exit (s.scope ++ [b]))).isSome then
+              [.block (s.scope ++ [a]), .block (s.scope ++ [b])]
+            else targets
+          | _ => targets
+        | _ => targets
+      | _ => targets
+    let dests ← targets.mapM first
     edges := edges ++ js.zip (js.drop 1)
     for (k, dest) in Modules.indexed dests do
       let path := last :: (chain (t, some k) ++ [dest])
       edges := edges ++ path.zip (path.drop 1)
   let sites := ps.code.sites.filter (·.fn == name)
   let all := edges ++ (← sites.mapM ps.starterEdge)
-  let statements ← (List.range ss.length).mapM fun i => first (.stmt i)
+  let statements := (written.mergeSort fun a b => a.2.start <= b.2.start).map (·.1)
   let entry ← first (.block [])
-  let normalExit ← first (.exit [])
+  let normalExit ← original (.exit [])
   let returnSink ← first .sink
   let succ := fun j => all.filterMap fun (a, b) => if a == j then some b else none
   let view : BodyView Ty := { nodes, statements, entry, normalExit, returnSink, vertices, succ, contributes }
   guard view.numbered
-  return view
+  return (view, written)
 
 end Kernel.ReadProgram
