@@ -1,3 +1,4 @@
+import Whitefoot.SourceRowsRealize
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Expressions.CallShape
@@ -251,6 +252,21 @@ theorem row_after_join {pi : PosInfo} {names : List (String × String)} {fuel : 
     obtain ⟨n, pos, ph, c⟩ := p
     cases (show c = none from caller)
     rfl
+
+/-- A resolved self call at the join successor takes its arguments
+from the statement reading, including any held names. -/
+theorem tail_after_join {pi : PosInfo} {names : List (String × String)} {fuel : Nat}
+    {e : Tree} {args : List Tree} (caller : p.caller = none) (found : src.fn? p.fn = some fn)
+    (info : posInfo fn p.pos = some pi) (phase : p.phase = 16)
+    (stage : listStage? prm src p.fn pi.stmt p.phase = none)
+    (reading : statementRead prm src fn p = some (s, names, fuel))
+    (kind : s.prod = "return_stmt") (sole : s.kids.filter (·.prod == "expr") = [e])
+    (resolved : tailArgs prm src fn e = some args) (outside : atomicAround fn.body p.pos = none)
+    (act : ActId) :
+    sourceRowOf prm src posInfo p act = tailRow (fun q _ => q) prm src posInfo p act names fuel fn args := by
+  obtain ⟨actual, rfl, rfl, rfl, atRow⟩ := row_after_join caller found info phase stage reading
+  rw [atRow]
+  exact stmtRow_tail_after (pi := actual) kind sole resolved outside phase
 
 end Row
 
