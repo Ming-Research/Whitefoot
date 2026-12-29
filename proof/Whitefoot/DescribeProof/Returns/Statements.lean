@@ -80,6 +80,12 @@ def SuppliedTableTransfer : Prop :=
     ∀ under n later, FrameReturns R src prior s under n later k rs atEnd →
     ∀ next y f, CallInterval R src env start received s made earlier strand store entry passed n later k next y f →
       ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args →
+      SelectsReferences R src env start made earlier →
+      EntryOf (R.params src) (R.source src) g.point.fn entry info.callee → ¬ R.InSource src entry →
+      (SPt.of g.point, before, info) ∈ (R.symbolic src).owedCalls →
+      CallEdges.Given (R.stateParams src) before info →
+      (st.applyAll before).WellFormed = true → StoresFold a1 →
+      (∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v) →
       EntryComparedApart R src env start next (made :: earlier) →
       SuppliedEntered (R := R) src env start n → ¬ R.InSource src k.point →
     ∀ op, (R.setting src).rowOp info.callee = some op →

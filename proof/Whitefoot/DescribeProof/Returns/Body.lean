@@ -119,13 +119,13 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
   letI := R.bodyTypes src
-  obtain ⟨gives, declared, origin, site, ⟨sig, signature⟩, roots, distinct, interval, outside, compared⟩ :=
+  obtain ⟨⟨declared, owed, gives, well, folds, ⟨u, hu, cu⟩⟩, origin, site, ⟨sig, signature⟩, roots, distinct, interval, outside, compared⟩ :=
     row_compared h covered free so passes row at_ given ends entries supplied
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
     fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)
-  obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, sameComparison, initial⟩ :=
-    selected_at_call h covered free so passes selects row at_ given values
+  have accesses := InPlaceCalls.accesses_none declared
+  obtain ⟨sameComparison, initial⟩ := selected_at_call h selects row at_ owed gives hu cu values
   have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
   have one : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
@@ -218,9 +218,11 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨last, n, later, next, y, first, ret, actual⟩ := interval
     have firstSo := soFar_before so (actual.prefixOfReturn.trans ret.before)
     have atEntry := entries R w permits src env start received h free next (made :: earlier) firstSo
+    obtain ⟨names, library⟩ := table_entry h.reads origin signature hop
     obtain ⟨_, _, _, inst, move⟩ := transfer R w permits src env start received h free m prior so s f.readAct
       made earlier g strand store events entry passed dests resume row q before info after st inputs a1 args
-      at_ given k rs atEnd ends last n later ret next y first actual gives atEntry (entered n later ret.before)
+      at_ given k rs atEnd ends last n later ret next y first actual gives selects
+      names library owed declared well folds ⟨u, hu, cu⟩ atEntry (entered n later ret.before)
       (outside op hop) op hop
     obtain ⟨actualSig, executed⟩ := supplied_table h ret actual inst
     exact move actualSig executed v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
