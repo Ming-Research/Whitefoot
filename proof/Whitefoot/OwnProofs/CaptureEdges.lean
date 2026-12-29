@@ -102,6 +102,51 @@ theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
     rw [values]
     exact renew_after_edge shape settled compatible holders retained choices
 
+/-- Keep the path before shortening and its actual row history. A fixed
+holder uses its old positions. A rebound holder uses the new identities
+at those positions, including positions lost from the known prefix. -/
+def Arrived {C P : Type} [Code C P] (d : RowDone C P Ty) (j : Nat) (G : TargetMap)
+    (entry : Holder Ty → Loc Ty → Prop) (next : Valuation) (x : Holder Ty) (u : Loc Ty) : Prop :=
+  ∃ h ∈ d.output.holders, h.name = x.name ∧
+    ∃ w, Tracked d G d.store d.events (history d entry d.node.evs.reverse) h w ∧
+      u.known.root = w.loc.known.root ∧
+      (x.name ∈ reboundAt d.b j →
+        Joins.HeaderAgree next (d.R.val d.m d.f) j x.name w.loc.known.root [] w.loc.known.steps ∧
+        u.known.steps <+: (w.loc.known.atHeader j x.name).steps) ∧
+      (x.name ∉ reboundAt d.b j → u.known.steps <+: w.loc.known.steps ∧
+        ∀ i ∈ u.syms, next i = d.R.val d.m d.f i)
+
+open TargetIdentities in
+private theorem fixed_path {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {act : ActId} {G : TargetMap} {old next : Valuation} {b : Body Ty} {j : Nat}
+    {h x : Holder Ty} {w : RowSelection Ty}
+    (wit : w.Witness tc old act G s rt b h) (resolved : Joins.Resolved w.loc)
+    (keep : Joins.Retains j h x) (same : ∀ u ∈ x.targets, ∀ i ∈ u.syms, next i = old i) :
+    ∃ u ∈ x.targets, u.known.root = w.loc.known.root ∧ u.known.steps <+: w.loc.known.steps ∧
+      locHolds tc next s act u w.targets w.held.base = true ∧ u.knownTyped tc next s rt act = true ∧
+      ReadsAway j tc next s rt G w.held u := by
+  let Q := fun u : Loc Ty =>
+    (Joins.Resolved u ∧ (locHolds tc old s act u w.targets w.held.base &&
+      u.knownTyped tc old s rt act) = true) ∧ ReadsAway j tc old s rt G w.held u ∧
+      u.known.root = w.loc.known.root ∧ u.known.steps <+: w.loc.known.steps
+  have stable : Joins.StableAt (j, x.name) Q := by
+    intro l p _ hu root pre measure
+    exact ⟨stable_known tc old s rt act w.targets w.held.base (t := (j, x.name)) hu.1 root pre measure,
+      fun ne => (ne rfl).elim, root.trans hu.2.2.1, pre.trans hu.2.2.2⟩
+  obtain ⟨_, _, member, holds, _, typed⟩ := wit.1
+  obtain ⟨u, mem, ⟨_, valid⟩, away, root, pre⟩ := keep.1 stable
+    ⟨w.loc, member, ⟨resolved, Bool.and_eq_true_iff.mpr ⟨holds, typed⟩⟩,
+      readsAway wit.2, rfl, List.prefix_refl _⟩
+  have syms : ∀ i ∈ u.known.steps.flatMap StepR.syms, next i = old i :=
+    fun i hi => same u mem i (Loc.mem_syms_of_known hi)
+  have ok := Bool.and_eq_true_iff.mp valid
+  refine ⟨u, mem, root, pre, ?_, ?_, away.carried (same u mem)⟩
+  · rw [locHolds_congr u w.targets w.held.base syms]
+    exact ok.1
+  · unfold Loc.knownTyped
+    rw [bases_congr _ _ syms]
+    exact ok.2
+
 /-- Choose once from the surviving formation histories of the completed
 row. The next row's ordinary reads and every rebound path's positions
 must agree with the very assignment used for both edge judgments. -/
@@ -122,14 +167,9 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
       CapturesCarried d.R.tc rb dest old next d.store d.f.act ∧
       HeaderLayouts d.R.tc rb dest next d.store rt d.f.act ∧
       (∀ n v, (n, v) ∈ reads → next (.at n) = v) ∧
-      ∀ x ∈ dest.holders, x.invalid = none → x.name ∈ rb →
-        ∃ h ∈ d.output.holders, h.name = x.name ∧
-          ∃ w, Tracked d G d.store d.events (history d entry d.node.evs.reverse) h w ∧
-            Joins.HeaderAgree next old j x.name w.loc.known.root [] w.loc.known.steps ∧
-            ∃ u ∈ x.targets, u.known.root = w.loc.known.root ∧
-              u.known.steps <+: (w.loc.known.atHeader j x.name).steps ∧
-              locHolds d.R.tc next d.store d.f.act u w.targets w.held.base = true ∧
-              u.knownTyped d.R.tc next d.store rt d.f.act = true := by
+      (rangesWellFormed d.store = true →
+        RowBinding.Choices (Arrived d j G entry next) d.R.tc next d.store rt d.f.act
+          (TargetIdentities.renew j d.store d.f.act G) dest) := by
   classical
   have selected := row_selections d choices
   let chosen := fun (h : Holder Ty) =>
@@ -152,7 +192,15 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
     exact ⟨w, hit, tr.witness.1⟩
   obtain ⟨carried, layouts⟩ := frame.carried (Realized.ins_of_stateAt d.body landed)
   refine ⟨next, frame, carried, layouts, fun _ _ mem => CaptureFresh.formed compatible picked _ mem, ?_⟩
-  intro x mem valid rebound
+  intro wf
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
+  have state := Realized.ins_of_stateAt d.body landed
+  obtain ⟨idx, onEntry⟩ := TargetIdentities.analysis_input state
+  rw [(pass.atNode idx).before] at state
+  have good : Joins.Good (fun _ => True) dest :=
+    Option.some.inj (Option.some.inj state) ▸ (pass.goodAt idx).1
+  apply projection_choices (b := d.b) good
+  intro x mem valid
   obtain ⟨_, belongs, name, before, keep⟩ := retained x mem valid
   obtain ⟨h, hm, rfl⟩ := List.mem_map.mp belongs
   rw [Holder.atHeader_name] at name
@@ -163,15 +211,39 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
     unfold picked edgePick
     rw [← name, holders.lookup hm]
     simp [hit]
-  have converted := converted_member j sel.member name rebound
   have stored : d.store.root? (.binding d.f.act x.name) = some w.held := by
     rw [← name]
     exact sel.root
-  obtain ⟨eqs, u, member, _, root, steps, holds, typed, _⟩ :=
-    CaptureTransport.together (v := next) (picked := picked) (fun _ _ _ _ => rfl)
-      lookup stored sel.places
-      (holders.paths h hm w.loc sel.member).known sel.selection sel.2.2 converted keep
-  exact ⟨h, hm, name, w, tr, eqs, u, member, root, steps, holds, typed⟩
+  have mark : h.targets.any (Loc.mayWord d.b) = true → x.targets.any (Loc.mayWord d.b) = true := by
+    rw [← Joins.marks_atHeader j (reboundAt d.b j)]
+    intro m
+    obtain ⟨l, lm, marked⟩ := List.any_eq_true.mp m
+    obtain ⟨z, zm, marked'⟩ := keep.1 (Joins.stable_mayWord d.b) ⟨l, lm, marked⟩
+    exact List.any_eq_true.mpr ⟨z, zm, marked'⟩
+  have qualified := qualified_moved name mark sel.2.1
+  have resolved := (holders.paths h hm w.loc sel.member).known
+  by_cases rebound : x.name ∈ reboundAt d.b j
+  · have converted := converted_member j sel.member name rebound
+    obtain ⟨eqs, u, member, _, root, steps, holds, typed, _⟩ :=
+      CaptureTransport.together (v := next) (picked := picked) (fun _ _ _ _ => rfl)
+        lookup stored sel.places resolved sel.selection sel.2.2 converted keep
+    have own := onEntry x mem u member
+    exact ⟨⟨w.held, w.targets, u⟩,
+      ⟨⟨stored, sel.places, member, holds, qualified, typed⟩,
+        TargetIdentities.reads_renewed stored sel.places wf own (own.rebound rebound)⟩,
+      h, hm, name, w, tr, root, fun _ => ⟨eqs, steps⟩, fun no => (no rebound).elim⟩
+  · have unchanged : h.atHeader j (reboundAt d.b j) = h := by
+      have no : ¬ (reboundAt d.b j).contains h.name = true := fun hit =>
+        rebound (name ▸ List.contains_iff_mem.mp hit)
+      unfold Holder.atHeader
+      rw [ite_eq_right no]
+    rw [unchanged] at keep
+    have sameVals := ((carried x mem valid).2 rebound).1
+    obtain ⟨u, member, root, steps, holds, typed, away⟩ := fixed_path tr.witness resolved keep sameVals
+    exact ⟨⟨w.held, w.targets, u⟩,
+      ⟨⟨stored, sel.places, member, holds, qualified, typed⟩,
+        TargetIdentities.reads_renewed stored sel.places wf (onEntry x mem u member) away⟩,
+      h, hm, name, w, tr, root, fun yes => (rebound yes).elim, fun _ => ⟨steps, sameVals u member⟩⟩
 
 /-- Entry choices for the existing activation that runs or newly waits at
 the destination of this edge. The destination's row has no role here. -/

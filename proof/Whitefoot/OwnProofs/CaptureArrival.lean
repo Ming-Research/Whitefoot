@@ -559,20 +559,21 @@ theorem selected_entry (d : RowDone C P Ty) {G : TargetMap} {tracks : Holder Ty 
 
 /-- Convert the selected location itself to a projection source. The
 suffix is read from the target map only for a shortened path. -/
-theorem projection_choices (d : RowDone C P Ty) {G : TargetMap}
-    {tracks : Holder Ty → Loc Ty → Prop} {pre : List (Ev Ty)} {s : Store} {past : List RowEvent}
-    (cut : d.boundary pre s past)
-    (selected : ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
-      ∃ w, Tracked d G s past tracks h w) :
-    RowBinding.Choices tracks d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s)
-      d.f.act G (d.captures pre).input := by
+theorem projection_choices {tc : TypeCells Ty} {val : Valuation} {s : Store}
+    {rt : Root → Option Ty} {act : ActId} {G : TargetMap} {a : AState Ty} {b : Body Ty}
+    {tracks : Holder Ty → Loc Ty → Prop}
+    (good : Joins.Good (fun _ => True) a)
+    (selected : ∀ h ∈ a.holders, h.invalid = none →
+      ∃ w : RowSelection Ty, w.Witness tc val act G s rt b h ∧ tracks h w.loc) :
+    RowBinding.Choices tracks tc val s rt act G a := by
   intro h mem valid
-  obtain ⟨⟨value, targets, loc⟩, pick, origin, suffix⟩ := selected h mem valid
-  have paths := (RowEdit.prefix_good (d := d.toRowRun) cut.1).holders.paths h mem loc pick.member
+  obtain ⟨⟨value, targets, loc⟩, ⟨⟨stored, foundTargets, member, holds, _, typed⟩, suffix⟩, origin⟩ :=
+    selected h mem valid
+  have paths := good.holders.paths h mem loc member
   obtain ⟨sel, keys, held, places, base⟩ :
       ∃ (sel : Sel) (keys : List Place), value = sel.capture keys ∧
         sel.places = targets ∧ sel.base? = value.base := by
-    have found : value.targets = some targets := pick.places
+    have found : value.targets = some targets := foundTargets
     cases eq : value with
     | owned => rw [eq] at found; cases found
     | ref q ks =>
@@ -581,10 +582,10 @@ theorem projection_choices (d : RowDone C P Ty) {G : TargetMap}
     | range b es ks =>
       rw [eq] at found
       exact ⟨.elems b es, ks, rfl, Option.some.inj found, rfl⟩
-  refine ⟨loc, pick.member, origin, sel, keys, pick.root.trans (congrArg some held),
-    ⟨⟨paths.1, ?_, ?_⟩, pick.2.2, paths.suffix, ?_⟩⟩
+  refine ⟨loc, member, origin, sel, keys, stored.trans (congrArg some held),
+    ⟨⟨paths.1, ?_, ?_⟩, typed, paths.suffix, ?_⟩⟩
   · rw [places, base]
-    exact pick.selection
+    exact holds
   · have reads := (Bool.and_eq_true_iff.mp suffix).1
     cases loc with
     | path => trivial
@@ -593,10 +594,10 @@ theorem projection_choices (d : RowDone C P Ty) {G : TargetMap}
       cases map : G id with
       | none => simp [map] at reads
       | some start =>
-        cases walk : stepsFrom d.R.tc (d.R.val d.m d.f) s start tail with
+        cases walk : stepsFrom tc val s start tail with
         | none => simp [map, walk] at reads
         | some out =>
-          have found : value.targets = some targets := pick.places
+          have found : value.targets = some targets := foundTargets
           simp only [map, walk, Bool.and_eq_true, found, Option.any_some] at reads
           exact ⟨start, map, reads.1, out, walk, by rw [places, base]; exact reads.2⟩
   · cases loc with
@@ -625,7 +626,12 @@ theorem row_selections (d : RowDone C P Ty) {G : TargetMap} {entry : Holder Ty �
       have split : d.node.evs = ps ++ e :: post := by rw [← whole]; simp
       obtain ⟨u, prior, before⟩ := d.toRowRun.boundary_exists ps ⟨e :: post, split.symm⟩
       have start := ih ps.length (by rw [← len]; simp) ps u prior rfl before
-      have sources := projection_choices d before start
+      have sources : RowBinding.Choices (history d entry ps.reverse) d.R.tc (d.R.val d.m d.f) u
+          (d.R.rootTy d.st.frames u) d.f.act G (d.captures ps).input := by
+        apply projection_choices (b := d.b) (RowEdit.prefix_good (d := d.toRowRun) before.1)
+        intro h mem valid
+        obtain ⟨w, tr⟩ := start h mem valid
+        exact ⟨w, tr.witness, tr.2.1⟩
       have shared : RowShares.Witnessed d.toRowContext G u (d.captures ps).input := by
         intro h mem valid
         obtain ⟨w, tr⟩ := start h mem valid
