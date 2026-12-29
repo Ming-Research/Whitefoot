@@ -1,3 +1,5 @@
+import Whitefoot.StateProof.MeasureInputs
+import Whitefoot.ObligationProblem.HeldProof
 import Whitefoot.ChapterSettingLaws
 
 /-!
@@ -368,4 +370,75 @@ def formalTest (cross : Bool) :=
   (derivesHeld s ps g, derivesStated s hs ps g, derivesHeld s [] (.rel formalGoal))
 #eval (throw (IO.userError (reprStr (formalTest false))) : IO Unit)
 #eval (throw (IO.userError (reprStr (formalTest true))) : IO Unit)
+end ChapterSettingCases.Probe
+
+namespace ChapterSettingCases.Probe
+open Kernel ObligationProblem
+def sourceTest :=
+  let s := base false
+  let ps := [Stated.rel (.cmp .lt (number 0) (byRef "len"))]
+  let g := Stated.rel (.cmp .lt (number 0) (byRef "cap"))
+  let us := (ps ++ [g]).flatMap Stated.readUses
+  let before := heldIn s us (fun hs ks => asks s us ps (hs ++ ks)) [] ps.head!
+  let hs := (ps ++ [g]).foldl (heldIn s us fun hs ks => asks s us ps (hs ++ ks)) []
+  let t := Term.deref (.name "p")
+  ((heldType s us (asks s us ps []) [] [] t).isSome,
+    derivesFrom s us ps hs g, derivesFrom s us ps (hs ++ [.rel formalGoal]) g,
+    derivesFrom s us ps (before ++ [.rel formalGoal]) (.rel formalGoal))
+#eval (throw (IO.userError (reprStr sourceTest)) : IO Unit)
+def noLayout := Ty.prelude "Paged" [Ty.prelude "Array" [Ty.u8] [.param 0]]
+def one := storage 1 1 0 [some array]
+#eval (throw (IO.userError (reprStr (typed noLayout one, input.cells.pageSize noLayout, measures noLayout one))) : IO Unit)
+
+def only (cross fact : Bool) :=
+  let s := raw cross
+  let len := measureOf "len"
+  let cap := measureOf "cap"
+  let a := Rel.cmp .eq len (number 2)
+  let b := Rel.cmp .eq cap (number 1)
+  let c := Rel.cmp .eq (number 0) (number 1)
+  let withFacts := (s.addFact "a" [] (.rel a) .call).addFact "b" [] (.rel b) .call
+  if fact then (withFacts.WellFormed, derivesValues withFacts [] [] (.rel c) [] ["w"])
+  else (s.WellFormed, derivesValues s [] [] (.rel (.truth2 .bor (.cmp .ne len (number 2)) goal)) [] ["w"])
+#eval (throw (IO.userError (reprStr ([false,true].map fun b => (only b true, only b false)))) : IO Unit)
+end ChapterSettingCases.Probe
+
+namespace Kernel.StateProof
+theorem probeOld {σ : StateSetting} {st : State σ} {v : SValuation} {x ver : String} {path : SPath}
+    {ty : σ.Ty} (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (read : Bounds.ReadsAt st ver path (st.canon x)) (type : st.tyOf ver = some ty)
+    (base : ∀ u, contentValue (evalAll σ v st) ver = some u → σ.typed u ty = true)
+    {w : Owned} (held : contentIn (evalAll σ v st) (st.canon x) = some (.owned w)) :
+    ValueTyped st v x := by
+  obtain ⟨_, ⟨⟨n, mem, name, rfl, _⟩, _⟩, fits⟩ := reads_at_typed laws wf read type base held
+  exact ValueActs.named_typed wf mem name (by rw [name]; exact held) fits
+end Kernel.StateProof
+
+namespace Kernel.ObligationProblem
+theorem probeHeld {σ : StateSetting} {st : State σ} {f : RelFrame σ.toRelSetting} {v : SValuation}
+    {us : List ReadUse} (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
+    {ask : List Stated → Stated → Bool} (hask : AskSound f ask) {bs : List Binder} {gs : List Rel}
+    (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) (t : Term) (ty : σ.Ty)
+    (ht : heldType st us ask bs gs t = some ty) :
+    InScope f bs gs fun g => ∃ w, σ.typed w ty = true ∧ ∀ m z, σ.measure ty m w = some z →
+      evalVal σ.toRelSetting g (.measure t m) = some (.int z) := by
+  refine (heldType_held laws hm hsrc hask hbs t ty ht).mono fun g hg => ?_
+  obtain ⟨_, s, q, e, w, hr, ho, fit⟩ := hg
+  refine ⟨w, fit, fun m z hz => ?_⟩
+  have same : (Cursor.place s q).measure σ.toRelSetting ty m = some z := by
+    show (Cursor.place s q).value?.bind (σ.measure ty m) = some z
+    rw [StateProof.Frozen.place_value, ho]
+    exact hz
+  simp only [evalVal, hr, same, Option.map_some]
+end Kernel.ObligationProblem
+
+namespace ChapterSettingCases.Probe
+open Kernel ObligationProblem
+def fromGoal (cross typedBase : Bool) :=
+  let s := raw cross
+  let E := envOf s (if typedBase then ["w"] else []) ["w"] [] [] false (.rel goal)
+  match measureFactsTr E [(.name "w", "len")] with
+  | .ok xs => some xs.length
+  | .error _ => none
+#eval (throw (IO.userError (reprStr ([false,true].map fun c => (fromGoal c false, fromGoal c true)))) : IO Unit)
 end ChapterSettingCases.Probe
