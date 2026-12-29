@@ -24,6 +24,56 @@ theorem beforeJoin (ok : Lineage.Sound m st) (mode : st.mode = .joining ids cell
     rw [eq, List.length_append, List.length_singleton] at len
     omega
 
+open Lineage in
+theorem afterReturn {C : Type} [Code C P] {c : C} {env : Env} {last n : Machine P}
+    {s z : StrandId} {k : MemberKey} {t : Strand P}
+    (state : State c env last m) (advance : Advance c env last m n s)
+    (parent : m.strand? st.id = some st) (mode : st.mode = .joining ids cells next)
+    (other : s ≠ st.id) (listed : z ∈ ids) (tk : Taken m z k)
+    (child : m.strand? z = some t) (done : t.completed = true) :
+    Protected m n z := by
+  obtain ⟨actor, found, live, _⟩ := advance.stepping
+  obtain ⟨js, trace, changes, kids, _⟩ := advance.locality
+  have owner : Owner m s (m.originOf s) := by
+    have o := (state.get found).owner
+    rw [foundId found] at o
+    simpa only [Machine.originOf, found] using o
+  have out : ¬ z <+: m.originOf s := by
+    intro sub
+    have pre := owner.longest z ⟨_, child⟩ sub
+    obtain ⟨w, _, _, _, look, active, _⟩ := state.ancestor (lookupSelf found) live tk
+      (by rw [foundId found]; exact pre)
+    cases Option.some.inj (look.symm.trans child)
+    cases active.symm.trans done
+  have old := state.used (x := z) ⟨_, child⟩
+  have far : ∀ x ∈ js, ¬ z <+: x := by
+    intro x hx sub
+    have eq := ((kids x hx).parent owner ⟨_, child⟩ sub).resolve_left
+      (fun h => out (chain h owner.under))
+    obtain ⟨_, i, first⟩ := (state.get parent).joining _ _ _ mode |>.1 z listed
+    obtain ⟨_, j, second⟩ := kids x hx
+    have same := (sameEdge (first.symm.trans (eq.trans second))).1
+    exact other (owner.unique (same ▸ (state.get parent).owner : Owner m st.id (m.originOf s))
+      ⟨_, found⟩ ⟨_, parent⟩)
+  intro a pre
+  constructor
+  · rcases changes a with same | eq | joined | ⟨len, fresh⟩
+    · exact same
+    · exact (out (eq ▸ pre)).elim
+    · exact (far _ joined pre).elim
+    · obtain ⟨i, eq⟩ := fresh.child
+      rw [eq] at pre
+      rcases lastChild pre with sub | rfl
+      · exact (out sub).elim
+      · exact (old.excludes fresh (by rw [eq]; exact self _)).elim
+  · intro e he acc eq name
+    have ok := trace.kind he fun _ _ _ h => by rw [eq] at h; cases h
+    rw [eq] at ok
+    change Allowed _ _ acc.place at ok
+    rcases ok with here | ⟨x, hx, there⟩
+    · exact here.apart pre out name
+    · exact there.apart pre (far x hx) name
+
 def Full (s : Store) (acts : List ActId) (x : CellPart) : Prop :=
   ∀ e f, x.family = .op e f → ∀ a ∈ acts, ∃ w, s.get? (x.copy a) = some (.owned w)
 
@@ -56,7 +106,14 @@ theorem count {s : Store} {x : CellPart} {acts : List ActId}
   | cons a rest ih =>
     obtain ⟨v, got⟩ := all a List.mem_cons_self
     have val : values s x a = some v := by simp [values, got]
-    simp [List.filterMap_cons, val, ih (fun b hb => all b (List.mem_cons_of_mem a hb))]
+    simp [val, ih (fun b hb => all b (List.mem_cons_of_mem a hb))]
+
+theorem different {s : StrandId} {hs : List ObjId} {p : Place} {w : Held}
+    (h : lifecycleWrite m s hs p w = .error "a member's copy holds no value") : False := by
+  simp only [lifecycleWrite] at h
+  split at h
+  · cases h
+  · exact (by decide +kernel : whyWriteUndefined ≠ "a member's copy holds no value") (Except.error.inj h)
 
 theorem noCopyStop {r : StrandReach} {acts : List ActId} {s : StrandId} :
     ∀ (xs : List CellPart) (u : Machine P), (∀ x ∈ xs, Full u.store acts x) →
@@ -82,12 +139,11 @@ theorem noCopyStop {r : StrandReach} {acts : List ActId} {s : StrandId} :
         · split at bad
           · rename_i short
             exact (bne_iff_ne.mp short) (count (full x List.mem_cons_self e f fam))
-          · unfold lifecycleWrite at bad
-            split at bad <;> cases bad
-        · cases bad
+          · exact different bad
+        · exact (by decide +kernel : "a reduced cell that holds no value" ≠ "a member's copy holds no value")
+            (Except.error.inj bad)
       · split at bad
-        · unfold lifecycleWrite at bad
-          split at bad <;> cases bad
+        · exact different bad
         · cases bad
 
 def trial := histogram (arr [5,6]) [(0,1),(1,2)]
