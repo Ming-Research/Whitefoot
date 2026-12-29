@@ -34,9 +34,9 @@ private def releaseFrom (a : ActId) : Control Nat :=
   .scopeExit ["x"] [(Place.binding a "x", fun _ => [])] 1
 
 example : ownedByNoKind (inputTo ([], 1)) := by trivial
-example : ¬ ownedByNoKind (inputTo ([], 0)) := by decide
+example : ¬ ownedByNoKind (inputTo ([], 0)) := by unfold inputTo ownedByNoKind; decide
 example : ownedByNoKind (releaseFrom ([], 1)) := by trivial
-example : ¬ ownedByNoKind (releaseFrom ([], 0)) := by decide
+example : ¬ ownedByNoKind (releaseFrom ([], 0)) := by unfold releaseFrom ownedByNoKind; decide
 
 /-! ## Requirements at the call -/
 
