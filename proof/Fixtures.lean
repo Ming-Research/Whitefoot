@@ -409,6 +409,7 @@ import Fixtures.StateJudgmentsTesting
 import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
+import Fixtures.SuppliedSites
 import Fixtures.CallFormsTesting
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
