@@ -89,6 +89,10 @@ private def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
   return { defines := [], requires := b.requires.map clause,
            ensures := b.ensures.map fun e => { e with body := clause e.body } }
 
+/-- Read a pure header as the empty row and keep explicit entries in order. -/
+def Function.effects (f : Function) : Option EffRow :=
+  if f.header.row == [.lit "pure"] then some [] else entries f.header.row.length f.header.row
+
 -- spec PRE-1 c602848334d30c76
 -- spec PRE-1 057a119e9051baa9
 /-- Convert a well-kinded application into the one callable boundary used
@@ -117,7 +121,7 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
     return ({ name := p.name, mode, type := t } : BoundaryParam Ty)
   let [result] := h.results | none
   let ty ← read result
-  let row ← if h.row == [.lit "pure"] then some [] else entries h.row.length h.row
+  let row ← f.effects
   guard (row.all fun e => params.any fun p => p.name == e.root && p.mode != .owned)
   let block ← contractAt f inv ctx params (result.name, ty) consts
   let closed := ((params.filter (·.mode == .owned)).map (·.name)) ++
@@ -131,9 +135,6 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
 
 /-- Instantiation retains the written entries, each rooted at a reference
 parameter. The types and constants do not change the list of steps. -/
-def Function.effects (f : Function) : Option EffRow :=
-  if f.header.row == [.lit "pure"] then some [] else entries f.header.row.length f.header.row
-
 theorem Function.instantiated_effects {f : Function} {inv : Inventory} {ctx : List Bound}
     {types : List Ty} {consts : List CArg} {s : Specialization}
     (built : f.instantiate inv ctx types consts = some s) :
