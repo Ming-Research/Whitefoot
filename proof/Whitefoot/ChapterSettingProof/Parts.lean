@@ -52,7 +52,7 @@ theorem rowOf_all {P : TypeRow → Bool} (all : (table ++ hostTable).all P = tru
 
 /-- Whether a Parts cell gives a type elements. -/
 def PartsCell.hasElements : PartsCell → Bool
-  | .elementsOwned | .elementsReached => true
+  | .elementsOwned | .elementsReached | .entriesReached => true
   | _ => false
 
 /-- Whether a Parts cell gives a type fields, its content or payload fields. -/
@@ -80,6 +80,13 @@ theorem payload_no_handle {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts = 
   have all := rowOf_all (P := fun r => !(r.parts == .payloadFieldsOwned) || !(r.release == .handle))
     (by decide +kernel) inv t
   rw [h] at all
+  simpa [L3.rowHandle] using all
+
+theorem parts_no_handle {inv : Inventory} {t : Ty}
+    (h : ((rowOf inv t).parts.hasFields || (rowOf inv t).parts.hasElements) = true) : L3.rowHandle inv t = false := by
+  have all := rowOf_all (P := fun r => !(r.parts.hasFields || r.parts.hasElements) || !(r.release == .handle))
+    (by decide +kernel) inv t
+  simp only [h, Bool.not_true, Bool.false_or] at all
   simpa [L3.rowHandle] using all
 
 /-- Two types are compared exactly. -/
@@ -124,11 +131,9 @@ theorem partMode_some {t : Ty} {m : MT} (h : partMode t = some m) : m = .owned t
 
 theorem element_spec {t : Ty} {el : MT} (h : I.element (.owned t) = some el) :
     (rowOf I.inv t).parts.hasElements = true ∧ ∃ e, I.cells.elem t = some e ∧ partMode e = some el := by
-  have h' : (if ((rowOf I.inv t).parts == .entriesOwned ||
-      (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
+  have h' : (if ((rowOf I.inv t).parts == .entriesOwned) = true
       then none else (L3.slotType I.inv t).bind partMode) = some el := h
-  by_cases no : ((rowOf I.inv t).parts == .entriesOwned ||
-      (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
+  by_cases no : ((rowOf I.inv t).parts == .entriesOwned) = true
   · rw [ite_eq_left no] at h'
     cases h'
   · rw [ite_eq_right no] at h'
@@ -141,7 +146,7 @@ theorem element_spec {t : Ty} {el : MT} (h : I.element (.owned t) = some el) :
     | elementsOwned => rfl
     | elementsReached => rfl
     | entriesOwned => simp at no
-    | entriesReached => simp [he] at no
+    | entriesReached => rfl
     | _ =>
       exfalso
       cases t with
@@ -243,6 +248,34 @@ theorem referent_single (ty u : MT) (h : I.chapterSetting.referent ty = some u) 
 
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
+
+theorem referent_not_reference (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.referent u = none := by
+  cases ty with
+  | ref k => cases k <;> (cases h; rfl)
+  | owned _ => cases h
+  | unread _ => cases h
+
+theorem part_plain (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
+    (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el) :
+    I.chapterSetting.referent el = none := by
+  suffices is : ∃ t, partMode t = some el by
+    obtain ⟨t, is⟩ := is
+    rw [(partMode_some is).1]
+    rfl
+  cases ty with
+  | owned t =>
+    rcases part with ⟨f, i, h⟩ | ⟨vn, f, i, h⟩ | h
+    · obtain ⟨_, _, _, h⟩ := field_spec h
+      obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨u, h⟩
+    · obtain ⟨_, _, _, _, _, _, _, h⟩ := payload_spec h
+      obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨u, h⟩
+    · obtain ⟨_, e, _, h⟩ := element_spec h
+      exact ⟨e, h⟩
+  | ref _ | unread _ =>
+    rcases part with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h <;> cases h
 
 theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapterSetting.int b s) = none := by
   have none_ : I.cells.elem (.int b s) = none := by

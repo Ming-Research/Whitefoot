@@ -160,10 +160,10 @@ inductive First (c : Ctx Ty) (a : AState Ty) : SAccess Ty → Prop
   | whole (x : String) (locs : List (Loc Ty)) : First c a ⟨.write, locs, false, some (wholeOf x), none⟩
   /-- A read of the valid reference variable a place goes through, or a map's
   key is read through. -/
-  | held {x : String} {key : Option KeyRead} (h : FirstEvent.Valid a.holders x) :
+  | held {x : String} {key : Option (Subject Ty)} (h : FirstEvent.Valid a.holders x) :
       First c a ⟨.read, [bindingLoc x], false, none, key⟩
   /-- A read of the live binding a captured subscript is of. -/
-  | live {x : String} {key : Option KeyRead} (h : x ∈ a.live) : First c a ⟨.read, [bindingLoc x], false, none, key⟩
+  | live {x : String} {key : Option (Subject Ty)} (h : x ∈ a.live) : First c a ⟨.read, [bindingLoc x], false, none, key⟩
   /-- An access of a place that goes through no reference variable. -/
   | at_ {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {p : RPlace Ty} (nw : kind ≠ .write)
       (through : holderOf c p = none) (parts : namesPart p = false)
@@ -195,6 +195,19 @@ theorem head_flatMap {α β : Type} {g : α → List β} {y : β} : ∀ {xs : Li
     · obtain ⟨z, mem, hz⟩ := head_flatMap h
       exact ⟨z, List.mem_cons_of_mem _ mem, hz⟩
 
+/-- The first access of an event is not of a cell's word: the handle is read
+before it. -/
+theorem first_plain {k : Nat} {e : Ev Ty} (head : (evAccesses kw c a k e).head? = some sa) : sa.isWord = false := by
+  cases word : sa.isWord with
+  | false => rfl
+  | true =>
+    obtain ⟨h, claim, rfl, _⟩ := word_event (List.mem_of_mem_head? head) word
+    simp only [evAccesses] at head
+    rcases head_append head with first | ⟨_, first⟩
+    · exact word.symm.trans (OffWord.resolve sa (List.mem_of_mem_head? first))
+    · obtain rfl := Option.some.inj first
+      cases word
+
 /-- The word at a base cut from a place is read at a place rooted as it is. -/
 theorem word_first (through : holderOf c p = none) (parts : namesPart p = false)
     (owner : ∀ x, ownRoot c p = some x → x ∈ a.live) (plain : .deref ∉ p.steps)
@@ -220,7 +233,7 @@ theorem word_first (through : holderOf c p = none) (parts : namesPart p = false)
   | _ => simp [hr] at hx
 
 /-- A read of a binding the state holds a value in. -/
-theorem readable_first {x : String} {key : Option KeyRead} (h : a.readable x = true) :
+theorem readable_first {x : String} {key : Option (Subject Ty)} (h : a.readable x = true) :
     First c a ⟨.read, [bindingLoc x], false, none, key⟩ := by
   rcases Bool.or_eq_true_iff.mp h with live | valid
   · exact .live (List.contains_iff_mem.mp live)
@@ -594,6 +607,8 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty}
       (n.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩) h
   | test p _ | branch p | handle _ p =>
     exact access (by simp [Ev.places]) (by simpa [evStep] using clean) h
+  | decide p claim =>
+    exact access (by simp [Ev.places]) (by simpa [evStep] using clean) h
   | atomicBegin x p g =>
     simp only [evStep, List.append_eq_nil_iff] at clean
     have named_ : ∀ y ∈ g.named x p, y.2 ∈ (Ev.atomicBegin x p g).places := fun y hy => List.mem_map.mpr ⟨y, hy, rfl⟩
@@ -761,7 +776,7 @@ theorem quiet_step {k : Nat} {e : Ev Ty} (h : evAccesses kw c a k e = []) (goes 
   | storeRef => rfl
   | call f args ws d again => cases again <;> simp [Ev.endsStep, Ev.isTailCall] at goes tail
   | read => rfl
-  | init | assign | swap | formRef | formEntries | pop => simp [evAccesses] at h
+  | init | assign | swap | formRef | formEntries | pop | decide => simp [evAccesses] at h
   | _ => simp [Ev.endsStep] at goes
 
 omit [DecidableEq Ty] in
@@ -1000,7 +1015,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
   | finish => trivial
   | outside why => exact d.outside starts
   | access acc value =>
-    obtain ⟨plain, sa, index, matched, held, _⟩ := d.next starts
+    obtain ⟨sa, marked, index, matched, held, _⟩ := d.next starts
     have head : (evAccesses d.widths d.context (d.after pre) pre.length e).head? = some sa := by
       rw [split, at_.2] at index
       unfold nodeAccesses at index
@@ -1012,10 +1027,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         unfold after at inside
         rw [inside] at index
         simpa using index
-    have kind : acc.kind = sa.kind := by
-      have h := matched
-      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at h
-      exact h.1.1.1
+    have kind : acc.kind = sa.kind := (matched_kind matched).1
     have live_holds : ∀ {x : String}, x ∈ (d.after pre).live → d.store.holds (Place.binding d.f.act x) = true := by
       intro x hx
       obtain ⟨t, decl⟩ := own_decl (ready.own x hx)
@@ -1038,6 +1050,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         cases steps <;> rfl
       simp only [path] at under
       simp [underRow, Loc.root] at under
+    have plain : acc.claim = false := unclaimed marked (first_plain head)
     have bound : ∀ {x : String}, acc.place = Place.binding d.f.act x →
         (acc.kind ≠ .write → d.store.holds (Place.binding d.f.act x) = true) →
         ∃ added next t, RowAdvance d.st.reach d.row d.store acc added next t :=
@@ -1133,7 +1146,7 @@ theorem start_defined (d : RowPart C P Ty)
   | finish => simp only [Row.StartsDefined, starts]
   | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
   | access acc value =>
-    obtain ⟨_, sa, index, _⟩ := d.next starts
+    obtain ⟨sa, _, index, _⟩ := d.next starts
     rw [none_, ← List.head?_eq_getElem?] at index
     obtain ⟨pre, e, post, k, split, fold, head, quiet, count⟩ := first_event d.node.evs 0 index goes ends
     rw [Nat.zero_add] at count

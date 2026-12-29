@@ -46,20 +46,18 @@ structure BindingRows (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
       (.write (Place.binding f.readAct name) (.ref p keys) next) u acc
 
 theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
-    {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {permits : HostPermits} (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) :
     BindingRows R src m f strand := by
-  refine ⟨fun path => row_goes h free reach ready found path, ?_⟩
+  refine ⟨fun path => row_goes h tries ready found path, ?_⟩
   intro name p keys next u acc ending path
-  rw [Others.read_ready h free reach ready] at path ⊢
+  rw [Others.read_ready h.toLandsAt ready] at path ⊢
   let dst := Place.binding f.act name
   let value := Held.ref p keys
   let a : Access := { kind := .write, place := dst }
   obtain ⟨added, after, t, step⟩ : ∃ added after t, RowAdvance strand.reach (.write dst value next) u
       { kind := .write, place := dst.redirectBy strand.reach.redirect } added after t :=
-    row_goes h free reach ready found path
+    row_goes h tries ready found path
   have change : RowAdvance strand.reach (.write dst value next) u a (RowEvent.ofWrite a dst value) next t := by
     cases step with
     | write _ hd hp =>
@@ -73,13 +71,13 @@ theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} 
     exact does_outside (fun owner => (normalExit_apart owner).elim)
   left
   letI := R.bodyTypes src
-  obtain ⟨owned, run⟩ := row_runs h free reach ready found
+  obtain ⟨owned, run⟩ := row_runs h ready found
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   have result : (w.realized src env start received).result m strand f =
       .ok t (acc ++ RowEvent.ofWrite a dst value) ctl :=
     (CutRow.path_runs (RowPrefix.step path change)).trans rfl
   obtain ⟨fn, j, b, node, input, out, at_⟩ := SharesKept.at_of owned run result
-  let d := SharesKept.contextOf owned (Others.owned_reached h free reach).2 run stack result at_
+  let d := SharesKept.contextOf owned h.owned.2 run stack result at_
   let x : RowAccess d.toRowRun := ⟨_, u, acc, a, _, _, t, path, change, rfl⟩
   have record : RowEvent.refBind (.binding d.f.act name) [p] value.support ∈ x.added :=
     List.mem_cons_of_mem _ List.mem_cons_self
@@ -94,7 +92,7 @@ theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} 
   · obtain rfl := (Root.binding.inj eq).2
     exact List.mem_flatMap.mpr ⟨e, by rw [split]; simp, List.mem_of_getElem? slot⟩
 
-/-- A successful direct borrow needs an address only if the rest of
+/-- A successful direct borrow needs its target only if the rest of
 the row can contribute to the result. This includes normal exit, for
 which there may be no binding record. -/
 theorem does_borrow {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
@@ -104,7 +102,7 @@ theorem does_borrow {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) u acc)
     (finish : borrowedOutright e ≠ none → ∀ t es p keys,
       RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k (.ref p keys)) t es →
-      t.placeExists p = true ∨ Does strand.reach Post Site (k (.ref p keys)) t es)
+      t.borrowedThere p = true ∨ Does strand.reach Post Site (k (.ref p keys)) t es)
     (use : RowBorrowPresent R src strand f rd fuel e u →
       Does strand.reach Post Site (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) u acc) :
     Does strand.reach Post Site (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) u acc := by
@@ -123,7 +121,7 @@ theorem does_borrow {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
   cases eq
   exact done
 
-/-- Applying the expression lemma needs existence only when its
+/-- Applying the expression lemma needs the target only when its
 continuation can affect the conclusion. -/
 theorem does_binding {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
     {u : Store} {acc : List RowEvent} {name : String} {next : Row SourcePt}
