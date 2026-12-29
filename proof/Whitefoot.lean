@@ -1639,6 +1639,7 @@ import Whitefoot.ConcurrencyProof.FlowRows
 import Whitefoot.ReferenceLedgerProof
 import Whitefoot.ReferenceDeliveryProof
 import Whitefoot.ReferenceLaunchProof
+import Whitefoot.ReferenceOutputs
 import Whitefoot.StatementCover
 import Whitefoot.CalleeCover
 import Whitefoot.CellStatements

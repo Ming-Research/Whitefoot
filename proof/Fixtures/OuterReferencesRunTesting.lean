@@ -1,7 +1,7 @@
 import Fixtures.MemberProbe
 import Fixtures.OuterReferencesTesting
 import Whitefoot.SiteLaunches
-import Whitefoot.ConcurrencyProof.OwedRows
+import Whitefoot.ReferenceOutputs
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -101,12 +101,26 @@ def control : Program × SourceSite :=
     (if differs control.1 control.2 then [] else [s!"{control.1.name}: no schedule ends otherwise"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
+/-- The execution and the kernel proofs use the same literal parse trees.
+The native comparison checks each tree against the parser on the original
+lines, including the wrapper used by DerivedSites.mainOf. -/
+def mainItems (body : List String) : List Tree :=
+  judgedItems (linesBytes (["alias exit_status = std::process::exit_status;",
+    "fn main() -> status: std::process::ExitStatus pure {"] ++
+    body ++ ["  return exit_status(code: 0_u8);", "}"]))
+
+def reboundBody := oneTwo ++ ["  let r = &x;", "  let n = r^;", "  set n = 3_u64;",
+  "  set r = &y;", "  let k = 4_u64;", "  let v = r^;", "  set x = 5_u64;"]
+
+def reboundItems : List CTree := lit% CTree.ofTreeList (mainItems reboundBody)
+
+#guard Tree.sameList (CTree.toTreeList reboundItems) (mainItems reboundBody)
+
 /-- The second site reads the binding the first one hands back. Starting
 the first site at the assignment also checks its preparatory read. -/
 def rebound (first : Nat) : Program :=
   { name := s!"hand-back from statement {first}"
-    source := mainOf (oneTwo ++ ["  let r = &x;", "  let n = r^;", "  set n = 3_u64;",
-      "  set r = &y;", "  let k = 4_u64;", "  let v = r^;", "  set x = 5_u64;"])
+    source := readSource (.node "program" (CTree.toTreeList reboundItems))
     sites := some [{ fn := "main", first := [first], count := 7 - first },
                    { fn := "main", first := [7], count := 2 }]
     watch := [("r", [2], refTo "y" [1]), ("v", [7], u64V 2)] }
@@ -155,12 +169,20 @@ def transfers (c : SiteCode) (env : Env) (w : RefFlow) :
         before [6] [5] && before [7] [5] then [] else [s!"launch {site.first} entered with {reprStr record.formed}, writer {before [5] [2]}, unused {before [6] [5]}, waiting {before [7] [5]}"]
     return errors ++ go
 
-def indexedBranch (taken : Bool) : Program :=
-  { name := if taken then "a nested assignment captures i before it changes" else "the assignment is skipped"
-    source := mainOf [array "a" 3, "  let i = 1_u64;", "  let r = &a[0_u64];",
+def indexedBody (taken : Bool) :=
+  [array "a" 3, "  let i = 1_u64;", "  let r = &a[0_u64];",
       (if taken then "  if i == 1_u64 {" else "  if i == 0_u64 {"),
       "    set r = &a[i];", "    let k = 4_u64;", "  }", "  let z = 3_u64;",
       "  set i = 2_u64;", "  let v = r^;", "  let j = 5_u64;"]
+
+def indexedItems : List CTree := lit% CTree.ofTreeList (mainItems (indexedBody true))
+
+#guard Tree.sameList (CTree.toTreeList indexedItems) (mainItems (indexedBody true))
+
+def indexedBranch (taken : Bool) : Program :=
+  { name := if taken then "a nested assignment captures i before it changes" else "the assignment is skipped"
+    source := if taken then readSource (.node "program" (CTree.toTreeList indexedItems))
+      else mainOf (indexedBody false)
     sites := some [{ fn := "main", first := [3], count := 2 },
       { fn := "main", first := [3, 0, 0], count := 2 }, { fn := "main", first := [6], count := 2 }]
     watch := [("r", [2], refToElement [0] (if taken then 1 else 0)), ("i", [1], u64V 2), ("v", [6], u64V 0)] }
@@ -179,6 +201,19 @@ theorem entries (p : Program) : OwedRows.TargetEntries p.code.base.params p.code
   cases found
 
 #print axioms entries
+
+set_option maxRecDepth 8192 in
+theorem reboundFourOutputs : (rebound 4).code.separateOutputs = true := by decide +kernel
+
+set_option maxRecDepth 8192 in
+theorem reboundFiveOutputs : (rebound 5).code.separateOutputs = true := by decide +kernel
+
+set_option maxRecDepth 8192 in
+theorem indexedOutputs : indexed.code.separateOutputs = true := by decide +kernel
+
+#print axioms reboundFourOutputs
+#print axioms reboundFiveOutputs
+#print axioms indexedOutputs
 
 /-- Check both deliveries before looking at the site that reads the result.
 At the inner return the original activation must still have slot zero. -/
