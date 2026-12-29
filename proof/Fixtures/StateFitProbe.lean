@@ -40,7 +40,7 @@ example {H : List (ObjId × ObjKind × Ty)} {m : Machine P} {y : Strand P}
     deliveredStateFit R.tc R.prog R.nodeOf m y = true := by
   unfold deliveredStateFit
   split
-  · rename_i o x more g gs pending shape
+  · rename_i o a x more g gs pending shape
     have first {a : Pending} {as : List Pending} (e : y.pending = a :: as) : a ∈ y.pending := by
       rw [e]
       exact List.mem_cons_self
@@ -50,12 +50,21 @@ example {H : List (ObjId × ObjKind × Ty)} {m : Machine P} {y : Strand P}
     rw [shape] at frames
     obtain ⟨rfl, rfl⟩ := List.cons.inj frames
     simp only [Place.binding, Place.mk.injEq, Root.binding.injEq] at dest
-    rw [point, Option.bind_some, prog, Option.bind_some, dest.1.2, decl]
+    simp only [point, Option.bind_some, prog, dest.1.2, decl]
     simp only [closeResult, Bool.and_eq_true, beq_iff_eq] at result
     rw [result.1.1.1.1.1]
     cases h : m.obj? o with
     | none => rfl
     | some ob => exact whole _ _ head _ listed ob h
   · rfl
+
+example {entry : Option (Body Ty)} {caller : String → Ty} {types : Nat → Ty}
+    {i : Nat} {x : StartObject}
+    (start : StartTyped R.tc entry (Code.entryStart R.code) caller types)
+    (get : (Code.entryStart R.code).objects[i]? = some x) :
+    holdsFitExcept R.tc (Machine.start R.code : Machine P).store (types i)
+      ⟨x.kind.root ([], i), []⟩ [] = true := by
+  refine FitEdit.fit_of_get (v := x.value) (m := x.value.size + 1) ?_ (startValue_fits (start.objects i x get).1)
+  exact Machine.start_root?_of_holds (.object get)
 
 end Kernel.StateFitProbe
