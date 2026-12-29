@@ -121,6 +121,28 @@ private theorem frame_params (a : ArrivalAt σ) (xs : List (RootEntry σ.toRelSe
     rw [ih fun b hb => placed b (List.mem_cons_of_mem _ hb)]
     simp only [installed, at_, Option.map_some, Option.getD_some]
 
+private theorem installed_roots {sig : EntrySig σ} {a : ArrivalAt σ}
+    (order : sig.params = params.map fun e => (e.name, e.ty, (σ.referent e.ty).isSome))
+    (placed : ∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.store.get? p = some e.held) :
+    (entryFrame σ sig a).roots = params.map fun e => { e with root := installed a e } := by
+  unfold entryFrame
+  dsimp only
+  rw [order, List.filterMap_map]
+  exact frame_params a params placed
+
+/-- A supplied entry can have different parameter names from the formal at the
+call. Use the selected signature and its ordered arguments on both sides. -/
+theorem comparison_installed {sig : EntrySig σ} {a : ArrivalAt σ}
+    (same : a.entry = a.store)
+    (order : sig.params = params.map fun e => (e.name, e.ty, (σ.referent e.ty).isSome))
+    (placed : ∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.store.get? p = some e.held)
+    (held : ∀ e ∈ params, StoresAlike.HeldAgree s a.store e.held)
+    (constants : ∀ x ty k, σ.constant x = some (ty, k) →
+      s.get? ⟨.constant x, []⟩ = a.store.get? ⟨.constant x, []⟩) :
+    comparisonParts σ sig s params = comparisonParts σ sig a.entry (entryFrame σ sig a).roots := by
+  rw [same, installed_roots order placed, comparison_rebind]
+  exact comparison_same sig held constants
+
 /-- The entry frame lists the parameters in the call's order, each read from its own
 binding there. -/
 theorem entry_roots {sig : EntrySig σ} {info : CallInfo σ} {a : ArrivalAt σ}
@@ -133,10 +155,7 @@ theorem entry_roots {sig : EntrySig σ} {info : CallInfo σ} {a : ArrivalAt σ}
     dsimp only
     rw [← args.1, List.map_map]
     rfl
-  unfold entryFrame
-  dsimp only
-  rw [order, List.filterMap_map]
-  exact frame_params a params fun e he => by
+  exact installed_roots order fun e he => by
     obtain ⟨p, place, value, _⟩ := arrived.placed e he
     exact ⟨p, place, value⟩
 
