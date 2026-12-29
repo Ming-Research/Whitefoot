@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.InPlaceWay
 import Whitefoot.DescribeProof.Forms.Narrowing
+import Whitefoot.DescribeProof.Forms.Closed
 
 /-!
 # Scope ends after an operation (#2192)
@@ -19,7 +20,8 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {out : SValuation → Prop} {t : MomentView} {ends : List Root}
 
 /-- At the destination every surviving root comes from the continuation
-after all scope ends, even if a header moved some ends past the measures. -/
+after all scope ends. Each departing root was present before cleanup,
+even if a header moved its end past the measures. -/
 theorem operation_next (accepts : R.Accepts src) (reads : R.Reads src) (known : CodeKnown R src)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
     {fn : SourceFn} (hf : fn ∈ (R.source src).fns) {e : SymEdge (R.setting src)}
@@ -31,32 +33,91 @@ theorem operation_next (accepts : R.Accepts src) (reads : R.Reads src) (known : 
     {first taken late : List (Act (R.setting src))} {roots : List String}
     (split : walkLeaves e c.after = (late, first ++ taken)) (whole : taken ++ late = roots.map Act.leave) :
     let C := callContinuation (R.setting src) (st.applyAll e.acts) c.info
+    (∀ x ∈ roots, ∃ ver, (x, ver) ∈ (C.applyAll first).roots) ∧
     ∃ U, R.stateAt src (SPt.of f.point) = some U ∧
       ∀ x ∈ U.roots, ∃ y ∈ (C.applyAll (first ++ roots.map Act.leave)).roots, y.1 = x.1 := by
   intro C
-  have state := (continuation_formed accepts reads known at_).1
+  obtain ⟨state, _, _, formed⟩ := continuation_formed accepts reads known at_
   have route := (call_route accepts reads hf live called).2
   rw [source, dst, split] at route
   rw [split] at state
   obtain ⟨gone, perm, legs⟩ := route_legs route [] late rfl fun _ mem => absurd mem List.not_mem_nil
-  have allLate : AllLeave late := by
-    intro x mem
-    have yes := List.mem_append_right taken mem
+  have both : AllLeave (taken ++ late) := by
+    intro x yes
     rw [whole] at yes
     obtain ⟨r, _, eq⟩ := List.mem_map.mp yes
     exact ⟨r, eq.symm⟩
+  have allTaken : AllLeave taken := fun x mem => both x (List.mem_append_left late mem)
+  have allLate : AllLeave late := fun x mem => both x (List.mem_append_right taken mem)
   have all : AllLeave gone := fun x mem => allLate x (perm.mem_iff.mp mem)
+  let T := C.applyAll (first ++ taken)
+  have kept := readMeasures_kept T
+  constructor
+  · intro x mem
+    have leave : Act.leave (σ := R.setting src) x ∈ taken ++ late := by
+      rw [whole]
+      exact List.mem_map_of_mem mem
+    rcases List.mem_append.mp leave with early | later
+    · rw [split] at formed
+      change C.actsFormed (first ++ taken) = true at formed
+      rw [actsFormed_append, Bool.and_eq_true] at formed
+      exact leaves_present allTaken formed.2 x early
+    obtain ⟨ver, there⟩ := legs_present known.laws known.formed known.states
+      (stated_or_stays accepts reads) legs state all x (perm.mem_iff.mpr later)
+    change (x, ver) ∈ T.readMeasures.roots at there
+    rw [kept.roots] at there
+    unfold T at there
+    rw [State.applyAll_append] at there
+    exact ⟨ver, Formed.leaves_roots allTaken _ there⟩
   obtain ⟨U, stateU, narrow⟩ := legs_narrows known.laws known.formed known.states
     (stated_or_stays accepts reads) legs state all
   refine ⟨U, stateU, fun x mem => ?_⟩
   obtain ⟨ver, there⟩ := narrow.roots x mem
-  let T := C.applyAll (first ++ taken)
   change (x.1, ver) ∈ (T.readMeasures.applyAll gone).roots at there
-  have kept := readMeasures_kept T
   rw [leaves_perm perm all, (leaves_same allLate kept.roots kept.known).1] at there
   refine ⟨(x.1, ver), ?_, rfl⟩
   rw [← whole, ← List.append_assoc, State.applyAll_append C (first ++ taken) late]
   exact there
+
+/-- Once the operation result has been used, the ordinary row rules give
+both the store at the moment and every order of the remaining scope ends. -/
+theorem operation_cleanup {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)}
+    {inputs args : SValuation → Prop} {a : ArrivalAt (R.setting src)}
+    (here : Here R src m prior s f strand fn s0 st inputs) (kept : OthersKeep R src env m prior)
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
+    {d : SymEdge (R.setting src)} {first : List (Act (R.setting src))} {roots aside : List String}
+    (going : GoingFrom R src m prior s f S args (some a) strand.reach d store events ctl
+      first [] [] roots aside b out)
+    (fromRow : ∀ r ∈ (S.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ st.roots, y.1 = r.1)
+    (present : ∀ x ∈ roots, ∃ ver, (x, ver) ∈ (S.applyAll first).roots) :
+    let owed := leftOwed strand.reach (S.applyAll d.acts) f.readAct ctl
+    OwnPlaces f.readAct (S.applyAll first) b ∧
+    Reader.holdsAt (S.applyAll first) (rowStore store owed) b = true ∧
+    ∀ rest, List.Perm rest (roots.map Act.leave) → ∃ last,
+      LeavesIn f.readAct (rowTrace m s store events owed) (roots.map (Root.binding f.readAct))
+        (S.applyAll first) rest b last := by
+  have places := end_places here kept fromRow going.places
+  have logged := row_logged h free reach here.ready here.at_ row
+  have recording := ExitHistory.recording (Others.owned_reached h free reach).1
+  have whole := end_whole here h free reach kept fromRow going.places row going.left
+  refine ⟨places, end_holds going.left places (fun _ _ mem => by cases mem) ?_, ?_⟩
+  · intro p held there _ q sel x mem
+    have no : ¬ OpenName x := by
+      rcases going.left.apart x mem with ⟨_, absent⟩ | ⟨no, _⟩
+      · cases absent
+      · exact no
+    have hidden : Unreferred (m.afterRow s store events).trace (.binding f.readAct x) :=
+      row_unreferred h (machine_plain h free reach) row no
+    exact away_unreferred logged hidden there q sel
+  · refine going_leaves h.validity recording going rfl ?_ whole logged (fun _ mem => by cases mem)
+    intro x mem off
+    obtain ⟨ver, there⟩ := present x mem
+    exact absurd rfl (off (x, ver) there)
 
 /-- Read the moment of the actual control. A join uses the machine
 entering the wait. A scope exit records just the consumptions owed for
