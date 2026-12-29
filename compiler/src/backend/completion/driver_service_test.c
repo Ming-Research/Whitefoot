@@ -967,7 +967,7 @@ static void *monitor_racer(void *opaque) {
 static void reassignment_races(void) {
     handoff_fixture();
     wf_context timer = {0};
-    (void)park_record(&timer, WF_COMPLETION_ROUTE_TIMER, 1u);
+    wf_completion_record *record = park_record(&timer, WF_COMPLETION_ROUTE_TIMER, UINT64_MAX - 1u);
     uint64_t prior = 0u;
     for (unsigned monitor_first = 0; monitor_first < 2u; ++monitor_first) {
         for (unsigned repeat = 0; repeat < 4u; ++repeat) {
@@ -1001,6 +1001,8 @@ static void reassignment_races(void) {
                 CHECK(atomic_load(&wf_drivers_moving) == 1u);
                 CHECK(!wf_driver_try_borrow(&wf_driver_root, &borrowed));
                 take_reservation(spare);
+                CHECK(wf_bridge_record_state(record) == WF_COMPLETION_PENDING);
+                CHECK(wf_driver_root.parked == &timer && wf_driver_root.timer_count == 1u);
                 CHECK(!wf_driver_try_return(&wf_driver_root, outside));
             }
             if (prior) CHECK(!wf_driver_try_return(&wf_driver_root, prior));
@@ -1056,7 +1058,7 @@ static void monitor_watch_stages(void) {
      * The driver parks a sleep in service before the run departs. */
     CHECK(wf_driver_return_service(&wf_driver_root, outside));
     wf_context timer = {0};
-    (void)park_record(&timer, WF_COMPLETION_ROUTE_TIMER, 1u);
+    wf_completion_record *record = park_record(&timer, WF_COMPLETION_ROUTE_TIMER, UINT64_MAX - 1u);
     CHECK(atomic_load(&wf_driver_root.host_waits) == 1u);
     outside = wf_driver_leave_service(&wf_driver_root);
     run = outside & ~WF_DRIVER_PHASE_MASK;
@@ -1095,6 +1097,8 @@ static void monitor_watch_stages(void) {
     CHECK(atomic_load(&wf_driver_stats[0].reassignments) == 1u);
     CHECK(!wf_driver_try_return(&wf_driver_root, outside));
     take_reservation(1u);
+    CHECK(wf_bridge_record_state(record) == WF_COMPLETION_PENDING);
+    CHECK(wf_driver_root.parked == &timer && wf_driver_root.timer_count == 1u);
     CHECK(wf_monitor_watch(&wf_driver_root, asked + 9u * WF_MONITOR_PERIOD_NS) == WF_WATCH_NONE);
     CHECK(sighting->run == 0u);
 
@@ -1142,6 +1146,9 @@ static void displaced_dispositions(void) {
         atomic_store(&wf_context_live, 1u);
         wf_context_root.root = wf_context_root.resume = &timer;
         wf_completion_record *record = park_record(&wf_context_root, WF_COMPLETION_ROUTE_TIMER, 1u);
+        wf_context_root.timer_at = 0u;
+        wf_context ready = {.driver = &wf_driver_root};
+        wf_run_push(&wf_driver_root, &ready);
         atomic_store(&computing, 0u);
         atomic_store(&release_compute, 0u);
         atomic_store(&ran_timer, 0u);
@@ -1159,10 +1166,11 @@ static void displaced_dispositions(void) {
         CHECK(wf_monitor_scan(due) == WF_MONITOR_PERIOD_MS);
         CHECK(atomic_load(&wf_driver_stats[0].reassignments) == 1u);
         take_reservation(1u);
-        CHECK(wf_driver_expire_wait(&wf_driver_root, &wf_context_root,
-            WF_HANDOFF_TAU_NS + 2u, 0));
         CHECK(wf_bridge_record_state(record) == WF_COMPLETION_DONE);
+        CHECK(!wf_driver_root.timer_count && !atomic_load(&wf_driver_root.host_waits));
+        CHECK(wf_run_take(&wf_driver_root) == &ready);
         CHECK(wf_run_take(&wf_driver_root) == &wf_context_root);
+        CHECK(wf_run_take(&wf_driver_root) == NULL);
         CHECK(wf_context_run(&wf_driver_root, &wf_context_root));
         CHECK(atomic_load(&ran_timer) == 1u);
         CHECK(atomic_load(&wf_invocations[0].sequence) & 1u);
