@@ -815,6 +815,7 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.WordPlaces
 import Whitefoot.OwnProofs.ArgumentWords
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.CaptureEvents
 import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.OwnProofs.Continuing
 import Whitefoot.OwnProofs.TargetIdentities
