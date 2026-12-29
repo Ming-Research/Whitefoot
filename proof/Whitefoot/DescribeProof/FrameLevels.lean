@@ -135,11 +135,12 @@ theorem level_step (reach : Reaches c env (Machine.start c) m) (step : stepAt c 
     obtain ⟨_, rest⟩ := List.cons.inj (top.trans hk)
     rw [hK, List.map_cons, ← rest] at here
     rcases List.mem_cons.1 here with eq | low
-    · exact absurd (eq ▸ old) fresh
+    · exact fresh (by rw [eq] at old; exact old)
     · exact absurd low apart
   | link _ _ hk hK hp =>
     obtain ⟨same, rest⟩ := List.cons.inj (top.trans hk)
-    rw [← rest, ← congrArg Prod.fst same] at hK
+    obtain ⟨act, _⟩ := Prod.mk.inj same
+    rw [← rest, ← act] at hK
     exact ⟨X, _, A, found, ⟨[], hK.symm⟩, len, fun _ => by rw [hp]; rfl⟩
 
 /-- From a machine `m₀` on, as long as a strand has a frame of the activation
@@ -212,7 +213,9 @@ theorem call_stack (step : stepBy c env m s = some n) {st : Strand P} {f : Frame
         (.call entry args dests resume) accs eff = .next m₂ e := ⟨_, _, raw⟩
   have hs := Strands.call_strands raw
   rw [Machine.afterRow_strands, Machine.afterRow_counts] at hs
-  refine ⟨_, ?_, rfl⟩
+  refine ⟨{ st with steps := st.steps + 1, frames :=
+    { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } ::
+      { f with point := resume } :: callers }, ?_, rfl⟩
   rw [ExitOthers.commit_strand?]
   show Strands.strandAt m₂.strands s = _
   rw [hs]
@@ -280,7 +283,7 @@ theorem entered_by {later : List (Machine P)} (ex : Execution c env (n :: later)
       refine own_step reach row.ready step ready₀.1 fun same => ?_
       obtain ⟨_, y, foundy, _, _, _, rest, framesy⟩ := ready₀
       rw [same] at foundy
-      refine BegunFrames.call_unnumbered _ ((FrameReach.struct_reaches reach).allocated
+      refine BegunFrames.call_unnumbered f.origin ((FrameReach.struct_reaches reach).allocated
         (List.mem_of_find?_eq_some foundy) (List.mem_append_left _ ?_))
       exact List.mem_map.2 ⟨_, List.mem_map.2 ⟨_, by rw [framesy]; exact List.mem_cons_self, rfl⟩, rfl⟩
     obtain ⟨X, foundX, framesX⟩ := call_stack step' row

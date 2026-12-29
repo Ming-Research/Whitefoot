@@ -369,7 +369,7 @@ def LibraryEntered (R : Reader) (src : SourceProgram) (env : Env) (start : Entry
     ∃ m₀ before s₀ st₀ f₀ fn sig ty written store args,
       LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args
 
-open DescribeProof DescribeProof.EntryRows in
+open DescribeProof DescribeProof.EntryRows DescribeProof.Formed in
 /-- Each frame in a library definition was entered as its declaration asks, by a
 step of the execution. -/
 theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeReads LibraryEntered := by

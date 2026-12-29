@@ -79,7 +79,7 @@ in the machine in which the callee's body ended (`PassedThere`): the reference
 the callee was passed is still valid, and what it names holds what its type
 says, in the store before the call and in the one after it. It speaks of a
 callee without a supplied declaration, which is a function of the source. -/
-def PassedAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) :
+def PassedAtReturn (R : Reader) (src : SourceProgram) (_m : Machine SourcePt) (prior : List (Machine SourcePt)) :
     Prop :=
   ∀ s act made earlier g strand store events entry passed dests resume,
     CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →

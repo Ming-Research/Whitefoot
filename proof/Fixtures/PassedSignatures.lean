@@ -68,7 +68,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
       intro _ _ _ f _ _ _ _ _ _ _ _ run
       cases (only.points f.point).symm.trans run.first
     keeps := by
-      intro _ _ _ f _ _ _ _ _ _ _ _ run
+      intro _ _ _ f _ _ _ _ run
       cases (only.points f.point).symm.trans run.first
     closes := by
       intro _ _ _ f _ _ _ _ _ _ _ _ _ run
