@@ -105,6 +105,7 @@ theorem LocalInputs.inputs (local_ : LocalInputs c env watch) :
       have bases : d.bases = name.bases := by
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
         rfl
+      rw [← bases] at mem
       cases arg
       cases mem
   step := by
@@ -166,8 +167,9 @@ theorem listedFromInputs
 theorem LocalInputs.ofListing (local_ : LocalInputs c env watch)
     (listed : ∀ {u L}, Followed c env u L → u.ended = none → RefersAsListed c env u L) :
     SiteReferencesFormed c env :=
-  local_.formed (listedFromInputs fun past runs launch site _ mem =>
-    (listed past runs).launchInput launch site mem)
+  local_.formed (listedFromInputs (by
+    intro u L past runs f launch site found x mem
+    exact (listed past runs).launchInput launch found mem))
 
 #print axioms LocalInputs.ofListing
 
