@@ -102,7 +102,9 @@ def Next.goesTo (p : BodyPt) : Next → Bool
   | .part _ => false
 
 /-- Put the launch of a counted loop between its header and its body, or its
-update where the body runs no statement. -/
+update where the body runs no statement. After all iterations the starter
+copies the upper endpoint into its binder (`loopEndRow`) in place of the
+ordinary increment. Both updates return to the header. -/
 def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Drafts Ty) :=
   let header : BodyPt := (s.first, 2)
   let exit : BodyPt := (s.first, leavePhase 1)
@@ -115,7 +117,13 @@ def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Dr
       let start : Next := .point s.first loopLaunchPhase
       let led := fun (d : Draft Ty) => { d with next := d.next.map fun e => if e.goesTo exit then e else start }
       let launch : BodyPt × List (Draft Ty) := ((s.first, loopLaunchPhase), [{ next := [e] }])
-      .ok (ds.flatMap fun x => if x.1 == header then [(header, x.2.map led), launch] else [x])
+      let update := fun (d : Draft Ty) => { d with evs := d.evs.map fun
+        | .assign binder _ => .assign binder (.leaf (.use (wholeOf (hiddenName "upper" s.first)) .bare))
+        | ev => ev }
+      .ok (ds.flatMap fun x =>
+        if x.1 == header then [(header, x.2.map led), launch]
+        else if x.1 == (s.first, 3) then [(x.1, x.2.map update)]
+        else [x])
     | _ => .error (header, .form "a counted loop whose header does not choose between its body and its exit")
 
 /-- Put the launches of the sites of a function among its nodes. A site whose
@@ -158,7 +166,10 @@ a site or the read before it, or the point itself. -/
 def bodyPoint (pt : SourcePt) : Option BodyPt :=
   if (c.memberEnd pt).isSome then none else
     match c.siteAt pt with
-    | none => some (pt.pos, pt.phase)
+    | none =>
+      -- The starter resumes at the launch phase without the captured range.
+      if pt.phase == loopLaunchPhase && c.isLoop pt.fn pt.pos then some (pt.pos, 3)
+      else some (pt.pos, pt.phase)
     | some s => match s.form with
       | .run => (c.base.source.fn? pt.fn).map fun f => (pt.pos, if s.ready f pt then runLaunchPoint else runReadPoint)
       | _ => some (pt.pos, loopLaunchPhase)
