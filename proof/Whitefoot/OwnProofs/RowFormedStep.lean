@@ -597,7 +597,7 @@ theorem Grounded.step {d : RowContext C P Ty} {s : Store} {q : Place} {a : StepR
       ⟨_, _, _, rfl, _⟩ | ⟨ws, _, _, rfl, _, word⟩ | ⟨_, _, rfl, _⟩
     · simp [Place.below] at empty
     · rcases word with word | ⟨i, rfl, _⟩
-      · exact (RowEdit.wordPath_ne word (List.append_eq_nil_iff.mp empty).2).elim
+      · exact (wordPath_ne word (List.append_eq_nil_iff.mp empty).2).elim
       · simp [Place.below] at empty
     · simp [Place.below] at empty
 

@@ -111,6 +111,7 @@ theorem rowStoreBefore_frozen {C : Type} [Code C P] {c : C} {m : Machine P} {st 
   split at cut
   · cases cut
     rfl
+  dsimp only at cut
   split at cut
   · rename_i ok
     cases cut

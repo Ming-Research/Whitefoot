@@ -646,7 +646,8 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (goes : ∀ x ∈ pre, 
               rw [place] at at_
               obtain rfl : r = .binding d.f.act y := congrArg Place.root at_
               rcases own with outer | ⟨u, t', ty⟩
-              · rcases outer with ⟨o, eq⟩ | ⟨o, eq⟩ <;> cases eq
+              · obtain ⟨k, o, eq⟩ := outer
+                cases k <;> cases eq
               · have := own_of_type ty
                 rw [decl] at this
                 cases this

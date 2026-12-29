@@ -47,6 +47,7 @@ theorem head_in_root {q : Place} (head : RowEdit.handleHead tc s rt q = some (o,
     exact (heldAt_value here).mp atRoot
   · cases head
 
+omit [DecidableEq Ty] in
 /-- Recover the actual address of an enumerated frozen handle. -/
 theorem head_of_stored (listed : (o, ObjKind.frozen, t) ∈ storedHandles tc rt s) :
     ∃ p, RowEdit.handleHead tc s rt p = some (o, t) := by
@@ -86,7 +87,7 @@ theorem origins_of_roots {C P : Type} [Code C P] {R : Realized C P Ty} {m : Mach
   · rename_i i a root ty
     refine .inr ⟨i, a, root, root ▸ eq, root ▸ ty, List.contains_iff_mem.mp named, ?_⟩
     refine (RowEdit.handleHead_root eq ?_).symm.trans head
-    simpa [root] using ty
+    simpa [Realized.rootTy, root] using ty
   · cases named
 
 end Origins
