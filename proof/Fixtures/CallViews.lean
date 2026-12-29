@@ -326,8 +326,58 @@ private def admittedSlot (through : String) (oldSlot : Int) : Bool × Bool :=
 
 #guard admittedSlot "a" 7 == (true, true)
 #guard admittedSlot "b" 7 == (true, true)
-#guard admittedSlot "a" 9 == (true, true)
-#guard admittedSlot "b" 9 == (true, true)
+#guard admittedSlot "a" 9 == (true, false)
+#guard admittedSlot "b" 9 == (true, false)
+
+/-! A local operation-table control. The first operand loses its
+last slot. The supplied function chooses that slot's new contents
+from the second operand, whose length alone is observed. This tests
+the comparison predicates, without assuming that a supplied function
+with this behavior meets all execution premises. -/
+namespace HiddenSlot
+
+private def setting : StateSetting :=
+  { windows [] with
+    rowOp := fun fn => if fn == "shorten" then some fn else none
+    rowWrites := fun fn => if fn == "outer" || fn == "shorten" then
+      [("a", last), ("a", len), ("b", len)] else []
+    rowRefs := fun _ => [("a", 0), ("b", 1)]
+    rowStored := fun _ os => do
+      let (_, second) ← os[1]?
+      let some (.int _ _ z) := second.at? [2] | none
+      return ([projV [1, 3, z], second], u 0) }
+
+private def outer : EntrySig setting :=
+  { fn := "outer", params := [("a", T.ref window, true), ("b", T.ref window, true)],
+    ctx := { params := [("a", T.ref window), ("b", T.ref window)] },
+    contract := { params := ["a", "b"], result := "out", requires := [], ensures := [] } }
+
+private def inner : CallInfo setting :=
+  { callee := "shorten", values := [], refs := [("a", "&a"), ("b", "&b")],
+    ctx := outer.ctx, contract := outer.contract, result := "ret", resultTy := u64, site := "shorten" }
+
+private def comparedWindows (z : Int) : Bool × Bool :=
+  let st := entryRoots setting outer
+  let s := storeOf [("x", .owned (projV [2, 3, 4])), ("y", .owned (projV [2, 3, 7])),
+    ("a", .ref (pl "x")), ("b", .ref (pl "y"))]
+  let a : ArrivalAt setting := { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
+    place := fun r => some (pl (if r == "a^" then "x" else if r == "b^" then "y" else r)) }
+  let b := { a with store := s.setRoot (rootOf "x") (some (.owned (projV [1, 3, 7]))) }
+  let v : SValuation := { base := fun x => some (if x == entryVerName "b^" then projV [2, 3, z]
+    else projV [2, 3, 4]), own := fun _ => none, place := a.place, took := a.took }
+  let params := (entryFrame setting outer a).roots
+  let call := tableCall st inner "shorten"
+  let memo := evalAll setting v st
+  let atVersion := call.gives setting v memo st.tyOf
+  (rowAgrees setting st inner v a b params &&
+    decide (atVersion = some ([projV [1, 3, z], projV [2, 3, z]], u 0)),
+    decide (atVersion.bind (fun pair => pair.1.head?) =
+      (storeGives setting "shorten" s params).bind (fun pair => pair.1.head?)))
+
+#guard comparedWindows 7 == (true, true)
+#guard comparedWindows 9 == (true, true)
+
+end HiddenSlot
 
 def frame : RelFrame (windows [element]).toRelSetting :=
   entryFrame (windows [element]) (sig [element]) (entered [element])
