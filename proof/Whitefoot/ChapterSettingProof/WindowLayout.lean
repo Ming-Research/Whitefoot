@@ -16,6 +16,7 @@ structure WindowCells (I : ChapterInput) (t : Ty) (s : WinShape) : Prop where
   window : I.cells.window t = true
   plain : I.cells.segmented t = false
   noKey : I.cells.keyed t = false
+  named : ∃ id ts cs fs, t = .named id ts cs fs
   noRun : (MT.owned t).isRun = false
 
 theorem window_cells (shape : shapeOf t = some s) (el : (I.element (.owned t)).isSome = true) :
@@ -23,7 +24,7 @@ theorem window_cells (shape : shapeOf t = some s) (el : (I.element (.owned t)).i
   unfold shapeOf at shape
   split at shape <;> cases shape
   all_goals
-    refine ⟨⟨rfl, el, fun _ => rfl, fun _ => rfl⟩, rfl, ?_, rfl, rfl, rfl, rfl⟩
+    refine ⟨⟨rfl, el, fun _ => rfl, fun _ => rfl⟩, rfl, ?_, rfl, rfl, rfl, ⟨_, _, _, _, rfl⟩, rfl⟩
     intro h _
     first | rfl | cases h
 
@@ -39,13 +40,11 @@ theorem window_words (cells : WindowCells I t s) (typed : I.typed a (.owned t) =
   obtain ⟨el, he⟩ := Option.isSome_iff_exists.mp cells.layout.element
   obtain ⟨parts, e, elem, _⟩ := element_spec (I := I) (t := t) he
   have agg : ∃ hp tag ps, a = .agg hp tag ps := by
-    cases t with
-    | named id ts cs fs => exact named_aggregate (I := I) typed (parts_no_handle (by rw [parts, Bool.or_true]))
-    | run .. => cases cells.noRun
-    | _ => change L3.slotType I.inv _ = some e at elem; rw [scalar_elem (by intros; contradiction) (by intros; contradiction)] at elem; cases elem
+    obtain ⟨id, ts, cs, fs, rfl⟩ := cells.named
+    exact named_aggregate (I := I) typed (parts_no_handle (by rw [parts, Bool.or_true]))
   obtain ⟨hp, tag, ps, rfl⟩ := agg
   have fit : fitsF I.cells ((Owned.agg hp tag ps).size + 1) t (.agg hp tag ps) [] = true := typed
-  simp only [fitsF, List.contains_nil, Bool.false_eq_true, ↓reduceIte, elem, cells.noKey, Bool.and_eq_true] at fit
+  simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte, elem, cells.noKey, Bool.and_eq_true] at fit
   obtain ⟨l, c, d, hl, hc, hd, ⟨l0, c0, d0⟩, rest, rfl⟩ :=
     words_there (I := I) (heap := hp) (tag := tag) fit.2.2.2
   refine ⟨⟨⟨l.toNat, ?_⟩, ⟨c.toNat, ?_⟩, by intros; contradiction⟩, ⟨d.toNat, ?_⟩, ?_⟩
