@@ -189,7 +189,8 @@ theorem site_operands_present (borrows : ArgumentBorrowsPresent)
     (site : Kernel.ArgumentSite R src m s f strand names fuel args k u acc)
     (plain : strand.reach.redirect = []) (writes : WritesTake R src env start m prior)
     (stores : t = u ∨ ∃ q, DescribeProof.Took q acc ∧ SameOff q t u) :
-    OperandsPresent (rowWalking (h.runsAt free (newest_reached soFar.execution)) (h.tries free) site.ready site.found plain writes False)
+    OperandsPresent (rowWalking (h.runsAt free (newest_reached soFar.execution)) (h.tries free) site.ready site.found
+      plain writes False)
       (R.params src) (R.source src) names fuel args t := by
   obtain ⟨why, ran, owner⟩ := site.stop
   exact operands_present h free (newest_reached soFar.execution) site.ready site.found plain writes site.path

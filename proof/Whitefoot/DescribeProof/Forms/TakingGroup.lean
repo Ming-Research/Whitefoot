@@ -18,7 +18,7 @@ Where the row passes a call the code goes on from the call's continuation, so
 only the stop is owed (`call_stops`). The second rows are proved apart
 (`SecondRowsReachEdges`, #2124), as are the other statements the theorem takes:
 `ArgumentBorrowsPresent` (#2231), `PlacesStep` (#2200), `ReferencesForm`
-(#2226), and `FoundPlacesRead`, `FoundPlacesForm` and
+(#2226), and `EntriesForm`, `FoundPlacesRead`, `FoundPlacesForm` and
 `InPlaceTargetsReachSites` (#2259). From these, `taking_forms_reach_edges` gives
 `TakingFormsReachEdges`.
 -/
