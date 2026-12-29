@@ -21,7 +21,9 @@ private theorem isAt (p : CodePath) {xs ys : List RStep} {whole : Bool} (h : Ali
   | @step x y xs ys w alike _ ih =>
     cases hb : x.isBelow
     · simp [CodePath.isAt, anchorSteps] at ih
-      simpa [CodePath.isAt, anchorSteps, hb, alike] using ih
+      simp [CodePath.isAt, anchorSteps, hb, alike]
+      exact ⟨ih.1, ih.2.imp_right fun h =>
+        ⟨of_decide_eq_true h.1, h.2.imp_left of_decide_eq_true⟩⟩
     · simp [CodePath.isAt, anchorSteps, hb]
 
 variable {σ : StateSetting} {T K : Type} {info : CallInfo σ} {st : State σ}
