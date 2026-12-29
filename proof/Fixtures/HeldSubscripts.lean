@@ -192,11 +192,29 @@ private def stages : Option (List Nat × List (Option Held)) := do
 /-! ## Decide the full cell equalities for these readings -/
 
 private def sameCells (pick : Choice) (src : Source) (m : PartMove) : Bool :=
-  (heldSteps m).all fun s => pick src s == pick src s
+  (heldSteps m).all fun s => pick src (m.written s) == pick src s
+
+private theorem sameCells_iff (pick : Choice) (src : Source) (m : PartMove) :
+    sameCells pick src m = true ↔ m.SameCells (reading pick) src := by
+  unfold sameCells PartMove.SameCells
+  rw [List.all_eq_true]
+  refine forall_congr' fun s => forall_congr' fun _ => ?_
+  rw [beq_iff_eq]
+  constructor
+  · exact fun h => congrArg (Option.map cell) h
+  · intro h
+    have decodes : ∀ x : Option Nat, (x.map cell).map (fun sub => sub.slot 0 0 0) = x := by
+      intro x
+      cases x <;> simp [cell]
+    exact (decodes _).symm.trans ((congrArg (Option.map fun sub : Subscript => sub.slot 0 0 0) h).trans (decodes _))
 
 private def checks (pick : Choice) (src : Source) (fn : SourceFn) : Bool :=
   (fnPositions fn).all fun pos =>
     (heldRows (reading pick) src fn pos).all fun row => sameCells pick src row.2
+
+private theorem checks_iff (pick : Choice) (src : Source) (fn : SourceFn) :
+    checks pick src fn = true ↔ EvaluatedCells (reading pick) src fn := by
+  simp only [checks, EvaluatedCells, List.all_eq_true, sameCells_iff]
 
 private def accepts (pick : Choice) (program : String) : Option Bool := do
   let src ← sourceOf program
