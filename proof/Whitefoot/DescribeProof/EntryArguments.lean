@@ -349,7 +349,8 @@ private theorem direct_effect (paths : DirectPaths r m fr fn i site actual o v c
     obtain ⟨d, en, declared, listed, name, spelling, writes, rfl⟩ := row clause
     have passed := paths.chosenArg _ _ arg
     have sub := ComparedAs.row (callee := actual) (args := site.args) (ch := ch) en listed
-    obtain ⟨us, shapes, vals, resolved, cuts⟩ := paths.suffix _ _ _ _ _ _ sub root res hl
+    obtain ⟨us, shapes, vals, resolved, cuts⟩ := paths.suffix _ _ _ a.argument ss loc sub
+      (congrArg SRoot.refParam name) (by rw [name]; exact res) hl
     unfold Boundary.argument at arg
     obtain ⟨j, found, given⟩ := Option.bind_eq_some_iff.mp arg
     let e : CallEffect := ⟨j, ⟨en.cat == .writes, { ch en.root with
