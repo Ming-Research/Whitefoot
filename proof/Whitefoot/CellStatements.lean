@@ -1,3 +1,4 @@
+import Whitefoot.SourceLaunches
 import Whitefoot.SiteViewsFormed
 import Whitefoot.StatementCover
 import Whitefoot.SyntaxProof.Select
@@ -393,6 +394,7 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     (length : places.length = (s.cells base.params base.source).length)
     (apart : CellsApart (s.ctx base.params base.source f m) (den k.origin k.site) k.index places)
     (outside : ∀ c ∈ places, ¬ OwnRoot y c.root) {i : Nat} {c : Place} (cell : places[i]? = some c)
+    (target : (siteCodeOf base).AccumulationTarget c)
     {j : Nat} {e : Event} {a : Access} (new : u.trace.size ≤ j) (there : u'.trace[j]? = some e)
     (kind : e.kind = .access a) (program : u'.objectReleaseAt j = false) (inside : y <+: e.origin)
     (touch : (u.standsFor a.place).overlaps c = true) :
@@ -411,10 +413,12 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     rcases touch with h | h
     · exact h.1.symm
     · exact h.1
-  rcases covers j e a new there kind program inside with own | ⟨_, x, q, ctx, at_, told, htold, when_, notOwn, _, place⟩
+  rcases covers j e a new there kind program inside with own | ⟨_, external⟩
   · rw [root] at own
     exact absurd own (outside c mem)
-  · cases reading.symm.trans ctx
+  · obtain ⟨x, q, ctx, at_, told, htold, when_, notOwn, _, place⟩ :=
+      external.listed (root.symm ▸ target.mutable_root)
+    cases reading.symm.trans ctx
     obtain ⟨p, position, told', where_⟩ := SiteCode.tells_accesses htold
     have among : told ∈ (s.ctx base.params base.source f m).accesses := List.mem_flatMap.mpr ⟨p, position, told'⟩
     rcases place with none_ | ⟨r, z, some_, stands, cover⟩ | ⟨_, r, z, some_, word, cover, _⟩
