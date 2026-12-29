@@ -308,6 +308,7 @@ import Fixtures.MemberTransfer
 import Fixtures.MemberRows
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions
+import Fixtures.MemberEntry
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
