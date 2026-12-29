@@ -522,4 +522,46 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   cases passed.2.2.2.1.symm.trans actual.2.2.2.1
   exact ⟨frame, fit, meets, atEnd, before, after, ended, first, puts, second, put⟩
 
+/-- A supplied declaration has invariant requirements, but contributes
+no carried postconditions to the caller's continuation. -/
+theorem supplied_invariants {σ : StateSetting} {info : CallInfo σ}
+    (supplied : info.ctx.supplied = true) (frame : RelFrame σ.toRelSetting) :
+    InvariantsAtReturn σ info frame := by
+  intro clause mem
+  obtain ⟨p, hp, _⟩ := List.mem_map.1 mem
+  obtain ⟨pos, post⟩ := List.mem_filter.1 hp
+  simp only [invariantPositions, supplied, ↓reduceIte, List.append_nil] at pos
+  split at pos
+  · cases pos
+  · obtain ⟨_, _, found⟩ := List.mem_flatMap.1 pos
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 found
+    cases post
+
+/-- The host result in the frame of the caller. A host target cannot
+close a shared object, so its contract adds no close clauses. -/
+theorem host_result {R : Reader} {src : SourceProgram} {t : CallTarget}
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {d : DeclaredFn (R.setting src)} {info : CallInfo (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {root : Root} {value : Held}
+    {a1 a2 : ArrivalAt (R.setting src)}
+    (agree : DeclarationAgrees R src t sig ty written d)
+    (ordinary : t.closes = false) (supplied : d.ctx.supplied = true)
+    (contract : info.contract = d.contract) (ctx : info.ctx = d.ctx) (type : info.resultTy = ty)
+    (meets : ResultMeets (R.setting src) sig ty params root a1.store a2.store a2.history value) :
+    ResultGiven R src info a1 a2 params
+      { name := sig.contract.result, root, held := value, ty } := by
+  have same : info.contract = sig.contract := by
+    rw [contract, agree.contract, ordinary]
+    simp [Contract.promising]
+  obtain ⟨⟨w, held⟩, typed, posts⟩ := meets
+  constructor
+  · refine ⟨by rw [same], type.symm, w, held, ?_⟩
+    rw [held] at typed
+    rw [type]
+    exact (Bool.and_eq_true.1 typed).2
+  · unfold PostconditionsAtReturn
+    rw [same]
+    exact posts
+  · exact supplied_invariants (by rw [ctx]; exact supplied) _
+
 end Kernel.DescribeProof.HostCalls
