@@ -79,7 +79,9 @@ theorem savedFailureSaveAndExit {C : Type} [Code C SourcePt] {code : C} {env : E
   obtain ⟨raw, _, control, done⟩ := ReplaySteps.rowNextOf step here pending mode frames eval
   have strands := ReplaySteps.scopeExit_exact control
   rw [ReplaySteps.rowMachine_strands, pending, List.nil_append, List.map_map] at strands
-  let y : Strand SourcePt := { st with steps := st.steps + 1, frames := { f with point := next } :: fs,
+  let y : Strand SourcePt := { st with
+    steps := st.steps + 1
+    frames := { f with point := next } :: fs
     pending := rel.map fun r => Pending.release (st.reached r.1) r.2 }
   have sid := ReplaySteps.foundId here
   have found : n.strand? s = some y := by
@@ -100,6 +102,35 @@ theorem savedFailureSaveAndExit {C : Type} [Code C SourcePt] {code : C} {env : E
   exact savedFailureAtContinuation root (reach.tail step) atNext stored releases values rows path before
 
 #print axioms savedFailureSaveAndExit
+
+/-- When the saving row itself starts the whole join, even a prefix ending
+in a blocked wait preserves the value that the row committed. -/
+theorem savedFailureSaveAndJoin {C : Type} [Code C SourcePt] {code : C} {env : Env}
+    {m n last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {v : Owned} {next : SourcePt} {mid out : Store} {events added : List RowEvent} {a : Access}
+    {sources : List StepSource} {place : Place} (saved : place = .binding f.act (hiddenName "ret0" f.point.pos))
+    (root : (st.reached place).root = .binding f.act (hiddenName "ret0" f.point.pos))
+    (run : RunningFrame code env m s st f) (step : stepAt code env m (.strand s) = some n)
+    (cut : RowPrefix st.reach (Code.rowAt code f.point f.act) m.store
+      (.write place (.owned v) (.finish (.join next))) mid events)
+    (write : RowAdvance st.reach (.write place (.owned v) (.finish (.join next))) mid
+      a added (.finish (.join next)) out)
+    (unbound : joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt code f.point f.act) m.store []) = true)
+    (contexts : ∀ i ∈ f.children, ∃ child, m.strand? i = some child ∧ child.member = false)
+    (values : StartArgsAreValues code)
+    (rows : ∀ u, Reaches code env (Machine.start code) u → RowsStayLocalIn code env u)
+    (path : Confluence.Path (stepAt code env) n sources last) (other : ∀ src ∈ sources, src ≠ .strand s) :
+    ResultUntouched code env n sources last (st.reached place) ∧
+      n.store.get? (st.reached place) = some (.owned v) := by
+  subst place
+  have stored := savedFailureWritten run step cut write (.inr (.inr ⟨next, rfl⟩))
+  have eval : execRow st.reach (Code.rowAt code f.point f.act) m.store [] =
+      .ok out (events ++ added) (.join next) := (runsAtCut cut).trans (write.runs events)
+  obtain ⟨y, found, frames, mode, _, empty, children⟩ := savedFailureJoinEntry run step eval unbound contexts
+  exact ⟨(savedFailureAcrossJoin (f := { f with children := [] }) root
+    (run.1.tail step) found frames empty mode children values rows path other).1, stored⟩
+
+#print axioms savedFailureSaveAndJoin
 
 private theorem savedNameReserved (pos : SPos) : ¬ OpenName (hiddenName "ret0" pos) :=
   hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) pos
