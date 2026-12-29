@@ -1821,6 +1821,7 @@ import Whitefoot.DescribeProof.InPlaceAssignment
 import Whitefoot.DescribeProof.InPlaceFollowing
 import Whitefoot.DescribeProof.InPlaceDiscard
 import Whitefoot.DescribeProof.InPlaceBinding
+import Whitefoot.DescribeProof.InPlaceExit
 import Whitefoot.DescribeProof.HostOutcome
 import Whitefoot.DescribeProof.HostResult
 import Whitefoot.DescribeProof.HostDelivery
