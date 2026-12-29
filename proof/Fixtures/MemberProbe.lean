@@ -209,8 +209,9 @@ def publication (c : SiteCode) (old : Publication) (m : Machine SourcePt) : Publ
     return if m.store.get? (Place.binding act r) == some y then .ready else .failed
   return if old == .ready then .failed else .waiting
 
-/-- What is wrong with a program's executions. -/
-def wrong (p : Program) : List String :=
+/-- Check the full site list, including sites in an untaken branch.
+Each specified skipped site must be present in the code and never launch. -/
+def wrongWithSkipped (p : Program) (skipped : List Listed) : List String :=
   let c := p.code
   let ps := p.watching
   let expected := p.watch.map fun (_, _, v) => some v
@@ -224,11 +225,12 @@ def wrong (p : Program) : List String :=
     let alike := fun (seen : Seen) (m : Machine SourcePt) =>
       endsAlike (some expectedEnd) (clean m) && seen == vs && !racesE m.trace.toList
     (if c.sites.isEmpty then [s!"{p.name}: no site"] else []) ++
-      (p.among.filter fun x => !c.sites.any fun s => (s.first, s.count, s.form) == x).map (fun x =>
+      ((p.among ++ skipped).filter fun x => !c.sites.any fun s => (s.first, s.count, s.form) == x).map (fun x =>
         s!"{p.name}: {reprStr x} is no site") ++
       (if ref.ended.isSome && vs.values == expected then []
         else [s!"{p.name}: the source ends otherwise, with {shown vs}{standing ref}"]) ++
-      (let required := p.among ++ (p.sites.getD []).map fun s => (s.first, s.count, s.form)
+      (let explicit := (p.sites.getD []).map fun s => (s.first, s.count, s.form)
+       let required := p.among ++ explicit.filter fun x => !skipped.contains x
        let modes := if (p.sites.getD []).length > 1 then
            [(false, false), (true, true), (true, false), (false, true)]
          else [(false, false), (true, true)]
@@ -236,7 +238,9 @@ def wrong (p : Program) : List String :=
         let env : Env := { overlap := fun origin _ => if origin.isEmpty then outer else inner }
         let what := s!"{p.name}, outer {outer}, inner {inner}"
         let ends := fun seen (m : Machine SourcePt) =>
-          m.ended.isSome && alike seen m && required.all (launchedAs c m env) &&
+          let skippedAbsent := m.launches.all fun (_, pt) =>
+            !(c.siteAt pt).any fun s => skipped.contains (s.first, s.count, s.form)
+          m.ended.isSome && alike seen m && skippedAbsent && required.all (launchedAs c m env) &&
             (!outer || !m.members.isEmpty) && m.members.all fun (_, k) => k.taken == env.overlap k.origin k.site
         let localRows := staysLocal c env.unordered
         let check := fun (acc : Seen × Publication) m =>
@@ -251,6 +255,9 @@ def wrong (p : Program) : List String :=
           | some (ok, seen, m) =>
             if ok && ends seen m then []
             else [s!"{what}, schedule {i}: wrong rows, launches or result, with {shown seen}{standing m}"])
+
+/-- By default every explicitly supplied site must launch. -/
+def wrong (p : Program) : List String := wrongWithSkipped p []
 
 /-- The caller gives the certified loop three iterations and a bound of four. -/
 def fillMain : List String :=

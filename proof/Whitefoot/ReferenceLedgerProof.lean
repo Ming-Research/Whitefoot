@@ -971,7 +971,7 @@ def Outside (prm : RowParams) (src : Source) (L' : Ledger) (f : Frame SourcePt) 
     Listed prm src L' f.act q
 
 theorem of_plainRow {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences prm src)
-    (source : c.base.source = src) (texts : ReaderTexts c.base.params src)
+    (source : c.base.source = src) (texts : OwedRows.TargetEntries c.base.params src)
     (stages : listStage? c.base.params = listStage? prm)
     (holds : HoldsAt prm src f0 L f.act ((FnReads.of prm src f0).node f.point.pos f.point.phase)) :
     RowFinishes (Control.LeadsTo (Outside prm src L' f) (fun p => ∀ act, fresh act → Listed prm src L' act p)
@@ -983,7 +983,7 @@ theorem of_plainRow {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences
   have of_source : RowFinishes (Control.LeadsTo (Outside prm src L' f)
       (fun p => ∀ act, fresh act → Listed prm src L' act p) (fun _ => False))
       (sourceRowOf c.base.params src posInfo { f.point with caller := none } f.act) := by
-    refine (FlowRows.sourceRow_flows (c := FnReads.of prm src f0) (act := f.act)
+    refine (FlowRows.sourceRow_flows_of_entries (c := FnReads.of prm src f0) (act := f.act)
       (pt := { f.point with caller := none }) texts stages M.fn).mono fun ctl h => ?_
     refine Control.LeadsTo.mono (fun q h => ?_) (fun q h act hf => M.enters h hf) (fun _ no => no) h
     obtain ⟨plain, fn, edge⟩ := h
@@ -1113,7 +1113,7 @@ theorem of_callRow {caller : ActId} :
 
 /-- The row of the code at the frame's point. -/
 theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences prm src) (params : c.base.params = prm)
-    (source : c.base.source = src) (texts : ReaderTexts prm src) (before : Listed prm src L f.act f.point) :
+    (source : c.base.source = src) (texts : OwedRows.TargetEntries prm src) (before : Listed prm src L f.act f.point) :
     RowFinishes (Leads prm src L' f.act fresh begun) (Code.rowAt c f.point f.act) := by
   have weaken : ∀ {row : Row SourcePt}, RowFinishes (Control.LeadsTo (Outside prm src L' f)
       (fun p => ∀ act, fresh act → Listed prm src L' act p) (fun _ => False)) row →
@@ -1145,7 +1145,7 @@ theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences pr
       have holds := row_of (fun _ eq => by rw [plain] at eq; cases eq) (fun _ eq => by rw [plain] at eq; cases eq)
       rw [params, source]
       have name : f0.name = f.point.fn := by simpa using List.find?_some M.fn
-      refine (FlowRows.sourceRow_flows (c := FnReads.of prm src f0) (act := f.act) (pt := f.point) texts rfl M.fn).mono
+      refine (FlowRows.sourceRow_flows_of_entries (c := FnReads.of prm src f0) (act := f.act) (pt := f.point) texts rfl M.fn).mono
         fun ctl h => ?_
       refine Control.LeadsTo.mono (fun q h => ?_) (fun q h act hf => M.enters h hf) (fun _ no => no.elim) h
       obtain ⟨own, fn, edge⟩ := h
@@ -1193,9 +1193,9 @@ theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences pr
       have holds := row_of (fun _ eq => by rw [role] at eq; cases eq) fun v' eq ten => ended ⟨v', eq, ten⟩
       -- Marking changes only the displaced value, so calls and the stages
       -- of a return list still follow the function's reference flow.
-      have marked : ReaderTexts c.marking.base.params src := by
-        have original : ReaderTexts c.base.params src := by rw [params]; exact texts
-        exact ⟨original.operation, original.callee, original.outcome, original.supplied, original.host⟩
+      have marked : OwedRows.TargetEntries c.marking.base.params src := by
+        have original : OwedRows.TargetEntries c.base.params src := by rw [params]; exact texts
+        exact ⟨original.supplied⟩
       have stages : listStage? c.marking.base.params = listStage? prm := by
         exact (show listStage? c.marking.base.params = listStage? c.base.params from rfl).trans
           (congrArg listStage? params)
@@ -1466,7 +1466,7 @@ to is one of the targets its function's table lists for it, at the point of
 every frame that runs or goes on from there once its strand has waited. -/
 theorem referencesListed {c : Started SiteCode} (quiet : c.code.NoOutputs)
     (sites : ∀ s ∈ c.code.sites, s.KeepsReferences c.code.base.params c.code.base.source)
-    (texts : ReaderTexts c.code.base.params c.code.base.source) {env : Env} {m : Machine SourcePt} {L : Ledger}
+    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source) {env : Env} {m : Machine SourcePt} {L : Ledger}
     (h : Followed c env m L) :
     Reaches c env (Machine.start c) m ∧
       (m.ended = none → StandingFrames.On (FollowedRefs.Listed c.code.base.params c.code.base.source L) m) := by
@@ -1631,7 +1631,7 @@ theorem referencesFollowed (base : SourceCodeK) (texts : ReaderTexts base.params
     {received : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger}
     (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none) :
     StandingFrames.On (RefersAsListed base.params base.source L) m := fun y hy g hg =>
-  (((referencesListed (c := ⟨siteCodeOf base, start, received⟩) (sitesNoOutputs base) (sitesKeepReferences base) texts h).2 runs) y hy g hg).2
+  (((referencesListed (c := ⟨siteCodeOf base, start, received⟩) (sitesNoOutputs base) (sitesKeepReferences base) ⟨texts.supplied⟩ h).2 runs) y hy g hg).2
 
 /-- At any node, the ledger and the list cross the same header before a
 statement binds a variable or a site passes references to its members. -/
@@ -1831,7 +1831,7 @@ theorem launchBoundIsListed (base : SourceCodeK) (texts : ReaderTexts base.param
     unfold Strand.facing
     rw [mode, frames]
     exact List.mem_cons_self
-  have before := (referencesListed (c := ⟨siteCodeOf base, start, received⟩) (sitesNoOutputs base) (sitesKeepReferences base) texts past).2
+  have before := (referencesListed (c := ⟨siteCodeOf base, start, received⟩) (sitesNoOutputs base) (sitesKeepReferences base) ⟨texts.supplied⟩ past).2
     runs y hy g hg
   refine Ledger.outerListed (g := g) site before.1 mem fun w flow closed => ?_
   obtain ⟨_, _, calls, ends⟩ := siteNode site before.1 w

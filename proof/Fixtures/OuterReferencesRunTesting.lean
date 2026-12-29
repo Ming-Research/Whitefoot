@@ -1,6 +1,7 @@
 import Fixtures.MemberProbe
 import Fixtures.OuterReferencesTesting
 import Whitefoot.SiteLaunches
+import Whitefoot.ConcurrencyProof.OwedRows
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -166,6 +167,19 @@ def indexedBranch (taken : Bool) : Program :=
 
 def indexed : Program := indexedBranch true
 
+/-- These programs use the default target reader. There is no supplied
+entry through which a caller could enter a source member. -/
+theorem entries (p : Program) : OwedRows.TargetEntries p.code.base.params p.code.base.source := by
+  constructor
+  intro caller pos t entry found
+  have absent : p.code.base.params.target caller pos = none := by
+    unfold Program.code
+    split <;> rfl
+  rw [absent] at found
+  cases found
+
+#print axioms entries
+
 /-- Check both deliveries before looking at the site that reads the result.
 At the inner return the original activation must still have slot zero. -/
 def nestedTransfers (c : SiteCode) (env : Env) (w : RefFlow) (taken : Bool) :
@@ -232,12 +246,14 @@ def schedules (nested : Bool) : List Env :=
     let c := p.code
     match flowOf c.base.params p.source p.source.entryPt with
     | none => ["missing entry flow"]
-    | some w => wrong p ++ (schedules branch.isSome).flatMap fun env =>
-      let run := match branch with
-        | some taken => nestedTransfers c env w taken 0
-        | none => transfers c env w
-      (run fuel {} (Machine.start c)).map fun msg =>
-        s!"{p.name}, outer {env.overlap [] 0}, inner {env.overlap [0] 0}: {msg}"
+    | some w =>
+      let skipped : List Listed := if branch == some false then [([3, 0, 0], 2, .run)] else []
+      wrongWithSkipped p skipped ++ (schedules branch.isSome).flatMap fun env =>
+        let run := match branch with
+          | some taken => nestedTransfers c env w taken 0
+          | none => transfers c env w
+        (run fuel {} (Machine.start c)).map fun msg =>
+          s!"{p.name}, outer {env.overlap [] 0}, inner {env.overlap [0] 0}: {msg}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end OuterReferencesRunTesting
