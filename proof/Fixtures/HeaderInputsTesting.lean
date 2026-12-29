@@ -79,6 +79,30 @@ def formed (inputs : List Cx) : Bool :=
 #guard formed [entering, entering]
 #guard !formed [entering, unrooted]
 
+/-- Both inputs encountered the same earlier join. Only one required
+another branch to get there. The fork itself has neither record. -/
+private def prior (c : Cond) : Cx :=
+  { joins := [([], "outer", [0, 1]), (c, "inner", [0, 1])]
+    facts := [{ id := "test", cond := c, stated := .rel (.bare (.name "b")), source := .branch }] }
+
+private def nested : Cond := [⟨"outer", 0⟩]
+
+private def keeps (a b : Cond) : Bool :=
+  let xs := [prior a, prior b]
+  let live := joinInputs xs
+  let st := joinBase "J" {} xs live live (prior a)
+  let left := (⟨"J", 0⟩ : Took) :: a
+  let right := (⟨"J", 1⟩ : Took) :: b
+  joinFormed "J" {} xs &&
+    st.joins == [([], "J", [0, 1]), ([], "outer", [0, 1]), (left, "inner", [0, 1]), (right, "inner", [0, 1])] &&
+    st.facts.map (·.cond) == [left, right] && joinFormed "K" {} [st, st]
+
+#guard keeps [] nested
+#guard keeps nested []
+#guard !joinFormed "J" {} [prior [], { prior nested with joins := [(nested, "inner", [1])] }]
+#guard !joinFormed "J" {} [prior [], { prior nested with facts := [{ id := "test", cond := nested,
+  stated := .rel (.bare (.name "other")), source := .branch }] }]
+
 end JoinInputs
 
 /-! ## The root of a counted loop's binder
