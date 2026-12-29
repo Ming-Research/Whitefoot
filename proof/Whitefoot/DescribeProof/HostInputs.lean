@@ -281,7 +281,7 @@ private theorem read_zipped {α β : Type} {g : String × Tree → Option α} {r
     {names : List String} {trees : List Tree} {parts : List α} {hs : List β}
     (count : names.length = trees.length) (size : hs.length = trees.length)
     (built : (names.zip trees).mapM g = some parts)
-    (each : ∀ i n a p h, names[i]? = some n → trees[i]? = some a → g (n, a) = some p →
+    (each : ∀ (i : Nat) n a p h, names[i]? = some n → trees[i]? = some a → g (n, a) = some p →
       parts[i]? = some p → hs[i]? = some h → read p = some h) :
     parts.filterMap read = hs := by
   induction trees generalizing names parts hs with
@@ -322,7 +322,7 @@ theorem target_operands (agree : DeclarationAgrees R src t sig ty written d)
     (formed : info.argumentsFormed st = true) (ctx : info.ctx = d.ctx)
     (args : dc.args = (t.params.map (·.1)).zip trees)
     (made : callInfoBy value dc nm result site = some (acts, info))
-    (each : ∀ i n a h as y, (t.params.map (·.1))[i]? = some n → trees[i]? = some a →
+    (each : ∀ (i : Nat) n a h as y, (t.params.map (·.1))[i]? = some n → trees[i]? = some a →
       value (nm s!"argument {n}") a = some (as, y) →
       ∀ start finish pre here post, events = pre ++ here ++ post →
       Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel (trees.take i))
