@@ -111,8 +111,8 @@ def segmentTarget : Option (List (Option TargetPlace)) := do
   let r ← recordBody b f
   let ty ← r.types.binding [0] "all"
   let prm := rowInputs b (outerOf b) (selectedOf b)
-  let c : FnReads := { prm, src := b.source, f,
-    tys := r.caller.params ++ [(binderName "all" [0], modeOf ty)] }
+  let tys := r.caller.params ++ [(binderName "all" [0], modeOf ty)]
+  let c : FnReads := { prm, src := b.source, f, tys }
   let w := RefFlow.of c
   guard w.closed
   return w.targets [3] (binderName "all" [0])
