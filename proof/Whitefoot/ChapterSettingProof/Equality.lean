@@ -13,13 +13,16 @@ private theorem child_reads {σ : StateSetting} {t u : σ.Ty} {a b x y : Owned} 
     (none_ : σ.element t = none) (entry : σ.entry t = none) :
     EqualityDomain σ u ∧ EqualityReads σ u x y := by
   obtain ⟨s, extend⟩ : ∃ s : SStep, ∀ q : SPath,
-      (s :: q : SPath).subscripts = q.subscripts ∧ pathTy σ t (s :: q) = pathTy σ u q ∧
+      SPath.subscripts (s :: q) = q.subscripts ∧ pathTy σ t (s :: q) = pathTy σ u q ∧
       walkPath σ (fun _ => none) a t (s :: q) =
         (walkPath σ (fun _ => none) x u q).map (fun z => (i :: z.1, z.2)) := by
+    generalize eq : [i] = path at step
     cases step with
     | field f j v h =>
+      cases eq
       exact ⟨.field f, fun q => by simp [SPath.subscripts, pathTy, walkPath, h, left]⟩
     | payload vn f vs j v names field present idx =>
+      cases eq
       exact ⟨.payload vn f, fun q => by
         simp [SPath.subscripts, pathTy, walkPath, names, field, left, present, idx]⟩
     | slot k v h => rw [none_] at h; cases h
@@ -38,7 +41,7 @@ private theorem compare_parts {F G : Ty → Owned → List Path → Bool} {ts : 
     (each : ∀ i t x y, ts[i]? = some t → xs.get? i = some (some x) → ys.get? i = some (some y) →
       F t x [] = true → G t y [] = true → eqValue x y = true) : eqParts xs ys = true := by
   induction ts generalizing xs ys start with
-  | nil => cases xs <;> cases ys <;> first | rfl | cases left | cases right
+  | nil => cases xs <;> cases ys <;> first | rfl | (cases left; done) | cases right
   | cons t ts ih =>
     cases xs with
     | full x xs =>
@@ -96,7 +99,7 @@ private theorem compare (L : I.Lawful) (n : Nat) {m : Nat} {t : Ty} {a b : Owned
     cases m with
     | zero => cases right
     | succ m =>
-      have root := reads [] [] _ a b rfl rfl (StateProof.at_nil _) (StateProof.at_nil _)
+      have root := reads [] [] _ a b rfl rfl (StateProof.Writes.at_nil _) (StateProof.Writes.at_nil _)
       have node : ((decideEq I.inv [] t && (I.element (.owned t)).isNone) &&
           (!I.cells.handle t && !I.cells.keySet t && !I.cells.cell t &&
            ((I.cells.elem t).map MT.owned).isNone)) = true := domain [] _ rfl rfl
@@ -113,7 +116,7 @@ private theorem compare (L : I.Lawful) (n : Nat) {m : Nat} {t : Ty} {a b : Owned
       cases a with
       | int bits sign z =>
         have proper := proper_of_typed typed
-        unfold proper at proper
+        simp only [ChapterInput.proper] at proper
         obtain rfl := (Ty.beq_iff _ _).mp (Bool.and_eq_true_iff.mp proper).1
         obtain ⟨z', rfl, _⟩ := int_value (fit_typed right)
         have same : some z = some z' := root.2 (by cases sign <;> rfl)
@@ -126,7 +129,7 @@ private theorem compare (L : I.Lawful) (n : Nat) {m : Nat} {t : Ty} {a b : Owned
         rfl
       | float w x =>
         have proper := proper_of_typed typed
-        unfold proper at proper
+        simp only [ChapterInput.proper] at proper
         obtain rfl := (Ty.beq_iff _ _).mp (Bool.and_eq_true_iff.mp proper).1
         have never : decideEq I.inv [] (.float w) = false := by
           have local_ : eqLocal I.inv [] (.float w) = false := by
