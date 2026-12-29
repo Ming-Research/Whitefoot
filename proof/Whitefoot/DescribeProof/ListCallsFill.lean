@@ -136,7 +136,7 @@ theorem host_filled {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
     {ty : Option (R.setting src).Ty}
     (typed : ∀ t, ty = some t → typedHeld (R.setting src) (.owned v) t = true) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
-  obtain ⟨_, _, _, before, after, first, puts, second, put⟩ :=
+  obtain ⟨_, _, _, before, after, first, puts, second, _, put⟩ :=
     HostCalls.host_arrived h free ex ready arrives row same
   have mine : f.readAct.1 = s := by
     rw [Others.read_ready h free (newest_reached ex) ready]

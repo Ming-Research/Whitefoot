@@ -147,4 +147,31 @@ theorem host_result {R : Reader} {src : SourceProgram} {t : CallTarget}
     exact posts
   · exact supplied_invariants (by rw [ctx]; exact supplied) _
 
+/-- The caller receives the host value with its declared type and all
+applicable clauses in the two symbolic arrival stores. -/
+theorem delivered_result {R : Reader} {src : SourceProgram} {ms earlier : List (Machine SourcePt)}
+    {s : StrandId} {made atEnd : Machine SourcePt} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    {value : Held} {values : List Held} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {root : Root}
+    {t : CallTarget} {written : List (R.setting src).Ty} {d : DeclaredFn (R.setting src)}
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a a1 a2 : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
+    (given : ArgumentsGiven R src made s g st before info a inputs store events
+      (.host fn args waits dest writes next) a1 out)
+    (fixed : ∀ c, dest.root ≠ .constant c)
+    (wrote : HostWrote ms s made earlier g strand store events fn args waits dest writes next value values atEnd)
+    (same : a1.sameBut a2)
+    (stable : ∀ e ∈ sig.contract.ensures, (e.atResult sig.contract.result).1.stable = true)
+    (meets : ResultMeets (R.setting src) sig ty params root store
+      (hostWritten store ((writes.map strand.reached).zip values)) (R.history src made.trace) value)
+    (agree : DeclarationAgrees R src t sig ty written d)
+    (ordinary : t.closes = false) (supplied : d.ctx.supplied = true)
+    (contract : info.contract = d.contract) (ctx : info.ctx = d.ctx) (type : info.resultTy = ty) :
+    ResultGiven R src info a1 a2 params
+      { name := sig.contract.result, root, held := value, ty } :=
+  host_result agree ordinary supplied contract ctx type
+    (result_after_writes given fixed wrote same stable meets)
+
 end Kernel.DescribeProof.HostCalls

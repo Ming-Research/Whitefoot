@@ -1,6 +1,8 @@
 import Whitefoot.ConcurrencyProof.SerialRowStore
 import Whitefoot.DescribeProof.Moments
 import Whitefoot.OwnProofs.HostCalls
+import Whitefoot.OwnProofs.RowNext
+import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.ExitStoreSame
 
 /-!
@@ -324,6 +326,7 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
         SameOn (Readable s strand.holding) atEnd.store after ∧
         (delivered :: rest) <:+ (m :: prior) ∧ earlier.length < rest.length ∧
         Ready delivered s { g with point := next } ∧
+        (∀ c, (strand.reached dest).root ≠ .constant c) ∧
         after.put (strand.reached dest) (some (env.inputs.hostOutcome g.origin
           (made.counts g.origin).hostCalls)) = some delivered.store := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
@@ -337,7 +340,7 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
     obtain ⟨atEnd, last, done, put, storeEq, _, puts, runs⟩ :=
       now_wrote row.ready row.running (ExitHistory.recording (good made reach).1) row.row step
     refine ⟨atEnd, ?_, store, atEnd.store, n1, made :: earlier, .refl _, puts, .refl _, sub,
-      Nat.lt_succ_self _, runs live1, ?_⟩
+      Nat.lt_succ_self _, runs live1, StepShares.written_fixed put, ?_⟩
     case refine_2 =>
       rw [storeEq]
       exact StoreSame.lifecycleWrite_put put
@@ -377,7 +380,7 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
         resumed_since (R := w.realized src env start received) good at_ busy going idle rfl prior m ex sub' ready
       change SameOn (Readable s st.holding) e.store u.store at kept
       rw [holding] at kept
-      refine ⟨e, ?_, b.store, u.store, d, u :: l', first, puts, kept, subD, ?_, ?_, ?_⟩
+      refine ⟨e, ?_, b.store, u.store, d, u :: l', first, puts, kept, subD, ?_, ?_, ?_, ?_⟩
       · simp only [HostWrote, ↓reduceIte]
         exact ⟨b, l, st, n, inside, Nat.lt_of_succ_le size, there, mode, origin, made_, eq, puts_written _ puts⟩
       · simp only [List.length_cons] at size sizeD ⊢
@@ -390,6 +393,8 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
           frames := { g with point := next } :: callers }, ?_, going, idle, rfl, callers, rfl⟩
         refine committed foundD ?_ rfl
         rw [lifecycleWrite_strands put, Machine.emit_strands]
+      · rw [← reached]
+        exact StepShares.written_fixed put
       · have saved := StoreSame.lifecycleWrite_put put
         rw [Machine.emit_store] at saved
         rw [delivered, ← reached]
@@ -432,10 +437,15 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
         Puts before ((writes.map strand.reached).zip
           (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) atEnd.store ∧
         SameOn (Readable s strand.holding) atEnd.store after ∧
+        (∀ c, dest.root ≠ .constant c) ∧
         after.put (strand.reached dest) (some (env.inputs.hostOutcome g.origin
           (made.counts g.origin).hostCalls)) = some m.store := by
-  obtain ⟨atEnd, wrote, before, after, delivered, rest, first, puts, second, sub, later, runs, put⟩ :=
+  obtain ⟨atEnd, wrote, before, after, delivered, rest, first, puts, second, sub, later, runs, fixed, put⟩ :=
     host_delivered h free ex ready arrives row
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  have straight := ((reached_strands (codeRealizes h.accepts h.ownership free) reach).2.2 strand
+    (List.mem_of_find?_eq_some row.running)).redirect
+  rw [Strand.reached_nil straight dest] at fixed
   have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct := by
     rw [← row.own]
     change next.callAct?.getD g.act = g.point.callAct?.getD g.act
@@ -447,7 +457,7 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     obtain ⟨_, _, found, _, _, _, _, frames⟩ := ready
     obtain ⟨_, _, found', _, _, _, _, frames'⟩ := runs
     obtain rfl := Option.some.inj (found.symm.trans found')
-    exact ⟨(List.cons.inj (frames.symm.trans frames')).1, atEnd, wrote, before, after, first, puts, second, put⟩
+    exact ⟨(List.cons.inj (frames.symm.trans frames')).1, atEnd, wrote, before, after, first, puts, second, fixed, put⟩
   · exact absurd runs (row.last delivered rest shorter later _ own)
 
 /-- Induction over the writes actually performed. The target list is
@@ -501,7 +511,9 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     f = { g with point := next } ∧ hostWritesFit (R.setting src) targets values = true ∧
     ResultMeets (R.setting src) sig ty params (.binding g.act sig.contract.result) store
       (hostWritten store ((writes.map strand.reached).zip values)) (R.history src made.trace) value ∧
+    (∀ c, dest.root ≠ .constant c) ∧
     ∃ atEnd before after,
+      HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next value values atEnd ∧
       CallEnds R src (m :: prior) s made earlier g store events params atEnd (.host fn args waits dest writes next) ∧
       SameOn (Readable s strand.holding) store before ∧
       Puts before ((writes.map strand.reached).zip values) atEnd.store ∧
@@ -513,13 +525,13 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     obtain rfl := Option.some.inj (row.running.symm.trans found)
     exact ⟨reaches_started.mp reach, live, row.running, idle, mode, frames⟩
   have gives := hostGives_of_base h.base h.hostArguments running row.row declared passed
-  obtain ⟨frame, atEnd, wrote, before, after, first, puts, second, put⟩ :=
+  obtain ⟨frame, atEnd, wrote, before, after, first, puts, second, fixed, put⟩ :=
     host_arrived h free ex ready arrives row same
   have ended : CallEnds R src (m :: prior) s made earlier g store events params atEnd
       (.host fn args waits dest writes next) := .host _ _ _ _ _ _ _ _ _ row.running gives wrote
   obtain ⟨_, _, _, _, dec, actual, fit, meets⟩ := gives
   cases declared.symm.trans dec
   cases passed.2.2.2.1.symm.trans actual.2.2.2.1
-  exact ⟨frame, fit, meets, atEnd, before, after, ended, first, puts, second, put⟩
+  exact ⟨frame, fit, meets, fixed, atEnd, before, after, wrote, ended, first, puts, second, put⟩
 
 end Kernel.DescribeProof.HostCalls
