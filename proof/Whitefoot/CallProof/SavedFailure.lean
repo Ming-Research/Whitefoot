@@ -497,9 +497,10 @@ theorem savedFailureGoto {f : Frame P} {name : String} {next : P}
   let y : Strand P := { x with steps := x.steps + 1, frames := { f with point := next } :: fs }
   have strands := Strands.goto_strands control
   rw [ReplaySteps.rowMachine_strands] at strands
+  have sid := ReplaySteps.foundId here
   have there : n.strand? s = some y := by
     rw [done, ReplaySteps.commit_strand]
-    exact ReplaySteps.found here (ReplaySteps.foundId here) strands
+    exact ReplaySteps.found here (by exact sid) strands
   refine ⟨⟨?_, remainsLive root reach step here there (inFrame (f := f) (by rw [frames]; exact List.mem_cons_self))
     (inFrame (f := { f with point := next }) List.mem_cons_self)⟩,
     y, there, run, rfl, empty, by rw [frames]; rfl⟩
