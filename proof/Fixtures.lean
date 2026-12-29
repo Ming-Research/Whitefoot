@@ -462,6 +462,7 @@ import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.ListCallSlots
+import Fixtures.ListCallValues
 import Fixtures.EdgesTaken
 import Fixtures.CountedEndpoints
 import Fixtures.RowGroups
