@@ -90,3 +90,61 @@ theorem PassedTo.plain_arguments (h : RunsAt w permits src env start received ma
   exact plain_saved (plain a (List.mem_filter.1 ha).1)
 
 end Kernel.DescribeProof.EntryRows
+
+namespace Kernel
+
+open DescribeProof DescribeProof.EntryRows DescribeProof.Formed
+
+/-- From the start to the join of a supplied function. This works for
+a waiting library function even when it has no operation table row. -/
+theorem suppliedStarted : RowsPassArguments → EntryArgumentsApart → BeforeReads fun R src env start _ prior =>
+    ∀ ms s act made earlier g args acts info, R.StartRow src ms s act made earlier g args acts info →
+    ∀ next t y under n later k rs atEnd, (next :: made :: earlier) <:+ (n :: later) →
+      next.strand? s ≠ made.strand? s → made.strand? t = none → next.strand? t = some y →
+      FrameReturns R src prior t under n later k rs atEnd → under.frames = [k] →
+      (∀ fn ∈ (R.source src).fns, fn.name ≠ info.callee) →
+      ∃ f sig ty written, Signed R src f.point info sig ∧
+        SuppliedRuns (R := R) src env start next t y f n t under k info.callee sig ty written ∧
+        ∀ x v, (x, v) ∈ args → ∃ p,
+          (arrivalRead (R.setting src) (R.history src) referentBinding none t f next).place x = some p ∧
+            next.store.get? p = some v := by
+  intro passes apart covered formed typed others rows ways references R w permits src env start received
+    h free m prior so ms s act made earlier g args acts info launch next t y under n later k rs atEnd
+    sub changed absent born ret alone supplied
+  have first := soFar_before so (sub.trans ret.before)
+  have before := soFar_before first (List.suffix_refl _)
+  have described := first.before _ (List.suffix_refl _)
+  have runs := h.runsAt free (newest_reached before.execution)
+  obtain ⟨strand, store, events, entry, dest, resume, walk, found, ran⟩ := launch.row
+  obtain ⟨_, z, lookup, _, _, _, callers, frames⟩ := id launch.ready
+  obtain rfl := Option.some.inj (found.symm.trans lookup)
+  have row : RanRow (R.started src start received) made s strand g callers store events
+      (.start entry args (some dest) resume walk) := ⟨launch.ready, found, frames, ran⟩
+  obtain ⟨target, f, ready, point, same, fresh, bound⟩ :=
+    started_entry h free covered so row sub changed absent born ret alone
+  subst entry
+  have calls := (rows covered formed typed others R w permits src env start received h free made earlier before).calls
+  have enters : Entering (.start f.point args (some dest) resume walk) f.point args := .inr ⟨_, _, _, rfl⟩
+  obtain ⟨st, inputs, a1, values, passed⟩ := start_passes runs covered described calls row
+    (enters_source h free runs.reaches row enters) launch.given
+  rcases passed.names with ⟨fn, mem, _, named⟩ | ⟨offset, targetFn, there, kind, _⟩
+  · exact (supplied fn mem named).elim
+  obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ there
+  have mark := (agrees.entered _ kind).2.1
+  have outside := h.placed.supplied f.point (by rw [mark]; rfl)
+  have here := soFar_before so ret.before
+  obtain ⟨_, z, lookup, _, _, _, rest, stack⟩ := id ready
+  obtain rfl := Option.some.inj (born.symm.trans lookup)
+  have last := started_outside h free here.execution sub born target
+    (by rw [stack]; exact List.mem_cons_self) mark ret.running alone same
+  have gives := passes covered formed typed others rows R w permits src env start received h free made earlier
+    before described s g strand passed.ready passed.found st acts info inputs passed.state passed.owed passed.traced
+    store events _ f.point args passed.ran passed.enters a1 values passed.taken
+  obtain ⟨sig, ty, written, signed, run, argsAt⟩ := supplied_return h free here.execution sub
+    (references covered formed ways R w permits src env start received h free made earlier before)
+    (apart passes covered formed typed others rows ways references R w permits src env start received h free
+      next (made :: earlier) first) bound passed gives ready born fresh outside ret same last
+  exact ⟨f, sig, ty, written, signed, run, fun x v mem =>
+    ⟨_, argsAt x v mem (passed.plain_arguments runs outside x v mem)⟩⟩
+
+end Kernel
