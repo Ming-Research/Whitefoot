@@ -4,6 +4,7 @@ import Fixtures.EntryStartTesting
 import Fixtures.SafetyControls
 import Fixtures.ArgumentPaths
 import Whitefoot.TypeProof.ActualCells
+import Whitefoot.HandlePremises
 
 /-! # Entry storage and the first supplied frame
 
@@ -35,7 +36,46 @@ theorem hidden_at_entry {C P : Type} [Code C P] (c : C) :
   have bad := safe (.frozen ([], 1)) (.owned (.handle ([], 0))) rfl ⟨([], 1), Or.inl rfl⟩
   exact Bool.false_ne_true bad.symm
 
-example : (retained true).Formed := formed_of_check (by decide +kernel)
+private def contents (i : Nat) := if i = 0 then Ty.u64 else handle
+
+/-- The body can be the actual nullary entry, regardless of its nodes.
+Only the shared state contributes a StatesMeet obligation. -/
+theorem hiddenStart (b : Body Ty) (params : b.params = [])
+    (meets : (Nat → Ty) → Prop) (ok : meets contents) :
+    StartFormed actual (some b) (retained true) meets where
+  formed := formed_of_check (by decide +kernel)
+  kept := by
+    intro b' eq x t h mem
+    cases eq
+    simp [params] at mem
+  typed := by
+    refine ⟨fun _ => Ty.prelude "Frozen" [handle], contents, ⟨?_, ?_, ?_, ?_⟩, ok⟩
+    · intro i obj get
+      match i with
+      | 0 => cases get; exact ⟨by decide +kernel, rfl⟩
+      | 1 => cases get; exact ⟨by decide +kernel, rfl⟩
+      | _ + 2 => cases get
+    · intro x v mem
+      simp only [retained, List.mem_singleton, Prod.mk.injEq] at mem
+      obtain ⟨rfl, rfl⟩ := mem
+      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+    · intro b' eq x t mem
+      cases eq
+      simp [params] at mem
+    · intro b' eq x t mem
+      cases eq
+      simp [params] at mem
+
+theorem no_creation_lists {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P)
+    (formed : (retained true).Formed) :
+    ¬ CreationsListHandles (⟨c, retained true, formed⟩ : Started C) env m := by
+  intro history
+  let obj : StartObject := ⟨.frozen, 1, .handle ([], 0), releaseWalk actual handle⟩
+  have bad := (show (obj.walk obj.value).Perm obj.value.handles ∧
+    (startWith c (retained true) : Machine P).holdsShared (.owned obj.value) = false from
+      history.start 1 obj rfl).2
+  exact Bool.false_ne_true bad.symm
+
 example : (retained false).Formed := formed_of_check (by decide +kernel)
 
 example : startValue actual (retained true).objects (fun i => if i = 0 then .u64 else handle)
@@ -103,9 +143,11 @@ private def meetsAt (p : SuppliedCallStates.Prog) (l : Linked) (name : String)
     let args := d.ctx.params.filterMap fun (x, _) => (m.store.get? (.binding f.act x)).map (x, ·)
     SafetyControls.meetsChecked sig args a)
 
-private def inspectClose (direct : Bool) : Option (List String) := do
+/-- Check the first missing definition on the source machine, and the
+same source linked with the actual supplied definitions. -/
+private def inspectClose (direct : Bool) : Bool := Id.run do
   let p := test direct
-  let l ← p.linked
+  let some l := p.linked | return false
   let input := if direct then given else {}
   let c : SiteCode := ⟨⟨l.src, l.prm⟩, []⟩
   let layout := CalleeNames.layoutOf l
@@ -113,22 +155,31 @@ private def inspectClose (direct : Bool) : Option (List String) := do
   let linked := (traceFrom l.code p.env input).map machineOf
   let i := if direct then 0 else 1
   let fn := s!"shared_close#{i}"
-  let stops := bare.flatMap fun m => (readyOf m).filterMap fun (s,f) =>
-    match stepStrand c p.env m s with
-    | .stop (.stuck why) =>
-      let name := (layout.supplied f.point).getD "missing"
-      some s!"{name} {why} entry={layout.entry name == some f.point} meets={meetsAt p l name m s f} child={!s.isEmpty}"
-    | _ => none
-  let runs := SuppliedCallConditions.definitionRuns l linked i
-  let checks := runs.map fun ((m,s,f), (_,_,rs)) =>
-    let value := (p.declared l.src fn).bind fun d => closedState? p.setting.toRelSetting d.resultTy (packResults rs)
-    s!"child={!s.isEmpty} entry={layout.entry fn == some f.point} mark={layout.supplied f.point == some fn} site={(
-      layout.site f.point).isSome} meets={meetsAt p l fn m s f} state={value == some (codeV 5)}"
-  return stops ++ checks ++ [s!"host={hostCalls (linked.getLast?.map (·.trace.toList) |>.getD []) ==
-    [("std::process::exit_status", [codeV 5])]}"]
+  let expected := if direct then fn else "shared_new#0"
+  let some (m,s,f,why) := bare.findSome? fun m => (readyOf m).findSome? fun (s,f) =>
+      match stepStrand c p.env m s with
+      | .stop (.stuck why) => some (m,s,f,why)
+      | _ => none
+    | return false
+  unless why == whyUnlinked && layout.supplied f.point == some expected &&
+      layout.entry expected == some f.point && meetsAt p l expected m s f && (!s.isEmpty) == direct &&
+      CalleeNames.instancesAt l "main" f.point == [expected] do return false
+  let [((entry,child,frame), (_,_,[v]))] := SuppliedCallConditions.definitionRuns l linked i
+    | return false
+  let some d := p.declared l.src fn | return false
+  let pending := linked.any fun m => (m.strand? child).any fun st =>
+    !st.pending.isEmpty && m.store.get? (resultPlace frame.act) == some (.owned (.agg false 0 .nil))
+  let delivered := linked.any fun m =>
+    m.store.get? (.binding input.act (binderName "r" [i])) == some (.owned v)
+  return !child.isEmpty && layout.entry fn == some frame.point && layout.supplied frame.point == some fn &&
+    layout.site frame.point == none && !l.src.has frame.point && l.src.has l.src.entryPt &&
+    meetsAt p l fn entry child frame && typedHeld p.setting (.owned v) d.resultTy &&
+    d.contract.ensures.isEmpty && closedState? p.setting.toRelSetting d.resultTy v == some (codeV 5) &&
+    pending && delivered && linked.getLast?.any fun last =>
+      last.ended.isSome && hostCalls last.trace.toList == [("std::process::exit_status", [codeV 5])]
 
-#eval inspectClose false
-#eval inspectClose true
+#guard inspectClose false
+#guard inspectClose true
 
 /-! A reference to the last occupied slot, the first spare slot and the
 first slot past capacity. All three have the same admitted root. -/
@@ -175,6 +226,17 @@ private def pair (separate : Bool) : EntryStart :=
   let w := Held.ref a
   { caller := [("a", two)] ++ (if separate then [("b", OwnFixture.u 7)] else [])
     args := [("v", v), ("w", w), (entryName "v", v), (entryName "w", w)] }
+
+private def typedPair (separate : Bool) : Bool :=
+  let input := pair separate
+  let b : Body Ty := { params := [("v", .u64, .ref), ("w", window, .ref)]
+                        row := [⟨.reads, ⟨"v", []⟩⟩, ⟨.writes, ⟨"w", []⟩⟩] }
+  let caller := fun (x : String) => if x == "a" then window else Ty.u64
+  formedCheck input && input.caller.all (fun (x,v) => startValue actual [] (fun _ => .unit) (caller x) v) &&
+    b.params.all fun (x,t,_) => (input.args.lookup x).any fun h =>
+      startSelects actual input caller (fun _ => .unit) b x t h
+
+#guard typedPair false && typedPair true
 
 private def before : Store := { roots := (pair false).roots, acts := (pair false).acts }
 
@@ -234,20 +296,25 @@ private def popTrace (separate : Bool) := do
   let valid := fun (x : String) => refValid m.trace (.binding (pair separate).act x)
   let state := { pops.input with rowPaths := fun fn x =>
     if fn == "main" && x == "v" then [{ path := [] }] else pops.input.rowPaths fn x }
-  let decl ← l.src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == "main"
+  let decl ← l.src.decls.find? fun (d : Tree) => d.prod == "fn_decl" && (readFn d).name == "main"
   let contract ← writtenContract decl
   let sig : EntrySig state.chapterSetting :=
     { fn := "main", contract, ctx := {}
       params := [("v", .ref (.one .u64), true), ("w", .ref (.one window), true)] }
-  let st ← m.strand? []
+  let projected := machineOf m
+  let st ← projected.strand? []
   let frame ← st.frames.head?
-  let arrival := arrivalRead state.chapterSetting ValidityDigest.ofTrace referentBinding none [] frame m
+  let arrival := arrivalRead state.chapterSetting ValidityDigest.ofTrace referentBinding none [] frame projected
   let roots := (entryFrame state.chapterSetting sig arrival).roots
   let apart := comparedApart state.chapterSetting sig m.store roots
   let stop := match stepStrand l.code pops.env last [] with
     | .stop (.stuck why) => why
     | _ => "other"
-  return (valid "v", valid "w", apart, roots.length, ms.length, last.ended.isSome, stop,
+  let req := contract.requires.map (decideStated state.chapterSetting.toRelSetting
+    (entryFrame state.chapterSetting sig arrival))
+  let params := SafetyControls.meetsChecked { sig with contract := { contract with requires := [] } }
+    (pair separate).args arrival
+  return (valid "v", valid "w", apart, req, params, roots.length, ms.length, last.ended.isSome, stop,
     last.store.get? first == none)
 
 #eval popTrace false
