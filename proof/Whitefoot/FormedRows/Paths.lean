@@ -25,7 +25,8 @@ private theorem around (b a x : String)
   split at owner
   · cases owner
   obtain ⟨e, found, kind⟩ := Option.map_eq_some_iff.mp owner
-  obtain ⟨r, mem, hit⟩ := List.any_eq_true.mp (List.find?_some found)
+  have matchesEntry : e.2.any (·.matches (b ++ x ++ a)) = true := List.find?_some found
+  obtain ⟨r, mem, hit⟩ := List.any_eq_true.mp matchesEntry
   have no := apart e (List.mem_of_find?_eq_some found) kind r mem
   have start : b.toList <+: (b ++ x ++ a).toList := by
     simp only [String.toList_append, List.append_assoc]
@@ -78,7 +79,8 @@ theorem PlaceShape.holder {p q} (h : PlaceShape p) (held : referentHolder? p = s
   | base x ss steps =>
     rcases List.eq_nil_or_concat ss with rfl | ⟨before, z, rfl⟩
     · cases held
-    · unfold referentHolder? at held
+    · rw [List.concat_eq_append] at steps held ⊢
+      unfold referentHolder? at held
       split at held
       · simp only [Tree.kids, ← List.cons_append, List.dropLast_concat, Option.some.injEq] at held
         subst q
@@ -92,7 +94,8 @@ theorem PlaceShape.measure {prm : RowParams} {src : Source} {p q m} (h : PlaceSh
   | base x ss steps =>
     rcases List.eq_nil_or_concat ss with rfl | ⟨before, z, rfl⟩
     · cases read
-    · simp only [measured?, namedLast?, Tree.kids, Tree.prod, ← List.cons_append,
+    · rw [List.concat_eq_append] at steps read ⊢
+      simp only [measured?, namedLast?, Tree.kids, Tree.prod, ← List.cons_append,
         List.getLast?_concat, List.dropLast_concat] at read
       split at read
       · rename_i a b eq
@@ -101,5 +104,41 @@ theorem PlaceShape.measure {prm : RowParams} {src : Source} {p q m} (h : PlaceSh
         cases eq
         exact shorter steps
       · cases read
+
+structure RunShape (r : RunBorrow) (n : Nat) : Prop where
+  base : PlaceShape (r.holder.getD r.base)
+  lower : AtomShape r.lo
+  upper : AtomShape r.hi
+  base_lt : (r.holder.getD r.base).tokens.length < n
+  lo_lt : r.lo.tokens.length < n
+  hi_lt : r.hi.tokens.length < n
+
+private theorem base_of_holder {p} (h : PlaceShape p) :
+    PlaceShape ((referentHolder? p).getD p) ∧
+      ((referentHolder? p).getD p).tokens.length ≤ p.tokens.length := by
+  cases eq : referentHolder? p with
+  | none => exact ⟨h, Nat.le_refl _⟩
+  | some _ => exact h.holder eq
+
+theorem PlaceShape.run {p r} (h : PlaceShape p) (read : runBorrow? p = some r) :
+    RunShape r p.tokens.length := by
+  cases h with
+  | base x ss steps =>
+    rcases List.eq_nil_or_concat ss with rfl | ⟨before, z, rfl⟩
+    · cases read
+    · rw [List.concat_eq_append] at steps read ⊢
+      have base : PlaceShape (.node "place" (.node "pbase" [.leaf x] :: before)) :=
+        .base _ _ fun s mem => steps s (List.mem_append_left _ mem)
+      obtain ⟨held, le⟩ := base_of_holder base
+      have last := steps z (by simp)
+      simp only [runBorrow?, Tree.kids, Tree.prod, ← List.cons_append, List.getLast?_concat,
+        List.dropLast_concat, Option.bind_some] at read
+      cases last with
+      | range l dots u lo hi =>
+        cases read
+        refine ⟨held, lo, hi, Nat.lt_of_le_of_lt le ?_, ?_, ?_⟩ <;>
+          simp only [Tree.tokens, Tree.tokensList_append, Tree.tokensList, List.length_append,
+            List.length_cons, List.length_nil] <;> omega
+      | _ => cases read
 
 end Kernel.FormedRows
