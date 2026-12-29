@@ -75,16 +75,6 @@ def declareSource (at_ : At Ty) (at' : SPos) (x : String) : Rd Ty BindMode := do
 def takeWhole (at_ : At Ty) (x : String) (t : Ty) : Leaf Ty :=
   .use (wholeOf x) (if at_.inp.tc.copy t then .bare else .move)
 
-/-- A value that is written after others are evaluated: its operands are read
-by events of their own, and what is written later is a value of the type `t`. -/
-def ready (t : Ty) (s : Src Ty) : Rd Ty (Src Ty) := do
-  let given := fun (l : Leaf Ty) => match l with
-    | .lit _ => true
-    | .use .. => false
-  if s.leaves.all given then return s
-  s.leaves.forM fun l => spend (.val l)
-  return .op t []
-
 /-- The type a declared binding has. -/
 def declared (x : String) : Rd Ty Ty := do
   let d ← need ((← get).locals.find? (·.1 == x)) (.untyped s!"the binding {x}")
@@ -108,6 +98,26 @@ def calleeOf (at_ : At Ty) (name : String) : Rd Ty (Nat × Body Ty) := do
   let i ← need (at_.inp.index name) (.callee name)
   let (_, b) ← need at_.inp.sigs[i]? (.callee name)
   return (i, b)
+
+/-- A read or atomic update implies its spelling. Where the operand was
+written otherwise, keep its actual use for chapter 7 to judge [OWN-16].
+A destructuring with no destinations applies useLeaf without binding a name. -/
+def checkUse (at_ : At Ty) (p : RPlace Ty) (t : Ty) (sp : Spell) : Rd Ty Unit := do
+  if at_.inp.tc.copy t == (sp == .move) then emit (.destructure (.use p sp) [] [])
+
+/-- A value saved after the other operands are evaluated. Each use is
+judged at its evaluation, before the result bindings are written. -/
+def ready (at_ : At Ty) (t : Ty) (s : Src Ty) : Rd Ty (Src Ty) := do
+  if s.leaves.all (fun | .lit _ => true | .use .. => false) then return s
+  let (_, sig) ← calleeOf at_ at_.f.name
+  let m ← get
+  let b := { sig with locals := m.locals, consts := m.consts }
+  for l in s.leaves do
+    if let .use p .bare := l then
+      let u ← need (b.placeTy at_.inp.tc p) (.untyped "a saved operand")
+      checkUse at_ p u .bare
+    spend (.val l)
+  return .op t []
 
 /-- A call at the end of the node, its results written to `dests`. -/
 def call (at_ : At Ty) (name : String) (as : List Tree) (dests : List String) (tail : Bool := false) : Rd Ty Unit := do
@@ -245,7 +255,8 @@ def patternOf (fields : List String) (binds : List (String × String)) : Rd Ty (
 
 /-- The edges of a match [OWN-13]: straight to an arm that takes nothing, else
 through the node that takes the arm's payload. -/
-def arms (at_ : At Ty) (established : List String) (s : Scrutinee Ty) (t : Ty) : Rd Ty Unit := do
+def arms (at_ : At Ty) (established : List String) (s : Scrutinee Ty) (t : Ty)
+    (temporary : List String := []) : Rd Ty Unit := do
   let consumes := match s with
     | .operand (.use _ .move) => true
     | _ => false
@@ -255,7 +266,7 @@ def arms (at_ : At Ty) (established : List String) (s : Scrutinee Ty) (t : Ty) :
   let mut parts : List (Rd Ty Unit) := []
   for (arm, k) in as.zipIdx do
     let binds := armBinders arm
-    if !consumes && binds.isEmpty then next := next ++ [← choice at_ established k]
+    if !consumes && binds.isEmpty && temporary.isEmpty then next := next ++ [← choice at_ established k]
     else
       let blk := at_.pos ++ [k]
       next := next ++ [.part (first + 1 + parts.length)]
@@ -269,10 +280,17 @@ def arms (at_ : At Ty) (established : List String) (s : Scrutinee Ty) (t : Ty) :
         | .through p => emit (.selectRef p v bs)
         | .operand l => emit (.select l v bs cov)
         | .value => throw (.form "an arm that binds a part of a value no place holds")
-        if consumes && !cov.isEmpty then emit (.scopeExit [])
+        if !temporary.isEmpty || (consumes && !cov.isEmpty) then emit (ends temporary)
         finish [← choice at_ ((boundIn at_.stmt k blk).map (·.2) ++ established) k]]
   finish next
   parts.forM id
+
+/-- Hold a computed enum once across dispatch. Each outcome takes it at
+its own type and ends the temporary before continuing [OWN-13, ERR-3]. -/
+def holdEnum (at_ : At Ty) (t : Ty) (s : Src Ty) : Rd Ty (Leaf Ty) := do
+  declare at_.result t .own
+  emit (.init at_.result s)
+  return takeWhole at_ at_.result t
 
 /-- A match's scrutinee (`matchOn`), with its type. -/
 def scrutinee (at_ : At Ty) (e : Tree) : Rd Ty Unit := do
@@ -295,13 +313,22 @@ def scrutinee (at_ : At Ty) (e : Tree) : Rd Ty Unit := do
     | [.node "atom" ak] =>
       match ← atomOf at_ (fuelOf e) (.node "atom" ak) with
       | .val (.use p sp) =>
+        checkUse at_ p t sp
         emit (.read p)
-        arms at_ [] (.operand (.use p sp)) t
+        -- Integer arms have no variant. The dispatch itself copies the integer.
+        if (at_.inp.tc.variants t).isEmpty then arms at_ [] .value t
+        else arms at_ [] (.operand (.use p sp)) t
       | .val (.lit _) => arms at_ [] .value t
       | .ref _ => throw (.form "a scrutinee that is a reference its expression does not form")
     | _ =>
-      spendAll at_ (operandsOf e)
-      arms at_ [] .value t
+      if !(at_.inp.tc.variants t).isEmpty &&
+          (!at_.inp.tc.copy t || (armsOf at_.stmt).any fun a => !(armBinders a).isEmpty) then
+        let .src src ← valueOf at_ e | throw (.form "a match on a non-value")
+        let l ← holdEnum at_ t src
+        arms at_ [] (.operand l) t [at_.result]
+      else
+        spendAll at_ (operandsOf e)
+        arms at_ [] .value t
 
 /-! ## Returns -/
 
@@ -337,7 +364,7 @@ def returnWith (at_ : At Ty) (values : List (Src Ty)) (established : List String
   if values.length != at_.kept.length || ts.length != values.length then
     throw (.form "a return of another number of values than its function declares")
   let before := (← get).evs
-  let written ← (values.zip ts).mapM fun (s, t) => if values.length == 1 then pure s else ready t s
+  let written ← (values.zip ts).mapM fun (s, t) => if values.length == 1 then pure s else ready at_ t s
   for ((x, t), s) in (at_.kept.zip ts).zip written do
     declare x t .own
     emit (.init x s)
@@ -375,7 +402,8 @@ def tailCall (at_ : At Ty) (as : List Tree) : Rd Ty Unit := do
 
 /-- The outcomes of a propagation [ERR-3]: its success binds the payload and
 goes on, and its failure is returned, each in a node of its own. -/
-def outcomes (at_ : At Ty) (x : String) (l : Leaf Ty) (t : Ty) (taken : List String) : Rd Ty Unit := do
+def outcomes (at_ : At Ty) (x : String) (l : Leaf Ty) (t : Ty) (taken : List String)
+    (temporary : List String := []) : Rd Ty Unit := do
   let n := (← get).done.length
   finish [.part (n + 1), .part (n + 2)]
   -- The success is the variant whose payload the binding takes.
@@ -383,7 +411,7 @@ def outcomes (at_ : At Ty) (x : String) (l : Leaf Ty) (t : Ty) (taken : List Str
   let ok ← need (at_.types.variant t "Ok") (.untyped "a propagation's success")
   declare (binderName x at_.pos) xt .own
   emit (.select l ok.1 [(binderName x at_.pos, 0)] [])
-  go at_ at_.next taken
+  go at_ at_.next taken temporary
   let r ← need (← at_.results).head? (.form "a propagation in a function of no result")
   returnWith at_ [.op r [l]] taken
 
@@ -418,9 +446,12 @@ def assigned (at_ : At Ty) (e : Tree) : Rd Ty Unit := do store at_ (← valueOf 
 
 /-- An in-place update [OP-12]: the target is located and its value taken, then
 the other arguments are evaluated. -/
-def update (at_ : At Ty) (name : String) (place : Tree) (rest : List Tree) : Rd Ty Unit := do
+def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : List Tree) : Rd Ty Unit := do
   let (i, cb) ← calleeOf at_ name
   let p ← placeOf at_ (fuelOf place) place
+  let (t, _) ← at_.placeTy place (place.kids.length - 1)
+  let sp ← if moves then at_.moveOf place p else pure .bare
+  checkUse at_ p t sp
   access
   let args := (← atomsOf at_ rest).map argOf
   emit (.update p i args (writesOf cb args 1))
@@ -578,7 +609,11 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
           | .src (.leaf (.use p sp)) =>
             emit (.read p)
             outcomes at_ x (.use p sp) (← at_.exprTy e) []
-          | _ => throw (.form "a propagation of no place and no call")
+          | .src src =>
+            let t ← at_.exprTy e
+            let l ← holdEnum at_ t src
+            outcomes at_ x l t [] [at_.result]
+          | _ => throw (.form "a propagation of a non-value")
       else
         let (l, t) ← resumed at_
         spendRead l
@@ -605,8 +640,8 @@ def countedNodes (at_ : At Ty) : Rd Ty Unit := do
     let b ← need (at_.stmt.kids.find? (·.prod == "for_binding")) (.form "a counted loop without a binding")
     let [lo, hi] := b.kids.filter (·.prod == "atom") | throw (.form "a counted loop without two endpoints")
     for y in [lower, upper, binder] do declare y t .own
-    let l ← ready t (.leaf (← (← atomOf at_ (fuelOf lo) lo).leaf))
-    let h ← ready t (.leaf (← (← atomOf at_ (fuelOf hi) hi).leaf))
+    let l ← ready at_ t (.leaf (← (← atomOf at_ (fuelOf lo) lo).leaf))
+    let h ← ready at_ t (.leaf (← (← atomOf at_ (fuelOf hi) hi).leaf))
     emit (.init lower l)
     emit (.init upper h)
     emit (.init binder (.leaf (.use (wholeOf lower) .bare)))
@@ -679,8 +714,8 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
     arms at_ taken (.operand l) t
   | "set_stmt", ph =>
     match updateOf at_.inp.prm at_.inp.src s, targetUpdateOf? at_.inp.prm at_.inp.src at_.f.name s with
-    | some u, _ => if ph == 0 then update at_ u.fn.name u.place (u.rest.map (·.2)) else go at_ at_.next
-    | none, some u => if ph == 0 then update at_ u.target.name u.place u.rest else go at_ at_.next
+    | some u, _ => if ph == 0 then update at_ u.fn.name u.place u.moves (u.rest.map (·.2)) else go at_ at_.next
+    | none, some u => if ph == 0 then update at_ u.target.name u.place u.moves u.rest else go at_ at_.next
     | none, none =>
       if ph == 0 then
         let e ← need expr? (.form "an assignment with no right side")

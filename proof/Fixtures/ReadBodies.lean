@@ -265,7 +265,7 @@ argument has it. [OWN-16] judged the spelling in the written body, and is not
 asked again [FN-2]. -/
 
 def generics : List Program := [
-  ("an update that moves", "fn f<T: drop>(x: T) -> result: T pure { set x = f<T>(x: move x); return move x; }", []),
+  ("an update that moves", "fn f<T: drop>(x: T) -> result: T pure { set x = f::<T>(x: move x); return move x; }", []),
   ("a parameter moved", "fn f<T: drop>(value: T) -> result: T pure { let v = move value; return move v; }", []),
   ("a destructuring that moves", "struct Both<T: drop> { left: T; right: T; } fn f<T: drop>(p: Both<T>) -> result: T pure { let Both(left: l, right: r) = move p; return move l; }", []),
   ("a part moved", "struct Both<T: drop> { left: T; right: T; } fn f<T: drop>(p: Both<T>) -> result: T pure { let l = move p.left; return move l; }", []),
@@ -289,13 +289,17 @@ def genericInputs (text : String) (actual : Modules.TyRef) : Option (Inputs Ty) 
 /-- A consuming position still checks its operand when its value is saved,
 when a pattern binds nothing and when a call writes the value back. -/
 def consumption : List Program := [
+  ("dead capacity", "fn drop_run(p: Slots<u64, 4>) -> result: unit pure { return unit; } fn f(s: Slots<u64, 4>) -> result: u64 pure { drop_run(p: move s); return s.cap; }", ["OWN-17"]),
   ("implicit match", "nocopy enum Signal { Ready(); } fn inspect(signal: Signal) -> result: unit pure { match signal { Ready() => {} } return unit; }", ["OWN-16"]),
   ("explicit match", "nocopy enum Signal { Ready(); } fn inspect(signal: Signal) -> result: unit pure { match move signal { Ready() => {} } return unit; }", []),
   ("integer move", "fn f(n: u64) -> result: unit pure { match move n { 0_u64 => {} else => {} } return unit; }", ["OWN-16"]),
   ("implicit return", "fn f(x: Box<u64>) -> (a: Box<u64>, b: u64) pure { return x, 0_u64; }", ["OWN-16"]),
   ("explicit return", "fn f(x: Box<u64>) -> (a: Box<u64>, b: u64) pure { return move x, 0_u64; }", []),
+  ("valid copy update", "fn same(x: u64) -> result: u64 pure { return x; } fn f(n: u64) -> result: u64 pure { set n = same(x: n); return n; }", []),
+  ("valid owner update", "fn same(x: Box<u64>) -> result: Box<u64> pure { return move x; } fn f(n: Box<u64>) -> result: Box<u64> pure { set n = same(x: move n); return move n; }", []),
   ("copy update", "fn same(x: u64) -> result: u64 pure { return x; } fn f(n: u64) -> result: u64 pure { set n = same(x: move n); return n; }", ["OWN-16"]),
   ("owner update", "fn same(x: Box<u64>) -> result: Box<u64> pure { return move x; } fn f(n: Box<u64>) -> result: Box<u64> pure { set n = same(x: n); return move n; }", ["OWN-16"]),
+  ("constructed owner", "enum E { One(n: Box<u64>); } fn f(p: Box<u64>) -> result: Box<u64> pure { match E::One(n: move p) { One(n: x) => { return move x; } } }", []),
   ("constructed match", "enum E { One(n: u64); } fn f() -> result: u64 pure { match E::One(n: 1_u64) { One(n: x) => { return x; } } }", []),
   ("constructed propagation", "fn f() -> result: Result<u64, u64> pure { let v = propagate Ok<u64, u64>(value: 1_u64); return Ok<u64, u64>(value: v); }", [])]
 
@@ -305,9 +309,10 @@ def consumption : List Program := [
 
 /-- Resolve the same sites through the target table instead of source calls. -/
 def asTarget (inp : Inputs Ty) : Inputs Ty :=
+  let copy := (inp.sigs.lookup "same").any fun b => b.results.any inp.tc.copy
   { inp with prm := { inp.prm with
       callee := fun src path => if path == ["same"] then .external "same" else inp.prm.callee src path
-      target := fun _ _ => some { name := "same", params := [("x", .owned)], copy := true, kind := .host "same" [] false } } }
+      target := fun _ _ => some { name := "same", params := [("x", .owned)], copy, kind := .host "same" [] false } } }
 
 #eval expectNone "target update spelling" <| consumption.filterMap fun (what, text, rules) =>
   if !what.endsWith "update" then none else
