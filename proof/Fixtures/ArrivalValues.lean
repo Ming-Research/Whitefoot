@@ -331,6 +331,8 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
     (mode : st.mode = .host k dest writes next produced)
     (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
     OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms n) u :=
-  OtherStrands.step_quiet path pending ne lookup
+  path.resumeQuiet step found pending mode ne lookup
+
+#print axioms Kernel.Realized.ArrivedOn.resumeQuiet
 
 end Kernel.ArrivalValues

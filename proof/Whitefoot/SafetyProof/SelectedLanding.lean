@@ -327,6 +327,22 @@ theorem ArrivedOn.productionQuiet (path : Q.ArrivedOn ms ss n)
   intro st mem k dest writes next mode
   exact ⟨(path.hostValues mem mode).1, path.waitingPlaces mem mode⟩
 
+theorem ArrivedOn.resumeQuiet (path : Q.ArrivedOn ms ss n)
+    {s t : StrandId} {st other : Strand P} {u : Machine P}
+    (step : stepBy Q.code Q.env (ms n) s = some u)
+    (found : (ms n).strand? s = some st) (pending : st.pending = [])
+    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : st.mode = .host k dest writes next produced)
+    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
+    OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms n) u := by
+  obtain ⟨v, e, taken, rfl⟩ := ConsumeKeeps.stepBy_commit step
+  have mem : st ∈ (ms n).strands := List.mem_of_find?_eq_some found
+  have shape := path.shape.1.1.2.2 st mem
+  obtain ⟨vals, given⟩ := path.hostValues mem mode
+  have quiet := OtherStrands.resumeAt path.path.reaches path.shape.2.1 path.shape.1.2
+    shape.redirect shape.within found pending mode vals given (path.waitingPlaces mem mode) ne lookup taken
+  exact quiet.same rfl rfl rfl
+
 /-- The no-handle check is used at the call, before the outcome is produced. -/
 theorem ArrivedOn.hostBare (h : Q.ArrivedOn ms ss n)
     (bare : ∀ j, j < n → HostValuesHoldNoHandleAt Q (ms j))
