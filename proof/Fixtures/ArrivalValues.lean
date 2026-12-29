@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
@@ -267,6 +268,21 @@ example (first : Bool) :
   subst j
   cases first <;> cases src
 
+/-- The provider supplies rows and captures on this schedule only. -/
+example {C P T : Type} [Code C P] [PointReading P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (path : SelectedPrefix Q.code Q.env ms ss n) (free : Q.MemberFree)
+    (checks : Q.run.Static)
+    (constants : constantsHeld Q.tc Q.prog (Machine.start Q.code).store = true)
+    (turns : ∀ i < n, Q.TurnInputs (ms i))
+    (kept : ∀ i < n, CapturesKeptOn Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf Q.val (ms i) (ms (i+1)) (ss i))
+    (entries : ∀ i < n, Q.run.EntryNodes (ms (i+1))) :
+    ∀ i ≤ n, (Q.selected ms ss i).Arrival (ms i) := by
+  have inputs : Q.InputsOn ms ss n := ⟨path, free, checks, constants, turns, kept, entries⟩
+  exact fun i le => (inputs.cut le).arrival (Nat.le_refl i)
+
+#print axioms Kernel.PlainPoints.overlap_unrealized
 #print axioms Kernel.Realized.Selected.crossed_iff
+#print axioms Kernel.Realized.InputsOn.frame
 
 end Kernel.ArrivalValues

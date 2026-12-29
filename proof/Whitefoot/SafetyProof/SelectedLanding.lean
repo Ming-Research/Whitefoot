@@ -126,6 +126,7 @@ theorem crossed (le : i ≤ n) (h : (Q.selected ms ss n).Crossed (ms i) u src v)
   have pos := ArrivalValues.index_eq path.run (Nat.le_trans hk le) lt same
   exact ⟨j, by omega, rfl, rfl, rfl⟩
 
+omit path in
 theorem segment (lo : j ≤ i) (hi : i ≤ n) : (Q.selected ms ss n).Passes (ms j) (ms i) := by
   induction i with
   | zero =>
@@ -141,7 +142,7 @@ theorem crossed_iff (le : i ≤ n) :
   refine ⟨crossed path le, ?_⟩
   rintro ⟨j, lt, rfl, rfl, rfl⟩
   have hj := Nat.lt_of_lt_of_le lt le
-  exact ⟨atTurn path (Nat.le_of_lt hj), ⟨j, hj, rfl, rfl, rfl⟩, segment path lt le⟩
+  exact ⟨atTurn path (Nat.le_of_lt hj), ⟨j, hj, rfl, rfl, rfl⟩, segment (Q := Q) (ss := ss) lt le⟩
 
 theorem strict (le : i ≤ n) (h : (Q.selected ms ss n).StrictlyBefore (ms i) u) :
     ∃ j < i, u = ms j := by
@@ -152,6 +153,34 @@ theorem strict (le : i ≤ n) (h : (Q.selected ms ss n).StrictlyBefore (ms i) u)
 theorem running {s : StrandId} {st : Strand P} {f : Frame P}
     (h : (Q.selected ms ss n).Running u s st f) : Q.run.Running u s st f :=
   ⟨⟨reaches path h.1.1, rfl, run_calm⟩, h.2⟩
+
+theorem passes (h : (Q.selected ms ss n).Passes u v) : Q.run.Passes u v := by
+  change StepPath (SelectedPrefix.Edge ms ss n) u v at h
+  induction h with
+  | refl => exact .refl _
+  | step _ _ _ s first _ ih => exact .step _ _ _ s (actual path first) ih
+
+theorem through_iff (le : i ≤ n) :
+    (Q.selected ms ss n).PassesThrough (ms i) u ↔ ∃ k ≤ i, u = ms k := by
+  refine ⟨fun h => before path le h.2, ?_⟩
+  rintro ⟨k, hk, rfl⟩
+  exact ⟨atTurn path (Nat.le_trans hk le), segment hk le⟩
+
+theorem at_iff : (Q.selected ms ss n).At u ↔ ∃ k ≤ n, u = ms k := by
+  constructor
+  · intro here
+    refine here.invariant (fun a => ∃ k ≤ n, a = ms k) ⟨0, Nat.zero_le _, path.start.symm⟩ ?_
+    rintro _ _ _ _ _ ⟨j, lt, _, _, eq⟩
+    exact ⟨j + 1, lt, eq⟩
+  · rintro ⟨k, hk, rfl⟩
+    exact atTurn path hk
+
+theorem strict_iff (le : i ≤ n) :
+    (Q.selected ms ss n).StrictlyBefore (ms i) u ↔ ∃ k < i, u = ms k := by
+  refine ⟨strict path le, ?_⟩
+  rintro ⟨k, hk, rfl⟩
+  have lt := Nat.lt_of_lt_of_le hk le
+  exact ⟨atTurn path (Nat.le_of_lt lt), ms (k+1), ss k, ⟨k, lt, rfl, rfl, rfl⟩, segment hk le⟩
 
 variable [PointReading P] [DecidableEq T]
 
@@ -171,5 +200,144 @@ theorem carries (free : Q.MemberFree)
   fun t t' st st' g g' here active edge =>
     run_capturesKeptOn free kept t t' st st' g g' (reaches path here) active (actual path edge)
 
+omit [PointReading P] [DecidableEq T] in
+theorem created {o : ObjId} {t : T} (h : (Q.selected ms ss n).CreatedAs u o t) :
+    Q.run.CreatedAs u o t := by
+  rcases h with start | ⟨a, b, s, st, f, store, es, kind, w, value, d, point, fn, k, body, node,
+    x, source, run, result, at_, hb, hn, last, obj, edge, rest⟩
+  · exact .inl start
+  · exact .inr ⟨a, b, s, st, f, store, es, kind, w, value, d, point, fn, k, body, node,
+      x, source, running path run, result, at_, hb, hn, last, obj, actual path edge, passes path rest⟩
+
+theorem facts (free : Q.MemberFree) (le : i ≤ n)
+    (machine : MachineFacts Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf (ms i))
+    (answers : ProvesHoldsAt Q.code Q.env Q.tc Q.pr Q.nodeOf Q.val (ms i)) :
+    (Q.selected ms ss n).SourceFacts (ms i) := by
+  have h := run_machineFacts free (run_at.mp (reaches path (atTurn path le))) machine
+  refine ⟨⟨h.statementsLive, ?_, ⟨⟨h.contents.guardFit, ?_, h.contents.closeFit⟩, ?_⟩,
+    h.words, ?_⟩, ?_⟩
+  · exact fun s st f fn k r => h.outsideState s st f fn k (running path r)
+  · exact fun s st f fn k r => h.contents.openFit s st f fn k (running path r)
+  · intro live calm st mem f after os cap o ho
+    have began := h.contents.beginType live calm st mem f after os cap o ho
+    exact ⟨began.1, fun t made => began.2 t (created path made)⟩
+  · exact fun s st f fn k r => h.namesAlike s st f fn k (running path r)
+  · exact fun s st f fn k r => run_provesHoldsAt free answers s st f fn k (running path r)
+
 end Selected
+
+variable [PointReading P] [DecidableEq T]
+
+/-- Independent inputs at a turn whose outgoing step has been taken. -/
+structure TurnInputs (Q : Realized C P T) (u : Machine P) : Prop where
+  rows : RowsRealizeAt Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf Q.val u
+  walks : CreationsWalkAt Q.code Q.env Q.tc Q.prog Q.nodeOf u
+  host : HostValuesFitAt Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf Q.val u
+  machine : MachineFacts Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf u
+  answers : ProvesHoldsAt Q.code Q.env Q.tc Q.pr Q.nodeOf Q.val u
+  keeps : RowsKeepHandlesAt Q u
+  exits : ExitsWalkTheirTypeAt Q u
+  bare : HostValuesHoldNoHandleAt Q u
+  starts : StartsWalkTheirTypeAt Q u
+
+structure InputsOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop where
+  path : SelectedPrefix Q.code Q.env ms ss n
+  free : Q.MemberFree
+  checks : Q.run.Static
+  constants : constantsHeld Q.tc Q.prog (Machine.start Q.code).store = true
+  turns : ∀ i < n, Q.TurnInputs (ms i)
+  kept : ∀ i < n, CapturesKeptOn Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf Q.val (ms i) (ms (i+1)) (ss i)
+  entries : ∀ i < n, Q.run.EntryNodes (ms (i+1))
+
+namespace InputsOn
+
+variable (h : Q.InputsOn ms ss n)
+include h
+
+theorem cut (le : i ≤ n) : Q.InputsOn ms ss i :=
+  ⟨h.path.cut le, h.free, h.checks, h.constants, fun k lt => h.turns k (Nat.lt_of_lt_of_le lt le),
+    fun k lt => h.kept k (Nat.lt_of_lt_of_le lt le), fun k lt => h.entries k (Nat.lt_of_lt_of_le lt le)⟩
+
+theorem staticChecks : (Q.selected ms ss n).Static := by
+  obtain ⟨⟨⟨a,b,c⟩,d,e,f⟩,g,k,l,m,p,q,r,t⟩ := h.checks
+  exact ⟨⟨⟨a,b,c⟩,d,e,f⟩,g,k,l,m,p,q,r,t⟩
+
+theorem row (lt : i < n) : (Q.selected ms ss n).RealizesAt (ms i) :=
+  let t := h.turns i lt
+  Selected.row h.path h.free t.rows t.walks t.host
+
+theorem facts (lt : i < n) : (Q.selected ms ss n).SourceFacts (ms i) :=
+  let t := h.turns i lt
+  Selected.facts h.path h.free (Nat.le_of_lt lt) t.machine t.answers
+
+theorem arrived (le : i ≤ n) : (Q.selected ms ss n).Arrived (ms i) := by
+  apply SeqRun.Arrived.of_past h.staticChecks (Selected.atTurn h.path le) h.constants
+  · intro a prior
+    obtain ⟨k, lt, rfl⟩ := Selected.strict h.path le prior
+    exact h.row (Nat.lt_of_lt_of_le lt le)
+  · intro a s b edge
+    obtain ⟨k, lt, rfl, rfl, rfl⟩ := Selected.crossed h.path le edge
+    exact Selected.carries h.path h.free (h.kept k (Nat.lt_of_lt_of_le lt le))
+
+theorem reached (lt : i < n) : (Q.selected ms ss n).Reached (ms i) := by
+  refine (h.arrived (Nat.le_of_lt lt)).source (h.row lt) (h.facts lt) ?_
+  intro a b s here edge rest
+  obtain ⟨k, hk, rfl, _, _⟩ := Selected.crossed h.path (Nat.le_of_lt lt) (src := s) (v := b)
+    ⟨here, edge, rest⟩
+  exact h.facts (Nat.lt_trans hk lt)
+
+theorem evidence (lt : i < n) (arrival : (Q.selected ms ss n).Arrival (ms i)) :
+    CountSteps.SourceEvidence (Q.selected ms ss n) (ms i) := by
+  have t := h.turns i lt
+  refine ⟨h.reached lt, arrival.agreed, ?_, ?_, ?_, ?_⟩
+  · intro s st f fn k store evs ctl r at_ ran
+    have run := Selected.running h.path r
+    have both := t.keeps s st f fn k store evs ctl (h.free.ordered run) at_ ran
+    rw [h.free.own run] at both
+    exact both
+  · exact fun s st f fn k b node a store evs ctl rel r =>
+      t.exits s st f fn k b node a store evs ctl rel (h.free.ordered (Selected.running h.path r))
+  · exact fun s st f store evs ctl r =>
+      t.bare s st f store evs ctl (h.free.ordered (Selected.running h.path r))
+  · exact fun s st f store evs ctl r =>
+      t.starts s st f store evs ctl (h.free.ordered (Selected.running h.path r))
+
+/-- Induct inside one fixed relation. A cut can repeat the construction
+using only its earlier inputs, even when the later reading changes. -/
+theorem arrival (le : i ≤ n) : (Q.selected ms ss n).Arrival (ms i) := by
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    cases i with
+    | zero =>
+      have here := Selected.atTurn h.path le
+      rw [h.path.start] at here ⊢
+      exact SeqRun.Arrival.initial h.staticChecks.toEntryChecks h.checks.cells here
+    | succ i =>
+      have past : CountSteps.EvidenceBefore (Q.selected ms ss n) (ms (i+1)) := by
+        intro a b s here edge rest
+        obtain ⟨k, hk, rfl, _, _⟩ := Selected.crossed h.path le (src := s) (v := b) ⟨here, edge, rest⟩
+        have lt := Nat.lt_of_lt_of_le hk le
+        exact h.evidence lt (ih k hk (Nat.le_of_lt lt))
+      exact (ih i (Nat.lt_succ_self _) (Nat.le_of_lt le)).step (src := ss i) past (h.arrived le)
+        (Selected.carries h.path h.free (h.kept i le)) (h.entries i le) ⟨i, le, rfl, rfl, rfl⟩
+
+/-- The four outputs for the next Reader frame. The indexed inputs
+include this step's source but no row at its destination. -/
+theorem frame (lt : i < n) :
+    let R := Q.selected ms ss n
+    R.AllAgree (ms (i+1)) ∧ R.AllShare (ms (i+1)) ∧
+    (R.OpenFit (ms (i+1)) ∧ R.CallerFit (ms (i+1))) ∧
+    CountSteps.Balance R (ms (i+1)) none := by
+  have a := h.arrival (i := i+1) lt
+  refine ⟨a.agreed.agree, a.agreed.share, ?_, a.balance⟩
+  have run := a.agreed
+  generalize eq : ms (i+1) = m at run ⊢
+  cases run with
+  | start =>
+    have impossible := ArrivalValues.index_eq h.path.run (i := 0) (j := i+1)
+      (Nat.zero_le _) lt (eq.trans h.path.start.symm)
+    omega
+  | step _ _ _ _ _ fits => exact fits
+
+end InputsOn
 end Kernel.Realized
