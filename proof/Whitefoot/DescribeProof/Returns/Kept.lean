@@ -40,7 +40,7 @@ theorem returnsKeepStore : ReturnsKeepStore := by
     (fun inst => (lib inst).1) frames reach source (fun inst => (lib inst).2)
     (led covered formed ways references R w permits src env start received h free made earlier earlierSo)
     parts (fun {D} a2 restored => alike D a2 restored) (fun {D} a2 restored => words D a2 restored)
-    (earlier_entries entered covered formed typed others rows ways references h free so) transfer
+    transfer
   exact ⟨a2, _, _, atEnd, k, rs, kept⟩
 
 end Kernel

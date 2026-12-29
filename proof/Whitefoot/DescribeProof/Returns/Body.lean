@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.SuppliedInterval
 import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.Returns.EntryNode
@@ -114,7 +115,6 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
               (∀ path ∈ (R.setting src).layoutSupport storage c (.slot z), c.at? path = d.at? path) ∧
               WaysKept.LengthChange (R.setting src) atEnd.trace i
                 (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage c d z)
-    (entered : ∀ n later, (n :: later) <:+ prior → SuppliedEntered (R := R) src env start n)
     (transfer : SuppliedTableTransfer) :
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
@@ -219,13 +219,22 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     have firstSo := soFar_before so (actual.prefixOfReturn.trans ret.before)
     have atEntry := entries R w permits src env start received h free next (made :: earlier) firstSo
     obtain ⟨names, library⟩ := table_entry h.reads origin signature hop
-    obtain ⟨_, _, _, inst, move⟩ := transfer R w permits src env start received h free m prior so s f.readAct
+    have passedTo : EntryRows.PassedTo R src made earlier s g strand store events (.call entry passed dests resume)
+        entry passed st before info inputs a1 args :=
+      ⟨row.ready, row.running, row.row, .inl ⟨dests, resume, rfl⟩, names, at_.state, at_.traced,
+        owed, declared, given, well, folds, u, hu, cu⟩
+    obtain ⟨actualSig, ty, written, _, inst, _⟩ := EntryRows.supplied_return h free
+      (soFar_before so ret.before).execution actual.prefixOfReturn selects atEntry actual.bound
+      (f := first) (caller := s) (g := g) (strand := strand) (events := events)
+      (c := .call entry passed dests resume) (st := st) (before := before) (info := info)
+      (inputs := inputs) (a1 := a1) (values := args) (by rw [actual.point]; exact passedTo) (by rw [actual.point]; exact gives)
+      (ClauseReads.ready_of_running actual.running) actual.running.2.2.1 actual.fresh
+      (by rw [actual.point]; exact library) ret actual.act (outside op hop)
+    obtain ⟨matched, executed⟩ := supplied_table h ret actual inst
+    exact transfer R w permits src env start received h free m prior so s f.readAct
       made earlier g strand store events entry passed dests resume row q before info after st inputs a1 args
-      at_ given k rs atEnd ends last n later ret next y first actual gives selects
-      names library owed declared well folds ⟨u, hu, cu⟩ atEntry (entered n later ret.before)
-      (outside op hop) op hop
-    obtain ⟨actualSig, executed⟩ := supplied_table h ret actual inst
-    exact move actualSig executed v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
+      at_ given k rs atEnd ends last n later ret next y first actual gives selects passedTo op hop
+      actualSig ty written inst matched executed v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
   have taken := restored.taken
   have kept := restored.kept
   have typed : StoreTyped (R.setting src) (st.applyAll before) a2 := by

@@ -203,22 +203,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   rw [eq, h.reads.rows.source fn mem] at hop
   cases hop
 
-/-- Only return turns in the already executed prefix need a supplied
-entry. The current arrival and its return conclusions play no role. -/
-theorem earlier_entries {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)}
-    (entered : BeforeReads fun R src env start n _ => SuppliedEntered (R := R) src env start n)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
-    (others : OthersAndAtomic) (rows : RowTakesActs) (ways : EveryDescribed KeepsWays)
-    (refs : ReferencesSelect) (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior) :
-    ∀ n later, (n :: later) <:+ prior → SuppliedEntered (R := R) src env start n :=
-  fun n later before => entered covered formed typed others rows ways refs R w permits src env start received
-    h free n later (soFar_before so before)
-
-/-- Instantiate the trusted row at the entry of this very call. -/
+/-- Apply the operation-table law at the entry of this very call. -/
 theorem supplied_table {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {made n next atEnd : Machine SourcePt}
     {prior earlier later : List (Machine SourcePt)} {s : StrandId} {strand y under : Strand SourcePt}

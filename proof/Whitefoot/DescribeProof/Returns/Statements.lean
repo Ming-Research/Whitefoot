@@ -81,17 +81,12 @@ def SuppliedTableTransfer : Prop :=
     ∀ next y f, CallInterval R src env start received s made earlier strand store entry passed n later k next y f →
       ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args →
       SelectsReferences R src env start made earlier →
-      EntryOf (R.params src) (R.source src) g.point.fn entry info.callee → ¬ R.InSource src entry →
-      (SPt.of g.point, before, info) ∈ (R.symbolic src).owedCalls →
-      CallEdges.Given (R.stateParams src) before info →
-      (st.applyAll before).WellFormed = true → StoresFold a1 →
-      (∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v) →
-      EntryComparedApart R src env start next (made :: earlier) →
-      SuppliedEntered (R := R) src env start n → ¬ R.InSource src k.point →
+      EntryRows.PassedTo R src made earlier s g strand store events (.call entry passed dests resume)
+        entry passed st before info inputs a1 args →
     ∀ op, (R.setting src).rowOp info.callee = some op →
-    ∃ sig ty written,
-      SuppliedRuns (R := R) src env start next s y f n s under k info.callee sig ty written ∧
-      (R.SignatureOf src entry info.callee sig →
+    ∀ sig ty written,
+      SuppliedRuns (R := R) src env start next s y f n s under k info.callee sig ty written →
+      R.SignatureOf src entry info.callee sig →
        rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
         { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
         (bindArgs store f.act passed) atEnd.store = true →
@@ -103,7 +98,7 @@ def SuppliedTableTransfer : Prop :=
         (a2.store.emptied ((Control.call entry passed dests resume).vacated store))) →
       rowExecuted (R.setting src) info.callee (parameters k.act info passed)
         (bodyResult info k.act rs) a1.store a2.store = true ∧
-      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true)
+      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true
 
 section
 
