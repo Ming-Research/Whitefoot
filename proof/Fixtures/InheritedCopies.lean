@@ -55,13 +55,23 @@ structure Inherited where
 structure Sample where
   seen : Inherited
   cell : Place
-  actual : Place
+  iteration : StrandId
+  actor : StrandId
+  origin : StrandId
+  access : Access
   viaStarter : Place
   deriving Repr
 
+def Sample.actual (a : Sample) : Place := a.access.place
+
+def Sample.writeAt (a : Sample) (dest : Place) : Event :=
+  { strand := a.actor, origin := a.origin, kind := .access { a.access with place := dest } }
+
 def inherited (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) : List Sample :=
-  steps.flatMap fun t => (stepAccesses t.pre t.post).flatMap fun (s, a) =>
+  steps.flatMap fun t => (stepEvents t.pre t.post).flatMap fun e =>
     m.members.filterMap fun (y, k) => do
+      let .access a := e.kind | none
+      let s := e.strand
       guard (a.kind == .write && k.taken && y.isPrefixOf s && isCall c.code m k == some true)
       guard (!a.place.outsideCopies && !ownRootB y a.place.root)
       let (launch, g) ← starts steps y k
@@ -75,7 +85,7 @@ def inherited (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) 
           listsCopy := lists y k a
           listsCell := lists y k (t.pre.asCell a)
           otherListsCell := lists other.1 other.2 (t.pre.asCell a) }
-      return ⟨seen, cell, a.place, cell.redirectBy starter.reach.redirect⟩
+      return ⟨seen, cell, launch.who, s, e.origin, a, cell.redirectBy starter.reach.redirect⟩
 
 /-- Matching just the original would also accept exchanging the two copies. -/
 def paired (a b : Sample) : Bool :=
@@ -93,6 +103,9 @@ def observed (p : Program) : Except String (List (List Inherited)) := do
     let samples := inherited c steps last.post
     if let [a, b] := samples then
       unless paired a b do throw (reprStr samples)
+      unless a.iteration != b.iteration && a.actor != b.actor do throw "expected two iteration calls"
+      let first := a.writeAt a.actual
+      if conflict #[first, b.writeAt a.actual] 0 1 then throw "iteration writes conflict"
     return samples.map Sample.seen
 
 /-- Each of the two iterations makes one such write. -/
