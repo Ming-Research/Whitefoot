@@ -126,7 +126,8 @@ private def guardCase : Option Lowered := do
   let b ← L.prog.head?
   let first := nd [.init "i" (.leaf (lit (u 1))), .formRef "r" (B "i")] [1]
   let beginNode := nd [.atomicBegin "v" (B "h") { guard := [via "v" [.index slotsTy 1]] }] [3]
-  let body := { b with locals := b.locals ++ [("r", "u64", .ref)], syms := [],
+  let body := { b with
+    locals := b.locals ++ [("r", "u64", .ref)], syms := [],
     nodes := (b.nodes.set 0 first).set 2 beginNode }
   let test := rowTest (withAtom params src ([], 0) names 60 a fun h => .finish (.goto (natOf h == 2)))
   let (_, original) ← L.patch.head?
@@ -143,7 +144,7 @@ local instance : DecidableEq Ty := Ty.decEq
 
 private def missing (text : String) : Option (List String) := do
   let inp ← Fixtures.inputsOf text
-  return (unreadBodies inp).map fun u => Fixtures.kindOf u.form
+  return (unreadBodies inp).map fun u => Fixtures.kindOf u.why
 
 #eval expectEq "where the body reader has no event order" ([
     "fn f(p: &Array<u64, 2>, r: &u64) -> result: u64 reads(p), reads(r) { return p^[r^]; }",
