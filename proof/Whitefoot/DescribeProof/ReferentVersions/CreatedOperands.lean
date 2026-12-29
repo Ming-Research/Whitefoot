@@ -339,13 +339,11 @@ theorem ChosenOperand.entries (laws : StateLaws σ) (wf : WF S) {set : String}
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isRef⟩, isSet⟩, _⟩, _⟩, known⟩, _, types⟩, each⟩ := formed'
   have selects := taken.2.2
   obtain ⟨g, content⟩ : ∃ g, contentIn (evalAll σ u S) (S.canon ref) = some g := by
-    cases content : contentIn (evalAll σ u S) (S.canon ref) with
-    | none =>
-      unfold mapEntriesAt at selects
-      dsimp only at selects
-      rw [content] at selects
-      split at selects <;> cases selects
-    | some g => exact ⟨g, rfl⟩
+    unfold mapEntriesAt at selects
+    dsimp only at selects
+    split at selects
+    · next target p ms q ss refers content keys => exact ⟨_, content⟩
+    · cases selects
   have changed : ∀ x ∈ S.targetsOf S.nodes.length ref, ∀ y,
       S.entriesTarget (S.canon ref) (S.canon set) x = some y →
       y.selected u (evalAll σ u S) = x.selected u (evalAll σ u S) := by
