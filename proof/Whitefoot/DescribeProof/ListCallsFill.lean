@@ -50,4 +50,41 @@ theorem host_filled {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
   rw [Strand.reached_nil straight]
   exact apart j lt q inWrites
 
+/-- An operation that delivers its item by a direct jump has no releases
+pending. The last ready row of the activation therefore sees the write. -/
+theorem goto_store {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.goto next))
+    (same : next.caller = g.point.caller) : m.store = store := by
+  obtain ⟨n, sub, step, live, _⟩ := left_by h free ex ready arrives row
+  have ran : execRow strand.reach (Code.rowAt (R.started src start received) g.point g.act) made.store [] =
+      .ok store events (.goto next) := row.row
+  obtain ⟨st, rest, found, mode, frames, idle, saved, _⟩ := goto_step row.ready row.running ran step
+  rcases List.suffix_cons_iff.mp sub with eq | shorter
+  · injection eq with here _
+    exact here ▸ saved
+  · have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct := by
+      rw [← row.own]
+      change next.callAct?.getD g.act = g.point.callAct?.getD g.act
+      unfold SourcePt.callAct?
+      rw [same]
+    apply False.elim
+    apply row.last n _ shorter (Nat.lt_succ_self _) _ own
+    refine ⟨live, st, found, ?_, idle, mode, rest, frames⟩
+    obtain ⟨_, z, hz, going, _⟩ := row.ready
+    obtain rfl := Option.some.inj (row.running.symm.trans hz)
+    obtain ⟨sid, _, _, callers, _, _, _, raw, rfl⟩ := row_step row.ready row.running ran step
+    simp only [applyControl] at raw
+    cases raw
+    change Strands.strandAt (Strands.setL (made.afterRow s store events).strands
+      { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers }) s = some st at found
+    rw [Machine.afterRow_strands, Strands.strandAt_setL_self row.running rfl] at found
+    cases found
+    exact going
+
 end Kernel.DescribeProof.ListCalls
