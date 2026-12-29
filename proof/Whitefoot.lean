@@ -696,6 +696,7 @@ import Whitefoot.DescribeProof.MemberReleases
 import Whitefoot.DescribeProof.MemberPreparation
 import Whitefoot.DescribeProof.MemberCopies
 import Whitefoot.DescribeProof.MemberDepth
+import Whitefoot.DescribeProof.MemberHeld
 import Whitefoot.DescribeProof.MemberLaunchTargets
 import Whitefoot.DescribeProof.MemberTargets
 import Whitefoot.DescribeProof.MemberWrites

@@ -59,7 +59,9 @@ private theorem atSite {site_ : SourceSite} (site : b.code.siteAt f.point = some
     split
     · split
       rotate_left
-      · exact readRefs_finishes _ (fun refs => .finish _ rfl) _ _
+      · exact readRefs_finishes (Q := continues f.point.inside)
+          (k := fun refs => .finish (.goto {f.point with caller := some (.launch none refs f.point.inside)}))
+          _ (fun refs => .finish _ rfl) _ _
       split
       · exact .outside _
       split
@@ -96,7 +98,7 @@ private theorem plainInside (good : b.code.Good f.point) {t : Store} {events : L
         intro q h
         rcases h with plain | ⟨_, _, plain, _⟩ <;> simp [SourcePt.inside, plain]
       cases ctl <;> simp only [Control.Settled, continues] at ends ⊢
-      all_goals first | trivial | exact bare _ ends | exact bare _ ends.2 | exact ⟨rfl, bare _ ends⟩
+      all_goals first | trivial | exact bare _ ends | exact bare _ ends.2 | exact ⟨True.intro, bare _ ends⟩
     | some r =>
       cases r with
       | call a =>
@@ -171,7 +173,7 @@ private theorem rowMove {strict : Prop} {accs : List Access} {eff : List Effect}
       | (intro w hw
          change f.point.inside = some w at hw
          have same := keep w hw
-         simp only [continues] at same <;> simp only [tag, same, hw])
+         simp only [continues] at same <;> first | cases same.1 | simp only [tag, same, hw])
       | (intro ok hw
          have same := plain ok hw
          simp only [continues] at same

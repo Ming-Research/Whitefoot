@@ -32,7 +32,7 @@ private theorem allocatedVisible (reach : Reaches b env (Machine.start b) m)
       (List.mem_append_left _ (List.mem_map.mpr ⟨_, suffix.subset List.mem_cons_self, rfl⟩))
   · exact w.allocated (List.mem_of_find?_eq_some look) (List.mem_append_right _ drop)
 
-private theorem supplied (rows : RowsStayLocalIn b env last) (refs : Refs b env m)
+theorem supplied (rows : RowsStayLocalIn b env last) (refs : Refs b env m)
     (reach : Reaches b env (Machine.start b) m) (step : stepAt b env m src = some u)
     (rest : Reaches b env u last) (x : Strand SourcePt) (look : m.strand? src.concerns = some x) :
     FrameReach.Given b env m x src := by
