@@ -314,11 +314,21 @@ namespace MemberCtx
 
 variable (c : MemberCtx)
 
+/-- A range's length was captured at formation [REF-4, OP-15].
+`throughRead` lists the holder read by the row's `withCount`. -/
+def capturedLength (p : SPos) (t : Tree) : Bool :=
+  match measured? c.prm c.src t with
+  | some (b, .elements) =>
+    b.kids.length == 2 && (through? c.f p b).any fun r =>
+      c.tys.lookup r matches some (.ref (.run ..))
+  | _ => false
+
 /-- An access of use `u` of each place a `place` node may name. A place this
 file does not resolve has no place, and the evaluation of its steps, which
 may read, adds a read with no place. -/
 def placeAccess (p : SPos) (entry : Bool) (u : Use) (t : Tree) : List (FootAccess SitePlace) :=
-  (c.placesAt p t entry).flatMap fun
+  if u == .read && c.capturedLength p t then []
+  else (c.placesAt p t entry).flatMap fun
     | some q => [c.access p u q]
     | none => [{ use := u, place := none }, { use := .read, place := none }]
 
