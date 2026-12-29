@@ -19,7 +19,7 @@ Include the last row before delivery of the result. -/
 def Edited (input : SuppliedInput b env start sig) (d : Place) : Prop :=
   KeptRoot b.s b.under.holding b.k.act d.root ∧ (∀ x, d.root ≠ .constant x) ∧
     ∃ n later st f store events ctl,
-      (input.next :: b.made :: b.earlier) <:+ (n :: later) ∧ (n :: later) <:+ prior ∧
+      (input.next :: b.made :: b.earlier) <:+ (n :: later) ∧ (n :: later) <:+ (input.last :: input.later) ∧
       SuppliedRuns (R := R) src env start input.next b.s input.strand input.first n b.s st f
         b.info.callee sig input.result input.written ∧
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) n.store [] = .ok store events ctl ∧
@@ -51,12 +51,12 @@ theorem row_edits {received : start.Formed}
     {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
     {events : List RowEvent} {ctl : Control SourcePt}
     (since : (input.next :: b.made :: b.earlier) <:+ (n :: later))
-    (before : (n :: later) <:+ prior)
+    (before : (n :: later) <:+ (input.last :: input.later))
     (run : SuppliedRuns (R := R) src env start input.next b.s input.strand input.first n b.s st f
       b.info.callee sig input.result input.written)
     (row : execRow st.reach (Code.rowAt (R.code src) f.point f.act) n.store [] = .ok store events ctl) :
     CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) input.Edited n.store store := by
-  have reach := newest_reached (soFar_before so before).execution
+  have reach := newest_reached (soFar_before so (before.trans input.returns.before)).execution
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src start received))
   intro root kept
   by_cases mutable : ∀ x, root ≠ .constant x
@@ -82,13 +82,13 @@ theorem running_edits {w : Witness R} {permits : HostPermits} {received : start.
     {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
     {events : List RowEvent} {ctl : Control SourcePt}
     (since : (input.next :: b.made :: b.earlier) <:+ (n :: later))
-    (before : (n :: later) <:+ prior)
+    (before : (n :: later) <:+ (input.last :: input.later))
     (running : RunningFrom (R.code src) env (R.startOf src start) n b.s st f)
     (act : f.act = b.k.act)
     (row : execRow st.reach (Code.rowAt (R.code src) f.point f.act) n.store [] = .ok store events ctl) :
     CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) input.Edited n.store store := by
   letI := R.bodyTypes src
-  have ex := (soFar_before so before).execution
+  have ex := (soFar_before so (before.trans input.returns.before)).execution
   obtain ⟨_, _, born, _, _, _, frames⟩ := input.run.began
   obtain ⟨_, _, found, _, _, _, stack⟩ := id running
   have top : input.first ∈ input.strand.frames := by rw [frames]; exact List.mem_cons_self
@@ -109,23 +109,26 @@ theorem running_edits {w : Witness R} {permits : HostPermits} {received : start.
     exact fun _ _ => .refl
 
 /-- Stop before the machine installs the results in the caller. -/
-theorem through_return {received : start.Formed}
+theorem through_return {w : Witness R} {permits : HostPermits} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (input : SuppliedInput b env start sig)
-    {n : Machine SourcePt} {later : List (Machine SourcePt)} {st : Strand SourcePt}
-    (since : (input.next :: b.made :: b.earlier) <:+ (n :: later))
-    (run : SuppliedRuns (R := R) src env start input.next b.s input.strand input.first n b.s st b.k
-      b.info.callee sig input.result input.written)
-    (ret : FrameReturns R src prior b.s st n later b.k b.rs b.atEnd)
     (between : CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) input.Edited
-      input.next.store n.store) :
+      input.next.store input.last.store) :
     CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) input.Edited
       (b.a1.store.emptied (b.control.vacated b.store)) b.atEnd.store := by
+  have ret := input.returns
+  have reach := newest_reached (soFar_before so ret.before).execution
+  obtain ⟨live, y, found, _, pending, mode, stack⟩ := ret.ready
+  obtain rfl := Option.some.inj (ret.running.symm.trans found)
+  have running : RunningFrom (R.code src) env (R.startOf src start) input.last b.s input.returning b.k :=
+    ⟨reaches_started.1 reach, live, ret.running, pending, mode, stack⟩
   obtain ⟨store, events, row, finish⟩ := ret.row
   rw [finish, Machine.afterRow_store]
   intro root kept
   exact ((input.at_entry root kept).trans (between root kept)).trans
-    (input.row_edits so since ret.before run row root kept)
+    (input.running_edits h free so input.since (List.suffix_refl _) running rfl row root kept)
 
 /-- Every such edit is below the caller's written places, for each
 valuation in which the writes resolve. -/

@@ -27,7 +27,13 @@ structure SuppliedInput (b : BodyReturn R src m prior) (env : Env) (start : Entr
   result : (R.setting src).Ty
   written : List (R.setting src).Ty
   named : sig.fn = b.info.callee
-  atCall : (next :: b.made :: b.earlier) <:+ prior
+  last : Machine SourcePt
+  later : List (Machine SourcePt)
+  returning : Strand SourcePt
+  since : (next :: b.made :: b.earlier) <:+ (last :: later)
+  returns : FrameReturns R src prior b.s returning last later b.k b.rs b.atEnd
+  survives : ∀ u l, (next :: b.made :: b.earlier) <:+ (u :: l) → (u :: l) <:+ (last :: later) →
+    ∃ y ∈ u.strands, ∃ j ∈ y.frames, j.act = first.act
   same : first.act = b.k.act
   bound : EntryRows.Bound next b.store first.act b.passed
   run : SuppliedRuns (R := R) src env start next b.s strand first next b.s strand first
@@ -61,7 +67,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
       owed, declared, b.given, well, folds, someValue⟩
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, outside⟩ := inst
   obtain ⟨under, n, later, below, callers, ret, after, frames, waits⟩ := b.ends.returns
-  obtain ⟨next, f, sub, ready, point, act, fresh, bound, _⟩ :=
+  obtain ⟨next, f, sub, ready, point, act, fresh, bound, stays⟩ :=
     returned_entry h free covered so b.row ret after frames waits
   have firstSo := soFar_before so (sub.trans ret.before)
   have ex := firstSo.execution
@@ -102,7 +108,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
     have sigEq := (Prod.mk.inj (Option.some.inj (decl.symm.trans run.declared))).1
     have namedSig := agrees.name.trans callee
     rw [sigEq] at namedSig
-    refine ⟨⟨next, f, strand, ty, written, namedSig, sub.trans ret.before, act, bound, run, ?_⟩⟩
+    refine ⟨⟨next, f, strand, ty, written, namedSig, n, later, under, sub, ret, stays, act, bound, run, ?_⟩⟩
     unfold Reader.enteredWith BodyReturn.params
     rw [← entry_reading ex arrives first, entry_roots signed.entered args arrived, comparison_rebind,
       ← act, parts]
