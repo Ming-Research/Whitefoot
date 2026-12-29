@@ -119,8 +119,9 @@ local instance : TypeSys Ty := L3.typeSys inv (fun _ _ _ => [])
 
 #eval show IO Unit from do
   let some prog := HeapCase.functions | throw (IO.userError "missing chapter 9 view")
-  unless input.field (.owned box) "inner" == some (0, .owned slots) &&
-      input.element (.owned slots) == some (.owned HeapCase.u8) &&
+  let some (0, .owned inner) := input.field (.owned box) "inner" | throw (IO.userError "missing inner")
+  let some (.owned elem) := input.element (.owned slots) | throw (IO.userError "missing element")
+  unless decide (inner = slots) && decide (elem = HeapCase.u8) &&
       input.measurePath (.owned slots) "len" == some [Layout.len] &&
       input.measurePath (.owned slots) "cap" == some [Layout.cap] &&
       input.rowWrites "place_back#1" == [("window", { path := [], selection := .measure "len" }),

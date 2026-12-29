@@ -32,13 +32,15 @@ def StatusHistory (m : M) : Prop :=
       out = .owned (exitStatusValue n) ∧ ws = []
 
 def ForRuns (goal : Linked → Env → EntryStart → Prop) : Prop :=
-  ∀ env, InputsAllowed env → ∀ start : EntryStart, start = {} →
+  ∀ env, InputsAllowed env → ∀ start : EntryStart, start.Formed → start.args = [] →
     ∃ l, link thirdCaseSource env.inputs = some l ∧ goal l env start
 
 def top (m : M) := (m.strand? []).bind (·.frames.head?)
 
-def allocations (m : M) : Nat :=
-  (m.store.roots.map fun x => match x.2 with
+/-- A caller can retain roots even when main has no parameters. -/
+def allocations (m : M) (start : EntryStart := {}) : Nat :=
+  let prior := start.roots.map (·.1)
+  (m.store.roots.map fun x => if prior.contains x.1 then 0 else match x.2 with
     | .owned v => v.allocations
     | _ => 0).sum
 
@@ -58,22 +60,23 @@ def atPoint (m : M) (fn : String) (pos : SPos) (phase := 0) : Bool :=
 /-- On a complete run, count the one increase of live allocations, observe
 the very same cell across the move and locate the one free on a return.
 Machines here are in chronological order. -/
-def ownership (ms : List M) (movePos : SPos := [3]) : Bool :=
+def ownership (ms : List M) (movePos : SPos := [3]) (start : EntryStart := {}) : Bool :=
+  let live := fun m => allocations m start
   let pairs := ms.zip (ms.drop 1)
-  let made := pairs.filter fun (a, b) => allocations a < allocations b
+  let made := pairs.filter fun (a, b) => live a < live b
   let moved := pairs.filter fun (a, b) => atPoint a "main" movePos && atPoint b "total" [0]
   let released := pairs.filter fun (a, b) => frees a != frees b
   match made, moved, released, ms.getLast? with
   | [(a, b)], [(p, q)], [(r, s)], some last =>
-    (top a).any (·.point == .enter 0) && allocations a == 0 && allocations b == 1 &&
+    (top a).any (·.point == .enter 0) && live a == 0 && live b == 1 &&
     (top p).any (fun f =>
       let place := Place.binding f.act (binderName "built" [0])
       match p.store.get? place with
-      | some (.owned v) => v.allocations == 1 && (q.store.get? place).isNone &&
+      | some (.owned v) => v.live == 1 && (q.store.get? place).isNone &&
           (top q).any fun g => q.store.get? (Place.binding g.act "run") == some (.owned v)
       | _ => false) &&
-    atPoint r "total" [7] 4 && allocations r == 1 && allocations s == 0 &&
-    frees last == [1] && allocations last == 0
+    atPoint r "total" [7] 4 && live r == 1 && live s == 0 &&
+    frees last == [1] && live last == 0
   | _, _, _, _ => false
 
 end HeapCase
@@ -107,7 +110,7 @@ def ThirdCaseProgress : Prop :=
 def ThirdCaseRelease : Prop :=
   ForRuns fun l env start =>
     ∀ m tail, ExecutionFrom l.code env (startWith l.code start) (m :: tail) →
-      m.ended.isSome → m.endedByHost = false → ownership (fromStart (m :: tail)) = true
+      m.ended.isSome → m.endedByHost = false → ownership (fromStart (m :: tail)) [3] start = true
 
 def ThirdCaseStatus : Prop :=
   ForRuns fun l env start =>
