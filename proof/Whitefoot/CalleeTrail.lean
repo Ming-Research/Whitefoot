@@ -186,11 +186,12 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
       | cons p ps =>
         obtain ⟨w, e, queue, endStep⟩ := ReplaySteps.pendingNext step look owes
         have out : w.strand? s = some Z := by rw [endStep] at hz; exact hz
+        have set : ∀ {Y : Strand SourcePt}, w.strands = Strands.setL m.strands Y → Y.id = s → Z = Y :=
+          fun sh h => Option.some.inj (out.symm.trans (ReplaySteps.found look h sh))
         rcases ReplaySteps.pending_strands queue with ⟨_, _, _, eq⟩ | ⟨_, _, eq⟩
         all_goals
           have id := found_id look
-          have same := Option.some.inj (out.symm.trans (ReplaySteps.found look id eq))
-          exact congrArg (·.mode) same
+          exact congrArg (·.mode) (set eq id)
   · exact kept before
   · exact .seed mode empty ⟨g, frames⟩
 
