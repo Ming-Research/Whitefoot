@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CaptureRenewal
 import Whitefoot.OwnProofs.Continuing
 import Fixtures.OwnershipCounterexamples
 
@@ -106,5 +107,20 @@ theorem stays {a : AState T} {rb : List String} {v w : Valuation} {s : Store}
     {l : Loc T} (path : l ∈ g.targets) (usesSym : sym ∈ l.syms)
     (edge : CapturesCarried cells rb a v w s oneAct) : w sym = v sym :=
   ((edge g mem ok).2 fixed).1 l path sym usesSym
+
+open CaptureFresh
+
+#guard sourceShape (body true) && sourceShape (body false)
+#guard compatible (body true) 4 [(7, 0), (7, 0)]
+#guard !compatible (body true) 4 [(7, 0), (7, 1)]
+#guard !compatible (body true) 5 [(7, 1)]
+
+example (early : Bool) {a : AState T} {s : Holder T}
+    (ha : (analyzeBody cells ((lower early).pr 0) (body early)).pass.ins[2]? = some (some a))
+    (mem : s ∈ a.holders) (name : s.name = "s") :
+    Clean sym s := by
+  have ok : sourceShape (body early) = true := by cases early <;> decide
+  exact at_input (header_origin ok "r" (.binding "xs") [.index] 0) ha mem
+    (.inr (by rw [name]; cases early <;> decide))
 
 end NestedCaptures

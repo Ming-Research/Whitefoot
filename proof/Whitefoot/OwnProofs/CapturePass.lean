@@ -13,7 +13,7 @@ def Other (i : Sym) (j : Nat) := ∀ g r path e, i ≠ .header j g r path e
 /-- The written source cannot introduce this position before its own node. -/
 structure Origin (b : Body Ty) (i : Sym) (k : Nat) : Prop where
   ordered : Continuing.Ordered b
-  heads : ∀ j < k, Other i j
+  earlierHeads : ∀ j < k, Other i j
   events : ∀ j < k, ∀ node, b.nodes[j]? = some node → ∀ e ∈ node.evs,
     ∀ x ∈ e.boundRefs, i ∉ operands e
 
@@ -103,7 +103,7 @@ theorem pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (o : Origin b 
       · exact ⟨fun _ => .inl lt, o.events j lt _ (List.getElem?_eq_getElem hj) e he x hx⟩
       · exact False.elim (Continuing.not_bound head fixed mem (List.getElem?_eq_getElem hj) e he hx)
     · intro x q
-      exact q.elim (fun lt => .inl ⟨Nat.le_of_lt lt, .inl (o.heads j lt)⟩) Or.inr
+      exact q.elim (fun lt => .inl ⟨Nat.le_of_lt lt, .inl (o.earlierHeads j lt)⟩) Or.inr
 
 theorem next (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (o : Origin b i k)
     {extra : Summaries Ty} (hex : Summarized b i k extra) :
