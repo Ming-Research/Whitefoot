@@ -107,6 +107,7 @@ inductive Trail (c : Started SiteCode) (E : Env → Prop) (y : StrandId) (a : Ac
       (same : issue.st = x) (prior : issue.prior = v) : Trail c E y a s X w
   | late {x X v} (earlier : Trail c E y a s x v)
       (turn : LateTurn x X) (busy : Continuing x X)
+      (queued : x.pending ≠ [] → ∀ o hd seen q, X.mode = .atomic o hd seen q → X.mode = x.mode)
       (link : ∃ env m n src, E env ∧ stepAt c env m src = some n ∧
         m.strand? s = some x ∧ n.strand? s = some X) : Trail c E y a s X v
   | unchanged {x v w} (earlier : Trail c E y a s x v) (idle : ¬ Busy x)
@@ -178,7 +179,18 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
         (fun i => (old.ready i).2 (Future.refl m)), look, step, hz, ran, row.same (by rw [done]; rfl), rfl, old.next⟩ rfl rfl
     · have owes : Busy st := busy.imp_right And.left
       rw [owes.noRow look]
-      exact .late prior late busy ⟨env, m, n, .strand s, allow, move, look, hz⟩
+      refine .late prior late busy ?_ ⟨env, m, n, .strand s, allow, move, look, hz⟩
+      intro ne _ _ _ _ _
+      cases owes : st.pending with
+      | nil => exact (ne owes).elim
+      | cons p ps =>
+        obtain ⟨w, e, queue, endStep⟩ := ReplaySteps.pendingNext step look owes
+        have out : w.strand? s = some Z := by rw [endStep] at hz; exact hz
+        rcases ReplaySteps.pending_strands queue with ⟨_, _, _, eq⟩ | ⟨_, _, eq⟩
+        all_goals
+          have id := found_id look
+          have same := Option.some.inj (out.symm.trans (ReplaySteps.found look id eq))
+          exact congrArg (·.mode) same
   · exact kept before
   · exact .seed mode empty ⟨g, frames⟩
 
@@ -224,7 +236,7 @@ theorem Account.host (old : Account c E y a m t) (allow : E env)
     · have id : X.id = s := show st.id = s from found_id look
       have eq := (found_id hz).symm.trans id
       subst z
-      refine .late (old.trail s st look) ?_ ?_ ⟨env, _, _, .host s, allow, link, look, hz⟩
+      refine .late (old.trail s st look) ?_ ?_ (fun _ _ _ _ _ h => by cases h) ⟨env, _, _, .host s, allow, link, look, hz⟩
       · refine late_still rfl rfl (fun _ _ _ e => by cases e) ?_
         intro _ _ _ _ _ eq
         cases eq

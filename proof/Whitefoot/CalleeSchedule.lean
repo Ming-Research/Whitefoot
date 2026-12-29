@@ -167,6 +167,43 @@ theorem Trail.retiring (history : Trail c E y a s x v) (owed : x.pending ≠ [])
     exact fun al => fresh (show Allocated i.before f.act from
       (same.trans (List.cons.inj frames).1) ▸ al)
 
+/-- The exact waiting list, destination and cells on the starter come from
+the same row that set its slot, including when children have run since. -/
+theorem Trail.joining (history : Trail c E y a s x v) {ids cells q}
+    (wait : x.mode = .joining ids cells q) {g : Frame SourcePt} {fs : Frames}
+    (frames : x.frames = g :: fs) (owner : g.act = a) (inside : y <+: a.1) :
+    ∃ X, ∃ i : Issued c E y a s v X, Outstanding c E s X x ∧
+      X.mode = .joining ids cells q ∧ i.head.act = a ∧
+      v = some ⟨i.head.point, i.before, s⟩ ∧
+      Scheduled i.st i.head i.rest i.ctl X i.before
+        (ReplaySteps.rowMachine i.before i.st.id i.store i.events) := by
+  obtain ⟨X, ⟨i⟩, path⟩ := history.busy (.inr (by rw [wait]; intro e; cases e))
+  obtain ⟨mode, eq⟩ := path.joining wait
+  obtain ⟨⟨f, line, act⟩, _⟩ := i.turn.joins _ _ _ mode
+  have same := (List.cons.inj (frames.symm.trans (eq.trans line))).1
+  have body := act.symm.trans ((congrArg (·.act) same.symm).trans owner)
+  have org := i.shape.org i.st (List.mem_of_find?_eq_some i.look) i.head
+    (by rw [i.ran.frames]; exact List.mem_cons_self)
+  exact ⟨X, i, path, mode, body, i.self body (by rw [← org, body]; exact inside),
+    i.scheduled (.inr (by rw [mode]; intro e; cases e))⟩
+
+/-- An empty slot during a wait means the control did not select this
+activation and there was no prior row for it on the issuing strand. -/
+theorem Issued.absent (i : Issued c E y a s v X) :
+    v = none ↔ i.before.beginning? y a s = none ∧ i.prior = none := by
+  have update := i.updated
+  cases hit : i.before.beginning? y a s with
+  | none =>
+    rw [hit] at update
+    change v = i.prior at update
+    exact ⟨fun h => ⟨rfl, update.symm.trans h⟩, fun h => update.trans h.2⟩
+  | some b =>
+    rw [hit] at update
+    change v = some b at update
+    exact ⟨fun h => by cases update.symm.trans h, fun h => by cases h.1⟩
+
+#print axioms Issued.absent
+#print axioms Trail.joining
 #print axioms Trail.retiring
 #print axioms Issued.scheduled
 

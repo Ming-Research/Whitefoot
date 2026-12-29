@@ -101,7 +101,7 @@ theorem Trail.suspended (history : Trail c E y a s x v) (inputs : Inputs c ty)
     obtain ⟨g, eq⟩ := single
     rw [eq, actsOf, List.map_cons, List.map_nil] at edge
     rcases edge.cons with ⟨_, _, bad⟩ | bad <;> cases bad
-  | late _ turn _ _ ih =>
+  | late _ turn _ _ _ ih =>
     rcases turn.frames with eq | ⟨f, fs, q, old, new⟩
     · rw [eq] at edge
       exact ih edge same
