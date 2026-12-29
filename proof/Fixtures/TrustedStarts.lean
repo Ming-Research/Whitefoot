@@ -129,4 +129,30 @@ private def inspectClose (direct : Bool) : Option (List String) := do
 #eval inspectClose false
 #eval inspectClose true
 
+/-! A reference to the last occupied slot, the first spare slot and the
+first slot past capacity. All three have the same admitted root. -/
+private def element (i : Nat) : EntryStart :=
+  { caller := [("k", OwnFixture.storage 3 4 0
+      [some (OwnFixture.u 1), some (OwnFixture.u 2), some (OwnFixture.u 3), none])]
+    args := passes "r" (slotOf i) }
+
+private def selected (i : Nat) : Bool :=
+  startSelects actual (element i) (fun _ => sized "Slots" 4) (fun _ => .unit)
+    { params := [("r", .u64, .ref)] } "r" .u64 (.ref (slotOf i))
+
+#guard [2,3,4].all fun i => formedCheck (element i)
+#eval [2,3,4].map selected
+
+open ArgumentPathCases Probe Probe.Calls in
+example : ¬ Entry.call.Made
+    (bnd [refP "v", refP "w"] [ent .reads "v" [], ent .writes "w" [.part .last]])
+    (usual.states "f" 0) (fun _ => 3) (Entry.storeOf 5) Entry.entered := by
+  intro h
+  have refused : (eff5Check (Entry.call.state.withRow (Boundary.outside : Boundary FTy Clause))
+      (bnd [refP "v", refP "w"] [ent .reads "v" [], ent .writes "w" [.part .last]])
+      callsDirect).isSome = true := by decide +kernel
+  exact (Option.isSome_iff_exists.mp refused).elim fun _ eq => by
+    rw [show callsDirect = Entry.call.site from rfl, h.judged] at eq
+    cases eq
+
 end TrustedStarts
