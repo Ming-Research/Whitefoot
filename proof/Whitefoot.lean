@@ -1669,7 +1669,6 @@ import Whitefoot.RowActsStatements.Writes
 import Whitefoot.RowActsStatements.Storage
 import Whitefoot.RowActsStatements.WriteComposition
 import Whitefoot.RowActsStatements.Forms
-import Whitefoot.RowActsStatements.ArgumentBorrows
 import Whitefoot.RowActsStatements.SecondRows
 import Whitefoot.RowActsStatements.InPlaceTargets
 import Whitefoot.DescribeProof.Forms.ArgumentPrefix
@@ -1851,7 +1850,6 @@ import Whitefoot.DescribeProof.Forms.SetResult
 import Whitefoot.DescribeProof.Forms.Returning.ListTargets
 import Whitefoot.DescribeProof.Forms.Returning.ListArrived
 import Whitefoot.DescribeProof.Forms.PartsTaken
-import Whitefoot.DescribeProof.Forms.MovedRead
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Forms.SlotValues

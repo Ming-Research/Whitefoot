@@ -269,7 +269,7 @@ theorem holdAll_ends {P : Type} {K : Control P → Prop} {prm : RowParams} {sour
 /-- Where the row completes, the record of the binding gives the place. Where
 an operation stops it, `ArgumentBorrowsPresent` does. Any other stop owes
 nothing. -/
-theorem held_borrows {w : Witness R} {permits : HostPermits} (borrows : ArgumentBorrowsPresent)
+theorem held_operand_borrows {w : Witness R} {permits : HostPermits} (borrows : ArgumentBorrowsPresent)
     (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
