@@ -30,12 +30,12 @@ private theorem replaceTop (nd : (m.strands.map (·.id)).Nodup) (found : m.stran
     rw [eq, id, sid, found] at here
     have zx := Option.some.inj here
     subst z
-    simp only [Function.comp_apply, beq_self_eq_true, ↓reduceIte, top, frames, runningMembers, inside]
+    simp only [Function.comp_apply, id, beq_self_eq_true, ↓reduceIte, top, frames, runningMembers, inside]
   · simp only [Function.comp_apply, beq_eq_false_iff_ne.mpr eq, Bool.false_eq_true, ↓reduceIte]
 
 variable {b : Started SiteCode} {env : Env} {site : SourceSite} {fn : SourceFn}
 
-theorem preparation (reach : Reaches b env (Machine.start b) m)
+theorem preparation (h : Located b.code m)
     (ready : Ready m s g) (found : m.strand? s = some x)
     (at_ : b.code.siteAt g.point = some site) (form : site.form = .run)
     (fn_ : b.code.base.source.fn? site.fn = some fn) (reads : site.ready fn g.point = false)
@@ -44,7 +44,7 @@ theorem preparation (reach : Reaches b env (Machine.start b) m)
     ∃ refs y fs, u.strand? s = some y ∧
       y.frames = {g with point := {g.point with caller := some (.launch none refs g.point.inside)}} :: fs ∧
       refs.map Prod.fst = usedRefs fn site.positions ∧
-      (x.reach.redirect = [] → MemberInputs.Saved u.store (homeIn g.point.inside g.act) refs) := by
+      MemberInputs.Saved u.store (homeIn g.point.inside g.act) refs := by
   obtain ⟨live, z, hz, going, pending, mode, fs, frames⟩ := ready
   have zx := Option.some.inj (found.symm.trans hz)
   subst z
@@ -70,7 +70,7 @@ theorem preparation (reach : Reaches b env (Machine.start b) m)
   let y : Strand SourcePt := {x with steps := x.steps + 1, frames := {g with point := next} :: fs}
   have sid := StepWalk.found_id found
   have kept := Machine.afterRow_store m x.id m.store events
-  refine ⟨kept, replaceTop (strandIds_nodup reach) found frames (next := next) rfl
+  refine ⟨kept, replaceTop h.inv.nd found frames (next := next) rfl
     (y := y) rfl rfl ?_, refs, y, fs, ?_, rfl, names, ?_⟩
   · change ((m.afterRow x.id m.store events).setStrand y).strands = _
     simp only [Machine.setStrand, Machine.afterRow_strands]
@@ -79,7 +79,8 @@ theorem preparation (reach : Reaches b env (Machine.start b) m)
     unfold Machine.strand?
     rw [Machine.afterRow_strands]
     exact found
-  · intro plain a ha
+  · intro a ha
+    have plain := h.straight x (List.mem_of_find?_eq_some found)
     change (m.afterRow x.id m.store events).store.root? _ = _
     rw [kept]
     rcases values a ha with empty | hit
@@ -88,7 +89,7 @@ theorem preparation (reach : Reaches b env (Machine.start b) m)
     exact hit
 
 theorem preparationReads {R : Reader} {src : SourceProgram} {before : List (Machine SourcePt)}
-    (reach : Reaches b env (Machine.start b) m)
+    (h : Located b.code m)
     (ready : Ready m s g) (found : m.strand? s = some x)
     (at_ : b.code.siteAt g.point = some site) (form : site.form = .run)
     (fn_ : b.code.base.source.fn? site.fn = some fn) (reads : site.ready fn g.point = false)
@@ -99,7 +100,7 @@ theorem preparationReads {R : Reader} {src : SourceProgram} {before : List (Mach
     let selected := R.ReadsRoot src v₀ (before.map (Machine.asStatements c)) s f
     (∀ r, selected r → v.store.root? r = v₀.store.root? r) ∧
       (∀ a n, selected (.binding a n) → (a ∈ v.store.acts ↔ a ∈ v₀.store.acts)) := by
-  obtain ⟨store, running, _⟩ := preparation reach ready found at_ form fn_ reads step
+  obtain ⟨store, running, _⟩ := preparation h ready found at_ form fn_ reads step
   have eq : (u.asStatements (R.code src)).store = (m.asStatements (R.code src)).store := by
     unfold Machine.asStatements
     split

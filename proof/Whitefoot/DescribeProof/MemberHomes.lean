@@ -1,4 +1,5 @@
 import Whitefoot.MemberInputs
+import Whitefoot.MemberRowReading
 import Whitefoot.ConcurrencyProof.SerialApart
 
 /-!
@@ -114,14 +115,18 @@ theorem stack_apart (fs : Frames) : BasesApart (runningMembers fs) := by
 structure Located (c : SiteCode) (m : Machine SourcePt) : Prop where
   inv : FrameReach.Struct m
   stack : ∀ s ∈ m.strands, Stacked (Tracked c) s.frames
+  straight : ∀ s ∈ m.strands, s.reach.redirect = []
 
 theorem located {b : Started SiteCode} {ty : SourceTyping} {env : Env}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
     (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source) (reach : Reaches b env (Machine.start b) m)
-    (none_ : NoneTaken m) : Located b.code m :=
-  ⟨FrameReach.struct_reaches reach, fun s hs =>
-    ((goodFor (tracked_keeps accepts formed texts once) reach (.refl _) none_).stands s hs).stack⟩
+    (none_ : NoneTaken m) : Located b.code m := by
+    have good := goodFor (tracked_keeps accepts formed texts once) reach (.refl _) none_
+    refine ⟨FrameReach.struct_reaches reach, fun s hs => (good.stands s hs).stack, ?_⟩
+    intro s hs
+    unfold Strand.reach
+    split <;> exact (good.stands s hs).straight
 
 theorem Located.live (h : Located c m) (r : Root) :
     m.store.rootExists (viewNames m.running r) = m.store.rootExists r := by
@@ -268,6 +273,41 @@ theorem Located.fixed (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.stra
       simp [MemberAt.exchange, swapOwner, ne, other]
     exact (congrArg (viewNames xs) keep).trans (ih fun _ hx => sub (List.mem_cons_of_mem _ hx))
 
+open MemberSelections in
+theorem Located.calleeRow (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.strands)
+    {f : Frame SourcePt} {fs : Frames} (head : s.frames = f :: fs)
+    (rd : RowsAlong.ReaderFollows c.base.params) (site : c.siteAt f.point = none)
+    (caller : f.point.caller = none) (ord : Ordinary c f.point) :
+    let g := viewNames m.running
+    let u := sourceRowOf c.base.params c.base.source posInfo f.point f.act
+    NamedRows g (fun _ => True) (fun _ _ => False) (RowsAlong.ControlAlong g)
+      s.reach m.store m.asSource.store (c.rowAt f.point f.act) u ∧
+    ResultAlong g (fun _ => True) (fun _ _ => False) (RowsAlong.ControlAlong g)
+      (execRow s.reach (c.rowAt f.point f.act) m.store []) (execRow s.reach u m.asSource.store []) :=
+  callee (h.fixed hs head (by simp [SourcePt.inside, caller])) h.live rd (h.straight s hs) site caller ord
+
+open MemberSelections in
+theorem Located.memberRow (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.strands)
+    {f : Frame SourcePt} {fs : Frames} (head : s.frames = f :: fs) {w : MemberAt}
+    (held : ∀ r v, m.store.root? r = some v → ∀ n, .binding f.act n ∈ v.rootsNamed → w.home f.act n = f.act)
+    (rd : RowsAlong.ReaderFollows c.base.params) (site : c.siteAt f.point = none)
+    (caller : f.point.caller = some (.member w)) (has : c.hasMember w = true)
+    (phase : f.point.phase ≠ memberReturnPhase) (ord : Ordinary c.marking {f.point with caller := none}) :
+    ∃ xs ys, m.running = xs ++ (f.act, w) :: ys ∧ (∀ y ∈ xs ++ ys, w.ApartFrom f.act y) ∧
+      let u := sourceRowOf c.marking.base.params c.base.source posInfo {f.point with caller := none} w.base
+      let g := viewNames m.running
+      let d := viewNames (xs ++ ys) ∘ w.inBase f.act
+      let C := RowsAlong.ControlAlong d
+      NamedRows g (MemberAt.Sound g d) (MemberAt.Refused C) (w.Ends f.act C)
+        s.reach m.store m.asSource.store (c.rowAt f.point f.act) u ∧
+      ResultAlong g (MemberAt.Sound g d) (MemberAt.Refused C) (w.Ends f.act C)
+        (execRow s.reach (c.rowAt f.point f.act) m.store []) (execRow s.reach u m.asSource.store []) := by
+  obtain ⟨xs, ys, running, apart⟩ := h.running hs head (w := w) (by simp [SourcePt.inside, caller])
+  exact ⟨xs, ys, running, apart, MemberSelections.member running apart h.live held rd (h.straight s hs)
+    site caller has phase ord⟩
+
+#print axioms Located.memberRow
+#print axioms Located.calleeRow
 #print axioms located
 #print axioms Located.live
 #print axioms Located.apart
