@@ -314,6 +314,19 @@ def laterRead : Source :=
   mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
     "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"])
 
+/-- Only the branch's local t supplies the outer delivery. The inner
+initializer delivers an integer to n, and the earlier t is never read. -/
+def localDelivery : Source :=
+  mainOf (words ++ ["  let t = &x;", "  let r = if x == 0_u64 {",
+    "    let n = if y == 0_u64 {", "      give 3_u64;", "    } else {", "      give 4_u64;", "    }",
+    "    let t = &y;", "    give t;", "  } else {", "    give &x;", "  }",
+    "  let k = 1_u64;", "  let v = r^;", "  let j = 2_u64;"])
+
+#guard (localDelivery.fn? "main").any fun f =>
+  let r := binderName "r" [3]
+  usedRefs f [[3], [4]] == [] && usedRefs f [[5], [6]] == [r] &&
+    boundRefs f [3] [r, binderName "t" [3, 0, 1], binderName "n" [3, 0, 0]] == [r]
+
 def expected : List (String × Source × List Listed) := [
   ("the call never writes d", pickedCall "d", [([0], 3, .run), ([5], 1, .loop)]),
   ("the call can write a[0] without rebinding", pickedCall "a", [([0], 3, .run)]),
@@ -405,12 +418,27 @@ def expected : List (String × Source × List Listed) := [
     mainOf (words ++ ["  let r = if x == 0_u64 {", "    let t = &x;", "    give t;", "  } else {",
       "    give &y;", "  }", "  let k = 1_u64;", "  let v = r^;", "  set r = &y;", "  let j = 2_u64;",
       "  let w = r^;"]), [lets, ([2], 2, .run), ([5], 2, .run)]),
-  ("a statement that binds a reference is no member (#2116)",
-    mainOf (words ++ ["  let r = &x;", "  set y = 1_u64;"]), [lets]),
-  ("nor is one that rebinds a reference (#2116)",
-    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let z = 1_u64;"]), [lets]),
-  ("nor one that rebinds it in a branch (#2116)",
-    mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    set r = &y;", "  }", "  let z = 1_u64;"]), [lets]),
+  ("a statement that declares a reference",
+    mainOf (words ++ ["  let r = &x;", "  set y = 1_u64;"]), [lets, ([2], 2, .run)]),
+  ("one that rebinds a reference",
+    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let z = 1_u64;"]), [lets, ([3], 2, .run)]),
+  ("one that rebinds it in a branch",
+    mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    set r = &y;", "  }", "  let z = 1_u64;"]),
+    [lets, ([3], 2, .run)]),
+  ("two members rebind the same reference",
+    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  set r = &x;"]), [lets]),
+  ("a sibling would form an alias from the old copy",
+    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let q = r;"]), [lets]),
+  ("a declaration beside a use of its result", mainOf (words ++ ["  let r = &x;", "  let z = r^;"]), [lets]),
+  ("a delivery may name a binding that ends with the member",
+    mainOf (words ++ ["  let r = if x == 0_u64 {", "    let t = 1_u64;", "    give &t;", "  } else {",
+      "    give &y;", "  }", "  let z = 1_u64;"]), [lets]),
+  ("a reference to an element beside a write of that element",
+    mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a[0_u64] = 1_u64;"], [([1], 2, .run)]),
+  ("a reference formed before replacement (#2118)",
+    mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a = array_filled::<u64, 3>(value: 1_u64);"], []),
+  ("a reference formed after replacement (#2118)",
+    mainOf [array "a" 3, "  set a = array_filled::<u64, 3>(value: 1_u64);", "  let r = &a[0_u64];"], []),
   ("an iteration that rebinds an outer reference is no member (#2116)",
     mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    set r = &y;"]), [lets]),
   ("one that leaves the reference as it is", mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    let z = i;"]),
