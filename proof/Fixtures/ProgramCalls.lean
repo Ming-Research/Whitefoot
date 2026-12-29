@@ -408,3 +408,33 @@ def rowAnswers : Bool := Id.run do
 #guard rowAnswers
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- Sharing the holder facts does not force agreement. One changed
+record argument must still fail the comparison at this occurrence. -/
+def argumentControl : Bool := Id.run do
+  let b := builtOf given beforeRebind
+  let o := outerOf b
+  let some f := b.source.fns.find? (fun f => f.params == ["a", "b"]) | return false
+  let some r := recordBody b f | return false
+  let some (i, stmt) := r.statement [0] | return false
+  let some boundary := b.boundary? r.caller | return false
+  let body : Body Ty := { params := boundary.bodyParams, nodes := [{}] }
+  let I := b.relationInput
+  let raw := stateAnswers I (fun _ _ => none) [body] (fun _ _ => none) 0
+  let flow := boundaryFacts b I boundary body [] raw
+  let some use := r.atUse I flow [0] i 0 0 [] [(stmt.site, .at 1)] (raw 0) | return false
+  let some [(_, site)] := r.callsAt o (functionsOf b o (fun _ => none))
+    { use.places with value := fun _ => use.env.name (.at 1) } i stmt | return false
+  let [first, second] := site.args | return false
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  let arg : Arg Ty := .ref ⟨.binding "a", [.deref]⟩
+  let q : Query Ty := .apart ⟨.refParam "a", []⟩ ⟨.refParam "b", []⟩
+  return use.node.sameArg use.state arg first && !use.node.sameArg use.state arg second &&
+    !use.node.pr q && flow.answers 0 q && (use.node.withRow boundary).pr q
+
+#guard argumentControl
+
+end Kernel.ReadProgram.Fixtures
