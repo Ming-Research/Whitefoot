@@ -119,6 +119,17 @@ private theorem simple_ready {fuel : Nat} (ne : x.text ≠ "(") (lower : x.shape
   · exact .value mode rfl sel
   · exact .value mode rfl sel
 
+def bindingRight (move : Bool) (k : Tree) : Option Tree :=
+  if k.prod == "call" then some (.node "expr" [k])
+  else if letRights.contains k.prod then k.kids.find? (·.prod == "expr")
+  else if k.prod == "place" && move then some (.node "expr" [.node "atom" [wordLeaf "move", k]])
+  else none
+
+private theorem last_right (f : Tree → Option Tree) {a b c d e : Tree}
+    (ha : f a = none) (hb : f b = none) (hc : f c = none) (hd : f d = some e) :
+    ([a,b,c,d].findSome? f).toList = [e] := by
+  simp only [List.findSome?_cons, ha, hb, hc, hd] <;> rfl
+
 theorem simple_after (stmt : pi.stmt = .node "let_stmt" [.leaf l, .leaf x, .leaf eq, .node p ks])
     (h : Within (pi.fuel / 2) pi.stmt) (ne : x.text ≠ "(") (lower : x.shape = .lower)
     (kind : p ∈ letRights) :
@@ -139,11 +150,12 @@ theorem simple_after (stmt : pi.stmt = .node "let_stmt" [.leaf l, .leaf x, .leaf
   obtain ⟨e, found, orig⟩ := get
   have one : rowExprs pi.stmt = [e] := by
     rw [stmt]
+    let kids := [Tree.leaf l, .leaf x, .leaf eq, .node p ks]
+    change (kids.findSome? (bindingRight (hasLeaf kids "move"))).toList = [e]
+    refine last_right (a := .leaf l) (b := .leaf x) (c := .leaf eq) (d := .node p ks)
+      (bindingRight (hasLeaf kids "move")) rfl rfl rfl ?_
     simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at kind
-    rcases kind with rfl | rfl | rfl | rfl <;>
-      change (match ks.find? (·.prod == "expr") with
-        | some b => some b
-        | none => (none : Option Tree)).toList = [e] <;> rw [found] <;> rfl
+    rcases kind with rfl | rfl | rfl | rfl <;> exact found
   refine ⟨by rw [one]; simpa using orig, ?_⟩
   unfold effective
   cases move : partMove? pi.scope pi.stmt with
