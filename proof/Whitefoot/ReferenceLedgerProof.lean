@@ -331,7 +331,7 @@ theorem arrives_twice (now : String → LastBound) (key : String) :
   | none => rfl
   | some pair =>
     obtain ⟨loop, names⟩ := pair
-    dsimp only
+    simp only [Option.bind_some]
     cases found : names.find? (fun x => targetName loop x == key) with
     | none => rfl
     | some x =>
@@ -1323,9 +1323,12 @@ private theorem outputs_empty {prm : RowParams} {src : Source} {f : SourceFn} {o
   | none => simp [eq] at made
   | some pair =>
     obtain ⟨x, t⟩ := pair
-    simp only [eq, Option.any_some, Bool.not_eq_true] at outside
-    simp only [eq, Option.bind_some, outside, Bool.false_eq_true, ↓reduceIte] at made
-    cases made
+    simp only [eq, Option.any_some] at outside
+    simp only [eq, Option.bind_some] at made
+    split at made
+    · rename_i present
+      exact outside present
+    · cases made
 
 theorem sitesNoOutputs (base : SourceCodeK) : (siteCodeOf base).NoOutputs := by
   intro s hs f fn m hm
