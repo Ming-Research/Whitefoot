@@ -524,3 +524,4 @@ import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions
 import Fixtures.WindowInputs
+import Fixtures.BoundaryWalk
