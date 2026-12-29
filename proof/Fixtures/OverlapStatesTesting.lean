@@ -253,6 +253,8 @@ namespace LoopSelection
 
 open Kernel Fixture OverlapStatesProbe
 
+local instance : DecidableEq Ty := Ty.decEq
+
 -- Read the offset and its base from the actual assignment of the iteration.
 def inspect : Except String Unit := do
   let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
