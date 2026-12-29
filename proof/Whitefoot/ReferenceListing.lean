@@ -551,8 +551,8 @@ theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} 
     (here : c.code.siteAt f.point = some s) (found : c.code.base.source.fn? s.fn = some fn)
     (form : s.form = .run) (source : s.solo[j]? = some (.statement s.first p))
     (info : posInfo fn p = some pi)
-    (shape : e.1 = { fn := s.fn, pos := p,
-      caller := some (.member (runMember s.fn fn inside f.act p pi given)) })
+    (shape : e.1 =
+      { fn := s.fn, pos := p, caller := some (.member (runMember s.fn fn inside f.act p pi given)) })
     (rooted : f.point.Rooted)
     (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
               ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r) :
@@ -678,5 +678,54 @@ theorem starterFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     exact pass
 
 #print axioms starterFrame
+
+/-- Retain the entry index even when different statements construct
+identical launch arguments. -/
+private theorem mappedEntry {A B E : Type} {buildEntry : A → Except E B} {xs : List A}
+    {ys : List B} {j : Nat} {y : B} (done : xs.mapM buildEntry = .ok ys) (atY : ys[j]? = some y) :
+    ∃ x, xs[j]? = some x ∧ buildEntry x = .ok y := by
+  induction xs generalizing j ys with
+  | nil =>
+    rw [List.mapM_nil] at done
+    cases done
+    simp at atY
+  | cons x xs ih =>
+    rw [List.mapM_cons] at done
+    cases first : buildEntry x with
+    | error => rw [first] at done; cases done
+    | ok b =>
+      cases rest : xs.mapM buildEntry with
+      | error => rw [first, rest] at done; cases done
+      | ok bs =>
+        rw [first, rest] at done
+        cases done
+        cases j with
+        | zero =>
+          have same : b = y := Option.some.inj atY
+          subst b
+          exact ⟨x, rfl, first⟩
+        | succ i => exact ih rest (j := i) atY
+
+/-- A successful run produces exactly the slots for its source list.
+This also covers a member which never takes its assignment branch. -/
+theorem runEntries {c : SiteCode} {s : SourceSite} {fn : SourceFn} {pt : SourcePt}
+    {act : ActId} {es : Launch.Entries SourcePt}
+    (form : s.form = .run)
+    (made : s.positions.mapM (siteMember c.base.params c.base.source s fn pt.inside act pt.refs) = .ok es) :
+    (∀ member ∈ s.solo, ∃ j e, es[j]? = some e ∧ s.solo[j]? = some member) ∧
+    (∀ j e, es[j]? = some e → ∃ p, s.solo[j]? = some (.statement s.first p) ∧
+      siteMember c.base.params c.base.source s fn pt.inside act pt.refs p = .ok e) := by
+  have len : es.length = s.solo.length := by
+    simp [mapM_ok_length made, SourceSite.solo, form]
+  constructor
+  · intro member mem
+    obtain ⟨j, get⟩ := List.mem_iff_getElem?.mp mem
+    have lt : j < es.length := by rw [len]; exact (List.getElem?_eq_some_iff.mp get).1
+    exact ⟨j, _, List.getElem?_eq_getElem lt, get⟩
+  · intro j e entry
+    obtain ⟨p, atP, created⟩ := mappedEntry made entry
+    exact ⟨p, by simp [SourceSite.solo, form, atP], created⟩
+
+#print axioms runEntries
 
 end Kernel.ReferenceChecks
