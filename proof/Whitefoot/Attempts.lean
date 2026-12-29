@@ -191,6 +191,8 @@ def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : Nod
   recordsFollow c.tc val entry act (nodeCaptures c val act before st0 node.evs) acc &&
     rowSourcesTo c prog val entry rt act before accs.length ⟨st0, 0, 0, []⟩ node.evs &&
     variantsHeldTo (keyWidths val) c before accs 0 0 st0 node.evs &&
+    completedCrossings c val entry before act accs (nodeAccesses (keyWidths val) c st0 node.evs)
+      (match row.attempt r with | .access .. => some now | _ => none) &&
     match row.attempt r with
     | .finish => true
     | .outside why => stuckOwner why != some .ownership
@@ -224,7 +226,7 @@ end
 /-! ## An atomic statement's header -/
 
 /-- Whether `check` holds of each read an evaluation of a guard's test
-attempts, given the reads before it, and of a reason the test gives itself.
+attempts, given the reads before it, and at a result or a stop after the last read.
 The evaluation goes on as `evalTest` does. -/
 def Test.attemptsAll (holding : List ObjId) (check : Test → List Access → Bool) :
     Test → Store → List Access → Bool
@@ -235,7 +237,7 @@ def Test.attemptsAll (holding : List ObjId) (check : Test → List Access → Bo
       | .word _, _, _ => true
       | _, true, some h => attemptsAll holding check (k h) s (acc ++ [a])
       | _, _, _ => true
-  | .result _, _, _ => true
+  | .result b, _, acc => check (.result b) acc
   | .outside why, _, acc => check (.outside why) acc
 
 section
@@ -256,6 +258,8 @@ read is not said to be defined. -/
 def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (frames : List (Frame P)) (val : Valuation) (now : Store) (act : ActId) (st0 : AState Ty)
     (node : Node Ty) (t : Test) (acc : List Access) : Bool :=
+  completedCrossings c val now (fun _ => some now) act acc (guardReads (keyWidths val) c st0 node)
+    (match t with | .read .. => some now | _ => none) &&
   match t with
   | .read p _ =>
     let a : Access := { kind := .read, place := p }

@@ -500,4 +500,33 @@ private def formalRead := ordered readerAct formalCtx formalState formalStore ‚ü
 #guard !formalRead [v readerAct "p", v act "f", v act "f", byte child]
 #guard !formalRead [v readerAct "p", byte child, v act "f"]
 
+-- Neither input to this comparison is computed from the other.
+private def association (result target : ObjId) : Bool :=
+  crossingResult { ctx with body := reader "Frozen<u8>" } innerByte 0
+    (some (.owned (.handle result))) (some (.one (byte target)))
+
+#guard association child child
+#guard association other other
+#guard !association child other
+#guard !association other child
+#guard crossingResult ctx (via "f") 0 (some (.owned (.handle link))) (some (.one (byte link)))
+#guard !crossingResult ctx (via "f") 0 (some (.owned (.handle link))) (some (.one (byte child)))
+#guard crossingResult ctx (via "f") 2 (some (.owned (.handle child))) (some (.one (byte child)))
+#guard crossingResult ctx (via "f") 0 (some (.owned (.handle link))) none
+#guard !crossingResult ctx (via "f") 0 (some (.owned (u8 7))) none
+
+private def guardAttempt (h : Held) (next : Test) : Bool :=
+  let s := readStore (some h)
+  let node : Node String := { evs := [.atomicBegin "state" (wholeOf "shared") { guard := [innerByte] }] }
+  let b := { reader "Frozen<u8>" with nodes := [node], locals :=
+    [("f", "Frozen<u8>", .own), ("shared", "Shared<u8>", .own)] }
+  let check := guardRealizes { ctx with body := b } [b] { node := some }
+    cutStrand.frames Sym.own s act {} node
+  Test.attemptsAll [] check (.read (v act "f") fun _ => next) s []
+
+#guard guardAttempt (.owned (.handle child)) (.result true)
+#guard !guardAttempt (.owned (u8 7)) (.result true)
+#guard guardAttempt (.owned (.handle child)) (.read (byte child) fun _ => .result true)
+#guard !guardAttempt (.owned (.handle child)) (.read (byte other) fun _ => .result true)
+
 end Probe.FrozenContents

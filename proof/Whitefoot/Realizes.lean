@@ -28,11 +28,11 @@ structure KeyRead where
   byte : Option Nat
   deriving DecidableEq
 
-/-- What a static access with no written place of its own is of, where its
-locations do not say: a read of a map's key, or the one access of the word of
+/-- What the locations of a static access alone do not say: a read of a map's key, or the one access of the word of
 the one-word cell that the handle at `handle` names, a claim where `claim`
-says so [SHARE-3]. -/
+says so [SHARE-3], or the operand and step that require a handle read. -/
 inductive Subject (Ty : Type) where
+  | crossing (operand : RPlace Ty) (index : Nat)
   | key (read : KeyRead)
   | word (handle : RPlace Ty) (claim : Bool)
   deriving DecidableEq
@@ -116,7 +116,9 @@ names the state it is rooted at [SHARE-2], then, step by step, the binding each
 captured symbol is read from, and the descriptor words a subscript, range,
 page or part step reads from the storage before it. A key step reads the
 binding of its reference and the bytes it names, as many as `kw` gives
-(`keyAccesses`); a segment step reads its index.
+(`keyAccesses`); a segment step reads its index. Each written content
+step reads its handle at the prefix before that step. A reference already
+captured inside the object has no such step in its written suffix.
 
 A segment index or `all` as the last written step is the formation of the
 reference, for OP-4 admits a run selector only there, below its length and
@@ -145,6 +147,7 @@ def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace 
     let reads := fun (t : Ty) =>
       if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
     match written[n]? with
+    | some .content => [⟨.read, pre, false, some base, some (.crossing p (d + n))⟩]
     | some (.index t i) => symRead c.body i ++ reads t
     | some (.key i) => keyAccesses kw c.body st i
     | some (.segment _ i) => symRead c.body i ++ (if last then [wordRead pre base Layout.bounds] else [])
@@ -3016,6 +3019,57 @@ def wordHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → O
     | _ => false
   | _ => false
 
+/-- What the access at index `n` of the row found at its place: the value
+there in the store just before it. -/
+def foundAt (before : Nat → Option Store) (accs : List Access) (n : Nat) : Option Held := do
+  let a ← accs[n]?
+  let s ← before n
+  s.get? a.place
+
+/-- The attempted address ends at the handle. Checking its declared type
+does not inspect the value that the read is about to fetch. -/
+def crossingAddress (c : Ctx Ty) (p : RPlace Ty) (i : Nat) : Bool :=
+  p.steps[i]? == some .content &&
+    ((c.body.placeTy c.tc (p.take i)).bind c.tc.frozenType).isSome
+
+/-- A successful resolution read returns a handle. If the next selection
+uses this crossing, compare the object at this step, even when a later
+crossing selects another object. A stop owes only the read result. -/
+def crossingResult (c : Ctx Ty) (p : RPlace Ty) (i : Nat) (result : Option Held)
+    (selected : Option Sel) : Bool :=
+  crossingAddress c p i &&
+    match result with
+    | some (.owned (.handle o)) => selected.all fun
+      | .one q => q == ⟨.frozen o, []⟩
+      | .elems .. => false
+    | _ => false
+
+/-- Compare earlier successful reads with their own pre-stores. The next
+attempt, if present, contributes a selection, never a read result. -/
+def completedCrossings (c : Ctx Ty) (val : Valuation) (entry : Store)
+    (before : Nat → Option Store) (act : ActId) (accs : List Access)
+    (ss : List (SAccess Ty)) (attempt : Option Store) : Bool :=
+  (List.range accs.length).all fun n =>
+    match ss[n]?.bind (·.subject) with
+    | some (.crossing p i) =>
+      let result := foundAt before accs n
+      -- A symbol or key read may intervene before the first dependent
+      -- place. Do not look past the cut or inspect a later read result.
+      let limit := accs.length + (if attempt.isSome then 1 else 0)
+      let intervening := ((ss.drop (n + 1)).take (limit - (n + 1))).takeWhile fun a =>
+        a.kind == .read && a.place.isNone
+      let next := n + 1 + intervening.length
+      let useAt := if next < accs.length then before next else if next == accs.length then attempt else none
+      match useAt, ss[next]?.bind (·.place) with
+      | some now, some q =>
+        if q.take (i + 1) == p.take (i + 1) then
+          let st := formationStore entry now act p.root
+          (resolvePlaceWith (selStep c.tc val now) c.body st act [] (p.take (i + 1))).any fun z =>
+            crossingResult c p i result (some z)
+        else crossingResult c p i result none
+      | _, _ => crossingResult c p i result none
+    | _ => true
+
 /-- Whether an access a step makes after the records `prior` of its row is
 at the written place of the static access it realizes, resolved as the step
 makes it [REF-1, EXEC-5]: a referent step through a reference variable reads
@@ -3050,6 +3104,9 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root →
     let rt := RowEdit.writtenTy c val entry now rt act (boundSoFar act prior) (boundSelectors act prior) p
     match RowEdit.fresh c val entry now rt act (boundSoFar act prior) p with
     | some sel => sel.places.contains a.place && RowEdit.editTyped c now rt a p &&
+        (match s.subject with
+        | some (.crossing operand i) => a.kind == .read && p == operand.take i && crossingAddress c operand i
+        | _ => true) &&
         (a.kind != .read || RowEdit.lengthPlace c.tc now rt a.place ||
           s.locs.any fun l =>
             l.stored c.tc val (formationStore entry now act l.known.root) act a.place ||
@@ -3059,6 +3116,7 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root →
   | none => s.subject.all fun
     | .key r => keyHeld c val entry now rt act prior a r
     | .word h _ => wordHeld c val entry now rt act prior a h
+    | .crossing .. => false
 
 /-- `accessHeld` of each access among a row's records `es`, each with the
 records before it, `prior` and those of `es` before it, in the store before
@@ -3079,7 +3137,8 @@ def accessesHeldFrom (c : Ctx Ty) (val : Valuation) (entry : Store) (before : Na
 static access, resolved as the step makes it (`accessHeld`). -/
 def accessesHeld (c : Ctx Ty) (val : Valuation) (entry : Store) (before : Nat → Option Store)
     (rt : Store → Root → Option Ty) (act : ActId) (evs : List RowEvent) (ss : List (SAccess Ty)) : Bool :=
-  accessesHeldFrom c val entry before rt act [] evs ss
+  accessesHeldFrom c val entry before rt act [] evs ss &&
+    completedCrossings c val entry before act (RowEvent.accesses evs) ss none
 
 /-- The place an event forms for reference variable `x` it binds: a
 formation's place, a range formation's base extended by its range step, or a
@@ -3883,13 +3942,6 @@ def openStateFit {P : Type} (c : Ctx Ty) (entry after : Store) (act : ActId)
       match c.body.decl? y, boundState entry act y with
       | some (t, .ref), some q => holdsFitExcept c.tc after t q holes
       | _, _ => false
-
-/-- What the access at index `n` of the row found at its place: the value
-there in the store just before it. -/
-def foundAt (before : Nat → Option Store) (accs : List Access) (n : Nat) : Option Held := do
-  let a ← accs[n]?
-  let s ← before n
-  s.get? a.place
 
 /-- What the access at index `n` of the row left at its place: the value
 there in the store just after it. -/
