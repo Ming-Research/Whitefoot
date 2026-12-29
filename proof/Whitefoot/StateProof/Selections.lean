@@ -2165,6 +2165,7 @@ theorem saved_part {t s : State σ} {v : SValuation} {entry S : Store} {root ver
       rw [ownedAt_suffix, hu0]
       show c.at? (r' ++ m) = u.at? m
       rw [rel_at?_append, hat']
+      rfl
 
 /-- A version read along the path of a run's place holds each element of the
 run where the store does. -/
