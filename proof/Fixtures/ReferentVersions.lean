@@ -518,6 +518,44 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
 
 #eval SuppliedCallStates.report "linked window return" [takingStates, takingWhole]
 
+open Kernel.ObligationProblem in
+private def lengthProblem {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (root : String)
+    (goal : Stated) : Option (Bool × Nat × Nat) := do
+  let us := goal.readUses
+  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
+  let g ← goal.checkedValues σ m []
+  let typed := mappedTyped st t m us
+  let made := mappedMade m us
+  let p ← problemOf t typed [] true g [] made
+  let E := envOf t typed made t.facts [] true g
+  let ver ← st.rootVer root
+  let (v, path) ← (E.nameVer (.node ver)).toOption
+  let a ← (E.endAt {} v path (.measure "len")).toOption
+  let .rel lit := p.goal | none
+  let eqs := p.facts.filter fun f => match f.2 with
+    | .eq _ => true
+    | _ => false
+  return (lit.atoms.contains a, eqs.length, (Der.complete p .negated).1.atomCount)
+
+/-- A forwarded first read must use the length already named by the
+requirement. Compare the actual problem with the direct read in that view. -/
+private def takeProblems (p : SuppliedCallStates.Prog) : Option ((Bool × Nat × Nat) × (Bool × Nat × Nat)) := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, before, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let st := (← Kernel.stateAt c p.derives pt).applyAll before
+  let (root, d) ← st.known.head?
+  let (view, args) := callArgView st info
+  let [.holds _ _ direct _] := info.owed [.name d.parameter] | none
+  let [.holds _ _ forwarded _] := info.owed args | none
+  return (← lengthProblem view root direct, ← lengthProblem view root forwarded)
+
+#eval show IO Unit from do
+  for p in [takingWhole, takingStates] do
+    let some (direct, forwarded) := takeProblems p | throw (IO.userError s!"{p.what}: no length problem")
+    IO.println s!"{p.what}: direct {repr direct}, forwarded {repr forwarded}"
+    unless direct.1 && direct == forwarded do throw (IO.userError s!"{p.what}: length problem changed")
+
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
 
@@ -581,6 +619,14 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
       | some name => !sourceCall && name == op
       | none => sourceCall && call.info.callee == op
     if matchesTarget then
+      if op == "take_back" then
+        let m := (callReadMap p.setting before call.info).2
+        for shift in [false, true] do
+          let probe := values.supply (m.inputs.map fun i =>
+            let es := if i.atEntry then [7] else []
+            (i.name, some (.owned (StateCounter.CallValues.slots (if shift then 8 :: es else es) 4))))
+          let report := checkCovers p.setting next returned probe (fun _ => "")
+          dbg_trace "take shifted={shift} inputs={m.inputs.length} problems={report.problems}"
       let some (root, _) := writes.find? (fun (r, _) =>
         (before.formal? r).isSome && !ownWritesB before w returned r)
         | throw s!"{op} did not distinguish the old version"
