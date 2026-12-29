@@ -44,8 +44,8 @@ theorem Owes.scope {f : Frame SourcePt} (plain : x.reach.redirect = [])
   obtain ⟨⟨q, d⟩, mem, eq⟩ := List.mem_map.mp (sub.subset List.mem_cons_self)
   cases eq
   obtain ⟨⟨r, v⟩, hr, eq⟩ := List.mem_map.mp mem
-  cases eq
   obtain ⟨k, hk⟩ := slots (r, v) hr
+  cases eq
   rw [Strand.reached, plain] at root
   obtain ⟨same, rfl⟩ := Root.binding.inj (root.symm.trans hk)
   exact .inr ⟨f, fs, rfl, same⟩
@@ -70,6 +70,7 @@ theorem Owes.retiring {a : ActId} (plain : x.reach.redirect = [])
       rw [Strand.reached, plain] at root
       obtain ⟨rfl, _⟩ := Root.binding.inj (root.symm.trans hk)
       left
+      change d ∈ FrameReach.drops (releasesAt x rel ++ [.drop d])
       rw [FrameReach.drops_append]
       exact List.mem_append_right _ List.mem_cons_self
     · exact ih (fun z hz => slots z (List.mem_cons_of_mem _ hz)) p w rest sub
@@ -110,10 +111,16 @@ theorem Owes.pending {q : Pending} {e : List Effect} (h : Owes x.frames (q :: x.
       split at ran
       · cases ran
       rename_i ob _
-      repeat' split at ran
-      all_goals first
-        | (cases ran; cases mem; done)
-        | (cases ran; cases List.mem_singleton.mp mem; cases ob.kind <;> simp [ObjKind.root])
+      split at ran
+      · cases ran
+      cases receiver <;> simp only at ran
+      · split at ran
+        · cases ran
+          cases List.mem_singleton.mp mem
+          cases kind : ob.kind <;> simp [kind, ObjKind.root]
+        · cases ran
+      · repeat' split at ran
+        all_goals first | (cases ran; done) | (cases ran; cases mem)
     · cases step
   | drop act =>
     simp only [pendingStep] at step
