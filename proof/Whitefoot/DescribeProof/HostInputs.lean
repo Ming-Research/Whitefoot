@@ -458,6 +458,36 @@ theorem passed_ranges (agree : DeclarationAgrees R src t sig ty written d)
   rw [← eq, agree.ranges p (List.mem_of_getElem? there)]
   exact Option.some.inj modes
 
+/-- Declared calls have no separate value accesses. Only a host with
+reference parameters needs a comparison of observed places. -/
+theorem host_compared {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {v : SValuation}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {bindings : List (String × Held)}
+    (declared : CallEdges.Given (R.stateParams src) before info)
+    (formed : info.argumentsFormed st = true) (ret : ReturnArgs (R.setting src) st info v params)
+    (pass : passArgs t.params (params.map (·.held)) = .ok bindings) (store : Store)
+    (checked : (∃ p ∈ t.params, p.2 ≠ .owned) →
+      comparedApart (R.setting src) info.sig store params [] = true) (u : SValuation) :
+    callCompared (R.setting src) st info u store params = true := by
+  have accesses := InPlaceCalls.accesses_none (R := R) (src := src) declared
+  by_cases refs : ∃ p ∈ t.params, p.2 ≠ .owned
+  · unfold callCompared
+    rw [accesses, List.mapM_nil]
+    exact checked refs
+  have empty := no_reference_inputs (t := t) (passed_modes pass).2 refs
+  unfold referenceInputs at empty
+  have owned : ∀ e ∈ params, ∃ w, e.held = .owned w := by
+    intro e he
+    have off := List.filter_eq_nil_iff.1 empty e.held (List.mem_map_of_mem he)
+    cases eq : e.held with
+    | owned w => exact ⟨w, rfl⟩
+    | ref .. | range .. => rw [eq] at off; exact (off rfl).elim
+  apply InPlaceCalls.compared_none accesses
+  intro p hp
+  rw [← ret.1] at hp
+  obtain ⟨e, he, rfl⟩ := List.mem_map.1 hp
+  exact (InPlaceCalls.value_passed formed ret owned he).1
+
 /-- Use one covered valuation to recover the parameter entries. Every
 other valuation gives those same entries up to the unused root names. -/
 theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
@@ -481,7 +511,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     (built : callInfoBy value
       { callee := t.name, decl := d, args := (t.params.map (·.1)).zip trees, way := .target t }
       nm result site = some (before, info))
-    (reads : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    (reads : (∃ p ∈ t.params, p.2 ≠ .owned) → ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ (i : Nat) n a (x : Held) as y, (t.params.map (·.1))[i]? = some n → trees[i]? = some a →
       value (nm s!"argument {n}") a = some (as, y) → x.targets.isSome = true →
       ∀ start finish pre here post left right, events = acc ++ (pre ++ here ++ post) →
@@ -497,9 +527,11 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
     StoresFold a1 ∧ StoreTyped (R.setting src) (st.applyAll before) a1 ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
+      (((∃ p ∈ t.params, p.2 ≠ .owned) → comparedApart (R.setting src) info.sig a1.store params [] = true) →
+        ∀ u, callCompared (R.setting src) (st.applyAll before) info u a1.store params = true) ∧
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ReturnArgs (R.setting src) (st.applyAll before) info v params := by
-  obtain ⟨_, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
+  obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
   have transfer := EntryRows.owed_transfer h.reads owed at_.state
   obtain ⟨wf, folds, v, hv, cov⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
@@ -518,19 +550,20 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
       (∃ p ∈ t.params, p.2 ≠ .owned) →
       (operands (st.applyAll before) info v).map (·.targets.isSome) = hs.map (·.targets.isSome) →
       referenceInputs (operands (st.applyAll before) info v) = referenceInputs hs := by
-    intro val valid cover _ modes
+    intro val valid cover refs modes
     refine target_operands agree walk pass good ctx ?_ built modes ?_
     · rfl
     · intro i n a x as y name tree evaluated ref start finish pre here post split_ left one right
-      exact reads val valid cover i n a x as y name tree evaluated ref start finish pre here post _ _
+      exact reads refs val valid cover i n a x as y name tree evaluated ref start finish pre here post _ _
         (order.trans (congrArg (fun es => acc ++ es) split_)) left one right
   have held := operands_of_references agree formed pass ctx good ret owned control (actual v hv cov)
-  have ranges := passed_ranges agree (ret.1.trans (by rw [ctx])) (bindings := bindings) (by rw [held]; exact pass)
+  have passedArgs : passArgs t.params (params.map (·.held)) = .ok bindings := by rw [held]; exact pass
+  have ranges := passed_ranges agree (ret.1.trans (by rw [ctx])) passedArgs
   obtain ⟨targets, passed⟩ := host_passed agree formed same ctx good
     ret ranges owned places
   refine ⟨destination, resumed, waits_, callee.trans same, kind, same, contract, ctx, type.trans agree.result.1,
     folds, InPlaceCalls.covered_typed h.laws wf (InPlaceCalls.arguments_rooted good) cov,
-    params, targets, passed, ?_⟩
+    params, targets, passed, host_compared (R := R) (src := src) (t := t) declared good ret passedArgs a1.store, ?_⟩
   intro u hu cover
   obtain ⟨other, args_, _, owned_, _⟩ := each u hu cover
   have otherHeld := operands_of_references agree formed pass ctx good args_ owned_ control (actual u hu cover)
