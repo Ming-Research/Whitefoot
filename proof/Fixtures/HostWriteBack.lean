@@ -152,6 +152,9 @@ private def bounds (route : Option Route) : List Ensures :=
   [⟨route, .rel (.cmp .le (.name "start") (.name "next"))⟩,
    ⟨route, .rel (.cmp .le (.name "next") (.name "end"))⟩]
 
+private def nextRoute : Route :=
+  { result := none, variant := "Ok", binds := [{ field := "value", bound := "next" }] }
+
 private def offsetRoute : Route :=
   { result := none, variant := "Some", binds := [{ field := "value", bound := "offset" }] }
 
@@ -162,8 +165,7 @@ private def offsetBounds : List Ensures :=
 private def stablePosts (es : List Ensures) : Bool :=
   es.all fun e => (e.atResult "result").1.stable
 
-#guard stablePosts (bounds (some { result := none, variant := "Ok",
-  binds := [{ field := "value", bound := "next" }] }))
+#guard stablePosts (bounds (some nextRoute))
 #guard stablePosts (bounds none)
 #guard stablePosts offsetBounds
 
