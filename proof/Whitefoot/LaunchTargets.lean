@@ -1,4 +1,5 @@
 import Whitefoot.LaunchFrames
+import Whitefoot.MemberSteps
 import Whitefoot.OwnProofs.TargetIdentities
 
 /-! # Saved selections in the names of a launching frame [REF-1] -/

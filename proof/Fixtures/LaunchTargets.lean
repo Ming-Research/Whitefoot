@@ -1,7 +1,6 @@
 import Fixtures.FormedReferences
 import Whitefoot.LaunchTargets
 import Whitefoot.LaunchHistory
-import Whitefoot.MemberSteps
 
 /-! # Reading a saved target at a launch [REF-1]
 
