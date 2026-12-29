@@ -66,12 +66,12 @@ theorem binding {ks : List Tree} (h : ReadRecords.Good (.node "let_stmt" ks)) : 
     obtain ⟨ck, _, rfl, last⟩ := seq_ref tail
     obtain ⟨semi, _, rfl, _, done⟩ := seq_term last
     cases inv_seqNil done
-    exact .tuple l x pre ck semi (eq_of_beq sat) (plain_list front (by simp [refsE, refsL]))
+    exact .tuple l x pre ck semi (eq_of_beq sat) (plain_list front (by simp [refsE, refsL, k]))
   · obtain ⟨_, _, rfl, ty, more⟩ := inv_seqCons rhs
     obtain ⟨pre, _, rfl, front, tail⟩ := inv_seqApp
       (xs := [k "(", .opt (.alt [.seq [r "fieldbind_list", .opt (.seq [k ",", k ".."])], k ".."]),
         k ")", k "=", .opt (k "move")]) (ys := [r "place", k ";"]) more
-    have kept := plain_list front (by simp [refsE, refsL, letRights])
+    have kept := plain_list front (by simp [refsE, refsL, k, r, letRights])
     obtain ⟨ps, _, rfl, last⟩ := seq_ref tail
     obtain ⟨semi, _, rfl, _, done⟩ := seq_term last
     cases inv_seqNil done
@@ -141,7 +141,7 @@ theorem simple_after (stmt : pi.stmt = .node "let_stmt" [.leaf l, .leaf x, .leaf
     rw [stmt]
     simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at kind
     rcases kind with rfl | rfl | rfl | rfl <;>
-      change (ks.find? (·.prod == "expr")).toList = [e] <;> rw [found] <;> rfl
+      simp only [rowExprs, Tree.prod, Tree.kids, List.findSome?_cons, found] <;> rfl
   refine ⟨by rw [one]; simpa using orig, ?_⟩
   unfold effective
   cases move : partMove? pi.scope pi.stmt with
@@ -154,6 +154,6 @@ theorem simple_after (stmt : pi.stmt = .node "let_stmt" [.leaf l, .leaf x, .leaf
     simp only [Option.map_some, Option.getD_some, same, stmt]
     simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at kind
     rcases kind with rfl | rfl | rfl | rfl <;>
-      exact simple_ready (l := l) (eq := eq) ne lower (by decide) sel
+      exact simple_ready (l := l) (eq := eq) ne lower (by exact of_decide_eq_true rfl) sel
 
 end Kernel.FormedRows
