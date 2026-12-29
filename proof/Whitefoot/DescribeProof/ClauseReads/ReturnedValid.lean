@@ -203,7 +203,8 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
       compared⟩ := call_sides h.static from_.1 from_.2.2.2.2.2.1
         (Realized.run_running.mp (SharesKept.running_of from_ pending₀ mode₀ stack)) stack row
     obtain ⟨pos, begun, checked, clear⟩ :=
-      CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above path.above))
+      CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1
+        (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path.above)))
         pending₀ mode₀ stack row point caller atNode last called body
     refine returned_of h.static code begun checked path ownedₙ running res act hf name entered owed ht through param apart
       (fun boundary' of' i' p' hi mode' rd hrd eq u ts given targets => ?_) root refers

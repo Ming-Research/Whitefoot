@@ -226,8 +226,8 @@ wait. Only the begin machine must have executed a row. The later store may
 differ from the waiting machine's at the bindings just written and at the
 reserved names, since the prefix reads none of them. -/
 theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
-    (d : RowDone D SourcePt Ty) (attempts : RowsAttemptTheirNode d.R)
-    (headers : HeadersMatchTheirStatements d.R)
+    (d : RowDone D SourcePt Ty) (attempts : d.R.RowsAttemptTheirNode)
+    (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])
