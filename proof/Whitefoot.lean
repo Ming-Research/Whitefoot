@@ -2256,6 +2256,7 @@ import Whitefoot.DescribeProof.ReferentVersions.PointOperands
 import Whitefoot.DescribeProof.ReferentVersions.RunOperands
 import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
+import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields

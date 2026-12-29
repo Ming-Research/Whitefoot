@@ -167,15 +167,47 @@ private theorem CutAt.walks {o : ObservationPath} {steps : List RowStep} {base :
       · cases mem
   | measure => exact absurd List.mem_cons_self (fields _)
 
+private theorem cons_same {i j : Nat} {a b : Path} (head : i = j) (tail : a = b) :
+    i :: a = j :: b := by rw [head, tail]
+
+/-- Every strict prefix stops before the measure, if any. Keep the
+steps of this observation, even if another declaration covers the prefix. -/
+private theorem CutAt.shorter {o : ObservationPath} {steps : List RowStep}
+    (cut : CutAt σ ty o steps) (pre : q <+: steps.map RowStep.part)
+    (ne : q ≠ steps.map RowStep.part) :
+    ∃ xs, CutAt σ ty o xs ∧ (∀ i, RowStep.measure i ∉ xs) ∧ xs.map RowStep.part = q := by
+  induction cut generalizing q with
+  | stop => exact absurd (List.prefix_nil.mp pre) ne
+  | @field t f i el o steps field _ ih =>
+    cases q with
+    | nil => exact ⟨[], .stop, by simp, rfl⟩
+    | cons j tail =>
+      obtain ⟨head, rest⟩ := List.cons_prefix_cons.mp pre
+      obtain ⟨xs, walk, clean, eq⟩ := ih rest (fun same => ne (cons_same head same))
+      exact ⟨.field i :: xs, .field field walk, by simp [clean], cons_same head.symm eq⟩
+  | @payload t v f tag i el o steps field _ ih =>
+    cases q with
+    | nil => exact ⟨[], .stop, by simp, rfl⟩
+    | cons j tail =>
+      obtain ⟨head, rest⟩ := List.cons_prefix_cons.mp pre
+      obtain ⟨xs, walk, clean, eq⟩ := ih rest (fun same => ne (cons_same head same))
+      exact ⟨.payload tag i :: xs, .payload field walk, by simp [clean], cons_same head.symm eq⟩
+  | measure =>
+    cases q with
+    | nil => exact ⟨[], .stop, by simp, rfl⟩
+    | cons j tail =>
+      obtain ⟨head, rest⟩ := List.cons_prefix_cons.mp pre
+      exact absurd (cons_same head (List.prefix_nil.mp rest)) ne
+
 /-- The row's static field prefix supplies a typed replacement even
 when the selected write goes deeper, for example into a window slot. -/
-theorem returned_field_cut {o : ObservationPath} {part : ObservedPart}
+theorem returned_field_cut {steps : List RowStep} {o : ObservationPath} {part : ObservedPart}
     {row : List RowEntry} {e : RowEntry} {d : FormalReads} {r : String}
     {alive : String → Prop} {a b : Store} {z : Place} {keys : List Place}
     (laws : StateLaws σ) (value : ValueAt σ row alive a r d ty (.ref z keys) (some w))
     (mode : d.mode.isSome = false) (member : e ∈ row) (write : e.cat = .writes)
-    (param : e.path.param = d.parameter) (cut : CutAt σ ty o e.path.steps)
-    (fields : ∀ i, RowStep.measure i ∉ e.path.steps)
+    (param : e.path.param = d.parameter) (cut : CutAt σ ty o steps)
+    (fields : ∀ i, RowStep.measure i ∉ steps) (same : steps.map RowStep.part = e.path.below)
     (mem : part ∈ observePath σ idx o [] ty (ownedAt a z) false) (terminal : part.support = false)
     (there : ReferentThere σ b ty (.ref z keys))
     (actual : captureContents b (.ref z keys) = some y)
@@ -187,9 +219,11 @@ theorem returned_field_cut {o : ObservationPath} {part : ObservedPart}
   have eq := Option.some.inj (actual.symm.trans held)
   subst x
   have last : typedHeld σ (.owned y) ty = true := ok
+  rw [← same] at shapes
   obtain ⟨path, el, left, right⟩ := cut.walks laws fields mem terminal shapes
     (first w rfl) (Bool.and_eq_true_iff.mp last).2
-  exact (returned_cut_at laws value mode member write param rfl ⟨y, actual, last⟩ actual left right).1
+  rw [← same]
+  exact (returned_cut_at laws value mode member write param same ⟨y, actual, last⟩ actual left right).1
 
 /-- The remaining case is an actual difference below a declaration
 naming a measure. The declaration is kept even in this case. -/
@@ -212,7 +246,9 @@ theorem RowStart.field_or_measure {st : State σ} {info : CallInfo σ} {v : SVal
     (diff : w.at? q ≠ y.at? q) :
     (∃ cut, TypedCut σ body.row d ty (.ref z keys) w b.store cut ∧ cut <+: q) ∨
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.below <+: q ∧
-      ∃ i, RowStep.measure i ∈ e.path.steps := by
+      (∃ i, RowStep.measure i ∈ e.path.steps) ∧
+      ∀ other ∈ body.row, other.cat = .writes → other.path.param = d.parameter →
+        other.path.below <+: e.path.below → other.path.below = e.path.below := by
   have rooted := call_rooted formed
   obtain ⟨c, capture, fixed⟩ := root_capture laws cover rooted ret.1 (mem_of_lookup _ root)
   have same := Option.some.inj ((fixed d formal).symm.trans cap)
@@ -233,10 +269,20 @@ theorem RowStart.field_or_measure {st : State σ} {info : CallInfo σ} {v : SVal
   have pre : e.path.below <+: part.path := staticCut.under observed terminal
   have prefixPath := pre.trans (placeOf_order capture.apart physical (capture.path entry.1 p q atPath) above)
   by_cases measured : ∃ i, RowStep.measure i ∈ e.path.steps
-  · exact Or.inr ⟨e, he, write, param, prefixPath, measured⟩
+  · by_cases isolated : ∀ other ∈ body.row, other.cat = .writes → other.path.param = d.parameter →
+        other.path.below <+: e.path.below → other.path.below = e.path.below
+    · exact Or.inr ⟨e, he, write, param, prefixPath, measured, isolated⟩
+    simp only [Classical.not_forall, Classical.not_imp] at isolated
+    obtain ⟨other, ho, writesOther, sameRoot, preOther, ne⟩ := isolated
+    obtain ⟨xs, walk, clean, same⟩ := staticCut.shorter preOther ne
+    have sub := preOther.trans prefixPath
+    have shorter := return_shapes laws formed cover ret capture
+      (Option.bind_eq_some_iff.mpr ⟨old, root, ver⟩) actual original first sub diff
+    exact Or.inl ⟨_, returned_field_cut laws value mode ho writesOther sameRoot walk
+      clean same observed terminal there actual shorter, sub⟩
   have shorter := return_shapes laws formed cover ret capture
     (Option.bind_eq_some_iff.mpr ⟨old, root, ver⟩) actual original first prefixPath diff
   exact Or.inl ⟨_, returned_field_cut laws value mode he write param staticCut
-    (fun i hi => measured ⟨i, hi⟩) observed terminal there actual shorter, prefixPath⟩
+    (fun i hi => measured ⟨i, hi⟩) rfl observed terminal there actual shorter, prefixPath⟩
 
 end Kernel.ReferentVersions
