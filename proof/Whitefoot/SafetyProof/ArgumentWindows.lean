@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.EdgeFacts
+import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 import Whitefoot.DescribeProof.CallWriteApart
 
 /-! # Window targets before a call
@@ -56,15 +57,18 @@ private theorem passages (walk : R.Walked src s id ms p a prior) :
 variable {track : ActId → FormalTracking} {start : EntryStart} {received : start.Formed} {env : Env}
   {m : Machine SourcePt} {xs : List (Machine SourcePt)}
 
-theorem EdgeFacts.values (rules : MeasureRules R src)
+/-- The measured path supplies existence only. The formal facts use the
+row selected for the function, independently of the path's tracking row. -/
+theorem EdgeFacts.values {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
+    (rules : MeasureRules R src)
     (sound : DerivesSound (R.setting src) (R.derives src))
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
     (past : Before (R.started src start received) env
       (Histories (R.started src start received) env (EdgeFacts R src track)) m)
     (now : EdgeFacts R src track m xs)
     (walk : R.Walked src s id (m :: xs) p a prior)
-    (steps : TraceCases R src s id p.fn (track id).row (track id).known (track id).used (m :: xs)) :
-    ValuesAt (track id).row (fun _ => False) (R.symbolic src) (R.derives src) p a prior := by
+    (steps : TraceCases R src s id p.fn row known used (m :: xs)) :
+    ValuesAt row (fun _ => False) (R.symbolic src) (R.derives src) p a prior := by
   obtain ⟨L, over, selected⟩ := passages walk
   have code := rules.code sound
   have all := steps.overLocal rules.laws code.wellFormed rules.reads code.formed over
@@ -76,7 +80,9 @@ theorem EdgeFacts.values (rules : MeasureRules R src)
 
 /-- Only the write branch of tracking is needed. In particular, a target
 under a formal needs a cut even if the formal is no longer followed. -/
-theorem argument_windows {g : Frame SourcePt} {q : SPt} {before after : List (Act (R.setting src))}
+theorem argument_windows {w : Witness R} {permits : HostPermits} {fn : SourceFn} {body : Body R.BodyTy}
+    {known : List (String × FormalReads)} {used : String → Prop}
+    {g : Frame SourcePt} {q : SPt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} {st : State (R.setting src)} {inputs args : SValuation → Prop}
     {a1 : ArrivalAt (R.setting src)}
     (rules : MeasureRules R src) (call : ArgumentsAt R src m xs s g q before info after st inputs a1 args)
@@ -85,17 +91,17 @@ theorem argument_windows {g : Frame SourcePt} {q : SPt} {before after : List (Ac
     (past : Before (R.started src start received) env
       (Histories (R.started src start received) env (EdgeFacts R src track)) m)
     (now : EdgeFacts R src track m xs)
-    (steps : TraceCases R src s g.readAct (SPt.of g.point).fn (track g.readAct).row
-      (track g.readAct).known (track g.readAct).used (m :: xs))
-    (support : ActsSupport (track g.readAct).row g.readAct st before (R.reading src m xs s g) inputs)
-    (cuts : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      WindowCuts (track g.readAct).row (st.applyAll before) info v a1) :
+    (h : StaticPremises w permits src env start received)
+    (row : FnRow R w src fn body) (hg : fn ∈ (R.source src).fns) (name : (SPt.of g.point).fn = fn.name)
+    (steps : TraceCases R src s g.readAct (SPt.of g.point).fn body.row known used (m :: xs))
+    (support : ActsSupport body.row g.readAct st before (R.reading src m xs s g) inputs) :
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ op, (R.setting src).rowOp info.callee = some op →
       ∀ t ∈ (tableCall (st.applyAll before) info op).targets, ∀ p path,
         t.place v (evalAll (R.setting src) v (st.applyAll before)) = some (p, path) →
         (contentValue (evalAll (R.setting src) v (st.applyAll before)) t.before).bind (·.at? path) =
           ownedAt a1.store p := by
+  have cuts := row.windowCuts h hg call.walked.traced name call.into call.state call.taken
   have mem := HeaderCounters.into_mem call.into fun e => by cases e
   have state : stateAt (R.symbolic src) (R.derives src) (SPt.of g.point) = some st := call.state
   have here := (acceptedCodeFormed R src rules.accepts rules.reads).2 q
@@ -111,5 +117,7 @@ theorem argument_windows {g : Frame SourcePt} {q : SPt} {before after : List (Ac
   intro v given cover op table
   exact windows_before_of_cuts rules.laws (CallWrites.call_rooted formed.1.2) cover
     (held v given cover) (cuts v given cover) table
+
+#print axioms argument_windows
 
 end Kernel.StateProof
