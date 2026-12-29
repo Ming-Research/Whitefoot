@@ -125,7 +125,8 @@ theorem waiting_heads {made atEnd : Machine SourcePt} {act : ActId} {x : String}
       intro none_
       exact live fun a name at_ => Classical.byContradiction fun no => none_ ⟨a, name, at_, no⟩
     rw [at_] at reaches
-    obtain ⟨on, le⟩ : a.1 = act.1 ∧ a.2 ≤ act.2 := reaches
+    have on : a.1 = act.1 := reaches.1
+    have le : a.2 ≤ act.2 := reaches.le
     have ended : a ∉ made.store.acts := fun old => gone ⟨old, stays on old⟩
     have ended' : a ∉ atEnd.store.acts := fun now =>
       (path.numbered a now).elim ended fun fresh => fresh (allocated_below allocated on le)
