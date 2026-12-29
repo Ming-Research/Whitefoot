@@ -532,9 +532,9 @@ theorem mixed_ref {x : String} {t : T}
 names. -/
 theorem mixed_started {l : List (ObjId × ObjKind × T)}
     (all : l.all (fun p => decide (p = (([], 0), .shared, "u64"))) = true) {o : ObjId} {u : ObjKind × T} (mem : (o, u) ∈ l) :
-    u.1 = .shared ∧ StartedAs (P := Pt) (⟨mixed, mixedStart, mixedStart_formed⟩ : Started Lowered) startTypes o u.2 := by
+    StartedWith (P := Pt) (⟨mixed, mixedStart, mixedStart_formed⟩ : Started Lowered) startTypes o u := by
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (of_decide_eq_true (List.all_eq_true.mp all _ mem))
-  exact ⟨rfl, 0, _, rfl, rfl, rfl⟩
+  exact ⟨0, _, rfl, rfl, rfl, rfl⟩
 
 /-- What part L4 asks of an entry's start is met by one that passes a
 reference, a number and a handle. -/
@@ -561,7 +561,7 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
     match i, get with
     | 0, get =>
       cases get
-      exact ⟨rfl, "u64", rfl, by decide +kernel, rfl⟩
+      exact ⟨"u64", rfl, by decide +kernel, rfl⟩
     | i + 1, get => simp at get
   heldByCaller := by
     intro x t v type mem o u held
@@ -583,7 +583,7 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
   args := by
     intro b body
     obtain rfl := Option.some.inj body
-    refine ⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel, ?_, ?_⟩
+    refine ⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel, ?_, ?_, ?_⟩
     · intro x t param v arg
       obtain ⟨rfl, rfl⟩ := mixed_ref param
       obtain rfl := mixed_r arg
@@ -614,7 +614,8 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
           cases key
         · cases key
       · cases eq
-    · intro q mem x eq
+    all_goals
+      intro q mem x eq
       have all : (writeEntryPlaces (startWith mixed mixedStart).store (mixed.prog.getD 0 {}) mixedStart.act).all
           (fun q => decide (q = lent "k")) = true := by decide +kernel
       have here := of_decide_eq_true (List.all_eq_true.mp all q mem)
@@ -643,16 +644,20 @@ example : ¬ EntryRealized (P := Pt) (⟨mixed, otherState, otherState_formed⟩
     { startTypes with object := fun i => if i == 0 then some "u8" else none } := by
   intro h
   have passed : (([], 0), .shared, "u64") ∈ handlesPassed cells mixed.prog 0 otherState.args := by decide +kernel
-  obtain ⟨i, _, _, _, type⟩ := (h.heldByArgs _ _ passed).2
+  obtain ⟨i, _, _, _, _, type⟩ := h.heldByArgs _ _ passed
   have type : (if i == 0 then some "u8" else none) = some "u64" := type
   split at type <;> simp at type
 
--- An object that is not a shared one.
+-- The argument names a shared state, but the object at that index is frozen.
 def frozenObject : EntryStart := { mixedStart with objects := [{ object "u64" 1 (u 5) with kind := .frozen }] }
 theorem frozenObject_formed : frozenObject.Formed := formed_of_check (by decide +kernel)
 example : ¬ Realized mixed frozenObject frozenObject_formed := by
   intro h
-  exact absurd (h.objects 0 _ rfl).1 (by decide)
+  have passed : (([], 0), .shared, "u64") ∈ handlesPassed cells mixed.prog 0 frozenObject.args := by decide +kernel
+  obtain ⟨i, x, eq, get, kind, _⟩ := h.heldByArgs _ _ passed
+  cases eq
+  cases get
+  cases kind
 
 -- An object whose walk is not that of its state's type: it ends a handle a
 -- `u64` does not hold.
@@ -661,7 +666,7 @@ def wrongWalk : EntryStart :=
 theorem wrongWalk_formed : wrongWalk.Formed := formed_of_check (by decide +kernel)
 example : ¬ Realized mixed wrongWalk wrongWalk_formed := by
   intro h
-  obtain ⟨_, t, type, _, walk⟩ := h.objects 0 _ rfl
+  obtain ⟨t, type, _, walk⟩ := h.objects 0 _ rfl
   obtain rfl : "u64" = t := Option.some.inj type
   exact absurd (congrFun walk (u 5)) (by decide +kernel)
 

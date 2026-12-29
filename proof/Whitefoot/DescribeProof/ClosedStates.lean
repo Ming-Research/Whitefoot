@@ -64,10 +64,10 @@ theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (obj
     | step _ _ _ _ step _ => exact ReadyArrivalsProof.running_of_stepAt step
   -- The registry distinguishes this state from a word at the very prefix
   -- used by recorded_meets (#2310).
-  have _shared : HandleMoves.Shared atClose o :=
+  have shared : HandleMoves.Shared atClose o :=
     (EndedStates.counted (h.runsAt free reach).toLandsAt running).registry.state .shared o (.owned v) held
   have meets := GuardedStates.recorded_meets (h.runsAt free reach).toLandsAt covered here all
-    (List.suffix_refl _) one type
+    (List.suffix_refl _) one type shared
   have met := ((meets back.free).2 v held).2
   refine ⟨o, v, ?_, StateProof.invariantsMet_store ?_ met, ?_⟩
   · simpa [closedState?, variants, tagged, index, field] using payload

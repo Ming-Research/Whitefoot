@@ -7,6 +7,7 @@ import Fixtures.ArgumentPaths
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.HandlePremises
 import Whitefoot.OwnProofs.MemberFrames
+import Whitefoot.OwnProofs.CreationTrail
 
 /-! # Entry storage and the first supplied frame
 
@@ -128,6 +129,13 @@ example : startValue actual (retained true).objects (fun i => if i = 0 then .u64
     (.prelude "Frozen" [handle]) (.handle ([], 1)) = true := by decide +kernel
 example : startValue actual (retained false).objects (fun _ => .u64)
     (.prelude "Frozen" [.u64]) (.handle ([], 0)) = true := by decide +kernel
+
+-- The caller's only handle names the frozen scalar at the initial index.
+example {C P : Type} [Code C P] (R : SeqRun C P Ty)
+    (start : Code.entryStart (P := P) R.code = retained false)
+    (declared : R.nodeOf.object 0 = some Ty.u64) :
+    HandleTypes.startCreations R = [(([], 0), .frozen, Ty.u64)] := by
+  simp [HandleTypes.startCreations, EntryStart.creations, start, retained, declared]
 
 /-- Apply the definitions field at the very first ready point of an
 activation. No return, later step or execution-wide progress is needed. -/
