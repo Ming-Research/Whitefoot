@@ -82,6 +82,13 @@ theorem payload_no_handle {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts = 
   rw [h] at all
   simpa [L3.rowHandle] using all
 
+theorem parts_no_handle {inv : Inventory} {t : Ty}
+    (h : ((rowOf inv t).parts.hasFields || (rowOf inv t).parts.hasElements) = true) : L3.rowHandle inv t = false := by
+  have all := rowOf_all (P := fun r => !(r.parts.hasFields || r.parts.hasElements) || !(r.release == .handle))
+    (by decide +kernel) inv t
+  simp only [h, Bool.not_true, Bool.false_or] at all
+  simpa [L3.rowHandle] using all
+
 /-- Two types are compared exactly. -/
 theorem MT.same_iff (a b : MT) : a.same b = true ↔ a = b := by
   cases a with
