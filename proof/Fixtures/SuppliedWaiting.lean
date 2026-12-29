@@ -96,7 +96,6 @@ private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt)
       | _ => none
     let wrong := out.setRoot (.binding f.act (entryName "window")) none
     let agrees := fun store => frameAgrees tc (fun _ => 0) store m.trace rt b g.act [dest] [] a
-    dbg_trace "window checks {repr [g.point.pos == pos, g.point.phase == 15, f.dests == [dest], agrees m.store, agrees out, pendingPosition tc m.store rt .unit dest, (proveWait tc m.store out g.act f.act f.dests b ba a eq).isSome]} {repr app.fn.boundary.row}"
     return g.point.pos == pos && g.point.phase == 15 && f.dests == [dest] &&
       app.fn.boundary.row == [⟨.writes, "window", [.measure "len"], false⟩,
         ⟨.writes, "window", [.part .next], false⟩] &&

@@ -21,13 +21,13 @@ private def cells := { L3.actualCells (Inventory.of []) L3.segmentsLengths with
   entryOrder := env.inputs.maps.releases }
 private def cell := Ty.prelude "DecisionCell" []
 
-private def code (d : Definition Pt) : LinkedCode Nat :=
-  let named := { d with fn := { d.fn with name := "decision_cell_new#0" } }
-  { start := 0, definitions := [named]
-    source := fun i a => match i with
-      | 0 => named.invoke [] (Place.binding a "cell") (.source 1)
-      | 1 => .finish (.scopeExit ["cell"] [(Place.binding a "cell", releaseWalk cells cell)] (.source 2))
-      | _ => .finish (.ret [.unit]) }
+private def app : Application := { id := "decision_cell_new#0", name := "decision_cell_new", types := [] }
+
+private def source (ds : List (Definition Pt)) (i : Nat) (a : ActId) : Row Pt :=
+  match ds, i with
+  | [d], 0 => d.invoke [] (Place.binding a "cell") (.source 1)
+  | _, 1 => .finish (.scopeExit ["cell"] [(Place.binding a "cell", releaseWalk cells cell)] (.source 2))
+  | _, _ => .finish (.ret [.unit])
 
 private def extend (c : LinkedCode Nat) (o : ObjId) :
     Nat → { m : M // Created c env cells m o } → Option { m : M // Created c env cells m o }
@@ -66,27 +66,33 @@ private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
     | none => false
   | _ => false
 
-private def trial (fn : Fn Ty RelClause) : Bool :=
-  if op : fn.name = "decision_cell_new" then
-    match supplied : supplyNamed cells env.inputs fn (.enter 0 : Pt) (.resume 0) with
-    | none => false
-    | some d =>
-      let c := code d
-      match start : stepBy c env (Machine.start c) [] with
-      | none => false
-      | some m =>
-        match live : m.ended, found : m.strand? [] with
-        | none, some st =>
-          match pending : st.pending, mode : st.mode, frames : st.frames with
-          | [], .run, f :: rest =>
-            if pt : f.point = .enter 0 then
-              observe c m st f ⟨0, env.inputs, fn, d, "decision_cell_new#0", pt, op, supplied, rfl⟩
-                ⟨.step _ _ _ (.strand []) start (.refl _), live, found, pending, mode, rest, frames⟩
-            else false
-          | _, _, _ => false
-        | _, _ => false
-  else false
+private def trial (c : LinkedCode Nat) (entry : SuppliedCreation.Entry c cells (.enter 0)) : Bool :=
+  match start : stepBy c env (Machine.start c) [] with
+  | none => false
+  | some m =>
+    match live : m.ended, found : m.strand? [] with
+    | none, some st =>
+      match pending : st.pending, mode : st.mode, frames : st.frames with
+      | [], .run, f :: rest =>
+        if pt : f.point = .enter 0 then
+          observe c m st f (pt.symm ▸ entry)
+            ⟨.step _ _ _ (.strand []) start (.refl _), live, found, pending, mode, rest, frames⟩
+        else false
+      | _, _, _ => false
+    | _, _ => false
 
-#guard (Prelude.instanceOf "decision_cell_new" []).any trial
+private def linkedTrial : Bool :=
+  match built : LinkedCode.ofInstances (Inventory.of []) env.inputs 0 [app] source,
+      spec : specializationOf app.name app.types app.consts (Inventory.of []) with
+  | some c, some selected =>
+    match found : c.definitions[0]?, empty : selected.fn.boundary.params with
+    | some _, [] =>
+      if op : selected.fn.name = "decision_cell_new" then
+        trial c (SuppliedCreation.linked built found rfl spec op empty)
+      else false
+    | _, _ => false
+  | _, _ => false
+
+#guard linkedTrial
 
 end CellCreation

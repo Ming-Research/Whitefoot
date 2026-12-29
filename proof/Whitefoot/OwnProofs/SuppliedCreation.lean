@@ -1,6 +1,6 @@
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.Prelude.Statements
+import Whitefoot.Prelude.Linked
 
 /-!
 # Creation by a linked decision cell definition
@@ -24,6 +24,28 @@ def Entry (c : LinkedCode P) (tc : TypeCells Ty) (p : CallPoint P) : Prop :=
     p = .enter i ∧ fn.name = "decision_cell_new" ∧
     supplyNamed tc inputs fn (.enter i : CallPoint P) (.resume i) = some d ∧
     c.definitions[i]? = some { d with fn := { d.fn with name } }
+
+/-- Recover the private creation row from the selected signature and
+the actual instance table, even when several instances share a name stem. -/
+theorem linked {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
+    {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)}
+    {i : Nat} {d : Definition (CallPoint P)} {app : Application} {selected : Specialization}
+    (built : LinkedCode.ofInstances inv inputs start apps source = some c)
+    (found : c.definitions[i]? = some d) (index : apps[i]? = some app)
+    (spec : specializationOf app.name app.types app.consts inv = some selected)
+    (op : selected.fn.name = "decision_cell_new") (empty : selected.fn.boundary.params = []) :
+    Entry c { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases } (.enter i) := by
+  obtain ⟨a, b, orig, ha, hb, supply, rename⟩ := linkedDefinition built found
+  cases Option.some.inj (ha.symm.trans index)
+  cases Option.some.inj (hb.symm.trans spec)
+  refine ⟨i, inputs, b.fn, orig, a.id, rfl, op, ?_, found.trans (congrArg some rename)⟩
+  unfold Prelude.supply at supply
+  split at supply
+  · have noWindow : windowRows.find? (fun r => r.op.spelling == "decision_cell_new") = none := by rfl
+    simp only [empty, op, noWindow] at supply
+    obtain ⟨result, _, supply⟩ := Option.bind_eq_some_iff.mp supply
+    exact supply
+  · cases supply
 
 theorem entryRow (link : Entry c tc f.point) (reach : StrandReach) (store : Store) :
     ∃ i, f.point = .enter i ∧
