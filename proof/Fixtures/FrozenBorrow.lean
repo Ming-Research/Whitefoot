@@ -132,7 +132,7 @@ def probe := probeFor .byHandle
 def gr : Read := ⟨[], probeStore, g.place, g, .owned (.handle zero)⟩
 def rr : Read := ⟨[.access g none], probeStore, param.place, param, lent.value⟩
 def vr : Read := { useValue with prior := [.access g none, .access param none], store := probeStore }
-def oldLoan : Loan := { lent with links := [callerLink "f"], formed := (viaCaller "f").formed }
+def oldLoan := viaCaller "f"
 
 theorem probeUse : Occurs probe vr := by
   refine ⟨⟨_, .step (.step .entry (.read (a := g) (v := gr.result) rfl ?_ ?_))
@@ -293,17 +293,29 @@ theorem bothOrders (env : Env) :
     LocalRow childContext env.unordered childEvents (.goto frame.point) childOps :=
   ⟨(childRow env).2.2, (childRow env.unordered).2.2⟩
 
-theorem noHandle :
+def directOps : Operands := ⟨fun _ => none, fun _ => some ⟨gr, none⟩⟩
+
+theorem requireRead :
+    Kernel.RowPlaces.WordRead probe.machine probe.strand probe.frame [g] ⟨.word zero, []⟩ ∧
+    Controls probe [.access g none] directOps zero ∧
     ¬ Kernel.RowPlaces.WordRead probe.machine probe.strand probe.frame [] ⟨.word zero, []⟩ ∧
-    ¬ Control.handleSelected probe.machine (Controls probe [] childOps) (.share zero g.place 1) ∧
-    ¬ Control.handleSelected probe.machine (Controls probe [] childOps) (.atomicBegin zero {} 1) := by
-  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
+    ¬ Control.handleSelected probe.machine (Controls probe [] directOps) (.share zero g.place 1) ∧
+    ¬ Control.handleSelected probe.machine (Controls probe [] directOps) (.atomicBegin zero {} 1) := by
+  have first : Crossing probe [.access g none] gr zero :=
+    { readG with earlier := ⟨[], rfl⟩ }
+  have loc : LocalTo [probe.machine.store] probe.frame.act probe.strand.reach.redirect gr.access.place :=
+    localTo_of_localB (by decide +kernel)
+  have absent : ¬ Controls probe [] directOps zero := by
+    rintro ⟨v, _, sel⟩
+    obtain ⟨_, _, mem, _⟩ := sel.read
+    cases mem
+  refine ⟨?_, ⟨⟨gr, none⟩, rfl, first, loc, .inl ⟨loan.act, "g", rfl⟩⟩,
+    fun h => ?_, absent, fun h => absent (h zero List.mem_cons_self).1⟩
+  · intro o eq
+    cases eq
+    exact first.selects loc (.inl ⟨loan.act, "g", rfl⟩)
   · cases h zero rfl with
     | selected mem | frozen _ mem => cases mem
-  · obtain ⟨v, eq, _⟩ := h
-    cases eq
-  · obtain ⟨v, eq, _⟩ := (h zero List.mem_cons_self).1
-    cases eq
 
 end RowPlaces.Frozen
 
@@ -451,15 +463,26 @@ theorem independent :
 nor its kind can substitute for the selected identity. -/
 def twins : Context Nat :=
   { probe with machine := { probe.machine with
-      store := { probeStore with roots := (inside.root, .owned (OwnFixture.u 5)) :: probeStore.roots }
+      store := { probeStore with roots := (inside.root, .owned (OwnFixture.u 5)) ::
+        (.binding loan.act "other", .owned (.handle innerId)) :: probeStore.roots }
       objects := (innerId, {kind := .frozen, handles := 1}) :: probe.machine.objects } }
+
+def twinG : Read := { gr with store := twins.machine.store }
+def twinUse : Read := { vr with store := twins.machine.store }
 
 theorem wrongObject :
     twins.machine.store.get? inside = twins.machine.store.get? frozenValue ∧
-    ¬ Checked twins (evaluated .byHandle) innerId := by
-  refine ⟨rfl, fun h => ?_⟩
-  have bad : Root.frozen zero = Root.frozen innerId := h.source.root
-  cases bad
+    Resources twins.machine ∧ Occurs twins twinUse ∧
+    ¬ Crossing twins twinUse.prior twinG innerId ∧
+    ¬ Checked twins ⟨twinUse, .direct twinG⟩ innerId := by
+  refine ⟨rfl, ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
+    handlesCounted_of_handlesCountedAt (by decide +kernel)⟩, ?_, fun h => ?_, fun h => ?_⟩
+  · exact ⟨⟨_, .step (.step .entry (.read (a := g) (v := gr.result) rfl rfl rfl))
+      (.read (a := param) (v := rr.result) rfl rfl rfl)⟩, rfl, rfl, rfl⟩
+  · have bad : Held.owned (.handle zero) = .owned (.handle innerId) := h.handle
+    cases bad
+  · have bad : Root.frozen zero = Root.frozen innerId := h.source.root
+    cases bad
 
 /-- Ending the reference binding invalidates it while the retained
 handle remains in place. -/
