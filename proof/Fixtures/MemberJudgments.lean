@@ -1,4 +1,4 @@
-import Whitefoot.SiteReading
+import Whitefoot.SafetyProof.MemberJudgments
 import Whitefoot.OpProof.JudgedDomain
 
 /-! # Clients of the local judgments for one overlapped member -/

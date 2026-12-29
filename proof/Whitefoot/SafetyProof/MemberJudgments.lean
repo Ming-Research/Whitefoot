@@ -21,12 +21,12 @@ theorem noSuffix (ok : ctx.owesNothing = true) (node : (pos, n) ∈ ctx.nodes) :
   simp [e] at h
 
 theorem totalCall (ok : ctx.owesNothing = true) (node : (pos, n) ∈ ctx.nodes) (call : n.prod = "call") :
-    match resolveCall ctx.prm ctx.src n with
+    (match resolveCall ctx.prm ctx.src n with
     | .function g => (ctx.src.fnDecl? g).any fun d =>
         !(d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "requires_clause")
     | .operation row => (callTargs n.kids).isEmpty && opRowTotal [] row []
     | .construction tag fields => boolConstruction ctx.src n tag fields
-    | _ => false
+    | _ => false) = true
     := by
   have h := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok _ node)).2
   simpa only [call, bne_self_eq_false, Bool.false_or] using h
