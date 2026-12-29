@@ -134,6 +134,13 @@ theorem atom_typed (laws : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {name x
         cases h
         obtain ⟨ty, _, has⟩ := run_value laws run w formed
         exact ⟨ty, has.1⟩
+      split at h
+      · obtain ⟨⟨as, p⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨⟨bs, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, selected, h⟩ := Option.bind_eq_some_iff.1 h
+        cases h
+        obtain ⟨ty, _, value⟩ := selecting_value laws selected w formed
+        exact ⟨ty, value⟩
       · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨ty, _, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_⟩

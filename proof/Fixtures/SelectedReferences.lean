@@ -19,7 +19,7 @@ forms it and ends it on one edge (`blockEnd`), and there the wider one is false.
 
 The runs with references to a run of slots are in `SelectedRuns.lean`. What
 `LiveReference` asks of the reference that an act takes a part of
-(`Act.parent?`) is not decided: a part of an ended one counts as live here.
+(`Act.divides`) is not decided: a part of an ended one counts as live here.
 -/
 
 namespace SelectedReferences
