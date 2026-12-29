@@ -298,8 +298,8 @@ theorem counted_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {B : St
     (declare_wanted (k2.value (k1.value hy)) c3).1, trivial⟩
 
 /-- The reads of an atomic statement's handles cannot replace a value. -/
-theorem reads_operands {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
-    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel nm l = some acts → Formed.OperandActs acts
+theorem reads_operands {inner : List (String × String)} {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
+    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads inner rd fuel nm l = some acts → Formed.OperandActs acts
   | [], _, h => by
     rw [handleReads] at h
     obtain rfl := Option.some.inj h
@@ -309,15 +309,16 @@ theorem reads_operands {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → 
     obtain ⟨⟨hacts, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h
     split at h
-    · obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain rfl := Option.some.inj h
+    · obtain ⟨_, hr, restRead⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, tail, eq⟩ := Option.bind_eq_some_iff.mp restRead
+      cases eq
       exact Formed.operand_append ((Formed.operand_walks rd fuel).place _ _ _ hp)
-        (Formed.operand_cons rfl (reads_operands rest hr))
+        (Formed.operand_cons (Formed.reading_operand _ _ _ hr) (reads_operands rest tail))
     · cases h
 
 /-- The reads of an atomic statement's handles make no root. -/
-theorem reads_rootless {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
-    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel nm l = some acts → Rootless acts :=
+theorem reads_rootless {inner : List (String × String)} {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
+    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads inner rd fuel nm l = some acts → Rootless acts :=
   fun l _ h => (reads_operands l h).rootless
 
 /-- The states an atomic statement takes as roots of its own and the

@@ -314,7 +314,9 @@ theorem binds_target (n : FlowNode) (st : Store) (f : Frame SourcePt) (now : Str
   dsimp only
   cases (w.reads.stepAt w.names n).forms.lookup r with
   | none => rfl
-  | some t => cases t.base?.bind (through? w.reads.f n.1) <;> rfl
+  | some t =>
+    dsimp only
+    cases eq : t.base?.bind (through? w.reads.f n.1) <;> rfl
 
 /-- Where the step binds nothing, what goes on is what passed. -/
 theorem after_passed {p : SPos} {i : FlowStep} (none_ : i.forms = []) (all : String → List BoundTarget)
@@ -618,7 +620,7 @@ theorem along {s : SourceSite} (keeps : ∀ p ∈ s.positions, (FnReads.of prm s
     have four := step0 _ rfl (FlowRows.to_kept (c := FnReads.of prm src f0) at' keep).2
     have h := C.skip (now := x) four (n' := (FnReads.of prm src f0).node a.1.1 a.1.2)
       (by rw [reads]; exact FlowRows.to_after at' next_)
-      (by simp [RefFlow.bypass, reads, next_]) (by rw [reads]; exact keeps_forms at' keep) r
+      (by simp [RefFlow.bypass, reads, FnReads.of, next_]) (by rw [reads]; exact keeps_forms at' keep) r
     rw [reads, step_after] at h
     exact h
   have every : ∀ k, k < s.count → atStart (b ++ [i0 + k]) := by
@@ -652,7 +654,8 @@ theorem along {s : SourceSite} (keeps : ∀ p ∈ s.positions, (FnReads.of prm s
       obtain ⟨keep, u, hu, _⟩ := keeps _ (start lt)
       have h := C.skip (now := x) arrives (n' := n') (by rw [reads]; exact edge)
         (by simp [RefFlow.bypass, same]) (by rw [reads]; exact keeps_forms hu keep) r
-      rw [reads, step_later (by omega) at' runs] at h
+      rw [reads, show flowPhase 0 = 0 from rfl,
+        step_later (c := FnReads.of prm src f0) (i := i0 + k) (j := i0 + (k + 1)) (by omega) at' runs] at h
       exact h
   intro p hp n' edge
   obtain ⟨k, lt, rfl⟩ := pos.mp hp
@@ -786,14 +789,14 @@ theorem of_siteRow {s : SourceSite} (keeps : s.KeepsReferences prm src) (fn : s.
             split
             · rename_i ended
               rw [(eq_of_beq (Bool.and_eq_true_iff.mp ended).1 : (stmtContinuation posInfo f0 last target).1 = (last, 1))]
-              change ((_ : FlowNode).1 = last ∧ (FnReads.of prm src f0).node last 18 ∈ _) ∨ _
-              rw [FlowRows.node_plain (by omega)]
+              change (last = last ∧ (FnReads.of prm src f0).node last 18 ∈ _) ∨ _
+              rw [FlowRows.node_plain (ph := 18) (by decide)]
               exact .inl ⟨rfl, (FlowRows.to_kept (c := FnReads.of prm src f0) at' keep).2⟩
             · unfold stmtContinuation
               split
               · exact .inr ⟨_, goes, rfl⟩
-              · change ((_ : FlowNode).1 = last ∧ (FnReads.of prm src f0).node last 1 ∈ _) ∨ _
-                rw [FlowRows.node_other (by decide)]
+              · change (last = last ∧ (FnReads.of prm src f0).node last 1 ∈ _) ∨ _
+                rw [FlowRows.node_other (ph := 1) (by decide)]
                 exact .inl ⟨rfl, FlowRows.to_other (c := FnReads.of prm src f0) at'⟩
           · obtain ⟨p, hp, entry⟩ := (mapM_ok made).1 e he
             obtain ⟨keep, t, at', _⟩ := keeps _ hp
@@ -849,7 +852,12 @@ theorem of_siteRow {s : SourceSite} (keeps : s.KeepsReferences prm src) (fn : s.
           have mine := M.goes holds (n' := (FnReads.of prm src f0).node a.1 a.2) (by rw [node3]; exact inward) closed r
           rw [M.own, RefFlow.after_passed (by
             rw [node3]
-            simp [FnReads.stepAt, FnReads.blockForms, at', kind])] at mine
+            have empty : (FnReads.of prm src f0).blockForms f.point.pos = [] := by
+              unfold FnReads.blockForms
+              change stmtAt (FnReads.of prm src f0).f.body f.point.pos = some t at at'
+              rw [at']
+              simp [kind]
+            simp [FnReads.stepAt, empty])] at mine
           rw [M.member act hb r]
           exact mine
       · exact .outside _

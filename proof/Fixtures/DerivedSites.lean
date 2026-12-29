@@ -922,6 +922,13 @@ def opensAll (src : Source) (states : List (String × Ty)) : Bool := Id.run do
     states.all fun (x, t) =>
       let b := binderName x [0, 0]
       (types.lookup b).any (MT.same (.ref (.one t))) &&
+        (e.acts.any fun
+          | .form value root [] u none =>
+            root == referentName b && MT.same u (.ref (.one t)) &&
+              e.acts.any fun
+                | .declare localName dest source _ => localName == x && dest == b && source == value
+                | _ => false
+          | _ => false) &&
         e.acts.any fun
           | .atomic r _ u _ => r == referentName b && MT.same u (.owned t)
           | _ => false

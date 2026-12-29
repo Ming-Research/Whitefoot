@@ -258,4 +258,74 @@ def holdsInstead (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) (h
   l.store.root? (.binding l.act (binderName "j" [3, 0])) == some (.owned (.int 64 false 1)) &&
     !holdsInstead l r qs (.ref (a.below (Layout.slotPath 1)))) == some true
 
+/-- The same statement opens two objects on successive iterations. The copy
+must retain the state even after the statement's binder has been reassigned. -/
+def reopened : Source := programOf
+  ["fn main() -> status: std::process::ExitStatus pure waits {",
+   "  let a = shared_new::<u64>(value: 0_u64);",
+   "  let b = shared_new::<u64>(value: 0_u64);",
+   "  let h = &a;", "  let x = 0_u64;",
+   "  for (i in 0_u64..2_u64) {",
+   "    atomic s = &h^ {", "      let q = s;", "      set s = &x;",
+   "      set q^ = 1_u64;", "      set s^ = 2_u64;", "    }",
+   "    set h = &b;", "  }",
+   "  return std::process::exit_status(code: 0_u8);", "}"]
+
+def openingParams : RowParams := { params with callee := firstCaseParams.callee }
+
+def openingSite : SourceSite := run [4, 0, 0, 0, 2] 2
+
+/-- The executable selection and place mapping in LaunchReading.Selects.
+Require a unique write and a unique machine place in each member. -/
+def writeOf (f : Frame SourcePt) (l : Launch) (member : Member SitePlace) : Option Place := do
+  let [a] := member.accesses.filter (·.use.writes) | none
+  let q ← a.place
+  let sel ← q.loc.select siteCells (fun _ => 0) l.store l.act (fun t => headerTarget l.ledger l.store l.act t.2)
+  let [p] := sel.reach | none
+  return p.renamed (swapOwner f.act (homeIn f.point.inside f.act))
+
+def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (String × String)) :
+    Nat → Nat → Machine SourcePt → Ledger → ArrivalState SourcePt → Option Place
+  | 0, _, _, _, _ => none
+  | fuel + 1, turn, m, L, records => do
+    let st ← m.strand? []
+    let f ← st.frames.head?
+    let next := fun k => do
+      let n ← stepBy code env.inOrder m []
+      let after := arrivalsInto (fun _ => none) (fun _ => []) opens records (stepArrivals m n) n
+      openedAt code w opens fuel k n (L.stepIn (flowAt code w) m (.strand []) n) after
+    if f.point.pos != openingSite.first then next turn else
+    match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+    | .ok _ _ (.overlap ..) =>
+      if turn > 0 then next (turn - 1) else
+      let act := f.act
+      let l : Launch := ⟨launchStore m f, act, L.atLaunch openingParams reopened f⟩
+      let some (.owned (.handle o)) := m.store.get? (Place.binding act (binderName "a" [0])) | none
+      let some (.owned (.handle other)) := m.store.get? (Place.binding act (binderName "b" [1])) | none
+      let recd ← ArrivalState.get records (recordKey [] f)
+      let s := binderName "s" [4, 0, 0, 0]
+      let q := binderName "q" [4, 0, 0, 0, 0]
+      let x := Place.binding act (binderName "x" [3])
+      let original ← recd.opened.lookup (referentName s)
+      guard (original == (⟨.state o, []⟩ : Place) || original == (⟨.state other, []⟩ : Place))
+      guard (referredPlace m.store act q == some original && referredPlace l.store act s == some x)
+      let .run [left, right] := code.launchView f.point | none
+      guard (writeOf f l left == some original && writeOf f l right == some x)
+      let qs ← (code.outerReferences openingSite).lookup q
+      guard (qs.map (selected l) == [some [original]])
+      return original
+    | _ => next turn
+
+def openedTwice : Bool := Id.run do
+  let some f := reopened.fn? "main" | return false
+  let code : SiteCode := ⟨{ source := reopened, params := openingParams }, [openingSite]⟩
+  let sym := siteSym openingParams reopened f
+  let start := Machine.start code
+  let atTurn := fun k => openedAt code (flowOf openingParams reopened reopened.entryPt) sym.opens 100 k start {} []
+  let some first := atTurn 0 | return false
+  let some second := atTurn 1 | return false
+  return first != second && (sitesOf openingParams reopened).contains openingSite
+
+#guard openedTwice
+
 end FormedReferences

@@ -340,6 +340,7 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
     match resolveCall prm src call with
     | .construction tag fields => if boolConstruction src call tag fields then some (.owned Ty.bool) else none
     | .function g => result g
+    | .object _ => firstCaseExprTyIn prm src env e
     | .operation "array_filled" =>
       match callTargs ck with
       | [t, n] =>

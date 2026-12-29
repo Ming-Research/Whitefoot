@@ -553,11 +553,11 @@ theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) (same : Bool) 
       | cons _ _ => rfl
     simp only [some_, Bool.false_eq_true, ↓reduceIte]
     by_cases skip : (same && (c.formsAt p).isNone) = true
-    · rw [if_pos skip]; apply List.mem_append_left
+    · rw [ite_eq_left skip]; apply List.mem_append_left
       cases t.base?.bind (through? c.f p) with
       | none => exact List.mem_singleton_self _
       | some y => exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h y)
-    · rw [if_neg skip]
+    · rw [ite_eq_right skip]
       cases t.base?.bind (through? c.f p) with
       | none => exact List.mem_singleton_self _
       | some y => exact List.mem_map_of_mem (f := fun b => c.formed p r t (i.passed y (all y) b).place) (h y)

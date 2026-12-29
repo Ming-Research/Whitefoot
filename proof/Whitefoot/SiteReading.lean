@@ -405,6 +405,12 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
     { c.access p (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
       defines := !c.inner.contains r }
 
+/-- Borrowing the scrutinee alone does not read its tag. Dispatch does. -/
+def dispatchTag (p : SPos) (entry : Bool) (kids : List Tree) : List (FootAccess SitePlace) :=
+  match (kids.find? (·.prod == "expr")).map (·.kids) with
+  | some [.node "atom" [.node "borrow_expr" [_, t]]] => c.placeAccess p entry .read t
+  | _ => []
+
 /-- Each arm writes only its own scoped bindings. -/
 def armWrites (p : SPos) (n : Tree) : List (FootAccess SitePlace) :=
   (armsOf n).zipIdx.flatMap fun (arm, i) =>
@@ -481,11 +487,7 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
     else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit entry kids
     else if prod == "value_match" || prod == "match_stmt" then
       let result := if prod == "value_match" then c.declares p .write else []
-      -- Borrowing the scrutinee alone does not read its tag. Dispatch does.
-      let tag := match (kids.find? (·.prod == "expr")).map (·.kids) with
-        | some [.node "atom" [.node "borrow_expr" [_, t]]] => c.placeAccess p entry .read t
-        | _ => []
-      result ++ c.armWrites p n ++ tag ++ visit entry kids
+      result ++ c.armWrites p n ++ c.dispatchTag p entry kids ++ visit entry kids
     else if prod == "value_if" then c.declares p .write ++ visit entry kids
     else if prod == "if_stmt" || prod == "for_stmt" then visit entry kids
     else
