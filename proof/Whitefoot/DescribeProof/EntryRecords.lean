@@ -179,24 +179,28 @@ theorem clearing_top {C P : Type} [Code C P] {c : C} {g : Frame P} {m : Machine 
   | installed _ mem top _ => exact ⟨mem, _, top⟩
   | more _ _ _ mem _ frames ih => exact ⟨mem, by rw [frames]; exact ih.2⟩
 
-/-- The last binding of each reference at first readiness still comes from
-the transfer, even when another strand ran during the releases. -/
-private theorem clearing_outside {w : Witness R} {permits : HostPermits} {g : Frame SourcePt}
+/-- Locate the installation in the execution and preserve the binding
+index, targets and support of every name through the entire cleanup.
+Other strands can extend the history in this interval. -/
+theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame SourcePt}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {y : Strand SourcePt}
     (path : Clearing (R.started src start received) env g m prior y)
     (h : LandsAt w permits src env start received m)
-    (ex : Execution (R.started src start received) env (m :: prior)) (live : m.ended = none)
-    {x : String} {i : Nat} {ts : List Place} {base : RefSupport}
-    (last : lastBind m.trace (.binding g.act x) = some (i, ts, base)) :
-    ts.all (outsideAct g.act) = true ∧ base.places.all (outsideAct g.act) = true := by
+    (ex : Execution (R.started src start received) env (m :: prior)) :
+    ∃ made earlier installed ps source,
+      (installed :: made :: earlier) <:+ (m :: prior) ∧ (made :: earlier) <:+ prior ∧
+      stepAt (R.started src start received) env made source = some installed ∧
+      Replaced (R.started src start received) made installed y.id g ps ∧
+      (m.ended = none → installed.ended = none) ∧ installed.trace.toList <+: m.trace.toList ∧
+      ∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x) := by
   induction path with
   | installed step _ _ row =>
-    have runs := h.earlier ex (List.suffix_refl _)
-    exact BegunFrames.begun_outside_trace runs.source.bare step live (transfer_fresh row) last
-  | @more m n prior st y from_ path due step _ _ _ ih =>
+    exact ⟨_, _, _, _, _, List.suffix_refl _, List.suffix_refl _, step, row, id, List.prefix_refl _, fun _ => rfl⟩
+  | @more m n prior st y from_ path due step _ same _ ih =>
     have earlier := (execution_tail ex).2
     have live0 := running_of_stepAt step
-    refine ih (h.earlier ex (List.suffix_refl _)).toLandsAt earlier live0 ?_
+    obtain ⟨_, _, _, _, _, sub, before, put, row, live, grows, bindings⟩ :=
+      ih (h.earlier ex (List.suffix_refl _)).toLandsAt earlier
     obtain ⟨mem, below, top⟩ := clearing_top path
     have reach := newest_reached earlier
     have found := strand?_of_nodup (strandIds_nodup reach) mem
@@ -211,7 +215,26 @@ private theorem clearing_outside {w : Witness R} {permits : HostPermits} {g : Fr
         have id_ := ExitHistory.frame_ids owned live0 mem g (by rw [top]; exact List.mem_cons_self)
         exact ⟨es, trace, fun e he => apart e he g.act id_⟩
     obtain ⟨es, trace, apart⟩ := quiet
-    rwa [trace, last_elsewhere x es m.trace apart] at last
+    rw [same]
+    refine ⟨_, _, _, _, _, sub.trans (List.suffix_cons _ _), before.trans (List.suffix_cons _ _),
+      put, row, fun _ => live live0, grows.trans ?_, fun x => ?_⟩
+    · rw [trace, Array.toList_append]
+      exact List.prefix_append _ _
+    · rw [trace, last_elsewhere x es m.trace apart, bindings]
+
+/-- The last binding of each reference at first readiness still comes from
+the transfer, even when another strand ran during the releases. -/
+private theorem clearing_outside {w : Witness R} {permits : HostPermits} {g : Frame SourcePt}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {y : Strand SourcePt}
+    (path : Clearing (R.started src start received) env g m prior y)
+    (h : LandsAt w permits src env start received m)
+    (ex : Execution (R.started src start received) env (m :: prior)) (live : m.ended = none)
+    {x : String} {i : Nat} {ts : List Place} {base : RefSupport}
+    (last : lastBind m.trace (.binding g.act x) = some (i, ts, base)) :
+    ts.all (outsideAct g.act) = true ∧ base.places.all (outsideAct g.act) = true := by
+  obtain ⟨_, _, _, _, _, _, before, step, row, alive, _, bindings⟩ := clearing_installation path h ex
+  rw [bindings] at last
+  exact BegunFrames.begun_outside_trace (h.earlier ex before).source.bare step (alive live) (transfer_fresh row) last
 
 /-- Only ready frames need a record. Induct on the records themselves so
 a frame still clearing its predecessor need not yet have one. -/

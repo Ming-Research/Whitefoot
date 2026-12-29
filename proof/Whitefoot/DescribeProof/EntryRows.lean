@@ -368,18 +368,22 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
     ∃ made earlier installed st f callers store events args rel,
       (installed :: made :: earlier) <:+ (m :: prior) ∧ (made :: earlier) <:+ prior ∧
       RanRow (R.started src entryStart received) made y.id st f callers store events (.tail g.point args rel) ∧
-      g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args := by
-  induction path with
-  | installed _ _ _ replacement =>
-    have runs := h.earlier ex (List.suffix_refl _)
-    obtain ⟨_, _, _, _, _, _, _, facts⟩ := replacement_bound runs replacement
-    exact ⟨_, _, _, _, _, _, _, _, _, _, List.suffix_refl _, List.suffix_refl _, facts⟩
-  | more _ _ _ _ same _ ih =>
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound⟩ :=
-      ih (h.earlier ex (List.suffix_refl _)).toLandsAt (execution_tail ex).2
-    rw [same]
-    exact ⟨_, _, _, _, _, _, _, _, _, _, sub.trans (List.suffix_cons _ _),
-      before.trans (List.suffix_cons _ _), ran, dests, fresh, bound⟩
+      g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args ∧
+      installed.trace.toList <+: m.trace.toList ∧
+      (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
+      ∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∃ i event,
+        installed.trace[i]? = some event ∧ event.kind = .refBind (.binding g.act x) ts v.support ∧
+        lastBind m.trace (.binding g.act x) = some (i, ts, v.support) := by
+  obtain ⟨_, _, installed, _, _, sub, before, _, row, _, grows, bindings⟩ := EntryRecords.clearing_installation path h ex
+  obtain ⟨_, _, _, _, _, _, _, ran, dests, fresh, bound⟩ := replacement_bound (h.earlier ex before) row
+  refine ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, grows, bindings, ?_⟩
+  intro x v ts mem targets
+  have root : installed.store.root? (.binding g.act x) = some v := by
+    rw [bound.stored]
+    exact bindArgs_lookup _ _ _ bound.distinct mem
+  obtain ⟨i, _, last, event, atIndex, kind⟩ :=
+    ExitHistory.recordedAt (h.suffix ex sub).landed.arrived _ _ _ root targets
+  exact ⟨i, event, atIndex, kind, (bindings x).trans last⟩
 
 /-- At a described machine, a strand that executes a row next has a traced
 arrival and a state of the symbolic code at its point. -/
