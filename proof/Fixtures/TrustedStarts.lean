@@ -137,6 +137,21 @@ example {C P : Type} [Code C P] (R : SeqRun C P Ty)
     HandleTypes.startCreations R = [(([], 0), .frozen, Ty.u64)] := by
   simp [HandleTypes.startCreations, EntryStart.creations, start, retained, declared]
 
+/-- The same declaration admits the caller's frozen handle and refuses
+a shared handle or a different content type at this index. -/
+theorem retained_kind :
+    (retained false).Created (fun _ => some Ty.u64) ([], 0) (.frozen, Ty.u64) ∧
+    ¬ (retained false).Created (fun _ => some Ty.u64) ([], 0) (.shared, Ty.u64) ∧
+    ¬ (retained false).Created (fun _ => some Ty.u64) ([], 0) (.frozen, byte) := by
+  refine ⟨⟨0, _, rfl, rfl, rfl, rfl⟩, ?_, ?_⟩
+  · rintro ⟨i, x, eq, get, kind, _⟩
+    obtain rfl := (Prod.mk.inj eq).2
+    simp [retained] at get
+    subst x
+    cases kind
+  · rintro ⟨_, _, _, _, _, ty⟩
+    exact (by decide +kernel : Ty.u64 ≠ byte) (Option.some.inj ty)
+
 /-- Apply the definitions field at the very first ready point of an
 activation. No return, later step or execution-wide progress is needed. -/
 theorem stuck_entry {R : Reader} {permits : HostPermits} {src : SourceProgram} {env : Env}

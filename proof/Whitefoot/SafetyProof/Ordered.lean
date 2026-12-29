@@ -1,3 +1,4 @@
+import Whitefoot.EntryHandleTypes
 import Whitefoot.SafetyProof.History
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.Composition
@@ -275,24 +276,26 @@ structure ReceivedArgs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
   keys : entryKeysApart s b act
   constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
 
-structure Received {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
-    (nodeOf : NodeMap P Ty) : Prop where
-  typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
-  caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
-  named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
-  objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
-    x.kind = .shared ∧ ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
-  heldByCaller : ∀ x t v, nodeOf.caller x = some t → (x, v) ∈ (Code.entryStart c).caller →
-    ∀ o u, (o, u) ∈ typedHandles tc t v → u.1 = .shared ∧ StartedAs c nodeOf o u.2
-  heldByObjects : ∀ i t x, nodeOf.object i = some t → (Code.entryStart c).objects[i]? = some x →
-    ∀ o u, (o, u) ∈ typedHandles tc t x.value → u.1 = .shared ∧ StartedAs c nodeOf o u.2
-  heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → u.1 = .shared ∧ StartedAs c nodeOf o u.2
-  args : ∀ b, prog[0]? = some b → ReceivedArgs tc (Machine.start c).store
-    (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
+/-- The witness must read a single admissible choice of caller and
+object declarations. Merely knowing that some typing exists does not
+identify that choice with the node map. -/
+structure Received : Prop where
+  domain : ∀ x t, d.nodes.caller x = some t → ∃ v, (x, v) ∈ i.start.caller
+  declarations : ∃ ct ot, StartTyped (R.cells i.src) (R.bodies i.src)[0]? i.start ct ot ∧
+    StatesMeet (σ := R.setting i.src) (R.ownType i.src) (R.history i.src (R.startOf i.src i.start).trace)
+      (R.startOf i.src i.start).store i.start ot ∧
+    (∀ x v, (x, v) ∈ i.start.caller → d.nodes.caller x = some (ct x)) ∧
+    (∀ k x, i.start.objects[k]? = some x → d.nodes.object k = some (ot k))
+  args : ∀ b, (R.bodies i.src)[0]? = some b → ReceivedArgs (R.cells i.src) (Machine.start i.code).store
+    (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store) b i.start.act i.start.args
 
-theorem Received.realized {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {nodeOf : NodeMap P Ty} (e : Received c tc prog nodeOf) : EntryRealized c tc prog nodeOf := by
-  refine ⟨e.typed, e.caller, e.named, e.objects, e.heldByCaller, e.heldByObjects, e.heldByArgs, ?_⟩
+theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d) :
+    EntryRealized i.code (R.cells i.src) (R.bodies i.src) d.nodes := by
+  obtain ⟨ct, ot, typed, _, caller, objects⟩ := e.declarations
+  have types : EntryCreationTypes i.start d.nodes ot (i.start.creations d.nodes.object) :=
+    EntryCreationTypes.canonical objects
+  refine HandleOrigin.realize_entry (callerTy := ct) (objectTy := ot) i.base.entry.2.formed
+    typed types e.domain caller ?_
   intro b found
   have a := e.args b found
   exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys, a.constants⟩
@@ -305,7 +308,7 @@ structure Initial : Prop where
   program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
   names : namesFormed (R.bodies i.src) = true
   entry : d.nodes (Code.entry i.code) = some (0, 0)
-  received : Received i.code (R.cells i.src) (R.bodies i.src) d.nodes
+  received : i.Received d
   cells : LawfulCells (R.cells i.src)
   first : ∃ b, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length
 
