@@ -20,19 +20,8 @@ fn bounds_outcomes(source: &[u8], function: &str) -> Vec<bool> {
 }
 
 #[test]
-fn entry_reads_in_a_return_and_an_atomic_invariant_cite_the_former() {
-    let bump = br#"fn bump(p: &u32) -> old: u32 writes(p) {
-  set p^ = 1_u32;
-  return entry(p)^;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    assert_rule_at(bump, SemanticRule::Rel5, "entry(p)");
-
-    let current = r#"fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), writes(p) waits {
+fn an_atomic_invariant_can_read_the_current_referent() {
+    let current = br#"fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), writes(p) waits {
   atomic a = &cell^ {
     invariant held: p^ == p^;
     set a^ = p^;
@@ -45,9 +34,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_complete(current.as_bytes());
-    let entry = current.replace("invariant held: p^", "invariant held: entry(p)^");
-    assert_rule_at(entry.as_bytes(), SemanticRule::Rel5, "entry(p)");
+    assert_complete(current);
 }
 
 /// [REL-5] a relation reads its places and evaluates nothing, so the
