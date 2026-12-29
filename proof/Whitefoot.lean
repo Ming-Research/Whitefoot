@@ -2149,6 +2149,7 @@ import Whitefoot.DescribeProof.Returns.WindowEntry
 import Whitefoot.DescribeProof.Returns.WindowResults
 import Whitefoot.DescribeProof.Returns.WindowResultReads
 import Whitefoot.DescribeProof.Returns.WindowStorage
+import Whitefoot.DescribeProof.Returns.WindowOrigins
 import Whitefoot.DescribeProof.Returns.SuppliedEdits
 import Whitefoot.DescribeProof.Returns.SuppliedSteps
 import Whitefoot.DescribeProof.Returns.SuppliedControl
