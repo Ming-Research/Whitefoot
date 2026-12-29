@@ -1,6 +1,7 @@
 import Fixtures.ReferenceKeys
 import Fixtures.RootKeys
 import Fixtures.InPlaceEnds
+import Fixtures.CountedSubscripts
 import Whitefoot.DescribeProof.Expressions.Formation
 
 /-!
@@ -29,7 +30,7 @@ def failing {σ : StateSetting} (start : State σ) (b : ArrivalAt σ) (st : Stat
   let content := fun (r : String) => ((st.rootVer r).bind (contentValue memo)).isSome
   let keysOf := fun (x : String) => ((contentIn memo x).map Held.selectors).getD []
   let say := fun (ok : Bool) (what : String) => if ok then [] else [what]
-  match q.root, q.through with
+  say (countedB st v q.path) "subscripts" ++ match q.root, q.through with
   | some r, _ =>
     say (formalValid start b r && formalValid st a r) "validity" ++ say (leadsAlike σ st v a r q.path) "path" ++
       say (!whole q.path r || content r) "content" ++
@@ -263,6 +264,15 @@ def misprojected : Cx :=
           { n with kind := .val (.ref (ts.map fun t => { t with projection := some "other" })) } else n
       | _ => n }
 #guard failing misprojected Slice.start misprojected Slice.start (Slice.input keys) ofElement keys == ["projection"]
+
+/-- What fails of `&xs[i]`, with `i` made by `made`. -/
+def indexed (made : Act cx) : List String :=
+  let st := CountedSubscripts.array.perform made
+  let v := val CountedSubscripts.entered []
+  failing st CountedSubscripts.entered st CountedSubscripts.entered v { root := some "xs", path := [.index "i"] } []
+
+#guard indexed CountedSubscripts.wide == []
+#guard indexed CountedSubscripts.narrow == ["subscripts"]
 
 end Controls
 

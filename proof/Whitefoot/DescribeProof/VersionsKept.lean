@@ -108,17 +108,23 @@ theorem rootAgreement_down (v : SValuation) {st T : State σ} (hw : st.WellForme
     · exact tyOf_cases hw hT sub (ofEntry root)
     · exact tyOf_cases hw hT sub ofVer
 
+/-- Removing added values and facts preserves coverage when the roots,
+formals and entry versions are unchanged. -/
+theorem covers_of_kept {st T : State σ} (hw : st.WellFormed = true) (wt : T.WellFormed = true)
+    (ext : st.Extends T) (kept : Kept st T) {a : ArrivalAt σ} {v : SValuation}
+    (cover : CoversUnder σ T a v) : CoversUnder σ st a v := by
+  obtain ⟨took, place, chooses, roots, facts⟩ := cover
+  refine ⟨took, place, choosesIn_of_extends ext.1 trivial chooses, fun r mem => ?_,
+    factsHold_of_extends hw wt ext.1 trivial facts⟩
+  obtain ⟨p, at_, agree⟩ := roots r (by rw [kept.roots]; exact mem)
+  exact ⟨p, at_, rootAgreement_down v hw wt ext.1.1 kept mem agree⟩
+
 /-- An arrival the state covers with the measures its relations read is covered
 by the state without them, under the same valuation. -/
 theorem covers_down (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} (cover : CoversUnder σ st.readMeasures a v) : CoversUnder σ st a v := by
   have more := StateProof.measuresCover laws hw
-  have kept := readMeasures_kept st
-  obtain ⟨took, place, chooses, roots, facts⟩ := cover
-  refine ⟨took, place, choosesIn_of_extends more.2.1.1 trivial chooses, fun r mem => ?_,
-    factsHold_of_extends hw more.1 more.2.1.1 trivial facts⟩
-  obtain ⟨p, at_, agree⟩ := roots r (by rw [kept.roots]; exact mem)
-  exact ⟨p, at_, rootAgreement_down v hw more.1 more.2.1.1.1 kept mem agree⟩
+  exact covers_of_kept hw more.1 more.2.1 (readMeasures_kept st) cover
 
 /-! ## What a later state takes of the versions -/
 
@@ -271,24 +277,8 @@ content. -/
 theorem take_rootVer {j : String} {fork : State σ} {inputs : List (State σ)} {i k : Nat} {st first J : State σ}
     {v : SValuation} (h : Take j fork inputs i k st first J v) {rv : String × String} (mem : rv ∈ J.roots) :
     ∃ e, st.rootVer rv.1 = some e ∧ contentIn (evalAll σ v J) rv.2 = contentIn (evalAll σ v st) e := by
-  have hw := h.wf st h.mem
-  rw [h.grows.roots] at mem
-  rcases joinVersions_roots j inputs _ _ h.baseHas rv mem with ⟨q, hq, eq⟩ | ⟨hm, hno⟩
-  · obtain ⟨e, hr⟩ := h.rootJoined q hq
-    refine ⟨e, ?_, ?_⟩
-    · rw [eq]
-      exact hr.root
-    · rw [eq, ← content_cases v hw h.jwf h.sub (.inl hr.version)]
-      exact hr.content
-  · have hver : st.rootVer rv.1 = some rv.2 := by
-      cases hall : (liveInputs σ inputs).all fun (_, s) => s.rootVer rv.1 == some rv.2 with
-      | true => exact beq_iff_eq.1 (List.all_eq_true.1 hall (i, st) h.taken)
-      | false =>
-        have hj : rv ∈ joinedRoots (liveInputs σ inputs) first :=
-          List.mem_filter.2 ⟨hm, by show (!_) = true; rw [hall]; rfl⟩
-        exact absurd rfl (hno rv hj)
-    have hem : (rv.1, rv.2) ∈ st.roots := mem_of_lookup _ hver
-    exact ⟨rv.2, hver, content_cases v hw h.jwf h.sub (.inl (has_of_isVer (wf_rootVer hw _ hem)))⟩
+  obtain ⟨e, root, _, value⟩ := h.passed mem
+  exact ⟨e, root, value⟩
 
 open JoinStages JoinCovered in
 theorem take_root {j : String} {fork : State σ} {inputs : List (State σ)} {i k : Nat} {st first J : State σ}
@@ -322,22 +312,14 @@ theorem take_carries {j : String} {fork : State σ} {inputs : List (State σ)} {
     | none => exact absurd found kept
     | some ver' => exact ⟨ver', by rw [h.grows.roots]; exact mem_of_lookup _ found⟩
 
-/-- A join keeps the capture, the type fixed at entry and the value of
-the version of the selected arm. This needs no agreement outside or
-inside the other parameters' writes. -/
-structure JoinedContents (st T : State σ) (v w : SValuation) : Prop where
-  carries : Carries st T (evalAll σ v st) (evalAll σ w T)
-  entryTy : ∀ r d, st.formal? r = some d → T.tyOf (entryVerName r) = st.tyOf (entryVerName r)
-  value : ∀ r ver, (r, ver) ∈ T.roots → ∃ e, st.rootVer r = some e ∧
-    contentValue (evalAll σ w T) ver = contentValue (evalAll σ v st) e
-
-theorem join_contents (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
-    (formed : joinFormed j fork inputs = true) (rooted : ∀ s ∈ inputs, s.knownRooted = true)
-    (wfs : ∀ s ∈ inputs, s.WellFormed = true) {i : Nat} {st : State σ} (input : inputs[i]? = some st)
-    {b : ArrivalAt σ} (took : b.took j = some i) {v w : SValuation}
-    (keeps : KeepsInputs st v w)
-    (cover : CoversUnder σ (join σ j fork inputs).readMeasures b w) :
-    JoinedContents st (join σ j fork inputs).readMeasures v w := by
+/-- The input the covered arrival took survived the join's test for
+contradictory inputs. Both the store agreement and the reference proofs
+use the resulting correspondence between versions. -/
+theorem join_taken (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+    (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
+    {i : Nat} {st : State σ} (input : inputs[i]? = some st) {b : ArrivalAt σ} (took : b.took j = some i)
+    {w : SValuation} (cover : CoversUnder σ (join σ j fork inputs).readMeasures b w) :
+    ∃ k first, JoinCovered.Take j fork inputs i k st first (joinWhole σ j fork inputs) w := by
   have parts := JoinStages.joinFormed_parts formed
   obtain ⟨hJ, extends_⟩ := Extend.wholeExtends σ laws j fork inputs formed wfs
   have quiet := Extend.join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (Extend.wellFormed_iff.1 hJ)
@@ -364,6 +346,27 @@ theorem join_contents (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
       taken := by rw [hlive]; exact hrem
       live := hm, jwf := hJ, sub := (extends_ i st input (.inl possible)).1
       firstSub := (extends_ k first hfirst.1 (.inl hfirst.2)).1, grows := hgv, named := hnn }
+  exact ⟨k, first, take⟩
+
+/-- A join keeps the capture, the type fixed at entry and the value of
+the version of the selected arm. This needs no agreement outside or
+inside the other parameters' writes. -/
+structure JoinedContents (st T : State σ) (v w : SValuation) : Prop where
+  carries : Carries st T (evalAll σ v st) (evalAll σ w T)
+  entryTy : ∀ r d, st.formal? r = some d → T.tyOf (entryVerName r) = st.tyOf (entryVerName r)
+  value : ∀ r ver, (r, ver) ∈ T.roots → ∃ e, st.rootVer r = some e ∧
+    contentValue (evalAll σ w T) ver = contentValue (evalAll σ v st) e
+
+/-- Transport the actual choice without asking for destination coverage. -/
+theorem contents_of_take {j : String} {fork : State σ} {inputs : List (State σ)}
+    {i k : Nat} {st first : State σ} {v w : SValuation}
+    (take : JoinCovered.Take j fork inputs i k st first (joinWhole σ j fork inputs) w)
+    (rooted : ∀ s ∈ inputs, s.knownRooted = true) (keeps : KeepsInputs st v w) :
+    JoinedContents st (join σ j fork inputs).readMeasures v w := by
+  have laws := take.laws
+  have hJ := take.jwf
+  have quiet := Extend.join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (Extend.wellFormed_iff.1 hJ)
+  have hJoin := quiet.2.wellFormed
   have more := StateProof.measuresCover laws hJoin
   have kept := readMeasures_kept (join σ j fork inputs)
   have sub : ∀ n ∈ (joinWhole σ j fork inputs).nodes, n ∈ (join σ j fork inputs).readMeasures.nodes :=
@@ -372,7 +375,7 @@ theorem join_contents (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     kept.roots.trans quiet.1.roots
   have known : (join σ j fork inputs).readMeasures.known = (joinWhole σ j fork inputs).known :=
     kept.known.trans quiet.1.known
-  have hst := wfs st (List.mem_of_getElem? input)
+  have hst := take.wf st take.mem
   have old := take_carries take rooted
   have under : ∀ {y : String}, st.has y = true → contentIn (evalAll σ w st) y = contentIn (evalAll σ v st) y :=
     fun has => content_carried hst hst (fun _ h => h) keeps has
@@ -393,6 +396,16 @@ theorem join_contents (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     unfold contentValue
     rw [content_cases w hJ more.1 sub (.inl (has_of_isVer (wf_rootVer hJ (r, ver) mem))), content,
       under (has_of_isVer (wf_rootVer hst (r, e) (mem_of_lookup _ root)))]
+
+theorem join_contents (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+    (formed : joinFormed j fork inputs = true) (rooted : ∀ s ∈ inputs, s.knownRooted = true)
+    (wfs : ∀ s ∈ inputs, s.WellFormed = true) {i : Nat} {st : State σ} (input : inputs[i]? = some st)
+    {b : ArrivalAt σ} (took : b.took j = some i) {v w : SValuation}
+    (keeps : KeepsInputs st v w)
+    (cover : CoversUnder σ (join σ j fork inputs).readMeasures b w) :
+    JoinedContents st (join σ j fork inputs).readMeasures v w := by
+  obtain ⟨_, _, take⟩ := join_taken laws formed wfs input took cover
+  exact contents_of_take take rooted keeps
 
 /-- Over a join the versions follow the store as they did in the state of the
 input the arrival took. -/
@@ -808,7 +821,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
       replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
-        sts.all (·.hasRootsOf (join σ j fs sts))) = true := joined
+        sts.all (·.sameRoots (join σ j fs sts))) = true := joined
       replace joined := ((Bool.and_eq_true _ _).mp joined).1
       rw [Bool.and_eq_true] at joined
       rw [Option.some.injEq] at made

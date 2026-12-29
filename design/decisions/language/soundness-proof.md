@@ -603,6 +603,11 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed the comparison of stuck rows alone; the architect rejected it for the owner, because one too strict for correct code would show only in the construct table's proof, and later proofs would treat completed and stuck rows apart.
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
+### decision l4-direct-borrows-are-compared-with-their-node
+Beside `RealizesProgram`, `BorrowsFollowTheirNode` says that each direct borrow a call's or update's row makes is its node's at that position, and never that its place exists.
+- rejected: an agent proposed a premise on the program text alone, matching the node's operands with the source's places; the architect rejected it for the owner, because the places' correspondence would have to be written and both sides' subscripts proved equal when run.
+- rejected: an agent proposed no premise, leaving the statement that a borrow's target exists open; the architect rejected it for the owner, because the statement could not be proved and the groups of statements that take it could not be finished.
+
 ### decision l4-release-stops-extend-the-run-inductions-there-are
 The run facts part L4's release stops need are parts of the inductions that count handles and keep their objects' creation types, follow joins, track frames and fit open states.
 - rejected: an agent proposed inductions of their own, leaving the merged proofs as they were; the architect rejected it for the owner, because each change of a machine step would edit about four more case splits and the parts on rows and handles would need a bridge to the same facts.
@@ -1015,7 +1020,9 @@ The Lean proof that a live reference selects one target takes as a premise that 
 - rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
 
 ### decision lean-a-replaced-part-keeps-the-type
-The Lean model's type laws include that a value with a part replaced by a value of the part's type keeps its type, which each setting proves of its own types.
+In Lean, replacing an occupied part reached through fields, variant payloads or physical slots by a value of its type preserves the enclosing type.
+- replaced: limiting replacement to parts reached by a walk using logical indices was on main; the architect changed it for the owner, because a write through another parameter can identify a physical slot without giving its index.
+- rejected: an agent proposed a second law giving every occupied slot a logical index; the architect rejected it for the owner, because each setting would owe another proof and every use at a ring slot would have to recover the index first.
 - rejected: an agent proposed saying the type only of the parts a function's row observes; the architect rejected it for the owner, because an invariant's read needs the whole value typed.
 - rejected: an agent proposed saying it only at the points used today; the architect rejected it for the owner, because a later use at another point would have no ground.
 
@@ -1031,6 +1038,10 @@ The Lean model's formation of a loop header judges that each further iteration k
 ### decision lean-header-formation-judges-that-its-summaries-cover
 For each summarized reference, the Lean model checks at loop header formation that the summary covers every target and location from every input.
 - rejected: an agent proposed proving that the earlier pass covers every target of the final pass throughout symbolic execution; the architect rejected it for the owner, because the proof would follow every operation through both passes and the header can check coverage directly.
+
+### decision lean-joins-and-edge-acts-are-checked-at-formation
+The Lean model's formation checks that a join's inputs have the same roots, a loop is entered with no unmerged whole write, and an edge has only acts a function's own code makes.
+- rejected: an agent proposed proving these of the generated code; the architect rejected it for the owner, because the proofs that use these facts then owe nothing for them, at the cost that the model may refuse more programs.
 
 ### decision lean-an-iteration-keeps-the-places-of-the-headers-roots
 L8's comparison of two arrivals at a loop's header asks the same place only of the roots the header's state has and of the counter.
@@ -1076,3 +1087,13 @@ The Lean model compares members using all values and facts each has at its acces
 That a library definition does what its row of the operation table says is a condition the Lean proof has to prove, and no part of the trusted base.
 - rejected: an agent proposed one more sentence for it in the trusted base's condition on these definitions; the architect rejected it for the owner, because the definitions are written from the table, and what can be proved should not be trusted.
 - rejected: an agent proposed that a caller's state know only the postconditions; the architect rejected it for the owner, because the state would then know fewer facts than the draft gives.
+
+### decision third-whole-program-uses-the-heap
+The third Lean case uses the unchanged heap_run program for its boxed window, library calls, move and derived release.
+- rejected: an agent proposed the IPv4 checksum program for constants and ranges; the architect rejected it for the owner, because it lacks release and needed constant, range and length support (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
+- rejected: an agent proposed a new example combining all four features; the architect rejected it for the owner, because it would need the same three additions and give up an existing program (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
+
+### decision heap-case-separates-acceptance-and-execution
+The heap case separates the window model, the statements, the acceptance and execution proofs and their composition, with both proofs using the same statements.
+- rejected: an agent proposed a single sequential proof change; the architect rejected it for the owner, because it would hold the window fix until both proofs were ready, prevent parallel work and require one large review.
+- rejected: an agent proposed extending the provisional derivation for an earlier start; the architect rejected it for the owner, because the equality, length and version work would be discarded and part of the acceptance proof repeated.
