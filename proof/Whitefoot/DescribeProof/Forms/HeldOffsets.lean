@@ -209,18 +209,26 @@ theorem spends_offsets (straight : r.redirect = []) (there : scope.lookup x = so
             split
             · exact range _ _ _ used
             · rename_i single
-              refine spends_index straight there (here.index kids single) fun h => ?_
-              simp only [withSlot]
-              repeat' first
-                | exact quiet_outside _
-                | exact quiet.2.2.1 _ _ _ (fun _ => .outside "") rest
-                | (apply quiet_operands.read (l := fun _ => .outside ""); intro)
-                | split
+              split
+              · refine spends_index straight there (here.index kids single) fun h => ?_
+                simp only [withSlot]
+                repeat' first
+                  | exact quiet_outside _
+                  | exact quiet.2.2.1 _ _ _ (fun _ => .outside "") rest
+                  | (apply quiet_operands.read (l := fun _ => .outside ""); intro)
+                  | split
+              · refine spends_index straight there (here.index kids single) fun h => ?_
+                split
+                · exact quiet_operands.keyBytes _ _ (fun _ => .outside "") fun _ =>
+                    quiet.2.2.1 _ _ _ (fun _ => .outside "") rest
+                · exact quiet_outside _
+              · exact (stops_outside _).spends _
         · have later := used.tail here
           simp only [withSteps, withSlot]
           repeat' first
             | exact (stops_outside _).spends _
             | exact steps _ _ later
+            | exact (spends_operands _).keyBytes _ _ (fun _ => .outside "") fun _ => steps _ _ later
             | exact range _ _ _ later
             | exact range _ _ _ used
             | exact element _ _ later
