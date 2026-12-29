@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingProof.Equality
 import Whitefoot.ChapterSettingProof.Presence
 
 /-!
@@ -128,15 +129,8 @@ def ChapterMeasurePresent : Prop := ChapterLaw fun σ =>
   ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
     ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
 
-/-- Two values of an equality type with the same variants and integers, and no
-part with elements, are equal [OP-16]. -/
-def ChapterEqualValues : Prop := ChapterLaw fun σ =>
-  ∀ (ty : σ.Ty) (a b : Owned), σ.isEquality ty = true → σ.typed a ty = true → σ.typed b ty = true →
-    (∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.element u = none) →
-    (∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
-      walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
-      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
-    eqValue a b = true
+/-- The converse of equality by parts on complete comparisons [OP-16]. -/
+def ChapterEqualValues : Prop := ChapterLaw EqualValues
 
 theorem chapterRanges : ChapterRanges := fun I _ => ChapterInput.ranges (I := I)
 
@@ -167,6 +161,19 @@ theorem chapterSlotInside : ChapterSlotInside := fun I _ => ChapterInput.slot_in
 
 theorem chapterPartPresent : ChapterPartPresent := fun _ L => ChapterInput.part_present L.plain
 
+theorem chapterEqualValues : ChapterEqualValues := fun _ L => ChapterInput.equal_values L
+
+/-- The original, stronger observation agreement suffices on the structural domain. -/
+theorem ChapterInput.equal_of_observations {I : ChapterInput} (L : I.Lawful) (t : MT) (a b : Owned)
+    (ha : I.typed a t = true) (hb : I.typed b t = true) (domain : EqualityDomain I.chapterSetting t)
+    (same : ∀ q p u x y, SPath.subscripts q = [] →
+      walkPath I.chapterSetting (fun _ => none) a t q = some (p, u) → a.at? p = some x → b.at? p = some y →
+      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) : eqValue a b = true := by
+  apply equal_values L t a b ha hb domain
+  intro q p u x y no walk left right
+  have h := same q p u x y no walk left right
+  exact ⟨fun _ => h.1, fun _ => h.2⟩
+
 /-! ## All of them -/
 
 /-- The chapters' setting meets every law of `StateLaws`, given those still
@@ -176,8 +183,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (rowTruth : ChapterRowTruth) (rowQuery : ChapterRowQuery) (rowFactsNames : ChapterRowFactsNames)
     (rowFactsStable : ChapterRowFactsStable) (measureFactsNames : ChapterMeasureFactsNames)
     (measureFactsStable : ChapterMeasureFactsStable)
-   
-    (equalValues : ChapterEqualValues) :
+    :
     StateLaws I.chapterSetting where
   theory_sound := (ChapterInput.theory_laws (I := I)).1
   theory_sup := (ChapterInput.theory_laws (I := I)).2.1
@@ -246,7 +252,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     change decide (0 ≤ z ∧ z < (2 : Int) ^ 64) = true
     exact decide_eq_true (by omega)
   measure_present := chapterMeasurePresent I L
-  equal_values := equalValues I L
+  equal_values := chapterEqualValues I L
   same_ty := ChapterInput.same_ty
   same_ty_refl := ChapterInput.same_ty_refl
   const_names := L.constNames

@@ -348,8 +348,10 @@ private theorem closedAlongPath {P : MT → Prop}
 
 /-- Even the universal path premises hold. No subscript is possible and
 each observation of a value agrees with itself. -/
-theorem extraConstBox_refutes : ¬ ChapterEqualValues := by
-  intro law
+theorem extraConstBox_refutes :
+    (∀ (q : SPath) (u : MT), q.subscripts = [] → pathTy σ (.owned extraConstBox) q = some u →
+      σ.element u = none) ∧ EqualityReads σ (.owned extraConstBox) boxedFloat boxedFloat ∧
+    ¬ EqualityDomain σ (.owned extraConstBox) := by
   have closed : ∀ t : MT, (t = .owned extraConstBox ∨ t = .owned (.float 32)) →
       σ.element t = none ∧ ∀ e ∈ σ.partSteps t, e.2 = .owned extraConstBox ∨ e.2 = .owned (.float 32) := by
     rintro _ (rfl | rfl)
@@ -359,15 +361,12 @@ theorem extraConstBox_refutes : ¬ ChapterEqualValues := by
       obtain rfl := List.mem_singleton.1 h
       exact Or.inr rfl
     · exact ⟨rfl, fun _ h => nomatch (show _ ∈ ([] : List (SStep × MT)) from h)⟩
-  have bad := law input input_lawful (.owned extraConstBox) boxedFloat boxedFloat
-    (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (fun q u _ h => (closed u (closedAlongPath closed q _ u (Or.inl rfl) h)).1)
-    (by
-      intro q p u x y _ _ hx hy
-      have same := Option.some.inj (hx.symm.trans hy)
-      subst y
-      exact ⟨rfl, rfl⟩)
-  cases bad
+  refine ⟨fun q u _ h => (closed u (closedAlongPath closed q _ u (Or.inl rfl) h)).1, ?_, ?_⟩
+  · intro q p u x y _ _ hx hy
+    obtain rfl := Option.some.inj (hx.symm.trans hy)
+    exact ⟨fun _ => rfl, fun _ => rfl⟩
+  · intro dom
+    exact absurd (dom [] _ rfl rfl) (by decide +kernel)
 
 /-- Checking the same summary at every reached type would still miss a
 handle. The only path here is the empty one. -/
@@ -398,8 +397,7 @@ theorem missingElement_excluded :
 -- Probe the existing type information at every step, including leaves.
 private def complete (s : StateSetting) : Nat → s.Ty → Bool
   | depth, t =>
-    s.isEquality t && (s.element t).isNone &&
-      (s.rangeCells.all fun tc => !tc.handle t && !tc.keySet t && !tc.cell t && (tc.elem t).isNone) &&
+    s.equalityNode t &&
       match depth with
       | 0 => (s.partSteps t).isEmpty
       | k + 1 => (s.partSteps t).all fun e => complete s k e.2

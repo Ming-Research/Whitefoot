@@ -23,7 +23,7 @@ private theorem read_length (row : (rowOf I.inv t).parts = .elementsOwned)
   obtain ⟨part, ordinary⟩ := of_decide_eq_true ok
   simp only [describes, Bool.and_eq_true] at desc
   have admit := List.all_eq_true.mp desc.1.2 c (List.mem_of_find?_eq_some hc)
-  unfold measureNat
+  simp only [measureNat]
   rw [show I.measureCell (.owned t) "len" = some c from hc, Option.bind_some,
     read_admitted part len admit, if_neg ordinary]
 
@@ -50,8 +50,8 @@ private theorem filled {el : MT} {z : Int} {n : Nat}
   have inside := (cells_lawful (I := I)).slot_lt t element h c z.toNat below
   refine ⟨(I.cells.subscript t).slot h c z.toNat, ?_, ?_⟩
   · cases reads : (I.cells.subscript t).reads with
-    | false => simp [slot, elem, single, len, lo, hi, reads, plain_slot reads]
-    | true => simp [slot, elem, single, len, lo, hi, reads, hc, hh, below]
+    | false => simp [slot, elem, single, len, lo, reads, plain_slot reads] <;> omega
+    | true => simp [slot, elem, single, len, lo, reads, hc, hh] <;> omega
   · obtain ⟨w, got⟩ := holds _ inside
       (List.mem_map.mpr ⟨_, mem_offsets.mpr ⟨Nat.zero_le _, hi⟩, rfl⟩)
     rw [show [Layout.slots, (I.cells.subscript t).slot h c z.toNat] =
@@ -96,12 +96,11 @@ theorem part_present (plain : StructsPlain I) (ty el : MT) (a : Owned) (s : Obse
   | index z =>
     cases ty with
     | owned t =>
-      change (match I.element (.owned t), I.slot (.owned t) a z with
-        | some u, some k => some (I.chapterSetting.toRelSetting.slotPath (.owned t) k, u)
-        | _, _ => none) = some (p, el) at part
+      simp only [ObservationStep.part] at part
       split at part
       · rename_i u k elem slotAt
         cases part
+        have slotAt : I.slot (.owned t) a z = some k := slotAt
         obtain ⟨n, len, lo, hi, _⟩ := slot_spec slotAt
         have single : I.cells.segmented t = false := by
           cases h : I.cells.segmented t with
@@ -119,13 +118,13 @@ theorem part_present (plain : StructsPlain I) (ty el : MT) (a : Owned) (s : Obse
     cases eq
     exact one_field plain typed step
   | payload vn f =>
-    unfold ObservationStep.part at part
+    simp only [ObservationStep.part] at part
     split at part
     · split at part
       · cases part
         exact one_field plain typed step
       · cases part
     · cases part
-  | _ => cases part
+  | _ => simp [ObservationStep.part] at part
 
 end Kernel.ChapterInput
