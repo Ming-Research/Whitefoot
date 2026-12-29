@@ -859,7 +859,7 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
         · split at h <;> cases h
 
 /-- Child results can still be pending when no join has cells to combine. -/
-theorem noReductionStop (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
+theorem noReductionStop {s : StrandId} {why : String} (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
     (plain : ∀ st ∈ m.strands, ∀ ids cells next, st.mode = .joining ids cells next → cells = [])
     (stuck : stepStrand c env m s = .stop (.stuck why)) : why ∉ reduceStops := by
   rcases stopped rows reach stuck with row | stop
