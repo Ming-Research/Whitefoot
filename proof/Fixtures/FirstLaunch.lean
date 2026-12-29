@@ -142,3 +142,23 @@ theorem sourceStep {R : Reader} {src : SourceProgram} {start : EntryStart} {rece
   exact ⟨n, child, f, look, frames, done.committed, done.occurrences⟩
 
 end Probe.FirstLaunch
+
+namespace Probe.FirstLaunch
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+  {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Launch.Entries SourcePt}
+  {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+
+theorem creationAtFinish {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {t : Store} {events : List RowEvent}
+    {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : SourcePt}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      (ms (j+1)).store (.finish (.create kind walk value dest next)) t events)
+    (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
+    CutOperands R src (ms (j+1)) child f t (.finish (.create kind walk value dest next)) :=
+  createBinding L batch path x target
+
+end Probe.FirstLaunch
