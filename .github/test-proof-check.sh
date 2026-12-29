@@ -1582,6 +1582,100 @@ expect_split 'a failed build that was not restored' "fast-proof-v3-Linux-cfg-$fa
 rm proof/whitefoot-times
 expect_split 'no module timings' '' 2 5 '[]' '[]' '[]'
 
+# In units of 2 s the eight largest closures cost 100 each except B
+# (80). X, Z, Y cost 75, 73, 70. The ordinary split places them with
+# B, A, C, peaking at 173 and saving only Q. Packing with C, B, A
+# peaks at 165 and saves P + S + R = 25. The first cap that fits is
+# 165.7. Keep all closure costs fixed while changing Q by just 1 ms.
+(
+    mkdir -p "$work/overlap/proof" "$work/overlap/.github"
+    cd "$work/overlap"
+    cp "$script" .github/proof-check.sh
+    cp "$sources" proof-start.pl
+    for name in P Q R S D E F G H; do
+        echo 'def x := 1' > "proof/$name.lean"
+    done
+    printf 'import P\nimport Q\n' > proof/C.lean
+    echo 'import S' > proof/B.lean
+    echo 'import R' > proof/A.lean
+    echo 'import P' > proof/X.lean
+    echo 'import S' > proof/Z.lean
+    printf 'import Q\nimport R\n' > proof/Y.lean
+    printf 'import %s\n' A B C D E F G H X Y Z > proof/Whitefoot.lean
+    ordinary='["+A +Z","+C +Y","+D","+E","+F","+G","+H","+B +X"]'
+    packed='["+A +Y","+C +X","+D","+E","+F","+G","+H","+B +Z"]'
+    for extra in 1 0; do
+        {
+            printf '200000 %s.lean\n' D E F G H
+            printf '20000 %s.lean\n' P S
+            printf '10000 R.lean\n140000 B.lean\n190000 A.lean\n130000 X.lean\n126000 Z.lean\n'
+            printf '%s Q.lean\n%s C.lean\n%s Y.lean\n' "$((50000 + extra))" "$((130000 - extra))" "$((80000 - extra))"
+        } > proof/whitefoot-times
+        want=$ordinary
+        if [ "$extra" = 0 ]; then want=$packed; fi
+        rm -f split output
+        KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
+        got=$(sed -n '/^targets<</{n;p;}' split)
+        [ "$got" = "$want" ] || fail "formal split with $extra ms extra total work: $got, expected $want"
+    done
+)
+
+# Eight pairs of leaves, each pair importing its own dependency. At
+# 100 s per module, balancing by resulting load spreads the pairs across
+# machines (400 s each, 3200 total). Packing by added cost keeps each
+# pair together (300 s each, 2400 total). Every chain still costs 200 s.
+(
+    mkdir -p "$work/pairs/proof" "$work/pairs/.github"
+    cd "$work/pairs"
+    cp "$script" .github/proof-check.sh
+    cp "$sources" proof-start.pl
+    for group in A B C D E F G H; do
+        echo 'def x := 1' > "proof/$group.lean"
+        for leaf in "${group}a" "${group}b"; do
+            echo "import $group" > "proof/$leaf.lean"
+            echo "import $leaf" >> proof/Whitefoot.lean
+        done
+        printf '100000 %s.lean\n' "$group" "${group}a" "${group}b" >> times
+    done
+    parts='[0,1,2,3,4,5,6,7]'
+    spread='["+Aa +Ea","+Ab +Eb","+Ba +Fa","+Bb +Fb","+Ca +Ga","+Cb +Gb","+Da +Ha","+Db +Hb"]'
+    paired='["+Aa +Ab","+Ba +Bb","+Ca +Cb","+Da +Db","+Ea +Eb","+Fa +Fb","+Ga +Gb","+Ha +Hb"]'
+    estimates='["200.000","200.000","200.000","200.000","200.000","200.000","200.000","200.000"]'
+    cp times proof/whitefoot-times
+    expect_split 'ordinary split keeps the existing placement' '' 8 300 "$parts" "$spread" "$estimates"
+    for known in 24 12 11; do
+        head -n "$known" times > proof/whitefoot-times
+        want=$paired
+        if [ "$known" -lt 12 ]; then want=$spread; fi
+        for seed in 1 2; do
+            rm -f split output
+            PERL_HASH_SEED=$seed KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' \
+                bash -e "$work/proof-divide.sh" > log 2>&1 || fail "formal division failed: $(cat log)"
+            got=$(sed -n '/<<END_OF_KEYS$/{n;p;}' split)
+            [ "$got" = "$parts
+$want
+$estimates" ] || fail "formal split with $known timings and seed $seed: $got"
+        done
+    done
+    # Aa alone now determines the peak. No placement can improve it.
+    sed 's/^100000 Aa.lean$/3000000 Aa.lean/' times > proof/whitefoot-times
+    GITHUB_OUTPUT=$PWD/control perl "$sources" split '' 8 300 > log
+    rm -f split output
+    KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
+    cmp control split || fail 'formal split moved an indivisible peak'
+
+    # With seven pairs, every feasible cap groups each pair on one
+    # machine. That cuts the peak from 400 to 300 s but leaves one idle.
+    sed '/^import H/d' proof/Whitefoot.lean > roots
+    mv roots proof/Whitefoot.lean
+    head -n 21 times > proof/whitefoot-times
+    rm -f control split output
+    GITHUB_OUTPUT=$PWD/control perl "$sources" split '' 8 300 > log
+    [ "$(sed -n '/^parts<</{n;p;}' control)" = "$parts" ] || fail 'seven pairs need an eight-part control'
+    KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
+    cmp control split || fail "formal split accepted an empty part: $(cat split)"
+)
+
 # The workflow's own step: a waiting work's check before its turn, which the
 # engine names by the kind of the run, is not divided, and the next lot's early
 # run, a check and a run with no kind are, whatever the commit's subject says. A
@@ -2182,6 +2276,34 @@ grep -q '^proof check failed in: proof-build-part (exit 1)$' "$work/part-failed.
 WHITEFOOT_PROOF_DEADLINE=$(($(date +%s) + 299)) BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_TARGETS='+H' WHITEFOOT_PROOF_ESTIMATE=1 run_model part-late
 [ ! -s "$FAKE_LAKE_LOG" ] || fail 'a part began its build after the time the deadline leaves it'
 grep -q '^proof check did not run: proof-build-part$' "$work/part-late.txt" || fail 'a part with no time left did not say so'
+# Replay 53 s of preparation from the formal part's first step. The
+# observed estimate and slow CPU cell allow ceil(245 * 1798.619 / 100)
+# plus 300 seconds. A larger build must still stop before uploads.
+workflow=$(dirname "$script")/workflows/proof.yml
+sed -n '/^  part:$/,/^  proof:$/s/^        run: \(echo "WHITEFOOT_PROOF_DEADLINE=.*\)$/\1/p' "$workflow" > "$work/set-deadline.sh"
+GITHUB_ENV=$work/deadline-env bash -e "$work/set-deadline.sh"
+deadline=$(sed -n 's/^WHITEFOOT_PROOF_DEADLINE=//p' "$work/deadline-env")
+sed 's/^proof-build-part 50 50 50$/proof-build-part 245 245 245/' "$work/part-budgets" > "$work/slow-part"
+for estimate in 1768.619 3000; do
+    WHITEFOOT_PROOF_DEADLINE=$((deadline - 53)) BUDGET_TABLE=$work/slow-part WHITEFOOT_PROOF_TARGETS='+H' \
+        WHITEFOOT_PROOF_ESTIMATE=$estimate run_model "formal-$estimate"
+    limit=$(limit_of "$work/formal-$estimate.txt" proof-build-part)
+    if [ "$estimate" = 1768.619 ]; then
+        [ "$limit" = 4707 ] || fail "formal part allowed $limit s of the nominal 4707 s"
+    else
+        within "$limit" $((90 * 60 - 53)) || fail "formal build cutoff after preparation gave $limit s"
+    fi
+done
+job_minutes() {
+    sed -n "/^  $1:$/,/^  [a-z]/s/^    timeout-minutes: //p" "$workflow"
+}
+[ "$(job_minutes part)" = 100 ] || fail 'formal part must leave ten minutes for shutdown and upload'
+serial=$(( $(job_minutes scope) + $(job_minutes part) + $(job_minutes proof) + $(job_minutes results) ))
+wait_limit() {
+    sed -n "/^\[ci.$1\]$/,/^\[/s/^too_long = \"\([0-9]*\)m\"/\1/p" "$(dirname "$script")/../wf-agents.toml"
+}
+[ "$(wait_limit fast)" = 170 ] && [ "$(wait_limit full)" = 215 ] && [ "$serial" -le 205 ] \
+    || fail "workflow waits do not leave room for the $serial minute formal path"
 cd "$work/checkout"
 
 # The memory limit of each stage. Where the host can give it (Linux with

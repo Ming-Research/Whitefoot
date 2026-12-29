@@ -127,13 +127,8 @@ def withReturns {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : Fa
   results ++ k.wits.filter fun w => (results.lookup w.1).isNone
 
 /-- What fails of STATE-1, and of the summaries of the headers passed
-(`Arrive.summariesHold`), along the run of a code's `main`, at the run's
-machines as `alter` gives them. -/
-def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
-    (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
-  let ms := (machines code).map alter
-  let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf v == some 0) then []
-    else ["the run does not end with status 0"]
+(`Arrive.summariesHold`), at the machines `ms` of a run of a code. -/
+def coverProblems {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ) (ms : List (Machine SourcePt)) : List String :=
   match ms with
   | [] => ["no starting machine"]
   | m :: rest =>
@@ -149,7 +144,16 @@ def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
         return { point := sa.frame.point, strand := sa.strand, arrived := true,
                  text := "a header's summary does not hold" }
       { after with problems := after.problems ++ unheld }
-    ended ++ last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
+    last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
+
+/-- What fails along the run of a code's `main` (`coverProblems`), at the run's
+machines as `alter` gives them, and whether it ends well. -/
+def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
+    (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
+  let ms := (machines code).map alter
+  let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf v == some 0) then []
+    else ["the run does not end with status 0"]
+  ended ++ coverProblems code F ms
 
 /-- What fails of STATE-1 along the run of `main` under a symbolic code, at
 the run's machines as `alter` gives them. -/

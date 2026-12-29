@@ -120,5 +120,44 @@ theorem member (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesK
   exact below_listed laws (R := path) (T := tail) (x := (r, el))
     (tags_listed steps (some b) r (same_tags (heads.above along here there)) parts) hy
 
+/-- In a projected version the first index names a captured place.
+The rest of the path lies in its stored value. -/
+theorem projected_member (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
+    {e : Place} {es : List Place} {i : Nat} {x : Owned} {r : Path} {ty el : σ.Ty} {path : SPath}
+    (held : w.held = h) (map : w.map = e.below r) (slot : es[i]? = some e)
+    (mem : (i :: r, x, el) ∈ valuesBelow σ true (projectRange s es) ty path) (valid : w.inMap x = true) :
+    ∃ y, (i :: r, y, el) ∈ valuesBelow σ true (projectRange t es) ty path ∧ w.inMap y = true := by
+  obtain ⟨at_, tail, steps⟩ := valuesBelow_tags mem
+  change (projectRange s es).at? (i :: r) = some x at at_
+  rw [projectRange_at, slot, Option.bind_some] at at_
+  have atMap : ownedAt s w.map = some x := by rw [map]; exact at_
+  have table := tables w held x atMap valid
+  rw [map, below_twice] at table
+  have ht : (projectRange t es).at? ((i :: r) ++ [Layout.lengths]) = some (.keyed (.nil (.map true))) := by
+    rw [List.cons_append, projectRange_at, slot, Option.bind_some]
+    exact table
+  have parts := listed ht
+  rw [rel_at?_append] at ht
+  obtain ⟨y, hy, table'⟩ := Option.bind_eq_some_iff.mp ht
+  refine ⟨y, ?_, inMap_iff.mpr table'⟩
+  rw [ownedAt_suffix] at at_
+  obtain ⟨a, here, _⟩ := Option.bind_eq_some_iff.mp at_
+  have there' := ownedAt_suffix t e (r ++ [Layout.lengths])
+  unfold Place.below at table
+  rw [table] at there'
+  obtain ⟨b, there, _⟩ := Option.bind_eq_some_iff.mp there'.symm
+  have along : LiesAlong h (e.below r) := by
+    rw [← held, ← map]
+    exact .inl ⟨w.place, List.mem_cons_self, ov_covers_below _ _⟩
+  have tags : tagsTo (some (projectRange s es)) (i :: r) = tagsTo (some (projectRange t es)) (i :: r) := by
+    change (some 0, i) :: tagsTo ((projectRange s es).at? [i]) r =
+      (some 0, i) :: tagsTo ((projectRange t es).at? [i]) r
+    have slotAt : ∀ S, (projectRange S es).at? [i] = ownedAt S e := by
+      intro S
+      rw [projectRange_at, slot, Option.bind_some, List.append_nil]
+    rw [slotAt, slotAt, here, there, same_tags (heads.above along here there)]
+  exact below_listed laws (R := path) (T := tail) (x := (i :: r, el))
+    (tags_listed steps _ _ tags parts) hy
+
 end MapPaths
 end Kernel.WaysKept
