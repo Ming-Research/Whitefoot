@@ -1,4 +1,4 @@
-name: Check diagnostic upload identity
+name: Compare eight formal Lean parts
 on:
   push:
     branches: ['wf-try/**']
@@ -6,117 +6,293 @@ permissions:
   contents: read
   actions: read
 env:
-  MODE: bad
+  ARM: A
+  SOURCE: ae584c9e35103b8f7a2ba667954f3504a296366c
+  TREE: 621223010cf1d413be4296600dd92001ca8c41cb
+  BASE: f12b0a9fe15ae4d91ff9586c6a2f384be9e5c62b
+  CONFIG: Linux-4650bdff405cbacd31168f8d35730db2344ebb5465e5924c8ec9e34d51aef629
+  ORIGINAL: ''
+  FROZEN: ''
 jobs:
-  p0:
-    name: Lean part (0)
+  scope:
+    name: Choose whether to check
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    outputs: &out
-      product: ${{ steps.product.outputs.artifact-id }}
-      stage: ${{ steps.stage.outputs.artifact-id }}
-      handoff: ${{ steps.route.outputs.handoff }}
-      build: ${{ steps.route.outputs.build }}
-      rejected: ${{ steps.verdict.outputs.rejected }}
-    steps: &commands
-      - name: Choose the machine before preparing the build
-        id: route
-        run: |
-          set -eu
-          n=$(echo "$GITHUB_JOB" | tr -d p)
-          part=$((n % 8))
-          echo "number=$n" >> "$GITHUB_OUTPUT"
-          echo "part=$part" >> "$GITHUB_OUTPUT"
-          cpu=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)
-          echo "job=$n logical=$part actual=$cpu"
-          if [[ $n == 1 ]]; then
-            echo 'handoff=true' >> "$GITHUB_OUTPUT"
-          else
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          fi
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.plan.outputs.digest }}
+      input: ${{ steps.input.outputs.artifact-id }}
+      began: ${{ steps.plan.outputs.began }}
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Require an independent check
+        run: |
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD:proof)" = "$TREE"
+          test "$(git rev-parse HEAD~2:proof)" = "$BASE"
+          test ! -e proof/.lake
+      - uses: actions/cache/restore@v6
+        if: env.ORIGINAL == ''
+        id: times
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-${{ env.TREE }}
+          restore-keys: proof-times-Linux-
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v6
+        if: env.ORIGINAL == ''
+        id: lake
+        with:
+          path: proof/.lake
+          key: proof-lake-v2-${{ env.CONFIG }}-${{ env.BASE }}
+      - name: Freeze the common starting state
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MATCH: ${{ steps.lake.outputs.cache-matched-key }}
+          TIMES: ${{ steps.times.outputs.cache-matched-key }}
+          ACTUAL: Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          set -euo pipefail
+          test "$ACTUAL" = "$CONFIG"
+          mkdir input
+          if [[ -z $ORIGINAL ]]; then
+            [[ "$TIMES" == proof-times-Linux-* ]]
+            test -s proof/whitefoot-times
+            printf '%s\n' "$SOURCE" "$TREE" "$CONFIG" "$TIMES" "${MATCH:-cold}" > input/origin
+            cp proof/whitefoot-times input/times
+            if [[ -n "$MATCH" ]]; then
+              test "$MATCH" = "proof-lake-v2-$CONFIG-$BASE"
+              test -s proof/.lake/whitefoot-sources
+              tar --format=posix -I 'zstd -T0 -3' -cf input/start.tar.zst -C proof .lake
+              sha256sum proof/.lake/whitefoot-sources > input/record
+            else
+              test ! -e proof/.lake
+            fi
+          else
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ORIGINAL/zip" > "$RUNNER_TEMP/in.zip"
+            unzip -q "$RUNNER_TEMP/in.zip" -d input
+            echo "$FROZEN  input/sums" | sha256sum -c -
+            sha256sum -c input/sums
+            cp input/times proof/whitefoot-times
+            MATCH=$(tail -1 input/origin)
+            if [[ $MATCH == cold ]]; then MATCH=; fi
+          fi
+          GITHUB_OUTPUT="$RUNNER_TEMP/split" perl .github/proof-sources.pl formal-split "$MATCH" 8 300
+          if [[ -z $ORIGINAL ]]; then
+            cp "$RUNNER_TEMP/split" input/split
+            sha256sum input/* > input/sums
+          fi
+          cmp "$RUNNER_TEMP/split" input/split
+          cat input/origin input/sums
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          lines=Path('input/split').read_text().splitlines()
+          p,t,e=[json.loads(lines[i]) for i in (1,4,7)]
+          assert p==list(range(8)) and len(t)==len(e)==8 and all(t) and all(float(x)>0 for x in e)
+          leaves=' '.join(t).split()
+          assert len(set(leaves))==len(leaves)
+          assert all(x.startswith('+') and Path('proof',x[1:].replace('.','/')+'.lean').is_file() for x in leaves)
+          print(len(leaves),'unique targets',e)
+          PY
+          cat input/split >> "$GITHUB_OUTPUT"
+          echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum input/sums | cut -d' ' -f1)" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        id: input
+        with:
+          name: matched-input
+          path: input
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+  part:
+    name: Lean part (${{ matrix.part }})
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.scope.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    outputs: &outputs
+      rejected: ${{ steps.verdict.outputs.rejected }}
+    steps: &parts
+      - name: Choose the producer
+        id: route
+        env:
+          INDEX: ${{ matrix.part }}
+        run: |
+          now=$(date +%s)
+          deadline=$((now+5700))
+          cpu=$(awk -F': ' '/^model name/ {print $2;exit}' /proc/cpuinfo || true)
+          echo "actual=$cpu"
+          part=$((INDEX%8))
+          echo "part=$part" >> "$GITHUB_OUTPUT"
+          echo "deadline=$deadline" >> "$GITHUB_OUTPUT"
+          echo "WHITEFOOT_PROOF_DEADLINE=$deadline" >> "$GITHUB_ENV"
+          echo "PART=$part" >> "$GITHUB_ENV"
+          echo "PRODUCER=Lean part ($INDEX)" >> "$GITHUB_ENV"
+          (( now < deadline-300 )) || exit 124
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+      - &checkout
+        uses: actions/checkout@v7
         if: steps.route.outputs.build == 'true'
         with:
+          ref: ${{ env.SOURCE }}
           persist-credentials: false
-          sparse-checkout: .github
-      - name: Simulate the build
+      - &lean
+        name: Install the pinned Lean toolchain
+        if: steps.route.outputs.build == 'true'
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - &restore
+        name: Verify source, configuration, assignment and actual start
         if: steps.route.outputs.build == 'true'
         env:
-          N: ${{ steps.route.outputs.number }}
-          PART: ${{ steps.route.outputs.part }}
+          GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ needs.scope.outputs.input }}
+          DIGEST: ${{ needs.scope.outputs.digest }}
+          ACTUAL: Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
         run: |
-          mkdir -p product
-          echo "$N" > product/part
-          printf 'proof-build-part\t1\t10\n' > record.stages
-          python3 -B .github/junit.py stages --command proof --job "Lean part ($N)" --unit="part-$PART" --out-dir stages --record record --require-records
-          if [[ $MODE == bad && $N == 9 ]]; then
-            printf 'error: Whitefoot/Value.lean:6:2: type mismatch\nerror: Lean exited with code 1\nerror: build failed\n' > error.log
-            exit 1
+          set -euo pipefail
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD:proof)" = "$TREE"
+          test "$ACTUAL" = "$CONFIG"
+          test ! -d proof/.lake/build
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$INPUT/zip" > "$RUNNER_TEMP/in.zip"
+          unzip -q "$RUNNER_TEMP/in.zip" -d input
+          rm "$RUNNER_TEMP/in.zip"
+          echo "$DIGEST  input/sums" | sha256sum -c -
+          sha256sum -c input/sums
+          cat input/origin input/sums
+          head -3 input/origin | diff - <(printf '%s\n' "$SOURCE" "$TREE" "$CONFIG")
+          echo "$DIGEST $SOURCE" > "$RUNNER_TEMP/identity"
+          if [[ $(tail -1 input/origin) == cold ]]; then
+            test ! -e input/start.tar.zst
+            echo PLANNED=cold >> "$GITHUB_ENV"
+          else
+            test "$(tail -1 input/origin)" = "proof-lake-v2-$CONFIG-$BASE"
+            tar -I zstd -xf input/start.tar.zst -C proof
+            rm input/start.tar.zst
+            sha256sum -c input/record
+            echo WHITEFOOT_PROOF_CACHE=restored >> "$GITHUB_ENV"
+            echo PLANNED=classify >> "$GITHUB_ENV"
           fi
-      - name: Report the simulated rejection
-        id: verdict
-        if: failure() && steps.route.outputs.build == 'true'
-        env:
-          N: ${{ steps.route.outputs.number }}
+          if [[ $GITHUB_JOB == proof ]]; then
+            cp input/times proof/whitefoot-times
+          else
+            sed -n '5p' input/split | jq -er --argjson i "$PART" '"WHITEFOOT_PROOF_TARGETS="+.[$i]' >> "$GITHUB_ENV"
+            sed -n '8p' input/split | jq -er --argjson i "$PART" '"WHITEFOOT_PROOF_ESTIMATE="+(.[$i]|tostring)' >> "$GITHUB_ENV"
+            echo "$PART $PRODUCER" >> "$RUNNER_TEMP/identity"
+          fi
+      - name: Build this machine's modules
+        id: build
+        if: steps.route.outputs.build == 'true'
         run: |
-          job="Lean part ($N)"
-          python3 -B .github/junit.py lean-part --job "$job" --proof proof --out "stages/$job/$job.xml" --log error.log >> "$GITHUB_OUTPUT"
+          (( $(date +%s) < WHITEFOOT_PROOF_DEADLINE-300 )) || exit 124
+          test -n "$WHITEFOOT_PROOF_TARGETS"
+          touch "$RUNNER_TEMP/mark"
+          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs" > "$RUNNER_TEMP/build.log" 2>&1 || { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
+          tail -6 "$RUNNER_TEMP/build.log"
+          grep -q 'Built ' "$RUNNER_TEMP/build.log"
+      - name: Pack what this machine made
+        id: pack
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/products" proof/.lake/build
+          cp "$RUNNER_TEMP/identity" "$RUNNER_TEMP/products/identity"
+          cd proof
+          find .lake/build -type f -newer "$RUNNER_TEMP/mark" -print0 |
+            tar --format=posix -I 'zstd -T0 -3' --null -T - -cf "$RUNNER_TEMP/products/part.tar.zst"
       - uses: actions/upload-artifact@v7
         id: product
-        if: success() && steps.route.outputs.build == 'true'
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         with:
           name: proof-part-${{ steps.route.outputs.part }}
-          path: product
-          if-no-files-found: error
+          path: ${{ runner.temp }}/products
+          compression-level: 0
           retention-days: 1
+          if-no-files-found: error
+      - &budget
+        name: Hold stages to their time budgets
+        if: ${{ !cancelled() && steps.route.outputs.build == 'true' }}
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+      - name: Write the stage seconds
+        id: stages
+        if: ${{ !cancelled() && steps.route.outputs.build == 'true' }}
+        env:
+          WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}
+        run: |
+          python3 -B .github/junit.py stages --command proof --job "$PRODUCER" --unit="part-$PART" \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+          cp "$RUNNER_TEMP/identity" "$RUNNER_TEMP/stages/$PRODUCER/identity"
+          grep 'Built ' "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/stages/$PRODUCER/built" || true
+      - name: Say what Lean rejected
+        id: verdict
+        if: failure() && steps.route.outputs.build == 'true'
+        run: |
+          python3 -B .github/junit.py lean-part --job "$PRODUCER" --proof proof \
+            --out "$RUNNER_TEMP/stages/$PRODUCER/$PRODUCER.xml" --log "$RUNNER_TEMP"/proof-logs/proof-build*.log >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         id: stage
-        if: "!cancelled() && steps.route.outputs.build == 'true'"
+        if: ${{ !cancelled() && (steps.stages.outcome == 'success' || steps.verdict.outcome == 'success') }}
         with:
           name: stages-proof-part-${{ steps.route.outputs.part }}
-          path: stages
-          if-no-files-found: error
+          path: ${{ runner.temp }}/stages
           retention-days: 1
-  p1:
-    name: Lean part (1)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    outputs: *out
-    steps: *commands
-  p9:
-    name: Lean part (9)
-    needs: p1
-    if: needs.p1.result == 'success' && needs.p1.outputs.handoff == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    outputs: *out
-    steps: *commands
+          if-no-files-found: error
+      - name: Check the shared upload deadline
+        if: steps.route.outputs.build == 'true'
+        run: (( $(date +%s) < WHITEFOOT_PROOF_DEADLINE+300 )) || exit 124
   proof:
     name: Lean model and proofs
-    needs: [p0, p1, p9]
-    if: ${{ !cancelled() && needs.p9.outputs.rejected != 'true' }}
+    needs: [scope, part]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.part.outputs.rejected != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 90
+    outputs:
+      stage: ${{ steps.stage.outputs.artifact-id }}
+      recurs: ${{ steps.recurs.outputs.recurs }}
     steps:
-      - run: exit 1
-  results:
-    name: Test results
-    needs: [p0, p1, p9, proof]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Verify each producer and reject invalid references
+      - id: route
+        run: |
+          echo build=true >> "$GITHUB_OUTPUT"
+          echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+          awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo
+      - *checkout
+      - *lean
+      - *restore
+      - &collect
+        name: Identify logical parts by producer
         env:
-          NEEDS: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          DIGEST: ${{ needs.scope.outputs.digest }}
         run: |
           python3 -u - <<'PY'
-          import io, json, os, subprocess, time, zipfile, xml.etree.ElementTree as ET
-          def api(path):
-              return subprocess.check_output(['gh','api',f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/{path}'])
-          needs = json.loads(os.environ['NEEDS'])
-          run = 'runs/' + os.environ['GITHUB_RUN_ID']
+          import concurrent.futures, datetime, io, json, os, pathlib, subprocess, time, zipfile
+          import xml.etree.ElementTree as ET
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          report=os.environ['GITHUB_JOB']=='results'
+          needs=json.loads(os.environ['NEEDS'])
+          run='runs/'+os.environ['GITHUB_RUN_ID']
+          def api(path,stream=subprocess.PIPE):
+              return subprocess.run(['gh','api',f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/{path}'],stdout=stream,check=True).stdout
+          def stamp(s):
+              return int(datetime.datetime.fromisoformat(s).timestamp())
           def identify(key, name, job, artifacts, used):
               if not key or not key.isdecimal(): raise ValueError('missing ID')
               if key in used: raise ValueError('duplicate ID')
@@ -128,64 +304,220 @@ jobs:
               if a['created_at'] < job['started_at']: raise ValueError('stale')
               used.add(key)
               return key
-
-          print('needs', needs)
-          assert needs['proof']['result']=='skipped'
-          assert needs['p1']['result']=='success'
-          hand = needs['p1']['outputs']
-          assert hand['handoff']=='true' and not any(hand.get(k) for k in ('build','product','stage','rejected'))
-          used=set()
-          end=time.monotonic()+75
-          while True:
-              jobs={j['name']:j for j in json.loads(api(run+'/jobs?filter=latest&per_page=100'))['jobs']}
-              artifacts=json.loads(api(run+'/artifacts?per_page=100'))['artifacts']
-              if len(artifacts)>=3 and all(jobs.get(f'Lean part ({n})',{}).get('conclusion') for n in (0,1,9)): break
-              if time.monotonic()>=end: raise RuntimeError('incomplete listing')
-              time.sleep(3)
-          for n in (0,1,9):
-              name=f'Lean part ({n})'
-              job=jobs[name]
-              item=needs[f'p{n}']
-              assert job['run_attempt']==int(os.environ['GITHUB_RUN_ATTEMPT'])
-              assert job['conclusion']==item['result']==('failure' if n==9 else 'success')
-              print(name,job['id'],job['started_at'],job['conclusion'],job['run_attempt'])
-              if n==1: continue
-              out=item['outputs']
-              assert out['build']=='true' and not out.get('handoff')
-              part=n%8
-              def fetch(key,label):
-                  identify(key,label,job,artifacts,used)
-                  z=zipfile.ZipFile(io.BytesIO(api('artifacts/'+key+'/zip')))
-                  return {p:z.read(p) for p in z.namelist()}
-              label=f'stages-proof-part-{part}'
-              files=fetch(out['stage'],label)
-              for kind in ['seconds','budgets']:
-                  row=files[f'{name}/proof.{kind}.csv']
-                  assert f'proof,proof-build-part,part-{part},'.encode() in row
-                  print(name,row.decode())
-              if n==0:
-                  assert not out.get('rejected')
-                  assert fetch(out['product'],'proof-part-0')['part'].strip()==b'0'
-                  print('direct product OK')
-                  continue
-              assert out['rejected']=='true' and not out.get('product')
-              assert not any(a['name']=='proof-part-1' for a in artifacts)
-              data=files[f'{name}/{name}.xml']
-              assert b'type mismatch' in data and ET.fromstring(data).find('.//error').get('type')=='recurs'
-              print('diagnostic only, rejected, join skipped',data.decode())
-              key=out['stage']
-              for reason,value,record,listing,seen in [
-                  ('missing ID','',job,artifacts,set()),
-                  ('wrong producer',needs['p0']['outputs']['stage'],job,artifacts,set()),
-                  ('duplicate ID',key,job,artifacts,used),
-                  ('expired',key,job,[dict(a,expired=True) for a in artifacts],set()),
-                  ('stale',key,dict(job,started_at='2099-01-01T00:00:00Z'),artifacts,set()),
-                  ('absent artifact',key,job,[a for a in artifacts if str(a['id'])!=key],set())]:
-                  try: identify(value,label,record,listing,seen)
-                  except ValueError as e:
-                      assert str(e)==reason
-                      print('rejected',reason)
-                  else: raise AssertionError(reason)
-          print('all controls verified, failing for rejected successor')
-          raise SystemExit(1)
+          def mapping():
+              used=set()
+              records=[]
+              for i in range(8):
+                  n=i
+                  first=jobs[f'Lean part ({i})']
+                  if os.environ['ARM']=='B':
+                      original=needs[f'p{i}']
+                      other=needs[f'p{i+8}']
+                      hand=original['outputs']
+                      assert first['conclusion']==original['result']
+                      if hand.get('handoff')=='true':
+                          assert original['result']=='success' and not any(hand.get(k) for k in ('build','product','stage','rejected'))
+                          n+=8
+                          assert other['outputs']['deadline']==hand['deadline']
+                      else:
+                          assert other['result']=='skipped'
+                      out=needs[f'p{n}']['outputs']
+                      assert out['build']=='true' and not out.get('handoff')
+                  name=f'Lean part ({n})'
+                  job=jobs[name]
+                  status=job['conclusion']
+                  assert status in ('success','failure')
+                  if n!=i: assert job['started_at']>=first['completed_at']
+                  assert stamp(job['completed_at'])-stamp(first['started_at'])<=6000
+                  if os.environ['ARM']=='A':
+                      def find(label):
+                          ids=[str(a['id']) for a in artifacts if a['name']==label and a['created_at']>=job['started_at']]
+                          assert len(ids)<=1
+                          return ids[0] if ids else ''
+                      out={'product':find(f'proof-part-{i}'),'stage':find(f'stages-proof-part-{i}')}
+                  else:
+                      assert status==needs[f'p{n}']['result']
+                      assert stamp(job['completed_at'])<=int(out['deadline'])+300
+                      if status=='success': assert not out.get('rejected')
+                  product=out.get('product','')
+                  if product or status=='success': identify(product,f'proof-part-{i}',job,artifacts,used)
+                  stage=identify(out.get('stage',''),f'stages-proof-part-{i}',job,artifacts,used)
+                  records.append((i,name,status,product,stage,out.get('rejected','')))
+              if report and needs['proof']['result']=='success':
+                  identify(needs['proof']['outputs']['stage'],'stages-proof-proof',jobs['Lean model and proofs'],artifacts,used)
+              return records
+          for delay in (0,5,10,20,40):
+              time.sleep(delay)
+              try:
+                  listing=json.loads(api(run+'/jobs?filter=latest&per_page=100'))['jobs']
+                  jobs={j['name']:j for j in listing}
+                  assert len(jobs)==len(listing)
+                  artifacts=json.loads(api(run+'/artifacts?per_page=100'))['artifacts']
+                  records=mapping()
+                  break
+              except (AssertionError,ValueError,KeyError,subprocess.CalledProcessError) as e:
+                  print('incomplete listing',repr(e))
+                  if delay==40: raise
+          print('mapping',records)
+          for name,j in jobs.items():
+              print('job',j['id'],name,j['created_at'],j['started_at'],j['completed_at'],j['conclusion'])
+          def take(row):
+              i,name,status,product,stage,rejected=row
+              identity=f"{os.environ['DIGEST']} {os.environ['SOURCE']}\n{i} {name}\n"
+              if not report:
+                  assert status=='success'
+                  folder=root/'parts'/str(i)
+                  folder.mkdir(parents=True)
+                  with (folder/'download').open('wb') as f:
+                      api('artifacts/'+product+'/zip',f)
+                  with zipfile.ZipFile(folder/'download') as z:
+                      assert sorted(z.namelist())==['identity','part.tar.zst']
+                      assert z.read('identity').decode()==identity
+                      z.extract('part.tar.zst',folder)
+                  (folder/'download').unlink()
+                  return
+              z=zipfile.ZipFile(io.BytesIO(api('artifacts/'+stage+'/zip')))
+              assert all(p.startswith(name+'/') and '..' not in p for p in z.namelist())
+              xml=f'{name}/{name}.xml'
+              if xml in z.namelist():
+                  data=z.read(xml)
+                  print(data.decode())
+                  z.extract(xml,root/'junit')
+                  if rejected=='true': assert ET.fromstring(data).find('.//error[@type="recurs"]') is not None
+              else: assert status=='success'
+              if i>=0 and status=='success':
+                  assert z.read(name+'/identity').decode()==identity
+                  built=z.read(name+'/built')
+                  assert built
+                  import hashlib, re
+                  samples={m:float(x)/(1000 if u==b'ms' else 1) for m,x,u in
+                           re.findall(rb'\] Built ([^ :\s]+) \(([0-9.]+)(ms|s)\)',built)}
+                  assert samples
+                  print(name,'Built',len(samples),hashlib.sha256(b'\n'.join(sorted(samples))).hexdigest(),
+                        round(sum(samples.values()),3))
+              for path in (name+'/machine.csv',name+'/proof.seconds.csv',name+'/proof.budgets.csv'):
+                  data=z.read(path)
+                  if status=='success' and not path.endswith('machine.csv'):
+                      if i>=0: assert f'proof,proof-build-part,part-{i},'.encode() in data
+                      else:
+                          for label in ['coverage','build','theorems','runs','syntax']: assert b'proof,proof-'+label.encode() in data
+                  print(path,data.decode().strip())
+                  z.extract(path,root/'junit')
+          if report and needs['proof']['result']=='success':
+              records.append((-1,'Lean model and proofs','success','',needs['proof']['outputs']['stage'],''))
+          with concurrent.futures.ThreadPoolExecutor(8) as pool:
+              list(pool.map(take,records))
+          if not report:
+              (root/'parts.txt').write_text(''.join(f'{i} success {pid} yes\n' for i,_,_,pid,_,_ in records))
+          else:
+              assert all(r[2]=='success' for r in records) and needs['proof']['result']=='success'
           PY
+      - name: Join all required products
+        env:
+          START: chosen
+        run: |
+          set -eo pipefail
+          cp .github/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
+          for part in "$RUNNER_TEMP"/parts/*; do
+            tar -I zstd -tf "$part/part.tar.zst" > "$part/list"
+            grep -q '\.olean$' "$part/list"
+          done
+          python3 - <<'PY'
+          import os,json,pathlib
+          targets=json.loads(pathlib.Path('input/split').read_text().splitlines()[4])
+          for i,group in enumerate(targets):
+              files=set((pathlib.Path(os.environ['RUNNER_TEMP'])/'parts'/str(i)/'list').read_text().splitlines())
+              expected={'.lake/build/lib/lean/'+t[1:].replace('.','/')+'.olean' for t in group.split()}
+              assert expected<=files,(i,sorted(expected-files)[:5])
+              print('product',i,len(expected),'targets present')
+          PY
+          sed -n '/^perl .*proof-start.pl.*PLANNED/,$p' .github/proof-join.sh > "$RUNNER_TEMP/join"
+          test -s "$RUNNER_TEMP/join"
+          bash -e "$RUNNER_TEMP/join"
+          test "$(cat "$RUNNER_TEMP/parts-finished")" -gt 0
+      - name: Lean model and proofs
+        id: models
+        run: |
+          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs" > "$RUNNER_TEMP/full.log" 2>&1 || { tail -60 "$RUNNER_TEMP/full.log"; exit 1; }
+          cat "$RUNNER_TEMP/proof-logs/stages"
+          test "$(grep -c ' 0$' "$RUNNER_TEMP/proof-logs/stages")" = 5
+      - id: recurs
+        if: ${{ !cancelled() && steps.models.outcome == 'failure' }}
+        run: python3 -B .github/junit.py recurs --log "$RUNNER_TEMP"/proof-logs/proof-build*.log >> "$GITHUB_OUTPUT"
+      - *budget
+      - id: stages
+        if: ${{ !cancelled() }}
+        env:
+          WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}
+        run: |
+          python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit=proof \
+            --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
+            --record "$WHITEFOOT_TIME_BUDGET_RECORD"
+      - uses: actions/upload-artifact@v7
+        id: stage
+        if: ${{ !cancelled() && steps.stages.outcome == 'success' }}
+        with:
+          name: stages-proof-proof
+          path: ${{ runner.temp }}/stages
+          retention-days: 1
+          if-no-files-found: error
+  cache:
+    name: Cache cleanup self-test
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: route
+        run: echo build=true >> "$GITHUB_OUTPUT"
+      - *checkout
+      - *lean
+      - run: bash .github/test-proof-cache.sh
+  results:
+    name: Test results
+    needs: [scope, part, proof, cache]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *collect
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          STATUS: ${{ job.status }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          rows=json.loads(os.environ['NEEDS'])
+          rows['collector']={'result':os.environ['STATUS']}
+          os.environ['NEEDS']=json.dumps(rows)
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
+                  if note:
+                      text = f"{note}\n{text}"
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          print(open(path).read())
+          assert all(v['result']=='success' or (k.startswith('p') and k[1:].isdigit() and int(k[1:])>=8 and v['result']=='skipped') for k,v in rows.items())
+          PY
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/junit
+          retention-days: 1
+          if-no-files-found: error

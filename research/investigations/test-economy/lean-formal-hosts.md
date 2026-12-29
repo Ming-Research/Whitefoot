@@ -415,3 +415,28 @@ large enough to explain the difference without the handoff. A result
 within that uncertainty is inconclusive. Four runs can inform the
 choice for this workload, without determining the general distribution
 of runner allocations. No full comparison has been made in this record yet.
+
+## Diagnostic upload control
+
+[Run 52601654971](https://github.com/Ming-Research/Whitefoot/actions/runs/52601654971)
+at `10682ade76`, attempt 1, used simulated inputs. The following strings
+came through Actions job outputs to Test results, which also checked
+the run's latest jobs and downloaded the identified artifacts.
+
+| Job | Job ID | Result | Product ID | Stage ID | Other output |
+| --- | --- | --- | --- | --- | --- |
+| Lean part (0) | 162768824190 | success | 18177918531 | 18178504195 | build=true |
+| Lean part (1) | 162768823758 | success | none | none | handoff=true |
+| Lean part (9) | 162768878825 | failure | none | 18179570464 | build=true, rejected=true |
+
+The direct product check passed. The successor exited 1 and Test results
+read its `Lean part (9)/proof.seconds.csv` row
+`proof,proof-build-part,part-1,1` and budget row with 10 in the last
+column. Its `Lean part (9)/Lean part (9).xml` contained
+`<error type="recurs" message="Whitefoot/Value.lean:6:2: type mismatch">`.
+Lean model and proofs was skipped. The collector independently reported
+rejection of an empty ID, another producer's stage ID, a repeated ID,
+an expired record, a record before the producer's start and an absent
+record. It printed that all controls were verified before exiting 1.
+The workflow failure was intentional. The trial response showed the
+individual job results. This exercised the trial collector only.
