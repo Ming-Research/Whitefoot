@@ -274,7 +274,9 @@ def directEffects (body : String) (pos : SPos) : Option (List PathAccess) := do
   let b := builtOf given src
   let r ← recordBody b (← b.source.fn? "main")
   let (i, stmt) ← r.statement pos
-  let targets := fun (_ : String) => some ({ paths := [.mk (.refParam "p") []] } : ActualPlaces)
+  let targets := fun (key : String) =>
+    let param := if key == binderName "x" [0] then "p" else key
+    (r.caller.parameter param).map (·.2.2)
   let sc := r.places pos i targets (fun _ => none)
   r.contributions sc i stmt
 

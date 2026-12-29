@@ -140,7 +140,8 @@ def RecordBody.folded (r : RecordBody) (i : Nat) (x : String) : Option Ty := do
   guard c.int?.isSome
   return c.type
 
-/-- Local references take their targets from the flow at this point.
+/-- A parameter's type and mode come from the signature. Like a local,
+a reference parameter takes its current target from the flow [REF-1].
 An unknown target is not an empty set of accesses. -/
 def RecordBody.places (r : RecordBody) (pos : SPos) (i : Nat)
     (targets : String → Option ActualPlaces) (value : AtomW → Option String) : PlaceScope :=
@@ -150,8 +151,9 @@ def RecordBody.places (r : RecordBody) (pos : SPos) (i : Nat)
       match names.lookup x with
       | none => return (← r.folded i x, .own, { paths := [] })
       | some key =>
-        if key == x then return ← r.caller.parameter x
-        let (t, m) ← r.types.binding (← r.position x key) x
+        let (t, m) ← if key == x then
+          (r.caller.params.lookup x).bind ReadBodies.held
+        else do r.types.binding (← r.position x key) x
         if m == .own then return (t, m, { paths := [⟨.binding key, []⟩] })
         let actual ← targets key
         guard (!actual.paths.isEmpty)
@@ -180,6 +182,8 @@ def PlaceScope.steps (sc : PlaceScope) : Ty → List Modules.PStep → Option (L
           let u ← l3Step sc.inv t s
           return s :: (← sc.steps u tail)
         | _ => none
+      else if x == "all" && hasSegments sc.inv t && rest.isEmpty then
+        return [.index "@all"]
       else if (l3Step sc.inv t (.measure x)).isSome then next (.measure x)
       else next (.field x)
 
@@ -283,16 +287,32 @@ def locationStep (I : ChapterInput) (capture : String → Option Sym) (t : Ty) :
     let k ← (I.variants (.owned t)).bind (indexIn v)
     let (i, _) ← I.payloadField (.owned t) v x
     return .payload k i
-  | .measure m => ((I.measureCell (.owned t) m).bind MeasureCell.part).map .measure
+  | .measure m =>
+    if t matches .run .. then
+      if m == "len" then some (.measure Layout.len) else none
+    else ((I.measureCell (.owned t) m).bind MeasureCell.part).map .measure
   | .part w => some (.part t w)
   | .page i => (capture i).map (.page t)
   | .range lo hi => do return .range t (← capture lo) (← capture hi)
   | .index i => do
+    if i == "@all" then
+      guard (I.cells.segmented t)
+      return .segAll t
+    if i.startsWith "@keys:" then
+      guard (I.cells.keyed t)
+      return .keys (← capture (i.drop 6).toString)
     let k ← capture i
     if I.cells.keyed t then return .key k
     if I.cells.segmented t then return .segment t k
     return .index t k
   | .below .. => none
+
+/-- Both segment selections yield a contiguous run. The key set is
+a terminal dependency on the keyed storage. -/
+private def selectedType (inv : Inventory) (t : Ty) (s : RStep) : StepR Ty → Option Ty
+  | .segAll _ | .segment .. => (elementType inv t).map (Ty.run false)
+  | .keys _ => some t
+  | _ => l3Step inv t s
 
 /-- A loop header supplies the type below its known prefix and remembers
 whether a path it summarized crossed a measure. A missing capture or type
@@ -309,9 +329,86 @@ def resolvePath (I : ChapterInput) (rootTy : SRoot → Option Ty) (capture : Str
       return (.cover anchor (head, holder) [] measured, u)
     | _ =>
       let step ← locationStep I capture t s
-      let u ← l3Step I.inv t s
+      let u ← selectedType I.inv t s step
       return (loc.extend [step], u)
   return loc
+
+/-! ## Reference holders at an occurrence [REF-1, PRE-1] -/
+
+/-- Names for captured positions are local to the resolution table.
+The inverse checks the full symbol, including a header's root and path.
+A summary names the type at the selected target, before its suffix. -/
+structure TargetReading where
+  input : ChapterInput
+  rootTy : SRoot → Option Ty
+  name : Sym → Option String
+  capture : String → Option Sym
+  summary : Nat → String → Option (Ty × Bool)
+
+namespace TargetReading
+
+def resolve (env : TargetReading) : CodePath → Option (Loc Ty) :=
+  resolvePath env.input env.rootTy env.capture env.summary
+
+/-- A segment run and a key set have no written effect-row position.
+Use an unspellable position so EFF-2 stops its static prefix there.
+Their physical steps remain distinct from element subscripts. -/
+private def codeStep (env : TargetReading) (t : Ty) : StepR Ty → Option RStep
+  | .deref => none
+  | .field i => do
+    let d ← env.input.inv.declOf t
+    return .field (← d.fields[i]?).name
+  | .payload k i => do
+    let vs ← env.input.tagged (.owned t)
+    let v ← vs[k]?
+    return .payload v.name (← v.fields[i]?).name
+  | .measure m => do
+    if m == Layout.len && (t matches .run ..) then return .measure "len"
+    let c ← (measuresOf env.input.inv t).find? (·.part == some m)
+    return .measure c.name
+  | .part _ w => some (.part w)
+  | .page _ i => (env.name i).map .page
+  | .index _ i | .segment _ i | .key i => (env.name i).map .index
+  | .range _ lo hi => do return .range (← env.name lo) (← env.name hi)
+  | .segAll _ => some (.index "@all")
+  | .keys i => do return .index ("@keys:" ++ (← env.name i))
+
+private def codeSteps (env : TargetReading) (start : Ty) (ss : List (StepR Ty)) :
+    Option (List RStep) := do
+  let mut t := start
+  let mut out := []
+  for step in ss do
+    let s ← env.codeStep t step
+    out := s :: out
+    t ← selectedType env.input.inv t s step
+  return out.reverse
+
+/-- Preserve the known prefix of a loop cover as well as any subsequent
+projection. A position that fails to round-trip is unresolved. -/
+def path (env : TargetReading) (l : Loc Ty) : Option CodePath := do
+  let a := l.known
+  let pre ← env.codeSteps (← env.rootTy a.root) a.steps
+  let steps ← match l with
+    | .path _ => some pre
+    | .cover _ (head, holder) suffix _ => do
+      let (t, _) ← env.summary head holder
+      return pre ++ [.below head holder] ++ (← env.codeSteps t suffix)
+  let p := CodePath.mk a.root steps
+  letI : DecidableEq Ty := Ty.decEq
+  guard (env.resolve p == some l)
+  return p
+
+/-- Check the holder first: resolve on an absent holder would leave a
+dereference in the path. Preserve every alternative and selector. -/
+def targets (env : TargetReading) (st : AState Ty) (key : String) : Option ActualPlaces := do
+  let h ← st.holders.find? (·.name == key)
+  guard (!h.targets.isEmpty)
+  let p : RPlace Ty := ⟨.binding key, [.deref]⟩
+  let paths ← (Kernel.resolve st p).mapM env.path
+  let selectors ← (dependenciesOf st p).mapM fun d => env.path d.selector
+  return { paths, selectors }
+
+end TargetReading
 
 /-! ## Effects contributed by the statement itself [EFF-2] -/
 
