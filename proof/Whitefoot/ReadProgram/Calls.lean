@@ -383,11 +383,18 @@ structure TargetReading where
   name : Sym → Option String
   capture : String → Option Sym
   summary : SRoot → Nat → String → Option (Ty × Bool)
+  /-- A named prefix and the same prefix with occurrence-specific positions. -/
+  prefixes : List (CodePath × CodePath) := []
 
 namespace TargetReading
 
 def resolve (env : TargetReading) : CodePath → Option (Loc Ty) :=
-  resolvePath env.input env.rootTy env.capture env.summary
+  fun p =>
+    let actual := env.prefixes.findSome? fun (named, captured) =>
+      if p.root == named.root && named.steps.isPrefixOf p.steps then
+        some { captured with steps := captured.steps ++ p.steps.drop named.steps.length }
+      else none
+    resolvePath env.input env.rootTy env.capture env.summary (actual.getD p)
 
 /-- Index full symbols, including the root and step tags of a header
 capture. Positions of the boundary keep their parameter names. Fresh
@@ -497,6 +504,41 @@ def boundaryFacts (b : Built) (I : ChapterInput) (self : Boundary Ty RelClause) 
   let env := TargetReading.ofState I body {} positions []
   referenceFacts I.cells (fun j => ((env.overlap body (raw j)).withRow self).pr) body
 
+/-- Keep a separate inverse for each position-bearing prefix. For example
+the two indices in dst[i] = src[i] have one static spelling but distinct
+ownership symbols. Read the record with fresh names first, so even repeated
+positions in a range or in successive steps retain their own identities. -/
+def RecordBody.positionEnv (r : RecordBody) (I : ChapterInput) (body : Body Ty)
+    (st : AState Ty) (pos : SPos) (i : Nat) (positions : List (String × Sym))
+    (captures : List (Modules.Site × Sym)) : TargetReading := Id.run do
+  let extra := captures.map (·.2)
+  let env := TargetReading.ofState I body st positions extra
+  if (positions.map Prod.fst).eraseDups.length == positions.length then return env
+  let raw := TargetReading.ofState I body st [] extra
+  let sc := r.places pos i (raw.targets st) fun a => (captures.lookup a.site).bind raw.name
+  let some stmt := r.scope.d.stmts[i]? | return env
+  let sources := (stmt.exprs.flatMap Modules.ExprW.atoms).filterMap fun
+    | .read p | .move p | .borrow p => some p
+    | .lit .. => none
+  let places := match stmt.kind with
+    | .assign p .. | .letDestr _ _ _ _ p _ => p :: sources
+    | _ => sources
+  let paths := (places.filterMap sc.read).flatMap fun a => a.paths ++ a.offsets ++ a.selectors
+  let rename := fun x => ((raw.capture x).bind env.name).getD x
+  let mut prefixes : List (CodePath × CodePath) := []
+  for p in paths do
+    let mut steps : List RStep := []
+    for step in p.steps do
+      let named := match step with
+        | .index x => RStep.index (rename x)
+        | .page x => .page (rename x)
+        | .range a b => .range (rename a) (rename b)
+        | s => s
+      steps := steps ++ [named]
+      if step.isPosition then
+        prefixes := (⟨p.root, steps⟩, ⟨p.root, p.steps.take steps.length⟩) :: prefixes
+  return { env with prefixes := prefixes.mergeSort fun a b => a.1.steps.length >= b.1.steps.length }
+
 /-- A record occurrence and its point in the converged analysis.
 The captures are indexed by sites in the original declaration. -/
 structure CallUse where
@@ -511,7 +553,7 @@ def RecordBody.atUse (r : RecordBody) (I : ChapterInput) (flow : ReferenceFacts)
   match flow.atOccurrence j prior with
   | none => none
   | some st =>
-    let env := TargetReading.ofState I flow.body st positions (captures.map (·.2))
+    let env := r.positionEnv I flow.body st pos i positions captures
     let value := fun (a : AtomW) => (captures.lookup a.site).bind env.name
     some ⟨st, env, r.places pos i (env.targets st) value, env.overlap flow.body raw⟩
 

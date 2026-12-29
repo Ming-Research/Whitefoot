@@ -132,11 +132,8 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
               if self.valueParams.contains x && st.names.lookup x == some x &&
                   st.rootVer x == some (entryVerName x) then
                 positions := (x, k) :: positions
-  -- A spelling must resolve back to a single capture. Other occurrences
-  -- retain their own fresh names, including captures saved in holders.
-  let unique := (positions ++ defaults).foldl (init := ([] : List (String × Sym))) fun acc pair =>
-    if (acc.lookup pair.1).isSome then acc else acc ++ [pair]
-  return ⟨unique, captures, terms⟩
+  let missing := defaults.filter fun p => (positions.lookup p.1).isNone
+  return ⟨positions ++ missing, captures, terms⟩
 
 private def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (q : Query Ty) : Option Obligation :=
@@ -174,7 +171,12 @@ def Points.inputs (ps : Points) (b : Built) (o : Outer) (I : ChapterInput) :
       (captureObligation I part j st (facts j) q).any (ObligationProblem.derives st)
     letI := b.typeSys
     let flow := referenceFacts I.cells (fun j =>
-      let env := TargetReading.ofState I part.body {} (facts j).positions []
+      let atPoint := facts j
+      let located : Option TargetReading := do
+        let pt ← ps.sourcePoint fn j
+        let (i, _) ← r.statement pt.pos
+        some (r.positionEnv I part.body (entryState part.body) pt.pos i atPoint.positions atPoint.captures)
+      let env := located.getD (TargetReading.ofState I part.body {} atPoint.positions [])
       ((env.overlap part.body (raw j)).withRow self).pr) part.body
     ⟨facts, raw, flow⟩
 
