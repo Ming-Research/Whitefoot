@@ -627,7 +627,7 @@ theorem reusedRead : repeated.handleSelected sharedContext.machine
   intro i hi
   change i ∈ [zero] at hi
   obtain rfl := List.mem_singleton.mp hi
-  exact ⟨⟨⟨gr, none⟩, rfl, ⟨readG.occurs, ⟨[], rfl⟩, rfl, rfl⟩,
+  exact ⟨⟨⟨gr, none⟩, rfl, ⟨⟨⟨_, .entry⟩, rfl, rfl, rfl⟩, ⟨[], rfl⟩, rfl, rfl⟩,
     localTo_of_localB (by decide +kernel), .inl ⟨loan.act, "g", rfl⟩⟩, rfl⟩
 
 end RowPlaces.Frozen.Review
