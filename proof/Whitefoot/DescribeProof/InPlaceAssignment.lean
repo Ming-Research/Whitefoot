@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.InPlaceStore
 import Whitefoot.DescribeProof.ResultTaken
 import Whitefoot.DescribeProof.Headers.Stays
 import Whitefoot.DescribeProof.InPlaceBranches
@@ -276,5 +277,59 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   refine ⟨d, roots, taken, late, aside, last, vs, dst, passed, split, ?_, going, ?_⟩
   · exact whole.trans (List.append_cancel_left (suffix.symm.trans ends))
   · exact assignment_keeps h.accepts h.reads h.laws writeActs here.ready wf admits follow going.along onEdge rootless
+
+/-- Take the assignment from the operation result through any displaced
+owner's release and the scope ends up to the next arrival. -/
+theorem receives_assignment {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
+    {fn : SourceFn} {s0 p e : Tree} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {w : Witness R} {permits : HostPermits} {received : entryStart.Formed}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) (known : CodeKnown R src)
+    (ex : Execution (R.started src entryStart received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (kept : OthersKeep R src env made earlier)
+    {edge : SymEdge (R.setting src)} {c : SymCall (R.setting src)}
+    (live : edge ∈ Formed.liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (call : edge.call = some c)
+    (at_ : ArgumentsAt R src made earlier s g edge.callPoint edge.acts c.info
+      (Formed.walkLeaves edge c.after).2 st inputs a args)
+    (kind : s0.stmt.prod = "set_stmt")
+    (target : s0.stmt.kids.find? (·.prod == "place") = some p)
+    (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
+    {dc : DeclaredCall (R.setting src)}
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    (phase : g.point.phase = 0) (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = none)
+    (inside : dc.endsRow = false)
+    (expressions : ExpressionsTake R src env entryStart made earlier)
+    (writeActs : WritesTake R src env entryStart made earlier)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    {tag resultName site : String} {nm : String → String}
+    (built : callInfoOf (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
+      (s0.stmt.tokens.length * 4 + 8) dc nm resultName site = some (edge.acts, c.info))
+    (writes : targetActs (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
+      (s0.stmt.tokens.length * 4 + 8) tag c.info.result p = some after)
+    (mem : edge ∈ mkEdge fn g.point [] 0 (followingWith fn.body g.point.pos) edge.acts
+      (some { info := c.info, after, applies := dc.applies }) [])
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    Receives R src m prior s f made earlier g edge c st a args := by
+  intro own r targs called b S vs T origin result typed held admits follow
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  unfold vs at origin admits follow
+  rw [← held] at origin admits follow
+  obtain ⟨d, roots, taken, late, aside, last, out, dst, _, split, whole, going, same, follows⟩ :=
+    assignment_walk h free reach here at_ typed kind target expr decl phase moved inside expressions writeActs
+      row.row ordinary called held built writes mem call origin admits follow
+  have shape : edge.src = g.point ∧ edge.dst.caller = none := by
+    obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
+    rw [← eq]
+    exact ⟨rfl, rfl⟩
+  rw [held] at going
+  exact operation_walk h free known ex ready arrives row here kept live shape.1 dst
+    (by rw [dst, shape.2, here.caller]) call at_ split whole empty going
+    (Opening.closed_rootless (Formed.target_rootless writes)) same follows
 
 end Kernel.DescribeProof.InPlaceCalls

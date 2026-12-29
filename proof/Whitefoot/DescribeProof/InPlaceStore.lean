@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ReturnSlots
 import Whitefoot.DescribeProof.InPlaceScopes
 
 /-!
@@ -180,9 +181,7 @@ theorem operation_walk (h : DescribePremises w permits src env start received)
     let C := callContinuation (R.setting src) (initial.applyAll e.acts) c.info
     GoingFrom R src made earlier s g C args (some a) strand.reach d store events ctl
       first [] [] roots aside b out →
-    (∀ r ∈ (C.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ initial.roots, y.1 = r.1) →
-    a.sameBut b → (C.applyAll first).WellFormed = true →
-    (∀ x ∈ roots, (C.applyAll first).formal? x = none) →
+    Opening.Closed first → a.sameBut b →
     (∀ v, out v → CoversUnder (R.setting src) (C.applyAll first) b v →
       versionsFollow (R.setting src) (C.applyAll first) v b = true) →
     let T := (C.applyAll (walkLeaves e c.after).2).readMeasures
@@ -192,7 +191,26 @@ theorem operation_walk (h : DescribePremises w permits src env start received)
       ∀ U, R.stateAt src (SPt.of f.point) = some U →
         ∀ x ∈ (T.applyAll (walkLeaves e c.after).1).roots, Root.binding f.readAct x.1 ∈ gone →
           ∃ ver, (x.1, ver) ∈ U.roots := by
-  intro C going fromRow same wf formal follow
+  intro C going closed same follow
+  obtain ⟨_, pre, before, cont, origin⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
+  obtain ⟨_, _, info, after⟩ := continuation_formed h.accepts h.reads known at_
+  rw [split] at after
+  change C.actsFormed (first ++ taken) = true at after
+  rw [actsFormed_append, Bool.and_eq_true] at after
+  have wf := acts_wellFormed h.laws cont after.1
+  have original := caller_roots h.laws (before_rootless h.reads at_.into) before info
+  have fromRow : ∀ r ∈ (C.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ initial.roots, y.1 = r.1 := by
+    intro r mem
+    rcases closed_roots h.laws closed cont after.1 r mem with own | ⟨y, hy, eq⟩
+    · exact .inl own
+    obtain ⟨z, hz, name⟩ := original y hy
+    exact .inr ⟨z, hz, name.trans eq⟩
+  have named := states_referents h.laws known.formed known.states _ _ here.state
+  have starts : FormalsNamed C :=
+    (named.acts h.laws (StateProof.Extend.wellFormed_iff.1 here.wellFormed) pre).same origin.known
+  have ends := starts.acts h.laws (StateProof.Extend.wellFormed_iff.1 cont) after.1
+  have formal : ∀ x ∈ roots, (C.applyAll first).formal? x = none :=
+    fun x mem => ends.own (going.bound x mem)
   obtain ⟨point, saved⟩ := operation_store h free ex ready arrives row here kept going fromRow
   obtain ⟨present, U, state, fewer⟩ := operation_next h.accepts h.reads known here.mem live source
     (dst.symm.trans point.symm) called at_ split whole
