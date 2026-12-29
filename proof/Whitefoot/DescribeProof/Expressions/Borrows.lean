@@ -1148,11 +1148,11 @@ theorem selection_taken (forms : ReferencesForm) (selections : SelectionForm)
       · next l ks r shape =>
         cases last
         obtain ⟨front, eq⟩ := List.getLast?_eq_some_iff.1 hs
-        have all : p.kids = .node "pbase" [.leaf x] :: (steps ++ [suffix]) := by
+        have all : p.kids = .node "pbase" [.leaf x] :: (steps ++ [step]) := by
           change p.kids.dropLast = _ at kids
           rw [eq, List.dropLast_concat] at kids
           rw [eq, kids, List.cons_append]
-        exact (walked_steps given isPlace (.inl typed) all).1 suffix
+        exact (walked_steps given isPlace (.inl typed) all).1 step
           (List.mem_append_right _ List.mem_cons_self) (.node "atom" [.node "place" ks])
           (by rw [shape]; exact List.mem_cons_of_mem _ List.mem_cons_self) rfl
       · cases last

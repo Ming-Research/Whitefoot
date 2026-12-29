@@ -349,11 +349,11 @@ theorem WalkedOn.of_selection {p : Tree} (is : p.prod = "place")
       split at last
       · cases last
         obtain ⟨front, eq⟩ := List.getLast?_eq_some_iff.1 hs
-        refine ⟨⟨[s], .inl ?_⟩, origin⟩
-        change (q, written (placeExpr (.node whole.prod (whole.kids.dropLast ++ [s])))) ∈ typedExprs fn
+        refine ⟨⟨[step], .inl ?_⟩, origin⟩
+        change (q, written (placeExpr (.node whole.prod (whole.kids.dropLast ++ [step])))) ∈ typedExprs fn
         rw [eq, List.dropLast_concat, ← eq]
         cases whole with
-        | leaf t => cases eq
+        | leaf t => cases hs
         | node _ _ => exact mem
       · cases last
     · cases last
