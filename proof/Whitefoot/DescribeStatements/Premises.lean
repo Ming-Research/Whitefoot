@@ -1,3 +1,4 @@
+import Whitefoot.TableOperands
 import Whitefoot.CallRuns
 import Whitefoot.DescribeStatements.Common
 
@@ -234,6 +235,9 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     letI := R.bodyTypes src; OwnEntriesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
+  tableOperands : TableOperandsListed ((R.symbolic src).calls (R.derives src))
+  tablePaths : TablePathsListed ((R.symbolic src).calls (R.derives src)) (R.source src).fns w.nodeOf.node
+    (R.functions src) (R.nodeStates src) w.views
   callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
     (contributedPaths (R.functions src) (R.nodeStates src) w.views)
   regions : letI := R.bodyTypes src

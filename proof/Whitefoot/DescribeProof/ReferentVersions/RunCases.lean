@@ -30,9 +30,7 @@ structure ReturnWrites {σ : StateSetting} (row : List RowEntry) (alive : String
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
     ∀ w, contentValue (evalAll σ v st) old = some w → ∀ p, PathAt st info v a.store r p →
       ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
-  window : ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
-    ∀ d h, st.formal? t.src.root = some d → a.capture d = some h →
-      ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
+  window : WindowCuts row st info v a
 
 section Return
 

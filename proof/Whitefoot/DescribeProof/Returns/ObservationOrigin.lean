@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.StartBegun
 import Whitefoot.DescribeProof.Returns.ObservationSteps
 import Whitefoot.DescribeProof.ClauseReads.Begins
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
@@ -21,7 +22,7 @@ def rowChoices (w : Ongoing R) (s : Store) : Ongoing R :=
   { w with chosen := fun q => q ∈ writeEntryPlaces s w.body w.call.act }
 
 /-- At entry there are no younger frames and no pending host writes. -/
-theorem at_row_choices {before : Store} {args : List (String × Held)} (begun : Begun w m before args) :
+theorem at_row_choices {before : Store} {args : List (String × Held)} (begun : Kernel.CallWrites.Begun w m before args) :
     (rowChoices w m.store).At m := by
   obtain ⟨st, f, run, here⟩ := begun.running
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
@@ -46,7 +47,7 @@ structure ObservationOrigin (w : Ongoing R) (m n : Machine P) (base : Place) : P
   old : w.Old base.root
   path : DirectPath R.code R.env w.call.strand w.call.depth m n
 
-theorem origin_of_begun {before : Store} {args : List (String × Held)} (begun : Begun w m before args)
+theorem origin_of_begun {before : Store} {args : List (String × Held)} (begun : Kernel.CallWrites.Begun w m before args)
     {x : String} {base : Place} {ks : List Place}
     (root : m.store.root? (.binding w.call.act (entryName x)) = some (.ref base ks))
     (path : DirectPath R.code R.env w.call.strand w.call.depth m n) :

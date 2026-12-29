@@ -58,7 +58,7 @@ theorem CutsAgree.header (laws : StateLaws σ)
     CutsAgree cuts row a.store r d c
       (some (headerOverlay σ d.mode.isSome o x ty (h.placesOf r))) := by
   let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
-  have mix : Mix o x m := headerOverlay_mix (σ := σ) d.mode.isSome o x ty (h.placesOf r) o (.left o x)
+  have mix : Mix o x m := headerOverlay_mix (σ := σ) d.mode.isSome o x ty (h.placesOf r)
   have either : o = y ∨ input ∈ nexts := by
     rcases edge with eq | next
     · subst input
