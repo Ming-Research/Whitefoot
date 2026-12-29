@@ -31,7 +31,7 @@ theorem installed (o : StrandId) (site : Nat) (xs : List (P × List (String × H
         xs[k]?.map (fun _ => (y, (⟨o, site, i + k, false⟩ : MemberKey))) ∧
       out.2[k]? = xs[k]?.map (fun a => { point := a.1, act := (y, 0), origin := y }) := by
   induction xs generalizing m i k with
-  | nil => simp [inOrderMembers, List.getElem?_eq_none (Nat.le_add_right m.members.length k)]
+  | nil => simp [inOrderMembers]
   | cons a xs ih =>
     rcases a with ⟨pt, args⟩
     simp only [inOrderMembers_cons]
@@ -40,7 +40,7 @@ theorem installed (o : StrandId) (site : Nat) (xs : List (P × List (String × H
     cases k with
     | zero =>
       simp only [Nat.add_zero, List.getElem?_cons_zero, Option.map_some]
-      refine ⟨?_, rfl⟩
+      refine ⟨?_, True.intro⟩
       rw [prior _ _ _ _ _ _ (by omega)]
       simp only [inOrderNext, Machine.setCounts]
       rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
@@ -58,8 +58,8 @@ theorem iff_entry (m : Machine P) (o y : StrandId) (k : Nat) (xs : List (P × Li
   unfold OrderedMember
   rw [(installed o (m.counts o).sites xs m 0 k).1]
   by_cases h : k < xs.length
-  · simp [h, List.getElem?_eq_getElem h, eq_comm]
-  · simp [h, List.getElem?_eq_none (Nat.le_of_not_lt h)]
+  · simp [h, eq_comm]
+  · simp [h]
 
 end OrderedMember
 
