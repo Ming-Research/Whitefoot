@@ -9,7 +9,8 @@ import Whitefoot.StateProof.EntryApart
 
 `entryArgumentsApart` proves `EntryArgumentsApart`. A caller compares the places the
 row and the contract of the function it calls select from the arguments, and finds
-them apart where one is written (`comparedApart`). The proof reads them where the
+them apart where one is written (`comparedApart`). For a signature with only value parameters, `values_only` gives an empty comparison.
+For reference parameters the proof reads them where the
 activation begins, at the node of the function's first point: what chapter 9 says
 there of the function's own row holds in that machine's store (`NodeRow`), and
 `StateProof.EntryApart.comparedApart_entry` takes it to the places the states compare.
@@ -179,17 +180,23 @@ variable {σ : StateSetting} {sig : EntrySig σ} {params : List (RootEntry σ.to
 
 /-- A start has no reference observations, independently of what the
 entry bindings are called and which other bindings the store contains. -/
-theorem values_only (formed : sig.formed = true) (values : ∀ x ty, (x, ty, true) ∉ sig.params) :
+theorem values_only (values : ∀ x ty, (x, ty, true) ∉ sig.params) :
     comparisonParts σ sig s params = some [] := by
-  have empty : (entryRoots σ sig).known = [] := by
-    cases h : (entryRoots σ sig).known with
-    | nil => rfl
-    | cons a rest =>
-      obtain ⟨r, d⟩ := a
-      obtain ⟨x, ty, _, mem, _⟩ := known_param (r := r) (d := d) formed (by rw [h]; exact List.mem_cons_self)
-      exact absurd mem (values x ty)
-  unfold comparisonParts
-  rw [empty]
+  have keeps : ∀ (ps : List (String × σ.Ty × Bool)) (st : State σ), (∀ x ty, (x, ty, true) ∉ ps) →
+      (ps.foldl (entryStep σ sig) st).known = st.known := by
+    intro ps
+    induction ps with
+    | nil => intros; rfl
+    | cons p ps ih =>
+      rintro st noneRef
+      obtain ⟨x, ty, flag⟩ := p
+      cases flag with
+      | true => exact absurd List.mem_cons_self (noneRef x ty)
+      | false =>
+        rw [List.foldl_cons, ih _ (fun y t h => noneRef y t (List.mem_cons_of_mem _ h))]
+        rfl
+  have empty : (entryRoots σ sig).known = [] := keeps sig.params {} values
+  simp only [comparisonParts, empty, List.mapM_nil]
   rfl
 
 /-- Use the reference actually evaluated for this parameter, before the
@@ -214,7 +221,7 @@ theorem supplied_parts {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
           ownedAt s c = some v → ∃ n, fitsF o.tc n b v [] = true) ∧
         ∀ z ∈ y.places, TypedPath.Comes o.tc rt s s z u) :
     ∃ parts, comparisonParts σ sig s params = some parts ∧
-      ∀ a ∈ parts, ArgumentOrigin actual o val s (targetOf (σ := σ) params) a := by
+      ∀ a ∈ parts, EntryApart.ArgumentOrigin actual o val s (targetOf (σ := σ) params) a := by
   apply argument_parts (rt := rt) laws lawful
   intro r d known
   obtain ⟨x, ty, _, mem, _, rfl⟩ := known_param formed known
@@ -444,6 +451,10 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
   intro passes covered formed typed others rows ways references R w permits src env entryStart received h free m
     prior so more s f ready arrives first sig entered
   letI := R.bodyTypes src
+  by_cases values : ∀ x ty, (x, ty, true) ∉ sig.params
+  · unfold comparedApart
+    rw [values_only values]
+    rfl
   obtain ⟨g, hg, point, entry⟩ : ∃ g ∈ (R.source src).fns,
       f.point = entryOf g ∧ (R.stateParams src).entry g = some sig := by
     rcases entered with source | ⟨_, _, _, _, supplied, _⟩
