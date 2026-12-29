@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.BodyDelivery
 import Whitefoot.DescribeProof.HostResult
 
@@ -17,6 +18,38 @@ open FormsProof Arrivals _root_.Kernel.DescribeProof.Formed
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+
+/-- A host with no declared writes can still receive references. Keep
+the caller's entire argument store, including any saved update target,
+until the result write. The host's end supplies the new history. -/
+theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
+    {made atEnd : Machine SourcePt} {g : Frame SourcePt} {store : Store} {events : List RowEvent}
+    {host : HostFn} {owned : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    {st : State (R.setting src)} {info : CallInfo (R.setting src)} {a : ArrivalAt (R.setting src)}
+    {args : SValuation → Prop} {params : List (RootEntry (R.setting src).toRelSetting)}
+    (ended : CallEnds R src ms s made earlier g store events params atEnd (.host host owned waits dest writes next))
+    (noRow : (R.setting src).rowOp info.callee = none)
+    (noneWritten : (R.setting src).rowWrites info.callee = [])
+    (plain : ∀ x, ¬ info.readsThrough x)
+    (folds : StoresFold a)
+    (given : ∀ v, args v → CoversUnder (R.setting src) st a v → ReturnArgs (R.setting src) st info v params)
+    (checked : ∀ v, args v → CoversUnder (R.setting src) st a v →
+      StoreTyped (R.setting src) st a ∧ callCompared (R.setting src) st info v a.store params = true)
+    (result : RootEntry (R.setting src).toRelSetting) :
+    StoreKept R src ms s made earlier g store events (.host host owned waits dest writes next)
+      st info a args { a with history := R.history src atEnd.trace } params result atEnd := by
+  have empty : callWrites (R.setting src) info st.canon = [] := by simp [callWrites, noneWritten]
+  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, given, ?_, ended, rfl, ?_, ?_⟩
+  · intro v hv cov available
+    obtain ⟨typed, compared⟩ := checked v hv cov
+    exact InPlaceCalls.returned_unchanged typed folds empty compared
+      (by simp only [rowExecuted, noRow, Option.all_none])
+      (by simp only [rowAgrees, noRow, Option.all_none])
+      (host_read_sources plain available st v)
+  · intro e _ reads
+    exact (plain e.name reads).elim
+  · intro v _ _ q mem
+    simp [callPlaces, empty] at mem
 
 theorem host_goes_on (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
