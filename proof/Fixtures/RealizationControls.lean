@@ -109,6 +109,7 @@ private def layout : NodeMap SourcePt String where
 private inductive Change where
   | unchanged | reversed | otherBody | otherCallee | wrongNext | ownFrame | valueReturned
   | duplicate | shadow | foreign
+  | secondReadsFirst | nextReadsFirst
   deriving DecidableEq
 
 private def changed (d : Change) (child : ActId) : Control SourcePt → Control SourcePt
@@ -116,6 +117,11 @@ private def changed (d : Change) (child : ActId) : Control SourcePt → Control 
     match d with
     | .reversed => .overlap ms.reverse cells next
     | .wrongNext => .overlap ms cells { next with pos := [3] }
+    | .nextReadsFirst => .overlap ms cells { next with caller := some (.call child) }
+    | .secondReadsFirst =>
+      match ms with
+      | [first, (p, args)] => .overlap [first, ({ p with caller := some (.call child) }, args)] cells next
+      | _ => .overlap ms cells next
     | _ =>
       match ms with
       | (p, (x, v) :: args) :: rest =>
@@ -160,6 +166,15 @@ private def sees (env : Env) (j : Nat) (ending : Bool) (d : Change) : Bool :=
 #guard [1, 2].all fun j => sees {} j false .unchanged && sees {} (j + 1) true .unchanged
 #guard sees {} 1 false .otherCallee
 #guard sees {} 2 true .valueReturned
+
+-- Keep the first call and every source position fixed. Neither the second
+-- call nor the continuation may read the first member's private bindings
+-- in place of the launching activation's [EXEC-2] [PAR-1].
+#guard [{}, overlapTaken].all fun env =>
+  anyWithin overlapCaseCode env (fun m =>
+    check .unchanged 0 false m == some true &&
+    check .secondReadsFirst 0 false m == some false &&
+    check .nextReadsFirst 0 false m == some false) 4 (Machine.start overlapCaseCode)
 
 /-- Check the whole launch and both call rows at the state with the two
 initialized locals. A member must pass the starter's slot to the callee.
@@ -356,11 +371,47 @@ def endsHolding : Script := ⟨[
   [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
     fun _ => .finish (.endExecution "exit_now" [u8 0] (status 0)) ] ]⟩
 
+/-- A loop that transfers to its own entry once, then returns. -/
+def tails : Script := ⟨[
+  [ fun a => .finish (.call (1, 0) [("n", .owned (u8 1))] [v a "r"] (0, 1)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun a => .read (v a "n") fun x =>
+      match x with
+      | .owned (.int _ _ 0) => .finish (.ret [u8 7])
+      | _ => .finish (.tail (1, 0) [("n", .owned (u8 0))] []) ]
+]⟩
+
+/-- An object is created and its one handle closed, which takes its state. -/
+def closes : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
+    fun a => .finish (.close (v a "cell") (v a "got") (0, 2)),
+    fun _ => .finish (.ret [statusOwned 0]) ]
+]⟩
+
+/-- A host call, which waits or does not, then a return. -/
+def calls (waits : Bool) : Script := ⟨[
+  [ fun a => .finish (.host "read" [] waits (v a "x") [] (0, 1)),
+    fun _ => .finish (.ret [statusOwned 0]) ]
+]⟩
+
+/-- A host input, then a return. -/
+def takesInput : Script := ⟨[
+  [ fun a => .finish (.input (v a "x") (0, 1)),
+    fun _ => .finish (.ret [statusOwned 0]) ]
+]⟩
+
+/-- A host call that ends the execution. -/
+def ends : Script := ⟨[[ fun _ => .finish (.endExecution "exit_now" [u8 0] (status 0)) ]]⟩
+
 /-- The entry returns a status, and no host call ends the execution. -/
 def returnsStatus : Script := ⟨[
   [ fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 1))),
     fun _ => .finish (.ret [statusOwned 0]) ]
 ]⟩
+
+-- Check the status independently of the handle counts and how the run ends.
+#guard [tails, closes, calls true, calls false, takesInput, ends, returnsStatus].all fun c =>
+  exitOf (run c three) == some 0
 
 /-- The handles given and ended of the first object, where the execution ended
 with a handle-free status, and whether the host ended it. -/

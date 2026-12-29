@@ -289,7 +289,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
     (after : earlier.length < later.length) (live : n.ended = none) {a : ActId} (mine : a.1 = act.1)
     (there : a ∈ made.store.acts) : a ∈ n.store.acts := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => (h.runsAt free reach).owned
+      (w.realized src env start received).run.Reached n ∧ (w.realized src env start received).run.AgreedRun n := fun n reach => (h.runsAt free reach).owned
   have within := before.trans sub
   have exn := execution_suffix ms n later ex within
   have inside : (made :: earlier) <:+ (n :: later) := by
@@ -312,18 +312,20 @@ theorem called_live (h : DescribePremises w permits src env start received)
   have on : act.1 = s := by
     rw [← own]
     exact (ExitHistory.frame_ids reached going mem g top).trans sid
-  by_cases outer : CallerAct (w.realized src env start received) a
+  by_cases outer : CallerAct (w.realized src env start received).run a
   · -- The activation of the entry's caller is in every store.
     exact (FrameReach.lends_reaches (newest_reached exn) outer).2.1
   -- The activation is on the caller's stack when it calls.
   have listed : a ∈ act :: callers.map (·.act) := by
-    have count := (CountSteps.counted (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
-      (h.ownership.starts free) reached run).resolve_right fun ended => by
+    have count := (CountSteps.counted (Realized.run_rowsKeepHandles h.memberFree (h.ownership.handles free))
+      (Realized.run_hostValues h.memberFree (h.ownership.quiet free)) (Realized.run_exits h.memberFree (h.ownership.walks free))
+      (Realized.run_starts h.memberFree (h.ownership.starts free)) reached run).resolve_right fun ended => by
         rw [going] at ended
         cases ended.1
-    obtain ⟨y, hy, id, covers⟩ := (count.cover a there).resolve_left outer
+    obtain ⟨y, hy, id, covers⟩ := ((count.cover a there).resolve_left outer).resolve_left (fun aside => aside.2 rfl)
     have same : y = strand := by
       have look := OtherRoots.strand_of reached hy
+      change a.1 = y.id at id
       rw [← id, mine, on] at look
       exact Option.some.inj (look.symm.trans found)
     subst same
@@ -381,7 +383,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
         rw [frames, ← own]
         exact List.suffix_refl _
       · have away : ¬ strand.atHost := ready_away row.ready found
-        exact absurd ((record_kept reached found mine (not_supplied (R := w.realized src env start received) found away step) step
+        exact absurd ((record_kept reached found mine (not_supplied (R := (w.realized src env start received).run) found away step) step
           running).trans found) stays
   obtain ⟨Y, found', kept⟩ := below_kept first later n exn live sub1
     (fun x rest sub' size f own' ready => row.last x rest ((sub'.trans (List.suffix_cons _ _)).trans before)
@@ -389,7 +391,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
       ((plain x rest ((sub'.trans (List.suffix_cons _ _)).trans within) f ready).trans own') ready)
     (fun x rest sub' X look busy => by
       have reach := newest_reached (execution_suffix ms x rest ex ((sub'.trans (List.suffix_cons _ _)).trans within))
-      have shape := (reached_strands (good x reach).1.1 reach).2.2 X (List.mem_of_find?_eq_some look)
+      have shape := (reached_strands (good x reach).1.1 (good x reach).1.2.2.1).2.2 X (List.mem_of_find?_eq_some look)
       cases ended : X.completed with
       | false => rfl
       | true => exact absurd (shape.done ended) busy)

@@ -95,7 +95,7 @@ theorem quiet_through_return (h : DescribePremises w permits src env start recei
     obtain rfl := Option.some.inj (running.symm.trans found)
     exact ⟨reachEnd, live, found, pending, mode, rest, stack⟩
   have quiet : FrameSteps.Quiet act made.trace (n.afterRow s last events').trace :=
-    quiet.trans (FrameSteps.row_quiet (R := w.realized src env start received) reachedEnd closing ran s other)
+    quiet.trans (FrameSteps.row_quiet (R := (w.realized src env start received).run) reachedEnd (Realized.run_running.mpr closing) ran s other)
   exact ⟨quiet, allocated⟩
 
 /-- The caller's own activations survive a wait. An already absent

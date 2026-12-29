@@ -5403,29 +5403,36 @@ measure is the judgment's [TYPE-2] (`writesMeasure`). Its entry is node 0 of
 the entry function. What its execution starts with is what a caller of that
 function establishes (`EntryRealized`), and the function has at most one
 result (`entryReturnsOne`).
-Every step of a running frame, of whichever strand, realizes the frame's node
-under the valuation `val` gives the run's captured symbols there and, where it
-joins every strand its frame started, joins none a binding statement started
-(`joinsTakeUnboundStarts`). Each positive separation answer has a
-covering comparison in that frame, or pairs a reference parameter with a
+
+The execution clauses cover machines with `NoneTaken`, including the machine
+about to launch the first group that takes its permission. At such a machine
+each running frame either realizes its node under the valuation `val` of its
+captured symbols or ends a member with an empty return (`MemberControl.ends`).
+That return has no node. Its `memberEnd` names the node of the next frame
+down, which reads the same activation. A node that joins every strand its
+frame started joins none a binding statement started (`joinsTakeUnboundStarts`).
+Each positive separation answer has a covering comparison in that frame
+or pairs a reference parameter with a
 state the function opens (`apartGround`), in addition to the
 answer itself holding by `ProvesHolds`. Every creation carries its type's walk
 (`CreationsWalkTheirType`), every value the environment gives a step is of its
-declared type's shape (`HostValuesFit`), each step carries the frames' captured symbols
-as `CapturesKept` requires, and the type cells it is judged under are lawful
-(`LawfulCells`). The valuation is given with the
+declared type's shape (`HostValuesFit`) and the type cells are lawful
+(`LawfulCells`). For the transport of captured symbols (`CapturesKept`),
+`NoneTaken` applies to the machine the step leaves. The valuation is given with the
 code. Parts L8 and L9 discharge what `CapturesKept` asks of the identities of
 loop heads (`HeadDescriptionSelects`, `HeadIdentitiesKept`); what remains of
-it is listed at `OwnershipPremises.realizes` (`SafetyPremises.lean`);
+it is listed at `OwnershipPremises.realizes` (`SafetyPremises/Ownership.lean`);
 part L3 discharges `LawfulCells`. Each is a
 conjunct here, beside the others every statement takes, so that every
 statement about runs has it. What holds of the shared objects themselves is no
 part of it: a statement about a run takes it of the machines passed
-(`MachineFacts`), and `reached_of_realizes` proves it of every run of a
-realized program whose rows keep the handles, whose waiting is formed
-(`WaitsFormed`), whose rows keep the types of the handles
-(`RowsKeepHandleTypes`), whose literals hold none (`literalsWithoutHandles`) and
-whose states' contents fit (`StatesFit`). -/
+(`MachineFacts`). At each reachable `NoneTaken` machine,
+`InOrder.reached_of_realizes` proves the facts about shared objects and the
+handle count under its additional premises. Among them, the rows preserve
+handles and their types (`RowsKeepHandles`, `RowsKeepHandleTypes`), waiting
+is formed (`WaitsFormed`), literals hold no handles (`literalsWithoutHandles`)
+and states' contents fit (`StateContentsFit`). The machines after the
+first taken launch and the reduction writes at the join remain for #2118. -/
 def RealizesProgram {C P : Type} [Code C P] [PointReading P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
