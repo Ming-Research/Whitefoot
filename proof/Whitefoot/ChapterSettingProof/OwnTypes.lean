@@ -54,7 +54,7 @@ private theorem part_free {s : Ty} (h : runFree s = true) :
     partMode s = some (.owned s) ∧ ownType (.owned s) = some s := by
   cases s with
   | run p e => exact ((runFree_iff _).mp h p e List.mem_cons_self).elim
-  | _ => exact ⟨rfl, if_pos h⟩
+  | _ => exact ⟨rfl, ite_eq_left h⟩
 
 private theorem mapped {s : Ty} {u : MT} (h : runFree s = true) (m : partMode s = some u) :
     ownType u = some s := by
@@ -143,34 +143,27 @@ def stateOf (I : ChapterInput) : MT → Option MT
 
 private theorem state_free {t s : Ty} (h : ownable t = true) (state : I.cells.state t = some s) :
     runFree s = true := by
-  unfold TypeCells.state at state
-  change (match L3.objectType I.inv t with
-    | some (.shared, u) => some u
-    | _ => none) = some s at state
-  unfold L3.objectType at state
-  split at state <;> cases state
+  have obj : L3.objectType I.inv t = some (.shared, s) := TypeCells.object_of_state state
+  unfold L3.objectType at obj
+  split at obj <;> cases obj
   exact arg_free h List.mem_cons_self
 
 private theorem fields_free (fields : FieldsRunFree I.inv) {t s : Ty}
     (h : ownable t = true) (mem : s ∈ I.cells.fields t) : runFree s = true := by
   change s ∈ L3.fieldTypes I.inv t at mem
-  unfold L3.fieldTypes at mem
   cases t with
   | named d ts cs fs =>
-    cases hd : I.inv.declOf (.named d ts cs fs) with
-    | none =>
-      rw [hd] at mem
-      split at mem
-      · exact arg_free h (List.mem_of_mem_take mem)
-      · cases mem
-    | some decl =>
-      rw [hd] at mem
-      have sub : ∀ f ∈ decl.fields, f ∈ decl.allFields := fun _ hf => List.mem_append_left _ hf
-      split at mem <;> first
-        | exact arg_free h (List.mem_of_mem_take mem)
-        | exact field_free fields (id := d) hd h sub mem
-        | cases mem
-  | _ => simp at mem
+    cases parts : (rowOf I.inv (.named d ts cs fs)).parts <;>
+      simp only [L3.fieldTypes, parts, Inventory.declOf] at mem
+    all_goals first
+      | exact arg_free h (List.mem_of_mem_take mem)
+      | exact (List.not_mem_nil mem).elim
+      | cases hd : I.inv.find? d <;> rw [hd] at mem
+        · cases mem
+        · rename_i decl
+          have sub : ∀ f ∈ decl.fields, f ∈ decl.allFields := fun _ hf => List.mem_append_left _ hf
+          exact field_free fields hd h sub mem
+  | _ => simp [L3.fieldTypes] at mem
 
 private theorem payload_free (fields : FieldsRunFree I.inv)
     (h : ownable (.named id ts cs fs) = true) {d : Decl} (hd : I.inv.find? id = some d)
@@ -199,9 +192,9 @@ theorem typesMatch (fields : FieldsRunFree I.inv) {sp : SourceStateParams I.chap
     exact fun _ h => h
   states t u s ht hu := by
     obtain ⟨rfl, h⟩ := ownType_some ht
-    rw [same] at hu
+    have read := (same (.owned s)).symm.trans hu
     obtain ⟨v, hv, hm⟩ := Option.bind_eq_some_iff.mp
-      (show (I.cells.state s).bind partMode = some u from hu)
+      (show (I.cells.state s).bind partMode = some u from read)
     exact ⟨v, mapped (state_free (I := I) h hv) hm, hv⟩
   fields t u s name i ht hu := by
     obtain ⟨rfl, h⟩ := ownType_some ht
@@ -232,7 +225,7 @@ theorem typesMatch (fields : FieldsRunFree I.inv) {sp : SourceStateParams I.chap
     · rename_i no
       have nk : I.cells.keyed s ≠ true := fun k => no (.inr k)
       change (I.element (.owned s)).isSome = true
-      rw [element, if_neg nk, he, Option.bind_some, (part_free (slot_free (I := I) h he)).1]
+      rw [element, ite_eq_right nk, he, Option.bind_some, (part_free (slot_free (I := I) h he)).1]
       rfl
 
 theorem typed_own (I : ChapterInput) {t : MT} {s : Ty} (h : ownType t = some s) (w : Owned) :
