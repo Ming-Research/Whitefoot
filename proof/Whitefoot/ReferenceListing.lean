@@ -713,7 +713,7 @@ theorem runEntries {c : SiteCode} {s : SourceSite} {fn : SourceFn} {pt : SourceP
     {act : ActId} {es : Launch.Entries SourcePt}
     (form : s.form = .run)
     (made : s.positions.mapM (siteMember c.base.params c.base.source s fn pt.inside act pt.refs) = .ok es) :
-    (∀ member ∈ s.solo, ∃ (j : Nat) e, es[j]? = some e ∧ s.solo[j]? = some member) ∧
+    (∀ member ∈ s.solo, ∃ j : Nat, ∃ e, es[j]? = some e ∧ s.solo[j]? = some member) ∧
     (∀ (j : Nat) e, es[j]? = some e → ∃ p, s.solo[j]? = some (SoloMember.statement s.first p) ∧
       siteMember c.base.params c.base.source s fn pt.inside act pt.refs p = .ok e) := by
   have len : es.length = s.solo.length := by
@@ -771,3 +771,86 @@ theorem runFrames {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
 #print axioms runFrames
 
 end Kernel.ReferenceChecks
+
+namespace Kernel.RefersAsListed
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+
+/-- A continuation changes the executing frame and possibly introduces
+members. All other frames keep their inputs and outstanding writers. -/
+theorem continuation (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase)
+    (goes : (∃ p, ctl = .goto p) ∨ ∃ es cells p, ctl = .overlap es cells p)
+    (moves : StandingFrames.LeadsAt (ListedFrame c env n (L.step c.code m (.strand t.id) n)) f
+      (m.counts f.origin) m.store.acts (n.members.drop m.members.length) ctl) :
+    RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
+  refine listed.rowStep past (src := .strand t.id) step live ?_ ?_
+  · intro active atRow y hy g hg alive other
+    have frame : rowFrame? m (.strand t.id) = some f := by
+      simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+    cases Option.some.inj (frame.symm.trans atRow)
+    exact besideContinuation (listed y hy g hg) past run step live ends goes alive other
+  · intro st g rest out events control which actual _
+    have id : t.id = st.id := by injection which
+    have lookup := actual.lookup
+    rw [← id] at lookup
+    have eq := Option.some.inj (run.lookup.symm.trans lookup)
+    subst st
+    obtain ⟨rfl, rfl⟩ := List.cons.inj (run.frames.symm.trans actual.frames)
+    have same := run.row.symm.trans actual.row
+    cases same
+    exact moves
+
+/-- Reading a run's arguments changes the caller tag but does not
+execute a formation or cross a header. This holds for unused copies too. -/
+theorem preparation {s : SourceSite} {refs : List (String × Held)}
+    (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs
+      (.goto { f.point with caller := some (.launch none refs f.point.inside) }))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (here : c.code.siteAt f.point = some s) (form : s.form = .run)
+    (reads : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+      s.ready w.reads.f f.point = false) :
+    RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
+  have facing : f ∈ t.facing := by
+    unfold Strand.facing
+    rw [run.mode, run.frames]
+    exact List.mem_cons_self
+  have present := List.mem_of_find?_eq_some run.lookup
+  have rooted := (listed t present f facing).1
+  have ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase := by
+    intro _ _ last
+    rw [SiteCode.siteAt_run here form] at last
+    cases last
+  refine listed.continuation past run step live ends (.inl ⟨_, rfl⟩) ?_
+  refine ⟨⟨rooted.1, fun _ _ _ eq => by cases eq⟩, ?_⟩
+  intro _ _ w found closed r
+  change flowOf c.code.base.params c.code.base.source f.point = some w at found
+  have frame : rowFrame? m (.strand t.id) = some f := by
+    simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+  have alive : f.act ∈ m.store.acts := by
+    apply (FrameReach.struct_reaches past.reached).alive t present
+    apply List.mem_append_left
+    simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+    exact List.mem_cons_self
+  have kept : (L.step c.code m (.strand t.id) n).refs f.act r = L.refs f.act r := by
+    simp only [Ledger.step, Ledger.stepIn, live, frame, found, alive, ↓reduceIte,
+      Ledger.prepared here form (reads w found)]
+  have calls := (siteNode here rooted w).2.2.1
+  rcases listed.running past run calls ends found closed r with ok | unused
+  · left
+    unfold Ledger.now
+    rw [kept]
+    exact ok
+  · obtain ⟨member, v, input, inherited, inside, keeps, pos, safe, guard⟩ := unused
+    exact .inr (.inr ⟨member, v, input, inherited.keep (src := .strand t.id) step kept,
+      inside, keeps, pos, safe, fun _ _ _ => guard s here form⟩)
+
+#print axioms preparation
+#print axioms continuation
+
+end Kernel.RefersAsListed
