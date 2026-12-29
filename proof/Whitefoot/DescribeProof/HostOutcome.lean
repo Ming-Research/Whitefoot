@@ -414,6 +414,32 @@ theorem puts_apart {q : Place} : ∀ (ps : List Place) (vs : List Held) {a b : S
     (puts_apart ps vs rest fun x hx => away x (List.mem_cons_of_mem _ hx)).trans
       (StateProof.get?_put_apart put (away p List.mem_cons_self))
 
+/-- Read back a host response in destination order. The response may
+end inside a range. Each remaining element then retains its own old value.
+An excess value has no pair and contributes no write. -/
+theorem puts_readback : ∀ (ps : List Place) (vs : List Held) {a b : Store},
+    Puts a (ps.zip vs) b → ps.Pairwise (fun p q => p.overlaps q = false) →
+    (∀ pair ∈ ps.zip vs, b.get? pair.1 = some pair.2) ∧
+    (∀ q ∈ ps.drop vs.length, b.get? q = a.get? q)
+  | [], _, _, _, _, _ => by simp
+  | _ :: _, [], _, _, puts, _ => by
+    obtain rfl := puts
+    simp
+  | p :: ps, v :: vs, _, _, ⟨_, _, put, rest⟩, apart => by
+    obtain ⟨first, later⟩ := List.pairwise_cons.mp apart
+    obtain ⟨written, kept⟩ := puts_readback ps vs rest later
+    constructor
+    · intro pair mem
+      rcases List.mem_cons.mp mem with rfl | tail
+      · have same := puts_apart (q := p) ps vs rest (fun q h => by
+          rw [Place.overlaps, Bool.or_comm]
+          exact first q h)
+        exact same.trans (StateProof.get?_put_self put)
+      · exact written pair tail
+    · intro q mem
+      have tail : q ∈ ps.drop vs.length := mem
+      exact (kept q tail).trans (StateProof.get?_put_apart put (first q (List.mem_of_mem_drop tail)))
+
 /-- Delivery already leaves the activation ready. For a continuation of
 that activation the last-row condition therefore identifies the delivered
 machine with the arrival itself. -/
