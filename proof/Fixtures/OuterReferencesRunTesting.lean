@@ -1,6 +1,7 @@
 import Fixtures.MemberProbe
 import Fixtures.OuterReferencesTesting
 import Whitefoot.SiteLaunches
+import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
 
@@ -97,6 +98,62 @@ def control : Program × SourceSite :=
       let hs := heldAlong p.code fuel {} (Machine.start p.code)
       if n ≤ hs.length && hs.all (·.2) then none else some s!"{p.name}: {reprStr hs}") ++
     (if differs control.1 control.2 then [] else [s!"{control.1.name}: no schedule ends otherwise"])
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+/-- The second site reads the binding the first one hands back. Starting
+the first site at the assignment also checks its preparatory read. -/
+def rebound (first : Nat) : Program :=
+  { name := s!"hand-back from statement {first}"
+    source := mainOf (oneTwo ++ ["  let r = &x;", "  let n = r^;", "  set n = 3_u64;",
+      "  set r = &y;", "  let k = 4_u64;", "  let v = r^;", "  set x = 5_u64;"])
+    sites := some [{ fn := "main", first := [first], count := 7 - first },
+                   { fn := "main", first := [7], count := 2 }]
+    watch := [("r", [2], refTo "y" [1]), ("v", [7], u64V 2)] }
+
+/-- Inspect the actual launch steps, including frames that face a later
+statement before the assigning member has run. -/
+def transfers (c : SiteCode) (env : Env) (w : RefFlow) :
+    Nat → Ledger → Machine SourcePt → List String
+  | 0, _, _ => ["out of steps"]
+  | n + 1, L, m => Id.run do
+    let some (s, after) := (stepSources m).findSome? fun s => (stepAt c env m s).map (s, ·)
+      | return ["missing second launch"]
+    let next := L.stepIn (fun _ => some w) m s after
+    if after.launches.length == m.launches.length then return transfers c env w n next after
+    let some f := rowFrame? m s | return ["launch without frame"]
+    let some site := c.siteAt f.point | return ["launch without site"]
+    let r := binderName "r" [2]
+    let atSite := L.atLaunch c.base.params c.base.source f
+    let st := launchStore m f
+    let root := Place.binding f.act r
+    let record := (atSite.now w.reads f.act r).target
+    if site.first == [7] then
+      let [(name, [some q])] := c.outerReferences site | return ["expected one known target"]
+      let y := Place.binding f.act (binderName "y" [1])
+      if name != r || st.get? root != some (.ref y) || !refValid m.trace root.root ||
+          !st.placeExists y || formedTargets atSite st f.act q != some [y] then
+        return ["resumed storage or source target differs from y"]
+      if record.formed != some [5] || record.place != some q.toTargetPlace then
+        return [s!"resumed at v with y in storage but ledger has {reprStr record}"]
+      return []
+    let frames := after.strands.flatMap (·.facing)
+    let before := fun (p : SPos) (pos : SPos) => frames.any fun g =>
+      g.point.pos == p && after.store.get? (Place.binding g.act r) == some (refTo "x" [0]) &&
+        (next.now w.reads g.act r).target.formed == some [2] &&
+        (w.at_ (w.nodeAt g.point) r).map (·.formed) == [some pos]
+    let errors := if record.formed == some [2] && w.closed && before [5] [2] &&
+        before [6] [5] && before [7] [5] then [] else [s!"unexpected launch records at {site.first}"]
+    return errors ++ transfers c env w n next after
+
+#eval show IO Unit from do
+  let problems := [4, 5].flatMap fun first =>
+    let p := rebound first
+    let c := p.code
+    match flowOf c.base.params p.source p.source.entryPt with
+    | none => ["missing entry flow"]
+    | some w => wrong p ++ [taking.inOrder, taking.unordered].flatMap fun env =>
+      (transfers c env w fuel {} (Machine.start c)).map fun msg =>
+        s!"{p.name}, overlap {env.overlap [] 0}: {msg}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end OuterReferencesRunTesting
