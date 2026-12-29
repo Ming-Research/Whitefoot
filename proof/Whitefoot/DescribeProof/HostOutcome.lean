@@ -254,8 +254,9 @@ theorem host_wrote {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
       cases mode
     · rw [origin, reached] at made_
       rw [origin] at eq
-      have at_ : e.strand? s = some { st with mode := .host (made.counts g.origin).hostCalls dest writes next
-          (some (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls)) } := by
+      have at_ : e.strand? s = some { st with
+          mode := .host (made.counts g.origin).hostCalls dest writes next
+            (some (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls)) } := by
         rw [eq]
         show Strands.strandAt (Strands.setL n.strands _) s = _
         rw [Strands.produce_strands made_]
