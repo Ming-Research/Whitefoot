@@ -53,5 +53,51 @@ theorem member_no_return {c : SiteCode} (sites : SitesPermitted c) {w : MemberAt
   have quiet := List.any_eq_false.mp stays _ node
   simp [ret] at quiet
 
+/-- An ordinary row can transfer to its own entry. A row about to be
+relocated into a member must also exclude that finish. -/
+def Finish (tail : Prop) : Control SourcePt → Prop
+  | .tail .. => tail
+  | .atomicBegin _ h _ => ∀ seen, TestEnds (fun why => stuckOwner why ≠ some .form) (h.test seen)
+  | _ => True
+
+abbrev Ends (tail : Prop) := RowEnds (Finish tail) (fun why => stuckOwner why ≠ some .form)
+
+private theorem move_test (w : MemberAt) (act : ActId) {out : String → Prop} {test : Test}
+    (h : TestEnds out test) : TestEnds out (w.test act test) := by
+  induction h with
+  | read _ _ _ ih => exact .read _ _ ih
+  | result _ => exact .result _
+  | outside _ ok => exact .outside _ ok
+
+theorem move_row (w : MemberAt) (act : ActId) {row : Row SourcePt}
+    (h : Ends False row) : Ends True (w.row act row) := by
+  induction h with
+  | read _ _ _ ih => exact .read _ _ ih
+  | consume _ _ _ ih => exact .consume _ _ ih
+  | write _ _ _ _ ih => exact .write _ _ _ ih
+  | claim _ _ _ _ ih => exact .claim _ _ _ ih
+  | outside _ ok => exact .outside _ ok
+  | finish ctl ok =>
+    cases ctl
+    case tail => exact False.elim ok
+    case atomicBegin => exact .finish _ (fun seen => move_test w act (ok seen))
+    all_goals exact .finish _ True.intro
+
+theorem formed {code : SiteCode} {pt : SourcePt} {act : ActId}
+    (h : Ends True (code.rowAt pt act)) : FormedRowEnds code pt act := by
+  refine ⟨RowEnds.weaken (fun _ _ => True.intro) h, ?_⟩
+  intro o hd n seen may
+  have finishes : RowFinishes (Finish True) (code.rowAt pt act) := by
+    clear may
+    generalize code.rowAt pt act = row at h ⊢
+    induction h with
+    | read _ _ _ ih => exact .read _ _ ih
+    | consume _ _ _ ih => exact .consume _ _ ih
+    | write _ _ _ _ ih => exact .write _ _ _ ih
+    | claim _ _ _ _ ih => exact .claim _ _ _ ih
+    | outside => exact .outside _
+    | finish _ ok => exact .finish _ ok
+  exact may _ finishes seen
+
 end FormedRows
 end Kernel

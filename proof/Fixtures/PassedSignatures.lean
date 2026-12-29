@@ -71,7 +71,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   calls := ⟨h.calls.realizes, h.calls.structural, h.calls.members, h.calls.cells⟩
   contexts := ⟨h.contexts.own7, h.contexts.facts, h.contexts.apart, h.contexts.spared,
     h.contexts.launchCells, h.contexts.members, h.contexts.places, h.contexts.waits, h.contexts.counted,
-    h.contexts.sites, h.contexts.views, h.contexts.cells, h.contexts.names, h.contexts.reduces⟩
+    h.contexts.permitted, h.contexts.sites, h.contexts.views, h.contexts.cells, h.contexts.names, h.contexts.reduces⟩
   rows := ⟨h.rows.formed, h.rows.typed, h.rows.references, h.rows.parameterRuns, h.rows.modeled, h.rows.texts, h.rows.once⟩
   callsRead := h.callsRead
   compared := h.compared

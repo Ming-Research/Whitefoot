@@ -314,6 +314,7 @@ theorem permitted_control {prm : RowParams} {src : Source} {s : SourceSite}
   | some ms =>
     rw [views] at ok
     obtain ⟨v, hv, view⟩ := (mapM_some_each views).2 m hm
+    have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
     obtain ⟨waits, leaves⟩ := memberOf_control view
     exact ⟨waits.trans (by simpa using (Bool.and_eq_true_iff.mp quiet).1),
       leaves.trans (by simpa using (Bool.and_eq_true_iff.mp quiet).2)⟩
