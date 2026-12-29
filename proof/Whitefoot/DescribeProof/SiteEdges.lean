@@ -10,7 +10,8 @@ The statement of an overlap member is a call of a function of the source
 
 - no edge of it opens an atomic statement's state (`opens_call`), so the
   activation that reached the site keeps the places of the states it opened;
-- no join is at a member's point, which no edge goes to (`joinOf_member`).
+- no join is at a point with a role in a site, which no edge goes to
+  (`joinOf_marked`, `joinOf_member`).
 -/
 
 namespace Kernel
@@ -198,10 +199,7 @@ theorem member_statement {prm : RowParams} {src : Source} {s : SourceSite} {f : 
             rw [kids] at called
             exact ⟨s0, at_, beq_iff_eq.1 kind, whole, ⟨c, rest, kids, called⟩, by simpa using leads⟩
         · cases h
-          unfold MemberAt.next at read
-          split at read
-          · split at read <;> cases read
-          · cases read
+          simp [MemberAt.next_called] at read
 
 private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except String β} {b : β}
     (h : (x >>= k) = .ok b) : ∃ a, x = .ok a ∧ k a = .ok b := by
@@ -285,7 +283,7 @@ private theorem keyed_same {α β : Type} {k : α → β} : ∀ {l : List α}, (
       · exact absurd (List.mem_map.2 ⟨a, ha', same⟩) nd.1
       · exact keyed_same nd.2 ha' hb' same
 
-/-- A point none of whose edges opens a state opens none. -/
+/-- A point opens no state where no edge from it does. -/
 theorem opens_none {R : Reader} {src : SourceProgram} (reads : R.Reads src) {f : SourceFn} {pt : SourcePt}
     (fn : (R.source src).fn? pt.fn = some f)
     (closed : ∀ e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f pt, Closed e.acts) :

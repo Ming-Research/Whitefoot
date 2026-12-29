@@ -13,10 +13,10 @@ theorem coveredInOrder (covered : StepStaysCovered) (accepts : R.Accepts src) (h
     (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m) :
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      (m :: prior) :=
+      ((m :: prior).map (Machine.asStatements (R.code src))) :=
   describedRunsCovered (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
     (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) (m :: prior)
+    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) _
     (h.inOrder.describes free m prior ex none_)
 
 /-- No strand is stuck for a reason of an operation's, a subscript's or a

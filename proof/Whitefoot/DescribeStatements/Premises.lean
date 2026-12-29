@@ -1,3 +1,4 @@
+import Whitefoot.CallRuns
 import Whitefoot.DescribeStatements.Common
 
 /-!
@@ -74,6 +75,15 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
+/-- The declaration used at calls and the signature of the same body
+give each reference parameter the same carried clauses [REL-3]. The
+result and the rest of the two place contexts need not coincide. -/
+def ParameterClausesAgree {σ : StateSetting} (sig : EntrySig σ) (d : DeclaredFn σ) : Prop :=
+  ∀ x ty, (x, ty, true) ∈ sig.params →
+    ∀ k, k = PlaceKind.requirement ∨ k = PlaceKind.postcondition →
+      (invariantPositions σ.toRelSetting d.ctx).filterMap (carriedAt σ x k) =
+        (invariantPositions σ.toRelSetting sig.ctx).filterMap (carriedAt σ x k)
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -96,9 +106,17 @@ which #814 needs for `ParametersReach.called`.
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
-(`AllSelectionsEnd`; #2090 takes the condition away). `entries` says what `regions`
+(`AllSelectionsEnd`; #2090 takes the condition away). `parts` says that the row or the
+contract names what chooses the slot of a ring's subscript and the payload of a value
+(`PartReadsListed`; #2170), without which a parameter's version and the store can lead
+a path to two places. `entries` says what `regions`
 does of the regions a caller compares at a function's entry (`EntryRegionsListed`;
-#2170), and `entered` what an activation finds of them there (`EntriesRead`; #814).
+#2170). `parameterClauses` compares the carried clauses at each reference
+parameter of a body with the declaration callers read (#2170), and
+`entered` says what an activation finds of its regions there (`EntriesRead`; #814).
+`callPaths` and `callRuns` say what the cover of a call's writes by its row takes
+of the program's paths and of the machines passed (`CallPathsRead`,
+`CallsRunCovered`), which the store after a call rests on.
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
 value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
 
@@ -184,11 +202,20 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node
       (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
+  parts : PartReadsListed (R.derives src) ((R.symbolic src).transfers (R.derives src))
   entries : letI := R.bodyTypes src
     RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
       ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  parameterClauses : ∀ g ∈ (R.source src).fns, ∀ sig, (R.stateParams src).entry g = some sig →
+    ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d
   entered : RaceFreeRuns (R.started src start received) env → EntriesRead w src env start received
+  callPaths : letI := R.bodyTypes src
+    CallPathsRead (R.bodies src) (R.functions src) (w.realization src) w.views
+  callRuns : RaceFreeRuns (R.started src start received) env → ∀ (ms : Nat → Machine SourcePt) (p : Nat),
+    RunTo (R.started src start received) env ms p → NoneTaken (ms p) →
+      letI := R.bodyTypes src
+      CallsRunCovered (R.started src start received) env (R.functions src) (w.realization src) ms p
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start
@@ -196,15 +223,21 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   closes : ClosesHandBackState R src env start
 
 /-- What a piece takes of one execution in which no overlap site's permission is
-taken: every machine before the newest is described. -/
+taken: every machine before the newest is described. The members that run are
+calls (`CallsOrLaunch`). A run of calls that reads references first leaves a
+`.launch` frame. The pieces speak of it too, but `piecesDescribe` uses them only
+while every machine satisfies `CallsOnly`, and `EveryViewed` from the first
+that does not. -/
 structure DescribedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   execution : Execution (R.started src start received) env (m :: prior)
   inOrder : NoneTaken m
+  calls : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src)
   before : R.DescribedBefore src env start prior
 
 /-- A statement of every program a piece takes, where no execution has a race,
-and of every execution of it in which no overlap site's permission is taken. -/
+and of every execution of it in which no overlap site's permission is taken and
+every machine satisfies `CallsOrLaunch`. -/
 def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)

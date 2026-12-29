@@ -104,7 +104,7 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
             ((loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))).next { fn := s.fn, pos := first.1.1, phase := first.1.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) ::
                 ((loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)),
-            backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }, ⟨f, fn, ?_⟩, ?_⟩
+            backTo pt.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }, ⟨f, fn, ?_⟩, ?_⟩
           · cases kind : s.form with
             | run => exact absurd kind form
             | loop | certified =>
@@ -384,15 +384,17 @@ theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite
     exact family
   · cases h
 
-/-- Each launch of a source's code fits the view of the place it is made
-from, where the reader's sites are formed, its views have their members and
-their accesses of a cell are of the place the launch lists. -/
-theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+/-- Each launch of a source's code on the way to `m` fits the view of the place
+it is made from, where the reader's sites are formed, its views have their
+members and their accesses of a cell are of the place the launch lists. It reads
+cells and position words at `m` alone. -/
+theorem siteCode_launchesFitAt {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
     {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
-    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) (denoted : CellsStandForThemselves c env views den)
-    (positions : LaunchWordsApart c env J views den) :
-    LaunchesFitTheirViews c env J views den := by
-  intro w m src reach free step m₀ st f callers s' accs members cells next passed there mode pending frames row
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q)
+    {m : Machine SourcePt} (denoted : CellsStandIn c env views den m)
+    (positions : PositionReadsApart J (viewsAt c views m) (denotesAt c env den m)) :
+    LaunchesFitIn c J (viewsAt c views m) (denotesAt c env den m) env m := by
+  intro m₀ st f callers s' accs members cells next passed there mode pending frames row
   obtain ⟨start, rest⟩ := passed
   have site : AtSite c m₀ st f members cells next :=
     ⟨strand?_of_nodup (strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
@@ -441,8 +443,18 @@ theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : 
       have same : how.Agrees a := same
       cases how <;> cases a <;> cases fam <;> first | exact True.intro | exact kind | exact same
     · obtain ⟨q, place, same⟩ :=
-        denoted w m src reach free step m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
+        denoted m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
       refine ⟨q, place, ?_⟩
-      exact (Cell.namedBy_one (positions w m src reach free step) one).mpr same
+      exact (Cell.namedBy_one positions one).mpr same
+
+/-- `siteCode_launchesFitAt` after each step from a trace without a race. -/
+theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) (denoted : CellsStandForThemselves c env views den)
+    (positions : LaunchWordsApart c env J views den) :
+    LaunchesFitTheirViews c env J views den :=
+  fun w m src reach free step =>
+    siteCode_launchesFitAt formed read den (denoted w m src reach free step)
+      (positions w m src reach free step)
 
 end Kernel

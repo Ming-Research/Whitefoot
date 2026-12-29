@@ -241,6 +241,35 @@ theorem passed_arrived (h : LandsAt w permits src env entryStart received m)
       obtain ⟨q, captured, kept⟩ := reference e he rty referent
       exact (kept p hp).trans (after captured p hp)
 
+/-- The capture of an argument has the source the caller selects. This
+uses only the calling row, so it applies to both entry and return clauses. -/
+theorem passed_selection {entry : SourcePt} (h : StaticPremises w permits src env entryStart received)
+    (selects : SelectsReferences R src env entryStart made earlier)
+    (state : R.stateAt src (SPt.of g.point) = some st)
+    (owed : (SPt.of g.point, before, info) ∈ (R.symbolic src).owedCalls)
+    (traced : R.Traced src caller g.readAct (made :: earlier) (SPt.of g.point)
+      (R.reading src made earlier caller g) inputs)
+    (taken : ActsTaken (R.setting src) st before (R.reading src made earlier caller g) a1 inputs values)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store entry args a1 values)
+    {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (given : ReturnArgs (R.setting src) (st.applyAll before) info v params) :
+    ∀ e ∈ params, ∀ r rty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some rty →
+      SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held rty ∧
+        TargetKept (R.setting src) (st.applyAll before) v r := by
+  intro e he r rty refs referent
+  have formed := owed_formed h.accepts owed state
+  obtain ⟨-, passes⟩ := EntryFrame.given formed given
+  obtain ⟨y, one⟩ := passes e he
+  rcases one.kind with ⟨plain, -⟩ | ⟨-, refs', -⟩
+  · rw [plain] at referent
+    cases referent
+  · cases refs.symm.trans refs'
+    obtain ⟨live, -⟩ := gives.references v hv cov e.name r e.held e.ty rty refs one.content one.type referent
+    exact (selects caller g.readAct _ _ inputs ⟨_, traced, .inl rfl⟩ st before before []
+      (owed_transfer h.reads owed state) state (List.append_nil _).symm a1 values taken
+      v hv cov).1 r e.held e.ty rty one.content one.type referent (references_known formed refs) live
+
 /-- The first arrival of the activation a row began meets what its function's
 entry asks, but for the comparison of its arguments. -/
 theorem passed_meets (h : LandsAt w permits src env entryStart received m)
@@ -273,23 +302,15 @@ theorem passed_meets (h : LandsAt w permits src env entryStart received m)
     (EntryFrame.arrival_clauses h.laws (read_of h.reads) h.sound passed.wellFormed cov passed.folds (fun x hx => ?_)
       (owed_apart h.accepts passed.owed passed.state) formed entered
       (owed_derived h.accepts passed.owed passed.state) given arrived kept (fun x ty k hk => ?_)
-      (fun e he r rty refs referent reads => ?_) (fun e he => ?_))⟩
+      (fun e he r rty refs referent _ => ?_) (fun e he => ?_))⟩
   · obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hx
     obtain ⟨w, there, -⟩ := constants x ty k hk
     rw [there]
     rfl
   · obtain ⟨w, one, other⟩ := constants x ty k hk
     exact one.trans other.symm
-  · obtain ⟨-, passes⟩ := EntryFrame.given formed given
-    obtain ⟨y, one⟩ := passes e he
-    rcases one.kind with ⟨plain, -⟩ | ⟨-, refs', -⟩
-    · rw [plain] at referent
-      cases referent
-    · cases refs.symm.trans refs'
-      obtain ⟨live, -⟩ := gives.references v hv cov e.name r e.held e.ty rty refs one.content one.type referent
-      exact ((selects caller g.readAct _ _ inputs ⟨_, passed.traced, .inl rfl⟩ st before before []
-        (owed_transfer h.reads passed.owed passed.state) passed.state (List.append_nil _).symm a1 values passed.taken.1
-        v hv cov).1 r e.held e.ty rty one.content one.type referent reads (references_known formed refs) live).1
+  · exact (passed_selection h.static selects passed.state passed.owed passed.traced passed.taken.1 gives hv cov given
+      e he r rty refs referent).1
   · obtain ⟨p, at_, held, -⟩ := arrived.placed e he
     exact h.countedAt p e.held held
 
