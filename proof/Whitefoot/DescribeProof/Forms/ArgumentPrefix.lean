@@ -15,22 +15,6 @@ variable {P : Type} {r : StrandReach} {prm : RowParams} {src : Source} {act : Ac
   {args : List Tree} {k : List Held → Row P}
   {u : Store} {acc : List RowEvent}
 
-abbrev ArgumentTail (k : List Held → Row P) (h : Held) :=
-  fun rest => k (h :: rest)
-
-/-- A cut after some initial arguments, retaining their values in the
-continuation. The initial list and continuation stay fixed: they are the
-walk the cut is of, which `ArgumentCut.prefix` places in the actual row. -/
-inductive ArgumentCut (r : StrandReach) (prm : RowParams) (src : Source) (act : ActId)
-    (names : List (String × String)) (fuel : Nat) (args : List Tree)
-    (k : List Held → Row P) (u : Store) (acc : List RowEvent) :
-    List Tree → (List Held → Row P) → Store → List RowEvent → Prop where
-  | first : ArgumentCut r prm src act names fuel args k u acc args k u acc
-  | next {a rest fin t evs t' more h} :
-      ArgumentCut r prm src act names fuel args k u acc (a :: rest) fin t evs →
-      Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives t' more h) →
-      ArgumentCut r prm src act names fuel args k u acc rest (ArgumentTail fin h) t' (evs ++ more)
-
 variable {rest : List Tree} {fin : List Held → Row P}
   {t : Store} {evs : List RowEvent}
 
