@@ -3106,7 +3106,16 @@ now reads the least value in both cases. -/
 
 namespace UntakenOwn
 
-open UntakenValue (cxI CxI sigI)
+open UntakenValue (cxI CxI)
+
+/-- `UntakenValue`'s parameters with `x` of the type `u8`, that of `m`, which the
+comparison `m < x` takes [OP-17]. -/
+def sigI : EntrySig cxI :=
+  { fn := "f", params := ([("x", u8, false), ("s", T.insn, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "s"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+/-- The content of `x`, 9. -/
+def nine : Owned := .int 8 false 9
 
 def base : CxI := (stateAtEntry cxI sigI).applyAll [.read "vx" "x" []]
 def onBranch : CxI := base.applyAll [.own "m" u8]
@@ -3116,13 +3125,14 @@ def joined : CxI := join cxI "J" fork [compared, fork]
 
 /-- An arrival that took the second input of both joins, `x` at 9. -/
 def a : ArrivalAt cxI :=
-  { store := storeOf [("x", o 9), ("s", .owned (jump 4))], entry := storeOf [("x", o 9), ("s", .owned (jump 4))],
+  { store := storeOf [("x", .owned nine), ("s", .owned (jump 4))],
+    entry := storeOf [("x", .owned nine), ("s", .owned (jump 4))],
     history := ([] : List Root), place := fun r => some (pl r),
     took := fun j => if j == "K" || j == "J" then some 1 else none }
 
 /-- The valuation that gives `m` the content `h`. -/
 def vWith (h : Held) : SValuation :=
-  { base := fun x => [("entry x", u 9), ("entry s", jump 4)].lookup x,
+  { base := fun x => [("entry x", nine), ("entry s", jump 4)].lookup x,
     own := fun x => if x == "m" then some h else none, took := a.took, place := a.place }
 def probsO (st : CxI) (h : Held) : List String := (checkCovers cxI st a (vWith h) (fun _ => "")).problems
 
