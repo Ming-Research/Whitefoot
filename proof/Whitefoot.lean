@@ -820,6 +820,7 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.WordPlaces
 import Whitefoot.OwnProofs.ArgumentWords
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.CaptureArrival
 import Whitefoot.OwnProofs.CaptureEvents
 import Whitefoot.OwnProofs.CaptureJoins
 import Whitefoot.OwnProofs.CapturePass
