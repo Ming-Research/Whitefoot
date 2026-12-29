@@ -1482,6 +1482,23 @@ example : ¬ LicensedReadsNone stampTwice progC realC "stamp" := by
   cases hr with
   | finish _ hc => exact hc
 
+/-! ## Two results whose destinations exchange places -/
+
+/-- The second call receives the same pair in reverse destination order.
+Its first write must not change the value copied to its second destination. -/
+def pairTwice : Rows := Rows.ofFns [
+  [ fun a => .finish (.call (1, 0) [] [v a "x", v a "y"] (0, 1)),
+    fun a => .finish (.call (1, 0) [] [v a "y", v a "x"] (0, 2)),
+    fun a => exitWith (v a "x") ],
+  [ fun _ => .finish (.ret [u8 1, u8 2]) ]
+]
+
+def pairDeduped : Rows := pairTwice.put (0, 1) fun a =>
+  copyRow [v a "x", v a "y"] [v a "y", v a "x"] (0, 2)
+
+#guard exitOf (run pairTwice) == some 2
+#guard exitOf (run pairDeduped) == some 2
+
 /-! ## (d) A row that computes with its activation's number -/
 
 /-- (d): `g` returns the number of its own activation. -/
