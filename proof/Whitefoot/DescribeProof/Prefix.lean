@@ -199,8 +199,14 @@ theorem prefix_conclusions
     ∀ s why, RunsSource (R := R) src m s → stepStrand (R.code src) env m s = .stop (.stuck why) →
       stuckOwner why = some .operations → R.SiteReached src := by
   have all := prefix_description facts so calls here
-  exact ⟨arrivals_described so.execution all,
-    (prefix_pieces facts so calls here outgoing).rows.stops (all _ (List.suffix_refl _))⟩
+  refine ⟨?_, (prefix_pieces facts so calls here outgoing).rows.stops (all _ (List.suffix_refl _))⟩
+  have arrivals := arrivals_in_view (R := R) (src := src) (start := start) (received := received)
+    so.execution id (fun _ => rfl) (by
+    intro n earlier sub
+    rw [List.map_id]
+    exact (all (n :: earlier) sub).1)
+  rw [List.map_id] at arrivals
+  exact arrivals
 
 end Fields
 

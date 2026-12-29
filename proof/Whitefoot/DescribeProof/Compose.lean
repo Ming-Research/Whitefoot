@@ -451,14 +451,16 @@ theorem all_viewed (known : CodeKnown R src)
 
 /-! ## Every ready strand is described -/
 
-/-- Where every machine of an execution is described as the source's statements
-have it, each strand that executes a row of the source next is reached by a
-symbolic run. -/
-theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
-    (all : ∀ ms', ms' <:+ ms → R.DescribedAsSource src env start ms') :
+/-- Read ready arrivals in the same machines as the strand descriptions.
+Both the original machines and their source readings keep the strand ids. -/
+theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (view : Machine SourcePt → Machine SourcePt)
+    (keepsIds : ∀ m, (view m).strands.map (·.id) = m.strands.map (·.id))
+    (all : ∀ m prior, m :: prior <:+ ms → ∀ s f, Ready (view m) s f → R.InSource src f.point →
+      R.StrandDescribed src (view m) (prior.map view) s f) :
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      (ms.map (Machine.asStatements (R.code src))) := by
+      (ms.map view) := by
   intro x hx source
   obtain ⟨i, v, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
   obtain ⟨more, before, eq, size⟩ := machine_at _ i v at_
@@ -470,28 +472,38 @@ theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.sta
     have len : (fromStart prior).length = i := by simp [fromStart, size]
     rw [whole, ← len, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
-  have ids : ((m.asStatements (R.code src)).strands.map (·.id)).Nodup := by
-    rw [Machine.asStatements_ids]
+  have ids : ((view m).strands.map (·.id)).Nodup := by
+    rw [keepsIds]
     exact strandIds_nodup (execution_reaches ex _ _ there)
-  have ready : Ready (m.asStatements (R.code src)) s f := (readyOf_iff ids).mp ready
-  have described : R.DescribedAsSource src env start (m :: prior) := all _ ⟨front, split_.symm⟩
-  obtain ⟨inputs, traced, _⟩ := described.1 s f ready source
+  have ready : Ready (view m) s f := (readyOf_iff ids).mp ready
+  obtain ⟨inputs, traced, _⟩ := all m prior ⟨front, split_.symm⟩ s f ready source
   refine ⟨inputs, ?_⟩
-  have whole : fromStart (ms.map (Machine.asStatements (R.code src))) =
-      fromStart ((m :: prior).map (Machine.asStatements (R.code src))) ++
-        fromStart (front.map (Machine.asStatements (R.code src))) := by
+  have whole : fromStart (ms.map view) =
+      fromStart ((m :: prior).map view) ++
+        fromStart (front.map view) := by
     simp [fromStart, split_]
   have records : (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
-        (fromStart (ms.map (Machine.asStatements (R.code src)))))[i]? =
-      R.recordsOf src ((m :: prior).map (Machine.asStatements (R.code src))) := by
-    have lt : i < (fromStart ((m :: prior).map (Machine.asStatements (R.code src)))).length := by
+        (fromStart (ms.map view)))[i]? =
+      R.recordsOf src ((m :: prior).map view) := by
+    have lt : i < (fromStart ((m :: prior).map view)).length := by
       simp [fromStart, size]
     rw [whole, arrivalRecords_append _ _ i lt]
-    show _ = (arrivalRecords _ _ _ (fromStart ((m :: prior).map (Machine.asStatements (R.code src)))))[
-      ((m :: prior).map (Machine.asStatements (R.code src))).length - 1]?
+    show _ = (arrivalRecords _ _ _ (fromStart ((m :: prior).map view)))[
+      ((m :: prior).map view).length - 1]?
     rw [List.length_map, List.length_cons, Nat.add_sub_cancel, size]
   rw [records]
   exact traced_run traced
+
+/-- Where every machine of an execution is described as the source's statements
+have it, each strand that executes a row of the source next is reached by a
+symbolic run. -/
+theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (all : ∀ ms', ms' <:+ ms → R.DescribedAsSource src env start ms') :
+    ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
+      (ms.map (Machine.asStatements (R.code src))) := by
+  exact arrivals_in_view ex (Machine.asStatements (R.code src)) (Machine.asStatements_ids _) fun m prior sub =>
+    (all (m :: prior) sub).1
 
 /-! ## The composition -/
 
