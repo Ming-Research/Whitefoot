@@ -30,7 +30,6 @@ theorem mapped (w : MemberAt) (a : ActId) (v : Held) : FixedTargets w a (w.held 
       simp [eq] at root
       exact root.2 ▸ root.1
     · simp [eq, same] at root
-      exact absurd root.1 same
   | _ => simp [eq] at root
 
 theorem writes {row : Row SourcePt} (ran : execRow r (w.row a row) s acc = .ok t es ctl) :
