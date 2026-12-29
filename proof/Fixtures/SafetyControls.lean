@@ -1319,9 +1319,11 @@ theorem fill_targets (n : Nat) :
     rfl
   · change some (((filled n).map (·, MT.owned (.int 8 false))) ++ []) = _
     rw [List.append_nil]
+    rfl
   · simp [List.map_map, Function.comp_def]
   · change some (((filled n).map (·, MT.owned (.int 8 false))) ++ []) = _
     rw [List.append_nil]
+    rfl
 
 /-- The environment whose host writes `values` at every call. -/
 def filling (values : List Held) : Env :=
