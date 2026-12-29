@@ -156,16 +156,14 @@ open Kernel.ReadBodies
 
 local instance : DecidableEq Ty := Ty.decEq
 
-private def missing (text : String) : Option (List String) := do
-  let inp ← Fixtures.inputsOf text
-  return (unreadBodies inp).map fun u => Fixtures.kindOf u.why
-
-#eval expectEq "where the body reader has no event order" ([
+-- The reader must reach the ownership judgment even when a prior
+-- argument ends the reference used to obtain the offset.
+#eval expectEq "ownership of offsets after a base or a move" ([
     "fn f(p: &Array<u64, 2>, r: &u64) -> result: u64 reads(p), reads(r) { return p^[r^]; }",
     "fn g(s: Box<u64>, n: u64) -> result: unit pure { return unit; } " ++
     "fn f(j: Box<u64>, a: Array<u64, 2>, r: &u64) -> result: unit reads(r) { g(s: move j, n: a[r^]); return unit; }",
     "struct Owner { pos: u64; link: Box<u64>; } fn g(s: Owner, n: u64) -> result: unit pure { return unit; } " ++
     "fn f(s: Owner, a: Array<u64, 2>) -> result: unit pure { let r = &s.pos; g(s: move s, n: a[r^]); return unit; }"
-  ].map missing) [some ["order"], some ["order"], some ["order"]]
+  ].map Fixtures.verdictOf) [[], [], ["REF-2"]]
 
 end OffsetOrder
