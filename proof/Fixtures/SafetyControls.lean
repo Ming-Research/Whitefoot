@@ -628,7 +628,7 @@ example : ¬ entryKeysApart { roots := writesSelector.roots }
   intro clear
   have miss := (clear lentPlace ⟨("r", "u8", .ref), by simp, .ref lentPlace [lentPlace], rfl,
     List.mem_singleton_self _⟩).2 ⟨.writes, ⟨"r", []⟩⟩ (by simp) rfl lentPlace (by decide +kernel)
-  exact Bool.true_ne_false miss
+  exact Bool.false_ne_true miss.symm
 
 /-- A reference to a place it may reach. -/
 theorem lendingStart_formed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
