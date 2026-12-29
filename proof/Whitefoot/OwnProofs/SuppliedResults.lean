@@ -98,9 +98,9 @@ private theorem installedStore (m : Machine P) (st : Strand P) :
 
 /-- The close control consumes the private argument and advances the
 frame. Only the final handle leaves work at the new point. -/
-theorem closeControl {ob : Obj} {x : String} {next : P} {rest : List (Frame P)}
+theorem closeControl {prior : Strand P} {ob : Obj} {x : String} {next : P} {rest : List (Frame P)}
     {tc : TypeCells Ty} {ty : Ty}
-    (found : m.strand? st.id = some st) (quiet : st.pending = [])
+    (found : m.strand? st.id = some prior) (quiet : st.pending = [])
     (arg : st.reached (Place.binding f.act x) = Place.binding f.act x)
     (dst : st.reached (resultPlace f.act) = resultPlace f.act)
     (apart : resultName ≠ x)
@@ -139,7 +139,7 @@ theorem closeControl {ob : Obj} {x : String} {next : P} {rest : List (Frame P)}
       rw [HandleCounts.endHandle_shape (by rw [HeldLive.obj?_emit]; exact obj) pos] at done
       cases done
       simp only [HandleCounts.lifeOf, kind, beq_self_eq_true, ↓reduceIte]
-      refine ⟨FrameStep.strand?_setStrand_self (y := st) _ rfl ?_, ?_, ?_, pos, ?_, ?_⟩
+      refine ⟨FrameStep.strand?_setStrand_self (y := prior) _ rfl ?_, ?_, ?_, pos, ?_, ?_⟩
       · simp only [Machine.strand?, Machine.emit_strands, Machine.setObj]
         exact found
       · simp only [installedStore, Machine.emit_store, Machine.setObj]

@@ -263,7 +263,18 @@ private def handBack (p : Prog) (m : Machine SourcePt) (st : Strand SourcePt) (o
               have moved := Kernel.SuppliedWaiting.pending frames owed fit value step
               let checked : { u : Machine SourcePt // u.store.root? (.state o) = none ∧
                   u.store.get? r = some (Held.owned (codeV 5)).received } := ⟨n, moved.2.2⟩
-              some checked.val
+              let tx := SuppliedCallStates.optional (.int 8 false)
+              if result : closeResult p.input.cells tx (.int 8 false) then
+                if straight : r.redirectBy st.reach.redirect = r then
+                  match ran : execRow st.reach (takeResult (P := SourcePt) f.act) n.store [] with
+                  | .ok out _ ctl =>
+                    have taken := Kernel.SuppliedWaiting.pendingTake frames owed fit value step result straight ran
+                    let consumed : PLift (fitsTy p.input.cells tx (Delivery.some_ (codeV 5)) = true ∧
+                        ctl = .ret [Delivery.some_ (codeV 5)] ∧ out.get? r = none) := ⟨taken.2⟩
+                    if (some consumed).isSome then some checked.val else none
+                  | _ => none
+                else none
+              else none
             | _ => none
           else none
         else none
@@ -315,7 +326,7 @@ private def parentStep (p : Prog) (m n : Machine SourcePt) (act : ActId) (x : St
   let [g] := before.frames | return false
   let [g'] := after.frames | return false
   let h := binderName "h" [0]
-  let ty := optional (.int 8 false)
+  let ty := SuppliedCallStates.optional (.int 8 false)
   let handle := shared (.int 8 false)
   let d := Place.binding act x
   let tc := p.input.cells
@@ -343,6 +354,43 @@ private def parentStep (p : Prog) (m n : Machine SourcePt) (act : ActId) (x : St
                     return (some proof).isSome
   return false
 
+/-- Replay the control of the actual supplied row with its accesses.
+Use the control theorem both with a surviving alias and at count one. -/
+private def closed (p : Prog) (l : Linked) (m n : Machine SourcePt) (st : Strand SourcePt)
+    (o : ObjId) : Bool := Id.run do
+  let f :: rest := st.frames | return false
+  let some (.ok out es (.close h d next)) := rowOf l m st.id f | return false
+  let own := Place.binding f.act "shared"
+  let r := resultPlace f.act
+  unless h == own && d == r do return false
+  let u := m.afterRow st.id out es
+  let acc := RowEvent.accesses es
+  let x := { st with steps := st.steps + 1 }
+  match found : u.strand? x.id, quiet : x.pending, obj : u.obj? o with
+  | some _, [], some ob =>
+    if arg : x.reached own = own then
+      if dst : x.reached r = r then
+        if handle : u.store.get? own = some (.owned (.handle o)) then
+          if empty : u.store.get? r = some (.owned (.agg false 0 .nil)) then
+            if kind : ob.kind = .shared then
+              if live : ob.live then
+                if value : u.store.get? ⟨.state o, []⟩ = some (.owned (codeV 5)) then
+                  if typed : fitsTy p.input.cells (.int 8 false) (codeV 5) then
+                    match step : applyControl p.env u x f rest (.close own r (pointOf next)) acc
+                        ((acc.filter Access.shared).map fun _ => Effect.shared) with
+                    | .next after _ =>
+                      have proof := Kernel.SuppliedWaiting.closeControl (x := "shared") found quiet arg dst
+                        (by decide) handle empty obj kind live value typed step
+                      let consumed : { v : Machine SourcePt // v.store.get? own = none ∧
+                        v.store.get? r = some (.owned (.agg false 0 .nil)) } :=
+                        ⟨after, proof.2.1, proof.2.2.1⟩
+                      return consumed.val.store.roots == n.store.roots &&
+                        (n.strand? x.id).any fun y => y.frames.head?.any fun g =>
+                          g.point == pointOf next && g.act == f.act
+                    | _ => return false
+    return false
+  | _, _, _ => return false
+
 private def closeTrace (p : Prog) : Option Bool := do
   let l ← p.linked
   let ms := p.run l
@@ -365,10 +413,13 @@ private def closeTrace (p : Prog) : Option Bool := do
     | [g] => g.act == f.act && g.point == q && g.dests.isEmpty && x.resultTo == some dest
     | _ => false
   let edge := fun (test : Machine SourcePt → Strand SourcePt → Machine SourcePt → Strand SourcePt → Bool) =>
-    edges.any fun (m, n) => (m.strand? s).any fun x => (n.strand? s).any fun y => test m x n y && parentStep p m n act binder
-  return !s.isEmpty && entry != f.point && lay.supplied entry == some name &&
+    edges.any fun (m, n) => (m.strand? s).any fun x => (n.strand? s).any fun y => test m x n y
+  let allParents := edges.all fun (m, n) =>
+    (m.strand? s).isNone || (m.store.get? dest).isSome || (n.store.get? dest).isSome ||
+      (m.strand? []).all (fun y => y.frames.isEmpty) || parentStep p m n act binder
+  return allParents && !s.isEmpty && entry != f.point && lay.supplied entry == some name &&
     (edge fun m x n y => atPoint x entry && x.pending.isEmpty && atPoint y f.point && pending y &&
-      (m.obj? o).any (·.handles == 1) && Kernel.SuppliedWaiting.receiverFit p.input.cells (.int 8 false) n y) &&
+      closed p l m n x o && (m.obj? o).any (·.handles == 1) && Kernel.SuppliedWaiting.receiverFit p.input.cells (.int 8 false) n y) &&
     (edge fun m x n y => pending x && atPoint x f.point && atPoint y f.point && y.pending.isEmpty &&
       (handBack p m x o).any fun w =>
         w.store.roots == n.store.roots && n.store.get? receiver == some v &&
@@ -398,7 +449,7 @@ private def withAlias : Prog :=
     match x.frames, y.frames with
     | [f, _], [g, _] =>
       f.point == suppliedPt 2 && g.point == { suppliedPt 2 with phase := 1 } && f.act == g.act &&
-      y.pending.isEmpty && n.store.get? (resultPlace f.act) == some (.owned (.agg false 0 .nil)) &&
+      closed withAlias l m n x ([], 0) && y.pending.isEmpty && n.store.get? (resultPlace f.act) == some (.owned (.agg false 0 .nil)) &&
       (m.obj? ([], 0)).any (·.handles == 2) && (n.obj? ([], 0)).any (fun ob => ob.handles == 1 && ob.live)
     | _, _ => false
 
