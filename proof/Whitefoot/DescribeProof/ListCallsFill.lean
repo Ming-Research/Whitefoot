@@ -1,3 +1,6 @@
+import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.PointEdges
+import Whitefoot.DescribeProof.RootTypes.Rows
 import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.DescribeProof.Forms.ListHolding
 import Whitefoot.DescribeProof.Forms.ListReady
@@ -14,6 +17,100 @@ The destination write follows both, including for a waiting host.
 namespace Kernel.DescribeProof.ListCalls
 
 open FormsProof.ListStage ReadyArrivalsProof FormsProof
+
+/-- The row's own trace supplies the state used to find its continuation.
+Only the expression rules are needed for the arguments at that continuation. -/
+theorem call_inputs {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (expressions : EveryDescribed ExpressionsTake)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events c) :
+    ∃ st inputs, R.stateAt src (SPt.of g.point) = some st ∧
+      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs ∧
+      R.SlotsHold src g (R.reading src made earlier s g) inputs ∧
+      ∀ q before info after, SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
+        c.evaluatesArguments = true → ∃ a1 args,
+          ArgumentsAt R src made earlier s g q before info after st inputs a1 args ∧
+          ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args := by
+  have prefixSo := soFar_before so row.before
+  have described := so.before _ row.before
+  have plain := Others.ready_plain h free (newest_reached prefixSo.execution) row.ready
+  obtain ⟨inputs, traced, follow, slots, started⟩ :=
+    described.1 s g row.ready (SiteCode.has_of_ran h.contexts.sites plain row.row)
+  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _ _ h.laws h.sound
+    h.accepts.headers (formed R src h.accepts h.reads) (traced_run traced)
+  refine ⟨st, inputs, state, follow, slots, ?_⟩
+  intro q before info after into evaluates
+  have walks := expressions R w permits src env start received h free made earlier prefixSo
+  obtain ⟨_, a1, args, given⟩ := walks.calls.calls described s g strand row.ready row.running q before info after
+    st inputs into state traced store events c row.row evaluates
+  exact ⟨a1, args, ⟨into, state, traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩, given⟩
+
+/-- A declared operation is carried by the list edge even when no body
+is entered. In the second row the expression reads the held arguments. -/
+private theorem list_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {fn : SourceFn} {p : SourcePt} {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat} {second : Bool}
+    {e : Tree} {dc : DeclaredCall σ} {ed : SymEdge σ}
+    (listed : listedExpr rd.names es i second = some e)
+    (decl : declaredCall? prm sp src fn.name e = some dc)
+    (mem : ed ∈ listEdges prm sp src fn p rd fuel es i second) :
+    ∃ c, ed.call = some c ∧ c.info.resultTy = dc.decl.resultTy := by
+  revert mem
+  unfold listEdges
+  extract_lets nm value
+  intro mem
+  have deliver : ∀ r leaves, ed ∈ value r e leaves →
+      ∃ c, ed.call = some c ∧ c.info.resultTy = dc.decl.resultTy := by
+    intro r leaves edge
+    simp only [value, decl] at edge
+    split at edge
+    · rename_i given
+      unfold mkEdge at edge
+      obtain ⟨_, _, rfl⟩ := List.mem_map.1 edge
+      exact ⟨_, rfl, (RootTypes.info_result given).2⟩
+    · cases edge
+  unfold listedExpr at listed
+  split at mem
+  · cases mem
+  · rename_i x there
+    simp only [there, Option.bind_some] at listed
+    split at mem
+    · rename_i whole
+      simp only [whole, Option.some.injEq] at listed
+      subst e
+      exact deliver _ _ mem
+    · rename_i move held
+      simp only [held] at listed
+      split at mem
+      · rename_i yes
+        simp only [yes, ↓reduceIte, Option.some.injEq] at listed
+        subst e
+        exact deliver _ _ mem
+      · rename_i no
+        simp [no] at listed
+
+theorem list_continuation {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {p : SourcePt} (caller : p.caller = none) {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st)
+    {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : p.fn = fn.name)
+    {s0 : Tree} (stands : stmtAt fn.body p.pos = some s0) {es : List Tree} {i : Nat} {second : Bool}
+    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt p.phase = some (es, i, second))
+    {e : Tree} {dc : DeclaredCall (R.setting src)} (listed : listedExpr (scopeAt fn p.pos) es i second = some e)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc) :
+    ∃ q before info after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after ∧
+      info.resultTy = dc.decl.resultTy := by
+  obtain ⟨g, hg, named', _, _, ed, mem, at_⟩ := Formed.point_edge accepts reads caller state
+  obtain rfl : g = fn := Formed.same_of_nodup_map reads.functionKeys g hg fn hf (named'.symm.trans named)
+  subst at_
+  have edge := (Formed.edge_from mem).1
+  unfold symEdgesOf at edge
+  simp only [stands, stage] at edge
+  obtain ⟨c, called, typed⟩ := list_call (mem := edge) listed decl
+  obtain ⟨q, after, into, _⟩ := Formed.edge_into accepts reads hg mem called
+  exact ⟨q, _, _, after, into, typed⟩
 
 /-- Starting with the slots left by argument evaluation, carry each earlier
 slot through both waits and the actual prefix of host writes. The result
