@@ -128,10 +128,6 @@ def ringPair : Option Bool := do
   return (sitesOf l.prm l.src).any fun s =>
     s.fn == f.name && s.form == .run && s.positions.contains [2] && s.positions.contains [3]
 
-private def omitReads (l : CallForms.Linked) : CallForms.Linked :=
-  { l with src := { l.src with linked := l.src.linked.map fun (k, d) =>
-      (k, { d with effects := d.effects.filter (·.1) }) } }
-
 /-- A read of the reference binding itself cannot stand in for the
 declared read of its target. -/
 private def targetAccess (ctx : MemberCtx) (name : String) (use : Use) : Option SitePlace := do
@@ -147,7 +143,6 @@ private def clockReadWrite (same : Bool) : Option Bool := do
   let other := if same then "c" else "d"
   let l ← CallForms.link (FirstCaseCorners.textOf (helper [header,
     "  let a = std::time::clock_share(clock: c);", s!"  let b = std::time::now(clock: {other});"]))
-  let l := omitReads l
   let f ← l.src.fn? "sample"
   let left := MemberCtx.of l.prm l.src f [] (.statement [0] [0])
   let right := MemberCtx.of l.prm l.src f [] (.statement [0] [1])
@@ -166,7 +161,6 @@ def waiting : Option Bool := do
   let l ← CallForms.link (FirstCaseCorners.textOf (helper [
     "fn pause(d: std::time::Instant, c: &std::time::CancelWatch) -> result: unit reads(c) waits {",
     "  let t = std::time::sleep_until(deadline: d, cancel: c);", "  let x = 0_u8;"]))
-  let l := omitReads l
   let f ← l.src.fn? "pause"
   let ctx := MemberCtx.of l.prm l.src f [] (.statement [0] [0])
   let [(_, call)] := ctx.nodes.filter fun n => n.2.prod == "call" | none
@@ -289,7 +283,7 @@ private def appendLaunch (code : LinkedCode SourcePt) (sites : SiteCode) (env : 
       let select := fun (loc : Loc String) =>
         (loc.select siteCells (fun _ => 0) st frame.act (fun _ => none)).map Sel.reach
       let exactSlots ← select p.loc
-      let reachable ← select p.loc
+      let reachable ← select p.loc.duringCall
       return exactSlots == [slot 0] && reachable == [slot 0, slot 1] && !reachable.contains (slot 2)
 
 private def ringLaunch : Option Bool := do
