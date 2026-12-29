@@ -1,0 +1,22 @@
+fn f(ys: &[u64], ps: &[u64], c: Bool, d: Bool) -> r: unit reads(ys), reads(ps) contract {
+  requires ys^.len <= 4_u64;
+  requires ps^.len <= 4_u64;
+} {
+  doc "Both runs have at most 4 elements.";
+  let a = ys;
+  if c {
+    set a = ps;
+  }
+  let b = ys;
+  if d {
+    set b = ps;
+  }
+  let one = a^.len;
+  let two = b^.len;
+  invariant both: one + two <= 8_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

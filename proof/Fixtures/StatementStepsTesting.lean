@@ -8,7 +8,7 @@ import Whitefoot.FirstCaseState
 Each run is compared with its symbolic code at every step, and the code is
 checked beside it: its transfers are formed, and it goes on from every point a
 run may reach, those of the runs not taken among them (`codeProblems`). What a
-run holds is read off the draft: a call gives its results by position [FN-1],
+run holds is read off the specification: a call gives its results by position [FN-1],
 a propagation binds a success's payload and returns a failure [ERR-3], a
 function joins the calls it started as whole statements before it returns
 [WAIT-3], an exchange writes both of its places [OP-11], an arm labelled by a
@@ -301,7 +301,7 @@ private def Made.sym (t : Made) (src : Source) : SrcCode firstCaseStateSetting :
 
 private def Made.run (t : Made) (src : Source) (c : SrcCode firstCaseStateSetting) : List String :=
   runProblemsOf { source := src, params := t.params }
-    ({ src, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding } :
+    ({ src, sym := c, derives := firstCaseDerives, hist := ValidityDigest.ofTrace, referent := referentBinding } :
       FactsSpec firstCaseStateSetting)
 
 private def Made.failures (t : Made) : List String :=

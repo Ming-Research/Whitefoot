@@ -27,7 +27,7 @@ def oneObject : ObjId := ([], 0)
 
 /-- A storage of length 2 over the given slots. -/
 def handleRun (slots : Parts) : Owned :=
-  .agg true 0 (.full (word 2) (.full (word 2) (.full (word 0) (.full (.agg false 0 slots) .nil))))
+  .agg false 0 (.full (word 2) (.full (word 2) (.full (word 0) (.full (.agg false 0 slots) .nil))))
 
 /-- One handle in slot 0, and slot 1 empty. -/
 def oneHandle : Owned := handleRun (.full (.handle oneObject) (.vacant .nil))
@@ -54,7 +54,7 @@ theorem repeatingNotLawful : ¬ LawfulCells repeating := fun h =>
 /-- Declining to promise injectivity to a judgment does not by itself make a
 type's cells unlawful. -/
 theorem separateLawful : LawfulCells separate := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl, fun _ h => absurd h Bool.false_ne_true⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl, fun _ h => absurd h Bool.false_ne_true, fun _ => rfl⟩
   · intro _ h
     exact absurd h Bool.false_ne_true
   · intro _ _ _ _

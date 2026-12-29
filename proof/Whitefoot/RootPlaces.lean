@@ -74,12 +74,12 @@ def entryBaseOf (entry : Store) (act : ActId) (params refParams : List String) (
   | some (.owned o) => some o
   | _ => none
 
-/-- The run a reference parameter held at the function's entry, by the name
-the entry state gives the parameter's value there (`entryRoots`). A state
-finds a run's elements by that value alone. -/
+/-- The reference a parameter held at the function's entry, by the name the
+entry state gives the parameter's value there (`entryRoots`). A state finds a
+run's elements, and the key sets of any reference, by that value alone. -/
 def entryRunOf (entry : Store) (act : ActId) (refParams : List String) (x : String) : Option Held :=
   match (refParams.find? fun q => "&" ++ q == x).bind fun q => entry.get? (Place.binding act q) with
-  | some (.range b es keys) => some (.range b es keys)
-  | _ => none
+  | some (.owned _) | none => none
+  | some h => some h
 
 end Kernel

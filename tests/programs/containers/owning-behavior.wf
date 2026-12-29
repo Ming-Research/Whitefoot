@@ -295,7 +295,7 @@ fn key_begin<K>(source: Box<Slots<Slot<K>>>, count: u64) -> result: Rehash<K> pu
   return move state;
 }
 
-fn key_advance<interface Key<K, E>>(source: &Box<Slots<Slot<K>>>, target: &Box<Slots<Slot<K>>>, progress: &Progress<K>, budget: u64, env: &E) -> (examined: u64, moved: u64) reads(env), writes(source), writes(target), writes(progress.observed_state), writes(progress.source_next), writes(progress.next_probe), writes(progress.phase) {
+fn key_advance<interface Key<K, E>>(source: &Box<Slots<Slot<K>>>, target: &Box<Slots<Slot<K>>>, progress: &Progress<K>, budget: u64, env: &E) -> (examined: u64, moved: u64) reads(env), writes(source), writes(target), writes(progress.next_probe), writes(progress.observed_state), writes(progress.phase), writes(progress.source_next) {
   doc "Each transfer is two exchanges: the source slot's occupant goes into the held field and the held occupant goes into its target slot, so the displaced vacant value is released by the ordinary scope exit.";
   let source_cursor = progress^.source_next;
   let probe_cursor = progress^.next_probe;
@@ -489,7 +489,7 @@ fn begin(source: Box<Slots<Slot<u64>>>, count: u64) -> result: Rehash<u64> pure 
   return key_begin::<u64>(source: move source, count: count);
 }
 
-fn advance(source: &Box<Slots<Slot<u64>>>, target: &Box<Slots<Slot<u64>>>, progress: &Progress<u64>, budget: u64) -> (examined: u64, moved: u64) writes(source), writes(target), writes(progress.observed_state), writes(progress.source_next), writes(progress.next_probe), writes(progress.phase) {
+fn advance(source: &Box<Slots<Slot<u64>>>, target: &Box<Slots<Slot<u64>>>, progress: &Progress<u64>, budget: u64) -> (examined: u64, moved: u64) writes(source), writes(target), writes(progress.next_probe), writes(progress.observed_state), writes(progress.phase), writes(progress.source_next) {
   let env = Empty();
   let (examined, moved) = key_advance::<WordKey>(source: source, target: target, progress: progress, budget: budget, env: &env);
   return examined, moved;
@@ -600,7 +600,7 @@ fn checked_insert(slots: &Box<Slots<Slot<u64>>>, key: u64, id: u64, kind: u64, e
   return verdict;
 }
 
-fn state_hash(state: &Rehash<u64>) -> result: u64 reads(state.source), reads(state.target), reads(state.progress.observed_state), reads(state.progress.source_next), reads(state.progress.next_probe), reads(state.progress.phase) {
+fn state_hash(state: &Rehash<u64>) -> result: u64 reads(state.progress.next_probe), reads(state.progress.observed_state), reads(state.progress.phase), reads(state.progress.source_next), reads(state.source), reads(state.target) {
   let source = digest(slots: &state^.source);
   let target = digest(slots: &state^.target);
   let (control, key, id) = read_slot(slot: &state^.progress.observed_state);

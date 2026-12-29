@@ -135,7 +135,7 @@ theorem kind_read {env : Env} {m₁ m₂ : Machine P} {old st y : Strand P} {f :
       exact (kind_rows (by rw [co] <;> rfl) (by rw [co] <;> rfl) (by rw [co] <;> rfl)
         (one _ fr) mo).symm
     · simp [applyControl, member] at h
-  case endExecution fn args status => simp [applyControl, member] at h
+  case endExecution fn args status dest => simp [applyControl, member] at h
   case call entry args dests resume =>
     obtain ⟨_, _, co⟩ := effect _ rfl
     exact (kind_calls (by rw [co] <;> rfl)
@@ -209,7 +209,7 @@ theorem kind_read {env : Env} {m₁ m₂ : Machine P} {old st y : Strand P} {f :
       · split at h
         · rename_i begun
           cases h
-          exact (StepActs.even_begin begun).counts _
+          exact (StepActs.even_begins begun).counts _
         · cases h
     exact (kind_rows (same co).1 (same co).2.1 (same co).2.2
       (one _ ((congrArg Strand.frames eq).trans frames)) (by rw [congrArg Strand.mode eq]; rfl)).symm

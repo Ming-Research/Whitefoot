@@ -3,11 +3,11 @@ import Whitefoot.TypeProof.Expansion
 import Whitefoot.TypeProof.FullArguments
 
 /-!
-# Tests of chapter 6's model against the draft specification
+# Tests of chapter 6's model against the specification
 
 The program probes use the record view and `runProbe`, part L13's check
 with chapter 6's judgments. Their expected verdicts come from the rules
-of `spec/next/kernel-spec.md`. The argument laws also exercise individual
+of `spec/kernel-spec.md`. The argument laws also exercise individual
 readers on hand-built records in the domain of the Lean statements.
 -/
 
@@ -43,7 +43,7 @@ def accepted (p : Program) : Bool := runProbe p == .accept
 
 /-! ## CONST-1: a const argument's value
 
-CONST-1 (spec/next/kernel-spec.md:1067-1086): a name in a const argument is an
+CONST-1 (spec/kernel-spec.md:1067-1086): a name in a const argument is an
 in-scope const generic, an interface's const binder or a top-level named
 const; the argument is evaluated exactly over `u64` under `const-reject`,
 each judgment at the place condition 4 gives it, and its value must lie in
@@ -200,10 +200,10 @@ def destructured (bx byName : String) : Program :=
        stmt (.letDestr (here "Pair") [] [("x", bx), ("y", byName)] false (place "p" (cat 840 841)) true)
          (cat 830 842)]]
 
--- A destructuring's field binder whose spelling is its paired field's is not
--- fresh: condition 2 [TYPE-6 line 1044]; fresh binders are admitted.
+-- A destructuring's binder is a local binding: it may have its paired field's
+-- name, and two of one name in one list are a redeclaration, condition 4.
 #guard accepted (destructured "a" "b")
-#guard rejectsBy (destructured "x" "b") "TYPE-6"
+#guard accepted (destructured "x" "b")
 #guard rejectsBy (destructured "a" "a") "TYPE-6"
 
 /-- `fn give() -> r: u64 pure`, whose body is `body` and then `return x;`. -/
@@ -217,6 +217,19 @@ def giveReturning (x : String) (body : List StmtW) (clauses : List Clause := [])
 -- body binding may take its spelling [TYPE-6 lines 1005, 1016; TYPE-5 line 947].
 #guard rejectsBy (giveReturning "r" []) "TYPE-5"
 #guard accepted (giveReturning "r" [stmt (.letE "r" (.atom (lit "1" "u64" (cat 110 115)))) (cat 105 116)])
+-- A result binder is one scope with its function's parameters, so one of a
+-- parameter's spelling is a redeclaration, condition 4, and it may not shadow
+-- a declaration of the module it competes with, condition 5 [TYPE-6 line 1035].
+def giveResult (name param const : String) : Program :=
+  constructed [.decl (constItem const (tyP "u64") [.num 1 "u64"] (cat 50 60)),
+    .decl (fnView "give"
+      { params := [{ name := param, ty := tyP "u64" }], results := [{ name := name, ty := tyP "u64" }],
+        row := [.lit "pure"] }
+      [stmt (.ret [.atom (rd param (cat 130 131))]) (cat 125 132)] (cat 100 101)),
+    mainWith []]
+#guard accepted (giveResult "r" "p" "c")
+#guard rejectsBy (giveResult "r" "r" "c") "TYPE-6"
+#guard rejectsBy (giveResult "r" "p" "r") "TYPE-6"
 -- A contract definition is never visible in the body [TYPE-6 line 1006].
 #guard rejectsBy (giveReturning "lim" [] [.define "lim" [.lit "10_u64"]]) "TYPE-5"
 
@@ -561,6 +574,8 @@ def sharedArms (w argTy : String) : Program :=
 #guard rejectsBy (sharedArms "w" "u8") "TYPE-5"
 #guard accepted (sharedArms "v" "u16")
 #guard rejectsBy (sharedArms "v" "u8") "TYPE-5"
+-- One that has its own field's name is not fresh: condition 2.
+#guard rejectsBy (sharedArms "b" "u16") "TYPE-6"
 
 /-! ## The view typing fills
 
@@ -809,8 +824,8 @@ def splitRead : Program :=
   | some (.ok (.local l)) => l.point == some 0
   | _ => false
 
--- Check the inventory alone. A field binder and an ordinary local in
--- distinct child blocks need a live competitor for conditions 2 and 5.
+-- Check the inventory alone. A destructuring's binder and an ordinary local in
+-- distinct child blocks need a live competitor for condition 5.
 -- A second declaration in the parent needs none for condition 4.
 def nestedNames (a : Nat) : List StmtW :=
   [ifTrue a 1 2,
@@ -825,7 +840,7 @@ def splitConflicts (body : List StmtW) :=
 
 #guard splitConflicts (splitValue (nestedNames 822) []) == []
 #guard splitConflicts (splitValue [] (nestedNames 857)) ==
-  [(cat 866 869, "TYPE-6", ["condition 2", "x"]), (cat 870 876, "TYPE-6", ["condition 5", "x"])]
+  [(cat 866 869, "TYPE-6", ["condition 5", "x"]), (cat 870 876, "TYPE-6", ["condition 5", "x"])]
 #guard splitConflicts (splitValue
   [stmt (.letE "x" (.atom (lit "1" "u8" (cat 843 847)))) (cat 842 848)] []) ==
     [(cat 842 848, "TYPE-6", ["condition 4", "x"])]
@@ -945,7 +960,7 @@ def memberCall (member : String) : Program :=
 
 /-! ## CONST-2: IDENT values, their lookup and other modules' interfaces
 
-CONST-2 (spec/next/kernel-spec.md:1094): a const of a type whose Parts cell
+CONST-2 (spec/kernel-spec.md:1094): a const of a type whose Parts cell
 is `none` takes a literal or an IDENT naming a const of that exact type; an
 IDENT whose lookup finds no visible const fails at the use with the lookup
 payload, in the resolution stage, and every other condition in the semantic
@@ -1039,7 +1054,7 @@ def throughTwo (xTy tTy : String) : Program :=
 
 /-! ## CONST-1: a named const read at its value, round 2
 
-CONST-1 (spec/next/kernel-spec.md:1074-1084): a term below zero leaves u64's
+CONST-1 (spec/kernel-spec.md:1074-1084): a term below zero leaves u64's
 range (condition 4); the rejection's payload is the condition, the
 spelling, and for a value the value and the range it leaves. CONST-2 (line
 1096): a const on a dependency cycle defines no value and is refused. -/
@@ -1071,7 +1086,7 @@ spelling, and for a value the value and the range it leaves. CONST-2 (line
 
 /-! ## FN-3 conditions 7 and 8, and TYPE-8 at type arguments
 
-FN-3 (spec/next/kernel-spec.md:1129) says an interface's header holds no group
+FN-3 (spec/kernel-spec.md:1129) says an interface's header holds no group
 and no function parameter, which condition 8 (line 1150) rejects, and that the
 dependency graph of the bindings is acyclic (line 1138), condition 7 (line
 1149); a binding's name in any written argument list expands to its list
@@ -1539,7 +1554,7 @@ private def boxEntry (name : String) : Program :=
 #guard accepted (boxEntry "S")
 #guard accepted (boxEntry "T")
 
--- [FN-4] condition 1 (spec/next/kernel-spec.md:1157,1165): exact types agree
+-- [FN-4] condition 1 (spec/kernel-spec.md:1157,1165): exact types agree
 -- in order. box_new<u8> is `fn(value: u8) -> Box<u8>`, so a formal differing
 -- only in its result or only in its parameter is refused at the first
 -- differing ordinal, whichever struct the calling module declares.
@@ -1662,7 +1677,7 @@ private def slotsIn (names : List String) : Program :=
 
 An entry's execution closure holds every instance its checked body reaches,
 each the concrete instance the call selects; an instance's body calls the
-function-kind actuals it names (MOD-17, spec/next/kernel-spec.md:651-652),
+function-kind actuals it names (MOD-17, spec/kernel-spec.md:651-652),
 and a function actual is itself an instance with its own type, const and
 function arguments (FN-2). So a function reached only as a function actual's
 own function argument is in the closure, and under a `no_heap` entry its
@@ -1787,7 +1802,7 @@ def keyedOnce (p : Program) (n : String) (xs : List Kernel.L3.Argument) : Bool :
 
 /-! ### Nesting at depth, by position, through bindings and on cycles
 
-MOD-17 (spec/next/kernel-spec.md:651-652) calls each function-kind actual an
+MOD-17 (spec/kernel-spec.md:651-652) calls each function-kind actual an
 instance names, and FN-2 makes a function actual a full instance at every
 depth; the closure holds only what a body reaches, so a function actual that
 is never called is not in it. FN-3 (lines 1133, 1137) expands a binding's

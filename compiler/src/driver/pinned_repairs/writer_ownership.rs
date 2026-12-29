@@ -73,7 +73,7 @@ pub(super) const WRITER_OWNERSHIP: &[RepairPair] = &[
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "]: BareAffineUse\n",
             "\n  mechanical_fix: keep the value in its box and use it through `b.inner`, naming the element or measure to read; or, to have a second value, build a new box with `box_array_filled` and write each element of `b.inner` into it\n",
@@ -109,7 +109,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "]: BareAffineUse\n",
             "\n  mechanical_fix: keep the value in its box and use it through `cell^`, naming the element or measure to read; or, to have a second value, build a new box with `box_array_filled` and write each element of `cell^` into it\n",
@@ -152,7 +152,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "]: BareAffineUse\n",
             "\n  mechanical_fix: keep the value in its box and use it through `cell^`, naming the element or measure to read\n",
@@ -178,7 +178,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "]: BareAffineUse\n",
             "\n  mechanical_fix: keep the value in its box and use it through `b.inner`, naming the element or measure to read\n",
@@ -274,7 +274,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  binding: p\n",
             "\n  ty: Result<Box<u8>, unit>\n",
@@ -300,7 +300,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  binding: p\n",
             "\n  ty: Result<u8, unit>\n",
@@ -332,7 +332,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  ty: Parcel<Box<u8>>\n",
             "its `zebra` field has non-copy type Box<u8>",
@@ -430,7 +430,7 @@ fn a_constant_unbalanced_join_precedes_condition_redundancy() {
         .expect_err("the structural join retains the owner on only one edge");
         assert_eq!(failure.rule_id(), Some("LIV-1"), "{failure}");
         assert!(failure.to_string().contains(
-            "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-1]\n"
+            "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-11]\n"
         ));
 
         let source = std::str::from_utf8(JOIN_REPAIRED[2])
@@ -479,7 +479,7 @@ fn contradictory_conditions_do_not_remove_structural_ownership_edges() {
                 let failure = outcome.expect_err("structural ownership still judges both edges");
                 assert_eq!(failure.rule_id(), Some("LIV-1"), "{failure}");
                 assert!(failure.to_string().contains(
-                    "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-1]\n"
+                    "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-11]\n"
                 ));
             }
         }

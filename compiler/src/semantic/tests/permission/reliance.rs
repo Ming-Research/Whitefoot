@@ -4,10 +4,10 @@
 //! A member's domains and call requirements are derived in the state before
 //! the run's first member, from no fact an earlier member establishes; each
 //! fixture here holds a member whose proof rests, or does not rest, on such a
-//! fact, and the refused ones name the fact the ledger reports.
+//! fact.
 
-use super::super::super::permission::{Denial, PermissionMetadata, PermissionVerdict};
-use super::{function_table, pair_of, permission_of, run_of};
+use super::super::super::overlap::table::{JudgedLoop, PermissionTable};
+use super::{function_table, left_overlapping, pair_of, permission_of, run_of};
 
 /// The adjacencies of `functions` in `source` whose second member is not
 /// a return and whose first is not `read_at`, that the table permits.
@@ -16,7 +16,7 @@ fn permitted_after_return(source: &[u8], functions: &[&str]) -> Vec<String> {
     let mut eligible = Vec::new();
     for function in functions {
         for pair in function_table(&table, function).pairs.iter() {
-            if pair.first.callee_name != "read_at" && pair.verdict.is_eligible() {
+            if pair.first.callee_name != "read_at" && pair.verdict.is_granted() {
                 eligible.push(format!(
                     "{function}: ({}, {}) of {:?}",
                     pair.first.callee_name,
@@ -104,15 +104,10 @@ fn after_branch(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
     assert!(eligible.is_empty(), "{eligible:#?}");
 }
 
-/// [PAR-1, RANGE-3] a call's range requirement, which the range judgment
+/// [PAR-1, DER-1] a call's range requirement, which the range judgment
 /// proves after the flow walk, rests on an earlier call's return:
 /// `zero_only` returns only when `n == 0` and spins otherwise, and only then
-/// does `first`'s requirement hold, over no element. The walk cannot
-/// attribute the range judgment's proof, so it takes it to rest on the state
-/// after the earlier member and refuses the pair; a call to a callee whose
-/// only range clause is a postcondition owes no range fact at the call and
-/// keeps its pair
-/// (`driver::tests::the_permission_ledger_reports_eligible_pairs_and_their_chains`).
+/// does `first`'s requirement hold, over no element.
 #[test]
 fn a_member_whose_range_requirement_rests_on_an_earlier_calls_return_is_not_permitted() {
     let source = br#"fn first(cells: &[u64], n: u64) -> result: u64 reads(cells) contract {
@@ -144,13 +139,7 @@ fn after_zero(cells: &[u64], n: u64) -> result: u64 reads(cells) {
 "#;
     let table = permission_of(source);
     let pair = pair_of(&table, "after_zero", "zero_only", "first");
-    assert!(
-        matches!(
-            &pair.verdict,
-            PermissionVerdict::Denied(Denial::RestsOnFirst { fact: None, .. })
-        ),
-        "{pair:?}"
-    );
+    assert!(left_overlapping(pair), "{:?}", pair.verdict);
 }
 
 /// [PAR-2, HOST-1] an iteration's obligation rests on a header invariant
@@ -192,14 +181,14 @@ fn spans(n: u64, k: u64) -> result: u64 pure contract {
         permissions
             .loops
             .iter()
-            .all(|permitted| !permitted.verdict.is_permitted()),
+            .all(|permitted| !permitted.verdict.is_granted()),
         "{:?}",
         permissions.loops
     );
 }
 
 /// The runs of `function` that hold a member named by each of `names`.
-fn runs_holding(table: &PermissionMetadata, function: &str, names: &[&str]) -> Vec<String> {
+fn runs_holding(table: &PermissionTable, function: &str, names: &[&str]) -> Vec<String> {
     function_table(table, function)
         .runs
         .iter()
@@ -454,14 +443,14 @@ fn an_iteration_resting_on_its_binder_and_the_entry_facts_is_permitted() {
     let [judged] = loops.as_slice() else {
         panic!("one counted loop: {loops:?}");
     };
-    assert!(judged.verdict.is_permitted(), "{judged:?}");
+    assert!(judged.verdict.is_granted(), "{judged:?}");
 }
 
 /// [PAR-1, PAR-2] the permission ledger names, for a pair and a loop refused
-/// because a proof rests on another member or iteration, the obligation and
-/// the fact it rests on (#839).
+/// because a proof rests on another member or iteration, the obligation
+/// (#839).
 #[test]
-fn the_ledger_names_the_obligation_and_the_fact_a_refused_permission_rests_on() {
+fn the_ledger_names_the_obligation_a_refused_permission_rests_on() {
     let source = format!(
         "{READ_AT}
 {STUCK_UNLESS_BELOW_TEN}
@@ -509,39 +498,18 @@ fn main() -> status: std::process::ExitStatus pure {{
         crate::OverlapLowering::On,
     )
     .expect("the witnesses compile");
-    let pair = ledger
-        .iter()
-        .find(|line| line.starts_with("PAR denied") && line.contains("pair(check, read_at)"))
-        .unwrap_or_else(|| panic!("the pair is refused: {ledger:#?}"));
-    assert!(
-        pair.contains("condition 4: the proof of ")
-            && pair.contains(" in s2 rests on the fact ")
-            && pair.contains("check(n: n)")
-            && pair.ends_with(" of s1 establishes, which holds only once s1 completes"),
-        "{pair}"
-    );
-    let judged = ledger
-        .iter()
-        .find(|line| line.starts_with("PAR loop") && line.contains("denied"))
-        .unwrap_or_else(|| panic!("the loop is refused: {ledger:#?}"));
-    assert!(
-        judged.contains("condition 6: the proof of base - i rests on the fact ")
-            && judged.contains("i <= n + 1_u64")
-            && judged.ends_with(
-                ", which holds at an iteration only once the iterations before it complete"
-            ),
-        "{judged}"
-    );
+    let line = |start: &str| {
+        ledger
+            .iter()
+            .find(|line| line.starts_with(start))
+            .unwrap_or_else(|| panic!("no line starts {start}: {ledger:#?}"))
+    };
+    let rests = "is not derived without what the members before establish";
+    let pair = line("PAR-1 `let m = check(n: n);`");
+    assert!(pair.contains("not granted: ") && pair.contains(rests), "{pair}");
+    let judged = line("PAR-2 `for ( i in 0_u64..k, invariant up");
+    assert!(judged.contains("not granted: ") && judged.contains(rests), "{judged}");
 }
-
-// The tests below probe corners of the reliance walk (#839). Each verdict
-// rests on the active specification's [PAR-1] sentence "Each partial
-// operation and call requirement of the second statement is discharged by
-// its owning static Goal with no fact the first statement establishes", its
-// run sentence "each statement's Goals discharged, in the state before the
-// run's first statement", or [PAR-2]'s "Every Goal of B is discharged ...
-// with no fact another iteration establishes; L's affine
-// `header_invariant`s ... discharge none of them".
 
 /// [PAR-1] a guarded call that is a member in its own right (one call, a
 /// call-free condition, total-read arguments) and never returns when its
@@ -585,7 +553,7 @@ fn after_guarded_settle(v: &[u64], n: u64, out: &u64) -> result: u64 reads(v), w
         "a conditional call",
         "read_at",
     );
-    assert!(!pair.verdict.is_eligible(), "{pair:?}");
+    assert!(!pair.verdict.is_granted(), "{pair:?}");
     let held = runs_holding(
         &table,
         "after_guarded_settle",
@@ -597,7 +565,7 @@ fn after_guarded_settle(v: &[u64], n: u64, out: &u64) -> result: u64 reads(v), w
 /// [PAR-1] a local invariant between two members, proved only from the
 /// first member's `ensures`, carries that fact to the third: `read_at`'s
 /// requirement rests on `check`'s return through the invariant, so no run
-/// holds `check` and `read_at` [INV-1 erases the invariant, not the fact it
+/// holds `check` and `read_at` [REL-3 erases the invariant, not the fact it
 /// was proved from].
 #[test]
 fn no_run_holds_a_member_resting_on_an_earlier_member_through_a_local_invariant() {
@@ -660,7 +628,7 @@ fn arm_after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
     );
     let table = permission_of(source.as_bytes());
     let pair = pair_of(&table, "arm_after_return", "check", "sort_n");
-    assert!(!pair.verdict.is_eligible(), "{pair:?}");
+    assert!(!pair.verdict.is_granted(), "{pair:?}");
     let held = runs_holding(&table, "arm_after_return", &["check", "sort_n"]);
     assert!(held.is_empty(), "{held:?}");
 }
@@ -693,7 +661,7 @@ fn after_above(v: &[u64], n: u64) -> result: u64 reads(v) contract {
 "#;
     let table = permission_of(source);
     let pair = pair_of(&table, "after_above", "above", "a let statement");
-    assert!(!pair.verdict.is_eligible(), "{pair:?}");
+    assert!(!pair.verdict.is_granted(), "{pair:?}");
     let held = runs_holding(&table, "after_above", &["above", "a let statement"]);
     assert!(held.is_empty(), "{held:?}");
 }
@@ -731,7 +699,7 @@ fn in_arm(v: &[u64], n: u64, w: u64) -> result: u64 reads(v) contract {{
     let mut granted = Vec::new();
     for function in ["in_loop_body", "in_arm"] {
         let pair = pair_of(&table, function, "check", "read_at");
-        if pair.verdict.is_eligible() {
+        if pair.verdict.is_granted() {
             granted.push(format!("{function}: {pair:?}"));
         }
         for run in runs_holding(&table, function, &["check", "read_at"]) {
@@ -777,14 +745,14 @@ fn spans_through(n: u64, k: u64) -> result: u64 pure contract {
     let [judged] = loops.as_slice() else {
         panic!("one counted loop: {loops:?}");
     };
-    assert!(!judged.verdict.is_permitted(), "{judged:?}");
+    assert!(!judged.verdict.is_granted(), "{judged:?}");
 }
 
 /// The counted loops of `function`, outermost first.
 fn loops_outermost_first<'table>(
-    table: &'table PermissionMetadata,
+    table: &'table PermissionTable,
     function: &str,
-) -> Vec<&'table super::super::super::loop_permission::LoopPermission> {
+) -> Vec<&'table JudgedLoop> {
     let mut loops = function_table(table, function)
         .loops
         .iter()
@@ -832,8 +800,8 @@ fn nested_spans(n: u64, k: u64, h: u64) -> result: u64 pure contract {
     let [outer, inner] = loops.as_slice() else {
         panic!("two counted loops: {loops:?}");
     };
-    assert!(!outer.verdict.is_permitted(), "outer: {outer:?}");
-    assert!(inner.verdict.is_permitted(), "inner: {inner:?}");
+    assert!(!outer.verdict.is_granted(), "outer: {outer:?}");
+    assert!(inner.verdict.is_granted(), "inner: {inner:?}");
 }
 
 /// [PAR-2] a fact an earlier statement of the same iteration establishes is
@@ -869,7 +837,7 @@ fn own_iteration(n: u64, k: u64) -> result: u64 pure contract {
     let [judged] = loops.as_slice() else {
         panic!("one counted loop: {loops:?}");
     };
-    assert!(judged.verdict.is_permitted(), "{judged:?}");
+    assert!(judged.verdict.is_granted(), "{judged:?}");
 }
 
 /// [PAR-2] a written invariant the body's obligations do not need does not
@@ -894,7 +862,7 @@ fn an_iteration_whose_obligations_need_no_written_invariant_is_permitted() {
     let [judged] = loops.as_slice() else {
         panic!("one counted loop: {loops:?}");
     };
-    assert!(judged.verdict.is_permitted(), "{judged:?}");
+    assert!(judged.verdict.is_granted(), "{judged:?}");
 }
 
 /// [PAR-1] a pair separation proved from the function's `requires`, which

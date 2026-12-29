@@ -55,17 +55,17 @@ impl<'p> Reference<'p> {
         let mut reached = BTreeSet::new();
         for given in &problem.given {
             if given.reaches || matches!(given.literal.rel, Rel::Ne | Rel::Excluded(_) | Rel::Included(_)) {
-                reached.extend(given.literal.atoms());
+                reached.extend(given.literal.names());
             }
         }
         let live = problem.rules.iter().map(|rule| rule.condition.is_empty()).collect::<Vec<_>>();
         for (rule, live) in problem.rules.iter().zip(&live) {
             if *live {
-                reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::atoms));
+                reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::names));
             }
         }
         for choice in problem.choices.iter().filter(|choice| choice.join.is_none()) {
-            reached.extend(choice.alternatives.iter().flatten().flat_map(Literal::atoms));
+            reached.extend(choice.alternatives.iter().flatten().flat_map(Literal::names));
         }
         let solved = Theory { atoms: &problem.atoms }.solve(&Self::units(&given));
         let over = |lin: &Lin| solved.substituted(lin).0;
@@ -124,7 +124,7 @@ impl<'p> Reference<'p> {
     fn add(set: &mut Set, literals: &[Literal]) -> bool {
         let mut new = false;
         for literal in literals {
-            set.reached.extend(literal.atoms());
+            set.reached.extend(literal.names());
             if !set.literals.contains(literal) {
                 set.literals.push(literal.clone());
                 new = true;
@@ -146,7 +146,7 @@ impl<'p> Reference<'p> {
                         continue;
                     }
                     set.live[index] = true;
-                    set.reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::atoms));
+                    set.reached.extend(rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::names));
                     changed = true;
                 }
                 for premise in &rule.guards {
@@ -169,9 +169,7 @@ impl<'p> Reference<'p> {
                 let left = choice
                     .alternatives
                     .iter()
-                    .filter(|case| {
-                        !case.iter().any(|literal| set.literals.contains(&literal.complement())) && !self.clash(set, case)
-                    })
+                    .filter(|case| !self.clash(set, case))
                     .collect::<Vec<_>>();
                 match left.as_slice() {
                     [] => return true,
@@ -282,11 +280,11 @@ fn rich(stream: &mut Stream) -> Problem {
     problem
 }
 
-/// [DER-1] step 4: at each level the checker refutes the problems the
-/// draft's sentences refute and no other, and an open outcome names the
-/// joins those sentences leave undecided once the problem is settled.
+/// [DER-1] step 4: at each level the checker refutes the problems the specification's sentences
+/// refute and no other, and an open outcome names the joins those sentences leave undecided once
+/// the problem is settled.
 #[test]
-fn the_decision_is_the_one_the_draft_s_sentences_give() {
+fn the_decision_is_the_one_the_specification_s_sentences_give() {
     let mut stream = Stream(0x1749_0002);
     let (mut first, mut open, mut named, mut conditioned) = ([0_usize; 3], 0, 0, 0);
     for _ in 0..400 {
@@ -329,25 +327,17 @@ fn the_decision_is_the_one_the_draft_s_sentences_give() {
 
 /// [`rich`] with conditions that name earlier ones, and most of its instances
 /// under one of them. Some alternatives are given, and some instances
-/// contradict a given literal, so that conditions decide problems. No given
-/// exclusion or inclusion is an alternative: the theory step holds neither
-/// contradictory with its negation, so the draft's sentences do not find it
-/// entailed, and the checker does.
+/// contradict a given literal, so that conditions decide problems.
 fn layered(stream: &mut Stream) -> Problem {
     let mut problem = rich(stream);
     let given = problem.given.iter().map(|given| given.literal.clone()).collect::<Vec<_>>();
-    let compared = given
-        .iter()
-        .filter(|literal| !matches!(literal.rel, Rel::Excluded(_) | Rel::Included(_)))
-        .cloned()
-        .collect::<Vec<_>>();
     let count = problem.atoms.len();
     for number in 0..1 + stream.next(5) as usize {
         let alternatives = (0..1 + stream.next(3))
             .map(|_| {
                 let further = (number > 0 && stream.next(2) == 0).then(|| stream.next(number as u64) as usize);
-                let literal = if stream.next(2) == 0 && !compared.is_empty() {
-                    compared[stream.next(compared.len() as u64) as usize].clone()
+                let literal = if stream.next(2) == 0 && !given.is_empty() {
+                    given[stream.next(given.len() as u64) as usize].clone()
                 } else {
                     literals(stream, count, true, 1).remove(0)
                 };

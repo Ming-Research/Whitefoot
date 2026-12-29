@@ -10,8 +10,7 @@ stops the row at each later access, for a reason that is not chapter 7's.
 Wherever the premise accepts what the row did, the store must hold what
 `RowPart.Boundary` says at each event boundary reached, and the row must not be
 stuck for a reason of chapter 7's: a change that breaks either is a
-counterexample to `PartBoundariesHold`, `LaterAccessesDefined` or
-`TransferAccessesDefined`. The boundary is computed here from the definitions
+counterexample to `PartBoundariesHold` or `LaterAccessesDefined`. The boundary is computed here from the definitions
 that statement names, not from the premise.
 
 The second part has further suspects, as `OwnershipStopsTesting.lean` has: a
@@ -96,7 +95,7 @@ def attempts (x : Site) (row : Row Pt) (cut : Cut) : Bool :=
     match execRow x.strand.reach (Row.beforeAccess x.frame.point n row) x.machine.store [] with
     | .ok s _ _ => some s
     | .stuck _ => none
-  attemptRealizes x.ctx x.low.prog (fun p => some p) x.strand.reach x.strand.frames x.val x.machine.store
+  attemptRealizes x.ctx x.low.prog { node := fun p => some p } x.strand.reach x.strand.frames x.val x.machine.store
     x.frame.act before x.input x.node cut.1 cut.2.1 cut.2.2
 
 /-- Whether the premise accepts the row stopped after `n` accesses by an
@@ -115,13 +114,11 @@ def boundary (x : Site) (n : Nat) (s : Store) (acc : List RowEvent) : Bool :=
   let j := x.frame.point.2
   let entry := x.machine.store
   let a := (x.node.evs.take n).foldl (fun st e => (evStep x.ctx st e).1) x.input
-  let rt := stackRootTy x.low.prog (fun p => some p) x.strand.frames s
+  let rt := stackRootTy x.low.prog { node := fun p => some p } x.strand.frames s
   let trace := (x.machine.afterRow x.strand.id s acc).trace
-  let opened := match b.openBinder j, b.openState j entry act with
-    | some y, some q =>
-      match b.decl? y with
-      | some (t, .ref) => holdsFitExcept cells s t q []
-      | _ => true
+  let opened := (b.openBinders j).all fun y =>
+    match b.decl? y, boundState entry act y with
+    | some (t, .ref), some q => holdsFitExcept cells s t q []
     | _, _ => true
   let held := a.holders.all fun h => h.invalid.isSome ||
     match s.root? (.binding act h.name) with
@@ -143,7 +140,7 @@ what the premise accepts up to there counts. -/
 def broken (x : Site) (premise : Bool) (row : Row Pt) : List String :=
   let cs := x.cutsOf row
   let here := s!"function {x.frame.point.1} node {x.frame.point.2}"
-  let bounds := if x.node.transfers then [] else
+  let bounds :=
     (List.range x.node.evs.length).filterMap fun n =>
       let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
       match cs[k]? with
@@ -182,9 +179,9 @@ def otherValues (act : ActId) (v : Held) : List Held :=
   let gone := Place.binding act "missing"
   let refs := match v with
     | .owned _ => [Held.ref gone]
-    | .ref p ks => [.ref gone ks, .ref ⟨p.root, []⟩ ks, .ref (p.below [0]) ks, .ref p (p :: ks), .range p [p] ks]
+    | .ref p ks => [.ref gone ks, .ref ⟨p.root, []⟩ ks, .ref (p.below [0]) ks, .ref p (p :: ks), .range p.run [p] ks]
     | .range b es ks =>
-      [.range b [] ks, .range b (es.drop 1) ks, .range b es.reverse ks, .range gone es ks, .range b es (b :: ks), .ref b ks]
+      [.range b [] ks, .range b (es.drop 1) ks, .range b es.reverse ks, .range gone.run es ks, .range b es (b :: ks), .ref b ks]
   (refs ++ [.owned .unit, .owned (u 9), .owned (boxed (u 9)), .owned (empty 2), .owned (.agg false 1 .nil)]).filter
     (· != v)
 
@@ -210,7 +207,7 @@ def oneNode (locals : List (String × T × BindMode)) (setup evs : List (Ev T)) 
     (patch : Row Pt → Row Pt := id) : Lowered :=
   let n := setup.length
   { prog := [
-      { result := some "Status", locals,
+      { results := ["Status"], locals,
         nodes := ((List.range n).zip setup).map (fun (i, e) => nd [e] [i + 1]) ++
           [nd (evs ++ [.scopeExit []]) [n + 1], nd [.scopeExit [locals.map (·.1)]] [n + 2], nd [retStatus 0] []] }],
     facts, patch := [((0, n), patch)] }
@@ -239,13 +236,13 @@ def computes : Lowered :=
 /-- A callee that writes a field of its parameter's target and reads it. -/
 def calleeEdits : Lowered :=
   { prog := [
-      { result := some "Status", locals := [("p", "Pair", .own)],
+      { results := ["Status"], locals := [("p", "Pair", .own)],
         nodes := [
           nd [pair "p"] [1],
-          nd [.call 1 [.ref (B "p")] [B "p"] none false] [2],
+          nd [.call 1 [.ref (B "p")] [B "p"] [] false] [2],
           nd [.scopeExit [["p"]]] [3],
           nd [retStatus 0] []] },
-      { params := [("q", "Pair", .ref)], locals := [("x", "u64", .own)], row := [rowWrites "q"], result := some "unit",
+      { params := [("q", "Pair", .ref)], locals := [("x", "u64", .own)], row := [rowWrites "q"], results := ["unit"],
         nodes := [
           nd [.assign (via "q" [.field 0]) (.leaf (lit (u 7))), .init "x" (.leaf (bare (via "q" [.field 0]))),
             .scopeExit [["x"]]] [1],
@@ -377,14 +374,12 @@ def summarized (x : Site) : Site :=
       (s.roots.find? fun (r, _) => match r with | .state _ => true | _ => false).map fun (r, _) => s.setRoot r none).getD [])
   [(true, some false)]
 
--- After a self-tail call's arguments and before its scope exit, no boundary
--- reads what a temporary holds; the target the parameter was passed is read
--- [FN-10].
-#eval expectEq "a self-tail call's temporary and its parameter's target"
-  ([tempName "arg" 1, entryName "bytes"].map fun x =>
-    changedStore selfTransferRange.low (1, 1) 1 fun act s =>
-      some (s.setRoot (.binding act x) (some (.ref (Place.binding act "missing")))))
-  [[(true, some true)], [(true, some false)]]
+-- After a self-tail call's arguments and before its scope exit, the target
+-- the parameter was passed is read [FN-10].
+#eval expectEq "a self-tail call's parameter's target"
+  (changedStore selfTransferRange.low (1, 1) 1 fun act s =>
+    some (s.setRoot (.binding act (entryName "bytes")) (some (.ref (Place.binding act "missing")))))
+  [(true, some false)]
 
 /-- The changes the premise accepts once the row has made the access changed,
 by program and node, and whether a place was changed. -/
@@ -407,47 +402,48 @@ and begins a statement of its own on a second handle to the same object, then
 writes through the reference. -/
 def beginsWithin (inner : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("h", "Shared", .own), ("k", "Shared", .own), ("v", "u64", .ref)],
         nodes := [
           nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
           nd [.handle "k" (B "h")] [2],
-          nd [.atomicBegin "v" (B "h") []] [3],
-          nd [.call 1 [.ref (via "v"), .own (mv (B "k"))] [via "v"] none false] [4],
+          nd [.atomicBegin "v" (B "h") {}] [3],
+          nd [.call 1 [.ref (via "v"), .own (mv (B "k"))] [via "v"] [] false] [4],
           nd [.atomicEnd "v"] [5],
           nd [.scopeExit [["v"]]] [6],
           nd [.scopeExit [["h", "k"]]] [7],
           nd [retStatus 0] []] },
       { params := [("p", "u64", .ref), ("k", "Shared", .own)], locals := [("y", "u64", .ref)], row := [rowWrites "p"],
-        result := some "unit",
+        results := ["unit"],
         nodes := (if inner then
-            [nd [.atomicBegin "y" (B "k") []] [1], nd [.atomicEnd "y"] [2], nd [.scopeExit [["y"]]] [3]]
+            [nd [.atomicBegin "y" (B "k") {}] [1], nd [.atomicEnd "y"] [2], nd [.scopeExit [["y"]]] [3]]
           else [nd [.scopeExit []] [1], nd [.scopeExit []] [2], nd [.scopeExit []] [3]]) ++
           [nd [.assign (via "p") (.leaf (lit (u 2))), .scopeExit []] [4],
            nd [.scopeExit [["p", "k"]]] [5],
            nd [retUnit] []] }] }
 
-/-- The self-tail call of `selfTransferRange`, whose row writes another
-reference into its argument temporary. -/
+/-- The self-tail call of `selfTransferRange`, whose row passes another
+reference. -/
 def tailPasses (change : Held → Held) : Lowered :=
-  { selfTransferRange.low with patch := [((1, 1), patchRow (fun _ v => if v.targets.isSome then change v else v) id)] }
+  { selfTransferRange.low with patch := [((1, 1), patchRow (fun _ v => v)
+    (tailBinds fun _ v => if v.targets.isSome then change v else v))] }
 
 /-- A state passed on through two callees, the second writing it. -/
 def passesTwice (readOnly : Bool) (handle : T) : Lowered :=
-  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] none false]
-    [{ params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
-       nodes := [nd [.call 2 [.ref (via "p")] [via "p"] none false] [1], nd [retUnit] []] },
-     { params := [("q", "u64", .ref)], result := some "unit", row := [rowWrites "q"],
+  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] [] false]
+    [{ params := [("p", "u64", .ref)], results := ["unit"], row := [rowWrites "p"],
+       nodes := [nd [.call 2 [.ref (via "p")] [via "p"] [] false] [1], nd [retUnit] []] },
+     { params := [("q", "u64", .ref)], results := ["unit"], row := [rowWrites "q"],
        nodes := [nd [.assign (via "q") (.leaf (lit (u 2))), .scopeExit []] [1], nd [retUnit] []] }] handle
 
 /-- A callee writes through a reference to a named constant. -/
 def writesConstant : Lowered :=
   { prog := [
-      { result := some "Status", consts := [("K", "u64")],
+      { results := ["Status"], consts := [("K", "u64")],
         nodes := [
-          nd [.call 1 [.ref ⟨.constant "K", []⟩] [⟨.constant "K", []⟩] none false] [1],
+          nd [.call 1 [.ref ⟨.constant "K", []⟩] [⟨.constant "K", []⟩] [] false] [1],
           nd [retStatus 0] []] },
-      { params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
+      { params := [("p", "u64", .ref)], results := ["unit"], row := [rowWrites "p"],
         nodes := [nd [.assign (via "p") (.leaf (lit (u 2))), .scopeExit []] [1], nd [retUnit] []] }],
     consts := [("K", u 1)] }
 
@@ -456,18 +452,18 @@ the binding `i` names, which holds `n`. -/
 def guardSlot (n : Nat) : Lowered :=
   let L := guardSubscript true
   { L with prog := L.prog.map fun b =>
-      { b with result := some "Status", nodes := nd [.init "i" (.leaf (lit (u n)))] [1] :: b.nodes.drop 1 } }
+      { b with results := ["Status"], nodes := nd [.init "i" (.leaf (lit (u n)))] [1] :: b.nodes.drop 1 } }
 
 /-- An atomic statement whose guard reads the local binding `w`, initialized
 or not. -/
 def guardLocal (live : Bool) : Lowered :=
   { prog := [{
-      result := some "Status",
+      results := ["Status"],
       locals := [("h", "Shared", .own), ("v", "u64", .ref), ("w", "u64", .own), ("x", "u64", .own)],
       nodes := [
         nd [.init (if live then "w" else "x") (.leaf (lit (u 1)))] [1],
         nd [.share "h" (.leaf (lit (u 1))) "u64"] [2],
-        nd [.atomicBegin "v" (B "h") [B "w"]] [3],
+        nd [.atomicBegin "v" (B "h") { guard := [B "w"] }] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h", "w", "x"]]] [6],
@@ -484,11 +480,11 @@ def guardLocal (live : Bool) : Lowered :=
 does not hold. -/
 def guardPayload : Lowered :=
   { prog := [{
-      result := some "Status",
+      results := ["Status"],
       locals := [("h", "Shared<Link>", .own), ("v", "Link", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (.agg false 0 .nil))) "Link"] [1],
-        nd [.atomicBegin "v" (B "h") [via "v" [.payload 1 0]]] [2],
+        nd [.atomicBegin "v" (B "h") { guard := [via "v" [.payload 1 0]] }] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"]]] [4],
         nd [.scopeExit [["h"]]] [5],
@@ -503,7 +499,7 @@ target is taken, where the key's reference is no longer valid. -/
 def updatesKeySource (target : String) : Lowered :=
   let bytes : Owned := full [.int 8 false 97, .int 8 false 98]
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("m", "Map<u8>", .own), ("w", "Slots<u8>", .own), ("v", "Slots<u8>", .own),
           ("k", "Range<u8>", .ref)],
         syms := [(5, "k")],
@@ -514,8 +510,8 @@ def updatesKeySource (target : String) : Lowered :=
           nd [.update (B target) 1 [.own (bare (at_ "m" [.key 5]))] []] [4],
           nd [.scopeExit [["m", "w", "v", "k"]]] [5],
           nd [retStatus 0] []] },
-      { params := [("old", "Slots<u8>", .own), ("n", "Option<u8>", .own)], result := some "Slots<u8>",
-        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
+      { params := [("old", "Slots<u8>", .own), ("n", "Option<u8>", .own)], results := ["Slots<u8>"],
+        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret [.leaf (mv (B "old"))] none] []] }],
     facts := [(0, .le 0 2), (0, .leLen 2 (B "w"))] }
 
 /-- An update of one field whose second argument reads a word of the field
@@ -524,15 +520,62 @@ binding `x` has a part with no value. -/
 def updatesBeside : Lowered :=
   let window : Owned := full [boxed (u 1)]
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("x", "Shelves", .own)],
         nodes := [
           nd [.init "x" (.leaf (lit (.agg false 0 (Parts.ofList [some window, some window]))))] [1],
           nd [.update (at_ "x" [.field 0]) 1 [.own (bare (at_ "x" [.field 1, .measure Layout.len]))] []] [2],
           nd [.scopeExit [["x"]]] [3],
           nd [retStatus 0] []] },
-      { params := [("old", "Slots<Box<u64>>", .own), ("n", "u64", .own)], result := some "Slots<Box<u64>>",
-        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+      { params := [("old", "Slots<Box<u64>>", .own), ("n", "u64", .own)], results := ["Slots<Box<u64>>"],
+        nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
+
+/-- An entry of a map read under a key whose bytes are in one of the two windows
+of `x`, by `use` after a loop that forms the key's reference again. The
+reference names either window there, so its location is the loop head's cover of
+`x`, which holds the place of each byte also once `x` was taken. `made` are the
+bindings `use` initializes. -/
+def keyAfterLoop (use : Leaf T → Ev T) (made : List String := []) : Lowered :=
+  let bytes : Owned := full [.int 8 false 97, .int 8 false 98]
+  let shelves : Src T := .leaf (lit (strct [bytes, bytes]))
+  { prog := [
+      { results := ["Status"],
+        locals := [("m", "Map<u8>", .own), ("x", "ByteShelves", .own), ("v", "ByteShelves", .own),
+          ("more", "bool", .own), ("k", "Range<u8>", .ref), ("y", "ByteShelves", .own)],
+        syms := [(5, "k")],
+        nodes := [
+          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+          nd [.init "x" shelves, .init "v" shelves] [2],
+          nd [.init "more" (.leaf (lit (bool true)))] [3],
+          nd [.formRange "k" (at_ "x" [.field 0]) 0 2] [4],
+          nd [.branch (B "more")] [5, 7],
+          nd [.formRange "k" (at_ "x" [.field 1]) 0 2] [6],
+          nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 4),
+          nd [use (bare (at_ "m" [.key 5]))] [8],
+          nd [.scopeExit [["m", "x", "v", "more", "k"] ++ made]] [9],
+          nd [retStatus 0] []] },
+      { params := [("old", "ByteShelves", .own), ("n", "Option<u8>", .own)], results := ["ByteShelves"],
+        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret [.leaf (mv (B "old"))] none] []] }],
+    facts := [(0, .le 0 2), (0, .leLen 2 (at_ "x" [.field 0])), (0, .leLen 2 (at_ "x" [.field 1]))] }
+
+/-- An update of `target` whose second argument reads the entry. An update of
+`x` takes the key's bytes before the argument reads them, and the analysis alone
+refuses it: the read is at the place its node names, and holds no value. -/
+def updatesLoopKeySource (target : String) : Lowered :=
+  keyAfterLoop fun entry => .update (B target) 1 [.own entry] []
+
+/-- A call that moves `moved` and then reads the entry. -/
+def movesLoopKeySource (moved : String) : Lowered :=
+  keyAfterLoop (fun entry => .call 1 [.own (mv (B moved)), .own entry] [] ["y"] false) ["y"]
+
+-- The key's reference is at the loop head's cover of the whole of `x`.
+#eval expectEq "the location of a key's reference after a loop"
+  ([updatesLoopKeySource "x", movesLoopKeySource "x"].map fun L =>
+    ((sitesOf L).filter (·.frame.point == (0, 7))).map fun s =>
+      (s.input.holders.filter (·.name == "k")).map fun h => h.targets.map fun
+        | .cover anchor (_, name) suffix _ => anchor == B "x" && name == "k" && suffix.isEmpty
+        | .path _ => false)
+  [[[[true]]], [[[true]]]]
 
 /-- Each suspect with the reason it is stuck for and the premises that refuse
 it. -/
@@ -547,13 +590,17 @@ def moreSuspects : List (String × Lowered × String × List String) :=
    ("a guard that reads another variant's payload", guardPayload, noGuardRead, ["HeadersMatchTheirStatements"]),
    ("a guard that reads an uninitialized binding", guardLocal false, noGuardRead, ["accepted"]),
    ("an update that takes the bytes of an argument's key", updatesKeySource "w", noRead,
-      ["accepted", "RowsAttemptTheirNode"])]
+      ["accepted", "RowsAttemptTheirNode"]),
+   ("an update that takes the bytes of a key formed in a loop", updatesLoopKeySource "x", noRead, ["accepted"]),
+   ("a call that first moves the bytes of a key formed in a loop", movesLoopKeySource "x", noRead, ["accepted"])]
 
 /-- The same programs without the fault. -/
 def moreSound : List (String × Lowered) :=
   [("end take", takes (full [u 1, u 2]) ["x"]), ("no statement within", beginsWithin false),
    ("two calls down", passesTwice false "Shared"), ("guard's slot", guardSlot 1), ("guard's local", guardLocal true),
-   ("an update beside the key's bytes", updatesKeySource "v"), ("an update beside its argument", updatesBeside)]
+   ("an update beside the key's bytes", updatesKeySource "v"), ("an update beside its argument", updatesBeside),
+   ("an update beside the bytes of a key formed in a loop", updatesLoopKeySource "v"),
+   ("a call that moves another binding than the key's bytes", movesLoopKeySource "v")]
 
 #eval expectEq "the further faultless programs"
   (moreSound.filterMap fun (n, L) =>
@@ -599,7 +646,7 @@ def anyStop (L : Lowered) : Nat → Machine Pt → Option String
 premise added to that statement is removed here. -/
 def notTakenLater : List String :=
   ["resultsReceived", "programReleasesOwners", "releaseInputsFormed", "RowsKeepHandles",
-    "ExitsWalkTheirType", "StartsWalkTheirType"]
+    "ExitsWalkTheirType", "StartsWalkTheirType", "ReturnedCopiesOwnNothing"]
 
 /-- Where a run is stuck for a reason of chapter 7's at an access of an event
 past its first, every boundary before an event of the row holding what
@@ -609,7 +656,7 @@ def stuckLater (L : Lowered) : List (Pt × Nat × Nat) :=
     match execRow x.strand.reach x.row x.machine.store [] with
     | .ok .. => []
     | .stuck why =>
-      if stuckOwner why != some .ownership || x.node.transfers || !(x.broken false x.row).all (·.endsWith why) then [] else
+      if stuckOwner why != some .ownership || !(x.broken false x.row).all (·.endsWith why) then [] else
       let made := (x.cutsOf x.row).length - 1
       (List.range x.node.evs.length).filterMap fun n =>
         let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
