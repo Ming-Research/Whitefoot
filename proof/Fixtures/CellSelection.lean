@@ -21,7 +21,7 @@ def varied := (base.put element (some (.owned (u8 9)))).getD base
 
 def select {P : Type} (k : KeyedPlace → Row P) : Row P :=
   .read ref fun h => match h with
-  | .ref p ks => index offset fun i => k ((⟨p, ks⟩ : KeyedPlace).below [i])
+  | .ref p _ => index offset fun i => k ((⟨p, []⟩ : KeyedPlace).below [i])
   | _ => .outside "expected array reference"
 
 def found : KeyedPlace := ⟨element, [key]⟩
@@ -37,7 +37,7 @@ theorem prefix_run {P : Type} (k : KeyedPlace → Row P) (s : Store) (ok : Known
   change ({ kind := .read, place := offset } : Access).defined s [] = true at live'
   change s.get? offset = _ at read'
   rw [show select k = .read ref (fun h => match h with
-    | .ref p ks => index offset fun i => k ((⟨p, ks⟩ : KeyedPlace).below [i])
+    | .ref p _ => index offset fun i => k ((⟨p, []⟩ : KeyedPlace).below [i])
     | _ => .outside "expected array reference") from rfl]
   simp only [execRow, Place.redirectBy, live, read, index, live', read', List.append_assoc]
   rfl
