@@ -28,7 +28,7 @@ has a value even after writes. -/
 def Contents (b : MemberSite P) (z : StrandId) (m : Machine P) : Prop :=
   (z, 0) ∈ m.store.acts ∧ ∀ x : CellPart, x.In b.cells →
     Full m.store [(z, 0)] x ∧
-    (¬ Written (stepEvents b.start m) (x.copy (z, 0)) →
+    (¬ FrameStep.Written (stepEvents b.start m) (x.copy (z, 0)) →
       m.store.get? (x.copy (z, 0)) = x.family.initialCopy)
 
 theorem contentsStart (occ : b.Occurs c env last) (starts : b.Starts z k)

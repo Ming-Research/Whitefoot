@@ -400,6 +400,7 @@ import Whitefoot.ConcurrencyProof.SerialShared
 import Whitefoot.ConcurrencyProof.SerialJoins
 import Whitefoot.ConcurrencyProof.CopyEdits
 import Whitefoot.ConcurrencyProof.CopyLifetime
+import Whitefoot.ConcurrencyProof.CopyAccess
 import Whitefoot.ConcurrencyProof.CopyProgress
 import Whitefoot.ConcurrencyProof.JoinHistory
 import Whitefoot.ConcurrencyProof.JoinReads
