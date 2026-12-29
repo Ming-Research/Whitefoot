@@ -15,7 +15,7 @@ open StateProof.SavedPaths
 
 private theorem same_subscript {here incoming : String → Option Int} {p q : SPath}
     (path : SamePath here incoming p q) :
-    ∀ {i x y}, p.subscripts[i]? = some x → q.subscripts[i]? = some y → here x = incoming y := by
+    ∀ {i : Nat} {x y : String}, p.subscripts[i]? = some x → q.subscripts[i]? = some y → here x = incoming y := by
   induction path with
   | nil => simp [SPath.subscripts]
   | field _ _ ih => exact ih
@@ -78,7 +78,7 @@ theorem selected_range_length {p : RPlace T} {x : String} {base : RunBase} {es :
     (selected : concretize tc val a.store act p = some (.elems base es))
     (read : contentIndex (evalAll σ u st) x = some (Int.ofNat es.length)) :
     ∃ z, contentIndex (evalAll σ u st) x = some z ∧ 0 ≤ z ∧ lenOf tc val a.store act p = some z.toNat :=
-  ⟨Int.ofNat es.length, read, by omega, by simp [lenOf, selected]⟩
+  ⟨Int.ofNat es.length, read, Int.natCast_nonneg _, by simp [lenOf, selected]⟩
 
 omit [DecidableEq T] in
 private theorem plain_value {b : Body T} {i : Sym} {x : String}

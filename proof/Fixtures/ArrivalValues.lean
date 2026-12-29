@@ -440,6 +440,26 @@ def reentered (right : Bool) : Option Bool := do
 
 end EmptyRangePrefix
 
+namespace SavedExtent
+
+/-- The source state's range may have no endpoint values. Its extent
+still counts the selected elements, including when the range is empty. -/
+def extent (captured : Option (List Place)) : Option Int := do
+  let saved := ({} : State StateCounter.cx).addValue "saved" .own StateCounter.EqualExtents.refTy
+  let st := saved.addValue "length" (.extent "saved") RelProbe.u64
+  guard st.WellFormed
+  let val : SValuation := { base := fun _ => none, took := fun _ => none, place := fun _ => none,
+    own := fun name => if name == "saved" then captured.map (fun es => .range xs.run es) else none }
+  let count ← st.extentOf "saved"
+  contentIndex (evalAll StateCounter.cx val st) count
+
+#guard extent (some []) == some 0
+#guard extent (some [elem 1]) == some 1
+#guard extent (some [elem 0, elem 1]) == some 2
+#guard (extent none).isNone
+
+end SavedExtent
+
 namespace WaitingValues
 
 open CapturePrefix
