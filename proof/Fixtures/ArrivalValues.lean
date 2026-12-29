@@ -38,10 +38,22 @@ theorem aligned {R : Reader} {src : SourceProgram} {start : EntryStart} {receive
     rw [hw] at record
     change w.get (s, f.readAct) = some r at record
     have rd : (reading R src).readAt w s f m = some (R.reading src m prior s f) := by
-      simp [ArrivalReading.readAt, Reader.reading, hw, recordKey, record, last, reading]
+      simp [ArrivalReading.readAt, Reader.reading, hw, recordKey, record, last, reading, guard]
     change (arrivalRecords (reading R src).joinOf (reading R src).preds (reading R src).opens
       (fromStart (m :: prior)))[prior.length]? = some w at hw
     simp [ArrivalReading.aligned, point, same, state, hw, rd]
+
+theorem running {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {y : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunningFrame (R.started src start received) env m s y f)
+    (source : R.InSource src f.point)
+    (cov : ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
+      (R.InSource src) (m :: prior)) :
+    ∃ st, R.stateAt src (SPt.of f.point) = some st ∧ Covers (R.setting src) st (R.reading src m prior s f) := by
+  have mem := (readyOf_iff (strandIds_nodup run.1)).mpr (ClauseReads.ready_of_running run)
+  exact cov _ (mem_readyArrivals (fromStart_last m prior) mem) source
 
 /-- The ordinal of a turn on a given execution can be recovered from
 its machine. This makes no uniqueness claim about histories. -/
@@ -72,7 +84,8 @@ theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine
     · exact False.elim ((Nat.ne_of_lt (grows i hi j h)) (congrArg Machine.taken eq))
     · exact h
     · exact False.elim ((Nat.ne_of_lt (grows j hj i h)) (congrArg Machine.taken eq.symm))
-  exact congrArg v (unique _ (Classical.epsilon_spec ⟨i, hi, rfl⟩))
+  have ex : ∃ j, j ≤ n ∧ ms j = ms i := ⟨i, hi, rfl⟩
+  exact congrArg v (unique _ (Classical.epsilon_spec ex))
 
 open Probe
 
@@ -86,6 +99,7 @@ def fork : Script := ⟨[
 def walk (ss : List StrandId) : Option (Machine Pt) :=
   ss.foldl (fun m s => m.bind fun x => stepBy fork {} x s) (some (Machine.start fork))
 
+set_option maxHeartbeats 1000000 in
 example : walk [[], [], [0]] = walk [[], [0], []] := by rfl
 #guard (walk [[], [], [0]]).isSome
 #guard (walk [[], []]).map (·.trace.size) != (walk [[], [0]]).map (·.trace.size)
@@ -118,5 +132,22 @@ def selected (lo : Nat) (v : Valuation) :=
 #guard selected 1 (values 1) == [true, true, true]
 #guard selected 1 (values 0) == [false, true, true]
 #guard selected 0 (fun _ => 0) == [false, false, false]
+
+def located (lo : Nat) (v : Valuation) :=
+  holders.map (holderLocated OwnFixture.cells v (store lo)
+    (fun r => if r == xs.root then some "Array<u64>" else none) a)
+
+#guard located 0 (values 0) == [true, true, true]
+#guard located 1 (values 0) == [false, true, true]
+
+/-- Empty ranges at distinct offsets have the same held value. -/
+def emptyAt (n : Nat) : Valuation := fun _ => n
+
+def emptyStore : Store :=
+  { roots := [(xs.root, .owned (.fullArray [OwnFixture.u 1, OwnFixture.u 2])),
+    (.binding a "r", .range xs.run [])] }
+
+#guard [0, 1, 3].map (fun n => holderSelected OwnFixture.cells (emptyAt n) emptyStore a
+  { name := "r", targets := [.path HeaderIdentity.range] }) == [true, true, false]
 
 end Kernel.ArrivalValues
