@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.WaitCalls
 import Fixtures.FirstCaseCorners
+import Fixtures.SiteViews
 import Whitefoot.SiteLaunches
 import Whitefoot.LaunchViews
 
@@ -54,50 +55,102 @@ private def indirect (declared : Bool) (nested : Bool := false) := textOf [
   "  return std::process::exit_status(code: 0_u8);",
   "}"]
 
+private def baseFor (text : String) := codeFor text (releasing [("leaf", binderName "cell" [0])])
+
+private def earlyCode : Option SiteCode := (baseFor returning).map fun base => ⟨base, [early]⟩
+
+-- For this single loop the executable formation test covers every clause.
+-- The run case of formedB, which samples one activation, is never used.
+private theorem early_formed (base : SourceCodeK)
+    (checked : Probe.SiteViews.formedB ⟨base, [early]⟩ = true) : SitesFormed ⟨base, [early]⟩ := by
+  intro site mem
+  obtain rfl := List.mem_singleton.mp mem
+  have one := List.all_eq_true.mp checked early List.mem_cons_self
+  cases fn : base.source.fn? early.fn with
+  | none => simp [fn] at one
+  | some f =>
+    rw [fn] at one
+    simp only [early, Bool.and_eq_true] at one
+    obtain ⟨still, header, enters⟩ := one
+    refine ⟨f, fn, ?_, ?_⟩
+    · intro m hm p t inside at'
+      have point := List.all_eq_true.mp (List.all_eq_true.mp still m hm) p (mem_bodyPositions at')
+      have under := List.isPrefixOf_iff_prefix.mpr inside
+      simpa [under, at'] using point
+    · obtain ⟨pi, info, kind⟩ := (Option.any_eq_true _ _).mp header
+      exact ⟨pi, info, eq_of_beq kind, enters⟩
+
+private def exits (c : SiteCode) : Bool :=
+  c.sites.any fun site => (c.base.source.fn? site.fn).any fun f => site.solo.any fun m => m.leaves f
+
+private theorem exits_exclude_stay (c : SiteCode) (h : exits c = true) : ¬ MembersStayInRegion c := by
+  obtain ⟨site, mem, found⟩ := List.any_eq_true.mp h
+  obtain ⟨f, fn, leaving⟩ := (Option.any_eq_true _ _).mp found
+  obtain ⟨m, hm, leaves⟩ := List.any_eq_true.mp leaving
+  intro stay
+  rw [stay site mem f fn m hm] at leaves
+  cases leaves
+
+#guard earlyCode.any Probe.SiteViews.formedB
+#guard earlyCode.any exits
+#guard earlyCode.any fun c => !(sitesOf c.base.params c.base.source).contains early
+
+-- Missing code, a missing row and a missing key all give none. The test
+-- selects a row and reads its flag before any expected value is supplied.
 private def sample (text : String) (site : SourceSite) (taken : Bool)
-    (test : SiteCode → Machine SourcePt → Frame SourcePt → Control SourcePt → MemberKey → Bool) : Bool :=
-  match codeFor text (releasing [("leaf", binderName "cell" [0])]) with
-  | none => false
-  | some base =>
+    (observe : SiteCode → Machine SourcePt → Frame SourcePt → Control SourcePt → MemberKey → Option Bool) :
+    Option Bool :=
+  (baseFor text).bind fun base =>
     let c : SiteCode := ⟨base, [site]⟩
     let env : Env := { overlap := fun _ _ => taken }
-    (picked c env 100 (Machine.start c)).any fun m =>
-      m.strands.any fun st =>
+    (picked c env 100 (Machine.start c)).findSome? fun m =>
+      m.strands.findSome? fun st =>
         match st.mode, st.pending, st.frames with
         | .run, [], f :: _ =>
           match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
           | .ok _ _ ctl =>
-            ctl.waits && m.members.any fun (y, k) =>
-              k.taken == taken && y.isPrefixOf f.origin && test c m f ctl k
-          | _ => false
-        | _, _, _ => false
+            m.members.findSome? fun (y, k) =>
+              if ctl.waits && k.taken == taken && y.isPrefixOf f.origin then observe c m f ctl k else none
+          | _ => none
+        | _, _, _ => none
 
-private def earlyJoin (marked : Bool) : Bool :=
+private def earlyJoin : Option Bool :=
   sample returning early false fun c m f ctl k =>
     let view := viewsAt c c.launchView m k.origin k.site
-    f.point.fn == "f" && f.point.pos == [1, 0, 0] && k.index == 0 &&
-      (match ctl with | .join _ => true | _ => false) &&
-      (view.member k.index).leaves && (view.member k.index).mayWait == marked &&
-      !(sitesOf c.base.params c.base.source).contains early
+    if f.point.fn == "f" && f.point.pos == [1, 0, 0] && k.index == 0 &&
+      (match ctl with | .join _ => true | _ => false) && (view.member k.index).leaves then
+      some (view.member k.index).mayWait
+    else none
 
-private def atomicMark (declared taken swap marked : Bool) : Bool :=
+private def atomicMark (declared taken swap : Bool) : Option Bool :=
   sample (indirect declared) pair taken fun c m f ctl k =>
-    let view := viewsAt c c.launchView m k.origin k.site
-    CallsDeclareWaits c.base.params c.base.source == declared &&
-      f.point.fn == "leaf" && k.index == 1 &&
+    if f.point.fn == "leaf" && k.index == 1 &&
       (match ctl with | .atomicBegin .. => true | _ => false) &&
-      (m.members.any fun (_, j) => j.origin == k.origin && j.site == k.site && j.index == 0 && j.taken == taken) &&
-      !(view.member 0).mayWait && (view.member 1).mayWait == declared &&
-      (view.member (if swap then 0 else k.index)).mayWait == marked
+      (m.members.any fun (_, j) => j.origin == k.origin && j.site == k.site && j.index == 0 && j.taken == taken) then
+      let view := viewsAt c c.launchView m k.origin k.site
+      some (view.member (if swap then 0 else k.index)).mayWait
+    else none
 
-#guard earlyJoin false
-#guard [false, true].all fun taken => atomicMark true taken false true
-#guard [false, true].all fun taken => atomicMark true taken true false
-#guard [false, true].all fun taken => atomicMark false taken false false
+private def calls (declared : Bool) : Option Bool :=
+  (baseFor (indirect declared)).map fun base => CallsDeclareWaits base.params base.source
 
-#guard !earlyJoin true
-#guard [false, true].all fun taken => !atomicMark true taken true true
-#guard [false, true].all fun taken => !atomicMark false taken false true
+#guard earlyJoin == some false
+#guard calls true == some true
+#guard calls false == some false
+#guard atomicMark true false false == some true
+#guard atomicMark true true false == some true
+
+#guard atomicMark true false true == some false
+#guard atomicMark true true true == some false
+#guard atomicMark false false false == some false
+#guard atomicMark false true false == some false
+
+-- Trial expectations for the four negative controls and the call check.
+#guard atomicMark true false true == some true
+#guard atomicMark true true true == some true
+#guard atomicMark false false false == some true
+#guard atomicMark false true false == some true
+#guard calls false == some true
 
 -- Choose strand steps explicitly so that the host can end execution just
 -- before the atomic entry. The default picker would end it at once.
@@ -119,7 +172,7 @@ private def terminal (swap : Bool) (c : SiteCode) (env : Env) : Nat → Machine 
     witness || (stepAt c env m (.strand [])).any (terminal swap c env fuel)
 
 private def nestedEnd (swap : Bool) : Bool :=
-  match codeFor (indirect true true) (releasing [("leaf", binderName "cell" [0])]) with
+  match baseFor (indirect true true) with
   | none => false
   | some base =>
     let c : SiteCode := ⟨base, [{ fn := "main", first := [0], form := .loop },
