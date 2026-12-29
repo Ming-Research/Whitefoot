@@ -18,7 +18,7 @@ private theorem lookupRecord (o : StrandId) (site : Nat) (taken : Bool) (d k len
   | zero => omega
   | succ len ih =>
     cases j with
-    | zero => simp [records, List.lookup]
+    | zero => simp [records]
     | succ j =>
       rw [records, List.lookup]
       split
@@ -96,8 +96,84 @@ theorem launchPosition (past : Followed c env m L)
     exact ⟨(installed.entry j e entry).2.1, address.1, address.2, _, parent,
       columnAt (childId f.origin) _ entry, child j e entry⟩
 
+/-- The source entry and the machine's member number agree at the
+transition where the obligation is created. A counted site uses the same
+body for each index, but a distinct key and child activation. -/
+theorem atLaunchEntry (past : Followed c env m L)
+    (run : Running c env m t f fs store evs (.overlap es cells next))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none) (entry : es[j]? = some e)
+    {site : SourceSite} (here : c.code.siteAt f.point = some site)
+    {fn : SourceFn} (found : c.code.base.source.fn? site.fn = some fn)
+    {member : SoloMember} (source : site.solo[if site.form == .run then j else 0]? = some member) :
+    let d := (m.counts f.origin).started + j
+    let a : ActId := (f.origin ++ [d], 0)
+    let taken := env.overlap f.origin (m.counts f.origin).sites
+    let key : MemberKey := ⟨f.origin, (m.counts f.origin).sites, j, taken⟩
+    let out := (FnReads.of c.code.base.params c.code.base.source fn).outputs member
+    let after := L.step c.code m (.strand t.id) n
+    let input := L.atLaunch c.code.base.params c.code.base.source f
+    WaitingAtBirth n t f fs cells next taken j d e ∧
+      after.refs a = input.refs f.act ∧ after.headers a = input.headers f.act ∧
+      (∀ k, after.saved a k = false) ∧
+      after.owed a = (if out.isEmpty then none else some ⟨key, f.act, out⟩) := by
+  obtain ⟨fresh, first, lookup, position⟩ := launchPosition past run step entry
+  have name := List.find?_some here
+  simp only [Bool.and_eq_true, beq_iff_eq] at name
+  have frame : rowFrame? m (.strand t.id) = some f := by
+    simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+  have flow : flowOf c.code.base.params c.code.base.source f.point =
+      some (RefFlow.of (.of c.code.base.params c.code.base.source fn)) := by
+    unfold flowOf
+    rw [← name.1.1, found]
+    rfl
+  obtain ⟨refs, headers, saved, owed⟩ := atBirth (L := L) live frame flow fresh first
+  dsimp only
+  unfold atLaunch
+  rw [flow]
+  refine ⟨position, refs, headers, saved, owed.trans ?_⟩
+  simp only [SiteCode.delivery, beq_self_eq_true, ↓reduceIte, lookup, here, found, source]
+
+/-- An outstanding delivery in a live activation can disappear only at
+its own hand-back row. This includes steps of nested and sibling groups. -/
+theorem owed_until_return {a : ActId} {d : ReferenceDelivery} {src : StepSource}
+    (owed : L.owed a = some d) (alive : a ∈ m.store.acts)
+    (cleared : (L.step c.code m src n).owed a ≠ some d) :
+    ∃ g v, rowFrame? m src = some g ∧ g.act = a ∧ c.code.siteAt g.point = none ∧
+      g.point.caller = some (.member v) ∧ c.code.hasMember v = true ∧ g.point.phase = memberReturnPhase := by
+  unfold step stepIn at cleared
+  split at cleared
+  · cases frame : rowFrame? m src with
+    | none => simp [frame, owed] at cleared
+    | some g =>
+      rw [frame] at cleared
+      dsimp only at cleared
+      split at cleared
+      · simp [alive, owed] at cleared
+      · dsimp only at cleared
+        rw [ite_eq_left alive] at cleared
+        unfold row at cleared
+        split at cleared
+        · split at cleared <;> exact (cleared owed).elim
+        · rename_i away
+          split at cleared
+          · rename_i v role
+            split at cleared
+            · rename_i ret
+              obtain ⟨valid, last⟩ := Bool.and_eq_true_iff.mp ret
+              have same : g.act = a := by
+                by_cases eq : g.act = a
+                · exact eq
+                · split at cleared
+                  · simp [deliver, Ne.symm eq, owed] at cleared
+                  · exact (cleared owed).elim
+              exact ⟨g, v, rfl, same, away, role, valid, eq_of_beq last⟩
+            · exact (cleared owed).elim
+          · exact (cleared owed).elim
+  · exact (cleared owed).elim
+
 end Ledger
 
-#print axioms Ledger.launchPosition
+#print axioms Ledger.atLaunchEntry
+#print axioms Ledger.owed_until_return
 
 end Kernel
