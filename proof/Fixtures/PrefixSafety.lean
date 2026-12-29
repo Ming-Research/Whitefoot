@@ -1,5 +1,6 @@
 import Fixtures.TrustedStarts
 import Whitefoot.CallProof.Progress
+import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.SafetyProof.Composition
@@ -63,6 +64,17 @@ example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     Ordered m ∧ ∀ s, ¬ MemberWaits c m s :=
   orderedAtEdge choice formed views names plain reach edge past cells waits rows now
 
+-- The call layout used for progress precedes the entry comparison.
+-- In particular this application has no entry call or launch grounds.
+example {R : Reader} {src : SourceProgram} {permits : HostPermits} {env : Env} {start : EntryStart}
+    (w : Witness R) (base : R.TrustedBase permits src env start) (accepted : R.Accepts src) :
+    letI := R.bodyTypes src
+    let c := R.started src start base.entry.2.formed
+    let r := w.realization src
+    CallNodesRealized c (R.functions src) r → ControlCellsStructural c (R.functions src) r →
+    MembersRealized c (R.functions src) r → CallProof.Laid (R.functions src) c r :=
+  prefixLaid w base accepted
+
 -- Dispatch needs the operand of this strand alone, even when its row stops.
 example {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {tc : TypeCells T}
@@ -97,6 +109,8 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   prefixProgress accepted formed sites permitted texts once laid exact_ reach plain free typed stop
     own types ops modeled statements guards
 
+#print axioms prefixLaid
+#print axioms prefixCallBasis
 #print axioms prefixProgress
 #print axioms operationAt
 #print axioms CallProof.Laid.progressAt
