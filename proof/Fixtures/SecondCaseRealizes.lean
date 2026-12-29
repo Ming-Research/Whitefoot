@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.MemberReading
 import Whitefoot.SecondCaseOwnership
 import Fixtures.SecondCaseQuiet
 
@@ -81,7 +82,8 @@ include passed
 
 private theorem kept :
     CapturesKept secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } valuation := by
-  intro m m' src t t' st st' g g' reach ne hs ht _ ht' _
+  intro m m' src t t' st st' g g' reach _ ne hs ht _ ht' _
+  rw [speakers_plain (fs := st.frames) (fun _ _ => rfl), speakers_plain (fs := st'.frames) (fun _ _ => rfl)]
   refine ⟨fun _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _,
     fun _ _ _ _ _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _, ?_⟩
   intro g0 rest g1 rest' hf hg hf' hg'
@@ -123,7 +125,7 @@ private theorem row_ok (rows : RunningRows env) {m : M} {s : StrandId} {st : Str
 omit passed in
 private theorem no_create (rows : RunningRows env) :
     CreationsWalkTheirType secondCaseLowered env secondCaseCells secondCaseProg { node := some } := by
-  intro m s st f store evs k w v d n run h
+  intro m s st f store evs k w v d n ⟨run, _⟩ h
   have hc := (row_ok rows run).2.1
   unfold rowResult at hc
   rw [h] at hc
@@ -132,7 +134,7 @@ private theorem no_create (rows : RunningRows env) :
 omit passed in
 private theorem no_statements {m : M} (q : Quiet m) {st : Strand Pt} (mem : st ∈ m.strands) :
     guardStateFit secondCaseCells secondCaseProg { node := some } m st = true ∧
-      deliveredStateFit secondCaseCells secondCaseProg some m st = true ∧
+      deliveredStateFit secondCaseCells secondCaseProg ({ node := some } : NodeMap Pt String).stateNode m st = true ∧
       beginCapture secondCaseLowered m st = none := by
   have absent := q.statement st mem
   have quiet := q.delivery st mem
@@ -180,7 +182,7 @@ theorem facts (rows : RunningRows env) {m : M} (reach : Reaches secondCaseLowere
 /-- No step takes a value of the environment. -/
 private theorem host_fits :
     HostValuesFit secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } valuation := by
-  intro m s st f store evs ctl fn j b node' run live res _ _ _
+  intro m s st f store evs ctl fn j b node' ⟨run, _⟩ live res _ _ _
   have quiet := readsEnv_free (passed.open_ m run.1 run.2.1).2.free s
   obtain ⟨_, hend, hst, hpend, hmode, rest, hframes⟩ := run
   have no : ctl.readsEnv = false := by
@@ -200,12 +202,12 @@ theorem realizationOfRows (rows : RunningRows env) :
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl,
-    ⟨.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), h10⟩, ?_,
-    ⟨fun m _ => no_create rows m, fun m _ => host_fits passed m⟩, fun m m' src _ => kept passed m m' src, lawful⟩
-  intro m _ s st f run
-  obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec ins_eq (row_ok rows run).1
-  exact ⟨fn, j, hp, hstep, hjoin, fun _ _ hyes => False.elim (no_apart hyes)⟩
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨rfl, fun _ => rfl⟩,
+    ⟨.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), h10⟩,
+    fun _ _ => ⟨fun _ _ _ _ _ run frames => frameRealizedB_spec ins_eq frames (row_ok rows run).1,
+      fun _ _ _ _ _ _ _ _ _ yes => (no_apart yes).elim⟩,
+    ⟨fun m _ => no_create rows m, fun m _ => host_fits passed m⟩, fun m m' src _ => kept passed m m' src,
+    lawful⟩
 
 end
 end SecondCaseRuns.LoweredWalk

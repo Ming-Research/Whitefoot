@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.SecondCaseOwnership
 import Whitefoot.SecondCaseProof.Acceptance
 import Whitefoot.OwnProofs.ReturnStep
@@ -40,6 +41,14 @@ private theorem machineFacts {env : Env} {m : M} (reach : Reaches secondCaseLowe
     MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } m :=
   facts (enumerated.passed env).toQuietRun (runningRows enumerated env) reach
 
+private abbrev lowered (env : Env) := secondCaseRealized secondCaseLowered env { node := some } valuation
+
+/-- No group is launched, and each frame is read in its own activation. -/
+private theorem noMembers (env : Env) : (lowered env).MemberFree :=
+  Realized.memberFree_of_walk (R := lowered env)
+    (node := nodeB) (carry := nextMoment) (leaf := lastMoment) (n := 128) (a := firstMoment)
+    enumerated (fun _ h => (quiet_of (Bool.and_eq_true_iff.mp h).1).free) fun _ _ _ _ _ _ => rfl
+
 /-- Every indexed selection has contents, each live binding has a value,
 and every valid reference names existing places. -/
 theorem ownership (holes : NoHoleObserved)
@@ -60,12 +69,11 @@ theorem ownership (holes : NoHoleObserved)
       ∀ q ∈ heldTargets m.store (.binding f.act r), m.store.placeExists q = true) := by
   have quiet := ((enumerated.passed env).open_ m run.1 run.2.1).2
   exact secondCase_owns holes live refs
-    ⟨RunPremises.of_realizes (realization env) (answered enumerated env) run.1 quiet.record
+    ⟨RunPremises.of_realizes (realization env) (fun u _ => answered enumerated env u) run.1
+      ((noMembers env).noneTaken run.1) quiet.record
       (raceFree enumerated run.1) rfl (fun _ reach _ => machineFacts reach), ⟨s, run⟩, rfl⟩
 
 /-! ## The call of `fill`, entered before anything is known of its row -/
-
-private abbrev lowered (env : Env) := secondCaseRealized secondCaseLowered env { node := some } valuation
 
 private def callsHere (m : M) : Bool :=
   match m.strand? [] with
@@ -113,34 +121,39 @@ private theorem callStep : stepAt secondCaseLowered {} atCall (.strand []) = som
   | none => rw [h] at some_; cases some_
   | some _ => rfl
 
-private theorem reachedAt {m : M} (reach : Reaches secondCaseLowered {} start m) : (lowered {}).Reached m :=
-  Realized.ReachedWith.of_all ((realization {}).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach rfl
-    fun u first _ => ⟨machineFacts first, answered enumerated {} u⟩
+private theorem reachedAt {m : M} (reach : Reaches secondCaseLowered {} start m) : (lowered {}).run.Reached m :=
+  SeqRun.ReachedWith.of_all
+    (Realized.run_realizesOn (noMembers {}) ((realization {}).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)))
+    (Realized.run_at.mpr reach) rfl fun u first _ =>
+      ⟨Realized.run_machineFacts (noMembers {}) (Realized.run_at.mp first) (machineFacts (Realized.run_at.mp first)),
+        Realized.run_provesHoldsAt (noMembers {}) (answered enumerated {} u)⟩
 
 private theorem callReached : Reaches secondCaseLowered {} start atCall := runTo_reaches callsHere 16 start
 
-private theorem realizationParts : (lowered {}).Static ∧ (∀ m, (lowered {}).RealizesAt m) ∧
-    ∀ m src n, (lowered {}).Carries m src n := Realized.realization_iff.mp (realization {})
+private theorem realizationParts : (lowered {}).run.Static ∧ (∀ m, (lowered {}).run.RealizesAt m) ∧
+    ∀ m src n, (lowered {}).run.Carries m src n :=
+  (SeqRun.realization_iff (R := (lowered {}).run) (Realized.run_at.mpr (.refl _))).mp (Realized.run_realizes (noMembers {}) (realization {}))
 
-private theorem arrivedAt {m : M} (reach : Reaches secondCaseLowered {} start m) : (lowered {}).Arrived m :=
-  .of_past realizationParts.1 reach rfl (fun u _ => realizationParts.2.1 u) fun u src v _ => realizationParts.2.2 u src v
+private theorem arrivedAt {m : M} (reach : Reaches secondCaseLowered {} start m) : (lowered {}).run.Arrived m :=
+  .of_past realizationParts.1 (Realized.run_at.mpr reach) rfl (fun u _ => realizationParts.2.1 u) fun u src v _ => realizationParts.2.2 u src v
 
 /-- Of a frame put at a function's entry the edge gives a first node, and no
 row. -/
-private theorem entries (m : M) : (lowered {}).EntryNodes m :=
-  Realized.EntryNodes.of_bodies (R := lowered {}) (by decide +kernel) _
+private theorem entries (m : M) : (lowered {}).run.EntryNodes m :=
+  SeqRun.EntryNodes.of_bodies (R := (lowered {}).run) (by decide +kernel) _
 
 /-- The callee agrees with the state on entry to its body and shares its
 target identities, from the caller's row and the edge alone. -/
-example : (lowered {}).AgreedRun entered ∧ (lowered {}).AllShare entered ∧
+example : (lowered {}).run.AgreedRun entered ∧ (lowered {}).run.AllShare entered ∧
     ∀ s st f rest, RunningFrame secondCaseLowered {} entered s st f → st.frames = f :: rest →
-      (lowered {}).FrameAgreesAt entered st.frames f [] [] := by
+      (lowered {}).run.FrameAgreesAt entered st.frames f [] [] := by
   have source := reachedAt callReached
-  have run := agreedRun_step returnAgrees (lowered {}) _ _ _ source
+  have run := agreedRun_step returnAgrees (lowered {}).run _ _ _ source
     ⟨realizationParts.2.2 _ _ _, arrivedAt (callReached.tail (s := .strand []) callStep), entries _,
       statements_live (enumerated.passed {}).toQuietRun _ (callReached.tail (s := .strand []) callStep)⟩
     (allAgree_of_agreeing returnAgrees _ _ source) callStep
-  exact ⟨run, run.share, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
+  exact ⟨run, run.share, fun _ _ _ _ running stack =>
+    (OpenStates.running_agrees run (Realized.run_running.mpr running) stack).1⟩
 
 /-! ## The walks of the exits of `fill` and `total`
 
@@ -292,7 +305,7 @@ private theorem rowsWalked :
   decide +kernel
 
 private theorem evidenceAt {u : M} (reach : Reaches secondCaseLowered {} start u) (less : u.taken < lastTaken) :
-    CountSteps.SourceEvidence (lowered {}) u ∧ RowsKeepHandleTypesAt (lowered {}) u := by
+    CountSteps.SourceEvidence (lowered {}).run u ∧ (lowered {}).run.RowsKeepHandleTypesAt u := by
   have source := reachedAt reach
   refine evidence_of_exits (walks := exitNode) (look := lookUp) lookUp_eq source
     (allAgree_of_agreeing returnAgrees _ _ source) exitWalks fun s st f run => ?_
@@ -301,23 +314,24 @@ private theorem evidenceAt {u : M} (reach : Reaches secondCaseLowered {} start u
     Nat.not_le_of_lt less (Nat.le_of_ble_eq_true late)) run
 
 private theorem evidenceBefore {m : M} (early : m.taken ≤ lastTaken) :
-    (lowered {}).Before
-      (fun u => CountSteps.SourceEvidence (lowered {}) u ∧ RowsKeepHandleTypesAt (lowered {}) u) m :=
-  fun _ v src reach step rest => evidenceAt reach
-    (Nat.lt_of_lt_of_le (CountedRuns.before_taken (R := lowered {}) ⟨reach, v, src, step, rest⟩) early)
+    (lowered {}).run.Before
+      (fun u => CountSteps.SourceEvidence (lowered {}).run u ∧ (lowered {}).run.RowsKeepHandleTypesAt u) m :=
+  fun _ v src reach step rest => evidenceAt (Realized.run_at.mp reach)
+    (Nat.lt_of_lt_of_le (CountedRuns.before_taken (R := (lowered {}).run) ⟨reach, v, src, step, rest⟩) early)
 
-private theorem pastOf {m : M} (early : m.taken ≤ lastTaken) : CountSteps.EvidenceBefore (lowered {}) m :=
+private theorem pastOf {m : M} (early : m.taken ≤ lastTaken) : CountSteps.EvidenceBefore (lowered {}).run m :=
   fun u v src reach step rest => (evidenceBefore early u v src reach step rest).1
 
 /-- `Arrival.step` over every edge up to there, a return and the exits
 included. -/
 private theorem arrivals : ∀ (n : Nat) (m : M), Reaches secondCaseLowered {} start m → m.taken < n →
-    m.taken ≤ lastTaken → (lowered {}).Arrival m
+    m.taken ≤ lastTaken → (lowered {}).run.Arrival m
   | 0, _, _, less, _ => absurd less (Nat.not_lt_zero _)
   | n + 1, m, reach, less, early => by
     rcases reach.last with eq | ⟨w, src, first, step⟩
     · rw [eq]
-      exact Realized.Arrival.initial realizationParts.1.toEntryChecks realizationParts.1.cells
+      exact SeqRun.Arrival.initial (R := (lowered {}).run) realizationParts.1.toEntryChecks realizationParts.1.cells
+        (Realized.run_at.mpr (.refl _))
     · have lt : w.taken < m.taken := StrandSteps.taken_lt first step
       have before := arrivals n w first (Nat.lt_of_lt_of_le lt (Nat.le_of_lt_succ less))
         (Nat.le_trans (Nat.le_of_lt lt) early)
@@ -326,15 +340,15 @@ private theorem arrivals : ∀ (n : Nat) (m : M), Reaches secondCaseLowered {} s
 /-- What an arrival says of the frames and the handles. -/
 private abbrev Known (m : M) : Prop :=
   (∀ s st f rest, RunningFrame secondCaseLowered {} m s st f → st.frames = f :: rest →
-      (lowered {}).FrameAgreesAt m st.frames f [] []) ∧
-    HandlesCountedIn m ∧ (lowered {}).Before HandlesCountedIn m ∧
-    ∀ H, HandleTypes.Trail (lowered {}) m H → StrandCount.Count (lowered {}) (fun _ => 0) m (some H)
+      (lowered {}).run.FrameAgreesAt m st.frames f [] []) ∧
+    HandlesCountedIn m ∧ (lowered {}).run.Before HandlesCountedIn m ∧
+    ∀ H, HandleTypes.Trail (lowered {}).run m H → StrandCount.Count (lowered {}).run (fun _ => 0) m (some H)
 
 private theorem known {m : M} (reach : Reaches secondCaseLowered {} start m) (ok : within m = true) : Known m := by
   obtain ⟨early, live⟩ := Bool.and_eq_true_iff.mp ok
   have early := Nat.le_of_ble_eq_true early
   have arrival := arrivals (m.taken + 1) m reach (Nat.lt_succ_self _) early
-  exact ⟨fun _ _ _ _ running stack => (OpenStates.running_agrees arrival.agreed running stack).1, arrival.counted,
+  exact ⟨fun _ _ _ _ running stack => (OpenStates.running_agrees arrival.agreed (Realized.run_running.mpr running) stack).1, arrival.counted,
     (pastOf early).counts, fun _ trail =>
       CountSteps.trailed (show literalsWithoutHandles secondCaseProg = true by decide +kernel) trail (arrivedAt reach)
         (pastOf early) (fun u v src first step rest => (evidenceBefore early u v src first step rest).2)

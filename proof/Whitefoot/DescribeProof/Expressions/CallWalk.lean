@@ -95,7 +95,7 @@ theorem tries (H : Known w permits src env start received m prior) : AttemptsMat
 /-- A strand reaches each place its code names. -/
 theorem straight (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) : strand.reach.redirect = [] :=
-  Hold.reach_redirect_nil _ (exitStackOrigins _ _ _ (w.realized src env start received) m s strand
+  Hold.reach_redirect_nil _ (exitStackOrigins _ _ _ (w.realized src env start received).run m s strand
     H.runs.owned.1 ready.1 found).1
 
 theorem own (H : Known w permits src env start received m prior) (ready : Ready m s f) (found : m.strand? s = some strand) :

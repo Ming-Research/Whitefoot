@@ -46,27 +46,28 @@ theorem calls {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {n : Nat
 
 theorem endpoint {m : Machine SourcePt}
     (reach : Reaches (R.code src) env (R.startOf src start) m) (none_ : NoneTaken m) :
-    (w.realized src env start received).RealizesAt m ∧
-    (w.realized src env start received).SourceFacts m ∧ ¬ Race m.trace ∧ HandlesInOrder m := by
+    (w.realized src env start received).TurnInputs m ∧ ¬ Race m.trace ∧ HandlesInOrder m := by
   obtain ⟨_, ex⟩ := execution_of_reaches ((reaches_started (c := R.started src start received)).mpr reach)
   have here := joint localSteps (rules.code sound) ex none_
-  exact ⟨here.outgoing.1, here.outgoing.2.1, here.free, here.order⟩
+  exact ⟨here.outgoing.1, here.free, here.order⟩
 
 /-- Project row realization and capture preservation with the same
 witness throughout. No step beyond the given endpoint is used. -/
 theorem realizes {m : Machine SourcePt}
-    (checks : (w.realized src env start received).Static)
+    (checks : (w.realized src env start received).run.Static)
+    (entry : ∀ a, PointReading.act (Code.entry (P := SourcePt) (R.started src start received)) a = a)
     (carries : ∀ u ys source v, Execution (R.started src start received) env (u :: ys) →
       (B.parts track env more).outgoing u ys →
       stepAt (R.started src start received) env u source = some v → NoneTaken v →
-      (w.realized src env start received).Carries u source v)
+      CaptureEdge (w.realized src env start received) u source v)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (none_ : NoneTaken m) :
     let c := R.started src start received
     RealizesOn (UpTo c env m) (Crossed c env m) c env (R.cells src) (R.answers src)
       (R.bodies src) w.nodeOf w.ownVal := by
-  apply checks.realizes
-  · intro u onPath
+  have turn : ∀ u, UpTo (R.started src start received) env m u →
+      (w.realized src env start received).TurnInputs u := by
+    intro u onPath
     have route : PassesThrough (R.started src start received) env m u := by
       rcases onPath with ⟨startU, v, source, taken, rest⟩ | ⟨_, rfl⟩
       · exact ⟨startU, .step _ _ _ source taken rest⟩
@@ -74,7 +75,11 @@ theorem realizes {m : Machine SourcePt}
     obtain ⟨_, ex⟩ := execution_of_reaches route.1
     exact (joint localSteps (rules.code sound) ex
       (fun x mem => none_ x (members_of_reaches route.1 route.2 mem))).outgoing.1
-  · rintro u source v ⟨startU, taken, rest⟩
+  refine ⟨checks.accepted, checks.formed, checks.apart, checks.calls, checks.tails, checks.cover,
+    checks.writes, checks.refs, checks.names, ⟨checks.point, entry⟩, ⟨checks.arguments, checks.resultCount⟩,
+    fun u hu => (turn u hu).rows, ⟨fun u hu => (turn u hu).walks, fun u hu => (turn u hu).host⟩,
+    ?_, checks.cells⟩
+  · rintro u v source ⟨startU, taken, rest⟩
     obtain ⟨ys, ex⟩ := execution_of_reaches startU
     have earlier : NoneTaken u :=
       fun x mem => none_ x (members_of_reaches startU (.step u v m source taken rest) mem)

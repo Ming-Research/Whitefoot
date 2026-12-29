@@ -25,9 +25,15 @@ A call's positions and judgments use the valuation at the turn of the
 call, even when several schedules reach the same later machine.
 A turn at which no permission was taken may be about
 to take the first one. What holds after that is #2118's.
+
+Each turn's facts are of frames read in their own activations
+(`PointReading.own`), as the paths, the rows and the call judgments are.
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
 namespace CallProof
 
 open PrefixInduction ReadyArrivalsProof
@@ -214,7 +220,7 @@ theorem SeparatedAt.finish (h : SeparatedAt prog c r J R env e ms n)
     ordinary := answers
     proves := everyAnswer H B.unkeyed h.ordered B.alike state
     judged := callsJudgedTruly answers
-    launches := launchesJudgedTruly answers }
+    launches := launchesJudgedTruly answers fun _ _ _ _ _ _ _ _ => rfl }
 
 /-- One turn of an execution. The first turn has no earlier one, and takes the
 entry's paths from the call that starts the execution (`Given.kept`). -/

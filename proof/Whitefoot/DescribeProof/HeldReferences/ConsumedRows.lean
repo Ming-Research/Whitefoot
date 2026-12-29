@@ -159,7 +159,7 @@ theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Ente
     intro t as dest resume kind form found
     obtain ⟨c, call, found⟩ := Option.bind_eq_some_iff.1 found
     exact fromTarget (.tuple kind form call) (not_set kind (by decide)) found
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine past_ite jump ?_
   repeat' first
     | with_reducible exact .outside _

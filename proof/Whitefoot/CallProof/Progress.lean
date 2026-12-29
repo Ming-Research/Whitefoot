@@ -148,7 +148,7 @@ theorem Laid.starts_paid (h : Laid prog c r) : StartsPaid c prog r := by
 
 /-- ERR-2, ERR-3, FN-1: `CallStepsProgress`. -/
 theorem callStepsProgress : CallStepsProgress := by
-  intro T K C P _ _ _ _ tc prog c r env m s why accepted realized structural members supplied values exact_ _ _ _ reach
+  intro T K C P _ _ _ _ _ tc prog c r env m s why accepted realized structural members supplied values exact_ _ _ _ reach
     stop
   have h : Laid prog c r := ⟨accepted, realized.1, structural, members, supplied⟩
   exact h.progress h.starts_paid values exact_ reach stop

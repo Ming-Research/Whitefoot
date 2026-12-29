@@ -259,6 +259,12 @@ def StructCarriers (σ : StateSetting) : Prop :=
   ∀ t : σ.Ty, σ.carries t ≠ [] → σ.referent t = none ∧
     ∀ w, σ.typed w t = true → ∃ heap tag parts, w = .agg heap tag parts
 
+/-- Route fields have internal names distinct from all constants of the
+setting, including constants out of scope in this contract. A selected
+route binds every field it lists, even one the clause never reads. -/
+def RouteNamesApart (σ : StateSetting) (c : Contract) : Prop :=
+  ∀ e ∈ c.ensures, ∀ rt, e.route = some rt → ∀ b ∈ rt.binds, (σ.constant b.bound).isNone = true
+
 /-- The parameters and the setting of a symbolic code are read from the
 source and the operation table the rows run. `bound` is what the store's
 named constants hold at the start of an execution.
@@ -296,6 +302,8 @@ named constants hold at the start of an execution.
   constants (`readContract`) [TYPE-12]; a function of one result is declared,
   which gives the result's type; and a call of it reads the same [FN-1, REL-3,
   CALL-6].
+- `routeNames`: a declaration's route binders and constants have distinct
+  internal names (`RouteNamesApart`) [REL-5].
 - `literals`: a literal is a value of the type it is given.
 - `types`: the types of the parameters, the results, the bindings, the
   expressions and the objects' states are those the source writes
@@ -374,6 +382,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   declared : ∀ f ∈ src.fns, ∀ d, sp.declared f.name = some d → ∃ sig, sp.entry f = some sig ∧
     d.params = f.params ∧ d.contract = sig.contract ∧
     d.ctx.params = sig.params.map (fun (x, ty, _) => (x, ty)) ∧ d.ctx.results.map (·.2) = [d.resultTy]
+  routeNames : ∀ name d, sp.declared name = some d → RouteNamesApart σ d.contract
   literals : ∀ d ∈ src.decls, ∀ t ∈ d.tokens, ∀ (v : Owned) (ty : σ.Ty),
     literalValue t = .ok v → sp.litTy v = some ty → σ.typed v ty = true
   types : TypesRead src prm sp

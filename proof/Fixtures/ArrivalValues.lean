@@ -1,8 +1,10 @@
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
-import Whitefoot.QueryReads
+import Fixtures.LaunchedRuns
 import Whitefoot.SafetyProof.SelectedLanding
+import Whitefoot.QueryReads
 import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
@@ -11,39 +13,20 @@ namespace Kernel.ArrivalValues
 
 open ReadyArrivalsProof
 
-/-- A row is due only at a turn that actually supplied a step. -/
-example {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
-    {ms : Nat → Machine P} {n : Nat} (run : RunTo R.code R.env ms n)
-    (sources : Nat → StepSource)
-    (taken : ∀ i, i < n → stepAt R.code R.env (ms i) (sources i) = some (ms (i + 1)))
-    (checks : R.Static) (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
-    (rows : ∀ i, i < n → R.RealizesAt (ms i))
-    (edges : ∀ i, i < n → R.Carries (ms i) (sources i) (ms (i + 1))) :
-    R.ArrivedOn ms sources n :=
-  ⟨⟨run.1, taken⟩, checks, constants, rows, edges⟩
-
-section
-
-variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
-  {ms : Nat → Machine P} {sources : Nat → StepSource} {n : Nat}
-
-/-- Normal termination must identify the actual last row, including its source. -/
-example (count : R.CountOn ms sources n)
-    (done : (ms n).ended.isSome = true) (y : Strand P) (hy : y ∈ (ms n).strands) (root : y.id = []) :
-    ∃ f, y.frames = [f] ∧ ∃ j s st evs r, n = j + 1 ∧ sources j = .strand s ∧
-      R.RealizesAt (ms j) ∧ R.SourceFacts (ms j) ∧ RunningFrame R.code R.env (ms j) s st f ∧
-      R.result (ms j) st f = .ok (ms n).store evs (.ret r) := by
-  obtain ⟨f, frames, u, s, st, evs, r, ⟨j, eq, rfl, src, row, facts⟩, run, result⟩ :=
-    (count.final done y hy root).2.2.2.2
-  exact ⟨f, frames, j, s, st, evs, r, eq, src, row, facts, run, result⟩
-
-/-- The queue must respond to release evidence at the selected turns. -/
-example (count : R.CountOn ms sources n)
-    (y : Strand P) (hy : y ∈ (ms n).strands) : StrandCount.Ready (R.EdgedOn ms n) y.id (ms n).store y.pending :=
-  (count.queue y hy).ready
-
-end
-
+/-- The established ownership interface can consume the rows and
+transports on just the steps that were taken. -/
+theorem onRun {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+    {ms : Nat → Machine P} {n : Nat} (static : R.run.Static)
+    (rows : ∀ i, i < n → R.run.RealizesAt (ms i))
+    (edges : ∀ i, i < n → ∀ src, stepAt R.code R.env (ms i) src = some (ms (i + 1)) →
+      R.run.Carries (ms i) src (ms (i + 1))) :
+    R.run.RealizesOn (fun m => ∃ i < n, m = ms i)
+      (fun u s v => ∃ i < n, u = ms i ∧ v = ms (i + 1) ∧ stepAt R.code R.env u s = some v) := by
+  apply static.realizes
+  · rintro _ ⟨i, hi, rfl⟩
+    exact rows i hi
+  · rintro _ src _ ⟨i, hi, rfl, rfl, step⟩
+    exact edges i hi src step
 open Probe
 
 /-- Two different predecessors even with no overlap. The child's
@@ -265,98 +248,41 @@ open HeaderIdentity in
   (Query.le Element.subscript Element.subscript : Query String).holds OwnFixture.cells
     (changeKeys (values 0)) (store 0) a
 
-end Kernel.ArrivalValues
+/-- Even in-order execution can launch a group. -/
+example : (∀ m, Reaches ParallelCaseRealizes.code {} (Machine.start ParallelCaseRealizes.code) m →
+    NoneTaken m) ∧ ¬ LaunchesNone ParallelCaseRealizes.code {} :=
+  ⟨LaunchedRuns.case_inOrder.1, LaunchedRuns.case_launches⟩
 
-#print axioms Kernel.Realized.CountOn.whole
-#print axioms Kernel.Realized.AgreedOn.run
-#print axioms Kernel.Realized.ArrivedOn.releaseQueue
-#print axioms Kernel.Realized.ArrivalOn.terminate
-#print axioms Kernel.Realized.ArrivedOn.shape
+/-- Every predecessor edge in the ownership run must be the indexed edge. -/
+example {C P T : Type} [Code C P] {R : Realized C P T} {ms : Nat → Machine P}
+    {ss : Nat → StepSource} {n : Nat} (path : SelectedPrefix R.code R.env ms ss n)
+    {u v : Machine P} {src : StepSource} (edge : (R.selected ms ss n).Crossed (ms n) u src v) :
+    SelectedPrefix.Edge ms ss n u src v :=
+  Realized.Selected.crossed path (Nat.le_refl _) edge
 
-namespace Kernel.ArrivalValues
+example (first : Bool) :
+    ¬ SelectedPrefix.Edge (turn first) (fun i => .strand (order first i)) 3
+      (turn first 2) (.strand (order (!first) 2)) (turn first 3) := by
+  rintro ⟨j, lt, eq, src, _⟩
+  have same := ArrivalValues.index_eq (scheduled first).run (i := 2) (by decide) (Nat.le_of_lt lt) eq.symm
+  subst j
+  cases first <;> cases src
 
-/-- The two owned values read by the description of a delivery. -/
-example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
-    {ms : Nat → Machine P} {ss : Nat → StepSource} {n i : Nat}
-    (land : Q.LandedOn ms ss n) (lt : i < n) (live : (ms i).ended = none)
-    {st : Strand P} (mem : st ∈ (ms i).strands) (mode : st.mode = .run)
-    {o : ObjId} {d : Place} {tail : List Pending} (due : st.pending = .endOfLife o (some d) :: tail)
-    {ob : Obj} (look : (ms i).obj? o = some ob) {state : Held}
-    (get : (ms i).store.get? ⟨ob.kind.root o, []⟩ = some state) :
-    ∃ v w, (ms i).store.root? d.root = some (.owned v) ∧ state = .owned w := by
-  have history := (land.arrivals i (Nat.le_of_lt lt)).agreed.run
-  exact (land.arrived.cut (Nat.le_of_lt lt)).deliveryValues history.agree (land.facts i lt)
-    live mem mode due look get
-
-#print axioms Kernel.Realized.ArrivedOn.deliveryValues
-
-/-- Only the earlier rows of this execution supply the host values. -/
-example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+/-- The provider supplies rows and captures on this schedule only. -/
+example {C P T : Type} [Code C P] [PointReading P] [DecidableEq T] {Q : Realized C P T}
     {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
-    (h : Q.ArrivedOn ms ss n) {x : Strand P} (mem : x ∈ (ms n).strands)
-    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
-    (mode : x.mode = .host k dest writes next produced) :
-    Q.env.inputs.hostValues x.origin k writes = true ∧
-      (produced = none ∨ produced = some (Q.env.inputs.hostOutcome x.origin k)) :=
-  h.hostValues mem mode
+    (path : SelectedPrefix Q.code Q.env ms ss n) (free : Q.MemberFree)
+    (checks : Q.run.Static)
+    (constants : constantsHeld Q.tc Q.prog (Machine.start Q.code).store = true)
+    (turns : ∀ i < n, Q.TurnInputs (ms i))
+    (kept : ∀ i < n, CapturesKeptOn Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf Q.val (ms i) (ms (i+1)) (ss i))
+    (entries : ∀ i < n, Q.run.EntryNodes (ms (i+1))) :
+    ∀ i ≤ n, (Q.selected ms ss i).Arrival (ms i) := by
+  have inputs : Q.InputsOn ms ss n := ⟨path, free, checks, constants, turns, kept, entries⟩
+  exact fun i le => (inputs.cut le).arrival (Nat.le_refl i)
 
-#print axioms Kernel.Realized.ArrivedOn.hostValues
-
-/-- Another strand's queued work preserves readable roots and adds no
-event that binds a reference in the observing strand. -/
-example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
-    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
-    (path : Q.ArrivedOn ms ss (n + 1)) (h : Q.ArrivalOn ms ss n)
-    {s t : StrandId} {st other : Strand P} (source : ss n = .strand s)
-    (found : (ms n).strand? s = some st) (due : st.pending ≠ [])
-    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
-    StrandLocal.SameOn (StrandLocal.Readable t other.holding) (ms n).store (ms (n + 1)).store ∧
-    ∃ new : List Event, (ms (n + 1)).trace = (ms n).trace ++ new.toArray ∧
-      ∀ e ∈ new, StrandLocal.EvApart (StrandLocal.Readable t other.holding) e :=
-  path.pendingEffects h source found due ne lookup
-
-#print axioms Kernel.Realized.ArrivedOn.pendingEffects
-
-/-- A waiting call reaches only roots accessible to the caller, even
-when the only rows supplied are the earlier turns of the chosen run. -/
-example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
-    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
-    (path : Q.ArrivedOn ms ss n) {st : Strand P} (mem : st ∈ (ms n).strands)
-    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
-    (mode : st.mode = .host k dest writes next produced) :
-    ∃ f rest, st.frames = f :: rest ∧ ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root :=
-  path.waitingPlaces mem mode
-
-#print axioms Kernel.Realized.ArrivedOn.waitingPlaces
-
-/-- The host writes for another strand. Only the prefix up to the
-waiting machine is supplied, with no row at that machine. -/
-example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
-    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
-    (path : Q.ArrivedOn ms ss n) {s t : StrandId} {other : Strand P} {u : Machine P}
-    (step : stepAt Q.code Q.env (ms n) (.host s) = some u)
-    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
-    StrandLocal.SameOn (StrandLocal.Readable t other.holding) (ms n).store u.store ∧
-    ∃ new : List Event, u.trace = (ms n).trace ++ new.toArray ∧
-      ∀ e ∈ new, StrandLocal.EvApart (StrandLocal.Readable t other.holding) e := by
-  have quiet := path.productionQuiet step ne lookup
-  obtain ⟨new, eq, apart⟩ := quiet.events
-  exact ⟨OtherStrands.same_of_quiet path.path.reaches step quiet, new, eq, fun e he => (apart e he).1⟩
-
-#print axioms Kernel.Realized.ArrivedOn.productionQuiet
-
-/-- Resuming a waiting call also protects the observing strand. -/
-example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
-    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
-    (path : Q.ArrivedOn ms ss n) {s t : StrandId} {st other : Strand P} {u : Machine P}
-    (step : stepBy Q.code Q.env (ms n) s = some u)
-    (found : (ms n).strand? s = some st) (pending : st.pending = [])
-    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
-    (mode : st.mode = .host k dest writes next produced)
-    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
-    OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms n) u :=
-  path.resumeQuiet step found pending mode ne lookup
-
-#print axioms Kernel.Realized.ArrivedOn.resumeQuiet
+#print axioms Kernel.PlainPoints.overlap_unrealized
+#print axioms Kernel.Realized.Selected.crossed_iff
+#print axioms Kernel.Realized.InputsOn.frame
 
 end Kernel.ArrivalValues

@@ -27,8 +27,9 @@ proved.
   the callee returns (`ReturnedReferencesValid`, proved), that what the clauses of
   a library or host function read is there (`SuppliedReturnsReadThere`, #2176),
   and that the state a close hands back satisfies its type's invariants
-  (`ClosedStatesHold`, #2176). It is in two halves, which
-  `returnsGiveGuarantees` puts together: `CalleesGuarantee` (#2189) and
+  (`ClosedStatesHold`, #2176, with the handback facts from #2303). It is in two halves, which
+  `returnsGiveGuarantees` puts together: `CalleesGuarantee`
+  (proved in `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
 - `InPlaceCallsDescribed` (#2192): all of it for a call that a row makes in
@@ -177,11 +178,12 @@ def Control.vacated {P : Type} (store : Store) : Control P → List Place
 the end of the activation `act` leaves: `held` are the objects the strand
 holds. -/
 def KeptRoot (s : StrandId) (held : List ObjId) (act : ActId) (r : Root) : Prop :=
-  StrandLocal.Readable s held r ∧ ∀ x, r ≠ .binding act x
+  StrandLocal.Readable id s held r ∧ ∀ x, r ≠ .binding act x
 
 /-- `StoreKept` for a call that ran a body, `h` being its callee's frame at
-the end: the result is what the callee returned, and at every root the caller's
-strand can read (`KeptRoot`) the caller's store, with the destinations the call
+the end: the result is what the callee returned, under the name and the type
+the callee declares (`StoreKept` holds of a result of any name that no clause
+reads), and at every root the caller's strand can read (`KeptRoot`) the caller's store, with the destinations the call
 left empty emptied (`Control.vacated`), is the store when the callee's last row
 has run. So the caller reads the same in the two, a value in a hidden slot
 among it. The return writes the destinations after that. -/
@@ -195,13 +197,16 @@ structure BodyKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
     extends StoreKept R src ms s made earlier g store events c st info a1 args a2 params result atEnd where
   ends : CalleeEnds R src ms.tail s g.act earlier h rs atEnd
   returned : result.held = .owned (packResults rs)
+  named : result.name = info.contract.result ∧ result.ty = info.resultTy
   kept : ∀ under, atEnd.strand? s = some under →
     StrandLocal.SameOn (KeptRoot s under.holding h.act) atEnd.store (a2.store.emptied (c.vacated store))
 
 /-- `StoreKept` for a started call that a row joined by its destination
 `dest`: `t` is the strand it ran in, whose only frame `h` returned `rs`
-(`FrameReturns`), and the result is what it returned. `StoreKept` alone leaves
-open which value `result` is, since no row of a table gives it. -/
+(`FrameReturns`), and the result is what it returned, under the name and the
+type the callee declares. `StoreKept` alone leaves open which value `result`
+is, since no row of a table gives it, and what a clause does not read of its
+name and type. -/
 structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (dest : Place) (next : SourcePt) (st : State (R.setting src))
@@ -218,6 +223,7 @@ structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
   into : under.resultTo = some dest
   atEntry : ParametersAtEntry h.act params
   returned : result.held = .owned (packResults rs)
+  named : result.name = info.contract.result ∧ result.ty = info.resultTy
 
 /-! ## What each part takes -/
 
@@ -639,7 +645,7 @@ contract. For a function of the source, that each read reaches a value (`exitRea
 `ReturnedReferencesValid` and from what the obligation names and what its route
 binds (`FormsProof.exitReads_of`, of `ExitNamed` and `RouteFits`). `CalleesGuarantee`
 takes neither of those two, nor the source of each referent (`ExitSources`): its
-proof is to give them. -/
+proof gives them at the covered exit. -/
 def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ made earlier g strand store events entry given dests resume,
@@ -820,15 +826,15 @@ structure CalleeGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ : Ent
   body : BodyGives R src m prior
   joined : JoinGives R src m prior
 
-/-- #2189. It takes nothing that a formed contract, the run of the callee or its
-entry gives: `ExitNamed`, `RouteFits`, `ExitSources` and that the call is given
-the contract of the function that ended are its proof's to show. Of a callee the
-build supplies there is no run of the symbolic code to read: the trusted base
-gives its result (`SuppliedMeets`), what its clauses read is there
-(`SuppliedReturnsReadThere`), and `ClosedStatesHold` gives what a close's
-contract at the call says beyond the trusted one. -/
+/-- #2189. The proof identifies the declaration of the frame that returned.
+For source functions it establishes `ExitNamed`, `RouteFits` and `ExitSources`
+at the exit. For a supplied definition the trusted guarantee applies from
+the actual entry through the final row. `SuppliedReferencesValid` gives
+validity at the two bindings read through, independently of the postconditions.
+`ClosedStateHolds` gives the extra clauses of a close. -/
 def CalleesGuarantee : Prop :=
-  JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold →
+  JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
     InPlaceCallsDescribed → OfCalls CalleeGuarantees
 
 /-- The caller goes on after a call that ran a body from one of the call's
@@ -871,10 +877,12 @@ structure ReturnGoesOn (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySt
 
 /-- #2187. It takes the first half: the state after the call covers the arrival
 there because the callee's guarantees hold (`CallContinuationCovered`), and the
-acts after the call are taken where it does. The premises about library and host
-functions are there for the first half and for what the call's clauses read. -/
+acts after the call are taken where it does. A library call can also
+implement an operation table row. Its entry witness supplies the operands
+for checking the result and the writes at that row. -/
 def ReturnsGoOn : Prop :=
-  CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold →
+  CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
     InPlaceCallsDescribed → HeaderPartsFollow → OfCalls ReturnGoesOn
 
 end Kernel

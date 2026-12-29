@@ -26,12 +26,12 @@ namespace Hold
 
 open ExitFacts BinderSet Pr Strands
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-! ## The invariant -/
 
 /-- The binding `x` of activation `a` is open in a frame of the strand, or awaited. -/
-def PrS (R : Realized C P Ty) (y : Strand P) (a : ActId) (x : String) : Prop :=
+def PrS (R : SeqRun C P Ty) (y : Strand P) (a : ActId) (x : String) : Prop :=
   ∃ g ∈ y.frames, g.act = a ∧ (OpenAt R g x ∨ Wt R y g x)
 
 omit [Code C P] [DecidableEq Ty] in
@@ -40,7 +40,7 @@ theorem pr_iff {a : ActId} {x : String} : Pr R m a x ↔ ∃ y ∈ m.strands, Pr
 /-- A strand waiting at a statement's begin: the statement's bindings already
 reference its objects, the target's its target, and each of its objects is
 one's. -/
-def WRs (R : Realized C P Ty) (store : Store) (y : Strand P) : Prop :=
+def WRs (R : SeqRun C P Ty) (store : Store) (y : Strand P) : Prop :=
   ∀ o hd seen next g rest, y.mode = .atomic o hd seen next → y.frames = g :: rest →
     (∀ x, BeginTarget R g x → store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩)) ∧
     (∀ x, BeginAt R g x → ∃ i ∈ hd.held o, store.root? (.binding g.act x) = some (.ref ⟨.state i, []⟩)) ∧
@@ -49,7 +49,7 @@ def WRs (R : Realized C P Ty) (store : Store) (y : Strand P) : Prop :=
 /-- The labels at the nodes a waiting strand goes on at: a join keeps the label of
 its node, and the begin of a statement leaves a node closed on entry and goes on
 at a node where the statement is open. -/
-def WLs (R : Realized C P Ty) (y : Strand P) : Prop :=
+def WLs (R : SeqRun C P Ty) (y : Strand P) : Prop :=
   (∀ ids next g rest, y.mode = .joining ids [] next → y.frames = g :: rest →
     ∀ fn j k b, R.nodeOf g.point = some (fn, j) → R.nodeOf next = some (fn, k) → R.prog[fn]? = some b →
       b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id) ∧
@@ -60,7 +60,7 @@ def WLs (R : Realized C P Ty) (y : Strand P) : Prop :=
 
 /-- A release a strand owes is no release of a binding of the frame's body that an
 atomic statement binds. -/
-def PNs (R : Realized C P Ty) (y : Strand P) : Prop :=
+def PNs (R : SeqRun C P Ty) (y : Strand P) : Prop :=
   ∀ g rest, y.frames = g :: rest → ∀ p w, Pending.release p w ∈ y.pending →
     ∀ x, p.root = .binding g.act x → ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
       x ∉ b.atomicBinders
@@ -84,7 +84,7 @@ theorem WRs.congr {store store' : Store} {y y' : Strand P} (h : WRs R store y) (
   · obtain ⟨x, begins, root⟩ := named i mem
     exact ⟨x, begins, (at_ x begins).trans root⟩
 
-structure HoldInv (R : Realized C P Ty) (m : Machine P) : Prop where
+structure HoldInv (R : SeqRun C P Ty) (m : Machine P) : Prop where
   sh : ∀ y ∈ m.strands, stackHolding R m.store y.frames y.holding
   wr : ∀ y ∈ m.strands, WRs R m.store y
   wl : ∀ y ∈ m.strands, WLs R y

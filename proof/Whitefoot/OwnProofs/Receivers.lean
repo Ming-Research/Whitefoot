@@ -20,7 +20,7 @@ namespace Receivers
 
 open Strands
 
-variable {C P Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {m n : Machine P} {s : StrandId} {st : Strand P}
+variable {C P Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty} {m n : Machine P} {s : StrandId} {st : Strand P}
   {ps qs : List Pending} {e : List Effect}
 
 /-! ## Queues that owe no delivery -/
@@ -326,7 +326,7 @@ theorem handle_left (d : RowDone C P Ty) {x y : String} (last : d.node.evs.getLa
 one binding of its frame, and its result goes to another. -/
 theorem close_ready {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
     {handle dest : Place} {k : P} (reach : R.Reached m) (agreed : R.AgreedRun m)
-    (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+    (run : R.Running m s st f) (hfr : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.close handle dest k)) :
     ∃ x y o, handle = Place.binding f.act y ∧ dest = Place.binding f.act x ∧
       store.root? (.binding f.act y) = some (.owned (.handle o)) := by
@@ -353,7 +353,7 @@ theorem close_store {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {s
 
 /-- No reference the first of the frames holds valid selects a part of the
 place `q` or a range under it, or depends on a key set in it. -/
-def Clears (R : Realized C P Ty) (u : Store) (frames : List (Frame P)) (q : Place) : Prop :=
+def Clears (R : SeqRun C P Ty) (u : Store) (frames : List (Frame P)) (q : Place) : Prop :=
   ∀ f callers, frames = f :: callers → ∀ fn j a, R.nodeOf f.point = some (fn, j) → R.stateAt fn j = some a →
     ∀ z ∈ a.holders, z.invalid = none → ∀ held, u.root? (.binding f.act z.name) = some held →
       held.selectsInside q = false ∧ ∀ k ∈ held.selectors, q.covers k = false
@@ -399,7 +399,7 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
   have outside : passedRefsOutside store f.act = true := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).1
   have rooted : R.rootTy st.frames store (.binding f.act x) = some tx := by
     rw [hfr]
-    simp [Realized.rootTy, stackRootTy, at'.point, at'.body, decl]
+    simp [SeqRun.rootTy, stackRootTy, at'.point, at'.body, decl]
   obtain ⟨k', next, edge⟩ : Strands.EdgeTo R.nodeOf fn node k := (RowControl.control_edge d).2
   have edge := RowControl.edge_cases edge
   intro f' callers' same fn' j' a' point state z hz valid held root
@@ -430,20 +430,15 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
 
 /-! ## Every machine of an agreed run -/
 
-/-- Only a close can add a delivery. The selected row determines what
-the new queue knows of its receiver. -/
-theorem delivery_step {m' : Machine P} {on : Machine P → Prop}
-    {over : Machine P → StepSource → Machine P → Prop}
-    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (here : on m)
-    (reach : Reaches R.code R.env (Machine.start R.code) m) (shapes : StrandsShape R.tc R.prog R.nodeOf m)
-    (found : m.strand? s = some st) (step : stepBy R.code R.env m s = some m')
-    (post : List (Frame P) → Place → Prop)
-    (closedRow : ∀ {f callers store evs handle d k}, RunningFrame R.code R.env m s st f →
-      st.frames = f :: callers → R.result m st f = .ok store evs (.close handle d k) →
-      post ({ f with point := k } :: callers) d)
+/-- What a step of a strand leaves in each queue: a strand's old one, one that
+owes no delivery, or that of a close whose binding holds a `None` that no
+reference its frame holds valid selects a part of. -/
+theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
     (alone : ∀ o d, .endOfLife o (some d) ∈ st.pending → st.pending = [.endOfLife o (some d)]) :
     ∀ y ∈ m'.strands, (y ∈ m.strands ∧ y.id ≠ s) ∨ Plain y.pending ∨
-      ∃ o d, y.pending = [.endOfLife o (some d)] ∧ post y.frames d := by
+      ∃ o d, y.pending = [.endOfLife o (some d)] ∧ m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧
+        Clears R m'.store y.frames d := by
+  obtain ⟨reach, _, found, step, _⟩ := id h
   obtain ⟨u, e, next, eq⟩ := ConsumeKeeps.stepBy_commit step
   have strands : m'.strands = u.strands := by
     rw [eq]
@@ -451,7 +446,7 @@ theorem delivery_step {m' : Machine P} {on : Machine P → Prop}
   obtain ⟨live, ⟨st0, found0, going⟩, fuel⟩ := stepStrand_next_shape next
   obtain rfl := Option.some.inj (found.symm.trans found0)
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
-  have shape := shapes.2.2 st mem
+  have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have sid : st.id = s := ExitOthers.strand_id found
   cases hp : st.pending with
   | cons p rest =>
@@ -473,14 +468,12 @@ theorem delivery_step {m' : Machine P} {on : Machine P → Prop}
     have two : (∀ y ∈ u.strands, y ∈ m.strands ∨ Plain y.pending) →
         ∀ y ∈ m'.strands, (y ∈ m.strands ∧ y.id ≠ s) ∨ Plain y.pending ∨
           ∃ o d, y.pending = [.endOfLife o (some d)] ∧
-            post y.frames d := by
+            m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧ Clears R m'.store y.frames d := by
       intro all y hy
       rw [strands] at hy
       rcases all y hy with old | plain
       · by_cases same : y.id = s
-        · have lookup := strand?_of_nodup shapes.1 old
-          rw [same, found] at lookup
-          rw [Option.some.inj lookup.symm]
+        · rw [Hold.strand_eq_of_id reach old mem (same.trans sid.symm)]
           exact .inr (.inl nothing)
         · exact .inl ⟨old, same⟩
       · exact .inr (.inl plain)
@@ -494,7 +487,7 @@ theorem delivery_step {m' : Machine P} {on : Machine P → Prop}
       cases hfr : st.frames with
       | nil => simp [hfr] at next
       | cons f callers =>
-        have run : RunningFrame R.code R.env m s st f := ⟨reach, live, found, hp, mode, callers, hfr⟩
+        have run : R.Running m s st f := SharesKept.running_of h hp mode hfr
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at next
         | ok store es ctl =>
@@ -510,19 +503,21 @@ theorem delivery_step {m' : Machine P} {on : Machine P → Prop}
             rcases mem_setL hy with ⟨rfl, _⟩ | ⟨old, ne⟩
             · right
               show Plain (pend ++ st.pending) ∨ ∃ o d, pend ++ st.pending = [.endOfLife o (some d)] ∧
-                post ({ f with point := k } :: callers) d
+                m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧
+                Clears R m'.store ({ f with point := k } :: callers) d
               rw [hp, List.append_nil]
               rcases ExitHistory.close_owes closed with rfl | ⟨o, r, rfl, rfl | rfl⟩
               · exact .inl Plain.nil
               · refine .inl ?_
                 intro _ _ mem
                 simp at mem
-              · exact .inr ⟨o, d, rfl, closedRow run hfr (store := store) (evs := es) res⟩
+              · exact .inr ⟨o, d, rfl, close_store h hp mode hfr (store := store) (evs := es) res,
+                  close_clears h hp mode hfr (store := store) (evs := es) res⟩
             · left
               have old : y ∈ (m.afterRow st.id store es).strands := old
               rw [Machine.afterRow_strands] at old
               exact ⟨old, fun same => ne (same.trans sid.symm)⟩
-          · obtain ⟨_, _, _, hz⟩ := realizes_at real run (fun _ => here)
+          · obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
             rw [res] at hz
             obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
             simp only [stepActs, Bool.and_eq_true] at acts
@@ -544,21 +539,6 @@ theorem delivery_step {m' : Machine P} {on : Machine P → Prop}
       rw [HostPlaces.resume_strands live found going fuel hp mode hfr next]
       exact replaced' nothing
 
-/-- What a step of a strand leaves in each queue: a strand's old one, one that
-owes no delivery, or that of a close whose binding holds a `None` that no
-reference its frame holds valid selects a part of. -/
-theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
-    (alone : ∀ o d, .endOfLife o (some d) ∈ st.pending → st.pending = [.endOfLife o (some d)]) :
-    ∀ y ∈ m'.strands, (y ∈ m.strands ∧ y.id ≠ s) ∨ Plain y.pending ∨
-      ∃ o d, y.pending = [.endOfLife o (some d)] ∧ m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧
-        Clears R m'.store y.frames d := by
-  refine delivery_step (R := R) h.1.1 (.inr ⟨trivial, rfl⟩) h.1.2.2.1 (reached_strands h.1.1 h.1.2.2.1)
-    h.2.2.1 h.2.2.2.1 (fun fs d => m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧
-      Clears R m'.store fs d) ?_ alone
-  intro f callers store evs handle d k run frames res
-  exact ⟨close_store h run.2.2.2.1 run.2.2.2.2.1 frames res,
-    close_clears h run.2.2.2.1 run.2.2.2.2.1 frames res⟩
-
 /-- A strand that owes an end of life that delivers owes nothing else, and the
 place it delivers to holds the whole `None` its close wrote, which no reference
 its frame holds valid selects a part of. -/
@@ -577,7 +557,7 @@ theorem delivery_held (reach : R.Reached m) (run : R.AgreedRun m) :
     have nodup0 := (reached_inv1 here.1 here.2.2.1).1.1
     have kept : ∀ {y : Strand P} {o : ObjId} {d : Place}, m.ended = none → y ∈ m.strands →
         y.pending = [.endOfLife o (some d)] →
-        ∃ f callers x, y.frames = f :: callers ∧ d = Place.binding f.act x ∧ f.act.1 = y.id := by
+        ∃ f callers x, y.frames = f :: callers ∧ d = Place.binding f.act x ∧ R.order.home f.act.1 = y.id := by
       intro y o d live mem due
       have found := strand?_of_nodup nodup0 mem
       have origin : ExitFacts.lifeReceiver R y.frames (some d) [] :=
@@ -588,7 +568,7 @@ theorem delivery_held (reach : R.Reached m) (run : R.AgreedRun m) :
     have carry : ∀ {y : Strand P} {d : Place} {o : ObjId}, m.ended = none → y ∈ m.strands →
         y.pending = [.endOfLife o (some d)] → m.store.root? d.root = some (.owned (.agg false 0 .nil)) →
         Clears R m.store y.frames d →
-        (∀ r, StrandLocal.Readable y.id y.holding r → m'.store.root? r = m.store.root? r) →
+        (∀ r, StrandLocal.Readable R.order.home y.id y.holding r → m'.store.root? r = m.store.root? r) →
         m'.store.root? d.root = some (.owned (.agg false 0 .nil)) ∧ Clears R m'.store y.frames d := by
       intro y d o live before owes value clears same
       obtain ⟨f, callers, x, frames, rfl, own⟩ := kept live before owes
@@ -599,13 +579,22 @@ theorem delivery_held (reach : R.Reached m) (run : R.AgreedRun m) :
       rw [same (.binding f'.act z.name) own] at root
       exact clears f' callers' eq fn j a point state z hz valid held root
     intro y hy o d due
+    have goes := step
+    cases here.2.2.1.steps goes with
+    | shift sh =>
+      rcases sh.mem hy with rfl | ⟨before, ne⟩
+      · cases due
+      · obtain ⟨owes, value, clears⟩ := old here y before o d due
+        exact ⟨owes, carry sh.live before owes value clears
+          (OtherStrands.shift_reads here.2.2.1 sh ne y.holding).root⟩
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step
       obtain ⟨u, e, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨live, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
       have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
-      have h : R.StepFrom m s st m' := ⟨here, run.agree, found, taken, run.share, run, reach.edge here.2.2.1 taken⟩
+      have h : R.StepFrom m s st m' := ⟨here, run.agree, found, taken, run.share, run, reach.edge here.2.2.1 goes, goes⟩
       rcases step_left h (fun o d owes => (old here st mem o d owes).1) y hy with ⟨before, ne⟩ | plain | ⟨o', d', owes, value, clears⟩
       · obtain ⟨owes, value, clears⟩ := old here y before o d due
         obtain ⟨f, callers, x, frames, _⟩ := kept live before owes
@@ -627,7 +616,7 @@ theorem delivery_held (reach : R.Reached m) (run : R.AgreedRun m) :
       · obtain ⟨owes, value, clears⟩ := old here y before o d due
         have ne : y.id ≠ s := fun same => ne (same.trans (ExitOthers.strand_id found).symm)
         refine ⟨owes, carry live before owes value clears ?_⟩
-        exact (OtherStrands.same_of_quiet here.2.2.1 step (OtherStrands.production_quiet here run.agree.1 step ne
+        exact (here.2.2.1.same_of_quiet (src := .host s) step (OtherStrands.production_quiet here run.agree.1 step ne
           (strand?_of_nodup nodup0 before))).root
     | terminate =>
       obtain ⟨_, _, _, strands, _, _, store, _⟩ := stepAt_terminate step

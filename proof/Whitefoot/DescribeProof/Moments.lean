@@ -38,22 +38,9 @@ theorem ready_own {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
   rw [frames]
   exact List.mem_cons_self
 
-/-- At a ready row, a change of the strand's record identifies the
-source even if more than one source could produce the next machine. -/
-theorem changed_source (w : Witness R) {m n : Machine SourcePt} {s : StrandId}
-    {f : Frame SourcePt} {st : Strand SourcePt} {from_ : StepSource}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
-    (ready : Ready m s f) (running : m.strand? s = some st)
-    (step : stepAt (R.started src start received) env m from_ = some n)
-    (live : n.ended = none) (changed : n.strand? s ≠ m.strand? s) : from_ = .strand s := by
-  apply Classical.byContradiction
-  intro other
-  have away := not_supplied (R := w.realized src env start received) running (ready_away ready running) step
-  exact changed (record_kept_at (R := w.realized src env start received) reach running other away step live)
-
 /-- The machine right after the row by which a strand left the last point of an
 activation before an arrival is made by the strand's own step. -/
-theorem left_by (w : Witness R) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem left_by {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
@@ -63,9 +50,12 @@ theorem left_by (w : Witness R) {m : Machine SourcePt} {prior : List (Machine So
   obtain ⟨n1, from_, sub, step, live1, changed⟩ :=
     left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
   refine ⟨n1, sub, ?_, live1, changed⟩
-  have reach := newest_reached (execution_suffix _ _ _ ex (row.before.trans (List.suffix_cons _ _)))
-  obtain rfl := changed_source w reach row.ready row.running step live1 changed
-  exact step
+  by_cases same : from_ = .strand s
+  · subst same
+    exact step
+  · have away := not_supplied (R := (w.realized src env start received).run) row.running (ready_away row.ready row.running) step
+    exact absurd (record_kept (R := (w.realized src env start received).run) (h.earlier ex row.before).source row.running same away step live1)
+      changed
 
 /-- From the machine right after a row that joins every context the activation
 started to a machine no later than the strand's next arrival: the strand waits
@@ -81,9 +71,9 @@ theorem joined_between {w : Witness R} {permits : HostPermits} {m : Machine Sour
     (suby : (y :: before) <:+ (m :: prior)) (after : (n1 :: n :: earlier) <:+ (y :: before)) :
     ∃ st1 z, n1.strand? s = some st1 ∧ y.strand? s = some z ∧ z.holding = st1.holding ∧
       (¬ z.mode = .run ∨ Ready y s { g with children := [], point := next }) ∧
-      SameOn (Readable s st1.holding) n1.store y.store ∧
-      ∃ new : List Event, y.trace = n1.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st1.holding) e := by
-  obtain ⟨n1', sub', step, _, _⟩ := left_by w ex ready arrives row
+      SameOn (Readable ActOrder.machine.home s st1.holding) n1.store y.store ∧
+      ∃ new : List Event, y.trace = n1.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable ActOrder.machine.home s st1.holding) e := by
+  obtain ⟨n1', sub', step, _, _⟩ := left_by h ex ready arrives row
   have whole : n1 :: n :: earlier = n1' :: n :: earlier :=
     (List.suffix_of_suffix_length_le sub sub' (by simp)).eq_of_length (by simp)
   obtain rfl := (List.cons.inj whole).1
@@ -117,8 +107,8 @@ theorem joined_since {w : Witness R} {permits : HostPermits} {m : Machine Source
     (row : CallRow R src prior s f.readAct n earlier g strand store events (.join next)) {n1 : Machine SourcePt}
     (sub : (n1 :: n :: earlier) <:+ (m :: prior)) :
     ∃ st1 z, n1.strand? s = some st1 ∧ m.strand? s = some z ∧ z.holding = st1.holding ∧
-      f = { g with children := [], point := next } ∧ SameOn (Readable s st1.holding) n1.store m.store ∧
-      ∃ new : List Event, m.trace = n1.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st1.holding) e := by
+      f = { g with children := [], point := next } ∧ SameOn (Readable ActOrder.machine.home s st1.holding) n1.store m.store ∧
+      ∃ new : List Event, m.trace = n1.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable ActOrder.machine.home s st1.holding) e := by
   obtain ⟨st1, z, found1, found, holds, which, rest⟩ :=
     joined_between h ex ready arrives row sub (List.suffix_refl _) sub
   refine ⟨st1, z, found1, found, holds, which.elim (fun no => ?_) fun there => ready_frame ready there, rest⟩
@@ -166,7 +156,7 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
   by_cases exits : ∃ names rel next, c = .scopeExit names rel next
   · obtain ⟨names, rel, next, rfl⟩ := exits
     obtain ⟨rfl, rfl⟩ := what
-    obtain ⟨n1, sub, mine, live1, _⟩ := left_by w ex ready arrives row
+    obtain ⟨n1, sub, mine, live1, _⟩ := left_by h ex ready arrives row
     have owned := (h.earlier ex row.before).source
     have record := ExitHistory.recording owned
     have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own

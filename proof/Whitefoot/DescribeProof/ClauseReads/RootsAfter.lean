@@ -268,7 +268,7 @@ theorem after_stands (covered : StepStaysCovered) {w : Witness R} {permits : Hos
   have own : g.act = f.readAct := (Others.read_ready hn.toLandsAt row.ready).symm.trans row.own
   obtain ⟨live, strand', found, active, pend, runs, callers, frames⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
-  have running : RunningFrame (R.started src start received) env n s strand g := ⟨reach, live, found, pend, runs, callers, frames⟩
+  have running : (w.realized src env start received).run.Running n s strand g := ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, live, found, pend, runs, callers, frames⟩
   have res : (w.realized src env start received).result n strand g = .ok store events c := row.row
   obtain ⟨fn, k, b', node', a, out, at'⟩ := SharesKept.at_of owned running res
   have same : some (i, j) = some (fn, k) := point.symm.trans at'.point
@@ -358,14 +358,14 @@ theorem after_stands (covered : StepStaysCovered) {w : Witness R} {permits : Hos
         exact misses z (by rw [← namesAre]; exact hz) none_
     rw [own] at key
     refine ⟨key, fun held there => ?_⟩
-    obtain ⟨n1, sub, mine, _, _⟩ := left_by w ex ready arrives row
+    obtain ⟨n1, sub, mine, _, _⟩ := left_by h ex ready arrives row
     obtain ⟨_, _, _, _, _, _, stored, _⟩ := exit_step (ExitHistory.recording owned) row.ready row.running row.row mine
     refine emptied_counted (fun held' there' => ?_) there
     rw [← stored] at there'
     exact (h.suffix ex sub).countedAt (Place.binding f.readAct x) held' there'
   · -- The strand goes on in the activation at a later machine.
     have exits : ∀ gone rel next, c ≠ .scopeExit gone rel next := fun gone rel next eq => exits ⟨gone, rel, next, eq⟩
-    obtain ⟨n1, sub1, mine, live1, changed⟩ := left_by w ex ready arrives row
+    obtain ⟨n1, sub1, mine, live1, changed⟩ := left_by h ex ready arrives row
     obtain ⟨rfl, y, later, sub, after, actsy, firsty, back⟩ : ends = [] ∧ ∃ y later, (y :: later) <:+ (m :: prior) ∧
         earlier.length < later.length ∧ Acts y s g.act ∧
         (∀ n' rest, (n' :: rest) <:+ later → earlier.length < rest.length → ¬ Acts n' s g.act) ∧
