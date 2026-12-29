@@ -66,7 +66,7 @@ private theorem paths : DirectPaths caller (machine filled) frame "main" 0 (site
 private def follows (a : ComparedPart) (e : Entry) : Bool :=
   let ts := steps e.steps
   let x := Sel.one (pl "w")
-  decide (target a.argument = some x ∧ StepR.deref ∉ ts ∧ e.root = a.argument ∧
+  decide ((a.argument = "a" ∨ a.argument = "b") ∧ StepR.deref ∉ ts ∧ e.root = a.argument ∧
     (a.writes = true → (e.cat == .writes) = true ∧ a.support = false)) &&
     a.declared.any (fun d => writtenAs d e.steps) &&
     (a.descriptor || (stepsHeld atCall.tc val (store filled) x ts &&
@@ -86,7 +86,8 @@ private theorem origin {a : ComparedPart} (h : row.any (follows a) = true) :
   obtain ⟨facts, spell⟩ := Bool.and_eq_true_iff.mp left
   obtain ⟨arg, nd, name, wr⟩ := of_decide_eq_true facts
   obtain ⟨d, decl, matches⟩ := any_some spell
-  refine ⟨_, steps e.steps, e.cat == .writes, ⟨.refParam e.root, e.steps⟩, arg, nd,
+  refine ⟨.one (pl "w"), steps e.steps, e.cat == .writes, ⟨.refParam e.root, e.steps⟩,
+    by rw [target, if_pos arg], nd,
     List.mem_append_left _ (List.mem_map.mpr ⟨e, mem, rfl⟩), by rw [name]; rfl, wr, ?_,
     fun _ => ⟨d, e, decl, mem, name, matches, fun hw => (wr hw).1, by rw [name]⟩⟩
   rcases Bool.or_eq_true_iff.mp selected with desc | hit
