@@ -77,7 +77,7 @@ theorem SupportSite.spares {base c : Place} {j : Nat}
     (returned : CallReturned (R.setting src) st info v a1 a2 params result)
     {r : String} {d : FormalReads} {ks : List Place}
     (formal : st.formal? r = some d) (cap : a1.capture d = some (.ref base ks)) :
-    ∀ y, WrittenAt st info v a1.store y → y.covers c = false := by
+    ∀ y, StateProof.CallWrites.WrittenAt st info v a1.store y → y.covers c = false := by
   rintro y ⟨w, listed, t, ps, chosen, places, mem⟩
   rcases listed_origin laws S.wf.wellFormed formed cover returned before S.separate
       (fun r d hd => S.saved r d (S.formal hd)) (S.rows laws rows cover (call_rooted formed)).2 formal cap
@@ -116,7 +116,7 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     rw [(unplaced_kept taken ⟨v, given⟩).2.1]
     exact site
   have off := site'.spares h.laws formed S (row.selected h hg first name) cover before returned formal cap
-  have outside : ∀ y, WrittenAt (st.applyAll pre) info v a1.store y →
+  have outside : ∀ y, StateProof.CallWrites.WrittenAt (st.applyAll pre) info v a1.store y →
       y.covers (c.below [j]) = true → (c.below [j]).covers y = true := by
     intro y write over
     rcases RowHeldFit.covers_snoc over with hit | rfl
