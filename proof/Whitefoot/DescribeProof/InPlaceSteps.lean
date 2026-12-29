@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Forms.PlainRows
+import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.Forms.Writing
 import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.InPlaceReturns
@@ -120,6 +122,51 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
   exact does_target (h := result.held) (k := k) row inside place target (after_call edge (places.trans at_.place)) onEdge good
     (transfers_formed R src accepts reads _ _ _ listed)
     (fun _ from_ _ => ResultDeclaration.result_value row.laws wf formed typed from_) stood rest
+
+/-- The assignment equation relates the target to the declared result.
+The continuation keeps the types of roots in scope, so the same target
+typing rule applies as for an assignment of an ordinary expression. -/
+theorem assignment_typed {strand : Strand SourcePt} {fn : SourceFn} {s0 p e : Tree}
+    (h : Here R src m prior s f strand fn s0 st inputs)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (at_ : ArgumentsAt R src m prior s f start before info after st inputs a args)
+    (kind : s0.stmt.prod = "set_stmt")
+    (target : s0.stmt.kids.find? (·.prod == "place") = some p)
+    (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
+    {dc : DeclaredCall (R.setting src)}
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    {fuel : Nat} {tag resultName site : String} {nm : String → String}
+    (built : callInfoOf (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+      fuel dc nm resultName site = some (before, info))
+    (writes : targetActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+      fuel tag info.result p = some after) :
+    ∀ (done : List (Act (R.setting src))) (act : Act (R.setting src)), done ++ [act] = after →
+      act.WritesTyped ((callContinuation (R.setting src) (st.applyAll before) info).applyAll done) := by
+  intro done act last
+  obtain ⟨_, _, here⟩ := h.listed accepts reads
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads h.mem
+  obtain ⟨wf, typed⟩ := (RootTypes.coded R src accepts reads laws h.mem).rows f.point h.named st h.state h.caller
+  obtain ⟨_, pre, call⟩ := call_transfer_of_reads reads accepts at_.into at_.state
+  have quiet : Formed.Rootless before := RootTypes.info_rootless (fun _ _ ⟨_, _⟩ h => Formed.atom_rootless h) built
+  obtain ⟨well, kept⟩ := RootTypes.call_typed laws wf typed pre
+    (RootTypes.silent_wanted (RootTypes.rootless_silent quiet)) call
+  have rooted := RootTypes.scope_rooted reads h.mem map here well kept
+  have whole := unguarded (grown_at reads h.mem h.stands) (.inl (by rw [kind]; decide))
+  have live : Listed.erased true s0.stmt.prod = false := by rw [kind]; decide
+  have place : p.prod = "place" := by simpa using List.find?_some target
+  have value : e.prod = "expr" := by simpa using List.find?_some expr
+  have pt := kid_place here h.stands whole (List.mem_of_find?_eq_some target) live place
+  have et := kid_typed here h.stands whole (List.mem_of_find?_eq_some expr) live value
+  have declared := ListCalls.declared_expr_type reads h.mem et value decl
+  have formed := transfers_formed R src accepts reads _ _ _ (after_listed at_)
+  have resultTy := RootTypes.callContinuation_value laws (RootTypes.applyAll_wf laws wf pre) call
+  obtain ⟨more, eq, fits⟩ := RootTypes.assigned_value (pre := []) reads laws h.mem map well rooted
+    place pt writes formed last (by
+      intro ty given
+      have expected := target_passed here h.stands reads.types h.mem kind target expr ty given
+      rw [resultTy, (RootTypes.info_result built).2, ← declared, expected])
+  rw [eq, List.nil_append]
+  exact fits
 
 /-- The target and the write share the ordinary assignment rules, including
 the release of a displaced value. Only the final edge remains. -/
