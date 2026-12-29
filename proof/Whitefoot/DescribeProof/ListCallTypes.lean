@@ -35,7 +35,7 @@ theorem item_type {bound : List (String × Owned)} (reads : StateReading src prm
   obtain ⟨ck, kids, called⟩ := declared_decl decl
   obtain ⟨ks, rfl⟩ := node_of prod (by decide)
   rw [show ks = [.node "call" ck] from kids] at mem ⊢
-  obtain ⟨_, _, map⟩ := map_read reads hf
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
   obtain ⟨_, eq, typed⟩ := map.expr mem (fixed_call pos called)
   exact typed.trans eq.symm
 
@@ -47,9 +47,12 @@ private theorem same_decl (prm : RowParams) (sp : SourceStateParams σ) (src : S
       instanceAt prm caller (.node "call" ck) := by
     unfold instanceAt
     simp only [Tree.kids, call_callee]
-  simp only [declaredCall?, callOf, instanceOf?, Tree.kids, List.any_cons, List.any_nil, call_leaf,
-    call_resolved, same]
-  cases hasLeaf ck "musttail" <;> cases hasLeaf ck "spawn" <;> simp
+  cases tail : hasLeaf ck "musttail" <;> cases spawn : hasLeaf ck "spawn"
+  all_goals
+    simp only [declaredCall?, callOf, instanceOf?, Tree.kids, List.any_cons, List.any_nil, call_leaf,
+      call_resolved, same]
+    simp only [tail, spawn]
+    simp
   cases resolveCall prm src (.node "call" ck) with
   | function name => cases src.fn? name <;> simp [Function.comp_def]
   | external name => cases instanceAt prm caller (.node "call" ck) <;> simp [Function.comp_def]
