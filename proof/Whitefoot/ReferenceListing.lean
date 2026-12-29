@@ -566,6 +566,7 @@ theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} 
   have mem := List.mem_of_find?_eq_some here
   have check := List.all_eq_true.mp checks.entries s mem
   rw [found, Option.any_some] at check
+  change w.entryCopies c.code.sites s = true at check
   have sep := (checks.atSite mem found).1
   have agrees := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp sep
     (member, j) (List.mk_mem_zipIdx_iff_getElem?.mpr source))).1
@@ -614,5 +615,68 @@ theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} 
       exact fun eq => data.2.2 (eq.trans data.1.2.symm)
 
 #print axioms memberFrame
+
+end Kernel.ReferenceChecks
+
+namespace Kernel.ReferenceChecks
+
+/-- At the starter's continuation, each promised name has a writer
+on this launch. With no writer, the input crosses just the header. -/
+theorem starterFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+    {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {es : Launch.Entries SourcePt}
+    {cells : List Cell} {next : SourcePt} {s : SourceSite} {fn : SourceFn}
+    (checks : ReferenceChecks c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs (.overlap es cells next))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (here : c.code.siteAt f.point = some s) (found : c.code.base.source.fn? s.fn = some fn)
+    (ready : s.form = .run → s.ready fn f.point = true)
+    (started : ∀ member ∈ s.solo, ∀ name ∈ (FnReads.of c.code.base.params c.code.base.source fn).outputs member,
+      ∃ j e, es[j]? = some e ∧ s.solo[if s.form == .run then j else 0]? = some member)
+    (rooted : f.point.Rooted) (after : next.Rooted) (sameFn : next.fn = s.fn)
+    (resume : (∀ v, next.caller = some (.member v) → next.phase ≠ memberReturnPhase) →
+      let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+      w.resume s = some (w.nodeAt next))
+    (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r) :
+    ListedFrame c env n (L.step c.code m (.strand t.id) n) f.act next := by
+  let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+  refine ⟨after, fun _ ends table lookup _ r => ?_⟩
+  have eq : w = table := by
+    unfold flowOf at lookup
+    rw [sameFn, found] at lookup
+    exact Option.some.inj lookup
+  subst table
+  by_cases writer : ∃ member ∈ s.solo, r ∈ w.reads.outputs member
+  · obtain ⟨member, mem, output⟩ := writer
+    have readEq : w.reads = FnReads.of c.code.base.params c.code.base.source fn := RefFlow.of_reads _
+    rw [readEq] at output
+    obtain ⟨j, e, entry, source⟩ := started member mem r output
+    obtain ⟨u, due⟩ := (checks.startWriter past run step live entry here found source ready output).1
+    exact .inr (.inl ⟨_, _, u, _, due, rfl⟩)
+  · left
+    have transfer : w.transfers s = true := (checks.atSite (List.mem_of_find?_eq_some here) found).2.2.2
+    have pass := RefFlow.transfers.unchanged (now := L.now w.reads f.act) transfer (resume ends)
+      (fun a mem h => writer ⟨a, mem, h⟩) (inputs r)
+    obtain ⟨same, node, _⟩ := siteNode here rooted w
+    have initial : flowOf c.code.base.params c.code.base.source f.point = some w := by
+      unfold flowOf
+      rw [← same, found]
+      rfl
+    have frame : rowFrame? m (.strand t.id) = some f := by
+      simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+    have alive : f.act ∈ m.store.acts := by
+      apply (FrameReach.struct_reaches past.reached).alive t (List.mem_of_find?_eq_some run.lookup)
+      apply List.mem_append_left
+      simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+      exact List.mem_cons_self
+    have crosses : L.row c.code w f m.store = L.leave w f := by
+      apply Ledger.launched here
+      simpa only [w, RefFlow.of_reads, FnReads.of] using ready
+    simp only [Ledger.now, Ledger.step, Ledger.stepIn, live, frame, initial, alive, ↓reduceIte,
+      crosses, Ledger.leave, node, Option.getD_some]
+    exact pass
+
+#print axioms starterFrame
 
 end Kernel.ReferenceChecks

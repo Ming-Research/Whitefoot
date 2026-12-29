@@ -433,7 +433,8 @@ theorem RefFlow.entryCopies.classify {w : RefFlow} {sites : List SourceSite}
     have all := List.all_eq_true.mp check member mem
     rw [start, Option.any_some] at all
     have one := List.all_eq_true.mp all name (List.mem_of_elem_eq_true named)
-    rcases Bool.or_eq_true.mp one with pass | unused
+    rw [Bool.or_eq_true] at one
+    rcases one with pass | unused
     · exact .inl (passesTo.leaves pass here)
     · right
       simpa only [Bool.and_eq_true, List.contains_iff_mem] using unused
