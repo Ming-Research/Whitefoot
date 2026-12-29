@@ -133,9 +133,10 @@ theorem Supplied.passed_part (h : StaticPremises w permits src env start receive
     (restored : b.Restores D a2)
     (roots : ∀ p ∈ heldPlaces v, KeptRoot b.s b.under.holding b.k.act p.root) :
     ReferentThere (R.setting src) b.a1.store ty v ∧ ∀ y ∈ v.typedPlaces ty, Part b.a1.store a2.store y := by
+  have fit := (c.fit h).2
   exact part_of_fit (under := b.under) (k := b.k) (s := b.s) (a1 := b.a1) (a2 := a2) h
     b.given.2.2.2.2.1 (restored.kept b.under b.running) (Supplied.written_passed h c writes)
-    fun p hp => ⟨roots p hp, fun d hd gone => c.clear d hd gone p hp⟩
+    fun p hp => ⟨roots p hp, fun d hd gone => fit.taken d hd gone p hp⟩
 
 theorem passed_part (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env)

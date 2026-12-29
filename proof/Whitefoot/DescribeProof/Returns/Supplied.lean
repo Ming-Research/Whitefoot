@@ -71,6 +71,65 @@ private theorem same_fit {T : Type} {tc : TypeCells T} {t : T}
       simpa only [holdsFitExcept, same p hp] using List.all_eq_true.mp old p hp
     · cases old
 
+/-- The two shapes of the caller's pending destination (as in
+`Dests.dest_shape`). For an emptied update, use the consumed operand
+and the reference operand selected at the same cut of the caller row.
+No control check on the entered definition is needed. -/
+def Destination {T : Type} [DecidableEq T] (tc : TypeCells T) (caller : ActId)
+    (value : Held) (ds : List Place) (d : Place) : Prop :=
+  (∃ y, d = Place.binding caller y) ∨
+  (ds = [d] ∧ ∃ (ctx : Ctx T) (a : AState T) p fn args ws q,
+    ctx.tc = tc ∧ argumentsApart ctx a (.update p fn args ws) = true ∧
+    (true, p) ∈ (Ev.update p fn args ws).argPlaces ctx ∧
+    (false, q) ∈ (Ev.update p fn args ws).argPlaces ctx ∧
+    ∃ val entry now G l r left right,
+      RowComparison.Facts ctx.tc ctx.proves val entry now caller ∧
+      l ∈ resolve a p ∧ r ∈ resolve a q ∧
+      RowComparison.Selected ctx.tc val now caller G l left ∧
+      RowComparison.Selected ctx.tc val now caller G r right ∧
+      d ∈ left.places ∧ value.sel? = some right)
+
+private theorem occupied {T : Type} {tc : TypeCells T} {t : T}
+    (fit : selFitsExcept tc before [] t v.sel? = true) :
+    ∀ p ∈ heldPlaces v, ∃ u, before.get? p = some (.owned u) := by
+  intro p hp
+  cases v with
+  | owned => cases hp
+  | ref q _ =>
+    obtain rfl := List.mem_singleton.mp hp
+    obtain ⟨u, eq, _⟩ := fits_value (q := p) (tc := tc) (s := before) (t := t) fit
+    exact ⟨u, eq⟩
+  | range b es ks =>
+    simp only [Held.sel?, selFitsExcept] at fit
+    split at fit
+    · obtain ⟨u, eq, _⟩ := fits_value (List.all_eq_true.mp fit p hp)
+      exact ⟨u, eq⟩
+    · cases fit
+
+theorem dest_apart {T : Type} [DecidableEq T] {tc : TypeCells T} {t : T}
+    {caller : ActId} {d : Place} {ds : List Place}
+    (checked : Destination tc caller v ds d) (fit : selFitsExcept tc before [] t v.sel? = true)
+    (gone : before.get? d = none) (z : Place) (hz : z ∈ heldPlaces v) : d.overlaps z = false := by
+  rcases checked with ⟨y, rfl⟩ |
+    ⟨_, ctx, a, p, fn, args, ws, q, _, pairs, take, pass, val, entry, now, G, l, r, left, right,
+      facts, hl, hr, picked, given, dest, sel⟩
+  · obtain ⟨u, here⟩ := occupied fit z hz
+    apply Bool.eq_false_iff.mpr
+    intro over
+    have root : z.root = .binding caller y := by
+      rcases Bool.or_eq_true_iff.mp over with cover | cover
+      · exact (ov_covers_iff.mp cover).1
+      · exact (ov_covers_iff.mp cover).1.symm
+    have empty : before.root? z.root = none := by
+      rw [root]
+      exact (Store.get?_root _ _).symm.trans gone
+    rw [FrameStep.get?_of_root?_none empty] at here
+    cases here
+  · have sep := moveApart pairs take pass l hl r hr
+    have distinct := (RowComparison.compare facts picked given).2.2 (by simp [overlapsLoc, sep])
+    have eq : heldPlaces v = right.places := by cases v <;> cases sel <;> rfl
+    exact distinct.1 _ dest _ (eq ▸ hz)
+
 /-- The type check on the return row is needed only if this parameter
 was written. Otherwise its selected values survive every edit. -/
 theorem across (h : StaticPremises w permits src env start received)
@@ -78,14 +137,16 @@ theorem across (h : StaticPremises w permits src env start received)
     {dests : List Place} {ts : List Place} (targets : v.targets = some ts)
     (whole : ∃ r : Root, rangeHeldOk (r, v) = true)
     (old : selFitsExcept (R.cells src) before [] t v.sel? = true)
-    (clear : ∀ d ∈ dests, before.get? d = none → ∀ p ∈ heldPlaces v, d.overlaps p = false)
+    {caller : ActId} (checked : letI := R.bodyTypes src
+      ∀ d ∈ dests, before.get? d = none → Destination (R.cells src) caller v dests d)
     (edits : ∀ p ∈ heldPlaces v, FrameStep.Edits (WritesUnder.Under chosen) p.root before after)
     {mode : Option RangeMode} {q : Place} {written : Prop}
     (typed : written → captureTyped (R.setting src) ty mode after q v = true)
     (apart : ¬ written → ∀ c, chosen c → ∀ p ∈ heldPlaces v, c.overlaps p = false) :
     CallWrites.FitsAcross (R.cells src) before after dests t v ts := by
   have places : heldPlaces v = ts := by cases v <;> cases targets <;> rfl
-  refine ⟨places ▸ clear, whole, old, ?_⟩
+  letI := R.bodyTypes src
+  refine ⟨fun d hd gone p hp => dest_apart (checked d hd gone) old gone p (places.symm ▸ hp), whole, old, ?_⟩
   by_cases writes : written
   · exact capture_fits h own old (typed writes)
   refine same_fit (fun p hp => ?_) old
@@ -218,7 +279,8 @@ structure Capture (run : Run b env start received) (x : String) (v : Held) (ty :
   counted : ∀ r, run.next.store.root? r = some v → v.counted
   whole : ∃ r : Root, rangeHeldOk (r, v) = true
   fits : selFitsExcept (R.cells src) b.store [] t v.sel? = true
-  clear : ∀ d ∈ b.dests, b.store.get? d = none → ∀ p ∈ heldPlaces v, d.overlaps p = false
+  destinations : letI := R.bodyTypes src
+    ∀ d ∈ b.dests, b.store.get? d = none → Destination (R.cells src) b.g.act v b.dests d
   selected : Place → Prop
   edits : ∀ p ∈ heldPlaces v ++ v.support.places,
     FrameStep.Edits (WritesUnder.Under selected) p.root b.store b.atEnd.store
@@ -259,7 +321,7 @@ theorem Capture.fit (c : Capture run x v ty) (h : StaticPremises w permits src e
   have held : run.next.store.root? (.binding b.k.act x) = some v := by
     rw [run.bound.stored]
     exact bindArgs_lookup _ _ _ run.bound.distinct c.arg
-  refine ⟨c.counted _ held, across h c.own c.pair.2 c.whole c.fits c.clear
+  refine ⟨c.counted _ held, across h c.own c.pair.2 c.whole c.fits (caller := b.g.act) c.destinations
     (fun p hp => c.edits p (List.mem_append_left _ hp)) (mode := run.sig.ranges.lookup x) (q := c.base) ?_ c.apart⟩
   intro wrote
   obtain ⟨store, es, row, end_⟩ := run.returns.row
