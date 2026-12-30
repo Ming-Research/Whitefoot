@@ -2406,6 +2406,7 @@ import Whitefoot.DescribeProof.Returns.SuppliedComparison
 import Whitefoot.DescribeProof.Returns.SuppliedRegions
 import Whitefoot.DescribeProof.Returns.SuppliedEffects
 import Whitefoot.DescribeProof.Returns.WindowEvaluation
+import Whitefoot.DescribeProof.Returns.TableArguments
 import Whitefoot.DescribeProof.Returns.TableBounds
 import Whitefoot.DescribeProof.Returns.TableStores
 import Whitefoot.DescribeProof.Returns.WindowOperands
