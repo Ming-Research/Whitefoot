@@ -366,6 +366,48 @@ theorem handed_values (formed : info.argumentsFormed st = true) (args : ReturnAr
     rw [held]
     exact True.intro
 
+/-- Apply the row reading at the actual operands once its entry clauses
+hold. This step is independent of the derivation that established them. -/
+theorem supplied_of_entry {src : Source} {prm : RowParams} {sp : SourceStateParams σ} (rows : RowsRead src prm sp)
+    (folds : StoresFold a) (formed : info.argumentsFormed st = true)
+    {d : DeclaredFn σ} (declared : sp.declared info.callee = some d) (none_ : src.fn? info.callee = none)
+    (contract : info.contract = d.contract) (ctx : info.ctx = d.ctx) (resultTy : info.resultTy = d.resultTy)
+    (args : ReturnArgs σ st info v params) {targs : List String} {ws : List Owned} {r : Owned}
+    (helds : params.map (·.held) = ws.map Held.owned) (ran : prm.operation info.callee targs ws = .ok r)
+    (typed : σ.typed r d.resultTy = true) (root : Root) (history : σ.History)
+    (holds : ∀ clause ∈ entryClauses σ (d.sig info.callee),
+      Holds σ.toRelSetting { entry := a.store, now := a.store, history, roots := params } clause) :
+    let result : RootEntry σ.toRelSetting :=
+      { name := info.contract.result, root, held := .owned r, ty := info.resultTy }
+    ResultEntry σ info result ∧
+      PostconditionsAtReturn σ info (returnFrame σ params result a.store a.store history) ∧
+      InvariantsAtReturn σ info (returnFrame σ params result a.store a.store history) ∧
+      rowExecuted σ info.callee params result a.store a.store = true := by
+  intro result
+  have owned := values_owned helds
+  have entry : ResultEntry σ info result := ⟨rfl, rfl, r, rfl, by rw [resultTy]; exact typed⟩
+  have plain : ∀ x, ((d.sig info.callee).params.any fun (y, _, r) => y == x && r) = false := by
+    intro x
+    refine List.any_eq_false.2 fun p hp => ?_
+    obtain ⟨⟨y, ty⟩, mem, rfl⟩ := List.mem_map.1 hp
+    rw [← ctx, ← args.1] at mem
+    obtain ⟨e, he, eq⟩ := List.mem_map.1 mem
+    cases eq
+    have value := (value_passed formed args owned he).1
+    dsimp only
+    rw [value]
+    simp
+  refine ⟨entry, rows.supplied info d declared none_ contract ctx resultTy targs ws r params result a.store history ran
+    (args.1.trans (by rw [ctx])) helds (fun e he => (args.2.2 e he).1) entry rfl
+    (fun x ty k hk => ⟨rfl, (folds x ty k hk).2⟩)
+    (fun s hs => holds s (List.mem_append_left _ hs)) fun x c mem => ?_⟩
+  refine holds _ (List.mem_append_right _ ?_)
+  unfold entryInvariants
+  refine List.mem_map.2 ⟨(x, c, .requirement), List.mem_filter.2 ⟨mem, rfl⟩, ?_⟩
+  dsimp only
+  rw [plain x]
+  rfl
+
 /-- What the operation gives is of the declared result's type, and the callee's
 postconditions and invariants hold of it: its requirements hold of the operands
 where the caller's judgment derives them. -/
@@ -390,7 +432,6 @@ theorem supplied_holds {src : Source} {prm : RowParams} {sp : SourceStateParams 
       rowExecuted σ info.callee params result a.store a.store = true := by
   intro result
   have owned := values_owned helds
-  have entry : ResultEntry σ info result := ⟨rfl, rfl, r, rfl, by rw [resultTy]; exact typed⟩
   have entered : EntryFrame.Entered (d.sig info.callee) info := by
     refine ⟨signature, ?_, congrArg (·.params) contract, congrArg (·.requires) contract, fun x c mem => by rw [ctx]; exact mem⟩
     show (d.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome)).map _ = _
@@ -398,27 +439,8 @@ theorem supplied_holds {src : Source} {prm : RowParams} {sp : SourceStateParams 
     exact List.map_id _
   have holds := EntryFrame.handed_holds laws read sound hw hc folds stand apart formed entered derived
     (handed_values formed args owned result history)
-  have plain : ∀ x, ((d.sig info.callee).params.any fun (y, _, r) => y == x && r) = false := by
-    intro x
-    refine List.any_eq_false.2 fun p hp => ?_
-    obtain ⟨⟨y, ty⟩, mem, rfl⟩ := List.mem_map.1 hp
-    rw [← ctx, ← args.1] at mem
-    obtain ⟨e, he, eq⟩ := List.mem_map.1 mem
-    cases eq
-    have value := (value_passed formed args owned he).1
-    dsimp only
-    rw [value]
-    simp
-  refine ⟨entry, rows.supplied info d declared none_ contract ctx resultTy targs ws r params result a.store history ran
-    (args.1.trans (by rw [ctx])) helds (fun e he => (args.2.2 e he).1) entry rfl
-    (fun x ty k hk => ⟨rfl, (folds x ty k hk).2⟩)
-    (fun s hs => holds s (List.mem_append_left _ hs)) fun x c mem => ?_⟩
-  refine holds _ (List.mem_append_right _ ?_)
-  unfold entryInvariants
-  refine List.mem_map.2 ⟨(x, c, .requirement), List.mem_filter.2 ⟨mem, rfl⟩, ?_⟩
-  dsimp only
-  rw [plain x]
-  rfl
+  exact supplied_of_entry rows folds formed declared none_ contract ctx resultTy args helds ran
+    typed root history holds
 
 end Values
 

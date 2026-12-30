@@ -387,9 +387,11 @@ theorem in_place_without_posts {R : Reader} {src : SourceProgram} {st : State (R
     (args : ReturnArgs (R.setting src) st info v params) (helds : params.map (·.held) = ws.map Held.owned)
     (here : CalledInPlace R src m s f info.callee targs a.store events r)
     (ran : (R.params src).operation info.callee targs ws = .ok r)
-    (executed : rowExecuted (R.setting src) info.callee params
-      { name := info.contract.result, root := .binding f.readAct info.contract.result,
-        held := .owned r, ty := info.resultTy } a.store a.store = true) :
+    (requirements : ∀ op, (R.setting src).rowOp info.callee = some op →
+      ∀ clause ∈ entryClauses (R.setting src) info.sig,
+        Holds (R.setting src).toRelSetting
+          { entry := a.store, now := a.store, history := R.history src (m.afterRow s a.store events).trace,
+            roots := params } clause) :
     let b := { a with history := R.history src (m.afterRow s a.store events).trace }
     ∃ w, CoversUnder (R.setting src) (callContinuation (R.setting src) st info.withoutPosts) b w ∧
       FromCall st info.withoutPosts a b (.owned r) (· = v) w ∧ CallInputs st info b w := by
@@ -397,19 +399,33 @@ theorem in_place_without_posts {R : Reader} {src : SourceProgram} {st : State (R
   let result : RootEntry (R.setting src).toRelSetting :=
     { name := info.contract.result, root := .binding f.readAct info.contract.result,
       held := .owned r, ty := info.resultTy }
-  obtain ⟨_, d, declared, _, typed⟩ := called_gives reads here
-  obtain ⟨_, found, _, ctx, resultTy⟩ := given.contract
+  obtain ⟨absent, d, declared, _, typed⟩ := called_gives reads here
+  obtain ⟨_, found, contract, ctx, resultTy⟩ := given.contract
   cases declared.symm.trans found
   have tys : params.map (·.ty) = d.ctx.params.map (·.2) := by
     have same := congrArg (List.map Prod.snd) (args.1.trans (by rw [ctx]))
     rw [List.map_map] at same
     exact same
-  have entry : ResultEntry (R.setting src) info result := by
-    refine ⟨rfl, rfl, r, rfl, ?_⟩
-    rw [resultTy]
+  have resultTyped : (R.setting src).typed r d.resultTy = true := by
     refine typed ws r ?_ ran
     rw [← tys]
     exact operands_typed helds fun e he => (args.2.2 e he).1
+  have entry : ResultEntry (R.setting src) info result :=
+    ⟨rfl, rfl, r, rfl, by rw [resultTy]; exact resultTyped⟩
+  have executed : rowExecuted (R.setting src) info.callee params result a.store a.store = true := by
+    cases linked : (R.setting src).rowOp info.callee with
+    | none => simp only [rowExecuted, linked, Option.all_none]
+    | some op =>
+      have sigEq : info.sig = d.sig info.callee := by
+        unfold CallInfo.sig DeclaredFn.sig
+        rw [contract, ctx]
+      have localFacts := requirements op linked
+      rw [sigEq] at localFacts
+      have inputs : info.argumentsFormed st = true := by
+        unfold CallInfo.formedIn at formed
+        exact (Bool.and_eq_true_iff.mp formed).1
+      exact (supplied_of_entry reads.rows folds inputs declared absent contract ctx resultTy
+        args helds ran resultTyped result.root b.history localFacts).2.2.2
   have returned : CallReturned (R.setting src) st info.withoutPosts v a b params result := by
     have projected := projected_formed formed
     unfold CallInfo.formedIn at projected
