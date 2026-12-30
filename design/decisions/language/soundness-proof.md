@@ -9,7 +9,8 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed an executable model tested with no proof, as the end state; the owner rejected it, because testing finds counterexamples but cannot show there are none.
 
 ### decision soundness-proof-is-checked-in-the-same-work
-`proof.yml` gates each change to the specification or its model: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms.
+`proof.yml` gates each change to the specification or its model: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms. The default build also checks declarations of the model and fixtures that can supply literal, operation, comparison or equality instances on built-in types. It accepts them only when definitionally equal to an independently synthesized standard implementation. Inline dictionaries without declarations still need definition review.
+- rejected: checking only active registrations would allow local instances that have left scope to change the meaning of a theorem. The owner accepted checking even unregistered fields to cover these and structure projections (data: `research/investigations/spec-proof/instance-types.md`).
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
 - rejected: an agent proposed bringing the model and proofs up to date from time to time; the owner rejected it, because every formal model in the specification-representation study's precedents that was kept on its own cadence drifted and then froze.
 
