@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 import Whitefoot.DescribeProof.HostParts
 import Whitefoot.DescribeProof.HostStore
 import Whitefoot.DescribeProof.EntryArguments
@@ -8,13 +9,45 @@ namespace Kernel.DescribeProof.HostCalls
 
 open StateProof StateProof.CallWrites
 
+/-- Even when moving an argument empties a binding, the host row
+leaves every reference argument live at the argument arrival. -/
+theorem host_live {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (covered : StepStaysCovered)
+    {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {act : ActId} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
+    {v : SValuation} (hv : out v) (cov : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
+    (given : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
+      (.host fn args waits dest writes next) a1 out) :
+    ∀ x r held ty rty, info.refs.lookup x = some r →
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon r) = some held →
+      (st.applyAll pre).tyOf ((st.applyAll pre).canon r) = some ty → (R.setting src).referent ty = some rty →
+      LiveReference st (R.reading src made earlier s g) inputs pre a1 out v r := by
+  intro x r _ _ _ ref _ _ _
+  obtain ⟨params, ret, _, _, _, clear⟩ := given.2.2.2.2.2 v hv cov
+  have named := (Extend.callFormed_of (call_transfer h.accepts h.reads at_.into at_.state).2.2).formed
+  have listed := mem_of_lookup _ ref
+  obtain ⟨e, he, _, there, type, isRef, rty, referent⟩ := HeldReferences.sent_reference named ret listed
+  exact (HeldReferences.row_argument h covered acceptedCodeFormed free (soFar_before so row.before).execution
+    row.ready row.running row.row trivial at_.into at_.state at_.taken hv cov listed there isRef type referent
+    (clear e he)).1
+
 /-- Keep the actual parameter and its selected target together. A range
 uses the type path of each element of the same capture. -/
 theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (led : EveryDescribed CallLed) (selects : EveryDescribed SelectsReferences)
+    (covered : StepStaysCovered) (led : EveryDescribed CallLed) (selects : EveryDescribed SelectsReferences)
     {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {act : ActId} {g : Frame SourcePt} {strand : Strand SourcePt}
@@ -31,10 +64,8 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
     (passed : HostPassed (R.setting src) sig args writes params targets)
     (ret : ReturnArgs (R.setting src) (st.applyAll pre) info v params)
     (captures : EntryArguments.Captures sig a1.store params)
-    (live : ∀ x r held ty rty, info.refs.lookup x = some r →
-      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon r) = some held →
-      (st.applyAll pre).tyOf ((st.applyAll pre).canon r) = some ty → (R.setting src).referent ty = some rty →
-      LiveReference st (R.reading src made earlier s g) inputs pre a1 out v r)
+    (given : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
+      (.host fn args waits dest writes next) a1 out)
     {x : String × RowRegion} (mem : x ∈ callWrites (R.setting src) info (st.applyAll pre).canon) :
     let S := st.applyAll pre
     let memo := evalAll (R.setting src) v S
@@ -54,6 +85,7 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
   have paths := led R w permits src env start received h free made earlier before
   have selection := selects R w permits src env start received h free made earlier before
   have owed := (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).2
+  have live := host_live h free covered so row at_ hv cov given
   have source := EntryRows.live_selection h.static selection at_.state owed at_.traced at_.taken hv cov ret live
   have formed := (CallWriteApart.call_formed h.accepts h.reads at_.into at_.state).1
   obtain ⟨⟨name, region⟩, listed, _, e, he, named, r, ref, eq, t, ty, refers, tp, held, only,
@@ -108,10 +140,8 @@ theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (passed : HostPassed (R.setting src) sig args writes params targets)
     (ret : ReturnArgs (R.setting src) (st.applyAll pre) info v params)
     (captures : EntryArguments.Captures sig a1.store params)
-    (live : ∀ x r held ty rty, info.refs.lookup x = some r →
-      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon r) = some held →
-      (st.applyAll pre).tyOf ((st.applyAll pre).canon r) = some ty → (R.setting src).referent ty = some rty →
-      LiveReference st (R.reading src made earlier s g) inputs pre a1 out v r)
+    (given : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
+      (.host fn args waits dest writes next) a1 out)
     {a2 : ArrivalAt (R.setting src)} {atEnd : Machine SourcePt} {values : List Held}
     (callee : info.callee = sig.fn)
     (fit : hostWritesFit (R.setting src) targets values = true)
@@ -140,7 +170,7 @@ theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {s
   · rintro ⟨r, z⟩ hz
     obtain ⟨x, hx, t, chosen, rfl, among⟩ := mem_callPlaces.mp hz
     obtain ⟨e, he, region, listed, target, ty, _, refers, only, _, content, type, _, there, paths, cap⟩ :=
-      target_at_host h free led selects so row at_ five well hv cov passed ret captures live hx
+      target_at_host h free covered led selects so row at_ five well hv cov passed ret captures given hx
     rw [only] at chosen
     have targetEq : t = target := List.mem_singleton.mp chosen
     subst target
