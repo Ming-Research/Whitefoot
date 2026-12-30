@@ -17,7 +17,7 @@ pub(super) struct SourceLines {
 }
 
 impl DeclarationInventory<'_> {
-    pub(super) fn lock_ledger_site(&self, coordinate: SyntaxCoordinate) -> SourceDescription {
+    pub(super) fn lock_ledger_site(&self, coordinate: SyntaxCoordinate) -> Option<SourceDescription> {
         let site = || {
             let bundle = self
                 .resolved
@@ -81,7 +81,7 @@ impl DeclarationInventory<'_> {
                 column,
             }))
         };
-        site().unwrap_or_else(|| SourceDescription::literal("<unknown site>"))
+        site()
     }
 
     /// Retain available written locations only. Missing report metadata must
@@ -116,13 +116,14 @@ impl DeclarationInventory<'_> {
                     let mut descendants = vec![node];
                     while let Some(descendant) = descendants.pop() {
                         if let Ok(path) = self.tree.path(descendant) {
-                            let site = self
+                            if let Some(site) = self
                                 .tree
                                 .coordinate(descendant)
                                 .ok()
-                                .map(|coordinate| self.lock_ledger_site(coordinate))
-                                .unwrap_or_else(|| SourceDescription::literal("<unknown site>"));
-                            sources.insert(path.clone(), site);
+                                .and_then(|coordinate| self.lock_ledger_site(coordinate))
+                            {
+                                sources.insert(path.clone(), site);
+                            }
                         }
                         if let Ok(children) = self.tree.children(descendant) {
                             descendants.extend(children);

@@ -2292,7 +2292,8 @@ impl Representation<'_, '_> {
                     statement,
                 } => {
                     let ty = *self.awaited.get(&start).ok_or(RewriteFailure::malformed())?;
-                    let site = await_site(self.context.wait_report_sources, self.node(statement)?);
+                    let site = await_site(self.context.wait_report_sources, self.node(statement)?)
+                        .ok_or_else(|| RewriteFailure::missing_source_location("bound context join"))?;
                     self.define_as(&mut rewritten, result, ty, IrOperation::ContextAwait { start, site })?;
                 }
                 IrAnalysisInstruction::ContextJoin { result, exit } => {
@@ -2308,7 +2309,8 @@ impl Representation<'_, '_> {
                         &awaits,
                         self.context.wait_report_sources,
                         self.node(exit)?,
-                    );
+                    )
+                    .ok_or_else(|| RewriteFailure::missing_source_location("activation exit or unbound spawn"))?;
                     self.define_as(&mut rewritten, result, IrType::Unit, IrOperation::ContextJoin { site })?;
                 }
                 IrAnalysisInstruction::ByteProbe {
