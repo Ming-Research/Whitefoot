@@ -1002,3 +1002,66 @@ theorem iterationScope {prm : RowParams} {src : Source} {site : SourceSite}
 #print axioms iterationScope
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem loopBodyStart {fn : SourceFn} {q pos : SPos} {passed : List Passed} {s : Tree}
+    (atLoop : stmtAt fn.body q = some s) (form : s.stmt.prod = "for_stmt")
+    (enter : enterWith fn.body q 0 = some ((pos,0),passed)) :
+    ∃ body idx, blockAt fn.body (q ++ [0]) = some body ∧
+      firstRunnable body 0 = some idx ∧ pos = q ++ [0,idx] := by
+  unfold enterWith resumeAtWith at enter
+  rw [resumeCore] at enter
+  cases block : blockAt fn.body (q ++ [0]) with
+  | none => simp [block] at enter
+  | some body =>
+    cases key : firstRunnable body 0 with
+    | none =>
+      cases joins : joinsAt fn.body (q ++ [0]) body none with
+      | cons => simp [block, key, joins] at enter
+      | nil => simp [block, key, joins, atLoop, form] at enter
+    | some idx =>
+      refine ⟨body, idx, rfl, key, ?_⟩
+      cases joins : joinsAt fn.body (q ++ [0]) body (some idx) with
+      | cons => simp [block, key, joins] at enter
+      | nil =>
+        simp [-List.append_assoc, block, key, joins] at enter
+        have shape : q ++ [0,idx] = (q ++ [0]) ++ [idx] := (List.append_assoc q [0] [idx]).symm
+        rw [shape]
+        exact enter.1.symm
+
+/-- A phase-zero iteration starts on a runnable statement. An initial
+join has phase five and an empty counted body goes to phase three. -/
+theorem iterationStart {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {h : HeaderInfo} {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b) (phase : f.point.phase = 0) :
+    ∃ body idx, blockAt fn.body (site.first ++ [0]) = some body ∧
+      firstRunnable body 0 = some idx ∧ f.point.pos = site.first ++ [0,idx] := by
+  obtain ⟨actual, _, source, _, _, group | iteration⟩ := indexedEntry L batch lookup top atSite
+  · obtain ⟨_, form, _⟩ := group
+    exact (loop form).elim
+  have same := Option.some.inj (source.symm.trans found)
+  subst actual
+  obtain ⟨_, _, pi, pos, ph, passed, _, _, _, _, _, enter, _, _, entry, _⟩ := iteration
+  obtain ⟨s, _, atLoop, form, _⟩ := counts b counter
+  rw [entry] at phase ⊢
+  unfold MemberAt.next at phase ⊢
+  split at phase
+  · rename_i within
+    rw [if_pos within]
+    change ph = 0 at phase
+    subst ph
+    exact loopBodyStart atLoop form enter
+  · cases phase
+
+#print axioms iterationStart
+
+end Kernel.MemberEntry
