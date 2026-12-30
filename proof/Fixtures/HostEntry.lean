@@ -1,3 +1,4 @@
+import Fixtures.SafetyControls
 import Whitefoot.StartTyped
 import Whitefoot.OwnStatements
 
@@ -21,6 +22,21 @@ theorem constantShape {T : Type} [DecidableEq T] (tc : TypeCells T)
   obtain rfl := List.mem_singleton.mp mem
   change p ∈ [base.below [0]] ∨ p ∈ [base] at hp
   rcases hp with h | h <;> obtain rfl := List.mem_singleton.mp h <;> trivial
+
+/-- A singleton selection of the length word of an array of u64 has
+the element type and is covered by its base. The physical slot test
+still rejects it. This does not assert acceptance of an entry program. -/
+private def constantStore : Store :=
+  { roots := [(base.root, .owned (.fullArray [u64V 7]))] }
+
+private def captured (h : Held) : Bool :=
+  captureTyped SafetyControls.rangeSetting (MT.owned (.run false (.int 64 false)))
+    (some .contiguous) constantStore base h
+
+#guard captured (.range base.run [slot] [])
+#guard captured bad
+#guard !rangeHeldOk (base.root, bad)
+#guard !captured (.range base.run [slot, slot] [])
 
 private def other (es : List Place) : Store :=
   { roots := [(.binding ([1], 0) "range", .range base.run es [])] }
