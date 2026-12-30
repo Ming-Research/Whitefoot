@@ -99,7 +99,10 @@ private theorem above_second {w : Owned} {ps xs : Parts} {n : Nat}
   | [_, _] =>
     cases cut
     exact ⟨false, 0, .full (u64V n) .nil, element, by change 0 < 1; decide⟩
-  | _ :: _ :: _ :: _ => cases cut
+  | _ :: _ :: _ :: _ =>
+    have sizeEq := congrArg List.length cut
+    simp only [List.length_append, List.length_cons, List.length_nil] at sizeEq
+    omega
 
 theorem retained_path : AbovePath combined [Layout.slots, 1, 0] := by
   apply two_origins.above
