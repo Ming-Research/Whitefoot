@@ -62,7 +62,7 @@ def bodyResult {σ : StateSetting} (info : CallInfo σ) (act : ActId) (rs : List
     RootEntry σ.toRelSetting :=
   ⟨info.contract.result, .binding act info.contract.result, .owned (packResults rs), info.resultTy⟩
 
-/-- The operation-table transport needed from #2274. The actual entry
+/-- The remaining version comparison for #2274. The actual entry
 and exit stores come from the supplied run. The caller's stores come
 from evaluating the arguments and replaying the listed writes. -/
 def SuppliedTableTransfer : Prop :=
@@ -89,7 +89,10 @@ def SuppliedTableTransfer : Prop :=
       R.SignatureOf src entry info.callee sig →
        rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
         { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
-        (bindArgs store f.act passed) atEnd.store = true →
+        next.store atEnd.store = true →
+      storeGives (R.setting src) op a1.store (parameters k.act info passed) =
+        storeGives (R.setting src) op next.store (R.enteredWith src sig next s f) →
+      windowPlaces (parameters k.act info passed) = windowPlaces (R.enteredWith src sig next s f) →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) →
     ∀ a2, TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
@@ -97,7 +100,7 @@ def SuppliedTableTransfer : Prop :=
       (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store
         (a2.store.emptied ((Control.call entry passed dests resume).vacated store))) →
       rowExecuted (R.setting src) info.callee (parameters k.act info passed)
-        (bodyResult info k.act rs) a1.store a2.store = true ∧
+        (bodyResult info k.act rs) a1.store a2.store = true →
       rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true
 
 section
