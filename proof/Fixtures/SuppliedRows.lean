@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.EntryArguments
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
 import Fixtures.BoundAppend
@@ -144,6 +145,7 @@ private def inspect (direct : Bool) : Option Bool := do
     args.all fun (n,h) => next.store.root? (.binding f.act n) == some h)
   let arrival := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none [] (frameOf f) (machineOf next)
   let roots := (entryFrame p.setting sig arrival).roots
+  dbg_trace "roots {roots.map (·.name)} vs {ordinary.map Prod.fst}"
   guard (roots.map (fun e => (e.name, e.held)) == ordinary)
   let formal := if direct then actual else formalOf actual
   let body := if direct then appendBody actual else
@@ -156,18 +158,23 @@ private def inspect (direct : Bool) : Option Bool := do
   let check := fun ws => staticCall p site formal body
     (.call 1 [.ref (wholeOf x), .ref (wholeOf y)] ws [d] false)
     [(x, slots2, .own), (y, slots1, .own), (d, .unit, .own)]
+  dbg_trace "static {check whole} {check expanded} {check [wholeOf x]}"
   guard (check (if direct then expanded else whole) && !check (if direct then whole else expanded) &&
     !check [wholeOf x])
   let wrong := { actual with row := ⟨.writes, "destination", [.part .filled], false⟩ :: actual.row.tail }
   let o := LinkedRegions.view p.input
+  dbg_trace "declaration {o.sameRow wrong.row (appendBody actual).row} {windowDeclaration p sig actual} {windowDeclaration p sig wrong} {windowDeclaration p sig { actual with requires := [] }}"
   guard (o.sameRow wrong.row (appendBody actual).row && !windowDeclaration p sig wrong &&
     !windowDeclaration p sig { actual with requires := [] })
   let ps ← comparisonParts p.setting sig arrival.entry roots
+  dbg_trace "parts {ps.map fun e => (e.argument,e.place.path,e.writes,e.contractRead)}"
   guard (ps.any (·.contractRead) && [a.below (Layout.slotPath 1), a.below [Layout.len],
     b.below (Layout.slotPath 0), b.below [Layout.len]].all fun q => ps.any fun z => z.writes && z.place == q)
   let input : Machine Nat := { store := m.store }
+  dbg_trace "transfer {judged (callerView p) input site formal args} {agrees actual formal site.args} {ps.all fun a => ps.all (layoutCheck a)} {ps.map (fun z => evidence (callerView p) input actual formal site [z])}"
   return (certified p input site actual formal args sig arrival.entry roots).isSome
 
+#eval inspect false
 #guard inspect false == some true
 #guard inspect true == some true
 
@@ -199,8 +206,7 @@ private def started : Option Bool := do
     let some d := decl | return false
     let some app := p.spec? t.name | return false
     let b := app.fn.boundary
-    let site : CallSite := { callee := t.name, starts := true,
-      args := [.byValue true (some ⟨.binding h, []⟩) [] h] }
+    let site : CallSite := { callee := t.name, starts := true, args := [.byValue true (some ⟨.binding h, []⟩) [] h] }
     let body : Body Ty := { params := b.bodyParams, results := b.results }
     let sig := d.sig t.name
     let roots := (entryFrame p.setting sig a).roots
@@ -211,10 +217,12 @@ private def started : Option Bool := do
       sig.params.all (fun q => !q.2.2) && comparedApart p.setting sig a.entry roots &&
       (event.calledRow [body, body]).isNone &&
       staticCall p site b body event [(h, shared byte, .own), (r, optional byte, .own)]
+  dbg_trace "start {check (some target) (p.declared l.src target.name) obj}"
   let decl := p.declared l.src target.name
   return check (some target) decl obj && !check none decl obj && !check (some target) none obj &&
     !check (some target) decl (obj.1, obj.2 + 1)
 
+#eval started
 #guard started == some true
 
 #print axioms Kernel.entryArgumentsApartWith

@@ -110,6 +110,7 @@ private theorem any_true {α : Type} {o : Option α} {f : α → Bool} (h : o.an
   | none => cases h
   | some x => exact ⟨x, rfl, h⟩
 
+omit [TypeSys α] in
 private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects r input a f = true) :
     Selection r input frame "main" 0 a f := by
   obtain ⟨write, at_⟩ := Bool.and_eq_true_iff.mp h
