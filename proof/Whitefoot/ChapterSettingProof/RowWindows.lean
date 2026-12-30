@@ -72,6 +72,54 @@ theorem stored_takeBack_after_placeBack {t e : Ty} {before placed after unit res
   exact returned.symm.trans (takeBack_after_placeBack machine_headsFollowShapes machine_readsBack
     (t := t) (e := e) (before := before) (placed := placed) write stored read)
 
+/-- Discharge the state's back-row laws from the chapter layouts and
+the operation table, including existence of the result at a true domain. -/
+theorem back_rows (I : ChapterInput) : BackRows I.chapterSetting where
+  take := by
+    intro ty a admitted typed domain
+    change I.backAdmits ty none = true at admitted
+    cases ty with
+    | ref _ | unread _ => cases admitted
+    | owned t =>
+      simp only [backAdmits, Bool.and_eq_true] at admitted
+      obtain ⟨adm, el⟩ := admitted
+      obtain ⟨_, s, eq, shape⟩ := takeBack_admits adm
+      rw [← (List.cons.inj eq).1] at shape
+      obtain ⟨n, _, len, _, _, measured⟩ :=
+        window_length_words (window_cells shape el) (a := a) typed
+      exact stored_takeBack_of_nonempty adm el typed len (domain n measured)
+  place := by
+    intro ty e a x b admitted typed value final kept domain
+    change I.backAdmits ty (some e) = true at admitted
+    cases ty with
+    | ref _ | unread _ => cases admitted
+    | owned t =>
+      cases e with
+      | ref _ | unread _ => cases admitted
+      | owned elem =>
+        simp only [backAdmits, Bool.and_eq_true] at admitted
+        obtain ⟨adm, el⟩ := admitted
+        obtain ⟨_, _, s, eq, shape⟩ := placeBack_admits adm
+        rw [← (List.cons.inj eq).1] at shape
+        have cells := window_cells shape el
+        obtain ⟨n, c, len, cap, _, before⟩ := window_length_words cells (a := a) typed
+        obtain ⟨m, k, _, cap', bound, after⟩ := window_length_words cells (a := b) final
+        have same : a.numberAt Layout.cap = b.numberAt Layout.cap := by
+          unfold Owned.numberAt
+          rw [kept]
+        have equal : c = k := Option.some.inj (cap.symm.trans (same.trans cap'))
+        exact stored_placeBack_of_room adm el typed value len cap
+          (domain n m before after c (by rw [equal]; exact bound))
+  pair := by
+    intro ty e a x b u r ws admitted put take
+    change I.backAdmits ty (some e) = true at admitted
+    cases ty with
+    | ref _ | unread _ => cases admitted
+    | owned t =>
+      cases e with
+      | ref _ | unread _ => cases admitted
+      | owned elem => exact stored_takeBack_after_placeBack (I := I) (t := t) (e := elem) put take
+
 /-- Fix the operation before reading the record's operands. -/
 private def Leaves (I : ChapterInput) (op : WinOp) : Prop :=
   ∀ (x : String) (os : List (MT × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat) (ty : MT),

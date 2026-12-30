@@ -2305,6 +2305,24 @@ def ReadTyped (σ : StateSetting) (f : RelFrame σ.toRelSetting) (t : Term) (w :
   ∃ ty, σ.typed w ty = true ∧
     (typeOf σ.toRelSetting f.tyOf t = some ty ∨ ∃ b s z, t = .lit b s z ∧ w = .int b s z)
 
+/-- The domain for each back row follows from the two measured lengths
+at a return. For placement the capacity word must also be preserved.
+The element equation requires the very window the placement produced. -/
+structure BackRows (σ : StateSetting) : Prop where
+  take : ∀ (ty : σ.Ty) (a : Owned), σ.backAdmits ty none = true → σ.typed a ty = true →
+    (∀ n : Nat, σ.measure ty "len" a = some (n : Int) → 0 < n) →
+    ∃ b r, σ.rowStored "take_back" [(ty, a)] = some ([b], r)
+  place : ∀ (ty e : σ.Ty) (a x b : Owned), σ.backAdmits ty (some e) = true →
+    σ.typed a ty = true → σ.typed x e = true → σ.typed b ty = true →
+    a.at? [Layout.cap] = b.at? [Layout.cap] →
+    (∀ n m : Nat, σ.measure ty "len" a = some (n : Int) →
+      σ.measure ty "len" b = some (m : Int) → ∀ c : Nat, m ≤ c → n < c) →
+    ∃ after, σ.rowStored "place_back" [(ty, a), (e, x)] = some ([after], .unit)
+  pair : ∀ (ty e : σ.Ty) (a x b u r : Owned) (ws : List Owned),
+    σ.backAdmits ty (some e) = true →
+    σ.rowStored "place_back" [(ty, a), (e, x)] = some ([b], u) →
+    σ.rowStored "take_back" [(ty, b)] = some (ws, r) → r = x
+
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
 recorded supremum holds where the relations it was computed from hold, each
@@ -2585,6 +2603,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.rowSlots ty a (.window part) idx = some ks → σ.measure ty "len" a = some n →
     σ.slot ty a z = some k → k ∈ ks →
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
+  back_rows : BackRows σ
   row_keeps : RowKeeps σ
   row_changes : RowChanges σ
   /-- A measure or extent retained by the value filter fits the unsigned

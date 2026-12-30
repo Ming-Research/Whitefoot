@@ -137,6 +137,7 @@ def siteStateSetting (src : Source) : StateSetting :=
     rowSlots := d.cellsOf.rowSlots
     layoutSupport := d.cellsOf.chapterSetting.layoutSupport
     lookupReads := d.cellsOf.chapterSetting.lookupReads
+    backAdmits := if d.signatures.isEmpty then fun _ _ => false else d.cellsOf.backAdmits
     rowStored := d.cellsOf.rowStored
     rowOp := fun fn => (src.linked.lookup fn).bind (·.operation)
     rowRefs := fun fn => ((src.linked.lookup fn).map fun decl =>

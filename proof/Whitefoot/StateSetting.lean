@@ -758,6 +758,9 @@ structure StateSetting extends RelSetting where
   [OP-17] (L5). A construction gives no window, and its result as
   `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
+  /-- Admission and slot layout for a take (no element operand) or placement.
+  This checks the types only. The length still has to admit the operation. -/
+  backAdmits : Ty → Option Ty → Bool := fun _ _ => false
   /-- The reference parameters of a function that is the record of an operation
   table row, in the order of the windows `rowStored` gives, each with the place
   of its operand among the row's [OP-17] (L5, L6). A setting that says nothing
