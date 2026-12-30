@@ -812,6 +812,28 @@ private def keySetReport (bytes : Nat) : Option Bool := do
 #guard keySetReport 0 == some true
 #guard keySetReport 17 == some true
 
+/-- A repeated call of the same definition must use the next report
+even when the two requests and all their parameter names agree. -/
+private def consecutiveReports (record : Bool) : Option Bool := do
+  let inputs := { inserting.env.inputs with inputValue := fun _ k =>
+    if k == 0 then .owned (.int 64 false 17) else .owned (.int 64 false 31) }
+  let env := { inserting.env with inputs }
+  let text := FirstCaseCorners.textOf (mainOf [
+    "  let left = key_set_new(capacity: 1_u64);",
+    "  let right = key_set_new(capacity: 1_u64);", exits "3_u8"])
+  let l ← CallForms.link text [("key_set_new", [], [])] [] env (order := some [0, 0])
+  let ms := (FirstCaseCorners.picked l.code env 4000 (Machine.start l.code record)).map machineOf
+  let [((m, _, f), (u, _, [x])), ((n, _, g), (v, _, [y]))] := definitionRuns l ms 0 | none
+  guard (f.origin == g.origin && f.act != g.act && (m.counts f.origin).inputs == 0 &&
+    (u.counts f.origin).inputs == 1 && (n.counts g.origin).inputs == 1 && (v.counts g.origin).inputs == 2)
+  guard (u.store.get? (resultPlace f.act) == some (inputs.inputValue f.origin 0) &&
+    v.store.get? (resultPlace g.act) == some (inputs.inputValue g.origin 1))
+  return x == KeySet.owned { capacity := 1, bytes := 17 } &&
+    y == KeySet.owned { capacity := 1, bytes := 31 } && (record || v.trace.isEmpty)
+
+#guard consecutiveReports true == some true
+#guard consecutiveReports false == some true
+
 /-- Whether each close `metered` makes hands back the state its object held
 (`ClosesHandBackState`): the value is that of the state of the object the
 handle names, in a machine of the definition's run in which no strand holds the
