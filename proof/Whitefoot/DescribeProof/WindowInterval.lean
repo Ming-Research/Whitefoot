@@ -107,3 +107,143 @@ theorem window_interval {c : LinkedSites} {env : Env} {tc : TypeCells Ty}
     exact apart
 
 end Kernel.Reader
+
+namespace Kernel.FrameSlot
+open StrandLocal
+
+variable {C P : Type} [Code C P] {c : C} {env : Env} {start m : Machine P}
+  {prior : List (Machine P)} {s : StrandId} {st : Strand P} {Z : Root → Prop}
+
+/-- Between installation and a later cut either the strand is still
+ready at its entry, or its first dispatch is an actual edge of that
+history. Only other sources must preserve the indicated roots. -/
+theorem first_dispatch (initial : FrameStep.Inv m) (found : m.strand? s = some st)
+    (mode : st.mode = .run) :
+    ∀ {last : Machine P} {later : List (Machine P)},
+    ExecutionFrom c env start (last :: later) → (m :: prior) <:+ (last :: later) →
+    (∀ a b earlier src,
+      (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
+      stepAt c env a src = some b → a.strand? s = some st → src ≠ .strand s → src ≠ .host s →
+      SameOn Z a.store b.store) →
+    (last.strand? s = some st ∧ SameOn Z m.store last.store) ∨
+    ∃ a b earlier, (m :: prior) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (last :: later) ∧
+      a.strand? s = some st ∧ SameOn Z m.store a.store ∧ stepBy c env a s = some b
+  | last, [], _, sub, _ => by
+    have eq := sub.eq_of_length (by
+      have le := sub.length_le
+      simp only [List.length_cons, List.length_nil] at le ⊢
+      omega)
+    cases eq
+    exact .inl ⟨found, SameOn.refl _⟩
+  | last, prev :: tail, history, sub, keep => by
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · cases eq
+      exact .inl ⟨found, SameOn.refl _⟩
+    rw [ExecutionFrom] at history
+    obtain ⟨⟨src, step⟩, earlier⟩ := history
+    have more := List.suffix_cons last (prev :: tail)
+    rcases first_dispatch initial found mode earlier shorter
+        (Z := Z) (fun a b xs y left right => keep a b xs y left (right.trans more)) with
+      ⟨look, same⟩ | ⟨a, b, xs, left, right, edge⟩
+    · by_cases own : src = .strand s
+      · subst src
+        exact .inr ⟨prev, last, tail, shorter, List.suffix_refl _, look, same, step⟩
+      have away : src ≠ .host s := by
+        rintro rfl
+        simp [stepAt, produceStep, look, mode] at step
+      refine .inl ⟨?_, same.trans (keep prev last tail src shorter (List.suffix_refl _) step look own away)⟩
+      have inv := FrameStep.inv_reaches (interval earlier shorter).2 initial
+      have rel := FrameStep.stepAt_rel inv step
+      cases src with
+      | strand y => exact StrandSteps.restKeeps rel look
+          (fun eq => own (congrArg StepSource.strand eq.symm))
+      | host y => exact StrandSteps.restKeeps rel look
+          (fun eq => away (congrArg StepSource.host eq.symm))
+      | terminate =>
+        obtain ⟨_, _, _, unchanged, _⟩ := stepAt_terminate step
+        rw [Machine.strand?, unchanged]
+        exact look
+    · exact .inr ⟨a, b, xs, left, right.trans more, edge⟩
+
+/-- A different point of the same invocation rules out the idle case.
+In particular a pending release need not advance in a fixed number of steps. -/
+theorem resume_dispatch {f g : Frame P} {below rest : List (Frame P)}
+    {last : Machine P} {later : List (Machine P)} {y : StrandId} {endSt : Strand P}
+    {out : Store} {events : List RowEvent} {ctl : Control P}
+    (initial : FrameStep.Inv m) (found : m.strand? s = some st)
+    (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: below)
+    (history : ExecutionFrom c env start (last :: later))
+    (same : Same (m :: prior) (last :: later) s y st endSt f g)
+    (returned : DescribeProof.RanRow c last y endSt g rest out events ctl)
+    (different : f.point ≠ g.point)
+    (keep : ∀ a b earlier src,
+      (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
+      stepAt c env a src = some b → a.strand? s = some st → src ≠ .strand s → src ≠ .host s →
+      SameOn Z a.store b.store) :
+    ∃ a b earlier, (m :: prior) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (last :: later) ∧
+      a.strand? s = some st ∧ SameOn Z m.store a.store ∧ stepBy c env a s = some b ∧
+      ∃ t es action, execRow st.reach (Code.rowAt c f.point f.act) a.store [] = .ok t es action := by
+  rcases first_dispatch initial found mode history same.through.ordered keep with
+    ⟨look, _⟩ | ⟨a, b, xs, left, right, look, preserved, step⟩
+  · have endFound := returned.found
+    rw [same.strand, look] at endFound
+    have frames := returned.frames
+    rw [← Option.some.inj endFound, stack] at frames
+    exact False.elim (different (congrArg Frame.point (List.cons.inj frames).1))
+  · obtain ⟨t, es, action, _, _, ran, _⟩ := ReplaySteps.rowNext step look empty mode stack
+    exact ⟨a, b, xs, left, right, look, preserved, step, t, es, action, ran⟩
+
+end Kernel.FrameSlot
+
+namespace Kernel.Prelude
+open StrandLocal
+
+/-- Both releasing window operations execute a scope exit at the first
+dispatch. The actual continuation returns unit without further edits. -/
+theorem LinkedSites.releasing_window {c : LinkedSites} {env : Env} {inv : Inventory}
+    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
+    (linked : sourceDefinitions inv env.inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (name : sel.fn.name = "clear" ∨ sel.fn.name = "free_empty")
+    {start m last : Machine SourcePt} {prior later : List (Machine SourcePt)}
+    {s y : StrandId} {st endSt : Strand SourcePt} {f g : Frame SourcePt}
+    {below rest : List (Frame SourcePt)} {out : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {Z : Root → Prop}
+    (initial : FrameStep.Inv m) (found : m.strand? s = some st)
+    (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: below)
+    (history : ExecutionFrom c env start (last :: later))
+    (same : FrameSlot.Same (m :: prior) (last :: later) s y st endSt f g)
+    (entry : f.point = suppliedPt i) (resume : g.point = resumePt i)
+    (returned : DescribeProof.RanRow c last y endSt g rest out events ctl)
+    (keep : ∀ a b earlier src,
+      (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
+      stepAt c env a src = some b → a.strand? s = some st → src ≠ .strand s → src ≠ .host s →
+      SameOn Z a.store b.store) :
+    (ctl = .ret [.unit] ∧ out = last.store ∧ events = []) ∧
+    ∃ a b earlier, (m :: prior) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (last :: later) ∧
+      a.strand? s = some st ∧ SameOn Z m.store a.store ∧ stepBy c env a s = some b ∧
+      ∃ t es ends walks, execRow st.reach (Code.rowAt c (suppliedPt i) f.act) a.store [] =
+        .ok t es (.scopeExit ends walks (resumePt i)) := by
+  have different : f.point ≠ g.point := by rw [entry, resume]; intro h; cases h
+  obtain ⟨a, b, xs, left, right, here, preserved, step, t, es, action, ran⟩ :=
+    FrameSlot.resume_dispatch initial found empty mode stack history same returned different keep
+  have ret := returned.ran
+  rw [entry] at ran
+  rw [resume] at ret
+  rcases name with clear | free
+  · have lookup : windowRows.find? (·.op.spelling == sel.fn.name) = some winClear := by
+      rw [clear]
+      rfl
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, exit⟩ :=
+      window_entry (c := c) linked index chosen lookup rfl ran
+    have isClear : (winClear.op == .clear) = true := rfl
+    simp only [WindowExit, isClear, ↓reduceIte] at exit
+    obtain ⟨_, _, rfl⟩ := exit
+    exact ⟨clear_resume linked index chosen clear ret, a, b, xs, left, right, here, preserved,
+      step, t, es, _, _, ran⟩
+  · obtain ⟨_, _, _, _, _, _, _, rfl, after⟩ := free_entry (c := c) linked index chosen free ran
+    exact ⟨unit_resume linked after ret, a, b, xs, left, right, here, preserved,
+      step, t, es, _, _, ran⟩
+
+end Kernel.Prelude
