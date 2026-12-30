@@ -340,7 +340,7 @@ impl Parameter {
 /// here rather than passed to the host compiler because clang ignores
 /// `-falign-functions` for LLVM input, and because this module reaches the host
 /// through the driver, `--emit-llvm` consumers and link-time optimization alike
-/// (design/compiler/code-alignment.md).
+/// (design/decisions/compiler/lowering/code-alignment.md).
 pub(crate) const DEFINITION_ALIGNMENT: &str = " align 64 {";
 
 #[derive(Clone, Debug, Eq, PartialEq)]

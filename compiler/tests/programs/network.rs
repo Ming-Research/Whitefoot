@@ -323,7 +323,7 @@ fn tcp_calls_use_ordinary_linked_declarations() {
     ] {
         // A waiting host function is linked as its start and its finish, the
         // two halves a waiting frame suspends between
-        // (design/compiler/waiting-contexts.md); nothing calls a
+        // (design/decisions/runtime/waiting-contexts.md); nothing calls a
         // blocking whole.
         assert!(
             llvm.contains(&format!("call i32 @wf_std.net.{name}.start(")),

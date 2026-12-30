@@ -66,7 +66,7 @@ use crate::{
 /// `-falign-functions=64` starts every function of the compiler-owned C
 /// runtime on a 64-byte boundary, as the emitter's own definitions do, so a
 /// change elsewhere in the image cannot move the runtime's code within those
-/// lines (design/compiler/code-alignment.md). Clang ignores it for the emitted
+/// lines (design/decisions/compiler/lowering/code-alignment.md). Clang ignores it for the emitted
 /// module, which is LLVM input and carries its alignment in its own text.
 pub const HOST_OPTIMIZATION_ARGUMENTS: &[&str] = &["-O2", "-falign-functions=64"];
 
@@ -683,7 +683,10 @@ impl CompilationFailure {
         core::iter::once(self).chain(self.additional.iter())
     }
 
-    /// Returns the source coordinate of this record, when it has one.
+    /// Returns the coordinate in the source inventory used by this judgment.
+    /// An individual module check only numbers the records it reads.
+    /// Program-wide syntax rejections use the program's record order. For
+    /// a displayed path, use [`Self::location`] and [`SourceLocation::path`].
     #[must_use]
     pub const fn source_coordinate(&self) -> Option<crate::SyntaxCoordinate> {
         self.coordinate
