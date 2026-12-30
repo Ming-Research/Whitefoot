@@ -610,6 +610,8 @@ struct TypeContext<'unit> {
     /// The generation at which the table was last judged to hold no
     /// recursive layout.
     nominal_layouts_acyclic_at: Option<u64>,
+    #[cfg(test)]
+    layout_view_invalidated: bool,
     elements: Vec<CheckedType>,
     element_ids: HashMap<CheckedType, CheckedElement>,
     nominal_nodes: Vec<Option<NodeId>>,
@@ -3247,6 +3249,8 @@ impl<'unit> TypeContext<'unit> {
             nominal_templates: Default::default(),
             prelude_nominals: Default::default(),
             nominal_layouts_acyclic_at: Default::default(),
+            #[cfg(test)]
+            layout_view_invalidated: false,
             #[cfg(test)]
             layout_complete: Default::default(),
             nominals: Default::default(),

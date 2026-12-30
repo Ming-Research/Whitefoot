@@ -2288,6 +2288,8 @@ impl<'unit> TypeContext<'unit> {
                     // Never substitute a local inventory number into a stable key.
                     let mut text = child.into_string();
                     if text.len() > 128 && let Some(start) = text.find('<') {
+                        #[cfg(test)]
+                        super::instance_work::add(|c| c.identity_bytes += text.len());
                         let digest = crate::spec::sha256::digest(text.as_bytes());
                         text.truncate(start);
                         text.push('#');

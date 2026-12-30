@@ -1020,6 +1020,8 @@ impl<'unit> Checker<'_, 'unit> {
             .get_mut(id.0 as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?
             .kind = kind;
+        #[cfg(test)]
+        super::instance_work::add(|c| c.layout_completions += 1);
         self.types.nominal_table_changed();
         self.types.nominal_states[id.0 as usize] = 2;
         Ok(())
@@ -2076,7 +2078,7 @@ impl<'unit> TypeContext<'unit> {
         if let Some(id) = self.source_nominal_instance(template.declaration, &substitution) {
             self.activate_substitution(&substitution)?;
             if self.view.add_nominal(id) {
-                self.nominal_layouts_acyclic_at = None;
+                self.invalidate_layout_view();
             }
             return Ok(id);
         }

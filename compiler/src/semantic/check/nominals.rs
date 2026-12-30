@@ -71,6 +71,8 @@ impl<'unit> TypeContext<'unit> {
     /// Appends one nominal instance, a change to the table.
     pub(super) fn push_nominal(&mut self, nominal: CheckedNominal) {
         self.view.add_nominal(nominal.id);
+        #[cfg(test)]
+        super::instance_work::add(|c| c.layout_additions += 1);
         self.nominals.push(nominal);
         self.nominal_table_changed();
     }
@@ -148,12 +150,16 @@ impl<'unit> TypeContext<'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
+        #[cfg(test)]
+        super::instance_work::add(|c| c.layout_calls += 1);
         if self.nominal_layouts_acyclic_at == Some(self.nominal_generation) {
             return Ok(());
         }
         #[cfg(test)]
         super::instance_work::add(|c| {
             c.layout_passes += 1;
+            c.layout_view_misses += usize::from(self.layout_view_invalidated);
+            self.layout_view_invalidated = false;
             c.layout_slots += self.nominals.len();
         });
         let mut colors = vec![0_u8; self.nominals.len()];

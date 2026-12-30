@@ -125,6 +125,20 @@ impl TypeContext<'_> {
     pub(super) fn select_view(&mut self, view: InventoryView) {
         self.view = view;
         self.nominal_layouts_acyclic_at = None;
+        #[cfg(test)]
+        {
+            super::instance_work::add(|c| c.layout_selections += 1);
+            self.layout_view_invalidated = true;
+        }
+    }
+
+    pub(super) fn invalidate_layout_view(&mut self) {
+        self.nominal_layouts_acyclic_at = None;
+        #[cfg(test)]
+        {
+            super::instance_work::add(|c| c.layout_activations += 1);
+            self.layout_view_invalidated = true;
+        }
     }
 
     /// A declared source head precedes its fields, including a recursive Box
@@ -138,12 +152,12 @@ impl TypeContext<'_> {
             let substitution = substitution.clone();
             self.activate_substitution(&substitution)?;
             self.view.add_nominal(id);
-            self.nominal_layouts_acyclic_at = None;
+            self.invalidate_layout_view();
             self.activate_nominal_fields(id)?;
         } else {
             self.activate_nominal_fields(id)?;
             self.view.add_nominal(id);
-            self.nominal_layouts_acyclic_at = None;
+            self.invalidate_layout_view();
         }
         Ok(())
     }

@@ -26,18 +26,28 @@ impl TypeDisplay {
             bytes = bytes.saturating_add(argument.text.len());
         }
         let shortened = bytes > WRITTEN_ARGUMENTS || arguments.iter().any(|arg| arg.shortened);
-        let list = if shortened {
+        let mut text = name.to_owned();
+        text.push('<');
+        if shortened {
             use sha2::{Digest, Sha256};
             let mut hash = Sha256::new();
             for arg in arguments {
                 hash.update((arg.text.len() as u64).to_be_bytes());
                 hash.update(arg.text.as_bytes());
             }
-            argument_description(&hash.finalize())
+            let description = argument_description(&hash.finalize());
+            text.push_str(&description);
         } else {
-            arguments.iter().map(|arg| arg.text.as_str()).collect::<Vec<_>>().join(", ")
-        };
-        Self { text: format!("{name}<{list}>"), shortened }
+            text.reserve(bytes + 1);
+            for (index, argument) in arguments.iter().enumerate() {
+                if index != 0 {
+                    text.push_str(", ");
+                }
+                text.push_str(&argument.text);
+            }
+        }
+        text.push('>');
+        Self { text, shortened }
     }
 }
 
@@ -46,5 +56,10 @@ pub(crate) fn argument_description(digest: &[u8]) -> String {
     for byte in &digest[..8] {
         let _ = write!(words, "{byte:02x}");
     }
-    crate::diagnostic_repairs::described(&words)
+    let description = crate::diagnostic_repairs::described(&words);
+    // Both the digest words and described's filtered copy (which has no
+    // marks to remove here) precede the marked description.
+    #[cfg(test)]
+    super::instance_work::add(|c| c.display_bytes += 2 * words.len() + description.len());
+    description
 }

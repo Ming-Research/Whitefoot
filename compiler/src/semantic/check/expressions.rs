@@ -2245,13 +2245,19 @@ impl<'unit> TypeContext<'unit> {
         memo: &mut DisplayMemo,
     ) -> Result<TypeDisplay, CheckStop> {
         if let Some(display) = memo.names.get(&ty) {
+            #[cfg(test)]
+            super::instance_work::add(|c| {
+                c.diagnostic += 1;
+                c.display_bytes += display.text.len();
+            });
             return Ok(display.clone());
         }
         let display = self.render_type(ty, memo)?;
         #[cfg(test)]
         super::instance_work::add(|c| {
             c.diagnostic += 1;
-            c.display_bytes += display.text.len();
+            // The caller and the memo each receive a string.
+            c.display_bytes += 2 * display.text.len();
         });
         memo.names.insert(ty, display.clone());
         Ok(display)
