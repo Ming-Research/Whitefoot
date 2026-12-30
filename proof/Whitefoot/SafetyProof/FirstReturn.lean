@@ -204,6 +204,97 @@ theorem Edge.wholeBinding
     exact congrArg (fun path => Place.mk (.binding (z.id, 0) (copyName i)) path)
       ((List.nil_append _).trans suffix)
 
+/-- A write back to this activation either targets a copy, which the
+join owns, or puts back the value read from the very same binding. -/
+private theorem handWrite {own owner a : ActId} {n x : String} {t : Store} {v : Held}
+    (read : t.get? (child.reached (.binding own n)) = some v)
+    (dest : child.reached (.binding owner n) = Place.binding a x) :
+    ∀ h ∈ (t.setRoot (.binding a x) (some v)).held own (child.redirect.map Prod.snd),
+      h ∈ t.held own (child.redirect.map Prod.snd) := by
+  intro h held
+  obtain ⟨pair, mem, kept⟩ := List.mem_filterMap.mp held
+  apply List.mem_filterMap.mpr
+  refine ⟨pair, ?_, kept⟩
+  change pair ∈ (Root.binding a x, v) :: t.roots.filter (·.1 != Root.binding a x) at mem
+  rcases List.mem_cons.mp mem with rfl | old
+  · change (if a == own && !(child.redirect.map Prod.snd).any (·.root == Root.binding a x)
+      then some v else none) = some h at kept
+    split at kept
+    · rename_i test
+      simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at test
+      obtain ⟨same, skip⟩ := test
+      subst own
+      have miss : Place.binding owner n = Place.binding a x := by
+        unfold Strand.reached Place.redirectBy at dest
+        rw [Strand.reach_redirect] at dest
+        cases hit : child.redirect.find? (fun (c, _) => c.covers (Place.binding owner n)) with
+        | none => rw [hit] at dest; exact dest
+        | some pair =>
+          obtain ⟨cell, copy⟩ := pair
+          rw [hit] at dest
+          have no := List.any_eq_false.mp skip copy
+            (List.mem_map.mpr ⟨(cell, copy), List.mem_of_find?_eq_some hit, rfl⟩)
+          have eq : copy.root = Root.binding a x := congrArg Place.root dest
+          simp [eq] at no
+      have roots : Root.binding owner n = Root.binding a x := congrArg Place.root miss
+      cases roots
+      rw [dest] at read
+      exact ov_root?_mem read
+    · cases kept
+  · exact (List.mem_filter.mp old).1
+
+private theorem handBackHeld (w : MemberAt) (own : ActId)
+    (whole : ∀ a n, ∃ act name, child.reached (.binding a n) = Place.binding act name)
+    {t : Store} {events : List RowEvent} {vs : List Owned} (names : List String) :
+    ∀ store acc, execRow child.reach (w.handBackEach own names) store acc = .ok t events (.ret vs) →
+      ∀ h ∈ t.held own (child.redirect.map Prod.snd),
+        h ∈ store.held own (child.redirect.map Prod.snd) := by
+  induction names with
+  | nil =>
+    intro store acc ran
+    simp only [MemberAt.handBackEach, execRow] at ran
+    cases ran
+    exact fun _ h => h
+  | cons n ns ih =>
+    intro store acc ran
+    rw [MemberAt.handBackEach] at ran
+    simp only [execRow] at ran
+    split at ran
+    · rename_i v _ read
+      split at ran
+      · exact ih _ _ ran
+      · simp only [execRow] at ran
+        split at ran
+        · rename_i next _ put
+          obtain ⟨a, x, dest⟩ := whole (w.owner own n) n
+          change store.put (child.reached (.binding (w.owner own n) n)) (some v) = some next at put
+          rw [dest] at put
+          change some (store.setRoot (.binding a x) (some v)) = some next at put
+          cases put
+          intro h mem
+          exact handWrite (child := child) (own := own) (n := n) read dest h (ih _ _ ran h mem)
+        · cases ran
+    · cases ran
+
+theorem Edge.returnHeld
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (checks : WaitPoints.Checks (R.code src) (R.typing src))
+    (tells : ViewsTellWaits (R.code src) (R.views src))
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {vs : List Owned} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      b.store (.finish (.ret vs)) t events) :
+    vs = [] ∧ ∀ h ∈ t.held f.act (child.redirect.map Prod.snd),
+      h ∈ b.store.held f.act (child.redirect.map Prod.snd) := by
+  obtain ⟨empty, shape⟩ := edge.returnShape checks tells lookup frames path
+  refine ⟨empty, ?_⟩
+  rcases shape with rfl | ⟨w, _, row⟩
+  · exact fun _ h => h
+  rw [row] at path
+  exact handBackHeld w f.act (edge.wholeBinding lookup)
+    (w.bound.filter fun n => (Place.binding f.act n).outsideCopies) b.store []
+    ((CutRow.path_runs path).trans (by rw [execRow]))
+
 /-- A scope release from a binding still reaches a binding on a hit,
 including an inherited redirect. -/
 theorem Edge.releaseBinding
@@ -222,3 +313,4 @@ end Kernel.MemberEntry
 #print axioms Kernel.MemberEntry.Edge.emptyReturn
 
 #print axioms Kernel.MemberEntry.Edge.wholeBinding
+#print axioms Kernel.MemberEntry.Edge.returnHeld

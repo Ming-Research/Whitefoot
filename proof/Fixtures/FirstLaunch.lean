@@ -175,7 +175,7 @@ theorem creationAtFinish {R : Reader} {src : SourceProgram} {start : EntryStart}
     (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
       (ms (j+1)).store (.finish (.create kind walk value dest next)) t events)
     (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
-    CutOperands R src (ms (j+1)) child f t (.finish (.create kind walk value dest next)) :=
+    CutOperands R src child f t (.finish (.create kind walk value dest next)) :=
   createBinding L batch path x target
 
 end Probe.FirstLaunch
@@ -190,8 +190,8 @@ theorem returnAtBirth {R : Reader} {src : SourceProgram} {start : EntryStart}
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (lookup : b.strand? y = some child) (frames : child.frames = [f]) :
     (∀ v ∈ b.store.held f.act (child.redirect.map Prod.snd), v.releaseWork = false) ∧
-    CutOperands R src b child f b.store (.finish (.ret [])) :=
-  ⟨edge.emptyReturn lookup frames, fun _ _ _ mem fresh => (fresh mem).elim⟩
+    CutOperands R src child f b.store (.finish (.ret [])) :=
+  ⟨edge.emptyReturn lookup frames, True.intro⟩
 
 end Probe.FirstLaunch
 

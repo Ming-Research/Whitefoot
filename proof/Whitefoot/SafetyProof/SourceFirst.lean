@@ -14,12 +14,8 @@ def ExternalLive (t : Store) (child : Strand SourcePt) (dest : Place) : Prop :=
 /-- Data at a completed cut. Host values and handle counts are obtained
 from the original execution, and waiting and tail controls are excluded
 by the source and the launch. -/
-def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
+def ControlOperands (R : Reader) (src : SourceProgram)
     (child : Strand SourcePt) (f : Frame SourcePt) (t : Store) : Control SourcePt → Prop
-  | .ret _ =>
-    ∀ w : MemberAt, f.point.caller = some (.member w) →
-      ∀ v ∈ t.held f.act (child.redirect.map Prod.snd),
-        v ∉ b.store.held f.act (child.redirect.map Prod.snd) → v.releaseWork = false
   | .create _ _ _ dest _ | .share _ dest _ => ExternalLive t child dest
   | .host fn _ false dest ps _ =>
     ∃ sig ty written targets, R.declaration src fn = some (sig, ty, written) ∧
@@ -30,10 +26,10 @@ def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
 
 /-- Each cut concerns the next operand in its own store, including the
 empty cut and the control after the final access. -/
-def CutOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
+def CutOperands (R : Reader) (src : SourceProgram)
     (child : Strand SourcePt) (f : Frame SourcePt) (t : Store) : Row SourcePt → Prop
   | .outside _ => False
-  | .finish ctl => ControlOperands R src b child f t ctl
+  | .finish ctl => ControlOperands R src child f t ctl
   | .read p _ => (∃ h, t.get? (child.reached p) = some h) ∧
       ({kind := .read, place := child.reached p} : Access).admitted child.reach.holding = true
   | .consume p _ mark => (∃ h, t.get? (child.reached p) = some h) ∧
@@ -91,7 +87,7 @@ private theorem Edge.frameInputs
     (members : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src))
     (lookup : b.strand? y = some child) (frames : child.frames = [f])
     (cuts : ∀ row t events, RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
-      b.store row t events → CutOperands R src b child f t row) :
+      b.store row t events → CutOperands R src child f t row) :
     FrameInputs (R.started src start received) env b child f := by
   constructor
   · intro row t events path
@@ -110,17 +106,13 @@ private theorem Edge.frameInputs
       obtain ⟨allowed, _, value, fit⟩ := h
       exact edge.claimAt path value allowed fit
   intro t events ctl path
-  have h : ControlOperands R src b child f t ctl := cuts _ _ _ path
+  have h : ControlOperands R src child f t ctl := cuts _ _ _ path
   have wait := edge.noWait checks tells formed members lookup frames path
   obtain ⟨tail, ends⟩ := edge.firstControl formed lookup frames path
   cases ctl
   case ret vs =>
-    obtain ⟨rfl, shape⟩ := edge.returnShape checks tells lookup frames path
-    have clean : (t.held f.act (child.redirect.map Prod.snd)).any Held.releaseWork = false := by
-      apply edge.returnWork lookup frames
-      rcases shape with rfl | ⟨w, role, _⟩
-      · exact fun _ mem fresh => (fresh mem).elim
-      · exact h w role
+    obtain ⟨rfl, kept⟩ := edge.returnHeld checks tells lookup frames path
+    have clean := edge.returnWork (t := t) lookup frames (fun v mem fresh => (fresh (kept v mem)).elim)
     obtain ⟨ms,p,j,run,last,lt,cut,post⟩ := edge.history
     obtain ⟨_,_,_,_,_,_,_,L,batch⟩ := edge.indexed ms p j run last lt cut post
     have found := (batch.batch.children k.index _ (List.getElem?_eq_getElem L.index)).2
@@ -177,7 +169,7 @@ def FirstInputs (w : Witness R) (src : SourceProgram) (start : EntryStart) (rece
         ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved →
       ∀ child f, b.strand? y = some child → child.frames = [f] →
       ∀ row t events, RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
-        b.store row t events → CutOperands R src b child f t row)
+        b.store row t events → CutOperands R src child f t row)
 
 theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
@@ -236,7 +228,7 @@ theorem createBinding {kind : ObjKind} {walk : Owned → List ObjId} {value : Ow
     (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
       (ms (j+1)).store (.finish (.create kind walk value dest next)) t events)
     (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
-    CutOperands R src (ms (j+1)) child f t (.finish (.create kind walk value dest next)) := by
+    CutOperands R src child f t (.finish (.create kind walk value dest next)) := by
   intro a name eq _
   rw [target] at eq
   have root : Root.binding (y, 0) x = Root.binding a name := congrArg Place.root eq
@@ -249,7 +241,7 @@ theorem shareBinding {o : ObjId}
     (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
       (ms (j+1)).store (.finish (.share o dest next)) t events)
     (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
-    CutOperands R src (ms (j+1)) child f t (.finish (.share o dest next)) := by
+    CutOperands R src child f t (.finish (.share o dest next)) := by
   intro a name eq _
   rw [target] at eq
   have root : Root.binding (y, 0) x = Root.binding a name := congrArg Place.root eq
