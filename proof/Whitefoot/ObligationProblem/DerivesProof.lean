@@ -478,35 +478,6 @@ theorem rangeReferent_held {st : State σ} {t : Term} (h : rangeReferent st t = 
 
 /-! ## Clauses with what is known of reads through a reference parameter -/
 
-/-- `derivesStated_sound` where each read of the clauses beside the premises is
-sourced. -/
-theorem derivesFrom_sound (laws : StateLaws σ) {st : State σ} {us : List ReadUse} {ps hs : List Stated}
-    {g : Stated} (h : derivesFrom st us ps hs g = true) {f : RelFrame σ.toRelSetting} {v : SValuation}
-    (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) (hfold : ConstantsInStore σ.toRelSetting f)
-    (hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ us) (hgu : ∀ u ∈ g.readUses, FrameSources σ st v f [u])
-    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) (hhs : AllOwed f hs) : StatedOwed σ.toRelSetting f g := by
-  unfold derivesFrom at h
-  rw [Bool.and_eq_true] at h
-  refine derivesStated_sound laws h.2 hm ⟨hsrc.1, fun u hu => ?_⟩ hfold hhs hps
-  obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
-  rcases List.mem_append.1 hs with hs | hs
-  · rcases List.mem_append.1 hs with hs | hs
-    · exact (sourced_ok laws hm hsrc (List.all_eq_true.1 h.1 u (List.mem_flatMap.2 ⟨s, hs, hu⟩))).2 u
-        (List.mem_singleton.2 rfl)
-    · exact hsrc.2 u (hpu u (List.mem_flatMap.2 ⟨s, hs, hu⟩))
-  · rw [List.mem_singleton.1 hs] at hu
-    exact (hgu u hu).2 u (List.mem_singleton.2 rfl)
-
-theorem asks_sound (laws : StateLaws σ) {st : State σ} {us : List ReadUse} {ps : List Stated}
-    {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
-    (hfold : ConstantsInStore σ.toRelSetting f) (hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ us)
-    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : AskSound f (asks st us ps) := by
-  intro hs s hhs h
-  unfold asks at h
-  rw [Bool.and_eq_true] at h
-  exact derivesFrom_sound laws h.2 hm hsrc hfold hpu
-    (fun u hu => sourced_ok laws hm hsrc (List.all_eq_true.1 h.1 u hu)) hps hhs
-
 section Paths
 
 variable {f : RelFrame σ.toRelSetting} {st : State σ} {v : SValuation} {us : List ReadUse}
@@ -725,6 +696,50 @@ private theorem selection_cover (laws : StateLaws σ) (hw : st.WellFormed = true
 
 end Paths
 
+private theorem derivesSelected_sound (laws : StateLaws σ) {st : State σ} {hs ps : List Stated} {g : Stated}
+    (h : derivesSelected st hs ps g = true) {f : RelFrame σ.toRelSetting} {v : SValuation}
+    (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f ((hs ++ ps ++ [g]).flatMap Stated.readUses))
+    (hfold : ConstantsInStore σ.toRelSetting f) (hhs : AllOwed f hs)
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : StatedOwed σ.toRelSetting f g := by
+  unfold derivesSelected at h
+  dsimp only at h
+  obtain ⟨ready, checked⟩ := Bool.and_eq_true.1 h
+  have cover := selection_cover laws (Bool.and_eq_true.1 ready).1 hm hsrc hfold
+  exact derivesWith_sound laws (Bool.and_eq_true.1 checked).2 hm hsrc hfold cover hhs hps
+
+/-- `derivesStated_sound` where each read of the clauses beside the premises is
+sourced. -/
+theorem derivesFrom_sound (laws : StateLaws σ) {st : State σ} {us : List ReadUse} {ps hs : List Stated}
+    {g : Stated} (h : derivesFrom st us ps hs g = true) {f : RelFrame σ.toRelSetting} {v : SValuation}
+    (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) (hfold : ConstantsInStore σ.toRelSetting f)
+    (hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ us) (hgu : ∀ u ∈ g.readUses, FrameSources σ st v f [u])
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) (hhs : AllOwed f hs) : StatedOwed σ.toRelSetting f g := by
+  unfold derivesFrom at h
+  rw [Bool.and_eq_true] at h
+  suffices all : FrameSources σ st v f ((hs ++ ps ++ [g]).flatMap Stated.readUses) by
+    rcases Bool.or_eq_true.1 h.2 with direct | selected
+    · exact derivesStated_sound laws direct hm all hfold hhs hps
+    · exact derivesSelected_sound laws selected hm all hfold hhs hps
+  refine ⟨hsrc.1, fun u hu => ?_⟩
+  obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
+  rcases List.mem_append.1 hs with hs | hs
+  · rcases List.mem_append.1 hs with hs | hs
+    · exact (sourced_ok laws hm hsrc (List.all_eq_true.1 h.1 u (List.mem_flatMap.2 ⟨s, hs, hu⟩))).2 u
+        (List.mem_singleton.2 rfl)
+    · exact hsrc.2 u (hpu u (List.mem_flatMap.2 ⟨s, hs, hu⟩))
+  · rw [List.mem_singleton.1 hs] at hu
+    exact (hgu u hu).2 u (List.mem_singleton.2 rfl)
+
+theorem asks_sound (laws : StateLaws σ) {st : State σ} {us : List ReadUse} {ps : List Stated}
+    {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
+    (hfold : ConstantsInStore σ.toRelSetting f) (hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ us)
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : AskSound f (asks st us ps) := by
+  intro hs s hhs h
+  unfold asks at h
+  rw [Bool.and_eq_true] at h
+  exact derivesFrom_sound laws h.2 hm hsrc hfold hpu
+    (fun u hu => sourced_ok laws hm hsrc (List.all_eq_true.1 h.1 u hu)) hps hhs
+
 theorem derivesHeld_sound (laws : StateLaws σ) {st : State σ} {ps : List Stated} {g : Stated}
     (h : derivesHeld st ps g = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
     (hsrc : FrameSources σ st v f ((ps ++ [g]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
@@ -735,11 +750,7 @@ theorem derivesHeld_sound (laws : StateLaws σ) {st : State σ} {ps : List State
   · exact derivesStated_sound laws h hm hsrc hfold (fun _ h => by cases h) hps
   rw [Bool.or_eq_true] at h
   rcases h with h | h
-  · unfold derivesSelected at h
-    dsimp only at h
-    obtain ⟨ready, checked⟩ := Bool.and_eq_true.1 h
-    have cover := selection_cover laws (Bool.and_eq_true.1 ready).1 hm hsrc hfold
-    exact derivesWith_sound laws (Bool.and_eq_true.1 checked).2 hm hsrc hfold cover (fun _ h => nomatch h) hps
+  · exact derivesSelected_sound laws h hm hsrc hfold (fun _ h => nomatch h) hps
   · dsimp only at h
     rw [Bool.and_eq_true] at h
     have hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ (ps ++ [g]).flatMap Stated.readUses := by

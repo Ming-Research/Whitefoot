@@ -161,11 +161,13 @@ def pathRequests (st : State σ) (us : List ReadUse) (u : ReadUse) : List ReadUs
     then choices.map Prod.fst else [u]
   | none => [u]
 
-def derivesSelected (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
-  let us := (ps ++ [g]).flatMap Stated.readUses
+/-- Include the reads of proved type information in the request map.
+Only the preceding state justifies a replacement in that map. -/
+def derivesSelected (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
+  let us := (hs ++ ps ++ [g]).flatMap Stated.readUses
   st.WellFormed && us.any (fun u => u.selection == some false && u.term.belowSlot) &&
     let asked := us.flatMap (pathRequests st us)
-    !(State.listSame ReadUse.same us asked) && derivesWith st [] ps g asked
+    !(State.listSame ReadUse.same us asked) && derivesWith st hs ps g asked
 
 /-- Whether a read is the whole of a range the state resolves a reference to.
 A range is no value, so no comparison states that one is defined: the
@@ -306,7 +308,7 @@ def heldFacts (st : State σ) (us : List ReadUse) (ask : List Stated → Stated 
 /-- Whether a clause is derived from premises and clauses that hold with their
 reads defined, where each read of those and of the clause is sourced. -/
 def derivesFrom (st : State σ) (us : List ReadUse) (ps hs : List Stated) (g : Stated) : Bool :=
-  (hs.flatMap Stated.readUses).all (sourced st us) && derivesStated st hs ps g
+  (hs.flatMap Stated.readUses).all (sourced st us) && (derivesStated st hs ps g || derivesSelected st hs ps g)
 
 /-- `derivesFrom` of a clause of its own. -/
 def asks (st : State σ) (us : List ReadUse) (ps hs : List Stated) (s : Stated) : Bool :=
@@ -382,7 +384,7 @@ def heldIn (st : State σ) (us : List ReadUse) (ask : List Stated → List State
 /-- Whether a clause is derived from premises, with what is known of its reads
 through a reference parameter. -/
 def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
-  derivesStated st [] ps g || (derivesSelected st ps g ||
+  derivesStated st [] ps g || (derivesSelected st [] ps g ||
     let us := (ps ++ [g]).flatMap Stated.readUses
     us.any (fun u => u.selection.any fun a => (heldReferent false st us u.root a).isSome ||
         (heldReferent true st us u.root a).isSome) &&

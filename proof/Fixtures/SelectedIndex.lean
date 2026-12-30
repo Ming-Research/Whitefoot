@@ -17,7 +17,16 @@ private def selectionReport {σ : StateSetting} (st : State σ) (g : Stated) : S
   let positions := (onePath choices).map fun r =>
     ((r.readUses []).map (fun u => (u.root, positionSource st us u)), derivesStated st [] [] (.rel r))
   let mapped := derivesWith st [] [] g asked
-  s!"paths={choices.length}, positions={repr positions}, mapped={mapped}"
+  let hs := heldIn st us (fun hs ks => asks st us [] (hs ++ ks)) [] g
+  let uses := (hs ++ [g]).flatMap Stated.readUses
+  let (t, raw) := st.valuesFor (uses.map (·.root)) (entryVersion st) (some (uses.flatMap (pathRequests st uses)))
+  let m := { raw with requests := some uses }
+  let problem := do
+    let facts ← hs.mapM (Stated.checkedValues σ m · [])
+    let goal ← g.checkedValues σ m []
+    let p ← problemOf t (mappedTyped st t m uses) [] false goal facts (mappedMade m uses)
+    return (decide p.WellFormed, p.reads.map fun r => (r.atom, r.ver, Der.pathAtoms r.path))
+  s!"paths={choices.length}, positions={repr positions}, mapped={mapped}, held={hs.length}, inputs={m.inputs.length}, problem={repr problem}"
 
 private def check (what text : String) (expected : Nat) : IO Unit := do
   let some tree := treeOf text | throw (IO.userError s!"{what}: no tree")
