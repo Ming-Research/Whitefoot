@@ -18,3 +18,40 @@ repetition can be avoided with identical judgments. Check attribution by
 removing that repetition on the same inputs. Reject a claimed remedy if
 the repeated visits persist, counts merely move to another step, or a
 verdict changes. Count comparisons here, not elapsed seconds.
+
+## Baseline after the kernel switch
+
+[Fast run 52680308692](https://github.com/Ming-Research/Whitefoot/actions/runs/52680308692/job/163032533533)
+on `c583f2a4e044c4c7ee71fb26c385f9634505fac1` built the tests and both
+failed their growth assertions after successful source checks.
+
+`semantic::tests::binding_chains::repeated_type_arguments_share_identity_work`
+checked one concrete function per level including the root. The first six
+symbols agreed between the two inputs. Neither run executed the program.
+
+| Depth | Functions | Suffix input bytes | Order key bytes | Stable type bytes | Concrete type visits | Type renderer calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 | 6 | 537 | 11661 | 3508 | 434 | 399 |
+| 10 | 11 | 18368 | 394158 | 52713 | 8815 | 8325 |
+
+The suffix counts agree exactly with spelling `u8` at length 2, then
+`Pair<T,T>` at twice the previous length plus 7, adding two brackets
+per function. The byte counts are lengths, not allocation totals. The
+renderer also supplies scalar spellings to the identity writer. These
+calls do not imply a rejection was printed.
+
+`driver::rule_tests::expansion::nominal_work_within_the_limit` checked
+the reader of the interface. Lists count paths from S0 to the last
+declaration. Completions include other roots and the rest of the check.
+
+| Lists | FN-12 node visits | Source completions | Alias candidates | Type pairs popped | Lookup probes | Object scan entries | Stable type bytes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 64 | 960 | 313 | 1163162 | 1734846 | 43652 | 237508 | 41143 |
+| 128 | 1976 | 568 | 4391120 | 6795075 | 173447 | 770512 | 93587 |
+| 256 | 4016 | 1079 | 17110632 | 27016974 | 695178 | 2889180 | 211823 |
+
+Suffix and order key bytes were zero throughout. Lookup probes grew
+slightly faster proportionally than type pairs, which had the largest
+count. Each candidate begins a pair walk, so those columns overlap.
+Object scan entries include non-objects. They count visits, not repeated
+safety judgments. These counts do not attribute elapsed time.
