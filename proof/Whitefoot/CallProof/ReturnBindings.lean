@@ -1,4 +1,5 @@
 import Whitefoot.EventReads
+import Whitefoot.CallProof.HandBackVisit
 import Whitefoot.SafetyPremises.Composition
 import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.MemberSteps
@@ -175,3 +176,31 @@ theorem Handed.readsAt {R : Reader} {wit : Witness R} {src : SourceProgram} {env
 #print axioms handBackNamed
 
 end Kernel.DescribeProof.Loop
+
+namespace Kernel.CallProof
+
+/-- The source reading supplies the actual member and the launch path
+of each receiving binding. The execution determines which access of
+which name occurred, including reads that led to a skipped write. -/
+theorem HandBackSources.of_members {T : Type} {c : Started SiteCode}
+    {r : Realization T SourcePt} {env : Env} {ms : Nat → Machine SourcePt} {t : Nat}
+    (members : ∀ s st fr name owner names store events n a now,
+      HandBackAt c r env ms t n s st fr name owner names store events a now →
+      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ c.code.hasMember w = true ∧
+        fr.point.phase = memberReturnPhase ∧
+        ∀ key ∈ w.bound, (Place.binding fr.act key).outsideCopies = true →
+          HandBackPath c env ms t (w.owner fr.act key) fr.act) :
+    HandBackSources c r env ms t := by
+  intro s st fr name owner names store events n a now cut
+  obtain ⟨w, role, placed, phase, paths⟩ :=
+    members s st fr name owner names store events n a now cut
+  apply cut.source (other := w.owner fr.act)
+    (keys := w.bound.filter fun key => (Place.binding fr.act key).outsideCopies)
+    (DescribeProof.Loop.returnRow role placed phase fr.act)
+  intro key mem
+  obtain ⟨bound, outside⟩ := List.mem_filter.mp mem
+  exact paths key bound outside
+
+#print axioms HandBackSources.of_members
+
+end Kernel.CallProof

@@ -452,9 +452,14 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
               ⟨running, limit⟩ (by rw [frames, stack]) marked role placed phase resumes names
           have handed := DescribeProof.Loop.handedOfSteps (w := a) steps
           obtain ⟨declared, answers⟩ := handed.readsAt plain h free reach values
-          have eq := DescribeProof.Loop.returnRow role placed phase f.act
-          rw [names] at eq
-          exact ⟨resumes, .inr ⟨a.owner f.act, n, ns, u, es, fn, b, eq, plain, steps, body, declared, by rw [eq]; exact answers⟩⟩
+          have eq : Code.rowAt i.code f.point f.act =
+              Row.handBackEach f.act (a.owner f.act) (n :: ns) := by
+            have row := DescribeProof.Loop.returnRow role placed phase f.act
+            rw [names] at row
+            exact row
+          refine ⟨resumes, .inr ⟨a.owner f.act, n, ns, u, es, fn, b, eq, plain, steps, body, declared, ?_⟩⟩
+          rw [eq]
+          exact answers
       obtain ⟨resumes, reads⟩ := returned
       simp only [MemberControl.resumes, Bool.and_eq_true, Option.isNone_iff_eq_none] at resumes
       refine .inr ⟨resumes.1.1.1, reads, ?_⟩
