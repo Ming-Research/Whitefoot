@@ -104,11 +104,23 @@ def readSimple (w : Where) (n : Tree) : Got (Option StmtKind) :=
 
 /-! ## Proofs -/
 
+/-- Entry formers in body subtrees whose expressions and relations are not
+checked by the record reader. The `pbase` ends before any suffix of its place. -/
+def entrySites (f : Modules.FileId) : Nat → Tree → List Modules.Site
+  | 0, _ => []
+  | fuel + 1, n =>
+    let here := if n.prod == "pbase" && writes n "entry" then [nodeSpan f n] else []
+    here ++ n.kids.flatMap (entrySites f fuel)
+
+def entryReports (w : Where) (n : Tree) : Met :=
+  { unread := (entrySites w.file (steps n) n).map fun site => { site, form := .entryPlace } }
+
 /-- The paths a proof form writes. The proof itself is read from the parse
 tree by the judgments of chapters 8 and 10, and the record keeps the uses its
 names make [MOD-5]: an invariant's and those of its certificate's steps. -/
 def readProof (w : Where) (n : Tree) : Met :=
-  if n.prod == "apart_clause" || n.prod == "proof_use" then readUses { w with role := .certificateStep } n
+  if n.prod == "apart_clause" then readUses { w with role := .certificateStep } n ++ entryReports w n
+  else if n.prod == "proof_use" then readUses { w with role := .certificateStep } n
   else if n.prod == "invariant_stmt" then
     Met.join (n.kids.map fun k =>
       readUses { w with role := if k.prod == "proof_use" then .certificateStep else .invariant } k)
@@ -165,8 +177,7 @@ def blockAt : Nat → Where → List Nat → Nat → List Tree → Block
       { stmts := b.stmts ++ r.stmts, next := r.next, met := b.met ++ r.met }
 
 /-- A `stmt`. An `invariant` statement leaves none in the record. An `atomic`
-statement is reported whole, and nothing in it is read: the view has no form
-for it. -/
+statement is reported whole, with any entry former inside it. -/
 def stmtAt : Nat → Where → List Nat → Nat → Tree → Block
   | 0, w, _, k, n => .unread w n k
   | fuel + 1, w, scope, k, s =>
@@ -183,7 +194,7 @@ def stmtAt : Nat → Where → List Nat → Nat → Tree → Block
           (bounds.2 ++ headerProofs w n)
       else if n.prod == "invariant_stmt" then { next := k, met := readProof w n }
       else if n.prod == "atomic_stmt" then
-        { next := k, met := { unread := [{ site := nodeSpan w.file n, form := .atomicStmt }] } }
+        { next := k, met := { unread := [{ site := nodeSpan w.file n, form := .atomicStmt }] } ++ entryReports w n }
       else
         match childOf n ["value_if", "value_match"], leaf? n .ident with
         | some v, some x =>

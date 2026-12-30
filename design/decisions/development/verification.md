@@ -360,7 +360,8 @@ With at least half the rebuilt library modules timed, formal splits try up to te
 - rejected: an agent proposed tuning only target order and single moves; the architect rejected it for the owner, because moving one target can leave its dependencies on both machines, and the replay showed a gain for grouping (data: `research/investigations/test-economy/lean-formal-load.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean check estimated at 600 s or more that waited under 30 s tries six machines, then three, up to 81 fast jobs, else one, and `proof` judges it.
+A fast Lean check estimated at 600 s or more that waited under 30 s tries six machines, then three, up to 96 fast jobs, else one, and `proof` judges it.
+- replaced: A limit of 81 fast jobs was on main; the architect changed it for the owner, because in half a day it left 45 of 108 checks longer than 30 minutes on one machine, while the median minute used 77 of 120 machines (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: A limit of 72 fast jobs was on main; the architect changed it for the owner, because it kept 47 long checks on one machine in two hours and the replay at 81 with 84 for the switch divided nine more (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: A limit of 84 for the engine's kernel switch and 81 for the rest was on main; the architect changed it for the owner, because the exception was to end with the switch, which has merged (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed 84 for every request; the architect rejected it for the owner, because four more checks divided in the replay but only 36 places remained at admission against 35 possible formal jobs (data: `research/investigations/test-economy/lean-split-fast.md`).
