@@ -341,6 +341,7 @@ import Fixtures.MemberEntry
 import Fixtures.MemberFirst
 import Fixtures.FirstWrite
 import Fixtures.FirstLaunch
+import Fixtures.FirstHostOperands
 import Fixtures.LaunchValues
 import Fixtures.LaunchRows
 import Fixtures.MemberLaunch
