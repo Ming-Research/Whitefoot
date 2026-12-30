@@ -1,5 +1,5 @@
 import Whitefoot.CallProof.RowNodes
-import Whitefoot.DescribeStatements.Premises
+import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.SafetyPremises.Calls
 
 /-! The origin of a supplied activation, before any entry-value proof.
@@ -72,36 +72,139 @@ When the endpoint is the new frame's first attempt, use that frame directly. -/
 theorem first (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsResolveByStep prog r)
     {y : StrandId} {z : Strand P} {f : Frame P} (now : RunningFrame c env (ms p) y z f)
     (seen : SuppliedRun r ms p f.act) :
-    ∃ j s st g, j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) f.act ∧
+    ∃ j s st g ctl, j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) f.act ∧
+      RowAt c env (ms j) s st g ctl ∧
+      (∀ entry args rel, ctl ≠ .tail entry args rel) ∧
+      (∀ members cells next, ctl ≠ .overlap members cells next) ∧
       FirstRuns c env ms j f.act (j + 1) := by
   obtain ⟨j, s, st, g, gn, k, gf, gb, site, fd, lt, edge, node, reach, call, lookup, body, _⟩ :=
     origin run laid paths seen
-  refine ⟨j, s, st, g, lt, edge, ?_⟩
+  have stays : ∀ target facts, gb.node k ≠ .tail target facts := by
+    intro target facts tail
+    have direct : facts.directSelf = true := by
+      have ok := (laid.node node.fn node.body reach).2
+      rw [tail] at ok
+      cases d : facts.directSelf with
+      | true => rfl
+      | false =>
+        exfalso
+        simp [nodeCheck, fn10Check, d] at ok
+    rw [tail] at call
+    change some target = some site at call
+    obtain rfl : target = site := Option.some.inj call
+    rw [paths.selfTail gn gf gb k _ facts node.fn node.body tail direct] at lookup
+    obtain rfl := Option.some.inj (lookup.symm.trans node.fn)
+    exact absurd (node.body.symm.trans body) (Option.some_ne_none _)
+  obtain ⟨_, _, look, owes, mode, _, frames⟩ := edge.running
+  obtain ⟨store, evs, ctl, _, _, ran, _⟩ := ReplaySteps.rowNext edge.step look owes mode frames
+  have row : RowAt c env (ms j) s st g ctl := ⟨edge.running, store, evs, ran⟩
+  obtain ⟨noTail, noSite⟩ := call_control laid row node reach call stays
+  refine ⟨j, s, st, g, ctl, lt, edge, row, noTail, noSite, ?_⟩
   rcases Nat.lt_or_eq_of_le (show j + 1 ≤ p from lt) with later | last
-  · have stays : ∀ target facts, gb.node k ≠ .tail target facts := by
-      intro target facts tail
-      have direct : facts.directSelf = true := by
-        have ok := (laid.node node.fn node.body reach).2
-        rw [tail] at ok
-        cases d : facts.directSelf with
-        | true => rfl
-        | false =>
-          exfalso
-          simp [nodeCheck, fn10Check, d] at ok
-      rw [tail] at call
-      change some target = some site at call
-      obtain rfl : target = site := Option.some.inj call
-      rw [paths.selfTail gn gf gb k _ facts node.fn node.body tail direct] at lookup
-      obtain rfl := Option.some.inj (lookup.symm.trans node.fn)
-      exact absurd (node.body.symm.trans body) (Option.some_ne_none _)
-    obtain ⟨_, _, look, owes, mode, _, frames⟩ := edge.running
-    obtain ⟨store, evs, ctl, _, _, ran, _⟩ := ReplaySteps.rowNext edge.step look owes mode frames
-    have row : RowAt c env (ms j) s st g ctl := ⟨edge.running, store, evs, ran⟩
-    obtain ⟨noTail, noSite⟩ := call_control laid row node reach call stays
-    exact first_run run later edge row noTail noSite
+  · exact first_run run later edge row noTail noSite
   · rw [last]
     exact ⟨lt, ⟨y, z, f, now, rfl⟩, fun _ _ _ _ _ _ => by omega⟩
 
+/-- An entry established at the issuing turn suffices at a later attempt.
+The original run supplies the suffix, and the activation identifies the
+definition even if other strands have called the same instance. -/
+theorem through {R : Reader} {w : Witness R} {src : SourceProgram}
+    {start : EntryStart} {received : start.Formed} {permits : HostPermits}
+    {history : Nat → Machine SourcePt} {j : Nat} {s₀ s : StrandId}
+    {st₀ st : Strand SourcePt} {f₀ f : Frame SourcePt}
+    {fn : String} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty}
+    {written : List (R.setting src).Ty}
+    (run : RunTo (R.started src start received) env history p)
+    (base : R.TrustedBase permits src env start)
+    (laid : letI := R.bodyTypes src; Laid (R.functions src) (R.started src start received) (w.realization src))
+    (paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src))
+    (placed : PointsPlaced w src) (lt : j < p)
+    (began : RunningFrame (R.started src start received) env (history (j + 1)) s₀ st₀ f₀)
+    (now : RunningFrame (R.started src start received) env (history p) s st f)
+    (same : f₀.act = f.act) (outside : ¬ R.InSource src f.point)
+    (entry : (R.layout src).entry fn = some f₀.point)
+    (marked : (R.layout src).supplied f₀.point = some fn)
+    (declared : R.declaration src fn = some (sig, ty, written))
+    (meets : EntryMeets (R.setting src) sig
+      (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ (history (j + 1)))) :
+    ∀ why, stepStrand (R.started src start received) env (history p) s ≠ .stop (.stuck why) := by
+  letI := R.bodyTypes src
+  obtain ⟨_, frames⟩ := now.2.2.2.2.2
+  obtain ⟨_, frames₀⟩ := began.2.2.2.2.2
+  have top : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
+  have top₀ : f₀ ∈ st₀.frames := by rw [frames₀]; exact List.mem_cons_self
+  obtain ⟨name, point, kept⟩ := laid.one_function paths run
+    (List.mem_of_find?_eq_some now.2.2.1) top
+  have here : (R.layout src).supplied f.point = some fn := by
+    cases point with
+    | node _ _ site _ =>
+      have site : (R.layout src).site f.point = some (name, _) := site
+      exact absurd (placed.source _ (.inl (by rw [site]; rfl))) outside
+    | ended last =>
+      have last : w.memberEnd f.point = some name := last
+      exact absurd (placed.source _ (.inr (by rw [last]; rfl))) outside
+    | supplied lookup body _ tag =>
+      have earlier := (kept ⟨_, lookup, body⟩).2 (j + 1) lt st₀
+        (List.mem_of_find?_eq_some began.2.2.1) f₀ top₀ same
+      cases earlier with
+      | node lookup' body' _ _ =>
+        obtain rfl := Option.some.inj (lookup.symm.trans lookup')
+        rw [body] at body'
+        cases body'
+      | ended last =>
+        rw [(laid.members.2.2.1 fn _ entry).2] at last
+        cases last
+      | supplied _ _ _ tag₀ =>
+        have eq : name = fn := Option.some.inj (tag₀.symm.trans marked)
+        exact tag.trans (congrArg some eq)
+  intro why
+  rw [stepStrand_started]
+  exact (base.definitions (history (j + 1)) (history p) s₀ s st₀ st f₀ f fn sig ty written
+    ⟨reaches_started.1 began.1, began.2⟩ entry marked
+    (reaches_started.1 (run.reaches (i := j + 1) (j := p) lt (Nat.le_refl _)))
+    ⟨reaches_started.1 now.1, now.2⟩ same.symm here declared meets).1 why
+
+/-- Reduce a non-source attempt to entry evidence on its own issuing
+edge. The callback sees the actual control even for an immediate attempt.
+It owes only the entry, never progress of the supplied frame. -/
+theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
+    {start : EntryStart} {received : start.Formed} {permits : HostPermits}
+    {history : Nat → Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunTo (R.started src start received) env history p)
+    (accepts : R.Accepts src) (calls : CallPremises w src env start received)
+    (base : R.TrustedBase permits src env start)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src))
+    (placed : PointsPlaced w src)
+    (now : RunningFrame (R.started src start received) env (history p) s st f)
+    (outside : ¬ R.InSource src f.point)
+    (install : ∀ j y z g ctl s₀ st₀ f₀, j < p →
+      BeginsAt (R.started src start received) env (history j) y z g (history (j + 1)) f.act →
+      RowAt (R.started src start received) env (history j) y z g ctl →
+      (∀ entry args rel, ctl ≠ .tail entry args rel) →
+      (∀ members cells next, ctl ≠ .overlap members cells next) →
+      RunningFrame (R.started src start received) env (history (j + 1)) s₀ st₀ f₀ →
+      f₀.act = f.act →
+      ∃ fn sig ty written, (R.layout src).entry fn = some f₀.point ∧
+        (R.layout src).supplied f₀.point = some fn ∧
+        R.declaration src fn = some (sig, ty, written) ∧
+        EntryMeets (R.setting src) sig
+          (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ (history (j + 1)))) :
+    ∀ why, stepStrand (R.started src start received) env (history p) s ≠ .stop (.stuck why) := by
+  letI := R.bodyTypes src
+  have laid := basis accepts calls base free
+  obtain ⟨_, frames⟩ := now.2.2.2.2.2
+  have top : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
+  have seen := current (w := w) run laid paths placed (List.mem_of_find?_eq_some now.2.2.1) top outside
+  obtain ⟨j, y, z, g, ctl, lt, edge, row, tail, site, initial⟩ := first run laid paths now seen
+  obtain ⟨s₀, st₀, f₀, began, same⟩ := initial.runs
+  obtain ⟨_, _, _, _, entry, marked, declared, meets⟩ :=
+    install j y z g ctl s₀ st₀ f₀ lt edge row tail site began same
+  exact through (w := w) (j := j) run base laid paths placed lt began now same outside
+    entry marked declared meets
+
+#print axioms excluded
+#print axioms through
 #print axioms basis
 #print axioms current
 #print axioms origin
