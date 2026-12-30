@@ -75,6 +75,17 @@ def passed (readsKey : Bool) : Lowered :=
         nd [retUnit] []] }],
     facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes"))] }
 
+/-- The referenced element must be a byte, and a reference to an
+array does not itself denote a byte run. -/
+private def savedOrigin (t : T) (syms : List (Sym × String)) : Bool :=
+  keysTyped cells { params := [("k", t, .ref)], syms } entry
+
+#eval expectEq "a saved key needs one capture of a contiguous byte run"
+  [savedOrigin "Range<u8>" [(5, "k")], savedOrigin "Range<u64>" [(5, "k")],
+   savedOrigin "Array<u8>" [(5, "k")], savedOrigin "Range<u8>" [],
+   savedOrigin "Range<u8>" [(5, "k"), (5, "k")], savedOrigin "Range<u8>" [(5, "k"), (6, "k")]]
+  [true, false, false, false, false, true]
+
 /-- Keep the layout identical in every dependency test. The nested
 operand selects the array inside a present map entry. No event uses
 the table, so event-only checks would accept even a cycle. -/
