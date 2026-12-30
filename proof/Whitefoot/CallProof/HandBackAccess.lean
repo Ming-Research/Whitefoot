@@ -81,6 +81,25 @@ theorem HandBackPath.atLaunch (path : HandBackPath c env ms t d x)
   exact ⟨begun_allocated (run.before le) (begun_at run le (prior.begun lt) old) old,
     it, prior, members, cells, next, site⟩
 
+/-- A receiver still holding a reference after the turn cannot be
+selected by a reference parameter at the layer's first run. The caller
+must establish retention through the rest of the row and frame exit. -/
+theorem handBack_separate {K : Type} {prog : Prog T K} {j e : Nat} {root : Root}
+    (refs : ReferencesKept c env prog r ms p) (lt : t < p)
+    (first : FirstRuns c env ms j A e) (et : e ≤ t)
+    (held : (ms (t + 1)).store.holdsReference root = true) :
+    ¬ RefersTo (ms e).store A root := by
+  rintro ⟨key, sel, selected, atRoot⟩
+  have has : (ms e).hasFrame A := by
+    obtain ⟨_, _, _, run, rfl⟩ := first.runs
+    exact running_has run
+  have absent : (ms (t + 1)).store.holdsReference root = false :=
+    atRoot (fun R => (ms (t + 1)).store.holdsReference R = false)
+      (refs.referents e (t + 1) A key sel (Nat.le_trans et (Nat.le_of_lt lt))
+        (Nat.succ_le_of_lt lt) has selected)
+  exact Bool.false_ne_true (absent.symm.trans held)
+
+#print axioms handBack_separate
 #print axioms HandBackPath.receiver
 #print axioms HandBackPath.atLaunch
 
