@@ -398,3 +398,25 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   iterationCut L batch lookup top atSite loop found counts counter cut
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- The return case needs no symbolic header or binder hypothesis. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) (formed : SitesFormed code.code)
+    {row : Row SourcePt} {t : Store} {events : List RowEvent}
+    (cut : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store row t events) :
+    ∃ fn, code.code.base.source.fn? site.fn = some fn ∧ f.point.phase ≠ 5 ∧
+      ((∃ body idx, blockAt fn.body (site.first ++ [0]) = some body ∧
+        firstRunnable body 0 = some idx ∧ f.point.pos = site.first ++ [0,idx] ∧ f.point.phase = 0) ∨
+       (row = .finish (.ret []) ∧ t = (ms (j+1)).store ∧ events = [])) :=
+  formedIterationCut L batch lookup top atSite loop formed cut
+
+end Probe.MemberArguments
