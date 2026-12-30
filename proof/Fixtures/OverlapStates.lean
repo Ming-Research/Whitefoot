@@ -1851,6 +1851,18 @@ private def payloadMode (through deliver : Bool) : Option Bool := do
     let first ← stmtAt f.body [0, 0, 1]
     let prior := [(q, mode .u64)]
     let d := SiteTypes.read src
+    -- Looking up the field before removing the explicit borrow loses the binder.
+    -- formsAt alone cannot distinguish a missing type from a reference.
+    let initial ← stmtAt f.body [0]
+    let m ← valueForm? initial.stmt
+    let e ← m.kids.find? (·.prod == "expr")
+    let readTy := d.expr DeclaredPlaces.params src f.name [("r", param)]
+    let raw ← readTy e
+    let dispatched ← readTy (dispatchedExpr e)
+    let (_, field) ← d.base.payloadField dispatched "Ok" "value"
+    guard (raw.same param && (d.base.payloadField raw "Ok" "value").isNone &&
+      dispatched.same (.owned (Ty.prelude "Result" [.u64, .u64])) &&
+      field.same (.owned .u64))
     let inserted := deliveryTypes f [0, 0, 1] first.stmt prior
       (d.expr DeclaredPlaces.params src f.name [("q", mode .u64)])
     guard ((inserted.lookup b.name).any (·.same (mode .u64)) &&
