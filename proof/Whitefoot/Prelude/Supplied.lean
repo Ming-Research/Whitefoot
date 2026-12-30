@@ -372,12 +372,17 @@ structure Application where
   types : List Ty
   consts : List CArg := []
 
+/-- Definition builders and the caller's release walks share the
+execution's ordering of map entries. -/
+def executionCells (inv : Inventory) (inputs : Inputs) : TypeCells Ty :=
+  { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
+
 /-- Both representations of a linked point select and rename the same
 instances. Only the addresses passed to the row builders differ. -/
 def linkDefinitions (inv : Inventory) (inputs : Inputs) (instances : List Application)
     (enter resume : Nat → P) : Option (List (Definition P)) := do
   guard (instances.map (·.id)).Nodup
-  let tc := { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
+  let tc := executionCells inv inputs
   instances.zipIdx.mapM fun (app, i) => do
     let selected ← specializationOf app.name app.types app.consts inv
     let d ← supply tc inputs selected.fn app.types selected.consts (enter i) (resume i)

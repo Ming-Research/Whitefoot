@@ -28,7 +28,6 @@ def resumePt (i : Nat) : SourcePt := { suppliedPt i with phase := 1 }
 def sourceDefinitions (inv : Inventory) (inputs : Inputs) (apps : List Application) :=
   linkDefinitions inv inputs apps suppliedPt resumePt
 
-/-- A row's point in the linked code. -/
 /-- Only the two reserved addresses can name a supplied row. The
 definition table decides whether that index and phase exist. -/
 def suppliedPoint? (q : SourcePt) : Option (Nat × Bool) :=
@@ -55,6 +54,7 @@ theorem suppliedPoint?_eq {q : SourcePt} {i : Nat} {first : Bool} :
     subst q
     cases first <;> simp [suppliedPoint?, suppliedPt]
 
+/-- A call can enter a definition only at its first row. -/
 def linkPoint (q : SourcePt) (_ : List Passed) : CallPoint SourcePt :=
   match suppliedPoint? q with
   | some (i, true) => .enter i
@@ -136,6 +136,6 @@ def LinkedCode.ofSource (inv : Inventory) (inputs : Inputs) (prm : RowParams) (s
     (apps : List Application) (calls : List ((String × Nat) × CallName)) : Option (LinkedCode SourcePt) :=
   LinkedCode.ofInstances inv inputs src.entryPt apps fun defs =>
     sourceRowWith linkPoint
-      (linkedParams prm (L3.actualCells inv L3.segmentsLengths) apps (defs.map (·.fn)) calls) src info
+      (linkedParams prm (executionCells inv inputs) apps (defs.map (·.fn)) calls) src info
 
 end Kernel.Prelude

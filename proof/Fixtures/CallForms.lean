@@ -156,7 +156,7 @@ def link (text : String) (picks : List Pick := []) (handles : List (String × St
   let calls ← namedCalls src noEnd picks
   let apps : List Application := picks.zipIdx.map fun ((name, types, consts), i) =>
     { id := s!"{name}#{i}", name, types, consts }
-  let tc := L3.actualCells inv L3.segmentsLengths
+  let tc := executionCells inv env.inputs
   let prm := withCancellationReleases tc (typed (params handles)) owners
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
   return { src, code, prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
