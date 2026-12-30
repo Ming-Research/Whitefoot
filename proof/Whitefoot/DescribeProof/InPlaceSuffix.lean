@@ -85,7 +85,7 @@ private theorem assignment_closes (straight : reach.redirect = [])
 
 /-- The control following the target write determines which prefix to
 replay. This also covers an occupied target whose old value is a reference. -/
-theorem second_assignment_unselected {R : Reader} {src : SourceProgram}
+theorem second_assignment_history {R : Reader} {src : SourceProgram}
     {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {initial : State (R.setting src)}
@@ -104,8 +104,14 @@ theorem second_assignment_unselected {R : Reader} {src : SourceProgram}
     (target : move.stmt.kids.find? (·.prod == "place") = some p)
     (expr : move.stmt.kids.find? (·.prod == "expr") = some e)
     (ordinary : ∀ q, ctl = .goto q → q.caller = none)
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl) :
-    Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct name.2) := by
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
+    {next : Machine SourcePt} {current : State (R.setting src)} {b : ArrivalAt (R.setting src)}
+    (ends : EndsQuiet m next s events) (before : RootsFrom initial current)
+    (bound : RefsLast initial f.readAct next.trace b)
+    (valid : ∀ root, (R.setting src).refValid b.history root = refValid next.trace root)
+    (place : b.place = (R.reading src m prior s f).place) :
+    historyLeft current b b name.2 = true := by
+  refine second_history ends before bound valid place member ?_
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 member
   have mem : x ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_cons_self
   have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) mem
@@ -217,6 +223,6 @@ theorem SecondSpent.after_operation {R : Reader} {src : SourceProgram}
     historyLeft current b b name.2 = true := by
   have ran := operation_continuation found row resolved read item shape called
   obtain ⟨suffix, rfl, later⟩ := quiet _ _ _ _ _ ran
-  exact spent.history later ends before bound valid place member
+  exact second_history ends before bound valid place member (spent name member suffix later)
 
 end Kernel.DescribeProof.InPlaceCalls

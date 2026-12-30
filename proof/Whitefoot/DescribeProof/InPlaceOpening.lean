@@ -196,19 +196,19 @@ def SecondSpent (made : Machine SourcePt) (s : StrandId) (g : Frame SourcePt)
     Unselected (made.emit s ((own ++ suffix).map RowEvent.toEvKind)).trace (.binding g.readAct name.2)
 
 /-- A quiet end of control preserves the exclusion established by the
-operand walk. Compare the roots still present when this binding leaves. -/
-theorem SecondSpent.history {R : Reader} {src : SourceProgram}
+whole row, including any displaced binding. Compare the roots still present when this binding leaves. -/
+theorem second_history {R : Reader} {src : SourceProgram}
     {made next : Machine SourcePt} {earlier : List (Machine SourcePt)} {s : StrandId}
-    {g : Frame SourcePt} {move : PartMove} {own suffix : List RowEvent}
+    {g : Frame SourcePt} {move : PartMove} {events : List RowEvent}
     {first current : State (R.setting src)} {b : ArrivalAt (R.setting src)}
-    (spent : SecondSpent made s g move own) (quiet : ∀ ev ∈ suffix, ¬ Binds ev)
-    (ends : EndsQuiet made next s (own ++ suffix))
+    (ends : EndsQuiet made next s events)
     (before : RootsFrom first current) (bound : RefsLast first g.readAct next.trace b)
     (valid : ∀ root, (R.setting src).refValid b.history root = refValid next.trace root)
     (place : b.place = (R.reading src made earlier s g).place)
-    {name : String × String} (member : name ∈ move.names g.point.pos) :
+    {name : String × String} (member : name ∈ move.names g.point.pos)
+    (off : Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.readAct name.2)) :
     historyLeft current b b name.2 = true := by
-  refine spent_history_left before bound valid ?_ (ends.unselected (spent name member suffix quiet))
+  refine spent_history_left before bound valid ?_ (ends.unselected off)
   obtain ⟨⟨z, _⟩, _, rfl⟩ := List.mem_map.1 member
   rw [place]
   exact reading_place (binder_own z g.point.pos)
