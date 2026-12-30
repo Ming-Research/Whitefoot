@@ -417,7 +417,8 @@ theorem wordReached {code : Started SiteCode} {env : Env} {m : Machine SourcePt}
     have mem := List.mem_of_find?_eq_some found
     rw [ReplayPlaces.redirectOf] at mem
     obtain ⟨act, name, eq⟩ := redirectBindings reach child (List.mem_of_find?_eq_some lookup) _ mem
-    have hit : cell.covers ⟨.word o, []⟩ = true := List.find?_some found
+    have hit := List.find?_some found
+    change cell.covers ⟨.word o, []⟩ = true at hit
     obtain ⟨_, _, part, over⟩ := (CellPlaces.covers_iff _ _).mp hit
     have bad : Root.word o = .binding act name := (ov_covers_iff.mp over).1.trans (part.root.trans eq)
     cases bad
