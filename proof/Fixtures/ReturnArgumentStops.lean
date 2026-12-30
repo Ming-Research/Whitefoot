@@ -119,4 +119,43 @@ private def exactCut : Option (Bool × Bool × Bool × Bool) := do
 
 #guard exactCut == some (true, false, false, false)
 
+/-- Synthetic expression walk, independent of the function's declared
+arity. The first move has happened when the second item stops. The
+third item must still be present. -/
+private def ordinaryCut : Option (Bool × Bool × Bool × Bool) := do
+  let (src, rd, s, q) ← UnreachedReads.reading true "return move c, p^[i][q^], move b;"
+  let (st, a, v) ← UnreachedReads.third 5 true q
+  let [x, y, z] := rowExprs s.stmt | none
+  let [first] := x.kids | none
+  let [second] := y.kids | none
+  let [third] := z.kids | none
+  let (head, _) ← atomActs rd "first" 60 first
+  let (tail, _) ← atomActs rd "second" 60 second
+  let (last, _) ← atomActs rd "third" 60 third
+  let some (.write _ _ .consumed _) := head.getLast? | none
+  let some (.write _ _ .consumed _) := last.getLast? | none
+  let act := ArrayLayoutProbe.act
+  let walk := withExprs (Q := SourcePt) Fixture.params src act rd.names 60
+  let .ok mid events (.ret [_]) := execRow {} (walk [x] fun
+    | [.owned w] => .finish (.ret [w])
+    | _ => .outside "wrong first item") a.store [] | none
+  let c := Place.binding act (← rd.names.lookup "c")
+  let b := Place.binding act (← rd.names.lookup "b")
+  guard ((mid.get? c).isNone && (mid.get? b).isSome)
+  let done : List Held → Row SourcePt := fun _ => .outside "completed"
+  let .stuck full := execRow {} (walk [x, y, z] done) a.store [] | none
+  let .stuck suffix := execRow {} (walk [y] done) mid events | none
+  guard (full == past && suffix == full)
+  let site ← tail.getLast?
+  let path ← site.place?
+  let before := head ++ tail.dropLast
+  let cut := evaluating (path.namesTo 1) before
+  let check := fun acts => OperationSites.lastGives acts site &&
+    ((StatementInstances.takeActs v st acts a v).any fun (atCut, w) =>
+      (atCut.store.get? c).isNone && (atCut.store.get? b).isSome &&
+      RowActsInstances.pastRun (st.applyAll acts) w site)
+  return (check cut, check (cut.drop head.length), check before, check (cut ++ last))
+
+#guard ordinaryCut == some (true, false, false, false)
+
 end ReturnArgumentStops
