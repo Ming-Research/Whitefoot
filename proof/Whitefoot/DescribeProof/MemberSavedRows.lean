@@ -55,7 +55,7 @@ variable {pt : SourcePt} {c : SiteCode} {a : ActId} {r : StrandReach} {t u : Sto
   {es : List RowEvent} {ctl : Control SourcePt}
 
 private theorem emptyNext (w : MemberAt) (plain : pt.caller = none) : EmptyRefs (w.next pt) := by
-  unfold EmptyRefs bundle MemberAt.next
+  unfold MemberAt.next
   rw [plain]
   split <;> rfl
 
@@ -211,8 +211,9 @@ private theorem sameSite {site : SourceSite} (good : c.Good pt)
     | member w =>
       have ne := strict w (by simp [SourcePt.inside, role])
       by_cases same : z.first = pt.pos
-      · cases z.form <;> simp [same, ne]
-      · simp [same]
+      · cases z.form <;> try rfl
+        simp [same, bne_iff_ne.mpr ne]
+      · simp only [beq_eq_false_iff_ne.mpr same, Bool.and_false, Bool.false_and]
 
 private theorem siteSaves {site : SourceSite} (good : c.Good pt) (at_ : c.siteAt pt = some site)
     (plain : r.redirect = [])
