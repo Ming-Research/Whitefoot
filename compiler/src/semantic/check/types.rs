@@ -2059,6 +2059,12 @@ impl<'unit> TypeContext<'unit> {
                                 result.local.push(self.atomic_const_order(*value)?)
                             }
                             GenericArgument::Function(_) => {
+                                // [SHARE-2] Only one target can have a generic state.
+                                // All others are std.time.CancelState (see the
+                                // property table test). Its rank, module and
+                                // declaration distinguish it before this component.
+                                // No comparison of two targets in an accepted
+                                // statement can reach a function digest.
                                 result.local.push(self.stable_argument_spelling(*key, *argument)?)
                             }
                         }

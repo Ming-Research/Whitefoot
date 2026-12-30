@@ -93,6 +93,10 @@ fn the_built_table_is_the_specifications() {
         .filter(|cells| cells.settles == Settles::Yes)
         .map(|cells| format!("{}::{}", cells.module, cells.name))
         .collect::<Vec<_>>();
+    // Atomic ordering relies on every additional target being this
+    // non-generic state [SHARE-2]. A new settling type needs a review.
+    assert!(TABLE.rows.iter().chain([&TABLE.host_row])
+        .all(|row| !row.cells.settles.contains(&Settles::Yes)));
     assert_eq!(settling, ["time::CancelState"]);
     assert_eq!(
         changing,
