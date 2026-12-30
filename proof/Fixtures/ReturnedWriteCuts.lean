@@ -347,3 +347,30 @@ example {w x : Owned} {p q : Path} (pre : p <+: q) (same : w.at? p = x.at? p) :
   rw [rel_at?_append, rel_at?_append, same]
 
 end ReturnedWriteCuts
+
+namespace ReturnedWriteCuts
+
+open Kernel Kernel.ReferentVersions
+
+-- The interval may update sibling fields and slots. Its destinations
+-- must have an ordinary address type before each update.
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {a : ArrivalAt σ} {last : Store} {T : Type} [DecidableEq T]
+    {body : Body T} {act : ActId} {known : List (String × FormalReads)}
+    (S : RowStart known body act st a) (tc : TypeCells T) (rt : Root → Option T)
+    (windows : ∀ r d z keys, st.formal? r = some d → a.capture d = some (.ref z keys) →
+      ∀ e ∈ body.row, e.cat = .writes → e.path.param = d.parameter →
+      (∃ i, RowStep.measure i ∈ e.path.steps) →
+      (∀ f ∈ body.row, f.cat = .writes → f.path.param = d.parameter →
+        f.path.below <+: e.path.below → f.path.below = e.path.below) →
+      ∃ c j b u, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
+        RowEdit.addressTy tc a.store rt c = some b ∧ tc.elem b = some u)
+    (edits : a.store = last ∨ Relation.TransGen (fun s t : Store =>
+      ∃ p value ty, s.put p value = some t ∧ RowEdit.addressTy tc s rt p = some ty ∧
+        ∃ q ∈ writeEntryPlaces a.entry body act, q.covers p = true) a.store last) :
+    MeasuresKeptAtReturn body.row st info v a last :=
+  S.measures_of_typed_edits tc rt windows edits
+
+#print axioms Kernel.ReferentVersions.RowStart.measures_of_typed_edits
+
+end ReturnedWriteCuts
