@@ -2354,6 +2354,7 @@ import Whitefoot.DescribeProof.Returns.ValueCalls
 import Whitefoot.DescribeProof.Returns.Binding
 import Whitefoot.DescribeProof.Returns.BindingCuts
 import Whitefoot.DescribeProof.Returns.Contribution
+import Whitefoot.DescribeProof.Returns.ResultPath
 import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Arrival
 import Whitefoot.DescribeProof.Returns.BeforeCall
