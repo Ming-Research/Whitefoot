@@ -129,10 +129,41 @@ def ready (hi : Nat) : Bool :=
 #guard ready 1
 #guard !ready 2
 
+-- The caller supplied one slot. A second is out of bounds, and substituting
+-- an empty capture for the one selected cannot pass the same step.
+local instance : DecidableEq σ.Ty := inferInstanceAs (DecidableEq MT)
+
+def takesInterval (hi captured : Nat) : Bool :=
+  let v := { values hi with own := (values captured).own }
+  (StatementInstances.takeAct (fun _ _ _ h => h) v (before hi) v arrived form).isSome
+
+#guard takesInterval 0 0
+#guard takesInterval 1 1
+#guard !takesInterval 2 2
+#guard !takesInterval 1 0
+#guard !StatementInstances.slotsB σ (some partTy) refTy passed
+
+-- [REF-4] At the upper endpoint of the one-slot parameter, [1..1]
+-- captures no slots. [0..1] cannot substitute another slot of the array.
+def takesSelection (step : Act σ) (capture : Held) (a : ArrivalAt σ := arrived) : Bool :=
+  let v := { values 1 with own := fun x => if x == "same" then some capture else (values 1).own x }
+  (StatementInstances.takeAct (fun _ _ _ h => h) v (before 1) v a step).isSome
+
+def atEnd : Act σ :=
+  .formRange "same" "size" "part^" [] refTy (.interval .contiguous "hi" "hi" (some "&part"))
+    (.sub (.name "hi") (.name "hi"))
+
+#guard atEnd.formedIn (before 1)
+#guard takesSelection atEnd (.range base.run [])
+#guard !takesSelection atEnd first
+#guard takesSelection form first
+#guard !takesSelection form (.range base.run [base.below [Layout.slots, 1]])
+#guard !takesSelection form first { arrived with history := [] }
+
 /-- Even an empty interval cannot supply an owned value of the run type. -/
 theorem run_not_owned : ¬ ∃ w, σ.typed w partTy = true := by
   rintro ⟨w, h⟩
-  exact Bool.false_ne_true h
+  exact Bool.false_ne_true (ChapterInput.typed_no_run (I := input) (ty := partTy) (a := w) h).symm
 
 theorem empty_slots : TakesSlots σ (some partTy) (some refTy) (some (.range base.run [])) :=
   ⟨partTy, MT.owned Ty.u8, base.run, [], [], rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
@@ -154,7 +185,7 @@ theorem taken {hi : Nat} (h : ready hi = true) :
     ActTaken σ (before hi) (values hi) arrived arrived form := by
   unfold ready at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  refine ⟨rfl, StatementInstances.newNodesB_sound h.1.1, h.1.2, fun noRun => ?_⟩
+  refine ⟨rfl, StatementInstances.newNodesB_sound h.1.1, h.1.2, fun noRun => ?_, fun _ inside => nomatch inside⟩
   exact (noRun ((before hi).canon "&part") base.run [base.below [Layout.slots, 0]] [] rfl h.2).elim
 
 /-- An interval directly over storage still has to pass the slot check. -/
@@ -162,14 +193,14 @@ theorem direct_slots {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
     (h : ActTaken σ st v a b (.formRange "same" "size" "a" [] refTy
       (.interval .contiguous "lo" "hi" none) (.sub (.name "hi") (.name "lo")))) :
     TakesSlots σ (st.versionType "a" []) (some refTy) (v.own "same") :=
-  h.2.2.2 fun _ _ _ _ eq => by cases eq
+  h.2.2.2.1 fun _ _ _ _ eq => by cases eq
 
 /-- A parent name alone cannot discharge the slot condition. -/
 theorem plain_parent_slots {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {p : Place}
     (h : ActTaken σ st v a b form)
     (plain : contentIn (evalAll σ v st) (st.canon "&part") = some (.ref p)) :
     TakesSlots σ (st.versionType "part^" []) (some refTy) (v.own "same") := by
-  refine h.2.2.2 fun r _ _ _ parent => ?_
+  refine h.2.2.2.1 fun r _ _ _ parent => ?_
   change some (st.canon "&part") = some r at parent
   cases parent
   rw [plain]

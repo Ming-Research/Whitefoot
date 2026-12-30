@@ -107,18 +107,7 @@ goes on to no other. -/
 theorem run_stated (accepts : R.Accepts src) (reads : R.Reads src) {p : SPt} {a : ArrivalAt (R.setting src)}
     {inputs : SValuation → Prop} (run : SymRun (R.setting src) (R.symbolic src) (R.derives src) p a inputs) :
     ∃ st, R.stateAt src p = some st := by
-  have cases_ : ∀ q, (∃ st, R.stateAt src q = some st) ∨ SymCode.into (R.symbolic src) q = .step q [] := by
-    intro q
-    cases found : (R.symbolic src).table.find? (·.1 == q) with
-    | none =>
-      right
-      show (((R.symbolic src).table.find? (·.1 == q)).map (·.2)).getD (.step q []) = _
-      rw [found]
-      rfl
-    | some x =>
-      left
-      obtain rfl : x.1 = q := beq_iff_eq.1 (List.find?_some (p := fun y : SPt × Into (R.setting src) SPt => y.1 == q) found)
-      exact table_stated accepts reads x (List.mem_of_find?_eq_some found)
+  have cases_ := stated_or_stays accepts reads
   induction run
   case others ih => exact ih
   case step into at_ _ _ _ =>

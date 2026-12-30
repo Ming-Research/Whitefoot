@@ -24,7 +24,7 @@ open Creation in
 /-- The own-mode binding a node's last event writes and binds receives the
 value, and no valid reference of the node's output names an atomic statement's
 state by it. -/
-theorem Creation.receiver_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+theorem Creation.receiver_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     (reach : R.Reached m) {frames callers : List (Frame P)} {f : Frame P} (stack : frames = f :: callers)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) {out : AState Ty}
@@ -34,7 +34,7 @@ theorem Creation.receiver_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Re
   have real := reach.1
   refine ⟨⟨decl, ?_, declared_name real.2.2.2.2.2.2.2.2.1 body decl, ?_⟩, ?_⟩
   · rw [stack]
-    simp [Realized.rootTy, stackRootTy, point, body, decl]
+    simp [SeqRun.rootTy, stackRootTy, point, body, decl]
   · obtain ⟨u, shape⟩ := written
     rw [shape]
     simp only [AState.bind]
@@ -45,7 +45,7 @@ theorem Creation.receiver_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Re
   · have lt := (List.getElem?_eq_some_iff.mp atNode).1
     obtain ⟨_, pass⟩ := Joins.final_pass_for (allow := (· ≠ SRoot.state name)) real.1 real.2.1 body
       (fun _ e => by cases e) (formation_roots_own real.2.2.2.1 body decl)
-    have eq := Realized.outAt_of (R := R) body (pass.atNode lt).after
+    have eq := SeqRun.outAt_of (R := R) body (pass.atNode lt).after
     rw [left] at eq
     rw [Option.some.inj eq]
     exact (pass.goodAt lt).2
@@ -167,7 +167,7 @@ theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {name : String} {ty : Ty} {v : Owned} {n : P}
     (decl : d.b.decl? name = some (ty, .own)) (pending : d.ctl.pendingDest = [Place.binding d.f.act name])
-    (released : d.ctl.releasedPlaces = []) (binder : d.ctl.waitingBinder d.node = none)
+    (released : d.ctl.releasedPlaces = []) (binder : d.ctl.waitingBinder d.node = [])
     (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node n)
     (receives : Creation.Receiver (d.R.rootTy d.st.frames d.store) d.b d.output d.f.act name ty)
     (whole : Creation.WholeTargets d.R.tc (d.R.val d.m d.f) d.store d.f.act d.output name)
@@ -205,7 +205,8 @@ theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     exact parts.1.2.2.1
   have order := StackOrder.activationOrder d.reached mem
   rw [frames] at order
-  have older : ∀ g ∈ callers, g.act.2 < d.f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
+  have older : ∀ g ∈ callers, d.R.order.rank g.act < d.R.order.rank d.f.act := fun g hg =>
+    ((List.pairwise_cons.mp order).1 g hg).2
   have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store :=
     WaitingCreate.landed_types d.reached mem frames rfl d.point d.body own put
   have top : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
@@ -303,7 +304,7 @@ open RowControl
 theorem shareStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     ShareStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs o dest n h hp hm hfr hres
-  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres fun d h frames waits ctl =>
     (share_agrees d row others h frames waits ctl).1
 
 end Kernel

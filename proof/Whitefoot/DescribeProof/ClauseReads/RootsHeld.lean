@@ -1,7 +1,7 @@
 import Whitefoot.ClauseReadStatements
 import Whitefoot.CoverCheck
 import Whitefoot.DescribeProof.ClauseReads.RootsJudged
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.StateProof.Growing
 
 /-!
@@ -109,7 +109,7 @@ theorem shown_of_stands {st : State σ} {a : ArrivalAt σ} {t : MomentView} {end
     rw [decl] at declared
     cases declared
     exact ⟨_, keeps _ there, counted _ there, .inl ⟨rfl, w, rfl⟩⟩
-  · obtain ⟨ty, decl⟩ := RowTail.isRef_decl is
+  · obtain ⟨ty, decl⟩ := RowOperands.isRef_decl is
     rw [decl] at declared
     cases declared
     refine ⟨_, keeps _ there, counted _ there, .inr ⟨rfl, ?_⟩⟩

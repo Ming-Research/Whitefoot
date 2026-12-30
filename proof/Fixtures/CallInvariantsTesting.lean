@@ -106,6 +106,8 @@ def byRoots : OverlapAt Ty where
     primitive _ := false
     scalar _ _ := false
     releaseAction _ := false
+    size _ := none
+    noValue _ := false
     word := word }
   pr _ := false
   resolve p := some (.path ⟨p.root, []⟩)

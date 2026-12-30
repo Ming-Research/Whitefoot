@@ -116,7 +116,8 @@ def cells : TypeCells Letter :=
     elem := fun _ => none, window := fun _ => false, subscript := fun _ => ⟨true, false, fun _ _ i => i⟩,
     rangeKind := fun _ => none, pageSize := fun _ => 1, segmentExtent := fun _ _ _ => none,
     segmented := fun _ => false, handle := fun _ => false, primitive := fun _ => true,
-    scalar := fun _ x => x == .int 8 false 5, releaseAction := fun _ => false, word := .one }
+    scalar := fun _ x => x == .int 8 false 5, releaseAction := fun _ => false, word := .one,
+    size := fun _ => none, noValue := fun _ => false }
 
 def reading : Realization Letter Pt :=
   { site := fun _ => none, entry := fun _ => none,

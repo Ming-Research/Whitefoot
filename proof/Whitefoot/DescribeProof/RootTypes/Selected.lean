@@ -77,6 +77,29 @@ theorem StepsAs.append : ∀ {ss : List Tree} {path : SPath} {ss' : List Tree} {
 theorem pathTy_any (t : σ.Ty) (path : SPath) : pathTy σ t (anyOffset path) = pathTy σ t path :=
   StateProof.ValueActs.pathTy_canonical _ path t
 
+/-- A step from which the setting's fields reach a type is no page selector. -/
+theorem reached_no_page {prm : RowParams} {src : Source} {s : Tree} {ss : List Tree} {st : SStep} {t v : σ.Ty}
+    (sel : StepsSelect prm src σ t (s :: ss)) (w : wildStep s = some st) (hv : pathTy σ t [st] = some v) :
+    pageStep σ t s = false ∧ selectsPage σ t st = false := by
+  have page : pageStep σ t s = selectsPage σ t st := by
+    unfold pageStep
+    rw [w]
+    rfl
+  suffices plain : selectsPage σ t st = false from ⟨page.trans plain, plain⟩
+  cases hp : selectsPage σ t st with
+  | false => rfl
+  | true =>
+    rw [StepsSelect, ite_eq_left (page.trans hp)] at sel
+    cases st with
+    | field f =>
+      unfold selectsPage at hp
+      rw [Bool.and_eq_true] at hp
+      rw [eq_of_beq hp.1] at hv
+      simp only [pathTy, sel.1, Option.bind_none] at hv
+      cases hv
+    | payload _ _ => cases hp
+    | index _ => cases hp
+
 /-- The steps before a place's last one are no page selector's where the acts'
 path reaches a type by the setting's fields. -/
 theorem reached_of_path {prm : RowParams} {src : Source} (pageTy : σ.Ty → Option σ.Ty) :
@@ -88,29 +111,11 @@ theorem reached_of_path {prm : RowParams} {src : Source} (pageTy : σ.Ty → Opt
     have first : pathTy σ t [st] = pathTy σ t [st'] := by rw [← e, pathTy_any]
     rw [pathTy_cons] at h
     obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
-    have page : pageStep σ t s = selectsPage σ t st' := by
-      unfold pageStep
-      rw [w]
-      rfl
-    have plain : selectsPage σ t st' = false := by
-      cases hp : selectsPage σ t st' with
-      | false => rfl
-      | true =>
-        rw [StepsSelect, ite_eq_left (page.trans hp)] at sel
-        cases st' with
-        | field f =>
-          unfold selectsPage at hp
-          rw [Bool.and_eq_true] at hp
-          rw [eq_of_beq hp.1] at first
-          rw [first] at hv
-          simp only [pathTy, sel.1, Option.bind_none] at hv
-          cases hv
-        | payload _ _ => cases hp
-        | index _ => cases hp
+    obtain ⟨page, plain⟩ := reached_no_page sel w (first.symm.trans hv)
     rw [anyOffset_cons, e, List.singleton_append, reachedPath.eq_def]
     dsimp only
-    rw [ite_eq_right (by rw [plain]; decide), ← first, hv, Option.bind_some]
-    rw [stepsSelect_cons (page.trans plain)] at sel
+    rw [ite_eq_right (by rw [plain]; decide), reachTy_of_path (first.symm.trans hv), Option.bind_some]
+    rw [stepsSelect_cons page] at sel
     cases ss with
     | nil =>
       cases path with
@@ -118,11 +123,89 @@ theorem reached_of_path {prm : RowParams} {src : Source} (pageTy : σ.Ty → Opt
       | cons _ _ => exact False.elim rest
     | cons s' ss =>
       obtain ⟨x, hx, sel⟩ := sel.2.2 as.1 (by simp) st' w
-      rw [← first, hv] at hx
+      rw [reachTy_of_path (first.symm.trans hv)] at hx
       cases hx
       exact reached_of_path pageTy sel rest h
   | [], _ :: _, _, _, _, h, _ => False.elim h
   | _ :: _, [], _, _, _, h, _ => False.elim h
+
+/-- No type is reached along a place's steps by the setting's fields where they
+reach none by its last step. -/
+theorem untyped_last {prm : RowParams} {src : Source} {s : Tree}
+    (ends : ∀ (t u : σ.Ty) (st : SStep), StepSelects prm src σ t true s → wildStep s = some st → pathTy σ t [st] ≠ some u) :
+    ∀ {ss : List Tree} {path : SPath} {t u : σ.Ty}, StepsSelect prm src σ t ss → StepsAs ss path →
+      ss.getLast? = some s → pathTy σ t path ≠ some u
+  | [], _, _, _, _, _, last, _ => by cases last
+  | _ :: _, [], _, _, _, h, _, _ => False.elim h
+  | a :: ss, st :: path, t, u, sel, ⟨as, rest⟩, last, h => by
+    obtain ⟨st', e, w⟩ := as.wild
+    have first : pathTy σ t [st] = pathTy σ t [st'] := by rw [← e, pathTy_any]
+    rw [pathTy_cons] at h
+    obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
+    have hv' := first.symm.trans hv
+    rw [stepsSelect_cons (reached_no_page sel w hv').1] at sel
+    cases ss with
+    | nil =>
+      have is : a = s := Option.some.inj last
+      rw [is] at sel w
+      exact ends t v st' sel.1 w hv'
+    | cons s' ss =>
+      obtain ⟨x, hx, sel⟩ := sel.2.2 as.1 (by simp) st' w
+      rw [reachTy_of_path hv'] at hx
+      cases hx
+      exact untyped_last ends sel rest (by simpa using last) h
+
+/-- So where the last step names a measure. -/
+theorem measured_untyped {prm : RowParams} {src : Source} {s : Tree} {o g : Tok} {how : MeasureRead}
+    (kids : s.kids = [.leaf o, .leaf g]) (measured : prm.measure src s = some how) {ss : List Tree} {path : SPath}
+    {t u : σ.Ty} (sel : StepsSelect prm src σ t ss) (as : StepsAs ss path) (last : ss.getLast? = some s) :
+    pathTy σ t path ≠ some u := by
+  refine untyped_last (fun t u st sel w hu => ?_) sel as last
+  simp only [StepSelects, kids, ↓reduceIte, measured] at sel
+  simp only [wildStep, kids] at w
+  split at w
+  · cases w
+    simp only [pathTy, sel.1, Option.bind_none] at hu
+    cases hu
+  · cases w
+
+/-- And where it is a subscript by a key, whose base is a map. -/
+theorem keyed_untyped {prm : RowParams} {src : Source} {s : Tree} {o c : Tok} {a : List Tree} {k : KeyOffset}
+    (kids : s.kids = [.leaf o, .node "atom" a, .leaf c]) (key : prm.key src s = some k) {ss : List Tree} {path : SPath}
+    {t u : σ.Ty} (sel : StepsSelect prm src σ t ss) (as : StepsAs ss path) (last : ss.getLast? = some s) :
+    pathTy σ t path ≠ some u := by
+  refine untyped_last (fun t u st sel w hu => ?_) sel as last
+  unfold StepSelects at sel
+  rw [kids] at sel
+  have sel : SubscriptSelects prm src σ t s ∧ KeySelects prm src σ t s := sel
+  unfold wildStep at w
+  rw [kids] at w
+  dsimp only at w
+  split at w
+  · cases w
+    simp only [pathTy, (sel.2 k key).2.1, Option.bind_none] at hu
+    cases hu
+  · cases w
+
+/-- The last step of a place that names a measure. -/
+theorem measured_last {prm : RowParams} {src : Source} {p : Tree} (h : (measured? prm src p).isSome = true) :
+    ∃ s o g how, p.kids.getLast? = some s ∧ s.kids = [.leaf o, .leaf g] ∧ prm.measure src s = some how := by
+  unfold measured? namedLast? at h
+  cases last : p.kids.getLast? with
+  | none =>
+    rw [last] at h
+    cases h
+  | some s =>
+    rw [last] at h
+    dsimp only at h
+    split at h
+    · next o g kids =>
+      cases measured : prm.measure src s with
+      | none =>
+        rw [Option.bind_some, measured] at h
+        cases h
+      | some how => exact ⟨s, o, g, how, rfl, kids, measured⟩
+    · cases h
 
 /-- A range step selects no page. -/
 theorem range_no_page {t : σ.Ty} {s : Tree} (range : hasNode s.kids "range_tail" = true) : pageStep σ t s = false := by
@@ -144,10 +227,11 @@ theorem range_no_page {t : σ.Ty} {s : Tree} (range : hasNode s.kids "range_tail
       · cases h
     · cases h
 
-/-- What the steps after a run's first subscript select: they start from an
-element of the place the run is taken of. -/
-def AfterElement (prm : RowParams) (src : Source) (σ : StateSetting) (base : σ.Ty) (rest : List Tree) : Prop :=
-  ∀ e, σ.element base = some e → StepsSelect prm src σ e rest
+/-- What the steps after a run's first subscript `next` select: they start from an
+element of the place the run is taken of, which no key selects. -/
+def AfterElement (prm : RowParams) (src : Source) (σ : StateSetting) (base : σ.Ty) (next : Tree) (rest : List Tree) :
+    Prop :=
+  ∀ e, σ.element base = some e → prm.key src next = none ∧ StepsSelect prm src σ e rest
 
 theorem index_kids {s : Tree} {i : String} (h : StepAs s (.index i)) :
     ∃ o a more, s.kids = .leaf o :: .node "atom" a :: more := by
@@ -156,15 +240,14 @@ theorem index_kids {s : Tree} {i : String} (h : StepAs s (.index i)) :
   | leaf t => exact absurd ha (by simp [Tree.prod])
   | node p ks => cases ha; exact ⟨o, ks, more, hk⟩
 
-theorem reached_index (pageTy : σ.Ty → Option σ.Ty) (u : σ.Ty) (j : String) (path : SPath) :
-    reachedPath pageTy u (anyOffset (.index j :: path)) =
-      (σ.element u).bind fun v => reachedPath pageTy v (anyOffset path) := by
+theorem reached_index (pageTy : σ.Ty → Option σ.Ty) {u v : σ.Ty} (elem : σ.element u = some v) (j : String)
+    (path : SPath) : reachedPath pageTy u (anyOffset (.index j :: path)) = reachedPath pageTy v (anyOffset path) := by
   show reachedPath pageTy u (.index "*" :: anyOffset path) = _
   rw [reachedPath.eq_def]
   dsimp only
-  rw [ite_eq_right (fun h => by cases h)]
-  simp only [pathTy]
-  cases σ.element u <;> rfl
+  rw [ite_eq_right (fun h => by cases h),
+    reachTy_of_path (show pathTy σ u [.index "*"] = some v by simp only [pathTy, elem, Option.bind_some]),
+    Option.bind_some]
 
 mutual
 /-- Below a run taken of the place the steps `above` reach, the steps after the
@@ -173,7 +256,7 @@ theorem after_range {prm : RowParams} {src : Source} {pageTy : σ.Ty → Option 
     {s next : Tree} {i : String} {rest : List Tree} (range : hasNode s.kids "range_tail" = true)
     (sub : StepAs next (.index i)) : ∀ (above : List Tree) (path : SPath) (t base : σ.Ty),
       StepsSelect prm src σ t (above ++ s :: next :: rest) → StepsAs above path →
-      reachedPath pageTy t (anyOffset path) = some base → AfterElement prm src σ base rest
+      reachedPath pageTy t (anyOffset path) = some base → AfterElement prm src σ base next rest
   | [], [], t, base, sel, _, h => by
     have h : some t = some base := h
     cases h
@@ -185,11 +268,28 @@ theorem after_range {prm : RowParams} {src : Source} {pageTy : σ.Ty → Option 
       rfl
     rw [stepsSelect_cons plain] at sel
     intro e he
+    refine ⟨?_, ?_⟩
+    · obtain ⟨o, ks, more, hk⟩ := index_kids sub
+      have own := sel.1
+      unfold StepSelects at own
+      cases more with
+      | nil =>
+        rw [hk] at own
+        have own : SubscriptSelects prm src σ t next ∧ KeySelects prm src σ t next := own
+        exact Option.eq_none_iff_forall_ne_some.2 fun k key => by
+          rw [(own.2 k key).2.1] at he
+          cases he
+      | cons c more =>
+        rw [hk] at own
+        have own : SubscriptSelects prm src σ t next ∧ KeySelects prm src σ t next := own
+        exact Option.eq_none_iff_forall_ne_some.2 fun k key => by
+          rw [(own.2 k key).2.1] at he
+          cases he
     cases rest with
     | nil => rw [StepsSelect]; trivial
     | cons r rest =>
       obtain ⟨u, hu, sel⟩ := sel.2.2 sub.1 (by simp) _ sub.2.2.1
-      simp only [pathTy, he, Option.bind_some] at hu
+      rw [reachTy_of_path (show pathTy σ t [.index "*"] = some e by simp only [pathTy, he, Option.bind_some])] at hu
       cases hu
       exact sel
   | a :: above, st :: path, t, base, sel, ⟨as, steps⟩, h => by
@@ -268,7 +368,7 @@ theorem after_page {prm : RowParams} {src : Source} {pageTy : σ.Ty → Option �
     {s next : Tree} {i : String} {rest : List Tree} (range : hasNode s.kids "range_tail" = true)
     (sub : StepAs next (.index i)) : ∀ (above : List Tree) (path : SPath) (t u base : σ.Ty), σ.element t = σ.element u →
       PageSelects prm src σ t (above ++ s :: next :: rest) → StepsAs above path →
-      reachedPath pageTy u (anyOffset path) = some base → AfterElement prm src σ base rest
+      reachedPath pageTy u (anyOffset path) = some base → AfterElement prm src σ base next rest
   | [], [], t, u, base, same, sel, _, h => by
     have h : some u = some base := h
     cases h
@@ -286,11 +386,12 @@ theorem after_page {prm : RowParams} {src : Source} {pageTy : σ.Ty → Option �
       rw [hk] at sel
       have plain := sub.1
       rw [hk] at plain
+      have key := sel.1.2
       obtain ⟨e, he, sel⟩ := sel.2.2 plain
       intro e' he'
       rw [← same, he] at he'
       cases he'
-      exact sel
+      exact ⟨key, sel⟩
     · exact False.elim sel
   | a :: above, st :: path, t, u, base, same, sel, ⟨as, steps⟩, h => by
     rw [List.cons_append, PageSelects.eq_def] at sel
@@ -315,8 +416,7 @@ theorem after_page {prm : RowParams} {src : Source} {pageTy : σ.Ty → Option �
           dsimp only at w
           split at w <;> cases w
       obtain ⟨j, rfl⟩ := index
-      have h' := (reached_index pageTy u j path).symm.trans h
-      rw [← same, he] at h'
+      have h' := (reached_index pageTy (same.symm.trans he) j path).symm.trans h
       exact after_range pages range sub above path e base sel steps h'
     · exact False.elim sel
   | [], _ :: _, _, _, _, _, _, h, _ => False.elim h

@@ -73,7 +73,7 @@ theorem obj (h : Re u d a b) (o : ObjId) : b.obj? o = (a.obj? o).map (·.recount
 theorem withStore (h : Re u d a b) (t : Store) : Re u d { a with store := t } { b with store := t } := by
   obtain rfl := h; rfl
 
-theorem finish (h : Re u d a b) (v : Held) : Re u d { a with ended := some v } { b with ended := some v } := by
+theorem finish (h : Re u d a b) (v : List Held) : Re u d { a with ended := some v } { b with ended := some v } := by
   obtain rfl := h; rfl
 
 theorem setObj (h : Re u d a b) (o : ObjId) (ob : Obj) :
@@ -238,7 +238,7 @@ def lifeRest (m : Machine P) (s : StrandId) (o : ObjId) (root : Place) :
     match m.store.get? root with
     | none => .error "the end of life of an object whose root holds no value"
     | some state =>
-      match (m.store.setRoot root.root none).put r (some state) with
+      match (m.store.setRoot root.root none).put r (some state.received) with
       | none => .error "a close whose place names no part"
       | some store =>
         .ok (({ m with store } : Machine P).emit s

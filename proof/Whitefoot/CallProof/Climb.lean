@@ -14,6 +14,10 @@ up to the callee itself, whose covers are apart (`Setting.spared`).
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Joins RowComparison
@@ -114,6 +118,11 @@ theorem running_allocated {s : StrandId} {st : Strand P} {f : Frame P} (run : Ru
     FrameStep.Allocated m f.act := by
   obtain ⟨reach, _, look, _, _, rest, frames⟩ := run
   exact frame_allocated reach (List.mem_of_find?_eq_some look) (head_framed frames)
+
+theorem running_mem {s : StrandId} {st : Strand P} {fr : Frame P} (run : RunningFrame c env m s st fr) :
+    st ∈ m.strands ∧ fr ∈ st.frames := by
+  obtain ⟨_, _, look, _, _, rest, frames⟩ := run
+  exact ⟨List.mem_of_find?_eq_some look, by rw [frames]; exact List.mem_cons_self⟩
 
 theorem running_has {s : StrandId} {st : Strand P} {f : Frame P} (run : RunningFrame c env m s st f) :
     m.hasFrame f.act := by
@@ -381,7 +390,7 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
     (from_ : BegunFrom c env ms n act g.act) (spared : Spared prog r c env ms n w g.act) (le : t ≤ n)
     (run : RunningFrame c env (ms t) s st g) (at₀ : AtNode prog r g.point gn k gf gb) (bound : k < gb.nodes.length)
     (mem : a ∈ nodeContributes prog gb k) (write : a.write = true)
-    (opened : ∀ o, a.path.root = .state o → (r.states gn k).opened.contains o = true) :
+    (opened : ∀ o, a.path.root = .state o → (r.states gn k).openedNames.contains o = true) :
     ¬ (r.states gn k).ReachesStorage (r.val (ms t) g) ((ms t).store.recall (ms n).store g.act) g.act
       (r.targets (ms t) g) a.path w := by
   intro reaches
@@ -464,8 +473,8 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
           ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₀ g k begins' lt' at₀ node)))
       intro v cv y ts mem root res
       obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
-      exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches le (Nat.le_refl _))).1 s st fr fn i gf gb run at').2.1 _ s' st₀
-        g _ k v cv y ts us begins' (H.run.reaches lt' le) at₀ node mem res res'⟩
+      exact ⟨us, res', shapes, ((H.kept _ le).1 s st fr fn i gf gb run at').2.1 _ s' st₀
+        g _ k v cv y ts us begins' ⟨j', lt', rfl, rfl⟩ at₀ node mem res res'⟩
 
 end
 

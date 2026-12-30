@@ -1,12 +1,14 @@
-import Whitefoot.SafetyPremises
+import Whitefoot.SuppliedConditions
 import Whitefoot.StateCallsAgree
 import Whitefoot.ComparedCalls
 import Whitefoot.RowWalks
 import Whitefoot.SourceRootTypes
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.LedPlaces
+import Whitefoot.MemberView
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
+import Whitefoot.PartReadsListed
 
 /-!
 # The shared readings of symbolic execution (part L8)
@@ -219,8 +221,8 @@ point's. A function of several results has a slot for each, and the end names
 all of them by one value (`SrcCode.exits`), so such a slot comes with its
 ordinal: it holds that part of the value. No state has a hidden slot as a root,
 so covering an arrival says nothing of one. -/
-def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ) (row : Row SourcePt)
-    (pt : SourcePt) (act : ActId) : List (String × String × Option Nat) :=
+def hiddenSlots {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
+    (row : Row SourcePt) (pt : SourcePt) (act : ActId) : List (String × String × Option Nat) :=
   let taken := fun (p : Place) =>
     let slot := hiddenName "result" pt.pos
     if p = Place.binding act slot then [(slot, s!"{pt.pos}.0 result", none)] else []
@@ -238,7 +240,7 @@ def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCod
   let listed := match (src.fn? pt.fn).bind fun f => (stmtAt f.body pt.pos).map fun s => (f, s.stmt) with
     | some (f, s) =>
       if s.prod == "return_stmt" then
-        let names := listedValues prm src pt.pos (scopeAt f pt.pos) (s.kids.filter (·.prod == "expr"))
+        let names := listedValues prm sp src f.name pt.pos (scopeAt f pt.pos) (s.kids.filter (·.prod == "expr"))
         let made := if pt.phase = 17 then names.length else (pt.phase - 20) / 2
         (names.take made).zipIdx.map fun (x, i) => (s!"#list{i}", x, none)
       else []
@@ -390,6 +392,18 @@ def Launches (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) 
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
     a.how = .enter ∧ f.point.callAct?.isSome = true
 
+/-- Frame `f` stands where a site is launched from the values its members are
+given: a run whose outer references have been read, or a counted loop whose
+range has. -/
+def AtLaunch (f : Frame SourcePt) : Prop :=
+  ∃ range refs inside, f.point.caller = some (.launch range refs inside)
+
+/-- Strand `s` comes to a launch in frame `f`, in an execution's newest machine.
+The step to it read what the site's members are given. A run's strand is at the
+statement it was at, whose edge is not taken yet. -/
+def Prepares (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  (∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f) ∧ AtLaunch f
+
 /-- The edges the joins took that activation `act` of strand `s` had recorded
 before the newest machine: none where it had not arrived. -/
 def tookBefore (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId) (act : ActId) :
@@ -409,10 +423,11 @@ def StartsFrom (src : SourceProgram) (prior : List (Machine SourcePt)) (s : Stra
 /-- Strand `s` arrives at frame `f` in an execution's newest machine: by its
 last step, or at its start. The beginning of a site's members is no arrival of
 the activation that reached it (`Launches`), so a loop's iteration whose body
-begins with a site is counted once. -/
+begins with a site is counted once, and neither is the step that reads what the
+members are given (`Prepares`). -/
 def Arrives (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
-    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true)
+    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true) ∧ ¬ AtLaunch f
 
 /-- An arrival of a run reads a machine of the execution: its store, its
 history and where the activation's roots are there. -/
@@ -500,12 +515,18 @@ structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine Sour
 its last row was executed at the machine `n`, with `later` before it. `atEnd` is
 the machine after that row's events (`Machine.afterRow`): what the row itself
 did is in it, as of a row that returns what a call it makes in place gives, and
-the end of the activation's bindings, which its control makes next, is not. -/
+the end of the activation's bindings, which its control makes next, is not.
+
+`last` says that the row was executed at `n`: at no later machine before the
+newest is the frame about to execute it. Other strands may step while it is, and
+a row that reads a one-word cell can then return another value [SHARE-3]
+(`Fixtures/PreludeCalls.lean`). -/
 structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
     (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
   before : (n :: later) <:+ prior
   ready : Ready n s h
+  last : ∀ n' later', (n' :: later') <:+ prior → later.length < later'.length → ¬ Ready n' s h
   running : n.strand? s = some under
   row : ∃ store events,
     execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧
@@ -526,6 +547,40 @@ reference though the body assigned the parameter another [MSR-3]. -/
 def ParametersAtEntry {σ : RelSetting} (act : ActId) (params : List (RootEntry σ)) : Prop :=
   ∀ e ∈ params, (∀ w, e.held ≠ .owned w) → e.root = .binding act (entryName e.name)
 
+/-- Replay the part of an immediate host call up to its last argument
+write. The next machine must record this answer at the row's exact trace
+offset. As in `applyControl`, the call has used its number before the event. -/
+def hostNowEnd? (after seen : Machine SourcePt) (s : StrandId) (origin : StrandId)
+    (strand : Strand SourcePt) (events : List RowEvent) (fn : HostFn) (args : List Owned)
+    (v : Held) : List (Place × Held) → Option (Machine SourcePt) := fun pairs =>
+  let c := after.counts origin
+  let ev := EvKind.hostNow fn args c.hostCalls v (pairs.map Prod.snd) (RowEvent.accesses events)
+  let expected : Event := { strand := s, kind := ev, origin }
+  if seen.trace[after.trace.size]? = some expected then
+    let counted := after.setCounts origin { c with hostCalls := c.hostCalls + 1 }
+    (writePairs (counted.emit s [ev]) s strand.writes pairs).toOption
+  else none
+
+/-- The host has given its outcome and written through the arguments, before
+the destination write. The execution `ms` includes the newest machine, which
+can be the one immediately after the call. A waiting call has a production
+step of its own, including the record of exactly the writes it made. -/
+def HostWrote (ms : List (Machine SourcePt)) (s : StrandId) (made : Machine SourcePt)
+    (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (strand : Strand SourcePt) (store : Store)
+    (events : List RowEvent) (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place) (writes : List Place)
+    (next : SourcePt) (v : Held) (values : List Held) (atEnd : Machine SourcePt) : Prop :=
+  let call := (made.counts g.origin).hostCalls
+  let given := (writes.map strand.reached).zip values
+  if waits then
+    ∃ before later st produced, (atEnd :: before :: later) <:+ ms.tail ∧ earlier.length < later.length ∧
+      before.strand? s = some st ∧ st.mode = .host call dest writes next none ∧ st.origin = g.origin ∧
+      produce before s st.writes call v given = .ok produced ∧
+      atEnd = commit (produced.setStrand { st with mode := .host call dest writes next (some v) }) [.host] ∧
+      atEnd.store = hostWritten before.store given
+  else
+    ∃ seen, (seen :: made :: earlier) <:+ ms ∧
+      hostNowEnd? (made.afterRow s store events) seen s g.origin strand events fn args v given = some atEnd
+
 /-- `atEnd` is the machine in which the call that a row ended with control `c`
 made has ended, whose store the return's clauses read through the parameters
 `params`. The history the return has is that of `Control.goesOnFrom`.
@@ -533,31 +588,44 @@ made has ended, whose store the return's clauses read through the parameters
 - `body`: the callee ran in the caller's strand, and its last row was executed.
 - `joined`: the call was started [WAIT-3], and the row joins it by its
   destination: the last row of the strand it ran in was executed.
+- `host`: the row called the host, and the host gave `v` and wrote `values`
+  through the call's arguments (`HostWrote`), which are what its declaration says
+  (`HostGives`). The result goes to its destination after that. The machine
+  binds no parameter of a host call, so nothing is said of a parameter's root:
+  its postconditions read through none (`DeclarationAgrees.host`).
 - `inPlace`: the row carried the call out, and ended it with the store and the
   records of the call's own evaluation (`CalledInPlace`), which are the first of
   the row's. What the row does after the call is not in the machine: a write of
   its result can end a reference that an act before that write reads through
   [REF-2]. Such a row goes on from operands that are values (`ownedAll_values`),
-  so no parameter holds a reference. -/
-inductive CallEnds (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+  so no parameter holds a reference.
+
+A call of a library function is a `body` or a `joined` one: its definition runs
+in a frame of its own. -/
+inductive CallEnds (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (params : List (RootEntry (R.setting src).toRelSetting)) (atEnd : Machine SourcePt) :
     Control SourcePt → Prop
   | body (entry : SourcePt) (passed : List (String × Held)) (dests : List Place) (resume : SourcePt)
       (h : Frame SourcePt) (rs : List Owned) :
-      CalleeEnds R src prior s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
-      CallEnds R src prior s made earlier g store events params atEnd (.call entry passed dests resume)
+      CalleeEnds R src ms.tail s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
+      CallEnds R src ms s made earlier g store events params atEnd (.call entry passed dests resume)
   | joined (dest : Place) (next : SourcePt) (t : StrandId) (under : Strand SourcePt) (n : Machine SourcePt)
       (later : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned) :
-      t ∈ g.children → FrameReturns R src prior t under n later h rs atEnd → under.frames = [h] →
+      t ∈ g.children → FrameReturns R src ms.tail t under n later h rs atEnd → under.frames = [h] →
       under.resultTo = some dest → ParametersAtEntry h.act params →
-      CallEnds R src prior s made earlier g store events params atEnd (.joinOne dest next)
+      CallEnds R src ms s made earlier g store events params atEnd (.joinOne dest next)
+  | host (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place) (writes : List Place) (next : SourcePt)
+      (strand : Strand SourcePt) (v : Held) (values : List Held) :
+      made.strand? s = some strand → HostGives R src made g strand store fn args writes params v values →
+      HostWrote ms s made earlier g strand store events fn args waits dest writes next v values atEnd →
+      CallEnds R src ms s made earlier g store events params atEnd (.host fn args waits dest writes next)
   | inPlace (c : Control SourcePt) (callee : String) (targs : List String) (called : Store) (own : List RowEvent)
       (r : Owned) :
       (∀ entry passed dests resume, c ≠ .call entry passed dests resume) → (∀ dest next, c ≠ .joinOne dest next) →
       CalledInPlace R src made s g callee targs called own r → own <+: events → atEnd = made.afterRow s called own →
       (∀ e ∈ params, ∃ w, e.held = .owned w) →
-      CallEnds R src prior s made earlier g store events params atEnd c
+      CallEnds R src ms s made earlier g store events params atEnd c
 
 /-- The machine whose history the arrival after a call has, of the machine
 `made` whose row ended with this control and the one in which the call ended
@@ -596,10 +664,13 @@ valid. The arrival `a2` after it has what the machine in which it ended
 (`CallLeaves`). -/
 def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p q : SPt)
     (a a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
-  ∃ prior made earlier g strand store events c atEnd,
-    prior <:+ ms ∧ CallRow R src prior s act made earlier g strand store events c ∧ SPt.of g.point = p ∧
+  ∃ now prior made earlier g strand store events c atEnd params,
+    (now :: prior) <:+ ms ∧ CallRow R src prior s act made earlier g strand store events c ∧ SPt.of g.point = p ∧
     a = R.reading src made earlier s g ∧
-    CallEnds R src prior s made earlier g store events [] atEnd c ∧
+    CallEnds R src (now :: prior) s made earlier g store events params atEnd c ∧
+    (∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+      R.stateAt src p = some st → ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        ReturnArgs (R.setting src) (st.applyAll before) info v params) ∧
     R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2
 
 /-- Each reference of the roots of the state at `p` that is valid at `a'` was
@@ -610,12 +681,19 @@ def ValidFrom (src : SourceProgram) (act : ActId) (p : SPt) (a a' : ArrivalAt (R
   ∀ st, R.stateAt src p = some st → ∀ r ∈ st.roots, (R.setting src).refValid a'.history (.binding act r.1) = true →
     (R.setting src).refValid a.history (.binding act r.1) = true
 
+/-- Strand `s` waits in frame `f` at the guard of an atomic statement, whose row
+began in an earlier machine: its next step tests the guard. -/
+def WaitsAtGuard (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∃ st callers o header seen next, m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .atomic o header seen next ∧
+    st.frames = f :: callers
+
 /-- A symbolic run of activation `act` of strand `s` that reads the execution
 `ms`: it begins at the activation's entry in one of its machines (`BeginsAt`), goes on by
 transfers and returns (`CallEnded`), each reaching a run (`Run`), and changes by other
 sources (`SymRun.others`) only to the reading of a machine at which the strand
-executes the activation's row next, whose valid references the arrival had
-(`ValidFrom`). A run in general may change to any
+executes the activation's row next, or waits at the guard of the atomic
+statement whose row it executed (`WaitsAtGuard`), whose valid references the
+arrival had (`ValidFrom`). A run in general may change to any
 arrival its state reads alike, one no machine holds among them; this one
 passes what the activation passed, so an earlier passage of a loop's header is
 part of it. -/
@@ -639,11 +717,46 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
       Traced src s act ms p a inputs → Traced src s act (m :: ms) p a inputs
   | settles (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt)
       (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
-      Traced src s act (m :: prior) (SPt.of f.point) a inputs → Ready m s f → f.readAct = act →
+      Traced src s act (m :: prior) (SPt.of f.point) a inputs → Ready m s f ∨ WaitsAtGuard m s f → f.readAct = act →
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
       R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
       (R.reading src m prior s f).took = a.took →
       Traced src s act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
+
+/-- The stretch of a run that reads an execution (`Traced`) since a visit of the
+point `q`: the run reached `q` at the arrival `previous` with the valuations
+`earlier`, in the machines `visited`, and went on by the steps of `Traced`, each
+to a point for which `passes` holds. With `(· ≠ q)` for `passes` the visit is the
+last one: no later step arrives at `q`. -/
+inductive Since (src : SourceProgram) (s : StrandId) (act : ActId) (passes : SPt → Prop) (q : SPt)
+    (visited : List (Machine SourcePt)) (previous : ArrivalAt (R.setting src)) (earlier : SValuation → Prop) :
+    List (Machine SourcePt) → SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
+  | visit : R.Traced src s act visited q previous earlier →
+      Since src s act passes q visited previous earlier visited q previous earlier
+  | along (ms : List (Machine SourcePt)) (p r : SPt) (a b : ArrivalAt (R.setting src))
+      (before after : SValuation → Prop) :
+      Since src s act passes q visited previous earlier ms p a before →
+      SymStep (R.symbolic src) (R.derives src) p a before r b after → R.Run src r b after → passes r →
+      Since src s act passes q visited previous earlier ms r b after
+  | returned (ms : List (Machine SourcePt)) (p r : SPt) (a b : ArrivalAt (R.setting src))
+      (before after : SValuation → Prop) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
+      (a2 : ArrivalAt (R.setting src)) :
+      Since src s act passes q visited previous earlier ms p a before →
+      SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 r b after →
+      R.CallEnded src s act ms p r a a1 args a2 → passes r →
+      Since src s act passes q visited previous earlier ms r b after
+  | later (m : Machine SourcePt) (ms : List (Machine SourcePt)) (p : SPt) (a : ArrivalAt (R.setting src))
+      (inputs : SValuation → Prop) :
+      Since src s act passes q visited previous earlier ms p a inputs →
+      Since src s act passes q visited previous earlier (m :: ms) p a inputs
+  | settles (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt)
+      (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
+      Since src s act passes q visited previous earlier (m :: prior) (SPt.of f.point) a inputs →
+      Ready m s f ∨ WaitsAtGuard m s f → f.readAct = act →
+      Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
+      R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
+      (R.reading src m prior s f).took = a.took →
+      Since src s act passes q visited previous earlier (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
 
 /-- A run of activation `act` stands at `a` in the execution's newest machine:
 one that reads the execution (`Traced`), or, while the strand waits at the
@@ -664,7 +777,7 @@ def SlotsHold (src : SourceProgram) (f : Frame SourcePt) (a : ArrivalAt (R.setti
     (inputs : SValuation → Prop) : Prop :=
   ∀ st, R.stateAt src (SPt.of f.point) = some st → ∀ v, inputs v → CoversUnder (R.setting src) st a v →
     slotsAgree (R.setting src) st v a f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
         f.readAct) = true
 
 /-- An object of the execution was made by the row at a point: before the
@@ -675,35 +788,68 @@ def MadeAt (src : SourceProgram) (env : Env) (ms : List (Machine SourcePt)) (o :
     (fromStart ms)[j]? = some n ∧ (fromStart ms)[j + 1]? = some n' ∧ n.obj? o = none ∧ (n'.obj? o).isSome = true ∧
       stepBy (R.code src) env n s = some n' ∧ Ready n s f ∧ f.point = p
 
-/-- The state of object `o`, where no strand of the machine holds it,
-satisfies each invariant the type `ty` carries [INV-2, SHARE-2]. A strand that
-holds an object may leave its state without them until the atomic statement
-ends, which owes them. -/
+/-- Where no strand of the machine holds the shared object `o`, its state is
+an owned value while the object is live, and a value there is one of the type
+`ty` and satisfies each invariant that type carries [INV-2, SHARE-2]. A strand
+that holds an object may leave its state without them until the atomic
+statement ends, which owes them. -/
 def StateMeets (src : SourceProgram) (m : Machine SourcePt) (o : ObjId) (ty : (R.setting src).Ty) : Prop :=
-  ∀ w : Owned, (∀ y ∈ m.strands, o ∉ y.holding) →
-    m.store.get? { root := .state o, path := [] } = some (.owned w) →
-    InvariantsMet (R.setting src) (R.history src m.trace) m.store (.state o) w ty
+  (∀ y ∈ m.strands, o ∉ y.holding) →
+    (∀ ob, m.obj? o = some ob → ob.kind = .shared → ob.live = true →
+      ∃ w, m.store.get? { root := .state o, path := [] } = some (.owned w)) ∧
+    ∀ w : Owned, m.store.get? { root := .state o, path := [] } = some (.owned w) →
+      typedHeld (R.setting src) (.owned w) ty = true ∧
+        InvariantsMet (R.setting src) (R.history src m.trace) m.store (.state o) w ty
 
-/-- Each shared object no strand holds has a state that satisfies the
-invariants its type carries (`StateMeets`).
+/-- Strand `s` of a machine waits in frame `f` at the guard of an atomic
+statement on object `o`, having finished what its row owed [SHARE-3]. -/
+def WaitsOn (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (o : ObjId) : Prop :=
+  ∃ st callers primary header seen next, m.strand? s = some st ∧ st.pending = [] ∧
+    st.mode = .atomic primary header seen next ∧ st.frames = f :: callers ∧ o ∈ header.held primary
+
+/-- The opening root names the object reached through its own binding. -/
+def BoundObject (store : Store) (act : ActId) (o : ObjId) (root : String) : Prop :=
+  (referentBinding root).bind (fun x => store.get? (Place.binding act x)) = some (.ref ⟨.state o, []⟩)
+
+/-- At a wait, each act that opens a state gives it the object's type.
+The type map is the same one used at creation. -/
+def OpenedAs {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (acts : List (Act σ)) (own : T)
+    (names : String → Prop) : Prop :=
+  ∀ root ver ty site, Act.atomic root ver ty site ∈ acts → names root → ownType ty = some own
+
+/-- At each machine of `ms` where a strand waits at an atomic statement on an
+object of the start, the state's type there is one that chapter 7's type for
+the object, `objectTy`, is given for. -/
+def WaitedAs (src : SourceProgram) (start : EntryStart) (ms : List (Machine SourcePt)) (objectTy : Nat → R.BodyTy) :
+    Prop :=
+  ∀ m ∈ ms, ∀ s f i, (start.objects[i]?).isSome = true → WaitsOn m s f ([], i) →
+    ∀ st0 acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      OpenedAs (R.ownType src) acts (objectTy i) (BoundObject m.store f.act ([], i))
+
+/-- Each shared object no strand holds has a state of its type that satisfies
+the invariants the type carries (`StateMeets`), at every type of the setting
+that the reader's map gives the one type of chapter 7.
 
 - `made`: of an object the execution made, the type is that of the value it
   was made with, in the state of the row that made it.
 - `brought`: of an object the execution started with, it is the type a typing
   of the start gives it, under which each state met its invariants at the
-  start. The trusted base gives one (`StartFormed.typed`). The typing is
-  chapter 7's, so this speaks of the type a symbolic state gives the object
-  only where the reader's map between the two is right
-  (`DescribePremises.types`, `.bindings`). -/
+  start. Two typings of the start can differ on an object, and an atomic
+  statement leaves a state of its own handle's type, so the typing is one each
+  statement that waited so far agrees with (`WaitedAs`). The guarantee covers
+  every type mapped to that object's entry type.
+
+Neither names a premise or a machine after `ms`, so an induction on the
+execution can carry them. -/
 structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart)
     (ms : List (Machine SourcePt)) : Prop where
   made : ∀ m ∈ ms.head?, ∀ (o : ObjId) (p : SourcePt) (acts : List (Act (R.setting src))) (x : String)
     (st : State (R.setting src)) (ty : (R.setting src).Ty),
     R.MadeAt src env ms o p → (SPt.of p, acts, x) ∈ (R.symbolic src).objects →
     R.stateAt src (SPt.of p) = some st → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty →
-    R.StateMeets src m o ty
-  brought : ∀ m ∈ ms.head?, ∀ (callerTy : String → R.BodyTy) (objectTy : Nat → R.BodyTy),
-    StartTyped (R.cells src) (R.bodies src)[0]? start callerTy objectTy →
+    ∀ (own : R.BodyTy) (u : (R.setting src).Ty), R.ownType src ty = some own → R.ownType src u = some own →
+      R.StateMeets src m o u
+  brought : ∀ m ∈ ms.head?, ∀ (objectTy : Nat → R.BodyTy), R.WaitedAs src start ms objectTy →
     StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
       (R.startOf src start).store start objectTy →
     ∀ (i : Nat) (x : StartObject) (ty : (R.setting src).Ty), start.objects[i]? = some x → x.kind = .shared →
@@ -766,20 +912,24 @@ def StartedHold (src : SourceProgram) (ms : List (Machine SourcePt)) (s : Strand
   ∀ n later g args acts info, R.StartRow src ms s f.readAct n later g args acts info →
     InReach ms s f.readAct later (SPt.of g.point) → R.ArgumentsKept src (SPt.of f.point) inputs info args
 
+/-- Strand `s`, which executes the row of frame `f` next in the newest machine,
+is at the arrival of a symbolic run that reads the execution, whose versions
+follow the store, whose hidden slots hold what the run names, and which keeps
+the arguments of the calls the activation started (`StartedHold`). -/
+def StrandDescribed (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) : Prop :=
+  ∃ inputs, R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    R.SlotsHold src f (R.reading src m prior s f) inputs ∧
+    R.StartedHold src (m :: prior) s f inputs
+
 /-- What the induction carries at an execution's newest machine: each strand
-that executes a row next is at the arrival of a symbolic run that reads the
-execution, whose versions follow the store, whose hidden slots hold what the
-run names, and which keeps the arguments of the calls the activation started
-(`StartedHold`), and the unheld objects' states satisfy their invariants. -/
+that executes a row of the source next is described (`StrandDescribed`), and the unheld
+objects' states satisfy their invariants. -/
 def Described (src : SourceProgram) (env : Env) (start : EntryStart) : List (Machine SourcePt) → Prop
   | [] => True
   | m :: prior =>
-    (∀ s f, Ready m s f → ∃ inputs,
-      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      R.SlotsHold src f (R.reading src m prior s f) inputs ∧
-      R.StartedHold src (m :: prior) s f inputs) ∧
-    R.ObjectStatesHold src env start (m :: prior)
+    (∀ s f, Ready m s f → R.InSource src f.point → R.StrandDescribed src m prior s f) ∧ R.ObjectStatesHold src env start (m :: prior)
 
 /-- The execution so far is described at every machine of it. -/
 def DescribedBefore (src : SourceProgram) (env : Env) (start : EntryStart) (prior : List (Machine SourcePt)) : Prop :=
@@ -816,6 +966,11 @@ end of those already left (`ValidIn`).
   machine.
 - Of a row that ends scopes or leaves releases it is what the row's own events
   and those consumptions leave (`leftView`).
+- Of a row that joins every context the activation started it is the machine
+  right after the row. The strand waits there and holds what it held, so what
+  it can read stays the same until it runs again
+  (`DescribeProof.joined_since`). The state of an object it does not hold can
+  change, and an arrival has to agree there too (`holdsAt`).
 - Of any other row it is the first machine after it at which the strand runs in
   the activation again. -/
 def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
@@ -825,6 +980,7 @@ def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine S
     match c with
     | .scopeExit names rel _ => ends = names.map (Root.binding f.readAct) ∧
         t = R.leftView src n s f strand.reach store events ends rel
+    | .join _ => ends = [] ∧ ∃ n1, (n1 :: n :: earlier) <:+ (m :: prior) ∧ t = n1.view
     | _ => ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.readAct ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
           between.length < later.length → ¬ RunsIn x s f.readAct) ∧ t = n'.view
@@ -895,6 +1051,13 @@ there.
   entry, at the reading of the newest machine.
 - `row`: after a row that makes no call, at the point of the row and the
   reading of the machine that ran it, the row `Moment` names.
+- `guarded`: after the wait of an atomic statement, at the point of its row, which
+  is the one `Moment` names, and the reading of the machine that tested the guard,
+  the last before the newest: the way ends at the arrival itself, the machine the
+  strand's step into the block made (`Arrives`), and not at a later one that finds
+  the strand ready still. What the statement's edge reads is what holds when the
+  strand comes into the block: while it waited, other strands may have written the
+  object's state and what it refers to.
 - `returned`: after a call, at its continuation, where the return leads from
   the reading of the machine that made the call, with what the machine in
   which that call ended and the one it goes on from give the arrival after it
@@ -911,12 +1074,17 @@ inductive Begins (src : SourceProgram) (m : Machine SourcePt) (prior : List (Mac
       (store : Store) (events : List RowEvent) (c : Control SourcePt) (inputs : SValuation → Prop) :
       CallRow R src prior s f.readAct made earlier g strand store events c →
       Begins src m prior s f (SPt.of g.point) (R.reading src made earlier s g) inputs
+  | guarded (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+      (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt)
+      (n : Machine SourcePt) (later : List (Machine SourcePt)) (inputs : SValuation → Prop) :
+      CallRow R src prior s f.readAct made earlier g strand store events c → prior = n :: later →
+      WaitsAtGuard n s g → Begins src m prior s f (SPt.of g.point) (R.reading src n later s g) inputs
   | returned (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
       (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt)
       (atEnd : Machine SourcePt) (start : SPt) (a1 a2 b : ArrivalAt (R.setting src))
       (before args after : SValuation → Prop) :
       CallRow R src prior s f.readAct made earlier g strand store events c →
-      CallEnds R src prior s made earlier g store events [] atEnd c →
+      (∃ params, CallEnds R src (m :: prior) s made earlier g store events params atEnd c) →
       R.Traced src s f.readAct (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) before →
       SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) before
         a1 args a2 start b after →

@@ -5,7 +5,7 @@ import Whitefoot.DescribeStatements.Headers
 An activation begins at an entry and resumes a call at its
 continuation. `DescribeProof/Entries.lean` assembles these from the entry
 and call statements. See `research/investigations/spec-redesign/LEAN-L8/Entry.md`,
-`BodyReturn.md` and `InPlaceCall.md` for their assignments.
+`BodyReturn.md`, `InPlaceCall.md` and `2023.md` for their assignments.
 -/
 
 namespace Kernel
@@ -15,14 +15,15 @@ variable {R : Reader}
 /-! ## Piece 3: entries and returns (#1912) -/
 
 /-- What an activation's first arrival and a call's return are of the symbolic
-code. A call is one that runs a body or one a row makes in place, of an
-operation table's row for one. Each has a continuation. `RowsTake` gives there
+code. A call runs a body, calls the host or evaluates an operation in place.
+Each has a continuation. `RowsTake` gives there
 only the evaluation of the call's arguments (`calls`), and its other fields
 speak of points that make no call. This structure says what the call then
 gives.
 
-- `enters`: the first arrival of an activation is reached from a run at its
-  function's entry, whose arrival meets `EntryArrival`.
+- `enters`: the first arrival of an activation of a function of the source is
+  reached from a run at its function's entry, whose arrival meets
+  `EntryArrival`.
 - `returns`: where the activation arrived before at a point that makes a call,
   its arrival is reached from a run at the call's continuation. The run is
   what the call gives the caller: what it wrote (`CallReturned`, with
@@ -36,7 +37,8 @@ gives.
   body, is at an end that names it. -/
 structure EntersAndReturns (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
-  enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
+  enters : ∀ s f, Ready m s f → R.InSource src f.point → Reader.Arrives (m :: prior) s f →
+    R.lastPoint src prior s f = none →
     ∃ start sig, SymCode.into (R.symbolic src) start = .entry sig ∧ R.ReachedFrom src m prior s f start
   returns : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     PassesCall (R.symbolic src) (SPt.of p) →

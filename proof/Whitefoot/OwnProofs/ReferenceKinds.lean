@@ -119,7 +119,7 @@ theorem place_run {tc : TypeCells Ty} {val : Valuation} {s : Store} {f : Sel →
       rw [own through]
       simp [placeRun, nil]
     | some r =>
-      obtain ⟨_, root, rest, steps⟩ := RowTail.holder_some through
+      obtain ⟨_, root, rest, steps⟩ := RowOperands.holder_some through
       simp only [writtenSteps, through, steps] at nil
       subst nil
       rw [held r through]
@@ -139,7 +139,7 @@ theorem place_run {tc : TypeCells Ty} {val : Valuation} {s : Store} {f : Sel →
       rw [eq, List.getLast?_append]
       rfl
     | some r =>
-      obtain ⟨_, _, rest, steps⟩ := RowTail.holder_some through
+      obtain ⟨_, _, rest, steps⟩ := RowOperands.holder_some through
       simp only [writtenSteps, through, steps] at eq
       rw [steps, eq, ← List.cons_append, List.getLast?_append]
       rfl
@@ -198,18 +198,7 @@ def Small : Sel → Prop
 /-- A key set has fewer keys than a word counts [PRE-1]. -/
 theorem keys_small {v : Owned} {ks : Prelude.KeySet} (h : Prelude.KeySet.ofOwned v = some ks) :
     ks.keys.length < 2 ^ 64 := by
-  have valid : ks.valid = true := by
-    unfold Prelude.KeySet.ofOwned at h
-    split at h
-    · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-      obtain ⟨_, ok, h⟩ := Option.bind_eq_some_iff.mp h
-      obtain rfl := Option.some.inj h
-      rw [← Bool.not_eq_false]
-      intro no
-      rw [no] at ok
-      simp [guard] at ok
-    · cases h
+  have valid := Prelude.KeySet.ofOwned_valid h
   simp only [Prelude.KeySet.valid, Bool.and_eq_true, decide_eq_true_eq] at valid
   exact valid.1.2.2.1
 
@@ -425,7 +414,7 @@ theorem grounded_words (d : RowContext C P Ty) {s : Store} {q : Place} {t : Ty} 
     (start : RowFormedStep.Grounded d s q) (base : RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) q = some t)
     (desc : descriptor s q = some (n, h, c)) : n < 2 ^ 64 ∧ c < 2 ^ 64 := by
   have ta := (RowEdit.storage_facts base).1
-  obtain ⟨K, _, again, good⟩ := start (RowHeldFit.root_typed ta)
+  obtain ⟨K, _, again, good, _⟩ := start (RowHeldFit.root_typed ta)
   obtain ⟨there, fit⟩ := good.part t ta
   obtain ⟨L, _, no, fit⟩ := FormedFit.clear again rfl there good.occ ta fit
   exact desc_small (RowEditAccess.lawful d) fit no base desc
@@ -476,7 +465,7 @@ theorem formed_base {c : Ctx Ty} {e : Ev Ty} {x : String} {p : RPlace Ty} (place
 
 /-- What a formation of a row gives the variable it binds is as the table
 says, where the reference variables held so at the boundary before it. -/
-theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.whole.transfers = false)
+theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : Nat → String → Option Bool}
     (checked : Checked d runs) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (before : Kinds d runs s) {name : String}
@@ -490,11 +479,11 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
   have B := RowBoundary.boundary_sound d keys last _ pre s prior rfl cut
   have F := RowFormedStep.before_of d split cut bound B.shaped
   have J := EventJudged.of_node d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.1 d.reached.1.2.2.2.1
-    d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.atWhole (Realized.ins_of_stateAt d.body d.state) ordinary
+    d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.atWhole (Realized.ins_of_stateAt d.body d.state)
     (d.whole_split split)
   obtain ⟨ss, x, part, fold, origin, rfl, grounded⟩ :=
     RowFormedStep.selected_start d split cut F (B.fits keys split cut) B.occupied bound place fresh
-  have direct : .deref ∉ (writtenSteps d.context p).2 := RowTail.fresh_noDeref fresh
+  have direct : .deref ∉ (writtenSteps d.context p).2 := RowOperands.fresh_noDeref fresh
   obtain ⟨q, mem, root, steps⟩ := formed_base place
   have start : (∀ r, holderOf d.context p = some r → x.run? = runs d.fn r) ∧
       (holderOf d.context p = none → x.run? = none) ∧ Small x := by
@@ -502,12 +491,12 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
     · exfalso
       rcases (J.named q mem).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [root, hw] at param <;> cases param
     · refine ⟨fun r through => ?_, fun _ => rfl, trivial⟩
-      obtain ⟨_, _, _, steps⟩ := RowTail.holder_some through
+      obtain ⟨_, _, _, steps⟩ := RowOperands.holder_some through
       exact absurd (by rw [steps]; exact List.mem_cons_self) plain
     · refine ⟨fun r through => ?_, fun _ => rfl, trivial⟩
-      rw [(RowTail.holder_some through).2.1] at const
+      rw [(RowOperands.holder_some through).2.1] at const
       cases const
-    · obtain ⟨t, decl⟩ := RowTail.isRef_decl (RowTail.holder_some through).1
+    · obtain ⟨t, decl⟩ := RowOperands.isRef_decl (RowOperands.holder_some through).1
       obtain ⟨h, root, sel⟩ := Option.bind_eq_some_iff.mp hx
       obtain ⟨run, small⟩ := before g.name t decl h x root sel
       refine ⟨fun r through' => ?_, fun no => ?_, small⟩
@@ -519,7 +508,7 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
     exact place_run (fun z a y h => by
       unfold RowEdit.freshStep at h
       split at h
-      · exact RowTail.formation_sel h
+      · exact RowOperands.formation_sel h
       · cases h) fold direct start.1 start.2.1
   · by_cases some_ : ∃ k, .keys k ∈ (writtenSteps d.context p).2
     · obtain ⟨k, inside⟩ := some_
@@ -546,7 +535,7 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
               rw [eq, List.getLast?_append]
               rfl
             | some r =>
-              obtain ⟨_, _, rest, steps⟩ := RowTail.holder_some through
+              obtain ⟨_, _, rest, steps⟩ := RowOperands.holder_some through
               simp only [writtenSteps, through, steps] at eq
               rw [steps, eq, ← List.cons_append, List.getLast?_append]
               rfl
@@ -558,7 +547,7 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
       have step : selStep d.R.tc (d.R.val d.m d.f) s z (.keys k) = some sel := by
         unfold RowEdit.freshStep at step
         split at step
-        · exact RowTail.formation_sel step
+        · exact RowOperands.formation_sel step
         · cases step
       unfold captureSelection at capture
       obtain ⟨now, here, capture⟩ := Option.bind_eq_some_iff.mp capture
@@ -602,11 +591,13 @@ theorem begun_ok (d : RowContext C P Ty) {runs : Nat → String → Option Bool}
     (record : atomicBindMatches d.f.act d.node.evs (.binding d.f.act x) ts support = true) {held : Held} {sel : Sel}
     (targets : held.targets = some ts) (base : held.support = support) (hs : held.sel? = some sel) :
     sel.run? = runs d.fn x ∧ Small sel := by
-  obtain ⟨y, p, g, ends, eq⟩ := atomicBindMatches_root record
+  obtain ⟨y, e, ends, begun, eq⟩ := atomicBindMatches_root record
   obtain rfl := (Root.binding.inj eq).2
+  obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
   obtain ⟨o, rfl, rfl⟩ := RowOccupied.atomic_shape record
   have ok := checked _ (d.mem_whole (Ev.mem_of_getLast? ends))
-  have ok : runs d.fn x = none := by simpa [Ev.referencesFormed] using ok
+  simp only [Ev.referencesFormed, List.all_eq_true, beq_iff_eq] at ok
+  have ok : runs d.fn x = none := ok x begun
   cases held with
   | owned v => simp [Held.sel?] at hs
   | ref q ks =>
@@ -616,7 +607,7 @@ theorem begun_ok (d : RowContext C P Ty) {runs : Nat → String → Option Bool}
 
 /-- Every store a row passes holds its reference variables as the table says,
 where the store it starts from does. -/
-theorem snapshots (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.whole.transfers = false)
+theorem snapshots (d : RowContext C P Ty) (last : EndShaped d)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : Nat → String → Option Bool}
     (checked : Checked d runs) (start : Kinds d runs d.m.store) :
     ∀ (k : Nat) (s : Store), k ≤ (RowEvent.accesses d.events).length → d.snapshot k = some s → Kinds d runs s := by
@@ -642,15 +633,13 @@ theorem snapshots (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
       rw [← index]
       exact x.path.storeBefore
     intro y t decl h sel get hs
-    have user : machineName y = false := RowTail.declared_name d.reached.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? d.body) decl
     have targets := (RowFormedStep.held_parts hs).1
     have claims : ∀ a value, RowEvent.access a value ∈ x.added → a.claim = true →
         (value.bind Held.targets).isNone = true := fun a value inside => d.claims a value (x.made inside)
     rcases x.advance.reference_origin claims get targets with before | record
     · exact ih k (Nat.lt_succ_self k) x.before (by omega) here y t decl h sel before hs
     rcases (rowPrefixBindings C P Ty d).1.2 x _ _ _ record with
-      transfer | atomic | ⟨pre, e, post, i, name, split, slot, hroot, source⟩
-    · simp [d.source_not_transfer user] at transfer
+      atomic | ⟨pre, e, post, i, name, split, slot, hroot, source⟩
     · exact begun_ok d checked atomic targets rfl hs
     · obtain rfl := (Root.binding.inj hroot).2
       unfold RowAccess.sourceAt at source
@@ -671,14 +660,14 @@ theorem snapshots (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.who
         rw [eq]
         cases sel1 <;> rfl
       obtain rfl := Option.some.inj (hs.symm.trans same)
-      exact formed_ok d last ordinary named checked split cut0 before bound place capture1 fresh
+      exact formed_ok d last named checked split cut0 before bound place capture1 fresh
 
 /-- So does the store a row ends in. -/
-theorem final (d : RowContext C P Ty) (last : EndShaped d) (ordinary : d.whole.transfers = false)
+theorem final (d : RowContext C P Ty) (last : EndShaped d)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : Nat → String → Option Bool}
     (checked : Checked d runs) (start : Kinds d runs d.m.store) : Kinds d runs d.store := by
   have pos := d.toRowRun.position_of_boundary _ _ _ d.toRowRun.finalBoundary
-  exact snapshots d last ordinary named checked start _ d.store (Nat.le_of_eq pos.2.1) pos.2.2.2.1
+  exact snapshots d last named checked start _ d.store (Nat.le_of_eq pos.2.1) pos.2.2.2.1
 
 end Rows
 

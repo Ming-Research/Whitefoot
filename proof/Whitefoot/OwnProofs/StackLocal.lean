@@ -54,9 +54,9 @@ theorem namedIn_of {A : Root → Prop} {store : Store} {act : ActId} {x : String
   intro held hr
   exact heldIn_of_rootsOf fun ts ht => rootsOf_and (hacc held ts hr ht) (hheld held ts hr ht) hz
 
-theorem readable_of_accessible {id : StrandId} {holding : List ObjId} {act : ActId}
-    (hid : act.1 = id) :
-    ∀ r, ExitFacts.accessible act r → ExitFacts.stateHeld holding r → Readable id holding r := by
+theorem readable_of_accessible {ord : ActOrder} {id : StrandId} {holding : List ObjId} {act : ActId}
+    (hid : ord.home act.1 = id) :
+    ∀ r, ExitFacts.accessible ord act r → ExitFacts.stateHeld holding r → Readable ord.home id holding r := by
   intro r hacc hheld
   cases r with
   | binding a n => exact hacc.1.trans hid
@@ -74,9 +74,9 @@ theorem range_roots {st : Store} (h : rangesWellFormed st = true) {r : Root} {b 
   obtain ⟨k, hk⟩ := hs e he
   exact (congrArg Place.root hk).trans rfl
 
-theorem readable_or_nb {id : StrandId} {holding : List ObjId} {a : ActId} {x : String} {q : Root}
-    (hz : Readable id holding (.binding a x)) (hq : ExitFacts.accessible a q) :
-    Readable id holding q ∨ NB q := by
+theorem readable_or_nb {ord : ActOrder} {id : StrandId} {holding : List ObjId} {a : ActId} {x : String} {q : Root}
+    (hz : Readable ord.home id holding (.binding a x)) (hq : ExitFacts.accessible ord a q) :
+    Readable ord.home id holding q ∨ NB q := by
   cases q with
   | binding a' n => exact Or.inl (hq.1.trans hz)
   | constant c => exact Or.inr (NB.constant c)
@@ -89,10 +89,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- A store gives a walk under the roots `Z` names what it needs where only
 bindings hold references, each selects places its activation can reach, and
 `Z` names, with a binding, each binding its activation can reach. -/
-theorem walkFacts_of_closed {store : Store}
+theorem walkFacts_of_closed {ord : ActOrder} {store : Store}
     (refs : ∀ r v ts, store.root? r = some v → v.targets = some ts →
-      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a))
-    (closed : ∀ a x q, Z (.binding a x) → ExitFacts.accessible a q → Z q ∨ NB q)
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible ord a))
+    (closed : ∀ a x q, Z (.binding a x) → ExitFacts.accessible ord a q → Z q ∨ NB q)
     (hrange : rangesWellFormed store = true) : WalkFacts Z store where
   refs := by
     intro r h ts hr ht
@@ -114,17 +114,17 @@ theorem walkFacts_of_closed {store : Store}
 only bindings hold references and each selects places its activation can
 reach: what a binding of the strand holds selects under its roots, constants
 or states, and a range's elements lie under its base's root. -/
-theorem walkFacts_of_refs {store : Store}
+theorem walkFacts_of_refs {ord : ActOrder} {store : Store}
     (refs : ∀ r v ts, store.root? r = some v → v.targets = some ts →
-      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a))
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible ord a))
     (id : StrandId) (holding : List ObjId) (hrange : rangesWellFormed store = true) :
-    WalkFacts (Readable id holding) store :=
+    WalkFacts (Readable ord.home id holding) store :=
   walkFacts_of_closed refs (fun _ _ _ hz hq => readable_or_nb hz hq) hrange
 
 /-- The store of a machine a realized run reaches gives a walk what it needs. -/
-theorem walkFacts_readable {R : Realized C P Ty} {m : Machine P} (reach : R.Reached m)
+theorem walkFacts_readable {R : SeqRun C P Ty} {m : Machine P} (reach : R.Reached m)
     (id : StrandId) (holding : List ObjId) (hrange : rangesWellFormed m.store = true) :
-    WalkFacts (Readable id holding) m.store := by
+    WalkFacts (Readable R.order.home id holding) m.store := by
   refine walkFacts_of_refs ?_ id holding hrange
   intro r v ts hr ht
   obtain ⟨a, x, rfl⟩ := StackOrder.refsAt reach hr ht
@@ -145,23 +145,42 @@ theorem hloc_of_eq (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} 
   exact List.any_eq_true.mpr ⟨l0, hl0,
     locHolds_local hf h hact l0 (heldIn_targets hh ht) (heldIn_base hh) (held_ne ht) hl0'⟩
 
+theorem rootsOf_of_heldIn {held : Held} {ts : List Place} (h : HeldIn Z held) (ht : held.targets = some ts) :
+    ExitFacts.rootsOf ts held.support Z := by
+  cases held with
+  | owned v => cases ht
+  | ref p ks =>
+    cases ht
+    refine ⟨fun q hq => ?_, fun q hq => ?_⟩
+    · rw [List.mem_singleton.mp hq]
+      exact h.1
+    · rcases List.mem_append.mp hq with none | hq
+      · cases none
+      · exact h.2 q hq
+  | range b es ks =>
+    cases ht
+    refine ⟨h.1.2, fun q hq => ?_⟩
+    rcases List.mem_append.mp hq with base | hq
+    · obtain rfl : q = b.toPlace := List.mem_singleton.mp base
+      exact h.1.1
+    · exact h.2 q hq
+
 omit [Code C P] in
-/-- A frame of a strand whose reads lie under `Z` agrees after a step that
-leaves the roots `Z` names as they were, appends events none of which names one
-of them, keeps the stack's root types and gives the frame a valuation that
-keeps or carries the old one's. What the frame reads is bounded by the roots it can reach and the states its
-strand holds [SHARE-2]. -/
-theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
-    {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
+/-- A frame whose entry copies and valid holders select under the roots `Z`
+names agrees after a step that leaves these roots as they were, appends events
+none of which names one of them, keeps the stack's root types and gives the
+frame a valuation that keeps or carries the old one's. -/
+theorem frameAgreesAt_named {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {g : Frame P} {holes releasing : List Place}
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hact : ∀ n, Z (.binding g.act n)) (hrt : R.rootTy frames m'.store = R.rootTy frames m.store)
-    (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
-    (origins : ExitFacts.atFrame R g fun b a =>
-      ExitFacts.parameterRoots m.store g.act b ∧
-        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible g.act))
-    (hstates : ExitFacts.atFrame R g (ExitFacts.frameStatesHeld m.store holding g.act))
+    (reads : ExitFacts.atFrame R g fun b a =>
+      (∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z m.store g.act (entryName x)) ∧
+        ∀ gg ∈ a.holders, gg.invalid = none → NamedIn Z m.store g.act gg.name ∧ ∀ held ts,
+          m.store.root? (.binding g.act gg.name) = some held → held.targets = some ts →
+          ExitFacts.recorded m.trace 0 (.binding g.act gg.name) ts held.support)
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)
     (hval : ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
@@ -170,28 +189,9 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
         CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act)
     (ha : R.FrameAgreesAt m frames g holes releasing) : R.FrameAgreesAt m' frames g holes releasing := by
   obtain ⟨fn, j, b, a, hn, hb, hs, hag⟩ := ha
-  obtain ⟨hpar, hrec⟩ := origins fn j b a hn hb hs
-  obtain ⟨hhold, hpass⟩ := hstates fn j b a hn hb hs
-  have hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
-      NamedIn Z m.store g.act (entryName x) := by
-    intro x t mem hrow
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
-    exact namedIn_of hz
-      (fun held ts hr ht => rootsOf_mono
-        (hpar i x t hi (entryName x) (List.mem_cons_self ..) held ts hr ht) (fun r hr' => hr'.1))
-      ((hpass i x t hi).1 hrow)
-  have htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) →
-      NamedIn Z m.store g.act (tempName "arg" i) := by
-    intro i x t hi
-    exact namedIn_of hz
-      (fun held ts hr ht => rootsOf_mono
-        (hpar i x t hi (tempName "arg" i) (List.mem_cons_of_mem _ (List.mem_singleton_self _)) held ts hr ht)
-        (fun r hr' => hr'.1))
-      (hpass i x t hi).2
-  have hholder : ∀ gg ∈ a.holders, gg.invalid = none → NamedIn Z m.store g.act gg.name := by
-    intro gg hgg hinv
-    obtain ⟨_, hr2⟩ := hrec gg hgg hinv
-    exact namedIn_of hz (fun held ts hr ht => (hr2 held ts hr ht).2) (hhold gg hgg hinv)
+  obtain ⟨hent, holders⟩ := reads fn j b a hn hb hs
+  have hholder : ∀ gg ∈ a.holders, gg.invalid = none → NamedIn Z m.store g.act gg.name :=
+    fun gg hgg hinv => (holders gg hgg hinv).1
   have hloc : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held ts,
       m.store.root? (.binding g.act gg.name) = some held → held.targets = some ts →
       gg.targets.any (fun l => locHolds R.tc (R.val m g) m.store g.act l ts held.base) = true →
@@ -205,34 +205,65 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
       refValid m.trace (.binding g.act gg.name) = true →
         refValid m'.trace (.binding g.act gg.name) = true := by
     intro gg hgg hinv held ts hr ht hv
-    obtain ⟨_, hr2⟩ := hrec gg hgg hinv
-    obtain ⟨⟨i, _, hlast, _⟩, hacc⟩ := hr2 held ts hr ht
-    have hroots : ExitFacts.rootsOf ts held.support Z :=
-      rootsOf_and hacc (hhold gg hgg hinv held ts hr ht) hz
+    obtain ⟨named, record⟩ := holders gg hgg hinv
+    obtain ⟨i, _, hlast, _⟩ := record held ts hr ht
+    have hroots : ExitFacts.rootsOf ts held.support Z := rootsOf_of_heldIn (named held hr) ht
     obtain ⟨new0, new1, heq, h0, h1⟩ := hnew
     obtain ⟨hl1, hv1⟩ := valid_extend hroots.1 hroots.2 (hact gg.name) new0 hlast hv h0
     obtain ⟨_, hv2⟩ := valid_extend hroots.1 hroots.2 (hact gg.name) new1 hl1 hv1 h1
     rw [heq]
     exact hv2
-  have key := frameAgrees_local (val' := R.val m' g) (trace' := m'.trace) h nd nd' hact hent htemp
+  have key := frameAgrees_local (val' := R.val m' g) (trace' := m'.trace) h nd nd' hact hent
     hholder hrange hloc htrace hag
   refine ⟨fn, j, b, a, hn, hb, hs, ?_⟩
   rw [hrt]
   exact key
 
 omit [Code C P] in
+/-- The case where what the frame reads is bounded by the roots it can reach
+and the states its strand holds [SHARE-2]. -/
+theorem frameAgreesAt_roots {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
+    (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
+    (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
+    (hact : ∀ n, Z (.binding g.act n)) (hrt : R.rootTy frames m'.store = R.rootTy frames m.store)
+    (hz : ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.stateHeld holding r → Z r)
+    (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
+    (origins : ExitFacts.atFrame R g fun b a =>
+      ExitFacts.parameterRoots R.order m.store g.act b ∧
+        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible R.order g.act))
+    (hstates : ExitFacts.atFrame R g (ExitFacts.frameStatesHeld m.store holding g.act))
+    (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
+      (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)
+    (hval : ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
+      R.stateAt fn j = some a →
+      R.val m' g = R.val m g ∨
+        CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act)
+    (ha : R.FrameAgreesAt m frames g holes releasing) : R.FrameAgreesAt m' frames g holes releasing := by
+  refine frameAgreesAt_named h nd nd' hf hact hrt hrange (fun fn j b a hn hb hs => ?_) hnew hval ha
+  obtain ⟨hpar, hrec⟩ := origins fn j b a hn hb hs
+  obtain ⟨hhold, hpass⟩ := hstates fn j b a hn hb hs
+  refine ⟨fun x t mem hrow => ?_, fun gg hgg hinv => ?_⟩
+  · exact namedIn_of hz
+      (fun held ts hr ht => rootsOf_mono (hpar x t mem held ts hr ht) (fun r hr' => hr'.1))
+      (hpass x t mem hrow)
+  · obtain ⟨_, hr2⟩ := hrec gg hgg hinv
+    exact ⟨namedIn_of hz (fun held ts hr ht => (hr2 held ts hr ht).2) (hhold gg hgg hinv),
+      fun held ts hr ht => (hr2 held ts hr ht).1⟩
+
+omit [Code C P] in
 /-- The case where `Z` names the bindings of every frame of the stack, which
 keeps the stack's root types. -/
-theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+theorem frameAgreesAt_local {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hframes : ∀ g' ∈ frames, ∀ n, Z (.binding g'.act n)) (hg : g ∈ frames)
-    (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
+    (hz : ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.stateHeld holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (origins : ExitFacts.atFrame R g fun b a =>
-      ExitFacts.parameterRoots m.store g.act b ∧
-        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible g.act))
+      ExitFacts.parameterRoots R.order m.store g.act b ∧
+        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible R.order g.act))
     (hstates : ExitFacts.atFrame R g (ExitFacts.frameStatesHeld m.store holding g.act))
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)
@@ -246,14 +277,13 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
     hz hrange origins hstates hnew hval ha
 
 omit [Code C P] in
-theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Frame P}
-    (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
-    (nd' : (m'.store.roots.map (·.1)).Nodup) (hg : ∀ n, Z (.binding g.act n))
+theorem waitsHeldAt_local {R : SeqRun C P Ty} {m m' : Machine P} {g above : Frame P}
+    (h : SameOn Z m.store m'.store) (hg : ∀ n, Z (.binding g.act n))
     (ha : ∀ n, Z (.binding above.act n)) (hw : R.WaitsHeldAt m g above) :
     R.WaitsHeldAt m' g above := by
   obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
   refine ⟨fn, r, fa, ja, h1, h2, ?_⟩
-  rw [waitsHeld_congr h nd nd' hg ha]
+  rw [waitsHeld_congr h hg ha]
   exact h3
 
 /-! ## The stack -/
@@ -285,7 +315,7 @@ omit [Code C P] in
 /-- The frames `older` that wait keep their agreement where each piece of it
 is kept. The running frame need not agree: it enters only as the frame above
 the first that waits. -/
-theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames older : List (Frame P)}
+theorem suspendedAgree_local {R : SeqRun C P Ty} {m m' : Machine P} {frames older : List (Frame P)}
     (hsub : ∀ g ∈ older, g ∈ frames)
     (hT : ∀ g ∈ older, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →
       R.FrameAgreesAt m' frames g holes rel)
@@ -295,9 +325,9 @@ theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames ol
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), above ∈ frames →
       (∀ g ∈ rest, g ∈ older) →
       R.SuspendedAgree m frames holes above rest → R.SuspendedAgree m' frames holes above rest
-  | [], _, _, _, _, _ => by simp [Realized.SuspendedAgree]
+  | [], _, _, _, _, _ => by simp [SeqRun.SuspendedAgree]
   | g :: rest, holes, above, habove, hrest, hs => by
-    simp only [Realized.SuspendedAgree] at hs ⊢
+    simp only [SeqRun.SuspendedAgree] at hs ⊢
     obtain ⟨h1, h2, h3, h4⟩ := hs
     have ho : g ∈ older := hrest g (List.mem_cons_self ..)
     have hg : g ∈ frames := hsub g ho
@@ -307,7 +337,7 @@ theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames ol
       suspendedAgree_local hsub hT hW hP rest (holes ++ above.dests) g hg hrest' h4⟩
 
 omit [Code C P] in
-theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {holes releasing : List Place} :
+theorem stackAgrees_local {R : SeqRun C P Ty} {m m' : Machine P} {holes releasing : List Place} :
     ∀ (frames : List (Frame P)),
       (∀ g ∈ frames, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →
         R.FrameAgreesAt m' frames g holes rel) →
@@ -315,9 +345,9 @@ theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {holes releas
       (∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
         R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above) →
       R.StackAgrees m holes releasing frames → R.StackAgrees m' holes releasing frames
-  | [], _, _, _, _ => by simp [Realized.StackAgrees]
+  | [], _, _, _, _ => by simp [SeqRun.StackAgrees]
   | f :: rest, hT, hW, hP, hag => by
-    simp only [Realized.StackAgrees] at hag ⊢
+    simp only [SeqRun.StackAgrees] at hag ⊢
     obtain ⟨h1, h2⟩ := hag
     exact ⟨hT f (List.mem_cons_self ..) holes releasing h1,
       suspendedAgree_local (older := rest) (fun _ hg => List.mem_cons_of_mem _ hg)
@@ -331,25 +361,26 @@ theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {holes releas
 /-- A strand's frames after a step that leaves the strand's record as it was
 have, each, the valuation they had or one that carries it
 (`CapturesKept`). -/
-theorem val_of_kept {R : Realized C P Ty} {m m' : Machine P} {src : StepSource} {t : StrandId}
+theorem val_of_kept {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} {t : StrandId}
     {st st' : Strand P}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hreach : Reaches R.code R.env (Machine.start R.code) m)
+    (carries : R.Carries m src m')
+    (hreach : R.At m)
     (goes : src ≠ .terminate)
-    (hstep : stepAt R.code R.env m src = some m') (hst : m.strand? t = some st)
+    (hstep : R.Goes m src m') (hst : m.strand? t = some st)
     (hst' : m'.strand? t = some st') (hfr : st'.frames = st.frames) :
     ∀ g ∈ st.frames, ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
       R.stateAt fn j = some a →
       R.val m' g = R.val m g ∨
         CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act := by
   intro g hg fn j b a hn hb ha
-  have hk := capturesKept_of_realizes hreal m m' src t t st st' g g hreach goes hstep hst hg hst' rfl
+  have hk := carries t t st st' g g hreach goes hstep hst hg hst' rfl
   cases hfs : st.frames with
   | nil => rw [hfs] at hg; cases hg
   | cons g0 rest =>
     rw [hfs] at hg
     rcases List.mem_cons.mp hg with rfl | hmem
-    · exact Or.inr ((hk.1 rest (hfr.trans hfs) fn j b a hn hb (Realized.ins_of_stateAt hb ha)).1)
+    · exact (hk.1 rest (hfr.trans hfs)).elim (fun stays => .inl stays.2) fun carried =>
+        .inr (carried fn j b a hn hb (Realized.ins_of_stateAt hb ha)).1
     · exact Or.inl (hk.2.2 g0 rest g0 rest hfs hmem (hfr.trans hfs) hmem)
 
 end StrandLocal

@@ -208,10 +208,11 @@ theorem address_version {src : RangeSource} {idx : String → Option Int} {base 
 /-! ## What a target's version holds -/
 
 /-- The version of a range parameter's referent lists the elements the
-parameter captured, so an offset of the run is the slot of that number. -/
+parameter captured, so an offset of the run is the slot of that number. A version of
+selected entries is read through the capture instead (`State.plainSource`). -/
 def RunsListed (σ : StateSetting) (st : State σ) : Prop :=
   ∀ root ref ver ty, st.projectionOf root = some ref → st.rootVer root = some ver → st.tyOf ver = some ty →
-    ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
+    σ.entryElement ty = none → ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
       (σ.slot ty V z).map (σ.toRelSetting.slotPath ty) = some [z.toNat]
 
 /-- A path through a reference leads where the path from what the reference holds does. -/
@@ -235,6 +236,7 @@ theorem selected_through {st : State σ} {v : SValuation} {S : Store} {ref : Str
     all_goals
       obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
       obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+      obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
       exact Option.some.inj place
   rw [← last]
   exact selected
@@ -255,7 +257,7 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     {v : SValuation} (covers : CoversUnder σ st a v) {ref : String} {t : RefTarget} {path : SPath} {q : Place}
     {k : Path} {u : Owned} {h : Held} {rty : σ.Ty} (operands : ∀ y ∈ t.path.subscripts ++ t.operands, st.has y = true)
     (held : contentIn (evalAll σ v st) (st.canon ref) = some h) (resolves : targetAt σ st v a.store t h rty = true)
-    (other : t.capture ≠ .plain) (known : st.versionRead t.root t.path = true) (owned : ownedAt a.store q = some u)
+    (other : t.capture ≠ .plain) (ordinary : t.entriesLength = false) (known : st.versionRead t.root t.path = true) (owned : ownedAt a.store q = some u)
     (address : (st.rangeSource t.root (t.capture.source ref)).address σ (contentIndex (evalAll σ v st)) (v.place t.root)
       ((st.projectionOf t.root).bind (contentIn (evalAll σ v st)))
       (contentIn (evalAll σ v st) (st.canon (t.capture.source ref))) (st.tyOf (st.canon (t.capture.source ref)))
@@ -273,7 +275,7 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
   have fixed : ∀ y ∈ t.path.subscripts, st.canon y = y ∧ st.node? y = st.node? y := fun y inside =>
     ⟨canon_of_has well (operands y (List.mem_append_left _ inside)), rfl⟩
   have source_ : (st.rangeSource t.root (t.capture.source ref)) =
-      ⟨t.root, st.canon (t.capture.source ref), st.projectionOf t.root⟩ := rfl
+      ⟨t.root, st.canon (t.capture.source ref), st.projectionOf t.root, []⟩ := rfl
   rw [source_] at address
   rw [at_, Option.bind_some] at address ⊢
   obtain ⟨V, value⟩ := address_version address
@@ -285,7 +287,7 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
   have run : ∀ (target : σ.Ty) (b : Place) (es : List Place),
       RunAt (evalAll σ v st) a.store (st.projectionOf t.root) p' baseTy target t b es → e ∈ es → V.at? k0 = some w := by
     intro target b es run mem
-    obtain ⟨V', value', each⟩ := run_held (t := st) well holds typed rfl (.inr known) fixed run
+    obtain ⟨V', value', each⟩ := run_held (t := st) well holds typed rfl (.inr known) fixed refersBase run
       (st.canon (t.capture.source ref))
     rw [value] at value'
     cases value'
@@ -318,7 +320,8 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     · cases same
       exact run _ _ _ source.2 mem
   | ref q0 ks =>
-    rcases source with ⟨plain, _⟩ | ⟨saved, _, below'⟩ | ⟨par, below_, g', ty', capture, content, _, _, _, either⟩
+    rcases source with ⟨plain, _⟩ | ⟨saved, _, _, below'⟩ | ⟨number, _⟩ |
+      ⟨par, below_, g', ty', capture, _, content, _, _, _, either⟩
     · exact absurd plain other
     · have isSource : t.capture.source ref = ref := by
         cases capture : t.capture <;> first
@@ -330,6 +333,7 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
       · cases same
         exact below below'
       · cases same
+    · rw [ordinary] at number; cases number
     · have isSource : t.capture.source ref = par := by rw [capture]; rfl
       have parHas : st.has par = true := operands par (List.mem_append_right _ (by
         unfold RefTarget.operands Capture.operands
@@ -349,6 +353,42 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
           exact below below'
         · cases same
 
+/-- A read below a target that names one place walks the version by its type where the
+version has no source of its own. -/
+theorem walked_content {st : State σ} {v : SValuation} {memo : List (String × Option Held)} {t : RefTarget}
+    {ver origin : String} {path : SPath} {x : Held} (no : st.plainSource t.root ver = none)
+    (whole : readContent σ memo st.tyOf ver path = some x) :
+    RefRead.content { target := t, version := ver, path, origin, source := st.plainSource t.root ver }
+      σ v memo st.tyOf = some x := by
+  unfold RefRead.content
+  simp only [no]
+  exact whole
+
+/-- One of an `Entries` parameter's version reads it at the offset of the parameter's capture. -/
+theorem entry_content {st : State σ} {v : SValuation} {memo : List (String × Option Held)} {t : RefTarget}
+    {ver origin c : String} {path : SPath} {V x : Owned} {q : Place} {k : Path} {ty el : σ.Ty} {parent : Held}
+    (projection : st.projectionOf t.root = some c) (typed : st.tyOf ver = some ty) (view : σ.entryElement ty = some el)
+    (canon : st.canon c = c) (captured : contentIn memo c = some parent) (value : contentValue memo ver = some V)
+    (address : (⟨t.root, c, some c, []⟩ : RangeSource).address σ (contentIndex memo) (v.place t.root) (some parent)
+      (some parent) (st.tyOf c) (some V) path = some (q, k)) (part : V.at? k = some x) :
+    RefRead.content { target := t, version := ver, path, origin, source := st.plainSource t.root ver }
+      σ v memo st.tyOf = some (.owned x) := by
+  have source : st.plainSource t.root ver = some ⟨t.root, c, some c, []⟩ := by
+    unfold State.plainSource
+    rw [projection]
+    show (st.tyOf ver).bind (fun ty => (guard ((σ.entryElement ty).isSome = true) : Option Unit).bind fun _ =>
+      some (st.rangeSource t.root c)) = _
+    rw [typed]
+    show (guard ((σ.entryElement ty).isSome = true) : Option Unit).bind (fun _ => some (st.rangeSource t.root c)) = _
+    rw [view]
+    show some (st.rangeSource t.root c) = _
+    unfold State.rangeSource
+    rw [canon, projection]
+  unfold RefRead.content
+  simp only [source]
+  unfold RangeSource.read
+  simp only [value, captured, Option.bind_eq_bind, Option.bind_some, address, part, Option.map_some]
+
 /-- What the version a read through a reference takes holds along the read's path: what
 the store holds at the place the reference and the path lead to, or, where the read is
 of a measure and the state knows that alone, a value with that measure. -/
@@ -359,8 +399,8 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     (held : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v a.store t h rty = true)
     (place : throughPlace σ st v a.store ref t path = some q) (got : a.store.get? q = some (.owned u))
-    (measured : ∀ k, m = some k → VersionsTyped st v ∧ ∃ z, σ.measure ty k u = some z)
-    {origin : String} {r : RefRead} (read : st.refReadAt ty ref (path.canonical st.canon) origin t m = some r) :
+    (measured : ∀ k, m = some k → VersionTyped st v t.root ∧ ∃ z, σ.measure ty k u = some z)
+    {origin : String} {r : RefRead} {c : Cond} (read : st.refReadAt ty ref (path.canonical st.canon) origin { t with cond := c } m = some r) :
     ∃ x, r.content σ v (evalAll σ v st) st.tyOf = some (.owned x) ∧
       (x = u ∨ σ.typed x ty = true ∧ ∃ k, m = some k ∧ σ.measure ty k x = σ.measure ty k u) := by
   have owned : ownedAt a.store q = some u := by
@@ -380,7 +420,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   have holds := versionOf_of_agreement laws agrees
   have fixed : ∀ y ∈ t.path.subscripts, st.canon y = y ∧ st.node? y = st.node? y := fun y inside =>
     ⟨canon_of_has well (operands y (List.mem_append_left _ inside)), rfl⟩
-  unfold State.refReadAt at read
+  dsimp only [State.refReadAt] at read
   obtain ⟨ver', is_, read⟩ := Option.bind_eq_some_iff.1 read
   rw [at_] at is_
   cases is_
@@ -401,7 +441,6 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     obtain ⟨⟨_, values⟩, known⟩ := checks
     have fixed' : ∀ y ∈ SPath.subscripts (t.path ++ path.canonical st.canon), st.canon y = y ∧ st.node? y = st.node? y :=
       fun y inside => ⟨canon_of_has well (StateProof.has_of_isVal (values y inside)), rfl⟩
-    show ∃ x, readContent σ (evalAll σ v st) st.tyOf ver (t.path ++ path.canonical st.canon) = some (.owned x) ∧ _
     cases h with
     | owned _ => exact source.elim
     | range _ _ _ =>
@@ -409,10 +448,11 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       rw [plain] at run
       simp [Capture.isRun, Capture.mode?] at run
     | ref q0 ks =>
-      rcases source with ⟨_, ⟨ty', leads, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, _, _, _, element, _⟩
+      rcases source with ⟨_, ⟨ty', leads, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, notPlain, _⟩ | ⟨_, _, _, _, element, _⟩
       rotate_left
       · rw [plain] at saved
         simp [Capture.isSaved] at saved
+      · exact absurd plain notPlain
       · rw [plain] at element
         cases element
       have eq := laws.same_ty _ _ sameTy
@@ -432,18 +472,25 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
             exact ⟨V, k, u, t', value, walk, part, .inl rfl⟩
           · obtain ⟨k0, is_, known⟩ := (Option.any_eq_true _ _).1 known
             obtain ⟨based, z, size⟩ := measured k0 is_
-            have based := based t.root ver baseTy at_ typed
+            have based := based ver baseTy at_ typed
             rw [projection] at based
             obtain ⟨V, k, x, value, walk, part, fits, same⟩ := measure_version_at laws well holds typed based projection
               known (fun y inside => (fixed' y inside).1) whole owned pathType size
             exact ⟨V, k, x, ty, value, walk, part, .inr ⟨fits, k0, is_, same.trans size.symm⟩⟩
-        exact ⟨x, readContent_of value typed walk part, alike⟩
+        have unsourced : st.plainSource t.root ver = none := by
+          cases is_ : st.plainSource t.root ver with
+          | none => rfl
+          | some _ =>
+            obtain ⟨_, _, other, _⟩ := plainSource_spec is_
+            rw [projection] at other
+            cases other
+        exact ⟨x, walked_content unsourced (readContent_of value typed walk part), alike⟩
       | some c =>
         obtain ⟨d, formal, mode, rfl⟩ := projection_formal projection
         rw [projection] at isParent
         obtain ⟨_, refersBase⟩ := formal_base laws well agrees projection typed
         obtain ⟨V, k, x0, value, address, part, alike⟩ : ∃ V k x, contentValue (evalAll σ v st) ver = some V ∧
-            (⟨t.root, d.capture, some d.capture⟩ : RangeSource).address σ (contentIndex (evalAll σ v st)) (v.place t.root)
+            (⟨t.root, d.capture, some d.capture, []⟩ : RangeSource).address σ (contentIndex (evalAll σ v st)) (v.place t.root)
               (some parent) (some parent) (st.tyOf d.capture) (some V) (t.path ++ path.canonical st.canon) =
                 some (q, k) ∧ V.at? k = some x ∧
             (x = u ∨ σ.typed x ty = true ∧ ∃ k, m = some k ∧ σ.measure ty k x = σ.measure ty k u) := by
@@ -453,12 +500,20 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
             exact ⟨V, k, u, value, address, part, .inl rfl⟩
           · obtain ⟨k0, is_, known⟩ := (Option.any_eq_true _ _).1 known
             obtain ⟨based, z, size⟩ := measured k0 is_
-            have based := based t.root ver baseTy at_ typed
+            have based := based ver baseTy at_ typed
             rw [projection] at based
             obtain ⟨V, k, x, value, address, part, fits, same⟩ := measure_version_slot (at0 := v.place t.root) laws well
               holds typed based formal mode known (fun y inside => (fixed' y inside).1) isParent refersBase whole owned
               pathType size
             exact ⟨V, k, x, value, address, part, .inr ⟨fits, k0, is_, same.trans size.symm⟩⟩
+        rcases entries : σ.entryElement baseTy with _ | _
+        rotate_left
+        · have captured : contentIn (evalAll σ v st) d.capture = some parent := isParent
+          obtain ⟨n, mem, name⟩ := node_of_content captured
+          have known : st.has d.capture = true := by
+            rw [← name]
+            exact has_of_mem mem
+          exact ⟨x0, entry_content projection typed entries (canon_of_has well known) captured value address part, alike⟩
         obtain ⟨_, es, ks', el, V', captured, _, element, value', _⟩ := versionOf_projected holds formal mode typed
         rw [value] at value'
         cases value'
@@ -466,7 +521,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
         rw [captured] at isParent
         cases isParent
         obtain ⟨x, rest, z, q1, c, r', t', isPath, index, low, inRun, first, walk, inner, _⟩ :=
-          address_slot (src := ⟨t.root, d.capture, some d.capture⟩) rfl (versionOf_apart holds formal captured) refersBase element address part
+          address_slot (src := ⟨t.root, d.capture, some d.capture, []⟩) rfl (versionOf_apart holds formal captured) refersBase element address part
         have room : z.toNat < V.partCount := by
           have counted := holds
           unfold VersionOf at counted
@@ -480,13 +535,22 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
           cases value1
           rw [count]
           exact (List.getElem?_eq_some_iff.1 inRun).1
-        have slot := runs t.root d.capture ver baseTy projection at_ typed V z low room
+        have slot := runs t.root d.capture ver baseTy projection at_ typed entries V z low room
         obtain ⟨n, slot, slotPath⟩ := Option.map_eq_some_iff.1 slot
         have walk' : walkPath σ (contentIndex (evalAll σ v st)) V baseTy (t.path ++ path.canonical st.canon) =
             some ([z.toNat] ++ r', t') := by
           rw [isPath]
           simp only [walkPath, element, index, slot, slotPath, first, walk, Option.map_some]
-        refine ⟨x0, readContent_of value typed walk' ?_, alike⟩
+        have unsourced : st.plainSource t.root ver = none := by
+          cases is_ : st.plainSource t.root ver with
+          | none => rfl
+          | some _ =>
+            obtain ⟨_, _, _, other, view, _⟩ := plainSource_spec is_
+            rw [typed] at other
+            cases other
+            rw [entries] at view
+            cases view
+        refine ⟨x0, walked_content unsourced (readContent_of value typed walk' ?_), alike⟩
         rw [rel_at?_append, first]
         exact inner
   · next other =>
@@ -498,14 +562,16 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     obtain ⟨_, known⟩ := checks
     refine ⟨u, ?_, .inl rfl⟩
     show (st.rangeSource t.root (t.capture.source ref)).read σ v (evalAll σ v st) st.tyOf ver
-      (t.capture.below ++ path.canonical st.canon) = some (.owned u)
-    rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, k, address⟩
+      (t.capture.below ++ path.canonical st.canon) t.path = some (.owned u)
+    rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, k, address⟩
     · exact absurd (by simpa using plain) other
     rw [source_canon well held] at address
     have address := (rangeAddress_spec address).1
-    obtain ⟨V', value', part⟩ := saved_held laws well covers operands held resolves other known owned address
+    have ordinary := heldWithin_ordinary inside
+    simp only [ordinary, Bool.and_false, Bool.or_false] at known
+    obtain ⟨V', value', part⟩ := saved_held laws well covers operands held resolves other ordinary known owned address
     have source_ : (st.rangeSource t.root (t.capture.source ref)) =
-        ⟨t.root, st.canon (t.capture.source ref), st.projectionOf t.root⟩ := rfl
+        ⟨t.root, st.canon (t.capture.source ref), st.projectionOf t.root, []⟩ := rfl
     rw [source_] at address ⊢
     dsimp only at address
     rw [at_, Option.bind_some] at address value'
@@ -522,7 +588,7 @@ theorem target_content (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     (held : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v a.store t h rty = true)
     (place : throughPlace σ st v a.store ref t path = some q) (got : a.store.get? q = some (.owned u))
-    {origin : String} {r : RefRead} (read : st.refReadAt ty ref (path.canonical st.canon) origin t = some r) :
+    {origin : String} {r : RefRead} {c : Cond} (read : st.refReadAt ty ref (path.canonical st.canon) origin { t with cond := c } = some r) :
     r.content σ v (evalAll σ v st) st.tyOf = some (.owned u) := by
   obtain ⟨x, content, same | ⟨_, _, none_, _⟩⟩ := target_held laws well runs covers operands held refers resolves place got
     (fun _ is_ => by cases is_) read

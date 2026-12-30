@@ -328,17 +328,8 @@ theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) 
       slotFilled d.R.tc x.after (d.R.rootTy d.st.frames x.after) q = true := by
   intro q hq qual
   obtain ⟨ts, base, record⟩ := binds
-  have user : machineName h.name = false := by
-    have qualified := selected.2.1
-    have decl : (d.b.decl? h.name).isSome = true := by
-      cases hd : d.b.decl? h.name with
-      | none => simp [Held.qualified, hd] at qualified
-      | some _ => rfl
-    obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-    exact declared_user names (List.mem_of_getElem? d.body) decl
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts base record with
-    transfer | atomic | ⟨pre, e, post, i, name, split, slot, hroot, source⟩
-  · simp [d.source_not_transfer user ts base] at transfer
+    atomic | ⟨pre, e, post, i, name, split, slot, hroot, source⟩
   · obtain ⟨o, rfl, rfl⟩ := atomic_shape atomic
     have targets := selected_targets d record (sel := .one ⟨.state o, []⟩) rfl selected
     rw [targets] at hq

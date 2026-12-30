@@ -17,8 +17,9 @@ together.
 Two conditions here are on the reader of a program and not on its executions: its
 sites are of the source's statements, each a run or a counted loop
 (`SitesFormed`), and the view it gives of a site's place is one of the site's
-form and accumulates no cell (`ViewsHaveTheirMembers`). `SourceLaunches.lean` proves from them that
-each launch fits its view. `SourceCopies.lean` has a third, on the names the
+form and accumulates the cells its launch lists (`ViewsHaveTheirMembers`).
+`SourceLaunches.lean` proves from them, and from each access of a cell naming
+the place listed (`CellsStandForThemselves`), that each launch fits its view. `SourceCopies.lean` has a third, on the names the
 source and the reader's instances use and on the releases it gives
 (`ReaderNames`), and proves from it and `RowsNameTheirPlaces` that no step
 names a copy.
@@ -59,10 +60,38 @@ taken, and the cells its view accumulates. -/
 def LaunchesFitTheirViews : Prop :=
   AfterRaceFree c env fun m => LaunchesFitIn c J (viewsAt c views m) (denotesAt c env den m) env m
 
+/-- At `m`, each access a view tells as one of cell `i` of a launch names a
+place that stands for the cell the launch lists under that number [PAR-4]. -/
+def CellsStandIn (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P)
+      (members : List (P × List (String × Held))) (cells : List Cell) (next : P),
+    PassesThrough c env m m₀ → AtSite c m₀ st f members cells next →
+    ∀ (i : Nat) (cl : Cell), cells[i]? = some cl →
+      ∀ (k : Nat) (u : FootAccess Q), u ∈ ((views f.point).member k).accesses → u.use.cell? = some i →
+        ∃ q, u.place = some q ∧
+          ∀ x, denotesAt c env den m f.origin (m₀.counts f.origin).sites k q x → x = cl.cell
+
+/-- The cells of each launch stand for the places listed, after each step from
+a trace without a race. The reader owes this correspondence (#762). -/
+def CellsStandForThemselves : Prop :=
+  AfterRaceFree c env fun m => CellsStandIn c env views den m
+
+/-- The wait flag covers every waiting row below a member. -/
+def MembersWaitAsTold : Prop :=
+  AfterRaceFree c env fun m => WaitingRowsIn c (viewsAt c views m) env m
+
+/-- An external word access is covered by the member's call boundary. -/
+def WordCallsAreTold : Prop :=
+  AfterRaceFree c env fun m => ∀ n, PassesThrough c env m n → wordCallsIn J (viewsAt c views m) n = true
+
 /-- A member waits, and reads or claims a one-word cell of others, only where
 its view says that it may. -/
 def WaitsAreInTheView : Prop :=
   AfterRaceFree c env fun m => WaitsInViewIn c J (viewsAt c views m) env m
+
+theorem WaitsAreInTheView.of_parts (rows : MembersWaitAsTold c env views)
+    (words : WordCallsAreTold c env J views) : WaitsAreInTheView c env J views :=
+  fun m n src reach free step => ⟨rows m n src reach free step, words m n src reach free step⟩
 
 /-- Each row names places of its own frame, or places that what it reads
 gives it. -/
@@ -107,7 +136,7 @@ end Parts
 /-! ## The reader's sites and their views -/
 
 /-- Each site of a code is of statements of a function of the source, none of
-which starts a context: a run has two statements or more, the first at a
+which starts a context or is atomic, since either waits [WAIT-1]: a run has two statements or more, the first at a
 position in a block, the launch makes an entry of each, and the last has a
 normal successor, where the starter goes on; a counted loop is one, with a body
 to enter. A context is joined at the end of the activation that starts it, or
@@ -115,7 +144,7 @@ at a read [WAIT-3], and a member's own activation would owe the join. -/
 def SitesFormed (c : SiteCode) : Prop :=
   ∀ s ∈ c.sites, ∃ f, c.base.source.fn? s.fn = some f ∧
     (∀ m ∈ s.solo, ∀ p t, m.region <+: p → stmtAt f.body p = some t →
-      spawnBinding? t = none ∧ spawnStatement? t = none) ∧
+      (spawnBinding? t = none ∧ spawnStatement? t = none) ∧ t.stmt.prod ≠ "atomic_stmt") ∧
     match s.form with
     | .run => 2 ≤ s.count ∧ s.first ≠ [] ∧
         (∀ (inside : Option MemberAt) (act : ActId) (refs : List (String × Held)), ∀ p ∈ s.positions,
@@ -123,6 +152,19 @@ def SitesFormed (c : SiteCode) : Prop :=
         (s.positions.getLast?.bind (followingWith f.body)).isSome = true
     | _ => ∃ pi, posInfo f s.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
         (enterWith f.body s.first 0).isSome = true
+
+/-- Even in order, a member must not take the enclosing function's
+return edge, which can join contexts started outside the member. -/
+def MembersStayInRegion (c : SiteCode) : Prop :=
+  ∀ s ∈ c.sites, ∀ f, c.base.source.fn? s.fn = some f → ∀ m ∈ s.solo, m.leaves f = false
+
+/-- Each waiting statement of a run is marked at its own index. A counted
+loop has one source member for every dynamic iteration. -/
+def ViewsTellWaits {Q : Type} (c : SiteCode) (views : SourcePt → SiteView Q) : Prop :=
+  ∀ pt s, c.siteAt pt = some s → ∀ f, c.base.source.fn? s.fn = some f →
+    ∀ (i : Nat) (m : SoloMember), s.solo[if s.form = .run then i else 0]? = some m →
+    (MemberCtx.of c.base.params c.base.source f s.outer m).waits = true →
+    ((views pt).member i).mayWait = true
 
 /-- Whether a view is one of the site's form: a run's has one member for each
 statement of the site, and a counted loop's is of its iteration, with the
@@ -133,11 +175,21 @@ def SourceSite.HasView {Q : Type} (s : SourceSite) (v : SiteView Q) : Prop :=
   | .loop => ∃ it, v = .loop it
   | .certified => ∃ l, v = .certified l
 
+/-- Whether the judges accumulate a cell in the way a site's own reading does:
+both by a row, or both by a mark. -/
+def CellBy.Agrees : CellBy → AccBy → Prop
+  | .op _ _, .op _ => True
+  | .mark _, .mark _ => True
+  | _, _ => False
+
 /-- The view a reader gives of the place where a site is launched is one of
-the site's form, and the judges accumulate no cell in it: the row of a site
-lists none (`siteRow`); members that accumulate one are #2115's. -/
+the site's form, and the cells the judges accumulate in it are the ones the
+row of the site lists (`SourceSite.launchCells`), by their numbers, each
+accumulated in the same way [PAR-4]. -/
 def ViewsHaveTheirMembers {Q : Type} (c : SiteCode) (J : Judges Q) (views : SourcePt → SiteView Q) : Prop :=
   ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s →
-    s.HasView (views pt) ∧ ∀ i, (views pt).acc J i = none
+    let cells := s.cells c.base.params c.base.source
+    s.HasView (views pt) ∧ (∀ i, ((views pt).acc J i).isSome = decide (i < cells.length)) ∧
+      ∀ i x, cells[i]? = some x → ∃ a, (views pt).acc J i = some a ∧ x.how.Agrees a
 
 end Kernel

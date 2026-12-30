@@ -36,8 +36,8 @@ def KnownThere (f : SourceFn) (pos : SPos) (st : State σ) : Prop :=
 
 /-- #2193. At each point of an accepted program read truly, and after some of the acts of each
 of its edges. A binding with a known referent is assigned no other reference
-(`rebindsRoot`), and a reference is copied and not moved [OWN-16], so its version is
-the one it was declared with or, for a parameter, the one at entry. -/
+(`rebindsRoot`), and the source read truly only copies it (`ReferencesRead`), so its
+version is the one it was declared with or, for a parameter, the one at entry. -/
 def ReferentsKnown : Prop :=
   ∀ (R : Reader) (src : SourceProgram), R.Accepts src →
     StateReading (R.source src) (R.params src) (R.stateParams src) (Code.consts (P := SourcePt) (R.code src)) →

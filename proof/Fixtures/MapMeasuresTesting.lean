@@ -203,10 +203,9 @@ def tail : Body T :=
   { params := [("es", entriesTy, .ref), ("length", "u64", .ref), ("more", "bool", .own)],
     row := [rowReads "es", rowReads "length"], results := ["u64"],
     nodes := [
-      nd [.branch (B "more")] [1, 3],
+      nd [.branch (B "more")] [1, 2],
       nd [.call 1 [.ref (via "es"), .ref (lenOf "es"), .own (lit (bool false))] [] [] true,
-        .scopeExit [["es", "length", "more"]]] [2],
-      nd [.transfer 1 3] [],
+        .scopeExit [["es", "length", "more"]]] [],
       nd [.ret [.leaf (bare (via "length"))] none] []] }
 
 /-- `share2-pos-entries-length-reference-across-loop-rounds-one-object`,
@@ -358,7 +357,7 @@ def inState (late : Bool) : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (.emptyMap 0))) "Map<u8>"] [1],
         nd [.init "keys" (.leaf (lit twoKeys.owned))] [2],
-        nd [.atomicBegin "t" (B "h") []] [3],
+        nd [.atomicBegin "t" (B "h") {}] [3],
         nd [.formEntries "picked" (via "t") (B "keys") 9] [4],
         nd [borrow (lenOf "picked")] [5],
         nd [.assign (entryOf "picked") some7, .scopeExit []] [6]] ++

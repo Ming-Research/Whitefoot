@@ -124,6 +124,13 @@ workflows = [
   "design-readiness.yml",
 ]
 ahead = ["proof.yml"]
+# As a lot's check begins, the engine also starts these on each of the lot's
+# commits before the last. Where the last commit fails one, the search for the
+# work at fault reads these runs instead of starting them then; where the lot
+# passes, they are cancelled and no merge waits for them. Each proof run takes
+# up to ten jobs of the 120 GitHub allows at once: take this line out if checks
+# begin to queue for machines.
+earlier_commits = ["proof.yml"]
 # While a work waits, the engine runs each `precheck` workflow on it before its
 # turn, on a throw-away commit that never merges and on main's ref. A precheck's
 # pass is not the merge check: the work's turn still runs every workflow above.
@@ -155,10 +162,10 @@ runners = ["github"]
 # each test's seconds.
 test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. The
-# longest, proof.yml, runs four jobs one after another, of at most 10, 60,
+# longest, proof.yml, runs four jobs one after another, of at most 10, 100,
 # 90 and 5 minutes: the choice, the parts of a divided Lean build, the job that
 # judges it and the results.
-too_long = "170m"
+too_long = "215m"
 # After a lot's check passes, the engine publishes a check run named
 # `wf-agents check` on the lot's last commit. On a push to main, Gate, I/O hosts
 # and sanitizers reuse the results when `.github/lot-check.py` verifies the

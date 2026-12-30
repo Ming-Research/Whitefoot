@@ -27,7 +27,7 @@ def oneObject : ObjId := ([], 0)
 
 /-- A storage of length 2 over the given slots. -/
 def handleRun (slots : Parts) : Owned :=
-  .agg true 0 (.full (word 2) (.full (word 2) (.full (word 0) (.full (.agg false 0 slots) .nil))))
+  .agg false 0 (.full (word 2) (.full (word 2) (.full (word 0) (.full (.agg false 0 slots) .nil))))
 
 /-- One handle in slot 0, and slot 1 empty. -/
 def oneHandle : Owned := handleRun (.full (.handle oneObject) (.vacant .nil))

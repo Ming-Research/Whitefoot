@@ -21,6 +21,7 @@ import Fixtures.FirstCaseStates
 import Whitefoot.RootPlaces
 import Whitefoot.OverlapCase
 import Whitefoot.SecondCase
+import Whitefoot.ThirdCase
 import Whitefoot.DescribeStatements
 import RunChecks.Chapter9
 import RunChecks.Ownership
@@ -131,7 +132,8 @@ transcribed cases of chapters 12 and 7 (parts L12 and L4).
   the case's rejection. A run's script must
   reach the case's exit.
 
-The record of each case transcribed for part L4 is then checked
+The record of each case transcribed for part L4 is then checked, and the
+bodies read from the case's own file are judged
 (`RunChecks/Ownership.lean`), and a last pass judges every case of the
 fragment by chapter 9's judgments (`RunChecks/Chapter9.lean`).
 -/
@@ -396,7 +398,7 @@ def checkCases (cases : List Conformance.Case) : Array String :=
 a strand stopped stuck, how it ended, and the outcome as a report describes
 it. -/
 structure Ending where
-  value : Option Held
+  value : Option (List Held)
   stuck : Bool
   kept : String
   text : String
@@ -533,6 +535,12 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
+  /-- Headers judged at formation and those with rebound reference summaries. -/
+  formedHeaders : Nat × Nat
+  /-- The headers whose lists of writes the premises judged, each with one of
+  its next-header inputs. -/
+  headers : Nat
+  listings : Nat
   /-- Each invariant's relation that acceptance refuses as not formed in the
   state it is read in (`formationRejections`), and how many it judged. -/
   formation : Unit → List String × Nat
@@ -571,7 +579,15 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
   { code, fns, rels, count, referent, past, keepsTrace, history := past #[], targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
-      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points)
+      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
+        (if ps.isEmpty then [] else Fixture.listGaps sym (fun q => states[q]?)), points)
+    formedHeaders :=
+      let each := sym.table.filterMap fun (q, i) => match i with
+        | .header e _ h => if sym.order.contains q && states.contains e then some h else none
+        | _ => none
+      (each.length, (each.filter (!·.summaries.isEmpty)).length)
+    headers := (sym.nexts.filter fun e => !e.2.isEmpty).length
+    listings := (sym.nexts.map (·.2.length)).sum
     formation := fun _ =>
       let sites := sym.invariantSites derives fun q => states[q]?
       ((unformedAt sites code.source.namesAt).map fun r =>
@@ -1546,6 +1562,101 @@ def partHeaderProblems : List String :=
         else ["the part header probe: a header that lists the other field has every version follow the store"])
   | _ => ["the part header probe: part L2's syntactic stages reject its source"]
 
+/-- A program whose `turn` runs `body` over two reference parameters, a grid
+of a pair, three cells and a choice, and another pair. -/
+def headerPartProgram (body : List String) : String :=
+  "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n" ++
+  "enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++
+  "struct Grid {\n  pair: Pair;\n  cells: Array<u64, 3>;\n  choice: Choice;\n}\n\n" ++
+  "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {\n  set slot^ = value;\n  return unit;\n}\n\n" ++
+  "fn mark(pair: &Pair, value: u64) -> result: unit writes(pair.left) {\n  set pair^.left = value;\n  return unit;\n}\n\n" ++
+  "fn turn(g: &Grid, q: &Pair) -> result: unit writes(g), writes(q) {\n" ++
+    "".intercalate (body.map (· ++ "\n")) ++ "  return unit;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n  let zeros = array_filled::<u64, 3>(value: 0_u64);\n" ++
+    "  let first = Pair(left: 11_u64, right: 17_u64);\n  let choice = Taken(amount: 13_u64, spare: 19_u64);\n" ++
+    "  let g = Grid(pair: first, cells: zeros, choice: choice);\n  let q = Pair(left: 21_u64, right: 27_u64);\n" ++
+    "  turn(g: &g, q: &q);\n  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- Loops that write part of a parameter's referent by each way a body can:
+through another reference, one bound again in the loop, one of either
+parameter, calls that write through a parameter and through a reference, an
+inner loop, a subscript that changes in the loop, a variant and its payload. -/
+def headerPartPrograms : List (String × List String) :=
+  [("a write through a reference", ["  let r = &g^.pair.left;", "  for (i in 0_u64..3_u64) {", "    set r^ = i;", "  }"]),
+   ("a reference bound in the loop", ["  for (i in 0_u64..3_u64) {", "    let r = &g^.pair;", "    set r^.left = i;", "  }"]),
+   ("a reference bound again", ["  let r = &g^.pair.left;", "  for (i in 0_u64..3_u64) {", "    set r^ = i;",
+      "    set r = &q^.left;", "  }"]),
+   ("a reference to either parameter", ["  for (i in 0_u64..3_u64) {", "    let r = &q^.left;", "    if i == 1_u64 {",
+      "      set r = &g^.pair.left;", "    }", "    set r^ = i;", "  }"]),
+   ("a call on a part", ["  for (i in 0_u64..3_u64) {", "    mark(pair: &g^.pair, value: i);", "  }"]),
+   ("a call through a reference", ["  let r = &g^.pair;", "  for (i in 0_u64..3_u64) {", "    mark(pair: r, value: i);",
+      "    store(slot: &r^.left, value: 5_u64);", "  }"]),
+   ("an inner loop", ["  for (i in 0_u64..2_u64) {", "    for (j in 0_u64..2_u64) {", "      set g^.pair.left = j;", "    }",
+      "    set q^.left = i;", "  }"]),
+   ("an inner loop through a reference", ["  let r = &g^.pair;", "  for (i in 0_u64..2_u64) {", "    for (j in 0_u64..2_u64) {",
+      "      set r^.left = j;", "      if j == i {", "        break;", "      }", "    }", "    set r = q;", "  }"]),
+   ("a changing subscript", ["  for (i in 0_u64..3_u64) {", "    set g^.cells[i] = 5_u64;", "  }"]),
+   ("a subscript the body sets", ["  let k = 0_u64;", "  loop {", "    if k == 3_u64 {", "      break;", "    }",
+      "    store(slot: &g^.cells[k], value: 5_u64);", "    set k = k + 1_u64;", "  }"]),
+   ("a variant", ["  for (i in 0_u64..3_u64) {", "    if i == 1_u64 {", "      set g^.choice = Missing();", "    } else {",
+      "      set g^.choice = Taken(amount: i, spare: i);", "    }", "  }"]),
+   ("a payload", ["  for (i in 0_u64..3_u64) {", "    match g^.choice {", "      Missing() => {", "      }",
+      "      Taken(amount: a, ..) => {", "        set g^.choice.Taken.amount = i;", "      }", "    }", "  }"]),
+   ("a part and then the whole", ["  let other = q^;", "  for (i in 0_u64..3_u64) {", "    set g^.pair.left = i;",
+      "    set g^.pair = other;", "  }"])]
+
+/-- Change only the list at `q`, keeping the other headers and the original
+edges. Recompute every input before looking for a witness, so a missing
+predecessor cannot silently remove a back edge from the test. -/
+def omissionProblems {σ : StateSetting} (sym : SrcCode σ) (derives : State σ → Obligation → Bool)
+    (q e : SPt) (acts : List (Act σ)) (less : HeaderInfo) (root : String) : List String :=
+  let changed := { sym with table := sym.table.map fun (p, i) =>
+    (p, if p == q then .header e acts less else i) }
+  let states := statesOf changed derives
+  let inputs := (sym.nexts.lookup q).bind fun edges => edges.mapM fun (p, back) =>
+    (states.lookup p).map (·.applyAll back)
+  match states.lookup e, states.lookup q, inputs with
+  | some st, some head, some nexts =>
+    let entering := st.applyAll acts
+    let before := less.unlisted entering head
+    let after := nexts.map (less.unlisted entering)
+    if nexts.isEmpty then ["no back edge"]
+    else if !before.isEmpty then [s!"already missing at the header: {before}"]
+    else if after.any (·.contains root) then []
+    else [s!"no back edge reports {root}, got {after}"]
+  | _, _, _ => ["missing entry, header or back-edge input"]
+
+/-- Every original program passes. Removing all writes makes a version
+disagree with the store and fails formation. For each single omission, a
+rebuilt input must expose a write the rebuilt header alone does not. -/
+def headerPartChecks : List (List String × Nat × Nat × Nat) :=
+  headerPartPrograms.map fun (what, body) =>
+    let text := headerPartProgram body
+    let problems := monitoredRunProblems s!"header parts, {what}" text
+    match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+    | .derived tree _ =>
+      let src := readSource tree
+      let d := Fixture.typeDeclsOf tree
+      let sym := Fixture.srcCode src (Fixture.fnInfos tree src d) d
+      let silent := { sym with table := sym.table.map fun (q, i) =>
+        (q, match i with | .header e acts h => .header e acts { h with writes := [] } | i => i) }
+      let omissions := sym.table.flatMap fun (q, i) => match i with
+        | .header e acts h => (Fixture.withoutPlace h).map fun (r, place, less) =>
+          (omissionProblems sym Fixture.srcDerives q e acts less r).map fun problem =>
+            s!"the header parts, {what} probe at {q.pos} without {r} {repr place}: {problem}"
+        | _ => []
+      let case_ := Case.ofSym (Fixture.codeOf src) silent Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
+      let drift := if (watchRun case_).2.cover.drifted.isEmpty then
+        [s!"the header parts, {what} probe: headers that list no write have every version follow the store"]
+        else []
+      let gaps := if (case_.premises ()).1.any fun p => (p.splitOn "the header does not list").length > 1 then []
+        else [s!"the header parts, {what} probe: headers that list no write are taken to list what the inputs write"]
+      let missing := if omissions.isEmpty then
+        [s!"the header parts, {what} probe: no place to remove"]
+        else omissions.flatten
+      (problems ++ drift ++ gaps ++ missing, case_.headers, case_.listings, omissions.length)
+    | _ => (problems, 0, 0, 0)
+
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
 value, whose arm binds both payload fields, then one that binds one of them in
 an arm that holds only an invariant on it, which reads the binder before it
@@ -2010,6 +2121,7 @@ def main : IO UInt32 := do
     ++ armScopeEndProbeProblems
     ++ callAtLoopEndProblems
     ++ declaredTypeProbeProblems
+    ++ headerPartChecks.flatMap (·.1)
     ++ headerWritesProbeProblems breakFree
     ++ joinProbeProblems
     ++ OwnFixture.EntryArguments.labelRepeatedProblems labelRepeated
@@ -2045,6 +2157,10 @@ def main : IO UInt32 := do
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
+  let mut formedHeaders := 0
+  let mut summarized := 0
+  let mut headers := 0
+  let mut listings := 0
   let mut premiseMs := 0
   let mut formationJudged := 0
   let mut formationMs := 0
@@ -2063,6 +2179,10 @@ def main : IO UInt32 := do
       let premisesStarted ← IO.monoMsNow
       let (premiseFails, points) := c.premises ()
       premisePoints := premisePoints + points
+      formedHeaders := formedHeaders + c.formedHeaders.1
+      summarized := summarized + c.formedHeaders.2
+      headers := headers + c.headers
+      listings := listings + c.listings
       for f in premiseFails do
         problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
       premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
@@ -2107,7 +2227,7 @@ def main : IO UInt32 := do
       if kind == "run" then
         runCases := runCases + 1
         let expected := item.exit.getD 0
-        match o.value.bind Fixture.statusOf with
+        match o.value.bind Fixture.resultStatus with
         | some code =>
           if code == expected then ran := ran + 1
           else problems := problems.push s!"{id} (run): exit status {code}, expected {expected}"
@@ -2157,7 +2277,10 @@ def main : IO UInt32 := do
   let (ownProblems, agree) := checkOwnershipCases cases
   let transcribed := OwnFixture.cases.filter (·.id.isSome)
   IO.println s!"runs: {agree} of {transcribed.length} cases transcribed for part L4 agree with the specification's verdicts"
-  problems := problems ++ ownProblems
+  let (readProblems, readAgree) ← checkReadCases cases
+  IO.println (s!"runs: {readAgree} of {Kernel.ReadBodies.Fixtures.ownCases.length} cases of chapter 7 read from " ++
+    "their own files agree with the specification's verdicts")
+  problems := problems ++ ownProblems ++ readProblems
   IO.println (s!"states: the state monitor ran {monitored} cases of the {runCases + acceptCases} run and " ++
     s!"accept cases run; STATE-1 decided at {arrivals} arrivals, {again} of them the same roots' contents " ++
     s!"and witness as the arrival last decided at their point")
@@ -2169,7 +2292,13 @@ def main : IO UInt32 := do
       s!"reference: {sources}")
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
-    "transfer formed in the states before it, and each point's state well formed")
+    "transfer formed in the states before it, and each point's state well formed; " ++
+    s!"{listings} inputs of {headers} loop headers judged against their lists of writes")
+  IO.println (s!"states: formation judged at {formedHeaders} loop headers, {summarized} with a rebound reference summary")
+  if formedHeaders == 0 then
+    problems := problems.push "no loop header's formation was judged"
+  IO.println (s!"states: {headerPartChecks.length} header probes, {(headerPartChecks.map (·.2.1)).sum} loop headers, " ++
+    s!"{(headerPartChecks.map (·.2.2.1)).sum} inputs, {(headerPartChecks.map (·.2.2.2)).sum} single omissions checked with rebuilt inputs")
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
     s!"are read in, in {formationMs} ms")
   if formationJudged == 0 then
@@ -2179,6 +2308,15 @@ def main : IO UInt32 := do
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
   problems := problems ++
     (recordProblems (← IO.FS.readFile "monitor-totals.txt") records).toArray
+  let heapFile := "../tests/programs/heap_run.wf"
+  let heapBytes := (← IO.FS.readBinFile heapFile).toList.map (·.toNat)
+  if heapBytes != thirdCaseBytes then
+    problems := problems.push s!"{heapFile}: bytes differ from thirdCaseBytes"
+  match judgeRecord .source heapBytes with
+  | .derived tree _ =>
+    unless Tree.same tree thirdCaseTree do
+      problems := problems.push s!"{heapFile}: derived tree differs from thirdCaseTree"
+  | _ => problems := problems.push s!"{heapFile}: the syntactic stages reject it"
   -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
   -- are the statement's literal bytes, the tree the syntactic stages derive
   -- from them its literal tree, and its code ends with status 0.
@@ -2192,7 +2330,7 @@ def main : IO UInt32 := do
       problems := problems.push s!"{firstFile}: its derivation tree is not firstCaseTree (Whitefoot/FirstCase.lean)"
   | _ => problems := problems.push s!"{firstFile}: the syntactic stages reject it"
   match Kernel.run firstCaseCode firstCaseEnv with
-  | .ended (.owned v) _ =>
+  | .ended [(.owned v)] _ =>
     if v == exitStatusValue 0 then
       IO.println s!"runs: {firstFile}, the first concurrent case, ends with status 0"
     else problems := problems.push s!"{firstFile}: firstCaseCode ends with another status"
@@ -2209,7 +2347,7 @@ def main : IO UInt32 := do
       problems := problems.push s!"{relayFile}: its derivation tree is not relayTree (Whitefoot/RelayCase.lean)"
   | _ => problems := problems.push s!"{relayFile}: the syntactic stages reject it"
   match Kernel.run relayCode firstCaseEnv with
-  | .ended (.owned v) _ =>
+  | .ended [(.owned v)] _ =>
     if v == exitStatusValue 7 then
       IO.println s!"runs: {relayFile}, the relay case, ends with status 7"
     else problems := problems.push s!"{relayFile}: relayCode ends with another status"
@@ -2229,7 +2367,7 @@ def main : IO UInt32 := do
   | _ => problems := problems.push s!"{overlapFile}: the syntactic stages reject it"
   for (choice, env) in [("in order", ({} : Env)), ("taking its site", overlapTaken)] do
     match Kernel.run overlapCaseCode env with
-    | .ended (.owned v) _ =>
+    | .ended [(.owned v)] _ =>
       if v == exitStatusValue 0 then
         IO.println s!"runs: {overlapFile}, the first case of automatic overlap, ends {choice} with status 0"
       else problems := problems.push s!"{overlapFile}: overlapCaseCode ends {choice} with another status"
@@ -2246,7 +2384,7 @@ def main : IO UInt32 := do
       problems := problems.push s!"{secondFile}: its derivation tree is not secondCaseTree (Whitefoot/SecondCase.lean)"
   | _ => problems := problems.push s!"{secondFile}: the syntactic stages reject it"
   match Kernel.run secondCaseCode firstCaseEnv with
-  | .ended (.owned v) _ =>
+  | .ended [(.owned v)] _ =>
     if v == exitStatusValue 0 then
       IO.println s!"runs: {secondFile}, the second whole program, ends with status 0"
     else problems := problems.push s!"{secondFile}: secondCaseCode ends with another status"

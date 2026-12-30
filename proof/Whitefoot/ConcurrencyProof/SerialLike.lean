@@ -368,7 +368,7 @@ theorem object (x : ObjId) (ob : Obj) (w : Owned → List ObjId) :
     unfold Machine.walk? at old ⊢
     simp only [List.find?_append, Option.map_or, old]
 
-theorem finish (v : Held) : Like Z K G L S { m with ended := some v } { n with ended := some v } :=
+theorem finish (v : List Held) : Like Z K G L S { m with ended := some v } { n with ended := some v } :=
   ⟨h.recordL, h.recordR, ⟨rfl, h.ended.2⟩, h.taken, h.objects, h.walks, h.counts, h.history, h.roots, h.live,
     h.strands, h.gone, h.members, h.level, h.here⟩
 
@@ -561,11 +561,11 @@ theorem life {y' : StrandId} {x : ObjId} {r : Option Place}
         · split
           · exact .error _ _
           · rename_i state _
-            cases put : (n₁.store.setRoot (ob.kind.root x) none).put p (some state) with
+            cases put : (n₁.store.setRoot (ob.kind.root x) none).put p (some state.received) with
             | none => exact .error _ _
             | some t =>
               obtain ⟨s, below, like⟩ := (he.setRoot (ob.kind.root x) none).put at_ put
-              have below' : (m₁.store.setRoot (ob.kind.root x) none).put p (some state) = some s := below
+              have below' : (m₁.store.setRoot (ob.kind.root x) none).put p (some state.received) = some s := below
               simp only [below']
               exact .ok (like.quietBoth y y' (quiet_two rfl rfl) (quiet_two rfl rfl)) _
 

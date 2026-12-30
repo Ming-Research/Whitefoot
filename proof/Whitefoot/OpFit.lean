@@ -10,11 +10,9 @@ the two are one judgment (`rowTy_fits_iff`): the numeric types, `Bool` and the
 `Result` of a checked row [OP-17]. So a row applied to operands that fit their
 types gives a result that fits its Result type (`result_fits`).
 
-`==` and `!=` take every equality type [OP-16]. The two judgments differ on a
-constant-capacity array and on any type that holds one: both go into the
-parts, but a fit reads the array's capacity from its value and does not
-compare it with the capacity its type writes. For the other struct and enum
-operands agreement is not proved. These rows give a `Bool` whatever their
+`==` and `!=` take every equality type [OP-16]. For an array, a struct or
+another enum as an operand agreement is not proved; both judgments go into the
+parts and compare a constant capacity with the one its type writes. These rows give a `Bool` whatever their
 operands are, so their result fits with no premise on the operands.
 -/
 
@@ -111,8 +109,25 @@ theorem fits_enum_iff {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List Fn
       have ne : (actualCells inv lengths).elem (.named d ts cs fs) = none := slotType_enum parts
       have vs : (actualCells inv lengths).variants (.named d ts cs fs) = payloadTypes inv (.named d ts cs fs) := rfl
       have no : ([] : List Path).contains [] = false := rfl
+      have node : nodeFits (actualCells inv lengths) (.named d ts cs fs) false tag ps = true := by
+        have noValue : (actualCells inv lengths).noValue (.named d ts cs fs) = false := np
+        have cell : (actualCells inv lengths).cell (.named d ts cs fs) = false := by
+          show isCell inv (.named d ts cs fs) = false
+          unfold isCell
+          rw [parts]
+          rfl
+        have ks : (actualCells inv lengths).keySet (.named d ts cs fs) = false :=
+          payload_not_keySet inv _ parts
+        have some_ : ((actualCells inv lengths).variants (.named d ts cs fs)).isEmpty = false := by
+          rw [vs]
+          cases all : payloadTypes inv (.named d ts cs fs) with
+          | nil =>
+            rw [all] at at_
+            cases at_
+          | cons _ _ => rfl
+        simp [nodeFits, flagsFit, noValue, cell, ks, some_, ne]
       unfold fitsTy
-      simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte, np, nh, nv, ne, vs, Bool.not_false,
+      simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte, np, nh, nv, ne, vs, node, Bool.not_false,
         Option.isNone_none, Bool.true_and]
       cases all : payloadTypes inv (.named d ts cs fs) with
       | nil =>

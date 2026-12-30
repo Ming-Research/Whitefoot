@@ -11,7 +11,7 @@ frame of the newest machine, the machine in which its activation began: the
 program's start, the machine after a call, or the machine after a row that
 started the strand, which passes owned values alone. From the first two the
 strand has more frames than wait under the frame at every machine up to the
-newest (`ReachesAbove`), which is what chapter 7's statements about an
+newest (`CallWrites.DirectPath`), which is what chapter 7's statements about an
 activation take. `entry_begins` gives that the entry store is that machine's.
 -/
 
@@ -40,14 +40,14 @@ inductive Began (R : Realized C P Ty) (ms : List (Machine P)) (n : Machine P) (s
     Prop
   | first (begins : Begins ms s a (Machine.start R.code) []) (strand : s = [])
       (act : a = (Code.entryStart (P := P) R.code).act) (depth : d = 0)
-      (path : ReachesAbove R.code R.env s d (Machine.start R.code) n)
+      (path : CallWrites.DirectPath R.code R.env s d (Machine.start R.code) n)
   | called {made n₁ : Machine P} {earlier : List (Machine P)} {st₀ : Strand P} {g₀ : Frame P} {callers : List (Frame P)}
       {store : Store} {evs : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
-      (begins : Begins ms s a n₁ (made :: earlier)) (from_ : R.StepFrom made s st₀ n₁) (pending : st₀.pending = [])
+      (begins : Begins ms s a n₁ (made :: earlier)) (from_ : R.run.StepFrom made s st₀ n₁) (pending : st₀.pending = [])
       (mode : st₀.mode = .run) (stack : st₀.frames = g₀ :: callers)
       (row : R.result made st₀ g₀ = .ok store evs (.call entry args dests resume))
       (act : a = (g₀.origin, (made.counts g₀.origin).acts)) (depth : d = st₀.frames.length)
-      (path : ReachesAbove R.code R.env s d n₁ n)
+      (path : CallWrites.DirectPath R.code R.env s d n₁ n)
   | started {n₁ : Machine P} {earlier : List (Machine P)} (begins : Begins ms s a n₁ earlier)
       (owned : ∀ x v, n₁.store.root? (.binding a x) = some v → ∃ w, v = .owned w)
 
@@ -62,26 +62,13 @@ variable {R : Realized C P Ty}
 began. -/
 theorem Began.extend {ms : List (Machine P)} {m n : Machine P} {s : StrandId} {a : ActId} {d : Nat} {src : StepSource}
     (h : Began R ms m s a d) (step : stepAt R.code R.env m src = some n)
+    (direct : CallWrites.Direct R.code R.env m)
     (deep : ∀ st, n.strand? s = some st → d < st.frames.length) : Began R (n :: ms) n s a d := by
   cases h with
-  | first begins strand act depth path => exact .first begins.extend strand act depth (above_snoc path step deep)
+  | first begins strand act depth path => exact .first begins.extend strand act depth (above_snoc path step direct deep)
   | called begins from_ pending mode stack row act depth path =>
-    exact .called begins.extend from_ pending mode stack row act depth (above_snoc path step deep)
+    exact .called begins.extend from_ pending mode stack row act depth (above_snoc path step direct deep)
   | started begins owned => exact .started begins.extend owned
-
-/-- A strand that runs rows and owes nothing executes its running frame's row
-next. -/
-theorem ready_of_running {c : C} {env : Env} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (run : RunningFrame c env m s st f) : Ready m s f := by
-  obtain ⟨reach, live, found, pending, mode, rest, frames⟩ := run
-  refine ⟨live, st, found, ?_, pending, mode, rest, frames⟩
-  cases done : st.completed with
-  | false => rfl
-  | true =>
-    have none_ := (FrameReach.struct_reaches reach).done st (List.mem_of_find?_eq_some found) done
-    unfold FrameReach.owned FrameReach.keys at none_
-    rw [frames] at none_
-    simp at none_
 
 /-- The activation of a frame that executes a row next is allocated. -/
 theorem ready_there {c : C} {env : Env} {m : Machine P} (reach : Reaches c env (Machine.start c) m) {s : StrandId}
@@ -95,20 +82,15 @@ theorem ready_there {c : C} {env : Env} {m : Machine P} (reach : Reaches c env (
 
 /-- The strand a row starts has one frame, whose activation the machine after
 the row begins with owned values. -/
-private theorem started_strand {m n : Machine P} {t s : StrandId} {st x : Strand P} (h : R.StepFrom m t st n)
+private theorem started_strand {m n : Machine P} {t s : StrandId} {st x : Strand P} (h : R.run.StepFrom m t st n)
     (live : n.ended = none) (absent : m.strand? s = none) (found : n.strand? s = some x)
-    (starts : CallWrites.Starts R m st) :
+    (starts : CallWrites.Starts R.run m st) :
     ∃ g : Frame P, x.frames = [g] ∧ RunningFrame R.code R.env n s x g ∧
       ∀ y v, n.store.root? (.binding g.act y) = some v → ∃ w, v = .owned w := by
   obtain ⟨pending, mode, f, cs, store, evs, entry, args, dest, next, walk, stack, res⟩ := starts
   have run := SharesKept.running_of h pending mode stack
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of h.1 run res
-  have ordinary := SharesKept.ordinary_of h.1 at' fun callee i eq => by
-    have kind := at'.control
-    obtain ⟨_, _, _, last, _⟩ := Strands.controlMatches_start kind
-    rw [last] at eq
-    cases eq
-  let d : RowDone C P Ty := SharesKept.contextOf h.1 h.2.2.2.2.2.1 run stack res at' ordinary
+  let d : RowDone C P Ty := SharesKept.contextOf h.1 h.2.2.2.2.2.1 run stack res at'
   obtain ⟨S, X, mc, e, eq, strands, ⟨sid, spend, smode, sframes⟩, ⟨xid, _, _⟩, stored, _⟩ :=
     RowControl.start_machine (d := d) h stack rfl
   obtain ⟨_, _, given⟩ := RowControl.start_args (d := d) rfl
@@ -137,7 +119,7 @@ private theorem started_strand {m n : Machine P} {t s : StrandId} {st x : Strand
   rw [other] at now
   have same : z = x := now
   subst same
-  refine ⟨_, sframes, ⟨h.next_reached.2.2.1, live, found, spend, smode, [], sframes⟩, fun y v held => ?_⟩
+  refine ⟨_, sframes, ⟨Realized.run_at.mp h.next_reached.2.2.1, live, found, spend, smode, [], sframes⟩, fun y v held => ?_⟩
   have stored : n.store = bindArgs store (RowControl.child d, 0) args := by
     rw [eq]
     exact stored
@@ -145,7 +127,7 @@ private theorem started_strand {m n : Machine P} {t s : StrandId} {st x : Strand
   rcases bindArgs_roots _ _ _ _ (ov_root?_mem held) with old | ⟨z, u, mem, eq⟩
   · have none_ : store.root? (.binding (RowControl.child d, 0) y) = none :=
       StatementBindings.fresh_root h.1 res (fun inside =>
-        Nat.lt_irrefl _ ((PlaceFrame.reached h.1.2.2.1).2.2.child _ _ inside)) y
+        Nat.lt_irrefl _ (h.1.2.2.1.placed.2.2.child _ _ inside)) y
     unfold Store.root? at none_
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none_) _ old
     simp at no
@@ -154,13 +136,14 @@ private theorem started_strand {m n : Machine P} {t s : StrandId} {st x : Strand
 
 /-- **How a frame of the newest machine began.** -/
 theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.code R.env (n :: before) →
-    (∀ k l, (k :: l) <:+ (n :: before) → R.Reached k ∧ R.AgreedRun k) → n.ended = none →
+    (∀ k l, (k :: l) <:+ before → CallWrites.Direct R.code R.env k) →
+    (∀ k l, (k :: l) <:+ (n :: before) → R.run.Reached k ∧ R.run.AgreedRun k) → n.ended = none →
     ∀ {s : StrandId} {x : Strand P}, n.strand? s = some x → ∀ {pre : List (Frame P)} {k : Frame P}
       {below : List (Frame P)}, x.frames = pre ++ k :: below → Began R (n :: before) n s k.act below.length := by
   intro before
   induction before with
   | nil =>
-    intro n ex all live s x found pre k below shape
+    intro n ex _ all live s x found pre k below shape
     have start : n = Machine.start R.code := ex
     subst start
     have mem : x ∈ [({ id := [], frames := [StartState.frame R.code] } : Strand P)] := List.mem_of_find?_eq_some found
@@ -176,19 +159,21 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
       refine .first ⟨List.suffix_refl _, ⟨StartState.frame R.code, ?_, rfl⟩, fun _ _ eq => by cases eq⟩ sid.symm rfl
         rfl (.refl _)
       rw [← sid]
-      exact ready_of_running (StartState.running R)
+      have here := (all _ _ (List.suffix_refl _)).1.2.2.1
+      exact ready_of_running (Realized.run_running.mp (StartState.running (R := R.run) here))
   | cons m before ih =>
-    intro n ex all live s x found pre k below shape
+    intro n ex direct all live s x found pre k below shape
     obtain ⟨⟨src, step⟩, older⟩ := execution_tail ex
     obtain ⟨reach, run⟩ := all m before (List.suffix_cons _ _)
     have next := (all n (m :: before) (List.suffix_refl _)).1
-    have sub : ∀ k l, (k :: l) <:+ (m :: before) → R.Reached k ∧ R.AgreedRun k :=
+    have sub : ∀ k l, (k :: l) <:+ (m :: before) → R.run.Reached k ∧ R.run.AgreedRun k :=
       fun k l sub => all k l (sub.trans (List.suffix_cons _ _))
     have still : ∀ {y : Strand P} {pre' : List (Frame P)} {k' : Frame P}, m.strand? s = some y →
         y.frames = pre' ++ k' :: below → k'.act = k.act → Began R (n :: m :: before) n s k.act below.length := by
       intro y pre' k' there shape' same
       rw [← same]
-      refine (ih m older sub (running_of_stepAt step) there shape').extend step fun st found' => ?_
+      refine (ih m older (fun k l sub' => direct k l (sub'.trans (List.suffix_cons _ _))) sub
+        (running_of_stepAt step) there shape').extend step (direct m before (List.suffix_refl _)) fun st found' => ?_
       obtain rfl := Option.some.inj (found.symm.trans found')
       rw [shape, List.length_append, List.length_cons]
       omega
@@ -216,8 +201,9 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
       have byStep : stepBy R.code R.env m t = some n := step
       obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
       obtain ⟨_, ⟨st, here, _⟩, _⟩ := stepStrand_next_shape taken
-      have from_ : R.StepFrom m t st n := ⟨reach, run.agree, here, byStep, run.share, run, next.2.2.2.2⟩
-      obtain ⟨⟨X, now, move⟩, starts⟩ := CallWrites.step_strands from_
+      have from_ : R.run.StepFrom m t st n :=
+        ⟨reach, run.agree, here, byStep, run.share, run, next.edge reach.2.2.1 step, step⟩
+      obtain ⟨⟨X, now, move⟩, starts⟩ := CallWrites.step_strands from_ ((direct m before (List.suffix_refl _)).onRun R)
       by_cases same : s = t
       · subst same
         obtain rfl : x = X := Option.some.inj (found.symm.trans now)
@@ -238,10 +224,11 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
           | nil =>
             obtain ⟨rfl, rfl⟩ := List.cons.inj shape
             obtain ⟨_, y, g₁, running, began⟩ := CallWrites.call_entered from_ pending mode was res
+            have actual : RunningFrame R.code R.env n s y g₁ := ⟨Realized.run_at.mp running.1, running.2⟩
             obtain rfl : x = y := Option.some.inj (found.symm.trans running.2.2.1)
             obtain ⟨rest, frames⟩ := running.2.2.2.2.2
             obtain ⟨rfl, _⟩ := List.cons.inj (pushed.symm.trans frames)
-            refine .called ⟨List.suffix_refl _, ⟨_, ready_of_running running, rfl⟩, fun made older eq => .inr ?_⟩ from_
+            refine .called ⟨List.suffix_refl _, ⟨_, ready_of_running actual, rfl⟩, fun made older eq => .inr ?_⟩ from_
               pending mode was res began (by rw [was]; rfl) (.refl _)
             obtain ⟨rfl, _⟩ := List.cons.inj eq
             rw [began]
@@ -263,7 +250,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
           obtain rfl : x = y := Option.some.inj (found.symm.trans (CallWrites.other_record from_ same there))
           exact still there shape rfl
         | none =>
-          obtain ⟨g, frames, running, owned⟩ := started_strand from_ live there found (starts s x there found)
+          obtain ⟨g, frames, running, owned⟩ := started_strand (R := R) from_ live there found (starts s x there found)
           rw [frames] at shape
           cases pre with
           | cons z pre =>
@@ -320,15 +307,14 @@ private theorem entry_kept {s : StrandId} {a : ActId} {n₁ : Machine SourcePt} 
 
 /-- **The entry store of an activation** is that of the machine it began
 in. -/
-theorem entry_begins (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {n : Machine SourcePt} {later : List (Machine SourcePt)}
+theorem entry_begins {n : Machine SourcePt} (h : LandsAt w permits src env start received n) {later : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (n :: later)) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready n s f) {n₁ : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (begins : Begins (n :: later) s f.act n₁ earlier) : (R.reading src n later s f).entry = n₁.store := by
   obtain ⟨sub, ⟨g, now, act⟩, fresh⟩ := begins
   have ex₁ := execution_suffix _ n₁ earlier ex sub
-  have own : f.readAct = f.act := Others.read_ready h free (newest_reached ex) ready
-  have own₁ : g.readAct = f.act := (Others.read_ready h free (newest_reached ex₁) now).trans act
+  have own : f.readAct = f.act := Others.read_ready h ready
+  have own₁ : g.readAct = f.act := (Others.read_ready (h.suffix ex sub) now).trans act
   have nd := strandIds_nodup (newest_reached ex₁)
   obtain ⟨_, st, found, _, _, _, rest, frames⟩ := id now
   have first : ∃ r, (R.recordsOf src (n₁ :: earlier)).bind (·.get (s, f.act)) = some r ∧ r.entry = n₁.store := by
@@ -367,7 +353,7 @@ theorem entry_begins (h : DescribePremises w permits src env start received)
               (opens := (R.symbolic src).opens) older made ex₀ s f.act r (by rw [hw]; exact got)
           have reach' := newest_reached (execution_suffix _ made' earlier' ex₀ sub')
           have there := ready_there reach' ready'
-          rw [← Others.read_ready h free reach' ready', own'] at there
+          rw [← Others.read_ready ((h.suffix ex sub).suffix ex₁ (sub'.trans (List.suffix_cons _ _))) ready', own'] at there
           exact new (there_from older made ex₀ sub' there)
       have e : R.recordsOf src (n₁ :: made :: older) = _ := recordsAt_cons (m := n₁) hw
       rw [← own₁, ← strand, ← frame] at none_ ⊢

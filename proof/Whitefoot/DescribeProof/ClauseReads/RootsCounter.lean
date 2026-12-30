@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.DescribeProof.ClauseReads.RootsKept
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.Transfers
@@ -147,8 +148,9 @@ theorem listed_order (accepts : R.Accepts src) (reads : R.Reads src) {x : SPt ×
 
 /-- What formation gives of a loop's header: the states its inputs give, `nexts`
 those of further iterations, are formed for it, know the places of each name its
-relations read, and read the same roots by those names. -/
-theorem header_formed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {q e : SPt}
+relations read, and read the same roots by those names; and the header lists what
+those of further iterations write. -/
+theorem header_formed {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received) {q e : SPt}
     {eacts : List (Act (R.setting src))} {i : HeaderInfo} {est : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est) :
     ∃ nexts : List (State (R.setting src)),
@@ -156,9 +158,10 @@ theorem header_formed {w : Witness R} {permits : HostPermits} (h : DescribePremi
         st.applyAll acts ∈ nexts) ∧
       (est.applyAll eacts).WellFormed = true ∧ i.formedIn (est.applyAll eacts) nexts = true ∧
       (∀ s ∈ est.applyAll eacts :: nexts, s.namedPlacesKnown (i.stated.flatMap Stated.readNames) = true) ∧
-      ∀ s ∈ nexts, s.namedPlacesKnown i.endpoints = true ∧
+      (∀ s ∈ nexts, s.namedPlacesKnown i.endpoints = true ∧
         ∀ y, (y ∈ i.endpoints ∨ y ∈ i.stated.flatMap Stated.readNames ∧ i.counted.map (·.name) ≠ some y) →
-          s.names.lookup y = (est.applyAll eacts).names.lookup y := by
+          s.names.lookup y = (est.applyAll eacts).names.lookup y) ∧
+      i.keptByNexts (est.applyAll eacts) nexts = true := by
   have mem := into_listed h.reads into fun eq => by cases eq
   have formed := (acceptedCodeFormed R src h.accepts h.reads).2 q (listed_order h.accepts h.reads mem)
   have wfE := accepted_wellFormed R src h.accepts h.reads h.laws e est stateE
@@ -174,10 +177,10 @@ theorem header_formed {w : Witness R} {permits : HostPermits} (h : DescribePremi
     exact formed.2
   have state' : stateAt (R.symbolic src) (R.derives src) e = some est := stateE
   simp only [Into.formedIn, state', Option.map_some, Option.getD_some, Bool.and_eq_true] at here
-  obtain ⟨⟨⟨acts, formedIn⟩, _⟩, ⟨⟨known, next⟩, _⟩, _⟩ := here
+  obtain ⟨⟨⟨acts, formedIn⟩, _⟩, ⟨⟨known, next⟩, _⟩, listed⟩ := here
   refine ⟨nexts, fun p acts st mem state => ?_,
     applyAll_wellFormed (transfersExtend (R.setting src) (R.derives src) h.laws).2.1 eacts est wfE acts, formedIn,
-    fun s hs => List.all_eq_true.1 known s (List.mem_cons_of_mem _ hs), fun s hs => ?_⟩
+    fun s hs => List.all_eq_true.1 known s (List.mem_cons_of_mem _ hs), fun s hs => ?_, listed⟩
   · rw [is]
     refine List.mem_filterMap.2 ⟨(p, acts), mem, ?_⟩
     show (stateAt (R.symbolic src) (R.derives src) p).map _ = _
@@ -191,7 +194,7 @@ theorem header_formed {w : Witness R} {permits : HostPermits} (h : DescribePremi
     exact beq_iff_eq.1 at'
 
 /-- A header's state is what its rule gives of the state that enters the loop. -/
-theorem header_made {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {q e : SPt}
+theorem header_made {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received) {q e : SPt}
     {eacts : List (Act (R.setting src))} {i : HeaderInfo} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateS : R.stateAt src q = some S) :
     ∃ est, R.stateAt src e = some est ∧
@@ -208,7 +211,7 @@ theorem header_made {w : Witness R} {permits : HostPermits} (h : DescribePremise
     exact ⟨est, at', (Option.some.inj made).symm⟩
 
 /-- So is an invariant statement's, of the state its input gives. -/
-theorem invariant_made {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {q p : SPt}
+theorem invariant_made {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received) {q p : SPt}
     {acts : List (Act (R.setting src))} {inv : LocalInvariant} {site : String} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .invariant p acts inv site) (stateS : R.stateAt src q = some S) :
     ∃ st, R.stateAt src p = some st ∧
@@ -227,7 +230,7 @@ theorem invariant_made {w : Witness R} {permits : HostPermits} (h : DescribePrem
 /-! ## The counter along a run -/
 
 /-- After a header each state reads the counter's name at the counter's root. -/
-theorem behind_names {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {H e : SPt}
+theorem behind_names {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received) {H e : SPt}
     {eacts : List (Act (R.setting src))} {i : HeaderInfo} {b : Counted}
     (into : SymCode.into (R.symbolic src) H = .header e eacts i) (hb : i.counted = some b) {p : SPt}
     (behind : Behind (R.symbolic src) H p) : ∀ S, R.stateAt src p = some S →
@@ -235,12 +238,12 @@ theorem behind_names {w : Witness R} {permits : HostPermits} (h : DescribePremis
   induction behind with
   | header =>
     intro S state
-    obtain ⟨est, stateE, rfl⟩ := header_made h into state
-    obtain ⟨_, _, wfE, formedIn, _⟩ := header_formed h into stateE
+    obtain ⟨est, stateE, rfl⟩ := header_made h.static into state
+    obtain ⟨_, _, wfE, formedIn, _⟩ := header_formed h.static into stateE
     exact (header_keeps h.laws (R.derives src) wfE formedIn).2 b hb
   | invariant y p inv site at' _ ih =>
     intro S state
-    obtain ⟨st, stateP, rfl⟩ := invariant_made h at' state
+    obtain ⟨st, stateP, rfl⟩ := invariant_made h.static at' state
     have wf : st.WellFormed = true := accepted_wellFormed R src h.accepts h.reads h.laws p st stateP
     have quiet := invariant_quiet h.laws (R.derives src) (st := st.applyAll []) inv site wf
     rw [quiet.names, quiet.rootVer]
@@ -249,7 +252,7 @@ theorem behind_names {w : Witness R} {permits : HostPermits} (h : DescribePremis
 /-- At each arrival of a run at a header or after it the counter's root holds a
 value: the lower endpoint's on entering the loop, the next one on a further
 iteration, and the other sources leave it as it was. -/
-theorem counter_runs {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+theorem counter_runs {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received)
     (covered : StepStaysCovered) {H e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo} {b : Counted}
     (into : SymCode.into (R.symbolic src) H = .header e eacts i) (hb : i.counted = some b) {p : SPt}
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (run : R.Run src p a inputs) :
@@ -276,7 +279,7 @@ theorem counter_runs {w : Witness R} {permits : HostPermits} (h : DescribePremis
     rcases behind.into with rfl | ⟨_, _, _, at', _⟩
     · obtain ⟨he, ha, hi⟩ := Into.header.inj (into.symm.trans is)
       subst he ha hi
-      obtain ⟨nexts, _, _, formedIn, _⟩ := header_formed h into state
+      obtain ⟨nexts, _, _, formedIn, _⟩ := header_formed h.static into state
       have listed : (e, some st, eacts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
         have listed := listed_transfer (R.symbolic src) (R.derives src) (p := e) (acts := eacts)
           (.inl ⟨_, into_listed h.reads into (fun eq => by cases eq), List.mem_singleton.2 rfl⟩)
@@ -306,7 +309,7 @@ theorem counter_runs {w : Witness R} {permits : HostPermits} (h : DescribePremis
     · obtain ⟨he, ha, hi⟩ := Into.header.inj (into.symm.trans is)
       subst he ha hi
       obtain ⟨p0, bits, sg, z, at_, _, there, _⟩ := next b hb
-      exact ⟨p0, _, by rw [unwritten.1]; exact at_, there⟩
+      exact ⟨p0, _, (unwritten.1 b.root (Or.inr ⟨b, hb, rfl⟩)).trans at_, there⟩
     · exact absurd (is.symm.trans at') fun eq => by cases eq
   | invariant q p acts inv site st a a' prior out is state run taken _ _ _ ih =>
     intro behind
@@ -321,7 +324,7 @@ theorem counter_runs {w : Witness R} {permits : HostPermits} (h : DescribePremis
     obtain ⟨q, v, at_, there⟩ := ih behind
     obtain ⟨S, val, state, admits, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs
       h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) run
-    obtain ⟨name, root⟩ := behind_names h into hb behind S state
+    obtain ⟨name, root⟩ := behind_names h.static into hb behind S state
     obtain ⟨ver, root⟩ := Option.isSome_iff_exists.1 root
     have mem : q ∈ coverPlaces (R.setting src) S val a := by
       unfold coverPlaces

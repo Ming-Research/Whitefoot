@@ -12,7 +12,7 @@ alone: an owned value binds no reference.
 
 * The new strand's one frame agrees with the state on entry to its function,
   as a callee's does (`EntryBindings.agree`), also where the function's first
-  node is a loop head (`Realized.ReachedWith.atEntry`).
+  node is a loop head (`SeqRun.ReachedOver.atEntry`).
 * The starting strand reads no binding of the new strand's activation: each
   reference one of its frames holds selects bindings of its own strand,
   constants or states (`StackOrder.targetsAfterRow`), and no frame of it is the
@@ -41,15 +41,15 @@ structure Reads (Z : Root → Prop) (store store' : Store) (frames : List (Frame
   named : ∀ g ∈ frames, ∀ n, NamedIn Z store g.act n
   ranges : rangesWellFormed store' = rangesWellFormed store
 
-variable {C Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {x y : Machine P}
+variable {C Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty} {x y : Machine P}
 
 theorem Reads.agrees (h : Reads Z store store' frames) {g : Frame P} (mem : g ∈ frames) {tc : TypeCells Ty}
     {val : Valuation} {trace : History} {rt : Root → Option Ty} {b : Body Ty} {holes releasing : List Place}
-    {a : AState Ty} {waiting : Option (String × Place)}
+    {a : AState Ty} {waiting : List (String × Place)}
     (old : frameAgrees tc val store trace rt b g.act holes releasing a waiting = true) :
     frameAgrees tc val store' trace rt b g.act holes releasing a waiting = true :=
   frameAgrees_local h.same h.distinct h.distinct' (h.own g mem) (fun _ _ _ _ => h.named g mem _)
-    (fun _ _ _ _ => h.named g mem _) (fun z _ _ => h.named g mem z.name) h.ranges
+    (fun z _ _ => h.named g mem z.name) h.ranges
     (hloc_of_eq h.walk h.same (h.own g mem) fun z _ _ => h.named g mem z.name)
     (fun _ _ _ _ _ _ _ valid => valid) old
 
@@ -68,7 +68,7 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
     rw [val g, trace, h.types (R := R)]
     exact h.agrees (sub g hg) agree
   · intro g hg above ha
-    exact waitsHeldAt_local (R := R) h.same h.distinct h.distinct' (h.own g (sub g hg)) (h.own above ha)
+    exact waitsHeldAt_local (R := R) h.same (h.own g (sub g hg)) (h.own above ha)
   · rintro g hg above ha rest hs more ⟨⟨fn, j, b, a, hn, hb, hst, free⟩, ready, distinct⟩
     refine ⟨⟨fn, j, b, a, hn, hb, hst, fun z hz valid v hv => free z hz valid v ?_⟩, fun i p hp => ?_, distinct⟩
     · rw [← h.same.root _ (h.own g (sub g hg) z.name)]
@@ -89,13 +89,13 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
 
 end Reads
 
-/-- A root that is no binding of strand `i`. -/
-def Elsewhere (i : StrandId) : Root → Prop
-  | .binding a _ => a.1 ≠ i
+/-- A root that is no binding strand `i` runs. -/
+def Elsewhere (ord : ActOrder) (i : StrandId) : Root → Prop
+  | .binding a _ => ord.home a.1 ≠ i
   | _ => True
 
-theorem elsewhere_of_accessible {i : StrandId} {a : ActId} (ne : a.1 ≠ i) :
-    ∀ r, ExitFacts.accessible a r → Elsewhere i r := by
+theorem elsewhere_of_accessible {ord : ActOrder} {i : StrandId} {a : ActId} (ne : ord.home a.1 ≠ i) :
+    ∀ r, ExitFacts.accessible ord a r → Elsewhere ord i r := by
   intro r hr
   cases r with
   | binding b x => exact fun e => ne (hr.1.symm.trans e)
@@ -270,7 +270,7 @@ theorem bindings (h : StartArgs d entry args fa cb)
     (fresh : ∀ x v, (Root.binding act x, v) ∉ d.store.roots) : EntryBindings cb d.store act args := by
   obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := d.reached.1
   have mem := List.mem_of_getElem? h.body
-  refine ⟨fresh, boundNames_nodup formed mem, h.names.trans h.bound.symm, ?_, bound_not_arg formed mem⟩
+  refine ⟨fresh, boundNames_nodup formed mem, h.names.trans h.bound.symm, ?_⟩
   have rest : args.drop cb.params.length = [] := List.drop_eq_nil_of_le (Nat.le_of_eq h.length)
   have want : ∀ as : List (String × Held), (cb.params.zip as).filterMap
       (fun (p, (_, w)) => if p.2.2 == BindMode.ref then some w else none) = ([] : List Held) := by
@@ -341,13 +341,26 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     kinds⟩ := start_machine d h frames ctl
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   have own : d.st.id = d.strand := ExitOthers.strand_id d.running.2.2.1
-  have ids : ∀ g ∈ d.st.frames, g.act.1 = d.strand :=
+  have ids : ∀ g ∈ d.st.frames, d.R.order.home g.act.1 = d.strand :=
     fun g hg => (ExitHistory.frame_ids d.reached live mem g hg).trans own
   have unused : ∀ y ∈ d.m.strands, y.id ≠ child d :=
-    OwnStep.fresh_child (FrameStep.inv_reaches d.reached.2.2.1 (FrameStep.inv_start d.R.code)) d.f.origin
+    OwnStep.fresh_child d.reached.2.2.1.inv d.f.origin
   have apart : d.strand ≠ child d := by
     rw [← own]
     exact unused d.st mem
+  -- the new strand runs its own activations
+  have homeS : d.R.order.home S.id = S.id := by
+    have all : ∀ x ∈ Strands.setL mc.strands X, d.R.order.home x.id = x.id := by
+      intro x hx
+      apply next.2.2.1.home
+      rw [eq]
+      exact hx
+    refine Strands.home_of_set all ?_
+    rw [strands]
+    exact List.mem_append_right _ List.mem_cons_self
+  have homeChild : d.R.order.home (child d) = child d := by
+    rw [sid] at homeS
+    exact homeS
   -- the strands the step leaves: its own, moved on, and the new one
   have found : m'.strand? d.strand = some X := by
     have old : d.m.strands.find? (·.id == d.strand) = some d.st := d.running.2.2.1
@@ -395,7 +408,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   -- the new activation is in neither the machine's store nor the row's
   have exec := d.ran
   unfold Realized.result at exec
-  have valid := PlaceFrame.reached d.reached.2.2.1
+  have valid := d.reached.2.2.1.placed
   have unborn : (child d, 0) ∉ d.store.acts := by
     rw [(PlaceFrame.rowFrame exec).1]
     exact PlaceFrame.fresh_child valid (PlaceFrame.Grows.refl _) d.f.origin
@@ -404,8 +417,8 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     have ex := (valid.2.1.row exec) _ _ hv
     exact unborn (by simpa [Store.rootExists] using ex)
   have clean : Reachability.Clean d.store := by
-    have wf := reachableWellFormed C P d.R.code d.R.env d.m d.reached.2.2.1
-    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup d.reached.2.2.1⟩ exec
+    have wf := d.reached.2.2.1.wellFormed
+    exact Reachability.Clean.row _ ⟨wf.2.1, d.reached.2.2.1.activationIds_nodup⟩ exec
   have ranged : rangesWellFormed m'.store = true := by
     rw [store]
     apply List.all_eq_true.mpr
@@ -417,11 +430,11 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       subst hw'
       rfl
   -- what the starting strand reads is as the row left it
-  have apart_frames : ∀ g ∈ d.st.frames, g.act.1 ≠ child d := by
+  have apart_frames : ∀ g ∈ d.st.frames, d.R.order.home g.act.1 ≠ child d := by
     intro g hg
     rw [ids g hg]
     exact apart
-  have reads : Reads (Elsewhere (child d)) d.store m'.store d.st.frames := by
+  have reads : Reads (Elsewhere d.R.order (child d)) d.store m'.store d.st.frames := by
     refine ⟨?_, clean.1, ?_, ?_, fun g hg _ => apart_frames g hg, ?_, ranged.trans ranges.symm⟩
     · rw [store]
       constructor
@@ -429,19 +442,19 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
         apply bindArgs_other
         intro x same
         subst same
-        exact hr rfl
+        exact hr homeChild
       · intro a x hz
         rw [PlaceFrame.bind_acts]
         constructor
         · intro ha
           rcases List.mem_cons.mp ha with same | ha
           · subst same
-            exact absurd rfl hz
+            exact absurd homeChild hz
           · exact ha
         · exact List.mem_cons_of_mem _
     · rw [store]
       exact (clean.bind unborn args).1
-    · refine walkFacts_of_closed ?_ ?_ ranges
+    · refine walkFacts_of_closed (ord := d.R.order) ?_ ?_ ranges
       · intro r v ts hr ht
         exact StackOrder.refsAfterRow d.reached d.running d.ran (ov_root?_mem hr) ht
       · intro a x q hz hq
@@ -450,7 +463,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       exact heldIn_of_rootsOf fun ts ht =>
         rootsOf_mono (StackOrder.targetsAfterRow d.reached d.running d.ran hr ht)
           (elsewhere_of_accessible (apart_frames g hg))
-  have dests : ∀ g ∈ d.st.frames, ∀ p ∈ g.dests, Elsewhere (child d) p.root :=
+  have dests : ∀ g ∈ d.st.frames, ∀ p ∈ g.dests, Elsewhere d.R.order (child d) p.root :=
     fun g hg p hp => elsewhere_of_accessible (apart_frames g hg) _ (StackOrder.destsBelow d.reached mem g hg p hp).1
   have top : d.f ∈ d.st.frames := by
     rw [frames]
@@ -466,7 +479,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     · have between : (d.R.valuedAt d.m).SuspendedAgree
           ({ rowMachine d with trace := m'.trace } : Machine P) d.st.frames [] d.f callers :=
         waits_inert d (n := rowMachine d) rfl events below
-      have reads' : Reads (Elsewhere (child d)) (rowMachine d).store m'.store d.st.frames := by
+      have reads' : Reads (Elsewhere d.R.order (child d)) (rowMachine d).store m'.store d.st.frames := by
         rw [Machine.afterRow_store]
         exact reads
       refine Reads.suspended (R := d.R.valuedAt d.m)
@@ -477,21 +490,8 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       exact List.mem_cons_of_mem _ hg
   · -- the new strand
     rw [only t x old now, Strand.awaited_run smode, spend, sframes]
-    refine ⟨?_, by simp [Realized.SuspendedAgree]⟩
-    have run : RunningFrame d.R.code d.R.env m' (child d) S (started d entry) :=
-      ⟨next.2.2.1, live', there, spend, smode, [], sframes⟩
-    have node : 0 < cb.nodes.length := by
-      obtain ⟨i, j, here, step⟩ := realizes_at next.1 run
-      have same := Option.some.inj (here.symm.trans given.point)
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-      unfold stepRealizes stepRealizesAt at step
-      split at step
-      · cases step
-      · rename_i c a node hat
-        obtain ⟨b', hb', _, hnode, _⟩ := nodeAt?_some hat
-        have same := Option.some.inj (hb'.symm.trans given.body)
-        subst same
-        exact (List.getElem?_eq_some_iff.mp hnode).1
+    refine ⟨?_, by simp [SeqRun.SuspendedAgree]⟩
+    have node := h.entryNodes live' there spend smode sframes given.point given.body
     have record : m'.record = true := ExitHistory.recording next
     have made := (given.bindings fresh).agree (rt := d.R.rootTy [started d entry] m'.store)
       (rt' := d.R.rootTy [started d entry] m'.store) (tc := d.R.tc) unborn
@@ -513,7 +513,7 @@ open RowControl
 theorem startStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     StartStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs entry args dest n walk h hp hm hfr hres
-  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres fun d h frames waits ctl =>
     (start_agrees d row others h frames waits ctl).1
 
 end Kernel

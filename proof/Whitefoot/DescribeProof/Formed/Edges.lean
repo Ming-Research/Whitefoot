@@ -482,7 +482,7 @@ theorem is_for {s : Tree} (prod : prodAt f.body pt.pos = some s.prod)
 theorem leavesVia_cases {prm : RowParams} {s : Tree} {taken : List String} {p : Nat}
     (h : leavesVia prm f s pt taken = some p) :
     p = 13 ∨ p = 14 ∨ p = 9 ∨ p = 4 ∨ p = 12 := by
-  unfold leavesVia at h
+  unfold leavesVia routeReturn at h
   dsimp only at h
   repeat' split at h
   all_goals first
@@ -507,7 +507,7 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hNext : Goes f pt next := goes_next
   have hEdge : ∀ (k : Nat) q acts call owns, Goes f pt q → One f pt k (edge k q acts call owns) :=
@@ -709,8 +709,15 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   have resumeGoes : prodAt f.body pt.pos ≠ some "loop_stmt" → Goes f pt resume :=
     fun h => goes_resume h hNext
   have againGoes : prodAt f.body pt.pos ≠ some "loop_stmt" → Goes f pt again := fun h => goes_again h
+  have hAlone : prodAt f.body pt.pos ≠ some "loop_stmt" → ∀ dc c, Goes f pt (alone dc c) := by
+    intro h dc c
+    simp only [alone]
+    split
+    · exact goes_or (hDiscarding c) (resumeGoes h)
+    · exact goes_own (by decide) (by decide) (by decide) (by decide) (by decide)
+    · exact hNext
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed discarding alone
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact fine_of_one (hEdge _ _ _ _ _ (goes_test hNext))
@@ -742,7 +749,7 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | (refine hStart _ _ ?_)
       | exact hNext
       | exact hOnEdge _ _
-      | (refine goes_or (hDiscarding _) ?_)
+      | exact hAlone (not_loop prod (by first | assumption | (subst_vars; assumption)) (by decide)) _ _
       | exact goes_enter
       | exact goes_none
       | exact resumeGoes (not_loop prod (by first | assumption | (subst_vars; assumption)) (by decide))
@@ -778,6 +785,9 @@ theorem listEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     intro rd e leaves
     simp only [value]
     split
+    · split
+      · exact one_mk after
+      · exact one_nil
     · split
       · exact one_map _ (fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩) (one_mk after)
       · exact one_nil
@@ -850,7 +860,8 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
               { names := m.names pt.pos ++ scopeAt f pt.pos, referent := referentAt f pt.pos,
                 place := referentPlaceAt f pt.pos, litTy := sp.litTy,
                 exprTy := fun e => sp.exprTy f pt.pos (m.written e),
-                measure := measured? prm src }
+                measure := measured? prm src, key := prm.key src,
+                fixed := knownReference f }
               (s0.stmt.tokens.length * 4 + 8) (same ▸ prod) binds
             refine ⟨?_, ?_, ?_⟩
             · rw [List.map_map]

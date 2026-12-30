@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.Formed.Released
 import Whitefoot.DescribeProof.SiteWays
 
@@ -238,7 +239,7 @@ theorem continuation_stays (at_ : stmtAt f.body pos = some s0) {target : Arrival
 
 /-! ## Two call statements in a row -/
 
-private theorem lets_keep : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (String × String)),
+theorem lets_keep : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (String × String)),
     ∀ x ∈ env, x ∈ letsBefore ss b j i env
   | [], _, _, _, _, _, h => by simpa only [letsBefore] using h
   | s :: ss, b, j, i, env, x, h => by
@@ -390,15 +391,11 @@ theorem call_edge {rd : ActReads σ} {fuel : Nat} (at_ : stmtAt f.body pos = som
     (he : e ∈ stmtEdges prm sp src f { fn := name, pos := pos } s0.stmt rd fuel) (calls : e.call.isSome = true) :
     Continued f { fn := name, pos := pos } target e ∧ ∃ info, e.call = some { info, after := [] } := by
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
-  cases declared : declaredCall? prm sp src (.node "expr" [c]) with
+  cases declared : declaredCall? prm sp src f.name (.node "expr" [c]) with
   | some dc =>
-    have applies : dc.applies = none := by
-      simp only [declaredCall?, call] at declared
-      obtain ⟨d, _, eq⟩ := Option.map_eq_some_iff.1 declared
-      rw [← eq]
-    have enters : dc.enters = true := by simp [DeclaredCall.enters, applies]
-    simp only [stmtEdges, early0, test, kind, kids, declared, enters, applies, call, kept, next, Option.getD_none,
-      Option.bind_some, Option.bind_none, ↓reduceIte] at he
+    obtain ⟨_, way, _⟩ := _root_.Kernel.DescribeProof.declared_body call declared
+    simp only [stmtEdges, early0, test, kind, kids, declared, DeclaredCall.applies, way, call, kept, next,
+      Option.getD_none, Option.bind_some, Option.bind_none, ↓reduceIte] at he
     split at he
     · rename_i acts info _
       obtain ⟨made, _, given⟩ := continued_made (pt := { fn := name, pos := pos }) at_ kind (.inl rfl) next
@@ -407,7 +404,7 @@ theorem call_edge {rd : ActReads σ} {fuel : Nat} (at_ : stmtAt f.body pos = som
     · cases he
   | none =>
     exfalso
-    cases spawn : spawnOf prm src (.node "expr" [c]) with
+    cases spawn : startedCall? prm src f.name (.node "expr" [c]) with
     | some _ =>
       simp only [stmtEdges, early0, test, kind, kids, declared, spawn, Option.getD_none, ↓reduceIte] at he
       split at he
@@ -642,7 +639,9 @@ theorem release_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source
     (name := f.name) (rd :=
       { names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos,
         litTy := (R.stateParams src).litTy, exprTy := (R.stateParams src).exprTy f pos,
-        measure := measured? (R.params src) (R.source src) }) (fuel := s0.stmt.tokens.length * 4 + 8) at_ kind next
+        measure := measured? (R.params src) (R.source src), key := (R.params src).key (R.source src),
+        fixed := knownReference f })
+    (fuel := s0.stmt.tokens.length * 4 + 8) at_ kind next
   refine ⟨e, ?_, made, bare⟩
   refine List.mem_filter.2 ⟨?_, ?_⟩
   rotate_left

@@ -202,7 +202,7 @@ def noResolution : OverlapAt Whitefoot.Ty where
       rangeKind := fun _ => none, pageSize := fun _ => 1, segmentExtent := fun _ _ _ => none,
       segmented := fun _ => false,
       handle := fun _ => false, primitive := fun _ => false, scalar := fun _ v => v.isInt 64 false, releaseAction := fun _ => false,
-      word := .int .u64 }
+      word := .int .u64, size := fun _ => none, noValue := fun _ => false }
   pr _ := false
   resolve _ := none
   opened := []

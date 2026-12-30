@@ -7,7 +7,8 @@ The second row of a statement that moves a part is a point only its first row
 goes to, and the row that takes a call's result at phase 1 is one only the
 statement's own call goes to (`symEdges_land`). So what a point's state has
 beside the types of its roots, the values the first row holds and the call's
-result, comes from one edge.
+result, comes from one edge. The packing phase requires a list of at least
+two results. The phases that finish a return stay at its statement.
 -/
 
 namespace Kernel.DescribeProof.RootTypes
@@ -21,10 +22,10 @@ variable {σ : StateSetting}
 /-- Where a walk between statements arrives: at a phase of a statement's own
 start or end, phase 1 only in a loop with an empty body. -/
 def Between (body : List Tree) (pos : SPos) (phase : Nat) : Prop :=
-  phase < 8 ∧ (phase = 1 → prodAt body pos = some "loop_stmt")
+  (phase < 8 ∧ phase ≠ 4) ∧ (phase = 1 → prodAt body pos = some "loop_stmt")
 
-theorem between_lit {body : List Tree} {pos : SPos} (phase : Nat) (small : phase < 8) (one : phase ≠ 1) :
-    Between body pos phase := ⟨small, fun e => absurd e one⟩
+theorem between_lit {body : List Tree} {pos : SPos} (phase : Nat) (small : phase < 8) (one : phase ≠ 1)
+    (four : phase ≠ 4) : Between body pos phase := ⟨⟨small, four⟩, fun e => absurd e one⟩
 
 theorem resume_between (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPos) (i : Nat) (a : Arrival),
     resumeCore body fuel here b i = some a → Between body a.1.1 a.1.2 := by
@@ -47,7 +48,7 @@ theorem resume_between (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : 
         split at h
         · split at h
           · cases h
-            exact between_lit 5 (by decide) (by decide)
+            exact between_lit 5 (by decide) (by decide) (by decide)
           · exact rest h
         · exact rest h
       simp only [block] at h
@@ -56,7 +57,7 @@ theorem resume_between (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : 
         simp only [key] at h
         refine joined (some j) _ _ h fun h' => ?_
         cases h'
-        exact between_lit 0 (by decide) (by decide)
+        exact between_lit 0 (by decide) (by decide) (by decide)
       | none =>
         simp only [key] at h
         refine joined none _ _ h fun h' => ?_
@@ -75,11 +76,11 @@ theorem resume_between (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : 
             split at h'
             · exact climbed _ _ (fun a' found => ih _ _ _ a' found) h'
             · cases h'
-              exact ⟨show 1 < 8 by decide, fun _ => prod⟩
+              exact ⟨⟨show 1 < 8 by decide, show (1 : Nat) ≠ 4 by decide⟩, fun _ => prod⟩
           · cases h'
-            exact between_lit 3 (by decide) (by decide)
+            exact between_lit 3 (by decide) (by decide) (by decide)
           · cases h'
-            exact between_lit 7 (by decide) (by decide)
+            exact between_lit 7 (by decide) (by decide) (by decide)
           · exact climbed _ _ (fun a' found => ih _ _ _ a' found) h'
           · exact climbed _ _ (fun a' found => ih _ _ _ a' found) h'
           · cases h'
@@ -88,10 +89,16 @@ theorem resume_between (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : 
 
 variable {f : SourceFn} {pt : SourcePt}
 
+/-- The phases used to finish a return after producing the result:
+release, joins, and the completion of an enclosing atomic statement. -/
+def Finishing (phase : Nat) : Prop :=
+  phase = 4 ∨ phase = 9 ∨ phase = 12 ∨ phase = 13 ∨ phase = 14
+
 /-- Where an edge of a statement's row may go: to no second row, and to phase 1
 of a statement with another only from that statement's own first point. -/
 def Lands (body : List Tree) (pt : SourcePt) (pos : SPos) (phase : Nat) : Prop :=
-  phase ≠ afterPartMove ∧ (20 ≤ phase → prodAt body pos ≠ some "return_stmt") ∧
+  (Finishing phase → pos = pt.pos) ∧ phase ≠ 17 ∧ phase ≠ afterPartMove ∧
+    (20 ≤ phase → prodAt body pos ≠ some "return_stmt") ∧
     (phase = 1 → prodAt body pos = some "loop_stmt" ∨ prodAt body pos = some "expr_stmt" ∨ pos = pt.pos ∧ pt.phase = 0)
 
 /-- Each place an edge may be asked to go to is such a point. -/
@@ -99,8 +106,9 @@ def Into (f : SourceFn) (pt : SourcePt) (q : Option Arrival) : Prop :=
   ∀ a, q = some a → Lands f.body pt a.1.1 a.1.2
 
 theorem Between.lands {pos : SPos} {phase : Nat} (h : Between f.body pos phase) : Lands f.body pt pos phase := by
-  obtain ⟨small, one⟩ := h
-  refine ⟨fun e => ?_, fun le => absurd le (by omega), fun e => .inl (one e)⟩
+  obtain ⟨⟨small, four⟩, one⟩ := h
+  have away : ¬ Finishing phase := by unfold Finishing; omega
+  refine ⟨fun e => absurd e away, by omega, fun e => ?_, fun le => absurd le (by omega), fun e => .inl (one e)⟩
   rw [e] at small
   exact absurd small (by decide)
 
@@ -121,19 +129,22 @@ theorem into_joined {b : SPos} {ss : List Tree} {key : Option Nat} : Into f pt (
 
 theorem into_none : Into f pt none := fun _ h => by cases h
 
-theorem lands_lit {pos : SPos} (phase : Nat) (part : phase ≠ 11) (small : phase < 20) (one : phase ≠ 1) :
-    Lands f.body pt pos phase :=
-  ⟨part, fun le => absurd le (by omega), fun e => absurd e one⟩
+theorem lands_lit {pos : SPos} (phase : Nat) (other : phase ≠ 17 ∧ phase ≠ 11 ∧ phase < 20 ∧ phase ≠ 1)
+    (own : Finishing phase → pos = pt.pos) : Lands f.body pt pos phase :=
+  ⟨own, other.1, other.2.1, fun le => absurd le (Nat.not_le_of_lt other.2.2.1), fun e => absurd e other.2.2.2⟩
 
-theorem into_lit {pos : SPos} {passed : List Passed} (phase : Nat) (part : phase ≠ 11) (small : phase < 20)
-    (one : phase ≠ 1) : Into f pt (some ((pos, phase), passed)) := fun a h => by
+theorem into_lit {pos : SPos} {passed : List Passed} (phase : Nat)
+    (other : phase ≠ 17 ∧ phase ≠ 11 ∧ phase < 20 ∧ phase ≠ 1) (own : Finishing phase → pos = pt.pos) :
+    Into f pt (some ((pos, phase), passed)) := fun a h => by
   cases h
-  exact lands_lit phase part small one
+  exact lands_lit phase other own
 
 theorem into_again (first : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt") :
     Into f pt (some ((pt.pos, 1), [])) := fun a h => by
   cases h
-  refine ⟨show (1 : Nat) ≠ 11 by decide, fun le => absurd (show (20 : Nat) ≤ 1 from le) (by decide), fun _ => ?_⟩
+  refine ⟨fun _ => rfl, show (1 : Nat) ≠ 17 by decide, show (1 : Nat) ≠ 11 by decide,
+    fun le => absurd (show (20 : Nat) ≤ 1 from le) (by decide),
+    fun _ => ?_⟩
   exact first.elim (fun h => .inr (.inr ⟨rfl, h⟩)) fun h => .inr (.inl h)
 
 theorem into_resume {q : Option Arrival} (first : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt")
@@ -154,7 +165,7 @@ theorem into_bind {α : Type} {o : Option α} {g : α → Option Arrival} (h : �
 theorem into_mapped {q : Option Arrival} : Into f pt (q.map fun _ => ((pt.pos, discardPhase), [])) := by
   intro a h
   obtain ⟨b, _, rfl⟩ := Option.map_eq_some_iff.1 h
-  exact lands_lit 3 (by decide) (by decide) (by decide)
+  exact lands_lit 3 (by decide) (by simp [Finishing])
 
 theorem into_or {q : Option Arrival} {r : Unit → Option Arrival} (h : Into f pt q) (h' : Into f pt (r ())) :
     Into f pt (q.orElse r) := by
@@ -167,7 +178,7 @@ theorem lands_through {a : Arrival} (h : Lands f.body pt a.1.1 a.1.2) :
       (throughCompletion f.body pt.pos pt.phase a).1.2 := by
   unfold throughCompletion
   split
-  · exact lands_lit 12 (by decide) (by decide) (by decide)
+  · exact lands_lit 12 (by decide) (fun _ => rfl)
   · exact h
 
 theorem into_test {s : Tree} {next : Option Arrival} {k : Nat} (h : Into f pt next) :
@@ -188,7 +199,9 @@ theorem into_target {s : Tree} {established : List String} {k : Nat} {target : O
   · subst eq
     exact lands_through (h t found)
   · subst eq
-    refine ⟨fun e => ?_, fun _ => tests, fun e => ?_⟩
+    refine ⟨fun _ => rfl, fun e => ?_, fun e => ?_, fun _ => tests, fun e => ?_⟩
+    · have e : 20 + k = 17 := e
+      omega
     · have e : 20 + k = 11 := e
       omega
     · have e : 20 + k = 1 := e
@@ -236,7 +249,7 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hNext : Into f pt next := into_following
   have hEdge : ∀ (k : Nat) q acts call owns, Into f pt q → Land f pt (edge k q acts call owns) :=
@@ -266,11 +279,11 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     simp only [returned, List.mem_map, Option.mem_toList] at hx
     obtain ⟨p, via, rfl⟩ := hx
     rcases leavesVia_cases via with h | h | h | h | h <;> subst h
-    · exact into_lit 13 (by decide) (by decide) (by decide)
-    · exact into_lit 14 (by decide) (by decide) (by decide)
-    · exact into_lit 9 (by decide) (by decide) (by decide)
-    · exact into_lit 4 (by decide) (by decide) (by decide)
-    · exact into_lit 12 (by decide) (by decide) (by decide)
+    · exact into_lit 13 (by decide) (fun _ => rfl)
+    · exact into_lit 14 (by decide) (fun _ => rfl)
+    · exact into_lit 9 (by decide) (fun _ => rfl)
+    · exact into_lit 4 (by decide) (fun _ => rfl)
+    · exact into_lit 12 (by decide) (fun _ => rfl)
   have hEnding : ∀ (k : Nat) acts call, Land f pt (ending k acts call) := by
     intro k acts call e he none1
     simp only [ending, List.mem_map] at he
@@ -328,9 +341,16 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | some _ => exact into_mapped
   have resumeInto : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt" → Into f pt resume :=
     fun h => into_resume h hNext
+  have hAlone : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt" → ∀ dc c, Into f pt (alone dc c) := by
+    intro h dc c
+    simp only [alone]
+    split
+    · exact into_or (hDiscarding c) (resumeInto h)
+    · exact into_lit 15 (by decide) (by simp [Finishing])
+    · exact hNext
   have againInto : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt" → Into f pt again := into_again
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed discarding alone
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hEdge _ _ _ _ _ (into_test hNext)
@@ -355,20 +375,20 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | (refine hStart _ _ ?_)
       | exact hNext
       | exact hOnEdge (kind_prod prod (by first | assumption | (subst_vars; assumption)) (by decide)) _ _
-      | (refine into_or (hDiscarding _) ?_)
+      | exact hAlone (.inl (by first | assumption | (subst_vars; assumption))) _ _
       | exact into_enter
       | exact into_none
       | exact resumeInto (.inl (by first | assumption | (subst_vars; assumption)))
       | exact resumeInto (.inr (kind_expr prod (by first | assumption | (subst_vars; assumption))))
       | exact againInto (.inl (by first | assumption | (subst_vars; assumption)))
       | exact againInto (.inr (kind_expr prod (by first | assumption | (subst_vars; assumption))))
-      | exact into_lit 2 (by decide) (by decide) (by decide)
-      | exact into_lit 3 (by decide) (by decide) (by decide)
-      | exact into_lit 5 (by decide) (by decide) (by decide)
-      | exact into_lit 6 (by decide) (by decide) (by decide)
-      | exact into_lit 8 (by decide) (by decide) (by decide)
-      | exact into_lit 13 (by decide) (by decide) (by decide)
-      | exact into_lit 15 (by decide) (by decide) (by decide)
+      | exact into_lit 2 (by decide) (by simp [Finishing])
+      | exact into_lit 3 (by decide) (by simp [Finishing])
+      | exact into_lit 5 (by decide) (by simp [Finishing])
+      | exact into_lit 6 (by decide) (by simp [Finishing])
+      | exact into_lit 8 (by decide) (by simp [Finishing])
+      | exact into_lit 13 (by decide) (fun _ => rfl)
+      | exact into_lit 15 (by decide) (by simp [Finishing])
       | exact into_following
       | exact into_joined
       | exact into_resume (.inl (by first | assumption | (subst_vars; assumption))) into_following
@@ -441,6 +461,8 @@ theorem stage_return {prm : RowParams} {src : Source} {c : String} {s : Tree} {p
 /-- What an edge of a point says of where it goes. -/
 structure Arrives (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (σ : StateSetting) (pos : SPos)
     (phase : Nat) : Prop where
+  packing : phase = 17 → ∀ s, stmtAt f.body pos = some s → 2 ≤ (s.stmt.kids.filter (·.prod == "expr")).length
+  finishing : Finishing phase → pos = pt.pos
   second : leavingSlots prm src f pos phase = true →
     pos = pt.pos ∧ ∀ m ∈ heldMoves prm src f pos phase, MovesParts σ prm src f pos m
   result : phase = 1 → prodAt f.body pos = some "loop_stmt" ∨ prodAt f.body pos = some "expr_stmt" ∨
@@ -451,8 +473,8 @@ variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
 theorem Lands.arrives {pos : SPos} {phase : Nat} {pt' : SourcePt} (h : Lands f.body pt' pos phase)
     (here : pt'.pos = pt.pos) (first : pt'.phase = 0 → pt.phase = evalPhase f pt.pos) :
     Arrives prm src f pt σ pos phase := by
-  obtain ⟨part, big, one⟩ := h
-  refine ⟨fun leaves => ?_, fun e => ?_⟩
+  obtain ⟨own, pack, part, big, one⟩ := h
+  refine ⟨fun e => absurd e pack, fun e => (own e).trans here, fun leaves => ?_, fun e => ?_⟩
   · unfold leavingSlots at leaves
     rcases Bool.or_eq_true_iff.1 leaves with e | e
     · exact absurd (eq_of_beq e) part
@@ -480,13 +502,24 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
     To (Arrives prm src f pt σ) (listEdges prm sp src f pt rd fuel x.1 x.2.1 x.2.2) := by
   obtain ⟨es, i, second⟩ := x
   obtain ⟨_, next⟩ := stage_next stage
+  have packed : ∀ s, stmtAt f.body pt.pos = some s → 2 ≤ (s.stmt.kids.filter (·.prod == "expr")).length := by
+    intro s found
+    obtain rfl := Option.some.inj (found.symm.trans hs)
+    unfold listStage? at stage
+    split at stage
+    · dsimp only at stage
+      split at stage
+      · next enough => exact of_decide_eq_true (Bool.and_eq_true_iff.1 enough).1
+      · cases stage
+    · cases stage
   have after : ∀ a, some ((pt.pos, afterListed es.length i), ([] : List Passed)) = some a →
       Arrives prm src f pt σ (throughCompletion f.body pt.pos pt.phase a).1.1
         (throughCompletion f.body pt.pos pt.phase a).1.2 := by
     intro a h
     cases h
     have away : ∀ p, p ≠ 1 → leavingSlots prm src f pt.pos p = false → Arrives prm src f pt σ pt.pos p :=
-      fun p one no => ⟨fun leaves => (by rw [no] at leaves; cases leaves), fun e => absurd e one⟩
+      fun p one no => ⟨fun _ => packed, fun _ => rfl, fun leaves => (by rw [no] at leaves; cases leaves),
+        fun e => absurd e one⟩
     unfold throughCompletion
     split
     · refine away 12 (by decide) ?_
@@ -527,6 +560,9 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
     simp only [value]
     split
     · split
+      · exact to_mk after
+      · exact to_nil
+    · split
       · intro e he none'
         obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
         exact to_mk after e0 he0 none'
@@ -549,7 +585,7 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
           cases h
           unfold throughCompletion
           split
-          · refine ⟨fun leaves => ?_, fun e => absurd (show (12 : Nat) = 1 from e) (by decide)⟩
+          · refine ⟨fun _ => packed, fun _ => rfl, fun leaves => ?_, fun e => absurd (show (12 : Nat) = 1 from e) (by decide)⟩
             exfalso
             unfold leavingSlots at leaves
             rw [hs, Option.bind_some] at leaves
@@ -561,7 +597,7 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
               rcases (stage_return found).2.1 with e | e
               · exact absurd e (by decide)
               · exact absurd e (by decide)
-          · refine ⟨fun _ => ⟨rfl, fun m' hm' => ?_⟩, fun e => ?_⟩
+          · refine ⟨fun _ => packed, fun _ => rfl, fun _ => ⟨rfl, fun m' hm' => ?_⟩, fun e => ?_⟩
             · have hm' : m' ∈ heldMoves prm src f pt.pos (20 + 2 * i + 1) := hm'
               have here : (20 + 2 * i + 1 - 20) / 2 = i := by omega
               unfold heldMoves at hm'
@@ -609,7 +645,8 @@ theorem symEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
           · next acts made =>
             intro e he _
             cases List.mem_singleton.1 he
-            refine ⟨fun _ => ⟨rfl, fun m' hm' => ?_⟩, fun e => absurd (show (11 : Nat) = 1 from e) (by decide)⟩
+            refine ⟨fun e => absurd (show (11 : Nat) = 17 from e) (by decide), fun _ => rfl,
+              fun _ => ⟨rfl, fun m' hm' => ?_⟩, fun e => absurd (show (11 : Nat) = 1 from e) (by decide)⟩
             have hm' : m' ∈ heldMoves prm src f pt.pos 11 := hm'
             unfold heldMoves at hm'
             rw [hs] at hm'
