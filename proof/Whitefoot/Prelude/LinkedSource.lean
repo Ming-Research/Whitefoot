@@ -67,12 +67,11 @@ def suppliedRow? (defs : List (Definition SourcePt)) (q : SourcePt) :
     Option (String × (ActId → Row SourcePt)) := do
   let (i, first) ← suppliedPoint? q
   let d ← defs[i]?
-  let row ← if first then some d.first else d.after
-  return (d.fn.name, row)
+  (if first then some d.first else d.after).map fun row => (d.fn.name, row)
 
 theorem suppliedRow?_entry (defs : List (Definition SourcePt)) (i : Nat) :
     suppliedRow? defs (suppliedPt i) = defs[i]?.map (fun d => (d.fn.name, d.first)) := by
-  simp [suppliedRow?, suppliedPoint?, suppliedPt]
+  cases h : defs[i]? <;> simp [suppliedRow?, suppliedPoint?, suppliedPt, h]
 
 theorem suppliedRow?_resume (defs : List (Definition SourcePt)) (i : Nat) :
     suppliedRow? defs (resumePt i) =
@@ -86,8 +85,8 @@ theorem suppliedRow?_origin {defs : List (Definition SourcePt)} {q : SourcePt}
   unfold suppliedRow? at found
   obtain ⟨⟨i, first⟩, pt, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨d, at_, found⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨r, selected, eq⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj eq)
+  obtain ⟨r, selected, eq⟩ := Option.map_eq_some_iff.mp found
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
   refine ⟨i, d, at_, rfl, ?_⟩
   cases first
   · exact .inr ⟨suppliedPoint?_eq.mp pt, selected⟩
@@ -165,6 +164,7 @@ theorem targetAtIndex_origin {tc : TypeCells Ty} {apps : List Application} {fns 
   by_cases eq : app.id = fn.name
   · exact ⟨app, fn, ha, hf, eq, by simpa [guard, eq] using found.symm⟩
   · simp [guard, eq] at found
+    cases found
 
 /-- Keep the reader's host boundary. For an inherited supplied call
 rebuild its walks with this execution's cells and check the selected
@@ -240,7 +240,7 @@ theorem suppliedDeclaration_lookup {name : String} {decl : LinkedDecl}
     rw [List.map_cons, List.nodup_cons] at distinct
     rcases List.mem_cons.mp mem with eq | tail
     · subst a
-      simp [List.filterMap_cons, projected, List.lookup_cons]
+      simp [projected]
     · have rest := ih distinct.2 tail
       cases h : suppliedDeclaration a with
       | none => simpa [List.filterMap_cons, h] using rest
@@ -250,7 +250,7 @@ theorem suppliedDeclaration_lookup {name : String} {decl : LinkedDecl}
           intro same
           apply distinct.1
           exact List.mem_map.mpr ⟨b, tail, (key _ _ _ projected).trans (same.trans (key _ _ _ h).symm)⟩
-        simp [List.filterMap_cons, h, List.lookup_cons, ne, rest]
+        simp [h, List.lookup_cons, beq_eq_false_iff_ne.mpr ne, rest]
 
 /-- The declarations of this linked source by instance name. A host
 contract with clauses needs the original block from its declaration.

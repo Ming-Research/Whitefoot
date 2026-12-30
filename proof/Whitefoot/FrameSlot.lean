@@ -51,10 +51,7 @@ structure Same (first last : List (Machine P)) (s t : StrandId)
 theorem at_top {s : StrandId} {st : Strand P} {f : Frame P} {rest : List (Frame P)}
     (found : m.strand? s = some st) (top : st.frames = f :: rest) :
     (FrameSlot.mk s rest.length f.act).live m = true := by
-  have at_ : (rest.reverse ++ [f])[rest.length]? = some f := by
-    rw [List.getElem?_append_right (by simp)]
-    simp
-  simp [live, frame?, found, top, List.reverse_cons, at_]
+  simp [live, frame?, found, top, List.reverse_cons]
 
 /-- Recover the particular strand and frame at a cut of the interval. -/
 theorem live_frame (active : slot.live m = true) :
@@ -134,7 +131,7 @@ theorem born_iff (first : slot.born? (m :: before) = some k) :
     constructor
     · intro last
       have active := born_live last
-      rw [born?, if_pos active] at last
+      rw [born?, ite_eq_left active] at last
       have prev : slot.born? tail = some k := by
         cases e : slot.born? tail with
         | none => simp [e] at last; omega

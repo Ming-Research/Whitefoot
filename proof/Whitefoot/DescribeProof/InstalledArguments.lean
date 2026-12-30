@@ -43,7 +43,7 @@ private theorem peel_fold (a : ActId) (args : List (String × Held)) (s : Store)
         exact distinct.1 ((Root.binding.inj eq).2.symm ▸ hy)
       · exact absent y (List.mem_cons_of_mem _ hy) z old
     obtain ⟨read, acts⟩ := ih u acc distinct.2 fresh
-    rw [roots, peel, if_pos (beq_self_eq_true a)] at read
+    rw [roots, peel, ite_eq_left (beq_self_eq_true a)] at read
     exact ⟨read, acts⟩
 
 variable {m : Machine SourcePt} {s t : Store} {a : ActId} {args values : List (String × Held)}

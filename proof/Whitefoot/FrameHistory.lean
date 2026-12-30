@@ -34,7 +34,7 @@ theorem oldest : ∀ {ms : List (Machine P)} {k : Nat}, slot.born? ms = some k �
   | [], _, h => by cases h
   | u :: prior, k, h => by
     have active := born_live h
-    rw [born?, if_pos active] at h
+    rw [born?, ite_eq_left active] at h
     cases prev : slot.born? prior with
     | none =>
       simp [prev] at h
@@ -55,7 +55,7 @@ theorem installed (history : ExecutionFrom c env start (m :: before))
         ∃ v earlier src, prior = v :: earlier ∧ slot.live v = false ∧
           stepAt c env v src = some u ∧ ExecutionFrom c env start (v :: earlier)) := by
   have birth : slot.born? (m :: before) = some ((slot.born? before).getD before.length) := by
-    rw [born?, if_pos active]
+    rw [born?, ite_eq_left active]
   obtain ⟨u, prior, sub, len, present, absent⟩ := oldest birth
   have first : slot.born? (u :: prior) = some prior.length := by simp [born?, present, absent]
   rw [← len] at birth
@@ -90,7 +90,7 @@ theorem InstalledAt.unique (h : slot.InstalledAt u prior last)
     (other : slot.InstalledAt v earlier last) : u :: prior = v :: earlier := by
   have len : prior.length = earlier.length := Option.some.inj (h.ordinal.symm.trans other.ordinal)
   have eq : (u :: prior).length = (v :: earlier).length := by simp [len]
-  exact (List.suffix_of_suffix_length_le h.stays.ordered other.stays.ordered eq.le).eq_of_length eq
+  exact (List.suffix_of_suffix_length_le h.stays.ordered other.stays.ordered (Nat.le_of_eq eq)).eq_of_length eq
 
 theorem InstalledAt.extend (h : slot.InstalledAt u prior last) (more : slot.Through last later) :
     slot.InstalledAt u prior later :=
