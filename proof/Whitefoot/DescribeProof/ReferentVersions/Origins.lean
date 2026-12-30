@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.ClauseReads.ParameterNames
+import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.ReferentVersions.Trace
 import Whitefoot.DescribeProof.ReferentVersions.InPlace
@@ -90,7 +90,7 @@ theorem SourceUse.fixed {r : String} {d : FormalReads} {pre : List (Act (R.setti
   rw [formal_known wf, good.known] at formal
   have S := sound fn member
   have passed := S.passes holder r d points (StateProof.mem_of_lookup _ formal)
-  refine ⟨ClauseReads.parameter_own know.reads member passed.1, ?_⟩
+  refine ⟨(FormsProof.params_own know.reads member _ passed.1).1, ?_⟩
   intro before after eq
   obtain ⟨w, g⟩ := along before (after ++ post) listed name (by rw [eq, List.append_assoc])
   rw [formal_known w, formal_known w, g.known]

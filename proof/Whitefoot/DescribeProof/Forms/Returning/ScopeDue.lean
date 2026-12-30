@@ -962,7 +962,7 @@ theorem flow_jump (stands : stmtAt f.body pos = some s0) (is : s = RootTypes.row
         · obtain ⟨q, _, h⟩ := Option.bind_eq_some_iff.1 h
           split at h
           · cases h
-            exact RootTypes.between_lit 3 (by decide) (by decide)
+            exact RootTypes.between_lit 3 (by decide) (by decide) (by decide)
           · exact RootTypes.resume_between _ _ _ _ _ _ h
         · cases h
   by_cases leaves : phase ≠ 13 ∧ leavesAtomic f.body pos t.1.1 t.1.2 = true

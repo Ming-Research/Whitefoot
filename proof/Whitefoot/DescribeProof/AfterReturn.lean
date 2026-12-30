@@ -1,3 +1,6 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+import Whitefoot.DescribeProof.Others.Parameters
+import Whitefoot.OwnProofs.CallBegins
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Continued
@@ -74,8 +77,8 @@ theorem Above.swap (on : Above below callers dests (f :: fs)) (same : f'.dests =
 theorem row_above (move : RowMove new ctl f fs gs md) (on : Above below callers dests (f :: fs)) :
     Above below callers dests gs ∨ (f.dests = dests ∧ fs = below :: callers ∧ ∃ rs, ctl = .ret rs) := by
   cases move with
-  | next _ => exact .inl (on.swap rfl)
-  | enter _ _ _ _ _ => exact .inl (on.swap rfl)
+  | next _ _ => exact .inl (on.swap rfl)
+  | enter _ _ _ _ _ _ => exact .inl (on.swap rfl)
   | @call _ resume _ _ _ _ _ => exact .inl ((on.swap (f' := { f with point := resume }) rfl).cons _)
   | @inOrder _ _ n _ _ _ => exact .inl ((on.swap (f' := { f with point := n }) rfl).append _)
   | ret eq =>
@@ -273,7 +276,7 @@ theorem called_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
       obtain ⟨_, ⟨z, hz, active⟩, _⟩ := stepStrand_next_shape raw
       obtain rfl := Option.some.inj (found.symm.trans hz)
       obtain ⟨X, here, count⟩ : ∃ X, y.strand? s = some X ∧ X.steps = st1.steps + 1 := by
-        rcases StrandSteps.ownCount (Realized.run_at.mp reach.2.2.1) step found with ended | own
+        rcases StrandSteps.ownCount (newest_reached earlier) step found with ended | own
         · rw [live] at ended
           cases ended
         · exact own
@@ -283,7 +286,7 @@ theorem called_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
         exact mem
       have moved_ : ∀ z ∈ y0.strands, z.id = s → z ≠ X := by
         intro z mem own same
-        obtain rfl := Option.some.inj (found.symm.trans (strand_listed (Realized.run_at.mp reach.2.2.1) mem own))
+        obtain rfl := Option.some.inj (found.symm.trans (strand_listed (R := R) (newest_reached earlier) mem own))
         rw [← same] at count
         omega
       have own := ExitOthers.strand_id here
@@ -313,7 +316,7 @@ theorem called_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
                 have := shorter.length_le
                 simp only [List.length_cons] at this ⊢
                 omega
-            · obtain ⟨_, _, _, _, _, _, ⟨_, zero⟩, _⟩ := born
+            · obtain ⟨_, _, _, _, _, _, ⟨_, _, zero⟩, _⟩ := born
               omega
           · obtain ⟨st2, found', _, frames', _⟩ := own_step reach history found mode frames (fun ready => by
               obtain ⟨_, z, hz, _, owes, _⟩ := ready
@@ -324,9 +327,56 @@ theorem called_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
           old | ⟨move, _⟩ | born
         · exact absurd rfl (moved_ X old own)
         · exact ⟨X, here, move_above move mode on⟩
-        · obtain ⟨_, _, _, _, _, _, ⟨_, zero⟩, _⟩ := born
+        · obtain ⟨_, _, _, _, _, _, ⟨_, _, zero⟩, _⟩ := born
           omega
     · exact ⟨st1, (record_kept reach found mine host step live).trans found, on⟩
+
+/-- An open frame below the callee remains on the stack. A step
+changing the held objects would have to pass through an empty holding,
+which the stack invariant excludes while that frame is present. -/
+theorem held_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.run.Reached n ∧ R.run.AgreedRun n)
+    {x : Machine P} {later : List (Machine P)} {below : Frame P} {callers : List (Frame P)} {dests : List Place}
+    {o : ObjId} {first : Strand P} (start : x.strand? s = some first) (held : o ∈ first.holding)
+    (opened : ∃ g ∈ below :: callers, StateHeld.Opened R.run g) :
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
+      (x :: later) <:+ (y :: before) → y.ended = none →
+      (∀ n rest, (n :: rest) <:+ (y :: before) → later.length ≤ rest.length →
+        ∃ st, n.strand? s = some st ∧ Above below callers dests st.frames) →
+      ∀ st, y.strand? s = some st → o ∈ st.holding := by
+  intro before
+  induction before with
+  | nil =>
+    intro y _ sub _ _ st found
+    obtain ⟨rfl, _⟩ := List.cons.inj (List.suffix_cons_iff.mp sub |>.resolve_right
+      (fun h => List.cons_ne_nil _ _ (List.suffix_nil.mp h)))
+    obtain rfl := Option.some.inj (start.symm.trans found)
+    exact held
+  | cons y0 before ih =>
+    intro y ex sub live between st found
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      obtain rfl := Option.some.inj (start.symm.trans found)
+      exact held
+    obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+    have size := shorter.length_le
+    simp only [List.length_cons] at size
+    obtain ⟨prev, atPrev, _⟩ := between y0 before (List.suffix_cons _ _) (by omega)
+    have old := ih y0 earlier shorter (running_of_stepAt step)
+      (fun n rest sub' => between n rest (sub'.trans (List.suffix_cons _ _))) prev atPrev
+    have reach := (good y (newest_reached ex)).1
+    rcases Parameters.step_holding (R := R) (good y0 (newest_reached earlier)).1 reach.arrived step
+      (List.mem_of_find?_eq_some atPrev) (List.mem_of_find?_eq_some found)
+      ((ExitOthers.strand_id found).trans (ExitOthers.strand_id atPrev).symm) with same | empty | empty
+    · exact same.symm ▸ old
+    · rw [empty] at old
+      cases old
+    · obtain ⟨z, hz, over, k, frames, _⟩ := between y (y0 :: before) (List.suffix_refl _) (by simp only [List.length_cons]; omega)
+      obtain rfl := Option.some.inj (found.symm.trans hz)
+      have stack := (atomicStackHolds C P Ty R.run y s st reach live found).1
+      rw [empty, frames] at stack
+      obtain ⟨g, mem, open_⟩ := opened
+      exact absurd open_ (StateHeld.closed_opened (StateRuns.closed_stack _ stack g
+        (List.mem_append_right _ (List.mem_cons_of_mem k mem))))
 
 end Waits
 
@@ -352,12 +402,14 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
     ∃ under n later callers store' events', prior = n :: later ∧ n.strand? s = some under ∧
       under.frames = k :: { g with point := resume } :: callers ∧ under.pending = [] ∧ under.mode = .run ∧
       under.redirect = [] ∧ k.dests = dests ∧ f = { g with point := resume } ∧ g.act.2 < k.act.2 ∧
+      (∀ o ∈ strand.holding, o ∈ under.holding) ∧
+      strand.frames = g :: callers ∧ (∃ now, m.strand? s = some now ∧ now.frames = f :: callers) ∧
       execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok store' events' (.ret rs) ∧
       atEnd = n.afterRow s store' events' ∧ stepBy (R.started src start received) env n s = some m ∧
       R.Moment src m prior s f m.view [] := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
       (w.realized src env start received).run.Reached n ∧ (w.realized src env start received).run.AgreedRun n :=
-    fun n reach => (h.runsAt free reach).owned
+    fun _ reach => ⟨(h.runsAt free reach).source, (h.runsAt free reach).landed.run⟩
   obtain ⟨under, n, later, b, cs, returns_, after, frames, called⟩ := ends
   obtain ⟨before, readyN, last, running, store', events', ran, atEnd_⟩ := returns_
   have subn := before.trans (List.suffix_cons m prior)
@@ -368,10 +420,17 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (row.before.trans (List.suffix_cons m prior)))
   have own : g.act = f.readAct := (read_ready (h.runsAt free reachMade).toLandsAt row.ready).symm.trans row.own
   -- The machine after the call's row has the callee above the caller's frame.
-  obtain ⟨n0, sub0, mine, live0, _⟩ := left_by (h.lands free ex) ex ready arrives row
+  obtain ⟨n0, sub0, mine, live0, _⟩ := left_by (h.runsAt free (newest_reached ex)).toLandsAt ex ready arrives row
   obtain ⟨goingMade, z, hz, _, due, mode, callers, frames0⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans hz)
-  have first : ∃ st, n0.strand? s = some st ∧ Above { g with point := resume } callers dests st.frames := by
+  have first : ∃ st, n0.strand? s = some st ∧ Above { g with point := resume } callers dests st.frames ∧
+      st.holding = strand.holding ∧ ∀ o ∈ strand.holding,
+        ∃ frame ∈ ({ g with point := resume } : Frame SourcePt) :: callers,
+          StateHeld.Opened (w.realized src env start received).run frame := by
+    have fromCall := RootsLive.step_from (R := w.realized src env start received)
+      (h.runsAt free (newest_reached (execution_suffix _ n0 (made :: earlier) ex sub0))).landed reachMade row.running mine
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, enter, _⟩ :=
+      fromCall.callResume rowEventsAgreeShared due mode frames0 row.row
     obtain ⟨u, es, control, rfl⟩ := ReplaySteps.rowNextOf (c := R.started src start received) mine row.running due
       mode frames0 row.row
     have strands := Strands.call_strands control
@@ -380,11 +439,23 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
       { point := entry, act := (g.origin, ((ReplaySteps.rowMachine made strand.id store events).counts g.origin).acts),
         dests, origin := g.origin }
     let waiting := { strand with steps := strand.steps + 1, frames := callee :: { g with point := resume } :: callers }
-    refine ⟨waiting, strand_listed (R := w.realized src env start received) (x := waiting)
-      (newest_reached (execution_suffix (m :: prior) _ (made :: earlier) ex sub0)) ?_ sid, ⟨[], callee, rfl, rfl⟩⟩
-    show waiting ∈ u.strands
-    rw [strands, ReplaySteps.rowMachine_strands]
-    exact List.mem_map.2 ⟨strand, List.mem_of_find?_eq_some row.running, by simp [waiting, callee]⟩
+    have reached := newest_reached (execution_suffix (m :: prior) _ (made :: earlier) ex sub0)
+    have found : (commit u es).strand? s = some waiting := by
+      refine strand_listed (R := w.realized src env start received) reached ?_ sid
+      show waiting ∈ u.strands
+      rw [strands, ReplaySteps.rowMachine_strands]
+      exact List.mem_map.2 ⟨strand, List.mem_of_find?_eq_some row.running, by simp [waiting, callee]⟩
+    refine ⟨waiting, found, ⟨[], callee, rfl, rfl⟩, rfl, fun o mem => ?_⟩
+    have stack := (atomicStackHolds _ _ _ (w.realized src env start received).run _ s waiting
+      (good _ reached).1 live0 found).1
+    obtain ⟨frame, inStack, opened⟩ := CallKeeps.holding_opened _ _ stack (o := o) mem
+    change frame ∈ callee :: { g with point := resume } :: callers at inStack
+    rcases List.mem_cons.mp inStack with rfl | below
+    · obtain ⟨_, _, b, _, point, _, label⟩ := opened
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans enter))
+      cases label.symm.trans (Body.label_zero b (Pr.label_lt label))
+    · exact ⟨frame, below, opened⟩
+  obtain ⟨firstStrand, firstAt, above, holds, opened⟩ := first
   -- The caller executes no row until the callee returned.
   have waits : ∀ x rest, (x :: rest) <:+ prior → earlier.length < rest.length →
       ¬ Ready x s ({ g with point := resume } : Frame SourcePt) := by
@@ -395,7 +466,7 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
       ∃ st, x.strand? s = some st ∧ Above { g with point := resume } callers dests st.frames := by
     intro x rest sub' size
     have subx := sub'.trans (List.suffix_cons m prior)
-    refine called_since (R := w.realized src env start received) good (later := made :: earlier) first rest x
+    refine called_since (R := w.realized src env start received) good (later := made :: earlier) ⟨firstStrand, firstAt, above⟩ rest x
       (execution_suffix (m :: prior) x rest ex subx) ?_ (RootsLive.runs_before ex ready.1 subx) ?_
     · refine List.suffix_of_suffix_length_le sub0 subx ?_
       simp only [List.length_cons]
@@ -404,6 +475,15 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
       refine waits y rest' (sub''.trans sub') ?_
       simp only [List.length_cons] at size'
       omega
+  have held : ∀ o ∈ strand.holding, o ∈ under.holding := by
+    intro o mem
+    refine held_since (R := w.realized src env start received) (dests := dests) (later := made :: earlier)
+      good firstAt (holds.symm ▸ mem : o ∈ firstStrand.holding) (opened o mem) later n exn ?_ readyN.1 ?_ under running
+    · refine List.suffix_of_suffix_length_le sub0 subn ?_
+      simp only [List.length_cons]
+      omega
+    · intro x rest sub' size
+      exact between x rest (sub'.trans before) (by simp only [List.length_cons] at size; omega)
   have order : ∀ x, (w.realized src env start received).run.Reached x → ∀ st, x.strand? s = some st →
       st.frames.Pairwise fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2 := fun x reached st found =>
     StackOrder.activationOrder reached (List.mem_of_find?_eq_some found)
@@ -450,8 +530,9 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
     · exact absurd back (waits n1 (n :: later) shorter (by simp only [List.length_cons]; omega))
   subst m prior
   have same : f = { g with point := resume } := ready_frame ready back
-  refine ⟨under, n, later, callers, store', events', rfl, running, frames, dueN, modeN, straight, saved, same, higher,
-    ran, atEnd_, step, .inr ⟨made, earlier, g, strand, store, events, _, row, rfl, n1, n :: later, List.suffix_refl _,
+  refine ⟨under, n, later, callers, store', events', rfl, running, frames, dueN, modeN, straight, saved, same, higher, held,
+    frames0, ⟨_, gone, congrArg (fun a => a :: callers) same.symm⟩, ran, atEnd_, step,
+    .inr ⟨made, earlier, g, strand, store, events, _, row, rfl, n1, n :: later, List.suffix_refl _,
       ?_, ?_, ?_, rfl⟩⟩
   · simp only [List.length_cons]
     omega
@@ -496,7 +577,7 @@ theorem returned_writes {w : Witness R} {permits : HostPermits} (h : DescribePre
       m.trace = Creation.appendEvents
         (Creation.appendEvents atEnd.trace s o (activationEnd M k.act)) s o'
         ((dests.zip (rs.map Held.owned)).map fun x => .access { kind := .write, place := x.1 }) := by
-  obtain ⟨under, n, later, callers, u, es, rfl, running, frames, due, mode, straight, saved, same, higher,
+  obtain ⟨under, n, later, callers, u, es, rfl, running, frames, due, mode, straight, saved, same, higher, _, _, _,
     ran, rfl, step, moment⟩ := returned_at h free ex ready arrives row ends
   have record := ExitHistory.recording (h.runsAt free (newest_reached (execution_tail ex).2)).source
   obtain ⟨now, puts, sizes, M, o, o', stored, trace⟩ :=
@@ -510,6 +591,13 @@ theorem returned_writes {w : Witness R} {permits : HostPermits} (h : DescribePre
     exact running
   · rw [Machine.afterRow_store]
     exact stored
+
+theorem list_slot_apart {act : ActId} {i j : Nat} (lt : j < i) :
+    (listSlot act i).overlaps (listSlot act j) = false := by
+  apply ov_overlaps_of_root
+  intro eq
+  have names := (Root.binding.inj eq).2
+  exact (Nat.ne_of_lt lt).symm (Nat.repr_inj.mp (Formed.append_cancel "#list" names))
 
 /-- At the first arrival after a result-list call the machine has written
 just its own slot. Compare earlier slots with the store after the final
@@ -533,11 +621,7 @@ theorem returned_list_slot {w : Witness R} {permits : HostPermits} (h : Describe
   rw [own, rest]
   refine ⟨StateProof.get?_put_self put, ?_⟩
   intro j lt
-  have apart : (listSlot g.act i).root ≠ (listSlot g.act j).root := by
-    intro eq
-    have names := (Root.binding.inj eq).2
-    exact (Nat.ne_of_lt lt).symm (Nat.repr_inj.mp (Formed.append_cancel "#list" names))
-  rw [FrameStep.get?_put_apart put (ov_overlaps_of_root apart)]
+  rw [FrameStep.get?_put_apart put (list_slot_apart lt)]
   apply FrameStep.get?_of_root
   apply FrameStep.root?_drop_other
   intro name eq

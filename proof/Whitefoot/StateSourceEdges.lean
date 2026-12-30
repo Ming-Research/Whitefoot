@@ -270,17 +270,25 @@ def guardReadsAt {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) 
     place := fun r => if bound.any (·.2 == r) then some { root := referentName r } else rd.place r,
     exprTy := sp.exprTy f (pos ++ [0, 0]) }
 
+/-- A bare dereference can also be walked under the guard reading. Its
+base must still denote the same binding there [TYPE-6]. -/
+def handleScope (outer inner : List (String × String)) (target : Tree) : Bool :=
+  match target.kids with
+  | [.node "pbase" [.leaf x], _] => outer.lookup x.text == inner.lookup x.text
+  | _ => true
+
 /-- The acts by which an atomic statement reads its handles, in the order
 written [SHARE-2]. `nm` names a value by its tag, the first handle's as a
 statement on one names it. -/
-def handleReads {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (nm : Nat → String → String) :
+def handleReads {σ : StateSetting} (inner : List (String × String)) (rd : ActReads σ) (fuel : Nat) (nm : Nat → String → String) :
     List (Tree × Nat) → Option (List (Act σ))
   | [] => some []
   | (target, i) :: rest => do
     let (acts, q) ← placeActs rd (nm i "handle") fuel target
-    match q.root, q.through with
-    | some root, none => return acts ++ .read (nm i "handle") root q.path :: (← handleReads rd fuel nm rest)
-    | _, _ => none
+    if handleScope rd.names inner target then
+      let read ← q.reading (σ := σ) (nm i "handle")
+      return acts ++ read :: (← handleReads inner rd fuel nm rest)
+    else none
 
 /-- The acts by which it takes the state of each object it names as a root of
 its own and binds a reference to it [STATE-3]. `handles` gives each handle's
@@ -779,7 +787,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | some g => (exprActs prm sp src (guardReadsAt sp f pt.pos s rd) σ.truth fuel (nm "guard") g).map fun (gs, c) =>
           gs ++ [.branch c true (nm "guard holds")]
       | none => some []
-    match bound, handleReads rd fuel tag targets.zipIdx, stateBinds sp rd tag (targets.zip bound).zipIdx, guard,
+    match bound, handleReads (guardReadsAt sp f pt.pos s rd).names rd fuel tag targets.zipIdx, stateBinds sp rd tag (targets.zip bound).zipIdx, guard,
       enterWith f.body pt.pos 0 with
     | b :: bs, some reads, some binds, some gs, some entry =>
       edge 0 (some entry) (reads ++ binds ++ gs) none

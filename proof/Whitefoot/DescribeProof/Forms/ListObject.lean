@@ -124,7 +124,7 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
   · rcases List.mem_append.1 early with read | returned
     · have empty : ∀ p : Place, p.root ≠ .binding act (hiddenName "result" pos) →
           y ∉ (if p = Place.binding act (hiddenName "result" pos) then
-            [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option Nat))] else []) := by
+            [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option (Nat × Nat)))] else []) := by
         intro p ne
         rw [ite_eq_right (fun eq => ne (congrArg Place.root eq))]
         exact List.not_mem_nil

@@ -293,10 +293,11 @@ private theorem of_ite {c d : Bool} {p : String} {a b ks : List Tree} {q : Tree 
   cases c <;> cases d <;> first | rfl | exact hq _
 
 /-- A call with other operands is a call alike. -/
-private theorem withOperands_call (p : String) (ck ops : List Tree) :
-    ∃ ck', withOperands (.node p [.node "call" ck]) ops = .node p [.node "call" ck'] ∧ SameCall ck' ck := by
+private theorem withOperands_call_marks (p : String) (ck ops : List Tree) :
+    ∃ ck', withOperands (.node p [.node "call" ck]) ops = .node p [.node "call" ck'] ∧
+      SameCall ck' ck ∧ hasLeaf ck' "musttail" = hasLeaf ck "musttail" := by
   simp only [withOperands, kids_node]
-  refine ⟨_, rfl, ?_, ?_⟩
+  refine ⟨_, rfl, ⟨?_, ?_⟩, ?_⟩
   · refine any_map (fun k => ?_) ck
     cases k with
     | leaf t => simp [Tree.prod]
@@ -308,6 +309,11 @@ private theorem withOperands_call (p : String) (ck ops : List Tree) :
       | node p ks => exact of_ite (q := fun x => x.prod == "callee") fun _ => rfl
     · have is : k.prod = "callee" := by simpa using is
       simp [is]
+  · refine any_map (fun k => ?_) ck
+    cases k with
+    | leaf t => simp [Tree.prod]
+    | node p ks =>
+      exact of_ite (q := fun k => match k with | .leaf t => t.text == "musttail" | .node _ _ => false) fun _ => rfl
 
 private theorem call_inside {e : Tree} {ck' : List Tree} {ops : List Tree}
     (from' : ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e) (h : (withOperands e ops).kids = [.node "call" ck']) :
@@ -324,18 +330,25 @@ private theorem call_inside {e : Tree} {ck' : List Tree} {ops : List Tree}
   · exact ⟨_, by assumption⟩
   · exact ⟨_, h⟩
 
-theorem operands_call {e : Tree} {ck' : List Tree} {ops : List Tree}
+theorem operands_call_marks {e : Tree} {ck' : List Tree} {ops : List Tree}
     (from' : ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e) (h : (withOperands e ops).kids = [.node "call" ck']) :
-    ∃ ck, e.kids = [.node "call" ck] ∧ SameCall ck' ck := by
+    ∃ ck, e.kids = [.node "call" ck] ∧ SameCall ck' ck ∧
+      hasLeaf ck' "musttail" = hasLeaf ck "musttail" := by
   obtain ⟨ck, kids⟩ := call_inside from' h
   cases e with
   | leaf _ => simp [Tree.kids] at kids
   | node p ks =>
     obtain rfl : ks = [.node "call" ck] := kids
-    obtain ⟨ck1, eq, same⟩ := withOperands_call p ck ops
+    obtain ⟨ck1, eq, same, tail⟩ := withOperands_call_marks p ck ops
     rw [eq] at h
     obtain rfl : ck1 = ck' := by simpa [Tree.kids] using h
-    exact ⟨ck, rfl, same⟩
+    exact ⟨ck, rfl, same, tail⟩
+
+theorem operands_call {e : Tree} {ck' : List Tree} {ops : List Tree}
+    (from' : ∀ x ∈ ops, x.prod = "atom" ∨ x ∈ operandsOf e) (h : (withOperands e ops).kids = [.node "call" ck']) :
+    ∃ ck, e.kids = [.node "call" ck] ∧ SameCall ck' ck := by
+  obtain ⟨ck, kids, same, _⟩ := operands_call_marks from' h
+  exact ⟨ck, kids, same⟩
 
 private theorem operands_single {e c : Tree} {ops : List Tree} (kids : e.kids = [c]) :
     ∃ n, (withOperands e ops).kids = [n] := by
@@ -467,7 +480,7 @@ theorem moved_binding {t : Tree} {x : String} {ck : List Tree} {m : PartMove} (h
   have rows : rowExprs (letCall a y b ck c) = [.node "expr" [.node "call" ck]] := by
     simp [rowExprs, letCall, letRights, Tree.prod, Tree.kids]
   obtain ⟨ops, stmt, _⟩ := moved_shape moved rows
-  obtain ⟨ck', whole, same⟩ := withOperands_call "expr" ck ops
+  obtain ⟨ck', whole, same, _⟩ := withOperands_call_marks "expr" ck ops
   have eq : m.stmt = letCall a y b ck' c := by
     rw [stmt, whole]
     simp [withRowExprs, letCall, letRights, Tree.prod, Tree.kids, refill]
@@ -715,7 +728,7 @@ private theorem inside_call {e : Tree} {ck ops : List Tree}
     | leaf _ => simp [Tree.kids] at kids
     | node p ks =>
       obtain rfl : ks = [.node "call" ck0] := kids
-      obtain ⟨ck1, made, same⟩ := withOperands_call p ck0 ops
+      obtain ⟨ck1, made, same, _⟩ := withOperands_call_marks p ck0 ops
       rw [made] at mem
       obtain rfl : ck = ck1 := by simpa [Tree.kids] using mem
       exact .inl ⟨ck0, List.mem_singleton_self _, same⟩

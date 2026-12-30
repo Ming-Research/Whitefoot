@@ -86,7 +86,7 @@ private theorem moves {new : ActId → Prop} {fs gs : List (Frame P)} {md md' : 
     have shape : ∀ a ∈ gs.map Frame.act, ∃ j, a = (f.origin ++ [j], 0) := by
       intro a ha
       obtain ⟨g, hg, rfl⟩ := List.mem_map.mp ha
-      exact (all g hg).2.2.2
+      exact (all g hg).2.2.2.2
     rw [List.map_append] at apart ⊢
     refine List.pairwise_append.mpr ⟨?_, old, ?_⟩
     · refine List.Pairwise.imp_of_mem (fun {a b} ha hb ne => ?_) (List.nodup_append.mp apart).1

@@ -239,7 +239,11 @@ theorem off_entry (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     | cons c cs => rw [eq] at free; exact free
   have word : ∀ {s y}, Wrote s y → Each Derived s → y.toList.head? ≠ some '$' := by
     rintro s y ⟨u, below, t, ht, rfl⟩ d
-    exact shaped_reserved (((d.below below).kid ht).self : t.shaped = true) (.inr rfl)
+    have token : t.readable = true := ((d.below below).kid ht).self
+    rcases Bool.or_eq_true_iff.1 token with shaped | given
+    · exact shaped_reserved shaped (.inr rfl)
+    · rw [ReadTrees.given_head given]
+      decide
   have binding : ∀ y ∈ bindingRoots f, y.toList.head? ≠ some '$' := by
     intro y mem
     rcases binding_root_by (P := fun z => z.toList.head? ≠ some '$') word reads hf mem with

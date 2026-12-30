@@ -217,8 +217,8 @@ theorem arms_fit (laws : StateLaws σ) (v : Owned) (typed : σ.typed v ty = true
     rfl
   other a there t rest kids word := by
     obtain ⟨_, _, derived⟩ := arm_derived reads hf stands self there
-    have shaped : t.shaped = true := (derived.kid (k := .leaf t) (by rw [kids]; exact List.mem_cons_self)).self
-    rw [RootTypes.shaped_text else_formed shaped word]
+    have readable : t.readable = true := (derived.kid (k := .leaf t) (by rw [kids]; exact List.mem_cons_self)).self
+    rw [RootTypes.readable_text else_formed (by decide) readable word]
     decide
 
 end Arms

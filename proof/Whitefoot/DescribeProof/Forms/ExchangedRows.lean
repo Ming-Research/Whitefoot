@@ -311,7 +311,7 @@ theorem reads_off (h : DescribePremises w permits src env start received)
   have result : (w.realized src env start received).result m strand f = .ok t events c := whole
   obtain ⟨fn, j, body, node, input, out, at_⟩ := SharesKept.at_of good run result
   let d := SharesKept.contextOf good (h.runsAt free reach).landed.run run stack result at_
-  let part := RowPart.ofPrefix good (h.ownership.attempts free) run at_.point at_.body at_.atNode at_.state path
+  let part := RowPart.ofPrefix good (h.tries free).attempts run at_.point at_.body at_.atNode at_.state path
   obtain ⟨more, grown⟩ := own_execRow_extends _ _ _ _ _ _ _ ran
   have starts : (Row.read p k).attempt strand.reach = .access { kind := .read, place := p } none := by
     rw [Row.attempt, plain]

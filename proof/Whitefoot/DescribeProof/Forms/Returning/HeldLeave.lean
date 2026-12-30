@@ -34,7 +34,7 @@ theorem leaves_end {hist : Array Event → σ.History} (reads : ReadsTrace σ hi
   | [], _, a, prior, _, _, _ => ⟨a.history, prior, .nil _ _ _, fun _ same => same⟩
   | x :: gone, S, a, prior, valid, refs, each => by
     obtain ⟨place, spent⟩ := each x List.mem_cons_self
-    obtain ⟨h, left, valid', refs', says⟩ := leave_step_by reads valid refs place (.inr spent)
+    obtain ⟨h, left, valid', refs', says⟩ := leave_step_by reads valid refs place (.inr spent.own)
     have one : ActsTaken σ S [.leave x] a { a with history := h } prior
         (FromAct S (.leave x) a { a with history := h } prior) :=
       taken_here fun v _ _ => ⟨rfl, ⟨(fun n mem new => by

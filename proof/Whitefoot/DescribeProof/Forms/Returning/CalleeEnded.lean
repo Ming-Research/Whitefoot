@@ -78,7 +78,7 @@ theorem above_step {y0 y : Machine P} {from_ : StepSource} {below : Frame P} {ca
           · rcases row_above moved (frames ▸ on) with on | ⟨_, rfl, rs, rfl⟩
             · exact .inl ⟨X, here, on⟩
             · exact .inr ⟨h, rs, store, evs, ⟨live0, st1, found, active, due, mode, _, frames⟩, rfl, row⟩
-          · obtain ⟨_, _, _, _, _, _, ⟨_, zero⟩, _⟩ := born
+          · obtain ⟨_, _, _, _, _, _, ⟨_, _, zero⟩, _⟩ := born
             omega
         · obtain ⟨st2, found', _, frames', _⟩ := own_step reach history found mode frames (fun ready => by
             obtain ⟨_, z, hz, _, owes, _⟩ := ready
@@ -89,7 +89,7 @@ theorem above_step {y0 y : Machine P} {from_ : StepSource} {below : Frame P} {ca
         old | ⟨move, _⟩ | born
       · exact absurd rfl (moved_ X old own)
       · exact .inl ⟨X, here, move_above move mode on⟩
-      · obtain ⟨_, _, _, _, _, _, ⟨_, zero⟩, _⟩ := born
+      · obtain ⟨_, _, _, _, _, _, ⟨_, _, zero⟩, _⟩ := born
         omega
   · exact .inl ⟨st1, (record_kept reach found mine host step live).trans found, on⟩
 

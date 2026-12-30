@@ -62,6 +62,7 @@ import Fixtures.ElementCellsTesting
 import Fixtures.HostSteps
 import Fixtures.BoundContextSchedules
 import Fixtures.Starvation
+import Fixtures.ReadableTokens
 import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
@@ -472,9 +473,12 @@ import Fixtures.LoopStretches
 import Fixtures.CountedLoops
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
+import Fixtures.ParentPlaces
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
+import Fixtures.HeaderLookupWindows
+import Fixtures.HeaderLookup
 import Fixtures.SelectedReferences
 import Fixtures.RunSlots
 import Fixtures.SavedPlaces
@@ -535,7 +539,9 @@ import Fixtures.StartedArgumentsTesting
 import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
+import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
+import Fixtures.ReturnedWrites
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
@@ -558,6 +564,12 @@ import Fixtures.ReadBodies
 import Fixtures.ReadBodyLaunches
 import Fixtures.ReadBodyRows
 import Fixtures.ReadBodyTypes
+import Fixtures.ProgramAccess
+import Fixtures.ProgramCallables
+import Fixtures.ProgramCalls
+import Fixtures.ProgramRows
+import Fixtures.ProgramStates
+import Fixtures.ProgramSource
 import Fixtures.ReadBodyUnread
 import Fixtures.ReadBodyWrites
 import Fixtures.ReadCases
@@ -600,6 +612,10 @@ import Fixtures.LedAlike
 import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
 import Fixtures.TemporaryWays
+import Fixtures.EndedTemporariesTesting
+import Fixtures.KeptWays
+import Fixtures.WaysAcrossCalls
+import Fixtures.HostCallSpares
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.OffsetReads
@@ -609,7 +625,6 @@ import Fixtures.PlacePremises
 import Fixtures.PayloadPlaces
 import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
-import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
@@ -626,3 +641,8 @@ import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
+import Fixtures.ActualPlaces
+import Fixtures.LocalRanges
+import Fixtures.ReadRegions
+import Fixtures.WindowInputs
+import Fixtures.BoundaryWalk
