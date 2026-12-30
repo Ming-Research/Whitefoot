@@ -129,6 +129,43 @@ def ProjectedPaths {σ : StateSetting} (T : State σ) (u : SValuation) (b : Arri
     (CaptureHolder T u b d → ∀ c base, b.capture d = some c →
       (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c)
 
+/-- Use agreement only at paths named by the write. For a projected
+range these are the individual saved elements, in capture order. -/
+theorem capture_from_whole_write {σ : StateSetting} {row : List RowEntry} {alive : String → Prop}
+    {entry now : Store} {root : String} {d : FormalReads} {ty : σ.Ty} {p : Place}
+    {c : Held} {x : Option Owned} (laws : StateLaws σ)
+    (entered : captureTyped σ ty d.mode entry p c = true)
+    (value : ReferentVersions.ValueAt σ row alive now root d ty c x)
+    {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter)
+    (whole : e.path.steps = []) : ReferentThere σ now ty c := by
+  have tracked : ReferentVersions.Tracked row alive root d := ReferentVersions.tracked_row mem cat param
+  have base := value.base tracked
+  have agrees := value.agrees e mem cat param
+  cases c with
+  | owned => cases entered
+  | ref q ks =>
+    have current := agrees [] q ⟨by simp [RowPath.below, whole], (StateProof.PlacesSeen.below_nil q).symm⟩
+    rw [StateProof.Writes.bind_at_nil] at current
+    obtain ⟨w, found⟩ := Option.isSome_iff_exists.mp (value.present tracked)
+    cases mode : d.mode with
+    | some => simp [captureTyped, mode] at entered
+    | none =>
+      rw [mode] at base
+      exact ⟨w, current.symm.trans found, StateProof.typedHeld_of_typed laws (base w found)⟩
+  | range b es ks =>
+    simp only [captureTyped, Bool.and_eq_true] at entered
+    rw [entered.1.1.1.1] at base
+    obtain ⟨el, w, element, found, typed⟩ := base
+    obtain ⟨_, _, each⟩ := (Option.any_eq_true _ _).1 entered.2
+    refine ⟨projectRange now es, rfl, StateProof.placesApart_nodup entered.1.1.2,
+      fun q hq => (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each q hq)).1, el, element, ?_⟩
+    intro q hq
+    obtain ⟨i, slot⟩ := List.getElem?_of_mem hq
+    obtain ⟨z, atSlot⟩ := Option.isSome_iff_exists.mp (value.filled tracked b es ks rfl i q slot w found)
+    have current := agrees [i] q ⟨whole, i, rfl, slot⟩
+    rw [found, Option.bind_some] at current
+    exact ⟨z, current.symm.trans atSlot, StateProof.typedHeld_of_typed laws (typed i z atSlot)⟩
+
 /-- A child may outlive every holder of the parent. A whole write
 entry compares the original capture with the current version even
 when the original parameter binding has changed. -/
