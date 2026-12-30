@@ -148,7 +148,7 @@ theorem CoverWriters.empty {a : Access} (writers : CoverWriters ms j t n y a)
   apply empty_before_definition (prior_edits run after lt active) empty
   intro i h z x e lo hi made write root path
   exact writers.exclude fresh lo (.inl hi) made write
-    (ov_covers_iff.mpr ⟨root, by rw [path]; exact List.nil_prefix⟩)
+    (ov_covers_iff.mpr ⟨root.symm, by rw [path]; exact List.nil_prefix⟩)
 
 /-- Writer attribution is for the original launch j. Only the minimum
 and edits start after the completed installation d. -/
