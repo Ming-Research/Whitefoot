@@ -895,7 +895,7 @@ theorem count_words : CountWords secondCaseStateSetting where
     split <;> rfl
   slotted ty w z k slot := by
     obtain ⟨n, len, _⟩ := slot_spec slot
-    rw [element_eq]
+    refine (congrArg (fun x : Option MT => x.isSome) (element_eq ty)).trans ?_
     unfold lengthOf? at len
     cases run : runOf? ty with
     | some => rfl
