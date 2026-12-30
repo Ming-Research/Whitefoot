@@ -856,8 +856,7 @@ theorem second_assignment_receives {p expr original : Tree} {dc : DeclaredCall (
     obtain ⟨_, localCall, _⟩ := resumed_edge mem
     rw [lift, leaving, localCall]
     obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
-    rw [← eq]
-    rfl
+    exact (congrArg SymEdge.acts eq).symm
   change actual.info = info at same
   rw [← same, ← acts] at built
   rw [← same] at write

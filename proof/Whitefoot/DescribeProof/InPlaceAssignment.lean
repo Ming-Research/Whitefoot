@@ -335,6 +335,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   have went := assignment_follow (own := own) h free reach at_ typed writes row phase .plain
     insideTarget place slots fits edgeFrom admits stood ran
   obtain ⟨d, roots, aside, last, vs, dst, passed, ends, going⟩ := resumed_walk mem call went
+  obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
   have onEdge : FormsProof.OnEdge R src f S after := ⟨taken, after_listed at_⟩
   refine ⟨d, roots, taken, late, aside, last, vs, dst, passed, split, ?_, going, ?_⟩
   · exact whole.trans (List.append_cancel_left (suffix.symm.trans ends))
