@@ -51,4 +51,23 @@ example {c : MemberCtx} {p : SPos} {kids : List Tree} {semi : Tok} {fn : String}
       u.defines = false ∧ u.use.writes = true :=
   linkedView_at positions stmt resolve inst decl names param actual operand
 
+example {c : MemberCtx} {p : SPos} {fn : String} {d : Tree} {e : EffectEntry} {i : Nat}
+    {kids : List Tree} {semi : Tok} {before after : List SPos} {g : SourceFn}
+    {param : String} {arg : Tree} {label : Option String} {j h : Nat}
+    {q : Option ResolvedPlace}
+    (positions : c.member.positions c.f = before ++ p :: after)
+    (stmt : c.stmt? p = some (.node "expr_stmt" [.node "call" kids, .leaf semi]))
+    (resolve : resolveCall c.prm c.src (.node "call" kids) = .function fn)
+    (source : c.src.fn? fn = some g) (decl : c.src.fnDecl? fn = some d)
+    (selected : (rowEntries d)[i]? = some e) (writes : e.writes = true)
+    (whole : e.below = false)
+    (names : ((namedArgs g kids).map (·.1)).Nodup)
+    (formal : g.params[j]? = some param) (actual : (callArgs kids)[j]? = some (label, arg))
+    (name : label.getD param = e.param)
+    (operand : (c.referredPlaces p true arg)[h]? = some q) :
+    let a := callTarget c p fn (namedArgs g kids) e q
+    ∃ u, c.view.accesses[functionIndex c p before kids fn g d i h]? = some u ∧
+      u.place = a.place ∧ u.own = a.own ∧ u.defines = false ∧ u.use.writes = true :=
+  functionView_at positions stmt resolve source decl selected writes whole names formal actual name operand
+
 end WriteCalls
