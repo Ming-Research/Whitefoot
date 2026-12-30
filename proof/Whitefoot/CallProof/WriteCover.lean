@@ -63,6 +63,67 @@ theorem shortest_write (after : j < t) (made : MadeAt ms t n s x a) (write : a.w
     rw [eq]
     exact shortest _ ⟨i, h, v, b, e, old, rfl⟩
 
+/-- The lower endpoint of the type walk. Only completed turns may
+replace the launch as starting store. -/
+structure LastCompleted (installed : Nat → Prop) (j t d : Nat) : Prop where
+  start : j ≤ d
+  before : d < t
+  source : d = j ∨ installed d
+  latest : ∀ i, j < i → i < t → installed i → i ≤ d
+
+theorem last_completed (installed : Nat → Prop) (after : j < t) :
+    ∃ d, LastCompleted installed j t d := by
+  let candidates := fun i => j ≤ i ∧ i < t ∧ (i = j ∨ installed i)
+  obtain ⟨_, ⟨d, ⟨start, before, source⟩, rfl⟩, best⟩ :=
+    minimum (fun n => ∃ i, candidates i ∧ t - i = n)
+      ⟨_, j, ⟨Nat.le_refl _, after, .inl rfl⟩, rfl⟩
+  refine ⟨d, start, before, source, ?_⟩
+  intro i lo hi actual
+  have bound := best (t - i) ⟨i, ⟨Nat.le_of_lt lo, hi, .inr actual⟩, rfl⟩
+  omega
+
+/-- The caller indexes the installation cause at its row or delivery.
+A completed installation must actually write the entire physical root. -/
+def RootInstallation (ms : Nat → Machine SourcePt) (y : StrandId) (r : Root)
+    (installs : Nat → Nat → StrandId → ActId → Access → Prop) (i : Nat) : Prop :=
+  ∃ h z w b, MadeAt ms i h z w b ∧ b.writes = true ∧ ¬ OwnRelease (ms i) z b ∧
+    y <+: z ∧ b.place = ⟨r, []⟩ ∧ installs i h z w b
+
+theorem interval_write (installs : Nat → Nat → StrandId → ActId → Access → Prop)
+    (after : j < t) (made : MadeAt ms t n s x a) (write : a.writes = true)
+    (program : ¬ OwnRelease (ms t) s a) (below : y <+: s) :
+    ∃ d u m z w b, LastCompleted (RootInstallation ms y a.place.root installs) j t d ∧
+      CoveringWrite ms d t n y a u m z w b ∧ FreshIn ms d u m y b ∧
+      (∀ i h v l e, CoveringWrite ms d t n y a i h v l e →
+        b.place.path.length ≤ e.place.path.length) ∧
+      (FreshIn ms j u m y b ↔ d = j) ∧
+      (installs u m z w b → b.place.path = [] → u = t) := by
+  obtain ⟨d, last⟩ := last_completed (RootInstallation ms y a.place.root installs) after
+  obtain ⟨u, m, z, w, b, hit, fresh, shortest⟩ := shortest_write last.before made write program below
+  have root := (ov_covers_iff.mp hit.cover).1
+  have lo := hit.after
+  have start := last.start
+  refine ⟨d, u, m, z, w, b, last, hit, fresh, shortest, ⟨?_, ?_⟩, ?_⟩
+  · intro full
+    rcases last.source with eq | ⟨h, v, l, e, prior, writes, named, member, whole, _⟩
+    · exact eq
+    by_contra ne
+    apply full
+    refine ⟨d, h, v, l, e, by omega, .inl lo, prior, writes, named, member, ?_⟩
+    rw [whole]
+    exact ov_covers_iff.mpr ⟨root.symm, List.nil_prefix⟩
+  · rintro rfl
+    exact fresh
+  · intro cause whole
+    rcases hit.within with earlier | same
+    · have prior : RootInstallation ms y a.place.root installs u := by
+        refine ⟨m, z, w, b, hit.made, hit.write, hit.program, hit.below, ?_, cause⟩
+        rw [root, ← whole]
+      exact (Nat.not_le_of_gt lo (last.latest u (by omega) earlier prior)).elim
+    · exact same.1
+
+#print axioms interval_write
+
 /-- Only complete turns after installation and before the disputed
 turn change the store in which its type is judged. -/
 def PriorPut (ms : Nat → Machine SourcePt) (j t : Nat) (q : Place) (_ : Option Held) : Prop :=
