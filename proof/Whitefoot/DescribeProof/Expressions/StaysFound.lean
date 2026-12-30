@@ -363,12 +363,18 @@ section Later
 
 variable {S T : State σ} {v w : SValuation}
 
-theorem rangeAddress_later (h : Later S T v w) {src : RangeSource} {path : SPath}
+/-- The root of a conserved projection. -/
+theorem Carried.projectionOf (h : Carried S T v w) (r : String) : T.projectionOf r = S.projectionOf r := by
+  unfold State.projectionOf
+  rw [Iterations.formal?_known h.after, Iterations.formal?_known h.before, h.known]
+
+theorem rangeAddress_carried (h : Carried S T v w) {src : RangeSource} {path : SPath}
+    (versionEq : T.rootVer src.root = S.rootVer src.root)
     (projection : src.projection = S.projectionOf src.root) (ref : S.has src.ref = true)
     (path_ : ∀ y ∈ path.subscripts, S.has y = true) : rangeAddress σ T w src path = rangeAddress σ S v src path := by
   have version : (T.rootVer src.root).bind (contentValue (evalAll σ w T)) =
       (S.rootVer src.root).bind (contentValue (evalAll σ v S)) := by
-    rw [h.quiet.rootVer]
+    rw [versionEq]
     cases at_ : S.rootVer src.root with
     | none => rfl
     | some ver => exact h.value (h.version at_)
@@ -382,20 +388,26 @@ theorem rangeAddress_later (h : Later S T v w) {src : RangeSource} {path : SPath
   rw [version, parent, h.content ref, h.type ref, h.place,
     address_congr src _ _ _ _ _ path fun y inside => h.index (path_ y inside)]
 
-theorem placeAtPath_later (h : Later S T v w) {root : String} {path : SPath}
+theorem rangeAddress_later (h : Later S T v w) {src : RangeSource} {path : SPath}
+    (projection : src.projection = S.projectionOf src.root) (ref : S.has src.ref = true)
+    (path_ : ∀ y ∈ path.subscripts, S.has y = true) : rangeAddress σ T w src path = rangeAddress σ S v src path :=
+  rangeAddress_carried h.carried (h.quiet.rootVer src.root) projection ref path_
+
+theorem placeAtPath_carried (h : Carried S T v w) {root : String} {path : SPath}
+    (versionEq : T.rootVer root = S.rootVer root)
     (path_ : ∀ y ∈ path.subscripts, S.has y = true) : placeAtPath σ T w root path = placeAtPath σ S v root path := by
   unfold placeAtPath
-  rw [h.place, h.quiet.rootVer]
+  rw [h.place, versionEq]
   split
   · next p ver _ at_ =>
     have has_ := h.version at_
-    rw [h.quiet.projectionOf]
+    rw [h.projectionOf]
     split
     · next ref projection =>
       have same : T.rangeSource root ref = S.rangeSource root ref := by
         unfold State.rangeSource
-        rw [h.quiet.projectionOf, h.self (h.capture projection), canon_of_has h.before (h.capture projection)]
-      rw [same, rangeAddress_later h (src := S.rangeSource root ref) rfl (by
+        rw [h.projectionOf, h.self (h.capture projection), canon_of_has h.before (h.capture projection)]
+      rw [same, rangeAddress_carried h (src := S.rangeSource root ref) versionEq rfl (by
         show S.has (S.canon ref) = true
         rw [canon_of_has h.before (h.capture projection)]
         exact h.capture projection) path_]
@@ -411,6 +423,10 @@ theorem placeAtPath_later (h : Later S T v w) {root : String} {path : SPath}
           rw [walks]
         · rfl
   · rfl
+
+theorem placeAtPath_later (h : Later S T v w) {root : String} {path : SPath}
+    (path_ : ∀ y ∈ path.subscripts, S.has y = true) : placeAtPath σ T w root path = placeAtPath σ S v root path :=
+  placeAtPath_carried h.carried (h.quiet.rootVer root) path_
 
 theorem canonical_later (h : Later S T v w) {path : SPath} (known : ∀ y ∈ path.subscripts, Known S y) :
     path.canonical T.canon = path.canonical S.canon :=
@@ -532,11 +548,6 @@ private theorem locations_carried (h : Carried S T v w) (keep : RefTarget → Bo
           simp only [Capture.parent?, eq]
         | _ => rfl
 
-/-- The root of a conserved projection. -/
-theorem Carried.projectionOf (h : Carried S T v w) (r : String) : T.projectionOf r = S.projectionOf r := by
-  unfold State.projectionOf
-  rw [Iterations.formal?_known h.after, Iterations.formal?_known h.before, h.known]
-
 /-- A reference is within its locations still where its target's root has its version. -/
 theorem heldWithin_carried (h : Carried S T v w) {x : String} (has_ : S.has x = true) (t : RefTarget)
     (root : T.rootVer t.root = S.rootVer t.root) :
@@ -597,7 +608,8 @@ theorem filter_later (h : Later S T v w) {ref : String} (known : Known S ref) (h
       (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) := filter_carried h.carried known has_
 
 /-- A path below a reference leads later to the place it led to. -/
-theorem throughPlace_later (h : Later S T v w) {s : Store} {ref : String} {t : RefTarget} {path : SPath} {q : Place}
+theorem throughPlace_carried (h : Carried S T v w) {s : Store} {ref : String} {t : RefTarget} {path : SPath} {q : Place}
+    (versionEq : T.rootVer t.root = S.rootVer t.root)
     (ok : TargetOk S t) (place : throughPlace σ S v s ref t path = some q) :
     throughPlace σ T w s ref t path = some q := by
   unfold throughPlace at place ⊢
@@ -620,16 +632,16 @@ theorem throughPlace_later (h : Later S T v w) {s : Store} {ref : String} {t : R
     · exact each y inside
     · exact hasPath y inside
   refine Option.bind_eq_some_iff.2 ⟨(), ?_, ?_⟩
-  · rw [selected_later h ok]
+  · rw [selected_carried h ok]
     exact chosen
   rw [h.names ref known]
   refine Option.bind_eq_some_iff.2 ⟨held, by rw [h.content has_]; exact content, ?_⟩
   refine Option.bind_eq_some_iff.2 ⟨ty, by rw [h.type has_]; exact type, ?_⟩
-  rw [canonical_later h knownPath]
+  rw [canonical_alike path fun y hy => h.names y (knownPath y hy)]
   refine Option.bind_eq_some_iff.2 ⟨p, ?_, ?_⟩
   · rw [selectedPlace_congr fun y inside => h.index (hasPath y inside)]
     exact leads
-  · rw [placeAtPath_later h (targetPath t.path ok.path)]
+  · rw [placeAtPath_carried h versionEq (targetPath t.path ok.path)]
     have source : S.has (t.capture.source (S.canon ref)) = true := by
       cases capture : t.capture with
       | element parent below =>
@@ -649,12 +661,17 @@ theorem throughPlace_later (h : Later S T v w) {s : Store} {ref : String} {t : R
     have same : T.rangeSource t.root (t.capture.source (S.canon ref)) =
         S.rangeSource t.root (t.capture.source (S.canon ref)) := by
       unfold State.rangeSource
-      rw [h.quiet.projectionOf, h.self source, canon_of_has h.before source]
-    rw [same, rangeAddress_later h (src := S.rangeSource t.root (t.capture.source (S.canon ref))) rfl (by
+      rw [h.projectionOf, h.self source, canon_of_has h.before source]
+    rw [same, rangeAddress_carried h (src := S.rangeSource t.root (t.capture.source (S.canon ref))) versionEq rfl (by
       show S.has (S.canon (t.capture.source (S.canon ref))) = true
       rw [canon_of_has h.before source]
-      exact source) (targetPath _ below), heldWithin_later h source]
+      exact source) (targetPath _ below), heldWithin_carried h source t versionEq]
     exact place
+
+theorem throughPlace_later (h : Later S T v w) {s : Store} {ref : String} {t : RefTarget} {path : SPath} {q : Place}
+    (ok : TargetOk S t) (place : throughPlace σ S v s ref t path = some q) :
+    throughPlace σ T w s ref t path = some q :=
+  throughPlace_carried h.carried (h.quiet.rootVer t.root) ok place
 
 /-! ## A reference in the later state -/
 

@@ -51,7 +51,7 @@ private theorem ordinary_root {S : State σ} {v : SValuation} {r : String} {base
 has a value. No assumption that the offsets were quiet is needed. -/
 theorem ordinary_after_operand {act : ActId} {S T : State σ} {s t : Store} {v w : SValuation}
     (after : AfterTaken act S T s t v w) {r : String} {p : Place} {path : SPath}
-    (own : S.formal? r = none) (own' : T.formal? r = none)
+    (own : S.formal? r = none)
     (named : placeUnder σ S v r path = some p) (there : (t.root? p.root).isSome = true) :
     placeUnder σ T w r path = some p := by
   have same : T.rootVer r = S.rootVer r := by
@@ -61,36 +61,51 @@ theorem ordinary_after_operand {act : ActId} {S T : State σ} {s t : Store} {v w
       cases there
   have h := after.carried
   obtain ⟨known, has_⟩ := known_subscripts (placeUnder_indexed named)
-  obtain ⟨ver, hv⟩ := Writes.placeAtPath_root named
-  have canon : path.canonical T.canon = path.canonical S.canon :=
-    canonical_alike path fun y mem => h.names y (known y mem)
-  have idx : ∀ u ty, walkPath σ (intIn (evalAll σ w T)) u ty (path.canonical S.canon) =
-      walkPath σ (intIn (evalAll σ v S)) u ty (path.canonical S.canon) :=
-    fun u ty => walkPath_congr u ty _ fun y mem => by
-      rw [intIn_index, intIn_index]
-      exact h.index (has_ y mem)
-  rw [placeUnder_eq] at named ⊢
-  rw [canon, h.place, same]
-  cases at_ : v.place r with
-  | none => rw [at_] at named; cases named
-  | some base =>
-    rw [at_, hv] at named
-    rw [hv]
-    dsimp only at named ⊢
-    rw [unprojected own] at named
-    rw [unprojected own']
-    dsimp only at named ⊢
-    split at named
-    · next empty => rw [ite_eq_left empty]; exact named
-    · next steps =>
-      rw [ite_eq_right steps, h.content (h.version hv), h.type (h.version hv)]
-      split at named
-      · next u ty content type =>
-        rw [content, type]
-        dsimp only
-        rw [idx]
-        exact named
-      · cases named
+  unfold placeUnder at named ⊢
+  rw [canonical_alike path fun y mem => h.names y (known y mem), placeAtPath_carried h same has_]
+  exact named
+
+/-- A move in a later offset cannot have emptied the root containing the
+selected element. Keep the symbolic version of that root, then transport
+the physical selection across the actual consumptions. -/
+theorem exchange_reference_after {act : ActId} {S T : State σ} {s u : Store} {v w : SValuation}
+    (after : AfterTaken act S T s u v w) {ref : String} {tg : RefTarget} {path : SPath} {p : Place}
+    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg])
+    (place : throughPlace σ S v s ref tg path = some p)
+    {g : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some g)
+    (type : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
+    (at_ : targetAt σ S v s tg g ty = true) (ordinary : tg.capture ≠ .plain → tg.entriesLength = false)
+    (there : (u.root? p.root).isSome = true) :
+    (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) = [tg] ∧
+      throughPlace σ T w u ref tg path = some p := by
+  obtain ⟨e, shape, above⟩ := selected_below (selected_through content type place)
+  have mem : e ∈ heldPlaces g := by
+    rcases shape with ⟨_, rfl⟩ | ⟨_, _, _, rfl, inside⟩
+    · exact List.mem_singleton_self _
+    · exact inside
+  have root := after.root_after ordinary at_ mem (by rw [← covers_root above]; exact there)
+  have ok := targetsOf_ok (wellFormed_iff.1 after.carried.before) S.nodes.length ref tg
+    (List.mem_filter.1 (by rw [one]; exact List.mem_singleton_self _)).1
+  obtain ⟨_, typed, _⟩ := Option.bind_eq_some_iff.1 type
+  refine ⟨(filter_carried after.carried (known_of_content content) (has_of_tyOf typed)).trans one, ?_⟩
+  have old := throughPlace_carried after.carried root ok place
+  unfold throughPlace at old ⊢
+  dsimp only at old ⊢
+  obtain ⟨a, ha, old⟩ := Option.bind_eq_some_iff.1 old
+  obtain ⟨g', hg, old⟩ := Option.bind_eq_some_iff.1 old
+  obtain ⟨ty', ht, old⟩ := Option.bind_eq_some_iff.1 old
+  obtain ⟨q, selected, rest⟩ := Option.bind_eq_some_iff.1 old
+  have eq : q = p := by
+    split at rest
+    all_goals
+      obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.1 rest
+      obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.1 rest
+      obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.1 rest
+      exact Option.some.inj rest
+  subst q
+  exact Option.bind_eq_some_iff.2 ⟨a, ha, Option.bind_eq_some_iff.2 ⟨g', hg,
+    Option.bind_eq_some_iff.2 ⟨ty', ht, Option.bind_eq_some_iff.2 ⟨p,
+      selected_emptied after.store selected there, rest⟩⟩⟩⟩
 
 /-- The read after the intervening acts witnesses use of the place
 at the end of its own walk. The key evidence identifies the earlier
@@ -227,7 +242,7 @@ theorem exchange_direct {R : Reader} {src : SourceProgram} {env : Env} {start : 
     l.Is ((st.applyAll as).applyAll bs) c v p := by
   obtain ⟨_, _, h⟩ := given.premises
   obtain ⟨_, _, listed⟩ := given.reads
-  obtain ⟨wf, formed, last, formal, _, u, hu, before, _, after⟩ :=
+  obtain ⟨wf, formed, last, _, _, u, hu, before, _, after⟩ :=
     operands_after given loc.edge.on loc.second ((operands_empty rd depth).place _ _ _ secondActs) placed hv cover
   have fi := (Bool.and_eq_true_iff.mp last).1
   have there := owned_root (owned_of_get got)
@@ -239,7 +254,7 @@ theorem exchange_direct {R : Reader} {src : SourceProgram} {env : Env} {start : 
     obtain ⟨_, scope⟩ := direct_root firstActs direct hr
     have own := (loc.edge.on.named h.accepts h.reads h.laws given.fn_ listed scope).1
     obtain ⟨named, binding⟩ := storage.1 root hr
-    exact ⟨ordinary_after_operand after own ((formal root).trans own) named there, binding⟩
+    exact ⟨ordinary_after_operand after own named there, binding⟩
   · rw [direct] at through
     cases through
 
