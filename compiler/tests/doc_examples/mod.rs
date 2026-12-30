@@ -611,6 +611,16 @@ struct DocumentCheck {
     verified_rejections: BTreeSet<String>,
 }
 
+impl DocumentCheck {
+    fn check_document_at(&mut self, path: &Path, text: &str) {
+        let document = check_document(path, text);
+        self.failures.extend(document.failures);
+        if path.starts_with("docs/manual") {
+            self.verified_rejections.extend(document.verified_rejections);
+        }
+    }
+}
+
 fn following_diagnostic<'a>(lines: &[&str], blocks: &'a [Fence], last: usize) -> Option<&'a Fence> {
     blocks.get(last + 1).filter(|next| {
         next.info.split_whitespace().next() == Some("whitefoot-output")
@@ -799,21 +809,14 @@ fn documentation_examples() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("compiler package lives directly under the repository root");
-    let mut failures = Vec::new();
-    let mut examples = BTreeSet::new();
-    for path in documentation_files(root, &mut failures) {
+    let mut report = DocumentCheck::default();
+    for path in documentation_files(root, &mut report.failures) {
         let relative = path
             .strip_prefix(root)
             .expect("documentation is in the repository");
         match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                let report = check_document(relative, &text);
-                failures.extend(report.failures);
-                if relative.starts_with("docs/manual") {
-                    examples.extend(report.verified_rejections);
-                }
-            }
-            Err(error) => failures.push(format!(
+            Ok(text) => report.check_document_at(relative, &text),
+            Err(error) => report.failures.push(format!(
                 "{}: cannot read documentation: {error}",
                 relative.display()
             )),
@@ -824,18 +827,18 @@ fn documentation_examples() {
         "\n",
         include_str!("../../../spec/kernel-appendix.md"),
     );
-    let missing = missing_manual_rejections(specification, &examples);
+    let missing = missing_manual_rejections(specification, &report.verified_rejections);
     if !missing.is_empty() {
-        failures.push(format!(
+        report.failures.push(format!(
             "manual lacks verified rejected examples for: {}",
             missing.join(", ")
         ));
     }
     assert!(
-        failures.is_empty(),
+        report.failures.is_empty(),
         "documentation examples failed ({} failures):\n{}",
-        failures.len(),
-        failures.join("\n\n")
+        report.failures.len(),
+        report.failures.join("\n\n")
     );
 }
 
@@ -866,6 +869,25 @@ fn missing_manual_rejections_reports_uncovered_rules_in_order() {
     );
     let examples = BTreeSet::from(["OP-5".to_owned(), "WAIT-3".to_owned()]);
     assert!(missing_manual_rejections(specification, &examples).is_empty());
+}
+
+#[test]
+fn a_guide_rejection_does_not_cover_a_manual_rule() {
+    let source = include_str!("../../../tests/conformance/cases/op5-neg-redundant-proved.wf");
+    let text = format!("```whitefoot reject OP-5\n{source}```\n");
+    let specification = "Rejection: [OP-5] at the condition, payload its type.";
+    let mut report = DocumentCheck::default();
+
+    report.check_document_at(Path::new("docs/guide/fixture.md"), &text);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert_eq!(
+        missing_manual_rejections(specification, &report.verified_rejections),
+        ["OP-5"]
+    );
+
+    report.check_document_at(Path::new("docs/manual/fixture.md"), &text);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert!(missing_manual_rejections(specification, &report.verified_rejections).is_empty());
 }
 
 #[test]
