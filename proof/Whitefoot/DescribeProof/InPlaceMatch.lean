@@ -452,7 +452,8 @@ theorem operation_arm_binds {R : Reader} {source : SourceProgram}
     exact ⟨binder_own _ _, fun h => fresh z.1 (by rw [binders]; exact List.mem_map_of_mem there)
       (List.mem_singleton.1 h)⟩
   · rw [store]
-    exact ⟨fun r off => (Store.root?_setRoot_other _ _ (off _ List.mem_cons_self)).symm, fun _ _ _ => rfl⟩
+    exact ⟨fun r off => (Store.root?_setRoot_other _ _ (off _ List.mem_cons_self)).symm,
+      fun _ _ _ => by rw [FrameStep.setRoot_acts]⟩
   · intro z mem
     rw [List.mem_singleton.1 mem]
     refine .inr fun h got => ?_
