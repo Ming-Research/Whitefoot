@@ -180,6 +180,52 @@ theorem range_copy {entry now : Store} {base ty : σ.Ty} {mode : Option RangeMod
   intro z hz
   exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp all z hz)).1
 
+private theorem entry_capture_typed {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
+    {root ver : String} {d : FormalReads} (formal : S.formal? root = some d)
+    {base : σ.Ty} (hr : S.rootVer root = some ver) (ht : S.tyOf ver = some base) :
+    ∃ p c, contentIn (evalAll σ v S) d.capture = some c ∧ a.capture d = some c ∧
+      captureTyped σ base d.mode a.entry p c = true := by
+  have mem := mem_of_lookup _ hr
+  obtain ⟨q, _, agree⟩ := cover.2.2.2.1 (root, ver) mem
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  dsimp only at agree
+  obtain ⟨c, ty, parts⟩ := Iterations.formalParts_of laws agree
+  have eq := Option.some.inj (parts.verTy.symm.trans ht)
+  subst ty
+  exact ⟨q, c, parts.capture, (capture_held cover rooted mem formal).symm.trans parts.capture, parts.held⟩
+
+/-- A copy of all the elements, with the same element type. The two
+references may carry different selector keys. -/
+def CopiedRun (S : State σ) (a : ArrivalAt σ) (d : FormalReads) (root : String) (h : Held) (ty : σ.Ty) : Prop :=
+  ∃ base b es keys b' selectors, (S.rootVer root).bind S.tyOf = some base ∧
+    σ.element base = σ.element ty ∧ a.capture d = some (.range b es keys) ∧ h = .range b' es selectors
+
+theorem copied_run_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
+    {root : String} {d : FormalReads} {h : Held} {ty : σ.Ty} (formal : S.formal? root = some d)
+    (copy : CopiedRun S a d root h ty) (there : ReferentThere σ a.store ty h) :
+    (∀ x ∈ h.typedPlaces ty, ∃ y ∈ rootPlaces S a root, LedFrom σ a.store y.1 y.2 x.1 x.2) ∧
+    ∀ c base, a.capture d = some c → (S.rootVer root).bind S.tyOf = some base →
+      ReferentThere σ a.store base c := by
+  obtain ⟨base, b, es, keys, other, selectors, type, same, cap, rfl⟩ := copy
+  obtain ⟨ver, hr, ht⟩ := Option.bind_eq_some_iff.mp type
+  obtain ⟨_, c, _, captured, typed⟩ := entry_capture_typed laws cover rooted formal hr ht
+  obtain rfl := Option.some.inj (captured.symm.trans cap)
+  obtain ⟨places, current⟩ := range_copy typed same there
+  constructor
+  · intro x hx
+    refine ⟨x, ?_, ledFrom_self a.store _ _⟩
+    have roots : rootPlaces S a root = (Held.range b es keys).typedPlaces base := by
+      simp [rootPlaces, type, formal, cap]
+    rwa [roots, places]
+  · intro g t hg hty
+    obtain rfl := Option.some.inj (cap.symm.trans hg)
+    obtain rfl := Option.some.inj (type.symm.trans hty)
+    exact current
+
 /-- Recover the typed places of the target's parent from the entry
 capture. Only the element type is needed from the entry store. -/
 private theorem parent_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
@@ -198,21 +244,11 @@ private theorem parent_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     rw [List.mem_singleton.1 hz]
     exact ⟨base, List.mem_cons_self⟩
   | some m =>
-    have mem := mem_of_lookup _ hr
-    obtain ⟨q, _, agree⟩ := cover.2.2.2.1 (root, ver) mem
-    dsimp only at agree
-    unfold RootAgreement at agree
-    rw [formal] at agree
-    dsimp only at agree
-    obtain ⟨c, ty, parts⟩ := Iterations.formalParts_of laws agree
+    obtain ⟨_, c, content, cap, typed⟩ := entry_capture_typed laws cover rooted formal hr ht
     rw [projection_of_formal formal, mode] at hb
-    have same : c = parent := Option.some.inj (parts.capture.symm.trans hb)
+    have same : c = parent := Option.some.inj (content.symm.trans hb)
     subst c
-    have cap := (capture_held cover rooted mem formal).symm.trans parts.capture
     refine ⟨by simp [rootPlaces, hr, ht, formal, cap], ?_⟩
-    have typed := parts.held
-    have eq := Option.some.inj (parts.verTy.symm.trans ht)
-    subst ty
     intro z hz
     cases parent with
     | owned _ => cases hz
