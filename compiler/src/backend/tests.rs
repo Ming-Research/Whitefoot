@@ -851,6 +851,49 @@ fn build_linked_executable_inner(
     Ok(executable)
 }
 
+#[test]
+fn backend_link_rejects_invalid_llvm_before_codegen() {
+    const MODULE: &str = "define i32 @wf_test_value(i1 %condition, i32 %input) {
+entry:
+  br i1 %condition, label %calculate, label %join
+calculate:
+  %value = add i32 %input, 1
+  br label %join
+join:
+  ret i32 %result
+}
+";
+    const HOST: &str = "#include <stdbool.h>\nextern int wf_test_value(bool, int);\nint main(void) { return wf_test_value(true, 0) != 1; }";
+
+    let directory = test_directory();
+    let valid = MODULE.replace("  ret i32 %result", "  %result = phi i32 [ 0, %entry ], [ %value, %calculate ]\n  ret i32 %result");
+    build_linked_executable_inner(&valid, Some(HOST), &[], &[], "", &directory)
+        .expect("link the valid module");
+    let invalid = MODULE.replace("%result", "%value");
+    let error = build_linked_executable_inner(&invalid, Some(HOST), &[], &[], "", &directory)
+        .expect_err("refuse a value whose definition does not dominate its use");
+    std::fs::remove_dir_all(&directory).expect("remove backend test directory");
+    assert!(error.contains("LLVM verification failed"), "{error}");
+    assert!(error.contains("does not dominate all uses"), "{error}");
+}
+
+#[test]
+fn backend_link_reports_unresolved_host_symbol() {
+    const HOST: &str = "extern int wf_missing_backend_test_symbol(void);\nint main(void) { return wf_missing_backend_test_symbol(); }";
+    const TRAILER: &str = "; trailing LLVM input that would hide the linker diagnostic in CI\n";
+    let mut module = String::from("define void @wf_present_backend_test_symbol() { ret void }\n");
+    module.push_str(&TRAILER.repeat(2048));
+
+    let directory = test_directory();
+    let error = build_linked_executable_inner(&module, Some(HOST), &[], &[], "", &directory)
+        .expect_err("the valid host caller references a symbol missing from the link");
+    std::fs::remove_dir_all(&directory).expect("remove backend test directory");
+    assert!(error.contains("clang link failed"), "{error}");
+    assert!(error.contains("wf_missing_backend_test_symbol"), "{error}");
+    assert!(error.contains("undefined") || error.contains("unresolved"), "{error}");
+    assert!(!error.contains(TRAILER.trim()), "link failure dumped the LLVM module");
+}
+
 /// Runs one emitted module with exact argument bytes.
 ///
 /// The bytes are passed as raw `OsStr`s so a test can hand the program an
