@@ -106,7 +106,7 @@ example {dest : Place} (kind : t.kind = .supplied entry)
     (ran : execRow r (targetRow (fun q _ => q) prm src caller scope fuel t as dest (some next))
       s [] = .ok u events (.call entry args [dest] next))
     (bound : DescribeProof.EntryRows.Bound m u a args) :
-    ∃ hs, hs.length = t.params.length ∧
+    ∃ hs : List Held, hs.length = t.params.length ∧
       execRow r (withAtoms prm src caller scope fuel as fun vs => .finish (.goto vs))
         s [] = .ok u events (.goto hs) ∧
       DescribeProof.EntryRows.installedArgs m.store a =
@@ -118,7 +118,7 @@ example {dest : Option Place} {walk : Option (Owned → List ObjId)} (kind : t.k
     (ran : execRow r (startTargetRow (fun q _ => q) prm src caller scope fuel t as dest (some next))
       s [] = .ok u events (.start entry args dest next walk))
     (bound : DescribeProof.EntryRows.Bound m u a args) :
-    ∃ hs, hs.length = t.params.length ∧
+    ∃ hs : List Held, hs.length = t.params.length ∧
       execRow r (withAtoms prm src caller scope fuel as fun vs => .finish (.goto vs))
         s [] = .ok u events (.goto hs) ∧
       DescribeProof.EntryRows.installedArgs m.store a =
