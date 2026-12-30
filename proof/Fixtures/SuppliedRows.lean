@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.SuppliedOccurrence
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
 import Fixtures.BoundAppend
+import Fixtures.AppendReading
 import Whitefoot.SuppliedRows
 
 /-! # A supplied declaration has a row even when it has no nodes. -/
@@ -61,23 +62,6 @@ local instance : TypeSys Ty := L3.typeSys (Inventory.of []) (fun _ _ _ => [])
 open SuppliedCallConditions StateProof.SuppliedComparison
 open ComparedCalls (frame argumentsApart_of)
 open ComparedCalls.BoundAppend (layoutCheck layout_sound evidence transferred)
-
-/-- The linked fixture uses different storage types for its two windows.
-Resolve a part against its own parameter or the corresponding local. -/
-private def viewFor (p : SuppliedCallStates.Prog) : OverlapAt Ty :=
-  let o := LinkedRegions.view p.input
-  { o with resolve := fun path => do
-      let .path loc ← o.resolve path | none
-      let t := match path.root with
-        | .refParam "destination" | .refParam "to" => slots2
-        | .binding x => if x == binderName "a" [0] then slots2 else slots1
-        | _ => slots1
-      return .path { loc with steps := loc.steps.map fun
-        | .part _ part => .part t part
-        | step => step } }
-
-private def callerAt (p : SuppliedCallStates.Prog) : Realization Ty Nat :=
-  { callerView p with states := fun _ _ => viewFor p }
 
 private def formalOf (b : Boundary Ty RelClause) : Boundary Ty RelClause :=
   let len := fun x => Term.measure (.deref (.name x)) "len"
@@ -171,12 +155,12 @@ private def inspect (direct : Bool) : Option Bool := do
   guard (target.name == "append#4" && (CalleeNames.layoutOf l).entry target.name == some entry)
   let actual := (← p.spec? target.name).fn.boundary
   let sig := (← p.declared l.src target.name).sig target.name
-  let (m, g, args, dests, resume) ← (FirstCaseCorners.picked l.code p.env 200 (Machine.start l.code)).findSome? fun m => do
+  let (m, g, args, dests, resume, evaluated) ← (FirstCaseCorners.picked l.code p.env 200 (Machine.start l.code)).findSome? fun m => do
     let g ← (readyOf m).lookup []
     let st ← m.strand? []
-    let .ok _ _ (.call (.enter 4) args dests resume) :=
+    let .ok evaluated _ (.call (.enter 4) args dests resume) :=
       execRow st.reach (Code.rowAt l.code g.point g.act) m.store [] | none
-    some (m, g, args, dests, resume)
+    some (m, g, args, dests, resume, evaluated)
   let next ← stepBy l.code p.env m []
   let st ← next.strand? []
   let [f, waiting] := st.frames | none
@@ -211,14 +195,14 @@ private def inspect (direct : Bool) : Option Bool := do
   let o := viewFor p
   guard (o.sameRow wrong.row (appendBody actual).row && !windowDeclaration p sig wrong &&
     !windowDeclaration p sig { actual with requires := [] })
-  guard (regionCheck p sig actual)
   let ps ← comparisonParts p.setting sig arrival.entry roots
   guard (ps.any (·.contractRead) && [a.below (Layout.slotPath 1), a.below [Layout.len],
     b.below (Layout.slotPath 0), b.below [Layout.len]].all fun q => ps.any fun z => z.writes && z.place == q)
   let input : Machine Nat := { store := m.store }
   let aliased := { site with args := [.ref [⟨.binding x, []⟩], .ref [⟨.binding x, []⟩]] }
   guard (!judged (callerAt p) input aliased formal args)
-  return (certified p input site actual formal args sig arrival.entry roots).isSome
+  guard (certified p input site actual formal args sig arrival.entry roots).isSome
+  return (checkedEntry p input site actual formal direct args sig evaluated arrival).isSome
 
 #guard inspect false == some true
 #guard inspect true == some true

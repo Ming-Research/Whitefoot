@@ -711,7 +711,7 @@ theorem entryArgumentsApartWith
         fn, i, site, actual, formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named,
         valid, order, token, selected, compared, binding, regions, lawful, read, judged, captures, moves, installed⟩ :=
           incoming (reading R w permits src env entryStart received h free) passes covered formed typed others rows h free so ready arrives first entry mark decl values
-      exact read_installed (arrival := R.reading src m (made :: earlier) s f) (evaluated := a1.store)
+      exact read_installed_of_laws (arrival := R.reading src m (made :: earlier) s f) (evaluated := a1.store)
         (o := { R.nodeStates src fn i with resolve := resolve }) (params := params)
         h.laws lawful valid regions captures judged read moves installed
 

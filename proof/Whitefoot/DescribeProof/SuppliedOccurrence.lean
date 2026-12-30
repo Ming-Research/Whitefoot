@@ -199,7 +199,7 @@ theorem Incoming.apart (a : Incoming w src env start received m made earlier s f
     rw [← order]
     simp only [CallInfo.sig, ← ordered.1, List.map_map, Function.comp_def]
   obtain ⟨tr, res, _, regions, read⟩ := reading params orderedParams mem captures
-  exact read_installed (arrival := R.reading src m (made :: earlier) s f) (evaluated := a.a1.store)
+  exact read_installed_of_laws (arrival := R.reading src m (made :: earlier) s f) (evaluated := a.a1.store)
     (o := { R.nodeStates src (w.views.name a.k) (w.views.node a.k a.j) with resolve := res })
     (params := params) laws lawful valid regions captures judged read moves installed
 

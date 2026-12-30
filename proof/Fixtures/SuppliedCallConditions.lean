@@ -323,10 +323,10 @@ def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Bou
     (args : List (String × Held)) : Bool :=
   pairsApart false r m site b && aroundHolds r m site b && belowHolds r m site b && positionsHold r m site b args
 
-def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
+private def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
   sig.params.all fun (x, _, ref) => !ref ||
     (decide (∃ a ∈ b.params, a.name = x ∧ a.type = slots1) &&
-      LinkedRegions.checks p.input b (formalReads p.setting sig x))
+      LinkedRegions.checks p.input 1 b (formalReads p.setting sig x))
 
 private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     (decl : windowDeclaration p sig b = true) (regions : regionCheck p sig b = true) :
@@ -337,7 +337,7 @@ private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boun
   have ok := List.all_eq_true.mp regions (x, ty, true) mem
   simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at ok
   obtain ⟨a, ha, name, same⟩ := ok.1
-  refine ⟨slots1, ⟨a, ha, name, same⟩, ?_, LinkedRegions.listed p.input ok.2⟩
+  refine ⟨slots1, ⟨a, ha, name, same⟩, ?_, LinkedRegions.listed p.input 1 ⟨rfl, rfl, fun _ => rfl⟩ ok.2⟩
   rw [← same]
   exact views.types (x, ty, true) mem a ha name.symm
 
