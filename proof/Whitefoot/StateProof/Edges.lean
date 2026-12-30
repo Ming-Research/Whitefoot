@@ -191,7 +191,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
     simp only [captureContents, ownedAt, hz p (covers_self p)]
   | range b es =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at ht
-    have hb : p = b := ht.1.1.2
+    have hb : p = b := ht.1.1.1.2
     subst hb
     have hall : ∀ q ∈ es, b.covers q = true := by
       have hel := ht.2
@@ -249,6 +249,18 @@ theorem readsKept_storeRoot {st : State σ} {a a' : ArrivalAt σ} {v : SValuatio
   have hne : (q.root != r) = true := hq'
   rw [(covers_iff.1 hz).1]
   simpa using hne
+
+/-- A store that holds at one root what it held there, and elsewhere too, keeps what
+the state reads. -/
+theorem readsKept_root {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r : Root}
+    (hc : CoversUnder σ st a v) (still : a'.store.root? r = a.store.root? r)
+    (hk : ∀ q : Place, q.root ≠ r → a'.store.get? q = a.store.get? q)
+    (except : String → Bool) : ReadsKept st (evalAll σ v st) a a' except := by
+  refine readsKept_off hc except fun _ _ _ _ z _ => ?_
+  by_cases same : z.root = r
+  · unfold Store.get?
+    rw [same, still]
+  · exact hk z same
 
 /-! ## A put and the shape above it -/
 
@@ -857,7 +869,7 @@ theorem captured_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option
     simp only [physicalObservation, hs']
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at hct
-    have hm : mode.isSome = true := hct.1.1.1
+    have hm : mode.isSome = true := hct.1.1.1.1
     rw [hm] at H ⊢
     cases he : σ.element ty with
     | none =>
@@ -1032,9 +1044,20 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
       cases hf : ts.find? (RefTarget.selected v memo) with
       | none => simp only [nodeContent, hs, hf]
       | some t =>
-        have h := hg t.root (ne t.root (show t.root ∈ ts.map (·.root) from
-          List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hf, rfl⟩))
+        have h := given_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
+          (tyOf := tyOf) (tyOf' := tyOf) (name := nm) t (hg t.root (ne t.root (show t.root ∈ ts.map (·.root) from
+            List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hf, rfl⟩))) rfl (fun _ _ => rfl) (fun _ _ => rfl)
         simp only [nodeContent, hs, hf, h]
+    | summary ts =>
+      have hs : RefTarget.selected { v with place := g } memo = RefTarget.selected v memo := rfl
+      have ha : activeChoice { v with place := g } memo ts = activeChoice v memo ts := rfl
+      cases hf : ts.find? (RefTarget.selected v memo) with
+      | none => simp only [nodeContent, hs, hf]
+      | some t =>
+        have h := given_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
+          (tyOf := tyOf) (tyOf' := tyOf) (name := nm) t (hg t.root (ne t.root (show t.root ∈ ts.map (·.root) from
+            List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hf, rfl⟩))) rfl (fun _ _ => rfl) (fun _ _ => rfl)
+        simp only [nodeContent, hs, hf, ha, h]
     | handed call =>
       have h := tableGives_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
         (tyOf := tyOf) (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
@@ -1054,7 +1077,11 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
         (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
         (fun t ht => hg t.src.root (ne t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩))))
         (fun _ _ => rfl) rfl (hg t.src.root (ne t.src.root List.mem_cons_self))
-      simp only [nodeContent, h]
+      have hl := tableLacks_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hg t.src.root (ne t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩))))
+        (fun _ _ => rfl) (fun _ _ => rfl) rfl (hg t.src.root (ne t.src.root List.mem_cons_self))
+      simp only [nodeContent, h, hl]
     | _ => rfl
 
 theorem foldMemo_place (v : SValuation) (g : String → Option Place) {root : String}
@@ -1171,19 +1198,12 @@ theorem actOutput_same {st : State σ} {act : Act σ} (v : SValuation) : ActOutp
 
 /-! ## A root's leaving scope and a selection's arm -/
 
-theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root : String}
-    (hw : st.WellFormed = true) (hcov : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
-    ∃ w, CoversUnder σ (st.perform (.leave root)) a' w ∧ ActOutput st (.leave root) v w := by
-  obtain ⟨same, _⟩ := hact
-  have hc : CoversUnder σ st a' v := by
-    obtain ⟨ht, hp, hch, hr, hf⟩ := hcov
-    rw [same]
-    exact ⟨ht, hp, hch, hr, factsHold_of_agreement hw (fun _ _ => rfl) (fun _ _ h => h) (fun _ _ _ _ => rfl)
-      (fun _ _ _ _ => rfl) hf⟩
-  refine ⟨v, ?_, actOutput_same v⟩
+/-- A root leaves scope: the state after covers the arrival under the valuation
+the state before does. -/
+theorem leave_covers_at {st : State σ} {a : ArrivalAt σ} {v : SValuation} (root : String) (hc : CoversUnder σ st a v) :
+    CoversUnder σ (st.leave root) a v := by
   obtain ⟨ht, hp, hch, hr, hf⟩ := hc
   have hev : evalAll σ v (st.leave root) = evalAll σ v st := evalAll_of_nodes v rfl
-  show CoversUnder σ (st.leave root) a' v
   refine ⟨ht, hp, hch, ?_, ?_⟩
   · intro r hm
     obtain ⟨hold, hne⟩ := List.mem_filter.1 (show r ∈ st.roots.filter (·.1 != root) from hm)
@@ -1213,6 +1233,17 @@ theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
   · intro f hm hh
     rw [hev]
     exact hf f hm hh
+
+theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root : String}
+    (hw : st.WellFormed = true) (hcov : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
+    ∃ w, CoversUnder σ (st.perform (.leave root)) a' w ∧ ActOutput st (.leave root) v w := by
+  obtain ⟨same, _⟩ := hact
+  have hc : CoversUnder σ st a' v := by
+    obtain ⟨ht, hp, hch, hr, hf⟩ := hcov
+    rw [same]
+    exact ⟨ht, hp, hch, hr, factsHold_of_agreement hw (fun _ _ => rfl) (fun _ _ h => h) (fun _ _ _ _ => rfl)
+      (fun _ _ _ _ => rfl) hf⟩
+  exact ⟨v, leave_covers_at root hc, actOutput_same v⟩
 
 theorem arm_addsFacts (st : State σ) (s : String) (arms : List ArmPattern) (k : Nat) (site : String) :
     AddsFacts (fun f => f.source = .arm) st (st.arm s arms k site) := by
@@ -1329,6 +1360,65 @@ theorem evalVals_operands {st : State σ} (hw : st.WellFormed = true) (v : SValu
           (fun b hb => hval b (List.mem_cons_of_mem _ hb)) hr
         simp only [List.foldr_cons, evalVals, ht, ih, List.map_cons]
 
+/-- A relation reads a row's operand at the type of the value the row reads. -/
+theorem termOf_typed {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
+    (history : σ.History) {x : String} (hx : st.isVal x = true) {w : Owned}
+    (h : operandValue σ (evalAll σ v st) st.tyOf x = some w) :
+    ReadTyped σ (frameOf σ st (evalAll σ v st) entry now history) (st.termOf x) w := by
+  obtain ⟨hc, ty, hty, typed⟩ := operandValue_some h
+  refine ⟨ty, typed, ?_⟩
+  obtain ⟨e, he, _, het⟩ := value_entry hw v entry now history hx (contentValue_some hc)
+  obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem hx
+  have hcontent := val_content hw hn hk (contentValue_some hc)
+  unfold State.termOf
+  rw [wf_canon hw n hn, node?_of_mem (wf_parts hw).1 hn]
+  split
+  · next b s z t heq =>
+    have hn' := Option.some.inj heq
+    rw [hn'] at hcontent
+    have hw' : Held.owned (.int b s z) = .owned w := Option.some.inj hcontent
+    cases hw'
+    exact Or.inr ⟨b, s, z, rfl, rfl⟩
+  · refine Or.inl ?_
+    have hf : (frameOf σ st (evalAll σ v st) entry now history).tyOf n.name = some e.ty := by
+      unfold RelFrame.tyOf
+      rw [he]
+      rfl
+    exact hf.trans (het.symm.trans hty)
+
+/-- So the relation a query row states reads each at its value's type. -/
+theorem terms_typed {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
+    (history : σ.History) : ∀ (args : List String) (ws : List Owned), (∀ a ∈ args, st.isVal a = true) →
+      (∀ p ∈ args.zip ws, operandValue σ (evalAll σ v st) st.tyOf p.1 = some p.2) →
+      ∀ p ∈ (args.foldr (fun a acc => Terms.cons (st.termOf a) acc) .nil).toList.zip ws,
+        ReadTyped σ (frameOf σ st (evalAll σ v st) entry now history) p.1 p.2
+  | [], _, _, _, _, m => by cases m
+  | _ :: _, [], _, _, _, m => by cases m
+  | a :: args, w :: ws, hval, h, p, m => by
+    have m : p ∈ (st.termOf a, w) :: (args.foldr (fun a acc => Terms.cons (st.termOf a) acc) .nil).toList.zip ws := m
+    rcases List.mem_cons.1 m with rfl | m
+    · exact termOf_typed hw v entry now history (hval a List.mem_cons_self)
+        (h (a, w) (by rw [List.zip_cons_cons]; exact List.mem_cons_self))
+    · exact terms_typed hw v entry now history args ws (fun b hb => hval b (List.mem_cons_of_mem _ hb))
+        (fun q hq => h q (by rw [List.zip_cons_cons]; exact List.mem_cons_of_mem _ hq)) p m
+
+/-- The two values a comparison row reads are of one type [OP-17]. -/
+theorem comparedValues_typed (laws : StateLaws σ) {st : State σ} {memo : List (String × Option Held)} {r : String}
+    {op : Cmp} {a b : String} {x y : Owned} (types : st.operandTypes r [a, b] = true)
+    (cmp : σ.rowCmp r = some op) (hx : operandValue σ memo st.tyOf a = some x)
+    (hy : operandValue σ memo st.tyOf b = some y) : ∃ ty, σ.typed x ty = true ∧ σ.typed y ty = true := by
+  obtain ⟨_, t, ht, tx⟩ := operandValue_some hx
+  obtain ⟨_, u, hu, ty⟩ := operandValue_some hy
+  have h := (Bool.and_eq_true_iff.1 types).2
+  unfold State.comparedOperands at h
+  rw [cmp] at h
+  have h : ((st.tyOf a).any fun ty => (st.tyOf b).any (σ.sameTy ty)) = true := h
+  rw [ht] at h
+  have h : (st.tyOf b).any (σ.sameTy t) = true := h
+  rw [hu] at h
+  have same : t = u := laws.same_ty t u h
+  exact ⟨u, same ▸ tx, ty⟩
+
 /-- The relation a value of the truth type states has the value's truth, at
 each depth to which its operands are expanded. -/
 theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) (v : SValuation)
@@ -1362,7 +1452,7 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
     subst hk
     cases sv with
     | row r args =>
-      have hargs : args.all st.isVal = true ∧ st.truthOperands r args = true := by
+      have hargs : args.all st.isVal = true ∧ st.operandTypes r args = true := by
         have hw' := hw
         simp only [State.WellFormed, Bool.and_eq_true] at hw'
         have hk := hw'.2.1.1.1
@@ -1370,11 +1460,12 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
         have h := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hk).2 _ hn
         exact Bool.and_eq_true_iff.1 h
       have hvals : ∀ a ∈ args, st.isVal a = true := List.all_eq_true.1 hargs.1
-      have hrow : ((args.mapM (contentValue (evalAll σ v st))).bind (σ.apply r)).map Held.owned =
+      have hrow : ((args.mapM (operandValue σ (evalAll σ v st) st.tyOf)).bind (σ.apply r)).map Held.owned =
           some (.owned (Owned.bool b)) := hcon
       obtain ⟨z, hz, hzb⟩ := WinFacts.map_some hrow
       cases hzb
-      obtain ⟨ws, hws, happ⟩ := Option.bind_eq_some_iff.1 hz
+      obtain ⟨ws, hread, happ⟩ := Option.bind_eq_some_iff.1 hz
+      obtain ⟨hws, hall⟩ := operandValues_some args ws hread
       -- An operand's relation, given its truth.
       have sub : ∀ a ∈ args, (σ.rowTruth r).isSome = true → ∀ p,
           contentValue (evalAll σ v st) a = some (Owned.bool p) →
@@ -1382,7 +1473,7 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
         intro a ha hsome p hp
         have hcan := canon_of_has hw (has_of_isVal (hvals a ha))
         have htr : st.tyOf a = some σ.truth := by
-          have h := hargs.2
+          have h := (Bool.and_eq_true_iff.1 hargs.2).1
           unfold State.truthOperands at h
           cases ht : σ.rowTruth r with
           | none =>
@@ -1426,7 +1517,9 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
       · rw [hr]
         obtain ⟨x, y, hx, hy, hxy⟩ := two a a' he
         rw [hxy] at happ
+        rw [he, hxy] at hall
         obtain ⟨t, ht, hbt⟩ := laws.row_cmp r op x y _ (st.termOf a) (st.termOf a') _ hcmp happ
+          (comparedValues_typed laws (by rw [← he]; exact hargs.2) hcmp (hall (a, x) (by simp)) (hall (a', y) (by simp)))
           (term a (by rw [he]; simp) x hx) (term a' (by rw [he]; simp) y hy)
         rw [ht, bool_inj hbt]
       · rw [hr]
@@ -1471,6 +1564,7 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
         · rename_i hq
           obtain ⟨t, ht, hbt⟩ := laws.row_query r ws _ _ _ hq happ
             (evalVals_operands hw v entry now history args ws hvals hws)
+            (terms_typed hw v entry now history args ws hvals hall)
           rw [ht, bool_inj hbt]
         · exact atom c b hval hty hc
     | _ =>
@@ -1796,6 +1890,41 @@ theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFr
       · exact operands call.targets hts hm
     | _ => cases hm
 
+/-- What the state has after a declaration, and what it had before. -/
+theorem declare_state {st : State σ} {x root y ver : String}
+    (hform : (Act.declare x root y ver : Act σ).formedIn st = true) :
+    ∃ ty, st.tyOf (st.canon y) = some ty ∧
+      (st.perform (.declare x root y ver)).nodes = { name := ver, kind := .ver (.value (st.canon y)), ty } :: st.nodes ∧
+      (st.perform (.declare x root y ver)).roots = (root, ver) :: st.roots.filter (·.1 != root) ∧
+      (st.perform (.declare x root y ver)).joins = st.joins ∧ (st.perform (.declare x root y ver)).facts = st.facts ∧
+      (st.perform (.declare x root y ver)).known = st.known ∧
+      (st.perform (.declare x root y ver)).names = (x, root) :: st.names := by
+  have hform' : (st.fresh ver && st.placementFresh root && st.readsVal y) = true := hform
+  simp only [Bool.and_eq_true] at hform'
+  obtain ⟨⟨hver, _⟩, hy⟩ := hform'
+  obtain ⟨m, hm, hmn, _⟩ := isVal_mem (show st.isVal (st.canon y) = true from hy)
+  obtain ⟨ty, hty⟩ := tyOf_of_node ⟨m, hm, hmn⟩
+  have hst : st.perform (.declare x root y ver) =
+      { (st.addNode ver (.ver (.value (st.canon y))) ty).setRoot root ver with names := (x, root) :: st.names } := by
+    show st.declare x root y ver = _
+    simp only [State.declare, hty]
+  refine ⟨ty, hty, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rw [hst]
+  · exact addNode_nodes st ver _ ty (fresh_parts hver).1
+  · show (root, ver) :: (st.addNode ver _ ty).roots.filter (·.1 != root) = _
+    rw [addNode_roots]
+  · exact addNode_joins st ver _ ty
+  · exact addNode_facts st ver _ ty
+  · exact addNode_known st ver _ ty
+
+/-- A declaration leaves which other roots are referents of reference
+parameters. -/
+theorem declared_formal? {st S : State σ} {x root r : String} (known : S.known = st.known)
+    (names : S.names = (x, root) :: st.names) (hr : r ≠ root) : S.formal? r = st.formal? r := by
+  rw [formal?_eq, formal?_eq, known, names, List.any_cons]
+  have hne : (root == r) = false := by simpa using fun he : root = r => hr he.symm
+  show (if ((root == r) || _) = true then _ else _) = _
+  rw [hne, Bool.false_or]
+
 theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
     {a a' : ArrivalAt σ} {v : SValuation} {x root y ver : String}
     (hform : (Act.declare x root y ver : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
@@ -1809,30 +1938,7 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
   obtain ⟨hno, hnoEntry, hoff⟩ := placementFresh_parts hpl
   have hyv : st.isVal (st.canon y) = true := hy
   obtain ⟨m, hm, hmn, _⟩ := isVal_mem hyv
-  obtain ⟨ty, hty⟩ := tyOf_of_node ⟨m, hm, hmn⟩
-  have hhas := (fresh_parts hver).1
-  have hst : st.perform (.declare x root y ver) =
-      { (st.addNode ver (.ver (.value (st.canon y))) ty).setRoot root ver with names := (x, root) :: st.names } := by
-    show st.declare x root y ver = _
-    simp only [State.declare, hty]
-  have hnodes : (st.perform (.declare x root y ver)).nodes =
-      { name := ver, kind := .ver (.value (st.canon y)), ty } :: st.nodes := by
-    rw [hst]
-    exact addNode_nodes st ver _ ty hhas
-  have hroots : (st.perform (.declare x root y ver)).roots = (root, ver) :: st.roots.filter (·.1 != root) := by
-    rw [hst]
-    show (root, ver) :: (st.addNode ver _ ty).roots.filter (·.1 != root) = _
-    rw [addNode_roots]
-  have hjoins : (st.perform (.declare x root y ver)).joins = st.joins := by
-    rw [hst]
-    exact addNode_joins st ver _ ty
-  have hfacts : (st.perform (.declare x root y ver)).facts = st.facts := by
-    rw [hst]
-    exact addNode_facts st ver _ ty
-  have hknown : (st.perform (.declare x root y ver)).known = st.known := by
-    rw [hst]
-    exact addNode_known st ver _ ty
-  have hnames : (st.perform (.declare x root y ver)).names = (x, root) :: st.names := by rw [hst]
+  obtain ⟨ty, _, hnodes, hroots, hjoins, hfacts, hknown, hnames⟩ := declare_state hform
   have hsub : ∀ n ∈ st.nodes, n ∈ (st.perform (.declare x root y ver)).nodes := fun n hn => by
     rw [hnodes]
     exact List.mem_cons_of_mem _ hn
@@ -1863,12 +1969,7 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
       · exact List.not_mem_nil
       · exact hoff n hn)
     hroots hjoins
-    (by
-      intro r hr
-      rw [formal?_eq, formal?_eq, hknown, hnames, List.any_cons]
-      have hne : (root == r) = false := by simpa using fun he : root = r => hr he.symm
-      show (if ((root == r) || _) = true then _ else _) = _
-      rw [hne, Bool.false_or])
+    (fun r hr => declared_formal? hknown hnames hr)
     (by rw [formal?_eq, hnames]; simp)
     hp hcontent htyped (has_new hnew hnoEntry)
     (fun f hf => Or.inl (by rw [← hfacts]; exact hf))
@@ -1937,22 +2038,18 @@ theorem readInto_new {st : State σ} {root ver name : String} {ty : σ.Ty} {k : 
     exact hnone m hm hr
   · rfl
 
-theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
-    {a a' : ArrivalAt σ} {v : SValuation} {root ver : String} {ty : σ.Ty} {site : String}
-    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
-    (hact : ActTaken σ st v a a' (.atomic root ver ty site)) :
-    ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
-      ActOutput st (.atomic root ver ty site) v w := by
-  have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
-  have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
-      (st.aliases.lookup (versionReadName ver [])).isNone &&
-      (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
-  simp only [Bool.and_eq_true] at hform'
-  obtain ⟨⟨⟨⟨hver, hpl⟩, hread⟩, _⟩, _⟩ := hform'
-  obtain ⟨hno, hnoEntry, hoff⟩ := placementFresh_parts hpl
+/-- The first read of the freshly installed atomic version cannot reuse
+an older node. Expose its exact shape before adding the carried clauses. -/
+theorem atomic_read_new {st : State σ} (hw : st.WellFormed = true)
+    {root ver : String} {ty : σ.Ty}
+    (hver : st.fresh ver = true) (hreadNew : st.has (versionReadName ver []) = false) :
+    let s1 := { (st.addNode ver (.ver .base) ty).setRoot root ver with
+      known := (st.addNode ver (.ver .base) ty).known.filter (·.1 != root) }
+    let x := versionReadName ver []
+    s1.nodes = { name := ver, kind := .ver .base, ty } :: st.nodes ∧
+    s1.has x = false ∧ s1.formal? root = none ∧
+    s1.readInto x root [] = (s1.addNode x (.val (.read ver [])) ty).addTypeFacts x x ty := by
   have hhas := (fresh_parts hver).1
-  have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
   have hneRead : versionReadName ver [] ≠ ver := by
     intro he
     have hm := read_madeByTransfer ver []
@@ -1992,7 +2089,42 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
   have hreadInto := readInto_new (st := s1) (root := root) (ver := ver) (name := versionReadName ver []) (ty := ty)
     (k := .base) (setRoot_rootVer_self _ root ver) hs1form
     (by rw [hs1node]; exact addNode_node?_self st ver _ ty hhas) (fun _ h => by cases h) hsub1 hs1has
-  let P : Fact → Prop := fun f => f.source = .type → ∀ y ∈ f.stated.names, y = versionReadName ver []
+  exact ⟨hs1nodes, hs1has, hs1form, hreadInto⟩
+
+/-- The new facts at atomic entry come from the type of the whole read
+or from an invariant carried by that type. Keep the source clause for
+the proof that the opening act can be taken. -/
+def AtomicFact (σ : StateSetting) (ty : σ.Ty) (read : String) (f : Fact) : Prop :=
+  (f.source = .type ∧ f.stated ∈ typeFacts σ read ty) ∨
+  (f.source = .atomic ∧ ∃ c ∈ σ.carries ty, State.atomicInvariant? σ ty read c = some f.stated)
+
+structure AtomicShape (st t : State σ) (root ver : String) (ty : σ.Ty) : Prop where
+  nodes : t.nodes = { name := versionReadName ver [], kind := .val (.read ver []), ty } ::
+    { name := ver, kind := .ver .base, ty } :: st.nodes
+  roots : t.roots = (root, ver) :: st.roots.filter (·.1 != root)
+  joins : t.joins = st.joins
+  names : t.names = st.names
+  known : t.known = st.known.filter (·.1 != root)
+  own : t.formal? root = none
+  facts : ∀ f ∈ t.facts, f ∈ st.facts ∨
+    (st.facts.all (·.id != f.id) = true ∧ AtomicFact σ ty (versionReadName ver []) f)
+
+theorem atomic_shape {st : State σ} (hw : st.WellFormed = true)
+    {root ver : String} {ty : σ.Ty} {site : String}
+    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) :
+    AtomicShape st (st.perform (.atomic root ver ty site)) root ver ty := by
+  have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
+      (st.aliases.lookup (versionReadName ver [])).isNone &&
+      (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
+  simp only [Bool.and_eq_true] at hform'
+  obtain ⟨⟨⟨⟨hver, _⟩, hread⟩, noAlias⟩, _⟩ := hform'
+  have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
+  let s1 : State σ := { (st.addNode ver (.ver .base) ty).setRoot root ver with
+    known := (st.addNode ver (.ver .base) ty).known.filter (·.1 != root) }
+  let s0 : State σ := s1.addNode (versionReadName ver []) (.val (.read ver [])) ty
+  obtain ⟨hs1nodes, hs1has, hs1form, hreadInto⟩ :=
+    atomic_read_new (root := root) (ty := ty) hw hver hreadNew
+  let P := AtomicFact σ ty (versionReadName ver [])
   have hadd : AddsFacts P s0 (st.perform (.atomic root ver ty site)) := by
     show AddsFacts P s0 (st.atomicEntry root ver ty site)
     unfold State.atomicEntry
@@ -2003,13 +2135,23 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       apply AddsFacts.foldl
       intro s x hxm
       obtain ⟨t, i⟩ := x
-      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names (mem_of_mem_zipIdx hxm)
+      exact AddsFacts.addFact s _ _ _ _ _ (.inl ⟨rfl, mem_of_mem_zipIdx hxm⟩)
+    have canon : (s1.readInto (versionReadName ver []) root []).canon (versionReadName ver []) =
+        versionReadName ver [] := by
+      obtain ⟨fs, eq⟩ := htypes.shape
+      rw [eq, State.canon]
+      change (s0.aliases.lookup (versionReadName ver [])).getD (versionReadName ver []) = versionReadName ver []
+      rw [show s0.aliases = s1.aliases from addNode_aliases s1 (versionReadName ver []) (.val (.read ver [])) ty,
+        show s1.aliases = st.aliases from addNode_aliases st ver (.ver .base) ty, Option.isNone_iff_eq_none.mp noAlias]
+      rfl
     refine htypes.trans (AddsFacts.foldl _ _ ?_ _)
-    intro s x _
+    intro s x mem
     obtain ⟨c, i⟩ := x
     dsimp only
     split
-    · exact AddsFacts.addRead s _ _ _ _ _ fun h => by cases h
+    · rename_i body found
+      have same := congrArg (fun name => State.atomicInvariant? σ ty name c) canon.symm
+      exact AddsFacts.addRead s _ _ _ _ _ (.inr ⟨rfl, c, mem_of_mem_zipIdx mem, same.trans found⟩)
     · exact AddsFacts.refl s
   have hs0nodes : s0.nodes = { name := versionReadName ver [], kind := .val (.read ver []), ty } ::
       { name := ver, kind := .ver .base, ty } :: st.nodes := by
@@ -2039,6 +2181,35 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       show (st.addNode ver _ ty).known.filter (·.1 != root) = _
       rw [addNode_known]
   obtain ⟨hroots, hjoins, hnames, hknown⟩ := hshape
+  refine ⟨hnodes, hroots, hjoins, hnames, hknown, ?_, ?_⟩
+  · have hs0 : s0.formal? root = none := by
+      rw [formal?_eq, show s0.known = s1.known from addNode_known s1 _ _ ty,
+        show s0.names = s1.names from addNode_names s1 _ _ ty, ← formal?_eq]
+      exact hs1form
+    obtain ⟨fs, hfs⟩ := hadd.shape
+    rw [hfs]
+    exact hs0
+  · intro f hf
+    have fact := hadd.new f hf
+    rw [hs0facts] at fact
+    exact fact
+
+theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
+    {a a' : ArrivalAt σ} {v : SValuation} {root ver : String} {ty : σ.Ty} {site : String}
+    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
+    (hact : ActTaken σ st v a a' (.atomic root ver ty site)) :
+    ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
+      ActOutput st (.atomic root ver ty site) v w := by
+  have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
+  obtain ⟨p, ⟨hp, _, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
+  have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
+      (st.aliases.lookup (versionReadName ver [])).isNone &&
+      (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
+  simp only [Bool.and_eq_true] at hform'
+  obtain ⟨⟨⟨⟨hver, hpl⟩, hread⟩, _⟩, _⟩ := hform'
+  obtain ⟨hno, hnoEntry, hoff⟩ := placementFresh_parts hpl
+  have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
+  obtain ⟨hnodes, hroots, hjoins, hnames, hknown, own, facts⟩ := atomic_shape hw hform
   have hsub : ∀ n ∈ st.nodes, n ∈ (st.perform (.atomic root ver ty site)).nodes := fun n hn => by
     rw [hnodes]
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hn)
@@ -2052,7 +2223,8 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       · exact Or.inr (fresh_ne_entry hver)
       · exact Or.inl hn
   obtain ⟨w, hcw, hkw, hew⟩ := covers_placed hw hw' hc hno hent htook hplace hconst
-    (readsKept_storeRoot hc happart hstore _) hsub hnew
+    (happart.elim (fun off => readsKept_storeRoot hc off hstore _) fun still => readsKept_root hc still hstore _)
+    hsub hnew
     (by
       intro n hn
       rw [hnodes] at hn
@@ -2065,26 +2237,21 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     (by
       intro r hr
       rw [formal?_eq, formal?_eq, hknown, hnames, lookup_filter_ne root r hr])
-    (by
-      have hs0 : s0.formal? root = none := by
-        rw [formal?_eq, show s0.known = s1.known from addNode_known s1 _ _ ty,
-          show s0.names = s1.names from addNode_names s1 _ _ ty, ← formal?_eq]
-        exact hs1form
-      obtain ⟨fs, hfs⟩ := hadd.shape
-      rw [hfs]
-      exact hs0)
-    hp hcontent htyped (has_new hnew hnoEntry)
+    own hp hcontent htyped (has_new hnew hnoEntry)
     (by
       intro f hf
-      rcases hadd.new f hf with hold | ⟨hall, hP⟩
-      · exact Or.inl (by rw [← hs0facts]; exact hold)
+      rcases facts f hf with hold | ⟨hall, hP⟩
+      · exact Or.inl hold
       · refine Or.inr ?_
         intro _
-        refine ⟨fun _ => hhold f hf (by rw [← hs0facts]; exact hall), fun hsrc y hy _ => ?_⟩
-        rw [hP hsrc y hy]
-        refine (htaken { name := versionReadName ver [], kind := .val (.read ver []), ty } ?_ hreadNew).1
-        rw [hnodes]
-        exact List.mem_cons_self)
+        refine ⟨fun _ => hhold f hf hall, fun hsrc y hy _ => ?_⟩
+        rcases hP with ⟨_, typed⟩ | ⟨atomic, _⟩
+        · rw [typeFacts_names typed y hy]
+          refine (htaken { name := versionReadName ver [], kind := .val (.read ver []), ty } ?_ hreadNew).1
+          rw [hnodes]
+          exact List.mem_cons_self
+        · rw [atomic] at hsrc
+          cases hsrc)
   exact ⟨w, hcw, hkw, fun _ _ => by rw [hew]⟩
 
 /-! ## The edge acts -/

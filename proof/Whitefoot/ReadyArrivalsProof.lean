@@ -313,7 +313,7 @@ theorem ready_start [Code C P] (c : C) (env : Env) {a : StepArrival P}
     (h : a ∈ startArrivals (Machine.start c : Machine P)) : Ready (Machine.start c) a.strand a.frame := by
   obtain ⟨st, hst, hid, rest, hf⟩ := mem_startArrivals h
   have e := hst
-  simp only [Machine.start, List.mem_singleton] at e
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at e
   rw [← hid]
   subst e
   exact ready_of_mem (strandIds_nodup (env := env) (Reaches.refl _)) hst rfl rfl rfl rfl hf
@@ -492,12 +492,38 @@ theorem ready_since_arrival : ReadySinceArrival := by
         subst this
         simp [hm']
 
-/-- Where every ready strand of every execution is covered, so is every
-arrival `arrivalsOf` reads. -/
+/-- Where every ready strand of a list of machines is covered, so is every
+arrival `arrivalsOf` reads of it, if the strands of each machine have distinct
+ids and those the first begins with are ready. -/
+theorem covered_arrivals_of {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P']
+    {sym : C} {derives : State σ → Obligation → Bool} {hist : Array Event → σ.History} {joinOf : P' → Option String}
+    {preds : P' → List P'} {opens : P' → List (String × String)} {referent : String → Option String}
+    {pointOf : P' → P} {own : P' → Prop} {ms : List (Machine P')} (ids : ∀ m ∈ ms, (m.strands.map (·.id)).Nodup)
+    (start : ∀ m, (fromStart ms)[0]? = some m → ∀ a ∈ startArrivals m, Ready m a.strand a.frame)
+    (cov : ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms) :
+    ∀ x ∈ arrivalsOf σ hist joinOf preds opens referent (fromStart ms), own x.1 →
+      ∃ st, stateAt sym derives (pointOf x.1) = some st ∧ Covers σ st x.2 := by
+  intro x hx here
+  obtain ⟨j, m, a, hm, ha, rfl⟩ := mem_arrivalsOf hx
+  have nd := ids m (List.mem_reverse.mp (List.mem_of_getElem? hm))
+  refine cov _ (mem_readyArrivals hm ((readyOf_iff nd).mpr ?_)) here
+  cases j with
+  | zero =>
+    rw [arrivalsAt_zero hm] at ha
+    exact start m hm a ha
+  | succ i =>
+    obtain ⟨m0, h0⟩ := prev_some hm
+    rw [arrivalsAt_succ h0 hm] at ha
+    obtain ⟨hend, st', hst, hid, hc, hp, hmode, rest, hf⟩ := mem_stepArrivals ha
+    rw [← hid]
+    exact ready_of_mem nd hst hend hc hp hmode hf
+
+/-- Where every ready strand of an execution is covered, so is every arrival
+`arrivalsOf` reads of it. -/
 theorem covered_arrivals : ArrivalsCovered := by
-  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds opens referent pointOf cov ms ex x hx
+  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds opens referent pointOf own ms ex cov x hx here
   obtain ⟨j, m, a, hm, ha, rfl⟩ := mem_arrivalsOf hx
   have nd := strandIds_nodup (execution_reaches ex j m hm)
-  exact cov ms ex _ (mem_readyArrivals hm ((readyOf_iff nd).mpr (arrivalsAt_ready ex hm ha)))
+  exact cov _ (mem_readyArrivals hm ((readyOf_iff nd).mpr (arrivalsAt_ready ex hm ha))) here
 
 end Kernel

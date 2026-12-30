@@ -2,7 +2,7 @@ import Whitefoot.Prelude.Supplied
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
 
-/-! # Supplied storage, key-set and scan calls against the draft's rules
+/-! # Supplied storage, key-set and scan calls against the specification's rules
 
 Each run links one PRE-1 function, calls it from a caller's bindings and
 compares what the call leaves with OP-10, OP-11, OP-13 and PRE-1. A window is
@@ -41,7 +41,7 @@ def exec (name : String) (types : List Ty) (roots : List (String × Owned))
       | _, 0 => roots.foldr (fun (n, v) rest => .write (here n) (.owned v) rest) (form (.finish (.goto (.source 1))))
       | [d], 1 => d.invoke args (here "res") (.source 2)
       | _, _ => returned (here "res")
-  let .ended (.owned v) m := run c env 40 | none
+  let .ended [(.owned v)] m := run c env 40 | none
   return (v, m)
 
 private def left (r : Option (Owned × Machine PC)) (names : List String) :
@@ -144,7 +144,7 @@ private def clearOrder : Option (List ObjId) := do
         | _, _ => .outside "expected two handles"
       | [_, clear], 3 => clear.invoke [borrow "w"] (here "res") (.source 4)
       | _, _ => returned (here "res")
-  let .ended (.owned .unit) m := run c {} 40 | none
+  let .ended [(.owned .unit)] m := run c {} 40 | none
   guard (m.store.get? (here "w") == own (window 2 1 []))
   return m.trace.toList.filterMap fun e =>
     match e.kind with

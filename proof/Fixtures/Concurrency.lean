@@ -34,7 +34,8 @@ partial def renderOwned : Owned → String
   | .keyed entries => "keys[" ++ renderEntries entries ++ "]"
 
 partial def renderEntries : Sparse → String
-  | .nil numbers => if numbers then "numbers" else ""
+  | .nil (.map numbers) => if numbers then "numbers" else ""
+  | .nil (.filled w) => "else " ++ renderParts w.parts
   | .cell gap ps rest => s!"{gap}({renderParts ps})" ++ renderEntries rest
 
 /-- An aggregate's parts written out. -/
@@ -65,14 +66,14 @@ def renderKind : EvKind → String
 /-- What a final machine shows: its end, every root's value in one order,
 and its history as an execution that overlaps nothing gives it. -/
 structure Seen where
-  ended : Option String
+  ended : Option (List String)
   store : List String
   history : List String
   deriving BEq, Repr
 
 /-- What a machine shows. -/
 def seen (m : Machine P) : Seen :=
-  { ended := m.ended.map renderHeld,
+  { ended := m.ended.map (List.map renderHeld),
     store := ((m.store.roots.map fun (r, h) => s!"{reprStr r}={renderHeld h}").toArray.qsort
       (fun a b => decide (a < b))).toList,
     history := (history m.trace).map fun e => s!"{reprStr e.proj.1} {renderKind e.proj.2}" }
@@ -154,7 +155,7 @@ def pathJudges (separated : List (Path' × Path') := []) (identities : List Stri
     separateWith := fun _ => sep, steps := fun _ => holdingSteps,
     basis := fun p q => !(p.isPrefixOf q || q.isPrefixOf p),
     identity := fun _ row => identities.contains row,
-    body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [],
+    body := fun _ _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [],
     holdsHandle := fun _ => false }
 
 /-- A write of a path. -/
@@ -171,19 +172,36 @@ passes the referent on to `mark`. -/
 def markingJudges (reached : Bool) (second : String := "k") : Judges Path' :=
   { (pathJudges) with
     body := fun
-      | "mark" => [.measureRead reached, .oldRead true, .mark "k" true]
-      | "forward" => [.call "mark"]
-      | "both" => [.mark second true, .call "mark"]
-      | _ => [.other],
-    callees := ["mark", "forward", "both"] }
+      | "mark", "p" => [.measureRead reached, .oldRead true, .mark "k" true]
+      | "forward", "p" => [.call "mark" "p"]
+      | "both", "p" => [.mark second true, .call "mark" "p"]
+      | "swapped", "p" => [.call "swapped" "q"]
+      | "swapped", "q" => [.mark "k" true]
+      | "empty", "p" => []
+      | "alsoEmpty", "p" => [.call "empty" "p", .mark "k" true]
+      | "alsoCycle", "p" => [.mark "k" true, .call "alsoCycle" "p"]
+      | "missing", "p" => [.mark "k" true, .call "absent" "p"]
+      | "absent", "p" => [.mark "k" true]
+      | "cycle", "p" => [.call "cycle" "p"]
+      | _, _ => [.other],
+    callees := [("mark", "p"), ("forward", "p"), ("both", "p"), ("swapped", "p"), ("swapped", "q"), ("cycle", "p"),
+      ("empty", "p"), ("alsoEmpty", "p"), ("alsoCycle", "p"), ("missing", "p")] }
 
 /-- An iteration that passes the one cell to `callee`. -/
 def callsOn (callee : String) : Member Path' :=
-  { accesses := [{ use := .cellRead 0 true, place := some ["C"] }, { use := .callWrite 0 callee, place := some ["C"] }] }
+  { accesses := [{ use := .cellRead 0 true, place := some ["C"] }, { use := .callWrite 0 callee "p", place := some ["C"] }] }
 
 #guard (markingJudges false).loopPermits (callsOn "mark")
 #guard (markingJudges false).loopPermits (callsOn "forward")
 #guard (markingJudges false).loopPermits (callsOn "both")
+-- A function that passes one reference on to itself as its other parameter
+-- comes back to no parameter; one that passes it on as the same one does.
+#guard (markingJudges false).loopPermits (callsOn "swapped")
+#guard !(markingJudges false).loopPermits (callsOn "cycle")
+#guard !(markingJudges false).loopPermits (callsOn "empty")
+#guard (markingJudges false).loopPermits (callsOn "alsoEmpty")
+#guard !(markingJudges false).loopPermits (callsOn "alsoCycle")
+#guard !(markingJudges false).loopPermits (callsOn "missing")
 -- A write that may change the measure read, and two marks of one cell.
 #guard !(markingJudges true).loopPermits (callsOn "mark")
 #guard !(markingJudges true).loopPermits (callsOn "forward")
@@ -224,7 +242,7 @@ def localWrite : Script := ⟨[
 
 #guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
 #guard sameUnderBoth localWrite takeAll
-#guard (finals localWrite takeAll).map (·.ended) == [some (renderHeld (status 12))]
+#guard (finals localWrite takeAll).map (·.ended) == [some [renderHeld (status 12)]]
 
 /-- Two members both read `X` and write what they read to their own part of
 `A`. -/
@@ -245,7 +263,7 @@ def readRead : Script := ⟨[
 #guard (pathJudges).runPermits
   [{ accesses := [rd ["X"], wr ["A", "0"]] }, { accesses := [rd ["X"], wr ["A", "1"]] }]
 #guard sameUnderBoth readRead takeAll
-#guard (finals readRead takeAll).map (·.ended) == [some (renderHeld (status 55))]
+#guard (finals readRead takeAll).map (·.ended) == [some [renderHeld (status 55)]]
 
 /-- The views of `reduction` (`Examples.lean`): each member reads `C[0]` only
 as the old value of its accumulation through `tens`, and the first marks
@@ -259,7 +277,7 @@ def reductionViews : List (Member Path') :=
 
 #guard (pathJudges).runPermits reductionViews
 #guard sameUnderBoth reduction takeAll
-#guard (finals reduction takeAll).map (·.ended) == [some (renderHeld (status 134))]
+#guard (finals reduction takeAll).map (·.ended) == [some [renderHeld (status 134)]]
 
 -- Without the row's accumulation identity the members only write `C[0]`, a
 -- pair of writes of one place, and the judgment refuses them.
@@ -293,7 +311,7 @@ def byOrigin : StrandId → Nat → Held :=
   { inputs := { inputValue := byOrigin } }
 -- Member `[0]` takes 1 and member `[1]` takes 2 under both choices.
 #guard (finals memberInput { inputs := { inputValue := byOrigin } }).map (·.ended) ==
-  [some (renderHeld (status 12))]
+  [some [renderHeld (status 12)]]
 
 /-- Two members each create a frozen object and store its handle in their own
 part of `A`; the object's identity is the member origin's. -/
@@ -315,7 +333,7 @@ def memberCreate : Script := ⟨[
 
 #guard sameUnderBoth memberCreate takeAll
 -- The objects are `([0], 0)` and `([1], 0)` under both choices.
-#guard (finals memberCreate takeAll).map (·.ended) == [some (renderHeld (status 1))]
+#guard (finals memberCreate takeAll).map (·.ended) == [some [renderHeld (status 1)]]
 
 /-- An outer site of two members, the first of which reaches an inner site of
 two members; every innermost member takes an input value. -/
@@ -347,7 +365,7 @@ def innerOnly : Env := { overlap := fun o _ => !o.isEmpty, inputs := { inputValu
 -- the outer site is taken, and the outer second member `[1]` takes 2.
 #guard sameUnderBoth nested { takeAll with inputs := { inputValue := byOrigin } } innerOnly
 #guard sameUnderBoth nested innerOnly { inputs := { inputValue := byOrigin } }
-#guard (finals nested innerOnly).map (·.ended) == [some (renderHeld (status 562))]
+#guard (finals nested innerOnly).map (·.ended) == [some [renderHeld (status 562)]]
 
 /-- Accumulate the value `x` into the cell the reference `c` names, through
 `tens`. -/
@@ -386,7 +404,7 @@ def nestedAccumulationWith (initial : Int) (family : Family) (body : ActId → P
 def nestedAccumulation := nestedAccumulationWith 0 (.op (u8 0) tens) accumulateX
 
 #guard sameUnderBoth nestedAccumulation takeAll
-#guard (finals nestedAccumulation takeAll).map (·.ended) == [some (renderHeld (status 123))]
+#guard (finals nestedAccumulation takeAll).map (·.ended) == [some [renderHeld (status 123)]]
 
 /-- A site of two members in the block of an atomic statement, each writing
 its own element of the object's state through a reference; the members reach
@@ -410,7 +428,7 @@ def siteInStatement : Script := ⟨[
 ]⟩
 
 #guard sameUnderBoth siteInStatement takeAll
-#guard (finals siteInStatement takeAll).map (·.ended) == [some (renderHeld (status 12))]
+#guard (finals siteInStatement takeAll).map (·.ended) == [some [renderHeld (status 12)]]
 
 /-- Each member calls a function that takes an input value into the member's
 part of `A`: the callee's activation executes for the member [WAIT-2], so the
@@ -482,7 +500,7 @@ def inOrderFinalsMatched (c : C) (env : Env) : Bool :=
 
 /-- The observables of each final [EXEC-7]: the way it ends and its
 history. -/
-def observablesOf (c : C) (env : Env) : List (Option String × List String) :=
+def observablesOf (c : C) (env : Env) : List (Option (List String) × List String) :=
   ((finals c env).map fun s => (s.ended, s.history)).eraseDups
 
 #guard inOrderFinalsMatched localWrite takeAll
@@ -591,7 +609,7 @@ def outcomeOne : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 1) } 
 -- the member stops at its waiting call [PAR-1]. A view that says the member
 -- may wait is refused, so `SitesFaithfulIn` (2) leaves out the view that says
 -- it does not.
-#guard (finals waitingMember outcomeOne).map (·.ended) == [some (renderHeld (status 12))]
+#guard (finals waitingMember outcomeOne).map (·.ended) == [some [renderHeld (status 12)]]
 #guard (finals waitingMember { outcomeOne with overlap := fun _ _ => true }).map (·.ended) == [none]
 #guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
 #guard !(pathJudges).runPermits [{ accesses := [wr ["A", "0"]], mayWait := true }, { accesses := [wr ["A", "1"]] }]
@@ -880,7 +898,7 @@ def closeInStatement : Script := ⟨[[
   fun a => .finish (.create .shared Owned.handles (u8 7) (v a "t") (0, 2)),
   fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 3))),
   fun a => .read (v a "s") (handleOf fun o => .finish (.close (v a "t") ⟨.state o, [0]⟩ (0, 4))),
-  fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, [0]⟩ fun x =>
+  fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, [0, 0]⟩ fun x =>
     .write (v a "seen") x (.finish (.atomicEnd (0, 5)))),
   fun a => exitWith (v a "seen")
 ]]⟩
@@ -941,7 +959,7 @@ def consumer : Script := ⟨[
 
 -- In every interleaving the guard holds where the statement takes effect, so
 -- the root reads 9.
-#guard (finals consumer {} 60).map (·.ended) == [some (renderHeld (status 9))]
+#guard (finals consumer {} 60).map (·.ended) == [some [renderHeld (status 9)]]
 
 /-- A guard that reads a one-word cell `w` and holds when the value read is 1;
 context `[0]` claims the cell from 0 to 1, or, when `claims` is false, does
@@ -987,7 +1005,7 @@ def wordReads (m : Machine Pt) : Nat :=
 #guard exitOf (run (guardOnWord true) claimBetween) == some 1
 #guard wordReads (machineOf (run (guardOnWord true) claimBetween)) == 2
 -- In every interleaving the statement takes effect, after the claim.
-#guard (finals (guardOnWord true) {} 60).map (·.ended) == [some (renderHeld (status 1))]
+#guard (finals (guardOnWord true) {} 60).map (·.ended) == [some [renderHeld (status 1)]]
 -- With no claim the guard stays false and the root waits at its statement.
 #guard (match run (guardOnWord false) with
   | .stopped ss _ => ss.any fun (s, x) => s == [] && (match x with
@@ -1007,7 +1025,7 @@ def bindingJoin : Script := ⟨[
   [ fun _ => .finish (.ret [(u8 5)]) ]
 ]⟩
 
-#guard (finals bindingJoin {}).map (·.ended) == [some (renderHeld (status 5))]
+#guard (finals bindingJoin {}).map (·.ended) == [some [renderHeld (status 5)]]
 
 /-- Each member starts a context with its handle of one shared object and
 joins it: the first's context waits for the state to be nonzero, the

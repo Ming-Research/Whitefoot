@@ -7,7 +7,8 @@ import Fixtures.LeavingAtomic
 `ReferencesSelect` (`Whitefoot/DescribeStatements.lean`) says of each arrival a
 run's edges pass that a live reference, and the version a root with a valid
 binding has, selects one target, which resolves to the place the reference holds
-(`SelectedSource`). Here the acts of every edge the runs of these programs take
+(`SelectedSource`), and that a read through it finds that target (`TargetKept`).
+Here the acts of every edge the runs of these programs take
 are taken one by one, and at each arrival both clauses of the statement are
 decided of every reference node and root they speak of.
 
@@ -16,9 +17,9 @@ root holds at the edge's source, also one a later act of the edge has ended. A
 block whose last statement puts a reference to its own binding into an outer one
 forms it and ends it on one edge (`blockEnd`), and there the wider one is false.
 
-No run here has a reference to a run of slots: `takeAct` takes no act that makes
-one, so what `LiveReference` asks of the reference such an act starts from
-(`Act.parentRun?`) is not decided.
+The runs with references to a run of slots are in `SelectedRuns.lean`. What
+`LiveReference` asks of the reference that an act takes a part of
+(`Act.divides`) is not decided: a part of an ended one counts as live here.
 -/
 
 namespace SelectedReferences
@@ -27,8 +28,10 @@ open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments
 
 /-- The references at an arrival of which the statement is false: the name,
 with whether a valid binding holds it (`true`) or none holds it at the edge's
-source (`false`). -/
-def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a : ArrivalAt σ) (v : SValuation) :
+source (`false`). Only the comparison sees the substituted place, so
+liveness is judged on the actual history and reference. -/
+def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (seen : String → Held → Held := fun _ h => h) :
     List (String × Held × Bool) :=
   let memo := evalAll σ v st
   st.nodes.filterMap fun n => do
@@ -36,28 +39,29 @@ def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a
     guard (st.canon ref == ref)
     let h ← contentIn memo ref
     let ty ← (st.tyOf ref).bind σ.referent
-    guard (st.readsTarget ref)
-    let valid := referenceValid st a v ref
+    guard (st.readsTarget ref || st.placesKnown ref)
+    let valid := heldReferenceValid st a v ref
     guard (valid || !source.has ref)
     let selects := match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v memo) with
-      | [t] => targetAt σ st v a.store t h ty
+      | [t] => targetAt σ st v a.store t (seen ref h) ty && decide (InputsKept st t.cond)
       | _ => false
     guard !selects
     return (ref, h, valid)
 
 /-- The version each root with a valid binding has at an arrival, with whether
-it selects one target, which resolves to the place it holds. -/
-def versions {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) :
-    List (String × String × Bool) :=
+it selects one target, which resolves to the place it holds. A control has `seen`
+put another reference in the place of the one it holds. -/
+def versions {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (seen : Held → Held := fun h => h) : List (String × String × Bool) :=
   let memo := evalAll σ v st
   st.roots.filterMap fun (root, ver) => do
     let ty ← (st.tyOf ver).bind σ.referent
-    guard (st.readsTarget ver)
+    guard (st.readsTarget ver || st.placesKnown ver)
     let p ← a.place root
     guard (σ.refValid a.history p.root)
     let h ← contentIn memo ver
     let selects := match (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
-      | [t] => targetAt σ st v a.store t h ty
+      | [t] => targetAt σ st v a.store t (seen h) ty && decide (InputsKept st t.cond)
       | _ => false
     return (root, ver, selects)
 
@@ -99,17 +103,21 @@ def Followed.stateOf (r : Followed) (f : Frame SourcePt) : Except String (State 
   | some st => .ok st
   | none => .error s!"no state at {f.point.fn} {f.point.pos} {f.point.phase}"
 
-def followRun (prm : RowParams) (text : String) : Except String Followed :=
+/-- The run of a program under the states `readParams` reads, through the
+machines `run` gives. -/
+def followRunWith (readParams : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree)))
+    (prm : RowParams) (text : String) (run : SourceCode → List (Machine SourcePt) := machines) :
+    Except String Followed :=
   match treeOf text with
   | none => .error "the text derives no tree"
   | some tree =>
     let σ := tracedOf (typeDeclsOf tree)
     let src := readSource tree
     let code : SourceCode := { source := src, params := prm }
-    let sym : SrcCode σ := Kernel.srcCode prm (tracedParams tree) src
+    let sym : SrcCode σ := Kernel.srcCode prm (readParams tree) src
     let derives : State σ → Obligation → Bool := ObligationProblem.derives
     let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
-    let ks : List FactsCarry := match machines code with
+    let ks : List FactsCarry := match run code with
       | [] => []
       | m :: rest => (rest.foldl (init := [factsStart F m]) fun ks m =>
           match ks with
@@ -117,16 +125,27 @@ def followRun (prm : RowParams) (text : String) : Except String Followed :=
             let arrivals := stepArrivals k.prev m
             factsFrom F k.records (withReturns code sym k arrivals) k.problems arrivals m :: ks
           | [] => []).reverse
-    let ended := (ks.getLast?.bind (·.prev.ended)).bind statusOf
+    let ended := (ks.getLast?.bind (·.prev.ended)).bind resultStatus
     if ended != some 0 then .error s!"the run ends with {ended}" else
-    .ok { d := typeDeclsOf tree, prm, params := tracedParams tree, src, sym, carries := ks }
+    .ok { d := typeDeclsOf tree, prm, params := readParams tree, src, sym, carries := ks }
 
-/-- What fails along the run of a program's `main` in activation after
-activation: the edge, how many of its acts are taken, and the references, those
-the wider statement alone speaks of among them. -/
-def failures (prm : RowParams) (text : String) : Except String (List Failure) := do
-  let r ← followRun prm text
-  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) => do
+/-- The run of a program, through the machines `run` gives. -/
+def followRun (prm : RowParams) (text : String) (run : SourceCode → List (Machine SourcePt) := machines) :
+    Except String Followed :=
+  followRunWith tracedParams prm text run
+
+/-- An edge a run takes: the state at its source and its acts, and after each
+number of them the state, the arrival and the valuation there. -/
+structure Passed (σ : StateSetting) where
+  edge : String
+  source : State σ
+  acts : List (Act σ)
+  passed : List (Nat × State σ × ArrivalAt σ × SValuation)
+
+/-- The edges the run of a program's `main` takes in activation after activation. -/
+def Followed.edges (r : Followed) : Except String (List (Passed (tracedOf r.d))) := do
+  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
+      show Except String (List (Passed (tracedOf r.d))) from do
     let some f := atPoint k.prev | return []
     let at_ := s!"{f.point.fn} {f.point.pos} {f.point.phase}"
     let st ← r.stateOf f
@@ -135,7 +154,7 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
       (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | return []
     let edges := (symEdgesOf r.prm r.params r.src fn f.point).filter fun (e : SymEdge (tracedOf r.d)) =>
       e.dst == g.point
-    let found ← edges.mapM fun (e : SymEdge (tracedOf r.d)) => do
+    edges.mapM fun (e : SymEdge (tracedOf r.d)) => do
       let edge := s!"{at_} to {g.point.pos} {g.point.phase}"
       let passed ← (List.range (e.acts.length + 1)).mapM fun n =>
         match takeActsWith recorded (r.value k' g) st (e.acts.take n) (r.read k f) (r.value k f) with
@@ -145,20 +164,36 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
             | _ => "an act of another kind"
           Except.error s!"{edge}: {act} is not taken, act {n} of {e.acts.length}"
         | some (b, w) => .ok (n, st.applyAll (e.acts.take n), b, w)
-      let steps := passed.zip e.acts
-      return passed.flatMap fun (n, now, b, w) =>
-        let values := (unselected st now b w).map fun ((ref, h, valid) : String × Held × Bool) =>
-          let before := steps.take n
-          let given := (before.find? fun ((_, was, _, _), act) =>
-            !was.has ref && (was.perform act).has ref).any fun (_, act) => act.givesReference
-          let ended := before.any fun ((_, was, c, u), act) => was.has ref && (act.ends was u c).any h.endedBy
-          ({ edge, taken := n, ref, live := valid || (given && !ended), known := now.placesKnown ref } : Failure)
-        let roots := (versions now b w).filterMap fun ((root, ver, selects) : String × String × Bool) =>
-          if now.placesKnown ver && !selects then
-            some ({ edge, taken := n, ref := s!"{ver} of {root}", live := true, known := true } : Failure) else none
-        values ++ roots
-    return found.flatten
+      return ({ edge, source := st, acts := e.acts, passed } : Passed (tracedOf r.d))
   return found.flatten
+
+/-- What fails along the run of a program's `main` in activation after
+activation: the edge, how many of its acts are taken, and the references, those
+the wider statement alone speaks of among them. A control has `seen` as `versions`
+has it. A separate control changes only the unbound reference through
+which the next act writes. -/
+def failures (prm : RowParams) (text : String) (seen : Held → Held := fun h => h)
+    (temporary : Held → Held := fun h => h) : Except String (List Failure) := do
+  let r ← followRun prm text
+  let edges ← r.edges
+  return edges.flatMap fun e =>
+    let steps := e.passed.zip e.acts
+    e.passed.flatMap fun (n, now, b, w) =>
+      let atWrite := fun ref h =>
+        match e.acts[n]? with
+        | some (.through x ..) =>
+          if now.canon x == ref && (now.holdersOf ref).isEmpty && !e.source.has ref then temporary h else h
+        | _ => h
+      let values := (unselected e.source now b w atWrite).map fun ((ref, h, valid) : String × Held × Bool) =>
+        let before := steps.take n
+        let given := (before.find? fun ((_, was, _, _), act) =>
+          !was.has ref && (was.perform act).has ref).any fun (_, act) => act.givesReference
+        let ended := before.any fun ((_, was, c, u), act) => was.has ref && (act.ends was u c).any h.endedBy
+        ({ edge := e.edge, taken := n, ref, live := valid || (given && !ended), known := now.placesKnown ref } : Failure)
+      let roots := (versions now b w seen).filterMap fun ((root, ver, selects) : String × String × Bool) =>
+        if now.placesKnown ver && !selects then
+          some ({ edge := e.edge, taken := n, ref := s!"{ver} of {root}", live := true, known := true } : Failure) else none
+      values ++ roots
 
 /-! ## The version a reference variable holds now -/
 
@@ -188,6 +223,62 @@ def boundAlong (prm : RowParams) (text : String) : Except String (List Bound) :=
     let st ← r.stateOf f
     return bound st (r.read k f) (r.value k f)
   return found.flatten
+
+/-! ## The join inputs a selected target's conditions name -/
+
+/-- The input of one join under which a reference variable's current version has its
+target, and what the state's joins record of that join. -/
+structure Entered where
+  root : String
+  /-- The join and the input. -/
+  took : Took
+  /-- Whether the state records the input (`InputsKept`). -/
+  kept : Bool
+  /-- The same, with the input taken out of each record of the join. -/
+  without : Bool
+  /-- Whether a record of the join leaves out one of its inputs. -/
+  fewer : Bool
+  /-- Whether a record of the join is under an input of another join. -/
+  under : Bool
+  /-- Whether the state has records of the join under different conditions. -/
+  varied : Bool
+  deriving BEq, Repr
+
+/-- The records of a state's joins without one input of one join. -/
+def withoutInput {σ : StateSetting} (st : State σ) (w : Took) : State σ :=
+  { st with joins := st.joins.map fun (c, j, inputs) =>
+      (c, j, if j == w.join then inputs.filter (· != w.input) else inputs) }
+
+/-- The number of inputs of a join, by the versions it made. -/
+def inputCount {σ : StateSetting} (st : State σ) (j : String) : Nat :=
+  st.nodes.foldl (fun most n => match n.kind with
+    | .ver (.joined j' ins) => if j' == j then max most ins.length else most
+    | _ => most) 0
+
+def entered {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) :
+    List Entered :=
+  (versions st a v).flatMap fun (root, ver, _) =>
+    if !st.placesKnown ver then [] else
+    ((st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st))).flatMap fun t =>
+      t.cond.filterMap fun w =>
+        let records := st.joins.filter (·.2.1 == w.join)
+        if records.isEmpty then none else
+        some { root, took := w, kept := decide (InputsKept st t.cond), without := decide (InputsKept (withoutInput st w) t.cond),
+               fewer := records.any fun e => e.2.2.length < inputCount st w.join,
+               under := records.any fun e => !e.1.isEmpty, varied := (records.map (·.1)).eraseDups.length > 1 }
+
+/-- `entered` at each point where the run's first strand executes a row next, of
+whichever of its activations runs there. -/
+def enteredAt (prm : RowParams) (text : String) : Except String (List (SourcePt × List Entered)) := do
+  let r ← followRun prm text
+  let found ← r.carries.mapM fun (k : FactsCarry) => do
+    let some f := atPoint k.prev | return []
+    let st ← r.stateOf f
+    return [(f.point, entered st (r.read k f) (r.value k f))]
+  return found.flatten
+
+def enteredAlong (prm : RowParams) (text : String) : Except String (List Entered) :=
+  (enteredAt prm text).map fun found => found.flatMap (·.2)
 
 /-! ## The end of another passage's call -/
 
@@ -278,6 +369,34 @@ def copiedUnknown : String := program "fn four() -> made: u64 pure {\n  return 4
   ["  let k = 1_u64;", "  let r = &k;", "  let z = four();", "  for (i in 0_u64..2_u64) {", "    if z == 5_u64 {",
    "      let t = 3_u64;", "      set r = &t;", "    }", "    let q = r;", "  }", "  let e = k;"]
 
+/-- Three ways to a join, of which one returns. -/
+def returned : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let k = 7_u64;", "  let p = &k;", "  let z = four();",
+   "  if z == 4_u64 {", "    set p = &s.left;", "  } else {", "    if z == 5_u64 {",
+   "      return std::process::exit_status(code: 1_u8);", "    } else {", "      set p = &s.right;", "    }", "  }",
+   "  let a = p^;", "  let e = a;"]
+
+/-- A join in an arm of another conditional. -/
+def nestedJoin : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let k = 7_u64;", "  let p = &k;", "  let z = four();",
+   "  let y = four();", "  if z == 4_u64 {", "    if y == 4_u64 {", "      set p = &s.left;", "    } else {",
+   "      set p = &s.right;", "    }", "    let c = p^;", "  } else {", "    set p = &k;", "  }", "  let a = p^;",
+   "  let e = a;"]
+
+/-- A join in a loop, whose version a later loop reads. -/
+def nextLoop : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let q = &s.left;", "  let z = four();",
+   "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      set q = &s.right;", "    } else {",
+   "      set q = &s.left;", "    }", "    let b = q^;", "  }", "  for (j in 0_u64..2_u64) {", "    let c = q^;", "  }",
+   "  let e = q^;"]
+
+/-- A loop with three ways out, of which the last is never taken: the state at its
+end has a condition that contradicts the loop's range. -/
+def leftOut : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let k = 7_u64;", "  let q = &k;", "  let z = four();",
+   "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      set q = &s.right;", "      break;", "    }",
+   "    if i == 5_u64 {", "      set q = &s.left;", "      break;", "    }", "  }", "  let a = q^;", "  let e = a;"]
+
 /-- Fails the build unless what `found` is of a program is as expected. -/
 def expect (what : String) (ok : List Failure → Bool) (found : Except String (List Failure)) : IO Unit :=
   match found with
@@ -333,6 +452,13 @@ would be valid in its own binding, and the state has no target it selects. -/
 -- The copy is live and selects no target, but its place is not known.
 #eval expect "copiedUnknown" (fun fs => fs.any (·.live) && fs.all fun f => !(f.live && f.known))
   (failures DeclaredPlaces.params copiedUnknown)
+
+/-- So the referent of the copy is no place in use, though no step of its path and no
+root of the code's says so. With the rest of `PlaceAt.InUse` alone a walk of it would
+owe `PlaceAt.Is`, which asks for the target selected. -/
+theorem unknown_unused {σ : StateSetting} {st : State σ} {ref : String} (unknown : st.placesKnown ref = false)
+    (later : List (Act σ)) : ¬ ({ root := none, path := [], through := some ref } : PlaceAt).InUse st later := fun used =>
+  Bool.false_ne_true (unknown.symm.trans (used.2.2 rfl ref rfl))
 -- The edge of `let q = p;` stops at the read of `p`, after the block that ended it.
 #eval expectStuckRead "copiedEnded" "main [3] 0 to [4] 0" "p@[1]" (failures DeclaredPlaces.params copiedEnded)
 
@@ -354,6 +480,29 @@ def expectRun {α : Type} [Repr α] (what : String) (ok : α → Bool) (found : 
 #eval expectRun "bound reboundLater"
   (fun bs => (bs.any fun b => !b.selects) && bs.all fun b => !b.counted && b.known == b.selects)
   (boundAlong DeclaredPlaces.params reboundLater)
+
+/-! ## The inputs a read through a reference finds its target by
+
+`State.readTargets` passes over a join's input that no record of the join has. Along
+these runs the records have each input the current version of a reference variable was
+given by, and the check fails where that input is taken out of them. In `leftOut` a
+condition known at the join leaves an input out of its record, in `returned` an arm
+returns, in `nestedJoin` the record of the inner join is under an input of the outer
+one, and in `nextLoop` a version a loop's join made goes on to another loop. -/
+
+#eval expect "returned" (·.isEmpty) (failures DeclaredPlaces.params returned)
+#eval expect "nestedJoin" (·.isEmpty) (failures DeclaredPlaces.params nestedJoin)
+#eval expect "nextLoop" (·.isEmpty) (failures DeclaredPlaces.params nextLoop)
+#eval expect "leftOut" (·.isEmpty) (failures DeclaredPlaces.params leftOut)
+
+def keptWhereRecorded (es : List Entered) : Bool := !es.isEmpty && es.all fun e => e.kept && !e.without
+
+#eval expectRun "entered leftOut" (fun es => keptWhereRecorded es && es.any (·.fewer))
+  (enteredAlong DeclaredPlaces.params leftOut)
+#eval expectRun "entered returned" keptWhereRecorded (enteredAlong DeclaredPlaces.params returned)
+#eval expectRun "entered nestedJoin" (fun es => keptWhereRecorded es && es.any (·.under))
+  (enteredAlong DeclaredPlaces.params nestedJoin)
+#eval expectRun "entered nextLoop" keptWhereRecorded (enteredAlong DeclaredPlaces.params nextLoop)
 
 /-! ## The end of another passage's call
 

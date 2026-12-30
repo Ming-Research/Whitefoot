@@ -31,7 +31,7 @@ static void finish_operation(int state) {
         wf_context_adopt_wait(&wf_driver_root, &wf_context_root);
         wf_context_current = NULL;
         while (wf_context_root.record != NULL) {
-            wf_driver_reap(&wf_driver_root);
+            wf_driver_reap(&wf_driver_root, WF_REAP_WITH_FILE_WORK);
             if (wf_context_root.record == NULL) break;
             uint64_t epoch = wf_completion_wake_epoch(wf_driver_root.runtime);
             if (!wf_driver_find_cancelled(&wf_driver_root)

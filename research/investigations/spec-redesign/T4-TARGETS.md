@@ -93,8 +93,8 @@ change a verdict.
 
 | Line | Target | The draft reaches today | Moved by |
 | --- | --- | --- | --- |
-| `inv1-neg-expired-operation-proof-name` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | reject INV-1 at the name in `use 3 times cvt;` | the PRF-2 lookup, which lets the replacement enter the ledger |
-| `win3-neg-arm-rest-covers-linear-payload` | reject PROV-7 | reject WIN-3 at the arm; WIN-3's destinations are WIN-3, WIN-4, STOR-3 and PROV-6 | C11 (the arm reads the drop cell of the covered part) and C12 diagnostics (the citation PROV-7 and its payload) |
+| `inv1-neg-expired-operation-proof-name` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | reject INV-1 at the name in `use 3 times cvt;` | in the ledger since item 2079 |
+| `win3-neg-arm-rest-covers-linear-payload` | reject PROV-7 | reject WIN-3 at the arm; WIN-3's destinations are WIN-3, WIN-4, STOR-3 and PROV-6 | in the ledger since item 2079 |
 
 The sources of this family that call `shared_map_new`, which the draft's prelude does not have, are removed entries, each
 replaced by its one-object form with `map_new` and `shared_new`:
@@ -129,7 +129,7 @@ The residual refusal (a part left behind that lacks drop) is PROV-7's alone [PRO
 | `prov6-neg-a-partial-consume-cannot-abandon-a-symbolically-linear-member` | PROV-6 | reject PROV-7 | `t4.jsonl` |
 | `prov6-neg-a-partial-consume-cannot-abandon-storage-without-its-provider` | PROV-6 | reject PROV-7 | `t4.jsonl` |
 | `systcp-connection-moved-half-kills-binding` | PROV-6 | reject PROV-7 | `t4.jsonl` |
-| `win3-neg-arm-rest-covers-linear-payload` | WIN-3 | reject PROV-7 | ready line (section 4) |
+| `win3-neg-arm-rest-covers-linear-payload` | WIN-3 | reject PROV-7 | `t4.jsonl` |
 | `win3-neg-overwrite-linear-place` | WIN-3 | reject WIN-4 | `t4.jsonl`: the assignment over a live linear place is WIN-4's own [WIN-4] |
 
 No entry or line of this family, and none of another family's entries, targets PROV-6 or WIN-3 for a partial consume:

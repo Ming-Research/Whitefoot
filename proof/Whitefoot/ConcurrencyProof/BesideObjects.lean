@@ -77,14 +77,13 @@ theorem held_open (running : m.ended = none) :
     simp only [running]
     cases m.endedByHost <;> rfl
   rw [same, StrandCount.held_eq { m with endedByHost := false } rfl o]
-  simp [running, HandleCount.heldCount]
+  simp [running]
 
 section
 variable [Code C P] {c : C} {env : Env} {src : StepSource}
 
-theorem kinds_step (path : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
-    (kind : KindIs u o k) : KindIs v o k := by
-  have g := (OtherStep.Inv.step (OtherStep.Inv.path path (OtherStep.Inv.start c)) step).life o
+theorem kinds_kept (inv : OtherStep.Inv u) (step : stepAt c env u src = some v) (kind : KindIs u o k) : KindIs v o k := by
+  have g := (OtherStep.Inv.step inv step).life o
   obtain ⟨ob, found, eq⟩ := kind
   rw [found] at g
   cases look : v.obj? o with
@@ -95,6 +94,10 @@ theorem kinds_step (path : Reaches c env (Machine.start c) u) (step : stepAt c e
     rw [look] at g
     simp only [OtherStep.Progress] at g
     exact ⟨b, look, g.1.trans eq⟩
+
+theorem kinds_step (path : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (kind : KindIs u o k) : KindIs v o k :=
+  kinds_kept (OtherStep.Inv.path path (OtherStep.Inv.start c)) step kind
 
 /-- A strand holds, or has begun a statement on, only a shared object. -/
 theorem held_shared (rows : RowsStayLocalIn c env m) :
@@ -110,14 +113,14 @@ theorem held_shared (rows : RowsStayLocalIn c env m) :
     · have mem := List.mem_of_find?_eq_some look
       rcases all t ht with was | rfl | born
       · exact kinds_step path step (h t was o held)
-      · rcases fol.holds o held with was | ⟨_, f, fs, s, evs, hd, next, mode, pend, frames, row⟩
+      · rcases fol.holds o held with was | ⟨_, f, fs, s, evs, target, hd, next, mode, pend, frames, row, named⟩
         · exact kinds_step path step (h x mem o was)
         · refine kinds_step path step ?_
           cases src with
           | strand s₀ =>
             have id : x.id = s₀ := Lineage.foundId look
             have turn : StepTaken c env m u x.id := ⟨path, v, by rw [id]; exact step, after⟩
-            have live := ((rows.1 u x f fs s evs _ turn mem mode pend frames row).2.2.2.1).2
+            have live := ((rows.1 u x f fs s evs _ turn mem mode pend frames row).2.2.2.1 o named).2
             unfold Machine.liveRoot at live
             cases found : u.obj? o with
             | none =>
@@ -485,9 +488,9 @@ theorem outer_no_rise (conf : AllConfined w start y hz u) (other : ¬ Same w y x
   have sources := h.beside.rows.1 u x f fs s evs ctl ⟨h.before.1, v, taken, h.to⟩ h.mem mode pending frames row
   have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
     have picked := sources.2.2.2.1
-    rcases adds with ⟨d, next, rfl⟩ | ⟨hd, next, rfl⟩
+    rcases adds with ⟨d, next, rfl⟩ | ⟨t, hd, next, rfl, named⟩
     · exact picked
-    · exact picked.1
+    · exact (picked o named).1
   cases selects with
   | @selected p held _ _ local_ get has at_ =>
     cases held with

@@ -26,6 +26,10 @@ open DescribeProof.Formed OwedJoins SourceStarts
 def BindsStart (body : List Tree) (k : SPos × String) : Prop :=
   ∃ t ck, stmtAt body k.1 = some t ∧ spawnBinding? t = some (k.2, ck)
 
+/-- Whether a statement holds a starting call, one it binds or one that stands
+as a whole statement [WAIT-3]. -/
+def StartsContext (t : Tree) : Prop := (spawnBinding? t).isSome = true ∨ (spawnStatement? t).isSome = true
+
 /-- What the points of a source owe: each binding statement's starting call
 started before the point and joined past it. A return joins the calls that
 stand as whole statements at phase 14 or before phase 9, and a self-tail
@@ -37,6 +41,8 @@ def sourceOwing (src : Source) : Owing SourcePt (SPos × String) where
   whole pt := pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧ pt.phase ≠ 4 ∧ pt.phase ≠ 9 ∧
     pt.phase ≠ 16 ∧ ∃ f, src.fn? pt.fn = some f ∧ startsWhole f.body = true
   place act k := Place.binding act (binderName k.2 k.1)
+  starts pt := ∃ f t, src.fn? pt.fn = some f ∧ stmtAt f.body pt.pos = some t ∧ StartsContext t
+  near p n := src.fn? n.fn = src.fn? p.fn
 
 /-- A point of the source's own rows, whose phase fits its statement. -/
 def Steady (src : Source) (pt : SourcePt) : Prop :=
@@ -243,6 +249,9 @@ theorem ten0 : pt0.phase ≠ memberReturnPhase := by
 
 theorem prod : s.prod = t.stmt.prod := C.carried.prod
 
+theorem starts_context (h : StartsContext t) : (sourceOwing src).starts pt0 :=
+  ⟨f, t, C.fn0, by rw [C.samePos]; exact C.at', h⟩
+
 /-- At a plain phase the row's point owes what its statement does. -/
 theorem owes (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) {k : SPos × String} :
     (sourceOwing src).owes pt0 k ↔ Owed f.body pt.pos 0 k.1 ∧ BindsStart f.body k := by
@@ -263,7 +272,7 @@ theorem next (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (fn : src.fn? n.fn =
     (g : Goes f.body pt.pos (n.pos, n.phase)) : Next src pt0 n := by
   obtain ⟨owed, fits, runs⟩ := g
   refine ⟨⟨fun k => ?_, fun whole => ⟨plain, runs.2.2.1, runs.1, runs.2.1, runs.2.2.2, f, fn,
-    C.starts_whole whole⟩⟩, plain, runs.2.2.1, fun f' fn' => ?_⟩
+    C.starts_whole whole⟩, fn.trans C.fn0.symm⟩, plain, runs.2.2.1, fun f' fn' => ?_⟩
   · rw [C.owes five six, owes_point fn plain runs.2.2.1]
     exact and_congr_left fun _ => owed k.1
   · rw [fn] at fn'
@@ -279,7 +288,7 @@ theorem goes_whole (fn : src.fn? n.fn = some f) (plain : n.caller = none) (g : G
 theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBinding? t = none)
     (empty : ∀ x, ¬ Owed f.body pt.pos 0 x) {ph : Nat}
     (h : (ph = 4 ∨ ph = 9) ∧ (pt.phase = 4 ∨ pt.phase = 9 ∨ ¬ startsWhole f.body = true) ∨
-      ph = 14 ∧ startsWhole f.body = true) : Next src pt0 { pt with phase := ph } := by
+      ph = 14 ∧ startsWhole f.body = true ∧ ReturnsAt t) : Next src pt0 { pt with phase := ph } := by
   have phases : ph = 4 ∨ ph = 9 ∨ ph = 14 := by
     rcases h with ⟨h | h, _⟩ | ⟨h, _⟩
     · exact .inl h
@@ -297,9 +306,12 @@ theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBindi
     · omega
     · rcases h with ⟨h, _⟩ | h
       · omega
-      · exact h.2
+      · refine ⟨h.2.1, fun t' at' => ?_⟩
+        rw [C.at'] at at'
+        cases at'
+        exact h.2.2
     · omega
-  refine ⟨⟨fun k => ?_, fun whole => ?_⟩, C.plain, ten, fun f' fn' => ?_⟩
+  refine ⟨⟨fun k => ?_, fun whole => ?_, C.fn.trans C.fn0.symm⟩, C.plain, ten, fun f' fn' => ?_⟩
   · rw [C.owes five six, owes_point (n := { pt with phase := ph }) C.fn C.plain ten]
     refine and_congr_left fun _ => ?_
     exact owed_plain (phase := ph) (by omega) (by omega)
@@ -325,7 +337,7 @@ theorem joined (other : spawnBinding? t = none) (empty : ∀ x, ¬ Owed f.body p
   have ten : ph ≠ memberReturnPhase := by
     show ph ≠ 10
     omega
-  refine ⟨fun k owes => ?_, C.plain, ten, fun f' fn' => ?_⟩
+  refine ⟨⟨fun k owes => ?_, C.fn.trans C.fn0.symm⟩, C.plain, ten, fun f' fn' => ?_⟩
   · have owes := (owes_point (n := { pt with phase := ph }) C.fn C.plain ten).1 owes
     exact empty _ ((owed_plain (phase := ph) (by omega) (by omega)).1 owes.1)
   · have fn' : src.fn? pt.fn = some f' := fn'
@@ -511,15 +523,17 @@ theorem some_next {q r : SourcePt} (h : some q = some r) (hq : Next src pt0 q) :
 
 /-- A start of a supplied definition whose result no binding receives. -/
 theorem started_supplied {t : CallTarget} (supplies : Supplies src t) {e : SourcePt} (kind : t.kind = .supplied e)
-    (h : Next src pt0 n ∧ (sourceOwing src).whole n) {args : List (String × Held)}
-    {walk : Option (Owned → List ObjId)} : Onward src pt0 act (.start e args none n walk) :=
-  ⟨⟨supplied_clear supplies kind, h.1.1, h.2⟩, supplied_steady supplies kind, h.1.2⟩
+    (here : (sourceOwing src).starts pt0) (h : Next src pt0 n ∧ (sourceOwing src).whole n)
+    {args : List (String × Held)} {walk : Option (Owned → List ObjId)} :
+    Onward src pt0 act (.start e args none n walk) :=
+  ⟨⟨supplied_clear supplies kind, here, h.1.1, h.2⟩, supplied_steady supplies kind, h.1.2⟩
 
 /-- A start whose result no binding receives. -/
 theorem started {e : SourcePt} {ps : List Passed} (found : src.fn? g.name = some g) (entry : entryWith g = (e, ps))
-    (h : Next src pt0 n ∧ (sourceOwing src).whole n) {args : List (String × Held)}
-    {walk : Option (Owned → List ObjId)} : Onward src pt0 act (.start e args none n walk) :=
-  ⟨⟨entry_clear found entry, h.1.1, h.2⟩, entry_steady entry, h.1.2⟩
+    (here : (sourceOwing src).starts pt0) (h : Next src pt0 n ∧ (sourceOwing src).whole n)
+    {args : List (String × Held)} {walk : Option (Owned → List ObjId)} :
+    Onward src pt0 act (.start e args none n walk) :=
+  ⟨⟨entry_clear found entry, here, h.1.1, h.2⟩, entry_steady entry, h.1.2⟩
 
 theorem map_whole {A : Type} {q : A → SourcePt} {o : Option A} {r : SourcePt} (h : o.map q = some r)
     (hq : ∀ a, o = some a → Next src pt0 (q a) ∧ (sourceOwing src).whole (q a)) :
@@ -605,6 +619,13 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
   have jumpNext : ∀ {est own first},
       RowFinishes (Onward src pt0 act) (edge (fun q _ => q) prm info f act pt.pos pt.phase est pi.next first own) :=
     edge_ fun a h => ⟨(after h).1, .inl (after h).2⟩
+  have jumpResume : pi.stmt.prod = "expr_stmt" → ∀ {est own first}, RowFinishes (Onward src pt0 act)
+      (edge (fun q _ => q) prm info f act pt.pos pt.phase est (pi.next.map (stmtContinuation info f pt.pos)) first own) := by
+    intro prod est own first
+    refine edge_ fun a h => ?_
+    obtain ⟨b, found, eq⟩ := Option.map_eq_some_iff.1 h
+    subst eq
+    exact ⟨continues (after found).1, .inr (by rw [← C.prod, prod]; decide)⟩
   have tests : ∀ {k a}, testEdge f.body pt.pos pi.stmt pi.next k = some a →
       Goes f.body pt.pos a.1 ∧ leavesAtomic f.body pt.pos a.1.1 a.1.2 = false := by
     intro k a h
@@ -653,22 +674,27 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     · rw [← eq]
       exact goes (p := (pt.pos, leavePhase k)) (goes_own others (own_quiet (by unfold leavePhase; omega)))
   -- What a return leaves.
-  have leaves : (pi.stmt.prod = "return_stmt" ∨ pi.stmt.prod = "let_stmt" ∧
-      ∃ rhs, pi.stmt.kids.find? (·.prod == "propagate_let_rhs") = some rhs) → ∀ x, ¬ Owed f.body pt.pos 0 x := by
-    rintro (prod | ⟨prod, rhs, right⟩) x
-    · exact returns_owed C.at' (C.prod.symm.trans prod)
+  let returning := pi.stmt.prod = "return_stmt" ∨ pi.stmt.prod = "let_stmt" ∧
+    ∃ rhs, pi.stmt.kids.find? (·.prod == "propagate_let_rhs") = some rhs
+  have origin : returning → ReturnsAt t := by
+    rintro (prod | ⟨prod, rhs, right⟩)
+    · exact .inl (C.prod.symm.trans prod)
     · have prod : t.stmt.prod = "let_stmt" := C.prod.symm.trans prod
       have kind : rhs.prod = "propagate_let_rhs" := by simpa using List.find?_some right
       have some_ := C.carried.right prod (List.mem_of_find?_eq_some right)
       rw [kind] at some_
-      exact propagates_owed C.at' prod some_
-  have completing : ∀ {ph}, ph = 12 ∨ ph = 13 → (pi.stmt.prod = "return_stmt" ∨ pi.stmt.prod = "let_stmt" →
-      ∀ x, ¬ Owed f.body pt.pos 0 x) → Goes f.body pt.pos (pt.pos, ph) := fun h ends =>
-    goes_leaving others h fun t' at'' is => by
+      exact .inr ⟨prod, some_⟩
+  have leaves : returning → ∀ x, ¬ Owed f.body pt.pos 0 x := by
+    intro h x
+    rcases origin h with prod | ⟨prod, rhs⟩
+    · exact returns_owed C.at' prod
+    · exact propagates_owed C.at' prod rhs
+  have completing : returning → Goes f.body pt.pos (pt.pos, 12) := fun h =>
+    goes_leaving others (.inl rfl) fun t' at'' _ => by
       rw [C.at'] at at''
       cases at''
-      exact ends (is.imp C.prod.trans C.prod.trans)
-  have toTwelve : (∀ x, ¬ Owed f.body pt.pos 0 x) → ∀ {est own first}, RowFinishes (Onward src pt0 act)
+      exact ⟨origin h, leaves h⟩
+  have toTwelve : returning → ∀ {est own first}, RowFinishes (Onward src pt0 act)
       (edge (fun q _ => q) prm info f act pt.pos pt.phase est (some ((pt.pos, 12), [])) first own) := by
     intro empty est own first
     refine of_edge fun a eq => ?_
@@ -677,13 +703,16 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
       unfold throughCompletion
       split <;> rfl
     rw [same]
-    exact C.next five six fnName rfl (completing (.inl rfl) fun _ => empty)
+    exact C.next five six fnName rfl (completing empty)
   have afterEnd : pt.phase = 12 → Next src pt0 { pt with phase := 13 } := fun twelve =>
     C.next five six C.fn C.plain (goes_leaving others (.inr rfl) (C.fits.leaves (.inl twelve)))
   have ended : (∀ x, ¬ Owed f.body pt.pos 0 x) → ∀ {ph : Nat},
       ((ph = 4 ∨ ph = 9) ∧ (pt.phase = 4 ∨ pt.phase = 9 ∨ ¬ startsWhole f.body = true) ∨
-        ph = 14 ∧ startsWhole f.body = true) → Next src pt0 { pt with phase := ph } :=
+        ph = 14 ∧ startsWhole f.body = true ∧ ReturnsAt t) → Next src pt0 { pt with phase := ph } :=
     fun empty => C.ended five six other empty
+  have toJoin (h : returning) (starts : startsWhole f.body = true) :
+      Next src pt0 { pt with phase := 14 } :=
+    ended (leaves h) (.inr ⟨rfl, starts, origin h⟩)
   have fromThirteen : pt.phase = 13 → (pi.stmt.prod = "return_stmt" ∨ pi.stmt.prod = "let_stmt") →
       ∀ {est own first ph}, (ph = 14 ∧ startsWhole f.body = true ∨ ph = 9 ∧ ¬ startsWhole f.body = true) →
       RowFinishes (Onward src pt0 act)
@@ -699,7 +728,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     have point : ({ fn := pt.fn, pos := pt.pos, phase := ph } : SourcePt) = { pt with phase := ph } := by
       rw [C.plain]
     rw [point]
-    exact ended empty (h.elim .inr fun h => .inl ⟨.inr h.1, .inr (.inr h.2)⟩)
+    exact ended empty.2 (h.elim (fun h => .inr ⟨h.1, h.2, empty.1⟩) fun h => .inl ⟨.inr h.1, .inr (.inr h.2)⟩)
   have atEnd : (pt.phase = 4 ∨ pt.phase = 9 ∨ pt.phase = 14) → ∀ x, ¬ Owed f.body pt.pos 0 x := C.fits.ends
   -- The starts.
   have noStart : pi.stmt.prod = "let_stmt" → ∀ {rhs e}, pi.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs →
@@ -718,8 +747,12 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
             phase := (stmtContinuation info f pt.pos a).1.2 } := by
     rintro prod c rest kids ⟨ck, call⟩ a h
     exact ⟨resumed a h, Stands.goes_whole C.fn rfl (continues (after h).1) (whole_start C.at' C.carried prod kids call)⟩
+  have standing : pi.stmt.prod = "expr_stmt" → ∀ {c rest}, pi.stmt.kids = c :: rest →
+      (∃ ck, spawnCall? (.node "expr" [c]) = some ck) → (sourceOwing src).starts pt0 := by
+    rintro prod c rest kids ⟨ck, call⟩
+    exact C.starts_context (.inr (whole_here C.carried prod kids call))
   clear edge_ tests completing next_
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
   -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first
@@ -733,6 +766,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     | (with_reducible apply RowFinishes.consume; intro)
     | (with_reducible apply RowFinishes.read; intro)
     | (with_reducible apply RowFinishes.of_withArgs; intro)
+    | (with_reducible apply RowFinishes.of_withHandles; intro)
     | (with_reducible apply RowFinishes.of_withPlace; intro)
     | (with_reducible apply RowFinishes.of_withAtom; intro)
     | (with_reducible apply RowFinishes.of_withExpr; intro)
@@ -743,13 +777,14 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     | (with_reducible show RowFinishes _ (edge _ _ _ _ _ _ _ _ _ _ _)
        first
          | exact jumpNext
+         | exact jumpResume (by assumption)
          | exact jumpEnter
          | exact jumpGive (by assumption) (by assumption)
          | exact jumpBreak (by assumption) (by assumption)
          | exact jumpContinue (by assumption) (by assumption) fun _ eq => .inl eq
          | exact jumpContinue (by assumption) (by assumption) fun _ eq => .inr (by cases eq; rfl)
-         | exact toTwelve (leaves (.inl (by assumption)))
-         | exact toTwelve (leaves (.inr ⟨by assumption, _, by assumption⟩))
+         | exact toTwelve (.inl (by assumption))
+         | exact toTwelve (.inr ⟨by assumption, _, by assumption⟩)
          | (refine fromThirteen (by assumption) (by first | exact .inl (by assumption) | exact .inr (by assumption)) ?_
             by_cases starts : startsWhole f.body = true
             · exact .inl ⟨ite_eq_left starts, starts⟩
@@ -773,6 +808,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
        exact of_targetUpdateRow (update_supplies texts (by assumption)) fun _ eq => map_next eq resumed)
     | (with_reducible show RowFinishes _ (startTargetRow _ _ _ _ _ _ _ _ _ _)
        exact of_startTargetRow fun _ _ _ _ kind eq => started_supplied (instance_supplies texts (by assumption)) kind
+         (standing (by assumption) (by assumption) (instance_call (by assumption)))
          (map_whole eq (wholeStart (by assumption) (by assumption) (instance_call (by assumption)))))
     | (with_reducible show RowFinishes _ (tailRow _ _ _ _ _ _ _ _ _ _)
        exact RowFinishes.of_tailRow fun _ _ => C.transfers five six (leaves (.inl (by assumption)))
@@ -797,12 +833,14 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
          | exact C.returns five six (leaves (.inl (by assumption))) (.inr (.inr (by assumption)))
          | exact C.returns five six (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inr (.inr (by assumption)))
          | exact C.joined other (atEnd (.inr (.inr (by assumption)))) (.inl rfl)
-         | exact C.joined other (leaves (.inl (by assumption))) (by first | exact .inl rfl | exact .inr rfl)
-         | exact C.joined other (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inl rfl)
+         | exact C.joined other (leaves (.inl (by assumption))) (.inr rfl)
+         | exact toJoin (.inl (by assumption)) (by assumption)
+         | exact toJoin (.inr ⟨by assumption, _, by assumption⟩) (by assumption)
          | exact ended (atEnd (.inr (.inl (by assumption)))) (.inl ⟨.inl rfl, .inr (.inl (by assumption))⟩)
          | exact ended (leaves (.inl (by assumption))) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
          | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
          | exact started (spawnOf_fn (by assumption)) (by first | assumption | rfl)
+             (standing (by assumption) (by assumption) (spawnOf_marked (by assumption)))
              (map_whole (by assumption) (wholeStart (by assumption) (by assumption) (spawnOf_marked (by assumption)))))
     | dsimp only
     | split
@@ -857,7 +895,7 @@ theorem starts_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 p
   obtain ⟨a, next, rfl⟩ := Option.map_eq_some_iff.1 resume
   have lands := (following_lands C.at' next).fits
   have binds : BindsStart f.body (pt.pos, x) := ⟨t, ck, C.at', start⟩
-  refine ⟨⟨clear, (pt.pos, x), rfl, ?_, fun k => ?_, fun whole =>
+  refine ⟨⟨clear, C.starts_context (.inl (by rw [start]; rfl)), (pt.pos, x), rfl, ?_, fun k => ?_, fun whole =>
     ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, C.fn, C.starts_whole whole⟩⟩, steady, rfl,
       lands.2.2.2.1, fun f' fn' => ?_⟩
   · rw [C.owes (by omega) (by omega)]
@@ -893,7 +931,7 @@ theorem joins_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 pt
     rcases C.phase with eq | ⟨zero, _⟩ <;> omega
   have owes0 : ∀ k, (sourceOwing src).owes pt0 k ↔ Owed f.body pt.pos 5 k.1 ∧ BindsStart f.body k := fun k => by
     rw [owes_point C.fn0 C.samePlain C.ten0, C.samePos, five0]
-  refine ⟨⟨(pt.pos, x), rfl, (owes0 _).2 ⟨own_owed C.at' start, t, ck, C.at', start⟩, fun k => ?_, fun whole =>
+  refine ⟨⟨C.starts_context (.inl (by rw [start]; rfl)), (pt.pos, x), rfl, (owes0 _).2 ⟨own_owed C.at' start, t, ck, C.at', start⟩, fun k => ?_, fun whole =>
     ⟨plain, ten, by omega, by omega, by omega, f, fn, C.starts_whole whole⟩⟩, plain, ten, fun f' fn' => ?_⟩
   · rw [owes0, owes_point fn plain ten, owed]
     constructor
@@ -1028,7 +1066,8 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     have six0 : pt0.phase = 6 := by
       rcases C.phase with eq | ⟨zero, _⟩ <;> omega
     refine ⟨⟨fun k => ?_, fun whole =>
-      ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, fnName, C.starts_whole whole⟩⟩, rfl,
+      ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, fnName, C.starts_whole whole⟩,
+      fnName.trans C.fn0.symm⟩, rfl,
         lands.2.2.2.1, fun f' fn' => ?_⟩
     · rw [owes_point C.fn0 C.samePlain C.ten0, C.samePos, six0,
         owes_point (n := { fn := f.name, pos := a.1.1, phase := a.1.2 }) fnName rfl lands.2.2.2.1]

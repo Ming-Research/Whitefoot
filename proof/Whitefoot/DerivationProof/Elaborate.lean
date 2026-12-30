@@ -1277,14 +1277,129 @@ theorem shape_val (v : Atom → Int) (path : List Step) :
   refine List.map_congr_left fun s _ => ?_
   cases s <;> rfl
 
-/-- A header version's content along a path that no changed place covers is
-that of the version it is kept from. -/
-theorem ver_kept {p : Problem} {I J : Interp} (hM : Model p I) (hA : Agree p.next I J) {n old : Nat}
-    {changed : List ChangedShape} (hd : (n, VerDef.kept old changed) ∈ p.vers) {path : List Step}
-    (hc : changed.any (·.covers (path.map Step.shape)) = false) :
-    J.mem n (path.map (Step.val J.val)) = J.mem old (path.map (Step.val J.val)) := by
+/-- Whether a subscript lies in a range is read from the range's atoms. -/
+theorem within_congr {v w : Atom → Int} {b : SubscriptRange}
+    (h : ∀ a ∈ b.lo.atoms ++ (b.hi.map Affine.atoms).getD [], v a = w a) (q : List PathVal) :
+    b.within v q = b.within w q := by
+  obtain ⟨n, lo, hi⟩ := b
+  have hlo : lo.eval v = lo.eval w := eval_congr fun a ha => h a (List.mem_append_left _ ha)
+  unfold SubscriptRange.within
+  dsimp only
+  rw [hlo]
+  cases hi with
+  | none => rfl
+  | some e =>
+    have he : e.eval v = e.eval w := eval_congr fun a ha => h a (List.mem_append_right _ ha)
+    simp only [Option.all_some, he]
+
+/-- What a path's subscript in a range satisfies is true. -/
+theorem lits_hold {J : Interp} {b : SubscriptRange} {path : List Step}
+    (h : b.within J.val (path.map (Step.val J.val)) = true) : ∀ l ∈ b.lits path, l.holds J := by
+  intro l hl
+  unfold SubscriptRange.within at h
+  unfold SubscriptRange.lits at hl
+  rw [List.getElem?_map] at h
+  cases hs : path[b.position]? with
+  | none =>
+    rw [hs] at hl
+    try dsimp only at hl
+    cases hl
+  | some s =>
+    rw [hs] at hl h
+    try dsimp only at hl
+    cases s with
+    | sel k => cases (show l ∈ ([] : List Lit) from hl)
+    | sub e =>
+      have h' : (decide (b.lo.eval J.val ≤ e.eval J.val) &&
+        b.hi.all fun u => decide (e.eval J.val < u.eval J.val)) = true := h
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h'
+      have h3 := of_decide_eq_true h1
+      rcases List.mem_cons.mp (show l ∈ Lit.le (b.lo - e) ::
+          (b.hi.map fun u => Lit.le (e - u + 1)).toList from hl) with hl | hl
+      · subst hl
+        show (b.lo - e).eval J.val ≤ 0
+        rw [Affine.sub_def, Affine.eval_sub]
+        omega
+      · cases hh : b.hi with
+        | none =>
+          rw [hh] at hl
+          cases (show l ∈ ([] : List Lit) from hl)
+        | some u =>
+          rw [hh] at hl h2
+          have h4 : e.eval J.val < u.eval J.val := of_decide_eq_true h2
+          have hl' : l = Lit.le (e - u + 1) := List.mem_singleton.1 hl
+          subst hl'
+          show (e - u + 1).eval J.val ≤ 0
+          simp only [Affine.add_def, Affine.sub_def, Affine.one_def, Affine.eval_add, Affine.eval_sub,
+            Affine.eval_ofConst]
+          omega
+
+/-- The atoms of what a path's subscript in a range satisfies are the range's
+and the path's. -/
+theorem lits_atoms {P : Atom → Prop} {b : SubscriptRange} {path : List Step} (hp : ∀ a ∈ pathAtoms path, P a)
+    (hb : ∀ a ∈ b.lo.atoms ++ (b.hi.map Affine.atoms).getD [], P a) :
+    ∀ l ∈ b.lits path, ∀ a ∈ l.atoms, P a := by
+  intro l hl
+  unfold SubscriptRange.lits at hl
+  cases hs : path[b.position]? with
+  | none =>
+    rw [hs] at hl
+    try dsimp only at hl
+    cases hl
+  | some s =>
+    rw [hs] at hl
+    try dsimp only at hl
+    cases s with
+    | sel k => cases (show l ∈ ([] : List Lit) from hl)
+    | sub e =>
+      have he : ∀ a ∈ e.atoms, P a := fun a ha => hp a (sub_mem_pathAtoms (mem_of_getElem? _ _ _ hs) ha)
+      rcases List.mem_cons.mp (show l ∈ Lit.le (b.lo - e) ::
+          (b.hi.map fun u => Lit.le (e - u + 1)).toList from hl) with hl | hl
+      · subst hl
+        exact ap_sub (fun a ha => hb a (List.mem_append_left _ ha)) he
+      · cases hh : b.hi with
+        | none =>
+          rw [hh] at hl
+          cases (show l ∈ ([] : List Lit) from hl)
+        | some u =>
+          rw [hh] at hl hb
+          have hl' : l = Lit.le (e - u + 1) := List.mem_singleton.1 hl
+          subst hl'
+          exact ap_addA (ap_sub he fun a ha => hb a (List.mem_append_right _ ha)) (ap_ofConst 1)
+
+/-- The bounds of a kept version's changed places are atoms of the problem. -/
+theorem range_lt {p : Problem} (hW : p.WellFormed) {n old : Nat} {changed : List ChangedShape}
+    {put : Option PutValue} (hd : (n, VerDef.kept old changed put) ∈ p.vers) {c : ChangedShape} (hc : c ∈ changed) {b : SubscriptRange}
+    (hb : b ∈ c.ranges) : ∀ a ∈ b.lo.atoms ++ (b.hi.map Affine.atoms).getD [], a < p.next :=
+  fun a ha => vers_lt hW hd a (List.mem_append_left _
+    (List.mem_flatMap.2 ⟨c, hc, List.mem_flatMap.2 ⟨b, hb, ha⟩⟩))
+
+/-- So are those of the path of the value put there. -/
+theorem put_lt {p : Problem} (hW : p.WellFormed) {n old : Nat} {changed : List ChangedShape} {w : PutValue}
+    (hd : (n, VerDef.kept old changed (some w)) ∈ p.vers) : ∀ a ∈ pathAtoms w.path, a < p.next :=
+  fun a ha => vers_lt hW hd a (List.mem_append_right _ ha)
+
+/-- A kept version's content along a path, and along each into the same place,
+is that of the version it is kept from, or the path leads to or below a changed
+place and the content is that of the value put there. -/
+theorem ver_kept {p : Problem} {I J : Interp} (hW : p.WellFormed) (hM : Model p I) (hA : Agree p.next I J)
+    {n old : Nat} {changed : List ChangedShape} {put : Option PutValue}
+    (hd : (n, VerDef.kept old changed put) ∈ p.vers) (q : List PathVal) :
+    (∀ r, Together put q r → J.mem n r = J.mem old r) ∨ ∃ c ∈ changed, c.touches J.val q = true ∧
+      ∀ w, put = some w → ∀ r, Together put q r →
+        J.mem n r = J.mem w.ver (w.path.map (Step.val J.val) ++ r.drop w.depth) := by
   rw [hA.mem]
-  exact hM.vers _ hd _ (by rw [shape_val]; exact hc)
+  rcases hM.vers _ hd q with h | ⟨c, hc, ht, hput⟩
+  · exact .inl h
+  · refine .inr ⟨c, hc, ?_, fun w hw => ?_⟩
+    · unfold ChangedShape.touches at ht ⊢
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 ht
+      refine Bool.and_eq_true_iff.2 ⟨h1, List.all_eq_true.2 fun b hb => ?_⟩
+      rw [within_congr (fun a ha => hA.val a (range_lt hW hd hc hb a ha)) q]
+      exact List.all_eq_true.1 h2 b hb
+    · subst hw
+      rw [path_agree hA (put_lt hW hd)]
+      exact hput w rfl
 
 /-! ## Step 2: opening a value -/
 
@@ -1511,6 +1626,78 @@ theorem choice_close {st : St} {J : Interp} {i0 n : Nat} (hi : i0 < n) (jn : Joi
     ∃ J', Ext st J { X.2 with choices := X.2.choices ++ [openChoice jn a X.1] } J' := by
   obtain ⟨J', hE, hb, hh⟩ := h
   exact ⟨J', hE.trans (Ext.same (Good.addChoice hE.good _ hb (hh hi)) rfl)⟩
+
+/-- What the reads into one place equal holds at an extended valuation, where
+each reads what the place held, and where each reads the value put there. -/
+theorem openMates_ext {old : Nat} {w : PutValue} : ∀ (ms : List Read) {st : St} {J : Interp},
+    (∀ a ∈ pathAtoms w.path, a < st.next) → Good st J →
+    (∀ m ∈ ms, m.atom < st.next ∧ ∀ a ∈ pathAtoms m.path, a < st.next) →
+    ∃ J', Ext st J (openMates old w ms st).2 J' ∧ LB (openMates old w ms st).2.next (openMates old w ms st).1.1 ∧
+      LB (openMates old w ms st).2.next (openMates old w ms st).1.2 ∧
+      ((∀ m ∈ ms, J.val m.atom = J.mem old (m.path.map (Step.val J.val))) →
+        ∀ l ∈ (openMates old w ms st).1.1, l.holds J') ∧
+      ((∀ m ∈ ms, J.val m.atom =
+          J.mem w.ver (w.path.map (Step.val J.val) ++ (m.path.map (Step.val J.val)).drop w.depth)) →
+        ∀ l ∈ (openMates old w ms st).1.2, l.holds J')
+  | [], _, J, _, hG, _ =>
+    ⟨J, Ext.refl hG, fun _ hl => (List.not_mem_nil hl).elim, fun _ hl => (List.not_mem_nil hl).elim,
+      fun _ _ hl => (List.not_mem_nil hl).elim, fun _ _ hl => (List.not_mem_nil hl).elim⟩
+  | m :: ms, st, J, hw, hG, hms => by
+    rcases hreg : st.register old m.path with ⟨o, st1⟩
+    rcases hreg2 : st1.register w.ver (w.path ++ m.path.drop w.depth) with ⟨b, st2⟩
+    have hm := hms m List.mem_cons_self
+    obtain ⟨J1, hE1, ho, hJo⟩ := register_ext hG hm.2 hreg
+    have hpath : ∀ a ∈ pathAtoms (w.path ++ m.path.drop w.depth), a < st.next := by
+      intro a ha
+      rw [pathAtoms_append] at ha
+      rcases List.mem_append.mp ha with ha | ha
+      · exact hw a ha
+      · exact pathAtoms_drop w.depth hm.2 a ha
+    obtain ⟨J2, hE2, hb, hJb⟩ := register_ext hE1.good
+      (fun a ha => Nat.lt_of_lt_of_le (hpath a ha) hE1.le) hreg2
+    have hE := hE1.trans hE2
+    obtain ⟨J3, hE3, h1, h2, h3, h4⟩ := openMates_ext (old := old) (w := w) ms
+      (fun a ha => Nat.lt_of_lt_of_le (hw a ha) hE.le) hE2.good
+      fun m' hm' => ⟨Nat.lt_of_lt_of_le (hms m' (List.mem_cons_of_mem _ hm')).1 hE.le,
+        fun a ha => Nat.lt_of_lt_of_le ((hms m' (List.mem_cons_of_mem _ hm')).2 a ha) hE.le⟩
+    have he : openMates old w (m :: ms) st = ((.eq (Affine.var m.atom - Affine.var o) :: (openMates old w ms st2).1.1,
+        .eq (Affine.var m.atom - Affine.var b) :: (openMates old w ms st2).1.2), (openMates old w ms st2).2) := by
+      simp only [openMates, hreg, hreg2]
+    have hf := hE.trans hE3
+    have hbo : ∀ a ∈ (Lit.eq (Affine.var m.atom - Affine.var o)).atoms, a < st2.next :=
+      ap_sub (P := (· < st2.next)) (ap_var (Nat.lt_of_lt_of_le hm.1 hE.le)) (ap_var (Nat.lt_of_lt_of_le ho hE2.le))
+    have hbb : ∀ a ∈ (Lit.eq (Affine.var m.atom - Affine.var b)).atoms, a < st2.next :=
+      ap_sub (P := (· < st2.next)) (ap_var (Nat.lt_of_lt_of_le hm.1 hE.le)) (ap_var hb)
+    rw [he]
+    refine ⟨J3, hf, ?_, ?_, fun hh l hl => ?_, fun hh l hl => ?_⟩
+    · intro l hl
+      rcases List.mem_cons.mp hl with rfl | hl
+      · exact fun a ha => Nat.lt_of_lt_of_le (hbo a ha) hE3.le
+      · exact h1 l hl
+    · intro l hl
+      rcases List.mem_cons.mp hl with rfl | hl
+      · exact fun a ha => Nat.lt_of_lt_of_le (hbb a ha) hE3.le
+      · exact h2 l hl
+    · rcases List.mem_cons.mp hl with rfl | hl
+      · refine (holds_agree hE3.agree hbo).mpr ?_
+        show (Affine.var m.atom - Affine.var o).eval J2.val = 0
+        rw [eval_var_sub_var, hE2.agree.val o ho, hJo, hE.agree.val m.atom hm.1, hh m List.mem_cons_self,
+          hE1.agree.mem, path_agree hE1.agree hm.2]
+        omega
+      · refine h3 (fun m' hm' => ?_) l hl
+        have hm2 := hms m' (List.mem_cons_of_mem _ hm')
+        rw [hE.agree.val m'.atom hm2.1, hE.agree.mem, path_agree hE.agree hm2.2]
+        exact hh m' (List.mem_cons_of_mem _ hm')
+    · rcases List.mem_cons.mp hl with rfl | hl
+      · refine (holds_agree hE3.agree hbb).mpr ?_
+        show (Affine.var m.atom - Affine.var b).eval J2.val = 0
+        rw [eval_var_sub_var, hJb, hE.agree.val m.atom hm.1, hh m List.mem_cons_self, hE.agree.mem,
+          path_agree hE.agree hpath, List.map_append, List.map_drop]
+        omega
+      · refine h4 (fun m' hm' => ?_) l hl
+        have hm2 := hms m' (List.mem_cons_of_mem _ hm')
+        rw [hE.agree.val m'.atom hm2.1, hE.agree.mem, path_agree hE.agree hm2.2, path_agree hE.agree hw]
+        exact hh m' (List.mem_cons_of_mem _ hm')
 
 /-- Opening a read keeps the state fresh and true at an extended valuation:
 a written version's case that the read's path and the place select holds,
@@ -1766,30 +1953,87 @@ theorem openRead_ext {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model 
                   rw [eval_var_sub_var, hJb, hE.agree.val r.atom hr.1, hrv, hver, hE.agree.mem,
                     path_agree hE.agree hr.2]
                   omega
-    | kept old changed =>
+    | kept old changed put =>
       try dsimp only
       split
       · exact ⟨J, Ext.refl h.good⟩
-      · next hc =>
-        rcases hreg : st.register old r.path with ⟨o, st1⟩
-        try dsimp only
-        obtain ⟨J1, hE1, ho, hJo⟩ := register_ext h.good hr.2 hreg
-        have hold := ver_kept hM h.agree hd (path := r.path) (Bool.eq_false_iff.2 hc)
-        refine ⟨J1, hE1.trans (Ext.same (Good.addDef hE1.good _ ?_ ?_) rfl)⟩
-        · intro cs hcs l hl a ha
-          rw [List.mem_singleton] at hcs
-          subst hcs
-          rw [List.mem_singleton] at hl
-          subst hl
-          exact ap_sub (P := (· < st1.next)) (ap_var (Nat.lt_of_lt_of_le hr.1 hE1.le)) (ap_var ho) a ha
-        · refine ⟨_, List.mem_singleton_self _, ?_⟩
-          intro l hl
-          rw [List.mem_singleton] at hl
-          subst hl
-          show (Affine.var r.atom - Affine.var o).eval J1.val = 0
-          rw [eval_var_sub_var, hJo, hE1.agree.val r.atom hr.1, hrv, hold, hE1.agree.mem,
-            path_agree hE1.agree hr.2]
-          omega
+      · have hreach : ∀ c ∈ changed, ∀ l ∈ c.reach r.path, ∀ a ∈ l.atoms, a < st.next := by
+          intro c hc' l hl
+          obtain ⟨b, hb, hlb⟩ := List.mem_flatMap.1 hl
+          exact lits_atoms (P := (· < st.next)) hr.2
+            (fun a ha => Nat.lt_of_lt_of_le (range_lt hW hd hc' hb a ha) h.le) l hlb
+        have hin : ∀ c ∈ changed, c.touches J.val (r.path.map (Step.val J.val)) = true →
+            c.reach r.path ∈ (changed.filter (·.covers (r.path.map Step.shape))).map (·.reach r.path) ∧
+              ∀ l ∈ c.reach r.path, l.holds J := by
+          intro c hc' ht
+          unfold ChangedShape.touches at ht
+          obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 ht
+          rw [shape_val] at h1
+          refine ⟨List.mem_map.2 ⟨c, List.mem_filter.2 ⟨hc', h1⟩, rfl⟩, fun l hl => ?_⟩
+          obtain ⟨b, hb, hlb⟩ := List.mem_flatMap.1 hl
+          exact lits_hold (List.all_eq_true.1 h2 b hb) l hlb
+        have hkept := ver_kept hW hM h.agree hd (r.path.map (Step.val J.val))
+        cases put with
+        | none =>
+          rcases hreg : st.register old r.path with ⟨o, st1⟩
+          try dsimp only
+          obtain ⟨J1, hE1, ho, hJo⟩ := register_ext h.good hr.2 hreg
+          refine ⟨J1, hE1.trans (Ext.same (Good.addDef hE1.good _ ?_ ?_) rfl)⟩
+          · intro cs hcs l hl a ha
+            rcases List.mem_cons.mp hcs with hcs | hcs
+            · subst hcs
+              rw [List.mem_singleton] at hl
+              subst hl
+              exact ap_sub (P := (· < st1.next)) (ap_var (Nat.lt_of_lt_of_le hr.1 hE1.le)) (ap_var ho) a ha
+            · obtain ⟨c, hc', rfl⟩ := List.mem_map.1 hcs
+              exact Nat.lt_of_lt_of_le (hreach c (List.mem_filter.1 hc').1 l hl a ha) hE1.le
+          · rcases hkept with hk | ⟨c, hc', ht, _⟩
+            · refine ⟨_, List.mem_cons_self, fun l hl => ?_⟩
+              rw [List.mem_singleton] at hl
+              subst hl
+              show (Affine.var r.atom - Affine.var o).eval J1.val = 0
+              rw [eval_var_sub_var, hJo, hE1.agree.val r.atom hr.1, hrv, hk _ (.inl rfl), hE1.agree.mem,
+                path_agree hE1.agree hr.2]
+              omega
+            · obtain ⟨h1, h2⟩ := hin c hc' ht
+              exact ⟨_, List.mem_cons_of_mem _ h1, fun l hl =>
+                (holds_agree hE1.agree (hreach c hc' l hl)).mpr (h2 l hl)⟩
+        | some w =>
+          try dsimp only
+          have hms : ∀ m ∈ st.mates r w.depth, (m.atom < st.next ∧ ∀ a ∈ pathAtoms m.path, a < st.next) ∧
+              J.val m.atom = J.mem r.ver (m.path.map (Step.val J.val)) ∧
+              Together (some w) (r.path.map (Step.val J.val)) (m.path.map (Step.val J.val)) := by
+            intro m hm
+            rcases List.mem_cons.mp hm with rfl | hm
+            · exact ⟨hr, hrv, .inl rfl⟩
+            · obtain ⟨hm, hc⟩ := List.mem_filter.1 hm
+              simp only [Bool.and_eq_true, beq_iff_eq] at hc
+              refine ⟨h.good.bnd.reads m hm, ?_, .inr ⟨w, rfl, ?_⟩⟩
+              · rw [← hc.1.1]
+                exact h.good.holds.1 m hm
+              · rw [← List.map_take, ← List.map_take, hc.1.2]
+          obtain ⟨J', hE, hb1, hb2, h1, h2⟩ := openMates_ext (old := old) (w := w)
+            (st.mates r w.depth) (fun a ha => Nat.lt_of_lt_of_le (put_lt hW hd a ha) h.le) h.good
+            fun m hm => (hms m hm).1
+          refine ⟨J', hE.trans (Ext.same (Good.addDef hE.good _ ?_ ?_) rfl)⟩
+          · intro cs hcs
+            rcases List.mem_cons.mp hcs with hcs | hcs
+            · subst hcs
+              exact hb1
+            · obtain ⟨cs', hcs', rfl⟩ := List.mem_map.1 hcs
+              obtain ⟨c, hc', rfl⟩ := List.mem_map.1 hcs'
+              exact LB.append (LB.mono (hreach c (List.mem_filter.1 hc').1) hE.le) hb2
+          · rcases hkept with hk | ⟨c, hc', ht, hput⟩
+            · refine ⟨_, List.mem_cons_self, h1 fun m hm => ?_⟩
+              obtain ⟨_, h3, h4⟩ := hms m hm
+              rw [h3, hk _ h4]
+            · obtain ⟨h3, h4⟩ := hin c hc' ht
+              refine ⟨_, List.mem_cons_of_mem _ (List.mem_map.2 ⟨_, h3, rfl⟩), fun l hl => ?_⟩
+              rcases List.mem_append.mp hl with hl | hl
+              · exact (holds_agree hE.agree (hreach c hc' l hl)).mpr (h4 l hl)
+              · refine h2 (fun m hm => ?_) l hl
+                obtain ⟨_, h5, h6⟩ := hms m hm
+                rw [h5, hput w rfl _ h6]
 
 /-- One pass of step 2 keeps the state fresh and true at an extended
 valuation. -/

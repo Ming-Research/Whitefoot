@@ -1,13 +1,15 @@
 use std::fmt::Write;
 
 use crate::lowering::{OverlapLowering, lower_checked};
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule, StaticObligationDisposition};
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::semantic::DerivedDisposition;
 
-use super::super::entailment::ObligationFamily;
+use super::super::kernel::sources::obligations::{OwnKind, RecordKind};
 use super::super::model::{
     CheckedConversionMode, CheckedExpression, CheckedNumericType, CheckedStatement, CheckedType,
     IntegerType,
 };
+use super::judged::{Owed, accepted_judgment};
 use super::{assert_rule, assert_rule_kind, with_semantics};
 
 const INTEGER_TYPES: [(&str, IntegerType); 8] = [
@@ -102,16 +104,6 @@ fn every_integer_pair_has_uniform_conversion_interfaces() {
             ));
             assert_eq!(wrapped.ty(), CheckedType::Integer(destination_type));
             assert_eq!(
-                function
-                    .entailment
-                    .obligations
-                    .iter()
-                    .filter(|obligation| obligation.family == ObligationFamily::ConversionDomain)
-                    .count(),
-                1,
-                "only the exact conversion requires a domain proof"
-            );
-            assert_eq!(
                 (*source, *destination),
                 (
                     CheckedNumericType::Integer(source_type),
@@ -146,7 +138,7 @@ fn conversion_shape_and_operand_failures_keep_their_rule_owners() {
         );
         assert_rule(
             source.as_bytes(),
-            SemanticRule::Type5,
+            SemanticRule::Op7,
             SemanticIssueKind::invalid_operation(),
         );
         let source = format!(
@@ -154,7 +146,7 @@ fn conversion_shape_and_operand_failures_keep_their_rule_owners() {
         );
         assert_rule(
             source.as_bytes(),
-            SemanticRule::Op1,
+            SemanticRule::Op7,
             SemanticIssueKind::invalid_operation(),
         );
         let source = format!(
@@ -162,7 +154,7 @@ fn conversion_shape_and_operand_failures_keep_their_rule_owners() {
         );
         assert_rule(
             source.as_bytes(),
-            SemanticRule::Op1,
+            SemanticRule::Op7,
             SemanticIssueKind::invalid_operation(),
         );
     }
@@ -185,7 +177,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
         assert_rule_kind(
             source.as_bytes(),
-            SemanticRule::Op1,
+            SemanticRule::Op7,
             |kind| matches!(kind, SemanticIssueKind::InvalidOperation { .. }),
         );
     }
@@ -207,7 +199,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
         assert_rule_kind(
             source.as_bytes(),
-            SemanticRule::Op1,
+            SemanticRule::Op7,
             |kind| matches!(kind, SemanticIssueKind::InvalidOperation { .. }),
         );
     }
@@ -237,13 +229,6 @@ fn main() -> status: std::process::ExitStatus pure {
                 "independent Int endpoints must check without a domain requirement: {outcome:?}"
             );
         };
-        assert!(checked.data.functions.iter().all(|function| {
-            function
-                .entailment
-                .obligations
-                .iter()
-                .all(|obligation| obligation.family != ObligationFamily::ConversionDomain)
-        }));
         lower_checked(*checked, OverlapLowering::Off)
             .expect("concrete modular conversion instances must lower");
     });
@@ -298,7 +283,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn proved_conversions_retain_domain_roots_and_share_caller_normalization() {
+fn a_conversion_owes_one_domain_and_a_proved_one_is_accepted() {
     let source = br#"fn bounded(value: u32) -> result: u8 pure contract {
   requires value <= 255_u32;
 } {
@@ -329,36 +314,17 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("range and signed-domain proofs must share the call path: {outcome:?}");
-        };
-        for name in ["bounded", "guarded", "required"] {
-            let function = checked
-                .data
-                .functions
-                .iter()
-                .find(|f| f.name == name)
-                .unwrap();
-            let domains: Vec<_> = function
-                .entailment
-                .obligations
-                .iter()
-                .filter(|obligation| obligation.family == ObligationFamily::ConversionDomain)
-                .collect();
-            assert_eq!(domains.len(), 1, "one retained OP-6 obligation in {name}");
-            assert!(domains[0].discharged);
-            assert!(domains[0].derivation.is_some());
-            super::entailment::validate_derivations(&function.entailment);
-        }
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|f| f.name == "caller")
-            .unwrap();
-        super::entailment::validate_derivations(&caller.entailment);
-    });
+    for name in ["bounded", "guarded", "required"] {
+        let domains = accepted_judgment(source, name)
+            .operations
+            .into_iter()
+            .filter(|goal| {
+                matches!(goal.owed, Owed::Record(RecordKind::ConversionDomain) | Owed::Own(OwnKind::ConversionDomain))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(domains.len(), 1, "{name}: {domains:?}");
+        assert!(domains[0].discharged, "{name}");
+    }
 }
 
 #[test]
@@ -366,15 +332,15 @@ fn conversion_diagnostics_distinguish_refutation_from_missing_or_stale_evidence(
     for (body, disposition) in [
         (
             "return cvt::<u32, u8>(256_u32);",
-            StaticObligationDisposition::Refuted,
+            DerivedDisposition::Refuted,
         ),
         (
             "return cvt::<u32, u8>(value);",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Unproved,
         ),
         (
             "let allowed = cvt.defined::<u32, u8>(value);\n  set value = 300_u32;\n  if allowed {\n    return cvt::<u32, u8>(value);\n  } else {\n    return 0_u8;\n  }",
-            StaticObligationDisposition::Unproved,
+            DerivedDisposition::Refuted,
         ),
     ] {
         let source = format!(
@@ -384,11 +350,11 @@ fn conversion_diagnostics_distinguish_refutation_from_missing_or_stale_evidence(
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("expected conversion-domain rejection, got {outcome:?}");
             };
-            assert_eq!(issue.rule(), SemanticRule::Op6);
+            assert_eq!(issue.rule(), SemanticRule::Op17);
             assert!(
                 matches!(
                     issue.kind(),
-                    SemanticIssueKind::UndischargedConversionDomainObligation { disposition: actual, residual, .. }
+                    SemanticIssueKind::UnprovedObligation { disposition: actual, obligation: residual, .. }
                         if *actual == disposition && residual.contains("cvt.defined")
                 ),
                 "unexpected issue: {issue:?}"

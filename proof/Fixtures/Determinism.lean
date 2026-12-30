@@ -64,7 +64,7 @@ def covers (env : Env) (m : Machine P) : Bool :=
 /-- The code a machine's execution ended with. -/
 def endCode (m : Machine P) : Option Int :=
   match m.ended with
-  | some (.owned (.agg _ _ (.full (.int _ _ c) .nil))) => some c
+  | some [(.owned (.agg _ _ (.full (.int _ _ c) .nil)))] => some c
   | _ => none
 
 /-- Whether some strand of the machine is stuck. -/
@@ -289,7 +289,10 @@ def ownedKey : Owned → List Int
   | .keyed entries => 8 :: sparseKey entries
 
 def sparseKey : Sparse → List Int
-  | .nil numbers => [9, if numbers then 1 else 0]
+  | .nil (.map numbers) => [9, if numbers then 1 else 0]
+  | .nil (.filled .hole) => [11]
+  | .nil (.filled (.int bits signed value)) => [12, bits, if signed then 1 else 0, value]
+  | .nil (.filled (.bool b)) => [13, if b then 1 else 0]
   | .cell gap ps rest => 10 :: Int.ofNat gap :: (partsKey ps ++ sparseKey rest)
 
 /-- Parts as a list of numbers. -/
@@ -339,11 +342,17 @@ def pendingSame : Pending → Pending → Bool
   | .drop a, .drop a' => a == a'
   | _, _ => false
 
+/-- Whether two redirects are the same: which elements a cell takes is a
+function the code fixes, so the elements are compared by their steps. -/
+def redirectSame : CellPlaces × Place → CellPlaces × Place → Bool
+  | (c, p), (c', p') =>
+    c.toPlace == c'.toPlace && c.elements.map (·.steps) == c'.elements.map (·.steps) && p == p'
+
 def strandSame (s t : Strand P) : Bool :=
   s.id == t.id && listSame frameSame s.frames t.frames && modeSame s.mode t.mode &&
     listSame pendingSame s.pending t.pending && s.holding == t.holding &&
     s.readOnly == t.readOnly && s.completed == t.completed && s.member == t.member &&
-    s.starter == t.starter && s.redirect == t.redirect && s.within == t.within &&
+    s.starter == t.starter && listSame redirectSame s.redirect t.redirect && s.within == t.within &&
     s.withinReadOnly == t.withinReadOnly && s.resultTo == t.resultTo &&
     optHeldSame s.result t.result && s.steps == t.steps
 
@@ -399,7 +408,7 @@ def same (m n : Machine P) : Bool :=
     m.origins.all (fun (o, k) => countsSame (n.counts o) k) &&
     n.origins.all (fun (o, k) => countsSame (m.counts o) k) &&
     m.members.all (fun x => n.members.contains x) && n.members.all (fun x => m.members.contains x) &&
-    m.record == n.record && optHeldSame m.ended n.ended &&
+    m.record == n.record && (m.ended == n.ended) &&
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends &&
     history m.trace == history n.trace &&
     ((m.trace.toList ++ n.trace.toList).map (·.strand)).all fun s =>
@@ -484,7 +493,7 @@ def endKeptAt (c : C) (env : Env) (m : Machine P) : Bool :=
        | some ma, some mb =>
          (match endingStep c env mb a with
           | some mba =>
-            history mba.trace == history ma.trace && optHeldSame mba.ended ma.ended &&
+            history mba.trace == history ma.trace && (mba.ended == ma.ended) &&
               sourceEvents mba.trace a == sourceEvents ma.trace a
           | none => false)
        | _, _ => true)
@@ -510,7 +519,7 @@ is at least one such machine. -/
 def agree (c : C) (env : Env) (ms : List (Machine P)) : Bool :=
   let fs := ms.filter fun m => isFinal c env m && covers env m && !meetsExhaustion env m
   !fs.isEmpty && fs.all fun m => fs.all fun n =>
-    history m.trace == history n.trace && optHeldSame m.ended n.ended &&
+    history m.trace == history n.trace && (m.ended == n.ended) &&
       ((m.strands ++ n.strands).map (·.id)).all fun s =>
         !(isContext m s || isContext n s) ||
           let (l, l') := (strandEvents m.trace s, strandEvents n.trace s)

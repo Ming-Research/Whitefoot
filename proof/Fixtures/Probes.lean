@@ -5,10 +5,10 @@ import Fixtures.Chapter6
 # The module probes `lake exe runs` checks
 
 `graphProbes` are the conformance cases whose rejection graph formation
-gives, with the rule of the draft each must fail: section A of `runs` judges
+gives, with the rule of the specification each must fail: section A of `runs` judges
 them from their directories. `recordProbes` are the transcribed cases of
 `Modules.lean`. Section C checks each probe's expectation against the
-manifest as the draft's rule maps and ledger read it, and each transcribed
+manifest, and each transcribed
 directory against what the reader reads from the case.
 -/
 
@@ -20,6 +20,8 @@ def graphProbe (id rule : String) : Probe := { id, kind := .reject, rule := some
 def graphProbes : List Probe :=
   [graphProbe "mod1-neg-later-dependency" "MOD-1", graphProbe "mod1-neg-self-dependency" "MOD-1",
    graphProbe "mod1-neg-row-registers-bound-path" "MOD-1",
+   graphProbe "mod9-neg-an-entry-name-written-twice" "MOD-9",
+   graphProbe "mod9-neg-an-entry-of-an-unregistered-module" "MOD-9",
    graphProbe "mod10-neg-unknown-standard-module" "MOD-10", graphProbe "mod10-neg-standard-row" "MOD-10",
    graphProbe "mod10-neg-standard-entry" "MOD-10",
    graphProbe "mod11-neg-binding-cycle" "MOD-11", graphProbe "mod11-neg-package-bound-twice" "MOD-11",

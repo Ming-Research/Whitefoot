@@ -1,5 +1,5 @@
 import Fixtures.FirstCaseCorners
-import Whitefoot.Prelude.LinkedSource
+import Whitefoot.Prelude.Cancellation
 import Whitefoot.StateAcceptance
 import Whitefoot.SecondCaseState
 import Whitefoot.TypeProof.Storage
@@ -8,7 +8,9 @@ import Whitefoot.TypeProof.Storage
 # Calls of functions with no source body, self-tail transfers and calls in a result list
 
 Programs the rows of `Whitefoot/Rows.lean` run with the supplied definitions
-and the host functions their calls name (`Prelude/LinkedSource.lean`).
+and the host functions their calls name (`Prelude/LinkedSource.lean`), and
+with the bodies of `std::time`'s cancellation functions where they name one
+(`Prelude/Cancellation.lean`).
 `Runs.lean` runs `caseProblems` on the text of the conformance cases it
 names; the small programs here each fail under one wrong implementation.
 
@@ -32,18 +34,22 @@ private def u64 : Ty := .int 64 false
 private def exitTy : Ty := hostTy "std::process::ProcessExit"
 private def statusTy : Ty := hostTy "std::process::ExitStatus"
 private def factoryTy : Ty := hostTy "std::fs::HandleFactory"
+private def clockTy : Ty := hostTy "std::time::Clock"
+private def instantTy : Ty := hostTy "std::time::Instant"
 
 private def hostFn (name : String) (params : List (BoundaryParam Ty)) (results : List Ty) (writes : List String := [])
     (reads : List String := []) (waits : Bool := false) : Fn Ty RelClause :=
   { name, body := none, host := true,
     boundary := { params, results, waits, requires := [], ensures := [], supplied := true,
-                  row := reads.map (fun p => { cat := .reads, root := p, steps := [] }) ++
-                    writes.map (fun p => { cat := .writes, root := p, steps := [] }) } }
+                  row := reads.map (fun x => { cat := .reads, root := x, steps := [] }) ++
+                    writes.map (fun x => { cat := .writes, root := x, steps := [] }) } }
 
-/-- The boundaries of appendix B's functions the programs call, and three
-functions of no module: one whose three results and write no other has, and
-two that return their first argument's type, as an in-place update's callee
-does [OP-12]. -/
+/-- The boundaries of appendix B's functions the programs call, and seven
+functions of no module: one whose three results and write no other has, one
+that writes through one of its two references and does not wait, one that
+gives the value `exit_now` takes, two that return their first argument's
+type, as an in-place update's callee does [OP-12], one whose outcome a
+propagation takes [ERR-3], and one that gives a condition. -/
 def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::process::exit_status" [⟨"code", .owned, u8⟩] [statusTy],
   hostFn "std::process::exit_share" [⟨"exit", .ref, exitTy⟩] [exitTy] (reads := ["exit"]),
@@ -54,13 +60,22 @@ def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::fs::close_directory_write"
     [⟨"factory", .ref, factoryTy⟩, ⟨"directory", .owned, hostTy "std::fs::DirectoryWrite"⟩]
     [.unit] (writes := ["factory"]) (waits := true),
+  hostFn "std::time::now" [⟨"clock", .ref, clockTy⟩] [instantTy] (writes := ["clock"]),
+  hostFn "std::time::instant_after" [⟨"instant", .owned, instantTy⟩, ⟨"nanoseconds", .owned, u64⟩] [instantTy],
+  hostFn "std::time::nanoseconds_from" [⟨"earlier", .owned, instantTy⟩, ⟨"later", .owned, instantTy⟩] [u64],
+  hostFn "std::time::instant_reached" [⟨"deadline", .owned, instantTy⟩, ⟨"instant", .owned, instantTy⟩] [Ty.bool],
+  hostFn "std::time::sleep_until" [⟨"deadline", .owned, instantTy⟩, ⟨"cancel", .ref, hostTy "std::time::CancelWatch"⟩]
+    [Ty.prelude "Result" [.unit, .unit]] (reads := ["cancel"]) (waits := true),
   hostFn "std::probe::triple" [⟨"left", .ref, u8⟩, ⟨"n", .owned, u8⟩, ⟨"into", .ref, u8⟩] [u8, u8, u8]
     (writes := ["into"]) (reads := ["left"]) (waits := true),
+  hostFn "std::probe::stir" [⟨"left", .ref, u8⟩, ⟨"into", .ref, u8⟩] [u8] (writes := ["into"]) (reads := ["left"]),
+  hostFn "std::probe::exit" [] [exitTy],
+  hostFn "std::probe::attempt" [⟨"into", .ref, u8⟩, ⟨"n", .owned, u8⟩] [Ty.prelude "Result" [u8, u8]]
+    (writes := ["into"]) (waits := true),
+  hostFn "std::probe::below" [⟨"value", .owned, u8⟩, ⟨"by", .owned, u8⟩] [Ty.bool],
   hostFn "std::probe::step" [⟨"value", .owned, u8⟩, ⟨"by", .owned, u8⟩] [u8],
   hostFn "std::probe::renew" [⟨"ticket", .owned, .named (.program Kernel.bundleModule "Ticket") [] [] []⟩, ⟨"by", .owned, u8⟩]
     [.named (.program Kernel.bundleModule "Ticket") [] [] []]]
-
-private def inv : Inventory := Inventory.of []
 
 /-- The provisional resolution with the prelude's functions and the host
 functions as functions with no source body. -/
@@ -70,7 +85,7 @@ def callee (src : Source) (path : List String) : Callee :=
   if hostFns.any (·.name == name) then .external name
   else
     match path, Fixture.callee src path with
-    | ["std", "process", "Inputs"], _ => .construction 0 ["cwd", "handles", "exit"]
+    | ["std", "process", "Inputs"], _ => .construction 0 ["cwd", "handles", "exit", "clock"]
     | ["std", "fs", "Directory"], _ => .construction 0 ["read", "write"]
     | [n], .unresolved why => if (Prelude.function? n).isSome then .external n else .unresolved why
     | _, c => c
@@ -82,14 +97,24 @@ def params (handles : List (String × String)) : Kernel.RowParams :=
   { Fixture.params with
     callee
     -- `Fixture.params` gives a supplied function's result no type, so the one
-    -- field of a box is found by its name, which no program here declares.
+    -- field of a box is found by its name, which no other type of these programs
+    -- gives a field but its first.
     step := fun src s => match s.kids with
-      | [.leaf _, .leaf f] => if f.text == "inner" then some 0 else Fixture.params.step src s
+      | [.leaf _, .leaf f] =>
+        if f.text == "inner" then some 0 else Fixture.params.step src s
       | _ => Fixture.params.step src s
     readOnlyTarget := fun _ _ _ => some false
     release := fun pt act gone =>
       (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, Owned.handles)
     resultRelease := fun _ _ => some Owned.handles }
+
+/-- The parameters where typing says of each atomic statement that its first
+handle may write a state that may change more than once, and that each other
+is a read-only handle of a cancellation state [TYPE-12, SHARE-2]. -/
+def besideCancellations (prm : Kernel.RowParams) : Kernel.RowParams :=
+  { prm with
+    settles := fun _ _ k => some (k != 0)
+    readOnlyTarget := fun _ _ k => some (k != 0) }
 
 /-- A selected instance: a prelude function at its type and const arguments. -/
 abbrev Pick := String × List Ty × List CArg
@@ -119,16 +144,22 @@ structure Linked where
   code : LinkedCode SourcePt
 
 /-- Link a program's text; `noEnd` takes the end of the execution off
-`exit_now`. -/
+`exit_now`, and `owners` are the bindings whose handles the bodies of the
+cancellation functions release. `own` supplies the program's type declarations
+for specialization. `typed` adds typing information to `params`. -/
 def link (text : String) (picks : List Pick := []) (handles : List (String × String) := []) (env : Env := {})
-    (noEnd : Bool := false) : Option Linked := do
-  let src ← sourceOf text
+    (noEnd : Bool := false) (owners : List (String × String × Ty) := cancellationOwners)
+    (typed : Kernel.RowParams → Kernel.RowParams := id) (own : List (String × Decl) := []) : Option Linked := do
+  let inv := Inventory.of own
+  let src := readSource (← withCancellation (← treeOf text))
+  let picks := if holdsCancellation src then picks ++ cancellationInstances else picks
   let calls ← namedCalls src noEnd picks
   let apps : List Application := picks.zipIdx.map fun ((name, types, consts), i) =>
     { id := s!"{name}#{i}", name, types, consts }
-  let code ← LinkedCode.ofSource inv env.inputs (params handles) src posInfo apps calls
   let tc := L3.actualCells inv L3.segmentsLengths
-  return { src, code, prm := linkedParams (params handles) tc apps (code.definitions.map (·.fn)) calls }
+  let prm := withCancellationReleases tc (typed (params handles)) owners
+  let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
+  return { src, code, prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
 
 /-- The code with an entry step before the source: it calls the unchanged
 `main` with one value for its one parameter, which the machine's start does
@@ -159,7 +190,7 @@ def answering (outcomes : List ((StrandId × Nat) × Owned)) (writes : List Held
                 hostWrites := fun _ _ => writes
                 inputValue := fun _ _ => .owned (.int 64 false 0) } }
 
-private def codeV (n : Int) : Owned := .int 8 false n
+def codeV (n : Int) : Owned := .int 8 false n
 
 /-- What a run shows of its host calls: each call's function and value
 arguments, and each `exit_status` whose outcome is not the status of its
@@ -179,17 +210,47 @@ def wrongStatus (t : List Event) : Bool :=
       | _ => true
     | _ => false
 
+/-- Whether a value the program passes to the host, or the host gives it,
+holds a handle of a shared object [HOST-3]. -/
+def handlesAtHost (t : List Event) : Bool :=
+  let held : Held → Bool := fun
+    | .owned v => !v.handles.isEmpty
+    | _ => false
+  t.any fun e =>
+    match e.kind with
+    | .hostNow _ args _ v ws _ => args.any (!·.handles.isEmpty) || held v || ws.any held
+    | .hostCall _ args _ => args.any (!·.handles.isEmpty)
+    | .hostProduce _ v ws => held v || ws.any held
+    | _ => false
+
+/-- The events of a call with one argument, one outcome and one value the host
+writes: of one that does not wait, and of one that waits. -/
+private def callAtOnce (arg out write : Owned) : List Event :=
+  [Event.mk [] (.hostNow "f" [arg] 0 (.owned out) [.owned write] []) [] false]
+private def callThatWaits (arg out write : Owned) : List Event :=
+  [Event.mk [] (.hostCall "f" [arg] 0) [] false, Event.mk [] (.hostProduce 0 (.owned out) [.owned write]) [] true,
+   Event.mk [] (.hostResume 0) [] false]
+
+-- A watch, a struct that holds a handle, is found as the argument, the outcome
+-- and the write of each, and a struct with no handle is not.
+#guard
+  let plain : Owned := .agg false 0 (Parts.ofList [some .unit])
+  let watch : Owned := .agg false 0 (Parts.ofList [some (.handle ([], 0))])
+  [callAtOnce, callThatWaits].all fun call =>
+    !handlesAtHost (call plain plain plain) && handlesAtHost (call watch plain plain) &&
+      handlesAtHost (call plain watch plain) && handlesAtHost (call plain plain watch)
+
 private def describe (o : Outcome (CallPoint SourcePt)) : String :=
   match o with
-  | .ended h m => s!"ended with {reprStr (statusOf h)}, host calls {(hostCalls m.trace.toList).map (·.1)}, {
+  | .ended h m => s!"ended with {reprStr (resultStatus h)}, host calls {(hostCalls m.trace.toList).map (·.1)}, {
       (hostCalls m.trace.toList).map fun c => c.2.map fun v => reprStr (statusOf (.owned v), intOf v)}"
   | .stopped stops _ => s!"stopped with {reprStr stops}"
   | .outOfFuel _ => "out of fuel"
 
 private def endCall (n : Int) : String × List Owned := ("std::process::exit_status", [codeV n])
 
-/-- What is wrong with a run: its end, the arguments of its host calls, or an
-outcome that is not the status of its argument. -/
+/-- What is wrong with a run: its end, the arguments of its host calls, an
+outcome that is not the status of its argument, or a handle at the host. -/
 def check (code : Option (LinkedCode SourcePt)) (env : Env) (status : Int)
     (calls : List (String × List Owned)) : List String :=
   match code with
@@ -198,20 +259,21 @@ def check (code : Option (LinkedCode SourcePt)) (env : Env) (status : Int)
     match Kernel.run c env 4000 with
     | .ended h m =>
       let t := m.trace.toList
-      problem (statusOf h == some status && hostCalls t == calls && !wrongStatus t)
-        (describe (.ended h m))
+      problem (resultStatus h == some status && hostCalls t == calls && !wrongStatus t)
+        (describe (.ended h m)) ++ problem (!handlesAtHost t) "the host is passed or gives a handle"
     | o => [describe o]
 
 /-- What is wrong with a program whose one host call is `exit_status` of the
 status it ends with. -/
-def checkEnd (text : String) (picks : List Pick) (status : Int) (handles : List (String × String) := []) :
-    List String :=
+def checkEnd (text : String) (picks : List Pick) (status : Int) (handles : List (String × String) := [])
+    (typed : Kernel.RowParams → Kernel.RowParams := id) : List String :=
   let env := answering [(([], 0), statusV status)]
-  check ((link text picks handles env).map (·.code)) env status [endCall status]
+  check ((link text picks handles env (typed := typed)).map (·.code)) env status [endCall status]
 
 /-- Why the running contexts of a program stop. -/
-def stops (text : String) (picks : List Pick := []) (handles : List (String × String) := []) : List String :=
-  match link text picks handles with
+def stops (text : String) (picks : List Pick := []) (handles : List (String × String) := [])
+    (owners : List (String × String × Ty) := cancellationOwners) : List String :=
+  match link text picks handles (owners := owners) with
   | none => ["the program does not link"]
   | some l =>
     match Kernel.run l.code (answering []) 4000 with
@@ -226,7 +288,26 @@ private def slotsU8 (n : List CArg) : Ty := Ty.prelude "Slots" [u8] n
 
 /-- `Inputs`, with the parts the programs name. -/
 private def inputsV : Owned :=
-  .agg false 0 (Parts.ofList [some (.agg false 0 (Parts.ofList [some .unit, some .unit])), some .unit, some .unit])
+  .agg false 0 (Parts.ofList [some (.agg false 0 (Parts.ofList [some .unit, some .unit])), some .unit, some .unit, some .unit])
+
+private def instantV (n : Int) : Owned := .agg false 0 (Parts.ofList [some (.int 64 false n)])
+private def variantV (name : String) (vs : List Owned := []) : Owned := (variantValue name vs).getD .unit
+
+/-- `cancel-run-close-keeps-state` under a host whose clock reads 1 and then
+2 around each wait: the first and the third wait reach their deadlines, and
+the second, on the fired watch, is cancelled. The trace holds the calls of
+the host functions alone, so no cancellation function is one. -/
+private def closeKeepsState : List ((String × List Owned) × Owned) :=
+  let wait := fun (nanoseconds : Int) =>
+    [(("std::time::now", []), instantV 1),
+     (("std::time::instant_after", [instantV 1, .int 64 false nanoseconds]), instantV 2)]
+  let reached := wait 1000000 ++
+    [(("std::time::sleep_until", [instantV 2]), variantV "Ok" [.unit]),
+     (("std::time::now", []), instantV 2),
+     (("std::time::instant_reached", [instantV 2, instantV 2]), variantV "True")]
+  [(("std::fs::close_directory_write", [.unit]), .unit), (("std::fs::close_directory", [.unit]), .unit)] ++
+    reached ++ wait 1000000000 ++ [(("std::time::sleep_until", [instantV 2]), variantV "Err" [.unit])] ++
+    reached ++ [(endCall 0, statusV 0)]
 
 private def closing : List (String × List Owned) :=
   [("std::fs::close_directory_write", [.unit]), ("std::fs::close_directory", [.unit])]
@@ -235,10 +316,12 @@ private def closing : List (String × List Owned) :=
 def caseNames : List String := [
   "own1-pos-explicit-affine-call", "pre1-pos-release-box", "wait3-pos-discarded-droppable-result",
   "share1-pos-shared-close-returns-a-droppable-state", "fn10-pos-key-set-release",
-  "wait2-run-exit-from-nested-call", "wait2-run-exit-beside-false-guard", "fn1-run-calls-in-a-result-list"]
+  "wait2-run-exit-from-nested-call", "wait2-run-exit-beside-false-guard", "fn1-run-calls-in-a-result-list",
+  "cancel-guard-run-firing-enables", "cancel-run-close-keeps-state",
+  "share2-run-readiness-beside-an-unfired-cancellation", "share2-run-one-cancellation-named-twice"]
 
-/-- What is wrong with a case's run, given its text and the status its
-manifest entry gives, 0 for one the manifest accepts. -/
+/-- What is wrong with a case's run, given its text and the status the
+overlaid verdict table gives, 0 for a case it accepts. -/
 def caseProblems (name text : String) (status : Int) : List String :=
   let entered := fun (env : Env) (noEnd : Bool) => (link text [("shared_new", [u8], []), ("shared_share", [u8], [])] [] env noEnd
     <|> link text [] [] env noEnd).map (·.withInputs inputsV)
@@ -255,6 +338,19 @@ def caseProblems (name text : String) (status : Int) : List String :=
     | "fn10-pos-key-set-release" =>
       checkEnd text [("key_set_new", [], [])] status [("walk", binderName "keys" [1])]
     | "fn1-run-calls-in-a-result-list" => checkEnd text [] status
+    | "cancel-guard-run-firing-enables" =>
+      checkEnd text [] status [("main", binderName "stop" [2])]
+    | "share2-run-readiness-beside-an-unfired-cancellation" =>
+      checkEnd text [("shared_new", [Ty.bool], []), ("shared_share", [Ty.bool], [])] status
+        [("supply", "ready"), ("main", binderName "source" [0]), ("main", binderName "watch" [1]),
+          ("main", binderName "stop" [2]), ("main", binderName "ready" [4])] besideCancellations
+    | "share2-run-one-cancellation-named-twice" =>
+      checkEnd text [("shared_new", [u8], [])] status
+        [("fire", "source"), ("main", binderName "watch" [1]), ("main", binderName "stop" [2]),
+          ("main", binderName "ready" [3])] besideCancellations
+    | "cancel-run-close-keeps-state" =>
+      let env := answering (closeKeepsState.zipIdx.map fun (c : ((String × List Owned) × Owned) × Nat) => (([], c.2), c.1.2))
+      check (entered env false) env status (closeKeepsState.map fun (c : (String × List Owned) × Owned) => c.1)
     | "wait2-run-exit-from-nested-call" =>
       let env := answering [(([], 2), statusV 4), (([], 4), statusV 6)]
       let left := closing ++ [endCall 4, ("std::process::exit_now", [statusV 4])]
@@ -270,7 +366,7 @@ def caseProblems (name text : String) (status : Int) : List String :=
         match Kernel.run c env 4000 with
         | .ended h m =>
           let t := m.trace.toList
-          problem (statusOf h == some status && !wrongStatus t &&
+          problem (resultStatus h == some status && !wrongStatus t &&
               hostCalls (t.filter (·.strand == [1])) == [endCall 1, ("std::process::exit_now", [statusV 1])])
             (describe (.ended h m))
         | o => [describe o]
@@ -279,8 +375,8 @@ def caseProblems (name text : String) (status : Int) : List String :=
 
 /-! ## The check itself -/
 
-private def exits (n : String) : String := "  return std::process::exit_status(code: " ++ n ++ ");"
-private def mainOf (body : List String) (waits : String := "") : List String :=
+def exits (n : String) : String := "  return std::process::exit_status(code: " ++ n ++ ");"
+def mainOf (body : List String) (waits : String := "") : List String :=
   ["fn main() -> status: std::process::ExitStatus pure" ++ waits ++ " {"] ++ body ++ ["}"]
 private def ticket : List String := ["nocopy struct Ticket {", "  value: u8;", "}", ""]
 
@@ -382,7 +478,7 @@ private def afterStart (part : Bool) : String := textOf (ticket ++
 
 /-- Supplied calls as a delivery, an assignment's right side, a scrutinee, a
 result list's expression and a condition's operand binding. -/
-private def everywhere : String := textOf (
+def everywhere : String := textOf (
   ["fn pair(b: u8) -> (boxed: Box<u8>, plain: u8) pure {", "  return box_new::<u8>(value: 30_u8), b;", "}", "",
    "fn direct(v: u8) -> boxed: Box<u8> pure {", "  return box_new::<u8>(value: v);", "}", ""] ++
   mainOf ["  let c = 1_u8 == 1_u8;",
@@ -403,11 +499,11 @@ private def everywhere : String := textOf (
 /-- One function at two types: the release of the instance for a box of a
 handle ends the handle, which the walk of `u8`, the other instance's type,
 does not reach. -/
-private def twoTypes : String := textOf (
+def twoTypes : String := textOf (
   mainOf ["  let cell = shared_new::<u8>(value: 40_u8);", "  let whole = box_new::<Shared<u8>>(value: move cell);",
    "  release::<Box<Shared<u8>>>(value: move whole);", "  release::<u8>(value: 2_u8);", exits "2_u8"])
 
-private def twoPicks (swapped : Bool) : List Pick :=
+def twoPicks (swapped : Bool) : List Pick :=
   let shared := Ty.prelude "Shared" [u8]
   let rs : List Pick := [("release", [Ty.prelude "Box" [shared]], []), ("release", [u8], [])]
   [("shared_new", [u8], []), ("box_new", [shared], [])] ++ (if swapped then rs.reverse else rs)
@@ -424,7 +520,7 @@ private def allEnded (picks : List Pick) : Bool :=
 
 /-- A host call of three results into a result list's binders, which writes
 through its second reference and not its first. -/
-private def triple : String := textOf (
+def triple : String := textOf (
   mainOf ["  let x = 1_u8;", "  let y = 2_u8;",
    "  let (a, b, c) = std::probe::triple(left: &x, n: 6_u8, into: &y);",
    "  let s = a *wrap 3_u8;", "  set s = s +wrap b;", "  set s = s *wrap 3_u8;", "  set s = s +wrap c;",
@@ -438,16 +534,16 @@ private def triple : String := textOf (
 
 /-- A result list of a value that has no copy and one that has, and returns of
 a host call's result that has copy and of a supplied call's that has not. -/
-private def takenBack : String := textOf (
+def takenBack : String := textOf (
   ["fn pair(b: u8) -> (boxed: Box<u8>, plain: u8) pure {", "  return box_new::<u8>(value: 4_u8), b;", "}", "",
    "fn stepped(v: u8) -> r: u8 pure {", "  return std::probe::step(value: v, by: 1_u8);", "}", "",
    "fn boxed(v: u8) -> b: Box<u8> pure {", "  return box_new::<u8>(value: v);", "}", ""] ++
   mainOf ["  let (x, n) = pair(b: 5_u8);", "  let m = stepped(v: n);", "  let y = boxed(v: m);",
    "  let s = x.inner +wrap y.inner;", exits "s"])
 
-private def takenBackPicks : List Pick := [("box_new", [u8], []), ("box_new", [u8], [])]
+def takenBackPicks : List Pick := [("box_new", [u8], []), ("box_new", [u8], [])]
 
-private def takenBackEnv : Env := answering [(([], 0), codeV 6), (([], 1), statusV 10)]
+def takenBackEnv : Env := answering [(([], 0), codeV 6), (([], 1), statusV 10)]
 
 #eval expectNone "results taken back out of hidden bindings" (check
   ((link takenBack takenBackPicks [] takenBackEnv).map (·.code)) takenBackEnv 10
@@ -474,7 +570,7 @@ private def takes (t : List Event) : List (String × Bool) :=
     problem (found == [("#list0", false), ("#list1", true), ("#result", true), ("#result", false)]) s!"found {found}"
 
 /-- A supplied call as a whole statement, whose result no binding takes. -/
-private def discarding : String := textOf (mainOf ["  box_new::<u8>(value: 1_u8);", exits "3_u8"])
+def discarding : String := textOf (mainOf ["  box_new::<u8>(value: 1_u8);", exits "3_u8"])
 
 /-- The roots each scope end of a run lists, in order. -/
 private def scopeEnds (t : List Event) : List (List Root) :=
@@ -494,16 +590,16 @@ private def scopeEnds (t : List Event) : List (List Root) :=
 
 /-- In-place updates of a field, read, and of a binding, moved, each by a host
 function [OP-12]. -/
-private def updating : String := textOf (ticket ++ ["struct Pair {", "  low: u8;", "  high: u8;", "}", ""] ++
+def updating : String := textOf (ticket ++ ["struct Pair {", "  low: u8;", "  high: u8;", "}", ""] ++
   mainOf ["  let pair = Pair(low: 3_u8, high: 4_u8);", "  let t = Ticket(value: 1_u8);",
    "  set pair.high = std::probe::step(value: pair.high, by: 2_u8);",
    "  set t = std::probe::renew(ticket: move t, by: 6_u8);",
    "  let Ticket(value: v) = move t;", "  let s = pair.low *wrap 10_u8;", "  set s = s +wrap pair.high;",
    "  set s = s +wrap v;", exits "s"])
 
-private def ticketV (n : Int) : Owned := .agg false 0 (Parts.ofList [some (codeV n)])
+def ticketV (n : Int) : Owned := .agg false 0 (Parts.ofList [some (codeV n)])
 
-private def updatingEnv : Env :=
+def updatingEnv : Env :=
   answering [(([], 0), codeV 7), (([], 1), ticketV 5), (([], 2), statusV 42)]
 
 #eval expectNone "in-place updates by host functions" (check ((link updating [] [] updatingEnv).map (·.code)) updatingEnv 42
@@ -528,12 +624,12 @@ private def updatingEnv : Env :=
 
 /-! ## Starting calls -/
 
-private def startedClose : String := textOf (
+def startedClose : String := textOf (
   mainOf ["  let h = shared_new::<u8>(value: 5_u8);", "  let r = spawn shared_close::<u8>(shared: move h);",
    "  let n = match r {", "    Some(value: v) => {", "      give v;", "    }", "    None() => {", "      give 0_u8;",
    "    }", "  }", exits "n"] " waits")
 
-private def closePicks : List Pick := [("shared_new", [u8], []), ("shared_close", [u8], [])]
+def closePicks : List Pick := [("shared_new", [u8], []), ("shared_close", [u8], [])]
 
 #eval expectNone "a started close" (checkEnd startedClose closePicks 5)
 
@@ -572,15 +668,15 @@ private def noStates : SourceTyping :=
 #guard rules (textOf (mainOf ["  let f = frozen_new::<u8>(value: 1_u8);", "  let g = frozen_share::<u8>(frozen: &f);",
   exits "0_u8"])) [("frozen_new", [u8], []), ("frozen_share", [u8], [])] noStates == some ["SHARE-1", "SHARE-1"]
 
--- A returned call of a supplied function with a requirement has no edge that
--- would derive it, so the acceptance reports the call.
+-- A code that has no edge for a returned call of a supplied function derives
+-- none of what it requires, so the acceptance reports the call.
 #guard
   let text := textOf ["fn whole(w: Slots<u8, 1>) -> a: Array<u8, 1> pure {",
     "  return slots_into_array::<u8, 1>(values: move w);", "}"]
   match link text [("slots_into_array", [u8], [.lit 1])] with
   | some l =>
     let none_ : SrcCode secondCaseStateSetting := { table := [], nexts := [], order := [], arrivals := [] }
-    (missingCalls l.prm (secondCaseStateParams l.src) l.src none_).map (·.2) == ["slots_into_array"]
+    (missingCalls l.prm (secondCaseStateParams l.src) l.src none_).map (·.2) == ["slots_into_array#0"]
   | none => false
 
 end CallForms

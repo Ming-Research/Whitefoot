@@ -734,7 +734,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option 
 
 -- spec FN-2 7a64fd0d3c0c2b6e
 -- spec FN-2 36bde1be445b54b8
--- spec TYPE-7 2326ca7f0b052300
+-- spec TYPE-7 7f0aec389e5ed509
 /-- An atom's mode and type: a literal carries its suffix, a generic numeric
 literal's being a type parameter, which must carry the integer or the float
 bound [FN-2]; a read or a move takes its place's (`placeReadTy`); a borrow forms a
@@ -996,7 +996,7 @@ def variantFault (inv : Inventory) (c : CallW) (id : DeclId) : Option Rejection 
     if declared then none else some (condRej "TYPE-5" 8 c.site [c.callee.text, v])
 
 -- spec TYPE-2 3f5120d2fb252669
--- spec TYPE-2 2ee863499b1c0204
+-- spec TYPE-2 e15c5691ad1d11be
 -- spec TYPE-2 97f0046ec72df990
 /-- A construction: its nominal's arguments written directly after the
 nominal's name, matching its expanded parameters in count and kind, a

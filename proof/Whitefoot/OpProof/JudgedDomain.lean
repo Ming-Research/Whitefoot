@@ -786,11 +786,22 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
     have route : rowMul.route .mul occ.ctx = (match occ.ctx.intTy?, occ.ctx.constInt? 0, occ.ctx.constInt? 1 with
         | some t, some k, _ => .rel (rangeRel t (.mul (tK k) (tOpd 1)))
         | some t, none, some k => .rel (rangeRel t (.mul (tK k) (tOpd 0)))
-        | some t, none, none => .corners (hullWithin t (mulHull occ.ctx))
+        | some t, none, none => mulProducts occ.ctx t
         | none, _, _ => .atomOnly) := rfl
+    have products : ∀ t, mulProducts occ.ctx t = .corners (hullWithin t (mulHull occ.ctx)) ∨
+        mulProducts occ.ctx t = .rel (rangeRel t (.mul (tOpd 0) (tOpd 1))) := by
+      intro t
+      unfold mulProducts
+      split
+      · exact Or.inr rfl
+      · exact Or.inl rfl
     refine judged_int2 R hop rows_mul rfl (fun _ _ => rfl) ?_ ?_ ?_ ?_ ?_ sel derived fact accept
     · rw [route]
-      cases occ.ctx.intTy? <;> cases occ.ctx.constInt? 0 <;> cases occ.ctx.constInt? 1 <;> simp
+      cases occ.ctx.intTy? with
+      | none => cases occ.ctx.constInt? 0 <;> cases occ.ctx.constInt? 1 <;> simp
+      | some t =>
+        cases occ.ctx.constInt? 0 <;> cases occ.ctx.constInt? 1 <;> try simp
+        rcases products t with h | h <;> rw [h] <;> simp
     · intro t x y ht hx hy hc
       rw [route, ht] at hc
       cases h0 : occ.ctx.constInt? 0 with
@@ -800,7 +811,11 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
         | some k => rw [h0, h1] at hc; exact absurd hc (by simp)
         | none =>
           rw [h0, h1] at hc
-          have hw : hullWithin t (mulHull occ.ctx) = true := by simpa using hc
+          have hw : hullWithin t (mulHull occ.ctx) = true := by
+            have hc' : mulProducts occ.ctx t = .corners true := hc
+            rcases products t with h | h <;> rw [h] at hc'
+            · simpa using hc'
+            · exact absurd hc' (by simp)
           cases hh : mulHull occ.ctx with
           | none => rw [hh] at hw; exact absurd hw (by simp [hullWithin])
           | some i =>
@@ -828,7 +843,13 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
           have hc' : DomRoute.rel (rangeRel t (.mul (tK k) (tOpd 0))) = .rel r := hc
           cases hc'
           simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName]
-        | none => rw [h0, h1] at hc; exact absurd hc (by simp)
+        | none =>
+          rw [h0, h1] at hc
+          have hc' : mulProducts occ.ctx t = .rel r := hc
+          rcases products t with h | h <;> rw [h] at hc'
+          · exact absurd hc' (by simp)
+          · cases hc'
+            simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName]
     · intro t ta tb x y ht ha hb hx hy r hc hev
       rw [route, ht] at hc
       cases h0 : occ.ctx.constInt? 0 with
@@ -850,7 +871,14 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
           have hm : t.mem (k * x) = true := evalRel_rangeRel (evalVal_mul_int (evalVal_constant k) ha) hev
           rw [← FactsExact.const_eq h1 hy, Int.mul_comm] at hm
           exact hm
-        | none => rw [h0, h1] at hc; exact absurd hc (by simp)
+        | none =>
+          rw [h0, h1] at hc
+          have hc' : mulProducts occ.ctx t = .rel r := hc
+          rcases products t with h | h <;> rw [h] at hc'
+          · exact absurd hc' (by simp)
+          · cases hc'
+            rw [substMany_rangeRel, Term.substMany, substMany_first, substMany_second] at hev
+            exact evalRel_rangeRel (evalVal_mul_int ha hb) hev
   | div =>
     rw [← hop]
     obtain ⟨n1, n2, n3, n4⟩ := noInt (o := .div) (row0 := rowDiv) (k := divRel) rfl

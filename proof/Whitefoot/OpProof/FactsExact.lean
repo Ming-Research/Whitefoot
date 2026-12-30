@@ -1331,7 +1331,16 @@ theorem mul_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x y : Int} (
         intro _
         exact ResultFact.holds_plain.mpr
           (holds_eq ev_r (evalInt_mul (evalInt_tK _ k) ev_a2) (by rw [hk, Int.mul_comm]))
-      | none => simp [h0, h1] at hf
+      | none =>
+        simp only [h0, h1] at hf
+        cases hg : c.byGeneric with
+        | false => simp [hg] at hf
+        | true =>
+          simp only [hg, ↓reduceIte, List.mem_singleton] at hf
+          subst hf
+          apply ResultFact.holds_whenC.mpr
+          intro _
+          exact ResultFact.holds_plain.mpr (holds_eq ev_r (evalInt_mul ev_a2 ev_b2) rfl)
 
 theorem div_facts (hc : CornerHullExact) {c : FactCtx} {t : IntTy} {x y : Int} (hti : c.intTy? = some t)
     (hx : t.mem x = true) (hy : t.mem y = true) (hd : divDomain t x y = true)

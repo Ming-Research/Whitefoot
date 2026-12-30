@@ -790,6 +790,12 @@ end
 theorem Term.isRow_of_isRead {t : Term} (h : t.isRead = true) : t.isRow = false := by
   cases t <;> first | rfl | (simp [Term.isRead] at h)
 
+theorem Term.isRow_of_isOperand {t : Term} (h : t.isOperand = true) : t.isRow = false := by
+  cases t <;> first | rfl | (simp [Term.isOperand, Term.isRead] at h)
+
+theorem Term.isOperand_of_isRead {t : Term} (h : t.isRead = true) : t.isOperand = true := by
+  cases t <;> first | rfl | exact h
+
 theorem Term.isRow_of_ne {t : Term} (h : ∀ q tys args, t ≠ .row q tys args) : t.isRow = false := by
   cases t <;> first | rfl | exact absurd rfl (h _ _ _)
 

@@ -90,8 +90,7 @@ pub(super) fn check_declaration_inventory(
     declaration_by_role: &[Option<usize>],
     prelude_origins: &[super::super::PreludeDeclarationId],
     alias_issues: &[(usize, ResolutionIssue)],
-    modules: &[crate::ModuleRecord],
-    rules: crate::RuleSet,
+    modules: &super::lookup::ModuleView<'_>,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     check_inventory(
         topology,
@@ -104,7 +103,6 @@ pub(super) fn check_declaration_inventory(
         prelude_origins,
         alias_issues,
         modules,
-        rules,
         |_| true,
     )
 }
@@ -120,8 +118,7 @@ fn check_inventory(
     declaration_by_role: &[Option<usize>],
     prelude_origins: &[super::super::PreludeDeclarationId],
     alias_issues: &[(usize, ResolutionIssue)],
-    modules: &[crate::ModuleRecord],
-    rules: crate::RuleSet,
+    modules: &super::lookup::ModuleView<'_>,
     include: impl Fn(&ClassifiedRole) -> bool,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     if declarations.len() != metas.len()
@@ -154,7 +151,7 @@ fn check_inventory(
             continue;
         }
         // [FORM-3] reserves the dotless operation families and the five
-        // operation-mode words from "No source declaration or FN-9
+        // operation-mode words from "No source declaration or REL-3
         // result-datum candidate in this closed list".
         //
         // x1 deletes the prelude-origin exemption that stood here. It existed
@@ -169,11 +166,11 @@ fn check_inventory(
         if let Some((reserved_role, checked_spelling)) = reserved_role(topology, role)
             && let Some((class, inventory_ordinal)) = reserved_name(checked_spelling)
         {
-            let mechanical_fix = reserved_name_fix(rules, checked_spelling, |candidate| {
+            let mechanical_fix = reserved_name_fix(checked_spelling, |candidate| {
                 !index.with_spelling(candidate).is_empty()
             });
             return Ok(Some(ResolutionIssue {
-                rule: ResolutionRule::Form3,
+                rule: ResolutionRule::Type6,
                 origin: role.origin.clone(),
                 kind: ResolutionIssueKind::ReservedName {
                     spelling: checked_spelling.to_owned(),
@@ -182,6 +179,7 @@ fn check_inventory(
                     inventory_ordinal,
                     mechanical_fix,
                 },
+                unformed: None,
             }));
         }
         let Some(record_index) = declaration_by_role.get(role_index).and_then(|entry| *entry)
@@ -244,11 +242,12 @@ fn check_inventory(
                 .as_bytes()
                 .first()
                 .is_some_and(u8::is_ascii_lowercase)
-            && let Some(parent) = modules.get(module.index())
+            && let Some(parent) = modules.modules.get(module.index())
         {
             let mut child = parent.path().to_vec();
             child.push(declaration.spelling.clone());
             if modules
+                .modules
                 .iter()
                 .any(|module| module.is_at(parent.package(), &child))
             {
@@ -260,6 +259,7 @@ fn check_inventory(
                         conflicts: Vec::new(),
                         mechanical_fix: COLLIDES_WITH_MODULE,
                     },
+                    unformed: None,
                 }));
             }
         }
@@ -395,7 +395,7 @@ fn match_binder_issue(
         || !arm_entry_conflicts.is_empty()
     {
         return Ok(Some(ResolutionIssue {
-            rule: ResolutionRule::Gram10,
+            rule: ResolutionRule::Type6,
             origin: declaration.origin.clone(),
             kind: ResolutionIssueKind::MatchBinderFreshness {
                 spelling: declaration.spelling.clone(),
@@ -403,6 +403,7 @@ fn match_binder_issue(
                 earlier_binder,
                 arm_entry_conflicts,
             },
+            unformed: None,
         }));
     }
     Ok(None)
@@ -441,7 +442,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             prelude_conflicts,
-            declaration_collision_rule(declaration),
+            ResolutionRule::Type6,
             COLLIDES_WITH_PRELUDE,
         )));
     }
@@ -484,7 +485,7 @@ fn collision_issue(
         return Ok(Some(collision(
             declaration,
             same_scope,
-            declaration_collision_rule(declaration),
+            ResolutionRule::Type6,
             COLLIDES_IN_ONE_SCOPE,
         )));
     }
@@ -529,7 +530,7 @@ fn collision_issue(
         collision(
             declaration,
             shadows,
-            declaration_collision_rule(declaration),
+            ResolutionRule::Type6,
             if shadows_prelude {
                 COLLIDES_WITH_PRELUDE
             } else if shadows_top_level {
@@ -539,14 +540,6 @@ fn collision_issue(
             },
         )
     }))
-}
-
-const fn declaration_collision_rule(declaration: &DeclarationRecord) -> ResolutionRule {
-    if matches!(declaration.role(), DeclarationRole::Invariant) {
-        ResolutionRule::Inv1
-    } else {
-        ResolutionRule::Type6
-    }
 }
 
 fn meta_for_record(
@@ -649,6 +642,7 @@ fn collision(
             conflicts,
             mechanical_fix,
         },
+        unformed: None,
     }
 }
 

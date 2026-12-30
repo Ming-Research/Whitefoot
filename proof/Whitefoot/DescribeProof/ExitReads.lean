@@ -12,7 +12,7 @@ read through a reference parameter needs that the reference is valid and that
 its place holds something. `ReturnedReferencesValid` gives both of the machine
 in which the function returned, and `Reader.EndReads` carries them to the
 arrival at the end (`EndReads.valid`). `exitReads_of` puts these together. It
-also takes `RouteFits` and `ExitNamed`, which #2063 is to give. What they say of
+also takes `RouteFits` and `ExitNamed`, which #2189 is to give. What they say of
 names, types and variants is of the contract's formation [REL-5]. Two parts of
 `ExitNamed` are of the run: a parameter of a reference's type holds a reference,
 and a named constant that does not fold to an integer has a value in the store.
@@ -84,6 +84,19 @@ theorem readHolds_constant (bound : f.bound = []) {x : String} (look : f.lookup 
     · obtain ⟨z, rfl⟩ := Option.isSome_iff_exists.1 folded
       simp [readHolds, readAt, evalVal, bound, look, constRead, constant, here]
     · exact absurd held here
+
+/-- Normalizing a read at entry can put the entry flag on the name
+itself. Such a read uses the constant stored at entry. -/
+def ConstantRoot (τ : RelSetting) (entry now : Store) (x : String) (t : Term) : Prop :=
+  (t = .name x ∧ ConstantReads τ now x) ∨
+    (t = .entry (.name x) ∧ (τ.constant x).isSome = true ∧ (entry.get? ⟨.constant x, []⟩).isSome = true)
+
+theorem readHolds_constantRoot (bound : f.bound = []) {x : String} {t : Term} (look : f.lookup x = none)
+    (reads : ConstantRoot τ f.entry f.now x t) : readHolds τ f t = true := by
+  rcases reads with ⟨rfl, h⟩ | ⟨rfl, constant, here⟩
+  · exact readHolds_constant bound look h
+  obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 constant
+  simp [readHolds, readAt, bound, look, constRead, hk, here]
 
 end Reads
 
@@ -171,11 +184,11 @@ parameter, a binder of its route or a constant, and one that selects a referent
 reads a reference parameter: what the contract's formation gives [REL-5]. Of
 the run, a constant reaches a value in the store `now` or by its folding, and a
 parameter of a reference's type holds a reference. -/
-structure ExitNamed (σ : StateSetting) (c : Contract) (params : List (RootEntry σ.toRelSetting)) (now : Store)
+structure ExitNamed (σ : StateSetting) (c : Contract) (params : List (RootEntry σ.toRelSetting)) (entry now : Store)
     (o : Obligation) : Prop where
   roots : ∀ t ∈ o.rootReads, ∃ x, t.rootName? = some x ∧
     (x = c.result ∨ x ∈ c.params ∨ (∃ i rt, exitRoute c o = some (i, rt) ∧ ∃ b ∈ rt.binds, b.bound = x) ∨
-      (t = .name x ∧ ConstantReads σ.toRelSetting now x))
+      ConstantRoot σ.toRelSetting entry now x t)
   through : ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
     x ∈ c.params ∧ ∀ e ∈ params, e.name = x → (σ.referent e.ty).isSome = true ∧ ∀ w, e.held ≠ .owned w
 
@@ -195,9 +208,10 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     {o : Obligation} (names : sig.contract.params = sig.params.map (·.1))
     (nodup : (sig.contract.result :: sig.contract.params).Nodup)
     (frame : ExitReturnFrame σ sig st r a v params result) (kept : ParametersAtEntry act params)
-    (named : ExitNamed σ sig.contract params a.store o)
+    (named : ExitNamed σ sig.contract params a.entry a.store o)
     (route : ∀ i rt, exitRoute sig.contract o = some (i, rt) → RouteFits σ sig.contract result.ty rt)
     (valid : ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
+      (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
       ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
         σ.refValid a.history (.binding act (entryName x)) = true ∧
           ∀ q formed, held = .ref q formed → ((if atEntry then a.entry else a.store).get? q).isSome = true) :
@@ -213,7 +227,6 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     exact nodup
   generalize whole : returnFrame σ params result a.entry a.store a.history = f
   have bound : f.bound = [] := by rw [← whole]; rfl
-  have now_ : f.now = a.store := by rw [← whole]; rfl
   have found : ∀ e ∈ result :: params, f.lookup e.name = some e := fun e mem => by
     rw [← whole]
     exact lookup_named apart mem
@@ -241,7 +254,8 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     obtain ⟨refers, plain⟩ := reference e here name
     obtain ⟨p, place, held⟩ := contents e here
     rw [name] at place
-    obtain ⟨good, places⟩ := valid t mem x atEntry through p e.held place held plain
+    obtain ⟨good, places⟩ := valid t mem x atEntry through
+      (fun i rt eq b hb same => ((route i rt eq).fresh b hb).2.1 (same ▸ param)) p e.held place held plain
     refine ⟨refers, ?_, plain, fun q formed eq => ?_⟩
     · rw [history, kept e here plain, name, ← whole]
       exact good
@@ -255,7 +269,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     cases look : f.lookup x with
     | some e => exact readHolds_root bound name look (selects f rfl rfl rfl t mem x e look)
     | none =>
-      rcases sort with rfl | param | ⟨i, rt, some_, _⟩ | ⟨rfl, constant⟩
+      rcases sort with rfl | param | ⟨i, rt, some_, _⟩ | constant
       · rw [resultHere] at look
         cases look
       · obtain ⟨_, _, _, look'⟩ := paramHere x param
@@ -263,7 +277,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
         cases look
       · rw [routed] at some_
         cases some_
-      · exact readHolds_constant bound look (by rw [now_]; exact constant)
+      · exact readHolds_constantRoot bound look (by rw [← whole]; exact constant)
   | some pair =>
     obtain ⟨i, rt⟩ := pair
     have fits := route i rt routed
@@ -336,7 +350,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
           exact readHolds_root stores.2.2.2 name ((other x off).trans look)
             (selects g stores.1 stores.2.1 stores.2.2.1 t mem x e' look)
         | none =>
-          rcases sort with rfl | param | ⟨i', rt', some_, b, bmem, rfl⟩ | ⟨rfl, constant⟩
+          rcases sort with rfl | param | ⟨i', rt', some_, b, bmem, rfl⟩ | constant
           · rw [resultHere] at look
             cases look
           · obtain ⟨_, _, _, look'⟩ := paramHere x param
@@ -346,8 +360,8 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
             cases some_
             obtain ⟨fe, here, bname, _⟩ := all b bmem
             exact absurd bname (off fe here)
-          · exact readHolds_constant stores.2.2.2 ((other x off).trans look)
-              (by rw [stores.2.1, now_]; exact constant)
+          · exact readHolds_constantRoot stores.2.2.2 ((other x off).trans look)
+              (by rw [stores.1, stores.2.1, ← whole]; exact constant)
     · have differs : (tag == n) = false := beq_eq_false_iff_ne.2 same
       simp only [differs]
 

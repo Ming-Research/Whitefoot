@@ -17,12 +17,14 @@ use super::model::{
     BindingId, CheckedContainerRoot, CheckedExpression, CheckedFunction, CheckedStatement,
     CheckedType, CheckedValue, FunctionId,
 };
-use super::places::{PlaceMap, ResolvedPlace, UnprovedSeparations, places_overlap};
+use super::places::{PlaceMap, ResolvedPlace};
 use crate::NodePath;
 
 pub(in crate::semantic) mod recognize;
 pub(in crate::semantic) mod split;
 pub(in crate::semantic) mod storage;
+#[cfg(test)]
+pub(crate) mod table;
 
 pub(crate) use recognize::{ConditionalCall, conditional_call};
 pub(crate) use storage::CallStoragePair;
@@ -71,22 +73,8 @@ pub(crate) struct LoopOverlap {
     /// The `for_stmt` node.
     pub(crate) statement: NodePath,
     pub(crate) split: Split,
-    /// Resolved places written by the body, for the borrows a chunk forms;
-    /// none where the checker does not say. #2079 replaces them.
-    pub(crate) written_places: Option<Vec<ResolvedPlace>>,
-}
-
-impl LoopOverlap {
-    /// Retained writes conservatively overlap this resolved selection using
-    /// the ordinary place relation; lowering adds no separation proof. Writes
-    /// that are not known overlap every selection.
-    pub(crate) fn writes_overlap(&self, place: &ResolvedPlace) -> bool {
-        self.written_places.as_ref().is_none_or(|written| {
-            written
-                .iter()
-                .any(|written| places_overlap(&UnprovedSeparations, place, written))
-        })
-    }
+    /// As [`PermittedLoop::entered`] has them.
+    pub(crate) entered: Vec<NodePath>,
 }
 
 /// How the iterations of a permitted loop are divided.
@@ -183,7 +171,7 @@ pub(crate) enum LoopCombine {
 }
 
 impl LoopCombine {
-    /// The [OP-1] spelling the ledger prints.
+    /// The [OP-7] spelling the ledger prints.
     pub(crate) const fn spelling(self) -> &'static str {
         match self {
             Self::AddWrap => "+wrap",
@@ -231,7 +219,10 @@ pub(crate) struct PermittedLoop {
     pub(crate) shared: Vec<SharedWrite>,
     /// Whether the body writes storage that is not its iteration's own.
     pub(crate) outlives: bool,
-    pub(crate) written_places: Option<Vec<ResolvedPlace>>,
+    /// The references an iteration forms, to be written through, to entries of
+    /// a map another iteration may access too: selecting one to write may move
+    /// the others.
+    pub(crate) entered: Vec<NodePath>,
 }
 
 impl ProgramOverlap {
@@ -313,7 +304,7 @@ impl FunctionOverlap {
                     LoopOverlap {
                         statement: permitted.statement,
                         split,
-                        written_places: permitted.written_places,
+                        entered: permitted.entered,
                     }
                 })
                 .collect()

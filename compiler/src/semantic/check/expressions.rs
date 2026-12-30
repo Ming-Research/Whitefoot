@@ -52,6 +52,9 @@ pub(in crate::semantic::check) enum PlaceUseContext {
 #[derive(Clone, Copy)]
 struct PlaceUseOptions {
     explicit_move: bool,
+    /// Whether the use is a consumption [EXEC-3]: a written one, or a
+    /// position that consumes its operand however it is written.
+    consumes: bool,
     context: PlaceUseContext,
     loop_depth: usize,
 }
@@ -142,7 +145,7 @@ pub(in crate::semantic::check) struct MutationTarget {
     /// `p^` or a path below one [SET-1]. Its [REF-2] validity is judged
     /// at target evaluation, after the right-hand side.
     pub(in crate::semantic::check) through_reference: Option<DeclarationId>,
-    /// Whether the target uses the element-position judgment [MSR-2].
+    /// Whether the target uses the element-position judgment [STATE-1].
     pub(in crate::semantic::check) element: bool,
     pub(in crate::semantic::check) target: CheckedSetTarget,
     pub(in crate::semantic::check) effects: EffectSet,
@@ -331,7 +334,7 @@ impl<'unit> Checker<'_, 'unit> {
         // dead root would leave the rest uninitialized.
         if !local.live && !suffixes.is_empty() {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                SemanticRule::Own17,
                 node,
                 SemanticIssueKind::UseAfterMove {
                     mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
@@ -456,10 +459,7 @@ impl<'unit> Checker<'_, 'unit> {
         // written forms an `expr` selects between, so the two shapes share
         // every judgment below and differ only in where the operator and the
         // second operand hang.
-        if matches!(
-            self.types.declarations.tree.production(node)?,
-            Production::ClauseExpr | Production::Relation
-        ) {
+        if self.types.declarations.tree.production(node)? == Production::Relation {
             return self.check_clause_expression(
                 context,
                 node,
@@ -486,7 +486,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// around one operator, or a truth operation over relations. Each side is
     /// an affine expression of its own, whose factors may be a `call` and
     /// which therefore admits a measure term displaced by an affine
-    /// expression on either side of the operator [MSR-5].
+    /// expression on either side of the operator [REL-2].
     fn check_clause_expression(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -530,7 +530,6 @@ impl<'unit> Checker<'_, 'unit> {
                 let operation = self.types.declarations.infix_operation(operator)?;
                 self.types.preflight_value_equality(
                     context,
-                    node,
                     operation,
                     &[left, right],
                     bindings,
@@ -568,12 +567,12 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// One `affine_expr`, `affine_term`, or `affine_factor` of a contract
-    /// clause [MSR-5].
+    /// clause [REL-2].
     ///
     /// `terms` bounds an `affine_expr`'s left-associative fold to its first
     /// `terms` `affine_term` children, so `a + b - c` is `(a + b) - c` with
     /// no rewriting of the source tree. Its `+`, `-`, and `*` denote the
-    /// mathematical integer expression [INV-1] fixes; the [OP-1] rows named
+    /// mathematical integer expression [REL-3] fixes; the [OP-7] rows named
     /// here are the exact ones, which carry no domain obligation of their own
     /// because a clause is never evaluated.
     fn check_clause_affine(
@@ -733,7 +732,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
-    /// [OP-1] (ii) infix resolution: the operator token selects the row.
+    /// [OP-7] (ii) infix resolution: the operator token selects the row.
     ///
     /// [GRAM-9] admits exactly one operation per expression, so there is no
     /// precedence to apply — the left operand is the `expr`'s own atom and
@@ -830,16 +829,6 @@ impl<'unit> Checker<'_, 'unit> {
         loop_depth: usize,
         place_context: PlaceUseContext,
     ) -> Result<TypedExpression, CheckStop> {
-        let FunctionContext { check_context, .. } = context;
-        if let Some(value) = self
-            .types
-            .postcondition_result_placeholder(check_context, node)?
-        {
-            return Ok(TypedExpression::owned(
-                CheckedExpression::Constant(value),
-                EffectSet::NONE,
-            ));
-        }
         if let Some(literal) = self
             .types
             .declarations
@@ -865,17 +854,19 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Place)?
         {
+            let explicit_move = self
+                .types
+                .declarations
+                .tree
+                .has_fixed(node, FixedTerminal::Move)?;
             let value = self.check_place_use(
                 context,
                 node,
                 place,
                 bindings,
                 PlaceUseOptions {
-                    explicit_move: self
-                        .types
-                        .declarations
-                        .tree
-                        .has_fixed(node, FixedTerminal::Move)?,
+                    explicit_move,
+                    consumes: explicit_move,
                     context: place_context,
                     loop_depth,
                 },
@@ -949,12 +940,10 @@ impl<'unit> Checker<'_, 'unit> {
                 context, use_node, constant, &suffixes, bindings, options,
             );
         }
-        // [OP-15, MSR-1] a measure is read over the place written before it,
-        // and [ENT-2] clause (b) forms that place with subscripts as well as
-        // field selections: `rows[0_u64].len` is a measure only when the
-        // selected element type is measured; otherwise it is its field.
-        // The subscript inside
-        // the place keeps its ordinary [OP-4] obligation.
+        // [OP-15, MSR-1] a measure is read over the place written before it, and [REL-2] forms that
+        // place with subscripts as well as field selections: `rows[0_u64].len` is a measure only
+        // when the selected element type is measured; otherwise it is its field. The subscript
+        // inside the place keeps its ordinary [OP-4] obligation.
         if let Some(measure) = self.types.declarations.trailing_measure_member(&suffixes)?
             && let Some(subscript) = self.indexing_subscript(
                 check_context,
@@ -988,6 +977,7 @@ impl<'unit> Checker<'_, 'unit> {
                 options,
             );
         }
+        // [REL-5] an entry former outside a relation is refused before here.
         if !self.types.declarations.tree.children(pbase)?.is_empty() {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         }
@@ -1026,20 +1016,26 @@ impl<'unit> Checker<'_, 'unit> {
                         );
                     }
                     if options.explicit_move {
-                        return self.types.declarations.issue_node(
-                            SemanticRule::Own1,
+                        let consumption = self.ownership_issue(
+                            check_context,
+                            node,
+                            local.ty,
+                            true,
+                            Some(local.mode),
+                            None,
+                        )?;
+                        // The rejection is certain, whether or not the
+                        // reference is still valid [REF-2, DIAG-4].
+                        self.defer_moved_reference(
+                            check_context,
                             use_node,
-                            self.ownership_issue(
-                                check_context,
-                                node,
-                                local.ty,
-                                true,
-                                Some(local.mode),
-                                None,
-                            )?,
-                        );
+                            node,
+                            local.ty,
+                            consumption,
+                        )?;
+                    } else {
+                        self.check_bare_reference_valid(&local, use_node, node)?;
                     }
-                    self.check_reference_valid(&local, use_node)?;
                     return Ok(TypedExpression {
                         expression: CheckedExpression::Binding {
                             carrier: self.types.declarations.tree.path(use_node)?.clone(),
@@ -1077,14 +1073,14 @@ impl<'unit> Checker<'_, 'unit> {
                 let copy = self.types.is_copy_type(check_context, ty)?;
                 if options.explicit_move && copy && Checker::judges_class_spelling(check_context) {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.misspelled_use_rule(node, options.consumes)?,
                         use_node,
                         self.ownership_issue(check_context, node, ty, true, None, None)?,
                     );
                 }
                 if !copy && !options.explicit_move {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.misspelled_use_rule(node, options.consumes)?,
                         use_node,
                         self.ownership_issue(check_context, node, ty, false, None, None)?,
                     );
@@ -1170,7 +1166,7 @@ impl<'unit> Checker<'_, 'unit> {
                         .types
                         .places
                         .one(&ResolvedPlace::fields(local.binding, fields.clone()));
-                    self.record_held_write(use_node, &moved);
+                    self.body.note_atomic_write(use_node, &moved);
                     self.types.invalidate_references(
                         bindings,
                         &moved,
@@ -1309,8 +1305,8 @@ impl<'unit> Checker<'_, 'unit> {
                         declaration: supplied,
                         ty,
                     },
-                    // The one source-canonical symbolic instance keeps the
-                    // declaration-anchored constant [ENT-2] clause (c) fixes.
+                    // The one source-canonical symbolic instance keeps the declaration-anchored
+                    // constant [REL-2] fixes.
                     _ => CheckedValue::ConstGeneric { declaration, ty },
                 };
                 Ok(TypedExpression::owned(
@@ -1342,7 +1338,7 @@ impl<'unit> Checker<'_, 'unit> {
                 let constant = self.types.constant(constant)?;
                 if !self.types.is_copy_type(check_context, constant.ty)? {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        SemanticRule::Own16,
                         use_node,
                         self.ownership_issue(
                             check_context,
@@ -1409,6 +1405,18 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Const2,
                 node,
                 SemanticIssueKind::ImmutableSetTarget,
+            );
+        }
+        // [TYPE-2] condition 3: a measure is no target in any module. A range's length reaches here, because its place is the
+        // elements the reference names and no field of a declared shape.
+        if let Some(measure) = place.measure {
+            return self.types.declarations.issue_node(
+                SemanticRule::Type2,
+                node,
+                SemanticIssueKind::ReadonlyWriteTarget {
+                    spelling: measure.spelling().to_owned(),
+                    mechanical_fix: Checker::READONLY_WRITE_TARGET_FIX,
+                },
             );
         }
         let places = &place.resolved.members;
@@ -1496,6 +1504,7 @@ impl<'unit> Checker<'_, 'unit> {
             bindings,
             PlaceUseOptions {
                 explicit_move,
+                consumes: true,
                 context: PlaceUseContext::Ordinary,
                 loop_depth,
             },
@@ -1568,7 +1577,7 @@ impl<'unit> Checker<'_, 'unit> {
             {
                 return self.types.declarations.issue_node(
                     SemanticRule::Gram8,
-                    written,
+                    node,
                     SemanticIssueKind::InvalidConstructionFields {
                         constructor: constructor_name,
                         declared_fields: site.shape.fields.clone(),
@@ -1599,6 +1608,10 @@ impl<'unit> Checker<'_, 'unit> {
         };
         let mut fields = Vec::with_capacity(operands.len());
         for ((value, atom), declared) in operands.into_iter().zip(atoms).zip(&declared_fields) {
+            if self.types.declarations.is_no_implicit_read(&value) {
+                let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
+                return self.types.reject_reference(atom, &value, &expected);
+            }
             if value.expression.ty() != declared.ty {
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,
@@ -1622,14 +1635,12 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let carrier = self.types.declarations.tree.path(node)?.clone();
         let expression = match site.variant {
-            // A struct with region parameters declares generics, so it
-            // declares no type invariant [TYPE-11].
+            // A generic struct's invariants have no obligation records.
             None => CheckedExpression::ConstructStruct {
                 carrier,
                 nominal,
                 fields,
                 invariants: Vec::new(),
-                invariant_arguments: Vec::new(),
             },
             Some(variant) => CheckedExpression::ConstructEnum {
                 carrier,
@@ -1856,7 +1867,6 @@ impl<'unit> Checker<'_, 'unit> {
                             nominal: constructor_name,
                             mechanical_fix: super::repairs::opaque_struct_constructed(
                                 self.types.opaque_struct_kind(declaration)?,
-                                self.types.declarations.rule_set(),
                             )
                             .to_owned(),
                         },
@@ -1955,7 +1965,6 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let mut fields = Vec::with_capacity(written_fields.len());
-        let mut operands = Vec::with_capacity(written_fields.len());
         let mut effects = EffectSet::NONE;
         for (written, declared) in written_fields.into_iter().zip(&declared_fields) {
             if self
@@ -1967,7 +1976,7 @@ impl<'unit> Checker<'_, 'unit> {
             {
                 return self.types.declarations.issue_node(
                     SemanticRule::Gram8,
-                    written,
+                    node,
                     SemanticIssueKind::InvalidConstructionFields {
                         constructor: constructor_name,
                         declared_fields: declared_field_names,
@@ -1981,6 +1990,10 @@ impl<'unit> Checker<'_, 'unit> {
                 .first_child_with(written, Production::Atom)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             let value = self.check_atom(context, atom, bindings, loop_depth)?;
+            if self.types.declarations.is_no_implicit_read(&value) {
+                let expected = self.types.checked_value_name(CheckedMode::Own, declared.ty)?;
+                return self.types.reject_reference(atom, &value, &expected);
+            }
             if value.expression.ty() != declared.ty {
                 return self.types.declarations.issue_node(
                     SemanticRule::Type5,
@@ -2000,23 +2013,16 @@ impl<'unit> Checker<'_, 'unit> {
                     },
                 );
             }
-            effects = effects.union(value.effects.clone());
-            fields.push(value.expression.clone());
-            operands.push((atom, declared.ty, value));
+            effects = effects.union(value.effects);
+            fields.push(value.expression);
         }
         let expression = match constructor {
-            Constructor::Struct(nominal) => {
-                let carrier = self.types.declarations.tree.path(node)?.clone();
-                let (invariants, invariant_arguments) =
-                    self.construction_invariants(context, &carrier, nominal, &operands, bindings)?;
-                CheckedExpression::ConstructStruct {
-                    carrier,
-                    nominal,
-                    fields,
-                    invariants,
-                    invariant_arguments,
-                }
-            }
+            Constructor::Struct(nominal) => CheckedExpression::ConstructStruct {
+                carrier: self.types.declarations.tree.path(node)?.clone(),
+                nominal,
+                fields,
+                invariants: self.carried_invariants(CheckedType::Nominal(nominal)),
+            },
             Constructor::Enum { nominal, variant } => CheckedExpression::ConstructEnum {
                 carrier: self.types.declarations.tree.path(node)?.clone(),
                 nominal,
@@ -2075,7 +2081,7 @@ impl<'unit> DeclarationInventory<'unit> {
         }
         spelling
     }
-    /// The [OP-1] row one `affine_add_op` names [GRAM-4].
+    /// The [OP-7] row one `affine_add_op` names [GRAM-4].
     fn affine_add_operation(&self, operator: NodeId) -> Result<CheckedIntegerOperation, CheckStop> {
         let [terminal] = self.tree.direct_token_indices(operator)? else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
@@ -2096,7 +2102,7 @@ impl<'unit> DeclarationInventory<'unit> {
             .first_child_with(tail, Production::CompareOp)?
             .ok_or_else(|| SemanticCompilerFailure::InvalidCanonicalTree.into())
     }
-    /// [OP-1] the exact operator token, and the row it spells.
+    /// [OP-7] the exact operator token, and the row it spells.
     ///
     /// Bare `+ - * / %` are proof-required exact rows; `defined` names their
     /// total Bool domain queries. The remaining suffixes keep their existing
@@ -2179,7 +2185,7 @@ impl<'unit> TypeContext<'unit> {
             super::linearity::LinearityClass::Linear
         ) {
             return self.declarations.issue_node(
-                SemanticRule::Win3,
+                SemanticRule::Win4,
                 node,
                 SemanticIssueKind::LinearAssignmentTarget {
                     target_type: self.checked_type_name(ty)?,
@@ -2215,36 +2221,6 @@ impl<'unit> TypeContext<'unit> {
         } else {
             format!("{mode} {ty}")
         })
-    }
-    /// Aggregate constants need the same concrete type spelling as checker
-    /// payloads, including generic arguments absent from interned names.
-    pub(in crate::semantic::check) fn diagnostic_constant_type_spellings(
-        &self,
-    ) -> HashMap<CheckedType, String> {
-        let mut spellings = HashMap::new();
-        let mut pending = self
-            .checked_constants
-            .iter()
-            .map(|constant| &constant.value)
-            .collect::<Vec<_>>();
-        while let Some(value) = pending.pop() {
-            match value {
-                crate::semantic::CheckedValue::Array { elements, .. } => {
-                    pending.extend(elements);
-                }
-                crate::semantic::CheckedValue::Struct { ty, fields }
-                | crate::semantic::CheckedValue::Enum { ty, fields, .. } => {
-                    if !spellings.contains_key(ty)
-                        && let Ok(name) = self.checked_type_name(*ty)
-                    {
-                        spellings.insert(*ty, name);
-                    }
-                    pending.extend(fields);
-                }
-                _ => {}
-            }
-        }
-        spellings
     }
 
     pub(super) fn checked_type_name(&self, ty: CheckedType) -> Result<String, CheckStop> {
