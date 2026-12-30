@@ -67,6 +67,25 @@ theorem ReturnValue.formRef {p : RPlace T} {z : Sel}
     ReferenceKinds.events_formed formed body atNode _ event
   exact ⟨decl, z, sel, resolved.trans (beq_iff_eq.mp check)⟩
 
+/-- Slices and key selections carry their own base even if the list of
+elements is empty. The event, not the number of elements, fixes the mode. -/
+theorem ReturnValue.range {base : RunBase} {es keys : List Place}
+    (formed : referencesFormed prog table start = true)
+    (body : prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (event : (base.keyed = false ∧ ∃ p lo hi, Ev.formRange x p lo hi ∈ node.evs) ∨
+      (base.keyed = true ∧ ∃ p q i, Ev.formEntries x p q i ∈ node.evs))
+    (decl : ∃ ty, b.decl? x = some (ty, .ref)) :
+    ReturnValue b (table fn) x (.range base es keys) := by
+  refine ⟨decl, .elems base es, rfl, ?_⟩
+  change some base.keyed = table fn x
+  rcases event with ⟨mode, p, lo, hi, mem⟩ | ⟨mode, p, q, i, mem⟩
+  · have check : (table fn x == some false) = true :=
+      ReferenceKinds.events_formed formed body atNode _ mem
+    rw [mode, beq_iff_eq.mp check]
+  · have check : (table fn x == some true) = true :=
+      ReferenceKinds.events_formed formed body atNode _ mem
+    rw [mode, beq_iff_eq.mp check]
+
 /-- An inner member changes the classification evidence of the outer
 binding only when it actually writes. An outer value is not required
 before the first write. -/
@@ -110,18 +129,29 @@ theorem eventAtTurn (run : RunTo c env ms n) (event : (ms n).trace[i]? = some e)
 
 /-- The actual held value fixes the targets and support in the record.
 In particular a member declaration needs no incoming reference to look up. -/
-theorem lastReturnBinding (run : RunTo c env ms n)
+theorem lastReturnBinding (run : RunTo c env ms n) (member : own.1 ≠ [])
     (log : ExitHistory.Logged (ms n).store (ms n).trace)
     (get : (ms n).store.root? (.binding own x) = some v)
     {ts : List Place} (targets : v.targets = some ts) :
     ∃ (k : Nat) (ev : Event), lastBind (ms n).trace (.binding own x) = some (k, ts, v.support) ∧
       ev.kind = .refBind (.binding own x) ts v.support ∧
-      ((ms 0).trace[k]? = some ev ∨
-        ∃ j < n, ∃ src, stepAt c env (ms j) src = some (ms (j + 1)) ∧
+      ∃ j < n, ∃ src, stepAt c env (ms j) src = some (ms (j + 1)) ∧
           (ms j).trace.size ≤ k ∧ (ms (j + 1)).trace[k]? = some ev ∧
-          ev ∈ stepEvents (ms j) (ms (j + 1))) := by
+          ev ∈ stepEvents (ms j) (ms (j + 1)) := by
   obtain ⟨k, _, last, ev, atEv, kind⟩ := log _ v ts get targets
-  exact ⟨k, ev, last, kind, eventAtTurn run atEv⟩
+  refine ⟨k, ev, last, kind, ?_⟩
+  rcases eventAtTurn run atEv with entry | step
+  · rw [run.1] at entry
+    have mem := List.mem_of_getElem? (Array.getElem?_toList.trans entry)
+    obtain ⟨_, _, _, ⟨_, _, _, create | share⟩ | ⟨_, _, _, _, _, bind⟩⟩ := Machine.start_event mem
+    · rw [kind] at create
+      cases create
+    · rw [kind] at share
+      cases share
+    · rw [kind] at bind
+      have eq := (Root.binding.inj (EvKind.refBind.inj bind).1).1
+      exact (member (congrArg Prod.fst eq)).elim
+  · exact step
 
 end Prefix
 
