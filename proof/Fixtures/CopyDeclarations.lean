@@ -1,7 +1,4 @@
-import Whitefoot.SafetyProof.LaunchBatch
-import Whitefoot.SafetyProof.LaunchCopies
-import Whitefoot.ConcurrencyProof.MemberLineage.Paths
-import Whitefoot.CallProof.CopyOrigins
+import Whitefoot.CallProof.CopyDeclarations
 
 namespace MemberProbe.CopyDeclarations
 open Kernel Kernel.CallProof Kernel.MemberEntry

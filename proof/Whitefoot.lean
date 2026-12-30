@@ -1799,6 +1799,7 @@ import Whitefoot.SafetyProof.LaunchHeader
 import Whitefoot.SafetyProof.LaunchInputs
 import Whitefoot.SafetyProof.LaunchValues
 import Whitefoot.SafetyProof.LaunchCopies
+import Whitefoot.CallProof.CopyDeclarations
 import Whitefoot.SafetyProof.LaunchCapture
 import Whitefoot.SafetyProof.SourceValues
 import Whitefoot.SafetyProof.MemberLaunch
