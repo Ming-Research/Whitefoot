@@ -142,4 +142,6 @@ example {a : AState T} {h : Holder T} {l : Loc T}
 
 #print axioms Kernel.CaptureArrival.tracked_prefix
 
+#print axioms Kernel.CaptureArrival.Landing.other
+
 end NestedCaptures
