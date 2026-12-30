@@ -1203,6 +1203,7 @@ import Whitefoot.CallProof.MemberContributions
 import Whitefoot.CallProof.MemberFull
 import Whitefoot.CallProof.MemberWrites
 import Whitefoot.CallProof.MemberWriteTypes
+import Whitefoot.CallProof.WriteContributions
 import Whitefoot.CallProof.MemberChildren
 import Whitefoot.CallProof.MemberOperands
 import Whitefoot.CallProof.MemberRoots
