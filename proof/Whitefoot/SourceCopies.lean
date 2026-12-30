@@ -1500,6 +1500,40 @@ private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) 
     · exact ((SourceNames.scopeAt hf _).lookup e).plain
     · cases e
 
+/-- The launch filter keeps the entire pre-read list. The lookup is at
+the binding's physical home. No dereference or target validity is needed. -/
+theorem preparedRefs {f : SourceFn} {site : SourceSite} {pt : SourcePt} {inside : Option MemberAt}
+    {store : Store} {home : String → ActId} {refs : List (String × Held)}
+    (fnNames : FnNames f) (names : refs.map Prod.fst = usedRefs f site.positions)
+    (plain : StorePlain store)
+    (saved : ∀ z ∈ refs, store.root? (.binding (home z.1) z.1) = some z.2)
+    (typed : ∀ z ∈ refs, z.2.targets.isSome = true) :
+    ({ pt with caller := some (.launch none refs inside) } : SourcePt).refs = refs := by
+  simp only [SourcePt.refs]
+  apply List.filter_eq_self.mpr
+  intro z hz
+  have listed : z.1 ∈ usedRefs f site.positions := names ▸ List.mem_map_of_mem (f := Prod.fst) hz
+  have ordinary : z.1.startsWith copyPrefix = false := usedRefs_plain fnNames _ _ listed
+  have open_ := plain _ _ (saved z hz)
+  exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨typed z hz, by rw [ordinary]; rfl⟩,
+    List.all_eq_true.mpr fun p hp => Place.isOpen_iff.mpr (open_ p hp)⟩
+
+/-- A direct call's private operand names precede every saved reference,
+even when that call itself only uses some of them. -/
+theorem directCallInputs {site : SourceSite} {f : SourceFn} {act : ActId} {p : SPos} {pi : PosInfo}
+    {refs : List (String × Held)} {entry : SourcePt × List (String × Held)}
+    (atPos : posInfo f p = some pi) (call : callStatement prm src pi.stmt = true)
+    (made : siteMember prm src site f none act refs p = .ok entry) :
+    entry = (site.entry act p, memberBindings act pi ++ refs) := by
+  unfold siteMember at made
+  rw [atPos] at made
+  cases move : partMove? pi.scope pi.stmt with
+  | some _ => simp [move] at made
+  | none =>
+    cases leads : site.leadsOn f p with
+    | false => simp [move, leads] at made
+    | true => simpa [move, leads, call] using made.symm
+
 private theorem readRefs_plain (home : String → ActId) {k : List (String × Held) → Row SourcePt}
     (rest : ∀ refs, RowPlain (k refs)) :
     ∀ (names : List String) (read : List (String × Held)), NamesPlain names → RowPlain (readRefs home names read k)
