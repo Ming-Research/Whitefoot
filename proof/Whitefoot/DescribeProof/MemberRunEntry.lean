@@ -67,6 +67,60 @@ theorem firstStore :
         .inr ⟨m, before, from_, a.frame, rfl, old,
           ⟨live, y, look, active, pending, mode, fs, head⟩, rfl, step⟩⟩
 
+/-- A first record rules out any earlier ready source row at the
+same key, even if the strand has changed physical frames since then. -/
+theorem unseen {prior : ReadOrigins.History} {t : Machine SourcePt}
+    {rest : ReadOrigins.History} {g : Frame SourcePt}
+    (sites : (R.code src).sites.isEmpty = false)
+    (path : Execution (R.started src start received) env prior)
+    (missing : recordOf R src (prior.map (Machine.asStatements (R.code src))) s act = none)
+    (sub : t :: rest <:+ prior) (ready : Ready t s g) (on : (R.code src).between g.point = false) :
+    g.readAct ≠ act := by
+  intro same
+  have earlier := execution_suffix _ _ _ path sub
+  obtain ⟨r, record, _⟩ := viewed_record sites earlier (viewed_ready sites ready on)
+  rw [frame_reads, same] at record
+  let view := Machine.asStatements (R.code src)
+  have keep : ∀ front : ReadOrigins.History,
+      (recordOf R src ((front ++ t :: rest).map view) s act).isSome = true := by
+    intro front
+    induction front with
+    | nil =>
+      change (recordOf R src (view t :: rest.map view) s act).isSome = true
+      rw [record]
+      rfl
+    | cons _ _ ih => exact recordOf_later ih
+  obtain ⟨front, eq⟩ := sub
+  have has := keep front
+  rw [eq, missing] at has
+  cases has
+
+/-- At a first arrival after the start, either the strand itself
+stepped or the step created it. An unchanged strand would already
+have had a record at the same reading activation. -/
+theorem firstTurn {m u : Machine SourcePt} {before : ReadOrigins.History}
+    {f : Frame SourcePt} {from_ : StepSource}
+    (sites : (R.code src).sites.isEmpty = false)
+    (path : Execution (R.started src start received) env (m :: before))
+    (step : stepAt (R.started src start received) env m from_ = some u)
+    (missing : recordOf R src ((m :: before).map (Machine.asStatements (R.code src))) s f.readAct = none)
+    (ready : Ready (u.asStatements (R.code src)) s f) :
+    u.strand? s ≠ m.strand? s ∧
+      (s = from_.concerns ∨ m.strand? s = none ∧ ∃ e ∈ stepEvents m u, e.kind = .start s) := by
+  have changed : u.strand? s ≠ m.strand? s := by
+    intro same
+    obtain ⟨g, raw, on, rfl⟩ := ready_viewed sites ready
+    rw [frame_reads] at missing
+    exact unseen sites path missing (List.suffix_refl _)
+      (ready_of_same (running_of_stepAt step) raw same) on rfl
+  refine ⟨changed, ?_⟩
+  by_cases own : s = from_.concerns
+  · exact .inl own
+  exact .inr ((frameRecords (Started SiteCode) SourcePt _ _ _ _ _ (newest_reached path) step).1 s own changed)
+
+#print axioms unseen
+#print axioms firstTurn
+
 section Caller
 
 variable {Ty : Type} [DecidableEq Ty] {Q : SeqRun (Started SiteCode) SourcePt Ty}

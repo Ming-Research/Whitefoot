@@ -35,7 +35,7 @@ private theorem fromRecord {r : ArrivalRecord SourcePt}
     FromRecord R src fn site f.readAct r a n := by
   obtain ⟨eq, pos, _, phase, call⟩ := RunLaunches.site_point at_ form
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some body
-  have name : fn.name = site.fn := eq_of_beq (List.find?_some body)
+  have name : fn.name = site.fn := by simpa using List.find?_some body
   let pt : SourcePt := { fn := site.fn, pos := site.first }
   have point : SPt.of f.point = SPt.of pt := by
     rw [SPt.of_plain (pt := pt) rfl]

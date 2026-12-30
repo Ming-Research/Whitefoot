@@ -40,7 +40,7 @@ theorem selectedBinding {R : Reader} {src : SourceProgram} {site : SourceSite} {
     subst a
     subst n
     refine .inl ⟨rfl, ?_⟩
-    have name : fn.name = site.fn := eq_of_beq (List.find?_some body)
+    have name : fn.name = site.fn := by simpa using List.find?_some body
     let pt : SourcePt := { fn := site.fn, pos := site.first }
     have point : SPt.of (g.asStatement names).point = SPt.of pt := by
       rw [SPt.of_plain (pt := pt) rfl]
