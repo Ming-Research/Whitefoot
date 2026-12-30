@@ -452,7 +452,7 @@ theorem binder_snoc {x y : String} {b c : SPos} {i j : Nat}
     (eq : binderName x (b ++ [i]) = binderName y (c ++ [j])) : b ++ [i] = c ++ [j] := by
   cases b <;> cases c <;> exact binder_position eq
 
-private theorem scope_keeps (keeps : Tree → SPos → List (String × String)) :
+theorem scope_keeps (keeps : Tree → SPos → List (String × String)) :
     ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
       ∀ e ∈ env, e ∈ scopeIn keeps ss b pos env
   | [], _, _, _, _, mem => mem

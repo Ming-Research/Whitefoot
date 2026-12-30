@@ -66,6 +66,59 @@ theorem InScope.owned {c : SiteCode} {m : Machine SourcePt} {g : Frame SourcePt}
     | owned => cases target
     | ref | range => cases plain
 
+/-- Even a local whose scope ended is seen if its declaration lies outside
+the member. The only remaining binding roots are internal declarations
+and the machine's hidden counted-loop captures. -/
+theorem bindingOrigin (info : posInfo fn p = some pi) (root : n ∈ bindingRoots fn) :
+    n ∈ namesOutside fn p pi.here ∨
+    (∃ q : SPos, p.isPrefixOf q = true ∧ ∃ x, n = binderName x q) ∨
+    (∃ q ∈ fnPositions fn, n ∈ countedCaptures q) := by
+  unfold bindingRoots at root
+  rcases List.mem_append.mp root with param | localName
+  · left
+    unfold posInfo at info
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp info
+    apply List.mem_append_left
+    apply List.mem_append_left
+    change n ∈ scopeOfPoint fn p 0
+    apply List.mem_append_right
+    unfold rootsBefore
+    refine List.mem_map.mpr ⟨(n, n), ?_, rfl⟩
+    exact FormsProof.scope_keeps _ _ _ _ _ _ (List.mem_map.mpr ⟨n, List.mem_reverse.mpr param, rfl⟩)
+  obtain ⟨q, hq, atName⟩ := List.mem_flatMap.mp localName
+  cases atQ : stmtAt fn.body q with
+  | none => rw [atQ] at atName; cases atName
+  | some t =>
+    rw [atQ] at atName
+    have external : n ∈ (if p.isPrefixOf q then [] else (bindsAfter t).map (binderName · q)) ++
+        (List.range (blocksOf t).length).flatMap (fun k =>
+          if p.isPrefixOf (q ++ [k]) then [] else (bindsIn t k).map (binderName · (q ++ [k]))) →
+        n ∈ namesOutside fn p pi.here := by
+      intro mem
+      apply List.mem_append_left
+      apply List.mem_append_right
+      unfold boundOutside
+      exact List.mem_flatMap.mpr ⟨q, hq, by rw [atQ]; exact mem⟩
+    rcases List.mem_append.mp atName with declared | captures
+    · rcases List.mem_append.mp declared with after | block
+      · cases inside : p.isPrefixOf q with
+        | false => exact .inl (external (List.mem_append_left _ (by simpa [inside] using after)))
+        | true =>
+          obtain ⟨x, _, eq⟩ := List.mem_map.mp after
+          exact .inr (.inl ⟨q, inside, x, eq.symm⟩)
+      · obtain ⟨k, hk, bound⟩ := List.mem_flatMap.mp block
+        cases inside : p.isPrefixOf (q ++ [k]) with
+        | false =>
+          exact .inl (external (List.mem_append_right _
+            (List.mem_flatMap.mpr ⟨k, hk, by simpa [inside] using bound⟩)))
+        | true =>
+          obtain ⟨x, _, eq⟩ := List.mem_map.mp bound
+          exact .inr (.inl ⟨q ++ [k], inside, x, eq.symm⟩)
+    · split at captures
+      · exact .inr (.inr ⟨q, hq, captures⟩)
+      · cases captures
+
+#print axioms bindingOrigin
 #print axioms firstOutside
 #print axioms InScope.owned
 
