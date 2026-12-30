@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldCalls
 import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 import Whitefoot.DescribeProof.HostWriteBack
 import Whitefoot.DescribeProof.ListCallsFill
@@ -85,10 +86,13 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     (shape : Code.rowAt (R.code src) g.point g.act = targetRow (fun q _ => q) (R.params src) (R.source src)
       g.readAct scope fuel target trees (listSlot f.readAct i) (some next))
     (plain : ScopePlain scope)
-    (history : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
-      partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
-      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
-      historyLeft (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) a2 a2 name.2 = true)
+    {atEnd : Machine SourcePt} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {values : List Held}
+    (granted : HostGives R src made g strand store host owned writes params result.held values)
+    (wrote : HostWrote (m :: prior) s made earlier g strand store events host owned waits
+      (listSlot f.readAct i) writes next result.held values atEnd)
+    (history : a2.history = R.history src atEnd.trace)
+    (refs : RefsLast (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) f.readAct atEnd.trace a2)
     (valid : ∀ r ∈ st.roots, (R.setting src).refValid a2.history (.binding f.readAct r.1) =
       refValid m.trace (.binding f.readAct r.1)) :
     ReceivesDelivery R src m prior s f ed c st a1 args a2 result := by
@@ -123,7 +127,18 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     rw [Others.read_ready (h.runsAt free current).toLandsAt ready]
     exact ready_own (h.runsAt free current).toLandsAt ready
   obtain ⟨none_, roots, out, took, versions⟩ :=
-    listed_leaves (value := result.held) h known stage at_ here land history follow
+    listed_leaves (a2 := a2) (value := result.held) h known stage at_ here land
+      (fun x move name found moves held _ => by
+        have sourceRow := row.row
+        rw [here.source_of_non_goto row.row (fun _ eq => by cases eq)] at sourceRow
+        have off := listed_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage
+          found moves (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source)
+          direct sourceRow trivial name held
+        rw [← here.own, row.own] at off
+        refine host_operand_left (x := name.2) h free so.execution row granted wrote ?_ history refs off
+        obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held
+        rw [places, at_.place, ← row.own]
+        exact reading_place (binder_own _ _)) follow
   rw [none_]
   refine ⟨a2, out, took, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, ?_⟩
   refine Arrivals.taken_result h.validity ?_ (ExitHistory.recordedAt (h.runsAt free current).source)

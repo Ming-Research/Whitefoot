@@ -477,7 +477,7 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
       have own := here.source_of_non_goto ran fun _ eq => by cases eq
       rw [own] at ran
       exact listed_unselected h.reads here.mem here.fn_ here.named here.caller here.stands stage found moves
-        (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (reach_straight here) ran
+        (M := made) (s := s) (ExitHistory.recording (h.runsAt free reach).source) (reach_straight here) ran trivial
         name held)
     follow
   intro S
