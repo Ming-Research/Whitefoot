@@ -173,8 +173,8 @@ fn an_entry_build_is_reused_across_spellings_of_the_same_paths() {
     assert_eq!(refused.kind(), driver::CompilationFailureKind::Source);
 }
 
-/// Real host spellings reuse a waiting entry's code while its wait constants
-/// and lock comments name the path each invocation used to read the record.
+/// Real host spellings reuse a waiting entry's code and runtime locations.
+/// Its lock comments name the path each invocation used to read the record.
 #[test]
 fn a_waiting_entry_reuses_code_and_rebinds_each_host_spelling() {
     let tree = SourceTree::new("waiting-build");
@@ -235,9 +235,7 @@ fn a_waiting_entry_reuses_code_and_rebinds_each_host_spelling() {
         let (module, reused, display) = build(spelling, Some(&cache));
         assert_eq!(reused, index != 0, "{spelling:?}");
         assert_eq!(module, build(spelling, None).0, "{spelling:?}");
-        let description = format!(
-            "waits for the guard of the atomic statement at {display}:3:3\0"
-        );
+        let description = "waits for the guard of the atomic statement at pkg/main.wf:3:3\0";
         let literal = description
             .bytes()
             .map(|byte| format!("\\{byte:02X}"))
