@@ -291,9 +291,9 @@ private theorem return_cursor {P : Type} {st : Strand P} {own : ActId}
           subst eq
           have tail : ∀ y ∈ xs, y ∈ names := fun y h => left y (List.mem_cons_of_mem _ h)
           by_cases skip : HandBack.departing own v = true
-          · simp only [if_pos skip]
+          · simp only [ite_eq_left skip]
             exact .ready tail
-          · simp only [if_neg skip]
+          · simp only [ite_eq_right skip]
             exact .pending (left x List.mem_cons_self) tail get (Bool.eq_false_iff.mpr skip)
     | pending _ left _ _ =>
       cases move

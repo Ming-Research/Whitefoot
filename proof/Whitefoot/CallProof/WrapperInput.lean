@@ -13,26 +13,26 @@ A whole call using ordinary member rows does not have this role. -/
 
 namespace Kernel.CallProof.WrapperInput
 
-variable {pt : SourcePt} {args : Launch.Args} {given now : Store}
+variable {pt : SourcePt} {args : Launch.Args} {installedStore now : Store}
   {wrapper caller : ActId} {key : String} {fr : Frame SourcePt} {a : Access}
 
 /-- A direct read of a named argument. The same physical read is
 checked against both the installed input and its access prefix. -/
-def checks (pt : SourcePt) (args : Launch.Args) (given : Store) (wrapper caller : ActId)
+def checks (pt : SourcePt) (args : Launch.Args) (installedStore : Store) (wrapper caller : ActId)
     (key : String) (fr : Frame SourcePt) (now : Store) (a : Access) : Bool :=
   fr.act == wrapper && fr.point == pt && pt.callAct? == some caller && pt.phase == 0 &&
   caller != wrapper && a.kind == .read && a.place == Place.binding caller key &&
   a.place.outsideCopies && args.contains ("%arg." ++ key, Held.ref a.place) &&
-  given.root? (.binding wrapper ("%arg." ++ key)) == some (Held.ref a.place) &&
+  installedStore.root? (.binding wrapper ("%arg." ++ key)) == some (Held.ref a.place) &&
   now.root? (.binding wrapper ("%arg." ++ key)) == some (Held.ref a.place)
 
 /-- In particular the private selection has not turned the read into
 an access of the wrapper's own storage. -/
-theorem checked (ok : checks pt args given wrapper caller key fr now a = true) :
+theorem checked (ok : checks pt args installedStore wrapper caller key fr now a = true) :
     fr.act = wrapper ∧ fr.point = pt ∧ pt.callAct? = some caller ∧ pt.phase = 0 ∧
     a.kind = .read ∧ a.place = Place.binding caller key ∧
     ("%arg." ++ key, Held.ref a.place) ∈ args ∧
-    given.root? (.binding wrapper ("%arg." ++ key)) = some (Held.ref a.place) ∧
+    installedStore.root? (.binding wrapper ("%arg." ++ key)) = some (Held.ref a.place) ∧
     now.root? (.binding wrapper ("%arg." ++ key)) = some (Held.ref a.place) ∧
     (∀ opened, PassedIn opened now fr.act a.place) ∧ ¬ CopyRoot a.place.root := by
   simp only [checks, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, List.contains_iff_mem] at ok
@@ -116,7 +116,7 @@ theorem arguments {c : Started SiteCode} {m : Machine SourcePt} {st : Strand Sou
     {s : SourceSite} {i : Nat} (site : AtSite c m st g entries cells next)
     (found : c.code.siteAt g.point = some s) (form : s.form = .run)
     (bound : i < entries.length) (role : entries[i].1.callAct? = some caller) :
-    ∃ (h : i < s.positions.length) f pi, c.code.base.source.fn? s.fn = some f ∧
+    ∃ h : i < s.positions.length, ∃ f pi, c.code.base.source.fn? s.fn = some f ∧
       posInfo f s.positions[i] = some pi ∧ g.point.inside = none ∧ caller = g.act ∧
       entries[i].1 = s.entry g.act s.positions[i] ∧
       entries[i].2 = memberBindings g.act pi ++ g.point.refs := by
@@ -192,7 +192,7 @@ theorem needsCover {P T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
         | some sel =>
           obtain ⟨_, found, _⟩ := rooted_walk result
           simp [same, root, formationStore, rootSel, Store.root?_setRoot_self, empty] at found
-      simp only [Loc.select, Loc.root] at selected
+      simp only [Loc.select, Loc.root, Frame.readAct, PointReading.own] at selected
       rw [missing] at selected
       cases selected
 
@@ -206,14 +206,16 @@ theorem uncheckedCut {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {n : Nat}
     (paths : PathsResolveByStep prog r)
     (empty : ∀ name, m.store.root? (.binding fr.act (entryName name)) = none)
-    (ok : checks pt args given wrapper caller key fr now a = true)
+    (ok : checks pt args installedStore wrapper caller key fr now a = true)
     (active : RunningFrame c env m s st fr) (at_ : AtNode prog r fr.point fn i f b)
     (row : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl)
     (index : (RowEvent.accesses evs)[n]? = some a)
     (before : rowStoreBefore c m st fr n = some now)
     (old : RowReachedByNodeAt c env prog r m (fun _ => True)) :
+    letI := PointReading.own SourcePt
     ∃ x ∈ nodeContributes prog b i, ∃ name, x.path.root = .refParam name ∧
       r.standsAt m fr fn i (x.path.upTo 0) = false := by
+  letI := PointReading.own SourcePt
   obtain ⟨_, _, _, _, _, _, _, _, _, outside, plain⟩ := checked ok
   have node := old s st fr fn i f b store evs ctl n a now active at_ row index before (outside _) plain trivial
   obtain ⟨x, mem, name, base, target, suffix, measured, formal, res⟩ := needsCover paths empty node
@@ -226,7 +228,7 @@ theorem uncheckedCut {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   | some sel =>
     obtain ⟨_, selected, _⟩ := target_roots held valid lookup
     have root : base.root = .refParam name := (paths.rooted fn i _ _ res).trans formal
-    change rootSel m.store fr.act base.root = some _ at selected
+    simp only [Frame.readAct, PointReading.own] at selected
     simp [root, rootSel, empty] at selected
 
 #print axioms uncheckedCut

@@ -139,7 +139,7 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
       · intro v l member origin site
         rw [place]
         exact (L.group R.run member origin site).not_old old name
-      · rw [if_neg (show a.place.root.immutableB ≠ true by rw [place]; exact Bool.false_ne_true)]
+      · rw [ite_eq_right (show a.place.root.immutableB ≠ true by rw [place]; exact Bool.false_ne_true)]
         refine ⟨u, mem, external, fun _ => writes, ?_⟩
         rcases target with unresolved | ⟨q, dest, resolved, selected, covers⟩
         · exact .inl unresolved
