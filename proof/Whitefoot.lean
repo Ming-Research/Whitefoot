@@ -2240,6 +2240,7 @@ import Whitefoot.DescribeProof.Returns.WholePositions
 import Whitefoot.DescribeProof.Returns.WholeAgreement
 import Whitefoot.DescribeProof.Returns.WindowObservations
 import Whitefoot.DescribeProof.Returns.PartialObservations
+import Whitefoot.DescribeProof.Returns.PartialAgreement
 import Whitefoot.DescribeProof.Returns.SuppliedEdits
 import Whitefoot.DescribeProof.Returns.SuppliedSteps
 import Whitefoot.DescribeProof.Returns.SuppliedControl

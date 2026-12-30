@@ -120,14 +120,11 @@ theorem PartialOutputs.observed {old actual out : Owned} {part : ObservedPart}
       rw [eq]
       exact identical_part _ _
 
-/-- If the two outputs differ, only a formal can hide the difference.
-For each physical observation distinguish a read above the window,
-a whole aggregate read, and a read below a retained slot. -/
-theorem PartialOutputs.window_alike {σ : StateSetting} {st : State σ} {a a' : ArrivalAt σ}
-    {written : List (String × Place)} {root : String} {p : Place} {old actual out : Owned}
-    (outputs : PartialOutputs old actual out) (ready : WindowRoot st a written root)
-    (ordinary : st.formal? root = none → out = actual)
-    (reads : out ≠ actual → ∀ d h ty, st.formal? root = some d → a.capture d = some h →
+/-- The caller's observations needed only for a retained prefix. -/
+def RetainedReads {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ)
+    (root : String) (p : Place) (old actual out : Owned) : Prop :=
+  (st.formal? root = none → out = actual) ∧
+  (out ≠ actual → ∀ d h ty, st.formal? root = some d → a.capture d = some h →
       (st.rootVer root).bind st.tyOf = some ty →
       ∀ part ∈ Kernel.observed st d (a.inputs d) a.entry ty (captureContents a'.store h),
       ∀ z, physicalObservation h part = some z →
@@ -139,8 +136,17 @@ theorem PartialOutputs.window_alike {σ : StateSetting} {st : State σ} {a a' : 
           out.at? [Layout.slots, i] ≠ actual.at? [Layout.slots, i] →
           out.at? [Layout.slots, i] = old.at? [Layout.slots, i] →
           partAlike (old.at? [Layout.slots, i]) (actual.at? [Layout.slots, i])
-            {part with path := tail} = true)) :
+            {part with path := tail} = true))
+
+/-- If the two outputs differ, only a formal can hide the difference.
+For each physical observation distinguish a read above the window,
+a whole aggregate read, and a read below a retained slot. -/
+theorem PartialOutputs.window_alike {σ : StateSetting} {st : State σ} {a a' : ArrivalAt σ}
+    {written : List (String × Place)} {root : String} {p : Place} {old actual out : Owned}
+    (outputs : PartialOutputs old actual out) (ready : WindowRoot st a written root)
+    (observations : RetainedReads st a a' root p old actual out) :
     windowAlike σ st a a' written root p out actual = true := by
+  obtain ⟨ordinary, reads⟩ := observations
   have shapes : out.shape.isSome = true ∧ out.shape = actual.shape := by
     obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, _⟩ := outputs
     exact ⟨rfl, rfl⟩
