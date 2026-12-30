@@ -234,6 +234,37 @@ private def nestedReading (fn place : String) (alter : List (String × Option Wh
 #guard (nestedReading "pick" picked [(picked, some .bool), ("x", some .bool)]).any fun r => !r.1
 #guard nestedReading "adjacent" adjacent == some (true, false, false)
 
+/-- Check the two judgments on the actual transfer. A missing edge or a
+missing state must not pass as either a proved or a refused bound. -/
+private def judgedSelection (selection : String) : Option (Bool × Bool) := do
+  let tree ← DeclaredPlaces.treeOf (sourceWith selection)
+  let c := DeclaredPlaces.symOf tree
+  guard ((c.transfers srcDerives).any fun (site, state, acts) =>
+    site.fn == "pick" && site.pos == [0] && state.any fun st =>
+      let events := (st.walkActs acts).filterMap fun (before, a) => do
+        guard (a.formedIn before)
+        match a with
+        | .formRange .. | .slice .. => some "range"
+        | .refPart _ _ [.index _, .field "cells"] _ => some "base"
+        | .readThrough _ _ [.index _] => some "element"
+        | _ => none
+      events == ["range", "base", "range", "element"])
+  let upper ← match rangeRejections c srcDerives with
+    | [] => some true
+    | [⟨site, .obligation (.entails [] (.rel (.cmp .le (.lit 64 false 4) (.lit 64 false 3))))⟩] =>
+      if site.fn == "pick" && site.pos == [0] then some false else none
+    | _ => none
+  let offset ← match subscriptRejections c srcDerives with
+    | [] => some true
+    | [⟨site, .obligation (.entails [] (.rel (.cmp .lt (.lit 64 false 2) (.name "the length"))))⟩] =>
+      if site.fn == "pick" && site.pos == [0] then some false else none
+    | _ => none
+  return (upper, offset)
+
+#guard judgedSelection picked == some (true, true)
+#guard judgedSelection (innerBase ++ "[1_u64..4_u64][0_u64]") == some (false, true)
+#guard judgedSelection (innerBase ++ "[1_u64..3_u64][2_u64]") == some (true, false)
+
 /-- Observe the row at the read of the parameter, then at the selected
 place, before any read of its contents. A relative index past the second
 run fails even when that index would exist in the original field. -/
