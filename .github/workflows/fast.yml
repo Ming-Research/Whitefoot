@@ -1000,12 +1000,12 @@ jobs:
           PLANNED: ${{ steps.base.outputs.matched != '' && 'classify' || 'cold' }}
           START: ${{ steps.base.outputs.matched == needs.proof-start.outputs.key && 'chosen' || 'other' }}
           FAST_FALLBACK: ${{ steps.main-cache.outputs.cache-matched-key != '' && '1' || '' }}
-          FAILED: ${{ needs.proof-part.result != 'success' && 'true' || '' }}
+          FAILED: ${{ needs.proof-part.result != 'success' && 'true' || 'false' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
       - name: Report what the parts found
         id: report
-        if: ${{ !cancelled() && (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
+        if: ${{ !cancelled() && (steps.join.outputs.failed == 'true' || needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
         run: |
           python3 -B "$PROOF_CHECK/junit.py" lean-parts --proof proof --parts "$RUNNER_TEMP/parts.txt" \
             --dir "$RUNNER_TEMP/parts" --left "$RUNNER_TEMP/parts-left" \
@@ -1023,7 +1023,7 @@ jobs:
       # pass; the parts are skipped where the build was not divided.
       - name: proof
         id: stage
-        if: ${{ needs.proof-part.result == 'success' || (needs.proof-part.result == 'skipped' && steps.join.outcome == 'skipped') }}
+        if: ${{ (needs.proof-part.result == 'success' && steps.join.outputs.failed == 'false') || (needs.proof-part.result == 'skipped' && steps.join.outcome == 'skipped') }}
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
           # Older checked drivers may only know the estimated build minimum.

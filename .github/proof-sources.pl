@@ -691,6 +691,8 @@ sub main_keys {
         @keys = @available{grep { exists $available{$_} } @$trees};
         1;
     } or print "Could not establish main builds: $@";
+    # actions/cache accepts ten keys in total, including the primary.
+    splice @keys, 10 if @keys > 10;
     my $first = shift @keys // '';
     write_outputs(key => $first, restore_keys => join("\n", @keys));
 }

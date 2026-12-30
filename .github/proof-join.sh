@@ -11,8 +11,8 @@
 #             were divided for, otherwise `other`
 #   FAST_FALLBACK  1 for a fast join over a replacement main directory
 #   GH_TOKEN  reads the run's jobs and artifacts
-#   FAILED    `true` where a part did not pass and the job builds nothing more
-#             (fast.yml); empty where it builds what is left
+#   FAILED    fast matrix failure (true/false), unset for formal checks.
+#             Fast jobs report the combined verdict in the failed output.
 #
 # It reads $RUNNER_TEMP/proof-start.pl, the workflow's own proof-sources.pl.
 #
@@ -95,6 +95,14 @@ jq -nr --argjson parts "$PARTS" '$parts[]' | while read -r part; do
 done > "$RUNNER_TEMP/parts-unlisted"
 cat "$RUNNER_TEMP/parts-unlisted" >> "$RUNNER_TEMP/parts.txt"
 printf '%s\n' $waited | sed '/^$/d' > "$RUNNER_TEMP/parts-missing"
+# Fast checks require every job and its products even if the matrix passed.
+# Decide before invoking Lake so the report and build use the same verdict.
+if [ -n "${FAILED:-}" ]; then
+  if [ -n "$waited" ] || grep -qv ' success ' "$RUNNER_TEMP/parts.txt"; then
+    FAILED=true
+  fi
+  echo "failed=$FAILED" >> "$GITHUB_OUTPUT"
+fi
 without='built here'
 [ "${FAILED:-}" != true ] || without='not checked'
 [ -z "$waited" ] || echo "::warning::The products of these parts were not found, so their modules are $without: $waited"
