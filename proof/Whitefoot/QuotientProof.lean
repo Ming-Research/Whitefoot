@@ -71,7 +71,7 @@ private theorem selection (picked : rowProblem s o = some t) : FromFacts s t := 
   obtain ⟨⟨_, _⟩, _, picked⟩ := Option.bind_eq_some_iff.mp picked
   obtain ⟨⟨rows, _⟩, gather, picked⟩ := Option.bind_eq_some_iff.mp picked
   have origins : Collected s.facts rows := by
-    refine loop_keeps (fun p => Collected s.facts p.1) gather ?_ ?_
+    refine loop_keeps (fun p : List Row × List Der.Impl => Collected s.facts p.1) gather ?_ ?_
     · intro _ _ _ _ _ h; cases h
     rintro ⟨f, c, x, q⟩ mem ⟨rs, produced⟩ z old step
     obtain ⟨g, hg, eq⟩ := List.mem_filterMap.mp mem
@@ -107,5 +107,79 @@ theorem origin (picked : rowProblem s o = some t) {g : Fact} (mem : g ∈ t.fact
 
 theorem selected_facts (picked : rowProblem s o = some t) :
     ∃ fs, t = { s with facts := fs } := (selection picked).1
+
+/-- The recognizer alone checks neither the limits nor the positions
+in which the clause uses its integer variable. -/
+def Published (fs : List Fact) : Prop :=
+  ∀ f ∈ fs, ∀ c x q, rowFamily f = some (c, x, q) →
+    c.binders = [⟨x, tK 0, tK (2 ^ 64)⟩] ∧ ∀ r ∈ c.guards ++ c.concl, CertRelOk [x] r
+
+private theorem recognized {f : Fact} {c : RangeClause} {x : String} {q : Term}
+    (h : rowFamily f = some (c, x, q)) : f.source = .row ∧ f.stated = .range c := by
+  unfold rowFamily at h
+  split at h
+  · rename_i _ src stmt
+    split at h
+    · cases h; exact ⟨src, stmt⟩
+    · cases h
+  · cases h
+
+theorem instance_holds {ρ : RelSetting} {fr : RelFrame ρ} {f : Fact} {c : RangeClause}
+    {x : String} {j : Nat}
+    (bounds : c.binders = [⟨x, tK 0, tK (2 ^ 64)⟩])
+    (ok : ∀ r ∈ c.guards ++ c.concl, CertRelOk [x] r)
+    (lt : j < 2 ^ 64) (holds : holdsRange ρ fr c) :
+    Holds ρ fr (quotientInstance f c x j).stated := by
+  unfold holdsRange at holds
+  rw [bounds, holdsFrom] at holds
+  obtain ⟨lo, hi, hlo, hhi, body⟩ := holds
+  change some (0 : Int) = some lo at hlo
+  change some ((2 : Int) ^ 64) = some hi at hhi
+  cases hlo
+  cases hhi
+  have upper : (j : Int) < 2 ^ 64 := by omega
+  have atIndex := body j (Int.ofNat_nonneg _) upper
+  have agree : CertAgree ρ fr [x] [(x, (j : Int))] [(x, tK j)] :=
+    cert_agree_cons (x := x) (v := tK j) (z := j) cert_agree_nil (by simp) rfl
+  intro r' hr' defined guards
+  obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hr'
+  have valid := ok r (List.mem_append.mpr (.inr hr))
+  have conclusion := atIndex r hr
+  rw [← cert_subst_rel agree r valid]
+  apply conclusion
+  · intro t ht
+    rcases List.mem_append.mp ht with ht | ht
+    · obtain ⟨g, hg, read⟩ := List.mem_flatMap.mp ht
+      exact cert_defined_rel agree g (ok g (List.mem_append.mpr (.inl hg)))
+        (fun w hw => defined w (List.mem_append.mpr (.inl (List.mem_flatMap.mpr
+          ⟨g.substMany [(x, tK j)], List.mem_map.mpr ⟨g, hg, rfl⟩, hw⟩)))) t read
+    · exact cert_defined_rel agree r valid
+        (fun w hw => defined w (List.mem_append.mpr (.inr hw))) t ht
+  · intro g hg
+    change evalRel ρ (certFrame fr [(x, (j : Int))]) g = some true
+    rw [cert_subst_rel agree g (ok g (List.mem_append.mpr (.inl hg)))]
+    exact guards _ (List.mem_map.mpr ⟨g, hg, rfl⟩)
+
+/-- The frame and choices used to evaluate the route and its condition
+are those of the original facts, even for a second-round instance. -/
+theorem selected_hold {v : SValuation} {entry now : Store} {history : σ.History}
+    (picked : rowProblem s o = some t) (published : Published s.facts)
+    (holds : FactsHold σ s v entry now history) :
+    FactsHold σ t v entry now history := by
+  obtain ⟨fs, rfl⟩ := selected_facts picked
+  intro g mem active
+  rcases origin picked mem with old | ⟨f, hf, c, x, q, j, found, lt, rfl⟩
+  · exact holds g old active
+  obtain ⟨bounds, ok⟩ := published f hf c x q found
+  obtain ⟨src, stmt⟩ := recognized found
+  constructor
+  · intro selected
+    have family := (holds f hf active).1 selected
+    rw [stmt] at family
+    exact instance_holds (f := f) bounds ok lt family
+  · intro ty
+    change f.source = .type at ty
+    rw [src] at ty
+    cases ty
 
 end Kernel.QuotientProof
