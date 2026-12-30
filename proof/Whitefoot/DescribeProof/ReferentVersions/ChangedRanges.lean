@@ -174,6 +174,26 @@ theorem RowStart.returned_range {base : RunBase} {es keys : List Place} {alive :
 /-- If no write through this root covers the slot, an overlapping
 write is strictly below it. The returned parent then still holds
 an aggregate or a keyed value, even if the slot's children changed. -/
+theorem returned_edit_occupied {z : Place} (ret : CallReturned σ st info v a b params result)
+    {p : Place} (listed : (r, p) ∈ callPlaces σ st info v a.store) (hit : p.overlaps z = true)
+    (covered : ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = true →
+      (ownedAt b.store z).isSome = true) :
+    (ownedAt b.store z).isSome = true := by
+  by_cases over : ∃ q, (r, q) ∈ callPlaces σ st info v a.store ∧ q.covers z = true
+  · obtain ⟨q, mem, covers⟩ := over
+    exact covered q mem covers
+  have noneOver : ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = false :=
+    fun q mem => Bool.eq_false_iff.mpr fun covers => over ⟨q, mem, covers⟩
+  have below : z.covers p = true := by
+    simpa only [Place.overlaps, noneOver p listed, Bool.false_or] using hit
+  have strict : z ≠ p := by
+    intro eq
+    exact over ⟨p, listed, by rw [eq, covers_self]⟩
+  rcases (returned_of (u := v) rfl rfl rfl ret).own r p listed z below strict noneOver with
+    ⟨_, _, _, _, _, found, _⟩ | ⟨_, _, _, found, _⟩
+  · exact Option.isSome_iff_exists.mpr ⟨_, found⟩
+  · exact Option.isSome_iff_exists.mpr ⟨_, found⟩
+
 theorem returned_observed_edit {base : RunBase} {es keys : List Place} {el : σ.Ty}
     {z : Place} (ret : CallReturned σ st info v a b params result)
     (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
@@ -184,23 +204,21 @@ theorem returned_observed_edit {base : RunBase} {es keys : List Place} {el : σ.
     (covered : ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = true →
       (ownedAt b.store z).isSome = true) :
     ∃ w, ownedAt b.store z = some w ∧ typedHeld σ (.owned w) el = true := by
-  have occupied : (ownedAt b.store z).isSome = true := by
-    by_cases over : ∃ q, (r, q) ∈ callPlaces σ st info v a.store ∧ q.covers z = true
-    · obtain ⟨q, mem, covers⟩ := over
-      exact covered q mem covers
-    have noneOver : ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = false :=
-      fun q mem => Bool.eq_false_iff.mpr fun covers => over ⟨q, mem, covers⟩
-    have below : z.covers p = true := by
-      simpa only [Place.overlaps, noneOver p listed, Bool.false_or] using hit
-    have strict : z ≠ p := by
-      intro eq
-      exact over ⟨p, listed, by rw [eq, covers_self]⟩
-    rcases (returned_of (u := v) rfl rfl rfl ret).own r p listed z below strict noneOver with
-      ⟨_, _, _, _, _, found, _⟩ | ⟨_, _, _, found, _⟩
-    · exact Option.isSome_iff_exists.mpr ⟨_, found⟩
-    · exact Option.isSome_iff_exists.mpr ⟨_, found⟩
+  have occupied := returned_edit_occupied ret listed hit covered
   obtain ⟨w, found⟩ := Option.isSome_iff_exists.mp occupied
   exact ⟨w, found, returned_observed_slot ret formal cap root type mode whole elem hz found⟩
+
+theorem returned_attribution {q : Place} (ret : CallReturned σ st info v a b params result)
+    (listed : (r, q) ∈ callPlaces σ st info v a.store) : attributedWrite st a r q = true := by
+  obtain ⟨w, mem, t, chosen, eq, found⟩ := mem_callPlaces.mp listed
+  have returned := returned_of (u := v) rfl rfl rfl ret
+  obtain ⟨target, ps, one, places⟩ := returned.one w mem
+  rw [one, List.mem_singleton] at chosen
+  subst t
+  rw [places] at found
+  have attr := returned.attributed w mem target ps one places q found
+  rw [eq] at attr
+  exact attr
 
 /-- A write attributed to a projected parameter starts at or below
 one of its original slots. If it covers a slot, disjointness forces
@@ -212,14 +230,7 @@ theorem covering_slot_eq {base : RunBase} {es keys : List Place} {z q : Place}
     (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
     (hz : z ∈ es) (listed : (r, q) ∈ callPlaces σ st info v a.store) (over : q.covers z = true) :
     q = z := by
-  obtain ⟨w, mem, t, chosen, eq, found⟩ := mem_callPlaces.mp listed
-  have returned := returned_of (u := v) rfl rfl rfl ret
-  obtain ⟨target, ps, one, places⟩ := returned.one w mem
-  rw [one, List.mem_singleton] at chosen
-  subst t
-  rw [places] at found
-  have attr := returned.attributed w mem target ps one places q found
-  rw [eq] at attr
+  have attr := returned_attribution ret listed
   obtain ⟨_, _, _, _, _, _, y, physical, above⟩ := attributed_selection formal cap root type attr
   obtain ⟨x, hx, below⟩ := FollowsProof.physical_held physical
   have under := ov_covers_trans below above
@@ -273,5 +284,94 @@ theorem RowStart.returned_observed_range {last : Store} {base : RunBase} {es key
   refine S.returned_range laws selected formed cover ret before formal cap root type next changed ?_
   intro el elem z hz p listed hit
   exact returned_observed_edit ret formal cap root type mode whole elem hz listed hit (covered z hz)
+
+/-- A terminal observation at a single frozen index selects the slot
+at that index. Missing and out-of-bounds indices give only support. -/
+private theorem indexed_terminal {base : RunBase} {es keys : List Place} {el : σ.Ty}
+    {x : String} {part : ObservedPart} {y : Place} (idx : String → Option Int)
+    (elem : σ.element ty = some el)
+    (mem : part ∈ ({ path := [.index x] } : RowRegion).parts σ idx ty
+      (some (projectRange a.store es)) true)
+    (terminal : part.support = false) (physical : physicalObservation (.range base es keys) part = some y) :
+    ∃ i : Nat, idx x = some (Int.ofNat i) ∧ es[i]? = some y := by
+  change part ∈ observePath σ idx [((idx x).map ObservationStep.index).getD .missing]
+    [] ty (some (projectRange a.store es)) true at mem
+  cases value : idx x with
+  | none =>
+    rw [value] at mem
+    change part ∈ observePath σ idx [.missing] [] ty (some (projectRange a.store es)) true at mem
+    rw [observe_missing, List.mem_singleton] at mem
+    subst part
+    cases terminal
+  | some n =>
+    rw [value] at mem
+    change part ∈ observePath σ idx [.index n] [] ty (some (projectRange a.store es)) true at mem
+    by_cases bound : 0 ≤ n ∧ n.toNat < (projectRange a.store es).partCount
+    · have eq : Int.ofNat n.toNat = n := Int.toNat_of_nonneg bound.1
+      have inside : n.toNat < es.length := by rw [← projectRange_count a.store es]; exact bound.2
+      rw [← eq, PlacesAgree.observe_run a.store es elem [] [] inside, observe_nil] at mem
+      rcases List.mem_cons.mp mem with mark | cell
+      · subst part
+        cases terminal
+      rw [List.mem_singleton] at cell
+      subst part
+      change (es[n.toNat]?.map fun p => (⟨p.root, p.path ++ []⟩ : Place)) = some y at physical
+      obtain ⟨p, slot, same⟩ := Option.map_eq_some_iff.mp physical
+      rw [List.append_nil] at same
+      exact ⟨n.toNat, congrArg some eq.symm, slot.trans (congrArg some same)⟩
+    · rw [observe_slot idx n [] [] ty el _ elem, ite_eq_right bound] at mem
+      have absent : part = absentPart [] := List.mem_singleton.mp mem
+      subst part
+      cases terminal
+
+/-- Recover each edited slot's observation from its own attributed
+write. Different slots may use different position bindings. -/
+theorem RowStart.returned_indexed_range {last : Store} {base : RunBase} {es keys : List Place} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (next : (callWritten σ st info).rootVer r = some new)
+    (changed : contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old)
+    (indexed : ∀ row ∈ d.writes, ∃ x, row = { path := [.index x] })
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (stored : ∀ z ∈ es, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true) :
+    ReferentThere σ b.store ty (.range base es keys) := by
+  have member : (r, old) ∈ st.roots := mem_of_lookup _ root
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, old) member
+  unfold RootAgreement at agree
+  dsimp only at agree
+  rw [formal] at agree
+  obtain ⟨c, _, F⟩ := Iterations.formalParts_of laws agree
+  have same := Option.some.inj ((formal_frame cover (call_rooted formed) member formal F).1.symm.trans cap)
+  subst c
+  have mode : d.mode.isSome = true := (capture_mode F.held).symm
+  have held := F.held
+  simp only [captureTyped, Bool.and_eq_true] at held
+  have covered := returned_slot_from_end laws formed cover ret formal cap root type atEnd stored
+  refine S.returned_range laws selected formed cover ret before formal cap root type next changed ?_
+  intro el elem z hz p listed hit
+  obtain ⟨w, found⟩ := Option.isSome_iff_exists.mp (returned_edit_occupied ret listed hit (covered z hz))
+  obtain ⟨row, written, _, part, mem, terminal, y, physical, above⟩ :=
+    attributed_selection formal cap root type (returned_attribution ret listed)
+  obtain ⟨x, rfl⟩ := indexed row written
+  let eval := frozenIndex st a.entry (a.inputs d) d
+  obtain ⟨i, value, slot⟩ := indexed_terminal (a := a) (x := x) (fun x => eval (.name x))
+    elem mem terminal physical
+  obtain ⟨j, other⟩ := List.mem_iff_getElem?.mp hz
+  have ordinal : i = j := by
+    rcases Bool.or_eq_true.mp hit with over | under
+    · exact placesApart_index held.1.1.2 slot other (ov_covers_trans above over) (covers_self z)
+    · exact placesApart_index held.1.1.2 slot other above under
+  subst j
+  have seen : [.index (Int.ofNat i)] ∈ d.regions σ eval false := by
+    unfold FormalReads.regions
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr
+      ⟨{ path := [.index x] }, List.mem_append_right _ written, ?_⟩))
+    simp [RowRegion.region, value]
+  exact ⟨w, found, returned_indexed_slot ret formal cap root type mode seen elem other found⟩
 
 end Kernel.ReferentVersions
