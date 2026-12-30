@@ -73,3 +73,23 @@ example
     member owner plain typed selects
 
 end WriteAssignments
+
+namespace WriteAssignments
+open Kernel Kernel.CallProof
+
+example {c : MemberCtx} {p : SPos} {entry : Bool} {m : Tok} {t : Tree} {fuel : Nat}
+    (kind : ownKinds .function (.node "atom" [.leaf m, t]) = some [.write])
+    (projected : t.kids.length ≠ 1) :
+    (c.treeAccesses p (fuel+1) entry (.node "atom" [.leaf m, t]))[0]? =
+      some { use := .write, place := none } :=
+  move_part_at kind projected
+
+example {c : MemberCtx} {p : SPos} {entry : Bool} {m : Tok} {t : Tree} {fuel : Nat}
+    {q : ResolvedPlace}
+    (kind : ownKinds .function (.node "atom" [.leaf m, t]) = some [.write])
+    (whole : t.kids.length = 1) (operand : (c.placesAt p t entry)[0]? = some (some q)) :
+    (c.treeAccesses p (fuel+1) entry (.node "atom" [.leaf m, t]))[0]? =
+      some (c.access p .write q) :=
+  move_whole_at kind whole operand
+
+end WriteAssignments
