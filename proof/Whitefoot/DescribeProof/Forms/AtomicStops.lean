@@ -44,7 +44,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 private theorem reads_on_edge (H : Here R src m prior s f strand fn s0 st inputs)
     (accepts : R.Accepts src) (reads : R.Reads src)
     (first : f.point.phase = 0) (kind : s0.stmt.prod = "atomic_stmt") :
-    ∃ tag acts, handleReads (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    ∃ tag acts inner, handleReads inner (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
       (s0.stmt.tokens.length * 4 + 8) tag ((atomicTargets s0.stmt).map (·.2)).zipIdx = some acts ∧
       OnEdge R src f st acts := by
   obtain ⟨some_, listed, _⟩ := H.listed accepts reads
@@ -59,7 +59,7 @@ private theorem reads_on_edge (H : Here R src m prior s f strand fn s0 st inputs
   · rename_i b bs handles binds gs entry _ read _ _ _
     unfold mkEdge at he
     obtain ⟨⟨⟨pos, phase⟩, passed⟩, _, rfl⟩ := List.mem_map.1 he
-    refine ⟨_, handles, read, ?_⟩
+    refine ⟨_, handles, _, read, ?_⟩
     have prefix_ : ∃ more, (handles ++ binds ++ gs ++
         (leavingRootsBy posInfo fn f.point.pos f.point.phase pos phase []).map Act.leave) = handles ++ more := by
       simp only [List.append_assoc]
@@ -76,9 +76,7 @@ theorem atomic_stops (h : DescribePremises w permits src env start received)
     (row : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act) :
     ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
       stuckOwner why = some .operations → R.SiteReached src := by
-  obtain ⟨tag, acts, made, edge⟩ := reads_on_edge H h.accepts h.reads first kind
-  have known := states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
-    (accepted_wellFormed R src h.accepts h.reads h.laws) _ _ H.state
+  obtain ⟨tag, acts, inner, made, edge⟩ := reads_on_edge H h.accepts h.reads first kind
   have reads := H.evaluates h.laws expressions (tree := s0.stmt)
     (rd := actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (fuel := s0.stmt.tokens.length * 4 + 8) (written := id) (by
@@ -98,10 +96,10 @@ theorem atomic_stops (h : DescribePremises w permits src env start received)
     · rename_i why err
       exact does_outside fun owner => absurd owner (choice_other err)
     · exact does_outside fun owner => absurd owner (by decide +kernel)
-    · refine does_handles reads H.reach_plain known ?_ made H.along (by rw [List.nil_append]; exact edge) stood ?_
+    · refine does_handles reads rfl ?_ made H.along (by rw [List.nil_append]; exact edge) stood ?_
       · intro p mem
         obtain ⟨seen, place⟩ := KnownReferents.handle_seen h.reads H.mem H.stands kind mem
-        exact ⟨.inl (seen.place place), place⟩
+        exact ⟨seen.place place, place⟩
       · intro os t acc
         split
         · exact writes_other _ _ _
