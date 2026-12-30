@@ -155,6 +155,30 @@ private def rawCrossing : RPlace String := ⟨.binding "f", [.content]⟩
 #guard argLocHolds cells (fun _ => 0) unregistered act (.path rawCrossing) [byte link] none
 #guard concretizesB cells (fun _ => 0) unregistered act cursor (byte link)
 
+-- Losing the binding later cannot justify the earlier cut. Both stores
+-- give the same address type, but only one holds the object at that cut.
+private def temporary (s : Store) :=
+  s.setRoot (.binding act "r") (some (.ref (byte link) [Place.binding act "f"]))
+
+private def overwritten (s : Store) :=
+  ((temporary s).setRoot (.binding act "r") none).setRoot (.binding act "f") none
+
+#guard [unregistered, store].all fun s =>
+  RowEdit.addressTy cells (temporary s)
+    (RowEdit.reachTy cells (temporary s) declared [Place.binding act "f"]) (byte link) == some "ByteLink" &&
+  ((overwritten s).root? (.binding act "r")).isNone &&
+  (RowEdit.reachTy cells (overwritten s) declared [Place.binding act "f"] (.frozen link)).isNone
+
+#guard ((temporary store).root? (.frozen link)).isSome
+#guard ((temporary unregistered).root? (.frozen link)).isNone
+
+example : ¬ FrozenFits cells declared (temporary unregistered) := by
+  intro fit
+  obtain ⟨_, present, _⟩ := fit [Place.binding act "f"] link "ByteLink" (by decide +kernel)
+  have missing : (temporary unregistered).root? (.frozen link) = none := by decide +kernel
+  rw [missing] at present
+  cases present
+
 -- Each explicit crossing reads its own prefix. A shortened cursor does
 -- not reread the handle hidden by its target.
 #guard (Loc.path (via "f")).handleReads ==
@@ -366,6 +390,19 @@ private def keyCells : TypeCells String :=
 
 private def keyStore :=
   sharedSlots.setRoot (.frozen child) (some (.owned (Prelude.KeySet.mk 1 9 [[97]]).owned))
+
+-- The key has its own frozen root even when the map is ordinary.
+private def missingKey := keyStore.setRoot (.frozen child) none
+
+#guard [keyStore, missingKey].all fun s =>
+  RowEdit.reachTy keyCells s slotTypes [firstSlot] (.frozen child) == some "KeySet"
+
+example : ¬ FrozenFits keyCells slotTypes missingKey := by
+  intro fit
+  obtain ⟨_, present, _⟩ := fit [firstSlot] child "KeySet" (by decide +kernel)
+  have missing : missingKey.root? (.frozen child) = none := by decide +kernel
+  rw [missing] at present
+  cases present
 
 private def keyLoc : Loc String :=
   .path (RPlace.atHeader 1 "$keysr" ⟨.binding "a", [.index "Links" 0, .content]⟩)
