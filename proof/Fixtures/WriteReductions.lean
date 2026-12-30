@@ -26,4 +26,18 @@ example {children : List ActId} {part : CellPart}
       some { kind := .write, place := part.cell.redirectBy r.redirect } :=
   reduction_write_at record step op
 
+example {children : List ActId} {part : CellPart}
+    {cells : List Cell} {idx : Nat}
+    (record : m.record = true) (step : reduceCells m s r children 0 cells = .ok n)
+    (atPart : (joinedParts m.store children 0 cells)[idx]? = some part)
+    (op : part.family = .op v combine) :
+    part.In cells ∧ ∃ before after prefixEvents,
+      reduceParts (m.emit s (familyReads children 0 cells)) s r children
+        ((joinedParts m.store children 0 cells).take idx) = .ok before ∧
+      reduceCell before s r children part = .ok after ∧
+      StepUses.Lists m before prefixEvents ∧
+      (stepAccesses m n)[(prefixEvents.filterMap access?).length + (children.length + 1)]?.map Prod.snd =
+        some { kind := .write, place := part.cell.redirectBy r.redirect } :=
+  joined_write_at record step atPart op
+
 end WriteReductions
