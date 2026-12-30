@@ -4,6 +4,7 @@ import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.StartTyped
+import Whitefoot.EntryHandleTypes
 import Whitefoot.SafetyProof.SourceBirth
 
 /-! # Frozen reads at an access prefix
@@ -220,6 +221,46 @@ theorem Resources.live (res : Resources m) {l : Link} (at_ : l.atStore m.store)
     unfold handlesHeld
     omega
   simp [Machine.liveRoot, get, kind ob get, ObjKind.root, live, pos]
+
+private theorem Chain.headLink {ls : List Link} {o : ObjId} (chain : Chain ls o) :
+    ∃ l ∈ ls, l.obj = o := by
+  cases chain with
+  | first l _ => exact ⟨l, List.mem_cons_self, rfl⟩
+  | inner l _ _ => exact ⟨l, List.mem_cons_self, rfl⟩
+
+/-- Follow the chosen entry occurrences through a direct execution prefix.
+The caller place is protected by the used formal's writes. Each nested
+lookup uses the frozen value only after proving its parent live. -/
+theorem EntryChain.prefix {C T : Type} [Code C P] [DecidableEq T] {R : SeqRun C P T}
+    {b : Body T} {ls : List Link} {o : ObjId} {rt : Root → Option T}
+    (chain : EntryChain (Code.entryStart R.code) (startWrites b (Code.entryStart R.code)) ls o)
+    (body : R.prog[0]? = some b) (reach : R.Reached m) (running : m.ended = none)
+    (path : CallWrites.RunDirectPath R [] 0 (Machine.start R.code) m)
+    (address : ∀ l ∈ ls, ∀ a x, l.place.root = .binding a x →
+      ∃ e, RowEdit.addressTy R.tc (Machine.start R.code : Machine P).store rt l.place = some e)
+    (resources : Resources m) (kinds : ∀ l ∈ ls, Kind m l.obj .frozen)
+    (stable : ∀ i z, (Code.entryStart (P := P) R.code).objects[i]? = some z → z.kind = .frozen →
+      m.liveRoot ([], i) (.frozen ([], i)) = true → m.store.root? (.frozen ([], i)) = some (.owned z.value)) :
+    ∀ l ∈ ls, l.atStore m.store ∧ m.liveRoot l.obj (.frozen l.obj) = true := by
+  induction chain with
+  | @caller x v q k mem get free =>
+    intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    obtain ⟨e, typed⟩ := address _ List.mem_cons_self ([], 0) x rfl
+    have here := (HandleOrigin.caller_prefix (q := ⟨.binding ([], 0) x, q⟩)
+      body reach running path mem rfl free get typed).1
+    exact ⟨here, resources.live here (kinds _ List.mem_cons_self)⟩
+  | @inner tail i z q k outer obj frozen get _ ih =>
+    have prior := ih (fun l hl => address l (List.mem_cons_of_mem _ hl))
+      (fun l hl => kinds l (List.mem_cons_of_mem _ hl))
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl | rest
+    · obtain ⟨parent, mem, eq⟩ := outer.chain.headLink
+      have live := (prior parent mem).2
+      rw [eq] at live
+      have here := link_at (stable i z obj frozen live) get
+      exact ⟨here, resources.live here (kinds _ List.mem_cons_self)⟩
+    · exact prior l rest
 
 /-- All the other targets, range bases and selecting sets have to
 survive together with the path being used [PRE-1, SHARE-2]. -/
