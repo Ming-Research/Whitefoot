@@ -412,27 +412,17 @@ theorem skipped_listings {c : Started SiteCode} {env : Env} {endpoint pre m : Ma
   unfold allSkipped at checks
   have ok := List.all_eq_true.mp checks u mem
   rw [if_pos (And.intro how.1 how.2.1)] at ok
-  cases place : u.place with
-  | none => simp [place] at ok
-  | some q =>
-    rw [place] at ok
-    exact noListing q place ok how
-where
-  noListing (q : SitePlace) {u : FootAccess SitePlace} (place : u.place = some q)
-      (ok : skipsAll c env pre f k.index q fuel = true)
-      (how : u.Covers (denotesAt c env (launchDenotes (siteReading c env)) endpoint k.origin k.site)
-        k.index (m.asCell a)) : False := by
-    have absent : ∀ b g, Launched c env endpoint k.origin k.site b g →
-        ∀ r, u.place = some r → ∀ v, ¬ SiteValue c env b g k.index r v := by
-      intro b g selected r listed v
-      obtain ⟨rfl, rfl⟩ := launch_unique prefixCheck launch selected
-      cases Option.some.inj (place.symm.trans listed)
-      exact no_value_of_skipsAll ok v
-    rcases how.2.2 with missing | ⟨r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩ |
-        ⟨_, r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩
-    · cases place.symm.trans missing
-    · exact absent _ _ h.choose_spec r listed v value
-    · exact absent _ _ h.choose_spec r listed v value
+  have absent : ∀ b g, Launched c env endpoint k.origin k.site b g →
+      ∀ r, u.place = some r → ∀ v, ¬ SiteValue c env b g k.index r v := by
+    intro b g selected r listed v
+    obtain ⟨rfl, rfl⟩ := launch_unique prefixCheck launch selected
+    rw [listed] at ok
+    exact no_value_of_skipsAll (limit := fuel) ok v
+  rcases how.2.2 with missing | ⟨r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩ |
+      ⟨_, r, _, listed, ⟨h, _, _, v, _, value, _⟩, _⟩
+  · simp [missing] at ok
+  · exact absent _ _ h.choose_spec r listed v value
+  · exact absent _ _ h.choose_spec r listed v value
 
 #print axioms skipped_listings
 
