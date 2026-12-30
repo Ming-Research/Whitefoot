@@ -245,3 +245,53 @@ end Targets
 #print axioms Targets.controls
 #print axioms Targets.omitted
 end OverlapAttempts
+
+namespace OverlapAttempts.Interposed
+open Kernel Probe Probe.MemberEntryCase (go go_ok)
+
+def program : Script := ⟨[
+  [fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [("n", .owned (u8 7))])] [] (0, 1)),
+   fun _ => .finish (.ret [statusOwned 0])],
+  [fun a => .write (v a "w") (.owned (u8 8)) (.finish (.ret []))],
+  [fun a => .read (v a "n") fun _ => .outside Targets.why]
+]⟩
+
+def env : Env := { overlap := fun _ _ => true }
+def born := go program env [] (Machine.start program)
+def afterWrite := go program env [0] born
+def history : Nat → Machine Pt
+  | 0 => Machine.start program
+  | 1 => born
+  | _ => afterWrite
+
+theorem steps : RunTo program env history 2 := by
+  refine ⟨rfl, ?_⟩
+  intro i lt
+  have : i = 0 ∨ i = 1 := by omega
+  rcases this with rfl | rfl
+  · exact ⟨.strand [], go_ok (by decide +kernel)⟩
+  · exact ⟨.strand [0], go_ok (by decide +kernel)⟩
+
+theorem unchanged : afterWrite.strand? [1] = born.strand? [1] := by
+  apply MemberEntry.beforeAttempt steps (i := 1) (y := [1]) (by decide)
+  intro j lo hi
+  obtain rfl : j = 1 := by omega
+  exact ⟨.strand [0], go_ok (by decide +kernel), by decide⟩
+
+theorem preserves : StorePut.Agrees born.store afterWrite.store (v ([1],0) "n") := by
+  apply MemberEntry.betweenStores (ms := history) (i := 1) (p := 2) (by decide)
+  intro j lo hi
+  obtain rfl : j = 1 := by omega
+  exact ⟨ReplayEdits.agrees_of_root rfl rfl, rfl⟩
+
+theorem changed : ¬ StorePut.Agrees born.store afterWrite.store (v ([0],0) "w") := by
+  intro agrees
+  have impossible : (none : Option Held) = some (.owned (u8 8)) :=
+    agrees.1.2 (v ([0],0) "w") rfl
+  cases impossible
+
+#guard match stepStrand program env afterWrite [1] with
+  | .stop (.stuck why) => why == Targets.why
+  | _ => false
+
+end OverlapAttempts.Interposed
