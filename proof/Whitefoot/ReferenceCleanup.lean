@@ -48,6 +48,7 @@ theorem Stored.pending {x : Strand SourcePt} {p : Pending} {e : List Effect}
     split at move
     · rename_i b pend released
       cases move
+      rw [ControlSame.setStrand_store]
       exact before.still (FrameReach.Quiet.ofRelease released)
     · cases move
   | endOfLife o r =>
@@ -79,8 +80,7 @@ private theorem noResults {y : StrandId} {reach : StrandReach}
     cases get : m.strand? i with
     | none => exact ih
     | some x =>
-      rw [none_ x (List.mem_of_find?_eq_some get)]
-      exact ih
+      simp only [none_ x (List.mem_of_find?_eq_some get), ih]
 
 theorem Stored.join {x : Strand SourcePt} {e : List Effect} {ids : List StrandId}
     {cells : List Cell} {q : SourcePt} (before : Stored c.code m.store)
@@ -318,10 +318,10 @@ theorem Stored.step {src : StepSource}
     cases owes : x.pending with
     | cons p rest =>
       rw [ReplaySteps.commitOf move raw]
-      simp only [stepStrand, live, lookup, active, room, owes, Bool.false_eq_true, ↓reduceIte] at raw
-      have after : LocalSteps u := by
-        refine LocalSteps.pending (e := effects) localSteps mem owes ?_
-        exact raw
+      change Stored c.code u.store ∧ LocalSteps u
+      have running : x.completed ≠ true := by simp [active]
+      simp only [stepStrand, live, lookup, running, room, owes, Bool.false_eq_true, ↓reduceIte] at raw
+      have after := LocalSteps.pending localSteps mem owes raw
       refine ⟨?_, after⟩
       have plain := (localSteps x mem).queue
       rw [owes] at plain
@@ -350,6 +350,7 @@ theorem Stored.step {src : StepSource}
             · exact localSteps.finish run move (.inl ⟨_, rfl⟩)
             · exact localSteps.launch run move
       · rw [ReplaySteps.commitOf move raw]
+        change Stored c.code u.store ∧ LocalSteps u
         exact ⟨before.join localSteps live lookup active room owes mode raw,
           localSteps.join live lookup active room owes mode raw⟩
 
@@ -407,7 +408,7 @@ theorem listed (ok : ReferenceRun c.code) (tested : ReferenceControls.checked c.
     (visible : c.code.visibleResume = true) (names : sourceNames c.code = true)
     (ordinary : Ordinary c env) (past : Followed c env m L) (live : m.ended = none) :
     RefersAsListed c env m L := by
-  have safe := safeReturns (env := env) ok tested
+  have safe : ReferenceRun.SafeReturns c env := safeReturns (env := env) ok tested
     (fun history active => (reached ok names ordinary history active).1)
   exact (ok.listedAndExits tested visible safe past live).1
 
