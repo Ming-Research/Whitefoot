@@ -552,6 +552,67 @@ private def slots (indices : List Nat) : Sel :=
 
 private def holder := binderName "r" [3]
 
+private def isHeader (g : Frame SourcePt) : Bool :=
+  (flowOf code.code.base.params code.code.base.source g.point).any fun w =>
+    (w.reads.stepAt w.names (w.nodeAt g.point)).header.any fun h =>
+      h.1 == [4] && h.2.contains holder
+
+private def arrival : Nat := lit% ((List.range turn).find? fun i =>
+  (rowFrame? (ms i) (.strand [])).any isHeader).getD turn
+
+private theorem found {α : Type} (o : Option α) (ok : o.isSome = true) :
+    o = some (o.get ok) := by
+  cases o <;> first | rfl | contradiction
+
+private def beforeFrame := (rowFrame? (ms arrival) (.strand [])).get (by decide +kernel)
+private def launchFrame := (rowFrame? (ms turn) (.strand [])).get (by decide +kernel)
+
+private theorem selection {s : Option Sel} {p : Sel}
+    (eq : s.map (·.capture []) = some (p.capture [])) : s = some p := by
+  have back (x : Option Sel) : (x.map (·.capture [])).bind Held.sel? = x := by
+    cases x with
+    | none => rfl
+    | some y => cases y <;> rfl
+  exact (back s).symm.trans ((congrArg (fun x : Option Held => x.bind Held.sel?) eq).trans
+    (back (some p)))
+
+theorem aliasTargets {history : Machine SourcePt → Ledger}
+    (path : Ledger.OnPrefix code env ms (fun _ => .strand []) turn history) :
+    ∃ i < turn, ∃ g f,
+      rowFrame? (ms i) (.strand []) = some g ∧ rowFrame? (ms turn) (.strand []) = some f ∧
+      (∃ w rs, flowOf code.code.base.params code.code.base.source g.point = some w ∧
+        (w.reads.stepAt w.names (w.nodeAt g.point)).header = some ([4], rs) ∧ holder ∈ rs) ∧
+      TargetIdentities.renew 0 (ms i).store g.act (fun _ => none) (0, holder) =
+        some (slots [0, 1, 2, 3]) ∧
+      (siteReading code env history).targets (ms turn) f (0, targetName [4] holder) =
+        some (slots [0, 1, 2, 3]) ∧
+      ((launchStore (ms turn) f).root? (.binding f.act (binderName "q" [4, 0, 0]))).bind Held.sel? =
+        some (slots [0, 1, 2, 3]) ∧
+      ((launchStore (ms turn) f).root? (.binding f.act holder)).bind Held.sel? =
+        some (slots [1, 2, 3, 4]) := by
+  refine ⟨arrival, by decide +kernel, beforeFrame, launchFrame,
+    found (rowFrame? (ms arrival) (.strand [])) (by decide +kernel),
+    found (rowFrame? (ms turn) (.strand [])) (by decide +kernel), ?_, ?_, ?_, ?_, ?_⟩
+  · have header : isHeader beforeFrame = true := by decide +kernel
+    unfold isHeader at header
+    obtain ⟨w, flow, ok⟩ := (Option.any_eq_true _ _).mp header
+    obtain ⟨⟨p, rs⟩, atHead, yes⟩ := (Option.any_eq_true _ _).mp ok
+    have both : p = [4] ∧ holder ∈ rs := by simpa using yes
+    exact ⟨w, rs, flow, both.1 ▸ atHead, both.2⟩
+  · apply selection
+    decide +kernel
+  · change headerTarget ((history (ms turn)).atLaunch code.code.base.params code.code.base.source launchFrame)
+      (launchStore (ms turn) launchFrame) launchFrame.act (targetName [4] holder) = _
+    rw [path.recorded turn (Nat.le_refl _)]
+    apply selection
+    decide +kernel
+  · apply selection
+    decide +kernel
+  · apply selection
+    decide +kernel
+
+#print axioms aliasTargets
+
 /-- On any assignment for this prefix, take the old range from the header
 and the two current bindings separately. -/
 example (values : Nat → Frame SourcePt → Valuation) :
