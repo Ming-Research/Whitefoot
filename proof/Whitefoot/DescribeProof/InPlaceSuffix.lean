@@ -406,6 +406,87 @@ theorem second_receives {names : List String} {k : Nat} {target : Option Arrival
     ends.1 dst (by rw [dst, ends.2, here.caller]) call at_ _ (second_spent_names (move := move) (f := g) off)
     split whole (SlotsAfterLeaves.empty empty) going closed same versions
 
+/-- The local statement acts precede both its own leaves and those added
+by the holding row. The argument valuation belongs to the lifted edge. -/
+theorem second_arguments {names : List String} {k : Nat} {target : Option Arrival}
+    (mem : ed ∈ mkEdge fn (opening g.point) names k target before (some c) [])
+    (lift : e = leaving g.point (move.held.map fun z => binderName z.1 g.point.pos) ed)
+    (call : e.call = some actual)
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
+      (walkLeaves e actual.after).2 initial domain a args)
+    (within_ : Formed.Within c.after) :
+    actual.info = c.info ∧ ∃ taken, ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
+      (c.after ++ taken) initial domain a args := by
+  obtain ⟨gone, localCall, _⟩ := resumed_edge mem
+  have lifted := call
+  simp only [lift, leaving, localCall, Option.some.injEq] at lifted
+  subst actual
+  obtain ⟨taken, late, split, _⟩ := split_call_leaves (e := e) within_
+    (gone ++ move.held.map fun z => binderName z.1 g.point.pos)
+  rw [List.map_append, ← List.append_assoc] at split
+  refine ⟨rfl, taken, ?_⟩
+  dsimp only at at_
+  rw [split] at at_
+  exact at_
+
+/-- A rewritten let or give declares the result before the held names leave. -/
+theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fuel : Nat} {scope : List (String × String)}
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (operation : CalledInPlace R src made s g callee targs u own r)
+    (spent : SecondSpent made s g move own)
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (move.stmt, scope, fuel))
+    (item : (rowExprs move.stmt).head? = some expr)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope fuel expr fun v =>
+        .write (Place.binding g.readAct (binderName x dest)) v
+          (bindingEdge (R.params src) fn g.point g.readAct dest))
+    (bind : c.after = [.declare x (binderName x dest) c.info.result ver])
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (mem : ed ∈ mkEdge fn (opening g.point) [] 0 (followingWith fn.body dest) before (some c) [])
+    (lift : e = leaving g.point (move.held.map fun z => binderName z.1 g.point.pos) ed)
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (call : e.call = some actual)
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
+      (walkLeaves e actual.after).2 initial domain a args)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
+    : Receives R src m prior s f made earlier g e actual initial a args := by
+  refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
+  intro ev value ts called b S vs origin result typed held
+  have off := spent.after_operation here.at_ row.row here.fn_ read item shape operation
+    (quiet_binding _ _ _ _ _ _ _)
+  have within_ : Formed.Within c.after := by rw [bind]; exact Formed.within_one rfl
+  obtain ⟨same, taken, atWrite⟩ := second_arguments mem lift call at_ within_
+  have acts : c.after = [.declare x (binderName x dest) actual.info.result ver] := by rw [same, bind]
+  rw [acts] at atWrite within_ ⊢
+  have closed := Opening.closed_cons (Opening.opening_binder (σ := R.setting src) x x dest actual.info.result ver) Opening.closed_nil
+  refine ⟨off, _, [], within_, closed, ?_⟩
+  obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
+  have ran := row.row
+  rw [exec] at ran
+  unfold vs at origin ⊢
+  rw [← held] at origin ran stood ⊢
+  let first : List (Act (R.setting src)) := [.declare x (binderName x dest) actual.info.result ver]
+  let post := WentBy R src made earlier s g S (FromCall (initial.applyAll e.acts) actual.info a b result.held args)
+    (some b) strand.reach (mkEdge fn (opening g.point) [] 0 (followingWith fn.body dest) first none []) first [] []
+  refine (after_binding (Post := post) (result := result) (x := x) (pos := dest) (ver := ver) (tail := taken)
+    h.accepts h.reads h.laws writes here.ready here.at_ here.reach_plain atWrite origin rfl typed stood ?_).1 _ _ _ ran
+  intro d out es more valid placed
+  exact does_edge (a := d) (pt := opening g.point) (k := 0) (owns := []) (hidden := []) (established := [])
+    (extra := []) (first := []) (target := followingWith fn.body dest)
+    (prm := R.params src) here.named rfl
+    (fun pt gone _ member => h.reads.places.releases.leaving pt g.readAct gone member)
+    (fun _ member => by cases member) (fun _ member => by cases member)
+    (fun q ph y member => (leaving_own (params_own h.reads here.mem) g.point.pos 0 q ph y member).1)
+    (fun _ member => by cases member) within_ (congrFun (placed.trans at_.place))
+    more (.same valid []) (fun _ member => member)
+
 /-- Discard has no post-call action before the leaves. The concrete
 edge still runs at local phase zero, including on the second row. -/
 theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String × String)}
