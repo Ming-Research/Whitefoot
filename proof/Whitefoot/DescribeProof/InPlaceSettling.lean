@@ -276,6 +276,15 @@ theorem second_propagation {x cond : Tree} {dc : DeclaredCall (R.setting src)}
       stmt, scope, opened.fuels, opened.next]
   · exact .inr ⟨current, _, decoded⟩
 
+/-- Shapes still needing the saved return slot or the assignment target
+walk. The decoder and the assignment refer to the actual operation. -/
+def HeldRemainder (R : Reader) (src : SourceProgram) (stmt cond : Tree) (r : Owned) : Prop :=
+  (stmt.prod = "return_stmt" ∧ stmt.kids.filter (·.prod == "expr") = [cond]) ∨
+  (propagated? stmt = some cond ∧
+    ∃ failed, (R.params src).outcome (R.source src) r = .ok (false, failed)) ∨
+  (stmt.prod = "set_stmt" ∧ propagated? stmt = none ∧ (∃ p, stmt.kids.find? (·.prod == "place") = some p) ∧
+    stmt.kids.find? (·.prod == "expr") = some cond)
+
 /-- Isolate just the return, failed propagation and assignment obligations
 of the held-operand row. -/
 theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
@@ -301,11 +310,8 @@ theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     (inside : dc.endsRow = false) (op : CalledInPlace R src made s g dc.callee targs u own r)
     (typed : (R.setting src).typed r dc.decl.resultTy = true) (spent : SecondSpent made s g move own) :
     OperationReturns R src m prior s f made earlier g store events ctl ∨
-      (move.stmt.prod = "return_stmt" ∧ move.stmt.kids.filter (·.prod == "expr") = [cond]) ∨
-      (propagated? move.stmt = some cond ∧
-        ∃ failed, (R.params src).outcome (R.source src) r = .ok (false, failed)) ∨
-      (move.stmt.prod = "set_stmt" ∧ (∃ p, move.stmt.kids.find? (·.prod == "place") = some p) ∧
-        move.stmt.kids.find? (·.prod == "expr") = some cond) := by
+      HeldRemainder R src move.stmt cond r := by
+  unfold HeldRemainder
   by_cases ret : move.stmt.prod = "return_stmt"
   · obtain ⟨e, one⟩ := ObjectRows.call_exprs called ret
     have eq : e = cond := by simpa [rowExprs, ret, one] using item
@@ -315,11 +321,12 @@ theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     rcases second_propagation h covered formed free known parts so reads ready arrives row here kept writes
       ordinary phase listed moved plain kids passed item decl inside op typed spent with done | failed
     · exact .inl done
-    · exact .inr (.inr (.inl failed))
+    · rw [passed] at failed
+      exact .inr (.inr (.inl failed))
   | none =>
     rcases second_ordinary h covered formed free known parts so reads ready arrives row here kept writes
       ordinary phase listed moved plain called kids ret passed item decl inside op typed spent with done | assign
     · exact .inl done
-    · exact .inr (.inr (.inr assign))
+    · exact .inr (.inr (.inr ⟨assign.1, rfl, assign.2⟩))
 
 end Kernel.DescribeProof.InPlaceCalls
