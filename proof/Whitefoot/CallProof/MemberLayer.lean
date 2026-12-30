@@ -16,10 +16,11 @@ variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 
 omit [TypeSys T] [ContractReads K] in
 /-- Recover the original even when the physical root is private. -/
-theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberEndpoint.copy_step_origin (end_ : MemberEndpoint c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
-    (copy : CopyRoot a.place.root) : CopyOrigin (ms t) y s a := by
+    (copy : CopyRoot a.place.root) :
+    stepBy c env (ms t) s = some (ms (t + 1)) ∧ CopyOrigin (ms t) y s a := by
   obtain ⟨act, i, root⟩ := copy
   obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
   have le := Nat.le_of_lt lt
@@ -57,7 +58,7 @@ theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
       · have clean := Ordinary.notCleanup event.seen kind (by rw [root]; trivial)
           (fun _ state => by rw [root] at state; cases state)
         cases clean.symm.trans flag
-  refine ⟨z, look, ?_⟩
+  refine ⟨step', z, look, ?_⟩
   have internal : a.place.outsideCopies ≠ true := by
     have startsWith : (copyName i).startsWith copyPrefix = true := by
       rw [copyName, String.startsWith_string_iff, String.toList_append]
@@ -121,6 +122,14 @@ theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
         rw [mode] at h
         cases h
   · exact never.elim
+
+omit [TypeSys T] [ContractReads K] in
+/-- Recover the original even when the physical root is private. -/
+theorem MemberEndpoint.copy_origin (end_ : MemberEndpoint c env J view (ms p))
+    (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
+    (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
+    (copy : CopyRoot a.place.root) : CopyOrigin (ms t) y s a := by
+  exact (end_.copy_step_origin run L jt lt ys made copy).2
 
 omit [TypeSys T] [ContractReads K] in
 /-- An external machine copy must have been reached through a named

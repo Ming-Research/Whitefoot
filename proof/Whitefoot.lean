@@ -1199,6 +1199,7 @@ import Whitefoot.CallProof.PhysicalLaunch
 import Whitefoot.CallProof.MemberRedirect
 import Whitefoot.CallProof.MemberCells
 import Whitefoot.CallProof.MemberHistory
+import Whitefoot.CallProof.LocalHistory
 import Whitefoot.CallProof.MemberWalk
 import Whitefoot.CallProof.MemberStart
 import Whitefoot.CallProof.MemberTouches
