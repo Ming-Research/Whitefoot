@@ -70,6 +70,75 @@ theorem following_point {w : Witness R} {permits : HostPermits} {env : Env}
 
 open _root_.Kernel.DescribeProof.Formed (edge_live call_route walkLeaves)
 
+/-- Select the list edge before the caller supplies the argument walk.
+Its input slots and version agreement must be those of that walk. -/
+theorem listed_returns {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {fn : SourceFn} {s0 : Tree} {initial : State (R.setting src)} {inputs : SValuation → Prop}
+    {xs : List Tree} {i : Nat} {second : Bool}
+    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second))
+    (row : CallRow R src prior s f.readAct made earlier g strand store events
+      (.goto { g.point with phase := afterListed xs.length i }))
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    {stmt e : Tree} {scope : List (String × String)} {fuel : Nat}
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel))
+    (item : (rowExprs stmt).head? = some e)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
+        .write (listSlot f.readAct i) value (.finish (.goto { g.point with phase := afterListed xs.length i })))
+    (sc : ScopePlain scope)
+    {c : SymCall (R.setting src)}
+    {d : SymEdge (R.setting src)}
+    (edge : d ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point)
+    (call : d.call = some c)
+    (original : ∃ x, xs[i]? = some x ∧
+      (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name x).isSome = true)
+    (others : OthersKeep R src env made earlier)
+    (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
+      partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
+      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
+      Unselected m.trace (.binding f.readAct name.2)) :
+    OperationReturns R src m prior s f made earlier g store events
+      (.goto { g.point with phase := afterListed xs.length i }) := by
+  have land := (CallLanding.stage_call_lands here.caller here.stands edge call stage original).1
+  obtain ⟨hf, source, live⟩ := edge_live h.accepts h.reads here.caller here.state here.fn_ edge land.continues
+  have into := (call_route h.accepts h.reads hf live call).1
+  rw [source] at into
+  have dst : d.dst = f.point := land.destination.trans
+    (congrArg Frame.point (ListCalls.goto_arrival h free so.execution ready arrives row rfl).1).symm
+  have closed : (R.symbolic src).opens (PointReading.statement g.point) = [] := by
+    rw [(SourcePt.reading_plain here.caller).2.1]
+    apply Opening.opens_away h.reads hf here.named
+    intro atomic _
+    have kind := (EntryCalls.stage_facts stage).1
+    simp only [Formed.prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
+    exact absurd (kind.symm.trans atomic) (by decide)
+  refine ⟨?_, _, _, _, _, into, ?_⟩
+  · simp only [Control.evaluatesArguments, here.caller]
+  intro state domain a args at_ follows slots given
+  have stateIs := Option.some.inj (here.state.symm.trans at_.state)
+  subst state
+  obtain ⟨st, v, stateEq, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src)
+    _ _ domain h.laws h.sound h.accepts.headers (formed R src h.accepts h.reads) (traced_run at_.traced)
+  have coveredState := Option.some.inj (at_.state.symm.trans stateEq)
+  subst st
+  have current : Here R src made earlier s g strand fn s0 initial domain :=
+    ⟨here.ready, here.at_, here.plain, here.mem, here.fn_, here.named, here.caller, here.own, here.stands,
+      at_.state, here.wellFormed, here.formed, ⟨v, holds, covers⟩, at_.traced, follows, slots, at_.started, here.shape⟩
+  refine operation_goes_on h covered formed free known parts so reads ready arrives row ?_ ?_ ?_
+    closed hf live source dst call at_ follows given
+    (operation_list_receives h known free so.execution ready arrives stage row current read item shape sc
+      live source edge call original at_ others spent)
+  · intro _ _ _ _; nofun
+  · intro _ _; nofun
+  · intro _ _ _ _ _ _; nofun
+
 /-- The result-taking part can use any argument valuation admitted by
 the continuation. Its initial state is fixed by the point of the row. -/
 theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}

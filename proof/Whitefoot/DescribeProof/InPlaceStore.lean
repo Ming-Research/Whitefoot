@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Forms.HandleSlot
+import Whitefoot.DescribeProof.Forms.ReferencesHome
 import Whitefoot.DescribeProof.ReturnSlots
 import Whitefoot.DescribeProof.InPlaceScopes
 
@@ -226,6 +228,129 @@ theorem operation_list_slots (h : DescribePremises w permits src env start recei
     listed at_ typed here old (written.trans (congrArg some value.symm)) ?_ admitted
   rw [value]
   exact taken
+
+/-- The only event after evaluating the item is an owned write. A reference
+recorded before it cannot select the reserved destination. -/
+private theorem list_write_valid {i : Nat} {act : ActId} {own : List RowEvent}
+    (plain : m.Plain) (recording : made.record = true)
+    (trace : m.trace = (made.afterRow s store events).trace)
+    (last : events = own ++ [.access { kind := .write, place := listSlot act i } none])
+    (u : Store) (root : Root) :
+    refValid m.trace root = refValid (made.afterRow s u own).trace root := by
+  have un := reserved_unreferred (act := act) plain (list_name_reserved i)
+  let o := ({ made with store := store } : Machine SourcePt).originOf s
+  have pushed : m.trace = (made.afterRow s u own).trace.push
+      ⟨s, Creation.written (listSlot act i), o, false⟩ := by
+    rw [trace, last, afterRow_more recording, afterRow_events, afterRow_events]
+    apply Array.ext'
+    simp [Creation.written, RowEvent.toEvKind, o]
+  rw [pushed] at un ⊢
+  apply valid_write_apart
+  intro j ts base found
+  have quiet : OtherSteps.Unbinding (⟨s, Creation.written (listSlot act i), o, false⟩ : Event) :=
+    fun _ _ _ h => nomatch h
+  exact last_apart un ((OtherSteps.last_unbinding quiet).trans found)
+
+/-- A listed operation delivers into the reserved slot without changing
+the other roots. The remaining history obligation concerns only the
+operands actually consumed by the rewritten item. -/
+theorem operation_list_receives (h : DescribePremises w permits src env start received)
+    (known : CodeKnown R src) (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {xs : List Tree} {i : Nat} {second : Bool}
+    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second))
+    (row : CallRow R src prior s f.readAct made earlier g strand store events
+      (.goto { g.point with phase := afterListed xs.length i }))
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    {stmt e : Tree} {scope : List (String × String)} {fuel : Nat}
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel))
+    (item : (rowExprs stmt).head? = some e)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
+        .write (listSlot f.readAct i) value (.finish (.goto { g.point with phase := afterListed xs.length i })))
+    (sc : ScopePlain scope)
+    {c : SymCall (R.setting src)}
+    (live : d ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn) (source : d.src = g.point)
+    (edge : d ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point)
+    (call : d.call = some c)
+    (original : ∃ x, xs[i]? = some x ∧
+      (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name x).isSome = true)
+    {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g d.callPoint d.acts c.info (walkLeaves d c.after).2 initial inputs a1 args)
+    (others : OthersKeep R src env made earlier)
+    (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
+      partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
+      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
+      Unselected m.trace (.binding f.readAct name.2)) :
+    Receives R src m prior s f made earlier g d c initial a1 args := by
+  intro own r targs called b S vs T _ result typed held _ follow
+  obtain ⟨_, _, trace, moment⟩ := ListCalls.goto_arrival h free ex ready arrives row rfl
+  obtain ⟨_, put, last⟩ := ListCalls.in_place_put h free ex ready arrives row rfl
+    here.fn_ read item shape here.plain called sc
+  have same : SameOn (· ≠ (listSlot f.readAct i).root) b.store m.store := sameOn_put put
+  have land := (CallLanding.stage_call_lands here.caller here.stands edge call stage original).1
+  obtain ⟨_, pre, formed, _⟩ := continuation_formed h.accepts h.reads known at_
+  have cov := acts_covered h.laws at_.taken here.wellFormed pre here.admits
+  have refs := eaten_references at_.taken land.arguments.operands cov.2
+  have before := caller_roots h.laws land.arguments.rootless cov.1 formed
+  have reach := newest_reached ex
+  have logged := ExitHistory.recordedAt (h.runsAt free reach).source
+  have plain := BoundRoots.reached_plain h free reach
+  have madeReach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  have recorded := ExitHistory.recording (h.runsAt free madeReach).source
+  have valid (root : Root) : (R.setting src).refValid b.history root = refValid m.trace root :=
+    (h.validity _ _).1.trans (list_write_valid plain recorded trace last a1.store root).symm
+  have place : b.place = (R.reading src made earlier s g).place := at_.place
+  have apart : ∀ y ∈ initial.roots, ∀ p, b.place y.1 = some p → p.root ≠ (listSlot f.readAct i).root := by
+    intro y mem p loc
+    rw [place] at loc
+    rw [← row.own]
+    exact ListStage.slot_unplaced h others here i y mem p loc
+  have whole : ∀ y ∈ initial.roots, ∀ p, b.place y.1 = some p → ∀ v, m.store.get? p = some v →
+      v.targets.isNone = false → p = .binding f.readAct y.1 := by
+    intro y mem p loc v get ref
+    have old := refs p v ((same.get?_same (q := p) (apart y mem p loc)).symm.trans get) ref
+    rw [place] at loc
+    rw [← row.own]
+    exact others.placed s g here.ready initial here.state y mem p loc (.inr ⟨v, old, ref⟩)
+  have bound : RefsLast initial f.readAct m.trace b := placed_refs logged same apart whole
+  obtain ⟨none, old, out, taken, versions⟩ := listed_leaves (a2 := b) h known stage at_ here land
+    (fun x move name found moved member leaving => by
+      have off := spent x move name found moved member leaving
+      obtain ⟨⟨z, _⟩, _, rfl⟩ := List.mem_map.1 member
+      have loc : b.place (binderName z g.point.pos) =
+          some (Place.binding f.readAct (binderName z g.point.pos)) := by
+        rw [place, ← row.own]
+        exact reading_place (binder_own _ _)
+      refine history_left_at_return fun y mem _ p atPlace v get ref ok q sel => ?_
+      obtain ⟨y', prev, eq⟩ := before y mem
+      rw [← eq] at atPlace
+      obtain ⟨rfl, recordedAt⟩ := bound y' prev p atPlace v get ref
+      rw [valid] at ok
+      obtain ⟨j, isLast⟩ := recordedAt ok
+      rw [ArrivalAt.leaving, loc]
+      exact fun hit => off _ j _ _ isLast ok q sel (List.mem_singleton.1 hit)) follow
+  refine ⟨b, out, m.view, [], taken, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, moment, ?_,
+    fun _ _ _ _ mem => absurd mem List.not_mem_nil⟩
+  rw [none]
+  refine taken_result (S := T) h.validity (fun _ _ => valid _) logged same
+    (fun _ eq => nomatch eq) ?_ ?_ ?_ (fun _ mem => absurd mem List.not_mem_nil) versions ?_
+  · intro y mem p loc
+    obtain ⟨y', prev, eq⟩ := old y mem
+    rw [← eq] at loc
+    exact apart y' prev p loc
+  · intro y mem p loc
+    obtain ⟨y', prev, eq⟩ := old y mem
+    rw [← eq] at loc ⊢
+    exact whole y' prev p loc
+  · intro x v get _ q mem
+    have member : q ∈ v.places := List.mem_append_left _ (by cases v <;> exact mem)
+    have open_ := plain.store (.binding f.readAct x) v get q member
+    exact fun eq => list_name_reserved i (open_.named f.readAct _ eq)
+  · intro v hv _
+    exact operation_list_slots h known free ex ready arrives stage row here read item shape sc live source
+      edge call original at_ called typed held taken hv
 
 /-- Finish the acts of a statement that resumes after an operation, with
 the slot comparison for its destination. The edge used for the row proof and
