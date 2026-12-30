@@ -22,6 +22,19 @@ example : EveryRun fun R src s id fn row known used history =>
 
 #print axioms headers_of_bare
 #print axioms HeaderOrigins.FinalRound.unique
+-- Resolution changes the write list. Every saved choice still denotes
+-- the same location when interpreted in the same state.
+example {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {f : SourceFn} {sig : EntrySig σ} {hs result : List (SPt × HeaderInfo)}
+    (entry : sp.entry f = some sig)
+    (uses : (buildFn prm sp src f []).headers.any (·.2.readsStates) = true)
+    (round : HeaderOrigins.FinalRound (buildFn prm sp src f []) (stepBound f) hs)
+    (done : (buildFn prm sp src f []).settle (stepBound f) = some result)
+    (st : State σ) (x : String) :
+    FnCode.locations result st x = FnCode.locations hs st x :=
+  HeaderOrigins.FinalRound.locations entry uses round done st x
+
+#print axioms HeaderOrigins.FinalRound.target
 #print axioms HeaderOrigins.located
 #print axioms HeaderOrigins.partial_write
 #print axioms HeaderOrigins.partial_root
