@@ -73,4 +73,51 @@ theorem Whole.closeFit (whole : Whole R m H) (at_ : R.At m) (count : Count R (fu
     | some ob => exact whole.queued at_ count mem head listed h
   · rfl
 
+/-- The waiting bindings are checked only when the guard can read them.
+The argument applies again after any number of unsuccessful tests. -/
+theorem Whole.guardFit (whole : Whole R m H) (arrival : R.Arrival m) (bare : R.Arrived m)
+    (typed : Typed R H m) (st : Strand P) (mem : st ∈ m.strands) :
+    guardStateFit R.tc R.prog R.nodeOf m st = true := by
+  have shape := (reached_inv1 bare.1 bare.2.2.1).1
+  rcases (shape.2.2 st mem).mode with run | ⟨_, _, _, _, _, joining, _⟩ |
+      ⟨g, rest, o, hd, seen, next, frames, mode, empty, wait⟩ | ⟨_, _, _, _, _, _, _, host⟩
+  · cases hp : st.pending <;> simp [guardStateFit, hp, run]
+  · cases hp : st.pending <;> simp [guardStateFit, hp, joining]
+  · cases hp : st.pending with
+    | cons => simp [guardStateFit, hp]
+    | nil =>
+      obtain ⟨fn, j, b, node, point, body, atNode, _, x, path, gd, last⟩ := wait
+      have statement : statementAt R.prog R.nodeOf g = some (b, gd.named x path) := by
+        simp [statementAt, point, body, atNode, last]
+      simp only [guardStateFit, hp, mode, frames, List.head?_cons, Option.bind_some, statement, Bool.or_eq_true]
+      by_cases busy : (hd.held o).any (fun i => m.strands.any fun y =>
+          y.id != st.id && y.holding.contains i) = true
+      · exact .inl (.inr busy)
+      refine .inr (List.all_eq_true.mpr ?_)
+      intro i hi
+      have free : ∀ y ∈ m.strands, i ∉ y.holding := by
+        intro y hy held
+        by_cases same : y.id = st.id
+        · have found := strand?_of_nodup shape.1 hy
+          rw [same, strand?_of_nodup shape.1 mem] at found
+          obtain rfl := Option.some.inj found
+          simp [empty] at held
+        · exact busy (List.any_eq_true.mpr ⟨i, hi, List.any_eq_true.mpr ⟨y, hy, by simp [same, held]⟩⟩)
+      have alive := arrival.live st mem i (.inr (by simp [mode, Mode.begun, hi]))
+      obtain ⟨z, begins, bound⟩ := ((Hold.hold_inv bare).wr st mem o hd seen next mode frames).2.2 i hi
+      obtain ⟨fn', j', b', node', point', body', atNode', e, last', name⟩ := begins
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
+      obtain rfl := Option.some.inj (body.symm.trans body')
+      obtain rfl := Option.some.inj (atNode.symm.trans atNode')
+      obtain rfl := Option.some.inj (last.symm.trans last')
+      have binder : z ∈ b.atomicBinders := Body.mem_atomicBinders.mpr
+        ⟨node, List.mem_of_getElem? atNode, _, Ev.mem_of_getLast? last, name⟩
+      obtain ⟨t, decl, listed⟩ := typed.binders i (b.decl? z)
+        ⟨g, b, z, ⟨st, mem, by rw [frames]; exact List.mem_cons_self, fn, j, point, body, binder⟩, ⟨[], bound⟩, rfl⟩
+      change z ∈ (gd.named x path).map Prod.fst at name
+      obtain ⟨⟨a, p⟩, named, rfl⟩ := List.mem_map.mp name
+      exact List.any_eq_true.mpr ⟨(a, p), named, by
+        simp [boundState, bound, decl, whole i t listed alive free]⟩
+  · cases hp : st.pending <;> simp [guardStateFit, hp, host]
+
 end Kernel.WholeSharedStates
