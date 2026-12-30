@@ -51,6 +51,27 @@ example {src : Source} {s : State (siteStateSetting src)} {p q : SitePlace}
   exact ⟨QuotientProof.selected_model selected published model,
     QuotientProof.selected_sources selected (reads r used)⟩
 
+/-- The actual ordered choice supplies the state for every question.
+No selected model or selected read evidence is passed in. -/
+example {src : Source} {R : SoloReader src} {s : SiteState src} {p q : SitePlace}
+    {ask : Option (List Stated)} {v : SValuation} {offsets : Valuation}
+    {fr : RelFrame (siteStateSetting src).toRelSetting}
+    (chosen : some s ∈ (pairStates R ask p q).get)
+    (model : ModelsUnder (siteStateSetting src) s fr v) (published : QuotientProof.Published s.facts)
+    (constants : ConstantsInStore (siteStateSetting src).toRelSetting fr)
+    (steps : ∀ b ∈ ask.getD [], Holds (siteStateSetting src).toRelSetting fr b)
+    (values : ∀ i t, offsetTerm p q i = some t →
+      evalVal (siteStateSetting src).toRelSetting fr t = some (.int (offsets i)))
+    (available : ∀ r, (r = falsumRel ∨ ∃ x, questionRel p q x = some r) →
+      let o := Obligation.entails (ask.getD []) (.rel r)
+      frameReads (siteStateSetting src) fr o.rootReads = true ∧
+        FrameSources (siteStateSetting src) s v fr o.readUses) :
+    LaunchFrame.Described R ask p q offsets := by
+  refine ⟨some s, chosen, ?_⟩
+  intro t eq
+  cases eq
+  exact ⟨fr, v, LaunchFrame.Describes.ofPublished model published constants steps values available⟩
+
 end QuotientSelection
 
 namespace QuotientSelection
