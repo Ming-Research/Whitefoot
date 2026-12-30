@@ -1,3 +1,6 @@
+import Whitefoot.CallProof.Beginnings
+import Whitefoot.ConcurrencyProof.ObjectEvents
+import Whitefoot.ConcurrencyProof.StrandTrace
 import Whitefoot.CallProof.ReturnBindings
 import Whitefoot.OwnProofs.ReferenceTracking
 
@@ -79,6 +82,50 @@ theorem Handed.ownerValue {w : MemberAt} {ns : List String} (h : Handed w own ns
   · cases get
     exact inner _ read
 
+section Prefix
+
+variable {C : Type} [Code C SourcePt] {c : C} {env : Env}
+  {ms : Nat → Machine SourcePt} {n i : Nat}
+
+/-- Locate an event on this prefix, even if the final machine has
+no step and several steps since the event added no records. -/
+theorem eventAtTurn (run : RunTo c env ms n) (event : (ms n).trace[i]? = some e) :
+    (ms 0).trace[i]? = some e ∨
+      ∃ j < n, ∃ src, stepAt c env (ms j) src = some (ms (j + 1)) ∧
+        (ms j).trace.size ≤ i ∧ (ms (j + 1)).trace[i]? = some e ∧
+        e ∈ stepEvents (ms j) (ms (j + 1)) := by
+  induction n with
+  | zero => exact .inl event
+  | succ n ih =>
+    by_cases old : i < (ms n).trace.size
+    · have le := Nat.le_succ n
+      have pre := ObjectPlaces.tracePrefix (run.started le) (run.reaches le (Nat.le_refl _))
+      have earlier := (getElem?_of_prefix pre old).symm.trans event
+      rcases ih (run.before le) earlier with entry | ⟨j, lt, rest⟩
+      · exact .inl entry
+      · exact .inr ⟨j, Nat.lt_succ_of_lt lt, rest⟩
+    · obtain ⟨src, step⟩ := run.2 n (Nat.lt_succ_self _)
+      have lower := Nat.le_of_not_lt old
+      exact .inr ⟨n, Nat.lt_succ_self _, src, step, lower, event, StrandTrace.mem_events lower event⟩
+
+/-- The actual held value fixes the targets and support in the record.
+In particular a member declaration needs no incoming reference to look up. -/
+theorem lastReturnBinding (run : RunTo c env ms n)
+    (log : ExitHistory.Logged (ms n).store (ms n).trace)
+    (get : (ms n).store.root? (.binding own x) = some v)
+    {ts : List Place} (targets : v.targets = some ts) :
+    ∃ (k : Nat) (ev : Event), lastBind (ms n).trace (.binding own x) = some (k, ts, v.support) ∧
+      ev.kind = .refBind (.binding own x) ts v.support ∧
+      ((ms 0).trace[k]? = some ev ∨
+        ∃ j < n, ∃ src, stepAt c env (ms j) src = some (ms (j + 1)) ∧
+          (ms j).trace.size ≤ k ∧ (ms (j + 1)).trace[k]? = some ev ∧
+          ev ∈ stepEvents (ms j) (ms (j + 1))) := by
+  obtain ⟨k, _, last, ev, atEv, kind⟩ := log _ v ts get targets
+  exact ⟨k, ev, last, kind, eventAtTurn run atEv⟩
+
+end Prefix
+
+#print axioms lastReturnBinding
 #print axioms ReturnRecord.value
 #print axioms ReturnValue.formRef
 #print axioms Handed.ownerValue
