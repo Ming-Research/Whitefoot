@@ -96,6 +96,79 @@ theorem host_refs {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨i, _, last, _⟩ := logged (.binding act r.1) u ps first ts
     exact ⟨i, (quiet r.1).trans last⟩
 
+/-- Reachability of a valid reference's targets and support at production.
+Use the running caller's holding, even if another strand ran during the wait. -/
+theorem host_bound_readable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {act : ActId} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {v : Held} {values : List Held}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    (host : HostGives R src made g strand store fn args writes params v values)
+    (wrote : HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next v values atEnd)
+    (x : String) (valid : refValid atEnd.trace (.binding act x) = true)
+    (i : Nat) (ts : List Place) (b : RefSupport) (last : lastBind atEnd.trace (.binding act x) = some (i, ts, b))
+    (q : Place) (mem : q ∈ ts ∨ q ∈ b.places) : Readable id s strand.holding q.root := by
+  have sub := List.suffix_cons m prior
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans sub))
+  have source := (h.runsAt free reach).source
+  have quiet := WaysKept.host_quiet h free ex sub row host wrote
+  have record := ExitHistory.recording source
+  have logs := HeldReferences.host_logs h free ex (List.suffix_refl _) row record wrote
+  rw [RowKept.trace_after made record] at logs
+  have pre : made.trace.toList <+: atEnd.trace.toList := by
+    refine List.IsPrefix.trans ?_ logs
+    simp [Creation.appendEvents]
+  have old := WaysKept.valid_prefix pre (quiet x) valid
+  have bound := (quiet x).symm.trans last
+  have own := Others.read_ready (h.runsAt free reach).toLandsAt row.ready
+  have eq := row.own.symm.trans own
+  rw [eq] at old bound
+  have mine := ready_own (h.runsAt free reach).toLandsAt row.ready
+  obtain ⟨live, st, found, _, _, mode, _, frames⟩ := row.ready
+  obtain rfl := Option.some.inj (found.symm.trans row.running)
+  have near := BoundRoots.of_frame (R := w.realized src env start received) source live found mode
+    g (by rw [frames]; exact List.mem_cons_self) x i ts b bound
+  refine readable_of_accessible (ord := .machine) mine q.root (mem.elim (near.1 q) (near.2 q)) ?_
+  cases root : q.root with
+  | state o =>
+    exact BoundStates.held_running (R := w.realized src env start received) source BoundStates.bound live
+      (by rw [mine]; exact found) mode
+      ⟨old, i, ts, b, bound, BoundStates.uses_iff.mpr ⟨q, List.mem_append.mpr mem, root⟩⟩
+  | _ => trivial
+
+/-- A result slot is absent from every reference event, including events
+before the write. The two disjoint intervals preserve the binding. -/
+private theorem slot_valid {Z : Root → Prop} {t u : History} {p : Place} {r : Root}
+    (write : Arrivals.JoinWrite Z t u p) (hidden : Unreferred u p.root) (reads : Z r)
+    (near : refValid t r = true → ∀ i ts b, lastBind t r = some (i, ts, b) →
+      ∀ q, q ∈ ts ∨ q ∈ b.places → Z q.root) :
+    refValid t r = refValid u r := by
+  rw [Bool.eq_iff_iff]
+  refine ⟨?_, write.before reads⟩
+  intro valid
+  obtain ⟨i, ts, b, last⟩ := ConsumeKeeps.lastBind_of_valid valid
+  have targets := fun q hq => near valid i ts b last q (.inl hq)
+  have support := fun q hq => near valid i ts b last q (.inr hq)
+  obtain ⟨before, after, e, rfl, kind, prior, later⟩ := write
+  obtain ⟨bound, ok⟩ := valid_extend targets support reads before last valid prior
+  have off : Unreferred (t ++ before.toArray) p.root := by
+    intro j a get
+    have lt := (Array.getElem?_eq_some_iff.mp get).1
+    apply hidden j a
+    rw [Array.getElem?_append_left (by simp only [Array.size_push]; omega), Array.getElem?_push]
+    split
+    · omega
+    · exact get
+  have quiet : OtherSteps.Unbinding e := fun _ _ _ eq => by rw [kind] at eq; cases eq
+  have kept := (valid_access_apart (r := r) kind (fun _ => off)).trans ok
+  exact (valid_extend targets support reads after ((OtherSteps.last_unbinding quiet).trans bound) kept later).2
+
 /-- A slot write leaves the other readable roots as they were in
 the replay. The frame and its callers survive both waiting intervals. -/
 theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -135,8 +208,7 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     (wrote : HostWrote (m :: prior) s made earlier g strand store events host owned waits
       (listSlot f.readAct i) writes next result.held (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd)
     (history : a2.history = R.history src atEnd.trace)
-    (valid : ∀ r ∈ st.roots, (R.setting src).refValid a2.history (.binding f.readAct r.1) =
-      refValid m.trace (.binding f.readAct r.1)) :
+    (delivery : Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace (listSlot f.readAct i)) :
     ReceivesDelivery R src m prior s f ed c st a1 args a2 result := by
   intro S vs follow
   have refs := host_refs h covered free so row granted wrote at_ land.arguments places replay
@@ -227,10 +299,10 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
   refine Arrivals.taken_result h.validity ?_ (ExitHistory.recordedAt (h.runsAt free current).source)
     (result_beside same) (fun _ => ⟨trivial, fun eq => nomatch eq⟩) ?_ ?_ ?_
     (fun _ mem => absurd mem List.not_mem_nil) versions ?_
-  · intro r mem
-    obtain ⟨r', prev, name⟩ := roots r mem
-    rw [← name]
-    exact valid r' prev
+  · intro r _
+    rw [history, (h.validity _ _).1]
+    exact slot_valid delivery (reserved_unreferred (BoundRoots.reached_plain h free current)
+      (list_name_reserved i)) mine (host_bound_readable h free so.execution row granted wrote r.1)
   · intro r mem p loc
     obtain ⟨r', prev, name⟩ := roots r mem
     rw [places, at_.place, ← name] at loc
