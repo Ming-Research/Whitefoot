@@ -139,6 +139,37 @@ private def admitted (target : String) : Bool :=
 #eval expectEq "a direct borrow cannot read a field of an earlier take"
   (["j", "s"].map admitted) [true, false]
 
+/-- Ask about the actual field used as an offset. An answer needs a
+covering write and read as well as separate selections at entry. -/
+private def parameterSources (covered separate : Bool) : Bool × Bool :=
+  let act : ActId := ([], 0)
+  let store : Store := {
+    roots := [(.binding act "x", .owned (boxed (u 0))), (.binding act "y", .owned (boxed (u 1))),
+      (.binding act (entryName "p"), .ref (Place.binding act "x")),
+      (.binding act (entryName "q"), .ref (Place.binding act (if separate then "y" else "x")))]
+    acts := [act] }
+  let b : Body T := {
+    params := [("p", "Box<u64>", .ref), ("q", "Box<u64>", .ref)]
+    locals := [("a", "Slots<u64>", .own)]
+    row := if covered then [rowWrites "p", rowReads "q"] else [rowWrites "p"]
+    offsets := #[some (via "q" [.field 0], .bare)] }
+  let p : RPlace T := ⟨.refParam "p", []⟩
+  let q : RPlace T := ⟨.refParam "q", []⟩
+  let st := (({} : AState T).bindRef "p" [.path p]).bindRef "q" [.path q]
+  let val := valOf [] act
+  let answer := fun (x y : RPlace T) =>
+    apartGround cells (fun _ => false) b val store act x y &&
+      (Query.apart x y).answerHolds cells val store act
+  let c := ctxAt cells (fun _ question => match question with
+    | .apart x y => answer x y
+    | _ => false) b 0
+  (answer p (q.extend [.field 0]),
+    updateSourcesLive c st (via "p") [.ref (at_ "a" [.index "Slots<u64>" 0])])
+
+#eval expectEq "parameter separation needs both the covering row and separate targets"
+  [parameterSources false true, parameterSources true false, parameterSources true true]
+  [(false, false), (false, false), (true, true)]
+
 open ViewsFixture
 
 /- Compare EFF-5 independently of the later-argument judgment. The copied
@@ -165,5 +196,25 @@ private def comparison (same distinct : Bool) : Bool × Bool × Bool × Bool :=
 #eval expectEq "a by-value selector participates in the call at its argument"
   [comparison true false, comparison false false, comparison false true]
   [(true, false, false, false), (true, false, false, false), (true, false, true, true)]
+
+/-- The index is read when the borrow is formed. A write by the
+callee happens afterwards. A by-value selector joins the comparison. -/
+private def beforeWrite (borrow : Bool) : Bool × Bool :=
+  let b : Body T := {
+    locals := [("s", "Box<u64>", .own), ("a", "Slots<u64>", .own)]
+    offsets := (Array.replicate 103 none).push (some (at_ "s" [.field 0], .bare)) }
+  let o : OverlapAt T := ⟨cells, fun _ => false, resolveIn cells b [], []⟩
+  let p := at_ "a" [.index "Slots<u64>" 103]
+  let path := own "a" [.index "zero"]
+  let arg := if borrow then Arg.ref p else Arg.own (bare p)
+  let actual := if borrow then CallArg.ref [path]
+    else .byValue false (some path) [own "s" [.field "0"]] "n"
+  let site : CallSite := { callee := "use", args := [actual, .ref [own "s"]] }
+  let first := if borrow then refP "seen" "u64" else valP "seen" "u64"
+  let callee := bnd [first, refP "out" "Box<u64>"] [Probe.Calls.ent .writes "out" []]
+  (o.sameArg {} arg actual && o.sameOffsets b {} arg actual, accessesApart callee o site)
+
+#eval expectEq "only by-value offsets join the comparison against a later callee write"
+  [beforeWrite true, beforeWrite false] [(true, true), (true, false)]
 
 end UpdateOffset
