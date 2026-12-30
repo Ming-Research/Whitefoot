@@ -288,6 +288,56 @@ fn function_fragment_build_is_byte_identical_across_roots() {
     relocated_cold_builds_match(&["--cache", "cache", "--fragments", "function"]);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn moved_deadlock_reports_keep_distinct_same_named_inputs_and_reuse_objects() {
+    let root = scratch("moved-deadlock");
+    let cache = root.join("cache");
+    let program = include_str!("../../../tests/programs/deadlock_loop_join.wf");
+    let (producer, driver) = program.split_at(program.find("fn main()").unwrap());
+    let mut first = None;
+    for checkout in ["one", "another checkout"] {
+        let checkout = root.join(checkout);
+        let source_paths = ["producer/entry.wf", "driver/entry.wf"].map(|path| checkout.join(path));
+        for (path, source) in source_paths.iter().zip([producer, driver]) {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create source directory");
+            std::fs::write(path, source).expect("write matching source basename");
+        }
+        let executable = checkout.join("program");
+        let built = output_within(
+            Command::new(crate::compiler_under_test())
+                .args(["--fragments", "function", "--cache"])
+                .arg(&cache)
+                .args(["--report", "--lock-ledger", "-o"])
+                .arg(&executable)
+                .args(&source_paths),
+            Duration::from_secs(60),
+        )
+        .expect("build the deadlocking program");
+        assert!(built.status.success(), "{built:?}");
+        let report = String::from_utf8(built.stdout).expect("build report and lock ledger");
+        assert!(lock_lines(&report).iter().any(|line| line.contains(source_paths[0].to_str().unwrap())));
+        let image = std::fs::read(&executable).expect("read linked image");
+        if let Some(previous) = &first {
+            assert!(report.contains("\"objects_compiled\":0,"), "{report}");
+            assert!(previous == &image, "relocation changed the linked image");
+        } else {
+            assert!(!report.contains("\"objects_compiled\":0,"), "{report}");
+            first = Some(image);
+        }
+        let output = run_command(Command::new(executable).env("WF_DRIVERS", "1"));
+        assert!(!output.status.success(), "{output:?}");
+        super::contexts::assert_report_waits(
+            &String::from_utf8(output.stderr).expect("deadlock report"),
+            &[
+                (None, "waits for the guard of the atomic statement at entry.wf [input 1]:3:5"),
+                (Some(0), "waits at entry.wf [input 2]:7:3 to join the context spawned at entry.wf [input 2]:6:5 (implicit join at the end of this loop iteration)"),
+            ],
+        );
+    }
+    std::fs::remove_dir_all(root).expect("remove moved deadlock fixture");
+}
+
 /// The `"fragments":N` of a build report.
 fn fragment_count(report: &str) -> usize {
     let tail = report
