@@ -1226,6 +1226,9 @@ expect_main_keys() {
     [ "$got" = "$1" ] || fail "main fallback gave '$got', expected '$1'"
 }
 cp "$sources" "$work/proof-start.pl"
+# The primary key and its alternatives share the action's ten-key limit.
+entries formal:old1 formal:old2 formal:old3 formal:old4 formal:old5 formal:old6 formal:old7 formal:old8 formal:old9 formal:root formal:main1 formal:main2
+start_case expect_main_keys 'formal:main2 formal:main1 formal:root formal:old9 formal:old8 formal:old7 formal:old6 formal:old5 formal:old4 formal:old3'
 entries formal:other formal:main1 fast:main2 try:formal:root formal:main2 formal:root:30
 start_case expect_main_keys 'formal:main2 formal:main1'
 entries formal:main1 fast:main2 formal:main2
@@ -1999,8 +2002,11 @@ STANDIN
         rm -f "$work/join-env" "$FAKE_JOIN/asked"; : > "$FAKE_JOIN/sleeps"
         rm -rf "$FAKE_JOIN/last"; mkdir "$FAKE_JOIN/last"
         cp "$sources" "$FAKE_JOIN/last/proof-start.pl"
-        RUNNER_TEMP=$FAKE_JOIN/last GITHUB_ENV=$work/join-env GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 PARTS='[0,1]' \
-            FAST_FALLBACK=${FALLBACK:-} BEGAN=1800000000 PLANNED=$2 START=${FAKE_START:-chosen} FAILED=${FAKE_FAILED:-} bash "$(dirname "$script")/proof-join.sh" > "$work/join.txt" 2>&1 || fail "$1: $(cat "$work/join.txt")"
+        RUNNER_TEMP=$FAKE_JOIN/last GITHUB_OUTPUT=$FAKE_JOIN/last/output GITHUB_ENV=$work/join-env GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 PARTS='[0,1]' \
+            FAST_FALLBACK=${FALLBACK:-} BEGAN=1800000000 PLANNED=$2 START=${FAKE_START:-chosen} FAILED=${MATRIX_FAILED:-${FAKE_FAILED:-}} bash "$(dirname "$script")/proof-join.sh" > "$work/join.txt" 2>&1 || fail "$1: $(cat "$work/join.txt")"
+        if [ -n "${MATRIX_FAILED:-${FAKE_FAILED:-}}" ]; then
+            grep -qx "failed=${FAKE_FAILED:-false}" "$FAKE_JOIN/last/output" || fail "$1: wrong fast join verdict"
+        fi
         grep -qx 'WHITEFOOT_PROOF_CACHE=restored' "$work/join-env" || fail "$1: the joined build is not said to be restored"
         [ "$(tr '\n' ' ' < "$FAKE_JOIN/sleeps")" = "$4 " ] || fail "$1: waited $(tr '\n' ' ' < "$FAKE_JOIN/sleeps"), not $4: $(cat "$work/join.txt")"
         got=$(find proof -name '*.lean' | sed 's|^proof/||' | LC_ALL=C sort | grep -vxF -f <(cut -d' ' -f2 proof/.lake/whitefoot-sources) | tr '\n' ' ') || true
@@ -2040,7 +2046,7 @@ STANDIN
     part_made 0 success Mid Sub/Right
     part_made 1 success Mid Sub/Left
     listed 0 1
-    expect_join 'every part over a restored build' classify 'Checks.lean Whitefoot.lean ' 0 3
+    MATRIX_FAILED=false expect_join 'every part over a restored build' classify 'Checks.lean Whitefoot.lean ' 0 3
     # The fractions of the files' times came through the archive.
     perl "$sources" record
     grep -qx '1250 Sub/Left.lean' proof/whitefoot-times || fail "a part's module lost its time: $(tr '\n' ' ' < proof/whitefoot-times)"
@@ -2245,6 +2251,22 @@ STANDIN
 
     # A part that ended with no products is not waited for, one that uploaded
     # them is, and one that never appears is named.
+    new_join inconsistent
+    logged_part 1 success - Mid Sub/Left
+    answered Sub.Right
+    listed 1
+    for ended in skipped unknown success; do
+        rm -rf proof/.lake
+        restored_far
+        printf '%s\n' "Lean part (0) $ended" 'Lean part (1) success uploaded' > "$FAKE_JOIN/parts"
+        waits='0 5 10 20 40'
+        missing='0 '
+        if [ "$ended" = skipped ]; then waits=0; missing=''; fi
+        MATRIX_FAILED=false expect_failed "matrix success with $ended and no product" classify \
+            'Checks.lean Sub/Right.lean Whitefoot.lean ' "$waits" 2 "$missing" \
+            'from lake' 'library Checks.lean Sub.Right' 'unreached Sub/Right.lean' 'unreached Whitefoot.lean'
+    done
+
     new_join absent
     logged_part 1 failure Sub.Right Mid Sub/Left
     answered Sub.Right

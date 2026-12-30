@@ -2611,12 +2611,16 @@ class Tests(unittest.TestCase):
             asked = asked.removeprefix("if: ${{ ").removesuffix(" }}")
             asked = asked.replace("!cancelled()", "True").replace("&&", " and ").replace("||", " or ")
             asked = asked.replace("needs.proof-part.result", repr(part))
+            asked = asked.replace("steps.join.outputs.failed", repr(outcomes.get("failed", "")))
             asked = re.sub(r"steps\.([a-z]+)\.outcome", lambda found: repr(outcomes[found.group(1)]), asked)
             return eval(asked, {"__builtins__": {}})
 
+        for part, join, failed in (("skipped", "skipped", ""), ("success", "success", "false")):
+            self.assertTrue(runs("proof", part, join=join, failed=failed), part)
+            self.assertFalse(runs("Report what the parts found", part, failed=failed), part)
         for part in ("success", "skipped"):
-            self.assertTrue(runs("proof", part, join="skipped"), part)
-            self.assertFalse(runs("Report what the parts found", part), part)
+            self.assertFalse(runs("proof", part, join="success", failed="true"), part)
+            self.assertTrue(runs("Report what the parts found", part, failed="true"), part)
         self.assertFalse(runs("proof", "skipped", join="success"))
         self.assertFalse(runs("Require every part", "skipped", join="skipped"))
         self.assertFalse(runs("Name the build to keep", "skipped", stage="skipped", join="skipped"))
