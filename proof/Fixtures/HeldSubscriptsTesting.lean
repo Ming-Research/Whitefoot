@@ -85,21 +85,18 @@ private def compared (offset : String) : Option (List (Nat × CodePath) × Optio
   let tree ← treeOf (beside offset)
   let src := readSource tree
   let f ← src.fn? "main"
-  let original ← stmtAt f.body [3]
   let [m] := heldMoves DeclaredPlaces.params src f [3] afterPartMove | none
-  let restored := m.written m.stmt
-  guard (restored.same original.stmt)
-  let [e] := rowExprs restored | none
-  let (g, args) ← callOf DeclaredPlaces.params src e
-  guard (g.name == "look" && args.map Prod.fst == g.params)
-  let [("at", _), ("token", moved)] := args | none
+  let [e] := rowExprs m.stmt | none
+  let written ← writtenCallAt DeclaredPlaces.params src f [3] afterPartMove e
+  let args ← suppliedOperands DeclaredPlaces.params src "look" written
+  let [_, moved] := args | none
   guard (movedPart? moved == some "s")
   let consumed ← localFields moved
   guard (consumed == loc "s" [.field "token"])
-  let reads ← (borrowOccurrences (args.map Prod.snd)).mapM fun (i, a) => do
+  let reads ← (borrowOccurrences args).mapM fun (i, a) => do
     return (i, ← localFields a)
   let site : CallSite :=
-    { callee := g.name, args := [.ref [loc "v" [.range "lo" "hi", .index "k"]],
+    { callee := "look", args := [.ref [loc "v" [.range "lo" "hi", .index "k"]],
         .byValue true (some consumed) [] "token"], borrowOffsets := reads }
   let boundary := bnd [refP "at", valP "token" .record] [ent .reads "at" []]
   return (reads, eff5Check (overlapAt []) boundary site)

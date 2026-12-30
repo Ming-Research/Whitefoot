@@ -1,5 +1,6 @@
 import Fixtures.DeclaredPlaces
 import Whitefoot.RowExpressions
+import Whitefoot.StateReading
 
 /-!
 # The subscripts a statement's second row reads from held values
@@ -176,6 +177,47 @@ private def stagedPlaces : Option (List String × String) := do
   return (places.map (tokensOf ·.1), tokensOf second)
 
 #guard stagedPlaces == some (["v [ move #held0 ]", "w [ move #held0 ]"], "w [ move #held2 ]")
+
+/-- Both stages use #held0, but its source changes. Neither a
+neighbouring stage nor a whole-list rewrite supplies this occurrence. -/
+private def stagedOffsets : Option (List String) := do
+  let src ← sourceOf staged
+  let fn ← src.fn? "pair"
+  let prm := DeclaredPlaces.params
+  let [(some 21, a), (some 23, b)] := heldRows prm src fn [6] | none
+  let [x] := rowExprs a.stmt | none
+  let [y] := rowExprs b.stmt | none
+  let recover := fun phase => writtenCallAt prm src fn [6] phase
+  guard ((recover 23 x).isNone && (recover 21 y).isNone && (recover 17 y).isNone &&
+    (recover 22 y).isNone)
+  let pi ← posInfo fn [6]
+  let whole ← partMove? pi.scope pi.stmt
+  let [_, other] := rowExprs whole.stmt | none
+  guard (recover 23 other).isNone
+  [(21, x), (23, y)].mapM fun (phase, e) => do
+    let written ← recover phase e
+    let args ← suppliedOperands prm src "f" written
+    let [(0, t)] := borrowOccurrences args | none
+    return tokensOf t
+
+#guard stagedOffsets == some ["s . index", "t . index"]
+
+private def exactCall : Option (List (Nat × String)) := do
+  let src ← sourceOf run
+  let [(fn, pos, m)] := movesOf mixedCell src | none
+  let [e] := rowExprs m.stmt | none
+  let recover := writtenCallAt mixedCell src fn pos afterPartMove
+  let original ← recover e
+  let upper := { m with held := m.held.filter (·.1 == "#held1") }
+  let mixed := upper.written e
+  guard ((m.written mixed).same original && (recover mixed).isNone)
+  let [a, b, c] := operandsOf e | none
+  guard ((recover (withOperands e [b, a, c])).isNone &&
+    (recover (withOperands e [a, c])).isNone)
+  let args ← suppliedOperands mixedCell src "use_both" original
+  return (borrowOccurrences args).map fun (i, t) => (i, tokensOf t)
+
+#guard exactCall == some [(0, "s . lo"), (0, "s . hi"), (1, "s . index")]
 
 private def stages : Option (List Nat × List (Option Held)) := do
   let src ← sourceOf staged

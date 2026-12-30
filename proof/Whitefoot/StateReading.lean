@@ -311,6 +311,56 @@ theorem mem_borrowOccurrences {args : List Tree} {i : Nat} {t : Tree} :
     exact List.mem_flatMap.mpr ⟨(a, i), List.mk_mem_zipIdx_iff_getElem?.mpr arg,
       List.mem_map.mpr ⟨t, mem, rfl⟩⟩
 
+/-- The expression before holding, for this exact evaluation row.
+Select a return item before looking for its rewrite. In particular
+phase 17 cannot use a rewrite of the entire return statement. -/
+def writtenCallAt (prm : RowParams) (src : Source) (fn : SourceFn)
+    (pos : SPos) (phase : Nat) (expr : Tree) : Option Tree := do
+  let s ← stmtAt fn.body pos
+  let scope := scopeAt fn pos
+  let (original, stage) ← match listStage? prm src fn.name s.stmt 0 with
+    | none => some (s.stmt, none)
+    | some _ => do
+      let (es, i, second) ← listStage? prm src fn.name s.stmt phase
+      let e ← es[i]?
+      let first := if i == 0 then 0 else 20 + 2 * i
+      guard (phase == (if second then 21 + 2 * i else first))
+      pure (Tree.node "return_stmt" [e], some (21 + 2 * i))
+  let [written] := rowExprs original | none
+  match partMove? scope original with
+  | none =>
+    guard (phase != stage.getD afterPartMove && (stage.isSome || phase == 0))
+    guard (written.same expr)
+  | some _ =>
+    guard (phase == stage.getD afterPartMove)
+    let (_, m) ← (heldRows prm src fn pos).find? fun row => row.1 == stage
+    let [generated] := rowExprs m.stmt | none
+    guard (generated.same expr && (m.written generated).same written)
+  return written
+
+/-- Use the complete operand list, not the possibly truncated zip in
+callOf. Check the declaration and the argument order before indexing. -/
+def suppliedOperands (prm : RowParams) (src : Source) (callee : String)
+    (written : Tree) : Option (List Tree) := do
+  let (g, args) ← callOf prm src written
+  if g.name == callee && args.map Prod.fst == g.params &&
+      (operandsOf written).length == g.params.length then some (operandsOf written)
+  else none
+
+theorem suppliedOperands_at {prm : RowParams} {src : Source} {callee : String}
+    {written : Tree} {args : List Tree} (found : suppliedOperands prm src callee written = some args) :
+    ∃ g pairs, callOf prm src written = some (g, pairs) ∧ g.name = callee ∧
+      pairs.map Prod.fst = g.params ∧ args.length = g.params.length ∧ args = operandsOf written := by
+  unfold suppliedOperands at found
+  obtain ⟨⟨g, pairs⟩, called, valid⟩ := Option.bind_eq_some_iff.mp found
+  dsimp only at valid
+  split at valid
+  · rename_i checked
+    simp only [Bool.and_eq_true, beq_iff_eq] at checked
+    cases valid
+    exact ⟨g, pairs, called, checked.1.1, checked.1.2, checked.2, rfl⟩
+  · cases valid
+
 /-- No subscript of the place an operand borrows moves a part of a binding, and
 where the operand moves one itself, its place has no range step. -/
 def directPart (a : Tree) : Bool :=
