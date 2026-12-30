@@ -239,7 +239,8 @@ theorem prefixSelects {g : Given} {program : SourceProgram} (read : readParallel
     exact ⟨sub,fun _ e => by rw [noKey r read] at e; contradiction⟩
 
 /- Prefix types read in sequence. A page count consumes two tokens,
-a page index consumes two steps and a range keeps the same base. -/
+a page index consumes two steps. After a range the reader sees a run
+while StepsSelect still uses the original storage for its element. -/
 mutual
 inductive Prefixes : MT → List Tree → Prop
   | done (t) : Prefixes t []
@@ -247,7 +248,7 @@ inductive Prefixes : MT → List Tree → Prop
       (cell : PrefixCell r t s) : Prefixes (.owned t) [s]
   | range {t s rest} (ordinary : pageStep σ (.owned t) s = false)
       (cell : PrefixCell r t s) (tail : hasNode s.kids "range_tail" = true)
-      (next : Prefixes (.owned t) rest) : Prefixes (.owned t) (s :: rest)
+      (next : SliceRun t rest) : Prefixes (.owned t) (s :: rest)
   | part {t s rest k u} (ordinary : pageStep σ (.owned t) s = false)
       (cell : PrefixCell r t s) (tail : hasNode s.kids "range_tail" = false)
       (kind : wildStep s = some k) (transition : reachTy σ (.owned t) k = some u)
@@ -256,6 +257,20 @@ inductive Prefixes : MT → List Tree → Prop
       (absent : (I).field (.owned t) "pages" = none)
       (empty : (indexedStep r s).bind StepRead.step = none)
       (next : PageCells t rest) : Prefixes (.owned t) (s :: rest)
+inductive SliceRun : Ty → List Tree → Prop
+  | done (t) : SliceRun t []
+  | len {t s a x} (shape : s.kids = [.leaf a,.leaf x]) (len : x.text = "len")
+      (absent : (I).field (.owned t) "len" = none)
+      (cell : indexedStep r s = some { measure := some .elements }) : SliceRun t [s]
+  | range {t s a n ks more rest} (shape : s.kids = .leaf a :: .node n ks :: more)
+      (empty : (indexedStep r s).bind StepRead.subscript = none)
+      (tail : hasNode s.kids "range_tail" = true)
+      (next : SliceRun t rest) : SliceRun t (s :: rest)
+  | element {t s a n ks more rest u} (shape : s.kids = .leaf a :: .node n ks :: more)
+      (empty : (indexedStep r s).bind StepRead.subscript = none)
+      (tail : hasNode s.kids "range_tail" = false)
+      (elem : (I).element (.owned t) = some u)
+      (next : Prefixes u rest) : SliceRun t (s :: rest)
 inductive PageCells : Ty → List Tree → Prop
   | count {t s a x} (shape : s.kids = [.leaf a,.leaf x]) (len : x.text = "len")
       (empty : indexedStep r s = some {}) : PageCells t [s]
@@ -286,6 +301,17 @@ local notation "p" => r.code.base.params
 local notation "src" => r.built.source
 include read
 
+theorem sliceBracket {s : Tree} {a : Tok} {n : String} {ks more : List Tree}
+    (shape : s.kids = .leaf a :: .node n ks :: more)
+    (empty : (indexedStep r s).bind StepRead.subscript = none) (t : MT) (last : Bool) :
+    pageStep σ t s = false ∧ StepSelects p src σ t last s := by
+  constructor
+  · simp only [pageStep,wildStep,shape]
+    split <;> rfl
+  simp only [StepSelects,shape]
+  exact ⟨fun _ h => by rw [(stepCells r read s).2.1,empty] at h; contradiction,
+    fun _ h => by rw [noKey r read s] at h; contradiction⟩
+
 mutual
 theorem prefixesSelect (laws : SlotBounds r.input) {t : MT} {xs : List Tree} (h : Prefixes r t xs) :
     StepsSelect p src σ t xs := by
@@ -296,7 +322,7 @@ theorem prefixesSelect (laws : SlotBounds r.input) {t : MT} {xs : List Tree} (h 
     exact ⟨prefixSelects r read laws cell _,fun _ => True.intro,fun _ ne => (ne rfl).elim⟩
   | range plain cell tail next =>
     erw [StepsSelect,ite_eq_right (by simp [plain])]
-    exact ⟨prefixSelects r read laws cell _,fun _ => prefixesSelect laws next,
+    exact ⟨prefixSelects r read laws cell _,fun _ => sliceRunSelect laws next,
       fun e => (Bool.false_ne_true (e.symm.trans tail)).elim⟩
   | part plain cell tail kind transition next =>
     erw [StepsSelect,ite_eq_right (by simp [plain])]
@@ -307,6 +333,34 @@ theorem prefixesSelect (laws : SlotBounds r.input) {t : MT} {xs : List Tree} (h 
   | page page absent empty next =>
     erw [StepsSelect,ite_eq_left page]
     exact ⟨absent,(stepCells r read _).1.trans empty,pageCellsSelect laws next⟩
+termination_by xs.length
+theorem sliceRunSelect (laws : SlotBounds r.input) {t : Ty} {xs : List Tree} (h : SliceRun r t xs) :
+    StepsSelect p src σ (.owned t) xs := by
+  cases h with
+  | done => exact True.intro
+  | @len _ s a x shape len absent cell =>
+    have plain : pageStep σ (.owned t) s = false := by
+      simp only [pageStep,wildStep,shape,len]
+      split <;> rfl
+    erw [StepsSelect,ite_eq_right (by simp [plain])]
+    refine ⟨?_,fun _ => True.intro,fun _ ne => (ne rfl).elim⟩
+    simp only [StepSelects,shape,len,(stepCells r read s).2.2,cell,Option.bind_some]
+    exact ⟨absent,True.intro⟩
+  | range shape empty tail next =>
+    have plain := (sliceBracket read shape empty (.owned t) true).1
+    erw [StepsSelect,ite_eq_right (by simp [plain])]
+    exact ⟨(sliceBracket read shape empty (.owned t) _).2,fun _ => sliceRunSelect laws next,fun e => (Bool.false_ne_true (e.symm.trans tail)).elim⟩
+  | element shape empty tail elem next =>
+    have plain := (sliceBracket read shape empty (.owned t) true).1
+    erw [StepsSelect,ite_eq_right (by simp [plain])]
+    refine ⟨(sliceBracket read shape empty (.owned t) _).2,
+      fun e => (Bool.false_ne_true (tail.symm.trans e)).elim,?_⟩
+    intro _ _ k kind
+    simp only [wildStep,shape] at kind
+    split at kind <;> cases kind
+    refine ⟨_,reachTy_of_path ?_,prefixesSelect laws next⟩
+    change (r.input.element (.owned t)).bind (fun u => pathTy σ u []) = _
+    rw [elem]; rfl
 termination_by xs.length
 theorem pageCellsSelect (laws : SlotBounds r.input) {t : Ty} {xs : List Tree} (h : PageCells r t xs) :
     PagesSelect p src σ (.owned t) xs := by

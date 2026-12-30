@@ -56,8 +56,25 @@ def lostSlot (bt : BodyTypes Ty) (a s : Tree) (t : Ty) : Bool :=
     (stepRead r.input.cells bt t s).subscript.isSome
   | _ => false
 
+-- Preserve the old two-step requirement as a negative control. The
+-- old range constructor resumed ordinary prefixes on the same type.
+inductive OldPrefixes : MT → List Tree → Prop
+  | range {t s rest} (ordinary : pageStep σ (.owned t) s = false)
+      (cell : PrefixCell r t s) (tail : hasNode s.kids "range_tail" = true)
+      (next : Prefixes r (.owned t) rest) : OldPrefixes (.owned t) (s :: rest)
+  | part {t s rest} (ordinary : pageStep σ (.owned t) s = false)
+      (cell : PrefixCell r t s) (tail : hasNode s.kids "range_tail" = false) :
+      OldPrefixes (.owned t) (s :: rest)
+  | page {t s rest} (page : pageStep σ (.owned t) s = true) : OldPrefixes (.owned t) (s :: rest)
+
+structure OldLinks : Prop where
+  selected : ∀ f ∈ (src).fns, ∀ x ∈ typedExprs f, ∀ q, x.2 = placeExpr q →
+    ∀ key held a s, placeBase? f x.1 q = some (key,held,[a,s]) →
+      ∃ ty t, (key,some ty) ∈ bindingTypes src prm sp f ∧
+        @startTy σ (some ty) held = some t ∧ OldPrefixes r t [a,s]
+
 theorem lostSlot_impossible {bt : BodyTypes Ty} {a s : Tree} {t : Ty}
-    (h : lostSlot r bt a s t = true) : ¬ Prefixes r (.owned t) [a,s] := by
+    (h : lostSlot r bt a s t = true) : ¬ OldPrefixes r (.owned t) [a,s] := by
   unfold lostSlot at h
   split at h <;> try contradiction
   rename_i shape
@@ -82,6 +99,20 @@ theorem lostSlot_impossible {bt : BodyTypes Ty} {a s : Tree} {t : Ty}
     | page wrong => simp [ps] at wrong
     | last _ cell | part _ cell | range _ cell => exact no cell
 
+-- The same missing slot now gives positive evidence. The continuation
+-- is at the element type, even for a field or a further subscript.
+theorem lostSlot_recovered {bt : BodyTypes Ty} {a s : Tree} {t : Ty} {u : MT} {rest : List Tree}
+    (h : lostSlot r bt a s t = true) (first : PrefixCell r t a)
+    (single : hasNode s.kids "range_tail" = false)
+    (element : r.input.element (.owned t) = some u) (next : Prefixes r u rest) :
+    Prefixes r (.owned t) (a :: s :: rest) := by
+  unfold lostSlot at h
+  split at h <;> try contradiction
+  rename_i shape
+  simp only [Bool.and_eq_true,Bool.not_eq_true',Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨⟨tail,plain⟩,_⟩,empty⟩,_⟩ := h
+  exact .range plain first tail (.element shape empty single element next)
+
 def badPath (f : SourceFn) (bt : BodyTypes Ty) (x : SPos × Tree) : Bool :=
   match x.2 with
   | .node "expr" [.node "atom" [q]] =>
@@ -97,14 +128,14 @@ def badPath (f : SourceFn) (bt : BodyTypes Ty) (x : SPos × Tree) : Bool :=
 
 theorem badPath_blocks {f : SourceFn} (hf : f ∈ (src).fns) {bt : BodyTypes Ty} {x : SPos × Tree}
     (hx : x ∈ typedExprs f) (h : badPath r f bt x = true) :
-    ¬ PlaceLinks (r := r) := by
+    ¬ OldLinks r := by
   intro links
   unfold badPath at h
   split at h <;> try contradiction
   rename_i q eq
   split at h <;> try contradiction
   rename_i key a s base
-  obtain ⟨ty,u,mem,start,walk⟩ := links.selected f hf x hx q eq key false [a,s] base
+  obtain ⟨ty,u,mem,start,walk⟩ := links.selected f hf x hx q eq key false a s base
   obtain ⟨⟨k,m⟩,_,w⟩ := List.any_eq_true.mp h
   dsimp only at w
   split at w <;> try contradiction
@@ -116,6 +147,7 @@ theorem badPath_blocks {f : SourceFn} (hf : f ∈ (src).fns) {bt : BodyTypes Ty}
   cases start
   exact lostSlot_impossible r lost walk
 
+-- This tests the retired requirement only.
 def blocked (program : SourceProgram) : Bool := Id.run do
   let .ok rr := readParallel given program | return false
   return rr.built.source.fns.any fun f => (bodyAt rr.built f).any fun bt =>
@@ -126,7 +158,7 @@ def moreSlices := [arr "a[1_u64..4_u64][2_u64]",arr "&a[1_u64..2_u64][0_u64]",
   small "let a = array_filled::<u64, 5>(value: 4_u64);\n  let b = &a[1_u64..4_u64];\n  let r = b^[1_u64];"]
 
 theorem blocked_excludes (program : SourceProgram) (read : readParallel given program = .ok r)
-    (test : blocked program = true) : ¬ PlaceLinks (r := r) := by
+    (test : blocked program = true) : ¬ OldLinks r := by
   simp only [blocked,read,Id.run] at test
   obtain ⟨f,hf,someBody⟩ := List.any_eq_true.mp test
   obtain ⟨bt,_,found⟩ := (Option.any_eq_true _ _).mp someBody
@@ -170,9 +202,7 @@ theorem emptyStep {g : ReadProgram.Given} {program : SourceProgram} (read : read
     {s : Tree} {a : Tok} {n : String} {ks more : List Tree} (shape : s.kids = .leaf a :: .node n ks :: more)
     (miss : ((indexedStep r s).bind StepRead.subscript) = none) (t : MT) :
     StepSelects prm src σ t true s := by
-  simp only [StepSelects,shape]
-  exact ⟨fun _ h => by rw [(stepCells r read s).2.1,miss] at h; contradiction,
-    fun _ h => by rw [noKey r read s] at h; contradiction⟩
+  exact (sliceBracket read shape miss t true).2
 
 -- Generalize the negative unit checks to the new operations.
 theorem noMoreUnitResult {I : ChapterInput} {ws : List Owned} {t : MT}
@@ -216,4 +246,30 @@ def outside := bundle "fn main() -> result: u16 pure {\n  let a = array_filled::
   complete p && clean p && (prefixProbe p).isSome && runSource p == some 7
 #guard blocked direct && !blocked viaRef
 #guard check outside == ["state"]
+end Kernel.Review2427Third
+
+namespace Kernel.Review2427Third
+open ReadProgram ReadProgram.Fixtures ReadProgram.Probes Review2427 Review2427Again
+
+def throughRef := small "let a = array_filled::<u16, 4>(value: 7_u16);\n  let b = &a;\n  let x = b^[1_u64..4_u64][2_u64];"
+def sliceField := bundle "struct Pair {\n  x: u16;\n  y: u16;\n}\n\nfn main() -> result: u16 pure {\n  let d = Pair(x: 7_u16, y: 8_u16);\n  let a = array_filled::<Pair, 4>(value: d);\n  return a[1_u64..4_u64][2_u64].x;\n}\n"
+def sliceBox := small "let d = box_new::<u16>(value: 7_u16);\n  let a = array_filled::<Box<u16>, 4>(value: move d);\n  let x = a[1_u64..4_u64][2_u64].inner;"
+def nestedArray := small "let d = array_filled::<u16, 3>(value: 7_u16);\n  let a = array_filled::<Array<u16, 3>, 4>(value: d);\n  let x = a[1_u64..4_u64][2_u64][1_u64];"
+def repeated := arr "a[0_u64..4_u64][1_u64..4_u64][2_u64]"
+def boxParam := bundle "fn main(a: &Array<Box<u16>, 4>) -> result: u16 reads(a) {\n  return a^[1_u64..4_u64][2_u64].inner;\n}\n"
+def runParam := bundle "fn main(a: &Run<u16>) -> result: unit reads(a) {\n  if 4_u64 <= a^.len {\n    let x = a^[1_u64..4_u64][2_u64];\n  }\n  return unit;\n}\n"
+#guard [direct,throughRef,sliceField,boxParam].all fun p =>
+  check p == [] && prefixProbe p == some [false,true,false,true,false,true]
+#guard runSource sliceField == some 7
+#guard check runParam == [] && prefixProbe runParam == some (List.replicate 6 false)
+#guard check nestedArray == [] &&
+  prefixProbe nestedArray == some [true,false,true,true,false,true,true,false,true]
+#guard prefixProbe viaRef == some [false,false,false,true]
+#guard prefixProbe outside == prefixProbe direct && check outside == ["state"]
+-- A second range stays on the run. Selection alone does not establish
+-- ownership or flow. Synthetic prefix expressions are visited as well.
+#guard (arrays[3]?).any fun p => check p == ["ownership"] && prefixProbe p == some [true,true,false,true]
+#guard check repeated == ["flow"] &&
+  prefixProbe repeated == some [true,false,false,true,false,false,true,false,false,true]
+#guard check sliceBox == ["partial","FN-2"]
 end Kernel.Review2427Third

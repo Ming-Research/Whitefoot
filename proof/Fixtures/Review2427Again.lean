@@ -193,8 +193,9 @@ theorem noUnitResult {I : ChapterInput} {ws : List Owned} {t : MT}
   exact ⟨facts .imin _ rfl rowImin rfl pair, facts .iand _ rfl rowIand rfl pair,
     facts .ishlWrap _ rfl rowIshlWrap rfl shift⟩
 
--- Look up the binding at its original declaration. Compare the slot
--- recorded at the offset with the slot read at the typed prefix.
+-- Start at the binding and follow the same transitions as Prefixes.
+-- A slice keeps the storage type for the element lookup, but the run
+-- has no independent slot. An element resumes ordinary selection.
 def prefixProbe (program : SourceProgram) : Option (List Bool) := do
   let r ← (readParallel given program).toOption
   let mut slots := []
@@ -209,13 +210,41 @@ def prefixProbe (program : SourceProgram) : Option (List Bool) := do
     for (pos,e) in typedExprs f do
       let [.node "atom" [.node "place" ks]] := e.kids | continue
       let q := Tree.node "place" ks
-      for (s,i) in (ks.drop 1).zipIdx do
-        let .leaf _ :: .node .. :: _ := s.kids | continue
-        let (ty,_) ← bt.place pos q i
-        let cell ← indexedStep r s
-        let expected := stepRead r.input.cells bt ty s
-        guard (cell.subscript.isSome == expected.subscript.isSome)
-        slots := cell.subscript.isSome :: slots
+      let some (key,held,steps) := placeBase? f pos q | continue
+      let root := rootFor r.built r.outer r.code.base.params r.input f key
+      let mut current ← @startTy r.input.chapterSetting root held
+      let mut sliced := false
+      for (s,i) in steps.zipIdx do
+        let .owned ty := (show MT from current) | none
+        let cell := indexedStep r s
+        let range := hasNode s.kids "range_tail"
+        match s.kids with
+        | .leaf _ :: .node .. :: _ =>
+          let slot := (cell.bind StepRead.subscript).isSome
+          if sliced then
+            guard (!slot)
+          else
+            let actual ← cell
+            let expected := stepRead r.input.cells bt ty s
+            guard (actual.subscript.isSome == expected.subscript.isSome)
+          slots := slot :: slots
+        | _ =>
+          let actual ← cell
+          if sliced then
+            let [.leaf _,.leaf x] := s.kids | none
+            guard (x.text == "len" && (r.input.field (.owned ty) "len").isNone)
+            let some .elements := actual.measure | none
+          else
+            guard (actual.step == (stepRead r.input.cells bt ty s).step)
+        if range then
+          sliced := true
+        else
+          if sliced && (s.kids[1]?).any (fun | .node .. => true | _ => false) then
+            current ← r.input.element (.owned ty)
+          else if i + 1 < steps.length then
+            let k ← wildStep s
+            current ← reachTy r.input.chapterSetting current k
+          sliced := false
   return slots
 
 def ordinary := small "let xs = array_filled::<u64, 2>(value: 1_u64);\n  let r = &xs[1_u64];"
