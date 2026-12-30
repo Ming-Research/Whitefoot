@@ -1644,6 +1644,7 @@ import Whitefoot.ReferencePending
 import Whitefoot.ReferenceOutputs
 import Whitefoot.ReferenceListing
 import Whitefoot.ReferenceHistory
+import Whitefoot.ReferenceProgress
 import Whitefoot.StatementCover
 import Whitefoot.CalleeCover
 import Whitefoot.CellStatements
