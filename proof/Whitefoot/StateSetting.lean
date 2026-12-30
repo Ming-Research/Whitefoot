@@ -682,9 +682,18 @@ def MeasureLink.relations (x y : Term) : MeasureLink → List Rel
     [.cmp .le y len, .truth2 .bor (.cmp .ne len zero) (.cmp .eq y zero),
       .truth2 .bor (.cmp .le len zero) (.cmp .lt zero y)]
 
+/-- A position in this type's version selects the part at that offset.
+Only the element sequence is present, even in a partial version. -/
+def RelSetting.ListedLayout (σ : RelSetting) (ty : σ.Ty) : Prop :=
+  (σ.element ty).isSome = true → ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
+    (σ.slot ty V z).map (σ.slotPath ty) = some [z.toNat]
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
+  /-- Optional evidence for reading a captured sequence by an ordinary slot.
+  A setting without it keeps the independent observation. -/
+  listedLayout : (ty : Ty) → Option (PLift (toRelSetting.ListedLayout ty)) := fun _ => none
   /-- The base, ordered elements and selecting key sets of the last range
   binding. A setting without binding history cannot witness a capture absent
   from the store. -/
