@@ -254,6 +254,7 @@ import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.CarriedOwed
 import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
+import Whitefoot.StateProof.Components
 import Whitefoot.StateProof.Described
 import Whitefoot.StateProof.Untouched
 import Whitefoot.StateProof.RunConstants
