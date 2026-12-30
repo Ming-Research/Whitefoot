@@ -79,7 +79,7 @@ export -f stand_in_clang rustc
 export MEASURE_CLANG=stand_in_clang
 # The stand-in build: counts itself, and writes the compiler where the real one
 # is, holding the library it was built beside.
-export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc"
+export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc; (cd compiler && rustc -vV) > compiler/target/gate/rust-version"
 
 # shellcheck disable=SC1091
 . "${TEST_HELPER:-$here/measure-build-cache.sh}"
@@ -205,6 +205,22 @@ measure_tree "$fourth" > /dev/null 2> "$timed"
 grep -q '^measure-build-cache: built ' "$timed" && die "a call that found the entry printed a built line"
 ok
 
+# Both callers reuse the existing build, and a changed compiler version
+# makes a new build even for the same commit and overlay.
+(
+    export MEASURE_CACHE_ROOT=$work/cross-toolchain-cache
+    before=$(builds)
+    from_base=$(cd "$work/base" && measure_tree "$one" "$three" lib/std/collections/hash_map)
+    from_candidate=$(cd "$work/candidate" && measure_tree "$one" "$three" lib/std/collections/hash_map)
+    [ "$from_base" = "$from_candidate" ] && [ "$(builds)" = $((before + 1)) ] || die "two callers did not reuse the build"
+    grep -Fxq 'channel = "stable"' "$from_base/compiler/target/gate/rust-version" || die "the build did not use the compiler-local pin"
+    export STAND_IN_RUSTC_VERSION=2
+    updated=$(cd "$work/base" && measure_tree "$one" "$three" lib/std/collections/hash_map)
+    [ "$updated" != "$from_base" ] && [ "$(builds)" = $((before + 2)) ] || die "a changed Rust version did not rebuild"
+    grep -Fxq 'stand-in rustc revision 2' "$updated/compiler/target/gate/rust-version" || die "the rebuild did not use the changed version"
+)
+ok
+
 echo "measure build cache: $passed checks passed"
 
 # Each mutant must fail this file's checks. A named diagnostic pins the failure
@@ -233,14 +249,15 @@ if [ -z "${TEST_HELPER:-}" ]; then
     # The key without the host's clang.
     mutant clang-out-of-key 's|^    clang=.*$|    clang=none|' "the key ignores the host's clang"
     # The key without the Rust toolchain.
-    mutant rustc-out-of-key 's|^        rustc -vV 2>/dev/null$|        true|' "the key ignores the Rust toolchain"
+    mutant rustc-out-of-key 's|^    rustc -vV$|    true|' "the key ignores the Rust toolchain"
+    mutant caller-rust 's|^    cd "\$probe/compiler" .*|    :|' "the cache key selects Rust from the caller's tree"
     # No trim.
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
     # An entry found is not refreshed.
     mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
     # The build's length is not reported on the log.
     mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
-    echo "measure build cache: 8 mutants were detected"
+    echo "measure build cache: 9 mutants were detected"
 fi
 
 # Run the workflow's prepare step with an incomplete entry and a real check

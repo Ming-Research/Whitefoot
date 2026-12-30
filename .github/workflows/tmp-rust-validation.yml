@@ -1,0 +1,50 @@
+name: Verify Rust formatting and source toolchain selection
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  cache:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash .github/test-measure-build-cache.sh
+  hosts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify formatter and negative control
+        run: |
+          set -euo pipefail
+          format() { cargo fmt --manifest-path compiler/Cargo.toml --all -- "$@"; }
+          format --check
+          cargo fmt --manifest-path compiler/Cargo.toml --all
+          git diff --exit-code
+          printf '\nfn  rustfmt_control(  ) {}\n' >> compiler/build.rs
+          if format --check > "$RUNNER_TEMP/format.log" 2>&1; then
+            echo 'format check accepted deliberately misformatted Rust' >&2
+            exit 1
+          fi
+          grep -F 'fn rustfmt_control() {}' "$RUNNER_TEMP/format.log"
+          git restore compiler/build.rs
+          format --check
+      - name: Verify candidate Rust selection
+        run: |
+          set -euo pipefail
+          source .github/toolchain/candidate-rust.sh
+          candidate=$(mktemp -d "$RUNNER_TEMP/candidate.XXXXXX")
+          mkdir "$candidate/compiler"
+          git show ccedc81358^:compiler/rust-toolchain.toml > "$candidate/compiler/rust-toolchain.toml"
+          default_version=$(rustc --version)
+          selected_version=$(candidate_rust "$candidate" rustc --version)
+          expected_version=$(rustc +stable --version)
+          printf 'recipe: %s\ncandidate: %s\nexpected: %s\n' "$default_version" "$selected_version" "$expected_version"
+          test "$default_version" != "$expected_version"
+          test "$selected_version" = "$expected_version"
