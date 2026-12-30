@@ -390,6 +390,37 @@ private def emptyScans (firstExtent secondExtent : Nat) : Option (Owned × Owned
 #guard (emptyScans 0 1).isNone
 #guard (emptyScans 1 (2^64 + 1)).isNone
 
+/-- Suspend the parent on the report continuation while its child
+enters and returns from the very same supplied instance. Both consume
+input zero of their own origin. The parent's next step retires its frame. -/
+private def interleavedReports (record : Bool) : Option Bool := do
+  let env : Env := { inputs := { inputValue := fun o _ => .owned (word (if o.isEmpty then 17 else 31)) } }
+  let c ← link [("key_set_new", [])] (fun defs i a =>
+    match defs, i with
+    | _, 0 => .finish (.start (.source 1) [] none (.source 1) none)
+    | [mk], 1 => mk.invoke [value (word 1)] (Place.binding a "keys") (.source 2)
+    | _, _ => .outside "end of prefix") env
+  let advance := fun (m : Machine PC) s => stepBy c env m s
+  let paused ← (List.replicate 3 ([] : StrandId)).foldlM advance (Machine.start c record)
+  let f ← (readyOf paused).lookup []
+  guard (f.point == .resume 0 && (stepAt c env paused (.host [])).isNone)
+  let child ← advance paused [0]
+  let both ← advance child [0]
+  let g ← (readyOf both).lookup [0]
+  guard (g.point == f.point && g.act != f.act)
+  let done ← advance both [0]
+  guard ([paused, child, both, done].all fun m =>
+    ((readyOf m).lookup []).any (fun h => h.act == f.act && h.point == f.point) &&
+    m.store.get? (resultPlace f.act) == some (.owned (word 17)))
+  let back ← advance done []
+  return back.store.get? (here "keys") == some (.owned (KeySet.owned { capacity := 1, bytes := 17 })) &&
+    back.store.get? (Place.binding ([0], 0) "keys") == some (.owned (KeySet.owned { capacity := 1, bytes := 31 })) &&
+    !back.store.acts.contains f.act && !back.store.acts.contains g.act &&
+    (back.counts []).inputs == 1 && (back.counts [0]).inputs == 1 && (record || back.trace.isEmpty)
+
+#guard interleavedReports true == some true
+#guard interleavedReports false == some true
+
 /-- A read-only share and a share of it keep the same identity. Test
 the handle retained from begin through the point, before completion. -/
 private def readers : Option Bool := do
