@@ -993,8 +993,7 @@ def joinedEntries := bundle
   letI : DecidableEq Ty := Ty.decEq
   letI := b.typeSys
   let atCall := node.withRow self
-  let some clash := eff5Check atCall callee site | return false
-  let pair := [clash.first, clash.second]
+  let pair := (eff5Check atCall callee site).toList.flatMap fun clash => [clash.first, clash.second]
   return site.selectors.contains (0, ⟨.refParam "first", []⟩) && site.selectors.contains (0, second) &&
     node.sameSelectors st args site && !node.sameSelectors st args dropped &&
     pair.contains ⟨true, second⟩ && pair.contains ⟨false, second⟩ && (eff5Check atCall callee dropped).isNone) == some true

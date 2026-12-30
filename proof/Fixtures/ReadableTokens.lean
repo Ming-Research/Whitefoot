@@ -48,7 +48,8 @@ def baseWord : Tok := ⟨.lower, "x", 0, 1⟩
 def baseRule : Production := ⟨"epbase", "EFF-1", .term .ident⟩
 
 theorem base_ok : (Tree.node "epbase" [.leaf baseWord]).Readable := by
-  refine ⟨.ref (p := baseRule) rfl (.term rfl), ?_, rfl, ?_, ?_⟩
+  have ident : satisfies baseWord .ident = true := by decide +kernel
+  refine ⟨.ref (p := baseRule) rfl (.term ident), ?_, rfl, ?_, ?_⟩
   · intro t h
     change t ∈ [baseWord] at h
     obtain rfl := List.mem_singleton.mp h
@@ -79,6 +80,7 @@ theorem path_missing_refused : ¬ (Tree.node "effect_path" [.leaf baseWord]).Rea
   intro h
   obtain ⟨p, hp, kids⟩ := ReadTrees.shapes_kids h.shapes
   have rule : production? "effect_path" = some pathRule := rfl
+  change production? "effect_path" = some p at hp
   rw [rule] at hp
   have eq := Option.some.inj hp
   subst p
