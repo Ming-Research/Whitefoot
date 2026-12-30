@@ -159,11 +159,121 @@ theorem site {ctl : Control SourcePt} (before : RunFrame c.code L f.act f.point)
           constructor
           · apply before.back old
             rfl
-          · intro j e entry _ _
+          · intro j e entry _ _ _
             exact before.entries checks nested local_ past run step live here found form made j e entry
 
 #print axioms entries
 #print axioms site
+
+end RunFrame
+end Kernel
+
+namespace Kernel
+
+theorem MemberAt.RunOrigin.hasMember {v : MemberAt} {code : SiteCode}
+    (origin : v.RunOrigin code) (rows : code.hasRunRows = true) :
+    code.hasMember v = true := by
+  obtain ⟨s, mem, name, member, inside, region, _⟩ := origin
+  have form := eq_of_beq (Bool.and_eq_true_iff.mp (List.all_eq_true.mp rows s mem)).1
+  simp only [SourceSite.solo, form, List.mem_map] at inside
+  obtain ⟨p, pos, rfl⟩ := inside
+  change p = v.region at region
+  apply Bool.or_eq_true_iff.mpr
+  exact .inl (List.any_eq_true.mpr ⟨s, mem, by simp [name, form, ← region, pos]⟩)
+
+namespace RunFrame
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+
+theorem start (c : Started SiteCode) :
+    StandingFrames.On (RunFrame c.code {}) (Machine.start c) := by
+  intro y hy
+  rw [List.mem_singleton.mp hy]
+  refine StandingFrames.at_run rfl fun g hg => ?_
+  rw [List.mem_singleton.mp hg]
+  show RunFrame c.code {} c.start.act (Code.entry c.code)
+  refine ⟨fun v inside => ?_, fun _ due => by cases due⟩
+  simp [SourcePt.inside, c.code.entry_caller] at inside
+
+theorem free (before : RunFrame c.code L f.act f.point) (outer : f.point.inside = none) :
+    L.owed f.act = none := by
+  cases due : L.owed f.act with
+  | none => rfl
+  | some d =>
+    obtain ⟨_, inside, _⟩ := before.2 d due
+    rw [outer] at inside
+    cases inside
+
+/-- Keep the origin across an ordinary member edge, including an edge
+that the interpreter redirects to the member's return phase. -/
+theorem ordinary {v : MemberAt} (before : RunFrame c.code L f.act f.point)
+    (old : f.act ∈ m.store.acts) (rows : c.code.hasRunRows = true)
+    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (ordinary : f.point.phase ≠ memberReturnPhase)
+    (goes : (∃ p, ctl = .goto p) ∨ ∃ ends rel p, ctl = .scopeExit ends rel p) :
+    StandingFrames.LeadsAt (RunFrame c.code (L.step c.code m (.strand t.id) n)) f
+      (m.counts f.origin) m.store.acts (n.members.drop m.members.length) ctl := by
+  have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+  obtain ⟨origin, same, _⟩ := before.1 v inside
+  have member := origin.hasMember rows
+  obtain ⟨_, _, _, _, _, _, fn, found, _⟩ := origin
+  rw [same] at found
+  obtain ⟨q, transfer, plain, _⟩ :=
+    RefersAsListed.memberRowEdge rows texts found run away role member ordinary goes
+  have next := before.back (n := n) (src := .strand t.id) old plain
+  rw [inside] at next
+  rcases transfer with rfl | ⟨_, _, rfl⟩ <;> exact next
+
+/-- Induction over the ledger history. For a step without a row the
+ledger is unchanged. At sites the actual row supplies all new origins. -/
+theorem along (past : Followed c env m L) (live : m.ended = none)
+    (checks : ReferenceChecks c.code) (rows : c.code.hasRunRows = true)
+    (nested : c.code.nestedOutputs = true) (local_ : c.code.localEntries = true)
+    (away : ∀ {u v : Machine SourcePt} {R : Ledger}
+      {st : Strand SourcePt} {g : Frame SourcePt} {rest : List (Frame SourcePt)}
+      {out : Store} {events : List RowEvent} {control : Control SourcePt},
+      Followed c env u R → RunFrame c.code R g.act g.point → g.act ∈ u.store.acts →
+      Launch.Running c env u st g rest out events control →
+      stepBy c env u st.id = some v → v.ended = none → c.code.siteAt g.point = none →
+      StandingFrames.LeadsAt (RunFrame c.code (R.step c.code u (.strand st.id) v)) g
+        (u.counts g.origin) u.store.acts (v.members.drop u.members.length) control) :
+    StandingFrames.On (RunFrame c.code L) m := by
+  induction past with
+  | start => exact RunFrame.start c
+  | @step u v R src before step ih =>
+    have active : u.ended = none := by
+      cases ended : u.ended with
+      | none => rfl
+      | some value =>
+        exfalso
+        cases src <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
+    refine (StandingFrames.stepAtFrame (K' := RunFrame c.code (R.step c.code u src v))
+      before.reached step (ih active) ?_ (fun _ _ _ _ old _ prior => prior.beside old)
+      ?_).resolve_left (fun bad => bad live)
+    · intro empty act p prior
+      have same : R.step c.code u src v = R := by
+        unfold Ledger.step Ledger.stepIn
+        rw [ite_eq_left live, empty]
+      rw [same]
+      exact prior
+    · intro g frame old prior id which st lookup out events control row
+      subst src
+      obtain ⟨key, rest, run⟩ := RefersAsListed.runningRow (c := c) (env := env) (id := id)
+        (n := v) step frame lookup row
+      subst id
+      cases here : c.code.siteAt g.point with
+      | none => exact away before prior old run step live here
+      | some s =>
+        have form := eq_of_beq (Bool.and_eq_true_iff.mp
+          (List.all_eq_true.mp rows s (List.mem_of_find?_eq_some here))).1
+        exact prior.site old checks nested local_ before run step live here form
+
+#print axioms ordinary
+#print axioms along
 
 end RunFrame
 end Kernel
