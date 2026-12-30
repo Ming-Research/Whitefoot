@@ -173,29 +173,27 @@ theorem same_host_inputs {xs ys checked : List Held}
   intro i u v x y ref other
   exact Option.some.inj ((left i u x ref).symm.trans (right i v y other))
 
-/-- Recover the complete list before the control discards references.
-The argument events and store are precisely those of the row. -/
-theorem target_inputs {r : StrandReach} {prm : RowParams} {source : Source}
+private theorem inputs_after {lead : List Held} {r : StrandReach} {prm : RowParams} {source : Source}
     {act : ActId} {scope : List (String × String)} {fuel : Nat} {trees : List Tree}
     {mk : SourcePt → List Passed → SourcePt} {t : CallTarget} {dest : Place} {resume : Option SourcePt}
     {u store : Store} {acc events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
     {d : Place} {writes : List Place} {next : SourcePt}
-    (ran : execRow r (targetRow mk prm source act scope fuel t trees dest resume) u acc =
+    (ran : execRow r (withAtoms prm source act scope fuel trees fun hs =>
+      enterTarget mk t (lead ++ hs) dest resume) u acc =
       .ok store events (.host fn args waits d writes next)) :
     d = dest ∧ resume = some next ∧ waits = t.waits ∧ (∃ names, t.kind = .host fn names false) ∧
-    ∃ hs bindings more, passArgs t.params hs = .ok bindings ∧ ownedInputs hs = args ∧ events = acc ++ more ∧
+    ∃ hs bindings more, passArgs t.params (lead ++ hs) = .ok bindings ∧ ownedInputs (lead ++ hs) = args ∧ events = acc ++ more ∧
       Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) ∧
       FormsProof.Passes (P := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) := by
   obtain ⟨fin, walk, prefix_⟩ := ends_arguments (P := SourcePt) (r := r) prm source act scope fuel trees u
-  unfold targetRow at ran
   cases fin with
   | stops why =>
-    rw [walk (fun hs => enterTarget mk t hs dest resume) acc] at ran
+    rw [walk (fun hs => enterTarget mk t (lead ++ hs) dest resume) acc] at ran
     cases ran
   | gives v more hs =>
-    rw [walk (fun hs => enterTarget mk t hs dest resume) acc] at ran
+    rw [walk (fun hs => enterTarget mk t (lead ++ hs) dest resume) acc] at ran
     unfold enterTarget withPassed at ran
-    cases pass : passArgs t.params hs with
+    cases pass : passArgs t.params (lead ++ hs) with
     | error why => simp [pass, execRow] at ran
     | ok bindings =>
       rw [pass] at ran
@@ -214,6 +212,84 @@ theorem target_inputs {r : StrandReach} {prm : RowParams} {source : Source}
             simp only [Bool.false_eq_true, ↓reduceIte, execRow] at ran
             cases ran
             exact ⟨rfl, rfl, rfl, ⟨names, rfl⟩, hs, bindings, more, pass, rfl, rfl, walk, prefix_⟩
+
+/-- Recover the complete list before the control discards references.
+The argument events and store are precisely those of the row. -/
+theorem target_inputs {r : StrandReach} {prm : RowParams} {source : Source}
+    {act : ActId} {scope : List (String × String)} {fuel : Nat} {trees : List Tree}
+    {mk : SourcePt → List Passed → SourcePt} {t : CallTarget} {dest : Place} {resume : Option SourcePt}
+    {u store : Store} {acc events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {d : Place} {writes : List Place} {next : SourcePt}
+    (ran : execRow r (targetRow mk prm source act scope fuel t trees dest resume) u acc =
+      .ok store events (.host fn args waits d writes next)) :
+    d = dest ∧ resume = some next ∧ waits = t.waits ∧ (∃ names, t.kind = .host fn names false) ∧
+    ∃ hs bindings more, passArgs t.params hs = .ok bindings ∧ ownedInputs hs = args ∧ events = acc ++ more ∧
+      Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) ∧
+      FormsProof.Passes (P := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) :=
+  inputs_after (lead := []) (mk := mk) (t := t) (dest := dest) (resume := resume)
+    (prm := prm) (source := source) (act := act) (scope := scope) (fuel := fuel) (trees := trees) ran
+
+/-- The target and its old value come from one evaluation of the place.
+Consuming and copying have different resulting stores. -/
+def updateHead (prm : RowParams) (source : Source) (act : ActId)
+    (scope : List (String × String)) (fuel : Nat) (up : TargetUpdate)
+    (k : Place × Held → Row SourcePt) : Row SourcePt :=
+  takeUpdated prm source act scope fuel up.place up.moves (fun p v => k (p, v))
+
+private theorem ends_update_head {r : StrandReach} (prm : RowParams) (source : Source) (act : ActId)
+    (scope : List (String × String)) (fuel : Nat) (up : TargetUpdate) :
+    Ends r (updateHead prm source act scope fuel up) := by
+  unfold updateHead takeUpdated
+  refine Ends.andThen (V := fun (q : KeyedPlace) (k : Place × Held → Row SourcePt) =>
+    if up.moves then .consume q.place (fun h => k (q.place, h)) true
+    else .read q.place (fun h => k (q.place, h)))
+    (ends_place prm source act scope fuel up.place) ?_
+  intro q
+  cases up.moves with
+  | true =>
+    simp only [↓reduceIte]
+    exact Ends.andThen (V := fun (h : Held) (k : Place × Held → Row SourcePt) => k (q.place, h)) (Ends.consume q.place true)
+      fun h => Ends.gives (q.place, h)
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact Ends.andThen (V := fun (h : Held) (k : Place × Held → Row SourcePt) => k (q.place, h)) (Ends.read q.place)
+      fun h => Ends.gives (q.place, h)
+
+/-- The old value is passed at index zero. Only the tail walks from
+the store left by the target access, including its possible hole. -/
+theorem target_update_inputs {r : StrandReach} {prm : RowParams} {source : Source}
+    {act : ActId} {scope : List (String × String)} {fuel : Nat} {up : TargetUpdate}
+    {mk : SourcePt → List Passed → SourcePt} {resume : Option SourcePt}
+    {u store : Store} {acc events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {d : Place} {writes : List Place} {next : SourcePt}
+    (ran : execRow r (targetUpdateRow mk prm source act scope fuel up resume) u acc =
+      .ok store events (.host fn args waits d writes next)) :
+    resume = some next ∧ waits = up.target.waits ∧ (∃ names, up.target.kind = .host fn names false) ∧
+    ∃ old mid first more tail bindings,
+      Walks r u (updateHead prm source act scope fuel up) (.gives mid first (d, old)) ∧
+      FormsProof.Passes r u (updateHead prm source act scope fuel up) (.gives mid first (d, old)) ∧
+      passArgs up.target.params (old :: tail) = .ok bindings ∧ ownedInputs (old :: tail) = args ∧
+      events = (acc ++ first) ++ more ∧
+      Walks (Q := SourcePt) r mid (withAtoms prm source act scope fuel up.rest) (.gives store more tail) ∧
+      FormsProof.Passes (P := SourcePt) r mid (withAtoms prm source act scope fuel up.rest) (.gives store more tail) := by
+  let k := fun x : Place × Held => withAtoms prm source act scope fuel up.rest fun hs =>
+    enterTarget mk up.target (x.2 :: hs) x.1 resume
+  change execRow r (updateHead prm source act scope fuel up k) u acc = _ at ran
+  obtain ⟨fin, head, prefix_⟩ := ends_update_head (r := r) prm source act scope fuel up u
+  cases fin with
+  | stops why =>
+    rw [head k acc] at ran
+    cases ran
+  | gives mid first pair =>
+    obtain ⟨q, old⟩ := pair
+    rw [head k acc] at ran
+    obtain ⟨eq, resumed, waiting, kind, tail, bindings, more, pass, owned, order, walk, rest⟩ :=
+      inputs_after (lead := [old]) (t := up.target) (dest := q) (trees := up.rest)
+        (mk := mk) (resume := resume) (prm := prm) (source := source) (act := act)
+        (scope := scope) (fuel := fuel) ran
+    subst d
+    exact ⟨resumed, waiting, kind, old, mid, first, more, tail, bindings, head, prefix_,
+      pass, owned, order, walk, rest⟩
 
 /-- Read the operands in parameter order, before the split into owned
 arguments and reference writes. -/

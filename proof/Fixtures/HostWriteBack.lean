@@ -31,6 +31,25 @@ open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
 
 open Kernel.DescribeProof
 
+-- With no trailing operands the saved update value still occupies
+-- the first slot. The trailing walk cannot account for that slot.
+example {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
+    {scope : List (String × String)} {fuel : Nat} {up : TargetUpdate}
+    {mk : SourcePt → List Passed → SourcePt} {resume : Option SourcePt}
+    {initial store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (empty : up.rest = [])
+    (ran : execRow r (targetUpdateRow mk prm src act scope fuel up resume) initial [] =
+      .ok store events (.host fn args waits dest writes next)) :
+    ∃ old bindings, passArgs up.target.params [old] = .ok bindings ∧ HostCalls.ownedInputs [old] = args := by
+  obtain ⟨_, _, _, old, _, _, _, tail, bindings, _, _, pass, owned, _, walk, _⟩ :=
+    HostCalls.target_update_inputs ran
+  have count := HostCalls.argument_count walk
+  rw [empty] at count
+  have nil : tail = [] := List.length_eq_zero_iff.mp count
+  subst tail
+  exact ⟨old, bindings, pass, owned⟩
+
 -- The event checks the references, while the control supplies the owned
 -- argument. Changing just that argument preserves the event comparison.
 example (p : Place) (a b : Owned) (different : a ≠ b) :
