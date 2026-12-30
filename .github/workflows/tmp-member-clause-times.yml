@@ -15,7 +15,7 @@ jobs:
       run:
         working-directory: proof
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Install pinned Lean and record host
         run: |
           git rev-parse HEAD
