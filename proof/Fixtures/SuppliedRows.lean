@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.EntryArguments
+import Whitefoot.DescribeProof.SuppliedOccurrence
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
 import Fixtures.BoundAppend
@@ -115,7 +116,9 @@ private def callerBody (site : CallSite) : BodyView Ty :=
   { nodes := [.call site 1], statements := [0], entry := 0, normalExit := 1, returnSink := 2,
     vertices := 3, succ := fun _ => [], contributes := fun _ => [] }
 
-private def staticCall (p : SuppliedCallStates.Prog) (site : CallSite) (formal : Boundary Ty RelClause)
+private def staticCall (p : SuppliedCallStates.Prog) (prm : RowParams) (pt : SourcePt)
+    (offset : Nat) (path : List String) (starts : Bool) (operands : List Held)
+    (args : List (String × Held)) (after : Store) (act : ActId) (site : CallSite) (formal : Boundary Ty RelClause)
     (callee : Body Ty) (event : Ev Ty) (locals : List (String × Ty × BindMode))
     (target : CallTarget) (entry : SourcePt) (sig : EntrySig p.setting)
     (actual : Boundary Ty RelClause) (projection : Body Ty) : Bool :=
@@ -131,15 +134,18 @@ private def staticCall (p : SuppliedCallStates.Prog) (site : CallSite) (formal :
   let fs := if direct then front else front ++ [{ name := target.name, boundary := actual, body := none }]
   let bs := if direct then [caller, callee] else [caller, callee, projection]
   let states := (callerAt p).states
-  let selectAt := fun candidate (program : Kernel.Prog Ty RelClause) t d => suppliedSelection (σ := p.setting) program candidate [site.callee] t
-    (fun x => if x == target.name then d else none) entry
-  let select := selectAt site
-  suppliedRowsAgree bs fs states names (fun _ => viewFor p) &&
-    suppliedEvent p.input.cells bs fs states names 0 (fun _ _ => false) 0 { live := locals.map Prod.fst } &&
-    (!direct || !selectAt { site with args := [] } fs (some target) (some sig)) &&
-    select fs (some target) (some sig) && !select fs none (some sig) && !select fs (some target) none &&
-    !select (fs.filter (·.name != target.name)) (some target) (some sig) &&
-    !select (fs.filter (·.name != site.callee)) (some target) (some sig)
+  let selectAt := fun candidate (program : Kernel.Prog Ty RelClause) params d values =>
+    suppliedAt (σ := p.setting) p.input.cells bs program states names (fun _ => viewFor p)
+      0 0 (fun _ _ => false) { live := locals.map Prod.fst } candidate params pt offset path
+      (fun x => if x == target.name then d else none) entry starts values args after act
+  let select := fun program params d => selectAt site program params d operands
+  select fs prm (some sig) &&
+    !selectAt { site with args := [] } fs prm (some sig) operands &&
+    !selectAt site fs prm (some sig) [] &&
+    !select fs { prm with target := fun _ _ => none } (some sig) &&
+    !select fs prm none &&
+    !select (fs.filter (·.name != target.name)) prm (some sig) &&
+    !select (fs.filter (·.name != site.callee)) prm (some sig)
 
 private def appendBody (b : Boundary Ty RelClause) : Body Ty :=
   { params := b.bodyParams, results := b.results
@@ -189,7 +195,8 @@ private def inspect (direct : Bool) : Option Bool := do
     .ref [⟨.binding x, []⟩], .ref [⟨.binding y, []⟩]] }
   let whole : List (RPlace Ty) := [wholeOf x, wholeOf y]
   let expanded := whole ++ [⟨.binding x, [.measure Layout.len]⟩, ⟨.binding y, [.measure Layout.len]⟩]
-  let check := fun ws => staticCall p site formal body
+  let check := fun ws => staticCall p l.prm (pointOf g.point) tok.start [name] false
+    [.ref a, .ref b] args next.store f.act site formal body
     (.call 1 [.ref (wholeOf x), .ref (wholeOf y)] ws [d] false)
     [(x, slots2, .own), (y, slots1, .own), (d, .unit, .own)] target entry sig actual (appendBody actual)
   guard (check (if direct then expanded else whole) && !check (if direct then whole else expanded) &&
@@ -246,7 +253,8 @@ private def started : Option Bool := do
       (roots.map fun e => (e.name, e.held)) == passed &&
       sig.params.all (fun q => !q.2.2) && comparedApart p.setting sig a.entry roots &&
       (event.calledRow [body, body]).isNone &&
-      staticCall p site b body event [(h, shared byte, .own), (r, optional byte, .own)] t entry sig b body
+      staticCall p l.prm (pointOf g.point) tok.start ["shared_close"] true
+        [.owned (.handle value)] args next.store child.act site b body event [(h, shared byte, .own), (r, optional byte, .own)] t entry sig b body
   let decl := p.declared l.src target.name
   return check (some target) decl obj && !check none decl obj && !check (some target) none obj &&
     !check (some target) decl (obj.1, obj.2 + 1)
@@ -254,6 +262,10 @@ private def started : Option Bool := do
 #guard started == some true
 
 #print axioms Kernel.entryArgumentsApartWith
+#print axioms Kernel.DescribeProof.EntryArguments.Incoming.apart
+#print axioms Kernel.DescribeProof.EntryArguments.Incoming.started
+#print axioms Kernel.DescribeProof.EntryArguments.Incoming.writes
+#print axioms Kernel.DescribeProof.EntryArguments.Incoming.installed
 #print axioms Kernel.DescribeProof.EntryArguments.read_installed
 
 end SuppliedRowsFixture
