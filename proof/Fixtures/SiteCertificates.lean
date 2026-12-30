@@ -1213,6 +1213,27 @@ end SiteCertificates
 namespace SiteCertificates
 open Kernel
 
+/-- Only the callee's installed observations have been checked. The
+projected call must compare the caller's arguments in its own store. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
+    (entry : (R.stateParams src).entry g = some sig)
+    (clauses : ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d)
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (given : DescribeProof.CallEdges.Given (R.stateParams src) before info) (callee : info.callee = g.name)
+    {st : State (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {a : ArrivalAt (R.setting src)} (args : ReturnArgs (R.setting src) st info v params)
+    (arrived : EntryFrame.Arrived params sig a) {s : Store}
+    (held : ∀ e ∈ params, FramesAlike.HeldAgree s a.store e.held)
+    (constants : ConstantsKept (R.setting src).toRelSetting s a.store)
+    {parts : List ComparedPart}
+    (located : comparisonParts (R.setting src) sig a.entry (entryFrame (R.setting src) sig a).roots = some parts)
+    (apart : ComparedPart.separated parts = true) :
+    callCompared (R.setting src) st info.withoutPosts v s params = true := by
+  apply SiteWithdrawal.compared_from_installation accepts reads hg entry clauses given callee args arrived held constants
+  unfold comparedApart
+  exact (Option.any_eq_true _ _).mpr ⟨parts, located, by simpa only [List.append_nil] using apart⟩
+
 /-- The comparison uses the same pre-call store and parameters. The
 caller supplies no correspondence between the two sets of resolved parts. -/
 example {σ : StateSetting} (info : CallInfo σ) {decl : EntrySig σ}
