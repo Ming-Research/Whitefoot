@@ -21,7 +21,7 @@ namespace StepShares
 
 open SharesKept
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' m1 : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' m1 : Machine P} {s : StrandId}
   {st X : Strand P}
 
 /-- A step that replaces one strand by one with its frames keeps every
@@ -103,7 +103,7 @@ theorem unread_keep (hfrom : R.StepFrom m s st m') {Z : Root → Prop} (same : S
   | nil => rw [before] at mem; cases mem
   | cons f0 rest =>
     have after : o'.frames = f0 :: rest := stack.trans before
-    refine keeps.land reach (ranges wf) (SharesKept.carried reach hfrom.2.2.2.1 ho ho' before after rfl ?_)
+    refine keeps.land reach (ranges wf) (SharesKept.carried reach hfrom.carries hfrom.goes ho ho' before after rfl ?_)
     rw [before] at mem
     rcases List.mem_cons.mp mem with rfl | hg
     · exact .inl ⟨rfl, rfl⟩
@@ -120,8 +120,8 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
 
 /-- The end of an activation a self-tail transfer replaced keeps the shared
 targets: no frame's reference names a binding of it [FN-10]. -/
-theorem replaced_keep (hfrom : R.StepFrom m s st m') {a : ActId} (rep : ExitFacts.replaced st.frames a)
-    (own : a.1 = s) (owed : Pending.drop a ∈ st.pending) (store : m'.store = m.store.dropActivation a)
+theorem replaced_keep (hfrom : R.StepFrom m s st m') {a : ActId} (rep : ExitFacts.replaced R.order st.frames a)
+    (own : R.order.home a.1 = s) (owed : Pending.drop a ∈ st.pending) (store : m'.store = m.store.dropActivation a)
     (stacks : ∀ t o', m'.strand? t = some o' → ∃ o, m.strand? t = some o ∧ o'.frames = o.frames) :
     R.AllShare m' := by
   have reach := hfrom.1
@@ -162,7 +162,7 @@ reads, keeps the shared targets. -/
 theorem frameless_keep (hfrom : R.StepFrom m s st m') (gone : st.frames = [])
     (stacks : ∀ t o', m'.strand? t = some o' → ∃ o, m.strand? t = some o ∧ o'.frames = o.frames)
     (ranges : rangesWellFormed m.store = true → rangesWellFormed m'.store = true)
-    (same : ∀ t held r, t ≠ s → StrandLocal.Readable t held r → m'.store.root? r = m.store.root? r) :
+    (same : ∀ t held r, t ≠ s → StrandLocal.Readable R.order.home t held r → m'.store.root? r = m.store.root? r) :
     R.AllShare m' := by
   intro _ t o' ho' g mem'
   obtain ⟨o, ho, stack⟩ := stacks t o' ho'
@@ -173,7 +173,7 @@ theorem frameless_keep (hfrom : R.StepFrom m s st m') (gone : st.frames = [])
     rw [eq] at ho
     rw [Option.some.inj (ho.symm.trans hfrom.2.2.1), gone] at mem
     cases mem
-  exact others_keep hfrom.1 hfrom.2.2.2.1 live hfrom.2.1 hfrom.2.2.2.2.1 ho ho' stack
+  exact others_keep hfrom.1 hfrom.carries hfrom.goes live hfrom.2.1 hfrom.2.2.2.2.1 ho ho' stack
     (ranges (ranges_at live hfrom.2.1 ho mem)) (fun r reads => same t _ r ne reads) g mem'
 
 /-- Every step a strand owes. -/
@@ -199,7 +199,7 @@ theorem _root_.Kernel.owedStepShares : OwedStepShares := by
         (show ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s from sid) rfl
         extends'.strands (by rw [eq] at ho'; exact ho')
       have mem : g ∈ o.frames := by rw [← stack]; exact mem'
-      exact others_keep reach step live agree shares ho ho' stack
+      exact others_keep reach hfrom.carries hfrom.goes live agree shares ho ho' stack
         (by rw [store]; exact ranges_at live agree ho mem) (fun r _ => by rw [store]) g mem'
     | release p walk =>
       obtain ⟨m1, pend, e, release, eq⟩ := ConsumeKeeps.release_step_shape step hs hp

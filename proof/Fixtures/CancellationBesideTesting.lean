@@ -23,7 +23,7 @@ private def target : ObjId := ([], 1)
 
 /-- A started context sets the target's state, and the cancellation is never
 fired. -/
-private def readiness (guard : String := "bor(work^, state^.fired)") : String := textOf [
+def readiness (guard : String := "bor(work^, state^.fired)") : String := textOf [
   "fn supply(ready: Shared<Bool>) -> result: unit pure waits {",
   "  let yes = True();",
   "  atomic work = &ready {",
@@ -76,7 +76,7 @@ private def firing : String := textOf [
   "}"]
 
 /-- The statement names one cancellation twice. -/
-private def namedTwice : String := textOf [
+def namedTwice : String := textOf [
   "fn fire(source: std::time::CancelSource) -> result: unit pure waits {",
   "  std::time::cancel_fire(source: &source);",
   "  return unit;",
@@ -100,13 +100,13 @@ private def namedTwice : String := textOf [
   "  return std::process::exit_status(code: 0_u8);",
   "}"]
 
-private def bools : List Pick := [("shared_new", [Ty.bool], []), ("shared_share", [Ty.bool], [])]
+def bools : List Pick := [("shared_new", [Ty.bool], []), ("shared_share", [Ty.bool], [])]
 
 /-- The bindings that hold a handle where their scope ends. -/
-private def supplied : List (String × String) :=
+def supplied : List (String × String) :=
   [("supply", "ready"), ("main", binderName "source" [0]), ("main", binderName "watch" [1]),
     ("main", binderName "stop" [2]), ("main", binderName "ready" [4])]
-private def fired (ready : Nat) : List (String × String) :=
+def fired (ready : Nat) : List (String × String) :=
   [("fire", "source"), ("main", binderName "watch" [1]), ("main", binderName "stop" [2]),
     ("main", binderName "ready" [ready])]
 
@@ -119,7 +119,7 @@ private def ending (text : String) (picks : List Pick) (handles : List (String �
     (m.objects.length, (m.objects.filter (·.2.live)).length, SourceStatementsOnSeveral.statement m.trace.toList)
   let env := answering [(([], 0), statusV status)]
   match (link text picks handles env (typed := besideCancellations)).map fun l => Kernel.run l.code env 4000 with
-  | some (.ended h m) => (statusOf h, shown m)
+  | some (.ended h m) => (resultStatus h, shown m)
   | some (.stopped _ m) => (none, shown m)
   | _ => (none, 0, 0, [])
 

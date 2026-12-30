@@ -249,11 +249,9 @@ structure Wrote (st S : State σ) (a : ArrivalAt σ) (u : SValuation) (root old 
     Written q h (contentIn (evalAll σ u st) old) (contentIn (evalAll σ u S) rv.2)
   others : ∀ rv ∈ S.roots, rv.1 ≠ root → ∃ o, (rv.1, o) ∈ st.roots ∧
     contentIn (evalAll σ u S) rv.2 = contentIn (evalAll σ u S) o ∧ S.tyOf rv.2 = S.tyOf o
-  /-- The version found by lookup, even if the write created a new
-  conditional version for an unselected target. -/
-  otherVersion : ∀ r n, r ≠ root → S.rootVer r = some n → ∃ o, st.rootVer r = some o ∧
-    contentIn (evalAll σ u S) n = contentIn (evalAll σ u S) o ∧ S.tyOf n = S.tyOf o
   keeps : ∀ r, (st.rootVer r).isSome = true → (S.rootVer r).isSome = true
+  current : ∀ r n, r ≠ root → S.rootVer r = some n → ∃ o, st.rootVer r = some o ∧
+    contentIn (evalAll σ u S) n = contentIn (evalAll σ u S) o ∧ S.tyOf n = S.tyOf o
 
 /-- The state after a write covers the arrival the write leaves, where the
 write is the row's and apart from what the other roots read. -/
@@ -327,6 +325,12 @@ theorem write_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {root 
       show (((st.addNode ver (.ver k) ty).roots).lookup r).isSome = true
       rw [addNode_roots]
       exact some_
+  have hother : ∀ r, r ≠ root → (st.perform (.write root place w ver)).rootVer r = st.rootVer r := by
+    intro r hrr
+    rw [hSe, setRoot_rootVer_ne _ ver hrr]
+    show ((st.addNode ver (.ver k) ty).roots).lookup r = _
+    rw [addNode_roots]
+    rfl
   have hfacts : (st.perform (.write root place w ver)).facts = st.facts := by
     rw [hSe]
     exact addNode_facts st ver _ ty
@@ -346,7 +350,7 @@ theorem write_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {root 
   have hent : ∀ x, (st.perform (.write root place w ver)).has (entryVerName x) = true →
       st.has (entryVerName x) = true := fun x hx => (hnames _ hx).resolve_right fun h4 => fresh_ne_entry h1 x h4.symm
   obtain ⟨S, hS0⟩ : ∃ S, S = st.perform (.write root place w ver) := ⟨_, rfl⟩
-  rw [← hS0] at hS hroot hnode hroots hfacts hent hnew hkeeps ⊢
+  rw [← hS0] at hS hroot hnode hroots hfacts hent hnew hkeeps hother ⊢
   have C := Same.of_kept hw hS.wellFormed hroot.adds.nodes u
   obtain ⟨q, hl, hwr⟩ := version_written (name := ver) (ty := ty) hw C hpu hr ht
     (subscripts_has (capturePath_subscripts h2)) (leaves_of C he hown h3 hg) hput hp'
@@ -356,7 +360,8 @@ theorem write_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {root 
     exact hcontent (fun hnil => placeAtPath_nil laws hw hcu hr (by rw [← hnil]; exact hp')) _ _ _
   refine ⟨old, ty, p0, q, { rooted := hroot, wf := hS, facts := hfacts, entries := hent, new := hnew, same := C
                             rootVer := hr, oldTy := ht, place := hp0', lands := hl, keeps := hkeeps
-                            mine := fun rv hrv hrr => ?_, others := fun rv hrv hne => ?_, otherVersion := ?_ }⟩
+                            mine := fun rv hrv hrr => ?_, others := fun rv hrv hne => ?_
+                            current := fun r n hne h => ⟨n, (hother r hne).symm.trans h, rfl, rfl⟩ }⟩
   · have h4 : rv = (root, ver) := (hroots rv hrv).resolve_right fun h4 => h4.2 hrr
     rw [h4]
     refine ⟨Extend.tyOf_of_node? hnode, ?_⟩
@@ -365,9 +370,6 @@ theorem write_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {root 
   · rcases hroots rv hrv with h4 | h4
     · exact absurd (by rw [h4]) hne
     · exact ⟨rv.2, h4.1, rfl, rfl⟩
-  · intro r n ne lookup
-    rw [hS0, hSe, setRoot_rootVer_ne _ ver ne, addNode_rootVer] at lookup
-    exact ⟨n, lookup, rfl, rfl⟩
 
 theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root ver : String} {place : SPath}
     {w : WriteKind} (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
@@ -934,7 +936,7 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
   obtain ⟨S, hSe⟩ : ∃ S, S = st.perform (.through ref place w ver) := ⟨_, rfl⟩
   have hSe' : S = st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)
       (st.canonWrite w) ver { locs := st.locationsOf } := hSe
-  obtain ⟨I, C, _, hmine, hothers, _, otherVersion⟩ := writeThrough_contents wf F hts ((hselv t).trans hsel) hno' hr hty hSe'
+  obtain ⟨I, C, _, hmine, hothers, _, hcurrent⟩ := writeThrough_contents wf F hts ((hselv t).trans hsel) hno' hr hty hSe'
   rw [← hSe]
   have hent : ∀ x, S.has (entryVerName x) = true → st.has (entryVerName x) = true := by
     intro x hx
@@ -984,7 +986,7 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
   obtain ⟨q, hl, hwr⟩ := hwritten
   refine ⟨old, ty, p0, q, { rooted := I.inv.rooted, wf := I.inv.wf, facts := I.facts, entries := hent, new := I.inv.new
                             same := C, rootVer := hr, oldTy := hty, place := hp0', lands := hl, keeps := I.rooted
-                            mine := fun rv hrv hrr => ?_, others := hothers, otherVersion := otherVersion }⟩
+                            mine := fun rv hrv hrr => ?_, others := hothers, current := hcurrent }⟩
   obtain ⟨hnty, hcon⟩ := hmine rv hrv hrr
   refine ⟨hnty, ?_⟩
   rw [hcon]

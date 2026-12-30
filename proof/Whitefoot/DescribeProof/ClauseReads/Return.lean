@@ -5,7 +5,7 @@ import Whitefoot.StateProof.RunConstants
 /-!
 # What a call's return reads is there (part L8)
 
-For callees without a supplied declaration, the clauses of the continuation
+For any class of callees, the clauses of the continuation
 are read where the call ended (`ReturnReadsOf`). They are formed in the callee's context, since the
 continuation is (`continuation_formed`), and the named constants they read hold
 their values, which the caller's acts and the call keep (`constants_after`).
@@ -74,19 +74,52 @@ theorem constants_after (reads : R.Reads src) {env : Env} {start : EntryStart} {
   rw [last]
   rfl
 
+/-- At the caller's ready frame the symbolic phase is the executed phase. -/
+theorem ready_sourcePhase {c : SiteCode} {made : Machine SourcePt} {s : StrandId} {g : Frame SourcePt}
+    (calls : made.CallsOrLaunch c) (ready : Ready made s g) : g.point.sourcePhase = g.point.phase := by
+  obtain ⟨_, st', look, _, _, _, rest, frames⟩ := ready
+  have frame : g ∈ st'.frames := by rw [frames]; exact List.mem_cons_self
+  unfold Machine.strand? at look
+  have present := List.mem_of_find?_eq_some look
+  rcases (calls st' present g frame).1 with h | ⟨_, h⟩ | ⟨_, h⟩ <;> simp [SourcePt.sourcePhase, h]
+
+/-- A join uses the values saved at launch. No declaration lookup or
+source node of the child is needed, including for a supplied definition. -/
+theorem joined_available (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none)
+    {q : SPt} {g : Frame SourcePt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (phase : g.point.sourcePhase = g.point.phase)
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    {reach : StrandReach} {s store : Store} {events : List RowEvent} {dest : Place} {next : SourcePt}
+    (row : execRow reach (Code.rowAt (R.code src) g.point g.act) s [] = .ok store events (.joinOne dest next))
+    {st st' : State (R.setting src)} (formed : info.formedIn st = true) {v : SValuation}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {a z : Store} {history : (R.setting src).History}
+    (passed : ReturnArgs (R.setting src) st' info v params) (ended : ResultEntry (R.setting src) info result)
+    (stand : ∀ x, ((R.setting src).constant x).isSome = true → (z.get? ⟨.constant x, []⟩).isSome = true) :
+    ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      u.available (R.setting src) (returnFrame (R.setting src) params result a z history) := by
+  have none_ := joined_passes_none reads phase into row
+  refine return_available_values laws plain (returnShape_of formed) formed passed ended stand fun e he => ?_
+  rcases (passed.2.2 e he).2 with ⟨_, w, _, held, _⟩ | ⟨r, _, look, _⟩
+  · exact ⟨w, held⟩
+  · rw [none_] at look
+    cases look
+
 /-- Each reference parameter that a clause of a return reads through is there
 in the machine in which the callee's body ended (`PassedThere`): the reference
 the callee was passed is still valid, and what it names holds what its type
-says, in the store before the call and in the one after it. -/
-def PassedAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) :
+says, in the store before the call and in the one after it. The predicate selects the callees under consideration. -/
+def PassedAtReturn (R : Reader) (src : SourceProgram) (of : SourcePt → String → Prop) (prior : List (Machine SourcePt)) :
     Prop :=
   ∀ s act made earlier g strand store events entry passed dests resume,
     CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
     ∀ q before after (info : CallInfo (R.setting src)) st (a1 a2 : ArrivalAt (R.setting src))
     inputs args params v,
     SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
+    of entry info.callee →
     R.stateAt src (SPt.of g.point) = some st →
-    R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
+    R.Traced src s act (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs →
     ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry passed dests resume) a1 args → args v →
     CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -98,13 +131,26 @@ def PassedAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
       ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
         PassedThere (R.setting src) a1.store a2.store a2.history atEntry e
 
+/-- A host call has no return clause that selects a referent. -/
+def HostReadsValues (R : Reader) (src : SourceProgram) (of : String → Prop) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s act made earlier g strand store events fn args waits dest writes next,
+    CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next) →
+    ∀ q before after (info : CallInfo (R.setting src)) st,
+    SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
+    R.stateAt src (SPt.of g.point) = some st → of info.callee → fn = info.callee →
+    (R.declaration src fn).isSome = true →
+    ∀ c tag, (c, tag) ∈ info.returnClauses → ∀ u ∈ c.readUses, u.selection = none
+
 /-- What a return's clauses read is there, where each reference its callee was
 passed is. -/
 theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) (there : PassedAtReturn R src m prior) :
-    ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior := by
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (calls : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src)) {of : String → Prop}
+    (hosts : HostReadsValues R src of prior) {body : SourcePt → String → Prop}
+    (there : PassedAtReturn R src body prior) (select : ∀ entry fn, of fn → body entry fn) :
+    ReturnReadsOf R src of m prior := by
   refine ⟨?_⟩
   intro s act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into
     state traced source taken given hv covers passed ended kept ends posts
@@ -117,27 +163,26 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
   obtain ⟨atEnd, ends, history, same⟩ := ends
   cases ends with
   | host fn args' waits dest writes next strand' result' values running gives wrote =>
-    -- The control names the same callee as the continuation. Its declaration
-    -- puts this case in SuppliedReturnsReadThere.
     obtain ⟨_, _, name, _⟩ := (given (fun _ _ h => by cases h)).2.2.2.2.2 v hv covers
     obtain ⟨_, _, _, _, declared, _⟩ := gives
-    rw [name, source] at declared
-    cases declared
+    have none_ := hosts s act made earlier g strand store events fn args' waits dest writes next row
+      q before after info st into state source name (by rw [declared]; rfl)
+    obtain ⟨named, _, w, held, _⟩ := ended
+    refine return_available laws plain shape passed.1 passed.2.1 named ⟨w, held⟩ stand
+      (fun e he none_ => (parameter_held formed passed he).1 none_) ?_
+    intro c tag hc u hu early sel
+    cases sel.symm.trans (none_ c tag hc u hu)
   | inPlace c callee targs called own r noCall noJoin here first eq owned =>
     exact return_available_values laws plain shape formed passed ended stand owned
   | joined dest next t under n later h rs child returns alone to_ entry =>
-    have none_ := joined_passes_none reads into row.row
-    refine return_available_values laws plain shape formed passed ended stand fun e he => ?_
-    rcases (passed.2.2 e he).2 with ⟨_, w, _, held, _⟩ | ⟨r, _, look, _⟩
-    · exact ⟨w, held⟩
-    · rw [none_] at look
-      cases look
+    have phase := ready_sourcePhase (calls made mem) row.ready
+    exact joined_available reads laws plain phase into row.row formed passed ended stand
   | body entry given_ dests resume h rs callee atEntry =>
     obtain ⟨named, _, w, held, _⟩ := ended
     refine return_available laws plain shape passed.1 passed.2.1 named ⟨w, held⟩ stand
       (fun e he none_ => (parameter_held formed passed he).1 none_) ?_
     exact there s act made earlier g strand store events entry given_ dests resume row q before after info st a1 a2
-      inputs args params v into state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
+      inputs args params v into (select entry _ source) state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
       atEntry history same
 
 end ClauseReads

@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.RowPart
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # Two whole rows none of whose cuts is stuck (part L4)
@@ -88,19 +89,16 @@ theorem last (some_ : 0 < d.made) : ∃ (row : Row P) (s : Store) (acc : List Ro
     RowAdvance d.st.reach row s a added d.row d.store ∧
     (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
     (∀ x, sa.locs = [bindingLoc x] → a.place = Place.binding d.f.act x) ∧
-    (sa.kind = .write → ∃ v, s.put a.place (some v) = some d.store ∧
+    (sa.isWord = false → sa.kind = .write → ∃ v, s.put a.place (some v) = some d.store ∧
       (nodeWriteAt d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses acc) 0 0 d.input
         d.node.evs (RowEvent.accesses acc).length).any (·.stores d.R.tc v) = true) := by
   obtain ⟨row, s, acc, a, added, path, move, split⟩ := d.path.last some_
   obtain ⟨value, starts, wrote⟩ := move.attempted
-  obtain ⟨plain, sa, index, matched, _, stores⟩ := (d.cut path).next starts
-  refine ⟨row, s, acc, path, a, added, sa, ?_, move, index, fun x locs => at_binding matched locs, fun wr => ?_⟩
+  obtain ⟨sa, marked, index, matched, _, stores, _⟩ := (d.cut path).next starts
+  refine ⟨row, s, acc, path, a, added, sa, ?_, move, index, fun x locs => at_binding matched locs, fun plain wr => ?_⟩
   · rw [split, RowEvent.accesses_append, move.one_access]
-  · have kind : a.kind = sa.kind := by
-      have h := matched
-      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at h
-      exact h.1.1.1
-    obtain ⟨v, rfl, put⟩ := wrote (kind.trans wr) plain
+  · have kind : a.kind = sa.kind := (matched_kind matched).1
+    obtain ⟨v, rfl, put⟩ := wrote (kind.trans wr) (unclaimed marked plain)
     rw [Option.all_some] at stores
     exact ⟨v, put, stores⟩
 
@@ -117,7 +115,7 @@ theorem ended (all : (nodeAccesses d.widths d.context d.input d.node.evs).length
   | finish => simp only [Row.StartsDefined, starts]
   | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
   | access a value =>
-    obtain ⟨_, sa, index, _⟩ := d.next starts
+    obtain ⟨sa, _, index, _⟩ := d.next starts
     rw [List.getElem?_eq_none all] at index
     cases index
 
@@ -205,7 +203,7 @@ theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
     Option.some.injEq] at index
   subst index
   have there := place x rfl
-  obtain ⟨v, put, stores⟩ := wrote rfl
+  obtain ⟨v, put, stores⟩ := wrote rfl rfl
   rw [form, empty] at stores
   simp only [nodeWriteAt, accesses, List.length_nil, List.length_singleton, Nat.zero_lt_one, ↓reduceIte,
     writeEntryAt, evWrites, beq_self_eq_true, List.head?_cons, Option.any_some, Written.stores, Written.leaves] at stores
@@ -339,7 +337,7 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
       exact ⟨hp, ps, by rw [eq]⟩
     | _ => simp at held
   -- The field bound.
-  obtain ⟨w, put, stores⟩ := wrote₂ rfl
+  obtain ⟨w, put, stores⟩ := wrote₂ rfl rfl
   rw [form, single] at stores
   simp only [nodeWriteAt, select_accesses, evWrites, value, List.length_cons, List.length_nil, writeEntryAt,
     Leaf.consumes] at stores
@@ -398,16 +396,13 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
     | finish => simp only [Row.StartsDefined, starts]
     | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
     | access a value =>
-      obtain ⟨plain, sa, index, matched, _⟩ := d.next starts
+      obtain ⟨sa, marked, index, matched, _⟩ := d.next starts
       rw [split, first, one] at index
       simp only [List.cons_append, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at index
       subst index
-      have kind : a.kind = .write := by
-        have h := matched
-        simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at h
-        exact h.1.1.1
+      have kind : a.kind = .write := (matched_kind matched).1
       simp only [Row.StartsDefined, starts]
-      exact binding_defined d.active starts plain (at_binding matched rfl) fun nw => absurd kind nw
+      exact binding_defined d.active starts (unclaimed marked rfl) (at_binding matched rfl) fun nw => absurd kind nw
   · refine first_defined named (pre := [.select (.use (wholeOf y) .move) v [(x, i)] []]) (post := []) form
       ⟨⟨[e], form.symm⟩, by rw [first, two]; rfl⟩ ?_ (d.ready_after_select form two)
     intro none_
@@ -423,15 +418,15 @@ end RowPart
 /-! ## The rows of a realized program -/
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {input : AState Ty}
 
 /-- OWN-17 and SET-1: in a realized run whose rows attempt what their nodes
 do, a row of an initialization with literals and an event of one access is
 stuck for no reason of chapter 7's. -/
 theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached : R.Reached m)
-    (attempt : RowsAttemptTheirNode R)
-    (named : programPlacesNamed R.tc R.pr R.prog = true) (run : RunningFrame R.code R.env m s st f)
+    (attempt : R.RowsAttemptTheirNode)
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (run : R.Running m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input) (form : node.evs = [.init x src, e])
     (quiet : src.leaves.flatMap (leafAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) input) = [])
@@ -445,8 +440,8 @@ theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached 
 /-- OWN-1, OWN-17 and STATE-2: the same of a row of a selection that takes a
 whole binding and binds one field, and an event of one access. -/
 theorem selection_not_stuck {y x : String} {v i : Nat} {e : Ev Ty} (reached : R.Reached m)
-    (attempt : RowsAttemptTheirNode R)
-    (named : programPlacesNamed R.tc R.pr R.prog = true) (run : RunningFrame R.code R.env m s st f)
+    (attempt : R.RowsAttemptTheirNode)
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (run : R.Running m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input)
     (form : node.evs = [.select (.use (wholeOf y) .move) v [(x, i)] [], e])

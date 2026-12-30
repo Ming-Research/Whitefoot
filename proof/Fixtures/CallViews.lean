@@ -1,7 +1,10 @@
+import Whitefoot.DescribeProof.WaysKept.Slots
+import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.Entry
 import Fixtures.StateCounterexamples
 import Fixtures.CallsTesting
 import Fixtures.DeclaredPlaces
+import Fixtures.WindowLaws
 
 /-!
 # One call as chapter 9 and as the states judge it
@@ -214,6 +217,34 @@ refused beside them. -/
 #guard written [last] 0 "resize" [2, 3, 7] == [(slot 0, false, false)]
 #guard written [filled] 0 "resize" [2, 3, 7] == [(slot 0, false, false)]
 
+/-! Shortening the window changes which old slot `last` reads. The
+version and store already differ at the first slot. Compare the same
+physical writes with two labels for that slot. These lists test the
+observation predicate alone, without a call deriving either list. -/
+section
+
+private def shorterLast (writer : String) : Bool × Bool :=
+  let shown := [last, len]
+  let st := body shown
+  let v : SValuation := { values shown with
+    base := fun x => some (if x == entryVerName "i" then u 0 else projV [2, 3, 7]) }
+  let entry := (holding shown 0 [2, 3, 7]).store
+  let a := { holding shown 0 [2, 9, 7] with entry }
+  let b := { holding shown 0 [1, 9, 7] with entry }
+  -- Keep both roots under comparison whichever one writes the first slot.
+  let ws := [("a^", slot 0), ("b^", slot 2), (writer, slot 1)]
+  let seen := fun (s : Store) =>
+    ((last.parts (windows shown) (fun _ => none) window (captureContents s (.ref (pl "w"))) false).filter
+      fun x => !x.support).map fun x => x.path
+  (seen a.store == [[2]] && seen b.store == [[1]] && WriteGaps.coveredBy st a v &&
+    ws.all (ancestorsKept ws a.store b.store) && lookupsKept st a b ws,
+    shownAlike (windows shown) st v a b ws)
+
+#guard shorterLast "a^" == (true, true)
+#guard shorterLast "b^" == (true, false)
+
+end
+
 /-! No write of the function's own reaches a measure [TYPE-2], and the
 comparison of one still refuses the word. -/
 
@@ -229,6 +260,65 @@ which the two differ. -/
 #guard !shownAlike (windows [element]) (body [element]) (values [element]) (holding [element] 0 [2, 3])
   (holding [element] 0 [2, 4]) (places [element] 0 "put_first" "a")
 
+-- Equal observations of element 0 alone do not give the shape above
+-- that element. This compares two values, without a machine execution.
+#guard
+  let view := fun (w : Owned) => element.parts (windows [element]) (fun _ => some 0) window (some w) false
+  let a := projV [1, 3, 7]
+  let b := projV [1, 3]
+  decide (view a = view b) && (view a).any fun p =>
+    p.path == [1] && !p.support && !partAlike (some a) (some b) p
+
+/-! ### A shorter length
+
+A length that took `a[1]` from view is a change `WaysKept.LengthChange` admits
+only where the element was consumed since the reference was bound. -/
+
+/-- A history whose second event takes the element out of the slot. -/
+def removed : History :=
+  let took : Event := { strand := [], kind := .access { kind := .consume, place := slot 2 }, origin := [] }
+  #[took, took]
+
+theorem length_followed : WaysKept.LengthChange (windows [element]) removed 0 (slot 2) window
+    (projV [2, 3, 9]) (projV [1, 3, 9]) 1 :=
+  .inr ⟨2, 1, rfl, rfl, by decide, fun _ => ⟨1, _, by decide, rfl, rfl⟩⟩
+
+theorem length_lost : ¬ WaysKept.LengthChange (windows [element]) #[] 0 (slot 2) window
+    (projV [2, 3, 9]) (projV [1, 3, 9]) 1 := by
+  rintro (same | ⟨_, n, _, after, _, lost⟩)
+  · have eq : (some 2 : Option Int) = some 1 :=
+      congrArg (fun x : Option Owned => match x with | some (.int _ _ z) => some z | _ => none) (same [0] rfl)
+    exact absurd eq (by decide)
+  · have eq : (some 1 : Option Int) = some n := after
+    cases eq
+    obtain ⟨j, e, _, there, _⟩ := lost (by decide)
+    simp at there
+
+/-! ### The length of a selection of a map's entries
+
+A reference to it selects its target only while the map's table holds every
+number at its own index, which `BodyReturn.Lengths` asks of the store after the
+call. A table with an entry of its own no longer selects it. -/
+
+/-- A map whose table of numbers is as given. -/
+def tabled (table : Sparse) : Owned :=
+  .agg false 0 (.full .unit (.full (.int 64 false 4) (.full .unit
+    (.full (.keyed (.nil false)) (.full (.keyed table) .nil)))))
+
+#guard (EntriesWord.mk (pl "w") 2 []).inMap (tabled (.nil true))
+#guard !(EntriesWord.mk (pl "w") 2 []).inMap (tabled (.cell 1 .nil (.nil true)))
+#guard !(EntriesWord.mk (pl "w") 2 []).inMap (tabled (.nil false))
+
+/-- A hole elsewhere leaves the selected scalar unchanged. -/
+private def selectedAtTwo (table : Sparse) : Bool :=
+  let map := pl "w"
+  let w := EntriesWord.mk map 2 []
+  let value := tabled table
+  value.at? [Layout.lengths, 2] == some w.value
+
+#guard selectedAtTwo (.nil true)
+#guard selectedAtTwo (.cell 1 .nil (.nil true))
+
 /-! ### A clause's read beside the growth
 
 A clause that reads `a^[z]` reads the same before the growth and after it, but
@@ -236,6 +326,104 @@ not where its element changed or lies in another slot. -/
 
 def clause (z : Int) : ReadUse :=
   { scope := [], root := "a", term := .index (.deref (.name "a")) (.lit 64 false z), selection := some false }
+
+/-- The postcondition reads a[1]. Compare the window while the index
+is out of bounds, then check the old pair against the newly visible
+slot. In both cases a has a listed write. These are local comparisons,
+without a claim that the two versions arose in an execution. -/
+private def admittedSlot (through : String) (oldSlot : Int) : Bool × Bool :=
+  let st := body []
+  let st := { st with known := st.known.map fun (r, d) =>
+    (r, if r == "a^" then { d with postconditions := [clause 1] } else d) }
+  let a := entered []
+  let b := holding [] 0 [2, 3, 7]
+  let old := projV [1, 3, oldSlot]
+  let v : SValuation := { values [] with
+    base := fun x => if x == entryVerName "a^" then some old else (values []).base x }
+  let ws := places [] 0 "resize" through ++
+    (if through == "a" then [] else places [] 0 "put_first" "a")
+  (windowAlike (windows []) st a a ws "a^" (pl "w") old (projV [1, 3, 7]),
+    shownAlike (windows []) st v a b ws)
+
+#guard admittedSlot "a" 7 == (true, true)
+#guard admittedSlot "b" 7 == (true, true)
+#guard admittedSlot "a" 9 == (true, false)
+#guard admittedSlot "b" 9 == (true, false)
+
+/-! A local operation-table control. The first operand loses its
+last slot. The supplied function chooses that slot's new contents
+from the second operand, whose length alone is observed. This tests
+the comparison predicates, without assuming that a supplied function
+with this behavior meets all execution premises. -/
+namespace HiddenSlot
+
+private def setting : StateSetting :=
+  { windows [] with
+    rowOp := fun fn => if fn == "shorten" then some fn else none
+    rowWrites := fun fn => if fn == "outer" || fn == "shorten" then
+      [("a", last), ("a", len), ("b", len)] else (windows []).rowWrites fn
+    rowRefs := fun _ => [("a", 0), ("b", 1)]
+    rowStored := fun op os => do
+      guard (op == "shorten")
+      let [(_, firstWindow), (_, second)] := os | none
+      guard (firstWindow == projV [2, 3, 4] && (second == projV [2, 3, 7] || second == projV [2, 3, 9]))
+      let some (.int _ _ z) := second.at? [2] | none
+      return ([projV [1, 3, z], second], u 0) }
+
+-- Check the frame separately at each list of operands.
+#guard [7, 9].all fun z =>
+  let os := [(window, projV [2, 3, 4]), (window, projV [2, 3, z])]
+  WindowLaws.keeps setting "shorten" os && WindowLaws.changesListed setting "shorten" os
+
+private def outer : EntrySig setting :=
+  { fn := "outer", params := [("a", T.ref window, true), ("b", T.ref window, true)],
+    ctx := { params := [("a", T.ref window), ("b", T.ref window)] },
+    contract := { params := ["a", "b"], result := "out", requires := [], ensures := [] } }
+
+private def inner : CallInfo setting :=
+  { callee := "shorten", values := [], refs := [("a", "&a"), ("b", "&b")],
+    ctx := outer.ctx, contract := outer.contract, result := "ret", resultTy := u64, site := "shorten" }
+
+private def resize : CallInfo setting :=
+  { callee := "resize", values := [], refs := [("window", "&a")],
+    ctx := { params := [("window", T.ref window)] },
+    contract := { params := ["window"], result := "out", requires := [], ensures := [] },
+    result := "ret2", resultTy := u64, site := "resize" }
+
+private def comparedWindows (z : Int) : Bool × Bool × Bool :=
+  let st := entryRoots setting outer
+  let s := storeOf [("x", .owned (projV [2, 3, 4])), ("y", .owned (projV [2, 3, 7])),
+    ("a", .ref (pl "x")), ("b", .ref (pl "y"))]
+  let a : ArrivalAt setting :=
+    { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
+      place := fun r => some (pl (if r == "a^" then "x" else if r == "b^" then "y" else r)) }
+  let b := { a with store := s.setRoot (rootOf "x") (some (.owned (projV [1, 3, 7]))) }
+  let v : SValuation :=
+    { base := fun x => some (if x == entryVerName "b^" then projV [2, 3, z] else projV [2, 3, 4]),
+      own := fun _ => none, place := a.place, took := a.took }
+  let params := (entryFrame setting outer a).roots
+  let call := tableCall st inner "shorten"
+  let memo := evalAll setting v st
+  let atVersion := call.gives setting v memo st.tyOf
+  let result : RootEntry setting.toRelSetting := ⟨"out", rootOf "out", o 0, u64⟩
+  let written := callWritten setting st inner
+  let valued := callValued setting st inner
+  let supplied := v.supply (StateProof.CallWrites.newInputs st written (rootContent st b))
+  let version := (valued.rootVer "a^").bind (contentValue (evalAll setting supplied valued))
+  let grown := { b with store := b.store.setRoot (rootOf "x") (some (.owned (projV [2, 3, 7]))) }
+  let changes := callPlaces setting valued resize supplied b.store
+  (rowExecuted setting inner.callee params result s b.store && rowAgrees setting st inner v a b params &&
+    decide (version = some (projV [1, 3, z])) && changes == [("a^", (pl "x").below [0])] &&
+    decide (atVersion = some ([projV [1, 3, z], projV [2, 3, z]], u 0)),
+    decide (atVersion.bind (fun pair => pair.1.head?) =
+      (storeGives setting "shorten" s params).bind (fun pair => pair.1.head?)),
+    shownAlike setting valued supplied b grown changes)
+
+-- The last slot becomes visible again after writing only the length.
+#guard comparedWindows 7 == (true, true, true)
+#guard comparedWindows 9 == (true, false, false)
+
+end HiddenSlot
 
 def frame : RelFrame (windows [element]).toRelSetting :=
   entryFrame (windows [element]) (sig [element]) (entered [element])

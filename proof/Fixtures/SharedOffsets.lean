@@ -101,4 +101,100 @@ def paired (c : SiteCode) : Bool :=
 -- Had it been paired, the numbers would have differed.
 #guard !agree [some 0, some 1, none] [some 1, some 5, some 0] [some 2, some 5, some 1]
 
+/-- Read an indexed parameter access where its iteration makes it. -/
+def parameterAt (c : SiteCode) (start : Machine SourcePt) (f : Frame SourcePt)
+    (k : Nat) (name : String) : Option (SitePlace × Nat) := do
+  let (y, _) ← start.members.find? fun x => x.2.taken && x.2.index == k
+  let p ← ((c.launchView f.point).member k).accesses.findSome? fun a =>
+    a.place.filter fun p => p.place.root == .refParam name && p.offsets.length == 1
+  let [some i] ← alone c y p 60 start (seenAt y p.fn p.offsets start []) | none
+  return (p, i)
+
+/-- Take the derived loop as the first overlap. Check the actual slots too:
+the two arrays are apart even if both sides mistakenly use the first index. -/
+def copySlots : Option Bool := do
+  let site : SourceSite := { fn := "pour", first := [0], form := .loop }
+  guard ((sitesOf secondCaseParams copyParameters).contains site)
+  let c : SiteCode := ⟨{ source := copyParameters, params := secondCaseParams }, [site]⟩
+  let (m, f) ← launched c
+  guard (m.members.all fun x => !x.2.taken)
+  let start ← stepBy c env m []
+  let (p, i) ← parameterAt c start f 0 "b"
+  let (q, j) ← parameterAt c start f 1 "a"
+  guard (i == 0 && j == 1 && rowSeparates copyParameters p q)
+  let st := launchStore m f
+  let some (.one b) := rootSel st f.act (.refParam "b") | none
+  let some (.one a) := rootSel st f.act (.refParam "a") | none
+  let sides := c.same p q
+  let ps := comparedPaths (p.loc.mapSyms (siteSide sides false)) (q.loc.mapSyms (siteSide sides true))
+  let v := joinSides (fun _ => i) (fun _ => j)
+  let .one x ← concretize siteCells v st f.act ps.1 | none
+  let .one y ← concretize siteCells v st f.act ps.2 | none
+  -- Probe the representation in the same store. The slots field contains
+  -- the selected element, and an empty range still depends on its base.
+  let [.index t _] := p.place.steps | none
+  let slots : RPlace String := ⟨p.place.root, [.field Layout.slots]⟩
+  let empty : RPlace String := ⟨p.place.root, [.range t (.at 0) (.at 0)]⟩
+  let .elems _ [] ← concretize siteCells v st f.act empty | none
+  let .one field ← concretize siteCells v st f.act slots | none
+  guard (field == b.below [Layout.slots])
+  let apart := fun r s => (Query.apart r s).holds siteCells (fun _ => i) st f.act
+  let .one other ← concretize siteCells (fun _ => i) st f.act q.place | none
+  guard (other == a.below (Layout.slotPath 0) && apart p.place q.place)
+  guard (!apart slots p.place && apart slots q.place)
+  guard (!apart (p.place.take 0) empty && apart (q.place.take 0) empty)
+  return x == b.below (Layout.slotPath 0) && y == a.below (Layout.slotPath 1) &&
+    (Query.apart ps.1 ps.2).holds siteCells v st f.act
+
+#guard copySlots == some true
+
+/-- At the read through `saved`, the assignment to `r` has already run.
+Read the endpoints from the member's header, in each of its two rounds. -/
+def innerReads (c : SiteCode) (y : StrandId) (p : SitePlace) (flow : Option RefFlow) :
+    Nat → Machine SourcePt → Ledger → List (List (Option Nat))
+  | 0, _, _ => []
+  | n + 1, m, L =>
+    let here := if standsAt y p.fn p.here m then
+        [p.offsets.zipIdx.map fun (o, i) => memberOffset c.base.params c.base.source m L y [] i o]
+      else []
+    match stepBy c env.solo m y with
+    | none => here
+    | some u => here ++ innerReads c y p flow n u
+        (L.stepIn (fun pt => if pt.fn == p.fn then flow else flowOf params c.base.source pt) m (.strand y) u)
+
+def savedReads : Option (List (List (Option Nat))) := do
+  let src := localLoop "c"
+  let c : SiteCode := ⟨{ source := src, params }, [{ fn := "main", first := [2], form := .loop }]⟩
+  let (m, f) ← launched c
+  let start ← stepBy c env m []
+  let (y, _) ← start.members.find? fun x => x.2.taken && x.2.index == 1
+  let p ← element c
+  guard (p.offsets.take 2 |>.all (fun o => p.localOffset o && !o.isRead))
+  guard (c.same p p == [none, none, some 2])
+  let L := ({} : Ledger).step params src m (.strand []) start
+  return innerReads c y p (flowOf params src f.point) 60 start L
+
+#guard savedReads == some [[some 0, some 4, some 0], [some 1, some 5, some 0]]
+
+/-- The first statement of a plain loop reads the reference on arrival.
+The second read ends the loop, so there is no later visit to supply it. -/
+def firstReads : Option (List (List (Option Nat))) := do
+  let src := mainOf ([array "c" 2, "  set c[1_u64] = 1_u64;"] ++ times 2 [
+    "    let r = &c[0_u64];", "    loop {", "      let x = r^;",
+    "      if x == 1_u64 {", "        break;", "      }",
+    "      set r = &c[1_u64];", "    }"])
+  let c : SiteCode := ⟨{ source := src, params }, [{ fn := "main", first := [2], form := .loop }]⟩
+  let (m, f) ← launched c
+  let start ← stepBy c env m []
+  let (y, _) ← start.members.find? fun x => x.2.taken && x.2.index == 1
+  let p ← ((c.launchView f.point).member 1).accesses.findSome? fun a =>
+    a.place.filter fun p => p.offsets.any fun o => p.localOffset o && !o.isRead
+  let L := ({} : Ledger).step params src m (.strand []) start
+  return innerReads c y p (flowOf params src f.point) 60 start L
+
+#eval show IO Unit from do
+  let reads := firstReads
+  unless reads == some [[some 0], [some 1]] do
+    throw <| IO.userError s!"plain loop first statement offsets {repr reads}"
+
 end SharedOffsets

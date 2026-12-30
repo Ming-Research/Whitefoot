@@ -253,7 +253,7 @@ theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st0 _ before (acts ++ after) transfer named
     (List.append_assoc _ _ _)
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
-  obtain ⟨mv, B, back, walk, rooted⟩ := row_typing reads hf listed (fun _ hm => held_at reads hf map wf wanted hm)
+  obtain ⟨mv, B, back, walk, rooted⟩ := row_walks reads hf listed (fun _ hm => held_at reads hf map wf wanted hm)
     (roots_typed reads hf map.toMapGiven wf wanted)
   refine ⟨rootTy, pageTy, mv, B, map, walk, rooted, back, ?_⟩
   rw [back] at mem

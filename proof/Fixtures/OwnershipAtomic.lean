@@ -43,9 +43,9 @@ end ends the object's life before the binding leaves scope.
 The real rows: `controlMatches` holds of the further handle, the begin, the
 end and the binding's scope exit the construct table's rows of the first case
 end with, against the transcription, and not of the further handle against a
-body that names another binding, nor of the begin with an object named beside
-its target: the machine runs such a statement, and chapter 7's events do not
-describe it yet (#2125).
+body that names another binding. The begin with its own object named a second
+time beside its target matches a body whose begin names two bindings, and
+neither a body with one nor one where the second binding holds nothing.
 -/
 
 namespace OwnFixture
@@ -76,7 +76,7 @@ def firstMain (handle : String := handleM) : Body T :=
       nd [.branch (B "more")] [3, 11] none (some "index"),
       nd [.handle handle (B cellM)] [4],
       nd [.start 1 [mv (B handle)] (some pendingM)] [5],
-      nd [.atomicBegin valueM (B cellM) []] [6],
+      nd [.atomicBegin valueM (B cellM) {}] [6],
       nd [.assign (via valueM) (.leaf (lit (u 1))), .scopeExit []] [7],
       nd [.atomicEnd valueM] [8],
       nd [.scopeExit [[valueM]]] [9],
@@ -91,7 +91,7 @@ def firstMain (handle : String := handleM) : Body T :=
 def firstWait : Body T :=
   { params := [("cell", "Shared", .own)], locals := [(valueW, "u64", .ref)], results := ["unit"],
     nodes := [
-      nd [.atomicBegin valueW (B "cell") [via valueW]] [1],
+      nd [.atomicBegin valueW (B "cell") { guard := [via valueW] }] [1],
       nd [.assign (via valueW) (.leaf (lit (u 2))), .scopeExit []] [2],
       nd [.atomicEnd valueW] [3],
       nd [.scopeExit [[valueW]]] [4],
@@ -138,7 +138,7 @@ def movedHandle : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("g", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.init "g" (.leaf (mv (B "h")))] [3],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [4],
       nd [.atomicEnd "v"] [5],
@@ -155,7 +155,7 @@ def atomicA : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("b", "Box<u64>", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.init "b" (.leaf (lit (boxed (u 1)))), .atomicBegin "v" (B "h") []] [2],
+      nd [.init "b" (.leaf (lit (boxed (u 1)))), .atomicBegin "v" (B "h") {}] [2],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
@@ -177,7 +177,7 @@ def atomicB (exitFirst : Bool) : Body T :=
   { locals := [("h", "Shared", .own), ("z", "u64", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       if exitFirst then nd [.scopeExit [["v"]]] [3] else nd [.atomicEnd "v"] [3],
       nd [.init "z" (.leaf (lit (u 1)))] [4],
       if exitFirst then nd [.atomicEnd "v"] [5] else nd [.scopeExit [["v"]]] [5],
@@ -213,7 +213,7 @@ def atomicD : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "Box<u64>", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
       nd [.scopeExit [["h"]]] [5],
@@ -233,7 +233,7 @@ def atomicE : Body T :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "z" (.leaf (lit (u 1)))] [2],
-      nd [.atomicBegin "v" (B "h") []] [3],
+      nd [.atomicBegin "v" (B "h") {}] [3],
       nd [.formRef "v" (B "z")] [4],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [6],
@@ -248,7 +248,7 @@ def atomicF : Body T :=
   { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "u64", .ref), ("y", "u64", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.formRef "r" (via "v")] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
@@ -277,7 +277,7 @@ def atomicG : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.call 1 [.own (mv (B "h"))] [] [] false] [3],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [4],
       nd [.atomicEnd "v"] [5],
@@ -293,7 +293,7 @@ def atomicH : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (boxed (u 1)))) "Box<u64>"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
       nd [.scopeExit [["h"]]] [5],
@@ -345,6 +345,19 @@ def atomicMatches (handle : String) (j : Nat) : ActId × Store × Control Source
     | some (c, st0, node) => controlMatches c 0 prog atomicNodeOf (fun _ => 0) st0 node.evs store act ctl
     | none => false
 
+/-- The begin of node 5 against `main` with the bindings `beside` beside its target. -/
+def besideMatches (beside : List (String × RPlace T)) (s : ActId × Store × Control SourcePt) : Bool :=
+  let (act, store, ctl) := s
+  let whole := firstMain handleM
+  let named := fun (e : Ev T) => match e with
+    | .atomicBegin x h g => .atomicBegin x h { g with beside }
+    | e => e
+  let main := { whole with nodes := whole.nodes.map fun n => { n with evs := n.evs.map named } }
+  let prog : OwnProgram T := [main, firstWait]
+  match nodeAt? cells prog noFacts 0 5 with
+  | some (c, st0, node) => controlMatches c 0 prog atomicNodeOf (fun _ => 0) st0 node.evs store act ctl
+  | none => false
+
 /-- The same begin, naming its own object a second time beside its target. -/
 def besideItself : ActId × Store × Control SourcePt → ActId × Store × Control SourcePt
   | (act, store, .atomicBegin o h n) => (act, store, .atomicBegin o { h with beside := [o] } n)
@@ -386,9 +399,38 @@ def ctlText : Control SourcePt → String
      problem (atomicMatches handleM 3 s) s!"the further handle does not match: {ctlText s.2.2}" ++
      problem (!atomicMatches "other" 3 s) "the further handle matches another binding" ++
      problem (atomicMatches handleM 5 b) s!"the begin does not match: {ctlText b.2.2}" ++
-     problem (!atomicMatches handleM 5 (besideItself b)) "a begin that names an object beside its target matches" ++
+     problem (!atomicMatches handleM 5 (besideItself b)) "a begin that names an object beside its target matches a body without it" ++
+     problem (besideMatches [(valueM, B cellM)] (besideItself b)) "a begin that names its object twice matches no body with two bindings" ++
+     problem (!besideMatches [(valueM, B cellM)] b) "a begin on one object matches a body with two bindings" ++
+     problem (!besideMatches [("other", B cellM)] (besideItself b)) "a binding that holds nothing matches the object beside" ++
      problem (atomicMatches handleM 7 e) s!"the end does not match: {ctlText e.2.2}" ++
      problem (atomicMatches handleM 8 x) s!"the binding's scope exit does not match: {ctlText x.2.2}"
    | _, _, _, _ => ["no row at a point"])
+
+/-! ## Two names for one cancellation before the target [SHARE-2]
+
+Holding an object once still requires a read per handle and a binding
+record per name, even if the store already contains the right references. -/
+
+private def targetLast : Ev T :=
+  .atomicBegin "v" (B "h") { beside := [("c", B "k"), ("d", B "k")], before := 2 }
+
+#guard targetLast.places.map (·.root) == [.binding "k", .binding "k", .binding "h"]
+#guard targetLast.refBounds.1 == ["c", "d", "v"]
+
+#eval expectNone "records of repeated cancellation bindings" (
+  let act : ActId := ([], 0)
+  let state := fun (i : Nat) => (⟨.state ([], i), []⟩ : Place)
+  let record := fun (x : String) (i : Nat) =>
+    RowEvent.refBind (.binding act x) [state i] ⟨none, []⟩
+  let store : Store := { acts := [act], roots := [
+    (.binding act "v", .ref (state 0)), (.binding act "c", .ref (state 1)), (.binding act "d", .ref (state 1))] }
+  let matchesRecords := atomicBindingRecorded act [targetLast] store
+  let c := record "c" 1
+  let d := record "d" 1
+  let v := record "v" 0
+  problem (matchesRecords [c, d, v]) "complete records refused" ++
+    problem (!matchesRecords [c, c, v]) "a second record of c counted for d" ++
+    problem (!matchesRecords [c, record "d" 0, v]) "d recorded the target instead of the cancellation")
 
 end OwnFixture

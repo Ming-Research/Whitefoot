@@ -344,7 +344,8 @@ structure Selects (I : State σ) (a : ArrivalAt σ) (v : SValuation) (ver : Stri
   there : ReferentThere σ a.store ty g
 
 structure InputSelects (I : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop where
-  held : ∀ r ver, I.rootVer r = some ver → I.placesKnown ver = true → ∃ g, contentIn (evalAll σ v I) ver = some g
+  held : ∀ r ver t, I.rootVer r = some ver → I.tyOf ver = some t → (σ.referent t).isSome = true →
+    I.placesKnown ver = true → ∃ g, contentIn (evalAll σ v I) ver = some g
   live : ∀ r ver p g t ty, I.rootVer r = some ver → a.place r = some p → σ.refValid a.history p.root = true →
     contentIn (evalAll σ v I) ver = some g → I.tyOf ver = some t → σ.referent t = some ty →
     I.placesKnown ver = true → I.readsTarget ver = true → Selects I a v ver g ty
@@ -357,6 +358,8 @@ structure Arrived (E I : State σ) (h : HeaderInfo) (nexts : List (State σ)) (a
   laws : StateLaws σ
   wf : E.WellFormed = true
   formed : h.formedIn E nexts = true
+  listed : h.keptByNexts E nexts = true
+  source : I = E ∨ I ∈ nexts
   shares : SharesRoots E I
   roots : ∀ r ev ty, E.rootVer r = some ev → E.tyOf ev = some ty →
     ∃ ver, I.rootVer r = some ver ∧ I.tyOf ver = some ty
@@ -429,7 +432,7 @@ theorem parent_at (A : Arrived E I h nexts a0 a v0 v w) {root ev : String} {p : 
     obtain ⟨b, es, ks, rfl, _⟩ := range_of_mode F2.held hm
     have held := F2.held
     simp only [captureTyped, Bool.and_eq_true] at held
-    obtain ⟨⟨⟨_, hb⟩, _⟩, hall⟩ := held
+    obtain ⟨⟨⟨⟨_, hb⟩, _⟩, _⟩, hall⟩ := held
     refine ⟨.range b es ks, Or.inr ⟨d.capture, b, es, ks, rfl, rfl, fun e he => ?_⟩, F2.capture,
       (A.kept (has_of_content F1.capture)).trans F1.capture⟩
     cases hel : σ.element ty2 with
@@ -472,8 +475,8 @@ theorem follows (A : Arrived E I h nexts a0 a v0 v w) {root sv : String}
     (hs : h.summaries.any (·.1 == root) = false) :
     ∃ p, a.place root = some p ∧
       a.store.get? p = contentIn (evalAll σ w (headerSummaries E h)) sv := by
-  obtain ⟨p, hp, agree⟩ := Iterations.kept_from headerExtends headerOverlayObserved A.laws A.wf A.formed A.shares
-    A.covers A.first A.inputs.1 A.inputs.2.2.2 (r := (root, sv)) (mem_of_lookup _ hv) hs
+  obtain ⟨p, hp, agree⟩ := Iterations.kept_from A.laws A.wf A.formed A.listed A.source A.shares A.covers A.first
+    A.inputs.1 A.inputs.2.2.2 (r := (root, sv)) (mem_of_lookup _ hv) hs
   unfold RootAgreement at agree
   dsimp only at agree
   rw [formal_known A.wf A.wfS A.knownS, plain] at agree
@@ -510,12 +513,15 @@ theorem target_selected (bases : State σ) (w : SValuation) (memo : List (String
 /-- What the header's cover check says of a holder. -/
 theorem described (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈ h.summaries) {ver : String}
     (hv : I.rootVer r = some ver) : I.placesKnown ver = true ∧ I.readsTarget ver = true ∧
-      ∀ t ∈ I.targetsOf I.nodes.length ver, ∃ l ∈ ls, l.describes t = true := by
+      ∀ t ∈ I.targetsOf I.nodes.length ver, ∃ l ∈ ls, l.describes t = true ∧
+        (!l.cover || !t.entriesLength || (I.projectionOf t.root).isNone || !t.path.isEmpty) = true := by
   have D := List.all_eq_true.1 A.describes (r, ls) hr
   dsimp only at D
   rw [hv] at D
   simp only [Option.any_some, Bool.and_eq_true] at D
-  exact ⟨D.1.1.1, D.1.1.2, fun t ht => List.any_eq_true.1 (List.all_eq_true.1 D.1.2 t ht)⟩
+  refine ⟨D.1.1.1, D.1.1.2, fun t ht => ?_⟩
+  obtain ⟨l, hl, hd⟩ := List.any_eq_true.1 (List.all_eq_true.1 D.1.2 t ht)
+  exact ⟨l, hl, Bool.and_eq_true_iff.1 hd⟩
 
 /-- The value a location's choice gets where the incoming state selects one
 target of the holder: the reference, for the location of the target's root. -/
@@ -650,7 +656,7 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
     rw [hsel]
     exact List.mem_singleton_self _
   have one := incoming_one hv hsel
-  obtain ⟨l, hl, hd⟩ := (A.described hr hv).2.2 t0 (List.mem_filter.1 mem0).1
+  obtain ⟨l, hl, hd, apart⟩ := (A.described hr hv).2.2 t0 (List.mem_filter.1 mem0).1
   -- The location's path, and the values of its subscripts.
   obtain ⟨root, _⟩ := described_path (i := fun _ => none) (j := fun _ => none) hd
     (nameBase h r l.root) fun _ _ _ => rfl
@@ -734,7 +740,8 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
   have tpath : (h.target (headerBases E h) r l).path = h.indexPath r l.root l.path := rfl
   have troot : (h.target (headerBases E h) r l).root = l.root := rfl
   have tchoice : (h.target (headerBases E h) r l).choice = some (h.choiceName r l.root) := rfl
-  generalize h.target (headerBases E h) r l = t at tcap tver tproj tpath troot tchoice ledAt namedAt ⊢
+  have tnum : (h.target (headerBases E h) r l).entriesLength = l.entriesLength := rfl
+  generalize h.target (headerBases E h) r l = t at tcap tver tproj tpath troot tchoice tnum ledAt namedAt ⊢
   rw [← tpath] at same
   have counted : ∀ x ∈ t.path.subscripts, ∃ z,
       contentIn (evalAll σ w (headerSummaries E h)) x = some (.owned (.int 64 false z)) ∧
@@ -771,7 +778,7 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
           rw [tcap] at run
           cases run
         | ref q ks =>
-          rcases hs' with ⟨_, _, x, hx, hq⟩ | ⟨h1, _⟩ | ⟨_, _, _, _, h1, _⟩
+          rcases hs' with ⟨_, _, x, hx, hq⟩ | ⟨h1, _⟩ | ⟨_, hn, _⟩ | ⟨_, _, _, _, h1, _⟩
           · obtain rfl : (Held.ref p0) = x := Option.some.inj hx
             obtain ⟨u, hu, _⟩ := K.there
             obtain ⟨W, steps, ty', hW, e, walk, _⟩ := selected_ref hq (show ownedAt a.store q = some u from hu)
@@ -810,15 +817,47 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
             exact hW
           · rw [tcap] at h1
             cases h1
+          · exact absurd tcap hn
           · rw [tcap] at h1
             cases h1
   | false =>
     rw [hplain] at tcap
     have tcap : t.capture = .saved l := tcap
     have mode := savedCase hplain
+    have checked := (Bool.and_eq_true_iff.1 hd).2
+    rw [ite_eq_right (by simp [hplain] : ¬ l.plain = true)] at checked
+    have cases_ : l.cover = true ∨ (l.entriesLength == t0.entriesLength &&
+        (!t0.entriesLength || (t0.capture != .plain && l.path.length == t0.path.length))) = true := by
+      have last := (Bool.and_eq_true_iff.1 checked).2
+      by_cases cover : l.cover = true
+      · exact Or.inl cover
+      · rw [ite_eq_right cover] at last
+        exact Or.inr last
+    have unmarked : t0.entriesLength = false → t.entriesLength = false := by
+      intro num
+      rcases cases_ with cover | exact_
+      · exact tnum.trans (by simp [HeaderLoc.entriesLength, cover])
+      · exact (tnum.trans (beq_iff_eq.1 (Bool.and_eq_true_iff.1 exact_).1)).trans num
+    have marked : t0.entriesLength = true → (t.entriesLength = true ∧ t0.capture ≠ .plain ∧ p2 = []) ∨
+        (t.entriesLength = false ∧ (E.projectionOf l.root = none ∨ t0.path ≠ [])) := by
+      intro num
+      rcases cases_ with cover | exact_
+      · refine Or.inr ⟨tnum.trans (by simp [HeaderLoc.entriesLength, cover]), ?_⟩
+        have apart : I.projectionOf t0.root = none ∨ t0.path ≠ [] := by simpa [cover, num] using apart
+        rw [← projI, root]
+        exact apart
+      obtain ⟨marker, precise⟩ := Bool.and_eq_true_iff.1 exact_
+      simp [num] at precise
+      refine Or.inl ⟨(tnum.trans (beq_iff_eq.1 marker)).trans num, precise.1, ?_⟩
+      have len := same_length same
+      rw [tpath, indexPath_named, named_length] at len
+      have total := precise.2
+      rw [path, List.length_append] at total
+      exact List.eq_nil_of_length_eq_zero (by omega)
     have hs' : SourceAt (evalAll σ w (headerSummaries E h)) (headerSummaries E h).tyOf a.store (E.projectionOf l.root)
         p0 baseTy ty t g :=
-      sourceAt_saved A.laws hpar hpI hpS path same tcap mode.symm (troot.trans root) hs
+      sourceAt_saved A.laws hpar hpI hpS path same tcap mode.symm (troot.trans root)
+        marked unmarked hs
     have leads : targetAt σ (headerSummaries E h) w a.store t g ty = true :=
       targetAt_of (p := p0) (baseTy := baseTy) (ver := sv) (Or.inr (by rw [tcap]; rfl)) (by rw [troot]; exact placedW)
         (by rw [troot]; exact hsv) isVer hsty (by rw [troot, projS]; exact hs')
@@ -859,10 +898,10 @@ theorem find_one {α : Type} {p : α → Bool} {l : List α} {t : α} (h : l.fil
 /-- At each arrival at a header the summaries describe what each summarized
 root holds: the reference itself, and of a live one the one target that leads
 to where it refers. -/
-theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
+theorem summaryHolds_atArrival {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
     {v0 v w : SValuation} (A : Arrived E I h nexts a0 a v0 v w) (K : InputSelects I a v)
-    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) : SummaryInputs σ E I h v a := by
-  refine ⟨h.indexValues I v, ?_⟩
+    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) :
+    SummaryHolds σ E h (h.atArrival E I a v (h.indexValues I v)) a := by
   rw [← A.values]
   unfold SummaryHolds summaryAgreement
   refine List.all_eq_true.2 fun x hx => ?_
@@ -878,7 +917,7 @@ theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State 
     (formal_known A.wf A.shares.wf A.shares.known r).trans (A.ok.typed r ls hx).2
   obtain ⟨p, hp, hstore, typed⟩ := plain_agrees A.covers formalI hv
   obtain ⟨known, reads, _⟩ := A.described hx hv
-  obtain ⟨g, hcon⟩ := K.held r ver hv known
+  obtain ⟨g, hcon⟩ := K.held r ver rty hv hverty (by rw [href]; rfl) known
   have hg : a.store.get? p = some g := hstore.trans hcon
   have hgt := typed g rty hg hverty
   have range := inTypeRange_of_typedHeld hgt
@@ -964,6 +1003,11 @@ theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State 
     split
     · next uncounted => exact absurd (counted.symm.trans (Bool.not_eq_true' _ |>.mp uncounted)) (by decide)
     · rfl
+
+theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
+    {v0 v w : SValuation} (A : Arrived E I h nexts a0 a v0 v w) (K : InputSelects I a v)
+    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) : SummaryInputs σ E I h v a := by
+  exact ⟨h.indexValues I v, summaryHolds_atArrival A K led named⟩
 
 end HeaderArrived
 end StateProof

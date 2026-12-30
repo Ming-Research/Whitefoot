@@ -21,15 +21,16 @@ open StartState
 variable {C P Ty : Type} [Code C P]
 
 /-- The entry's activation, whose body is `b`. -/
-def starting (R : Realized C P Ty) (b : Body Ty) : Ongoing R where
-  call := ⟨[], 0, (Code.entryStart (P := P) R.code).act, 0, .inr rfl⟩
+def starting (R : SeqRun C P Ty) (b : Body Ty) : Ongoing R where
+  call := ⟨[], 0, (Code.entryStart (P := P) R.code).act, 0⟩
+  positive := .inr rfl
   body := b
   chosen := fun c =>
     c ∈ writeEntryPlaces (Machine.start R.code : Machine P).store b (Code.entryStart (P := P) R.code).act
   held := []
   below := []
 
-variable [DecidableEq Ty] {R : Realized C P Ty} {b : Body Ty}
+variable [DecidableEq Ty] {R : SeqRun C P Ty} {b : Body Ty}
 
 /-- The start begins the entry's activation. -/
 theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body : R.prog[0]? = some b) :
@@ -37,7 +38,8 @@ theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body
       (Code.entryStart (P := P) R.code).args := by
   have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
   refine ⟨⟨body, ⟨within_writes, ?_, ?_⟩, rfl,
-    ?_⟩, reach, ⟨_, _, running R, rfl⟩, store_eq R.code, (Code.entryStart_formed (P := P) R.code).args, ?_⟩
+    ?_⟩, reach, ⟨_, _, ⟨reach.2.2.1, (running (R := R) reach.2.2.1).2⟩, rfl⟩,
+    store_eq R.code, (Code.entryStart_formed (P := P) R.code).args, ?_⟩
   · exact ⟨{ id := [], frames := [frame R.code] }, rfl, [], frame R.code, [], rfl, rfl,
       fun _ h => (by cases h), fun _ h => (by cases h), rfl, 0, point⟩
   · intro y hy ne
@@ -56,7 +58,7 @@ theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (bo
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) := by
   have real := reach.1
   have args := (realized real).args b body
-  have bound := bindings real body
+  have bound := bindings (SeqRun.EntryChecks.of_realizes real reach.2.2.1 (Or.inr ⟨trivial, rfl⟩)) body
   have begun := start_begun reach body
   have values := args.values
   have apart := args.apart
@@ -70,7 +72,7 @@ theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (bo
     rw [← store]
     exact values
   have ranges : rangesWellFormed (Machine.start R.code : Machine P).store = true := by
-    have agrees := (startAgrees C P Ty R reach).2 rfl [] _ (running R).2.2.1
+    have agrees := (startAgrees C P Ty R reach).2 rfl [] _ (running reach.2.2.1).2.2.1
     obtain ⟨_, _, _, _, _, _, _, held⟩ := agrees.1
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at held
     exact held.1.2.2.2

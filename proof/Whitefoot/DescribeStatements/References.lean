@@ -22,14 +22,8 @@ def Act.ends (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Op
 
 /-- Whether an act gives a reference a name before a binding holds it. -/
 def Act.givesReference : Act σ → Bool
-  | .form .. | .formRange .. | .refPart .. | .slice .. | .atomic .. | .read .. => true
+  | .form .. | .formRange .. | .refPart .. | .slice .. | .entries .. | .atomic .. | .read .. => true
   | _ => false
-
-/-- The reference that an act takes a part of, or another run of. -/
-def Act.parent? : Act σ → Option String
-  | .slice _ _ ref .. | .refPart _ ref .. => some ref
-  | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
-  | _ => none
 
 /-- The acts are taken from the arrival `a` in the state `st` to `b`, and none
 of them ends a reference that holds `h`. -/
@@ -65,14 +59,47 @@ inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation
       act.givesReference = true →
       (st.applyAll before).has ((st.applyAll (before ++ act :: since)).canon ref) = false →
       ((st.applyAll before).perform act).has ((st.applyAll (before ++ act :: since)).canon ref) = true →
-      (∀ parent, act.parent? = some parent → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
+      (∀ parent ∈ act.divides, ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
         LiveReference st a0 inputs before b there u parent) →
       contentIn (evalAll σ v (st.applyAll (before ++ act :: since)))
         ((st.applyAll (before ++ act :: since)).canon ref) = some h →
       TakenSparing h ((st.applyAll before).perform act) since c a after out →
       LiveReference st a0 inputs (before ++ act :: since) a out v ref
 
+/-- Whether the part `path` of the reference `ref` is no length of selected entries, and
+no target of the reference may name one (`RefTarget.writable`) [MSR-1]. -/
+def State.partOrdinary (st : State σ) (ref : String) (path : SPath) : Bool :=
+  (st.targetsOf st.nodes.length ref).all fun t =>
+    t.writable && !(t.capture.isRun && ((st.tyOf (st.canon ref)).bind σ.referent).any fun ty =>
+      σ.entriesLength ty (path.canonical st.canon))
+
+/-- Whether no act of a list refers to a length of selected entries. -/
+def State.formsNoLength (st : State σ) : List (Act σ) → Bool
+  | [] => true
+  | act :: acts =>
+    (match act with
+      | .refPart _ ref path _ => st.partOrdinary ref path
+      | _ => true) && (st.perform act).formsNoLength acts
+
 end Live
+
+/-- No act of the program's code refers to a length of selected entries. The draft lets a
+program form such a reference, so this is false of some. The induction over held
+references takes it: the number is at no place that steps of types lead to. -/
+def Reader.NoLengthReferences (R : Reader) (src : SourceProgram) : Prop :=
+  ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) → S.formsNoLength acts = true
+
+/-- An act that reaches entries from a map, as distinct from a run already passed in. -/
+def Act.selectsEntries {σ : StateSetting} : Act σ → Bool
+  | .entries .. => true
+  | _ => false
+
+/-- The held-reference induction uses steps of the map's type to reach each
+entry. Until those steps are available, it covers transfers without this
+formation. This is independent of borrowing a length. -/
+def Reader.NoEntrySelections (R : Reader) (src : SourceProgram) : Prop :=
+  ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+    ∀ act ∈ acts, act.selectsEntries = false
 
 /-- What a reference holds refers to values of the type `ty` in the store: the
 part of `ReadUse.available` that says nothing of a path below it. -/
@@ -83,25 +110,21 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
     | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
     | _ => False
 
-/-- The places a reference to the type `ty` selects, each with the type of what
-it holds. -/
-def Held.typedPlaces {σ : StateSetting} (ty : σ.Ty) : Held → List (Place × σ.Ty)
-  | .owned _ => []
-  | .ref p _ => [(p, ty)]
-  | .range _ es _ => (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el)
-
 /-- The places an activation begins with are ones that steps of types lead to: with a
 type for each root of the store, each parameter's binding has a root to itself, of the
 parameter's type, and what is passed for a reference parameter `x` refers to places
 that steps lead to from the types of their roots (`PlaceLed`). A write below such a
 place is then of no word of a layout. A parameter the row does not write through may
-refer to the word of a measure [TYPE-2]. -/
+refer to the word of a measure [TYPE-2]. Each element of a run passed lies in a slot
+below the place the run is taken of, and so is not that whole place [REF-4]. -/
 def ArgumentsLed (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
-  ∃ T : Root → Option σ.Ty,
+  (∃ T : Root → Option σ.Ty,
     (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) ∧
     ∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
       σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1) ∧
+  ∀ x tx p b es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some (.range b es ks) →
+    σ.referent tx = some ty → ∀ e ∈ es, b.covers e = true ∧ (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
 
 /-- What the acts of an activation leave open of the ways to what its
 references select, since the machine did it in another activation.
@@ -155,7 +178,7 @@ def WaysKept : Prop :=
 /-- Each element of the run a reference holds lies in a slot of the storage that
 the path of a target the reference selects names below its root, where that
 storage has elements. The root says how it is reached (`State.projectionOf`),
-also for a run taken of another one, whose target names no projection. -/
+including a run taken of another one. -/
 def RunInSlots (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) (h : Held) : Prop :=
   ∀ b es ks, h = .range b es ks →
     ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), ∀ q ∈ es,
@@ -173,8 +196,8 @@ def SubscriptsCounted (σ : StateSetting) (st : State σ) (v : SValuation) (s : 
       contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
       typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
 
-/-- Along a run of an activation, what `S` says of each live reference whose target
-the state reads, at the store and with what the reference holds and its referent's
+/-- Along a run of an activation, what `S` says of each live reference whose places
+the state knows, at the store and with what the reference holds and its referent's
 type: at a point, and after some of the acts of one of its edges. Every path has to give
 the reference a known place (`placesKnown`): after a join that only one arm bound a
 root before, the state has that arm's target alone, while the run may have come by the
@@ -194,10 +217,12 @@ through a reference asks this of it already.
   `u64`. The state gives a subscript no type, and the selected target says only
   that it selects a slot. A header that saves the reference gives its own
   subscripts these values.
-- The fifth is of each root whose version's places are known, also one whose use
+- The fifth is of each root of a reference type whose version's places are known, also one whose use
   has ended [REF-2]: it holds a value. A use of a reference copies it, so its
   binding keeps it until its scope ends. A header takes the reference of
-  each root it summarizes from here, ended or not. -/
+  each root it summarizes from here, ended or not.
+
+What the store has at that place is `TypesReferents`'. -/
 def SelectsAs (S : ∀ σ : StateSetting, State σ → SValuation → Store → String → Held → σ.Ty → Prop) (R : Reader)
     (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
@@ -207,33 +232,34 @@ def SelectsAs (S : ∀ σ : StateSetting, State σ → SValuation → Store → 
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
     (∀ ref h t ty, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon ref) = some h →
       (st.applyAll pre).tyOf ((st.applyAll pre).canon ref) = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).readsTarget ref = true → (st.applyAll pre).placesKnown ref = true →
+      (st.applyAll pre).placesKnown ref = true →
       LiveReference st a inputs pre a1 out v ref →
       S (R.setting src) (st.applyAll pre) v a1.store ref h ty) ∧
     (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      (st.applyAll pre).placesKnown ver = true →
       S (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
     (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      (st.applyAll pre).placesKnown ver = true →
       RunInSlots (R.setting src) (st.applyAll pre) v ver h) ∧
     (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      (st.applyAll pre).placesKnown ver = true →
       SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
-    ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
+    ∀ root ver t, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).tyOf ver = some t →
+      ((R.setting src).referent t).isSome = true → (st.applyAll pre).placesKnown ver = true →
       ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
 
-/-- Along a run of an activation, each live reference whose target the state
-reads (`SelectsAs`) has exactly one selected target, and it resolves to the place the
-reference holds (`SelectedSource`). A read through the reference finds that target too
+/-- Along a run of an activation, each live reference whose places the state knows
+(`placesKnown`), whether or not the state reads its target (`SelectsAs`), has exactly
+one selected target, and it resolves to the place the reference holds (`SelectedSource`). A read through the reference finds that target too
 (`TargetKept`). What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop :=
@@ -264,8 +290,8 @@ of what a reference holds. Proved in `DescribeProof/ReferencesSelect/InputsKept.
 def SelectedTargetsKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
-/-- #2161. It is to be proved from what an act leaves of the history
-(`historyAfter`) and `DescribePremises.validity`. What other activations leave
+/-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
+`Reader.NoLengthReferences` and `Reader.NoEntrySelections`, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
@@ -296,8 +322,9 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
-/-- #2161. It takes from `ReferencesSelect` where a reference refers to, and from
-`SourceRootsTyped` that an argument is of the type of the part it refers to. -/
+/-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
+`Reader.NoLengthReferences` and `Reader.NoEntrySelections`, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
+the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed TypesReferents

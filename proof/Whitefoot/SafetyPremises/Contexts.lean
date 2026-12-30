@@ -1,4 +1,6 @@
+import Whitefoot.ConcurrencyProof.WaitCalls
 import Whitefoot.SafetyPremises.Common
+import Whitefoot.CallProof.MemberFrozen
 
 namespace Kernel
 
@@ -24,21 +26,29 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   view is, a `head`, `cap` or boundary, which no program writes [TYPE-2]
   (`WritesSpareWords`, #762). `launchWordsApart` proves from it and the three
   above that no member writes what another reads to find a place.
-- `covered`: outside the member's own storage, only reads of external constants
-  and frozen values need no entry. Other program accesses require a listed
-  cover, including position words (`FootAccess.Covers`), read by `launchDenotes`.
-  `rowCoveredFromStart` uses the store in which the callee first runs. For call
-  members #2204 owes exclusion of outside writes and coverage at launch
-  (`S5-PREMISES/2184.md`).
+- `launchCells`: the binding denoted at the actual launch on each path
+  (#762). The endpoint reading in `cells` alone cannot identify its store.
+- `members`: local row, state and call inputs on paths to the endpoint
+  (`CallProof.MemberLocals`). The section on remaining inputs in
+  `S5-PREMISES/2204.md` lists each with its owner and grounds, and those
+  that no item owns yet. L4's `EffectCover` stops at the first taken launch,
+  so #2118 owes what they take of chapter 7 after it.
 - `places`: rows name places of their frames (#1921).
-- `waits`: a member waits, or reads a one-word cell of others, only where its
-  view says so (#1922).
+- `tellsWaits` and `callsWait`: members' views
+  retain the waiting flags by index, and calls obey WAIT-1 with terminating
+  host instances declared waiting (#2169). Together with acceptance and
+  `RowPremises.texts` and the exit restriction from `permitted` these give waiting coverage (#1922).
+- `words`: the separate condition on reaching other members' one-word cells
+  (see `S5-PREMISES/1922.md`).
 - `counted`: the count of handles on the store, which part L4 gives
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
   and their types (#1225), the source says which functions wait (`WaitsFormed`,
   #762), no literal of the bodies holds a handle (#762) and the states'
-  contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
-  objects from that count.
+  contents fit (`StateContentsFit`, #1953). L4 gives this count through
+  the first taken launch and #2118 owes it thereafter. #827 proves the
+  liveness of held objects from that count.
+- `permitted`: the reader uses only sites with permission (#762), as
+  `sitesPermitted_of_sitesOf` proves for the derived sites.
 - `sites` and `views`: the reader's sites are of statements and counted loops
   of the source, none of which starts a context, and the view it gives of each
   has their members (#762). With them and `cells` the launches fit their views
@@ -50,7 +60,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
   a member's copy of a cell, the source has none of the construct table's
-  temporaries, and the reader releases no such place (#762).
+  temporaries and none the symbolic code gives an opened state (`OpenName`),
+  and the reader releases no copy's place (#762).
   With it, with `places`, by which the host supplies values, and with the
   names of the caller's bindings the trusted base gives (`StartTyped`), no step
   names a copy (`siteCode_copiesUnnamed`).
@@ -74,10 +85,19 @@ structure ContextPremises : Prop where
   facts : LaunchFactsHold (R.started src start received) env (R.judges src) (w.launchReading src)
   apart : WidenedApartHolds (R.started src start received) env (R.judges src) (w.launchReading src)
   spared : WritesSpareWords (R.started src start received) env (w.launchReading src)
-  covered : MemberAccessesCovered (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))
+  launchCells : CallProof.CellsAtLaunch (R.started src start received) env (w.launchReading src)
+  members : letI := R.bodyTypes src;
+    ∀ ms p, RunTo (R.started src start received) env ms p →
+      CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
+      ∀ before last, CallProof.TraceCut (ms p) before last →
+        CallProof.MemberLocals (R.functions src) (R.started src start received) env
+          (w.realization src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
-  waits : WaitsAreInTheView (R.started src start received) env (R.judges src) (R.views src)
+  tellsWaits : ViewsTellWaits (R.code src) (R.views src)
+  callsWait : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true
+  words : WordCallsAreTold (R.started src start received) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
+  permitted : SitesPermitted (R.code src)
   sites : SitesFormed (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   cells : CellsStandForThemselves (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))

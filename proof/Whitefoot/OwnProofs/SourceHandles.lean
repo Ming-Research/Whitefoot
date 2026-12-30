@@ -28,7 +28,7 @@ theorem bare_of_handles {v : Owned} (h : v.handles = []) : Bare v := by
   rw [h] at mem
   cases mem
 
-variable {Ty : Type} {tc : TypeCells Ty} {H : List (ObjId × Ty)} {T t e S : Ty} {v w : Owned} {i : Nat} {l : Path}
+variable {Ty : Type} {tc : TypeCells Ty} {H : List (ObjId × ObjKind × Ty)} {T t e S : Ty} {v w : Owned} {i : Nat} {l : Path}
 
 theorem Bare.good (bare : Bare v) : GoodHeld tc H t (.owned v) :=
   goodHeld_plain fun w eq l o => by

@@ -34,7 +34,7 @@ the point that has its operand's value, needs the edge of a success, and that
 of a failure where the return the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
 it goes on too, or where its expression enters a function or makes an object
 first, one expression of a result list at a time (`listStage?`), as does the
-join of the calls its activation started (phase 9). Where
+join of the calls its activation started (phase 14). Where
 one of these ends the activation, and at the release that ends one (phase 4),
 the end is needed. -/
 def neededEdges (prm : RowParams) (src : Source) (f : SourceFn) (s : Tree) (p : SourcePt) :
@@ -49,6 +49,7 @@ def neededEdges (prm : RowParams) (src : Source) (f : SourceFn) (s : Tree) (p : 
     (takenAt prm src p.fn f.body stmt p.pos own)).isSome
   match (testKind? stmt).getD stmt.prod, p.phase with
   | _, 4 => some ([], [0])
+  | _, 14 => some ([0], [])
   | _, 9 => some (if goesOn then ([0], []) else ([], [0]))
   | "for_stmt", 2 => some ([0, 1], [])
   | "if_stmt", _ => if tests then some ([0, 1], []) else none
@@ -163,13 +164,15 @@ It accepts one beside another function's const generic or another module's
 constant of its spelling, so the reader has to give those constants names no
 binding has (`ChapterInput.consts`), or this refuses a program the specification
 accepts. The same is asked of a start, which writes nothing: WAIT-3 passes every
-argument by value. -/
+argument by value. The acts use no reference they could have ended
+(`State.temporariesKept`), which is asked here for a start, whose acts no edge into a
+point has. -/
 def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt × String) :=
   (c.continuations ++ c.starts).filterMap fun (p, before, info) =>
     let formed := (states.lookup p).any fun st =>
       let here := st.applyAll before
       st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info &&
-        here.bindingsApart (here.names.map (·.1))
+        (here.bindingsApart (here.names.map (·.1)) && st.temporariesKept [] before)
     if formed then none else some (p, info.callee)
 
 /-- The points whose state a step does not give: the transfer into the point

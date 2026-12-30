@@ -122,10 +122,10 @@ def readings : List (SPos × Bool) :=
 the acts give its value a node of that type. -/
 theorem truth {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (takes : ExpressionsTake R src env start m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
-    {callers : List (Frame SourcePt)} {o header seen next} (live : m.ended = none) (here : m.strand? s = some strand)
+    {callers : List (Frame SourcePt)} {o : ObjId} {header : Atomic} {seen next} (live : m.ended = none) (here : m.strand? s = some strand)
     (idle : strand.pending = []) (waits : strand.mode = .atomic o header seen next)
     (runs : strand.frames = f :: callers)
-    (alone : m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false)
+    (alone : (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false)
     {fn : SourceFn} (found : (R.source src).fn? f.point.fn = some fn)
     {tree rd fuel q w}
     (reads : (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
@@ -346,6 +346,7 @@ theorem one_argument {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q 
     {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
     {written : Tree → Tree} (atoms : ∀ n, AtomsTo K fn rd q written n)
     {a : Tree} (is : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written a)
     {fuel fuel' : Nat} {param name x : String} {acts later : List (Act (R.setting src))}
     (gives : atomActs rd name fuel' a = some (acts, x))
     {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
@@ -364,7 +365,7 @@ theorem one_argument {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q 
     show withAtoms (R.params src) (R.source src) f.readAct rd.names fuel [a] (fun hs => j ([param].zip hs)) = _
     simp only [withAtoms] <;> rfl
   rw [walk] at row ⊢
-  have first := atom_evaluated atoms (fuel := fuel) (k := fun h => k [(param, h)]) is typed gives edge placed row
+  have first := atom_evaluated atoms (fuel := fuel) (k := fun h => k [(param, h)]) is typed origin gives edge placed row
     present
   exact first.map (g := fun h => [(param, h)]) (g' := fun h => [(param, h)])
     (fun _ _ _ h says => ⟨h, rfl, says⟩) fun h g alike => ⟨h, g, rfl, rfl, alike⟩
@@ -409,7 +410,7 @@ theorem held_atom {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
     WalkTaken st acts a held (fun events b => ValidOn m s f.readAct acc events st a (st.applyAll acts) b)
       (fun _ v y => StandsFor rd (st.applyAll acts) (atomExpr (.node "atom" ak)) x v y) [] (.gives t events h) := by
   have taken := (values s f strand ready found fn fn_ tree rd fuel f.point.pos id reads
-    (atomExpr (.node "atom" ak)) inside name acts x gives st a held acc row).2
+    (atomExpr (.node "atom" ak)) inside .plain name acts x gives st a held acc row).2
   exact taken ⟨k, s0, path, kept⟩ _ walk (bound_at_end remain bound)
 
 end Ahead

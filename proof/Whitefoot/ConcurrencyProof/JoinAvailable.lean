@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.Redirects
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.StrandSteps
@@ -25,7 +26,7 @@ namespace Kernel
 namespace JoinProtection
 
 variable {C P Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {b : MemberSite P} {m n : Machine P}
+  {T : CellDomain} {b : MemberSite P} {m n : Machine P}
   {env : Env} {y : StrandId} {st : Strand P} {ids : List StrandId} {k : MemberKey}
   {p : Place}
 
@@ -48,155 +49,6 @@ private theorem bindApart {act : ActId} (s : Store) (args : List (String × Held
     have ne : act ≠ a := fun eq => apart name (eq.symm ▸ hp)
     simp [Store.rootExists, acts, Ne.symm ne]
   | _ => rfl
-
-private theorem reserved (z : StrandId) (i : Nat) : (copyPlace (z, 0) i).outsideCopies = false := by
-  have h : (copyName i).startsWith copyPrefix = true := by
-    rw [copyName, String.startsWith_string_iff, String.toList_append]
-    exact ⟨_, rfl⟩
-  simp [copyPlace, Place.binding, Place.outsideCopies, h]
-
-private theorem differentRoots {q : Place} (plain : p.outsideCopies = true)
-    (copy : q.outsideCopies = false) : p.root ≠ q.root := by
-  intro e
-  unfold Place.outsideCopies at plain copy
-  rw [e, copy] at plain
-  contradiction
-
-private structure Redirects (r : List (CellPlaces × Place)) : Prop where
-  copies : ∀ x ∈ r, x.2.outsideCopies = false ∧ x.2.path = []
-  unique : ∀ x ∈ r, ∀ t ∈ r, x.2.root = t.2.root → x.1 = t.1
-
-/-- The copy roots name the member that owns their activation. This
-property persists when an inner member extends the redirect list. -/
-private def CopyRoots (s : StrandId) (r : List (CellPlaces × Place)) : Prop :=
-  ∀ x ∈ r, ∃ z i, z <+: s ∧ x.2 = copyPlace (z, 0) i
-
-private def layer (z : StrandId) (cells : List Cell) : List (CellPlaces × Place) :=
-  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.places, copyPlace (z, 0) i)
-
-private theorem inLayer {z : StrandId} {cells : List Cell} {x : CellPlaces × Place} :
-    x ∈ layer z cells ↔ ∃ i : Nat, ∃ hi : i < cells.length,
-      x = (cells[i].places, copyPlace (z, 0) i) := by
-  unfold layer
-  constructor
-  · intro h
-    obtain ⟨i, hi, eq⟩ := List.mem_iff_getElem.mp h
-    have bound : i < cells.length := by simpa using hi
-    exact ⟨i, bound, by simpa using eq.symm⟩
-  · rintro ⟨i, hi, rfl⟩
-    exact List.mem_iff_getElem.mpr ⟨i, by simp [hi], by simp⟩
-
-private theorem layerMaps {z : StrandId} {cells : List Cell} {cl : Cell} (h : cl ∈ cells) :
-    ∃ dest, (cl.places, dest) ∈ layer z cells := by
-  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp h
-  exact ⟨_, inLayer.mpr ⟨i, hi, rfl⟩⟩
-
-private theorem copyRootEq {x z : StrandId} {i j : Nat}
-    (h : (copyPlace (x, 0) i).root = (copyPlace (z, 0) j).root) : x = z ∧ i = j := by
-  obtain ⟨acts, names⟩ := Root.binding.inj h
-  exact ⟨(Prod.mk.inj acts).1, Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp names)⟩
-
-private theorem notAbove {s z : StrandId} {r : List (CellPlaces × Place)}
-    (roots : CopyRoots s r) (new : ¬ z <+: s) {x : CellPlaces × Place} (hx : x ∈ r) (i : Nat) :
-    x.2.root ≠ (copyPlace (z, 0) i).root := by
-  obtain ⟨w, j, pre, hw⟩ := roots _ hx
-  rw [hw]
-  intro eq
-  exact new ((copyRootEq eq).1 ▸ pre)
-
-private theorem extendCopies {s z : StrandId} {r : List (CellPlaces × Place)}
-    (ok : Redirects r) (roots : CopyRoots s r) (below : s <+: z) (new : ¬ z <+: s)
-    (cells : List Cell) : Redirects (layer z cells ++ r) ∧ CopyRoots z (layer z cells ++ r) := by
-  refine ⟨⟨?_, ?_⟩, ?_⟩
-  · intro x hx
-    rcases List.mem_append.mp hx with head | tail
-    · obtain ⟨i, _, rfl⟩ := inLayer.mp head
-      exact ⟨reserved _ _, rfl⟩
-    · exact ok.copies x tail
-  · intro x hx t ht eq
-    rcases List.mem_append.mp hx with head | tail
-    · obtain ⟨i, hi, rfl⟩ := inLayer.mp head
-      rcases List.mem_append.mp ht with first | last
-      · obtain ⟨j, hj, rfl⟩ := inLayer.mp first
-        obtain rfl := (copyRootEq eq).2
-        rfl
-      · exact (notAbove roots new last i eq.symm).elim
-    · rcases List.mem_append.mp ht with first | last
-      · obtain ⟨j, hj, rfl⟩ := inLayer.mp first
-        exact (notAbove roots new tail j eq).elim
-      · exact ok.unique x tail t last eq
-  · intro x hx
-    rcases List.mem_append.mp hx with head | tail
-    · obtain ⟨i, _, rfl⟩ := inLayer.mp head
-      exact ⟨z, i, ⟨[], List.append_nil _⟩, rfl⟩
-    · obtain ⟨w, j, pre, eq⟩ := roots _ tail
-      exact ⟨w, j, ov_prefix_trans pre below, eq⟩
-
-/-- A descendant of a direct child has a prefix of redirects owned
-by that child's branch, followed by the starter's redirects. -/
-private def Inherits (z : StrandId) (cells : List Cell) (outer inner : List (CellPlaces × Place)) : Prop :=
-  ∃ front, inner = front ++ outer ∧
-    (∀ cl ∈ cells, ∃ dest, (cl.places, dest) ∈ front) ∧
-    ∀ x ∈ front, OwnRoot z x.2.root
-
-private theorem Inherits.first (z : StrandId) (cells : List Cell) (outer : List (CellPlaces × Place)) :
-    Inherits z cells outer (layer z cells ++ outer) := by
-  refine ⟨_, rfl, fun _ h => layerMaps h, ?_⟩
-  intro x hx
-  obtain ⟨i, _, rfl⟩ := inLayer.mp hx
-  exact List.isPrefixOf_iff_prefix.mpr ⟨[], List.append_nil _⟩
-
-private theorem Inherits.extend {z w : StrandId} {cells : List Cell}
-    {outer inner : List (CellPlaces × Place)} (a : Inherits z cells outer inner) (pre : z <+: w)
-    (more : List Cell) : Inherits z cells outer (layer w more ++ inner) := by
-  obtain ⟨front, rfl, maps, roots⟩ := a
-  refine ⟨layer w more ++ front, (List.append_assoc ..).symm, ?_, ?_⟩
-  · intro cl hc
-    obtain ⟨d, hd⟩ := maps _ hc
-    exact ⟨d, List.mem_append_right _ hd⟩
-  · intro x hx
-    rcases List.mem_append.mp hx with head | tail
-    · obtain ⟨i, _, rfl⟩ := inLayer.mp head
-      exact List.isPrefixOf_iff_prefix.mpr pre
-    · exact roots _ tail
-
-/-- Redirection to a given copy retains path order, including below a
-cell which was already redirected by the enclosing launch. -/
-private theorem original {q : Place} {r : List (CellPlaces × Place)} (ok : Redirects r)
-    (hp : p.outsideCopies = true) (hq : q.outsideCopies = true)
-    (cover : (p.redirectBy r).covers (q.redirectBy r) = true) : p.covers q = true := by
-  unfold Place.redirectBy at cover
-  cases a : r.find? (fun (x, _) => x.covers p) with
-  | none =>
-    rw [a] at cover
-    cases d : r.find? (fun (x, _) => x.covers q) with
-    | none => rw [d] at cover; exact cover
-    | some t =>
-      rw [d] at cover
-      exact (differentRoots hp (ok.copies t (List.mem_of_find?_eq_some d)).1
-        (ov_covers_iff.mp cover).1.symm).elim
-  | some x =>
-    rw [a] at cover
-    have hx := List.mem_of_find?_eq_some a
-    cases d : r.find? (fun (x, _) => x.covers q) with
-    | none =>
-      rw [d] at cover
-      exact (differentRoots hq (ok.copies x hx).1 (ov_covers_iff.mp cover).1).elim
-    | some t =>
-      rw [d] at cover
-      have ht := List.mem_of_find?_eq_some d
-      obtain ⟨root, sub⟩ := ov_covers_iff.mp cover
-      have same := ok.unique t ht x hx root
-      have xp := List.find?_some a
-      have tq := List.find?_some d
-      change x.1.covers p = true at xp
-      change t.1.covers q = true at tq
-      rw [same] at tq
-      simp only [(ok.copies x hx).2, (ok.copies t ht).2, List.nil_append, same] at sub
-      obtain ⟨l, atP⟩ := Option.isSome_iff_exists.mp xp
-      obtain ⟨l', atQ⟩ := Option.isSome_iff_exists.mp tq
-      rw [atP, atQ] at sub
-      exact CellPlaces.below_covers atP atQ sub
 
 /-- A place a cell covers has the root of the place the cell names. -/
 theorem coveredRoot {d : CellPlaces} {q : Place} (h : d.covers q = true) : q.root = d.root := by
@@ -798,7 +650,7 @@ private theorem protectedTarget (facts : MemberFacts c env J V den T m)
 
 /-- Facts from a completed child's comparison and the contribution law
 at its actual initial copies. -/
-private structure Returned (c : C) (env : Env) (T : Place → Owned → Prop)
+private structure Returned (c : C) (env : Env) (T : CellDomain)
     (m : Machine P) (b : MemberSite P) (z : StrandId) (key : MemberKey)
     (child : Strand P) (u : Machine P) : Prop where
   done : child.completed = true
@@ -809,7 +661,7 @@ private structure Returned (c : C) (env : Env) (T : Place → Owned → Prop)
     ∀ cl : CellPart, cl.In b.cells → a.place.overlaps (b.starter.reached cl.cell) = false
   leaves : ∀ cl : CellPart, cl.In b.cells →
     let p := cl.copy (z, 0)
-    cl.family.Leaves (T cl.cell) cl.family.initialCopy cl.family.initialCopy
+    cl.family.Leaves (T cl) cl.family.initialCopy cl.family.initialCopy
       (u.store.get? p) (u.store.get? p)
 
 private theorem returned (facts : MemberFacts c env J V den T m)
@@ -874,10 +726,10 @@ private theorem typedCopy {f : Family} {U : Owned → Prop} {value : Option Held
 /-- What `CellsLawfulIn` gives of each part of a launched site's cells. -/
 theorem partLawful (facts : MemberFacts c env J V den T m)
     (launch : b.Occurs c env m) (cl : CellPart) (hc : cl.In b.cells) :
-    cl.family.Lawful (T cl.cell) ∧
-    (cl.family.Holds (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) ∨
+    cl.family.Lawful (T cl) ∧
+    (cl.family.Holds (T cl) (b.store.get? (b.starter.reached cl.cell)) ∨
       cl.sub ≠ [] ∧ b.store.get? (b.starter.reached cl.cell) = none) ∧
-    cl.EntryTypeAtJoin c env m b.starter b.cells b.next (T cl.cell) := by
+    cl.EntryTypeAtJoin c env m b.starter b.cells b.next (T cl) := by
   obtain ⟨pre, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, _, step, rest⟩ := launch
   exact facts.lawful _ _ _ _ _ _ _ _ _ _ ⟨pre, .step _ _ _ (.strand b.starter.id) step rest⟩
     (List.mem_of_find?_eq_some current) run pending stack row hc
@@ -886,7 +738,7 @@ theorem partLawful (facts : MemberFacts c env J V den T m)
 operation's, so it holds a value. -/
 theorem targetHolds (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m)
     {cl : CellPart} (hc : b.Uses c env cl) :
-    cl.family.Holds (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) := by
+    cl.family.Holds (T cl) (b.store.get? (b.starter.reached cl.cell)) := by
   rcases (partLawful facts launch cl hc.1).2.1 with holds | ⟨_, empty⟩
   · exact holds
   · cases family : cl.family with
@@ -1229,7 +1081,7 @@ theorem subtreeKept (facts : MemberFacts c env J V den T m)
     · exact notJoined (by rw [eq]; exact hx)
   apply memberPlaceFrame _ _ c env u v src _ reach step
   rintro (⟨e, he, a, kind, _, over⟩ | ⟨act', name', root', change⟩)
-  · have ok := trace.events he
+  · have ok := trace.kind he (by simp [kind])
     rw [kind] at ok
     change Lineage.Allowed _ ids' a.place at ok
     have diff : a.place.root ≠ p.root := by
@@ -1501,7 +1353,7 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
     (rest : Reaches c env v m) (goods : JoinWrites.Goods (JoinWrites.Released c env b) ids u)
     {z : StrandId} (hz : z ∈ ids) (below : z <+: src.concerns)
     {t : Strand P} (get : u.strand? src.concerns = some t) :
-    JoinWrites.Log (JoinWrites.Fits (JoinWrites.Released c env b) z t.reach) u.trace v.trace ∧
+    JoinWrites.Log (JoinWrites.StepFits (JoinWrites.Released c env b) z t) u.trace v.trace ∧
       ∀ x ∈ v.strands, x ∈ u.strands ∨ JoinWrites.Good (JoinWrites.Released c env b) z x := by
   have tail := Reaches.step _ _ _ src step rest
   have here := starterAt ready path tail
@@ -1704,8 +1556,8 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
-  have fits : JoinWrites.Fits (JoinWrites.Released c env b) z t.reach a.place := checked
-  have named := fits.resolve_right (fun h => (h.resolve_left mine).1 cl hc same)
+  have fits : JoinWrites.StepFits (JoinWrites.Released c env b) z t a.place := checked
+  have named := fits.resolve_right (fun h => (h.resolve_left (fun a => mine a.1)).1 cl hc same)
   obtain ⟨q, plain, hit⟩ := named
   have steps := preserves facts ready.live
   have state := steps.state ⟨before, tail⟩
@@ -1771,7 +1623,7 @@ theorem actualAccess (facts : MemberFacts c env J V den T m)
   have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
-  have fits : JoinWrites.Fits (JoinWrites.Released c env b) z t.reach d.place := checked
+  have fits : JoinWrites.StepFits (JoinWrites.Released c env b) z t d.place := checked
   rcases fits with named | owned | ⟨_, obKind, o, eq, notHeld⟩
   · obtain ⟨q, _, hit⟩ := named
     have steps := preserves facts ready.live
@@ -1783,7 +1635,7 @@ theorem actualAccess (facts : MemberFacts c env J V den T m)
     rw [hit]
     exact awayFromCells inner ⟨dest, List.mem_append.mpr (.inl mem)⟩
       (Ordinary.originalCell facts.faithful.names launch cl hc)
-  · exact (mine owned).elim
+  · exact (mine owned.1).elim
   · exfalso
     rw [eq] at ord held
     cases obKind with

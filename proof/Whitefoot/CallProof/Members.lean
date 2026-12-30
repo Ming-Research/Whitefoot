@@ -14,6 +14,10 @@ judgment of the run separated (`Setting.members_apart`).
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Joins RowComparison
@@ -74,7 +78,7 @@ theorem Began.launched (run : RunTo c env ms n) {t j : Nat} {act : ActId} {fn gn
     exact (at₀.same at₁).1
 
 /-- A frame that launches a taken run stands at a node that makes no call. -/
-theorem MemberLaunch.node (laid : Laid prog c r env) (paths : PathsResolveByStep prog r) (run : RunTo c env ms n)
+theorem MemberLaunch.node (laid : Laid prog c r) (paths : PathsResolveByStep prog r) (run : RunTo c env ms n)
     {j : Nat} {st : Strand P} {g : Frame P} {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
     {y : StrandId} {key : MemberKey} (h : MemberLaunch c env ms n j st g members cells next y key) :
     ∃ gn k gf gb, AtNode prog r g.point gn k gf gb ∧ k ∈ reachableVertices gb ∧ (gb.node k).callSite? = none := by
@@ -123,7 +127,7 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
     (from_ : BegunFrom c env ms n (y, 0) g.act) (le : t ≤ n) (run : RunningFrame c env (ms t) s st g)
     (at₀ : AtNode prog r g.point gn i gf gb) (bound : i < gb.nodes.length) (mem : a ∈ nodeContributes prog gb i)
     (write : k = true → a.write = true)
-    (opened : ∀ o, a.path.root = .state o → (r.states gn i).opened.contains o = true)
+    (opened : ∀ o, a.path.root = .state o → (r.states gn i).openedNames.contains o = true)
     (above : g.act ≠ (y, 0) → CoverTouches k gf.boundary (r.states gn i) (r.val (ms t) g)
       ((ms t).store.recall (ms n).store g.act) g.act w → MemberTouches k prog r c env ms n y w)
     (touches : PathTouches k (r.states gn i) (r.val (ms t) g) ((ms t).store.recall (ms n).store g.act) g.act
@@ -199,8 +203,8 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
           ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₁ g k' begins₁ lt' at₀ node)))
       intro v cv z ts mem root res
       obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
-      exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches le (Nat.le_refl _))).1 s st fr fn i gf gb run at').2.1 _ s'
-        st₁ g _ k' v cv z ts us begins₁ (H.run.reaches lt' le) at₀ node mem res res'⟩
+      exact ⟨us, res', shapes, ((H.kept _ le).1 s st fr fn i gf gb run at').2.1 _ s'
+        st₁ g _ k' v cv z ts us begins₁ ⟨j', lt', rfl, rfl⟩ at₀ node mem res res'⟩
 
 /-- A write shown at a node of a frame that member `y` began names a storage:
 the member touches it. -/

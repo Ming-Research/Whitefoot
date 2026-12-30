@@ -211,7 +211,9 @@ theorem described_path {l : HeaderLoc} {t : RefTarget} (h : l.describes t = true
     exact List.eq_nil_of_length_eq_zero (by omega)
   | false =>
     have hn : ¬ l.plain = true := by rw [hp]; exact Bool.false_ne_true
-    rw [ite_eq_right hn, Bool.and_eq_true, beq_iff_eq] at h
+    rw [ite_eq_right hn, Bool.and_eq_true] at h
+    have h := h.1
+    rw [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨p1, p2, h1, h2⟩ := named_same l.path t.path k (List.isPrefixOf_iff_prefix.1 h.2) hv
     exact ⟨p1, p2, h1, h2, fun hn => absurd hn (by simp), fun _ => h.1⟩
 

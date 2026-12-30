@@ -44,7 +44,7 @@ def forwards {P : Type} (m : Machine P) : Bool :=
     match e.kind with
     | .refBind (.binding _ "actual_slot") ts _ => some ts
     | _ => none
-  m.ended == some (.owned (exitStatusValue 0)) && targets == [[target], [target]]
+  m.ended == some [(.owned (exitStatusValue 0))] && targets == [[target], [target]]
 
 def reads {P : Type} (binding : Place) (m : Machine P) : List StrandId :=
   m.trace.toList.filterMap fun e =>
@@ -229,6 +229,26 @@ def own := Place.binding child.act "local"
 #guard !rowSourcesB {} incoming strand child [read parameter]
     (.start () [("x", original)] none ())
 #guard !allowed incoming [read parameter, read (Place.binding ([], 0) "x")] original
+
+/-- A member that has a copy of the parameter writes it back as `h`. -/
+def handedBack (h : Held) : Bool :=
+  let copy := Place.binding child.act "p"
+  let s := { incoming with store := bindArgs incoming.store child.act [("p", h), ("%arg.p", .ref parameter)] }
+  rowSourcesB {} s strand child
+    (read copy :: RowEvent.ofWrite { kind := .write, place := parameter } parameter h) (.ret [])
+
+-- The parameter's activation can name `x`; it can name no binding of the
+-- member, nor one it holds no reference to.
+#guard handedBack original
+#guard !handedBack (.ref (Place.binding child.act "local"))
+#guard !handedBack unrelated
+#guard !handedBack (.ref (Place.binding ([], 0) "x") [own])
+#guard !handedBack (.range own.run [])
+
+-- The base and first element alone cannot authorize the second element.
+def visibleBase := Place.binding ([], 0) "x"
+#guard handedBack (.range visibleBase.run [visibleBase])
+#guard !handedBack (.range visibleBase.run [visibleBase, own])
 
 def base := Place.binding ([], 0) "array"
 def first : Place := { base with path := [0] }

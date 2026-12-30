@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Runs
@@ -322,7 +323,7 @@ theorem arriving_back (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
       replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
-        sts.all (·.hasRootsOf (join σ j fs sts))) = true := joined
+        sts.all (·.sameRoots (join σ j fs sts))) = true := joined
       replace joined : joinFormed j fs sts = true := by
         simp only [Bool.and_eq_true] at joined
         exact joined.1.1
@@ -483,6 +484,19 @@ theorem value_everywhere (laws : StateLaws σ) {st : State σ} {acts : List (Act
       have settled := covered w' ⟨v, batch, holds, covers, fresh, one, out'⟩ covers'
       exact ((out.2 x value).symm.trans (out'.2 x value)).trans settled
     · exact ih more wf' formed.2 value covered
+  | known st act acts a a' a'' prior y g out known_ _ rest ih =>
+    intro _ wf formed value covered
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    have wf' := (Identities.perform_ok laws wf formed.1).2
+    by_cases more : acts = []
+    · subst more
+      cases rest
+      rintro w ⟨⟨v, batch, holds, covers, fresh, one, out⟩, content⟩
+      obtain ⟨w', covers', out'⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) one
+      have settled := covered w' ⟨⟨v, batch, holds, covers, fresh, one, out'⟩,
+        ((out'.2 y known_).symm.trans (out.2 y known_)).trans content⟩ covers'
+      exact ((out.2 x value).symm.trans (out'.2 x value)).trans settled
+    · exact ih more wf' formed.2 value covered
 
 end FormsProof
 
@@ -502,17 +516,22 @@ structure CodeKnown (R : Reader) (src : SourceProgram) : Prop where
   covered : ∀ p a inputs, R.Run src p a inputs → ∃ st v, R.stateAt src p = some st ∧
     CoversUnder (R.setting src) st a v
 
-theorem codeKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
-    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received) : CodeKnown R src where
-  laws := h.laws
-  formed := formed R src h.accepts h.reads
-  states := Formed.accepted_wellFormed R src h.accepts h.reads h.laws
-  precede := started formed R src h.accepts h.reads h.laws
+theorem codeKnown_of_static (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (sound : DerivesSound (R.setting src) (R.derives src)) : CodeKnown R src where
+  laws := laws
+  formed := formed R src accepts reads
+  states := Formed.accepted_wellFormed R src accepts reads laws
+  precede := started formed R src accepts reads laws
   covered := fun p a inputs run => by
     obtain ⟨st, v, state, _, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs
-      h.laws h.sound h.accepts.headers (formed R src h.accepts h.reads) run
+      laws sound accepts.headers (formed R src accepts reads) run
     exact ⟨st, v, state, covers⟩
+
+theorem codeKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
+    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : StaticPremises w permits src env start received) : CodeKnown R src :=
+  codeKnown_of_static covered formed started h.accepts h.reads h.laws h.sound
 
 /-- A transfer goes over an edge. -/
 theorem edge_of_step {p q : SPt} {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}

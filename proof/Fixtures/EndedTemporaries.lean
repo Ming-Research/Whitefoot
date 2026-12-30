@@ -14,11 +14,17 @@ reference into it or to it, replace the array (`set x^ = z;`) and use the refere
 `State.temporariesKept`, which acceptance has (`SymCode.formedAt`), refuses to bind it
 and to take a part or a run of it. Of a write through it `ActTaken` asks that it
 resolves still (`TemporaryResolves`), which fails where `z` has no such element. Each
-use without that write, or before it, is accepted.
+use without that write, or before it, is accepted. What else that condition asks is shown in
+`TemporaryWays.lean`.
 
 Two more checks of acceptance are shown on the same function. Once `x` is given another
 reference, no act writes or refers below `x^` (`State.passedKept`). No act puts a
 reference in an element or in what another refers to (`State.bindsWhole`).
+
+The last sections show the other checks on an edge's acts: which acts an edge has
+(`State.edgeAct`), what a run asks of the run it is taken of (`Act.formedIn`), and what
+a loop asks of the versions it is entered with (`State.wholeValues`). Each has a case it
+refuses beside one it accepts.
 -/
 
 namespace EndedTemporaries
@@ -27,24 +33,23 @@ open Kernel RelProbe StateProbe StateCounter StatementInstances
 
 /-- Whether a write through a reference is refused for the reference alone: no binding
 holds it, it has a content and refers to a type, and it does not resolve. -/
-def refusesB {σ : StateSetting} (st : State σ) (v : SValuation) (s : Store) (ref : String) : Bool :=
+def refusesB {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Bool :=
   (st.holdersOf ref).isEmpty && (contentIn (evalAll σ v st) (st.canon ref)).isSome &&
-    ((st.tyOf (st.canon ref)).bind σ.referent).isSome && !resolvesB st v s ref
+    ((st.tyOf (st.canon ref)).bind σ.referent).isSome && !selectsB st v a.store ref
 
-theorem refusesB_sound {σ : StateSetting} {st : State σ} {v : SValuation} {s : Store} {ref : String}
-    (refused : refusesB st v s ref = true) : ¬ TemporaryResolves σ st v s ref := by
+theorem refusesB_sound {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref : String}
+    (refused : refusesB st v a ref = true) : ¬ TemporaryResolves σ st v a ref := by
   intro holds
   simp only [refusesB, Bool.and_eq_true, Bool.not_eq_true'] at refused
   obtain ⟨⟨⟨none_, content⟩, type⟩, no⟩ := refused
   obtain ⟨h, content⟩ := Option.isSome_iff_exists.1 content
   obtain ⟨ty, type⟩ := Option.isSome_iff_exists.1 type
   obtain ⟨t, type, referent⟩ := Option.bind_eq_some_iff.1 type
-  obtain ⟨⟨target, one, leads⟩, kept⟩ := holds (List.isEmpty_iff.1 none_) h t ty content type referent
-  have yes : resolvesB st v s ref = true := by
-    unfold resolvesB
+  obtain ⟨target, one, leads, _⟩ := holds (List.isEmpty_iff.1 none_) h t ty content type referent
+  have yes : selectsB st v a.store ref = true := by
+    unfold selectsB
     rw [content, type, Option.bind_some, referent, one]
-    show (_ || (targetAt σ st v s target h ty && decide (InputsKept st target.cond))) = true
-    rw [leads, decide_eq_true (kept target one), Bool.and_true, Bool.or_true]
+    exact leads
   rw [yes] at no
   cases no
 
@@ -149,7 +154,7 @@ None where an act is not taken. -/
 def resolved (again : Bool) (zs : List Int) : Option (Bool × Bool × Bool) :=
   (takeActs (values zs) start (before again zs) entered (values zs)).map fun (a, v) =>
     let st := start.applyAll (before again zs)
-    (referenceValid st a v "b", resolvesB st v a.store "b", refusesB st v a.store "b")
+    (referenceValid st a v "b", selectsB st v a.store "b", refusesB st v a "b")
 
 /-- `set b^ = w;` after them. -/
 def through (again : Bool) (zs : List Int) : Bool :=
@@ -163,5 +168,56 @@ def through (again : Bool) (zs : List Int) : Bool :=
 #guard resolved false [] == some (true, true, false)
 #guard resolved true [5] == some (true, true, false)
 #guard through false []
+
+/-! ## Which acts an edge has -/
+
+/-- `let k = w;` -/
+def local_ : Act σ := .declare "k" "k" "w" "k1"
+
+-- A binding of the function's own is consumed whole, no part of it, no referent of a
+-- parameter, and nothing through a reference [OWN-1].
+#guard start.edgeAct (.write "x" [] .consumed "x2") && judged [local_, .write "k" [] .consumed "k2"] == (true, true)
+#guard !start.edgeAct (.write "k" [.index "i"] .consumed "k2")
+#guard !start.edgeAct (.write "x^" [] .consumed "x2")
+#guard !start.edgeAct (.through "b" [] .consumed "x2") && start.edgeAct (.through "b" [] (.value "w") "x2")
+-- What a call leaves is the call's own [EFF-1].
+#guard !start.edgeAct (.write "x^" [] .effect "x2") && start.edgeAct (.write "x^" [] (.value "z") "x2")
+#guard !start.edgeAct (.through "b" [] .effect "x2")
+-- No edge gives a constant a root.
+#guard !start.edgeAct (.constant "c" "LIMIT") && start.edgeAct (.lit "c" (u 0) u64)
+-- A parameter's referent has no scope that ends, and no binding has its name.
+#guard !start.edgeAct (.leave "x^") && start.edgeAct (.leave "k")
+#guard !start.edgeAct (.declare "q" "q^" "w" "q1") && start.edgeAct (.declare "q" "q" "w" "q1")
+-- An edge asks this of each of its acts.
+#guard judged [.leave "x^"] == (true, false)
+#guard !(judged [local_, .declare "q" "q^" "w" "q1"]).2 && judged [local_, .declare "q" "q" "w" "q1"] == (true, true)
+
+/-! ## What a run is taken of -/
+
+/-- Whether a run is formed of a reference `p` that reads a version of the type `ty`: by
+the root's path (`.formRange`), and by the value of `p` (`.slice`). -/
+def ofVersion (ty : T) (version : Ver) : Bool × Bool :=
+  let st := start.applyAll (literals [5, 6] ++ [run])
+  let st := (st.addNode "J" (.ver version) ty).addNode "p" (.val (.read "J" [])) ty
+  (st.actsFormed [.formRange "s" "count" "x^" [] arrTy (.interval .contiguous "i" "j" (some "p")) (lit 1)],
+    st.actsFormed [.slice "s" "count" "p" .contiguous "i" "j" arrTy (lit 1)])
+
+#guard ofVersion arrTy (.value "run") == (true, true)
+-- A run of a reference that a join chose is taken by its value only.
+#guard ofVersion arrTy (.joined "J" ["run"]) == (false, true)
+-- One of the inputs has no known place, or the run it is taken of has another type.
+#guard ofVersion arrTy (.joined "J" ["run", "w"]) == (false, false)
+#guard ofVersion (T.ref u64) (.value "run") == (false, false)
+
+/-! ## What a loop is entered with -/
+
+-- A value written to a whole root is the root's version itself. After a write through a
+-- reference the root's version is the one that chooses what was written.
+#guard (start.applyAll (literals [5, 6] ++ [replaced])).wholeValues
+#guard (start.applyAll (literals [5, 6] ++ [whole, .through "a" [] (.value "z") "x2"])).wholeValues
+-- A version that writes one to a whole older version is refused.
+#guard
+  let st := start.applyAll (literals [5, 6])
+  !((st.addNode "x1" (.ver (.write "entry x^" [] (.value "z"))) (T.arr u64)).setRoot "x^" "x1").wholeValues
 
 end EndedTemporaries

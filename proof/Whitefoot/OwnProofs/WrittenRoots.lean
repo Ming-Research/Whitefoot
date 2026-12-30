@@ -170,6 +170,10 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
   | test p v | branch p | handle x p =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) .nil)
+  | decide p claim =>
+    simp only [evAccesses]
+    exact .append (rooted_resolve _ _ _)
+      (.cons (fun h => absurd rfl h) (.cons (fun _ _ hl => by cases hl) .nil))
   | selectRef p v bs =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.map fun z _ _ => binder z.1)
@@ -209,7 +213,8 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     exact rooted_leaves good places
   | atomicBegin x p guard =>
     simp only [evAccesses]
-    exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) (.cons (fun _ => binder x) .nil))
+    exact .append (.flatMap fun y _ => .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) .nil))
+      (.map fun y _ _ => binder y.1)
   | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact .nil
 
 end Roots
@@ -218,7 +223,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A location of an access of the node that is no read, rooted at a
 statement's state, is rooted at the binding of an atomic statement. -/
-theorem written_state (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem written_state (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (events : d.node.evs = pre ++ e :: post) {k : Nat} {sa : SAccess Ty}
     (mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input k e) (nonread : sa.kind ≠ .read)
     {l : Loc Ty} (loc : l ∈ sa.locs) {y : String} (root : l.known.root = .state y) :

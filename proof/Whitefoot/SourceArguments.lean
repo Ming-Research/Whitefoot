@@ -157,11 +157,12 @@ Its inputs are references to bindings of the launching activation, or of those
 its member names, and the references `refs` that the launching point holds. -/
 structure Entered (c : SiteCode) (s : SourceSite) (f : SourceFn) (inside : Option MemberAt) (act : ActId)
     (refs : List (String × Held)) (p : SPos) (e : SourcePt × List (String × Held)) : Prop where
+  statement : ∃ pi, posInfo f p = some pi
   member : (inside = none ∧ e.1 = s.entry act p ∧ MemberAgrees c s act p) ∨
-    ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember s.fn inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p } ∧
-      MemberRuns c (runMember s.fn inside act p pi (refs.map (·.1)))
+    ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember s.fn f inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p } ∧
+      MemberRuns c (runMember s.fn f inside act p pi (refs.map (·.1)))
   inputs : ∀ b ∈ e.2, b ∈ refs ∨
-    ∃ n, b = ("%arg." ++ n, Held.ref (Place.binding ((inside.map fun w => w.owner act n).getD act) n))
+    ∃ n, b = ("%arg." ++ n, Held.ref (Place.binding ((inside.map fun w => w.home act n).getD act) n))
 
 private theorem oneMember {inside : Option MemberAt} {refs : List (String × Held)} (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.positions)
     (hf : c.base.source.fn? s.fn = some f) {e : SourcePt × List (String × Held)}
@@ -184,7 +185,7 @@ private theorem oneMember {inside : Option MemberAt} {refs : List (String × Hel
     subst outside
     unfold callStatement at called
     obtain ⟨kind, resolved⟩ := Bool.and_eq_true_iff.mp called
-    refine ⟨.inl ⟨rfl, rfl, ?_⟩, ?_⟩
+    refine ⟨⟨pi, hi⟩, .inl ⟨rfl, rfl, ?_⟩, ?_⟩
     · cases kids : pi.stmt.kids with
       | nil => simp [kids] at resolved
       | cons call rest =>
@@ -199,7 +200,7 @@ private theorem oneMember {inside : Option MemberAt} {refs : List (String × Hel
       obtain ⟨n, _, eq⟩ := List.mem_map.mp hb
       exact .inr ⟨n, eq.symm⟩
   · cases ok
-    refine ⟨.inr ⟨pi, hi, rfl, member_runs hs form hp rfl rfl⟩, ?_⟩
+    refine ⟨⟨pi, hi⟩, .inr ⟨pi, hi, rfl, member_runs hs form hp rfl rfl⟩, ?_⟩
     intro b hb
     rcases List.mem_append.mp hb with hb | hb
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hb

@@ -5,7 +5,7 @@ import Whitefoot.StateAcceptance
 
 The judgments of acceptance that read part L8's states, beside a call's
 (`callRejections`): the Domain of each operation row an act applies [OP-17],
-the bound of each subscript [OP-4], the endpoints of each run of elements
+the bound of each subscript [OP-4], the variant of each payload step [REF-1], the endpoints of each run of elements
 [REF-4], what each end of an activation owes [REL-6], each invariant
 statement, each type invariant [INV-2], the definedness of the reads of
 each function's requirements [REL-4] and the formation of each invariant's
@@ -165,6 +165,19 @@ def State.bindPlace (st : State σ) (p : ActPath) : Option (State σ × Term × 
     let (view, t) := st.bindOperand "the base" "the base's version" name
     (view, t, ty)
 
+/-- The binding of the value the measure `m` of a place is read of, in a state
+that reads it there as a program's read of the measure does: where only the
+measure is known of the place's version, the version's own value
+(`State.readMeasured`). -/
+def State.bindMeasured (st : State σ) (p : ActPath) (m : String) : Option (State σ × Term × σ.Ty) :=
+  let name := st.unused "the base read"
+  let st := match p.base with
+    | .root r => st.readMeasured name r p.path m
+    | .through ref => st.readMeasuredThrough name ref p.path m
+  (st.tyOf (st.canon name)).map fun ty =>
+    let (view, t) := st.bindOperand "the base" "the base's version" name
+    (view, t, ty)
+
 /-- The number of elements the offsets of a place select among, as a term of
 the state with the bindings the term reads: the length of the run a reference
 to one captured, a value of the reference alone [REF-4], and elsewhere the
@@ -178,7 +191,7 @@ def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
   let ofRun := fun (ref : String) =>
     let ts := st.targetsOf st.nodes.length ref
     if ts.isEmpty then none else some (ts.all (·.capture.isRun), ts.all (!·.capture.isRun))
-  let whole := (st.bindPlace p).bind fun (view, t, ty) =>
+  let whole := (st.bindMeasured p "len").bind fun (view, t, ty) =>
     match fixedLen σ ty t with
     | some n => some (view, n)
     | none => if σ.hasMeasure ty "len" then some (view, .measure t "len") else none
@@ -192,13 +205,14 @@ def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
     | _ => none
   | _, _ => whole
 
-/-- Whether an act gives a value the name `n`. -/
+/-- Whether an act gives a value or a version the name `n`. A write through a reference
+gives none its own: it names each target's version by that target's number. -/
 def Act.gives (n : String) : Act σ → Bool
   | .lit x .. | .read x .. | .readThrough x .. | .row x .. | .construct x .. | .measureThrough x ..
   | .measureAt x .. | .lengthOf x .. | .constant x .. | .own x .. | .form x .. | .refPart x .. => x == n
-  | .formRange x len .. | .slice x len .. => x == n || len == n
-  | .declare _ _ _ ver | .write _ _ _ ver | .through _ _ _ ver | .atomic _ ver .. => ver == n
-  | .branch .. | .arm .. | .binder .. | .leave .. => false
+  | .formRange x len .. | .slice x len .. | .entries x len .. => x == n || len == n
+  | .declare _ _ _ ver | .write _ _ _ ver | .atomic _ ver .. => ver == n
+  | .through .. | .branch .. | .arm .. | .binder .. | .leave .. => false
 
 /-- The acts up to the last that gives one of `names` its value. -/
 def evaluating (names : List String) (acts : List (Act σ)) : List (Act σ) :=
@@ -218,17 +232,22 @@ base it selects in, the place before it. Each is judged where the base and its
 own offset have been evaluated, before the offsets of the subscripts after it:
 a row that stops there has evaluated no more. A chain owes one for each
 subscript, each judged on its own. An assignment's target owes the same. -/
-def judgeSubscripts (derives : State σ → Obligation → Bool) (st : State σ) (done : List (Act σ)) (p : ActPath) :
+def judgeSubscriptsWith (derives : State σ → Obligation → Bool) (advance : State σ → List (Act σ) → State σ)
+    (st : State σ) (done : List (Act σ)) (p : ActPath) :
     List SiteFault :=
   p.path.zipIdx.flatMap fun (s, k) =>
     match s with
     | .index i =>
-      match (st.applyAll (evaluating (p.namesTo (k + 1)) done)).lengthAt { p with path := p.path.take k } with
+      match (advance st (evaluating (p.namesTo (k + 1)) done)).lengthAt { p with path := p.path.take k } with
       | some (view, len) =>
         let (view, offset) := view.bindOperand "the offset" "the offset's version" i
         askRel derives view (rLt offset len)
       | none => [.unread s!"the length a subscript by {i} selects in"]
     | _ => []
+
+def judgeSubscripts (derives : State σ → Obligation → Bool) (st : State σ) (done : List (Act σ)) (p : ActPath) :
+    List SiteFault :=
+  judgeSubscriptsWith derives State.applyAll st done p
 
 /-- The subscripts of a symbolic code's places whose bound is not derived,
 those of the place a run is formed in among them. -/
@@ -239,6 +258,51 @@ def subscriptRejections (c : SrcCode σ) (derives : State σ → Obligation → 
         refusedAt p (a.place?.toList.flatMap (judgeSubscripts derives st (acts.take n)))
     | none => refusedAt p
         ((acts.filter fun a => a.place?.any fun q => !q.path.subscripts.isEmpty).map fun _ => .noState)
+
+/-- Whether a step names a variant's payload. -/
+def SStep.ofPayload : SStep → Bool
+  | .payload .. => true
+  | _ => false
+
+/-- Whether an act can give the state what a payload step of a place needs: an arm
+gives the fact of its variant [STATE-2], and a scrutinee no place holds gets the root
+the place is in. -/
+def Act.opensPayload (base : PathBase) : Act σ → Bool
+  | .arm .. => true
+  | .declare _ root .. => match base with
+    | .root r => root == r
+    | .through _ => false
+  | _ => false
+
+/-- The acts up to the last that gives a place its first `n` steps, or gives a
+payload step after them its enum or its variant. -/
+def ActPath.settled (p : ActPath) (n : Nat) (acts : List (Act σ)) : List (Act σ) :=
+  (acts.reverse.dropWhile fun a => !((p.namesTo n).any a.gives || a.opensPayload p.base)).reverse
+
+-- spec REF-1 9f62f0068c7b9130
+/-- REF-1 at each payload step of a place an act uses after the acts `done` of its
+edge, `st` being the state before them: the state holds that the enum, the place
+before the step, holds the variant. It is judged where that place has been evaluated.
+A place through a reference an arm bound has no such step: the payload the reference
+names was selected before, and the reference is judged by its validity [REF-2]. -/
+def judgePayloads (derives : State σ → Obligation → Bool) (st : State σ) (done : List (Act σ)) (p : ActPath) :
+    List SiteFault :=
+  p.path.zipIdx.flatMap fun (s, k) =>
+    match s with
+    | .payload v _ =>
+      match (st.applyAll (p.settled k done)).bindPlace { p with path := p.path.take k } with
+      | some (view, enum, _) => askRel derives view (.isV enum false v)
+      | none => [.unread s!"the enum a payload of {v} is selected in"]
+    | _ => []
+
+/-- The payload steps of a symbolic code's places whose variant is not derived. -/
+def payloadRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
+  (c.transfers derives).flatMap fun (p, st, acts) =>
+    match st with
+    | some st => acts.zipIdx.flatMap fun (a, n) =>
+        refusedAt p (a.place?.toList.flatMap (judgePayloads derives st (acts.take n)))
+    | none => refusedAt p
+        ((acts.filter fun a => a.place?.any fun q => q.path.any SStep.ofPayload).map fun _ => .noState)
 
 /-- REF-4 at the formation of a run of elements: the lower endpoint is at
 most the upper one, asked before the base is read, as a row tests it, and the
@@ -257,7 +321,7 @@ def judgeRange (derives : State σ → Obligation → Bool) (st : State σ) (roo
         askRel derives view (rLe upper len)
       | none => [.unread "the length a run is formed in"]
   | .page i =>
-    match st.bindPlace ⟨.root root, path⟩ with
+    match st.bindMeasured ⟨.root root, path⟩ MeasureCell.pageCount.name with
     | some (view, base, ty) =>
       if σ.hasMeasure ty MeasureCell.pageCount.name then
         let (view, index) := view.bindOperand "the page" "the page's version" i
@@ -271,7 +335,7 @@ def judgeRange (derives : State σ → Obligation → Bool) (st : State σ) (roo
       askRel derives view (rLt index len)
     | none => [.unread "the length a segment is selected in"]
   | .all => []
-  | .plain | .formal _ | .saved _ | .element .. => [.unread "the endpoints of a run"]
+  | .plain | .formal _ | .saved _ | .element .. | .entries .. => [.unread "the endpoints of a run"]
 
 /-- The runs a symbolic code forms whose endpoints are not derived to lie in
 their base. -/
@@ -346,26 +410,41 @@ def entryRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool
 
 /-! ## Type invariants -/
 
-/-- The first type invariant a value of type `ty` carries that is not derived
-of the value `v` in a state [INV-2, REL-3]. -/
+/-- The first type invariant a value of type `ty` carries whose relation is not
+formed over its binder and the named constants it reads [REL-5]. -/
+def carriedUnformed (σ : StateSetting) (ty : σ.Ty) : List SiteFault :=
+  ((σ.carries ty).findSome? fun k =>
+    let (binder, clause) := σ.carriedClause k
+    statedFailure σ.toRelSetting { consts := clause.names, binder := some (binder, ty) } .typeInvariant clause).toList.map
+      SiteFault.unformed
+
+/-- The first type invariant a value of type `ty` carries that is not formed,
+and the first that is not derived of the value `v` in a state [INV-2, REL-3]. -/
 def judgeCarried (derives : State σ → Obligation → Bool) (st : State σ) (ty : σ.Ty) (v : String) : List SiteFault :=
+  carriedUnformed σ ty ++
   let (view, t) := st.bindOperand "the value" "the value's version" v
   firstRefused derives (fun _ => view) <| (σ.carries ty).zipIdx.map fun (k, i) =>
     let (binder, clause) := σ.carriedClause k
     .holds .typeInvariant i (clause.substMany [(binder, t)]) none
 
-/-- The states of the objects a symbolic code's atomic statements hold: the
-root of each, by its function, with the state's type. -/
-def SrcCode.atomicRoots (c : SrcCode σ) : List ((String × String) × σ.Ty) :=
-  let of := fun (x : SPt × List (Act σ)) => x.2.filterMap fun
-    | .atomic root _ ty _ => some ((x.1.fn, root), ty)
+/-- The roots of the states a symbolic code's atomic statements hold, each with
+its function. -/
+def SrcCode.atomicRoots (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List (String × String) :=
+  (c.transfers derives).flatMap fun (p, _, acts) => acts.filterMap fun
+    | .atomic root .. => some (p.fn, root)
     | _ => none
-  c.table.flatMap (fun (_, into) =>
-    match into with
-    | .step p acts | .header p acts _ | .invariant p acts _ _ => of (p, acts)
-    | .join _ _ inputs => inputs.flatMap of
-    | .continuation p before _ after => of (p, before) ++ of (p, after)
-    | .entry _ => []) ++ c.nexts.flatMap fun x => x.2.flatMap of
+
+/-- The type invariants of an object's state that a state does not derive of the
+root the atomic statement holds it at, read there under the root's type. -/
+def judgeLeft (derives : State σ → Obligation → Bool) (st : State σ) (root : String) : List SiteFault :=
+  match (st.rootVer root).bind st.tyOf with
+  | none => [.unread "an object's state"]
+  | some ty =>
+    if (σ.carries ty).isEmpty then []
+    else
+      let name := st.unused "the object's state"
+      let seen := st.readPlace name root []
+      if seen.readsVal name then judgeCarried derives seen ty name else [.unread "an object's state"]
 
 -- spec REL-3 4a404f549b5621e9
 /-- The type invariants not derived where REL-3 owes them besides at a call
@@ -374,7 +453,7 @@ is made with, which the prelude's function takes as a parameter [SHARE-1],
 and of an object's state at each edge that leaves the block of the atomic
 statement that holds it [SHARE-2]. -/
 def typeInvariantRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
-  let atomics := c.atomicRoots
+  let atomics := c.atomicRoots derives
   let formed := actRejections c derives
     (fun
       | .construct _ _ _ ty | .lit _ _ ty => !(σ.carries ty).isEmpty
@@ -393,17 +472,11 @@ def typeInvariantRejections (c : SrcCode σ) (derives : State σ → Obligation 
     refusedAt p faults
   let left := (c.transfers derives).flatMap fun (p, st, acts) =>
     let held := fun (a : Act σ) => match a with
-      | .leave root => (atomics.lookup (p.fn, root)).filter fun ty => !(σ.carries ty).isEmpty
+      | .leave root => if atomics.contains (p.fn, root) then some root else none
       | _ => none
     let faults : List SiteFault := match st with
       | none => (acts.filterMap held).map fun _ => .noState
-      | some st => (st.walkActs acts).flatMap fun (here, a) =>
-        match a, held a with
-        | .leave root, some ty =>
-          let name := here.unused "the object's state"
-          let seen := here.readPlace name root []
-          if seen.readsVal name then judgeCarried derives seen ty name else [.unread "an object's state"]
-        | _, _ => []
+      | some st => (st.walkActs acts).flatMap fun (here, a) => (held a).toList.flatMap (judgeLeft derives here)
     refusedAt p faults
   formed ++ objects ++ left
 
@@ -493,7 +566,8 @@ That a header's invariants are formed is judged here, by
 `formationRejections`. -/
 def stateRejections (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : List SiteRejection :=
-  rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives ++
+  rowRejections sp c derives ++ subscriptRejections c derives ++ payloadRejections c derives ++
+    rangeRejections c derives ++
     exitRejections sp src c derives ++ invariantRejections c derives ++ typeInvariantRejections c derives ++
     entryRejections c derives ++ formationRejections src c derives
 

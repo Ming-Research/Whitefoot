@@ -1,3 +1,4 @@
+import Whitefoot.SyntaxProof.DeliveryBasics
 import Whitefoot.DescribeStatements
 import Whitefoot.KnownReferents
 import Whitefoot.PathStands
@@ -66,7 +67,7 @@ def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     ∀ ref, q.through = some ref → (∃ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t q.path = some p) ∧
-      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
+      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a ref
 
 /-- The key sets a place is reached with: those of the reference it is reached
 through, and none where no reference leads to it [REF-2]. -/
@@ -74,6 +75,77 @@ def PlaceAt.Keys (q : PlaceAt) (st : State σ) (v : SValuation) (keys : List Pla
   match q.through with
   | none => keys = []
   | some ref => (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys
+
+/-- The part `path` of the target `t`, which the reference `ref` selects, is
+the readonly number `w` of a map [PRE-1, MSR-1]. It is found from the state's
+version, by the reference's own source, and from the content the reference has
+in the store, and the two agree. Where the version is a whole map, a reference
+to the number has a path there too, which leads to the same word. No path that a write could take leads there. -/
+structure NumberAt (st : State σ) (v : SValuation) (s : Store) (ref : String)
+    (t : RefTarget) (path : SPath) (ver : String) (w : EntriesWord) : Prop where
+  marked : t.capture.isRun = true ∨ t.writable = false
+  canonical : st.canon (st.canon ref) = st.canon ref
+  version : st.rootVer t.root = some ver
+  present : ∃ u, contentValue (evalAll σ v st) ver = some u
+  physical : ∃ h ty, contentIn (evalAll σ v st) (st.canon ref) = some h ∧
+    (st.tyOf (st.canon ref)).bind σ.referent = some ty ∧
+    selectedReadPlace σ s (contentIndex (evalAll σ v st)) ty h (path.canonical st.canon) = some w.place ∧
+    w.keys = h.selectors
+  table : (ownedAt s w.map).any w.inMap = true
+  immutable : throughPlace σ st v s ref t path = none
+  source :
+    let memo := evalAll σ v st
+    let src := st.rangeSource t.root (t.capture.source (st.canon ref))
+    let below := t.capture.below ++ path.canonical st.canon
+    (∀ r, src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo))
+      (contentIn memo src.ref) (st.tyOf src.ref) (contentValue memo ver) below = some r →
+        r.1 = w.place ∧ (contentValue memo ver).bind (·.at? r.2) = some w.value) ∧
+    src.number σ (v.place t.root) (src.projection.bind (contentIn memo))
+      (contentIn memo src.ref) (st.tyOf src.ref) (st.tyOf ver) (contentValue memo ver) below t.path = some w
+
+/-- The number `w` is what `path` below the reference `ref` reads at the
+arrival: the one target the reference selects has it, and the reference is
+valid and resolves, as `PlaceAt.Is` asks of an ordinary place. -/
+structure NumberFound (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref : String) (path : SPath)
+    (t : RefTarget) (ver : String) (w : EntriesWord) : Prop where
+  one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]
+  valid : referenceValid st a v ref = true
+  resolves : TemporarySelects σ st v a.store ref
+  other : t.capture ≠ .plain
+  recorded : t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root
+  number : NumberAt st v a.store ref t path ver w
+
+/-- A place reached through a reference to the length of selected entries,
+with no step below it, is the number `w`. The code knows no root of such a
+reference, whose selection only its holder has. Its target is marked as one that
+may be a length (`RefTarget.writable`), also below a cover a header saved. -/
+def PlaceAt.IsNumber (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (w : EntriesWord) : Prop :=
+  q.root = none ∧ q.path = [] ∧ ∃ ref, q.through = some ref ∧ ∃ t ver,
+    t.writable = false ∧ NumberFound st a v ref [] t ver w
+
+/-- A place as the acts read it: the storage their paths lead to
+(`PlaceAt.Is`), or the readonly number of selected entries, found with the key
+sets of the selection. A write asks for the first
+(`PlaceAt.Reads.written`). -/
+def PlaceAt.Reads (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : KeyedPlace) : Prop :=
+  q.Is st a v p.place ∨ ∃ w : EntriesWord, w.place = p.place ∧ w.keys = p.keys ∧ q.IsNumber st a v w
+
+/-- No act that writes through a reference is formed where the place is the
+number, so a place that is written is the storage its paths lead to. -/
+theorem PlaceAt.Reads.written {q : PlaceAt} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {p : KeyedPlace}
+    (reads : q.Reads st a v p) {x ver : String} {act : Act σ} (writes : q.writing x ver = some act)
+    (formed : act.formedIn st = true) : q.Is st a v p.place := by
+  rcases reads with is | ⟨_, _, _, _, _, ref, through, t, _, number, found⟩
+  · exact is
+  · simp only [PlaceAt.writing, through, Option.some.injEq] at writes
+    subst writes
+    simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
+    have mem : t ∈ st.targetsOf st.nodes.length ref :=
+      (List.mem_filter.1 (found.one.symm ▸ List.mem_singleton.2 rfl :
+        t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
+    have ordinary := (formed.1.1.1.2 t mem).2.2
+    rw [number] at ordinary
+    cases ordinary
 
 /-- The state and the acts still to come on the edge have the place in use. A
 place reached through no reference has its root in the state, a place with
@@ -94,9 +166,11 @@ def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
-moves a part (`heldMoves`); and an atomic statement's guard, which reads the
-bindings of its block. With each are the position its types are read at and the
-tree the source wrote for one of its trees, by which the reading types it. -/
+moves a part (`heldMoves`), at the phase the symbolic code has the point at;
+and the guard at the entry of an atomic statement, which
+reads the bindings of its block before the block can reassign them. With each
+are the position its types are read at and the tree the source wrote for one of
+its trees, by which the reading types it. -/
 def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
     List (Tree × ActReads σ × Nat × SPos × (Tree → Tree)) :=
   match stmtAt f.body pt.pos with
@@ -106,12 +180,13 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
       { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos,
-        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src }
+        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src,
+        fixed := knownReference f }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
-      if s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then
+      if pt.phase == 0 && s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then
         [(s, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
       else []
 
@@ -127,21 +202,89 @@ def barePlace (p : Tree) : Bool :=
   | [.node "pbase" [.leaf _], s] => isReferentStep s
   | _ => false
 
+/-- The suffixes of this operand that change when restored come from the
+evaluated rewrite of this very row. The tuple keeps the symbolic fuel
+independent of the fuel remaining in the operand walk. -/
+def StepOrigin (R : Reader) (src : SourceProgram) (f : Frame SourcePt) (fn : SourceFn)
+    (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree) (k : Tree) : Prop :=
+  k.prod = "psuffix" → written k = k ∨
+    ∃ row ∈ heldRows (R.params src) (R.source src) fn f.point.pos,
+      (∀ ph, row.1 = some ph → (SPt.of f.point).phase = ph) ∧
+      f.point.pos ∈ fnPositions fn ∧ written = row.2.written ∧
+      (∃ fuel, (row.2.stmt, rd, fuel, q, written) ∈
+        rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) ∧ k ∈ heldSteps row.2
+
+def RowOrigin (R : Reader) (src : SourceProgram) (f : Frame SourcePt) (fn : SourceFn)
+    (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree) (e : Tree) : Prop :=
+  ∀ k, DeliveryProof.Desc k e → StepOrigin R src f fn rd q written k
+
+namespace RowOrigin
+
+variable {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {fn : SourceFn}
+  {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree} {e u : Tree}
+
+theorem plain : RowOrigin R src f fn rd q id e := fun _ _ _ => .inl rfl
+
+theorem below (o : RowOrigin R src f fn rd q written e) (d : DeliveryProof.Desc u e) :
+    RowOrigin R src f fn rd q written u := fun k h => o k (h.trans d)
+
+theorem kid (o : RowOrigin R src f fn rd q written e) (mem : u ∈ e.kids) :
+    RowOrigin R src f fn rd q written u := by
+  cases e with
+  | leaf _ => cases mem
+  | node p ks => exact o.below (.kid mem (.refl u))
+
+theorem node {p : String} {ks : List Tree} (other : p ≠ "psuffix")
+    (kids : ∀ k ∈ ks, RowOrigin R src f fn rd q written k) :
+    RowOrigin R src f fn rd q written (.node p ks) := by
+  intro k d is
+  rcases d.node_inv with rfl | ⟨t, ht, h⟩
+  · exact absurd is other
+  · exact kids t ht k h is
+
+theorem leaf {t : Tok} : RowOrigin R src f fn rd q written (.leaf t) := by
+  intro k d is
+  rw [d.leaf_inv] at is
+  simp [Tree.prod] at is
+
+theorem wrap {p : String} (o : RowOrigin R src f fn rd q written e) (other : p ≠ "psuffix") :
+    RowOrigin R src f fn rd q written (.node p [e]) :=
+  node other fun _ h => by cases List.mem_singleton.mp h; exact o
+
+theorem borrow (o : RowOrigin R src f fn rd q written e) :
+    RowOrigin R src f fn rd q written (borrowOf e) := by
+  refine wrap (p := "expr") ?_ (by decide)
+  refine wrap (p := "atom") ?_ (by decide)
+  refine node (p := "borrow_expr") (by decide) ?_
+  intro k h
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl
+  · exact leaf
+  · exact o
+
+theorem cell (o : RowOrigin R src f fn rd q written e) (reads : R.Reads src)
+    (hf : fn ∈ (R.source src).fns) (mem : u ∈ e.kids) (suffix : u.prod = "psuffix") :
+    (R.params src).subscript (R.source src) (written u) = (R.params src).subscript (R.source src) u := by
+  rcases o.kid mem u (.refl u) suffix with same | ⟨row, hr, _, pos, back, _, step⟩
+  · rw [same]
+  · rw [back]
+    exact reads.places.heldCells fn hf _ pos row hr u step
+
+end RowOrigin
+
 /-- A place whose steps the reading speaks of at the position `q`, `written`
-giving the tree the source wrote: one it types there, or one with no steps to
-speak of. -/
+giving the tree the source wrote: one it types there, one with no steps to
+speak of, or the map prefix of a typed selection
+[OP-4]. The key set itself is a typed offset of the selection. -/
 def Walked (f : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
-  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true
+  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true ∨
+    ∃ whole step set, (q, written (placeExpr whole)) ∈ typedExprs f ∧
+      placedLast? whole = some (p, step, set)
 
 /-- The value named `x` after the acts has the type the reading gives the
 expression `e`, where it gives one. -/
 def TypedAfter (rd : ActReads σ) (st : State σ) (acts : List (Act σ)) (e : Tree) (x : String) : Prop :=
   ∀ t, rd.exprTy e = some t → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t
-
-/-- What the name `x` stands for has a content of its node's type, where it has
-one. -/
-def ValueTyped (st : State σ) (v : SValuation) (x : String) : Prop :=
-  ∀ h t, contentIn (evalAll σ v st) (st.canon x) = some h → st.tyOf (st.canon x) = some t → typedHeld σ h t = true
 
 /-- The name `x` stands in the state for `h`, a value of the type the reading
 gives the expression `e`, where it gives one. An operation's operands are typed
@@ -160,7 +303,8 @@ state `st0` there, the arrival and the valuations.
 - `called`: after the call the frame's row makes in place, at the call's
   continuation. The acts that evaluate its arguments lead to `a1`, where the
   call's evaluation leaves the row (`CalledInPlace`), and the arrival after the
-  call is that one with the history the evaluation's records leave. The acts
+  call is that one with the history the evaluation's records leave. The
+  operands are all owned, so the call has no reference arguments. The acts
   that follow are the row's own still: it takes the result, and may read more
   places before it writes. -/
 inductive EdgeFrom (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
@@ -178,6 +322,7 @@ inductive EdgeFrom (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       ActsTaken (R.setting src) st before (R.reading src m prior s f) a1 inputs args →
       CalledInPlace R src m s f info.callee targs a1.store own r → ValidAs m s f.readAct own (st.applyAll before) a1 →
+      info.refs = [] →
       EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info)
         { a1 with history := R.history src (m.afterRow s a1.store own).trace }
         (FromCall (st.applyAll before) info a1 { a1 with history := R.history src (m.afterRow s a1.store own).trace }

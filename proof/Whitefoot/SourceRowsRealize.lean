@@ -103,6 +103,31 @@ private theorem entriesEnds {k : Place → List Place → Row P} (hk : ∀ q ks,
   simp only [withEntriesLength]
   split <;> first | exact hk _ _ | exact .outside _ (by unfold L6Stuck; decide)
 
+private theorem keyBytesEnds {ps : List Place} {k : Prelude.MapKey → Row P} (hk : ∀ key, Fine ctl (k key)) :
+    Fine ctl (Row.readKeyBytes ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk []
+  | cons p ps ih =>
+    refine .read _ _ fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih fun key => hk (b :: key)
+      | none => exact .outside _ (by unfold L6Stuck; decide)
+    | ref | range => exact .outside _ (by unfold L6Stuck; decide)
+
+private theorem mapEntriesEnds {p q : KeyedPlace} {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) :
+    Fine ctl (Row.mapEntries p.borrowed q.borrowed k) := by
+  refine .read _ _ fun h => ?_
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v with
+    | some keys => exact hk _
+    | none => exact .outside _ (by unfold L6Stuck; decide)
+  | ref | range => exact .outside _ (by unfold L6Stuck; decide)
+
 private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withAtom prm src act scope fuel n k)) ∧
@@ -133,11 +158,15 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
         cases runBorrow? p with
         | none =>
           dsimp only
-          split
-          · split
-            · exact place _ _ fun _ => .read _ _ (entriesEnds fun q ks => hk (.ref q ks))
-            · exact .outside _ (by unfold L6Stuck; decide)
-          · exact place _ _ fun q => hk q.borrowed
+          cases entriesBorrow? (prm.key src) p with
+          | some ends => exact place _ _ fun q => place _ _ fun s => mapEntriesEnds hk
+          | none =>
+            dsimp only
+            split
+            · split
+              · exact place _ _ fun _ => .read _ _ (entriesEnds fun q ks => hk (.ref q ks))
+              · exact .outside _ (by unfold L6Stuck; decide)
+            · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by unfold L6Stuck; decide)
@@ -166,6 +195,7 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
           | exact element _ _ _ hk
           | exact .outside _ (by unfold L6Stuck; decide)
           | refine RowEnds.read _ _ fun _ => ?_
+          | refine keyBytesEnds fun _ => ?_
           | refine atom _ _ fun _ => ?_
           | split
     · intro r k hk
@@ -366,7 +396,7 @@ private theorem passArgs_ok : ∀ (ps : List (String × PassMode)) (hs : List He
     passArgs ps hs = .ok args →
       args.map (·.1) = ps.map (·.1) ∧ args.map (·.2) = hs ∧
         ∀ (k : Nat) (x : String) (m : PassMode) (h : Held), ps[k]? = some (x, m) → hs[k]? = some h →
-          h.targets.isSome = true → m ≠ .owned
+          h.targets.isSome = true → m ≠ .owned ∧ h.base.isSome = (m == .rangeRef)
   | [], [], args, h => by
     simp [passArgs] at h
     subst h
@@ -379,22 +409,30 @@ private theorem passArgs_ok : ∀ (ps : List (String × PassMode)) (hs : List He
     · cases h
     · rename_i args' rest
       obtain ⟨names, values, modes⟩ := passArgs_ok ps hs args' rest
-      have later : (m = .owned → v.targets.isSome = false) →
+      have later : (v.targets.isSome = true → m ≠ .owned ∧ v.base.isSome = (m == .rangeRef)) →
           ∀ (k : Nat) (y : String) (m' : PassMode) (w : Held), ((x, m) :: ps)[k]? = some (y, m') →
-            (v :: hs)[k]? = some w → w.targets.isSome = true → m' ≠ .owned := by
-        intro first k y m' w hk hw ht owned
+            (v :: hs)[k]? = some w → w.targets.isSome = true → m' ≠ .owned ∧ w.base.isSome = (m' == .rangeRef) := by
+        intro first k y m' w hk hw ht
         cases k with
         | zero =>
           simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hk hw
-          rw [← hw, first (hk.2.trans owned)] at ht
-          cases ht
+          rw [← hw, ← hk.2]
+          exact first (hw.symm ▸ ht)
         | succ k =>
           simp only [List.getElem?_cons_succ] at hk hw
-          exact modes k y m' w hk hw ht owned
+          exact modes k y m' w hk hw ht
       split at h <;> cases h
-      · exact ⟨by simp [names], by simp [values], later fun _ => rfl⟩
-      · exact ⟨by simp [names], by simp [values], later fun e => by cases e⟩
-      · exact ⟨by simp [names], by simp [values], later fun e => by cases e⟩
+      · exact ⟨by simp [names], by simp [values], later fun ht => by cases ht⟩
+      · exact ⟨by simp [names], by simp [values], later fun _ => ⟨by decide, rfl⟩⟩
+      · exact ⟨by simp [names], by simp [values], later fun _ => ⟨by decide, rfl⟩⟩
+
+/-- The executed target's mode at the argument's position, including
+the leading old value when the construct row performs an update. -/
+theorem passArgs_mode {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)}
+    (pass : passArgs ps hs = .ok args) {k : Nat} {x : String} {m : PassMode} {v : Held}
+    (param : ps[k]? = some (x, m)) (actual : hs[k]? = some v) (ref : v.targets.isSome = true) :
+    v.base.isSome = (m == .rangeRef) :=
+  ((passArgs_ok ps hs args pass).2.2 k x m v param actual ref).2
 
 /-- What a call binds (`boundArgs`) holds the reference arguments its site
 resolves, each at its parameter and once more at the parameter's entry
@@ -448,7 +486,7 @@ private theorem passed_refArgs {prog : Prog T K} {places : CodePath → List Pla
     rfl
   show p.name ∈ (ps.filter (·.2 != .owned)).map (·.1)
   exact List.mem_map.mpr ⟨(p.name, p.mode),
-    List.mem_filter.mpr ⟨List.mem_of_getElem? param, bne_iff_ne.mpr (modes k _ _ h param at_ ht)⟩, rfl⟩
+    List.mem_filter.mpr ⟨List.mem_of_getElem? param, bne_iff_ne.mpr (modes k _ _ h param at_ ht).1⟩, rfl⟩
 
 /-- The binding of a parameter holds the argument at its ordinal. -/
 private theorem passed_lookup (rest : List (String × Held)) (x : String) :

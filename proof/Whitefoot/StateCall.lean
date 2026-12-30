@@ -277,7 +277,10 @@ def RowRegion.typedAt (σ : StateSetting) (row : RowRegion) (ty : σ.Ty) : Bool 
 /-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
-each of which begins with the call's site. The state still has the parameters
+each of which begins with the call's site. No reference the callee writes through may
+name a length of selected entries (`RefTarget.writable`), or entries selected of a map:
+its type gives no element there, and a selection that a header saved is told by its
+target (`State.fromMap`). The state still has the parameters
 its referents' observations read (`State.formalsRooted`), as at a write. -/
 def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
   let keys := info.values.map (·.1) ++ info.refs.map (·.1)
@@ -297,8 +300,8 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
       !ts.isEmpty && row.positions.all st.isVal &&
         ((st.tyOf ref).bind σ.referent).any fun ty =>
           row.typedAt σ ty && ts.all fun t =>
-            (st.versionType t.root t.path).any fun backing =>
-              if t.capture.isSaved then true
+            t.writable && (st.versionType t.root t.path).any fun backing =>
+              if t.capture.isSaved then !st.fromMap t
               else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&

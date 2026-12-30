@@ -17,7 +17,7 @@ namespace Kernel
 open DescribeProof DescribeProof.KnownReferents StateProof
 
 /-- At every place an edge of the code is taken up to, from the point or after a
-call in it, the version of a range parameter's referent lists the elements
+call in it, the version of an ordinary range parameter's referent lists the elements
 the parameter captured. -/
 theorem OnEdge.runs_listed {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {s : StrandId} {frame : Frame SourcePt}

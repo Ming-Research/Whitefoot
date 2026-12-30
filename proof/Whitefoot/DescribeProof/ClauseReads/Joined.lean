@@ -44,6 +44,7 @@ theorem joinOne_phase (c : SiteCode) (pt : SourcePt) (act : ActId) :
     c.plainRow_finishes q act (source c q) (fun _ => True.intro) fun _ _ _ _ => True.intro
   refine c.rowAt_cases pt act (K := RowFinishes (joins pt.phase)) (fun _ site => ?_)
     (source c pt) (fun _ => plain c pt) (.finish _ True.intro)
+    (fun w => w.handBack_finishes act True.intro)
     (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
     fun w _ _ => w.row_finishes act (fun ctl h => ?_) (plain c.marking { pt with caller := none })
   · refine (RowReasons.siteRow_controls site act).mono fun ctl h => ?_
@@ -449,6 +450,7 @@ theorem continuation_edge (reads : R.Reads src) {q p : SPt} {before after : List
 holds a value. -/
 theorem joined_passes_none (reads : R.Reads src) {q : SPt} {g : Frame SourcePt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)}
+    (source : g.point.sourcePhase = g.point.phase)
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
     {r : StrandReach} {s store : Store} {prior events : List RowEvent} {dest : Place} {next : SourcePt}
     (row : execRow r (Code.rowAt (R.code src) g.point g.act) s prior = .ok store events (.joinOne dest next)) :
@@ -456,13 +458,15 @@ theorem joined_passes_none (reads : R.Reads src) {q : SPt} {g : Frame SourcePt} 
   have phase : g.point.phase = 5 := own_execRow_finishes r (joinOne_phase (R.code src) g.point g.act) row
   obtain ⟨f, _, e, c, here, called, rfl, at_⟩ := continuation_edge reads into
   have joined : (SPt.of g.point).phase = 5 := by
-    simp [SPt.of, memberReturnPhase, phase]
+    simp [SPt.of, memberReturnPhase, source, phase]
   have same : e.src.phase = 5 := by
-    have read : (if e.src.callAct?.isSome && e.src.phase == memberReturnPhase then 0 else e.src.phase) = 5 :=
-      (congrArg SPt.phase at_).trans joined
+    have read := (congrArg SPt.phase at_).trans joined
+    simp only [SPt.of, SourcePt.sourcePhase] at read
     split at read
-    · omega
-    · exact read
+    · contradiction
+    · split at read
+      · contradiction
+      · exact read
   exact symEdges_join _ _ _ f same e here c called
 
 end ClauseReads

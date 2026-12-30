@@ -68,15 +68,6 @@ theorem left_roots {σ : StateSetting} {done : List (Act σ)} {gone : List Strin
 
 /-! ## What a row leaves for the end of its edge -/
 
-theorem position_closed (pos : SPos) : ∃ u : List Char, (toString pos).toList = u ++ [']'] := by
-  show ∃ u : List Char, (List.toString pos).toList = u ++ [']']
-  match pos with
-  | [] => exact ⟨['['], by simp [List.toString]⟩
-  | [x] => exact ⟨("[" ++ toString x).toList, by simp [List.toString, String.toList_append]⟩
-  | x :: y :: rest =>
-    refine ⟨(List.foldl (fun l r => l ++ ", " ++ toString r) ("[" ++ toString x) (y :: rest)).toList, ?_⟩
-    simp only [List.toString, String.toList_push]
-
 /-- A binding's root ends with its position, so it is no referent's. -/
 theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos) = none := by
   obtain ⟨u, eq⟩ := position_closed pos
@@ -502,6 +493,7 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (entryStart : Ent
     (strand : Strand SourcePt) (fn : SourceFn) (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src))
     (fuel : Nat) (written : Tree → Tree) : Prop
     extends AtPoint R src m s f st0 strand fn pt pi rd fuel where
+  whole : pt.phase = 0 → written = id
   expressions : ExpressionsTake R src env entryStart m prior
   writes : WritesTake R src env entryStart m prior
   reads : (pi.stmt, rd, fuel, f.point.pos, written) ∈

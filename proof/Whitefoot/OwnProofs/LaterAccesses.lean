@@ -21,7 +21,7 @@ open EventCut
 /-- A row that has made the accesses of the events before `e` was cut at the
 boundary before it. -/
 theorem EventCut.inside_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
-    {pre post : List (Ev Ty)} {e : Ev Ty} (headers : HeadersMatchTheirStatements d.R)
+    {pre post : List (Ev Ty)} {e : Ev Ty} (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (hold : d.BoundariesHold) (split : d.node.evs = pre ++ e :: post)
@@ -45,8 +45,8 @@ theorem laterAccessesDefined : LaterAccessesDefined := by
   | finish => simp only [Row.StartsDefined, starts]
   | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
   | access acc value =>
-    obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-    have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+    obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
+    have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
     obtain ⟨n, count⟩ := Nat.exists_eq_add_of_le (Nat.le_of_lt low)
     have small : n < (accs d pre e).length := by
       have within : d.made < (nodeAccesses d.widths d.context d.input pre).length + (accs d pre e).length := by

@@ -23,7 +23,7 @@ namespace MemberSpares
 open Lineage
 open Strands (setL strandAt)
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {last m n u v : Machine P} {a b o p s z : StrandId} {k : MemberKey} {src : StepSource} {st : Strand P}
 
 /-! ## The cleanup a strand owes -/

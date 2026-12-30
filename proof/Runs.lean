@@ -21,6 +21,7 @@ import Fixtures.FirstCaseStates
 import Whitefoot.RootPlaces
 import Whitefoot.OverlapCase
 import Whitefoot.SecondCase
+import Whitefoot.ThirdCase
 import Whitefoot.DescribeStatements
 import RunChecks.Chapter9
 import RunChecks.Ownership
@@ -131,7 +132,8 @@ transcribed cases of chapters 12 and 7 (parts L12 and L4).
   the case's rejection. A run's script must
   reach the case's exit.
 
-The record of each case transcribed for part L4 is then checked
+The record of each case transcribed for part L4 is then checked, and the
+bodies read from the case's own file are judged
 (`RunChecks/Ownership.lean`), and a last pass judges every case of the
 fragment by chapter 9's judgments (`RunChecks/Chapter9.lean`).
 -/
@@ -396,7 +398,7 @@ def checkCases (cases : List Conformance.Case) : Array String :=
 a strand stopped stuck, how it ended, and the outcome as a report describes
 it. -/
 structure Ending where
-  value : Option Held
+  value : Option (List Held)
   stuck : Bool
   kept : String
   text : String
@@ -553,6 +555,10 @@ def edgesTogether {σ : StateSetting} (sym : SrcCode σ) : List String :=
     else some (s!"{d.fn}: {xs.length} edges of the symbolic code go from {s.pos}, phase {s.phase}, " ++
       s!"to {d.pos}, phase {d.phase}")
 
+/-- Whether an act uses a place with a payload step. -/
+def payloadUsed {σ : StateSetting} (a : Act σ) : Bool :=
+  a.place?.any fun p => p.path.any SStep.ofPayload
+
 /-- A case from the symbolic code of its source: each point's state by the
 model's rules under `derives`, numbered, and each edge with the point it
 arrives at. -/
@@ -577,7 +583,14 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
   { code, fns, rels, count, referent, past, keepsTrace, history := past #[], targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
-      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
+      let payloads := if sym.table.any (fun (_, i) => match i with
+          | .entry _ => false
+          | .step _ acts | .header _ acts _ | .invariant _ acts _ _ => acts.any payloadUsed
+          | .join _ _ inputs => inputs.any fun x => x.2.any payloadUsed
+          | .continuation _ before _ after => before.any payloadUsed || after.any payloadUsed)
+        then (payloadRejections sym derives).map fun r => s!"{r.point.fn} at {r.point.pos}, phase {r.point.phase}: a payload step's variant is not derived"
+        else []
+      (edgesTogether sym ++ payloads ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
         (if ps.isEmpty then [] else Fixture.listGaps sym (fun q => states[q]?)), points)
     formedHeaders :=
       let each := sym.table.filterMap fun (q, i) => match i with
@@ -2225,7 +2238,7 @@ def main : IO UInt32 := do
       if kind == "run" then
         runCases := runCases + 1
         let expected := item.exit.getD 0
-        match o.value.bind Fixture.statusOf with
+        match o.value.bind Fixture.resultStatus with
         | some code =>
           if code == expected then ran := ran + 1
           else problems := problems.push s!"{id} (run): exit status {code}, expected {expected}"
@@ -2275,7 +2288,10 @@ def main : IO UInt32 := do
   let (ownProblems, agree) := checkOwnershipCases cases
   let transcribed := OwnFixture.cases.filter (·.id.isSome)
   IO.println s!"runs: {agree} of {transcribed.length} cases transcribed for part L4 agree with the specification's verdicts"
-  problems := problems ++ ownProblems
+  let (readProblems, readAgree) ← checkReadCases cases
+  IO.println (s!"runs: {readAgree} of {Kernel.ReadBodies.Fixtures.ownCases.length} cases of chapter 7 read from " ++
+    "their own files agree with the specification's verdicts")
+  problems := problems ++ ownProblems ++ readProblems
   IO.println (s!"states: the state monitor ran {monitored} cases of the {runCases + acceptCases} run and " ++
     s!"accept cases run; STATE-1 decided at {arrivals} arrivals, {again} of them the same roots' contents " ++
     s!"and witness as the arrival last decided at their point")
@@ -2303,6 +2319,15 @@ def main : IO UInt32 := do
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
   problems := problems ++
     (recordProblems (← IO.FS.readFile "monitor-totals.txt") records).toArray
+  let heapFile := "../tests/programs/heap_run.wf"
+  let heapBytes := (← IO.FS.readBinFile heapFile).toList.map (·.toNat)
+  if heapBytes != thirdCaseBytes then
+    problems := problems.push s!"{heapFile}: bytes differ from thirdCaseBytes"
+  match judgeRecord .source heapBytes with
+  | .derived tree _ =>
+    unless Tree.same tree thirdCaseTree do
+      problems := problems.push s!"{heapFile}: derived tree differs from thirdCaseTree"
+  | _ => problems := problems.push s!"{heapFile}: the syntactic stages reject it"
   -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
   -- are the statement's literal bytes, the tree the syntactic stages derive
   -- from them its literal tree, and its code ends with status 0.
@@ -2316,7 +2341,7 @@ def main : IO UInt32 := do
       problems := problems.push s!"{firstFile}: its derivation tree is not firstCaseTree (Whitefoot/FirstCase.lean)"
   | _ => problems := problems.push s!"{firstFile}: the syntactic stages reject it"
   match Kernel.run firstCaseCode firstCaseEnv with
-  | .ended (.owned v) _ =>
+  | .ended [(.owned v)] _ =>
     if v == exitStatusValue 0 then
       IO.println s!"runs: {firstFile}, the first concurrent case, ends with status 0"
     else problems := problems.push s!"{firstFile}: firstCaseCode ends with another status"
@@ -2333,7 +2358,7 @@ def main : IO UInt32 := do
       problems := problems.push s!"{relayFile}: its derivation tree is not relayTree (Whitefoot/RelayCase.lean)"
   | _ => problems := problems.push s!"{relayFile}: the syntactic stages reject it"
   match Kernel.run relayCode firstCaseEnv with
-  | .ended (.owned v) _ =>
+  | .ended [(.owned v)] _ =>
     if v == exitStatusValue 7 then
       IO.println s!"runs: {relayFile}, the relay case, ends with status 7"
     else problems := problems.push s!"{relayFile}: relayCode ends with another status"
@@ -2353,7 +2378,7 @@ def main : IO UInt32 := do
   | _ => problems := problems.push s!"{overlapFile}: the syntactic stages reject it"
   for (choice, env) in [("in order", ({} : Env)), ("taking its site", overlapTaken)] do
     match Kernel.run overlapCaseCode env with
-    | .ended (.owned v) _ =>
+    | .ended [(.owned v)] _ =>
       if v == exitStatusValue 0 then
         IO.println s!"runs: {overlapFile}, the first case of automatic overlap, ends {choice} with status 0"
       else problems := problems.push s!"{overlapFile}: overlapCaseCode ends {choice} with another status"
@@ -2370,7 +2395,7 @@ def main : IO UInt32 := do
       problems := problems.push s!"{secondFile}: its derivation tree is not secondCaseTree (Whitefoot/SecondCase.lean)"
   | _ => problems := problems.push s!"{secondFile}: the syntactic stages reject it"
   match Kernel.run secondCaseCode firstCaseEnv with
-  | .ended (.owned v) _ =>
+  | .ended [(.owned v)] _ =>
     if v == exitStatusValue 0 then
       IO.println s!"runs: {secondFile}, the second whole program, ends with status 0"
     else problems := problems.push s!"{secondFile}: secondCaseCode ends with another status"

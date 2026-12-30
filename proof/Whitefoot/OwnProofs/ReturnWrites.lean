@@ -5,6 +5,7 @@ import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SlotOfFit
 import Whitefoot.OwnProofs.WritableStates
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # The place a return writes takes its result (part L4)
@@ -294,7 +295,7 @@ theorem apart_of_distinct : ∀ {ds : List Place}, ds.Pairwise (fun p q => p.roo
 /-- The places a waiting call's results go to have distinct roots. -/
 theorem dests_distinct (before : d.R.SuspendedAgree d.m d.st.frames [] d.f (g :: fs)) :
     d.f.dests.Pairwise fun p q => p.root ≠ q.root := by
-  simp only [Realized.SuspendedAgree] at before
+  simp only [SeqRun.SuspendedAgree] at before
   exact before.2.2.1.2.2
 
 /-- The binding of a waiting frame a result is written in holds a value of its
@@ -311,7 +312,7 @@ theorem owner_fit (stack : d.st.frames = d.f :: callers)
   | [], _, _, _, _, _, _, k, hk, _, _ => by cases hk
   | g :: rest, holes, above, suffix, place, clear, old, k, hk, x, root => by
     obtain ⟨fn, r, b, a, h, _, _⟩ := callers_here stack before suffix
-    simp only [Realized.SuspendedAgree] at old
+    simp only [SeqRun.SuspendedAgree] at old
     obtain ⟨⟨fn₁, r₁, b₁, a₁, point₁, body₁, state₁, held⟩, _, pending, older⟩ := old
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node h point₁ body₁ state₁
     have clear' : ∀ p ∈ holes ++ above.dests, p = q ∨ q.overlaps p = false := by
@@ -373,9 +374,9 @@ theorem caller_fit (stack : d.st.frames = d.f :: callers) {results : List Owned}
   obtain ⟨rfl, _⟩ := id outer
   have read := ReturnPlaces.dest_read d.reached d.running.2.1 mem here hq
   rw [root] at read typed away ⊢
-  have top : d.st.id = [] := (show ([] : StrandId) = d.st.id from read).symm
+  have top : d.st.id = [] := (show d.R.order.home [] = d.st.id from read).symm.trans d.reached.2.2.1.root
   refine ⟨?_, ?_, fun p hp => ?_⟩
-  · have there := (FrameReach.lends_reaches d.reached.2.2.1 outer).2.1
+  · have there := ReturnPlaces.caller_live d.reached d.history outer
     have acts : d.store.acts = d.m.store.acts := by
       have exec := d.ran
       unfold Realized.result at exec
@@ -401,7 +402,7 @@ theorem caller_fit (stack : d.st.frames = d.f :: callers) {results : List Owned}
 but at the place written and at places apart from it, and the strand may write
 it. -/
 theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    (headers : HeadersMatchTheirStatements d.R) (stack : d.st.frames = d.f :: callers) {results : List Owned}
+    (headers : d.R.HeadersMatchTheirStatements) (stack : d.st.frames = d.f :: callers) {results : List Owned}
     (ctl : d.ctl = .ret results) (hq : q ∈ d.f.dests)
     (distinct : d.f.dests.Pairwise fun p q => p.root ≠ q.root) {o : ObjId} (root : q.root = .state o) :
     d.st.writes.contains o = true ∧ ∃ T L,
@@ -409,12 +410,13 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
       holdsFitExcept d.R.tc (d.store.dropActivation d.f.act) T ⟨q.root, []⟩ L = true ∧
       ∀ p ∈ L, p = q ∨ q.overlaps p = false := by
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
-  obtain ⟨k, hk, fnk, jk, bk, x, point, body, label, writable⟩ :=
-    WritableStates.dest_writable readOnly d.reached d.running stack hq root
+  obtain ⟨k, hk, at_⟩ := WritableStates.dest_writable readOnly d.reached d.running stack hq root
+  have here : k ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ hk
+  have head := at_.first d.reached d.running.2.1 d.running.2.2.1 here
+  obtain ⟨fnk, jk, bk, x, point, body, label, writable, _⟩ := at_
   have binder : x ∈ bk.atomicBinders := BinderSet.label_binder jk (Pr.label_lt label) x label
   have atomic : bk.hasAtomic = true := StateLanding.atomic_of_binder binder
-  obtain ⟨T, decl⟩ := Guards.binder_ref d.reached.1.2.2.2.1 body binder
-  have opened : d.R.OpenAs k T := ⟨fnk, jk, bk, x, point, body, atomic, label, decl⟩
+  have opened : ∃ b x, d.R.OpenIn k b x := ⟨bk, x, fnk, jk, point, body, atomic, label⟩
   have held : o ∈ d.st.holding := by
     have read := ReturnPlaces.dest_read d.reached d.running.2.1 mem (k := d.f)
       (by rw [stack]; exact List.mem_cons_self) hq
@@ -424,31 +426,20 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     cases ro : d.st.readOnly with
     | false => rfl
     | true =>
-      have no := OpenStates.openReadOnly headers d.history mem ro (g := k)
-        (by rw [stack]; exact List.mem_cons_of_mem _ hk) ⟨fnk, jk, point, body, atomic, label⟩
+      have no := OpenStates.openReadOnly headers d.history mem ro (g := k) here ⟨fnk, jk, point, body, atomic, label⟩
       rw [writable] at no
       cases no
   constructor
-  · have some_ : d.st.holding.isEmpty = false := by
-      cases h : d.st.holding with
-      | nil => rw [h] at held; cases held
-      | cons => rfl
-    simp only [Strand.writes, Strand.reach, some_, StrandReach.writeHolding, free, Bool.false_eq_true, ↓reduceIte]
-    refine List.contains_iff_mem.mpr ?_
-    rcases ((reached_strands d.reached.1 d.reached.2.2.1).2.2 d.st mem).holding with none_ | ⟨o', one⟩
-    · rw [none_] at held
-      cases held
-    · rw [one] at held ⊢
-      exact held
+  · exact List.contains_iff_mem.mpr (WritableStates.first_written head free)
   obtain ⟨younger, older, split⟩ := List.append_of_mem hk
   have whole : d.st.frames = (d.f :: younger) ++ k :: older := by rw [stack, split]; rfl
+  obtain ⟨T, named, fit⟩ := OpenStates.row_fit d.reached d.history d.history.fits d.running stack
+    d.ran (d.f :: younger) k older whole opened o held
   refine ⟨T, d.f.dests ++ younger.flatMap (·.dests), ?_, ?_, ?_⟩
   · rw [drop_types stack fun _ hx => hx, row_types stack fun _ hx => hx, root]
     exact OpenStates.state_type d.reached mem ((Hold.hold_inv d.reached).sh d.st mem)
-      (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ hz) hk whole opened held
-  · have fit := OpenStates.row_fit d.reached d.history d.history.fits d.running stack
-      d.ran (d.f :: younger) k older whole T opened o held
-    rw [ctl] at fit
+      (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ hz) hk whole opened held named
+  · rw [ctl] at fit
     have fit : holdsFitExcept d.R.tc d.store T ⟨.state o, []⟩ (d.f.dests ++ younger.flatMap (·.dests)) = true := fit
     rw [root]
     exact OpenStates.fit_same (RootKept.dropActivation_same d.store d.f.act fun _ eq => nomatch eq) fit
@@ -464,18 +455,18 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
 /-- After the row of a return each place a result goes to exists, admits the
 strand's write and takes that result. -/
 theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    (headers : HeadersMatchTheirStatements d.R) (stack : d.st.frames = d.f :: g :: fs) {results : List Owned}
+    (headers : d.R.HeadersMatchTheirStatements) (stack : d.st.frames = d.f :: g :: fs) {results : List Owned}
     (ctl : d.ctl = .ret results) {i : Nat} (hd : d.f.dests[i]? = some q) (hv : results[i]? = some v) :
     ({ kind := .write, place := q } : Access).defined (d.store.dropActivation d.f.act) d.st.writes = true ∧
       ∃ s, (d.store.dropActivation d.f.act).put q (some (.owned v)) = some s := by
   have found := d.running.2.2.1
   have hq : q ∈ d.f.dests := List.mem_of_getElem? hd
   obtain ⟨_, before⟩ := OpenStates.running_agrees d.history d.running stack
-  have wf := reachableWellFormed C P d.R.code d.R.env d.m d.reached.2.2.1
+  have wf := d.reached.2.2.1.wellFormed
   have clean : Reachability.Clean d.store := by
     have exec := d.ran
     unfold Realized.result at exec
-    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup d.reached.2.2.1⟩ exec
+    exact Reachability.Clean.row _ ⟨wf.2.1, d.reached.2.2.1.activationIds_nodup⟩ exec
   obtain ⟨head, ⟨_, ready, distinct⟩, older⟩ := popped stack ctl before clean.1
   obtain ⟨fa, ja, ba, t, pointA, bodyA, result, position⟩ := ready i q hd
   have pointA : d.R.nodeOf d.f.point = some (fa, ja) := pointA
@@ -516,8 +507,8 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
         exact put_ready fixed position top held apart fit
   cases root : q.root with
   | constant c => exact (fixed c root).elim
-  | frozen o => simp [typedAt, root, Realized.rootTy, stackRootTy] at typed
-  | word o => simp [typedAt, root, Realized.rootTy, stackRootTy] at typed
+  | frozen o => simp [typedAt, root, SeqRun.rootTy, stackRootTy] at typed
+  | word o => simp [typedAt, root, SeqRun.rootTy, stackRootTy] at typed
   | state o =>
     obtain ⟨writes, fits⟩ := state_fit readOnly headers stack ctl hq distinct root
     rw [root] at fits
@@ -539,7 +530,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hold
     have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some found
     refine ⟨?_, by simp only [Access.admitted, root], fun deep => ?_⟩
-    · have there := frameActivationsExist C P d.R.code d.R.env d.m d.strand d.st d.reached.2.2.1 found k
+    · have there := d.reached.2.2.1.frameLive (f := k) found
         (by rw [stack]; exact List.mem_cons_of_mem _ hk)
       have acts : d.store.acts = d.m.store.acts := by
         have exec := d.ran

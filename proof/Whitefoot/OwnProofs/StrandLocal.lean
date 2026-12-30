@@ -17,10 +17,10 @@ namespace Kernel
 namespace StrandLocal
 
 /-- The roots the frames of the strand with identity `id` that holds the
-objects `held` can read: bindings of activations of that strand, constants,
-and the state of the held objects [SHARE-2, SHARE-3]. -/
-def Readable (id : StrandId) (held : List ObjId) : Root → Prop
-  | .binding a _ => a.1 = id
+objects `held` can read: bindings of activations that strand runs, which
+`home` tells, constants, and the state of the held objects [SHARE-2, SHARE-3]. -/
+def Readable (home : StrandId → StrandId) (id : StrandId) (held : List ObjId) : Root → Prop
+  | .binding a _ => home a.1 = id
   | .constant _ => True
   | .state o => o ∈ held
   | .frozen _ => False
@@ -713,7 +713,7 @@ Only the global well-formedness of range references is a premise. -/
 theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
     (nd' : (s'.roots.map (·.1)).Nodup) {tc : TypeCells Ty} {val val' : Valuation}
     {trace trace' : History} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
-    {holes releasing : List Place} {a : AState Ty} {waiting : Option (String × Place)}
+    {holes releasing : List Place} {a : AState Ty} {waiting : List (String × Place)}
     (hact : ∀ n, Z (.binding act n))
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
     (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedIn Z s act g.name)

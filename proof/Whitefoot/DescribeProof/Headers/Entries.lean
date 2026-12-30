@@ -42,12 +42,12 @@ theorem input_selects (select : SelectsReferences R src env start m prior) (type
     state (List.append_nil _).symm a' out taken v hv covers
   have there := types s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state
     (List.append_nil _).symm a' out taken v hv covers
-  refine ⟨fun r ver hr known => held r ver (StateProof.mem_of_lookup _ hr) known,
-    fun r ver q g t ty hr hq valid hg ht href known reads => ?_⟩
+  refine ⟨fun r ver t hr ht ref known => held r ver t (StateProof.mem_of_lookup _ hr) ht ref known,
+    fun r ver q g t ty hr hq valid hg ht href known _ => ?_⟩
   have mem : (r, ver) ∈ (st.applyAll acts).roots := StateProof.mem_of_lookup _ hr
-  exact ⟨(source r ver q g t ty mem hq valid hg ht href known reads).1,
-    slots r ver q g t ty mem hq valid hg ht href known reads,
-    counted r ver q g t ty mem hq valid hg ht href known reads,
+  exact ⟨(source r ver q g t ty mem hq valid hg ht href known).1,
+    slots r ver q g t ty mem hq valid hg ht href known,
+    counted r ver q g t ty mem hq valid hg ht href known,
     there r ver q g t ty mem hq valid hg ht href known⟩
 
 end DescribeProof.Headers
@@ -62,16 +62,17 @@ theorem joinsAndEntries : JoinsAndEntries := by
   have types := referents covered formed typed ways references R w permits src env start received h free m prior so
   have led := led covered formed typed ways references R w permits src env start received h free m prior so
   have named := named covered formed typed ways references R w permits src env start received h free m prior so
-  refine ⟨?_, ?_, ?_, fun q p acts inv site st into state => invariant_apart h into state⟩
+  refine ⟨?_, ?_, ?_, fun q p acts inv site st into state => invariant_apart h.static into state⟩
   · intro s f ready arrives start' from_ a0 from0 last to_ _ before way run _
-    exact took_recorded h free covered so.execution ready arrives from_ before way run
+    have runs := h.runsAt free (newest_reached so.execution)
+    exact took_recorded runs.toLandsAt covered so.execution (Others.ready_plain runs ready) arrives from_ before way run
   · intro s f ready arrives q p acts i st a a' inputs out into state taken way
-    obtain ⟨apart, describes, _⟩ := header_judged h into state
-    obtain ⟨nexts, _, wf, formedIn, _⟩ := RootsLive.header_formed h into state
-    refine ⟨binder_enters covered h into state (traced_run way.1) taken, fun v hv covers => ?_, apart⟩
+    obtain ⟨apart, describes, _⟩ := header_judged h.static into state
+    obtain ⟨nexts, _, wf, formedIn, _, _, listing⟩ := RootsLive.header_formed h.static into state
+    refine ⟨binder_enters covered h.static into state (traced_run way.1) taken, fun v hv covers => ?_, apart⟩
     have transfer := transfer_into (derives := R.derives src) (into_mem into fun p acts e => by cases e) (Or.inl ⟨i, rfl⟩)
     exact summaryInputs_of
-      { laws := h.laws, wf := wf, formed := formedIn
+      { laws := h.laws, wf := wf, formed := formedIn, listed := listing, source := .inl rfl
         shares := ⟨wf, rfl, fun rv mem => ⟨rv.2, mem, rfl⟩, fun _ _ _ _ => rfl⟩
         roots := fun _ ev _ root type => ⟨ev, root, type⟩
         covers := covers, first := FromFirst.first i covers, describes := describes, values := rfl }
@@ -79,8 +80,8 @@ theorem joinsAndEntries : JoinsAndEntries := by
       (led.enters s f ready arrives q p acts i st a a' inputs out into state taken way v hv covers)
       (named.enters s f ready arrives q p acts i st a a' inputs out into state taken way v hv covers)
   · intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way previous earlier
-      run unwritten v hv covers keeps
-    obtain ⟨nexts, listed, wf, formedIn, _⟩ := RootsLive.header_formed h into stateE
+      run unwritten v hv covers ⟨u, admits, coversU, keeps⟩
+    obtain ⟨nexts, listed, wf, formedIn, _, _, listing⟩ := RootsLive.header_formed h.static into stateE
     have mem := listed p acts st next state
     have parts := headerParts_of h.laws formedIn
     have ok := headerFormed_of formedIn
@@ -91,23 +92,23 @@ theorem joinsAndEntries : JoinsAndEntries := by
       rw [state'] at transfer'
       exact (transfer_covers (post := []) covered R src h.accepts h.reads h.laws h.sound
         (by rw [List.append_nil]; exact transfer') state (traced_run way.1) taken).1
-    obtain ⟨u, a0, v0, admits, coversU, F⟩ := run_from_first covered h into stateE wf formedIn run
+    obtain ⟨a0, v0, F, _⟩ := run_from_first covered h.static into stateE wf formedIn run admits
     have rooted : ∀ x ∈ (est.applyAll eacts).known, ∀ y ∈ x.2.parameter :: x.2.params,
         ∃ ver, (y, ver) ∈ (est.applyAll eacts).roots := fun x hx y hy => (parts.params x hx y hy).1
     exact summaryInputs_of
-      { laws := h.laws, wf := wf, formed := formedIn
+      { laws := h.laws, wf := wf, formed := formedIn, listed := listing, source := .inr mem
         shares := ⟨wfI, parts.known _ mem, parts.roots _ mem, fun e he x hx => (parts.params e he x hx).2.2 _ mem⟩
         roots := by
           intro r ev ty root type
           obtain ⟨ver, ty1, ty2, h1, h2, h3, same⟩ := ok.incoming _ mem r ev (StateProof.mem_of_lookup _ root)
           obtain rfl := Option.some.inj (type.symm.trans h2)
           exact ⟨ver, h1, by rw [h3, h.laws.same_ty _ _ same]⟩
-        covers := covers, first := F.next rooted (keeps u admits coversU) unwritten
-        describes := (header_judged h into stateE).2.2 p acts st next state, values := rfl }
+        covers := covers, first := F.next rooted keeps unwritten
+        describes := (header_judged h.static into stateE).2.2 p acts st next state, values := rfl }
       (input_selects select types transfer state way.1 taken hv covers)
       (led.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv covers)
       (named.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv
-        covers)
+        covers previous earlier run unwritten ⟨u, admits, coversU, keeps⟩)
 
 /-- `JoinsAndHeaders` from what the parts leave open. -/
 theorem joinsAndHeaders_of (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)

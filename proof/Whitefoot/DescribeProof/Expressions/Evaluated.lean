@@ -61,9 +61,10 @@ variable {V : α → (β → Row Q) → Row Q} {j : α → Row Q} {k : β → Ro
 
 /-- A walk whose place the act right after it uses, or that finds no place,
 and then another. `j` is what is done after the first. -/
-theorem Evaluated.bind_used (first : Evaluated K W j xs says like target acc st a held)
+theorem Evaluated.bind_walk (first : Evaluated K W j xs says like target acc st a held)
     (uses : target = [] ∨ ∃ act rest p, ys = act :: rest ∧ act.place? = some p ∧ p ∈ target)
-    (second : ∀ events x y b out, ActsTaken σ st xs a b held out → K.Left acc events st a (st.applyAll xs) b →
+    (second : ∀ events x y b out, K.Ends a.store W (.gives b.store events x) →
+      ActsTaken σ st xs a b held out → K.Left acc events st a (st.applyAll xs) b →
       (∀ v, out v → CoversUnder σ (st.applyAll xs) b v → says (st.applyAll xs) b v x) → like x y →
       K.Stands (j y) (acc ++ events) (st.applyAll xs) b →
       Evaluated K (V x) k ys says' like' target' (acc ++ events) (st.applyAll xs) b out) :
@@ -75,7 +76,7 @@ theorem Evaluated.bind_used (first : Evaluated K W j xs says like target acc st 
     · exact undefined.stops_append ys _ _ _
     · exact undefined.used place mem _ _ _
   | gives events x y b out walk taken left value alike row =>
-    have next := second events x y b out taken left value alike row
+    have next := second events x y b out walk taken left value alike row
     cases next with
     | gives more x' y' c last walk' taken' left' value' alike' row' =>
       refine .gives (events ++ more) x' y' c last (K.bind (V := V) (e := .gives c.store more x') walk walk')
@@ -89,6 +90,16 @@ theorem Evaluated.bind_used (first : Evaluated K W j xs says like target acc st 
     | stops why walk' undefined =>
       refine .stops why (K.bind (V := V) (e := .stops why) walk walk') ?_
       exact WalkTaken.after (e := .stops why) events taken undefined
+
+/-- Composition when the second walk needs only what the first established. -/
+theorem Evaluated.bind_used (first : Evaluated K W j xs says like target acc st a held)
+    (uses : target = [] ∨ ∃ act rest p, ys = act :: rest ∧ act.place? = some p ∧ p ∈ target)
+    (second : ∀ events x y b out, ActsTaken σ st xs a b held out → K.Left acc events st a (st.applyAll xs) b →
+      (∀ v, out v → CoversUnder σ (st.applyAll xs) b v → says (st.applyAll xs) b v x) → like x y →
+      K.Stands (j y) (acc ++ events) (st.applyAll xs) b →
+      Evaluated K (V x) k ys says' like' target' (acc ++ events) (st.applyAll xs) b out) :
+    Evaluated K (fun k => W fun x => V x k) k (xs ++ ys) says' like' target' acc st a held :=
+  first.bind_walk uses fun events x y b out _ => second events x y b out
 
 /-- A walk that finds a value, and then another. -/
 theorem Evaluated.bind (first : Evaluated K W j xs says like [] acc st a held)
@@ -134,8 +145,21 @@ theorem Evaluated.here {x y : α} {k : α → Row Q} {acts : List (Act σ)} {say
   rw [List.append_nil]
   exact K.stands_kept row roots
 
-/-- The walk reads a value, which an act names. The binding of the activation
-it reads at or below holds no reference the arrival counts as ended. -/
+/-- The walk reads a value at a place that exists, which an act names. The binding of the
+activation it reads at or below holds no reference the arrival counts as ended. -/
+theorem Evaluated.read_there {p : Place} (row : K.Stands (.read p k) acc st a)
+    (roots : (st.applyAll [one]).roots = st.roots)
+    (named : ∀ x, a.store.get? (K.where_ p) = some x → a.store.placeExists (K.where_ p) = true →
+      (∀ root below, K.where_ p = ⟨.binding act root, below⟩ → (∃ ver, (root, ver) ∈ st.roots) →
+        a.place root = some (Place.binding act root) → holderValid a root = true) →
+      ∃ out, ActsTaken σ st [one] a a held out ∧
+        ∀ v, out v → CoversUnder σ (st.applyAll [one]) a v → says (st.applyAll [one]) a v x) :
+    Evaluated K (fun k => .read p k) k [one] says (Alike E) target acc st a held := by
+  rcases K.read row with ⟨why, owner, walk⟩ | ⟨evs, x, y, there, exists_, walk, alike, next, left, valid⟩
+  · exact .stops why walk fun operation => absurd operation owner
+  · obtain ⟨out, taken, value⟩ := named x there exists_ valid
+    exact .gives evs x y a out walk taken (left _ roots) value alike (K.stands_kept next roots)
+
 theorem Evaluated.read {p : Place} (row : K.Stands (.read p k) acc st a)
     (roots : (st.applyAll [one]).roots = st.roots)
     (named : ∀ x, a.store.get? (K.where_ p) = some x →
@@ -143,11 +167,8 @@ theorem Evaluated.read {p : Place} (row : K.Stands (.read p k) acc st a)
         a.place root = some (Place.binding act root) → holderValid a root = true) →
       ∃ out, ActsTaken σ st [one] a a held out ∧
         ∀ v, out v → CoversUnder σ (st.applyAll [one]) a v → says (st.applyAll [one]) a v x) :
-    Evaluated K (fun k => .read p k) k [one] says (Alike E) target acc st a held := by
-  rcases K.read row with ⟨why, owner, walk⟩ | ⟨evs, x, y, there, walk, alike, next, left, valid⟩
-  · exact .stops why walk fun operation => absurd operation owner
-  · obtain ⟨out, taken, value⟩ := named x there valid
-    exact .gives evs x y a out walk taken (left _ roots) value alike (K.stands_kept next roots)
+    Evaluated K (fun k => .read p k) k [one] says (Alike E) target acc st a held :=
+  .read_there row roots fun x there _ => named x there
 
 end Steps
 
@@ -161,14 +182,13 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- The end a walk of a strand's row has is what `WalkTaken` asks of the one a
 statement names. -/
-theorem Evaluated.walkTaken {h : DescribePremises w permits src env start received}
-    {free : RaceFreeRuns (R.started src start received) env}
-    {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m} {ready : Ready m s f}
+theorem Evaluated.walkTaken {h : RunsAt w permits src env start received m}
+    {tries : AttemptsMatch w src env start received} {ready : Ready m s f}
     {found : m.strand? s = some strand} {plain : strand.reach.redirect = []} {writes : WritesTake R src env start m prior}
     {W : (α → Row SourcePt) → Row SourcePt} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {k : α → Row SourcePt} {acts : List (Act (R.setting src))} {says : Says (R.setting src) α} {like : α → α → Prop}
     {target : List ActPath}
-    (walked : Evaluated (rowWalking h free reach ready found plain writes E) W k acts says like target acc st a held)
+    (walked : Evaluated (rowWalking h tries ready found plain writes E) W k acts says like target acc st a held)
     {fin : WalkEnd α} (walk : Walks strand.reach a.store W fin) :
     WalkTaken st acts a held (fun events b => ValidOn m s f.readAct acc events st a (st.applyAll acts) b)
       (says (st.applyAll acts)) target fin := by

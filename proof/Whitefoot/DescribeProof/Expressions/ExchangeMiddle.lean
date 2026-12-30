@@ -102,7 +102,7 @@ private theorem exchange_version {name ver : String} (other : name ≠ root) (wa
     ∃ new, T.rootVer name = some new ∧
       contentIn (evalAll σ z T) new = contentIn (evalAll σ z st) ver ∧ T.tyOf new = st.tyOf ver := by
   obtain ⟨new, now⟩ := Option.isSome_iff_exists.1 (change.keeps name (by rw [was]; rfl))
-  obtain ⟨o, lookup, content, type⟩ := change.otherVersion name new other now
+  obtain ⟨o, lookup, content, type⟩ := change.current name new other now
   cases was.symm.trans lookup
   have has_ := has_of_isVer (root_isVer (wellFormed_iff.1 wf) was)
   exact ⟨new, now, content.trans (change.same.content _ has_), type.trans (change.same.types _ has_)⟩
