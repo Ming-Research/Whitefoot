@@ -362,40 +362,38 @@ end Step
 
 section Runs
 
-variable {C P : Type} [Code C P] {c : C} {env open_ : Env} {cells : CellMap} {temps : Temps}
+variable {C P : Type} [Code C P] {c : C} {env : Env} {cells : CellMap} {temps : Temps}
   {start : ι → Root → Option Held} {s : StrandId} {inside : Machine P → Prop} {base : ι}
 
 /-- The runs together, where `At temps x` says what the temporaries are at a machine
 `x` the base's own run reaches. Where one of them runs from `n j` to `u`, the base
-runs with every order open, and each other as that one does, and at the end they
+and every other machine run under that same input order, and at the end they
 differ at the cells and the temporaries there are then. `free` says of the base's
 run that no step is stuck or waits at a guard, and `kind` what each step of it is. -/
 theorem follow_held {At : Temps → Machine P → Prop} {a : Machine P} (laws : cells.Lawful) (plain : cells.Plain)
-    (inOrder : ∀ o k, open_.overlap o k = false)
-    (turns : ∀ (x : Machine P) es, stepInTurn open_ x s es = true)
-    (same : ∀ x : Machine P, x.exhausted env = false → stepStrand c env x s = stepStrand c open_ x s)
+    (inOrder : ∀ o k, env.overlap o k = false)
     (strands : ∀ x y : Machine P, y.strands = x.strands → inside x → inside y)
-    (free : ∀ x, StepsAlone c open_ s (fun _ => True) a x → (Inv x ∧ HandleCount.Unique x.store) ∧
-      (∀ why, stepStrand c open_ x s ≠ .stop (.stuck why)) ∧
+    (free : ∀ x, StepsAlone c env s inside a x → inside x → (Inv x ∧ HandleCount.Unique x.store) ∧
+      (∀ why, stepStrand c env x s ≠ .stop (.stuck why)) ∧
       ∀ st o hd seen next, x.strand? s = some st → st.mode ≠ .atomic o hd seen next)
     (roots : ∀ temps x, At temps x → ∀ r, differs cells temps r = true → ∃ act y, r = .binding act y)
     (commits : ∀ temps x es, At temps x → At temps (Kernel.commit x es))
-    (kind : ∀ temps x x' es, StepsAlone c open_ s (fun _ => True) a x → At temps x →
-      stepStrand c open_ x s = .next x' es → ∃ temps', HeldStep c cells temps s x x' temps' ∧ At temps' x')
-    {m : Machine P} (reached : StepsAlone c open_ s (fun _ => True) a m) {n : ι → Machine P} (at_ : At temps m)
+    (kind : ∀ temps x x' es, StepsAlone c env s inside a x → inside x → At temps x →
+      stepStrand c env x s = .next x' es → ∃ temps', HeldStep c cells temps s x x' temps' ∧ At temps' x')
+    {m : Machine P} (reached : StepsAlone c env s inside a m) {n : ι → Machine P} (at_ : At temps m)
     (h : Kept cells temps start m n) (here : n base = m) (j : ι) {v u : Machine P} (from_ : n j = v)
     (run : StepsAlone c env s inside v u) :
-    ∃ (m' : Machine P) (n' : ι → Machine P), StepsAlone c open_ s (fun _ => True) a m' ∧
+    ∃ (m' : Machine P) (n' : ι → Machine P), StepsAlone c env s inside a m' ∧
       (∀ i, StepsAlone c env s inside (n i) (n' i)) ∧ n' j = u ∧ n' base = m' ∧
       ∃ temps', At temps' m' ∧ Kept cells temps' start m' n' :=
-  follow (mask := cells.varied) (T := fun x k => ∃ temps, At temps x ∧ Kept cells temps start x k) turns same strands
-    (fun x path => (free x path).2)
-    (fun _ _ ⟨_, _, kept⟩ i => ⟨_, kept.alike i⟩)
+  follow (T := fun x k => ∃ temps, At temps x ∧ Kept cells temps start x k) strands
+    (fun x path atX => (free x path atX).2)
+    (fun _ _ ⟨_, _, kept⟩ i => by obtain ⟨_, _, al⟩ := kept.alike i; exact al.rest)
     (fun _ _ es ⟨temps, holds, kept⟩ => ⟨temps, commits _ _ es holds, kept.commit es⟩)
-    (fun x _ _ _ path ⟨temps, holds, kept⟩ here raw => by
-      obtain ⟨temps', step, holds'⟩ := kind temps x _ _ path holds raw
-      obtain ⟨k', steps, kept'⟩ := held_step kept here laws plain (roots temps x holds) (free x path).1.2 raw step
-        (free x path).1.1 inOrder
+    (fun x _ _ _ path atX ⟨temps, holds, kept⟩ here raw => by
+      obtain ⟨temps', step, holds'⟩ := kind temps x _ _ path atX holds raw
+      obtain ⟨k', steps, kept'⟩ := held_step kept here laws plain (roots temps x holds) (free x path atX).1.2 raw step
+        (free x path atX).1.1 inOrder
       exact ⟨k', steps, temps', holds', kept'⟩)
     reached ⟨temps, at_, h⟩ here j from_ run
 
