@@ -211,7 +211,8 @@ private theorem clip_encloses (b : RunBase) (i j : Nat) (es : List Place) (u : S
     (h : Encloses (some u) es (some (b.advance i))) :
     Encloses (some u) es (some (b.advance j)) := by
   refine ⟨h.1, ?_⟩
-  rintro q rfl
+  intro q eq
+  cases eq
   rcases h.2 _ rfl with low | ⟨z, xs, hz, hp, hk⟩
   · exact .inl low
   · exact .inr ⟨z, xs, hz, hp, by simpa using hk⟩

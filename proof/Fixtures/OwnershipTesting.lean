@@ -1014,7 +1014,7 @@ def twoSegments (second : Nat) : Lowered :=
       | .ref x => .read (x.below [Layout.bounds]) fun _ => .read r fun
         | .ref y =>
           let args := bindingsOf (some cb)
-            [.range x.run [x.below [Layout.slots, 0]], .range y.run [y.below [Layout.slots, second]]]
+            [.range x.run [x.below [Layout.slots, 0]], .range (y.run.advance second) [y.below [Layout.slots, second]]]
           .read (y.below [Layout.bounds]) fun _ => .finish (.call (1, 0) args [] (0, 5))
         | _ => .outside "the second argument did not read a reference"
       | _ => .outside "the first argument did not read a reference"
@@ -1036,7 +1036,7 @@ def segmentEntries (tc : TypeCells T) (second : Nat) : Option (Bool × Bool) := 
   let base := (Place.binding caller.act "runs").below [0, 0]
   let passed := fun x i =>
     match after.store.root? (.binding f.act (entryName x)) with
-    | some (.range b es) => b == base && es == [base.below [Layout.slots, i]]
+    | some (.range b es) => b == base.run.advance i && es == [base.below [Layout.slots, i]]
     | _ => false
   guard (f.point == (1, 0) && passed "p" 0 && passed "q" second)
   return (rowsApartHeld after.store cb f.act, selectionAgrees tc l (1, 0))
