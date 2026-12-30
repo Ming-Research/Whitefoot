@@ -1,6 +1,7 @@
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Extend.ValuesFor
 import Whitefoot.StateProof.Selections
+import Whitefoot.StateProof.JoinStages
 import Whitefoot.QuotientProof
 import Whitefoot.SoloTable
 import Whitefoot.OpMeaning
@@ -871,6 +872,135 @@ theorem entry (sig : EntrySig σ) : RowsFrom ({} : State σ) (stateAtEntry σ si
   exact req.trans (clauses _ r.2 (entryInvariants σ sig) (fun i => s!"entry invariant {i}"))
 
 end RowsFrom
+
+namespace RowsFrom
+
+open StateProof
+
+private theorem folded {α β : Type} (state : α → State σ) (step : α → β → α)
+    (keep : ∀ a b, RowsFrom (state a) (state (step a b))) (xs : List β) (a : α) :
+    RowsFrom (state a) (state (xs.foldl step a)) := by
+  induction xs generalizing a with
+  | nil => exact refl _
+  | cons x xs ih => exact (keep a x).trans (ih _)
+
+private theorem binding (j : String) (fork : State σ) (rem : List (Nat × State σ))
+    (a : JoinPlaced σ) (root : String) (ty : σ.Ty) :
+    RowsFrom a.1 (bindingPlace j fork rem a root ty).1 := by
+  unfold bindingPlace
+  dsimp only
+  repeat' split
+  all_goals first | exact refl _ | exact readInto _ _ _ _
+
+private theorem length (j : String) (fork : State σ) (rem : List (Nat × State σ))
+    (root : String) (a : JoinPlaced σ) : RowsFrom a.1 (lengthPlace j fork rem root a).1 := by
+  unfold lengthPlace
+  dsimp only
+  split
+  · split
+    · exact (readInto a.1 (a.1.unused (joinedVer j root ++ " value")) root []).trans (value _ _ _ _)
+    · exact refl _
+  · exact refl _
+
+private theorem measuredPlace (j : String) (fork : State σ) (rem : List (Nat × State σ))
+    (root : String) (a : JoinPlaced σ) (pm : SPath × String) :
+    RowsFrom a.1 (measurePlace j fork rem root a pm).1 := by
+  unfold measurePlace
+  dsimp only
+  split
+  · intro g mem row
+    exact readInto a.1 (a.1.unused (joinedVer j root ++ SPath.key pm.1 ++ " value"))
+      root pm.1 g (before_measure_read row mem) row
+  · exact refl _
+
+private theorem places (j : String) (fork : State σ) (rem : List (Nat × State σ))
+    (joined : List (String × String)) (s : State σ) :
+    RowsFrom s (joinPlaces j fork rem joined s).1 := by
+  refine folded Prod.fst (joinPlace j fork rem) ?_ joined (s, [], [])
+  intro a rv
+  unfold joinPlace
+  split
+  · rename_i ty _
+    have b := binding j fork rem a rv.1 ty
+    have l := length j fork rem rv.1 (bindingPlace j fork rem a rv.1 ty)
+    exact (b.trans l).trans (folded Prod.fst (measurePlace j fork rem rv.1)
+      (measuredPlace j fork rem rv.1)
+      (measuredPlaces rem rv.1 ty) _)
+  · exact refl _
+
+private theorem parts (fork : State σ) (rem : List (Nat × State σ)) (s : State σ)
+    (ver : JoinedVer σ) : RowsFrom s (verParts σ fork rem s ver) := by
+  have placed : RowsFrom s (verPlaced rem s ver).1 := by
+    unfold verPlaced
+    refine folded Prod.fst (placePart ver.1) ?_ _ (s, [])
+    intro a k
+    unfold placePart
+    dsimp only
+    repeat' split
+    all_goals first | exact refl _ | exact same (addNode_facts _ _ _ _)
+  unfold verParts
+  split
+  · exact refl _
+  · refine placed.trans (folded id (addPart ver.1) ?_
+      (verBounds σ fork rem ver (verPlaced rem s ver)).zipIdx (verPlaced rem s ver).1)
+    intro t b g mem row
+    change g ∈ (addPart ver.1 t b).facts at mem
+    unfold addPart State.addRead at mem
+    split at mem
+    · rcases added mem with old | rfl
+      · exact old
+      · cases row
+    · exact mem
+
+theorem joined (j : String) (fork : State σ) (inputs : List (State σ)) :
+    RowsFrom (joinWhole σ j fork inputs) (join σ j fork inputs) :=
+  folded id (verParts σ fork (joinRemaining σ inputs)) (parts fork (joinRemaining σ inputs))
+    (joinedVers j (joinWhole σ j fork inputs)) (joinWhole σ j fork inputs)
+
+theorem placed (j : String) (fork : State σ) (inputs : List (State σ)) (first : State σ) :
+    RowsFrom (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first)
+      (JoinStages.placesOf j fork inputs first).1 := by
+  let roots := joinedRoots (liveInputs σ inputs) first
+  have versions := JoinStages.joinVersions_made j inputs roots
+    (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first)
+  exact (same versions.facts).trans (places j fork (joinRemaining σ inputs)
+    (declaredOrder first roots) (JoinStages.versionsOf j fork inputs first))
+
+end RowsFrom
+
+/-- The fork supplies rows only for an empty join. Otherwise retain the
+live input index and exactly the literal, if any, added to the row. -/
+theorem joined_origin (j : String) (fork : State σ) (inputs : List (State σ))
+    (mem : f ∈ (join σ j fork inputs).facts) (row : f.source = .row) :
+    (inputs = [] ∧ f ∈ fork.facts) ∨
+      ∃ i s, (i, s) ∈ liveInputs σ inputs ∧ inputs[i]? = some s ∧ ∃ g ∈ s.facts,
+        f = g ∨ f = { g with cond := { join := j, input := i } :: g.cond } := by
+  have prior := RowsFrom.joined j fork inputs f mem row
+  by_cases empty : inputs = []
+  · subst inputs
+    exact .inl ⟨rfl, prior⟩
+  obtain ⟨i, first, live, _, _, _, facts⟩ :=
+    StateProof.JoinStages.join_grows (j := j) (fork := fork) empty
+  rcases facts f prior with placed | bound
+  · have base := RowsFrom.placed j fork inputs first f placed row
+    right
+    rcases join_origin base with common | ⟨k, s, hit, g, old, eq⟩
+    · exact ⟨i, first, live, StateProof.JoinStages.mem_liveInputs live, f, common, .inl rfl⟩
+    · exact ⟨k, s, hit, StateProof.JoinStages.mem_liveInputs hit, g, old, .inr eq⟩
+  · cases row.symm.trans bound.1
+
+theorem published_joined (j : String) (fork : State σ) (inputs : List (State σ))
+    (base : inputs = [] → Published fork.facts)
+    (arms : ∀ i s, (i, s) ∈ liveInputs σ inputs → Published s.facts) :
+    Published (join σ j fork inputs).facts := by
+  intro g mem c x q found
+  rcases joined_origin j fork inputs mem (recognized found).1 with
+    ⟨empty, old⟩ | ⟨i, s, hit, _, original, old, eq⟩
+  · exact base empty g old c x q found
+  · rcases eq with eq | eq <;> rw [eq] at found <;> exact arms i s hit original old c x q found
+
+#print axioms joined_origin
+#print axioms published_joined
 
 /-- Entry contributes only reads, requirements and type invariants. -/
 theorem published_entry {src : Source} (derive : SiteState src → Obligation → Bool)
