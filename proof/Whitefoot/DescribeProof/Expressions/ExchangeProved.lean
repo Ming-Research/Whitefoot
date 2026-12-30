@@ -97,6 +97,8 @@ structure ExchangeSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   row : InRow R src m prior s f acc (as ++ bs ++ [i, j, c, d, .lit name .unit ty]) st a held
   located : Located R src m prior s f strand l r as bs [i, j, c, d, .lit name .unit ty] st a b endWalk
     held mid out acc es es' p q ks ks' next
+  secondWalk : Walks (Q := SourcePt) strand.reach b.store
+    (withAtom (R.params src) (R.source src) f.readAct rd.names fuel right) (.gives endWalk.store es' (.ref q ks'))
   x : Owned
   y : Owned
   existsP : endWalk.store.placeExists p = true
@@ -170,12 +172,12 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entri
       (written_ covered formed ways selects R w permits src env start received h free m prior so s f ready ref steps (.value right) ver st a held edge
         v hv cover valid resolves t only c ty hc hty).2.1
   refine exchange_of_located places forms entries selections given listed inside origin kids swap args left right firstActs secondActs ri rj wc wd
-    row stands fun b mid c' out es es' p p' ks ks' _ _ _ _ at_ po qo existsP there one two => ?_
+    row stands fun b mid c' out es es' p p' ks ks' _ _ _ _ at_ secondWalk po qo existsP there one two => ?_
   obtain ⟨x, y, rfl, rfl, safe⟩ := exchange_places_apart h free reach ready found plain at_.stands po qo
   let site : ExchangeSite R src m prior :=
     ⟨s, f, strand, ready, found, plain, fn, fn_, tree, rd, fuel, q, written, listed, e, inside, origin, ck, kids,
       swap, _, _, _, _, args, _, _, left, right, name, ty, unit, as, bs, l, r, i, j, c, d, firstActs, secondActs,
-      ri, rj, wc, wd, st, a, b, c', held, mid, out, acc, es, es', p, p', ks, ks', _, row, at_, x, y, existsP, po, qo, safe⟩
+      ri, rj, wc, wd, st, a, b, c', held, mid, out, acc, es, es', p, p', ks, ks', _, row, at_, secondWalk, x, y, existsP, po, qo, safe⟩
   have inRow : InRow R src m prior s f (acc ++ es ++ es') [i, j, c, d, .lit name .unit ty]
       ((st.applyAll as).applyAll bs) c' out :=
     ⟨at_.last.on, by rw [List.append_assoc]; exact at_.valid.1, at_.last.placed⟩

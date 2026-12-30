@@ -192,7 +192,8 @@ private theorem ordinary_operand {σ : StateSetting} {rd : ActReads σ} {name : 
       rw [cut] at last
       cases rest with
       | nil =>
-        have eq : sub = s := by simpa using last
+        rw [← List.cons_append, List.getLast?_concat] at last
+        have eq : sub = s := Option.some.inj last
         subst sub
         rw [kids] at ranged
         cases ranged

@@ -49,7 +49,7 @@ theorem exchange_spares (settled : HeldReferences.Settled σ S v s A tg g ty)
   obtain ⟨e, shape, above⟩ := selected_below sel
   have keeps := spared_above safe above
   rcases shape with ⟨ks, rfl⟩ | ⟨b, es, ks, rfl, mem⟩
-  · refine ⟨?_, by intro _ _ _ eq; cases eq, ?_, by intro h; cases h⟩
+  · refine ⟨?_, (by intro _ _ _ eq; cases eq), ?_, by intro h; cases h⟩
     · intro h eq x hx
       cases eq
       rw [List.mem_singleton.1 (show x ∈ [e] from hx)]

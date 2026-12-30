@@ -70,6 +70,8 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm) (entr
     (finish : ∀ b mid c' out es es' p q ks ks' o₁ o₂ t t',
       Located R src m prior s f strand lz rz as bs [i, j, c, d, .lit result .unit ty] st a b c' held mid out acc
         es es' p q ks ks' (k (.owned .unit)) →
+      Walks (Q := SourcePt) strand.reach b.store
+        (withAtom (R.params src) (R.source src) f.readAct rd.names fuel r) (.gives c'.store es' (.ref q ks')) →
       c'.store.get? p = some o₁ → c'.store.get? q = some o₂ → c'.store.placeExists p = true → c'.store.placeExists q = true →
       c'.store.put p (some o₂) = some t → t.put q (some o₁) = some t' →
       WalkTaken ((st.applyAll as).applyAll bs) [i, j, c, d, Act.lit result .unit ty] c' out
@@ -165,7 +167,7 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm) (entr
     rcases exchange_walk (Q := SourcePt) strand.reach plain c'.store p q with
       ⟨o₁, o₂, t, t', po, qo, here, there, one, two, ends⟩ | ⟨why, owner, ends⟩
     · refine ⟨_, both (e := .gives t' _ (Held.owned .unit)) (lift ends), ?_⟩
-      have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ po qo here there one two
+      have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ walk' po qo here there one two
       have valid := at_.valid
       have whole : st.applyAll (as ++ bs ++ [i, j, c, d, Act.lit result .unit ty]) =
           ((st.applyAll as).applyAll bs).applyAll [i, j, c, d, Act.lit result .unit ty] := by
