@@ -419,7 +419,8 @@ private theorem location_of {act : ActId} {l : Loc Ty} {ts : List Place} {base :
       · rename_i b' es he
         change Selected ord a (concretize tc val s act p) at hp
         rw [he] at hp
-        rw [← beq_iff_eq.mp hb]
+        have same : b'.toPlace = b.toPlace := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hb).1
+        rw [← same]
         exact hp.1
       · cases hb
 
