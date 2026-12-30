@@ -137,12 +137,12 @@ theorem rootProblems_nil {σ : StateSetting} {st : State σ} {a : ArrivalAt σ}
       simp only [RootAgreement, hf]
       exact ordinaryRootProblems_nil h
 
-/-- A fact's check that reports no problem gives `FactsHold`'s two
-conjuncts for it, where its condition holds. -/
+/-- A selected fact needs a defined exit read as well as its ordinary
+relation. Type facts still require actual contents. -/
 theorem factProblems_nil {σ : StateSetting} {st : State σ} {v : SValuation}
     {memo : List (String × Option Held)} {fr : RelFrame σ.toRelSetting} {fact : Fact}
     (h : factProblems σ st v memo fr fact = []) (hc : v.holds fact.cond = true) :
-    (fact.Selected fr → Holds σ.toRelSetting fr fact.stated) ∧
+    (fact.Selected fr → fact.exitDefined σ st memo = true ∧ Holds σ.toRelSetting fr fact.stated) ∧
       (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
         (contentIn memo x).isSome = true) := by
   unfold factProblems at h
@@ -154,7 +154,8 @@ theorem factProblems_nil {σ : StateSetting} {st : State σ} {v : SValuation}
   · intro hs
     have hsel := Fact.selectedAt_of_Selected hs
     rw [hsel] at c1
-    exact decideStated_holds (by simpa using c1)
+    simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at c1
+    exact ⟨c1.1, decideStated_holds c1.2⟩
   · intro hsrc x hx hv
     rw [hsrc] at c2
     have hall : (fact.stated.names.any fun x => st.isVal x && (contentIn memo x).isNone) = false := by
@@ -182,7 +183,8 @@ theorem checkCovers_sound {σ : StateSetting} {st : State σ} {a : ArrivalAt σ}
   · intro r hr
     exact rootProblems_nil (hcontents r hr)
   · intro fact hf hc
-    exact factProblems_nil (hfacts fact hf) hc
+    obtain ⟨selected, typed⟩ := factProblems_nil (hfacts fact hf) hc
+    exact ⟨fun hs => (selected hs).2, typed⟩
 
 /-- Where the cover check reports no problem, under a valuation whose join
 choices and places are the arrival's, the state covers the arrival. -/

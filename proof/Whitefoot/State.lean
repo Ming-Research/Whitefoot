@@ -90,6 +90,8 @@ structure Fact where
   source : FactSource
   /-- Result value and required variant, tested before even the first bound. -/
   route : Option (String × String) := none
+  /-- A check on the mapped exit length of this written postcondition. -/
+  backExit : Option BackExit := none
 
 def Fact.plain (f : Fact) : Bool := f.cond.isEmpty && f.route.isNone
 
@@ -2107,13 +2109,20 @@ def rootProblems (σ : StateSetting) (st : State σ) (a : ArrivalAt σ)
   | some p => placedRootProblems σ st a memo root ver p
   | none => [s!"the root {root} has no place"]
 
+/-- Definedness is separate from the branch and route tests. Failure
+cannot turn an active claim into an inactive one. -/
+def Fact.exitDefined (σ : StateSetting) (st : State σ) (memo : List (String × Option Held))
+    (fact : Fact) : Bool :=
+  fact.backExit.all fun d => (d.read σ (contentIn memo) st.tyOf).isSome
+
 /-- What fails of a fact under a valuation (`FactsHold`): where its
 condition holds and its route selects it, it is true in the frame, and a
 fact of a value's type names only values with a content. -/
 def factProblems (σ : StateSetting) (st : State σ) (v : SValuation)
     (memo : List (String × Option Held)) (fr : RelFrame σ.toRelSetting) (fact : Fact) : List String :=
   if v.holds fact.cond then
-    problemUnless (!fact.selectedAt fr || decideStated σ.toRelSetting fr fact.stated)
+    problemUnless (!fact.selectedAt fr ||
+        (fact.exitDefined σ st memo && decideStated σ.toRelSetting fr fact.stated))
         s!"the fact {fact.id} ({fact.source.text}) is not true" ++
       problemUnless (!(fact.source == .type &&
           fact.stated.names.any (fun x => st.isVal x && (contentIn memo x).isNone)))

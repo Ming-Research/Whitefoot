@@ -1170,7 +1170,8 @@ def Stated.same : Stated → Stated → Bool
 
 /-- Whether two facts are one. -/
 def Fact.same (f g : Fact) : Bool :=
-  f.id == g.id && f.cond == g.cond && f.stated.same g.stated && f.source == g.source && f.route == g.route
+  f.id == g.id && f.cond == g.cond && f.stated.same g.stated && f.source == g.source && f.route == g.route &&
+    f.backExit == g.backExit
 
 /-- Whether two nodes are one: one name, one form and one type. -/
 def SNode.same {σ : StateSetting} (n m : SNode σ) : Bool :=

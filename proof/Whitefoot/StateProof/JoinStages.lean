@@ -129,11 +129,11 @@ theorem stated_same_eq (a b : Stated) (h : Stated.same a b = true) : a = b := by
         listSame_eq rel_same_eq cs cs' h4]
 
 theorem fact_same_eq (f g : Fact) (h : Fact.same f g = true) : f = g := by
-  obtain ⟨i, c, s, src, rt⟩ := f
-  obtain ⟨i', c', s', src', rt'⟩ := g
+  obtain ⟨i, c, s, src, rt, back⟩ := f
+  obtain ⟨i', c', s', src', rt', back'⟩ := g
   simp only [Fact.same, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-  rw [h1, h2, stated_same_eq s s' h3, h4, h5]
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
+  rw [h1, h2, stated_same_eq s s' h3, h4, h5, h6]
 
 theorem formals_same_eq (a b : FormalReads) (h : FormalReads.same a b = true) : a = b := by
   obtain ⟨p, c, m, ps, bv, r, rd, wr, rq, po⟩ := a

@@ -289,6 +289,28 @@ theorem evalVal_node_measure {st : State σ} (hw : st.WellFormed = true) {v : SV
   rw [hz]
   rfl
 
+/-- The protected exit reads the ordinary post-call measure exactly
+when the row agrees. This uses the actual node, never the frame default. -/
+theorem evalVal_back_exit {st : State σ} (hw : st.WellFormed = true) {v : SValuation}
+    {n : SNode σ} (hn : n ∈ st.nodes) {sv : SVal} (hk : n.kind = .val sv)
+    {d : BackExit} (name : d.exitName = n.name) {w : Owned}
+    (hc : contentIn (evalAll σ v st) n.name = some (.owned w))
+    (entry now : Store) (history : σ.History) {z : Int}
+    (hz : σ.measure n.ty "len" w = some z) :
+    evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history)
+      (.measure (.name d.exitName) "len") = some (.int z) ∧
+    (d.read σ (contentIn (evalAll σ v st)) st.tyOf = some z ↔
+      d.agrees σ (contentIn (evalAll σ v st)) st.tyOf = true) := by
+  constructor
+  · rw [name]
+    exact evalVal_node_measure hw hn hk hc entry now history "len" z hz
+  · have exit : contentIn (evalAll σ v st) d.exitName = some (.owned w) := name.symm ▸ hc
+    have typed : st.tyOf d.exitName = some n.ty := by
+      rw [name]
+      exact tyOf_of_mem (wf_parts hw).1 hn
+    rw [BackExit.read_of_exit exit typed, hz]
+    simp
+
 theorem evalVal_termOf {st : State σ} (hw : st.WellFormed = true) {v : SValuation} {n : SNode σ}
     (hn : n ∈ st.nodes) {sv : SVal} (hk : n.kind = .val sv) {w : Owned}
     (hc : contentIn (evalAll σ v st) n.name = some (.owned w)) (entry now : Store) (history : σ.History) :

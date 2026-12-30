@@ -956,6 +956,13 @@ def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
       if readsOrdered s then return { s with cond } else .error .none
   | .rel _ => .error .none
 
+/-- Definedness of a checked return is a condition on its valuation.
+The relation and schema translations use only the original clause. -/
+theorem backExit_translation (E : Env σ) (f : Fact) (d : Option BackExit) :
+    factTr E { f with backExit := d } = factTr E f ∧
+    schemaTr E { f with backExit := d } = schemaTr E f :=
+  ⟨rfl, rfl⟩
+
 /-- The term a relation says holds one of some variants. -/
 def variantOf : Rel → Option Term
   | .isV t false _ => some t
