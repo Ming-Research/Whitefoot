@@ -144,7 +144,7 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
   have reach := newest_reached before.execution
   have straight := here.plain
   have caller : next.caller = g.point.caller := by rw [resumes]
-  obtain ⟨frame, _, ⟨now, callers, found, stack, resumed, holding⟩, _, _, _, _, first, puts, last, _, put⟩ :=
+  obtain ⟨frame, _, ⟨now, callers, found, stack, resumed, holding⟩, _, _, _, _, first, puts, last, _, _, put⟩ :=
     host_arrived h free so.execution ready arrives row caller
   have direct : strand.reach.redirect = [] := by unfold Strand.reach; split <;> exact straight
   have clean := (machine_plain h.static (fun u src prev step =>

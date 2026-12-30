@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.JoinWrite
 import Whitefoot.ConcurrencyProof.SerialRowStore
 import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.DescribeProof.Moments
@@ -68,33 +69,16 @@ theorem awaits_step (reach : R.run.Reached m) (found : m.strand? s = some st) (g
     cases no
   · exact .inr ((record_kept reach found mine host step live).trans found)
 
-/-- Every machine from the start of a wait through the one immediately
-before the strand changes has the same strand record. -/
-def Unchanged (s : StrandId) (st : Strand P) (low : Nat) (ms : List (Machine P)) : Prop :=
-  ∀ x rest, (x :: rest) <:+ ms → low ≤ rest.length → x.strand? s = some st
-
-private theorem unchanged_start {xs : List (Machine P)} (found : m.strand? s = some st) :
-    Unchanged s st xs.length (m :: xs) := by
-  intro x rest sub size
-  rcases List.suffix_cons_iff.mp sub with eq | short
-  · rw [(List.cons.inj eq).1]
-    exact found
-  · have := short.length_le
-    simp only [List.length_cons] at this
-    omega
-
 /-- On either side of the host's production, the first step changing the
 strand starts with the same readable store as at the start of the wait. -/
 theorem first_change (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Landed n)
     {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (busy : st.frames ≠ []) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
       (x :: later) <:+ (y :: before) → y.ended = none →
-      (y.strand? s = some st ∧ SameOn (Readable id s st.holding) x.store y.store ∧
-        Unchanged s st later.length (y :: before)) ∨
+      Arrivals.Waiting x later s st y before ∨
       ∃ (e b : Machine P) (l : List (Machine P)) (from_ : StepSource),
-        (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ b.strand? s = some st ∧
-        SameOn (Readable id s st.holding) x.store b.store ∧ stepAt R.code R.env b from_ = some e ∧
-        e.ended = none ∧ e.strand? s ≠ some st ∧ Unchanged s st later.length (b :: l) := by
+        (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ Arrivals.Waiting x later s st b l ∧
+        stepAt R.code R.env b from_ = some e ∧ e.ended = none ∧ e.strand? s ≠ some st := by
   intro before
   induction before with
   | nil =>
@@ -102,26 +86,33 @@ theorem first_change (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same tail
       rw [← same, ← tail]
-      exact .inl ⟨found0, .refl _, unchanged_start found0⟩
+      exact .inl (Arrivals.Waiting.first found0)
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons y0 before ih =>
     intro y ex sub live
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same tail
       rw [← same, ← tail]
-      exact .inl ⟨found0, .refl _, unchanged_start found0⟩
+      exact .inl (Arrivals.Waiting.first found0)
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
-    rcases ih y0 earlier shorter (running_of_stepAt step) with ⟨found, kept, unchanged⟩ | ⟨e, b, l, z, sub', rest⟩
-    · by_cases same : y.strand? s = some st
+    rcases ih y0 earlier shorter (running_of_stepAt step) with waited | ⟨e, b, l, z, sub', rest⟩
+    · have found := waited.found
+      by_cases same : y.strand? s = some st
       · obtain ⟨_, reach, run, edge⟩ := (good y (newest_reached ex)).back (newest_reached earlier) step
-        refine .inl ⟨same, kept.trans (unread_kept reach run edge step live
-          found (same.trans found.symm) busy), ?_⟩
-        intro x rest sub size
-        rcases List.suffix_cons_iff.mp sub with eq | short
-        · rw [(List.cons.inj eq).1]
-          exact same
-        · exact unchanged x rest short size
-      · refine .inr ⟨y, y0, before, from_, List.suffix_refl _, ?_, found, kept, step, live, same, unchanged⟩
+        obtain ⟨mine, away⟩ := source_other (StrandSteps.steady (newest_reached earlier)) step live found
+          (same.trans found.symm)
+        obtain ⟨new, trace, apart⟩ := waited.trace
+        obtain ⟨more, trace', apart'⟩ := source_apart reach run edge step live mine away found busy
+        refine .inl ⟨same, ?_, waited.same.trans (source_keeps reach run edge step mine away found busy),
+          new ++ more, ?_, fun e he => (List.mem_append.mp he).elim (apart e) (apart' e)⟩
+        · intro n rest sub size
+          rcases List.suffix_cons_iff.mp sub with eq | short
+          · rw [(List.cons.inj eq).1]
+            exact same
+          · exact waited.during n rest short size
+        · rw [trace', trace, Array.append_assoc]
+          simp
+      · refine .inr ⟨y, y0, before, from_, List.suffix_refl _, ?_, waited, step, live, same⟩
         have := shorter.length_le
         simp only [List.length_cons] at this
         omega
@@ -135,15 +126,15 @@ theorem produced_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code
     (before : List (Machine P)) (y : Machine P) (ex : Execution R.code R.env (y :: before))
     (sub : (x :: later) <:+ (y :: before)) (live : y.ended = none) :
     y.strand? s = some st ∨ ∃ (e b : Machine P) (l : List (Machine P)) (n : Machine P),
-      (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ b.strand? s = some st ∧
-      SameOn (Readable id s st.holding) x.store b.store ∧ Unchanged s st later.length (b :: l) ∧
+      (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ Arrivals.Waiting x later s st b l ∧
       produce b s st.writes k (R.env.inputs.hostOutcome st.origin k)
         ((writes.map st.reached).zip (R.env.inputs.hostWrites st.origin k)) = .ok n ∧
       e = commit (n.setStrand
         { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) }) [.host] := by
   rcases first_change good found0 busy before y ex sub live with same |
-    ⟨e, b, l, z, inside, size, found, kept, step, running, changed, unchanged⟩
+    ⟨e, b, l, z, inside, size, waited, step, running, changed⟩
   · exact .inl same.1
+  have found := waited.found
   obtain ⟨_, reach, _, _⟩ := (good e (newest_reached (execution_suffix _ e (b :: l) ex inside))).back
     (newest_reached (execution_suffix _ b l ex ((List.suffix_cons _ _).trans inside))) step
   have host := (awaits_step (R := R) reach found going idle mode step running).resolve_right changed
@@ -152,7 +143,7 @@ theorem produced_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code
   obtain rfl := Option.some.inj (found.symm.trans hz)
   rw [mode] at mode'
   cases mode'
-  exact .inr ⟨e, b, l, n, inside, size, found, kept, unchanged, made, eq⟩
+  exact .inr ⟨e, b, l, n, inside, size, waited, made, eq⟩
 
 /-- Once the outcome is present, the next change to the strand delivers it
 to the saved destination. No other source can supply a second outcome. -/
@@ -163,13 +154,13 @@ theorem resumed_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
     (before : List (Machine P)) (y : Machine P) (ex : Execution R.code R.env (y :: before))
     (sub : (x :: later) <:+ (y :: before)) {f : Frame P} (ready : Ready y s f) :
     ∃ (e b : Machine P) (l : List (Machine P)) (last : Machine P) (effects : List Effect),
-      (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ b.strand? s = some st ∧
-      SameOn (Readable id s st.holding) x.store b.store ∧ Unchanged s st later.length (b :: l) ∧ e.ended = none ∧
+      (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ Arrivals.Waiting x later s st b l ∧ e.ended = none ∧
       lifecycleWrite (b.emit s [.hostResume k]) s st.writes (st.reached dest) v = .ok last ∧
       e = commit (last.setStrand (Strand.goto { { st with steps := st.steps + 1 } with mode := .run } next)) effects := by
   rcases first_change good found0 busy before y ex sub ready.1 with same |
-    ⟨e, b, l, z, inside, size, found, kept, step, running, changed, unchanged⟩
+    ⟨e, b, l, z, inside, size, waited, step, running, changed⟩
   · exact absurd ⟨_, _, _, _, _, mode⟩ (ready_away ready same.1)
+  have found := waited.found
   obtain ⟨_, reach, _, _⟩ := (good e (newest_reached (execution_suffix _ e (b :: l) ex inside))).back
     (newest_reached (execution_suffix _ b l ex ((List.suffix_cons _ _).trans inside))) step
   have mine : z = .strand s := by
@@ -188,7 +179,7 @@ theorem resumed_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
   obtain ⟨_, last, same, put, after⟩ := Kernel.HostCalls.resume_step open_ found going more idle mode raw
   cases same
   rw [after] at eq
-  exact ⟨e, b, l, last, effects, inside, size, found, kept, unchanged, running, put, eq⟩
+  exact ⟨e, b, l, last, effects, inside, size, waited, running, put, eq⟩
 
 end Waits
 
@@ -270,7 +261,7 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
           some atEnd ∧
       lifecycleWrite atEnd s strand.writes (strand.reached dest)
         (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls) = .ok last ∧
-      n1.store = last.store ∧ n1.trace = last.trace ∧
+      n1.store = last.store ∧ n1.trace = last.trace ∧ atEnd.record = true ∧
       Puts store ((writes.map strand.reached).zip (env.inputs.hostWrites g.origin
         (made.counts g.origin).hostCalls)) atEnd.store ∧
       (n1.ended = none → Ready n1 s { g with point := next } ∧
@@ -319,7 +310,7 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
       obtain ⟨es1, trace1, _⟩ := logs_writes _ rec1 wrote
       have rec2 := (SerialRowStore.wrote_writes rec1 wrote).record.trans rec1
       obtain ⟨es2, trace2, _⟩ := (SerialRowStore.wrote_write rec2 put).logs
-      refine ⟨u, last, ?_, put, rfl, rfl, ?_, ?_⟩
+      refine ⟨u, last, ?_, put, rfl, rfl, rec2, ?_, ?_⟩
       case refine_2 =>
         have puts := puts_writes _ wrote
         rw [Machine.emit_store] at puts
@@ -368,6 +359,8 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
           between.length < rest.length → ¬ Reader.RunsIn x s f.readAct) ∧
         (∀ c, (strand.reached dest).root ≠ .constant c) ∧
+        (∀ v, env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls = .owned v →
+          Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace delivered.trace (strand.reached dest)) ∧
         after.put (strand.reached dest) (some (env.inputs.hostOutcome g.origin
           (made.counts g.origin).hostCalls)) = some delivered.store := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
@@ -378,11 +371,14 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
   | false =>
     have reach := newest_reached (execution_suffix (m :: prior) made earlier ex
       (row.before.trans (List.suffix_cons _ _)))
-    obtain ⟨atEnd, last, done, put, storeEq, _, puts, runs⟩ :=
+    obtain ⟨atEnd, last, done, put, storeEq, traceEq, rec2, puts, runs⟩ :=
       now_wrote row.ready row.running (ExitHistory.recording (h.runsAt free reach).source) row.row step
     refine ⟨atEnd, ?_, store, atEnd.store, n1, made :: earlier, .refl _, puts, .refl _, sub,
-      Nat.lt_succ_self _, runs live1, fun _ _ _ lo hi => absurd hi (Nat.not_lt.mpr lo), StepShares.written_fixed put, ?_⟩
+      Nat.lt_succ_self _, runs live1, fun _ _ _ lo hi => absurd hi (Nat.not_lt.mpr lo), StepShares.written_fixed put, ?_, ?_⟩
     case refine_2 =>
+      rw [traceEq]
+      exact Arrivals.lifecycle_join_write rec2 ⟨[], by simp, by simp⟩ put
+    case refine_3 =>
       rw [storeEq]
       exact StoreSame.lifecycleWrite_put put
     simp only [HostWrote, Bool.false_eq_true, ↓reduceIte]
@@ -393,11 +389,12 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
     have busy : st.frames ≠ [] := by rw [frames]; exact List.cons_ne_nil _ _
     obtain ⟨live, z, hz, _, _, run, _⟩ := id ready
     rcases produced_since (R := w.realized src env start received) good found busy going idle mode prior m ex sub
-        live with same | ⟨e, b, l, n, sub', size, there, first, waiting, made_, eq⟩
+        live with same | ⟨e, b, l, n, sub', size, wait1, made_, eq⟩
     · obtain rfl := Option.some.inj (hz.symm.trans same)
       rw [run] at mode
       cases mode
-    · rw [origin, reached] at made_
+    · obtain ⟨there, waiting, first, _⟩ := wait1
+      rw [origin, reached] at made_
       rw [origin] at eq
       have at_ : e.strand? s = some { st with
           mode := .host (made.counts g.origin).hostCalls dest writes next
@@ -417,11 +414,14 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
       have storeEq : e.store = n.store := by rw [eq]; rfl
       rw [← storeEq] at puts
       rw [holding, store1] at first
-      obtain ⟨d, u, l', last, effects, subD, sizeD, foundD, kept, produced, liveD, put, delivered⟩ :=
+      obtain ⟨d, u, l', last, effects, subD, sizeD, wait2, liveD, put, delivered⟩ :=
         resumed_since (R := w.realized src env start received) good at_ busy going idle rfl prior m ex sub' ready
+      obtain ⟨foundD, produced, kept, waitedTrace⟩ := wait2
       change SameOn (Readable id s st.holding) e.store u.store at kept
-      rw [holding] at kept
-      refine ⟨e, ?_, b.store, u.store, d, u :: l', first, puts, kept, subD, ?_, ?_, ?_, ?_, ?_⟩
+      change ∃ new : List Event, u.trace = e.trace ++ new.toArray ∧
+        ∀ x ∈ new, EvApart (Readable id s st.holding) x at waitedTrace
+      rw [holding] at kept waitedTrace
+      refine ⟨e, ?_, b.store, u.store, d, u :: l', first, puts, kept, subD, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · simp only [HostWrote, ↓reduceIte]
         exact ⟨b, l, st, n, inside, Nat.lt_of_succ_le size, there, mode, origin, made_, eq, puts_written _ puts⟩
       · simp only [List.length_cons] at size sizeD ⊢
@@ -450,6 +450,21 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
           cases runs
       · rw [← reached]
         exact StepShares.written_fixed put
+      · have reach := newest_reached (execution_suffix _ u l' ex ((List.suffix_cons _ _).trans subD))
+        have record := ExitHistory.recording (h.runsAt free reach).source
+        rw [delivered, ← reached]
+        change ∀ v, _ = Held.owned v → Arrivals.JoinWrite _ _ last.trace _
+        refine Arrivals.lifecycle_join_write ((Machine.emit_record _ _ _).trans record) ?_ put
+        obtain ⟨new, trace, apart⟩ := waitedTrace
+        let resume : Event := ⟨s, .hostResume (made.counts g.origin).hostCalls, u.originOf s, false⟩
+        refine ⟨new ++ [resume], ?_, ?_⟩
+        · unfold Machine.emit
+          simp [record, trace, resume, Array.append_assoc]
+        · intro x hx
+          rcases List.mem_append.mp hx with old | lastEvent
+          · exact apart x old
+          obtain rfl := List.mem_singleton.mp lastEvent
+          simp [EvApart, resume]
       · have saved := StoreSame.lifecycleWrite_put put
         rw [Machine.emit_store] at saved
         rw [delivered, ← reached]
@@ -570,9 +585,11 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
           (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) atEnd.store ∧
         SameOn (Readable id s strand.holding) atEnd.store after ∧
         (∀ c, dest.root ≠ .constant c) ∧
+        (∀ v, env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls = .owned v →
+          Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace (strand.reached dest)) ∧
         after.put (strand.reached dest) (some (env.inputs.hostOutcome g.origin
           (made.counts g.origin).hostCalls)) = some m.store := by
-  obtain ⟨atEnd, wrote, before, after, delivered, rest, first, puts, second, sub, later, ⟨runs, resumed⟩, paused, fixed, put⟩ :=
+  obtain ⟨atEnd, wrote, before, after, delivered, rest, first, puts, second, sub, later, ⟨runs, resumed⟩, paused, fixed, history, put⟩ :=
     host_delivered h free ex ready arrives row
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have source := (h.runsAt free reach).source
@@ -593,7 +610,7 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
         rfl, m, prior, List.suffix_refl _, later, ⟨_, _, _, found, mode, frames, rfl⟩, paused, rfl⟩
     have frame := (List.cons.inj (frames.symm.trans frames')).1
     exact ⟨frame, moment, by rw [frame]; exact resumed, atEnd, wrote, before, after,
-      first, puts, second, fixed, put⟩
+      first, puts, second, fixed, history, put⟩
   · exact absurd runs (row.last delivered rest shorter later _ own)
 
 /-- Induction over the writes actually performed. The target list is
@@ -676,6 +693,7 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
       (∀ pair ∈ writes.zip values, atEnd.store.get? pair.1 = some pair.2) ∧
       (∀ q ∈ writes.drop values.length, atEnd.store.get? q = before.get? q) ∧
       SameOn (Readable id s strand.holding) atEnd.store after ∧
+      Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace dest ∧
       after.put dest (some value) = some m.store := by
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have running : RunningFrom (R.code src) env (R.startOf src start) made s strand g := by
@@ -688,7 +706,7 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   have straight := ((reached_strands real.1 real.2.2.1).2.2 strand (List.mem_of_find?_eq_some row.running)).redirect
   have direct : strand.reached = id := funext (Strand.reached_nil straight)
   have gives := hostGives_of_base h.base h.hostArguments running row.row declared passed
-  obtain ⟨frame, moment, _, atEnd, wrote, before, after, first, puts, second, fixed, put⟩ :=
+  obtain ⟨frame, moment, _, atEnd, wrote, before, after, first, puts, second, fixed, history, put⟩ :=
     host_arrived h free ex ready arrives row same
   have ended : CallEnds R src (m :: prior) s made earlier g store events params atEnd
       (.host fn args waits dest writes next) := .host _ _ _ _ _ _ _ _ _ row.running gives wrote
@@ -696,9 +714,10 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   cases declared.symm.trans dec
   cases passed.2.2.2.1.symm.trans actual.2.2.2.1
   rw [direct, List.map_id] at puts
-  rw [Strand.reached_nil straight] at put
+  rw [Strand.reached_nil straight] at put history
+  obtain ⟨v, owned⟩ := meets.1
   obtain ⟨written, untouched⟩ := puts_readback _ _ puts apart
   exact ⟨frame, moment, fit, meets, fixed, atEnd, before, after, wrote, ended, first, puts,
-    written, untouched, second, put⟩
+    written, untouched, second, history v owned, put⟩
 
 end Kernel.DescribeProof.HostCalls

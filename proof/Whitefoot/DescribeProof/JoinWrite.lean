@@ -35,6 +35,24 @@ private theorem emit_write {P : Type} (m : Machine P) (s : StrandId) (p : Place)
   apply Array.ext'
   simp
 
+/-- A lifecycle write of an owned result adds exactly one access after
+the events that were disjoint from the caller. -/
+theorem lifecycle_join_write {P : Type} {m n : Machine P} {s : StrandId}
+    {holding : List ObjId} {p : Place} {h : Held} {t : History} {Z : Root → Prop}
+    (record : m.record = true)
+    (waited : ∃ new : List Event, m.trace = t ++ new.toArray ∧ ∀ x ∈ new, EvApart Z x)
+    (put : lifecycleWrite m s holding p h = .ok n) :
+    ∀ v, h = .owned v → JoinWrite Z t n.trace p := by
+  rintro v rfl
+  obtain ⟨new, trace, apart⟩ := waited
+  unfold lifecycleWrite at put
+  dsimp only at put
+  split at put <;> cases put
+  rw [emit_write _ _ _ _ (by exact record)]
+  refine ⟨new, [], ⟨s, .access { kind := .write, place := p }, m.originOf s, false⟩,
+    ?_, rfl, apart, by simp⟩
+  simp [trace]
+
 /-- From the row that began the wait to the machine that resumes the
 caller, including the child's retirement. -/
 theorem join_writes {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}

@@ -351,7 +351,7 @@ theorem owned_delivery (h : DescribePremises w permits src env start received)
     obtain ⟨p, hp, _⟩ := List.mem_map.mp listed
     obtain ⟨there, mode⟩ := List.mem_filter.mp hp
     exact owned ⟨p, there, by simpa using mode⟩
-  obtain ⟨frame, moment, _, meets, fixed, atEnd, first, last, wrote, ended, initial, puts, _, _, final, put⟩ :=
+  obtain ⟨frame, moment, _, meets, fixed, atEnd, first, last, wrote, ended, initial, puts, _, _, final, _, put⟩ :=
     host_ended (ty := ty) (written := written) h free so.execution ready arrives row same (by rw [name]; exact declared) passed
   have kept := read_only_kept ended kind agree callee (by rw [callee, noWrites]) (.inr (plain owned))
     folds typed returned (fun v _ _ => compare (fun refs => (owned refs).elim) v) entry
