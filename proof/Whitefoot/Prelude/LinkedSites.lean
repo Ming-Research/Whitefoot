@@ -1,6 +1,8 @@
 import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.Prelude.Linked
 import Whitefoot.SourceSitesFollow
+import Whitefoot.StateProof.Basics
+import Whitefoot.OwnProofs.Common
 
 /-! # Running source sites with supplied definitions
 
@@ -180,6 +182,55 @@ theorem takeResult_ran {P : Type} {a : ActId} {reach : StrandReach} {s out : Sto
       exact ⟨v, rfl, got, put, rfl⟩
     | ref | range => cases ran
   · cases ran
+
+/-- The receiver gets the value from this step's pre-store. This holds
+also with recording disabled and makes no assumption about scheduling. -/
+theorem endOfLife_receiver {P : Type} {m n : Machine P} {s : StrandId} {o : ObjId}
+    {dest : Place} {pend : List Pending}
+    (step : endOfLife m s o (some dest) = .ok (n, pend)) :
+    ∃ ob state, m.obj? o = some ob ∧
+      m.store.get? ⟨ob.kind.root o, []⟩ = some state ∧
+      n.store.get? dest = some state.received ∧ pend = [] := by
+  simp only [endOfLife, Option.isSome_some, Machine.emit_store, Machine.setObj] at step
+  split at step
+  · cases step
+  rename_i ob found
+  split at step
+  · cases step
+  split at step
+  · cases step
+  split at step
+  · cases step
+  rename_i state got
+  split at step
+  · cases step
+  rename_i out put
+  cases step
+  refine ⟨ob, state, found, got, ?_, rfl⟩
+  rw [Machine.emit_store]
+  exact StateProof.get?_put_self put
+
+/-- Match the consumed result to this handback across an interval
+that preserves the receiver. The interval and the object's freedom
+from holders are separate obligations of the execution proof. -/
+theorem close_result_value {P : Type} {m n : Machine P} {s : StrandId} {o : ObjId}
+    {dest : Place} {pend : List Pending} {a : ActId} {reach : StrandReach}
+    {store out : Store} {acc events : List RowEvent} {rs : List Owned}
+    (step : endOfLife m s o (some dest) = .ok (n, pend))
+    (shared : ∀ ob, m.obj? o = some ob → ob.kind = .shared)
+    (kept : store.get? ((resultPlace a).redirectBy reach.redirect) = n.store.get? dest)
+    (ran : execRow reach (takeResult a) store acc = .ok out events (Control.ret (P := P) rs)) :
+    ∃ v, m.store.get? ⟨.state o, []⟩ = some (.owned v) ∧ rs = [.agg false 1 (.full v .nil)] := by
+  obtain ⟨ob, state, found, got, wrote, _⟩ := endOfLife_receiver step
+  obtain ⟨value, retEq, read, _, _⟩ := takeResult_ran ran
+  rw [shared ob found] at got
+  have eq := Option.some.inj (read.symm.trans (kept.trans wrote))
+  cases state with
+  | owned v =>
+    cases eq
+    cases retEq
+    exact ⟨v, got, rfl⟩
+  | ref | range => cases eq
 
 /-- Only the site branch of a successful plain step implies source
 membership. The other branch keeps the actual row and its control. -/
