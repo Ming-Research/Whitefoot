@@ -400,6 +400,35 @@ example : HandleKept (input keys) (startWrites body (input keys)) ([], 0) ∧
 
 end FrozenSupport
 
+namespace SelectorSlot
+
+-- Address typing follows the element type even at an empty slot.
+-- Keep the reference target and the selector address fixed.
+private def slot := (lent "keys").below [Layout.slots, 0]
+private def arg := Held.ref (lent "x") [slot]
+private def body : Body Ty := { params := [("r", .u64, .ref)] }
+private def ct (x : String) : Ty :=
+  if x == "keys" then .prelude "Slots" [.prelude "KeySet"] else .u64
+
+private def input (occupied : Bool) : EntryStart :=
+  let key := Prelude.KeySet.owned { capacity := 4, bytes := 8, keys := [[1], []] }
+  let slots := if occupied then OwnFixture.storage 1 1 0 [some key]
+    else OwnFixture.storage 0 1 0 [none]
+  { args := [("r", arg), (entryName "r", arg)]
+    caller := [("x", OwnFixture.u 7), ("keys", slots)] }
+
+example (occupied : Bool) :
+    StartFormed actual (some body) (input occupied) ∧
+    selectorBacked ((startStore [] (input occupied)).get? slot) = occupied := by
+  constructor
+  · refine startFormed_of_check (callerTy := ct) (objectTy := fun _ => .unit)
+      (by cases occupied <;> decide +kernel) ?_
+    intro i obj get
+    cases i <;> cases get
+  · cases occupied <;> decide +kernel
+
+end SelectorSlot
+
 namespace InitialObjects
 
 private def frozen := Ty.prelude "Frozen" [.u64]
@@ -1052,6 +1081,7 @@ private def literalReturn : BodyView Ty :=
     contributes := fun _ => [] }
 
 #guard resolved.sameRow boundary.row body.row
+#guard eff1Check boundary.params boundary.row == some ⟨0, .lengthMissing 0⟩
 #guard eff2Check [] boundary literalReturn == some (.unexhibited lastWrite)
 
 example (full : Bool) (σ : StateSetting) (own : σ.Ty → Option Ty) (hist : σ.History) (s : Store) :
@@ -1159,6 +1189,7 @@ private def paths : OverlapAt Ty :=
       | [.payload "Some" "value"] => some (.path ⟨p.root, [.payload 1 0]⟩)
       | _ => none }
 
+#guard eff1Check boundary.params boundary.row == none
 #guard eff2Check [] boundary view == none
 #guard paths.sameRow boundary.row body.row
 

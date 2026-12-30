@@ -473,7 +473,7 @@ theorem EntryWriteObserved.whole {σ : StateSetting} {sig : EntrySig σ} {a : Ar
     change ∃ y ∈ observePath σ (fun n => eval (.name n)) [] [] t (ownedAt a.entry q) false,
       y.support = false ∧ ∃ p, physicalObservation (.ref q ks) y = some p ∧ p.covers q = true
     cases el : σ.element t <;> cases data : ownedAt a.entry q <;>
-      simp [observePath, el, physicalObservation, ov_covers_refl]
+      simp [observePath, physicalObservation, ov_covers_refl]
   | range b es ks =>
     obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp (show q ∈ es from target)
     cases el : σ.element t with
