@@ -35,6 +35,21 @@ local instance : DecidableEq Ty := Ty.decEq
 
 private abbrev Pt := CallPoint SourcePt
 
+/-- Isolate the event lookup from the binding check. An update pushes
+a frame. A tail transfer does not leave a waiting caller. -/
+private def readsUpdate : Bool := Id.run do
+  let points : NodeMap Nat Ty := {
+    node := fun p => if p == 0 then some (0, 0) else none
+    supplied := fun p => if p == 1 then some ⟨2, 4, true, none⟩ else none }
+  let read := fun (ev : Ev Ty) =>
+    let caller : Body Ty := { nodes := [{ evs := [ev] }] }
+    WaitEdge.incoming [caller, {}, {}] points 0 (.call 1 [] [] 2)
+  let some edge := read (.update (wholeOf "a") 1 [] []) | return false
+  return edge.node == 0 && edge.formal == 1 && edge.actual == 2 &&
+    (read (.call 1 [] [] [] true)).isNone
+
+#guard readsUpdate
+
 private def checkedWait (R : SeqRun (LinkedCode SourcePt) Pt Ty)
     (m : Machine Pt) (g f : Frame Pt) (edge : WaitEdge) : Option (PLift (R.WaitsHeldAt m g f (some edge))) :=
   match caller : R.nodeOf g.point, upper : R.nodeOf.functionAt f.point with
@@ -48,7 +63,7 @@ private def checkedWait (R : SeqRun (LinkedCode SourcePt) Pt Ty)
 to the call. Index 1 denotes join, 2 denotes append, and 3 is a duplicate
 declaration used to check that signature equality cannot select the target. -/
 private def waitingChecks (p : Prog) (direct : Bool) (name : String)
-    (l : Linked) (g f : Frame Pt) (before after : Machine Pt) : Bool := Id.run do
+    (l : Linked) (calling g f : Frame Pt) (push : Control Pt) (before after : Machine Pt) : Bool := Id.run do
   let s := before.store
   let t := after.store
   let .source callerPt := g.point | return false
@@ -77,14 +92,21 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
   let whole : List (RPlace Ty) := [wholeOf x, wholeOf y]
   let expanded := whole ++ [⟨.binding x, [.measure Layout.len]⟩, ⟨.binding y, [.measure Layout.len]⟩]
   let prog := graph (if direct then expanded else whole)
-  let edge : WaitEdge := ⟨1, callee, 2⟩
   let run := fun (upper : Nat) =>
     let points : NodeMap Pt Ty := {
-      node := fun q => if q == g.point then some (0, 2) else none
-      supplied := fun q => if q == .enter 4 then some ⟨upper, 4, true, none⟩ else none }
+      node := fun q => if q == calling.point then some (0, 1) else if q == g.point then some (0, 2) else none
+      supplied := fun q => if q == .enter 4 then some ⟨upper, 4, true, none⟩
+        else if q == .resume 4 then some ⟨upper, 4, false, none⟩ else none }
     let reading : Realized (LinkedCode SourcePt) Pt Ty :=
       ⟨l.code, p.env, p.input.cells, fun _ _ _ => false, prog, points, fun _ _ _ => 0⟩
     reading.run
+  let incoming := WaitEdge.incoming prog (run 2).nodeOf
+  let some edge := incoming calling.point push | return false
+  let .call _ args dests resume := push | return false
+  if edge.node != 1 || edge.formal != callee || edge.actual != 2 ||
+      (incoming calling.point (.call (.resume 4) args dests resume)).isSome ||
+      (incoming g.point push).isSome || (incoming calling.point (.ret [])).isSome then
+    return false
   let held := fun store upper (origin : Option WaitEdge) =>
     waitsHeld p.input.cells prog (fun _ _ _ => false) store 0 2 g.act upper f.act f.dests origin
   let some old := checkedWait (run 2) before g f edge | return false
@@ -118,12 +140,14 @@ private def inspect (direct : Bool) : Option Bool := do
   let .supplied actual := target.kind | none
   guard (actual == entry)
   let machines := FirstCaseCorners.picked l.code p.env 200 (Machine.start l.code)
-  let (m, g, args, dests, resume) ← machines.findSome? fun m => do
+  let (m, g, push) ← machines.findSome? fun m => do
     let g ← (readyOf m).lookup []
     let st ← m.strand? []
-    let .ok _ _ (.call (.enter 4) args dests resume) :=
+    let .ok _ _ ctl :=
       execRow st.reach (Code.rowAt l.code g.point g.act) m.store [] | none
-    some (m, g, args, dests, resume)
+    let .call (.enter 4) _ _ _ := ctl | none
+    some (m, g, ctl)
+  let .call _ args dests resume := push | none
   let next ← stepBy l.code p.env m []
   let st ← next.strand? []
   let [f, waiting] := st.frames | none
@@ -142,7 +166,7 @@ private def inspect (direct : Bool) : Option Bool := do
     !binds (boundArgs ["to", "from"] [("to", x), ("from", y)]) &&
     args.all fun (n,h) => next.store.root? (.binding f.act n) == some h)
   let .ok out events (.ret [.unit]) := execRow st.reach (Code.rowAt l.code f.point f.act) next.store [] | none
-  guard (waitingChecks p direct target.name l waiting f next (next.afterRow [] out events))
+  guard (waitingChecks p direct target.name l g waiting f push next (next.afterRow [] out events))
   let value := fun (s : Store) (q : Place) i => s.get? (q.below (Layout.slotPath i))
   let length := fun (s : Store) (q : Place) => s.get? (q.below [Layout.len])
   guard (value next.store a 0 == some (.owned (codeV 5)) && value next.store b 0 == some (.owned (codeV 7)))
@@ -161,6 +185,7 @@ private def inspect (direct : Bool) : Option Bool := do
 #guard (inspect false).isSome
 #guard inspect false == some true
 
+#print axioms Kernel.InOrder.incoming_push
 #print axioms Kernel.SuppliedWaiting.waitsAt
 #print axioms Kernel.SuppliedWaiting.callerAt
 #print axioms Kernel.DescribeProof.Returns.Supplied.Run.references

@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.MemberRows
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.Prelude.Supplied
 
@@ -37,6 +38,41 @@ theorem waits_of_saved {T : Type} [DecidableEq T] {s t : Store} {act upper : Act
     (narrow (ba.structuralRow tc) fun _ h => (List.mem_filter.mp h).1) old
 
 end CalleeNames
+
+namespace Kernel
+
+/-- Read the formal at the executing call or update, and the actual at
+the entry in its push control. The binding proof relates those indices.
+A resume point alone cannot supply either end of this edge. -/
+def WaitEdge.incoming {P T : Type} (prog : OwnProgram T) (points : NodeMap P T)
+    (caller : P) (ctl : Control P) : Option WaitEdge := do
+  let .call entry _ _ _ := ctl | none
+  let (fn, j) ← points.node caller
+  let body ← prog[fn]?
+  let node ← body.nodes[j]?
+  let actual ← points.entryFunction entry
+  match node.evs.getLast? with
+  | some (.call formal _ _ _ false) | some (.update _ formal _ _) =>
+    some ⟨j, formal, actual⟩
+  | _ => none
+
+namespace InOrder
+
+/-- The member projection changes the continuation of a call that
+finishes a member. The incoming edge still reads the original node
+and the same entry, independently of that saved continuation. -/
+theorem incoming_push {P T : Type} (prog : OwnProgram T) (points : NodeMap P T)
+    (caller entry resume : P) (args : List (String × Held)) (dests : List Place)
+    (saved : Option (ActId × List (Frame P))) :
+    let push := Control.call entry args dests resume
+    WaitEdge.incoming prog (nodes points) (.own caller) (control caller saved push) =
+      WaitEdge.incoming prog points caller push ∧
+    ∀ a fs, WaitEdge.incoming prog (nodes points) (.member caller a fs) (control caller saved push) =
+      WaitEdge.incoming prog points caller push :=
+  ⟨rfl, fun _ _ => rfl⟩
+
+end InOrder
+end Kernel
 
 namespace Kernel.SuppliedWaiting
 open StoreEdits WaitingKept

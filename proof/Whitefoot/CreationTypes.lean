@@ -259,7 +259,7 @@ theorem SuppliedCreation.Classified.facts {code : LinkedCode P} {cells : TypeCel
         let q := (Place.binding f.act param.name).redirectBy st.reach.redirect
         holdsFitExcept cells m.store param.type q [] = true ∧
         ∀ H, tracked m H ∧ CreationTypesAt m H →
-          ∀ o u, HeldAt cells m.store q param.type o u → (o, u) ∈ H)
+          ∀ o u, HandleTypes.HeldAt cells m.store q param.type o u → (o, u) ∈ H)
     (frozen : ∀ t, points.creationType program f.point k = some t → k = .frozen →
       FrozenTypeCases table index well t ∧ HandleObjects cells t) :
     ∃ t, ActualCreationSite code points program f k walk d next t ∧

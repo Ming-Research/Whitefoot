@@ -190,6 +190,7 @@ theorem goto {n : P} (T : Taken R m st f callers u evs (.goto n) M1 fn j b node 
     exact .setStrand _ _
   exact T.onward (T.moves.trans mv) strands (fun o => by simp [Control.carriedHandles, Control.handles, Control.passes]) back
 
+omit [DecidableEq Ty] in
 /-- Install the content of a creation before writing its handle. The
 object number comes from this execution's pre-row counter. No lookup
 of a source node is needed for the new state's handle types. -/
