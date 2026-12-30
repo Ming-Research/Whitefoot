@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Forms.Walks
+import Whitefoot.DescribeProof.History
 
 /-!
 # A row and its acts go through a read together (part L8, #2033)

@@ -350,7 +350,7 @@ theorem rowAccesses {store : Store} {evs : List RowEvent} (record : m.record = t
 
 /-! ## The cover of an actual row -/
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {start m₁ m₂ : Machine P} {k l : MemberKey} {z w : StrandId}
 
 /-- The views of the sites that enclose a member cover each access of the row
