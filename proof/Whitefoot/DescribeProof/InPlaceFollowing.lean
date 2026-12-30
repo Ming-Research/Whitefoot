@@ -99,11 +99,7 @@ theorem listed_returns {w : Witness R} {permits : HostPermits} {env : Env}
     (call : d.call = some c)
     (original : ∃ x, xs[i]? = some x ∧
       (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name x).isSome = true)
-    (others : OthersKeep R src env made earlier)
-    (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
-      partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
-      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
-      Unselected m.trace (.binding f.readAct name.2)) :
+    (others : OthersKeep R src env made earlier) :
     OperationReturns R src m prior s f made earlier g store events
       (.goto { g.point with phase := afterListed xs.length i }) := by
   have land := (CallLanding.stage_call_lands here.caller here.stands edge call stage original).1
@@ -134,7 +130,7 @@ theorem listed_returns {w : Witness R} {permits : HostPermits} {env : Env}
   refine operation_goes_on h covered formed free known parts so reads ready arrives row ?_ ?_ ?_
     closed hf live source dst call at_ follows given
     (operation_list_receives h known free so.execution ready arrives stage row current read item shape sc
-      live source edge call original at_ others spent)
+      live source edge call original at_ others)
   · intro _ _ _ _; nofun
   · intro _ _; nofun
   · intro _ _ _ _ _ _; nofun
