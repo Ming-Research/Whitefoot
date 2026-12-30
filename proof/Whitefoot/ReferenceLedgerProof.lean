@@ -119,17 +119,17 @@ private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {ou
         have ne : (q == p) = false := one.1
         exact ⟨by simp only [bne, ne, Bool.not_false], one.2⟩
 
-/-- The sites derived for a source are such. -/
-theorem sitesKeepReferences (base : SourceCodeK) :
-    ∀ s ∈ (siteCodeOf base).sites, s.KeepsReferences base.params base.source := by
-  intro s hs f fn
-  obtain ⟨ok, form⟩ := sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)
-  rcases form with ⟨form, two, placed, _⟩ | ⟨form, f', found, name, pi, info, kind, _⟩
-  · simp only [form]
+/-- The restriction on reference formations comes from permission itself.
+It applies even when the reader did not use the site enumerator. -/
+theorem SourceSite.permittedKeeps {base : SourceCodeK} {s : SourceSite} {f : SourceFn}
+    (ok : sitePermitted base.params base.source s = true)
+    (form : s.form = .run) (fn : base.source.fn? s.fn = some f) :
+    ∀ p ∈ s.positions, (FnReads.of base.params base.source f).keepsReferences p = true ∧
+      ∃ t, stmtAt f.body p = some t ∧ t.stmt.prod ≠ "invariant_stmt" := by
     unfold sitePermitted SourceSite.members membersOf at ok
     rw [fn] at ok
     dsimp only at ok
-    refine ⟨by omega, placed, fun p hp => ?_⟩
+    intro p hp
     cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
         ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root)) s.inner) with
     | none =>
@@ -143,6 +143,30 @@ theorem sitesKeepReferences (base : SourceCodeK) :
         exact List.mem_map.mpr ⟨p, hp, rfl⟩)
       have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
       exact member_keeps view (by simpa using (Bool.and_eq_true_iff.mp quiet).2)
+
+theorem SourceSite.permittedFormation {base : SourceCodeK} {s : SourceSite} {f : SourceFn}
+    (ok : sitePermitted base.params base.source s = true)
+    (form : s.form = .run) (fn : base.source.fn? s.fn = some f)
+    {p q : SPos} (member : p ∈ s.positions)
+    (inside : q ∈ (SoloMember.statement p p).positions f)
+    {x : String} {e : Option Tree}
+    (bind : (FnReads.of base.params base.source f).formsAt q = some (x, e)) :
+    q ≠ p ∧ x ∈ declaredInside (.statement p p) f := by
+  have kept := (SourceSite.permittedKeeps (base := base) ok form fn p member).1
+  unfold FnReads.keepsReferences at kept
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp kept).2 q inside
+  simpa [bind] using one
+
+#print axioms SourceSite.permittedFormation
+
+/-- The sites derived for a source are such. -/
+theorem sitesKeepReferences (base : SourceCodeK) :
+    ∀ s ∈ (siteCodeOf base).sites, s.KeepsReferences base.params base.source := by
+  intro s hs f fn
+  obtain ⟨ok, form⟩ := sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)
+  rcases form with ⟨form, two, placed, _⟩ | ⟨form, f', found, name, pi, info, kind, _⟩
+  · simp only [form]
+    exact ⟨by omega, placed, SourceSite.permittedKeeps (base := base) ok form fn⟩
   · rw [name] at fn
     have same : f' = f := by
       rw [found] at fn
