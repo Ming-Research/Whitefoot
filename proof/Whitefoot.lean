@@ -1051,6 +1051,7 @@ import Whitefoot.OwnProofs.WordsThere
 import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.Arrivals
+import Whitefoot.OwnProofs.WholeSharedStates
 import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
