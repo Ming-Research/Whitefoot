@@ -44,15 +44,16 @@ theorem Physical.kept (before : Physical R src g body id a) (entry : b.entry = a
     obtain ⟨tail, eq⟩ := covers_split (ov_covers_trans below (ov_covers_below c [j]))
     rw [eq, ownedAt_suffix, ownedAt_suffix, same r d known base ks saved]
 
-theorem Physical.off (laws : StateLaws (R.setting src))
+theorem saved_base_kept (laws : StateLaws (R.setting src))
     (S : RowStart (knownOf R src g) body id st a) (cover : CoversUnder (R.setting src) st a v)
     (params : ∀ r d, st.formal? r = some d → ParameterRoot st d)
     (versions : ∀ {r d}, st.formal? r = some d → (st.rootVer r).isSome = true)
-    (before : Physical R src g body id a)
-    (entry : b.entry = a.entry) (kept : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p →
-      ∀ z, p.covers z = true → b.store.get? z = a.store.get? z) : Physical R src g body id b := by
-  refine before.kept entry ?_
-  intro r d known base ks saved
+    (kept : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p →
+      ∀ z, p.covers z = true → b.store.get? z = a.store.get? z)
+    {r : String} {d : FormalReads} (known : (knownOf R src g).lookup r = some d)
+    {base : Place} {ks : List Place}
+    (saved : a.entry.root? (.binding id (entryName d.parameter)) = some (.ref base ks)) :
+    ownedAt b.store base = ownedAt a.store base := by
   have formal : st.formal? r = some d := by rw [Iterations.formal?_known S.wf.wellFormed r, S.knows, known]
   obtain ⟨ver, root⟩ := Option.isSome_iff_exists.mp (versions formal)
   have mem := mem_of_lookup _ root
@@ -65,6 +66,17 @@ theorem Physical.off (laws : StateLaws (R.setting src))
   have eq := Option.some.inj (cap.symm.trans ((S.saved r d known).symm.trans saved))
   subst held
   exact captureContents_same (kept _ mem q placed) parts.held
+
+theorem Physical.off (laws : StateLaws (R.setting src))
+    (S : RowStart (knownOf R src g) body id st a) (cover : CoversUnder (R.setting src) st a v)
+    (params : ∀ r d, st.formal? r = some d → ParameterRoot st d)
+    (versions : ∀ {r d}, st.formal? r = some d → (st.rootVer r).isSome = true)
+    (before : Physical R src g body id a)
+    (entry : b.entry = a.entry) (kept : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p →
+      ∀ z, p.covers z = true → b.store.get? z = a.store.get? z) : Physical R src g body id b := by
+  refine before.kept entry ?_
+  intro r d known base ks saved
+  exact saved_base_kept (b := b) laws S cover params versions kept known saved
 
 theorem Physical.edit {pre post : List (Act (R.setting src))} {next : State (R.setting src)}
     {wk : WriteKind} {root : String} {dest : Place} {value : Option Held}
@@ -165,6 +177,60 @@ private theorem along_store {σ : StateSetting} {st : State σ} {a b : ArrivalAt
     · intro pre next post eq quiet d e inputs earlier
       exact step (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
         (.known st act pre a b d prior x h inputs value here earlier)
+
+/-- Argument evaluation without direct or indirect stores preserves each
+ordinary saved subtree. Declarations can allocate fresh places, and atomic
+acts can change the store outside the caller's roots. -/
+theorem RowStart.argument_contents {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    {g : SourceFn} {body : Body R.BodyTy} {id : ActId} {p : SPt}
+    {st : State (R.setting src)} {a b : ArrivalAt (R.setting src)}
+    {acts : List (Act (R.setting src))} {prior out : SValuation → Prop} {v : SValuation}
+    (h : DescribePremises w permits src env start received)
+    (S : RowStart (knownOf R src g) body id st a)
+    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
+    (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (taken : ActsTaken (R.setting src) st acts a b prior out)
+    (noWrite : ∀ act ∈ acts, match act with | .write .. | .through .. => False | _ => True)
+    (given : out v) (cover : CoversUnder (R.setting src) (st.applyAll acts) b v)
+    {r : String} {d : FormalReads} {z : Place} {keys : List Place}
+    (formal : (st.applyAll acts).formal? r = some d) (cap : b.capture d = some (.ref z keys))
+    (path : Path) : ownedAt b.store (z.below path) = ownedAt a.store (z.below path) := by
+  have full : (p, some st, acts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rwa [List.append_nil]
+  have formed := transfers_formed R src h.accepts h.reads _ _ _ listed
+  have last := S.acts h.laws formed (known_along h hg full name).2 taken ⟨v, given⟩
+  have known := last.formal formal
+  have saved := (last.saved r d known).trans cap
+  rw [(unplaced_kept taken ⟨v, given⟩).2.1] at saved
+  rw [ownedAt_suffix, ownedAt_suffix]
+  suffices same : ownedAt b.store z = ownedAt a.store z by rw [same]
+  refine along_store (fun c => ownedAt c.store z = ownedAt a.store z) taken
+    (fun _ _ _ => rfl) ?_ v given cover
+  intro pre act post eq change c next inputs earlier has old x y cov one _ _
+  rw [eq] at listed formed noWrite
+  have allowed := noWrite act (by simp)
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  have here := S.acts h.laws formed.1 (known_along h hg listed name).2 earlier has
+  rw [← (unplaced_kept earlier has).2.1] at saved
+  refine Eq.trans (saved_base_kept (b := next) h.laws here cov
+    (transfer_params h.accepts h.reads h.laws listed)
+    (fun f => transfer_versions h.accepts h.reads h.laws listed f) ?_ known saved) old
+  cases act with
+  | constant | leave =>
+    have same := congrArg (fun t : ArrivalAt (R.setting src) => t.store) one.1
+    change next.store = c.store at same
+    intro _ _ _ _ _ _
+    rw [same]
+  | declare =>
+    obtain ⟨_, _, put, _, _, _, _, fresh, _⟩ := one
+    exact fun root mem q placed _ below =>
+      get?_put_apart put (apart_of_covers (fresh root mem q placed) below)
+  | atomic =>
+    obtain ⟨_, placement, _, _, _, _, kept, _⟩ := one
+    exact atomic_observations_kept placement kept
+  | write | through => cases allowed
+  | _ => cases change
 
 theorem physical_prefix {acts rest : List (Act (R.setting src))} {prior out : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
