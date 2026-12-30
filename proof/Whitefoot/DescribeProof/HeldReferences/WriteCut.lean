@@ -212,9 +212,10 @@ private theorem plain_region_head {r : RowRegion} (plain : r.measured = false)
         | cons step tail => cases step <;> simp [RowRegion.region]
       | _ => simp [RowRegion.region]
 
-/-- A non-measure write on a projected parameter names its entire
-captured run in the ownership row, even for a single child update. -/
-theorem ProjectedPaths.of_range_write {σ : StateSetting} {T : State σ} {u : SValuation}
+/-- A projected run needs only a non-measure declaration. For a
+single reference the dynamic selection must precede any field or
+payload to force a cut at the root. -/
+theorem ProjectedPaths.of_selected_write {σ : StateSetting} {T : State σ} {u : SValuation}
     {b : ArrivalAt σ} {t : RefTarget} {g : Held} {ty : σ.Ty}
     (paths : ProjectedPaths T u b t g ty) (laws : StateLaws σ) (cover : CoversUnder σ T b u)
     (rooted : T.formalsRooted = true) {row : List RowEntry} {alive : String → Prop}
@@ -222,20 +223,21 @@ theorem ProjectedPaths.of_range_write {σ : StateSetting} {T : State σ} {u : SV
     (selected : ReferentVersions.RowsSelected σ T row)
     {d : FormalReads} (formal : T.formal? t.root = some d) (child : t.path ≠ [])
     {r : RowRegion} (member : r ∈ d.writes) (plain : r.measured = false)
-    {run : RunBase} {es keys : List Place} (cap : b.capture d = some (.range run es keys))
+    {c : Held} (cap : b.capture d = some c)
+    (front : ∀ q ks, c = .ref q ks → match r.region (fun _ => none) with
+      | .field _ :: _ | .payload _ _ :: _ => False
+      | _ => True)
     {base : σ.Ty} (type : (T.rootVer t.root).bind T.tyOf = some base) :
     (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
-    ReferentThere σ b.store base (.range run es keys) := by
+    ReferentThere σ b.store base c := by
   obtain ⟨ver, hr, ht⟩ := Option.bind_eq_some_iff.mp type
-  obtain ⟨p, c, _, actual, entered⟩ := entry_capture_typed laws cover rooted formal hr ht
-  cases Option.some.inj (actual.symm.trans cap)
+  obtain ⟨p, original, _, actual, entered⟩ := entry_capture_typed laws cover rooted formal hr ht
+  obtain rfl := Option.some.inj (actual.symm.trans cap)
   obtain ⟨e, mem, cat, param, direct, _⟩ :=
     selected _ _ _ _ formal hr ht r member _ p _ entered (fun _ => none)
-  change e.path.steps = [] ∨ ∃ m rest, r.region (fun _ => none) = .measure m :: rest at direct
-  rcases direct with whole | ⟨m, rest, eq⟩
-  · have result := paths.of_whole_write laws cover rooted values formal child mem cat param whole
-    exact ⟨result.1, result.2 _ _ cap type⟩
-  · exact (plain_region_head plain m rest eq).elim
+  have whole := whole_of_selected_write plain direct front
+  have result := paths.of_whole_write laws cover rooted values formal child mem cat param whole
+  exact ⟨result.1, result.2 _ _ cap type⟩
 
 theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
     {A : Place → σ.Ty → Prop} {t : RefTarget} {g : Held} {ty : σ.Ty}
