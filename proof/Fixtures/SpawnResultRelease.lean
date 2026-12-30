@@ -337,6 +337,16 @@ private def suppliedStart : NodeMap Nat OwnFixture.T where
     | 1 => some ⟨1, 0, false, none⟩
     | _ => none
 
+example : StartWalkAgrees OwnFixture.cells (discardedHandle false).prog suppliedStart
+    (.start 0 [] none 2 (some (releaseWalk OwnFixture.cells "Shared"))) :=
+  ⟨1, rfl, rfl⟩
+
+example : StartWalkAgrees OwnFixture.cells (discardedHandle false).prog suppliedStart
+    (.start 0 [] (some (Place.binding ([], 0) "h")) 2 none) :=
+  ⟨1, rfl, rfl⟩
+
+#guard ({ suppliedStart with node := fun _ => some (1, 0) }).entryFunction 0 == none
+
 example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle true).prog suppliedStart
     (.start 0 [] none 2 (some fun _ => [])) := by
   rintro ⟨fn, entry, walk⟩
@@ -361,8 +371,10 @@ example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle false).prog suppl
 /-- The premise refuses the empty walk. -/
 example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle true).prog
     (fun p : OwnFixture.Pt => some p) (.start (1, 0) [] none (0, 1) (some fun _ => [])) := by
-  intro h
-  have value := congrFun (Option.some.inj (h 1 rfl)) (Owned.handle ([0], 0))
+  rintro ⟨fn, entry, walk⟩
+  change some 1 = some fn at entry
+  obtain rfl := Option.some.inj entry
+  have value := congrFun (Option.some.inj walk) (Owned.handle ([0], 0))
   change ([] : List ObjId) = [([0], 0)] at value
   cases value
 
@@ -370,8 +382,10 @@ example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle true).prog
 callee's derived release order. -/
 example : ¬ StartWalkAgrees OwnFixture.cells discardedRing.prog
     { node := fun p : OwnFixture.Pt => some p } (.start (1, 0) [] none (0, 1) (some Owned.handles)) := by
-  intro h
-  have walk := Option.some.inj (h 1 rfl)
+  rintro ⟨fn, entry, agrees⟩
+  change some 1 = some fn at entry
+  obtain rfl := Option.some.inj entry
+  have walk := Option.some.inj agrees
   let slots := Owned.agg false 0 (Parts.ofList [some (.handle ([0], 0)), some (.handle ([0], 1))])
   let ring := Owned.agg false 0 (Parts.ofList ([
     OwnFixture.u 2, OwnFixture.u 2, OwnFixture.u 1, slots].map some))

@@ -559,7 +559,9 @@ theorem step_joins (starts : R.StartsWalkTheirTypeAt m) (reach : R.Reached m) (o
               exact ((reach.2.2.1.everyone s st hs).ran f (by rw [hfr]; exact List.mem_cons_self)).under
             have fresh : ∀ y ∈ m.strands, y.id ≠ f.origin ++ [(m.counts f.origin).started] := fun y hy =>
               id_ne_started reach hy f.origin
-            have agrees := starts s st f store evs _ running res f' hentry
+            obtain ⟨actual, entered, agrees⟩ := starts s st f store evs _ running res
+            have same := NodeMap.entryFunction_source hentry entered
+            subst actual
             rw [h2]
             refine old.replace (gone := []) (st' := _) ?_ mem rfl ?_ (fun _ hi => by cases hi) ?_ ?_ hcomp
               (fun c => by

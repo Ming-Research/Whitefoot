@@ -385,6 +385,7 @@ private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP)
     | .source _ => (R.nodeOf.supplied f.point).isNone
     | _ => (R.nodeOf.supplied f.point).any fun a =>
       turnMatches l f.point a &&
+      R.nodeOf.entryFunction f.point == (if a.entry then some a.fn else none) &&
       (p.picks[a.instanceIndex]?).any fun (name, _, _) =>
         (l.code.definitions[a.instanceIndex]?).any fun d =>
           d.fn.name == s!"{name}#{a.instanceIndex}"
@@ -403,6 +404,8 @@ private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP)
   (_root_.SuppliedWaiting.windowEditAt (placing 1) none)
 #guard linkedTurns (test false) [.enter 0, .resume 0, .enter 1, .resume 1]
   (fun l ms => _root_.SuppliedWaiting.closeTraceAt (test false) l ms == some true)
+
+#print axioms Kernel.RunsAgree.supplied_start
 
 private def Conflict (c : LC) (env : Env) (r : Realization Ty LP) : Prop :=
   ∀ (vm : ViewMap) (nodes : NodeMap LP Ty) val pr bodies,
