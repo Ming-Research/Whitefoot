@@ -123,19 +123,34 @@ theorem permissions {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     (whole : (st.reached x.cell).path = [])
     (saved : home ≠ act → ∃ arg, before.root? (.binding act arg) =
       some (.ref (.binding home name) []))
-    (live : s.rootExists (st.reached x.cell).root = true)
-    (read : ∀ e op, x.family = .op e op → ∃ v, s.get? (st.reached x.cell) = some (.owned v)) :
+    (absent : ∀ v, x.family = .mark v → m.store.get? (st.reached x.cell) = none →
+      m.store.rootExists (st.reached x.cell).root = true)
+    (read : ∀ e op, x.family = .op e op → ∃ v, m.store.get? (st.reached x.cell) = some (.owned v)) :
     ∀ a ∈ x.reductionAccesses st.reach,
       LocalTo [before] act st.reach.redirect a.place ∧
-      a.defined s (if a.writes then st.writes else st.reach.holding) = true := by
+      a.defined m.store (if a.writes then st.writes else st.reach.holding) = true := by
   have here : LocalTo [before] act st.reach.redirect (st.reached x.cell) := by
     rw [original]
     exact localBinding saved
   obtain ⟨b, n, eq⟩ := reachedBinding reach mem (original ▸ whole :
     (st.reached (.binding home name)).path = [])
   rw [← original] at eq
-  rw [eq] at live
-  change s.acts.contains b = true at live
+  have live : m.store.acts.contains b = true := by
+    cases got : m.store.get? (st.reached x.cell) with
+    | none =>
+      cases fam : x.family with
+      | mark v =>
+        have exists_ := absent v fam got
+        rw [eq] at exists_
+        exact exists_
+      | op e op =>
+        obtain ⟨_, held⟩ := read e op fam
+        cases got.symm.trans held
+    | some h =>
+      rw [eq] at got
+      change m.store.root? (.binding b n) = some h at got
+      exact List.contains_iff_mem.mpr ((FrameReach.struct_reaches reach).inv.bound b n
+        (by rw [got]; rfl))
   intro a ha
   have shape : a.place = st.reached x.cell ∧
       (a.kind = .write ∨ ∃ e op, x.family = .op e op) := by
@@ -158,9 +173,70 @@ theorem permissions {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     rfl
   · obtain ⟨v, got⟩ := read e op fam
     rw [eq] at got
-    change s.root? (.binding b n) = some (.owned v) at got
+    change m.store.root? (.binding b n) = some (.owned v) at got
     simp [got]
 
+private theorem reductionPlace {a : Access} (ha : a ∈ x.reductionAccesses st.reach) :
+    a.place = st.reached x.cell := by
+  unfold CellPart.reductionAccesses at ha
+  cases fam : x.family with
+  | mark v =>
+    rw [fam] at ha
+    cases List.mem_singleton.mp ha
+    rfl
+  | op e op =>
+    rw [fam] at ha
+    rcases List.mem_cons.mp ha with rfl | last
+    · rfl
+    · cases List.mem_singleton.mp last
+      rfl
+
+/-- At an actual launch an ordinary local binding needs neither an
+outer reference nor a view entry. This includes an absent mark. -/
+theorem localLaunch {c : Started SiteCode} {env : Env} {last : Machine SourcePt}
+    {b : MemberSite SourcePt} {Q : Type} (V : Views Q) (den : Denotes Q)
+    (occ : b.Occurs c env last) (part : x.In b.cells)
+    (inside : b.frame.point.inside = none)
+    (unmoved : b.starter.reached x.cell = x.cell)
+    (read : ∀ e op, x.family = .op e op → ∃ v, b.store.get? x.cell = some (.owned v)) :
+    ∀ a ∈ x.reductionAccesses b.starter.reach,
+      LocalTo [b.before.store] b.frame.act b.starter.reach.redirect a.place ∧
+      a.defined b.store (if a.writes then b.starter.writes else b.starter.reach.holding) = true ∧
+      EnclosingCover V den b.before b.frame.origin a := by
+  obtain ⟨past, present, _, _, ⟨fs, frames⟩, ⟨es, row⟩, _⟩ := occ
+  have mem := List.mem_of_find?_eq_some present
+  have actual := FrameReach.struct_reaches past
+  have frame : b.frame ∈ b.starter.frames := by rw [frames]; exact List.mem_cons_self
+  have origin := actual.org b.starter mem b.frame frame
+  have alive := actual.alive b.starter mem b.frame.act (List.mem_append_left _
+    (List.mem_map.mpr ⟨FrameReach.key b.frame, List.mem_map.mpr ⟨b.frame, frame, rfl⟩, rfl⟩))
+  change execRow b.starter.reach (Code.rowAt c.code b.frame.point b.frame.act) b.before.store [] =
+    .ok b.store es (.overlap b.entries b.cells b.next) at row
+  obtain ⟨_, d, _, _, original, _⟩ := selected (code := c.code) row part
+  rw [inside] at original
+  change x.cell = .binding b.frame.act d.root at original
+  obtain ⟨_, _, _, _, finish⟩ := SiteCode.launch_row (c := c.code) row
+  have same : b.store = b.before.store := by
+    rw [finish, execRow] at row
+    exact (RowResult.ok.inj row).1.symm
+  rw [same] at read ⊢
+  have live : b.before.store.rootExists (b.starter.reached x.cell).root = true := by
+    rw [unmoved, original]
+    exact List.contains_iff_mem.mpr alive
+  have whole : (b.starter.reached x.cell).path = [] := by rw [unmoved, original]; rfl
+  intro a ha
+  obtain ⟨near, defined⟩ := permissions (before := b.before.store) (act := b.frame.act)
+    past mem original whole (fun ne => (ne rfl).elim) (fun _ _ _ => live)
+    (by rw [unmoved]; exact read) a ha
+  refine ⟨near, defined, ?_⟩
+  intro z k _ _ prefix_
+  left
+  rw [reductionPlace (st := b.starter) (x := x) ha, unmoved, original]
+  change z.isPrefixOf b.frame.act.1 = true
+  rw [origin]
+  exact List.isPrefixOf_iff_prefix.mpr prefix_
+
+#print axioms localLaunch
 #print axioms calledBody
 #print axioms selected
 #print axioms permissions
