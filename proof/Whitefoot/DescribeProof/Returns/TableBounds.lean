@@ -1,0 +1,62 @@
+import Whitefoot.DescribeProof.Returns.Written
+import Whitefoot.DescribeProof.SavedPlaces.Entering
+
+/-! # Location checks for all selected table operands -/
+
+namespace Kernel.DescribeProof.Returns
+
+open StateProof StateProof.CallWrites StateProof.Extend SavedPlaces
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+  {a : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)}
+
+/-- A resolved write has already checked the locations of the reference.
+An operand without such a write uses its own saved places. The latter
+case needs only the version witness, even for a length reference. -/
+theorem table_bounds (laws : StateLaws σ) (well : st.WellFormed = true)
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
+      SelectedSource σ st v a.store r e.held ty ∧ TargetKept σ st v r)
+    (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, chosenTargets st v w = [t] ∧
+      rowPlaces σ st v a.store w.1 t w.2 = some qs)
+    (saved : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
+      ∀ t, (st.targetsOf st.nodes.length (st.canon r)).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+      targetAt σ st v a.store t e.held ty = true →
+      (st.writeSource (st.locationsOf t) t.root (st.canon r)).locs ≠ [] →
+      (¬ ∃ row, (st.canon r, row) ∈ callWrites σ info st.canon) →
+      NamedReference st v a (st.canon r) t.root e.held (st.locationsOf t (st.canon r)))
+    (op : String) (k : Nat) (t : TableTarget) (member : (k, t) ∈ (tableCall st info op).windows)
+    (selected : t.target.selected v (evalAll σ v st) = true) :
+    t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v st)))
+      (contentIn (evalAll σ v st) t.src.ref) (st.tyOf t.src.ref) (st.tyOf t.before)
+      (contentValue (evalAll σ v st) t.before) = true := by
+  obtain ⟨_, r, before, ref, target, version, eq⟩ := tableTarget_spec (windows_targets member)
+  rw [eq]
+  dsimp only
+  have lookup := CallReads.lookup_of_mem (CallReads.nodup_right (CallReads.formed_of formed).keys) ref
+  obtain ⟨e, he, name, ty, refers, typed, read⟩ := reference_entry formed args lookup
+  rw [← name] at lookup
+  have canon := Growing.canon_of_has well (has_of_tyOf typed)
+  have hit : t.target ∈ (st.targetsOf st.nodes.length (st.canon r)).filter
+      (RefTarget.selected v (evalAll σ v st)) := List.mem_filter.mpr ⟨target, selected⟩
+  by_cases written : ∃ row, (st.canon r, row) ∈ callWrites σ info st.canon
+  · obtain ⟨row, listed⟩ := written
+    obtain ⟨u, _, only, places⟩ := one _ listed
+    change t.target ∈ chosenTargets st v (st.canon r, row) at hit
+    rw [only, List.mem_singleton] at hit
+    subst u
+    exact Writes.heldWithin_at (rowPlaces_within places) version
+  by_cases empty : (st.writeSource (st.locationsOf t.target) t.target.root (st.canon r)).locs = []
+  · simp only [RangeSource.within, empty, List.isEmpty_nil, Bool.true_or]
+  obtain ⟨u, only, actual⟩ := (initial e he r ty lookup refers).1
+  rw [← CallReads.targetsOf_canon canon] at only
+  rw [only, List.mem_singleton] at hit
+  subst u
+  obtain ⟨ev, found, named⟩ := saved e he r ty lookup refers t.target only actual empty written
+  have same := Option.some.inj (found.symm.trans version)
+  subst ev
+  dsimp only [State.writeSource, State.rangeSource]
+  rw [canon, read]
+  exact named.within laws (st.canon r) List.mem_cons_self
+
+end Kernel.DescribeProof.Returns
