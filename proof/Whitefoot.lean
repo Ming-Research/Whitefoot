@@ -2630,6 +2630,7 @@ import Whitefoot.DescribeProof.Expressions.ExchangeReadAt
 import Whitefoot.DescribeProof.Expressions.ExchangeOrigins
 import Whitefoot.DescribeProof.Expressions.ExchangeConsumed
 import Whitefoot.DescribeProof.Expressions.ExchangeBinding
+import Whitefoot.DescribeProof.Expressions.ExchangeMoves
 import Whitefoot.DescribeProof.Expressions.ExchangeTemporary
 import Whitefoot.DescribeProof.Expressions.ExchangeOffsets
 import Whitefoot.DescribeProof.Expressions.ExchangeFormed
