@@ -705,6 +705,7 @@ import Whitefoot.DescribeProof.MemberRunRoots
 import Whitefoot.DescribeProof.MemberRunReading
 import Whitefoot.DescribeProof.MemberRunScope
 import Whitefoot.DescribeProof.MemberRunSelected
+import Whitefoot.DescribeProof.MemberRunRecord
 import Whitefoot.DescribeProof.MemberInputNames
 import Whitefoot.DescribeProof.MemberReleaseRows
 import Whitefoot.DescribeProof.MemberQueue
