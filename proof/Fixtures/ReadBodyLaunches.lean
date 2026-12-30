@@ -1,5 +1,7 @@
 import Fixtures.ReadBodyRows
 import Whitefoot.MemberSelections
+import Whitefoot.MemberRowsProof
+import Whitefoot.RowStops
 import Fixtures.MemberProbe
 import Whitefoot.ReadBodies.Launches
 
@@ -310,14 +312,24 @@ private theorem callerFixed (xs : List (ActId × MemberAt)) (a : ActId) (x : Str
 
 #print axioms callerFixed
 
-private def directIndex : Except String Unit := do
+private theorem handBackStop (w : MemberAt) (a : ActId) {reach : StrandReach} {s : Store}
+    {es : List RowEvent} {why : String} (stop : execRow reach (w.handBack a) s es = .stuck why) :
+    stuckOwner why = some .ownership := by
+  have ends : RowEnds (fun ctl => ctl = .ret []) (fun _ => False) (w.handBack a) :=
+    w.handBack_ends a rfl
+  exact (ends.stuck stop).resolve_left id
+
+#print axioms handBackStop
+
+private def directIndex (mixed : Bool) : Except String Unit := do
   let txt := withMain store ("let a = array_filled::<u64, 2>(value: 7_u64); let r = &a; " ++
     "let i = 1_u64; let b = 0_u64; let c = 0_u64; " ++
-    "store(slot: &b, value: r^[i]); store(slot: &c, value: r^[i]); let sum = b +wrap c;")
+    "store(slot: &b, value: r^[i]); store(slot: &c, value: r^[i]); " ++
+    (if mixed then "let d = r^[i]; " else "") ++ "let sum = b +wrap c;")
   let some inp := inputsFrom (headText ++ txt) | throw "no inputs"
   let .ok plain := readBodies inp | throw "no plain body"
   let c : SiteCode := ⟨{ source := inp.src, params := plain.params inp.tc inp.prm },
-    [{ fn := "main", first := [5], count := 2 }]⟩
+    [{ fn := "main", first := [5], count := if mixed then 3 else 2 }]⟩
   let .ok bodies := readLaunched inp c.sites | throw "no launched body"
   let ms := schedule c {} (fun _ _ => 0) 100 (Machine.start c)
   let mut seen := []
@@ -345,11 +357,17 @@ private def directIndex : Except String Unit := do
     let src := (m.asStatements c).store
     let same := fun act name => (Place.binding act name).renamed g == Place.binding f.readAct name
     let wrong := homeIn f.point.inside f.act x
-    unless n == 1 && same (home x) x && same (home k) k && !same wrong x && !same wrong k do
+    unless n == 1 && same (home x) x == !mixed && same (home k) k && !same wrong x && !same wrong k do
       throw "bad holder correspondence"
     let some (.ref original _) := m.store.get? (Place.binding a x) | throw "no original reference"
     let some (.ref copy _) := m.store.get? (Place.binding wrong x) | throw "no copy"
     unless original == copy do throw "different copy"
+    if mixed then
+      let [(a', w)] := m.running | throw "no unique exchange"
+      unless w.base == a && w.region == [7] && w.given.contains x && a' != f.act && same a' x do
+        throw "wrong waiting member"
+      let some (.ref later _) := m.store.get? (Place.binding a' x) | throw "no waiting copy"
+      unless later == original do throw "wrong waiting copy"
     let q := Query.ltLen i { p with steps := [.deref] }
     unless q.holds inp.tc v m.store (home x) && q.answerHolds inp.tc v src f.readAct do throw "no length"
     let some (.one target) := concretize inp.tc v m.store (home x) p | throw "no actual selection"
@@ -368,6 +386,7 @@ private def directIndex : Except String Unit := do
   unless seen == [[5], [6]] && (ms.getLast?.bind (·.ended)).isSome do throw s!"incomplete {repr seen}"
 
 #eval show IO Unit from do
-  if let .error why := directIndex then throw (IO.userError why)
+  for mixed in [false, true] do
+    if let .error why := directIndex mixed then throw (IO.userError s!"mixed={mixed}: {why}")
 
 end Kernel.ReadBodies.Fixtures
