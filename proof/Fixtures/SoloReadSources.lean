@@ -172,6 +172,6 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
       post.headers (y, 0) = (h.leave w f).headers f.act := by
   dsimp only
   rw [← L.handoff_eq h]
-  exact L.inherits h flow
+  exact L.inheritsLedger h flow
 
 end SoloReadSources

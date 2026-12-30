@@ -1,5 +1,6 @@
 import Whitefoot.SoloOffsets
 import Whitefoot.CallProof.Climb
+import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.SafetyProof.MemberLaunch
 import Whitefoot.SafetyProof.LaunchValues
@@ -125,14 +126,17 @@ theorem extend_pair (a : Visit c env (ms j) f k p h) (prior : SelectedPrefix c e
     (b : Visit c env (ms j) f l q h) :
     ∃ path choices, SelectedPrefix c env path choices (j+1) ∧
       (∀ i ≤ j, path i = ms i) ∧ (∀ i < j, choices i = ss i) ∧
-      a.first = path (j+1) ∧ b.first = path (j+1) := by
-  obtain ⟨st, _, _, step⟩ := a.begins.launch
+      a.first = path (j+1) ∧ b.first = path (j+1) ∧
+      ∃ st : Strand SourcePt, choices j = .strand st.id ∧
+        (ms j).strand? st.id = some st ∧ st.frames.head? = some f := by
+  obtain ⟨st, look, top, step⟩ := a.begins.launch
   let path := fun i => if i ≤ j then ms i else a.first
   let choices := fun i => if i < j then ss i else StepSource.strand st.id
   have old (i) (le : i ≤ j) : path i = ms i := ite_eq_left le
   have taken (i) (lt : i < j) : choices i = ss i := ite_eq_left lt
   have next : path (j+1) = a.first := ite_eq_right (Nat.not_succ_le_self j)
-  refine ⟨path, choices, ?_, old, taken, next.symm, (a.same_first prior.reaches b).symm.trans next.symm⟩
+  refine ⟨path, choices, ?_, old, taken, next.symm, (a.same_first prior.reaches b).symm.trans next.symm,
+    st, ite_eq_right (Nat.lt_irrefl _), look, top⟩
   have cut : SelectedPrefix c env path choices j := by
     refine ⟨(old 0 (Nat.zero_le _)).trans prior.start, fun i lt => ?_⟩
     rw [old i (Nat.le_of_lt lt), taken i lt, old (i+1) lt]
@@ -172,15 +176,23 @@ theorem paired {R : Reader} {src : SourceProgram} {start : EntryStart} {received
       ∃ st es cs next ka kb,
         ∃ left : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next a.strand ka,
         ∃ right : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next b.strand kb,
+        choices j = .strand st.id ∧
         ka.index = k ∧ kb.index = l ∧ MemberEntry.Entry a.first a.strand ka ∧ MemberEntry.Entry b.first b.strand kb ∧
         (LaunchInputs w src start received cut.run left → BirthValues w src start received cut.run left) ∧
         (LaunchInputs w src start received cut.run right → BirthValues w src start received cut.run right) := by
-  obtain ⟨path, choices, cut, history, selection, first, second⟩ := a.extend_pair prior b
+  obtain ⟨path, choices, cut, history, selection, first, second, actor, chosen, look, top⟩ := a.extend_pair prior b
   have atCut := history j (Nat.le_refl _)
   obtain ⟨ka, st, es, cs, next, ia, ea, left⟩ := indexed_at a cut.run atCut first
   obtain ⟨kb, st', es', cs', next', ib, eb, right⟩ := indexed_at b cut.run atCut second
   obtain ⟨x, _, _, ⟨_, xs⟩, _, _, row⟩ := left.site
   obtain ⟨y, _, _, ⟨_, ys⟩, _, _, row'⟩ := right.site
+  obtain ⟨_, frames⟩ := List.head?_eq_some_iff.mp top
+  rw [← atCut] at look
+  have executing := ((FrameReach.struct_reaches (cut.run.started (Nat.le_succ j))).apart
+    actor (List.mem_of_find?_eq_some look) st (List.mem_of_find?_eq_some x)
+    f.act (List.mem_append_left _ (head_framed frames))).1 f.act
+    (List.mem_append_left _ (head_framed xs)) rfl
+  rw [executing] at chosen
   have same := ((FrameReach.struct_reaches (cut.run.started (Nat.le_succ j))).apart
     st (List.mem_of_find?_eq_some x) st' (List.mem_of_find?_eq_some y)
     f.act (List.mem_append_left _ (head_framed xs))).1 f.act
@@ -189,8 +201,51 @@ theorem paired {R : Reader} {src : SourceProgram} {start : EntryStart} {received
   cases Option.some.inj (x.symm.trans y)
   cases row.symm.trans row'
   exact ⟨path, choices, cut, history, selection, first, second, _, _, _, _, ka, kb, left, right,
-    ia, ib, ea, eb, launchValues w accepted base cut.run left, launchValues w accepted base cut.run right⟩
+    chosen, ia, ib, ea, eb, launchValues w accepted base cut.run left, launchValues w accepted base cut.run right⟩
 
 #print axioms paired
 
 end Kernel.SoloOffset.Visit
+
+namespace Kernel.CallProof.MemberLaunch
+
+variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {st : Strand SourcePt} {f : Frame SourcePt}
+    {es : List (SourcePt × List (String × Held))} {cs : List Cell} {next : SourcePt}
+    {y : StrandId} {k : MemberKey}
+
+theorem handoff_eq (L : MemberLaunch c env ms n j st f es cs next y k) (h : Ledger) :
+    h.handoff c.code.base.params c.code.base.source (ms j) f (ms (j+1)) =
+      h.step c.code.base.params c.code.base.source (ms j) (.strand st.id) (ms (j+1)) := by
+  obtain ⟨lookup, pending, mode, ⟨_, frames⟩, _⟩ := L.site
+  apply Ledger.stepFrame_eq
+  simp [rowFrame?, lookup, pending, mode, frames]
+
+theorem child_record (L : MemberLaunch c env ms n j st f es cs next y k) :
+    (y, 0) ∉ (ms j).store.acts ∧
+      firstAmong ((ms (j+1)).members.drop (ms j).members.length) (y, 0) = true := by
+  have entry := L.installed.entry k.index _ (List.getElem?_eq_getElem L.index)
+  obtain ⟨_, store, evs, run⟩ := L.running
+  obtain ⟨_, batch, _, members, _⟩ := (Launch.takenExact run L.choice L.begins.begins.step).batch
+  have base : (Launch.prepare (ms j) st.id f.origin store evs).members = (ms j).members :=
+    FrameSample.afterRow_members _ _ _ _
+  rw [L.id]
+  refine ⟨entry.2.1, ?_⟩
+  rw [members, batch.members, base, List.drop_left, Launch.preparedCount]
+  simp only [firstAmong, beq_self_eq_true, Bool.true_and, List.any_eq_true, beq_iff_eq]
+  exact ⟨_, List.mem_of_getElem? (Launch.recordAt _ _ _ _ _ _ _ L.index), rfl⟩
+
+theorem inheritsLedger (L : MemberLaunch c env ms n j st f es cs next y k)
+    (h : Ledger) {w : RefFlow} (flow : flowOf c.code.base.params c.code.base.source f.point = some w) :
+    let post := h.handoff c.code.base.params c.code.base.source (ms j) f (ms (j+1))
+    post.refs (y, 0) = (h.leave w f).refs f.act ∧
+      post.headers (y, 0) = (h.leave w f).headers f.act := by
+  obtain ⟨fresh, added⟩ := L.child_record
+  have both := Ledger.inherited (L := h) (flow := flowOf c.code.base.params c.code.base.source)
+    (f := f) (m := ms j) (n := ms (j+1)) flow fresh added
+  exact ⟨funext both.1, funext both.2⟩
+
+#print axioms handoff_eq
+#print axioms inheritsLedger
+
+end Kernel.CallProof.MemberLaunch
