@@ -38,3 +38,31 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: seen);
 }
 ```
+
+## 关闭共享句柄要移交它，只有最后一个句柄能取回状态
+
+`shared_close` 消耗一个 `Shared<T>`。还有别的句柄时返回 `None`，正在访问对象的 `atomic` 也算一个句柄。关闭最后一个句柄时返回 `Some`，里面的值归调用者，对象的共享期已经结束。
+
+能过：假如入口收到的是唯一的句柄，下面先分出一个句柄，关掉它得到 `None`，再关闭原来的句柄，取回取消状态。关闭本身不会触发取消。
+
+```whitefoot
+alias CancelState = std::time::CancelState;
+
+fn main(h: Shared<CancelState>) -> result: Option<CancelState> pure waits {
+  let other = shared_share::<CancelState>(shared: &h);
+  let first = shared_close::<CancelState>(shared: move other);
+  return shared_close::<CancelState>(shared: move h);
+}
+```
+
+被拒：第二次关闭时少了 `move`，共享句柄不能复制。
+
+```whitefoot reject OWN-16
+alias CancelState = std::time::CancelState;
+
+fn main(h: Shared<CancelState>) -> result: Option<CancelState> pure waits {
+  let other = shared_share::<CancelState>(shared: &h);
+  let first = shared_close::<CancelState>(shared: move other);
+  return shared_close::<CancelState>(shared: h);
+}
+```
