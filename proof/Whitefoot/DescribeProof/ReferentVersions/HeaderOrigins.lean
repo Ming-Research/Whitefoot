@@ -167,7 +167,8 @@ private theorem from_open {s : Nat} {head : SourcePt} {edges : List (SymEdge σ)
 
 /-- Settlement never changes the writes until the final resolution. -/
 private def Initial (c : FnCode σ) (hs : List (SPt × HeaderInfo)) : Prop :=
-  ∀ x ∈ hs, ∃ o, (x.1, o) ∈ c.headers ∧ x.2.writes = (o.header fun _ _ _ => none).writes
+  ∀ x ∈ hs, ∃ o, (x.1, o) ∈ c.headers ∧ x.2.name = o.info.name ∧
+    x.2.writes = (o.header fun _ _ _ => none).writes
 
 private theorem rounds (gone : List (SPt × String)) :
     ∀ n hs result, Initial c hs → c.rounds gone n hs = some result → Initial c result
@@ -202,18 +203,21 @@ private def Settled (c : FnCode σ) (s : Nat) (hs : List (SPt × HeaderInfo)) : 
     (x.2.writes = (o.header fun _ _ _ => none).writes ∨
       ∃ prior, FinalRound c s prior ∧ x.2.writes = (o.header (resolve c prior)).writes)
 
+private theorem initial_headers (c : FnCode σ) :
+    Initial c (c.headers.map fun (H, o) => (H, o.header fun _ _ _ => none)) := by
+  intro x hx
+  obtain ⟨⟨H, o⟩, mem, rfl⟩ := List.mem_map.mp hx
+  exact ⟨o, mem, rfl, rfl⟩
+
 private theorem settled {s : Nat} {hs : List (SPt × HeaderInfo)} (eq : c.settle s = some hs) :
     Settled c s hs := by
-  have first : Initial c (c.headers.map fun (H, o) => (H, o.header fun _ _ _ => none)) := by
-    intro x hx
-    obtain ⟨⟨H, o⟩, mem, rfl⟩ := List.mem_map.mp hx
-    exact ⟨o, mem, rfl⟩
+  have first := initial_headers c
   unfold FnCode.settle at eq
   dsimp only at eq
   split at eq
   · cases eq
     intro x hx
-    obtain ⟨o, mem, same⟩ := first x hx
+    obtain ⟨o, mem, _, same⟩ := first x hx
     exact ⟨o, mem, .inl same⟩
   · obtain ⟨prior, done, rfl⟩ := Option.map_eq_some_iff.mp eq
     obtain ⟨initial, empty⟩ := settling first _ _ _ _ done
@@ -223,7 +227,7 @@ private theorem settled {s : Nat} {hs : List (SPt × HeaderInfo)} (eq : c.settle
     split
     · rename_i o found
       exact ⟨o, RootTypes.lookup_mem found, .inr ⟨prior, ⟨done, empty⟩, rfl⟩⟩
-    · obtain ⟨o, origin, same⟩ := initial (H, h) mem
+    · obtain ⟨o, origin, _, same⟩ := initial (H, h) mem
       exact ⟨o, origin, .inl same⟩
 
 private theorem opened_part {hs : List (SPt × HeaderInfo)} {part : HeaderPart σ}
@@ -244,9 +248,9 @@ private theorem opened_part {hs : List (SPt × HeaderInfo)} {part : HeaderPart �
       exact ⟨e.dst, o, opened, rfl, rfl⟩
   · cases found
 
-private theorem source_open {sig : EntrySig σ} (entry : sp.entry f = some sig)
+private theorem source_part {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {y : SPt} (mem : (y, o) ∈ (buildFn prm sp src f []).headers) :
-    ∃ head, Kernel.headerOf prm sp src f y.pos head (liveEdges prm sp src f) = some o := by
+    ∃ part, fnHeaderPart prm sp src f [] y.pos = some part ∧ part.2.2.2.2 = (y, o) := by
   have headers : (buildFn prm sp src f []).headers =
       ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f [])).map (·.2.2.2.2) := by
     unfold buildFn
@@ -255,10 +259,32 @@ private theorem source_open {sig : EntrySig σ} (entry : sp.entry f = some sig)
   rw [headers] at mem
   obtain ⟨part, hp, eq⟩ := List.mem_map.mp mem
   obtain ⟨pos, _, found⟩ := List.mem_filterMap.mp hp
-  obtain ⟨head, opened, fromSource, atPoint, _⟩ := opened_part found
+  obtain ⟨_, opened, _, atPoint, _⟩ := opened_part found
   have same : (y, o) = (headerPt f pos, opened) := eq.symm.trans atPoint
   cases same
+  exact ⟨part, found, atPoint⟩
+
+private theorem source_open {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {y : SPt} (mem : (y, o) ∈ (buildFn prm sp src f []).headers) :
+    ∃ head, Kernel.headerOf prm sp src f y.pos head (liveEdges prm sp src f) = some o := by
+  obtain ⟨part, found, eq⟩ := source_part entry mem
+  obtain ⟨head, _, fromSource, atPoint, _⟩ := opened_part found
+  rw [(Prod.mk.inj (eq.symm.trans atPoint)).2]
   exact ⟨head, fromSource⟩
+
+theorem FinalRound.name {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {hs : List (SPt × HeaderInfo)} {s : Nat}
+    (round : FinalRound (buildFn prm sp src f []) s hs) {y : SPt} {h : HeaderInfo}
+    (mem : (y, h) ∈ hs) (found : (buildFn prm sp src f []).headers.lookup y = some o) :
+    h.name = o.info.name := by
+  obtain ⟨initial, _⟩ := settling (initial_headers _) _ _ _ _ round.1
+  obtain ⟨other, old, name, _⟩ := initial _ mem
+  obtain ⟨part, one, left⟩ := source_part entry old
+  obtain ⟨part', two, right⟩ := source_part entry (RootTypes.lookup_mem found)
+  have eq := Option.some.inj (one.symm.trans two)
+  subst part'
+  rw [← (Prod.mk.inj (left.symm.trans right)).2]
+  exact name
 
 /-- Recover the open header at this same loop position, after table
 lookup, deduplication, scope filtering and all summary rounds. -/
