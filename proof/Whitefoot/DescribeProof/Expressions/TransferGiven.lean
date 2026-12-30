@@ -177,4 +177,52 @@ theorem transfer_given (H : Known w permits src env start received m prior) (rea
   exact ⟨.inr (.inr ⟨_, _, _, rfl⟩), fun _ =>
     ⟨fun b hb ref => (kinds b hb).symm.trans ref, fun b hb none_ _ => (kinds b hb).symm.trans none_⟩⟩
 
+/-- The symbolic declaration passes exactly the operands of the
+physical row. The name check also rules out truncation in either zip. -/
+theorem declared_tail {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {fn : SourceFn} {e : Tree} {dc : DeclaredCall σ}
+    (resolved : declaredTail? prm sp src fn e = some dc) :
+    sp.declared dc.callee = some dc.decl ∧ dc.callee = fn.name ∧
+    dc.args.map (·.1) = fn.modes.map (·.1) ∧
+    tailArgs prm src fn e = some (dc.args.map (·.2)) := by
+  unfold declaredTail? at resolved
+  obtain ⟨as, actual, rest⟩ := Option.bind_eq_some_iff.mp resolved
+  obtain ⟨d, decl, made⟩ := Option.bind_eq_some_iff.mp rest
+  dsimp only at made
+  split at made
+  · rename_i check
+    obtain ⟨order, size⟩ := check
+    obtain rfl := Option.some.inj made
+    exact ⟨decl, rfl, (List.map_fst_zip (Nat.le_of_eq size)).trans order,
+      actual.trans (congrArg some (List.map_snd_zip (Nat.le_of_eq size.symm)).symm)⟩
+  · cases made
+
+/-- Use the resolved declaration at the row that actually evaluates the
+arguments, including the successor of a whole-statement join. -/
+theorem transfer_taken (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (phase : (CallPoints.At R src f.point fn tree rd fuel written ∧ startsWhole fn.body = false) ∨
+      (f.point.phase = 16 ∧ ∃ pi fuel', posInfo fn f.point.pos = some pi ∧
+        listStage? (R.params src) (R.source src) f.point.fn pi.stmt f.point.phase = none ∧
+        statementRead (R.params src) (R.source src) fn f.point = some (tree, rd.names, fuel')))
+    {e : Tree} (kind : tree.prod = "return_stmt")
+    (sole : tree.kids.filter (·.prod == "expr") = [e])
+    (resolved : declaredTail? (R.params src) (R.stateParams src) (R.source src) fn e = some dc)
+    (outside : atomicAround fn.body f.point.pos = none)
+    (hf : fn ∈ (R.source src).fns)
+    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    (state : R.stateAt src (SPt.of f.point) = some st)
+    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
+    (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
+    {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (evaluates : c.evaluatesArguments = true) :
+    ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
+  obtain ⟨decl, callee, order, actual⟩ := declared_tail resolved
+  obtain ⟨pt, fuel', row⟩ :=
+    transfer_row H ready found fn_ phase kind sole actual outside ran evaluates
+  exact transfer_given H ready found hf fn_ reading state stands listed decl callee order typed read row ran
+
 end Kernel.DescribeProof.CallTaken
