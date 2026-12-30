@@ -644,21 +644,11 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     (refers : (R.setting src).referent tr = some ty)
     (one : ((S.applyAll init).targetsOf (S.applyAll init).nodes.length ref).filter
       (RefTarget.selected w (evalAll (R.setting src) w (S.applyAll init))) = [t]) :
-    RunOrigins (S.applyAll init) w c t.root h ty ∨
-    ∃ pre producer since name b mid v,
-      init = pre ++ producer :: since ∧ mainName producer = some name ∧
-      ¬ RootedInterval (S.applyAll pre) producer name ∧
-      ¬ HeldSlice (S.applyAll pre) producer name ∧
-      ¬ HeldRunPart (S.applyAll pre) producer v ∧
-      ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
-      ActsTaken (R.setting src) S pre a b inputs mid ∧
-      FromAct (S.applyAll pre) producer b c mid v ∧
-      let T := (S.applyAll pre).perform producer
-      CoversUnder (R.setting src) T c v ∧ Later T (S.applyAll init) v w ∧
-      contentIn (evalAll (R.setting src) v T) (T.canon name) = some h ∧
-      T.tyOf (T.canon name) = some tr ∧
-      (T.targetsOf T.nodes.length name).filter (RefTarget.selected v (evalAll (R.setting src) v T)) = [t] ∧
-      (RunOrigins T v c t.root h ty → RunOrigins (S.applyAll init) w c t.root h ty) := by
+    ¬ PendingParent S init a c inputs ref → RunOrigins (S.applyAll init) w c t.root h ty := by
+  obtain ⟨n, size⟩ : ∃ n, init.length = n := ⟨_, rfl⟩
+  induction n using Nat.strongRecOn generalizing init rest act c out w ref tr ty h t
+  rename_i n ih
+  intro resolved
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
   obtain ⟨ok, next⟩ := RootTypes.formed_append formed
@@ -702,17 +692,45 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     ← later.names name known, targets_canon _ (canon_of_has later.after present),
     filter_later later known has_] at one
   have produced := from_one step v hv
-  by_cases rooted : RootedInterval (S.applyAll pre) producer name
-  · left
-    rw [split]
-    obtain ⟨len, root, path, result, mode, lo, hi, parentRef, e, rfl, bound⟩ := rooted
+  have atCut : ParentProducer S (pre ++ producer :: since) a c inputs ref pre producer name b v :=
+    ⟨since, mid, rfl, main, canonical, first, produced, cv⟩
+  rw [List.append_assoc] at edge
+  have earlier := onEdge_after edge first
+  have sourcePaths : ∀ {source : String}, source ∈ producer.divides →
+      ∀ {z}, mid z → CoversUnder (R.setting src) (S.applyAll pre) b z →
+      PassedLive.ParentValid (S.applyAll pre) b z source →
+      (S.applyAll pre).placesKnown source = true →
+      ∀ {g rt base target ver}, contentIn (evalAll (R.setting src) z (S.applyAll pre))
+        ((S.applyAll pre).canon source) = some g →
+      (S.applyAll pre).tyOf ((S.applyAll pre).canon source) = some rt →
+      (R.setting src).referent rt = some base →
+      ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length source).filter
+        (RefTarget.selected z (evalAll (R.setting src) z (S.applyAll pre))) = [target] →
+      (S.applyAll pre).rootVer target.root = some ver →
+      RunOrigins (S.applyAll pre) z b target.root g base := by
+    intro source member z input cover valid places g rt base target ver content type refer picked currentVer
+    by_cases holders : (S.applyAll pre).holdersOf source ≠ []
+    · obtain ⟨_, _, ready, _⟩ := given.run_operands_at earlier input cover
+      exact RunOrigins.held prem.laws well ready.plain valid holders places content type refer picked currentVer
+    have noHolder : (S.applyAll pre).holdersOf source = [] := Classical.byContradiction holders
+    have makes : ActsMake pre source := Classical.byContradiction fun absent =>
+      resolved (.missing atCut member noHolder absent)
+    have shorter : pre.length < n := by
+      rw [List.length_append, List.length_cons] at size
+      omega
+    have args : Formed.ArgumentActs pre := fun x mem => evals x (List.mem_append_left _ mem)
+    exact ih pre.length shorter (init := pre) (rest := since ++ act :: rest) (act := producer)
+      (c := b) (out := mid) (w := z) (ref := source) (tr := rt) (ty := base) (h := g) (t := target)
+      (size := rfl) edge first args makes member noHolder input cover content type refer picked
+      (fun pending => resolved (.earlier atCut member noHolder pending))
+  by_cases rooted : IntervalSourceAct producer name
+  · rw [split]
+    obtain ⟨len, root, path, result, mode, lo, hi, parentRef, e, rfl⟩ := rooted
     obtain ⟨_, _, source⟩ := KnownReferents.FixedSource.interval stepOk
     unfold State.tyOf at typed
     rw [source.canon, source.node] at typed
     have sameTy : result = tr := Option.some.inj typed
     subst result
-    rw [List.append_assoc] at edge
-    have earlier := onEdge_after edge first
     cases parentRef with
     | none =>
       have entry : HasEntry (S.applyAll pre) := by
@@ -739,14 +757,13 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
           obtain ⟨places, parentTy, picked, unique, sameRoot, _, currentVer⟩ :=
             RunOrigins.interval_parent prem.laws well ready keptAt stepOk refers held
           rw [← sameRoot]
-          exact (RunOrigins.held prem.laws well ready.plain valid (bound parentRef rfl)
+          exact (sourcePaths (source := parentRef) List.mem_cons_self input cover valid
             places held parentTy refers unique currentVer).later supplied)
       obtain rfl : target = t := (List.cons.inj (selected.symm.trans one)).1
       exact origin.later later
-  · by_cases projected : HeldRunPart (S.applyAll pre) producer v
-    · left
-      rw [split]
-      obtain ⟨x, ref', path, result, rfl, holders, ordinary, runs⟩ := projected
+  · by_cases projected : RunPartSource (S.applyAll pre) producer v
+    · rw [split]
+      obtain ⟨x, ref', path, result, rfl, ordinary, runs⟩ := projected
       have sameName : x = name := Option.some.inj main
       subst x
       have source := (KnownReferents.FixedSource.part stepOk).1
@@ -754,26 +771,21 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
       rw [source.canon, source.node] at typed
       have sameTy : result = tr := Option.some.inj typed
       subst result
-      rw [List.append_assoc] at edge
       refine RunOrigins.later ?_ later
       refine RunOrigins.projected_run prem.laws well stepOk ordinary runs produced cv value refers one ?_
       intro u input cover valid places target _ rootVer g rt base held parentTy reference picked
-      obtain ⟨_, _, ready, _⟩ := given.run_operands_at (onEdge_after edge first) input cover
-      exact RunOrigins.held prem.laws well ready.plain valid holders places held parentTy reference picked rootVer
-    · by_cases slice : HeldSlice (S.applyAll pre) producer name
-      · left
-        rw [split]
-        obtain ⟨len, parentRef, mode, lo, hi, result, e, rfl, holders⟩ := slice
+      exact sourcePaths (source := ref') List.mem_cons_self input cover valid places held parentTy reference picked rootVer
+    · by_cases slice : SliceSourceAct producer name
+      · rw [split]
+        obtain ⟨len, parentRef, mode, lo, hi, result, e, rfl⟩ := slice
         have source := KnownReferents.FixedSource.slice stepOk
         unfold State.tyOf at typed
         rw [source.canon, source.node] at typed
         have sameTy : result = tr := Option.some.inj typed
         subst result
-        rw [List.append_assoc] at edge
         refine RunOrigins.later ?_ later
         refine (RunOrigins.slice_output prem.laws well stepOk produced cv value refers one ?_).2
         intro u input cover _ valid target picked
-        obtain ⟨_, _, ready, _⟩ := given.run_operands_at (onEdge_after edge first) input cover
         obtain ⟨places, ⟨_, rootVer⟩, rangeType⟩ :=
           RunOrigins.slice_input prem.laws stepOk (fun _ _ _ content => by
             have checks := stepOk
@@ -786,17 +798,13 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
             exact ⟨target, member, selected_range_run well checks.1.2 present content picked⟩) picked
         constructor
         · intro base es keys held
-          exact RunOrigins.held prem.laws well ready.plain valid holders places held
+          exact sourcePaths (source := parentRef) List.mem_cons_self input cover valid places held
             (rangeType base es keys held) refers picked rootVer
         · intro base keys storage held type
           obtain ⟨_, parentTy, reference⟩ := Option.bind_eq_some_iff.1 type
-          exact RunOrigins.held prem.laws well ready.plain valid holders places held
+          exact sourcePaths (source := parentRef) List.mem_cons_self input cover valid places held
             parentTy reference picked rootVer
-      · right
-        refine ⟨pre, producer, since, name, b, mid, v, rfl, main, rooted, slice, projected,
-          canonical, first, produced, ?_⟩
-        rw [split]
-        exact ⟨cv, later, value, typed, one, fun origin => origin.later later⟩
+      · exact False.elim (resolved (.unsupported atCut rooted slice projected))
 
 /-- Both kinds of division use the same holder or earlier producer.
 The selected target supplies the root even for an empty parent. -/
@@ -823,13 +831,8 @@ theorem OperandPremises.divided_paths (given : OperandPremises env start receive
   by_cases holders : (S.applyAll init).holdersOf ref ≠ []
   · exact RunOrigins.held laws wf plain valid holders known value typed refers one current
   have pending := available.resolve_left holders
-  rcases given.parent_paths edge taken evals made parent (Classical.byContradiction holders)
-      holds covered value typed refers one with
-    origin | ⟨pre, producer, since, n, d, mid, v, split, named, indirect, unsliced, other, canonical,
-      prefixActs, produced, cv, _⟩
-  · exact origin
-  · exact False.elim (pending ⟨pre, producer, since, n, d, mid, v, split, named, indirect, unsliced, other,
-      canonical, prefixActs, produced, cv⟩)
+  exact given.parent_paths edge taken evals made parent (Classical.byContradiction holders)
+    holds covered value typed refers one pending
 
 end Edge
 

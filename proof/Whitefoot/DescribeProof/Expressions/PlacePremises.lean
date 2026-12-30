@@ -284,19 +284,18 @@ def SelectedRunAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : 
   ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] →
     t.capture.isRun = true
 
-/-- A projection of an element from a bound range. The projected
-reference itself need not have a holder. -/
-def HeldRunPart {σ : StateSetting} (S : State σ) (act : Act σ) (w : SValuation) : Prop :=
+/-- Classify the producer independently of whether its own parent
+has a holder. Each divided operand is checked at the shorter prefix. -/
+def RunPartSource {σ : StateSetting} (S : State σ) (act : Act σ) (w : SValuation) : Prop :=
   ∃ name parent path result, act = .refPart name parent path result ∧
-    S.holdersOf parent ≠ [] ∧ HeldReferences.PartOrdinary S parent path ∧
-    SelectedRunAt (S.perform act) w parent
+    HeldReferences.PartOrdinary S parent path ∧ SelectedRunAt (S.perform act) w parent
 
-/-- An earlier interval can start at storage or divide a range
-held at its own production cut. No holder is needed at the later use. -/
-def RootedInterval {σ : StateSetting} (st : State σ) (act : Act σ) (name : String) : Prop :=
+def IntervalSourceAct {σ : StateSetting} (act : Act σ) (name : String) : Prop :=
   ∃ len root path result mode lo hi parent e,
-    act = .formRange name len root path result (.interval mode lo hi parent) e ∧
-    ∀ ref, parent = some ref → st.holdersOf ref ≠ []
+    act = .formRange name len root path result (.interval mode lo hi parent) e
+
+def SliceSourceAct {σ : StateSetting} (act : Act σ) (name : String) : Prop :=
+  ∃ len ref mode lo hi tr e, act = .slice name len ref mode lo hi tr e
 
 /-- The range case of a slice needs a target witnessing its type.
 This fact follows from the base cut independently of any holder. -/
@@ -306,24 +305,32 @@ def SliceRuns {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
       ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
-/-- The earlier slice reads a held source. Its actual selection
-classifies a range at the input of that slice. -/
-def HeldSlice {σ : StateSetting} (st : State σ) (act : Act σ) (name : String) : Prop :=
-  ∃ len ref mode lo hi tr e, act = .slice name len ref mode lo hi tr e ∧ st.holdersOf ref ≠ []
-
-/-- The remaining producer must have given the very name used at
-division, up to canonicalization. An endpoint's unrelated reference
-does not suffice. -/
-def PendingParent {σ : StateSetting} (S : State σ) (init : List (Act σ))
-    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (ref : String) : Prop :=
-  ∃ pre producer since name b mid v,
-    init = pre ++ producer :: since ∧ mainName producer = some name ∧
-    ¬ RootedInterval (S.applyAll pre) producer name ∧
-    ¬ HeldSlice (S.applyAll pre) producer name ∧
-    ¬ HeldRunPart (S.applyAll pre) producer v ∧
+/-- Match the canonical operand to an actual covered producer, retaining
+the arrival at its input for the next step back. -/
+def ParentProducer {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (ref : String)
+    (pre : List (Act σ)) (producer : Act σ) (name : String) (b : ArrivalAt σ) (v : SValuation) : Prop :=
+  ∃ since mid, init = pre ++ producer :: since ∧ mainName producer = some name ∧
     ((S.applyAll pre).perform producer).canon name = (S.applyAll init).canon ref ∧
     ActsTaken σ S pre a b inputs mid ∧ FromAct (S.applyAll pre) producer b c mid v ∧
     CoversUnder σ ((S.applyAll pre).perform producer) c v
+
+/-- Only an unsupported producer, a missing source name, or a pending
+source of an earlier division needs an external path argument. -/
+inductive PendingParent {σ : StateSetting} (S : State σ) :
+    List (Act σ) → ArrivalAt σ → ArrivalAt σ → (SValuation → Prop) → String → Prop where
+  | unsupported {init a c inputs ref pre act name b v}
+      (atCut : ParentProducer S init a c inputs ref pre act name b v)
+      (interval : ¬ IntervalSourceAct act name) (slice : ¬ SliceSourceAct act name)
+      (part : ¬ RunPartSource (S.applyAll pre) act v) : PendingParent S init a c inputs ref
+  | missing {init a c inputs ref pre act name b v source}
+      (atCut : ParentProducer S init a c inputs ref pre act name b v)
+      (parent : source ∈ act.divides) (empty : (S.applyAll pre).holdersOf source = [])
+      (absent : ¬ ActsMake pre source) : PendingParent S init a c inputs ref
+  | earlier {init a c inputs ref pre act name b v source}
+      (atCut : ParentProducer S init a c inputs ref pre act name b v)
+      (parent : source ∈ act.divides) (empty : (S.applyAll pre).holdersOf source = [])
+      (pending : PendingParent S pre a b inputs source) : PendingParent S init a c inputs ref
 
 /-- A parent without a holder is handled locally whenever the prefix
 walk can only reach producers with established origins. -/
