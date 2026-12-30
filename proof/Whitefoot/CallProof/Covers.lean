@@ -219,8 +219,8 @@ theorem compared_disjoint [DecidableEq T] {st : OverlapAt T} {site : CallSite} {
       cases write
   have clear : (eff5Check st callee site).isNone = true := by rw [ok]; rfl
   rcases pair with h | h
-  · exact .inl ⟨h, ViewsProof.compared_apart clear h write⟩
-  · exact .inr ⟨h, ViewsProof.compared_apart clear h (by rw [Bool.or_comm]; exact write)⟩
+  · exact .inl ⟨h, ViewsProof.compared_apart clear (compared_with_reads (borrowOffsetReads site) h) write⟩
+  · exact .inr ⟨h, ViewsProof.compared_apart clear (compared_with_reads (borrowOffsetReads site) h) (by rw [Bool.or_comm]; exact write)⟩
 
 end
 

@@ -282,6 +282,34 @@ def comparedPairs (effects footprintReads keySets : List CallEffect) : List (Cal
     (effects.filter fun e => e.arg != f.arg).map fun e => (f, e)
   own ++ feet ++ keySets.flatMap fun f => effects.map fun e => (f, e)
 
+/-- Unlike a key set, an evaluated offset is compared only with
+other arguments. It contributes no access to the callee's row. -/
+def borrowOffsetReads (site : CallSite) : List CallEffect :=
+  site.borrowOffsets.map fun (i, p) =>
+    { arg := i, declared := none, access := { write := false, path := p } }
+
+theorem compared_with_reads {effects feet sets : List CallEffect} {pair : CallEffect × CallEffect}
+    (extra : List CallEffect) (h : pair ∈ comparedPairs effects feet sets) :
+    pair ∈ comparedPairs effects (feet ++ extra) sets := by
+  unfold comparedPairs at h ⊢
+  simp only [List.flatMap_append, List.mem_append] at h ⊢
+  rcases h with (own | foot) | key
+  · exact .inl (.inl own)
+  · exact .inl (.inr (.inl foot))
+  · exact .inr key
+
+theorem borrow_offset_pair {site : CallSite} {i : Nat} {p : CodePath}
+    {effects feet sets : List CallEffect} {e : CallEffect}
+    (read : (i, p) ∈ site.borrowOffsets) (effect : e ∈ effects) (other : e.arg ≠ i) :
+    ({ arg := i, declared := none, access := { write := false, path := p } }, e) ∈
+      comparedPairs effects (feet ++ borrowOffsetReads site) sets := by
+  unfold comparedPairs
+  dsimp only
+  refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr ?_))
+  refine ⟨{ arg := i, declared := none, access := { write := false, path := p } },
+    List.mem_append_right _ (List.mem_map.mpr ⟨(i, p), read, rfl⟩), ?_⟩
+  exact List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨effect, by simpa using other⟩, rfl⟩
+
 /-- An EFF-5 rejection, at the call: both substituted paths, and a repair
 [DIAG-5]. -/
 structure Eff5Fail where
@@ -311,7 +339,8 @@ operation and no call, so it never meets this judgment. -/
 def eff5Check [DecidableEq T] [TypeSys T] [ContractReads K] (st : OverlapAt T) (callee : Boundary T K)
     (site : CallSite) : Option Eff5Fail :=
   firstOverlap st
-    (comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
+    (comparedPairs (callAccesses callee site.args)
+      (footprint callee site.args ++ borrowOffsetReads site) (keySetReads site))
 
 /-- `self`'s parameters as the arguments of a call: each reference parameter
 passed as its own root and each value parameter as its own value. -/

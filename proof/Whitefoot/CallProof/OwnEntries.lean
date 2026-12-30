@@ -187,12 +187,12 @@ theorem Linked.ownEntries {self : Boundary T K} {E : Store} {site : CallSite}
     rfl
   rcases own_compared (fs := footprint callee site.args) (ks := keySetReads site) hd hd'
       (.inr ⟨_, _, dd, dd', no, no'⟩) with pair | pair
-  · obtain ⟨l₁, l₂, h₁, h₂, judged⟩ := disjoint_locations (ViewsProof.compared_apart ok_ pair write)
+  · obtain ⟨l₁, l₂, h₁, h₂, judged⟩ := disjoint_locations (ViewsProof.compared_apart ok_ (compared_with_reads (borrowOffsetReads site) pair) write)
     exact finish h₁ h₂ (.inl (trues pair write h₁ h₂ judged))
   · have write' : (d'.access.write || d.access.write) = true := by
       rw [Bool.or_comm]
       exact write
-    obtain ⟨l₂, l₁, h₂, h₁, judged⟩ := disjoint_locations (ViewsProof.compared_apart ok_ pair write')
+    obtain ⟨l₂, l₁, h₂, h₁, judged⟩ := disjoint_locations (ViewsProof.compared_apart ok_ (compared_with_reads (borrowOffsetReads site) pair) write')
     exact finish h₁ h₂ (.inr (trues pair write' h₂ h₁ judged))
 
 /-- The entries' separation at one node of a function and store, from that at

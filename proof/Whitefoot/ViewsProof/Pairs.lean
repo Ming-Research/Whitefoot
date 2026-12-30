@@ -47,6 +47,16 @@ theorem compared_apart {o : OverlapAt T} {pairs : List (CallEffect × CallEffect
     | true => rfl
     | false => rw [d] at no; exact absurd rfl no
 
+/-- Acceptance separates every attributed offset read from every
+write of a different argument, including a by-value move. -/
+theorem borrow_offset_apart {callee : Boundary T K} {o : OverlapAt T} {site : CallSite}
+    {i : Nat} {p : CodePath} {e : CallEffect} (ok : (eff5Check o callee site).isNone = true)
+    (read : (i, p) ∈ site.borrowOffsets) (effect : e ∈ callAccesses callee site.args)
+    (other : e.arg ≠ i) (write : e.access.write = true) :
+    o.disjoint p e.access.path = true := by
+  unfold eff5Check at ok
+  exact compared_apart ok (borrow_offset_pair read effect other) write
+
 /-- Two effects of different arguments, one a write, are disjoint in the
 order asked. -/
 theorem effects_apart {self callee : Boundary T K} {o : OverlapAt T} {args : List CallArg} {feet sets : List CallEffect}
