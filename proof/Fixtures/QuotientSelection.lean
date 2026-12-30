@@ -270,6 +270,26 @@ end QuotientSelection
 namespace QuotientSelection
 open Kernel Kernel.QuotientProof
 
+/-- The three plain names in a division clause are substitution positions.
+No prior publication invariant or name freshness is needed for this fact. -/
+example {src : Source} (st : SiteState src) (name r a b : String) (ty : (siteStateSetting src).Ty)
+    (f : Fact) (hit : f ∈ (siteAct st (.row name r [a,b] ty)).facts) (newFact : f ∉ st.facts)
+    (read : ∀ occ, readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r [a,b] = some occ →
+      occ.op = .div) : Published [f] := by
+  apply published_new_binary st name r a b ty hit newFact
+  intro occ found
+  rw [read occ found]
+  exact .division
+
+/-- A payload base and an operand whose type a nested row needs cannot
+be the variable specialized to an integer. -/
+example (x : String) :
+    ¬ CertSubstOk [x] (.payload (.name x) "Ok" "value") ∧
+    ¬ CertSubstOk [x] (quotient (.name x) (tK 1)) := by
+  constructor
+  · exact fun h => h.2 (show Term.isBoundIn [x] (.name x) from List.mem_cons_self)
+  · exact fun h => h.2.1 List.mem_cons_self
+
 /-- A checked division inherits prior families or introduces a new one
 with admissible binder occurrences. No successful select? is required. -/
 example {src : Source} (st : SiteState src) (name r a b : String) (ty : (siteStateSetting src).Ty)
