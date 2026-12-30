@@ -3,7 +3,7 @@ import Whitefoot.DescribeProof.ArgumentVersions
 import Whitefoot.DescribeProof.HostList
 import Whitefoot.DescribeProof.ReturnFinish
 
-/-! # Scope ends after a host result reaches a binding or an update target -/
+/-! # Delivery of a host result to the caller -/
 
 namespace Kernel.DescribeProof.HostCalls
 
@@ -232,9 +232,9 @@ theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
   exact ⟨b, final, acted.append leaves, same, done⟩
 
 set_option maxHeartbeats 1000000 in
-/-- A statement receives a result directly or through a reserved slot.
+/-- A result goes to a list item, a reserved slot or a direct destination.
 The edge determines which scope ends remain for the walk. -/
-theorem statement_delivery {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
@@ -272,23 +272,26 @@ theorem statement_delivery {R : Reader} {src : SourceProgram} {env : Env} {start
     (last : SameOn (Readable id s strand.holding) atEnd.store after)
     (write : after.put dest (some result.held) = some m.store)
     (writable : ∀ c, dest.root ≠ .constant c)
-    (resumption : Resumed m s strand g f)
-    (frame : f = { g with point := next }) (dst : e.dst = next)
-    {caller : SourceFn} {t stmt : Tree} (here : Here R src made earlier s g strand caller t st inputs)
-    {rd : ActReads (R.setting src)} {fuel : Nat} {l : CallLanding.Landing}
-    (rowed : CallEdges.Rowed caller g.point t stmt)
-    (landed : CallLanding.Landed (R.params src) (R.source src) caller g.point.pos stmt l)
-    (places : l.Dests g.act g.point.pos stmt [dest])
-    (resume : l.next.map (CallLanding.pointOf caller.name) = some next)
-    (lands : CallLanding.EdgeLands rd fuel caller { g.point with phase := 0 } stmt l e c)
+    (answer : env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls = result.held)
+    (callerAt : next.caller = g.point.caller) (dst : e.dst = next)
+    {caller : SourceFn} {t : Tree} (here : Here R src made earlier s g strand caller t st inputs)
+    (landing : CallLanding.Delivered (R.params src) (R.stateParams src) (R.source src) caller g.point t
+      g.act [dest] (.host fn args waits dest writes next) next e c)
     (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) caller)
     (source : e.src = g.point) (called : e.call = some c) :
     ReceivesDelivery R src m prior s f e c st a1 out a2 result := by
-  intro S vs follow
-  have delivered : CallLanding.StatementDelivery (R.params src) (R.source src) caller g.point t g.act [dest] next e c :=
-    ⟨stmt, rd, fuel, l, rowed, landed, places, resume, lands⟩
-  have inside := delivered.inside here.stands
   have own : f.readAct = g.act := row.own.symm.trans here.own
+  rcases landing.2 with statement | ⟨xs, i, second, stage, saved, resumes, land, listed⟩
+  swap
+  · rw [← own] at saved
+    have eq := (List.cons.inj saved).1
+    subst dest
+    exact host_list_delivery h known covered free so ready arrives stage row resumes live source
+      listed land at_ here given post.typed answer replay kept.same.2.1 called host production kept.history delivery
+  have inside := statement.inside here.stands
+  obtain ⟨stmt, rd, fuel, l, rowed, landed, places, resume, lands⟩ := statement
+  obtain ⟨frame, _, resumption, _⟩ := host_arrived h free so.execution ready arrives row callerAt
+  intro S vs follow
   have side := EntryCalls.rowed_side (RootTypes.stmt_derived h.reads here.mem here.stands) rowed
   have resumed := CallLanding.resumed_slots (act := g.act) h.reads (by rw [← here.named]; exact here.fn_)
     here.stands rowed side landed resume
