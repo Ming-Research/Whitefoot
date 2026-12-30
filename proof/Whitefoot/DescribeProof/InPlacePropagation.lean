@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.TupleResult
 import Whitefoot.DescribeProof.InPlaceStore
 import Whitefoot.DescribeProof.Forms.AsideParts
 import Whitefoot.DescribeProof.Forms.Returning.Aside
@@ -675,6 +676,29 @@ variable {R : Reader} {source : SourceProgram} {w : Witness R} {permits : HostPe
   {inputs args : SValuation → Prop} {a : ArrivalAt (R.setting source)}
   {q : SPt} {before tail : List (Act (R.setting source))} {info : CallInfo (R.setting source)}
   {own : List RowEvent} {r : Owned} {entry : RootEntry (R.setting source).toRelSetting}
+
+/-- At the exit the declaration follows the measured call point.
+It writes only the symbolic store and preserves the prefix history. -/
+theorem exit_outcome_declaration {T : State (R.setting source)}
+    (laws : StateLaws (R.setting source)) (wf : T.WellFormed = true) (rooted : T.formalsRooted = true)
+    {x o v ver : String} (decl : (Act.declare x o v ver : Act (R.setting source)).formedIn T = true)
+    (loc : a.place o = some (Place.binding f.readAct o))
+    (mine : ∀ y ∈ T.roots, ∀ p, a.place y.1 = some p →
+      p.root = .binding f.readAct o → p = Place.binding f.readAct y.1)
+    (spares : Spares T f.readAct a o)
+    (value : ∀ u, inputs u → CoversUnder (R.setting source) T a u →
+      contentIn (evalAll (R.setting source) u T) (T.canon v) = some (.owned r) ∧ ValueTyped T u v) :
+    let b := { a with store := a.store.setRoot (.binding f.readAct o) (some (.owned r)) }
+    let d : Act (R.setting source) := .declare x o v ver
+    ActsTaken (R.setting source) T [d] a b inputs (FromAct T d a b inputs) := by
+  intro b d
+  have fresh : FreshPlacement T a (Place.binding f.readAct o) := by
+    intro y mem p atPlace
+    refine FormalsApart.apart_of_root fun eq => ?_
+    rw [mine y mem p atPlace eq] at eq
+    exact OwnWriteTaken.declared_new decl y mem (Root.binding.inj eq).2
+  exact TupleResult.owned_declaration laws wf rooted decl loc fresh value a.history
+    (spares.history r fun _ _ => rfl)
 
 /-- Both propagation branches read the same result node at the operation
 cut. No later write or release enters its validity history. -/

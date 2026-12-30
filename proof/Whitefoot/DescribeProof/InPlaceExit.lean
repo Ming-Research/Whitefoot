@@ -1,3 +1,6 @@
+import Whitefoot.DescribeProof.ClauseReads.Joined
+import Whitefoot.DescribeProof.ClauseReads.ParameterNames
+import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.InPlaceWay
 import Whitefoot.DescribeProof.ClauseReads.Return
@@ -257,6 +260,44 @@ theorem return_operation {w : Witness R} {permits : HostPermits} {env : Env}
   obtain ⟨_, _, _, _, _, _, _, _, op, _, _, _, typed, _⟩ :=
     direct_arguments pr covered formed ex described walks h row into
   exact operation_read h op typed
+
+/-- The symbolic outcome binding is the only extra store root on a
+direct failure. References held at entry reach outside this activation,
+including every element of a range. The history is the actual row's. -/
+theorem failure_end_reads {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed}
+    (pr : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (ready : Ready m s f) {last : ArrivalAt (R.setting src)} {store : Store}
+    {events : List RowEvent} {tmp : String} {r : Owned}
+    (entry : last.entry = (R.reading src m prior s f).entry)
+    (places : last.place = (R.reading src m prior s f).place)
+    (saved : last.store = store.setRoot (.binding f.readAct tmp) (some (.owned r)))
+    (history : last.history = R.history src (m.emit s (events.map RowEvent.toEvKind)).trace) :
+    R.EndReads src f.act f.point.fn last (R.reading src m prior s f) (m.afterRow s store events) := by
+  have lands := pr.lands free so.execution
+  have outside := EntryRecords.reading_outside lands (EntryRows.noTransfer_before lands covered so)
+    so.execution ready
+  refine ⟨entry, fun q sig into _ x param => ⟨congrFun places x, ?_⟩⟩
+  intro p held loc got refers
+  obtain ⟨g, mem, _, declared⟩ := ClauseReads.entry_declared pr.reads into
+  obtain ⟨sig', found, _, params, _⟩ := pr.reads.entry g mem
+  obtain rfl := Option.some.inj (declared.symm.trans found)
+  have own := ClauseReads.parameter_own pr.reads mem (params ▸ param)
+  rw [places, reading_place own] at loc
+  cases loc
+  rw [entry] at got
+  have targets : held.targets = some (heldPlaces held) := by
+    cases held with
+    | owned v => exact absurd rfl (refers v)
+    | ref | range => rfl
+  have apart := (outside x held _ got targets).1
+  refine ⟨fun target selected => ?_, by rw [history, afterRow_events]⟩
+  have off := outside_root (List.all_eq_true.1 apart target selected) tmp
+  rw [saved, Machine.afterRow_store]
+  unfold Store.get?
+  rw [Store.root?_setRoot_other _ _ off]
 
 /-- An exit places the suffix on a step from the call point. Formation
 there uses the state recorded at that point, including readMeasures.
