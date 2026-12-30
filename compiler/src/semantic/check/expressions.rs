@@ -2337,22 +2337,7 @@ impl<'unit> TypeContext<'unit> {
             // [PRE-1] `Entries<V>` is written with the value type, and
             // its element is the `Option<V>` each entry is [SHARE-2].
             CheckedType::Entries { element } => {
-                let entry = self.element_type(element)?;
-                let value = match entry {
-                    CheckedType::Nominal(id) => match &self.nominal(id)?.kind {
-                        CheckedNominalKind::Enum { variants } => {
-                            variants
-                                .iter()
-                                .find_map(|variant| match variant.fields.as_slice() {
-                                    [field] => Some(field.ty),
-                                    _ => None,
-                                })
-                        }
-                        _ => None,
-                    },
-                    _ => None,
-                }
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                let value = self.entries_value(element)?;
                 return Ok(Display::applied("Entries", vec![self.type_display(value, memo)?]));
             }
             CheckedType::Buffer { element } | CheckedType::Segments { element } => {

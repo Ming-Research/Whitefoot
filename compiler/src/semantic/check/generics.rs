@@ -1992,6 +1992,19 @@ impl<'unit> TypeContext<'unit> {
         self.function_templates.push(template);
         Ok(())
     }
+    // [SHARE-2] The element of Entries<V> is the prelude Option<V>.
+    pub(super) fn entries_value(
+        &self,
+        element: super::super::model::CheckedElement,
+    ) -> Result<CheckedType, CheckStop> {
+        if let CheckedType::Nominal(id) = self.element_type(element)?
+            && let Some(PreludeType::Option(value)) = self.prelude_type(id)
+        {
+            return Ok(value);
+        }
+        Err(SemanticCompilerFailure::InvalidResolution.into())
+    }
+
     /// Whether every argument of this type has a concrete identity. Source
     /// nominal identity follows its arguments, not its potentially cyclic
     /// fields; structural element handles are expanded through the inventory.
@@ -2044,6 +2057,9 @@ impl<'unit> TypeContext<'unit> {
                         }
                     }
                 }
+            }
+            CheckedType::Entries { element } => {
+                self.concrete_type_identity(self.entries_value(element)?)?
             }
             CheckedType::Array { element, length } => {
                 length.is_concrete() && self.concrete_type_identity(self.element_type(element)?)?
@@ -2282,6 +2298,13 @@ impl<'unit> TypeContext<'unit> {
                     out.push_str(&text);
                     self.identities.stable.borrow_mut().insert(id, text);
                 }
+            }
+            // Preserve the former Scalar key for schema discovery. Stable
+            // names instead retain the value's module and structural identity.
+            CheckedType::Entries { element } if !ordering => {
+                out.push_str("Entries<");
+                self.write_type_identity(self.entries_value(element)?, out, false, visiting)?;
+                out.push('>');
             }
             CheckedType::Array { element, length } => {
                 out.push_str(if ordering {
