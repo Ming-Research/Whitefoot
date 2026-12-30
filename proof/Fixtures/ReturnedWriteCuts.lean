@@ -387,3 +387,47 @@ example {T : Type} [DecidableEq T] {tc : TypeCells T} {rt : Root → Option T}
 #print axioms Kernel.ReferentVersions.support_machine_end
 
 end ReturnedWriteCuts
+
+namespace ReturnedWriteCuts
+
+open Kernel Kernel.ReferentVersions Kernel.DescribeProof
+
+-- No artificial edit list. Use the actual CallEnds witness, including
+-- its own arguments, for the selected comparison at the machine endpoint.
+example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    {m now made atEnd : Machine SourcePt} {prior past earlier : List (Machine SourcePt)}
+    {s : StrandId} {act : ActId} {g : SourceFn} {body : Body R.BodyTy}
+    {f : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {v : SValuation}
+    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : (SPt.of f.point).fn = g.name)
+    (history : (now :: past) <:+ (m :: prior))
+    (call : CallRow R src past s act made earlier f strand store events ctl)
+    (ends : CallEnds R src (now :: past) s made earlier f store events params atEnd ctl)
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) pre info post)
+    (formed : info.argumentsFormed (st.applyAll pre) = true)
+    (passed : ReturnArgs (R.setting src) (st.applyAll pre) info v params)
+    (S : RowStart (knownOf R src g) body act (st.applyAll pre) a)
+    (entry : a.entry = (R.reading src made earlier s f).entry)
+    (windows : ∀ r d z keys, (st.applyAll pre).formal? r = some d → a.capture d = some (.ref z keys) →
+      ∀ e ∈ body.row, e.cat = .writes → e.path.param = d.parameter →
+      (∃ i, RowStep.measure i ∈ e.path.steps) →
+      (∀ other ∈ body.row, other.cat = .writes → other.path.param = d.parameter →
+        other.path.below <+: e.path.below → other.path.below = e.path.below) →
+      ∃ (c : Place) j t, z.below e.path.below = c.below [j] ∧ j ≠ Layout.slots ∧
+        (d.parameter, t, .ref) ∈ body.params ∧ (∀ x, z.root ≠ .constant x) ∧
+        (∀ rt, RowEdit.addressTy (R.cells src) a.entry rt z = some t →
+          FitsBelow (R.cells src) a.entry rt z →
+          ∃ b u, RowEdit.addressTy (R.cells src) a.entry rt c = some b ∧ (R.cells src).elem b = some u) ∧
+        ownedAt a.store (c.below [j]) = ownedAt made.store (c.below [j])) :
+    MeasuresKeptAtReturn body.row (st.applyAll pre) info v a atEnd.store :=
+  S.measures_at_call h covered free so row hg name history call ends into formed passed entry windows
+
+#print axioms Kernel.ReferentVersions.RowStart.measures_at_call
+
+end ReturnedWriteCuts
