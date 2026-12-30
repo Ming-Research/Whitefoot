@@ -81,6 +81,22 @@ theorem RowPremises.supplied_source (R : RowPremises prog c r env ms p)
 
 variable {Q : Type} {J : Judges Q} {view : LaunchReading SourcePt Q T}
 
+/-- Local correspondence for a binding crossing a call member's boundary.
+The name occurs in the source region and
+the launch view contains the write at the same member index. -/
+def ReceiverListing (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p j t n : Nat)
+    (g : Frame SourcePt) (y : StrandId) (index : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
+  PassedHandBack c r env ms t n s x a →
+  ∀ d name, a.place = Place.binding d name → ¬ BegunFrom c env ms p (y, 0) d →
+    ∃ z fr w f outside, RunningFrame c env (ms t) s z fr ∧ fr.act = x ∧
+      fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase ∧
+      c.code.hasMember w = true ∧ c.code.base.source.fn? w.fn = some f ∧
+      w.bound = boundRefs f w.region outside ∧ name ∈ w.bound ∧ w.owner x name = d ∧
+      ∃ u ∈ ((view.views g.point).member index).accesses, u.own = false ∧ u.use.writes = true ∧
+        (u.place = none ∨ ∃ q dest, u.place = some q ∧ launchDenotes view (ms j) g index q dest ∧
+          dest.covers (Place.binding (w.owner x name) name) = true)
+
 /-- The call induction step for a place passed to the member. Neither
 the ordinary body nor the supplied definition assumes the row claim
 of the current access in order to establish its read witness. -/
