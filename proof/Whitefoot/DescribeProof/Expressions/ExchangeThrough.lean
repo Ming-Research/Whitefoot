@@ -17,6 +17,23 @@ open FormsProof StateProof StateProof.Growing StateProof.Extend HeldReferences
 variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {s u : Store}
   {A : Place → σ.Ty → Prop} {tg : RefTarget} {g : Held} {ty : σ.Ty} {p q : Place}
 
+/-- A typed write strictly below an array begins with a complete slot
+step. If it covers an element of that array, it is that element. -/
+theorem exchange_slot (laws : StateLaws σ) (al : Aligned σ s A) {tp : σ.Ty}
+    (led : HeldReferences.Reached σ s A p tp) {b : Place} (base : HeldReferences.Reached σ s A b ty)
+    (elements : (σ.element ty).isSome = true) (below : b.covers p = true) (proper : b ≠ p)
+    (i : Nat) (over : p.covers (b.below (σ.toRelSetting.slotPath ty i)) = true) :
+    p = b.below (σ.toRelSetting.slotPath ty i) := by
+  obtain ⟨d, rfl, way⟩ := aligned_reached laws al _ _ _ _ base led below
+  rcases ReferencesSelect.leads_first way with ⟨rfl, _⟩ | ⟨step, tail, mid, rfl, first, _⟩
+  · exact absurd (by simp [Place.below]) proper
+  obtain ⟨j, rfl, _⟩ := ReferencesSelect.typeStep_slot laws first elements
+  have pre := (covers_iff.1 over).2
+  have same := pre.eq_of_length (Nat.le_antisymm pre.length_le (by
+    simp only [Place.below, RelSetting.slotPath, List.length_append, List.length_singleton]
+    omega))
+  exact congrArg (fun d => (⟨b.root, d⟩ : Place)) same
+
 /-- For a single referent OP-11 suffices. For a run the first write
 cannot cover the base because a proper element covers the second place.
 Only a write strictly between the base and another element remains. -/
