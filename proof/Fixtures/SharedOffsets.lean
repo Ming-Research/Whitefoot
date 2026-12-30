@@ -251,3 +251,19 @@ example {src : Source} (made : HeldProducts) (st : SiteState src)
   fold_inputs products canonical scale leaves result
 
 end SharedOffsets
+
+namespace SharedOffsets
+open Kernel SiteProductProof
+
+/-- A continuation can establish a product on either side of the call.
+The after list starts with the referent versions delivered by the call. -/
+example {src : Source} (states : List (SPt × SiteState src)) (available : List (SPt × HeldProducts))
+    (p : SPt) (before after : List (Act (siteStateSetting src))) (info : CallInfo (siteStateSetting src))
+    (values : String → Option Int) (st : SiteState src) (found : states.lookup p = some st)
+    (old : ValidProducts values ((available.lookup p).getD []))
+    (args : CheckedRows values st before)
+    (results : CheckedRows values (callContinuation _ (siteActs st before) info) after) :
+    ValidProducts values (productsInto src states available (.continuation p before info after)) :=
+  continuation_valid found old args results
+
+end SharedOffsets
