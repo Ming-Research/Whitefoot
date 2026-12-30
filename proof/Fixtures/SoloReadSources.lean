@@ -276,3 +276,23 @@ example {w : RefFlow} {L : Ledger} {f : Frame SourcePt} {st : Store}
     exact ⟨root, n, stored, value⟩
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel
+
+example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
+    {start last : Machine SourcePt} {initial final : Ledger} {seen : List (Option Nat)}
+    {r : String} {e : LastBound} {i z : Nat}
+    (valid : Launch.Valid start) (path : OffsetsSeen c env y fn os start initial last seen final)
+    (lookup : final.refs (y, 0) r = some e) (value : e.values[i]?.join = some z)
+    (empty : ∀ x old, initial.refs (y, 0) x = some old → old.values[i]?.join ≠ some z)
+    (absent : ∀ u prior l, OffsetsSeen c env y fn os start initial u prior l →
+      ∀ f, rowFrame? u (.strand y) = some f → ∀ w x,
+        flowOf c.code.base.params c.code.base.source f.point = some w →
+          ¬ w.EvaluatedOffset l f u.store x i z) : False := by
+  rcases path.reference_origin valid lookup value with ⟨x, old, found, hit⟩ |
+    ⟨u, prior, l, cut, f, w, x, frame, _, flow, made⟩
+  · exact empty x old found hit
+  · exact absent u prior l cut f frame w x flow made
+
+end SoloReadSources
