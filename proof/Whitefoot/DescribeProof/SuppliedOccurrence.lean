@@ -113,7 +113,9 @@ theorem Incoming.writes (a : Incoming w src env start received m made earlier s 
   simp only [suppliedAt, Bool.and_eq_true] at ok
   apply event_writes ok.1.1.1.1.1.2 a.body a.node a.last
   have kind := a.kind
-  split at kind <;> first | contradiction | rfl | exact absurd (call.symm.trans kind) (by decide)
+  generalize a.e = ev at kind ⊢
+  generalize a.c = ctl at kind
+  cases ev <;> first | rfl | cases ctl <;> simp [call] at kind
 
 private theorem empty_of_valueRow {T K : Type} [TypeSys T] {b : Boundary T K}
     (h : valueRow b = true) : b.row = [] := by
