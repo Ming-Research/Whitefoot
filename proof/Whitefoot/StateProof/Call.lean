@@ -80,10 +80,10 @@ theorem newFactHolds_call {s s0 : State σ} {a : ArrivalAt σ} {w : SValuation} 
     {id : String} {c : Cond} {body : Stated} {route : Option (String × String)}
     (h : RouteSelected route (frameOf σ s0 (evalAll σ w s0) a.entry a.store a.history) →
       Holds σ.toRelSetting (frameOf σ s0 (evalAll σ w s0) a.entry a.store a.history) body) :
-    NewFactHolds σ s a w id c body .call route := by
+    NewFactHolds σ s a w { id, cond := c, stated := body, source := .call, route } := by
   intro _
   rw [frameOf_of_nodes w hn a.entry a.store a.history]
-  exact ⟨h, fun hsrc => by cases hsrc⟩
+  exact ⟨h, (fun hsrc => by cases hsrc), rfl⟩
 
 /-- The continuation covers an arrival the state of its reads covers,
 where each postcondition it adds, read over that state's values, holds in

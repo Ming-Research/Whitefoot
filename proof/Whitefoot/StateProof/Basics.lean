@@ -3226,7 +3226,7 @@ theorem factsHold_of_agreement {st : State σ} (hw : st.WellFormed = true)
   have hl : ∀ x, f.lookup x = g.lookup x :=
     lookup_of_agreement hw hc entry now entry' now' history history'
   intro fact hmem hactive
-  obtain ⟨hbody, hty⟩ := hf fact hmem (ha fact hmem hactive)
+  obtain ⟨hbody, hty, exitOk⟩ := hf fact hmem (ha fact hmem hactive)
   have hsc := ((wf_parts hw).2.2.2 fact hmem).2
   have hs : fact.stated.stable = true := by
     simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
@@ -3243,7 +3243,9 @@ theorem factsHold_of_agreement {st : State σ} (hw : st.WellFormed = true)
       rw [hr] at hsel
       exact (holds_stable (f := f) (g := g) (routeTest x tag) rfl rfl
         (fun y _ => hl y) rfl he hn).2 hsel
-  · intro ht x hx hv
+  · refine ⟨?_, (exitDefined_of_agreement hw (wf_parts hw).1 (fun _ h => h)
+      (v := v) (w := w) (fun n hn => (hc n hn).symm) hmem).trans exitOk⟩
+    intro ht x hx hv
     obtain ⟨n, hmem, rfl⟩ := node_of_has (has_of_isVal hv)
     rw [← hc n hmem]
     exact hty ht n.name hx hv
@@ -3301,8 +3303,8 @@ theorem factsHold_of_extends {P : SValuation → Prop} {st st' : State σ} (hw :
     {entry now : Store} {history : σ.History} (h : FactsHold σ st' v entry now history) :
     FactsHold σ st v entry now history := by
   intro fact hf hc
-  obtain ⟨f', hf', hst, hsrc, hroute, _, hcond⟩ := hx.2.1 fact hf
-  obtain ⟨h1, h2⟩ := h f' hf' (hcond v hP hc)
+  obtain ⟨f', hf', hst, hsrc, hroute, hback, hcond⟩ := hx.2.1 fact hf
+  obtain ⟨h1, h2, exitOk⟩ := h f' hf' (hcond v hP hc)
   rw [hst] at h1
   have hfs := (wf_parts hw).2.2.2 fact hf
   refine ⟨fun hsel => (holds_sub v hw hw' hx.1 entry now history fact.stated hfs.1 hfs.2).2
@@ -3319,6 +3321,12 @@ theorem factsHold_of_extends {P : SValuation → Prop} {st st' : State σ} (hw :
       rw [he] at hsel hr
       simp only [State.routeReads, Bool.and_eq_true] at hr
       exact (holds_sub v hw hw' hx.1 entry now history (routeTest x tag) hr.2 rfl).1 hsel
+  have same := exitDefined_of_agreement hw (wf_parts hw').1 hx.1 (content_sub v hw hw' hx.1) hf
+  refine ⟨?_, same.symm.trans ?_⟩
+  swap
+  · unfold Fact.exitDefined at exitOk ⊢
+    rw [hback] at exitOk
+    exact exitOk
   intro hty x hxn hval
   obtain ⟨n, hn, hne, sv, hk⟩ := isVal_mem hval
   obtain ⟨hnr', _, _, _⟩ := wf_parts hw'
@@ -4437,12 +4445,13 @@ theorem derivesSound_derivationSound {derives : State σ → Obligation → Bool
 holds, its clause holds in the frame of the state's values wherever its
 route test does, and a fact of a value's type names values with contents. -/
 def NewFactHolds (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
-    (id : String) (c : Cond) (s : Stated) (src : FactSource) (route : Option (String × String)) : Prop :=
-  v.holds c = true →
-    (({ id, cond := c, stated := s, source := src, route } : Fact).Selected
-        (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
-      Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) s) ∧
-    (src = .type → ∀ x ∈ s.names, st.isVal x = true → (contentIn (evalAll σ v st) x).isSome = true)
+    (fact : Fact) : Prop :=
+  v.holds fact.cond = true →
+    (fact.Selected (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
+      Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated) ∧
+    (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
+      (contentIn (evalAll σ v st) x).isSome = true) ∧
+    fact.exitDefined σ st (evalAll σ v st) = true
 
 theorem mem_of_mem_zipIdx {α : Type} {x : α} {k : Nat} :
     ∀ {l : List α} {n : Nat}, (x, k) ∈ l.zipIdx n → x ∈ l
@@ -4724,7 +4733,7 @@ theorem addMapped_nodes_eq (st : State σ) (id : String) (s : Stated) (m : ReadM
 
 theorem coversUnder_addFact {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}
-    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v id c s src route) :
+    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v { id, cond := c, stated := s, source := src, route }) :
     CoversUnder σ (st.addFact id c s src route) a v := by
   unfold State.addFact
   split
@@ -4740,7 +4749,7 @@ theorem coversUnder_addFact {st : State σ} {a : ArrivalAt σ} {v : SValuation}
 
 theorem coversUnder_addRead {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}
-    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v id c s src route) :
+    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v { id, cond := c, stated := s, source := src, route }) :
     CoversUnder σ (st.addRead id c s src route) a v := by
   unfold State.addRead
   split
@@ -4753,7 +4762,7 @@ theorem coversUnder_addMapped {st : State σ} {a : ArrivalAt σ} {v : SValuation
     {id : String} {s : Stated} {m : ReadMap} {src : FactSource} {route : Option (String × String)}
     (hc : CoversUnder σ st a v)
     (hnew : ∀ body, s.checkedValues σ m (route.toList.map Prod.fst) = some body →
-      NewFactHolds σ st a v id [] body src route) :
+      NewFactHolds σ st a v { id, cond := [], stated := body, source := src, route }) :
     CoversUnder σ (st.addMapped id s m src route) a v := by
   unfold State.addMapped
   cases hb : s.checkedValues σ m (route.toList.map Prod.fst) with

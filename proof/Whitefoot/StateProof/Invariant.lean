@@ -368,7 +368,7 @@ theorem localInvariantAt (hT : TransfersExtend) (hV : ValuesForCovered) (hR : Re
       (fun r ver (h : (fun _ => (none : Option String)) r = some ver) => by cases h)
       hroots hcw hheldAt hRS hown
     refine ⟨w, ?_, hkeep, fun _ => ⟨hcw, hheldAt, hRS, hown⟩⟩
-    refine StateProof.coversUnder_addMapped hct (fun body hbody _ => ⟨fun _ => ?_, fun hsrc => by cases hsrc⟩)
+    refine StateProof.coversUnder_addMapped hct (fun body hbody _ => ⟨fun _ => ?_, (fun hsrc => by cases hsrc), rfl⟩)
     obtain ⟨ctx, k, hsf⟩ := havail1 (Stated.rel inv.rel) (List.mem_cons.2 (Or.inl rfl))
     have hag := hagree (Stated.rel inv.rel) body _ (by intro u hu; exact hu) hbody
     have hiff := hR σ ctx k m (Stated.rel inv.rel) body _ (pointFrame σ st w a)

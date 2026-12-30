@@ -217,9 +217,9 @@ theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFor
     (content_cases v hw hw' hsub (Or.inl hver)) (tyOf_cases hw hw' hsub (Or.inl hver)) h
 
 /-- What a fact of a state needs to hold there under a valuation:
-`NewFactHolds` of its parts. -/
+`NewFactHolds` of the complete fact, including its exit read. -/
 def FactTrue (st : State σ) (a : ArrivalAt σ) (v : SValuation) (fact : Fact) : Prop :=
-  NewFactHolds σ st a v fact.id fact.cond fact.stated fact.source fact.route
+  NewFactHolds σ st a v fact
 
 /-- A fact of the smaller state whose condition holds is true in the larger
 one: it reads the same contents there. -/
@@ -230,8 +230,9 @@ theorem fact_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = tru
     (fact.Selected (frameOf σ st' (evalAll σ v st') a.entry a.store a.history) →
       Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') a.entry a.store a.history) fact.stated) ∧
     (fact.source = .type → ∀ x ∈ fact.stated.names, st'.isVal x = true →
-      (contentIn (evalAll σ v st') x).isSome = true) := by
-  obtain ⟨h1, h2⟩ := hf fact hold hc
+      (contentIn (evalAll σ v st') x).isSome = true) ∧
+    fact.exitDefined σ st' (evalAll σ v st') = true := by
+  obtain ⟨h1, h2, exitOk⟩ := hf fact hold hc
   have hfs := (wf_parts hw).2.2.2 fact hold
   refine ⟨fun hsel => (holds_sub v hw hw' hsub a.entry a.store a.history fact.stated hfs.1 hfs.2).1 (h1 ?_), ?_⟩
   · have hr : st.routeReads fact.route = true := by
@@ -245,7 +246,9 @@ theorem fact_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = tru
       rw [he] at hsel hr
       simp only [State.routeReads, Bool.and_eq_true] at hr
       exact (holds_sub v hw hw' hsub a.entry a.store a.history (routeTest x tag) hr.2 rfl).2 hsel
-  · intro hty x hxn hval
+  · refine ⟨?_, (exitDefined_of_agreement hw (wf_parts hw').1 hsub
+      (content_sub v hw hw' hsub) hold).trans exitOk⟩
+    intro hty x hxn hval
     have hhas : st.has x = true := by
       rcases fact_name_cases hw' hfs.1 x hxn with h | h
       · exact h
@@ -546,7 +549,8 @@ theorem typeFact_true (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = 
     (hc : (contentIn (evalAll σ v st) n.name).isSome = true) {fact : Fact}
     (hs : fact.stated ∈ typeFacts σ n.name n.ty) : FactTrue st a v fact := by
   intro _
-  refine ⟨fun _ => typeFacts_hold hl hw v a.entry a.store a.history hn hk fact.stated hs, fun _ x hx _ => ?_⟩
+  refine ⟨fun _ => typeFacts_hold hl hw v a.entry a.store a.history hn hk fact.stated hs, fun _ x hx _ => ?_,
+    Fact.exitDefined_of_none (typeFacts_noExit hs)⟩
   rw [typeFacts_names hs x hx]
   exact hc
 

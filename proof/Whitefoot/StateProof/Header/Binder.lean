@@ -964,8 +964,8 @@ theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w
         intro he
         cases he
       rcases h3 with h3 | ⟨ho, h3⟩
-      · exact Or.inr (relFact_true h3 hs (evalRel_le hxl hx hlz))
-      · exact Or.inr (relFact_true h3 hs (evalRel_le hx hxu (hzu ho)))
+      · exact Or.inr (relFact_true h3 hs (by rw [h2]; decide) (evalRel_le hxl hx hlz))
+      · exact Or.inr (relFact_true h3 hs (by rw [h2]; decide) (evalRel_le hx hxu (hzu ho)))
 
 theorem keeps_refl {entering : State σ} {h : HeaderInfo} {w : SValuation} :
     KeepsHeaderValues σ entering h w w := by

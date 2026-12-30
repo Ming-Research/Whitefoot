@@ -329,7 +329,7 @@ theorem FactsHold.readPlain_content {st : State σ} {v : SValuation} {entry now 
   obtain ⟨f, hf, ok⟩ := List.any_eq_true.mp hr
   simp only [Bool.and_eq_true, Fact.plain] at ok
   obtain ⟨⟨ht, hc, _⟩, hx⟩ := ok
-  exact (h f hf (by rw [List.isEmpty_iff.mp hc]; rfl)).2 (by simpa using ht)
+  exact (h f hf (by rw [List.isEmpty_iff.mp hc]; rfl)).2.1 (by simpa using ht)
     x (List.contains_iff_mem.mp hx) hv
 
 theorem FactsHold.plain {st : State σ} {v : SValuation} {entry now : Store}

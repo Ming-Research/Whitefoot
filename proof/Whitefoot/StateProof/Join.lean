@@ -288,7 +288,7 @@ theorem plain_content {st : State σ} {a : ArrivalAt σ} {v : SValuation}
   unfold Fact.plain at hpl
   simp only [Bool.and_eq_true] at hpl
   have hcond : f.cond = [] := List.isEmpty_iff.1 hpl.1
-  exact (hf f hm (by rw [hcond]; rfl)).2 hs x (List.contains_iff_mem.1 hn) hx
+  exact (hf f hm (by rw [hcond]; rfl)).2.1 hs x (List.contains_iff_mem.1 hn) hx
 
 /-! ### A joined value has the content the input taken gives it -/
 
@@ -1036,7 +1036,8 @@ theorem wholeKeepsCovered_of {σ : StateSetting} (hB : WholeBoundsHold σ) (hE :
       refine List.all_eq_true.2 fun g hg => ?_
       have hne : g.id ≠ f.id := fun he => hf.newIds s hs g hg (by rw [he]; exact hnm)
       simpa using hne
-    refine ⟨fun _ => hbounds f hfm hsrc hnew, fun hty => ?_⟩
+    refine ⟨fun _ => hbounds f hfm hsrc hnew, fun hty => ?_,
+      Fact.exitDefined_of_none (Fact.noExit (by rw [hsrc]; decide))⟩
     rw [hsrc] at hty
     cases hty
 

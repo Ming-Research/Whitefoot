@@ -600,7 +600,7 @@ theorem content_of_readPlain {st : State σ} {a : ArrivalAt σ} {v : SValuation}
   obtain ⟨⟨h1, h2⟩, h3⟩ := h
   unfold Fact.plain at h2
   rw [Bool.and_eq_true] at h2
-  refine (hc.2.2.2.2 f hf ?_).2 (by simpa using h1) k (by simpa using h3) hv
+  refine (hc.2.2.2.2 f hf ?_).2.1 (by simpa using h1) k (by simpa using h3) hv
   rw [List.isEmpty_iff.1 h2.1]
   rfl
 
@@ -716,7 +716,7 @@ theorem measuresRestated_more (hl : StateLaws σ) {st : State σ} (w : WF st) : 
             · cases bad
           have hcs := h.covers hc (ht.down h.wf hadd.2 hadd.1.quiet)
           have htrue := nameMeasures_rel (measureValue_names hl w h hc) r true (plain_true hcs hfs hplain hr)
-          exact coversUnder_addFact hcs fun _ => ⟨fun _ => htrue, fun he => by cases he⟩
+          exact coversUnder_addFact hcs fun _ => ⟨fun _ => htrue, (fun he => by cases he), rfl⟩
         · exact h
       · exact h
   exact key st.facts (fun _ h => h) st (ReadMore.refl w)

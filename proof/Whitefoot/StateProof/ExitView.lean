@@ -349,9 +349,10 @@ theorem oldFacts_view {v v' : SValuation} (hw : st.WellFormed = true)
       (fact.Selected (frameOf σ T (evalAll σ v' T) entry now history) →
         Holds σ.toRelSetting (frameOf σ T (evalAll σ v' T) entry now history) fact.stated) ∧
       (fact.source = .type → ∀ x ∈ fact.stated.names, T.isVal x = true →
-        (contentIn (evalAll σ v' T) x).isSome = true) := by
+        (contentIn (evalAll σ v' T) x).isSome = true) ∧
+      fact.exitDefined σ T (evalAll σ v' T) = true := by
   intro fact hf hcond
-  obtain ⟨h1, h2⟩ := h fact hf (by rw [← hholds]; exact hcond)
+  obtain ⟨h1, h2, exitOk⟩ := h fact hf (by rw [← hholds]; exact hcond)
   obtain ⟨hnr, _, _, hfacts⟩ := wf_parts hw
   have hfs := hfacts fact hf
   refine ⟨fun hsel => (holds_view hnr hnr' hsub hc hcn entry now history fact.stated hfs.1 hfs.2).1 (h1 ?_), ?_⟩
@@ -364,7 +365,8 @@ theorem oldFacts_view {v v' : SValuation} (hw : st.WellFormed = true)
       rw [he] at hsel hr
       simp only [State.routeReads, Bool.and_eq_true] at hr
       exact (holds_view hnr hnr' hsub hc hcn entry now history (routeTest x tag) hr.2 rfl).2 hsel
-  · intro hty x hxn hval
+  · refine ⟨?_, (exitDefined_of_agreement hw hnr' hsub hc hf).trans exitOk⟩
+    intro hty x hxn hval
     have hrv := List.all_eq_true.1 hfs.1 x hxn
     simp only [Bool.or_eq_true, Bool.and_eq_true] at hrv
     rcases hrv with hv | ⟨hcst, _⟩
@@ -1145,7 +1147,13 @@ theorem view_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ}
         (fun _ => rfl) hcov.2.2.2.2 fact hf hcond
       rw [hM] at h1
       exact h1
-    · refine ⟨fun _ => ?_, fun h => ?_⟩
+    · have plain : fact.backExit = none := by
+        cases hd : fact.backExit with
+        | none => rfl
+        | some d =>
+          have eq := hst.symm.trans (fact.exitClause d hd).2.2
+          cases h : d.placed <;> simp [BackExit.lengthClause, BackExit.lengthEquation, h] at eq
+      refine ⟨fun _ => ?_, fun h => ?_, Fact.exitDefined_of_none plain⟩
       · rw [hst]
         obtain ⟨mn, mk, mt⟩ := m
         have hmk' : mk = .val sv := hmk
@@ -1171,7 +1179,7 @@ theorem view_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ}
       obtain ⟨fe, _, hfe⟩ := hall b hb
       obtain ⟨hc, ht⟩ := hread nm b t fe hn hfe
       obtain ⟨_, _, _, w, _, _, hfh, htyped, _, _⟩ := hfe
-      refine ⟨fun _ => ?_, fun _ y hy _ => ?_⟩
+      refine ⟨fun _ => ?_, fun _ y hy _ => ?_, Fact.exitDefined_of_none (typeFacts_noExit hst)⟩
       · refine typeFacts_of_inTypeRange hl (f := frameOf σ T M a.entry a.store a.history) (x := nm) rfl
           (frame_value hT.nr hn hc a.entry a.store a.history) ?_ fact.stated hst
         show inTypeRange σ fe.held t = true

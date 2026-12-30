@@ -1266,7 +1266,8 @@ theorem arm_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {s : S
     ∃ w, CoversUnder σ (st.perform (.arm s arms k site)) a' w ∧ ActOutput st (.arm s arms k site) v w := by
   obtain ⟨rfl, hf⟩ := hact
   refine ⟨v, (arm_addsFacts st s arms k site).covers hc fun f hm hall hsrc => ?_, actOutput_same v⟩
-  exact fun _ => ⟨fun _ => hf f hm hall, fun ht => by rw [hsrc] at ht; cases ht⟩
+  exact fun _ => ⟨fun _ => hf f hm hall, (fun ht => by rw [hsrc] at ht; cases ht),
+    Fact.exitDefined_of_none (Fact.noExit (by rw [hsrc]; decide))⟩
 
 /-! ## A branch's edge -/
 
@@ -1581,7 +1582,7 @@ theorem branch_covers (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed 
   refine ⟨v, ?_, actOutput_same v⟩
   show CoversUnder σ (st.branch c truth site) a' v
   unfold State.branch
-  refine coversUnder_addFact hc fun _ => ⟨fun _ => ?_, fun h => by cases h⟩
+  refine coversUnder_addFact hc fun _ => ⟨fun _ => ?_, (fun h => by cases h), rfl⟩
   have hs := statedBy_holds laws hw v a'.entry a'.store a'.history st.nodes.length c truth
     (show st.isVal (st.canon c) = true from hform) hty hcon
   show evalRel σ.toRelSetting _ _ = some true
@@ -1728,7 +1729,8 @@ theorem binder_covers (hvf : ValuesForCovered) (laws : StateLaws σ) {st : State
     unfold ReadMap.batch at hl
     rw [show m.inputs = [] from hun.inputs] at hl
     cases hl
-  refine hadd.covers hcovT fun f hm hall hsrc _ => ⟨fun _ => ?_, fun ht => by rw [hsrc] at ht; cases ht⟩
+  refine hadd.covers hcovT fun f hm hall hsrc _ => ⟨fun _ => ?_, (fun ht => by rw [hsrc] at ht; cases ht),
+    Fact.exitDefined_of_none (Fact.noExit (by rw [hsrc]; decide))⟩
   rw [← frameOf_of_nodes v hadd.nodes]
   exact hf f hm (List.all_eq_true.2 fun g hg => List.all_eq_true.1 hall g (hkeep g hg))
 
@@ -2244,7 +2246,10 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       · exact Or.inl hold
       · refine Or.inr ?_
         intro _
-        refine ⟨fun _ => hhold f hf hall, fun hsrc y hy _ => ?_⟩
+        have ordinary : f.source ≠ .call := by
+          rcases hP with ⟨src, _⟩ | ⟨src, _⟩ <;> rw [src] <;> decide
+        refine ⟨fun _ => hhold f hf hall, fun hsrc y hy _ => ?_,
+          Fact.exitDefined_of_none (Fact.noExit ordinary)⟩
         rcases hP with ⟨_, typed⟩ | ⟨atomic, _⟩
         · rw [typeFacts_names typed y hy]
           refine (htaken { name := versionReadName ver [], kind := .val (.read ver []), ty } ?_ hreadNew).1

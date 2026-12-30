@@ -903,7 +903,8 @@ theorem verParts_facts (laws : StateLaws σ) {st S fork : State σ} {a : Arrival
     rcases foldl_addPart_facts ver.1 _ _ hf with hf | ⟨b, hb, hc, hsrc, hr, hs⟩
     · rw [hfacts] at hf
       exact Or.inl hf
-    · refine Or.inr ⟨hc, fun _ => ⟨fun hsel => ?_, fun hty => ?_⟩⟩
+    · refine Or.inr ⟨hc, fun _ => ⟨fun hsel => ?_, fun hty => ?_,
+        Fact.exitDefined_of_none (Fact.noExit (by rw [hsrc]; decide))⟩⟩
       · rw [hfr] at hsel ⊢
         have hb' : b.1 ∈ verBounds σ fork remaining ver (verPlaced remaining S ver) :=
           mem_of_mem_zipIdx (x := b.1) (k := b.2) hb

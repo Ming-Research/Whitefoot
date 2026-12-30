@@ -1025,7 +1025,8 @@ def HeaderSummariesAgree : Prop :=
         (fact.Selected (frameOf σ st (evalAll σ w st) a.entry a.store a.history) →
           Holds σ.toRelSetting (frameOf σ st (evalAll σ w st) a.entry a.store a.history) fact.stated) ∧
         (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
-          (contentIn (evalAll σ w st) x).isSome = true)
+          (contentIn (evalAll σ w st) x).isSome = true) ∧
+        fact.exitDefined σ st (evalAll σ w st) = true
 
 /-- STATE-5's counted binder: a valuation under which the header's versions
 and summaries cover an arrival extends, by the binder's value there and the

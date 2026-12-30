@@ -140,7 +140,8 @@ theorem addValue_covers (hl : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {
   intro fact hm
   rcases addValue_facts_mem st name sv ty hm with h | ⟨_, _, _, hs⟩
   · exact Or.inl h
-  · refine Or.inr fun _ => ⟨fun _ => ?_, fun _ x hx _ => ?_⟩
+  · refine Or.inr fun _ => ⟨fun _ => ?_, fun _ x hx _ => ?_,
+      Fact.exitDefined_of_none (typeFacts_noExit hs)⟩
     · have hn : (⟨name, .val sv, ty⟩ : SNode σ) ∈ (st.addValue name sv ty).nodes := by
         rw [hnodes]
         exact List.mem_cons_self
@@ -235,11 +236,11 @@ theorem length_ne_entry (st : State σ) (name y : String) : st.unused ("length "
 /-! ### New facts that hold -/
 
 theorem relFact_true {st : State σ} {a : ArrivalAt σ} {v : SValuation} {fact : Fact} {r : Rel}
-    (hs : fact.stated = .rel r) (hsrc : fact.source ≠ .type)
+    (hs : fact.stated = .rel r) (hsrc : fact.source ≠ .type) (ordinary : fact.source ≠ .call)
     (h : evalRel σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) r = some true) :
     FactTrue st a v fact := by
   intro _
-  refine ⟨fun _ => ?_, fun he => absurd he hsrc⟩
+  refine ⟨fun _ => ?_, (fun he => absurd he hsrc), Fact.exitDefined_of_none (Fact.noExit ordinary)⟩
   rw [hs]
   exact h
 
@@ -487,7 +488,7 @@ theorem row_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {
   have hcs := (hn _ hm (fresh_parts hfr).1).1
   rcases h with h | ⟨rel, hrel, h1, h2⟩
   · exact Or.inr (typeFact_true hl hw' a' hm rfl hcs h)
-  · refine Or.inr (relFact_true h1 (by rw [h2]; decide) ?_)
+  · refine Or.inr (relFact_true h1 (by rw [h2]; decide) (by rw [h2]; decide) ?_)
     obtain ⟨h0, hh0⟩ := Option.isSome_iff_exists.1 hcs
     have hcont : ((((args.map st.canon).mapM (operandValue σ (evalAll σ v T) T.tyOf)).bind (σ.apply r)).map Held.owned) =
         some h0 := val_content hw' hm rfl hh0
@@ -590,7 +591,7 @@ theorem measure_facts_true (hl : StateLaws σ) {T : State σ} (hw : T.WellFormed
   · obtain ⟨w, ty', z, hx, hty', hz, hh⟩ := measure_content hw hm hc
     rw [hty] at hty'
     cases hty'
-    exact relFact_true h1 (by rw [h2]; decide)
+    exact relFact_true h1 (by rw [h2]; decide) (by rw [h2]; decide)
       (hl.literal_measures ty m _ (.name name) _ w z (evalVal_node hw hn hk hx a.entry a.store a.history) hz
         (evalVal_node hw hm rfl hh a.entry a.store a.history) rel hrel)
 
@@ -607,7 +608,7 @@ theorem linked_facts_true (hl : StateLaws σ) {T : State σ} (hw : T.WellFormed 
   cases hty'
   have eq := (tyOf_of_mem (wf_parts hw).1 hn).symm.trans hty
   cases Option.some.inj eq
-  exact relFact_true stated (by rw [src]; decide)
+  exact relFact_true stated (by rw [src]; decide) (by rw [src]; decide)
     (hl.measures _ m _ (.name name) _ w z (evalVal_node hw hn hk hx a.entry a.store a.history) hz
       (evalVal_node hw hm rfl hh a.entry a.store a.history) (typed w hx)
       (evalVal_node_measure hw hn hk hx a.entry a.store a.history) rel mem)
@@ -1577,7 +1578,7 @@ theorem formed_covers (hl : StateLaws σ) {st w1 s1 M T : State σ} {a : Arrival
       cases content
       exact (he wx z hx hz).1
   · subst hf
-    refine Or.inr (relFact_true rfl (by simp) (evalRel_eq (z := z) ?_ (he wx z hx hz).2))
+    refine Or.inr (relFact_true rfl (by simp) (by simp) (evalRel_eq (z := z) ?_ (he wx z hx hz).2))
     exact evalVal_node hw' hm rfl hh a.entry a.store a.history
 
 theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
@@ -1893,7 +1894,7 @@ theorem formRun_covered (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ}
     cases hcont
     rw [hlen] at hk1
     cases hk1
-    refine Or.inr (relFact_true rfl (by simp) (evalRel_eq (z := Int.ofNat n) ?_
+    refine Or.inr (relFact_true rfl (by simp) (by simp) (evalRel_eq (z := Int.ofNat n) ?_
       (evalVal_sub v hw hw' hsub hev a.entry a.store a.history heval)))
     exact evalVal_node hw' hlT rfl hh0 a.entry a.store a.history
 
@@ -2335,11 +2336,11 @@ theorem constant_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State 
         (.name nx.name) = some (.int z) := hval
       rw [← hxname] at h
       rcases h with h | h
-      · refine Or.inr (relFact_true h (by rw [hsrc]; decide) ?_)
+      · refine Or.inr (relFact_true h (by rw [hsrc]; decide) (by rw [hsrc]; decide) ?_)
         have hlit : evalVal σ.toRelSetting (frameOf σ T (evalAll σ v T) a'.entry a'.store a'.history)
           (.lit 128 true lo) = some (.int lo) := by simp [evalVal]
         simp [evalRel, hlit, hval', Cmp.eval, hlo]
-      · refine Or.inr (relFact_true h (by rw [hsrc]; decide) ?_)
+      · refine Or.inr (relFact_true h (by rw [hsrc]; decide) (by rw [hsrc]; decide) ?_)
         have hlit : evalVal σ.toRelSetting (frameOf σ T (evalAll σ v T) a'.entry a'.store a'.history)
           (.lit 128 true hi) = some (.int hi) := by simp [evalVal]
         simp [evalRel, hlit, hval', Cmp.eval, hhi]

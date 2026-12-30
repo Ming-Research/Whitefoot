@@ -538,7 +538,7 @@ theorem Base.valued_content (B : Base E v entry now hist) {c : Cond} (hc : v.hol
       unfold SValuation.holds at hc ⊢
       rw [List.all_eq_true] at hc h2 ⊢
       exact fun t ht => hc t (by simpa using h2 t ht)
-    refine (B.facts f hf hcond).2 ?_ n.name (by simpa using h3) ?_
+    refine (B.facts f hf hcond).2.1 ?_ n.name (by simpa using h3) ?_
     · revert h1
       cases f.source <;> first | (intro _; rfl) | (intro h; exact absurd h (by decide))
     · unfold State.isVal

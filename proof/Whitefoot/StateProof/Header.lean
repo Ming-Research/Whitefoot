@@ -387,11 +387,13 @@ theorem fact_of_sub {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.W
     (fact.Selected (frameOf σ st' (evalAll σ v st') entry now history) →
       Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') entry now history) fact.stated) ∧
     (fact.source = .type → ∀ x ∈ fact.stated.names, st'.isVal x = true →
-      (contentIn (evalAll σ v st') x).isSome = true) := by
-  obtain ⟨h1, h2⟩ := h fact hm hc
+      (contentIn (evalAll σ v st') x).isSome = true) ∧
+    fact.exitDefined σ st' (evalAll σ v st') = true := by
+  obtain ⟨h1, h2, exitOk⟩ := h fact hm hc
   have hfs := (wf_parts hw).2.2.2 fact hm
   refine ⟨fun hsel => (holds_sub v hw hw' hsub entry now history fact.stated hfs.1 hfs.2).1 (h1 ?_),
-    fun hty x hx hval => ?_⟩
+    fun hty x hx hval => ?_, (exitDefined_of_agreement hw (wf_parts hw').1 hsub
+      (content_sub v hw hw' hsub) hm).trans exitOk⟩
   · have hr : st.routeReads fact.route = true := by
       simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
       exact (hw.2.1.2 fact hm).1
@@ -589,7 +591,8 @@ def SummaryEvidence (entering : State σ) (h : HeaderInfo) (a : ArrivalAt σ) (w
     (fact.Selected (frameOf σ st (evalAll σ w st) a.entry a.store a.history) →
       Holds σ.toRelSetting (frameOf σ st (evalAll σ w st) a.entry a.store a.history) fact.stated) ∧
     (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
-      (contentIn (evalAll σ w st) x).isSome = true)
+      (contentIn (evalAll σ w st) x).isSome = true) ∧
+    fact.exitDefined σ st (evalAll σ w st) = true
 
 theorem summaryCoverage (hextends : HeaderExtends) (hkept : HeaderIterationsKept)
     {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}

@@ -897,7 +897,7 @@ theorem Base.present_holds (B : Base E v entry now hist) {J : Interp} (hJ : Belo
         rw [B.key_at hJ h2]
         simp only [keyVal, B.holder_value]
       obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem hval.1
-      have h5 := (B.facts fact hf ((B.cond_iff hJ hcnd).1 hc)).2 (beq_iff_eq.1 hs.1) n.name hx hval.1
+      have h5 := (B.facts fact hf ((B.cond_iff hJ hcnd).1 hc)).2.1 (beq_iff_eq.1 hs.1) n.name hx hval.1
       obtain ⟨hh, h6⟩ := Option.isSome_iff_exists.1 h5
       have h7 : frameHeld σ (evalAll σ v E.st) n = some hh := by
         unfold frameHeld
@@ -936,7 +936,7 @@ theorem Base.copied_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below
         cases pure_ok h1
         rw [List.mem_singleton.1 hl, holds_isOne]
         obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem hval.1
-        have h5 := (B.facts fact hf ((B.cond_iff hJ hcnd).1 hc)).2 (beq_iff_eq.1 hs.1) n.name hx hval.1
+        have h5 := (B.facts fact hf ((B.cond_iff hJ hcnd).1 hc)).2.1 (beq_iff_eq.1 hs.1) n.name hx hval.1
         obtain ⟨hh, h6⟩ := Option.isSome_iff_exists.1 h5
         have h7 : frameHeld σ (evalAll σ v E.st) n = some hh := by
           unfold frameHeld

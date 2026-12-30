@@ -165,7 +165,7 @@ theorem addClauses_covers {t : State σ} {a : ArrivalAt σ} {v : SValuation} {m 
   refine ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn, coversUnder_addMapped hc ?_⟩
   intro body hb _
   rw [frameOf_of_nodes v hn a.entry a.store a.history]
-  exact ⟨fun _ => hs s (mem_of_mem_zipIdx hx) body hb, fun h => absurd h hsrc⟩
+  exact ⟨fun _ => hs s (mem_of_mem_zipIdx hx) body hb, (fun h => absurd h hsrc), rfl⟩
 
 /-! ## The clauses -/
 
@@ -1680,7 +1680,8 @@ theorem entryRoots_covered_at (hl : StateLaws σ) {sig : EntrySig σ} {a : Arriv
     have hrty' : σ.referent ty = some rty := hrty
     have hn : (⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
       entryRoots_node_of hf hq (by simp [paramNodes, hrty'])
-    refine ⟨fun _ => typeFacts_hold hl hw _ _ _ _ hn rfl _ hst, fun _ y hy _ => ?_⟩
+    refine ⟨fun _ => typeFacts_hold hl hw _ _ _ _ hn rfl _ hst, fun _ y hy _ => ?_,
+      Fact.exitDefined_of_none (typeFacts_noExit hst)⟩
     obtain ⟨-, -, hnames⟩ := typeFacts_form hst
     rw [hnames y hy]
     obtain ⟨pl, h, hpl, hh, hty, -, href⟩ := hplaced x ty true hq

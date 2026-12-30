@@ -1869,10 +1869,23 @@ def Stated.names : Stated → List String
     ((c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++ c.guards.flatMap Rel.names ++
       c.concl.flatMap Rel.names).eraseDups.filter (!bound.contains ·)
 
+/-- Definedness is separate from the branch and route tests. Failure
+cannot turn an active claim into an inactive one. -/
+def Fact.exitDefined (σ : StateSetting) (st : State σ) (memo : List (String × Option Held))
+    (fact : Fact) : Bool :=
+  fact.backExit.all fun d => (d.read σ (contentIn memo) st.tyOf).isSome
+
+theorem Fact.exitDefined_of_none {σ : StateSetting} {st : State σ} {memo : List (String × Option Held)}
+    {f : Fact} (h : f.backExit = none) : f.exitDefined σ st memo = true := by
+  unfold Fact.exitDefined
+  rw [h]
+  rfl
+
 -- spec STATE-1 59f4085a10290ab4
 -- spec STATE-2 9a18167327358c30
 /-- Each fact of a state whose condition holds is true under a valuation, in
-the frame of the state's values and these stores, and each value a fact of a
+the frame of the state's values and these stores. An active protected
+return has a defined exit read. Each value a fact of a
 value's type whose condition holds names has a content of its own. STATE-2's
 type row enters where the value is read, so that fact says the value exists
 there; the frame's least value (`frameHeld`) stands only for a value whose
@@ -1883,7 +1896,8 @@ def FactsHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now : 
     (fact.Selected (frameOf σ st (evalAll σ v st) entry now history) →
       Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) fact.stated) ∧
     (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
-      (contentIn (evalAll σ v st) x).isSome = true)
+      (contentIn (evalAll σ v st) x).isSome = true) ∧
+    fact.exitDefined σ st (evalAll σ v st) = true
 
 /-! ## Observations of a formal referent
 
@@ -2178,12 +2192,6 @@ def rootProblems (σ : StateSetting) (st : State σ) (a : ArrivalAt σ)
   match a.place root with
   | some p => placedRootProblems σ st a memo root ver p
   | none => [s!"the root {root} has no place"]
-
-/-- Definedness is separate from the branch and route tests. Failure
-cannot turn an active claim into an inactive one. -/
-def Fact.exitDefined (σ : StateSetting) (st : State σ) (memo : List (String × Option Held))
-    (fact : Fact) : Bool :=
-  fact.backExit.all fun d => (d.read σ (contentIn memo) st.tyOf).isSome
 
 /-- What fails of a fact under a valuation (`FactsHold`): where its
 condition holds and its route selects it, it is true in the frame, and a

@@ -535,7 +535,7 @@ private theorem position_available (hw : st.WellFormed = true) (hm : ModelsUnder
     obtain ⟨fact, inside, props⟩ := List.any_eq_true.1 plain
     simp only [Bool.and_eq_true, Fact.plain, List.isEmpty_iff] at props
     have active : v.holds fact.cond = true := by rw [props.1.2.1]; rfl
-    have present := (hm.2.2.2.2.2.2 fact inside active).2 (beq_iff_eq.1 props.1.1)
+    have present := (hm.2.2.2.2.2.2 fact inside active).2.1 (beq_iff_eq.1 props.1.1)
       n.name (List.contains_iff_mem.1 props.2) (isVal_of_node (wf_parts hw).1 mem read)
     obtain ⟨h, held⟩ := Option.isSome_iff_exists.1 present
     have eq := fold_content v st.tyOf st.nodes (wf_parts hw).1 (wf_parts hw).2.1 n mem

@@ -119,7 +119,7 @@ theorem Arrived.fact (h : Arrived st J v entry now history bs) {x : Fact} (hx : 
     rw [List.isEmpty_iff.1 hp.1]
     rfl
   obtain ⟨h1, h2⟩ := h.facts x hx hc
-  refine ⟨h1 ?_, h2⟩
+  refine ⟨h1 ?_, h2.1⟩
   unfold Fact.Selected
   rw [Option.isNone_iff_eq_none.1 hp.2]
   trivial
