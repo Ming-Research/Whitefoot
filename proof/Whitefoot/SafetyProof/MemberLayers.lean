@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.Parallel
 import Whitefoot.SafetyProof.LaunchPositions
 import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.SiteStates
@@ -342,5 +343,51 @@ theorem launchedHeader {code : Started SiteCode} {env : Env} {ms : Nat → Machi
   exact entered.1
 
 #print axioms launchedHeader
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof ReadProgram
+
+/-- Use the permission of this actual ancestor at its recorded launch.
+The key retains the source root and write classification. It does not
+identify a physical offset or assert that the access has executed. -/
+theorem layerSource {given : ReadProgram.Given} {src : SourceProgram} {r : Parallel}
+    (read : readParallel given src = .ok r) (complete : r.unread = [])
+    {code : Started SiteCode} (same : code.code = r.code)
+    {env : Env} {ms : Nat → Machine SourcePt} {p i j : Nat}
+    {t : Strand SourcePt} {f : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {z y : StrandId} {l : MemberKey}
+    (run : RunTo code env ms p) (layers : Layers code env r.judges r.views ms p j y) (lt : j < p)
+    (L : MemberLaunch code env ms p i t f es cs q z l) (earlier : i ≤ j) (below : z <+: y) :
+    ∃ s fn m, ∃ xs : List (ReadProgram.MemberAccess (Loc Ty)),
+      Indexed r.code f.point s l.index fn m ∧ (context r.code s fn m).proved = true ∧
+      r.accesses s l.index = some xs ∧
+      ∀ a ∈ xs, ∃ b ∈ ((viewsAt code r.views (ms p) l.origin l.site).member l.index).accesses,
+        nodeKey r.calls fn.name a = some (viewKey b) ∧
+        (a.foot.use.writes = true →
+          ∃ pos ∈ m.positions fn, b ∈ (context r.code s fn m).statementAccesses pos) := by
+  have ok := layerPermission run layers lt L earlier below
+  obtain ⟨s, fn, m, idx, _, ready, branch⟩ := ReadProgram.atLaunch read complete same L ok
+  obtain ⟨xs, keys, extra, got, mapped, perm, _⟩ := indexedAccesses read complete idx
+  refine ⟨s, fn, m, xs, idx, ?_, got, ?_⟩
+  · simp only [MemberCtx.proved, Bool.and_eq_true, Bool.or_eq_true]
+    exact ⟨ready, branch⟩
+  intro a mem
+  obtain ⟨key, listed, atKey⟩ := (mapM_some_each mapped).2 a mem
+  have inView := perm.mem_iff.mp (List.mem_append_left extra listed)
+  obtain ⟨b, here, rfl⟩ := List.mem_map.mp inView
+  rw [L.origin, L.count, launch_view (views := r.views) run L.site L.begins.begins.step L.begins.lt]
+  refine ⟨b, here, atKey, ?_⟩
+  intro write
+  apply idx.writeAt here
+  unfold nodeKey at atKey
+  obtain ⟨part, _, rest⟩ := Option.bind_eq_some_iff.mp atKey
+  obtain ⟨pt, _, eq⟩ := Option.bind_eq_some_iff.mp rest
+  have sameWrite : a.foot.use.writes = b.use.writes :=
+    congrArg AccessKey.writes (Option.some.inj eq)
+  exact sameWrite.symm.trans write
+
+#print axioms layerSource
 
 end Kernel.MemberEntry
