@@ -123,10 +123,20 @@ private def candidates (replaceIndex replaceRef : Bool) : Bool :=
       requires := ["i", "k"].map fun x => .rel (tag (slot x)), ensures := [] } }
   let st := if replaceIndex then st.setRoot "i" (entryVerName "k") else st
   let st := if replaceRef then st.setRoot "r" (entryVerName "s") else st
-  let choices := ObligationProblem.pathChoices st ⟨[], "r", slot "k", some false⟩
+  let request := fun x => ReadUse.mk [] "r" (slot x) (some false)
+  let choices := ObligationProblem.pathChoices st (request "k")
   let expected := if replaceRef then [] else if replaceIndex then ["k"] else ["i", "k"]
-  choices.length == expected.length && (choices.zip expected).all fun (pair, x) =>
-    pair.1.term.beq (slot x)
+  -- A private input also has a name. Check the version behind the
+  -- mapped read, and compare the unfiltered pair after replacement.
+  let readsVersion := fun asked =>
+    let (view, m) := st.valuesFor ["r"] (ObligationProblem.entryVersion st) (some asked)
+    match (m.deref "r").bind view.node? with
+    | some ⟨_, .val (.read v []), _⟩ => v == entryVerName "r^"
+    | _ => false
+  choices.length == expected.length &&
+    (choices.zip expected).all (fun (pair, x) => pair.1.term.beq (slot x)) &&
+    readsVersion (choices.map Prod.fst) == !replaceRef &&
+    readsVersion [request "i", request "k"] == (!replaceRef && !replaceIndex)
 
 def casesOfParts : List (String × Bool) := [
   ("two frozen candidates", candidates false false),
