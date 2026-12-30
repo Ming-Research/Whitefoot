@@ -208,19 +208,22 @@ theorem selected_call_arm (kind : testKind? stmt = some "match_stmt")
     (self : stmt.stmt = stmt) (loops : stmt.prod ≠ "for_stmt") (holds : stmt.prod ≠ "atomic_stmt")
     (existsEdge : stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ stmt rd fuel ≠ [])
     {k : Nat} {w : Owned} (fits : SelectsArm σ prm src (armsOf stmt) dc.decl.resultTy w)
-    (selected : selectArm prm src (armsOf stmt) w = .ok k) :
+    (selected : selectArm prm src (armsOf stmt) w = .ok k) {q : Arrival}
+    (stays : leavesAtomic fn.body pos pos (leavePhase k) = false)
+    (quiet : leavingRootsBy posInfo fn pos 0 pos (leavePhase k) ((boundIn stmt k (pos ++ [k])).map (·.2)) = [])
+    (chosen : testTarget posInfo fn pos 0 ((boundIn stmt k (pos ++ [k])).map (·.2)) stmt k
+      (testEdge fn.body pos stmt (followingWith fn.body pos) k) = some q) :
     let pt : SourcePt := ⟨name, pos, 0, caller⟩
     let established := (boundIn stmt k (pos ++ [k])).map (·.2)
-    let target := testTarget posInfo fn pos 0 established stmt k
-      (testEdge fn.body pos stmt (followingWith fn.body pos) k)
-    ∃ (acts : List (Act σ)) (info : CallInfo σ) pats arm steps hold drop zs,
+    ∃ (info : CallInfo σ) pats arm (steps : List (Act σ)) hold drop zs,
       info.resultTy = dc.decl.resultTy ∧ (armsOf stmt).mapM (patternOf prm src) = some pats ∧
       (armsOf stmt)[k]? = some arm ∧
       ArmAdds stmt pos (fun tag => s!"{pos}.{0} {tag}") [] info.result
         (some (.value (binderName "%scrutinee" pos) info.result)) pats arm k hold drop zs (steps, established) ∧
-      ∀ e ∈ mkEdge fn pt established k target acts (some { info, after := steps, applies := dc.applies }) [],
-        e ∈ stmtEdges prm sp src fn pt stmt rd fuel := by
-  intro pt established target
+      ∃ e ∈ stmtEdges prm sp src fn pt stmt rd fuel,
+        e.dst = { fn := name, pos := q.1.1, phase := q.1.2 } ∧
+        e.call = some { info, after := steps, applies := dc.applies } ∧ e.exit = none := by
+  intro pt established
   obtain ⟨acts, info, typed, table⟩ := match_call_edges kind expr decl here existsEdge
   have nonempty : operationArms (σ := σ) prm src stmt pos info.result ≠ [] := by
     intro empty
@@ -235,8 +238,10 @@ theorem selected_call_arm (kind : testKind? stmt = some "match_stmt")
   subst a
   have eq : roots = established := adds.established
   subst roots
-  refine ⟨acts, info, pats, arm, steps, hold, drop, zs, typed, patterns, atArm, adds, ?_⟩
-  intro e mem
+  obtain ⟨e, mem, dst, call, exit⟩ := test_edge (fn := fn) (pt := pt) (stmt := stmt) (k := k)
+    (established := established) (target := testEdge fn.body pos stmt (followingWith fn.body pos) k)
+    (acts := acts) (c := { info, after := steps, applies := dc.applies }) stays quiet chosen
+  refine ⟨info, pats, arm, steps, hold, drop, zs, typed, patterns, atArm, adds, e, ?_, dst, call, exit⟩
   rw [table]
   exact List.mem_flatMap.2 ⟨((steps, established), k), List.mk_mem_zipIdx_iff_getElem?.2 at_, mem⟩
 

@@ -194,9 +194,10 @@ theorem target_through {fn : SourceFn} {pos : SPos} {stmt : Tree} {phase i : Nat
 /-- No root leaves scope where a test's row goes on: a way on which one does is
 taken by a row of its own (`leavePhase`). -/
 theorem target_quiet {fn : SourceFn} {pos : SPos} {stmt : Tree} {phase i : Nat} {target : Option Arrival} {q : Arrival}
-    (quiet : leavingRootsBy posInfo fn pos phase pos (leavePhase i) [] = [])
-    (h : testTarget posInfo fn pos phase [] stmt i target = some q) :
-    leavingRootsBy posInfo fn pos phase q.1.1 q.1.2 [] = [] := by
+    {established : List String}
+    (quiet : leavingRootsBy posInfo fn pos phase pos (leavePhase i) established = [])
+    (h : testTarget posInfo fn pos phase established stmt i target = some q) :
+    leavingRootsBy posInfo fn pos phase q.1.1 q.1.2 established = [] := by
   unfold testTarget at h
   obtain ⟨t, _, eq⟩ := Option.map_eq_some_iff.1 h
   dsimp only at eq

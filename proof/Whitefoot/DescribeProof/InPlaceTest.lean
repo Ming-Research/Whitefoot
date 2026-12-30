@@ -148,11 +148,11 @@ theorem receives_test {w : Witness R} {permits : HostPermits} {env : Env}
 /-- The target chosen by the test already accounts for completion of a
 block. Any roots to leave belong to a later row, even for an empty arm. -/
 theorem test_edge {σ : StateSetting} {fn : SourceFn} {pt : SourcePt} {stmt : Tree}
-    {k : Nat} {target : Option Arrival} {q : Arrival} {acts : List (Act σ)} {c : SymCall σ}
+    {established : List String} {k : Nat} {target : Option Arrival} {q : Arrival} {acts : List (Act σ)} {c : SymCall σ}
     (stays : leavesAtomic fn.body pt.pos pt.pos (leavePhase k) = false)
-    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase pt.pos (leavePhase k) [] = [])
-    (chosen : testTarget posInfo fn pt.pos pt.phase [] stmt k target = some q) :
-    ∃ e ∈ mkEdge fn pt [] k (testTarget posInfo fn pt.pos pt.phase [] stmt k target) acts (some c) [],
+    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase pt.pos (leavePhase k) established = [])
+    (chosen : testTarget posInfo fn pt.pos pt.phase established stmt k target = some q) :
+    ∃ e ∈ mkEdge fn pt established k (testTarget posInfo fn pt.pos pt.phase established stmt k target) acts (some c) [],
       e.dst = { fn := pt.fn, pos := q.1.1, phase := q.1.2 } ∧ e.call = some c ∧ e.exit = none := by
   have fixed := target_through stays chosen
   have empty := target_quiet quiet chosen
