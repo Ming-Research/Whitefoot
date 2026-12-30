@@ -1,3 +1,6 @@
+import Whitefoot.ReadyArrivalsProof
+import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.SourceCopies
 import Whitefoot.OwnProofs.RowPart
@@ -474,5 +477,38 @@ theorem memberInputs {prm : RowParams} {src : Source} {f : SourceFn} {site : Sou
 #print axioms PreparedReads.starts
 #print axioms PreparedReads.run
 #print axioms PreparedReads.not_stuck
+
+/-- Index the physical execution ending immediately before this attempt.
+No sequential ownership edge is required of an earlier physical launch. -/
+theorem preparationsOfPrefixes {R : Reader} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} (w : Witness R)
+    (roles : ∀ m s st f fn j c a node,
+      OrderedFrame (R.started src start received) env m s st f →
+      w.nodeOf f.point = some (fn, j) →
+      nodeAt? (R.cells src) (R.bodies src) (R.answers src) fn j = some (c, a, node) →
+      c.body.matchesPreparation ((R.code src).preparationNames f.point) node.evs = true)
+    (inputs : ∀ ms n s st f names,
+      RunTo (R.started src start received) env ms n →
+      OrderedFrame (R.started src start received) env (ms n) s st f →
+      (R.code src).preparationNames f.point = some names →
+      ∃ values, PreparedReads st.reach (ms n).store (homeIn f.point.inside f.act) names values) :
+    PreparationRows (w.realized src env start received) := by
+  intro m s st f fn j c a node frame selected found
+  have role := roles m s st f fn j c a node frame selected found
+  cases prep : (R.code src).preparationNames f.point with
+  | none =>
+    rw [prep] at role
+    exact .inl fun _ mem => Body.ordinary_event role mem
+  | some names =>
+    obtain ⟨prior, execution⟩ := ReadyArrivalsProof.execution_of_reaches frame.1.1
+    obtain ⟨ms, run, eq, _⟩ := PrefixInduction.indexed execution
+    subst m
+    obtain ⟨values, reads⟩ := inputs ms prior.length s st f names run frame prep
+    right
+    change Row.Prepared st.reach (ms prior.length).store (Code.rowAt (R.code src) f.point f.act)
+    rw [DescribeProof.preparation_row prep]
+    exact reads.prepared _ []
+
+#print axioms preparationsOfPrefixes
 
 end Kernel.MemberEntry
