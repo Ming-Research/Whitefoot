@@ -127,3 +127,45 @@ example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
   · exact .inr ⟨value, held⟩
 
 end MemberProbe.CopyDeclarations
+
+namespace MemberProbe.CopyDeclarations
+open Kernel Kernel.CallProof
+local instance : DecidableEq Ty := Ty.decEq
+
+private theorem wrongSelection (value : Owned) (path : Path) (root expected : Ty)
+    (ordinary : typeAtPath table root value path ≠ some expected)
+    (word : expected ≠ table.word) :
+    ¬ CopySelection table (atCopy value) (part path) (some root) (some expected) := by
+  rintro ⟨_, ty, u, a, b, h⟩
+  cases Option.some.inj a
+  cases Option.some.inj b
+  rcases h with ⟨nil, eq⟩ | ⟨v, held, typed⟩
+  · change path = [] at nil
+    subst path
+    exact ordinary (congrArg some eq.symm)
+  · have stored : (atCopy value).root? (part path).root = some (.owned value) := by
+      simp [atCopy, part, Store.root?]
+    rw [stored] at held
+    cases held
+    exact typed.elim ordinary (fun w => word w.1)
+
+example : ¬ CopySelection table (atCopy vacant) (part []) (some slotTy) (some recordTy) :=
+  wrongSelection vacant [] slotTy recordTy (by decide +kernel) (by decide +kernel)
+
+-- The same physical field exists, but the selected variant has no declaration for it.
+example : ¬ CopySelection table (atCopy (.agg false 1 (.vacant .nil))) (part [0])
+    (some recordTy) (some slotTy) :=
+  wrongSelection _ _ _ _ (by decide +kernel) (by decide +kernel)
+
+-- The descriptor is present. Only its declared word type is wrong.
+private def descriptor : Owned := .agg false 0 (.full (.int 64 false 0) .nil)
+example : CopySelection table (atCopy descriptor) (part [0]) (some slotTy) (some table.word) :=
+  ⟨by decide +kernel, slotTy, table.word, rfl, rfl, .inr ⟨descriptor, by decide +kernel,
+    .inr ⟨rfl, [], 0, slotTy, rfl, by decide, rfl, by decide +kernel, rfl⟩⟩⟩
+example : ¬ CopySelection table (atCopy descriptor) (part [0]) (some slotTy) (some recordTy) :=
+  wrongSelection _ _ _ _ (by decide +kernel) (by decide +kernel)
+example : ¬ CopySelection table (atCopy vacant) (part [0,0,0]) (some recordTy) (some slotTy) := by
+  intro h
+  exact (show (atCopy vacant).placeExists (part [0,0,0]) ≠ true by decide +kernel) h.1
+
+end MemberProbe.CopyDeclarations
