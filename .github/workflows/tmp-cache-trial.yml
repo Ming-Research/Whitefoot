@@ -1,0 +1,154 @@
+name: Verify cache restoration and Lake freshness
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      K: trial-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo sysctl -w kernel.core_pattern=core
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          mkdir -p trial/proof
+          cp proof/lean-toolchain trial/proof/
+          cd trial/proof
+          printf 'import Lake\nopen Lake DSL\npackage trial\n@[default_target]\nlean_lib Sample\n' > lakefile.lean
+          echo 'def sample : Nat := 7' > Sample.lean
+          perl ../../.github/run-check.pl proof-build-unestimated lake build --wfail
+          echo main > .lake/origin
+      - uses: actions/cache/save@v6
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-main
+      - run: echo work > trial/proof/.lake/origin
+      - uses: actions/cache/save@v6
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-work
+      - run: mv trial/proof/.lake "$RUNNER_TEMP/hit" || test ! -e trial/proof/.lake
+      - uses: actions/cache/restore@v6
+        id: hitselected
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-work
+      - name: Check hit
+        env:
+          MATCHED: ${{ steps.hitselected.outputs.cache-matched-key || steps.hitalternate.outputs.cache-matched-key }}
+        run: |
+          echo "matched=$MATCHED"
+          test "$MATCHED" = "${{ env.K }}-work"
+          test "$(cat trial/proof/.lake/origin)" = work
+      - run: mv trial/proof/.lake "$RUNNER_TEMP/fallback" || test ! -e trial/proof/.lake
+      - uses: actions/cache/restore@v6
+        id: fallbackselected
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-absent
+      - uses: actions/cache/restore@v6
+        id: fallbackalternate
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-main
+      - name: Check fallback
+        env:
+          MATCHED: ${{ steps.fallbackselected.outputs.cache-matched-key || steps.fallbackalternate.outputs.cache-matched-key }}
+        run: |
+          echo "matched=$MATCHED"
+          test "$MATCHED" = "${{ env.K }}-main"
+          test "$(cat trial/proof/.lake/origin)" = main
+      - run: mv trial/proof/.lake "$RUNNER_TEMP/gone" || test ! -e trial/proof/.lake
+      - uses: actions/cache/restore@v6
+        id: goneselected
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-absent
+      - uses: actions/cache/restore@v6
+        id: gonealternate
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-gone
+          restore-keys: |
+            ${{ env.K }}-main
+      - name: Check gone
+        env:
+          MATCHED: ${{ steps.goneselected.outputs.cache-matched-key || steps.gonealternate.outputs.cache-matched-key }}
+        run: |
+          echo "matched=$MATCHED"
+          test "$MATCHED" = "${{ env.K }}-main"
+          test "$(cat trial/proof/.lake/origin)" = main
+      - run: mv trial/proof/.lake "$RUNNER_TEMP/miss" || test ! -e trial/proof/.lake
+      - uses: actions/cache/restore@v6
+        id: missselected
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-absent
+      - uses: actions/cache/restore@v6
+        id: missalternate
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-absent
+      - name: Check miss
+        env:
+          MATCHED: ${{ steps.missselected.outputs.cache-matched-key || steps.missalternate.outputs.cache-matched-key }}
+        run: |
+          echo "matched=$MATCHED"
+          test "$MATCHED" = ""
+          test ! -e trial/proof/.lake
+      - run: mv trial/proof/.lake "$RUNNER_TEMP/cold" || test ! -e trial/proof/.lake
+      - name: Check cold
+        env:
+          MATCHED: ${{ steps.coldselected.outputs.cache-matched-key || steps.coldalternate.outputs.cache-matched-key }}
+        run: |
+          echo "matched=$MATCHED"
+          test "$MATCHED" = ""
+          test ! -e trial/proof/.lake
+      - run: mv trial/proof/.lake "$RUNNER_TEMP/single" || test ! -e trial/proof/.lake
+      - uses: actions/cache/restore@v6
+        id: singleselected
+        with:
+          path: trial/proof/.lake
+          key: ${{ env.K }}-missing
+          restore-keys: |
+            ${{ env.K }}-work
+            ${{ env.K }}-main
+      - name: Check single
+        env:
+          MATCHED: ${{ steps.singleselected.outputs.cache-matched-key || steps.singlealternate.outputs.cache-matched-key }}
+        run: |
+          echo "matched=$MATCHED"
+          test "$MATCHED" = "${{ env.K }}-work"
+          test "$(cat trial/proof/.lake/origin)" = work
+      - name: Neutralize a mixed interval on actual restored products
+        run: |
+          cd trial
+          setup=.lake/build/ir/Sample.setup.json
+          trace=.lake/build/lib/lean/Sample.trace
+          echo "$setup" > "$RUNNER_TEMP/extracted-1"
+          touch -d '1 hour ago' "proof/$setup"
+          echo '100 Sample.lean' > plan
+          : > log
+          for state in fresh stale; do
+            for phase in before after; do
+              if [ "$phase" = after ]; then
+                WHITEFOOT_JOIN_LISTS=1 perl ../.github/proof-sources.pl partial 0 0 plan log
+                test "$(stat -c %y "proof/$setup")" = "$(stat -c %y "proof/$trace")"
+              fi
+              rc=0
+              (cd proof && perl ../../.github/run-check.pl proof-build-unestimated lake --no-build build --wfail) || rc=$?
+              echo "$state $phase $rc"
+              if [ "$state" = fresh ]; then test "$rc" = 0; else test "$rc" = 3; fi
+            done
+            echo 'def sample : Nat := 8' > proof/Sample.lean
+            touch -d '1 hour ago' "proof/$setup"
+          done
