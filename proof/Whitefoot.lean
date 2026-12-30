@@ -710,6 +710,7 @@ import Whitefoot.DescribeProof.MemberQueue
 import Whitefoot.DescribeProof.MemberPreparation
 import Whitefoot.DescribeProof.MemberCopies
 import Whitefoot.DescribeProof.MemberSavedPrefix
+import Whitefoot.DescribeProof.MemberRecorded
 import Whitefoot.DescribeProof.MemberSavedSteps
 import Whitefoot.DescribeProof.MemberSavedControl
 import Whitefoot.DescribeProof.MemberSavedRows
