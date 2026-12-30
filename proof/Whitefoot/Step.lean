@@ -334,7 +334,7 @@ structure StrandReach where
   readOnly : Bool := false
   redirect : List (CellPlaces × Place) := []
 
--- spec SHARE-2 18ef00b7a68701b6
+-- spec SHARE-2 7102ea1d0cbe7866
 /-- The objects a write, consumption or claim is admitted under: the target of
 the statement, the first object it holds, where the target's handle is not
 read-only. A statement holds the state of each object beside its target for

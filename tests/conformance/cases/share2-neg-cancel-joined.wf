@@ -1,0 +1,10 @@
+fn main(h: Shared<std::time::CancelState>, local: Bool, choose: Bool) -> result: unit pure waits {
+  atomic s = &h {
+    let r = &local;
+    if choose {
+      set r = &s^.fired;
+    }
+    set r^ = True();
+  }
+  return unit;
+}

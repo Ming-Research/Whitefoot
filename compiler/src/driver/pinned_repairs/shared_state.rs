@@ -6,6 +6,29 @@ use super::RepairPair;
 
 pub(super) const SHARED_STATE: &[RepairPair] = &[
     RepairPair {
+        name: "cancel-state-write.wf",
+        rejected: br#"fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    set s^.fired = True();
+  }
+  return unit;
+}
+"#,
+        rule: "SHARE-2",
+        sentences: &[
+            "]: ReadonlyWriteTarget\n",
+            "\n  spelling: settling state outside its declaring module\n",
+            "\n  mechanical_fix: read this state without writing or consuming it; to fire cancellation, call cancel_fire on the source outside the atomic statement\n",
+        ],
+        repaired: &[br#"fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    let seen = s^.fired;
+  }
+  return unit;
+}
+"#],
+    },
+    RepairPair {
         name: "atomic-second-target.wf",
         rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {
   let first = shared_new::<u8>(value: 0_u8);
