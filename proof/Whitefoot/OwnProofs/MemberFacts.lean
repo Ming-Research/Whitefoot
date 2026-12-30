@@ -641,7 +641,7 @@ theorem Ordered.headers (h : Ordered R sizes last) (headers : HeadersMatchTheirS
           unfold guardRealizes
           dsimp only
           (rw [here, here']) <;> rfl
-        | _ => rfl
+        | _ => unfold guardRealizes; rw [here]; rfl
     | _ => rw [md'] at md; cases md
 
 /-- The premises of the relation at a machine of the run. -/

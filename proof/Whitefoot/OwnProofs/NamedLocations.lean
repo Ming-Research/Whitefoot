@@ -35,7 +35,7 @@ theorem lengths (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g 
   | nil => rfl
   | cons a rest ih =>
     cases z with
-    | none => cases a <;> simp [leavesStorage, ih none]
+    | none => cases a <;> simp [leavesStorage] <;> exact ih none
     | some x =>
       have next := ih (selStep tc v s x a)
       rw [← step seen names inj tc v x a] at next

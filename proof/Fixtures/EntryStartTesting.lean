@@ -662,6 +662,21 @@ theorem keepsFrozen_used :
     (fun _ _ held => EntryStart.lookup_of_mem formed.formed.nodup_roots (EntryStart.mem_of_holds held))
     List.mem_cons_self List.mem_cons_self (by simp [Held.selectors])
 
+/-- Passing the same target on requires no extra selector. The protected
+source remains that of the original parameter. -/
+theorem keepsFrozen_forwarded :
+    ∃ q k, EntryAnchors.ProtectedBy (bodyOf readsAfterRelease) keepsFrozen "r"
+      { roots := keepsFrozen.roots } q k frozenValue := by
+  obtain ⟨q, k, src⟩ := keepsFrozen_used rfl frozenValue List.mem_cons_self ([], 0) rfl
+  exact ⟨q, k, src.forward (.inl (by decide +kernel))⟩
+
+/-- The unused copy imposes no ongoing requirement on the caller's store. -/
+theorem unused_copy_after_write (after : Store) :
+    EntryAnchors.Uses { bodyOf readsAfterStore with row := [rowWrites "q"] }
+      (lendsBoth []) after "r" (.ref frozenValue) := by
+  intro read
+  cases read
+
 #guard accepted cells (fun _ _ _ => true) readsLentState.prog
 #guard accepted frozenCells (fun _ _ _ => true) readsAfterRelease.prog
 

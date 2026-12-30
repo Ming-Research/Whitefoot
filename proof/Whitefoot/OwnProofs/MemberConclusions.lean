@@ -158,14 +158,14 @@ theorem overlapSound (runs : R.runs m st f fn j) (fit : heldWellFormed m.store f
     (shapeP : shapedAlong R.tc (R.val m f) m.store f.readAct p = true)
     (shapeQ : shapedAlong R.tc (R.val m f) m.store f.readAct q = true) :
     ∀ a ∈ selPlaces R.tc (R.val m f) m.store f.readAct p, ∀ b ∈ selPlaces R.tc (R.val m f) m.store f.readAct q,
-      a.overlaps b = false := by
+      a.clashes b = false := by
   obtain ⟨sizes, s, rest, g, gs, _, there, k⟩ := read_of_runs runs
   have all : ∀ (val : Valuation) (act : ActId),
       (inOrder R sizes m).val (InOrder.project (ofExtra sizes) R.nodeOf m) g = val →
       g.act = act → heldWellFormed m.store act = true →
       boundsHold R.tc val m.store act p = true → boundsHold R.tc val m.store act q = true →
       shapedAlong R.tc val m.store act p = true → shapedAlong R.tc val m.store act q = true →
-      ∀ a ∈ selPlaces R.tc val m.store act p, ∀ b ∈ selPlaces R.tc val m.store act q, a.overlaps b = false := by
+      ∀ a ∈ selPlaces R.tc val m.store act p, ∀ b ∈ selPlaces R.tc val m.store act q, a.clashes b = false := by
     rintro _ _ rfl rfl held
     exact SeqRun.overlapSound _ _ Ty (inOrder R sizes m) _ _ g fn j there held p q apart
   exact all _ _ (k.val_eq (last := m)) k.act fit boundP boundQ shapeP shapeQ

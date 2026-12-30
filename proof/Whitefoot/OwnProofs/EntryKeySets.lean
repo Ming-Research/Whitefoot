@@ -127,6 +127,7 @@ def External (b : Body Ty) (start : EntryStart) (s : Store) (e : Held) : Prop :=
   ∀ x ty, (x, ty, BindMode.ref) ∈ b.params → (x, e) ∈ start.args →
     EntryAnchors.Uses b start s x e
 
+omit [Code C P] in
 /-- At the entry frame, backing still applies to every selector. An
 external handle is required to persist only for a used parameter. -/
 theorem StackKeys.external {s : Store} {g : Frame P} {b : Body Ty} {start : EntryStart}
@@ -891,6 +892,39 @@ theorem written_stays {ps : List Place} {s t : Store} (wrote : HostPlaces.Writte
     (away : ∀ p ∈ ps, (∀ c, p.root ≠ .constant c) → p.covers q = false) : Stays s t q :=
   ⟨wrote.heads away (Q := fun x => selectorBacked x = true) fun same back => same.backed back,
     fun o => wrote.heads away (Q := fun x => x = some (.owned (.handle o))) fun same held => same.handle held⟩
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A write below an entry write cannot replace the external handle of a
+used parameter. An unused copy needs no such guarantee. -/
+theorem StackKeys.external_written {b : Body Ty} {start : EntryStart} {s t : Store}
+    {ps : List Place} (h : StackKeys R s gs (fun _ => External b start s))
+    (came : ∀ g ∈ gs, EntriesFrom s t g.act)
+    (wrote : HostPlaces.Written ps s t) (nf : ∀ p ∈ ps, p.root.isFrozen = false)
+    (under : ∀ p ∈ ps, ∃ w ∈ startWrites b start, w.covers p = true)
+    (off : ∀ p ∈ ps, ∀ g ∈ gs, ∀ q, Key R s g q → p.covers q = false) :
+    StackKeys R t gs (fun _ => External b start t) where
+  live g hg q key := by
+    have before := key.back (came g hg)
+    exact (written_stays wrote fun p hp _ => off p hp g hg q before).backed (h.live g hg q before)
+  clear := h.clear.imp_of_mem fun {_ _} _ hb apart q key => apart q (key.back (came _ hb))
+  anchored g hg e passed := by
+    cases targets : e.targets with
+    | none =>
+      cases e with
+      | owned v => exact ⟨by simp [Held.targets], fun _ _ _ _ _ _ mem => by cases mem⟩
+      | ref | range => cases targets
+    | some ts =>
+      have old := h.anchored g hg e (passed.back (came g hg) targets)
+      refine ⟨old.1, fun x ty param arg =>
+        (old.2 x ty param arg).moved (written_values wrote nf) ?_⟩
+      intro a i src get
+      refine (written_stays wrote (q := a) ?_).handle i get
+      intro p hp _
+      obtain ⟨w, hw, cover⟩ := under p hp
+      exact Bool.eq_false_iff.mpr fun hit => by
+        have free := src.free w hw
+        rw [ov_covers_trans cover hit] at free
+        cases free
 
 /-- Writes of values at places strand `st` reads, which cover no key set its
 stack's arguments depend on, keep the key sets of every frame's arguments. -/

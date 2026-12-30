@@ -809,7 +809,7 @@ theorem realizes_of_walk_under {env : Env} {node : Machine P → Bool} {carry : 
     (fun m reach _ _ => (hnode m (walk_reaches hw reach)).1) (fun m reach _ _ => hground m (walk_reaches hw reach))
     (hostValuesFit_of_tested fun m reach _ _ => (hnode m (walk_reaches hw reach)).2)
 
-omit [DecidableEq Ty] in
+omit [PointReading P] [DecidableEq Ty] in
 /-- A table without frozen handle types cannot give a frozen root a type,
 even at a store between two accesses. -/
 theorem FrozenContentsFit.of_no_handles {env : Env} {m : Machine P}
@@ -823,7 +823,7 @@ theorem FrozenContentsFit.of_no_handles {env : Env} {m : Machine P}
     cases object
   exact ⟨fun _ _ _ => fit _ _, fun _ _ _ _ _ _ _ => fit _ _⟩
 
-omit [DecidableEq Ty] in
+omit [PointReading P] [DecidableEq Ty] in
 /-- A host termination leaves each strand and its store unchanged. No frame
 can run after it, so only the types of the stored frozen values are needed. -/
 theorem frozen_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}

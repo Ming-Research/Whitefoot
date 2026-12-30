@@ -178,7 +178,7 @@ theorem step_calm (here : R.Reached m) {src : StepSource} (go : R.Goes m src n)
     obtain ⟨es, trace, separate⟩ :=
       (OtherStrands.shift_quiet_of (Z := Handled m.store) here.2.2.1 sh
         (fun _ _ _ ⟨_, _, eq, _⟩ => by cases eq)).events
-    exact ⟨.of_all fun _ => sh.root fun _ _ _ eq => nomatch eq, es, trace, fun e he => (separate e he).1⟩
+    exact ⟨(.of_all fun _ => sh.root fun _ _ _ eq => nomatch eq), es, trace, fun e he => (separate e he).1⟩
   | honest step =>
     cases src with
     | strand s =>
@@ -236,7 +236,7 @@ theorem frozen_through {w : Ongoing R} {v : Held}
       intro q hq nf some_
       have there : Standing q.root m.store := by
         intro act name eq
-        refine (FrameStep.inv_reaches here.2.2.1 (FrameStep.inv_start R.code)).bound act name ?_
+        refine here.2.2.1.inv.bound act name ?_
         rw [← eq]
         cases held : m.store.root? q.root with
         | some _ => rfl

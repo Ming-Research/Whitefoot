@@ -471,6 +471,26 @@ theorem unhandled_unheld (reach : R.Reached m) (run : R.AgreedRun m) (live : m.e
   · intro _ _ _ _ _ _ h
     cases h
 
+/-- Forwarding an entry reference to a descendant keeps the original
+caller handle. Even at a nested crossing, a handle names the final object,
+so it cannot be the root due for release. -/
+theorem external_forward {b : Body Ty} {start : EntryStart} {x : String} {ty : Ty}
+    {e : Held} {p r : Place} {i o : ObjId}
+    (keys : EntryKeys.StackKeys R m.store y.frames (fun _ => EntryKeys.External b start m.store))
+    (hg : g ∈ y.frames) (passed : EntryKeys.Passed R m.store g e)
+    (param : (x, ty, BindMode.ref) ∈ b.params) (arg : (x, e) ∈ start.args)
+    (read : b.inRow x = true) (named : p ∈ e.named) (root : p.root = .frozen i)
+    (path : p.covers r = true ∨ EnteredFrom m.store p r) (dest : r.root = .frozen o)
+    (reach : R.Reached m) (live : m.ended = none) :
+    (∃ q k, EntryAnchors.ProtectedBy b start x m.store q k r) ∧
+    FrozenSteps.Lives m o ∧ ∀ u ∈ m.strands, ∀ walk tail,
+      u.pending ≠ .release ⟨.frozen o, []⟩ walk :: tail := by
+  obtain ⟨q, k, src⟩ := (keys.anchored g hg e passed).2 x ty param arg read p named i root
+  have next := src.forward path
+  obtain ⟨a, held⟩ := next.live.held dest
+  exact ⟨⟨q, k, next⟩, FrozenSteps.lives reach live held,
+    fun _ mem _ _ due => released_unhandled reach live mem due ⟨o, a, rfl, held⟩⟩
+
 /-- No frame reads the root of a frozen object whose release a strand owes
 first. -/
 theorem frozen_unheld (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none)
