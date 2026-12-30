@@ -113,6 +113,7 @@ import Fixtures.MemberQuotients
 import Fixtures.MemberResultCases
 import Fixtures.MemberResults
 import Fixtures.MemberClauses
+import Fixtures.QuotientSelection
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
 import Fixtures.SiteCertificates

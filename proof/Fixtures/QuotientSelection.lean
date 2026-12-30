@@ -1,0 +1,27 @@
+import Fixtures.Interface
+import Whitefoot.LaunchSteps
+
+/-! # A quotient instance needs the original range [DER-1] -/
+
+namespace QuotientSelection
+open Kernel OwnFixture
+
+private def narrow : RangeClause :=
+  ⟨"", [⟨"j", tK 1, tK 2⟩], [], [rLe (tK 1) (.name "j")]⟩
+
+private def original : Fact := ⟨"bound", [], .range narrow, .row, none⟩
+
+#guard (rowFamily original).isSome
+#guard decideStated relSetting (relFrame []) original.stated
+#guard decideStated relSetting (relFrame []) (quotientInstance original narrow "j" 1).stated
+#guard !(decideStated relSetting (relFrame []) (quotientInstance original narrow "j" 0).stated)
+
+example {σ : StateSetting} {s t : State σ} {o : Obligation}
+    (picked : rowProblem s o = some t) {g : Fact} (mem : g ∈ t.facts) (newFact : g ∉ s.facts) :
+    ∃ f ∈ s.facts, ∃ c x q j, rowFamily f = some (c, x, q) ∧ j < 2 ^ 64 ∧
+      g = quotientInstance f c x j ∧ g.cond = f.cond ∧ g.route = f.route ∧ g.source = f.source := by
+  obtain ⟨f, hf, c, x, q, j, found, bound, rfl⟩ :=
+    (QuotientProof.origin picked mem).resolve_left newFact
+  exact ⟨f, hf, c, x, q, j, found, bound, rfl, rfl, rfl, rfl⟩
+
+end QuotientSelection
