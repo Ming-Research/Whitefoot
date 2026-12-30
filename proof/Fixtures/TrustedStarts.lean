@@ -1,4 +1,5 @@
 import Whitefoot.Prelude.InstanceApplications
+import Whitefoot.DescribeProof.TargetInstallation
 import Whitefoot.ReadBodies.Body
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
@@ -480,13 +481,21 @@ private def preparedClear : Bool := Id.run do
   let .supplied q := target.kind | return false
   let a : ActId := ([], 1)
   let p := Place.binding ([], 0) "w"
-  let st : Store := { roots := [(p.root, .owned (.fullArray [.int 8 false 7])),
-    (.binding a "window", .ref p), (.binding a (entryName "window"), .ref p)], acts := [a, ([], 0)] }
+  let second := Place.binding ([], 0) "other"
+  let full := Held.owned (.fullArray [.int 8 false 7])
+  let before : Store := { roots := [(p.root, full), (second.root, full)], acts := [([], 0)] }
+  let args := TargetInstallation.bindings target [.ref p]
+  guard (args == [("window", .ref p), (entryName "window", .ref p)])
+  let st := bindArgs before a args
+  let changed := st.setRoot (.binding a "window") (some (.ref second))
+  let .ok bad _ (.scopeExit [] [] _) := execRow {} (Code.rowAt c q a) changed [] | return false
+  guard (bad.get? p == some full && bad.get? second != some full &&
+    bad.get? (Place.binding a (entryName "window")) == some (.ref p))
   let .ok out _ (.scopeExit [] [] next) := execRow {} (Code.rowAt c q a) st [] | return false
   let some (.owned w) := out.get? p | return false
   let some v := (WindowLayout.machine false).view w | return false
   let .ok _ [] (.ret [.unit]) := execRow {} (Code.rowAt c next a) out [] | return false
-  return q == suppliedPt 1 && next == resumePt 1 && v.len == 0 && v.cap == 1 &&
+  return out.get? second == some full && q == suppliedPt 1 && next == resumePt 1 && v.len == 0 && v.cap == 1 &&
     target.name == ReadRecords.unitName entry key && (wrong.sites.base.params.target "main" 7).isNone
 
 #guard preparedClear
