@@ -1643,11 +1643,15 @@ private def afterHandBack (moved : Bool) : Bool :=
   let loss : List EvKind := if moved then [.access {kind := .consume, place := x}] else []
   let prior := Creation.appendEvents #[] [] [] (formed ++ loss)
   let put := RowEvent.ofWrite {kind := .write, place := dst} dst v
-  let handed := Creation.appendEvents prior [] [] (put.map RowEvent.toEvKind)
+  let handed := Creation.appendEvents prior [] []
+    (.access {kind := .read, place := src} :: put.map RowEvent.toEvKind)
   let ended := Creation.appendEvents handed [] [] [.scopeEnd (store.activationRoots inner)]
   (refValid prior src.root == !moved) &&
     !refValid ended src.root && refValid ended dst.root &&
-    !MemberEntry.useAt ended src.root 0 v src.root 0
+    !MemberEntry.useAt ended src.root 0 v src.root 0 &&
+    (MemberEntry.handBackUse prior ended [] [] src.root dst.root 0 v dst.root (prior.size + 2) == !moved) &&
+    !MemberEntry.handBackUse prior ended [] [] src.root dst.root 0 v dst.root 0 &&
+    !MemberEntry.handBackUse prior ended [] [] src.root dst.root 0 v src.root (prior.size + 2)
 
 #guard afterHandBack false
 #guard afterHandBack true
