@@ -146,6 +146,16 @@ private def badResume (i : Nat) (first : Bool) : NodeMap Pt Ty :=
 #guard !resumeOK (badResume 0 true) (.enter 0) (.resume 0)
 #guard !resumeOK points (.enter 0) (.enter 0)
 
+/-- On the private return the new handle leaves the store. The
+projected control must carry that very handle, not just the right count. -/
+private def returnsHandle (c : LinkedCode Nat) (n : M) (st : Strand Pt) (f : Frame Pt) (o : ObjId) : Bool :=
+  match execRow st.reach (Code.rowAt c f.point f.act) n.store [] with
+  | .ok out _ ctl =>
+    let moved := (InOrder.control f.point none ctl).carriedHandles
+    storeHandles n.store == [o] && (storeHandles out).isEmpty &&
+      moved == [o] && moved == ctl.carriedHandles && moved != [(o.1, o.2 + 1)]
+  | .stuck _ => false
+
 private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
     (link : SuppliedCreation.Entry c cells f.point) (mapped : Mapped points f.point)
     (running : RunningFrame c env m [] st f) : Bool :=
@@ -166,7 +176,7 @@ private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
         resumeOK points f.point next &&
         (InOrder.nodes points).creationResume 0 (.own f.point) (.own next) &&
         (n.strand? []).any (fun st' => st'.frames.head?.any fun top =>
-          top.point == next && top.act == f.act && top.dests == f.dests) &&
+          top.point == next && top.act == f.act && top.dests == f.dests && returnsHandle c n st' top o) &&
         (InOrder.nodes points).creationType [] (.own f.point) .word == some content &&
         (InOrder.nodes points).creationType [] (.own f.point) .shared == none &&
         (InOrder.nodes points).creationType [] (.own (.resume 0)) .word == none &&
@@ -217,6 +227,8 @@ private def linkedTrial : Bool :=
 #print axioms Kernel.InOrder.SuppliedTurn.of_confined
 #print axioms Kernel.InOrder.rows_of_turns
 #print axioms Kernel.InOrder.ordered_of_turns
+#print axioms Kernel.InOrder.Ordered.supplied_row
+#print axioms Kernel.InOrder.Ordered.supplied_handles
 #print axioms Kernel.InOrder.Ordered.supplied_result
 
 end CellCreation
