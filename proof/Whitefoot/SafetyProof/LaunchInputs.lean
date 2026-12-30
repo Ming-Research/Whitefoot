@@ -1,3 +1,6 @@
+import Whitefoot.CallProof.Beginnings
+import Whitefoot.ConcurrencyProof.FrameReach
+import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.DescribeProof.Expressions.HolderReads
@@ -319,6 +322,37 @@ theorem PreparedReads.ofBindings (straight : r.redirect = [])
     rfl
   rw [Access.defined, exists_, Store.holds, get x hx, allowed]
   simp
+
+/-- At any cut of the ordered prefix, including the first preparation,
+use the actual strand and the stack frame that holds each name. The
+home frame can differ from both the top and the referent's owner. -/
+theorem PreparedReads.atRun {b : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {i last : Nat} {id : StrandId}
+    {st : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    (run : RunTo b env ms last) (cut : i ≤ last) (ordered : NoneTaken (ms last))
+    (get : (ms i).strand? id = some st) (top : st.frames = f :: fs)
+    (straight : Reaches b env (Machine.start b) (ms i) → NoneTaken (ms i) →
+      ∀ strand ∈ (ms i).strands, strand.reach.redirect = [])
+    (homes : ∀ x ∈ names, ∃ g ∈ f :: fs, g.act = homeIn f.point.inside f.act x)
+    (bound : ∀ x ∈ names,
+      (ms i).store.root? (.binding (homeIn f.point.inside f.act x) x) = some (value x))
+    (refs : ∀ x ∈ names, (value x).targets.isSome = true) :
+    st.reach.redirect = [] ∧
+      PreparedReads st.reach (ms i).store (homeIn f.point.inside f.act) names value := by
+  have reach := run.started cut
+  have here := ordered.before reach (run.reaches cut (Nat.le_refl last))
+  have mem : st ∈ (ms i).strands := List.mem_of_find?_eq_some get
+  have plain := straight reach here st mem
+  refine ⟨plain, PreparedReads.ofBindings plain ?_ bound refs⟩
+  intro x hx
+  obtain ⟨g, frame, eq⟩ := homes x hx
+  rw [← eq]
+  apply (FrameReach.struct_reaches reach).alive st mem
+  apply List.mem_append_left
+  exact List.mem_map.mpr ⟨FrameReach.key g,
+    List.mem_map.mpr ⟨g, by rw [top]; exact frame, rfl⟩, rfl⟩
+
+#print axioms PreparedReads.atRun
 
 /-- Recover the inputs of a later site after removing the member. A
 skipped name must already have an outer value. Names outside the
