@@ -191,7 +191,7 @@ theorem returnAtBirth {R : Reader} {src : SourceProgram} {start : EntryStart}
     (lookup : b.strand? y = some child) (frames : child.frames = [f]) :
     (∀ v ∈ b.store.held f.act (child.redirect.map Prod.snd), v.releaseWork = false) ∧
     CutOperands R src b child f b.store (.finish (.ret [])) :=
-  ⟨edge.emptyReturn lookup frames, fun _ mem fresh => (fresh mem).elim, by simp⟩
+  ⟨edge.emptyReturn lookup frames, fun _ _ _ mem fresh => (fresh mem).elim⟩
 
 end Probe.FirstLaunch
 

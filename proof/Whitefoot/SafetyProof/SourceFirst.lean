@@ -16,10 +16,10 @@ from the original execution, and waiting and tail controls are excluded
 by the source and the launch. -/
 def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
     (child : Strand SourcePt) (f : Frame SourcePt) (t : Store) : Control SourcePt → Prop
-  | .ret results =>
-    (∀ v ∈ t.held f.act (child.redirect.map Prod.snd),
-      v ∉ b.store.held f.act (child.redirect.map Prod.snd) → v.releaseWork = false) ∧
-    ∀ v ∈ results, v.releaseWork = false
+  | .ret _ =>
+    ∀ w : MemberAt, f.point.caller = some (.member w) →
+      ∀ v ∈ t.held f.act (child.redirect.map Prod.snd),
+        v ∉ b.store.held f.act (child.redirect.map Prod.snd) → v.releaseWork = false
   | .create _ _ _ dest _ | .share _ dest _ => ExternalLive t child dest
   | .host fn _ false dest ps _ =>
     ∃ sig ty written targets, R.declaration src fn = some (sig, ty, written) ∧
@@ -114,9 +114,13 @@ private theorem Edge.frameInputs
   have wait := edge.noWait checks tells formed members lookup frames path
   obtain ⟨tail, ends⟩ := edge.firstControl formed lookup frames path
   cases ctl
-  case ret =>
-    obtain ⟨held, results⟩ := h
-    have clean := edge.returnWork lookup frames held
+  case ret vs =>
+    obtain ⟨rfl, shape⟩ := edge.returnShape checks tells lookup frames path
+    have clean : (t.held f.act (child.redirect.map Prod.snd)).any Held.releaseWork = false := by
+      apply edge.returnWork lookup frames
+      rcases shape with rfl | ⟨w, role, _⟩
+      · exact fun _ mem fresh => (fresh mem).elim
+      · exact h w role
     obtain ⟨ms,p,j,run,last,lt,cut,post⟩ := edge.history
     obtain ⟨_,_,_,_,_,_,_,L,batch⟩ := edge.indexed ms p j run last lt cut post
     have found := (batch.batch.children k.index _ (List.getElem?_eq_getElem L.index)).2
@@ -126,7 +130,7 @@ private theorem Edge.frameInputs
     have same := Option.some.inj (lookup.symm.trans found)
     rw [same] at frames
     have frame := (List.cons.inj frames).1
-    refine ⟨by rw [← frame]; rfl, by rw [same]; rfl, ?_, StrandLocal.any_eq_false_of results⟩
+    refine ⟨by rw [← frame]; rfl, by rw [same]; rfl, ?_, rfl⟩
     rw [Machine.afterRow_store]
     exact clean
   case scopeExit =>

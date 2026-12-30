@@ -5,7 +5,7 @@ import Whitefoot.RowReasons
 namespace Kernel.MemberEntry
 open CallProof
 
-private def InitialPhase (n : Nat) : Prop := n ≠ 7 ∧ n ≠ 12
+private def InitialPhase (n : Nat) : Prop := n ≠ 7 ∧ n ≠ 12 ∧ n ≠ 4 ∧ n ≠ 9
 
 /-- Entering the body of a counted loop can reach a join, its first
 statement, or the loop continuation if the body has no runnable statement. -/
@@ -82,7 +82,7 @@ private theorem plain (c : SiteCode) (pt : SourcePt) (act : ActId) (h : InitialP
   refine c.plainRow_finishes pt act ?_ (fun _ => True.intro) (fun _ _ _ _ => True.intro)
   rcases AtomicEnds.sourceRow_ends (fun q _ => q) c.base.params c.base.source posInfo pt act with ok | ⟨bad, _⟩
   · exact ok
-  · exact (bad.elim h.1 h.2).elim
+  · exact (bad.elim h.1 h.2.1).elim
 
 private theorem relocated (w : MemberAt) (act : ActId) {row : Row SourcePt}
     (h : RowFinishes AtomicEnds.Stays row) : RowFinishes AtomicEnds.Stays (w.row act row) := by
@@ -108,16 +108,14 @@ private theorem noEnd (c : SiteCode) (pt : SourcePt) (act : ActId) (h : InitialP
     rintro _ (⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩) <;> exact True.intro
   · rcases AtomicEnds.sourceRow_ends (fun q _ => q) c.base.params c.base.source posInfo pt act with ok | ⟨bad, _⟩
     · exact ok
-    · exact (bad.elim h.1 h.2).elim
+    · exact (bad.elim h.1 h.2.1).elim
 
-theorem Edge.firstControl {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
+private theorem Edge.firstPoint {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
     {m u b : Machine SourcePt} {s : StrandId}
     (edge : Edge code env J views m u b s y k)
     (formed : SitesFormed code.code)
-    (lookup : b.strand? y = some child) (frames : child.frames = [f])
-    {ctl : Control SourcePt} {t : Store} {events : List RowEvent}
-    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.finish ctl) t events) :
-    ctl.isTail = false ∧ ∀ next, ctl ≠ .atomicEnd next := by
+    (lookup : b.strand? y = some child) (frames : child.frames = [f]) :
+    f.point.OfMember ∧ InitialPhase f.point.phase := by
   obtain ⟨ms, p, j, run, last, lt, cut, post⟩ := edge.history
   subst m u b
   obtain ⟨_, st, g, es, cs, q, _, L, batch⟩ := edge.indexed ms p j run rfl lt rfl rfl
@@ -135,7 +133,18 @@ theorem Edge.firstControl {Q : Type} {J : Judges Q} {views : SourcePt → SiteVi
     rw [← eq]
     exact (own_execRow_finishes st.reach ((siteCode_rowsKeepFirst code.code).begins g.point g.act)
       launches) _ (List.getElem_mem L.index)
-  have ran : execRow child.reach (Code.rowAt code.code f.point f.act) (ms (j+1)).store [] =
+  exact ⟨own, phase⟩
+
+theorem Edge.firstControl {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
+    {m u b : Machine SourcePt} {s : StrandId}
+    (edge : Edge code env J views m u b s y k)
+    (formed : SitesFormed code.code)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {ctl : Control SourcePt} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.finish ctl) t events) :
+    ctl.isTail = false ∧ ∀ next, ctl ≠ .atomicEnd next := by
+  obtain ⟨own, phase⟩ := edge.firstPoint formed lookup frames
+  have ran : execRow child.reach (Code.rowAt code.code f.point f.act) b.store [] =
       .ok t events ctl := (CutRow.path_runs path).trans (by rw [execRow])
   have stay := own_execRow_finishes child.reach ((siteCode_rowsKeepFirst code.code).stays _ _ own) ran
   have atom := own_execRow_finishes child.reach (noEnd _ _ _ phase) ran
@@ -167,8 +176,166 @@ theorem Edge.noInput {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
       .ok t events (.input dest next) := (CutRow.path_runs path).trans (by rw [execRow])
   exact (own_execRow_finishes child.reach onward ran).1
 
+
+namespace FirstReturn
+
+private def Continues : Control SourcePt → Prop
+  | .ret _ => False
+  | _ => True
+
+/- The two deferred returns are excluded by the launch phase. An
+immediate return would need a return statement or a propagating let. -/
+set_option maxHeartbeats 5000000 in
+private theorem statement (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
+    (f : SourceFn) (pi : PosInfo) (phase : pt.phase ≠ 4 ∧ pt.phase ≠ 9)
+    (quiet : ¬ DescribeProof.CanReturn pi.stmt) :
+    RowFinishes Continues (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
+  simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, ObjectOp.apply]
+  refine RowFinishes.of_ite (fun _ => ?_) (fun _ => ?_)
+  repeat' first
+    | exact RowFinishes.outside _
+    | exact RowFinishes.finish _ True.intro
+    | exact (phase.1 (by assumption)).elim
+    | exact (phase.2 (by assumption)).elim
+    | exact (quiet (.inl (by assumption))).elim
+    | exact (quiet (.inr ⟨by assumption, Option.isSome_iff_exists.mpr ⟨_, by assumption⟩⟩)).elim
+    | (apply RowFinishes.of_edge <;> intros <;> trivial)
+    | (apply RowFinishes.of_targetRow <;> intros <;> trivial)
+    | (apply RowFinishes.of_targetUpdateRow <;> intros <;> trivial)
+    | (apply RowFinishes.of_startTargetRow <;> intros <;> trivial)
+    | (apply RowFinishes.of_tailRow <;> intros <;> trivial)
+    | (apply RowFinishes.of_propagateCont <;> intro)
+    | (apply RowFinishes.of_takeHeld; intro)
+    | (apply RowFinishes.of_takeOne; intro)
+    | apply RowFinishes.of_writeAll
+    | apply RowFinishes.write
+    | (apply RowFinishes.consume; intro)
+    | (apply RowFinishes.read; intro)
+    | (apply RowFinishes.of_withArgs; intro)
+    | (with_reducible refine RowFinishes.of_withHandles ?_; intro)
+    | (apply RowFinishes.of_withPlace; intro)
+    | (apply RowFinishes.of_withAtom; intro)
+    | (apply RowFinishes.of_withExpr; intro)
+    | (apply RowFinishes.of_withExprs; intro)
+    | dsimp only
+    | split
+
+private theorem plainMember {c : SiteCode} {pt : SourcePt} {w : MemberAt}
+    (stay : MembersStayInRegion c) (inside : c.InMember w pt)
+    (phase : InitialPhase pt.phase) (act : ActId) :
+    RowFinishes Continues (w.row act (c.marking.plainRow { pt with caller := none } act)) := by
+  refine w.row_finishes act (Q := Continues) (fun ctl h => by cases ctl <;> exact h) ?_
+  refine c.marking.plainRow_finishes _ _ ?_ (fun _ => trivial) (fun _ _ _ _ => trivial)
+  obtain ⟨member, near, within⟩ := inside
+  let p : SourcePt := { pt with caller := none }
+  change RowFinishes Continues (sourceRowOf c.marking.base.params c.base.source posInfo p act)
+  unfold sourceRowOf sourceRowWith
+  have caller : p.caller = none := rfl
+  cases fn : c.base.source.fn? p.fn with
+  | none => simp only [caller, fn]; exact .outside _
+  | some f =>
+    cases info : posInfo f p.pos with
+    | none => simp only [caller, fn, info]; exact .outside _
+    | some pi =>
+      simp only [caller, fn, info]
+      unfold posInfo at info
+      obtain ⟨t, at_, rfl⟩ := Option.map_eq_some_iff.mp info
+      have no := WaitCalls.no_member_return stay member (near.symm.trans fn) within at_
+      have quiet : ∀ {scope s}, SourceStarts.Carries scope t.stmt s → ¬ DescribeProof.CanReturn s := by
+        intro scope s carries can
+        apply no
+        rcases can with kind | ⟨kind, rhs⟩
+        · exact .inl (carries.prod.symm.trans kind)
+        obtain ⟨r, found⟩ := Option.isSome_iff_exists.mp rhs
+        have prod : r.prod = "propagate_let_rhs" := by simpa using List.find?_some found
+        have here := carries.right (carries.prod.symm.trans kind) (List.mem_of_find?_eq_some found)
+        rw [prod] at here
+        exact .inr ⟨carries.prod.symm.trans kind, here⟩
+      split
+      · rename_i stage
+        exact (no (.inl (OwedRows.listStage_return stage).1)).elim
+      · split
+        · exact statement _ _ _ _ _ _ phase.2.2 (quiet (scope := []) (.inl rfl))
+        · rename_i m moved
+          split
+          · exact DescribeProof.holdRow_scope fun _ => True.intro
+          · refine statement _ _ _ _ _ _ ?_ (quiet (.inr ⟨m, moved, rfl⟩))
+            change (if p.phase = afterPartMove then 0 else p.phase) ≠ 4 ∧
+              (if p.phase = afterPartMove then 0 else p.phase) ≠ 9
+            split
+            · decide
+            · exact phase.2.2
+
+end FirstReturn
+
+open FirstReturn in
+theorem Edge.returnShape {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
+    {m u b : Machine SourcePt} {s : StrandId} {ty : SourceTyping}
+    (edge : Edge code env J views m u b s y k)
+    (checks : WaitPoints.Checks code.code ty) (tells : ViewsTellWaits code.code views)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {vs : List Owned} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store
+      (.finish (.ret vs)) t events) :
+    vs = [] ∧ (t = b.store ∨ ∃ w : MemberAt, f.point.caller = some (.member w) ∧
+      Code.rowAt code f.point f.act = w.handBack f.act) := by
+  obtain ⟨own, phase⟩ := edge.firstPoint checks.formed lookup frames
+  obtain ⟨st, _, found, _, _, mode, _⟩ := edge.entry.ready
+  rw [← Option.some.inj (lookup.symm.trans found)] at mode
+  have reach := edge.reached.tail (s := .strand s) edge.step
+  have good := (WaitFrames.standing (WaitPoints.assignment (code := code) checks tells)
+    reach child (List.mem_of_find?_eq_some lookup) f
+    (by rw [Strand.facing, mode, frames]; exact List.mem_cons_self)).1
+  have ran : execRow child.reach (code.code.rowAt f.point f.act) b.store [] =
+      .ok t events (.ret vs) := (CutRow.path_runs path).trans (by rw [execRow])
+  unfold SiteCode.rowAt at ran
+  cases site : code.code.siteAt f.point with
+  | some entry =>
+    rw [site] at ran
+    rcases own_execRow_finishes child.reach (RowReasons.siteRow_controls site f.act) ran with
+      ⟨_, _, _, eq⟩ | ⟨_, eq, _⟩ <;> cases eq
+  | none =>
+    unfold SiteCode.Good at good
+    unfold SourcePt.OfMember at own
+    cases role : f.point.caller with
+    | none => rw [role] at own; cases own
+    | some r =>
+      cases r with
+      | launch =>
+        simp [role, site] at good
+      | call a =>
+        simp only [role] at good
+        have run := (Bool.and_eq_true_iff.mp good.2).1
+        simp only [site, role, run, ↓reduceIte] at ran
+        rcases good.1 with entry | returned
+        · have on : f.point.returnsMember = false := by
+            simp [SourcePt.returnsMember, entry, memberReturnPhase, discardPhase]
+          simp only [on, entry, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at ran
+          exact False.elim (own_execRow_finishes child.reach
+            (memberCallRow_finishes (Q := Continues) _ _ _ _ fun _ _ _ _ _ => True.intro) ran)
+        · simp only [returned, ↓reduceIte, execRow] at ran
+          cases ran
+          exact ⟨rfl, .inl rfl⟩
+      | member w =>
+        simp only [role] at good
+        simp only [site, role, good.1, ↓reduceIte] at ran
+        by_cases last : f.point.phase = memberReturnPhase
+        · have row : Code.rowAt code f.point f.act = w.handBack f.act := by
+            show code.code.rowAt f.point f.act = _
+            simp [SiteCode.rowAt, site, role, good.1, last]
+          simp only [last, beq_self_eq_true, ↓reduceIte] at ran
+          have eq := own_execRow_finishes child.reach
+            (w.handBack_finishes f.act (Q := fun ctl => ctl = .ret []) rfl) ran
+          exact ⟨Control.ret.inj eq, .inr ⟨w, role, row⟩⟩
+        · have off : (f.point.phase == memberReturnPhase) = false := by simpa using last
+          simp only [off, Bool.false_eq_true, ↓reduceIte] at ran
+          exact False.elim (own_execRow_finishes child.reach
+            (plainMember checks.stay (good.2 last).2 phase f.act) ran)
+
 end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.Edge.noInput
 
 #print axioms Kernel.MemberEntry.Edge.firstControl
+
+#print axioms Kernel.MemberEntry.Edge.returnShape
