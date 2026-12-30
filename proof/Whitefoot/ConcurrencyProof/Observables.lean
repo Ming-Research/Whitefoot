@@ -25,7 +25,7 @@ variable {C P Q : Type} [Code C P]
 trace is `ChapterTwelveRaceFree`'s, which takes only the members' premises of
 that execution. -/
 private theorem takenFaithful (hRace : ChapterTwelveRaceFree) {c : C} {env : Env} {J : Judges Q}
-    {T : Place → Owned → Prop} {m : Machine P} (facts : ChoiceFaithful (P := P) c env J T)
+    {T : CellDomain} {m : Machine P} (facts : ChoiceFaithful (P := P) c env J T)
     (handles : HandlesFaithful (P := P) c env) (r : Reaches c env (Machine.start c) m)
     (cov : OrdersCover env m) (nt : ¬ HostTerminated m) : TakenFaithful c env J T m :=
   have ⟨⟨V, den, h⟩, _⟩ := facts env m (.refl env) r

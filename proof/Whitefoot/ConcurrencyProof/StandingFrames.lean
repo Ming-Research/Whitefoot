@@ -50,6 +50,38 @@ open FrameStep StepWalk FrameReach EndOf
 
 variable {K K' : ActId → P → Prop} {m n : Machine P} {s : StrandId} {x y : Strand P} {f : Frame P} {fs : List (Frame P)}
 
+/-- A new activation is checked at the origin and number allocated by the
+control. At a launch the entry at offset i goes to child started + i, in
+either execution order. -/
+def LeadsAt (K : ActId → P → Prop) (f : Frame P) (count : Counts)
+    (old : List ActId) (added : List (StrandId × MemberKey)) : Control P → Prop
+  | .call entry _ _ next =>
+    K f.act next ∧ (let a : ActId := (f.origin, count.acts)
+                    a ∉ old → firstAmong added a = false → K a entry)
+  | .tail entry _ _ =>
+    let a : ActId := (f.origin, count.acts)
+    a ∉ old → firstAmong added a = false → K a entry
+  | .start entry _ _ next _ =>
+    K f.act next ∧ (let a : ActId := (f.origin ++ [count.started], 0)
+                    a ∉ old → firstAmong added a = false → K a entry)
+  | .overlap entries _ next =>
+    K f.act next ∧ ∀ (i : Nat) e, entries[i]? = some e →
+      let a : ActId := (f.origin ++ [count.started + i], 0)
+      a ∉ old → firstAmong added a = true → K a e.1
+  | ctl => ctl.LeadsTo (K f.act) (fun _ => False) (fun _ => False)
+
+private theorem leadsAt_of_leadsTo {ctl : Control P} {count : Counts} {old : List ActId}
+    {added : List (StrandId × MemberKey)} (h : ctl.LeadsTo (K f.act)
+      (fun p => ∀ a, a ∉ old → firstAmong added a = false → K a p)
+      (fun p => ∀ a, a ∉ old → firstAmong added a = true → K a p)) :
+    LeadsAt K f count old added ctl := by
+  cases ctl
+  case call => exact ⟨h.1, h.2 _⟩
+  case start => exact ⟨h.1, h.2 _⟩
+  case tail => exact h _
+  case overlap => exact ⟨h.1, fun _ e he => h.2 e (List.mem_of_getElem? he) _⟩
+  all_goals exact h
+
 /-- Each of a strand's frames is at a point of `K`, the running one where it
 goes on. -/
 def At (K : ActId → P → Prop) (x : Strand P) : Prop := ∀ g ∈ x.facing, K g.act g.point
@@ -144,7 +176,7 @@ private theorem next_started (m : Machine P) (o : StrandId) {n : Machine P}
     (n.counts o).started = (m.counts o).started + 1 := by
   rw [h o, ite_eq_left rfl]
 
-private theorem launch_members (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
+theorem launch_members (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P),
       ∃ D, (startMembers m s o site cells r i entries).1.members = m.members ++ D ∧
         ∀ j, (m.counts o).started ≤ j → j < (m.counts o).started + entries.length → ∃ k, (o ++ [j], k) ∈ D
@@ -165,23 +197,23 @@ private theorem launch_members (s o : StrandId) (site : Nat) (cells : List Cell)
     · obtain ⟨k, mem⟩ := all j (by omega) (by omega)
       exact ⟨k, List.mem_cons_of_mem _ mem⟩
 
-private theorem launch {lo hi : Nat} (s' o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
+private theorem launch (s' o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P), Beside K s m →
-      lo ≤ (m.counts o).started → (m.counts o).started + entries.length ≤ hi →
-      (∀ e ∈ entries, ∀ j, lo ≤ j → j < hi → K (o ++ [j], 0) e.1) →
+      (∀ (j : Nat) e, entries[j]? = some e → K (o ++ [(m.counts o).started + j], 0) e.1) →
       Beside K s (startMembers m s' o site cells r i entries).1
-  | [], _, _, h, _, _, _ => h
-  | (entry, args) :: rest, i, m, h, low, high, good => by
+  | [], _, _, h, _ => h
+  | (entry, args) :: rest, i, m, h, good => by
     have count := next_started m o (startNext_counts m s' o site cells r i entry args)
-    rw [List.length_cons] at high
     rw [startMembers_cons]
-    refine launch s' o site cells r rest (i + 1) _ ?_ (by omega) (by omega)
-      fun e he => good e (List.mem_cons_of_mem _ he)
-    unfold startNext
-    refine Beside.keep ?_ (Machine.emit_strands _ _ _)
-    exact h.append rfl (at_run rfl (one (good _ List.mem_cons_self _ low (by omega))))
+    refine launch s' o site cells r rest (i + 1) _ ?_ ?_
+    · unfold startNext
+      refine Beside.keep ?_ (Machine.emit_strands _ _ _)
+      exact h.append rfl (at_run rfl (one (good 0 _ rfl)))
+    intro j e he
+    rw [count, Nat.add_assoc, Nat.add_comm 1 j]
+    exact good (j + 1) e (by simpa using he)
 
-private theorem inOrder_members (o : StrandId) (site : Nat) :
+theorem inOrder_members (o : StrandId) (site : Nat) :
     ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P),
       ∃ D, (inOrderMembers m o site i entries).1.members = m.members ++ D ∧
         ∀ j, (m.counts o).started ≤ j → j < (m.counts o).started + entries.length → ∃ k, (o ++ [j], k) ∈ D
@@ -199,18 +231,19 @@ private theorem inOrder_members (o : StrandId) (site : Nat) :
     · obtain ⟨k, mem⟩ := all j (by omega) (by omega)
       exact ⟨k, List.mem_cons_of_mem _ mem⟩
 
-private theorem inOrder {lo hi : Nat} (o : StrandId) (site : Nat) :
+private theorem inOrder (o : StrandId) (site : Nat) :
     ∀ (entries : List (P × List (String × Held))) (i : Nat) (m : Machine P),
-      lo ≤ (m.counts o).started → (m.counts o).started + entries.length ≤ hi →
-      (∀ e ∈ entries, ∀ j, lo ≤ j → j < hi → K (o ++ [j], 0) e.1) →
+      (∀ (j : Nat) e, entries[j]? = some e → K (o ++ [(m.counts o).started + j], 0) e.1) →
       ∀ g ∈ (inOrderMembers m o site i entries).2, K g.act g.point
-  | [], _, _, _, _, _ => fun _ hg => by cases hg
-  | (entry, args) :: rest, i, m, low, high, good => by
+  | [], _, _, _ => fun _ hg => by cases hg
+  | (entry, args) :: rest, i, m, good => by
     have count := next_started m o (inOrderNext_counts m o site i args)
-    rw [List.length_cons] at high
     rw [inOrderMembers_cons]
-    exact cons (Q := fun g => K g.act g.point) (good _ List.mem_cons_self _ low (by omega))
-      (inOrder o site rest (i + 1) _ (by omega) (by omega) fun e he => good e (List.mem_cons_of_mem _ he))
+    refine cons (Q := fun g => K g.act g.point) (good 0 _ rfl)
+      (inOrder o site rest (i + 1) _ ?_)
+    intro j e he
+    rw [count, Nat.add_assoc, Nat.add_comm 1 j]
+    exact good (j + 1) e (by simpa using he)
 
 /-! ## A control -/
 
@@ -220,9 +253,7 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
     {old : List ActId} (beside : Beside K s m) (id : st.id = s) (run : st.mode = .run) (frames : st.frames = f :: fs)
     (callers : ∀ g ∈ fs, K g.act g.point)
     (acts : ∀ act ∈ old, act.2 < (m.counts act.1).acts ∧ Lineage.Reserved m act.1)
-    (leads : ctl.LeadsTo (K f.act)
-      (fun p => ∀ act, act ∉ old → firstAmong (n.members.drop m.members.length) act = false → K act p)
-      (fun p => ∀ act, act ∉ old → firstAmong (n.members.drop m.members.length) act = true → K act p))
+    (leads : LeadsAt K f (m.counts f.origin) old (n.members.drop m.members.length) ctl)
     (h : applyControl env m st f fs ctl accs eff = .next n e) : n.ended ≠ none ∨ On K n := by
   have above : ∀ {g : Frame P}, K g.act g.point → ∀ x ∈ g :: fs, K x.act x.point := fun hg =>
     cons (Q := fun g => K g.act g.point) hg callers
@@ -247,7 +278,7 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
     exact .inr (beside.set id (at_run run (above leads)))
   case call entry args dests resume =>
     have fresh := none_new (by rintro ⟨_, _, _, eq⟩; cases eq)
-    have entered := leads.2 _ called (fresh _)
+    have entered := leads.2 called (fresh _)
     cases h
     refine .inr (Beside.set (beside.keep (by simp only [OwnStep.setCounts_strands, Machine.emit_strands])) id
       (at_run run ?_))
@@ -297,7 +328,7 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
       · cases h
   case tail entry args rel =>
     have fresh := none_new (by rintro ⟨_, _, _, eq⟩; cases eq)
-    have entered := leads _ called (fresh _)
+    have entered := leads called (fresh _)
     split at h
     · cases h
     split at h
@@ -307,7 +338,7 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
       (at_run run (above entered)))
   case start entry args dest next walk =>
     have fresh := none_new (by rintro ⟨_, _, _, eq⟩; cases eq)
-    have entered := leads.2 _ (begun _ (Nat.le_refl _)) (fresh _)
+    have entered := leads.2 (begun _ (Nat.le_refl _)) (fresh _)
     cases h
     refine .inr (Beside.set (Beside.keep ?_ (Machine.emit_strands _ _ _)) id (at_run run (above leads.1)))
     exact beside.append rfl (at_run rfl (one entered))
@@ -331,10 +362,12 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
         (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 })
       rw [count] at all
       refine .inr (Beside.set (x := { st with mode := _ }) ?_ id (at_wait rfl frames leads.1 callers))
-      refine launch (lo := (m.counts f.origin).started) (hi := (m.counts f.origin).started + members.length)
-        _ _ _ _ _ members 0 _ (beside.keep rfl) (by rw [count]; exact Nat.le_refl _)
-        (by rw [count]; exact Nat.le_refl _) fun e he j low high => ?_
-      exact leads.2 e he _ (begun j low) (new_ added rfl (all j low high))
+      refine launch _ _ _ _ _ members 0 _ (beside.keep rfl) ?_
+      intro i e he
+      rw [count]
+      obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp he
+      exact leads.2 i e he (begun _ (Nat.le_add_right _ _))
+        (new_ added rfl (all _ (Nat.le_add_right _ _) (Nat.add_lt_add_left lt _)))
     · cases h
       obtain ⟨D, added, all⟩ := inOrder_members f.origin (m.counts f.origin).sites members 0
         (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 })
@@ -343,11 +376,13 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
       · exact (Machine.emit_strands _ _ _).trans
           ((OwnStep.inOrderMembers_strands _ _ _ (m.setCounts _ _) _).trans rfl)
       rcases List.mem_append.mp hg with member | old
-      · refine inOrder (lo := (m.counts f.origin).started) (hi := (m.counts f.origin).started + members.length)
-          _ _ members 0 _ (by rw [count]; exact Nat.le_refl _) (by rw [count]; exact Nat.le_refl _)
-          (fun e he j low high => ?_) g member
-        exact leads.2 e he _ (begun j low)
-          (new_ ((FrameSample.emit_members _ _ _).trans added) rfl (all j low high))
+      · refine inOrder _ _ members 0 _ ?_ g member
+        intro i e he
+        rw [count]
+        obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp he
+        exact leads.2 i e he (begun _ (Nat.le_add_right _ _))
+          (new_ ((FrameSample.emit_members _ _ _).trans added) rfl
+            (all _ (Nat.le_add_right _ _) (Nat.add_lt_add_left lt _)))
       · exact above (g := { f with point := next }) leads.1 g old
   case create kind walk value dest next =>
     split at h
@@ -457,10 +492,9 @@ private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env 
     (kept : rowFrame? m (.strand s) = none → ∀ act p, K act p → K' act p)
     (others : ∀ f, rowFrame? m (.strand s) = some f → ∀ act p, act ∈ m.store.acts → act ≠ f.act → K act p → K' act p)
     (row : ∀ f, rowFrame? m (.strand s) = some f → f.act ∈ m.store.acts → K f.act f.point →
-      RowFinishes (Control.LeadsTo (K' f.act)
-      (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = false → K' act p)
-      (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = true → K' act p))
-      (Code.rowAt c f.point f.act)) : n.ended ≠ none ∨ On K' n := by
+      ∀ st, m.strand? s = some st → ∀ t evs ctl,
+        execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl →
+        LeadsAt K' f (m.counts f.origin) m.store.acts (n.members.drop m.members.length) ctl) : n.ended ≠ none ∨ On K' n := by
   obtain ⟨hend, ⟨x, look, live⟩, room⟩ := stepStrand_next_shape h
   have hx : x ∈ m.strands := List.mem_of_find?_eq_some look
   have named : x.id = s := by simpa using List.find?_some look
@@ -510,10 +544,10 @@ private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env 
           have h : applyControl env (FrameSample.afterRow m x.id t evs) _ f fs ctl _ _ = .next n e := h
           have here : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
           have alive := struct.alive x hx _ (owns here)
-          have leads := own_execRow_finishes _ (row f frame alive (mine f here)) ran
+          have leads := row f frame alive (mine f here) x look t evs ctl ran
           refine control (s := s) (old := m.store.acts) (K := K') ?_ (by exact named) (by first | exact hm | rfl)
             (by exact frames)
-            (fun g hg => ?_) (fun act ha => ?_) (by rw [members]; exact leads) h
+            (fun g hg => ?_) (fun act ha => ?_) (by rw [members, FrameSample.afterRow_counts]; exact leads) h
           · refine Beside.keep (m := m) (fun y hy ne g hg => ?_) (FrameSample.afterRow_strands m x.id t evs)
             obtain ⟨g', hg', same⟩ := facing_frame hg
             refine others f frame _ _ (same ▸ struct.alive y hy _ (owns hg')) (fun eq => ne ?_) (on y hy g hg)
@@ -581,21 +615,20 @@ execution or leaves every frame at one of `K'`, where an activation that runs
 no row keeps `K` as `K'`, and the row of the one that does leads to points of
 `K'`: for itself, for an activation it begins, and for the first of each
 member it begins. -/
-theorem step {src : StepSource} (reach : Reaches c env (Machine.start c) m) (h : stepAt c env m src = some n)
+theorem stepAtFrame {src : StepSource} (reach : Reaches c env (Machine.start c) m) (h : stepAt c env m src = some n)
     (on : On K m) (kept : rowFrame? m src = none → ∀ act p, K act p → K' act p)
     (others : ∀ f, rowFrame? m src = some f → ∀ act p, act ∈ m.store.acts → act ≠ f.act → K act p → K' act p)
     (row : ∀ f, rowFrame? m src = some f → f.act ∈ m.store.acts → K f.act f.point →
-      RowFinishes (Control.LeadsTo (K' f.act)
-      (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = false → K' act p)
-      (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = true → K' act p))
-      (Code.rowAt c f.point f.act)) : n.ended ≠ none ∨ On K' n := by
+      ∀ s, src = .strand s → ∀ st, m.strand? s = some st → ∀ t evs ctl,
+        execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl →
+        LeadsAt K' f (m.counts f.origin) m.store.acts (n.members.drop m.members.length) ctl) : n.ended ≠ none ∨ On K' n := by
   cases src with
   | strand s =>
     simp only [stepAt] at h
     obtain ⟨n', e, raw⟩ := stepBy_next h
     have eq := ReplaySteps.commitOf h raw
     subst eq
-    rcases own (struct_reaches reach) raw on kept others row with ended | all
+    rcases own (struct_reaches reach) raw on kept others (fun f hf ha hk => row f hf ha hk s rfl) with ended | all
     · exact .inl ended
     · exact .inr all
   | host s =>
@@ -632,6 +665,23 @@ theorem step {src : StepSource} (reach : Reaches c env (Machine.start c) m) (h :
     split at h <;> try contradiction
     cases h
     exact .inl (Option.some_ne_none _)
+
+/-- A step from a machine whose every frame is at a point of `K` ends the
+execution or leaves every frame at one of `K'`, where an activation that runs
+no row keeps `K` as `K'`, and the row of the one that does leads to points of
+`K'`: for itself, for an activation it begins, and for the first of each
+member it begins. -/
+theorem step {src : StepSource} (reach : Reaches c env (Machine.start c) m) (h : stepAt c env m src = some n)
+    (on : On K m) (kept : rowFrame? m src = none → ∀ act p, K act p → K' act p)
+    (others : ∀ f, rowFrame? m src = some f → ∀ act p, act ∈ m.store.acts → act ≠ f.act → K act p → K' act p)
+    (row : ∀ f, rowFrame? m src = some f → f.act ∈ m.store.acts → K f.act f.point →
+      RowFinishes (Control.LeadsTo (K' f.act)
+      (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = false → K' act p)
+      (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = true → K' act p))
+      (Code.rowAt c f.point f.act)) : n.ended ≠ none ∨ On K' n := by
+  refine stepAtFrame reach h on kept others ?_
+  intro f frame alive here s _ st _ t evs ctl ran
+  exact leadsAt_of_leadsTo (own_execRow_finishes st.reach (row f frame alive here) ran)
 
 end StandingFrames
 end Kernel

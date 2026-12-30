@@ -402,7 +402,7 @@ private theorem take_clear {d : RowRun C P Ty} (k : RowAccess d) {sa : SAccess T
   have types : d.R.rootTy d.st.frames k.after = d.R.rootTy d.st.frames k.before := by
     funext r
     cases r <;> try rfl
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     simp only [references_kept put inside]
   refine ⟨⟨put, .inr ?_⟩, refs⟩
   obtain ⟨_, _, _, _, typed⟩ := operand p place
@@ -528,10 +528,13 @@ structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPla
   shortenKind : shorten.access.kind = .write
   shortenPlace : shorten.access.place = window.below [Layout.len]
 
-theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
+/-- Locate the take's accesses at the exact offset used by its write checks. -/
+theorem RowRun.take_accesses_indexed (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
     (s : Store) (prior : List RowEvent) (boundary : d.boundary pre s prior) :
-    Nonempty (d.TakeAccesses pre p dest s prior) := by
+    ∃ k : d.TakeAccesses pre p dest s prior,
+      k.start = (d.captures pre).accesses + (resolveAccesses d.widths d.context (d.captures pre).input p).length ∧
+      k.len.access.place = k.window.below [Layout.len] := by
   obtain ⟨_, count, row, path, _⟩ := boundary
   let a := d.captures pre
   let addr := resolveAccesses d.widths d.context a.input p
@@ -539,7 +542,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   let n := a.accesses + addr.length
   let resultType := d.b.placeTy d.R.tc p
   have typed := d.reached.1
-  unfold RealizesOn at typed
+  unfold SeqRun.RealizesOn at typed
   have typeCheck := callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole)
     (d.mem_whole (show .pop p dest ∈ d.node.evs by rw [events]; simp))
   have someType : ∃ t, resultType = some t := by
@@ -701,10 +704,17 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     exact measure_at resolved ⟨sel, before, mem⟩
   refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
     kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, kRefs, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
-    resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
+    resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩, rfl, lPlace⟩
   exact ⟨t, q, last, l.access, h.access, c.access, k.access, w.access, u.access,
     type, resolved, lastSel, block, lPlace, measure_at resolved headHeld, measure_at resolved capHeld,
     takeKind, takeMark, lastPlace, updated, shortenKind, shortenPlace⟩
+
+theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
+    (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
+    (s : Store) (prior : List RowEvent) (boundary : d.boundary pre s prior) :
+    Nonempty (d.TakeAccesses pre p dest s prior) := by
+  obtain ⟨k, _, _⟩ := d.take_accesses_indexed pre p dest post events s prior boundary
+  exact ⟨k⟩
 
 private theorem take_agrees (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
@@ -713,12 +723,12 @@ private theorem take_agrees (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace
   obtain ⟨take⟩ := d.take_accesses pre p dest post events s prior boundary
   exact take.agrees
 
-theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
+theorem RowRun.grounded (d : RowRun C P Ty) (p q : RPlace Ty)
     (answer : d.context.proves (.apart p q) = true) :
     apartGround d.context.tc d.context.proves d.context.body (d.R.val d.m d.f)
       d.m.store d.f.act p q = true := by
   have allSteps := d.reached.1
-  unfold RealizesOn at allSteps
+  unfold SeqRun.RealizesOn at allSteps
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
   obtain ⟨fn, j, point, _, _, ground⟩ := step d.m (Or.inr ⟨trivial, rfl⟩) d.strand d.st d.f d.running
   rw [d.point] at point
@@ -728,7 +738,12 @@ theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
   cases lookup
   exact answer'
 
-theorem rowPrefixWindows : RowPrefixWindows := by
+theorem rowPrefixWindowsFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty),
+    (∀ pre s prior, d.boundary pre s prior → ∀ p dest post,
+      d.node.evs = pre ++ .pop p dest :: post → d.endTake pre p dest s prior) ∧
+    (∀ x : RowAccess d.toRowRun, RowComparisons d.context (d.R.val d.m d.f) d.m.store x.before d.f.act) ∧
+    RowComparisons d.context (d.R.val d.m d.f) d.m.store d.store d.f.act := by
   intro C P Ty _ _ d
   have current (store : Store) (opened : StatesOpened d.context.body d.m.store store d.f.act) :
       RowComparisons d.context (d.R.val d.m d.f) d.m.store store d.f.act := by
@@ -739,6 +754,10 @@ theorem rowPrefixWindows : RowPrefixWindows := by
       simpa [RPlace.extend] using cover
   exact ⟨fun pre s prior boundary p dest post events => take_agrees d.toRowRun pre p dest post events s prior boundary,
     fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_boundary d d.finalBoundary)⟩
+
+theorem rowPrefixWindows : RowPrefixWindows := by
+  intro C P Ty _ _ d
+  exact rowPrefixWindowsFromInput C P Ty d.toInput
 
 end
 

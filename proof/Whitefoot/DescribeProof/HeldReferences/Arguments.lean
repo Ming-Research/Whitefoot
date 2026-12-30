@@ -25,11 +25,10 @@ private theorem operands_place : ∀ {acts : List (Act σ)} {st : State σ} {a b
     rfl
   | act :: acts, st, a, b, prior, out, evals, formed, taken, some_ => by
     obtain ⟨one, rest⟩ := formed_cons formed
-    cases taken with
-    | cons _ _ _ _ a' _ _ _ here later =>
-      obtain ⟨_, v, batch, holds, covers, _, took, _⟩ := PassedLive.taken_from later some_
-      exact (operands_place (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_).trans
-        (PassedLive.operand_act_place (evals act List.mem_cons_self) one took (show v.place = a.place from covers.2.1))
+    obtain ⟨a', _, first, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    obtain ⟨v, _, _, covers, _, took⟩ := PassedLive.one_covered first (PassedLive.taken_from later some_)
+    exact (operands_place (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_).trans
+      (PassedLive.operand_act_place (evals act List.mem_cons_self) one took (show v.place = a.place from covers.2.1))
 
 theorem read_argument (laws : StateLaws σ) {st : State σ} (w : WF st) {before since : List (Act σ)} {name r : String}
     {b c a : ArrivalAt σ} {there after out : SValuation → Prop} {v : SValuation} {h : Held} {q : Place}
@@ -54,7 +53,8 @@ theorem formed_argument (laws : StateLaws σ) {st : State σ} (w : WF st)
     (is : (∃ root path ty, act = .form name root path ty none) ∨
       (∃ len root path ty sel e, act = .formRange name len root path ty sel e) ∨
       (∃ ref path ty, act = .refPart name ref path ty) ∨
-      ∃ len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) :
+      (∃ len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) ∨
+      ∃ len map set ty e, act = .entries name len map set ty e) :
     ArgumentSource st (before ++ act :: since) a v name h := by
   obtain ⟨first, tail⟩ := formed_append formed
   obtain ⟨one, later⟩ := formed_cons tail

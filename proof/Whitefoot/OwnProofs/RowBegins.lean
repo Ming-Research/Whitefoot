@@ -175,7 +175,7 @@ theorem begun_nodup (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) : e.
   exact flatMap_member_nodup (flatMap_member_nodup all (List.mem_of_getElem? d.atWhole)) (d.mem_whole he)
 
 section Begin
-variable {d : RowContext C P Ty} {n : String} {p : RPlace Ty} {g : AtomicHead Ty}
+variable {d : RowInput C P Ty} {n : String} {p : RPlace Ty} {g : AtomicHead Ty}
 
 /-- An access of a begin's row reads, or writes the binding at its offset
 after the reads. -/
@@ -246,7 +246,7 @@ theorem begin_record (only : d.node.evs = [.atomicBegin n p g]) (x : RowAccess d
   have same := begin_same only nonread kind place place'
   exact ⟨y, begun, place, ts, base, by rw [(RowAccess.same_records x v same).2]; exact record⟩
 
-theorem entry_snapshot (d : RowContext C P Ty) : d.snapshot 0 = some d.m.store :=
+theorem entry_snapshot (d : RowInput C P Ty) : d.snapshot 0 = some d.m.store :=
   (RowPrefix.entry (r := d.st.reach) (start := d.start) (initial := d.m.store)).storeBefore
 
 /-- A root a begin does not write is the one on entry at every cut. -/
@@ -328,14 +328,14 @@ end Begin
 declared alike, where each reference such a binding holds there it held on
 entry, or the row begins a statement with the binding and leaves it that
 reference. -/
-theorem names_alike (d : RowContext C P Ty) {now : Store}
+theorem names_alike (d : RowInput C P Ty) {now : Store}
     (source : ∀ y ∈ d.b.atomicBinders, ∀ q ks, now.root? (.binding d.f.act y) = some (.ref q ks) →
       d.m.store.root? (.binding d.f.act y) = some (.ref q ks) ∨
         ∃ e ∈ d.node.evs, y ∈ e.begun ∧ d.store.root? (.binding d.f.act y) = some (.ref q ks))
     {x y : String} {o : ObjId} {kx ky : List Place} (hx : x ∈ d.b.atomicBinders) (hy : y ∈ d.b.atomicBinders)
     (rx : now.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩ kx))
     (ry : now.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ky)) : d.b.decl? x = d.b.decl? y := by
-  have facts := d.reached.known.namesAlike d.strand d.st d.f d.fn d.j d.running d.point
+  have facts := d.alike
   rw [d.toRowRun.nodeAtRow] at facts
   have listed : ∀ z ∈ d.b.atomicBinders, ∀ ks, now.root? (.binding d.f.act z) = some (.ref ⟨.state o, []⟩ ks) →
       (z ∈ d.b.atomicBinders ∧ d.m.store.root? (.binding d.f.act z) = some (.ref ⟨.state o, []⟩ ks)) ∨
@@ -384,10 +384,10 @@ theorem named_type (d : RowRun C P Ty) {now : Store}
     simpa using List.find?_some hz
   have declZ : d.b.decl? z = some (t, .ref) :=
     (alike z (List.mem_of_find?_eq_some hz) y hy o rootZ root).trans decl
-  simp only [Realized.rootTy, stackRootTy, frames, List.findSome?_cons, d.point, d.body, Option.bind_some, hz, declZ]
+  simp only [SeqRun.rootTy, stackRootTy, frames, List.findSome?_cons, d.point, d.body, Option.bind_some, hz, declZ]
 
 section Cuts
-variable {d : RowContext C P Ty} {n : String} {p : RPlace Ty} {g : AtomicHead Ty}
+variable {d : RowInput C P Ty} {n : String} {p : RPlace Ty} {g : AtomicHead Ty}
 
 /-- Where a reference a statement binding holds at a cut of a begin's row is
 from. -/

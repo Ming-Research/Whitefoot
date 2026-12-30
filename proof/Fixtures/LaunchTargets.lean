@@ -25,7 +25,7 @@ example {c : Started SiteCode} {e : Env} {ms : Nat → Machine SourcePt} {src : 
     let L := (Ledger.along c ms src n).atLaunch c.code.base.params c.code.base.source f
     (siteReading c e (history := history)).targets (ms n) f t =
       headerTarget L (launchStore (ms n) f) f.act t.2 ∧
-    ∀ i o, p.offsets[i]? = some o → o.isRead = false → launchOffset L f.act o = some (v (.at i)) := by
+    ∀ i o, p.offsets[i]? = some o → p.localOffset o = false → launchOffset L f.act o = some (v (.at i)) := by
   dsimp only
   rw [← h.recorded n (Nat.le_refl _)]
   exact ⟨rfl, value.1⟩
@@ -227,11 +227,12 @@ example {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledge
   LaunchFrame.actualOrder pair
 
 /-- Two different iterations can see different values at the same
-source offset. A literal or header value comes from the launch. -/
-example (L : Ledger) (a : ActId) (r : String) (pos : SPos) :
-    LaunchFrame.observed L a [some 2] 0 (.value r pos) = some 2 ∧
-    LaunchFrame.observed L a [some 5] 0 (.value r pos) = some 5 ∧
-    LaunchFrame.observed L a [some 5] 0 (.lit 3) = some 3 :=
+source offset. A literal comes from the launch. -/
+example (c : Started SiteCode) (L : Ledger) (m : Machine SourcePt) (y : StrandId)
+    (a : ActId) (r : String) (pos : SPos) :
+    memberOffset c.code.base.params c.code.base.source m L y [some 2] 0 (.value r pos) = some 2 ∧
+    memberOffset c.code.base.params c.code.base.source m L y [some 5] 0 (.value r pos) = some 5 ∧
+    launchOffset L a (.lit 3) = some 3 :=
   ⟨rfl, rfl, rfl⟩
 
 /-- Missing state evidence cannot prove either a relational answer
@@ -241,12 +242,13 @@ example {src : Source} {R : SoloReader src} {p q : SitePlace} {ask : Option (Lis
     siteAnswers R ask p q x = false ∧ siteNever R ask p q = false :=
   LaunchFrame.missingMerge absent x rel
 
-example {L : Ledger} {a : ActId} {p : SitePlace} {v : Valuation} {i : Nat}
-    {seen : List (Option Nat)} {r : String} {pos : SPos}
-    (required : p.offsets[i]? = some (.value r pos)) (missing : seen[i]?.join = none) :
-    ¬ LaunchFrame.Complete L a p seen v := by
+example {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {f : Frame SourcePt}
+    {before L : Ledger} {p : SitePlace} {v : Valuation} {i k : Nat}
+    {a : SoloOffset.Visit c env m f k p before} {r : String} {pos : SPos}
+    (required : p.offsets[i]? = some (.value r pos)) (missing : a.seen[i]?.join = none) :
+    ¬ LaunchFrame.Complete L a v := by
   intro read
-  have got : seen[i]?.join = some (v (.at i)) := read i _ required
+  have got : a.seen[i]?.join = some (v (.at i)) := read i _ required
   rw [missing] at got
   cases got
 

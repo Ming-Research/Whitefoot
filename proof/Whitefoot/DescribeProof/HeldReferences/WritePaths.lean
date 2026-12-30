@@ -199,7 +199,7 @@ edge origin. Only the prefix before the write has to have run. -/
 theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (env : Env) (start : EntryStart)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →

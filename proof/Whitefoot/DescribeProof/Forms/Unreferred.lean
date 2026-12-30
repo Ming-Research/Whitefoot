@@ -9,7 +9,9 @@ its edge names, and the strand releases it after the row [WIN-4]. The records of
 that temporary end no reference, since none the trace holds selects a place of it
 (`Unreferred`): an access at a root nothing refers to leaves every reference
 as valid as it was (`valid_access_apart`), and so do a row's records there
-(`valid_records_apart`).
+(`valid_records_apart`). A temporary that a row consumes whole may have had
+references into it, and then none of them is valid (`Unselected`), which is all
+that a leaving asks.
 -/
 
 namespace Kernel
@@ -50,6 +52,18 @@ theorem last_event {i : Nat} {ts : List Place} {b : RefSupport} (last : lastBind
       · exact old z hz
     · exact old z hz
   exact all _ last
+
+/-- No reference that is valid at the end of the trace selects a place of the
+root `x`, or has its range base or a selecting key set there. -/
+def Unselected (t : History) (x : Root) : Prop :=
+  ∀ (b : Root) (i : Nat) (ts : List Place) (base : RefSupport), lastBind t b = some (i, ts, base) →
+    refValid t b = true → ∀ q, q ∈ ts ∨ q ∈ base.places → q.root ≠ x
+
+/-- What no reference refers to, no valid one does. -/
+theorem Unreferred.unselected (un : Unreferred t x) : Unselected t x := by
+  intro b i ts base last _ q mem
+  obtain ⟨old, at_, is⟩ := last_event last
+  exact un i old at_ b ts base is q mem
 
 theorem write_apart {p q : Place} (ne : p.root ≠ q.root) :
     invalidates machineRel (.write p) q = false ∧ rangePathEnds (.write p) q = false := by

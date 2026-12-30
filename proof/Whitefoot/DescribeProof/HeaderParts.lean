@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Header.Followed
 import Whitefoot.DescribeProof.AlikeOverlay
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.StateProof.CallWrites
@@ -78,9 +79,10 @@ theorem partial_overlay (laws : StateLaws σ) {cs : List ChangedPlace} {pj : Boo
     (ends : DiffersAt (namedAt σ cs pj ty) (roomsAt σ cs pj ty) o y)
     (follows : ownedAlike free y x = true) :
     ownedAlike free (headerOverlay σ pj o x ty cs) x = true := by
-  obtain ⟨takes, room⟩ := overlay_takes laws ok pj o x ty
-  exact alike_taken ends (overlay_differs pj o x ty cs) takes room
-    (headerOverlay_mix pj o x ty cs o (.left o x)) follows
+  rcases overlay_of_differs laws ok x ends with whole | parts
+  · rw [whole]
+    exact AlikeProof.ownedAlike_refl x
+  · exact alike_taken parts.ends parts.laid parts.takes parts.roomy parts.mix follows
 
 open StateProof.HeaderSummary (versionName)
 

@@ -10,7 +10,8 @@ events. This file proves that the parts of a machine's step that no row makes
 do not depend on those names: whether a place covers another or overlaps it, a
 release a strand owes (`release_asSource`), and whether a reference is valid
 (`refValid_asSource`). From a member's own binding of a reference on, the
-events must name the roots the store names (`EventSeen`). Completion of an
+event reading must agree with the store exchange on those events. This
+condition need not hold across nested copies. Completion of an
 atomic statement ends references by the strand that holds them [SHARE-2].
 The reading gives the member's to the strand that reached the site, so we
 exclude completions by those two strands alone. No statement of a member of
@@ -157,20 +158,6 @@ theorem swapOwner_live {s : Store} {act : ActId} {owner : String → ActId} (her
 
 /-! ## Events -/
 
-/-- A step's record, the roots it names under their other names. -/
-def EvKind.renamed (g : Root → Root) : EvKind → EvKind
-  | .access a => .access (a.renamed g)
-  | .refBind r ts b =>
-    .refBind (g r) (ts.map (Place.renamed g))
-      ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
-  | .scopeEnd rs => .scopeEnd (rs.map g)
-  | .hostNow fn args call outcome writes accesses =>
-    .hostNow fn args call (outcome.renamed g) (writes.map (Held.renamed g)) (accesses.map (Access.renamed g))
-  | .hostProduce call outcome writes => .hostProduce call (outcome.renamed g) (writes.map (Held.renamed g))
-  | k => k
-
-def Event.renamed (g : Root → Root) (e : Event) : Event := { e with kind := e.kind.renamed g }
-
 /-- A record of a row and the event it makes have the same names. -/
 theorem RowEvent.renamed_toEvKind (g : Root → Root) (e : RowEvent) :
     (e.renamed g).toEvKind = e.toEvKind.renamed g := by
@@ -223,12 +210,12 @@ theorem EvKind.renamed_agree {k : EvKind} (same : ∀ r ∈ k.rootsNamed, f r = 
   cases k with
   | access a =>
     simp only [EvKind.rootsNamed, List.mem_singleton, forall_eq] at same
-    simp only [EvKind.renamed, Access.renamed, place_agree same]
+    simp only [EvKind.renamed, EvKind.renameRoots, Access.renamed, place_agree same]
   | refBind r ts b =>
     obtain ⟨base, ks⟩ := b
     simp only [EvKind.rootsNamed, List.forall_mem_cons, List.forall_mem_append] at same
     obtain ⟨root, targets, run, selectors⟩ := same
-    simp only [EvKind.renamed, root, places_agree targets, places_agree selectors]
+    simp only [EvKind.renamed, EvKind.renameRoots, root, places_agree targets, places_agree selectors]
     cases base with
     | none => rfl
     | some x =>
@@ -240,15 +227,15 @@ theorem EvKind.renamed_agree {k : EvKind} (same : ∀ r ∈ k.rootsNamed, f r = 
     have third : accesses.map (Access.renamed f) = accesses.map (Access.renamed g) :=
       List.map_congr_left fun a ha => by
         simp only [Access.renamed, place_agree (same.2.2 _ (List.mem_map_of_mem ha))]
-    simp only [EvKind.renamed, Held.renamed_agree same.1, helds_agree same.2.1, third]
+    simp only [EvKind.renamed, EvKind.renameRoots, Held.renamed_agree same.1, helds_agree same.2.1, third]
   | hostProduce call outcome writes =>
     simp only [EvKind.rootsNamed, List.forall_mem_append] at same
-    simp only [EvKind.renamed, Held.renamed_agree same.1, helds_agree same.2]
+    simp only [EvKind.renamed, EvKind.renameRoots, Held.renamed_agree same.1, helds_agree same.2]
   | _ => rfl
 
 end Agree
 
-/-- Where an event is read under the names the store is: each running member's
+/-- A sufficient condition for agreement over the same list of frames: each member's
 reading of it changes the roots it names as the member's exchange does, and
 a private launch binding needs no change of its root. -/
 def EventSeen (copied : Bool) : List (ActId × MemberAt) → Event → Prop
@@ -264,7 +251,13 @@ theorem MemberAt.asBaseEvent_renamed (w : MemberAt) (own : ActId) {copied : Bool
   obtain ⟨s, k, o, h⟩ := e
   cases k with
   | refBind r ts b =>
-    simp only [MemberAt.asBaseEvent, Event.renamed, EvKind.renamed, own_ r ts b rfl]
+    have eq := own_ r ts b rfl
+    cases copied
+    · rfl
+    · change r = w.asBase own r at eq
+      simp only [MemberAt.asBaseEvent, Event.renameRoots, Event.renamed, EvKind.renamed,
+        EvKind.renameRoots, ite_true, id_eq]
+      rw [← eq]
   | _ => rfl
 
 private theorem place_comp (h f : Root → Root) (p : Place) : (p.renamed f).renamed h = p.renamed (h ∘ f) := rfl
@@ -280,7 +273,8 @@ theorem Held.renamed_comp (h f : Root → Root) (v : Held) : (v.renamed f).renam
   | ref p ks => simp only [Held.renamed, place_comp, places_comp]
   | range b es ks => simp only [Held.renamed, place_comp, places_comp]
 
-theorem Event.renamed_comp (h f : Root → Root) (e : Event) : (e.renamed f).renamed h = e.renamed (h ∘ f) := by
+theorem Event.renameRoots_comp (h f k b : Root → Root) (e : Event) :
+    (e.renameRoots f b).renameRoots h k = e.renameRoots (h ∘ f) (k ∘ b) := by
   have helds : ∀ hs : List Held, (hs.map (Held.renamed f)).map (Held.renamed h) = hs.map (Held.renamed (h ∘ f)) := by
     intro hs
     rw [List.map_map]
@@ -295,17 +289,20 @@ theorem Event.renamed_comp (h f : Root → Root) (e : Event) : (e.renamed f).ren
   | access a => rfl
   | refBind r ts b =>
     obtain ⟨base, ks⟩ := b
-    simp only [Event.renamed, EvKind.renamed, places_comp]
+    simp only [Event.renameRoots, EvKind.renameRoots, places_comp]
     cases base <;> rfl
   | scopeEnd rs =>
-    simp only [Event.renamed, EvKind.renamed, List.map_map]
+    simp only [Event.renameRoots, EvKind.renameRoots, List.map_map]
   | hostNow fn args call outcome writes accesses =>
-    simp only [Event.renamed, EvKind.renamed, Held.renamed_comp, helds, accs]
+    simp only [Event.renameRoots, EvKind.renameRoots, Held.renamed_comp, helds, accs]
   | hostProduce call outcome writes =>
-    simp only [Event.renamed, EvKind.renamed, Held.renamed_comp, helds]
+    simp only [Event.renameRoots, EvKind.renameRoots, Held.renamed_comp, helds]
   | _ => rfl
 
-private theorem event_id (e : Event) : e.renamed id = e := by
+theorem Event.renamed_comp (h f : Root → Root) (e : Event) : (e.renamed f).renamed h = e.renamed (h ∘ f) :=
+  Event.renameRoots_comp h f h f e
+
+private theorem event_id (e : Event) : e.renameRoots id id = e := by
   have places : ∀ ps : List Place, ps.map (Place.renamed id) = ps := fun ps => List.map_id' ps
   have helds : ∀ hs : List Held, hs.map (Held.renamed id) = hs := fun hs =>
     (List.map_congr_left fun v _ => Held.renamed_id v).trans (List.map_id' hs)
@@ -314,17 +311,38 @@ private theorem event_id (e : Event) : e.renamed id = e := by
   | access a => rfl
   | refBind r ts b =>
     obtain ⟨base, ks⟩ := b
-    simp only [Event.renamed, EvKind.renamed, places]
+    simp only [Event.renameRoots, EvKind.renameRoots, places]
     cases base <;> rfl
-  | scopeEnd rs => simp only [Event.renamed, EvKind.renamed, List.map_id]
+  | scopeEnd rs => simp only [Event.renameRoots, EvKind.renameRoots, List.map_id]
   | hostNow fn args call outcome writes accesses =>
     have accs : accesses.map (Access.renamed id) = accesses := List.map_id' accesses
-    simp only [Event.renamed, EvKind.renamed, Held.renamed_id, helds, accs]
-  | hostProduce call outcome writes => simp only [Event.renamed, EvKind.renamed, Held.renamed_id, helds]
+    simp only [Event.renameRoots, EvKind.renameRoots, Held.renamed_id, helds, accs]
+  | hostProduce call outcome writes => simp only [Event.renameRoots, EvKind.renameRoots, Held.renamed_id, helds]
   | _ => rfl
 
-/-- The reading of an event a running member made is the event under the
-store's other names. -/
+private theorem viewEvent_cons (copied : Bool) (own : ActId) (w : MemberAt)
+    (rest : List (ActId × MemberAt)) (e : Event) :
+    viewEvent copied ((own, w) :: rest) e = viewEvent copied rest (w.asBaseEvent own copied e) := by
+  cases rest with
+  | nil => cases copied <;> rfl
+  | cons x xs =>
+    let h := historyNames (x :: xs)
+    cases copied
+    · exact (Event.renameRoots_comp h (w.asBase own) h (w.asBase own) e).symm
+    · exact (Event.renameRoots_comp h (w.asBase own) id id e).symm
+
+/-- The single traversal reads each event as successive frame readings in
+stack order, with the launch classification fixed at the original event. -/
+theorem viewEvent_fold (copied : Bool) (xs : List (ActId × MemberAt)) (e : Event) :
+    viewEvent copied xs e = xs.foldl (fun d x => x.2.asBaseEvent x.1 copied d) e := by
+  induction xs generalizing e with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨own, w⟩ := x
+    rw [viewEvent_cons, List.foldl_cons, ih]
+
+/-- Under `EventSeen`, reading an event agrees with exchanging the same
+list of members. The store may use a shorter list. -/
 theorem viewEvent_renamed {copied : Bool} : ∀ {xs : List (ActId × MemberAt)} {e : Event}, EventSeen copied xs e →
     viewEvent copied xs e = e.renamed (viewNames xs)
   | [], e, _ => (event_id e).symm
@@ -333,8 +351,7 @@ theorem viewEvent_renamed {copied : Bool} : ∀ {xs : List (ActId × MemberAt)} 
     have here : w.asBaseEvent own copied e = e.renamed (w.exchange own) := by
       rw [w.asBaseEvent_renamed own mine]
       exact congrArg (fun k => { e with kind := k }) (EvKind.renamed_agree agree)
-    show viewEvent copied rest (w.asBaseEvent own copied e) = e.renamed (viewNames rest ∘ w.exchange own)
-    rw [here, viewEvent_renamed more, Event.renamed_comp]
+    rw [viewEvent_cons, here, viewEvent_renamed more, Event.renamed_comp, viewNames]
 
 /-- A member's reading and its exchange agree at what the member's rows name,
 and at every binding neither moves. They differ at the member's own binding of
@@ -456,21 +473,23 @@ private theorem viewEvent_plain {copied : Bool} : ∀ (xs : List (ActId × Membe
     (∀ (w : MemberAt) own, w.asBaseEvent own copied e = e) → viewEvent copied xs e = e
   | [], _, _ => rfl
   | (own, w) :: rest, e, plain => by
-    show viewEvent copied rest (w.asBaseEvent own copied e) = e
-    rw [plain w own]
+    rw [viewEvent_cons, plain w own]
     exact viewEvent_plain rest plain
 
 /-- The release a strand owes of a place is, in the source's reading of the
-machine, that of the place the source names, where the running members read the
-place as their exchanges name it. -/
+machine, that of the place the source names, where the history and store agree on
+the root of the released place. -/
 theorem release_asSource (walk : Owned → List ObjId) (m : Machine SourcePt) (s : StrandId) (p : Place)
-    (seen : ∀ o, EventSeen false m.running { strand := s, kind := .access { kind := .consume, place := p }, origin := o }) :
+    (seen : historyNames m.historyMembers p.root = viewNames m.running p.root) :
     release walk m.asSource s (p.renamed (viewNames m.running)) =
-      (release walk m s p).map fun x => (x.1.named (viewNames m.running) (m.readEvent m.running), x.2) :=
-  release_named (F := m.readEvent m.running) (viewNames_injective m.running)
-    { consumed := fun o => viewEvent_renamed (seen o)
-      freed := fun _ _ => viewEvent_plain (copied := false) m.running fun _ _ => rfl
-      handle := fun _ _ => viewEvent_plain (copied := false) m.running fun _ _ => rfl } walk m
+      (release walk m s p).map fun x => (x.1.named (viewNames m.running) (m.readEvent m.historyMembers), x.2) :=
+  release_named (F := m.readEvent m.historyMembers) (viewNames_injective m.running)
+    { consumed := fun o => by
+        have place := place_agree (p := p) seen
+        rw [← place]
+        cases m.historyMembers <;> rfl
+      freed := fun _ _ => viewEvent_plain (copied := false) m.historyMembers fun _ _ => rfl
+      handle := fun _ _ => viewEvent_plain (copied := false) m.historyMembers fun _ _ => rfl } walk m
 
 /-! ## The validity of a reference -/
 
@@ -620,7 +639,7 @@ private theorem other_renamed (inj : ∀ a b, g a = g b → a = b) {e : Event} {
   | refBind q vs d =>
     intro us c h
     have same : g q = g r := by
-      simp only [Event.renamed, EvKind.renamed, EvKind.refBind.injEq] at h
+      simp only [Event.renamed, EvKind.renamed, EvKind.renameRoots, EvKind.refBind.injEq] at h
       exact h.1
     cases inj q r same
     exact other vs d rfl
@@ -642,7 +661,7 @@ theorem valid_append (inj : ∀ a b, g a = g b → a = b) {r : Root} : ∀ (new 
     by_cases binds : ∃ us c, e.kind = .refBind r us c
     · obtain ⟨us, c, kind⟩ := binds
       have kind' : (e.renamed g).kind = .refBind (g r) (us.map (Place.renamed g)) (support g c) := by
-        simp only [Event.renamed, kind, EvKind.renamed, support]
+        simp only [Event.renamed, kind, EvKind.renamed, EvKind.renameRoots, support]
       refine valid_append inj new _ _ t.size us c size' (last_bound kind) (size ▸ last_bound kind') ?_ rest
       rw [Kernel.refValid_push_bind _ _ kind, Kernel.refValid_push_bind _ _ kind']
     · have other : ∀ us c, e.kind ≠ .refBind r us c := fun us c h => binds ⟨us, c, h⟩
@@ -667,7 +686,7 @@ theorem refValid_named (inj : ∀ a b, g a = g b → a = b) {F : Event → Event
       rw [List.map_toArray, List.map_congr_left fun e he => seen e (List.mem_cons_of_mem _ he)]
     rw [Array.map_append, Array.map_push, seen bound List.mem_cons_self, tail]
   have kind' : (bound.renamed g).kind = .refBind (g r) (ts.map (Place.renamed g)) (MemberValid.support g b) := by
-    simp only [Event.renamed, kind, EvKind.renamed, MemberValid.support]
+    simp only [Event.renamed, kind, EvKind.renamed, EvKind.renameRoots, MemberValid.support]
   have last : lastBind (before.push bound) r = some (before.size, ts, b) := by
     rw [Creation.last_push, kind]
     exact ite_eq_left (beq_self_eq_true r)
@@ -686,13 +705,13 @@ events use the store's names. Atomic statements completed by other strands
 can appear anywhere in the trace. -/
 theorem refValid_asSource (m : Machine SourcePt) {before : History} {bound : Event} {after : List Event} {r : Root}
     {ts : List Place} {b : RefSupport} (trace : m.trace = before.push bound ++ after.toArray)
-    (kind : bound.kind = .refBind r ts b) (seen : ∀ e ∈ bound :: after, EventSeen (m.launchBinding e) m.running e)
+    (kind : bound.kind = .refBind r ts b)
+    (seen : ∀ e ∈ bound :: after, m.readEvent m.historyMembers e = e.renamed (viewNames m.running))
     (calm : ∀ e ∈ after, MemberValid.OtherCompletion (viewNames m.running) r e) :
     refValid m.asSource.trace (viewNames m.running r) = refValid m.trace r := by
-  show refValid (m.trace.map (m.readEvent m.running)) (viewNames m.running r) = _
+  show refValid (m.trace.map (m.readEvent m.historyMembers)) (viewNames m.running r) = _
   rw [trace]
-  exact refValid_named (F := m.readEvent m.running) (viewNames_injective m.running) kind
-    (fun e he => viewEvent_renamed (seen e he)) calm
+  exact refValid_named (F := m.readEvent m.historyMembers) (viewNames_injective m.running) kind seen calm
 
 /-! ## Several members at once -/
 
@@ -828,6 +847,7 @@ end MemberAt
 #print axioms Place.covers_renamed
 #print axioms Place.overlaps_renamed
 #print axioms RowsAlong.callee_run
+#print axioms viewEvent_fold
 #print axioms release_asSource
 #print axioms refValid_asSource
 #print axioms MemberAt.sourceRow_asSource

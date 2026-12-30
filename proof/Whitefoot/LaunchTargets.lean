@@ -235,15 +235,16 @@ private theorem step {v : Valuation} {before after : Store} {x y : Sel} {a : Ste
   | one p =>
     cases a with
     | field => exact first
-    | index | range =>
+    | index t _ | range t _ _ =>
+      have direct := direct_of_range (t := t) kept
       cases old : descriptor before p with
       | none => simp [selStep, old] at first
       | some d =>
         cases now : descriptor after p with
         | none => simp [Sel.stepShaped, Sel.lenShaped, now] at shape
         | some d' =>
-          rw [selStep, old] at first
-          rw [selStep, now]
+          rw [selStep, old, direct] at first
+          rw [selStep, now, direct]
           exact first
     | _ => exact absurd kept (by simp [isKept, isPlain])
 

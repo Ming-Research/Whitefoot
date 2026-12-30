@@ -49,7 +49,7 @@ theorem sourceLaunch {history : Machine SourcePt → Ledger} {Ty K : Type} [Deci
     (words : ∀ f, LaunchingAt c env (ms n) f → WritesSpareWordsAt (siteReading c env history) (ms n) f) :
     AtLaunch c env c.code.judges (siteReading c env history) (ms n) :=
   atLaunch_of (siteCode_separatesAsOwn7 c env history) fun f h =>
-    ⟨LaunchFrame.facts none h (inputs f h), siteCode_widenedApart c env history _ f h, words f h⟩
+    ⟨LaunchFrame.facts none h (inputs f h), siteCode_widenedApartAt ((inputs f h).parametersAt none h), words f h⟩
 
 /-- Independent source conditions. No field assumes order, the count or
 answers for launches throughout an execution. -/
@@ -142,7 +142,7 @@ theorem readerArrival {R : Reader} {w : Witness R} {src : SourceProgram} {start 
     (run : Execution (R.started src start received) env (m :: xs))
     (past : Before (R.started src start received) env
       (Prior (R.started src start received) env (R.judges src) (w.launchReading src)) m)
-    (arrived : (w.realized src env start received).Arrival m) : Ordered m :=
+    (arrived : (w.realized src env start received).run.Arrival m) : Ordered m :=
   h.arrival run past arrived.counted
 
 /-- Where launches run in order, the readings of the machine reached and of its

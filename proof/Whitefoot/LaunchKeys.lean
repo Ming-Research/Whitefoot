@@ -89,7 +89,9 @@ theorem siteKey (native site : TargetMap) (p : SitePlace) :
   unfold SitePlace.loc
   split
   · trivial
-  · exact sharedHeader ..
+  · split
+    · trivial
+    · exact sharedHeader ..
 
 variable {a b : TargetMap} {l : Loc String}
 

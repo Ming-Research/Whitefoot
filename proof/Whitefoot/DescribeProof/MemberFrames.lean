@@ -185,7 +185,7 @@ private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except
   | ok a => exact ⟨a, rfl, h⟩
 
 /-- A member of a run begins at its statement. -/
-private theorem member_begins {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn}
+theorem member_begins {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn}
     {inside : Option MemberAt} {act : ActId} {refs : List (String × Held)} {p : SPos}
     {e : SourcePt × List (String × Held)} (h : siteMember prm src s f inside act refs p = .ok e) :
     e.1.memberOf = some (s.fn, p, reaching inside act) ∧ e.1.fn = s.fn ∧ e.1.pos = p ∧ e.1.phase = 0 := by
@@ -371,18 +371,90 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
 private theorem member_leads {w : MemberAt} {own : ActId} {src : Control SourcePt} {G : SourcePt → Prop}
     (from_ : src.Settled (Bare c)) (settled : (w.control own src).Settled G)
     (straight : (w.control own src).Straight) {F' : SourcePt → Prop}
-    (goes : ∀ q, F' (w.next q)) : (w.control own src).Leads (BeginsAny (Linked c)) F' := by
+    (goes : ∀ q, F' (w.next q)) : (w.control own src).Leads (fun p => p.memberOf = none) F' := by
   cases src with
   | goto _ | join _ | joinOne _ _ | create _ _ _ _ _ | share _ _ _ | scopeExit _ _ _ | atomicEnd _
   | host _ _ _ _ _ _ => exact goes _
   | ret _ | endExecution _ _ _ _ => exact True.intro
-  | call _ _ _ _ | start _ _ _ _ _ => exact ⟨linked_free (memberOf_bare from_.1), goes _⟩
-  | tail _ _ _ => exact linked_free (memberOf_bare from_)
+  | call _ _ _ _ | start _ _ _ _ _ => exact ⟨memberOf_bare from_.1, goes _⟩
+  | tail _ _ _ => exact memberOf_bare from_
   | overlap _ _ _ => exact straight.elim
   | atomicBegin _ _ _ => exact ⟨settled.1, goes _⟩
   | close _ _ _ | input _ _ => exact from_.elim
 
 variable {ty : SourceTyping} {env : Env}
+
+/-- Away from a site a fresh function starts outside any member, and
+each continuation retains its frame's member identity. -/
+theorem nonSiteRoles {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
+    {before store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
+    (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
+    (good : b.code.Good f.point) (site : b.code.siteAt f.point = none)
+    (row : execRow r (Code.rowAt b f.point f.act) before [] = .ok store events ctl)
+    (settled : ctl.Settled b.code.Good) :
+    ctl.Leads (fun p => p.memberOf = none) (fun p => p.memberOf = f.point.memberOf) := by
+  have straight : ctl.Straight := by
+    rcases b.code.rowAt_straight f.point f.act with straight | ⟨_, launched, _⟩
+    · exact own_execRow_finishes r straight row
+    · rw [site] at launched
+      cases launched
+  cases role : f.point.caller with
+  | none =>
+    have at_ : (Code.rowAt b f.point f.act : Row SourcePt) = b.code.plainRow f.point f.act := by
+      show b.code.rowAt f.point f.act = _
+      simp only [SiteCode.rowAt, site, role]
+    rw [at_] at row
+    have ends := (plainRow_ends texts role (fun _ _ _ fn info rows =>
+      rows_stand accepts texts once (good_steady good role) fn info rows) f.act).exec row
+    exact leads_of_settled ends straight (fun _ h => memberOf_bare h)
+      fun _ h => (memberOf_bare h).trans (memberOf_plain role).symm
+  | some caller =>
+    cases caller with
+    | call a =>
+      have called : f.point.callAct? = some a := by simp only [SourcePt.callAct?, role]
+      rcases call_row accepts texts once good role row with rfl | ⟨entry, args, g, rfl, plain, _⟩
+      · exact True.intro
+      · refine ⟨memberOf_plain plain, ?_⟩
+        have here : f.point.memberOf = some (f.point.fn, f.point.pos, a) := by
+          simp only [SourcePt.memberOf, called]
+        rw [here]
+        rfl
+    | member w =>
+      have placed := good.placed
+      unfold SiteCode.Placed at placed
+      simp only [role] at placed
+      have here : f.point.memberOf = some (w.fn, w.region, w.base) := by
+        simp only [SourcePt.memberOf, SourcePt.callAct?, SourcePt.inside, role, Option.map_some]
+      by_cases on : f.point.phase = memberReturnPhase
+      · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) = w.handBack f.act := by
+          show b.code.rowAt f.point f.act = _
+          simp only [SiteCode.rowAt, site, role, placed, on, beq_self_eq_true, ↓reduceIte]
+        rw [at_] at row
+        have ret := own_execRow_finishes r
+          (w.handBack_finishes f.act (Q := fun ctl => ctl = .ret []) rfl) row
+        subst ctl
+        exact True.intro
+      · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) =
+            w.row f.act (b.code.marking.plainRow { f.point with caller := none } f.act) := by
+          show b.code.rowAt f.point f.act = _
+          have on : (f.point.phase == memberReturnPhase) = false := by simpa using on
+          simp only [SiteCode.rowAt, site, role, placed, on, Bool.false_eq_true, ↓reduceIte]
+        rw [at_] at row
+        obtain ⟨src, eq, from_⟩ := (w.row_ends f.act (K := Control.Settled (Bare b.code)) (out := RowFine)
+          (K' := fun ctl => ∃ src, ctl = w.control f.act src ∧ src.Settled (Bare b.code))
+          (fun src h => ⟨src, rfl, h⟩)
+          (by decide +kernel) (plainRow_ends (c := b.code.marking) (pt := { f.point with caller := none })
+            (marking_texts texts) rfl (fun fn pi s found info rows => marking_stands
+              (good_stands (pt := f.point) accepts texts once good (.inr ⟨⟨w, role⟩, on⟩) fn pi s found info rows)) f.act)).exec row
+        subst eq
+        exact member_leads from_ settled straight fun q => (memberOf_next w q).trans here.symm
+    | launch _ _ _ =>
+      unfold SiteCode.Good at good
+      simp only [role] at good
+      rw [site] at good
+      exact absurd good.1 (by simp)
 
 /-- The rows an execution of an accepted source's code runs keep `Linked`. -/
 theorem linked_keeps {b : Started SiteCode} {last : Machine SourcePt}
@@ -402,7 +474,6 @@ theorem linked_keeps {b : Started SiteCode} {last : Machine SourcePt}
       obtain ⟨reach, _, found, _, _, _, frames⟩ := running
       exact (SourceStops.settled settle reach st (List.mem_of_find?_eq_some found)).1 f
         (by rw [frames]; exact List.mem_cons_self)
-    have settled : ctl.Settled b.code.Good := (settle.rows f.point f.act good).exec row
     cases site : b.code.siteAt f.point with
     | some s' =>
       have at_ : (Code.rowAt b f.point f.act : Row SourcePt) =
@@ -412,67 +483,16 @@ theorem linked_keeps {b : Started SiteCode} {last : Machine SourcePt}
       rw [at_] at row
       exact own_execRow_finishes st.reach (launch_keeps site) row callers linked
     | none =>
-      have straight : ctl.Straight := by
-        rcases b.code.rowAt_straight f.point f.act with straight | ⟨_, launched, _⟩
-        · exact own_execRow_finishes st.reach straight row
-        · rw [site] at launched
-          cases launched
+      have settled := (settle.rows f.point f.act good).exec row
+      have roles := nonSiteRoles (b := b) (f := f) accepts texts once good site row settled
       refine .inl ?_
-      cases role : f.point.caller with
-      | none =>
-        have at_ : (Code.rowAt b f.point f.act : Row SourcePt) = b.code.plainRow f.point f.act := by
-          show b.code.rowAt f.point f.act = _
-          simp only [SiteCode.rowAt, site, role]
-        rw [at_] at row
-        have ends := (plainRow_ends texts role (fun _ _ _ fn info rows =>
-          rows_stand accepts texts once (good_steady good role) fn info rows) f.act).exec row
-        have free : ∀ q, Bare b.code q → BeginsAny (Linked b.code) q := fun q bare => linked_free (memberOf_bare bare)
-        exact leads_of_settled ends straight free fun q bare _ _ _ g _ point => free q bare g _ point
-      | some r =>
-        cases r with
-        | call a =>
-          have called : f.point.callAct? = some a := by simp only [SourcePt.callAct?, role]
-          rcases call_row accepts texts once good role row with rfl | ⟨entry, args, g, rfl, plain, _⟩
-          · exact True.intro
-          · refine ⟨linked_free (memberOf_plain plain), linked_on linked ?_⟩
-            have here : f.point.memberOf = some (f.point.fn, f.point.pos, a) := by
-              simp only [SourcePt.memberOf, called]
-            rw [here]
-            rfl
-        | member w =>
-          have placed := good.placed
-          unfold SiteCode.Placed at placed
-          simp only [role] at placed
-          have here : f.point.memberOf = some (w.fn, w.region, w.base) := by
-            simp only [SourcePt.memberOf, SourcePt.callAct?, SourcePt.inside, role, Option.map_some]
-          by_cases on : f.point.phase = memberReturnPhase
-          · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) = w.handBack f.act := by
-              show b.code.rowAt f.point f.act = _
-              simp only [SiteCode.rowAt, site, role, placed, on, beq_self_eq_true, ↓reduceIte]
-            rw [at_] at row
-            have ret := own_execRow_finishes st.reach
-              (w.handBack_finishes f.act (Q := fun ctl => ctl = .ret []) rfl) row
-            subst ctl
-            exact True.intro
-          · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) =
-                w.row f.act (b.code.marking.plainRow { f.point with caller := none } f.act) := by
-              show b.code.rowAt f.point f.act = _
-              have on : (f.point.phase == memberReturnPhase) = false := by simpa using on
-              simp only [SiteCode.rowAt, site, role, placed, on, Bool.false_eq_true, ↓reduceIte]
-            rw [at_] at row
-            obtain ⟨src, eq, from_⟩ := (w.row_ends f.act (K := Control.Settled (Bare b.code)) (out := RowFine)
-              (K' := fun ctl => ∃ src, ctl = w.control f.act src ∧ src.Settled (Bare b.code))
-              (fun src h => ⟨src, rfl, h⟩)
-              (by decide +kernel) (plainRow_ends (c := b.code.marking) (pt := { f.point with caller := none })
-                (marking_texts texts) rfl (fun fn pi s found info rows => marking_stands
-                  (good_stands (pt := f.point) accepts texts once good (.inr ⟨⟨w, role⟩, on⟩) fn pi s found info rows)) f.act)).exec row
-            subst eq
-            exact member_leads from_ settled straight fun q => linked_on linked ((memberOf_next w q).trans here.symm)
-        | launch _ _ _ =>
-          unfold SiteCode.Good at good
-          simp only [role] at good
-          rw [site] at good
-          exact absurd good.1 (by simp)
+      cases ctl <;> first
+        | exact linked_on linked roles
+        | exact linked_free roles
+        | exact ⟨linked_free roles.1, linked_on linked roles.2⟩
+        | exact ⟨roles.1, linked_on linked roles.2⟩
+        | exact True.intro
+        | exact roles.elim
 
 end MemberStacks
 

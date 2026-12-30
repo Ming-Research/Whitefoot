@@ -34,6 +34,11 @@ def statusOf : Held → Option Int
   | .owned (.agg _ _ (.full (.int _ _ c) .nil)) => some c
   | _ => none
 
+/-- Only a singleton result can report one exit status. -/
+def resultStatus : List Held → Option Int
+  | [h] => statusOf h
+  | _ => none
+
 /-- The provisional operation rows: the host function `exit_status` and the
 prelude function `array_filled`, of integers the model's stand-in
 (`arrayFilledRow`, `Whitefoot/ArrayRows.lean`) and of a struct or an array that

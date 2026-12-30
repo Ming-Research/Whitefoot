@@ -33,8 +33,8 @@ when the row starts. -/
 theorem callers_here (stack : d.st.frames = d.f :: callers)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (suffix : (above :: g :: rest) <:+ d.st.frames) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
-      (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true) ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true :=
+      (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true) ∧
+      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true :=
   let ⟨fn, r, b, a, here, share, agree⟩ :=
     Suspended.here_at d stack callers [] d.f (by rw [stack]; exact List.suffix_refl _)
       (fun _ entry => .inl (entry_writes (view := id) entry))
@@ -67,7 +67,8 @@ theorem apart_below {view : Body Ty → Body Ty} (stack : d.st.frames = d.f :: c
 /-! ### The declared types of the callers -/
 
 /-- The callers' activations are older than the returning one. -/
-theorem callers_lower (stack : d.st.frames = d.f :: callers) : ∀ x ∈ callers, x.act.2 < d.f.act.2 := by
+theorem callers_lower (stack : d.st.frames = d.f :: callers) : ∀ x ∈ callers, d.R.order.rank x.act <
+    d.R.order.rank d.f.act := by
   have order := (order_of d.reached d.running.2.1 d.running.2.2.1).acts
   rw [stack] at order
   exact fun x hx => ((List.pairwise_cons.mp order).1 x hx).2
@@ -85,32 +86,32 @@ theorem row_types (stack : d.st.frames = d.f :: callers) {gs : List (Frame P)} (
 /-- So does the end of its activation. -/
 theorem drop_types (stack : d.st.frames = d.f :: callers) {gs : List (Frame P)} (sub : ∀ x ∈ gs, x ∈ callers) :
     d.R.rootTy gs (d.store.dropActivation d.f.act) = d.R.rootTy gs d.store :=
-  funext fun r => (BelowView.drop d.store d.f.act).rootTy_eq (R := d.R)
+  funext fun r => (BelowView.drop (rank := d.R.order.rank) d.store d.f.act).rootTy_eq (R := d.R)
     (fun x hx => callers_lower stack x (sub x hx)) r
 
 /-- A root that is none of the running frame's has the type in the callers'
 stack that it has with the running frame above: a state has another only
 through the binding of a statement that frame has open. -/
 theorem callers_type (stack : d.st.frames = d.f :: callers) {x : Root} (out : RowEdits.Outside d x) :
-    d.R.rootTy callers d.m.store x = startTy d.toRowContext x := by
+    d.R.rootTy callers d.m.store x = startTy d.toRowContext.toInput x := by
   change _ = d.R.rootTy d.st.frames d.m.store x
   rw [stack]
   cases x with
   | binding a n =>
     have ne : (d.f.act == a) = false := beq_false_of_ne fun eq => out.own n (by rw [eq])
-    simp only [Realized.rootTy, stackRootTy, List.find?_cons, ne]
+    simp only [SeqRun.rootTy, stackRootTy, List.find?_cons, ne]
   | state o =>
     have no : (d.b.atomicBinders.find? fun y =>
         d.m.store.root? (.binding d.f.act y) == some (.ref ⟨.state o, []⟩)) = none :=
       List.find?_eq_none.mpr fun y hy is => out.statement y hy o [] (beq_iff_eq.mp is) rfl
-    simp only [Realized.rootTy, stackRootTy, List.findSome?_cons, d.point, Option.bind_some, d.body, no,
+    simp only [SeqRun.rootTy, stackRootTy, List.findSome?_cons, d.point, Option.bind_some, d.body, no,
       Option.bind_none]
   | _ => rfl
 
 /-- Once the activation has ended the callers declare the types of their roots
 as the whole stack did when the row started. -/
 theorem ended_types (stack : d.st.frames = d.f :: callers) (store : y.store = d.store.dropActivation d.f.act)
-    {x : Root} (out : RowEdits.Outside d x) : d.R.rootTy callers y.store x = startTy d.toRowContext x := by
+    {x : Root} (out : RowEdits.Outside d x) : d.R.rootTy callers y.store x = startTy d.toRowContext.toInput x := by
   rw [store, drop_types stack fun _ hx => hx, row_types stack fun _ hx => hx]
   exact callers_type stack out
 
@@ -120,7 +121,7 @@ primitive type. -/
 theorem saved_apart (h : Here d callers above g rest fn r b a)
     (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) (hp : p ∈ above.dests) {u s : Store} {t : Ty}
     (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true)
-    (typedQ : Foot d.R (g :: rest) q.root → typedAt d.R.tc s (startTy d.toRowContext) ty q = true) :
+    (typedQ : Foot d.R (g :: rest) q.root → typedAt d.R.tc s (startTy d.toRowContext.toInput) ty q = true) :
     q.overlaps p = false ∨ ∃ x u', p = Place.binding g.act x ∧ q = Place.binding g.act x ∧
       b.decl? x = some (u', .own) ∧ d.R.tc.primitive u' = true := by
   have foot := dest_foot d.reached d.running h.suffix hp typed
@@ -149,7 +150,7 @@ theorem saved_apart (h : Here d callers above g rest fn r b a)
 theorem saved_aside (h : Here d callers above g rest fn r b a)
     (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) (hp : p ∈ above.dests) {u s : Store} {t : Ty}
     (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true) (fixed : ∀ c, q.root ≠ .constant c)
-    (typedQ : Foot d.R (g :: rest) q.root → typedAt d.R.tc s (startTy d.toRowContext) ty q = true) :
+    (typedQ : Foot d.R (g :: rest) q.root → typedAt d.R.tc s (startTy d.toRowContext.toInput) ty q = true) :
     Aside d.R.tc ty q p := by
   rcases saved_apart h place hp typed typedQ with off | ⟨x, u', rfl, whole, decl, prim⟩
   · exact .inl off
@@ -189,7 +190,7 @@ theorem root {x : Root} (out : ∀ n, x ≠ .binding d.f.act n) : y.store.root? 
 
 /-- The callers declare the types of their roots as the whole stack did when
 the row started. -/
-theorem types {x : Root} (out : RowEdits.Outside d x) : d.R.rootTy callers y.store x = startTy d.toRowContext x :=
+theorem types {x : Root} (out : RowEdits.Outside d x) : d.R.rootTy callers y.store x = startTy d.toRowContext.toInput x :=
   ended_types k.stack k.store out
 
 /-- And so any of them alone. -/
@@ -201,7 +202,7 @@ theorem low_types {gs : List (Frame P)} (sub : ∀ x ∈ gs, x ∈ callers) :
 theorem untyped (n : String) (s : Store) : d.R.rootTy callers s (.binding d.f.act n) = none := by
   have order := (order_of d.reached d.running.2.1 d.running.2.2.1).acts
   rw [k.stack] at order
-  simp only [Realized.rootTy, stackRootTy]
+  simp only [SeqRun.rootTy, stackRootTy]
   cases found : callers.find? (·.act == d.f.act) with
   | none =>
     exact StackOrder.callerTy_none d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
@@ -220,7 +221,7 @@ theorem binding (x : String) : y.store.root? (.binding g.act x) = d.store.root? 
 
 theorem machine : SameMachine d.m.store y.store g.act := fun n special => (k.binding h n).trans (h.machine n special)
 
-theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
+theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true)
     {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : ∃ w : RowSelection Ty,
       w.Known d.R.tc (d.R.val d.m g) g.act y.store (d.R.rootTy callers y.store) b z := by
   obtain ⟨w, before, after⟩ := h.known_after share mem valid
@@ -248,7 +249,7 @@ theorem names : ReferenceNames.Names y.store g.act b := by
   · exact ((h.outside (Foot.own x)).own n eq).elim
 
 /-- What the frame's agreement rests on once the callee's activation has ended. -/
-theorem facts (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true) :
+theorem facts (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true) :
     Facts d.R.tc (d.R.val d.m g) y.store (d.R.rootTy callers y.store) b g.act a where
   own _ live := h.live_own live
   machine _ special := h.machine_dead special
@@ -314,10 +315,10 @@ theorem source_live (h : Here d callers above g rest fn r b a)
     obtain ⟨u, typed, _⟩ := typed_binding root typed
     rw [root] at typed
     cases decl : b.decl? x with
-    | none => simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
+    | none => simp [SeqRun.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
     | some w =>
       obtain ⟨t, mode⟩ := w
-      cases mode <;> simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
+      cases mode <;> simp [SeqRun.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
       simp [Body.isOwn, decl]
   · rw [root] at root'
     cases root'

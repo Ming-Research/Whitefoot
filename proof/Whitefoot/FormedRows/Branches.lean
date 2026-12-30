@@ -27,6 +27,7 @@ local macro "branchRows " formed:ident " with " expr:ident " at " arrival:ident 
              all_goals repeat' first
                | commonPhase $arrival
                | evaluateOne $formed using $expr
+               | (with_reducible refine Expression.ends $formed (Expression.dispatched $expr) ?_; intro)
                | (rename_i found; exact choose_ends $arrival $other found)
                | with_reducible refine writes_ends ?_
                | (with_reducible refine Path.ends ?_ ?_

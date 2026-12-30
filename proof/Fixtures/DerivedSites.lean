@@ -6,7 +6,7 @@ Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests; a binding that
 several members write is accumulated by one row or one mark [PAR-4]. A line marked
-#2166, #2190 or #2209 shows a limit of the model.
+#2166 shows a limit of the model.
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -32,6 +32,7 @@ def params : RowParams :=
     callee := fun src path =>
       match src.expand path with
       | ["imin"] => .operation "imin"
+      | ["ishr"] => .operation "ishr"
       | ["bxor"] => .operation "bxor"
       | ["True"] => .construction 1 []
       | ["False"] => .construction 0 []
@@ -111,6 +112,15 @@ def nestedAtZero (index : String) : Source :=
 
 /-- An array of six, then the lines `body`. -/
 def six (body : List String) : Source := mainOf (array "a" 6 :: body)
+
+/-- Read through the saved range after changing the original holder. -/
+def localReads (next : String) : List String :=
+  ["let r = &c[0_u64..4_u64];", "for (k in 0_u64..2_u64) {",
+   "  let saved = r;", "  set r = &" ++ next ++ "[1_u64..5_u64];",
+   "  if 0_u64 < saved^.len {", "    let seen = saved^[0_u64];", "  }", "}"]
+
+def localLoop (next : String) : Source :=
+  mainOf ([array "c" 6, array "d" 6] ++ times 2 (localReads next ++ ["set d[i] = i;"]))
 
 /-- Copy three elements through two reference parameters. -/
 def copyParameters : Source :=
@@ -326,8 +336,8 @@ def expected : List (String × Source × List Listed) := [
     [([1], 1, .loop)]),
   ("the same by a wrapping sum that does not wrap [OP-17]", mainOf (array "a" 4 ::
     times 3 ["    let k = i +wrap 1_u64;", "    if k < 4_u64 {", "      set a[k] = i;", "    }"]), [([1], 1, .loop)]),
-  ("the same bounded by the sum's own facts alone (#2190)",
-    mainOf (array "a" 4 :: times 3 ["    let k = i +wrap 1_u64;", "    set a[k] = i;"]), []),
+  ("the same bounded by the sum's own facts alone [OP-17]",
+    mainOf (array "a" 4 :: times 3 ["    let k = i +wrap 1_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("a multiple of the binder's",
     mainOf (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("an offset each iteration computes alike",
@@ -539,7 +549,7 @@ def expected : List (String × Source × List Listed) := [
   ("the same beside another element of what it leads to in the inner loop's",
     nestedRebinding [] (first := ["    let q = r;"]) (reaching 3 "q" (reaching 3 "r"
       ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]) ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
-  ("each element of an array, through a reference that a loop of the iteration rebinds (#2209)",
+  ("the private header's opaque offset cannot be equated to i even when every assignment uses i [REF-1]",
     six (times 3 ["    let q = &a[i];", "    for (k in 0_u64..2_u64) {", "      set q^ = k;", "      set q = &a[i];", "    }"]), []),
   ("the elements of a parameter that is a run",
     pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[i] = i;"]), [([0], 1, .loop)]),
@@ -607,7 +617,7 @@ def expected : List (String × Source × List Listed) := [
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;"]), [([3], 2, .run)]),
   ("the same beside the run's name for it",
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
-  ("a call of a function with no source body (#2166)", taking "host_one", [lets]),
+  ("a call without a linked declaration", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
   ("the binder's element, written by a call", putAt "i", [([1], 1, .loop)]),
   ("one element written by every call", putAt "0_u64", []),
@@ -707,7 +717,7 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
   ((src.fn? fn).bind fun f => memberOf params src f [] (.statement here here)).any fun m =>
     m.1.accesses.any fun a => a.use == .write && a.place.isNone
 
--- A call of a function with no source body (#2166).
+-- An external call with no linked declaration still has an unresolved write.
 #guard writesUnplaced (taking "host_one") "main" [2]
 #guard !writesUnplaced (taking "one") "main" [2]
 

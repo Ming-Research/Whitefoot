@@ -1,4 +1,7 @@
 import Fixtures.OverlapStates
+import Fixtures.ReadBodyRows
+import Whitefoot.ReadBodies.Launches
+import Whitefoot.OwnProofs.NamedAnswers
 
 /-!
 # More programs with overlap sites, executed in order
@@ -245,4 +248,362 @@ def apart : String := "[a member that the next does not directly follow]"
 #guard endOf invariantBetween [at_ [3]] == apart
 #guard endOf invariantBetween [at_ [3] 3] == apart
 
+-- Keep the source store fixed and omit the waiting members from the history.
+private def innermostOnly (m : Machine SourcePt) : Machine SourcePt :=
+  { m.asSource with trace := m.trace.map (m.readEvent m.running) }
+
+#eval show IO Unit from do
+  let source := text [] ["  if 0_u64 == 0_u64 {", "    let a = 1_u64;", "    let r = &a;",
+    "    if 0_u64 == 0_u64 {", "      let x = r^;", "      let y = r^;", "    }",
+    "    let k = 2_u64;", "  }", "  let z = 5_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "missing nested reference tree")
+  let S := subject tree
+  let ms := inOrder S.code
+  let n := binderName "r" [0, 0, 1]
+  let localName := binderName "a" [0, 0, 0]
+  let seen := ms.filterMap fun m => do
+    let [(act, w)] := m.running | none
+    let st ← m.strand? []
+    let f :: _ := st.frames | none
+    guard (f.point.phase == 0 && f.act == act && w.region.length == 5 && w.given.contains n)
+    let outer ← st.frames.find? fun g => g.point.inside.any fun u => u.region == [0]
+    let (j, targets, _) ← lastBind m.trace (.binding outer.act n)
+    let original ← m.trace[j]?
+    let r := Root.binding w.base n
+    let target := Place.binding w.base localName
+    let view := m.asStatements S.code
+    let old := innermostOnly m
+    return (w.region, !m.launchBinding original && targets == [Place.binding outer.act localName] &&
+      sameHeld (view.store.root? r) (some (Held.ref target)) &&
+      sameHeld (view.store.get? target) (some (.owned (.int 64 false 1))),
+      (lastBind old.trace r).isNone && !refValid old.trace r,
+      (lastBind view.trace r).any (fun b => b.1 == j && b.2.1 == [target]) && refValid view.trace r)
+  let oldDiff := { S with view := innermostOnly }.differs
+  unless whole S.code && noneTaken ms && oldDiff.length == 2 &&
+      oldDiff.all (fun d => d.what == "valid" && d.name == n) do
+    throw (IO.userError s!"innermost-only reference history: {repr oldDiff}")
+  unless seen == [([0,0,2,0,0], true, true, true), ([0,0,2,0,1], true, true, true)] &&
+      S.differs.isEmpty do
+    throw (IO.userError s!"nested reference history: {repr seen}, {repr S.differs}")
+
+-- [REF-2] A move ends the latest binding. Losing that binding also
+-- gives false, so remove just the consumption and require validity again.
+-- As in movedNested the sites are explicit and the stale use never runs.
+#eval show IO Unit from do
+  let source := text [] ["  if 0_u64 == 0_u64 {", DerivedSites.array "a" 3, DerivedSites.array "b" 3,
+    "    let r = &a;", "    set r = &b;", "    let c = move b;", "    if 0_u64 == 0_u64 {",
+    "      let x = 1_u64;", "      if 0_u64 == 1_u64 {", "        let y = r^[0_u64];", "      }",
+    "    }", "    let k = 2_u64;", "  }", "  let z = 5_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "missing moved rebind tree")
+  let S := subject tree (some [at_ [0], at_ [0,0,5], at_ [0,0,5,0,0]])
+  let ms := inOrder S.code
+  let n := binderName "r" [0,0,2]
+  let seen := ms.filterMap fun m => do
+    let st ← m.strand? []
+    let f :: _ := st.frames | none
+    let w ← f.point.inside
+    guard (f.point.phase == 0 && w.region.length == 5)
+    let outer ← st.frames.find? fun g => g.point.inside.any fun u => u.region == [0]
+    let (j, _, _) ← lastBind m.trace (.binding outer.act n)
+    let r := Root.binding w.base n
+    let b := Place.binding w.base (binderName "b" [0,0,1])
+    let h := (m.asStatements S.code).trace
+    let kept := h.filter fun e => match invEvOf (fun _ => none) e with
+      | some (.consume p) => p != b
+      | _ => true
+    return (w.region, w.given.contains n, (lastBind h r).any (fun t => t.1 == j && t.2.1 == [b]),
+      refValid h r, h.size == kept.size + 1 && refValid kept r)
+  unless whole S.code && noneTaken ms &&
+      seen == [([0,0,5,0,0], false, true, false, true), ([0,0,5,0,1], true, true, false, true)] do
+    throw (IO.userError s!"moved rebind through nested copies: {repr seen}")
+
 end OverlapStatesTesting
+
+namespace LoopSelection
+
+open Kernel Fixture OverlapStatesProbe
+
+local instance : DecidableEq Ty := Ty.decEq
+
+/-- The fixture's body reader uses short aliases for the exit type and function.
+At the index event, compare the original store with the store the source sees.
+The offset is the only symbol in this question. Its value is fixed even under
+a change of the key identities. -/
+def inspectWith (source : String) (pos : SPos) (expected : List Int) (typed : Bool) : Except String Unit := do
+  let some tree := DeclaredPlaces.treeOf source | throw "missing tree"
+  let S := subject tree
+  let some inp := ReadBodies.Fixtures.inputsFrom (Modules.Fixtures.Forms.headText ++
+    source.replace "std::process::" "") | throw "missing typed inputs"
+  let .ok bodies := ReadBodies.readLaunched inp S.code.sites | throw "missing body"
+  -- The state fixture assumes a vacant target. Retain its four-access
+  -- assignment and separately execute the body's displacement decision.
+  let S := if typed then
+      { S with code := { S.code with base := { S.code.base with params :=
+        { S.code.base.params with displaced := (bodies.params inp.tc inp.prm).displaced } } } }
+    else S
+  let ms := inOrder S.code
+  let mut seen := []
+  for m in ms do
+    let some st := m.strand? [] | continue
+    let f :: _ := st.frames | continue
+    if f.point.pos != pos || f.point.phase != 0 then continue
+    let some w := f.point.inside | throw "no member"
+    unless w.region == pos.dropLast && S.code.iteration w do throw s!"wrong member {w.region}"
+    let some (fn, j) := S.code.nodeOf bodies f.point | throw "no node"
+    let some b := bodies.prog[fn]? | throw "no function"
+    let some node := b.nodes[j]? | throw "no index node"
+    let some event := node.evs.head? | throw "missing event"
+    let some p := event.places.find? (·.steps.length == 2) | throw "missing index"
+    let [.deref, .index ty i] := p.steps | throw "wrong index path"
+    let some x := b.syms.lookup i | throw "no offset name"
+    let some (.owned (.int 64 false n)) := m.store.get? (Place.binding f.act x) | throw "missing i"
+    let q := Query.ltLen i { p with steps := [.deref] }
+    let val : Valuation := fun _ => n.toNat
+    let .binding name := p.root | throw "expected the local holder"
+    let holder := w.place f.act (Place.binding f.act name)
+    let some actual := (selStep inp.tc val m.store (.one holder) .deref).bind
+        (fun u => selStep inp.tc val m.store u (.index ty i)) | throw "actual path"
+    let some viewed := concretize inp.tc val (m.asStatements S.code).store f.readAct p | throw "source path"
+    unless (viewed.capture []).same ((actual.capture []).renamed (viewNames m.running)) do
+      throw "selected different storage"
+    let .ok _ es _ := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] | throw "no row"
+    let .one target := actual | throw "expected element"
+    let writes := match event with | .assign .. => true | _ => false
+    let k := if writes then (if typed then 5 else 3) else 2
+    let acc := RowEvent.accesses es
+    let some a := acc[k]? | throw s!"missing access {k} of {acc.length}"
+    unless a.place == target && a.kind == (if writes then .write else .read) do
+      throw s!"wrong access {k}, expected {acc.findIdx (fun z => z.place == target && z.kind == (if writes then .write else .read))}"
+    let pr := prOfStates srcDerives noHeads bodies.prog
+      (fun a k => if (a, k) == (fn, j) then S.state (SPt.of f.point) else none)
+    let some (c, input, nd) := nodeAt? inp.tc bodies.prog pr fn j | throw "missing node input"
+    let static := nodeAccesses (keyWidths val) c input nd.evs
+    let g := viewNames m.running
+    let nodes : NodeMap SourcePt Ty := { node := S.code.nodeOf bodies }
+    let start := (m.asStatements S.code).store
+    if writes && !typed then
+      unless acc.length == 4 && static.length == 6 do throw "unexpected displacement control"
+    else
+      unless acc.length == static.length do throw s!"counts {acc.length} and {static.length}"
+    for l in [:acc.length] do
+      let some sa := static[l]? | throw "missing static access"
+      let some actualAccess := acc[l]? | throw "missing physical access"
+      let .ok now prior _ := execRow st.reach (Row.beforeAccess f.point l
+          (Code.rowAt S.code f.point f.act)) m.store [] | throw "missing access prefix"
+      let current := now.renamed g
+      let types := stackRootTy bodies.prog nodes (readFrames nodes st.frames) current
+      let covered := accessMatches inp.tc val start current f.readAct [] (actualAccess.renamed g) sa
+      let held := accessHeld c val start current types f.readAct (prior.map (RowEvent.renamed g)) (actualAccess.renamed g) sa
+      let vacant := writes && !typed && l == k
+      unless (RowEvent.accesses prior).length == l && covered == !vacant && held do
+        throw s!"typed {typed}, access {l} at {n}, covered {covered}, held {held}, static count {static.length}"
+    let wrong : Valuation := fun _ => if n == 0 then 1 else 0
+    let some shifted := concretize inp.tc wrong (m.asStatements S.code).store f.readAct p | throw "wrong index missing"
+    if (shifted.capture []).same ((actual.capture []).renamed (viewNames m.running)) then
+      throw "a different in-bounds index selected the same slot"
+    unless q.answerHolds inp.tc val (m.asStatements S.code).store f.readAct do
+      throw "ownership length answer missing"
+    let raw := q.holds inp.tc val m.store f.readAct
+    let own := q.holds inp.tc val m.store f.act
+    let viewed := q.holds inp.tc val (m.asStatements S.code).store f.readAct
+    let answer := pr fn j q
+    unless w.base == f.readAct && f.act != f.readAct && !i.keyed && answer && !raw && own && viewed do
+      throw s!"iteration {n}, derived {answer}, raw {raw}, own {own}, viewed {viewed}"
+    seen := seen ++ [n]
+  unless seen == expected && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
+    throw s!"incomplete run, found {seen}"
+
+def inspect (source : String) (pos : SPos) (expected : List Int) : Except String Unit := do
+  inspectWith source pos expected false
+  inspectWith source pos expected true
+
+/-- The two empty ranges have the same exit, one before this run has had
+any member and one after an iteration has returned. -/
+def emptyRanges : Except String Unit := do
+  let empty := ["  for (i in 2_u64..1_u64) {", "    set a[i] = i;", "  }"]
+  -- Keep the three loops out of a surrounding run of statements.
+  let some tree := DeclaredPlaces.treeOf (text [] ([DerivedSites.array "a" 3] ++ empty ++
+    ["  invariant first: 1_u64 == 1_u64;"] ++ DerivedSites.times 1 ["    set a[i] = i;"] ++
+    ["  invariant last: 1_u64 == 1_u64;"] ++ empty)) | throw "missing empty ranges"
+  let S := subject tree
+  let visits := S.run.visits
+  let issues := S.failures ++ S.projectionFailures ++ (loopAt "main" [3] [0]).check S.code visits
+  unless issues.isEmpty do throw s!"empty ranges {issues}"
+  for p in [[1], [5]] do
+    let failures := (loopAt "main" p []).check S.code visits
+    unless failures.isEmpty do throw s!"empty loop {failures}"
+    let some exit := visits.find? (fun x => x.frame.point.pos == p && x.frame.point.phase == leavePhase 1) |
+      throw "no exit"
+    let name := binderName "i" (p ++ [0])
+    let some (.owned (.int 64 false 2)) := exit.raw.store.get? (Place.binding exit.frame.readAct name) |
+      throw "empty loop lost its lower bound"
+    unless exit.raw.members.isEmpty == (p == [1]) do throw "wrong preceding members"
+
+/-- Check the actual member identities and both readings of the binder. Changing
+only the second physical binder must fail the numeric check. -/
+def endpoints (lo hi : Nat) (expected : List Int) : Except String Unit := do
+  let source := text [] [s!"  for (i in {lo}_u64..{hi}_u64) " ++ "{", "    let x = i;", "  }"]
+  let some tree := DeclaredPlaces.treeOf source | throw "missing endpoint tree"
+  let S := subject tree
+  let target := loopAt "main" [0] expected
+  let visits := S.run.visits
+  let failures := S.failures ++ S.projectionFailures ++ target.check S.code visits
+  unless failures.isEmpty do throw s!"range {lo}..{hi}: {failures}"
+  let name := binderName "i" [0, 0]
+  let some final := visits.find? (fun x => x.frame.point.pos == [0] && x.frame.point.phase == leavePhase 1) |
+    throw "no loop exit"
+  unless sameHeld (final.raw.store.root? (.binding final.frame.readAct name))
+      (some (.owned (.int 64 false (max lo hi)))) do throw "wrong exit binder"
+  if expected.length > 1 then
+    let stale := visits.map fun x =>
+      if x.frame.point.pos == [0, 0, 0] && x.frame.point.phase == 0 &&
+          (x.raw.members.lookup x.frame.origin).any (·.index == 1) then
+        let store := x.raw.store.setRoot (.binding x.frame.act name) (some (.owned (.int 64 false lo)))
+        { x with raw := { x.raw with store } }
+      else x
+    let [why] := target.check S.code stale | throw "expected exactly one stale binder"
+    unless why.endsWith "wrong binder at iteration 1" do throw s!"unexpected failure {why}"
+
+/-- Two bindings belong to an enclosing member. Only the reference to the
+surviving activation may replace its previous value. -/
+def handBackTargets : Bool := Id.run do
+  let base : ActId := ([], 0)
+  let parent : ActId := ([0], 0)
+  let own : ActId := ([0, 1], 0)
+  let w : MemberAt := ⟨"main", [0, 0], base, [("r", parent), ("q", parent)], [], [], ["r", "q"]⟩
+  let old := Held.ref (Place.binding base "a")
+  let kept := Held.ref (Place.binding parent "b")
+  let localRef := Held.ref (Place.binding own "c")
+  let t := bindArgs (bindArgs (bindArgs {} base [("a", .owned (.int 64 false 1))]) parent
+    [("r", old), ("q", old), ("b", .owned (.int 64 false 2))]) own
+    [("r", kept), ("q", localRef), ("c", .owned (.int 64 false 3))]
+  let .ok u _ (.ret []) := execRow {} (w.handBack own) t [] | return false
+  return sameHeld (u.root? (.binding parent "r")) (some kept) &&
+    sameHeld (u.root? (.binding parent "q")) (some old) && (u.root? (.binding base "r")).isNone
+
+#eval show IO Unit from do
+  unless handBackTargets do throw (IO.userError "wrong handback")
+  for (lo, hi, expected) in [(4, 6, [4, 5]), (4, 4, []), (2^64 - 2, 2^64 - 1, [18446744073709551614])] do
+    if let .error why := endpoints lo hi expected then throw (IO.userError why)
+  if let .error why := emptyRanges then throw (IO.userError why)
+  let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
+    throw (IO.userError "missing program")
+  if let .error why := inspect source [2, 0, 1] [0, 1, 2] then throw (IO.userError why)
+
+#eval show IO Unit from do
+  let nested := text [] [DerivedSites.array "a" 2, "  let r = &a;", "  for (i in 0_u64..2_u64) {",
+    "    let q = r;", "    for (j in 0_u64..2_u64) {", "      let x = q^[j];", "    }", "  }"]
+  if let .error why := inspect nested [2, 0, 1, 0, 0] [0, 1, 0, 1] then throw (IO.userError s!"nested {why}")
+
+end LoopSelection
+
+namespace OrderedSelection
+
+open Kernel
+open Fixture OverlapStatesProbe
+
+#eval show IO Unit from do
+  let source := text [] ["  let x = 1_u64;", "  let y = x;", "  if x == 1_u64 {",
+    "    let r = &x;", "    set r = &y;", "    let k = 3_u64;", "    set r^ = k;", "  }",
+    "  let z = 5_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "no rebinding tree")
+  let S := subject tree (some [{ fn := "main", first := [2], count := 2 },
+    { fn := "main", first := [2, 0, 1], count := 2 }])
+  let r := binderName "r" [2, 0, 0]
+  let x := Place.binding ([], 0) (binderName "x" [0])
+  let y := Place.binding ([], 0) (binderName "y" [1])
+  let ms := inOrder S.code
+  let mut owners := []
+  let mut resumed := []
+  for m in ms do
+    let some st := m.strand? [] | continue
+    let f :: _ := st.frames | continue
+    let some w := f.point.inside | continue
+    if w.region == [2, 0, 1] && f.point.phase == memberReturnPhase then
+      let dest := w.owner f.act r
+      let .ok after es (.ret []) := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] |
+        throw (IO.userError "no return")
+      unless dest != f.act && dest != f.readAct &&
+          sameHeld (m.store.root? (.binding dest r)) (some (.ref x)) &&
+          sameHeld (after.root? (.binding dest r)) (some (.ref y)) &&
+          es.any (fun e => match e with
+            | .refBind root ts _ => root == .binding dest r && ts == [y]
+            | _ => false) do throw (IO.userError "wrong binding at return")
+      owners := owners ++ [dest]
+    if f.point.pos == [2, 0, 3] && f.point.phase == 0 then
+      let g := viewNames m.running
+      let holder := w.place f.act (Place.binding f.act r)
+      let .ok _ es _ := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] |
+        throw (IO.userError "no resumed row")
+      unless holder == Place.binding f.act r && holder.renamed g == Place.binding f.readAct r &&
+          sameHeld (m.store.get? holder) (some (.ref y)) &&
+          sameHeld ((m.asStatements S.code).store.get? (holder.renamed g)) (some (.ref (y.renamed g))) &&
+          ((RowEvent.accesses es)[2]?).any (fun a => a.kind == .write && a.place == y) &&
+          !(RowEvent.accesses es).any (fun a => a.kind == .write && a.place == x) do
+        throw (IO.userError "wrong target in continuation")
+      resumed := resumed ++ [f.act]
+  unless owners.length == 1 && owners == resumed && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
+    throw (IO.userError s!"return and continuation {repr owners}, {repr resumed}")
+
+end OrderedSelection
+
+namespace OrderedAnswers
+
+open Kernel
+
+theorem no_raw_state {C P T : Type} [Code C P] [PointReading P] [DecidableEq T]
+    {c : C} {env : Env} {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
+    {nodes : NodeMap P T} {val : Machine P → Frame P → Valuation}
+    {m : Machine P} {viewed : Store} {s st f k j} {q : Query T}
+    (running : RunningFrame c env m s st f) (node : nodes f.point = some (k, j))
+    (yes : pr k j q = true) (missing : q.answerHolds tc (val m f) m.store f.readAct = false)
+    (answers : AnswersIn c env tc pr nodes val m viewed) :
+    q.answerHolds tc (val m f) viewed f.readAct = true ∧
+      ¬ ProvesHoldsAt c env tc pr nodes val m := by
+  refine ⟨InOrder.answerAt answers running node (KeyVals.refl _) yes, ?_⟩
+  intro raw
+  have bad := raw s st f k j running node _ (KeyVals.refl _) q yes
+  rw [missing] at bad
+  contradiction
+
+#print axioms no_raw_state
+
+end OrderedAnswers
+
+namespace OrderedSelection
+open Kernel
+
+-- The write appends two records. A losing claim and a repeated read
+-- append one each. The uninitialized binding is the first failed read.
+private def prefixChecks : Bool := Id.run do
+  let own : ActId := ([7], 0)
+  let base : ActId := ([], 0)
+  let g := swapOwner base (fun _ => own)
+  let r := Place.binding own "r"
+  let x := Place.binding own "x"
+  let y := Place.binding own "y"
+  let bad := Place.binding own "uninitialized"
+  let initial : Store := { acts := [own, base], roots := [(r.root, .ref x),
+    (x.root, .owned (.int 64 false 1)), (y.root, .owned (.int 64 false 1))] }
+  let failAt : Row Nat := .read bad fun _ => .finish (.goto 1)
+  let claim : Row Nat := .claim y (fun _ => none) fun _ => .read y fun _ => failAt
+  let row := Row.write r (.ref y) claim
+  let .ok now es _ := execRow {} (Row.beforeAccess 0 3 row) initial [] | return false
+  let .stuck _ := execRow {} row initial [] | return false
+  let .access a none := failAt.attempt {} | return false
+  let some v := (now.renamed g).root? (.binding base "r") | return false
+  let z := MemberSelections.renamed g (.elems x.run [])
+  let pair := MemberSelections.renamed g (.elems x.run [x, y])
+  let same := fun (s : Sel) (b : RunBase) (ps : List Place) =>
+    (s.capture []).same ((Held.range b ps).renamed g)
+  return es.length == 4 && (RowEvent.accesses es).map (·.place) == [r, y, y] &&
+    a.place == bad && (row.storeBefore {} 0 initial 4).isNone &&
+    (claim.claimed {} now).any (·.same (.owned (.int 64 false 1))) &&
+    v.same (.ref (y.renamed g)) && !v.same (.ref (x.renamed g)) &&
+    !v.same (.ref y) && same z x.run [] && !same z y.run [] && !same z ⟨x, true⟩ [] &&
+    same pair x.run [x, y] && !same pair x.run [y, x]
+
+#eval show IO Unit from do
+  unless prefixChecks do throw (IO.userError "ordered prefix, claim, failure or capture mismatch")
+
+end OrderedSelection

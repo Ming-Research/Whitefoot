@@ -853,6 +853,12 @@ own limit, 13 935 MiB for all its processes together, holds: the `proof`
 check of the same rows used 9 088 MiB at most
 ([run 51600197774](https://github.com/Ming-Research/Whitefoot/actions/runs/51600197774)).
 
+**With a standalone join (#1872).** The return in `run` saves its result
+before joining. [Run 52448930959](https://github.com/Ming-Research/Whitefoot/actions/runs/52448930959)
+counted 1727 machines in 57 levels, including 646 with the root ready at
+phase 14 of `run`. The other 1081 match the previous count. The old
+count check failed in that run.
+
 ## What other items use of this work
 
 | Item | Uses | Dependency |
