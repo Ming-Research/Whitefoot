@@ -32,6 +32,20 @@ use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
 };
 
+/// A target layout names declarations across module boundaries. Its
+/// qualified spellings must never enter a source diagnostic's memo.
+#[derive(Default)]
+pub(super) struct DisplayMemo {
+    qualified: bool,
+    names: HashMap<CheckedType, TypeDisplay>,
+}
+
+impl DisplayMemo {
+    pub(super) fn target_layout() -> Self {
+        Self { qualified: true, names: HashMap::new() }
+    }
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum AccessKind {
     Read,
@@ -2220,7 +2234,7 @@ impl<'unit> TypeContext<'unit> {
     }
 
     pub(super) fn checked_type_name(&self, ty: CheckedType) -> Result<String, CheckStop> {
-        Ok(self.type_display(ty, &mut HashMap::new())?.text)
+        Ok(self.type_display(ty, &mut DisplayMemo::default())?.text)
     }
 
     // Limit the memo to one request. A pending function reference can gain
@@ -2228,9 +2242,9 @@ impl<'unit> TypeContext<'unit> {
     pub(super) fn type_display(
         &self,
         ty: CheckedType,
-        memo: &mut HashMap<CheckedType, TypeDisplay>,
+        memo: &mut DisplayMemo,
     ) -> Result<TypeDisplay, CheckStop> {
-        if let Some(display) = memo.get(&ty) {
+        if let Some(display) = memo.names.get(&ty) {
             return Ok(display.clone());
         }
         let display = self.render_type(ty, memo)?;
@@ -2239,14 +2253,14 @@ impl<'unit> TypeContext<'unit> {
             c.diagnostic += 1;
             c.display_bytes += display.text.len();
         });
-        memo.insert(ty, display.clone());
+        memo.names.insert(ty, display.clone());
         Ok(display)
     }
 
     fn render_type(
         &self,
         ty: CheckedType,
-        memo: &mut HashMap<CheckedType, TypeDisplay>,
+        memo: &mut DisplayMemo,
     ) -> Result<TypeDisplay, CheckStop> {
         use super::PreludeType;
         use TypeDisplay as Display;
@@ -2299,25 +2313,26 @@ impl<'unit> TypeContext<'unit> {
                     }
                     _ => {}
                 }
-                let written = match self.source_nominal_instance_entry(id)? {
-                    Some((template, substitution)) if substitution.len() > 0 => {
-                        match self.nominal_templates.get(template) {
-                            Some(template) => self
-                                .generic_argument_spellings(
-                                    &template.generic_parameters,
-                                    substitution,
-                                    memo,
-                                )?
-                                .map(|arguments| (template.name.clone(), arguments)),
-                            None => None,
-                        }
+                let nominal = self.nominal(id)?;
+                let mut name = nominal.name.clone();
+                let mut arguments = Vec::new();
+                if let Some((index, substitution)) = self.source_nominal_instance_entry(id)?
+                    && let Some(template) = self.nominal_templates.get(index)
+                {
+                    if memo.qualified {
+                        name = self.declarations.module_symbol_base(template.declaration, &template.name);
                     }
-                    _ => None,
-                };
-                let (name, mut arguments) = match written {
-                    Some(written) => written,
-                    None => (self.nominal(id)?.name.clone(), Vec::new()),
-                };
+                    if substitution.len() > 0
+                        && let Some(written) = self.generic_argument_spellings(
+                            &template.generic_parameters, substitution, memo,
+                        )?
+                    {
+                        if !memo.qualified {
+                            name.clone_from(&template.name);
+                        }
+                        arguments = written;
+                    }
+                }
                 if let Some(axis) = self.nominal_region_axis(id)? {
                     let regions = axis
                         .iter()
@@ -2379,7 +2394,7 @@ impl<'unit> TypeContext<'unit> {
         &self,
         parameters: &[super::generics::GenericParameter],
         substitution: &super::generics::GenericSubstitution,
-        memo: &mut HashMap<CheckedType, TypeDisplay>,
+        memo: &mut DisplayMemo,
     ) -> Result<Option<Vec<TypeDisplay>>, CheckStop> {
         let mut spellings = Vec::with_capacity(parameters.len());
         for parameter in parameters {
@@ -2506,7 +2521,7 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(
             match self
-                .generic_argument_spellings(&template.generic_parameters, &signature.substitution, &mut HashMap::new())?
+                .generic_argument_spellings(&template.generic_parameters, &signature.substitution, &mut DisplayMemo::default())?
             {
                 Some(arguments) => format!("{}::<{}>", name, arguments.iter().map(|arg| arg.text.as_str()).collect::<Vec<_>>().join(", ")),
                 None => name.to_owned(),
