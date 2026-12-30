@@ -241,6 +241,42 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- the one after the row, which `EndReads` reads the result in.
 #eval expect "a returned call" ((seen (InPlaceResults.returned [])).map fun x => (x.1, x.2.agrees, x.2.more)) [(("total", [0]), true, 0)]
 
+private def successors {σ : StateSetting} (code : SourceCode) (facts : FactsSpec σ)
+    (fn : String) (pos : SPos) (phase : Nat) : List (FactsCarry × FactsCarry) :=
+  let ks := (RowActsInstances.Destructuring.carried code facts).filter fun k => (atPoint k.prev).isSome
+  (ks.zip ks.tail).filter fun (k, _) =>
+    (atPoint k.prev).any fun f => f.point.fn == fn && f.point.pos == pos && f.point.phase == phase
+
+/-- The last statement updates n twice. At each backedge compare the
+same valuation with the actual store and with the previous n restored. -/
+private def loopChecks : Option (List (Bool × Bool)) := do
+  let tree ← treeOf (program "" ["  let n = 0_u64;", "  loop {", "    if n == 2_u64 {", "      break;",
+    "    }", "    set n = wrapped(a: n, b: 1_u64);", "  }", "  let done = n;"])
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  let src := readSource tree
+  let prm := InPlaceResults.params
+  let sp := InPlaceResults.reading tree
+  let code : SourceCode := { source := src, params := prm }
+  let facts : FactsSpec σ :=
+    { src, sym := Kernel.srcCode prm sp src, derives := srcDerives, hist := fun _ => ()
+      referent := referentBinding }
+  (successors code facts "main" [1, 0, 1] 0).mapM fun (k, later) => do
+    let f ← atPoint k.prev
+    let g ← atPoint later.prev
+    guard (f.act == g.act && g.point.pos == [1, 0, 0])
+    let strand ← k.prev.strand? []
+    let (_, _, value, _) ← evaluated code sp k.prev strand f
+    let p := Place.binding f.act (binderName "n" [0])
+    let old ← k.prev.store.get? p
+    let st ← stateAt facts.sym facts.derives (SPt.of g.point)
+    let a := arrivalRead σ facts.hist facts.referent (some later.records) [] g later.prev
+    guard (sameHeld (a.store.get? p) (some (.owned value)))
+    let v := witnessValuation src a g.act g.point ((later.wits.lookup g.act).getD { last := g.point })
+    let changed := { a with store := a.store.setRoot p.root (some old) }
+    return (versionsFollow σ st v a, versionsFollow σ st v changed)
+
+#eval expect "operation at the backedge, stale n" loopChecks (some [(true, false), (true, false)])
+
 /-- Hold the operation, control and valuation fixed. Check presence as
 well as agreement, since an absent slot satisfies `slotsAgree`. -/
 private def slotChecks (text fn : String) (pos : SPos) (phase : Nat) (expected : Owned)
@@ -256,9 +292,7 @@ private def slotChecks (text fn : String) (pos : SPos) (phase : Nat) (expected :
   let facts : FactsSpec σ :=
     { src, sym := Kernel.srcCode prm sp src, derives := srcDerives, hist := fun _ => ()
       referent := referentBinding }
-  let ks := (RowActsInstances.Destructuring.carried code facts).filter fun k => (atPoint k.prev).isSome
-  let (k, later) ← (ks.zip ks.tail).find? fun (k, _) =>
-    (atPoint k.prev).any fun f => f.point.fn == fn && f.point.pos == pos && f.point.phase == phase
+  let (k, later) ← (successors code facts fn pos phase).head?
   let f ← atPoint k.prev
   let strand ← k.prev.strand? []
   let (_, _, result, _) ← evaluated code sp k.prev strand f
