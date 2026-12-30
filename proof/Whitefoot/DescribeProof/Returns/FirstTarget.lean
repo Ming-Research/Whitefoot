@@ -136,4 +136,49 @@ theorem first_selected_at_cut (laws : StateLaws σ) (wf : StateProof.Extend.WF S
 
 end Selection
 
+section Actual
+
+open StateProof StateProof.Extend
+
+variable {R : Reader} {src : SourceProgram} {made : Machine SourcePt}
+  {earlier : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt} {q : SPt}
+  {acts tail after first rest : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+  {initial : State (R.setting src)} {inputs args out : SValuation → Prop}
+  {a1 a2 b : ArrivalAt (R.setting src)} {returned : Held} {u : SValuation}
+
+/-- A successful selection at a continuation cut uses the argument
+prefix from this call. The remaining comparison is local to the
+place acts, even when a later argument consumes a binding. -/
+theorem first_selected_from_arguments (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src))
+    (at_ : ArgumentsAt R src made earlier s g q (acts ++ tail) info after initial inputs a1 args)
+    {loc : PlaceAt} {ref x ver : String} {t : RefTarget} {p : Place} {z : KeyedPlace}
+    (through : loc.through = some ref)
+    (cut : after = first ++ .through ref loc.path (.value x) ver :: rest)
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (initial.applyAll (acts ++ tail)) info)
+      first a2 b (FromCall (initial.applyAll (acts ++ tail)) info a1 a2 returned args) out)
+    (admitted : out u)
+    (operand : ∀ c mid, ActsTaken (R.setting src) initial acts (R.reading src made earlier s g) c inputs mid →
+      ∀ w, mid w → CoversUnder (R.setting src) (initial.applyAll acts) c w →
+        loc.Reads (initial.applyAll acts) c w z ∧
+        ∀ h ty, contentIn (evalAll (R.setting src) w (initial.applyAll acts))
+          ((initial.applyAll acts).canon ref) = some h →
+          ((initial.applyAll acts).tyOf ((initial.applyAll acts).canon ref)).bind (R.setting src).referent = some ty →
+          SavedWalk (R.setting src) c.store b.store (contentIndex (evalAll (R.setting src) w (initial.applyAll acts)))
+            ty h (loc.path.canonical (initial.applyAll acts).canon) z.place)
+    (selected : throughPlace (R.setting src)
+      ((callContinuation (R.setting src) (initial.applyAll (acts ++ tail)) info).applyAll first)
+      u b.store ref t loc.path = some p) : p = z.place := by
+  obtain ⟨v, hv, covers, kept⟩ := continuation_operand accepts reads laws at_ cut taken admitted
+  obtain ⟨c, mid, prefixTaken, w, hw, earlierCover, carried⟩ :=
+    argument_operand accepts reads laws at_ hv covers
+  have ok := transfers_formed R src accepts reads _ _ _ (continuation_transfer at_)
+  rw [cut] at ok
+  have write := (RootTypes.formed_append ok).2
+  rw [State.actsFormed, Bool.and_eq_true] at write
+  obtain ⟨read, walk⟩ := operand c mid prefixTaken w hw earlierCover
+  exact first_selected (carried.trans kept) read through write.1 walk selected
+
+end Actual
+
 end Kernel.DescribeProof.Returns
