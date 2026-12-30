@@ -277,12 +277,12 @@ fn subrun_writes_preserve_the_enclosing_variant() {
     assert_eq!(source.matches(end).count(), 1);
     for (name, update, exit) in [
         ("kept.wf", "", 0),
-        ("bare.wf", "set b.side = Side::Bare();", 1),
-        ("first.wf", "if 0_u64 < flag.left { set b.side = Side::Bare(); }", 1),
-        ("second.wf", "if 0_u64 < flag.left { } else { set b.side = Side::Bare(); }", 1),
+        ("bare.wf", "\n      set b.side = Side::Bare();", 1),
+        ("first.wf", "\n      if 0_u64 < flag.left {\n        set b.side = Side::Bare();\n      }", 1),
+        ("second.wf", "\n      if 0_u64 < flag.left {\n      } else {\n        set b.side = Side::Bare();\n      }", 1),
     ] {
         let body = format!(
-            "{end}\n      let flag = make_pair(first: 1_u64);\n      {update}\n      invariant held_tag: b.side is Held;"
+            "{end}\n      let flag = make_pair(first: 1_u64);{update}\n      invariant held_tag: b.side is Held;"
         );
         check(name, &source.replace(end, &body), exit);
     }

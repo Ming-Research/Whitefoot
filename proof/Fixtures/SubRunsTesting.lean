@@ -62,13 +62,13 @@ private def control (name text : String) (expected : Nat) : List String :=
 private def controls : List String :=
   let last := "      set last^[0_u64].right = 4_u64;"
   let tag := fun (name update : String) (n : Nat) =>
-    control name (payloadRun.replace last (last ++ "\n      let flag = make_pair(first: 1_u64);\n      " ++
+    control name (payloadRun.replace last (last ++ "\n      let flag = make_pair(first: 1_u64);" ++
       update ++ "\n      invariant held_tag: b.side is Held;")) n
   control "tail" (payloadRun.replace "        set rest^[0_u64].right = 5_u64;\n" "") 0 ++
   control "rest" (payloadRun.replace "        set tail^[0_u64].left = 9_u64;\n" "") 0 ++
-  tag "kept" "" 0 ++ tag "bare" "set b.side = Side::Bare();" 1 ++
-  tag "first" "if 0_u64 < flag.left { set b.side = Side::Bare(); }" 1 ++
-  tag "second" "if 0_u64 < flag.left { } else { set b.side = Side::Bare(); }" 1
+  tag "kept" "" 0 ++ tag "bare" "\n      set b.side = Side::Bare();" 1 ++
+  tag "first" "\n      if 0_u64 < flag.left {\n        set b.side = Side::Bare();\n      }" 1 ++
+  tag "second" "\n      if 0_u64 < flag.left {\n      } else {\n        set b.side = Side::Bare();\n      }" 1
 
 #eval expect controls
 
