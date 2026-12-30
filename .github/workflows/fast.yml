@@ -753,12 +753,12 @@ jobs:
       matrix:
         part: ${{ fromJSON(needs.proof-start.outputs.parts) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 160
     steps:
-      # The build ends 5 minutes before the deadline, by minute 50
+      # The build ends 5 minutes before the deadline, by minute 150
       # (.github/proof-check.sh), which leaves 10 to upload what it made.
       - name: Set the stage's deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 55 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 155 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -865,7 +865,7 @@ jobs:
     needs: [proof-start, proof-part]
     if: ${{ !cancelled() && contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 240
     # Listing the run's artifacts needs the read scope.
     permissions:
       contents: read
@@ -876,11 +876,11 @@ jobs:
       kept: ${{ steps.kept.outputs.cache-hit == 'true' && steps.keep.outputs.key || '' }}
       commit: ${{ steps.keep.outputs.commit }}
     steps:
-      # The job's 90 minutes: the build ends by minute 75 and the later stages
-      # by minute 80, which leaves 10 to save the build directory and report
+      # The job's 240 minutes: the build ends by minute 225 and the later stages
+      # by minute 230, which leaves 10 to save the build directory and report
       # (.github/proof-check.sh).
       - name: Set the stages' deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 230 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -987,7 +987,8 @@ jobs:
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # Every stage may take 15 minutes and the build the later of 21 minutes
+      # Other stages get 15 minutes. A build gets 90 without an estimate,
+      # otherwise the later of 21 minutes
       # and 5 minutes past its budget, both cut by the deadline the job's first
       # step set; after a stopped build no later stage starts
       # (research/investigations/test-economy/proof-build-cache.md, "The
@@ -998,6 +999,8 @@ jobs:
         if: ${{ needs.proof-part.result == 'success' || needs.proof-part.result == 'skipped' }}
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
+          # Older checked drivers may only know the estimated build minimum.
+          WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT: 5400
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"

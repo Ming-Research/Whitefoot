@@ -281,6 +281,12 @@ else
         echo "proof-check: ${cold#*$'\n'}"
     fi
 fi
+# A restore can still need almost a whole build when estimation fails.
+if [ "$build_label" = proof-build-unestimated ] && [ -n "${WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT:-}" ]; then
+    floor=$WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT
+    [[ $floor =~ ^[1-9][0-9]*$ ]] || { echo "proof-check: invalid unestimated build timeout: $floor" >&2; exit 1; }
+    [ "$floor" -le "${build_floor:-0}" ] || build_floor=$floor
+fi
 echo "$build_class" > "$logs/build-class"
 stages=(
     "proof-coverage lake exe coverage"

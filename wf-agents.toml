@@ -100,10 +100,11 @@ budget_input = "budget_seconds"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
 # (`tests_job_minutes` in fast.yml), including the build. The check `proof` runs
-# up to four jobs one after another, of at most 10, 60, 90 and 5 minutes: the
+# up to four jobs one after another, of at most 10, 160, 240 and 5 minutes: the
 # choice of the start, the parts of a divided Lean build, the job that judges it
-# and the results. `proof-room.sh` counts the jobs of runs over the same time.
-too_long = "170m"
+# and the results. Queued time can be excluded from this wait,
+# so proof-room.sh counts all queued and running fast workflows.
+too_long = "435m"
 
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and
