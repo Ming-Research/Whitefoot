@@ -20,7 +20,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
 /-- What an argument selects is of its parameter's referent type at the call and at
 the callee's end, where the callee's row writes through the parameter, and lies
 apart from the destinations the call left empty. The values above it have the same
-shape at both. -/
+shape at both. The argument is located in the calling frames at the call. -/
 theorem written_passed (h : DescribePremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -42,6 +42,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
     {v : Held} (given : (x, v) ∈ passed) :
     v.counted ∧ ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
       CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+      ReferenceAt (R.cells src) store ((w.realized src env start received).run.rootTy strand.frames store) t v ∧
       ∀ p ∈ ts, ∀ z : Place, z.covers p = true → p.covers z = false →
         (atEnd.store.get? z).map Held.shape = (store.get? z).map Held.shape := by
   letI := R.bodyTypes src
@@ -127,9 +128,9 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨rfl, _⟩ := Prod.mk.inj eq
   obtain ⟨g₉, hg, rfl⟩ := Option.map_eq_some_iff.mp of_name
   have here := (Bool.and_eq_true_iff.mp (ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows callee hg)).1
+  obtain ⟨_, begun, checked, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
+    last called callee
   have written : cb.writesParam e₉.root = true := by
-    obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
-      last called callee
     obtain ⟨i, inside⟩ := begun.point path ownedₙ runₙ resₙ began
     obtain ⟨_, _, _, _, _, _, place⟩ := SharesKept.at_of ownedₙ runₙ resₙ
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (inside.symm.trans place.point))
@@ -148,13 +149,12 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
   have own := decls e₉.root ty a.type .ref rooted (StructuralRow.param_decl bound.distinct inBody)
   rw [referent] at own
-  obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
-    last called callee
   have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨_, []⟩ v
     ((Store.get?_root _ _).trans (begun.root given))
   rw [Machine.afterRow_store]
   exact ⟨counted, a.type, ts, own, targets, CallWrites.written_fits from_ pending mode stack row.row at_ caller atNode
-    last called callee path ownedₙ runₙ resₙ began inBody two targets written, fun p hp z above strict =>
+    last called callee path ownedₙ runₙ resₙ began inBody two targets written,
+    (checked.values.reference _ _ inBody v given).1, fun p hp z above strict =>
       CallWrites.written_above from_ pending mode stack row.row at_ caller atNode last called callee path ownedₙ runₙ
         resₙ began inBody two targets written hp above strict⟩
 

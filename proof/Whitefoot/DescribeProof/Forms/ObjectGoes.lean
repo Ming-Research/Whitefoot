@@ -100,6 +100,7 @@ structure Making : Prop where
     withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) fun h =>
       op.apply h d { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }
   inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn
+  origin : RowOrigin R src f fn rd f.point.pos written (atomExpr (.node "atom" ak))
   gives : atomActs rd tag fuel (.node "atom" ak) = some (acts, x)
   typed : ∀ o, typedHeld (R.setting src) (.owned (.handle o)) ty = true
   edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
@@ -154,7 +155,7 @@ theorem Making.evaluated (expressions : ExpressionsTake R src env entryStart m p
   have edge := (making.onEdge h H).before.before
   have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand) h.validity
   rw [making.steps] at stood ⊢
-  exact does_object row H.reach_plain making.inside making.gives H.along edge op d _ stood
+  exact does_object row H.reach_plain making.inside making.origin making.gives H.along edge op d _ stood
 
 /-- A creation or share returns no result from the activation and leaves no scope
 at this step. When it goes on, its event gives the edge's handle. -/
@@ -229,7 +230,7 @@ theorem taken_goes
     (e := leaving f.point gone (handleEdge (opening f.point) q made owns (some (acts, x))))
     rfl taken (fun _ => refs) (spent_left h H making.spent free reach ran ends (making.whole h H) places) h.validity
     (no_start H.at_ ran quiet _) H.fn_ making.mem rfl rfl (within.opens (roots := gone) rfl) H.started
-    (fun root mem => ?_) ?_ rfl (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) slots found on
+    (fun root mem => ?_) ?_ rfl (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (fun v h _ => slots v h) found on
   · exact nomatch making.quiet _ mem
   · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows taken.along (making.onEdge h H)
       (fun act mem => closed_no_effect (shut act mem))
@@ -487,11 +488,11 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   have some_ := open_.some_ (H.listed h.accepts h.reads).1
   rw [makes.edges] at some_
   obtain ⟨a, acts, x, ty, q, rfl, gives, typed, there, edges⟩ := objectEdges_some object some_
-  obtain ⟨⟨ak, rfl⟩, argued, handles, held⟩ := (object_restated h H open_ kids mem object).2 a rfl
+  obtain ⟨⟨ak, rfl⟩, argued, origin, handles, held⟩ := (object_restated h H open_ kids mem object).2 a rfl
   obtain ⟨stays, quiet⟩ := goes q there
   have steps := makes.row f.readAct _ q object there
   rw [open_.scope, open_.fuels] at steps
-  refine ⟨ak, acts, x, ty, q, there, open_.reads, ?_, argued, gives, handle_typed h.laws (handles ty typed), ?_,
+  refine ⟨ak, acts, x, ty, q, there, open_.reads, ?_, argued, origin, gives, handle_typed h.laws (handles ty typed), ?_,
     plain, fun y mem => ?_, fun y mem => ?_⟩
   · rw [source, open_.row, ← H.own]
     exact steps

@@ -1,3 +1,5 @@
+import Whitefoot.PlaceTypes
+import Whitefoot.TableOperands
 import Whitefoot.SuppliedSites
 import Whitefoot.StateProof.SuppliedComparison
 import Whitefoot.CallRuns
@@ -284,6 +286,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   accepts : R.Accepts src
   reads : R.Reads src
   types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src)
+  places : ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
@@ -324,6 +327,9 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
     letI := R.bodyTypes src; OwnEntriesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
+  tableOperands : TableOperandsListed ((R.symbolic src).calls (R.derives src))
+  tablePaths : TablePathsListed ((R.symbolic src).calls (R.derives src)) (R.source src).fns w.nodeOf.node
+    (R.functions src) (R.nodeStates src) w.views
   callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
     (contributedPaths (R.functions src) (R.nodeStates src) w.views)
   regions : letI := R.bodyTypes src

@@ -1022,9 +1022,14 @@ The Lean model's acceptance refuses to bind a reference, or divide one no variab
 - rejected: an agent proposed that acceptance judge the write too; the architect rejected it for the owner, because the state has no judgment of computed places as apart, and exchanges the language accepts would get no verdict.
 
 ### decision lean-ways-to-references-are-kept-by-a-premise-on-the-machine
-The Lean proof that a live reference selects one target takes as a premise that an activation's entry and its calls keep the ways to such targets, which chapter 7's typing of the store is to give.
+The Lean proof of unique reference targets assumes path preservation for all programs, while Lean proves it only under NoLengthReferences and NoEntrySelections.
 - rejected: an agent proposed proving that fact in the same work; the architect rejected it for the owner, because the results on ownership would first have to be connected to the layouts, which makes the work much larger.
 - rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
+
+### decision lean-reference-paths-include-map-entries-and-readonly-words
+The Lean proof follows a reference from a root's type into a map entry by its key's slot and admits every readonly word a reference can name, including the count of selected entries.
+- rejected: an agent proposed excluding references into maps and to such words at program entry; the architect rejected it for the owner, because the safety proof would exclude calls the language admits.
+- rejected: an agent proposed giving no path guarantee for references inside maps; the architect rejected it for the owner, because the proof that live references select their targets needs that guarantee too.
 
 ### decision lean-a-replaced-part-keeps-the-type
 In Lean, replacing an occupied part reached through fields, variant payloads or physical slots by a value of its type preserves the enclosing type.

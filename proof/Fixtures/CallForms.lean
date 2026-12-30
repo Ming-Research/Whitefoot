@@ -60,6 +60,7 @@ def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::fs::close_directory_write"
     [⟨"factory", .ref, factoryTy⟩, ⟨"directory", .owned, hostTy "std::fs::DirectoryWrite"⟩]
     [.unit] (writes := ["factory"]) (waits := true),
+  hostFn "std::time::clock_share" [⟨"clock", .ref, clockTy⟩] [clockTy] (reads := ["clock"]),
   hostFn "std::time::now" [⟨"clock", .ref, clockTy⟩] [instantTy] (writes := ["clock"]),
   hostFn "std::time::instant_after" [⟨"instant", .owned, instantTy⟩, ⟨"nanoseconds", .owned, u64⟩] [instantTy],
   hostFn "std::time::nanoseconds_from" [⟨"earlier", .owned, instantTy⟩, ⟨"later", .owned, instantTy⟩] [u64],
@@ -161,7 +162,8 @@ def link (text : String) (picks : List Pick := []) (handles : List (String × St
   let tc := L3.actualCells inv L3.segmentsLengths
   let prm := withCancellationReleases tc prm owners
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
-  return { src, code, prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
+  return { src := code.withDeclarations src calls, code,
+           prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
 
 /-- The code with an entry step before the source: it calls the unchanged
 `main` with one value for its one parameter, which the machine's start does
