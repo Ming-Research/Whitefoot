@@ -75,9 +75,11 @@ def RowTwins (c : C) (env : Env) (z : StrandId) (u w : Machine P) (t : Strand P)
     (fs : List (Frame P)) (alone : Store) (evs evs' : List RowEvent) (ctl ctl' : Control P) : Prop :=
   ∃ (store : Store) (u₁ w₁ uc wc : Machine P) (e e' : List Effect),
     stepBy c env u z = some u₁ ∧ stepBy c env w z = some w₁ ∧
-    applyControl env (ReplaySteps.rowMachine u t.id store evs) { t with steps := t.steps + 1 } f fs ctl
+    applyControl env (u.afterStampedRow t.id store evs (rowStamp c u.store store t f fs ctl))
+      (windowStrand { t with steps := t.steps + 1 } fs ctl (windowBoundary c u.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (SerialEffects.ofRow evs) = .next uc e ∧ u₁ = commit uc e ∧
-    applyControl env (ReplaySteps.rowMachine w t.id alone evs') { t with steps := t.steps + 1 } f fs ctl'
+    applyControl env (w.afterStampedRow t.id alone evs' (rowStamp c w.store alone t f fs ctl'))
+      (windowStrand { t with steps := t.steps + 1 } fs ctl' (windowBoundary c w.store alone t f fs ctl')) f fs ctl'
       (RowEvent.accesses evs') (SerialEffects.ofRow evs') = .next wc e' ∧ w₁ = commit wc e' ∧
     Twin z u₁ w₁
 
@@ -134,7 +136,7 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
   have facts : ∀ {S S' : Store} {es : List RowEvent} {ct : Control P},
       execRow t.reach (Code.rowAt c f.point f.act) S [] = .ok S' es ct →
       (∀ a ∈ RowEvent.accesses es, ∃ i ev, o.actual.trace.size ≤ i ∧ a₁.trace[i]? = some ev ∧
-        ev.kind = .access a) → ∀ a ∈ RowEvent.accesses es,
+        ev.kind = .access ((rowStamp c S S' t f fs ct).access a)) → ∀ a ∈ RowEvent.accesses es,
       ReplayKeep.OnSite o.site (o.site.Uses c (env.below (L + 1))) x.id a.place ∧ Ordinary.Local n x.id a.place ∧
         (∀ act name, a.place.root = .binding act name → ¬ x.id <+: act.1 → ∀ z ∈ o.ids, ¬ z <+: act.1) ∧
         PlaceAgrees n.store o.actual.store a.place := by
@@ -183,7 +185,7 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
       unfold stepEvents
       rw [← doneA, ← tw.trace, List.getElem?_drop, Nat.add_sub_cancel' (by rw [← h.twin.trace]; exact le),
         Array.getElem?_toList]
-      exact found⟩) a kind)
+      exact found⟩) _ kind)
     obtain ⟨p, plain, eq⟩ := row_plain _ _ _ _ _ _ checkedV (fun a ha => by simp [RowEvent.accesses] at ha) a ha
     obtain ⟨s₀, _, defined, acts⟩ := row_defined rowV a ha
     refine ⟨site, same_at h b mem first site ?_ ?_ loc

@@ -531,9 +531,10 @@ theorem rowMatched (frk : FrozenRootKept)
     (holding : t.reach.holding = current.reach.holding)
     (sources : ∀ x ∈ RowEvent.accesses evs₂, ∀ o, x.place.root = .frozen o →
       ∃ ob, w.obj? o = some ob ∧ ob.live = true)
+    (stamp : WindowStamp)
     (seen : ∀ x ∈ RowEvent.accesses evs, ∃ i e, u.trace.size ≤ i ∧ u'.trace[i]? = some e ∧
-      e.kind = .access x) :
-    ctl = ctl₂ ∧ Paired (settingOf c env b v q current u w) b z (RowEvent.accesses evs) store store₂ ∧
+      e.kind = .access (stamp.access x)) :
+    ctl = ctl₂ ∧ Paired (settingOf c env b v q current u w) b z ((RowEvent.accesses evs).map stamp.access) store store₂ ∧
       RowEvent.accesses evs₂ = (RowEvent.accesses evs).map (onto (b.onStack z)) ∧
       ∀ x ∈ RowEvent.accesses evs, ∀ o, (b.onStack z x.place).root = .word o ↔ x.place.root = .word o := by
   have view := ReplayRelease.viewOf given pos.begun
@@ -547,13 +548,14 @@ theorem rowMatched (frk : FrozenRootKept)
     exact rowAdmittedFrom t.reach row rowT fun x hx => by cases hx
   have heldV := ReplayRelease.heldAtEnd given
   have info : ∀ x ∈ RowEvent.accesses evs, ∃ i e, u.trace.size ≤ i ∧ u'.trace[i]? = some e ∧
-      v.trace[i]? = some e ∧ e.kind = .access x ∧ v.objectReleaseAt i = false := by
+      v.trace[i]? = some e ∧ e.kind = .access (stamp.access x) ∧ v.objectReleaseAt i = false := by
     intro x mem
     obtain ⟨i, e, le, found, kind⟩ := seen x mem
     have foundV := trace_prefix later found
     refine ⟨i, e, le, found, foundV, kind,
       ReplayRelease.noRelease foundV kind (Classical.or_iff_not_imp_left.mpr fun other => ?_)⟩
     have consumed := Classical.not_not.mp other
+    change x.kind = .consume at consumed
     have a := adm x mem
     unfold Access.admitted at a
     cases hr : x.place.root with
@@ -564,18 +566,18 @@ theorem rowMatched (frk : FrozenRootKept)
     | constant name => simp [hr, consumed] at a
     | frozen o => simp [hr, consumed] at a
     | word o => simp [hr, consumed] at a
-  have ahead : ∀ x ∈ RowEvent.accesses evs, (settingOf c env b v q current u w).ahead x := by
+  have ahead : ∀ x ∈ RowEvent.accesses evs, (settingOf c env b v q current u w).ahead (stamp.access x) := by
     intro x mem
     obtain ⟨i, e, le, _, foundV, kind, rel⟩ := info x mem
     exact ⟨i, e, le, foundV, kind, rel⟩
   have site : ∀ x ∈ RowEvent.accesses evs, OnSite b (b.Uses c env) z x.place :=
-    fun x mem => view.ahead (q := q) (w := w) x (ahead x mem)
+    fun x mem => view.ahead (q := q) (w := w) (stamp.access x) (ahead x mem)
   have words : ∀ x ∈ RowEvent.accesses evs, ∀ o, x.place.root = .word o → z <+: o.1 := by
     intro x mem o root
     obtain ⟨i, e, le, _, foundV, kind, _⟩ := info x mem
     obtain ⟨o', root', pre⟩ := (ReplaySides.variedEvents given.facts given.ready.wait.launch starts
       given.ready.live given.input.legal given.input.isolated i e (Nat.le_trans view.after le) foundV).words
-      x kind (word_shared (adm x mem) root)
+      (stamp.access x) kind (word_shared (adm x mem) root)
     have same : o' = o := Root.word.inj (root'.symm.trans root)
     rw [← same]
     exact pre
@@ -602,7 +604,7 @@ theorem rowMatched (frk : FrozenRootKept)
       exact ⟨fun h => absurd h (targetRoot X used o).2, fun h => absurd h (binds X.index o).2⟩
     · rw [stands]
   let R : List Access → Store → Store → Prop := fun L s₀ t₀ =>
-    Paired (settingOf c env b v q current u w) b z L s₀ t₀ ∧ ∀ o : ObjId, ¬ z <+: o.1 →
+    Paired (settingOf c env b v q current u w) b z (L.map stamp.access) s₀ t₀ ∧ ∀ o : ObjId, ¬ z <+: o.1 →
       s₀.root? (.frozen o) = u.store.root? (.frozen o) ∧ t₀.root? (.frozen o) = w.store.root? (.frozen o)
   have reads : ∀ x ∈ RowEvent.accesses evs, onto (b.onStack z) x ∈ RowEvent.accesses evs₂ →
       ∀ L s₀ t₀, R L s₀ t₀ → s₀.get? x.place = t₀.get? (b.onStack z x.place) := by
@@ -617,7 +619,7 @@ theorem rowMatched (frk : FrozenRootKept)
     · rw [stands]
       have compared : ReplayCompared z (settingOf c env b v q current u w).holding
           (settingOf c env b v q current u w).both x.place.root → s₀.get? x.place = t₀.get? x.place :=
-        fun cmp => ((S.ahead x (ahead x mem) off cmp).2 x.place (ov_covers_refl _)).symm
+        fun cmp => ((S.ahead (stamp.access x) (ahead x mem) off cmp).2 x.place (ov_covers_refl _)).symm
       have a := adm x mem
       unfold Access.admitted at a
       cases hr : x.place.root with
@@ -645,14 +647,18 @@ theorem rowMatched (frk : FrozenRootKept)
           exact hs.trans (same.symm.trans ht.symm)
   have keep : ∀ x ∈ RowEvent.accesses evs, onto (b.onStack z) x ∈ RowEvent.accesses evs₂ →
       ∀ L s₀ t₀, R L s₀ t₀ → R (L ++ [x]) s₀ t₀ :=
-    fun x mem _ L s₀ t₀ hR => ⟨hR.1.look (ahead x mem), hR.2⟩
+    fun x mem _ L s₀ t₀ hR =>
+      ⟨by rw [List.map_append, List.map_singleton]; exact hR.1.look (ahead x mem), hR.2⟩
   have puts : ∀ x ∈ RowEvent.accesses evs, onto (b.onStack z) x ∈ RowEvent.accesses evs₂ →
       ∀ L h s₀ t₀ s₁ t₁, R L s₀ t₀ → s₀.placeExists x.place = true →
         t₀.placeExists (b.onStack z x.place) = true → x.writes = true → s₀.put x.place h = some s₁ →
         t₀.put (b.onStack z x.place) h = some t₁ → R (L ++ [x]) s₁ t₁ := by
     intro x mem _ L h s₀ t₀ s₁ t₁ hR es et wr ps pt
     have free := free_of_admitted (adm x mem) wr (words x mem)
-    refine ⟨hR.1.put view.layout (view.ahead (q := q) (w := w)) (site x mem) free es et wr ps pt, ?_⟩
+    refine ⟨?_, ?_⟩
+    · rw [List.map_append, List.map_singleton]
+      exact hR.1.put (x := stamp.access x) view.layout (view.ahead (q := q) (w := w))
+        (site x mem) free es et wr ps pt
     intro o pre
     have own : Root.frozen o ≠ x.place.root := fun e => pre ((free o).2 (.inl e.symm))
     have other : Root.frozen o ≠ (b.onStack z x.place).root := by

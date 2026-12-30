@@ -186,39 +186,26 @@ theorem row_events (inv : FrameStep.Inv u) (step : stepBy c env.solo u z = some 
     (look : u.strand? z = some t) (active : t.completed = false) (hp : t.pending = [])
     (modeT : t.mode = .run) (hfr : t.frames = f :: fs) :
     ∃ store evs ctl m₂ e, execRow t.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl ∧
-      applyControl env.solo (ReplaySteps.rowMachine u t.id store evs) { t with steps := t.steps + 1 } f fs ctl
-        (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+      applyControl env.solo (u.afterStampedRow t.id store evs (rowStamp c u.store store t f fs ctl))
+        (windowStrand { t with steps := t.steps + 1 } fs ctl (windowBoundary c u.store store t f fs ctl))
+        f fs ctl (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m₂ e ∧ u' = commit m₂ e ∧
-      ∀ y ∈ RowEvent.accesses evs, ∃ i ev, u.trace.size ≤ i ∧ u'.trace[i]? = some ev ∧ ev.kind = .access y := by
+      ∀ y ∈ RowEvent.accesses evs, ∃ i ev, u.trace.size ≤ i ∧ u'.trace[i]? = some ev ∧
+        ev.kind = .access ((rowStamp c u.store store t f fs ctl).access y) := by
   obtain ⟨store, evs, ctl, m₂, e, rowT, ctlT, eqU⟩ := ReplaySteps.rowNext step look hp modeT hfr
-  have relU : FrameStep.Rel z u (ReplaySteps.rowMachine u t.id store evs) :=
-    FrameStep.Rel.row (FrameStep.Rel.refl inv) rowT
-  have tid : t.id = z := ReplaySteps.foundId look
-  have toEnd : (ReplaySteps.rowMachine u t.id store evs).trace.toList <+: u'.trace.toList := by
-    have lookM : (ReplaySteps.rowMachine u t.id store evs).strand? z = some t :=
-      (ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands u t.id store evs) z).trans look
-    have originM : (ReplaySteps.rowMachine u t.id store evs).originOf z = f.origin := by
-      rw [ChildWrites.found_origin lookM]
-      unfold Strand.origin
-      rw [hfr]
-    have R := (FrameStep.frameWalk c env.solo z).controls (FrameStep.Rel.refl relU.now) lookM hfr ctlT tid
-      hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active
-      rfl rfl (fun _ => rfl) hp modeT rfl
-    rw [eqU]
-    exact R.trace
-  exact ⟨store, evs, ctl, m₂, e, rowT, ctlT, eqU, ReplayAccess.rowSeen inv.record toEnd⟩
+  exact ⟨store, evs, ctl, m₂, e, rowT, ctlT, eqU, ReplayAccess.rowSeen inv step look active hp modeT hfr rowT⟩
 
 /-- The kind of the control a member's row ends in, read from the machine its
 step leaves. -/
-theorem row_kind {store : Store} {evs : List RowEvent} {ctl : Control P} {m₂ : Machine P} {accs : List Access}
+theorem row_kind {stamp : WindowStamp} {store : Store} {evs : List RowEvent} {ctl : Control P} {m₂ : Machine P} {accs : List Access}
     {eff e : List Effect} {y : Strand P} (look : u.strand? z = some t) (ne : z ≠ [])
     (member : t.member = true) (modeT : t.mode = .run) (hfr : t.frames = f :: fs)
-    (raw : applyControl env.solo (ReplaySteps.rowMachine u t.id store evs) { t with steps := t.steps + 1 } f fs
+    (raw : applyControl env.solo (u.afterStampedRow t.id store evs stamp) (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary) f fs
       ctl accs eff = .next m₂ e) (done : u' = commit m₂ e) (now : u'.strand? z = some y) :
     ctl.serialKind = SerialControl.kindOf u u' f.origin (fs.length + 1) y := by
   have tid : t.id = z := ReplaySteps.foundId look
-  have here : (ReplaySteps.rowMachine u t.id store evs).strand? t.id = some t :=
-    (ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands u t.id store evs) t.id).trans
+  have here : (u.afterStampedRow t.id store evs stamp).strand? t.id = some t :=
+    (ReplayControl.strand?_congr (ReplaySteps.stamped_strands u t.id store evs stamp) t.id).trans
       (by rw [tid]; exact look)
   have named : t.id.isEmpty = false := by
     rw [tid]
@@ -229,9 +216,9 @@ theorem row_kind {store : Store} {evs : List RowEvent} {ctl : Control P} {m₂ :
     rw [done] at now
     rw [tid]
     exact now
-  have read := SerialControl.kind_read (env := env.solo) (st := { t with steps := t.steps + 1 })
+  have read := SerialControl.kind_read (env := env.solo) (st := (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary))
     (fun _ _ => rfl) here member named modeT hfr raw after
-  refine read.trans (SerialControl.kind_same (ReplaySteps.rowMachine_counts _ _ _ _ _) ?_)
+  refine read.trans (SerialControl.kind_same (ReplaySteps.stamped_counts _ _ _ _ _ _) ?_)
   rw [done]
   rfl
 
@@ -458,7 +445,7 @@ theorem event_facts (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : L
         have same := row'.symm.trans rowA
         injection same with _ eqE _
         rw [eqE] at mem
-        exact needs a mem
+        exact needs b mem
   exact (memberPlacesStable C P Q c (env.below (L + 1)) J _ _ T n mf x.id k x h.taken.1 h.taken.2 live h.live).1
     o.site.start o.actual h.position a.place needed
 
