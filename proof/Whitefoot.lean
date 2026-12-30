@@ -2951,6 +2951,7 @@ import Whitefoot.ReadProgram.ParallelAccess
 import Whitefoot.ReadProgram.ParallelLaws
 import Whitefoot.ReadProgram.ParallelTransfers
 import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.IndexNames
 import Whitefoot.ReadProgram.MemberCalls
 import Whitefoot.SafetyProof.MemberTable
 import Whitefoot.SafetyProof.MemberActions

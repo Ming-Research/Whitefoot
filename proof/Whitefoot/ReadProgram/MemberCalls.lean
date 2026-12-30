@@ -1,4 +1,4 @@
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.IndexNames
 import Whitefoot.ReadRecords.GraphsProof
 
 /-! Recover the accesses of a particular continuation from its incoming actions. -/
@@ -30,6 +30,13 @@ def actionOperand (acts : List (Act σ)) (formal name : String) : Option Operand
 def actualAccesses (acts : List (Act σ)) (info : CallInfo σ) : Option (List ValueAccess) := do
   let ops ← info.values.mapM fun (formal, name) => actionOperand acts formal name
   return ops.flatMap Operand.accesses
+
+/-- A missing index capture fails the observation. An argument without
+a source, such as a literal, still has a successful empty list. -/
+def Parallel.namesFor (r : Parallel) (body : FunctionReading) (j : Nat) (pt : SourcePt)
+    (acts : List (Act σ)) (info : CallInfo σ) (xs : List ValueAccess) : Option (List IndexName) :=
+  if xs.any (fun a => a.path.any fun s => s matches .index _) then r.indexNames body j pt acts info
+  else some []
 
 private def dataOf (a : ValueAccess) := (a.argument, a.root, a.path, a.consumes)
 
@@ -80,7 +87,11 @@ structure NodeTransfer (r : Parallel) (fn : String) (j : Nat) (q : SPt) where
   refs : info.refs.map Prod.fst = boundary.refParams
   unique : matchingNodes r.calls.points body index (SPt.of pt) site.callee = [j]
   aligned : (List.range site.args.length).all (agrees boundary site.args) = true
-  recovered : actualAccesses before info = some (observedCall boundary site.args info).valueAccesses
+  raw : List ValueAccess
+  names : List IndexName
+  decoded : actualAccesses before info = some raw
+  occurrences : r.namesFor body j pt before info raw = some names
+  recovered : raw.mapM (translateAccess names) = some (observedCall boundary site.args info).valueAccesses
 
 /-- Failure retains atNode's original call footprint. In particular a
 non-projectable path never produces a successful empty annotation. -/
@@ -93,7 +104,9 @@ def Parallel.transferAt (r : Parallel) (fn : String) (j : Nat) (q : SPt) :
   let ⟨pt, point⟩ ← foundAt (r.calls.points.sourcePoint index j)
   match row : r.symbolic.table.lookup q with
   | some (.continuation p acts info after) => do
-    let ⟨xs, got⟩ ← foundAt (actualAccesses acts info)
+    let ⟨raw, decoded⟩ ← foundAt (actualAccesses acts info)
+    let ⟨names, occurrences⟩ ← foundAt (r.namesFor body j pt acts info raw)
+    let ⟨xs, got⟩ ← foundAt (raw.mapM (translateAccess names))
     if h : p = SPt.of pt ∧ site.callee = info.callee ∧
         info.values.map Prod.fst = b.valueParams ∧ info.refs.map Prod.fst = b.refParams ∧
         matchingNodes r.calls.points body index (SPt.of pt) site.callee = [j] ∧
@@ -101,7 +114,7 @@ def Parallel.transferAt (r : Parallel) (fn : String) (j : Nat) (q : SPt) :
         xs.map dataOf = (observedCall b site.args info).valueAccesses.map dataOf then
       let ⟨hp,hc,hv,hr,hu,ha,eq⟩ := h
       return ⟨body,site,b,index,pt,acts,info,after,found,node,declared,numbered,point,
-        hp ▸ row,hc,hv,hr,hu,ha,got.trans (congrArg some (data_injective eq))⟩
+        hp ▸ row,hc,hv,hr,hu,ha,raw,names,decoded,occurrences,got.trans (congrArg some (data_injective eq))⟩
     else none
   | _ => none
 
@@ -119,9 +132,11 @@ theorem evaluation :
 
 /-- Annotate only with the result of decoding the incoming actions.
 The proof also covers an empty result, for instance a literal argument. -/
-theorem actualEvaluation {xs : List ValueAccess} (got : actualAccesses x.before x.info = some xs) :
+theorem actualEvaluation {xs : List ValueAccess}
+    (got : (actualAccesses x.before x.info).bind (List.mapM (translateAccess x.names)) = some xs) :
     Evaluated x.boundary { x.info with valueAccesses := xs }
       x.site.args operandPath (operand x.boundary x.site.args) := by
+  rw [x.decoded] at got
   rw [Option.some.inj (got.symm.trans x.recovered)]
   exact x.evaluation
 
@@ -143,7 +158,8 @@ theorem solo {g : Given} {source : SourceProgram}
   exact row
 
 theorem accesses (ctx : MemberCtx) (same : ctx.f.name = fn) :
-    ∃ xs, actualAccesses x.before x.info = some xs ∧
+    ∃ xs, actualAccesses x.before x.info = some x.raw ∧
+    x.raw.mapM (translateAccess x.names) = some xs ∧
     let locate := fun i : Nat => locateAt r.calls ctx j x.site.args[i]?
     let emit := fun e : CallEffect => MemberAccess.mk j (some e.arg)
       (CallPlaces.footprint x.boundary x.info.callee locate e)
@@ -154,7 +170,7 @@ theorem accesses (ctx : MemberCtx) (same : ctx.f.name = fn) :
       ((x.boundary.substRow x.site.args).map emit ++
         xs.map (emit ∘ valueEffect x.boundary operandPath) ++
         x.site.selectors.map fun (i,p) => ⟨j, some i, ordinary (locate i) ⟨false,p⟩⟩) :=
-  ⟨_, x.recovered, by rw [same]; exact x.found, nodeCall x.info x.node x.declared x.callee x.aligned⟩
+  ⟨_, x.decoded, x.recovered, by rw [same]; exact x.found, nodeCall x.info x.node x.declared x.callee x.aligned⟩
 
 end NodeTransfer
 

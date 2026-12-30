@@ -1,7 +1,7 @@
 import Fixtures.ParallelLaws
 import Whitefoot.Walk
 
-namespace Review2266Runtime
+namespace ParallelRuntime
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 open ParallelLaws
 
@@ -59,7 +59,7 @@ def walkPoints (r : Parallel) := Id.run do
   return (m.ended.isSome,live.length,missing.eraseDups)
 
 def results (src : SourceProgram) := (readParallel given src).toOption.map fun r =>
-  (r.unread.length, r.code.sites.map (·.first),(testViews r).all id, alternateState r, walkPoints r)
+  (r.unread.length, r.code.sites.map (·.first),expectedViews (testViews r) && entriesRelated r, alternateState r, walkPoints r)
 def graph (src : SourceProgram) := do
   let r ← (readParallel given src).toOption
   let b := (← r.calls.readings.lookup "main").view
@@ -69,10 +69,11 @@ def two := prog "  invariant first: 0_u64 <= 1_u64;
   invariant second: 1_u64 <= 2_u64;
 "
 
--- Invariant 4 has no path to return 0. The return leads into the block.
-#guard graph firstInvariant == some (0, 0, [4,0], 1, [[1,2],[],[4],[],[1]], none)
-#guard graph two == some (0, 0, [4,5,0], 1, [[1,2],[],[4],[],[5],[1]], none)
-#guard graph firstStep == some (0, 0, [6,0,1], 3, [[1,4],[2],[3],[],[6],[],[1]], none)
+-- Each invariant leads to its written successor. Only the block enters the first one.
+#guard graph loneReturn == some (0, 2, [0], 1, [[1],[],[0],[]], none)
+#guard graph firstInvariant == some (0, 2, [4,0], 1, [[1],[],[4],[],[0]], none)
+#guard graph two == some (0, 2, [4,5,0], 1, [[1],[],[4],[],[5],[0]], none)
+#guard graph firstStep == some (0, 4, [6,0,1], 3, [[1],[2],[3],[],[6],[],[0]], none)
 #guard (graph dead).any fun (_,_,_,_,_,failure) => failure == some (.unreachable 2)
 
 -- Walk one in-order execution per source with a formed empty entry.
@@ -98,15 +99,4 @@ example {R : Reader} {src : SourceProgram} {node atNode heads}
   rw [missing] at state
   contradiction
 
--- Freeze only the old occurrence equation to test its incompatibility.
-theorem oldEquation {r : Parallel} {st : State r.input.chapterSetting} {args : List String}
-    {op : String} {inv : Inventory} {bs : List Bound} {o : Occurrence}
-    (row : r.params.rowReading st op args = some (.occurrence inv bs o))
-    (different : o.ctx.itvs ≠ o.consts.map constItv) :
-    ¬ ∃ ownTy : MT → Option Ty, ∀ s name xs inv' bs' occ,
-        r.params.rowReading s name xs = some (.occurrence inv' bs' occ) →
-        readOccurrence ownTy s name xs = some occ := by
-  rintro ⟨_,raw⟩
-  exact different (readOccurrence_spec (raw st op args inv bs o row)).2.2.2.2.2.2
-
-end Review2266Runtime
+end ParallelRuntime

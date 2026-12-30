@@ -2,7 +2,7 @@ import Fixtures.ParallelBoundary
 import Fixtures.ParallelEntry
 import Fixtures.ParallelCalls
 
-namespace Review2266Variants
+namespace ParallelVariants
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 def boxed (claim : Bool) : SourceProgram :=
   let t := FirstCaseCorners.textOf (ParallelBoundary.parcel claim)
@@ -59,7 +59,7 @@ fn main() -> result: unit pure {
        account [x,w,x] [w,x,x] && !account [x,w] [x,w,w] && !account [x] [w,x] &&
        !account [w,x] [x,w,x] && !account [x,w,x] [x,w]
 
-def argProgram (t arg : String) := bundle ("fn echo(x: u64) -> result: u64 pure {
+def argText (t arg : String) : String := ("fn echo(x: u64) -> result: u64 pure {
   return x;
 }
 
@@ -74,6 +74,7 @@ fn main() -> result: unit pure {
   return unit;
 }
 ")
+def argProgram (t arg : String) := bundle (argText t arg)
 #guard ParallelCalls.matchedCalls (argProgram "u64" "buffer^") "buffer^"
 
 def calls (src : SourceProgram) := (readParallel given src).toOption.map fun r =>
@@ -100,8 +101,8 @@ def evidence (src : SourceProgram) := (readParallel given src).toOption.map fun 
         return (info.values, (actualAccesses acts info).map fun xs => xs.map fun a => (a.root,a.path))
       return (want,hits))
 def indexed := argProgram "Array<u64, 4>" "buffer^[i]"
-#guard calls indexed == some (0,[2],[(true,[]),(true,[])])
-#guard calls (argProgram "Array<u64, 4>" "buffer^[0_u64]") == some (0,[3],[(true,[]),(true,[])])
+#guard calls indexed == some (0,[2],[(true,[["buffer^","i@[0]"]]),(true,[["buffer^","i@[0]"]])])
+#guard calls (argProgram "Array<u64, 4>" "buffer^[0_u64]") == some (0,[3],[(true,[["buffer^"]]),(true,[["buffer^"]])])
 #guard calls (argProgram "Array<u64, 4>" "4_u64") == some (0,[3],[(true,[[]]),(true,[[]])])
 #guard evidence indexed == some ([1,2].map fun j =>
   let x := "[" ++ toString j ++ "].0 argument x"
@@ -112,4 +113,31 @@ def indexed := argProgram "Array<u64, 4>" "buffer^[i]"
     [0,1].all fun k => (r.accesses s k).any fun xs =>
       xs.map (·.argument) == [some 0,some 0] &&
       xs.map (fun a => a.foot.place.map (·.root)) == [some (.refParam "buffer"),some (.binding "i@[0]")]
-end Review2266Variants
+
+def nested := argProgram "Array<Array<u64, 4>, 4>" "buffer^[i][0_u64]"
+def indirect := argProgram "Array<u64, 4>" "buffer^[buffer^[i]]"
+def owned := bundle (((argText "Array<u64, 4>" "buffer[buffer[i]]").replace "buffer: &" "buffer: ").replace "reads(buffer)" "pure")
+#guard calls nested == some (0,[],[(true,[["buffer^","i@[0]"]]),(true,[["buffer^","i@[0]"]])])
+#guard calls owned == some (0,[],[(true,[["buffer","i@[0]","buffer"]]),(true,[["buffer","i@[0]","buffer"]])])
+
+-- Reading the outer reference before a complex offset is a separate
+-- ownership reading failure, never a successful empty observation.
+#guard match readParallel given indirect with
+  | .error [{form := .order, ..}] => true
+  | _ => false
+
+def names (src : SourceProgram) := (readParallel given src).toOption.map fun r =>
+  r.calls.readings.flatMap fun (fn,body) =>
+    body.view.nodes.zipIdx.flatMap fun (_,j) =>
+      r.symbolic.table.filterMap fun (q,_) => do
+        let x ← r.transferAt fn j q
+        return x.names.map fun a => (a.action, a.capture)
+
+#guard names nested == some ([1,2].map fun j =>
+  let x := s!"[{j}].0 argument x offset "
+  [(x ++ "0","@pos1"),(x ++ "1","@pos0")])
+#guard names owned == some ([1,2].map fun j =>
+  let x := s!"[{j}].0 argument x offset 0"
+  [(x ++ " offset 0","@pos1"),(x,"@pos0")])
+#guard (translateIndex [] (.index "missing")).isNone
+end ParallelVariants

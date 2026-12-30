@@ -1,9 +1,9 @@
 import Fixtures.EntryArguments
-import Fixtures.Review2266Runtime
-import Fixtures.Review2266Variants
+import Fixtures.ParallelRuntime
+import Fixtures.ParallelVariants
 
-namespace Review2266Execution
-open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures Review2266Runtime Review2266Variants
+namespace ParallelExecution
+open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelRuntime ParallelVariants
 
 def serial := prog "  let x = 0_u64;
   for (
@@ -59,13 +59,13 @@ theorem formed : input.Formed := formed_of_check (by decide +kernel)
 #guard (reached (fromMain true) input formed).any fun (ended,ps) =>
   ended && (ps.filter fun (_,_,inside,_) => inside) ==
     [([2],0,true,some (4,0,0,true,true)),([1],0,true,some (3,0,0,true,true))]
-#guard calls (fromMain true) == some (0,[2],[(true,[]),(true,[])])
+#guard calls (fromMain true) == some (0,[2],[(true,[["items^","i@[0]"]]),(true,[["items^","i@[0]"]])])
 #guard evidence (fromMain true) == some ([1,2].map fun j =>
   let x := "[" ++ toString j ++ "].0 argument x"
   (some (some ("items^",[.index "@pos0"]), [("i@[0]",[])]),
     [([("x",x)], some [("items^",[.index (x ++ " offset 0")]),("i@[0]",[])])]))
 #guard (readParallel given (fromMain true)).toOption.any fun r =>
-  r.answers.isSome && (ParallelLaws.testViews r).all id &&
+  r.answers.isSome && ParallelLaws.expectedViews (ParallelLaws.testViews r) && ParallelLaws.entriesRelated r &&
     r.code.sites.any fun s => s.first == [1] && s.count == 2 &&
       [0,1].all fun k => (r.accesses s k).any fun xs =>
         xs.map (·.argument) == [some 0,some 0] &&
@@ -73,4 +73,4 @@ theorem formed : input.Formed := formed_of_check (by decide +kernel)
 #guard (reached (fromMain false) input formed).any fun (ended,ps) =>
   ended && (ps.filter fun (_,_,inside,_) => inside).length == 2
 #guard calls (fromMain false) == some (0,[2],[(true,[["i@[0]"]]),(true,[["i@[0]"]])])
-end Review2266Execution
+end ParallelExecution

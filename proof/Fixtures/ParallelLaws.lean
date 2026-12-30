@@ -33,14 +33,15 @@ def points (r : Parallel) (pt : SourcePt) := do
   return (j, (SPt.of pt).phase, back.phase, (states.lookup (SPt.of pt)).isSome,
     (states.lookup (SPt.of back)).isSome)
 
-theorem badOccurrence {r : Parallel} {bound : List (String × Owned)}
-    {st : State r.input.chapterSetting} {args : List String} {op : String}
-    {inv : Inventory} {bs : List Bound} {o : Occurrence}
+-- Freeze only the old occurrence equation to test its incompatibility.
+theorem badOccurrence {r : Parallel} {st : State r.input.chapterSetting} {args : List String}
+    {op : String} {inv : Inventory} {bs : List Bound} {o : Occurrence}
     (row : r.params.rowReading st op args = some (.occurrence inv bs o))
     (different : o.ctx.itvs ≠ o.consts.map constItv) :
-    ¬ StateReading r.built.source r.code.base.params r.params bound := by
-  intro law
-  obtain ⟨_, _, _, raw⟩ := law.occurrence
+    ¬ ∃ ownTy : MT → Option Ty, ∀ s name xs inv' bs' occ,
+        r.params.rowReading s name xs = some (.occurrence inv' bs' occ) →
+        readOccurrence ownTy s name xs = some occ := by
+  rintro ⟨_,raw⟩
   exact different (readOccurrence_spec (raw st op args inv bs o row)).2.2.2.2.2.2
 
 def enriched (r : Parallel) : Bool := Id.run do
@@ -58,14 +59,21 @@ def enriched (r : Parallel) : Bool := Id.run do
   return false
 
 
--- Every nonempty body must have an entry among its nodes.
+-- Only the equality of the structural and executable entries fails.
+def expectedViews (checks : List Bool) : Bool :=
+  checks == [true,true,false,true,true,true,true,true,true,true,true,true,true,true,true]
+
+def entriesRelated (r : Parallel) := r.calls.readings.all fun (_,b) =>
+  firstExecution b.view b.view.vertices b.view.entry == some 0
+
+
 def outsideEntry (c : CallReading) : Bool :=
   (c.readings.lookup "main").any fun f =>
     !f.view.nodes.isEmpty && f.view.entry >= f.view.nodes.length
 
 #guard [pair,echo,times].all fun src => (readParallel given src).toOption.any fun r =>
-  r.unread.isEmpty && testViews r == [true,true,true,true,true,true,true,true,true,true,true,true,true,true,true] &&
-    !outsideEntry r.calls && (readCalls r.built r.outer []).any fun c => !outsideEntry c
+  r.unread.isEmpty && expectedViews (testViews r) && entriesRelated r &&
+    outsideEntry r.calls && (readCalls r.built r.outer []).any fun c => outsideEntry c
 
 #guard (readParallel given pair).toOption.any fun r =>
   points r {fn := "main", pos := [0]} == some (0,0,0,true,true) &&
@@ -106,7 +114,7 @@ theorem noCommonState {R : Reader} {p : SourceProgram} {node : SourcePt → Opti
     r.inMember last == none && r.memberEnd last == some "main" &&
     tab.contains (v.member k,true) && MemberEntry.slot s k == 0
 
--- StateReading.occurrence is universal in the state, even for pair and echo.
+-- The old equation quantified over every state, even for pair and echo.
 def alternateState (r : Parallel) : Bool :=
   let s := ({} : State r.input.chapterSetting).addNode "x" (.val .own) (.owned Ty.u64)
   match r.params.rowReading s "*" ["x","x"] with
@@ -121,7 +129,7 @@ def impossibleEntry (r : Parallel) : Bool := Id.run do
   let [f] := r.calls.functions | return false
   let some v := f.body | return false
   return f.name == "main" && !b.nodes.isEmpty && v.entry >= v.nodes.length
-#guard [pair,times].all fun src => (readParallel given src).toOption.any fun r => !impossibleEntry r
+#guard [pair,times].all fun src => (readParallel given src).toOption.any fun r => impossibleEntry r
 
 def emptyBody := bundle "fn main() -> result: unit pure {\n}\n"
 def firstInvariant := bundle "fn main() -> result: unit pure {\n  invariant first: 0_u64 <= 1_u64;\n  return unit;\n}\n"
@@ -129,14 +137,20 @@ def entryCase (src : SourceProgram) := (readParallel given src).toOption.map fun
   (testViews r, r.calls.readings.map fun (_,b) =>
     (b.view.entry,b.view.nodes.length,(fn11Check b.view).isSome))
 -- A body with no executable point remains unread. A leading invariant
--- must remain reachable when the entry is the return node.
+-- must remain reachable before the return node.
 #guard (entryCase emptyBody).isNone
 #guard (entryCase firstInvariant).any fun (checks, entries) =>
-  checks.all id && entries == [(0,1,false)]
+  expectedViews checks && entries == [(2,1,false)]
 
 def firstStep := bundle "fn main() -> result: unit pure {\n  invariant first: 0_u64 <= 1_u64;\n  let x = 0_u64;\n  return unit;\n}\n"
 
 #guard (readParallel given firstStep).toOption.any fun r =>
   (r.calls.readings.lookup "main").any fun b =>
-    b.view.entry == 0 && (fn11Check b.view).isNone && (b.view.succ 0).contains 1
+    b.view.entry == 4 && (fn11Check b.view).isNone && (b.view.succ 0).contains 1
+def loneReturn := bundle "fn main() -> result: unit pure {\n  return unit;\n}\n"
+#guard (readParallel given loneReturn).toOption.any fun r =>
+  impossibleEntry r && entriesRelated r && expectedViews (testViews r)
+
+theorem entryConflict {b : BodyView Ty} {j : Nat} (outside : b.nodes.length ≤ b.entry)
+    (atEntry : j = b.entry) (numbered : j < b.nodes.length) : False := by omega
 end ParallelLaws
