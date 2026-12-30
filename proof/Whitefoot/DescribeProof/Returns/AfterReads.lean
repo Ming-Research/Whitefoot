@@ -55,6 +55,56 @@ theorem unwritten_observed (laws : StateLaws σ) (cov : CoversUnder σ st a u)
       exact (first (root, q) hq).formal mem (off _ hq) hd cap ht part seen z hz hl
     | some k => exact alike_of_partAlike (checks part seen z hz (by rw [hl]; rfl))
 
+/-- A change to the length itself need only preserve admission. No
+strict prefix of the lookup can then be covered by a write. -/
+theorem lookup_at_word {s t : Store} {c : Held} {part : ObservedPart} {z : Place} {i : Int} {k : Bool}
+    (changed : Changed (Listed ws) s t) (hz : placeOf c part.path = some z)
+    (hl : part.lookup = some (i, k))
+    (crossing : ∀ w ∈ ws, w.2.covers z = true →
+      w.2 = z ∧ lengthAdmits (ownedAt s z) i = lengthAdmits (ownedAt t z) i) :
+    partAlike (captureContents s c) (captureContents t c) part = true := by
+  unfold partAlike
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun j hj => ?_, ?_⟩
+  · apply beq_iff_eq.mpr
+    refine (changed.shape_at fun p hp q hq => ?_).symm
+    obtain ⟨r, hw⟩ := hq
+    refine Bool.eq_false_iff.mpr fun above => ?_
+    have over := placeOf_mono hp hz (List.take_prefix j part.path)
+    have eq : q = z := (crossing (r, q) hw (ov_covers_trans above over)).1
+    rw [eq] at above
+    have le := (ov_covers_iff.mp above).2.length_le
+    have below := placeOf_append hp (part.path.drop j)
+    rw [List.take_append_drop, hz] at below
+    have len := congrArg (fun x : Place => x.path.length) (Option.some.inj below)
+    change z.path.length = (p.path ++ part.path.drop j).length at len
+    rw [List.length_append, List.length_drop] at len
+    have lt := List.mem_range.mp hj
+    omega
+  · rw [hl]
+    apply beq_iff_eq.mpr
+    rw [content_placeOf s hz, content_placeOf t hz]
+    by_cases hit : ∃ w ∈ ws, w.2.covers z = true
+    · obtain ⟨w, hw, over⟩ := hit
+      exact (crossing w hw over).2
+    exact (quiet_shape changed z fun w hw => Bool.eq_false_iff.mpr fun over => hit ⟨w, hw, over⟩).admits i
+
+/-- Even a newly visible descendant of a listed write is disjoint from
+every write through a different root. -/
+theorem apart_below_write {w y : String × Place} {z : Place} {part : ObservedPart}
+    (separate : ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1)
+    (hw : w ∈ ws) (hy : y ∈ ws) (ne : w.1 ≠ y.1) (over : y.2.covers z = true) :
+    PartApart w.2 z part := by
+  have away : w.2.overlaps y.2 = false := by
+    unfold Place.overlaps
+    exact Bool.or_eq_false_iff.mpr
+      ⟨Bool.eq_false_iff.mpr fun h => ne (separate y hy w hw h),
+       Bool.eq_false_iff.mpr fun h => ne (separate w hw y hy h).symm⟩
+  have off := ov_apart_of_covers away (ov_covers_refl w.2) over
+  unfold PartApart
+  split
+  · exact (Bool.or_eq_false_iff.mp (show (w.2.covers z || z.covers w.2) = false from off)).1
+  · exact off
+
 /-- Check old lookups for the roots left alone and new lookups for roots
 written through. Only the latter need a separate physical comparison. -/
 theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
