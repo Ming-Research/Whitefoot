@@ -734,6 +734,7 @@ import Whitefoot.LaunchSteps
 import Whitefoot.SoloOffsets
 import Whitefoot.SoloReadSources
 import Whitefoot.SiteCallProof
+import Whitefoot.SiteWithdrawal
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk

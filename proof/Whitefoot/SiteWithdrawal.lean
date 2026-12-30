@@ -1,0 +1,288 @@
+import Whitefoot.SiteCallProof
+
+/-! # Exhaustion of row and call withdrawals [PAR-1]
+
+Count original occurrences still eligible for withdrawal. One name may
+remove multiple occurrences, and repeated failures at one call site need
+only one slot in the bound. -/
+
+namespace Kernel.SiteWithdrawal
+
+variable {σ : StateSetting} {src : Source}
+
+private def actions (i : Into σ SPt) : List (Act σ) :=
+  match i with
+  | .entry _ => []
+  | .step _ as | .header _ as _ | .invariant _ as _ _ => as
+  | .join _ _ inputs => inputs.flatMap (·.2)
+  | .continuation _ before _ after => before ++ after
+
+private def body (c : SrcCode σ) : List (Act σ) :=
+  c.table.flatMap (fun x => actions x.2) ++ c.nexts.flatMap fun x => x.2.flatMap (·.2)
+
+private theorem act_mem {st here : SiteState src} {a : Act (siteStateSetting src)}
+    {acts : List (Act (siteStateSetting src))} (mem : (here, a) ∈ siteActInputs st acts) :
+    a ∈ acts := by
+  induction acts generalizing st with
+  | nil => cases mem
+  | cons b bs ih =>
+    cases bs with
+    | nil =>
+      cases List.mem_singleton.mp mem
+      exact List.mem_cons_self
+    | cons d ds =>
+      rw [siteActInputs] at mem
+      rcases List.mem_cons.mp mem with eq | tail
+      · cases eq; exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (ih tail)
+
+private theorem edge_mem {c : SrcCode (siteStateSetting src)} {states : List (SPt × SiteState src)}
+    {p : SPt} {u : Option (SiteState src)} {acts : List (Act (siteStateSetting src))}
+    {a : Act (siteStateSetting src)} (edge : (p, u, acts) ∈ siteEdges c states) (mem : a ∈ acts) :
+    a ∈ body c ∨ ∃ q before info, (q, before, info) ∈ c.starts ∧ a ∈ before := by
+  unfold siteEdges at edge
+  dsimp only at edge
+  rcases List.mem_append.mp edge with rest | start
+  · left
+    rcases List.mem_append.mp rest with table | next
+    · obtain ⟨⟨q,i⟩, hi, input⟩ := List.mem_flatMap.mp table
+      refine List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨(q,i), hi, ?_⟩))
+      rcases List.mem_append.mp input with pred | after
+      · obtain ⟨⟨r, bs⟩, hr, eq⟩ := List.mem_map.mp pred
+        cases eq
+        cases i <;> simp only [Into.edges, List.mem_singleton, Prod.mk.injEq, List.not_mem_nil] at hr
+        all_goals first
+          | contradiction
+          | exact List.mem_flatMap.mpr ⟨_, hr, mem⟩
+          | obtain ⟨_, rfl⟩ := hr; exact mem
+          | obtain ⟨_, rfl⟩ := hr; exact List.mem_append.mpr (.inl mem)
+      · cases i <;> simp only [List.mem_singleton, Prod.mk.injEq, List.not_mem_nil] at after
+        all_goals first | contradiction | obtain ⟨_, _, rfl⟩ := after; exact List.mem_append.mpr (.inr mem)
+    · obtain ⟨x, hx, pred⟩ := List.mem_flatMap.mp next
+      obtain ⟨⟨r, bs⟩, hr, eq⟩ := List.mem_map.mp pred
+      cases eq
+      exact List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨_, hx, List.mem_flatMap.mpr ⟨_, hr, mem⟩⟩))
+  · obtain ⟨⟨q, bs, info⟩, h, eq⟩ := List.mem_map.mp start
+    cases eq
+    exact Or.inr ⟨q, bs, info, h, mem⟩
+
+private theorem without_body (c : SrcCode σ) (hs : List (SPt × Nat)) :
+    body (c.without hs) = body c := by
+  unfold SrcCode.without
+  split
+  · rfl
+  simp only [body, List.flatMap_map]
+  congr 2
+  funext x
+  rcases x with ⟨p, i⟩
+  cases i <;> rfl
+
+private theorem body_map (c : SrcCode σ) (w : Withheld) :
+    body (c.withholding w) = (body c).map (Act.withholding w.rows) := by
+  unfold SrcCode.withholding
+  split
+  · subst w
+    suffices h : Act.withholding (σ := σ) [] = id by rw [show ({} : Withheld).rows = [] from rfl, h, List.map_id]
+    funext a
+    cases a <;> rfl
+  rw [← without_body c w.headers]
+  simp only [body, List.flatMap_map, List.map_append, List.map_flatMap]
+  congr 2
+  · funext x
+    rcases x with ⟨p, i⟩
+    cases i <;> simp [actions, List.flatMap_map, List.map_flatMap, Function.comp_def]
+  · funext x
+    rcases x with ⟨p, inputs⟩
+    simp [List.flatMap_map, List.map_flatMap, Function.comp_def]
+
+private theorem starts_eq (c : SrcCode σ) (w : Withheld) :
+    (c.withholding w).starts = c.starts := by
+  unfold SrcCode.withholding SrcCode.without
+  split <;> first | rfl | split <;> rfl
+
+/-- Starting calls have a separate argument list. Their atom evaluations
+must supply no operation rows, even when other functions contain starts. -/
+def AtomicStarts (c : SrcCode σ) : Prop :=
+  ∀ p acts info, (p, acts, info) ∈ c.starts →
+    ∀ n r args ty, Act.row n r args ty ∉ acts
+
+private def names (c : SrcCode σ) : List String :=
+  (body c).filterMap fun | .row n .. => some n | _ => none
+
+private theorem refused_row {m : SoloMember} {fn : String} {c : SrcCode (siteStateSetting src)}
+    {w : Withheld} {n : String} (atom : AtomicStarts c)
+    (mem : n ∈ (m.refuses src fn c w).rows) : n ∈ names c ∧ n ∉ w.rows := by
+  unfold SoloMember.refuses at mem
+  dsimp only at mem
+  obtain ⟨⟨name, unread⟩, item, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp mem)
+  obtain ⟨⟨p, st, acts⟩, edge, item⟩ := List.mem_flatMap.mp item
+  obtain ⟨⟨here, a⟩, input, got⟩ := List.mem_filterMap.mp item
+  obtain ⟨s, _, input⟩ := List.mem_flatMap.mp input
+  unfold siteInputsFor at input
+  have member := act_mem input
+  rw [List.mem_reverse] at member
+  have atEdge := List.mem_reverse.mp ((List.dropWhile_sublist _).subset member)
+  cases a <;> simp only at got <;> try contradiction
+  split at got
+  · cases got
+  cases got
+  rcases edge_mem (List.mem_filter.mp edge).1 atEdge with old | ⟨q, bs, info, start, inArgs⟩
+  · rw [body_map] at old
+    obtain ⟨act, h, eq⟩ := List.mem_map.mp old
+    cases act <;> simp only [Act.withholding] at eq <;> try contradiction
+    split at eq
+    · cases eq
+    · rename_i no
+      cases eq
+      exact ⟨List.mem_filterMap.mpr ⟨_, h, rfl⟩, fun hn => no (List.contains_iff_mem.mpr hn)⟩
+  · rw [starts_eq] at start
+    exact False.elim (atom _ _ _ start _ _ _ _ inArgs)
+
+private def pred (i : Into σ SPt) : Option SPt :=
+  match i with
+  | .continuation p .. => some p
+  | _ => none
+
+private theorem same_pred (c : SrcCode σ) (w : Withheld) (q : SPt) :
+    pred (SymCode.into (c.withholding w) q) = pred (SymCode.into c q) := by
+  let lookup := fun (t : List (SPt × Into σ SPt)) =>
+    pred (((t.find? (·.1 == q)).map (·.2)).getD (.step q []))
+  have map (t : List (SPt × Into σ SPt)) (g : SPt → Into σ SPt → Into σ SPt)
+      (ok : ∀ p i, pred (g p i) = pred i) :
+      lookup (t.map fun (p,i) => (p, g p i)) = lookup t := by
+    simp only [lookup, List.find?_map, Function.comp_def]
+    cases t.find? (·.1 == q) with
+    | none => rfl
+    | some x => exact ok _ _
+  change lookup (c.withholding w).table = lookup c.table
+  unfold SrcCode.withholding
+  split
+  · rfl
+  trans lookup (c.without w.headers).table
+  · apply map
+    intro p i
+    cases i <;> rfl
+  · unfold SrcCode.without
+    split
+    · rfl
+    apply map
+    intro p i
+    cases i <;> rfl
+
+private theorem call_mem (c : SrcCode σ) (p : SPt) :
+    p ∈ c.owedCalls.map Prod.fst ↔
+      ((∃ q ∈ c.order, pred (SymCode.into c q) = some p) ∧ p.phase ≠ 5) ∨
+        p ∈ c.starts.map Prod.fst := by
+  unfold SrcCode.owedCalls
+  rw [List.map_append, List.mem_append]
+  refine or_congr ?_ Iff.rfl
+  constructor
+  · intro h
+    obtain ⟨⟨r, before, info⟩, hit, rfl⟩ := List.mem_map.mp h
+    obtain ⟨inside, ne⟩ := List.mem_filter.mp hit
+    obtain ⟨q, hq, eq⟩ := List.mem_filterMap.mp inside
+    refine ⟨⟨q, hq, ?_⟩, by simpa using ne⟩
+    cases e : SymCode.into c q <;> simp only [e] at eq <;> cases eq
+    rfl
+  · rintro ⟨⟨q, hq, hit⟩, ne⟩
+    cases e : SymCode.into c q <;> rw [e] at hit <;> simp only [pred] at hit <;> cases hit
+    exact List.mem_map.mpr ⟨_, List.mem_filter.mpr
+      ⟨List.mem_filterMap.mpr ⟨q, hq, by rw [e]; rfl⟩, by simpa using ne⟩, rfl⟩
+
+private theorem refused_call {m : SoloMember} {fn : String} {c : SrcCode (siteStateSetting src)}
+    {w : Withheld} {p : SPt} (mem : p ∈ (m.refuses src fn c w).calls) :
+    p ∈ c.owedCalls.map Prod.fst ∧ p ∉ w.calls := by
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨old, fresh⟩ := List.mem_filter.mp (List.mem_filter.mp hx).1
+  have prev := (call_mem (c.withholding w) x.1).mp (List.mem_map.mpr ⟨x, old, rfl⟩)
+  have order : (c.withholding w).order = c.order := by
+    unfold SrcCode.withholding SrcCode.without
+    split <;> first | rfl | split <;> rfl
+  simp only [same_pred, starts_eq, order] at prev
+  exact ⟨(call_mem c x.1).mpr prev, by simpa using (Bool.and_eq_true.mp fresh).2⟩
+
+private def left {α : Type} [DecidableEq α] (xs gone : List α) :=
+  (xs.filter fun x => decide (x ∉ gone)).length
+
+private theorem decreases {α : Type} [DecidableEq α] (xs gone more : List α)
+    (valid : ∀ x ∈ more, x ∈ xs ∧ x ∉ gone) :
+    left xs (gone ++ more) ≤ left xs gone ∧
+      (more ≠ [] → left xs (gone ++ more) < left xs gone) := by
+  have weak (ys : List α) : left ys (gone ++ more) ≤ left ys gone := by
+    induction ys with
+    | nil => exact Nat.le_refl 0
+    | cons y ys ih =>
+      by_cases g : y ∈ gone <;> by_cases m : y ∈ more <;>
+        simp [left, g, m] at ih ⊢ <;> omega
+  refine ⟨weak xs, ?_⟩
+  intro nonempty
+  obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ nonempty
+  obtain ⟨mem, fresh⟩ := valid x hx
+  clear valid
+  induction xs with
+  | nil => cases mem
+  | cons y ys ih =>
+    rcases List.mem_cons.mp mem with rfl | tail
+    · have h := weak ys
+      simp [left, hx, fresh] at h ⊢
+      omega
+    · have h := ih tail
+      by_cases g : y ∈ gone <;> by_cases m : y ∈ more <;>
+        simp [left, g, m] at h ⊢ <;> omega
+
+private def remaining (c : SrcCode σ) (w : Withheld) :=
+  left (names c) w.rows + left (c.owedCalls.map Prod.fst) w.calls
+
+private theorem settles (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src))
+    (atom : AtomicStarts c) (fuel : Nat) (w : Withheld) (room : remaining c w < fuel) :
+    let more := m.refuses src fn c (m.withheldFrom src fn c fuel w)
+    more.rows = [] ∧ more.calls = [] := by
+  induction fuel generalizing w with
+  | zero => omega
+  | succ n ih =>
+    rw [SoloMember.withheldFrom]
+    dsimp only
+    split
+    · rename_i done
+      simpa only [Bool.and_eq_true, List.isEmpty_iff] using done
+    · rename_i progress
+      let more := m.refuses src fn c w
+      have rows := decreases (names c) w.rows more.rows (fun _ h => refused_row atom h)
+      have calls := decreases (c.owedCalls.map Prod.fst) w.calls more.calls (fun _ h => refused_call h)
+      apply ih
+      change left (names c) (w.rows ++ more.rows) +
+        left (c.owedCalls.map Prod.fst) (w.calls ++ more.calls) < n
+      unfold remaining at room
+      by_cases empty : more.rows = []
+      · have ne : more.calls ≠ [] := by
+          intro h
+          exact progress (Bool.and_eq_true.mpr ⟨List.isEmpty_iff.mpr empty, List.isEmpty_iff.mpr h⟩)
+        have := calls.2 ne
+        omega
+      · have := rows.2 empty
+        omega
+
+theorem stable_of_atoms (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src))
+    (atom : AtomicStarts c) :
+    let more := m.refuses src fn c (m.withheld src fn c)
+    more.rows = [] ∧ more.calls = [] := by
+  unfold SoloMember.withheld
+  apply settles m fn c atom
+  change left (names c) [] + left (c.owedCalls.map Prod.fst) [] <
+    (body c ++ c.starts.flatMap (·.2.1)).length + c.owedCalls.length + 1
+  have bound : (names c).length ≤ (body c).length := List.length_filterMap_le _ _
+  simp [left]
+  omega
+
+theorem stable (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src))
+    (noStarts : c.starts = []) :
+    let more := m.refuses src fn c (m.withheld src fn c)
+    more.rows = [] ∧ more.calls = [] := by
+  apply stable_of_atoms
+  intro p acts info h
+  rw [noStarts] at h
+  cases h
+
+#print axioms stable_of_atoms
+
+end Kernel.SiteWithdrawal
