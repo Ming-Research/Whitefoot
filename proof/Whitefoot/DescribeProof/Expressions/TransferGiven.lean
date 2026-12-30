@@ -197,6 +197,21 @@ theorem declared_tail {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
       actual.trans (congrArg some (List.map_snd_zip (Nat.le_of_eq size.symm)).symm)⟩
   · cases made
 
+/-- The declaration's zipped names leave the written call operands
+in their original order. Retain the call node for the row's typing
+and source-origin proofs. -/
+theorem transfer_operands {prm : RowParams} {src : Source} {fn : SourceFn}
+    {e : Tree} {args : List Tree} (actual : tailArgs prm src fn e = some args) :
+    ∃ ck, e.kids = [.node "call" ck] ∧ args = (callArgs ck).map (·.2) := by
+  unfold tailArgs at actual
+  split at actual
+  · rename_i ck kids
+    refine ⟨ck, kids, ?_⟩
+    repeat' split at actual
+    all_goals cases actual
+    rfl
+  · cases actual
+
 /-- Use the resolved declaration at the row that actually evaluates the
 arguments, including the successor of a whole-statement join. -/
 theorem transfer_taken (H : Known w permits src env start received m prior) (ready : Ready m s f)
@@ -215,12 +230,19 @@ theorem transfer_taken (H : Known w permits src env start received m prior) (rea
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
-    (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
+    (joinedInside : f.point.phase = 16 → (f.point.pos, written e) ∈ typedExprs fn)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨decl, callee, order, actual⟩ := declared_tail resolved
+  obtain ⟨ck, kids, operands⟩ := transfer_operands actual
+  have inside : (f.point.pos, written e) ∈ typedExprs fn := by
+    rcases phase with ⟨at_, _⟩ | ⟨joined, _⟩
+    · exact at_.inside e ck (.returned kind sole) kids
+    · exact joinedInside joined
+  have typed := call_typed H.base.reads hf reading kids inside
+  rw [← operands] at typed
   obtain ⟨pt, fuel', row⟩ :=
     transfer_row H ready found fn_ phase kind sole actual outside ran evaluates
   exact transfer_given H ready found hf fn_ reading state stands listed decl callee order typed read row ran
