@@ -1054,6 +1054,7 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
     {ver name : String} (hver : (if a then st.rootVer tg.root else b.rootVer tg.root) = some ver)
     (hname : Prefixed site name) :
     LegOk t s w f entry m p r tg target a false ver name h (readW S h a) (fun _ => False) := by
+  intro _
   rcases F.leg a with h0 | ⟨W, hW, hin, htyped, hsel⟩
   · exact Or.inl (by rw [requested_eq hreq, h0])
   · right
@@ -1326,7 +1327,7 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
       rw [hal, Bool.or_true]
     obtain ⟨h1, range, h2, h3, h4, h5⟩ := mapAlternatives_value hl C.wf' (W := readW S h) (P := fun _ _ => False)
       ht hg hown
-      (fun a => by
+      (fun a _ => by
         rcases F.leg a with h0 | ⟨W, hW, hin, htyped, hsel⟩
         · exact Or.inl (by rw [requested_eq hreq, h0])
         · have hWW : readW S h a = W := by

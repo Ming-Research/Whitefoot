@@ -276,6 +276,7 @@ theorem point_leg (C : AroundPoint st s v a)
     (hr0 : st.rootVer tg.root = some tv) {b : Bool} {lv name : String}
     (hlv : if b = true then lv = entryVerName tg.root ∧ st.isVer lv = true ∧ st.tyOf lv = st.tyOf tv else lv = tv) :
     LegOk t s v f a.entry m x ref tg target b true lv name h (readW (legStore a) h b) (fun W' => b = false ∧ P W') := by
+  intro _
   by_cases hasked : reqs R x b = []
   · exact Or.inl (by rw [requested_eq hreq, hasked])
   rcases F.leg b with h0 | ⟨W, hW, hin, htyped, hsel⟩
@@ -518,7 +519,7 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
       rw [hal, Bool.or_true]
     obtain ⟨h1, range, h2, h3, h4, h5⟩ := mapAlternatives_value hl C.wf' (W := readW (legStore a) h)
       (P := fun b W' => b = false ∧ P W') ht hg hown
-      (fun b => by
+      (fun b _ => by
         rcases F.leg b with h0 | ⟨W, hW, hin, htyped, hsel⟩
         · exact Or.inl (by rw [requested_eq hreq, h0])
         · have hWW : readW (legStore a) h b = W := by
