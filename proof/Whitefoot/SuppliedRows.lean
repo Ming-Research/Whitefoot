@@ -110,6 +110,10 @@ def suppliedAt [TypeSys T] [ContractReads K] {σ : StateSetting}
     (selected.any fun t => installedArgs t operands args after act) &&
     (!starts || (decide (args.map Prod.snd = operands) && operands.all fun h => h.targets.isNone))
 
+def substitutesRow : Ev T → Bool
+  | .call .. | .update .. => true
+  | _ => false
+
 /-- Extract the exact two directions of writesFromRows for this event.
 The presence check rules out the vacuous none case for calls and updates. -/
 theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Prog T K}
@@ -117,7 +121,7 @@ theorem event_writes [TypeSys T] {tc : TypeCells T} {bs : OwnProgram T} {fs : Pr
     {pr : Nat → Query T → Bool} {st : AState T} {b : Body T} {n : Node T} {e : Ev T}
     (ok : suppliedEvent tc bs fs states vm k pr j st = true)
     (body : bs[k]? = some b) (node : b.nodes[j]? = some n) (last : n.evs.getLast? = some e)
-    (ordinary : (match e with | .call .. | .update .. => true | _ => false) = true) :
+    (ordinary : substitutesRow e = true) :
     ∃ sub ws, e.calledRow bs = some (sub, ws) ∧
       let want := sub.filterMap fun (_, cat, p) => if cat == .writes then some p else none
       ws.all (want.contains ·) = true ∧ want.all (ws.contains ·) = true := by
