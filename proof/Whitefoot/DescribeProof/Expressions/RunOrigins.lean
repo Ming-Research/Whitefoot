@@ -198,6 +198,36 @@ theorem RunOrigins.direct_taken (laws : StateLaws σ)
   have storage := initial.project laws (keys := []) selected pathType
   exact RunOrigins.root_target formed after (storage.slots refers slots)
 
+/-- A parented interval takes its selectors from the earlier range,
+even if the root itself has different selectors. -/
+theorem RunOrigins.parent_taken (laws : StateLaws σ)
+    {name len lo hi ref : String} {path : SPath} {mode : RangeMode} {tr : σ.Ty} {e : Term}
+    {w : SValuation}
+    (formed : (Act.formRange name len root path tr (.interval mode lo hi (some ref)) e).formedIn st = true)
+    (taken : ActTaken σ st v a a (.formRange name len root path tr (.interval mode lo hi (some ref)) e))
+    (after : Later st (st.perform (.formRange name len root path tr (.interval mode lo hi (some ref)) e)) v w)
+    (value : v.own name = some h)
+    (parent : ∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
+      RunOrigins st v a root (.range b es ks) ty) :
+    let T := st.perform (.formRange name len root path tr (.interval mode lo hi (some ref)) e)
+    ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
+      t.root = root ∧ t.path = path.canonical st.canon ∧ T.rootVer t.root = some t.ver ∧
+      RunOrigins T w a t.root h ty := by
+  refine RunOrigins.root_target formed after ?_
+  obtain ⟨_, _, range, _⟩ := taken
+  obtain ⟨_, _, _, _, _, _, result, cells, _, _, _, _, _, selection, val, _⟩ := rangeAt_parts range
+  have eq := Option.some.inj (val.symm.trans value)
+  subst result
+  obtain ⟨b, es, ks, rfl, whole, keys, l, u, content, _, _, _, _, bound, slots⟩ :=
+    selectionAt_run (memo := evalAll σ v st) laws cells (fun none_ => by cases none_) selection
+  have same : ks = keys := by
+    simp only [Capture.canonical, Option.map_some, selectionAt, content] at selection
+    split at selection
+    · exact (Held.range.inj (Option.some.inj selection)).2.2.symm
+    · cases selection
+  subst ks
+  exact (parent b whole keys content).subrange (l := l) bound slots
+
 /-- Selection after a slice retains the chosen parent's root even
 when the parent has several possible targets. The current version is
 read at this cut, independently of the parent's earlier version. -/
