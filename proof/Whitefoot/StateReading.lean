@@ -259,6 +259,15 @@ def InstanceArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
       InstanceExpression prm src pt pi marked e → instanceOf? prm src pt.fn marked e = some (t, as) →
       as.length = t.params.length
 
+/-! ## The arguments of a call -/
+
+/-- Each call of a source function that a statement's row evaluates writes one
+argument for each parameter [GRAM-8]. -/
+def ArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ e ∈ rowExprs x.2.stmt, ∀ ck, e.kids = [.node "call" ck] →
+    ∀ name g, resolveCall prm src (.node "call" ck) = .function name → src.fn? name = some g →
+      (callArgs ck).length = g.params.length
+
 /-! ## The condition -/
 
 /-- A struct declares an invariant. An enclosing type can carry it through

@@ -130,6 +130,16 @@ def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
+/-- Whether an expression that calls a source function writes one argument for
+each parameter. -/
+def argumentsRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .function name => (src.fn? name).all fun g => (callArgs ck).length == g.params.length
+    | _ => true
+  | _ => true
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where

@@ -217,10 +217,11 @@ theorem reading_place {root : String} (own : referentBinding root = none) :
   unfold placesAt
   rw [own]
 
-/-- A binding's declaration writes at the binding, after acts that place no
-root. -/
-theorem declares {done : List (Act (R.setting src))} (along : Along R src m prior s f st0 inputs done a held)
-    (rootless : Rootless done) {x root v ver : String} (own : referentBinding root = none) {h : Held}
+/-- An ordinary binding retains its frame placement, even when the
+walk starts at a call continuation. Only referents can be redirected. -/
+theorem declares {done : List (Act (R.setting src))} {origin : Option (ArrivalAt (R.setting src))}
+    (along : AlongFrom R src m prior s f st0 inputs origin done a held)
+    {x root v ver : String} (own : referentBinding root = none) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
         ValueTyped (st0.applyAll done) w v) :
@@ -228,8 +229,8 @@ theorem declares {done : List (Act (R.setting src))} (along : Along R src m prio
       WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) ∧
         WriteStands (st0.applyAll done) w a (.declare x root v ver) := by
   intro w holds covers
-  obtain ⟨_, _, _, place⟩ := acts_back along.taken ⟨w, holds, covers⟩
-  exact ⟨⟨own, (place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).1.symm, rfl⟩,
+  have place := (along.placed w holds covers root).resolve_right (fun redirected => redirected.1 own)
+  exact ⟨⟨own, place.trans (reading_place own), (value w holds covers).1.symm, rfl⟩,
     (value w holds covers).2⟩
 
 theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
@@ -282,7 +283,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
-      (fun _ => declares along (expr_rootless gives) (binder_own _ _) fun v holds covers =>
+      (fun _ => declares along (binder_own _ _) fun v holds covers =>
         ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun c last acc along' stood _ kept => ?_
     exact row.goes (within_append (expr_rootless gives).within (within_one rfl))
       (fun r => (congrFun kept r).trans (row.places along edge_.before (expr_rootless gives) r)) along' stood.valid
