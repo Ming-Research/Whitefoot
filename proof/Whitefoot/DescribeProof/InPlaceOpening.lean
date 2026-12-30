@@ -119,7 +119,7 @@ theorem ordinary_opening {R : Reader} {src : SourceProgram}
     have tag := value
     unfold valueForm? at tag
     rw [ite_eq_left (by rw [kind]; rfl)] at tag
-    have kinds : (v.prod == "value_if" || v.prod == "value_match") = true := List.find?_some tag
+    have kinds := List.find?_some tag
     rcases Bool.or_eq_true_iff.1 kinds with test | matched
     · refine test_returns h covered formed free known parts so reads ready arrives row here phase
         (.inr ⟨_, value, eq_of_beq test⟩) ?_ decl inside moved ordinary
