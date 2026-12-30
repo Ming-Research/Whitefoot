@@ -309,7 +309,8 @@ def rebuiltB (c : C) (env : Env) (L : Nat) (bend : Bend P) (m n : Machine P) (os
     | _ => none
   let stacked := { y with
     frames := x'.frames ++ later.flatMap Strand.frames ++ (Strand.goto o.site.starter o.site.next).frames
-    pending := x'.pending.map (Pending.onStack o.site x.id) }
+    pending := x'.pending.map (Pending.onStack o.site x.id)
+    windows := y'.windows }
   let members := n'.members.map fun (w, k) => (w, { k with taken := k.taken && k.origin.length != L })
   let premises := !owesCleanupB actual x.id && varied.trace.toList == actual.trace.toList &&
     strandOptSame (varied.strand? x.id) (actual.strand? x.id) &&
@@ -320,8 +321,10 @@ def rebuiltB (c : C) (env : Env) (L : Nat) (bend : Bend P) (m n : Machine P) (os
     strandOptSame (some y'.bare) (some stacked.bare) &&
     (m'.strands ++ m.strands).all (fun t => t.id == s || strandOptSame (m'.strand? t.id) (m.strand? t.id)) &&
     m'.members.all members.contains && members.all m'.members.contains
-  let os' := os.map fun q => if q.site.starter.id == s then bend.after { o with actual, varied } else q
-  let conclusion := positionB n' actual x' && levelAtB L m' n' os' && os'.all fun q =>
+  let os' := os.map fun q => if q.site.starter.id == s then
+    bend.after { o with actual, varied, lowerWindows := some y'.windows } else q
+  let carried := (n'.strand? s).any fun upper => carriesWindowsB upper y' x'
+  let conclusion := carried && positionB n' actual x' && levelAtB L m' n' os' && os'.all fun q =>
     match (q.split n').2, q.reduced n' with
     | z :: _, some r => copiesFit q.site r q.varied z.id
     | [], some _ => true
@@ -339,7 +342,7 @@ def rebuiltFails (what : List Asked) : String := s!"the site after {repr what}"
 def pairShared (c : C) (env : Env) (L : Nat) (bend : Bend P) (p : Pair P) : Except String (List Asked) := do
   let m := p.low
   let n := p.high
-  let some os := (openChoices c env n p.launches).find? fun os =>
+  let some os := (openChoices c env m n p.launches).find? fun os =>
       os.all (fun o => (o.lower n).isSome) && levelHoldsB L m n (n.lowered os)
     | throw "no sites"
   unless os.all (lowerLocalB n) do throw "LowerLocal"

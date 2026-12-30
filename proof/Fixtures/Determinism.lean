@@ -354,7 +354,7 @@ def strandSame (s t : Strand P) : Bool :=
     s.readOnly == t.readOnly && s.completed == t.completed && s.member == t.member &&
     s.starter == t.starter && listSame redirectSame s.redirect t.redirect && s.within == t.within &&
     s.withinReadOnly == t.withinReadOnly && s.resultTo == t.resultTo &&
-    optHeldSame s.result t.result && s.steps == t.steps
+    optHeldSame s.result t.result && s.steps == t.steps && s.windows == t.windows
 
 /-- The counts of one origin, field by field. -/
 def countsSame (a b : Counts) : Bool :=
