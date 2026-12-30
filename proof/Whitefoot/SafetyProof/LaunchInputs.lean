@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.SourceCopies
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.SafetyProof.LaunchTrace
@@ -315,6 +316,46 @@ theorem PreparedReads.ofBindings (straight : r.redirect = [])
     rfl
   rw [Access.defined, exists_, Store.holds, get x hx, allowed]
   simp
+
+/-- Recover the inputs of a later site after removing the member. A
+skipped name must already have an outer value. Names outside the
+hand-back list retain their old lookup. -/
+theorem PreparedReads.afterReturn {w : MemberAt} {own a : ActId}
+    {inside : Option MemberAt} {outerNames' : List String}
+    {before written : Store} {reach : StrandReach} {events : List RowEvent}
+    (plain : reach.redirect = [])
+    (ran : execRow reach (w.handBack own) before [] = .ok written events (.ret []))
+    (outer : w.outer = outerNames inside a outerNames')
+    (scope : ∀ x ∈ names, x ∈ outerNames')
+    (straight : r.redirect = [])
+    (live : ∀ x ∈ names, homeIn inside a x ∈ s.acts)
+    (outside : ∀ x ∈ names, homeIn inside a x ≠ own)
+    (kept : ∀ x ∈ names, s.root? (.binding (homeIn inside a x) x) =
+      (written.dropActivation own).root? (.binding (homeIn inside a x) x))
+    (source : ∀ x ∈ names,
+      let old := before.root? (.binding (homeIn inside a x) x)
+      if x ∈ w.bound.filter (fun n => (Place.binding own n).outsideCopies) then
+        ∀ v, before.root? (.binding own x) = some v →
+          (if DescribeProof.Loop.departing own v then old else some v) = some (value x)
+      else old = some (value x))
+    (refs : ∀ x ∈ names, (value x).targets.isSome = true) :
+    PreparedReads r s (homeIn inside a) names value := by
+  apply PreparedReads.ofBindings straight live _ refs
+  intro x hx
+  rw [kept x hx, FrameStep.root?_drop_other _ _ (fun _ eq => outside x hx (Root.binding.inj eq).1)]
+  have input := source x hx
+  by_cases sent : x ∈ w.bound.filter (fun n => (Place.binding own n).outsideCopies)
+  · obtain ⟨v, get, result⟩ :=
+      DescribeProof.Loop.handBack_lookup plain ran outer (scope x hx) sent
+    rw [result]
+    simp only [if_pos sent] at input
+    exact input v get
+  · rw [((DescribeProof.Loop.handBack plain ran).2.keeps _ (by
+      intro y hy eq
+      exact sent ((Root.binding.inj eq).2.symm ▸ hy)))]
+    simpa only [if_neg sent] using input
+
+#print axioms PreparedReads.afterReturn
 
 /-- A missing binding cannot provide preparation evidence, even at a
 later index whose predecessors have already been read. -/
