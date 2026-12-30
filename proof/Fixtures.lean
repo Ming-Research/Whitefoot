@@ -377,6 +377,7 @@ import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
 import Fixtures.QueryAnswers
+import Fixtures.QueryOrigins
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown
