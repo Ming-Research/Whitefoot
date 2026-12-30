@@ -148,17 +148,6 @@ theorem regionsWritten_right : ∀ {ds : List (String × RowRegion)} {ps : List 
     · obtain ⟨d, hd, hw⟩ := regionsWritten_right rest hp
       exact ⟨d, List.mem_cons_of_mem _ hd, hw⟩
 
-/-- The entries of one category that a declaration's effect row writes, in
-order, each its parameter and the tokens after it [EFF-1]. -/
-def writtenEffects (decl : Tree) (category : String) : List (String × List String) :=
-  match decl.kids.find? (·.prod == "effects") with
-  | some es => (es.kids.filter fun e => e.prod == "effect" && hasLeaf e.kids category).filterMap fun e =>
-      (e.kids.find? (·.prod == "effect_path")).bind fun p =>
-        match p.tokens.map (·.text) with
-        | x :: rest => some (x, rest)
-        | [] => none
-  | none => []
-
 /-- The parameters a declaration writes as references to runs, each with its
 kind: `&[T]` a contiguous one, `&Run<T>` one that may cross pages, and keyed selections [REF-4, PRE-1]. -/
 def writtenRanges (decl : Tree) : List (String × RangeMode) :=
