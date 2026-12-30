@@ -248,3 +248,66 @@ theorem slotAfterWrite {child : Strand SourcePt} {start next rest : Row SourcePt
 #print axioms slotAfterWrite
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+private theorem wordAfterPut {s t : Store} {o : ObjId} {p : Place} {v : Held}
+    (present : (s.root? (.word o)).isSome = true) (put : s.put p (some v) = some t) :
+    (t.root? (.word o)).isSome = true := by
+  by_cases same : Root.word o = p.root
+  · rw [same]
+    have get := StateProof.get?_put_self put
+    cases h : t.root? p.root with
+    | some => rfl
+    | none =>
+      cases pathEq : p.path <;> simp [Store.get?, pathEq, h] at get
+  · rw [ReplayKeep.put_root_other put same]
+    exact present
+
+/-- Consumption cannot be admitted at a word. An earlier claim can
+replace it, so retain presence without identifying the old value. -/
+theorem wordAtCut {P : Type} {r : StrandReach} {start row : Row P}
+    {s t : Store} {events : List RowEvent} {o : ObjId}
+    (path : RowPrefix r start s row t events) (present : (s.root? (.word o)).isSome = true) :
+    (t.root? (.word o)).isSome = true := by
+  induction path with
+  | entry => exact present
+  | @step _ _ _ a _ _ _ _ move ih =>
+    cases move with
+    | read => exact ih
+    | consume ha hd _ put =>
+      have off : Root.word o ≠ a.place.root := by
+        intro eq
+        have permit := (Bool.and_eq_true_iff.mp hd).2
+        have kind : a.kind = .consume := by rw [ha]
+        simp [Access.admitted, ← eq, kind] at permit
+      subst a
+      rw [ReplayKeep.put_root_other put off]
+      exact ih
+    | write _ _ put => exact wordAfterPut ih put
+    | @claim _ _ _ _ _ _ value _ _ _ _ _ put =>
+      cases value with
+      | none => cases Option.some.inj put; exact ih
+      | some v => exact wordAfterPut ih put
+
+theorem claimWord {child : Strand SourcePt} {start : Row SourcePt}
+    {birth t : Store} {dest : Place} {o : ObjId} {events : List RowEvent}
+    {update : Held → Option Held} {next : Held → Row SourcePt}
+    (path : RowPrefix child.reach start birth (.claim dest update next) t events)
+    (word : child.reached dest = ⟨.word o, []⟩)
+    (present : (birth.root? (.word o)).isSome = true) :
+    ({kind := .write, place := child.reached dest, claim := true} : Access).admitted child.writes = true ∧
+    ∃ old, t.get? (child.reached dest) = some old ∧
+      ∀ v, update old = some v → match v with
+        | .owned w => t.takesAt (child.reached dest) w = true
+        | .ref .. | .range .. => (child.reached dest).path = [] := by
+  obtain ⟨old, get⟩ := Option.isSome_iff_exists.mp (wordAtCut path present)
+  rw [word]
+  refine ⟨rfl, old, get, ?_⟩
+  intro v _
+  cases v <;> rfl
+
+#print axioms wordAtCut
+#print axioms claimWord
+
+end Kernel.MemberEntry
