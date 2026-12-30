@@ -226,6 +226,45 @@ def bothStatements (c : SiteCode) (steps : List Turn) (z : StrandId) : Bool :=
     unless children.length == 2 && children.all (bothStatements c.code steps) do
       throw <| IO.userError s!"missing current statement check {reprStr children}"
 
+/-- An inner reduction writes the outer copy even when neither inner
+iteration contributes. Only the comparison with j changes. -/
+def conditionalSum (test : Nat) : Program :=
+  { name := s!"nested sum when j equals {test}"
+    source := programOf (["fn main() -> result: u64 pure {", "  let s = 0_u64;"] ++
+      times 2 ["    for (j in 0_u64..2_u64) {", s!"      if j == {test}_u64 \{",
+        "        set s = s +wrap 1_u64;", "      }", "    }"] ++ ["  return s;", "}"])
+    watch := [("s", [0], u64V (if test < 2 then 2 else 0))]
+    among := [([1], 1, .loop), ([1, 0, 0], 1, .loop)] }
+
+def joinWrites (c : Started SiteCode) (steps : List Turn) : List (Bool × Bool × List (SPos × Bool × Bool)) :=
+  steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
+    guard (a.kind == .write && !a.place.outsideCopies)
+    let st ← t.pre.strand? s
+    let .joining .. := st.mode | none
+    let k ← t.pre.members.lookup s
+    let (launch, g) ← starts steps s k
+    let original := t.pre.asCell a
+    let writes := ((c.code.launchView g.point).member k.index).accesses.filter fun u => !u.own && u.use.writes
+    let positions := writes.filterMap fun u => do
+      let q ← u.place
+      let (last, _) := CopyCases.alone c taking.unordered s q fuel launch.post []
+      return (q.here, standsAt s q.fn q.here last, (stepBy c taking.unordered.solo last s).isNone)
+    let exactCell := original.place == Place.binding ([], 0) (binderName "s" [0]) &&
+      a.place == original.place.redirectBy st.redirect && k.taken && !races t.pre.trace &&
+      writes.length == positions.length
+    return (exactCell, checkedWrite c taking.unordered t.post launch.pre launch.post g s k original, positions)
+
+#eval show IO Unit from do
+  for test in [1, 2] do
+    let p := conditionalSum test
+    let errors := wrong p
+    unless errors.isEmpty do throw <| IO.userError (reprStr errors)
+    let c : Started SiteCode := ⟨p.code, {}, EntryStart.formed_empty⟩
+    let some steps := traceOf c (fun _ _ => 0) fuel (Machine.start c) | throw <| IO.userError "missing nested sum"
+    let seen := joinWrites c steps
+    unless seen.length == 2 && seen.all (fun (cell, covered, _) => cell && covered) do
+      throw <| IO.userError s!"{p.name} join writes {reprStr seen}"
+
 /-- Both children pass the anchor check. The capture chooses the
 second child and the suffix its first field. -/
 def targetChecks : Bool :=
