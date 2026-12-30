@@ -1038,7 +1038,7 @@ def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
   let rd ← data.readings.lookup f.name
   let site ← (rd.view.node j).callSite?
   let r ← recordBody b (← b.source.fn? f.name)
-  let use ← data.points.callUse r o pt
+  let some use := data.points.callUse r o pt | none
   let node := data.nodeStates f.name j
   let index := if tail then 2 else 0
   let .ref [path] ← site.args[index]? | none
