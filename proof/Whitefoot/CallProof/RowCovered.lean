@@ -113,7 +113,8 @@ theorem RowPremises.base_cause (R : RowPremises prog c r env ms p)
     exact .inl ⟨y, f, fn, i, f', b, run, same,
       by_strand step con live look (by rw [run.2.2.2.2.1]; exact fun h => h), at_⟩
   cases why with
-  | @row f fs store evs ctl ran here =>
+  | @row f fs store evs ctl ran stamped =>
+    obtain ⟨physical, here, rfl⟩ := Option.map_eq_some_iff.mp stamped
     have same := headed ran.owes ran.frames
     have row : RowAt c env (ms t) s y f ctl := con ▸ ran_row reach step (con.symm ▸ look) ran
     rcases at_row R.run R.laid R.paths le row.1 (same ▸ no) with ⟨_, _, _, _, at_, _⟩ | last

@@ -24,6 +24,21 @@ private theorem stampedAccesses (s origin : StrandId) (w : WindowStamp) (es : Li
     | access a _ => exact congrArg (List.cons (s, w.access a)) ih
     | refBind => exact ih
 
+/-- Filtering out bindings and the optional boundary preserves every access index. -/
+theorem stampedAccessAt {P : Type} {m n : Machine P} {s origin : StrandId}
+    {w : WindowStamp} {es : List RowEvent} {later : List Event}
+    {i : Nat} {raw : Access}
+    (batch : stepEvents m n = (w.kinds es).map
+      (fun k => ({ strand := s, origin, kind := k } : Event)) ++ later)
+    (atRow : (RowEvent.accesses es)[i]? = some raw) :
+    (stepAccesses m n)[i]? = some (s, w.access raw) := by
+  change ((stepEvents m n).filterMap accessOfEvent)[i]? = _
+  change stepEvents m n = (w.kinds es).map (rowEventAt s origin) ++ later at batch
+  rw [batch, WindowStamp.kinds, List.map_append, List.append_assoc,
+    List.filterMap_append, stampedAccesses,
+    List.getElem?_append_left (by rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp atRow).1)]
+  simp [atRow]
+
 /-- The access index counts only accesses. The boundary index counts all row
 events, including bindings. Subsequent control events may repeat an access. -/
 theorem stampedRowAt {P : Type} {m n : Machine P} {s origin : StrandId}
@@ -38,13 +53,9 @@ theorem stampedRowAt {P : Type} {m n : Machine P} {s origin : StrandId}
       (rowEventAt s origin (.window b) :: later) := by
     rw [batch, WindowStamp.kinds, boundary, List.map_append, List.append_assoc]
     rfl
-  constructor
-  · change ((stepEvents m n).filterMap accessOfEvent)[i]? = _
-    rw [split, List.filterMap_append, stampedAccesses,
-      List.getElem?_append_left (by rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp atRow).1)]
-    simp [atRow]
-  · rw [split, List.getElem?_append_right (by simp)]
-    simp [rowEventAt]
+  refine ⟨stampedAccessAt batch atRow, ?_⟩
+  rw [split, List.getElem?_append_right (by simp)]
+  simp [rowEventAt]
 
 /-- Project the chosen substitution only after retaining its argument and
 declared steps. Membership in the projected list alone loses this information. -/
