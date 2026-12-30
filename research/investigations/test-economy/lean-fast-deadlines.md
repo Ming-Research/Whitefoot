@@ -104,7 +104,7 @@ additional command seconds if every stopped command uses all its time.
 | 150 / 225 | 0 | 248769 |
 
 The largest preparation plus allowance is 8635 s on three machines
-(52535251296 part 1), 6851 s on six (52574827867 part 4), 12709 s
+(52535251296 part 1), 6851 s on six (52534706756 part 2), 12709 s
 alone (52519251726 with 886 s before START) and 13082 s in the joined
 controls (52593070916). At 145 / 215 there are only 65 s left on the
 first and the last exceeds its ceiling. Take the first five-minute
