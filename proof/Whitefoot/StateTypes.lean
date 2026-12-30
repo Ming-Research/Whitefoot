@@ -146,8 +146,8 @@ def sourceTrees (s : Tree) : List Tree :=
   (statementParts s).1 ++ (statementParts s).2
 
 def typedTrees (s : Tree) : List Tree :=
-  let (es, bases) := statementParts s
-  es ++ bases ++ bases.filterMap runBaseBorrow
+  let parts := statementParts s
+  parts.1 ++ parts.2 ++ parts.2.filterMap runBaseBorrow
 
 theorem source_typed {s e : Tree} (h : e ∈ sourceTrees s) : e ∈ typedTrees s :=
   List.mem_append_left ((statementParts s).2.filterMap runBaseBorrow) h
