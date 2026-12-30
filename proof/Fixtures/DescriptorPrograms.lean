@@ -140,7 +140,7 @@ def typedWalk (z : String × String) : Option (List String × String) := do
   let tape := tapeOf c (fun _ => none) (resolveAccesses oneRead c (entryState part.body) path)
   let types : SourceTypes Ty := { literal := fun _ => some Ty.u64, truth := Ty.bool, row := fun _ _ _ => none,
                                   construction := fun _ => none, runs := fun _ _ => none }
-  let walkOne := fun prm => match StateT.run (Walk.atom types I.cells prm b.source (scopeAt f pos) 32 a) tape with
+  let walkOne := fun prm => match Walk.run (Walk.atom types I.cells prm b.source (scopeAt f pos) 32 a) tape with
     | .ok (.run false, []) => "run"
     | .ok (.ref, []) => "ref"
     | .ok _ => "leftover"

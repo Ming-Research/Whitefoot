@@ -63,7 +63,11 @@ def stepRead (tc : TypeCells Ty) (bt : BodyTypes Ty) (t : Ty) (s : Tree) : StepR
   | .leaf _ :: .node .. :: _ =>
     match t with
     | .run .. => {}
-    | _ => { subscript := if (tc.elem t).isSome || tc.segmented t then some (tc.subscript t) else none }
+    | _ =>
+      -- A segment reads the boundary table through the base storage
+      -- cells. No individual slot is addressed by its segment number.
+      if tc.segmented t && !hasNode s.kids "range_tail" then {}
+      else { subscript := if (tc.elem t).isSome || tc.segmented t then some (tc.subscript t) else none }
   | _ => {}
 
 /-- The steps of a place, each with what it selects, and none where the place
@@ -101,10 +105,13 @@ def startOf (n : Tree) : Option Nat := n.tokens.head?.map (·.start)
 
 /-- The steps and the arms of the program, by their offsets. -/
 structure Selected where
-  storage : List (Nat × SelectorCells) := []
+  storage : List (Nat × Ty) := []
   steps : List (Nat × StepRead) := []
   arms : List (Nat × Nat × List String) := []
   unread : List Unread := []
+
+def Selected.storageType (sel : Selected) (p : Tree) : Option Ty :=
+  p.tokens.getLast?.bind fun t => sel.storage.lookup t.start
 
 def selectedOf (b : Built) : Selected :=
   let tc := b.relationInput.cells
@@ -133,7 +140,7 @@ def selectedOf (b : Built) : Selected :=
         places.flatMap fun p => (Modules.indexed p.kids).filterMap fun (n,part) => do
           let t ← (bt.place pos p n).map Prod.fst
           let tok ← part.tokens.getLast?
-          return (tok.start, tc.selectorCells t)
+          return (tok.start, t)
   { storage
     steps := found.filterMap fun
       | .inl (n, some r) => (startOf n).map (·, r)
@@ -191,7 +198,7 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
       discarded := fun _ f => (b.resultTypes f.name).map (·.map (releaseWalk tc))
       step := fun _ s => (at_ s).bind (·.step)
       arm := fun _ a => (startOf a).bind (sel.arms.lookup ·)
-      storage := fun _ p => p.tokens.getLast?.bind fun t => sel.storage.lookup t.start
+      storage := fun _ p => (sel.storageType p).map tc.selectorCells
       subscript := fun _ s => (at_ s).bind (·.subscript)
       measure := fun _ s => (at_ s).bind (·.measure)
       outcome := fun _ => forwardOutcome Prelude.okTag Prelude.errTag
