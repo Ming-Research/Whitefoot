@@ -161,3 +161,30 @@ example {R : Reader} {w : Witness R} {src : SourceProgram} {c : Ctx R.BodyTy}
   exact Bool.noConfusion (direct.symm.trans (action.window atNode window).1)
 
 end Probe.MemberOperands
+
+namespace Probe.MemberOperands
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- A write after replacing an aggregate takes its slot bound from the
+new parts. The slot itself may be vacant. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {x dest : Place} {hp : Bool} {tag i : Nat} {parts : Parts} {v : Owned}
+    {next rest : Row SourcePt} {s t u : Store} {pre added events : List RowEvent} {a : Access}
+    (before : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write x (.owned (.agg hp tag parts)) next) s pre)
+    (edit : RowAdvance child.reach (.write x (.owned (.agg hp tag parts)) next) s a added next t)
+    (later : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write dest (.owned v) rest) u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps a.place = false)
+    (slot : child.reached dest = a.place.below [i]) (bound : i < parts.length) :
+    ({kind := .write, place := child.reached dest} : Access).defined u child.writes = true ∧
+    u.takesAt (child.reached dest) v = true :=
+  slotAfterWrite L lookup top before edit later lt apart slot bound
+
+end Probe.MemberOperands
