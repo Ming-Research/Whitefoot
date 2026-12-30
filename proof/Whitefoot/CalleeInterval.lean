@@ -13,10 +13,15 @@ variable {c : Started SiteCode} {env : Env} {s y z : StrandId} {a d : ActId}
 def OnStack (m : Machine SourcePt) (s : StrandId) (d : ActId) : Prop :=
   ∃ x, m.strand? s = some x ∧ d ∈ actsOf x.frames
 
+private theorem ids (st : Strand SourcePt) : actsOf st.frames = (FrameReach.keys st).map (·.1) := by
+  simp [actsOf, FrameReach.keys, FrameReach.key, List.map_map, Function.comp_def]
+
+private theorem frameOwned (mem : d ∈ actsOf x.frames) : d ∈ owned x := by
+  rw [ids] at mem
+  exact List.mem_append_left _ mem
+
 private theorem retained {new gone more} (turn : Turn m x X new gone more)
     (al : Allocated m d) (mem : d ∈ actsOf X.frames) : d ∈ actsOf x.frames := by
-  have ids (st : Strand SourcePt) : actsOf st.frames = (keys st).map (·.1) := by
-    simp [actsOf, keys, key, List.map_map, Function.comp_def]
   rw [ids] at mem ⊢
   cases turn with
   | same eq _ _ | drop eq _ _ | joined _ eq _ _ _ _ => rwa [eq] at mem
@@ -56,9 +61,7 @@ theorem OnStack.back {src : StepSource} (onStack : OnStack n s d) (shape : Struc
   · have oldLook := strand?_of_nodup shape.nd old
     rw [found_id look] at oldLook
     exact ⟨X, oldLook, here⟩
-  · have own : d ∈ owned X := by
-      apply List.mem_append_left
-      simpa [keys, key, actsOf, List.map_map, Function.comp_def] using here
+  · have own := frameOwned here
     rw [Struct.born_owned (Struct.moved_born moved X born)] at own
     exact (pos (congrArg Prod.snd (List.mem_singleton.mp own))).elim
 
@@ -144,8 +147,7 @@ theorem During.call {h : Frame SourcePt} {fs : Frames} {store evs p args ds q}
     obtain ⟨st, found, mem⟩ := out
     have shape := structural old.shape (src := .strand s) (env := env) step
     apply shape.allocated (List.mem_of_find?_eq_some found)
-    apply List.mem_append_left
-    simpa [actsOf, keys, key, List.map_map, Function.comp_def] using mem
+    exact frameOwned mem
   refine ⟨out, al, Nat.ne_of_gt (old.shape.inv.first _), inside, short, fun _ => ?_⟩
   simp [stillExecuting, hit]
 
@@ -162,13 +164,8 @@ theorem During.descendant (during : During m y s a d b t) (shape : Struct m)
     simp only [Machine.frameLine, look] at mem
     rcases List.mem_append.mp mem with localFrame | parent
     · obtain ⟨st, found, frames⟩ := home
-      have left : d ∈ owned x := by
-        apply List.mem_append_left
-        have here : d ∈ actsOf x.frames := List.mem_map.mpr ⟨g, localFrame, act⟩
-        simpa [actsOf, keys, key, List.map_map, Function.comp_def] using here
-      have right : d ∈ owned st := by
-        apply List.mem_append_left
-        simpa [actsOf, keys, key, List.map_map, Function.comp_def] using frames
+      have left : d ∈ owned x := frameOwned (x := x) (List.mem_map.mpr ⟨g, localFrame, act⟩)
+      have right := frameOwned frames
       have eq := (shape.apart x (List.mem_of_find?_eq_some look) st
         (List.mem_of_find?_eq_some found) d left).1 d right rfl
       rw [found_id look, found_id found] at eq
