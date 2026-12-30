@@ -2155,6 +2155,7 @@ import Whitefoot.DescribeProof.Returns.WindowPairs
 import Whitefoot.DescribeProof.Returns.WindowOperations
 import Whitefoot.DescribeProof.Returns.WindowComparison
 import Whitefoot.DescribeProof.Returns.WholeInputs
+import Whitefoot.DescribeProof.Returns.WholePositions
 import Whitefoot.DescribeProof.Returns.SuppliedEdits
 import Whitefoot.DescribeProof.Returns.SuppliedSteps
 import Whitefoot.DescribeProof.Returns.SuppliedControl
