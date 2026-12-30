@@ -117,6 +117,76 @@ theorem HeaderPaths.Steps.row_cut {T : Type} {tc : TypeCells T} {own : σ.Ty →
       have eq := (List.cons_prefix_cons.mp pre).1
       cases r <;> cases eq
 
+namespace AState
+
+variable {T : Type}
+
+/-- Use exactly the first binding selected by resolve, including when
+another holder with the same name occurs later in the list. -/
+def targetsAtWrite (st : AState T) (r : String) : List (Loc T) :=
+  ((st.holders.find? (·.name == r)).map (·.targets)).getD []
+
+theorem resolve_target {st : AState T} {r : String} {l : Loc T} {tail : List (StepR T)}
+    (here : l ∈ st.targetsAtWrite r) :
+    l.extend tail ∈ Kernel.resolve st ⟨.binding r, .deref :: tail⟩ := by
+  cases found : st.holders.find? (·.name == r) with
+  | none => simp [targetsAtWrite, found] at here
+  | some g =>
+    have mem : l ∈ g.targets := by simpa [targetsAtWrite, found] using here
+    simp only [Kernel.resolve, found]
+    exact List.mem_map.mpr ⟨l, mem, rfl⟩
+
+/-- Rebinding replaces every old alternative of this name. A reference
+formed under a different name leaves the lookup untouched. -/
+theorem targetsAtWrite_bindRef (st : AState T) (x r : String) (ls : List (Loc T))
+    (subjects : RefSubjects T) (captured : Bool) (deps : List (SelectionDep T)) :
+    (st.bindRef x ls subjects captured deps).targetsAtWrite r =
+      if r = x then ls else st.targetsAtWrite r := by
+  unfold targetsAtWrite
+  by_cases eq : r = x
+  · subst x
+    have absent : (st.holders.filter (·.name != r)).find? (·.name == r) = none := by
+      exact List.find?_eq_none.mpr fun g hg => by simpa using (List.mem_filter.mp hg).2
+    simp only [bindRef, List.find?_append, absent, Option.none_or]
+    simp
+  · have same : (st.holders.filter (·.name != x)).find? (·.name == r) =
+        st.holders.find? (·.name == r) := by
+      rw [List.find?_filter]
+      refine congrArg (fun f : Holder T → Bool => st.holders.find? f) (funext fun g => ?_)
+      by_cases name : g.name = r
+      · simp [name, eq]
+      · simp [name]
+    simp only [bindRef, List.find?_append, same, if_neg eq]
+    cases st.holders.find? (·.name == r) <;> simp [Ne.symm eq]
+
+theorem targetsAtWrite_formed [DecidableEq T] {c : Ctx T} {st next : AState T}
+    {x : String} {p : RPlace T} (formed : formRef c st x p = (next, [])) (r : String) :
+    next.targetsAtWrite r = if r = x then Kernel.resolve st p else st.targetsAtWrite r := by
+  unfold formRef at formed
+  split at formed
+  · cases formed
+  · cases formed
+    exact targetsAtWrite_bindRef _ _ _ _ _ _ _
+
+/-- Invalidation changes the status, not the alternatives returned by
+lookup. This says nothing about permission to use an invalid reference. -/
+theorem targetsAtWrite_invalidate [DecidableEq T] (st : AState T) (c : Ctx T)
+    (e : InvEv (Loc T) String) (why r : String) :
+    (st.invalidate c e why).targetsAtWrite r = st.targetsAtWrite r := by
+  simp only [targetsAtWrite, invalidate]
+  generalize st.holders = hs
+  induction hs with
+  | nil => rfl
+  | cons g gs ih =>
+    simp only [List.map_cons, List.find?_cons]
+    by_cases ended : (g.invalid.isNone && g.endedBy c e) = true
+    · simp only [if_pos ended]
+      cases h : g.name == r <;> simp [h, ih]
+    · simp only [if_neg ended]
+      cases h : g.name == r <;> simp [h, ih]
+
+end AState
+
 namespace ViewsProof
 
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
@@ -211,7 +281,8 @@ theorem summary_prefix (va : ViewsAgree tc pr bodies prog states vm) (accepts : 
     {target : RefTarget} (incoming : target ∈ I.targetsOf I.nodes.length ver)
     {d : HeaderLoc} (alternative : d ∈ ls) (describes : d.describes target = true)
     (cover : d.cover = true)
-    (held : st.holders.find? (·.name == g.name) = some g)
+    (held : ∀ l ∈ g.targets, HeaderPaths.Matches tc own (headerSummaries E info) head g.name d l →
+      l ∈ st.targetsAtWrite g.name)
     {tail : List (StepR T)}
     (event :
       (∃ w ∈ evAccesses oneRead (ctxAt tc (pr fn) b j) st 0 ev, (w.kind != .read) = true ∧
@@ -247,9 +318,7 @@ theorem summary_prefix (va : ViewsAgree tc pr bodies prog states vm) (accepts : 
   · rw [settled]
     exact OpenHeader.through_cover through found mapped here cover scope
   obtain ⟨l, loc, matched⟩ := reading.paths g member required ls listed ver version target incoming d alternative describes
-  have resolved : l.extend tail ∈ Kernel.resolve st ⟨.binding g.name, .deref :: tail⟩ := by
-    simp only [Kernel.resolve, held]
-    exact List.mem_map.mpr ⟨l, loc, rfl⟩
+  have resolved := AState.resolve_target (tail := tail) (held l loc matched)
   refine ⟨l, loc, matched, resolved, ?_⟩
   intro x root
   have form := matched.form

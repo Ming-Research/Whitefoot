@@ -70,4 +70,26 @@ private def covered : HeaderLoc :=
   some ("p^", { path := [.field "items", .index "*"], word := some "len", above := some [.field "pair"] })
 #guard (covered.changed { path := [], selection := .measure "len", suffix := [.field "value"] }).isNone
 
+-- The current binding alone decides whether the loop target survives.
+-- The same anchor under another holder has a different cover identity.
+private def anchor (holder : String) : Loc Nat :=
+  .cover ⟨.refParam "p", []⟩ (4, holder) [] false
+
+private def initial : AState Nat := ({} : AState Nat).bindRef "x" [anchor "x"]
+private def rebound := initial.bindRef "x" [anchor "y"]
+private def joined := initial.bindRef "x" [anchor "y", anchor "x"]
+private def writePlace : RPlace Nat := ⟨.binding "x", [.deref, .field 1]⟩
+
+-- A later same-name entry cannot rescue the first lookup.
+private def shadowed : AState Nat := { holders := rebound.holders ++ initial.holders }
+example : anchor "x" ∉ shadowed.targetsAtWrite "x" := by decide
+example : anchor "x" ∉ rebound.targetsAtWrite "x" := by decide
+example : (anchor "x").extend [.field 1] ∉ resolve rebound writePlace := by decide
+example : resolve rebound writePlace = [(anchor "y").extend [.field 1]] := by decide
+example : initial.holders ≠ joined.holders := by decide
+example : (anchor "x").extend [.field 1] ∈ resolve joined writePlace := by
+  exact AState.resolve_target (st := joined) (r := "x") (tail := [.field 1])
+    (l := anchor "x") (by decide)
+example : (initial.bindRef "y" []).targetsAtWrite "x" = [anchor "x"] := by decide
+
 end DeclaredPlaces.SummaryWrites
