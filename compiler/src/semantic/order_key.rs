@@ -73,6 +73,8 @@ impl fmt::Debug for OrderKey<String> {
 enum Part<'a, T> {
     Data(&'a [T]),
     Child(&'a OrderKey<T>),
+    // Only simultaneous ends of the same comparison prove equal lengths.
+    End((*const OrderKey<T>, *const OrderKey<T>)),
 }
 
 impl<'a, T> Part<'a, T> {
@@ -95,14 +97,34 @@ impl<'a, T> Part<'a, T> {
 
 impl<T: Ord> Ord for OrderKey<T> {
     fn cmp(&self, other: &Self) -> Ordering {
-        use Part::{Child, Data};
+        use Part::{Child, Data, End};
+        let mut equal = std::collections::HashSet::new();
         let mut left = vec![Child(self)];
         let mut right = vec![Child(other)];
         loop {
             match (left.last(), right.last()) {
-                (Some(Child(a)), Some(Child(b))) if std::ptr::eq(*a, *b) => {
+                (Some(End(a)), Some(End(b))) if a == b => {
+                    equal.insert(*a);
                     left.pop();
                     right.pop();
+                }
+                (Some(End(_)), _) => {
+                    left.pop();
+                }
+                (_, Some(End(_))) => {
+                    right.pop();
+                }
+                (Some(Child(a)), Some(Child(b))) => {
+                    let (a, b) = (*a, *b);
+                    left.pop();
+                    right.pop();
+                    let pair = (std::ptr::from_ref(a), std::ptr::from_ref(b));
+                    if !std::ptr::eq(a, b) && !equal.contains(&pair) {
+                        left.push(End(pair));
+                        right.push(End(pair));
+                        Part::expand(a, &mut left);
+                        Part::expand(b, &mut right);
+                    }
                 }
                 (Some(Child(a)), _) => {
                     let key = *a;
