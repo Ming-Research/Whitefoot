@@ -8,6 +8,7 @@ import Fixtures.ArgumentPaths
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.HandlePremises
 import Whitefoot.OwnProofs.MemberFrames
+import Whitefoot.OwnProofs.MemberTails
 
 /-! # Entry storage and the first supplied frame
 
@@ -334,14 +335,43 @@ private def turnMatches (l : Linked) (pt : LP) (a : SuppliedPoint Ty) : Bool := 
     r.site pt == none && r.supplied pt == some d.fn.name &&
     r.entry d.fn.name == some d.entry && (a.entry || d.after.isSome)
 
-private def readyTurn (l : Linked) (c : LC) (m : Machine LP) (st : Strand LP) (f : Frame LP) : Bool :=
-  frameRealizedB c actual [] (fun _ _ _ => false) (turnMap l) (fun _ => 0) (fun _ _ => []) m st f
+private def privateEnd : Control LP → Bool
+  | .create .. | .close .. | .ret _ => true
+  | _ => false
+
+private theorem privateEnd_spec {ctl : Control LP} (ok : privateEnd ctl = true) :
+    (ownedByNoKind ctl ∨ ∃ values, ctl = .ret values) ∧
+    ∀ ms cells next, ctl ≠ .overlap ms cells next := by
+  cases ctl with
+  | create | close => exact ⟨.inl trivial, fun _ _ _ eq => by cases eq⟩
+  | ret values => exact ⟨.inr ⟨values, rfl⟩, fun _ _ _ eq => by cases eq⟩
+  | _ => cases ok
+
+/-- Check the member simulation at this row, independently of the
+declaration lookup. A fabricated source node must invalidate the witness. -/
+private def readyTurn (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) (f : Frame LP) :
+    Option { pt : LP // pt = f.point ∧ InOrder.SuppliedTurn R m st f } := do
+  guard (pointsStayB f (R.result m st f) && joinsTakeUnboundStarts m f (R.result m st f))
+  if absent : R.nodeOf f.point = none then
+    match marked : R.nodeOf.supplied f.point, ran : R.result m st f with
+    | some a, .ok _ _ ctl =>
+      if ok : privateEnd ctl = true then
+        some ⟨f.point, rfl, absent, ⟨a, marked⟩, rfl, by
+          intro store events control done
+          rw [ran] at done
+          cases done
+          exact privateEnd_spec ok⟩
+      else none
+    | _, _ => none
+  else none
 
 private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP) : Bool := Id.run do
   let some l := p.linked | return false
   let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
   let start : Machine LP := Machine.start c
   let ms := walk c p.env start 64 ⟨start, .refl _⟩
+  let R : Realized LC LP Ty := ⟨c, p.env, actual, fun _ _ _ => false, [], turnMap l, fun _ _ _ => 0⟩
+  let fake := { R with nodeOf := { R.nodeOf with node := fun _ => some (0, 0) } }
   let frames := ms.flatMap fun u => (readyOf u.val).filterMap fun (s,f) =>
     match f.point with
     | .source _ => none
@@ -353,7 +383,7 @@ private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP) : Boo
         !turnMatches l f.point { a with entry := !a.entry } &&
         !turnMatches l f.point { a with fn := 0 } &&
         !turnMatches l f.point { a with instanceIndex := a.instanceIndex + 1 } &&
-        readyTurn l c m st f
+        (readyTurn R m st f).isSome && (readyTurn fake m st f).isNone
 
 #guard linkedTurns (placing 1) [.enter 0, .enter 1]
 #guard linkedTurns (test false) [.enter 0, .resume 0, .enter 1, .resume 1]
