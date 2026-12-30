@@ -49,9 +49,9 @@ theorem owed_read_named (h : StaticPremises w permits src env start received)
   obtain rfl := Option.some.inj (entered.symm.trans entered')
   rcases owed with ⟨ex, variantOf, owed⟩ | ⟨q, pt, before, info, after, into, callee, _, owed⟩
   · obtain ⟨u, read, root⟩ := ClauseRoots.owed_read_used owed ht through apart
-    have path : (u.term.directLength?.isSome && boundary.captures x,
+    have path : (u.term.directLength?.isSome && sig.captures x,
         ReadUse.tokens (R.setting src) (formalReads (R.setting src) sig x) false u) ∈
-        sig.contractPaths x (boundary.captures x) := by
+        sig.contractPaths x := by
       unfold EntrySig.contractPaths
       exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
     have path := agree.contract p hp mode _ (by rw [named]; exact path)

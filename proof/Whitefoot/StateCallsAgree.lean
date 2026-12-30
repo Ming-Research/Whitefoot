@@ -56,11 +56,6 @@ def regionsRead (σ : StateSetting) (name : String) (b : Boundary T K) : Bool :=
   (b.refParams.all fun x => regionsWritten ((σ.rowPaths name x).map (x, ·)) ((b.entriesOf .reads).filter (·.1 == x))) &&
     regionsWritten (σ.rowWrites name) (b.entriesOf .writes)
 
-/-- Distinguish a captured count before spelling or widening the path.
-The tokens alone cannot distinguish a measure from a field called len. -/
-def captures [TypeSys T] (b : Boundary T K) (x : String) : Bool :=
-  b.params.any fun p => p.name == x && p.capturesLength
-
 def contractPaths [TypeSys T] [ContractReads K] (b : Boundary T K) (x : String) :
     List (Bool × List String) :=
   b.contractReads.filterMap fun r =>
@@ -115,11 +110,11 @@ def ReadUse.tokens (σ : StateSetting) (d : FormalReads) (req : Bool) (u : ReadU
 
 /-- The paths below a reference parameter that the states compare as contract
 reads (`FormalReads.regions`), by their tokens. -/
-def EntrySig.contractPaths (sig : EntrySig σ) (x : String) (captures : Bool) :
+def EntrySig.contractPaths (sig : EntrySig σ) (x : String) :
     List (Bool × List String) :=
   let d := formalReads σ sig x
   let path := fun (req : Bool) (u : ReadUse) =>
-    (u.term.directLength?.isSome && captures, u.tokens σ d req)
+    (u.term.directLength?.isSome && sig.captures x, u.tokens σ d req)
   d.requirements.map (path true) ++ d.postconditions.map (path false)
 
 /-- Fewer invariants at a parameter give fewer reads. -/
@@ -147,31 +142,35 @@ theorem clauseReads_mono {ctx ctx' : PlaceCtx σ.toRelSetting} {x : String} {k :
 
 /-- Two signatures with the same parameters and contract, the first with fewer
 invariants at `x`: its contract paths are among the other's. -/
-theorem EntrySig.contractPaths_mono {captures : Bool} {sig sig' : EntrySig σ} {x : String}
+theorem EntrySig.contractPaths_mono {sig sig' : EntrySig σ} {x : String}
     (contract : sig.contract = sig'.contract)
-    (byValue : (sig.params.filter fun p => !p.2.2).map (·.1) = (sig'.params.filter fun p => !p.2.2).map (·.1))
+    (params : sig.params = sig'.params)
     (h : ∀ c k, (x, c, k) ∈ invariantPositions σ.toRelSetting sig.ctx →
       (x, c, k) ∈ invariantPositions σ.toRelSetting sig'.ctx) :
-    ∀ p ∈ sig.contractPaths x captures, p ∈ sig'.contractPaths x captures := by
+    ∀ p ∈ sig.contractPaths x, p ∈ sig'.contractPaths x := by
   have tokens : ∀ (req : Bool) (u : ReadUse),
       u.tokens σ (formalReads σ sig x) req = u.tokens σ (formalReads σ sig' x) req := by
     intro req u
     have result : (formalReads σ sig x).result = (formalReads σ sig' x).result := by
       show sig.contract.result = sig'.contract.result
       rw [contract]
-    have values : (formalReads σ sig x).byValue = (formalReads σ sig' x).byValue := byValue
+    have values : (formalReads σ sig x).byValue = (formalReads σ sig' x).byValue :=
+      congrArg (fun l => (l.filter fun p => !p.2.2).map (·.1)) params
     unfold ReadUse.tokens ReadUse.position
     rw [result, values]
+  have kinds : sig.captures x = sig'.captures x := by
+    unfold EntrySig.captures
+    rw [params]
   intro p hp
   rcases List.mem_append.mp hp with hp | hp
   · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hp
-    refine List.mem_append_left _ (List.mem_map.mpr ⟨u, ?_, congrArg (Prod.mk _) (tokens true u).symm⟩)
+    refine List.mem_append_left _ (List.mem_map.mpr ⟨u, ?_, Prod.ext (congrArg (fun k => u.term.directLength?.isSome && k) kinds.symm) (tokens true u).symm⟩)
     have hu : u ∈ clauseReads σ sig.ctx x .requirement sig.contract.requires := hu
     show u ∈ clauseReads σ sig'.ctx x .requirement sig'.contract.requires
     rw [← contract]
     exact clauseReads_mono (fun c => h c _) u hu
   · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hp
-    refine List.mem_append_right _ (List.mem_map.mpr ⟨u, ?_, congrArg (Prod.mk _) (tokens false u).symm⟩)
+    refine List.mem_append_right _ (List.mem_map.mpr ⟨u, ?_, Prod.ext (congrArg (fun k => u.term.directLength?.isSome && k) kinds.symm) (tokens false u).symm⟩)
     have hu : u ∈ clauseReads σ sig.ctx x .postcondition
         (sig.contract.ensures.map fun e => (e.atResult sig.contract.result).1) := hu
     show u ∈ clauseReads σ sig'.ctx x .postcondition
@@ -231,7 +230,7 @@ structure BoundaryRead [TypeSys T] [ContractReads K] (d : Tree) (sig : EntrySig 
   writes : b.rowEntries .writes = writtenEffects d "writes"
   regions : b.regionsRead σ (readFn d).name = true
   contract : ((readFn d).refParams.all fun x =>
-    samePaths ((writtenSig d sig).contractPaths x (b.captures x)) (b.contractPaths x)) = true
+    samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true
 
 instance [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) :
     Decidable (BoundaryRead d sig tyOf b) :=
@@ -245,7 +244,7 @@ instance [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : Ent
       (b.rowEntries .reads = writtenEffects d "reads") ∧ (b.rowEntries .writes = writtenEffects d "writes") ∧
       (b.regionsRead σ (readFn d).name = true) ∧
       ((readFn d).refParams.all fun x =>
-        samePaths ((writtenSig d sig).contractPaths x (b.captures x)) (b.contractPaths x)) = true)
+        samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true)
     ⟨fun ⟨a, b, c, d, e, f, g, h⟩ => ⟨a, b, c, d, e, f, g, h⟩, fun ⟨a, b, c, d, e, f, g, h⟩ => ⟨a, b, c, d, e, f, g, h⟩⟩
 
 /-- The boundaries chapter 9 judges a program's calls by are those its source
@@ -291,7 +290,7 @@ structure CallViewsAgree [TypeSys T] [ContractReads K] (name : String) (sig : En
   writes : (σ.rowWrites name).map (fun w => (w.1, w.2.rowTokens)) =
     (b.rowEntries .writes).map fun e => (e.1, some e.2)
   regions : b.regionsRead σ name = true
-  contract : ∀ p ∈ b.params, p.mode ≠ .owned → ∀ path ∈ sig.contractPaths p.name (b.captures p.name), path ∈ b.contractPaths p.name
+  contract : ∀ p ∈ b.params, p.mode ≠ .owned → ∀ path ∈ sig.contractPaths p.name, path ∈ b.contractPaths p.name
 
 theorem EntrySig.formed_refs {sig : EntrySig σ} (h : sig.formed = true) :
     ∀ q ∈ sig.params, (σ.referent q.2.1).isSome = q.2.2 := by
@@ -346,9 +345,9 @@ private theorem agree_of {d : Tree} (hd : d ∈ src.decls) (hp : d.prod = "fn_de
       exact List.mem_map.mpr ⟨p, hp', rfl⟩
     have same := List.all_eq_true.mp at_.contract p.name isRef
     have sub := (Bool.and_eq_true_iff.mp same).1
-    have inWritten : path ∈ (writtenSig d sig).contractPaths p.name (b.captures p.name) :=
+    have inWritten : path ∈ (writtenSig d sig).contractPaths p.name :=
       EntrySig.contractPaths_mono (sig := sig') (sig' := writtenSig d sig) contract
-        (congrArg (fun l => (l.filter fun p => !p.2.2).map (·.1)) params) (positions p.name isParam) path hpath
+        params (positions p.name isParam) path hpath
     exact List.contains_iff_mem.mp (List.all_eq_true.mp sub path inWritten)
 
 /-- Chapter 9's boundary of a function agrees with the signature the symbolic

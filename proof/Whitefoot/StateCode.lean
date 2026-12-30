@@ -1507,7 +1507,7 @@ def ReadUse.CountAvailable (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u
   ∃ early e ty b es ks, u.selection = some early ∧
     u.term.directLength? = some (u.root, early) ∧
     f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
-    (σ.entryElement ty).isNone = true ∧ (σ.element ty).isSome = true ∧
+    σ.capturesLength ty = true ∧ (σ.element ty).isSome = true ∧
     e.held = .range b es ks ∧ b.keyed = false ∧
     inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
 
@@ -1515,17 +1515,19 @@ theorem ReadUse.countAvailable_of_capture {σ : StateSetting} {f : RelFrame σ.t
     {e : RootEntry σ.toRelSetting} {ty : σ.Ty} {early : Bool} {s : Store} {p : Place} {mode : RangeMode}
     (sel : u.selection = some early) (len : u.term.directLength? = some (u.root, early))
     (found : f.lookup u.root = some e) (ref : σ.referent e.ty = some ty)
-    (ordinary : σ.entryElement ty = none) (typed : captureTyped σ ty (some mode) s p e.held = true)
+    (captures : σ.capturesLength ty = true) (typed : captureTyped σ ty (some mode) s p e.held = true)
     (counted : ∀ b es ks, e.held = .range b es ks →
       inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) :
     u.CountAvailable σ f := by
   cases held : e.held with
   | owned | ref => simp [held, captureTyped] at typed
   | range b es ks =>
+    have ordinary : σ.entryElement ty = none :=
+      Option.isNone_iff_eq_none.mp (Bool.and_eq_true.mp (Bool.and_eq_true.mp captures).1).2
     simp only [held, captureTyped, ordinary, Option.isSome_none, Bool.and_eq_true,
       Option.any_eq_true, beq_iff_eq] at typed
     obtain ⟨⟨_, keyed⟩, el, elem, _⟩ := typed
-    exact ⟨early, e, ty, b, es, ks, sel, len, found, ref, by rw [ordinary]; rfl,
+    exact ⟨early, e, ty, b, es, ks, sel, len, found, ref, captures,
       by rw [elem]; rfl, held, keyed.symm, counted b es ks held⟩
 
 theorem ReadUse.CountAvailable.value {σ : StateSetting} {f : RelFrame σ.toRelSetting} {u : ReadUse}
@@ -1568,12 +1570,12 @@ theorem ReadUse.CountAvailable.extent {σ : StateSetting} {f : RelFrame σ.toRel
       nodeContent σ v memo tyOf ⟨len, .val (.extent arg), σ.int 64 false⟩ =
         some (.owned (.int 64 false n)) ∧
       inTypeRange σ (.owned (.int 64 false n)) (σ.int 64 false) = true := by
-  obtain ⟨_, e, _, _, es, _, _, direct, found, ref, plain, elem, held, ordinary, fits⟩ := h
+  obtain ⟨_, e, _, _, es, _, _, direct, found, ref, plain, _, held, ordinary, fits⟩ := h
   refine ⟨Int.ofNat es.length, ?_, Term.toValues_directLength direct length, ?_, fits⟩
   · have count := RelFrame.retainedLength_of_range free found ref held ordinary
     unfold contractCount
     rw [found]
-    simp [param, ref, plain, elem, count]
+    simp [param, ref, plain, count]
   · unfold nodeContent
     dsimp only
     rw [same e found, held]
@@ -1667,11 +1669,11 @@ theorem ReadUse.ContractSource.count_of_invalid {σ : StateSetting} {c : Contrac
     rw [invalid] at valid
     cases valid
   obtain ⟨n, read, _⟩ := counted.value free
-  obtain ⟨_, _, _, _, _, _, _, direct, lookup, ref, plain, elem, _⟩ := counted
+  obtain ⟨_, _, _, _, _, _, _, direct, lookup, ref, plain, _, _⟩ := counted
   have value : contractCount σ c f u.root = some n := by
     unfold contractCount
     rw [lookup]
-    simp [param, ref, plain, elem, read]
+    simp [param, ref, plain, read]
   exact ⟨picked, n, value, Term.withCounts_direct direct value⟩
 
 /-- An arrival at a function's entry: each parameter's place holds a value of

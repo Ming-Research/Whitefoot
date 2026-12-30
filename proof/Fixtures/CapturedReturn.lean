@@ -68,6 +68,8 @@ def observe : Except String Seen := do
     return (store, passed, h, rs, last, back, caller)
     | throw "no completed call of replace"
   let some sig := (r.src.fn? "replace").bind r.params.entry | throw "no entry signature"
+  unless sig.captures "r" && !sig.captures "v" && (decl.sig "replace").captures "r" do
+    throw "the entry and the call must identify the range independently of the array"
   let [exitPoint] := r.sym.exits.filter (·.point.fn == "replace") | throw "expected one replace exit"
   let derive : State σ → Obligation → Bool := ObligationProblem.derives
   let some st := stateAt r.sym derive exitPoint.point | throw "missing replace exit state"

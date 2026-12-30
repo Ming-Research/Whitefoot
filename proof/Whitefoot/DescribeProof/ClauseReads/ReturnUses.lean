@@ -321,11 +321,11 @@ theorem return_read_named (laws : StateLaws σ)
     (selects : u.selection.isSome = true) {p : BoundaryParam T} (hp : p ∈ b.params) (mode : p.mode ≠ .owned)
     (named : p.name = u.root) :
     ∃ rd ∈ b.contractReads, rd.read.param = u.root ∧
-      rd.read.isCapturedLength b.params = (u.term.directLength?.isSome && b.captures u.root) := by
+      rd.read.isCapturedLength b.params = (u.term.directLength?.isSome && sig.captures u.root) := by
   have read := return_reads laws plain shape hs hu selects
   rw [contract, ctx] at read
-  have path : (u.term.directLength?.isSome && b.captures u.root,
-      ReadUse.tokens σ (formalReads σ sig u.root) false u) ∈ sig.contractPaths u.root (b.captures u.root) := by
+  have path : (u.term.directLength?.isSome && sig.captures u.root,
+      ReadUse.tokens σ (formalReads σ sig u.root) false u) ∈ sig.contractPaths u.root := by
     unfold EntrySig.contractPaths
     exact List.mem_append_right _ (List.mem_map.2 ⟨u, read, rfl⟩)
   have path := agree.contract p hp mode _ (by rw [named]; exact path)

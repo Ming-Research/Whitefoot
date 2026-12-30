@@ -461,6 +461,17 @@ justify every dereference in the usual way. -/
 def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation) : Bool :=
   exitCheck σ c f o fun g => frameReads σ g o.rootReads
 
+/-- Only REF-4 runs carry a count independent of the store. An array
+also supplies an element type, and Entries also selects a sequence. -/
+def StateSetting.capturesLength (σ : StateSetting) (ty : σ.Ty) : Bool :=
+  (σ.rangeCells.any fun tc => tc.run ty) && (σ.entryElement ty).isNone && (σ.element ty).isSome
+
+/-- Classify a formal using the state signature alone. A signature made
+from a declared call need not carry the source's list of range modes. -/
+def EntrySig.captures {σ : StateSetting} (sig : EntrySig σ) (x : String) : Bool :=
+  sig.params.any fun (y, ty, ref) =>
+    y == x && ref && (σ.referent ty).any σ.capturesLength
+
 /-- The runtime witness for a direct count must be an ordinary range
 parameter. In particular an Entries parameter cannot use its stored list
 of places as a substitute for reading its KeySet. -/
@@ -469,7 +480,7 @@ def contractCount (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetti
   guard (c.params.contains x)
   let e ← f.lookup x
   let ty ← σ.referent e.ty
-  guard ((σ.entryElement ty).isNone && (σ.element ty).isSome)
+  guard (σ.capturesLength ty)
   f.retainedLength x
 
 /-- Instantiation at return uses the argument value [REL-3]. Only the
@@ -627,8 +638,7 @@ def ExitOccurrence.countDomain {σ : StateSetting} (sig : EntrySig σ)
   | .scopedDefined .postcondition i bs t, some (x, early) =>
     !bs.isEmpty && t.throughParameter? == some (x, early) &&
       bs.all (·.var != x) && (sig.ranges.lookup x).isSome &&
-      (sig.params.any fun (y, ty, ref) => y == x && ref && (σ.referent ty).any fun target =>
-        (σ.entryElement target).isNone && (σ.element target).isSome) &&
+      sig.captures x &&
       derives view (.defined .postcondition i t) &&
       derives view (.scopedDefined .postcondition i bs (.measure t "len"))
   | _, _ => false

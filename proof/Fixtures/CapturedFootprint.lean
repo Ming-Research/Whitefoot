@@ -1,3 +1,4 @@
+import Fixtures.ChapterSetting
 import Fixtures.Calls
 import Whitefoot.StateCallsAgree
 import Whitefoot.TypeProof.ActualCells
@@ -43,5 +44,23 @@ private def fieldBoundary : Boundary Ty Clause :=
 #guard !samePaths (runBoundary.contractPaths "r") (fieldBoundary.contractPaths "r")
 #guard (boundary (.named (.prelude "Entries") [Ty.u8] [] [])).contractPaths "r" ==
   [(false, [".", "len"])]
+
+-- The symbolic signature must classify the use independently. Giving it
+-- the boundary's answer would conceal a mismatch in either direction.
+private def signature (ty : MT) : EntrySig ChapterSettingCases.input.chapterSetting where
+  fn := "f"
+  params := [("r", ty, true)]
+  ranges := [("r", .run)]
+  ctx := {}
+  contract := { params := ["r"], result := "made", ensures := [],
+    requires := [.rel (.cmp .eq (.measure (.deref (.name "r")) "len") (.lit 64 false 2))] }
+
+private def statePaths (ty : MT) := (signature ty).contractPaths "r"
+
+#guard statePaths (.ref (.run false Ty.u8)) == runBoundary.contractPaths "r"
+#guard statePaths (.ref (.run true Ty.u8)) == runBoundary.contractPaths "r"
+#guard statePaths (.ref (.one (Ty.prelude "Entries" [Ty.u8]))) == [(false, [".", "len"])]
+#guard statePaths (.ref (.one arrayU8x4)) == [(false, [".", "len"])]
+#guard !samePaths (statePaths (.ref (.one (Ty.prelude "Entries" [Ty.u8])))) (runBoundary.contractPaths "r")
 
 end CapturedFootprint
