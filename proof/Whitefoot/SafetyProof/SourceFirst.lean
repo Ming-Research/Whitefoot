@@ -55,14 +55,17 @@ theorem Edge.hostOperands
     {caller offset target writes ends}
     (found : (R.params src).target caller offset = some target)
     (kind : target.kind = .host fn writes ends)
-    (passed : ∀ sig ty written d, DeclarationAgrees R src target sig ty written d →
+    (passed : ∀ sig ty written d,
+      R.declaration src target.name = some (sig, ty, written) →
+      (R.stateParams src).declared target.name = some d →
+      DeclarationAgrees R src target sig ty written d →
       ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
         HostSlots (R.setting src) child (child.reached dest) ty targets t) :
     CutOperands R src child f t (.finish (.host fn args false dest ps q)) := by
-  obtain ⟨sig, ty, written, d, declared, _, agreement⟩ := decls caller offset target found
+  obtain ⟨sig, ty, written, d, declared, state, agreement⟩ := decls caller offset target found
   have name := (agreement.host fn writes ends kind).1
+  obtain ⟨params, targets, actual, slots⟩ := passed sig ty written d declared state agreement
   rw [← name] at declared
-  obtain ⟨params, targets, actual, slots⟩ := passed sig ty written d agreement
   have selected := (agree b y child f t events fn args false dest ps q sig ty written
     (edge.runningFrom lookup frames) ((CutRow.path_runs path).trans (by rw [execRow]))
     declared params targets actual).2
