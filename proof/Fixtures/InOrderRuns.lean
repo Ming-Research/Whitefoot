@@ -119,8 +119,8 @@ private theorem emptyCut {r : StrandReach} {pt : P} {u : Store} {evs : List RowE
       simp only [Row.attemptsAll, Bool.and_eq_true] at checked
       repeat' split at ok <;> try contradiction
       all_goals
-        apply ih _ _ _ _ ok
-        simp_all only [reduceCtorEq]
+        refine ih _ _ _ ?_ ok
+        simp_all only [reduceCtorEq] <;> exact checked.2
 
 omit [PointReading P] [DecidableEq Ty] in
 private theorem noHead {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {q : Place} {o : ObjId} {t : Ty}

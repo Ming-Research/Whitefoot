@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.RowTyped
 import Whitefoot.CallProof.KeptPaths
 import Whitefoot.StateCode
 import Fixtures.Examples
@@ -315,6 +316,42 @@ example : ¬ FrozenFits reversed rt sample := by
   have eq := Held.owned.inj (Option.some.inj (root.symm.trans actual))
   subst v
   exact absurd ok (by decide +kernel)
+
+private def twoArrays : TypeCells String :=
+  { tc with fields := fun t => if t == "Pair" then ["Frozen<Bytes>", "Frozen<Bytes>"] else [] }
+
+private def bytes := OwnFixture.storage 1 1 0 [some (u8 7)]
+
+private def sharedChild : Store :=
+  { sample with roots := [(.binding act "f", .owned (.handle link)),
+    (.frozen link, .owned pair), (.frozen child, .owned bytes)] }
+
+private theorem sharedFits : FrozenFits twoArrays rt sharedChild :=
+  HandleTypes.fits_of_closed (claims := [(link, "Pair"), (child, "Bytes")]) (by decide +kernel)
+
+-- Use the second occurrence even though the first also finds the child.
+example : ∃ v, sharedChild.root? (.frozen child) = some (.owned v) ∧ fitsTy twoArrays "Bytes" v = true :=
+  sharedFits child "Bytes" (.nested (x := link) (t := "Pair") (v := pair) (l := [1])
+    (e := "Frozen<Bytes>") (.head (q := Place.binding act "f") rfl) rfl rfl rfl rfl)
+
+private def indexed : RPlace String :=
+  ⟨.binding "f", [.content, .field 1, .content, .index "Bytes" 0]⟩
+
+example : concretize twoArrays (fun _ => 0) sharedChild act indexed =
+    some (.one ((byte child).below (Layout.slotPath 0))) := by rfl
+#guard sharedChild.get? ((byte child).below (Layout.slotPath 0)) == some (.owned (u8 7))
+
+private def distinctChildren : Store :=
+  { sample with roots := [(.binding act "f", .owned (.handle link)),
+    (.frozen link, .owned (.agg false 0 (.full (.handle child) (.full (.handle other) .nil)))),
+    (.frozen child, .owned (u8 7)), (.frozen other, .owned bytes)] }
+
+example : FrozenFits tc rt distinctChildren :=
+  HandleTypes.fits_of_closed (claims := [(link, "Pair"), (child, "u8"), (other, "Bytes")])
+    (by decide +kernel)
+
+example : concretize tc (fun _ => 0) distinctChildren act indexed =
+    some (.one ((byte other).below (Layout.slotPath 0))) := by rfl
 
 end NestedTypes
 

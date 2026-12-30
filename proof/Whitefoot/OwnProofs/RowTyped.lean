@@ -47,6 +47,44 @@ theorem head_in_root {q : Place} (head : RowEdit.handleHead tc s rt q = some (o,
     exact (heldAt_value here).mp atRoot
   · cases head
 
+/-- A finite list of object and type pairs witnessing fit. Every declared
+frozen head must be listed and every child is checked at its own path.
+The list need not assign unique types to identities. -/
+def closedContents (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store)
+    (claims : List (ObjId × Ty)) : Bool :=
+  ((storedHandles tc rt s).all fun
+    | (x, .frozen, a) => claims.contains (x, a)
+    | _ => true) &&
+  claims.all fun (x, a) =>
+    match s.root? (.frozen x) with
+    | some (.owned v) => fitsTy tc a v && (frozenHandles tc a v).all claims.contains
+    | _ => false
+
+theorem fits_of_closed {claims : List (ObjId × Ty)} (ok : closedContents tc rt s claims = true) :
+    FrozenFits tc rt s := by
+  obtain ⟨heads, children⟩ := Bool.and_eq_true_iff.mp ok
+  intro x a found
+  have listed : (x, a) ∈ claims := by
+    induction found with
+    | @head q o t head =>
+      obtain ⟨⟨h, root⟩, mem⟩ := head_in_root head
+      have inStore : (o, ObjKind.frozen, t) ∈ storedHandles tc rt s :=
+        List.mem_flatMap.mpr ⟨(q.root, h), ov_root?_mem root, mem⟩
+      exact List.contains_iff_mem.mp (List.all_eq_true.mp heads _ inStore)
+    | @nested x t v l y e u _ root get ty kind ih =>
+      have row := List.all_eq_true.mp children (x, t) ih
+      dsimp only at row
+      rw [root] at row
+      have child : (y, u) ∈ frozenHandles tc t v :=
+        List.mem_filterMap.mpr ⟨l, mem_paths l v get, by simp [get, ty, kind]⟩
+      exact List.contains_iff_mem.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp row).2 _ child)
+  have row := List.all_eq_true.mp children (x, a) listed
+  dsimp only at row
+  split at row
+  · rename_i v root
+    exact ⟨v, root, (Bool.and_eq_true_iff.mp row).1⟩
+  · cases row
+
 omit [DecidableEq Ty] in
 /-- Recover the actual address of an enumerated frozen handle. -/
 theorem head_of_stored (listed : (o, ObjKind.frozen, t) ∈ storedHandles tc rt s) :
