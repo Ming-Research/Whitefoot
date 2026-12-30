@@ -1,3 +1,4 @@
+import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.SiteStates
 import Whitefoot.CertProofs
 
@@ -181,5 +182,58 @@ theorem selected_hold {v : SValuation} {entry now : Store} {history : σ.History
     change f.source = .type at ty
     rw [src] at ty
     cases ty
+
+theorem sources_facts {σ : StateSetting} {s : State σ} {v : SValuation}
+    {f : RelFrame σ.toRelSetting} {us : List ReadUse} (fs : List Fact)
+    (sources : FrameSources σ s v f us) : FrameSources σ { s with facts := fs } v f us := by
+  have targets : ∀ n x, ({ s with facts := fs } : State σ).targetsOf n x = s.targetsOf n x := by
+    unfold State.targetsOf
+    intro n
+    induction n with
+    | zero => exact fun _ => rfl
+    | succ n ih =>
+      intro x
+      simp only [State.targetsVia, ih]
+      rfl
+  refine ⟨sources.1, fun u hu => ⟨(sources.2 u hu).1, ?_⟩⟩
+  intro entry sel r ver root version reads
+  unfold State.readsTarget State.singleTarget State.hasAlternatives at reads
+  simp only [targets] at reads
+  obtain ⟨e, ty, lookup, referent, selected⟩ :=
+    (sources.2 u hu).2 entry sel r ver root version reads
+  refine ⟨e, ty, lookup, referent, ?_⟩
+  unfold SelectedSource
+  simp only [targets]
+  exact selected
+
+variable {v : SValuation} {fr : RelFrame σ.toRelSetting}
+
+theorem selected_sources {us : List ReadUse} (picked : rowProblem s o = some t)
+    (sources : FrameSources σ s v fr us) : FrameSources σ t v fr us := by
+  obtain ⟨fs, rfl⟩ := selected_facts picked
+  exact sources_facts fs sources
+
+theorem selected_model (picked : rowProblem s o = some t) (published : Published s.facts)
+    (model : ModelsUnder σ s fr v) : ModelsUnder σ t fr v := by
+  obtain ⟨_, rfl⟩ := selected_facts picked
+  obtain ⟨choices, bound, names, typed, roots, agree, valid⟩ := model
+  exact ⟨choices, bound, names, typed, roots, agree, selected_hold picked published valid⟩
+
+/-- Local soundness needs the publication invariant only at this state. -/
+theorem row_sound (laws : StateLaws σ) (published : Published s.facts)
+    (proved : rowDerives s o = true) (model : ModelsUnder σ s fr v)
+    (reads : frameReads σ fr o.rootReads = true) (sources : FrameSources σ s v fr o.readUses)
+    (constants : ConstantsInStore σ.toRelSetting fr) : ObligationHolds σ.toRelSetting fr o := by
+  unfold rowDerives at proved
+  cases picked : rowProblem s o with
+  | none => simp [picked] at proved
+  | some t =>
+    rw [picked] at proved
+    exact ObligationProblem.derives_sound laws t o fr v proved
+      (selected_model picked published model) reads (selected_sources picked sources) constants
+
+#print axioms origin
+#print axioms selected_hold
+#print axioms row_sound
 
 end Kernel.QuotientProof

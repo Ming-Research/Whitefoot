@@ -96,29 +96,6 @@ structure StepInputs (l : CertifiedAt) (prm : RowParams) (r : SoloReads src)
   scale : ∀ m e k, s.scaled = some (m, e, k) →
     FoldInputs (l.settingWith prm src r) st f m e ∧ ScaleInputs (l.scope prm src) f s m
 
-private theorem sources_facts {σ : StateSetting} {s : State σ} {v : SValuation}
-    {f : RelFrame σ.toRelSetting} {us : List ReadUse} (fs : List Fact)
-    (sources : FrameSources σ s v f us) : FrameSources σ { s with facts := fs } v f us := by
-  have targets : ∀ n x, ({ s with facts := fs } : State σ).targetsOf n x = s.targetsOf n x := by
-    unfold State.targetsOf
-    intro n
-    induction n with
-    | zero => exact fun _ => rfl
-    | succ n ih =>
-      intro x
-      simp only [State.targetsVia, ih]
-      rfl
-  refine ⟨sources.1, fun u hu => ⟨(sources.2 u hu).1, ?_⟩⟩
-  intro entry sel r ver root version reads
-  unfold State.readsTarget State.singleTarget State.hasAlternatives at reads
-  simp only [targets] at reads
-  obtain ⟨e, ty, lookup, referent, selected⟩ :=
-    (sources.2 u hu).2 entry sel r ver root version reads
-  refine ⟨e, ty, lookup, referent, ?_⟩
-  unfold SelectedSource
-  simp only [targets]
-  exact selected
-
 theorem stepAt (laws : StateLaws (siteStateSetting src))
     (ints : (siteStateSetting src).toRelSetting.IntsHaveNoParts)
     (model : ModelsUnder (siteStateSetting src) st f w)
@@ -157,7 +134,7 @@ theorem stepAt (laws : StateLaws (siteStateSetting src))
       obtain ⟨fs, rfl⟩ := QuotientProof.selected_facts selected
       obtain ⟨choices, bound, names, typed, roots, agree, _⟩ := model
       exact ObligationProblem.derives_sound laws { st with facts := fs } o f w proved
-        ⟨choices, bound, names, typed, roots, agree, valid⟩ reads (sources_facts fs sources) constants
+        ⟨choices, bound, names, typed, roots, agree, valid⟩ reads (QuotientProof.sources_facts fs sources) constants
 
 theorem stepsAtEntry {R : SoloReader src} {j : StepJudge} {b : Bool}
     {steps : List ProofUse} {rels : List Stated}
