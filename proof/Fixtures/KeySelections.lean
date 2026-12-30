@@ -345,6 +345,31 @@ private def afterIndex (ps : List Place) : Option (Bool × Nat × Nat) := do
   [afterIndex [], afterIndex [at_ "table"]]
   [some (false, 1, 0), some (true, 1, 1)]
 
+/-- The first borrow can also stop before a different argument. The
+second argument needs no inputs to reach its empty key. -/
+private def afterArgument (ps : List Place) : Option (Bool × Nat × Nat) := do
+  let (src, .node "call" kids) ← atomOf "use_both(left: &maps^[0_u64], right: &table[&names[0_u64..0_u64]])"
+    | none
+  let [(_, left), (_, right)] := callArgs kids | none
+  let scope := ["maps", "table", "names"].map fun x => (x, x)
+  let x := { types with literal := fun _ => some OwnFixture.cells.word }
+  let tape : Tape OwnFixture.T := [some (.run false), some .keyByte]
+  let walk := Walk.atoms x OwnFixture.cells params src scope 60 [left, right]
+  let .ok (_, []) := Walk.run walk tape | none
+  let s := (store {}).setRoot (at_ "maps").root (some (.range (at_ "table").run ps))
+  let row : Row Unit := withAtoms params src act scope 60 [left, right] fun _ => .finish (.goto ())
+  let reached ← match execRow {} row s [] with
+    | .ok .. => some true
+    | .stuck "a subscript past the elements of a range reference" => some false
+    | _ => none
+  let answers := (Row.keyInputs {} row s).map Prod.snd
+  let blocks := KeySite.formations { fn := "main", pos := [0] } act answers (Walk.sites walk tape) []
+  return (reached, answers.length, blocks.length)
+
+#eval OwnFixture.expectEq "a stopped borrow does not reach an empty key in the next argument"
+  [afterArgument [], afterArgument [at_ "other"]]
+  [some (false, 1, 0), some (true, 1, 1)]
+
 private def ran (set : Prelude.KeySet) (text : String) : Option (Row Unit × RowResult Unit) := do
   let (src, atom) ← atomOf text
   let row := withAtom paired src act names_ 60 atom keep
