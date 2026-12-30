@@ -64,6 +64,28 @@ def ContributionsAt (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Re
       (x.write = true → a.use.writes = true) ∧ a.place = some q ∧ view.loc g.point q = some loc' ∧
       view.value (ms j) g k.index q v ∧ loc.ReadsAs (r.val (ms t) fr) v (r.targets (ms t) fr) (view.targets (ms j) g) loc'
 
+/-- A site answers for the two paths it compares. Discard every
+other apart answer before interpreting the comparison in the row. -/
+private def onlyPair (ans : Query T → Bool) (ps : RPlace T × RPlace T) : Query T → Bool
+  | .apart x y => decide ((x, y) = ps) && ans (.apart x y)
+  | x => ans x
+
+omit [TypeSys T] in
+private theorem judge_pair {tc : TypeCells T} {ans : Query T → Bool} (a d : Loc T) :
+    judgeLoc tc (onlyPair ans (comparedPaths a d)) a d = judgeLoc tc ans a d := by
+  have steps : ∀ ps base as bs same, judgeSteps tc (onlyPair ans ps) base as bs same =
+      judgeSteps tc ans base as bs same := by
+    intro ps base as bs same
+    have eq : noApart (onlyPair ans ps) = noApart ans := by funext x; cases x <;> rfl
+    rw [← noApart_steps, eq, noApart_steps]
+  have check : ∀ x y, judge tc (onlyPair ans (x, y)) x y = judge tc ans x y := by
+    intro x y
+    unfold judge
+    rw [steps]
+    simp [onlyPair]
+  cases a <;> cases d <;>
+    simp only [judgeLoc, comparedPaths, Loc.known, separatedBefore, check, steps]
+
 /-- The joining valuation preserves positions used by the enclosing
 row. Only its reference comparisons come from the row. The other
 answers are read at the launch, with the two members' own offsets. -/
@@ -75,8 +97,9 @@ def ComparisonAt (prog : Prog T K) (r : Realization T SourcePt) (J : Judges Q)
     let o := r.states fn i
     let ans := view.answers g.point ask p q
     view.cells g.point = o.tc ∧
-    (∀ x, x.isApart = false → ans x = true → view.Holds m g val x → x.holds o.tc val m.store g.act = true) ∧
-    (∀ x y, ans (.apart x y) = true → rowApart f.boundary o x y = true) ∧
+    (∀ x : Query T, x.isApart = false → ans x = true → view.Holds m g val x → x.holds o.tc val m.store g.act = true) ∧
+    (let ps := comparedPaths (a.mapSyms (view.side p q false)) (d.mapSyms (view.side p q true))
+     ans (.apart ps.1 ps.2) = true → rowApart f.boundary o ps.1 ps.2 = true) ∧
     ∀ mode cv name ts, (mode, cv) ∈ comparedCovers f.boundary → cv.root = .refParam name →
       o.resolve cv = some (.path ⟨.refParam name, ts⟩) → SamePositions val (r.val m g) ts ts
 
@@ -162,7 +185,7 @@ private theorem compared_touches (H : Setting prog c r env e ms n)
   obtain ⟨left, right⟩ := facts.joins _ _ _ _ _ _ _ comp
   obtain ⟨cellsEq, answers, rows, offsets⟩ := align _ _ _ _ at_ _ _ _ _ _ _ _ comp
   have judged := (sep _ _ _ _ _ _ _ pair).resolve_left (Bool.eq_false_iff.mp (facts.made _ _ _ _ _ _ _ comp))
-  rw [cellsEq] at judged
+  rw [cellsEq, ← judge_pair] at judged
   have lt := L.begins.lt
   have le := Nat.le_of_lt lt
   have running := L.begins.begins.running
@@ -176,8 +199,7 @@ private theorem compared_touches (H : Setting prog c r env e ms n)
   have proof : Grounded (r.states fn i) val (ms j).store now g.act
       (loc.mapSyms (view.side q q' false)) (loc'.mapSyms (view.side q q' true)) := by
     refine grounded_answers transferred (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
-      ?_ ?_ (H.cells fn i) held (fun x no yes => answers x no yes (facts.answers _ _ _ _ _ _ _ comp x no yes))
-      rows judged ?_
+      ?_ ?_ (H.cells fn i) held ?_ ?_ judged ?_
     · intro x a u v param opened hu hv
       unfold now at hu hv
       rw [rootSel_recall] at hu hv
@@ -186,6 +208,19 @@ private theorem compared_touches (H : Setting prog c r env e ms n)
       unfold now at hu hv
       rw [rootSel_recall] at hu hv
       exact (H.kept _ le).2.2 st.id st g fn i a a' t t' u v running at_.site one two diff hu hv
+    · intro x no yes
+      have original : view.answers g.point ask q q' x = true := by
+        cases x <;> first | exact yes | cases no
+      exact answers x no original (facts.answers _ _ _ _ _ _ _ comp x no original)
+    · intro x y yes
+      obtain ⟨eq, given⟩ := Bool.and_eq_true_iff.mp yes
+      have same := of_decide_eq_true eq
+      have hx := congrArg Prod.fst same
+      have hy := congrArg Prod.snd same
+      change x = _ at hx
+      change y = _ at hy
+      subst x y
+      exact rows given
     · obtain ⟨x, hx, nx⟩ := A.named
       obtain ⟨x', hx', nx'⟩ := B.named
       intro b b' e₁ e₂
