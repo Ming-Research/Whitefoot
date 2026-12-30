@@ -385,3 +385,89 @@ theorem ordered_path (prm : RowParams) (src : Source) (f : SourceFn) (path : Lis
 #print axioms ordered_path
 
 end Kernel.SoloTable
+
+namespace Kernel.SoloTable
+
+variable {σ : StateSetting}
+
+private def PrivateHeader (c : SrcCode σ) (p e : SPt) (acts : List (Act σ)) (h : HeaderInfo) : Prop :=
+  c.table.find? (·.1 == p) =
+    some (p, .header e acts { h with writes := [], summaries := [], invariants := [] }) ∧
+  ∀ x ∈ c.nexts, x.1 ≠ p
+
+private theorem PrivateHeader.without {c : SrcCode σ} {p e : SPt} {acts : List (Act σ)}
+    {h : HeaderInfo} (base : PrivateHeader c p e acts h) (drop : List (SPt × Nat)) :
+    PrivateHeader (c.without drop) p e acts h := by
+  unfold SrcCode.without
+  split
+  · exact base
+  refine ⟨?_, base.2⟩
+  simp only [List.find?_map, Function.comp_def, base.1]
+  <;> rfl
+
+private theorem PrivateHeader.withholding {c : SrcCode σ} {p e : SPt} {acts : List (Act σ)}
+    {h : HeaderInfo} (base : PrivateHeader c p e acts h) (w : Withheld) :
+    PrivateHeader (c.withholding w) p e (acts.map (Act.withholding w.rows)) h := by
+  unfold SrcCode.withholding
+  split
+  · rename_i empty
+    subst w
+    have same : Act.withholding (σ := σ) [] = id := by
+      funext a
+      cases a <;> rfl
+    change PrivateHeader c p e (acts.map (Act.withholding [])) h
+    rw [same, List.map_id]
+    exact base
+  have prev := base.without w.headers
+  constructor
+  · simp only [List.find?_map, Function.comp_def, prev.1]
+    <;> rfl
+  · intro x hx
+    obtain ⟨⟨q, ins⟩, mem, rfl⟩ := List.mem_map.mp hx
+    exact prev.2 _ mem
+
+private theorem no_next {α : Type} (xs : List (SPt × α)) (p : SPt)
+    (away : ∀ x ∈ xs, x.1 ≠ p) : xs.lookup p = none := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    have ne : (p == x.1) = false := by simpa using (away x List.mem_cons_self).symm
+    have tail := ih fun y mem => away y (List.mem_cons_of_mem _ mem)
+    cases x
+    simp [List.lookup, ne, tail]
+
+/-- Remove the enclosing loop's carried evidence while retaining its
+preheader input, counted binder and original action order. -/
+theorem iteration_entry {src : Source} (c : SrcCode (siteStateSetting src)) (fn : String)
+    (q : SPos) (w : Withheld) (e : SPt) (acts : List (Act (siteStateSetting src))) (h : HeaderInfo)
+    (found : c.table.find? (·.1 == ({ fn, pos := q, tag := "header" } : SPt)) =
+      some ({ fn, pos := q, tag := "header" }, .header e acts h)) :
+    let p : SPt := { fn, pos := q, tag := "header" }
+    let code := (enterAlone src fn c (.iteration q)).withholding w
+    SymCode.into code p = .header e (acts.map (Act.withholding w.rows))
+      { h with writes := [], summaries := [], invariants := [] } ∧
+    SymCode.nextInputs code p = [] := by
+  intro p code
+  have base : PrivateHeader ((SoloMember.iteration q).code fn c) p e acts h := by
+    constructor
+    · simp only [SoloMember.code, p, List.find?_map, Function.comp_def, found,
+        Option.map_some, beq_self_eq_true, ↓reduceIte]
+    · intro x hx
+      exact bne_iff_ne.mp (List.mem_filter.mp hx).2
+  have entered : PrivateHeader (enterAlone src fn c (.iteration q)) p e acts h := by
+    unfold enterAlone
+    split
+    · exact base
+    · exact base.without _
+  have final := entered.withholding w
+  constructor
+  · change ((code.table.find? (·.1 == p)).map (·.2)).getD (.step p []) = _
+    rw [final.1]
+    rfl
+  · change (code.nexts.lookup p).getD [] = []
+    rw [no_next code.nexts p final.2]
+    rfl
+
+#print axioms iteration_entry
+
+end Kernel.SoloTable
