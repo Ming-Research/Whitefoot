@@ -169,10 +169,7 @@ theorem before_writes (h : DescribePremises w permits src env start received)
     (StateHeld.host_held atomicStackHolds real (Realized.run_running.mpr run) stack row.row p listed) ids
   rw [ExitOthers.strand_id row.running] at read
   have away := WaysKept.host_off_hole h free reach row mem
-  have same := initially.1 p (by
-    intro d hd empty
-    obtain rfl := List.mem_singleton.mp hd
-    exact away empty)
+  have same := BodyStoresAgree.single_read (dest := dest) initially p away
   obtain ⟨v, value⟩ := WaysKept.host_filled h free reach row mem
   exact ⟨writable_before (dest := dest) initially away kept read,
     same.trans (get?_same kept (q := p) read).symm, v, same.trans value⟩

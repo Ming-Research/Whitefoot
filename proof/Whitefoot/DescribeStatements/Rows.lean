@@ -39,6 +39,14 @@ def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control 
   | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.writes = true → x.place.overlaps q = false) →
       t.get? q = store.get? q
 
+/-- The read comparison used by a host argument and its postconditions. -/
+theorem BodyStoresAgree.single_read {a b : Store} {dest : Place} (same : BodyStoresAgree a b [dest])
+    (p : Place) (away : b.get? dest = none → dest.overlaps p = false) : a.get? p = b.get? p := by
+  apply same.1
+  intro d hd empty
+  obtain rfl := List.mem_singleton.mp hd
+  exact away empty
+
 /-- What the evaluation of a call's arguments gives, of a row at a point that
 makes a call: from the row's arrival `a` the acts before the call are taken to
 `a1`, and the values the call is given are the row's. Those acts make no

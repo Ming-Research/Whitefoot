@@ -147,7 +147,7 @@ theorem call_ended {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     exact given.2.2.2.2.2
   · rintro fn actual waits dest writes next rfl
     have given := argued fun _ _ eq => by cases eq
-    refine ⟨given.2.2.2.2.1, ?_⟩
+    refine ⟨BodyStoresAgree.single_read (dest := dest) given.2.2.2.2.1, ?_⟩
     intro before' info' after' st' into state
     rw [at_.into] at into
     rw [at_.state] at state
