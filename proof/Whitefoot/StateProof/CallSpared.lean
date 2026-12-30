@@ -221,6 +221,45 @@ theorem protectedApart_call {st : State σ} {a : ArrivalAt σ} {d : FormalReads}
 variable [TypeSys T] [ContractReads K] {self : Boundary T K} {o : OverlapAt T} {s : Store} {act : ActId}
   {rt : Root → Option T} {S : State σ} {a : ArrivalAt σ} {d : FormalReads} {ty : σ.Ty} {t u : T} {h : Held} {x : Sel}
 
+/-- A write through a different parameter either spares the observation or
+writes the length used by a lookup. Keep the compared path and its standing
+prefix so that the lookup can be checked against the change of length. -/
+theorem formal_call_observation (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
+    (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
+    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
+    (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {p : Place}
+    (writable : CallWritable tc rt a.store p) {y : String} (ne : y ≠ d.parameter)
+    (source : Placed self o val s act y p)
+    {part : ObservedPart} {z : Place}
+    (member : part ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h))
+    (physical : physicalObservation h part = some z) :
+    Spared p part z ∨ ∃ (c : Place) (ts : List (StepR T)) (k : Nat) r rest i bit v code, p = c.below [Layout.len] ∧
+      (v, code) ∈ comparedCovers self ∧ o.resolve code = some (.path ⟨.refParam d.parameter, ts⟩) ∧
+      FromTyped tc u x ts ∧ (⟨.refParam d.parameter, ts.take k⟩ : RPlace T).Stands tc val s act (.one c) ∧
+      ts[k]? = some r ∧ z = c.below (Layout.len :: rest) ∧ part.lookup = some (i, bit) ∧
+      LookupPosition val r i := by
+  subst cells
+  obtain ⟨q, entered, under⟩ := source
+  obtain ⟨ts, typed, ⟨sidesteps, origin⟩, found⟩ := observed_found (val := val) lawful wrote F.sel F.mode F.fit F.comes
+    (P := fun ts => Sidesteps o.tc val s D q x ts ∧
+      (ts = [.measure (Layout.len + 1)] ∨ ∃ v c, (v, c) ∈ comparedCovers self ∧
+        o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩)))
+    (formal_paths F whole below since ne entered) part member (F.typed part member) z physical
+  rcases spared_or_word sidesteps.1 sidesteps.2.1 under found with spared | word
+  · exact Or.inl spared
+  rcases writable with address | ⟨c, b, e, addr, elem, rfl⟩
+  · exact Or.inl (Spared.of_apart (word_away sidesteps.1 under address word))
+  rcases length_spared typed sidesteps under addr elem word with
+    ⟨k, r, rest, i, bit, stands, step, place, lookup, pos⟩ | off
+  · rcases origin with rfl | ⟨v, code, mem, res⟩
+    · cases k with
+      | zero => cases step; cases pos
+      | succ k => cases step
+    have nd : .deref ∉ ts.take k := fun hm => Bool.false_ne_true (typed.plain _ (List.mem_of_mem_take hm))
+    exact Or.inr ⟨c, ts, k, r, rest, i, bit, v, code, rfl, mem, res, typed, stands_of F.root nd stands,
+      step, place, lookup, pos⟩
+  · exact Or.inl (Spared.of_apart off)
+
 /-- `formal_spared` of a call's write, which may be of a length. -/
 theorem formal_spared_call (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
@@ -230,7 +269,7 @@ theorem formal_spared_call (lawful : LawfulCells tc) (cells : o.tc = tc) {D : Li
     (source : Placed self o val s act y p) : protectedApart S a d ver p (atCall := true) = true := by
   refine protectedApart_call F.held hty F.typed fun part member _ z physical => ?_
   rcases formal_call_observation lawful cells wrote F whole below since writable ne source member physical with
-    spared | ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, lookup, _⟩
+    spared | ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, lookup, _⟩
   · exact .inr spared
   · exact .inl (by rw [lookup]; rfl)
 
