@@ -203,7 +203,7 @@ theorem MemberInputs.common_write (I : MemberInputs c env r J view ms p)
     have len : v.length = y.length := by rw [L.id, R.id]; simp
     exact diff (Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm))
   have beforeWrite := cut.before_other run lt less made prior distinct (Nat.le_refl u)
-  have free := cut.before_other run lt less made prior distinct (Nat.le_of_lt L.begins.lt)
+  have free := R.within (Nat.lt_trans R.begins.lt bound) |>.free_of_descendant run cut bound prior vz
   have early := Nat.lt_trans L.begins.lt less
   have left := L.within (Nat.lt_trans early lt)
   have right := R.within (Nat.lt_trans early lt)
