@@ -626,7 +626,8 @@ fn nominal_work_within_the_limit() {
     for pair in counts.windows(2) {
         let (small, large) = (pair[0], pair[1]);
         assert!(
-            large.shapes <= 3 * small.shapes
+            small.buckets > 0 && large.buckets <= 3 * small.buckets
+                && large.shapes <= 3 * small.shapes
                 && large.pairs <= 3 * small.pairs
                 && large.probes <= 3 * small.probes
                 && large.objects <= 3 * small.objects,

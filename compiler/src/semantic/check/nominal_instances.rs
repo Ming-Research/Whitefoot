@@ -19,6 +19,13 @@ use super::{
     CheckStop, Checker, ConstructorTemplate, NominalTemplate, PreludeType,
 };
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Family {
+    Different,
+    Physical,
+    Both,
+}
+
 impl<'unit> Checker<'_, 'unit> {
     /// Scratch inventory for selector signatures. Invalid source templates
     /// are unavailable only to signatures that name them; unrelated nominal
@@ -1532,75 +1539,97 @@ impl<'unit> TypeContext<'unit> {
             shape,
         }))
     }
-    /// [S20] where each nominal instance's region axis leaves the program.
-    ///
-    /// Two instances share a representation when their region-erased source
-    /// families and complete reclamation graphs agree. Region identity is
-    /// proof-only, but the store's release class still selects runtime work.
-    /// This table uses declaration-level classes; physical specialization
-    /// interprets those classes in each accepted call's closed environment.
-    pub(super) fn nominal_lowering_aliases(&self) -> Result<Vec<NominalId>, CheckStop> {
-        self.nominal_aliases(true)
-    }
-    /// The region-erased source/type family used to select a release-class
-    /// specialization after semantic acceptance. Unlike the ordinary
-    /// lowering alias, this deliberately ignores a Box or Vector release
-    /// class; the physical specialization key restores those classes before
-    /// any IR type or cleanup action is selected.
-    pub(super) fn nominal_physical_aliases(&self) -> Result<Vec<NominalId>, CheckStop> {
-        self.nominal_aliases(false)
-    }
-    fn nominal_aliases(&self, release_sensitive: bool) -> Result<Vec<NominalId>, CheckStop> {
-        let mut aliases = Vec::with_capacity(self.nominals.len());
-        for index in 0..self.nominals.len() {
-            let id = NominalId(
-                u32::try_from(index).map_err(|_| SemanticCompilerFailure::CounterOverflow)?,
-            );
-            let mut alias = id;
-            for earlier in 0..index {
-                #[cfg(test)]
-                super::instance_work::add(|c| c.pairs += 1);
-                let candidate = NominalId(
-                    u32::try_from(earlier).map_err(|_| SemanticCompilerFailure::CounterOverflow)?,
-                );
-                if self.nominals_share_region_erased_family(id, candidate, release_sensitive)? {
-                    alias = candidate;
-                    break;
+    /// Only the name graph is needed for bucketing. Arguments precede
+    /// their applications, even where a field points back to its owner.
+    /// Equal buckets still need the complete field and release comparison.
+    fn family_bucket(&self, id: NominalId, earlier: &[u64]) -> Result<u64, CheckStop> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        use super::generics::GenericArgument;
+
+        let mut hash = DefaultHasher::new();
+        let child = |ty: CheckedType, hash: &mut DefaultHasher| -> Result<(), CheckStop> {
+            std::mem::discriminant(&ty).hash(hash);
+            match ty {
+                CheckedType::Nominal(id) => earlier.get(id.0 as usize)
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?.hash(hash),
+                // Their element ids can differ within a physical family.
+                CheckedType::Array { .. } | CheckedType::Buffer { .. }
+                | CheckedType::Window { .. } | CheckedType::Segments { .. } => {}
+                _ => ty.hash(hash),
+            }
+            Ok(())
+        };
+        if let CheckedNominalKind::Box { content, .. } = self.nominal(id)?.kind {
+            // Owned and frozen cells can share a physical family.
+            0_u8.hash(&mut hash);
+            child(content.read(), &mut hash)?;
+        } else if let Some((template, substitution)) = self.source_nominal_instance_entry(id)? {
+            1_u8.hash(&mut hash);
+            template.hash(&mut hash);
+            for (key, argument) in substitution.entries() {
+                key.hash(&mut hash);
+                match argument {
+                    GenericArgument::Type(ty) => child(*ty, &mut hash)?,
+                    _ => argument.hash(&mut hash),
                 }
             }
-            aliases.push(alias);
+        } else if let Some(prelude) = self.prelude_type(id) {
+            2_u8.hash(&mut hash);
+            std::mem::discriminant(&prelude).hash(&mut hash);
+            match prelude {
+                PreludeType::Option(value) => child(value, &mut hash)?,
+                PreludeType::Result(ok, error) => {
+                    child(ok, &mut hash)?;
+                    child(error, &mut hash)?;
+                }
+                _ => {}
+            }
+        } else {
+            3_u8.hash(&mut hash);
+            self.result_list_ordinal_names(id).hash(&mut hash);
         }
-        Ok(aliases)
+        Ok(hash.finish())
     }
-    /// [S20] whether two nominals are two names for one representation that
-    /// differ in their regions alone.
-    ///
-    /// The same name shape — one source declaration at two regions, one
-    /// prelude shape over two region-blind-equal arguments, one result list
-    /// [REL-3] with the same ordinal names, or one `box`
-    /// [STOR-2] — and the same lowered content: a region names a store for
-    /// the proof, so two such nominals are two checked types and one IR
-    /// nominal. The content comparison is what keeps a difference the run
-    /// time *can* see out of the relation — a run or box's release class is
-    /// read off its region's own declaration [PROV-6]. Representation aliasing
-    /// keeps those classes distinct; the release-insensitive formation view
-    /// compares only the structural family.
-    ///
-    /// The relation reaches beyond a source instance because a call's region
-    /// substitution does: a callee returning `own Option<BlockPool<'s>>`
-    /// hands its caller an `Option<BlockPool<'a>>` [FN-2], and a multi-result
-    /// callee hands back its result-list nominal with every ordinal
-    /// substituted, so those two classes meet at the same boundary a source
-    /// instance does.
-    fn nominals_share_region_erased_family(
-        &self,
-        left: NominalId,
-        right: NominalId,
-        release_sensitive: bool,
-    ) -> Result<bool, CheckStop> {
-        if left == right {
-            return Ok(false);
+
+    /// Select the earliest physical match and the earliest match that
+    /// also shares all release actions. Hash iteration never orders ids.
+    pub(super) fn nominal_aliases(&self) -> Result<(Vec<NominalId>, Vec<NominalId>), CheckStop> {
+        let mut buckets = HashMap::<u64, Vec<NominalId>>::new();
+        let mut keys = Vec::with_capacity(self.nominals.len());
+        let mut lowering = Vec::with_capacity(self.nominals.len());
+        let mut physical = Vec::with_capacity(self.nominals.len());
+        for nominal in &self.nominals {
+            let id = nominal.id;
+            let key = self.family_bucket(id, &keys)?;
+            keys.push(key);
+            let candidates = buckets.entry(key).or_default();
+            let mut first = None;
+            let mut exact = id;
+            #[cfg(test)]
+            super::instance_work::add(|c| c.buckets += 1);
+            for &candidate in candidates.iter() {
+                #[cfg(test)]
+                super::instance_work::add(|c| c.pairs += 1);
+                match self.nominal_family(id, candidate)? {
+                    Family::Different => continue,
+                    Family::Physical => {
+                        first.get_or_insert(candidate);
+                    }
+                    Family::Both => {
+                        exact = candidate;
+                        break;
+                    }
+                }
+            }
+            lowering.push(exact);
+            physical.push(first.unwrap_or(exact));
+            candidates.push(id);
         }
+        Ok((lowering, physical))
+    }
+
+    fn nominal_family(&self, left: NominalId, right: NominalId) -> Result<Family, CheckStop> {
+        let mut family = Family::Both;
         // Every obligation is a pair of nodes in the finite checked type
         // graph. Visit each pair once, including recursive boxes, and finish
         // every reachable obligation. Neither depth nor traversal order can
@@ -1618,7 +1647,7 @@ impl<'unit> TypeContext<'unit> {
                     .nominals_have_same_region_erased_shape(
                         left,
                         right,
-                        release_sensitive,
+                        &mut family,
                         &mut pending,
                     )?,
                 (
@@ -1660,16 +1689,16 @@ impl<'unit> TypeContext<'unit> {
                 _ => false,
             };
             if !same {
-                return Ok(false);
+                return Ok(Family::Different);
             }
         }
-        Ok(true)
+        Ok(family)
     }
     fn nominals_have_same_region_erased_shape(
         &self,
         left: NominalId,
         right: NominalId,
-        release_sensitive: bool,
+        family: &mut Family,
         pending: &mut Vec<(CheckedType, CheckedType)>,
     ) -> Result<bool, CheckStop> {
         // Box content lives in the kind, rather than in fields. The ordinary
@@ -1681,7 +1710,10 @@ impl<'unit> TypeContext<'unit> {
                 CheckedNominalKind::Box { content: right, .. },
             ) => {
                 pending.push((left.read(), right.read()));
-                return Ok(!release_sensitive || left.release() == right.release());
+                if left.release() != right.release() {
+                    *family = Family::Physical;
+                }
+                return Ok(true);
             }
             (CheckedNominalKind::Box { .. }, _) | (_, CheckedNominalKind::Box { .. }) => {
                 return Ok(false);

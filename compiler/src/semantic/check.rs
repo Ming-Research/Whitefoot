@@ -1479,6 +1479,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .declarations
             .wait_report_sources(&functions, &executable_functions);
 
+        let (nominal_lowering_alias, nominal_physical_alias) = self.types.nominal_aliases()?;
         Ok(CheckedProgramData {
             nominals: self.types.nominals.clone(),
             nominal_confinement: self
@@ -1492,8 +1493,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .collect::<Result<_, _>>()?,
             elements: self.types.elements.clone(),
             executable_nominals,
-            nominal_lowering_alias: self.types.nominal_lowering_aliases()?,
-            nominal_physical_alias: self.types.nominal_physical_aliases()?,
+            nominal_lowering_alias,
+            nominal_physical_alias,
             constants: self.types.checked_constants.clone(),
             nominal_spellings: (0..self.types.nominals.len())
                 .map(|index| {

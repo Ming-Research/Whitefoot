@@ -1848,6 +1848,7 @@ pub(crate) mod counted {
         pub(crate) expansions: usize,
         /// The bytes of text the identities of substitutions took.
         pub(crate) identity_bytes: usize,
+        pub(crate) buckets: usize,
         pub(crate) pairs: usize,
         pub(crate) shapes: usize,
         pub(crate) probes: usize,
