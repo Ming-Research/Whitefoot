@@ -31,7 +31,7 @@ theorem Located.absent (h : Located c m) {a : ActId} (gone : a ∉ m.store.acts)
       rintro d e ⟨f, hf, rfl, _⟩ rfl
       exact gone (h.inv.alive s hs _ (owned_frame hf))
     have stay : x.2.exchange x.1 (.binding a n) = .binding a n := by
-      simp only [MemberAt.exchange, swapOwner, if_neg (away base), if_neg (away (homes n).base)]
+      simp only [MemberAt.exchange, swapOwner, ite_eq_right (away base), ite_eq_right (away (homes n).base)]
     change viewNames xs (x.2.exchange x.1 _) = _
     rw [stay]
     exact ih fun _ hx => sub (List.mem_cons_of_mem _ hx)
@@ -168,6 +168,47 @@ private theorem viewedActs (c : SiteCode) (t : Machine SourcePt) :
   unfold Machine.asStatements
   split <;> rfl
 
+theorem outsideEntries (h : Located c m) {from_ : StepSource} (step : stepAt b env m from_ = some u)
+    {o : StrandId} {es : Launch.Entries SourcePt} (installed : Launch.Installed m u o false es [] m.store)
+    {a : ActId} (bound : Allocated m a) (n : String) :
+    ∀ j, j < es.length → ∀ name : String,
+      (Place.binding a n).root ≠ .binding (o ++ [(m.counts o).started + j], 0) name := by
+  intro j hj name eq
+  have same := (Root.binding.inj eq).1
+  subst a
+  have fresh := installed.entry j es[j] (List.getElem?_eq_getElem hj)
+  exact ((stepAt_rel h.inv.inv step).numbered _ fresh.2.2.1).elim fresh.2.1 (fun no => no bound)
+
+/-- At an old physical root the launch does not change the value. -/
+theorem installedRoot (h : Located c m) {from_ : StepSource} (step : stepAt b env m from_ = some u)
+    {o : StrandId} {es : Launch.Entries SourcePt} (installed : Launch.Installed m u o false es [] m.store)
+    {q : Root} (bound : ∀ a n, q = .binding a n → Allocated m a) :
+    u.store.root? q = m.store.root? q := by
+  have away : ∀ j, j < es.length → ∀ name : String,
+      q ≠ .binding (o ++ [(m.counts o).started + j], 0) name := by
+    intro j hj name eq
+    exact outsideEntries h step installed (bound _ _ eq) name j hj name rfl
+  let p : Place := ⟨q, []⟩
+  have agrees := installed.agrees p away
+  exact (agrees.2 p (by simp [Place.covers, p])).symm
+
+/-- The old and new physical slots may differ. Compare their values under
+the two readings, including all the references inside a range. -/
+theorem viewedRoot (some_ : c.sites.isEmpty = false) {r q q' : Root}
+    (before : viewNames m.running q = r) (after : viewNames u.running q' = r)
+    (same : u.store.root? q' = m.store.root? q)
+    (targets : ∀ v, m.store.root? q = some v → ∀ t ∈ v.rootsNamed,
+      viewNames u.running t = viewNames m.running t) :
+    (u.asStatements c).store.root? r = (m.asStatements c).store.root? r := by
+  have old := Store.root?_renamed (viewNames_injective m.running) m.store q
+  have new := Store.root?_renamed (viewNames_injective u.running) u.store q'
+  rw [before] at old
+  rw [after, same] at new
+  simp only [Machine.asStatements, some_, Bool.false_eq_true, ↓reduceIte, Machine.asSource, old, new]
+  cases hit : m.store.root? q with
+  | none => rfl
+  | some v => exact congrArg some (Held.renamed_agree (targets v hit))
+
 theorem launchActs {ty : SourceTyping} {prior : ReadOrigins.History}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
     (texts : ReaderTexts b.code.base.params b.code.base.source)
@@ -184,18 +225,14 @@ theorem launchActs {ty : SourceTyping} {prior : ReadOrigins.History}
   rw [viewedActs, viewedActs]
   have h := located accepts formed texts once (newest_reached ex) ordered
   have bound := readAllocated accepts formed texts once entry rows ex ordered (h.launchLive ready run) read
-  have away : ∀ j, j < es.length → ∀ name : String,
-      (Place.binding a n).root ≠ .binding (o ++ [(m.counts o).started + j], 0) name := by
-    intro j hj name eq
-    have same := (Root.binding.inj eq).1
-    subst a
-    have fresh := installed.entry j es[j] (List.getElem?_eq_getElem hj)
-    exact ((stepAt_rel h.inv.inv step).numbered _ fresh.2.2.1).elim fresh.2.1 (fun no => no bound)
+  have away := outsideEntries h step installed bound n
   have eq := (installed.agrees _ away).1
   have same : m.store.acts.contains a = u.store.acts.contains a := by
     simpa [Store.placeExists, Store.rootExists, Place.binding] using eq
   rw [← List.contains_iff_mem, ← List.contains_iff_mem, same]
 
+#print axioms installedRoot
+#print axioms viewedRoot
 #print axioms readAllocated
 #print axioms launchActs
 
