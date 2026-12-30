@@ -205,3 +205,64 @@ theorem PassedOut.entries {site : SourceSite} {fn : SourceFn} {pt : SourcePt} {a
 #print axioms PassedOut.entries
 
 end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+variable {code : SiteCode} {m n : Machine SourcePt} {es : Launch.Entries SourcePt}
+  {c : Started SiteCode} {env : Env} {L : Ledger} {t : Strand SourcePt}
+  {f : Frame SourcePt} {fs : List (Frame SourcePt)} {store : Store}
+  {evs : List RowEvent} {cells : List Cell} {q : SourcePt}
+
+/-- Split on the actual allocated index, so an older binding need
+not be disjoint from any of the places selected by the arguments. -/
+theorem Stored.installed {o : StrandId} {taken : Bool}
+    (before : Stored code store) (passed : ∀ e ∈ es, PassedOut code e.2)
+    (installed : Launch.Installed m n o taken es [] store) :
+    Stored code n.store := by
+  intro a r out h lookup
+  by_cases fresh : ∃ j, j < es.length ∧ a = (o ++ [(m.counts o).started + j], 0)
+  · obtain ⟨j, lt, rfl⟩ := fresh
+    have entry : es[j]? = some es[j] := List.getElem?_eq_getElem lt
+    rw [installed.argsAll j _ entry r (by simp)] at lookup
+    have empty : Stored code {} := by
+      intro _ _ _ _ absent
+      cases absent
+    exact empty.bind _ (passed _ (List.mem_of_getElem? entry)) _ r out h lookup
+  · have keep := installed.agrees (Place.binding a r) (by
+      intro j lt name eq
+      exact fresh ⟨j, lt, (Root.binding.inj eq).1⟩)
+    have same : store.root? (.binding a r) = n.store.root? (.binding a r) :=
+      keep.2 _ (ov_covers_refl _)
+    exact before a r out h (same.trans lookup)
+
+theorem Stored.launch (ok : ReferenceRun c.code) (names : sourceNames c.code = true)
+    (past : Followed c env m L) (before : Stored c.code m.store)
+    (passed : PassedOut c.code f.point.refs)
+    (run : Launch.Running c env m t f fs store evs (.overlap es cells q))
+    (step : stepBy c env m t.id = some n) : Stored c.code n.store := by
+  obtain ⟨s, here, ⟨fn, _, made⟩, accum, row⟩ := SiteCode.launch_row (c := c.code) run.row
+  have mem := List.mem_of_find?_eq_some here
+  have form := eq_of_beq (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.rows s mem)).1
+  rw [form] at made
+  have inputs := PassedOut.entries (site := s) (fn := fn) (pt := f.point) (act := f.act)
+    names passed form made
+  have empty : s.cells c.code.base.params c.code.base.source = [] :=
+    List.isEmpty_iff.mp (List.all_eq_true.mp ok.direct s mem)
+  have noCells : cells = [] := by simp [accum, SourceSite.launchCells, empty]
+  have result := run.row
+  change execRow t.reach (Code.rowAt c.code f.point f.act) m.store [] = .ok store evs _ at result
+  rw [row] at result
+  simp only [execRow] at result
+  cases result
+  have valid := Launch.reachedValid past.reached
+  cases choice : env.overlap f.origin (m.counts f.origin).sites with
+  | false => exact before.installed inputs (Launch.orderedLaunch valid run choice step).1
+  | true =>
+    have parent := (Launch.takenExact run choice step).parentAt (List.mem_of_find?_eq_some run.lookup) rfl
+    have installed := (Launch.takenLaunch valid run choice step parent rfl).1
+    rw [noCells] at installed
+    exact before.installed inputs installed
+
+#print axioms Stored.launch
+
+end Kernel.ReferenceRoots
