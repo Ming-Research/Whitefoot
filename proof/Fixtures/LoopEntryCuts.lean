@@ -74,6 +74,45 @@ example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgra
       ∃ b ∈ body.row, b.cat = .writes ∧ b.path.param = d.parameter :=
   row.header_declaration H hg name into entry formal mem kind fn written
 
+example {R : Reader} {src : SourceProgram} {f : SourceFn} {p : SPt}
+    {hs : List (SPt × HeaderInfo)} {st : State (R.setting src)}
+    (accepts : R.Accepts src) (reads : R.Reads src) (hf : f ∈ (R.source src).fns)
+    (atInput : ((buildFn (R.params src) (R.stateParams src) (R.source src) f []).statesWith hs).lookup p =
+      some st) :
+    ∃ actual, R.stateAt src p = some actual ∧ ∃ i,
+      transfer (R.setting src) (fun _ _ => false)
+        (fun q => ((buildFn (R.params src) (R.stateParams src) (R.source src) f []).statesWith hs).lookup q)
+        i = some st ∧
+      (i = SymCode.into (R.symbolic src) p ∨ ∃ e acts h h',
+        i = .header e acts h ∧ SymCode.into (R.symbolic src) p = .header e acts h') :=
+  HeaderOrigins.paired_input accepts reads hf atInput
+
+#print axioms HeaderOrigins.paired_input
+#print axioms HeaderOrigins.paired_induction
+#print axioms HeaderOrigins.FinalRound.target
+#print axioms HeaderOrigins.located
+#print axioms HeaderOrigins.partial_write
+#print axioms HeaderOrigins.partial_root
+-- The declaration is read at the header entry. There is no transfer,
+-- arrival, valuation or typed capture required at the writing statement.
+example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn}
+    {body : Body R.BodyTy} {q e : SPt} {acts : List (Act (R.setting src))}
+    {h : HeaderInfo} {st : State (R.setting src)} {r : String} {d : FormalReads}
+    {path : CodePath}
+    (row : FnRow R w src g body) (H : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (name : e.fn = g.name)
+    (into : SymCode.into (R.symbolic src) q = .header e acts h)
+    (entry : R.stateAt src e = some st) (formal : (st.applyAll acts).formal? r = some d)
+    (root : path.root = .refParam d.parameter)
+    (source : ∀ i j f b n o, w.nodeOf.node (entryOf g) = some (i, j) →
+      (R.bodies src)[i]? = some body →
+      viewAt (R.functions src) (R.nodeStates src) w.views i j = some (f, b, n, o) →
+      ∃ k < b.nodes.length, (⟨true, path⟩ : PathAccess) ∈ nodeContributes (R.functions src) b k) :
+    ∃ region ∈ d.writes, ∃ steps, writtenAs region steps = true ∧ steps <+: path.steps :=
+  FnRow.contribution_region row H hg name into entry formal root source
+
+#print axioms FnRow.contribution_region
 #print axioms FnRow.header_declaration
 #print axioms HeaderOrigins.no_edge
 #print axioms HeaderOrigins.partial_formal

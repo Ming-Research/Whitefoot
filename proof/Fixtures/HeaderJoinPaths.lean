@@ -1,3 +1,4 @@
+import Fixtures.Calls
 import Fixtures.ReferentVersions
 import Whitefoot.WriteActs
 
@@ -76,5 +77,25 @@ private def inspect (limit : Nat) : Except String Unit := do
 #eval show IO Unit from do
   for limit in [0, 1] do
     if let .error why := inspect limit then throw (IO.userError why)
+
+end HeaderJoinPaths
+
+namespace HeaderJoinPaths
+
+open Kernel Probe.Calls
+
+private def leftWrite : PathAccess := ⟨true, ⟨.refParam "p", [.field "left"]⟩⟩
+private def rightWrite : PathAccess := ⟨true, ⟨.refParam "q", [.field "right"]⟩⟩
+private def leftEntry := ent .writes "p" [.field "left"]
+private def rightEntry := ent .writes "q" [.field "right"]
+private def effects (row : EffRow) (writes : List PathAccess) :=
+  eff2Check [] (bnd [refP "p", refP "q"] row) (oneNode writes)
+
+-- Vary the structural contribution and the declaration independently.
+#guard effects [leftEntry, rightEntry] [leftWrite, rightWrite] == none
+#guard effects [leftEntry, rightEntry] [leftWrite] == some (.unexhibited rightEntry)
+#guard effects [leftEntry] [leftWrite, rightWrite] == some (.undeclared rightWrite)
+#guard effects [leftEntry, ent .writes "q" [.field "left"]] [leftWrite, rightWrite] ==
+  some (.undeclared rightWrite)
 
 end HeaderJoinPaths
