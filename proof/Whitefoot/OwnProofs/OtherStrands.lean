@@ -190,7 +190,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     (fun g rest ids next frames mode n e step => by
       have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
       rcases shape.mode with md | ⟨g, rest, ids, next, _, md, joins⟩ | ⟨_, _, _, _, _, _, _, md, _⟩ |
-        ⟨_, _, _, _, _, _, _, _, md⟩ <;> rw [mode] at md <;> cases md
+        ⟨_, _, _, _, _, _, _, md⟩ <;> rw [mode] at md <;> cases md
       exact joined_unread reach found mode joins pending hother busy step)
     fun k dest writes next produced mode => ?_
   obtain ⟨g, _, frames, within⟩ := StackOrder.waitingPlaces reach mem mode

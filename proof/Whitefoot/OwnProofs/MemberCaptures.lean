@@ -163,13 +163,13 @@ theorem carried_view {u w : Machine P} {src : StepSource}
       ∀ fn j b s, (S).nodeOf g'.point = some (fn, j) → (S).prog[fn]? = some b →
       (analyzeBody (S).tc ((S).pr fn) b).pass.ins[j]? = some (some s) →
       CapturesCarried (S).tc (reboundAt b j) s ((S).val a g) ((S).val (view w) g') (view w).store g'.act ∧
-      HeaderLayouts (S).tc (reboundAt b j) s ((S).val (view w) g') (view w).store
+      HeaderLayouts (S).tc b (reboundAt b j) s ((S).val (view w) g') (view w).store
         (stackRootTy (S).prog (S).nodeOf (mapped y).frames (view w).store) g'.act) ∧
     (∀ rest g0 rest', st.frames = g :: rest → (mapped y).frames = g0 :: rest' → g' ∈ rest' →
       ∀ fn j b s, (S).nodeOf g'.point = some (fn, j) → (S).prog[fn]? = some b →
       (analyzeBody (S).tc ((S).pr fn) b).pass.ins[j]? = some (some s) →
       CapturesCarried (S).tc (reboundAt b j) s ((S).val a g) ((S).val (view w) g') (view w).store g'.act ∧
-      HeaderLayouts (S).tc (reboundAt b j) s ((S).val (view w) g') (view w).store
+      HeaderLayouts (S).tc b (reboundAt b j) s ((S).val (view w) g') (view w).store
         (stackRootTy (S).prog (S).nodeOf (mapped y).frames (view w).store) g'.act) ∧
     (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → (mapped y).frames = g1 :: rest' → g' ∈ rest' →
       (S).val (view w) g' = (S).val a g) := by
@@ -285,7 +285,7 @@ theorem Ordered.captures (h : Ordered R sizes last)
         constructor
         · intro _ _ _
           refine ⟨fun m _ => absurd m List.not_mem_nil, fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
-        · exact fun _ _ _ m _ => absurd m List.not_mem_nil
+        · exact fun _ _ _ m => absurd m List.not_mem_nil
       · rcases before with rfl | midA
         · obtain ⟨z, fz, rfl⟩ := view_strand found
           obtain rfl := Option.some.inj (fz.symm.trans mid.found)

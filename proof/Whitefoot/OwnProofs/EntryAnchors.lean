@@ -94,4 +94,76 @@ theorem used {x : String} {ty : Ty} {h : Held}
   obtain ⟨q, k, origin, get, xs, j, eq, chain⟩ := source roots path
   exact ⟨q, k, origin, get, xs, j, root.trans eq, chain⟩
 
+/-- A source and its current handle travel together. The original
+parameter and the caller's handle remain fixed when passing a descendant. -/
+structure ProtectedBy (b : Body Ty) (start : EntryStart) (x : String) (s : Store)
+    (q : Place) (k : ObjId) (p : Place) : Prop where
+  used : b.inRow x = true
+  source : Source start (startWrites b start) q k
+  live : Live s q k p
+
+theorem ProtectedBy.forward {x : String} (h : ProtectedBy b start x s q k p)
+    (path : p.covers r = true ∨ EnteredFrom s p r) : ProtectedBy b start x s q k r :=
+  ⟨h.used, h.source, h.live.forward path⟩
+
+theorem ProtectedBy.moved {x : String} (h : ProtectedBy b start x s q k p)
+    (kept : Anchors.ValuesKept s t)
+    (spared : ∀ a i, Source start (startWrites b start) a i →
+      s.get? a = some (.owned (.handle i)) → t.get? a = some (.owned (.handle i))) :
+    ProtectedBy b start x t q k p :=
+  ⟨h.used, h.source, h.live.moved kept ((spared q k h.source h.live.handle).trans h.live.handle.symm)⟩
+
+/-- External sources protect just the entry parameters actually used.
+Selector backing is still checked independently, including key sets. -/
+def Supports (b : Body Ty) (start : EntryStart) (s : Store) (x : String) (h : Held) : Prop :=
+  (∀ a ∈ h.selectors, selectorBacked (s.get? a) = true) ∧
+  ∀ z ∈ h.named, ∀ i, z.root = .frozen i →
+    ∃ q k, Source start (if b.inRow x then startWrites b start else []) q k ∧ Live s q k z
+
+theorem supports {x : String} {ty : Ty} {h : Held}
+    (kept : FrozenKept b start) (roots : ∀ a v, start.Holds a v → s.root? a = some v)
+    (param : (x, ty, BindMode.ref) ∈ b.params) (arg : (x, h) ∈ start.args)
+    (backed : ∀ a ∈ h.selectors, selectorBacked (s.get? a) = true) : Supports b start s x h := by
+  refine ⟨backed, fun z named i root => ?_⟩
+  have part : z ∈ h.targets.getD [] ∨ z ∈ h.support.places := by
+    cases hb : h.base <;>
+      simpa [Held.named, Held.support, RefSupport.places, Held.basePlace, hb, or_assoc] using named
+  obtain ⟨q, k, origin, get, xs, j, eq, chain⟩ := source roots (kept x ty h param arg z part i root)
+  exact ⟨q, k, origin, get, xs, j, root.trans eq, chain⟩
+
+theorem Supports.protect {x : String} {h : Held} (support : Supports b start s x h)
+    (read : b.inRow x = true) (named : p ∈ h.named) (root : p.root = .frozen o) :
+    ∃ q k, ProtectedBy b start x s q k p := by
+  obtain ⟨q, k, src, live⟩ := support.2 p named o root
+  rw [ite_eq_left read] at src
+  exact ⟨q, k, read, src, live⟩
+
+/-- The actual caller supplies selector backing. The entry's original
+frozen-reference check supplies the remaining part of the argument proof. -/
+theorem arguments [DecidableEq Ty] {tc : TypeCells Ty} {rt : Root → Option Ty}
+    (values : ArgumentValues tc s rt b start.args
+      (fun _ h => ∀ a ∈ h.selectors, selectorBacked (s.get? a) = true))
+    (kept : FrozenKept b start) (roots : ∀ a v, start.Holds a v → s.root? a = some v) :
+    ArgumentValues tc s rt b start.args (Supports b start s) :=
+  ⟨values.owned, values.reference,
+    fun x ty par h mem => supports kept roots par mem (values.selectors x ty par h mem), values.parts⟩
+
+/-- Only the used parameters need the source to remain live after entry. -/
+def Uses (b : Body Ty) (start : EntryStart) (s : Store) (x : String) (h : Held) : Prop :=
+  b.inRow x = true → ∀ z ∈ h.named, ∀ i, z.root = .frozen i →
+    ∃ q k, ProtectedBy b start x s q k z
+
+theorem Supports.uses {x : String} {h : Held} (support : Supports b start s x h) :
+    Uses b start s x h :=
+  fun read _ named _ root => support.protect read named root
+
+theorem Uses.moved {x : String} {h : Held} (uses : Uses b start s x h)
+    (kept : Anchors.ValuesKept s t)
+    (spared : ∀ a i, Source start (startWrites b start) a i →
+      s.get? a = some (.owned (.handle i)) → t.get? a = some (.owned (.handle i))) :
+    Uses b start t x h := by
+  intro read z named i root
+  obtain ⟨a, j, protectedAt⟩ := uses read z named i root
+  exact ⟨a, j, protectedAt.moved kept spared⟩
+
 end Kernel.EntryAnchors

@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.EntryAnchors
 import Whitefoot.OwnProofs.FrozenSteps
 import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.Narrowing
@@ -71,10 +72,11 @@ structure Stays (s t : Store) (q : Place) : Prop where
 /-- The key sets and handles the arguments of a stack's frames depend on are
 held, the arguments name no frozen value but through such a handle, and no
 place a frame writes on its return covers one of a frame below it. -/
-structure StackKeys (R : SeqRun C P Ty) (s : Store) (gs : List (Frame P)) : Prop where
+structure StackKeys (R : SeqRun C P Ty) (s : Store) (gs : List (Frame P))
+    (anchor : Frame P → Held → Prop := fun _ e => e.anchored s = true) : Prop where
   live : ∀ g ∈ gs, ∀ q, Key R s g q → Backed s q
   clear : gs.Pairwise fun above g => ∀ q, Key R s g q → ∀ d ∈ above.dests, d.covers q = false
-  anchored : ∀ g ∈ gs, ∀ e, Passed R s g e → e.anchored s = true
+  anchored : ∀ g ∈ gs, ∀ e, Passed R s g e → anchor g e
 
 /-- `StackKeys` of every strand. -/
 def KeysHeld (R : SeqRun C P Ty) (m : Machine P) : Prop :=
@@ -117,6 +119,32 @@ theorem Passed.key {s : Store} {g : Frame P} {e : Held} (h : Passed R s g e) {q 
     Key R s g q :=
   have ⟨fn, j, b, point, body, p, hp, saved⟩ := h
   ⟨fn, j, b, point, body, p, hp, e, saved, hq⟩
+
+/-- All original parameters with this argument retain their own use
+condition, even when two entry copies are equal. -/
+def External (b : Body Ty) (start : EntryStart) (s : Store) (e : Held) : Prop :=
+  (e.targets.isSome = true → ∃ x ty, (x, ty, BindMode.ref) ∈ b.params ∧ (x, e) ∈ start.args) ∧
+  ∀ x ty, (x, ty, BindMode.ref) ∈ b.params → (x, e) ∈ start.args →
+    EntryAnchors.Uses b start s x e
+
+/-- At the entry frame, backing still applies to every selector. An
+external handle is required to persist only for a used parameter. -/
+theorem StackKeys.external {s : Store} {g : Frame P} {b : Body Ty} {start : EntryStart}
+    {tc : TypeCells Ty} {rt : Root → Option Ty}
+    (values : ArgumentValues tc s rt b start.args (EntryAnchors.Supports b start s))
+    (paired : ∀ e, Passed R s g e → e.targets.isSome = true →
+      ∃ x ty, (x, ty, BindMode.ref) ∈ b.params ∧ (x, e) ∈ start.args) :
+    StackKeys R s [g] (fun _ => External b start s) where
+  live f hf q key := by
+    obtain rfl := List.mem_singleton.mp hf
+    obtain ⟨e, passed, mem⟩ := key.passed
+    obtain ⟨ts, targets⟩ := selectors_targets mem
+    obtain ⟨x, ty, param, arg⟩ := paired e passed (by rw [targets]; rfl)
+    exact (values.selectors x ty param e arg).1 q mem
+  clear := by simp
+  anchored f hf e passed := by
+    obtain rfl := List.mem_singleton.mp hf
+    exact ⟨paired e passed, fun x ty param arg => (values.selectors x ty param e arg).uses⟩
 
 omit [Code C P] [DecidableEq Ty] in
 theorem Passed.back {s t : Store} {g : Frame P} {e : Held} {ts : List Place} (came : EntriesFrom s t g.act)

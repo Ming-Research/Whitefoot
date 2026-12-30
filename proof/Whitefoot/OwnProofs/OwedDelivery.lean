@@ -220,7 +220,7 @@ theorem types (h : R.StepFrom m s st m') : R.rootTy st.frames m'.store = R.rootT
 
 /-- The frames of the closing strand agree after the step. -/
 theorem stack_agrees (h : R.StepFrom m s st m') : R.StackAgrees m' [] [] st.frames := by
-  obtain ⟨reach, agree, found, _, shares, _, _, _, goes⟩ := id h
+  obtain ⟨reach, agree, found, _, shares, _, _, goes⟩ := id h
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   let took : Machine P := { m with store := mid, trace := m.trace ++ evs.toArray }
   have before : (R.valuedAt m).StackAgrees m [] [] st.frames := by

@@ -380,7 +380,7 @@ theorem still_of (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = n
     (same : ∀ r, Readable R.order.home t y.holding r → m'.store.root? r = m.store.root? r) (handles : HandlesKept m.store m'.store)
     (events : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled m.store) e) :
     StrandLocal.FrozenStill R (R.val m) m m' y.frames := by
-  have ids : ∀ g ∈ y.frames, g.act.1 = t := fun g hg =>
+  have ids : ∀ g ∈ y.frames, R.order.home g.act.1 = t := fun g hg =>
     (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some found) g hg).trans (ExitOthers.strand_id found)
   refine still_named reach run live found (fun g hg _ => same _ (ids g hg)) (fun g hg r nf named => ?_) handles events
   obtain ⟨reached, held⟩ := named_at reach live found hg named

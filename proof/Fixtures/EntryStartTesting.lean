@@ -653,6 +653,15 @@ theorem keepsFrozen_external :
     (fun _ _ held => EntryStart.lookup_of_mem formed.formed.nodup_roots (EntryStart.mem_of_holds held))
     List.mem_cons_self List.mem_cons_self rfl List.mem_cons_self rfl
 
+theorem keepsFrozen_used :
+    EntryAnchors.Uses (bodyOf readsAfterRelease) keepsFrozen
+      { roots := keepsFrozen.roots } "r" (.ref frozenValue) := by
+  have formed := keepsFrozen_startFormed
+  apply EntryAnchors.Supports.uses
+  exact EntryAnchors.supports (ty := "u64") (formed.kept _ rfl)
+    (fun _ _ held => EntryStart.lookup_of_mem formed.formed.nodup_roots (EntryStart.mem_of_holds held))
+    List.mem_cons_self List.mem_cons_self (by simp [Held.selectors])
+
 #guard accepted cells (fun _ _ _ => true) readsLentState.prog
 #guard accepted frozenCells (fun _ _ _ => true) readsAfterRelease.prog
 

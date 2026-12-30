@@ -15,9 +15,9 @@ variable {T : Type} {g : Root → Root} {ok : Held → Prop} {s t : Store}
   {tc : TypeCells T} {v : Valuation} {base : ActId} {p q : RPlace T}
 
 def separated (x y : Sel) : Bool :=
-  (x.reach.all fun a => y.reach.all fun b => !a.overlaps b) &&
-  (x.reach.all fun a => !(y.base?.any a.covers)) &&
-  (y.reach.all fun b => !(x.base?.any b.covers))
+  (x.reach.all fun a => y.reach.all fun b => !a.clashes b) &&
+  (x.reach.all fun a => !(y.base?.any a.strikes)) &&
+  (y.reach.all fun b => !(x.base?.any b.strikes))
 
 def clear (x : Sel) (root : Option Sel) (steps : List (StepR T)) : Bool :=
   match root, steps with
@@ -25,14 +25,14 @@ def clear (x : Sel) (root : Option Sel) (steps : List (StepR T)) : Bool :=
     x.reach.all fun w => es.all fun z => !machineRel.properPrefix w z
   | _, _ => true
 
-theorem separatedNamed (inj : ∀ a b, g a = g b → a = b) (x y : Sel) :
+theorem separatedNamed (names : RootMap g) (inj : ∀ a b, g a = g b → a = b) (x y : Sel) :
     separated (renamed g x) (renamed g y) = separated x y := by
   have keep (z : Sel) (a : Place) :
-      (renamed g z).base?.any (a.renamed g).covers = z.base?.any a.covers := by
+      (renamed g z).base?.any (a.renamed g).strikes = z.base?.any a.strikes := by
     cases z with
     | one => rfl
-    | elems b _ => exact Place.covers_renamed inj a b.toPlace
-  simp only [separated, reach, List.all_map, Function.comp_def, Place.overlaps_renamed inj, keep]
+    | elems b _ => simp [Sel.base?, renamed, Place.strikes, Place.covers_renamed inj, frozenRoot names]
+  simp only [separated, reach, List.all_map, Function.comp_def, Place.clashes, Place.overlaps_renamed inj, frozenRoot names, keep]
 
 theorem clearNamed (inj : ∀ a b, g a = g b → a = b) (x : Sel) (r : Option Sel) (steps : List (StepR T)) :
     clear (renamed g x) (r.map (renamed g)) steps = clear x r steps := by
@@ -66,7 +66,7 @@ theorem compared (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g
     (forward : clear x (rootSel s (rootAct locate base q.root) q.root) q.steps = true)
     (back : clear y (rootSel s (rootAct locate base p.root) p.root) p.steps = true) :
     Compared tc v t base p q := by
-  refine ⟨renamed g x, renamed g y, ?_, ?_, (separatedNamed inj x y).trans apart, ?_, ?_⟩
+  refine ⟨renamed g x, renamed g y, ?_, ?_, (separatedNamed names inj x y).trans apart, ?_, ?_⟩
   · rw [path seen names inj eq, left]; rfl
   · rw [path seen names inj eq, right]; rfl
   · rw [root seen names eq, clearNamed inj]; exact forward

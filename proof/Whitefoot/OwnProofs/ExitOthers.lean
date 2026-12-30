@@ -218,7 +218,7 @@ theorem pendingHeld_local {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {fra
     (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, Readable R.order.home id holding d.root) :
     ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
       R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above :=
-  pendingHeld_roots hSame (fun g hg _ => hids g hg) hdests
+  pendingHeld_roots hSame (fun g hg _ => hids g hg) (fun above h d hd _ => hdests above h d hd)
 
 end ExitOthers
 
@@ -260,7 +260,7 @@ theorem ExitOthers.stackAgrees_roots {C P Ty : Type} [Code C P] [DecidableEq Ty]
     {holes releasing : List Place} (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
     (hother : m.strand? t = some other) (still : FrozenStill R (v m) m m' other.frames) (single : (m'.store.roots.map (·.1)).Nodup)
     (hSame : SameOn Z m.store m'.store) (hwalk : WalkFacts Z m.store)
-    (hz : ∀ g ∈ other.frames, ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.stateHeld other.holding r → Z r)
+    (hz : ∀ g ∈ other.frames, ∀ r, r.isFrozen = false → ExitFacts.accessible R.order g.act r → ExitFacts.stateHeld other.holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)
@@ -271,12 +271,12 @@ theorem ExitOthers.stackAgrees_roots {C P Ty : Type} [Code C P] [DecidableEq Ty]
     ({ R with val := v } : SeqRun C P Ty).StackAgrees m' holes releasing other.frames := by
   have wf0 := reach.2.2.1.wellFormed
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
-  have hframes : ∀ g ∈ other.frames, ∀ n, Z (.binding g.act n) := fun g hg _ => hz g hg _ .self trivial
+  have hframes : ∀ g ∈ other.frames, ∀ n, Z (.binding g.act n) := fun g hg _ => hz g hg _ rfl .self trivial
   have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
   have stateF := states C P Ty R m t other reach hend hother
   have hP := pendingHeld_roots (R := { R with val := v }) hSame hframes
-    fun above habove d saved =>
-      hz above habove _ (StackOrder.destsBelow reach memT above habove d saved).1 ((stateF above habove).1 d saved)
+    fun above habove d saved nf =>
+      hz above habove _ nf (StackOrder.destsBelow reach memT above habove d saved).1 ((stateF above habove).1 d saved)
   refine stackAgrees_local (R := { R with val := v }) other.frames ?_ ?_ hP old
   · intro g hg holed rel ha
     exact frameAgreesAt_local (R := { R with val := v }) (holding := other.holding) hSame
@@ -289,7 +289,7 @@ theorem ExitOthers.stackAgrees_roots {C P Ty : Type} [Code C P] [DecidableEq Ty]
 theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {v : Machine P → Frame P → Valuation} {m m' : Machine P} {t : StrandId} {other : Strand P}
     {holes releasing : List Place} (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
-    (hother : m.strand? t = some other) (single : (m'.store.roots.map (·.1)).Nodup)
+    (hother : m.strand? t = some other) (still : FrozenStill R (v m) m m' other.frames) (single : (m'.store.roots.map (·.1)).Nodup)
     (hSame : SameOn (Readable R.order.home t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
@@ -304,7 +304,7 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
   have hids : ∀ g ∈ other.frames, R.order.home g.act.1 = t :=
     fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (ExitOthers.strand_id hother)
-  exact stackAgrees_roots states reach hend hother single hSame (walkFacts_readable reach t other.holding hrangeOld)
+  exact stackAgrees_roots states reach hend hother still single hSame (walkFacts_readable reach t other.holding hrangeOld)
     (fun g hg => readable_of_accessible (hids g hg)) hrange hnew hval old
 
 /-- A step keeps the agreement of a strand `t` whose frames it leaves as they

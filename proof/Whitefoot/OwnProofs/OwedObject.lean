@@ -22,7 +22,7 @@ reference, and no frame reads it: the object's life has ended, no strand holds
 it, and the frames select only the states their strands hold and the frozen
 values stored handles name. -/
 theorem ConsumeKeeps.object_unheld {C P Ty : Type} [Code C P] [DecidableEq Ty] (hO : ExitStackOrigins)
-    (hS : StateRootsHeld) (hA : AwaitedStatesHeld) {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+    (hS : StateRootsHeld) (hA : AwaitedStatesHeld) {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
     {st : Strand P} {walk : Owned → List ObjId} {tail : List Pending} (hreach : R.Reached m) (hend : m.ended = none)
     (run : R.AgreedRun m)
     (hst : m.strand? s = some st) {k : ObjKind} {o : ObjId}
@@ -55,7 +55,7 @@ life has ended, no strand holds it, and the frames select only the states
 their strands hold (`StateRootsHeld`). -/
 def ReleaseOfObjectKeepsFrames : Prop :=
   ExitStackOrigins → StateRootsHeld → AwaitedStatesHeld →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (p : Place) (walk : Owned → List ObjId) (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail →
     (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) → (R.valuedAt m).AllAgree m'

@@ -597,7 +597,7 @@ private theorem location (l : Loc Ty) (ts : List Place) (base : Option RunBase) 
       | none => rfl
       | some x =>
         rw [sel] at below
-        have roots : ∀ p ∈ x.reach, RootBelow n p.root := by
+        have roots : ∀ p ∈ x.reach, RootBelow rank n p.root := by
           intro p hp
           cases x with
           | one z =>

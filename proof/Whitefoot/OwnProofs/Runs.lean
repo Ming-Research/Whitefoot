@@ -749,7 +749,7 @@ def OverlapSound : Prop :=
     ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
       boundsHold R.tc (R.val m f) m.store f.act p = true → boundsHold R.tc (R.val m f) m.store f.act q = true →
       shapedAlong R.tc (R.val m f) m.store f.act p = true → shapedAlong R.tc (R.val m f) m.store f.act q = true →
-      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
+      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.clashes b = false
 
 /-- `Kernel.SameOrDisjointSound` of the run's machines. -/
 def SameOrDisjointSound : Prop :=

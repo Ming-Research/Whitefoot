@@ -40,7 +40,7 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
         obtain ⟨⟨_, _, _, _, _, _, _, agrees⟩, _⟩ := old
         exact ExitOthers.rangesWellFormed_of_frameAgrees agrees
       obtain ⟨new, after, apart⟩ := quiet.events
-      have same := OtherStrands.same_of_quiet (src := .strand s) reach.2.2.1 step quiet
+      have same := reach.2.2.1.same_of_quiet (src := .strand s) step quiet
       rw [← frames]
       exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach hfrom.carries live hfrom.goes hother kept rfl
         (FrozenFrames.still_step hfrom hother same.root) same ranges ((quiet.ranges ranges).trans ranges.symm)

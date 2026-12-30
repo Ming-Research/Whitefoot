@@ -4855,13 +4855,14 @@ def ReferenceAt (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
 each value parameter, and to each reference parameter a reference of its
 type, whose key sets hold values. -/
 structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
-    (b : Body Ty) (args : List (String × Held)) : Prop where
+    (b : Body Ty) (args : List (String × Held))
+    (support : String → Held → Prop := fun _ v => selectorRootsLive store v = true) : Prop where
   owned : ∀ x t, (x, t, BindMode.own) ∈ b.params →
     ∃ v, (x, Held.owned v) ∈ args ∧ fitsTy tc t v = true
   reference : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
     ∀ v, (x, v) ∈ args → ReferenceAt tc store rt t v ∧
       (v.base.isNone || (tc.rangeElem? t).isSome) = true
-  selectors : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args → selectorRootsLive store v = true
+  selectors : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args → support x v
   /-- What a parameter the row writes receives is no descriptor word. -/
   parts : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.writesParam x = true →
     ∀ q ks, (x, Held.ref q ks) ∈ args → TargetAt tc store rt t q

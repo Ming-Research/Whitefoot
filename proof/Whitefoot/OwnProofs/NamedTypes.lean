@@ -95,14 +95,14 @@ theorem parent (seen : NamedAs g ok s t) (tc : TypeCells Ty) (z : Sel) (a : Step
     simp only [Sel.storage] at store len
     cases a <;> simp only [renamed, parentFits, slotBase, StepR.baseTy?, store, List.length_map, len]
 
-theorem freshNamed (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
+theorem freshNamed (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
     (tc : TypeCells Ty) (v : Valuation) (z : Sel) (a : StepR Ty)
     (decl : vt (g z.storage.root) = rt z.storage.root) :
     freshStep tc v t vt (renamed g z) a = (freshStep tc v s rt z a).map (renamed g) := by
   unfold freshStep
   rw [parent seen tc z a decl]
   split
-  · exact formed seen inj _ _ _ _
+  · exact formed seen names inj _ _ _ _
   · rfl
 
 theorem edit (seen : NamedAs g ok s t) (c : Ctx Ty) (a : Access) (p : RPlace Ty)
@@ -130,7 +130,7 @@ theorem fresh {entry source : Store} (start : NamedAs g ok entry source) (seen :
       (RowEdit.fresh c v entry s (types ∘ g) (rootAct locate base p.root)
         (boundSoFar (rootAct locate base p.root) es) p).map (renamed g) := by
   exact resolve (formation start seen inj eq p.root) names inj eq
-    (fun z a => freshNamed seen inj c.tc v z a (rt := types ∘ g) (vt := types) rfl) c.body es p
+    (fun z a => freshNamed seen names inj c.tc v z a (rt := types ∘ g) (vt := types) rfl) c.body es p
 
 #print axioms fresh
 #print axioms freshNamed

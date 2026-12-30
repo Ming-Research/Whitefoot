@@ -371,9 +371,9 @@ theorem dest_foot_at (reach : R.Reached m) (live : m.ended = none) (found : m.st
     exact ⟨g, List.mem_cons_self, near.1.trans ((ids above here).trans (ids g next).symm), R.order.first _⟩
 
 theorem dest_foot (reach : R.Reached m) (run : R.Running m s st f)
-    (suf : (above :: g :: rest) <:+ st.frames) {d : Place} (hd : d ∈ above.dests) {u : Store} {t : Ty}
+    (suf : (above :: g :: rest) <:+ st.frames) {d : Place} (hd : d ∈ above.dests) (nf : d.root.isFrozen = false) {u : Store} {t : Ty}
     (typed : typedAt R.tc u (R.rootTy (g :: rest) u) t d = true) : Foot R (g :: rest) d.root :=
-  dest_foot_at reach run.2.1 run.2.2.1 run.2.2.2.2.1 suf hd typed
+  dest_foot_at reach run.2.1 run.2.2.1 run.2.2.2.2.1 suf hd nf typed
 
 end WaitingWrites
 end Kernel

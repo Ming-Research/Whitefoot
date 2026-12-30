@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.NamedSelections
+import Whitefoot.OwnProofs.Reach
 
 /-! # Static locations at the store before a member access -/
 
@@ -27,19 +28,19 @@ theorem holdsPlace (inj : ∀ a b, g a = g b → a = b) (z : Sel) (q : Place) :
     simp only [renamed, show (b.toPlace.renamed g).below [Layout.lengths] =
       (b.below [Layout.lengths]).renamed g from rfl, Place.covers_renamed inj, neq]
 
-theorem lengths (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
+theorem lengths (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
     (tc : TypeCells T) (v : Valuation) (z : Option Sel) (steps : List (StepR T)) :
-    takesLength tc v t (z.map (renamed g)) steps = takesLength tc v s z steps := by
+    leavesStorage tc v t (z.map (renamed g)) steps = leavesStorage tc v s z steps := by
   induction steps generalizing z with
   | nil => rfl
   | cons a rest ih =>
     cases z with
-    | none => exact ih none
+    | none => cases a <;> simp [leavesStorage, ih none]
     | some x =>
       have next := ih (selStep tc v s x a)
-      rw [← step seen inj tc v x a] at next
+      rw [← step seen names inj tc v x a] at next
       cases x <;> cases a <;>
-        simp only [takesLength, Option.map_some, renamed, Option.bind_some, Bool.false_or, Bool.true_or] <;>
+        simp only [leavesStorage, Option.map_some, renamed, Option.bind_some, Bool.false_or, Bool.true_or] <;>
         exact next
 
 variable (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
@@ -51,11 +52,35 @@ theorem stored (tc : TypeCells T) (v : Valuation) (l : Loc T) (q : Place) :
     l.stored tc v t base (q.renamed g) =
       l.stored tc v s (rootAct locate base l.known.root) q := by
   unfold Loc.stored
-  rw [path seen names inj eq, root seen names eq, lengths seen inj]
+  rw [path seen names inj eq, root seen names eq, lengths seen names inj]
   cases concretize tc v s (rootAct locate base l.known.root) l.known with
   | none => rfl
   | some z =>
     simp only [Option.map_some, Option.getD_some, places, List.any_map, Function.comp_def, Place.covers_renamed inj]
+
+omit eq in
+theorem enters (p q : Place) : (p.renamed g).enters t (q.renamed g) = p.enters s q := by
+  have handle (o) : HandleIn t (p.renamed g) o ↔ HandleIn s p o := by
+    unfold HandleIn
+    rw [seen.get]
+    cases s.get? p with
+    | none => simp
+    | some h => cases h <;> simp [Held.renamed]
+  have frozen (x v) : t.root? (.frozen x) = some (.owned v) ↔ s.root? (.frozen x) = some (.owned v) := by
+    have h := seen.root (.frozen x)
+    rw [names.frozen] at h
+    rw [h]
+    cases s.root? (.frozen x) with
+    | none => simp
+    | some z => cases z <;> simp [Held.renamed]
+  rw [Bool.eq_iff_iff, entered_iff, entered_iff]
+  constructor
+  · rintro ⟨xs, o, root, chain⟩
+    exact ⟨xs, o, inj _ _ (root.trans (names.frozen o).symm),
+      chain.carry (fun x => (handle x).mp) (fun x v h _ => (frozen x v).mp h)⟩
+  · rintro ⟨xs, o, root, chain⟩
+    exact ⟨xs, o, (congrArg g root).trans (names.frozen o),
+      chain.carry (fun x => (handle x).mpr) (fun x v h _ => (frozen x v).mpr h)⟩
 
 theorem concrete (tc : TypeCells T) (v : Valuation) (l : Loc T) (q : Place) :
     concretizesB tc v t base l (q.renamed g) =
@@ -70,7 +95,8 @@ theorem concrete (tc : TypeCells T) (v : Valuation) (l : Loc T) (q : Place) :
     simp only [concretizesB, Loc.known, path seen names inj eq]
     cases concretize tc v s (rootAct locate base p.root) p with
     | none => rfl
-    | some z => exact holdsPlace inj z q
+    | some z => simp only [Option.map_some, Option.any_some, holdsPlace inj, reach, List.any_map, Function.comp_def,
+        enters seen names inj]
 
 theorem bounded (tc : TypeCells T) (v : Valuation) (l : Loc T) :
     l.boundedAt tc v t base = l.boundedAt tc v s (rootAct locate base l.known.root) := by

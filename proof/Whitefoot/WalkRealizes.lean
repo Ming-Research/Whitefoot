@@ -910,7 +910,7 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     unfold realizedAt at checked
     rw [live] at checked
     exact handlesLiveB_iff.mp
-      (Bool.and_eq_true_iff.mp ((Bool.or_eq_true_iff.mp checked).resolve_left (by decide))).1
+      (Bool.and_eq_true_iff.mp ((Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).2).resolve_left (by decide))).1
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture
   exact List.all_eq_true.mp capture o ho

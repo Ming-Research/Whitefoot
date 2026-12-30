@@ -2586,7 +2586,7 @@ theorem frozen_reference {pre : List (Ev Ty)} {st : AState Ty} {p : RPlace Ty} {
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   have sibsZ := RowBinding.placed_sibs placed
   obtain ⟨_, path, _⟩ := cut.2.2
-  have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
+  have bound := path.boundAt d.running.1.1.inv.bound
   have present : ∀ {q : Place} {w : Owned}, before.get? q = some (.owned w) → before.placeExists q = true := by
     intro q w get
     refine (rel_placeExists_of_get ?_ get).1

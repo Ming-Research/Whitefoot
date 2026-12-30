@@ -169,28 +169,35 @@ theorem spared_slots {c q : Place} (no : c.covers q = false) : RowKept.Protected
 
 /-- A step leaves each frozen value a stored handle names, and records no event
 there. -/
-theorem step_calm (here : R.Reached m) {src : StepSource} (step : stepAt R.code R.env m src = some n)
+theorem step_calm (here : R.Reached m) {src : StepSource} (go : R.Goes m src n)
     (next : R.Edge m src n) : HandlesKept m.store n.store ∧
       ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled m.store) e := by
   have run := allAgree_of_agreeing returnAgrees R m here
-  cases src with
-  | strand s =>
-    have byStep : stepBy R.code R.env m s = some n := step
-    obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
-    obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
-    exact ⟨FrozenSteps.handles_by here run byStep,
-      FrozenFrames.step_events ⟨here, run.agree, found, byStep, run.share, run, next⟩⟩
-  | host s =>
-    exact ⟨FrozenSteps.handles_production here run step,
-      FrozenFrames.production_events here run (ExitHistory.recording here) step⟩
-  | terminate =>
-    obtain ⟨status, _, _, _, _, _, store, trace⟩ := stepAt_terminate step
-    refine ⟨.of_all fun _ => by rw [store], [⟨[], .hostTermination status, [], true⟩], ?_, fun e he => ?_⟩
-    · rw [trace (ExitHistory.recording here)]
-      apply Array.ext'
-      simp
-    rw [List.mem_singleton.mp he]
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> intros <;> contradiction
+  cases here.2.2.1.steps go with
+  | shift sh =>
+    obtain ⟨es, trace, separate⟩ :=
+      (OtherStrands.shift_quiet_of (Z := Handled m.store) here.2.2.1 sh
+        (fun _ _ _ ⟨_, _, eq, _⟩ => by cases eq)).events
+    exact ⟨.of_all fun _ => sh.root fun _ _ _ eq => nomatch eq, es, trace, fun e he => (separate e he).1⟩
+  | honest step =>
+    cases src with
+    | strand s =>
+      have byStep : stepBy R.code R.env m s = some n := step
+      obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
+      obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
+      exact ⟨FrozenSteps.handles_by here run byStep,
+        FrozenFrames.step_events ⟨here, run.agree, found, byStep, run.share, run, next, go⟩⟩
+    | host s =>
+      exact ⟨FrozenSteps.handles_production here run step,
+        FrozenFrames.production_events here run (ExitHistory.recording here) step⟩
+    | terminate =>
+      obtain ⟨status, _, _, _, _, _, store, trace⟩ := stepAt_terminate step
+      refine ⟨.of_all fun _ => by rw [store], [⟨[], .hostTermination status, [], true⟩], ?_, fun e he => ?_⟩
+      · rw [trace (ExitHistory.recording here)]
+        apply Array.ext'
+        simp
+      rw [List.mem_singleton.mp he]
+      refine ⟨?_, ?_, ?_, ?_⟩ <;> intros <;> contradiction
 
 /-- **A call keeps the frozen values a live reference names**, where no place
 the call writes covers a key set or handle the reference depends on: it stays
@@ -198,8 +205,8 @@ live, each such value stays as it is, and no event names one [SHARE-1]. -/
 theorem frozen_through {w : Ongoing R} {v : Held}
     (old : ∀ q ∈ v.selectors, q.root.isFrozen = false → w.Old q.root)
     (support : ∀ c, w.chosen c → ∀ q ∈ v.selectors, c.covers q = false) (at' : w.At m)
-    (start : Reaches R.code R.env (Machine.start R.code) m)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (start : R.At m)
+    (path : RunDirectPath R w.call.strand w.call.depth m n) (reach : R.Reached n)
     (goes : w.below = [] → n.ended = none) (live : selectorRootsLive m.store v = true) :
     selectorRootsLive n.store v = true ∧
       (∀ q ∈ v.named, q.root.isFrozen = true → n.store.root? q.root = m.store.root? q.root) ∧
@@ -209,8 +216,8 @@ theorem frozen_through {w : Ongoing R} {v : Held}
   | step m m' n src step deep direct rest ih =>
     have here : R.Reached m := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest.above))
     have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest.above)
-    have goes' : w.below = [] → m'.ended = none := fun empty => goes_before rest (goes empty)
-    have one : DirectPath R.code R.env w.call.strand w.call.depth m m' := .step _ _ _ src step deep direct (.refl _)
+    have goes' : w.below = [] → m'.ended = none := fun empty => goes_before next.2.2.1 rest.above (goes empty)
+    have one : RunDirectPath R w.call.strand w.call.depth m m' := .step _ _ _ src step deep direct (.refl _)
     obtain ⟨handles, new, grows, calm⟩ := step_calm here step (next.edge here.2.2.1 step)
     have handled : ∀ q ∈ v.named, q.root.isFrozen = true → Handled m.store q.root := by
       intro q hq inside
@@ -331,7 +338,7 @@ return**, and no event names one, where no place its written paths select covers
 a key set or handle the reference depends on. -/
 theorem Begun.frozen {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
     {ctl : Control P} (h : Begun w m₁ before args)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (path : RunDirectPath R w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (support : ∀ c, w.chosen c → ∀ q ∈ v.selectors, c.covers q = false) :
