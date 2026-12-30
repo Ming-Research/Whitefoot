@@ -1,3 +1,6 @@
+import Whitefoot.DescribeProof.Forms.Returning.Releasing
+import Whitefoot.DescribeProof.FirstReads
+import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.Forms.Returning.Successor
 import Whitefoot.DescribeProof.InPlaceExit
 import Whitefoot.DescribeProof.InPlaceBinding
