@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.DescribeProof.MemberFrames
 import Whitefoot.SafetyProof.MemberOldValue
 import Whitefoot.DescribeProof.Expressions.Borrows
@@ -590,17 +591,21 @@ private theorem scopeWithCaptures (keep : Tree → SPos → List (String × Stri
       · exact prependScope _ more
     · exact before
 
-private theorem scopedHere {fn : SourceFn} {pos : SPos} {pi : PosInfo} {name root : String}
-    (info : posInfo fn pos = some pi) (scope : (scopeAt fn pos).lookup name = some root) :
-    root ∈ pi.here := by
-  unfold posInfo at info
-  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp info
-  change root ∈ scopeOfPoint fn pos 0
+private theorem scopedAtPhase {fn : SourceFn} {pos : SPos} {name root : String}
+    (scope : (scopeAt fn pos).lookup name = some root) (phase : Nat) :
+    root ∈ scopeOfPoint fn pos phase := by
   apply List.mem_append_right
   unfold rootsBefore
   refine List.mem_map.mpr ⟨(name,root), ?_, rfl⟩
   exact scopeWithCaptures _ pos fn.body [] (fn.params.reverse.map fun p => (p, p)) _ (by intro a h; exact h)
     (DescribeProof.Opening.mem_of_lookup scope)
+
+private theorem scopedHere {fn : SourceFn} {pos : SPos} {pi : PosInfo} {name root : String}
+    (info : posInfo fn pos = some pi) (scope : (scopeAt fn pos).lookup name = some root) :
+    root ∈ pi.here ∧ root ∈ pi.header := by
+  unfold posInfo at info
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp info
+  exact ⟨scopedAtPhase scope 0, scopedAtPhase scope 2⟩
 
 private theorem statementNames {fn : SourceFn} {pos : SPos} {pi : PosInfo} {name root : String}
     (info : posInfo fn pos = some pi) (scope : (scopeAt fn pos).lookup name = some root)
@@ -609,7 +614,7 @@ private theorem statementNames {fn : SourceFn} {pos : SPos} {pi : PosInfo} {name
     let w := runMember fnName fn outer act pos pi refs
     root ∈ w.seen.map Prod.fst ∧ w.keeps root = false := by
   have visible : root ∈ namesOutside fn pos pi.here :=
-    List.mem_append_left _ (List.mem_append_left _ (scopedHere info scope))
+    List.mem_append_left _ (List.mem_append_left _ (scopedHere info scope).1)
   have unused : (usedRefs fn [pos]).contains root = false := by
     apply Bool.eq_false_iff.mpr
     intro used
@@ -744,5 +749,125 @@ theorem statementMark {code : Started SiteCode} {env : Env} {ms : Nat → Machin
 
 #print axioms statementSolo
 #print axioms statementMark
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem headerNames {lower upper : Place} {home : String → ActId} {names : List String}
+    {next : Int → Int → List (String × Held) → SourcePt} {leave dest : SourcePt}
+    {r : StrandReach} {s : Store} {events : List RowEvent}
+    (exitRefs : leave.refs = [])
+    (saved : ∀ lo hi refs, (next lo hi refs).refs ⊆ refs)
+    (ran : execRow r (headerReads lower upper home names next leave) s [] =
+      .ok s events (.goto dest)) :
+    dest.refs.map Prod.fst ⊆ names := by
+  intro root mem
+  rw [headerReads, execRow] at ran
+  split at ran
+  · rw [execRow] at ran
+    split at ran
+    · split at ran
+      · rename_i lo hi
+        split at ran
+        · obtain ⟨more, point, keys, _⟩ := prepared ran
+          rw [List.nil_append] at point
+          rw [point] at mem
+          obtain ⟨pair, atDest, rfl⟩ := List.mem_map.mp mem
+          rw [← keys]
+          exact List.mem_map.mpr ⟨pair, saved lo hi more atDest, rfl⟩
+        · simp only [execRow] at ran
+          cases ran
+          simp [exitRefs] at mem
+      · cases ran
+    · cases ran
+  · cases ran
+
+private theorem guardNames {fn : SourceFn} {pt dest : SourcePt} {pi : PosInfo}
+    {act : ActId} {r : StrandReach} {s : Store} {events : List RowEvent}
+    (info : posInfo fn pt.pos = some pi)
+    (ran : execRow r (DescribeProof.Loop.withinFrame pt.inside act
+      (loopHeaderRow fn {pt with caller := none} act)) s [] = .ok s events (.goto dest)) :
+    dest.refs.map Prod.fst ⊆ usedRefs fn [pt.pos] := by
+  rw [ordinaryHeader fn {pt with caller := none} act pi info] at ran
+  unfold DescribeProof.Loop.withinFrame at ran
+  split at ran
+  · refine headerNames ?_ ?_ ran
+    · rfl
+    intro lo hi refs pair mem
+    exact (List.mem_filter.mp mem).1
+  · rw [nestedHeader] at ran
+    refine headerNames ?_ ?_ ran
+    · unfold MemberAt.next
+      split <;> rfl
+    · intro lo hi refs pair mem
+      unfold MemberAt.next at mem
+      split at mem
+      · exact (List.mem_filter.mp mem).1
+      · cases mem
+
+theorem iterationCellHome {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {w : MemberAt} (inside : f.point.inside = some w)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {name : String} (scope : (scopeAt fn site.first).lookup name = some x.root)
+    (other : x.root ≠ loopBinder pi.stmt site.first)
+    (plain : isReference fn ((fnPositions fn).length + 1) x.root = false)
+    {n : Fin j} {parent : Strand SourcePt} {frame : Frame SourcePt}
+    (_starter : (ms n.val).strand? st.id = some parent) (_head : parent.frames.head? = some frame)
+    (pos : frame.point.pos = site.first)
+    (row : Code.rowAt code frame.point frame.act = DescribeProof.Loop.withinFrame frame.point.inside
+      frame.act (loopHeaderRow fn {frame.point with caller := none} frame.act))
+    {events : List RowEvent}
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store events (.goto g.point)) :
+    child.reached (Place.binding (w.home f.act x.root) x.root) = copyPlace (y,0) i := by
+  have guardInfo : posInfo fn frame.point.pos = some pi := pos.symm ▸ info
+  rw [row] at ran
+  have names := guardNames (pt := frame.point) guardInfo ran
+  rw [pos] at names
+  have given : (g.point.refs.map Prod.fst).contains x.root = false := by
+    apply Bool.eq_false_iff.mpr
+    intro kept
+    have mem := names (List.contains_iff_mem.mp kept)
+    unfold usedRefs at mem
+    exact Bool.false_ne_true (plain.symm.trans (List.mem_filter.mp mem).2)
+  have bound : (boundRefs fn (site.first ++ [0]) pi.header).contains x.root = false := by
+    apply Bool.eq_false_iff.mpr
+    intro kept
+    have test := (List.mem_filter.mp (List.contains_iff_mem.mp kept)).2
+    exact Bool.false_ne_true (plain.symm.trans (Bool.and_eq_true_iff.mp test).2)
+  obtain ⟨actual, _, source, _, _, group | iteration⟩ := indexedEntry L batch lookup top atSite
+  · obtain ⟨_, form, _⟩ := group
+    exact (loop form).elim
+  obtain ⟨_, _, actualPi, _, _, _, _, _, _, _, atPos, _, _, _, entry, _⟩ := iteration
+  have same := Option.some.inj (source.symm.trans found)
+  subst actual
+  have samePi := Option.some.inj (atPos.symm.trans info)
+  subst actualPi
+  have point := inside.symm.trans (congrArg SourcePt.inside entry)
+  rw [DescribeProof.MemberStacks.next_inside] at point
+  have visible : x.root ∈ namesOutside fn (site.first ++ [0])
+      (pi.header.filter (· != loopBinder pi.stmt site.first)) :=
+    List.mem_append_left _ (List.mem_append_left _ (List.mem_filter.mpr
+      ⟨(scopedHere info scope).2, by simp [other]⟩))
+  have seen : x.root ∈ w.seen.map Prod.fst := by
+    rw [Option.some.inj point]
+    exact List.mem_map.mpr ⟨(x.root,homeIn g.point.inside g.act x.root),
+      List.mem_map.mpr ⟨x.root,visible,rfl⟩,rfl⟩
+  have shared : w.keeps x.root = false := by
+    rw [Option.some.inj point]
+    simp only [MemberAt.keeps, loopMember, given, bound, Bool.or_self]
+  exact (launchedCellHome L batch lookup top atSite inside listed seen shared).2
+
+#print axioms iterationCellHome
 
 end Kernel.MemberEntry
