@@ -316,7 +316,7 @@ def grown : Store := { roots := [(w.root, .owned (window 3 4))] }
 example : lengthAdmits (ownedAt shared (w.below [Layout.len])) 1 =
     lengthAdmits (ownedAt grown (w.below [Layout.len])) 1 :=
   growth_keeps (step := index) (val := atIndex 1) (n := 2) (m := 3) rfl rfl
-    (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide) (by decide +kernel) rfl
 
 example : lengthAdmits (ownedAt shared (w.below [Layout.len])) 2 ≠
     lengthAdmits (ownedAt grown (w.below [Layout.len])) 2 := by decide +kernel
