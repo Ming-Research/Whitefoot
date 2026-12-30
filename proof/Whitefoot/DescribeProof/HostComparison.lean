@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.CallProof.Walks
+import Whitefoot.CallProof.Covers
+import Whitefoot.CallProof.RowPaths
 import Whitefoot.ViewsProof.Arguments
 import Whitefoot.DescribeProof.HostTargets
 import Whitefoot.DescribeProof.EntryArguments
@@ -310,6 +311,48 @@ theorem exact_before_arguments {σ : StateSetting} {st : State σ} {before : Lis
     (fun put full => CallReplay.steps_before_move law put full nd) acts formed taken inhabited whole steps
   have stands := stands_of_steps nd prior earlier
   exact ⟨stands.1, rfl, stands.2⟩
+
+/-- When a destination was not emptied the argument store and the
+completed row agree at every root. For an update with a hole, require
+the starting selection to survive. An interior take can change a
+sibling in the same root, so allow replay of a checked walk there. -/
+theorem exact_from_row {σ : StateSetting} {st : State σ} {before : List (Act σ)}
+    {a a1 : ArrivalAt σ} {inputs values : SValuation → Prop}
+    (acts : Formed.ArgumentActs before) (formed : st.actsFormed before = true)
+    (taken : ActsTaken σ st before a a1 inputs values) (inhabited : ∃ v, values v)
+    (whole : ∀ x ver p, Act.write x [] .consumed ver ∈ before → a.place x = some p → p.path = [])
+    {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {act : ActId}
+    {store : Store} {dest : Place} {p : RPlace T} {u : Held} {cap : Sel} {ts : List Place}
+    (law : LawfulCells tc) (same : BodyStoresAgree a1.store store [dest])
+    (sel : u.sel? = some cap) (targets : u.targets = some ts)
+    (holds : argLocHolds tc val store act (.path p) ts u.base = true)
+    (hole : store.get? dest = none → ∀ z, rootSel store act p.root = some z →
+      rootSel a1.store act p.root = some z ∧
+        (z.RootsIn (fun r => store.root? r = a1.store.root? r) ∨
+          ∃ rt, CallReplay.Clear tc rt a1.store store dest ∧
+            ∀ y, stepsFrom tc val store z p.steps = some y → CallReplay.Walk tc val store rt z p.steps y))
+    (saved : Nat × String → Option Sel) :
+    ∃ walk, LocStands tc val a.store act saved (.path p) walk ∧ cap.IsPrefix walk := by
+  obtain ⟨walk, last, prefix⟩ := host_exact_stands sel targets holds saved
+  refine ⟨walk, exact_before_arguments acts formed taken inhabited whole law ?_, prefix⟩
+  obtain ⟨r, ss⟩ := p
+  have now : (⟨r, ss⟩ : RPlace T).Stands tc val store act walk := ⟨last.held, last.select⟩
+  have prior : (⟨r, ss⟩ : RPlace T).Stands tc val a1.store act walk := by
+    obtain ⟨nd, z, hz, steps⟩ := steps_of_stands now
+    by_cases empty : store.get? dest = none
+    · obtain ⟨start, sameRoots | ⟨rt, clear, checked⟩⟩ := hole empty z hz
+      · refine stands_alike now rfl rfl ?_
+        intro other selected
+        obtain rfl := Option.some.inj (hz.symm.trans selected)
+        exact ⟨start, sameRoots⟩
+      · exact stands_of_steps nd start ((checked walk steps).before law clear).steps
+    have roots : ∀ b, store.root? b = a1.store.root? b := by
+      intro b
+      exact (same.single_read ⟨b, []⟩ fun gone => (empty gone).elim).symm
+    refine stands_alike now rfl rfl ?_
+    intro other selected
+    exact ⟨(root_same roots act r).symm.trans selected, fun _ _ => roots _, fun _ _ => roots _⟩
+  exact ⟨prior.1, rfl, prior.2⟩
 
 theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
