@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HostParts
 import Whitefoot.DescribeProof.BodyEdges
 import Whitefoot.DescribeProof.HostOrder
 import Fixtures.ReturnedWrites
@@ -27,6 +28,14 @@ namespace HostWriteBack
 open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
 
 open Kernel.DescribeProof
+
+-- The answer can stop after one of two writes. A reference still
+-- present after that prefix must have been present before the call.
+example {σ : StateSetting} {a : Store} {p q at_ : Place} {t u : σ.Ty} {value ref : Held}
+    (fit : hostWritesFit σ [(p, t), (q, u)] [value] = true)
+    (found : (hostWritten a [(p, value)]).get? at_ = some ref)
+    (isRef : ref.targets.isNone = false) : a.get? at_ = some ref :=
+  HostCalls.reference_before_answer _ _ fit found isRef
 
 -- An ordinary reference to the root itself has no ancestor to check.
 -- A whole write selects exactly the saved place, even without locations.
