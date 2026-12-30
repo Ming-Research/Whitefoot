@@ -56,6 +56,42 @@ theorem OpenHeader.through_place {h : OpenHeader σ}
   simp only [found, Option.getD_some]
   exact List.mem_of_getElem? atIndex
 
+/-- A structural row can stop before a selector, but cannot cross it.
+In particular it cannot cut the two-step entries length after the key set. -/
+theorem HeaderPaths.Steps.row_cut {T : Type} {tc : TypeCells T} {own : σ.Ty → Option T}
+    {ty : σ.Ty} {ss : List ShapeStep} {ps : List (StepR T)} {row : List RowStep}
+    (steps : HeaderPaths.Steps σ tc own ty ss ps)
+    (pre : row.map RowStep.toStepR <+: ps) :
+    HeaderPaths.Steps σ tc own ty (ss.take row.length) (row.map RowStep.toStepR) := by
+  induction row generalizing ty ss ps with
+  | nil => exact .nil
+  | cons r rs ih =>
+    rw [List.map_cons] at pre ⊢
+    cases steps with
+    | nil => cases List.prefix_nil.mp pre
+    | field atField tail =>
+      obtain ⟨eq, rest⟩ := List.cons_prefix_cons.mp pre
+      rw [eq]
+      exact .field atField (ih tail rest)
+    | payload vs tag atField tail =>
+      obtain ⟨eq, rest⟩ := List.cons_prefix_cons.mp pre
+      rw [eq]
+      exact .payload vs tag atField (ih tail rest)
+    | index =>
+      have eq := (List.cons_prefix_cons.mp pre).1
+      cases r <;> cases eq
+    | run _ sel _ _ _ =>
+      have eq := (List.cons_prefix_cons.mp pre).1
+      rw [← eq] at sel
+      have impossible : ∀ k, HeaderPaths.selector k (r.toStepR (Ty := T)) = false := by
+        intro k
+        cases k <;> cases r <;> rfl
+      rw [impossible] at sel
+      cases sel
+    | entriesLength =>
+      have eq := (List.cons_prefix_cons.mp pre).1
+      cases r <;> cases eq
+
 namespace ViewsProof
 
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
@@ -108,10 +144,9 @@ theorem summary_entry (va : ViewsAgree tc pr bodies prog states vm) (accepts : A
       rw [place]
       exact List.take_prefix _ _
 
-/-- When the common prefix of the alternatives is empty, writing the
-whole referent changes the whole symbolic root. The matching ownership
-write must have a whole-parameter entry, even on an untaken branch. -/
-theorem summary_whole (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
+/-- The substituted write has the same structural prefix guarantee as
+a direct write. Retain the equality from OWN-7, not just the length bound. -/
+theorem summary_call_entry (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
     {fn j : Nat} {b : Body T} {node : Node T} {ev : Ev T} {st : AState T}
     (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node)
     (acc : accessesAt prog states vm fn (ctxAt tc (pr fn) b j) st ev = true)
@@ -121,36 +156,60 @@ theorem summary_whole (va : ViewsAgree tc pr bodies prog states vm) (accepts : A
     {sub : List (Nat × RowCat × RPlace T)} {ws : List (RPlace T)} {idx : Nat} {p : RPlace T}
     (called : ev.calledRow bodies = some (sub, ws)) (write : (idx, .writes, p) ∈ sub)
     {l : Loc T} (loc : l ∈ Kernel.resolve st p)
-    {x : String} (root : l.root = .refParam x)
-    {h : OpenHeader σ}
-    {resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))}
-    {input : SPt × List (Act σ)} {ref r holder : String} {ds : List HeaderLoc}
-    {i head : Nat} {changes : List (String × ChangedPlace)} {own : σ.Ty → Option T} {s : State σ}
-    (through : .through input ref { path := [] } ∈ h.written)
-    (found : resolve input ref { path := [] } = some changes)
-    (mapped : ds.mapM (·.changed { path := [] }) = some changes)
-    (here : ds[i]? = some { root := r, steps := [], cover := true })
-    (scope : r ∈ h.scope)
-    (matched : HeaderPaths.Matches tc own s head holder { root := r, steps := [], cover := true } l) :
-    ({ path := [] } : ChangedPlace) ∈ (h.header resolve).placesOf r ∧
-    ∃ e ∈ b.row, e.path.param = x ∧ e.cat = .writes ∧ e.path.steps = [] := by
-  refine ⟨OpenHeader.through_place through found mapped here rfl scope, ?_⟩
+    {x : String} (root : l.root = .refParam x) :
+    ∃ e ∈ b.row, e.path.param = x ∧ e.cat = .writes ∧ (e.path.place (Ty := T)).steps <+: l.known.steps := by
   have under := (under_at va accepts constArgs hb hn he acc arg kept).2.1 sub ws called idx .writes p write l loc
   unfold underEntry at under
   have covered := (Bool.and_eq_true_iff.mp under).2
   rw [root] at covered
   obtain ⟨e, mem, covers⟩ := List.any_eq_true.mp covered
-  obtain ⟨ty, _, steps⟩ := matched.typed
-  have empty : l.known.steps = [] := by
+  unfold entryCovers at covers
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at covers
+  have eq := ov_judge_same covers.2
+  refine ⟨e, mem, covers.1.1.1, by simpa using covers.1.1.2, ?_⟩
+  rw [eq]
+  exact List.take_prefix _ _
+
+omit [DecidableEq T] [TypeSys T] in
+/-- For either kind of write, the row stops on the typed symbolic prefix.
+An empty anchor therefore requires a write of the whole parameter. -/
+theorem summary_prefix {b : Body T} {l : Loc T} {x : String} {ss : List ShapeStep}
+    (entry : ∃ e ∈ b.row, e.path.param = x ∧ e.cat = .writes ∧
+      (e.path.place (Ty := T)).steps <+: l.known.steps)
+    (root : l.root = .refParam x)
+    {h : OpenHeader σ}
+    {resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))}
+    {input : SPt × List (Act σ)} {ref r holder : String} {ds : List HeaderLoc}
+    {lengths : Bool} {i head : Nat} {changes : List (String × ChangedPlace)} {own : σ.Ty → Option T} {s : State σ}
+    (through : .through input ref { path := [] } ∈ h.written)
+    (found : resolve input ref { path := [] } = some changes)
+    (mapped : ds.mapM (·.changed { path := [] }) = some changes)
+    (here : ds[i]? = some { root := r, steps := ss, cover := true, lengths })
+    (scope : r ∈ h.scope)
+    (matched : HeaderPaths.Matches tc own s head holder { root := r, steps := ss, cover := true, lengths } l) :
+    ({ path := shapeStorage ss } : ChangedPlace) ∈ (h.header resolve).placesOf r ∧
+    (SRoot.refParam x).isRootOf s r = true ∧
+    ∃ e ∈ b.row, e.path.param = x ∧ e.cat = .writes ∧
+      (ss = [] → e.path.steps = []) ∧
+      ∃ ty, s.versionType r [] = some ty ∧ HeaderPaths.Steps σ tc own ty
+        (ss.take e.path.steps.length) (e.path.place (Ty := T)).steps := by
+  refine ⟨OpenHeader.through_place through found mapped here rfl scope, ?_, ?_⟩
+  · rw [← root]
+    have same : l.root = l.known.root := by cases l <;> rfl
+    rw [same]
+    exact matched.root
+  obtain ⟨e, mem, param, cat, pre⟩ := entry
+  obtain ⟨ty, typed, steps⟩ := matched.typed
+  change HeaderPaths.Steps σ tc own ty ss l.known.steps at steps
+  refine ⟨e, mem, param, cat, ?_, ty, typed, steps.row_cut (row := e.path.steps) pre⟩
+  intro empty
+  rw [empty] at steps
+  have nil : l.known.steps = [] := by
     generalize l.known.steps = ps at steps ⊢
     cases steps
     rfl
-  unfold entryCovers at covers
-  obtain ⟨left, _⟩ := Bool.and_eq_true_iff.mp covers
-  obtain ⟨both, len⟩ := Bool.and_eq_true_iff.mp left
-  obtain ⟨param, cat⟩ := Bool.and_eq_true_iff.mp both
-  refine ⟨e, mem, beq_iff_eq.mp param, by simpa using cat, ?_⟩
-  simpa [RowPath.place, empty] using of_decide_eq_true len
+  rw [nil] at pre
+  simpa [RowPath.place] using List.prefix_nil.mp pre
 
 end ViewsProof
 end Kernel

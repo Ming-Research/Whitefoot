@@ -35,4 +35,27 @@ private def check (limit : Nat) (call : Bool) (expected : List ChangedPlace) : I
 #eval check 1 true [{ path := [] }]
 #eval check 0 false []
 
+-- Both kinds of write must stop at the shared field, neither changing
+-- the enclosing record wholesale nor choosing just one of the two leaves.
+private def nested (statement : String) : Except String (List (List ChangedPlace)) := do
+  let some tree := treeOf (program (pairDecl ++
+    "struct Box {\n  pair: Pair;\n  spare: u64;\n}\n\n" ++
+    "fn mark(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 1_u64;\n}\n\n" ++
+    "fn work(p: &Box) -> made: u64 writes(p.pair) {\n  let x = &p^.pair.left;\n" ++
+    "  for (i in 0_u64..0_u64) {\n    " ++ statement ++
+    "\n    set x = &p^.pair.right;\n  }\n  return 3_u64;\n}\n\n")
+    ["  let c = Box(pair: Pair(left: 1_u64, right: 2_u64), spare: 3_u64);", "  work(p: &c);"])
+    | .error "nested source did not parse"
+  return (symOf tree).table.filterMap fun (p, into) =>
+    match into with
+    | .header _ _ h => if p.fn == "work" then some (h.placesOf (referentName "p")) else none
+    | _ => none
+
+private def checkNested (statement : String) : IO Unit :=
+  SelectedReferences.expectRun statement (fun xs : List (List ChangedPlace) =>
+    xs == [[{ path := [.field "pair"] }]]) (nested statement)
+
+#eval checkNested "mark(slot: x);"
+#eval checkNested "set x^ = 9_u64;"
+
 end DeclaredPlaces.SummaryWrites
