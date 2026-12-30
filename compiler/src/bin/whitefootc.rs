@@ -11,14 +11,14 @@ use whitefoot::{
     COMPLETION_SOCKET_ADDRESS_HEADER, COMPLETION_STOP_SIGNALS_SOURCE,
     COMPLETION_WINDOWS_IOCP_HEADER, CONCURRENT_MAP_HEADER, CONCURRENT_MAP_SOURCE, CallGrain,
     CheckOutcome, CheckVerdict, CompilationFailure, CompilerLimits, DISPATCH_LEDGER_PREFIX,
-    DiagnosticFormat, FLOOR_STACK_BYTES, FormatGrammar,
-    FormattedFile, FragmentGranularity, HOST_OPTIMIZATION_ARGUMENTS, KEYED_TABLE_SOURCE,
-    LOCK_LEDGER_PREFIX, ModuleEntry, ModuleProgramFailure, ORDINARY_VALUES_HEADER,
-    ORDINARY_VALUES_LLVM, ORDINARY_VALUES_SOURCE, OverlapLowering,
-    RecursionBudget, SCHED_CORE_HEADER, SCHED_CORE_SOURCE,
-    SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, Sanitizer, SourceInput, WINDOWS_RUNTIME_HEADER,
-    RedundantDeletion, build_module_entry_for_emission, canonical_format, check, check_module_program,
-    check_with_cache, compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources, discover_module_sources, entry_verdict,
+    DiagnosticFormat, FLOOR_STACK_BYTES, FormatGrammar, FormattedFile, FragmentGranularity,
+    HOST_OPTIMIZATION_ARGUMENTS, KEYED_TABLE_SOURCE, LOCK_LEDGER_PREFIX, ModuleEntry,
+    ModuleProgramFailure, ORDINARY_VALUES_HEADER, ORDINARY_VALUES_LLVM, ORDINARY_VALUES_SOURCE,
+    OverlapLowering, RecursionBudget, RedundantDeletion, SCHED_CORE_HEADER, SCHED_CORE_SOURCE,
+    SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, Sanitizer, SourceInput,
+    WINDOWS_RUNTIME_HEADER, build_module_entry_for_emission, canonical_format, check,
+    check_module_program, check_with_cache, compile_for_emission, content_digest,
+    delete_redundant_in_program, delete_redundant_sources, discover_module_sources, entry_verdict,
     form_module_program_graph, format_module_program, module_program_identity, module_verdict,
     prepare_toolchain, render_driver_failure, render_driver_note, render_module_interface,
     resolved_toolchain, running_compiler_identity, source_bundle_identity, split_module_named,
@@ -348,9 +348,11 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         if options.delete_redundant {
             let (graph, sources) = read_module_program(graph)?;
             let inputs = module_inputs(&sources);
-            let destinations = resolve_format_destinations(sources.iter().map(|source| Path::new(&source.display_path)))?;
-            let deletion =
-                delete_redundant_in_program(&graph, &inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            let destinations = resolve_format_destinations(
+                sources.iter().map(|source| Path::new(&source.display_path)),
+            )?;
+            let deletion = delete_redundant_in_program(&graph, &inputs, CompilerLimits::default())
+                .map_err(Stop::Compilation)?;
             let originals = sources.iter().map(|source| source.bytes.clone()).collect();
             return finish_deletion(deletion, originals, &destinations);
         }
@@ -383,7 +385,8 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         .collect();
     if let Some(destinations) = destinations {
         if options.delete_redundant {
-            let deletion = delete_redundant_sources(&inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            let deletion = delete_redundant_sources(&inputs, CompilerLimits::default())
+                .map_err(Stop::Compilation)?;
             return finish_deletion(deletion, bytes, &destinations);
         }
         let rendered = canonical_format(&inputs, FormatGrammar::Program, CompilerLimits::default())
@@ -460,7 +463,11 @@ fn finish_deletion(
         .sources
         .into_iter()
         .zip(destinations.iter().zip(originals))
-        .map(|(bytes, (path, original))| FormattedFile { path: path.clone(), original, bytes })
+        .map(|(bytes, (path, original))| FormattedFile {
+            path: path.clone(),
+            original,
+            bytes,
+        })
         .collect::<Vec<_>>();
     rewrite_formatted_destinations(&files, destinations)?;
     for statement in &deletion.unreachable {
@@ -1186,7 +1193,10 @@ fn print_stack_ledger(llvm: &str) -> Result<Vec<String>, String> {
         std::fs::write(&module, llvm)
             .map_err(|error| format!("cannot write the ledger module: {error}"))?;
         let toolchain = resolved_toolchain()?;
-        #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "host toolchain, not a test program"
+        )]
         let status = toolchain
             .command()
             .arg("-x")
@@ -1544,7 +1554,10 @@ fn link_cached_objects(
     std::fs::create_dir_all(&staging)
         .map_err(|error| format!("cannot create {}: {error}", staging.display()))?;
     let partial = staging.join(name);
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let status = command.arg("-o").arg(&partial).status().map_err(|error| {
         format!(
             "cannot start {}: {error}",
@@ -1669,7 +1682,10 @@ fn cached_object(
         .arg("-o")
         .arg(object)
         .stdin(Stdio::null());
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = command.spawn().map_err(|error| {
         format!(
             "cannot start {}: {error}",
@@ -1698,7 +1714,10 @@ fn host_compiler_identity() -> Result<[u8; 32], String> {
 }
 
 fn link(command: &mut Command, llvm: &str, output: &Path) -> Result<(), String> {
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = command
         .arg("-x")
         .arg("ir")
@@ -2140,7 +2159,11 @@ impl Options {
                 (against.is_some(), "--against"),
             ];
             if let Some((_, option)) = incompatible.iter().find(|(present, _)| *present) {
-                let rewriting = if format { "--format" } else { "--delete-redundant" };
+                let rewriting = if format {
+                    "--format"
+                } else {
+                    "--delete-redundant"
+                };
                 return Err(format!("{rewriting} is incompatible with {option}"));
             }
         }
@@ -2418,10 +2441,8 @@ mod tests {
             whitefoot::CompilerLimits::default(),
         )
         .expect("a u8 entry is valid library source");
-        let output = std::env::temp_dir().join(format!(
-            "whitefootc-entry-stop-{}",
-            std::process::id()
-        ));
+        let output =
+            std::env::temp_dir().join(format!("whitefootc-entry-stop-{}", std::process::id()));
         let failure = super::compile_executable(
             &module,
             &output,
@@ -3064,7 +3085,9 @@ mod tests {
                 assert!(error.contains(option), "{arguments:?}: {error}");
             }
         }
-        let error = parse(&["--format", "--delete-redundant", "value.wf"]).err().expect("two rewriting modes");
+        let error = parse(&["--format", "--delete-redundant", "value.wf"])
+            .err()
+            .expect("two rewriting modes");
         assert!(error.contains("--delete-redundant"), "{error}");
     }
 

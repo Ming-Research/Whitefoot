@@ -164,10 +164,7 @@ fn fences(lines: &[&str]) -> Vec<Fence> {
                     || prefix.bytes().any(|byte| !byte.is_ascii_whitespace()))
                     && prefix.bytes().all(|byte| {
                         byte.is_ascii_whitespace()
-                            || matches!(
-                                byte,
-                                b'>' | b'-' | b'+' | b'*' | b'.' | b')' | b'0'..=b'9'
-                            )
+                            || matches!(byte, b'>' | b'-' | b'+' | b'*' | b'.' | b')' | b'0'..=b'9')
                     })
                     && let Some((_, _, _, info)) = fence_start(&content[position..])
                     && matches!(
@@ -342,7 +339,9 @@ fn parse_example(info: &str) -> Result<Example, String> {
         return Err("over=previous belongs to a reject group".to_owned());
     }
     if over_previous && root.is_some() {
-        return Err("a group that replaces files keeps the root of the group it replaces".to_owned());
+        return Err(
+            "a group that replaces files keeps the root of the group it replaces".to_owned(),
+        );
     }
     Ok(Example {
         explicit_outcome: expectation.is_some(),
@@ -393,7 +392,8 @@ fn resolve_group(group: &[Fence], base: Option<&Program>) -> Result<Program, Str
     let mut head = None;
     for (position, block) in group.iter().enumerate() {
         let example = parse_example(&block.info)?;
-        if position > 0 && (example.explicit_outcome || example.root.is_some() || example.over_previous)
+        if position > 0
+            && (example.explicit_outcome || example.root.is_some() || example.over_previous)
         {
             return Err(
                 "only the first fence of a group states the outcome, root= and over=previous"
@@ -493,7 +493,8 @@ fn check_program(expectation: &Expectation, program: &Program) -> Vec<String> {
         }
     };
     if let Expectation::Run(status) = expectation {
-        return match loaded.and_then(|program| program.compile("main", limits, OverlapLowering::Off))
+        return match loaded
+            .and_then(|program| program.compile("main", limits, OverlapLowering::Off))
         {
             Ok(module) => run_compiled(module, *status),
             Err(failure) => vec![format!(
@@ -502,7 +503,11 @@ fn check_program(expectation: &Expectation, program: &Program) -> Vec<String> {
             )],
         };
     }
-    judge(expectation, loaded.and_then(|program| program.check(limits)), None)
+    judge(
+        expectation,
+        loaded.and_then(|program| program.check(limits)),
+        None,
+    )
 }
 
 /// Runs a compiled example and compares its exit status with `status`.
@@ -631,7 +636,9 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
                 ));
             }
             if !block.closed {
-                failures.push(format!("{location}: expected closing fence; actual end of file"));
+                failures.push(format!(
+                    "{location}: expected closing fence; actual end of file"
+                ));
             }
             continue;
         }
@@ -639,7 +646,9 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
             continue;
         }
         if !block.closed {
-            failures.push(format!("{location}: expected closing fence; actual end of file"));
+            failures.push(format!(
+                "{location}: expected closing fence; actual end of file"
+            ));
         }
         let example = match parse_example(&block.info) {
             Ok(example) => example,
@@ -988,7 +997,10 @@ fn resolve(text: &str, base: Option<&Program>) -> Result<Program, String> {
 fn a_group_is_the_part_fences_that_only_blank_lines_separate() {
     let text = format!(
         "{}\nprose\n\n{}",
-        fenced(&[("part=modules.wfg", "pkg: [];\n"), ("part=module.wfm", "\n")]),
+        fenced(&[
+            ("part=modules.wfg", "pkg: [];\n"),
+            ("part=module.wfm", "\n")
+        ]),
         fenced(&[("part=modules.wfg", "pkg::a: [];\n")]),
     );
     let lines = text.split_inclusive('\n').collect::<Vec<_>>();
@@ -1002,7 +1014,11 @@ fn a_group_is_the_part_fences_that_only_blank_lines_separate() {
         fenced(&[("file=other.wf", "fn f() {}\n")]),
     );
     let lines = not_part.split_inclusive('\n').collect::<Vec<_>>();
-    assert_eq!(group_end(&lines, &fences(&lines), 0), 1, "a lone file is no member");
+    assert_eq!(
+        group_end(&lines, &fences(&lines), 0),
+        1,
+        "a lone file is no member"
+    );
 }
 
 #[test]
@@ -1042,7 +1058,10 @@ fn a_group_writes_its_files_and_a_replacing_group_keeps_the_rest() {
 #[test]
 fn a_malformed_group_is_refused_before_any_compiler_run() {
     let base = resolve(
-        &fenced(&[("part=modules.wfg", "pkg: [];\n"), ("part=module.wfm", "one\n")]),
+        &fenced(&[
+            ("part=modules.wfg", "pkg: [];\n"),
+            ("part=module.wfm", "one\n"),
+        ]),
         None,
     )
     .expect("a base group");
@@ -1086,13 +1105,19 @@ fn a_malformed_group_is_refused_before_any_compiler_run() {
         ),
         (
             "an outcome on a later fence",
-            fenced(&[("part=modules.wfg", "a\n"), ("part=module.wfm reject MOD-5", "b\n")]),
+            fenced(&[
+                ("part=modules.wfg", "a\n"),
+                ("part=module.wfm reject MOD-5", "b\n"),
+            ]),
             None,
             "only the first fence of a group states the outcome",
         ),
         (
             "a root on a later fence",
-            fenced(&[("part=modules.wfg", "a\n"), ("part=module.wfm root=x", "b\n")]),
+            fenced(&[
+                ("part=modules.wfg", "a\n"),
+                ("part=module.wfm root=x", "b\n"),
+            ]),
             None,
             "only the first fence of a group states the outcome",
         ),

@@ -73,8 +73,12 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
         else {
             continue;
         };
-        if let IrOperation::SharedWatch { test: Some(test), .. }
-        | IrOperation::WatchObject { test: Some(test), .. } = operation
+        if let IrOperation::SharedWatch {
+            test: Some(test), ..
+        }
+        | IrOperation::WatchObject {
+            test: Some(test), ..
+        } = operation
         {
             tests.push((*result, test));
         }
@@ -434,7 +438,11 @@ impl FunctionEmitter<'_, '_> {
             || variants.iter().enumerate().any(|(tag, variant)| {
                 variant.tag() != tag as u32
                     || variant.fields().len() != 1
-                    || variant.fields()[0].ty() != (IrType::Integer { width: 64, signed: false })
+                    || variant.fields()[0].ty()
+                        != (IrType::Integer {
+                            width: 64,
+                            signed: false,
+                        })
             })
             || self.value_type(set) != Some(IrType::Address(IrAddressed::KeySet))
         {
@@ -458,7 +466,10 @@ impl FunctionEmitter<'_, '_> {
         let next = format!("scan.next.{}", result.index());
         let needs = format!("scan.needs.block.{}", result.index());
         let done = format!("scan.done.{}", result.index());
-        writeln!(self.output, "  br i1 %{is_next}, label %{next}, label %{needs}")?;
+        writeln!(
+            self.output,
+            "  br i1 %{is_next}, label %{next}, label %{needs}"
+        )?;
         self.output.open_block(next);
         self.construct_scalar_enum_at(result, 0, &format!("%{payload}"))?;
         writeln!(self.output, "  br label %{done}")?;
@@ -804,7 +815,14 @@ impl FunctionEmitter<'_, '_> {
         );
         let slot = record_slot_name(record);
         let answer = Parked::Null { slot: &slot };
-        self.emit_parking_call(result, "wf__table_lock_entry", &arguments, "entry", true, answer)
+        self.emit_parking_call(
+            result,
+            "wf__table_lock_entry",
+            &arguments,
+            "entry",
+            true,
+            answer,
+        )
     }
 
     /// The address of the entry a lock of one key holds.
@@ -900,7 +918,14 @@ impl FunctionEmitter<'_, '_> {
         }
         let flags = u32::from(first) * crate::backend::TABLE_FIRST;
         let arguments = format!("ptr {}, i32 {flags}, ptr {HANDLE}", record_name(record));
-        self.emit_parking_call(result, "wf__table_hold_take", &arguments, "hold", true, Parked::Word)
+        self.emit_parking_call(
+            result,
+            "wf__table_hold_take",
+            &arguments,
+            "hold",
+            true,
+            Parked::Word,
+        )
     }
 
     /// Gives up a hold, waking the map's guards when `wrote`: the runtime
@@ -1235,7 +1260,10 @@ impl FunctionEmitter<'_, '_> {
             return Err(BackendFailure::InvalidIr);
         }
         let retries = entry == "wf__shared_acquire";
-        let arguments = format!("ptr {}, i32 1, ptr {HANDLE}{extra}", self.value_name(object));
+        let arguments = format!(
+            "ptr {}, i32 1, ptr {HANDLE}{extra}",
+            self.value_name(object)
+        );
         self.emit_parking_call(result, entry, &arguments, prefix, retries, Parked::Word)
     }
 
@@ -1294,8 +1322,11 @@ impl FunctionEmitter<'_, '_> {
         self.emit_suspension(&format!("%{prefix}.saved"), &prefix, &resumed)?;
         self.output.open_block(format!("{prefix}.done"));
         if let Parked::Null { slot } = answer {
-            writeln!(self.output, "  store ptr %{prefix}.parked, ptr {slot}, align 8")
-                .map_err(|_| BackendFailure::TextEmission)?;
+            writeln!(
+                self.output,
+                "  store ptr %{prefix}.parked, ptr {slot}, align 8"
+            )
+            .map_err(|_| BackendFailure::TextEmission)?;
         }
         self.emit_constant(result, IrType::Unit, IrConstant::Unit)
     }
@@ -1367,7 +1398,14 @@ impl FunctionEmitter<'_, '_> {
             return Err(BackendFailure::InvalidIr);
         }
         let arguments = format!("ptr {}, i32 1, ptr {HANDLE}", self.value_name(object));
-        self.emit_parking_call(result, "wf__shared_take", &arguments, "take", true, Parked::Word)
+        self.emit_parking_call(
+            result,
+            "wf__shared_take",
+            &arguments,
+            "take",
+            true,
+            Parked::Word,
+        )
     }
 
     /// A guard's watch of its one object, registering the guard's wake test

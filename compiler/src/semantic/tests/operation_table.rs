@@ -25,7 +25,9 @@ use crate::semantic::model::{
 /// host's types are the appendix's.
 fn table_rows(header: &str) -> Vec<Vec<&'static str>> {
     let marker = format!("\n{header}");
-    let tables = crate::ACTIVE_KERNEL_SPEC_TEXT.split(marker.as_str()).skip(1);
+    let tables = crate::ACTIVE_KERNEL_SPEC_TEXT
+        .split(marker.as_str())
+        .skip(1);
     let rows = tables
         .flat_map(|after| {
             after
@@ -58,7 +60,12 @@ fn ops_rows() -> Vec<OpsRow> {
         .into_iter()
         .filter(|cells| !cells[0].contains("called through its record"))
         .map(|cells| {
-            let ops = cells[0].split('`').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>();
+            let ops = cells[0]
+                .split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
             assert!(!ops.is_empty(), "a row names at least one operation");
             let (list, domain) = cells[1]
                 .strip_prefix('(')
@@ -66,7 +73,11 @@ fn ops_rows() -> Vec<OpsRow> {
                 .expect("a row lists its operand types");
             OpsRow {
                 ops,
-                parameters: if list.is_empty() { Vec::new() } else { list.split(", ").collect() },
+                parameters: if list.is_empty() {
+                    Vec::new()
+                } else {
+                    list.split(", ").collect()
+                },
                 domain: domain.trim_start_matches(", "),
                 result: cells[2],
             }
@@ -444,7 +455,11 @@ fn the_operand_cell_decides_which_types_are_accepted() {
         let spelling = float_spelling(operation);
         let row = row_of(&rows, spelling);
         // An operation of no operand is written with its type.
-        let expected = if row.parameters.is_empty() { "written <F>, F float" } else { "F float" };
+        let expected = if row.parameters.is_empty() {
+            "written <F>, F float"
+        } else {
+            "F float"
+        };
         assert_eq!(row.domain, expected, "{spelling}");
     }
     for (spelling, _) in BOOLEAN_SPELLINGS {

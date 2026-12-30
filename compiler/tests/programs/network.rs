@@ -174,7 +174,9 @@ fn readiness_does_not_retry_a_timeout_after_a_completed_handshake() {
     listener
         .set_nonblocking(true)
         .expect("bound regression acceptance");
-    let (accepted, _) = listener.accept().expect("the first connection was admitted");
+    let (accepted, _) = listener
+        .accept()
+        .expect("the first connection was admitted");
     let mut accepted = bounded_stream(accepted);
     assert_eq!(
         retry_interrupted(|| accepted.read(&mut [0_u8; 1])).expect("read the abandoned connection"),
@@ -411,7 +413,10 @@ fn a_listener_reports_the_port_the_host_chose_on_both_routes() {
     let program = build_program(&llvm);
     for native_ring in [true, false] {
         let held = TcpListener::bind("127.0.0.1:0").expect("hold a loopback listener");
-        let held_port = held.local_addr().expect("the held listener's address").port();
+        let held_port = held
+            .local_addr()
+            .expect("the held listener's address")
+            .port();
         let text = held_port.to_string();
         let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
         let mut report = accept_when_ready(&held);
@@ -465,7 +470,10 @@ fn an_ipv6_listener_reports_the_port_the_host_chose_on_both_routes() {
     let program = build_program(&llvm);
     for native_ring in [true, false] {
         let held = TcpListener::bind("127.0.0.1:0").expect("hold a loopback listener");
-        let held_port = held.local_addr().expect("the held listener's address").port();
+        let held_port = held
+            .local_addr()
+            .expect("the held listener's address")
+            .port();
         let text = held_port.to_string();
         let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
         let mut report = accept_when_ready(&held);
@@ -676,8 +684,10 @@ fn four_connections_reach_one_listener_on_both_routes() {
 fn the_fanout_loop_waits_and_is_not_overlapped() {
     let ledger = program_permission_ledger("tcp_fanout.wf");
     assert!(
-        ledger.iter().any(|line| line.starts_with("PAR-2 `for ( served in ")
-            && line.ends_with(": not granted: a member may wait")),
+        ledger
+            .iter()
+            .any(|line| line.starts_with("PAR-2 `for ( served in ")
+                && line.ends_with(": not granted: a member may wait")),
         "{ledger:?}"
     );
 }
@@ -713,8 +723,7 @@ fn four_peers_are_served_in_order_under_par_on_both_routes() {
     let llvm = compile_program_with_overlap("tcp_fanout.wf");
     let program = build_program(&llvm);
     for native_ring in [true, false] {
-        let child =
-            program.spawn_on_route_with(native_ring, &[("WF_WORKERS", "3")], &[b"0"]);
+        let child = program.spawn_on_route_with(native_ring, &[("WF_WORKERS", "3")], &[b"0"]);
         let port = reported_port(&child);
         let mut streams = (0..4_u8)
             .map(|_| connect_when_ready(port))
@@ -860,11 +869,8 @@ fn contexts_on_four_drivers_serve_every_peer_and_finish_before_the_entry() {
     let program = build_program(&compile_program("tcp_contexts.wf"));
     for round in 0..6 {
         let count = PEERS.to_string();
-        let child = program.spawn_on_route_with(
-            true,
-            &[("WF_DRIVERS", "4")],
-            &[b"0", count.as_bytes()],
-        );
+        let child =
+            program.spawn_on_route_with(true, &[("WF_DRIVERS", "4")], &[b"0", count.as_bytes()]);
         let port = reported_port(&child);
         let mut streams = (0..PEERS)
             .map(|_| connect_when_ready(port))

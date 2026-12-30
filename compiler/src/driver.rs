@@ -35,10 +35,11 @@ use diagnostic::{Anchor, Head, Record};
 pub use diagnostic::{
     DiagnosticFormat, rejection_kinds, render_driver_failure, render_driver_note,
 };
-pub use redundant_deletion::{RedundantDeletion, delete_redundant_in_program, delete_redundant_sources};
 pub use packages::{
-    FormattedFile, ModuleProgramFailure, form_module_program_graph,
-    format_module_program,
+    FormattedFile, ModuleProgramFailure, form_module_program_graph, format_module_program,
+};
+pub use redundant_deletion::{
+    RedundantDeletion, delete_redundant_in_program, delete_redundant_sources,
 };
 
 use crate::backend::emitter::{LlvmModule, emit_prepared_llvm, prepare_dispatch_layout};
@@ -568,13 +569,21 @@ impl CompilationFailure {
 
     /// A capability stop of the semantic checker: never a source verdict, but
     /// the node that needed the capability is still where the writer looks.
-    fn unsupported(unsupported: &crate::semantic::SemanticUnsupported, bundle: &SourceBundle) -> Self {
+    fn unsupported(
+        unsupported: &crate::semantic::SemanticUnsupported,
+        bundle: &SourceBundle,
+    ) -> Self {
         let coordinate = unsupported.node.coordinate();
         Self {
             stage: CompilationStage::Semantics,
             kind: CompilationFailureKind::Unsupported,
             rule_id: None,
-            record: Box::new(Record::located(unsupported, bundle, coordinate, Anchor::Start)),
+            record: Box::new(Record::located(
+                unsupported,
+                bundle,
+                coordinate,
+                Anchor::Start,
+            )),
             coordinate: Some(coordinate),
             additional: Vec::new(),
             redundant: None,
@@ -626,7 +635,11 @@ impl CompilationFailure {
 
     /// The semantic rejection `issue` of `resolved`, with the deletions that
     /// repair it and the further rejections of the same judgment [DIAG-3].
-    fn semantic(issue: &crate::semantic::SemanticIssue, resolved: &ResolvedSyntaxUnit, bundle: &SourceBundle) -> Self {
+    fn semantic(
+        issue: &crate::semantic::SemanticIssue,
+        resolved: &ResolvedSyntaxUnit,
+        bundle: &SourceBundle,
+    ) -> Self {
         let mut failure = Self::at_source(
             CompilationStage::Semantics,
             issue.rule_id(),
@@ -637,7 +650,11 @@ impl CompilationFailure {
         );
         failure.redundant = Some(Box::new(redundant_deletion::Found {
             repairs: redundant_deletion::repairs(issue, resolved.syntax(), bundle),
-            further: issue.further.iter().map(|issue| Self::semantic(issue, resolved, bundle)).collect(),
+            further: issue
+                .further
+                .iter()
+                .map(|issue| Self::semantic(issue, resolved, bundle))
+                .collect(),
         }));
         failure
     }
@@ -695,7 +712,10 @@ impl CompilationFailure {
                 diagnostic.rule_id().map(|rule| SourceDiagnostic {
                     rule: rule.to_owned(),
                     coordinate: diagnostic.coordinate,
-                    expected: diagnostic.record.expected_terminals().map(<[String]>::to_vec),
+                    expected: diagnostic
+                        .record
+                        .expected_terminals()
+                        .map(<[String]>::to_vec),
                 })
             })
             .collect()
@@ -800,7 +820,9 @@ pub fn compile(
 /// executable-caller construction, so a later target or backend failure cannot
 /// become a source rejection or erase successful source acceptance [STOR-6].
 pub fn check(inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Result<(), CompilationFailure> {
-    with_checked_program(inputs, None, limits, crate::VerdictScope::Bundle, |_, _| Ok(()))
+    with_checked_program(inputs, None, limits, crate::VerdictScope::Bundle, |_, _| {
+        Ok(())
+    })
 }
 
 /// [`compile`] with the [PAR-1 candidate] overlap lowering named explicitly.
@@ -1681,7 +1703,11 @@ impl<'input> ModuleCheck<'input> {
         modules.push(target);
         modules.sort();
         // What every record of this check shares: its kind, its module and the graph facts it reads.
-        let kind = if interface_only { "interface-only" } else { "complete" };
+        let kind = if interface_only {
+            "interface-only"
+        } else {
+            "complete"
+        };
         let mut facts = format!("{kind}\n").into_bytes();
         push_module_line(&mut facts, "module", graph, target);
         push_graph_facts(&mut facts, graph, &modules);
@@ -2332,13 +2358,7 @@ pub fn entry_verdict(
                 .iter()
                 .map(|module| ModuleCheck::new(graph, inputs, *module, false))
                 .collect::<Vec<_>>();
-            let prepared = match module_syntax::prepare(
-                graph,
-                inputs,
-                &checks,
-                limits,
-                cache,
-            ) {
+            let prepared = match module_syntax::prepare(graph, inputs, &checks, limits, cache) {
                 Ok(prepared) => prepared,
                 Err(failure) => return outcome_of(Err(failure), inputs),
             };
@@ -2357,7 +2377,10 @@ pub fn entry_verdict(
                         check,
                         limits,
                         cache,
-                        prepared.lock().expect("one owner per prepared module").take(),
+                        prepared
+                            .lock()
+                            .expect("one owner per prepared module")
+                            .take(),
                     ),
                 }
             });
@@ -2769,9 +2792,15 @@ fn decode_outcome(payload: &[u8], reading: &[u8]) -> Option<CheckOutcome> {
                 .map(|name| text(name))
                 .collect::<Option<Vec<_>>>()?,
         }),
-        [b"rejected-diagnostics", rule, failure, recorded, complete, diagnostics, tasks @ ..]
-            if *recorded == reading && tasks.len() % 7 == 0 =>
-        {
+        [
+            b"rejected-diagnostics",
+            rule,
+            failure,
+            recorded,
+            complete,
+            diagnostics,
+            tasks @ ..,
+        ] if *recorded == reading && tasks.len() % 7 == 0 => {
             let optional = |field: &[u8]| (!field.is_empty()).then(|| text(field)).flatten();
             let tasks = tasks
                 .chunks(7)
@@ -2989,9 +3018,7 @@ fn build_module_entry_reporting(
                 require_module_verdicts(graph, inputs, &modules, limits, cache)?;
                 verdicts_held = true;
                 if let Some(cache) = cache
-                    && recorded
-                        .table()
-                        .means_the_same(&changed, &selected, cache)
+                    && recorded.table().means_the_same(&changed, &selected, cache)
                     && let Some(module) = recorded.module(&selected, graph.modules())
                 {
                     // The next build of these records takes the first branch.
@@ -3551,14 +3578,7 @@ fn with_checked_program<T, F>(
 where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
-    with_checked_program_using(
-        inputs,
-        modules,
-        limits,
-        None,
-        scope,
-        continuation,
-    )
+    with_checked_program_using(inputs, modules, limits, None, scope, continuation)
 }
 
 /// [`with_checked_program`] whose checker takes and keeps proof receipts in
@@ -3600,11 +3620,9 @@ where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
     let bundle = match modules {
-        Some(modules) => SourceBundle::with_prelude_and_modules(
-            inputs,
-            modules.to_vec(),
-            limits.source,
-        ),
+        Some(modules) => {
+            SourceBundle::with_prelude_and_modules(inputs, modules.to_vec(), limits.source)
+        }
         None => SourceBundle::with_prelude(inputs, limits.source),
     }
     .map_err(CompilationFailure::source_envelope)?;
@@ -3936,8 +3954,7 @@ mod formatting_tests {
             b"public\nfn f() -> r: unit pure {\n  return unit;\n}\n",
         )];
         let bundle = SourceBundle::with_limits(&inputs, limits.source).expect("bundle");
-        derive_syntax(&bundle, limits, false, false)
-            .expect("the complete token sequence derives");
+        derive_syntax(&bundle, limits, false, false).expect("the complete token sequence derives");
         formatting_and_front_end_reject_alike(&inputs, FormatGrammar::Program);
     }
 
@@ -3947,10 +3964,7 @@ mod formatting_tests {
     fn formatting_reports_every_independent_bad_declaration_like_checking() {
         let inputs = [
             SourceInput::new("first.wf", b"fn first() -> r: unit {\n  return unit;\n}\n"),
-            SourceInput::new(
-                "second.wf",
-                b"fn second() -> r: unit pure {\n  // bad\n}\n",
-            ),
+            SourceInput::new("second.wf", b"fn second() -> r: unit pure {\n  // bad\n}\n"),
         ];
         assert_eq!(
             formatting_and_front_end_reject_alike(&inputs, FormatGrammar::Program),

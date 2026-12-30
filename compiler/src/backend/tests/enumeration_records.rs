@@ -493,7 +493,10 @@ fn a_record_that_contradicts_its_family_layout_ends_the_walk() {
 fn the_self_and_parent_entries_are_left_out() {
     let dots = ScriptedEntry::kinded(b'.', 1, 4);
     let parent = ScriptedEntry::kinded(b'.', 2, 4);
-    let kept = [ScriptedEntry::regular(b'a', 3), ScriptedEntry::regular(b'.', 3)];
+    let kept = [
+        ScriptedEntry::regular(b'a', 3),
+        ScriptedEntry::regular(b'.', 3),
+    ];
     let output = published_records(&[dots, kept[0], parent, kept[1]]);
     assert!(
         output.status.success(),
@@ -512,7 +515,10 @@ fn the_self_and_parent_entries_are_left_out() {
 /// not read again fails here.
 #[test]
 fn a_batch_of_only_self_and_parent_entries_asks_the_host_again() {
-    let only_dots = [ScriptedEntry::kinded(b'.', 1, 4), ScriptedEntry::kinded(b'.', 2, 4)];
+    let only_dots = [
+        ScriptedEntry::kinded(b'.', 1, 4),
+        ScriptedEntry::kinded(b'.', 2, 4),
+    ];
     let next = [ScriptedEntry::regular(b'z', 4)];
     let output = published_batches(&[&only_dots, &next]);
     assert!(

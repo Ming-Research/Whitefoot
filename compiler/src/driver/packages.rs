@@ -13,7 +13,7 @@ use crate::graph::{
     form_package_graph, graph_bindings, registered_paths,
 };
 use crate::{
-    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, Package, 
+    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, Package,
     discover_module_sources, read_graph_record,
 };
 
@@ -538,7 +538,10 @@ mod formatting_tests {
                 panic!("the graph record is rejected: {formed:?}");
             };
             let text = failure.to_string();
-            assert!(text.contains(&format!("modules.wfg:{expected}")), "{expected}: {text}");
+            assert!(
+                text.contains(&format!("modules.wfg:{expected}")),
+                "{expected}: {text}"
+            );
         }
     }
 

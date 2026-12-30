@@ -22,7 +22,9 @@ pub(in crate::semantic) struct CallProjection<'check> {
 }
 
 /// The call one expression is, or `None` for every other expression form.
-pub(in crate::semantic) fn call_projection(value: &CheckedExpression) -> Option<CallProjection<'_>> {
+pub(in crate::semantic) fn call_projection(
+    value: &CheckedExpression,
+) -> Option<CallProjection<'_>> {
     match value {
         CheckedExpression::UserCall {
             function,
@@ -75,9 +77,10 @@ pub(crate) fn conditional_call(statement: &CheckedStatement) -> Option<Condition
         }
         let [
             statement @ CheckedStatement::Evaluate {
-                value: CheckedExpression::UserCall {
-                    call, arguments, ..
-                },
+                value:
+                    CheckedExpression::UserCall {
+                        call, arguments, ..
+                    },
                 ..
             },
         ] = arm.body.as_slice()
@@ -232,7 +235,10 @@ pub(in crate::semantic) fn same_element_root(left: &ResolvedPlace, right: &Resol
 /// Typed atom identity within a single set statement. Unlike a stored
 /// reference capture, both evaluations occur before the same commit and
 /// GRAM-9 admits no intervening call. This is not an index injectivity proof.
-pub(in crate::semantic) fn same_update_atom(left: &CheckedExpression, right: &CheckedExpression) -> bool {
+pub(in crate::semantic) fn same_update_atom(
+    left: &CheckedExpression,
+    right: &CheckedExpression,
+) -> bool {
     match (left, right) {
         (
             CheckedExpression::Binding { binding: a, .. },
@@ -338,7 +344,10 @@ pub(in crate::semantic) fn same_update_atom(left: &CheckedExpression, right: &Ch
     }
 }
 
-pub(in crate::semantic) fn same_update_path(left: &[CheckedPlaceStep], right: &[CheckedPlaceStep]) -> bool {
+pub(in crate::semantic) fn same_update_path(
+    left: &[CheckedPlaceStep],
+    right: &[CheckedPlaceStep],
+) -> bool {
     left.len() == right.len()
         && left.iter().zip(right).all(|(a, b)| match (a, b) {
             (CheckedPlaceStep::Subscript(a), CheckedPlaceStep::Subscript(b)) => {
@@ -349,7 +358,9 @@ pub(in crate::semantic) fn same_update_path(left: &[CheckedPlaceStep], right: &[
 }
 
 /// The value evaluated by a statement; nested blocks are surveyed separately.
-pub(in crate::semantic) fn statement_value(statement: &CheckedStatement) -> Option<&CheckedExpression> {
+pub(in crate::semantic) fn statement_value(
+    statement: &CheckedStatement,
+) -> Option<&CheckedExpression> {
     match statement {
         CheckedStatement::Let { value, .. }
         | CheckedStatement::DestructuringLet { value, .. }
@@ -370,7 +381,10 @@ pub(in crate::semantic) fn statement_value(statement: &CheckedStatement) -> Opti
     }
 }
 
-pub(in crate::semantic) fn reference_root(value: &CheckedExpression, places: &PlaceMap) -> Option<CheckedContainerRoot> {
+pub(in crate::semantic) fn reference_root(
+    value: &CheckedExpression,
+    places: &PlaceMap,
+) -> Option<CheckedContainerRoot> {
     match value {
         CheckedExpression::BorrowAddressed { root, .. } => Some(root.clone()),
         CheckedExpression::Binding { binding, ty, .. } if places.is_reference(*binding) => {
@@ -385,7 +399,9 @@ pub(in crate::semantic) fn reference_root(value: &CheckedExpression, places: &Pl
     }
 }
 
-pub(in crate::semantic) fn operation_arguments(value: &CheckedExpression) -> Option<&[CheckedExpression]> {
+pub(in crate::semantic) fn operation_arguments(
+    value: &CheckedExpression,
+) -> Option<&[CheckedExpression]> {
     match value {
         CheckedExpression::IntegerOperation { arguments, .. }
         | CheckedExpression::BooleanOperation { arguments, .. } => Some(arguments),
@@ -395,7 +411,10 @@ pub(in crate::semantic) fn operation_arguments(value: &CheckedExpression) -> Opt
 
 /// The combine of `set acc = <op>(acc, rest)`, when `op` is one of those
 /// [PAR-2] admits and `rest` reaches `acc` nowhere.
-pub(in crate::semantic) fn combine_of(accumulator: BindingId, value: &CheckedExpression) -> Option<LoopCombine> {
+pub(in crate::semantic) fn combine_of(
+    accumulator: BindingId,
+    value: &CheckedExpression,
+) -> Option<LoopCombine> {
     let (combine, arguments) = match value {
         CheckedExpression::IntegerOperation {
             operation,
@@ -467,7 +486,9 @@ pub(in crate::semantic) const fn integer_combine(
 
 /// The three boolean operations [PAR-2] admits. `not` is unary and no
 /// combine.
-pub(in crate::semantic) const fn boolean_combine(operation: CheckedBooleanOperation) -> Option<LoopCombine> {
+pub(in crate::semantic) const fn boolean_combine(
+    operation: CheckedBooleanOperation,
+) -> Option<LoopCombine> {
     Some(match operation {
         CheckedBooleanOperation::And => LoopCombine::And,
         CheckedBooleanOperation::Or => LoopCombine::Or,
@@ -478,7 +499,10 @@ pub(in crate::semantic) const fn boolean_combine(operation: CheckedBooleanOperat
 
 /// Every binding one block and its nested blocks introduce, appended in
 /// source order.
-pub(in crate::semantic) fn collect_introduced(statements: &[CheckedStatement], out: &mut Vec<BindingId>) {
+pub(in crate::semantic) fn collect_introduced(
+    statements: &[CheckedStatement],
+    out: &mut Vec<BindingId>,
+) {
     for statement in statements {
         match statement {
             CheckedStatement::Let { binding, .. }

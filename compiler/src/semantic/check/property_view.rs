@@ -5,8 +5,7 @@ use super::super::kernel::property::{
     Capacity, Declared, Kind, Modifiers, PreludeStruct, Resolver, Types,
 };
 use super::super::model::{
-    CheckedNominalKind, CheckedShared, CheckedType, FloatType, NominalId,
-    WindowShape,
+    CheckedNominalKind, CheckedShared, CheckedType, FloatType, NominalId, WindowShape,
 };
 use super::TypeContext;
 
@@ -18,7 +17,8 @@ impl Types for PropertyView<'_, '_> {
 
     fn kind(&self, ty: CheckedType) -> Option<Kind<CheckedType>> {
         let types = self.0;
-        let element = |element: super::super::model::CheckedElement| types.element_type(element).ok();
+        let element =
+            |element: super::super::model::CheckedElement| types.element_type(element).ok();
         let prelude = |form, arguments, capacity, entry| Kind::Prelude {
             form,
             arguments,
@@ -80,7 +80,9 @@ impl Types for PropertyView<'_, '_> {
                 Capacity::Runtime,
                 None,
             ),
-            CheckedType::KeySet => prelude(PreludeStruct::KeySet, Vec::new(), Capacity::Runtime, None),
+            CheckedType::KeySet => {
+                prelude(PreludeStruct::KeySet, Vec::new(), Capacity::Runtime, None)
+            }
             CheckedType::Entries { element: e } => prelude(
                 PreludeStruct::Entries,
                 Vec::new(),
@@ -249,7 +251,9 @@ impl TypeContext<'_> {
         };
         self.nominals
             .iter()
-            .map(|nominal| resolver.first_shared_handle(CheckedType::Nominal(nominal.id)) != Some(None))
+            .map(|nominal| {
+                resolver.first_shared_handle(CheckedType::Nominal(nominal.id)) != Some(None)
+            })
             .collect()
     }
 }

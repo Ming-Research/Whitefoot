@@ -84,7 +84,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 /// `x != small` stays unproved.
 fn assert_opposite_sides_refused(edges: &[&str]) {
     let program = opposite_sides_program(edges);
-    assert_eq!(undischarged(program.as_bytes()).place, RelationPlace::Requirement);
+    assert_eq!(
+        undischarged(program.as_bytes()).place,
+        RelationPlace::Requirement
+    );
 }
 
 /// `pick` with `edges` is accepted: every edge holds `x != small`, so the
@@ -280,10 +283,14 @@ fn origin_transport_does_not_cross_a_killed_or_joined_definition() {
         include_str!(
             "../../../../tests/conformance/cases/ent4-neg-origin-write-through-reference.wf"
         ),
-        include_str!("../../../../tests/conformance/cases/ent4-neg-origin-write-through-call.wf")
-            ,
+        include_str!("../../../../tests/conformance/cases/ent4-neg-origin-write-through-call.wf"),
     ] {
-        let summary = judgment(source.replace("requires value;", "requires value is True;").as_bytes(), "witness");
+        let summary = judgment(
+            source
+                .replace("requires value;", "requires value is True;")
+                .as_bytes(),
+            "witness",
+        );
         assert!(!summary.requirements.last().unwrap().discharged);
     }
 }
@@ -302,8 +309,9 @@ fn origin_transport_preserves_negative_signs_and_refutation() {
 
 #[test]
 fn origin_transport_keeps_affine_negative_proofs_inside_introduction() {
-    let source = include_str!("../../../../tests/conformance/cases/ent4-pos-origin-affine-child.wf")
-        .replace("requires bnot(value);", "requires value is False;");
+    let source =
+        include_str!("../../../../tests/conformance/cases/ent4-pos-origin-affine-child.wf")
+            .replace("requires bnot(value);", "requires value is False;");
     accepted(source.as_bytes());
 
     // [GRAM-5, GRAM-9] call actuals are atoms. Contract definitions expand
@@ -318,7 +326,8 @@ fn origin_transport_keeps_affine_negative_proofs_inside_introduction() {
 
     let standalone = source.replace("requires value is False;", "requires value is True;");
     let unproved = judgment(standalone.as_bytes(), "witness");
-    assert!(!unproved.requirements.last().unwrap().discharged,
+    assert!(
+        !unproved.requirements.last().unwrap().discharged,
         "a negative affine child is not an independent negative root route"
     );
 }
@@ -477,7 +486,6 @@ fn main() -> status: std::process::ExitStatus pure {
             "{function}: a write to another Bool keeps the comparison origin"
         );
     }
-
 }
 
 #[test]
@@ -613,7 +621,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let summary = accepted_judgment(source, "probe");
     assert_eq!(summary.requirements.len(), 1);
-    assert!(summary.requirements[0].discharged,
+    assert!(
+        summary.requirements[0].discharged,
         "the two offset ranges' lengths are equal, proved as their own two directions"
     );
 }
@@ -970,7 +979,8 @@ fn main() -> status: std::process::ExitStatus pure {
     let summary = judgment(source, "caller");
     let outcomes = &summary.requirements;
     assert_eq!(outcomes.len(), 3);
-    assert!(outcomes[0].discharged,
+    assert!(
+        outcomes[0].discharged,
         "each strict orientation derives the same disequality, so STATE-4 keeps it"
     );
     assert!(!outcomes[1].discharged);
@@ -1124,7 +1134,8 @@ fn main() -> status: std::process::ExitStatus pure {
         let summary = judgment(source, function);
         let outcomes = &summary.requirements;
         assert_eq!(outcomes.len(), 1, "{function}");
-        assert!(outcomes[0].discharged,
+        assert!(
+            outcomes[0].discharged,
             "{function} establishes the same normalized disequality on every input"
         );
     }
@@ -1230,11 +1241,11 @@ fn main() -> status: std::process::ExitStatus pure {
         let summary = judgment(source, function);
         let outcomes = &summary.requirements;
         assert_eq!(outcomes.len(), 1, "{function}");
-        assert!(!outcomes[0].discharged,
+        assert!(
+            !outcomes[0].discharged,
             "{function} has at least one reaching input without the same live disequality"
         );
     }
-
 }
 
 #[test]
@@ -1317,7 +1328,8 @@ fn main() -> status: std::process::ExitStatus pure {
         let summary = judgment(source, function);
         let outcomes = &summary.requirements;
         assert_eq!(outcomes.len(), 1, "{function}");
-        assert!(outcomes[0].discharged,
+        assert!(
+            outcomes[0].discharged,
             "{function} reaches an all-derivable state; the reverse-weak case is a transitivity contradiction control"
         );
     }
@@ -1624,7 +1636,6 @@ fn value_match_leaves_a_same_side_disequality_to_the_joined_bound() {
         let program = opposite_sides_program(&edges);
         accepted(program.as_bytes());
     }
-
 }
 
 #[test]
@@ -1776,7 +1787,6 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
         accepted(source.as_bytes());
     }
-
 }
 
 #[test]
@@ -1822,7 +1832,6 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
         accepted(source.as_bytes());
     }
-
 }
 
 /// Only the relation to the live count can bound an index into the range
@@ -1862,7 +1871,6 @@ fn main() -> status: std::process::ExitStatus pure {{
             });
         }
     }
-
 }
 
 #[test]
@@ -1965,7 +1973,8 @@ fn main() -> status: std::process::ExitStatus pure {{
         let summary = accepted_judgment(source.as_bytes(), "probe");
         if capacity_only {
             assert_eq!(summary.requirements.len(), 1);
-            assert!(summary.requirements[0].discharged,
+            assert!(
+                summary.requirements[0].discharged,
                 "a capacity-only source read must carry its bound across give"
             );
         } else {
@@ -1981,7 +1990,6 @@ fn main() -> status: std::process::ExitStatus pure {{
             );
         }
     }
-
 }
 
 #[test]
@@ -2014,7 +2022,8 @@ fn main() -> status: std::process::ExitStatus pure {
     let [goal] = summary.requirements.as_slice() else {
         panic!("the copied array has exactly one later length-equality requirement");
     };
-    assert!(goal.discharged,
+    assert!(
+        goal.discharged,
         "a later length read of the copied source must equal the give receiver's length"
     );
 }

@@ -23,11 +23,24 @@ fn main() -> status: std::process::ExitStatus pure {
 /// Each program of `pairs` whose verdict is not the specification's.
 fn wrong(pairs: &[Pair]) -> Vec<String> {
     let mut found = Vec::new();
-    for Pair { name, rule, accepted, change: (from, to) } in pairs {
-        assert_eq!(accepted.matches(from).count(), 1, "{name}: the change is of one place");
+    for Pair {
+        name,
+        rule,
+        accepted,
+        change: (from, to),
+    } in pairs
+    {
+        assert_eq!(
+            accepted.matches(from).count(),
+            1,
+            "{name}: the change is of one place"
+        );
         let check = |items: &str| {
             let source = format!("{items}{MAIN}");
-            check(&[SourceInput::new("corner.wf", source.as_bytes())], CompilerLimits::default())
+            check(
+                &[SourceInput::new("corner.wf", source.as_bytes())],
+                CompilerLimits::default(),
+            )
         };
         if let Err(failure) = check(accepted) {
             found.push(format!("{name}: expected acceptance: {failure}"));
@@ -35,7 +48,9 @@ fn wrong(pairs: &[Pair]) -> Vec<String> {
         match check(&accepted.replace(from, to)) {
             Err(failure) if failure.rule_id() == Some(rule) => {}
             Err(failure) => found.push(format!("{name}: rejected by {rule}: {failure}")),
-            Ok(()) => found.push(format!("{name}: rejected by {rule}, and the check accepts it")),
+            Ok(()) => found.push(format!(
+                "{name}: rejected by {rule}, and the check accepts it"
+            )),
         }
     }
     found
@@ -43,7 +58,12 @@ fn wrong(pairs: &[Pair]) -> Vec<String> {
 
 fn hold(pairs: &[Pair]) {
     let found = wrong(pairs);
-    assert!(found.is_empty(), "{} verdicts are wrong:\n{}", found.len(), found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "{} verdicts are wrong:\n{}",
+        found.len(),
+        found.join("\n")
+    );
 }
 
 /// Places that a value captured earlier, a loop, a join, a window or a payload
@@ -151,7 +171,10 @@ fn probe(cells: &Array<Cell, 4>, i: u64, j: u64) -> result: u64 writes(cells) co
   return sum;
 }
 ",
-        change: ("      if k != j {\n        let p = &cells^[k].value;\n        set k = n;\n", "      let p = &cells^[k].value;\n      set k = n;\n      if k != j {\n"),
+        change: (
+            "      if k != j {\n        let p = &cells^[k].value;\n        set k = n;\n",
+            "      let p = &cells^[k].value;\n      set k = n;\n      if k != j {\n",
+        ),
     },
     Pair {
         name: "a reference an outer round binds again, used in an inner loop",
@@ -184,7 +207,10 @@ fn probe(cells: &Array<Cell, 4>, i: u64, j: u64) -> result: u64 writes(cells) co
   return sum;
 }
 ",
-        change: ("    set p = &cells^[i].value;", "    set p = &cells^[a].value;"),
+        change: (
+            "    set p = &cells^[i].value;",
+            "    set p = &cells^[a].value;",
+        ),
     },
     Pair {
         name: "an element of one of two windows a call shortens",
@@ -478,7 +504,10 @@ fn probe(cells: &Array<Cell, 4>, at: &Array<u64, 2>) -> result: u64 reads(at), w
   return 0_u64;
 }
 ",
-        change: ("if at^[0_u64] != at^[1_u64] {", "if at^[0_u64] <= at^[1_u64] {"),
+        change: (
+            "if at^[0_u64] != at^[1_u64] {",
+            "if at^[0_u64] <= at^[1_u64] {",
+        ),
     },
     Pair {
         name: "ranges whose ends are read from elements",
@@ -503,7 +532,10 @@ fn probe(cells: &Array<u64, 4>, at: &Array<u64, 2>) -> result: unit reads(at), w
   return unit;
 }
 ",
-        change: ("if at^[0_u64] <= at^[1_u64] {", "if at^[0_u64] != at^[1_u64] {"),
+        change: (
+            "if at^[0_u64] <= at^[1_u64] {",
+            "if at^[0_u64] != at^[1_u64] {",
+        ),
     },
     Pair {
         name: "a contract position less than a parameter",

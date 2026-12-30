@@ -63,9 +63,9 @@ pub(super) const MODULE_PAIRS: &[ModulePair] = &[ModulePair {
     library: &[],
     rule: "REL-5",
     sentences: &[
-            "]: TypeInvariantWritableField\n",
-            "\n  mechanical_fix: write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private\n",
-        ],
+        "]: TypeInvariantWritableField\n",
+        "\n  mechanical_fix: write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private\n",
+    ],
     repaired: &[
         &[(
             "pairs/module.wfm",
