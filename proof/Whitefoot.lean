@@ -609,6 +609,7 @@ import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.CellWriteValues
 import Whitefoot.ConcurrencyProof.CellWriteback
 import Whitefoot.ConcurrencyProof.CellDelivery
+import Whitefoot.ConcurrencyProof.CellTargetAccess
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ConcurrencyProof.AlikeProof
 import Whitefoot.ConcurrencyProof.FrameReach
