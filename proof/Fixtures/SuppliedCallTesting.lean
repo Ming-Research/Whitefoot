@@ -219,6 +219,36 @@ private def linkedDefinition (guarded : Bool) (ty : Ty) : Bool :=
 #guard !linkedDefinition true u8
 #guard !linkedDefinition false (.int 64 false)
 
+-- A read below the handed value keeps the entire suffix, including
+-- the variant which owns the field.
+private def handedPayload : String × SPath :=
+  let ty := Ty.prelude "Option" [u8] []
+  let st : Kernel.State cycle.setting :=
+    { nodes := [⟨"result", .val (.handed ⟨"take_back", "take_back", [.ref [takenExit.target]]⟩), .owned ty⟩,
+                ⟨"placed", .val .own, .owned ty⟩]
+      facts := [takenExit.fact "take" [], placedExit.fact "place" []] }
+  st.readSource st.nodes.length "result" [.payload "Some" "value"]
+
+#guard handedPayload == ("placed", [.payload "Some" "value"])
+
+-- The same window version, with offsets equated by a fact only.
+-- DER-1 can use that fact, but STATE-3 must not assume it.
+private def offsetEquality (given : Bool) : Option (Bool × Bool × Bool) := do
+  let eq := fun i j => Stated.rel (.cmp .eq (.name i) (.name j))
+  let st : Kernel.State cycle.setting :=
+    { nodes := [⟨"left", .val (.read "w" [.index "i"]), .owned u8⟩,
+                ⟨"right", .val (.read "w" [.index "j"]), .owned u8⟩,
+                ⟨"w", .ver .base, .owned (Ty.prelude "Slots" [u8] [.lit 2])⟩,
+                ⟨"i", .val .own, .owned (.int 64 false)⟩,
+                ⟨"j", .val .own, .owned (.int 64 false)⟩]
+      facts := if given then [ObligationProblem.premise (eq "i" "j")] else [] }
+  let problem ← ObligationProblem.problemOf st ["i", "j"] [] false (eq "j" "i")
+  return (ObligationProblem.proves problem, st.oneValue st.nodes.length "left" "right",
+    st.oneValue st.nodes.length "right" "left")
+
+#guard offsetEquality true == some (true, false, false)
+#guard offsetEquality false == some (false, false, false)
+
 -- Neither a duplicate return nor a later ordinary fact may change the
 -- interpretation of the id already recorded.
 private def firstExit (protectedFirst : Bool) : List (Option BackExit) :=
@@ -379,9 +409,15 @@ private def samePlaced (p : Prog) (pos : SPos) (result : String) (z : Int) : Opt
   return (st.oneValue st.nodes.length x y, st.oneValue st.nodes.length y x)
 
 #guard samePlaced cycle [3] "x" 7 == some (true, true)
+#guard samePlaced cycle [5] "x" 7 == some (true, true)
+#guard samePlaced cycle [5] "x" 9 == some (false, false)
+#guard samePlaced cycle [5] "y" 9 == some (true, true)
+#guard samePlaced cycle [5] "y" 7 == some (false, false)
 #guard samePlaced twoSlots [4] "x" 9 == some (true, true)
 #guard samePlaced twoSlots [4] "x" 7 == some (false, false)
 #guard derivesAt cycle [3] "x" 7
+#guard derivesAt cycle [5] "x" 7
+#guard !derivesAt cycle [5] "x" 9
 #guard derivesAt cycle [5] "y" 9
 #guard !derivesAt cycle [5] "y" 7
 #guard derivesAt byVariable [4] "x" 7
