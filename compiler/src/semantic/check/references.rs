@@ -2574,12 +2574,7 @@ impl BodyChecker {
         }
         let path = self.exactness().exact_path(local)?;
         let itself = path.root == PlaceRoot::Binding(local.binding) && path.path.is_empty();
-        (!itself).then(|| ResolvedPlace {
-            // A spelled place carries no SHARE-2 aliases either; the
-            // aliases only widen kills, which resolve the root again.
-            root: path.root,
-            path: path.path,
-        })
+        (!itself).then_some(path)
     }
 
     /// [STATE-1] records `alias`, bound by `let` to the bare range-reference

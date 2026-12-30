@@ -1,5 +1,5 @@
 //! Atomic statements in the run phase [SHARE-2, SHARE-3]: each target's
-//! hold made the object and its state, a map target's table and entries, and
+//! hold made the object and its state, a map unit's table and entries, and
 //! each placeholder the expansion left turned into its runtime operation.
 
 use super::{
@@ -14,7 +14,7 @@ use crate::{
     IrValueId, IrWakeTest,
 };
 
-/// A map target's table as its statement takes it.
+/// A map unit's table as its statement takes it.
 #[derive(Clone)]
 pub(super) struct Table {
     /// The map's nominal.

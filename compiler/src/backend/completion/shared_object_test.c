@@ -1799,13 +1799,13 @@ static void claims_phase_begin(test_frame *root) {
     launch(root, claims_r_step);
 }
 
-static void claims_phase_end(void) {
+static void claims_phase_end(test_frame *root) {
     if (!claims_p_done || !claims_p_parked || !claims_r_done || claims_ended != CLAIMANTS)
         fail("the claims case did not finish as expected (P done, claims ended)", claims_p_done, claims_ended);
     // A new attempt starts from zero even after a suspended one.
     test_group *again = &claims_groups[0];
     again->cursor = 0;
-    if (wf__atomic_group_acquire(again, 3u, NULL))
+    if (wf__atomic_group_acquire(again, 3u, root))
         fail("a released group parked on reuse", 0, 0);
     wf__atomic_group_release(again, 3u);
     if (wf__shared_release(claims_x))
@@ -2001,7 +2001,7 @@ static void root_step(test_frame *f) {
         if (wf__context_join_wait(f->group, f, "waits to join a native test context")) return;
     }
     if (root_phase == 15) {
-        claims_phase_end();
+        claims_phase_end(f);
         if (selected_case != NULL) {
             f->done = 1;
             return;

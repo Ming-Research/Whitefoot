@@ -126,8 +126,8 @@ void wf_cmap_key_set_drop_spare(void);
 
 /* A hold of several entries of one map, which a statement keeps in its own
  * frame from wf_cmap_hold_begin to wf_cmap_hold_release, so that one
- * statement may hold entries of several maps, and of several header
- * bindings of one map, at once. Each key added has a position, counted from
+ * statement may hold entries of several maps of one state at once.
+ * Each key added has a position, counted from
  * zero in the order of addition; repeated keys share one entry.
  *
  * One added key: its bytes, which stay as they are until the hold is taken;

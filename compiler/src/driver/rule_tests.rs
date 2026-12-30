@@ -1339,6 +1339,13 @@ fn cancellation_target_failures_cite_the_offending_place() {
         let (failure, cited) = rejected(source);
         assert_eq!(failure.rule_id(), Some("SHARE-2"), "{failure}");
         assert_eq!(failure.kind_name(), Some(kind), "{failure}");
+        let reason = match kind {
+            "AtomicTargetNotShared" => "a second target whose state may change more than once",
+            "AtomicBindingUnused" => "binding: state",
+            "ReadonlyWriteTarget" => "SharedRead state",
+            _ => unreachable!(),
+        };
+        assert!(failure.to_string().contains(reason), "{failure}");
         let start = source.find(site).unwrap() + site.len() - place.len();
         assert_eq!(span(&failure), start..start + place.len(), "{failure}");
         assert_eq!(cited, place);

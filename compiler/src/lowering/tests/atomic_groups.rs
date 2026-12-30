@@ -142,7 +142,7 @@ fn main() -> status: std::process::ExitStatus pure {
             group |= matches!(instruction, IrInstruction::Define {
                 operation: IrOperation::AtomicGroupAcquire { .. }, ..
             });
-            store |= matches!(instruction, IrInstruction::Store { .. });
+            store |= matches!(instruction, IrInstruction::Store { referent: IrAddressed::Bool, .. });
         }
         assert!(group && store);
     });

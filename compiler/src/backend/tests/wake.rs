@@ -575,7 +575,8 @@ fn a_first_group_parks_and_asks_again_as_an_acquire_does() {
     // The retry edge goes past initialization, preserving the held prefix.
     let record = arguments.strip_prefix("ptr ").unwrap().split_once(',').unwrap().0;
     let reset = format!("store i64 0, ptr {record}, align 8");
-    let setup = main.split_once(&format!("{prefix}.try:")).unwrap().0;
+    let label = prefix.strip_prefix('%').expect("LLVM local name");
+    let setup = main.split_once(&format!("{label}.try:")).unwrap().0;
     assert_eq!(main.matches(&reset).count(), 1, "{main}");
     assert!(setup.contains(&reset), "{main}");
     for index in 0..2 {

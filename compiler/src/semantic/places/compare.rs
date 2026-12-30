@@ -478,12 +478,6 @@ impl Meeting {
     }
 }
 
-/// A root in the graph of places.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct KeptRoot {
-    pub(crate) root: PlaceRoot,
-}
-
 /// The pairs of which the left path contains the right one
 /// [`ResolvedPlace::contains`]. No step separates a pair here: a path contains
 /// itself also through a run whose literal ends make it empty, which
@@ -491,11 +485,11 @@ pub(crate) struct KeptRoot {
 pub(super) struct Containment;
 
 impl Fold for Containment {
-    type Root = KeptRoot;
+    type Root = PlaceRoot;
     type Step = KeptStep;
     type State = ();
 
-    fn roots(&self, left: KeptRoot, right: KeptRoot) -> Option<()> {
+    fn roots(&self, left: PlaceRoot, right: PlaceRoot) -> Option<()> {
         (left == right).then_some(())
     }
 
@@ -524,17 +518,17 @@ pub(super) struct Reached<'k> {
 }
 
 impl Meets for Reached<'_> {
-    type Root = KeptRoot;
+    type Root = PlaceRoot;
     type Step = KeptStep;
     /// Which paths selected entries of one map apart from each other at the
     /// step above: only the next step says whether they meet [SHARE-2].
     type State = Selections;
 
-    fn asks(&self, root: KeptRoot) -> bool {
-        (self.asked)(root.root)
+    fn asks(&self, root: PlaceRoot) -> bool {
+        (self.asked)(root)
     }
 
-    fn roots(&self, left: KeptRoot, right: KeptRoot) -> Option<Selections> {
+    fn roots(&self, left: PlaceRoot, right: PlaceRoot) -> Option<Selections> {
         (left == right).then_some(Selections::Neither)
     }
 
@@ -582,11 +576,11 @@ impl Comparison<'_> {
 }
 
 impl Fold for Comparison<'_> {
-    type Root = KeptRoot;
+    type Root = PlaceRoot;
     type Step = KeptStep;
     type State = Meeting;
 
-    fn roots(&self, left: KeptRoot, right: KeptRoot) -> Option<Meeting> {
+    fn roots(&self, left: PlaceRoot, right: PlaceRoot) -> Option<Meeting> {
         (left == right).then_some(Meeting::START)
     }
 

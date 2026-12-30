@@ -169,7 +169,7 @@ struct Target<'a> {
     written: bool,
     /// The holder's content after the hold: the address of the state.
     state: IrValueId,
-    /// How the statement takes a map target.
+    /// How the statement takes a map unit.
     table: Option<IrTableTake>,
 }
 

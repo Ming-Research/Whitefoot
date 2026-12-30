@@ -13,7 +13,7 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::compare::{Comparison, Containment, KeptRoot, KeptStep, Meeting, Reached};
+use super::compare::{Comparison, Containment, KeptStep, Meeting, Reached};
 use super::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
 };
@@ -36,7 +36,7 @@ pub(crate) enum Listing {
 
 #[derive(Default)]
 struct Kept {
-    graph: PlaceGraph<KeptRoot, KeptStep>,
+    graph: PlaceGraph<PlaceRoot, KeptStep>,
 }
 
 impl Kept {
@@ -91,17 +91,17 @@ impl Kept {
             })
     }
 
-    fn place(&self, root: KeptRoot, path: &[KeptStep]) -> KeptPath {
+    fn place(&self, root: PlaceRoot, path: &[KeptStep]) -> KeptPath {
         KeptPath {
             place: ResolvedPlace {
-                root: root.root,
+                root,
                 path: path.iter().map(|kept| kept.step).collect(),
             },
             formed: path.iter().take_while(|kept| !kept.supplied).count(),
         }
     }
 
-    fn ordered(&self, path: OrderedSteps<KeptRoot, KeptStep>) -> (Vec<u32>, ResolvedPlace) {
+    fn ordered(&self, path: OrderedSteps<PlaceRoot, KeptStep>) -> (Vec<u32>, ResolvedPlace) {
         (path.order, self.place(path.root, &path.steps).place)
     }
 
@@ -163,9 +163,7 @@ impl PlaceSets {
     pub(crate) fn one(self: &Arc<Self>, place: &ResolvedPlace) -> Places {
         let id = {
             let mut kept = self.kept();
-            let root = KeptRoot {
-                root: place.root,
-            };
+            let root = place.root;
             let steps = place
                 .path
                 .iter()
@@ -198,7 +196,7 @@ impl PlaceSets {
         let arms = kept.graph.arms(id);
         if arms == [id] {
             let root = kept.graph.roots(id).first().copied()?;
-            return Some(format!("root {:?}", root.root));
+            return Some(format!("root {root:?}"));
         }
         Some(format!("join {arms:?}"))
     }
@@ -360,15 +358,7 @@ impl Places {
 
     /// The distinct roots.
     pub(crate) fn roots(&self) -> Vec<PlaceRoot> {
-        self.read(Vec::new(), |kept, id| {
-            let mut seen = HashSet::new();
-            kept.graph
-                .roots(id)
-                .into_iter()
-                .map(|root| root.root)
-                .filter(|root| seen.insert(*root))
-                .collect()
-        })
+        self.read(Vec::new(), |kept, id| kept.graph.roots(id))
     }
 
     /// The first place in the set's order.
@@ -450,7 +440,7 @@ impl Places {
                 .into_iter()
                 .position(|arm| {
                     kept.graph.last(arm).is_none()
-                        && kept.graph.roots(arm).iter().any(|one| one.root == root)
+                        && kept.graph.roots(arm).contains(&root)
                 })
                 .and_then(|at| u32::try_from(at).ok())
                 .map(|at| vec![at])
@@ -484,7 +474,7 @@ impl Places {
     ) -> Vec<T> {
         self.read(Vec::new(), |kept, id| {
             kept.graph
-                .ends(id, &|kept| root(kept.root), &|above, kept| step(above, kept.step))
+                .ends(id, root, &|above, kept| step(above, kept.step))
         })
     }
 
@@ -501,7 +491,7 @@ impl Places {
             let steps = Cell::new(0);
             let found = kept.graph.first_ending(
                 id,
-                &|kept| root(kept.root),
+                root,
                 &|above, kept| {
                     steps.set(steps.get() + 1);
                     step(above, kept.step)
@@ -527,7 +517,7 @@ impl Places {
         let steps = Cell::new(0);
         let found = sets.kept().graph.ending_in(
             *id,
-            &|kept| root(kept.root),
+            root,
             &|above, kept| {
                 steps.set(steps.get() + 1);
                 step(above, kept.step)
@@ -616,7 +606,7 @@ impl Places {
         join: &mut dyn FnMut(Vec<T>) -> T,
     ) -> Option<T> {
         fn build<T: Clone>(
-            graph: &PlaceGraph<KeptRoot, KeptStep>,
+            graph: &PlaceGraph<PlaceRoot, KeptStep>,
             node: PlaceId,
             root: &mut dyn FnMut(PlaceRoot) -> T,
             step: &mut dyn FnMut(T, PlaceStep) -> T,
@@ -632,7 +622,7 @@ impl Places {
             } else {
                 let arms = graph.arms(node);
                 if arms == [node] {
-                    root(graph.roots(node).first()?.root)
+                    root(*graph.roots(node).first()?)
                 } else {
                     let mut parts = Vec::with_capacity(arms.len());
                     for arm in arms {
@@ -690,9 +680,7 @@ impl Places {
             return !self.roots().into_iter().any(asked);
         };
         let kept = sets.kept();
-        let reached = Reached {
-            asked,
-        };
+        let reached = Reached { asked };
         let (each, compared) = kept.graph.each_meets(&reached, *left, *right);
         counted::pairs(compared);
         each
@@ -806,7 +794,7 @@ fn shared(paths: &mut HashMap<ResolvedPlace, Rc<KeptPath>>, path: KeptPath) -> R
     path
 }
 
-fn list_pairs<F: Fold<Root = KeptRoot, Step = KeptStep>>(
+fn list_pairs<F: Fold<Root = PlaceRoot, Step = KeptStep>>(
     kept: &Kept,
     fold: &F,
     (left, right): (PlaceId, PlaceId),
