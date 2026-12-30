@@ -201,3 +201,93 @@ theorem shifted (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
 #print axioms shifted
 
 end Kernel.QuotientProof
+
+namespace Kernel.QuotientProof
+
+private theorem one_row {op : Op} {row expected : ScalarRow} {result : Ty} {ts tys : List Ty}
+    (selected : op.select? (Inventory.of []) [] ts tys = some (row, result))
+    (only : op.rows = [expected]) : row = expected := by
+  unfold Op.select? at selected
+  obtain ⟨actual, mem, picked⟩ := List.exists_of_findSome?_eq_some selected
+  rw [only] at mem
+  obtain rfl := List.mem_singleton.mp mem
+  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp picked
+  exact (Prod.mk.inj eq).1.symm
+
+private theorem term_argument {σ : StateSetting} (st : State σ) (x : String)
+    (fresh : st.canon x ≠ "%quotient bound") : Argument (st.termOf x) := by
+  unfold State.termOf
+  split
+  · exact .literal _ _ _
+  · exact .named fresh
+
+private theorem shapes (op : Op) (occ : Occurrence) (ctx : FactCtx) (v : String)
+    (a b : Term) (ha : Argument a) (hb : Argument b) (fresh : v ≠ "%quotient bound")
+    {row : ScalarRow} {result : Ty} {ts tys : List Ty}
+    (selected : op.select? (Inventory.of []) [] ts tys = some (row, result))
+    (kind : op = .div ∨ op = .rem ∨ op = .ishr ∨ op = .divChecked ∨ op = .remChecked)
+    {c : RangeClause} {route : Option (String × String)}
+    (mem : (Stated.range c, route) ∈ (row.stepFacts op ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    ∃ d q, Argument d ∧ Argument q ∧ c = clause a d q := by
+  rcases kind with rfl | rfl | rfl | rfl | rfl
+  · rw [one_row (expected := rowDiv) selected rfl] at mem
+    obtain ⟨f, hf, yes, hit⟩ := original mem bound
+    rw [from_div (ctx := ctx) hf yes] at hit
+    change (Stated.range c, route) ∈ [(Stated.range (clause a b (.name v)), none)] at hit
+    exact ⟨b, .name v, hb, .named fresh, Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp hit)).1⟩
+  · rw [one_row (expected := rowRem) selected rfl] at mem
+    obtain ⟨f, hf, yes, hit⟩ := original mem bound
+    rw [from_rem (ctx := ctx) hf yes] at hit
+    unfold remFamily at hit
+    rw [remainder_clauses] at hit
+    exact ⟨b, quotient a b, hb, .binary ha hb, Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp hit)).1⟩
+  · rw [one_row (expected := rowIshr) selected rfl] at mem
+    obtain ⟨t, _, _, eq, _⟩ := shifted occ ctx v a b mem bound
+    have p : Argument (power t b) := .binary (.literal _ _ _) hb
+    exact ⟨power t b, quotient a (power t b), p, .binary ha p, eq⟩
+  · rw [one_row (expected := rowCheckedDiv) selected rfl] at mem
+    obtain ⟨f, hf, yes, hit⟩ := original mem bound
+    obtain ⟨g, hg, flag, rfl⟩ := from_checked (op := .divChecked) (ctx := ctx) hf yes
+    rw [from_div (ctx := ctx) hg flag] at hit
+    change (Stated.range c, route) ∈
+      [(Stated.range (clause a b (.payload (.name v) "Ok" "value")), some (v, "Ok"))] at hit
+    exact ⟨b, _, hb, .payload fresh, Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp hit)).1⟩
+  · rw [one_row (expected := rowCheckedDiv) selected rfl] at mem
+    exact ⟨b, quotient a b, hb, .binary ha hb, (checked_remainder occ ctx v a b mem bound).1⟩
+
+/-- Only the canonical operand and result names need freshness at this
+step. The row lookup and the range of substitution follow from the
+action itself, including on a reused result or a withheld operation. -/
+theorem published_binary {src : Source} (st : SiteState src) (name r a b : String)
+    (ty : (siteStateSetting src).Ty) (prior : Published st.facts)
+    (fresh : (st.perform (.row name r [a,b] ty)).canon name ≠ "%quotient bound")
+    (left : st.canon a ≠ "%quotient bound") (right : st.canon b ≠ "%quotient bound")
+    (kind : ∀ occ, readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r [a,b] = some occ →
+      occ.op = .div ∨ occ.op = .rem ∨ occ.op = .ishr ∨ occ.op = .divChecked ∨ occ.op = .remChecked) :
+    Published (siteAct st (.row name r [a,b] ty)).facts := by
+  intro f hit c x q found
+  by_cases old : f ∈ st.facts
+  · exact prior f old c x q found
+  obtain ⟨source, shape⟩ := recognized found
+  have bound : c.binders ≠ [] := by
+    intro empty
+    simp [rowFamily, source, shape, empty] at found
+  obtain ⟨occ, row, result, read, selected, newRow, newOwn⟩ :=
+    row_introduced st name r [a,b] ty f c source shape hit old
+  obtain ⟨_, entry, _⟩ :=
+    row_origin st name r [a,b] ty occ row result read selected f c shape hit newRow newOwn
+  have ha := term_argument st a left
+  have hb := term_argument st b right
+  let enriched := allIntervals st [a,b] occ
+  let v := (st.perform (.row name r [a,b] ty)).canon name
+  obtain ⟨d, resultTerm, hd, hq, eq⟩ := shapes occ.op enriched enriched.ctx v _ _ ha hb fresh
+    selected (kind occ read) (route := f.route) (c := c) (List.mem_of_getElem? entry) bound
+  have originalFact : f = ⟨f.id, f.cond, .range (clause (st.termOf a) d resultTerm), .row, f.route⟩ := by
+    rw [← eq, ← shape, ← source]
+  exact published_clause ha hd hq f.id f.cond f.route f
+    (List.mem_singleton.mpr originalFact) c x q found
+
+#print axioms published_binary
+
+end Kernel.QuotientProof

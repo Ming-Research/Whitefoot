@@ -115,7 +115,7 @@ def Published (fs : List Fact) : Prop :=
   ∀ f ∈ fs, ∀ c x q, rowFamily f = some (c, x, q) →
     c.binders = [⟨x, tK 0, tK (2 ^ 64)⟩] ∧ ∀ r ∈ c.guards ++ c.concl, CertRelOk [x] r
 
-private theorem recognized {f : Fact} {c : RangeClause} {x : String} {q : Term}
+theorem recognized {f : Fact} {c : RangeClause} {x : String} {q : Term}
     (h : rowFamily f = some (c, x, q)) : f.source = .row ∧ f.stated = .range c := by
   unfold rowFamily at h
   split at h
