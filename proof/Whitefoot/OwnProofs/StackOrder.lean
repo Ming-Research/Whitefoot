@@ -2852,11 +2852,7 @@ private theorem kept [Named] {now : Prop} {m : Machine P} {K : Machine P → Pro
     (inv_start h.2.2.1.lawful h.2.2.1.root R.code
       (named _ (h.earlier h.2.2.1.start h.2.2.1.2).2.1) ?_) ?_
   · intro x v arg ref p part o root
-    have admits := (Code.entryStart_formed (P := P) R.code).refs _ arg p part
-    rw [root] at admits
-    obtain ⟨i, y, _, get, kind⟩ := admits
-    rw [(StartState.realized h.1).stack x v arg ref i y get] at kind
-    cases kind
+    exact ((StartState.realized h.1).stack x v arg ref p part o root).elim
   intro m m' src hr _ inv goes
   have hrm := hr.2.2.1
   cases hrm.steps goes with

@@ -4709,14 +4709,18 @@ structure EntryObjects {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog
     ∀ o u, (o, u) ∈ typedHandles tc t x.value → StartedWith c nodeOf o u
   heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → StartedWith c nodeOf o u
 
+/-- The remaining stack accessibility condition concerns only actual
+targets, range bases and selectors. ExitFacts.accessible still excludes
+a frozen root here pending the frozen reference proof. -/
+def EntryStackRoots (start : EntryStart) : Prop :=
+  ∀ x h, (x, h) ∈ start.args → h.targets.isSome = true →
+    ∀ p : Place, p ∈ h.targets.getD [] ∨ p ∈ h.support.places → ∀ o, p.root ≠ .frozen o
+
 /-- The ownership premises of the entry call [PROG-3]. The caller's
-bindings have types and names distinct from machine bindings. The existing stack
-proof still uses the shared-only bound when it encounters a reference.
-An entry receiving only values needs no such bound. -/
+bindings have types and names distinct from machine bindings. -/
 structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : NodeMap P Ty) : Prop extends EntryObjects c tc prog nodeOf where
-  stack : ∀ (x : String) (h : Held), (x, h) ∈ (Code.entryStart c).args → h.targets.isSome = true →
-    ∀ (i : Nat) (obj : StartObject), (Code.entryStart c).objects[i]? = some obj → obj.kind = .shared
+  stack : EntryStackRoots (Code.entryStart c)
   typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
   caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
   named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false

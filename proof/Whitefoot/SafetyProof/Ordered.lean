@@ -328,11 +328,9 @@ theorem Received.objects {i : Input R} {d : Reading R} (e : i.Received d) :
   exact HandleOrigin.entry_objects (callerTy := ct) (objectTy := ot)
     typed types caller fun b found => (e.args b found).names
 
-/-- Only the stack-origin consumer still demands shared objects when a reference is passed.
-It does not follow from the object evidence or the trusted entry. -/
+/-- Both consumers take the same root evidence for the actual arguments. -/
 theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
-    (stack : ∀ (x : String) (h : Held), (x, h) ∈ i.start.args → h.targets.isSome = true →
-      ∀ (k : Nat) (obj : StartObject), i.start.objects[k]? = some obj → obj.kind = .shared) :
+    (stack : EntryStackRoots i.start) :
     EntryRealized i.code (R.cells i.src) (R.bodies i.src) d.nodes := by
   obtain ⟨ct, ot, typed, _, caller, _⟩ := e.declarations
   refine ⟨e.objects, stack, e.domain, ?_, ?_, ?_⟩
@@ -351,8 +349,7 @@ structure Initial : Prop where
   names : namesFormed (R.bodies i.src) = true
   entry : d.nodes (Code.entry i.code) = some (0, 0)
   received : i.Received d
-  stack : ∀ (x : String) (h : Held), (x, h) ∈ i.start.args → h.targets.isSome = true →
-      ∀ (k : Nat) (obj : StartObject), i.start.objects[k]? = some obj → obj.kind = .shared
+  stack : EntryStackRoots i.start
   cells : LawfulCells (R.cells i.src)
   first : ∃ b, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length
 

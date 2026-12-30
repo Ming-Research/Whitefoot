@@ -536,13 +536,38 @@ theorem mixed_started {l : List (ObjId × ObjKind × T)}
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (of_decide_eq_true (List.all_eq_true.mp all _ mem))
   exact ⟨0, _, rfl, rfl, rfl, rfl⟩
 
+/-- The caller binding selected by r remains the same whatever other
+objects the caller retains. Include the generated entry copy. -/
+theorem mixed_stack (s : EntryStart) (args : s.args = mixedStart.args) : EntryStackRoots s := by
+  intro x h arg _ p part o
+  rw [args] at arg
+  have all : mixedStart.args.all (fun a =>
+      (a.2.targets.getD [] ++ a.2.support.places).all fun q => decide (q = lent "k")) = true := by
+    decide +kernel
+  have hp := of_decide_eq_true (List.all_eq_true.mp (List.all_eq_true.mp all _ arg) p (List.mem_append.mpr part))
+  rw [hp]
+  intro eq
+  cases eq
+
+/-- The caller keeps a frozen handle beside the binding it lends.
+The shared handle passed to the function still denotes object zero. -/
+private def unrelated : EntryStart :=
+  { mixedStart with
+    caller := ("keep", .handle ([], 1)) :: mixedStart.caller
+    objects := mixedStart.objects ++ [{ object "u64" 1 (u 9) with kind := .frozen }] }
+
+example : unrelated.Formed ∧ EntryStackRoots unrelated :=
+  ⟨formed_of_check (by decide +kernel), mixed_stack unrelated rfl⟩
+
+example : ¬ ∀ (i : Nat) (obj : StartObject), unrelated.objects[i]? = some obj → obj.kind = .shared := by
+  intro shared
+  have wrong := shared 1 { object "u64" 1 (u 9) with kind := .frozen } rfl
+  cases wrong
+
 /-- What part L4 asks of an entry's start is met by one that passes a
 reference, a number and a handle. -/
 theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
-  stack _ _ _ _ i x get := by
-    cases i with
-    | zero => cases get; rfl
-    | succ => cases get
+  stack := mixed_stack mixedStart rfl
   typed := by
     intro x t h
     have h : (if x == "k" then some "u8" else none) = some t := h
@@ -655,6 +680,9 @@ example : ¬ EntryRealized (P := Pt) (⟨mixed, otherState, otherState_formed⟩
 -- The argument names a shared state, but the object at that index is frozen.
 def frozenObject : EntryStart := { mixedStart with objects := [{ object "u64" 1 (u 5) with kind := .frozen }] }
 theorem frozenObject_formed : frozenObject.Formed := formed_of_check (by decide +kernel)
+
+example : EntryStackRoots frozenObject := mixed_stack frozenObject rfl
+
 example : ¬ EntryObjects (P := Pt) (⟨mixed, frozenObject, frozenObject_formed⟩ : Started Lowered)
     cells mixed.prog startTypes := by
   intro h
