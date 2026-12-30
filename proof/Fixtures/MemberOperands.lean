@@ -167,11 +167,8 @@ open Kernel Kernel.CallProof Kernel.MemberEntry
 
 /-- A write after replacing an aggregate takes its slot bound from the
 new parts. The slot itself may be vacant. -/
-example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
-    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
-    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
-    (L : MemberLaunch code env ms p j st g es cs q y k)
-    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+example {code : Started SiteCode} {ms : Nat → Machine SourcePt} {j : Nat}
+    {child : Strand SourcePt} {f : Frame SourcePt}
     {x dest : Place} {hp : Bool} {tag i : Nat} {parts : Parts} {v : Owned}
     {next rest : Row SourcePt} {s t u : Store} {pre added events : List RowEvent} {a : Access}
     (before : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
@@ -185,6 +182,6 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     (slot : child.reached dest = a.place.below [i]) (bound : i < parts.length) :
     ({kind := .write, place := child.reached dest} : Access).defined u child.writes = true ∧
     u.takesAt (child.reached dest) v = true :=
-  slotAfterWrite L lookup top before edit later lt apart slot bound
+  slotAfterWrite before edit later lt apart slot bound
 
 end Probe.MemberOperands
