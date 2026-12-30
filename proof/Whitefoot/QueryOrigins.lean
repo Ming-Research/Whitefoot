@@ -113,7 +113,8 @@ structure Published (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (u :
   converted : Joins.HeaderAgree val cut.old l g root [] (pre ++ step :: tail)
   source : String
   published : String
-  pair : (published, source) ∈ target.path.subscripts.zip incoming.path.subscripts
+  publishedAt : target.path.subscripts[(pre.flatMap StepR.syms).length]? = some published
+  sourceAt : incoming.path.subscripts[(pre.flatMap StepR.syms).length]? = some source
   names : identityIn heads cut.summary (.header l g root path e) = some published
   read : contentIndex (evalAll σ cut.prior cut.input) source = some (cut.old operand : Int)
   retained : identityIn heads st (.header l g root path e) = identityIn heads cut.summary (.header l g root path e)
@@ -123,7 +124,10 @@ theorem published {tc : TypeCells T} {cut : VisitAt σ T} {l g root path e x}
     (r : Published tc cut st u heads val l g root path e)
     (name : identityIn heads st (.header l g root path e) = some x) :
     contentIndex (evalAll σ u st) x = some (val (.header l g root path e) : Int) := by
-  obtain ⟨z, before, _, after⟩ := r.recorded _ _ r.pair
+  have pair : (r.published, r.source) ∈ r.target.path.subscripts.zip r.incoming.path.subscripts :=
+    List.mem_of_getElem? (i := (r.pre.flatMap StepR.syms).length)
+      (List.getElem?_zip_eq_some.mpr ⟨r.publishedAt, r.sourceAt⟩)
+  obtain ⟨z, before, _, after⟩ := r.recorded _ _ pair
   have read := r.read
   simp [contentIndex, contentValue, before] at read
   have turn := atStep r.pre r.step r.tail [] r.converted r.atEnd
@@ -146,7 +150,7 @@ variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {u : SValuation}
 structure ExtentFacts (st : State σ) (u : SValuation) (ref : String) (n : Nat) : Prop where
   fits : ∀ x ty, (⟨x, .val (.extent ref), ty⟩ : SNode σ) ∈ st.nodes →
     inTypeRange σ (.owned (.int 64 false n)) ty = true
-  guard : ∀ x ts y ty t, (⟨x, .val (.guarded ts (some y)), ty⟩ : SNode σ) ∈ st.nodes →
+  guard : ∀ x ts y ty t, st.extentOf ref = some x → (⟨x, .val (.guarded ts (some y)), ty⟩ : SNode σ) ∈ st.nodes →
     (⟨y, .val (.extent ref), t⟩ : SNode σ) ∈ st.nodes →
     (ts.filter (RefTarget.selected u (evalAll σ u st))).length = 1 ∧
     inTypeRange σ (.owned (.int 64 false n)) ty = true
@@ -161,8 +165,12 @@ theorem extent {ref x base es ks} (wf : st.WellFormed = true)
     have h := node_content wf u mem
     refine h.trans ?_
     rw [evalNode_val (show (⟨y, .val (.extent ref), ty⟩ : SNode σ).kind = .val (.extent ref) from rfl)]
-    simp only [nodeContent, saved, Option.bind_some, derefStep]
+    have raw : nodeContent σ u (evalAll σ u st) st.tyOf ⟨y, .val (.extent ref), ty⟩ =
+        some (.owned (.int 64 false es.length)) := by
+      simp [nodeContent, saved, derefStep]
+    rw [raw]
     exact filter_some_of (facts.fits y ty mem)
+  have chosen := lookup
   unfold State.extentOf at lookup
   dsimp only at lookup
   split at lookup
@@ -182,7 +190,7 @@ theorem extent {ref x base es ks} (wf : st.WellFormed = true)
       split at counts
       · next r =>
         cases beq_iff_eq.mp counts
-        obtain ⟨active, fits⟩ := facts.guard _ _ _ _ _ mem inside
+        obtain ⟨active, fits⟩ := facts.guard _ _ _ _ _ chosen mem inside
         have h := node_content wf u mem
         have on : activeChoice u (evalAll σ u st) ts = true := by simp [activeChoice, active]
         have read : contentIn (evalAll σ u st) name = some (.owned (.int 64 false es.length)) := by
