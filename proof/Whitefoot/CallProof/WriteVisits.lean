@@ -60,6 +60,71 @@ theorem visitUntil_value {f : Frame SourcePt} {i : Nat} {v : Valuation}
   obtain ⟨read, value⟩ := reads j o atIndex localRead
   simpa only [memberOffset, read, if_true] using value
 
+/-- Recompute the birth from the parent edge, so a child with the
+same member number on another edge cannot supply the initial state. -/
+def checkedBirth (c : Started SiteCode) (env : Env) (m : Machine SourcePt)
+    (s y : StrandId) (k : MemberKey) : Option (Frame SourcePt × Machine SourcePt) :=
+  match m.strand? s, stepBy c env m s with
+  | some st, some start =>
+    if st.id = s ∧ (y, k) ∈ start.members ∧ (y, k) ∉ m.members ∧ k.taken = true then
+      st.frames.head?.map fun f => (f, start)
+    else none
+  | _, _ => none
+
+theorem checkedBirth_sound {s : StrandId} {k : MemberKey} {f : Frame SourcePt}
+    (found : checkedBirth c env m s y k = some (f, birth)) :
+    MemberStarts c env m f k.index y birth := by
+  unfold checkedBirth at found
+  split at found
+  · rename_i st start lookup edge
+    split at found
+    · rename_i ok
+      obtain ⟨idEq, mem, fresh, taken⟩ := ok
+      obtain ⟨frame, head, eq⟩ := Option.map_eq_some_iff.mp found
+      change (frame, start) = (f, birth) at eq
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+      exact ⟨⟨st, by rw [idEq]; exact lookup, head, by rw [idEq]; exact edge⟩,
+        k, mem, fresh, taken, rfl⟩
+    · cases found
+  · cases found
+
+/-- A single offset read at this statement. Even with the expected
+number in the ledger the visit must actually reach the statement. -/
+def readVisit (c : Started SiteCode) (env : Env) (y : StrandId) (q : SitePlace)
+    (fuel : Nat) (birth : Machine SourcePt) (value : Nat) : Bool :=
+  match q.offsets, visitUntil c env y q fuel birth (seenAt y q.fn q.offsets birth []) with
+  | [o], some (_, values) => q.localOffset o && o.isRead && values == [some value]
+  | _, _ => false
+
+theorem readVisit_value {f : Frame SourcePt} {i value : Nat}
+    (born : MemberStarts c env m f i y birth)
+    (replay : readVisit c env y q n birth value = true) :
+    SiteValue c env m f i q (fun _ => value) := by
+  unfold readVisit at replay
+  split at replay
+  · rename_i o last values offsets steps
+    simp only [Bool.and_eq_true, beq_iff_eq] at replay
+    obtain ⟨⟨localAt, read⟩, valuesEq⟩ := replay
+    apply visitUntil_value born steps
+    · intro j x atIndex fixed
+      rw [offsets] at atIndex
+      have same := List.mem_singleton.mp (List.mem_of_getElem? atIndex)
+      subst x
+      rw [localAt] at fixed
+      contradiction
+    · intro j x atIndex _
+      rw [offsets] at atIndex
+      cases j with
+      | zero =>
+        have same : o = x := Option.some.inj atIndex
+        subst x
+        exact ⟨read, by rw [valuesEq]; rfl⟩
+      | succ j => simp at atIndex
+  · contradiction
+
+#print axioms checkedBirth_sound
+#print axioms readVisit_value
+
 /-- The value is witnessed on a solo history. The target, selection
 and owner transformation are still those of the original launch. -/
 theorem visit_selection {f : Frame SourcePt} {i h : Nat} {v : Valuation}
