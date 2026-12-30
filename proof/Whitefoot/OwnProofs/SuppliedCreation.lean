@@ -1,6 +1,7 @@
 import Whitefoot.CreationFlow
 import Whitefoot.OwnProofs.MemberRows
 import Whitefoot.OwnProofs.RowNext
+import Whitefoot.OwnProofs.TypedHandles
 import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.Prelude.Linked
 
@@ -268,6 +269,33 @@ theorem ObjectEntry.fits {store : Store} {events : List RowEvent} {kind : ObjKin
     link.argument (prog := prog) (m := m) (st := st) (f := f) ran
   refine ⟨param.type, mapped, eq, ?_⟩
   simpa [holdsFitExcept, exemptUnder, got, fitsTyExcept, fitsTy] using input i sel param pt selected params
+
+/-- No previously created object is needed to build the initial word. -/
+theorem initial_handed {H : List (ObjId × ObjKind × Ty)} :
+    HandleTypes.GoodHeld tc H content (.owned initial) := by
+  intro o u mem
+  change (o, u) ∈ ([] : List (ObjId × ObjKind × Ty)) at mem
+  cases mem
+
+/-- Each handle in the new state came from the selected argument before
+the row. Use the type at the creating point, even after consumption. -/
+theorem ObjectEntry.handed {store : Store} {events : List RowEvent} {kind : ObjKind}
+    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : CallPoint P}
+    {ty : Ty} {H : List (ObjId × ObjKind × Ty)}
+    (link : ObjectEntry c tc points f.point)
+    (input : ∀ (i : Nat) (sel : Specialization) (param : BoundaryParam Ty), f.point = .enter i →
+      (c.definitions[i]?.bind (·.selected)) = some sel → sel.fn.boundary.params = [param] →
+      ∀ o u, HandleTypes.HeldAt tc m.store ((Place.binding f.act param.name).redirectBy st.reach.redirect)
+        param.type o u → (o, u) ∈ H)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store events (.create kind walk value dest next))
+    (mapped : points.creationType prog f.point kind = some ty) :
+    HandleTypes.GoodHeld tc H ty (.owned value) := by
+  obtain ⟨i, sel, param, pt, _, selected, params, actual, _, _, got⟩ :=
+    link.argument (prog := prog) (m := m) (st := st) (f := f) ran
+  rw [Option.some.inj (mapped.symm.trans actual)]
+  intro o u mem
+  exact input i sel param pt selected params o u ((HandleTypes.heldAt_value got).mpr mem)
 
 /-- Identify the two rows from the same definition that executed the
 creation. The conclusion also constrains later uses of either row. -/

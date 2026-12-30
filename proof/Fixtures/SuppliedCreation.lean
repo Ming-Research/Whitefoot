@@ -239,6 +239,20 @@ private def linkedTrial : Bool :=
 
 #guard linkedTrial
 
+/-- The initial cell contains no handle. In contrast, an object
+argument that is itself a handle must occur at its declared type. -/
+example (H : List (ObjId × ObjKind × Ty)) :
+    HandleTypes.GoodHeld cells H content (.owned initial) :=
+  SuppliedCreation.initial_handed
+
+#guard typedHandles cells cell (.handle ([], 0)) == [(([], 0), .word, content)]
+
+example {H : List (ObjId × ObjKind × Ty)} {o : ObjId} {u : ObjKind × Ty}
+    (typed : (o, u) ∈ typedHandles cells cell (.handle o)) (missing : (o, u) ∉ H) :
+    ¬ HandleTypes.GoodHeld cells H cell (.owned (.handle o)) :=
+  fun good => missing (good o u typed)
+
+#print axioms Kernel.SuppliedCreation.ObjectEntry.handed
 #print axioms Kernel.SuppliedCreation.ObjectEntry.fits
 #print axioms Kernel.SuppliedCreation.ObjectEntry.flow
 #print axioms Kernel.CreationFlow.at_source
