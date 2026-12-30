@@ -144,14 +144,14 @@ theorem second_success_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {f
     have next : FollowsAt edge.dst ctl := by
       rw [dest]
       refine own_execRow_finishes strand.reach (.write _ _ _ ?_) write
-      exact following_finishes here.named rfl mem g.readAct []
+      exact following_finishes (pt := opening g.point) here.named rfl mem g.readAct []
     have location : edge.dst.fn = g.point.fn ∧ edge.dst.caller = none ∧
         SiteTargets.Came fn.body (edge.dst.pos, edge.dst.phase) := by
       rw [dest]
       unfold mkEdge at mem
       obtain ⟨target, member, eq⟩ := List.mem_map.mp mem
       obtain ⟨a, hit, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_def.1 (Option.mem_toList.1 member))
-      rw [Formed.stays here.stands (.inl hit)] at eq
+      rw [Formed.stays (pos := (opening g.point).pos) here.stands (.inl hit)] at eq
       obtain ⟨⟨pos, ph⟩, rest⟩ := a
       rw [← eq]
       exact ⟨rfl, rfl, following_came hit⟩
@@ -161,8 +161,10 @@ theorem second_success_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {f
     refine following_arrival h covered formed free known parts so reads ready arrives row here member called
       (by simp only [edge, leaving, call, noExit]) location.2.1 (by simp [phase, afterPartMove]) empty next ?_
     intro live domain b vs at_ current slots
-    exact second_success_receives (c := { info, after := succeeding g.point.pos 0 x info.result,
-      applies := dc.applies }) op spent statement item shape rfl (by rw [ty]; exact outcome)
+    rw [← ty] at outcome
+    exact second_success_receives
+      (c := { info, after := succeeding g.point.pos 0 x info.result, applies := dc.applies })
+      op spent statement item shape rfl outcome
       decoded plain h free known so.execution ready arrives row current kept writes mem rfl live called at_ slots
   · rw [decoded] at failed
     cases failed
