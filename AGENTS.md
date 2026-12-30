@@ -360,7 +360,8 @@ program execution.
   their imports. List the files a fixture reads during elaboration in
   `proof/fixture-inputs`, one repository path followed by its readers under
   `Fixtures`. Lake traces their bytes. A change to one counts as a change
-  to its readers. Direct proof reports how many importers it deferred.
+  to its readers. Direct proof reports how many importers it deferred. It
+  hands a build too wide for the machine to the hosted workflow.
   Before review the engine asks for `reach` from the base. It runs static,
   the other groups the gate selects and, when the change touches an input
   of the proof workflow, all five proof stages. Direct `static` names the
