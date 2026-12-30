@@ -27,9 +27,9 @@ private theorem written_measures {t st batch : State σ} {info : CallInfo σ} {w
     unfold State.publishFact State.addFact
     unfold State.addFact at old
     split
-    · next dup => rw [if_pos dup] at old; exact old
+    · next dup => rw [ite_eq_left dup] at old; exact old
     · next fresh =>
-      rw [if_neg fresh] at old
+      rw [ite_eq_right fresh] at old
       rintro p ⟨f, hf, plain, r, hr, hm⟩
       rcases List.mem_append.mp hf with prev | added
       · exact old p ⟨f, List.mem_append_left _ prev, plain, r, hr, hm⟩

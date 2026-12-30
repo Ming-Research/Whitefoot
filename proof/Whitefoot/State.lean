@@ -1161,7 +1161,9 @@ theorem agrees_of_read {σ : StateSetting} {get : String → Option Held}
     d.agrees σ get types = true := by
   cases h : d.agrees σ get types with
   | true => rfl
-  | false => simp [read, h, guard] at present
+  | false =>
+    rw [read, h] at present
+    cases present
 
 /-- The contents supplied at return suffice for the checked reading.
 The value list is empty for a take and a singleton for a placement. -/
@@ -1202,7 +1204,7 @@ theorem read_of_return {σ : StateSetting} {get : String → Option Held}
       have arg : owned σ get types x = some (t, w) := by
         simp [owned, value, valueTy, valueOk, guard]
       simp [agrees, capture, reference, target, valid, old, new, out, same, h, arg, answer]
-  rw [read_of_exit current currentTy, if_pos ok, length]
+  rw [read_of_exit current currentTy, ite_eq_left ok, length]
 
 private theorem owned_content {σ : StateSetting} {get : String → Option Held}
     {types : String → Option σ.Ty} {x : String} {a : σ.Ty × Owned}
@@ -1214,14 +1216,13 @@ private theorem owned_content {σ : StateSetting} {get : String → Option Held}
   | some held =>
     rw [hx] at h
     cases held with
-    | ref .. | range .. => cases h
+    | ref | range => cases h
     | owned w =>
-      cases ht : types x with
-      | none => rw [ht] at h; cases h
-      | some ty =>
-        cases ok : typedHeld σ (.owned w) ty <;> simp [ht, ok, guard] at h
-        subst a
-        exact ⟨rfl, rfl⟩
+      obtain ⟨ty, ht, checked⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp checked
+      have eq : (ty, w) = a := Option.some.inj result
+      subst a
+      exact ⟨rfl, ht⟩
 
 /-- An active check supplies the exact typed operands of the operation.
 The output window and the input have the same type. -/

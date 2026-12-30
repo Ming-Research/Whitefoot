@@ -940,9 +940,12 @@ theorem takeBack_after_placeBack {lay : Layouts} (hh : Layouts.HeadsFollowShapes
   obtain ⟨layout, old⟩ := viewOf_some view
   obtain ⟨_, cap, _⟩ := view_wf old
   have lt : v.elems.length < v.cap := room
+  have hz := head_zero hh layout old
   have next : L.view w' = some { v with elems := v.elems ++ [placed] } :=
-    stored_view hh hrb layout old (by show (v.elems ++ [placed]).length ≤ v.cap; simpa using lt)
-      cap (fun h => head_zero hh layout old h) store
+    stored_view hh hrb layout old (by
+      show (v.elems ++ [placed]).length ≤ v.cap
+      rw [List.length_append]
+      exact lt) cap hz store
   obtain ⟨_, _, _, _, _, inputs, got, last, _, _, result⟩ := takeBack_result read
   rw [← (List.cons.inj inputs).1] at got
   simp only [viewOf, layout, next, Option.map_some, Option.some.injEq, Prod.mk.injEq] at got
