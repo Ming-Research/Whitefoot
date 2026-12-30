@@ -263,12 +263,12 @@ theorem typed_ends {code : SiteCode} {pt : SourcePt} {act : ActId} {tape : Tape 
     rw [walked] at is
     dsimp only at is
     rw [← is, operand]
-    intro k₀ r s flat widths expansion answers acc
+    intro ev k₀ r s flat widths expansion answers acc
     rw [expansion.plain plain] at answers
     have hands : Hands cells (fun a : Option Place × Held => (Kind.value .unit).admits cells a.2)
         tape (fun k : Option Place × Held → Row SourcePt => k (none, .owned .unit)) :=
       .here _ _ (by decide +kernel : fitsTy cells .unit .unit = true)
-    exact hands.passes k₀ answers
+    exact hands.passes k₀ (acc := acc) answers
 
 theorem formed_ends {code : SiteCode} {pt : SourcePt} {act : ActId} {tape : Tape Cell}
     (ends : Ends tape (code.rowAt pt act)) : FormedRowEnds code pt act :=

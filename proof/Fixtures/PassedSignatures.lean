@@ -28,7 +28,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {start : EntryStart} {received : start.Formed}
 
 def copied (w : Witness R) (fn x : String) : Witness (shadow R fn x) :=
-  ⟨w.nodeOf, w.views, w.inMember, w.memberEnd, w.ownVal, w.callVal, w.targets, w.variantOf, w.okTag,
+  ⟨w.nodeOf, w.views, w.inMember, w.memberEnd, w.keyOrigins, w.ownVal, w.callVal, w.targets, w.variantOf, w.okTag,
     w.errTag, w.types, w.atLaunch⟩
 
 structure SourceOnly (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop where
