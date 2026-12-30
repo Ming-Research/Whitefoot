@@ -9,7 +9,7 @@ namespace Kernel.CaptureArrival
 
 open CapturePrefix SharesKept
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty]
   {R : SeqRun C P Ty} {m n : Machine P} {src : StepSource}
   {ms : Nat → Machine P} {ss : Nat → StepSource}
   {tracks : Nat → ActId → Holder Ty → Loc Ty → Prop}
@@ -33,14 +33,12 @@ actual transition and frame membership. -/
 def Outstanding (R : SeqRun C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource)
     (tracks : Nat → ActId → Holder Ty → Loc Ty → Prop) (vs : Nat → ActId → Valuation)
     (i : Nat) (a : ActId) : Prop :=
-  ∃ (d : RowDone C P Ty) p start y, d.R = R ∧ WaitingOn d p ms ss start (i+1) y ∧
+  ∃ d : RowDone C P Ty, ∃ p start y, d.R = R ∧ WaitingOn d p ms ss start (i+1) y ∧
     Reaches R.code R.env (Machine.start R.code) d.m ∧
     (∀ j, start < j → j < i+1 → R.Reached (ms j) ∧ R.Arrival (ms j) ∧
       (ms j).ended = none ∧ R.Goes (ms j) (ss j) (ms (j+1))) ∧
     (∀ g ∈ d.st.frames, R.val d.m g = vs start g.act) ∧
     vs start a = vs i a ∧ tracks start a = tracks i a ∧ ∃ g ∈ y.frames, g.act = a
-
-variable [PointReading P]
 
 theorem Outstanding.fixed {a : ActId} (saved : Outstanding R ms ss tracks vs i a)
     (chosen : Chosen R.toRealized ms ss tracks reads i vs)
@@ -51,7 +49,8 @@ theorem Outstanding.fixed {a : ActId} (saved : Outstanding R ms ss tracks vs i a
   obtain ⟨d, p, start, y, rfl, wait, before, past, values, val, origin, g, mem, rfl⟩ := saved
   obtain ⟨_, _, _, look, paused⟩ := wait.current
   have quiet : reads (i+1) g.act = [] := by
-    by_contra ne
+    apply Classical.byContradiction
+    intro ne
     have run := (next.reading y (List.mem_of_find?_eq_some look) g mem ne).2.1
     cases paused.mode with
     | all _ eq | one _ _ _ _ eq | guard _ eq => rw [run] at eq; contradiction
@@ -139,7 +138,7 @@ def Continuing (R : SeqRun C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSo
     (tracks : Nat → ActId → Holder Ty → Loc Ty → Prop) (vs : Nat → ActId → Valuation)
     (i : Nat) : Prop :=
   Ordinary (vs i) R (ms i) (ss i) ∨
-  ∃ (d : RowDone C P Ty) p start y, d.R = R ∧ ss i = .strand d.strand ∧
+  ∃ d : RowDone C P Ty, ∃ p start y, d.R = R ∧ ss i = .strand d.strand ∧
     Reaches R.code R.env (Machine.start R.code) d.m ∧
     (∀ j, start < j → j < i → R.Reached (ms j) ∧ R.Arrival (ms j) ∧
       (ms j).ended = none ∧ R.Goes (ms j) (ss j) (ms (j+1))) ∧
@@ -176,7 +175,7 @@ theorem Continuing.row {d : RowDone C P Ty} {rest : List (Frame P)}
     (live : (ms (i+1)).ended = none) :
     Continuing d.R ms ss tracks vs i := by
   have direct (kind : Direct d) : Continuing d.R ms ss tracks vs i := by
-    left
+    apply Or.inl
     rw [source, turn]
     exact .row kind stack values below
   have entering (p : P) (kind : d.ctl = .join p ∨ (∃ q, d.ctl = .joinOne q p) ∨
@@ -187,25 +186,25 @@ theorem Continuing.row {d : RowDone C P Ty} {rest : List (Frame P)}
       .inl (.enter source turn step found paused)⟩
   cases ctl : d.ctl with
   | goto _ => exact direct (.advance (.jump ctl))
-  | scopeExit .. => exact direct (.advance (.leave ctl))
+  | scopeExit => exact direct (.advance (.leave ctl))
   | atomicEnd _ => exact direct (.advance (.endBlock ctl))
-  | input .. => exact direct (.advance (.input ctl))
-  | create .. => exact direct (.advance (.create ctl))
-  | share .. => exact direct (.advance (.share ctl))
-  | close .. => exact direct (.advance (.close ctl))
-  | host .. => exact direct (.advance (.host ctl))
-  | call .. => exact direct (.call ctl)
-  | ret .. => exact direct (.returned ctl)
-  | tail .. => exact direct (.tail ctl)
-  | start .. => exact direct (.start ctl)
+  | input => exact direct (.advance (.input ctl))
+  | create => exact direct (.advance (.create ctl))
+  | share => exact direct (.advance (.share ctl))
+  | close => exact direct (.advance (.close ctl))
+  | host => exact direct (.advance (.host ctl))
+  | call => exact direct (.call ctl)
+  | ret => exact direct (.returned ctl)
+  | tail => exact direct (.tail ctl)
+  | start => exact direct (.start ctl)
   | join p => exact entering p (.inl ctl)
   | joinOne q p => exact entering p (.inr (.inl ⟨q, ctl⟩))
   | atomicBegin o hd p => exact entering p (.inr (.inr ⟨o, hd, ctl⟩))
-  | overlap .. =>
+  | overlap =>
     have edge := RowControl.control_edge d
     rw [ctl] at edge
     exact False.elim edge
-  | endExecution .. =>
+  | endExecution =>
     obtain ⟨u, e, control, done⟩ := actual_control d stack step
     rw [ctl] at control
     have running : u.ended = none := by rw [done] at live; exact live
