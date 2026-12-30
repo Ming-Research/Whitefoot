@@ -26,12 +26,14 @@ fn i64_write(value: i64, destination: &[u8], start: u64, end: u64) -> next: Resu
   ensures when Ok(value: after): start <= after;
   ensures when Ok(value: after): after <= end;
 } {
-  doc "Builds the digits of the magnitude least significant first, lays the text out from the left in a staging array with its sign, and publishes it. The magnitude is the two's complement negation of the value's bits, which is exact for every negative value including the smallest.";
-  let bits = cvt.wrap::<i64, u64>(value);
+  doc "Builds the digits of the magnitude least significant first, lays the text out from the left in a staging array with its sign, and publishes it. Adding one before negation keeps the smallest signed input representable. Restore the unit in the unsigned magnitude.";
   let magnitude = if value < 0_i64 {
-    give 0_u64 -wrap bits;
+    let nearer = value + 1_i64;
+    let positive = 0_i64 - nearer;
+    let less_one = cvt::<i64, u64>(positive);
+    give less_one + 1_u64;
   } else {
-    give bits;
+    give cvt::<i64, u64>(value);
   }
   let sign = if value < 0_i64 {
     give 1_u64;

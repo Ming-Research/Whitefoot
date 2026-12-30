@@ -48,7 +48,7 @@ fn decimal_from_u64(value: u64) -> result: Decimal pure contract {
   }
   set decimal.count = length;
   set decimal.point = cvt::<u64, i64>(length);
-  return move decimal;
+  return decimal;
 }
 
 fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal pure contract {
@@ -85,7 +85,7 @@ fn digits_binary_decimal(mantissa: u64, exponent: i64) -> result: Decimal pure c
     }
   }
   invariant exhausted: remaining == 0_i64;
-  return move decimal;
+  return decimal;
 }
 
 fn digits_prefix(decimal: &Decimal, count: u64) -> result: DigitPrefix reads(decimal) contract {
@@ -228,7 +228,7 @@ fn f64_significant(value: f64, count: u64) -> digits: Result<FloatDigits, NonFin
       let nonfinite = NonFinite::Infinite(negative: negative);
       return Err<FloatDigits, NonFinite>(error: nonfinite);
     }
-    let nonfinite = NonFinite::NotANumber(negative: negative);
+    let nonfinite = NonFinite::NotANumber();
     return Err<FloatDigits, NonFinite>(error: nonfinite);
   }
   if biased == 0_u64 {
@@ -276,7 +276,7 @@ fn f64_shortest(value: f64) -> digits: Result<FloatDigits, NonFinite> pure {
       let nonfinite = NonFinite::Infinite(negative: negative);
       return Err<FloatDigits, NonFinite>(error: nonfinite);
     }
-    let nonfinite = NonFinite::NotANumber(negative: negative);
+    let nonfinite = NonFinite::NotANumber();
     return Err<FloatDigits, NonFinite>(error: nonfinite);
   }
   if biased == 0_u64 {

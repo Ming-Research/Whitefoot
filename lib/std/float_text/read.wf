@@ -349,10 +349,6 @@ fn f64_read(input: &[u8], start: u64, end: u64) -> value: Result<f64, ReadError>
   } else {
     give 0_u64;
   }
-  if significand.mantissa == 0_u64 {
-    let zero = reinterpret::<u64, f64>(sign);
-    return Ok<f64, ReadError>(value: zero);
-  }
   if significand.dropped == 0_u64 {
     let fraction_negative = True();
     let scale = read_combined_point(exponent: exponent, negative: fraction_negative, magnitude: significand.fraction);
@@ -372,6 +368,10 @@ fn f64_read(input: &[u8], start: u64, end: u64) -> value: Result<f64, ReadError>
   }
   let decimal = decimal_new();
   let (point_negative, point_magnitude) = decimal_assign(decimal: &decimal, input: input, first: after_sign, last: significand.next);
+  if decimal.count == 0_u64 {
+    let zero = reinterpret::<u64, f64>(sign);
+    return Ok<f64, ReadError>(value: zero);
+  }
   let point = read_combined_point(exponent: exponent, negative: point_negative, magnitude: point_magnitude);
   set decimal.point = point;
   let magnitude_bits = decimal_binary_bits(decimal: &decimal);
