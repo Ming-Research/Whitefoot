@@ -80,6 +80,25 @@ example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
   exact QuotientProof.family_path code _ lookup
     (SiteWithdrawal.start_rows prm src f path w p st start) mem family
 
+/-- An infix result follows both operand walks. Its generated name and
+the final row's formation need no independent premises. -/
+example (prm : RowParams) (src : Source) (pt : SourcePt) (rd : ActReads (siteStateSetting src))
+    (fuel : Nat) (e a op b : Tree) (st : SiteState src)
+    (acts : List (Act (siteStateSetting src))) (x : String)
+    (kids : e.kids = [a, .node "infix_tail" [op, b]])
+    (slash : String.join (op.tokens.map (·.text)) = "/")
+    (made : exprActs prm (siteStateParams src prm) src rd (siteStateSetting src).truth fuel
+      s!"{pt.pos}.{pt.phase} value" e = some (acts, x))
+    (laws : StateLaws (siteStateSetting src)) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true)
+    (free : (siteActs st acts.dropLast).has "%quotient bound" = false)
+    (prior : QuotientProof.Published st.facts) :
+    QuotientProof.Published (siteActs st acts).facts := by
+  refine SiteWithdrawal.published_infix prm src pt "value" rd fuel e a op b st acts x
+    kids ?_ made laws wf formed free prior
+  rw [slash]
+  exact List.mem_cons_self
+
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `header` are the invariants the loop's header states before
