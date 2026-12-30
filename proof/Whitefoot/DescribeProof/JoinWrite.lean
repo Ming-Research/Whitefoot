@@ -113,6 +113,26 @@ private theorem valid_back {xs : List Event} (away : ∀ e ∈ xs, EvApart Z e) 
     (valid : refValid (t ++ xs.toArray) r = true) : refValid t r = true :=
   (valid_since xs t (fun e he q ts b kind eq => (away e he).1 q ts b kind (by rw [eq]; exact reads)) valid).1
 
+/-- The result write can invalidate a reference, but cannot change
+which binding event is last for a readable root. -/
+theorem JoinWrite.last (write : JoinWrite Z t t' p) (reads : Z r) :
+    lastBind t' r = lastBind t r := by
+  have unchanged (xs : List Event) (u : History) (apart : ∀ e ∈ xs, EvApart Z e) :
+      lastBind (u ++ xs.toArray) r = lastBind u r := by
+    induction xs generalizing u with
+    | nil => simp
+    | cons e es ih =>
+      rw [ConsumeKeeps.append_cons_toArray, ih _ (fun x hx => apart x (List.mem_cons_of_mem _ hx)),
+        Creation.last_push]
+      split
+      · rename_i q ts b kind
+        have ne : q ≠ r := fun eq => (apart e List.mem_cons_self).1 q ts b kind (eq.symm ▸ reads)
+        simp [ne]
+      · rfl
+  obtain ⟨before, after, e, rfl, kind, prior, later⟩ := write
+  have quiet : Unbinding e := fun _ _ _ eq => by rw [kind] at eq; cases eq
+  rw [unchanged after _ later, last_unbinding quiet, unchanged before _ prior]
+
 theorem JoinWrite.before (write : JoinWrite Z t t' p) (reads : Z r)
     (valid : refValid t' r = true) : refValid t r = true := by
   obtain ⟨before, after, e, rfl, kind, prior, later⟩ := write
