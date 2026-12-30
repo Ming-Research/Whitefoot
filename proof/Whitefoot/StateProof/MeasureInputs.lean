@@ -256,3 +256,12 @@ theorem call_inputs {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
   exact ⟨w, h⟩
 
 end Kernel.StateProof
+
+/-- Assemble coverage with the same valuation that supplies the actual
+return selections and the caller's preserved inputs. -/
+theorem Kernel.callContinuationCovered : Kernel.CallContinuationCovered := by
+  intro σ st info a a' v params result laws wf formed covered returned args res posts invs
+  obtain ⟨w, batch, fromCall, after, _⟩ :=
+    Kernel.StateProof.call_batches (prior := fun _ => True) laws wf formed trivial
+      covered returned args res posts invs
+  exact ⟨w, after, batch.2.1, fromCall.2⟩

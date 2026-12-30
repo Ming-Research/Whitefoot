@@ -3,12 +3,9 @@ import Whitefoot.StateProof.Basics
 /-!
 # Piece 9 of part L8's proofs: a call's return (#902)
 
-`callContinuationCovered_of` proves `CallContinuationCovered` from piece
-4's `ReadMapMeans` and the statements of pieces 9a and 9b,
-`CallWritesCovered` and `CallReadMapAgrees`, each the premise of an
-implication. It reads the lemmas of `StateProof/Basics.lean` directly.
-`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
-proofs", says what each piece proves and what it may take.
+The folds here transport the return clauses under the valuation of
+the mapped reads. MeasureInputs assembles `callContinuationCovered`
+from the stronger return batch, including the selected contents.
 
 ## The facts a continuation adds
 
@@ -265,18 +262,6 @@ theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo �
       (hag _ (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s, none)) hs))
         (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
   exact coversUnder_callContinuation hc' hP hI
-
-theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
-    (hreads : CallReadMapAgrees) : CallContinuationCovered := by
-  intro σ st info a a' v params result hl hwf hf hc hret hargs hres hpost hinv
-  obtain ⟨w, hcw, hkw, hiw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
-  obtain ⟨w', hc', hk', hcontent, how, lookup, hag⟩ :=
-    hreads σ st info a a' v w params result hl hwf hf hc hret hargs hres hcw hkw hnw
-  obtain ⟨hcont, hcov⟩ := continuation_at (a := a) hmap hl hf hres hpost hinv hc' lookup hag
-  refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_, fun n hn hnew old before src row hk =>
-    (how n (callValued_nodes st info n hn)).trans (hiw n hn hnew old before src row hk)⟩
-  rw [evalAll_of_nodes w' hcont]
-  exact hcontent
 
 end StateProof
 end Kernel
