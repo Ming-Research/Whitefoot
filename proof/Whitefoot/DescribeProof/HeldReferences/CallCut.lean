@@ -242,7 +242,12 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have names := (here v given cover).2 trivial
   have was := names.1
   have rooted := StateProof.CallWrites.call_rooted called
-  have projected := projected_at_cut h.laws cover al settled rooted entry was
+  obtain ⟨_, _, _, _, _, hr, _, ht, _⟩ := targetAt_open settled.at_ ordinary
+  obtain ⟨_, _, _, _, _, _, _, node⟩ :=
+    OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so.execution)) (h.rowsApart free so.inOrder) ready
+  have authority : ∀ d, (S.applyAll pre).formal? t.root = some d → d.writes ≠ [] := fun _ formal =>
+    Returns.call_authority_at h node at_ actual canonical formal (mem_of_lookup _ hr) ht
+  have projected := projected_at_cut h.laws cover al settled rooted entry was authority
   refine ⟨entry, was, ordinary, projected, ?_⟩
   intro casesAt
   refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary rooted ?_
@@ -251,10 +256,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     · exact .inl (reached_mem place)
     · exact .inr ⟨word, settled.word x hx word⟩
   · intro d formal nonempty
-    obtain ⟨_, _, _, _, _, hr, _, ht, _⟩ := targetAt_open settled.at_ ordinary
-    obtain ⟨_, _, _, _, _, _, _, node⟩ :=
-      OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so.execution)) (h.rowsApart free so.inOrder) ready
-    have writes := Returns.call_authority_at h node at_ actual canonical formal (mem_of_lookup _ hr) ht
+    have writes := authority d formal
     rcases casesAt d formal nonempty with retained | whole | holder
     · exact .inl ⟨writes, retained⟩
     · have typedName : TypedName (S.applyAll pre) v a.store ((S.applyAll pre).canon ref) := by

@@ -133,8 +133,10 @@ theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b 
     {A : Place → σ.Ty → Prop} {t : RefTarget} {g : Held} {ty : σ.Ty}
     (laws : StateLaws σ) (cover : CoversUnder σ T b u) (al : Alive σ T u b A)
     (settled : Settled σ T u b.store A t g ty) (rooted : T.formalsRooted = true) :
-    HasEntry T → TypedAt T u b → ProjectedPaths T u b t g ty := by
-  intro entry was d formal writes ne
+    HasEntry T → TypedAt T u b → (∀ d, T.formal? t.root = some d → d.writes ≠ []) →
+      ProjectedPaths T u b t g ty := by
+  intro entry was authority d formal ne
+  have writes := authority d formal
   exact ⟨projected_copy_paths laws cover al settled formal rooted writes ne,
     fun holder _ _ cap type => (capture_from_holder laws entry cover al was rooted formal holder cap type).1⟩
 
@@ -217,22 +219,24 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
   simp only [Act.formedIn, Bool.and_eq_true] at write
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   have there := used_there h.laws entry.1 cover al was valid resolves write.2 content type refers
+  obtain ⟨target, spots⟩ := write_target h.laws entry.1 cover al valid resolves write.2 one content typed
+  obtain ⟨_, _, _, _, _, hr, _, ht, _⟩ := targetAt_open target ordinary
+  obtain ⟨_, _, _, _, _, _, _, node⟩ :=
+    OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so.execution)) (h.rowsApart free so.inOrder) ready
+  have authority : ∀ d, S.formal? t.root = some d → d.writes ≠ [] := fun _ formal =>
+    Returns.edge_authority_at h node edge one formal (StateProof.mem_of_lookup _ hr) ht
   have projected : S.holdersOf ref ≠ [] → ProjectedPaths S v a t g ty := by
     intro heldRef
     have tracked := tracked_ref h.laws entry.1 cover al (referenceValid_held valid heldRef) heldRef
     have canon := StateProof.Growing.canon_of_has entry.1 (StateProof.has_of_tyOf type)
     obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers write.2
     obtain rfl := (List.cons.inj (only.symm.trans one)).1
-    exact projected_at_cut h.laws cover al settled write.1.2 entry was
+    exact projected_at_cut h.laws cover al settled write.1.2 entry was authority
   refine ⟨there, projected, ?_⟩
-  obtain ⟨target, spots⟩ := write_target h.laws entry.1 cover al valid resolves write.2 one content typed
   intro casesAt
   apply paths_from_target h.laws entry cover al was target spots ordinary write.1.2
   intro d formal nonempty
-  obtain ⟨_, _, _, _, _, hr, _, ht, _⟩ := targetAt_open target ordinary
-  obtain ⟨_, _, _, _, _, _, _, node⟩ :=
-    OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so.execution)) (h.rowsApart free so.inOrder) ready
-  have writes := Returns.edge_authority_at h node edge one formal (StateProof.mem_of_lookup _ hr) ht
+  have writes := authority d formal
   rcases casesAt d formal nonempty with retained | whole | holder
   · exact .inl ⟨writes, retained⟩
   · exact .inr (.inl ⟨whole, there⟩)
