@@ -16,19 +16,21 @@ namespace FormsProof
 
 open DescribeProof DescribeProof.RootTypes
 
+theorem binder_ne_displaced (x : String) (q : SPos) : binderName x q ≠ displacedName := by
+  intro e
+  have mem : '@' ∈ (binderName x q).toList := by
+    rw [binder_chars]
+    exact List.mem_append_right _ List.mem_cons_self
+  rw [e] at mem
+  exact absurd mem (by decide +kernel)
+
 theorem root_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} {f : SourceFn} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String}
     (known : Slot r ∨ Kinds f r) : r ≠ displacedName ∧ ∀ pos, r ≠ hiddenName "result" pos := by
-  have keyed : ∀ x q, binderName x q ≠ displacedName := fun x q e => by
-    have mem : '@' ∈ (binderName x q).toList := by
-      rw [binder_chars]
-      exact List.mem_append_right _ List.mem_cons_self
-    rw [e] at mem
-    exact absurd mem (by decide +kernel)
   have word : ∀ {x : String} {q pos : SPos}, x ≠ "#" ++ "result" → binderName x q ≠ hiddenName "result" pos :=
     fun ne e => ne (binder_name e)
   rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, rfl⟩ | ⟨w, hw, q, rfl⟩
-  · refine ⟨keyed _ _, fun pos => word fun e => ?_⟩
+  · refine ⟨binder_ne_displaced _ _, fun pos => word fun e => ?_⟩
     have e := congrArg String.toList e
     rw [held_chars, show ("#" ++ "result").toList = '#' :: 'r' :: ['e', 's', 'u', 'l', 't'] by decide +kernel] at e
     exact absurd (congrArg (fun l => l[1]?) e) (by simp)
@@ -36,7 +38,7 @@ theorem root_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
     · refine ⟨fun e => param_char reads hf param (c := '$') (by decide) ?_, fun pos => param_binder reads hf param _ _⟩
       rw [e]
       decide +kernel
-    · refine ⟨keyed _ _, fun pos => word fun e => ?_⟩
+    · refine ⟨binder_ne_displaced _ _, fun pos => word fun e => ?_⟩
       subst e
       rcases kind with free | capture
       · exact free.1 (by decide +kernel)
@@ -47,7 +49,7 @@ theorem root_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
       exact List.mem_append_right _ (by decide +kernel)
     rw [e] at mem
     exact absurd mem (by decide +kernel)
-  · refine ⟨keyed _ _, fun pos => word fun e => ?_⟩
+  · refine ⟨binder_ne_displaced _ _, fun pos => word fun e => ?_⟩
     subst e
     exact absurd hw (by decide +kernel)
 

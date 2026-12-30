@@ -1,3 +1,7 @@
+import Whitefoot.DescribeProof.Forms.RootsApart
+import Whitefoot.DescribeProof.Forms.SpentRows
+import Whitefoot.DescribeProof.Forms.SecondRow
+import Whitefoot.DescribeProof.InPlaceAssignment
 import Whitefoot.DescribeProof.Forms.SecondValues
 import Whitefoot.DescribeProof.InPlaceOpening
 import Whitefoot.DescribeProof.InPlacePropagation
@@ -36,16 +40,109 @@ theorem quiet_discard (prm : RowParams) (fn : SourceFn) (pt : SourcePt) (act : A
     Quiet reach (assignmentEdge prm fn pt act []) :=
   quiet_operation_edge _ _ _ _ _ _ _ _
 
-/-- Only the vacant route writes the result without first storing a
-displaced value. A reference in that temporary would add a binding. -/
-theorem quiet_vacant_assignment (prm : RowParams) (src : Source) (fn : SourceFn)
-    (pt : SourcePt) (act : ActId) (scope : List (String × String)) (fuel : Nat) (p : Tree) (v : Owned) :
-    Quiet reach (withPlace prm src act scope fuel p fun q =>
-      assignmentRow (some .vacant) act q.place (.owned v) (assignmentEdge prm fn pt act)) := by
-  refine ((quiet_operands (P := SourcePt) (r := reach)).operands prm src act scope fuel).2.1
+/-- Replaying the operation up to a control records no writes. The
+target walk and the displaced value are outside this prefix. -/
+private theorem dry_operation {prm : RowParams} {src : Source} {σ : StateSetting}
+    {sp : SourceStateParams σ} {caller : String} {dc : DeclaredCall σ} {e : Tree}
+    (decl : declaredCall? prm sp src caller e = some dc) (inside : dc.endsRow = false)
+    (act : ActId) (scope : List (String × String)) (fuel : Nat) (ctl : Control SourcePt) :
+    Dry reach (withExpr prm src act scope fuel e fun _ => .finish ctl) := by
+  rcases declared_cases decl with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+    ⟨ck, _, _, _, _, _, kids, _, resolved, _⟩
+  · cases inside
+  · cases inside
+  simp only [withExpr, kids, resolved]
+  refine (dry_operands (P := SourcePt) (r := reach)).atoms prm src act scope fuel _ _
+    (fun _ => .outside "") fun hs => ?_
+  split
+  · unfold fromResult
+    split
+    · exact dry_finish _
+    · exact dry_operands.outside _
+  · exact dry_operands.outside _
+
+/-- The temporary may record a reference. Its machine name differs
+from every held operand name, and the final write goes to the target. -/
+private theorem assignment_closes (straight : reach.redirect = [])
+    (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt)
+    (act : ActId) (scope : List (String × String)) (fuel : Nat)
+    (p : Tree) (old : Option TargetValue) (x : String) (v : Held) :
+    ClosesOff reach (.binding act (binderName x pt.pos))
+      (withPlace prm src act scope fuel p fun q =>
+        assignmentRow old act q.place v (assignmentEdge prm fn pt act)) := by
+  refine ((closes_operands (P := SourcePt) (r := reach)
+    (X := .binding act (binderName x pt.pos))).operands prm src act scope fuel).2.1
     p _ (fun _ => .outside "") ?_
   intro q
-  exact quiet_owned_write q.place v (quiet_discard prm fn pt act)
+  unfold assignmentRow
+  split
+  · exact closes_operands.outside _
+  · exact closes_write straight leaves_edge
+  · refine closes_operands.read (l := fun _ => .outside "") _ fun saved => ?_
+    refine closes_temporary straight (by decide +kernel) ?_ (closes_write straight leaves_edge)
+    intro eq
+    exact binder_ne_displaced x pt.pos (Root.binding.inj eq).2.symm
+
+/-- The control following the target write determines which prefix to
+replay. This also covers an occupied target whose old value is a reference. -/
+theorem second_assignment_unselected {R : Reader} {src : SourceProgram}
+    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {initial : State (R.setting src)}
+    {inputs : SValuation → Prop} {move : PartMove} {x e : Tree} {dc : DeclaredCall (R.setting src)}
+    {p : Tree} {name : String × String}
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (here : Here R src m prior s f strand fn s0 initial inputs)
+    (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
+    (kids : RowKids x s0.stmt) (item : (rowExprs move.stmt).head? = some e)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    (inside : dc.endsRow = false) (member : name ∈ move.names f.point.pos)
+    (phase : f.point.phase = afterPartMove) (kind : move.stmt.prod = "set_stmt")
+    (target : move.stmt.kids.find? (·.prod == "place") = some p)
+    (expr : move.stmt.kids.find? (·.prod == "expr") = some e)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl) :
+    Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct name.2) := by
+  obtain ⟨z, held, rfl⟩ := List.mem_map.1 member
+  have mem : x ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_cons_self
+  have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) mem
+  have used := second_operation_uses moved kids W item held
+  let scope := move.names f.point.pos ++ scopeAt fn f.point.pos
+  have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
+    rw [phase, here.named]
+    exact RootTypes.second_unstaged _ _ _ _
+  obtain ⟨pi, rd, fuel, opened⟩ := open_second (sp := R.stateParams src)
+    here.caller here.fn_ here.stands phase listed moved
+  have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase, afterPartMove])
+  let old := (R.params src).displaced (R.source src) (opening f.point) f.readAct
+  have shape : Code.rowAt (R.code src) f.point f.act =
+      withExpr (R.params src) (R.source src) f.readAct scope fuel e fun v =>
+        withPlace (R.params src) (R.source src) f.readAct scope fuel p fun q =>
+          assignmentRow old f.readAct q.place v (assignmentEdge (R.params src) fn f.point f.readAct) := by
+    rcases opened.either with ⟨zero, _⟩ | ⟨mv, _, other, _, _, stmt, names⟩
+    · simp [phase, afterPartMove] at zero
+    have eq := Option.some.inj (other.symm.trans moved)
+    subst mv
+    have decl' := decl
+    rw [← here.named] at decl'
+    obtain ⟨call, object, library⟩ := operation_path decl' inside
+    have update : updateOf (R.params src) (R.source src) move.stmt = none := by simp [updateOf, expr, call]
+    have updated : targetUpdateOf? (R.params src) (R.source src) f.point.fn move.stmt = none := by
+      simp [targetUpdateOf?, expr, library]
+    rw [sourceRow, opened.row f.act, ← here.own]
+    simp only [stmtRow, opening, Formed.early0, stmt, kind, target, expr, update, updated, call, object,
+      library, opened.next, opened.scope, names, opened.fuels, BEq.rfl, Nat.reduceBEq,
+      Bool.false_eq_true, ↓reduceIte] <;> rfl
+  exact spent_walk h free (newest_reached so.execution) here.ready here.at_ here.reach_plain
+    (ends_expr (R.params src) (R.source src) f.readAct scope fuel e)
+    (operation_spends here.reach_plain (held_lookup (scope := scopeAt fn f.point.pos) f.point.pos held)
+      used decl inside)
+    (dry_operation decl inside f.readAct scope fuel)
+    (assignment_closes here.reach_plain (R.params src) (R.source src) fn f.point f.readAct scope fuel p old z.1)
+    shape ran
 
 theorem quiet_condition (pt : SourcePt) (first other : Option Arrival) (v : Owned) :
     Quiet reach (branchRow pt first other (.owned v)) := by

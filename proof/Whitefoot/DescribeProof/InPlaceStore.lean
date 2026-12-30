@@ -307,14 +307,15 @@ theorem slot_write_valid_as
 
 /-- Replaying the operation with a final control isolates the operand
 events. A held binding can occur inside the offset of a borrow. -/
-private theorem operation_spends {reach : StrandReach} {prm : RowParams} {src : Source}
+theorem operation_spends {reach : StrandReach} {prm : RowParams} {src : Source}
     {act : ActId} {scope : List (String × String)} {fuel : Nat} {e : Tree}
     {σ : StateSetting} {sp : SourceStateParams σ} {caller : String} {dc : DeclaredCall σ}
     {x y : String} (straight : reach.redirect = []) (there : scope.lookup x = some y)
     (used : ∃ a ∈ operandsOf e, UsesSlot x a)
-    (decl : declaredCall? prm sp src caller e = some dc) (inside : dc.endsRow = false) :
+    (decl : declaredCall? prm sp src caller e = some dc) (inside : dc.endsRow = false)
+    (ctl : Control SourcePt) :
     Spends reach (.binding act y)
-      (withExpr prm src act scope fuel e fun _ => Row.finish (Control.ret (P := SourcePt) [])) := by
+      (withExpr prm src act scope fuel e fun _ => Row.finish ctl) := by
   rcases declared_cases decl with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
     ⟨ck, _, _, _, _, _, kids, _, resolved, _⟩
   · cases inside
@@ -328,6 +329,20 @@ private theorem operation_spends {reach : StrandReach} {prm : RowParams} {src : 
     · exact quiet_finish _
     · exact quiet_outside _
   · exact quiet_outside _
+
+/-- Relate the expression actually called to each operand saved by this move. -/
+theorem second_operation_uses {scope : List (String × String)} {original x e : Tree}
+    {move : PartMove} {z : String × Tree} (moved : partMove? scope original = some move)
+    (kids : RowKids x original) (W : RootTypes.Written x)
+    (item : (rowExprs move.stmt).head? = some e) (held : z ∈ move.held) :
+    ∃ a ∈ operandsOf e, UsesSlot z.1 a := by
+  have used := second_operands moved kids W z held
+  have head : (rowExprs move.stmt).headD x = e := by
+    cases rows : rowExprs move.stmt with
+    | nil => rw [rows] at item; cases item
+    | cons a as => rw [rows] at item; exact Option.some.inj item
+  rw [head] at used
+  exact used
 
 /-- The operation consumes each held operand in the rewritten expression.
 Only the events after the operation need a separate no-binding argument.
@@ -353,14 +368,9 @@ theorem operation_held_unselected
   subst stmt
   subst scope
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 member
-  have used := second_operands moved kids W z held
-  have head : (rowExprs move.stmt).headD x = e := by
-    cases rows : rowExprs move.stmt with
-    | nil => rw [rows] at item; cases item
-    | cons a as => rw [rows] at item; exact Option.some.inj item
-  rw [head] at used
+  have used := second_operation_uses moved kids W item held
   have spends := operation_spends (act := g.readAct) (fuel := fuel) here.reach_plain
-    (held_lookup (scope := scopeAt fn g.point.pos) g.point.pos held) used decl inside
+    (held_lookup (scope := scopeAt fn g.point.pos) g.point.pos held) used decl inside (.ret [])
   have ran := walk (fun _ => .finish (.ret [])) []
   simp only [execRow, List.nil_append] at ran
   obtain ⟨pre, val, more, splitAt, quiet⟩ := spends _ _ _ _ _ ran
