@@ -1,5 +1,5 @@
 import Fixtures.ReferentVersions
-import Whitefoot.DescribeProof.ReferentVersions.HeaderInputs
+import Whitefoot.WriteActs
 
 /-! # A rebound reference joined under a loop invariant (#2263) -/
 
@@ -23,6 +23,11 @@ private def inspect (limit : Nat) : Except String Unit := do
   let r ← followRun DeclaredPlaces.params text
   unless endHolds text "e" [2] (if limit == 0 then 0 else 1) do throw "unexpected returned field"
   let some f := r.src.fn? "f" | throw "missing f"
+  let some decl := r.src.fnDecl? "f" | throw "missing declaration"
+  let tokens := [("p", [".", "left"]), ("q", [".", "right"])]
+  unless writtenEffects decl "writes" == tokens &&
+      ((tracedOf r.d).rowWrites "f").map (fun w => (w.1, w.2.rowTokens)) ==
+        tokens.map (fun w => (w.1, some w.2)) do throw "wrong declaration"
   let c := buildFn r.prm r.params r.src f []
   let [(point, opened)] := c.headers | throw "expected one loop"
   unless opened.holders.isEmpty do throw "r must be local to the body"
@@ -33,7 +38,14 @@ private def inspect (limit : Nat) : Except String Unit := do
   let [.through input ref row] := opened.written.filter (fun
     | .through .. => true
     | _ => false) | throw "expected one indirect assignment"
-  let some a := (c.statesWith hs).lookup input.1 | throw "missing temporary input"
+  let states := c.statesWith hs
+  let finalStates := Kernel.statesOf r.sym (ObligationProblem.derives (σ := tracedOf r.d))
+  let .join _ _ arms := SymCode.into r.sym input.1 | throw "assignment must follow the join"
+  let omitted := fun (table : List (SPt × State (tracedOf r.d))) => arms.filter fun (p, acts) =>
+    ((table.lookup p).map (·.applyAll acts)).any (basisContradictory _)
+  unless arms.length == 2 && (omitted states).isEmpty &&
+      (omitted finalStates).length == limit do throw "unexpected contradictory arms"
+  let some a := states.lookup input.1 | throw "missing temporary input"
   let some b := stateAt r.sym (ObligationProblem.derives (σ := tracedOf r.d)) input.1 |
     throw "missing program input"
   let temp := a.applyAll input.2
@@ -46,7 +58,19 @@ private def inspect (limit : Nat) : Except String Unit := do
   unless (left.map fun l => (l.root, l.storage)).eraseDups.length == 2 &&
       expected.all (fun p => left.any fun l => (l.root, l.storage) == p) do
     throw s!"unexpected temporary paths {repr left}"
-  unless left.all (fun l => right.any fun other => other.root == l.root && other.storage == l.storage) do
+  for (root, path) in expected do
+    unless h.placesOf root == [{ path }] do throw s!"wrong overlay for {root}"
+  -- The original implication failed with limit 1. Pin down both the
+  -- missing location and the resulting difference in the listing check.
+  let retained := left.all (fun l => right.any fun other => other.root == l.root && other.storage == l.storage)
+  let both : List CodePath := [⟨.refParam "p", [.field "left"]⟩, ⟨.refParam "q", [.field "right"]⟩]
+  unless temp.writtenListed ref row.path both && actual.writtenListed ref row.path both &&
+      !temp.writtenListed ref row.path (both.take 1) &&
+      actual.writtenListed ref row.path (both.take 1) == (limit == 1) do
+    throw "unexpected path listing"
+  unless retained == (limit == 0) &&
+      (right.map fun l => (l.root, l.storage)).eraseDups.length == 2 - limit &&
+      right.any (fun l => l.root == "p^" && l.storage == [.field "left"]) do
     throw s!"limit {limit}, temporary {repr left}, final {repr right}"
 
 #eval show IO Unit from do
