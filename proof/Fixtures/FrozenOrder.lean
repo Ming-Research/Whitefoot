@@ -1,7 +1,7 @@
 import Fixtures.FrozenBorrow
 import Fixtures.Examples
 import Whitefoot.Determinism
-import Whitefoot.ConcurrencyProof.HolderOrder
+import Whitefoot.ConcurrencyProof.BorrowCleanup
 import Whitefoot.OwnProofs.Overlap
 
 /-! # A retained path and a real writer [EXEC-4, PAR-1]
@@ -103,6 +103,18 @@ end Kernel.FrozenBorrow.Order
 namespace RowPlaces.Frozen
 
 open Kernel
+
+open Kernel.FrozenBorrow
+
+/-- A new crossing changes the selected object. The original holder
+still has to survive up to the final access, past the intermediate read. -/
+theorem throughInner :
+    Retained (passedLoan frozenValue [callerLink "k"]) lastRead.store
+      (history container lastRead.prior) ∧
+    Protected container.machine lastRead.store (history container lastRead.prior)
+      (passedLoan frozenValue [callerLink "k"]) :=
+  (newCrossing.source.inherited (loan := passedLoan frozenValue [callerLink "k"])
+    (u := zero) (bound := 2) rfl).2.2
 
 /-- Event projections only. No permission or execution is asserted for
 the sibling that consumes the retaining handle. -/

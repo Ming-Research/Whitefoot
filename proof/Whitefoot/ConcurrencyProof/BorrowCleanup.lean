@@ -148,6 +148,69 @@ theorem Protected.anchored {m : Machine P} {store h loan}
   obtain ⟨⟨u, root, chain⟩, _, _, _, look⟩ := safe.dependencies dep mem
   exact ⟨u, root, chain, fun l hl => ⟨(look l hl).2.1, live_of_root (safe.live res mem hl)⟩⟩
 
+/-- New crossings retain the original occurrence and its binding
+ordinal. The object selected there need not be the one read last. -/
+def Route.inherited : Route → ObjId → Option (Loan × ObjId × Nat)
+  | .direct _, _ => none
+  | .borrowed _ loan bound, u => some (loan, u, bound)
+  | .nested parent u _, _ => parent.inherited u
+
+private theorem Route.inherited_links {route : Route} {loan u bound}
+    (via : route.inherited o = some (loan, u, bound)) :
+    ∀ l ∈ loan.links, l ∈ route.links o := by
+  induction route generalizing o with
+  | direct => cases via
+  | borrowed =>
+    simp only [Route.inherited, Option.some.injEq, Prod.mk.injEq] at via
+    obtain ⟨rfl, rfl, rfl⟩ := via
+    exact fun _ mem => mem
+  | nested _ _ _ ih => exact fun l mem => List.mem_cons_of_mem _ (ih via l mem)
+
+private theorem Route.inherited_safe {route : Route} {loan u bound}
+    {m : Machine P} {s h} (via : route.inherited o = some (loan, u, bound))
+    (safe : route.protectedAt m s h) : Protected m s h loan := by
+  induction route generalizing o with
+  | direct => cases via
+  | borrowed =>
+    simp only [Route.inherited, Option.some.injEq, Prod.mk.injEq] at via
+    obtain ⟨rfl, rfl, rfl⟩ := via
+    exact safe
+  | nested _ _ _ ih => exact ih via safe
+
+/-- Return the inherited route at the final prefix, including edits
+after the last containing handle was read. -/
+theorem Source.inherited {ctx : Context P} {es store p route loan u bound}
+    (source : Source ctx es store p route o)
+    (via : route.inherited o = some (loan, u, bound)) :
+    loan.formedAt u ∧ loan.since ≤ bound ∧ Retained loan store (history ctx es) ∧
+      Protected ctx.machine store (history ctx es) loan := by
+  induction source with
+  | direct => cases via
+  | borrowed _ _ formed binding _ kept _ safe _ =>
+    simp only [Route.inherited, Option.some.injEq, Prod.mk.injEq] at via
+    obtain ⟨rfl, rfl, rfl⟩ := via
+    exact ⟨formed, binding.2.2.2.1, kept, safe⟩
+  | @nested es s p parent v r obj read _ safe kept intact _ _ ih =>
+    have previous : parent.inherited v = some (loan, u, bound) := via
+    obtain ⟨formed, le, old, _⟩ := ih previous
+    have subset := Route.inherited_links (route := .nested parent v r) (o := obj) via
+    refine ⟨formed, le, ?_, Route.inherited_safe previous safe⟩
+    obtain ⟨rest, eq⟩ := read.earlier
+    let tail := (.access r.access none :: rest : List RowEvent).map fun e =>
+      ({ strand := ctx.strand.id, kind := e.toEvKind, origin := ctx.machine.originOf ctx.strand.id } : Event)
+    have split : history ctx es = history ctx r.prior ++ tail.toArray := by
+      rw [eq]
+      apply Array.ext'
+      simp only [history, Array.toList_append, List.toList_toArray, List.map_append, List.append_assoc, tail]
+    have extra : Intact loan.links tail := by
+      rw [split, Array.toList_append, List.toList_toArray, ← Array.length_toList,
+        List.drop_left] at intact
+      exact fun l hl => intact l (subset l hl)
+    rw [split]
+    refine old.transfer extra ?_
+    intro l hl
+    exact Eq.trans (kept l (subset l hl)) (Eq.symm (old.lookup l hl))
+
 theorem Anchored.life (held : Anchored (ms a) ls o) (run : RunTo c env ms n)
     (lead : LeadingUse (ms a) (ms (a+1)) i) (before : a < n)
     {v : Machine P} {src : StepSource} (t : Turn c env J V den (ms n) v src)
