@@ -179,3 +179,62 @@ spurious next-build interval or any passing result with failed,
 cancelled or missing parts. Use fixtures for listing races and unavailable
 entries without deleting shared caches. Do not attribute any difference
 to the cache capacity or the number of jobs admitted.
+
+## A later single-machine stop on work 2387
+
+Keep this case separate from the original 68 runs and their replay totals.
+[Inspection 52714565559](https://github.com/Ming-Research/Whitefoot/actions/runs/52714565559)
+at `304adbbc0d` and
+[inspection 52715043959](https://github.com/Ming-Research/Whitefoot/actions/runs/52715043959)
+at `858bce8f2e` read existing logs. Neither reran the work.
+Engine readings 46102 and 46128 give job times and CPU models.
+All times below are UTC on 2026-12-30. Keys below omit the common
+configuration and abbreviate tree hashes.
+
+The 145 in observation 8496 was the author's count relative to main
+before submission, without confirming a build was available. The checked
+commit `9797acc752c2` includes `c9e003fa5862` as a parent and differs
+from it in 14 proof files. Its proof tree is `34bd5c0752dd`.
+
+In [52697729662](https://github.com/Ming-Research/Whitefoot/actions/runs/52697729662)
+the formal build of that main parent, tree `83199b924309`, was absent
+from the five logged candidates. Both selection and the proof job restored
+timings for `9a7ef109288b`. Selection ranked the formal build of
+`c48f9649d741`, tree `9a7ef109288b`, first with 2904 affected modules and
+17724 seconds of work. The six proposed parts had estimates of 2341 to
+2342 s. Selection had queued for 155 s, so the 30 s admission rule chose
+one machine. The proof job queued for 452 s and restored that exact
+`proof-lake-v2` key. Against the restored directory it found 611 changed
+modules and 2904 to rebuild out of 3481, with 3281 prior timings.
+Selection and restoration agreed. This case involves no divided join.
+
+The four-processor Xeon 8573C estimated 4431.077 s of 5045.171 s.
+Its cell of 245 gives a 10930 s budget and 11230 s command allowance.
+At 07:01:25 the command got 4395 s, consistent with the old 4500 s
+ceiling less 105 s since the deadline step. The job had begun 107 s
+before START. STOP reported a deadline at 08:14:40. END recorded exit
+124 after 4397.15 s. Peak memory was 12027 of 13934 MiB. No located
+Lean error was found. Static passed. The proof job lasted 4547 s,
+including about 43 s after END. With the approved 13500 s ceiling even
+charging 107 s leaves 13393 s, enough for 11230 s. That gives up to
+6835 extra command seconds. The completion time remains unknown.
+
+The source record excluded 898 unfinished modules with 4059 s of prior
+work. The log confirms a save of `fast-proof-v3-34bd5c0752dd-partial-4059-…`
+at 08:15:19 and a lookup hit one second later. This establishes a saved
+entry with progress, without establishing a successful resumed build.
+
+In [52710470955](https://github.com/Ming-Research/Whitefoot/actions/runs/52710470955)
+the checked commit `f84ab69b2535` had also changed
+`proof/Fixtures/AppendReading.lean` since the stop. At 08:21:52 the
+partial entry ranked second. The now available formal build of
+`c9e003fa5862` ranked first with 145 modules and 945 s of work.
+The selected and restored build tree was `83199b924309`. The separate
+timing keys were `83199b924309` at selection and `6ad8aad1ddb7` in proof.
+The restored directory required 145 modules from 14 changes. The EPYC
+9V74 estimated 236.339 s, got 1260 s and exited 1 in 195.68 s with a
+located error. Six modules remained. A new partial entry for
+`3cc379061b02` was saved and cleanup deleted the prior partial at 08:33:00.
+The first partial was eligible but never restored by this follow-up.
+The shorter run cannot measure the benefit of resuming it or extending
+the deadline.
