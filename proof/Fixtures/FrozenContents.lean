@@ -145,6 +145,16 @@ private def declared : Root → Option String
 private def via (x : String) : RPlace String := ⟨.binding x, [.content, .field 0, .content]⟩
 private def cursor : Loc String := .cover (wholeOf "f") (0, "r") [] { content := true }
 
+-- A raw path can follow a stored handle without the object having a
+-- record. These local comparisons alone do not establish registration.
+private def unregistered : Store := { acts := [act], roots := [(.binding act "f", .owned (.handle link))] }
+private def rawCrossing : RPlace String := ⟨.binding "f", [.content]⟩
+
+#guard (unregistered.root? (.frozen link)).isNone
+#guard (selPlaces cells (fun _ => 0) unregistered act rawCrossing) == [byte link]
+#guard argLocHolds cells (fun _ => 0) unregistered act (.path rawCrossing) [byte link] none
+#guard concretizesB cells (fun _ => 0) unregistered act cursor (byte link)
+
 -- Each explicit crossing reads its own prefix. A shortened cursor does
 -- not reread the handle hidden by its target.
 #guard (Loc.path (via "f")).handleReads ==

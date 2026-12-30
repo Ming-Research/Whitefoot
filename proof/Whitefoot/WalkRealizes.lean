@@ -56,11 +56,11 @@ namespace Kernel
 variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty]
 
 /-- The decidable premises of `RealizesProgram` that judge the program
-alone, with `entryReturnsOne`. -/
+alone. -/
 def staticPremises (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   accepted tc pr prog && programFormed tc pr prog && programArgsApart tc pr prog && callsTyped tc prog &&
     tailArgsFromParams tc pr prog && rowsCover tc pr prog && writesFromRows prog && refArgsApart tc pr prog &&
-    namesFormed prog && entryReturnsOne prog
+    namesFormed prog
 
 /-- `nodeAt?` with the states on entry to a function's nodes read from
 `ins` in place of the analysis: where `ins` gives the analysis's states
@@ -759,10 +759,10 @@ theorem realizes_of_tested {env : Env}
     RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
   unfold staticPremises at hstatic
   simp only [Bool.and_eq_true] at hstatic
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := hstatic
   have plain := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
     (tested (Machine.start c) (.refl _) rfl (fun _ mem => nomatch mem))).1).1
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨hentry, fun a => PointReading.plain_act _ a plain⟩, ⟨hreceived, h10⟩,
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨hentry, fun a => PointReading.plain_act _ a plain⟩, hreceived,
     fun m _ => ⟨fun none_ s st f rest hrun frames =>
       realizedAt_running hins (tested m hrun.1 hrun.2.1 none_) hrun frames,
       fun s st f fn j hrun hp => hground m hrun.1.1 hrun.1.2.1 hrun.2 env s st f hrun.1 fn j hp⟩,

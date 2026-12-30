@@ -757,8 +757,8 @@ def EndsByHost (t : History) : Prop :=
     ∃ (i : Nat) (d e : Event) (name : String) (args : List Owned) (k : Nat), t[i]? = some d ∧ t[i + 1]? = some e ∧
       d.strand = e.strand ∧ d.kind = .hostCall name args k ∧ e.kind = .ended
 
-/-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
-status: the handles a trace gives, those of the objects that exist before the
+/-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with handle-free
+results: the handles a trace gives, those of the objects that exist before the
 entry starts among them, are those it ends, those the states and values of objects
 still hold and those the bindings of the entry's caller hold, each as often as
 they hold it, and an object whose state or value is still there to hold one has itself
@@ -773,7 +773,7 @@ leads back to it [SHARE-1]. Such an object's life never ends [EXEC-2], and
 the execution returns with these handles, and no others, left. An end by the
 host (`EndsByHost`) leaves the outstanding handles in place. -/
 def HandlesEndedOrKept {P : Type} (start : EntryStart) (m : Machine P) : Prop :=
-  m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+  m.ended.isSome = true → (returnedHandles m.ended = []) →
     ¬ EndsByHost m.trace →
     (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o +
       (start.callerHandles m.store).count o) ∧
@@ -798,7 +798,7 @@ def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [PointReading P] [D
 allocation an owned value holds is ended or freed once.
 
 - No handle is ended twice, and when the execution has ended by the root
-  context's return, its status holding no handle, every handle has been ended
+  context's return, its results holding no handles, every handle has been ended
   exactly once but those the entry's caller holds in the storage it lent and
   those the states and values of objects hold, whose objects
   have a handle left (`HandlesEndedOrKept`): beside the caller's storage, a
@@ -806,7 +806,8 @@ allocation an owned value holds is ended or freed once.
   is the one way a handle is left. An execution the host terminates or a host
   call ends ends with its handles as they are [HOST-2, EXEC-5], so the clause
   speaks of neither (`EndsByHost`); `Report.releasedOnce`
-  (`Fixtures/Lowering.lean`) reads the clause with the same condition.
+  (`Fixtures/Lowering.lean`) checks the balance on ordinary returns,
+  counting any returned handles as well.
 - Every free of allocations is a release's: it comes just after, and by the
   strand of, a consumption of the place whose value owned them. A consumption
   leaves that place holding no value, so no allocation is freed twice.

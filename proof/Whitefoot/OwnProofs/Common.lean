@@ -1187,7 +1187,7 @@ theorem RunShape.strand_eq {P : Type} {m : Machine P} {x st : Strand P} {s : Str
 for every object. When recording, it appends one host event. -/
 theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
     (hstep : stepAt c env m .terminate = some m') :
-    ∃ status, m'.ended = some status ∧ m'.record = m.record ∧ m'.strands = m.strands ∧
+    ∃ status, m'.ended = some [status] ∧ m'.record = m.record ∧ m'.strands = m.strands ∧
       m'.objects = m.objects ∧ (∀ o, handlesHeld m' o = handlesHeld m o) ∧ m'.store = m.store ∧
       (m.record = true → m'.trace = m.trace.push
         { strand := [], kind := .hostTermination status, origin := [], byHost := true }) := by

@@ -40,15 +40,15 @@ begins in, with the views of chapters 7 and 9.
 - `elem`, `keyed`: the type `u` of the places it selects, `t` being its own.
 - `fit`, `comes`: the values there fit their types.
 - `there`: it refers to values of its type. -/
-structure EntryAt (σ : StateSetting) (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (own : Boundary T K)
-    (o : OverlapAt T) (s : Store) (act : ActId) (eval : Term → Option Int) (d : FormalReads) (ty : σ.Ty) (t u : T)
+structure ArgumentAt (σ : StateSetting) (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (own : Boundary T K)
+    (o : OverlapAt T) (s : Store) (targets : String → Option Sel) (eval : Term → Option Int) (d : FormalReads) (ty : σ.Ty) (t u : T)
     (h : Held) (x : Sel) : Prop where
   listed : EntryListed σ tc own o d ty t
   read : CoversRead own o (positionTerms σ d) eval val
   counted : ∀ row ∈ d.rows, ∀ n ∈ row.positions, ∃ k : Nat, eval (.name n) = some (k : Int)
   known : ∀ r ∈ (clausesOf d).regions σ eval true, ObservationStep.missing ∉ r
   sel : h.sel? = some x
-  root : rootSel s act (.refParam d.parameter) = some x
+  root : targets d.parameter = some x
   mode : heldRange h = d.mode.isSome
   elem : if d.mode.isSome then tc.elem t = some u else t = u
   keyed : ∀ b es ks, h = .range b es ks → tc.entryView t = none → b.keyed = false
@@ -57,6 +57,13 @@ structure EntryAt (σ : StateSetting) (tc : TypeCells T) (rt : Root → Option T
   comes : ∀ q ∈ x.places, Comes tc rt s s q u
   there : ReferentThere σ s ty h
 
+/-- In a source activation the saved bindings supply the parameter targets.
+At the caller the same argument facts can use the evaluated references. -/
+abbrev EntryAt (σ : StateSetting) (tc : TypeCells T) (rt : Root → Option T) (val : Valuation)
+    (own : Boundary T K) (o : OverlapAt T) (s : Store) (act : ActId) :=
+  ArgumentAt σ tc rt val own o s (fun name => rootSel s act (.refParam name))
+
+variable {targets : String → Option Sel}
 variable {tc : TypeCells T} {rt : Root → Option T} {val : Valuation} {own : Boundary T K} {o : OverlapAt T} {s : Store}
   {act : ActId} {eval : Term → Option Int} {d : FormalReads} {ty : σ.Ty} {t u : T} {h : Held} {x : Sel}
 
@@ -69,7 +76,7 @@ def shown (σ : StateSetting) (eval : Term → Option Int) (s : Store) (ty : σ.
 
 /-- A part shown along a region that goes the way of a path is a word of a window's
 layout, or lies on the path. -/
-theorem region_placed (lawful : LawfulCells tc) (E : EntryAt σ tc rt val own o s act eval d ty t u h x)
+theorem region_placed (lawful : LawfulCells tc) (E : ArgumentAt σ tc rt val own o s targets eval d ty t u h x)
     {r : ObservationPath} {ts : List (StepR T)} (goes : RegionReads.Goes σ tc d (fun n => eval (.name n)) val ty t r ts) :
     .deref ∉ ts ∧ ∀ y ∈ shown σ eval s ty h r, y.typed = true → ∀ z, physicalObservation h y = some z →
       y.descriptor = true ∨ LiesOn tc val s x ts y.prefixOnly z := by
@@ -191,7 +198,7 @@ theorem row_ends {row : RowRegion} {lo hi : String} {rest : ObservationPath}
 
 omit [DecidableEq T] in
 /-- An entry's region shows typed parts. -/
-theorem row_shown (laws : StateLaws σ) (E : EntryAt σ tc rt val own o s act eval d ty t u h x) {row : RowRegion}
+theorem row_shown (laws : StateLaws σ) (E : ArgumentAt σ tc rt val own o s targets eval d ty t u h x) {row : RowRegion}
     (mem : row ∈ d.rows) : ∀ y ∈ shown σ eval s ty h (row.region eval), y.typed = true := by
   have among : row.region eval ∈ entryRegions σ d eval := List.mem_append_left _ (List.mem_map.2 ⟨row, mem, rfl⟩)
   refine region_typed laws E.there (row_selecting row (E.listed.selects row mem) (E.counted row mem)) (fun hr => ?_)
@@ -209,7 +216,7 @@ theorem row_shown (laws : StateLaws σ) (E : EntryAt σ tc rt val own o s act ev
 
 omit [DecidableEq T] in
 /-- A clause's region shows typed parts. -/
-theorem clause_shown (laws : StateLaws σ) (E : EntryAt σ tc rt val own o s act eval d ty t u h x) {r : ObservationPath}
+theorem clause_shown (laws : StateLaws σ) (E : ArgumentAt σ tc rt val own o s targets eval d ty t u h x) {r : ObservationPath}
     (mem : r ∈ (clausesOf d).regions σ eval true) : ∀ y ∈ shown σ eval s ty h r, y.typed = true := by
   have plain := clause_plain r mem
   refine region_typed laws E.there (plain_selecting r ty plain (E.known r mem)) (fun hr => ?_) fun _ g rest e => ?_
@@ -222,13 +229,17 @@ theorem clause_shown (laws : StateLaws σ) (E : EntryAt σ tc rt val own o s act
 /-- The part `p`, compared at the entry, is of a parameter that selects `x`, and is a word
 of a window or lies on the way of a compared path from there, a write where `p` is one.
 Where `p` is an entry's, the path is what the entry of chapter 9's row declares. -/
-def Origin (own : Boundary T K) (o : OverlapAt T) (val : Valuation) (s : Store) (act : ActId) (p : ComparedPart) : Prop :=
-  ∃ x ts v c, rootSel s act (.refParam p.argument) = some x ∧ .deref ∉ ts ∧ (v, c) ∈ comparedCovers own ∧
+def ArgumentOrigin (own : Boundary T K) (o : OverlapAt T) (val : Valuation) (s : Store)
+    (targets : String → Option Sel) (p : ComparedPart) : Prop :=
+  ∃ x ts v c, targets p.argument = some x ∧ .deref ∉ ts ∧ (v, c) ∈ comparedCovers own ∧
     o.resolve c = some (.path ⟨.refParam p.argument, ts⟩) ∧ (p.writes = true → v = true ∧ p.support = false) ∧
     (p.descriptor = true ∨ LiesOn o.tc val s x ts p.support p.place) ∧
     (p.contractRead = false → ∃ r e, p.declared = some r ∧ e ∈ own.row ∧ e.root = p.argument ∧
       writtenAs r e.steps = true ∧ (p.writes = true → (e.cat == .writes) = true) ∧
       c = { root := .refParam p.argument, steps := e.steps })
+
+abbrev Origin (own : Boundary T K) (o : OverlapAt T) (val : Valuation) (s : Store) (act : ActId) :=
+  ArgumentOrigin own o val s (fun name => rootSel s act (.refParam name))
 
 /-- EFF-5 compares the two parts: they are of two parameters, or of two entries of one
 whose declared paths do not overlap at every position. -/
@@ -371,6 +382,91 @@ theorem guard_all {parts : List ObservedPart} {g : ObservedPart → Option β} (
 
 end Lists
 
+/-- Only the typing guards of the observations at this call are needed.
+A finite layout can check these locally. The general proof uses the state laws. -/
+def ArgumentsTyped (sig : EntrySig σ) (params : List (RootEntry σ.toRelSetting))
+    (own : Boundary T K) (o : OverlapAt T) (rt : Root → Option T) (val : Valuation)
+    (s : Store) (targets : String → Option Sel) : Prop :=
+  ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
+    ∀ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e → σ.referent e.ty = some ty →
+      ArgumentAt σ o.tc rt val own o s targets (entryIndex σ sig s params d) d ty t u e.held x →
+      (∀ row ∈ d.rows, ∀ y ∈ shown σ (entryIndex σ sig s params d) s ty e.held
+        (row.region (entryIndex σ sig s params d)), y.typed = true) ∧
+      (∀ region ∈ (clausesOf d).regions σ (entryIndex σ sig s params d) true,
+        ∀ y ∈ shown σ (entryIndex σ sig s params d) s ty e.held region, y.typed = true)
+
+omit [DecidableEq T] in
+theorem argumentsTyped_of_laws {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
+    (laws : StateLaws σ) : ArgumentsTyped sig params own o rt val s targets := by
+  intro _ _ _ _ _ _ _ _ _ _ E
+  exact ⟨fun _ hr => row_shown laws E hr, fun _ hr => clause_shown laws E hr⟩
+
+/-- Evaluate all row and clause observations using just the parameter
+targets. This precedes the choice of a caller or callee comparison. -/
+theorem argument_parts {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
+    (typed : ArgumentsTyped sig params own o rt val s targets) (lawful : LawfulCells o.tc)
+    (each : ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
+      ∃ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
+        ArgumentAt σ o.tc rt val own o s targets (entryIndex σ sig s params d) d ty t u e.held x) :
+    ∃ parts, comparisonParts σ sig s params = some parts ∧
+      ∀ p ∈ parts, ArgumentOrigin own o val s targets p := by
+  refine flatten_all (F := _) fun ⟨r, d⟩ mem => ?_
+  obtain ⟨e, ty, t, u, x, found, referent, E⟩ := each r d mem
+  obtain ⟨rows, clauses⟩ := typed r d mem e ty t u x found referent E
+  simp only [found, referent, Option.bind_eq_bind, Option.bind_some]
+  have turn : ∀ {r : ObservationPath} {y : ObservedPart}, y ∈ observePath σ (fun n => frozenIndex (entryRoots σ sig) s
+      (params.map fun e => (entryVerName e.name, some e.held)) d (.name n)) r [] ty (captureContents s e.held)
+      (match e.held with | .range .. => true | _ => false) →
+      y ∈ shown σ (frozenIndex (entryRoots σ sig) s (params.map fun e => (entryVerName e.name, some e.held)) d) s ty
+        e.held r := by
+    intro r y hy
+    unfold shown
+    revert hy
+    cases e.held <;> exact id
+  refine both_all (fun row hr => ?_) fun region hr => ?_
+  · refine guard_all (fun y hy => ?_) fun y hy c hc => ?_
+    · exact rows row hr y (turn hy)
+    · have hy := turn hy
+      obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
+      obtain ⟨en, hen, hroot, hcat, written, ts, res, goes, -⟩ := E.listed.rows _ _ E.read row hr
+      obtain ⟨nd, placed⟩ := region_placed lawful E goes
+      refine ⟨x, ts, en.cat == .writes, _, E.root, nd, ?_, res, fun hw => ?_, ?_,
+        fun _ => ⟨row, en, rfl, hen, hroot, written, fun hw => ?_, rfl⟩⟩
+      · exact List.mem_append_left _ (List.mem_map.2 ⟨en, hen, by simp only [hroot]⟩)
+      · obtain ⟨hw, sup⟩ := Bool.and_eq_true_iff.1 hw
+        refine ⟨hcat (List.contains_iff_mem.1 hw), ?_⟩
+        have sup : y.support = false := by simpa using sup
+        show (y.support && !y.descriptor) = false
+        rw [sup]
+        rfl
+      · exact placed y hy (rows row hr y hy) z hz
+      · exact hcat (List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hw).1)
+  · refine guard_all (fun y hy => ?_) fun y hy c hc => ?_
+    · exact clauses region hr y (turn hy)
+    · have hy := turn hy
+      obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
+      rcases E.listed.contracts _ _ E.read region hr with ⟨ranged, m, rest, rfl⟩ | ⟨v, c, ts, mem', res, goes⟩
+      · exfalso
+        have held := E.mode.trans ranged
+        revert held
+        revert hz
+        revert hy
+        cases e.held with
+        | range b es ks =>
+          intro hy hz _
+          have hy : y ∈ observePath σ (fun n => frozenIndex (entryRoots σ sig) s
+              (params.map fun e => (entryVerName e.name, some e.held)) d (.name n)) (.measure m :: rest) [] ty
+              (some (projectRange s es)) true := hy
+          rw [observe_measure_range] at hy
+          obtain rfl := List.mem_singleton.1 hy
+          exact nomatch (show (none : Option Place) = some z from hz)
+        | _ => exact fun _ _ held => absurd held Bool.false_ne_true
+      · obtain ⟨nd, placed⟩ := region_placed lawful E goes
+        refine ⟨x, ts, v, c, E.root, nd, mem', res, fun hw => ?_, ?_, fun hc => ?_⟩
+        · exact absurd (show (false && !y.support) = true from hw) Bool.false_ne_true
+        · exact placed y hy (clauses region hr y hy) z hz
+        · exact absurd (show true = false from hc) (Bool.false_ne_true ∘ Eq.symm)
+
 /-- The states' comparison at a function's entry accepts, where chapter 9 holds the entries
 of the function's row and contract apart in the store the activation begins in. -/
 theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
@@ -379,63 +475,7 @@ theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
     (each : ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
       ∃ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
         EntryAt σ o.tc rt val own o s act (entryIndex σ sig s params d) d ty t u e.held x) : comparedApart σ sig s params = true := by
-  have made : ∃ parts, comparisonParts σ sig s params = some parts ∧ ∀ p ∈ parts, Origin own o val s act p := by
-    refine flatten_all (F := _) fun ⟨r, d⟩ mem => ?_
-    obtain ⟨e, ty, t, u, x, found, referent, E⟩ := each r d mem
-    simp only [found, referent, Option.bind_eq_bind, Option.bind_some]
-    have turn : ∀ {r : ObservationPath} {y : ObservedPart}, y ∈ observePath σ (fun n => frozenIndex (entryRoots σ sig) s
-        (params.map fun e => (entryVerName e.name, some e.held)) d (.name n)) r [] ty (captureContents s e.held)
-        (match e.held with | .range .. => true | _ => false) →
-        y ∈ shown σ (frozenIndex (entryRoots σ sig) s (params.map fun e => (entryVerName e.name, some e.held)) d) s ty
-          e.held r := by
-      intro r y hy
-      unfold shown
-      revert hy
-      cases e.held <;> exact id
-    refine both_all (fun row hr => ?_) fun region hr => ?_
-    · refine guard_all (fun y hy => ?_) fun y hy c hc => ?_
-      · exact row_shown laws E hr y (turn hy)
-      · have hy := turn hy
-        obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
-        obtain ⟨en, hen, hroot, hcat, written, ts, res, goes, -⟩ := E.listed.rows _ _ E.read row hr
-        obtain ⟨nd, placed⟩ := region_placed lawful E goes
-        refine ⟨x, ts, en.cat == .writes, _, E.root, nd, ?_, res, fun hw => ?_, ?_,
-          fun _ => ⟨row, en, rfl, hen, hroot, written, fun hw => ?_, rfl⟩⟩
-        · exact List.mem_append_left _ (List.mem_map.2 ⟨en, hen, by simp only [hroot]⟩)
-        · obtain ⟨hw, sup⟩ := Bool.and_eq_true_iff.1 hw
-          refine ⟨hcat (List.contains_iff_mem.1 hw), ?_⟩
-          have sup : y.support = false := by simpa using sup
-          show (y.support && !y.descriptor) = false
-          rw [sup]
-          rfl
-        · exact placed y hy (row_shown laws E hr y hy) z hz
-        · exact hcat (List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hw).1)
-    · refine guard_all (fun y hy => ?_) fun y hy c hc => ?_
-      · exact clause_shown laws E hr y (turn hy)
-      · have hy := turn hy
-        obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
-        rcases E.listed.contracts _ _ E.read region hr with ⟨ranged, m, rest, rfl⟩ | ⟨v, c, ts, mem', res, goes⟩
-        · exfalso
-          have held := E.mode.trans ranged
-          revert held
-          revert hz
-          revert hy
-          cases e.held with
-          | range b es ks =>
-            intro hy hz _
-            have hy : y ∈ observePath σ (fun n => frozenIndex (entryRoots σ sig) s
-                (params.map fun e => (entryVerName e.name, some e.held)) d (.name n)) (.measure m :: rest) [] ty
-                (some (projectRange s es)) true := hy
-            rw [observe_measure_range] at hy
-            obtain rfl := List.mem_singleton.1 hy
-            exact nomatch (show (none : Option Place) = some z from hz)
-          | _ => exact fun _ _ held => absurd held Bool.false_ne_true
-        · obtain ⟨nd, placed⟩ := region_placed lawful E goes
-          refine ⟨x, ts, v, c, E.root, nd, mem', res, fun hw => ?_, ?_, fun hc => ?_⟩
-          · exact absurd (show (false && !y.support) = true from hw) Bool.false_ne_true
-          · exact placed y hy (clause_shown laws E hr y hy) z hz
-          · exact absurd (show true = false from hc) (Bool.false_ne_true ∘ Eq.symm)
-  obtain ⟨parts, e, origins⟩ := made
+  obtain ⟨parts, e, origins⟩ := argument_parts (argumentsTyped_of_laws laws) lawful each
   unfold comparedApart
   rw [e]
   show ComparedPart.separated (parts ++ []) = true

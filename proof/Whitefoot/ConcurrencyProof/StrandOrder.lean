@@ -399,12 +399,12 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
     cases exec'
     show Trace Any (u.originOf s) [] u n ∧ n.store.acts = u.store.acts
     rw [here, eq]
-    have kept (v : Held) (y : StrandId) (ks : List EvKind) :
+    have kept (v : List Held) (y : StrandId) (ks : List EvKind) :
         (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks).store.acts =
           u.store.acts := by
       rw [Machine.emit_store]
       exact (quietRow.store state.roots).2
-    have more (v : Held) (y : StrandId) (ks : List EvKind)
+    have more (v : List Held) (y : StrandId) (ks : List EvKind)
         (quiet : ∀ k ∈ ks, Lineage.Kind Any f.origin [] k) : Trace Any f.origin [] u
           (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks) :=
       (row.trans (.same rfl)).trans (Quiet.emit _ y ks quiet).trace
@@ -414,23 +414,23 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
       split at control
       · cases control
       · cases control
-        obtain ⟨es, grown, fine⟩ := more (.owned (results.head?.getD .unit)) [] [.ended]
+        obtain ⟨es, grown, fine⟩ := more (results.map Held.owned) [] [.ended]
           (fun k hk => by cases List.mem_singleton.mp hk; trivial)
-        have same := kept (.owned (results.head?.getD .unit)) [] [.ended]
+        have same := kept (results.map Held.owned) [] [.ended]
         rw [empty] at grown same
         exact ⟨⟨es, grown, fine⟩, same⟩
     · simp only [applyControl] at control
       split at control
       · cases control
       · cases control
-        obtain ⟨es, grown, fine⟩ := more status st.id
+        obtain ⟨es, grown, fine⟩ := more [status] st.id
           [.hostCall fn args ((ReplaySteps.rowMachine u st.id store evs).counts f.origin).hostCalls, .ended]
           (fun k hk => by
             rcases List.mem_cons.mp hk with rfl | hk
             · trivial
             · cases List.mem_singleton.mp hk
               trivial)
-        exact ⟨⟨es, grown, fine⟩, kept status st.id _⟩
+        exact ⟨⟨es, grown, fine⟩, kept [status] st.id _⟩
 
 /-- So its accesses are near its origin. -/
 theorem near_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)

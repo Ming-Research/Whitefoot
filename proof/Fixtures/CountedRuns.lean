@@ -171,8 +171,8 @@ private theorem staticChecks (last : Nat) : (throughNode last).run.Static := by
   have h := firstCase_static
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, _⟩, h10⟩ := h
-  exact ⟨entryChecks last, h3, h4, h5, h6, h7, h8, h10, firstCaseCells_lawful⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, _⟩ := h
+  exact ⟨entryChecks last, h3, h4, h5, h6, h7, h8, firstCaseCells_lawful⟩
 
 private theorem noAnswers (env : Env) (nodeOf : NodeMap SourcePt String) :
     FrameAnswersThroughout firstCaseCode env firstCaseCells firstCaseNoFacts nodeOf (fun _ _ => firstCaseValues) := by

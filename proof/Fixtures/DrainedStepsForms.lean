@@ -83,7 +83,7 @@ def alikeButCleanupB (m n : Machine P) : Bool :=
     ((m.origins ++ n.origins).map (·.1)).all (fun o =>
       Probe.Determinism.countsSame (m.counts o) (n.counts o)) &&
     m.members.all (n.members.contains ·) && n.members.all (m.members.contains ·) &&
-    m.record == n.record && heldSame m.ended n.ended &&
+    m.record == n.record && (m.ended == n.ended) &&
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends &&
     ((m.trace.toList ++ n.trace.toList).map (·.strand)).all (fun s =>
       eventsAlikeB (m.ownEvents s) (n.ownEvents s)) &&
@@ -217,7 +217,7 @@ def passesAt (c : C) (u : Env) (m : Machine P) (host : Bool := false) (shared : 
   let d := m.drain
   let answers := fun (x : Machine P) (b : DrainedLabel) (e : Machine P) =>
     match drainedFrom c u x b.source host with
-    | some (b', e') => drainedLabelAlikeB b' b && heldSame e'.ended e.ended
+    | some (b', e') => drainedLabelAlikeB b' b && (e'.ended == e.ended)
     | none => false
   let mayEnd := fun (a b : DrainedLabel) =>
     (List.range ((a.events ++ b.events).countP Event.host)).any fun i => terminatesBy u (d.hostDone + i)

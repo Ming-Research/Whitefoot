@@ -717,7 +717,7 @@ def Machine.heldAt {P : Type} (m : Machine P) (o : ObjId) : HandleHolder → Boo
   | .result s => m.joinsLater s &&
       (m.strand? s).any fun st => st.result.any fun h => h.handleList.contains o
   | .statement s => (m.strand? s).any fun st => st.holding.contains o || st.mode.begun o
-  | .status => !m.endedByHost && m.ended.any fun h => h.handleList.contains o
+  | .status => !m.endedByHost && m.ended.any fun hs => (hs.flatMap Held.handleList).contains o
 
 /-- Whether the step from `m` to `m'` of source `src` puts a handle of `o`
 where `h` holds one: it writes the place or begins the activation whose

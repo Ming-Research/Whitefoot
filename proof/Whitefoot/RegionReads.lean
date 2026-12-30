@@ -34,15 +34,24 @@ def WordsBesideSlots (σ : StateSetting) (t : σ.Ty) : Prop :=
     (i = Layout.len → (lookupOf σ t a q wd).isSome = true ∨ (∃ sel, q = .rowSlots sel) ∨
       ∃ m, q = .measure m ∧ σ.measurePath t a m = some wd)
 
-/-- The state's type `t`, with the elements `u`, and chapter 9's type `b` have
-the same slots in each value that fits `b`: a slot the state finds for an
-offset or for a row's selector is the one `b`'s cells give. -/
-structure SlotsAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (b : T) (t u : σ.Ty) : Prop where
+/-- A window part uses the descriptor and the row selector. It does not
+perform an individual subscript lookup at each offset. -/
+structure WindowAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (b : T) (t u : σ.Ty) : Prop where
   element : σ.element t = some u
   sequence : σ.slotsPath t = [Layout.slots]
   layout : WordsBesideSlots σ t
   words : ∀ a, Fit b a → ∃ n h c, wordIn a Layout.len = some n ∧ wordIn a Layout.head = some h ∧
     wordIn a Layout.cap = some c ∧ (tc.segmented b = false → n ≤ c)
+  window : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
+    wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
+    ∀ (w : WinPart) (idx : String → Option Int) (ks : List Nat), σ.rowSlots t a (.window (partWord w)) idx = some ks →
+      ks = (partOffsets w n c).map ((tc.subscript b).slot h c)
+
+/-- The state's type `t`, with the elements `u`, and chapter 9's type `b` have
+the same slots in each value that fits `b`: a slot the state finds for an
+offset or for a row's selector is the one `b`'s cells give. -/
+structure SlotsAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (b : T) (t u : σ.Ty) : Prop
+    extends WindowAlike σ tc Fit b t u where
   slot : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
     wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
     ∀ (z : Int) (k : Nat), σ.slot t a z = some k → ∃ j : Nat, z = (j : Int) ∧ j < n ∧ k = (tc.subscript b).slot h c j
@@ -53,10 +62,6 @@ structure SlotsAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned �
     ∀ (x : String) (idx : String → Option Int) (z : Nat) (ks : List Nat), idx x = some (z : Int) →
       σ.rowSlots t a (.page x) idx = some ks → 0 < tc.pageSize b ∧
         ks = (offsets (z * tc.pageSize b) (min ((z + 1) * tc.pageSize b) n)).map ((tc.subscript b).slot h c)
-  window : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
-    wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
-    ∀ (w : WinPart) (idx : String → Option Int) (ks : List Nat), σ.rowSlots t a (.window (partWord w)) idx = some ks →
-      ks = (partOffsets w n c).map ((tc.subscript b).slot h c)
   segment : tc.segmented b = true → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
     wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
     ∀ (x : String) (idx : String → Option Int) (z : Nat) (ks : List Nat), idx x = some (z : Int) →
@@ -94,7 +99,7 @@ inductive Seen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Pro
       idx x = some ((val s : Nat) : Int) → SlotsAlike σ tc Fit b t u →
       Seen σ tc Fit idx val t (.group (.segment x) :: o) [.segment b s]
   | window {t u : σ.Ty} {b : T} {w : WinPart} {o : ObservationPath} : tc.segmented b = false →
-      SlotsAlike σ tc Fit b t u → Seen σ tc Fit idx val t (.group (.window (partWord w)) :: o) [.part b w]
+      WindowAlike σ tc Fit b t u → Seen σ tc Fit idx val t (.group (.window (partWord w)) :: o) [.part b w]
 
 /-- The same through a reference to a range of values of the type `t`: a
 subscript and a part by its ends count the range's own elements. The length of

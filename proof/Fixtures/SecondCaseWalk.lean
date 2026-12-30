@@ -183,7 +183,7 @@ def advance (k : Snapshot) (m : M) : Snapshot :=
 
 def leaf (k : Snapshot) (m : M) : Bool :=
   k.ok && m.trace.toList.all (fun e => e.strand == []) &&
-    decide (m.ended = some (.owned (exitStatusValue 0))) && !m.endedByHost
+    decide (m.ended = some [(.owned (exitStatusValue 0))]) && !m.endedByHost
 
 /-- A depth bound is checked by the walk itself. Fuel zero rejects even
 a terminal node. -/

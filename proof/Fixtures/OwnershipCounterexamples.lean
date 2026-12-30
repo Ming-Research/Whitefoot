@@ -2117,7 +2117,7 @@ handle of object `o` given once and never ended: `ReleasedExactlyOnce`'s
 count at the end fails. -/
 def handleLost (L : Lowered) (o : ObjId) : Bool :=
   let r := checkRun L
-  r.exit == some 0 && (r.machine.ended.map fun h => h.handleList.isEmpty) == some true &&
+  r.exit == some 0 && (r.machine.ended.map fun hs => (hs.flatMap Held.handleList).isEmpty) == some true &&
     handlesGiven r.machine.trace o == 1 && handlesEnded r.machine.trace o == 0
 
 /-- `handleLost`, with every step realizing its node. -/
@@ -2790,7 +2790,7 @@ def checkStatusHandle (record byHost : Bool) : IO Unit := do
     | throw (IO.userError "creation did not step")
   let some n := Kernel.stepAt sharedThenReturns env m (if byHost then .terminate else .strand [])
     | throw (IO.userError "execution did not end")
-  expectEq "end status" (n.ended == some h) true
+  expectEq "end status" (n.ended == some [h]) true
   let expectedBinding := if byHost then some h else none
   expectEq "handle in a" (n.store.root? (.binding ([], 0) "a") == expectedBinding) true
   expectEq "live object's count" ((n.obj? o).map fun ob => (ob.live, ob.handles)) (some (true, 1))

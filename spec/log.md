@@ -29,6 +29,11 @@ Summary: A loop reference can descend through frozen handles. The owner
 chose to include each value such a handle names in the cover so a cursor can
 walk a frozen list or tree without copying handles or using recursion.
 The reference keeps the readonly restrictions it crossed.
+## 2026-12-27 Atomic guards may use the held states' invariants
+
+Rules: changed STATE-2
+
+Summary: Each state's type invariants now enter when the statement takes hold of the state, before it evaluates the guard. The guard's own relation still enters at block entry. The owner chose this in #2123 because the statement already holds the states during the test, so a guard can index by a field the invariant bounds without repeating the bounds check.
 ## 2026-12-28 marks, operand reads, constant domain atoms and appended slots
 
 Rules: changed DER-1, OP-17, MSR-3, WIN-2, PAR-1, PAR-4

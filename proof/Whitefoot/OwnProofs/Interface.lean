@@ -1103,7 +1103,6 @@ structure Static (R : SeqRun C P Ty) : Prop extends R.EntryChecks where
   cover : rowsCover R.tc R.pr R.prog = true
   writes : writesFromRows R.prog = true
   refs : refArgsApart R.tc R.pr R.prog = true
-  resultCount : entryReturnsOne R.prog = true
   cells : LawfulCells R.tc
 
 /-- The obligations of the rows at one source, including the walk and the
@@ -1124,7 +1123,7 @@ theorem Static.realizes {R : SeqRun C P Ty} (h : R.Static) {on : Machine P → P
     (rows : ∀ m, on m → R.RealizesAt m) (edges : ∀ m src n, over m src n → R.Carries m src n) :
     R.RealizesOn on over :=
   ⟨h.accepted, h.formed, h.apart, h.calls, h.tails, h.cover, h.writes, h.refs, h.names, h.point,
-    ⟨h.arguments, h.resultCount⟩, fun m at_ => (rows m at_).rows,
+    h.arguments, fun m at_ => (rows m at_).rows,
     ⟨fun m at_ => (rows m at_).walks, fun m at_ => (rows m at_).values⟩,
     fun m n src cross => edges m src n cross, h.cells⟩
 
