@@ -418,6 +418,11 @@ open Kernel Kernel.ReferentVersions Kernel.DescribeProof
 private def nonWriting {σ : StateSetting} (acts : List (Act σ)) : Prop :=
   ∀ op ∈ acts, match op with | .write .. | .through .. => False | _ => True
 
+private theorem nonWriting_no_through {σ : StateSetting} {acts : List (Act σ)}
+    (quiet : nonWriting acts) : ∀ ref path wk ver, Act.through ref path wk ver ∉ acts := by
+  intro ref path wk ver mem
+  exact quiet _ mem
+
 -- No artificial edit list. Use the actual CallEnds witness, including
 -- its own arguments, for the selected comparison at the machine endpoint.
 example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
@@ -492,7 +497,7 @@ example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermit
           ∃ b u, RowEdit.addressTy (R.cells src) a.entry rt c = some b ∧ (R.cells src).elem b = some u)) :
     MeasuresKeptAtReturn body.row (st.applyAll pre) info v a atEnd.store :=
   measures_after_arguments h covered free so row hg name history call ends into formed passed
-    state initial taken noWrite inputValue cover windows
+    state initial taken (nonWriting_no_through noWrite) inputValue cover windows
 
 #print axioms Kernel.ReferentVersions.measures_after_arguments
 #print axioms Kernel.ReferentVersions.RowStart.measures_at_call
@@ -518,7 +523,25 @@ example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermit
     {r : String} {d : FormalReads} {z : Place} {keys : List Place}
     (formal : (st.applyAll acts).formal? r = some d) (cap : b.capture d = some (.ref z keys))
     (path : Path) : ownedAt b.store (z.below path) = ownedAt a.store (z.below path) :=
-  S.argument_contents h hg name listed taken noWrite inputValue cover formal cap path
+  S.argument_contents h hg name listed taken (nonWriting_no_through noWrite) inputValue cover formal cap path
+
+-- Direct stores, including moves of arguments, remain allowed.
+example {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    {g : SourceFn} {body : Body R.BodyTy} {id : ActId} {p : SPt}
+    {st : State (R.setting src)} {a b : ArrivalAt (R.setting src)}
+    {acts : List (Act (R.setting src))} {prior out : SValuation → Prop} {v : SValuation}
+    (h : DescribePremises w permits src env start received)
+    (S : RowStart (knownOf R src g) body id st a)
+    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
+    (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (taken : ActsTaken (R.setting src) st acts a b prior out)
+    (noThrough : ∀ ref path wk ver, Act.through ref path wk ver ∉ acts)
+    (inputValue : out v) (cover : CoversUnder (R.setting src) (st.applyAll acts) b v)
+    {r : String} {d : FormalReads} {z : Place} {keys : List Place}
+    (formal : (st.applyAll acts).formal? r = some d) (cap : b.capture d = some (.ref z keys))
+    (path : Path) : ownedAt b.store (z.below path) = ownedAt a.store (z.below path) :=
+  S.argument_contents h hg name listed taken noThrough inputValue cover formal cap path
 
 #print axioms Kernel.ReferentVersions.RowStart.argument_contents
 
