@@ -93,6 +93,35 @@ private def helperAccess (writes : Bool) : Bool := Id.run do
 #guard helperAccess true
 #guard helperAccess false
 
+/-- SHARE-2 needs both the formation and the write when a local reference
+is used. Keep the paths as chapter 7 sees them before reference resolution. -/
+private def observedWrite (indirect : Bool) : Bool := Id.run do
+  let body := if indirect then "let part = &seen^.count; set part^ = 1_u64;"
+    else "set seen^.count = 1_u64;"
+  let text := "struct State { count: u64; } fn f(view: SharedRead<State>) -> result: unit pure waits {" ++
+    " atomic seen = &view { " ++ body ++ " } return unit; }"
+  let some inp := (inputsOf text).map (oneHandle true) | return false
+  let .ok r := readBodies inp | return false
+  let some i := inp.index "f" | return false
+  let some b := r.prog[i]? | return false
+  let evs := b.nodes.flatMap (·.evs)
+  let seen := binderName "seen" [0, 0]
+  let part := binderName "part" [0, 0, 0]
+  let field : RPlace Ty := ⟨.binding seen, [.deref, .field 0]⟩
+  let formed := evs.any fun
+    | .formRef x p => x == part && p == field
+    | _ => false
+  let stored := evs.any fun
+    | .assign p _ => p == (if indirect then ⟨.binding part, [.deref]⟩ else field)
+    | _ => false
+  let closed := evs.any fun
+    | .atomicEnd x => x == seen
+    | _ => false
+  return formed == indirect && stored && closed
+
+#guard observedWrite false
+#guard observedWrite true
+
 /-- The second binding is the changing target. The first belongs to the
 same block and is visible in the guard. -/
 private def twoHandles : Bool := Id.run do
