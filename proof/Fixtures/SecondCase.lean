@@ -31,7 +31,7 @@ private def wordsTy (n : Nat) := MT.owned (arrayTy (.int 64 false) n)
 case's relation setting. -/
 private def flagIs (b : Bool) (variant : String) : Option Bool :=
   let fr : RelFrame secondCaseRelSetting :=
-    { entry := {}, now := {}, history := (),
+    { entry := {}, now := {}, history := [],
       roots := [{ name := "flag", root := .binding ([], 0) "flag", held := .owned (Owned.bool b),
                   ty := MT.owned Ty.bool }] }
   evalRel secondCaseRelSetting fr (.isV (.name "flag") false variant)
@@ -52,7 +52,7 @@ def secondMachines : List (Machine SourcePt) :=
 #guard secondMachines.all fun m => m.record && m.trace.all (fun e => e.strand == [])
 
 -- The execution ends with status 0.
-#guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
+#guard (secondMachines.getLast?.bind (·.ended)) == some [.owned (exitStatusValue 0)]
 
 -- Chapter 12's views and GIVE-1 find nothing.
 #guard (sourceRejections secondCaseParams secondCaseSource secondCaseTyping).isEmpty
@@ -483,7 +483,7 @@ private def loopWrites (t : Tree) : Option (List (String × SPath)) := do
   let c := secondCaseSymOf (readSource t)
   let pt : SPt := { fn := "main", pos := [4, 0, 0], tag := "header" }
   let .header _ _ h := SymCode.into c pt | none
-  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
+  (h.writes.filter fun w => h.counted.map (·.root) != some w.1).mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 #guard (loopWrite true).bind loopWrites == some []
 #guard (loopWrite false).bind loopWrites == some [(binderName "a" [1], [])]
@@ -530,12 +530,13 @@ private def countVersionKept (t : Tree) : Option Bool := do
 -- A header lists a direct assignment only when a path from it reaches a
 -- next-header input of the loop: one that returns, or breaks out of the
 -- loop, does not [STATE-5]. The loop is at position [3]; `m` is declared at
--- [1] and `k` at [2].
+-- [1] and `k` at [2]. A counted loop lists its counter besides, which
+-- `Fixtures/LoopStretches.lean` checks.
 private def headerWritesAt (lines : List String) (loopPos : SPos) : Option (List (String × SPath)) := do
   let t ← replaceFill (["  let m = 0_u64;", "  let k = 0_u64;"] ++ lines)
   let c := secondCaseSymOf (readSource t)
   let .header _ _ h := SymCode.into c { fn := "main", pos := loopPos, tag := "header" } | none
-  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
+  (h.writes.filter fun w => h.counted.map (·.root) != some w.1).mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 private def sameWrites (got? : Option (List (String × SPath))) (want : List (String × SPath)) : Bool :=
   got?.any fun got => got.length == want.length && want.all got.contains
@@ -793,12 +794,12 @@ the library's cells (`checkRun`). -/
 def loweredReport : Report := checkRun secondCaseLowered 600 secondCaseCells
 
 #eval show IO Unit from do
-  let ended := loweredReport.machine.ended == some (.owned (exitStatusValue 0))
+  let ended := loweredReport.machine.ended == some [(.owned (exitStatusValue 0))]
   unless loweredReport.findings.isEmpty && ended do
     throw (IO.userError s!"lowered run: ended with status 0: {ended}; findings: {loweredReport.findings}")
 
 #guard loweredReport.findings.isEmpty
-#guard loweredReport.machine.ended == some (.owned (exitStatusValue 0))
+#guard loweredReport.machine.ended == some [(.owned (exitStatusValue 0))]
 
 /-- The machines of the lowered run. -/
 def loweredMachines : List (Machine Pt) := FirstCaseProbe.picked secondCaseLowered {} 600 (Machine.start secondCaseLowered)
@@ -1120,7 +1121,7 @@ def falseEntryProblem : String :=
 -- ends with status 1.
 /-- The lowered transcription with the wrong sum. -/
 def wrongSumLowered : Lowered := { secondCaseLowered with patch := secondCasePatches wrapAddOne }
-#guard (checkRun wrongSumLowered 600 secondCaseCells).machine.ended == some (.owned (exitStatusValue 1))
+#guard (checkRun wrongSumLowered 600 secondCaseCells).machine.ended == some [(.owned (exitStatusValue 1))]
 #guard heldAt (FirstCaseProbe.picked wrongSumLowered {} 600 (Machine.start wrongSumLowered)) (0, 4) sumM ==
   some (.owned (.int 64 false 22))
 
@@ -1194,7 +1195,7 @@ private def matchOn (scrutinee : String) (arms : List String) : Option Tree :=
 #guard (matchOn "m +wrap 1_u64" supportedArms).any fun t => (flowOf t).isEmpty
 #guard ((matchOn "m +wrap 1_u64" supportedArms).bind (armsInto · [3, 1, 0])) == some [(1, "L64false0,else")]
 
--- Three empty arms reach one point, numbered by their arms; each arm's
+-- Three empty arms, numbered by their arms, each at its own point; each arm's
 -- edge is needed for the match to be complete [STATE-1].
 private def threeEmpty := ["    0_u64 => {", "    }", "    1_u64 => {", "    }", "    else => {", "    }"]
 #guard (matchIn threeEmpty).any fun t => (flowOf t).isEmpty

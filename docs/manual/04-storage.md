@@ -177,7 +177,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：放第三个时已经满了。
 
-```whitefoot reject FN-8
+```whitefoot reject REL-6
 fn main() -> status: std::process::ExitStatus pure {
   let r = slots_new::<u64, 2>();
   place_back(window: &r, value: 1_u64);
@@ -290,7 +290,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：新容量 2 比旧容量 4 小。
 
-```whitefoot reject FN-8
+```whitefoot reject REL-6
 fn main() -> status: std::process::ExitStatus pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   grow(cell: &heap, capacity: 2_u64);
@@ -385,7 +385,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：窗口里还有一个，长度没有证明是零。
 
-```whitefoot reject OP-14
+```whitefoot reject REL-6
 nodrop struct Token {
   value: u64;
 }
@@ -417,7 +417,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：`box_new` 分配堆。
 
-```whitefoot reject STOR-8
+```whitefoot reject PROG-5
 program no_heap;
 
 fn main() -> status: std::process::ExitStatus pure {

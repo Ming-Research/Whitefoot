@@ -56,7 +56,7 @@ def positionB (n u : Machine P) (z : Strand P) : Bool :=
   match u.strand? z.id with
   | some t =>
     Probe.Determinism.listSame Probe.Determinism.frameSame z.frames t.frames &&
-      z.completed == t.completed && z.redirect == t.redirect &&
+      z.completed == t.completed && Probe.Determinism.listSame Probe.Determinism.redirectSame z.redirect t.redirect &&
       Probe.Determinism.listSame Probe.Determinism.pendingSame
         (z.pending.filter (Pending.programPlace n)) (t.pending.filter (Pending.programPlace u)) &&
       t.pending.head?.all (Pending.programPlace u) &&
@@ -74,7 +74,8 @@ waits at its join in `n`: one for each position of the running member. With
 `fits` false they need not meet the clause on what the copies hold. -/
 def openAt (fits : Bool) (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite P) :=
   let site := l.1
-  let base : LevelSite P := { site, ids := l.2, actual := site.start, varied := site.start }
+  let parts := joinedParts site.start.store [] 0 site.cells
+  let base : LevelSite P := { site, parts, ids := l.2, actual := site.start, varied := site.start }
   match (base.split n).2, base.reduced n with
   | [], some _ => [base]
   | z :: later, some r =>
@@ -100,14 +101,17 @@ def openChoices (c : C) (env : Env) (n : Machine P) (ls : List (Launch P)) : Lis
     | _ => false).foldl (fun acc l =>
       (openAt true c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
 
-/-- `Machine.LevelShared` decided. An object's walk is a function the code
-fixes: only whether there is one is compared. -/
+/-- A value of two handles, which two orders of ending them tell apart. -/
+def twoHandles : Owned := .agg false 2 (.full (.handle ([], 0)) (.full (.handle ([], 1)) .nil))
+
+/-- `Machine.LevelShared` decided. An object's walk is a function: two are
+compared at `twoHandles`. -/
 def levelSharedB (m n : Machine P) : Bool :=
   ((m.objects ++ n.objects).map (·.1)).all (fun o =>
-      m.obj? o == n.obj? o && (m.walk? o).isSome == (n.walk? o).isSome) &&
+      m.obj? o == n.obj? o && (m.walk? o).map (· twoHandles) == (n.walk? o).map (· twoHandles)) &&
     ((m.origins ++ n.origins).map (·.1)).all (fun o => Probe.Determinism.countsSame (m.counts o) (n.counts o)) &&
     (history m.trace).map Event.proj == (history n.trace).map Event.proj &&
-    heldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
+    (m.ended == n.ended) && m.endedByHost == n.endedByHost &&
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends && m.record == n.record
 
 /-- `Merged` decided, by a comparison `same`. -/
@@ -293,8 +297,8 @@ def carriedRead : Script := ⟨[
       | _, _, _ => .outside "not a value" ]
 ]⟩
 
-#guard (finals carriedRead takeAll).map (·.ended) == [some (renderHeld (status 14))]
-#guard (finals carriedRead {}).map (·.ended) == [some (renderHeld (status 14))]
+#guard (finals carriedRead takeAll).map (·.ended) == [some [renderHeld (status 14)]]
+#guard (finals carriedRead {}).map (·.ended) == [some [renderHeld (status 14)]]
 
 /-- A site with no member, before one with members. -/
 def emptySite : Script := ⟨[
@@ -332,7 +336,7 @@ def contextBesideSite : Script := ⟨[
     fun _ => .finish (.ret [u8 2]) ]
 ]⟩
 
-#guard (finals contextBesideSite MemberOrigins.valueWrite).map (·.ended) == [some (renderHeld (status 14))]
+#guard (finals contextBesideSite MemberOrigins.valueWrite).map (·.ended) == [some [renderHeld (status 14)]]
 
 /-- `valueWrite`, the host terminating the execution once `n` host effects
 have taken effect. -/
@@ -436,8 +440,8 @@ def twoContexts : Script :=
       | _, _ => .outside "not a reference" ]
 ]⟩
 
-#guard (finals twoContexts takeAll).map (·.ended) == [some (renderHeld (status 36))]
-#guard (finals twoContexts {}).map (·.ended) == [some (renderHeld (status 36))]
+#guard (finals twoContexts takeAll).map (·.ended) == [some [renderHeld (status 36)]]
+#guard (finals twoContexts {}).map (·.ended) == [some [renderHeld (status 36)]]
 
 /-- Two contexts that go on for ever. -/
 def twoLoops : Script := ⟨[
@@ -592,9 +596,9 @@ def contributed (c : Script) (x : Owned) (steps : Nat := 2) : Option (List Event
     (contributed c (u8 0)).map (·.2) == some (true, some (renderHeld (.owned (u8 1)))) &&
     (contributed c (u8 5)).map (·.2) == some (true, some (renderHeld (.owned (u8 6))))
 -- The results of `takenCell` agree; those of `refInCell` do not.
-#guard (finals takenCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
-#guard (finals takenCell {}).map (·.ended) == [some (renderHeld (status 6))]
-#guard (finals refInCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
+#guard (finals takenCell takeAll).map (·.ended) == [some [renderHeld (status 6)]]
+#guard (finals takenCell {}).map (·.ended) == [some [renderHeld (status 6)]]
+#guard (finals refInCell takeAll).map (·.ended) == [some [renderHeld (status 6)]]
 #guard (finals refInCell {}).map (·.ended) == [none]
 #guard partsHold takenCell takeAll 0 [.rows, .calls, .launch, .join]
 -- No strand is stuck under either choice of `takenCell`. In order the row of

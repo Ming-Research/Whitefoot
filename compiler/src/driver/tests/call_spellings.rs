@@ -54,13 +54,13 @@ fn main() -> status: std::process::ExitStatus pure {
         let inputs = module_inputs(&graph, &records);
         let failure = crate::check_module_program(&graph, &inputs, CompilerLimits::default())
             .expect_err("twelve exceeds the called function's requirement");
-        assert_eq!(failure.rule_id(), Some("FN-8"), "{failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let detail = failure.to_string();
         assert!(
-            detail.contains(&format!("\n  concrete_callee: {path}\n")),
+            detail.contains(&format!("what reaches `{path}(counter: &counter, amount: 12_u64)`")),
             "{detail}"
         );
-        assert!(!detail.contains("\n  concrete_callee: take\n"), "{detail}");
+        assert!(!detail.contains("`take("), "{detail}");
     }
 }
 
@@ -106,10 +106,10 @@ fn main() -> status: std::process::ExitStatus pure {
     let inputs = module_inputs(&graph, &records);
     let failure = crate::check_module_program(&graph, &inputs, CompilerLimits::default())
         .expect_err("twelve exceeds the concrete instance's bound");
-    assert_eq!(failure.rule_id(), Some("FN-8"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     let detail = failure.to_string();
     assert!(
-        detail.contains("\n  concrete_callee: stats::take::<2>\n"),
+        detail.contains("what reaches `stats::take::<2>(amount: 12_u64)`"),
         "{detail}"
     );
 }
@@ -130,7 +130,7 @@ fn main() -> status: std::process::ExitStatus pure {
         CompilerLimits::default(),
     )
     .expect_err("a function declaration is no assignable storage");
-    assert_eq!(failure.rule_id(), Some("SET-1"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("TYPE-5"), "{failure}");
     let detail = failure.to_string();
     assert!(detail.contains(": UndeclaredSetTarget\n"), "{detail}");
     assert!(detail.contains("\n  spelling: target\n"), "{detail}");
@@ -192,14 +192,14 @@ fn main() -> status: std::process::ExitStatus pure {
     let inputs = module_inputs(&graph, &records);
     let failure = crate::check_module_program(&graph, &inputs, CompilerLimits::default())
         .expect_err("the returned value exceeds the constant bound");
-    assert_eq!(failure.rule_id(), Some("FN-9"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     assert!(
-        failure.to_string().contains("\n  clause: 20_u64 < bounds\n"),
+        failure.to_string().contains("\"ensures result < bounds;\""),
         "{failure}"
     );
     let json = failure.render(crate::DiagnosticFormat::Json);
     assert!(
-        json.contains(r#""clause":"20_u64 < bounds""#),
+        json.contains("ensures result < bounds;"),
         "{json}"
     );
 }

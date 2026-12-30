@@ -842,7 +842,7 @@ What the comparison does not give, and who owes it:
 | Missing | Owner |
 | --- | --- |
 | A theorem. It judges one execution and proves no `RealizesProgram` of `secondCaseCode` | #1225 |
-| Answers from the states. The bodies ask whether each subscript is below its array's `len`, and the fixture answers yes. Part L8's states answer at the nodes of `SecondCaseBodies.lean`, and nothing carries the answers to these nodes | #1880 |
+| Answers from the states. The bodies ask whether each subscript is below its array's `len`, and the fixture answers yes. Part L8's states answer at the nodes of `SecondCaseBodies.lean`, and nothing carries the answers to these nodes | #2088 |
 | Bodies read off the source | #762 |
 
 ## The split

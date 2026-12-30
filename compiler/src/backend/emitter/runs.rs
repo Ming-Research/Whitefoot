@@ -1102,7 +1102,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// element type with empty release emits the length test and the store
     /// alone, so its work is independent of `len` and `cap`. A window whose
     /// `len` is already zero is not written: a zero-capacity runtime window is
-    /// the shared immutable empty header [STOR-1], and its `len` is zero.
+    /// the shared immutable empty header [TYPE-12], and its `len` is zero.
     /// `cap`, a Ring's `head`, the slots and a Paged's pages are untouched, and
     /// nothing is allocated or freed besides what the elements own.
     pub(super) fn emit_run_clear(
@@ -1304,7 +1304,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     /// elements takes a writable header when the old capacity is zero.
     /// The cell's pointer
     /// slot takes the returned block, which then records the new capacity.
-    /// [STOR-7] makes an address change legal at every value, because no
+    /// [EXEC-1] makes an address change legal at every value, because no
     /// judgment depends on the block's address; a failed retake leaves the
     /// old block and terminates [STOR-8].
     pub(super) fn emit_window_grow(

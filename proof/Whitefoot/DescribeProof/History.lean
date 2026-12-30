@@ -56,17 +56,32 @@ theorem valid_after_change {held : Held} {ev : InvEv Place Root}
   · intro valid
     have old := valid_before same valid
     obtain ⟨i, last⟩ := last old
-    obtain ⟨targets, support, _⟩ := (valid_of_push last quiet valid).2 ev kind
+    obtain ⟨targets, support, _⟩ := (valid_of_push last quiet valid).2.1 ev kind
     refine ⟨old, ?_⟩
     simp only [Held.endedBy, targets, support, Bool.or_false]
   · rintro ⟨valid, spared⟩
     obtain ⟨i, last⟩ := last valid
     simp only [Held.endedBy, Bool.or_eq_false_iff] at spared
-    refine Creation.valid_push last valid e same fun ev' h => ?_
+    refine Creation.valid_push last valid e same (fun ev' h => ?_)
+      (Creation.completes_none fun o ends => by simp [invEvOf, ends] at kind)
     rw [kind] at h
     cases h
     refine ⟨spared.1, spared.2, ?_⟩
     cases ev <;> exact stays
+
+/-- An event that binds nothing, is no event of REF-2 and completes no atomic
+statement leaves every reference as it was. -/
+theorem valid_after_quiet (quiet : Unbinding e) (none_ : invEvOf (fun _ => none) e = none)
+    (calm : ∀ o, e.kind ≠ .atomicEnd o) : refValid (t.push e) r = refValid t r := by
+  have same : lastBind (t.push e) r = lastBind t r := last_unbinding quiet
+  rw [Bool.eq_iff_iff]
+  constructor
+  · exact valid_before same
+  · intro valid
+    obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
+    refine Creation.valid_push last valid e same (fun ev h => ?_) (Creation.completes_none calm)
+    rw [none_] at h
+    cases h
 
 /-- A reference put into one root leaves those of the others as they were. -/
 theorem valid_after_bind {q : Root} {ts : List Place} {b : RefSupport} (kind : e.kind = .refBind q ts b)
@@ -81,18 +96,54 @@ theorem valid_after_bind {q : Root} {ts : List Place} {b : RefSupport} (kind : e
   · exact valid_before same
   · intro valid
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-    refine Creation.valid_push last valid e same fun ev h => ?_
+    refine Creation.valid_push last valid e same (fun ev h => ?_)
+      (Creation.completes_none fun o ends => by simp [kind] at ends)
     rw [none_] at h
     cases h
 
 end Trace
 
+/-- A reference valid after events that put none into its root was valid before
+them, and no event among them that binds nothing ends it. -/
+theorem valid_since {r : Root} : ∀ (new : List Event) (t : History),
+    (∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → q ≠ r) → refValid (t ++ new.toArray) r = true →
+      refValid t r = true ∧ ∀ i ts base, lastBind t r = some (i, ts, base) → ∀ e ∈ new, Unbinding e →
+        Spares r ts base e ∧ completesState r ts base e = false
+  | [], t, _, valid => ⟨by simpa using valid, fun _ _ _ _ _ mem => by cases mem⟩
+  | e :: new, t, apart, valid => by
+    rw [ConsumeKeeps.append_cons_toArray] at valid
+    obtain ⟨old, rest⟩ := valid_since new (t.push e) (fun x hx => apart x (List.mem_cons_of_mem _ hx)) valid
+    by_cases quiet : Unbinding e
+    · have same : lastBind (t.push e) r = lastBind t r := last_unbinding quiet
+      obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
+      have before := same.symm.trans last
+      obtain ⟨valid', spares⟩ := valid_of_push before quiet old
+      refine ⟨valid', fun j us c last' x hx plain => ?_⟩
+      rcases List.mem_cons.mp hx with rfl | hx
+      · rw [before] at last'
+        cases last'
+        exact spares
+      · exact rest j us c (same.trans last') x hx plain
+    · have binds : ∃ q ts b, e.kind = .refBind q ts b :=
+        Classical.byContradiction fun none_ => quiet fun q ts b kind => none_ ⟨q, ts, b, kind⟩
+      obtain ⟨q, us, c, kind⟩ := binds
+      have other := apart e List.mem_cons_self q us c kind
+      have same : lastBind (t.push e) r = lastBind t r := by
+        rw [Creation.last_push, kind]
+        simp [other]
+      refine ⟨(valid_after_bind kind other).symm.trans old, fun j vs d last' x hx plain => ?_⟩
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact (quiet plain).elim
+      · exact rest j vs d (same.trans last') x hx plain
+
 /-- Which references are valid after the event of a change of the store at
-`p`, and after that of the reference it puts there, if any. -/
-theorem historyAfter_of_trace {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {st : State σ}
+`p`, and after that of the reference it puts there, if any. What the change does
+to a reference may be shown from what the store holds. -/
+theorem historyAfter_of_held {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {st : State σ}
     {a a' : ArrivalAt σ} {t : History} (before : a.history = hist t) (tied : BoundLast st a t) {p : Place}
     {h : Option Held} {ev : InvEv Place Root} {t' : History} (after : a'.history = hist t')
-    (others : ∀ (q : Place) (held : Held) (act : ActId) (x : String), q ≠ p → q.path = [] → q.root = .binding act x →
+    (others : ∀ (q : Place) (held : Held) (act : ActId) (x : String), q ≠ p → a.store.get? q = some held →
+      held.targets.isNone = false → q.path = [] → q.root = .binding act x →
       (refValid t q.root = true → ∃ i, lastBind t q.root = some (i, held.targets.getD [], held.support)) →
       refValid t' q.root = (refValid t q.root && !held.endedBy ev))
     (here : ∀ held, h = some held → held.targets.isNone = false → p.path = [] →
@@ -109,7 +160,7 @@ theorem historyAfter_of_trace {hist : Array Event → σ.History} (reads : Reads
     | false =>
       obtain ⟨whole, ⟨act, x, root⟩, last⟩ := tied r hr q hq held there owned
       refine .inr ?_
-      have now := others q held act x same whole root last
+      have now := others q held act x same there owned whole root last
       rw [root] at now ⊢
       rw [before, after, (reads t (.binding act x)).1, (reads t' (.binding act x)).1, now]
   · cases path : p.path.isEmpty with
@@ -123,6 +174,19 @@ theorem historyAfter_of_trace {hist : Array Event → σ.History} (reads : Reads
         refine .inr ?_
         rw [root] at valid ⊢
         rw [after, (reads t' (.binding act x)).1, valid]
+
+/-- The same where what the change does to a reference does not depend on the
+store. -/
+theorem historyAfter_of_trace {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {st : State σ}
+    {a a' : ArrivalAt σ} {t : History} (before : a.history = hist t) (tied : BoundLast st a t) {p : Place}
+    {h : Option Held} {ev : InvEv Place Root} {t' : History} (after : a'.history = hist t')
+    (others : ∀ (q : Place) (held : Held) (act : ActId) (x : String), q ≠ p → q.path = [] → q.root = .binding act x →
+      (refValid t q.root = true → ∃ i, lastBind t q.root = some (i, held.targets.getD [], held.support)) →
+      refValid t' q.root = (refValid t q.root && !held.endedBy ev))
+    (here : ∀ held, h = some held → held.targets.isNone = false → p.path = [] →
+      (∃ act x, p.root = .binding act x) ∧ refValid t' p.root = true) :
+    historyAfter st a a' p h ev = true :=
+  historyAfter_of_held reads before tied after (fun q held act x ne _ _ => others q held act x ne) here
 
 /-- The trace after a write of `v` at `p`, by a strand. -/
 theorem historyAfter_write {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {st : State σ}

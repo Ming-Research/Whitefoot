@@ -249,7 +249,7 @@ theorem readInto_grows (st : State σ) (name root : String) (path : SPath) :
     | exact addValue_grows _ _ _ _
     | exact Grows.refl _
 
-theorem measureRead_grows (st : State σ) (name x m : String) : Grows st (st.measureRead name x m) := by
+theorem measureRead_grows (st : State σ) (name x m : String) : Grows st (st.measureRead name x m false) := by
   unfold State.measureRead
   dsimp only
   split
@@ -313,7 +313,7 @@ theorem readInto_newNamed {j : String} (st : State σ) {name : String} (h : Pref
     | exact NewNamed.refl _ _
 
 theorem measureRead_newNamed {j : String} (st : State σ) {name : String} (h : Prefixed j name) (x m : String) :
-    NewNamed j st (st.measureRead name x m) := by
+    NewNamed j st (st.measureRead name x m false) := by
   unfold State.measureRead
   dsimp only
   split
@@ -609,6 +609,21 @@ theorem bindingPlace_grows (j : String) (fork : State σ) (remaining : List (Nat
     · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 
+theorem lengthPlace_grows (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
+    (acc : JoinPlaced σ) :
+    Grows acc.1 (lengthPlace j fork remaining r acc).1 ∧
+      NewNamed j acc.1 (lengthPlace j fork remaining r acc).1 := by
+  unfold lengthPlace
+  dsimp only
+  split
+  · split
+    · have hname := unused_prefixed acc.1 (prefixed_more (joinedVer_prefixed j r) " value") []
+      exact ⟨(readInto_grows _ _ _ _).trans (addValue_grows _ _ _ _),
+        (readInto_newNamed _ hname _ _).trans
+          (addValue_newNamed _ (unused_prefixed _ (prefixed_more hname _) _) _ _)⟩
+    · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
+  · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
+
 theorem measurePlace_grows (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
     (acc : JoinPlaced σ) (pm : SPath × String) :
     Grows acc.1 (measurePlace j fork remaining r acc pm).1 ∧
@@ -642,8 +657,9 @@ theorem joinPlace_grows (j : String) (fork : State σ) (remaining : List (Nat ×
   · next ty _ =>
     obtain ⟨h1, h2⟩ := bindingPlace_grows j fork remaining acc rv.1 ty
     obtain ⟨h3, h4⟩ := foldl_placed_grows (measurePlace_grows j fork remaining rv.1)
-      (measuredPlaces remaining rv.1 ty) (bindingPlace j fork remaining acc rv.1 ty)
-    exact ⟨h1.trans h3, h2.trans h4⟩
+      (measuredPlaces remaining rv.1 ty) (lengthPlace j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty))
+    obtain ⟨h5, h6⟩ := lengthPlace_grows j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty)
+    exact ⟨h1.trans (h5.trans h3), h2.trans (h6.trans h4)⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 
 theorem joinPlaces_grows (j : String) (fork : State σ) (remaining : List (Nat × State σ))
@@ -727,6 +743,26 @@ theorem joinBounds_facts (j : String) (fork : State σ) (remaining : List (Nat �
 
 /-! ### The join as a whole -/
 
+theorem join_grows_at {j : String} {fork first : State σ} {inputs : List (State σ)}
+    (he : joinWhole σ j fork inputs = if (joinRemaining σ inputs).isEmpty then (placesOf j fork inputs first).1
+        else joinBounds σ j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
+          (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1) :
+      Grows (placesOf j fork inputs first).1 (joinWhole σ j fork inputs) ∧
+      Grows (versionsOf j fork inputs first) (joinWhole σ j fork inputs) ∧
+      NewNamed j (versionsOf j fork inputs first) (joinWhole σ j fork inputs) ∧
+      ∀ f ∈ (joinWhole σ j fork inputs).facts, f ∈ (placesOf j fork inputs first).1.facts ∨
+        (f.source = .join ∧ Prefixed j f.id) := by
+  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs)
+    (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
+    (versionsOf j fork inputs first)
+  rw [he]
+  split
+  · exact ⟨Grows.refl _, h1, h2, fun _ hf => Or.inl hf⟩
+  · have hb := joinBounds_grows j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
+      (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1
+    exact ⟨hb, h1.trans hb, h2.trans (newNamed_of_nodes (joinBounds_nodes _ _ _ _ _ _)),
+      joinBounds_facts _ _ _ _ _ _⟩
+
 /-- What the stages after the joined versions do to a join's state. -/
 theorem join_grows {j : String} {fork : State σ} {inputs : List (State σ)} (hne : inputs ≠ []) :
     ∃ k first, (k, first) ∈ liveInputs σ inputs ∧
@@ -736,17 +772,7 @@ theorem join_grows {j : String} {fork : State σ} {inputs : List (State σ)} (hn
       ∀ f ∈ (joinWhole σ j fork inputs).facts, f ∈ (placesOf j fork inputs first).1.facts ∨
         (f.source = .join ∧ Prefixed j f.id) := by
   obtain ⟨k, first, hm, he⟩ := join_stages (j := j) (fork := fork) hne
-  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs)
-    (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
-    (versionsOf j fork inputs first)
-  refine ⟨k, first, hm, ?_⟩
-  rw [he]
-  split
-  · exact ⟨Grows.refl _, h1, h2, fun _ hf => Or.inl hf⟩
-  · have hb := joinBounds_grows j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
-      (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1
-    exact ⟨hb, h1.trans hb, h2.trans (newNamed_of_nodes (joinBounds_nodes _ _ _ _ _ _)),
-      joinBounds_facts _ _ _ _ _ _⟩
+  exact ⟨k, first, hm, join_grows_at he⟩
 
 /-- The join a join's state records first is the join itself, over the
 inputs the basis did not leave out. -/

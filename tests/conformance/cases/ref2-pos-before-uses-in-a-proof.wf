@@ -1,0 +1,65 @@
+struct Part {
+  x: u64;
+  y: u64;
+}
+
+struct Whole {
+  p: Part;
+  xs: Array<u64, 4>;
+  opt: Option<u64>;
+}
+
+fn needs(p: &[u64]) -> result: unit pure contract {
+  requires p^.len <= 4_u64;
+} {
+  return unit;
+}
+
+fn invariant_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  invariant kept: r^.x <= r^.x;
+  set w = start;
+  return n;
+}
+
+fn loop_invariant_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  loop (
+    invariant kept: r^.x <= r^.x
+  ) {
+    break;
+  }
+  set w = start;
+  return n;
+}
+
+fn for_invariant_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  for (
+    i in 0_u64..2_u64,
+    invariant kept: r^.x <= r^.x
+  ) {
+    set n = 1_u64;
+  }
+  set w = start;
+  return n;
+}
+
+fn requirement_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let s = &w.xs[0_u64..4_u64];
+  needs(p: s);
+  set w = start;
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

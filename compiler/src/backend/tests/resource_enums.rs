@@ -159,7 +159,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// The same transfer, error and abandonment program over an inline run.
 ///
 /// The payload is a constant-capacity `Result<Slots<u8, n>, DecodeError>`
-/// [TYPE-9], so its storage is frame-resident [STOR-1]: the enum owns no heap
+/// [TYPE-9], so its storage is frame-resident [TYPE-12]: the enum owns no heap
 /// resource, needs no drop helper, and abandoning one on any arm frees
 /// nothing. That is the fact under test here, and it is checked directly
 /// rather than through a helper that no longer exists;

@@ -141,6 +141,9 @@ theorem selfCongr (s : StrandId) (a : Machine P) :
   setCounts {m n} h x k := by
     obtain ⟨rfl, g⟩ := h
     exact ⟨rfl, { g with }⟩
+  note {m n} h _ _ _ := by
+    obtain ⟨rfl, g⟩ := h
+    exact ⟨rfl, { g with }⟩
   push {m n} h st := by
     obtain ⟨rfl, g⟩ := h
     exact ⟨rfl, g.push st⟩
@@ -304,7 +307,7 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
       show m.hostDone < n'.hostDone + es.count .host
       rw [e, List.count_append, List.count_cons_self]
       omega
-    rcases kind with ⟨hs, hc, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+    rcases kind with ⟨hs, hc, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · subst hc
       simp only [applyControl] at row
       split at row

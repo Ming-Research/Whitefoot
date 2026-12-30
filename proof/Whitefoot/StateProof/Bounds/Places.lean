@@ -320,7 +320,7 @@ theorem grown_readInto (st : State σ) (name root : String) (path : SPath) :
     | exact grown_addValue _ _ _ _
     | exact Grown.refl _
 
-theorem grown_measureRead (st : State σ) (name x m : String) : Grown st (st.measureRead name x m) := by
+theorem grown_measureRead (st : State σ) (name x m : String) (linked := false) : Grown st (st.measureRead name x m linked) := by
   unfold State.measureRead
   dsimp only
   split
@@ -384,10 +384,11 @@ theorem readInto_node {cur J : State σ} {name r jv j : String} {ins : List Stri
         | _ => false).map (·.name) with
       | some x => (cur.alias name x).addTypeFacts name x ty'
       | none => cur.addValue name (.read jv p) ty' := by
-    unfold State.readVer
+    rw [Growing.readVer_eq, hcan, htyv, Option.bind_some, hty]
     dsimp only
-    rw [hcan, htyv, hnode]
-    simp only [Option.bind_some, hty]
+    rw [Growing.olderRead_stop hnode (fun _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)]
+    unfold State.olderAt
+    rw [hnode]
     cases p <;> rfl
   rw [hrv]
   cases hf : cur.nodes.find? fun m => match m.kind with
@@ -427,8 +428,8 @@ theorem readInto_node {cur J : State σ} {name r jv j : String} {ins : List Stri
 /-- The measure a join reads of that read. -/
 theorem measureRead_node {cur : State σ} {name x m : String} {n : SNode σ} (hn : cur.tyOf (cur.canon x) = some n.ty)
     (hname : n.name = cur.canon x) (hnew : New cur name) :
-    (⟨name, .val (.measure n.name m), σ.int 64 false⟩ : SNode σ) ∈ (cur.measureRead name x m).nodes ∧
-      (cur.measureRead name x m).canon name = name := by
+    (⟨name, .val (.measure n.name m), σ.int 64 false⟩ : SNode σ) ∈ (cur.measureRead name x m false).nodes ∧
+      (cur.measureRead name x m false).canon name = name := by
   obtain ⟨h1, h2⟩ := addValue_new hnew (.measure (cur.canon x) m) (σ.int 64 false)
   unfold State.measureRead
   dsimp only

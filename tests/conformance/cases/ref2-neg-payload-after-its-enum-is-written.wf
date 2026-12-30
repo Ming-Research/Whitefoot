@@ -1,0 +1,17 @@
+fn probe(w: &Option<u64>) -> result: u64 writes(w) {
+  doc "REF-2: The enum is written, and the reference names its payload.";
+  match w^ {
+    Some(value: kept) => {
+      let r = kept;
+      set w^ = None<u64>();
+      return r^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

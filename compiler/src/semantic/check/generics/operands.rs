@@ -355,31 +355,6 @@ impl<'unit> TypeContext<'unit> {
             }
         }
     }
-    /// Whether this instance is of the one row whose undischarged requirement
-    /// is reported under [OP-14] "at the complete `call`", where every other
-    /// callee's is an [FN-8] report.
-    pub(in crate::semantic::check) fn empties_run(
-        &self,
-        function: super::super::super::model::FunctionId,
-    ) -> Result<bool, CheckStop> {
-        let signature = self
-            .signatures
-            .get(function.0 as usize)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let Some(&template_index) = self.templates_by_declaration.get(&signature.declaration)
-        else {
-            return Ok(false);
-        };
-        let template = self
-            .function_templates
-            .get(template_index)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        Ok(self
-            .declarations
-            .operand_directed_row_index(template)?
-            .and_then(|index| OPERAND_ROWS.get(index))
-            .is_some_and(|row| row.rule == SemanticRule::Op14))
-    }
     /// The substitution one call to an operand-directed row selects [OP-10].
     ///
     /// The operand is read as a written place, which is what every admitted
@@ -438,7 +413,7 @@ impl<'unit> TypeContext<'unit> {
             } = parameter
             {
                 let spelling = self.declarations.declaration_spelling(*declaration)?;
-                self.check_linearity_bound(check_context, &spelling, *required, value, call)?;
+                self.check_linearity_bound(check_context, &spelling, *required, value, (SemanticRule::Prov6, call))?;
             }
             bindings_out.push((parameter.key(), GenericArgument::Type(value)));
         }
@@ -595,16 +570,7 @@ impl<'unit> TypeContext<'unit> {
         // [TYPE-7] `^` names the referent of a reference, whose selected
         // type is the type the reference binding already carries [REF-1].
         let mut ty = {
-            // An entry former's projected suffixes are children of its
-            // pbase [GRAM-5, MSR-3]. In an ensures clause they join the
-            // outer suffixes in the ordinary place walk; the declaration's
-            // check_entry_formers judgment owns their contract admission.
-            let projected_entry = check_context.active_postcondition.is_some()
-                && self
-                    .declarations
-                    .tree
-                    .has_fixed(pbase, crate::FixedTerminal::Entry)?;
-            if !self.declarations.tree.children(pbase)?.is_empty() && !projected_entry {
+            if !self.declarations.tree.children(pbase)?.is_empty() {
                 return self
                     .declarations
                     .unsupported(UnsupportedSemanticFeature::CompositeValues, pbase);

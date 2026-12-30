@@ -3,10 +3,10 @@ import Fixtures.Chapter6
 /-! # Probes of the binding cycle and const parameter TYPE-8 judgments
 
 Hand-written records that exercise FN-3 condition 7 when functions share
-the spelling of the bindings on a cycle, and TYPE-8 [spec/next TYPE-8] for
+the spelling of the bindings on a cycle, and [TYPE-8] for
 const parameter types of structs, interfaces and functions whose other
 written types also hold raw function arguments. Each expected report is
-read from the draft's rule text: FN-3 condition 7 rejects each binding on a
+read from the specification's rule text: FN-3 condition 7 rejects each binding on a
 cycle of binding expansions, payload the cycle; TYPE-8 rejects each form
 whose Placement cell is `none` at the complete type that writes it, payload
 the form and its position. -/
