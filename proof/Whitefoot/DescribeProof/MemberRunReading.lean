@@ -15,8 +15,9 @@ private theorem notKept {fn : SourceFn} {p : SPos} {pi : PosInfo}
     (owned : isReference fn ((fnPositions fn).length + 1) n = false) :
     (runMember id fn inside act p pi refs).keeps n = false := by
   apply Bool.eq_false_iff.mpr
-  simp only [MemberAt.keeps, runMember, Bool.or_eq_true, List.contains_iff_mem]
-  rintro (used | bound)
+  intro kept
+  simp only [MemberAt.keeps, runMember, Bool.or_eq_true, List.contains_iff_mem] at kept
+  rcases kept with used | bound
   · have hit := List.contains_iff_mem.mp (List.mem_filter.mp used).2
     unfold usedRefs at hit
     have yes := (List.mem_filter.mp hit).2
