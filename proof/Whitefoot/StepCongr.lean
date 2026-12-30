@@ -76,7 +76,13 @@ theorem StoreLike.windows [Code C P] (h : StoreLike s t) {u v : Store} (post : S
   have extents : u.windowExtent = v.windowExtent := by
     funext p
     simp only [Store.windowExtent, post.get]
-  cases fs <;> simp only [windowBoundary, windowApplication, h.get, h.windowHolders, extents]
+  have operands : windowOperand s st = windowOperand t st := by
+    funext act op name
+    simp only [windowOperand, h.get]
+  have changes : windowChange u st = windowChange v st := by
+    funext p
+    simp only [windowChange, extents]
+  cases fs <;> simp only [windowBoundary, windowApplication, operands, changes, h.windowHolders]
 
 theorem StoreLike.stamp (h : StoreLike s t) (fs : List (Frame P)) (b : Option WindowBoundary) :
     windowStamp s fs b = windowStamp t fs b := by

@@ -893,17 +893,29 @@ def Store.windowHolders (store : Store) (act : ActId) : List Root :=
     | _ => none
   (names.mergeSort (fun x y => decide (x ≤ y))).map (Root.binding act)
 
-/-- Resolve parameters while the supplied activation and the original
-operands still exist. A moved owner has its own binding in that activation. -/
+/-- Inspect a parameter only where the strand can read its binding.
+A moved owner already names the operand in its own activation. -/
+def windowOperand (before : Store) (st : Strand P) (act : ActId) (op : WinOp)
+    (name : String) : Option Place :=
+  let p := st.reached (Place.binding act name)
+  if op == .freeEmpty then some p
+  else if Access.admitted { kind := .read, place := p } st.reach.holding then
+    match before.get? p with
+    | some (.ref q _) => some (st.reached q)
+    | _ => none
+  else none
+
+/-- Resolve the operands in declaration order while the supplied activation exists. -/
 def windowApplication [Code C P] (c : C) (before : Store) (st : Strand P)
     (f g : Frame P) : Option (WinOp × List Place × Bool) := do
   let (op, names, direct) ← Code.windowEntry c f.point g.point
-  let operands ← names.mapM fun x => do
-    let p := st.reached (Place.binding f.act x)
-    if op == .freeEmpty then return p
-    let some (.ref q _) := before.get? p | none
-    return st.reached q
+  let operands ← names.mapM (windowOperand before st f.act op)
   return (op, operands, direct)
+
+/-- A descriptor outside the strand's holding cannot contribute to its
+pending changes. This leaves the ordered operands on the event intact. -/
+def windowChange (after : Store) (st : Strand P) (p : Place) : Option WindowExtent :=
+  if Access.admitted { kind := .read, place := p } st.reach.holding then after.windowExtent p else none
 
 def Control.returnsWindow : Control P → Bool
   | .ret _ => true
@@ -921,7 +933,7 @@ def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
     let prior := if ctl.returnsWindow then st.windows.lookup g.act else none
     match windowApplication c before st f g with
     | some (op, operands, direct) =>
-      let changes := operands.filterMap after.windowExtent
+      let changes := operands.filterMap (windowChange after st)
       let final := match prior with
         | none => changes
         | some old => mergeExtents old changes

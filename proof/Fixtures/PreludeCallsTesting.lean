@@ -72,6 +72,22 @@ private def ringTy (n : Nat) := Ty.prelude "Ring" [u8] [.lit n]
 private def bytes (xs : List Nat) := xs.map byte
 private def own (v : Owned) : Option Held := some (.owned v)
 
+-- A supplied entry may name a parameter even when no slot is touched.
+-- A member inherits its starter's holding until it has its own.
+private def observed : Place := ⟨.state ([], 7), []⟩
+private def observedStore : Store :=
+  { roots := [(observed.root, .owned (window 4 3 (bytes [10, 20]))),
+              ((here "view").root, .ref observed)] }
+private def observer : Strand PC := { id := [1], frames := [] }
+#guard windowOperand observedStore observer ([], 0) .clear "view" == some observed
+#guard windowChange observedStore observer observed == none
+#guard windowChange observedStore { observer with holding := [([], 7)] } observed ==
+  some ⟨observed, 2, 3, 4⟩
+#guard windowChange observedStore { observer with member := true, within := [([], 7)] } observed ==
+  some ⟨observed, 2, 3, 4⟩
+#guard windowChange observedStore
+  { observer with member := true, within := [([], 7)], holding := [([], 8)] } observed == none
+
 /-! ## Window rows [OP-10] -/
 
 -- The elements wrap around the end of the ring's storage. Insertion at
