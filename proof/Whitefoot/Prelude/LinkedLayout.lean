@@ -1,5 +1,6 @@
 import Whitefoot.Prelude.LinkedSites
 import Whitefoot.Safety
+import Whitefoot.SiteStates
 
 /-! # Point layout of source code with linked definitions -/
 
@@ -35,13 +36,16 @@ theorem names (linked : sourceDefinitions inv inputs apps = some c.definitions) 
     rw [index]
     rfl
 
+private theorem distinct_ids (linked : sourceDefinitions inv inputs apps = some c.definitions) :
+    (apps.map (·.id)).Nodup := by
+  by_cases bad : (apps.map (·.id)).Nodup
+  · exact bad
+  simp [sourceDefinitions, linkDefinitions, guard, bad] at linked
+
 theorem entry_at (linked : sourceDefinitions inv inputs apps = some c.definitions)
     {i : Nat} {app : Application} (index : apps[i]? = some app) (src : PointLayout SourcePt) :
     (c.layout src).entry app.id = some (suppliedPt i) := by
-  have distinct : (apps.map (·.id)).Nodup := by
-    by_cases bad : (apps.map (·.id)).Nodup
-    · exact bad
-    simp [sourceDefinitions, linkDefinitions, guard, bad] at linked
+  have distinct := distinct_ids linked
   have at_ : (apps.map (·.id))[i]? = some app.id := by rw [List.getElem?_map, index]; rfl
   obtain ⟨bound, eq⟩ := List.getElem?_eq_some_iff.mp at_
   have located := StateProof.indexIn_getElem _ distinct i bound
@@ -56,6 +60,59 @@ theorem same_entries {other : LinkedSites} {right : Inputs}
     (src : PointLayout SourcePt) :
     (c.layout src).entry = (other.layout src).entry := by
   simp only [layout, names leftLink, names rightLink]
+
+/-- The declaration projected at this index wins the actual lookup,
+even when some other declaration could not be projected. -/
+theorem declaration_at (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    {i : Nat} {app : Application} {sel : Specialization} {decl : LinkedDecl}
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (projected : linkedDecl { sel.fn with name := app.id } sel.contract (some sel.fn.name)
+      (sel.consts.flatMap fun a => (constTerm a).names) = some decl)
+    (base : Source) (calls : List ((String × Nat) × CallName)) :
+    (sourceWithDefinitions c.definitions base calls).linked.lookup app.id = some decl := by
+  obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
+  have same := supply_declaration built
+  have pair : ({ sel.fn with name := app.id }, some sel) ∈
+      c.definitions.map (fun d => (d.fn, d.selected)) := by
+    refine List.mem_map.mpr ⟨_, List.mem_of_getElem? hd, ?_⟩
+    change ({ orig.fn with name := app.id }, some sel) = _
+    rw [same]
+  unfold sourceWithDefinitions declarationSource
+  refine suppliedDeclaration_lookup (b := ({ sel.fn with name := app.id }, some sel)) ?_ _ _ ?_ pair
+  · simp [suppliedDeclaration, projected]
+  · rw [List.map_map]
+    change (c.definitions.map (·.fn.name)).Nodup
+    rw [names linked]
+    exact distinct_ids linked
+
+/-- The operation name, rather than the identifier used to look it
+up, decides the exchange exception. The type belongs to the selected
+parameter after substitution. -/
+theorem shared_context {base : Source} {calls : List ((String × Nat) × CallName)}
+    (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    {i : Nat} {app : Application} {sel : Specialization} {decl : LinkedDecl}
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (projected : linkedDecl { sel.fn with name := app.id } sel.contract (some sel.fn.name)
+      (sel.consts.flatMap fun a => (constTerm a).names) = some decl)
+    {p : BoundaryParam Ty} {result : Ty}
+    (creator : sel.fn.name = "shared_new") (params : sel.fn.boundary.params = [p])
+    (owned : p.mode = .owned) (results : sel.fn.boundary.results = [result])
+    {prm : RowParams} {src : Source} (source : src = sourceWithDefinitions c.definitions base calls)
+    {d : DeclaredFn (siteStateSetting src)}
+    (read : (siteStateParams src prm).declared app.id = some d) :
+    (d.sig app.id).ctx.exchange = false ∧ (p.name, MT.owned p.type) ∈ (d.sig app.id).ctx.params := by
+  have lookup : src.linked.lookup app.id = some decl := by
+    rw [source]
+    exact declaration_at linked index chosen projected base calls
+  unfold linkedDecl at projected
+  obtain ⟨effects, _, projected⟩ := Option.bind_eq_some_iff.mp projected
+  obtain ⟨_, _, projected⟩ := Option.bind_eq_some_iff.mp projected
+  cases Option.some.inj projected
+  simp only [siteStateParams, lookup, results, params, owned, creator] at read
+  cases Option.some.inj read
+  exact ⟨rfl, List.mem_cons_self⟩
 
 theorem marked_iff :
     (c.layout src).supplied pt = some name ↔

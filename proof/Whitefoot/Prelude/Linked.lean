@@ -1010,6 +1010,12 @@ theorem linkedRow_control {inv : Inventory} {inputs : Inputs} {apps : List Appli
     · exact .inl ret
   · exact .inl (supply_after_returns built after ran)
 
+/-- Before the linker's rename the builder preserves the selected declaration. -/
+theorem supply_declaration {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause} {types : List Ty}
+    {consts : List CArg} {entry next : P} {d : Definition P}
+    (built : supply tc inputs fn types consts entry next = some d) : d.fn = fn :=
+  (supply_stays built).same
+
 /-- Locate the unrenamed builder at the application index, retaining
 the selected contract recorded by the linker. -/
 theorem linkDefinitions_selected {defs : List (Definition P)}

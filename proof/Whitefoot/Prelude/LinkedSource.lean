@@ -209,16 +209,55 @@ def linkedDecl (fn : Fn Ty RelClause) (contract : Contract) (operation : Option 
            results := b.results, waits := b.waits, effects, contract, operation, consts,
            hostName := if fn.host then some fn.name else none }
 
+/-- Project a selected instance under its installed name. -/
+def suppliedDeclaration (b : Fn Ty RelClause × Option Specialization) : Option (String × LinkedDecl) := do
+  let (fn, selected) := b
+  let app ← selected
+  let consts := app.consts.flatMap fun a => (constTerm a).names
+  let decl ← linkedDecl fn app.contract (some app.fn.name) consts
+  return (fn.name, decl)
+
+/-- An earlier projection can fail, but it cannot borrow another
+instance's name. The host declarations follow all supplied entries. -/
+theorem suppliedDeclaration_lookup {name : String} {decl : LinkedDecl}
+    {b : Fn Ty RelClause × Option Specialization}
+    (projected : suppliedDeclaration b = some (name, decl))
+    (hosts : List (String × LinkedDecl)) :
+    ∀ bs : List (Fn Ty RelClause × Option Specialization),
+      (bs.map (·.1.name)).Nodup → b ∈ bs →
+      (bs.filterMap suppliedDeclaration ++ hosts).lookup name = some decl := by
+  have key : ∀ pair n d, suppliedDeclaration pair = some (n, d) → pair.1.name = n := by
+    rintro ⟨fn, sel⟩ n d h
+    unfold suppliedDeclaration at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact congrArg Prod.fst (Option.some.inj h)
+  intro bs
+  induction bs with
+  | nil => simp
+  | cons a bs ih =>
+    intro distinct mem
+    rw [List.map_cons, List.nodup_cons] at distinct
+    rcases List.mem_cons.mp mem with eq | tail
+    · subst a
+      simp [List.filterMap_cons, projected, List.lookup_cons]
+    · have rest := ih distinct.2 tail
+      cases h : suppliedDeclaration a with
+      | none => simpa [List.filterMap_cons, h] using rest
+      | some pair =>
+        obtain ⟨n, d⟩ := pair
+        have ne : name ≠ n := by
+          intro same
+          apply distinct.1
+          exact List.mem_map.mpr ⟨b, tail, (key _ _ _ projected).trans (same.trans (key _ _ _ h).symm)⟩
+        simp [List.filterMap_cons, h, List.lookup_cons, ne, rest]
+
 /-- The declarations of this linked source by instance name. A host
 contract with clauses needs the original block from its declaration.
 Leaving a declaration out denies its call a site. -/
 def declarationSource (boundaries : List (Fn Ty RelClause × Option Specialization)) (src : Source)
     (calls : List ((String × Nat) × CallName)) : Source :=
-  let supplied := boundaries.filterMap fun (fn, selected) => do
-    let app ← selected
-    let consts := app.consts.flatMap fun a => (constTerm a).names
-    let decl ← linkedDecl fn app.contract (some app.fn.name) consts
-    return (fn.name, decl)
+  let supplied := boundaries.filterMap suppliedDeclaration
   let hosts := calls.filterMap fun (_, name) => do
     match name with
     | .supplied _ => none
