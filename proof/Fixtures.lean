@@ -470,6 +470,7 @@ import Fixtures.LoopStretches
 import Fixtures.CountedLoops
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
+import Fixtures.ParentPlaces
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
@@ -610,7 +611,6 @@ import Fixtures.PlacePremises
 import Fixtures.PayloadPlaces
 import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
-import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents

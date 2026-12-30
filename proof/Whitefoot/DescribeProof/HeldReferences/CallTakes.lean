@@ -155,9 +155,15 @@ variable {σ : StateSetting} {sp : SourceStateParams σ} {r : String}
 /-- The call a statement's edge has takes the place whose root the edge's acts
 consume. -/
 theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : ActReads σ} {fuel : Nat}
+<<<<<<< HEAD
     {acts : List (Act σ)} {info : CallInfo σ} (made : ∃ dc, Making c.prm sp c.src caller s dc ∧
       ReadBy c.prm c.src caller rd fuel s dc acts info)
     (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src) (keys : rd.key = c.prm.key c.src)
+=======
+    {acts : List (Act σ)} {info : CallInfo σ}
+    (made : ∃ dc, CallEdges.Making c.prm sp c.src caller s dc ∧ CallEdges.ReadBy c.prm c.src caller rd fuel s dc acts info)
+    (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src)
+>>>>>>> 6b9fa4a86e5dd85980b187bfd0439491ba775460
     (at_ : ∀ x, List.lookup x c.scope = some r → c.place = Place.binding c.act r)
     (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1) (cons : Consumes r acts) :
     StatementTakes c caller s := by
@@ -283,9 +289,16 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
   · simp only [stage] at h
     rcases rowed with ⟨zero, moved, rfl, rfl⟩ | ⟨eleven, m, moved, rfl, rfl⟩
     · simp only [moved] at h
+<<<<<<< HEAD
       rcases (stmtEdges_sited (by exact rfl) ed h).1 cl called with five | ⟨_, made⟩
       · exact absurd (zero.symm.trans five) (by decide)
       · exact called_takes made rfl rfl rfl (at_ _ (.inl rfl)) (one _ (.inl ⟨zero, moved, rfl⟩)) cons
+=======
+      rcases (stmtEdges_sited (by exact rfl) ed h).1 cl called with ⟨_, none_⟩ | ⟨_, made⟩
+      · rw [none_] at cons
+        exact (still_nil cons).elim
+      · exact called_takes made rfl rfl (at_ _ (.inl rfl)) (one _ (.inl ⟨zero, moved, rfl⟩)) cons
+>>>>>>> 6b9fa4a86e5dd85980b187bfd0439491ba775460
     · simp only [moved] at h
       split at h
       · rename_i zero
@@ -302,9 +315,16 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
             simp only [hc] at eq
             subst eq
             have cons : Consumes r x.acts := cons
+<<<<<<< HEAD
             rcases (stmtEdges_sited (by exact rfl) x hx).1 c' hc with five | ⟨_, made⟩
             · cases five
             · exact called_takes made rfl rfl rfl (at_ _ (.inr ⟨m, rfl⟩)) (one _ (.inr ⟨eleven, m, moved, rfl⟩)) cons
+=======
+            rcases (stmtEdges_sited (by exact rfl) x hx).1 c' hc with ⟨_, none_⟩ | ⟨_, made⟩
+            · rw [none_] at cons
+              exact (still_nil cons).elim
+            · exact called_takes made rfl rfl (at_ _ (.inr ⟨m, rfl⟩)) (one _ (.inr ⟨eleven, m, moved, rfl⟩)) cons
+>>>>>>> 6b9fa4a86e5dd85980b187bfd0439491ba775460
         · rename_i other
           exact absurd (beq_iff_eq.2 eleven) other
   · simp only [stage] at h

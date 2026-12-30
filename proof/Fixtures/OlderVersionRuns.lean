@@ -118,6 +118,8 @@ def leads (old new out : Owned) : Option Bool := do
 
 #guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1, 2]) == some true
 #guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1]) == some false
+-- It may not have a number of slots that neither of the two has.
+#guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1, 2, 3]) == some false
 #guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (retagged (arrV [1, 2])) == some false
 #guard leads (retagged (arrV [5, 6])) (arrV [5, 6, 7, 8]) (retagged (arrV [1, 2])) == some true
 -- Nothing is asked where one of the two windows has no such place already.

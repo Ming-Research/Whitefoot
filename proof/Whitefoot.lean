@@ -2871,7 +2871,6 @@ import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.WaysKept.CallWords
 import Whitefoot.DescribeProof.WaysKept.CallerTarget
 import Whitefoot.DescribeProof.WaysKept.Enters
-import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.HostEvents
 import Whitefoot.DescribeProof.WaysKept.HostPresence
 import Whitefoot.DescribeProof.WaysKept.HostWait
@@ -2882,7 +2881,6 @@ import Whitefoot.DescribeProof.WaysKept.Kept
 import Whitefoot.DescribeProof.WaysKept.KeptFits
 import Whitefoot.DescribeProof.WaysKept.Occupancy
 import Whitefoot.DescribeProof.WaysKept.Operands
-import Whitefoot.DescribeProof.WaysKept.Paths
 import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.WaysKept.ReturnKept
 import Whitefoot.DescribeProof.WaysKept.ReturnedParts
@@ -2935,6 +2933,9 @@ import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.WaysKept.Returns
 import Whitefoot.DescribeProof.WaysKept.Stack
 import Whitefoot.DescribeProof.WaysKept.Waiting
+import Whitefoot.StateProof.Header.HeadsAbove
+import Whitefoot.DescribeProof.SavedPlaces.Sources
+import Whitefoot.DescribeProof.SavedPlaces.SourceNames
 
 /-!
 The model of the specification
