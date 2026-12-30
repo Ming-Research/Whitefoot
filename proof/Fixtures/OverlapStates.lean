@@ -1539,4 +1539,43 @@ def failuresReleasing (what source : String) : List String :=
     failuresReleasing "join" joinText
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
+/-- The struct makes the site reader resolve signatures. The small
+parameter reader alone does not resolve this two-argument Result. -/
+private def payloadMode (through deliver : Bool) : Option Bool := do
+  let ty := (if through then "&" else "") ++ "Result<u64, u64>"
+  let start := if deliver then "  let x = match &r^ {" else
+    if through then "  match r^ {" else "  match r {"
+  let finish := if deliver then
+    ["      give q;", "    }", "    Err(error: other) => {", "      give other;", "    }",
+     "  }", "  let n = x^;"]
+    else [if through then "      let n = q^;" else "      let n = q;",
+      "    }", "    Err(..) => {", "    }", "  }"]
+  let tree ← DeclaredPlaces.treeOf (text (["struct Marker {", "  number: u64;", "}",
+    "fn f(r: " ++ ty ++ ") -> result: unit " ++ (if through then "reads(r) {" else "pure {"),
+    start, "    Ok(value: payload) => {", "      let q = payload;"] ++ finish ++
+    ["  return unit;", "}"]) [])
+  let src := readSource tree
+  let f ← src.fn? "f"
+  let sig ← (SiteTypes.read src).signatures.lookup "f"
+  let param ← sig.params.lookup "r"
+  let mode := fun t => if through then MT.ref (.one t) else MT.owned t
+  guard (param.same (mode (Ty.prelude "Result" [.u64, .u64])) && f.refParams.contains "r" == through)
+  let view := FnReads.of DeclaredPlaces.params src f
+  let payload := binderName "payload" [0, 0]
+  let q := binderName "q" [0, 0, 0]
+  let exactType := fun name => (view.tys.lookup name).any (·.same (mode .u64))
+  guard (exactType payload && exactType q &&
+    (scopeAt f [0, 0, 0]).lookup "payload" == some payload &&
+    (((view.formsAt [0, 0, 0]).map Prod.fst == some q) == through))
+  if deliver then
+    let b ← sourceBindingAt f [0, 0, 1]
+    guard (b.declaration == some [0] && b.name == binderName "x" [0] &&
+      b.name != q && exactType b.name && (scopeAt f [0, 0, 1]).lookup "q" == some q)
+  return true
+
+#eval show IO Unit from do
+  for (through, deliver) in [(true, false), (false, false), (true, true)] do
+    unless payloadMode through deliver == some true do
+      throw (IO.userError s!"wrong match binding with through={through}, deliver={deliver}")
+
 end OverlapStatesProbe
