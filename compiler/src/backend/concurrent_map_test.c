@@ -3928,6 +3928,47 @@ static int child_status(int (*body)(unsigned), unsigned arg, char *report, size_
     return status;
 }
 
+static int invalid_map_request(unsigned request) {
+    switch (request) {
+    case 0:
+        check_key(EMPTY);
+        break;
+    case 1:
+        wf_cmap_create_entries(16, 3, 1);
+        break;
+    case 2: {
+        wf_key_set set = {0};
+        item_at(&set, 0);
+        break;
+    }
+    case 3: {
+        wf_cmap_holding hold = {0};
+        wf_cmap_hold_slot(&hold, 0);
+        break;
+    }
+    }
+    return 0;
+}
+
+static void invalid_map_requests_report_the_condition(void) {
+    const char *reasons[] = {
+        "whitefoot runtime: invalid concurrent map key tag\n",
+        "whitefoot runtime: invalid concurrent map entry slot alignment\n",
+        "whitefoot runtime: concurrent map key set index is out of bounds\n",
+        "whitefoot runtime: concurrent map hold slot index is out of bounds\n",
+    };
+    for (unsigned request = 0; request < sizeof reasons / sizeof reasons[0]; request++) {
+        char report[256];
+        int status = child_status(invalid_map_request, request, report, sizeof report);
+        if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT)
+            fail("an invalid map request did not abort", request, status);
+        if (strcmp(report, reasons[request]) != 0) {
+            fprintf(stderr, "invalid map request %u reported: %s", request, report);
+            fail("an invalid map request did not report its condition", request, status);
+        }
+    }
+}
+
 /* The child of read_hold_write_selection: a statement that only reads holds
  * the map whole, and something asks the runtime to select an entry for
  * write. Reaching the end of the selection means the runtime did it; the
@@ -6265,6 +6306,11 @@ int main(int argc, char **argv) {
      * than at the gate's limit. */
     alarm(120);
     set_patience(PATIENCE, PATIENCE);
+    if (argc == 2 && strcmp(argv[1], "invalid-map-requests") == 0) {
+        invalid_map_requests_report_the_condition();
+        puts("concurrent-map-test: internal error diagnostics passed");
+        return 0;
+    }
     if (argc == 3 && strcmp(argv[1], "present-update-move") == 0 &&
         (strcmp(argv[2], "before-lock") == 0 || strcmp(argv[2], "after-found") == 0)) {
         present_update_follows_move(strcmp(argv[2], "after-found") == 0);
@@ -6365,6 +6411,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc != 1) return 2;
+    invalid_map_requests_report_the_condition();
     entries_noninserting();
     if (ENTRY_TESTS) {
         present_update_follows_move(0);
