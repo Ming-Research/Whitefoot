@@ -116,9 +116,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
     });
 }
 
-#[test]
-fn writable_cancellation_formals_keep_separate_roots_and_lower() {
-    let source = br#"fn update(a: Shared<std::time::CancelState>, b: SharedRead<std::time::CancelState>) -> result: unit pure waits {
+const WRITABLE_CANCELLATION: &[u8] = br#"fn update(a: Shared<std::time::CancelState>, b: SharedRead<std::time::CancelState>) -> result: unit pure waits {
   atomic x = &a, y = &b {
     let seen = y^.fired;
     set x^.fired = seen;
@@ -130,20 +128,45 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_checked(source, |checked| {
+
+#[test]
+fn writable_cancellation_formals_keep_separate_roots() {
+    with_checked(WRITABLE_CANCELLATION, |checked| {
         let update = checked.data.functions.iter().find(|f| f.name == "update").unwrap();
         let crate::semantic::CheckedStatement::Atomic { targets, .. } =
             &update.body.as_ref().unwrap()[0] else { panic!("expected atomic statement") };
         assert_eq!(targets.iter().map(|t| t.reads).collect::<Vec<_>>(), [false, true]);
-        let program = lower_checked(checked, OverlapLowering::Off).expect("lower even unused definitions");
-        let mut group = false;
-        let mut store = false;
-        for instruction in function(&program, "update").blocks().iter().flat_map(|b| b.instructions()) {
-            group |= matches!(instruction, IrInstruction::Define {
-                operation: IrOperation::AtomicGroupAcquire { .. }, ..
-            });
-            store |= matches!(instruction, IrInstruction::Store { referent: IrAddressed::Bool, .. });
-        }
-        assert!(group && store);
+    });
+}
+
+#[test]
+fn unused_update_lowers_a_write_to_the_first_cancellation_state() {
+    with_ir(WRITABLE_CANCELLATION, |program| {
+        let instructions = function(program, "update").blocks().iter().flat_map(|b| b.instructions());
+        assert!(instructions.clone().any(|instruction| matches!(instruction,
+            IrInstruction::Define { operation: IrOperation::AtomicGroupAcquire { .. }, .. }
+        )));
+        let first = instructions.clone().find_map(|instruction| match instruction {
+            IrInstruction::Define {
+                operation: IrOperation::AtomicGroupTarget { index: 0, object, .. }, ..
+            } => Some(*object),
+            _ => None,
+        }).expect("the group includes x");
+        let definition = |id| instructions.clone().find_map(|instruction| match instruction {
+            IrInstruction::Define { result, operation, .. } if *result == id => Some(operation),
+            _ => None,
+        });
+        assert!(instructions.clone().any(|instruction| {
+            let IrInstruction::Store { address, referent: IrAddressed::Bool, .. } = instruction else {
+                return false;
+            };
+            let Some(IrOperation::ProjectAddress {
+                address: state,
+                projection: crate::IrPlaceStep::Field { field: 0, .. },
+            }) = definition(*address) else {
+                return false;
+            };
+            matches!(definition(*state), Some(IrOperation::SharedState { object, .. }) if *object == first)
+        }), "update must store into x^.fired");
     });
 }
