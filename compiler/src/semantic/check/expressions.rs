@@ -920,17 +920,6 @@ impl<'unit> Checker<'_, 'unit> {
                 options.explicit_move,
             )?;
         }
-        let last_subscript = self.types.declarations.tree.last_subscript(&suffixes)?;
-        let trailing_range = if let Some(position) = last_subscript
-            && matches!(
-                self.types.declarations.tree.place_suffix(suffixes[position])?,
-                crate::syntax::views::PlaceSuffix::Range { .. }
-            )
-        {
-            Some(position)
-        } else {
-            None
-        };
         if !suffixes.is_empty()
             && self.types.declarations.tree.range_suffix_position(&suffixes)?.is_none()
             && self.types.declarations.tree.children(pbase)?.is_empty()
@@ -966,16 +955,6 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return self.check_indexed_measure_use(
                 context, use_node, node, &suffixes, subscript, measure, bindings, options,
-            );
-        }
-        if let Some(position) = trailing_range {
-            return self.types.declarations.issue_node(
-                SemanticRule::Op4,
-                suffixes[position],
-                SemanticIssueKind::type_mismatch(
-                    "an element subscript or length on the selected run",
-                    "another use of the run selector",
-                ),
             );
         }
         if let Some(subscript) =

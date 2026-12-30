@@ -1381,6 +1381,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return self.derived_measure_borrow(place_node);
         }
+        self.check_range_suffix_uses(written_suffixes, true)?;
         // A final range suffix forms a range reference. An earlier range
         // suffix supplies a run to the ordinary element projection below.
         if let Some(&last) = suffixes.last()

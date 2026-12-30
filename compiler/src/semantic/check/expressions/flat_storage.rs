@@ -473,6 +473,7 @@ impl<'unit> Checker<'_, 'unit> {
                 == ".pages";
         let mut measure = measure;
         let base = &suffixes[..suffixes.len() - if page_count { 2 } else { 1 }];
+        self.check_range_suffix_uses(base, !page_count && measure == CheckedMeasure::Length)?;
         if !page_count
             && let Some(range) = self.selected_run_place(
                 context,
@@ -965,6 +966,7 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         options: PlaceUseOptions,
     ) -> Result<TypedExpression, CheckStop> {
+        self.check_range_suffix_uses(suffixes, false)?;
         let subscript =
             self.run_element_subscript(context, place, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
@@ -1226,32 +1228,11 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
     ) -> Result<MutationTarget, CheckStop> {
-        use crate::syntax::views::PlaceSuffix;
-
-        // A field projects from one element, never directly from a run.
-        // Check every range before the element walk can take its lower
-        // endpoint for an index.
-        let tree = &self.types.declarations.tree;
-        for (index, &suffix) in suffixes.iter().enumerate() {
-            if !matches!(tree.place_suffix(suffix)?, PlaceSuffix::Range { .. }) {
-                continue;
-            }
-            let next = suffixes.get(index + 1).map(|&node| tree.place_suffix(node)).transpose()?;
-            if !matches!(next, Some(PlaceSuffix::Index { .. } | PlaceSuffix::Range { .. })) {
-                return self.types.declarations.issue_node(
-                    SemanticRule::Op4,
-                    suffix,
-                    SemanticIssueKind::type_mismatch(
-                        "an element place as the assignment target",
-                        "a run selector",
-                    ),
-                );
-            }
-        }
+        self.check_range_suffix_uses(suffixes, false)?;
         let subscript = self.run_element_subscript(context, node, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
         let suffix = suffixes[subscript];
-        let PlaceSuffix::Index { offset: offset_node } =
+        let crate::syntax::views::PlaceSuffix::Index { offset: offset_node } =
             self.types.declarations.tree.place_suffix(suffix)?
         else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
@@ -2083,6 +2064,45 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(None);
         }
         Ok(Some(SelectedPlaceShape { ty, run: range }))
+    }
+
+    /// [OP-4] A range may be followed by an element or range selector.
+    /// An enclosing borrow or length read admits the complete range.
+    pub(in crate::semantic::check) fn check_range_suffix_uses(
+        &self,
+        suffixes: &[NodeId],
+        allow_terminal: bool,
+    ) -> Result<(), CheckStop> {
+        use crate::syntax::views::PlaceSuffix;
+
+        // A field projects from one element, never directly from a run.
+        // Check every range before the element walk can take its lower
+        // endpoint for an index.
+        let tree = &self.types.declarations.tree;
+        for (index, &suffix) in suffixes.iter().enumerate() {
+            if !matches!(tree.place_suffix(suffix)?, PlaceSuffix::Range { .. }) {
+                continue;
+            }
+            let next = suffixes
+                .get(index + 1)
+                .map(|&node| tree.place_suffix(node))
+                .transpose()?;
+            if matches!(next, Some(PlaceSuffix::Index { .. } | PlaceSuffix::Range { .. }))
+                || next.is_none() && allow_terminal
+            {
+                continue;
+            }
+
+            return self.types.declarations.issue_node(
+                SemanticRule::Op4,
+                suffix,
+                SemanticIssueKind::type_mismatch(
+                    "a permitted use of the selected run",
+                    "another use of the run selector",
+                ),
+            );
+        }
+        Ok(())
     }
 
     pub(in crate::semantic::check) fn run_element_subscript(

@@ -33,6 +33,22 @@ use super::judged::{Owed, accepted_judgment};
 use super::{assert_accepts, assert_rule_at, assert_rule_kind, with_semantics};
 
 #[test]
+fn a_range_does_not_have_its_elements_fields() {
+    let assignment = include_str!(
+        "../../../../tests/conformance/cases/op4-neg-run-field-before-element-assignment.wf"
+    );
+    let target = "r^[0_u64..1_u64].values[0_u64]";
+    let written = format!("set {target} = 7_u8;");
+    assert!(assignment.contains(&written));
+    for prefix in ["", "&"] {
+        let source = assignment
+            .replace("writes(r)", "reads(r)")
+            .replace(&written, &format!("let item = {prefix}{target};"));
+        assert_rule_at(source.as_bytes(), SemanticRule::Op4, "[0_u64..1_u64]");
+    }
+}
+
+#[test]
 fn a_measure_argument_reads_only_its_measure() {
     let named = include_str!(
         "../../../../tests/conformance/cases/own7-pos-ring-measures-survive-an-element-write.wf"
