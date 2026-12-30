@@ -2646,6 +2646,7 @@ import Whitefoot.DescribeProof.Expressions.ElementsKnown
 import Whitefoot.DescribeProof.Expressions.MeasureActs
 import Whitefoot.DescribeProof.Expressions.LengthCounts
 import Whitefoot.DescribeProof.Expressions.LengthWalks
+import Whitefoot.DescribeProof.Expressions.LengthStages
 import Whitefoot.DescribeProof.Expressions.MeasureTypes
 import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 import Whitefoot.DescribeProof.Expressions.PlacesNext

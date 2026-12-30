@@ -1,0 +1,122 @@
+import Whitefoot.DescribeProof.Expressions.LengthCounts
+import Whitefoot.DescribeProof.Forms.Holding
+
+/-!
+# Range lengths in the first row of a part move (#2272)
+
+Earlier held operands have already declared their bindings. Split at
+the exact occurrence in the current operand and compose the counts
+of completed declarations only.
+-/
+
+namespace Kernel.DescribeProof
+
+open FormsProof Formed
+
+variable {σ : StateSetting} {rd : ActReads σ} {st : State σ}
+  {xs ys : List (Act σ)}
+
+def LengthStages (rd : ActReads σ) (st : State σ) (acts : List (Act σ)) : Prop :=
+  ∀ first rest name ref, acts = first ++ .lengthOf name ref :: rest →
+    ∃ pre inside tail, first = pre ++ inside ∧ KeepsCounts st pre ∧ OperandActs inside ∧
+      LengthWalk rd (inside ++ .lengthOf name ref :: tail)
+
+theorem LengthStages.operands (ops : OperandActs xs) (walk : LengthWalk rd xs) : LengthStages rd st xs := by
+  intro first rest name ref eq
+  subst xs
+  exact ⟨[], first, rest, rfl, .operands operand_nil, fun a mem => ops a (List.mem_append_left _ mem), walk⟩
+
+theorem LengthStages.free (no : ∀ act ∈ xs, readsLength act = false) : LengthStages rd st xs := by
+  intro first rest name ref eq
+  subst xs
+  have bad := no _ (List.mem_append_right first List.mem_cons_self)
+  cases bad
+
+private theorem length_split {first rest : List (Act σ)} {name ref : String}
+    (eq : xs ++ ys = first ++ .lengthOf name ref :: rest) :
+    (∃ tail, xs = first ++ .lengthOf name ref :: tail) ∨
+      ∃ before, first = xs ++ before ∧ ys = before ++ .lengthOf name ref :: rest := by
+  rcases List.append_eq_append_iff.1 eq with ⟨more, left, right⟩ | ⟨more, left, right⟩
+  · exact .inr ⟨more, left, right⟩
+  · cases more with
+    | nil => exact .inr ⟨[], by rw [left, List.append_nil, List.append_nil], right.symm⟩
+    | cons act more =>
+      rw [List.cons_append] at right
+      obtain ⟨same, _⟩ := List.cons.inj right
+      subst same
+      exact .inl ⟨more, left⟩
+
+theorem LengthStages.append (front : LengthStages rd st xs) (kept : KeepsCounts st xs)
+    (back : LengthStages rd (st.applyAll xs) ys) : LengthStages rd st (xs ++ ys) := by
+  intro first rest name ref eq
+  rcases length_split eq with ⟨tail, left⟩ | ⟨before, rfl, right⟩
+  · exact front _ _ _ _ left
+  · obtain ⟨pre, inside, tail, rfl, prior, ops, walk⟩ := back _ _ _ _ right
+    exact ⟨xs ++ pre, inside, tail, (List.append_assoc _ _ _).symm, kept.append prior, ops, walk⟩
+
+/-- A declaration cannot itself be the length read. -/
+theorem LengthStages.declare (ops : OperandActs xs) (walk : LengthWalk rd xs) (y r x ver : String) :
+    LengthStages rd st (xs ++ [.declare y r x ver]) :=
+  LengthStages.append (.operands ops walk) (.operands ops) (.free fun _ mem => by rw [List.mem_singleton.1 mem]; rfl)
+
+/-- The count obligation is on each evaluated atom at its own prefix.
+The declaration checks that its source is a value at that point. -/
+theorem held_length_stages (laws : StateLaws σ) {fuel : Nat} {pos : SPos} {nm : String → String}
+    {ops : List (String × Tree)} {holds : List (List (Act σ))}
+    (made : ops.mapM (heldActs rd fuel pos nm) = some holds)
+    (well : st.WellFormed = true) (formed : st.actsFormed holds.flatten = true)
+    (counts : ∀ item ∈ ops, ∀ S : State σ, (∃ before after, holds.flatten = before ++ after ∧ S = st.applyAll before) → S.WellFormed = true →
+      ∀ as x y r ver, heldActs rd fuel pos nm item = some (as ++ [.declare y r x ver]) →
+      S.actsFormed as = true → (S.applyAll as).readsVal x = true → OperandCount S as x) :
+    LengthStages rd st holds.flatten ∧ KeepsCounts st holds.flatten := by
+  induction ops generalizing st holds with
+  | nil =>
+    have empty : holds = [] := by simpa using made.symm
+    subst holds
+    exact ⟨.operands operand_nil length_nil, .operands operand_nil⟩
+  | cons item ops ih =>
+    obtain ⟨x, a⟩ := item
+    obtain ⟨one, more, rfl, first, others⟩ := DomainAtom.mapM_cons_some made
+    obtain ⟨as, v, atom, rfl, _⟩ := heldActs_some first
+    rw [List.flatten_cons, actsFormed_append, Bool.and_eq_true] at formed
+    obtain ⟨stages, kept⟩ := ih others (acts_wellFormed laws well formed.1) formed.2
+      (by
+        intro i mem S cut
+        obtain ⟨before, after, split, rfl⟩ := cut
+        refine counts i (List.mem_cons_of_mem _ mem) _ ⟨_, after, ?_, (State.applyAll_append _ _ before).symm⟩
+        simp only [List.flatten_cons, split, List.append_assoc])
+    have head := formed.1
+    rw [actsFormed_append, Bool.and_eq_true] at head
+    have operand := atom_operands atom
+    have count := counts _ List.mem_cons_self st ⟨[], _, rfl, rfl⟩ well _ _ _ _ _ first head.1
+      (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 head.2).1).2
+    have bound := count.bind operand x (binderName x pos) (nm s!"{x} version")
+    rw [List.flatten_cons]
+    exact ⟨(LengthStages.declare operand ((length_walks rd fuel).atom _ _ _ atom) _ _ _ _).append bound stages, bound.append kept⟩
+
+/-- The final consumptions of a part move introduce no lengths. -/
+theorem LengthStages.ending (front : LengthStages rd st xs) (no : ∀ act ∈ ys, readsLength act = false) :
+    LengthStages rd st (xs ++ ys) := by
+  intro first rest name ref eq
+  rcases length_split eq with ⟨_, left⟩ | ⟨before, _, right⟩
+  · exact front _ _ _ _ left
+  · subst ys
+    have bad := no _ (List.mem_append_right before List.mem_cons_self)
+    cases bad
+
+theorem stages_counted {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {past : List (Machine SourcePt)}
+    {s : StrandId} {f : Frame SourcePt} (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (counts : StoreCounts m.store)
+    (stages : ∀ S acts, (SPt.of f.point, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      ∃ fn tree reading fuel q written, (R.source src).fn? f.point.fn = some fn ∧
+        (tree, reading, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
+        LengthStages reading S acts) :
+    LengthsCounted R src m past s f := by
+  apply lengths_of_producers accepts reads laws counts
+  apply length_producers_of_walks
+  intro S before after name ref listed
+  obtain ⟨fn, tree, reading, fuel, q, written, found, row, stage⟩ := stages S _ listed
+  obtain ⟨pre, inside, tail, split, kept, ops, walk⟩ := stage before after name ref rfl
+  exact ⟨fn, tree, reading, fuel, q, written, pre, inside, tail, found, row, split, kept, ops, walk⟩
+
+end Kernel.DescribeProof
