@@ -40,6 +40,11 @@ theorem row_look {i : StrandId} (s : StrandId) (store : Store) (evs : List RowEv
     (ReplaySteps.rowMachine m s store evs).strand? i = some t :=
   (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ s store evs) _).trans look
 
+theorem stamped_look {i : StrandId} (stamp : WindowStamp) (s : StrandId) (store : Store)
+    (evs : List RowEvent) (look : m.strand? i = some t) :
+    (m.afterStampedRow s store evs stamp).strand? i = some t :=
+  (StrandOrigins.strand?_same (ReplaySteps.stamped_strands _ s store evs stamp) _).trans look
+
 theorem frees_none (n : Machine P) (empty : t.pending = []) : n.Frees t = fun _ => False := by
   funext r
   refine propext ⟨?_, False.elim⟩
@@ -314,6 +319,30 @@ theorem logs_row (record : m.record = true) (y : StrandId) (store : Store) (evs 
   unfold ReplaySteps.rowMachine
   rw [FrameSample.claims_trace]
   exact eq
+
+theorem logs_stamped (stamp : WindowStamp) (record : m.record = true) (y : StrandId)
+    (store : Store) (evs : List RowEvent) :
+    Logs m (m.afterStampedRow y store evs stamp) ((RowEvent.accesses evs).map stamp.access) := by
+  have same : ∀ a, a ∈ (RowEvent.accesses evs).map stamp.access ↔ EvKind.access a ∈ stamp.kinds evs :=
+    fun _ => List.mem_map.trans stamp.mem.symm
+  obtain ⟨es, eq, kinds⟩ := logs_emit (m := { m with store }) record y same
+  refine ⟨es, ?_, kinds⟩
+  rw [Machine.afterStampedRow_eq, FrameSample.claims_trace]
+  exact eq
+
+/-- The trace retains deferred holders. The store comparison uses only
+the place and write flag of each access. -/
+theorem stamped_beside {b : MemberSite P} {parts : List CellPart} {z : StrandId}
+    {base below alone : Store} {acts : ActId → Prop} {freed : Root → Prop}
+    (stamp : WindowStamp) (h : b.Beside parts z base acts log freed below alone) :
+    b.Beside parts z base acts (log.map stamp.access) freed below alone := by
+  refine ⟨h.cells, h.own, h.copies, ?_, ?_, h.others⟩
+  · intro a mem
+    obtain ⟨raw, here, rfl⟩ := List.mem_map.mp mem
+    exact h.accessed raw here
+  · intro p outside live untouched
+    exact h.kept p outside live fun a mem =>
+      untouched (stamp.access a) (List.mem_map.mpr ⟨a, mem, rfl⟩)
 
 /-- The access of a write a control makes. -/
 def writeAt (p : Place) : Access := { kind := .write, place := p }
