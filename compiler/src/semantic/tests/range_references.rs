@@ -220,6 +220,54 @@ fn main() -> status: std::process::ExitStatus pure {{
     });
 }
 
+/// Compare both spellings at a nonzero inner offset. The postcondition
+/// distinguishes the chosen cell from every other cell of the array.
+fn reslice_selection(body: &str) -> String {
+    format!(
+        "fn pick(v: &Array<u64, 3>) -> result: u64 reads(v) contract {{
+  requires v^[1_u64] == 7_u64;
+  ensures result == 7_u64;
+}} {{
+  {body}
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    )
+}
+
+#[test]
+fn named_reslice_selection() {
+    let source = reslice_selection(
+        "let first = &v^[0_u64..3_u64];
+  let second = &first^[1_u64..3_u64];
+  return second^[0_u64];",
+    );
+    assert_accepts(source.as_bytes());
+}
+
+#[test]
+fn adjacent_reslice_selection() {
+    let source = reslice_selection("return v^[0_u64..3_u64][1_u64..3_u64][0_u64];");
+    assert_accepts(source.as_bytes());
+}
+
+#[test]
+fn named_range_field_selection() {
+    let source = row_selection(
+        "let first = &rows^[1_u64..2_u64];
+  let second = &first^[0_u64].cells[1_u64..3_u64];
+  return second^[0_u64];",
+    )
+    .replace(
+        "reads(rows) {",
+        "reads(rows) contract { requires rows^[1_u64].cells[1_u64] == 7_u64; ensures result == 7_u64; } {",
+    );
+    assert_accepts(source.as_bytes());
+}
+
 /// [REF-4] The field holds three integers. The second range cannot end at four.
 #[test]
 fn second_range_past_the_selected_field() {
