@@ -1,4 +1,5 @@
 import Whitefoot.OpTable
+import Whitefoot.DescribeProof.Operations
 import Fixtures.AppendBirth
 import Whitefoot.Walk
 import Whitefoot.OwnProofs.RowPart
@@ -318,3 +319,21 @@ example {f : Frame Pt} {t : Strand Pt} {out : Store} {es : List RowEvent}
   exact ⟨i, le, arrived, same i (Nat.le_refl _) le⟩
 
 end OverlapAttempts.Interposed
+
+namespace OverlapAttempts.Offsets
+open Kernel
+
+def path : ActPath := ⟨.through "r", [.index "i", .index "j"]⟩
+
+def reads (σ : StateSetting) (last : String) : List (Act σ) :=
+  [.read "r" "base" [], .read "i" "first" [], .read last "second" []]
+
+example (σ : StateSetting) :
+    (evaluating (path.namesTo 1) (reads σ "j")).length = 2 ∧
+    (evaluating (path.namesTo 2) (reads σ "j")).length = 3 ∧
+    (evaluating (path.namesTo 1) (reads σ "i")).length = 3 ∧
+    (evaluating (path.namesTo 1) (reads σ "r")).length = 3 :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+#print axioms DescribeProof.cutDefined
+end OverlapAttempts.Offsets
