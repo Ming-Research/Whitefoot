@@ -58,23 +58,44 @@ private theorem wasAbove {new gone B} (turn : Turn m x y new gone B)
       exact (fresh old).elim
     exact smaller.trans (List.suffix_cons _ _)
 
-theorem LowerOnStack.before (reach : Reaches c env (Machine.start c) m)
-    (step : stepAt c env m src = some u) (old : Allocated m d) (below : LowerOnStack u a d) :
-    LowerOnStack m a d := by
-  obtain ⟨y, hy, rest, sub, mem⟩ := below
+/-- Preserve the exact tail below an old activation, including the
+strand identity. A push only adds frames above this tail. -/
+theorem stackBefore (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some u) (old : Allocated m d)
+    (hy : y ∈ u.strands) (sub : d :: tail <:+ stackActs y) :
+    ∃ x ∈ m.strands, x.id = y.id ∧ d :: tail <:+ stackActs x := by
   have h := struct_reaches reach
   rcases taken h.inv h.nd h.org step with ⟨eq, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
-  · exact ⟨y, eq ▸ hy, rest, sub, mem⟩
+  · exact ⟨y, eq ▸ hy, rfl, sub⟩
   rcases moved.strands y hy with eq | ⟨prior, _⟩ | born
   · subst X
-    exact ⟨x, List.mem_of_find?_eq_some look, rest, wasAbove moved.turn old sub, mem⟩
-  · exact ⟨y, prior, rest, sub, mem⟩
+    exact ⟨x, List.mem_of_find?_eq_some look, moved.id.symm, wasAbove moved.turn old sub⟩
+  · exact ⟨y, prior, rfl, sub⟩
   have fresh := Struct.moved_born moved y born
   have hd := sub.subset List.mem_cons_self
   rw [stackActs, fresh.keys] at hd
   have eq : d = (y.id, 0) := List.mem_singleton.mp hd
   rw [eq] at old
   exact absurd old.2 fresh.fresh
+
+theorem stackEarlier (reach : Reaches c env (Machine.start c) m)
+    (path : Reaches c env m u) (old : Allocated m d)
+    (hy : y ∈ u.strands) (sub : d :: tail <:+ stackActs y) :
+    ∃ x ∈ m.strands, x.id = y.id ∧ d :: tail <:+ stackActs x := by
+  induction path with
+  | refl => exact ⟨y, hy, rfl, sub⟩
+  | step z v t from_ step _ ih =>
+    obtain ⟨w, hw, id, suffix⟩ := ih (reach.tail step)
+      (allocated_grows (struct_reaches reach).inv step old) hy
+    obtain ⟨x, hx, same, prev⟩ := stackBefore reach step old hw suffix
+    exact ⟨x, hx, same.trans id, prev⟩
+
+theorem LowerOnStack.earlier (reach : Reaches c env (Machine.start c) m)
+    (path : Reaches c env m u) (old : Allocated m d) (below : LowerOnStack u a d) :
+    LowerOnStack m a d := by
+  obtain ⟨y, hy, rest, sub, mem⟩ := below
+  obtain ⟨x, hx, _, prior⟩ := stackEarlier reach path old hy sub
+  exact ⟨x, hx, rest, prior, mem⟩
 
 theorem LowerOnStack.away (h : Struct m) (below : LowerOnStack m a d) :
     Allocated m a ∧ d ≠ a ∧ ∀ x ∈ m.strands, ∀ f fs, x.frames = f :: fs → a ≠ f.act := by
@@ -103,17 +124,8 @@ this comparison deliberately uses different allocation times. -/
 theorem olderNotAbove (reach : Reaches c env (Machine.start c) m)
     (path : Reaches c env m u) (old : Allocated m a) (fresh : ¬ Allocated m d) :
     ¬ LowerOnStack u d a := by
-  suffices ∀ {z t : Machine SourcePt}, Reaches c env z t → Reaches c env (Machine.start c) z →
-      Allocated z a → LowerOnStack t d a → LowerOnStack z d a by
-    intro lower
-    exact fresh ((this path reach old lower).away (struct_reaches reach)).1
-  intro z t steps
-  induction steps with
-  | refl => exact fun _ _ h => h
-  | step z v t from_ step _ ih =>
-    intro ra known later
-    have now := allocated_grows (struct_reaches ra).inv step known
-    exact (ih (ra.tail step) now later).before ra step known
+  intro lower
+  exact fresh ((lower.earlier reach path old).away (struct_reaches reach)).1
 
 def NoUp (m : Machine SourcePt) : Prop :=
   ∀ a d, LowerOnStack m a d → ∀ n v, m.store.root? (.binding a n) = some v →
@@ -129,7 +141,7 @@ theorem NoUp.step (reach : Reaches c env (Machine.start c) m)
   have named := placeNamed mem
   rw [root] at named
   have allocated := old.before refs reach step (supplied rows refs reach step (.refl _)) get d i named
-  have earlier := below.before reach step allocated
+  have earlier := below.earlier reach (.step _ _ _ src step (.refl _)) allocated
   obtain ⟨live, ne, away⟩ := earlier.away (struct_reaches reach)
   rcases suppliedBy reach step rows get (fun e => by rw [e] at mem; cases mem) with same |
       ⟨x, f, fs, look, _, head, dest, _⟩

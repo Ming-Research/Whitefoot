@@ -32,27 +32,39 @@ structure Cut (x : Strand SourcePt) (base : ActId) (pre post : Frames) : Prop wh
 private theorem cutFrames {fs : Frames} {g : Frame SourcePt} (stack : Stacked (Linked c) (g :: fs)) :
     ∃ before after, g :: fs = before ++ after ∧ (∃ front, before.map Frame.act = front ++ [g.readAct]) ∧
       ∀ f ∈ before, f.readAct = g.readAct := by
+  have bare : ∀ (g : Frame SourcePt) (fs : Frames), g.point.memberOf = none → ∃ before after, g :: fs = before ++ after ∧
+      (∃ front, before.map Frame.act = front ++ [g.readAct]) ∧ ∀ f ∈ before, f.readAct = g.readAct := by
+    intro g fs role
+    refine ⟨[g], fs, rfl, ⟨[], ?_⟩, ?_⟩
+    · rw [readAct_of_none (f := g) role]
+      rfl
+    · intro f hf
+      cases List.mem_singleton.mp hf
+      rfl
+  induction fs generalizing g with
+  | nil =>
+    apply bare
     cases role : g.point.memberOf with
-    | none =>
-      refine ⟨[g], fs, rfl, ?_, ?_⟩
-      · rw [readAct_of_none (f := g) role]
-        exact ⟨[], rfl⟩
-      · intro f hf
-        cases List.mem_singleton.mp hf
-        rfl
+    | none => rfl
     | some data =>
       obtain ⟨fn, p, act⟩ := data
-      obtain ⟨f, rest, rfl, follows⟩ := stack.1 fn p act role
+      obtain ⟨_, _, eq, _⟩ := stack.1 fn p act role
+      cases eq
+  | cons f rest ih =>
+    cases role : g.point.memberOf with
+    | none => exact bare g _ role
+    | some data =>
+      obtain ⟨fn, p, act⟩ := data
+      obtain ⟨k, tail, eq, follows⟩ := stack.1 fn p act role
+      cases eq
       have same := (readAct_of_some (f := g) role).trans (nextReads follows).symm
-      obtain ⟨before, after, eq, ⟨front, last⟩, reads⟩ := cutFrames stack.2
+      obtain ⟨before, after, eq, ⟨front, last⟩, reads⟩ := ih stack.2
       refine ⟨g :: before, after, congrArg (List.cons g) eq,
         ⟨g.act :: front, by rw [List.map_cons, last, same, List.cons_append]⟩, ?_⟩
       intro z hz
       rcases List.mem_cons.mp hz with rfl | tail
       · rfl
       exact (reads z tail).trans same.symm
-termination_by fs.length
-decreasing_by simp
 
 theorem Located.cut (h : Located c m) (hx : x ∈ m.strands) {g : Frame SourcePt} {fs : Frames}
     (head : x.frames = g :: fs) : ∃ before after, Cut x g.readAct before after := by
@@ -87,6 +99,36 @@ theorem Cut.older {b : Started SiteCode} {env : Env} {z : Machine SourcePt}
     · have eq := List.mem_singleton.mp same
       exact (fresh (eq ▸ old)).elim
   exact lower
+
+/-- An entry record and a current member read the same activation.
+Its earlier callers are exactly the frames below the current cut. -/
+theorem Cut.entry {b : Started SiteCode} {env : Env} {z : Machine SourcePt}
+    {f : Frame SourcePt} {y : Strand SourcePt} {fs : Frames}
+    (cut : Cut x base pre post) (hx : x ∈ m.strands)
+    (reach : Reaches b env (Machine.start b) z) (path : Reaches b env z m)
+    (hy : y ∈ z.strands) (id : y.id = x.id) (head : y.frames = f :: fs)
+    (act : f.act = base) : post.map Frame.act = fs.map Frame.act := by
+  obtain ⟨front, last⟩ := cut.last
+  have sub : base :: post.map Frame.act <:+ stackActs x := by
+    refine ⟨front, ?_⟩
+    rw [stackActs, FrameReach.keys, List.map_map]
+    change _ = x.frames.map Frame.act
+    rw [cut.split, List.map_append, last, List.append_assoc, List.cons_append, List.nil_append]
+  have inv := FrameReach.struct_reaches reach
+  have old := inv.allocated hy (owned_frame (f := f) (by rw [head]; exact List.mem_cons_self))
+  rw [act] at old
+  obtain ⟨w, hw, same, prior⟩ := stackEarlier reach path old hx sub
+  have eq := SerialSites.nodup_inj inv.nd w hw y hy (same.trans id.symm)
+  subst w
+  have nd : (stackActs y).Nodup := (List.nodup_append.mp (inv.once y hy)).1
+  have shape : stackActs y = base :: fs.map Frame.act := by
+    rw [stackActs, FrameReach.keys, List.map_map]
+    change y.frames.map Frame.act = _
+    rw [head, List.map_cons, act]
+  rw [shape] at prior nd
+  rcases List.suffix_cons_iff.mp prior with all | shorter
+  · exact (List.cons.inj all).2
+  exact False.elim ((List.nodup_cons.mp nd).1 (shorter.subset List.mem_cons_self))
 
 private theorem Cut.disjoint (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
     (upper : d ∈ pre.map Frame.act) (lower : d ∈ post.map Frame.act) : False := by
@@ -172,6 +214,33 @@ theorem InScope.lower {b : Started SiteCode} {env : Env} {g : Frame SourcePt}
   have below := cut.below h hx (cut.preimage h hx lower eq) family
   obtain ⟨t, ht, root⟩ := MemberInputs.namedPlace mem
   exact noUp reach rows z d below n v get t ht name root
+
+theorem InScope.fromEntry {b : Started SiteCode} {env : Env} {z : Machine SourcePt}
+    {s : StrandId} {f g : Frame SourcePt}
+    (h : Located b.code m) (reach : Reaches b env (Machine.start b) z)
+    (path : Reaches b env z m) (rows : RowsStayLocalIn b env m)
+    (ready : Ready m s g) (atEntry : Ready z s f)
+    (same : f.act = g.readAct) (ordinary : g.point.callAct? = none)
+    (caller : ∀ y, z.strand? s = some y → a ∈ y.frames.map Frame.act)
+    (ne : a ≠ f.act) (fn : SourceFn) (p : SPos) (pi : PosInfo) (n : String) :
+    InScope m g fn p pi a n := by
+  obtain ⟨_, st, look, _, _, _, tail, head⟩ := ready
+  obtain ⟨_, y, found, _, _, _, fs, frames⟩ := atEntry
+  have mem := List.mem_of_find?_eq_some look
+  obtain ⟨before, after, cut⟩ := h.cut mem head
+  have eq := cut.entry mem reach path (List.mem_of_find?_eq_some found)
+    ((Lineage.foundId found).trans (Lineage.foundId look).symm) frames same
+  have lower := caller y found
+  rw [frames, List.map_cons] at lower
+  have read : g.readAct = reaching g.point.inside g.act := by
+    change g.point.callAct?.getD (reaching g.point.inside g.act) = _
+    rw [ordinary]
+    rfl
+  rw [read] at cut
+  exact InScope.lower h (reach.trans path) rows mem cut
+    (eq.symm ▸ (List.mem_cons.mp lower).resolve_left ne) fn p pi n
+
+#print axioms InScope.fromEntry
 
 /-- A recorded place can outlive its activation. A dropped activation
 has neither a running exchange nor any remaining slot. -/
