@@ -1,7 +1,6 @@
+import Whitefoot.DescribeProof.OrdinaryFrames
 import Whitefoot.FrameHistory
-import Whitefoot.DescribeProof.FrameLevels
 import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.CallProof.Standing
 
 /-! # The actual installation cut of an ordinary supplied invocation
 
@@ -13,38 +12,6 @@ other frames stand above it. The interval is on the given execution.
 namespace Kernel
 
 open DescribeProof ReadyArrivalsProof
-
-namespace FrameSlot
-
-variable {P : Type} {m : Machine P} {slot : FrameSlot}
-
-theorem live_of_level (level : FrameReach.At m slot.strand slot.depth slot.act) :
-    slot.live m = true := by
-  obtain ⟨x, kids, below, found, ⟨above, stack⟩, len, _⟩ := level
-  have key : (FrameReach.keys x).reverse[slot.depth]? = some (slot.act, kids) := by
-    rw [← stack, List.reverse_append, List.reverse_cons, List.append_assoc,
-      List.getElem?_append_right (by simp [len])]
-    simp [len]
-  rw [FrameReach.keys, ← List.map_reverse, List.getElem?_map] at key
-  obtain ⟨g, at_, eq⟩ := Option.map_eq_some_iff.mp key
-  have act : g.act = slot.act := congrArg Prod.fst eq
-  simp [live, frame?, found, at_, act]
-
-theorem allocated {C : Type} [Code C P] {c : C} {env : Env}
-    (reach : Reaches c env (Machine.start c) m) (active : slot.live m = true) :
-    FrameStep.Allocated m slot.act := by
-  cases found : m.strand? slot.strand with
-  | none => simp [live, frame?, found] at active
-  | some x =>
-    cases at_ : x.frames.reverse[slot.depth]? with
-    | none => simp [live, frame?, found, at_] at active
-    | some g =>
-      have act : g.act = slot.act := by simpa [live, frame?, found, at_] using active
-      have mem : g ∈ x.frames := List.mem_reverse.mp (List.mem_of_getElem? at_)
-      exact CallProof.frame_allocated reach (List.mem_of_find?_eq_some found)
-        (CallProof.mem_framed.mpr ⟨g, mem, act⟩)
-
-end FrameSlot
 
 /-- In the ordinary model the stored entry history is exactly the first
 cut of the continuous slot interval. This uses the actual call or start

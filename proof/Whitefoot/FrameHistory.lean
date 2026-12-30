@@ -39,6 +39,15 @@ structure Through (first last : List (Machine P)) : Prop where
 
 variable {slot} {m n : Machine P} {before later : List (Machine P)} {k : Nat}
 
+/-- Identify the executing frame at both cuts, including its position
+below any callees during the interval. -/
+structure Same (first last : List (Machine P)) (s t : StrandId)
+    (x y : Strand P) (f g : Frame P) : Prop where
+  strand : t = s
+  depth : y.frames.tail.length = x.frames.tail.length
+  number : g.act = f.act
+  through : (FrameSlot.mk s x.frames.tail.length f.act).Through first last
+
 theorem at_top {s : StrandId} {st : Strand P} {f : Frame P} {rest : List (Frame P)}
     (found : m.strand? s = some st) (top : st.frames = f :: rest) :
     (FrameSlot.mk s rest.length f.act).live m = true := by
