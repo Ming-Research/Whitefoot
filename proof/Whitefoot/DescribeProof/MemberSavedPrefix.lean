@@ -79,6 +79,43 @@ theorem copiesAndTargets (accepts : sourceRejections R.code.code.base.params R.c
       targets.next here settle ⟨ty, accepts, texts, once⟩ rows ra step rest running
         (fun x hx _ _ fr mode _ _ => (copies x hx).saved mode fr)⟩
 
+open MemberSelections in
+/-- The ordinary member branch on the same prefix that established the
+saved copies. Only the reader law and dispatch tests remain at the row. -/
+theorem memberRowAt (accepts : sourceRejections R.code.code.base.params R.code.code.base.source ty = [])
+    (formed : SitesFormed R.code.code) (texts : ReaderTexts R.code.code.base.params R.code.code.base.source)
+    (once : ty.SettlesAsRows R.code.code.base.params R.code.code.base.source)
+    (entry : (Code.entryStart (P := SourcePt) R.code).Formed)
+    (rows : RowsStayLocalIn R.code R.env (ms j)) (run : RunTo R.code R.env ms j)
+    (none_ : NoneTaken (ms j))
+    (edges : EarlierEdges R ms j) (rd : RowsAlong.ReaderFollows R.code.code.base.params)
+    {s : Strand SourcePt} (hs : s ∈ (ms j).strands) (mode : s.mode = .run)
+    {f : Frame SourcePt} {fs : Frames} (head : s.frames = f :: fs) {w : MemberAt}
+    (site : R.code.code.siteAt f.point = none) (caller : f.point.caller = some (.member w))
+    (phase : f.point.phase ≠ memberReturnPhase)
+    (ord : Ordinary R.code.code.marking {f.point with caller := none}) (live : (ms j).ended = none) :
+    let m := ms j
+    let c := R.code.code
+    ∃ xs ys, m.running = xs ++ (f.act, w) :: ys ∧ (∀ y ∈ xs ++ ys, w.ApartFrom f.act y) ∧
+      let u := sourceRowOf c.marking.base.params c.base.source posInfo {f.point with caller := none} w.base
+      let g := viewNames m.running
+      let d := viewNames (xs ++ ys) ∘ w.inBase f.act
+      let C := RowsAlong.ControlAlong d
+      NamedRows g (MemberAt.Sound g d) (MemberAt.Refused C) (w.Ends f.act C)
+        s.reach m.store m.asSource.store (c.rowAt f.point f.act) u ∧
+      ResultAlong g (MemberAt.Sound g d) (MemberAt.Refused C) (w.Ends f.act C)
+        (execRow s.reach (c.rowAt f.point f.act) m.store []) (execRow s.reach u m.asSource.store []) := by
+  have reach := run.started (Nat.le_refl j)
+  have h := located accepts formed texts once reach none_
+  have settle := siteCode_rowsSettle (c := R.code) accepts formed (sitesFollow_of_formed formed) texts once
+  have top : f ∈ s.frames := by rw [head]; exact List.mem_cons_self
+  have valid := (SourceStops.settled settle reach s hs).1 f top
+  simp only [SiteCode.Good, caller] at valid
+  have targets := (copiesAndTargets accepts formed texts once entry rows run none_ live edges).2
+  have held := targets.fixed.held hs mode top (w := w) (by simp [SourcePt.inside, caller])
+  exact h.memberRow hs head held rd site caller valid.1 phase ord
+
+#print axioms memberRowAt
 #print axioms copiesAndTargets
 
 end Kernel.DescribeProof.MemberStacks

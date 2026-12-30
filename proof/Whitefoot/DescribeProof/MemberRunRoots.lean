@@ -108,6 +108,112 @@ theorem RunTurn.target (turn : RunTurn b env m u s f g x fs site fn es next)
       simp only [MemberAt.exchange, swapOwner, ite_eq_right away, ite_eq_right ne, ite_eq_right other]
   | _ => rfl
 
+/-- A binding at the reaching activation can be read from a different
+physical slot. The slot test concerns the name itself. The last condition
+concerns only references into this family carried by its value. -/
+theorem RunTurn.baseRoot (turn : RunTurn b env m u s f g x fs site fn es next)
+    (h : Located b.code m) (post : Located b.code u) (reach : Reaches b env (Machine.start b) m)
+    (copies : Copies.All m) (allocated : TargetsAllocated m)
+    (index : es[j]? = some e) (inside : e.1.inside = some w)
+    (base : w.base = reaching g.point.inside g.act) (member : (childAct m g j, w) ∈ u.running)
+    (n : String) (ordinary : ∀ z, "%arg." ++ z ≠ n)
+    (source : n ∈ g.point.refs.map Prod.fst ∨
+      (w.seen.lookup n = some (homeIn g.point.inside g.act n) ∧ n ∉ w.bound) ∨
+      m.store.root? (.binding (homeIn g.point.inside g.act n) n) = none)
+    (targets : ∀ v, m.store.root? (.binding (homeIn g.point.inside g.act n) n) = some v →
+      ∀ a name, .binding a name ∈ v.rootsNamed → (a = w.base ∨ a = homeIn g.point.inside g.act name) →
+        w.keeps name = false ∧ w.seen.lookup name = some (homeIn g.point.inside g.act name)) :
+    (u.asStatements b.code).store.root? (.binding w.base n) =
+      (m.asStatements b.code).store.root? (.binding w.base n) := by
+  obtain ⟨xs, ys, split⟩ := List.append_of_mem member
+  have place := MemberSelections.home split (post.apart split) n
+  simp only [MemberAt.place, Place.binding, ↓reduceIte] at place
+  have before := turn.oldHome h n
+  rw [← base] at before
+  refine viewedRoot turn.sites before (congrArg Place.root place)
+    (turn.slot reach h copies index inside n ordinary source) ?_
+  intro v get t mem
+  apply turn.target h post reach index inside base member
+  · rintro a name rfl
+    exact allocated _ v get a name mem
+  · rintro a name rfl
+    exact targets v get a name mem
+
+theorem Located.mapsFamily {c : SiteCode} (h : Located c m) {a d base : ActId} {n name : String}
+    (family : Family m base d) (eq : viewNames m.running (.binding d name) = .binding a n) :
+    Family m base a := by
+  suffices ∀ zs : Members, zs ⊆ m.running → ∀ b, Family m base b →
+      viewNames zs (.binding b name) = .binding a n → Family m base a from
+    this _ (List.Subset.refl _) d family eq
+  intro zs
+  induction zs with
+  | nil =>
+    intro b old same
+    change Root.binding b name = .binding a n at same
+    cases same
+    exact old
+  | cons z zs ih =>
+    intro sub b old same
+    have tail : zs ⊆ m.running := fun _ hz => sub (List.mem_cons_of_mem _ hz)
+    obtain ⟨here, homes⟩ := h.family (sub List.mem_cons_self)
+    simp only [viewNames, Function.comp_apply, MemberAt.exchange, swapOwner] at same
+    split at same
+    · rename_i hit
+      have e := h.unique (hit ▸ old : Family m base z.2.base) here
+      exact ih tail _ (e.symm ▸ homes name) same
+    · split at same
+      · rename_i hit
+        have e := h.unique old (hit.symm ▸ homes name : Family m z.2.base b)
+        have kept : Family m base z.2.base := by rw [e]; exact here
+        exact ih tail _ kept same
+      · exact ih tail _ old same
+
+/-- An old binding outside the launch family whose value is owned, or
+which holds no value, has no internal names to transport. -/
+theorem RunTurn.externalRoot (turn : RunTurn b env m u s f g x fs site fn es next)
+    (h : Located b.code m) (post : Located b.code u) (reach : Reaches b env (Machine.start b) m)
+    (index : es[j]? = some e) (inside : e.1.inside = some w)
+    (base : w.base = reaching g.point.inside g.act) (member : (childAct m g j, w) ∈ u.running)
+    {a : ActId} (n : String) (bound : Allocated m a) (outside : ¬ Family m w.base a)
+    (plain : ∀ v, (m.asStatements b.code).store.root? (.binding a n) = some v → v.targets = none) :
+    (u.asStatements b.code).store.root? (.binding a n) =
+      (m.asStatements b.code).store.root? (.binding a n) := by
+  obtain ⟨q, eq⟩ := runningPreimage m.running (.binding a n)
+  have old : ∀ d name, q = .binding d name → Allocated m d := by
+    rintro d name rfl
+    by_cases live : d ∈ m.store.acts
+    · exact h.inv.inv.acts _ live
+    have same := (Root.binding.inj ((h.absent live name).symm.trans eq)).1
+    exact same.symm ▸ bound
+  have stay : viewNames u.running q = viewNames m.running q := by
+    refine turn.target h post reach index inside base member old ?_
+    rintro d name rfl hit
+    have hx := List.mem_of_find?_eq_some turn.running.lookup
+    have top : g ∈ x.frames := by rw [turn.running.frames]; exact List.mem_cons_self
+    have loc := locations (h.stack x hx) top
+    exfalso
+    apply outside
+    have family : Family m w.base d := by
+      rw [base]
+      rcases hit with dbase | dhome
+      · rw [dbase, base]
+        exact ⟨x, hx, loc.1⟩
+      · rw [dhome]
+        exact ⟨x, hx, (loc.2 name).base⟩
+    exact h.mapsFamily family eq
+  refine viewedRoot turn.sites eq (stay.trans eq) (turn.oldRoot reach h old) ?_
+  intro v get t mem
+  have named := Store.root?_renamed (viewNames_injective m.running) m.store q
+  rw [eq, get, Option.map_some] at named
+  have owned := plain (v.renamed (viewNames m.running)) (by
+    simp only [Machine.asStatements, turn.sites, Bool.false_eq_true, ↓reduceIte, Machine.asSource, named])
+  cases v with
+  | owned => cases mem
+  | ref | range => cases owned
+
+#print axioms RunTurn.baseRoot
+#print axioms RunTurn.externalRoot
+
 #print axioms RunTurn.noExchange
 #print axioms RunTurn.nonbinding
 #print axioms RunTurn.target
