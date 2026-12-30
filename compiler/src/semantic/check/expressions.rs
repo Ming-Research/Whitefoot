@@ -2234,7 +2234,7 @@ impl<'unit> TypeContext<'unit> {
     }
 
     pub(super) fn checked_type_name(&self, ty: CheckedType) -> Result<String, CheckStop> {
-        Ok(self.type_display(ty, &mut DisplayMemo::default())?.text)
+        Ok(self.type_display(ty, &mut DisplayMemo::default())?.text())
     }
 
     // Limit the memo to one request. A pending function reference can gain
@@ -2244,21 +2244,12 @@ impl<'unit> TypeContext<'unit> {
         ty: CheckedType,
         memo: &mut DisplayMemo,
     ) -> Result<TypeDisplay, CheckStop> {
+        #[cfg(test)]
+        super::instance_work::add(|c| c.diagnostic += 1);
         if let Some(display) = memo.names.get(&ty) {
-            #[cfg(test)]
-            super::instance_work::add(|c| {
-                c.diagnostic += 1;
-                c.display_bytes += display.text.len();
-            });
             return Ok(display.clone());
         }
         let display = self.render_type(ty, memo)?;
-        #[cfg(test)]
-        super::instance_work::add(|c| {
-            c.diagnostic += 1;
-            // The caller and the memo each receive a string.
-            c.display_bytes += 2 * display.text.len();
-        });
         memo.names.insert(ty, display.clone());
         Ok(display)
     }
@@ -2531,7 +2522,7 @@ impl<'unit> TypeContext<'unit> {
             match self
                 .generic_argument_spellings(&template.generic_parameters, &signature.substitution, &mut DisplayMemo::default())?
             {
-                Some(arguments) => format!("{}::<{}>", name, arguments.iter().map(|arg| arg.text.as_str()).collect::<Vec<_>>().join(", ")),
+                Some(arguments) => format!("{}::<{}>", name, arguments.iter().map(TypeDisplay::text).collect::<Vec<_>>().join(", ")),
                 None => name.to_owned(),
             },
         )

@@ -2287,7 +2287,7 @@ impl<'unit> TypeContext<'unit> {
                     // Keep small names and module-qualified declarations readable.
                     // Never substitute a local inventory number into a stable key.
                     let mut text = child.into_string();
-                    if text.len() > 128 && let Some(start) = text.find('<') {
+                    if text.len() > 64 && let Some(start) = text.find('<') {
                         #[cfg(test)]
                         super::instance_work::add(|c| c.identity_bytes += text.len());
                         let digest = crate::spec::sha256::digest(text.as_bytes());

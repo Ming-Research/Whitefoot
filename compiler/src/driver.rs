@@ -491,7 +491,7 @@ impl CompilationFailure {
                 _ => fallback(),
             }
         }
-        let name = type_name(program, ty).text;
+        let name = type_name(program, ty).text();
         let layout = match (size, alignment) {
             (Some(size), Some(alignment)) => {
                 format!("size {size} bytes, alignment {alignment} bytes")

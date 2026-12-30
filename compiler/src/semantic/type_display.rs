@@ -6,51 +6,92 @@ pub(crate) const WRITTEN_ARGUMENTS: usize = 1_000;
 
 /// A shortened type makes every enclosing type list too long. A function
 /// argument instead enters the list with its own already bounded spelling.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct TypeDisplay {
-    pub(crate) text: String,
-    shortened: bool,
+#[derive(Clone)]
+pub(crate) struct TypeDisplay(std::sync::Arc<Spelling>);
+
+struct Spelling {
+    name: String,
+    arguments: Vec<TypeDisplay>,
+    bytes: usize,
+    digest: std::sync::OnceLock<[u8; 32]>,
 }
 
 impl TypeDisplay {
     pub(crate) fn written(text: String) -> Self {
-        Self { text, shortened: false }
+        Self::applied(text, Vec::new())
     }
 
     pub(crate) fn applied(name: impl Into<String>, arguments: Vec<Self>) -> Self {
-        // Extend the qualified name in place, or copy a borrowed name once.
-        let mut text = name.into();
-        if arguments.is_empty() {
-            return Self::written(text);
-        }
-        let mut bytes = (arguments.len() - 1).saturating_mul(2);
+        let name = name.into();
+        #[cfg(test)]
+        super::instance_work::add(|c| c.display_bytes += name.len());
+        let mut bytes = name.len();
         for argument in &arguments {
-            bytes = bytes.saturating_add(argument.text.len());
+            // Two delimiters and two bytes between adjacent arguments.
+            bytes = bytes.saturating_add(2).saturating_add(argument.0.bytes);
         }
-        let shortened = bytes > WRITTEN_ARGUMENTS || arguments.iter().any(|arg| arg.shortened);
-        text.push('<');
-        if shortened {
+        Self(std::sync::Arc::new(Spelling {
+            name, arguments, bytes, digest: Default::default(),
+        }))
+    }
+
+    fn digest(&self) -> &[u8; 32] {
+        self.0.digest.get_or_init(|| {
             use sha2::{Digest, Sha256};
             let mut hash = Sha256::new();
-            for arg in arguments {
-                hash.update((arg.text.len() as u64).to_be_bytes());
-                hash.update(arg.text.as_bytes());
+            hash.update((self.0.name.len() as u64).to_be_bytes());
+            hash.update(self.0.name.as_bytes());
+            for argument in &self.0.arguments {
+                hash.update(argument.digest());
             }
-            let description = argument_description(&hash.finalize());
-            text.push_str(&description);
+            hash.finalize().into()
+        })
+    }
+
+    // Only render descendants when the entire list fits. Every ancestor
+    // sees the original length even if the child would be abbreviated.
+    fn append(&self, out: &mut String) {
+        let node = &self.0;
+        out.push_str(&node.name);
+        if node.arguments.is_empty() {
+            return;
+        }
+        out.push('<');
+        if node.bytes - node.name.len() - 2 > WRITTEN_ARGUMENTS {
+            out.push_str(&argument_description(self.digest()));
         } else {
-            text.reserve(bytes + 1);
-            for (index, argument) in arguments.iter().enumerate() {
+            for (index, argument) in node.arguments.iter().enumerate() {
                 if index != 0 {
-                    text.push_str(", ");
+                    out.push_str(", ");
                 }
-                text.push_str(&argument.text);
+                argument.append(out);
             }
         }
-        text.push('>');
-        Self { text, shortened }
+        out.push('>');
+    }
+
+    pub(crate) fn text(&self) -> String {
+        let mut out = String::new();
+        self.append(&mut out);
+        #[cfg(test)]
+        super::instance_work::add(|c| c.display_bytes += out.len());
+        out
     }
 }
+
+impl std::fmt::Debug for TypeDisplay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&self.text(), f)
+    }
+}
+
+impl PartialEq for TypeDisplay {
+    fn eq(&self, other: &Self) -> bool {
+        self.text() == other.text()
+    }
+}
+
+impl Eq for TypeDisplay {}
 
 pub(crate) fn argument_description(digest: &[u8]) -> String {
     let mut words = "arguments too long to write out, digest ".to_owned();
