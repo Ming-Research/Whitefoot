@@ -152,14 +152,14 @@ theorem partsDirect_iff {src : Source} : PartsMovedDirectly src ↔ partsDirect 
     rw [stands] at at_
     exact List.all_eq_true.mp (List.all_eq_true.mp at_ e he) a ha
 
-/-- What the kernel decides of a source that writes no invariant, no
-separation certificate and no range parameter, and its reading. -/
+/-- What a reading must establish for a source without invariants or
+separation certificates, including the layout of its range parameters. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   names : (src.fns.map (·.name)).Nodup
   roots : ∀ f ∈ src.fns, (bindingRoots f).Nodup
   entries : (src.fns.all (entryRead sp)) = true
   calls : (src.fns.all (declaredRead sp)) = true
-  noRanges : (src.fns.all fun f => (sp.entry f).all fun sig => sig.ranges.isEmpty) = true
+  listed : ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → sig.formed = true → sig.ListsRuns
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
   rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
   borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
@@ -177,7 +177,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
 
 /-- The two whole programs resolve calls in the source or the operation
 table. Neither maps a call position to a supplied instance. -/
-private theorem noInstances {src : Source} {prm : RowParams}
+theorem noInstances {src : Source} {prm : RowParams}
     (empty : ∀ caller offset, prm.target caller offset = none) : InstanceArgumentsWritten src prm := by
   intro pt f pi marked e t as _ _ _ inst
   obtain ⟨offset, found⟩ := instanceOf?_target inst
@@ -185,16 +185,26 @@ private theorem noInstances {src : Source} {prm : RowParams}
   cases found
 
 omit [DecidableEq σ.Ty] in
-private theorem noInstanceResults {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+theorem noInstanceResults {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     (empty : ∀ caller offset, prm.target caller offset = none) : InstanceResultsRead src prm sp := by
   intro f _ x _ t as d inst
   obtain ⟨offset, found⟩ := instanceOf?_target inst
   rw [empty] at found
   cases found
 
+omit [DecidableEq σ.Ty] in
+theorem listed_of_no_ranges {src : Source} {sp : SourceStateParams σ}
+    (empty : (src.fns.all fun f => (sp.entry f).all fun sig => sig.ranges.isEmpty) = true) :
+    ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → sig.formed = true → sig.ListsRuns := by
+  intro f hf sig entered _ x t ty _ ranged
+  have none := List.all_eq_true.mp empty f hf
+  rw [entered, Option.all_some, List.isEmpty_iff] at none
+  rw [none] at ranged
+  cases ranged
+
 /-- What the kernel decides, and what holds of a reading at every state,
-value and type, make a reading that is true of a source without invariants,
-separation certificates and range parameters. -/
+value and type, make a reading that is true of a source without invariants
+or separation certificates. -/
 theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (facts : ReadingFacts (readSource tree) prm sp)
     (instances : InstanceArgumentsWritten (readSource tree) prm)
@@ -302,12 +312,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rw [hd, he] at h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact ⟨sig, rfl, h.1.1, called f hf d sig hd he h.1.1, h.1.2, h.2⟩
-  listed := by
-    intro f hf sig entered _ x t ty _ ranged
-    have none := List.all_eq_true.mp facts.noRanges f hf
-    rw [entered, Option.all_some, List.isEmpty_iff] at none
-    rw [none] at ranged
-    cases ranged
+  listed := facts.listed
   routeNames := by
     intro _ _ _ _ _ _ _ b _
     rw [constants b.bound]
@@ -682,7 +687,7 @@ theorem firstCaseReadingFacts :
   roots := by decide +kernel
   entries := by decide +kernel
   calls := by decide +kernel
-  noRanges := by decide +kernel
+  listed := listed_of_no_ranges (by decide +kernel)
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel
@@ -802,7 +807,7 @@ theorem secondCaseReadingFacts :
   roots := by decide +kernel
   entries := by decide +kernel
   calls := by decide +kernel
-  noRanges := by decide +kernel
+  listed := listed_of_no_ranges (by decide +kernel)
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel
