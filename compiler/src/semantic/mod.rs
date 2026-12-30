@@ -16,6 +16,7 @@ mod goal;
 pub(crate) mod kernel;
 pub(crate) mod model;
 mod obligations;
+mod order_key;
 pub(crate) mod overlap;
 mod place_graph;
 mod place_render;

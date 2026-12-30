@@ -1,6 +1,8 @@
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::HashSet;
+use std::sync::Arc;
+use crate::semantic::order_key::OrderKey;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
@@ -1960,18 +1962,27 @@ impl<'unit> TypeContext<'unit> {
         )
     }
     /// The static order of concrete state types; object identity orders a type group.
-    pub(super) fn atomic_type_order(&self, ty: CheckedType) -> Result<Vec<String>, CheckStop> {
+    pub(super) fn atomic_type_order(&self, ty: CheckedType) -> Result<Arc<OrderKey<String>>, CheckStop> {
+        if let Some(key) = self.identities.atomic.borrow().get(&ty) {
+            return Ok(key.clone());
+        }
+        let key = Arc::new(self.build_atomic_order(ty)?);
+        self.identities.atomic.borrow_mut().insert(ty, key.clone());
+        Ok(key)
+    }
+
+    fn build_atomic_order(&self, ty: CheckedType) -> Result<OrderKey<String>, CheckStop> {
         use super::super::model::{FloatType, WindowShape};
         use super::generics::GenericArgument;
-        let mut result = Vec::new();
+        let mut result = OrderKey::default();
         let (rank, element) = match ty {
             CheckedType::Integer(i) => (i as u32, None),
             CheckedType::Float(FloatType::F32) => (8, None),
             CheckedType::Float(FloatType::F64) => (9, None),
             CheckedType::Unit => (10, None),
             CheckedType::Array { element, length } => {
-                result.extend(self.atomic_type_order(self.elements[element.0 as usize])?);
-                result.push(self.atomic_const_order(length)?);
+                result.append(self.atomic_type_order(self.elements[element.0 as usize])?);
+                result.local.push(self.atomic_const_order(length)?);
                 (11, None)
             }
             CheckedType::Buffer { element } => (11, Some(element)),
@@ -1980,9 +1991,9 @@ impl<'unit> TypeContext<'unit> {
                 element,
                 capacity,
             } => {
-                result.extend(self.atomic_type_order(self.elements[element.0 as usize])?);
+                result.append(self.atomic_type_order(self.elements[element.0 as usize])?);
                 if let Some(capacity) = capacity {
-                    result.push(self.atomic_const_order(capacity)?);
+                    result.local.push(self.atomic_const_order(capacity)?);
                 }
                 (
                     match shape {
@@ -1999,7 +2010,7 @@ impl<'unit> TypeContext<'unit> {
             CheckedType::Bool => (23, None),
             CheckedType::Nominal(id) => {
                 if let CheckedNominalKind::Box { content, .. } = self.nominals[id.0 as usize].kind {
-                    result.push(
+                    result.local.push(
                         if content.is_frozen() {
                             "019"
                         } else {
@@ -2007,7 +2018,7 @@ impl<'unit> TypeContext<'unit> {
                         }
                         .to_owned(),
                     );
-                    result.extend(self.atomic_type_order(content.read())?);
+                    result.append(self.atomic_type_order(content.read())?);
                     return Ok(result);
                 }
                 if let Some((template, substitution)) =
@@ -2027,23 +2038,23 @@ impl<'unit> TypeContext<'unit> {
                         "ScanStep" => 29,
                         _ => 100,
                     };
-                    result.push(format!("{rank:03}"));
+                    result.local.push(format!("{rank:03}"));
                     if rank == 100 {
                         let base = self
                             .declarations
                             .module_symbol_base(template.declaration, &template.name);
                         let (module, name) = base.rsplit_once('.').unwrap_or(("", base.as_str()));
-                        result.push(module.to_owned());
-                        result.push(name.to_owned());
+                        result.local.push(module.to_owned());
+                        result.local.push(name.to_owned());
                     }
                     for (key, argument) in substitution.entries() {
                         match argument {
-                            GenericArgument::Type(t) => result.extend(self.atomic_type_order(*t)?),
+                            GenericArgument::Type(t) => result.append(self.atomic_type_order(*t)?),
                             GenericArgument::Const(value) => {
-                                result.push(self.atomic_const_order(*value)?)
+                                result.local.push(self.atomic_const_order(*value)?)
                             }
                             GenericArgument::Function(_) => {
-                                result.push(self.stable_argument_spelling(*key, *argument)?)
+                                result.local.push(self.stable_argument_spelling(*key, *argument)?)
                             }
                         }
                     }
@@ -2051,14 +2062,14 @@ impl<'unit> TypeContext<'unit> {
                 }
                 match self.prelude_type(id) {
                     Some(PreludeType::Option(t)) => {
-                        result.push("024".to_owned());
-                        result.extend(self.atomic_type_order(t)?);
+                        result.local.push("024".to_owned());
+                        result.append(self.atomic_type_order(t)?);
                         return Ok(result);
                     }
                     Some(PreludeType::Result(a, b)) => {
-                        result.push("025".to_owned());
-                        result.extend(self.atomic_type_order(a)?);
-                        result.extend(self.atomic_type_order(b)?);
+                        result.local.push("025".to_owned());
+                        result.append(self.atomic_type_order(a)?);
+                        result.append(self.atomic_type_order(b)?);
                         return Ok(result);
                     }
                     Some(PreludeType::Overflow) => (26, None),
@@ -2067,16 +2078,16 @@ impl<'unit> TypeContext<'unit> {
                     Some(PreludeType::ScanStep) => (29, None),
                     Some(PreludeType::DecisionState) => (30, None),
                     _ => {
-                        result.push(self.checked_type_name(ty)?);
+                        result.local.push(self.checked_type_name(ty)?);
                         (100, None)
                     }
                 }
             }
             _ => (101, None),
         };
-        result.insert(0, format!("{rank:03}"));
+        result.prepend(format!("{rank:03}"));
         if let Some(element) = element {
-            result.extend(self.atomic_type_order(self.elements[element.0 as usize])?);
+            result.append(self.atomic_type_order(self.elements[element.0 as usize])?);
         }
         Ok(result)
     }

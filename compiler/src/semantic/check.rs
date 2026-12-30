@@ -639,6 +639,7 @@ struct TypeContext<'unit> {
     prelude_types: Vec<Option<PreludeType>>,
     nominal_templates: Vec<NominalTemplate>,
     nominal_templates_by_declaration: HashMap<DeclarationId, usize>,
+    identities: generics::TypeIdentities,
     nominals_by_declaration: HashMap<DeclarationId, NominalInstances>,
     constructor_templates_by_declaration: HashMap<DeclarationId, ConstructorTemplate>,
     signatures: Vec<FunctionSignature>,
@@ -3276,6 +3277,7 @@ impl<'unit> TypeContext<'unit> {
             #[cfg(test)]
             contradictions: Default::default(),
             functions_by_declaration: Default::default(),
+            identities: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),
         }
