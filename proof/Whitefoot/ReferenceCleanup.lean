@@ -319,8 +319,7 @@ theorem Stored.step {src : StepSource}
     | cons p rest =>
       rw [ReplaySteps.commitOf move raw]
       change Stored c.code u.store ∧ LocalSteps u
-      have running : x.completed ≠ true := by simp [active]
-      simp only [stepStrand, live, lookup, running, room, owes, Bool.false_eq_true, ↓reduceIte] at raw
+      rw [stepStrand_pending live lookup active room owes] at raw
       have after := LocalSteps.pending localSteps mem owes raw
       refine ⟨?_, after⟩
       have plain := (localSteps x mem).queue
