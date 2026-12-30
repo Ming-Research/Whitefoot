@@ -107,6 +107,18 @@ theorem Through.trans {a b d : List (Machine P)}
   · exact h.present n prior left (List.suffix_of_suffix_length_le right g.ordered le)
   · exact g.present n prior (List.suffix_of_suffix_length_le g.ordered right le) right
 
+/-- Compose only where both intervals share the entire intermediate
+history and the frame occupying the intermediate position. -/
+theorem Same.trans {a b d : List (Machine P)} {s t u : StrandId}
+    {x y z : Strand P} {f g h : Frame P}
+    (left : Same a b s t x y f g) (right : Same b d t u y z g h) :
+    Same a d s u x z f h := by
+  refine ⟨right.strand.trans left.strand, right.depth.trans left.depth,
+    right.number.trans left.number, left.through.trans ?_⟩
+  have next := right.through
+  rw [left.strand, left.depth, left.number] at next
+  exact next
+
 /-- A live slot at the final cut has the same ordinal as at an earlier
 cut exactly when it never disappeared in between. -/
 theorem born_iff (first : slot.born? (m :: before) = some k) :

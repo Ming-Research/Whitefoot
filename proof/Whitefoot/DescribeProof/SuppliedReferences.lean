@@ -218,14 +218,10 @@ theorem suppliedReferencesValid :
   -- the activation is of the strand that returns
   have ex₀ := execution_suffix _ m₀ before so'.execution entered.within
   obtain ⟨reached₀, _⟩ := (h.runsAt free (newest_reached ex₀)).owned
-  obtain ⟨reached, _⟩ := (h.runsAt free (newest_reached so'.execution)).owned
   obtain ⟨_, live₀, found₀, _, _, rest₀, frames₀⟩ := entered.run.began
   have own₀ : f₀.act.1 = s₀ := (ExitHistory.frame_ids reached₀ live₀ (List.mem_of_find?_eq_some found₀) f₀
     (by rw [frames₀]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found₀)
-  have own : k.act.1 = s := (ExitHistory.frame_ids reached live (List.mem_of_find?_eq_some found) k
-    (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
-  have same := entered.run.act
-  obtain rfl : s₀ = s := by rw [← own₀, ← own, same]
+  obtain rfl : s₀ = s := entered.stays.strand.symm
   -- its entry bound the reference
   obtain ⟨v, ts, given, copy, targets⟩ := entered.references x xty param
   refine (kept_at_return (sig := sig) (xty := xty) h free so'.execution returns run entered.stays own₀ entered.bound
