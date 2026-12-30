@@ -58,4 +58,52 @@ theorem saved_selection (carried : Carried S T v w)
   have atReturn := selected_after_update carried held type saved walk
   exact Option.some.inj ((selected_through atReturn.1 atReturn.2.1 selected).symm.trans atReturn.2.2)
 
+/-- The saved result lies under an entry of this parameter at the
+calling turn. The standing of the entry in the returned store is separate. -/
+theorem selected_result_entry {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt}
+    {i j n : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {view : BodyView R.BodyTy}
+    {o : OverlapAt R.BodyTy} {q : SPt} {before after first rest : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {initial state : State (R.setting src)}
+    {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {strand : Strand SourcePt}
+    {act : ActId} {store : Store} {events : List RowEvent} {ctl : Control SourcePt} {dest : Place}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s act made earlier g strand store events ctl)
+    {tail : Row SourcePt} {acc : List RowEvent} {atTail : Store}
+    (reached : RowPrefix strand.reach (Code.rowAt (R.code src) g.point g.act) made.store tail atTail acc)
+    (update : UpdateTail dest tail) (returns : ∀ name vs status z, ctl ≠ .endExecution name vs status z)
+    (node : OwnWriteApart.NodeRow R w src made g i j body fn view n o)
+    (at_ : ArgumentsAt R src made earlier s g q before info after initial inputs a1 args)
+    {ref path kind ver} (cut : after = first ++ .through ref path kind ver :: rest)
+    (atCut : state = (callContinuation (R.setting src) (initial.applyAll before) info).applyAll first)
+    {u : SValuation} {t : RefTarget} {d : FormalReads}
+    (only : (state.targetsOf state.nodes.length ref).filter
+      (RefTarget.selected u (evalAll (R.setting src) u state)) = [t])
+    (formal : state.formal? t.root = some d)
+    {firstState : State (R.setting src)} {firstVal : SValuation} {fromStore toStore : Store}
+    {base : Held} {baseTy : (R.setting src).Ty} {result : Place}
+    (carried : Carried firstState state firstVal u)
+    (held : contentIn (evalAll (R.setting src) firstVal firstState) (firstState.canon ref) = some base)
+    (type : (firstState.tyOf (firstState.canon ref)).bind (R.setting src).referent = some baseTy)
+    (saved : selectedPlace (R.setting src) fromStore (contentIndex (evalAll (R.setting src) firstVal firstState))
+      baseTy base (path.canonical firstState.canon) = some dest)
+    (walk : SavedWalk (R.setting src) fromStore toStore (contentIndex (evalAll (R.setting src) firstVal firstState))
+      baseTy base (path.canonical firstState.canon) dest)
+    (selected : throughPlace (R.setting src) state u toStore ref t path = some result) :
+    result = dest ∧ ∃ e ∈ fn.boundary.row, e.cat = .writes ∧ e.root = d.parameter ∧
+      ∃ z ∈ (w.realization src).placesAt made g (w.views.name i) n ⟨.refParam e.root, e.steps⟩,
+        z.covers result = true := by
+  letI := R.bodyTypes src
+  have single := update_destination row reached update returns
+  have eq := saved_selection carried held type saved walk selected
+  obtain ⟨p, written, root, _, _, cuts⟩ :=
+    selected_result_cuts h free so row single node at_ cut atCut only formal
+  refine ⟨eq, ?_⟩
+  rw [eq]
+  exact declared_result node.eff2 node.bound written root cuts
+
 end Kernel.DescribeProof.Returns
