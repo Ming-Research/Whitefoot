@@ -103,7 +103,7 @@ private theorem returnedCut {r : StrandReach} {s t : Store} {row : Row SourcePt}
     rw [ih.1] at advance
     cases advance
 
-theorem iterationCut {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+private theorem cutAtFor {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
     {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
     (L : MemberLaunch code env ms p j st g es cs q y k)
@@ -111,8 +111,7 @@ theorem iterationCut {code : Started SiteCode} {env : Env} {ms : Nat → Machine
     (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
     {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
     (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
-    {h : HeaderInfo} {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
-    (counter : h.counted = some b)
+    {s : Tree} (atLoop : stmtAt fn.body site.first = some s) (form : s.stmt.prod = "for_stmt")
     {row : Row SourcePt} {t : Store} {events : List RowEvent}
     (cut : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store row t events) :
     f.point.phase ≠ 5 ∧
@@ -125,7 +124,6 @@ theorem iterationCut {code : Started SiteCode} {env : Env} {ms : Nat → Machine
   have same := Option.some.inj (source.symm.trans found)
   subst actual
   obtain ⟨_, _, pi, pos, ph, _, _, _, _, _, _, enter, _, _, entry, _⟩ := iteration
-  obtain ⟨s, _, atLoop, form, _⟩ := counts b counter
   let w := loopMember site.fn fn g.point.inside g.act site.first pi (g.point.refs.map (·.1))
   change f.point = w.next {fn := site.fn, pos := pos, phase := ph} at entry
   obtain ⟨body, block, start | empty⟩ := loopEntryCases atLoop form enter
@@ -153,6 +151,55 @@ theorem iterationCut {code : Started SiteCode} {env : Env} {ms : Nat → Machine
     rw [ret] at cut
     exact ⟨by change memberReturnPhase ≠ 5; decide, .inr (returnedCut cut)⟩
 
+theorem iterationCut {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {h : HeaderInfo} {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b)
+    {row : Row SourcePt} {t : Store} {events : List RowEvent}
+    (cut : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store row t events) :
+    f.point.phase ≠ 5 ∧
+      ((∃ body idx, blockAt fn.body (site.first ++ [0]) = some body ∧
+        firstRunnable body 0 = some idx ∧ f.point.pos = site.first ++ [0,idx] ∧ f.point.phase = 0) ∨
+       (row = .finish (.ret []) ∧ t = (ms (j+1)).store ∧ events = [])) := by
+  obtain ⟨s, _, atLoop, form, _⟩ := counts b counter
+  exact cutAtFor L batch lookup top atSite loop found atLoop form cut
+
+/-- The source site's formation supplies the function and the counted
+loop syntax. No typing or valuation of a new frame is used here. -/
+theorem formedIterationCut {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) (formed : SitesFormed code.code)
+    {row : Row SourcePt} {t : Store} {events : List RowEvent}
+    (cut : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store row t events) :
+    ∃ fn, code.code.base.source.fn? site.fn = some fn ∧ f.point.phase ≠ 5 ∧
+      ((∃ body idx, blockAt fn.body (site.first ++ [0]) = some body ∧
+        firstRunnable body 0 = some idx ∧ f.point.pos = site.first ++ [0,idx] ∧ f.point.phase = 0) ∨
+       (row = .finish (.ret []) ∧ t = (ms (j+1)).store ∧ events = [])) := by
+  obtain ⟨fn, found, _, sound⟩ := formed site (List.mem_of_find?_eq_some atSite)
+  have header : ∃ pi, posInfo fn site.first = some pi ∧ pi.stmt.prod = "for_stmt" := by
+    cases kind : site.form with
+    | run => exact (loop kind).elim
+    | loop | certified =>
+      simp only [kind] at sound
+      obtain ⟨pi, info, prod, _⟩ := sound
+      exact ⟨pi, info, prod⟩
+  obtain ⟨pi, info, prod⟩ := header
+  unfold posInfo at info
+  obtain ⟨s, atLoop, rfl⟩ := Option.map_eq_some_iff.mp info
+  exact ⟨fn, found, cutAtFor L batch lookup top atSite loop found atLoop prod cut⟩
+
 #print axioms iterationCut
+#print axioms formedIterationCut
 
 end Kernel.MemberEntry
