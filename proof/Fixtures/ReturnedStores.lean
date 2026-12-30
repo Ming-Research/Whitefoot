@@ -2,6 +2,7 @@ import Fixtures.BodyReturns
 import Fixtures.RowCover
 import Fixtures.States
 import Whitefoot.CallProof.Unopened
+import Whitefoot.DescribeProof.HeldReferences.WritePaths
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Typed
@@ -286,6 +287,46 @@ example : ¬ WaysKept.HeadsKept pair (pair.emptied [token]) emptyRange := by
   intro heads
   have same := heads token token (ov_covers_refl token) (.inr (by decide))
   exact absurd same.present (by decide)
+
+section RangeCopy
+
+open DescribeProof.HeldReferences StateProbe
+
+private def arrayTy := RelProbe.T.arr RelProbe.u64
+private def viewTy := RelProbe.T.projection RelProbe.u64
+private def container : Place := ⟨BodyReturns.other "p", []⟩
+
+/-- Empty runs retain an element type, even when no slot can be read. -/
+example : ReferentThere stSetting pair arrayTy emptyRange := by
+  have entered : captureTyped stSetting arrayTy (some .contiguous) pair count emptyRange = true := by
+    decide +kernel
+  have now : ReferentThere stSetting pair viewTy (.range count.run [] []) :=
+    ⟨_, rfl, List.nodup_nil, by simp, RelProbe.u64, rfl, by simp⟩
+  exact (range_copy entered (show stSetting.element arrayTy = stSetting.element viewTy from rfl) now).2
+
+/-- A selector is not another element. Only the captured element
+needs a typed value in the current store. -/
+example : ReferentThere stSetting pair arrayTy (.range container.run [count] [token]) := by
+  have entered : captureTyped stSetting arrayTy (some .contiguous) pair container
+      (.range container.run [count] [token]) = true := by decide +kernel
+  have now : ReferentThere stSetting pair viewTy (.range container.run [count] []) := by
+    refine ⟨_, rfl, by simp, ?_, RelProbe.u64, rfl, ?_⟩
+    · intro p hp
+      rw [List.mem_singleton.mp hp]
+      decide
+    · intro p hp
+      rw [List.mem_singleton.mp hp]
+      exact ⟨u 8, rfl, by decide +kernel⟩
+  exact (range_copy entered (show stSetting.element arrayTy = stSetting.element viewTy from rfl) now).2
+
+example : ¬ ReferentThere stSetting (pair.emptied [count]) arrayTy (.range container.run [count] [token]) := by
+  rintro ⟨_, _, _, _, _, _, each⟩
+  obtain ⟨w, found, _⟩ := each count List.mem_cons_self
+  have gone : ownedAt (pair.emptied [count]) count = none := by decide +kernel
+  rw [gone] at found
+  cases found
+
+end RangeCopy
 
 /-! A version can fill a vacant slot. The shape includes both the tag
 and the number of slots, and the path must fit even when the two
