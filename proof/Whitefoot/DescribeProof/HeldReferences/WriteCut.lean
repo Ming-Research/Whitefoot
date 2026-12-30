@@ -38,6 +38,33 @@ theorem edge_selected_values (h : DescribePremises w permits src env start recei
   exact cases_.values (FormalsApart.runsKnown covered acceptedCodeFormed h.static) h.accepts
     origin listed taken (cases_.lasts listed a)
 
+/-- Standing points and in-place continuations both have typed
+live references before the first act of the transfer. -/
+theorem version_start_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
+    {p : SPt} {acts : List (Act (R.setting src))}
+    (listed : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (origin : VersionStart R src m prior p S a held) :
+    ∀ u, held u → CoversUnder (R.setting src) S a u → AtPoint True S u a := by
+  have know := FormalsApart.runsKnown covered formed h.static
+  have keeps := ways R w permits src env start received h free m prior so
+  have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
+  have returns := return_points h covered formed free so keeps plain types
+    (returning_validity h covered formed free so.execution)
+  have typed := typesReferents_of covered formed ways R w permits src env start received h free m prior so
+    plain.1 plain.2
+  rcases origin with ⟨state, strand, act, stands⟩ | ⟨strand, frame, rfl, edge⟩
+  · exact standing_points h covered free so know keeps plain types returns stands S state
+  · obtain ⟨_, _, _, _, _, _, initial⟩ := edge_origin env start know h.accepts plain h.validity
+      (fun _ _ _ stands U state u hu cv =>
+        (standing_points h covered free so know keeps plain types returns stands U state u hu cv).1)
+      listed edge
+    intro u hu cv
+    exact ⟨(initial u hu cv).2.1, fun _ => (initial u hu cv).2.2 typed⟩
+
 /-- A point and an in-place continuation both supply a typed
 origin. Propagate it only through the prefix preceding the write. -/
 theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
