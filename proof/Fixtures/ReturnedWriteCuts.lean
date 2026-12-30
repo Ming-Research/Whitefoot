@@ -81,6 +81,23 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation
   returned_observed_edit ret formal cap root type mode whole elem hz listed hit
     (fun q mem covers => by rw [below q mem] at covers; cases covers)
 
+-- Ask for occupancy only at original slots explicitly selected by
+-- the call, and in the actual end store, before supplying a valuation.
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {r old : String} {d : FormalReads} {ty : σ.Ty} {base : RunBase} {es keys : List Place}
+    {last : Store} (laws : StateLaws σ) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (stored : ∀ z ∈ es, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true) :
+    ∀ z ∈ es, ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = true →
+      (ownedAt b.store z).isSome = true :=
+  returned_slot_from_end laws formed cover ret formal cap root type atEnd stored
+
+#print axioms Kernel.ReferentVersions.covering_slot_eq
+#print axioms Kernel.ReferentVersions.returned_slot_from_end
 #print axioms Kernel.ReferentVersions.RowStart.returned_observed_range
 #print axioms Kernel.ReferentVersions.returned_observed_slot
 #print axioms Kernel.ReferentVersions.RowStart.changed_range
