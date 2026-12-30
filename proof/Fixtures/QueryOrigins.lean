@@ -14,7 +14,7 @@ private def idleBody : Body String :=
 
 private def reflexiveQuery : Query String := .le Element.subscript Element.subscript
 
-#guard prOfStates ObligationProblem.derives heads [idleBody] (fun _ _ => some Element.head) 0 0 reflexiveQuery
+#guard prOfStates ObligationProblem.derives HeaderIdentity.heads [idleBody] (fun _ _ => some Element.head) 0 0 reflexiveQuery
 #guard !generated OwnFixture.cells (fun _ _ => true) idleBody 0 reflexiveQuery
 end
 
