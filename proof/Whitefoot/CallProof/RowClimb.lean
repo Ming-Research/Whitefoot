@@ -133,6 +133,17 @@ end
 
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
 
+/-- The last selection as well as the cuts used to climb the row.
+A summary can have steps beyond its anchor. -/
+def FullNode (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame P)
+    (S : Store) (fn : String) (i : Nat) (b : BodyView T) (write : Bool) (d : Place) : Prop :=
+  i < b.nodes.length ∧ ∃ X ∈ nodeContributes prog b i, (∃ z, X.path.root = .refParam z) ∧
+    (write = true → X.write = true) ∧
+    (r.states fn i).CoversDuring (r.val m fr) S fr.act (r.targets m fr) write
+      (X.path.upTo (anchorSteps X.path.steps).length) d ∧
+    ∃ l ∈ (r.states fn i).reached write X.path,
+      Hit (r.states fn i).tc (r.val m fr) S fr.act (r.targets m fr) write d l.duringCall
+
 /-- Outstanding source obligation for #2345 at an individual handback access.
 The call cover still requires Executing. A member-end marker alone gives
 no such node. Keep this local pending the attribution of outer writes. -/
@@ -147,7 +158,7 @@ def HandBackSource (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     PassedTo c env r ms p fr.act t a.place →
     ∃ q z g fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s z g ∧ g.act = fr.act ∧
       AtNode prog r g.point fn i f b ∧ Executing c env ms p fr.act q s z g t s fr.act ∧
-      NodeReaches prog r (ms q) g (ms q).store fn i b a.writes a.place
+      FullNode prog r (ms q) g (ms q).store fn i b a.writes a.place
 
 /-- What `rowCoveredFromStart` takes of one execution and its program. -/
 structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :

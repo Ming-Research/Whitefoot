@@ -117,7 +117,7 @@ theorem RowPremises.running_source (R : RowPremises prog c r env ms p)
     R.current_entry (Nat.le_refl t) run at_
       ⟨bound, X, mem, root, wr, covers_same (fun r => (recall_self r).symm) cov⟩⟩
 
-/-- Reuse the same five sources as the row proof. Reductions and
+/-- Reuse the same sources as the row proof. Reductions and
 atomic guards execute in callees, where their row entries suffice. -/
 theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     (L : MemberLaunch c env ms p j st g members cells next y k)
@@ -136,11 +136,17 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     rintro ⟨z, hz, fr, hf, rfl⟩
     exact ⟨z, hz, fr, hf, .self⟩
   rcases R.base_cause lt made named begins hp no (passed.under above) with
-      ⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ | ⟨res, _⟩ | ⟨_, dest⟩ |
+      (⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ |
+       ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, full⟩) | ⟨res, _⟩ | ⟨_, dest⟩ |
       ⟨red, now, q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ |
       ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩
   · exact R.running_source L lt made early ys fresh run mine at_ above passed
       (fun first => summary z fr fn i f b run first at_)
+  · by_cases first : fr.act = (y, 0)
+    · exact .inl ⟨q, s, z, fr, fn, i, f, b, qt, run, first, at_, full.recalled⟩
+    exact .inr ⟨first, q, fr.act, qt, above, use (running_has run), first,
+      R.current_entry (Nat.le_refl q) run at_
+        (full.recalled.anchor.less (w := false) (fun h => nomatch h) (ov_covers_refl _))⟩
   · obtain ⟨_, look, act⟩ := made.actor
     exact result (Nat.le_of_lt (begun_later R.run begins hp .self tp
       (actor_allocated (R.run.started tp) (List.mem_of_find?_eq_some look) act))) res

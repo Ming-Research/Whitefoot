@@ -146,17 +146,6 @@ def NodePath (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame
   i < b.nodes.length ∧ ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (w = true → y.write = true) ∧
     (r.states fn i).CoversDuring (r.val m fr) S fr.act (r.targets m fr) w (y.path.upTo (anchorSteps y.path.steps).length) d
 
-/-- The last selection as well as the cuts used to climb the row.
-A summary can have steps beyond its anchor. -/
-def FullNode (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame P)
-    (S : Store) (fn : String) (i : Nat) (b : BodyView T) (write : Bool) (d : Place) : Prop :=
-  i < b.nodes.length ∧ ∃ X ∈ nodeContributes prog b i, (∃ z, X.path.root = .refParam z) ∧
-    (write = true → X.write = true) ∧
-    (r.states fn i).CoversDuring (r.val m fr) S fr.act (r.targets m fr) write
-      (X.path.upTo (anchorSteps X.path.steps).length) d ∧
-    ∃ l ∈ (r.states fn i).reached write X.path,
-      Hit (r.states fn i).tc (r.val m fr) S fr.act (r.targets m fr) write d l.duringCall
-
 omit [TypeSys T] [ContractReads K] [Code C P] in
 theorem NodePath.less {m : Machine P} {fr : Frame P} {S : Store} {fn : String} {i : Nat} {b : BodyView T} {v w : Bool}
     {q d : Place} (h : NodePath prog r m fr S fn i b v q) (write : w = true → v = true) (cov : q.covers d = true) :

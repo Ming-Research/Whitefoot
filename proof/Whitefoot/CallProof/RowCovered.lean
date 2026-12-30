@@ -76,7 +76,7 @@ def BaseCause (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     stepBy c env (ms t) s = some (ms (t + 1)) ∧ AtNode prog r fr.point fn i f b) ∨
    (∃ q z fr fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s z fr ∧ fr.act = x ∧
      AtNode prog r fr.point fn i f b ∧ Executing c env ms p x q s z fr t s x ∧
-     NodeReaches prog r (ms q) fr (ms q).store fn i b a.writes a.place)) ∨
+     FullNode prog r (ms q) fr (ms q).store fn i b a.writes a.place)) ∨
   (InResult (ms (j + 1)) x a.place ∧ Leaves c env ms t n x) ∨
   ((∀ z fr, ¬ RunningFrame c env (ms t) s z fr) ∧ NamedAt Control.callWrites c env ms t x a.place) ∨
   (JoinReduces (ms t) s a.place ∧ (ms t).hasFrame x ∧
@@ -223,12 +223,9 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
   · rcases R.node_here tp run mine at_ begins lt n s f.act a F.made passed with res | h
     · exact ⟨.inl res, .inl res.1⟩
     · exact F.at_node begins lt .self passed (Nat.le_refl t) (Nat.le_refl t) run at_ (.inl rfl) (.inl rfl) (running_has run) h
-  · have path := R.node_reached (n := 0) (Nat.le_refl q) (by omega) (show q < p by omega)
-      (running_has run) (.inl ⟨rfl, rfl⟩) run at_ reaches (by
-        rintro ⟨t', n', _, _, _, since, pre, _⟩
-        unfold Precedes at pre
-        omega)
-    exact F.at_node begins lt .self passed (Nat.le_refl q) leq run at_ exec (.inl rfl) (running_has run) path
+  · obtain ⟨bound, path, mem, root, writes, cuts, _⟩ := reaches
+    exact F.at_node begins lt .self passed (Nat.le_refl q) leq run at_ exec (.inl rfl) (running_has run)
+      ⟨bound, path, mem, root, writes, cuts⟩
   · exact ⟨.inl res, .inl res.1⟩
   · exact F.named_node begins lt no passed idle named rfl
   · refine ⟨?_, .inr (.inl ⟨red, .self⟩)⟩
