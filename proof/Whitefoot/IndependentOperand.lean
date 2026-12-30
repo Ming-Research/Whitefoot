@@ -134,6 +134,53 @@ theorem independent_of_operand (mem : atom ∈ x.operandsAt p t) :
         · cases result
   · cases result
 
+/-- Independence checks every evaluated place of the atom, including
+the places used to compute its subscripts. Preserve the cell index. -/
+theorem excludes_cell {i : Nat} {σ : HeldState} {kids : List Tree} {node : Tree} {d : ResolvedPlace}
+    (clean : x.independent i σ p (.node "atom" kids) = true)
+    (atNode : node ∈ ownNodes true (((Tree.node "atom" kids).tokens.length + 1) * 128) (.node "atom" kids))
+    (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
+    x.cellOf d ≠ some i := by
+  simp only [MemberCtx.independent, List.all_cons, List.all_nil, Bool.and_true] at clean
+  have test := List.all_eq_true.mp (Bool.and_eq_true_iff.mp clean).2 node atNode
+  simp only [place, bne_self_eq_false, Bool.false_or] at test
+  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp test).2 (some d) target
+  intro cell
+  have same : x.isCell d.place.root = some i := cell
+  simp [MemberCtx.heldBy, same] at checked
+
+/-- A body is read once per reference parameter. In that reading
+there is only one cell to exclude. -/
+theorem body_noncell {kids : List Tree} {node : Tree} {d : ResolvedPlace}
+    {r : String} (one : x.cells = [r]) (refs : x.through = true)
+    (mem : Tree.node "atom" kids ∈ x.operandsAt p t)
+    (atNode : node ∈ ownNodes true (((Tree.node "atom" kids).tokens.length + 1) * 128) (.node "atom" kids))
+    (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
+    x.cellOf d = none := by
+  obtain ⟨i, σ, entry, bound, _, _, clean⟩ := independent_of_operand mem
+  have excluded := excludes_cell clean atNode place target
+  rw [one, List.length_singleton] at bound
+  have zero : i = 0 := by omega
+  subst i
+  cases cell : x.cellOf d with
+  | none => rfl
+  | some j =>
+    have lt : j < x.cells.length := by
+      unfold MemberCtx.cellOf at cell
+      rw [refs] at cell
+      split at cell
+      · cases cell
+      · rename_i name _
+        have h : x.cells.findIdx? (· == name) = some j := cell
+        exact (List.findIdx?_eq_some_iff_getElem.mp h).1
+      · cases cell
+    rw [one, List.length_singleton] at lt
+    have zero : j = 0 := by omega
+    subst j
+    exact (excluded cell).elim
+
+#print axioms body_noncell
+
 /-- Retelling leaves a non-cell access completely unchanged, including
 its mode and ownership. This direction starts from the syntax tree. -/
 theorem noncell_kept {u : FootAccess SitePlace} (stmt : x.stmt? p = some t)
