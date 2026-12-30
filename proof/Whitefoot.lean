@@ -732,6 +732,7 @@ import Whitefoot.SiteHeldProof
 import Whitefoot.SiteJudgesProof
 import Whitefoot.LaunchSteps
 import Whitefoot.SoloOffsets
+import Whitefoot.SoloReadSources
 import Whitefoot.SiteCallProof
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase

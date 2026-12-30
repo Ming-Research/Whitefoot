@@ -1,5 +1,4 @@
-import Whitefoot.SoloOffsets
-import Whitefoot.SafetyProof.MemberLaunch
+import Whitefoot.SoloReadSources
 
 /-! # A member reads the current header under its own activation. -/
 
