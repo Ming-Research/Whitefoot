@@ -335,6 +335,24 @@ private def clearAtSource : Bool := Id.run do
 
 #guard clearAtSource
 
+-- Invert the actual entry before any release or return. The result
+-- includes the ordered argument reads, not just a successful lookup.
+example {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Prelude.Application}
+    {i : Nat} {app : Prelude.Application} {sel : Specialization} {row : WindowRow}
+    (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (lookup : windowRows.find? (·.op.spelling == sel.fn.name) = some row)
+    (kept : row.consumes = false)
+    {a : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (Code.rowAt c (suppliedPt i) a) s [] = .ok t events ctl) :
+    ∃ hs es u vs ws reads out,
+      ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
+      OperandReads reach u hs vs ws reads ∧
+      row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) vs = some out ∧
+      out.windows.length = ws.length ∧ WindowExit row out (resumePt i) ctl :=
+  (LinkedSites.window_entry linked index chosen lookup kept ran).2
+
 /-- An ordinary point keeps its site. A supplied name only labels
 rows that actually exist, even if the source fallback labels every point. -/
 private def layoutRows : Bool := Id.run do
