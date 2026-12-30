@@ -694,6 +694,7 @@ import Whitefoot.MemberSelections
 import Whitefoot.MemberInputs
 import Whitefoot.DescribeProof.MemberHomes
 import Whitefoot.DescribeProof.MemberReleases
+import Whitefoot.DescribeProof.MemberReleaseRows
 import Whitefoot.DescribeProof.MemberQueue
 import Whitefoot.DescribeProof.MemberPreparation
 import Whitefoot.DescribeProof.MemberCopies
