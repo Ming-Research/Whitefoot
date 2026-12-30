@@ -75,6 +75,33 @@ def passed (readsKey : Bool) : Lowered :=
         nd [retUnit] []] }],
     facts := [(0, .le 1 3), (0, .leLen 3 (B "bytes"))] }
 
+/-- Keep the layout identical in every dependency test. The nested
+operand selects the array inside a present map entry. No event uses
+the table, so event-only checks would accept even a cycle. -/
+private def originsOk (defs : List (Sym × RPlace T)) (saved : List (Sym × String) := []) : Bool :=
+  let tc : TypeCells T := { cells with
+    keyed := fun t => t == "Map<Array>" || cells.keyed t
+    elem := fun t => if t == "Map<Array>" then some "Option<Array>" else cells.elem t
+    variants := fun t => if t == "Option<Array>" then [[], ["Array<u8>"]] else cells.variants t }
+  callsTyped tc [{ locals := [("table", "Map<Array>", .own), ("bytes", "Array<u8>", .own),
+    ("k", "Range<u8>", .ref)], syms := saved, directKeys := defs }]
+
+private def emptySlice : RPlace T := at_ "bytes" [.range "Array<u8>" 1 1]
+private def nestedSlice (i : Sym) : RPlace T :=
+  at_ "table" [.key i, .payload 1 0, .range "Array<u8>" 1 3]
+
+#eval expectEq "a key may use earlier direct keys or separate captures of a saved run"
+  [originsOk [(5, emptySlice)], originsOk [(5, emptySlice), (6, nestedSlice 5)],
+   originsOk [(6, nestedSlice 5), (8, nestedSlice 7)] [(5, "k"), (7, "k")]]
+  [true, true, true]
+
+#eval expectEq "even unused origins reject cycles, forward or missing keys, duplicates and collisions"
+  [originsOk [(5, nestedSlice 5)], originsOk [(5, nestedSlice 6), (6, nestedSlice 5)],
+   originsOk [(6, nestedSlice 5), (5, emptySlice)], originsOk [(6, nestedSlice 5)],
+   originsOk [(5, emptySlice), (5, emptySlice)], originsOk [(5, emptySlice)] [(5, "k")],
+   originsOk [(6, nestedSlice 5)] [(5, "k"), (5, "k")]]
+  [false, false, false, false, false, false, false]
+
 /-! ## The reads the source alone gives -/
 
 /-- The locations and the key reads of the first `n` accesses of the use's
