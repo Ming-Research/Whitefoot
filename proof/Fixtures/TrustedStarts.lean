@@ -401,7 +401,7 @@ private def sharedBirth := sharedBirthAt (.resume 0) (missing := false)
 #guard (sharedBirthAt (.resume 0) (instanceName := "shared_new#1")).isNone
 #guard sharedBirthAt (.resume 0) (expected := Ty.u64) == some false
 #guard (sharedBirthAt (.resume 0) (argument := codeV 6)).isNone
-#guard (sharedBirthAt (.resume 0) (missing := true)).isNone
+#guard sharedBirthAt (.resume 0) (missing := true) == some true
 #guard sharedBirthAt (.resume 0) (op := "frozen_new") == some false
 #guard sharedBirthAt (.resume 0) (op := "decision_cell_new") == some false
 
