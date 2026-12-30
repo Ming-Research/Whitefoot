@@ -24,8 +24,36 @@ inductive CallName where
 def suppliedPt (i : Nat) : SourcePt := { fn := suppliedFn, pos := [i] }
 
 /-- A row's point in the linked code. -/
+/-- Only the two reserved addresses can name a supplied row. The
+definition table decides whether that index and phase exist. -/
+def suppliedPoint? (q : SourcePt) : Option (Nat × Bool) :=
+  if q.fn = suppliedFn then
+    match q.pos, q.phase, q.caller with
+    | [i], 0, none => some (i, true)
+    | [i], 1, none => some (i, false)
+    | _, _, _ => none
+  else none
+
+theorem suppliedPoint?_eq {q : SourcePt} {i : Nat} {first : Bool} :
+    suppliedPoint? q = some (i, first) ↔
+      q = (if first then suppliedPt i else { suppliedPt i with phase := 1 }) := by
+  constructor
+  · rcases q with ⟨fn, pos, phase, caller⟩
+    unfold suppliedPoint?
+    dsimp only
+    split
+    · rename_i eq
+      subst fn
+      split <;> intro h <;> cases h <;> rfl
+    · intro h; cases h
+  · intro h
+    subst q
+    cases first <;> simp [suppliedPoint?, suppliedPt]
+
 def linkPoint (q : SourcePt) (_ : List Passed) : CallPoint SourcePt :=
-  if q.fn = suppliedFn then .enter (q.pos.headD 0) else .source q
+  match suppliedPoint? q with
+  | some (i, true) => .enter i
+  | _ => .source q
 
 /-- What the rows read of a function with no source body, from its boundary
 and its name, which for a supplied function is the instance's
