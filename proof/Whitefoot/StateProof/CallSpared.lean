@@ -136,7 +136,9 @@ theorem length_spared {rt : Root → Option T} {s t : Store} {D : List Place} {x
     (sidesteps : Sidesteps tc val s D q x ts) (under : q.covers (c'.below [Layout.len]) = true)
     (addr' : RowEdit.addressTy tc t rt c' = some b') (elem' : tc.elem b' = some e')
     (word : WordIn tc rt val s t x ts y z) :
-    y.lookup.isSome = true ∨ (c'.below [Layout.len]).overlaps z = false := by
+    (∃ k r rest i bit, StandsFrom tc val s x (ts.take k) (.one c') ∧ ts[k]? = some r ∧
+      z = c'.below (Layout.len :: rest) ∧ y.lookup = some (i, bit) ∧ LookupPosition val r i) ∨
+      (c'.below [Layout.len]).overlaps z = false := by
   obtain ⟨k, c, b, e, r, i, rest, hc, addr, elem, hr, hi, read, rfl⟩ := word
   cases ov : (c'.below [Layout.len]).overlaps (c.below (i :: rest)) with
   | false => exact Or.inr rfl
@@ -177,7 +179,8 @@ theorem length_spared {rt : Root → Option T} {s t : Store} {D : List Place} {x
       rw [ov_covers_refl] at no
       cases no
     rcases read rfl with looked | byLength | ⟨m, rfl, eq⟩
-    · exact Or.inl looked
+    · obtain ⟨pos, bit, lookup, frozen⟩ := looked
+      exact Or.inl ⟨k, r, rest, pos, bit, hc, hr, rfl, lookup, frozen⟩
     · obtain ⟨us, away, named⟩ := sidesteps.2.2 k r hr byLength
       exact absurd named (meets us away)
     · cases eq
@@ -234,7 +237,10 @@ theorem formal_spared_call (lawful : LawfulCells tc) (cells : o.tc = tc) {D : Li
   · exact Or.inr spared
   · rcases writable with address | ⟨c, b, e, addr, elem, rfl⟩
     · exact Or.inr (Spared.of_apart (word_away sidesteps.1 under address word))
-    · exact (length_spared typed sidesteps under addr elem word).imp_right Spared.of_apart
+    · rcases length_spared typed sidesteps under addr elem word with
+        ⟨_, _, _, _, _, _, _, _, lookup, _⟩ | off
+      · exact .inl (by rw [lookup]; rfl)
+      · exact .inr (Spared.of_apart off)
 
 end UnderRow
 end StateProof
