@@ -207,32 +207,9 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     have auth := (apart s f ready arrived made earlier g strand store events _ row q before info after st
       inputs a1 args at_ v hv cov).1
     exact covering_at_call (f := f) h frames reach covered free so row at_ hv cov fun z hz => (auth z hz).1
-  have effects : ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
-      (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
-      CallProof.KeptOutside (KeptRoot s under.holding k.act) D
-        (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store ∧
-      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-        ListedAt D (st.applyAll before) info a1 v := by
-    rcases origin with ⟨fn, mem, point, callee⟩ | inst
-    · obtain ⟨I, edits⟩ := source site
-      obtain ⟨entrySig, found, _⟩ := h.reads.entry fn mem
-      refine ⟨_, ?_, ?_, edits, ?_⟩
-      · exact fun _ hd => hd.2.1
-      · exact fun _ hd => hd.2.2
-      intro v hv cov
-      have reads : EntryReadings (R.started src start received) env (R.functions src) (w.realization src)
-          (turn m prior (earlier.length + 1)) k.act entrySig (parameters k.act info passed) := by
-        obtain ⟨_, n, later, next, _, _, ret, actual⟩ := interval
-        have eq : turn m prior (earlier.length + 1) = next :=
-          turn_eq ((actual.prefixOfReturn.trans ret.before).trans (List.suffix_cons m prior))
-        rw [eq]
-        exact entry_readings rowsPass covered codeFormed rootsTyped others rowsTake ways references h free so row at_
-          given ret.before actual mem point callee found
-      exact I.listed h mem point callee found declared gives well formed hv cov
-        (values v hv cov) (one v hv cov) reads
-    obtain ⟨D, inside, mutableRoot, edits, listed⟩ := suppliedEdits inst
-    exact ⟨D, inside, mutableRoot, edits, fun v hv cov => listed v hv cov (one v hv cov)⟩
-  obtain ⟨D, inside, mutableRoot, edits, listed⟩ := effects
+  obtain ⟨D, inside, mutableRoot, edits, listed⟩ :=
+    listed_edits (under := under) h rowsPass covered codeFormed rootsTyped others rowsTake ways references
+      free so row at_ given declared gives origin site interval well formed values one source suppliedEdits
   obtain ⟨away, a2, restored⟩ := arrival (m := m) (made := made) (events := events) (g := g) (args := args)
     (st := st.applyAll before) (a1 := a1) (info := info) (entry := entry) (resume := resume) (passed := passed)
     (dests := dests) (store := store) ends running inside mutableRoot
