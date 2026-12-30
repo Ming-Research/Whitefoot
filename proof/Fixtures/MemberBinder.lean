@@ -1,3 +1,5 @@
+import Whitefoot.SafetyProof.MemberIteration
+import Whitefoot.SafetyProof.MemberLayers
 import Whitefoot.SafetyProof.MemberOperands
 import Whitefoot.SafetyProof.MemberBinder
 import Whitefoot.DescribeProof.RootTypes.Placed
@@ -118,5 +120,50 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   have last : (7 : Int) + k.index = 9 := by rw [index]; decide
   rw [last] at installed actual covers
   exact ⟨model, version, home, installed, by rw [actual]; simp, places, roots, reads, covers⟩
+
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    {witness : Witness R} {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues witness src start received run L)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b) {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside)) :
+    let σ := siteStateSetting (R.code src).base.source
+    let c := soloCode (R.code src).base.params (R.code src).base.source fn
+      (site.outer ++ [.iteration site.first])
+    let clean := {h with writes := [], summaries := [], invariants := []}
+    StateLaws σ → ∀ (entering : State σ) (a : ArrivalAt σ) (w : SValuation)
+      (rl ru vl vu : String) (pl pu : Place),
+      let T := header σ (siteDerivationFor (R.code src).base.source c) entering clean
+      entering.WellFormed = true → clean.formedIn entering [] = true →
+      CountedOk entering [] clean b rl ru vl vu (σ.int 64 false) →
+      CoversUnder σ entering a w →
+      a.place rl = some pl → a.place ru = some pu →
+      a.store.get? pl = some (.owned (.int 64 false lower)) →
+      a.store.get? pu = some (.owned (.int 64 false upper)) →
+      entering.has (entryVerName b.root) = false →
+      (∀ n ∈ T.nodes, b.root ∉ n.placeRoots) →
+      (∀ r ∈ entering.roots, ∀ d, a.place r.1 = some d → (ms j).store.rootExists d.root = true) →
+      (∀ z : Int, 0 ≤ z → z < 2^64 → typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true) →
+      (es[k.index]'L.index).2.head? = some (b.root, Held.owned (.int 64 false (lower + k.index))) ∧
+      c.table.lookup {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts clean) ∧
+      c.nexts.lookup {fn := fn.name, pos := site.first, tag := "header"} = none ∧
+      ∃ model : ArrivalAt σ,
+        (b.root, b.ver) ∈ T.roots ∧
+        model.place b.root = some (.binding (y,0) b.root) ∧
+        model.store.root? (.binding (y,0) b.root) = some (.owned (.int 64 false (lower + k.index))) ∧
+        (ms (j+1)).store.root? (.binding (y,0) b.root) = some (.owned (.int 64 false (lower + k.index))) ∧
+        (∀ x, x ≠ b.root → model.place x = a.place x) ∧
+        (∀ r, r ≠ Root.binding (y,0) b.root → model.store.root? r = a.store.root? r) ∧
+        CoversUnder σ T model (({w with place := model.place} : SValuation).supply
+          [(b.value, some (.owned (.int 64 false (lower + k.index))))]) :=
+  iterationHeaderModel values atSite loop found lookup counts counter caller
 
 end Probe.MemberBinder
