@@ -12,6 +12,37 @@ available to the proof that a later argument can still be evaluated.
 namespace UpdateOffset
 open Kernel OwnFixture
 
+/- Isolate chapter 7. An EFF-5 rejection cannot establish that chapter 7
+   found an unavailable value while evaluating the second argument. -/
+private def laterRules (target src : RPlace T) (byRef : Bool := false)
+    (facts : List (Query T) := []) : List String :=
+  let b : Body T := {
+    locals := [("s", "Box<u64>", .own), ("j", "Box<u64>", .own),
+      ("v", "Slots<Box<u64>>", .own), ("a", "Slots<u64>", .own)]
+    offsets := #[none, none, some (src, .bare)] }
+  let c := ctxAt cells (fun _ q => facts.contains q || q == .ltLen 2 (B "a")) b 0
+  let st : AState T := { live := ["s", "j", "v", "a"], scope := ["s", "j", "v", "a"] }
+  let p := at_ "a" [.index "Slots<u64>" 2]
+  let arg := if byRef then Arg.ref p else Arg.own (bare p)
+  let e := Ev.update target 1 [arg] []
+  ((evStep c st e).2 ++ laterArgumentRejections c st e).map (·.rule)
+
+#eval expectEq "by-value offset after taking an independent owner or its source"
+  (["j", "s"].map fun x => laterRules (B x) (at_ "s" [.field 0])) [[], ["OWN-17"]]
+
+private def slot (i : Sym) := StepR.index "Slots<Box<u64>>" i
+
+/- A possibly equal slot in a by-value operand still has to pass EFF-5.
+   Only a reference argument requires chapter 7 to resolve that uncertainty. -/
+#eval expectEq "a by-value offset in the same or an unproved slot"
+  ([0, 1].map fun i => laterRules (at_ "v" [slot 0]) (at_ "v" [slot i, .field 0]))
+  [["OWN-17"], []]
+
+#eval expectEq "a reference offset in an unproved or proved different slot"
+  ([[], [.ne 0 1]].map fun facts =>
+    laterRules (at_ "v" [slot 0]) (at_ "v" [slot 1, .field 0]) true facts)
+  [["OWN-17"], []]
+
 private def admitted (target : String) : Bool :=
   let src := at_ "s" [.field 0]
   let b : Body T := {
