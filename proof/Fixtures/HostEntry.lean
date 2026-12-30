@@ -1,12 +1,13 @@
 import Fixtures.SafetyControls
 import Fixtures.EntryArguments
+import Fixtures.ChapterSetting
 import Whitefoot.StartTyped
 import Whitefoot.OwnStatements
 
 namespace Probe.HostEntry
 open Kernel
 
-private def base : Place := ⟨.constant "bytes", []⟩
+private def base : Place := ⟨.constant "data", []⟩
 private def slot := base.below (Layout.slotPath 0)
 private def bad : Held := .range base.run [base.below [0]] []
 private def entry : EntryStart := { args := [("bytes", bad), (entryName "bytes", bad)] }
@@ -52,6 +53,39 @@ private def captured (h : Held) : Bool :=
 #guard captured bad
 #guard !rangeHeldOk (base.root, bad)
 #guard !captured (.range base.run [slot, slot] [])
+
+open SafetyControls
+local instance : DecidableEq Ty := Ty.decEq
+
+private def input := ChapterSettingCases.input
+private def body : Body Ty where
+  params := [("bytes", Ty.run false Ty.u64, .ref)]
+
+private def sig : EntrySig input.chapterSetting where
+  fn := "main"
+  params := [("bytes", MT.ref (.run false Ty.u64), true)]
+  ranges := [("bytes", .contiguous)]
+  ctx := { params := [("bytes", MT.ref (.run false Ty.u64))] }
+  contract := { params := ["bytes"], result := "result", requires := [], ensures := [] }
+
+private def machine := Machine.startAt () [("data", .fullArray [u64V 7])] entry
+private def arrival : ArrivalAt input.chapterSetting :=
+  { store := machine.store, entry := machine.store, history := ValidityDigest.ofTrace machine.trace
+    place := placesAt machine.store [] entry.act referentBinding, took := fun _ => none }
+
+/-- The entry checks see a read-only argument and a typed u64. They
+do not compare the selected path with the physical slot path. -/
+theorem constantEntry :
+    Receives sig.params entry.args ∧ EntryMeets input.chapterSetting sig arrival ∧
+    WritesNoFrozen input.chapterSetting sig arrival ∧ StartFormed input.cells (some body) entry ∧
+    passedRefsOutside machine.store entry.act = true ∧ rangesWellFormed machine.store = false := by
+  have checked : meetsChecked sig entry.args arrival = true := by decide +kernel
+  obtain ⟨names, meets⟩ := meets_of_checked checked
+  exact ⟨names, meets, writesChecked_iff.mp (by decide +kernel),
+    (constantShape input.cells body (Ty.run false Ty.u64) rfl).2.1,
+    by decide +kernel, by decide +kernel⟩
+
+#print axioms constantEntry
 
 private def other (es : List Place) : Store :=
   { roots := [(.binding ([1], 0) "range", .range base.run es [])] }
