@@ -130,7 +130,7 @@ def checks (i pos : Nat) (a : Access) (other : Bool := false) : List Bool := Id.
     store := { roots := [(.binding f.act (entryName "s"), .ref target)] } }
   let some x := contexts.ctxOf? m y | return []
   let b : Begun := ⟨pt, m, y⟩
-  let stands := b.stands y f.act
+  let stands := fun q => (b.stands y f.act false q).head?
   return [accessCoveredTest contexts stands m y y (key i) (some pt) a,
     calleeAccessCovered contexts m y f (some b) a,
     operandToldTest x stands m (ownRootB y) pt.pos [a],

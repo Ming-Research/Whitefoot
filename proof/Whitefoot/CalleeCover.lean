@@ -70,27 +70,45 @@ def Begun.offset (b : Begun) (_y : StrandId) (_a : ActId) : SiteOffset → Optio
     else
       (rowFrame? b.machine (.strand b.strand)).bind fun h => countIn b.machine.store h r
 
-/-- The place that one of a reading stands for, given its root's and what each
-of its offsets is: below the root as far as its offsets have a value. -/
-def SitePlace.standing (q : SitePlace) (root : SRoot → Option Place) (offset : SiteOffset → Option Nat) :
-    Option Place :=
-  (root q.place.root).map fun home =>
-    let paths := q.place.steps.map fun
-      | .field i => some [i]
-      | .index _ (.at n) => (q.offsets[n]?.bind offset).map Layout.slotPath
-      | _ => none
-    home.below ((paths.takeWhile (·.isSome)).filterMap id).flatten
+/-- Resolve only symbols the row can supply. A captured selector does not
+have the value of the variable at the later use. -/
+def Begun.symbol (b : Begun) (y : StrandId) (a : ActId) (q : SitePlace) : Sym → Option Nat
+  | .at i => q.offsets[i]?.bind (b.offset y a)
+  | .header .. => none
 
-/-- The place a callee's reading names at the statement begun: a binding of the
-activation, or what its reference parameter was passed. -/
-def Begun.stands (b : Begun) (y : StrandId) (a : ActId) (q : SitePlace) : Option Place :=
-  q.standing (fun
-    | .binding r => some (Place.binding a r)
-    | .refParam r =>
-      match b.machine.store.get? (Place.binding a (entryName r)) with
-      | some (.ref p _) => some p
-      | _ => none
-    | _ => none) (b.offset y a)
+/-- A missing offset leaves the last known selection intact. A failed
+selection at a known offset has no target. The total valuation passed to
+selStep is consulted only on the step's checked symbols. -/
+def selectPrefix (st : Store) (value : Sym → Option Nat) : Sel → List (StepR String) → Option Sel
+  | home, [] => some home
+  | home, step :: rest =>
+    if step.syms.all (fun i => (value i).isSome) then
+      (selStep siteCells (fun i => (value i).getD 0) st home step).bind fun next =>
+        selectPrefix st value next rest
+    else some home
+
+/-- Keep the base and ordered slots together until the final selection.
+The entry belongs to the function even when a member evaluates its row. -/
+def Begun.selection (b : Begun) (y : StrandId) (a : ActId) (q : SitePlace) : Option Sel := do
+  let home ← rootSel b.machine.store a q.place.root
+  selectPrefix b.machine.store (b.symbol y a q) home q.place.duringCall.steps
+
+def Begun.stands (b : Begun) (y : StrandId) (a : ActId) (write : Bool) (q : SitePlace) : List Place :=
+  match b.selection y a q with
+  | none => []
+  | some sel => sel.accessed write
+
+theorem Begun.reached {b : Begun} {y : StrandId} {a : ActId} {write : Bool} {q : SitePlace} {z : Place}
+    (h : z ∈ b.stands y a write q) : z ∈ b.stands y a false q := by
+  cases write with
+  | false => exact h
+  | true =>
+    unfold stands at *
+    cases hsel : b.selection y a q with
+    | none => simp [hsel] at h
+    | some sel =>
+      rw [hsel] at h
+      exact Sel.places_reach (x := sel) h
 
 /-- The locations of the numbers that reaching a place reads on its way, a
 window's `head` and `cap` and a segment's bounds (`Loc.positionReads`), as places
@@ -104,9 +122,9 @@ def SitePlace.positionReads (q : SitePlace) : List SitePlace :=
 by what `Begun.stands` gives, and the numbers read on its way in the same
 machine. -/
 def Begun.reading (b : Begun) (y : StrandId) (a : ActId) : PlaceReading SitePlace :=
-  { place := fun _ q z => b.stands y a q = some z,
-    words := fun _ q w => ∃ n ∈ q.positionReads, b.stands y a n = some w,
-    found := fun _ q z w => b.stands y a q = some z ∧ ∃ n ∈ q.positionReads, b.stands y a n = some w }
+  { place := fun _ q z => z ∈ b.stands y a false q,
+    words := fun _ q w => ∃ n ∈ q.positionReads, w ∈ b.stands y a false n,
+    found := fun _ q z w => z ∈ b.stands y a false q ∧ ∃ n ∈ q.positionReads, w ∈ b.stands y a false n }
 
 /-! ## The premise -/
 
@@ -185,14 +203,14 @@ structure CalleeStatementsCovered (c : Started SiteCode) (env : Env) : Prop wher
 /-! ## A test of one step -/
 
 /-- Whether an access told, `u`, covers an access of place `p`, where a place of
-the reading stands for the place `stands` gives. -/
-def FootAccess.coversTest (u : FootAccess SitePlace) (stands : SitePlace → Option Place) (a : Access) (p : Place) :
+the reading ranges over the selection `stands` gives. -/
+def FootAccess.coversTest (u : FootAccess SitePlace) (stands : Bool → SitePlace → List Place) (a : Access) (p : Place) :
     Bool :=
   !u.own && (!a.writes || u.use.writes) && match u.place with
     | none => true
-    | some q => (stands q).any (·.covers p) ||
-        !a.writes && (u.use.cell?.isNone || (stands q).isSome) &&
-          q.positionReads.any fun n => (stands n).any (·.covers p)
+    | some q => (stands a.writes q).any (·.covers p) ||
+        !a.writes && (u.use.cell?.isNone || (stands false q).any (fun _ => true)) &&
+          q.positionReads.any fun n => (stands false n).any (·.covers p)
 
 /-- Whether an access is as `CalleeAccessCovered` asks. -/
 def calleeAccessCovered (c : SiteCode) (m : Machine SourcePt) (y : StrandId) (f : Frame SourcePt)
@@ -216,14 +234,14 @@ theorem covers_of_coversTest {u : FootAccess SitePlace} {b : Begun} {y : StrandI
     | some q =>
       simp only [named, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at place
       rcases place with at_ | ⟨⟨reads, cell⟩, word⟩
-      · obtain ⟨z, stands, covers⟩ := (Option.any_eq_true _ _).mp at_
-        exact .inr (.inl ⟨q, z, rfl, stands, covers⟩)
+      · obtain ⟨z, stands, covers⟩ := List.any_eq_true.mp at_
+        exact .inr (.inl ⟨q, z, rfl, Begun.reached stands, covers⟩)
       · obtain ⟨n, among, at_⟩ := List.any_eq_true.mp word
-        obtain ⟨w, stands, covers⟩ := (Option.any_eq_true _ _).mp at_
+        obtain ⟨w, stands, covers⟩ := List.any_eq_true.mp at_
         refine .inr (.inr ⟨reads, q, w, rfl, ⟨n, among, stands⟩, covers, ?_⟩)
         refine cell.imp Option.isNone_iff_eq_none.mp fun some_ => ?_
-        obtain ⟨z, at_⟩ := Option.isSome_iff_exists.mp some_
-        exact ⟨z, at_, at_, n, among, stands⟩
+        obtain ⟨z, mem, _⟩ := List.any_eq_true.mp some_
+        exact ⟨z, mem, mem, n, among, stands⟩
 
 theorem calleeAccessCovered_of_test {c : SiteCode} {m : Machine SourcePt} {y : StrandId} {f : Frame SourcePt}
     {now : Option Begun} {a : Access} (h : calleeAccessCovered c m y f now a = true) :
@@ -255,6 +273,34 @@ theorem calleeCovers_of_test {c : SiteCode} {m m' : Machine SourcePt} {y : Stran
   fun _ _ a from_ there kind program inside =>
     calleeAccessCovered_of_test (List.all_eq_true.mp h a (mem_memberStepAccesses from_ there kind program inside))
 
+/-- The separate evaluation can read a position word as well as the data.
+Only a non-cell listing can justify such an operand. -/
+def calleeOperandTest (x : MemberCtx) (stands : Bool → SitePlace → List Place)
+    (m : Machine SourcePt) (own : Root → Bool) (p : SPos) (accs : List Access) : Bool :=
+  accs.all fun a => own (m.standsFor a.place).root ||
+    if (m.standsFor a.place).root.immutableB then !a.writes else
+    (x.statementAccesses p).any fun u =>
+      u.use.cell?.isNone && u.coversTest stands a (m.standsFor a.place)
+
+theorem operand_of_calleeTest {x : MemberCtx} {b : Begun} {y : StrandId} {act : ActId}
+    {m : Machine SourcePt} {own : Root → Bool} {p : SPos} {accs : List Access}
+    (h : calleeOperandTest x (b.stands y act) m own p accs = true) :
+    OperandTold x (b.reading y act) 0 m (fun r => own r = true) p accs := by
+  intro a mem
+  have one := List.all_eq_true.mp h a mem
+  rcases (Bool.or_eq_true _ _).mp one with mine | ext
+  · exact .inl mine
+  right
+  unfold ExternalAccess
+  split
+  · rename_i imm
+    simpa [imm] using ext
+  rename_i writable
+  rw [ite_eq_right writable] at ext
+  obtain ⟨u, among, ok⟩ := List.any_eq_true.mp ext
+  obtain ⟨noCell, covered⟩ := (Bool.and_eq_true _ _).mp ok
+  exact ⟨u, among, Option.isNone_iff_eq_none.mp noCell, covers_of_coversTest covered⟩
+
 /-- Whether the operands of the statement of activation `f` whose row strand `s`
 runs next are as `CalleeOperandCovers` asks. -/
 def calleeOperandCoversTest (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) : Bool :=
@@ -269,7 +315,7 @@ def calleeOperandCoversTest (c : SiteCode) (m : Machine SourcePt) (y s : StrandI
           (x.operandsAt q.pos t).all fun atom =>
             match execRow st.reach (c.operandRow q h.act pi atom) m.store [] with
             | .ok _ evs _ =>
-              operandToldTest x (Begun.stands { point := q, machine := m, strand := s } y f.act) m f.act.holds q.pos
+              calleeOperandTest x (Begun.stands { point := q, machine := m, strand := s } y f.act) m f.act.holds q.pos
                 (RowEvent.accesses evs)
             | .stuck _ => true
         | _, _ => true
@@ -284,6 +330,6 @@ theorem calleeOperandCovers_of_test {c : SiteCode} {m : Machine SourcePt} {y s :
   simp only [stmt, info] at one
   have one := List.all_eq_true.mp one atom among
   simp only [row] at one
-  exact operandTold_of_test (fun _ _ h => h) one
+  exact operand_of_calleeTest one
 
 end Kernel

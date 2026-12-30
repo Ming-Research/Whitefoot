@@ -731,7 +731,7 @@ by #762 for the bindings and the words, and by #814 for the other parameters. -/
 structure CalleeApart (c : SiteCode) (f : SourceFn) (b : Begun) (y : StrandId) (a : ActId) (x : String)
     (cell : Place) : Prop where
   other : ∀ u ∈ (MemberCtx.of c.base.params c.base.source f [] (.statement [] [])).accesses, u.own = false →
-    ∀ q z, u.place = some q → q.place.root ≠ .refParam x → b.stands y a q = some z → z.overlaps cell = false
+    ∀ q z, u.place = some q → q.place.root ≠ .refParam x → z ∈ b.stands y a false q → z.overlaps cell = false
   words : ∀ u ∈ (MemberCtx.of c.base.params c.base.source f [] (.statement [] [])).accesses, u.own = false →
     ∀ q w, u.place = some q → (b.reading y a).words 0 q w → w.overlaps cell = false
 

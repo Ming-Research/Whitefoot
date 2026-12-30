@@ -113,10 +113,10 @@ def readsOther (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame
   let .ok _ evs _ := execRow st.reach (c.operandRow b.point h.act pi a) m.store [] | return false
   let accs := RowEvent.accesses evs
   return accs.any (fun u => !u.writes && m.standsFor u.place == Place.binding ([], 0) (binderName "d" [2])) &&
-    operandToldTest x (b.stands y f.act) m f.act.holds p accs &&
-    !operandToldTest x (fun _ => none) m f.act.holds p accs
+    calleeOperandTest x (b.stands y f.act) m f.act.holds p accs &&
+    !calleeOperandTest x (fun _ _ => []) m f.act.holds p accs
 
-/-- A saved selection has its own order and length, even when it is empty. -/
+-- A saved selection has its own order and length, even when it is empty.
 #eval show IO Unit from do
   let act : ActId := ([1], 1)
   let base := Place.binding ([], 0) "h"
@@ -126,7 +126,7 @@ def readsOther (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame
   let saved := fun (home : RunBase) (es : List Place) =>
     let m := Machine.startAt pt [] {}
     let b : Begun := ⟨pt, { m with store := { roots := [(.binding act (entryName "r"), .range home es)] } }, [1]⟩
-    b.stands [1] act
+    b.stands [1] act false
   let read := saved base.run [first, second]
   let path := fun (ss : List (StepR String)) (os : List SiteOffset) =>
     ({ place := { root := .refParam "r", steps := ss }, offsets := os } : SitePlace)
@@ -143,15 +143,35 @@ def readsOther (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame
       (saved base.keyedBase [] length).any (· == base.below [Layout.lengths, 0]) do
     throw <| IO.userError "callee range selection or captured length"
 
+-- A cell needs the data as well as the word. A word can only justify a read.
+#eval show IO Unit from do
+  let act : ActId := ([1], 1)
+  let base := Place.binding ([], 0) "ring"
+  let pt : SourcePt := { fn := "f", pos := [0] }
+  let m := Machine.startAt pt [] {}
+  let roots : List (Root × Held) := [(.binding act (entryName "r"), Held.ref base),
+    (base.root, Held.owned (.fullArray [u64V 7]))]
+  let b : Begun := ⟨pt, { m with store := { roots := roots } }, [1]⟩
+  let q : SitePlace := { place := { root := .refParam "r", steps := [.index "Ring" 0] }, offsets := [.lit 0] }
+  let u : FootAccess SitePlace := { use := .cellRead 0 true, place := some q }
+  let head := base.below [Layout.head]
+  let data := base.below (Layout.slotPath 0)
+  let test := fun (v : FootAccess SitePlace) (k : AccessKind) (p : Place) =>
+    v.coversTest (b.stands [1] act) { kind := k, place := p } p
+  let missing := { u with place := some { q with place := { q.place with root := .refParam "missing" } } }
+  unless test u .read data && test u .read head && !test u .read (base.below [Layout.len]) &&
+      !test missing .read head && !test { u with use := .write } .write head do
+    throw <| IO.userError "callee position word and selected cell"
+
 /-- Compare the literal index in the saved range with the next element.
 Only the single-index case is needed for this comparison. -/
-def atElement (b : Begun) (y : StrandId) (a : ActId) (shift : Nat) (q : SitePlace) : Option Place := do
-  let .refParam r := q.place.root | b.stands y a q
-  let some (.range ..) := b.machine.store.get? (.binding a (entryName r)) | b.stands y a q
-  let [.index _ (.at i)] := q.place.steps | none
-  let .lit n ← q.offsets[i]? | none
-  let .one z ← concretize siteCells (fun _ => n + shift) b.machine.store a q.place | none
-  return z
+def atElement (b : Begun) (y : StrandId) (a : ActId) (shift : Nat) (write : Bool) (q : SitePlace) : List Place := Id.run do
+  let .refParam r := q.place.root | return b.stands y a write q
+  let some (.range ..) := b.machine.store.get? (.binding a (entryName r)) | return b.stands y a write q
+  let [.index _ (.at i)] := q.place.steps | return []
+  let some (.lit n) := q.offsets[i]? | return []
+  let some (.one z) := concretize siteCells (fun _ => n + shift) b.machine.store a q.place | return []
+  return [z]
 
 /-- Compare the production reading with both saved elements on the same access.
 For the addition, require the very same read in the independent evaluation. -/
@@ -173,7 +193,7 @@ def sliceChecks (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Fram
     let [atom] := body.operandsAt p t | return false
     let .ok _ evs _ := execRow st.reach (c.operandRow b.point h.act pi atom) m.store [] | return false
     let reads := RowEvent.accesses evs
-    let test := fun stands => operandToldTest body stands m f.act.holds p reads
+    let test := fun stands => calleeOperandTest body stands m f.act.holds p reads
     return reads.contains a && test right && !test wrong && test (b.stands y f.act)
   return (accs.filter (·.place == first)).map fun a =>
     let told := c.tells x b.point
