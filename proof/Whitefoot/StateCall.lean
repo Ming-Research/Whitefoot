@@ -239,6 +239,61 @@ def BackExit.matchesLength (d : BackExit) (p : String) (m : ReadMap)
     !(m.inputs.any fun i => i.name == d.entryName || i.name == d.exitName) &&
     mapped.same d.lengthClause
 
+/-- A unique reference operand in position zero. Check the declaration
+separately because tableCall filters operands it cannot find. -/
+def BackExit.operandsOf (c : TableCall) : Option (TableTarget × Option String) :=
+  match c.op, c.operands with
+  | "take_back", [.ref [t]] => some (t, none)
+  | "place_back", [.ref [t], .value x] => some (t, some x)
+  | _, _ => none
+
+/-- The declared reference and value must supply exactly the operands
+used for evaluation. Resolve the writes on the same captured reference. -/
+def BackExit.recordOk {σ : StateSetting} (d : BackExit) (st : State σ)
+    (info : CallInfo σ) (p : String) : Bool := Id.run do
+  let some r := info.refs.lookup p | return false
+  if st.canon r != d.target.src.ref then return false
+  let some ty := (st.tyOf (st.canon r)).bind σ.referent | return false
+  let some t := st.singleTarget (st.canon r) | return false
+  if t != d.target.target || t.capture != .plain || t.choice.isSome || !t.cond.isEmpty ||
+      t.projection.isSome || !st.versionRead t.root t.path then return false
+  if σ.rowRefs info.callee != [(p, 0)] then return false
+  let part := if d.placed.isSome then "next" else "last"
+  let len : RowRegion := { path := [], selection := .measure "len" }
+  let slot : RowRegion := { path := [], selection := .window part }
+  let writes := callWrites σ info st.canon
+  if !(writes.all fun q => st.canon q.1 == st.canon r && (q.2 == len || q.2 == slot)) ||
+      !writes.any (fun q => q.2 == len) || !writes.any (fun q => q.2 == slot) then return false
+  match info.contract.params, d.placed with
+  | [_], none => return σ.backAdmits ty none
+  | [_, name], some x =>
+    let some source := info.values.lookup name | return false
+    let some e := st.tyOf x | return false
+    return st.canon source == x && σ.backAdmits ty (some e)
+  | _, _ => return false
+
+/-- Match a written, unrouted return in the state of its mapped reads.
+Both row nodes must refer to this call. The overlay underneath the
+stored node is deliberately distinct from the version before the call. -/
+def BackExit.atReturn {σ : StateSetting} (st s : State σ) (info : CallInfo σ)
+    (m : ReadMap) (written mapped : Stated) : Option BackExit := do
+  let op ← σ.rowOp info.callee
+  guard (op == "place_back" || op == "take_back")
+  let p ← info.contract.params.head?
+  let call := tableCall st info op
+  let (target, placed) ← BackExit.operandsOf call
+  let before ← m.entryDeref p
+  let after ← m.deref p
+  let post ← s.rootVer target.src.root
+  let d : BackExit := ⟨target, post, before, after, info.result, placed⟩
+  guard (d.matchesLength p m written mapped && d.recordOk st info p)
+  guard (st.rootVer target.src.root == some target.before)
+  let some ⟨_, .ver (.stored _ stored 0 location), _⟩ := s.node? post | none
+  guard (decide (stored = call ∧ location = target))
+  let some ⟨_, .val (.handed returned), _⟩ := s.node? info.result | none
+  guard (decide (returned = call) && s.isVer target.before && s.isVer post && d.names.all s.isVal)
+  return d
+
 -- spec CALL-6 79cae568936784f8
 -- spec CALL-6 cf24398f5de6bfe1
 -- spec STATE-2 a278b4f9cdff27b9
