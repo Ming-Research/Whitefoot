@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.NoticeOrder
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.ObjectBirths
@@ -893,6 +894,61 @@ theorem memberWindows_of_pairs (A : Side E c env a m ma mb mba) (B : Side E c en
   cases k : e.kind <;> try rfl
   cases k' : e'.kind <;> try rfl
   exact pairs e he e' he' _ _ k k' keys
+
+/-- A returning caller cannot also be suspended above a notifying member.
+Only the launch and return relation is needed here, even for two notices
+of the same physical base. -/
+theorem memberWindows_of_waiting (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma mab)
+    (apart : ∀ e ∈ stepEvents m ma, ∀ e' ∈ stepEvents m mb, ∀ u v : WindowBoundary,
+      e.kind = .window u → e'.kind = .window v →
+        (v.delivered = true → v.caller ∉ u.receivers) ∧
+        (u.delivered = true → u.caller ∉ v.receivers)) :
+    mab.memberWindows = mba.memberWindows := by
+  apply memberWindows_of_pairs A B
+  intro e he e' he' u v hu hv
+  obtain ⟨uv, vu⟩ := apart e he e' he' u v hu hv
+  exact Machine.Notices.exchange_of_waiting u v uv vu
+
+/-- At a serial launch the suspended caller remains on the same strand.
+At a taken launch its strand is joining. This distinction is needed even
+when several consecutive launches use different execution orders. -/
+def WindowFrames (m n : Machine P) (s : StrandId) : Prop :=
+  ∀ e ∈ stepEvents m n, ∀ b, e.kind = .window b →
+    (b.delivered = true → ∃ x, m.strand? s = some x ∧ x.mode = .run ∧
+      b.caller ∈ x.frames.map Frame.act) ∧
+    ∀ r ∈ b.receivers, ∃ t y, m.strand? t = some y ∧
+      r ∈ y.frames.map Frame.act ∧ (t = s ∨ ∃ ids cells next, y.mode = .joining ids cells next)
+
+theorem waitingNotDelivered {x y : Machine P} {s t : StrandId}
+    (reach : Reaches c env (Machine.start c) m) (ne : s ≠ t)
+    (notifying : WindowFrames m x s) (returning : WindowFrames m y t)
+    {e e' : Event} {u v : WindowBoundary}
+    (he : e ∈ stepEvents m x) (hu : e.kind = .window u)
+    (he' : e' ∈ stepEvents m y) (hv : e'.kind = .window v)
+    (delivered : v.delivered = true) : v.caller ∉ u.receivers := by
+  intro mem
+  obtain ⟨z, parent, hp, frame, serial | ⟨ids, cells, next, joining⟩⟩ :=
+    (notifying e he u hu).2 _ mem
+  all_goals
+    obtain ⟨runner, hr, mode, caller⟩ := (returning e' he' v hv).1 delivered
+    have first := (StrandOrigins.everyone reach z parent hp).owner v.caller
+      (List.mem_append_left _ frame)
+    have second := (StrandOrigins.everyone reach t runner hr).owner v.caller
+      (List.mem_append_left _ caller)
+    have eq : z = t := first.unique second ⟨parent, hp⟩ ⟨runner, hr⟩
+  · exact ne (serial.symm.trans eq)
+  · subst z
+    cases Option.some.inj (hp.symm.trans hr)
+    rw [joining] at mode
+    cases mode
+
+theorem memberWindows_of_frames (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma mab)
+    (ne : a.concerns ≠ b.concerns) (left : WindowFrames m ma a.concerns)
+    (right : WindowFrames m mb b.concerns) : mab.memberWindows = mba.memberWindows := by
+  apply memberWindows_of_waiting A B
+  intro e he e' he' u v hu hv
+  exact ⟨waitingNotDelivered A.reach ne left right he hu he' hv,
+    waitingNotDelivered B.reach ne.symm right left he' hv he hu⟩
 
 theorem counts (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma mab)
     (origins : m.originOf a.concerns ≠ m.originOf b.concerns) (o : StrandId) : mab.counts o = mba.counts o := by
