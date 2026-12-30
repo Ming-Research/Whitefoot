@@ -957,3 +957,85 @@ theorem point_bindings (laws : StateLaws σ) {origin : State σ} {xs : List Stri
     names mapped supplied current used made
 
 end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing
+
+variable {σ : StateSetting} {st s t : State σ} {v w : SValuation}
+
+/-- The saved version need no longer be the root's current version.
+Its own node and the entry operands of frozen subscripts suffice. -/
+private theorem version_kept {entry store : Store} {root ver : String} {p : Place}
+    (start : st.WellFormed = true) (later : t.WellFormed = true) (grow : Grow st t)
+    (present : st.has ver = true)
+    (version : VersionOf st (evalAll σ w st) entry store root ver p false) :
+    VersionOf t (evalAll σ w t) entry store root ver p false := by
+  unfold VersionOf at version ⊢
+  rw [grow.kept.formal?]
+  cases formal : st.formal? root with
+  | none =>
+    rw [formal] at version
+    exact version.trans (content_cases w start later grow.mem (.inl present)).symm
+  | some d =>
+    rw [formal] at version
+    have capture := has_of_isVal (wf_known start (root, d) (known_of_formal formal)).2
+    have frozen : frozenIndex t entry (evalAll σ w t) d = frozenIndex st entry (evalAll σ w st) d := by
+      apply frozenIndex_eq
+      intro x _
+      have stable : st.has (entryVerName x) = true ∨ t.has (entryVerName x) = false := by
+        cases h : t.has (entryVerName x) with
+        | false => exact .inr rfl
+        | true => exact .inl (grow.kept.entry x h)
+      exact ⟨tyOf_cases start later grow.mem stable, content_cases w start later grow.mem stable⟩
+    simp only [observedEach, frozen, content_cases w start later grow.mem (.inl capture),
+      grow.tyOf later present, contentValue_cases w start later grow.mem (.inl present)]
+    exact version
+
+private theorem around_kept {origin base : State σ} {entry : Store} {stores : Bool → Store}
+    (C : Around origin base st v w entry stores) (later : s.WellFormed = true) (grow : Grow st s) :
+    Around origin base s v w entry stores := by
+  refine ⟨C.wf, later, C.grow.trans grow, C.sub, C.length, C.aliases, grow.kept.names.trans C.names,
+    grow.kept.known.trans C.known, ?_, C.took, C.place, C.types, ?_, ?_, C.base⟩
+  · intro y hy
+    exact (content_cases w C.wf' later grow.mem (.inl (C.grow.has (has_of_sub C.sub hy)))).trans
+      (C.content y hy)
+  · intro r ver hv p hp
+    have present : origin.has ver = true := has_of_isVer (wf_rootVer C.wf (r, ver) (mem_of_lookup _ hv))
+    exact version_kept C.wf' later grow (C.grow.has (has_of_sub C.sub present)) (C.before r ver hv p hp)
+  · intro r ver hv p hp
+    have mem : (r, ver) ∈ st.roots := by
+      rw [C.grow.kept.roots]
+      exact mem_of_lookup _ hv
+    exact version_kept C.wf' later grow (has_of_isVer (wf_rootVer C.wf' (r, ver) mem)) (C.after r ver hv p hp)
+
+/-- The return batch remains the source of the actual typed observations
+while the saved and current versions are carried through preparation. -/
+theorem return_bindings (laws : StateLaws σ)
+    {origin baseState initial : State σ} {info : CallInfo σ}
+    {entry before after : Store} {history : σ.History} {w : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {m : ReadMap} {bs : List Binding}
+    (C : Around origin baseState st v w entry (fun a => if a then before else after))
+    (formed : CallReads.Formed info origin) (args : ReturnArgs σ origin info v params)
+    (resultName : result.name = info.contract.result)
+    (sources : CallReadSources σ origin info v (returnFrame σ params result before after history))
+    (prior : Grow baseState initial)
+    (fold : (CallReads.callRefs origin info).foldl (CallReads.refStep origin info)
+      (initial, CallReads.startMap origin info) = (st, m))
+    (start : st.WellFormed = true)
+    (later : t.WellFormed = true)
+    (mapped : ∀ dep ∈ info.returnClauses.flatMap (fun p => p.1.readUses), ∀ y, dep.mapped m = some y →
+      MappedContent σ st w (frameOf σ st (evalAll σ w st) entry after history) y ∧
+      dep.Agrees σ m (returnFrame σ params result before after history)
+        (frameOf σ st (evalAll σ w st) entry after history))
+    (supply : ∀ i ∈ m.inputs, w.own i.name = i.content σ (returnFrame σ params result before after history))
+    (chooses : w.choosesIn st)
+    (prepared : Prepared st m origin.rootVer (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs)) :
+    ∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) entry after history) b := by
+  apply prepared.realized laws start later chooses
+  intro u used beforeRead afterRead b earlier valid current made more
+  exact return_occurrence laws (around_kept C valid earlier) formed args resultName sources prior fold
+    start earlier later more mapped supply current used made
+
+end Kernel.ContractMeasures
