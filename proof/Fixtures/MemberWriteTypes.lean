@@ -6,7 +6,7 @@ namespace MemberWriteTypes
 
 open Kernel Kernel.CallProof
 
-/-- Even an attempted external write cannot use an immutable root.
+/-- An external program write cannot use an immutable root.
 The only fact about decision cells needed here concerns this access. -/
 example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}

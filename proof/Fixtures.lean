@@ -555,6 +555,7 @@ import Fixtures.RowCover
 import Fixtures.ReturnedStores
 import Fixtures.MemberReads
 import Fixtures.MemberBounds
+import Fixtures.MemberWriteTypes
 import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
 import Fixtures.CallPrefix
