@@ -1152,7 +1152,8 @@ theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.
   · intro f hfm
     obtain ⟨q, -, -, hsrc, -, hroute, hst⟩ := sh.facts f hfm
     obtain ⟨-, hstab, -⟩ := typeFacts_form hst
-    simp [State.routeReads, hroute, hstab]
+    have ordinary : f.backExit = none := Fact.noExit (by rw [hsrc]; decide)
+    simp [State.routeReads, hroute, hstab, State.factSourceOk, ordinary]
   · intro c hc
     rw [sh.carried] at hc
     simp at hc

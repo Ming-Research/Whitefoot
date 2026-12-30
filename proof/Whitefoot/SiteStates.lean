@@ -397,7 +397,19 @@ def quotientInstance (f : Fact) (c : RangeClause) (var : String) (j : Nat) : Fac
     binders := []
     guards := c.guards.map (·.substMany sub)
     concl := c.concl.map (·.substMany sub) }
-  { f with id := s!"{f.id} at {j}", stated := .range given }
+  { id := s!"{f.id} at {j}", stated := .range given, source := f.source,
+    cond := f.cond, route := f.route }
+
+/-- Specialization cannot discard a checked exit reading. Only row
+facts enter the family, and only call facts carry such a reading. -/
+theorem quotientInstance_keeps_exit {f : Fact} {c : RangeClause} {var : String} {q : Term}
+    (family : rowFamily f = some (c, var, q)) (j : Nat) :
+    (quotientInstance f c var j).backExit = f.backExit := by
+  change none = f.backExit
+  apply Eq.symm
+  apply Fact.noExit
+  intro call
+  simp [rowFamily, call] at family
 
 /-- DER-2 counts a bound only once, even if both rounds select it. -/
 def quotientIndices (first second : List Nat) : Option (List Nat) := do
