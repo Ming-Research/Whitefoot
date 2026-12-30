@@ -73,13 +73,12 @@ def link (src : Source) (inputs : Inputs) (releaseRun := true) : Option Linked :
   let names := calls src
   let prm := params releaseRun
   let code ← LinkedCode.ofSource inv inputs prm src posInfo apps names
-  return { src, code, prm := linkedParams prm (executionCells inv inputs) apps (code.definitions.map (·.fn)) names }
+  return { src := code.withDeclarations src names, code,
+           prm := linkedParams prm (executionCells inv inputs) apps (code.definitions.map (·.fn)) names }
 
 def rows (keep : Cat → Bool) (name : String) : List (String × RowRegion) :=
   match spec? name with
-  | some app =>
-    let row := (app.fn.boundary.row.filter fun e => keep e.cat).map fun e => { e with cat := .writes }
-    (({ app with fn := { app.fn with boundary := { app.fn.boundary with row } } } : Specialization).writes).getD []
+  | some app => (regionsOf app.fn.boundary.row keep).getD []
   | none => []
 
 def input : ChapterInput where

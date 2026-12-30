@@ -217,7 +217,7 @@ reference, while a cell may be a part of a value, which holds none. The site is
 compared at parts a join may combine alone, at every cell that is one place and
 at every element for which a member that completed left something. At the others
 the copies of the members that completed read as they started. -/
-structure LevelSite.Open (c : C) (env : Env) (T : Place → Owned → Prop) (o : LevelSite P)
+structure LevelSite.Open (c : C) (env : Env) (T : CellDomain) (o : LevelSite P)
     (n : Machine P) : Prop where
   launch : o.site.Occurs c env n
   waiting : ∃ st, n.strand? o.site.starter.id = some st ∧ st.pending = [] ∧
@@ -246,7 +246,7 @@ sites that have members and whose starters still wait put back on their
 starters' stacks. A site with no member may be among them or not, so `m`'s
 starter may stand before its join or after it. The sites are compared at the
 elements reached at the places `ps` too. -/
-def LevelRelatedAt (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) (ps : List Place)
+def LevelRelatedAt (c : C) (env : Env) (T : CellDomain) (L : Nat) (ps : List Place)
     (m n : Machine P) : Prop :=
   Machine.LevelShared m n ∧
   ∃ os : List (LevelSite P), (os.map (·.site.starter.id)).Nodup ∧
@@ -259,15 +259,15 @@ def LevelRelatedAt (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) 
 /-- `LevelRelatedAt` whatever places the execution has yet to reach: a family of
 cells has no bound on its elements, and an execution may go on for ever, so no
 finite list serves all its machines, while a step reaches finitely many. -/
-def LevelRelated (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) (m n : Machine P) : Prop :=
+def LevelRelated (c : C) (env : Env) (T : CellDomain) (L : Nat) (m n : Machine P) : Prop :=
   ∀ ps : List Place, LevelRelatedAt c env T L ps m n
 
-theorem LevelRelated.shared {c : C} {env : Env} {T : Place → Owned → Prop} {L : Nat} {m n : Machine P}
+theorem LevelRelated.shared {c : C} {env : Env} {T : CellDomain} {L : Nat} {m n : Machine P}
     (h : LevelRelated c env T L m n) : Machine.LevelShared m n := (h []).1
 
 /-- One machine is related to `n` for all places where, for each list of them,
 the machine a function gives is. -/
-theorem LevelRelated.of_each {c : C} {env : Env} {T : Place → Owned → Prop} {L : Nat} {n : Machine P}
+theorem LevelRelated.of_each {c : C} {env : Env} {T : CellDomain} {L : Nat} {n : Machine P}
     {next : Option (Machine P)}
     (h : ∀ ps : List Place, ∃ m, next = some m ∧ LevelRelatedAt c env T L ps m n) :
     ∃ m, next = some m ∧ LevelRelated c env T L m n := by
@@ -278,7 +278,7 @@ theorem LevelRelated.of_each {c : C} {env : Env} {T : Place → Owned → Prop} 
   exact Option.some.inj eq' ▸ related
 
 /-- `LevelRelated.of_each`, where the machine above is the one given. -/
-theorem LevelRelated.of_each_above {c : C} {env : Env} {T : Place → Owned → Prop} {L : Nat} {m : Machine P}
+theorem LevelRelated.of_each_above {c : C} {env : Env} {T : CellDomain} {L : Nat} {m : Machine P}
     {next : Option (Machine P)}
     (h : ∀ ps : List Place, ∃ n, next = some n ∧ LevelRelatedAt c env T L ps m n) :
     ∃ n, next = some n ∧ LevelRelated c env T L m n := by
@@ -294,7 +294,7 @@ theorem LevelSite.Holds.mono {o : LevelSite P} {c : C} {env : Env} {ps qs : List
   fun x used z hz p hp cover => h x used z hz p (sub p hp) cover
 
 /-- Machines related for a list of places are for any part of it. -/
-theorem LevelRelatedAt.mono {c : C} {env : Env} {T : Place → Owned → Prop} {L : Nat} {ps qs : List Place}
+theorem LevelRelatedAt.mono {c : C} {env : Env} {T : CellDomain} {L : Nat} {ps qs : List Place}
     {m n : Machine P} (h : LevelRelatedAt c env T L ps m n) (sub : ∀ p ∈ qs, p ∈ ps) :
     LevelRelatedAt c env T L qs m n := by
   obtain ⟨shared, os, distinct, opens, covers, defined, together, held⟩ := h
@@ -302,7 +302,7 @@ theorem LevelRelatedAt.mono {c : C} {env : Env} {T : Place → Owned → Prop} {
 
 /-- `LevelRelated.of_each`, where the places `qs` are among those listed: the
 ones a step reaches are known from the machine it leaves. -/
-theorem LevelRelated.of_each_over {c : C} {env : Env} {T : Place → Owned → Prop} {L : Nat} {n : Machine P}
+theorem LevelRelated.of_each_over {c : C} {env : Env} {T : CellDomain} {L : Nat} {n : Machine P}
     {next : Option (Machine P)} {A : Prop} (qs : List Place)
     (h : ∀ ps : List Place, (∀ p ∈ qs, p ∈ ps) → A ∧ ∃ m, next = some m ∧ LevelRelatedAt c env T L ps m n) :
     A ∧ ∃ m, next = some m ∧ LevelRelated c env T L m n := by
@@ -312,7 +312,7 @@ theorem LevelRelated.of_each_over {c : C} {env : Env} {T : Place → Owned → P
 
 /-- Two serial executions from the start, one at each of two adjacent levels,
 that reached related machines. -/
-structure LevelPair (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) (m n : Machine P) : Prop where
+structure LevelPair (c : C) (env : Env) (T : CellDomain) (L : Nat) (m n : Machine P) : Prop where
   inside : SerialReaches c (env.below L) (Machine.start c) m
   outside : SerialReaches c (env.below (L + 1)) (Machine.start c) n
   related : LevelRelated c env T L m n
@@ -389,7 +389,7 @@ ordered effects as its starter below, whether or not the inputs give it its
 turn: so the inputs give the one its turn where they give it to the other. -/
 def SerialStepsMatch (kind : SerialKind) : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (L : Nat) (m n : Machine P),
+    (T : CellDomain) (L : Nat) (m n : Machine P),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
     (∀ (s : StepSource) (n' : Machine P), ¬ AfterIncomplete n (n.originOf s.concerns) →
       serialKind c n s = kind → stepAt c (env.below (L + 1)) n s = some n' →

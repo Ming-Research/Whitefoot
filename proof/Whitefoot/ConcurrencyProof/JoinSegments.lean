@@ -121,7 +121,7 @@ at `q`. The starter runs the frames of `rest` above the continuation, the
 counts are the actual ones under each replayed child and the launch's
 elsewhere, and each target exists and holds a legal start for the next
 child's copy. -/
-structure ReplayCut [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop) (m : Machine P)
+structure ReplayCut [Code C P] (c : C) (env : Env) (T : CellDomain) (m : Machine P)
     (st : Strand P) (b : MemberSite P) (ids : List StrandId) (after : Machine P) (t₀ : Strand P)
     (frames resume : List (Frame P)) (done rest : List StrandId) (q : Machine P) : Prop where
   chain : JoinPrefix c env T m st b ids after done rest q
@@ -135,7 +135,7 @@ structure ReplayCut [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop
   present : ∀ x : CellPart, b.Uses c env x →
     q.store.placeExists (b.starter.reached x.cell) = true
   legal : ∀ x : CellPart, b.Uses c env x →
-    Legal (T x.cell) x.family (q.store.get? (b.starter.reached x.cell))
+    Legal (T x) x.family (q.store.get? (b.starter.reached x.cell))
 
 end Segments
 
@@ -231,7 +231,7 @@ theorem memberJoinSegments : MemberJoinSegments := by
     have contribution : JoinContribution b T z b.start.store varied u v :=
       ⟨strand', trace', origins', objects', acts', other', fun x hx => leaves tc hu tcDone x hx⟩
     have leavesAt : ∀ x : CellPart, x.In b.cells →
-        x.family.Leaves (T x.cell) (b.start.store.get? (x.copy (z, 0)))
+        x.family.Leaves (T x) (b.start.store.get? (x.copy (z, 0)))
           (varied.get? (x.copy (z, 0))) (u.store.get? (x.copy (z, 0)))
           (v.store.get? (x.copy (z, 0))) :=
       fun x hx => leaves tc hu tcDone x hx
@@ -271,13 +271,13 @@ theorem memberJoinSegments : MemberJoinSegments := by
     -- Each target's link across the child's frames.
     have links : ∀ x : CellPart, b.Uses c env x →
         let p := st.reached x.cell
-        x.family.Leaves (T x.cell) x.family.initialCopy (q.store.get? p)
+        x.family.Leaves (T x) x.family.initialCopy (q.store.get? p)
           (m.store.get? (x.copy (z, 0))) (out.store.get? p) := by
       intro x hx
       have h := leavesAt x hx.1
       have mu : m.store.get? (x.copy (z, 0)) = u.store.get? (x.copy (z, 0)) := (copies x hx.1).1
       rw [initCopies x hx.1, variedCopy x hx, ← mu, ← replayed.targets x hx] at h
-      show x.family.Leaves (T x.cell) x.family.initialCopy (q.store.get? (st.reached x.cell))
+      show x.family.Leaves (T x) x.family.initialCopy (q.store.get? (st.reached x.cell))
         (m.store.get? (x.copy (z, 0))) (out.store.get? (st.reached x.cell))
       rw [reach]
       exact h

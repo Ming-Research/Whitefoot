@@ -795,7 +795,7 @@ theorem linkDefinitions_at {inv : Inventory} {inputs : Inputs} {apps : List Appl
       apps[i]? = some app ∧ specializationOf app.name app.types app.consts inv = some selected ∧
       supply { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
         inputs selected.fn app.types selected.consts (enter i) (resume i) = some orig ∧
-      d = { orig with fn := { orig.fn with name := app.id } } := by
+      d = { orig with fn := { orig.fn with name := app.id }, selected := some selected } := by
   unfold linkDefinitions at h
   obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨⟨app, k⟩, at_, made⟩ := mapM_at linked i d hd
@@ -893,7 +893,7 @@ theorem sourceDefinition_at {inv : Inventory} {inputs : Inputs} {apps : List App
       specializationOf app.name app.types app.consts inv = some selected ∧
       supply (executionCells inv inputs) inputs selected.fn app.types selected.consts
         (suppliedPt i) (resumePt i) = some orig ∧
-      defs[i]? = some { orig with fn := { orig.fn with name := app.id } } ∧
+      defs[i]? = some { orig with fn := { orig.fn with name := app.id }, selected := some selected } ∧
       name = app.id ∧ orig.fn = selected.fn ∧ orig.entry = suppliedPt i ∧
       ((q = suppliedPt i ∧ orig.first = row) ∨ (q = resumePt i ∧ orig.after = some row)) := by
   obtain ⟨i, d, at_, named, phase⟩ := suppliedRow?_origin found
@@ -955,7 +955,7 @@ theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps :
       apps[i]? = some app ∧ specializationOf app.name app.types app.consts inv = some selected ∧
       supply { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
         inputs selected.fn app.types selected.consts (.enter i) (.resume i) = some orig ∧
-      d = { orig with fn := { orig.fn with name := app.id } } := by
+      d = { orig with fn := { orig.fn with name := app.id }, selected := some selected } := by
   unfold LinkedCode.ofInstances at h
   obtain ⟨_, linked, h⟩ := Option.bind_eq_some_iff.mp h
   cases Option.some.inj h

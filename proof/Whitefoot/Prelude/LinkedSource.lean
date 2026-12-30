@@ -19,6 +19,7 @@ histories end the execution [HOST-2]. -/
 inductive CallName where
   | supplied (index : Nat)
   | host (fn : Fn Ty RelClause) (ends : Bool := false)
+  | hostInstance (app : HostInstance) (ends : Bool := false)
 
 /-- The point a row enters the supplied definition of an index at. -/
 def suppliedPt (i : Nat) : SourcePt := { fn := suppliedFn, pos := [i] }
@@ -187,6 +188,7 @@ def linkedParams (prm : RowParams) (tc : TypeCells Ty) (apps : List Application)
       match calls.lookup (caller, at_) with
       | some (.supplied i) => targetAtIndex tc apps fns i
       | some (.host fn ends) => some (hostTarget tc fn ends)
+      | some (.hostInstance app ends) => some { hostTarget tc app.fn ends with name := app.id }
       | none => (prm.target caller at_).bind (inheritedTarget tc apps fns) }
 
 /-- A source's rows linked with the supplied definitions its calls name. -/
@@ -195,5 +197,39 @@ def LinkedCode.ofSource (inv : Inventory) (inputs : Inputs) (prm : RowParams) (s
   LinkedCode.ofInstances inv inputs src.entryPt apps fun defs =>
     sourceRowWith linkPoint
       (linkedParams prm (executionCells inv inputs) apps (defs.map (·.fn)) calls) src info
+
+/-- Read the same concrete boundary that gives the target its modes and
+waiting bit. Keep the written contract, including routes on postconditions. -/
+def linkedDecl (fn : Fn Ty RelClause) (contract : Contract) (operation : Option String)
+    (consts : List String := []) : Option LinkedDecl := do
+  let b := fn.boundary
+  let effects ← projectedRow b.row
+  guard (contract.params == b.params.map (·.name))
+  return { params := b.params.map fun p => (p.name, p.mode, p.type),
+           results := b.results, waits := b.waits, effects, contract, operation, consts,
+           hostName := if fn.host then some fn.name else none }
+
+/-- The declarations of this linked source by instance name. A host
+contract with clauses needs the original block from its declaration.
+Leaving a declaration out denies its call a site. -/
+def LinkedCode.withDeclarations (code : LinkedCode SourcePt) (src : Source)
+    (calls : List ((String × Nat) × CallName)) : Source :=
+  let supplied := code.definitions.filterMap fun d => do
+    let app ← d.selected
+    let consts := app.consts.flatMap fun a => (constTerm a).names
+    let decl ← linkedDecl d.fn app.contract (some app.fn.name) consts
+    return (d.fn.name, decl)
+  let hosts := calls.filterMap fun (_, name) => do
+    match name with
+    | .supplied _ => none
+    | .hostInstance app _ =>
+      let consts := app.consts.flatMap fun a => (constTerm a).names
+      return (app.id, ← linkedDecl app.fn app.contract none consts)
+    | .host fn _ =>
+      guard (fn.boundary.requires.isEmpty && fn.boundary.ensures.isEmpty)
+      let contract : Contract :=
+        { params := fn.boundary.params.map (·.name), result := "result", requires := [], ensures := [] }
+      return (fn.name, ← linkedDecl fn contract none)
+  { src with linked := supplied ++ hosts }
 
 end Kernel.Prelude
