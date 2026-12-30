@@ -525,6 +525,12 @@ fn member_result_guards_and_row_operands() {
         let shift = if same { "s" } else { "t" };
         check("a: u64, s: u32, t: u32", "a <= 1000_u64; requires s <= 20_u32; requires t <= 20_u32",
             &format!("let m = ishl(1_u64, s); let q = ishr(a, {shift}); let d = a / m; let p1 = q * m; let p2 = d * m; equal(x: p1, y: p2);"), (!same).then_some(("REL-6", "equal(x: p1, y: p2)")));
+        // The divisor may be zero. Only Ok supplies the exact row's domain.
+        let step = "\n        let q = n / d;";
+        let (ok, err) = if same { (step, "") } else { ("", step) };
+        check("n: u64, d: u64", "d <= 16_u64",
+            &format!("let z = n /checked d; match z {{\n      Ok(value: k) => {{{ok}\n      }}\n      Err(error: err) => {{{err}\n      }}\n    }}"),
+            (!same).then_some(("OP-17", "n / d")));
         for (op, exact) in [("iabs", "iabs(x)"), ("ineg", "ineg(x)")] {
             let step = format!("\n        let y = {op}(x);");
             let (ok, err) = if same { (step.as_str(), "") } else { ("", step.as_str()) };
