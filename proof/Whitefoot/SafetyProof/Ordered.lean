@@ -483,15 +483,14 @@ theorem Local.rules (h : i.Local d i.sourceStore) (basis : i.Basis d) (covered :
     intro own ms n run last history
     subst m
     subst xs
-    have before : Before i.code i.env (fun u => ∀ seq j, RunTo i.code i.env seq j → seq j = u →
-        i.AtTurn d seq j) (ms n) := by
-      intro u v s reach edge path seq j earlier eq
-      subst u
-      have prev := (past _ v s reach edge path _ (actual earlier)).1
-      exact prev.turns (fun z through => own z ⟨through.1, through.2.trans (.step _ _ _ s edge path)⟩)
-        seq j earlier rfl rfl
-    obtain ⟨old, facts⟩ := CallProof.earlier run before
-    exact CallProof.callsStep basis run none old facts (h.arrival ms n run none own past live order cov)
+    refine CallProof.callsStep basis run none ?_ (h.arrival ms n run none own past live order cov)
+    intro q lt
+    obtain ⟨src, edge⟩ := run.2 q lt
+    have earlier := run.before (Nat.le_of_lt lt)
+    have path := run.reaches lt (Nat.le_refl n)
+    have prev := (past _ _ src (run.started (Nat.le_of_lt lt)) edge path _ (actual earlier)).1
+    exact prev.turns (fun z through => own z ⟨through.1, through.2.trans (.step _ _ _ src edge path)⟩)
+      ms q earlier rfl rfl
   have members : ¬ i.OwnReads m → ∀ ms n, RunTo i.code i.env ms n → ms n = m → prior ms n = xs →
       i.MemberTurn d i.sourceStore ms n := by
     intro other ms n run last history

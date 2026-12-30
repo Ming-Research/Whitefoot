@@ -30,6 +30,27 @@ structure OrderedChecks (c : Started SiteCode) (e : Env) (m : Machine SourcePt) 
     stuckOwner why ≠ some .ownership
   other : OtherOwnershipSites c e m
 
+/-- A guard is read at the header of the frame that is actually waiting. -/
+def OrderedHeader (m : Machine SourcePt) : Prop :=
+  ∀ s (st : Strand SourcePt) f fs o hd seen next,
+    m.ended = none → m.strand? s = some st → st.completed = false → st.pending = [] →
+    st.frames = f :: fs → st.mode = .atomic o hd seen next → hd.words[seen.length]? = none →
+    (hd.held o).any (fun j => m.strands.any fun y => y.id != st.id && y.holding.contains j) = false →
+    ∃ fn j c a node, w.nodeOf f.point = some (fn, j) ∧
+      nodeAt? (R.cells src) (R.bodies src) (R.answers src) fn j = some (c, a, node) ∧
+      node.beginsAtomic = true
+
+/-- The row's actual node, or both chapters' marks of the empty return.
+The ownership stop exclusion alone would lose this distinction. -/
+structure OrderedOrigins (m : Machine SourcePt) : Prop where
+  row : ∀ s st f fs, RunningFrame (R.started src start received) env m s st f → st.frames = f :: fs →
+    (∃ fn j c a node, w.nodeOf f.point = some (fn, j) ∧
+      nodeAt? (R.cells src) (R.bodies src) (R.answers src) fn j = some (c, a, node)) ∨
+    ∃ below tail name, fs = below :: tail ∧
+      MemberControl.ends w.nodeOf f below (Code.rowAt (R.started src start received) f.point f.act) = true ∧
+      w.memberEnd f.point = some name
+  header : OrderedHeader w src m
+
 /-- What chapter 7's statements take (part L4).
 
 - `views`: chapter 7's bodies and chapter 9's functions describe one program,
@@ -137,6 +158,8 @@ structure OwnershipPremises : Prop where
     (R.nodeStates src) w.views
   ordered : ∀ m xs, Execution (R.started src start received) env (m :: xs) → NoneTaken m →
     OrderedChecks (R.started src start received) env m
+  origins : ∀ m xs, Execution (R.started src start received) env (m :: xs) → NoneTaken m →
+    OrderedOrigins w src env start received m
   realizes : RaceFreeRuns (R.started src start received) env → LaunchesNone (R.started src start received) env →
     RealizesRest (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.started src start received) env → LaunchesNone (R.started src start received) env →

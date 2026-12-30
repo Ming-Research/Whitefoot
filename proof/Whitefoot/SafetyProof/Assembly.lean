@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReadsTyped
 import Whitefoot.SafetyProof.PrefixFrames
 import Whitefoot.CallProof.Progress
 import Whitefoot.SafetyProof.Calls
@@ -151,7 +152,19 @@ structure Members : Prop where
   reduces : ReductionsAreDefined (P := SourcePt) i.code i.env
   taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore)
 
-/-- Per-step inputs for #2371 and #2327. The selected pair is for the
+/-- The checked source row belongs to the very pair used for progress.
+At an empty return the two views must agree on the end marker. -/
+def Boundary (m : Event) (st : Strand SourcePt) (f : Frame SourcePt) (u : Row SourcePt) : Prop :=
+  ∀ rest, st.frames = f :: rest →
+    (∃ k j, d.nodes f.point = some (k, j) ∧
+      frameRealizes (R.cells i.src) (d.ownVal m f) (R.bodies i.src) d.nodes (R.answers i.src) k j
+        (i.sourceStore m) (u.storeBefore st.reach f.point (i.sourceStore m)) f rest (m.counts f.origin).started
+        (execRow st.reach u (i.sourceStore m) []) = true) ∨
+    ∃ below tail name, rest = below :: tail ∧
+      MemberControl.ends d.nodes f below (Code.rowAt i.code f.point f.act) = true ∧
+      d.memberEnd f.point = some name
+
+/-- Per-step inputs for #2370 and #2327. The selected pair is for the
 current frame, including the first frame resumed after a hand-back. -/
 structure OrderedInputs : Prop where
   access : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) →
@@ -159,9 +172,12 @@ structure OrderedInputs : Prop where
     ∀ s st f, RunningFrame i.code i.env (ms n) s st f →
       MemberOwnership.Homes (ms n) f ∧
       ∃ ok D C u, MemberOwnership.Rows i.code (ms n) st f ok D C u ∧
+        i.Boundary d (ms n) st f u ∧
         (∀ why ctl, D why ctl → stuckOwner why ≠ some .ownership) ∧
         ∀ row now es, RowPrefix st.reach u (i.sourceStore (ms n)) row now es →
           MemberOwnership.Available st.reach now row
+  header : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) →
+    i.Done d i.sourceStore (ms n) (prior ms n) → OrderedHeader d.witness i.src (ms n)
   other : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) →
     i.Done d i.sourceStore (ms n) (prior ms n) → OtherOwnershipSites i.code i.env (ms n)
 
@@ -170,9 +186,22 @@ theorem OrderedInputs.checks {i : Input R} {d : Reading R} (inputs : i.OrderedIn
     (done : i.Done d i.sourceStore (ms n) (prior ms n)) : OrderedChecks i.code i.env (ms n) := by
   refine ⟨?_, inputs.other ms n run limit done⟩
   intro s st f running why stop
-  obtain ⟨homes, _, _, _, _, pair, refusal, access⟩ := inputs.access ms n run limit done s st f running
+  obtain ⟨homes, _, _, _, _, pair, _, refusal, access⟩ := inputs.access ms n run limit done s st f running
   have turn : MemberOwnership.Turn i.code i.env ms n s st f := ⟨run, ⟨running, limit⟩, homes⟩
   exact done.rowProgress turn pair refusal (fun _ _ => access) stop
+
+theorem OrderedInputs.origins {i : Input R} {d : Reading R} (inputs : i.OrderedInputs d)
+    {ms n} (run : RunTo i.code i.env ms n) (limit : NoneTaken (ms n))
+    (done : i.Done d i.sourceStore (ms n) (prior ms n)) :
+    OrderedOrigins d.witness i.src i.env i.start i.base.entry.2.formed (ms n) := by
+  refine ⟨?_, inputs.header ms n run limit done⟩
+  intro s st f fs running frames
+  obtain ⟨_, _, _, _, _, _, boundary, _⟩ := inputs.access ms n run limit done s st f running
+  rcases boundary fs frames with ⟨k, j, point, checked⟩ | ends
+  · unfold frameRealizes frameRealizesAt at checked
+    obtain ⟨⟨c, a, node⟩, found, _⟩ := (Option.any_eq_true _ _).mp checked
+    exact .inl ⟨k, j, c, a, node, point, found⟩
+  · exact .inr ends
 
 structure Stops : Prop where
   ordered : i.OrderedInputs d
@@ -253,6 +282,12 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
           rw [hist]
           exact done
         exact t.ordered.checks run limit same
+      origins := by
+        intro m xs ex limit
+        obtain ⟨ms, run, last, hist⟩ := indexed ex
+        subst m
+        have now := ordered _ xs ex limit
+        exact t.ordered.origins run limit (by rw [hist]; exact now)
       realizes := fun free never => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, ⟨h.initial.received.realized h.initial.stack, f.returns⟩,
         rows never, f.cuts free, ⟨f.creations free, f.host free⟩, f.captures free, h.initial.cells⟩
       holds := fun _ => answers
@@ -339,20 +374,92 @@ theorem LaunchParts.combine {taken : Bool} (p : LaunchParts taken) :
     ⟨p.typing i w h free some_ mode, p.values i w h free some_ mode,
      p.statements i w h free some_ mode, p.guards i w h free some_ mode⟩
 
-/-- Keep the chapter witness universal, including the map used to type
-the exact frame at each dispatch. Ordered ownership alone gives no tape. -/
+/-- The node comes from the boundary. Reads still need evidence about
+the values at the corresponding accesses in the original row. -/
+def RowValues {R : Reader} (i : Input R) (w : Witness R) : Prop :=
+  ∀ m s st f fn j c a node, OrderedFrame i.code i.env m s st f → st.completed = false →
+    w.nodeOf f.point = some (fn, j) →
+    nodeAt? (R.cells i.src) (R.bodies i.src) (R.answers i.src) fn j = some (c, a, node) →
+    (Code.rowAt i.code f.point f.act).attemptsAll st.reach
+      (attemptRealizes c (R.bodies i.src) w.nodeOf st.reach (readFrames w.nodeOf st.frames)
+        (w.ownVal m f) m.store f.readAct (rowStoreBefore i.code m st f) a node) m.store [] = true →
+    RowAnswers (R.cells i.src) st.reach (Code.rowAt i.code f.point f.act)
+      (nodeTape (keyWidths (w.ownVal m f)).key c (w.types.runs fn) a node) m.store
+
+/-- Each successful guard read must yield a value of its access kind.
+Matching an address alone does not establish this. -/
+def GuardValues {R : Reader} (i : Input R) (w : Witness R) : Prop :=
+  ∀ m s (st : Strand SourcePt) f fs o hd seen next fn j c a node,
+    OrderedAt i.code i.env m → m.ended = none → m.strand? s = some st → st.completed = false →
+    st.pending = [] → st.frames = f :: fs → st.mode = .atomic o hd seen next →
+    hd.words[seen.length]? = none →
+    (hd.held o).any (fun k => m.strands.any fun y => y.id != st.id && y.holding.contains k) = false →
+    w.nodeOf f.point = some (fn, j) →
+    nodeAt? (R.cells i.src) (R.bodies i.src) (R.answers i.src) fn j = some (c, a, node) →
+    node.beginsAtomic = true →
+    ∀ p k acc, guardRealizes c (R.bodies i.src) w.nodeOf (readFrames w.nodeOf st.frames)
+      (w.ownVal m f) m.store f.readAct a node (.read p k) acc = true →
+    ∀ sa, (guardReads (keyWidths (w.ownVal m f)) c a node)[acc.length]? = some sa →
+    ∀ value, ({ kind := .read, place := p } : Access).defined m.store (hd.held o) = true →
+      m.store.get? p = some value → Kind.admitsAt (R.cells i.src) (accessKind c (w.types.runs fn) sa) value
+
 structure OrderedLaunchParts : Prop where
-  reads : OnLaunch false fun {R} i w =>
-    ReadsWithReturns i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
-      w.nodeOf w.types.runs (R.functions i.src) (R.layout i.src).site
+  row : OnLaunch false RowValues
+  guard : OnLaunch false GuardValues
   statements : OnLaunch false fun i _ => StatementsAreDefined (P := SourcePt) i.code i.env
   guards : OnLaunch false fun i _ => GuardsAreDefined (P := SourcePt) i.code i.env
 
+theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
+    OnLaunch false fun {R} i w =>
+      ReadsWithReturns i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
+        w.nodeOf w.types.runs (R.functions i.src) (R.layout i.src).site := by
+  intro R i w h free launched mode m s st f fs reach live lookup active pending frames
+  have limit : NoneTaken m := mode m reach
+  obtain ⟨xs, ex⟩ := execution_of_reaches reach
+  have origin := h.ownership.origins m xs ex limit
+  constructor
+  · intro run
+    have running : RunningFrame i.code i.env m s st f := ⟨reach, live, lookup, pending, run, fs, frames⟩
+    rcases origin.row s st f fs running frames with ⟨fn, j, c, a, node, point, found⟩ |
+        ⟨below, tail, name, _, ends, marked⟩
+    · have tried := h.ownership.attempts free m s st f fn j c a node ⟨running, limit⟩ point found
+      exact .inl ⟨fn, j, c, a, node, (keyWidths (w.ownVal m f)).key, point, found,
+        p.row i w h free launched mode m s st f fn j c a node ⟨running, limit⟩ active point found tried⟩
+    · have member := h.calls.members.1 f.point name marked
+      have empty : Code.rowAt i.code f.point f.act = .finish (.ret []) := member.2.2.2 f.act
+      rw [show Code.rowAt (R.started i.src i.start i.base.entry.2.formed) f.point f.act =
+        .finish (.ret []) from empty] at ends
+      change MemberControl.resumes w.nodeOf f below = true at ends
+      simp only [MemberControl.resumes, Bool.and_eq_true, Option.isNone_iff_eq_none] at ends
+      refine .inr ⟨ends.1.1.1, empty, ?_⟩
+      intro fn j g body site
+      have absent : (R.layout i.src).site f.point = none := member.1
+      rw [absent] at site
+      cases site
+  · intro o hd seen next atomic all others
+    have words : hd.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
+    obtain ⟨fn, j, c, a, node, point, found, begins⟩ :=
+      origin.header s st f fs o hd seen next live lookup active pending frames atomic words others
+    have header := h.ownership.headers free m s st f fs o hd seen next fn j c a node
+      ⟨reach, limit⟩ live lookup pending atomic words others frames point found
+    refine ⟨fn, j, c, a, node, (keyWidths (w.ownVal m f)).key, point, found, begins, ?_⟩
+    refine ReadsTyped.test_answers (accs := guardReads (keyWidths (w.ownVal m f)) c a node)
+      (fun q k acc ok => ?_) _ [] header.2
+    have read := p.guard i w h free launched mode m s st f fs o hd seen next fn j c a node
+      ⟨reach, limit⟩ live lookup active pending frames atomic words others point found begins q k acc ok
+    simp only [guardRealizes] at ok
+    obtain ⟨sa, index, matched⟩ := any_witness ok
+    refine ⟨sa, index, ?_, read sa index⟩
+    intro write
+    have kind := (matched_kind (Bool.and_eq_true_iff.mp matched).1).1
+    rw [write] at kind
+    cases kind
+
 theorem OrderedLaunchParts.parts (p : OrderedLaunchParts) (rows : TypedRowsEnd) : LaunchParts false where
   typing := fun i w h free launched mode =>
-    typingStopsWithReturns rows h.rows.typed (p.reads i w h free launched mode)
+    typingStopsWithReturns rows h.rows.typed (p.readTapes i w h free launched mode)
   values := fun i w h free launched mode =>
-    valuesWithReturns rows h.rows.typed (p.reads i w h free launched mode) (h.calls.realizes free) rfl
+    valuesWithReturns rows h.rows.typed (p.readTapes i w h free launched mode) (h.calls.realizes free) rfl
   statements := p.statements
   guards := p.guards
 
