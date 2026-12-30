@@ -1988,6 +1988,7 @@ import Whitefoot.DescribeProof.Others.Origins
 import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.CallPath
+import Whitefoot.DescribeProof.CalleeEnds.LaunchLine
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.PassedParents
 import Whitefoot.DescribeProof.PassedGiven
