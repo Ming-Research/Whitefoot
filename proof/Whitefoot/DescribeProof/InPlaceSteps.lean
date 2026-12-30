@@ -131,7 +131,7 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
     Does strand.reach Post True walk b.store acc := by
   intro S out walk stood rest
   obtain ⟨_, _, wf, good, _⟩ := call_continues_of_reads accepts reads row.laws at_.into at_.state
-  have formed := (call_transfer_of_reads reads accepts at_.into at_.state).2.2
+  have formed := (call_transfer accepts reads at_.into at_.state).2.2
   have listed := after_listed at_
   have onEdge : FormsProof.OnEdge R src f S after := ⟨tail, listed⟩
   exact does_target (h := result.held) (k := k) row inside place target (after_call edge (places.trans at_.place)) onEdge good
@@ -163,7 +163,7 @@ theorem assignment_typed {strand : Strand SourcePt} {fn : SourceFn} {s0 p e : Tr
   obtain ⟨_, _, here⟩ := h.listed accepts reads
   obtain ⟨_, _, map⟩ := RootTypes.map_read reads h.mem
   obtain ⟨wf, typed⟩ := (RootTypes.coded R src accepts reads laws h.mem).rows f.point h.named st h.state h.caller
-  obtain ⟨_, pre, call⟩ := call_transfer_of_reads reads accepts at_.into at_.state
+  obtain ⟨_, pre, call⟩ := call_transfer accepts reads at_.into at_.state
   have quiet : Formed.Rootless before := RootTypes.info_rootless (fun _ _ ⟨_, _⟩ h => Formed.atom_rootless h) built
   obtain ⟨well, kept⟩ := RootTypes.call_typed laws wf typed pre
     (RootTypes.silent_wanted (RootTypes.rootless_silent quiet)) call
@@ -273,7 +273,7 @@ theorem after_binding {env : Env} {entryStart : EntryStart} {strand : Strand Sou
     Does strand.reach Post True (.write (Place.binding f.readAct root) result.held next) b.store acc := by
   intro S out root acts stood rest
   obtain ⟨_, _, wf, _, _⟩ := call_continues_of_reads accepts reads laws at_.into at_.state
-  have formed := (call_transfer_of_reads reads accepts at_.into at_.state).2.2
+  have formed := (call_transfer accepts reads at_.into at_.state).2.2
   have along := after_call edge (places.trans at_.place)
   have listed : FormsProof.OnEdge R src f S acts := ⟨tail, after_listed at_⟩
   refine does_write (act := .declare x root info.result ver) writes ready running plain along listed trivial

@@ -183,11 +183,8 @@ theorem goto_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     · intro x between _ after lt
       rw [← tail, List.length_cons] at lt
       exact absurd lt (Nat.not_lt.mpr after)
-  · have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct := by
-      rw [← row.own]
-      change next.callAct?.getD g.act = g.point.callAct?.getD g.act
-      unfold SourcePt.callAct?
-      rw [same]
+  · have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct :=
+      (HostCalls.readAct_after g same).trans row.own
     apply False.elim
     apply row.last n _ shorter (Nat.lt_succ_self _) _ own
     refine ⟨live, st, found, ?_, idle, mode, rest, frames⟩

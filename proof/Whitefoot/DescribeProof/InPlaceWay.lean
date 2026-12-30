@@ -95,7 +95,7 @@ theorem continuation_admits (h : DescribePremises w permits src env start receiv
       ReturnArgs (R.setting src) (st.applyAll before) info v params) :
     ∃ u, FromCall (st.applyAll before) info a1 a2 result.held args u ∧
       CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 u := by
-  obtain ⟨_, formed, call⟩ := call_transfer_of_reads h.reads h.accepts at_.into at_.state
+  obtain ⟨_, formed, call⟩ := call_transfer h.accepts h.reads at_.into at_.state
   obtain ⟨wf, _, v, hv, cov⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
     formed at_.state (traced_run at_.traced) at_.taken
   obtain ⟨back, given⟩ := returned v hv cov

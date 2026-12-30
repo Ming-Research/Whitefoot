@@ -478,6 +478,15 @@ theorem puts_readback : ∀ (ps : List Place) (vs : List Held) {a b : Store},
       have tail : q ∈ ps.drop vs.length := mem
       exact (kept q tail).trans (StateProof.get?_put_apart put (first q (List.mem_of_mem_drop tail)))
 
+/-- A change of point with the same caller keeps the activation that
+supplies the frame's reads, including the base of a member. -/
+theorem readAct_after (g : Frame SourcePt) {next : SourcePt} (same : next.caller = g.point.caller) :
+    ({ g with point := next } : Frame SourcePt).readAct = g.readAct := by
+  change next.callAct?.getD ((next.inside.map (·.base)).getD g.act) =
+    g.point.callAct?.getD ((g.point.inside.map (·.base)).getD g.act)
+  unfold SourcePt.callAct? SourcePt.inside
+  rw [same]
+
 /-- Delivery already leaves the activation ready. For a continuation of
 that activation the last-row condition therefore identifies the delivered
 machine with the arrival itself. -/
@@ -511,11 +520,8 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
   have straight := ((reached_strands source.1 source.2.2.1).2.2 strand
     (List.mem_of_find?_eq_some row.running)).redirect
   rw [Strand.reached_nil straight dest] at fixed
-  have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct := by
-    rw [← row.own]
-    change next.callAct?.getD g.act = g.point.callAct?.getD g.act
-    unfold SourcePt.callAct?
-    rw [same]
+  have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct :=
+    (readAct_after g same).trans row.own
   rcases List.suffix_cons_iff.mp sub with eq | shorter
   · injection eq with here tail
     subst delivered
