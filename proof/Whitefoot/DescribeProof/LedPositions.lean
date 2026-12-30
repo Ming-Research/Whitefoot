@@ -308,4 +308,103 @@ theorem entry_reads {st later : State σ} {v w : SValuation} (entry : Store)
   rw [OperandHolds, fixed]
   exact ⟨value, n.ty, tyOf_of_mem (wf_parts well).1 mem, fits⟩
 
+/-- Comparison in one arrival. Both sides of every equality have an
+integer value in the view used for the derivation. -/
+def equalHere (idx : String → Option Int) (eval : Term → Option Int) (x : String) (t : Term) : Bool :=
+  (idx x).isSome && idx x == eval t.norm
+
+structure TestAt (f : RelFrame σ.toRelSetting) (r : Rel) (b : Bool) : Prop where
+  value : evalRel σ.toRelSetting f r = some b
+  reads : ∀ t ∈ r.reads, readHolds σ.toRelSetting f t = true
+  uses : ∀ u ∈ r.readUses [], u.selection = none ∧ u.available σ f
+
+theorem test_view {st later : State σ} {v w : SValuation} (a : ArrivalAt σ) (entry : Store)
+    {d : FormalReads} (well : st.WellFormed = true)
+    (names : EntryReads st v d (frozenIndex later entry (evalAll σ w later) d))
+    {xs : List String} (actual : ∀ i ∈ xs, ∃ b g z, offsetAt later w i = some z ∧
+      OperandHolds σ st v i (.owned (.int b g z)))
+    (test : PositionTest) {V U : State σ} {bs : Bindings} {p : Rel}
+    (view : OperandView st V bs) (old : OldReads st V) (inputs : Inputs st v bs)
+    (made : test.relation d xs V = some (U, p)) :
+    ∃ cs, OperandView st U cs ∧ OldReads st U ∧ Inputs st v cs ∧
+      (∀ n ∈ V.nodes, n ∈ U.nodes) ∧ (∀ b ∈ bs, b ∈ cs) ∧
+      ∀ T ds, OperandView st T ds → (∀ n ∈ U.nodes, n ∈ T.nodes) → (∀ b ∈ cs, b ∈ ds) →
+      TestAt (σ := σ) (viewFrame σ st T v a boundRoot ds) p
+        (test.holds (equalHere (offsetAt later w) (frozenIndex later entry (evalAll σ w later) d))) := by
+  induction test generalizing V U bs p with
+  | equal x t =>
+    simp only [PositionTest.relation, guard, Option.bind_eq_bind] at made
+    split at made
+    · rename_i member
+      obtain ⟨b, g, z, here, held⟩ := actual x (List.contains_iff_mem.1 member)
+      simp only [Option.pure_def, Option.bind_some, Option.bind_eq_some_iff, Option.some.injEq] at made
+      obtain ⟨⟨M, q⟩, built, eq⟩ := made
+      cases eq
+      obtain ⟨ms, k, mid, prior, ins, ns, bs', frozen, right⟩ :=
+        at_entry a entry well names t view old inputs built
+      obtain ⟨cs, last, grows, read⟩ := bindOperandViews σ st M ms "the offset" "the offset's version" x mid
+        (madeName_of (by decide)) (madeName_of (by decide))
+        (by rw [mid.canon]; exact mid.has (has_of_content held.1))
+      refine ⟨cs, last, prior.bind mid _ _ _ last, ins.bind grows held,
+        fun n h => grows.nodes n (ns n h), fun b h => grows.bound b (bs' b h), ?_⟩
+      intro T ds ext nodes bindings
+      have read' : ReadsValue T ds (M.bindOperand "the offset" "the offset's version" x).2 (st.canon x) := by
+        rcases read with ⟨r, h, m⟩ | ⟨i, j, k, ty, h, m⟩
+        · exact .inl ⟨r, h, bindings _ m⟩
+        · exact .inr ⟨i, j, k, ty, h, nodes _ m⟩
+      obtain ⟨value, _, _, ty, _⟩ := holds_in_view well ext held
+      have left := ReadsValue.holds (a := a) (root := boundRoot) ext read' value ty
+      have rhs := right T ds ext (fun n h => nodes _ (grows.nodes n h)) (fun b h => bindings _ (grows.bound b h))
+      refine ⟨?_, ?_, ?_⟩
+      · by_cases same : z = k <;>
+          simp [PositionTest.holds, equalHere, here, frozen, evalRel, left.value, rhs.value, Val.ofOwned, Cmp.eval, same]
+      · intro u h
+        rw [Rel.reads, List.mem_append] at h
+        exact h.elim (left.reads u) (rhs.reads u)
+      · intro u h
+        rw [Rel.readUses, List.mem_append] at h
+        exact h.elim (left.uses u) (rhs.uses u)
+    · cases made
+  | combine both l r il ir =>
+    simp only [PositionTest.relation, Option.bind_eq_bind, Option.pure_def,
+      Option.bind_eq_some_iff, Option.some.injEq] at made
+    obtain ⟨⟨M, q⟩, first, ⟨N, u⟩, second, eq⟩ := made
+    cases eq
+    obtain ⟨ms, mid, prior, ins, ns, bs', left⟩ := il view old inputs first
+    obtain ⟨cs, last, prev, finalIns, ns', cs', right⟩ := ir mid prior ins second
+    refine ⟨cs, last, prev, finalIns, fun n h => ns' n (ns n h), fun b h => cs' b (bs' b h), ?_⟩
+    intro T ds ext nodes bindings
+    have lhs := left T ds ext (fun n h => nodes _ (ns' n h)) (fun b h => bindings _ (cs' b h))
+    have rhs := right T ds ext nodes bindings
+    refine ⟨?_, ?_, ?_⟩
+    · cases both <;> simp [PositionTest.holds, evalRel, lhs.value, rhs.value]
+    · intro item h
+      rw [Rel.reads, List.mem_append] at h
+      exact h.elim (lhs.reads item) (rhs.reads item)
+    · intro use h
+      rw [Rel.readUses, List.mem_append] at h
+      exact h.elim (lhs.uses use) (rhs.uses use)
+
+theorem covered_path (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
+    (sound : DerivesSound σ derives) {st later : State σ} {v w : SValuation}
+    {a : ArrivalAt σ} {entry : Store} {d : FormalReads} {front : SPath} {s : SStep}
+    (well : st.WellFormed = true) (covers : CoversUnder σ st a v) (folds : StoresFold a)
+    (names : EntryReads st v d (frozenIndex later entry (evalAll σ w later) d))
+    (actual : ∀ i ∈ (front ++ [s]).subscripts, ∃ b g z, offsetAt later w i = some z ∧
+      OperandHolds σ st v i (.owned (.int b g z)))
+    (ok : PositionTest.covered st derives d front s = true) :
+    ∃ n ∈ d.namedParts σ, n.names (equalHere (offsetAt later w)
+      (frozenIndex later entry (evalAll σ w later) d)) front s = true := by
+  unfold PositionTest.covered at ok
+  split at ok
+  · rename_i V goal built
+    obtain ⟨test, path, made⟩ := Option.bind_eq_some_iff.1 built
+    obtain ⟨bs, view, _, inputs, _, _, result⟩ := test_view a entry well names actual test
+      (OperandView.refl well) (fun _ h _ eq => ⟨h, eq⟩) (by simp [Inputs]) made
+    have model := view_models laws well covers folds view (inputs.typed well view) boundRoot
+    have meaning := result V bs view (fun _ h => h) (fun _ h => h)
+    have proved := derived_holds sound model (askRel_nil (List.isEmpty_iff.1 ok)) meaning.reads meaning.uses
+    exact PositionTest.path_witness _ path (Option.some.inj (meaning.value.symm.trans proved))
+  · cases ok
+
 end Kernel.LedAlike

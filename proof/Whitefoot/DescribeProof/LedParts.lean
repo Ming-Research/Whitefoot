@@ -142,7 +142,9 @@ theorem checked_part (laws : StateLaws σ) {st : State σ} {derives : State σ �
     (bounded : ∀ i, s = .index i → ∀ el, σ.element ty = some el → slotIsOffset σ ty = true →
       σ.selectsElement ty = true → ∀ z, idx i = some z → σ.slot ty x z = σ.slot ty y z)
     (observed : ∀ n ∈ d.namedParts σ, n.names (st.isPosition derives d) front s = true →
-      PartAlike σ idx ty x y s) : PartAlike σ idx ty x y s := by
+      PartAlike σ idx ty x y s)
+    (alternatives : PositionTest.covered st derives d front s = true → PartAlike σ idx ty x y s) :
+    PartAlike σ idx ty x y s := by
   have ordinary : (front.isEmpty && (st.projectionOf root).isSome) = false := by
     rcases below with steps | own
     · have nonempty : front.isEmpty = false := FormsProof.not_empty (a := []) steps
@@ -152,7 +154,7 @@ theorem checked_part (laws : StateLaws σ) {st : State σ} {derives : State σ �
   rw [formal] at listed
   simp only [ordinary, at_, Option.bind_some, typed, leads, Option.any_some, Bool.false_or,
     Bool.or_eq_true, Bool.not_eq_true'] at listed
-  rcases listed with free | named
+  rcases listed with free | named | choice
   · cases s with
     | field f => exact PartAlike.field x y f
     | index i =>
@@ -175,6 +177,7 @@ theorem checked_part (laws : StateLaws σ) {st : State σ} {derives : State σ �
         exact PartAlike.payload (payload_one laws variants typedX typedY) v f
   · obtain ⟨n, mem, matches_⟩ := List.any_eq_true.1 named
     exact observed n mem matches_
+  · exact alternatives choice
 
 end LedAlike
 end Kernel

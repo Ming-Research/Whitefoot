@@ -218,8 +218,8 @@ private theorem join_holds (same : String → Term → Bool) (both : Bool) (xs :
         cases xs with
         | nil => rfl
         | cons => cases tail
-      subst xs
       simp only [tail, Option.some.injEq] at made
+      subst xs
       subst p
       cases both <;> simp
     | some y =>
@@ -263,7 +263,8 @@ def State.partListed (st : State σ) (derives : State σ → Obligation → Bool
   | some d =>
     (front.isEmpty && (st.projectionOf root).isSome) ||
     !(((st.rootVer root).bind st.tyOf).bind fun ty => pathTy σ ty front).any (fun ty => s.reads σ ty) ||
-      (d.namedParts σ).any fun n => n.names (st.isPosition derives d) front s
+      ((d.namedParts σ).any (fun n => n.names (st.isPosition derives d) front s) ||
+        PositionTest.covered st derives d front s)
 
 /-- A write keeps the reference even where the source has a known root
 (`PlaceAt.writing`). Ask about that root only for a single unconditional

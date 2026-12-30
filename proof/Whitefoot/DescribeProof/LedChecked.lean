@@ -65,9 +65,28 @@ theorem checked (laws : StateLaws σ) {derives : State σ → Obligation → Boo
   have each := fun i h => earlier_operand past (operands i h).1 (operands i h).2.1
     well after (operands i h).2.2
   refine ⟨well, covered, folds, formal, version, fun i h => (each i (front i h)).1,
-    List.all_eq_true.2 (fun i h => (operands i (front i h)).1), ?_, listed, bound, ?_⟩
+    List.all_eq_true.2 (fun i h => (operands i (front i h)).1), ?_, listed, bound, ?_, ?_⟩
   · rintro i rfl
     exact (each i (index_mem (List.mem_append_right _ List.mem_cons_self))).2
+  · intro choice
+    have actual : ∀ i ∈ (path ++ [step]).subscripts, ∃ bits sign z, offsetAt st v i = some z ∧
+        OperandHolds σ check u i (.owned (.int bits sign z)) := by
+      intro i h
+      obtain ⟨z, off⟩ := indexed i h
+      obtain ⟨bits, sign, held⟩ := (each i h).2 z off
+      exact ⟨bits, sign, z, off, held⟩
+    obtain ⟨n, inside, matched⟩ := covered_path laws sound well covered folds
+      (entry_reads a.entry d well past entries) actual choice
+    refine ⟨_, n, inside, matched, ?_⟩
+    intro s mem i eq
+    subst s
+    obtain ⟨z, off⟩ := indexed i (index_mem mem)
+    refine ⟨by rw [off]; rfl, ?_⟩
+    intro t h
+    have frozen := (beq_iff_eq.1 (Bool.and_eq_true.1 h).2).symm.trans off
+    unfold keptStep
+    rw [frozen]
+    exact off
   · intro s mem i eq
     subst s
     have h := index_mem mem

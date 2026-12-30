@@ -194,6 +194,9 @@ structure CheckedAt (derives : State σ → Obligation → Bool) (st : State σ)
     ∃ bits sign, OperandHolds σ check u i (.owned (.int bits sign z))
   listed : check.partListed derives root path step = true
   bound : ∀ i, step = .index i → Bounded derives check root path i
+  alternative : PositionTest.covered check derives d path step = true →
+    ∃ (same : String → Term → Bool) (n : NamedPart), n ∈ d.namedParts σ ∧ n.names same path step = true ∧
+      ∀ s ∈ path ++ [step], Positions (offsetAt st v) (frozenIndex st a.entry (evalAll σ v st) d) same s
   positions : ∀ s ∈ path ++ [step],
     Positions (offsetAt st v) (frozenIndex st a.entry (evalAll σ v st) d) (check.isPosition derives d) s
 
@@ -223,7 +226,7 @@ theorem part_at_walk (laws : StateLaws σ) {st check : State σ} {v v₀ : SValu
     cases start with
     | plain mode _ _ => right; rw [projection_of_formal checked.formal, mode]; rfl
     | run => left; simp
-  refine checked_part laws checked.formal rooted type₀ leads whole checked.listed typedW typedX ?_ ?_
+  refine checked_part laws checked.formal rooted type₀ leads whole checked.listed typedW typedX ?_ ?_ ?_
   · intro i is_ t element plain single z offset
     obtain ⟨_, _, operand⟩ := checked.operand i is_ z offset
     exact slot_at_walk laws sound well covers formal at_ typed value capture start walkX atX atW
@@ -233,6 +236,11 @@ theorem part_at_walk (laws : StateLaws σ) {st check : State σ} {v v₀ : SValu
     exact part_from_region laws covers formal at_ typed value capture start walkX walkW atX atW mem names
       (fun step inside => checked.positions step (List.mem_append_left _ inside))
       (checked.positions s (List.mem_append_right _ List.mem_cons_self))
+  · intro choice
+    obtain ⟨same, n, mem, names, positions⟩ := checked.alternative choice
+    exact part_from_region laws covers formal at_ typed value capture start walkX walkW atX atW mem names
+      (fun step inside => positions step (List.mem_append_left _ inside))
+      (positions s (List.mem_append_right _ List.mem_cons_self))
 
 /-- The portion of the path up to and including this step has values
 for its offsets. Later offsets need not have been evaluated. -/
