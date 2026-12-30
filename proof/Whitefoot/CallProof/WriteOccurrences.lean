@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.RowNext
 import Whitefoot.ConcurrencyProof.ReleasePrefix
 import Whitefoot.CallProof.MemberTrace
 
@@ -72,6 +73,103 @@ theorem destination_at {ds : List Place} {vs : List Held} {st : Strand P}
   obtain ⟨q, at_, eq⟩ := Option.map_eq_some_iff.mp target
   exact ⟨q, at_, value, eq⟩
 
+private def pairAccess (pair : Place × Held) : Access :=
+  { kind := .write, place := pair.1 }
+
+/-- Reference binding records following a write do not use a result slot. -/
+private theorem pairs_list {m n : Machine P} {s : StrandId} {hs : List ObjId}
+    {ps : List (Place × Held)} (record : m.record = true)
+    (ok : writePairs m s hs ps = .ok n) :
+    ∃ ks, StepUses.Lists m n ks ∧ ks.filterMap access? = ps.map pairAccess := by
+  induction ps generalizing m with
+  | nil =>
+    rw [writePairs] at ok
+    cases ok
+    exact ⟨[], ⟨[], by simp, rfl⟩, rfl⟩
+  | cons pr rest ih =>
+    obtain ⟨p, v⟩ := pr
+    rw [writePairs] at ok
+    split at ok
+    · rename_i u written
+      unfold lifecycleWrite at written
+      split at written
+      · rename_i store _ _
+        cases written
+        obtain ⟨ks, more, accesses⟩ := ih (by rw [Machine.emit_record]; exact record) ok
+        have first : StepUses.Lists m (({ m with store } : Machine P).emit s
+            (EvKind.ofWrite { kind := .write, place := p } p v))
+            (EvKind.ofWrite { kind := .write, place := p } p v) := by
+          exact StepUses.Lists.emit ({ m with store } : Machine P) s _ record
+        refine ⟨_, first.trans more, ?_⟩
+        rw [List.filterMap_append, accesses, EvKind.ofWrite, accesses_row]
+        unfold RowEvent.ofWrite
+        split <;> rfl
+      · cases written
+    · cases ok
+
+private theorem return_list {u n : Machine P} {env : Env} {st : Strand P}
+    {f g : Frame P} {gs : List (Frame P)} {vs : List Owned}
+    {accs : List Access} {eff es : List Effect} (record : u.record = true)
+    (step : applyControl env u st f (g :: gs) (.ret vs) accs eff = .next n es) :
+    ∃ ks, StepUses.Lists u n ks ∧ ks.filterMap access? =
+      ((f.dests.map st.reached).zip (vs.map Held.owned)).map pairAccess := by
+  have first : StepUses.Lists u ((u.emit st.id (activationEnd u f.act)).dropActivation f.act)
+      (activationEnd u f.act) := (StepUses.Lists.emit u st.id _ record).same rfl
+  have recs : ((u.emit st.id (activationEnd u f.act)).dropActivation f.act).record = true :=
+    (Machine.emit_record _ _ _).trans record
+  have silent : (activationEnd u f.act).filterMap access? = [] := by
+    unfold activationEnd
+    split <;> rfl
+  simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
+  have full : (if (!f.dests.isEmpty) = true then
+      (f.dests.map st.reached).zip (vs.map Held.owned) else []) =
+      (f.dests.map st.reached).zip (vs.map Held.owned) := by
+    cases f.dests <;> rfl
+  rw [full] at step
+  split at step
+  · cases step
+  split at step
+  · cases step
+  split at step
+  · cases step
+  split at step
+  · cases step
+  split at step
+  · rename_i written
+    cases step
+    obtain ⟨ks, more, events⟩ := pairs_list recs written
+    refine ⟨_, (first.trans more).same rfl, ?_⟩
+    rw [List.filterMap_append, silent, List.nil_append, events]
+  · cases step
+
+/-- Subtract exactly the returning row's accesses. The remaining index
+selects both the saved destination and the result supplied to it. -/
+theorem return_destination_at {m u n : Machine P} {env : Env} {st : Strand P}
+    {f g : Frame P} {gs : List (Frame P)} {vs : List Owned} {row : List RowEvent}
+    {eff es : List Effect} {k : Nat} {s : StrandId}
+    (prefixEvents : StepUses.Lists m u (row.map RowEvent.toEvKind))
+    (record : u.record = true)
+    (step : applyControl env u st f (g :: gs) (.ret vs) (RowEvent.accesses row) eff = .next n es)
+    (after : (RowEvent.accesses row).length ≤ k)
+    (hit : (stepAccesses m n)[k]? = some (s, a)) :
+    ∃ q v, f.dests[k - (RowEvent.accesses row).length]? = some q ∧
+      vs[k - (RowEvent.accesses row).length]? = some v ∧
+      a = { kind := .write, place := st.reached q } := by
+  obtain ⟨ks, more, events⟩ := return_list record step
+  obtain ⟨trace, tr, kinds⟩ := prefixEvents.trans more
+  have at_ := (access_at tr hit).1
+  have splitEvents : accessesOf trace = (trace.map Event.kind).filterMap access? := by
+    rw [List.filterMap_map]
+    rfl
+  rw [splitEvents, kinds, List.filterMap_append, accesses_row, events,
+    List.getElem?_append_right after, List.getElem?_map] at at_
+  obtain ⟨⟨d, w⟩, pair, eq⟩ := Option.map_eq_some_iff.mp at_
+  obtain ⟨q, dest, val, reach⟩ := destination_at pair
+  rw [List.getElem?_map] at val
+  obtain ⟨v, value, _⟩ := Option.map_eq_some_iff.mp val
+  exact ⟨q, v, dest, value, by rw [reach]; exact eq.symm⟩
+
+#print axioms return_destination_at
 #print axioms AtTurn.indexed_cause
 #print axioms AtTurn.made_indexed
 #print axioms destination_at
