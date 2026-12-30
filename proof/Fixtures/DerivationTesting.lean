@@ -43,6 +43,25 @@ def ay : Affine := v 1
 
 def az : Affine := v 2
 
+/- A definition is probed directly and, when trying, also as a trial.
+Start with the trial in the second check. Only the lower level rules out
+the case y ≤ 0 there, so a direct probe cannot supply its result. -/
+private def checkSurvivors (trying : Bool) : Bool :=
+  let a := [Lit.le ax]
+  let b := [Lit.le ay]
+  let drop := if trying then b else [Lit.le (k 1)]
+  let ask := fun cs =>
+    let c : Ctx := { strat := { Strategy.canon with pick := fun _ => if trying then 1 else 0 },
+      reads := [], bounds := [], facts := [], insts := [], defs := [cs], choices := [],
+      pairs := [], gains := a ++ b }
+    c.next trying (fun ls => ls == b) []
+  ask [drop, drop] == some [] &&
+    ask [drop, drop, a] == some [a] &&
+    ask [a, a] == none &&
+    ask [a, a, drop, a] == none
+
+#guard checkSurvivors false && checkSurvivors true
+
 /-! ## The reference -/
 
 /-- The value of an expression where atom `a` has the value `x[a]`. -/
