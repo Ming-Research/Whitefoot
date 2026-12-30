@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.InstalledArguments
 import Whitefoot.DescribeProof.OrdinaryFrames
 import Whitefoot.FrameHistory
 import Whitefoot.DescribeProof.SuppliedEntry
@@ -53,6 +54,33 @@ theorem LibraryRun.same_entry {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: prior)) :
     m₀ = u ∧ before = past :=
   List.cons.inj ((h.installation ex).unique (k.installation ex))
+
+/-- Compare the full installations, including the order of the arguments
+and entry copies. The declaration comes from the common executing point. -/
+theorem LibraryRun.same_call {received : start.Formed}
+    {u : Machine SourcePt} {past : List (Machine SourcePt)} {t : StrandId}
+    {x : Strand SourcePt} {g : Frame SourcePt} {name : String} {other : EntrySig (R.setting src)}
+    {result : (R.setting src).Ty} {writes : List (R.setting src).Ty} {initial : Store}
+    {values : List (String × Held)}
+    (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
+    (k : LibraryRun R src env start (m :: prior) m s st f u past t x g name other result writes initial values)
+    (ex : Execution (R.started src start received) env (m :: prior)) :
+    m₀ = u ∧ before = past ∧ s₀ = t ∧ st₀ = x ∧ f₀ = g ∧
+    args = values ∧ store = initial ∧ fn = name ∧ sig = other ∧ ty = result ∧ written = writes := by
+  obtain ⟨rfl, rfl⟩ := h.same_entry k ex
+  have sid : s₀ = t := h.stays.strand.symm.trans k.stays.strand
+  subst t
+  obtain ⟨_, _, left, _, _, below, stack⟩ := h.run.began
+  obtain ⟨_, _, right, _, _, rest, frames⟩ := k.run.began
+  have strand : st₀ = x := Option.some.inj (left.symm.trans right)
+  subst x
+  have frame : f₀ = g := (List.cons.inj (stack.symm.trans frames)).1
+  subst g
+  obtain ⟨bindings, stored⟩ := h.bound.unique_installation k.bound
+  have called : fn = name := Option.some.inj (h.run.point.symm.trans k.run.point)
+  subst name
+  have decl := Prod.mk.inj (Option.some.inj (h.run.declared.symm.trans k.run.declared))
+  exact ⟨rfl, rfl, rfl, rfl, rfl, bindings, stored, rfl, decl.1, Prod.mk.inj decl.2⟩
 
 theorem LibraryRun.birth {received : start.Formed}
     (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
