@@ -259,7 +259,7 @@ theorem besideContinuation (before : ListedFrame c env m L a pt) (past : Followe
     (run : Launch.Running c env m t f fs store evs ctl)
     (step : stepBy c env m t.id = some n) (live : n.ended = none)
     (ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase)
-    (goes : (∃ p, ctl = .goto p) ∨ ∃ es cells p, ctl = .overlap es cells p)
+    (goes : ReferenceDelivery.Continues ctl)
     (alive : a ∈ m.store.acts) (other : a ≠ f.act) :
     ListedFrame c env n (L.step c.code m (.strand t.id) n) a pt := by
   have frame : rowFrame? m (.strand t.id) = some f := by
@@ -784,7 +784,7 @@ theorem continuation (listed : RefersAsListed c env m L) (past : Followed c env 
     (run : Launch.Running c env m t f fs store evs ctl)
     (step : stepBy c env m t.id = some n) (live : n.ended = none)
     (ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase)
-    (goes : (∃ p, ctl = .goto p) ∨ ∃ es cells p, ctl = .overlap es cells p)
+    (goes : ReferenceDelivery.Continues ctl)
     (moves : StandingFrames.LeadsAt (ListedFrame c env n (L.step c.code m (.strand t.id) n)) f
       (m.counts f.origin) m.store.acts (n.members.drop m.members.length) ctl) :
     RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
@@ -908,7 +908,7 @@ theorem launchRun {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
     exact guard s here form
   have same : ∀ v, f.point.inside = some v → v.fn = s.fn :=
     fun v h => (rooted.1 v h).trans name.symm
-  refine listed.continuation past run step live ends (.inr ⟨_, _, _, rfl⟩) ?_
+  refine listed.continuation past run step live ends (.inr (.inl ⟨_, _, _, rfl⟩)) ?_
   have row := run.row
   change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs _ at row
   simp only [SiteCode.rowAt, here, siteRow, found, form, ready, ↓reduceIte] at row

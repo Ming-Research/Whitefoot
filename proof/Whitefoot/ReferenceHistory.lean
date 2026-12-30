@@ -250,11 +250,12 @@ end Kernel
 namespace Kernel
 
 /-- A frame outside a member cannot hold a stale member copy. -/
-theorem RefersAsListed.outerGoto {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+theorem RefersAsListed.outerContinuation {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
-    {store : Store} {evs : List RowEvent} {p : SourcePt}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
     (listed : RefersAsListed c env m L) (past : Followed c env m L)
-    (run : Launch.Running c env m t f fs store evs (.goto p))
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (goes : ReferenceDelivery.Continues ctl)
     (step : stepBy c env m t.id = some n) (live : n.ended = none)
     (away : c.code.siteAt f.point = none) (outer : f.point.inside = none)
     (rows : c.code.hasRunRows = true)
@@ -263,13 +264,67 @@ theorem RefersAsListed.outerGoto {c : Started SiteCode} {env : Env} {m n : Machi
   have ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase := by
     intro v role
     simp [SourcePt.inside, role] at outer
-  refine listed.continuation past run step live ends (.inl ⟨p, rfl⟩)
+  refine listed.continuation past run step live ends goes
     (listed.ordinaryMoves past run live away ends (SiteCode.hasRunRows.rows rows) texts ?_)
   intro _ _ _ _ unused
   obtain ⟨_, _, _, _, inside, _⟩ := unused
   rw [outer] at inside
   cases inside
 
-#print axioms RefersAsListed.outerGoto
+#print axioms RefersAsListed.outerContinuation
 
 end Kernel
+
+namespace Kernel.RefersAsListed
+
+/-- Use the outgoing source edge while it is still visible. Even if
+the control now points to hand-back, the record in the new ledger is
+the result of this edge, including its captured numbers. -/
+theorem exitRecord {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+    {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+    {v : MemberAt} {w : RefFlow} {s : SourceSite} {member : SoloMember} {r : String} {edge : FlowNode}
+    (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (ordinary : f.point.phase ≠ memberReturnPhase)
+    (flow : flowOf c.code.base.params c.code.base.source f.point = some w) (closed : w.closed = true)
+    (checked : w.transfers s = true) (atSite : member ∈ s.solo)
+    (out : r ∈ w.reads.outputs member) (bound : r ∈ v.bound)
+    (inside : member.region.isPrefixOf (w.nodeAt f.point).1 = true)
+    (go : edge ∈ w.reads.flowEdges (w.nodeAt f.point))
+    (leaves : member.region.isPrefixOf edge.1 = false) :
+    Followed c env n (L.step c.code m (.strand t.id) n) ∧
+    ∃ q, w.resume s = some q ∧
+      let result := w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r
+      (L.step c.code m (.strand t.id) n).refs f.act r = some result ∧
+      result.target ∈ w.at_ q r ∧ w.outsideRoot member result.target = true := by
+  have calls : ∀ b, f.point.caller ≠ some (.call b) := by simp [role]
+  have ends : ∀ x, f.point.caller = some (.member x) → f.point.phase ≠ memberReturnPhase :=
+    fun _ _ => ordinary
+  have used : ¬ UnusedAt c env m L f.act f.point w r := by
+    intro unused
+    exact unused.excludes.2.2.1 v (by simp [SourcePt.inside, role]) bound
+  have present : (w.at_ (w.nodeAt f.point) r).isEmpty = false := by
+    have mem := (listed.running past run calls ends flow closed r).resolve_right used
+    cases h : w.at_ (w.nodeAt f.point) r with
+    | nil => rw [h] at mem; cases mem
+    | cons => rfl
+  have inputs := listed.inputs past run calls ends flow closed present (fun _ => used)
+  obtain ⟨_, q, _, resume, _, exits⟩ := RefFlow.transfers.writer checked atSite out
+  refine ⟨.step (s := .strand t.id) past step, q, resume, ?_, RefFlow.exitsTo.at_edge (now := L.now w.reads f.act)
+    exits inside go leaves inputs m.store f⟩
+  have frame : rowFrame? m (.strand t.id) = some f := by
+    simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+  have alive : f.act ∈ m.store.acts := by
+    apply (FrameReach.struct_reaches past.reached).alive t (List.mem_of_find?_eq_some run.lookup)
+    apply List.mem_append_left
+    simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+    exact List.mem_cons_self
+  simp [Ledger.step, Ledger.stepIn, live, frame, flow, alive, Ledger.row, away, role, ordinary,
+    Ledger.ordinary]
+
+#print axioms exitRecord
+
+end Kernel.RefersAsListed

@@ -260,15 +260,21 @@ theorem Waiting.writerId (h : Waiting m a d u) (reach : Reaches c env (Machine.s
     (List.mem_of_find?_eq_some get) top has
   exact (congrArg Strand.id eq).trans (Lineage.foundId get)
 
-/-- Both a local continuation and a nested launch keep the activation
-on the same strand. This includes a launch with no entries. -/
+/-- Controls that carry the executing activation to its continuation,
+possibly after releases or a nested group. -/
+abbrev Continues (ctl : Control SourcePt) : Prop :=
+  (∃ p, ctl = .goto p) ∨ (∃ es cells p, ctl = .overlap es cells p) ∨
+    ∃ ends rel p, ctl = .scopeExit ends rel p
+
+/-- The activation stays on its strand, even when leaving a scope
+queues releases or a nested launch has no entries. -/
 theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
     (run : Launch.Running c env m st f fs store evs ctl)
     (step : stepBy c env m st.id = some n)
-    (goes : (∃ p, ctl = .goto p) ∨ ∃ es cells p, ctl = .overlap es cells p) :
+    (goes : ReferenceDelivery.Continues ctl) :
     ∃ after, n.strand? st.id = some after ∧ f.act ∈ Stack after := by
-  rcases goes with ⟨p, rfl⟩ | ⟨es, cells, p, rfl⟩
+  rcases goes with ⟨p, rfl⟩ | ⟨es, cells, p, rfl⟩ | ⟨ends, rel, p, rfl⟩
   · let next := { Launch.tick st with frames := { f with point := p } :: fs }
     let ready := m.afterRow st.id store evs
     have result := run.result (u := ready.setStrand next) step rfl
@@ -289,6 +295,14 @@ theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
       refine ⟨_, (Launch.orderedExact run choice step).parentAt mem rfl, ?_⟩
       simp only [Stack, FrameReach.keys, List.map_append, List.map_cons, FrameReach.key]
       exact List.mem_append_right _ List.mem_cons_self
+  · obtain ⟨u, e, raw⟩ := stepBy_next step
+    obtain ⟨_, _, _, row, control⟩ :=
+      ReplaySteps.rowRaw raw run.lookup run.empty run.mode run.frames
+    cases run.row.symm.trans row
+    have strands := ReplaySteps.scopeExit_exact control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    rw [ReplaySteps.commitOf step raw]
+    exact ⟨_, ReplaySteps.found (n := u) run.lookup (by rfl) strands, List.mem_cons_self⟩
 
 #print axioms staysOnStack
 
