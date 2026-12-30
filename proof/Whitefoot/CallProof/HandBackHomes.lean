@@ -143,13 +143,15 @@ private theorem child (h : Homes c env ms t g.act g.point) (good : c.code.Good q
     rw [out]
     exact lookup outer
 
-private def SiteControl (src : Source) (g : Frame SourcePt) : Control SourcePt → Prop
+private def SiteControl (src : Source) (g : Frame SourcePt) (site : SourceSite) : Control SourcePt → Prop
   | .goto next => next.inside = g.point.inside
-  | .overlap entries _ next => next.inside = g.point.inside ∧ ∀ e ∈ entries, From src g e.1 e.2
+  | .overlap entries _ next => next.inside = g.point.inside ∧ ∀ e ∈ entries,
+      ((site.form = .run ∧ e.1.caller = some (.call g.act)) ∨ ∃ w, e.1.inside = some w) ∧
+      From src g e.1 e.2
   | _ => False
 
 private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g : Frame SourcePt) :
-    RowFinishes (SiteControl src g) (siteRow prm src s g.point g.act) := by
+    RowFinishes (SiteControl src g s) (siteRow prm src s g.point g.act) := by
   have back : ∀ q : SourcePt, q.caller = none → (backTo g.point.inside q).inside = g.point.inside :=
     fun _ h => (back_inside _ h).1
   unfold siteRow
@@ -157,7 +159,8 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
   · exact .outside _
   rename_i body fn
   split
-  · split
+  · rename_i runForm
+    split
     rotate_left
     · exact readRefs_finishes _ (fun _ => .finish _ rfl) _ _
     split
@@ -178,9 +181,11 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
     · cases at_
     split at at_
     · cases at_
+      refine ⟨.inl ⟨runForm, rfl⟩, ?_⟩
       intro w inside
       cases inside
     · cases at_
+      refine ⟨.inr ⟨_, next_inside _ _⟩, ?_⟩
       intro w inside
       rw [next_inside] at inside
       cases inside
@@ -190,6 +195,7 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
     · refine .finish _ ⟨back _ rfl, ?_⟩
       intro e he
       obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
+      refine ⟨.inr ⟨_, next_inside _ _⟩, ?_⟩
       intro w inside
       rw [next_inside] at inside
       cases inside
@@ -200,6 +206,24 @@ private theorem siteControl (prm : RowParams) (src : Source) (s : SourceSite) (g
       · exact ((bne_iff_ne.mp (List.mem_filter.mp outside).2) (Prod.mk.inj eq).1).elim
       · exact selectedArg (pt := g.point) rest
     · exact .outside _
+
+/-- Decide the entry role from the row that launched this member.
+Only a special call entry forces the site to be a run of statements. -/
+theorem entryRole {m : Machine SourcePt} {st : Strand SourcePt}
+    {entries : Launch.Entries SourcePt} {cells : List Cell} {next : SourcePt}
+    {i : Nat} {entry : SourcePt × Launch.Args}
+    (site : AtSite c m st g entries cells next) (index : entries[i]? = some entry) :
+    ∃ s, c.code.siteAt g.point = some s ∧
+      ((s.form = .run ∧ entry.1.caller = some (.call g.act)) ∨ ∃ w, entry.1.inside = some w) := by
+  obtain ⟨_, _, _, _, _, _, row⟩ := site
+  obtain ⟨s, found, _⟩ := SiteCode.launch_row (c := c.code) row
+  have control : SiteControl c.code.base.source g s (.overlap entries cells next) := by
+    change execRow st.reach (c.code.rowAt g.point g.act) _ [] = _ at row
+    simp only [SiteCode.rowAt, found] at row
+    exact own_execRow_finishes _ (siteControl _ _ s g) row
+  exact ⟨s, found, (control.2 entry (List.mem_of_getElem? index)).1⟩
+
+#print axioms entryRole
 
 /-- An ordinary member reads through the home named by its starter.
 The starter may itself be a member. Retain the argument list and its
@@ -221,12 +245,12 @@ theorem ordinaryInput {m n : Machine SourcePt} {st : Strand SourcePt}
   intro child slot
   obtain ⟨_, _, _, _, _, _, row⟩ := site
   obtain ⟨s, found, _⟩ := SiteCode.launch_row (c := c.code) row
-  have control : SiteControl c.code.base.source g (.overlap entries cells next) := by
+  have control : SiteControl c.code.base.source g s (.overlap entries cells next) := by
     change execRow st.reach (c.code.rowAt g.point g.act) _ [] = _ at row
     simp only [SiteCode.rowAt, found] at row
     exact own_execRow_finishes _ (siteControl _ _ s g) row
   obtain ⟨_, names, _, table, _, ⟨prior, args⟩, _⟩ :=
-    control.2 entry (List.mem_of_getElem? index) w inside
+    (control.2 entry (List.mem_of_getElem? index)).2 w inside
   have home : ∀ x b, (x, b) ∈ w.outer → x ∈ names ∧ b = homeIn g.point.inside g.act x := by
     intro x b mem
     rw [table] at mem
@@ -305,7 +329,7 @@ private theorem advance (inputs : CalleeRows.Inputs c ty) (early : j < t)
       | exact True.intro
       | exact False.elim leads
   | some s =>
-    have shape : SiteControl c.code.base.source g ctl := by
+    have shape : SiteControl c.code.base.source g s ctl := by
       change execRow st.reach (c.code.rowAt g.point g.act) _ [] = _ at exec
       simp only [SiteCode.rowAt, site] at exec
       exact own_execRow_finishes _ (siteControl _ _ s g) exec
@@ -339,7 +363,7 @@ private theorem advance (inputs : CalleeRows.Inputs c ty) (early : j < t)
           have parent := left.parentAt (List.mem_of_find?_eq_some look) rfl
           exact ⟨_, _, (Launch.takenLaunch ok ready choice step parent rfl).1⟩
       obtain ⟨_, _, batch⟩ := installed
-      exact child old (settled.1 e mem) (shape.2 e mem)
+      exact child old (settled.1 e mem) (shape.2 e mem).2
         (fun key h => (batch.entry i e at_).2.2.2 key h) (launch reach ready step at_)
         ⟨look, pend, mode, ⟨fs, top⟩, u, evs, exec⟩ early
 
