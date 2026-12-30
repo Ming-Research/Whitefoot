@@ -62,15 +62,20 @@ theorem memberAccess (i : Input R) {m : Event} {f : Frame SourcePt}
 
 /-- Activation equality alone cannot justify replacing a store. Isolate
 the remaining case where a frame reads its own activation during a rename. -/
-theorem Done.answersIn {m xs} (done : i.Done d i.sourceStore m xs)
+theorem Answers.inSource {m} (answers : i.Answers d i.sourceStore m)
     (changed : i.OwnReads m → i.sourceStore m ≠ m.store → i.AnswersAt d (i.sourceStore m) m) :
     AnswersIn i.code i.env (R.cells i.src) (R.answers i.src) d.nodes d.ownVal m (i.sourceStore m) := by
   by_cases own : i.OwnReads m
   · by_cases same : i.sourceStore m = m.store
     · rw [same]
-      exact done.answers.plain own
+      exact answers.plain own
     exact changed own same
-  exact done.answers.member own
+  exact answers.member own
+
+theorem Done.answersIn {m xs} (done : i.Done d i.sourceStore m xs)
+    (changed : i.OwnReads m → i.sourceStore m ≠ m.store → i.AnswersAt d (i.sourceStore m) m) :
+    AnswersIn i.code i.env (R.cells i.src) (R.answers i.src) d.nodes d.ownVal m (i.sourceStore m) :=
+  done.answers.inSource changed
 
 /-- A changed store requires a member somewhere in the stack. This
 does not assume that the frame is currently a running top. -/
@@ -122,6 +127,33 @@ theorem Done.selectedAnswer {ms : Nat → Event} {n s st f k j v q}
       i.SelectionAt (ms n) f v p actual :=
   turn.answer (tc := R.cells i.src) (pr := R.answers i.src) (nodes := d.nodes) (val := d.ownVal)
     (fun _ _ => done.answersIn done.answers.changed) node keys yes pair hit
+
+open DescribeProof.Loop in
+/-- A resumed query and the name handed back to its frame use the same
+source store. Only writes after the last occurrence have to spare it. -/
+theorem Done.returnedAnswer {ms : Nat → Event} {n s st f k j v q}
+    (done : i.Done d i.sourceStore (ms n) (prior ms n))
+    (turn : MemberOwnership.Turn i.code i.env ms n s st f)
+    (node : d.nodes f.point = some (k, j))
+    (keys : KeyVals (d.ownVal (ms n) f) v) (yes : R.answers i.src k j q = true)
+    {ok D C u} (pair : MemberOwnership.Rows i.code (ms n) st f ok D C u)
+    {p : RPlace R.BodyTy} {actual : Sel}
+    (hit : concretize (R.cells i.src) v (ms n).store
+      (rootAct (homeIn f.point.inside f.act) f.readAct p.root) p = some actual)
+    {w : MemberAt} {own : ActId} {x : String} {names later : List String} {before after : Store}
+    (outer : w.outer = outerNames f.point.inside f.act names) (mem : x ∈ names)
+    (hand : Handed w own (x :: later) before after) (last : x ∉ later)
+    (kept : (ms n).store.root? (.binding (w.owner own x) x) = after.root? (.binding (w.owner own x) x)) :
+    q.answerHolds (R.cells i.src) v (i.sourceStore (ms n)) f.readAct = true ∧
+    i.SelectionAt (ms n) f v p actual ∧
+    ∃ h, before.get? (Place.binding own x) = some h ∧
+      (i.sourceStore (ms n)).root? (.binding f.readAct x) =
+        (if departing own h then before.root? (.binding (w.owner own x) x) else some h).map
+          (Held.renamed (viewNames (ms n).running)) := by
+  obtain ⟨answer, selected⟩ := done.selectedAnswer turn node keys yes pair hit
+  exact ⟨answer, selected, turn.returned pair outer mem hand last kept⟩
+
+#print axioms Done.returnedAnswer
 
 /-- The source row must have its operands and destinations at each
 prefix, including a first failed attempt on the machine. -/

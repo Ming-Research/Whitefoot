@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.OwnReadStore
 import Whitefoot.EntryHandleTypes
 import Whitefoot.SafetyProof.History
 import Whitefoot.SafetyProof.CallPrefix
@@ -390,8 +391,8 @@ theorem Simulation.stands {i : Input R} {d : Reading R} {m xs}
 
 structure Local (read : Event → Store) : Prop where
   initial : i.Initial d
-  changed : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.OwnReads m →
-    read m ≠ m.store → i.Coverage m xs → i.SelectedReads m xs → i.AnswersAt d (read m) m
+  texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source
+  once : (R.typing i.src).SettlesAsRows (R.code i.src).base.params (R.code i.src).base.source
   laws : StateLaws (R.setting i.src)
   sound : DerivesSound (R.setting i.src) (R.derives i.src)
   reads : R.Reads i.src
@@ -423,14 +424,14 @@ variable {i d}
 theorem Local.ordered (h : i.Local d read) : SymCode.Ordered (R.symbolic i.src) :=
   DescribeProof.Formed.ordered R i.src i.accepts h.reads
 
-theorem Local.rules (h : i.Local d read) (basis : i.Basis d) (covered : StepStaysCovered)
+theorem Local.rules (h : i.Local d i.sourceStore) (basis : i.Basis d) (covered : StepStaysCovered)
     (formed : SitesFormed (R.code i.src)) :
-    OrderedRules i.code i.env (R.judges i.src) (i.view d) (i.Done d read) := by
+    OrderedRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore) := by
   letI := R.bodyTypes i.src
   refine ⟨fun m xs ex none past => ((h.simulate m xs ex none past).stands h.initial none).1, ?_, h.launch⟩
   intro m xs ex none past count order
   have live := ((h.simulate m xs ex none past).stands h.initial none).2
-  have earlier := DescribeProof.earlier_history (X := i.Done d read) ex
+  have earlier := DescribeProof.earlier_history (X := i.Done d i.sourceStore) ex
     (fun u v src reach edge path ys run => (past u v src reach edge path ys run).1)
   have before : ∀ ms, ms <:+ xs → R.DescribedAsSource i.src i.env i.start ms := by
     intro ms sub
@@ -492,12 +493,12 @@ theorem Local.rules (h : i.Local d read) (basis : i.Basis d) (covered : StepStay
     obtain ⟨old, facts⟩ := CallProof.earlier run before
     exact CallProof.callsStep basis run none old facts (h.arrival ms n run none own past live order cov)
   have members : ¬ i.OwnReads m → ∀ ms n, RunTo i.code i.env ms n → ms n = m → prior ms n = xs →
-      i.MemberTurn d read ms n := by
+      i.MemberTurn d i.sourceStore ms n := by
     intro other ms n run last history
     subst m
     subst xs
     exact h.member ms n run none other past live order cov (i.selectedReads _ _)
-  have answers : i.Answers d read m := by
+  have answers : i.Answers d i.sourceStore m := by
     constructor
     · intro own
       obtain ⟨ms, run, last, history⟩ := indexed ex
@@ -506,7 +507,9 @@ theorem Local.rules (h : i.Local d read) (basis : i.Basis d) (covered : StepStay
       intro s st f fn j running point v keys q yes
       rw [own m ⟨running.1, .refl _⟩ s st f running]
       exact proved s st f fn j running point v keys q yes
-    · exact fun own diff => h.changed m xs ex none own diff cov (i.selectedReads m xs)
+    · intro own diff s st f k j running
+      exact (diff (DescribeProof.MemberStacks.storeAtOwnReads (b := i.code) (ty := R.typing i.src)
+        i.accepts.contexts formed h.texts h.once running.1 none running.2.1 own)).elim
     intro own
     obtain ⟨ms, run, last, history⟩ := indexed ex
     subst m
@@ -516,10 +519,10 @@ theorem Local.rules (h : i.Local d read) (basis : i.Basis d) (covered : StepStay
     live, desc, cov, answers, rows, members, turns⟩
 
 /-- Projection for #2327. The next step may take the first permission. -/
-theorem Local.reached (h : i.Local d read) (basis : i.Basis d) (covered : StepStaysCovered)
-    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d read))
+theorem Local.reached (h : i.Local d i.sourceStore) (basis : i.Basis d) (covered : StepStaysCovered)
+    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore))
     (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) (none : NoneTaken m) :
-    Histories i.code i.env (i.Done d read) m ∧ Finished i.code i.env (R.judges i.src) (i.view d) m := by
+    Histories i.code i.env (i.Done d i.sourceStore) m ∧ Finished i.code i.env (R.judges i.src) (i.view d) m := by
   obtain ⟨xs, ex⟩ := execution_of_reaches reach
   have get := fun ys (run : Execution i.code i.env (m :: ys)) =>
     orderedHistory sites (h.rules basis covered sites.formed) run none

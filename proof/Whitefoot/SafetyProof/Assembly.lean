@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.PrefixMembers
+import Whitefoot.SafetyProof.PrefixFrames
 import Whitefoot.CallProof.Progress
 import Whitefoot.SafetyProof.Calls
 
@@ -192,8 +192,6 @@ structure RowInputs : Prop where
     d.nodes (R.functions i.src) (R.layout i.src).site
   references : referencesFormed (R.bodies i.src) d.types.runs (Code.entryStart (P := SourcePt) i.code).args = true
   parameters : ParameterRunsRead d.witness i.src
-  texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source
-  once : (R.typing i.src).SettlesAsRows (R.code i.src).base.params (R.code i.src).base.source
   destinations : RaceFreeRuns i.code i.env → DestinationsRealized i.code i.env (R.functions i.src) (i.calls d)
   arguments : RaceFreeRuns i.code i.env → ValueArgsRealized i.code i.env (R.functions i.src) (i.calls d)
 
@@ -203,7 +201,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
     (f : i.Formation d) (a : i.Effects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d) :
     ChapterPremises d.witness i.src i.env i.start i.base.entry.2.formed := by
   letI := R.bodyTypes i.src
-  have sites := s.siteInputs r.texts
+  have sites := s.siteInputs h.texts
   have rules := h.rules s.basis covered s.sites
   have ordered := fun m xs (run : Execution i.code i.env (m :: xs)) (none : NoneTaken m) =>
     (orderedHistory (sites.orderedSites s.grounds) rules run none).1
@@ -216,7 +214,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       ∀ st ∈ m.strands, ∀ frame ∈ st.frames, frame.point.inside = none := by
     intro st mem frame frameMem
     have bare := barePoints (c := i.code) (sourceJudged i.accepts) s.sites
-      (sitesFollow_of_formed s.sites) r.texts r.once reach
+      (sitesFollow_of_formed s.sites) h.texts h.once reach
       (fun u _ => PlainPoints.launchFree_of_none never u) st mem frame frameMem
     rcases bare with plain | ⟨_, _, launched, _⟩
     · simp [SourcePt.inside, plain]
@@ -227,7 +225,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
     obtain ⟨xs, ex⟩ := execution_of_reaches running.1
     have evidence := (ordered m xs ex none).rows (unmapped never m running.1) fun _ _ _ run =>
       plainPoints_running (c := i.code) (sourceJudged i.accepts) s.sites (sitesFollow_of_formed s.sites)
-        r.texts r.once (fun u _ => PlainPoints.launchFree_of_none never u)
+        h.texts h.once (fun u _ => PlainPoints.launchFree_of_none never u)
         (PlainPoints.launchFree_of_none never m) run
     exact rowEvidence_iff.mp evidence strand st frame rest running stack
   have answers (never : LaunchesNone i.code i.env) :
@@ -312,7 +310,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       cells := s.launchCells
       names := s.names
       reduces := b.reduces }
-    rows := ⟨r.formed, r.typed, r.references, r.parameters, t.modeled, r.texts, r.once⟩ }
+    rows := ⟨r.formed, r.typed, r.references, r.parameters, t.modeled, h.texts, h.once⟩ }
 
 end Input
 
@@ -341,6 +339,23 @@ theorem LaunchParts.combine {taken : Bool} (p : LaunchParts taken) :
     ⟨p.typing i w h free some_ mode, p.values i w h free some_ mode,
      p.statements i w h free some_ mode, p.guards i w h free some_ mode⟩
 
+/-- Keep the chapter witness universal, including the map used to type
+the exact frame at each dispatch. Ordered ownership alone gives no tape. -/
+structure OrderedLaunchParts : Prop where
+  reads : OnLaunch false fun {R} i w =>
+    ReadsWithReturns i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
+      w.nodeOf w.types.runs (R.functions i.src) (R.layout i.src).site
+  statements : OnLaunch false fun i _ => StatementsAreDefined (P := SourcePt) i.code i.env
+  guards : OnLaunch false fun i _ => GuardsAreDefined (P := SourcePt) i.code i.env
+
+theorem OrderedLaunchParts.parts (p : OrderedLaunchParts) (rows : TypedRowsEnd) : LaunchParts false where
+  typing := fun i w h free launched mode =>
+    typingStopsWithReturns rows h.rows.typed (p.reads i w h free launched mode)
+  values := fun i w h free launched mode =>
+    valuesWithReturns rows h.rows.typed (p.reads i w h free launched mode) (h.calls.realizes free) rfl
+  statements := p.statements
+  guards := p.guards
+
 theorem inOrder (p : LaunchParts false) : InOrderGroupsGiveFacts :=
   fun _ src permits env start base w accepts =>
     p.combine ⟨src, permits, env, start, base, accepts⟩ w
@@ -352,7 +367,7 @@ theorem afterOverlap (p : LaunchParts true) : OverlappedGroupsGiveFacts :=
 structure Pieces (R : Reader) (read : Input R → Reading R) : Prop where
   covered : StepStaysCovered
   typed : TypedRowsEnd
-  ordered : LaunchParts false
+  ordered : OrderedLaunchParts
   taken : LaunchParts true
   static : ∀ i : Input R, i.Static (read i)
   history : ∀ i : Input R, i.Local (read i) i.sourceStore
@@ -369,7 +384,7 @@ theorem safetyAt (p : Pieces R read) (i : Input R) :
   have chapters := Input.chapters p.covered (p.static i) (p.history i) (p.formation i)
     (p.effects i) (p.members i) (p.stops i) (p.rows i)
   exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress p.covered HolderOrder.chapterTwelveRaceFree
-    p.typed (inOrder p.ordered) (afterOverlap p.taken) R i.src i.permits i.env i.start i.base
+    p.typed (inOrder (p.ordered.parts p.typed)) (afterOverlap p.taken) R i.src i.permits i.env i.start i.base
     i.accepts ⟨(read i).witness, chapters⟩
 
 theorem neverStuck (p : Pieces R read) : R.NeverStuck :=
