@@ -630,7 +630,12 @@ fn nominal_work_within_the_limit() {
                 && large.shapes <= 3 * small.shapes
                 && large.pairs <= 3 * small.pairs
                 && large.probes <= 3 * small.probes
-                && large.objects <= 3 * small.objects,
+                && large.objects <= 3 * small.objects
+                && large.layout_revisits == 0
+                && large.layout_slots <= 3 * small.layout_slots
+                && large.layout_roots <= 3 * small.layout_roots
+                && large.layout_nodes <= 3 * small.layout_nodes
+                && large.layout_edges <= 3 * small.layout_edges,
             "{counts:?}"
         );
     }

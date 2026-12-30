@@ -327,7 +327,7 @@ fn type_argument_descriptions_start_after_one_thousand_bytes() {
     let refusal = |wide| {
         let ty = tree(100, wide);
         assert_eq!(ty.len(), 992 + wide);
-        let source = format!("struct Pair<A: copy, B: copy> {{\n  left: A;\n  right: B;\n}}\n\nfn bad(one: Box<{ty}>) -> result: u8 pure {{\n  return move one;\n}}\n");
+        let source = format!("struct Pair<A: copy, B: copy> {{\n  left: A;\n  right: B;\n}}\n\nfn need(one: u8) -> result: u8 pure {{\n  return one;\n}}\n\nfn bad(one: Box<{ty}>) -> result: u8 pure {{\n  return need(one: move one);\n}}\n");
         with_semantics(source.as_bytes(), |outcome| {
             assert!(matches!(&outcome, SemanticOutcome::SourceIssue { .. }));
             let text = format!("{outcome:?}");
