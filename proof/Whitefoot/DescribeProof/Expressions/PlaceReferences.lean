@@ -240,8 +240,45 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           rw [evalAll_supply u _ batch fresh] at found
           exact (RunOrigins.bound_parent prem.laws wf ready kept formed valid (bound parent rfl) refers found).later supplied)
       exact RunOrigins.at_selected selected origin one
-  · exact starts cut ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct,
-      prefixTaken, edge, last, eq⟩ v holds covers h tr ty content type refers ordinary t one
+  · by_cases slice : BoundSlice (st0.applyAll init) a inputs act
+    · obtain ⟨x, len, parent, mode, lo, hi, result, e, rfl, holders, runs⟩ := slice
+      have nameEq : x = ref := Option.some.inj main
+      subst x
+      subst st
+      obtain ⟨_, _, prem⟩ := given.premises
+      have source := KnownReferents.FixedSource.slice formed
+      unfold State.tyOf at type
+      rw [source.canon, source.node] at type
+      have resultEq : result = tr := Option.some.inj type
+      subst result
+      refine RunOrigins.at_selected one ?_ one
+      refine (RunOrigins.slice_output prem.laws wf formed made covers content refers one ?_).2
+      intro u admitted before valid target selected
+      obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
+      have checks := formed
+      simp only [Act.formedIn, Bool.and_eq_true] at checks
+      have member := (List.mem_filter.1 (show target ∈
+        ((st0.applyAll init).targetsOf (st0.applyAll init).nodes.length parent).filter
+          (RefTarget.selected u (evalAll (R.setting src) u (st0.applyAll init))) from by
+            rw [selected]; exact List.mem_cons_self)).1
+      obtain ⟨_, current⟩ := Option.isSome_iff_exists.1
+        (Bool.and_eq_true_iff.1 (List.all_eq_true.1 checks.2 target member)).2
+      constructor
+      · intro base es ks value
+        obtain ⟨other, mem, run⟩ := runs u admitted before base es ks value
+        have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 checks.2 other mem)).1
+        unfold Capture.isRun at run
+        obtain ⟨m, capture⟩ := Option.isSome_iff_exists.1 run
+        unfold State.sliceFormed at ok
+        rw [capture] at ok
+        dsimp only at ok
+        have typed := HeldReferences.sameTy_some prem.laws (Bool.and_eq_true_iff.1 ok).2
+        exact RunOrigins.held prem.laws wf ready.plain valid holders checks.1.2 value typed refers selected current
+      · intro base ks storage value typed
+        obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
+        exact RunOrigins.held prem.laws wf ready.plain valid holders checks.1.2 value parentType parentRef selected current
+    · exact starts cut ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
+        prefixTaken, edge, last, eq⟩ v holds covers h tr ty content type refers ordinary t one
 
 /-- What a reference was found to be where it was given it still is, where storage it refers
 to is still there, or where no step follows it and it is to no number of selected entries. -/
