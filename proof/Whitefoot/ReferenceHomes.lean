@@ -86,3 +86,83 @@ theorem entry (ok : ReferenceRun code) (checked : sharedNames code roots = true)
 
 end Homes
 end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots.Homes
+
+variable {roots : List String} {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+  {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+
+theorem site {s : SourceSite} (ok : ReferenceRun c.code)
+    (checked : sharedNames c.code roots = true) (before : Homes roots f.act f.point)
+    (run : Launch.Running c env m t f fs store evs ctl) (here : c.code.siteAt f.point = some s) :
+    StandingFrames.LeadsAt (Homes roots) f (m.counts f.origin) m.store.acts
+      (n.members.drop m.members.length) ctl := by
+  have mem := List.mem_of_find?_eq_some here
+  have form := eq_of_beq (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.rows s mem)).1
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  cases found : c.code.base.source.fn? s.fn with
+  | none =>
+    simp only [SiteCode.rowAt, here, siteRow, found, execRow] at row
+    cases row
+  | some fn =>
+    cases ready : s.ready fn f.point with
+    | false =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, Bool.false_eq_true, ↓reduceIte] at row
+      refine own_execRow_finishes t.reach ?_ row
+      exact readRefs_finishes (homeIn f.point.inside f.act)
+        (k := fun refs => .finish (.goto { f.point with caller := some (.launch none refs f.point.inside) }))
+        (fun _ => .finish _ before) (usedRefs fn s.positions) []
+    | true =>
+      simp only [SiteCode.rowAt, here, siteRow, found, form, ready, ↓reduceIte] at row
+      split at row
+      · cases row
+      · rename_i members made
+        split at row
+        · cases row
+        · simp only [execRow] at row
+          cases row
+          refine ⟨before.back rfl, ?_⟩
+          intro j e actual _ _ _
+          exact entry ok checked before mem found form made actual _
+
+/-- A non-site control continuing in its own activation preserves the
+enclosing member, also when the original edge leaves the region. -/
+theorem sameInside (ok : ReferenceRun c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl) (away : c.code.siteAt f.point = none) :
+    ctl.LeadsTo (fun q => q.inside = f.point.inside) (fun _ => True) (fun _ => True) := by
+  have before := ok.running past run
+  refine own_execRow_finishes (Q := fun k =>
+    k.LeadsTo (fun q => q.inside = f.point.inside) (fun _ => True) (fun _ => True)) t.reach ?_ run.row
+  cases known : c.code.base.source.fn? f.point.fn with
+  | none => exact FollowedRefs.unknown_row (c := c.code) known trivial
+  | some fn =>
+    rw [show Code.rowAt c f.point f.act = c.code.rowAt f.point f.act from rfl]
+    rcases before.2.1 away with role | ⟨v, role⟩
+    · simp only [SiteCode.rowAt, away, role]
+      have flows := SiteCode.plainFlows (code := c.code) (pt := f.point)
+        (a := f.act) (prm := c.code.base.params) rfl ok.rows ok.texts known
+      have eq : { f.point with caller := none } = f.point := by rw [← role]
+      rw [eq] at flows
+      refine flows.mono fun _ h => h.mono ?_ (fun _ _ => trivial) (fun _ _ => trivial)
+      intro q lead
+      simp [SourcePt.inside, role, lead.1]
+    · have inside : f.point.inside = some v := by simp [SourcePt.inside, role]
+      have member := (before.1 v inside).1.hasMember ok.rows
+      simp only [SiteCode.rowAt, away, role, member, ↓reduceIte]
+      split
+      · exact v.handBack_finishes f.act trivial
+      · refine v.row_finishes f.act (fun raw flow =>
+          RunFrame.liftControl (v := v) (own := f.act) (ctl := raw) ?_ (fun _ _ => trivial) flow)
+          (SiteCode.markingFlows (pt := f.point) (a := f.act) ok.rows ok.texts known)
+        intro q plain
+        rw [inside]
+        unfold MemberAt.next
+        rw [plain]
+        split <;> rfl
+
+#print axioms site
+#print axioms sameInside
+
+end Kernel.ReferenceRoots.Homes

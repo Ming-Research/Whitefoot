@@ -389,7 +389,8 @@ theorem indexedHomes : ReferenceRoots.sharedNames indexed.code indexedRoots = tr
   by decide +kernel
 
 #guard !(ReferenceRoots.sharedNames indexed.code [binderName "r" [2]])
-#guard !(ReferenceRoots.sharedNames (rebound 5).code [binderName "k" [6]])
+-- The declaration inside the branch is outside the scope of its enclosing launch.
+#guard !(ReferenceRoots.sharedNames indexed.code [binderName "k" [3, 0, 1]])
 
 #print axioms reboundFourHomes
 #print axioms reboundFiveHomes
