@@ -370,7 +370,7 @@ structure Written (e : Tree) : Prop where
   call : ∀ ck, e.kids = [.node "call" ck] → Each Derived (.node "call" ck)
   atoms : ∀ a ∈ operandsOf e, a.prod = "atom"
 
-theorem operand_fit {e : Tree} (fit : Each Fit e) : ∀ a ∈ operandsOf e, Each Fit a := by
+theorem operand_fit {P : Tree → Prop} {e : Tree} (fit : Each P e) : ∀ a ∈ operandsOf e, Each P a := by
   intro a ha
   unfold operandsOf at ha
   split at ha
@@ -387,7 +387,7 @@ theorem operand_fit {e : Tree} (fit : Each Fit e) : ∀ a ∈ operandsOf e, Each
     exact (fit.kid (k := .node "truth_apply" (row :: rest)) (by rw [hk]; exact List.mem_cons_self)).kid
       (List.mem_cons_of_mem _ (List.mem_filter.1 ha).1)
   · next ck hk =>
-    have call : Each Fit (.node "call" ck) := fit.kid (by rw [hk]; exact List.mem_cons_self)
+    have call : Each P (.node "call" ck) := fit.kid (by rw [hk]; exact List.mem_cons_self)
     obtain ⟨p, hp, rfl⟩ := List.mem_map.1 ha
     unfold callArgs at hp
     split at hp
@@ -396,7 +396,7 @@ theorem operand_fit {e : Tree} (fit : Each Fit e) : ∀ a ∈ operandsOf e, Each
       exact (call.kid (List.mem_of_find?_eq_some found)).kid (List.mem_filter.1 hb).1
     · next q fs _ found =>
       obtain ⟨i, hi, h⟩ := List.mem_filterMap.1 hp
-      have init : Each Fit i := (call.kid (List.mem_of_find?_eq_some found)).kid (List.mem_filter.1 hi).1
+      have init : Each P i := (call.kid (List.mem_of_find?_eq_some found)).kid (List.mem_filter.1 hi).1
       split at h
       · next hk =>
         cases h
