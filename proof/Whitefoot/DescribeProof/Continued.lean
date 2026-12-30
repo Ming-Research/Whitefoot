@@ -107,8 +107,8 @@ theorem row_on {f : Frame P} {ctl : Control P} (move : RowMove new ctl f fs gs m
   have below : ∀ g ∈ fs, g.act = f.act → g.point ∈ ctl.continuations := fun g there own =>
     absurd own (others g there)
   cases move with
-  | next mem => exact goes_head (fun _ => mem) below
-  | enter mem goes _ _ _ =>
+  | next mem _ => exact goes_head (fun _ => mem) below
+  | enter mem goes _ _ _ _ =>
     refine goes_head (fun _ => ?_) below
     rw [goes]
     exact mem

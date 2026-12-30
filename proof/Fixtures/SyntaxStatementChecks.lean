@@ -511,6 +511,9 @@ def legalNum (s : String) : Bool :=
 -- `10000000000000002.0` and lexicographically least.
 #guard legalNum "10000000000000001.1_f64" && !legalNum "10000000000000002.0_f64" &&
   denotes "10000000000000001.1_f64" == denotes "10000000000000002.0_f64"
+-- The binary32 value 100000024 has the open interval (100000020, 100000028).
+#guard legalNum "100000020.1_f32" && !legalNum "100000021.0_f32" &&
+  denotes "100000020.1_f32" == denotes "100000021.0_f32"
 -- The canonical spellings of the case form7-pos-float-least-bytes-edges.
 #guard ["0.30000000000000002_f64", "2.5e-324_f64", "3.4028234e38_f32", "16777215.5_f32", "0.0001_f64",
   "1.2e2_f64", "1.2345e10_f64", "1.5_f64", "6.022e23_f64"].all legalNum
