@@ -2650,6 +2650,7 @@ import Whitefoot.DescribeProof.Expressions.LengthWalks
 import Whitefoot.DescribeProof.Expressions.LengthStages
 import Whitefoot.DescribeProof.Expressions.LengthGuards
 import Whitefoot.DescribeProof.Expressions.LengthAtoms
+import Whitefoot.DescribeProof.Expressions.LengthExchange
 import Whitefoot.DescribeProof.Expressions.MeasureTypes
 import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 import Whitefoot.DescribeProof.Expressions.PlacesNext
