@@ -357,9 +357,22 @@ private def callCopies (param : Bool) : Except String Unit := do
         let accepted_ := staticPremises inp.tc inRange prog
         let matches_ := frameRealizes inp.tc (fun _ => 0) prog nodes inRange fn j m.store
           (rowStoreBefore c m st f) f rest (m.counts f.origin).started res
-        unless tape.isEmpty && !walk.sound tape && (decide (newTape = [some .ref])) && walk.sound newTape &&
-            accepted_ && matches_ do
-          throw s!"walk {walk.sound tape} {walk.sound newTape}, tape {newTape.length}, accepted {accepted_}, matches {matches_}"
+        let val : Valuation := fun _ => 0
+        let before := rowStoreBefore c m st f
+        let rt := stackRootTy prog nodes (readFrames nodes st.frames)
+        let access := nodeAccesses (keyWidths val) newCtx newState newNode.evs
+        let holder : List (SAccess Ty) := [⟨.read, [bindingLoc arg.1], false, none, none⟩]
+        let es := [RowEvent.access a none]
+        let held := fun xx => accessesHeld newCtx val m.store before rt f.readAct es xx
+        let places := fun xx => accessesMatch inp.tc val m.store before f.readAct [] [a] xx
+        let ctl := Control.goto q
+        let next := controlMatches newCtx fn prog nodes val newState newNode.evs after f.readAct ctl
+        let leaves := stepLeaves newCtx prog val m.store f.readAct before newState newNode after es ctl
+        let sources := rowSources newCtx prog val m.store rt f.readAct before ⟨newState, 0, 0, []⟩ newNode.evs
+        unless tape.isEmpty && !walk.sound tape && decide (newTape = [some .ref]) && walk.sound newTape &&
+            accepted_ && !matches_ && !(held access) && places access && held holder && places holder &&
+            decide (tapeOf newCtx (fun _ => none) holder = newTape) && next && leaves && sources do
+          throw s!"held {held access}, places {places access}, binding {held holder} {places holder}, control {next}, leaves {leaves}, sources {sources}"
         prepared := true
       else unless ok do throw s!"earlier read {pt.fn} {pt.pos} {pt.phase}"
     | _ => unless ok do throw s!"earlier row {pt.fn} {pt.pos} {pt.phase}"
