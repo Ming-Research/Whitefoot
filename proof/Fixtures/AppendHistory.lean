@@ -301,7 +301,12 @@ private def walk (p : SuppliedCallStates.Prog) (l : Linked) (actual : Boundary T
 private def joined : Option Bool := do
   let p := program false false
   let l ← p.linked
-  let actual ← p.spec? "append#4"
+  let actual ← l.code.definitions[4]?
+  let selected ← actual.selected
+  let decl ← l.src.linked.lookup actual.fn.name
+  guard (actual.entry == .enter 4 && actual.fn.name == "append#4" && selected.fn.name == "append" &&
+    decl.operation == some selected.fn.name &&
+    decl.params == actual.fn.boundary.params.map (fun x => (x.name, x.mode, x.type)))
   guard (StateProof.SuppliedComparison.agrees actual.fn.boundary (formal actual.fn.boundary) site.args)
   return walk p l actual.fn.boundary 200
     ⟨fun _ => Machine.start l.code, 0, rfl, fun i lt => False.elim (Nat.not_lt_zero i lt)⟩
