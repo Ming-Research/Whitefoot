@@ -290,6 +290,17 @@ example (x : String) :
   · exact fun h => h.2 (show Term.isBoundIn [x] (.name x) from List.mem_cons_self)
   · exact fun h => h.2.1 List.mem_cons_self
 
+/-- The checked payload may use a previous result's canonical name.
+The client supplies no freshness equations for canonical names. -/
+example {src : Source} (st : SiteState src) (name a b : String) (ty : (siteStateSetting src).Ty)
+    (wf : st.WellFormed = true) (free : st.has "%quotient bound" = false)
+    (named : name ≠ "%quotient bound")
+    (formed : (Act.row name "/checked" [a,b] ty).formedIn st = true)
+    (f : Fact) (hit : f ∈ (siteAct st (.row name "/checked" [a,b] ty)).facts)
+    (newFact : f ∉ st.facts) : Published [f] :=
+  published_formed_binary st name "/checked" a b ty wf free named formed
+    (by change "/checked" ∈ ["/", "%", "ishr", "/checked", "%checked"]; decide) hit newFact
+
 /-- A checked division inherits prior families or introduces a new one
 with admissible binder occurrences. No successful select? is required. -/
 example {src : Source} (st : SiteState src) (name r a b : String) (ty : (siteStateSetting src).Ty)
