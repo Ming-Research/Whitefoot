@@ -1201,6 +1201,7 @@ import Whitefoot.CallProof.WriteVisits
 import Whitefoot.CallProof.WriteTurns
 import Whitefoot.CallProof.WriteApplication
 import Whitefoot.CallProof.WriteAssignments
+import Whitefoot.CallProof.WriteSupplied
 import Whitefoot.CallProof.WriteSources
 import Whitefoot.CallProof.WriteTransport
 import Whitefoot.CallProof.AccessBlocks
