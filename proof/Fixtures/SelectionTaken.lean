@@ -366,8 +366,14 @@ private def swapHolders : Option (Bool × Bool × Bool) := do
      .declare "keys" keys "payload" "keys version"]
   let selected := (bound.applyAll pickActs).perform (.declare "entries" entries "selection" "entries version")
   let priorActs := swapActs.take (swapActs.length - 3)
-  let [first, .through ref _ _ _, .lit _ .unit _] := swapActs.drop priorActs.length | none
-  let .write "spare" [] (.value _) _ := first | none
+  let [first, .through ref path (.value "swap operand 0") _, .lit "swap" .unit _] :=
+    swapActs.drop priorActs.length | none
+  let .write "spare" [] (.value "swap operand 1") _ := first | none
+  let [.read "swap operand 0" "spare" [], second] := priorActs.drop (priorActs.length - 2) | none
+  match second with
+  | .readThrough "swap operand 1" source steps => guard (source == ref && steps == path)
+  | .read "swap operand 1" _ _ => pure ()
+  | _ => none
   let beforeWrite := selected.applyAll priorActs
   let afterWrite := beforeWrite.perform first
   let expected := [(entries, "entries version")]
