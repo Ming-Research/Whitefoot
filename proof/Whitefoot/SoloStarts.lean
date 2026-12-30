@@ -1,4 +1,5 @@
 import Whitefoot.SiteWithdrawal
+import Whitefoot.QuotientProof
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.CallEdges
@@ -371,6 +372,49 @@ theorem compared_from_installation {R : Reader} {src : SourceProgram}
     exact checked
 
 #print axioms compared_from_installation
+
+/-- Neither kind of entry obligation carries written steps. The site
+therefore checks both with the row selector on the bound argument view. -/
+theorem site_call_sound {src : Source} (c : SrcCode (siteStateSetting src))
+    {st : SiteState src} {info : CallInfo (siteStateSetting src)}
+    (laws : StateLaws (siteStateSetting src)) (published : QuotientProof.Published st.facts) :
+    CallViewSound st info (siteDerivationFor src c) := by
+  unfold CallViewSound
+  intro V facts o member fr v proved model reads sources constants
+  have selected : rowDerives V o = true := by
+    unfold CallInfo.owed at member
+    rcases List.mem_append.mp member with req | inv
+    · unfold owedAtCall at req
+      obtain ⟨⟨clause, i⟩, _, rfl⟩ := List.mem_map.mp req
+      exact proved
+    · unfold invariantsOwedAtCall at inv
+      obtain ⟨⟨clause, i⟩, _, rfl⟩ := List.mem_map.mp inv
+      exact proved
+  have origin : QuotientProof.Published V.facts := by rw [facts]; exact published
+  exact QuotientProof.row_sound laws origin selected model reads sources constants
+
+/-- The lookup is at the state after the argument acts. The same
+valuation supplies the actual operands and the caller's coverage. -/
+theorem site_entry {src : Source} (c : SrcCode (siteStateSetting src))
+    {st : SiteState src} {info : CallInfo (siteStateSetting src)}
+    {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
+    {sig : EntrySig (siteStateSetting src)} {params : List (RootEntry (siteStateSetting src).toRelSetting)}
+    {callee : RelFrame (siteStateSetting src).toRelSetting}
+    (laws : StateLaws (siteStateSetting src)) (read : EntryFrame.Read (siteStateSetting src))
+    (published : QuotientProof.Published st.facts) (wf : st.WellFormed = true)
+    (cover : CoversUnder (siteStateSetting src) st a v) (folds : StoresFold a)
+    (stand : ∀ x, ((siteStateSetting src).constant x).isSome = true →
+      (a.store.get? ⟨.constant x, []⟩).isSome = true)
+    (apart : st.bindingsApart (st.names.map (·.1)) = true)
+    (formed : info.argumentsFormed st = true) (entered : EntryFrame.Entered sig info)
+    (checked : callRejection (siteDerivationFor src c) (some st) [] info = none)
+    (handed : EntryFrame.Handed st info v a params callee) :
+    ∀ clause ∈ entryClauses (siteStateSetting src) sig,
+      Holds (siteStateSetting src).toRelSetting callee clause :=
+  EntryFrame.handed_holds_at laws read (site_call_sound c laws published) wf cover folds
+    stand apart formed entered checked handed
+
+#print axioms site_entry
 
 open DescribeProof.InPlaceCalls in
 /-- A row supplied with owned operands has no reference argument to compare.

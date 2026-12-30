@@ -279,8 +279,8 @@ theorem Entered.owes {sig : EntrySig σ} (h : Entered sig info) :
 
 /-- Each clause of a callee's entry holds in its frame where the caller's
 judgment derives what the call owes. -/
-theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ → Obligation → Bool}
-    (sound : DerivesSound σ derives) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v) (folds : StoresFold a)
+theorem handed_holds_at (laws : StateLaws σ) (read : Read σ) {derives : State σ → Obligation → Bool}
+    (sound : CallViewSound st info derives) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v) (folds : StoresFold a)
     (stand : ∀ x, (σ.constant x).isSome = true → (a.store.get? ⟨.constant x, []⟩).isSome = true)
     (apart : st.bindingsApart (st.names.map (·.1)) = true) (formed : info.argumentsFormed st = true)
     {sig : EntrySig σ} (entered : Entered sig info)
@@ -312,7 +312,7 @@ theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ 
     exact ⟨_, g.holds⟩
   obtain ⟨_, _, _, length, _⟩ := callArgView_views hw info fun x hx y hy =>
     (passed x hx y hy).elim fun _ e => has_of_content e.1
-  obtain ⟨bs, hV, reads, holds⟩ := required_holds laws sound hw hc' folds' info passed (fun _ => root) derived
+  obtain ⟨bs, hV, reads, holds⟩ := required_holds_at laws hw hc' folds' info passed (fun _ => root) sound derived
   generalize (callArgView st info).1 = V at hV reads holds
   generalize (callArgView st info).2 = args at length reads holds
   -- What the term of a parameter reads.
@@ -451,6 +451,17 @@ theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ 
           rw [valid e he refers, valid' refers]
         · rw [literal g hn] at shape
           rcases shape with ⟨_, _, no⟩ | ⟨_, _, _, no⟩ <;> cases no
+
+theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ → Obligation → Bool}
+    (sound : DerivesSound σ derives) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v) (folds : StoresFold a)
+    (stand : ∀ x, (σ.constant x).isSome = true → (a.store.get? ⟨.constant x, []⟩).isSome = true)
+    (apart : st.bindingsApart (st.names.map (·.1)) = true) (formed : info.argumentsFormed st = true)
+    {sig : EntrySig σ} (entered : Entered sig info)
+    (derived : rejectAt (stateDerivation σ derives) (callArgView st info).1 info.site
+      (info.owed (callArgView st info).2) = none)
+    (h : Handed st info v a params callee) :
+    ∀ s ∈ entryClauses σ sig, Holds σ.toRelSetting callee s := by
+  exact handed_holds_at laws read sound.at_call hw hc folds stand apart formed entered derived h
 
 end EntryFrame
 
