@@ -128,6 +128,32 @@ private def terminalWrite : Bool := Id.run do
 
 #guard terminalWrite
 
+/-- A whole-statement start delays the argument walk. The join has
+no call, and the terminal edge evaluates the arguments once, including
+any part held across the join [FN-10, WAIT-3, STOR-3]. -/
+private def joinedTransfer (part : Bool) : List String := Id.run do
+  let text := CallForms.afterStart part
+  let some tree := DeclaredPlaces.treeOf text | return ["joined transfer did not parse"]
+  let src := readSource tree
+  let some f := src.fn? "go" | return ["missing go"]
+  let d := typeDeclsOf tree
+  let sp := sourceParams src (fnInfos tree src d) d
+  let prm := paramsFor []
+  let pos := [if part then 4 else 3]
+  let atPhase := fun phase => symEdgesOf prm sp src f { fn := "go", pos, phase }
+  let [join] := atPhase (if part then afterPartMove else 0) | return ["missing join"]
+  let [last] := atPhase 16 | return ["missing transfer after join"]
+  let some call := last.call | return ["missing argument walk"]
+  let c := Kernel.srcCode prm sp src
+  let [p] := (c.continuations.filter (fun e => e.1.fn == "go" && e.2.2.callee == "go")).map (·.1)
+    | return ["expected one call to go in go"]
+  return problem (join.call.isNone && join.exit.isNone && join.acts.isEmpty && join.dst.phase == 16 &&
+      last.exit.isSome && !last.acts.isEmpty && call.after.length == (if part then 1 else 0) &&
+      p.pos == pos && p.phase == 16) "incorrect join, call, or release of a held argument" ++
+    differs "joined transfer" text {}
+
+#eval expectNone "the transfer after a whole-statement start" (joinedTransfer false ++ joinedTransfer true)
+
 /-! ## Which reference the waiting caller passed [FN-10, MSR-3]
 
 The return clause reads through `a`. The first activation's `a` selects
