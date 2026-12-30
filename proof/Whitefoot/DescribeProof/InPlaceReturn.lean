@@ -365,7 +365,7 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
     (ex : Execution (R.started source start received) env (m :: prior))
     {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt}
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
-    {store u : Store} {events prefix : List RowEvent} {ctl : Control SourcePt}
+    {store u : Store} {events priorEvents : List RowEvent} {ctl : Control SourcePt}
     (row : CallRow R source prior s f.readAct made earlier g strand store events ctl)
     {s0 : Tree} {initial : State (R.setting source)} {inputs : SValuation → Prop}
     (here : Here R source made earlier s g strand fn s0 initial inputs)
@@ -373,7 +373,7 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
     (via : leavesVia (R.params source) fn s0.stmt g.point
       (takenAt (R.params source) (R.source source) fn.name fn.body s0.stmt g.point.pos g.point.phase) = some p)
     (ran : execRow strand.reach
-      (returningRow (R.params source) (R.source source) fn g.point g.readAct s0.stmt [.owned v]) u prefix =
+      (returningRow (R.params source) (R.source source) fn g.point g.readAct s0.stmt [.owned v]) u priorEvents =
         .ok store events ctl)
     {ed d : SymEdge (R.setting source)} {before : List (Act (R.setting source))}
     {c : SymCall (R.setting source)}
@@ -474,16 +474,16 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     (h : DescribePremises w permits source env start received)
     (free : RaceFreeRuns (R.started source start received) env)
     (reach : Reaches (R.started source start received) env (Machine.start (R.started source start received)) m)
-    {u : Store} {prefix : List RowEvent} {v : Owned} {control : Control SourcePt}
+    {u : Store} {priorEvents : List RowEvent} {v : Owned} {control : Control SourcePt}
     (phase : f.point.phase = 0) (later : ∀ rs, control ≠ .ret rs)
     (ran : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok t events control)
     (delivery : execRow strand.reach
-      (returningRow (R.params source) (R.source source) fn f.point f.readAct stmt [.owned v]) u prefix =
+      (returningRow (R.params source) (R.source source) fn f.point f.readAct stmt [.owned v]) u priorEvents =
         .ok t events control)
     (via : leavesVia (R.params source) fn stmt f.point
       (takenAt (R.params source) (R.source source) fn.name fn.body stmt f.point.pos f.point.phase) = some 4)
     (along : AlongFrom R source m prior s f S inputs (some cut) done a held)
-    (before : ValidAs m s f.readAct prefix (S.applyAll done) a)
+    (before : ValidAs m s f.readAct priorEvents (S.applyAll done) a)
     {temps : List String} (compared : FormsProof.Beside f.readAct temps a.store u)
     (absent : ¬ FormsProof.HasRoot initial (hiddenName s!"ret{0}" f.point.pos))
     (names : ∀ x, FormsProof.HasRoot (S.applyAll done) x ↔ x ∉ temps ∧ FormsProof.HasRoot S x)

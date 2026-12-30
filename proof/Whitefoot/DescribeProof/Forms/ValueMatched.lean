@@ -64,7 +64,7 @@ theorem ArmAdds.payloads {σ : StateSetting} {prm : RowParams} {src : Source} {t
     (atPat : pats[k]? = some pat) (patOf : patternOf prm src arm = some pat)
     (says : PatternSays σ ty w true pat)
     (known : ∀ name, pat = .variant name → ∃ x, prm.arm src arm = some x) (bare : zs ≠ []) :
-    ∃ (matched : Matched σ) (t : Tok) rest n fields names tag,
+    ∃ (matched : Matched σ) (t : Tok), ∃ rest n fields names tag,
       m = some matched ∧ arm.kids = .leaf t :: rest ∧ prm.arm src arm = some (n, fields) ∧
       VariantRead σ ty t.text n fields ∧ (∀ z ∈ zs, z.1.1 ∈ fields) ∧
       pats[k]? = some (.variant t.text) ∧ σ.variants ty = some names ∧
@@ -534,7 +534,7 @@ theorem value_match_takes
     have whole : typedHeld (R.setting src) (.owned w) ty = true := by
       obtain ⟨after, mem⟩ := edge
       have formed := row.formed _ after mem
-      obtain ⟨_, u, there, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed along.admits
+      obtain ⟨_, u, there, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed (Along.admits along)
       exact (says u there covers).2 ty type
     have fitting : (R.setting src).typed w ty = true := by
       have both := whole

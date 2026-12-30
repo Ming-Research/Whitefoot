@@ -90,7 +90,7 @@ theorem selected_call_arm {pt : SourcePt} (phase : pt.phase = 0) (kind : testKin
     (chosen : testTarget posInfo fn pt.pos pt.phase ((boundIn stmt k (pt.pos ++ [k])).map (·.2)) stmt k
       (testEdge fn.body pt.pos stmt (followingWith fn.body pt.pos) k) = some q) :
     let established := (boundIn stmt k (pt.pos ++ [k])).map (·.2)
-    ∃ (info : CallInfo σ) pats arm (steps : List (Act σ)) hold drop zs,
+    ∃ (info : CallInfo σ), ∃ pats arm, ∃ (steps : List (Act σ)), ∃ hold drop zs,
       info.resultTy = dc.decl.resultTy ∧ (armsOf stmt).mapM (patternOf prm src) = some pats ∧
       (armsOf stmt)[k]? = some arm ∧
       ArmAdds stmt pt.pos (fun tag => s!"{pt.pos}.{0} {tag}") [] info.result
@@ -218,7 +218,7 @@ theorem operation_payloads {ty : σ.Ty} {w : Owned} {k : Nat} {arm : Tree}
     (add : ArmAdds stmt pos (fun tag => s!"{pos}.{0} {tag}") [] v
       (some (.value (scrutineeName pos) v)) pats arm k hold drop zs (steps, roots))
     (bound : zs ≠ []) :
-    ∃ (t : Tok) rest tag fields names heap parts (xs : List (PartTaken σ)),
+    ∃ (t : Tok), ∃ rest tag fields names heap parts, ∃ (xs : List (PartTaken σ)),
       arm.kids = .leaf t :: rest ∧ prm.arm src arm = some (tag, fields) ∧
       pats[k]? = some (.variant t.text) ∧ σ.variants ty = some names ∧
       indexIn t.text names = some tag ∧ VariantRead σ ty t.text tag fields ∧
@@ -503,7 +503,7 @@ theorem operation_arm_walk {R : Reader} {source : SourceProgram}
       Does r (WentBy R source m prior s f S vs (some b) r
         (mkEdge fn f.point established k target (first ++ extra.map Act.leave) none []) first [] extra)
         True row b.store own) →
-    ∃ (d : SymEdge (R.setting source)) roots taken late aside last out,
+    ∃ (d : SymEdge (R.setting source)), ∃ roots taken late aside last out,
       d.dst = ed.dst ∧ d.passed = ed.passed ∧
       Formed.walkLeaves ed c.after = (late, first ++ taken) ∧
       taken ++ late = (extra ++ roots).map Act.leave ∧

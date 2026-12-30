@@ -509,7 +509,7 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
   have whole : ∀ y ∈ initial.roots, ∀ p, b.place y.1 = some p → ∀ v, m.store.get? p = some v →
       v.targets.isNone = false → p = .binding f.readAct y.1 := by
     intro y mem p loc v get ref
-    have old := refs p v ((same.get?_same (q := p) (apart y mem p loc)).symm.trans get) ref
+    have old := refs p v ((same.get? p.path (apart y mem p loc)).symm.trans get) ref
     rw [place] at loc
     rw [← row.own]
     exact others.placed s g here.ready initial here.state y mem p loc (.inr ⟨v, old, ref⟩)

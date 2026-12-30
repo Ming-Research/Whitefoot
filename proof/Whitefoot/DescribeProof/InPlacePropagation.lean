@@ -468,7 +468,7 @@ theorem success_leaves {ed : SymEdge σ} {c : SymCall σ} {x : String}
     (mem : ed ∈ mkEdge fn pt [] 0 (followingWith fn.body pt.pos) ed.acts
       (some { info := c.info, after := succeeding pt.pos 0 x c.info.result, applies := dc.applies }) [])
     (call : ed.call = some c) :
-    ∃ (gone : List String) taken late,
+    ∃ (gone : List String), ∃ taken late,
       c.after = successPrefix pt.pos 0 x c.info.result ++ (outcomeName pt.pos :: gone).map Act.leave ∧
       Formed.walkLeaves ed c.after = (late, successPrefix pt.pos 0 x c.info.result ++ taken) ∧
       taken ++ late = (outcomeName pt.pos :: gone).map Act.leave := by
@@ -885,9 +885,9 @@ theorem exit_failure_taken {T : State (R.setting source)} {pos : SPos} {phase : 
   let V := U.perform decl
   have full : T.actsFormed ([arm, decl, read] ++ [.leave o] ++
       [.construct s!"{pos}.0 {"failed"}" k [(.payload "Err" "error", pay)] result]) = true := formed
-  have prefix := full
-  rw [actsFormed_append, Bool.and_eq_true, actsFormed_append, Bool.and_eq_true] at prefix
-  have first := prefix.1.1
+  have formedPrefix := full
+  rw [actsFormed_append, Bool.and_eq_true, actsFormed_append, Bool.and_eq_true] at formedPrefix
+  have first := formedPrefix.1.1
   change (arm.formedIn T && (decl.formedIn U && (read.formedIn V && true))) = true at first
   rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at first
   obtain ⟨armed, declared, reads, _⟩ := first
@@ -1242,7 +1242,7 @@ theorem success_walk (h : DescribePremises w permits source env start received)
     execRow strand.reach row b.store own = .ok store events ctl →
     (∃ v, vs v ∧ CoversUnder (R.setting source) S b v) →
     (∀ v, vs v → CoversUnder (R.setting source) S b v → versionsFollow (R.setting source) S v b = true) →
-    Opening.Closed first ∧ ∃ (d : SymEdge (R.setting source)) roots taken late aside last out,
+    Opening.Closed first ∧ ∃ (d : SymEdge (R.setting source)), ∃ roots taken late aside last out,
       d.dst = ed.dst ∧ d.passed = ed.passed ∧
       Formed.walkLeaves ed c.after = (late, first ++ taken) ∧
       taken ++ late = (outcomeName f.point.pos :: roots).map Act.leave ∧

@@ -97,7 +97,7 @@ theorem second_resumed_walk {R : Reader} {src : SourceProgram} {m : Machine Sour
     (within_ : Formed.Within first)
     (went : WentBy R src m prior s f st inputs (some a) r
       (mkEdge fn (opening f.point) names k target c.after none []) first [] extra t events ctl) :
-    ∃ (d : SymEdge (R.setting src)) (roots : List String) taken late aside b out,
+    ∃ (d : SymEdge (R.setting src)) (roots : List String), ∃ taken late aside b out,
       d.dst = (leaving f.point held e).dst ∧ d.passed = (leaving f.point held e).passed ∧
       Formed.walkLeaves (leaving f.point held e) actual.after = (late, first ++ taken) ∧
       taken ++ late = (extra ++ roots ++ held).map Act.leave ∧

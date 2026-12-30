@@ -147,9 +147,9 @@ theorem test_syntax {s cond : Tree} (root : RootTypes.Root s)
       exact absurd (DeliveryProof.kid_ref shape mem) (by decide)
   · obtain ⟨is, mem, right⟩ := value_right value
     obtain ⟨k, x, o, shape, low⟩ := let_right root.derived.self is mem right
-    have shaped : x.shaped = true := (root.derived.kid (k := .leaf x) (by rw [shape]; simp [Tree.kids])).self
+    have readable : x.readable = true := (root.derived.kid (k := .leaf x) (by rw [shape]; simp [Tree.kids])).self
     have paren : x.text ≠ "(" := fun eq => by
-      have mark := shaped_text paren_formed shaped eq
+      have mark := readable_text paren_formed (by decide) readable eq
       rw [low] at mark
       cases mark
     simp only [value, Option.getD_some] at expr
