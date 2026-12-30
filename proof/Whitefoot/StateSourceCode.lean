@@ -20,9 +20,9 @@ computed by the library's rules (`stateAtEntry`, `State.perform`, `join`,
 `header`, `callContinuation`, `State.localInvariant`).
 
 Each edge also says how an arrival over it sets its activation's valuation
-(`Arrive`). It gives the join input, the call's result, each run of elements
-it forms and each other value of
-its own with the root whose place then holds it, marking where a header's
+(`Arrive`). It gives the ordered join inputs and local reads, the call's
+result, each run of elements it forms and each other value of its own
+with the root whose place then holds it, marking where a header's
 values begin.
 -/
 
@@ -121,8 +121,9 @@ def runsFormed {σ : StateSetting} (p : SPt) (acts : List (Act σ)) : List (RunF
     | _ => none
 
 /-- An arrival records its source, the edge it takes among its source's
-(`choice`: which way a conditional went, which arm a `match` took), the join
-input and the result the callee returns. `owns` pairs each other value the
+(`choice`: which way a conditional went, which arm a `match` took), the terminal
+join input (`join`) and the result the callee returns. `events` interleaves
+all join choices with local reads in edge order. `owns` pairs each other value the
 edge makes with the root that holds it, but for what its call wrote
 (`writes`) and the runs it forms (`formed`), whose contents the state's own
 operands give. These include object handles, starting calls' results at their
@@ -226,12 +227,12 @@ def SymEdge.exitPoints {σ : StateSetting} (e : SymEdge σ) : Option (List (SPt 
      | none => [(point, .step s e.acts)],
      { point, value := x.value, info := x.info, arrive := e.arrive none })
 
-/-- The symbolic code of one source: how each point's state arises, each
-header's next-header inputs, the points in an order in which each comes after
-those its state is computed from, how each arrival sets its activation's
-valuation by the edge's source and target, each join point with its join's
-name, each machine point's predecessors, a join's in its inputs' order, and
-the roots each point opens. -/
+/-- Symbolic states, their dependency order and the next inputs of loop
+headers. `arrivals` uses the actual machine source and destination as its
+key. Each arrival describes the valuation changes on that edge, including
+the ordered choices and reads at intermediate symbolic points. `joins`
+names terminal joins and `predecessors` gives their input representatives.
+Several machine edges can share a terminal input after an earlier join. -/
 structure SrcCode (σ : StateSetting) where
   table : List (SPt × Into σ SPt)
   nexts : List (SPt × List (SPt × List (Act σ)))
@@ -262,7 +263,8 @@ valuation. -/
 def SrcCode.arrive {σ : StateSetting} (c : SrcCode σ) (src dst : SourcePt) : List (Arrive σ) :=
   (c.arrivals.lookup (src, dst)).getD []
 
-/-- The name of the join at a machine point, where its state is a join. -/
+/-- Terminal join names and the itinerary of each unambiguous machine edge
+whose destination has no caller. -/
 def SrcCode.joinOf {σ : StateSetting} (c : SrcCode σ) : JoinMap SourcePt :=
   { terminal := fun p => c.joins.lookup p
     itinerary := fun from_ dst =>
@@ -271,8 +273,12 @@ def SrcCode.joinOf {σ : StateSetting} (c : SrcCode σ) : JoinMap SourcePt :=
       | [arrival] => some arrival.events
       | _ => none }
 
-/-- A machine point's predecessors: the sources of the edges that reach it,
-a join's in its inputs' order. -/
+/-- For a step or terminal join, list one machine source per distinct
+symbolic predecessor, in input order. `EdgeLayout.distinctChains` keeps the
+first source when edges share a continuation. For a loop header the entering
+source comes first, followed by the sources of the next-header inputs.
+Use the edge itinerary for choices, including those before local reads.
+Only a terminal join without an itinerary uses a source's index here. -/
 def SrcCode.preds {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : List SourcePt :=
   (c.predecessors.lookup p).getD []
 

@@ -135,12 +135,11 @@ def placesAt (entry : Store) (opened : List (String × Place)) (act : ActId) (re
     | none => if declaredInBody x then some (Place.binding act r) else referredPlace entry act x
   | none => some (Place.binding act r)
 
-/-- What an activation's arrivals so far give the next: the store at its
-first arrival, its entry; the point of its latest arrival; for each join
-point it arrived at, named by `joinOf`, the index among that point's
-predecessors of the point it came from at its latest arrival there; and for
-each root an atomic statement opened, named by `opens`, its place since the
-statement's block was last entered. -/
+/-- An activation keeps its entry store and latest machine point. For each
+symbolic join, `took` keeps the most recently selected input index. A single
+machine edge can select inputs at several joins without stopping at them.
+For each root opened by an atomic statement, `opened` keeps its place since
+the last entry into the statement's block. -/
 structure ArrivalRecord (P : Type) where
   entry : Store
   last : P
@@ -211,8 +210,9 @@ theorem edgeReads_prefix (taken : Choices) (xs ys : List EdgeEvent) (pos : List 
   rw [edgeReads_append, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, edgeReads]
   rfl
 
-/-- A source edge that passes intermediate points gives its entire itinerary.
-A plain destination uses the position of the predecessor at its terminal join. -/
+/-- An edge's itinerary lists its symbolic choices and reads in order.
+Only when the itinerary is absent does `JoinMap.record` consult `terminal`
+and look up the source in the destination's predecessor list. -/
 structure JoinMap (P : Type) where
   terminal : P → Option String
   itinerary : P → P → Option (List EdgeEvent) := fun _ _ => none
@@ -245,14 +245,15 @@ it. -/
 def joinPoint {P : Type} [BEq P] [PointReading P] (last here : P) : P :=
   if PointReading.statement here == PointReading.statement last then here else PointReading.statement here
 
-/-- The records after arrival `a`, in machine `m`. The record of the arrival's
-strand and activation (`recordKey`) begins with `m`'s store as its entry where it has none;
-at a join point (`joinPoint`), the join took the edge from the activation's latest point;
-where that point enters an atomic statement's block, the statement's state is
-where its binding points in `m` (`openedAfter`, by the pairs `opens` gives the
-point); the arrival's point becomes the latest. An edge from an overlap
-member's return is its statement's, so the latest point is compared with a
-join's predecessors as its statement. -/
+/-- The first arrival for a strand and activation (`recordKey`) saves the
+entry store. On later arrivals the previous point's statement and `joinPoint`
+identify the machine edge, accounting for overlap members. `JoinMap.record`
+replays its itinerary in order. Each choice updates that join's input and
+each read sees the choices so far. Even an empty itinerary is complete.
+Only if there is no itinerary and the destination has a terminal join does
+the source's position in `preds` supply the index. A missing source then
+clears that join's choice. `openedAfter` records the places opened by the
+previous statement. The current point becomes the latest. -/
 def arrivalStep {P : Type} [BEq P] [PointReading P] (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String))
     (w : ArrivalState P) (a : StepArrival P) (m : Machine P) : ArrivalState P :=
   let here := a.frame.point
