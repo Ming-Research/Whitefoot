@@ -235,8 +235,13 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     have valid : S.holdersOf ref ≠ [] → heldReferenceValid S a v ref = true := fun held =>
       rangeAt_parent ranged rfl canon held
     obtain ⟨A, al, follows⟩ := lasts
-    have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self valid
-    obtain ⟨u, memU, one, _⟩ := tracked_target wf isRef known tracked content typed0 refers
+    have track := numbers_divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self valid
+    have tracked : Tracked σ S v a.store A (S.canon ref) := by
+      rcases track with ⟨ok, _⟩ | ⟨_, _, val, _⟩
+      · exact ok
+      rw [content] at val
+      cases val
+    obtain ⟨u, memU, one, settled⟩ := tracked_target wf isRef known tracked content typed0 refers
     have alike := List.all_eq_true.1 each u memU
     simp only [Bool.and_eq_true, beq_iff_eq] at alike
     obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice⟩ := alike
@@ -252,7 +257,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       · exact was.named.1.held laws wf al (valid held) held
       · exact was.named.2 _ made
     rw [← targetsOf_canon _ canon] at one
-    obtain ⟨⟨ev, rootVer, names⟩, level, _⟩ := (source known' refer u one _ content).quiet wf wt q output.1 placeKept has
+    obtain ⟨⟨ev, rootVer, names⟩, level, _⟩ := (source known' refer u one _ content |>.ordinary settled.fixed.noLength).quiet wf wt q output.1 placeKept has
     rw [sameRoot] at rootVer names level
     have cap : tg.capture = .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)) := rfl
     have fixedU : u.cond = [] ∧ u.choice = none :=

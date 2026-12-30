@@ -200,7 +200,10 @@ def entryTy (σ : StateSetting) (t : σ.Ty) : Option σ.Ty :=
 /-- The type one step reaches from a type: the setting's, or a map's entry where
 the step is a subscript. -/
 def reachTy (σ : StateSetting) (t : σ.Ty) (s : SStep) : Option σ.Ty :=
-  (pathTy σ t [s]).or (match s with | .index _ => entryTy σ t | _ => none)
+  (pathTy σ t [s]).or (match s with
+    | .index _ => entryTy σ t
+    | .field "all" => σ.rangeCells.bind fun tc => if tc.segmented t then tc.elem t else none
+    | _ => none)
 
 theorem reachTy_of_path {t u : σ.Ty} {s : SStep} (h : pathTy σ t [s] = some u) : reachTy σ t s = some u := by
   unfold reachTy
@@ -571,6 +574,22 @@ def EntriesTyped (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (m set 
 
 /-! ## The condition -/
 
+/-- A descriptor borrow refers to a contiguous run. In particular,
+a paged container with the same elements is no such referent. -/
+def contiguousTarget (σ : StateSetting) (t : σ.Ty) : Bool :=
+  σ.rangeCells.any fun tc => tc.run t && tc.rangeKind t == some .contiguous
+
+/-- The synthetic storage projection of a segment is its element.
+Page paths already carry a run type. The source borrow itself always
+refers to a contiguous run for either kind of descriptor. -/
+def BorrowTarget (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (pos : SPos) (p : Tree) (target : σ.Ty) : Prop :=
+  match descriptorBorrow? (prm.storage src) p with
+  | none => sp.exprTy f pos (placeExpr p) = some target
+  | some d =>
+    contiguousTarget σ target = true ∧ ∃ el, σ.element target = some el ∧
+      sp.exprTy f pos (placeExpr p) = some (match d.selector with | .page _ => target | _ => el)
+
 /-- The types a reading gives are the source's.
 
 - `signatures`: one map gives each type node of a signature a type, by which a
@@ -599,7 +618,7 @@ structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy)
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (p : Tree) (ty : σ.Ty),
     borrowedOutright x.2 = some p → sp.exprTy f x.1 x.2 = some ty →
-    ∃ t, σ.referent ty = some t ∧ sp.exprTy f x.1 (placeExpr p) = some t
+    ∃ t, σ.referent ty = some t ∧ BorrowTarget prm sp src f x.1 p t
   entries : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (p m set : Tree) (ty : σ.Ty),
     borrowedOutright x.2 = some p → entriesBorrow? (prm.key src) p = some (m, set) → sp.exprTy f x.1 x.2 = some ty →
     EntriesTyped sp f x.1 m set ty

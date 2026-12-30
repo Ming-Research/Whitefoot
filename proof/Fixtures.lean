@@ -1,3 +1,10 @@
+import Fixtures.Review2424Again
+import Fixtures.Review1926Again
+import Fixtures.Review2424Third
+import Fixtures.Review2268Runs
+import Fixtures.Review2268Tables
+import Fixtures.DescriptorBorrows
+import Fixtures.DescriptorPrograms
 import Fixtures.Provisional
 import Fixtures.Prelude
 import Fixtures.PreludeCalls
@@ -30,6 +37,8 @@ import Fixtures.PassedValues
 import Fixtures.RowOperands
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
+import Fixtures.TypingLimits
+import Fixtures.ConstructionTables
 import Fixtures.MemberTails
 import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases
@@ -127,6 +136,16 @@ import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
 import Fixtures.SharedOffsets
+import Fixtures.ParallelReading
+import Fixtures.ParallelBoundary
+import Fixtures.ParallelEntry
+import Fixtures.ParallelCalls
+import Fixtures.ParallelLaws
+import Fixtures.ParallelRuntime
+import Fixtures.ParallelVariants
+import Fixtures.ParallelExecution
+import Fixtures.ParallelPaths
+import Fixtures.ParallelExact
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
