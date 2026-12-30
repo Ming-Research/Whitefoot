@@ -352,6 +352,58 @@ def Classified (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoi
     execRow reach (Code.rowAt c p act) store [] = .ok out events (.create kind walk value dest next) →
     (Entry c tc p ∧ Mapped points p) ∨ ObjectEntry c tc points p
 
+/-- The actual continuation is the result consumer in the very table
+entry that created the object. It is fixed before the next scheduling
+decision, regardless of which strand runs next. -/
+theorem Classified.resumeRow {out : Store} {events : List RowEvent} {kind : ObjKind}
+    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : CallPoint P}
+    (classified : Classified c tc points) (absent : points.node f.point = none)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok out events (.create kind walk value dest next)) :
+    dest = resultPlace f.act ∧ ∀ a, Code.rowAt c next a = takeResult a := by
+  rcases classified _ _ _ _ _ _ _ _ _ _ _ absent ran with ⟨link, _⟩ | object
+  · obtain ⟨_, _, _, _, _, dst, i, pt, rfl⟩ := row (m := m) (st := st) (f := f) link ran
+    obtain ⟨j, inputs, sel, d, name, entry, op, supply, linked⟩ := link
+    have same := CallPoint.enter.inj (pt.symm.trans entry)
+    subst j
+    refine ⟨dst, ?_⟩
+    intro a
+    change (match c.definitions[i]?.bind (·.after) with
+      | some r => r a
+      | none => .outside "unknown prelude continuation") = _
+    rw [linked]
+    simp only [supplyNamed, op] at supply
+    cases supply
+    rfl
+  obtain ⟨_, _, _, dst, ⟨i, pt, rfl⟩, _⟩ :=
+    object.row (prog := []) (m := m) (st := st) (f := f) ran
+  obtain ⟨j, _, _, _, _, _, entry, _, _, _, _, linked, _⟩ := object
+  have same := CallPoint.enter.inj (pt.symm.trans entry)
+  subst j
+  refine ⟨dst, ?_⟩
+  intro a
+  change (match c.definitions[i]?.bind (·.after) with
+    | some r => r a
+    | none => .outside "unknown prelude continuation") = _
+  rw [linked]
+  rfl
+
+/-- A successful private result row takes exactly the current owned
+value from the redirected result place and records this consumption. -/
+theorem consume_result {a : ActId} {reach : StrandReach} {store out : Store}
+    {events : List RowEvent} {ctl : Control P}
+    (ran : execRow reach (takeResult a) store [] = .ok out events ctl) :
+    let q := (resultPlace a).redirectBy reach.redirect
+    ∃ v, store.get? q = some (.owned v) ∧ store.put q none = some out ∧
+      events = [.access { kind := .consume, place := q } none] ∧ ctl = .ret [v] := by
+  rw [takeResult, execRow] at ran
+  dsimp only at ran ⊢
+  split at ran
+  · rename_i h t _ got put
+    cases h <;> simp only [ret, execRow] at ran <;> cases ran
+    exact ⟨_, got, put, rfl, rfl⟩
+  · cases ran
+
 /-- Recover the inputs to the handle count from the same private row.
 The cell starts with Open. A shared or frozen value comes from the
 pre-row store and retains the types of all its handles. -/
@@ -433,6 +485,21 @@ private theorem own_result {p : P} {a : ActId} {reach : StrandReach} {store out 
     rw [eq] at ran
     cases ran
     exact ⟨raw, rfl, rfl⟩
+
+/-- Projection preserves the exact value removed from the result
+place and the event that took it, including its redirection. -/
+theorem creation_return {p : P} {a : ActId} {reach : StrandReach} {store out : Store}
+    {events : List RowEvent} {ctl : Control (Point P)}
+    (resume : Code.rowAt code p a = Prelude.takeResult a)
+    (ran : execRow reach (Code.rowAt (Program.mk code) (Point.own p) a) store [] =
+      .ok out events ctl) :
+    let q := (Prelude.resultPlace a).redirectBy reach.redirect
+    ∃ v, store.get? q = some (.owned v) ∧ store.put q none = some out ∧
+      events = [.access { kind := .consume, place := q } none] ∧ ctl = .ret [v] := by
+  obtain ⟨raw, done, rfl⟩ := own_result ran
+  rw [resume] at done
+  obtain ⟨v, got, put, access, rfl⟩ := SuppliedCreation.consume_result done
+  exact ⟨v, got, put, access, rfl⟩
 
 /-- A supplied constructor entered above a member keeps its creation and
 private return controls, independently of the caller's saved stack. -/

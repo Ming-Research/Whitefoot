@@ -490,4 +490,6 @@ private def withAlias : Prog :=
       (m.obj? ([], 0)).any (·.handles == 2) && (n.obj? ([], 0)).any (fun ob => ob.handles == 1 && ob.live)
     | _, _ => false
 
+#print axioms Kernel.SuppliedWaiting.resume_delivery
+
 end SuppliedWaiting

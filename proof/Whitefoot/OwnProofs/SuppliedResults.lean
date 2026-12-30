@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.HandleCounts
 import Whitefoot.OwnProofs.OwedDelivery
+import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.OwnProofs.SuppliedWaiting
 import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.StepSharesWaits
@@ -78,15 +79,10 @@ theorem take {r : StrandReach} {store out : Store} {es : List RowEvent} {ctl : C
     (got : store.get? (resultPlace act) = some (.owned v))
     (ran : execRow r (takeResult act) store [] = .ok out es ctl) :
     ctl = .ret [v] ∧ out.get? (resultPlace act) = none := by
-  cases put : store.put (resultPlace act) none with
-  | none => simp [takeResult, execRow, straight, got, put] at ran
-  | some t =>
-    cases ok : ({ kind := .consume, place := resultPlace act } : Access).defined store r.writeHolding with
-    | false => simp [takeResult, execRow, straight, got, put, ok] at ran
-    | true =>
-      simp only [takeResult, execRow, straight, got, put, ok, ret] at ran
-      cases ran
-      exact ⟨rfl, StateProof.get?_put_self put⟩
+  obtain ⟨value, read, put, _, control⟩ := SuppliedCreation.consume_result ran
+  rw [straight] at read put
+  obtain rfl := Held.owned.inj (Option.some.inj (got.symm.trans read))
+  exact ⟨control, StateProof.get?_put_self put⟩
 
 variable {env : Env} {f g : Frame P} {as : List Access} {eff e : List Effect} {d : Place}
 
@@ -207,6 +203,24 @@ theorem returned {rest : List (Frame P)} (to : f.dests = [d])
       exact StateProof.get?_put_self put
     · cases write
   · cases writes
+
+/-- A resumed private call delivers the value present at the start
+of this turn, after any pending work. Use the caller below this frame
+and the destination recorded on the returning frame. -/
+theorem resume_delivery {C : Type} [Code C P] {c : C} {rest : List (Frame P)}
+    (frames : st.frames = f :: g :: rest) (to : f.dests = [d])
+    (resume : Code.rowAt c f.point f.act = takeResult f.act)
+    (step : rowStep c env m st = .next n e) :
+    ∃ value, m.store.get? ((resultPlace f.act).redirectBy st.reach.redirect) = some (.owned value) ∧
+      n.store.get? (st.reached d) = some (.owned value) := by
+  unfold rowStep at step
+  simp only [frames, resume] at step
+  cases ran : execRow st.reach (takeResult f.act : Row P) m.store [] with
+  | stuck => rw [ran] at step; cases step
+  | ok out events ctl =>
+    simp only [ran] at step
+    obtain ⟨value, got, _, _, rfl⟩ := SuppliedCreation.consume_result ran
+    exact ⟨value, got, (returned to step).1⟩
 
 /-- An observed child leaves the value on the completed strand. -/
 theorem completed (child : st.id ≠ []) (to : st.resultTo = some d)
