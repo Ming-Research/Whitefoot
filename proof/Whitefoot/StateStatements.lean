@@ -785,6 +785,19 @@ def CallWritesCovered : Prop :=
     ∃ w, CoversUnder σ (callValued σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
       ∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
 
+/-- A counted occurrence maps to the exact unsigned extent of the
+argument. Its binder prefix must leave the argument visible. -/
+def ReadUse.CountAgrees (σ : StateSetting) (contract : Contract) (m : ReadMap)
+    (f g : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  u.CountAvailable σ f ∧ (∀ b ∈ u.scope, b.var ≠ u.root) ∧
+  ∃ n z e, contractCount σ contract f u.root = some n ∧ m.length u.root = some z ∧
+    u.mapped m = some z ∧ g.lookup z = some e ∧ e.held = .owned (.int 64 false n) ∧ e.ty = σ.int 64 false
+
+def ContractMapAgrees (σ : StateSetting) (contract : Contract) (m : ReadMap) (s : Stated)
+    (f g : RelFrame σ.toRelSetting) : Prop :=
+  f.bound = [] ∧ g.bound = [] ∧
+    ∀ u ∈ s.readUses, u.Agrees σ m f g ∨ u.CountAgrees σ contract m f g
+
 /-- What the statement of a call's reads asks of one clause of its
 continuation, with the variant its route names: where the return frame's
 result holds that variant and the map rewrites the clause, it reads the same
@@ -792,9 +805,9 @@ in the frame of the state's values as in the frame of the return. A clause
 the map leaves a read of without a value, such as the referent of a
 reference of several paths, adds no fact, so nothing is asked of it. -/
 def ReturnClauseAgrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSetting)
-    (result : String) (c : Stated × Option String) : Prop :=
-  (∀ variant ∈ c.2, evalRel σ.toRelSetting f (.isV (.name result) false variant) = some true) →
-    ∀ avoid body, c.1.checkedValues σ m avoid = some body → ReadMapAgrees σ m c.1 f g
+    (contract : Contract) (c : Stated × Option String) : Prop :=
+  (∀ variant ∈ c.2, evalRel σ.toRelSetting f (.isV (.name contract.result) false variant) = some true) →
+    ∀ avoid body, c.1.checkedValues σ m avoid = some body → ContractMapAgrees σ contract m c.1 f g
 
 /-- The reads of a call's continuation agree with the frame of its return:
 where the state after the writes covers the returned arrival, the state of
@@ -821,7 +834,7 @@ def CallReadMapAgrees : Prop :=
       (∀ n ∈ (callValued σ st info).nodes, w'.own n.name = w.own n.name) ∧
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
-      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c
+      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract c
 
 /-- A step of another source keeps a covered arrival covered: where it leaves
 the activation's entry, its roots' places and the edges its joins took as

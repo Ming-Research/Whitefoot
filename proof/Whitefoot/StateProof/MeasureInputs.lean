@@ -185,7 +185,7 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
           (∀ f ∈ s.facts, f ∈ st.facts ∨ TypeFactHolds s w f) ∧
           ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ (callReadMap σ st info).2
             (returnFrame σ params result a.store a'.store a'.history)
-            (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract.result c) ∧
+            (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract c) ∧
       FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
       (∃ before, KeepsInputs st v before ∧ CallInputs st info a' before ∧
         CoversUnder σ (callValued σ st info) a' before ∧ KeepsInputs (callValued σ st info) before w ∧

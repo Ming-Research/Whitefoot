@@ -209,7 +209,7 @@ theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo �
     (hag : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ (callReadMap σ st info).2
       (returnFrame σ params result a.store a'.store a'.history)
       (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
-        a'.entry a'.store a'.history) info.contract.result c) :
+        a'.entry a'.store a'.history) info.contract c) :
     (callContinuation σ st info).nodes = (callReadMap σ st info).1.nodes ∧
       CoversUnder σ (callContinuation σ st info) a' w' := by
   obtain ⟨er, her, herh, hert⟩ := lookup

@@ -1721,6 +1721,54 @@ theorem result_fresh {st : State σ} {info : CallInfo σ} (Fm : Formed info st)
       rw [he, hr1] at h1
       cases h1
 
+/-- The actual checked map must resolve the requested leg. For a
+direct count its mapped name must be the length node, independently
+of the contents of either projection. -/
+theorem count_agrees {s : State σ} {w : SValuation} {m : ReadMap} {u : ReadUse}
+    {f : RelFrame σ.toRelSetting} {contract : Contract} {S : Bool → Store} {y : String}
+    (wf : s.WellFormed = true) (param : u.root ∈ contract.params) (free : f.bound.lookup u.root = none)
+    (fresh : ∀ b ∈ u.scope, b.var ≠ u.root) (count : u.CountAvailable σ f)
+    (mapped : u.mapped m = some y)
+    (selected : ∀ a, u.selection = some a → ∀ e ty, f.lookup u.root = some e → σ.referent e.ty = some ty →
+      (∀ x, e.held ≠ .owned x) → Mapped s w S m u.root e.held ty (fun _ _ => False))
+    (entry now : Store) (history : σ.History) :
+    u.CountAgrees σ contract m f (frameOf σ s (evalAll σ w s) entry now history) := by
+  refine ⟨count, fresh, ?_⟩
+  obtain ⟨a, e, ty, b, es, ks, sel, direct, he, ref, ordinary, _, held, key, _⟩ := count
+  obtain ⟨_, _, _, _, len⟩ := selected a sel e ty he ref (by simp [held])
+  rw [held] at len
+  obtain ⟨leg, resolved, name⟩ := mapped_selection sel mapped
+  have used : (m.deref u.root).isSome = true ∨ (m.entryDeref u.root).isSome = true := by
+    cases a with
+    | false =>
+      change m.deref u.root = some leg at resolved
+      exact Or.inl (by rw [resolved]; rfl)
+    | true =>
+      change m.entryDeref u.root = some leg at resolved
+      exact Or.inr (by rw [resolved]; rfl)
+  obtain ⟨z, hz, value⟩ := len used
+  have same : y = z := by
+    rcases name with ⟨none_, _⟩ | ⟨z', found, h⟩
+    · rw [hz] at none_
+      cases none_
+    cases Option.some.inj (hz.symm.trans found)
+    rcases h with ⟨eq, _⟩ | ⟨_, _, notLen⟩
+    · exact eq
+    unfold Term.directLength? at direct
+    split at direct
+    · unfold Term.throughParameter? at direct
+      split at direct
+      · exact False.elim (notLen _ rfl)
+      · exact False.elim (notLen _ rfl)
+      · cases direct
+    · cases direct
+  obtain ⟨out, found, val, tp⟩ := holds1_lookup wf value entry now history
+  refine ⟨Int.ofNat es.length, z, out, ?_, hz, same ▸ mapped, found, val, tp⟩
+  have retained := RelFrame.retainedLength_of_range free he ref held key
+  unfold contractCount
+  rw [he]
+  simp [param, ref, ordinary, retained]
+
 /-- Keep the result and the physical return inputs with the selections
 of the very valuation that witnesses agreement. Both legs refer to
 the call boundary, before or after the actual writes. -/
@@ -1748,7 +1796,7 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
       (∀ n ∈ (callValued σ st info).nodes, w'.own n.name = w.own n.name) ∧
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
-      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c := by
+      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract c := by
   intro σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep _
   have Fm := formed_of hf
   obtain ⟨hsame, _, _, _, _, _, hsrc, _, hconst, hran, hrow'⟩ := hret
@@ -1972,6 +2020,7 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
     have huR : u ∈ info.returnClauses.flatMap fun p => p.1.readUses := List.mem_flatMap.2 ⟨c, hcm, hu⟩
     cases hsel : u.selection with
     | none =>
+      left
       refine name_agrees C Fm hargs ⟨hrname, hrty, W, hheld, hWt⟩ hheld hresult k2 k4 hsel ?_ ?_ a'.history
       · rcases hok with h | ⟨_, h⟩
         · exact Or.inl h
@@ -1986,7 +2035,10 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
           cases h
       obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 hsome
       obtain ⟨s0, tag⟩ := c
-      obtain ⟨hav, _⟩ := hsrc s0 tag hcm u hu
+      rcases hsrc s0 tag hcm u hu with ⟨hav, _⟩ | ⟨param, free, fresh, count, _⟩
+      case inr =>
+        exact Or.inr (count_agrees hs param free fresh count hy (selected u huR) a'.entry a'.store a'.history)
+      left
       obtain ⟨e, ty, W0, he, hvalid, hty, hW0, hmatch, hbind⟩ := available_selection hsel hav
       have M := selected u huR at0 hsel e ty he hty (by
         intro x hx
