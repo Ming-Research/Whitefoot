@@ -1134,6 +1134,47 @@ theorem read_of_exit {σ : StateSetting} {get : String → Option Held} {types :
     d.read σ get types = if d.agrees σ get types then σ.measure ty "len" w else none := by
   cases eq : d.agrees σ get types <;> simp [read, eq, exit, typed, guard]
 
+/-- The contents supplied at return suffice for the checked reading.
+The value list is empty for a take and a singleton for a placement. -/
+theorem read_of_return {σ : StateSetting} {get : String → Option Held}
+    {types : String → Option σ.Ty} {d : BackExit} {p : Place} {ks : List Place}
+    {refTy ty resultTy : σ.Ty} {a b r : Owned} {z : Int}
+    (capture : get d.target.src.ref = some (.ref p ks))
+    (reference : types d.target.src.ref = some refTy)
+    (valid : typedHeld σ (.ref p ks) refTy = true)
+    (target : σ.referent refTy = some ty) (same : σ.sameTy ty ty = true)
+    (initial : get d.entryName = some (.owned a)) (initialTy : types d.entryName = some ty)
+    (initialOk : typedHeld σ (.owned a) ty = true)
+    (current : get d.exitName = some (.owned b)) (currentTy : types d.exitName = some ty)
+    (currentOk : typedHeld σ (.owned b) ty = true)
+    (result : get d.result = some (.owned r)) (resultType : types d.result = some resultTy)
+    (resultOk : typedHeld σ (.owned r) resultTy = true)
+    (row : match d.placed with
+      | none => σ.rowStored "take_back" [(ty, a)] = some ([b], r)
+      | some x => ∃ t w, get x = some (.owned w) ∧ types x = some t ∧
+          typedHeld σ (.owned w) t = true ∧
+          σ.rowStored "place_back" [(ty, a), (t, w)] = some ([b], r))
+    (length : σ.measure ty "len" b = some z) :
+    d.read σ get types = some z := by
+  have old : owned σ get types d.entryName = some (ty, a) := by
+    simp [owned, initial, initialTy, initialOk, guard]
+  have new : owned σ get types d.exitName = some (ty, b) := by
+    simp [owned, current, currentTy, currentOk, guard]
+  have out : owned σ get types d.result = some (resultTy, r) := by
+    simp [owned, result, resultType, resultOk, guard]
+  have ok : d.agrees σ get types = true := by
+    cases h : d.placed with
+    | none =>
+      rw [h] at row
+      simp [agrees, capture, reference, target, valid, old, new, out, same, h, row]
+    | some x =>
+      rw [h] at row
+      obtain ⟨t, w, value, valueTy, valueOk, answer⟩ := row
+      have arg : owned σ get types x = some (t, w) := by
+        simp [owned, value, valueTy, valueOk, guard]
+      simp [agrees, capture, reference, target, valid, old, new, out, same, h, arg, answer]
+  rw [read_of_exit current currentTy, if_pos ok, length]
+
 /-- Extension and branch transport require agreement only at the frozen
 names. In particular the valuation's current root places may change. -/
 theorem read_congr {σ : StateSetting} {get get' : String → Option Held}
