@@ -107,4 +107,16 @@ example {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (D.memberWritesTyped unordered live types places counted tails grounds spared localFacts)
     handles D.permitted formed read cells positions reach free
 
+/-- A write in the same list cannot turn a declaration into an
+ordinary contribution. -/
+example (ctx : MemberCtx) (p : SPos) (q : ResolvedPlace) :
+    ¬ OrdinaryContribution ctx p { ctx.access p .write q with defines := true } := by
+  intro source
+  cases source.nondefining
+
+example (ctx : MemberCtx) (p : SPos) (entry : Bool) (fn : String)
+    (args : List (String × Tree)) (a : FootAccess SitePlace)
+    (hit : a ∈ ctx.calleeRow p entry fn args) : a.defines = false :=
+  (OrdinaryContribution.call ctx p entry fn args a hit).nondefining
+
 end MemberWriteTypes
