@@ -611,6 +611,7 @@ import Whitefoot.ConcurrencyProof.CellWriteback
 import Whitefoot.ConcurrencyProof.CellDelivery
 import Whitefoot.ConcurrencyProof.CellTransfer
 import Whitefoot.ConcurrencyProof.CellPrefixValues
+import Whitefoot.ConcurrencyProof.CellReturnValues
 import Whitefoot.ConcurrencyProof.CellTargetAccess
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ConcurrencyProof.AlikeProof
