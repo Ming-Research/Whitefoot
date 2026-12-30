@@ -336,6 +336,24 @@ private def clearAtSource : Bool := Id.run do
 
 #guard clearAtSource
 
+private def freeAtSource : Bool := Id.run do
+  let app : Prelude.Application := { id := "dispose", name := "free_empty", types := [slots1] }
+  let some c := LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
+    { aliases := [], fns := [] } [app] [] | return false
+  let a : ActId := ([], 1)
+  let p := Place.binding a "window"
+  let store := fun v => ({ roots := [(p.root, .owned v)], acts := [a] } : Store)
+  let some empty := Prelude.emptyWindow slots1 1 | return false
+  let first := Code.rowAt c (suppliedPt 0) a
+  let .ok before _ (.scopeExit ["window"] [(owner, _)] next) :=
+    execRow {} first (store empty) [] | return false
+  let .finish (.ret [.unit]) := Code.rowAt c next a | return false
+  let .stuck reason := execRow {} first (store (.fullArray [.int 8 false 7])) [] | return false
+  return owner == p && before.get? owner == some (.owned empty) && next == resumePt 0 &&
+    reason == "free_empty requires an empty window"
+
+#guard freeAtSource
+
 -- Invert the actual entry before any release or return. The result
 -- includes the ordered argument reads, not just a successful lookup.
 example {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Prelude.Application}
