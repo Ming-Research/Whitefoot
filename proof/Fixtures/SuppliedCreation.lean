@@ -164,6 +164,21 @@ private def missingResult (c : LinkedCode Nat) (n : M) (st : Strand Pt) (f : Fra
       !InOrder.checkAttempts st.reach (check (Place.binding f.act "cell")) lifted s []
   | _, _ => false
 
+/-- Keep the same result count and change just the identity. Both
+machines must take the current value. A reference cannot be returned. -/
+private def replacedResult (c : LinkedCode Nat) (n : M) (st : Strand Pt) (f : Frame Pt) (o : ObjId) : Bool :=
+  let other : ObjId := (o.1, o.2 + 1)
+  let dest := resultPlace f.act
+  let changed := n.store.setRoot dest.root (some (.owned (.handle other)))
+  let bad := n.store.setRoot dest.root (some (.ref dest))
+  let r := Code.rowAt c f.point f.act
+  let lifted := InOrder.row (InOrder.control f.point none) r
+  match execRow st.reach r changed [], execRow st.reach lifted changed [],
+      execRow st.reach r bad [], execRow st.reach lifted bad [] with
+  | .ok u _ (.ret [.handle x]), .ok v _ (.ret [.handle y]), .stuck _, .stuck _ =>
+    x == other && y == other && x != o && (u.get? dest).isNone && (v.get? dest).isNone
+  | _, _, _, _ => false
+
 /-- On the private return the new handle leaves the store. The
 projected control must carry that very handle, not just the right count. -/
 private def returnsHandle (c : LinkedCode Nat) (n : M) (st : Strand Pt) (f : Frame Pt) (o : ObjId) : Bool :=
@@ -198,7 +213,8 @@ private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
         (InOrder.nodes points).creationResume 0 (.own f.point) (.own next) &&
         (n.strand? []).any (fun st' => st'.frames.head?.any fun top =>
           top.point == next && top.act == f.act && top.dests == f.dests &&
-          returnsHandle c n st' top o && missingResult c n st' top) &&
+          returnsHandle c n st' top o && replacedResult c n st' top o &&
+          missingResult c n st' top) &&
         (InOrder.nodes points).creationType [] (.own f.point) .word == some content &&
         (InOrder.nodes points).creationType [] (.own f.point) .shared == none &&
         (InOrder.nodes points).creationType [] (.own (.resume 0)) .word == none &&
@@ -240,6 +256,9 @@ private def linkedTrial : Bool :=
 #guard fitsTy cells content initial && !fitsTy cells cell initial
 #guard linkedTrial
 
+#print axioms Kernel.SuppliedCreation.Classified.resumeRow
+#print axioms Kernel.SuppliedCreation.consume_result
+#print axioms Kernel.InOrder.creation_return
 #print axioms Kernel.SuppliedCreation.Classified.contents
 
 /-- The initial cell contains no handle. In contrast, an object
