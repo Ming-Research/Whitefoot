@@ -46,47 +46,47 @@ private theorem Immediate.out (kind : Immediate d p) (stack : d.st.frames = d.f 
     rw [eq] at edge control
     have set := Strands.goto_strands control
     rw [Machine.afterRow_strands] at set
-    exact ⟨edge.2, fun _ _ _ h => by rw [eq] at h; cases h, ⟨_, sets.trans set, id, rfl⟩,
+    exact ⟨edge.2, (fun _ _ _ h => by rw [eq] at h; cases h), ⟨_, sets.trans set, id, rfl⟩,
       .inl (plain (ControlSame.goto_store control))⟩
   | leave eq =>
     rw [eq] at edge control
     obtain ⟨_, set⟩ := Strands.scopeExit_strands control
     rw [Machine.afterRow_strands] at set
-    exact ⟨edge.2, fun _ _ _ h => by rw [eq] at h; cases h, ⟨_, sets.trans set, id, rfl⟩,
+    exact ⟨edge.2, (fun _ _ _ h => by rw [eq] at h; cases h), ⟨_, sets.trans set, id, rfl⟩,
       .inl (plain (ControlSame.scopeExit_store control))⟩
   | endBlock eq =>
     rw [eq] at edge control
     obtain ⟨_, set⟩ := Strands.ctlAtomicEnd_strands control
     rw [Machine.afterRow_strands] at set
-    exact ⟨edge.1, fun _ _ _ h => by rw [eq] at h; cases h, ⟨_, sets.trans set, id, rfl⟩,
+    exact ⟨edge.1, (fun _ _ _ h => by rw [eq] at h; cases h), ⟨_, sets.trans set, id, rfl⟩,
       .inl (plain (ControlSame.atomicEnd_store control))⟩
   | input eq =>
     rw [eq] at edge control
     have set := Strands.ctlInput_strands control
     rw [Machine.afterRow_strands] at set
-    exact ⟨edge.2, fun _ _ _ h => by rw [eq] at h; cases h, ⟨_, sets.trans set, id, rfl⟩,
+    exact ⟨edge.2, (fun _ _ _ h => by rw [eq] at h; cases h), ⟨_, sets.trans set, id, rfl⟩,
       .inl (input_edit stack eq step)⟩
   | create eq =>
     rw [eq] at edge control
     have set := Strands.ctlCreate_strands control
     rw [Machine.afterRow_strands] at set
-    exact ⟨edge.2, fun _ _ _ h => by rw [eq] at h; cases h, ⟨_, sets.trans set, id, rfl⟩,
+    exact ⟨edge.2, (fun _ _ _ h => by rw [eq] at h; cases h), ⟨_, sets.trans set, id, rfl⟩,
       .inl (create_edit stack eq step)⟩
   | share eq =>
     rw [eq] at edge control
     have set := Strands.ctlShare_strands control
     rw [Machine.afterRow_strands] at set
-    exact ⟨edge.2, fun _ _ _ h => by rw [eq] at h; cases h, ⟨_, sets.trans set, id, rfl⟩,
+    exact ⟨edge.2, (fun _ _ _ h => by rw [eq] at h; cases h), ⟨_, sets.trans set, id, rfl⟩,
       .inl (share_edit stack eq step)⟩
   | close eq =>
     rw [eq] at edge control
     obtain ⟨_, _, _, _, set⟩ := Strands.ctlClose_strands control
     rw [Machine.afterRow_strands] at set
-    exact ⟨edge.2, fun _ _ _ h => by rw [eq] at h; cases h, ⟨_, sets.trans set, id, rfl⟩,
+    exact ⟨edge.2, (fun _ _ _ h => by rw [eq] at h; cases h), ⟨_, sets.trans set, id, rfl⟩,
       .inl (close_edit stack eq step)⟩
   | @host name args waits dest writes eq =>
     rw [eq] at edge control
-    refine ⟨edge.2, fun _ _ _ h => by rw [eq] at h; cases h, ?_⟩
+    refine ⟨edge.2, (fun _ _ _ h => by rw [eq] at h; cases h), ?_⟩
     cases waits with
     | false =>
       obtain ⟨set, edits⟩ := host_now stack below eq step
@@ -233,8 +233,9 @@ theorem Direct.landings [PointReading P]
     have stored := call_store control
     rw [Machine.afterRow_strands, Machine.afterRow_counts] at set
     rw [Machine.afterRow_store, Machine.afterRow_counts] at stored
-    let callee : Frame P := { point := entry, act := (d.f.origin, (d.m.counts d.f.origin).acts),
-      dests := dests, origin := d.f.origin }
+    let callee : Frame P :=
+      { point := entry, act := (d.f.origin, (d.m.counts d.f.origin).acts),
+        dests := dests, origin := d.f.origin }
     let y := { d.st with steps := d.st.steps + 1, frames := callee :: { d.f with point := q } :: rest }
     have strands : n.strands = Strands.setL d.m.strands y := by rw [done]; exact set
     apply one y strands (ExitOthers.strand_id (st := d.st) d.running.2.2.1)
