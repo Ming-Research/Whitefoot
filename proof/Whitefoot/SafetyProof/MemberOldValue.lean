@@ -488,3 +488,73 @@ by
 #print axioms indexedHit
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    {i : Nat} {x : SiteCell}
+    (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+
+include L batch lookup atSite listed
+
+/-- A whole source cell has no suffix after redirection, even when the
+starter names the binding in an enclosing activation. -/
+theorem sourceCopy :
+    let dest := Place.binding (homeIn g.point.inside g.act x.root) x.root
+    cs[i]? = some ⟨dest,x.family,none⟩ ∧
+    (newCopies cs (y,0)).find? (fun (c, _) => c.covers dest) =
+      some ((dest : CellPlaces),copyPlace (y,0) i) ∧
+    child.reached dest = copyPlace (y,0) i := by
+  let dest := Place.binding (homeIn g.point.inside g.act x.root) x.root
+  have cell : cs[i]? = some ⟨dest,x.family,none⟩ := by
+    obtain ⟨actual, here, _, cells, _⟩ := batch.source
+    have same := Option.some.inj (here.symm.trans atSite)
+    subst actual
+    rw [cells, SourceSite.launchCells, List.getElem?_map, listed] <;> rfl
+  have covered : (dest : CellPlaces).covers dest = true := by
+    rw [CellPlaces.covers_place, ov_covers_refl]
+  have hit := (indexedHit L batch lookup cell (dest := dest) covered).1
+  refine ⟨cell, hit, ?_⟩
+  obtain ⟨actual, look, _, _, _, _, route⟩ := childAccess L
+  have eq := Option.some.inj (look.symm.trans lookup)
+  subst actual
+  have addr := route dest
+  rw [hit] at addr
+  have below : (dest : CellPlaces).below dest = some [] := by
+    simp [CellPlaces.below, ov_covers_refl]
+  change child.reached dest =
+    ⟨(copyPlace (y,0) i).root, (copyPlace (y,0) i).path ++
+      ((dest : CellPlaces).below dest).getD []⟩ at addr
+  rw [below] at addr
+  exact addr
+
+/-- Read the marking family from the source. The prefix can have
+already written the copy, so only its birth store must be vacant. -/
+theorem sourceMark (top : child.frames = [f]) {v : Owned} (how : x.how = .mark v)
+    {next : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write (Place.binding (homeIn g.point.inside g.act x.root) x.root) (.owned v) next) s events) :
+    (ms (j+1)).store.get? (copyPlace (y,0) i) = none ∧
+    ({kind := .write, place := copyPlace (y,0) i} : Access).defined s child.reach.writeHolding = true ∧
+    s.takesAt (copyPlace (y,0) i) v = true := by
+  have family := SourceSite.cells_family (List.mem_of_getElem? listed)
+  rw [how] at family
+  have eq : Family.mark v = x.family := Option.some.inj family
+  obtain ⟨cell, _, hit⟩ := sourceCopy L batch lookup atSite listed
+  rw [← eq] at cell
+  have head : child.frames.head? = some f := congrArg List.head? top
+  have result := firstMark L batch lookup head path cell hit
+  rw [hit] at result
+  exact result
+
+#print axioms sourceCopy
+#print axioms sourceMark
+
+end Kernel.MemberEntry
