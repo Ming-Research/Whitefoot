@@ -74,4 +74,19 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     rootTy (ms j) (copyPlace (y,0) 0).root = some Ty.u64 :=
   L.keepBindingType run live ij jp present born
 
+
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p t : Nat} {z : Strand SourcePt} {original physical : Place} {allow : Prop}
+    (run : RunTo c env ms p) (steps : Lineage.Preserves c env (ms p))
+    (le : t ≤ p) (look : (ms t).strand? z.id = some z)
+    (image : Physical.Image z.redirect allow original physical)
+    (copy : CopyRoot physical.root) (path : physical.path = original.path)
+    (batches : ∀ i st g es cs q y k, MemberLaunch c env ms p i st g es cs q y k →
+      Batch (ms i) (ms (i+1)) st g es cs q) :
+    ∃ i st g es cs q y k n cl, i < t ∧ MemberLaunch c env ms p i st g es cs q y k ∧
+      cs[n]? = some cl ∧ original.root = cl.cell.root ∧
+      physical.root = (copyPlace (y,0) n).root ∧
+      z.redirect.find? (fun e => e.1.covers original) = some (cl.places, copyPlace (y,0) n) :=
+  physicalCopyOrigin run steps le look image copy path batches
+
 end MemberProbe.CopyDeclarations
