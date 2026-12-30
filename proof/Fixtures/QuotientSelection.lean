@@ -2,6 +2,7 @@ import Fixtures.Interface
 import Whitefoot.LaunchSteps
 import Whitefoot.OpMeaning
 import Whitefoot.QuotientValues
+import Whitefoot.SoloTable
 
 /-! # A quotient instance needs the original range [DER-1] -/
 
@@ -71,6 +72,26 @@ example {src : Source} {R : SoloReader src} {s : SiteState src} {p q : SitePlace
   intro t eq
   cases eq
   exact ⟨fr, v, LaunchFrame.Describes.ofPublished model published constants steps values available⟩
+
+/-- A later sibling cannot acquire a new family by reading measures
+at its redirected entrance, even if a measure adds more reads. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
+    (w : Withheld) (first here : SPos) (different : first ≠ here)
+    (ordered : SymCode.Ordered (withheldCode prm src f (outer ++ [.statement first here]) w))
+    (present : ({ fn := f.name, pos := here } : SPt) ∈ (soloCode prm src f outer).order)
+    (edge : ∃ i, (soloCode prm src f outer).table.find?
+      (·.1 == ({ fn := f.name, pos := here } : SPt)) = some ({ fn := f.name, pos := here }, i)) :
+    let code := withheldCode prm src f (outer ++ [.statement first here]) w
+    let states := siteStatesOf code (siteDerivationFor src code)
+    ∀ st, states.lookup { fn := f.name, pos := here } = some st →
+      ∃ base, states.lookup { fn := f.name, pos := first } = some base ∧
+        (∀ fact ∈ st.facts, fact.source = .row → fact ∈ base.facts) ∧
+        (QuotientProof.Published base.facts → QuotientProof.Published st.facts) := by
+  intro code states st lookup
+  rw [SoloTable.later prm src f outer w first here different ordered present edge] at lookup
+  obtain ⟨base, found, rfl⟩ := Option.map_eq_some_iff.mp lookup
+  exact ⟨base, found, fun _ mem row => QuotientProof.before_measures row mem,
+    QuotientProof.published_measures⟩
 
 end QuotientSelection
 
