@@ -2,6 +2,7 @@ import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Extend.ValuesFor
 import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.JoinStages
+import Whitefoot.StateProof.JudgedViews
 import Whitefoot.QuotientProof
 import Whitefoot.SoloTable
 import Whitefoot.OpMeaning
@@ -1104,6 +1105,53 @@ theorem edge_origin {pre : List SPt} {point pred : SPt} {acts : List (Act (siteS
   exact fresh ⟨pred, dep, s, found, f, old, [], rfl⟩
 
 #print axioms edge_origin
+
+/-- Recover the incoming action at the same index used by the join. A
+conditional copy alone cannot count as an insertion. The index identifies
+the structural input, without asserting that execution took it. -/
+theorem join_edge_origin {pre : List SPt} {point fork : SPt} {j : String}
+    {ins : List (SPt × List (Act (siteStateSetting src)))} {raw : SiteState src}
+    (edge : SymCode.into code point = .join j fork ins)
+    (made : siteTransferRule derive (fun d => (SoloTable.prefixTable code derive pre).lookup d)
+      (SymCode.into code point) = some raw)
+    (mem : f ∈ raw.facts) (row : f.source = .row) (fresh : ¬ EarlierRow code derive pre point f) :
+    ∃ i p acts s g, ins[i]? = some (p, acts) ∧
+      (SoloTable.prefixTable code derive pre).lookup p = some s ∧
+      g ∈ (siteActs s acts).facts ∧
+      (f = g ∨ f = { g with cond := { join := j, input := i } :: g.cond }) ∧
+      ∃ (before : List (Act (siteStateSetting src))) act after, acts = before ++ act :: after ∧
+        g ∉ (siteActs s before).facts ∧ g ∈ (siteAct (siteActs s before) act).facts := by
+  let lookup := fun d => (SoloTable.prefixTable code derive pre).lookup d
+  let run := fun (e : SPt × List (Act (siteStateSetting src))) =>
+    (lookup e.1).map fun s => siteActs s e.2
+  rw [edge] at made
+  change (lookup fork).bind (fun base => (ins.mapM run).bind fun inputs =>
+    some (join _ j base inputs)) = some raw at made
+  obtain ⟨base, forkFound, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨inputs, built, result⟩ := Option.bind_eq_some_iff.mp made
+  have eq : join _ j base inputs = raw := Option.some.inj result
+  rw [← eq] at mem
+  rcases joined_origin j base inputs mem row with
+    ⟨_, old⟩ | ⟨i, t, _, atInput, g, present, copy⟩
+  · have dep : fork ∈ (SymCode.into code point).deps := by
+      rw [edge]
+      exact List.mem_cons_self
+    exact False.elim (fresh ⟨fork, dep, base, forkFound, f, old, [], rfl⟩)
+  obtain ⟨⟨p, acts⟩, atEdge, applied⟩ := Kernel.mapM_get built atInput
+  change (lookup p).map (fun s => siteActs s acts) = some t at applied
+  obtain ⟨s, found, rfl⟩ := Option.map_eq_some_iff.mp applied
+  refine ⟨i, p, acts, s, g, atEdge, found, present, copy, action_origin s acts ?_ present⟩
+  intro old
+  have dep : p ∈ (SymCode.into code point).deps := by
+    rw [edge]
+    exact List.mem_cons_of_mem _ (List.mem_map_of_mem (f := Prod.fst) (List.mem_of_getElem? atEdge))
+  apply fresh
+  refine ⟨p, dep, s, found, g, old, ?_⟩
+  rcases copy with same | guarded
+  · exact ⟨[], same⟩
+  · exact ⟨[{ join := j, input := i }], guarded⟩
+
+#print axioms join_edge_origin
 
 /-- Some transfer in the table outputs this row before reading measures
 and has no matching input row. Its prefix distinguishes repeated points.
