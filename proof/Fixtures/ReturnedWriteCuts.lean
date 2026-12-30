@@ -39,6 +39,38 @@ example : EveryRun fun R src s id fn row _ _ history =>
   intro r d c old ty formal cap root type mode w x path
   exact S.projected_path h.laws (row.selected h hg listed name) call cover ret formal cap root type mode w path
 
+section OrdinaryReturn
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+  {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+  {r old : String} {d : FormalReads} {ty : σ.Ty} {z : Place} {keys : List Place}
+  (laws : StateLaws σ) (formed : info.formedIn st = true)
+  (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+  (formal : st.formal? r = some d) (cap : a.capture d = some (.ref z keys))
+  (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+
+include laws formed cover ret formal cap root type
+
+-- The actual end store supplies presence alone. Selection of the root
+-- must itself justify a whole observation in the caller.
+example {last : Store} (listed : (r, z) ∈ callPlaces σ st info v a.store)
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (occupied : (ownedAt last z).isSome = true) : ReferentThere σ b.store ty (.ref z keys) :=
+  returned_written_root laws formed cover ret formal cap root type listed atEnd occupied
+
+-- A proper subplace write preserves the parent's occupancy when the
+-- root is not selected. Its type still needs a whole observation.
+example {p : Place} (listed : (r, p) ∈ callPlaces σ st info v a.store)
+    (outside : (r, z) ∉ callPlaces σ st info v a.store)
+    (whole : [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false) :
+    ReferentThere σ b.store ty (.ref z keys) :=
+  returned_below_root laws formed cover ret formal cap root type listed outside whole
+
+end OrdinaryReturn
+
+#print axioms Kernel.ReferentVersions.returned_written_root
+#print axioms Kernel.ReferentVersions.returned_below_root
+
 -- A present capture and an empty selection cannot change the version.
 -- The absence branch of Became requires its own presence argument.
 example {Q : Path → Prop} {input new old : Option Held} {p : Owned}
