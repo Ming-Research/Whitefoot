@@ -188,6 +188,18 @@ def passesTruth (ty : String) : String :=
 #guard accepted (passesTruth "Bool")
 #guard refusal (passesTruth "u8") == some ("TYPE-5", some "condition 4")
 
+-- GRAM-12, TYPE-5 and TYPE-7 use the live bound in both kinds of match.
+private def integerMatch (bound mode operand : String) : String :=
+  "fn pick<N: " ++ bound ++ ">(x: " ++ mode ++ "N) -> result: u8 " ++
+  (if mode == "" then "pure" else "reads(x)") ++
+  " { let y = match " ++ operand ++
+  " { 0_N => { give 0_u8; } else => { give 1_u8; } } return y; }"
+
+#guard accepted (integerMatch "Int" "" "x")
+#guard accepted (integerMatch "Int" "&" "x^")
+#guard refusal (integerMatch "Int" "&" "x") == some ("TYPE-7", some "condition 1")
+#guard refusal (integerMatch "copy" "" "x") == some ("TYPE-5", some "condition 4")
+
 /-! ## PRE-1's functions
 
 `Prelude.readFunction` reads the bodyless declarations of the PRE-1 fence for
