@@ -22,9 +22,6 @@
 //! kept complete rather than counted: a count is a second record of the same
 //! thing and drifts, and this one already had.
 //!
-//! - [EFF-1]'s non-parameter-root reason and its repair need an effect root
-//!   that resolves to a value and is not a parameter; the resolver rejects
-//!   every such root as an unresolved `EffectRoot` use first.
 //! - The two subscript-operand sentences of `check::expressions::flat_storage`
 //!   -- "a written move, which consumes rather than indexes" and "an atom that
 //!   is not a place", both under the expectation "a place, which a subscript

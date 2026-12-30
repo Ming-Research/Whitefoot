@@ -2241,6 +2241,7 @@ fn unresolved_and_body_local_effect_targets_reject_under_eff1() {
     for source in [
         &b"fn probe() -> result: unit reads(missing) {\n  return unit;\n}\n"[..],
         &b"fn probe() -> result: unit reads(local) {\n  let local = 0_u64;\n  return unit;\n}\n"[..],
+        &b"fn probe() -> result: unit reads(result) {\n  return unit;\n}\n"[..],
     ] {
         with_one_resolution(source, |outcome| {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
