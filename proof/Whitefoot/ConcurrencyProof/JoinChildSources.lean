@@ -65,7 +65,7 @@ theorem OwnRoot.comparable {x y : StrandId} {r : Root} (hx : OwnRoot x r) (hy : 
 namespace ChildRun
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m n start after next : Machine P}
+  {den : Denotes Q} {T : CellDomain} {m n start after next : Machine P}
   {y : StrandId} {k : MemberKey} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- The machine invariants of part #1119 along every prefix of the run. -/

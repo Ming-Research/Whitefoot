@@ -22,7 +22,7 @@ namespace MemberOutside
 
 open Lineage HeldLive StrandTrace StrandOrder MemberBeside MemberObjects MemberStands MemberWords MemberHolders
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : CellDomain}
   {u m n : Machine P} {src : StepSource} {w z : StrandId} {k : MemberKey} {x y : Strand P}
   {o i : ObjId} {e d : Event} {a b : Access} {p : Place}
 
@@ -30,7 +30,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : Place
 
 /-- What the proof uses of the statements about every machine that an
 execution reaches. -/
-structure Law (c : C) (env : Env) (J : Judges Q) (R : Place → Owned → Prop) : Prop where
+structure Law (c : C) (env : Env) (J : Judges Q) (R : CellDomain) : Prop where
   atomic : AtomicExclusive
   moves : HandlesMove
   facts : ∀ u : Machine P, Reaches c env (Machine.start c) u →
@@ -141,7 +141,7 @@ theorem Known.places (known : Known u z) (owned : StoredHandlesLive u) : KnownPl
 /-- Member `z` of a taken site runs at `m`, and the step from `u` to `n` is of
 a strand that runs outside it at `m`. From `m` to `u` only the member and that
 strand took steps. -/
-structure Outer (c : C) (env : Env) (J : Judges Q) (R : Place → Owned → Prop) (m : Machine P) (z : StrandId)
+structure Outer (c : C) (env : Env) (J : Judges Q) (R : CellDomain) (m : Machine P) (z : StrandId)
     (k : MemberKey) (u n : Machine P) (src : StepSource) : Prop where
   law : Law (P := P) c env J R
   base : Reaches c env (Machine.start c) m

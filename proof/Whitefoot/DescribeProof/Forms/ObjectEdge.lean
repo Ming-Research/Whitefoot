@@ -117,7 +117,8 @@ theorem object_edge {made : List (Act (R.setting src))} {gone : List String} (ac
     (follows : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
       versionsFollow (R.setting src) (st0.applyAll made) v a = true)
     (dst : e.dst = n) (near : ({ f with point := n } : Frame SourcePt).readAct = f.readAct)
-    (slots : ∀ v, out v → slotsAgree (R.setting src) (st0.applyAll made) v { a with store := m1.store } f.readAct
+    (slots : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
+      slotsAgree (R.setting src) (st0.applyAll made) v { a with store := m1.store } f.readAct
       (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
         f.readAct) = true)
     {st1 : Strand SourcePt} (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
@@ -161,7 +162,7 @@ theorem object_edge {made : List (Act (R.setting src))} {gone : List String} (ac
     exact taken.same gone
   · dsimp only
     rw [emptied, eq, slots_leave all]
-    exact ⟨taken.follows gone v covers (follows v holds covers) fun x mem => (left x mem).2.1, slots v holds⟩
+    exact ⟨taken.follows gone v covers (follows v holds covers) fun x mem => (left x mem).2.1, slots v holds covers⟩
 
 end Edge
 
@@ -640,7 +641,7 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
     (fun _ mem => absurd mem List.not_mem_nil) validity
     (no_start H.at_ ran (fun _ _ _ _ _ is => nomatch is) _) H.fn_ edge_ noCall noExit
     noState H.started (fun root mem pos there => ?_) (fun v admitted covers => ?_) dst
-    (((SourcePt.reading_plain caller).1 f.act).trans H.own.symm) (fun v admitted => ?_) found on
+    (((SourcePt.reading_plain caller).1 f.act).trans H.own.symm) (fun v admitted _ => ?_) found on
   · rw [acts] at mem
     obtain ⟨b, inside, eq⟩ := List.mem_map.1 mem
     obtain rfl := Act.leave.inj eq
