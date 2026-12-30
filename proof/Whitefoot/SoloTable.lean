@@ -252,3 +252,136 @@ theorem later (prm : RowParams) (src : Source) (f : SourceFn) (outer : List Solo
 #print axioms later
 
 end Kernel.SoloTable
+
+namespace Kernel.SoloTable
+
+variable {σ : StateSetting}
+
+/-- Only a redirection to an earlier sibling introduces a new dependency.
+The original point order must put the first sibling before that member. -/
+def Entrance (fn : String) (order : List SPt) : SoloMember → Prop
+  | .iteration _ => True
+  | .statement first here => first ≠ here →
+    ({ fn, pos := here } : SPt) ∈ order ∧
+    ∀ pre post, order = pre ++ { fn, pos := here } :: post →
+      ({ fn, pos := first } : SPt) ∈ pre
+
+private def Fits (order : List SPt) (p : SPt) (i : Into σ SPt) : Prop :=
+  (∀ pre post, order = pre ++ p :: post → ∀ d ∈ i.deps, d ∈ pre) ∧
+  ((i.deps = [] ∨ ∃ d ∈ i.incoming, d ∈ order) → p ∈ order)
+
+private theorem same_inputs {order : List SPt} {p : SPt} {i j : Into σ SPt}
+    (deps : j.deps = i.deps) (incoming : j.incoming = i.incoming)
+    (old : Fits order p i) : Fits order p j := by
+  unfold Fits
+  rw [deps, incoming]
+  exact old
+
+private def InOrder (order : List SPt) (table : List (SPt × Into σ SPt)) : Prop :=
+  order.Nodup ∧ ∀ p, Fits order p (((table.find? (·.1 == p)).map (·.2)).getD (.step p []))
+
+private theorem inOrder_iff (c : SrcCode σ) : SymCode.Ordered c ↔ InOrder c.order c.table := by
+  constructor
+  · intro h
+    exact ⟨h.1, fun p => ⟨fun pre post => h.2.1 pre p post, h.2.2 p⟩⟩
+  · intro h
+    exact ⟨h.1, fun pre p post => (h.2 p).1 pre post, fun p => (h.2 p).2⟩
+
+private theorem remap {order : List SPt} {t : List (SPt × Into σ SPt)}
+    (g : SPt → Into σ SPt → Into σ SPt) (old : InOrder order t)
+    (keep : ∀ p i, Fits order p i → Fits order p (g p i)) :
+    InOrder order (t.map fun (p, i) => (p, g p i)) := by
+  refine ⟨old.1, ?_⟩
+  intro p
+  have h := old.2 p
+  simp only [List.find?_map, Function.comp_def]
+  cases found : t.find? (·.1 == p) with
+  | none => rw [found] at h; exact h
+  | some x =>
+    obtain ⟨q, i⟩ := x
+    have eq : (q == p) = true := List.find?_some found
+    have key := eq_of_beq eq
+    subst p
+    rw [found] at h
+    exact keep q i h
+
+private theorem without_order {c : SrcCode σ} (old : SymCode.Ordered c)
+    (dropped : List (SPt × Nat)) : SymCode.Ordered (c.without dropped) := by
+  unfold SrcCode.without
+  split
+  · exact old
+  rw [inOrder_iff]
+  apply remap _ ((inOrder_iff c).mp old)
+  intro p i h
+  cases i <;> exact same_inputs rfl rfl h
+
+theorem withholding_order {c : SrcCode σ} (old : SymCode.Ordered c) (w : Withheld) :
+    SymCode.Ordered (c.withholding w) := by
+  unfold SrcCode.withholding
+  split
+  · exact old
+  rw [inOrder_iff]
+  apply remap _ ((inOrder_iff _).mp (without_order old w.headers))
+  intro p i h
+  cases i <;> refine same_inputs ?_ ?_ h <;> first | rfl | simp [Into.incoming, Into.deps, Function.comp_def]
+
+private theorem member_order {c : SrcCode σ} (fn : String) (m : SoloMember)
+    (old : SymCode.Ordered c) (start : Entrance fn c.order m) :
+    (m.code fn c).order = c.order ∧ SymCode.Ordered (m.code fn c) := by
+  cases m with
+  | iteration q =>
+    refine ⟨rfl, (inOrder_iff _).mpr ?_⟩
+    unfold SoloMember.code
+    apply remap _ ((inOrder_iff c).mp old)
+    intro p i h
+    cases i <;> try exact h
+    split <;> exact same_inputs rfl rfl h
+  | statement first here =>
+    unfold SoloMember.code
+    split
+    · exact ⟨rfl, old⟩
+    rename_i different
+    have early := start (fun e => different (beq_iff_eq.mpr e))
+    refine ⟨rfl, (inOrder_iff _).mpr ?_⟩
+    apply remap _ ((inOrder_iff c).mp old)
+    intro p i h
+    split
+    · rename_i hit
+      have eq := eq_of_beq hit
+      subst p
+      refine ⟨?_, fun _ => early.1⟩
+      intro pre post cut d dep
+      obtain rfl := List.mem_singleton.mp dep
+      exact early.2 pre post cut
+    · exact h
+
+theorem ordered_path (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (w : Withheld) (old : SymCode.Ordered (siteSym prm src f))
+    (start : ∀ m ∈ path, Entrance f.name (siteSym prm src f).order m) :
+    SymCode.Ordered (withheldCode prm src f path w) := by
+  have walkOrder (ms : List SoloMember) (c : SrcCode (siteStateSetting src))
+      (ok : SymCode.Ordered c) (each : ∀ m ∈ ms, Entrance f.name c.order m) :
+      SymCode.Ordered (ms.foldl (enterAlone src f.name) c) := by
+    induction ms generalizing c with
+    | nil => exact ok
+    | cons m rest ih =>
+      obtain ⟨eq, ordered⟩ := member_order f.name m ok (each m List.mem_cons_self)
+      have tail : ∀ n ∈ rest, Entrance f.name (m.code f.name c).order n := by
+        rw [eq]
+        exact fun n mem => each n (List.mem_cons_of_mem _ mem)
+      rw [List.foldl_cons]
+      apply ih
+      · unfold enterAlone
+        split
+        · exact ordered
+        · exact without_order ordered _
+      · unfold enterAlone
+        split
+        · exact tail
+        · unfold SrcCode.without
+          split <;> exact tail
+  exact withholding_order (walkOrder path _ old start) w
+
+#print axioms ordered_path
+
+end Kernel.SoloTable
