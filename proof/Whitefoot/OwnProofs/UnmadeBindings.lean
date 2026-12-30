@@ -61,7 +61,7 @@ private theorem row_unbound (reach : R.run.ReachedWith K m) (absent : ∀ n, K n
 theorem unmade_last (h : R.run.Reached m) (absent : m.obj? o = none) {r : Root} {i : Nat} {ts : List Place}
     {b : RefSupport} (last : lastBind m.trace r = some (i, ts, b)) :
     ExitFacts.rootsOf ts b (· ≠ k.root o) := by
-  have none_ : ∀ n : Machine P, n.obj? o = none → n.obj? o = none := fun _ eq => eq
+  have none_ : ∀ n, AbsentAt R o n → n.obj? o = none := fun _ a => a.missing
   refine (passed_absent h absent).invariant (fun x => Unbound k o x.trace) ?_ ?_ r i ts b last
   · intro r i ts b last
     obtain ⟨x, v, rfl, arg, targets, rfl⟩ := StartState.last_argument last
@@ -89,7 +89,7 @@ theorem unmade_last (h : R.run.Reached m) (absent : m.obj? o = none) {r : Root} 
       rcases FrameSteps.step_binds (n := z) reach hs last with old | ⟨st, f, u, es, ctl, run, res, begun, new⟩
       · exact before r i ts b old
       · have other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o' :=
-          fun o' hd n eq held => begun o' hd n eq o held reach.known
+          fun o' hd n eq held => begun o' hd n eq o held reach.known.missing
         rcases new with row | ⟨args, begins, v, mem, targets, rfl⟩
         · exact row_unbound reach none_ before run res other r i ts b row
         · exact unnamedArgs reach none_ run res begins mem targets
@@ -103,7 +103,7 @@ theorem unmade_last_after (h : R.run.Reached m) (absent : m.obj? o = none) {s : 
     (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') {r : Root} {i : Nat} {ts : List Place} {b : RefSupport}
     (last : lastBind (m.afterRow s t evs).trace r = some (i, ts, b)) :
     ExitFacts.rootsOf ts b (· ≠ k.root o) :=
-  row_unbound (passed_absent h absent) (fun _ eq => eq)
+  row_unbound (passed_absent h absent) (fun _ a => a.missing)
     (fun _ _ _ _ old => unmade_last h absent old) (Realized.run_running.mpr run) res other r i ts b last
 
 end StackOrder

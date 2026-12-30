@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.HandleLeaves
+import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.ConcurrencyProof.ObjectRoots
 import Whitefoot.OwnProofs.StackOrder
@@ -46,17 +48,59 @@ end
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {o : ObjId}
 
+/-- Retain both sources of registration evidence through the absence
+induction. A typed formation uses the cut fit, a completed argument uses
+the handle inventory. -/
+structure AbsentAt (R : Realized C P Ty) (o : ObjId) (m : Machine P) : Prop where
+  missing : m.obj? o = none
+  facts : R.run.MachineFacts m
+  empty : RootsEmpty m
+
+theorem AbsentAt.cut (h : AbsentAt R o m) {sid : StrandId} {st : Strand P} {f : Frame P}
+    (run : R.run.Running m sid st f) {n : Nat} {u : Store} (atCut : rowStoreBefore R.code m st f n = some u)
+    {hs : List Place} {x : ObjId} {t : Ty}
+    (typed : RowEdit.reachTy R.tc u (R.run.rootTy st.frames u) hs (.frozen x) = some t) : x ≠ o := by
+  intro eq
+  subst o
+  obtain ⟨_, present, _⟩ := h.facts.frozen.2 sid st f run n u atCut hs x t typed
+  have gone := (h.empty x ((life_none m x).mpr h.missing)).1
+  rw [RowEdit.frozen_root (rowStoreBefore_frozen atCut) x, gone] at present
+  cases present
+
+theorem AbsentAt.result (h : AbsentAt R o m) {sid : StrandId} {st : Strand P} {f : Frame P}
+    (run : R.run.Running m sid st f) {u : Store} {evs : List RowEvent} {ctl : Control P}
+    (res : R.result m st f = .ok u evs ctl) {p : Place} {x : ObjId} (held : HandleIn u p x) : x ≠ o := by
+  intro eq
+  subst o
+  obtain ⟨v, get, has⟩ := held
+  obtain ⟨_, _, leaf⟩ := HandleLeaves.below get has
+  obtain ⟨a, mem, named⟩ := List.mem_flatMap.mp leaf.held
+  have row := h.facts.rowHandles sid st f run
+  unfold rowHandlesHeld at row
+  unfold Realized.result at res
+  rw [res] at row
+  obtain ⟨e, he, present⟩ := List.any_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp row a mem) x named)
+  obtain ⟨_, found, _⟩ := h.facts.handles run.2.1 e he x (by simpa using present)
+  rw [h.missing] at found
+  cases found
+
 /-- A machine where an object has no record was reached through such machines alone. -/
 theorem passed_absent (h : R.run.Reached m) (absent : m.obj? o = none) :
-    R.run.ReachedWith (fun n => n.obj? o = none) m :=
-  ⟨h.1, absent, h.2.2.1, h.2.2.2.1,
-    fun _ _ src start step rest => absent_before (.step _ _ _ src step (Realized.run_passes.mp rest)) (Realized.run_at.mp start) absent, h.2.2.2.2.2⟩
+    R.run.ReachedWith (AbsentAt R o) m := by
+  have along : ∀ u, R.run.At u → R.run.Passes u m → AbsentAt R o u := by
+    intro u reached path
+    have start := Realized.run_at.mp reached
+    have facts := h.2.2.2.2.1.inclusive h.2.1 u reached path
+    exact ⟨absent_before (Realized.run_passes.mp path) start absent, facts.toMachineFacts,
+      (reachedFacts (stepLaw R.code) start).1⟩
+  exact ⟨h.1, along m h.2.2.1 (.refl _), h.2.2.1, h.2.2.2.1,
+    fun _ _ src start step rest => along _ start (.step _ _ _ src step rest), h.2.2.2.2.2⟩
 
 /-- No reference of the store names an object without a record. -/
 theorem unmade_refs (h : R.run.Reached m) (absent : m.obj? o = none) {r : Root} {v : Held} {ts : List Place}
     (hv : m.store.root? r = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (· ≠ .state o) :=
-  unnamed (passed_absent h absent) (fun _ none_ => none_) (ov_root?_mem hv) ht
+  unnamed (passed_absent h absent) (fun _ a => a.missing) (ov_root?_mem hv) ht
 
 /-- Nor does one of the store a row leaves that begins no atomic statement on it. -/
 theorem unmade_after {k : ObjKind} (h : R.run.Reached m) (absent : m.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P}
@@ -64,7 +108,7 @@ theorem unmade_after {k : ObjKind} (h : R.run.Reached m) (absent : m.obj? o = no
     (res : R.result m st f = .ok t evs ctl) (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') {r : Root} {v : Held}
     {ts : List Place} (hv : t.root? r = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (· ≠ k.root o) :=
-  unnamedAfterRow (passed_absent h absent) (fun _ none_ => none_) (Realized.run_running.mpr run) res other (ov_root?_mem hv) ht
+  unnamedAfterRow (passed_absent h absent) (fun _ a => a.missing) (Realized.run_running.mpr run) res other (ov_root?_mem hv) ht
 
 end StackOrder
 end Kernel
