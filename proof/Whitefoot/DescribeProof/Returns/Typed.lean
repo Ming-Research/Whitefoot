@@ -76,7 +76,7 @@ theorem selected_agreement {a b t : Store} {ps : List Place} {Z : Root → Prop}
     · have machine := WritesUnder.shape_after (q := z) (edits z.root hz) rfl fun d hd over => by
         obtain ⟨w, hw, covers⟩ := listed d hd
         exact hit ⟨w, hw, ov_covers_trans covers over⟩
-      rw [shape_emptied, List.any_eq_false.mpr clear, if_neg Bool.false_ne_true] at machine
+      rw [shape_emptied, List.any_eq_false.mpr clear, ite_eq_right Bool.false_ne_true] at machine
       have same := quiet_shape changed z fun w hw => Bool.eq_false_iff.2 fun over => hit ⟨w, hw, over⟩
       exact Eq.trans (Eq.symm same) machine.symm
   constructor
