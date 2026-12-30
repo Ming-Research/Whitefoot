@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ReferentVersions.RunCases
 import Whitefoot.DescribeProof.Returns.Contribution
 import Whitefoot.DescribeProof.HeldReferences.Proved
 import Whitefoot.DescribeProof.HeldReferences.WritePaths
@@ -13,6 +14,29 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {w : Witness R} {permits : HostPermits}
   {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
   {v : SValuation} {ref ver : String} {path : SPath} {what : WriteKind}
+
+open ReferentVersions in
+/-- Use the same activation and transfer for the ownership cut and
+the version at the end of the prefix. The next act need not run. -/
+theorem edge_selected_values (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (filled : EveryDescribed ThroughWritesFilled)
+    (cuts : ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
+      RunCuts R src s f.readAct g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
+    {acts : List (Act (R.setting src))} (edge : OnEdge R src m prior s f acts S a held) :
+    ∃ body : Body R.BodyTy, RowsSelected (R.setting src) S body.row ∧
+      ValuesUnder body.row (fun r => UsedIn R src (SPt.of f.point).fn r ∧ formalValid S a r = true) S a held := by
+  obtain ⟨st, initial, pre, post, inputs, listed, rfl, from_, taken⟩ := edge
+  rw [List.append_assoc] at listed
+  have origin : Origin R src m prior s f.readAct (SPt.of f.point) st initial inputs :=
+    .inr ⟨f, rfl, rfl, from_⟩
+  obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
+  refine ⟨body, row.selected h hg listed name, ?_⟩
+  have cases_ := cases_for_row h covered free so filled hg row (cuts g hg body row)
+  rw [← name] at cases_
+  exact cases_.values (FormalsApart.runsKnown covered acceptedCodeFormed h.static) h.accepts
+    origin listed taken (cases_.lasts listed a)
 
 /-- A point and an in-place continuation both supply a typed
 origin. Propagate it only through the prefix preceding the write. -/
