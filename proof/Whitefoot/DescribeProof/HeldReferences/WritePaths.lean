@@ -37,17 +37,15 @@ theorem write_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
   obtain rfl : t = tg := (List.cons.inj (one.symm.trans selected)).1
   exact settled.at_
 
-theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
-    (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
-    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) {ref : String}
-    (valid : referenceValid S a v ref = true) (resolves : TemporaryResolves σ S v a ref)
-    (known : S.placesKnown ref = true) {t : RefTarget}
-    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
-    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (ordinary : S.formal? t.root = none)
+theorem ordinary_from_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v)
+    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    {t : RefTarget} {h : Held} {ty : σ.Ty} (target : targetAt σ S v a.store t h ty = true)
+    (spots : ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨
+      (Wordlike σ a.store A x.1 ∧ ReadOnly S t.root))
+    (ordinary : S.formal? t.root = none)
     (noLength : t.entriesLength = false) :
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
-  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed
   obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target noLength
   have stand := stand_of cover hp hr ht hb
   have place : a.place t.root = some p := by rw [← cover.2.1, hp]
@@ -71,6 +69,19 @@ theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     exact above
   · rw [ordinary] at formal
     cases formal
+
+theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
+    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) {ref : String}
+    (valid : referenceValid S a v ref = true) (resolves : TemporaryResolves σ S v a ref)
+    (known : S.placesKnown ref = true) {t : RefTarget}
+    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
+    {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
+    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty) (ordinary : S.formal? t.root = none)
+    (noLength : t.entriesLength = false) :
+    ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
+  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed
+  exact ordinary_from_target laws cover al target spots ordinary noLength
 
 /-- A captured range has an element type even when it names no places. -/
 theorem held_place_type {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThere σ s ty h)
@@ -128,21 +139,18 @@ theorem capture_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
 
 /-- A writable formal supplies the paths and the last clause of WritesLed
 when its parameter still holds its valid entry reference. -/
-theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+theorem formal_from_target {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
     {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (params : FormalTypes S) (was : TypedAt S v a)
-    {ref : String} (valid : referenceValid S a v ref = true) (resolves : TemporaryResolves σ S v a ref)
-    (known : S.placesKnown ref = true) {t : RefTarget}
-    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
-    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
+    {t : RefTarget} {h : Held} {ty : σ.Ty} (target : targetAt σ S v a.store t h ty = true)
+    (spots : ∀ x ∈ h.typedPlaces ty, Reached σ a.store A x.1 x.2 ∨
+      (Wordlike σ a.store A x.1 ∧ ReadOnly S t.root))
     {d : FormalReads} (formal : S.formal? t.root = some d) (writes : d.writes ≠ [])
     (live : formalValid S a t.root = true) (kept : S.passedKept t.root = true)
     (noLength : t.entriesLength = false) :
     (∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2) ∧
     ∀ cap base, a.capture d = some cap → (S.rootVer t.root).bind S.tyOf = some base →
       ReferentThere σ a.store base cap := by
-  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed
   obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target noLength
   have stand := stand_of cover hp hr ht hb
   obtain ⟨cap, captured, there⟩ := typed_capture wf cover al params was hr formal ht live kept
@@ -179,6 +187,23 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     obtain rfl := Option.some.inj (captured.symm.trans hg)
     obtain rfl := Option.some.inj (stand.typed.symm.trans hty)
     exact there
+
+theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
+    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (params : FormalTypes S) (was : TypedAt S v a)
+    {ref : String} (valid : referenceValid S a v ref = true) (resolves : TemporaryResolves σ S v a ref)
+    (known : S.placesKnown ref = true) {t : RefTarget}
+    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
+    {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
+    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
+    {d : FormalReads} (formal : S.formal? t.root = some d) (writes : d.writes ≠ [])
+    (live : formalValid S a t.root = true) (kept : S.passedKept t.root = true)
+    (noLength : t.entriesLength = false) :
+    (∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2) ∧
+    ∀ cap base, a.capture d = some cap → (S.rootVer t.root).bind S.tyOf = some base →
+      ReferentThere σ a.store base cap := by
+  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed
+  exact formal_from_target laws wf cover al params was target spots formal writes live kept noLength
 
 /-- A write through a reference goes to no length of selected entries. -/
 theorem through_ordinary {S : State σ} {v : SValuation} {ref ver : String} {path : SPath} {what : WriteKind}

@@ -47,6 +47,36 @@ theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed
   obtain ⟨alive, was⟩ := here v given cover
   exact ⟨entry, write.1, alive, was trivial⟩
 
+/-- Both kinds of write supply a selected target and the physical
+places it reaches. The proof below uses neither result values nor
+any evidence of a successful store update. -/
+theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
+    {A : Place → σ.Ty → Prop} {t : RefTarget} {g : Held} {ty : σ.Ty}
+    (laws : StateLaws σ) (entry : HasEntry T) (cover : CoversUnder σ T b u)
+    (al : Alive σ T u b A) (was : TypedAt T u b) (target : targetAt σ T u b.store t g ty = true)
+    (spots : ∀ x ∈ g.typedPlaces ty, Reached σ b.store A x.1 x.2 ∨
+      (Wordlike σ b.store A x.1 ∧ ReadOnly T t.root))
+    (ordinary : t.entriesLength = false)
+    (retained : ∀ d, T.formal? t.root = some d →
+      d.writes ≠ [] ∧ formalValid T b t.root = true ∧ T.passedKept t.root = true) :
+    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    ∀ d c base, T.formal? t.root = some d → b.capture d = some c →
+      (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c := by
+  cases formal : T.formal? t.root with
+  | none =>
+    refine ⟨ordinary_from_target laws cover al target spots formal ordinary, ?_⟩
+    intro d c base found
+    rw [formal] at found
+    cases found
+  | some d =>
+    obtain ⟨writes, live, kept⟩ := retained d formal
+    obtain ⟨paths, captures⟩ := formal_from_target laws entry.1 cover al (entry.params laws cover) was
+      target spots formal writes live kept ordinary
+    refine ⟨paths, ?_⟩
+    intro other c base found
+    obtain rfl := Option.some.inj (formal.symm.trans found)
+    exact captures c base
+
 /-- The referent is typed independently of the current parameter binding.
 For the paths from a formal root this version uses the entry binding
 when it is still live. Neither conclusion takes the write's execution. -/
