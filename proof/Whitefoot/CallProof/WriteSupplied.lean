@@ -55,4 +55,57 @@ theorem supplied_write_source
 
 #print axioms supplied_write_source
 
+open Prelude
+
+/-- The external spelling can be shared by several specializations.
+Use the target selected at the caller's token, then the declaration
+made from that instance, for both the parameter and the effect. -/
+theorem supplied_syntax
+    {ctx : MemberCtx} {pos : SPos} {kids : List Tree} {semi : Tok}
+    {externalName : String} {target : CallTarget} {callee : Fn Ty RelClause} {contract : Contract} {operation : String} {consts : List String}
+    {decl : LinkedDecl} {name : String} {region : RowRegion} {number j h : Nat}
+    {arg : Tree} {label : Option String} {q : Option ResolvedPlace}
+    (resolve : resolveCall ctx.prm ctx.src (.node "call" kids) = .external externalName)
+    (dispatch : instanceAt ctx.prm ctx.f.name (.node "call" kids) = some target)
+    (instanceName : target.name = callee.name)
+    (lookup : ctx.src.linked.lookup callee.name = some decl)
+    (valid : (ctx.linkedAt? (.node "call" kids)).isSome = true)
+    (link : linkedDecl callee contract (some operation) consts = some decl)
+    (part : projectedWrite callee.boundary.row number name region = true)
+    (names : ((linkedArgs decl (.node "call" kids)).map (·.1)).Nodup)
+    (formal : (callee.boundary.params[j]?).map (·.name) = some name)
+    (actual : (callArgs kids)[j]? = some (label, arg))
+    (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
+    WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi])
+      (q.bind (ctx.selectedRegion region)) := by
+  have inst : ctx.linkedAt? (.node "call" kids) = some decl := by
+    cases found : ctx.linkedAt? (.node "call" kids) with
+    | none => simp [found] at valid
+    | some d =>
+      unfold MemberCtx.linkedAt? at found
+      obtain ⟨t, atCall, next⟩ := Option.bind_eq_some_iff.mp found
+      cases Option.some.inj (dispatch.symm.trans atCall)
+      obtain ⟨entry, chosen, checks⟩ := Option.bind_eq_some_iff.mp next
+      rw [instanceName] at chosen
+      cases Option.some.inj (lookup.symm.trans chosen)
+      obtain ⟨_, _, arity⟩ := Option.bind_eq_some_iff.mp checks
+      obtain ⟨_, _, kind⟩ := Option.bind_eq_some_iff.mp arity
+      obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp kind
+      exact result.symm
+  have effect := linkedWrite_at link part
+  obtain ⟨parameter, atParam, paramName⟩ := Option.map_eq_some_iff.mp formal
+  have arg : decl.params[j]? = some (name, parameter.mode, parameter.type) := by
+    cases row : projectedRow callee.boundary.row with
+    | none => simp [linkedDecl, row] at link
+    | some effects =>
+      by_cases matchesParams : contract.params == callee.boundary.params.map (·.name)
+      · simp [linkedDecl, row, matchesParams] at link
+        subst decl
+        rw [List.getElem?_map, atParam, ← paramName]
+        rfl
+      · simp [linkedDecl, row, matchesParams] at link
+  exact .linked resolve inst effect names arg actual operand
+
+#print axioms supplied_syntax
+
 end Kernel.CallProof
