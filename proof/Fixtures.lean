@@ -123,6 +123,8 @@ import Fixtures.SiteStates
 import Fixtures.MemberQuotients
 import Fixtures.MemberResultCases
 import Fixtures.MemberResults
+import Fixtures.MemberClauseChecks
+import Fixtures.MemberClauseCases
 import Fixtures.MemberClauses
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
