@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.EntryHandleTypes
 import Whitefoot.OwnProofs.StackOrder
@@ -782,6 +783,15 @@ example : EntriesTyped.FrozenBinding frozenCells loanStore loanRT lentFrozen.act
   intro x v mem
   cases List.mem_singleton.mp mem
   rfl
+
+example (val : Valuation) :
+    EntryAnchors.InitialFrame frozenCells val loanStore (Machine.start loanCode : Machine Pt).trace
+      loanRT loanBody lentFrozen :=
+  StartState.external_frame loanCode loanArguments (kept_of_check (by decide +kernel)) val
+
+#guard !heldFits frozenCells loanStore [] loanBody "r" (.ref frozenValue)
+#guard heldFits frozenCells loanStore [] loanBody "r" (.ref frozenValue)
+  (fun v => v.selectors.all fun q => selectorBacked (loanStore.get? q))
 
 private def keptTypes : Root → Option T :=
   stackRootTy readsAfterRelease.prog { startTypes with caller := fun _ => some "Shared" }

@@ -164,11 +164,12 @@ end RowComparison
 /-- Whether the reference `held` that reference variable `x` of body `b` holds
 selects places of `x`'s declared referent type's shape, or elements of its
 element type's, but at the places of `holes` (`selFitsExcept`), with each
-selecting key set still backed by live storage. -/
-def heldFits (tc : TypeCells Ty) (store : Store) (holes : List Place) (b : Body Ty) (x : String) (held : Held) :
-    Bool :=
+selecting key set still backed by live storage. At an external entry
+the caller's handle is proved separately from the recorded selectors. -/
+def heldFits (tc : TypeCells Ty) (store : Store) (holes : List Place) (b : Body Ty) (x : String) (held : Held)
+    (backing : Held → Bool := selectorRootsLive store) : Bool :=
   match b.decl? x with
-  | some (t, .ref) => selFitsExcept tc store holes t held.sel? && selectorRootsLive store held
+  | some (t, .ref) => selFitsExcept tc store holes t held.sel? && backing held
   | _ => false
 
 /-- The typed-position test for one reference binding, an entry target
@@ -302,7 +303,7 @@ Only a begin's row result supplies `waiting`. A waiting machine checks
 ordinary agreement with the state on entry to the node. -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty)
-    (waiting : List (String × Place) := []) :
+    (waiting : List (String × Place) := []) (backing : Held → Bool := selectorRootsLive store) :
     Bool :=
   fitsIn tc store b act holes a &&
   ownersLive store b act holes releasing a &&
@@ -315,7 +316,7 @@ def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : H
           | some ts =>
             h.targets.any (fun l => locHolds tc val store act l ts held.base) &&
               ts.all store.placeExists && refValid trace (.binding act h.name) &&
-              heldFits tc store (referentHoles waiting h.name holes) b h.name held
+              heldFits tc store (referentHoles waiting h.name holes) b h.name held backing
           | none => false)
        | none => false))
 
@@ -324,12 +325,13 @@ valid: it holds a reference one of its locations selects, to places that
 exist, valid by the trace, of its declared type's shape. -/
 theorem holder_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
     {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    {h : Holder Ty} (hag : frameAgrees tc val store trace rootTy b act holes releasing a = true) (hm : h ∈ a.holders)
+    {h : Holder Ty} {backing : Held → Bool}
+    (hag : frameAgrees tc val store trace rootTy b act holes releasing a [] backing = true) (hm : h ∈ a.holders)
     (hv : h.invalid = none) :
     ∃ held ts, store.root? (.binding act h.name) = some held ∧ held.targets = some ts ∧
       h.targets.any (fun l => locHolds tc val store act l ts held.base) = true ∧
       ts.all store.placeExists = true ∧ refValid trace (.binding act h.name) = true ∧
-      heldFits tc store holes b h.name held = true := by
+      heldFits tc store holes b h.name held backing = true := by
   unfold frameAgrees at hag
   simp only [Bool.and_eq_true, List.all_eq_true] at hag
   have hx := hag.2 h hm

@@ -701,7 +701,7 @@ theorem ReferenceAt.fits (h : ReferenceAt tc store rt t v)
 
 /-- A binding that holds what the parameter `x` received holds what an
 argument for it may be. -/
-private theorem ArgumentValues.entryTyped {x n : String} (h : ArgumentValues tc store rt b args)
+private theorem ArgumentValues.entryTyped {support : String → Held → Prop} {x n : String} (h : ArgumentValues tc store rt b args support)
     (hp : (x, t, BindMode.ref) ∈ b.params) (hx : (x, v) ∈ args)
     (held : store.root? (.binding act n) = some v) : argTyped tc store rt b act x t n = true := by
   have hr := (h.reference x t hp v hx).1
@@ -728,8 +728,9 @@ def BasesOutside (b : Body Ty) (act : ActId) (args : List (String × Held)) : Pr
   ∀ x t, (x, t, BindMode.ref) ∈ b.params →
     ∀ base es ks, (x, Held.range base es ks) ∈ args → outsideAct act base = true
 
-private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
-    (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args)
+private theorem EntryBindings.wellFormed {support : String → Held → Prop} (h : EntryBindings b store act args)
+    (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args support)
+    (backed : ∀ x v, support x v → ∀ q ∈ v.selectors, selectorBacked (store.get? q) = true)
     (hb : BasesOutside b act args) (hw : rangesWellFormed store = true) :
     heldWellFormed (bindArgs store act args) act = true := by
   have both : ∀ z ∈ (bindArgs store act args).roots,
@@ -778,7 +779,11 @@ private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
               obtain rfl : q = base.toPlace := List.mem_singleton.mp hq
               exact hb y t hp base es ks hw'
             | _ => simp [Held.support, Held.base] at hq
-          · obtain ⟨z, hz⟩ := key_held (hv.selectors y t hp w hw') hq
+          · have live := backed y w (hv.selectors y t hp w hw') q hq
+            obtain ⟨z, hz⟩ : ∃ z, store.get? q = some z := by
+              cases get : store.get? q with
+              | none => simp [get, selectorBacked] at live
+              | some z => exact ⟨z, rfl⟩
             have ho := held_outside h.fresh hz
             cases hroot : q.root with
             | binding a n =>
@@ -795,8 +800,8 @@ private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
   exact ⟨List.all_eq_true.mpr (fun z hz => (both z hz).1),
     List.all_eq_true.mpr (fun z hz => (both z hz).2)⟩
 
-private theorem EntryBindings.fits (h : EntryBindings b store act args)
-    (hv : ArgumentValues tc (bindArgs store act args) rt b args) :
+private theorem EntryBindings.fits {support : String → Held → Prop} (h : EntryBindings b store act args)
+    (hv : ArgumentValues tc (bindArgs store act args) rt b args support) :
     fitsIn tc (bindArgs store act args) b act [] (entryState b) = true := by
   simp only [fitsIn, liveFit, entryTargetsFit, Bool.and_eq_true, List.all_eq_true]
   refine ⟨?_, ?_⟩
@@ -817,8 +822,8 @@ private theorem EntryBindings.fits (h : EntryBindings b store act args)
         cases v <;> rfl
       simp [he, hf]
 
-private theorem EntryBindings.typed (h : EntryBindings b store act args)
-    (hv : ArgumentValues tc (bindArgs store act args) rt b args) :
+private theorem EntryBindings.typed {support : String → Held → Prop} (h : EntryBindings b store act args)
+    (hv : ArgumentValues tc (bindArgs store act args) rt b args support) :
     refsTyped tc (bindArgs store act args) rt b act (entryState b) = true := by
   simp only [refsTyped, entriesTyped]
   rw [Bool.and_eq_true]
@@ -849,6 +854,32 @@ private theorem EntryBindings.typed (h : EntryBindings b store act args)
       refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨?_, held⟩))
       simpa [Loc.mayWord, Loc.throughMeasure, Loc.known] using unwritten
 
+private theorem EntryBindings.agreeWith {prior next : String → Held → Prop}
+    {backing : Held → Bool} (h : EntryBindings b store act args)
+    (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args prior)
+    (hb : BasesOutside b act args) (hw : rangesWellFormed store = true)
+    (backed : ∀ x v, prior x v → ∀ q ∈ v.selectors, selectorBacked (store.get? q) = true)
+    (hv' : ArgumentValues tc (bindArgs store act args) rt' b args next)
+    (checked : ∀ x v, next x v → backing v = true)
+    (hap : rowsApartHeld (bindArgs store act args) b act = true)
+    (m : Machine P) (s : StrandId) (hr : m.record = true) (val : Valuation) :
+    frameAgrees tc val (bindArgs store act args) (m.emit s (bindEvents act args)).trace
+      rt' b act [] [] (entryState b) [] backing = true := by
+  simp only [frameAgrees, Bool.and_eq_true]
+  refine ⟨⟨⟨h.fits hv', h.owners⟩, ⟨⟨hap, h.typed hv'⟩, h.wellFormed ha hv backed hb hw⟩⟩,
+    List.all_eq_true.mpr ?_⟩
+  intro g hg
+  obtain ⟨x, t, hp, rfl⟩ := entry_holder hg
+  obtain ⟨v, ts, hx, hts, hroot, _, hvalid, hloc⟩ :=
+    entry_reference tc val m s act store hr h.distinct h.names h.copies hp
+  obtain ⟨href, hk⟩ := hv'.reference x t hp v hx
+  have he := href.present
+  rw [hts] at he
+  have hf := href.fits hk
+  have hl := checked x v (hv'.selectors x t hp v hx)
+  simp [hroot, hts, hloc, hvalid, heldFits, param_decl h.distinct hp, hf, hl] at he ⊢
+  exact he
+
 /-- The caller supplies the arguments in its store. Binding them preserves
 their targets, whereas the new binding events establish validity and the
 entry copies witness precisely the locations in the initial state. -/
@@ -860,21 +891,36 @@ theorem EntryBindings.agree (h : EntryBindings b store act args)
     (m : Machine P) (s : StrandId) (hr : m.record = true) (val : Valuation) :
     frameAgrees tc val (bindArgs store act args) (m.emit s (bindEvents act args)).trace
       rt' b act [] [] (entryState b) = true := by
-  have hv' := hv.bind ha h.fresh ht
-  simp only [frameAgrees, Bool.and_eq_true]
-  refine ⟨⟨⟨h.fits hv', h.owners⟩, ⟨⟨hap, h.typed hv'⟩, h.wellFormed ha hv hb hw⟩⟩,
-    List.all_eq_true.mpr ?_⟩
-  intro g hg
-  obtain ⟨x, t, hp, rfl⟩ := entry_holder hg
-  obtain ⟨v, ts, hx, hts, hroot, _, hvalid, hloc⟩ :=
-    entry_reference tc val m s act store hr h.distinct h.names h.copies hp
-  obtain ⟨href, hk⟩ := hv'.reference x t hp v hx
-  have he := href.present
-  rw [hts] at he
-  have hf := href.fits hk
-  have hl := hv'.selectors x t hp v hx
-  simp [hroot, hts, hloc, hvalid, heldFits, param_decl h.distinct hp, hf, hl] at he ⊢
-  exact he
+  exact h.agreeWith ha hv hb hw (fun _ _ live _ mem => Anchors.backed_of live mem)
+    (hv.bind ha h.fresh ht) (fun _ _ live => live) hap m s hr val
+
+/-- The executable part still checks every machine selector. The proof
+component identifies the original caller source for each occurrence. -/
+def EntryAnchors.InitialFrame (tc : TypeCells Ty) (val : Valuation) (s : Store) (trace : History)
+    (rt : Root → Option Ty) (b : Body Ty) (start : EntryStart) : Prop :=
+  frameAgrees tc val s trace rt b start.act [] [] (entryState b) []
+    (fun v => v.selectors.all fun q => selectorBacked (s.get? q)) = true ∧
+  ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+    ∃ v, (x, v) ∈ start.args ∧ s.root? (.binding start.act x) = some v ∧
+      s.root? (.binding start.act (entryName x)) = some v ∧ EntryAnchors.Supports b start s x v
+
+theorem EntryBindings.external_agree {start : EntryStart}
+    (h : EntryBindings b store start.act start.args)
+    (ha : start.act ∉ store.acts)
+    (out : ∀ x v, (x, v) ∈ start.args → ∀ q, q ∈ v.targets.getD [] ∨ q ∈ v.support.places →
+      ∀ y, q.root ≠ .binding start.act y)
+    (hv : ArgumentValues tc store rt b start.args (EntryAnchors.Supports b start store))
+    (hb : BasesOutside b start.act start.args) (hw : rangesWellFormed store = true)
+    (hap : rowsApartHeld (bindArgs store start.act start.args) b start.act = true)
+    (m : Machine P) (s : StrandId) (hr : m.record = true) (val : Valuation) :
+    EntryAnchors.InitialFrame tc val (bindArgs store start.act start.args)
+      (m.emit s (bindEvents start.act start.args)).trace rt b start := by
+  have bound := (ArgumentValues.external_binding ha out).mpr hv
+  refine ⟨h.agreeWith ha hv hb hw (fun _ _ support => support.1) bound
+    (fun _ _ support => List.all_eq_true.mpr support.1) hap m s hr val, ?_⟩
+  intro x t param
+  obtain ⟨v, arg, copy, _⟩ := entry_pair h.names h.copies param
+  exact ⟨v, arg, h.lookup arg, h.lookup copy, bound.selectors x t param v arg⟩
 
 end
 
