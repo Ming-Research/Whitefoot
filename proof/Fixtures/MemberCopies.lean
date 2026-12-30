@@ -762,4 +762,84 @@ def reboundCalls (c : Started SiteCode) (env : Env) : Nat → Machine SourcePt �
 
 end Pending
 
+namespace Exterior
+
+def code : Started SiteCode := ⟨mixed.code, {}, EntryStart.formed_empty⟩
+
+def binder := binderName "a" [0]
+
+def arrayPath : RPlace String := ⟨.binding binder, [.index arrayCell (.at 0)]⟩
+
+def atIndex (start : Machine SourcePt) (y : StrandId) (i : Nat) (q : SitePlace) : Bool :=
+  q.place == arrayPath && q.current.isNone && offsetOK code taking.unordered start y q i
+
+def across (start : Machine SourcePt) (g : Frame SourcePt) (y z : StrandId) (i j : Nat) : Bool :=
+  let view := code.code.launchView g.point
+  let reader := memberReads code.code.base.params code.code.base.source
+  (Pending.entriesFor (view.member i).accesses).any fun q => atIndex start y i q &&
+    (Pending.entriesFor (view.member j).accesses).any fun d => atIndex start z j d &&
+      separatedBy (code.code.same q d) (siteAnswers reader none q d) q d
+
+/-- Check both sides at the common loop launch, including the actual
+member that supplies each solo execution of the nested statement. -/
+theorem compared {ms p j st g xs cs next y z k l}
+    (run : RunTo code taking.unordered ms p)
+    (L : MemberLaunch code taking.unordered ms p j st g xs cs next y k)
+    (B : MemberLaunch code taking.unordered ms p j st g xs cs next z l)
+    (ok : across (ms (j + 1)) g y z k.index l.index = true) :
+    FrameStep.Allocated (ms j) ([], 0) ∧
+    (¬ BegunFrom code taking.unordered ms p (y, 0) ([], 0)) ∧
+    (¬ BegunFrom code taking.unordered ms p (z, 0) ([], 0)) ∧
+    ∃ q d, q.loc = .path arrayPath ∧ d.loc = .path arrayPath ∧
+      (code.code.launchView g.point).Lists k.index q ∧ (code.code.launchView g.point).Lists l.index d ∧
+      SiteValue code taking.unordered (ms j) g k.index q (fun _ => k.index) ∧
+      SiteValue code taking.unordered (ms j) g l.index d (fun _ => l.index) ∧
+      judgeLoc siteCells (siteAnswers (memberReads code.code.base.params code.code.base.source) none q d)
+        (q.loc.mapSyms (siteSide (code.code.same q d) false))
+        (d.loc.mapSyms (siteSide (code.code.same q d) true)) = .disjoint := by
+  have old : FrameStep.Allocated (ms j) ([], 0) := start_allocated run (Nat.le_of_lt L.begins.lt)
+  refine ⟨old, fun h => begun_after run L.begins.begins L.begins.lt h old,
+    fun h => begun_after run B.begins.begins B.begins.lt h old, ?_⟩
+  simp only [across, List.any_eq_true, Bool.and_eq_true, atIndex, beq_iff_eq,
+    Option.isNone_iff_eq_none, separatedBy] at ok
+  obtain ⟨q, mq, ⟨⟨pq, cq⟩, vq⟩, d, md, ⟨⟨pd, cd⟩, vd⟩, sep, _⟩ := ok
+  refine ⟨q, d, by simp [SitePlace.loc, cq, pq], by simp [SitePlace.loc, cd, pd],
+    ?_, ?_, value_of_check run L vq, value_of_check run B vd, sep⟩
+  · obtain ⟨a, mem, ha⟩ := List.mem_filterMap.mp mq
+    split at ha
+    · exact ⟨a, mem, ha⟩
+    · cases ha
+  · obtain ⟨a, mem, ha⟩ := List.mem_filterMap.mp md
+    split at ha
+    · exact ⟨a, mem, ha⟩
+    · cases ha
+
+#print axioms compared
+
+def callHome (steps : List Turn) (m : Machine SourcePt) (y : StrandId) : Bool :=
+  m.members.any fun (s, k) => k.origin == y && isCall code.code m k == some true &&
+    steps.any fun t => t.who == s && Pending.waiting t.post s && !Pending.waiting t.pre s &&
+      (t.pre.strand? s).any fun st => st.frames.head?.any fun f =>
+        (FrameNames.ofFrame f).home binder == ([], 0) && f.act != ([], 0)
+
+def twoIterations (steps : List Turn) (m : Machine SourcePt) : Bool := Id.run do
+  let some (key, _) := m.launches.find? (fun (_, pt) =>
+    (code.code.siteAt pt).any fun site => site.form == .loop && site.first == [2]) | return false
+  let group := m.members.filter fun (_, k) => (k.origin, k.site) == key && k.taken
+  let some (y, k) := group.find? (fun (_, k) => k.index == 0) | return false
+  let some (z, l) := group.find? (fun (_, k) => k.index == 1) | return false
+  let some (turn, g) := starts steps y k | return false
+  return turn.post.members.contains (z, l) && !turn.pre.members.contains (z, l) &&
+    g.act == ([], 0) && callHome steps m y && callHome steps m z &&
+    across turn.post g y z k.index l.index && across turn.post g z y l.index k.index
+
+#eval show IO Unit from do
+  let some steps := traceOf code (fun _ _ => 0) fuel (Machine.start code)
+    | throw <| IO.userError "missing loop execution"
+  let some last := steps.getLast? | throw <| IO.userError "no loop turns"
+  unless twoIterations steps last.post do
+    throw <| IO.userError s!"external array comparison failed {details code steps last.post}"
+
+end Exterior
+
 end MemberProbe.CopyCases
