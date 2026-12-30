@@ -322,7 +322,7 @@ object declarations. Merely knowing that some typing exists does not
 identify that choice with the node map. -/
 structure Received : Prop where
   domain : ∀ x t, d.nodes.caller x = some t → ∃ v, (x, v) ∈ i.start.caller
-  declarations : ∃ ct ot, StartTyped (R.cells i.src) (R.bodies i.src)[0]? i.start ct ot ∧
+  declarations : ∃ ct ot, StartTyped (R.cells i.src) (R.bodies i.src)[0]? ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot ∧
     StatesMeet (σ := R.setting i.src) (R.ownType i.src) (R.history i.src (R.startOf i.src i.start).trace)
       (R.startOf i.src i.start).store i.start ot ∧
     (∀ x v, (x, v) ∈ i.start.caller → d.nodes.caller x = some (ct x)) ∧
@@ -353,7 +353,7 @@ theorem Received.frozen_source {i : Input R} {d : Reading R} (e : i.Received d)
   have formed := i.base.entry.2
   have same : StartFormed (R.cells i.src) (R.bodies i.src)[0]? i.start
       (StatesMeet (σ := R.setting i.src) (R.ownType i.src) (R.history i.src (R.startOf i.src i.start).trace)
-        (R.startOf i.src i.start).store i.start) :=
+        (R.startOf i.src i.start).store i.start) ((R.bodies i.src).constants (Code.consts (R.code i.src))) :=
     ⟨formed.formed, formed.kept, ct, ot, typed, meets⟩
   rw [found] at same
   exact same.frozen_source (e.args b found).names (e.args b found).copies arg ref part root
@@ -365,11 +365,11 @@ theorem Received.frozen_selection {i : Input R} {d : Reading R} (e : i.Received 
     {x : String} {h : Held} (arg : (x, h) ∈ i.start.args) (ref : h.targets.isSome = true)
     {p : Place} (part : p ∈ h.targets.getD [] ∨ p ∈ h.support.places)
     {o : ObjId} (root : p.root = .frozen o) :
-    ∃ ct ot k obj y t, StartTyped (R.cells i.src) (R.bodies i.src)[0]? i.start ct ot ∧
+    ∃ ct ot k obj y t, StartTyped (R.cells i.src) (R.bodies i.src)[0]? ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot ∧
       o = ([], k) ∧ i.start.objects[k]? = some obj ∧ obj.kind = .frozen ∧
-      d.nodes.object k = some (ot k) ∧ startRootTy ct ot p.root = some (ot k) ∧
+      d.nodes.object k = some (ot k) ∧ startRootTy ((R.bodies i.src).constants (Code.consts (R.code i.src))) ct ot p.root = some (ot k) ∧
       (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ i.start.args ∧
-      startSelects (R.cells i.src) i.start ct ot b y t h = true ∧
+      startSelects (R.cells i.src) ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot b y t h = true ∧
       HandleKept i.start (if b.inRow y then startWrites b i.start else []) o ∧
       ∃ links, FrozenBorrow.EntryChain i.start (if b.inRow y then startWrites b i.start else []) links o ∧
         ∀ l ∈ links, l.atStore (Machine.start i.code).store := by

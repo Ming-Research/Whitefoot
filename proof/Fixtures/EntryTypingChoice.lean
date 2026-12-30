@@ -25,7 +25,7 @@ private theorem same_walk : releaseWalk actual Ty.bool = releaseWalk actual deci
   | _ => rfl
 
 private theorem reading (t : Ty) (choice : t = Ty.bool ∨ t = decision) :
-    StartTyped actual (some {}) input (caller t) (content t) where
+    StartTyped actual (some {}) [] input (caller t) (content t) where
   objects := by
     intro i x get
     cases i with
@@ -50,7 +50,7 @@ private theorem formed : StartFormed actual (some {}) input where
 
 /-- Even the registry fragment of the old universal premise is impossible. -/
 theorem no_common_registry (nodes : NodeMap Pt Ty) :
-    ¬ ∀ ct ot, StartTyped actual (some {}) input ct ot → True →
+    ¬ ∀ ct ot, StartTyped actual (some {}) [] input ct ot → True →
       ∃ H, EntryCreationTypes input nodes ot H := by
   intro all
   obtain ⟨_, a⟩ := all _ _ (reading Ty.bool (.inl rfl)) trivial
