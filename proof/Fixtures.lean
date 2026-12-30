@@ -238,6 +238,7 @@ import Fixtures.CountedSubscripts
 import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
+import Fixtures.NestedCaptures
 import Fixtures.OwnershipTargets
 import Fixtures.ExchangeRuns
 import Fixtures.ExchangeTargets
