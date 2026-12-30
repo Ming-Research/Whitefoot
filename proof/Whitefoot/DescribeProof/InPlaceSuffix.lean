@@ -760,12 +760,12 @@ theorem second_assignment_typed {p expr original : Tree} {dc : DeclaredCall (R.s
   have there := kid_place inside here.stands whole (List.mem_of_find?_eq_some read.target0) live place
   have et := kid_typed inside here.stands whole (List.mem_of_find?_eq_some read.expr0) live (found_prod read.expr0)
   have declared := ListCalls.declared_expr_type h.reads here.mem et (found_prod read.expr0) originalDecl
-  obtain ⟨rootTy, pageTy, map⟩ := map_read h.reads here.mem
-  obtain ⟨wf, typed⟩ := (coded R src h.accepts h.reads h.laws here.mem).rows
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read h.reads here.mem
+  obtain ⟨wf, typed⟩ := (RootTypes.coded R src h.accepts h.reads h.laws here.mem).rows
     g.point here.named initial here.state here.caller
   obtain ⟨_, pre, call⟩ := call_transfer h.accepts h.reads at_.into at_.state
-  have quiet : Formed.Rootless before := info_rootless (fun _ _ ⟨_, _⟩ arg => Formed.atom_rootless arg) built
-  obtain ⟨well, kept⟩ := call_typed h.laws wf typed pre (silent_wanted (rootless_silent quiet)) call
+  have quiet : Formed.Rootless before := RootTypes.info_rootless (fun _ _ ⟨_, _⟩ arg => Formed.atom_rootless arg) built
+  obtain ⟨well, kept⟩ := RootTypes.call_typed h.laws wf typed pre (silent_wanted (rootless_silent quiet)) call
   refine ⟨read.walked there, place, typed_slots_apart h.reads here.mem well kept, ?_⟩
   have mem : move ∈ heldMoves (R.params src) (R.source src) fn g.point.pos g.point.phase := by
     unfold heldMoves
@@ -795,10 +795,10 @@ theorem second_assignment_typed {p expr original : Tree} {dc : DeclaredCall (R.s
   cases rest
   obtain ⟨rfl, eq⟩ := List.append_inj' last rfl
   cases eq
-  refine target_written h.laws found gives well formed rooted base fun ty has => ?_
+  refine RootTypes.target_written h.laws found gives well formed rooted base fun ty has => ?_
   have expected := target_passed inside here.stands h.reads.types here.mem oldKind read.target0 read.expr0 ty has
-  apply (keeps_acts h.laws well (formed_append formed).1).value
-  rw [callContinuation_value h.laws (applyAll_wf h.laws wf pre) call, (info_result built).2, ← same, ← declared, expected]
+  apply (RootTypes.keeps_acts h.laws well (RootTypes.formed_append formed).1).value
+  rw [RootTypes.callContinuation_value h.laws (RootTypes.applyAll_wf h.laws wf pre) call, (RootTypes.info_result built).2, ← same, ← declared, expected]
 
 end SecondArrival
 
