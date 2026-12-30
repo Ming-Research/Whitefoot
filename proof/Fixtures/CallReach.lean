@@ -1,5 +1,6 @@
 import Fixtures.ArgumentRuns
 import Fixtures.States
+import Whitefoot.DescribeProof.Returns.AfterReads
 import Whitefoot.EntryReturnStatements
 import Whitefoot.PathStands
 import Whitefoot.RegionReads
@@ -307,6 +308,30 @@ theorem at_length (part : WinPart) (growth : part = .next ∨ part = .free) :
     ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
     (by decide) growth ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl
   cases bad
+
+open DescribeProof.Returns
+
+def grown : Store := { roots := [(w.root, .owned (window 3 4))] }
+
+example : lengthAdmits (ownedAt shared (w.below [Layout.len])) 1 =
+    lengthAdmits (ownedAt grown (w.below [Layout.len])) 1 :=
+  growth_keeps (step := index) (val := atIndex 1) (n := 2) (m := 3) rfl rfl
+    (by decide) (by decide +kernel) (by decide +kernel)
+
+example : lengthAdmits (ownedAt shared (w.below [Layout.len])) 2 ≠
+    lengthAdmits (ownedAt grown (w.below [Layout.len])) 2 := by decide +kernel
+
+/-- The first filled slot already stands. A removal under another
+parameter would have to leave that prefix outside the window. -/
+example : ¬ CoversApart (fun _ => True) (boundary .last) point (atIndex 0) shared act := by
+  intro h
+  exact removed_prefix (xs := [index]) (ys := []) (x := "x") (y := "y")
+    (v := false) (t := "Slots<u64>") (part := .last) (w := w) (k := 1) (p := slot 0) h
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part .last], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) trivial trivial rfl ⟨rfl, rfl⟩
+    (by intro a ha; obtain rfl := List.mem_singleton.mp ha; rfl)
+    ⟨rfl, rfl⟩ rfl (by decide +kernel)
 
 example (after : CallWritesApartAfter) (frames : FramesAgree) (reach : ParametersReachStorage)
     (windows : WindowComparisonsAtCalls) : OfEntries CallWriteApartAfter :=
