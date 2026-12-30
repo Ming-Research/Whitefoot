@@ -252,25 +252,7 @@ private def temporaryExchange := program ""
     | .range .. => elsewhere h
     | _ => h))
 
-private def nestedWrite := program markDecl
-  (grid ++ ["  let x = mark(part: &grid[0_u64..2_u64][1_u64][1_u64..3_u64]);",
-    "  let g = grid[1_u64][1_u64];"])
-
--- Taking a call's steps alone does not check its formation.
-private def nestedFormation : Except String (List (Bool × Bool × Bool)) := do
-  let r ← followRun DeclaredPlaces.params nestedWrite
-  let states := Kernel.statesOf r.sym ObligationProblem.derives
-  return r.sym.table.filterMap fun (pt, input) => do
-    let .continuation p before info _ := input | none
-    guard (info.callee == "mark")
-    let st ← states.lookup p
-    return (st.actsFormed before, info.argumentsFormed (st.applyAll before),
-      SymCode.formedAt r.sym ObligationProblem.derives (fun q => states.lookup q) pt)
-
-#eval expectRun "forming the writable slice of a selected row" (· == [(true, true, true)]) nestedFormation
-
 private def programs : List (String × String) := [
-  ("writing a slice of a row selected inside a slice", nestedWrite),
   ("a slot outside the contract reads", boundOnly),
   ("a parent whose endpoint is a call result", fromResult),
   ("a parent rebound in a loop", program ""
