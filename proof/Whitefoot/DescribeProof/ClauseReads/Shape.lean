@@ -267,5 +267,34 @@ theorem available_range (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u 
     cases hw.symm.trans hx
     exact typed_of_typedHeld typed
 
+/-- Substituting a retained length can make a formerly undefined
+endpoint or index evaluable. Re-establish the observations for the
+new tuples from the typed storage, without assuming that they occurred
+under the original binders. The root and version are unchanged. -/
+theorem available_reindexed (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u : ReadUse}
+    (available : u.available σ f) (scope : List Binder) (term : Term) :
+    ReadUse.available σ f { u with scope, term } := by
+  unfold ReadUse.available at available
+  cases sel : u.selection with
+  | none =>
+    rw [sel] at available
+    unfold ReadUse.available
+    simp only [sel]
+    exact available
+  | some early =>
+    rw [sel] at available
+    obtain ⟨e, ty, w, root, live, ref, content, shape, _⟩ := available
+    have chosen : ({ u with scope, term } : ReadUse).selection = some early := sel
+    cases held : e.held with
+    | owned =>
+      rw [held] at content
+      cases content
+    | ref p ks =>
+      rw [held] at content shape
+      exact available_place laws chosen root live ref held content (typed_of_typedHeld shape)
+    | range b es ks =>
+      rw [held] at shape
+      exact available_range laws chosen root live ref held shape.1 shape.2.1 shape.2.2.1 shape.2.2.2
+
 end StateProof
 end Kernel
