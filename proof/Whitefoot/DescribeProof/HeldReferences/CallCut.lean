@@ -57,7 +57,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
       ((∀ d, T.formal? t.root = some d →
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
         (WholeCopy d t ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
-          T.canon ref ∈ madeAfter S [] pre))) →
+          T.canon ref ∈ madeAfter S [] pre)) ∨
+        (d.writes ≠ [] ∧ t.path ≠ [] ∧ CaptureHolder T v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, T.formal? t.root = some d → a.capture d = some c →
@@ -88,7 +89,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have names := (here v given cover).2 trivial
   have was := names.1
   have rooted := StateProof.CallWrites.call_rooted called
-  refine ⟨entry, was, ordinary, projected_at_cut h.laws cover al settled rooted entry was, ?_⟩
+  have projected := projected_at_cut h.laws cover al settled rooted entry was
+  refine ⟨entry, was, ordinary, projected, ?_⟩
   intro casesAt
   refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary rooted ?_
   · intro x hx
@@ -96,15 +98,16 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     · exact .inl (reached_mem place)
     · exact .inr ⟨word, settled.word x hx word⟩
   · intro d formal
-    rcases casesAt d formal with retained | ⟨whole, source⟩
+    rcases casesAt d formal with retained | ⟨whole, source⟩ | ⟨writes, ne, holder⟩
     · exact .inl retained
     · have typedName : TypedName (S.applyAll pre) v a.store ((S.applyAll pre).canon ref) := by
         rcases source with ⟨valid, held⟩ | new
         · exact typed_holder h.laws entry.1 cover al was valid held
         · exact names.2 _ (madeAfter_mono pre S (List.nil_subset made) new)
-      refine .inr ⟨whole, typedName g tr ty content type refers ?_⟩
+      refine .inr (.inl ⟨whole, typedName g tr ty content type refers ?_⟩)
       unfold State.placesKnown
       rw [known_canon _ _ canon]
       exact known
+    · exact .inr (.inr ⟨writes, ne, projected, holder⟩)
 
 end Kernel.DescribeProof.HeldReferences

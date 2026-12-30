@@ -145,7 +145,8 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     ReferentThere (R.setting src) a.store ty g ∧
     (S.holdersOf ref ≠ [] → ProjectedPaths S v a t g ty) ∧
     ((∀ d, S.formal? t.root = some d →
-        (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy d t) →
+        (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy d t ∨
+        (d.writes ≠ [] ∧ t.path ≠ [] ∧ S.holdersOf ref ≠ [] ∧ CaptureHolder S v a d)) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
       ∀ d c base, S.formal? t.root = some d → a.capture d = some c →
@@ -155,16 +156,21 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
   simp only [Act.formedIn, Bool.and_eq_true] at write
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   have there := used_there h.laws entry.1 cover al was valid resolves write.2 content type refers
-  refine ⟨there, ?_, ?_⟩
-  · intro heldRef
+  have projected : S.holdersOf ref ≠ [] → ProjectedPaths S v a t g ty := by
+    intro heldRef
     have tracked := tracked_ref h.laws entry.1 cover al (referenceValid_held valid heldRef) heldRef
     have canon := StateProof.Growing.canon_of_has entry.1 (StateProof.has_of_tyOf type)
     obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers write.2
     obtain rfl := (List.cons.inj (only.symm.trans one)).1
     exact projected_at_cut h.laws cover al settled write.1.2 entry was
+  refine ⟨there, projected, ?_⟩
   obtain ⟨target, spots⟩ := write_target h.laws entry.1 cover al valid resolves write.2 one content typed
   intro casesAt
-  exact paths_from_target h.laws entry cover al was target spots ordinary write.1.2 fun d formal =>
-    (casesAt d formal).imp_right fun whole => ⟨whole, there⟩
+  apply paths_from_target h.laws entry cover al was target spots ordinary write.1.2
+  intro d formal
+  rcases casesAt d formal with retained | whole | ⟨writes, ne, heldRef, holder⟩
+  · exact .inl retained
+  · exact .inr (.inl ⟨whole, there⟩)
+  · exact .inr (.inr ⟨writes, ne, projected heldRef, holder⟩)
 
 end Kernel.DescribeProof.HeldReferences
