@@ -15,6 +15,10 @@ the model looks up an element measure on a version read, including
 a reference resolved to that read. A projected slot or an unresolved
 reference read does not supply that lookup. The [measure comparison](LEAN-L8/893.md#state-4-below-a-subscript)
 distinguishes this limit from a source verdict and from the length of a range itself.
+In the [seven source cases](LEAN-L8/893.md#results-on-the-seven-sources)
+Rust proves the upper bound of two and never proves one. The provisional
+Lean reader fails entry formation and cannot resolve the growth call.
+No post-growth join is available to explain the difference.
 
 Item 496 (L8) models the state of chapter 11 of `spec/next/kernel-spec.md`:
 STATE-1, STATE-3, STATE-6, STATE-2, STATE-4 and STATE-5, and CALL-6, which
