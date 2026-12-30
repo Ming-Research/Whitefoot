@@ -66,8 +66,9 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     (a : SoloOffset.Visit c env (ms j) f k p h) (b : SoloOffset.Visit c env (ms j) f l q h) :
     ∃ path choices, SelectedPrefix c env path choices (j+1) ∧
       (∀ i ≤ j, path i = ms i) ∧ (∀ i < j, choices i = ss i) ∧
-      a.first = path (j+1) ∧ b.first = path (j+1) :=
-  a.extend_pair prior b
+      a.first = path (j+1) ∧ b.first = path (j+1) := by
+  obtain ⟨path, choices, cut, old, taken, first, second, _⟩ := a.extend_pair prior b
+  exact ⟨path, choices, cut, old, taken, first, second⟩
 
 end SoloReadSources
 
@@ -87,6 +88,7 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
       ∃ st es cs next ka kb,
         ∃ left : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next a.strand ka,
         ∃ right : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next b.strand kb,
+        choices j = .strand st.id ∧
         ka.index = k ∧ kb.index = l ∧ MemberEntry.Entry a.first a.strand ka ∧ MemberEntry.Entry b.first b.strand kb ∧
         (LaunchInputs w src start received cut.run left → BirthValues w src start received cut.run left) ∧
         (LaunchInputs w src start received cut.run right → BirthValues w src start received cut.run right) :=
@@ -158,3 +160,18 @@ example (w : RefFlow) (L : Ledger) (holder key : String) (e : LastBound)
   exact congrArg Option.join offset
 
 end SoloReadSources.OrderedOuter
+
+namespace SoloReadSources
+open Kernel CallProof
+
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {st f es cs next y k} (L : MemberLaunch c env ms n j st f es cs next y k)
+    (h : Ledger) {w : RefFlow} (flow : flowOf c.code.base.params c.code.base.source f.point = some w) :
+    let post := h.step c.code.base.params c.code.base.source (ms j) (.strand st.id) (ms (j+1))
+    post.refs (y, 0) = (h.leave w f).refs f.act ∧
+      post.headers (y, 0) = (h.leave w f).headers f.act := by
+  dsimp only
+  rw [← L.handoff_eq h]
+  exact L.inherits h flow
+
+end SoloReadSources
