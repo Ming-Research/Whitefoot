@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.CaptureRenewal
+import Whitefoot.OwnProofs.CaptureRun
 import Whitefoot.OwnProofs.Continuing
 import Fixtures.OwnershipCounterexamples
 
@@ -133,5 +133,7 @@ example {a : AState T} {h : Holder T} {l : Loc T}
   have shape : sourceShape (body true) = true := by decide
   have comp : compatible (body true) 2 [(7, 1)] = true := by decide
   exact ⟨rfl, resumed shape ha comp old mem target⟩
+
+#print axioms Kernel.CaptureArrival.Account.after_return
 
 end NestedCaptures
