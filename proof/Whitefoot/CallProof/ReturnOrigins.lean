@@ -217,43 +217,71 @@ inductive ReturnOrigin [DecidableEq T] (code : Started SiteCode) (sourceStep : S
       (bound : x ∈ d.node.evs.flatMap Ev.boundRefs)
       (kinds : FormationKinds d.toRowRun runs) : ReturnOrigin code sourceStep fn b runs own x before v
 
-/-- If the row ends with this binder, recover its value from the last
-actual write. No lookup in the store before the declaration is needed. -/
-theorem ReturnOrigin.finalBinder [DecidableEq T] {before : Machine SourcePt}
+/-- A binding can occur anywhere in a batch. Recover the capture at
+the event boundary and follow that root through the remaining accesses.
+Only writes to this private root require a newer producer. -/
+theorem ReturnOrigin.binder [DecidableEq T] {before : Machine SourcePt}
     {code : Started SiteCode} {sourceStep : StepSource}
     (d : RowDone (Started SiteCode) SourcePt T)
     (program : d.R.code = code) (turn : sourceStep = .strand d.strand) (function : d.fn = fn)
     (machine : d.m = before) (act : d.f.act = own) (body : d.b = b)
-    {pre : List (Ev T)} {ev : Ev T} {names : List String}
-    (last : d.node.evs = pre ++ [ev]) (binders : ev.boundRefs = names ++ [x])
+    {pre : List (Ev T)} {ev : Ev T} {post : List (Ev T)}
+    (split : d.node.evs = pre ++ ev :: post) (bound : x ∈ ev.boundRefs)
+    (away : ∀ a : RowAccess d.toRowRun,
+      (d.captures (pre ++ [ev])).accesses ≤ (RowEvent.accesses a.prior).length →
+      (RowEvent.accesses a.prior).length < (RowEvent.accesses d.events).length →
+      a.access.kind ≠ .read → a.access.place.root ≠ .binding d.f.act x)
     (written : d.store.root? (.binding d.f.act x) = some v)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (formed : referencesFormed d.R.prog table start = true)
     (counted : ∀ p h, d.m.store.get? p = some h → h.counted)
     (held : ReferenceKinds.HeldSo d.b (table d.fn) d.m.store d.f.act) :
     ReturnOrigin code sourceStep fn b (table fn) own x before v := by
+  obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨ev :: post, split.symm⟩
+  obtain ⟨u, later, after⟩ := d.toRowRun.boundary_exists (pre ++ [ev]) ⟨post, by simp [split]⟩
+  obtain ⟨sel, _, _, put⟩ := (RowBinding.binding_lookups (d := d.toRowContext.toInput)
+    split bound cut after d.toRowRun.source_records).2.1 x bound
+  have pos := d.toRowRun.position_of_boundary _ _ _ d.toRowRun.finalBoundary
+  have snap := (d.toRowRun.position_of_boundary _ _ _ after).2.2.2.1
+  have le := RowShares.accesses_le d.toRowRun (pre ++ [ev]) post
+  rw [show pre ++ [ev] ++ post = d.node.evs by simp [split], pos.2.1] at le
+  have kept := RowBinding.root_interval d.toRowContext.toInput (root := .binding d.f.act x)
+    (start := (d.captures (pre ++ [ev])).accesses)
+    (count := (RowEvent.accesses d.events).length - (d.captures (pre ++ [ev])).accesses)
+    snap (Nat.add_sub_cancel' le).le fun a lo hi =>
+      RowOperands.advance_root a.advance _ (away a lo (by rwa [Nat.add_sub_cancel' le] at hi))
+  rw [Nat.add_sub_cancel' le, ← pos.2.1, pos.2.2.2.1, Option.map_some, Option.some.injEq,
+    written, put] at kept
+  obtain rfl := Option.some.inj kept
   have kinds := formationKindsOfRow d named formed counted held
   rw [function] at kinds
-  have slot : ev.boundRefs[names.length]? = some x := by simp [binders]
-  obtain ⟨a, ts, support, lower, index, record, _, sel, _, _, _, pick, _⟩ :=
-    d.toRowRun.source_records.1 pre ev [] last names.length x slot
-  have pos := d.toRowRun.position_of_boundary _ _ _ d.toRowRun.finalBoundary
-  have count := pos.2.1
-  rw [last] at count
-  have next := a.snapshot_after
-  have ends : (RowEvent.accesses a.prior).length + 1 = (RowEvent.accesses d.events).length := by
-    rw [binders, List.length_append, List.length_singleton] at lower
-    rw [index, ← count, binders, List.length_append, List.length_singleton]
-    omega
-  rw [ends, ← pos.2.1, pos.2.2.2.1] at next
-  have put := RowBinding.recorded_write a.advance record pick
-  have value := written
-  rw [Option.some.inj next, put, Store.root?_setRoot_self] at value
-  obtain rfl := Option.some.inj value
-  have bound : x ∈ d.node.evs.flatMap Ev.boundRefs :=
-    List.mem_flatMap.mpr ⟨ev, by simp [last], List.mem_of_getElem? slot⟩
-  refine .form (ts := sel.places) d.toRowWhole program turn function machine act body ?_ written bound kinds
+  have member : x ∈ d.node.evs.flatMap Ev.boundRefs :=
+    List.mem_flatMap.mpr ⟨ev, by simp [split], bound⟩
+  refine .form (ts := sel.places) d.toRowWhole program turn function machine act body ?_ written member kinds
   cases sel <;> rfl
+
+/-- In the final event every bound name survives to the end of the row,
+including the earlier names of a multi-binding event. -/
+theorem ReturnOrigin.finalBinder [DecidableEq T] {before : Machine SourcePt}
+    {code : Started SiteCode} {sourceStep : StepSource}
+    (d : RowDone (Started SiteCode) SourcePt T)
+    (program : d.R.code = code) (turn : sourceStep = .strand d.strand) (function : d.fn = fn)
+    (machine : d.m = before) (act : d.f.act = own) (body : d.b = b)
+    {pre : List (Ev T)} {ev : Ev T}
+    (last : d.node.evs = pre ++ [ev]) (bound : x ∈ ev.boundRefs)
+    (written : d.store.root? (.binding d.f.act x) = some v)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog table start = true)
+    (counted : ∀ p h, d.m.store.get? p = some h → h.counted)
+    (held : ReferenceKinds.HeldSo d.b (table d.fn) d.m.store d.f.act) :
+    ReturnOrigin code sourceStep fn b (table fn) own x before v := by
+  refine ReturnOrigin.binder d program turn function machine act body (post := []) last bound ?_
+    written named formed counted held
+  intro a lo hi
+  have count := (d.toRowRun.position_of_boundary _ _ _ d.toRowRun.finalBoundary).2.1
+  rw [last] at count
+  rw [count] at lo
+  exact (Nat.not_lt_of_ge lo hi).elim
 
 private theorem capturedRef (z : Sel) (ks : List Place) : (z.capture ks).targets.isSome = true := by
   cases z <;> rfl
@@ -430,6 +458,7 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
 #print axioms returnValueAlong
 #print axioms formationKindsOfRow
 #print axioms ReturnOrigin.value
+#print axioms ReturnOrigin.binder
 #print axioms ReturnOrigin.finalBinder
 #print axioms Handed.returnAnswers
 #print axioms lastValueChange
