@@ -12,7 +12,7 @@ the callee only where the callee's contract reads through it, or an invariant
 its referent carries does (`return_read_named`). EFF-5 compared that read, in
 chapter 9's view of the call, with what the callee's row writes through the
 other arguments, and chapter 7 gives from the comparison that the reference is
-valid where the callee ended (`passed_to_end`).
+protected through the last row (`passed_selection`).
 
 `read_passed` joins the three, and gives the reference's targets the type
 chapter 7 has for them. Its callee has one name in the three views: of what
@@ -242,15 +242,17 @@ theorem read_compared {m : Machine SourcePt} (h : LandsAt w permits src env star
   exact ⟨fn, j, b, node, e, fa, ws, cb, i, p.type, ts, at_, caller, atNode, last, called,
     callee, inBody, two, targets, own, read⟩
 
-/-- **A reference parameter that a return's clause reads through holds what the
-call passed, and is valid where the callee ended.** What it selects is of the
-type chapter 7 gives the referent's type, there and where the calling row
-ended. The call enters a function of the source (`source`); what a library
-function's return reads is `SuppliedReturnsReadThere`. -/
+/-- The physical history is authoritative until a transfer. For a replaced
+activation use its first ready history together with the selection proof
+over the entire actual suffix. -/
+def contractHistory (initial final : ActId) (first finish : History) : History :=
+  if final = initial then finish else first
+
+/-- A read is tied to the call's own entry and the execution that ends it.
+The last activation may have received different targets for the same name. -/
 theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -268,18 +270,28 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
     (selects : u.selection.isSome = true) {ty : (R.setting src).Ty} (param : (u.root, ty) ∈ info.ctx.params)
     {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held}
     (given : (u.root, v) ∈ passed) :
-    refValid atEnd.trace (.binding k.act (entryName u.root)) = true ∧ v.counted ∧
+    let a := (g.origin, (made.counts g.origin).acts)
+    let r := Root.binding a (entryName u.root)
+    ∃ first f, (first :: made :: earlier) <:+ prior ∧ Ready first s f ∧ f.act = a ∧
+      first.store.root? r = some v ∧
+      refValid (contractHistory a k.act first.trace atEnd.trace) r = true ∧ v.counted ∧
       ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
         CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
-        (∃ i, lastBind atEnd.trace (.binding k.act (entryName u.root)) = some (i, ts, v.support)) ∧
+        CallWrites.ContractSelection first.trace atEnd.trace r ts v.support ∧
         ∀ y, atEnd.strand? s = some y →
           (∀ p ∈ ts ++ v.support.places, KeptRoot s y.holding k.act p.root) ∧
           WaysKept.HeadsKept store atEnd.store v := by
+  intro a r
   obtain ⟨_, _, _, _, _, _, _, _, _, t, ts, at_, caller, atNode, last, called, callee,
     inBody, two, targets, own, read⟩ :=
     read_compared h code ex row into source state hs hu selects param referent given
-  have done := passed_to_end h ex direct row ends at_ caller atNode last called callee inBody two targets read
-  exact ⟨done.2.1, done.2.2.1, t, ts, own, targets, done.2.2.2.1, done.1, done.2.2.2.2⟩
+  obtain ⟨first, f, sub, ready, act₁, bound, counted, selection, physical, fits, paths⟩ :=
+    passed_selection h ex row ends at_ caller atNode last called callee inBody two targets read
+  refine ⟨first, f, sub, ready, act₁, bound, ?_, counted, t, ts, own, targets, fits, selection, paths⟩
+  unfold contractHistory
+  split
+  · exact physical ‹k.act = a›
+  · exact selection.valid
 
 end ClauseReads
 end Kernel

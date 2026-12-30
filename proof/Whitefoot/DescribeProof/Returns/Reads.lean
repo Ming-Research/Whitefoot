@@ -49,11 +49,9 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     rw [name]
     exact (at_entry (info := info) (passed := passed) k.act).2 e he
   have lands := h.lands free ex
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ts, at_, caller, atNode, last, called, callee,
-    inBody, two, targets, _, read⟩ := read_compared lands code ex row into
-      (fun _ => CalleeNames.source_of_node h) state hc hu sel param referent mem
-  obtain ⟨first, f, sub, ready, act₁, bound, _, selection, fit, paths⟩ :=
-    passed_selection lands ex row ends at_ caller atNode last called callee inBody two targets read
+  obtain ⟨first, f, sub, ready, act₁, bound, _, _, _, ts, _, targets, fit, selection, paths⟩ :=
+    ClauseReads.read_passed lands code ex row into (fun _ => CalleeNames.source_of_node h)
+      state ends hc hu sel param referent mem
   have eq : heldPlaces e.held = ts := by
     cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
   rw [name, ← eq] at selection

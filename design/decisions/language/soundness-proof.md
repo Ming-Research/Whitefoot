@@ -1108,3 +1108,7 @@ The third Lean case uses the unchanged heap_run program for its boxed window, li
 The heap case separates the window model, the statements, the acceptance and execution proofs and their composition, with both proofs using the same statements.
 - rejected: an agent proposed a single sequential proof change; the architect rejected it for the owner, because it would hold the window fix until both proofs were ready, prevent parallel work and require one large review.
 - rejected: an agent proposed extending the provisional derivation for an earlier start; the architect rejected it for the owner, because the equality, length and version work would be discarded and part of the acceptance proof repeated.
+
+### decision self-tail-contract-reads-use-the-activation-entry
+For a self-tail call that replaces an activation, the Lean proof reads that activation's contract through the references it received at its first ready turn. It proves separately that the selected places and their support survive the actual execution through return. A clause uses entry or returned contents as [MSR-3] specifies. An unreplaced activation uses the return history, and the caller continues with the real history.
+- rejected: an agent proposed a separate kind of reference for contract reads. The owner chose the ordinary reference judgment to avoid maintaining two invalidation rules and proving that they agree.
