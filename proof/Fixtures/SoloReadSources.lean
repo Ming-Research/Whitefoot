@@ -54,3 +54,19 @@ example (a : SoloState.Agrees launch shared initial left u)
 end Shared
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel CallProof
+
+/-- The supplied history may end before the launch. Neither visit needs
+to assume a transition at the next turn of that history. -/
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {ss : Nat → StepSource} {j : Nat} {f : Frame SourcePt} {p q : SitePlace}
+    {h : Ledger} {k l : Nat} (prior : SelectedPrefix c env ms ss j)
+    (a : SoloOffset.Visit c env (ms j) f k p h) (b : SoloOffset.Visit c env (ms j) f l q h) :
+    ∃ path choices, SelectedPrefix c env path choices (j+1) ∧
+      (∀ i ≤ j, path i = ms i) ∧ (∀ i < j, choices i = ss i) ∧
+      a.first = path (j+1) ∧ b.first = path (j+1) :=
+  a.extend_pair prior b
+
+end SoloReadSources
