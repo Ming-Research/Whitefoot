@@ -80,6 +80,12 @@ private theorem graphUnitEq {p q : Program} {r : DirId} (hm : p.main = .graph r)
   simp only [boundUnit, h.main, hm, graphEq h he, registeredIn, h.rows, h.std,
     h.closeEq, stdFormation, h.moduleRecordsEq, ↓boolBranch]
 
+/-- In a module program, a program with the same graph data and graph
+records forms the same bound unit. -/
+theorem graphsUnit {p q : Program} {r : DirId} (hm : p.main = .graph r)
+    (h : SameGraphData q p) (hg : q.graphs = p.graphs) : boundUnit q = boundUnit p :=
+  graphUnitEq hm h fun d => by simp only [entryFailure, Modules.Program.graphAt, hg]
+
 variable (p : Program) (es : List EntryDecl)
 
 /-- Clearing the root entries cannot introduce a graph error. In a
@@ -121,8 +127,8 @@ private theorem typedUnitEq (pr : Modules.Params) (l3 : L3Params) {r : DirId}
 theorem programInventoryEq (pr : Modules.Params) (l3 : L3Params)
     (hu : (withEntries p es).unitModules = p.unitModules) :
     Inventory.ofProgram pr l3 (withEntries p es) = Inventory.ofProgram pr l3 p := by
-  simp only [Inventory.ofProgram, Program.nominals, hu, (sameData p es).recordsOfEq,
-    viewEq, ofEq, elaborateEq]
+  simp only [Inventory.ofProgram, Inventory.ofNominals, Program.nominals, nominalsFrom,
+    moduleDecls, hu, (sameData p es).recordsOfEq, viewEq, ofEq, elaborateEq, stdEq]
 
 private theorem updateRecords (rs : List (FileId × RecordView)) :
     { (withEntries p es) with records := rs } = withEntries { p with records := rs } es := by
@@ -133,7 +139,14 @@ private theorem typedEq (pr : Modules.Params) (l3 : L3Params)
     (hi : Inventory.ofProgram pr l3 (withEntries p es) = Inventory.ofProgram pr l3 p) :
     (withEntries p es).typed pr l3 = withEntries (p.typed pr l3) es := by
   have records : ((withEntries p es).typed pr l3).records = (p.typed pr l3).records := by
-    simp only [Program.typed, recordsEq, hu, hi, (sameData p es).recordsOfEq, typedDeclEq]
+    have fill (f : FileId) (ms : List Modules.ModId) :
+        fillDecl pr l3 (Inventory.ofProgram pr l3 p) (withEntries p es) f ms =
+          fillDecl pr l3 (Inventory.ofProgram pr l3 p) p f ms := by
+      funext d
+      simp only [fillDecl, typedDeclEq]
+    simp only [Program.typed, typedRecord, Program.readers, recordsEq, hu, hi,
+      (sameData p es).recordsOfEq, fill]
+    rfl
   change { (withEntries p es) with records := ((withEntries p es).typed pr l3).records } = _
   rw [records]
   exact updateRecords p es _

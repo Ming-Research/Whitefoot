@@ -307,18 +307,13 @@ theorem arms_mem {a : Nat} {x : List ISym × Array Nat} (h : x ∈ arms.getD a [
         exact hacc b y (by rw [Array.getD_eq_getD_getElem?]; exact hy)
   exact key _ _ (fun e he => he) (fun b y hy => absurd hy not_mem_replicate) a x h
 
-/-! ## A definition with one of its constants a parameter
+/-! ## Choosing an arm from the table
 
-`chooseArm` matches on `arms.getD a []` and `derive` on a run of
-`recognize`. Checking either against its body, or against a copy written out
-again with matchers of its own, took the kernel 32 to 45 s a declaration,
-about one evaluation of the grammar's constants each (research record of
-part L2, item 874's run over the cases).
-`with_param% f c` is the stored value of `f` with the constant `c` made its
-first parameter, so that, applied to `c`, it is `f`'s value itself: the kernel
-checks `f = (with_param% f c) c` by comparing the two values as they stand,
-and every lemma about the copy holds with `c` a variable, where those matches
-stop. -/
+`chooseArmWith` lets the membership proof inspect the choice without
+evaluating the grammar's table. The recognizer uses its specialization at
+`arms`. Further below, `with_param%` makes the recognizer a parameter of
+the stored definition of `derive` for the same kind of reasoning about
+`derive`'s result. -/
 
 open Lean Elab Term Meta in
 /-- The value of the definition `f` with each occurrence of the constant `c`
@@ -330,24 +325,19 @@ elab "with_param% " f:ident c:ident : term => do
   withLocalDeclD `x (← getConstInfo cName).type fun x =>
     mkLambdaFVars #[x] (v.replace fun e => if e.isConstOf cName then some x else none)
 
-/-- `chooseArm` with the arms a parameter. -/
-noncomputable def chooseWith :
-    Array (List (List ISym × Array Nat)) → Array (List Nat) → Nat → Nat → Option (List ISym) :=
-  with_param% chooseArm arms
-
 section
 attribute [local irreducible] arms
 
-/-- `chooseArm` is `chooseWith` at `arms`. -/
-theorem chooseArm_eq_with : chooseArm = chooseWith arms :=
+/-- `chooseArm` specializes `chooseArmWith` to `arms`. -/
+theorem chooseArm_eq_with : chooseArm = chooseArmWith arms :=
   rfl
 
 end
 
-/-- The arm `chooseWith` takes is one of the nonterminal's arms. -/
+/-- The selected arm belongs to the nonterminal in the supplied table. -/
 theorem chooseWith_mem {A : Array (List (List ISym × Array Nat))} {sats : Array (List Nat)} {a p : Nat}
-    {rhs : List ISym} (h : chooseWith A sats a p = some rhs) : ∃ x ∈ A.getD a [], x.1 = rhs := by
-  dsimp only [chooseWith] at h
+    {rhs : List ISym} (h : chooseArmWith A sats a p = some rhs) : ∃ x ∈ A.getD a [], x.1 = rhs := by
+  dsimp only [chooseArmWith] at h
   revert h
   generalize A.getD a [] = xs
   intro h

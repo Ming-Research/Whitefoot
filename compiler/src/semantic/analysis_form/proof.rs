@@ -3,14 +3,18 @@
 //! A record becomes one [`IrProof::Obligation`] placed where the build first
 //! reaches the record's site: before the instruction whose node is that site,
 //! after the operands it is judged over. A postcondition record is owed at
-//! every return instead, as [`IrProof::Postcondition`]. A record whose site
-//! the body never reaches, such as a subscript a requirement forms at body
-//! entry, is placed at the entry, after the requirements.
+//! every return instead, as [`IrProof::Postcondition`]. Any other record whose site the
+//! body never reaches is placed at the entry, after the requirements.
+//!
+//! A record that a judgment of places makes is owed where the reference is
+//! used or the call stands, and its judgment is answered where the places
+//! met: as one [`IrProof::Separation`] right before the call or the write,
+//! or after the call where it is about what the call leaves of a window.
 
 use std::collections::HashMap;
 
 use super::super::SemanticCompilerFailure;
-use super::super::model::CheckedFunction;
+use super::super::model::{CheckedFunction, CheckedPreservation, CheckedSeparationJudgment};
 use super::super::obligations::ObligationSubject;
 use super::Builder;
 use crate::NodePath;
@@ -29,6 +33,8 @@ pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Ve
             ObligationSubject::Condition
             | ObligationSubject::Source { .. }
             | ObligationSubject::CallRequirement { .. }
+            | ObligationSubject::Construction { .. }
+            | ObligationSubject::AtomicExit { .. }
             | ObligationSubject::LoopInvariant { .. }
             | ObligationSubject::SourceProof => sites.entry(&record.site).or_default().push(index),
         }
@@ -36,7 +42,53 @@ pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Ve
     (sites, postconditions)
 }
 
+/// The judgments of places answered before their call or write, by site, and
+/// those answered after their call.
+pub(super) fn separation_sites(function: &CheckedFunction) -> [HashMap<&NodePath, Vec<u32>>; 2] {
+    let mut before: HashMap<&NodePath, Vec<u32>> = HashMap::new();
+    let mut after: HashMap<&NodePath, Vec<u32>> = HashMap::new();
+    for (index, separation) in (0..).zip(&function.separations) {
+        let sites = match &separation.judgment {
+            CheckedSeparationJudgment::Call { .. }
+            | CheckedSeparationJudgment::Preserved {
+                bound: CheckedPreservation::Prefix { .. },
+                ..
+            } => &mut before,
+            CheckedSeparationJudgment::Preserved {
+                bound: CheckedPreservation::WindowBound,
+                ..
+            } => &mut after,
+        };
+        sites.entry(&separation.site).or_default().push(index);
+    }
+    [before, after]
+}
+
 impl Builder<'_> {
+    /// Answers here every judgment of the call or write at `site` whose
+    /// places it reads before it happens.
+    pub(super) fn separate_before(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
+        let judgments = self.separations[0].remove(site);
+        self.separate(site, judgments)
+    }
+
+    /// Answers here every judgment of what the call at `site` left.
+    pub(super) fn separate_after(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
+        let judgments = self.separations[1].remove(site);
+        self.separate(site, judgments)
+    }
+
+    fn separate(&mut self, site: &NodePath, judgments: Option<Vec<u32>>) -> Result<(), SemanticCompilerFailure> {
+        let Some(judgments) = judgments else {
+            return Ok(());
+        };
+        let node = self.node(site)?;
+        for judgment in judgments {
+            self.emit(node, IrAnalysisInstruction::Proof(IrProof::Separation { judgment }));
+        }
+        Ok(())
+    }
+
     /// Owes here every record whose site is `site` and is not yet placed.
     pub(super) fn offer(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
         if self.current.is_none() {

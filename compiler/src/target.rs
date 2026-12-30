@@ -5,9 +5,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    IrArrayRoot, IrElement, IrFunction, IrInstruction, IrLayoutCeiling, IrNominal, IrNominalId,
-    IrNominalKind, IrOperation, IrProgram, IrShared, IrTargetDomainObligation, IrType,
-    IrWindowShape,
+    IrElement, IrFunction, IrInstruction, IrLayoutCeiling, IrNominal, IrNominalId, IrNominalKind,
+    IrOperation, IrProgram, IrShared, IrTargetDomainObligation, IrType, IrWindowShape,
 };
 
 /// How large a lane frame a handed-out call is granted, in bytes.
@@ -200,9 +199,9 @@ impl TargetLayout {
     }
 
     /// The stack-probe attributes of every generated definition
-    /// (`emit_module` adds `uwtable` to them). The Darwin fallback states the
-    /// 4 KiB stride explicitly; other targets retain their existing attributes
-    /// independently of the Darwin capability.
+    /// (`emit_module` adds `inlinehint` and `uwtable` to them). The Darwin
+    /// fallback states the 4 KiB stride explicitly; other targets retain their
+    /// existing attributes independently of the Darwin capability.
     pub(crate) fn stack_probe_attributes(self, darwin_helper: bool) -> &'static str {
         match self.stack_probe() {
             "__chkstk_darwin" if darwin_helper => "\"probe-stack\"=\"__chkstk_darwin\"",
@@ -777,15 +776,13 @@ pub(crate) fn is_union_enum(
 
 /// Whether a value of `ty` holds a union-laid-out enum inline: the enum
 /// itself, or a struct, enum payload, inline array or inline window that
-/// contains one. Such a value is memory-only in the backend
-/// (compiler/payload-enum-layout): it lives in storage, moves through bounded
-/// transfers or memmove, and
-/// is never loaded, stored or passed as one LLVM first-class value, because
-/// LLVM has no union type to carry it. A `Box` and a runtime-capacity block
-/// hold their content behind a pointer, and a zero-length array or
-/// zero-capacity window holds no element at all, so none of them is
-/// memory-only.
-pub(crate) fn is_memory_only(
+/// contains one (compiler/payload-enum-layout). LLVM has no union type to
+/// carry such a value, so the backend holds it as memory-only; which other
+/// values it holds so is decided in `backend/emitter/memory_only.rs`. A `Box`
+/// and a runtime-capacity block hold their content behind a pointer, and a
+/// zero-length array or zero-capacity window holds no element at all, so none
+/// of them holds one inline.
+pub(crate) fn holds_union_inline(
     nominals: &[IrNominal],
     elements: &[IrType],
     ty: IrType,
@@ -865,6 +862,7 @@ fn holds_union_enum(
         | IrType::RuntimeBoxPayload { .. }
         | IrType::KeySet
         | IrType::Entries { .. }
+        | IrType::EntriesReference { .. }
         | IrType::Address(_) => Ok(false),
         IrType::Checked(_) => Err(TargetLayoutFailure::InvalidIr),
     }
@@ -877,9 +875,8 @@ const RETURN_INTEGER_WORDS: u64 = 3;
 
 /// The floating leaves one returned value can occupy on every admitted
 /// target: XMM0 and XMM1 on x86-64, and D0 to D7 on AArch64. A third
-/// floating leaf on x86-64 returns in the x87 register ST0 through a stack
-/// store and `fld`, which quiets a signaling NaN, so this bound also keeps
-/// returned floats bit-exact.
+/// floating leaf on x86-64 returns in the x87 register ST0, through a stack
+/// store and load on each side of the call.
 const RETURN_FLOATING_LEAVES: u64 = 2;
 
 /// Whether every scalar leaf of `ty`'s LLVM representation gets its own
@@ -961,10 +958,11 @@ impl<'types> ReturnLeaves<'types> {
             IrType::Range { .. } => self.integer(copies, 2),
             IrType::Run { .. } => self.integer(copies, 3),
             IrType::Buffer { .. } | IrType::Segments { .. } => self.integer(copies, 1),
-            // `{ i64, ptr }`, and the `{ ptr, i64, i64 }` record an entry
-            // binding names, which is only ever reached by its address.
+            // `{ i64, ptr }`, and the four words of an entries reference; the
+            // entries themselves are no value.
             IrType::KeySet => self.integer(copies, 2),
-            IrType::Entries { .. } => self.integer(copies, 3),
+            IrType::EntriesReference { .. } => self.integer(copies, 4),
+            IrType::Entries { .. } => return Err(TargetLayoutFailure::InvalidIr),
             IrType::Window {
                 shape,
                 element,
@@ -1135,7 +1133,11 @@ pub(crate) fn representation_variant(
         .position(|v| v.tag() == tag)
         .ok_or(TargetLayoutFailure::InvalidIr)?;
     let mut fields = vec![IrType::Integer {
-        width: 32,
+        width: enum_tag_width(
+            u64::try_from(variants.len()).map_err(|_| TargetLayoutFailure::InvalidIr)?,
+            data.is_tag_only_enum(),
+        )?
+        .max(8),
         signed: false,
     }];
     let union = is_union_enum(program.nominals(), program.elements(), nominal)?;
@@ -1361,7 +1363,7 @@ fn validate_located_allocation(
             IrOperation::SharedNew { .. } | IrOperation::DecisionCellNew { .. } => {
                 crate::backend::SHARED_STATE_OFFSET
             }
-            IrOperation::ConcurrentHashMapNew { .. } => 16,
+            IrOperation::MapNew { .. } => 16,
             _ => layouts.target.runtime_allocation_alignment(),
         };
         let ceiling = match operation {
@@ -1421,7 +1423,21 @@ fn validate_located_allocation(
     })
 }
 
+/// The `Option<V>` a map nominal's entries hold.
+fn map_entry(program: &IrProgram, nominal: crate::IrNominalId) -> Option<IrType> {
+    match program.nominal(nominal)?.kind() {
+        IrNominalKind::Shared {
+            shape: IrShared::Map { entry },
+            ..
+        } => Some(*entry),
+        _ => None,
+    }
+}
+
 fn allocation_payload(program: &IrProgram, operation: &IrOperation) -> Option<IrType> {
+    if let IrOperation::MapNew { nominal, .. } = operation {
+        return map_entry(program, *nominal);
+    }
     let nominal = match operation {
         IrOperation::BoxNew { nominal, .. }
         | IrOperation::SegmentsFill { nominal, .. }
@@ -1430,7 +1446,7 @@ fn allocation_payload(program: &IrProgram, operation: &IrOperation) -> Option<Ir
         | IrOperation::WindowGrow { nominal, .. }
         | IrOperation::SharedNew { nominal }
         | IrOperation::DecisionCellNew { nominal }
-        | IrOperation::ConcurrentHashMapNew { nominal, .. } => *nominal,
+         => *nominal,
         _ => return None,
     };
     let payload = match program.nominal(nominal)?.kind() {
@@ -1641,32 +1657,24 @@ fn validate_target_obligation(
         }
         // [SHARE-1] a table keeps each entry's `Option<V>` in a slot of a
         // node the runtime carves, aligned to at most 16 bytes.
-        IrOperation::ConcurrentHashMapNew { nominal, .. } => {
+        IrOperation::MapNew { nominal, .. } => {
             if result_type != IrType::Nominal(*nominal) {
                 return Err(TargetLayoutFailure::InvalidIr);
             }
-            let IrNominalKind::Shared {
-                state: IrType::Nominal(map),
-                shape: IrShared::Object,
-            } = program
-                .nominal(*nominal)
-                .ok_or(TargetLayoutFailure::InvalidIr)?
-                .kind()
-            else {
-                return Err(TargetLayoutFailure::InvalidIr);
+            let map = match (operation, program.nominal(*nominal).map(crate::IrNominal::kind)) {
+                (IrOperation::MapNew { .. }, _) => *nominal,
+                (
+                    _,
+                    Some(IrNominalKind::Shared {
+                        state: IrType::Nominal(map),
+                        shape: IrShared::Object,
+                    }),
+                ) => *map,
+                _ => return Err(TargetLayoutFailure::InvalidIr),
             };
-            let IrNominalKind::Shared {
-                shape: IrShared::Map { entry },
-                ..
-            } = program
-                .nominal(*map)
-                .ok_or(TargetLayoutFailure::InvalidIr)?
-                .kind()
-            else {
-                return Err(TargetLayoutFailure::InvalidIr);
-            };
+            let entry = map_entry(program, map).ok_or(TargetLayoutFailure::InvalidIr)?;
             let slot = layouts
-                .layout(*entry)
+                .layout(entry)
                 .map_err(|failure| as_object(failure, TargetObject::RuntimeSizedAllocation))?;
             if slot.size > layouts.target.runtime_allocation_max() || slot.align > 16 {
                 return Err(TargetLayoutFailure::Unrepresentable(
@@ -1764,26 +1772,18 @@ fn validate_target_obligation(
             target_domain,
             ..
         } if *target_domain == IrTargetDomainObligation::ElementAddress => {
-            let root_type = match root {
-                IrArrayRoot::Value(value) => function
-                    .value_type(*value)
-                    .ok_or(TargetLayoutFailure::InvalidIr)?,
-                IrArrayRoot::Constant(id) => program
-                    .constant(*id)
-                    .ok_or(TargetLayoutFailure::InvalidIr)?
-                    .ty(),
-            };
+            let root_type = function
+                .value_type(*root)
+                .ok_or(TargetLayoutFailure::InvalidIr)?;
             layouts.layout(root_type)?;
         }
-        IrOperation::BufferIndex { target_domain, .. }
-        | IrOperation::SliceIndex { target_domain, .. }
+        IrOperation::SliceIndex { target_domain, .. }
         | IrOperation::SliceAddress { target_domain, .. }
         | IrOperation::IndexedAddress { target_domain, .. }
             if *target_domain == IrTargetDomainObligation::ElementAddress => {}
         IrOperation::ArrayFill { .. }
         | IrOperation::BufferFill { .. }
         | IrOperation::ArrayIndex { .. }
-        | IrOperation::BufferIndex { .. }
         | IrOperation::SliceIndex { .. }
         | IrOperation::SliceAddress { .. }
         | IrOperation::IndexedAddress { .. } => {
@@ -1932,9 +1932,14 @@ impl<'types> LayoutComputer<'types> {
             }
             // [SHARE-1] a key set is its count and its store's pointer.
             IrType::KeySet => Ok(Layout { size: 16, align: 8 }),
-            // [SHARE-2] the statement's record of the entries an entry binding
-            // over a key set names: its hold, the set's first position and
-            // its count.
+            // [SHARE-2] where the entries are held, the set's first position
+            // there, its count and its address.
+            IrType::EntriesReference { element } => {
+                self.element(element)?;
+                Ok(Layout { size: 32, align: 8 })
+            }
+            // The entries themselves lie in their map; this is OP-9's cell
+            // for the type, which no storage has.
             IrType::Entries { element } => {
                 self.element(element)?;
                 Ok(Layout { size: 24, align: 8 })

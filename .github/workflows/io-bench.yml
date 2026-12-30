@@ -14,10 +14,10 @@
 #
 # The seconds of a firn image against another revision's, with the noise of a
 # twin, are the measurement `compare-firn` of wf-agents.toml (`measure/compare-firn`,
-# run by the engine on the NUC); the profile and the competitor scale run here
-# stay for a person to ask for. A run on the owner's i9-14900K needs the owner's
-# nod, since it takes the whole machine, and its timing step holds the machine's
-# other jobs off while it runs.
+# run by the engine on the NUC); the profile here stays for a person to ask for,
+# on a hosted runner. The competitor comparison (redis-bench.sh scale) and the
+# echo core-count sweep (linux-net-bench.sh scale) have no job: a hosted runner
+# cannot hold the server and client cores they need.
 name: io-bench
 
 on:
@@ -32,42 +32,29 @@ on:
         type: boolean
         default: false
       compare_revisions:
-        description: "name=revision pairs; a name ending in -twin measures the same image as its stem, a noise control"
+        description: "name=revision pairs; name further ones to compare their profiles, each revision's compiler having to accept the pinned firn-test"
         type: string
-        default: "base=cea9188d4 main=HEAD main-twin=HEAD"
-      compare_runner:
-        description: Where the firn profile and the competitor scale run, a GitHub runner or the owner's i9-14900K, a self-hosted Hyper-V virtual machine labelled 14900k
-        type: choice
-        options: [github, 14900k]
-        default: github
+        default: "main=HEAD"
       compare_cpus:
-        description: Server CPUs for the firn profile and the competitor scale run
+        description: Server CPUs for the firn profile; a hosted runner of two physical cores holds one
         type: string
-        default: "1 2"
+        default: "1"
       compare_tests:
-        description: redis-benchmark tests for the firn profile and the competitor scale run
+        description: redis-benchmark tests for the firn profile
         type: string
         default: "mset set get"
       compare_depths:
         description: Pipeline depths for the firn profile
         type: string
         default: "16 1"
-      compare_passes:
-        description: Passes of the competitor scale run (compare_competitors); probe with 2 first
-        type: string
-        default: "2"
       compare_seconds:
-        description: Seconds of the run that sizes each profile and each scale run; probe with 5 first
+        description: Seconds of the run that sizes each profile; probe with 5 first
         type: string
         default: "5"
       compare_annotate:
         description: Symbols whose instructions each profile annotates, space-separated
         type: string
         default: ""
-      compare_competitors:
-        description: Instead of comparing firn images, run redis-bench.sh scale - the pinned firn-test built by this checkout's compiler, the base image as firn-base, and Redis, Valkey, Dragonfly and Garnet - over compare_cpus
-        type: boolean
-        default: false
       compare_profile_test:
         description: The test and depth each image is profiled under
         type: string
@@ -76,26 +63,6 @@ on:
         description: Give each profile sample its DWARF-unwound callers
         type: boolean
         default: false
-      scale_echo:
-        description: Run the TCP echo core-count sweep (research/investigations/echo-scaling) on the runner compare_runner names
-        type: boolean
-        default: false
-      scale_cores:
-        description: Server core counts of the echo sweep
-        type: string
-        default: "1 2 4 8"
-      scale_rounds:
-        description: Recorded passes of the echo sweep; probe with 2 first
-        type: string
-        default: "5"
-      scale_roundtrips:
-        description: Round trips of every connection in the echo sweep; probe with 200 first
-        type: string
-        default: "2000"
-      scale_connections:
-        description: Client connections of the echo sweep, the same at every core count
-        type: string
-        default: "1024"
 
 # Every shell step runs under `bash -eo pipefail`, so a protocol that fails
 # behind `| tee` fails the step. Before this, the compiler rejecting a bench
@@ -106,7 +73,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: io-bench-${{ github.ref }}-${{ inputs.compare_runner }}
+  group: io-bench-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -117,33 +84,40 @@ env:
 jobs:
   # firn images of several revisions, the pinned firn-test built by each
   # revision's own compiler, with a flat profile of each under perf, by
-  # redis-bench.sh's compare mode at no
-  # passes; or the comparators' scale run. An investigation names its revisions
-  # and copies the tables it relies on into its record.
+  # redis-bench.sh's compare mode at no passes. An investigation names its
+  # revisions and copies the tables it relies on into its record.
   compare-firn:
     if: ${{ inputs.compare_firn }}
-    name: compare-firn (${{ inputs.compare_runner }})
-    runs-on: ${{ inputs.compare_runner == '14900k' && fromJSON('["self-hosted", "14900k"]') || 'ubuntu-24.04' }}
+    name: compare-firn
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # The self-hosted machine keeps these installed; its owner has no
-      # passwordless sudo to give a job.
       - name: Install the host toolchain, redis-benchmark and perf
-        if: ${{ runner.environment == 'github-hosted' }}
         run: |
           test -s /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
                        -o Dir::Etc::sourceparts=- \
                        -o APT::Update::Error-Mode=any --no-list-cleanup update
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
-                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang lld redis-tools
+                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends redis-tools
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
                        -o Dir::Etc::sourceparts=- install -y --no-install-recommends linux-tools-common \
             linux-tools-generic "linux-tools-$(uname -r)" || true
+          # The images are built with the pinned LLVM, as the gate's and the
+          # releases' programs are, so that the profile is of the same code;
+          # after apt-get above, which holds the package lock.
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          /usr/bin/clang --version
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
           rustup default stable
           redis-benchmark --version
 
@@ -177,16 +151,7 @@ jobs:
           images=
           for pair in $REVISIONS; do
             name=${pair%%=*}
-            stem=${name%-twin}
-            if [ "$stem" != "$name" ]; then
-              images="$images $name=$RUNNER_TEMP/compare/$stem"
-              continue
-            fi
             tree="$RUNNER_TEMP/tree-$name"
-            # A self-hosted runner keeps the checkout, and with it the
-            # registration of a previous run's worktree under a cleaned temp.
-            git worktree prune
-            rm -rf "$tree"
             git worktree add --detach "$tree" "${pair#*=}"
             echo "revision,$name,$(git -C "$tree" rev-parse HEAD)" | tee -a "$RUNNER_TEMP/compare/revisions.csv"
             cargo fetch --locked --manifest-path "$tree/compiler/Cargo.toml"
@@ -197,51 +162,20 @@ jobs:
           done
           echo "IMAGES=$images" >> "$GITHUB_ENV"
 
-      # The comparators' scale run: the pinned firn-test, built by this
-      # checkout's compiler, against the image
-      # named base and every comparator installed on the host.
-      - name: Measure firn against the comparators
-        if: ${{ inputs.compare_competitors }}
-        env:
-          OUT: ${{ runner.temp }}/compare
-          SCALE: ${{ inputs.compare_cpus }}
-          SCALE_TESTS: ${{ inputs.compare_tests }}
-          PASSES: ${{ inputs.compare_passes }}
-          SECONDS_PER_RUN: ${{ inputs.compare_seconds }}
-          WHITEFOOT_CHECK_TIMEOUT: "7200"
-        run: |
-          # On the owner's own machine this run takes it whole: the gate of the
-          # wf-agents engine holds the machine's other jobs off until this step
-          # ends.
-          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
-            gate="$HOME/.wf-agents-runner/measure-gate.sh"
-            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
-            source "$gate"
-            wait_for_a_quiet_machine
-          fi
-          make -C compiler build
-          export FIRN_BASELINE="$OUT/base"
-          {
-            echo "kernel: $(uname -srvmo)"
-            echo "cpus: $(nproc)"
-            echo "model: $(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)"
-            echo "firn-test: $(awk '$1 == "firn-test" {print $3}' .github/measure-programs.pin)"
-            for tool in redis-server valkey-server dragonfly garnet-server redis-benchmark; do
-              echo "$tool: $(command -v "$tool" || echo missing)"
-            done
-            redis-server --version; valkey-server --version; dragonfly --version 2>&1 | head -1
-          } | tee "$OUT/host.txt"
-          perl .github/run-check.pl firn/scale \
-            sh research/experiments/io-completion-bench/redis-bench.sh scale \
-            2>&1 | tee "$OUT/scale.txt"
+      # The placement rule that pins the server and the client, checked on a
+      # fabricated host before it is used.
+      - name: Check the placement against fabricated input
+        run: sh research/experiments/io-completion-bench/placement-check.sh
 
       # No pass is timed: the seconds of the images are the measurement
       # compare-firn. The mode still sizes each run to COMPARE_SECONDS of the
       # fastest image's rate, and records the profile.
       - name: Profile the images
-        if: ${{ !inputs.compare_competitors }}
         env:
           OUT: ${{ runner.temp }}/compare
+          # The client also gets CPU 0's core, which a runner of two physical
+          # cores needs to place it beside one server CPU.
+          PLACE_CLIENT_CPU0: "1"
           COMPARE_CPUS: ${{ inputs.compare_cpus }}
           COMPARE_TESTS: ${{ inputs.compare_tests }}
           COMPARE_DEPTHS: ${{ inputs.compare_depths }}
@@ -268,9 +202,7 @@ jobs:
             # that would end the step before the skip below.
             PERF=${PERF:-$(ls /usr/lib/linux-tools/*/perf /usr/lib/linux-tools-*/perf 2>/dev/null | head -1 || true)}
             if [ -n "$PERF" ]; then
-              if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
-                sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-              fi
+              sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
               export PERF
             else
               echo "no perf for this kernel; profiles skipped" | tee -a "$OUT/host.txt"
@@ -279,8 +211,14 @@ jobs:
           perl .github/run-check.pl firn/compare \
             sh research/experiments/io-completion-bench/redis-bench.sh compare \
             2>&1 | tee "$OUT/bench.txt"
+          # redis-bench.sh prints `skip,...` and exits 0 where it places or
+          # measures nothing, so a job that wrote no profile fails here.
+          if ! find "$OUT" -name 'profile-*.txt' -size +0 | grep -q .; then
+            echo "::error::no profile was written: $(grep -hE '^skip,|profiles skipped' "$OUT/bench.txt" "$OUT/host.txt" | tr '\n' ' ')"
+            exit 1
+          fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: compare-firn-${{ github.run_id }}
@@ -288,117 +226,13 @@ jobs:
             ${{ runner.temp }}/compare/*.csv
             ${{ runner.temp }}/compare/*.txt
 
-  # The TCP echo server written in Whitefoot, pinned to 1, 2, 4 and 8 CPUs
-  # against one fixed client and the two C references, by linux-net-bench.sh's
-  # scale mode; its summary judges each doubling against the criteria of
-  # research/investigations/echo-scaling/DESIGN.md. It runs on the owner's
-  # i9-14900K when compare_runner names it, where the server's performance
-  # cores and the client's efficiency cores are separate CPUs, and then needs
-  # the owner's nod: the sweep takes the whole machine.
-  scale-echo:
-    if: ${{ inputs.scale_echo }}
-    name: scale-echo (${{ inputs.compare_runner }})
-    runs-on: ${{ inputs.compare_runner == '14900k' && fromJSON('["self-hosted", "14900k"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install the host toolchain
-        if: ${{ runner.environment == 'github-hosted' }}
-        run: |
-          test -s /etc/apt/sources.list.d/ubuntu.sources
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
-                       -o Dir::Etc::sourceparts=- \
-                       -o APT::Update::Error-Mode=any --no-list-cleanup update
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
-                       -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang lld
-          rustup default stable
-
-      - name: Check the host's tools
-        run: |
-          if [ -d "$HOME/.cargo/bin" ]; then
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          missing=
-          for tool in clang ld.lld cargo rustc taskset perl python3 awk make; do
-            command -v "$tool" >/dev/null || missing="$missing $tool"
-          done
-          if [ -n "$missing" ]; then
-            echo "missing:$missing"
-            exit 1
-          fi
-
-      - name: Fetch the recorded crate dependencies
-        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-
-      # The summary's own check first: it feeds fabricated samples, and the
-      # sweep is worth running only if the summary still rejects what it
-      # must. The placement rule is checked on a fabricated host the same way.
-      - name: Check the summary and the placement against fabricated input
-        run: |
-          sh research/experiments/io-completion-bench/echo-scale-summary-check.sh
-          sh research/experiments/io-completion-bench/placement-check.sh
-
-      - name: Run the core-count sweep
-        env:
-          ROOT: ${{ github.workspace }}
-          ROUNDS: ${{ inputs.scale_rounds }}
-          WARMUP: "1"
-          SCALE_CORES: ${{ inputs.scale_cores }}
-          SCALE_CONNECTIONS: ${{ inputs.scale_connections }}
-          SCALE_ROUNDTRIPS: ${{ inputs.scale_roundtrips }}
-          WHITEFOOT_CHECK_TIMEOUT: "7200"
-        run: |
-          # On the owner's own machine this run takes it whole: the gate of the
-          # wf-agents engine holds the machine's other jobs off until this step
-          # ends.
-          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
-            gate="$HOME/.wf-agents-runner/measure-gate.sh"
-            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
-            source "$gate"
-            wait_for_a_quiet_machine
-          fi
-          export OUT="$RUNNER_TEMP/echo-scale"
-          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/compiler/target"
-          {
-            echo "revision: $(git rev-parse HEAD)"
-            echo "runner: $RUNNER_NAME ($RUNNER_ENVIRONMENT)"
-          } | tee "$RUNNER_TEMP/scale-run.txt"
-          perl .github/run-check.pl echo-scale/sweep \
-            sh research/experiments/io-completion-bench/linux-net-bench.sh scale \
-            2>&1 | tee "$RUNNER_TEMP/scale.txt"
-
-      - name: Publish the table
-        if: always()
-        run: |
-          {
-            echo '## scale-echo'
-            echo
-            echo '```text'
-            cat "$RUNNER_TEMP/scale-run.txt" 2>/dev/null
-            cat "$RUNNER_TEMP/scale.txt" 2>/dev/null || echo "the sweep did not run"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: scale-echo-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/echo-scale/raw.tsv
-            ${{ runner.temp }}/echo-scale/scale-host.txt
-            ${{ runner.temp }}/echo-scale/placements.txt
-            ${{ runner.temp }}/scale.txt
-            ${{ runner.temp }}/scale-run.txt
-
   bench-linux:
-    if: ${{ !inputs.compare_windows_workers && !inputs.compare_firn && !inputs.scale_echo }}
+    if: ${{ !inputs.compare_windows_workers && !inputs.compare_firn }}
     name: bench-linux (ubuntu-24.04)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the host toolchain
         run: |
@@ -413,7 +247,8 @@ jobs:
           rustup default stable
           cargo --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: bench-cache
         with:
           path: |
             ~/.cargo/registry
@@ -491,7 +326,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-linux
@@ -499,6 +334,15 @@ jobs:
             host.txt
             bench.txt
             bench-net.txt
+
+      - uses: ./.github/actions/cache-save
+        if: steps.bench-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-linux-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}
 
   # The read-dominated tables, on hosts the maintainer's machine cannot stand
   # in for. The macOS job matters twice over: its numbers are the first clean
@@ -513,12 +357,12 @@ jobs:
   # not known in advance; a table whose probe refused the label says so on its
   # own label line.
   bench-linux-read:
-    if: ${{ !inputs.compare_windows_workers && !inputs.compare_firn && !inputs.scale_echo }}
+    if: ${{ !inputs.compare_windows_workers && !inputs.compare_firn }}
     name: bench-linux-read (ubuntu-24.04)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the host toolchain
         run: |
@@ -533,7 +377,8 @@ jobs:
           rustup default stable
           cargo --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: read-cache
         with:
           path: |
             ~/.cargo/registry
@@ -587,7 +432,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-linux-read
@@ -595,13 +440,22 @@ jobs:
             host-read.txt
             bench-read.txt
 
+      - uses: ./.github/actions/cache-save
+        if: steps.read-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-linux-read-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}
+
   bench-macos-read:
-    if: ${{ !inputs.compare_windows_workers && !inputs.compare_firn && !inputs.scale_echo }}
+    if: ${{ !inputs.compare_windows_workers && !inputs.compare_firn }}
     name: bench-macos-read (macos-15)
     runs-on: macos-15
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the host toolchain
         run: |
@@ -610,7 +464,8 @@ jobs:
           rustup default stable
           cargo --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: files-cache
         with:
           path: |
             ~/.cargo/registry
@@ -675,7 +530,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-macos-read
@@ -683,6 +538,15 @@ jobs:
             host-read.txt
             bench-read.txt
             bench-many.txt
+
+      - uses: ./.github/actions/cache-save
+        if: steps.files-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-macos-read-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}
 
   # The Windows measurement protocol is deliberately one job, not three
   # independent timing jobs. Every candidate/reference pair runs on the same
@@ -694,12 +558,12 @@ jobs:
   # worker and a used, fully reaped IOCP path. C2 has ordinary synchronous call
   # boundaries; no cross-call completion overlap or speed threshold is required.
   bench-windows:
-    if: ${{ !inputs.compare_firn && !inputs.scale_echo }}
+    if: ${{ !inputs.compare_firn }}
     name: bench-windows-measured (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Record the installed toolchain
         shell: pwsh
@@ -710,7 +574,8 @@ jobs:
           rustc.exe --version
           cargo.exe --version
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: windows-cache
         with:
           path: |
             ~/.cargo/registry
@@ -753,7 +618,7 @@ jobs:
               Add-Content $env:GITHUB_STEP_SUMMARY
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-windows-measured
@@ -763,3 +628,12 @@ jobs:
             ${{ runner.temp }}\whitefoot-windows-bench\mixed-observer.txt
             ${{ runner.temp }}\whitefoot-windows-bench\raw.tsv
             ${{ runner.temp }}\whitefoot-windows-bench\summary.md
+
+      - uses: ./.github/actions/cache-save
+        if: steps.windows-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            compiler/target
+          key: bench-windows-${{ hashFiles('compiler/Cargo.lock') }}-${{ github.sha }}

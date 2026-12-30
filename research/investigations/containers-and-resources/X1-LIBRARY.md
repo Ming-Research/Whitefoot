@@ -1326,8 +1326,8 @@ pair instead. This is a deduction from the balancing in
 
 **Not measured.** The cost of one descent per step against the callback walk
 was not timed. Firn's sorted-set range commands (`ZRANGE` with `LIMIT`,
-`ZREVRANGE`, `ZRANGEBYSCORE`) and `ZRANK` are to be compared on the i9-14900K
-with Firn's `redis-bench compare` when Firn adopts a Whitefoot release that
+`ZREVRANGE`, `ZRANGEBYSCORE`) and `ZRANK` are to be compared in a measurement
+on the NUC, which has no piece for them yet, when Firn adopts a Whitefoot release that
 carries the cursor; a range command measured materially slower than its earlier
 node walk would reopen the comparison.
 

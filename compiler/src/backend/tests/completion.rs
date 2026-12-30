@@ -298,16 +298,6 @@ fn the_compiler_owned_c_units_compile_in_the_default_dialect() {
         ),
         ("completion/bridge.h", crate::COMPLETION_BRIDGE_HEADER),
         (
-            "completion/snapshot_export.h",
-            crate::SNAPSHOT_EXPORT_HEADER,
-        ),
-        ("completion/fork_capsule.h", crate::FORK_CAPSULE_HEADER),
-        (
-            "completion/snapshot_export.c",
-            crate::SNAPSHOT_EXPORT_SOURCE,
-        ),
-        ("completion/fork_capsule.c", crate::FORK_CAPSULE_SOURCE),
-        (
             "completion/linux_io_uring.h",
             crate::COMPLETION_LINUX_IO_URING_HEADER,
         ),
@@ -831,10 +821,6 @@ fn linked_c_units_avoid_identifiers_the_host_compiler_predefines() {
     for (name, source) in [
         ("heap.c", crate::HEAP_SOURCE),
         ("bridge.c", crate::COMPLETION_BRIDGE_SOURCE),
-        ("snapshot_export.c", crate::SNAPSHOT_EXPORT_SOURCE),
-        ("snapshot_export.h", crate::SNAPSHOT_EXPORT_HEADER),
-        ("fork_capsule.c", crate::FORK_CAPSULE_SOURCE),
-        ("fork_capsule.h", crate::FORK_CAPSULE_HEADER),
         ("stop_signals.c", crate::COMPLETION_STOP_SIGNALS_SOURCE),
         ("concurrent_map.c", crate::CONCURRENT_MAP_SOURCE),
         ("keyed_table.c", crate::KEYED_TABLE_SOURCE),
@@ -877,7 +863,8 @@ fn linked_c_units_avoid_identifiers_the_host_compiler_predefines() {
 
 /// The frame records a statement keeps for the runtime are reserved at the
 /// sizes the runtime defines and asserts (compiler/waiting-contexts/state-locks),
-/// and a shared object's state begins where the runtime puts it.
+/// a shared object's state begins where the runtime puts it, and the runtime
+/// knows an entries selection to read by the position the emitter gives it.
 #[test]
 fn frame_record_sizes_are_the_runtime_s_own() {
     let defined = |name: &str| -> u64 {
@@ -898,6 +885,10 @@ fn frame_record_sizes_are_the_runtime_s_own() {
         defined("WF_TABLE_HOLD_SIZE"),
         crate::backend::TABLE_HOLD_SIZE
     );
+    assert_eq!(
+        defined("WF_TABLE_READ_FIRST"),
+        crate::backend::TABLE_READ_FIRST
+    );
     assert_eq!(defined("WF_WATCH_SIZE"), crate::backend::WATCH_SIZE);
     assert_eq!(
         defined("WF_WAKE_TEST_SIZE"),
@@ -907,4 +898,18 @@ fn frame_record_sizes_are_the_runtime_s_own() {
         defined("WF_SHARED_STATE_OFFSET"),
         crate::backend::SHARED_STATE_OFFSET
     );
+    for (name, flag) in [
+        ("WF_TABLE_READS", crate::backend::TABLE_READS),
+        ("WF_TABLE_STAYS_ABSENT", crate::backend::TABLE_STAYS_ABSENT),
+        ("WF_TABLE_PRESENT_ONLY", crate::backend::TABLE_PRESENT_ONLY),
+        ("WF_TABLE_FIRST", crate::backend::TABLE_FIRST),
+    ] {
+        let defined = format!("{name} = {flag}");
+        assert!(
+            crate::COMPLETION_BRIDGE_HEADER
+                .lines()
+                .any(|line| line.trim().trim_end_matches(',') == defined),
+            "bridge.h defines {defined}"
+        );
+    }
 }

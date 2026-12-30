@@ -1,5 +1,6 @@
 import Whitefoot.Summaries
-import Whitefoot.Value
+import Whitefoot.Float
+import Whitefoot.Scalars
 
 /-!
 # Value equality (OP-16)
@@ -10,14 +11,9 @@ equality types.
 
 namespace Kernel
 
-/-- Whether an integer lies in the range of its width and signedness. -/
-def inRange (bits : Nat) (signed : Bool) (x : Int) : Bool :=
-  if signed then decide (-((2 : Int) ^ (bits - 1)) ≤ x ∧ x < (2 : Int) ^ (bits - 1))
-  else decide (0 ≤ x ∧ x < (2 : Int) ^ bits)
-
 mutual
 /-- The values of a type, over the machine's values [EXEC-1]: an integer in
-its range, a float's encoding of its format's width, `unit`, a struct's fields
+its range, an encoding of a value of its format for a float, `unit`, a struct's fields
 in order, an enum's variant tag and its
 payload fields, a constant-capacity array's elements, a cell holding its
 content in one allocation, and a handle for a type whose release ends one. A
@@ -25,28 +21,28 @@ fieldless opaque struct has one value, the empty node. -/
 inductive HasType (inv : Inventory) : Ty → Owned → Prop where
   | int (bits : Nat) (signed : Bool) (x : Int) :
       inRange bits signed x = true → HasType inv (.int bits signed) (.int bits signed x)
-  | float (bits : Nat) (x : Nat) :
-      (bits = 32 ∨ bits = 64) → x < 2 ^ bits → HasType inv (.float bits) (.float bits x)
+  | float (f : FloatFmt) (bits : Nat) (x : Nat) :
+      f.width = bits → isFloatValue f x = true → HasType inv (.float bits) (.float bits x)
   | unit : HasType inv .unit .unit
-  | struct_ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl) (ps : Parts) :
-      inv.find? d = some decl → (rowOf inv (.named d ts cs)).parts = .fieldsOwned →
-      PartsTyped inv (decl.fields.map fun f => f.ty.subst ts cs) ps →
-      HasType inv (.named d ts cs) (.agg false 0 ps)
-  | fieldless (d : DeclId) (ts : List Ty) (cs : List CArg) :
-      (rowOf inv (.named d ts cs)).parts = .noStep →
-      (rowOf inv (.named d ts cs)).layout ≠ .na →
-      HasType inv (.named d ts cs) (.agg false 0 .nil)
-  | enum_ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl) (tag : Nat) (v : Variant)
+  | struct_ (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) (decl : Decl) (ps : Parts) :
+      inv.find? d = some decl → (rowOf inv (.named d ts cs fs)).parts = .fieldsOwned →
+      PartsTyped inv (decl.fields.map fun f => f.ty.subst ts cs fs) ps →
+      HasType inv (.named d ts cs fs) (.agg false 0 ps)
+  | fieldless (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+      (rowOf inv (.named d ts cs fs)).parts = .noStep →
+      (rowOf inv (.named d ts cs fs)).layout ≠ .na →
+      HasType inv (.named d ts cs fs) (.agg false 0 .nil)
+  | enum_ (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) (decl : Decl) (tag : Nat) (v : Variant)
       (ps : Parts) :
-      inv.find? d = some decl → (rowOf inv (.named d ts cs)).parts = .payloadFieldsOwned →
-      decl.variants[tag]? = some v →
-      PartsTyped inv (v.fields.map fun f => f.ty.subst ts cs) ps →
-      HasType inv (.named d ts cs) (.agg false tag ps)
+      inv.find? d = some decl → (rowOf inv (.named d ts cs fs)).parts = .payloadFieldsOwned →
+      (decl.variantsByTag d)[tag]? = some v →
+      PartsTyped inv (v.fields.map fun f => f.ty.subst ts cs fs) ps →
+      HasType inv (.named d ts cs fs) (.agg false tag ps)
   | array (e : Ty) (n : Nat) (ps : Parts) :
       PartsTyped inv (List.replicate n e) ps →
-      HasType inv (.named (.prelude "Array") [e] [.lit n]) (.arrayParts n ps)
+      HasType inv (.named (.prelude "Array") [e] [.lit n] []) (.arrayParts n ps)
   | box (e : Ty) (v : Owned) :
-      HasType inv e v → HasType inv (.named (.prelude "Box") [e] []) (.agg true 0 (.full v .nil))
+      HasType inv e v → HasType inv (.named (.prelude "Box") [e] [] []) (.agg true 0 (.full v .nil))
   | handle (t : Ty) (o : ObjId) :
       (rowOf inv t).release = .handle → HasType inv t (.handle o)
 

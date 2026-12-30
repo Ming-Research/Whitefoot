@@ -50,6 +50,7 @@ pub(super) fn is_stored_aggregate(program: &IrProgram, ty: IrType) -> Result<boo
         | IrType::Segments { .. }
         | IrType::KeySet
         | IrType::Entries { .. }
+        | IrType::EntriesReference { .. }
         | IrType::Window { capacity: None, .. }
         | IrType::Range { .. }
         | IrType::Run { .. }
@@ -1126,7 +1127,7 @@ impl FlowInstruction {
                 };
                 let exposed = match operation {
                     IrOperation::AddressOf { value, .. } => Some(index(*value)),
-                    IrOperation::SliceFromRun { run } => Some(index(*run)),
+                    IrOperation::SliceFromRun { run, .. } => Some(index(*run)),
                     _ => None,
                 };
                 (Some(index(*result)), reuse, exposed)
@@ -1715,7 +1716,7 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("lex")
         };
         let TerminalOutcome::Complete(classified) =
-            classify_terminals(&lexed, ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
+            classify_terminals(&lexed, crate::ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
         else {
             panic!("terminals")
         };
@@ -1733,7 +1734,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
             panic!("resolve")
         };
-        let checked = match check_semantics(&resolved) {
+        let checked = match check_semantics(&resolved, crate::VerdictScope::Bundle) {
             SemanticOutcome::Complete(checked) => checked,
             other => panic!("semantics: {other:?}"),
         };

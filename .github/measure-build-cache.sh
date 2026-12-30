@@ -5,9 +5,9 @@
 # keeps nothing from one slice to the next, and a cold build of the compiler is
 # the largest cost of a slice, so a script builds a compiler through
 # `measure_tree`, which keeps each build under the machine's own cache directory
-# and builds a commit once. The engine runs one slice at a time on a machine it
-# has emptied, so two slices never write the cache at once and the cache takes
-# no lock.
+# and builds a commit once. Callers that use the shared cache hold the host
+# reservation for the phase, before reading or writing entries. The workflow
+# acquires it outside this helper, also for measurements on older revisions.
 #
 #   . .github/measure-build-cache.sh
 #   tree=$(measure_tree COMMIT [OVERLAY_COMMIT OVERLAY_PATH])

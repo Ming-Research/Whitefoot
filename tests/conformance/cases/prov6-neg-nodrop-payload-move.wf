@@ -1,0 +1,15 @@
+nodrop enum Parcel {
+  Packed(value: Box<u64>);
+}
+
+fn take(parcel: Parcel) -> result: Box<u64> pure {
+  match &parcel {
+    Packed(..) => {
+      return move parcel.Packed.value;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

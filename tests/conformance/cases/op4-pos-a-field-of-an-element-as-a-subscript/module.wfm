@@ -1,0 +1,6 @@
+public struct Node {
+  public readonly parent: u64;
+  public readonly count: u64;
+}
+
+public fn main() -> status: std::process::ExitStatus pure doc "Runs the case.";

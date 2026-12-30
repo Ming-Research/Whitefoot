@@ -19,6 +19,10 @@ the change was merged (item 806).
   repository's cache, which has a cap of 10 GB and evicts the least recently used entry, so the entry the others
   restore from would be evicted by the churn. A saving rule of one entry per change of `main` keeps the set small, and
   a run rebuilds its own difference from `main`.
+- The rule above has since changed. The keep step `Name the build to keep` in `.github/workflows/proof.yml` no longer
+  tests whether an engine request started the run: a run on `main` whose formal build passed keeps its build under its
+  tree's key (`.github/proof-sources.pl`, `keep`), unless the restored entry already holds that tree's passed build. The
+  step runs only where `github.ref == 'refs/heads/main'`, so every other run still restores and never saves.
 - The build stage runs under the label `proof-build-cached` when a directory was restored and `proof-build` when not
   (`WHITEFOOT_PROOF_CACHE`, `.github/proof-check.sh`), each with its own row in `.github/time-budgets.txt`.
 - A run that restored a directory first deletes the built files of every module that has no source file any more, so
@@ -247,15 +251,17 @@ and a budget row by that:
 |---|---|---|
 | nothing restored | `proof-build` | `proof-build` |
 | restored, with a record of the restored directory's sources, and `3k <= n` | `proof-build-cached` | `proof-build-cached` |
-| restored, and `3k > n` or no record | `proof-build-cached-wide` | `proof-build` (`run-check.pl --row proof-build`) |
+| restored, and `3k > n` or no record | `proof-build-cached-wide` | `proof-build-cached-wide` (item 1610; `proof-build` before) |
 
 `n` is the number of module files (every `*.lean` under `proof/` outside `.lake`, without `lakefile.lean`). `k` counts
 the modules whose source differs from the record or is absent from it, with every module that imports one of them,
 directly or not, read from the `import` lines. The record is `proof/.lake/whitefoot-sources`, one line `SHA-1 PATH` for
 each module file, which a build stage that passed writes and one that failed deletes; it is saved with the directory.
-A wide build is a part of the work of a build from nothing, so the row of a build from nothing bounds it; it keeps its
-own label so that the row of `proof-build` is recomputed from builds from nothing only (`.github/recompute-time-budgets.py`
-groups by label). Lake's own `--no-build` cannot give the count: it exited 3 and named 5 to 13 modules whatever the edit
+A wide build was held to the row of a build from nothing, as a part of its work, and kept its own label so that the row
+of `proof-build` was recomputed from builds from nothing only (`.github/recompute-time-budgets.py` groups by label). Item
+1610 gave it a row of its own: builds from nothing are rare, so that row could never reach the 20 readings a class needs,
+while wide builds are the most frequent stage (402 of 503 readings in 25 hours), so a row of their own follows the model as
+it grows (`lean-stage-budgets.md`, "Lean stage readings after the model grew"). Lake's own `--no-build` cannot give the count: it exited 3 and named 5 to 13 modules whatever the edit
 (above). The threshold is a third of the modules, the owner's choice among the ways to split the row: the replayed merges and
 edits that rebuilt at most a third took 1% to 27% of their machine's build from nothing, those that rebuilt between a third
 and a half 25% to 36%, and more than half 34% to 65% (the table above), so no measured break lies at a third; the share
@@ -834,6 +840,24 @@ candidate spent 1.230 s more on cleanup and 2.410 s less on the build. The sum
 of the three phases fell by 1.280 s in this run. The sample covers an exact
 cache hit on one runner, with the baseline run first.
 
+## The present policy (item 1820, 2026-12-23)
+
+[Where a Lean check starts](lean-build-starts.md) has the comparison this rests
+on. An entry is named by the runner's system, the hash of the toolchain and
+lakefile and the Git tree of `proof/`, so that it can be found from any commit.
+A check starts from the entry of its commit's history whose modules to rebuild
+last took the least time, or from one of main's history where it has none.
+`proof.yml` keeps each passed build of a run on main's ref, the engine's check
+before a merge included. `fast.yml` keeps its cold and wide builds, and of a
+failed one the modules it finished. Formal checks start only from builds of
+`proof.yml`. The repository's cache limit was 30 GB, raised from GitHub's free
+10 GB on 2026-12-23. See the
+[later increase](../lean-cache-size/README.md#the-limit-on-2026-12-29).
+It needs a budget for the space above 10 GB, since GitHub
+makes the cache read-only once the budget is spent. The organization's Actions
+budget is 5 USD a month and stops use beyond it. The policies in the sections above and below are the
+earlier ones.
+
 ## A fast build shared within one work
 
 Two fast checks of W505 restored the same main entry. The checked commits
@@ -843,16 +867,46 @@ The first took [289.51 s](https://github.com/Ming-Research/Whitefoot/actions/run
 and the second [303.45 s](https://github.com/Ming-Research/Whitefoot/actions/runs/49094496386).
 An entry for each request would repeat the same data.
 
-A fast check now tries the exact main key, then one key for its work, runner OS,
-Lean toolchain and lakefile, then the newest compatible main entry. It saves the
-first cold or broad build only when all six stages pass. A narrow build,
-a check without a work number and a hit on the work key save nothing.
-The work entry has no commit suffix. Later edits leave that entry in place
-until GitHub evicts it. Lake still checks the current inputs and the script
-still prunes deleted modules. Formal checks read only the main namespace.
+The first work-cache policy tried the exact main key, then one key for the
+work, runner OS, Lean toolchain and lakefile, then the newest compatible main
+entry. It saved the first cold or broad build after all six stages passed.
+Later edits left that entry in place until GitHub evicted it. The
+[source-specific policy](lean-rebuilds.md#checking-source-specific-work-caches)
+allows several builds for the same work and configuration. Lake checks the
+current inputs, the script prunes deleted modules and formal checks read only
+the main namespace.
 
 To repeat the comparison, dispatch `fast.yml` twice on the same workflow revision
 with `runner=github`, `work=505`, `checks=["proof"]` and distinct call names.
 Use the two commits above in order. In `gh run view RUN --log` compare the
 matched key, modules to rebuild and the seconds on the `END proof-build` lines.
 The second build should have no changed modules and run all six stages.
+
+## The build's time limit in the fast check (item 1522)
+
+The fast check's `proof` step stopped every stage at 900 s (`WHITEFOOT_CHECK_TIMEOUT`) in a job of 20 minutes.
+A broad rebuild of a change below the models' common imports (550 or more of about 590 modules)
+was stopped at 900 s with exit 124 and no failed module on AMD EPYC 7763 hosts
+(runs 50476219879, 50477841068, 50482162835, 50484826454, 50491354056), and took 617 to 801 s on other CPU models
+(runs 50486238120, 50479465332, 50487397716, 50496416037, 50497632470), 882 s on one commit
+and 902.099 s in the run 50495492059, which the limit stopped.
+Those runs are the reports of the work's observations; the engine's records of the fast check's `proof` job
+(4,332 rows, queried on 2026-12-19) show that the 15 longest jobs, 1,028 to 1,079 s, all failed in the step `proof`:
+a build stopped at 900 s leaves 128 to 179 s for the rest of the job: checkout, toolchain install, cache restore,
+the other stages and the upload (a reading of those totals, not a timing of each step).
+The 2,526 recorded `Test results` jobs took at most 47 s after at most 63 s of queue.
+
+The build stage's limit is now 1,260 s (21 minutes) in the fast check, the other five stages keep 900 s, and the job
+has 24 minutes. A build that uses its whole limit then leaves 3 minutes for the rest of the job, about the 128 to
+179 s seen. `proof.yml` sets no `WHITEFOOT_CHECK_TIMEOUT`, so its stages keep `run-check.pl`'s 1,800 s in a job of
+30 minutes, and it is unchanged. A job that runs its whole 24 minutes, followed by the `Test results` job (up to 47 s after up to 63 s of queue),
+can pass the engine's 25-minute limit for the whole request; only a build that is close to its own limit does that.
+
+**The stop now follows the budget (item 1737, 2026-12-22).** A restored build's budget is a cell times its estimate
+plus 30 s over 100 s, so it grows with the rebuild: the largest cell, 245 s, at the whole model's estimate of 1,133 s
+gives 2,850 s, far past the 1,260 s above, and run 51087839293 built for 1,226.6 s against a budget of 1,993 s. The
+build stage now stops at the later of its workflow's limit (1,260 s here, 1,800 s in `proof.yml`) and 300 s past its
+budget, so that a slow build is reported over budget before it is stopped. A fixed larger stop would be passed by the
+budget after about 5% more model. The `proof` jobs of both workflows have 90 minutes, and the engine waits 95 minutes
+for a fast request (170 since item 2051, [lean-split-fast.md](lean-split-fast.md)) and 100 for a full workflow (170 since
+item 2038, [lean-split-build.md](lean-split-build.md)).

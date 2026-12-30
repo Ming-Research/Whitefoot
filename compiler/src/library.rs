@@ -43,10 +43,6 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
         include_str!("../../lib/std/process/module.wfm"),
     ),
     (
-        "std/snapshot/module.wfm",
-        include_str!("../../lib/std/snapshot/module.wfm"),
-    ),
-    (
         "std/collections/vector/module.wfm",
         include_str!("../../lib/std/collections/vector/module.wfm"),
     ),
@@ -96,6 +92,10 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The symbol base of `release_map_reserve`, whose call needs no hold of the
+/// map it names.
+pub(crate) const MAP_RESERVE_RELEASE: &str = "std.process.release_map_reserve";
+
 /// The standard library's modules in the order its graph registers them,
 /// each with its path and its dependencies' paths [MOD-1]. The graph record
 /// is the library's own statement of them, and a test holds this table to
@@ -107,7 +107,6 @@ pub(crate) const MODULES: &[(&str, &[&str])] = &[
     ("fs", &["io", "text"]),
     ("net", &["io", "time"]),
     ("process", &["io", "text", "fs", "time"]),
-    ("snapshot", &["time"]),
     ("collections::vector", &[]),
     ("collections::deque", &[]),
     ("collections::slab", &[]),
@@ -116,8 +115,9 @@ pub(crate) const MODULES: &[(&str, &[&str])] = &[
     ("collections::ordered_map", &[]),
 ];
 
-/// The standard library's modules as registered modules: its graph's rows
-/// in order, `offset` places after the modules that precede them [MOD-10].
+/// The standard library's modules as registered modules: its graph's rows in
+/// order, `offset` places after the modules that precede them
+/// [MOD-10].
 pub(crate) fn modules(offset: usize) -> Vec<crate::ModuleRecord> {
     let path = |text: &str| -> Vec<String> { text.split("::").map(str::to_owned).collect() };
     MODULES
@@ -128,9 +128,7 @@ pub(crate) fn modules(offset: usize) -> Vec<crate::ModuleRecord> {
                 path(module),
                 dependencies
                     .iter()
-                    .filter_map(|dependency| {
-                        MODULES.iter().position(|(other, _)| other == dependency)
-                    })
+                    .filter_map(|dependency| MODULES.iter().position(|(other, _)| other == dependency))
                     .filter_map(|index| crate::ModuleId::from_index(offset + index))
                     .collect(),
             )
@@ -245,31 +243,12 @@ pub(crate) fn records(
 /// modules whose functions have no Whitefoot definition, the build supplying
 /// each from the runtime units.
 pub(crate) const HOST_MODULES: &[&str] = &[
-    "time", "io", "text", "fs", "net", "process", "snapshot",
+    "time", "io", "text", "fs", "net", "process",
 ];
 
 /// Reports whether a standard library module at `path` is a host module.
 pub(crate) fn is_host_module(path: &[String]) -> bool {
     matches!(path, [single] if HOST_MODULES.contains(&single.as_str()))
-}
-
-/// The self-changing host handles [PRE-2], each as its host module's path
-/// below the standard library and its name: through each, a host function
-/// observes a value the host changes with no write by the program, so an
-/// atomic statement's guard reads none of them [SHARE-2].
-pub(crate) const SELF_CHANGING_HOST_HANDLES: &[(&str, &str)] = &[
-    ("time", "Clock"),
-    ("time", "WallClock"),
-    ("process", "MemoryMeter"),
-    ("io", "HandleFactory"),
-];
-
-/// Reports whether the declaration `name` of the host module at `path` is a
-/// self-changing host handle [PRE-2].
-pub(crate) fn is_self_changing_host_handle(path: &[String], name: &str) -> bool {
-    matches!(path, [single] if SELF_CHANGING_HOST_HANDLES
-        .iter()
-        .any(|(module, handle)| single == module && name == *handle))
 }
 
 /// The standard library module a record belongs to and its role: the
@@ -287,36 +266,7 @@ pub(crate) fn record_module(logical: &str) -> Option<(Vec<String>, crate::Source
 
 #[cfg(test)]
 mod tests {
-    use super::{GRAPH, HOST_MODULES, RECORDS, SELF_CHANGING_HOST_HANDLES};
-
-    /// Selecting the snapshot interface also selects time's ordinary owners,
-    /// without pulling unrelated host modules into the source bundle.
-    #[test]
-    fn snapshot_selects_its_declared_time_dependency() {
-        let inputs = [crate::SourceInput::new(
-            "witness.wf",
-            b"alias SnapshotJob = std::snapshot::Job;\n",
-        )];
-        let (records, modules) = super::bundle_part(&inputs).expect("a library selection");
-        assert_eq!(
-            records
-                .iter()
-                .map(crate::SourceInput::display_path)
-                .collect::<Vec<_>>(),
-            [
-                "witness.wf",
-                "std/time/module.wfm",
-                "std/snapshot/module.wfm"
-            ]
-        );
-        let snapshot = modules
-            .iter()
-            .find(|module| module.is_at(crate::Package::Standard, &["snapshot".to_owned()]))
-            .expect("the snapshot module is registered");
-        assert_eq!(snapshot.dependencies().len(), 1);
-        let time = &modules[snapshot.dependencies()[0].index()];
-        assert!(time.is_at(crate::Package::Standard, &["time".to_owned()]));
-    }
+    use super::{GRAPH, HOST_MODULES, RECORDS};
 
     /// [PRE-2] Every host module's interface record passes the ordinary
     /// checks: its signatures name source types, each function writes its
@@ -484,11 +434,11 @@ mod tests {
     fn the_host_modules_are_the_specification_text() {
         let spec = crate::spec::ACTIVE_KERNEL_SPEC_TEXT;
         let section = spec
-            .split("\n[PRE-2] ")
+            .split("\n## B. Host module interfaces\n")
             .nth(1)
-            .expect("the specification states PRE-2");
-        let fences: Vec<&str> = section.split("```\n").skip(1).step_by(2).collect();
-        let rows = fences.first().expect("PRE-2 states the graph rows");
+            .expect("the specification has appendix B");
+        let rows = section.split("```\n").nth(1).expect("PRE-2 states the graph rows");
+        assert_eq!(rows.lines().count(), HOST_MODULES.len());
         for row in rows.lines() {
             assert!(
                 GRAPH.lines().any(|line| line == row),
@@ -508,50 +458,6 @@ mod tests {
                 .and_then(|rest| rest.split("```\n").next())
                 .expect("PRE-2 states every host module's record");
             assert_eq!(stated, *text, "{path} is the PRE-2 text");
-        }
-    }
-
-    /// [PRE-2] the checker's self-changing host handles are exactly the rows
-    /// of the specification's table, and each is a fieldless opaque struct
-    /// its host module's record declares, so a row added to one list and not
-    /// the other, or a misspelled handle that would match nothing, fails.
-    #[test]
-    fn the_self_changing_host_handles_are_the_specification_table() {
-        let spec = crate::spec::ACTIVE_KERNEL_SPEC_TEXT;
-        let table = spec
-            .split("| Self-changing host handle |")
-            .nth(1)
-            .expect("PRE-2 states the self-changing host handles");
-        let stated: Vec<(String, String)> = table
-            .lines()
-            .skip(2)
-            .take_while(|line| line.starts_with('|'))
-            .map(|line| {
-                let cell = line.split('|').nth(1).expect("a table cell").trim();
-                let path = cell
-                    .strip_prefix("`std::")
-                    .and_then(|rest| rest.strip_suffix('`'))
-                    .expect("a handle cell names `std::module::Name`");
-                let (module, name) = path.split_once("::").expect("module and name");
-                (module.to_owned(), name.to_owned())
-            })
-            .collect();
-        let carried: Vec<(String, String)> = SELF_CHANGING_HOST_HANDLES
-            .iter()
-            .map(|(module, name)| ((*module).to_owned(), (*name).to_owned()))
-            .collect();
-        assert_eq!(stated, carried);
-        for (module, name) in SELF_CHANGING_HOST_HANDLES {
-            assert!(HOST_MODULES.contains(module), "{module} is a host module");
-            let path = format!("std/{module}/module.wfm");
-            let (_, text) = RECORDS
-                .iter()
-                .find(|(record, _)| *record == path)
-                .expect("every host module is carried");
-            assert!(
-                text.contains(&format!("public opaque nocopy struct {name} {{\n}}\n")),
-                "{path} declares {name} as a fieldless opaque struct"
-            );
         }
     }
 }

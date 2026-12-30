@@ -1,0 +1,18 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum Both<T, U> {
+  Pair(first: T, second: U);
+}
+
+fn first_of<T, U>(both: Both<T, U>) -> result: T pure {
+  match &both {
+    Pair(..) => {
+      return move both.Pair.first;
+    }
+  }
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

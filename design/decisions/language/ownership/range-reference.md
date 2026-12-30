@@ -13,6 +13,10 @@ A range is separated by the judgment all paths share, and from a window's append
 - rejected: an agent proposed classing an index, an append slot or free slots beside a range with the pairs that overlap at every position, so no call compares them; the owner rejected it, because some values separate such a pair, so a call could pass a read range that holds the written slot.
 - replaced: A shared child view of an exclusive view, with the parent frozen against element writes while the child lived, was on main; the owner changed it, because with no permission marker a second range over the same storage is just a second path, and path overlap decides every access.
 
+### decision overlapping-ranges-compare-no-element
+Elements of two ranges are compared only where the ranges are identical, so a write through one range renews every element read through a range that partly overlaps it.
+- rejected: an agent proposed comparing them by their positions in the base; the architect rejected it for the owner, because no surveyed program needs it, a read from the base keeps the fact, and the relation that also judges validity and permission would need more proof at each comparison.
+
 ### decision functions-never-return-ranges
 A function never returns a range reference; a helper that selects part of a storage returns indices with their bounds in `ensures`, and the caller forms the range.
 - replaced: A view result with a declared origin ceiling, each result of one call in its own region, was on main; the owner changed it, because the caller already holds the path the range is formed from, so one address computation replaces the machinery that made a returned view's origin known.
@@ -35,3 +39,7 @@ A selected segment or page is a direct base for its length read and for element 
 The referent `r^` of a range reference is admitted only as the base of an element subscript, a range step or its `len`; any other use, `&r^` included, is refused with repairs.
 - rejected: an agent proposed forming a second range reference from `&r^`; the owner rejected it, because it adds a second spelling of `let q = r;`.
 - rejected: an agent proposed giving `&r^` the first element; the owner rejected it, because nothing in the spelling selects the first element.
+
+### decision all-selectors-are-identical-steps
+Two `all` selectors are identical path steps across formations, and each reference captures its own length.
+- rejected: an agent proposed comparing indices only under a shared formation of `all`; the owner rejected it, because separate selections use the same element order and would lose both calls on distinct windows and preservation of references to other elements.

@@ -1,0 +1,58 @@
+const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
+
+fn weigh(entries: &Entries<u8>, rounds: u64) -> result: u64 reads(entries) {
+  let left = rounds;
+  let sum = 0_u64;
+  loop {
+    if left == 0_u64 {
+      break;
+    }
+    set left = left - 1_u64;
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: byte) => {
+          let wide = cvt::<u8, u64>(byte^);
+          set sum = sum +wrap wide;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return sum;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  for (low in 0_u64..16_u64) {
+    for (high in low..17_u64) {
+      key_set_insert(keys: keys, key: &letters[low..high]);
+    }
+  }
+  return unit;
+}
+
+fn pair(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  let count = weigh(entries: entries, rounds: 2000_u64);
+  fill(keys: other);
+  return count;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 64_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: &letters[0_u64..1_u64]);
+  atomic t = &store {
+    set t^[&letters[0_u64..1_u64]] = Some<u8>(value: 3_u8);
+  }
+  let other = key_set_new(capacity: 2_u64);
+  let seen = 0_u64;
+  atomic t = &store {
+    set seen = pair(m: t, keys: &keys, other: &other);
+  }
+  if seen == 6000_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}

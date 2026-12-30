@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.LaunchAccesses
+import Whitefoot.OverlapCasePremisesWalk
 import Fixtures.ConcurrencyLemmas
 import Fixtures.OverlapCase
 
@@ -49,23 +51,89 @@ def endsIn (taken : Bool) : Env :=
 /-! ## What the executions reach
 
 Under both choices: no strand is stuck and no trace races; no machine has
-an object or a strand with a pending step, so no step is of the class
-objects; every member is the root's, so no member starts a site of its own
+an object, and each step a strand owes is the release of a value with no
+handle, which an assignment displaced and which is of the class objects; every member is the root's, so no member starts a site of its own
 and none waits at a join; the taken choice takes the site. -/
+
+/-- Whether each step a strand owes is the release of a value with no handle. -/
+def owesHandleFree (m : Machine SourcePt) : Bool :=
+  m.strands.all fun st => st.pending.all fun
+    | .release p walk =>
+      match m.store.get? p with
+      | some (.owned v) => v.handles.isEmpty && (walk v).isEmpty
+      | _ => false
+    | _ => false
 
 #guard Probe.Determinism.safe overlapCaseCode ({} : Env).unordered 20
 #guard Probe.Determinism.safe overlapCaseCode overlapTaken.unordered 20
 #guard (machinesOf overlapCaseCode {}).all fun m => m.objects.isEmpty
 #guard (machinesOf overlapCaseCode overlapTaken).all fun m => m.objects.isEmpty
-#guard (machinesOf overlapCaseCode {}).all fun m => m.strands.all (·.pending.isEmpty)
-#guard (machinesOf overlapCaseCode overlapTaken).all fun m => m.strands.all (·.pending.isEmpty)
+#guard (machinesOf overlapCaseCode {}).all owesHandleFree
+#guard (machinesOf overlapCaseCode overlapTaken).all owesHandleFree
 #guard (machinesOf overlapCaseCode {}).all fun m => m.members.all fun (_, k) => k.origin.isEmpty
 #guard (machinesOf overlapCaseCode overlapTaken).all fun m => m.members.all fun (_, k) => k.origin.isEmpty
 #guard (machinesOf overlapCaseCode overlapTaken).any fun m => m.members.any (·.2.taken)
+
+-- The launch source still admits in-order facts under either choice.
+-- The first member record distinguishes an in-order launch from a taken one.
+def firstLaunch (env : Env) (taken : Bool) : Bool :=
+  (machinesOf overlapCaseCode env).any fun m =>
+    m.members.isEmpty && (stepsFrom overlapCaseCode env m).any fun (_, next) =>
+      !next.members.isEmpty && next.members.all fun x => x.2.taken == taken
+
+#guard firstLaunch {} false
+#guard firstLaunch overlapTaken true
+
+private theorem reachedInWalk {env : Env} {m n : Machine SourcePt} {fuel : Nat}
+    (reach : Reaches overlapCaseCode env (Machine.start overlapCaseCode) m)
+    (mem : n ∈ Probe.ConcurrencyPremises.passed overlapCaseCode env fuel m) :
+    Reaches overlapCaseCode env (Machine.start overlapCaseCode) n := by
+  induction fuel generalizing m with
+  | zero =>
+    obtain rfl := List.mem_singleton.mp mem
+    exact reach
+  | succ fuel ih =>
+    rcases List.mem_cons.mp mem with rfl | later
+    · exact reach
+    obtain ⟨u, next, path⟩ := List.mem_flatMap.mp later
+    obtain ⟨src, _, step⟩ := List.mem_filterMap.mp next
+    exact ih (reach.tail (s := src) step) path
+
+-- Apply the coverage theorem with a taken child at the destination.
+example (hit : firstLaunch overlapTaken true = true) {Q : Type} (V : Views Q) (den : Denotes Q) :
+    ∃ m : Machine SourcePt, Reaches overlapCaseCode overlapTaken (Machine.start overlapCaseCode) m ∧
+      ¬ NoneTaken m ∧ CoveredIn V den m := by
+  obtain ⟨u, mem, ok⟩ := List.any_eq_true.mp hit
+  obtain ⟨empty, next⟩ := Bool.and_eq_true _ _ |>.mp ok
+  obtain ⟨⟨src, m⟩, edge, taken⟩ := List.any_eq_true.mp next
+  obtain ⟨s, _, hs⟩ := List.mem_filterMap.mp edge
+  obtain ⟨v, step, eq⟩ := Option.map_eq_some_iff.mp hs
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  have reach := reachedInWalk (env := overlapTaken) (fuel := 40) (.refl _) mem
+  have none : NoneTaken u := by
+    intro x hx
+    simp [List.isEmpty_iff.mp empty] at hx
+  refine ⟨_, reach.tail (s := s) step, ?_, LaunchAccesses.coveredAfterNone reach step none⟩
+  intro no
+  obtain ⟨nonempty, all⟩ := Bool.and_eq_true _ _ |>.mp taken
+  obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ (show v.members ≠ [] from by
+    intro h
+    simp [h] at nonempty)
+  have yes : x.2.taken = true := List.all_eq_true.mp all x hx
+  exact Bool.noConfusion ((no x hx).symm.trans yes)
+
+-- Joining the children does not restore NoneTaken.
+#guard (machinesOf overlapCaseCode overlapTaken).any fun m =>
+  !m.members.isEmpty && m.members.all fun x =>
+    x.2.taken && m.trace.any fun e =>
+      match e.kind with
+      | .join child => child == x.1
+      | _ => false
+
 #guard (classesOf overlapCaseCode overlapTaken).contains .rows
 #guard (classesOf overlapCaseCode overlapTaken).contains .sites
-#guard !(classesOf overlapCaseCode overlapTaken).contains .objects
-#guard !(classesOf overlapCaseCode {}).contains .objects
+#guard (classesOf overlapCaseCode overlapTaken).contains .objects
+#guard (classesOf overlapCaseCode {}).contains .objects
 
 /-! ## The frame statements and the invariants
 
@@ -115,8 +183,8 @@ having completed) and `SerialMatchesInOrder` (b), with the conclusions of
 `PermissionKeepsInOrder` (b) and `HostEffectsFollowSharedState`, at every
 final of the taken choice; `SerialMatchesInOrder` (a), with
 `PermissionKeepsInOrder` (a), at every final that overlaps nothing.
-`NonCompletingIteration` has no instance: every final has every member
-completed. -/
+`NonCompletingIteration` has no instance: every final that the host did not
+terminate is settled (`overlapCaseSettled`). -/
 
 #guard piecesHold overlapCaseCode.judges caseSites overlapCaseCode (endsIn true)
 #guard inOrderMatched overlapCaseCode (endsIn true)

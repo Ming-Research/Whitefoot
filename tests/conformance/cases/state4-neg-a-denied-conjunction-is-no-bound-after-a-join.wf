@@ -1,0 +1,23 @@
+fn gap(first: u8, second: u8, moved: u8) -> d: u8 pure contract {
+  define above = first > second;
+  define far = second > 9_u8;
+  define both = band(above, far);
+  requires first >= 2_u8;
+  requires second <= 9_u8;
+  requires bnot(both);
+} {
+  doc "The requirement denies x > y and y > 9 together, which leaves x > y possible; the if lowers x and raises y, which would keep x <= y where it held, and it is not stated, so y - x is not derived.";
+  let x = first;
+  let y = second;
+  if moved == 1_u8 {
+    set x = 1_u8;
+    set y = 9_u8;
+  }
+  let d = y - x;
+  return d;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let d = gap(first: 8_u8, second: 5_u8, moved: 0_u8);
+  return std::process::exit_status(code: d);
+}

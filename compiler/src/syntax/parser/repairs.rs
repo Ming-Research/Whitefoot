@@ -1,12 +1,13 @@
 //! Repairs selected after grammar attribution, without changing its result.
 
-use super::{DiagnosticResult, DiagnosticSite, ProbeContext, SyntaxRepair, fixed, has};
+use super::{DiagnosticResult, DiagnosticSite, ProbeContext, SyntaxRepair, SyntaxRule, fixed, has};
 use crate::ClassifiedToken;
 use crate::diagnostic_repairs::{
-    ALIAS_FIX, ARRAY_FIX, ARRAY_TYPE_FIX, BOOLEAN_OPERATION_FIX, BORROW_MUT_FIX,
-    CONDITIONAL_OPERAND_FIX, EFFECT_ROW_FIX, ENTRY_FIX, FLAT_OPERATION_FIX, GIVE_CONDITIONAL_FIX,
-    GRAPH_FIX, INVARIANT_FIX, LET_MUT_FIX, LET_TYPE_FIX, LOOP_FIX, MATCH_BINDER_FIX,
-    RANGE1_BOOLEAN_AND_FIX, VALUE_MATCH_FIX,
+    ALIAS_FIX, ARRAY_FIX, ARRAY_TYPE_FIX, BORROW_MUT_FIX,
+    CONDITIONAL_OPERAND_FIX, CONST_ARGUMENT_FIX, CONJUNCTION_FIX, EFFECT_ROW_FIX, ENTRY_FIX,
+    EXACT_RELATION_FIX,
+    FLAT_OPERATION_FIX, GIVE_CONDITIONAL_FIX, GRAPH_FIX, INVARIANT_FIX, LET_MUT_FIX, LET_TYPE_FIX,
+    LOOP_FIX, MATCH_BINDER_FIX, VALUE_MATCH_FIX,
 };
 use crate::syntax::grammar::{LookaheadPredicate, Production};
 use crate::syntax::terminal::{FixedTerminal as F, TerminalPredicate as T};
@@ -79,6 +80,29 @@ fn semicolon_after_reference_bracket(tokens: &[ClassifiedToken], boundary: usize
     false
 }
 
+/// The infix operations whose result is not the exact sum, difference or
+/// product of their operands.
+const INEXACT_OPERATORS: [F; 13] = [
+    F::PlusWrap, F::PlusSat, F::PlusChecked, F::MinusWrap, F::MinusSat, F::MinusChecked,
+    F::StarWrap, F::StarSat, F::StarChecked, F::Slash, F::SlashChecked, F::Percent, F::PercentChecked,
+];
+
+/// Whether `spelling` is an unsigned decimal with an integer type's suffix,
+/// whose digits alone are a `const` term [CONST-1].
+fn is_suffixed_decimal(spelling: &[u8]) -> bool {
+    std::str::from_utf8(spelling)
+        .ok()
+        .and_then(|spelling| spelling.split_once('_'))
+        .is_some_and(|(digits, suffix)| {
+            digits.bytes().all(|byte| byte.is_ascii_digit())
+                && digits.parse::<u64>().is_ok()
+                && matches!(
+                    suffix,
+                    "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
+                )
+        })
+}
+
 pub(super) fn attach(
     mut result: DiagnosticResult,
     context: ProbeContext,
@@ -103,22 +127,13 @@ pub(super) fn attach(
                 .iter()
                 .any(|p| p == LookaheadPredicate::Terminal(terminal))
         };
-        let word = |index: usize, text: &[u8]| {
-            let Some(token) = site.tokens.get(index) else {
-                return false;
-            };
-            let id = token.token().id();
-            let Some(file) = site.bundle.file(site.source) else {
-                return false;
-            };
-            let Ok(start) = usize::try_from(id.start().value()) else {
-                return false;
-            };
-            let Ok(end) = usize::try_from(id.end().value()) else {
-                return false;
-            };
-            file.bytes().get(start..end) == Some(text)
+        let spelling = |index: usize| {
+            let id = site.tokens.get(index)?.token().id();
+            let start = usize::try_from(id.start().value()).ok()?;
+            let end = usize::try_from(id.end().value()).ok()?;
+            site.bundle.file(site.source)?.bytes().get(start..end)
         };
+        let word = |index: usize, text: &[u8]| spelling(index) == Some(text);
         let prior_word = |distance: usize, text: &[u8]| {
             boundary
                 .checked_sub(distance)
@@ -142,6 +157,7 @@ pub(super) fn attach(
                     | Production::Pbase
                     | Production::Psuffix
                     | Production::InfixTail
+                    | Production::TruthApply
                     | Production::OrdinaryLetRhs
                     | Production::PropagateLetRhs
                     | Production::Fieldinit
@@ -221,13 +237,7 @@ pub(super) fn attach(
         } else if at(boundary, F::Ampersand)
             && (at(boundary + 1, F::Ampersand) || previous(1, F::Ampersand))
         {
-            if context.in_range {
-                Some(RANGE1_BOOLEAN_AND_FIX)
-            } else if !context.in_contract || context.in_contract_define {
-                Some(BOOLEAN_OPERATION_FIX)
-            } else {
-                None
-            }
+            Some(CONJUNCTION_FIX)
         } else if (at(boundary, F::LeftBracket)
             && expects(T::TypeIdentifier)
             && expects(T::Fixed(F::U8)))
@@ -236,6 +246,10 @@ pub(super) fn attach(
                 && semicolon_after_reference_bracket(site.tokens, boundary))
         {
             Some(ARRAY_TYPE_FIX)
+        } else if context.in_contract
+            && INEXACT_OPERATORS.into_iter().any(|operator| at(boundary, operator))
+        {
+            Some(EXACT_RELATION_FIX)
         } else if !context.in_contract
             && at(boundary, F::LeftBracket)
             && (in_expression
@@ -251,6 +265,13 @@ pub(super) fn attach(
                     && !expects(T::Fixed(F::Colon))))
         {
             Some(FLAT_OPERATION_FIX)
+        } else if expects(T::Digits)
+            // A `targ` admits a type here too and a `const` is CONST-1's; the
+            // multiplicity of a `proof_use` is neither.
+            && (expects(T::Fixed(F::U8)) || issue.rule == SyntaxRule::Const1)
+            && spelling(boundary).is_some_and(is_suffixed_decimal)
+        {
+            Some(CONST_ARGUMENT_FIX)
         } else {
             None
         };

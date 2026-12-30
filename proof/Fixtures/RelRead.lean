@@ -1,4 +1,3 @@
-import Whitefoot
 import Fixtures.FragmentRelations
 
 /-!
@@ -27,8 +26,6 @@ substitutes a contract's definitions, as the monitor reads them.
 namespace RelReadProbe
 
 open Kernel
-
-instance : BEq Term := ⟨Term.beq⟩
 
 deriving instance BEq for Kernel.Binder, Kernel.Rel, Kernel.RangeClause, Kernel.Stated, Kernel.Define,
   Kernel.FieldBind, Kernel.Route, Kernel.Ensures, Kernel.ContractBlock, Kernel.HeaderInvariant,

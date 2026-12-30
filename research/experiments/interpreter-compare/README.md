@@ -7,10 +7,10 @@ which instructions' handlers take the time? The measurement
 `interpreter-compare` of `wf-agents.toml` (`measure/interpreter-compare`, run by
 the engine on the NUC) answers the first with the seconds of CoreMark on the
 two sources and on a twin of the base; `.github/workflows/interpreter-compare.yml`
-runs the second, the handlers' shares of the samples, on request, on the owner's
-i9-14900K or on a hosted runner; it is never a gate. The `time` stage of
+runs the second, the handlers' shares of the samples, on request, on a hosted
+runner; it is never a gate. The `time` stage of
 `run.sh`, which the workflow ran with its own rounds and floor, remains callable
-from a temporary workflow. `compiler-compare` answers the other question, one
+by hand. `compiler-compare` answers the other question, one
 program under two compilers; keep these files while an interpreter change still
 needs this comparison, and remove them with the measurement and the workflow when
 none does.
@@ -74,8 +74,8 @@ ambiguous addresses and the rows for samples outside the handlers.
 gh workflow run interpreter-compare.yml --ref main -f candidate=BRANCH
 ```
 
-The workflow takes the sample mode only (the inputs `candidate`, `base`,
-`runner` and `iterations`); the timing mode and its inputs `rounds`, `cpu`,
+The workflow takes the sample mode only (the inputs `candidate`, `base`
+and `iterations`); the timing mode and its inputs `rounds`, `cpu`,
 `floor` and `residual_limit` went to the measurement. The job
 summary holds the run's summary; the artifact holds the manifest (resolved
 commits, compiler, CPU), `time.tsv` (every run's wall, user and sys time),

@@ -1,3 +1,8 @@
+import Fixtures.FirstCaseExecution
+import Whitefoot.FirstCaseProof.Joins
+import Whitefoot.FirstCaseSchedules
+import Whitefoot.MachineKey
+import Whitefoot.ReadyArrivals
 import Fixtures.Provisional
 import Fixtures.SourceStates
 
@@ -42,25 +47,6 @@ namespace FirstCaseProbe
 
 open Kernel
 
-/-- The machines an execution passes through as `run` picks its steps, from
-`m`, at most `fuel` steps. -/
-def picked {C P : Type} [Code C P] (c : C) (env : Env) : Nat → Machine P → List (Machine P)
-  | 0, m => [m]
-  | n + 1, m =>
-    match m.ended with
-    | some _ => [m]
-    | none =>
-      match pick c env m with
-      | some m' => m :: picked c env n m'
-      | none => [m]
-
-/-- A point of a function. -/
-def sp (fn : String) (pos : List Nat) (phase : Nat := 0) : SourcePt := { fn, pos, phase }
-
-/-- The machines of the first case's execution. -/
-def firstMachines : List (Machine SourcePt) :=
-  picked firstCaseCode firstCaseEnv 2000 (Machine.start firstCaseCode)
-
 /-- The points at which a strand arrives in an execution, in order. -/
 def arrivedPoints (ms : List (Machine SourcePt)) (s : StrandId) : List SourcePt :=
   ((arrivalSteps ms).filter (·.1.strand == s)).map (·.1.frame.point)
@@ -102,7 +88,7 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 -- context's atomic effect, the started context's, the end of one of its
 -- handles, the join, the shared object's end of life and the end, in order.
 #guard match Kernel.run firstCaseCode firstCaseEnv 2000 with
-  | .ended h m => h == .owned (exitStatusValue 0) && eventsInOrder m.trace.toList firstCaseOrder
+  | .ended h m => h == [.owned (exitStatusValue 0)] && eventsInOrder m.trace.toList firstCaseOrder
   | _ => false
 
 -- The interpreter's own execution is the first schedule of
@@ -113,6 +99,21 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 -- check, are kernel theorems of `Whitefoot/FirstCaseSchedules.lean`.
 #guard (firstMachines.zip firstMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m'
 #guard !((firstMachines.zip firstMachines.tail).any fun (m, m') => beginsAtOne? m m')
+
+-- The starter and child each own one handle. The child's unfinished
+-- statement counts from its begin, even while its guard is false [EXEC-2].
+#guard (childStepAfter waitsAtZeroSchedule).any fun (before, after) =>
+  waitsAtZero? firstCaseEnv before after && (atAtomic after [0]).any fun o =>
+    (before.obj? o).any (fun ob => ob.live && ob.handles == 2) &&
+    (after.obj? o).any (fun ob => ob.live && ob.handles == 3) &&
+    handlesHeld before o == 2 && handlesHeld after o == 3
+
+-- The one object's handles over the whole execution [EXEC-2]: made by the
+-- creation and the share, held by each statement from its begin to its
+-- completion, the starter's completing first, then ended with the child's
+-- `cell` and the starter's. The start has no object, and the join moves none.
+#guard (firstMachines.filterMap fun m => (m.obj? ([], 0)).map (·.handles)).eraseReps == [1, 2, 3, 4, 3, 2, 1, 0]
+#guard firstMachines.all fun m => (m.obj? ([], 0)).all fun ob => !ob.live || ob.handles == handlesHeld m ([], 0)
 
 private def invertTest : Test → Test
   | .read p k => .read p fun v => invertTest (k v)
@@ -136,7 +137,7 @@ private def guardPair : Option (Machine SourcePt × Machine SourcePt) := do
     (stepBy firstCaseCode firstCaseEnv m [0]).isNone &&
     (stepBy firstCaseCode firstCaseEnv n [0]).isSome
 
-private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles
+private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk
 
 -- The key deliberately identifies the two records. Only the restored
 -- representatives can be used to decide which steps are possible.
@@ -150,7 +151,7 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
 -- Restoring from the wrong code changes the reachable machine itself.
 #guard guardPair.any fun (m, _) =>
   let wrong := m.fixUp (fun pt act => invertGuard (atomicHeaderAt firstCaseParams firstCaseSource pt act))
-    Owned.handles
+    firstCaseWalk
   guardValue m [0] == some false && guardValue wrong [0] == some true
 
 -- A release walk matters both on the object and in the queue. Distinguish
@@ -280,13 +281,13 @@ instance : Code EarlyJoin SourcePt where
 /-- The points the root context of the first case passes through, from the
 construct table's rows: its entry; the counted loop's preheader, header and
 body; the atomic statement's begin, its block, its end and its edge; the
-join and its edge; the update; the header's exit; the return and the point
+join and its edge; the update; the header, its exit; the return and the point
 after the release of `cell`. -/
 def mainPoints : List SourcePt :=
   [sp "main" [0], sp "main" [1], sp "main" [1] 2, sp "main" [1, 0, 0], sp "main" [1, 0, 1],
    sp "main" [1, 0, 2], sp "main" [1, 0, 2, 0, 0], sp "main" [1, 0, 2] 7, sp "main" [1, 0, 2] 8,
-   sp "main" [1, 0, 1] 5, sp "main" [1, 0, 1] 6, sp "main" [1] 3, sp "main" [1] 2, sp "main" [2],
-   sp "main" [2] 4]
+   sp "main" [1, 0, 1] 5, sp "main" [1, 0, 1] 6, sp "main" [1] 3, sp "main" [1] 2,
+   sp "main" [1] (leavePhase 1), sp "main" [2], sp "main" [2] 4]
 
 /-- The points the started context passes through: its entry, the atomic
 statement, its block, its end and its edge, the return and the point after
@@ -318,7 +319,7 @@ def preheaderThenUpdate : List SourcePt := [sp "main" [1], sp "main" [1] 3]
 the start, under the fragment's state setting, whose history is `Unit`, with
 no root standing for a reference's referent. -/
 def firstArrivals (preds : SourcePt → List SourcePt) : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds (fun _ => none) firstMachines
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds (fun _ => []) (fun _ => none) firstMachines
 
 /-- Whether two stores hold the same roots and activations. -/
 def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
@@ -347,18 +348,24 @@ def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
 /-- The first case's machines as `Execution` lists them, newest first. -/
 def newest : List (Machine SourcePt) := firstMachines.reverse
 
+/-- The root of the state the started context's atomic statement opens, named
+`state` here, with the statement's binder `value`, to which the statement's
+row writes its reference. -/
+def opensState (p : SourcePt) : List (String × String) :=
+  if p == sp "wait_until_set" [0] then [("state", binderName "value" [0, 0])] else []
+
 /-- What `arrivalsOf` reads of the execution as `Execution` lists it, read
 from its start, under `referent`. -/
 def orderedArrivals (referent : String → Option String) :
     List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate) referent
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate) opensState referent
     (fromStart newest)
 
 /-- What `readyArrivals` reads of the execution as `Execution` lists it, read
 from its start: each ready strand of each machine. -/
 def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
   readyArrivals Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate)
-    (fun _ => none) (fromStart newest)
+    (fun _ => []) (fun _ => none) (fromStart newest)
 
 -- Read from its start, the execution as `Execution` lists it has the
 -- arrivals of both contexts, the root context's entry first; the header
@@ -385,9 +392,8 @@ def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
   ((fromStart newest).zip (fromStart newest).tail).any fun (m, m') =>
     (m'.strand? []).map (·.steps) != (m.strand? []).map (·.steps) && (readyOf m').any (·.1 == [0])
 
-/-- The state root of the started context's atomic statement, named `state`
-here, stands for what the statement's binder `value` refers to: the binding
-the statement's row writes its reference to. -/
+/-- The root `state` stands for what the statement's binder `value` refers
+to. -/
 def stateReferent (r : String) : Option String :=
   if r == "state" then some (binderName "value" [0, 0]) else none
 
@@ -398,7 +404,7 @@ def blockEntryState (referent : String → Option String) : Option (Place × Opt
     (a.place "state").map fun q => (q, a.store.get? q)
 
 -- At the started context's block entry, the state root is where the
--- statement's binder refers to, the state of the object the statement
+-- statement's binder referred to as the block was entered, the state of the object the statement
 -- names, which holds the 1 the root context wrote; read as the binding of
 -- its name, as a root no reference stands for is, it holds nothing.
 #guard match firstMachines.findSome? (atAtomic · [0]) with
@@ -427,7 +433,7 @@ def controlText : Control SourcePt → String
   | .tail e _ _ => s!"tail {reprStr e}"
   | .host _ _ waits _ _ n => s!"host {waits} {reprStr n}"
   | .input _ n => s!"input {reprStr n}"
-  | .endExecution _ _ _ => "endExecution"
+  | .endExecution _ _ _ _ => "endExecution"
 
 /-- Whether two rows begin alike: the same first step on the same place, or
 the same control to the same point. -/
@@ -466,7 +472,7 @@ def twoStarts : String :=
   | some src =>
     match Kernel.run (Fixture.codeOf src) {} 2000 with
     | .ended h m =>
-      Fixture.statusOf h == some 3 &&
+      Fixture.resultStatus h == some 3 &&
         eventsInOrder m.trace.toList [fun e => e.kind == .start [0], fun e => e.kind == .start [1],
           fun e => e.kind == .join [0], fun e => e.kind == .join [1]]
     | _ => false
@@ -485,7 +491,7 @@ def startInArm : String :=
   | some src =>
     let ms := picked (Fixture.codeOf src) {} 2000 (Machine.start (Fixture.codeOf src))
     (match ms.getLast? with
-      | some m => m.ended.bind Fixture.statusOf == some 5
+      | some m => m.ended.bind Fixture.resultStatus == some 5
       | none => false) &&
       inOrder (arrivedPoints ms []) [sp "main" [0, 0, 0] 5, sp "main" [0, 0, 0] 6, sp "main" [0, 0, 1]]
   | none => false
@@ -510,12 +516,12 @@ place of the first case's: the return of `mark` releases its parameter
 `flag`, and the return of `observe` releases its binding `flag`, both
 handles of a `Shared<u8>`. Without them the started call would stop at its
 return, its parameter still holding a handle [STOR-3]. -/
-def joinBeforeUseParams : Params :=
+def joinBeforeUseParams : RowParams :=
   { firstCaseParams with
     release := fun pt act gone =>
       (gone.filter fun b =>
         (pt.fn == "mark" && b == "flag") || (pt.fn == "observe" && b == binderName "flag" [0])).map
-        fun b => (Place.binding act b, Owned.handles) }
+        fun b => (Place.binding act b, firstCaseWalk) }
 
 -- The join comes before the conditional statement, not at the use inside
 -- it, so its atomic statement reads the 1 the started call wrote, and the
@@ -525,14 +531,14 @@ def joinBeforeUseParams : Params :=
     let code : SourceCodeK := { source := src, params := joinBeforeUseParams }
     let ms := picked code {} 2000 (Machine.start code)
     (match ms.getLast? with
-      | some m => m.ended.bind Fixture.statusOf == some 6
+      | some m => m.ended.bind Fixture.resultStatus == some 6
       | none => false) &&
       inOrder (arrivedPoints ms []) [sp "observe" [2] 5, sp "observe" [2] 6, sp "observe" [4]]
   | none => false
 
 /-- A program whose atomic statement's block leaves by `kind`: a `break` of
 the loop around it, a delivery to the value initializer around it, or a
-return. -/
+return. Each ends with 0 (`Fixtures/LeavingAtomic.lean`). -/
 def leavingProgram (kind : String) : String :=
   let head := "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
     "  let cell = shared_new::<u64>(value: 0_u64);\n"
@@ -543,20 +549,6 @@ def leavingProgram (kind : String) : String :=
       "  } else {\n    give 1_u8;\n  }\n  return std::process::exit_status(code: code);\n}\n"
   | _ => head ++ "  " ++ block "return std::process::exit_status(code: 0_u8);" ++
       "  return std::process::exit_status(code: 1_u8);\n}\n"
-
--- An edge that leaves an atomic block other than at its end ends outside
--- the model, for a break, a delivery and a return alike: the statement
--- completes on that edge [SHARE-3], which the rows do not yet make. The
--- execution stops there, the root context stuck with that reason, and does
--- not go on holding the object.
-#guard ["break", "give", "return"].all fun kind =>
-  match sourceOf (leavingProgram kind) with
-  | some src =>
-    match Kernel.run ({ source := src, params := firstCaseParams } : SourceCodeK) {} 2000 with
-    | .stopped stops _ => stops.any fun (s, x) =>
-      s == [] && x == .stuck "an edge leaving an atomic block waits for the statement's completion on that edge"
-    | _ => false
-  | none => false
 
 /-! ## The host's termination
 
@@ -570,6 +562,6 @@ clause of `GuardedDivisionSafe` take `m.endedByHost = false`. -/
 def hostEndsAtOnce : Env := { inputs := { termination := some (0, .owned (exitStatusValue 7)) } }
 
 #guard (stepAt firstCaseCode hostEndsAtOnce.unordered (Machine.start firstCaseCode) .terminate).any fun m =>
-  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
+  m.endedByHost && m.ended == some [(.owned (exitStatusValue 7))]
 
 end FirstCaseProbe

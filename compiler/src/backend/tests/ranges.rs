@@ -841,7 +841,7 @@ fn compute_oracle_rejects_wrong_values_and_missing_worker_observations() {
 
 /// Two proved-disjoint range references over one storage write that
 /// storage's own slots [REF-4, OWN-7], and the callee's declared row carries
-/// the write back to the caller's array and window alike [EFF-5, CALL-3].
+/// the write back to the caller's array and window alike [EFF-5, STATE-3].
 #[test]
 fn range_references_over_one_storage_write_the_original_array_and_window() {
     let source = r#"struct Packet {
@@ -1199,7 +1199,7 @@ fn recursive_child_ranges_restore_parent_access() {
 
 /// A write through a range reference reaches the original local storage and
 /// the original field storage, whether the caller writes the element itself
-/// or a callee writes it through its declared row [REF-4, CALL-3, EFF-5].
+/// or a callee writes it through its declared row [REF-4, STATE-3, EFF-5].
 #[test]
 fn exclusive_range_references_write_original_local_and_field_storage() {
     let source = br#"struct Packet {
@@ -1238,10 +1238,12 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   if values[3_u64] != 7_u64 {
     return std::process::exit_status(code: 4_u8);
   }
-  if before0 != 7_u64 {
+  let before_probe = opaque_u64(value: before0);
+  if before_probe != 7_u64 {
     return std::process::exit_status(code: 5_u8);
   }
-  if before2 != 7_u64 {
+  let before_probe2 = opaque_u64(value: before2);
+  if before_probe2 != 7_u64 {
     return std::process::exit_status(code: 6_u8);
   }
   let bytes = array_filled::<u64, 4>(value: 13_u64);
@@ -1285,6 +1287,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     }
   }
 }
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
+}
 "#;
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
         let module = emit_lowered(source, overlap);
@@ -1324,19 +1330,30 @@ fn main() -> status: std::process::ExitStatus pure {
   if x[1_u64] != 8_u32 {
     return std::process::exit_status(code: 2_u8);
   }
-  if x[9_u64] != 5_u32 {
+  let first_probe = opaque_u32(value: x[9_u64]);
+  if first_probe != 5_u32 {
     return std::process::exit_status(code: 3_u8);
   }
-  if y[15_u64] != 2_u32 {
+  let second_probe = opaque_u32(value: y[15_u64]);
+  if second_probe != 2_u32 {
     return std::process::exit_status(code: 4_u8);
   }
   let first = box_new::<u64>(value: 1_u64);
   let second = box_new::<u64>(value: 2_u64);
   swap(first: &first, second: &second);
-  if first.inner != 2_u64 {
+  let swapped_probe = opaque_u64(value: first.inner);
+  if swapped_probe != 2_u64 {
     return std::process::exit_status(code: 5_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u32(value: u32) -> result: u32 pure {
+  return value;
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
 
@@ -1690,7 +1707,7 @@ int main(int argc, char **argv) { return wf__floor_run(argc, argv); }
     std::fs::remove_dir_all(directory).expect("remove loop-carried reference oracle files");
 }
 
-/// [ENT-2, OP-4, OP-15] lowers the measure of a window selected directly
+/// [STATE-1, OP-4, OP-15] lowers the measure of a window selected directly
 /// through a range reference. The inner window contains one value, so the
 /// process observes the descriptor read rather than merely compiling an
 /// unused measure expression.
@@ -1716,14 +1733,16 @@ fn a_measured_range_element_has_its_observable_inner_length() {
     assert!(output.stderr.is_empty(), "{output:?}");
 }
 
-/// [REF-1, REF-4, ENT-2, OP-4, OP-15] a value-if may join range references
+/// [REF-1, REF-4, STATE-1, OP-4, OP-15] a value-if may join range references
 /// to different storage roots. The joined value keeps its pointer-and-count
 /// representation, and a nested measured element is addressed through the
 /// target selected at runtime. Calling both ways makes the driver observe
 /// both possible targets rather than accepting an unused semantic join.
 #[test]
 fn joined_range_element_measures_select_each_runtime_target() {
-    let source = br#"fn observe(flag: Bool, expected: u64) -> result: u8 pure {
+    let source = br#"fn observe(flag: Bool, expected: u64, end: u64) -> result: u8 pure contract {
+  requires end <= 1_u64;
+} {
   let left_row = slots_new::<u64, 3>();
   place_back(window: &left_row, value: 11_u64);
   let right_row = slots_new::<u64, 3>();
@@ -1736,7 +1755,7 @@ fn joined_range_element_measures_select_each_runtime_target() {
   let items = if flag {
     give &left[0_u64..1_u64];
   } else {
-    give &right[0_u64..1_u64];
+    give &right[0_u64..end];
   }
   if 0_u64 < items^.len {
     let observed = items^[0_u64].len;
@@ -1749,12 +1768,12 @@ fn joined_range_element_measures_select_each_runtime_target() {
 
 fn main() -> status: std::process::ExitStatus pure {
   let selected_left = 0_u64 == 0_u64;
-  let left_status = observe(flag: selected_left, expected: 1_u64);
+  let left_status = observe(flag: selected_left, expected: 1_u64, end: 1_u64);
   if left_status != 0_u8 {
     return std::process::exit_status(code: 1_u8);
   }
   let selected_right = 0_u64 != 0_u64;
-  let right_status = observe(flag: selected_right, expected: 2_u64);
+  let right_status = observe(flag: selected_right, expected: 2_u64, end: 1_u64);
   if right_status != 0_u8 {
     return std::process::exit_status(code: 2_u8);
   }
@@ -1768,7 +1787,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(output.stderr.is_empty(), "{output:?}");
 }
 
-/// One `&[u8]` consumer reads the three storage origins [STOR-1]: a `const`
+/// One `&[u8]` consumer reads the three storage origins [TYPE-12]: a `const`
 /// item's read-only static storage, a frame-resident constant-capacity window,
 /// and a runtime-capacity window inside its own cell. The range reference is
 /// the same kind over all three [REF-4], and only the cell is freed.
@@ -1844,7 +1863,7 @@ fn main() -> status: std::process::ExitStatus pure {
 fn an_out_of_bounds_range_reference_read_is_an_op4_compile_rejection() {
     // A range reference's one measure is `hi - lo` [REF-4], so the constant
     // offset is refutable at compile time and the program rejects with the
-    // residual [OP-4, ENT-6] - the same residual the window origin gives.
+    // residual [OP-4, DER-1] - the same residual the window origin gives.
     let source = br#"fn main() -> status: std::process::ExitStatus pure {
   let bytes = slots_new::<u8, 2>();
   place_back(window: &bytes, value: 0_u8);
@@ -1907,16 +1926,9 @@ fn a_range_reference_over_a_frame_resident_window_reaches_its_own_slots() {
     let llvm = compile(source);
     let main = emitted_function(&llvm, "main");
     // A frame-resident `Slots<u8, 4>` is the header-first
-    // `{ i64 len, [4 x i8] slots }`. Forming the range reads that same
-    // aggregate's length field and takes the first inline slot address; the
-    // two GEPs must therefore share one frame-slot base.
-    let length_gep = main
-        .lines()
-        .find(|line| {
-            line.contains("getelementptr inbounds { i64, [4 x i8] }, ptr %")
-                && line.ends_with("i32 0, i32 0")
-        })
-        .expect("range formation must address the window length in its frame slot");
+    // `{ i64 len, [4 x i8] slots }`. Forming the range takes the first inline
+    // slot address of the aggregate the fill loop's calls append to, and its
+    // length from the written endpoints.
     let slots_gep = main
         .lines()
         .find(|line| {
@@ -1925,24 +1937,28 @@ fn a_range_reference_over_a_frame_resident_window_reaches_its_own_slots() {
         })
         .expect("range formation must address the window's first inline slot");
     fn gep_base(line: &str) -> &str {
-        line.split_once("ptr ")
+        line.split_once(", ptr ")
             .and_then(|(_, suffix)| suffix.split_once(',').map(|(base, _)| base))
             .expect("window GEP must carry one base pointer")
     }
-    assert_eq!(gep_base(length_gep), gep_base(slots_gep));
+    let window = format!("(ptr {},", gep_base(slots_gep));
+    assert!(
+        main.lines()
+            .any(|line| line.contains("call i8 @wf_place_back$") && line.contains(&window)),
+        "{main}"
+    );
     fn result_name(line: &str) -> &str {
         line.trim_start()
             .split_once(" =")
             .map(|(name, _)| name)
             .expect("window GEP must define one SSA value")
     }
-    assert!(main.contains(&format!("load i64, ptr {}", result_name(length_gep))));
     assert!(main.contains(&format!(
         "insertvalue {{ ptr, i64 }} zeroinitializer, ptr {}, 0",
         result_name(slots_gep)
     )));
     // Nothing is allocated or freed: a frame-resident window owns no heap
-    // storage and a reference owns none at all [STOR-1].
+    // storage and a reference owns none at all [TYPE-12].
     assert!(!main.contains("call void @wf__heap_give"));
 
     let output = compile_and_run(&llvm);

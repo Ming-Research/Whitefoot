@@ -123,7 +123,8 @@ the results below were recorded (its last revision is `cd2481dc4` in the
 branch history): it built the compiler on the runner and ran the commands
 below on the i9-14900K, pinned to `0-7` with 8 workers, or on a hosted runner
 with all its processors, which tests the harness and decides nothing about
-the criterion. To repeat it, restore that workflow on a work branch.
+the criterion. The 14900K times nothing now, so a repeat needs a measurement
+declared on the NUC, with CPUs and workers that fit its four cores.
 
 ```sh
 make -C compiler build
@@ -132,7 +133,7 @@ REPS=20 bash research/experiments/indexed-reduction-timing/run.sh measure \
 ```
 
 `run.sh probe` is the same with 3 rounds and no round argument. `CPUS`
-(default `0-7`), `WORKERS` (default 8) and `REPS` (default 20, a positive
+(default `0-7`), `WORKERS` (default 8, both those runs' values) and `REPS` (default 20, a positive
 decimal u64 of at most twenty digits) are environment. The work directory
 receives `raw.tsv` (`cells round build workers k wall_ns checksum`), with
 both K rows for each build and round,

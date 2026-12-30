@@ -86,7 +86,8 @@ def capOf (L : WindowLayout) (w : Owned) : Option Nat :=
 
 /-- The window a content holds, when its measures and slots are well formed
 (WIN-1): the length is at most the capacity, the storage has one slot for each
-unit of capacity, and exactly the `len` slots from the head on, modulo the
+unit of capacity, the head is a slot or zero, so that it is at most the capacity
+and zero at capacity zero, and exactly the `len` slots from the head on, modulo the
 capacity, hold values. -/
 def view (L : WindowLayout) (w : Owned) : Option View := do
   let n ← natAt? w L.len
@@ -97,7 +98,7 @@ def view (L : WindowLayout) (w : Owned) : Option View := do
   let ss ← match w.at? L.slots with
     | some (.agg _ _ ps) => some ps.toList
     | _ => none
-  if decide (n ≤ c) && ss.length == c && (c == 0 || decide (h < c)) then
+  if decide (n ≤ c) && ss.length == c && (h == 0 || decide (h < c)) then
     let idx := fun k => (h + k) % (max c 1)
     let elems := (List.range n).filterMap fun k => (ss[idx k]?).join
     let filled := ((List.range c).filter fun j => (ss[j]?).join.isSome).length

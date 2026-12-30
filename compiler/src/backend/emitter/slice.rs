@@ -169,7 +169,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             if self.is_memory_only(ty)? {
                 return self.copy_into_result(result, ty, &format!("%{address}"));
             }
-            let llvm = self.output.type_name(self.program, ty)?;
+            let llvm = self.first_class_type_name(ty)?;
             return writeln!(
                 self.output,
                 "  {} = load {llvm}, ptr %{address}{}",
@@ -196,7 +196,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         let element_pointer = self.next_temporary()?;
         if self.is_memory_only(ty)? {
             // A memory-only element is copied into its own slot
-            // (compiler/payload-enum-layout).
+            // (`memory_only`).
             writeln!(
                 self.output,
                 "  %{pointer} = extractvalue {descriptor_type} {}, 0\n  %{element_pointer} = getelementptr inbounds {element_type}, ptr %{pointer}, i64 {}",
@@ -283,6 +283,34 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             "  %{partial} = insertvalue {descriptor_type} zeroinitializer, ptr {pointer}, 0\n  {} = insertvalue {descriptor_type} %{partial}, i64 {length}, 1",
             self.value_name(result),
         )
+        .map_err(|_| BackendFailure::TextEmission)
+    }
+
+    /// Emits a reference to no storage: a nonnull pointer, the first field of
+    /// a range, run or entries reference whose other fields are zero.
+    pub(super) fn emit_unused_reference(
+        &mut self,
+        result: IrValueId,
+        ty: IrType,
+    ) -> Result<(), BackendFailure> {
+        const POINTER: &str = "ptr inttoptr (i64 4096 to ptr)";
+        let emitted = self.output.type_name(self.program, ty)?;
+        let result = self.value_name(result);
+        match ty {
+            IrType::Range { .. } | IrType::Run { .. } | IrType::EntriesReference { .. } => {
+                writeln!(
+                    self.output,
+                    "  {result} = insertvalue {emitted} zeroinitializer, {POINTER}, 0"
+                )
+            }
+            _ if emitted == "ptr" => {
+                writeln!(
+                    self.output,
+                    "  {result} = getelementptr i8, {POINTER}, i64 0"
+                )
+            }
+            _ => return Err(BackendFailure::InvalidIr),
+        }
         .map_err(|_| BackendFailure::TextEmission)
     }
 

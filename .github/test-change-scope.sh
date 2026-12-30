@@ -12,9 +12,13 @@
 #   outside its comments, is read by that workflow;
 # - every repository path outside compiler/ that the compiler package names,
 #   which every job of both workflows builds with its corpus test, is read by
-#   both: a `../` path of compiler/Makefile, a string of a Rust or C source
-#   that leaves the package with `../`, and a chain of `.join("...")` of a
-#   source that names a path of the repository.
+#   both: a string of a Rust or C source that leaves the package with `../`,
+#   and a chain of `.join("...")` of a source that names a path of the
+#   repository;
+# - a `../` path of compiler/Makefile is read by a workflow whose make targets
+#   reach it: through the prerequisites and `$(MAKE)` targets of the targets
+#   its `make -C compiler` commands name, the variables their rules use, and
+#   the rules of files whose names are made from variables.
 # Every failure is reported before the test ends.
 set -eu
 LC_ALL=C
@@ -84,6 +88,11 @@ for workflow in $workflows; do
         expect "$workflow, unnamed $path" true "it touches $path, which no row of .github/change-scope.sh names"
     done
 done
+# The helper for the parts of a gate group runs in no job of either workflow.
+for workflow in $workflows; do
+    decide "$workflow" .github/shard-tests.pl
+    expect "$workflow, a script of the gate's targets alone" false 'checks nothing'
+done
 decide sanitizers .github/workflows/io-hosts.yml .github/toolchain/llvm-assets.json
 expect 'sanitizers, the files of the I/O hosts' false 'checks nothing'
 decide io-hosts .github/workflows/io-hosts.yml
@@ -98,11 +107,10 @@ expect 'sanitizers, its own file' true 'touches .github/workflows/sanitizers.yml
 : > "$work/out"
 sh "$script" --rows > "$work/rows" || fail 'the table could not be printed'
 header=$(sed -n 1p "$work/rows" | awk '{ $1 = $1; print }')
-[ "$header" = 'path sanitizers io-hosts' ] ||
-    fail "the table's first line names the path and the columns sanitizers and io-hosts: $header"
+[ "$header" = 'path sanitizers io-hosts gate' ] || fail "unexpected scope columns: $header"
 for workflow in $workflows; do
     # The loop runs in a subshell, so its failures reach the count by a file.
-    sed 1d "$work/rows" | while read -r entry sanitizers io_hosts; do
+    sed 1d "$work/rows" | while read -r entry sanitizers io_hosts gate; do
         case "$workflow" in
             sanitizers) mark=$sanitizers ;;
             io-hosts) mark=$io_hosts ;;
@@ -273,14 +281,155 @@ for workflow in $workflows; do
         fail "$file does not decide by its own column of the table, change-scope.sh $workflow"
 done
 
+# The `../` paths in the lines on standard input, without the `../`.
+parent_paths() {
+    grep -v -E '^[[:space:]]*#' |
+        grep -oE "(^|[[:space:](=\"'])\\.\\./[A-Za-z0-9_./-]+" |
+        sed -E "s#^[[:space:](=\"']?##; s#^(\\.\\./)+##"
+}
+
+# make_reads MAKEFILE TARGET...: the lines of MAKEFILE that making the targets
+# reads: the rules of each target and of its prerequisites and `$(MAKE)`
+# targets, the rules of files whose names are made from variables, and the
+# definition of every variable those lines use. A TARGET that holds a `*`
+# stands for every target that begins with what is before it.
+make_reads() {
+    makefile=$1
+    shift
+    awk -v wanted="$*" '
+        function want(name,   prefix, other) {
+            if (index(name, "*")) {
+                prefix = substr(name, 1, index(name, "*") - 1)
+                for (other in rule)
+                    if (index(other, prefix) == 1) want(other)
+                return
+            }
+            if (name in rule && !(name in reached)) {
+                reached[name] = 1
+                queue[++tail] = name
+            }
+        }
+        # Prints a text and, once each, the definitions of its variables.
+        function show(text,   name) {
+            print text
+            while (match(text, /\$[({](call )?[A-Za-z0-9_]+/)) {
+                name = substr(text, RSTART, RLENGTH)
+                text = substr(text, RSTART + RLENGTH)
+                sub(/^..(call )?/, "", name)
+                if (name in value && !(name in shown)) {
+                    shown[name] = 1
+                    show(value[name])
+                }
+            }
+        }
+        /^[[:space:]]*#/ { next }
+        defining != "" {
+            if ($0 == "endef") defining = ""
+            else value[defining] = value[defining] $0 "\n"
+            next
+        }
+        continued != "" {
+            value[continued] = value[continued] $0 "\n"
+            if ($0 !~ /\\$/) continued = ""
+            next
+        }
+        /^define / { defining = $2; next }
+        /^(ifeq|ifneq|ifdef|ifndef|else|endif)/ { next }
+        /^\t/ {
+            for (i = 1; i <= current; i++) rule[target[i]] = rule[target[i]] $0 "\n"
+            next
+        }
+        prerequisites == "" && /^[A-Za-z0-9_]+[ \t]*[:?+]?=/ {
+            name = $0
+            sub(/[ \t:?+=].*/, "", name)
+            value[name] = value[name] $0 "\n"
+            if ($0 ~ /\\$/) continued = name
+            current = 0
+            next
+        }
+        # A rule: its targets, then its prerequisites after the colon.
+        prerequisites != "" || /^[^ \t=][^=]*:([^=]|$)/ {
+            if (prerequisites == "") {
+                current = split(substr($0, 1, index($0, ":") - 1), target)
+                prerequisites = "prerequisites " substr($0, index($0, ":") + 1)
+            } else
+                prerequisites = prerequisites " " $0
+            if (sub(/\\$/, "", prerequisites)) next
+            for (i = 1; i <= current; i++)
+                rule[target[i]] = rule[target[i]] prerequisites "\n"
+            prerequisites = ""
+            next
+        }
+        { current = 0 }
+        END {
+            count = split(wanted, first, " ")
+            for (i = 1; i <= count; i++) want(first[i])
+            for (name in rule)
+                if (index(name, "$")) want(name)
+            while (head < tail) {
+                name = queue[++head]
+                lines = split(rule[name], line, "\n")
+                for (l = 1; l <= lines; l++) {
+                    if (line[l] !~ /^prerequisites |\$\(MAKE\)/) continue
+                    words = split(line[l], word)
+                    for (w = 1; w <= words; w++) want(word[w])
+                }
+                show(name)
+                show(rule[name])
+            }
+        }
+    ' "$makefile"
+}
+
+# make_targets WORKFLOW-FILE: the targets its `make -C compiler` commands
+# name, with `*` for an expression of the workflow.
+make_targets() {
+    sed -e :more -e '/\\$/{N; s/\\\n/ /; b more' -e '}' "$1" |
+        grep -v -E '^[[:space:]]*#' |
+        grep -oE 'make -C compiler .*' |
+        sed -E 's/\$\{\{[^}]*\}\}/*/g; s/^make -C compiler //' |
+        tr ' ' '\n' |
+        grep -E '^[a-z][a-z0-9*-]*$' | sort -u
+}
+
+# What the make targets of each workflow name outside the package.
+for workflow in $workflows; do
+    set -f
+    targets=$(make_targets ".github/workflows/$workflow.yml" | tr '\n' ' ')
+    [ -n "$targets" ] || fail "no make target of $workflow.yml was found"
+    # shellcheck disable=SC2086
+    make_reads compiler/Makefile $targets | parent_paths > "$work/make-$workflow" || true
+    set +f
+    reads "$workflow" "a make target of $workflow.yml" < "$work/make-$workflow"
+done
+# The corpus targets of the sanitizers run their stages through a script that a
+# variable names, so the derivation reaches it.
+grep -qxF .github/run-check.pl "$work/make-sanitizers" ||
+    fail 'the targets of sanitizers.yml do not reach the script that runs their stages'
+
+# The derivation follows a prerequisite, a recipe's own `$(MAKE)` and the
+# variables, and leaves out a rule that nothing wanted reaches.
+printf '%s\n' 'RUN := perl $(abspath ../.github/run-check.pl)' \
+    'PARTS := perl $(abspath ../.github/shard-tests.pl)' \
+    'define report' '\t$(RUN) $(1)' 'endef' \
+    'wanted: first' '\t$(MAKE) second' 'first:' '\t$(call report,first)' \
+    'second:' '\tcat ../docs/ideas.md' 'other:' '\t$(PARTS) other' |
+    awk '{ sub(/^\\t/, "\t"); print }' > "$work/makefile"
+printf '%s\n' .github/run-check.pl docs/ideas.md > "$work/expected"
+make_reads "$work/makefile" wanted | parent_paths | sort -u > "$work/derived"
+cmp -s "$work/derived" "$work/expected" ||
+    fail "the derivation from make targets read: $(tr '\n' ' ' < "$work/derived")"
+
 # What the compiler package names outside itself.
-grep -v -E '^[[:space:]]*#' compiler/Makefile |
-    grep -oE "(^|[[:space:](=\"'])\\.\\./[A-Za-z0-9_./-]+" |
-    sed -E "s#^[[:space:](=\"']?##; s#^(\\.\\./)+##" > "$work/package"
+parent_paths < compiler/Makefile > "$work/makefile-paths" || true
+: > "$work/package"
 grep -E '^compiler/.*\.(rs|c|h)$' "$work/tracked" > "$work/sources"
+grep -E '^compiler/tests/' "$work/sources" > "$work/test-sources" || true
+grep -v -E '^compiler/tests/' "$work/sources" > "$work/other-sources" || true
 # Each source is read line by line: a chain of `.join` may go on over the
 # next lines, each beginning with `.join`.
-# shellcheck disable=SC2046
+# The repository paths the given sources name outside the package.
+package_reads() { # package_reads SOURCE...
 awk -v tracked="$work/tracked" -v top="$top" '
     # The path a relative path names from a directory, or "" above the root.
     function resolve(directory, relative,   parts, n, i, out, m, path) {
@@ -366,9 +515,74 @@ awk -v tracked="$work/tracked" -v top="$top" '
         }
     }
     END { if (pending != "") chain(pending) }
-' $(cat "$work/sources") >> "$work/package"
+' "$@"
+}
+# shellcheck disable=SC2046
+package_reads $(cat "$work/sources") >> "$work/package"
 for workflow in $workflows; do
     reads "$workflow" 'the compiler package' < "$work/package"
+done
+
+# The gate table lets a change to a path skip the groups that never read it:
+# a path marked static is read by no group's tests, and a path marked corpus
+# only by the corpus group, which runs the integration tests and the binaries
+# (`cargo test --bins --test '*'`). The library tests (unit), the build script
+# and the compiler Makefile's recipes (runtime) belong to groups that a change
+# to such a path would skip, so none of them may name one.
+# audit_gate WHERE ALLOWED: paths on standard input; ALLOWED is corpus where
+# the corpus group runs the reader and none where another group does.
+audit_gate() {
+    sh "$script" --gate-groups > /dev/null 2> "$work/audit-err" || return 2
+    marks=static
+    [ "$2" = corpus ] || marks='static|corpus'
+    sed -n -E "s/^  (.*): gate ($marks)\$/\\1/p" "$work/audit-err" > "$work/audit-bad"
+    [ ! -s "$work/audit-bad" ] && return 0
+    while read -r path; do
+        echo "change-scope: $1 names $path, which the gate table marks for fewer groups than read it" >&2
+    done < "$work/audit-bad"
+    return 1
+}
+# shellcheck disable=SC2046
+package_reads $(cat "$work/test-sources") | audit_gate 'the integration tests' corpus ||
+    fail 'the integration tests name a path the gate table marks static'
+# shellcheck disable=SC2046
+package_reads $(cat "$work/other-sources") | audit_gate 'the library or the build script' none ||
+    fail 'the library or the build script names a path the gate table marks static or corpus'
+audit_gate 'compiler/Makefile' none < "$work/makefile-paths" ||
+    fail 'compiler/Makefile names a path the gate table marks static or corpus'
+
+# The audit must fail on a reader the table does not cover. Each source below
+# reads a tracked path as a compiler source would, and the verdicts are the
+# ones the table gives its group.
+mkdir "$work/synthetic"
+printf '%s\n' 'const GUIDE: &str = include_str!("../docs/guide/README.md");' > "$work/synthetic/guide.rs"
+printf '%s\n' 'const PROOF: &str = include_str!("../proof/Whitefoot.lean");' > "$work/synthetic/proof.rs"
+printf '%s\n' 'const CASES: &str = include_str!("../tests/conformance/manifest.jsonl");' > "$work/synthetic/cases.rs"
+package_reads "$work/synthetic/guide.rs" | grep -qxF docs/guide/README.md || fail 'the audit fixture does not name the guide'
+if package_reads "$work/synthetic/guide.rs" | audit_gate 'a library test' none 2> /dev/null; then
+    fail 'the audit accepted a library test that reads the guide'
+fi
+package_reads "$work/synthetic/guide.rs" | audit_gate 'an integration test' corpus ||
+    fail 'the audit refused an integration test that reads the guide'
+if package_reads "$work/synthetic/proof.rs" | audit_gate 'an integration test' corpus 2> /dev/null; then
+    fail 'the audit accepted an integration test that reads the proof directory'
+fi
+package_reads "$work/synthetic/cases.rs" | audit_gate 'a library test' none ||
+    fail 'the audit refused a library test that reads the conformance cases'
+# The same read in the other shapes a source gives a path: a chain of joins on
+# one line, a chain over several lines, and a bare file name joined to the
+# repository root. A library test that reads any of them must be refused, since
+# a change to the guide, the manual or a README skips the unit group.
+printf '%s\n' 'let guide = repository.join("docs").join("guide").join("README.md");' > "$work/synthetic/chain.rs"
+printf '%s\n' 'let manual = repository' '    .join("docs")' '    .join("manual");' > "$work/synthetic/lines.rs"
+printf '%s\n' 'let readme = repository.join("README.md");' > "$work/synthetic/readme.rs"
+printf '%s\n' 'let research = repository.join("research").join("experiments");' > "$work/synthetic/research.rs"
+for shape in chain lines readme research; do
+    package_reads "$work/synthetic/$shape.rs" > "$work/synthetic/$shape.paths"
+    [ -s "$work/synthetic/$shape.paths" ] || fail "the audit does not see the read in the $shape shape"
+    if audit_gate "a library test ($shape)" none < "$work/synthetic/$shape.paths" 2> /dev/null; then
+        fail "the audit accepted a library test that reads a corpus-only or static-only path in the $shape shape"
+    fi
 done
 
 if [ "$failures" -gt 0 ]; then

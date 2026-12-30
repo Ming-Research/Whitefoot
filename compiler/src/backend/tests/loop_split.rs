@@ -143,6 +143,52 @@ fn split_table_read_fold_runs_repeatedly() {
     std::fs::remove_dir_all(&directory).expect("remove the test directory");
 }
 
+/// [SHARE-2] a split loop's chunks take the entries reference the loop reads
+/// through as one captured value, and each reads the entry its iteration
+/// names, whether the entries were selected to be read or taken by a header.
+#[test]
+fn split_loop_chunks_read_through_a_captured_entries_reference() {
+    let source = super::shared_maps::two_entries_program(
+        r#"fn weigh(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  let sum = 0_u64;
+  if 1_u64 < entries^.len {
+    for (i in 0_u64..2000000_u64) {
+      let at = i % 2_u64;
+      let scale = at + 1_u64;
+      let v = 0_u64;
+      match entries^[at] {
+        Some(value: byte) => {
+          let wide = cvt::<u8, u64>(byte^);
+          set v = wide *wrap scale;
+        }
+        None() => {
+        }
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+"#,
+        "weigh(entries: ENTRIES)",
+        13_000_000,
+    );
+    let module = emit_with_overlap(source.as_bytes());
+    let chunk = function_body(&module, &synthesized(&module, "@wf__par_chunk_"));
+    let (signature, body) = chunk.split_once('\n').expect("a definition has a body");
+    assert!(
+        signature.contains("@wf__par_chunk_weigh.")
+            && signature.contains("{ ptr, i64, i64, ptr }"),
+        "the chunk captures the reference: {signature}"
+    );
+    assert!(body.contains("@wf__table_entries_slot("), "{chunk}");
+    let directory = test_directory();
+    let (grants, output) = CountedProgram::link(&module, &directory).run(Some("4"));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(grants > 0, "a worker must run a chunk: {output:?}");
+    std::fs::remove_dir_all(&directory).expect("remove the test directory");
+}
+
 #[test]
 fn split_table_read_fold_with_overlapping_writes_stays_sequential() {
     let source = std::str::from_utf8(TABLE_READ_FOLD)
@@ -155,7 +201,7 @@ fn split_table_read_fold_with_overlapping_writes_stays_sequential() {
     assert!(
         ledger
             .iter()
-            .any(|line| line.starts_with("PAR loop") && line.contains("denied")),
+            .any(|line| line.starts_with("PAR-2 ") && line.contains(": not granted: ")),
         "{ledger:#?}"
     );
     let module = emit_with_overlap(source.as_bytes());
@@ -164,9 +210,7 @@ fn split_table_read_fold_with_overlapping_writes_stays_sequential() {
         "overlapping table writes cannot split"
     );
     assert!(
-        module.lines().any(
-            |line| line.contains("call ptr @wf__table_held_entry(") && line.ends_with("i32 1)")
-        ),
+        module.contains("call ptr @wf__map_own_entry("),
         "the sequential write must still materialize its cell"
     );
 }
@@ -177,9 +221,9 @@ fn split_table_read_fold_with_overlapping_writes_stays_sequential() {
 fn split_loop_keeps_atomic_aliases_in_element_prefixes() {
     let source = br#"fn main() -> status: std::process::ExitStatus pure waits {
   let values = array_filled::<u8, 65>(value: 0_u8);
-  let first = shared_new::<Array<u8, 65>>(value: values);
-  let second = shared_share::<Array<u8, 65>>(shared: &first);
-  atomic a = &first, b = &second {
+  let cells = shared_new::<Array<u8, 65>>(value: values);
+  atomic a = &cells {
+    let b = a;
     for @cells (i in 0_u64..64_u64) {
       let next = i + 1_u64;
       set a^[i] = 1_u8;
@@ -193,7 +237,7 @@ fn split_loop_keeps_atomic_aliases_in_element_prefixes() {
     assert!(
         ledger
             .iter()
-            .any(|line| line.starts_with("PAR loop") && line.contains("denied")),
+            .any(|line| line.starts_with("PAR-2 ") && line.contains(": not granted: ")),
         "{ledger:#?}"
     );
     assert!(!emit_with_overlap(source).contains("@wf__par_split_"));
@@ -204,7 +248,7 @@ fn split_loop_keeps_atomic_aliases_in_element_prefixes() {
     assert!(
         ledger
             .iter()
-            .any(|line| line.starts_with("PAR loop") && line.contains("permitted")),
+            .any(|line| line.starts_with("PAR-2 ") && line.contains(": granted")),
         "{ledger:#?}"
     );
 }
@@ -1155,11 +1199,11 @@ fn a_split_loop_carries_its_captures_and_a_second_combine() {
             .find(|function| function.synthesis() == Some(crate::IrSynthesis::Chunk))
             .expect("the fold has one chunk");
         assert!(
-            chunk
+            !chunk
                 .value_types()
                 .iter()
                 .any(|ty| matches!(ty, crate::IrType::Array { length: 512, .. })),
-            "the removed capture must leave aggregate type metadata for this regression"
+            "the removed capture leaves no value: numbering drops a value nothing defines"
         );
         let storage = crate::backend::storage::FunctionStoragePlan::build(program, chunk)
             .expect("the pruned chunk has valid storage");
@@ -1328,8 +1372,13 @@ fn an_aligned_nominal_payload_capture_handles_empty_and_mixed_measure_element_pa
             .lines()
             .filter(|line| line.contains(&forward) && line.contains("i64 0, i32 1, i64 0"))
             .count(),
-        3,
-        "the fitting ABI retains both used payloads and its original unused transport:\n{outer}"
+        2,
+        "both used payloads are projected before the split, and the unused one is not:\n{outer}"
+    );
+    assert_eq!(
+        outer.matches("inttoptr (i64 4096 to ptr)").count(),
+        1,
+        "the fitting ABI retains the unused capture, which names no storage:\n{outer}"
     );
 
     let chunk = function_body(&split, &synthesized(&split, "@wf__par_chunk_"));
@@ -1337,8 +1386,8 @@ fn an_aligned_nominal_payload_capture_handles_empty_and_mixed_measure_element_pa
         format!("ptrtoint (ptr getelementptr ({block_type}, ptr null, i64 0, i32 1) to i64)");
     assert_eq!(
         chunk.matches(&inverse).count(),
-        3,
-        "the fitting chunk retains its original reconstruction without acquiring cleanup:\n{chunk}"
+        2,
+        "the fitting chunk reconstructs the owners it uses without acquiring cleanup:\n{chunk}"
     );
     assert!(
         chunk.lines().any(|line| {
@@ -1541,7 +1590,7 @@ fn an_independent_map_joins_and_preserves_its_outer_buffer() {
         splitter.starts_with("define i8 "),
         "an independent map splitter must return the Unit token:\n{splitter}"
     );
-    // STOR-1 puts the descriptor inside the allocation. The complete chunk
+    // TYPE-12 puts the descriptor inside the allocation. The complete chunk
     // signature is Unit seed, two bounds, and the stable thin Box pointer
     // snapshotted before the split. Native bytes and the source owner's
     // per-exit releases are checked below.
@@ -1705,7 +1754,12 @@ fn rows(width: u64) -> result: Box<Array<u64>> pure contract {
 } {
   let cells = 64_u64 * width;
   let values = box_array_filled::<u64>(count: cells, value: 0_u64);
-  for (r in 0_u64..64_u64) {
+  for (
+    r in 0_u64..64_u64,
+    apart(a, b) {
+      use width times (a + 1_u64 <= b);
+    }
+  ) {
     let start = r * width;
     let end = start + width;
     invariant bounded: end <= cells {
@@ -1765,7 +1819,7 @@ fn an_expression_statement_row_map_is_split_and_keeps_its_rows() {
     std::fs::remove_dir_all(&directory).expect("remove the test directory");
 }
 
-/// [CALL-4] a map whose body binds a two-result call: each iteration's
+/// [REL-3] a map whose body binds a two-result call: each iteration's
 /// binders are its own, so the loop splits, and `main` checks every element
 /// against the sequential computation.
 const ORDERED_RESULT_MAP: &[u8] = br#"fn halves(seed: u64) -> (high: u64, low: u64) pure {
@@ -1902,7 +1956,7 @@ fn a_map_and_reduction_preserves_both_results() {
 struct Combine {
     /// Names the fold's function and the row a failure reports.
     name: &'static str,
-    /// The [OP-1] spelling the ledger prints, which is what says this row
+    /// The [OP-7] spelling the ledger prints, which is what says this row
     /// reached the combine it meant to.
     spelling: &'static str,
     /// The accumulator's written type.
@@ -2570,8 +2624,6 @@ __attribute__((constructor)) static void register_report(void) { atexit(report);
 /// report. Declining here converts that into a line naming the width.
 #[test]
 fn a_loop_whose_frame_is_too_wide_declines_and_says_so() {
-    // KEPT AS WRITTEN for the lowering port: `declined:` and `lane frame` are
-    // the permission reporter's own words for the capacity refusal.
     let ledger = super::compile_permission_ledger(WIDE_FRAME);
     let declined = ledger
         .iter()
@@ -2584,7 +2636,7 @@ fn a_loop_whose_frame_is_too_wide_declines_and_says_so() {
     assert!(
         ledger
             .iter()
-            .any(|line| line.starts_with("PAR loop") && line.contains("permitted")),
+            .any(|line| line.starts_with("PAR-2 ") && line.contains(": granted; accumulates `set total = ")),
         "the judgment must still permit the loop the lowering declined:\n{ledger:#?}"
     );
 

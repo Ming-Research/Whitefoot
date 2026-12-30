@@ -1,0 +1,16 @@
+fn once(count: u64, data: &[u64]) -> result: u64 reads(data) contract {
+  requires 1_u64 <= data^.len;
+} {
+  for (k in 0_u64..count) {
+    invariant first: k <= 0_u64;
+    let v = data^[0_u64];
+    loop @spin {
+      let idle = 0_u64;
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

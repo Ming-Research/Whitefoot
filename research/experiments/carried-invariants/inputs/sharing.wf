@@ -1,0 +1,24 @@
+struct Leaf {
+  v: u64;
+  invariant small(leaf): leaf.v <= 9_u64;
+}
+
+struct Pair {
+  left: Leaf;
+  right: Leaf;
+}
+
+fn need_both(a: &Pair, b: &Pair) -> r: unit pure {
+  return unit;
+}
+
+fn repeat(pair: Pair) -> r: unit pure {
+  need_both(a: &pair, b: &pair);
+  set pair.left.v = 31_u64;
+  need_both(a: &pair, b: &pair);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

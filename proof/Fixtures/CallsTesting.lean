@@ -1,9 +1,10 @@
+import Whitefoot.CallStatements
 import Fixtures.Calls
 
 /-!
-# Tests of part L6 against chapter 9 of the draft
+# Tests of part L6 against chapter 9 of the specification
 
-Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives,
+Each `#guard` states what a sentence of `spec/kernel-spec.md` gives,
 named beside it, and the build fails where the model gives another answer.
 They test what `Fixtures/Calls.lean` leaves out: corners of EFF-1's canonical
 order and coverage, the call's pairs that one argument's window parts supply,
@@ -13,7 +14,7 @@ function's row and requirements to whether two reference parameters are apart
 or a kept position names another value, FN-11 over a body whose block entries and exits are vertices
 of their own (each body giving its count of vertices), ERR-2 over a signed
 type, EFF-3's four conditions, the host's production of an outcome, and the
-third clause of `CoversSelectCallPlaces` at an overlapped run's member. They
+referents of an overlapped run's member. They
 reuse the fixture types, boundaries and scripts of `Fixtures/Calls.lean`.
 -/
 
@@ -100,16 +101,32 @@ def pastCount : BodyView FTy :=
 
 /-! ## EFF-1: the canonical order and coverage -/
 
--- EFF-1, "the canonical order is every read entry before every write entry,
--- each in written argument order": the reads of `p` precede the read of `q`,
--- so a read of `q` between two reads of `p` is out of order, at its place.
+-- EFF-1, the entries of a category in the order of their reference
+-- parameters: a read of `q` between two reads of `p` puts the second read of
+-- `p` out of order.
 #guard eff1Check [refP "p", refP "q"]
     [ent .reads "p" [.field "x"], ent .reads "q" [], ent .reads "p" [.field "y"]] ==
-  some ⟨1, .notCanonical⟩
--- The order says nothing of two entries of one parameter: either order is
--- canonical.
-#guard eff1Check [refP "p"] [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"]] == none
+  some ⟨2, .notCanonical⟩
+-- The parameters' order is the signature's, not the names'.
+#guard eff1Check [refP "q", refP "p"] [ent .writes "q" [], ent .writes "p" []] == none
+#guard eff1Check [refP "q", refP "p"] [ent .writes "p" [], ent .writes "q" []] == some ⟨1, .notCanonical⟩
+-- The entries of one parameter stand in the byte order of their paths.
+#guard eff1Check [refP "p"] [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"]] == some ⟨1, .notCanonical⟩
 #guard eff1Check [refP "p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "y"]] == none
+-- `.` comes before `[`, a name before one it begins, and an uppercase letter
+-- before a lowercase one: `p.len`, `p.length`, `p[i]`, and `p.Some.value`
+-- before `p.len`.
+#guard eff1Check [refP "p"]
+    [ent .writes "p" [.payload "Some" "value"], ent .writes "p" [.field "len"], ent .writes "p" [.field "length"],
+     ent .writes "p" [.index "i"]] == none
+#guard eff1Check [refP "p"] [ent .writes "p" [.index "i"], ent .writes "p" [.field "len"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .writes "p" [.field "length"], ent .writes "p" [.field "len"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .writes "p" [.field "len"], ent .writes "p" [.payload "Some" "value"]] ==
+  some ⟨1, .notCanonical⟩
+-- The order is judged before a repeated path and before a covered entry.
+#guard eff1Check [refP "p"]
+    [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"], ent .reads "p" [.field "y"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .writes "p" [.field "x"], ent .writes "p" []] == some ⟨1, .notCanonical⟩
 -- EFF-1's covering sentence: a read entry below a payload step is covered by
 -- a write of the whole parameter, followed by its suffixes.
 #guard eff1Check [refP "p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" []] ==
@@ -120,9 +137,9 @@ def pastCount : BodyView FTy :=
 -- is the other followed by suffixes.
 #guard eff1Check [refP "v"] [ent .reads "v" [.index "i"], ent .writes "v" [.index "j"]] == none
 -- The rejection names the first covering entry in written order: `reads(p.x.y)`
--- is covered by `writes(p.x)` (1) and by `writes(p)` (2).
+-- is covered by `writes(p)` (1) and by `writes(p.x)` (2).
 #guard eff1Check [refP "p"]
-    [ent .reads "p" [.field "x", .field "y"], ent .writes "p" [.field "x"], ent .writes "p" []] ==
+    [ent .reads "p" [.field "x", .field "y"], ent .writes "p" [], ent .writes "p" [.field "x"]] ==
   some ⟨0, .covered 1⟩
 
 /-! ## EFF-2: the contract-read footprint is no part of the row -/
@@ -166,6 +183,28 @@ def windowCall : CallSite := { callee := "g", args := [.ref [loc "o"], .byValue 
 #guard (eff5Check (overlapAt []) (onWindow [ent .reads "w" [.index "i"], ent .writes "w" [.part .next]])
   windowCall).isSome
 
+/-! ## EFF-1 and OP-15: a page count is compared as the length
+
+EFF-1: "A measure path names the descriptor word that supports it", which for
+the page count is the length's. So `reads(a.pages.len)` beside `writes(b.len)`
+is refused where one window is passed twice. -/
+
+/-- `g(a, b)` reads the page count of `a` and writes the measure `m` of `b`. -/
+def countBeside (m : String) : Boundary FTy Clause :=
+  bnd [refP "a", refP "b"] [pageCountOf .reads "a", ent .writes "b" [.measure m]]
+
+/-- It called with the caller's `o` as both arguments. -/
+def oneTwice : CallSite := { callee := "g", args := [.ref [loc "o"], .ref [loc "o"]] }
+
+#guard (eff5Check (overlapAt []) (countBeside "len") oneTwice).isSome
+-- Beside another word of the descriptor it is not, so the refusal is the
+-- length's.
+#guard (eff5Check (overlapAt []) (countBeside "cap") oneTwice).isNone
+-- EFF-2: a body that reads the count exhibits a read of the length [OP-15],
+-- which the entry states.
+#guard eff2Check [] (bnd [refP "p"] [pageCountOf .reads "p"])
+  (oneNode [⟨false, ⟨.refParam "p", [.measure "len"]⟩⟩]) == none
+
 /-! ## EFF-5 clause 1 and STATE-6: two reference parameters of the caller
 
 STATE-6: "the referent of each reference parameter is a root of its own whose
@@ -200,8 +239,8 @@ def keptItemRead (k : PosFacts) : Boundary FTy Clause :=
   bnd [refP "v", refP "w", valP "i"] [ent .writes "w" []]
     (reqs := [⟨[⟨"v", [.plain (.field "items"), .position (.index "i") k]⟩]⟩])
 
-def keptPos : PosFacts := ⟨["i"], false, true, false⟩
-def boundPos : PosFacts := ⟨["k"], true, false, false⟩
+def keptPos : PosFacts := ⟨[.name "i"], false, true, false⟩
+def boundPos : PosFacts := ⟨[.name "k"], true, false, false⟩
 
 -- Every caller compared `w` (written) with `v.items[i]` at the value `i`
 -- had at the call, so `helper(p: w, q: v.items[i])` is admitted.
@@ -222,15 +261,16 @@ def clauseOnAX (asRequirement : Bool) : Boundary FTy Clause :=
   if asRequirement then bnd [refP "a", refP "b"] [ent .writes "b" []] (reqs := [clause])
   else { bnd [refP "a", refP "b"] [ent .writes "b" []] with ensures := [clause] }
 
--- FN-4: "A call through the formal compares only the formal's row and its
--- contract-read footprint [EFF-5]", and an actual's requirements "are derived
--- from the formal's alone". Every caller compared `b` (written) with a
--- requirement's read of `a.x`, so `helper(p: b, q: a.x)` is admitted; a
--- postcondition's read of `a.x` may be one only an actual makes, which no
--- caller through a formal compared, so the same call is refused.
+-- EFF-5: a caller by name compares `b` (written) with every read of `a.x` the
+-- contract makes, in a requirement or in a postcondition; a call through a
+-- formal compares it too, since the formal's row or contract names every place
+-- an actual's contract reads [FN-4]. So `helper(p: b, q: a.x)` is admitted for
+-- either clause, and refused where no clause reads `a.x`.
 #guard (callCheck helperProg (clauseOnAX true) (overlapAt []) 0
   { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isNone
 #guard (callCheck helperProg (clauseOnAX false) (overlapAt []) 0
+  { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isNone
+#guard (callCheck helperProg (bnd [refP "a", refP "b"] [ent .writes "b" []]) (overlapAt []) 0
   { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isSome
 
 /-- `caller(x, y)` writes `x.a` and reads `y`. -/
@@ -259,11 +299,11 @@ inductive SignedTy where
   deriving DecidableEq
 
 instance : TypeSys SignedTy where
-  values _ _ := True
   intRange _ := some (-128, 127)
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 /-- One arm for each value of `i8`. -/
 def allI8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.int ((k : Int) - 128)]
@@ -339,17 +379,15 @@ def afterProduce : Option (Machine Pt) :=
 -- host produces nothing for it.
 #guard (stepAt waitsThenSteps readGives9 (Machine.start waitsThenSteps) (.host [])).isNone
 
-/-! ## An overlapped run's member: the third clause of `CoversSelectCallPlaces`
+/-! ## An overlapped run's member has its starter's referents
 
 `main(a, b)` reads `b` and writes `a`, and its node 1 is an overlapped run
 [WAIT-2] of one member, which runs at node 2 of `main` with the starter's
 two references, executed in order on the starter's strand. The run's step
-begins the member's activation at a node that is no call node, from a frame
-that is not the entry's first activation's alone, so neither the first
-clause (a call node) nor the second (the entry's first activation) speaks of
-it. The third does: the member's covers select within what they selected at
-the starter's frame at the run's step (`coversWithin`). A reading that
-passes the member `b`'s reference for `a` fails it. -/
+begins the member's activation at a node that calls nothing, so no call
+compared its arguments. `ArgumentsStillSelectAt` asks there that each
+parameter a cover names refers to what the starter's does (`SameReferents`). A
+reading that passes the member `b`'s reference for `a` fails it. -/
 
 /-- `main`: bindings `A` and `B`, references `a` to `A`'s field and `b` to
 `B`'s, each also in its entry target (`entryName`), through which a path
@@ -406,17 +444,21 @@ def beginsMember (c : Script) : Option Bool := do
   pure (g.point == (0, 1) && fr.point == (0, 2) && fr.act != g.act &&
     m₀.strands.all fun y => y.frames.all fun h => h.act != fr.act)
 
-/-- The third clause's conclusion at the member's first running frame. -/
-def memberWithin (c : Script) : Option Bool := do
+/-- Whether each parameter a cover of `main` names refers at the member's
+first running frame to what it did at the starter's. -/
+def memberSame (c : Script) : Option Bool := do
   let m₀ ← atRun c
   let m₁ ← afterRun c
   let g ← topFrame m₀
   let fr ← topFrame m₁
-  pure (runReal.coversWithin (comparedCovers runBnd) "main" m₁ fr 2 m₀ g 1)
+  let shown := fun (x : Sel) => (x.places, x.base?)
+  pure ((comparedCovers runBnd).all fun cv =>
+    (rootSel m₁.store fr.act cv.2.root).isSome &&
+      (rootSel m₁.store fr.act cv.2.root).map shown == (rootSel m₀.store g.act cv.2.root).map shown)
 
 #guard beginsMember (runOf passSame) == some true
-#guard memberWithin (runOf passSame) == some true
-#guard memberWithin (runOf passSwapped) == some false
+#guard memberSame (runOf passSame) == some true
+#guard memberSame (runOf passSwapped) == some false
 
 /-! ## ERR-3, EXEC-2, EXEC-6: a failure crossing a scope exit
 
@@ -431,7 +473,7 @@ namespace Forwarding
 
 def errorValue (n : Int) : Held := .owned (.agg false 1 (.full (u8 n) .nil))
 
-def script (target : String) : Script := ⟨[
+def script (target : String) (readOnly : Bool := false) : Script := ⟨[
   [ fun _ => .finish (.start (3, 0) [] none (0, 1)),
     fun a => .finish (.call (1, 0) [("old", .owned .unit)] [v a "answer"] (0, 2)),
     fun _ => .finish (.join (0, 3)),
@@ -446,7 +488,10 @@ def script (target : String) : Script := ⟨[
     fun a => .consume (v a "%ret") retOne,
     fun _ => .outside "success" ],
   [ fun _ => retOne (errorValue 7) ],
-  [ fun _ => .write (v ([], 1) target) (errorValue 9) (.finish (.goto (3, 1))),
+  [ fun _ =>
+      let next : Row Pt := .finish (.goto (3, 1))
+      if readOnly then .read (v ([], 1) target) (fun _ => next)
+      else .write (v ([], 1) target) (errorValue 9) next,
     fun _ => .write (v ([], 1) target) (errorValue 9) (.finish (.goto (3, 2))),
     fun _ => .finish (.ret []) ]]⟩
 
@@ -523,7 +568,7 @@ abbrev saved := v ([], 1) "%ret"
 
 -- Decide the two interval conditions while running the script. The
 -- equivalence lets the kernel check the split once for every schedule.
-private theorem onCons {m n last : Machine Pt} {src : StepSource} {ss : List StepSource}
+private theorem onCons {c : Script} {m n last : Machine Pt} {src : StepSource} {ss : List StepSource}
     {p : Machine Pt → StepSource → Machine Pt → Prop}
     (h : stepAt c {} m src = some n) (path : Confluence.Path (stepAt c {}) n ss last) :
     OnReturnPath c {} m (src :: ss) last p ↔ p m src n ∧ OnReturnPath c {} n ss last p := by
@@ -547,24 +592,24 @@ private theorem onCons {m n last : Machine Pt} {src : StepSource} {ss : List Ste
       cases hz
       exact tail xs a post u u' rfl rest hs ht
 
-private theorem eachNil (m : Machine Pt) (p : Machine Pt → StepSource → Machine Pt → Prop) :
+private theorem eachNil {c : Script} (m : Machine Pt) (p : Machine Pt → StepSource → Machine Pt → Prop) :
     OnReturnPath c {} m [] m p := by
   intro pre a post _ _ eq
   cases pre <;> cases eq
 
-private structure Checked (m : Machine Pt) (ss : List StepSource) where
+private structure Checked (c : Script) (m : Machine Pt) (ss : List StepSource) where
   last : Machine Pt
   path : Confluence.Path (stepAt c {}) m ss last
   beforeRow : Decidable (OnReturnPath c {} m ss last (BeforeReturnRow []))
   untouched : Decidable (ResultUntouched c {} m ss last saved)
 
-private def check (m : Machine Pt) : (ss : List StepSource) → Option (Checked m ss)
+private def check (c : Script) (m : Machine Pt) : (ss : List StepSource) → Option (Checked c m ss)
   | [] => some ⟨m, .nil _, isTrue (eachNil m _), isTrue (eachNil m _)⟩
   | a :: ss => do
     match h : stepAt c {} m a with
     | none => none
     | some n =>
-      let rest ← check n ss
+      let rest ← check c n ss
       letI := rest.beforeRow
       letI : Decidable (OnReturnPath c {} n ss rest.last (LeavesResultAlone saved)) := rest.untouched
       letI : Decidable (BeforeReturnRow [] m a n) := by unfold BeforeReturnRow; infer_instance
@@ -577,7 +622,7 @@ private def check (m : Machine Pt) : (ss : List StepSource) → Option (Checked 
 
 private def interval (ss : List StepSource) : Option (Bool × Bool) := do
   let start ← follow "%ret" forwarded
-  let result ← check start ss
+  let result ← check c start ss
   pure (@decide _ result.beforeRow, @decide _ result.untouched)
 
 #guard interval [] == some (true, true)
@@ -589,11 +634,23 @@ private def interval (ss : List StepSource) : Option (Bool × Bool) := do
 -- The second write puts back the same error but still accesses the place.
 private def equalWrite : Option Bool := do
   let m ← follow "%ret" (forwarded ++ [[0]])
-  let result ← check m [other]
+  let result ← check c m [other]
   pure (m.store.get? saved == some (errorValue 9) &&
     result.last.store.get? saved == m.store.get? saved && !(@decide _ result.untouched))
 
 #guard equalWrite == some true
+
+-- An unrelated read and a read of the saved failure both leave its value
+-- unchanged, but only the unrelated read leaves the interval untouched.
+private def outsideRead (target : String) : Option (Bool × Bool × Bool) := do
+  let code := script target true
+  let m ← (forwarded.map StepSource.strand).foldlM (stepAt code {}) (Machine.start code)
+  let result ← check code m [other]
+  pure (@decide _ result.beforeRow, @decide _ result.untouched,
+    result.last.store.get? saved == some (errorValue 7))
+
+#guard outsideRead "%ret" == some (true, false, true)
+#guard outsideRead "h" == some (true, true, true)
 
 end Forwarding
 

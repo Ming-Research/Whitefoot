@@ -1,0 +1,11 @@
+nodrop struct Sized {
+  len: Box<u64>;
+}
+
+fn take(sized: Sized) -> result: Box<u64> pure {
+  return move sized.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

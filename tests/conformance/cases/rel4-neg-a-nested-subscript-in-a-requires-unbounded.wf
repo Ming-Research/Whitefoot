@@ -1,0 +1,11 @@
+fn narrow(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+  requires a^[b^[i].len].len <= 3_u64;
+  ensures r <= 3_u64;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

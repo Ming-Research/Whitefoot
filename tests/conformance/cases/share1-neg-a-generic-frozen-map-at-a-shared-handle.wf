@@ -1,0 +1,11 @@
+fn seal<T: drop>(value: ConcurrentHashMap<T>) -> result: Frozen<ConcurrentHashMap<T>> pure {
+  return frozen_new::<ConcurrentHashMap<T>>(value: move value);
+}
+
+fn use_it(value: ConcurrentHashMap<Shared<u64>>) -> result: Frozen<ConcurrentHashMap<Shared<u64>>> pure {
+  return seal::<Shared<u64>>(value: move value);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

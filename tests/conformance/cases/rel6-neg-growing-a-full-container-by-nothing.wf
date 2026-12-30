@@ -1,0 +1,32 @@
+fn push_item<T: drop>(cell: &Box<Slots<T>>, value: T, ceiling: u64) -> pushed: Bool writes(cell) contract {
+  requires ceiling <= 1073741824_u64;
+  ensures cell^.inner.len >= entry(cell)^.inner.len;
+  ensures cell^.inner.len <= entry(cell)^.inner.len + 1_u64;
+} {
+  doc "The other branch asks for the capacity the container has, which leaves no room when it is full.";
+  let length = cell^.inner.len;
+  if length >= ceiling {
+    return False();
+  }
+  let capacity = cell^.inner.cap;
+  if length >= capacity {
+    invariant below_ceiling: length < ceiling;
+    invariant full: capacity <= length;
+    let room = ceiling - capacity;
+    if capacity < room {
+      if capacity == 0_u64 {
+        grow(cell: cell, capacity: 4_u64);
+      } else {
+        grow(cell: cell, capacity: capacity);
+      }
+    } else {
+      grow(cell: cell, capacity: ceiling);
+    }
+  }
+  place_back(window: &cell^.inner, value: move value);
+  return True();
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

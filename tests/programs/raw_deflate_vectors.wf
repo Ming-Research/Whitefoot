@@ -91,7 +91,8 @@ fn check_valid() -> result: u8 pure {
     }
   }
   let valid_output_room = valid_output.len;
-  if valid_output_room == 5_u64 {
+  let valid_output_room_probe = opaque_u64(value: valid_output_room);
+  if valid_output_room_probe == 5_u64 {
   } else {
     return 1_u8;
   }
@@ -165,7 +166,8 @@ fn check_invalid_length() -> result: u8 pure {
     }
   }
   let invalid_length_output_room = invalid_length_output.len;
-  if invalid_length_output_room == 1_u64 {
+  let invalid_length_output_room_probe = opaque_u64(value: invalid_length_output_room);
+  if invalid_length_output_room_probe == 1_u64 {
   } else {
     return 1_u8;
   }
@@ -219,7 +221,8 @@ fn check_truncated() -> result: u8 pure {
     }
   }
   let truncated_output_room = truncated_output.len;
-  if truncated_output_room == 2_u64 {
+  let truncated_output_room_probe = opaque_u64(value: truncated_output_room);
+  if truncated_output_room_probe == 2_u64 {
   } else {
     return 1_u8;
   }
@@ -273,7 +276,8 @@ fn check_full() -> result: u8 pure {
     }
   }
   let full_output_room = full_output.len;
-  if full_output_room == 1_u64 {
+  let full_output_room_probe = opaque_u64(value: full_output_room);
+  if full_output_room_probe == 1_u64 {
   } else {
     return 1_u8;
   }
@@ -309,7 +313,8 @@ fn check_fixed_literal() -> result: u8 pure {
     }
   }
   let fixed_literal_output_room = fixed_literal_output.len;
-  if fixed_literal_output_room == 5_u64 {
+  let fixed_literal_output_room_probe = opaque_u64(value: fixed_literal_output_room);
+  if fixed_literal_output_room_probe == 5_u64 {
   } else {
     return 1_u8;
   }
@@ -365,7 +370,8 @@ fn check_fixed_match() -> result: u8 pure {
     }
   }
   let fixed_match_output_room = fixed_match_output.len;
-  if fixed_match_output_room == 16_u64 {
+  let fixed_match_output_room_probe = opaque_u64(value: fixed_match_output_room);
+  if fixed_match_output_room_probe == 16_u64 {
   } else {
     return 1_u8;
   }
@@ -416,7 +422,8 @@ fn check_fixed_phrase() -> result: u8 pure {
     }
   }
   let fixed_phrase_output_room = fixed_phrase_output.len;
-  if fixed_phrase_output_room == 17_u64 {
+  let fixed_phrase_output_room_probe = opaque_u64(value: fixed_phrase_output_room);
+  if fixed_phrase_output_room_probe == 17_u64 {
   } else {
     return 1_u8;
   }
@@ -468,7 +475,8 @@ fn check_dynamic() -> result: u8 pure {
     }
   }
   let dynamic_output_room = dynamic_output.len;
-  if dynamic_output_room == 100_u64 {
+  let dynamic_output_room_probe = opaque_u64(value: dynamic_output_room);
+  if dynamic_output_room_probe == 100_u64 {
   } else {
     return 1_u8;
   }
@@ -520,7 +528,8 @@ fn check_literal_only() -> result: u8 pure {
     }
   }
   let literal_only_output_room = literal_only_output.len;
-  if literal_only_output_room == 1_u64 {
+  let literal_only_output_room_probe = opaque_u64(value: literal_only_output_room);
+  if literal_only_output_room_probe == 1_u64 {
   } else {
     return 1_u8;
   }
@@ -556,7 +565,8 @@ fn check_dynamic_match() -> result: u8 pure {
     }
   }
   let dynamic_match_output_room = dynamic_match_output.len;
-  if dynamic_match_output_room == 400_u64 {
+  let dynamic_match_output_room_probe = opaque_u64(value: dynamic_match_output_room);
+  if dynamic_match_output_room_probe == 400_u64 {
   } else {
     return 1_u8;
   }
@@ -624,7 +634,8 @@ fn check_mixed_block() -> result: u8 pure {
     }
   }
   let mixed_block_output_room = mixed_block_output.len;
-  if mixed_block_output_room == 105_u64 {
+  let mixed_block_output_room_probe = opaque_u64(value: mixed_block_output_room);
+  if mixed_block_output_room_probe == 105_u64 {
   } else {
     return 1_u8;
   }
@@ -996,4 +1007,8 @@ fn main() -> status: ExitStatus pure {
     return exit_status(code: fixed_full_status);
   }
   return exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }

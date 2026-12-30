@@ -14,6 +14,9 @@
 set -eu
 LC_ALL=C
 export LC_ALL
+# The fixtures are not the checkout an engine batch names, and the
+# specification check reads the batch from the environment.
+unset WHITEFOOT_LOT_MANIFEST
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$here/.." && pwd)
 script=$here/merge-base.sh
@@ -251,7 +254,33 @@ printf 'again\n' >> other.md; git add -A; git commit -q -m again
 git update-ref refs/remotes/origin/main "$old_tip"
 same "$new_tip" "$(local_base 2>/dev/null)" 'after a force push of main'
 
-# 9. The wiring (acceptance 9, 10, 11): nothing reads the local main, one script
+# A gate's static job keeps the selected base even when the main ref in its
+# checkout is newer. The same head has a clean archive diff from the selected
+# base and a modified archive from the newly discovered base.
+branch gate-static origin/main
+selected=$(ci_base 2>/dev/null)
+archive=spec/kernel-spec-v0.0.md
+printf 'intervening archive edit\n' >> "$archive"
+git add -A; git commit -q -m 'intervening edit'
+intervening=$(git rev-parse HEAD)
+git checkout -q "$selected" -- "$archive"
+printf 'candidate\n' >> other.md
+git add -A; git commit -q -m candidate
+candidate=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/main "$intervening"
+same "$intervening" "$(ci_base 2>/dev/null)" 'a fresh lookup sees the newer base'
+expect pass "review base: $selected (pinned for $candidate)" 'the static checkout verifies the selected base' \
+    sh "$script" --verify "$candidate" "$selected"
+expect reject 'expected checkout' 'a different checkout cannot use the selected base' sh "$script" --verify "$intervening" "$selected"
+expect reject 'full commit ID' 'a ref cannot replace the pinned base' sh "$script" --verify "$candidate" refs/remotes/origin/main
+expect reject 'is not an ancestor' 'a commit outside the candidate history cannot be the base' sh "$script" --verify "$candidate" "$old_tip"
+
+expect pass "unchanged since $(git rev-parse --short "$selected")" 'archives checked at the published base' \
+    sh "$spec_check" "$selected"
+expect reject 'released specifications changed' 'a recomputed base changes the archive verdict' \
+    sh "$spec_check" "$intervening"
+
+# The wiring (acceptance 9, 10, 11): nothing reads the local main, one script
 # chooses the base, and the approval is never HEAD against itself.
 cd "$root"
 if grep -n 'refs/heads/main\|branch -f main\|check-spec-archives.sh "\?main\|check-readme-translation.sh "\?main\|?= origin/main' Makefile; then
@@ -264,6 +293,8 @@ for wf in gate fast design-readiness; do
     fi
     grep -q 'sh .github/merge-base.sh' "$f" || die "$f does not choose its base with .github/merge-base.sh"
 done
+grep -q 'REVIEW_BASE: .*needs.groups.outputs.base' .github/workflows/gate.yml || die 'the static job does not receive the selected base'
+grep -q 'sh .github/merge-base.sh --verify "\$CHECKED_HEAD" "\$REVIEW_BASE"' .github/workflows/gate.yml || die 'the static job does not verify the pinned revision and base'
 grep -q 'sh .github/merge-base.sh' Makefile || die 'the Makefile does not choose its base with .github/merge-base.sh'
 grep -q -- '--require-approval "\$\$base"' Makefile || die 'the specification approval does not take the chosen base'
 if grep -n -- '--require-approval "\?HEAD' Makefile; then

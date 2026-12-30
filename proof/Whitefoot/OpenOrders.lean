@@ -100,7 +100,7 @@ theorem stepBy_open {env : Env} {m n : Machine P} {s : StrandId}
     dsimp only at h ⊢
     split at h
     · rename_i ht
-      rw [if_pos (stepInTurn_open ht)]
+      rw [ite_eq_left (stepInTurn_open ht)]
       exact h
     · cases h
   | stop _ => rw [hs] at h; cases h
@@ -124,7 +124,7 @@ theorem produceStep_open {env : Env} {m n : Machine P} {s : StrandId}
         split at h
         · rename_i hc
           simp only [Bool.and_eq_true] at hc
-          rw [if_pos (by simp only [Bool.and_eq_true]; exact ⟨hc.1, stepInTurn_open hc.2⟩)]
+          rw [ite_eq_left (by simp only [Bool.and_eq_true]; exact ⟨hc.1, stepInTurn_open hc.2⟩)]
           exact h
         · cases h
     | _ => simp [produceStep, hst, hm] at h
@@ -141,7 +141,7 @@ theorem openOrdersAllowEveryStep : OpenOrdersAllowEveryStep := by
     show (if m.hostMay env.unordered = true then produceStep env.unordered m s else none) = some n
     rw [hm]
     split at h'
-    · rw [if_pos ‹_›]
+    · rw [ite_eq_left ‹_›]
       exact produceStep_open h'
     · cases h'
   | terminate =>
@@ -188,7 +188,7 @@ theorem stepBy_some_of_inner {env : Env} {m m' : Machine P} {s : StrandId} {e : 
   unfold stepBy
   rw [stepStrand_unordered_of_not_exhausted hx, hs]
   dsimp only
-  rw [if_pos (stepInTurn_inner env m s hinner)]
+  rw [ite_eq_left (stepInTurn_inner env m s hinner)]
 
 /-- Under an environment whose trusted base reports no exhaustion, a machine
 with a strand whose next step with every order open gives only inner effects

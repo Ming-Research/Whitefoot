@@ -14,26 +14,18 @@
 //! at their target-planned offsets.
 //!
 //! LLVM has no union type, so such a value, and any aggregate holding one
-//! inline, is memory-only: it always lives in a slot, its payload fields are
-//! read and written with their own types through view addresses, whole values
-//! move through bounded transfers or memmove, calls pass its address and return it through a
-//! destination, and its release helper takes its address. Every first-class
+//! inline, is memory-only (`memory_only`), and its payload fields are read and
+//! written with their own types through view addresses. Every first-class
 //! carrier would copy it element by element, move pointers and padding
 //! through integers, or read a one-bit leaf through a type it was not stored
 //! with.
 
+use super::memory_only::is_memory_only;
 use super::*;
 
 /// Whether `id` is a union-laid-out enum; target layout owns the rule.
 pub(super) fn is_union_enum(program: &IrProgram, id: IrNominalId) -> Result<bool, BackendFailure> {
     crate::target::is_union_enum(program.nominals(), program.elements(), id)
-        .map_err(|_| BackendFailure::InvalidIr)
-}
-
-/// Whether a value of `ty` holds a union-laid-out enum inline, and so is
-/// never an LLVM first-class value.
-pub(super) fn is_memory_only(program: &IrProgram, ty: IrType) -> Result<bool, BackendFailure> {
-    crate::target::is_memory_only(program.nominals(), program.elements(), ty)
         .map_err(|_| BackendFailure::InvalidIr)
 }
 
@@ -200,16 +192,6 @@ impl FunctionEmitter<'_, '_> {
         Ok(format!("%{pointer}"))
     }
 
-    pub(super) fn is_memory_only(&self, ty: IrType) -> Result<bool, BackendFailure> {
-        is_memory_only(self.program, ty)
-    }
-
-    /// Whether a value is memory-only; such a value always has a slot.
-    pub(super) fn value_is_memory_only(&self, value: IrValueId) -> Result<bool, BackendFailure> {
-        let ty = self.value_type(value).ok_or(BackendFailure::InvalidIr)?;
-        self.is_memory_only(ty)
-    }
-
     /// Copies a memory-only value from `source` into its own slot: the
     /// memory form of an operation that reads an element or a referent.
     pub(super) fn copy_into_result(
@@ -229,6 +211,7 @@ impl FunctionEmitter<'_, '_> {
 /// Frame planning reserves one snapshot slot for each, and edge emission
 /// uses exactly these.
 pub(super) fn edge_snapshot_positions(
+    target: TargetLayout,
     program: &IrProgram,
     storage: &FunctionStoragePlan,
     parameters: &[(IrValueId, IrType)],
@@ -240,7 +223,7 @@ pub(super) fn edge_snapshot_positions(
             continue;
         };
         let source = storage.slot(*argument);
-        if Some(destination) == source || !is_memory_only(program, *ty)? {
+        if Some(destination) == source || !is_memory_only(target, program, *ty)? {
             continue;
         }
         let source = source.ok_or(BackendFailure::InvalidIr)?;

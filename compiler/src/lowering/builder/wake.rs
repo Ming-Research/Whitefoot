@@ -17,7 +17,6 @@
 //! while the frame is parked, so a test false on the state a write leaves
 //! implies the guard false there.
 
-use super::{IrBuilder, lower_type};
 mod callback;
 pub(in crate::lowering) use self::callback::callback_captures;
 use crate::semantic::{
@@ -25,10 +24,7 @@ use crate::semantic::{
     CheckedIntegerOperation, CheckedMode, CheckedPlaceStep, CheckedStatement, CheckedValue,
     FunctionId,
 };
-use crate::{
-    IrConstant, IrOperation, IrType, IrValueId, IrWakeAtom, IrWakeCode, IrWakeComparison,
-    IrWakeOperand, IrWakeTest, LoweringFailure,
-};
+use crate::{IrType, IrWakeComparison, LoweringFailure};
 
 /// `WF_WAKE_ATOMS` in `completion/bridge.h`; a test of at most this many
 /// atoms has at most `WF_WAKE_PROGRAM` postfix codes.
@@ -632,144 +628,6 @@ pub(in crate::lowering) fn guard_condition<'program: 'guard, 'guard, S: WakeScop
         &mut Vec::new(),
     )?;
     Ok(weakened(simplified(condition), ATOMS))
-}
-
-impl<'program> WakeScope<'program> for IrBuilder<'program> {
-    fn lowered(&self, ty: crate::semantic::CheckedType) -> Result<IrType, LoweringFailure> {
-        lower_type(self.erasure, ty)
-    }
-
-    fn wake_nominals(&self) -> &'program [crate::IrNominal] {
-        self.nominals
-    }
-
-    fn wake_functions(&self) -> &'program [crate::semantic::CheckedFunction] {
-        self.checked_functions
-    }
-
-    fn captured_scalar(&self, binding: BindingId, ty: IrType) -> Result<bool, LoweringFailure> {
-        let Some(stored) = self.bindings.get(&binding).copied() else {
-            return Ok(false);
-        };
-        let held = self.value_type(stored)?;
-        Ok(if self.addressed_bindings.contains(&binding) {
-            matches!(held, IrType::Address(referent) if referent.ty() == ty)
-        } else {
-            held == ty
-        })
-    }
-
-    fn captured_type(&self, binding: BindingId) -> Result<Option<IrType>, LoweringFailure> {
-        let Some(stored) = self.bindings.get(&binding).copied() else {
-            return Ok(None);
-        };
-        let held = self.value_type(stored)?;
-        if !self.addressed_bindings.contains(&binding) {
-            return Ok(Some(held));
-        }
-        Ok(match held {
-            IrType::Address(referent) => Some(referent.ty()),
-            _ => None,
-        })
-    }
-}
-
-impl<'program> IrBuilder<'program> {
-    /// The wake test of `guard` for the object target `binding`, whose state
-    /// is at `state`, among the statement's `targets`; `None` when the guard
-    /// implies no condition the runtime can check on that state.
-    pub(super) fn wake_test(
-        &mut self,
-        guard: &CheckedExpression,
-        binding: BindingId,
-        state: IrValueId,
-        targets: &[BindingId],
-    ) -> Result<Option<IrWakeTest>, LoweringFailure> {
-        let condition = guard_condition(self, guard, binding, targets)?;
-        if matches!(condition, Condition::True) {
-            return self.wake_callback(guard, binding, state, targets);
-        }
-        let mut test = IrWakeTest {
-            values: vec![state],
-            atoms: Vec::new(),
-            program: Vec::new(),
-            callback: None,
-        };
-        self.wake_program(&condition, state, &mut test)?;
-        Ok(Some(test))
-    }
-
-    /// Appends `condition`'s atoms, values and postfix codes to `test`.
-    fn wake_program(
-        &mut self,
-        condition: &Condition<'_>,
-        state: IrValueId,
-        test: &mut IrWakeTest,
-    ) -> Result<(), LoweringFailure> {
-        match condition {
-            Condition::True => Err(LoweringFailure::InvalidCheckedProgram),
-            Condition::Atom(atom) => {
-                let field = self.wake_field(state, &atom.field, test)?;
-                let operand = match &atom.operand {
-                    Operand::Field(other) => {
-                        IrWakeOperand::Field(self.wake_field(state, other, test)?)
-                    }
-                    Operand::Value(value) => {
-                        let value = self.expression(value)?;
-                        test.values.push(value);
-                        IrWakeOperand::Value(test.values.len() - 1)
-                    }
-                    Operand::False => {
-                        let value = self
-                            .define(IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
-                        test.values.push(value);
-                        IrWakeOperand::Value(test.values.len() - 1)
-                    }
-                };
-                let index = u8::try_from(test.atoms.len())
-                    .map_err(|_| LoweringFailure::CounterOverflow)?;
-                test.atoms.push(IrWakeAtom {
-                    field,
-                    comparison: atom.comparison,
-                    operand,
-                });
-                test.program.push(IrWakeCode::Atom(index));
-                Ok(())
-            }
-            Condition::And(parts) | Condition::Or(parts) => {
-                let code = if matches!(condition, Condition::And(_)) {
-                    IrWakeCode::And
-                } else {
-                    IrWakeCode::Or
-                };
-                for (index, part) in parts.iter().enumerate() {
-                    self.wake_program(part, state, test)?;
-                    if index > 0 {
-                        test.program.push(code);
-                    }
-                }
-                Ok(())
-            }
-        }
-    }
-
-    /// The address of the scalar `path` selects in the state, as a value of
-    /// `test`.
-    fn wake_field(
-        &mut self,
-        state: IrValueId,
-        path: &[u32],
-        test: &mut IrWakeTest,
-    ) -> Result<usize, LoweringFailure> {
-        let steps = path
-            .iter()
-            .copied()
-            .map(CheckedPlaceStep::Field)
-            .collect::<Vec<_>>();
-        let address = self.project_address_path(state, &steps)?;
-        test.values.push(address);
-        Ok(test.values.len() - 1)
-    }
 }
 
 #[cfg(test)]

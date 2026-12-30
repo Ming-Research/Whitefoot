@@ -1,0 +1,11 @@
+public enum Status {
+  Ready(public count: u64);
+  Closed();
+}
+
+public struct Item {
+  public readonly size: u64;
+  public readonly status: Status;
+}
+
+public fn make(size: u64) -> item: Item pure doc "Builds an item whose fields its module alone changes.";

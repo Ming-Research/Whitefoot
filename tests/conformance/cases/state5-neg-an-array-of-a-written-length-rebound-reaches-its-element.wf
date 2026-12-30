@@ -1,0 +1,37 @@
+const size: u64 = 2_u64;
+
+struct Near {
+  cells: Array<u64, 2>;
+}
+
+struct Far {
+  far: Array<u64, size>;
+}
+
+struct Under {
+  inner: Far;
+}
+
+struct Shelf {
+  near: Near;
+  under: Under;
+}
+
+fn probe(n: u64) -> result: u64 pure {
+  let two = array_filled::<u64, 2>(value: 2_u64);
+  let same = array_filled::<u64, size>(value: 2_u64);
+  let near = Near(cells: two);
+  let far = Far(far: same);
+  let under = Under(inner: far);
+  let s = Shelf(near: near, under: under);
+  let x = &s.near.cells;
+  for (i in 0_u64..n) {
+    set x^[0_u64] = 0_u64;
+    set x = &s.under.inner.far;
+  }
+  return 10_u64 / s.near.cells[0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

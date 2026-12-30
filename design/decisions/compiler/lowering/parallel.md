@@ -53,9 +53,15 @@ No two members of an overlap group pair a released place with an overlapping bor
 - replaced: Comparing places with an unproved overlap oracle was on main; the owner changed it, because it serialized sibling calls on proved-disjoint ranges of an owning-element run, and Snowghost's layout lost its four-thread parallelism.
 - replaced: Ordering a loaded owner slot against every overlapping release, below it as well, was on main; the owner changed it, because storage below the slot lies in the block it points to, a release frees only its own subtree, and the rule serialized Snowghost's sibling-field swaps.
 
+### decision lowering-reads-one-table-no-checker-forms
+Lowering reads overlaps, loop splits and storage conflicts from one table formed from the checked body; a checker only says what is permitted, which cells iterations share and which storage is apart.
+- rejected: an agent proposed moving the active checker's code that forms this data to other files as it is; the architect rejected it for the owner, because loop data is tangled with the old judgment and its proofs, so the active checker still could not be deleted cleanly at the switch.
+- rejected: an agent proposed the same table with the new checker's answers left to the switch; the architect rejected it for the owner, because the missing answers would surface while verdicts change too, and the cause of a difference would be harder to find.
+
 ### decision permission-evidence-is-pair-scoped
-The planner records pair range questions proved at the pair's first statement and, per member, the earlier statements its obligations or separations rest on; permission reads only that evidence.
+Permission compares each pair of members' accesses, giving the values of two iterations separate names. A pair that may meet needs a common accumulation under [PAR-4].
 - rejected: an agent proposed a function-wide EFF-5 ledger of footprints; the owner rejected it, because a union of footprints loses the statement each came from, and the independence of adjacent pairs is not transitive.
+- rejected: an agent proposed recording ahead everything a proof of an outer certificate might need; the architect rejected it for the owner, because which layers overlap is not known yet when it is recorded, so a few programs would lose correct parallelism.
 
 ### decision permission-reads-whole-statement-footprints
 Permission uses each member's whole footprint, every arm of a call-rooted match included, and refuses exit-bearing or unclassified control flow; non-call members get no hand-out.
@@ -71,6 +77,10 @@ A range split enters through the runtime query and the overlapping splitter, whi
 ### decision paged-growth-releases-its-owner
 A written `&Box<Paged<T>>`, `grow_paged` included, releases its owner place, and cell, element, page and run references borrow places below it, under the general overlap boundary.
 - replaced: A pair of Paged-specific IR cuts was on main; the owner changed it, because the cuts also kept apart borrows with no overlapping release, while the general released-and-borrowed boundary orders growth against every borrow it affects.
+
+### decision split-loop-writes-are-read-from-its-instructions
+What a split loop may write is recorded on its own instructions where the analysis phase is built, and a chunk's borrows are narrowed by asking the shared graph of places, which lists no path.
+- replaced: Reading the list of written places the active loop permission kept was on main; the architect changed it for the owner, because the paths double at each joined level, and the switch deletes the module that kept the list.
 
 ### decision indexed-reductions-use-private-cells
 A split indexed reduction gives each leaf private identity-filled cells or false-filled mark masks, combined in leaf order after the join, with no synchronization.
@@ -94,8 +104,3 @@ A one-call `if` with a call-free condition and total-read arguments is a PAR-1 m
 - replaced: Refusing every conditional statement as a group member was on main; the owner changed it, because PAR-1 already admits such a statement, and the refusal blocked every guarded call, not only Snowghost's.
 - rejected: an agent proposed a guarded hand-out operation in the emitter; the owner rejected it, because a guard function keeps every member a call in one block, so hand-out, join, call grain and recursion budget apply unchanged.
 - rejected: an agent proposed admitting every `if` and `match` statement and handing it out as an outlined task; the owner rejected it, because that needs captures, ownership transfer and frame sizing for forms no measured program needs, while a guarded call covers the measured shape.
-
-### decision held-callers-lower-sequentially
-A function that declares a held observation or makes a held-requiring call lowers its permitted calls and loops sequentially; other functions keep their parallel selection.
-- rejected: an agent proposed handing those calls to compute helpers; the owner rejected it, because the restricted export's preparation and post-hold activation belong to the calling executor, which the helpers have not prepared.
-- rejected: an agent proposed rejecting such source instead; the owner rejected it, because every forwarding path carries the finite held contract, so lowering can keep those calls sequential without refusing the program.

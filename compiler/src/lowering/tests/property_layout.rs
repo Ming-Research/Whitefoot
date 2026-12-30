@@ -154,6 +154,7 @@ impl Types for IrView<'_> {
             IrType::Address(_)
             | IrType::Run { .. }
             | IrType::Range { .. }
+            | IrType::EntriesReference { .. }
             | IrType::RuntimeBoxPayload { .. }
             | IrType::Checked(_) => return None,
         })
@@ -167,11 +168,11 @@ const FIXTURE: &str = "struct Pair {\n  small: u8;\n  wide: u64;\n}\n\nenum Thre
 /// Conformance cases that store the shared handles, a map, a key set, a
 /// frozen object, a decision cell and host handles, each a running program.
 const CASES: [&str; 5] = [
-    "share-pos-key-set-bytes-read.wf",
+    "share-pos-key-set-bytes-read-one-object.wf",
     "share1-pos-frozen-nested-release-heap.wf",
     "decision-cell-run-context-alias.wf",
     "pre2-pos-local-offset-reads-wall-clock.wf",
-    "msr1-pos-declared-ring-measure-borrows.wf",
+    "msr1-pos-declared-ring-measure-borrows-in-order.wf",
 ];
 
 /// The rows whose ceiling a stored value of the active language shows; each

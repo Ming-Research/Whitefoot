@@ -1,0 +1,3 @@
+public fn positive<T: Int>(x: T) -> r: unit pure contract {
+  requires x > 0_T;
+} doc "Carries a contract.";

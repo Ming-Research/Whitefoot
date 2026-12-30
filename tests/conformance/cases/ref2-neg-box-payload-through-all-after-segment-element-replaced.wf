@@ -1,0 +1,33 @@
+enum Slot {
+  Empty();
+  Full(owner: Box<u64>);
+}
+
+fn probe(s: &Segments<Slot>) -> result: u64 writes(s) {
+  doc "REF-2, REF-4: replacing one^[0] frees the Box that kept, taken through all^[0], names, so reading kept afterwards is refused.";
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  match all^[0_u64] {
+    Full(owner: kept) => {
+      let nothing = Slot::Empty();
+      set one^[0_u64] = move nothing;
+      return kept^.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

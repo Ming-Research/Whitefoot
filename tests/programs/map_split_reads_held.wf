@@ -1,0 +1,139 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Pair {
+  left: ConcurrentHashMap<u64>;
+  right: ConcurrentHashMap<u64>;
+  finished: u64;
+}
+
+fn worth(slot: Option<u64>) -> value: u64 pure {
+  match slot {
+    Some(value: seen) => {
+      return seen;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn count_up(pair: Shared<Pair>) -> result: unit pure waits {
+  doc "Adds 1 to one entry of each map, both in one statement, again and again.";
+  let a = &names[0_u64..1_u64];
+  for (round in 0_u64..400_u64) {
+    atomic p = &pair {
+      let left = worth(slot: p^.left[a]);
+      let more_left = left +wrap 1_u64;
+      set p^.left[a] = Some<u64>(value: more_left);
+      let right = worth(slot: p^.right[a]);
+      let more_right = right +wrap 1_u64;
+      set p^.right[a] = Some<u64>(value: more_right);
+    }
+  }
+  atomic p = &pair {
+    set p^.finished = p^.finished +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn by_one_key(pair: &Shared<Pair>) -> sum: u64 reads(pair) waits {
+  doc "Reads one entry of each map in alternate rounds of a loop that first uses either map inside it: the left values less the right ones, which a statement always sees as 0.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic p = &pair^ {
+    for (i in 0_u64..256_u64) {
+      let odd = i % 2_u64;
+      let v = 0_u64;
+      if odd == 0_u64 {
+        let slot = &p^.left[a];
+        match slot^ {
+          Some(value: seen) => {
+            set v = seen^;
+          }
+          None() => {
+          }
+        }
+      } else {
+        let slot = &p^.right[a];
+        match slot^ {
+          Some(value: seen) => {
+            set v = 0_u64 -wrap seen^;
+          }
+          None() => {
+          }
+        }
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn by_changing_key(pair: &Shared<Pair>) -> sum: u64 reads(pair) waits {
+  doc "The same with a key each round forms, so that the maps are held whole. The second key has no entry.";
+  let sum = 0_u64;
+  atomic p = &pair^ {
+    for (i in 0_u64..256_u64) {
+      let at = i % 2_u64;
+      let end = at + 1_u64;
+      let key = &names[at..end];
+      let v = 0_u64;
+      let slot = &p^.left[key];
+      match slot^ {
+        Some(value: seen) => {
+          set v = seen^;
+        }
+        None() => {
+        }
+      }
+      let other = &p^.right[key];
+      match other^ {
+        Some(value: seen) => {
+          set v = v -wrap seen^;
+        }
+        None() => {
+        }
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Loops inside a statement that may run in parts at the same time, and whose rounds are the first to use the state's maps, read under the statement's locks while two other contexts write. The status is 0, 1 or 2 where a statement of the first or the second form saw another's write half done, or 3 when the counts are wrong at the end.";
+  let left = map_new::<u64>(capacity: 1_u64);
+  let right = map_new::<u64>(capacity: 1_u64);
+  let state = Pair(left: move left, right: move right, finished: 0_u64);
+  let pair = shared_new::<Pair>(value: move state);
+  let one = shared_share::<Pair>(shared: &pair);
+  let two = shared_share::<Pair>(shared: &pair);
+  spawn count_up(pair: move one);
+  spawn count_up(pair: move two);
+  for @rounds (round in 0_u64..200_u64) {
+    let first = by_one_key(pair: &pair);
+    if first != 0_u64 {
+      return exit_status(code: 1_u8);
+    }
+    let second = by_changing_key(pair: &pair);
+    if second != 0_u64 {
+      return exit_status(code: 2_u8);
+    }
+  }
+  let a = &names[0_u64..1_u64];
+  let last = 0_u64;
+  atomic p = &pair when p^.finished == 2_u64 {
+    let left_count = worth(slot: p^.left[a]);
+    let right_count = worth(slot: p^.right[a]);
+    if left_count == right_count {
+      set last = left_count;
+    }
+  }
+  if last != 800_u64 {
+    return exit_status(code: 3_u8);
+  }
+  return exit_status(code: 0_u8);
+}

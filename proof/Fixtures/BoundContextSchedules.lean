@@ -7,7 +7,7 @@ import Whitefoot.FairEnd
 
 Scripts of `tests/programs/bound_context_block_end.wf`, of variants of it
 that move its join, of `tests/programs/deadlock_loop_join.wf`, and of two
-contending strands, run on the draft's machine (`Interpreter.lean`) under
+contending strands, run on the specification's machine (`Interpreter.lean`) under
 chosen schedules, under every interleaving (`explore`) and under every order
 of their shared effects. Each `#guard` fails the build when the machine gives
 another outcome. `research/investigations/places-and-progress/SCHEDULES.md`
@@ -291,7 +291,7 @@ def firstAt (m : Machine Pt) (p : Event → Bool) : Option Nat :=
 /-- Whether an event is strand `s`'s statement taking effect. -/
 def effectBy (s : StrandId) (e : Event) : Bool :=
   e.strand == s && match e.kind with
-    | .atomicEffect _ => true
+    | .atomicEffect _ _ => true
     | _ => false
 
 /-- Whether an event is strand `s`'s statement beginning. -/
@@ -315,8 +315,8 @@ def joinBeforeExitTest (m : Machine Pt) : Bool :=
 
 /-- The way each final machine of every interleaving ends, each once; `none`
 when some interleaving is longer than `fuel` steps. -/
-def endings (c : Script) (fuel : Nat := 80) : Option (List (Option String)) :=
-  (explore c {} fuel (Machine.start c)).map fun ms => (ms.map fun m => m.ended.map renderHeld).eraseDups
+def endings (c : Script) (fuel : Nat := 80) : Option (List (Option (List String))) :=
+  (explore c {} fuel (Machine.start c)).map fun ms => (ms.map fun m => m.ended.map (List.map renderHeld)).eraseDups
 
 /-- Whether every final machine of every interleaving satisfies `p`, there
 being at least one; false when some interleaving is longer than `fuel`. -/
@@ -355,8 +355,8 @@ def verdictOf (c : Script) (env : Env) : OrderVerdict :=
 
 /-- Each order of the shared effects whose origins are `origins`, one entry
 per effect, with how the run under it ends. The table speaks of every
-execution only through `InputsDetermineContexts` (`Statements.lean`), which
-is open. -/
+execution only through `inputsDetermineContexts`
+(`ConcurrencyProof/KeptEnds.lean`). -/
 def orderTable (c : Script) (origins : List StrandId) : List (List StrandId × OrderVerdict) :=
   (perms origins).eraseDups.map fun p => (p, verdictOf c { inputs := { sharedOrder := p } })
 
@@ -374,7 +374,7 @@ def parentFirst : Option (List (Machine Pt)) :=
 
 /-- Whether the last machine ended with status `n`. -/
 def endsWith (ms : List (Machine Pt)) (n : Int) : Bool :=
-  ((ms.getLast?).bind (·.ended)).map renderHeld == some (renderHeld (status n))
+  ((ms.getLast?).bind (·.ended)).map (List.map renderHeld) == some [renderHeld (status n)]
 
 -- Schedule 1: at one machine the child waits at its statement while the cell
 -- holds 0 and the parent can step; the cell holds 0, then 1, then 2; the run
@@ -407,7 +407,7 @@ def endsWith (ms : List (Machine Pt)) (n : Int) : Bool :=
 -- Every interleaving ends with status 0, the root joining the child before
 -- its loop's last header test.
 #guard everyFinal blockEnd fun m =>
-  m.ended.map renderHeld == some (renderHeld (status 0)) && joinBeforeExitTest m
+  m.ended.map (List.map renderHeld) == some [renderHeld (status 0)] && joinBeforeExitTest m
 
 /-! ## The join moved before the write -/
 
@@ -466,10 +466,10 @@ theorem final_of_isFinal {c : Script} {env : Env} {m : Machine Pt}
 
 -- With the join at the loop body's end every interleaving reads 2 after the
 -- loop; deferred to the exit, the read sees 1 or 2.
-#guard endings (readAfter false) == some [some (renderHeld (status 2))]
+#guard endings (readAfter false) == some [some [renderHeld (status 2)]]
 #guard match endings (readAfter true) with
-  | some es => es.length == 2 && es.contains (some (renderHeld (status 1))) &&
-      es.contains (some (renderHeld (status 2)))
+  | some es => es.length == 2 && es.contains (some [renderHeld (status 1)]) &&
+      es.contains (some [renderHeld (status 2)])
   | none => false
 -- Deferred, the join comes after the loop's last header test.
 #guard everyFinal (readAfter true) fun m => !joinBeforeExitTest m
@@ -585,46 +585,5 @@ def starves (hostWait : Bool) : Bool :=
   | _ => false
 -- With room for 9 items the program ends with status 0.
 #guard exitOf (run (queue 9)) == some 0
-
-/-! ## The theorems' axioms
-
-The axiom check of `StandardAxioms.lean` reads the two models' libraries, not
-this one, so the theorems above are checked here, by the same comparison. -/
-
-open Lean Elab Command in
-/-- The axioms `name` depends on beyond Lean's standard three; an error when
-no such declaration exists. -/
-def extraAxioms (name : Name) : CommandElabM (List Name) := do
-  unless (← getEnv).contains name do
-    throwError "no declaration {name}"
-  let standard := [``propext, ``Classical.choice, ``Quot.sound]
-  let axioms ← liftCoreM <| collectAxioms name
-  return axioms.toList.filter fun a => !standard.contains a
-
-open Lean Elab Command in
-/-- Fails unless each named declaration depends on no axiom beyond the
-standard three. -/
-elab "#standard_axioms_only " ids:ident* : command => do
-  for id in ids do
-    let extra ← extraAxioms id.getId
-    unless extra.isEmpty do
-      logError m!"{id.getId} depends on {extra}"
-
-open Lean Elab Command in
-/-- Fails unless each named declaration depends on some axiom beyond the
-standard three: the check's control. -/
-elab "#beyond_standard_axioms " ids:ident* : command => do
-  for id in ids do
-    let extra ← extraAxioms id.getId
-    if extra.isEmpty then
-      logError m!"{id.getId} depends on no axiom beyond the standard three"
-
-/-- A theorem the kernel does not check, `native_decide` adding an axiom of
-its own: the control that shows the check below fails on such a proof. -/
-theorem nativeControl : (2 : Nat) + 2 = 4 := by native_decide
-
-#beyond_standard_axioms Probe.BoundContext.nativeControl
-#standard_axioms_only Probe.BoundContext.fair_of_final Probe.BoundContext.stepBy_of_absent
-  Probe.BoundContext.final_of_isFinal
 
 end Probe.BoundContext

@@ -393,7 +393,8 @@ theorem Safe.insert (h : Safe m) {i : ObjId} (lt : i.2 < (m.counts i.1).creation
 
 theorem emit_counts (m : Machine P) (y z : StrandId) (ks : List EvKind) (c : Counts) :
     (m.emit y ks).setCounts z c = (m.setCounts z c).emit y ks := by
-  cases he : m.record <;> simp [Machine.emit, Machine.setCounts, he] <;> rfl
+  cases he : m.record <;>
+    simp [Machine.emit, Machine.noteBindings, Machine.setCounts, Machine.originOf, Machine.strand?, he]
 
 theorem Safe.create (h : Safe m) {hs : List ObjId} {z : StrandId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
@@ -663,12 +664,12 @@ theorem Safe.pending (h : Safe m) {p : Pending} {es : List Effect}
     split at ok
     · cases ok
     · cases ok
-      have g := h.emit st.id _ (StepWalk.quietExit m.store act)
-      let b := m.emit st.id (activationEnd m.store act)
-      have eq : ({ b with store := b.store.dropActivation act } : Machine P).strands = m.strands :=
+      have g := h.emit st.id _ (StepWalk.quietExit m act)
+      let b := m.emit st.id (activationEnd m act)
+      have eq : (b.dropActivation act).strands = m.strands :=
         Machine.emit_strands _ _ _
       refine h.enqueue (ps := []) hx hid eq ?_ ?_
-      · rw [add_nil, ← Machine.emit_strands m st.id (activationEnd m.store act)]
+      · rw [add_nil, ← Machine.emit_strands m st.id (activationEnd m act)]
         exact g.store (g.1.drop act)
       · intro i
         simp [hp, due]
@@ -742,9 +743,9 @@ theorem Safe.inOrder {z : StrandId} (ho : a.originOf s = z) (hx : ∃ x, a.stran
       g.counts z { m.counts z with started := (m.counts z).started + 1 } (Nat.le_refl _)
     exact Safe.inOrder ho hx site rest _ (i + 1) (rel.inOrderStep ho hx site i args) next
 
-theorem Safe.reduce (h : Safe m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Safe n := by
-  let reads := acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }
+theorem Safe.reduce (h : Safe m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Safe n := by
+  let reads := acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }
   have quiet : ∀ k ∈ reads, k.endsLife = false := by
     intro k mem
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
@@ -766,15 +767,10 @@ theorem Safe.reduce (h : Safe m) {r : StrandReach} {acts : List ActId} {i : Nat}
     · cases ok; exact h.emit y reads quiet
 
 theorem Safe.reduceAll (h : Safe m) {r : StrandReach} {acts : List ActId} {i : Nat} {cs : List Cell}
-    (ok : reduceCells m y r acts i cs = .ok n) : Safe n := by
-  induction cs generalizing i m with
-  | nil => cases ok; exact h
-  | cons c cs ih =>
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact ih (h.reduce first) ok
-    · cases ok
+    (ok : reduceCells m y r acts i cs = .ok n) : Safe n :=
+  reduceCells_keeps (R := Safe) ok
+    (fun ks reads => h.emit y ks fun k mem => by obtain ⟨_, _, _, rfl⟩ := reads k mem; rfl)
+    (fun _ _ _ _ g first => g.reduce first)
 
 theorem Safe.results (h : Safe m) {r : StrandReach} {ids : List StrandId}
     (ok : joinResults m y r ids = .ok n) : Safe n := by
@@ -799,15 +795,16 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     pending := fun h hs ok hid hp hf step mode same =>
       ⟨w.pending h.1 hs ok hid hp hf step mode same, h.2.pending hs ok hid hp⟩
     row := by
-      intro a r code t evs ctl y h ok
+      intro a r code t evs ctl y h ok src
       have g : Safe { a with store := t } := h.2.store (h.2.1.row code ok)
-      exact ⟨w.row h.1 ok, (g.emit y _ (StepWalk.quietRows evs)).claims _⟩
-    set := fun h hs hid quiet fr adm adv src =>
-      ⟨w.set h.1 hs hid quiet fr adm adv src, h.2.quietSet _ quiet⟩
-    emit := fun h quiet => ⟨w.emit h.1 quiet, h.2.emit _ _ quiet⟩
+      exact ⟨w.row h.1 ok src, (g.emit y _ (StepWalk.quietRows evs)).claims _⟩
+    set := fun h hs hid quiet fr adm adv src take =>
+      ⟨w.set h.1 hs hid quiet fr adm adv src take, h.2.quietSet _ quiet⟩
+    emit := fun h quiet still =>
+      ⟨w.emit h.1 quiet still, h.2.emit _ _ (EvKind.endsLife_of_touches quiet)⟩
     ended := fun h => ⟨w.ended h.1, h.2⟩
-    drop := fun h => ⟨w.drop h.1, h.2.store (h.2.1.drop _)⟩
-    write := fun h ok => ⟨w.write h.1 ok, h.2.write ok⟩
+    drop := fun h owed left => ⟨w.drop h.1 owed left, h.2.store (h.2.1.drop _)⟩
+    write := fun h ok own => ⟨w.write h.1 ok own, h.2.write ok⟩
     counts := fun h ho ha hs hc => ⟨w.counts h.1 ho ha hs hc, h.2.counts _ _ hc⟩
     call := by
       intro a m y z args h ho hx
@@ -827,28 +824,29 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
         · exact StepWalk.quietArgs _ _ _ rest
     launch := fun h ho hx => ⟨w.launch h.1 ho hx, Safe.launch ho hx _ _ _ _ _ _ _ h.1 h.2⟩
     inOrder := fun h ho hx => ⟨w.inOrder h.1 ho hx, Safe.inOrder ho hx _ _ _ _ h.1 h.2⟩
-    create := fun h ho ok src => ⟨w.create h.1 ho ok src, h.2.create ok⟩
-    share := fun h ok => ⟨w.share h.1 ok, h.2.share ok⟩
+    create := fun h ho ok src own first => ⟨w.create h.1 ho ok src own first, h.2.create ok⟩
+    share := fun h ok own src => ⟨w.share h.1 ok own src, h.2.share ok⟩
     close := by
-      intro a m n y hs p d pend x st h ok hsx hid hp fr adv mode same
-      refine ⟨w.close h.1 ok hsx hid hp fr adv mode same, ?_⟩
+      intro a m n y hs p d pend x st h ok hsx hid hp fr adv mode same own reach take
+      refine ⟨w.close h.1 ok hsx hid hp fr adv mode same own reach take, ?_⟩
       apply (h.2.close ok).install
       intro i
       have le := total_set (m := n) (h.2.close ok).ids st i
       rw [hp, OwnStep.close_strands ok] at le
       exact le
-    begin := fun h ok => ⟨w.begin h.1 ok, h.2.beginAtomic ok⟩
+    begin := fun h ok src => ⟨w.begin h.1 ok src, h.2.beginAtomic ok⟩
     complete := by
-      intro a m n y os pend x st h ok hsx hid hp fr adv mode same
-      refine ⟨w.complete h.1 ok hsx hid hp fr adv mode same, ?_⟩
+      intro a m n y os pend x st h ok hsx hid hp fr adv mode same take
+      refine ⟨w.complete h.1 ok hsx hid hp fr adv mode same take, ?_⟩
       apply (h.2.complete ok).install
       intro i
       have le := total_set (m := n) (h.2.complete ok).ids st i
       rw [hp, OwnStep.complete_strands _ ok] at le
       exact le
-    reduce := fun h ok => ⟨w.reduce h.1 ok, h.2.reduceAll ok⟩
-    results := fun h ok => ⟨w.results h.1 ok, h.2.results ok⟩
-    commit := fun h => ⟨w.commit h.1, h.2⟩ }
+    reduce := fun h ok own => ⟨w.reduce h.1 ok own, h.2.reduceAll ok⟩
+    results := fun h ok own => ⟨w.results h.1 ok own, h.2.results ok⟩
+    commit := fun h => ⟨w.commit h.1, h.2⟩
+    note := fun h => ⟨w.note h.1, h.2⟩ }
 
 /-- The host marks the source of events but preserves their kinds. -/
 theorem Safe.mark (h : Safe m) (pre : a.trace.toList <+: m.trace.toList) :
@@ -880,17 +878,40 @@ theorem host (s : StrandId) : HostWalk s (Kept (P := P) s) where
       split <;> simp [ended, List.filter_append, e])
     exact g
 
+theorem started [Code C P] (c : C) : Safe (Machine.start c : Machine P) := by
+  refine ⟨⟨Machine.start_roots_nodup c, EntryStart.nodup_acts _⟩, by simp [Machine.start, Machine.startAt],
+    ?_, Machine.start_objects_nodup c, fun o b h => ?_, fun i => ?_⟩
+  · simp only [Machine.start, Machine.startAt]
+    split <;> simp
+  · obtain ⟨_, _, _, _, _, lt⟩ := Machine.start_objects_mem h
+    exact lt
+  · have none : ended (Machine.start c : Machine P).trace.toList i = 0 := by
+      unfold ended
+      rw [List.length_eq_zero_iff, List.filter_eq_nil_iff]
+      intro e he
+      have keeps := Machine.start_event_keeps he
+      split
+      · rename_i o r k
+        exact absurd k (keeps o r)
+      · simp
+    have owed : total (Machine.start c : Machine P).strands i = 0 := by
+      simp [Machine.start, Machine.startAt, total, due]
+    rw [none, owed]
+    cases h : (Machine.start c : Machine P).obj? i with
+    | none => simp [Balance, live, dead, positive]
+    | some b =>
+      obtain ⟨alive, _⟩ := Machine.start_obj?_live h
+      refine ⟨Nat.zero_le _, ?_⟩
+      show 0 + (if b.handles = 0 then 0 else 1) ≤ (if b.live = true then 1 else 0)
+      rw [alive]
+      split <;> decide
+
 theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) :
     Safe m := by
-  refine reaches_invariant Safe ?_ ?_ path
-  · refine ⟨⟨Machine.start_roots_nodup c, by simp [Machine.start]⟩,
-      by simp [Machine.start], by simp [Machine.start], by simp [Machine.start],
-      by simp [ReleaseTrace.bounded, Machine.start], ?_⟩
-    intro i
-    simp [Machine.start, Balance, total, due, ended, Machine.obj?, live, dead, positive]
-  · intro u v src reach h step
-    have inv := inv_reaches reach (inv_start c)
-    exact ((walk c env src.concerns).source (host src.concerns) ⟨Rel.refl inv, h⟩ step).2
+  refine reaches_invariant Safe (started c) ?_ path
+  intro u v src reach h step
+  have inv := inv_reaches reach (inv_start c)
+  exact ((walk c env src.concerns).source (host src.concerns) ⟨Rel.refl inv, h⟩ step).2
 
 theorem reserved_id {id : StrandId} (r : Lineage.Reserved m id) :
     id = [] ∨ ∃ z i, id = z ++ [i] ∧ i < (m.counts z).started := by
@@ -921,11 +942,11 @@ theorem endOfLifeOnce : EndOfLifeOnce := by
   | none => exact Nat.zero_le _
   | some v => simp only [dead]; split <;> decide
 
-theorem reachableWellFormed : ReachableWellFormed := by
-  intro C P _ c env m path
-  have h := reached path
-  have inv := FrameStep.inv_reaches path (FrameStep.inv_start c)
-  refine ⟨strandIds_nodup path, h.1.1, h.originKeys, fun st mem => reserved_id (inv.ids st mem),
+/-- A machine whose records keep the invariants of a reached one is well
+formed. -/
+theorem wellFormed_of {P : Type} {m : Machine P} (h : Safe m) (inv : FrameStep.Inv m)
+    (ids : (m.strands.map (·.id)).Nodup) : m.WellFormed := by
+  refine ⟨ids, h.1.1, h.originKeys, fun st mem => reserved_id (inv.ids st mem),
     h.bound, fun act mem => (inv.acts act mem).1, ?_⟩
   intro st mem o r owed
   apply h.owed
@@ -935,5 +956,30 @@ theorem reachableWellFormed : ReachableWellFormed := by
   intro zero
   have none := List.filter_eq_nil_iff.mp (List.length_eq_zero_iff.mp zero)
   exact none _ owed (by simp)
+
+theorem reachableWellFormed : ReachableWellFormed := by
+  intro C P _ c env m path
+  exact wellFormed_of (reached path) (FrameStep.inv_reaches path (FrameStep.inv_start c)) (strandIds_nodup path)
+
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.safe (h : R.At m) : Safe m := by
+  refine h.invariant Safe (Reachability.started R.code) fun u v src here old goes => ?_
+  refine (StepWalk.goes (walk R.code R.env src.concerns) (Reachability.host src.concerns)
+    ⟨FrameStep.Rel.refl here.inv, old⟩ rfl rfl (here.steps goes)
+    (fun _ act k => ⟨k.1.drop act, k.2.store (k.2.1.drop act)⟩) fun _ _ _ _ _ turn => ?_).2
+  exact ⟨turn.rel here.inv, old.quietSet _ fun _ _ mem => by cases mem⟩
+
+theorem SeqRun.At.wellFormed (h : R.At m) : m.WellFormed := wellFormed_of h.safe h.inv h.strandIds_nodup
+
+theorem SeqRun.At.activationIds_nodup (h : R.At m) : m.store.acts.Nodup := h.safe.1.2
+
+end
+
+/-- Every machine of a run is well formed. -/
+theorem SeqRun.machinesWellFormed : SeqRun.MachinesWellFormed := fun _ _ _ _ _ _ h => h.wellFormed
 
 end Kernel

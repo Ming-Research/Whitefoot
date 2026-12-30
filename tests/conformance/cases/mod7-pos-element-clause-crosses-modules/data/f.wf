@@ -1,0 +1,17 @@
+fn wipe(n: &[u8]) -> r: unit writes(n) contract {
+  ensures forall cleared(x in 0_u64..n^.len): n^[x] == 0_u8;
+} {
+  for (
+    i in 0_u64..n^.len,
+    invariant forall done(j in 0_u64..i): n^[j] == 0_u8
+  ) {
+    set n^[i] = 0_u8;
+  }
+  return unit;
+}
+
+fn zeroed(n: &[u8]) -> r: unit pure contract {
+  requires forall zero(y in 0_u64..n^.len): n^[y] == 0_u8;
+} {
+  return unit;
+}

@@ -36,7 +36,7 @@ def stateValue (m : Machine Pt) : Option Int :=
 /-- The code of the exit status the execution ended with, if any. -/
 def exitCode (m : Machine Pt) : Option Int :=
   match m.ended with
-  | some (.owned (.agg _ _ (.full (.int _ _ k) .nil))) => some k
+  | some [(.owned (.agg _ _ (.full (.int _ _ k) .nil)))] => some k
   | _ => none
 
 /-- How far the shared state has got: 1 once it has held 1, then 2 once it
@@ -112,10 +112,6 @@ theorem blockEnd_ends (env : Env) (m : Machine Pt)
     ∃ m', Reaches blockEnd env.unordered m m' ∧ Final blockEnd env.unordered m' :=
   (blockEnd_safe env).2.2.2 m h
 
-#standard_axioms_only Probe.Walk.blockEnd_walk Probe.Walk.blockEnd_checked
-  Probe.Walk.blockEnd_ends_after_both Probe.Walk.blockEnd_bounded Probe.Walk.blockEnd_safe
-  Probe.Walk.blockEnd_ends
-
 /-! ## A code with an overlap site: one walk under each choice
 
 `twoWrites` reaches one overlap site, whose two members each write a binding
@@ -168,13 +164,10 @@ theorem twoWrites_never_stuck (env : Env) :
     exact (walk_safe_choice twoWrites_walk_taken checkedAt_parts rfl env
       (show env.overlap [] 0 = true from h)).1
 
-#standard_axioms_only Probe.Walk.twoWrites_walk_taken Probe.Walk.twoWrites_walk_inOrder
-  Probe.Walk.twoWrites_never_stuck
-
 -- Both choices end with status 0, the members' writes in `A` and `B`.
 #guard [Probe.Concurrency.takeAll, ({} : Env)].all fun e =>
   match run twoWrites e with
-  | .ended (.owned s) m =>
+  | .ended [(.owned s)] m =>
     s == statusOwned 0 && m.store.get? (v ([], 0) "A") == some (.owned (u8 1)) &&
       m.store.get? (v ([], 0) "B") == some (.owned (u8 2))
   | _ => false

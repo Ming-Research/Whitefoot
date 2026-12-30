@@ -1,0 +1,22 @@
+fn call(m: &ConcurrentHashMap<u64>, name: &Array<u8, 2>) -> result: u64 writes(m), writes(name) {
+  doc "The two references are formed through one key reference whose bytes are rewritten between them, so they may name two entries.";
+  let key = &name^[0_u64..1_u64];
+  let before = &m^[key];
+  set name^[0_u64] = 98_u8;
+  let after = &m^[key];
+  set before^ = Some<u64>(value: 5_u64);
+  match after^ {
+    Some(value: seen) => {
+      let read = seen^;
+      invariant same: read == 5_u64;
+      return read;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

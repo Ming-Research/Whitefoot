@@ -165,7 +165,7 @@ theorem segments_kind (hne : bs.isEmpty = false) (hW : ∀ w ∈ ws, lowerBytesA
     exact Bool.false_ne_true
   have hc : ∀ x ∈ lineStarts 0 true bs, isStart k x.2 = lineQ ws (ws.map (isStart k)) x.2 :=
     fun x hx => lineQ_eq (isStart k) (fun _ _ h => isStart_congr h) (fun _ h => isStart_none h) ws hW x.2 (hL x hx)
-  rw [segments, if_neg hne', startsFrom_eq]
+  rw [segments, ite_eq_right hne', startsFrom_eq]
   simp only [List.reverse_nil, List.nil_append]
   rw [List.filter_congr hc]
   rfl

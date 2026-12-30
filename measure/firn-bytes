@@ -1,6 +1,7 @@
 # The measurement `firn-bytes`: bytes, not seconds, of what the compiler of each side's commit builds from a Whitefoot
-# program, with no timing (research/investigations/compile-speed). The program is Firn's `firn-test` (the default) or
-# Halo's end-to-end program, as for `firn-build`. The twin's commit is the base's, so its
+# program, with no timing (research/investigations/compile-speed). The program is Firn's `firn-test` (the default),
+# Halo's end-to-end program or Snowghost's layout oracle, as for `firn-build`; Snowghost's has no edits, so a request for
+# it names `scenarios=` among `cold-build` and `none`. The twin's commit is the base's, so its
 # compiler is the base's and its difference from the base is the compiler's own uncertainty.
 #
 # A piece is `SCENARIO:QUANTITY`, and the one metric `bytes`; a scenario has only the quantities it has a comparison or a
@@ -24,9 +25,10 @@
 # What the request may say (`arguments`): `program=`, `fragments=` and `scenarios=a,b,...`, as for `firn-build`
 # (`scenarios=` takes `ten-builds` too, and not `cold-check`). A request that names no scenario gets all but
 # `ten-builds`, which makes ten builds more in each side and is asked for by name. The whole of a request is its
-# preparation, and the compiler runs unpinned in it. A request whose slices together pass the declaration's `too_long`, 1
-# hour, is cancelled and leaves no reading; on the NUC the job of the default took 20 minutes with the candidate's
-# compiler built, one of `ten-builds` 46, and one of `scenarios=cold-build,edit-function-body` 13 with the compilers kept
+# preparation, which every slice would make again, so the declaration sets no `slice_rounds`; the compiler runs
+# unpinned in it. A request whose slices together pass the declaration's `too_long`, 1 hour, is cancelled and leaves no
+# reading; on the NUC the job of the default took 20 minutes with the candidate's compiler built, one of `ten-builds` 46,
+# and one of `scenarios=cold-build,edit-function-body` 13 with the compilers kept
 # (`research/experiments/measure-firn-first-run/`).
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"

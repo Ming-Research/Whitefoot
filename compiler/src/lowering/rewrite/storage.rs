@@ -1,7 +1,7 @@
 //! Where each root of a function keeps its contents, chosen once from the
 //! attached phase, before any loop is outlined: the function and each chunk
 //! and wake callback outlined from it share its roots and keep each root the
-//! same way, as today's lowering keeps a binding the same way in all of them.
+//! same way, so a binding is held alike in all of them.
 //!
 //! A root the function owns is kept in a slot of the frame when an access
 //! anywhere in the function reaches it in place

@@ -18,16 +18,21 @@
 # placement-check.sh's fabricated host.
 # PLACE_KEEP_CPU0=1 keeps the physical core of CPU 0 eligible, for a run that
 # needs every performance core (n = 8 on the i9-14900K, which has eight).
+# PLACE_CLIENT_CPU0=1 lets the client, but no server, use the physical core of
+# CPU 0 when the other cores leave it fewer CPUs than asked; on a four-core
+# host two servers then leave the client four CPUs instead of two. A client
+# list given is not extended.
 
 # Sets SERVER_CPUS, CLIENT_CPUS and CLIENT_THREADS for n servers and at most
 # the given client count; returns 2 when the host has too few cores for n.
 place() {
-    lists=$(python3 - "$1" "$2" "${SERVER_CPU_LIST:-}" "${CLIENT_CPU_LIST:-}" "${PLACE_KEEP_CPU0:-}" <<'PY'
+    lists=$(python3 - "$1" "$2" "${SERVER_CPU_LIST:-}" "${CLIENT_CPU_LIST:-}" "${PLACE_KEEP_CPU0:-}" "${PLACE_CLIENT_CPU0:-}" <<'PY'
 import os
 import sys
 from pathlib import Path
 n, wanted, server_list, client_list = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]
 keep_cpu0 = sys.argv[5] == "1"
+client_cpu0 = sys.argv[6] == "1"
 def parse(text):
     cpus = []
     for part in text.strip().split(","):
@@ -59,6 +64,8 @@ if client_list:
     clients = parse(client_list)[:wanted]
 else:
     clients = [cpu for cpus in ordered[n:] for cpu in cpus][:wanted]
+    if client_cpu0 and reserved is not None:
+        clients += cores.get(reserved, [])[:wanted - len(clients)]
 server_cores = {core(cpu) for cpu in servers}
 if len(servers) < n or not clients:
     sys.exit(2)

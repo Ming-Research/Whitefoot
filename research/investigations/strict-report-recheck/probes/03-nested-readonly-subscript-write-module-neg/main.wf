@@ -1,0 +1,19 @@
+fn probe(nodes: &Slots<Node, 8>, cells: &[u64], i: u64, w: u64, fresh: Node) -> result: u64 reads(cells), writes(nodes) contract {
+  requires i < nodes^.len;
+  requires w < nodes^.len;
+  requires nodes^[i].parent < nodes^.len;
+} {
+  if nodes^[nodes^[i].parent].count <= cells^.len {
+    set nodes^[w] = fresh;
+    if nodes^[i].parent < nodes^.len {
+      if 0_u64 < nodes^[nodes^[i].parent].count {
+        return cells^[0_u64];
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

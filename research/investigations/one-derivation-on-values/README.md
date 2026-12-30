@@ -76,11 +76,13 @@ that answer.
   the new derivation proves at every return it is posed at.
 - The probes and chains: `semantic::tests::kernel_derive::probes`. Each probe
   program of the study is copied into the test, its goal written as a local
-  invariant before the call. The facts the state of C2 does not hold yet come
-  from a test-only stand-in (`semantic/tests/kernel_derive/stand_in.rs`):
-  entry requirements, comparison-valued branch conditions, exact `+` and `-`
-  results once their domain is proved, and written local invariants once
-  proved. #471 and #474 replace it.
+  invariant before the call. The facts the state of C2 does not hold yet came,
+  for the measurements here, from a test-only stand-in: entry requirements,
+  comparison-valued branch conditions, exact `+` and `-` results once their
+  domain is proved, and written local invariants once proved. Since #796 the
+  probes walk the fact sources of #471 judged by the one derivation, with a
+  test-only local-invariant implementation
+  (`semantic/tests/kernel_derive/invariants.rs`) until #474's replaces it.
 - The counts: probes (each join choice and each other choice the saturation
   tries), theory-step calls, and the literals handed to the theory step
   (the sum over calls of each call's literals), the joins' bound computations

@@ -10,7 +10,7 @@
 
 | 文件 | 讲什么 | 状态 |
 | --- | --- | --- |
-| [`01-program.md`](01-program.md) | 程序的样子：源文件、函数头、`main`、别名、名字和保留字、字面量、唯一的排版 | 已写 |
+| [`01-program.md`](01-program.md) | 程序的样子：源文件、函数头、结果的名字、`main`、别名、名字和保留字、字面量、唯一的排版 | 已写 |
 | [`02-statements.md`](02-statements.md) | 语句和表达式：一个表达式只做一步、`let` 和 `set`、`if` 和取值的 `if`、循环、`match`、`Result` 和 `propagate` | 已写 |
 | [`03-types.md`](03-types.md) | 类型和泛型：struct、enum、构造、能不能复制和丢、泛型的界和接口、常量表 | 已写 |
 | [`04-storage.md`](04-storage.md) | 存储：`Array`、`Slots`、`Ring`、`Box`、`Segments`、`Paged`，窗口操作，下标的界 | 已写 |
@@ -22,11 +22,9 @@
 | `10-proof.md` | 证明：自动得到的事实、循环不变式、`use` 证书、整段区间的事实、多余的测试 | 待写 |
 | [`11-modules.md`](11-modules.md) | 模块和包：模块图、可见性、别名、包、标准库在哪查 | 已写 |
 | [`12-concurrency.md`](12-concurrency.md) | 并发：`spawn`、`waits`、共享对象和 `atomic`、守卫、冻结对象、并发表、子上下文在哪汇合 | 已开始 |
-| `13-parallel.md` | 并行（`--par`）：相邻语句、计数循环、归约、`apart` | 待写 |
+| [`13-parallel.md`](13-parallel.md) | 并行（`--par`）：相邻语句、计数循环、归约、`apart` | 已开始 |
 | [`14-host.md`](14-host.md) | 宿主和标准库：`Inputs`、文件和目录、套接字、一次传多少、时钟、期限和取消、容器 | 已写 |
 | [`15-after-acceptance.md`](15-after-acceptance.md) | 接受以后还要查什么：接受不证明的事（会停、栈够用、够快），各个账本命令查什么 | 已写 |
-
-换核（把判定换到新检查器和新规范）以前，手册只写今天的编译器核对得了的写法；新旧规范判得不一样的写法等换核以后再写。
 
 ## 怎样读
 
@@ -53,7 +51,7 @@
 
 被拒：同一张票交了两次。
 
-```whitefoot reject OWN-1
+```whitefoot reject OWN-17
 （只差一处的完整小程序）
 ```
 ````

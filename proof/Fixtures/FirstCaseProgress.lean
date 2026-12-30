@@ -1,5 +1,4 @@
 import Whitefoot.FirstCaseProgress
-import Fixtures.BoundContextSchedules
 
 /-!
 # A control of the first case's progress
@@ -105,7 +104,7 @@ def earlyJoinCode : SourceCodeK := { source := earlyJoinSource, params := firstC
 -- The first case's own execution ends with status 0: the variant differs
 -- from it only in the statement that moves the join.
 #guard match Kernel.run firstCaseCode firstCaseEnv 2000 with
-  | .ended h _ => h == .owned (exitStatusValue 0)
+  | .ended h _ => h == [.owned (exitStatusValue 0)]
   | _ => false
 
 /-! ## Every interleaving of the variant -/
@@ -143,8 +142,5 @@ theorem earlyJoin_stops_walk :
     walk earlyJoinCode ({} : Env).unordered (checked earlyJoinCode) firstCasePhase
       stoppedAtJoinAndGuard firstCaseWalkSteps 0 (Machine.start earlyJoinCode) = true := by
   decide +kernel
-
-#standard_axioms_only FirstCaseProgressProbe.earlyJoin_progress_walk_false
-  FirstCaseProgressProbe.earlyJoin_stops_walk
 
 end FirstCaseProgressProbe

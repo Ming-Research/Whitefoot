@@ -1,7 +1,7 @@
 //! One mutation of a valid analysis-phase function per invariant: each breaks
 //! exactly that invariant and is reported as it.
 
-use super::{IrInvariant, validate_function, validate_rewritten};
+use super::{IrInvariant, validate_function, validate_rewritten, validate_unnamed_parameters};
 use crate::semantic::model::{BindingId, CheckedType, IntegerType};
 use crate::semantic::CheckedPlaceRoot;
 use crate::{
@@ -23,6 +23,7 @@ fn origin() -> IrOrigin {
 
 fn block(instructions: Vec<IrInstruction>, terminator: IrTerminator) -> IrBlock {
     IrBlock {
+        sources: Vec::new(),
         parameters: Vec::new(),
         origins: vec![origin(); instructions.len()],
         instructions,
@@ -56,6 +57,7 @@ fn write(value: u32, content: u32) -> IrInstruction {
         displaces_live_value: false,
         releases_displaced_storage: false,
         atomic_read_out: false,
+        written_places: crate::semantic::CheckedPlaces::default(),
     })
 }
 
@@ -139,6 +141,8 @@ fn valid() -> IrFunction {
             types: vec![CheckedType::Bool, CheckedType::Integer(IntegerType::U64)],
             roots: vec![root(0, 1), root(1, 0)],
             places: vec![place(0), place(1)],
+            loops: Default::default(),
+            returns: Default::default(),
             regions: vec![IrRegion {
                 kind: IrRegionKind::Body,
                 node: None,
@@ -155,6 +159,7 @@ fn valid() -> IrFunction {
         whole_read_reference_parameters: Vec::new(),
         whole_write_reference_parameters: Vec::new(),
         box_keeping_reference_parameters: Vec::new(),
+        unnamed_reference_parameters: Vec::new(),
         source_signature: None,
         source_calls: Vec::new(),
         lock_ledger: Vec::new(),
@@ -180,6 +185,27 @@ fn violated(function: &IrFunction) -> Option<IrInvariant> {
 #[test]
 fn a_valid_analysis_function_passes() {
     assert_eq!(validate_function(&valid()), Ok(()));
+}
+
+/// [WAIT-3] An unreachable block is exempt from dominance, but its
+/// delivery must still name a bound start.
+#[test]
+fn an_unreachable_await_with_an_invalid_start_is_refused() {
+    let mut function = valid();
+    let start = IrValueId(u32::MAX);
+    function.values.push(U64);
+    function.blocks.push(block(
+        vec![analysis(IrAnalysisInstruction::ContextAwait {
+            result: IrValueId(9),
+            start,
+            statement: IrNodeId(0),
+        })],
+        IrTerminator::Unreachable,
+    ));
+    let error = validate_function(&function).unwrap_err();
+    assert_eq!(error.invariant, IrInvariant::Phase);
+    assert_eq!(error.block, Some(4));
+    assert_eq!(error.value, Some(start.0));
 }
 
 /// Two arms define equal constants and write them: the join parameter is
@@ -278,7 +304,7 @@ fn with_run_only_operation(mut function: IrFunction) -> IrFunction {
     function.blocks[1].instructions[0] = IrInstruction::Define {
         result: IrValueId(3),
         ty: U64,
-        operation: IrOperation::SnapshotAtomicBegin,
+        operation: IrOperation::SharedFree { object: IrValueId(0) },
     };
     function
 }
@@ -377,6 +403,7 @@ fn run_function() -> IrFunction {
         }),
     };
     let run_block = |instructions, terminator| IrBlock {
+        sources: Vec::new(),
         parameters: Vec::new(),
         instructions,
         terminator,
@@ -405,6 +432,7 @@ fn run_function() -> IrFunction {
         whole_read_reference_parameters: Vec::new(),
         whole_write_reference_parameters: Vec::new(),
         box_keeping_reference_parameters: Vec::new(),
+        unnamed_reference_parameters: Vec::new(),
         source_signature: None,
         source_calls: Vec::new(),
         lock_ledger: Vec::new(),
@@ -456,6 +484,40 @@ fn a_rewritten_run_function_is_checked_for_dominating_definitions() {
     );
 }
 
+/// A body that uses a reference parameter its declared effects leave out is
+/// refused, whatever names the parameter, and one that does not is not.
+#[test]
+fn a_use_of_a_parameter_the_declared_effects_leave_out_is_refused() {
+    let mut function = run_function();
+    assert_eq!(validate_unnamed_parameters(&function), Ok(()));
+    function.unnamed_reference_parameters = vec![IrValueId(0)];
+    let found = validate_unnamed_parameters(&function).unwrap_err();
+    assert_eq!(
+        (found.invariant, found.block, found.value),
+        (IrInvariant::UnnamedParameter, Some(0), Some(0))
+    );
+    function.blocks[0].terminator = to_first_arm();
+    assert_eq!(validate_unnamed_parameters(&function), Ok(()));
+    function.blocks[1].instructions.push(IrInstruction::Define {
+        result: IrValueId(2),
+        ty: IrType::Bool,
+        operation: IrOperation::Call {
+            function: 0,
+            arguments: vec![IrValueId(0)],
+        },
+    });
+    let found = validate_unnamed_parameters(&function).unwrap_err();
+    assert_eq!((found.block, found.value), (Some(1), Some(0)));
+}
+
+fn to_first_arm() -> IrTerminator {
+    IrTerminator::Jump {
+        target: IrBlockId(1),
+        arguments: Vec::new(),
+        drops: Vec::new(),
+    }
+}
+
 #[test]
 fn an_analysis_instruction_in_a_run_function_is_refused() {
     let mut function = valid();
@@ -471,4 +533,32 @@ fn an_analysis_instruction_in_a_run_function_is_refused() {
         }
     }
     assert_eq!(violated(&function), Some(IrInvariant::Phase));
+}
+
+/// A run-phase block's sources are none or one for each instruction, each
+/// naming a node of the function's table, the one table the run phase keeps.
+#[test]
+fn run_phase_sources_are_one_for_each_instruction_and_name_a_kept_node() {
+    let mut function = run_function();
+    function.analysis.nodes = vec![crate::NodePath { components: vec![0] }];
+    function.blocks[1].sources = vec![Some(IrNodeId(0))];
+    function.blocks[2].sources = vec![None];
+    assert_eq!(validate_rewritten(&function), Ok(()));
+    assert_eq!(validate_function(&function), Ok(()));
+    let invariant = |function: &IrFunction| validate_rewritten(function).map_err(|violation| violation.invariant);
+
+    let mut misaligned = function.clone();
+    misaligned.blocks[1].sources.push(None);
+    assert_eq!(invariant(&misaligned), Err(IrInvariant::Origins));
+    assert_eq!(validate_function(&misaligned).map_err(|violation| violation.invariant), Err(IrInvariant::Origins));
+    let mut unnamed = function.clone();
+    unnamed.blocks[1].sources = vec![Some(IrNodeId(1))];
+    assert_eq!(invariant(&unnamed), Err(IrInvariant::Origins));
+    let mut regions = function;
+    regions.analysis.regions = valid().analysis.regions;
+    assert_eq!(invariant(&regions), Err(IrInvariant::Phase));
+
+    let mut analysis = valid();
+    analysis.blocks[0].sources = vec![None; analysis.blocks[0].instructions.len()];
+    assert_eq!(violated(&analysis), Some(IrInvariant::Phase));
 }

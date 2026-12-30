@@ -8,7 +8,7 @@ Every payload string that names a source construct spells it as the writer would
 - rejected: an agent proposed inventing an expression for a captured value without its source text, or using a binding's current spelling after the binding was overwritten; the owner rejected it, because either can name a different value.
 
 ### decision unwritable-values-are-described-in-words
-A value with no source spelling is written as a description in words between two marks no source text contains, never as `?`, in payload fields and repair sentences alike.
+A value with no source spelling, a callee's `define` or a function argument's own arguments past 1000 bytes are described in words between marks no source text has, never `?`, in payloads and repairs.
 - replaced: Printing `?` for a captured value with no source spelling, such as an index read before its binding was rewritten, was on main; the owner changed it, because `?` reads as source text and tells the writer nothing about which value the field names.
 - rejected: an agent proposed leaving out the field or repair sentence that needs such a value; the owner rejected it, because [FN-8], [EFF-5] and [OP-4] require the goal, paths and residual in the payload.
 - rejected: an agent proposed revising the specification to prescribe the description's words or to allow leaving the field out; the owner rejected it, because the amendment needs conformance cases and the model, and the specification leaves wording to the toolchain [DIAG-1].
@@ -20,13 +20,15 @@ A gate check reads every pinned and conformance rejection's text: no `?` for a v
 - replaced: Pinning the sentences of one rejection at a time, with no scan of all rejection text, was on main; the owner changed it, because a placeholder or a stretch that is not source passed unseen unless someone pinned that rejection.
 
 ### decision recursive-row-repairs-widen-by-suffix
-For a recursive component, EFF-2's `expected_row` widens a growing parameter-cycle edge by the whole argument path it supplies, and the checker validates the rows before a repair is printed.
+A recursive EFF-2 `expected_row` widens a growing parameter cycle by the whole argument path, or by the paths' common beginning past 64 joined paths, and is printed only once the checker accepts it.
 - rejected: an agent proposed merging growing paths at their longest common prefix; the owner rejected it, because the merged `writes(root.inner)` makes EFF-5 refuse a recursive call that passes `child.inner.other` as a separate read, while the full path keeps the separation.
 
 ### decision acyclic-row-repairs-keep-entries-separate
-An acyclic EFF-2 repair removes covered entries from the exhibited row and keeps separate uncovered entries, rather than merging one parameter's entries into a wider write.
+An acyclic EFF-2 repair keeps uncovered entries separate; where joined references add over 64 paths, each such access gets one entry, the longest common beginning of its paths.
 - rejected: an agent proposed merging one parameter's entries into one `writes` of their common path to avoid EFF-5 separation; the owner rejected it, because the merged write can cover storage the body never writes, which widens every caller's kills beyond what the body does.
 - rejected: an agent proposed listing the exhibited set as the suggested row; the owner rejected it, because it can pair an entry with a write at or above its path, as `reads(stats.count), writes(stats.count)` did, which EFF-1 refuses at the declaration.
+- replaced: listing every uncovered path, however many and for recursive functions too, was on main; the overseer changed it for the owner, because the text doubles with each level of branches and cannot be used (data: `research/investigations/shared-reference-targets/README.md`).
+- rejected: an agent proposed no whole row past 64 paths, for recursive functions too, and only the first 64 missing ones named; the overseer rejected it for the owner, because the rejection then shows no form that is accepted, and the writer has to find the shorter prefix alone.
 
 ### decision normalized-constants-are-source-literals
 A normalized proof relation keeps its mathematical form and writes each constant in its source type when that admits it, otherwise as a legal literal or an exact expression of literals.

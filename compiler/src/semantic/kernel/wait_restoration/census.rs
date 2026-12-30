@@ -150,7 +150,8 @@ pub(crate) fn assess_annotated(
                 IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) => {
                     applicable(ir.analysis.types[ir.analysis.roots[root.index()].ty.index()])
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if has_obligations(call.callee) => true,
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }
+                    | IrAnalysisInstruction::ContextStart { call, .. }) if has_obligations(call.callee) => true,
                 IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if form.names.supplied.contains(&call.callee) => {
                     match form.names.functions.get(&call.callee).and_then(|name| name.rsplit("::").next()) {
                         Some("shared_new") => {

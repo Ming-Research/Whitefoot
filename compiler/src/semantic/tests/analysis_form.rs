@@ -12,7 +12,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::{AnalysisInputs, build};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedStatement, CheckedType};
 use crate::semantic::obligations::ObligationSubject;
 
@@ -131,18 +131,26 @@ fn with_forms_of(
                 )
             })
             .collect::<Vec<_>>();
+        let contracts = crate::semantic::kernel::sources::contracts::ContractTable::default();
         let inputs = AnalysisInputs {
             callees: &callees,
+            contracts: &contracts,
             constants: &program.data.constants,
             cancel_state: None,
             nominals: &program.data.nominals,
             elements: &program.data.elements,
+            derived_consts: &program.data.derived_consts,
             names: crate::semantic::analysis_form::SourceNames {
                 node: &|_: &crate::NodePath| -> Option<String> { None },
                 location: &|_: &crate::NodePath| None,
+                taken: &|_: crate::semantic::model::FunctionId| {
+                    crate::semantic::analysis_form::Taken::default()
+                },
                 function: &|_: crate::semantic::model::FunctionId| -> Option<String> { None },
                 module: &|_: crate::ModuleId| -> Option<String> { None },
                 supplied: &|_: crate::semantic::model::FunctionId| false,
+                judged_at_template: &|_: crate::semantic::model::FunctionId| false,
+                generics: &crate::semantic::analysis_form::GenericNames::default(),
             },
         };
         let forms = functions
@@ -431,6 +439,59 @@ fn counted_binder(function: &CheckedFunction) -> BindingId {
         .unwrap_or_else(|| panic!("{} has a counted loop", function.name))
 }
 
+/// [STATE-5] Every incoming source site must survive in the input list,
+/// even when all continues and the body end share one counter update.
+fn check_loop_inputs(form: &IrFunction, count: usize) {
+    use crate::ir::validate::IrInvariant;
+    assert_eq!(validate_function(form), Ok(()));
+    assert_eq!(form.analysis.loops.len(), 1);
+    let (&header, inputs) = form.analysis.loops.first_key_value().unwrap();
+    assert_eq!(inputs.next.len(), count);
+    let invalid = |broken: &IrFunction| {
+        assert_eq!(validate_function(broken).unwrap_err().invariant, IrInvariant::Phase);
+    };
+    for index in 0..count {
+        let mut broken = form.clone();
+        broken.analysis.loops.get_mut(&header).unwrap().next.remove(index);
+        invalid(&broken);
+    }
+    let mut broken = form.clone();
+    broken.analysis.loops.get_mut(&header).unwrap().next.clear();
+    invalid(&broken);
+    broken.analysis.loops.clear();
+    invalid(&broken);
+}
+
+#[test]
+fn an_ordinary_loop_cannot_omit_its_backedge() {
+    with_forms(|forms, _| check_loop_inputs(named(forms, "carried").1, 1));
+}
+
+#[test]
+fn a_counted_loop_cannot_omit_an_input_to_its_update() {
+    with_forms_of(COUNTED, |forms, _| check_loop_inputs(named(forms, "skip_some").1, 2));
+}
+
+#[test]
+fn loops_that_always_break_have_no_next_input() {
+    let source = b"fn main() -> status: std::process::ExitStatus pure {
+  loop {
+    break;
+  }
+  for (i in 0_u64..2_u64) {
+    break;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    with_forms_of(source, |forms, _| {
+        let form = named(forms, "main").1;
+        assert_eq!(form.analysis.loops.len(), 2);
+        assert!(form.analysis.loops.values().all(|inputs| inputs.next.is_empty()));
+        assert_eq!(validate_function(form), Ok(()));
+    });
+}
+
 /// [FN-1, STOR-3] "On normal body fallthrough and on a `continue` resolved
 /// to that counted loop, body-scope cleanup completes first, then the
 /// compiler updates the binder exactly once to its mathematical value plus
@@ -527,7 +588,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-/// [ENT-6, FN-8, OP-5] an obligation is judged at its site, in the state that
+/// [DER-1, REL-6, OP-5] an obligation is judged at its site, in the state that
 /// reaches it: a record whose site is inside a counted loop's body is owed in
 /// a block of that loop, at an instruction whose origin is its site, never at
 /// the function's entry.
@@ -768,5 +829,166 @@ fn an_element_read_through_a_rebound_reference_reads_only_its_current_path() {
             })
             .collect::<Vec<_>>();
         assert_eq!(reads, vec![vec![second]]);
+    });
+}
+
+/// Every form that writes or empties a place, each once.
+const WRITTEN: &[u8] = br#"struct Two {
+  left: Box<u64>;
+  right: Box<u64>;
+}
+
+struct Cells {
+  row: Array<u64, 4>;
+  sum: u64;
+}
+
+fn eat(value: Box<u64>) -> result: u64 pure {
+  return value.inner;
+}
+
+fn total(cells: &Cells) -> result: unit writes(cells.sum) {
+  set cells^.sum = 1_u64;
+  return unit;
+}
+
+fn store_at(cells: &Cells, at: u64) -> result: unit writes(cells.row[at]) contract {
+  requires at < 4_u64;
+} {
+  set cells^.row[at] = 1_u64;
+  return unit;
+}
+
+fn stores(cells: &Cells) -> result: unit writes(cells) {
+  set cells^.row[2_u64] = 5_u64;
+  let one = 1_u64;
+  set one = 3_u64;
+  total(cells: cells);
+  store_at(cells: cells, at: one);
+  return unit;
+}
+
+fn moves(two: Two, cell: Box<Two>) -> result: u64 pure {
+  let left = move two.left;
+  let seen = eat(value: move left);
+  let both = move cell.inner;
+  let again = eat(value: move both.right);
+  return seen +wrap again;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// The instructions record what a `set` writes, what a move empties and what
+/// a call writes through a reference actual, as the source names each, with
+/// its literal indices and with a position the callee's row names by a
+/// parameter left unknown. The initialization of a `let` records nothing.
+#[test]
+fn instructions_record_the_places_they_write() {
+    with_forms_of(WRITTEN, |forms, _| {
+        assert_eq!(recorded(forms, "stores"), ["cells.0[2]", "local", "cells.1", "cells.0[?]"]);
+        assert_eq!(recorded(forms, "moves"), ["two.0", "local", "cell.inner", "local.1"]);
+    });
+}
+
+/// The places the instructions of the function `name` record as written, in
+/// their order, each from its parameter's name down.
+fn recorded(forms: &[(&CheckedFunction, IrFunction)], name: &str) -> Vec<String> {
+    use crate::semantic::places::sets::Listing;
+    use crate::semantic::places::{CapturedTerm, PlaceStep};
+    let (function, form) = named(forms, name);
+    let mut texts = Vec::new();
+    for places in analysis_instructions(form).flat_map(IrAnalysisInstruction::written_places) {
+        for place in places.list(Listing::Rejection) {
+            let parameter = function
+                .parameters
+                .iter()
+                .find(|parameter| place.root == CheckedPlaceRoot::Binding(parameter.binding));
+            let mut text = parameter.map_or("local", |parameter| parameter.name.as_str()).to_owned();
+            for step in &place.path {
+                text += &match step {
+                    PlaceStep::Field(field) => format!(".{field}"),
+                    PlaceStep::Deref => ".inner".to_owned(),
+                    PlaceStep::Range(_) => "[..]".to_owned(),
+                    PlaceStep::Index(index) => match index.term {
+                        CapturedTerm::Literal(value) => format!("[{value}]"),
+                        _ => "[?]".to_owned(),
+                    },
+                    other => format!("{other:?}"),
+                };
+            }
+            texts.push(text);
+        }
+    }
+    texts
+}
+
+/// Writes through references of every other kind: a run and a range of it, a
+/// variable that two assignments bind, and a call of a function parameter.
+const WRITTEN_THROUGH: &[u8] = br#"struct Cells {
+  row: Array<u64, 4>;
+  sum: u64;
+}
+
+fn total(cells: &Cells) -> result: unit writes(cells.sum) {
+  set cells^.sum = 1_u64;
+  return unit;
+}
+
+fn fill(run: &[u64]) -> result: unit writes(run) {
+  for (i in 0_u64..run^.len) {
+    set run^[i] = i;
+  }
+  return unit;
+}
+
+fn runs(run: &[u64]) -> result: unit writes(run) contract {
+  requires 2_u64 < run^.len;
+} {
+  set run^[2_u64] = 1_u64;
+  let part = &run^[0_u64..2_u64];
+  set part^[1_u64] = 2_u64;
+  fill(run: part);
+  return unit;
+}
+
+fn either(one: &Cells, other: &Cells, pick: u64) -> result: unit writes(one), writes(other) {
+  let sum = &one^.sum;
+  if pick > 0_u64 {
+    set sum = &other^.sum;
+  }
+  set sum^ = 4_u64;
+  return unit;
+}
+
+fn each<fn act(cells: &Cells) -> result: unit writes(cells.sum)>(kept: &Cells) -> result: unit writes(kept.sum) {
+  act(cells: kept);
+  return unit;
+}
+
+fn applies(cells: &Cells) -> result: unit writes(cells.sum) {
+  each::<fn total>(kept: cells);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [EFF-5, REF-1, REF-4] a write through a reference is recorded below every
+/// place the reference may name, in the storage it was formed over: through a
+/// range below the range step, through a variable bound twice below both
+/// places, and through a function parameter by the written signature's row.
+/// Binding the variable again writes no storage it names.
+#[test]
+fn a_write_through_a_reference_is_recorded_in_the_storage_it_names() {
+    with_forms_of(WRITTEN_THROUGH, |forms, _| {
+        assert_eq!(recorded(forms, "runs"), ["run[2]", "run[..][1]", "run[..]"]);
+        assert_eq!(recorded(forms, "either"), ["one.1", "other.1"]);
+        assert_eq!(recorded(forms, "applies"), ["cells.1"]);
+        assert_eq!(recorded(forms, "each"), ["kept.1"]);
     });
 }

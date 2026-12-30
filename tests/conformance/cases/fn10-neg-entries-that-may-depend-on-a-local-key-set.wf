@@ -1,0 +1,12 @@
+fn walk(m: &ConcurrentHashMap<u8>, keys: &KeySet, entries: &Entries<u8>, pick: Bool) -> result: unit reads(m), reads(keys) {
+  let fresh = key_set_new(capacity: 0_u64);
+  let chosen = &m^[keys^];
+  if pick {
+    set chosen = &m^[fresh];
+  }
+  return musttail walk(m: m, keys: keys, entries: chosen, pick: pick);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

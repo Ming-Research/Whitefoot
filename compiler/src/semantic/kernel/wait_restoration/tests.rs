@@ -39,6 +39,33 @@ fn source_line(form: &KeptForm, node: IrNodeId) -> u64 {
     form.locations[node.index()].as_ref().expect("source location for the finding").1
 }
 
+/// [WAIT-3] Restoration sees the actual delivery before the local proofs
+/// and cites the executable statement that caused it.
+#[test]
+fn a_bound_join_uses_the_delivery_before_local_proofs() {
+    use crate::lowering::WaitSiteKind;
+    let source = include_str!("../../../../../tests/conformance/cases/wait3-pos-joined-proof-sequence.wf");
+    let forms = forms(source, &["start"]);
+    let [form] = forms.as_slice() else { panic!("one starting function") };
+    let sites = wait_sites(&form.form, &form.function).expect("the program's wait sites");
+    let starts = sites.iter().filter(|site| site.kind == WaitSiteKind::Start { bound: true }).collect::<Vec<_>>();
+    let joins = sites.iter().filter(|site| site.kind == WaitSiteKind::JoinBound).collect::<Vec<_>>();
+    let ([start], [join]) = (starts.as_slice(), joins.as_slice()) else { panic!("{sites:?}") };
+    assert_eq!(start.region, join.region);
+    let launch = &form.form.blocks[start.block.index()].instructions[start.index];
+    let body = &form.form.blocks[join.block.index()];
+    let delivery = &body.instructions[join.index];
+    assert!(matches!((launch, delivery), (
+        IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start: id, .. }),
+        IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start: awaited, .. }),
+    ) if id == awaited));
+    let proof = body.instructions.iter().position(|inst| matches!(inst,
+        IrInstruction::Analysis(IrAnalysisInstruction::Proof(crate::IrProof::SourceProof(_)))
+    )).expect("a local proof after delivery");
+    assert!(join.index < proof);
+    assert_eq!(form.names.nodes[join.node.index()].as_deref(), Some("let seen = pending;"));
+}
+
 #[test]
 fn restoration_uses_the_held_value_and_distinguishes_preserving_from_establishing() {
     let condition = Condition {
@@ -80,6 +107,38 @@ fn restoration_uses_the_held_value_and_distinguishes_preserving_from_establishin
         }
     }
     panic!("the constructor is reached by the test");
+}
+
+/// [SHARE-2, STATE-2] a block is entered only where its guard is True, so
+/// one whose guard a literal makes False has no arrival and restores every
+/// condition; one whose guard a literal makes True is judged by its writes.
+#[test]
+fn a_block_a_literal_guard_never_enters_restores_every_condition() {
+    let condition = integer_condition(Written::NotEqual, 0);
+    for (guard, enters) in [
+        ("no", false),
+        ("bnot(yes)", false),
+        ("band(yes, no)", false),
+        ("yes", true),
+        ("bor(yes, no)", true),
+    ] {
+        let source = FIRST
+            .replace("  atomic value = &cell when", "  let yes = True();\n  let no = False();\n  atomic value = &cell when")
+            .replace("value^ != 0_u64", guard)
+            .replace("2_u64;", "0_u64;");
+        let forms = forms(&source, &["wait_until_set"]);
+        let [form] = forms.as_slice() else { panic!("one waiting function") };
+        let sites = wait_sites(&form.form, &form.function).expect("the program's wait sites");
+        let mut state = prepared_state(form).expect("the fact state forms");
+        let atomics = atomics(&mut state, &sites).expect("the program's atomic statements");
+        let [atomic] = atomics.as_slice() else { panic!("one atomic statement") };
+        assert!(atomic.guard.is_some(), "the statement has a guard");
+        assert_eq!(
+            prove_block(&mut state, atomic, &condition).expect("the atomic block is judged"),
+            Proof { keeps: !enters, establishes: !enters },
+            "{guard}"
+        );
+    }
 }
 
 #[test]
@@ -277,7 +336,7 @@ fn a_queue_obligation_reaches_the_join_inside_the_starting_loop() {
 }
 
 #[test]
-fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
+fn a_frozen_value_supplies_the_initial_fact_as_a_scalar_field_does() {
     let source = include_str!("../../../../../tests/conformance/cases/share1-pos-frozen-read-in-guard.wf");
     let scalar = source.replace("root: Frozen<u8>;", "root: u8;")
         .replace("  let root = frozen_new::<u8>(value: 7_u8);\n", "")
@@ -285,9 +344,10 @@ fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
         .replace("value: move state", "value: state")
         .replace("registry^.root.inner", "registry^.root");
     let rewritten = crate::SourceInput::new("frozen_guard_rewrite.wf", scalar.as_bytes());
-    crate::check_under(&[rewritten], crate::CompilerLimits::default(), crate::RuleSet::Draft)
-        .expect("the scalar rewrite also passes the draft front end");
-    for (source, rejects) in [(source, true), (scalar.as_str(), false)] {
+    crate::check(&[rewritten], crate::CompilerLimits::default())
+        .expect("the scalar rewrite also passes the front end");
+    let other = source.replace("value: 7_u8", "value: 8_u8");
+    for (source, rejects) in [(source, false), (scalar.as_str(), false), (other.as_str(), true)] {
         let forms = forms(source, &[]);
         let assessment = assess_forms(forms);
         assert_eq!(assessment.annotations.len(), 1);
@@ -306,7 +366,22 @@ fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
 
 #[test]
 fn a_guard_on_one_target_does_not_declare_a_condition_on_another_target() {
-    let source = include_str!("../../../../../tests/conformance/cases/eff5-pos-contract-atomic-disjoint-fields.wf");
+    let source = "fn caller() -> result: unit pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let initial = False();
+  let ready = shared_new::<Bool>(value: initial);
+  atomic work = &ready, state = &stop when work^ {
+    set work^ = state^.fired;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
     let forms = forms(source, &["caller"]);
     let [form] = forms.as_slice() else { panic!("one caller") };
     let sites = wait_sites(&form.form, &form.function).expect("the caller's wait sites");

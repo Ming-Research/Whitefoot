@@ -289,9 +289,7 @@ pub(super) fn extend_program(original: &str) -> String {
                     .into_iter()
                     .map(|bits| {
                         let value = decode(bits, source.width);
-                        let expected = if source.spelling == destination.spelling {
-                            Some(i128::from(bits))
-                        } else if destination.kind == NumericKind::Float {
+                        let expected = if destination.kind == NumericKind::Float {
                             float_bits(value, destination.width).map(i128::from)
                         } else {
                             integer_value(value, destination)
@@ -333,7 +331,7 @@ pub(super) fn extend_program(original: &str) -> String {
     format!("{helpers}{main}{checks}  return std::process::exit_status(code: 0_u8);\n}}\n")
 }
 
-/// The [OP-6] rounded value R, then C's special rows: the nearest candidate,
+/// The [OP-17] rounded value R, then C's special rows: the nearest candidate,
 /// ties to the even encoding, with `2^(E+1)` standing for the signed infinity
 /// and a rounded zero keeping the input's sign. Integer arithmetic only.
 fn rounded_bits(value: BinaryValue, width: u8) -> u64 {
@@ -486,9 +484,6 @@ pub(super) fn nearest_program() -> String {
                     .into_iter()
                     .map(|bits| {
                         let value = decode(bits, source.width);
-                        if source.spelling == destination.spelling {
-                            return (i128::from(bits), bits);
-                        }
                         let expected = rounded_bits(value, destination.width);
                         if let Some(exact) = float_bits(value, destination.width) {
                             assert_eq!(expected, exact, "R agrees with C on D: {bits:#x}");
@@ -523,7 +518,7 @@ pub(super) fn nearest_program() -> String {
             }
         }
     }
-    assert_eq!(pairs, 20, "OP-6 admits cvt.nearest for exactly 20 pairs");
+    assert_eq!(pairs, 20, "OP-17 admits cvt.nearest for exactly 20 pairs");
     format!(
         "{helpers}fn main() -> status: std::process::ExitStatus pure {{\n{checks}  return std::process::exit_status(code: 0_u8);\n}}\n"
     )

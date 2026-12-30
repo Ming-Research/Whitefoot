@@ -9,7 +9,7 @@ orders rejections by stage, then by the site's source ordinal and byte
 span, and at one site by the place in the document of the rule each cites.
 Every content difference breaks a tie, so the order is total and the choice
 reads the rejections by content alone (`SelectsByContent`). `ruleOrder`
-lists the rules the fixtures cite in the order `spec/next/kernel-spec.md`
+lists the rules the fixtures cite in the order `spec/kernel-spec.md`
 defines them; `lake exe runs` checks it against the document.
 
 The guards below check that a verdict takes its rejection from the choice
@@ -31,7 +31,7 @@ def perFunction (checkOne : Program → Inst → List Rejection) : InstanceCheck
     | none => checkOne p i
     | some a => nomatch a
 
-/-- The rules the fixtures cite, in the order the draft defines them. -/
+/-- The rules the fixtures cite, in the order the specification defines them. -/
 def ruleOrder : List String :=
   ["GRAM-8", "PROG-1", "PROG-2", "PROG-3", "PROG-4", "PROG-5", "MOD-1", "MOD-2", "MOD-3", "MOD-12",
     "MOD-4", "MOD-5", "MOD-13", "MOD-6", "MOD-14", "MOD-7", "MOD-15", "MOD-8", "MOD-9", "MOD-17",
@@ -92,14 +92,15 @@ def sample : List (Stage × Rejection) :=
 /-- Parameters for the guards: `Box` is the one type whose own storage is on
 the heap. -/
 def selectParams : Params :=
-  { prel := [],
-    ownStorageOnHeap := fun t => t.head? == some (.head "Box" 1),
+  { ownStorageOnHeap := fun t => t.head? == some (.head "Box" 1),
     partStep := fun _ => [] }
 
 /-- The fuel of the guards' compositions. -/
 def selectFuel : Nat := 16
 
 /-! ## The precedence guard: one node, the rule the document defines first -/
+
+def bundleModule : ModId := ⟨[], []⟩
 
 def precedenceFile : FileId := ([], "precedence.wf")
 
@@ -111,7 +112,8 @@ def precedenceProgram : Program :=
       { items := [.heap ⟨precedenceFile, 0, 16⟩,
           .decl { kind := .struct, name := "Cell", site := ⟨precedenceFile, 18, 31⟩,
                   fields := [{ name := "content", site := ⟨precedenceFile, 34, 52⟩ }],
-                  written := [([.head "Box" 1, .head "u64" 0], ⟨precedenceFile, 43, 51⟩)] }] })] }
+                  typing := [(bundleModule, {
+                    written := [([.head "Box" 1, .head "u64" 0], ⟨precedenceFile, 43, 51⟩)] })] }] })] }
 
 /-- A stand-in for a judgment of chapter 4 that rejects at the same written
 type in the semantic stage: GRAM-8 is defined before PROG-5. -/
@@ -122,8 +124,6 @@ def gram8StandIn : ModuleJudgment :=
 /-- A stand-in that rejects at a later site of the same stage. -/
 def laterStandIn : ModuleJudgment :=
   { stage := .semantic, judge := fun _ _ => [rej "MOD-17" ⟨precedenceFile, 60, 70⟩ []] }
-
-def bundleModule : ModId := ⟨[], []⟩
 
 -- PROG-5 rejects at the written type by itself.
 #guard (moduleVerdict selectParams (fixtureSelect fun _ => 0) [] precedenceProgram bundleModule).map (·.rule) ==

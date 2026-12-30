@@ -5,7 +5,7 @@ import Fixtures.Examples
 
 Each script drives the machine's own transitions with probe rows, as in
 `Examples.lean`, and each `#guard` states the outcome a sentence of
-`spec/next/kernel-spec.md` gives, named beside it. They cover:
+`spec/kernel-spec.md` gives, named beside it. They cover:
 
 - which steps are shared effects, ordered by the one total order of shared
   effects (SHARE-3, line 3, through EXEC-4 line 2 and EXEC-7 line 1), and
@@ -109,7 +109,7 @@ def claimInsideStatement : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
+      | .ref p _ => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
       | _ => .outside "not a reference",
     fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 2))),
@@ -130,7 +130,7 @@ def claimAfterPoint : Env :=
 -- statement, so the two race (EXEC-4).
 #guard exitOf (run claimInsideStatement claimAfterPoint) == some 0
 #guard before (traceOf (run claimInsideStatement claimAfterPoint))
-  (fun e => e.strand == [] && e.kind == EvKind.atomicEffect firstObject) (claimBy [0])
+  (fun e => e.strand == [] && e.kind == EvKind.atomicEffect firstObject true) (claimBy [0])
 #guard before (traceOf (run claimInsideStatement claimAfterPoint))
   (claimBy [0]) (fun e => e.strand == [] && e.kind == EvKind.atomicEnd firstObject)
 #guard races (traceOf (run claimInsideStatement claimAfterPoint))
@@ -154,7 +154,7 @@ def statementFromItsBegin : Script := ⟨[
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
     fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (1, 2))
+      | .ref p _ => .finish (.scopeExit [] [(p, Owned.handles)] (1, 2))
       | _ => .outside "not a reference",
     fun a => .read (v a "w") (handleOf fun o => .read ⟨.word o, []⟩ fun _ => .finish (.goto (1, 3))),
     fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 4)),
@@ -187,7 +187,7 @@ def closeIsShared : Script := ⟨[
       .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
     fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
+      | .ref p _ => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
       | _ => .outside "not a reference",
     fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 3)),
     fun _ => .finish (.ret []) ]
@@ -217,7 +217,7 @@ def createIsNotShared : Script := ⟨[
   [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "c") (1, 1)),
     fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
+      | .ref p _ => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
       | _ => .outside "not a reference",
     fun a => .finish (.scopeExit [] [(v a "c", Owned.handles)] (1, 3)),
     fun _ => .finish (.ret []) ]

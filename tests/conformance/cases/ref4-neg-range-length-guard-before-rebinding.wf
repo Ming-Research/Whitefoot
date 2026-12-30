@@ -1,0 +1,12 @@
+fn probe(items: &[u64]) -> result: u64 reads(items) {
+  let r = &items^[0_u64..items^.len];
+  if r^.len != 0_u64 {
+    set r = &items^[0_u64..0_u64];
+    return r^[0_u64];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

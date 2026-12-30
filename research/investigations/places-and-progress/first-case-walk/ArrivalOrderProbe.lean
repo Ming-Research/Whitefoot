@@ -3,8 +3,8 @@ import Fixtures.FirstCase
 /-!
 # A measurement for item #1175's research, not a check
 
-`Describes` reads the arrivals of an execution from the list `Execution`
-accepts, whose newest machine comes first, and `FirstCaseFactsWith` gives it
+`Describes` read the arrivals of an execution from the list `Execution`
+accepts (until item 1211 removed that argument), whose newest machine comes first, and `FirstCaseFactsWith` gives it
 `arrivalsOf`, which reads its list from the start. This file builds one
 execution of the first case as `Execution` takes it, proves that the list
 any schedule gives is one, and reports what `arrivalsOf` reads of that list
@@ -109,7 +109,7 @@ def summary (ms : List (Machine SourcePt)) : String :=
 
 #eval report "A0 the execution" s!"{newestFirst.length} machines, newest ended {(newestFirst.head?.bind (·.ended)).isSome}, oldest ended {(oldestFirst.head?.bind (·.ended)).isSome}"
 
--- As `Execution` gives the list to `Describes`.
+-- As `Execution` gave the list to `Describes`.
 #eval report "A1 newest first" (summary newestFirst)
 
 -- The control.

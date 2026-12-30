@@ -1,0 +1,14 @@
+import Whitefoot.DescribeStatements.Common
+import Whitefoot.DescribeStatements.Premises
+import Whitefoot.DescribeStatements.Formed
+import Whitefoot.DescribeStatements.Others
+import Whitefoot.DescribeStatements.Rows
+import Whitefoot.DescribeStatements.References
+import Whitefoot.DescribeStatements.Objects
+import Whitefoot.DescribeStatements.Operations
+import Whitefoot.DescribeStatements.ClauseReads
+import Whitefoot.DescribeStatements.Entries
+import Whitefoot.DescribeStatements.Headers
+import Whitefoot.DescribeStatements.Sites
+import Whitefoot.DescribeStatements.StartedCalls
+import Whitefoot.DescribeStatements.Composition

@@ -46,7 +46,7 @@ fn finish() -> status: std::process::ExitStatus pure {
 
 被拒：别名挪到了函数后面。
 
-```whitefoot reject MOD-4
+```whitefoot reject MOD-12
 fn finish() -> status: std::process::ExitStatus pure {
   return exit_status(code: 0_u8);
 }
@@ -123,7 +123,7 @@ fn read() -> result: u8 pure {
 
 被拒：值的位置写了路径。
 
-```whitefoot reject MOD-5
+```whitefoot reject MOD-13
 alias limit = pkg::width;
 
 const width: u8 = 8_u8;
@@ -231,12 +231,13 @@ fn answer() -> result: u8 pure doc "The answer.";
 ## 实现要原样重复接口里的函数头
 
 实现里的参数、结果、效果和契约要和接口里的声明一模一样，只是不写 `public`。接口写在 `module.wfm`，调用的人只读它。
+下面这些名字可以和接口里的不同，在实现里前后一致即可：类型、常量和函数类型参数名，逐元素条款（`forall`）的变量名，`when` 绑定的名字，`define` 名；参数名、结果名和逐元素条款自己的名字必须相同。
 
 能过：上面那个程序。
 
 被拒：实现返回 `u16`，接口写的是 `u8`。
 
-```whitefoot part=data/answer.wf over=previous reject MOD-7
+```whitefoot part=data/answer.wf over=previous reject MOD-15
 fn answer() -> result: u16 pure {
   return 3_u16;
 }

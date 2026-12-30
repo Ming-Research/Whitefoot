@@ -1,0 +1,13 @@
+const glyphs: Array<u8, 8> = "01234567";
+
+fn probe(out: &Array<u8, 64>) -> r: unit writes(out) {
+  for (i in 0_u64..8_u64) {
+    let at = 29_u64 + i;
+    set out^[at] = glyphs[i];
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

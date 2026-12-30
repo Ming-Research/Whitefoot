@@ -38,7 +38,7 @@ theorem New.waiting (h : New b.starter.id b.cells b.starter.reach t)
   obtain ⟨entry, eq⟩ := h
   rw [eq]
   refine ⟨rfl, get, active, rfl, rfl, listed, all, rfl, rfl, rfl, rfl,
-    ⟨copies t.id b.cells, rfl⟩, ?_⟩
+    ⟨copies t.id b.cells, rfl⟩, ?_, rfl⟩
   intro i cl hi
   exact List.mem_append_left _ (copy_mem t.id hi)
 
@@ -47,15 +47,16 @@ theorem Executing.take
     (chosen : env.overlap f.origin (m.counts f.origin).sites = true)
     (batch : startMembers (siteStep u f.origin) st.id f.origin (m.counts f.origin).sites
       cells st.reach 0 entries = (v, ids))
-    (eq : n = commit (v.setStrand (suspended st ids cells pt)) eff) :
+    {at' : Nat}
+    (eq : n = commit ((v.noteLaunch f.origin at' f.point).setStrand (suspended st ids cells pt)) eff) :
     Advance c env last m n st.id := by
   obtain ⟨store, occ⟩ := r.launch _ _ _ rfl chosen
   let b : MemberSite P := ⟨m, st, f, entries, cells, pt, store, n⟩
   let parent := suspended st ids cells pt
   have roots := (r.quiet.store r.turn.state.roots).1
   obtain ⟨alloc, listed, extra, strands, fresh, all⟩ :=
-    startBatch (m := siteStep u f.origin) roots r.inputs batch
-  have a := r.allocate alloc (.refl v) eq
+    startBatch (N := Any) (m := siteStep u f.origin) roots r.inputs (fun _ _ => trivial) batch
+  have a := r.allocate alloc (.noteLaunch v _ _ _) eq
   rw [r.base] at listed fresh all
   have upd : Update m n parent extra := by
     refine ⟨?_, r.turn.present, ?_⟩

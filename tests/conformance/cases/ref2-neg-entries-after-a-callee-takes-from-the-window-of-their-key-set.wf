@@ -1,0 +1,19 @@
+fn drop_last(sets: &Slots<KeySet, 2>) -> result: unit writes(sets.last), writes(sets.len) contract {
+  requires 0_u64 < sets^.len;
+} {
+  let last = take_back(window: sets);
+  return unit;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>) -> result: u64 reads(m), writes(sets) contract {
+  requires 0_u64 < sets^.len;
+} {
+  let chosen = &sets^[0_u64];
+  let entries = &m^[chosen^];
+  drop_last(sets: sets);
+  return entries^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

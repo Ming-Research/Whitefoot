@@ -1,0 +1,10 @@
+fn first_of<T: copy>(value: T) -> result: Option<Box<Array<T>>> pure contract {
+  ensures when Some(value: cells): cells.inner.len == 1_u64;
+} {
+  doc "Every return writes None; no call instantiates the function, so its symbolic instance alone is judged.";
+  return None<Box<Array<T>>>();
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

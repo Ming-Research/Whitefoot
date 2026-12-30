@@ -130,10 +130,10 @@ theorem wordPick_eq (q : Bytes → Bool)
   | w :: ws, hW, v, hv, hb => by
     simp only [List.map_cons, wordPick]
     by_cases hvw : v = w
-    · rw [if_pos hvw]
+    · rw [ite_eq_left hvw]
       apply hq
       rw [lowerWordAt_eq, lowerWordAt_eq, hb, hW w (by simp), hvw]
-    · rw [if_neg hvw]
+    · rw [ite_eq_right hvw]
       have hv' : v ∈ ws := by
         cases List.mem_cons.mp hv with
         | inl h => exact absurd h hvw

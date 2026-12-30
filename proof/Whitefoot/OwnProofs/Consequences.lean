@@ -29,64 +29,114 @@ def placeReady {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (a : AState Ty) (p : RP
 succeeds or gets stuck. This includes its source operands and substituted
 writes [REF-1, REF-2, OWN-17]. -/
 def FirstEventReady : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
       R.stateAt fn j = some a →
       ∀ e ∈ node.evs.head?.toList, ∀ p ∈ e.places, placeReady (ctxAt R.tc (R.pr fn) b j) a p
 
 /-- No two releases of one edge have the same place. -/
-def DistinctReleases : Prop := OnReleaseEdge fun _ rel => (rel.map (·.1)).Nodup
+def DistinctReleases : Prop := SeqRun.OnReleaseEdge fun _ rel => (rel.map (·.1)).Nodup
 
 /-- The row leaves a value at each place to be released. -/
-def OccupiedReleases : Prop := OnReleaseEdge fun store rel => ∀ pw ∈ rel, store.holds pw.1 = true
+def OccupiedReleases : Prop := SeqRun.OnReleaseEdge fun store rel => ∀ pw ∈ rel, store.holds pw.1 = true
 
 theorem releaseFixedPerEdge_of_parts (hd : DistinctReleases) (ho : OccupiedReleases) :
-    ReleaseFixedPerEdge := by
-  intro C P Ty _ _ R m st f fn j hr he store es ends rel n hrow
-  exact ⟨hd C P Ty R m st f fn j hr he store es ends rel n hrow,
-    ho C P Ty R m st f fn j hr he store es ends rel n hrow⟩
+    SeqRun.ReleaseFixedPerEdge := by
+  intro C P Ty _ _ R m st f fn j hr he store es ctl rel hrow hc
+  exact ⟨hd C P Ty R m st f fn j hr he store es ctl rel hrow hc,
+    ho C P Ty R m st f fn j hr he store es ctl rel hrow hc⟩
 
-/-! ## The type of a present field or slot when no path is exempt -/
+/-! ## The type of a present field or slot -/
 
 section
 variable {Ty : Type} {tc : TypeCells Ty} {n : Nat}
 
+/-- A part the type list asks for is exempt or holds a value fitting its type. -/
+theorem partsFitF_at {F : Ty → Owned → List Path → Bool} {ps : List Path} :
+    ∀ (k : Nat) (fs : List Ty) (parts : Parts) (i : Nat) (ft : Ty),
+    partsFitF F ps k fs parts = true → fs[i]? = some ft →
+    (pathsUnder ps (k + i)).contains [] = true ∨
+      ∃ w, parts.get? i = some (some w) ∧ F ft w (pathsUnder ps (k + i)) = true
+  | _, [], _, _, _, _, hi => by simp at hi
+  | _, _ :: _, .nil, _, _, h, _ => by simp [partsFitF] at h
+  | k, t :: ts, .full w rest, 0, ft, h, hi => by
+    simp only [partsFitF, Bool.and_eq_true, Bool.or_eq_true] at h
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
+    subst hi
+    rcases h.1 with e | f
+    · exact .inl (by simpa using e)
+    · exact .inr ⟨w, rfl, by simpa using f⟩
+  | k, t :: ts, .vacant rest, 0, ft, h, _ => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    exact .inl (by simpa using h.1)
+  | k, t :: ts, .full w rest, i + 1, ft, h, hi => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    have := partsFitF_at (k + 1) ts rest i ft h.2 (by simpa using hi)
+    rw [show k + 1 + i = k + (i + 1) by omega] at this
+    simpa [Parts.get?] using this
+  | k, t :: ts, .vacant rest, i + 1, ft, h, hi => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    have := partsFitF_at (k + 1) ts rest i ft h.2 (by simpa using hi)
+    rw [show k + 1 + i = k + (i + 1) by omega] at this
+    simpa [Parts.get?] using this
+
+/-- A slot that holds a value is exempt or fits. -/
+theorem slotsFitF_at {F : Owned → List Path → Bool} {ps : List Path} :
+    ∀ (k : Nat) (parts : Parts) (i : Nat) (w : Owned),
+    slotsFitF F ps k parts = true → parts.get? i = some (some w) →
+    (pathsUnder ps (k + i)).contains [] = true ∨ F w (pathsUnder ps (k + i)) = true
+  | _, .nil, _, _, _, hw => by simp [Parts.get?] at hw
+  | _, .vacant _, 0, _, _, hw => by simp [Parts.get?] at hw
+  | k, .full w' rest, 0, w, h, hw => by
+    simp only [Parts.get?, Option.some.injEq] at hw
+    subst hw
+    simp only [slotsFitF, Bool.and_eq_true, Bool.or_eq_true] at h
+    rcases h.1 with e | f
+    · exact .inl (by simpa using e)
+    · exact .inr (by simpa using f)
+  | k, .vacant rest, i + 1, w, h, hw => by
+    simp only [slotsFitF] at h
+    have := slotsFitF_at (k + 1) rest i w h (by simpa [Parts.get?] using hw)
+    rwa [show k + 1 + i = k + (i + 1) by omega] at this
+  | k, .full _ rest, i + 1, w, h, hw => by
+    simp only [slotsFitF, Bool.and_eq_true] at h
+    have := slotsFitF_at (k + 1) rest i w h.2 (by simpa [Parts.get?] using hw)
+    rwa [show k + 1 + i = k + (i + 1) by omega] at this
+
+/-- A part that holds a value has a type in the list. -/
+theorem partsFitF_ty {F : Ty → Owned → List Path → Bool} {ps : List Path} :
+    ∀ (k : Nat) (fs : List Ty) (parts : Parts) (i : Nat) (w : Owned),
+    partsFitF F ps k fs parts = true → parts.get? i = some (some w) → ∃ ft, fs[i]? = some ft
+  | _, t :: _, _, 0, _, _, _ => ⟨t, by simp⟩
+  | _, [], .nil, _, _, _, hw => by simp [Parts.get?] at hw
+  | _, [], .full _ _, _, _, h, _ => by simp [partsFitF] at h
+  | _, [], .vacant _, _, _, h, _ => by simp [partsFitF] at h
+  | _, _ :: _, .nil, _ + 1, _, h, _ => by simp [partsFitF] at h
+  | k, _ :: ts, .full _ rest, i + 1, w, h, hw => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    simpa using partsFitF_ty (k + 1) ts rest i w h.2 (by simpa [Parts.get?] using hw)
+  | k, _ :: ts, .vacant rest, i + 1, w, h, hw => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    simpa using partsFitF_ty (k + 1) ts rest i w h.2 (by simpa [Parts.get?] using hw)
+
 theorem part_fit {ts : List Ty} {ps : Parts} {k i : Nat} {v : Owned}
     (h : partsFitF (fitsF tc n) [] k ts ps = true) (hg : ps.get? i = some (some v)) :
     ∃ t, ts[i]? = some t ∧ fitsF tc n t v [] = true := by
-  induction i generalizing ts ps k with
-  | zero =>
-    cases ps <;> simp [Parts.get?] at hg
-    subst v
-    cases ts <;> simp [partsFitF, pathsUnder] at h
-    exact ⟨_, rfl, h.1⟩
-  | succ i ih =>
-    cases ts with
-    | nil => cases ps <;> simp [partsFitF, Parts.get?] at h hg
-    | cons t ts =>
-      cases ps with
-      | nil => simp [Parts.get?] at hg
-      | vacant r => simp [partsFitF, pathsUnder] at h
-      | full w r =>
-        obtain ⟨u, hu, hf⟩ := ih (ps := r) (ts := ts) (k := k + 1)
-          (Bool.and_eq_true_iff.mp h).2 hg
-        exact ⟨u, hu, hf⟩
+  obtain ⟨t, ht⟩ := partsFitF_ty k ts ps i v h hg
+  rcases partsFitF_at k ts ps i t h ht with ex | ⟨w, hw, f⟩
+  · simp [pathsUnder] at ex
+  · rw [hg] at hw
+    simp only [Option.some.injEq] at hw
+    subst hw
+    exact ⟨t, ht, by simpa [pathsUnder] using f⟩
 
 theorem slot_fit {e : Ty} {ps : Parts} {k i : Nat} {v : Owned}
     (h : slotsFitF (fitsF tc n e) [] k ps = true) (hg : ps.get? i = some (some v)) :
     fitsF tc n e v [] = true := by
-  induction i generalizing ps k with
-  | zero =>
-    cases ps <;> simp [Parts.get?] at hg
-    subst v
-    simp [slotsFitF, pathsUnder] at h
-    exact h.1
-  | succ i ih =>
-    cases ps with
-    | nil => simp [Parts.get?] at hg
-    | vacant r => exact ih (ps := r) (k := k + 1) h hg
-    | full w r => exact ih (ps := r) (k := k + 1) (Bool.and_eq_true_iff.mp h).2 hg
+  rcases slotsFitF_at k ps i v h hg with ex | f
+  · simp [pathsUnder] at ex
+  · simpa [pathsUnder] using f
 
 end
 
@@ -97,17 +147,17 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- At a running frame of a realized run, the frame agrees with the analysis's
 state on entry to its node, with no place exempt. -/
-theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
+theorem frameAgrees_running (hF : FramesAgree) {R : SeqRun C P Ty} {m : Machine P} {st : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
   obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
-  obtain ⟨_, hend, hs, hpend, _, rest, hfr⟩ := hrun
+  obtain ⟨_, hend, hs, hpend, hmode, rest, hfr⟩ := hrun
   have hstack := hstacks hend s st hs
-  rw [hpend, hfr] at hstack
+  rw [Strand.awaited_run hmode, hpend, hfr] at hstack
   rw [hfr]
-  simp only [Realized.StackAgrees, pendingPlaces, List.filterMap_nil] at hstack
+  simp only [SeqRun.StackAgrees, pendingPlaces, List.filterMap_nil] at hstack
   obtain ⟨⟨fn', j', b', a', hn', hb', ha', hag⟩, _⟩ := hstack
   rw [hnode] at hn'
   simp only [Option.some.injEq, Prod.mk.injEq] at hn'
@@ -120,7 +170,7 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
 
 /-- A reference variable the static judgment holds valid on entry to a node
 is a holder of the analysis's state there with no invalidating event. -/
-theorem staticValid_holder {R : Realized C P Ty} {fn j : Nat} {an : Analysis Ty} {r : String}
+theorem staticValid_holder {R : SeqRun C P Ty} {fn j : Nat} {an : Analysis Ty} {r : String}
     (han : R.analysis fn = some an) (hv : staticValid an j r = true) :
     ∃ b a h, R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧ h ∈ a.holders ∧ h.name = r ∧
       h.invalid = none := by
@@ -151,7 +201,7 @@ theorem staticValid_holder {R : Realized C P Ty} {fn j : Nat} {an : Analysis Ty}
 omit [DecidableEq Ty] in
 /-- A location that holds a reference selects each of its places. -/
 theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
-    {l : Loc Ty} {ts : List Place} {base : Option Place} (h : locHolds tc val store act l ts base = true) :
+    {l : Loc Ty} {ts : List Place} {base : Option RunBase} (h : locHolds tc val store act l ts base = true) :
     ∀ q ∈ ts, concretizesB tc val store act l q = true := by
   intro q hq
   have hs : locSelects tc val store act l ts base = true := by
@@ -167,30 +217,34 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
     | some sel =>
       cases sel with
       | one q' =>
-        simp only [hc, Bool.and_eq_true, beq_iff_eq] at hs
+        simp only [hc, Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at hs
         rw [hs.1] at hq
         simp only [List.mem_singleton] at hq
         subst hq
         simp [Sel.places]
       | elems b es =>
-        simp only [hc, Bool.and_eq_true, beq_iff_eq] at hs
-        rw [hs.1] at hq
-        simp [Sel.places, hq]
-  | cover a t s =>
+        simp only [hc] at hs
+        have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2
+        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es)
+          (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
+        have mem : q ∈ es := hprefix.places_subset hq
+        simp [Sel.places, mem]
+  | cover a t s _ =>
     simp only [locSelects, Bool.and_eq_true, List.all_eq_true] at hs
     exact hs.1 q hq
 
-/-- The code of a realized run realizes the accepted program. -/
-theorem realizes_of_runs {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
-    (hr : R.runs m st f fn j) : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
+/-- The code of a run realizes the accepted program as far as the machine. -/
+theorem realizes_of_runs {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hr : R.runs m st f fn j) :
+    R.RealizesOn (R.UpTo m) (R.Crossed m) := by
   obtain ⟨hp, _, _⟩ := hr
-  unfold Realized.premises RunPremises at hp
+  unfold SeqRun.premises at hp
   exact hp.1
 
 /-- A running frame's step is judged against its node: the node's context,
 the analysis's state on entry to it and the node itself (`nodeAt?`), since a
 step at a node `nodeAt?` does not give realizes nothing. -/
-theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
+theorem nodeAt_running {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
     (hr : R.runs m st f fn j) : ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) := by
   have hreal := realizes_of_runs hr
   obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
@@ -207,7 +261,7 @@ theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f 
 
 /-- Apply the node acceptance theorem to any occurrence in a running
 frame, in particular the first event or the final formation. -/
-theorem running_event_not_rejected {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+theorem running_event_not_rejected {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
     {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (he : node.evs = pre ++ (e :: post)) :
@@ -219,7 +273,7 @@ theorem running_event_not_rejected {R : Realized C P Ty} {m : Machine P} {st : S
 
 /-- The program premise supplies step typing for all the operands
 of the event, even when its row gets stuck. -/
-theorem stepsTyped_of_callsTyped {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat}
+theorem stepsTyped_of_callsTyped {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
     {b : Body Ty} {node : Node Ty} {e : Ev Ty} {p : RPlace Ty}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hn : node ∈ b.nodes) (he : e ∈ node.evs) (hp : p ∈ e.places) :
@@ -263,7 +317,7 @@ theorem one_of_descriptor_fit {tc : TypeCells Ty} {store : Store} {holes : List 
     | elems _ _ =>
       have he : tc.rangeElem? t = none := by
         unfold TypeCells.rangeElem?
-        exact ite_eq_left hd
+        exact ite_eq_left (Or.inl hd)
       simp [selFitsExcept, he] at h
 
 omit [DecidableEq Ty] in
@@ -305,7 +359,7 @@ theorem concretize_of_resolvePlace {tc : TypeCells Ty} {b : Body Ty} {v : Valuat
       · exact h
 
 /-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
-theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (hf : programFormed tc pr prog = true)
     (h : nodeAt? tc prog pr fn j = some (c, st0, node)) : nodeFormed c st0 node.evs = true := by
   obtain ⟨b, hb, hs, hn, rfl⟩ := nodeAt?_some h
@@ -365,10 +419,10 @@ theorem releasesMatch_at {tc : TypeCells Ty} {val : Valuation} {store : Store} {
 /-- Each concrete release corresponds to the static location and type
 at the same index. Selection is in the store left by the row. Only the
 walk equality requires that the selected place hold an owned value. -/
-theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List Root}
-    {rel : List (Place × (Owned → List ObjId))} {n : P}
-    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
+theorem releaseAt_running {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {rel : List (Place × (Owned → List ObjId))} (hres : R.result m st f = .ok store evs ctl)
+    (hc : ctl.exitReleases = some rel) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
@@ -402,28 +456,23 @@ theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} 
   rw [hctx]
   unfold stepActs at hacts
   simp only [Bool.and_eq_true] at hacts
-  have hcm := hacts.2
-  unfold controlMatches at hcm
-  generalize hnr : nodeReleases c a node.evs = r at hcm
-  obtain ⟨rels, ends'⟩ := r
-  simp only [Bool.and_eq_true] at hcm
-  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at hcm.1.2.1 hk
+  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at (controlMatches_releases hacts.2 hc) hk
   subst hcq
   exact ⟨l, t, hl, hsel, hw⟩
 
-/-- STOR-3, line 6, on an edge: each release a realized scope exit carries
+/-- STOR-3, line 6, on an edge: each release a realized scope exit or self-tail transfer carries
 walks the value it releases by the derived walk of the type of the node's
 release at its index, the second conjunct of `ReleaseWalkOrder`. -/
-theorem releaseWalkOrder_edges {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List Root}
-    {rel : List (Place × (Owned → List ObjId))} {n : P}
-    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
+theorem releaseWalkOrder_edges {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {rel : List (Place × (Owned → List ObjId))} (hres : R.result m st f = .ok store evs ctl)
+    (hc : ctl.exitReleases = some rel) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
         ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v := by
   intro k q w hk
-  obtain ⟨l, t, hl, _, hw⟩ := releaseAt_running hr hres hb hn ha k q w hk
+  obtain ⟨l, t, hl, _, hw⟩ := releaseAt_running hr hres hc hb hn ha k q w hk
   exact ⟨l, t, hl, hw⟩
 
 /-! ## The statements -/
@@ -431,12 +480,12 @@ theorem releaseWalkOrder_edges {R : Realized C P Ty} {m : Machine P} {st : Stran
 /-- OWN-1 and OWN-17: every binding the judgment holds live on entry to a
 node is an own-mode binding of the body (`nodeFormed`), which the frame
 invariant fits to its type, so it holds a value. -/
-theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused := by
+theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : SeqRun.ConsumedNotReused := by
   intro C P Ty _ _ R m st f fn j hr a x ha hx
   obtain ⟨c, st0, node, hat⟩ := nodeAt_running hr
   have hformed := nodeFormed_of_programFormed (by
     have h := realizes_of_runs hr
-    unfold RealizesProgram at h
+    unfold SeqRun.RealizesOn at h
     exact h.2.1) hat
   obtain ⟨b, hb, hs, _, rfl⟩ := nodeAt?_some hat
   have ha' : R.stateAt fn j = some st0 := Realized.stateAt_of hb hs
@@ -456,13 +505,13 @@ theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused 
     have hag := frameAgrees_running hF hr hb ha
     unfold frameAgrees fitsIn liveFit at hag
     simp only [Bool.and_eq_true, List.all_eq_true] at hag
-    have hfit := hag.1.1.1.1.1 x hx
+    have hfit := hag.1.1.1.1 x hx
     simp only [hd] at hfit
     exact holds_of_holdsFitExcept_nil hfit
 
 /-- REF-2, line 3: every place a reference the judgment holds valid selects
 exists, by the frame invariant's clause on valid references. -/
-theorem validReferenceExists_of_framesAgree (hF : FramesAgree) : ValidReferenceExists := by
+theorem validReferenceExists_of_framesAgree (hF : FramesAgree) : SeqRun.ValidReferenceExists := by
   intro C P Ty _ _ R m st f fn j hr an r han hv q hq
   obtain ⟨b, a, h, hb, ha, hm, hname, hinv⟩ := staticValid_holder han hv
   obtain ⟨held, ts, hroot, hts, _, hex, _, _⟩ := holder_of_frameAgrees (frameAgrees_running hF hr hb ha) hm hinv
@@ -475,7 +524,7 @@ theorem validReferenceExists_of_framesAgree (hF : FramesAgree) : ValidReferenceE
 
 /-- REF-2, line 1: a reference the static judgment holds valid is valid by
 the trace, by the frame invariant's clause on valid references. -/
-theorem staticValidityIsRefValid_of_framesAgree (hF : FramesAgree) : StaticValidityIsRefValid := by
+theorem staticValidityIsRefValid_of_framesAgree (hF : FramesAgree) : SeqRun.StaticValidityIsRefValid := by
   intro C P Ty _ _ R m st f fn j hr an r han hv
   obtain ⟨b, a, h, hb, ha, hm, hname, hinv⟩ := staticValid_holder han hv
   obtain ⟨_, _, _, _, _, _, hvalid, _⟩ := holder_of_frameAgrees (frameAgrees_running hF hr hb ha) hm hinv
@@ -485,7 +534,7 @@ theorem staticValidityIsRefValid_of_framesAgree (hF : FramesAgree) : StaticValid
 /-- REF-1, lines 11 to 15: at a loop header, each place a reference the
 header's description holds valid selects lies under one of its locations, by
 the frame invariant's clause on valid references. -/
-theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : HeaderSummaryCovers := by
+theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : SeqRun.HeaderSummaryCovers := by
   intro C P Ty _ _ R m st f fn h hr b a hb _ ha hd hdm hdv q hq
   obtain ⟨held, ts, hroot, hts, hany, _, _, _⟩ := holder_of_frameAgrees (frameAgrees_running hF hr hb ha) hdm hdv
   unfold heldTargets at hq
@@ -496,26 +545,21 @@ theorem headerSummaryCovers_of_framesAgree (hF : FramesAgree) : HeaderSummaryCov
 
 /-- REF-3: every reference a realized step writes into a root is a binding of
 the step's own activation (`refBindsMatch`). -/
-theorem noReferenceInValues : NoReferenceInValues := by
+theorem SeqRun.noReferenceInValues : SeqRun.NoReferenceInValues := by
   intro C P Ty _ _ R m st f fn j hr store evs ctl hres r ts base hmem
   obtain ⟨hp, ⟨s, hrun⟩, _⟩ := hr
-  unfold Realized.premises RunPremises at hp
+  unfold SeqRun.premises at hp
   obtain ⟨hreal, _⟩ := hp
   obtain ⟨_, _, _, hrz⟩ := realizes_at hreal hrun
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
-  have hrb := (stepLeaves_parts hleaves).1
+  have hrb := (stepLeaves_parts hleaves).refBindsMatch
   unfold refBindsMatch at hrb
   rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hrb).2 hmem with ⟨b, _, he, _⟩ | hx
   · exact ⟨b.name, he⟩
-  · rcases Bool.or_eq_true_iff.mp hx with ht | ha
-    · cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at ht
-      rename_i a x
-      have he := beq_iff_eq.mp (Bool.and_eq_true_iff.mp ht).1
-      exact ⟨x, by rw [he]⟩
-    · obtain ⟨x, _, _, _, he⟩ := atomicBindMatches_root ha
-      exact ⟨x, he⟩
+  · obtain ⟨x, _, _, _, he⟩ := atomicBindMatches_root hx
+    exact ⟨x, he⟩
 
 end
 

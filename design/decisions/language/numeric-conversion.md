@@ -10,7 +10,8 @@ Numeric conversion has one exact value relation, exposed as proof-required `cvt`
 - rejected: an agent proposed inferring float integrality or exact representability from a range alone; the owner rejected it, because fractional values and values between adjacent representable numbers can lie inside the same range.
 
 ### decision same-type-conversion-copies
-A conversion between equal numeric types is admitted and copies the whole representation, while a float conversion across formats keeps the specified canonical NaN policy.
+A conversion between equal numeric types is admitted and copies the value with no NaN test, and a float conversion across formats gives NaN for NaN.
+- replaced: Copying a NaN's payload and sign between equal types, beside a canonical NaN across formats, was on main; the overseer changed it for the owner, because a float type has one NaN, so its bits are no part of the value copied.
 - rejected: an agent proposed refusing same-type instances; the owner rejected it, because a generic conversion at equal endpoint types should be an ordinary copy.
 - rejected: an agent proposed normalizing NaN payloads in same-type conversions; the owner rejected it, because no representation changes at that boundary, so the copy needs no NaN test.
 

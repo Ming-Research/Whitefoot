@@ -7,26 +7,16 @@ namespace L3
 
 open Modules (DeclRef Site TyW Inst)
 
-def header (sc : NameScope) : List Kind :=
-  (expandParams sc sc.d.header.generics).map kindOf
-
-def nominalHeader (sc : NameScope) : DeclId → Option (List Kind)
-  | .program m n =>
-    (inventoryScope sc.pr sc.l3 sc.p m n (fun k => k == .struct || k == .enum)).map header
-  | id => ((Inventory.of []).find? id).map fun d =>
-      List.replicate d.tparams.length Kind.ty ++ List.replicate d.cparams Kind.const
-
 def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
-  | .prel n =>
-    if sc.l3.exchange n then some [.ty]
-    else (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf
+  | .prel n => (sc.l3.prelSig n).map fun sig =>
+    (expandParams (preludeScope n sig) sig.generics).map kindOf
 
-/-- OP-10 supplies the exchange parameter only at a direct call.
+/-- OP-10 supplies the window and exchange parameters only at direct calls.
 Both a raw function argument and a binding entry use the PRE-1 header. -/
 def directHeader (sc : NameScope) (r : DeclRef) : Option (List Kind) :=
   match r with
-  | .prel n => if sc.l3.exchange n then some [] else functionHeader sc r
+  | .prel n => if Prelude.implicitHeader n then some [] else functionHeader sc r
   | _ => functionHeader sc r
 
 def fitsNominal (sc : NameScope) (id : DeclId) (xs : List Argument) : Bool :=
@@ -69,56 +59,6 @@ def origins (sc : NameScope) : List (Nat × Nat) :=
 def parameters (sc : NameScope) : List (Position × Nat × Nat) :=
   (positions (header sc)).zip (origins sc)
 
-def constants (xs : List Argument) : List CArg :=
-  xs.filterMap fun | .constant c => some c | _ => none
-
-mutual
-/-- The part used for property lookup. It holds no function argument a
-nominal argument writes; instance identity is taken up to the same
-erasure (`Argument.erase`). -/
-def typePart : Argument → Option Ty
-  | .typeParam j => some (.param j)
-  | .int b s => some (.int b s)
-  | .float b => some (.float b)
-  | .unit => some .unit
-  | .nominal d xs => some (.named d (typeParts xs) (constants xs))
-  | _ => none
-
-def typeParts : List Argument → List Ty
-  | [] => []
-  | a :: xs => (typePart a).toList ++ typeParts xs
-end
-
-def actual (xs : List Argument) (k : Kind) (j : Nat) : Option Argument :=
-  (xs.filter fun x => x.kind == k)[j]?
-
-mutual
-def substitute (xs : List Argument) : Argument → Option Argument
-  | .typeParam j => actual xs .ty j
-  | .fnParam j => actual xs .fn j
-  | .constant c => some (.constant (c.subst (constants xs)))
-  | .function r ys => (substituteList xs ys).map (.function r)
-  | .nominal d ys => (substituteList xs ys).map (.nominal d)
-  | a => some a
-
-def substituteList (xs : List Argument) : List Argument → Option (List Argument)
-  | [] => some []
-  | a :: ys => do
-    let b ← substitute xs a
-    let zs ← substituteList xs ys
-    return b :: zs
-end
-
-/-- An interface use forwards the binders followed by its member
-parameters. The binding case of Expands instead reads each entry in
-the declaring scope of the binding. -/
-def forwards (sc : NameScope) (gi : Nat) (g : Modules.Generic) : List Argument :=
-  g.binders.map (fun b =>
-    if Modules.isTypeId b then Argument.typeParam (typeParamIndex sc.d b)
-    else .constant (.param (constParamIndex sc.d b))) ++
-  (Modules.indexed (fnBinders sc)).filterMap fun (j, n) =>
-    if n.startsWith s!"#{gi}." then some (.fnParam j) else none
-
 /-- A relation on the written items, independent of the instance
 encoder. Reading a binding in its own scope and a nested argument at
 the point of the enclosing use keeps the two substitutions separate.
@@ -128,7 +68,9 @@ written header, which holds only type and const parameters [FN-3]. The
 declaration checks its own items even when that list does not match the
 header. A name in an argument list names a group before a type, as
 `expandItemAt` reads it. An item has at most one expanded list even
-though `append` with an empty tail can repeat a derivation. -/
+though `append` with an empty tail can repeat a derivation. `atom` and
+`nominal` read only the head of a type from its shape (`shapeTy`), whose
+nominals hold no function argument. No conclusion takes a type from it. -/
 inductive Expands : NameScope → Point → Site → List TyW → List Argument → Prop where
   | nil (sc pt site) : Expands sc pt site [] []
   | append (sc pt site x xs ys zs) :
@@ -138,24 +80,33 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       Expands sc pt site [[.const c]] [.constant a]
   | atom (sc pt site w t a) :
       (∀ q n rest, w = Modules.WTok.name q n :: rest → groupTarget sc pt site q = none) →
-      elabTy sc pt site w = .ok t →
-      (∀ d ts cs, t ≠ .named d ts cs) → typePart a = some t →
+      shapeTy sc pt site w = .ok t →
+      (∀ d ts cs fs, t ≠ .named d ts cs fs) → typePart a = some t →
       Expands sc pt site [w] [a]
-  | nominal (sc pt site q n) (rest : TyW) (items d ts cs args) :
+  | nominal (sc pt site q n) (rest : TyW) (items d ts cs fs args) :
       groupTarget sc pt site q = none →
       takeItems (rest.length + 1) n rest = some (items, []) →
-      elabTy sc pt site (.name q n :: rest) = .ok (.named d ts cs) →
+      shapeTy sc pt site (.name q n :: rest) = .ok (.named d ts cs fs) →
       Expands sc pt site items args →
       Expands sc pt site [.name q n :: rest] [.nominal d args]
-  | formal (sc : NameScope) (pt site) (q : Modules.Path) (j : Nat) :
-      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = some j →
-      Expands sc pt site [[.fnArg q 0]] [.fnParam j]
-  | function (sc : NameScope) (pt site) (q : Modules.Path) (n : Nat) (rest : TyW) (items r args) :
-      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = none →
-      fnTarget sc q pt site = some r →
+  | formal (sc : NameScope) (pt site) (q : Modules.Path) (a : Nat) (rest : TyW) (qualifier) (j : Nat) :
+      takeItems (rest.length + 1) a rest = some (qualifier, []) →
+      fnArgTarget sc q pt site qualifier = .ok (.formal j) →
+      Expands sc pt site [.fnArg q 0 a :: rest] [.fnParam j]
+  | function (sc : NameScope) (pt site) (q : Modules.Path) (n : Nat) (rest : TyW) (items target r args) :
+      fnArgTarget sc q pt site = .ok target →
+      target.ordinaryRef = some r →
+      (target.takesArguments sc || n == 0) = true →
       takeItems (rest.length + 1) n rest = some (items, []) →
       Expands sc pt site items args →
       Expands sc pt site [.fnArg q n :: rest] [.function r args]
+  | boundMember (sc pt site q r b j src args selected) :
+      fnArgTarget sc q pt site = .ok (.member r b j) →
+      scopeOf sc r b = some src →
+      Expands sc pt site [[.name { q with comps := q.comps.dropLast } 0]] args →
+      bindingMemberArg b j args = some selected →
+      selected.kind = .fn →
+      Expands sc pt site [[.fnArg q 0]] [selected]
   | binding (sc pt site q r b bsc target items dst args entries) :
       groupTarget sc pt site q = some (.binding r b) →
       scopeOf sc r b = some bsc → b.bindsTo = some (target, items) →
@@ -171,6 +122,27 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       introductionOf sc r items = some (gi, g) →
       Expands sc pt site [.name q n :: rest] (forwards sc gi g)
 
+/-- Zero-width groups have a written head. An absent item cannot be
+skipped, even when a later item supplies a complete token stream. -/
+theorem Expands.noEmptyItem {sc pt s ws xs} (h : Expands sc pt s ws xs) : [] ∉ ws := by
+  induction h with
+  | append _ _ _ _ _ _ _ _ _ first rest =>
+    intro mem
+    exact (List.mem_cons.mp mem).elim (fun eq => first (List.mem_singleton.mpr eq)) rest
+  | atom sc pt s w t a _ read _ _ =>
+    intro mem
+    have eq := List.mem_singleton.mp mem
+    subst w
+    change (Except.error none : Except (Option Modules.Rejection) Ty) = .ok t at read
+    cases read
+  | _ => simp
+
+theorem Expands.entryIntact {sc pt s xs} {e : Modules.BindEntry}
+    (h : Expands sc pt s [entryItem e] xs) : EntryIntact e := by
+  by_cases ok : EntryIntact e
+  · exact ok
+  · exact False.elim (h.noEmptyItem (by simp [entryItem, ok]))
+
 /-- The function identity includes its complete ordered substitution. -/
 structure Instance where
   fn : DeclRef
@@ -179,57 +151,52 @@ structure Instance where
 def root (r : DeclRef) : Instance := ⟨r, []⟩
 
 mutual
-/-- An argument with the function arguments a nominal argument writes
-removed, at every depth; a function argument keeps its own arguments,
-erased in turn. The model's types hold no function argument (`Ty.named`),
-no instance check reads one, and no call reaches a function through a type
-argument, so the instance key is taken up to this erasure. -/
-def Argument.erase : Argument → Argument
-  | .nominal d xs => .nominal d (eraseArgs true xs)
-  | .function r xs => .function r (eraseArgs false xs)
-  | a => a
-
-/-- A list's arguments erased; a nominal's list (`inNominal`) also loses its
-function arguments. -/
-def eraseArgs (inNominal : Bool) : List Argument → List Argument
-  | [] => []
-  | a :: xs => if inNominal && a.kind == .fn then eraseArgs inNominal xs else a.erase :: eraseArgs inNominal xs
-end
-
-/-- An instance with its arguments erased: its own function arguments stay. -/
-def Instance.erase (i : Instance) : Instance := ⟨i.fn, eraseArgs false i.args⟩
-
-mutual
-/-- Whether two argument lists take one kind at each position and, at each
-function argument, own lists of one kind at each position again, at every
-depth the erasure keeps: what tells a key's types apart from its consts. -/
+/-- Whether corresponding arguments have one kind at every depth. A type
+holds its type, const and function arguments in three lists, so their order
+between kinds is no part of a key. The header of a well-formed application
+fixes it. -/
 def sameKinds : List Argument → List Argument → Bool
   | [], [] => true
   | a :: xs, b :: ys => sameKind a b && sameKinds xs ys
   | _, _ => false
 
+/-- Two applications of different declarations, or of different lengths, need
+no comparison of their lists: a key already tells them apart. -/
 def sameKind : Argument → Argument → Bool
-  | .function _ xs, .function _ ys => sameKinds xs ys
+  | .function r xs, .function q ys => r != q || xs.length != ys.length || sameKinds xs ys
+  | .nominal d xs, .nominal e ys => d != e || xs.length != ys.length || sameKinds xs ys
   | a, b => a.kind == b.kind
 end
 
-mutual
-/-- The type parts of an argument list and of its function arguments' own
-lists, at every depth the erasure keeps. -/
-def keptTypeParts : List Argument → List Ty
-  | [] => []
-  | a :: xs => keptTypePart a ++ keptTypeParts xs
+theorem sameKind_kind {a b : Argument} (h : sameKind a b = true) : a.kind = b.kind := by
+  cases a <;> cases b <;> first | rfl | exact beq_iff_eq.mp h
 
-def keptTypePart : Argument → List Ty
-  | .function _ xs => keptTypeParts xs
+theorem sameKinds_map {xs ys : List Argument} (h : sameKinds xs ys = true) :
+    xs.map Argument.kind = ys.map Argument.kind := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> first | rfl | cases h
+  | cons a xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons b ys =>
+      rw [sameKinds, Bool.and_eq_true] at h
+      rw [List.map_cons, List.map_cons, sameKind_kind h.1, ih h.2]
+
+mutual
+/-- The types an instance's key holds: the type arguments of its list and
+those of its function arguments' own lists. `Applied` ranges over the
+function arguments inside each of them. -/
+def keyTypes : List Argument → List Ty
+  | [] => []
+  | a :: xs => keyType a ++ keyTypes xs
+
+def keyType : Argument → List Ty
+  | .function _ xs => keyTypes xs
   | a => (typePart a).toList
 end
 
 /-- The instance key part L13 reads, which Arguments supplies. Consumers
-read types and consts back from it by `instanceArgs`; no statement needs an
-inverse of the key or of an argument's tokens, which the typed view cannot
-have: `u8` as a type argument and a const named `u8` that CONST-2 gives no
-value write one token (`Ty.toTyRef`, `CArg.toTyRef`). -/
+read its arguments back by `instanceArgs` and `instanceFns`. -/
 structure Encoding where
   pack : Instance → Inst
 
@@ -254,35 +221,59 @@ def encodeFns : List Argument → List Inst
 
 /-- The instance key of a closed instance: its function, its type and const
 arguments (`keyTys`), and its function arguments' keys (`encodeFns`). A
-function argument a nominal argument writes is in no key, as `typePart`
-holds none. -/
+function argument a nominal argument writes is in that nominal's type
+(`typePart`), so it is in the key too [FN-2]. -/
 def encoding : Encoding := ⟨fun i => ⟨i.fn, keyTys i.args, encodeFns i.args⟩⟩
 
-/-- The key keeps the function and is injective on closed, applied
-instances up to `Argument.erase`. `Expands` is functional, which is what a
-consumer reads of an executable expansion, so the model keeps one, the
-checker's `expandArgs`, which each derivation's list agrees with. A closed
+/-- The key preserves the function. For two closed, applied instances of
+the same function whose argument lists satisfy `sameKinds`, the keys are
+equal exactly when the instances are equal. `Expands`
+determines a unique list whose projections agree with `expandArgs`. A closed
 instance's key holds its type and const arguments, which `instanceArgs`
 reads back, and the keys of its function arguments, each with its own at
-every depth. -/
+every depth, which `instanceFns` reads back. -/
 def EncodingFaithful (enc : Encoding) : Prop :=
   (∀ r, enc.pack (root r) = ⟨r, [], []⟩) ∧
   (∀ i, (enc.pack i).fn = i.fn) ∧
   (∀ inv (i j : Instance), Declarations inv → i.fn = j.fn → sameKinds i.args j.args = true →
     closedArgs i.args = true → closedArgs j.args = true →
-    (∀ t ∈ keptTypeParts i.args, Applied inv t) → (∀ t ∈ keptTypeParts j.args, Applied inv t) →
-    (enc.pack i = enc.pack j ↔ i.erase = j.erase)) ∧
+    (∀ t ∈ keyTypes i.args, Applied inv t) → (∀ t ∈ keyTypes j.args, Applied inv t) →
+    (enc.pack i = enc.pack j ↔ i = j)) ∧
   (∀ sc pt site ws xs ys, Expands sc pt site ws xs → Expands sc pt site ws ys → xs = ys) ∧
   (∀ sc pt site ws xs, Expands sc pt site ws xs →
     ∃ expanded, expandArgs sc pt site ws = (some expanded, []) ∧
     XArg.types expanded = typeParts xs ∧ XArg.consts expanded = constants xs ∧
-    expanded.map XArg.kind = xs.map fun a => match a.kind with
-      | .ty => "type" | .const => "const" | .fn => "fn") ∧
+    expanded.map XArg.kind = xs.map fun a => a.kind.text) ∧
   (∀ i : Instance, closedArgs i.args = true → (enc.pack i).fns = (fnActualsOf i.args).map enc.pack) ∧
   ∀ inv (i : Instance), Declarations inv → closedArgs i.args = true →
-    (∀ t ∈ typeParts i.args, Applied inv t) →
+    (∀ t ∈ keyTypes i.args, Applied inv t) →
     instanceArgs inv (typeParts i.args).length (enc.pack i).tys =
-      some (typeParts i.args, constants i.args)
+      some (typeParts i.args, constants i.args) ∧
+    instanceFns inv (enc.pack i).fns = some (fnParts i.args)
+
+theorem kind_text_injective {a b : Kind} (h : a.text = b.text) : a = b := by
+  cases a <;> cases b <;> first | rfl | contradiction
+
+theorem kind_texts_eq {xs ys : List Kind} :
+    xs.map Kind.text = ys.map Kind.text ↔ xs = ys := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp
+  | cons a xs ih =>
+    cases ys with
+    | nil => simp
+    | cons b ys =>
+      simp only [List.map_cons, List.cons.injEq, ih]
+      exact and_congr ⟨kind_text_injective, congrArg Kind.text⟩ Iff.rfl
+
+/-- Recover typed positions from the encoding's diagnostic spellings. -/
+theorem EncodingFaithful.expandedKinds {enc : Encoding} (h : EncodingFaithful enc)
+    {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW} {xs : List Argument}
+    (ex : Expands sc pt s ws xs) :
+    ∃ args, expandArgs sc pt s ws = (some args, []) ∧ args.map XArg.kindOf = xs.map Argument.kind := by
+  obtain ⟨args, eq, _, _, kinds⟩ := h.2.2.2.2.1 sc pt s ws xs ex
+  refine ⟨args, eq, kind_texts_eq.mp ?_⟩
+  rw [List.map_map, List.map_map]
+  exact kinds
 
 def Numbering (ks : List Kind) : Prop :=
   (positions ks).length = ks.length ∧

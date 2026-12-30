@@ -69,7 +69,7 @@ theorem Edit.resume (h : Sound m st) (live : st.completed = false) (ready : st.p
 theorem Edit.mode (h : Sound m st) (mode : Mode P)
     (host : ∀ k d writes next produced, mode = .host k d writes next produced →
     Local st.origin d ∧ (∀ p ∈ writes, Local st.origin p) ∧
-    (∀ v, produced = some v → v.targets = none))
+    (∀ v, produced = some v → v.targets = none) ∧ st.member = false)
     (atomic : ∀ o header seen next, mode = .atomic o header seen next →
       st.member = false ∧ seen.length ≤ header.words.length)
     (joining : ∀ js cells next, mode = .joining js cells next →
@@ -103,7 +103,7 @@ theorem Turn.ordinary (d : Turn c env last m n st) (edit : Edit m st t)
     (upd : Update m n t []) (members : n.members = m.members)
     (numbers : ∀ x, (n.counts x).acts = (m.counts x).acts)
     (started : ∀ x, (n.counts x).started = (m.counts x).started)
-    (roots : Roots n.store) (acts : n.store.acts = m.store.acts) (trace : Trace st.origin [] m n) :
+    (roots : Roots n.store) (acts : n.store.acts = m.store.acts) (trace : Trace Any st.origin [] m n) :
     Advance c env last m n st.id := by
   have g := upd.growth (fun x => Nat.le_of_eq (numbers x).symm)
     (fun x => Nat.le_of_eq (started x).symm)
@@ -113,10 +113,9 @@ theorem Turn.ordinary (d : Turn c env last m n st) (edit : Edit m st t)
     exact live
   refine d.finish upd edit.same (fun a ha => by rw [members]; exact ha)
     g roots (edit.sound.move g (fun _ => keep _)) (fun _ _ _ => keep _) (.none members) ?_
-  intro x live outside
-  exact protect trace (.same acts) (by simp) (by simp [Clear]) live (d.state.used live.present) outside
+  exact ⟨[], trace, .same acts, by simp, by simp [Clear]⟩
 
-theorem Turn.quiet (d : Turn c env last m n st) (q : Quiet st.origin [] m u)
+theorem Turn.quiet (d : Turn c env last m n st) (q : Quiet Any st.origin [] m u)
     (edit : Edit m st t) {eff : List Effect}
     (eq : n = commit (u.setStrand t) eff) : Advance c env last m n st.id := by
   subst n
@@ -127,7 +126,7 @@ theorem Turn.quiet (d : Turn c env last m n st) (q : Quiet st.origin [] m u)
   · simp only [commit, Machine.setStrand, q.strands, List.append_nil]
   · rw [edit.same.id]; exact d.present
 
-theorem Turn.counted (d : Turn c env last m n st) (q : Quiet st.origin [] m u)
+theorem Turn.counted (d : Turn c env last m n st) (q : Quiet Any st.origin [] m u)
     (edit : Edit m st t) (counts : Counts)
     (acts : counts.acts = (u.counts st.origin).acts)
     (starts : counts.started = (u.counts st.origin).started) {eff : List Effect}
@@ -164,33 +163,34 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
     simp only [pendingStep] at run
     split at run
     · rename_i u qs release
-      obtain ⟨q, safe⟩ := Quiet.releasePlace (stack := st.frames.map Frame.act) (o := st.origin) head release
+      obtain ⟨q, safe⟩ := Quiet.releasePlace (N := Any) (stack := st.frames.map Frame.act) (o := st.origin) head release
       exact d.quiet q (.prependPending d.ok pending (by simp) _ (safe.append tail)) run
     · cases run
   | endOfLife obj dest =>
     simp only [pendingStep] at run
     split at run
     · rename_i u qs life
-      obtain ⟨q, safe⟩ := Quiet.life (stack := st.frames.map Frame.act) (o := st.origin) head life
+      obtain ⟨q, safe⟩ := Quiet.life (N := Any) (stack := st.frames.map Frame.act) (o := st.origin) head life
       exact d.quiet q (.prependPending d.ok pending (by simp) _ (safe.append tail)) run
     · cases run
   | drop act =>
     simp only [pendingStep] at run
     split at run
     · cases run
-    · let b := m.emit st.id (activationEnd m.store act)
+    · let b := m.emit st.id (activationEnd m act)
       let t := { st with
         steps := st.steps + 1
         pending := ps
         completed := st.completed || (st.frames.isEmpty && ps.isEmpty) }
-      change n = commit (({ b with store := b.store.dropActivation act } : Machine P).setStrand t) [] at run
-      have q : Quiet st.origin [] m b := .emit _ _ _ (scopeKinds _ _)
-      have pre := q.store d.state.roots
+      change n = commit ((b.dropActivation act).setStrand t) [] at run
       obtain ⟨origin, gone⟩ : act.1 = st.origin ∧ act ∉ st.frames.map Frame.act := head
+      have q : Quiet Any st.origin [] m b := .emit _ _ _ (scopeKinds _ _ (.inl origin))
+      have pre := q.store d.state.roots
       have upd : Update m n t [] := by
         refine ⟨?_, d.present, by simp⟩
         rw [run]
-        simp only [commit, Machine.setStrand, q.strands, List.append_nil]
+        simp only [commit, Machine.setStrand, Machine.dropActivation, Machine.dropActivations,
+          q.strands, List.append_nil]
       have counts : ∀ x, n.counts x = m.counts x := by
         intro x
         rw [run]
@@ -221,8 +221,6 @@ theorem Turn.pending (d : Turn c env last m n st) {p : Pending}
       refine d.finish upd edit.same (fun a ha => by rw [members]; exact ha) growth
         (by rw [run]; exact pre.1.drop act) (edit.sound.moveStack growth stack)
         (fun _ live ne => survivesPop owner d.present live.present ne keep) (.none members) ?_
-      intro x live outside
-      exact protect (by rw [run]; exact q.trace) (.pop origin keep) (by simp) (by simp [Clear])
-        live (d.state.used live.present) outside
+      exact ⟨[], (by rw [run]; exact q.trace), .pop origin keep, by simp, by simp [Clear]⟩
 
 end Kernel.Lineage

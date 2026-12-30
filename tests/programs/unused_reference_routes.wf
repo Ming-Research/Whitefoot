@@ -1,0 +1,117 @@
+struct Inner {
+  c: Box<u64>;
+  v: Array<u64, 4>;
+}
+
+struct Two {
+  a: u64;
+  b: Box<Inner>;
+}
+
+fn make(value: u64) -> result: Two pure {
+  let leaf = box_new::<u64>(value: value);
+  let body = array_filled::<u64, 4>(value: value);
+  let inner = Inner(c: move leaf, v: body);
+  let boxed = box_new::<Inner>(value: move inner);
+  return Two(a: value, b: move boxed);
+}
+
+fn heavy(x: &u64, part: &[u64], seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = heavy(x: x, part: part, seed: less);
+  let right = heavy(x: x, part: part, seed: least);
+  return left +wrap right;
+}
+
+fn tail(r: &Inner, x: &u64, part: &[u64], n: u64) -> result: u64 pure {
+  if n == 0_u64 {
+    return heavy(x: x, part: part, seed: 10_u64);
+  }
+  let rest = n - 1_u64;
+  return tail(r: r, x: &r^.c.inner, part: &r^.v[0_u64..2_u64], n: rest);
+}
+
+fn branch(r: &Two, other: &Inner, c: u64) -> result: u64 pure {
+  let inner = other;
+  if c == 1_u64 {
+    set inner = &r^.b.inner;
+  }
+  return heavy(x: &inner^.c.inner, part: &inner^.v[1_u64..3_u64], seed: 10_u64);
+}
+
+fn carried(r: &Inner, other: &Inner, n: u64) -> result: u64 pure {
+  let x = &other^.c.inner;
+  let total = 0_u64;
+  for (i in 0_u64..n) {
+    let one = heavy(x: x, part: &r^.v[0_u64..1_u64], seed: 5_u64);
+    set total = total +wrap one;
+    set x = &r^.c.inner;
+  }
+  return total;
+}
+
+fn put(out: &u64, x: &u64, part: &[u64]) -> result: unit writes(out) {
+  set out^ = heavy(x: x, part: part, seed: 12_u64);
+  return unit;
+}
+
+fn guarded(r: &Inner, a: &u64, b: &u64, go: Bool) -> result: unit writes(a), writes(b) {
+  let x = &r^.c.inner;
+  let part = &r^.v[1_u64..3_u64];
+  if go {
+    put(out: a, x: x, part: part);
+  }
+  put(out: b, x: x, part: part);
+  return unit;
+}
+
+fn nested(r: &Inner, n: u64) -> result: u64 pure {
+  let x = &r^.c.inner;
+  let part = &r^.v[1_u64..4_u64];
+  let total = 0_u64;
+  for (i in 0_u64..n) {
+    let one = heavy(x: x, part: part, seed: 5_u64);
+    set total = total +wrap one;
+    for (j in 0_u64..n) {
+      let two = heavy(x: &r^.c.inner, part: part, seed: 2_u64);
+      set total = total +wrap two;
+    }
+  }
+  return total;
+}
+
+fn stale(p: &Two, r: &Two, fresh: Two) -> result: u64 writes(p) {
+  doc "Names inner below r's box, replaces the box through p, and passes inner on by a self tail call, a branch, loops and a guarded call; nothing reads through it, so the row names p alone.";
+  let inner = &r^.b.inner;
+  set p^ = move fresh;
+  let total = tail(r: inner, x: &inner^.c.inner, part: &inner^.v[0_u64..1_u64], n: 3_u64);
+  let one = branch(r: r, other: inner, c: 0_u64);
+  set total = total +wrap one;
+  let two = carried(r: inner, other: inner, n: 3_u64);
+  set total = total +wrap two;
+  let a = 0_u64;
+  let b = 0_u64;
+  let go = True();
+  guarded(r: inner, a: &a, b: &b, go: go);
+  set total = total +wrap a;
+  set total = total +wrap b;
+  let three = nested(r: inner, n: 64_u64);
+  return total +wrap three;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = make(value: 7_u64);
+  let two = make(value: 9_u64);
+  let got = stale(p: &one, r: &one, fresh: move two);
+  if got != 4829_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if one.b.inner.c.inner != 9_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

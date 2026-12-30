@@ -1,0 +1,22 @@
+fn probe(s: &Segments<Array<u64, 4>>) -> result: u64 writes(s) {
+  doc "REF-2, REF-4: part is a range of the array all^[0], which one^[0] also names, so replacing it ends part.";
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  let part = &all^[0_u64][1_u64..3_u64];
+  let fresh = array_filled::<u64, 4>(value: 9_u64);
+  set one^[0_u64] = fresh;
+  return part^[0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

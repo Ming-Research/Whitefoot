@@ -148,7 +148,7 @@ def ownGapSites : Sites :=
 #guard (pathJudges).runPermits ownGapViews
 #guard (explore ownGap {} 80 (Machine.start ownGap)).map
     (fun ms => ms.all (coveredB ownGapViews ownGapStands)) == some true
-#guard (finals ownGap {}).map (·.ended) == [some (renderHeld (status 0))]
+#guard (finals ownGap {}).map (·.ended) == [some [renderHeld (status 0)]]
 #guard !raceFree ownGap takeAll
 -- Corrected: a place a view's place stands for is no member's own storage, so
 -- the first member's write is covered by no access of its view.
@@ -195,7 +195,7 @@ def markRelease : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "m") fun r =>
       match r with
-      | .ref p => .write p (.owned heapMark) (.finish (.goto (1, 1)))
+      | .ref p _ => .write p (.owned heapMark) (.finish (.goto (1, 1)))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun _ => .finish (.ret []) ]
@@ -211,8 +211,8 @@ def markReleaseViews : List (Member Path') :=
 -- behind (`Store.held`), so the taken choice ends alike.
 #guard (pathJudges).runPermits markReleaseViews
 #guard ((SiteView.run markReleaseViews).acc (pathJudges) 0) == some (AccBy.mark "heap")
-#guard (finals markRelease {}).map (·.ended) == [some (renderHeld (status 0))]
-#guard (finals markRelease takeAll).map (·.ended) == [some (renderHeld (status 0))]
+#guard (finals markRelease {}).map (·.ended) == [some [renderHeld (status 0)]]
+#guard (finals markRelease takeAll).map (·.ended) == [some [renderHeld (status 0)]]
 #guard inOrderFinalsMatched markRelease takeAll
 
 /-! ## A copy of an operation's cell whose release does work -/
@@ -231,7 +231,7 @@ by `op`. -/
 def accumulateMoved (op : Owned → Owned → Owned) (a : ActId) (next : Pt) : Row Pt :=
   .consume (v a "x") fun x => .read (v a "c") fun c =>
     match x, c with
-    | .owned d, .ref p => .read p (writeCombined op p d (.goto next))
+    | .owned d, .ref p _ => .read p (writeCombined op p d (.goto next))
     | _, _ => .outside "not a reference"
 
 /-- Two members accumulate allocations of 3 and 4 into `C`; the identity, an
@@ -253,7 +253,7 @@ def heapAccumulate : Script := ⟨[
 -- give the in-order value: the fault is the one `markRelease` showed, and the
 -- same correction removes it.
 #guard (pathJudges (identities := ["add"])).runPermits [accumulatorView, accumulatorView]
-#guard (finals heapAccumulate takeAll).map (·.ended) == [some (renderHeld (status 0))]
+#guard (finals heapAccumulate takeAll).map (·.ended) == [some [renderHeld (status 0)]]
 #guard inOrderFinalsMatched heapAccumulate takeAll
 
 /-! ## A listed cell that holds no value (`PermissionKeepsInOrder` (a)) -/
@@ -282,7 +282,7 @@ def emptyCellViews : List (Member Path') :=
 #guard (pathJudges (identities := ["add"])).runPermits emptyCellViews
 #guard (machinesOf emptyCell takeAll).all
   (sitesFaithfulAt (pathJudges (identities := ["add"])) (oneSite emptyCellViews) emptyCell)
-#guard (finals emptyCell {}).map (·.ended) == [some (renderHeld (status 12))]
+#guard (finals emptyCell {}).map (·.ended) == [some [renderHeld (status 12)]]
 #guard (finals emptyCell takeAll).map (·.ended) == [none]
 #guard !inOrderFinalsMatched emptyCell takeAll
 -- Corrected: `CellsLawfulIn` asks a value of the cell's type where the site is
@@ -301,7 +301,7 @@ def hostBetween : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "write" [] false p [] (1, 1))
+      | .ref p _ => .finish (.host "write" [] false p [] (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun a => .finish (.host "write" [] false (v a "y") [] (2, 1)),
@@ -330,11 +330,11 @@ def betweenInOrder : Env := { inputs := { hostOutcome := outcomes, hostOrder := 
 -- execution that overlaps nothing ends. The order with the members' places
 -- exchanged ends alike, and the views cover its accesses.
 #guard (pathJudges).runPermits hostBetweenViews
-#guard (finals hostBetween betweenTaken).map (·.ended) == [some (renderHeld (status 23))]
+#guard (finals hostBetween betweenTaken).map (·.ended) == [some [renderHeld (status 23)]]
 #guard (explore hostBetween betweenTaken 80 (Machine.start hostBetween)).map
     (fun ms => ms.all fun m => !apartB m [2] [0] && !apartB m [0] [1]) == some true
 #guard (finals hostBetween betweenTaken.inOrder).map (·.ended) == [none]
-#guard (finals hostBetween betweenInOrder).map (·.ended) == [some (renderHeld (status 23))]
+#guard (finals hostBetween betweenInOrder).map (·.ended) == [some [renderHeld (status 23)]]
 #guard (explore hostBetween betweenInOrder 80 (Machine.start hostBetween)).map
     (fun ms => ms.all (coveredB hostBetweenViews hostBetweenStands)) == some true
 -- Corrected: an entry of a taken member and an adjacent entry outside it
@@ -365,7 +365,7 @@ def laterMemberState : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "write" [] false p [] (2, 1))
+      | .ref p _ => .finish (.host "write" [] false p [] (2, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -463,6 +463,65 @@ def claimedWhileHeld : List StrandId := List.replicate 8 [] ++ [[1], [1], [0]]
 -- every word's claims unchanged since it was read, and the word was claimed.
 #guard (afterSteps guardClaimed {} claimedWhileHeld).map (fun m => claimsUnchangedB m []) == some false
 
+/-! ## A claim of another part of a word (`GuardChangesOnlyByWrites`) -/
+
+/-- The root's guarded statement reads the second part of a word that holds
+a pair and tests the state; context `[0]` claims the first part. -/
+def guardPart : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (pair 0 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
+    fun a => .consume (v a "w2") fun h => .finish (.start (1, 0) [("w", h)] none (0, 4)),
+    fun a => .read (v a "s") (handleOf fun o => .read (v a "w") (handleOf fun wo =>
+      .finish (.atomicBegin o { (nonzero o) with words := [⟨.word wo, [1]⟩] } (0, 5)))),
+    fun _ => .finish (.atomicEnd (0, 6)),
+    fun _ => .finish (.join (0, 7)),
+    fun _ => .finish (.ret [(statusOwned 1)]) ],
+  [ fun a => .read (v a "w") (handleOf fun o =>
+      .claim ⟨.word o, [0]⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (1, 2)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The root begins its statement and reads the word's second part. -/
+def partWaits : List StrandId := List.replicate 6 []
+
+/-- The one word the root's guard read, and the state its test reads. -/
+def partRead (m : Machine Pt) : List Place :=
+  match m.strand? [] with
+  | some st =>
+    match st.mode with
+    | .atomic o h _ _ => ⟨.state o, []⟩ :: h.words
+    | _ => []
+  | none => []
+
+-- The root waits at its false guard, the word's claims as when read, and every
+-- step so far named only its frame's places.
+#guard (afterSteps guardPart {} partWaits).map (fun m =>
+    waitsAtomic guardPart {} m [] && claimsUnchangedB m [] && (partRead m).length == 2) == some true
+#guard (List.range 7).all fun n =>
+  (afterSteps guardPart {} (partWaits.take n)).map (rowsStayLocalAt guardPart {}) == some true
+-- The claim's write overlaps neither place, and after it the root does not
+-- wait: a word's claims are counted whatever part of it a claim names.
+#guard (afterSteps guardPart {} partWaits).map (fun m =>
+    match stepBy guardPart {} m [0] with
+    | some m' =>
+      (stepEvents m m').any (fun e =>
+        match e.kind with
+        | .access a => a.writes && a.claim
+        | _ => false) &&
+      (stepEvents m m').all (fun e =>
+        match e.kind with
+        | .access a => !a.writes || (partRead m).all fun p => !a.place.overlaps p
+        | _ => true) &&
+      -- The premise on the word's cell, which the claim breaks.
+      (stepEvents m m').any (fun e =>
+        match e.kind with
+        | .access a => a.writes && (partRead m).any fun p => a.place.root == p.root
+        | _ => false) &&
+      m'.ended.isNone && !waitsAtomic guardPart {} m' [] && (stepBy guardPart {} m' []).isSome
+    | none => false) == some true
+
 /-! ## A guard that reads another strand's binding (`GuardChangesOnlyByWrites`) -/
 
 /-- The root's guard reads a binding of the callee activation of context
@@ -544,6 +603,24 @@ def beforeStateRelease : Option (Machine Pt) := afterSteps readOnlyRelease {} (L
     | none => false) == some true
 #guard (machinesOf readOnlyRelease {}).any fun m => !handlesCountedAt m
 
+/-- The machine at which `s1`'s first statement executes on `first`, before
+its block's write. -/
+def beforeTargetWrite : Option (Machine Pt) := afterSteps s1 {} (List.replicate 5 [])
+
+-- The strand holds the object through a handle that is not read-only, and its
+-- next step writes the state of the object, which lives on. The statement
+-- holds of the target only where the handle is read-only: without that
+-- condition it is false here.
+#guard beforeTargetWrite.map (fun m =>
+    (m.strand? []).map fun st => (st.reach.holding, st.reach.readOnly)) == some (some ([([], 0)], false))
+#guard beforeTargetWrite.map (fun m =>
+    match stepBy s1 {} m [] with
+    | some m' =>
+      (m'.obj? ([], 0)).map (·.live) == some true &&
+        (stepEvents m m').any fun e =>
+          e.kind == .access { kind := .write, place := ⟨.state ([], 0), []⟩ }
+    | none => false) == some true
+
 /-! ## Two sites with a member that does not complete (`NonCompletingIteration`) -/
 
 /-- The root and a context it starts each reach a site whose first member's
@@ -557,7 +634,7 @@ def twoStuckSites : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "r") fun r =>
       match r with
-      | .ref p => .finish (.host "write" [] false p [] (1, 1))
+      | .ref p _ => .finish (.host "write" [] false p [] (1, 1))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
@@ -788,7 +865,7 @@ def outsiderBetween : Script := ⟨[
     exitTens ],
   [ fun a => .read (v a "x") fun x =>
       match x with
-      | .ref p => .read p fun y => writeThrough a y (1, 1)
+      | .ref p _ => .read p fun y => writeThrough a y (1, 1)
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ],
   [ fun _ => .write (v ([], 0) "X") (.owned (u8 5)) (.finish (.goto (2, 1))),
@@ -801,8 +878,8 @@ def outsiderBetween : Script := ⟨[
 -- no execution that overlaps nothing ends with 50.
 #guard (pathJudges).runPermits
   [{ accesses := [rd ["X"], wr ["A", "0"]] }, { accesses := [rd ["X"], wr ["A", "1"]] }]
-#guard (finals outsiderBetween takeAll).any (·.ended == some (renderHeld (status 50)))
-#guard !(finals outsiderBetween {}).any (·.ended == some (renderHeld (status 50)))
+#guard (finals outsiderBetween takeAll).any (·.ended == some [renderHeld (status 50)])
+#guard !(finals outsiderBetween {}).any (·.ended == some [renderHeld (status 50)])
 -- Corrected: the statements take the premises `ChapterTwelveRaceFree` takes,
 -- and the context's row names a binding of the root's activation that no
 -- reference of its own selects.
@@ -866,7 +943,7 @@ def terminatedLocal : Env :=
 #guard premisesHold pathJudges (oneSite ownParts) localWrite terminatedLocal
 #guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
     ms.any fun m =>
-      (seen m).ended == some (renderHeld (status 9)) && m.strands.all (fun st => !st.member || st.completed) &&
+      (seen m).ended == some [renderHeld (status 9)] && m.strands.all (fun st => !st.member || st.completed) &&
         Probe.Determinism.covers terminatedLocal m && !races m.trace &&
         match explore localWrite terminatedLocal.inOrder 80 (Machine.start localWrite) with
         | some ns => !ns.isEmpty && ns.all fun n => (seen n).store != (seen m).store
@@ -886,7 +963,7 @@ def terminatedHosts : Env :=
 #guard premisesHold pathJudges (oneSite ownParts) twoHosts terminatedHosts
 #guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
     !ms.isEmpty && ms.all fun m =>
-      (seen m).ended == some (renderHeld (status 9)) && (m.strand? [0]).map (·.completed) == some false &&
+      (seen m).ended == some [renderHeld (status 9)] && (m.strand? [0]).map (·.completed) == some false &&
         Probe.Determinism.covers terminatedHosts m && !races m.trace &&
         (history m.trace).any (·.origin == [1]) && !(history m.trace).any (·.origin == [0])) == some true
 -- Executed in order under either order an exchange gives, the first member
@@ -904,10 +981,372 @@ def terminatedHosts : Env :=
         (history n.trace).any (·.origin == [0])) == some true
 -- Corrected: the statements, and the pieces through `TakenFaithful`, speak of
 -- an execution the host has not terminated (`HostTerminated`), and the trace
--- of every final above holds the termination's event.
+-- of every final above holds the termination's event. Of a terminated one
+-- `TerminatedFollowsInOrder` speaks; `Fixtures/HostTermination.lean` checks
+-- both cases against it.
 #guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
     !ms.isEmpty && ms.all fun m => m.trace.toList.any fun e => e.kind matches .hostTermination _) == some true
 #guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
     !ms.isEmpty && ms.all fun m => m.trace.toList.any fun e => e.kind matches .hostTermination _) == some true
+
+/-! ## A child that creates a shared object (`ChildSources.held`) -/
+
+/-- Steps of strand `s` from `m`, alone, until it completes or `fuel` steps
+are used. -/
+def runStrand (c : C) (env : Env) (s : StrandId) : Nat → Machine P → Machine P
+  | 0, m => m
+  | n + 1, m =>
+    match m.strand? s with
+    | some st =>
+      if st.completed then m
+      else
+        match stepBy c env m s with
+        | some m' => runStrand c env s n m'
+        | none => m
+    | none => m
+
+/-- The accesses of `m`'s trace after `start`'s that are not an object's
+cleanup: a child's accesses after the launch (`ChildAccess`). -/
+def childAccessesB (start m : Machine P) : List Access :=
+  (List.range m.trace.size).filterMap fun i =>
+    if start.trace.size ≤ i && !m.objectReleaseAt i then
+      match m.trace[i]? with
+      | some e => match e.kind with
+        | .access a => some a
+        | _ => none
+      | none => none
+    else none
+
+/-- `ChildSources.held` as part L12 first wrote it, decided at one access:
+the state an access names is held by the starter's statement. -/
+def oldHeldB (holding : List ObjId) (a : Access) : Bool :=
+  match a.place.root with
+  | .state o => holding.contains o
+  | _ => true
+
+/-- `ChildSources.held` corrected: or the object was born under the child `z`
+and the actual launch `start` has no such object. -/
+def correctedHeldB (start : Machine P) (z : StrandId) (holding : List ObjId) (a : Access) : Bool :=
+  match a.place.root with
+  | .state o => holding.contains o || (z.isPrefixOf o.1 && (start.obj? o).isNone)
+  | _ => true
+
+/-- Whether an access names the state of an object. -/
+def namesStateB (a : Access) : Bool :=
+  match a.place.root with
+  | .state _ => true
+  | _ => false
+
+/-- The first member creates a shared object, releases its only handle and
+returns. -/
+def memberCreates : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (1, 1)),
+    fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (1, 2)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The launch of the site, taken. -/
+def memberLaunch : Option (Machine Pt) := afterSteps memberCreates takeAll [[]]
+
+/-- The first member's isolated return from the launch. -/
+def memberReturn : Option (Machine Pt) :=
+  memberLaunch.map fun m => runStrand memberCreates takeAll.solo [0] 20 m
+
+-- The first member completes alone from the launch, and the starter holds no
+-- object there.
+#guard (memberReturn.bind (·.strand? [0])).map (·.completed) == some true
+#guard (memberLaunch.bind (·.strand? [])).map (·.reach.holding) == some []
+-- It makes, after the launch and not as an object's cleanup, an access at
+-- the state of an object the starter's statement does not hold: `held` as
+-- first written is false of it.
+#guard (do
+    let s ← memberLaunch
+    let m ← memberReturn
+    let st ← s.strand? []
+    some ((childAccessesB s m).any fun a => namesStateB a && !oldHeldB st.reach.holding a)) == some true
+-- Corrected: the object was born under the child and the launch has none such,
+-- and every access of its return names such an object or one held.
+#guard (do
+    let s ← memberLaunch
+    let m ← memberReturn
+    let st ← s.strand? []
+    some ((childAccessesB s m).all (correctedHeldB s [0] st.reach.holding))) == some true
+
+/-! ## A member that branches on its cell and never returns (`SerialMatchesInOrder` (b)) -/
+
+/-- A site that lists `C`, which holds 5, as a cell of `addCodes`; its first
+member's rows are `body` and its second returns at once. The execution exits
+with `C`. -/
+def besideCell (body : List (ActId → Row Pt)) : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 5)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [])]
+      [{ cell := v a "C", family := .op (u8 0) addCodes }] (0, 2)),
+    fun a => exitWith (v a "C") ],
+  body,
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The first member reads the cell, makes the host call `zero` where it reads
+0 and `other` where it does not, and then reads a binding that does not
+exist. -/
+def divergentCell : Script := besideCell
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .read p fun x =>
+        .finish (.host (if renderHeld x == renderHeld (.owned (u8 0)) then "zero" else "other") []
+          false (v a "y") [] (1, 1))
+      | _ => .outside "not a reference",
+    fun a => .read (v a "missing") fun _ => .finish (.ret []) ]
+
+def addJudges : Judges Path' := pathJudges (identities := ["add"])
+
+/-- The first member's host effect, then the end of the execution, each site
+taken. -/
+def firstHost : Env :=
+  { inputs := { hostOrder := [[0], []], firstEnd := [[]] }, overlap := fun _ _ => true }
+
+/-- The histories, as they show, of every machine an execution passes
+through. -/
+def historiesOf (c : Script) (env : Env) : List (List (StrandId × EvKind)) :=
+  (machinesOf c env).map fun m => (history m.trace).map Event.proj
+
+/-- What `Cell.reductionAccesses` asks of the join's accesses at the site the
+root reaches after `n` steps: whether each is defined there. -/
+def targetsDefinedB (c : Script) (n : Nat) (cl : Cell) : Option Bool := do
+  let m ← afterSteps c takeAll (List.replicate n [])
+  let st ← m.strand? []
+  some ((cl.reductionAccesses st.reach).all fun a =>
+    a.defined m.store (if a.writes then st.writes else st.reach.holding))
+
+/-- The history of the first member's run alone from the launch after `n`
+steps of the root, its copy of cell 0 holding `x`. -/
+def aloneFrom (c : Script) (n : Nat) (x : Owned) : Option (List (StrandId × EvKind)) :=
+  (afterSteps c takeAll (List.replicate n [])).map fun m =>
+    let start := { m with store := m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned x)) }
+    (history (runStrand c takeAll.solo [0] 20 start).trace).map Event.proj
+
+-- The judgment permits the site, and the premises the pieces take of the
+-- execution hold of every final the host's effects cover, with no race.
+#guard addJudges.runPermits [accumulatorView, accumulatorView]
+#guard premisesHold addJudges (oneSite [accumulatorView, accumulatorView]) divergentCell firstHost
+#guard (explore divergentCell firstHost 80 (Machine.start divergentCell)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => Probe.Determinism.covers firstHost m && !races m.trace) == some true
+-- No member that reads the cell returns, so `CellsAccumulate`, which speaks of
+-- members that return, asks nothing of this code.
+#guard (explore divergentCell firstHost.inOrder 80 (Machine.start divergentCell)).map
+  (fun ms => !ms.isEmpty && ms.all fun m => !membersReturnedB m) == some true
+-- Taken, the member reads its copy, which starts at the identity, and calls
+-- `zero`; in order it reads 5 and calls `other`. No machine an execution in
+-- order passes through has the taken history, and none of the taken effects is
+-- late: piece 1 (b), `HostEffectsFollowSharedState` and
+-- `NonCompletingIteration` do not hold of it.
+#guard (finals divergentCell firstHost).all fun s => s.history.length == 1
+#guard (explore divergentCell firstHost 80 (Machine.start divergentCell)).map (fun ms => ms.all fun m =>
+    !(historiesOf divergentCell firstHost.inOrder).contains ((history m.trace).map Event.proj) &&
+      (history m.trace).all fun e => !afterIncompleteB m e.origin) == some true
+-- `MemberSite.Contributions`, which compares the runs alone from two starts of
+-- the copy at every prefix, is false of it.
+#guard (aloneFrom divergentCell 2 (u8 0)).isSome
+#guard aloneFrom divergentCell 2 (u8 0) != aloneFrom divergentCell 2 (u8 5)
+
+/-! ## A member that names its copy (`SerialMatchesInOrder`) -/
+
+/-- The first member reads the binding its copy of the cell has, and makes a
+host call. -/
+def copyRead : Script := besideCell
+  [ fun a => .read (v a (copyPrefix ++ "0")) fun _ =>
+      .finish (.host "write" [] false (v a "y") [] (1, 1)),
+    fun _ => .finish (.ret []) ]
+
+-- Taken, every member completes and the execution ends with the host effect;
+-- in order the binding does not exist, the member's first step is not defined,
+-- and no execution has the effect: piece 1 (b) and `PermissionKeepsInOrder`
+-- (b) do not hold of it.
+#guard premisesHold addJudges (oneSite [accumulatorView, accumulatorView]) copyRead firstHost
+#guard (explore copyRead firstHost 80 (Machine.start copyRead)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m => m.ended.isSome && (history m.trace).any (·.origin == [0]) &&
+      Probe.Determinism.covers firstHost m && !races m.trace) == some true
+#guard (finals copyRead firstHost.inOrder).map (·.ended) == [none]
+#guard (historiesOf copyRead firstHost.inOrder).all (·.isEmpty)
+-- `CopyNamesApart` is false of it.
+#guard (machinesOf copyRead firstHost).any fun m => !copyNamesAt copyRead m
+
+/-- The first member writes 5 to the binding its copy of the cell has. -/
+def copyWrite : Script := besideCell
+  [ fun a => .write (v a (copyPrefix ++ "0")) (.owned (u8 5)) (.finish (.goto (1, 1))),
+    fun _ => .finish (.ret []) ]
+
+-- In order the write is of a binding of the member's own and the cell keeps
+-- its value, as a contribution of 0 leaves it; taken, the join adds 5. Every
+-- member returns in both: neither direction of piece 1 holds of it.
+#guard premisesHold addJudges (oneSite [accumulatorView, accumulatorView]) copyWrite {}
+#guard premisesHold addJudges (oneSite [accumulatorView, accumulatorView]) copyWrite takeAll
+#guard (explore copyWrite {} 80 (Machine.start copyWrite)).map
+  (fun ms => !ms.isEmpty && ms.all membersReturnedB) == some true
+#guard (finals copyWrite {}).map (·.ended) == [some [renderHeld (status 5)]]
+#guard (finals copyWrite takeAll).map (·.ended) == [some [renderHeld (status 10)]]
+#guard (machinesOf copyWrite takeAll).any fun m => !copyNamesAt copyWrite m
+
+/-! ## A site that lists a member's copy by its name (`PermissionSeparates`,
+`ChapterTwelveRaceFree`) -/
+
+/-- The root's site lists `C`. Its first member reaches a site of two members
+that lists, as its cell, the binding that member's own copy of `C` has, and
+each of those two accumulates into `C`. -/
+def copyListed : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((3, 0), [])]
+      [{ cell := v a "C", family := .op (u8 0) addCodes }] (0, 2)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c => .finish (.overlap
+      [((2, 0), [("c", c), ("x", .owned (u8 1))]), ((2, 0), [("c", c), ("x", .owned (u8 2))])]
+      [{ cell := v a (copyPrefix ++ "0"), family := .op (u8 0) addCodes }] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => accumulateBy addCodes a (2, 1),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- Both sites' views accumulate the place `C`, which stands for the cell each
+site lists. -/
+def copyListedSites : Sites :=
+  { view := fun o n =>
+      if (o.isEmpty || o == [0]) && n == 0 then .run [accumulatorView, accumulatorView] else .run [],
+    place := fun o _ _ q =>
+      if q != ["C"] then none
+      else if o.isEmpty then some (v ([], 0) "C") else some (v ([0], 0) (copyPrefix ++ "0")) }
+
+/-- What the judgment separates is apart at both sites: each has one place. -/
+theorem copyListedSeparation :
+    SeparationSound addJudges copyListedSites.view copyListedSites.denotes := by
+  have only : ∀ {o n k q x}, copyListedSites.denotes o n k q x → q = ["C"] := by
+    intro o n k q x h
+    change (if q != ["C"] then none else _) = some x at h
+    split at h
+    · cases h
+    · rename_i eq
+      simpa using eq
+  intro o n k k' p q x y _ hp hq proved
+  rw [only hp, only hq] at proved
+  rcases proved with sep | ⟨_, l, _, _, cert, _, _⟩
+  · have e : addJudges.separate ["C"] ["C"] = .unproved := by decide +kernel
+    rw [e] at sep
+    cases sep
+  · change (if _ then _ else _) = SiteView.certified l at cert
+    split at cert <;> cases cert
+
+-- The judgment permits both sites, and every other premise the statement
+-- took holds of the taken choice, `RowsStayLocalIn` too.
+#guard addJudges.runPermits [accumulatorView, accumulatorView]
+#guard premisesHold addJudges copyListedSites copyListed takeAll
+-- `C` leads each inner member to the outer member's copy, which the inner
+-- site lists, and not to a copy of its own: two members of one taken site
+-- write one place, a race.
+#guard (explore copyListed takeAll 80 (Machine.start copyListed)).map (fun ms =>
+    !ms.isEmpty && ms.all fun m =>
+      (List.range m.trace.size).any fun i => (List.range m.trace.size).any fun j =>
+        conflict m.trace i j && !m.objectReleaseAt i && !m.objectReleaseAt j &&
+          (match m.trace[i]?, m.trace[j]? with
+           | some e, some e' => apartB m e.origin e'.origin
+           | _, _ => false)) == some true
+#guard !raceFree copyListed takeAll
+-- Corrected: `CopiesUnnamedIn` is false of it.
+#guard !copiesUnnamed copyListed takeAll
+
+/-! ## A listed cell the starter may not write (`SerialMatchesInOrder` (a)) -/
+
+/-- The place of the frozen value `frozenTarget` lists. -/
+def frozenCell : Cell := { cell := ⟨.frozen ([], 0), []⟩, family := .op (u8 0) addCodes }
+
+/-- A site that lists a frozen value as a cell, which no member touches. -/
+def frozenTarget : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "f") (0, 1)),
+    fun _ => .finish (.overlap [((1, 0), []), ((1, 0), [])] [frozenCell] (0, 2)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The views' place `C` stands for the frozen value. -/
+def frozenSites : Sites :=
+  { oneSite [accumulatorView, accumulatorView] with
+    place := fun _ _ _ q => if q == ["C"] then some frozenCell.cell else rootPlace q }
+
+-- In order the execution ends with every member returned; taken, the join
+-- writes the frozen value, which is not defined, and nothing ends: piece 1 (a)
+-- and `PermissionKeepsInOrder` (a) do not hold of it.
+#guard premisesHold addJudges frozenSites frozenTarget {}
+#guard (explore frozenTarget {} 80 (Machine.start frozenTarget)).map
+  (fun ms => !ms.isEmpty && ms.all membersReturnedB) == some true
+#guard (finals frozenTarget {}).map (·.ended) == [some [renderHeld (status 0)]]
+#guard (finals frozenTarget takeAll).map (·.ended) == [none]
+-- `MemberSite.Targets`, which asks that the starter may make the join's
+-- accesses, is false of it, and true of the cell `besideCell` lists.
+#guard targetsDefinedB frozenTarget 1 frozenCell == some false
+#guard targetsDefinedB copyWrite 1 { cell := v ([], 0) "C", family := .op (u8 0) addCodes } == some true
+
+/-! ## A site the order of shared effects selects (`ChoiceFaithful`) -/
+
+/-- The root reads a shared state in an atomic statement while the context it
+started sets that state from 0 to 1 in another, and after the join comes to a
+site of two members if it read 0 and to a site of three if not. -/
+def orderedSite : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin o {} (0, 4))),
+    fun a => .read (v a "a") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
+      .write (v a "seen") x (.finish (.atomicEnd (0, 5)))),
+    fun _ => .finish (.join (0, 6)),
+    fun a => .read (v a "seen") fun x => .finish (.goto (0, match x with
+      | .owned (.int _ _ 0) => 7
+      | _ => 8)),
+    fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (0, 9)),
+    fun _ => .finish (.overlap [((2, 0), []), ((2, 0), []), ((2, 0), [])] [] (0, 9)),
+    fun a => .finish (.scopeExit [] [(v a "a", Owned.handles)] (0, 10)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
+    fun a => .read (v a "h") (handleOf fun o =>
+      .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 2)))),
+    fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- Every site taken, the shared effects in the order `o`. -/
+def orderedBy (o : List StrandId) : Env := { takeAll with inputs := { sharedOrder := o } }
+
+/-- One site of `n` members that access nothing. -/
+def idleSite (n : Nat) : Sites := oneSite (List.replicate n { accesses := [] })
+
+/-- The two orders are of one choice: each environment is within the other. -/
+example (o o' : List StrandId) : (orderedBy o).Within (orderedBy o') :=
+  ⟨fun _ _ h => h, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Whether there is a final under the order `o`, and `n` members at each. -/
+def membersUnder (o : List StrandId) (n : Nat) : Bool :=
+  (explore orderedSite (orderedBy o) 80 (Machine.start orderedSite)).map
+    (fun ms => !ms.isEmpty && ms.all fun m => m.ended.isSome && m.members.length == n) == some true
+
+/-- Whether the views of `n` members meet the premises of a site at every
+machine under the order `o`. -/
+def viewsFit (o : List StrandId) (n : Nat) : Bool :=
+  (machinesOf orderedSite (orderedBy o)).all
+    (sitesAtChoice (orderedBy o) pathJudges (idleSite n) orderedSite)
+
+-- The root's first site has two members where its statement comes first and
+-- three where the other's does.
+#guard membersUnder [[], [0]] 2
+#guard membersUnder [[0], []] 3
+-- Each execution meets the premises with the views of the site it reaches,
+-- and neither with those of the other's. So `ChoiceFaithful` takes the views
+-- of the machine reached: with one view of the key for every order, no view
+-- of a run would meet it here.
+#guard premisesHold pathJudges (idleSite 2) orderedSite (orderedBy [[], [0]])
+#guard premisesHold pathJudges (idleSite 3) orderedSite (orderedBy [[0], []])
+#guard !viewsFit [[0], []] 2
+#guard !viewsFit [[], [0]] 3
 
 end Probe.ConcurrencyCounterexamples

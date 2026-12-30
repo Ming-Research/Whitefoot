@@ -1,0 +1,12 @@
+fn probe(source: &Slots<u64, 8>, table: &[u64]) -> result: u64 reads(table), writes(source) contract {
+  requires source^.len < table^.len;
+} {
+  if source^.len < source^.cap {
+    place_back(window: source, value: 1_u64);
+  }
+  return table^[source^.len];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

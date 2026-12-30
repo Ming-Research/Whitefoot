@@ -4,24 +4,15 @@
 use strict;
 use warnings;
 use Cwd qw(getcwd);
-use Errno qw(ENOENT);
+use Errno qw(EEXIST ENOENT);
 use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
 use File::Basename qw(dirname);
 use POSIX qw(WNOHANG setpgid);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
 
-my $usage = "usage: run-check.pl [--row ROW] LABEL COMMAND [ARG ...] | --budget-verdict RECORD [RECORD ...]\n";
-# --row ROW holds the stage to the budget row ROW of the table instead of the
-# row of its LABEL: the stage still prints, records and is told apart in the
-# logs by LABEL, and only the seconds it is compared with come from ROW.
-my $row;
-if (@ARGV && $ARGV[0] eq '--row') {
-    shift;
-    $row = shift // '';
-    $row =~ /^[A-Za-z0-9][A-Za-z0-9_\/.-]*$/ or die $usage;
-}
+my $usage = "usage: run-check.pl LABEL COMMAND [ARG ...] | --budget-verdict RECORD [RECORD ...]\n";
 @ARGV >= 2 or die $usage;
-if (!defined $row && $ARGV[0] eq '--budget-verdict') {
+if ($ARGV[0] eq '--budget-verdict') {
     shift;
     die $usage if grep { $_ eq '' } @ARGV;
     budget_verdict(@ARGV);
@@ -67,7 +58,7 @@ END {
         if ($owns_lock) {
             rmdir "$stage_groups/$_" for registered_stage_groups();
             rmdir $stage_groups;
-            unlink "$lock/pid", "$lock/command";
+            unlink "$lock/pid", "$lock/command", "$lock/stop";
             rmdir $lock;
         }
     }
@@ -77,6 +68,17 @@ sub registered_stage_groups {
     my @groups = grep { /^[1-9][0-9]*$/ } readdir $groups;
     closedir $groups;
     return @groups;
+}
+# The first stage that reaches its deadline leaves its label for the owner; a
+# later one finds the record and leaves it, since the owner stops only once.
+sub record_stage_deadline {
+    my ($label) = @_;
+    if (sysopen my $stop, "$lock/stop", O_CREAT | O_EXCL | O_WRONLY, 0600) {
+        print {$stop} "$label\n";
+        close $stop or warn "close $lock/stop: $!\n";
+    } elsif (!$!{EEXIST}) {
+        warn "record the stage's deadline in $lock/stop: $!\n";
+    }
 }
 my $owns_group = $owns_lock || $stage_group;
 $ENV{WHITEFOOT_CHECK_LOCK_DIR} = $lock;
@@ -105,9 +107,33 @@ if ($budget_record ne '') {
 my $budget_file = $ENV{WHITEFOOT_TIME_BUDGET_FILE} // dirname(__FILE__) . '/time-budgets.txt';
 my %hosts = (linux => 'linux', darwin => 'macos', MSWin32 => 'windows', msys => 'windows', cygwin => 'windows');
 my $host = $hosts{$^O} // $^O;
-my %report_only = map { $_ => 1 } grep { length } split /,/, $ENV{WHITEFOOT_BUDGET_REPORT_ONLY} // '';
 my $limit = $ENV{WHITEFOOT_CHECK_TIMEOUT} // 1800;
 $limit =~ /^\d+$/ && $limit > 0 or die "WHITEFOOT_CHECK_TIMEOUT must be positive seconds\n";
+# The rows the table declares scaled: `scale ROW OFFSET REFERENCE` above the
+# header, whole seconds. The cells of such a row are the seconds a stage
+# allows when its estimate plus OFFSET is REFERENCE seconds, and its budget is
+# the cell scaled to the estimate the caller gives in WHITEFOOT_BUDGET_ESTIMATE
+# (see scaled_budget).
+my %scales;
+# With WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET the command is stopped no earlier
+# than that many seconds past its budget, so that a slow stage is reported over
+# budget before it is stopped. A stage with no budget keeps the limit above.
+my $over_budget = delete $ENV{WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET};
+if (defined $over_budget) {
+    $over_budget =~ /^\d+$/ or die "WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET must be whole seconds\n";
+    my ($budget, $problem) = scaled_budget($label, (budget_for($label))[0, 1]);
+    if (!defined $problem && defined $budget && $budget ne '-' && $budget + $over_budget > $limit) {
+        $limit = $budget + $over_budget;
+    }
+}
+# WHITEFOOT_CHECK_TIMEOUT_CAP, the seconds left before a deadline of the
+# caller's, bounds the limit however it was reached, the margin over the budget
+# included.
+my $cap = delete $ENV{WHITEFOOT_CHECK_TIMEOUT_CAP};
+if (defined $cap) {
+    $cap =~ /^\d+$/ && $cap > 0 or die "WHITEFOOT_CHECK_TIMEOUT_CAP must be positive seconds\n";
+    $limit = $cap if $cap < $limit;
+}
 # How long a stopped group has between TERM and KILL. The fast workflow gives
 # a test stopped for time 10 seconds, as the wf-agents engine's projects do.
 my $kill_after = $ENV{WHITEFOOT_CHECK_KILL_AFTER} // 2;
@@ -132,7 +158,9 @@ if ($child == 0) {
         mkdir "$stage_groups/$$", 0700 or die "register stage process group: $!\n";
     }
     if ($owns_group) {
-        defined setpgid(0, 0) or die "create check process group: $!\n";
+        # The parent makes the same call below, and macOS sometimes refuses
+        # this one with EPERM when the two coincide, after the group is set.
+        defined setpgid(0, 0) or getpgrp() == $$ or die "create check process group: $!\n";
         $ENV{WHITEFOOT_CHECK_PGID} = $$;
     }
     # No external `time`: Git for Windows, whose perl runs this wrapper on the
@@ -178,11 +206,24 @@ while (1) {
     $cancelled //= 124 if $now - $started >= $limit;
     if (defined $cancelled && !defined $stopping) {
         $stopping = $now;
+        # Written before any line or signal that the stop itself may cut off.
+        record_stop($label, $cancelled == 124 ? 'deadline exceeded' : 'interrupted')
+            if !$left_children && $budget_record ne '';
+        if ($owns_lock) {
+            # A stage that reached its deadline left its label in the lock. Its
+            # own stop line goes through its output pipe, which this stop may
+            # cut, so the owner prints the line on its own output.
+            chomp(my $stage = read_file("$lock/stop"));
+            warn "== STOP $stage: deadline exceeded ==\n" if length $stage;
+        }
         warn "== STOP $label: ", ($cancelled == 124 ? 'deadline exceeded' : 'interrupted'), " ==\n";
         # Deadlines and external interrupts stop the entire owned command.
         # A parallel stage's leftover children fail only that stage.
         $SIG{TERM} = 'IGNORE';
-        kill 'TERM', $ENV{WHITEFOOT_CHECK_OWNER} if !$owns_lock && !$left_children;
+        if (!$owns_lock && !$left_children) {
+            record_stage_deadline($label) if $cancelled == 124;
+            kill 'TERM', $ENV{WHITEFOOT_CHECK_OWNER};
+        }
         signal_group('TERM');
     }
     if (defined $stopping && $now - $stopping >= $kill_after) {
@@ -218,10 +259,9 @@ if (defined $pending_record && !$record_failed) {
 exit $code;
 
 # Linux budgets select an exact CPU model's class; unknown models use the
-# slowest class. macOS overruns are report-only, and so are the labels named in
-# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated). No overrun fails a job: CI
-# lists them, and the wf-agents engine judges each stage's seconds against its
-# budget in the check before a merge and names the work (.github/junit.py
+# slowest class. No overrun fails a job: CI lists them, and the wf-agents
+# engine judges each stage's seconds against its budget in the check before a
+# merge and names the work (.github/junit.py
 # `stages` writes both for it). A missing budget or a table problem is a TABLE
 # entry, which budget_verdict fails on everywhere. The command's own exit
 # status never changes: CI appends typed entries to WHITEFOOT_TIME_BUDGET_RECORD
@@ -232,34 +272,33 @@ exit $code;
 sub check_budget {
     my ($label, $elapsed) = @_;
     return if defined $cancelled && $budget_record eq '';
-    my ($budget, $problem, $note) = budget_for($row // $label);
+    my ($budget, $problem, $note) = budget_for($label);
+    ($budget, $problem) = scaled_budget($label, $budget, $problem);
     record_stage($label, $elapsed, !defined $problem && defined $budget && $budget ne '-' ? $budget : '');
     # The stop already supplies the command's failure. Keep its timing for
     # the engine without adding an entry to the job's budget verdict.
     return if defined $cancelled;
-    my $held = defined $row ? ", held to row $row" : '';
     if (defined $note) {
+        # The figure named is the one judged below, a scaled row's included.
+        $note .= ' (' . (defined $budget && $budget ne '-' ? "$budget s" : 'unavailable') . ')';
         print "== BUDGET NOTE: $note ==\n";
         record_budget('NOTE', $note);
     }
-    my ($verdict, $kind) = ('', 'ENFORCED');
+    my ($verdict, $kind) = ('', 'REPORT-ONLY');
     if (defined $problem) {
         $verdict = $problem;
         $kind = 'TABLE';
     } elsif (!defined $budget || $budget eq '-') {
         return if $budget_record eq '';
-        $verdict = defined $row
-            ? sprintf "%s is held to row %s, which has no %s budget in %s", $label, $row, $host, $budget_file
-            : sprintf "%s has no %s budget in %s", $label, $host, $budget_file;
+        $verdict = sprintf "%s has no %s budget in %s", $label, $host, $budget_file;
         $kind = 'TABLE';
     } elsif ($elapsed > $budget) {
-        $verdict = sprintf "%s took %.1f s, over its %d s %s budget%s", $label, $elapsed, $budget, $host, $held;
-        $kind = 'REPORT-ONLY' if $host eq 'macos' || $report_only{$label};
+        $verdict = sprintf "%s took %.1f s, over its %d s %s budget", $label, $elapsed, $budget, $host;
     } else {
-        printf "== BUDGET %s: %.1f s of %d s (%s%s) ==\n", $label, $elapsed, $budget, $host, $held;
+        printf "== BUDGET %s: %.1f s of %d s (%s) ==\n", $label, $elapsed, $budget, $host;
         return;
     }
-    warn "== OVER BUDGET: " . lc($kind) . ": $verdict ==\n";
+    warn "== OVER BUDGET: ", lc($kind), ": $verdict ==\n";
     record_budget($kind, $verdict);
 }
 
@@ -276,6 +315,15 @@ sub record_stage {
         warn "== STAGE TIMING COLLECTION FAILED: $problem ==\n";
         record_budget('COLLECTION', "$stage: $problem");
     }
+}
+
+# One line for every stage this wrapper stops at a deadline or an interrupt,
+# tab-separated: its label and why, in the file beside the overrun record, which
+# .github/junit.py reads to say the stage was stopped.
+sub record_stop {
+    my ($stage, $reason) = @_;
+    my $problem = append_record("$budget_record.stopped", "$stage\t$reason\n");
+    warn "== COULD NOT RECORD THE STOP: $problem ==\n" if defined $problem;
 }
 
 sub record_budget {
@@ -302,10 +350,17 @@ sub budget_for {
     my ($label) = @_;
     open my $file, '<', $budget_file or return (undef, "cannot read $budget_file: $!");
     my (@columns, %cpu_classes);
+    %scales = ();
     while (my $line = <$file>) {
         next if $line =~ /^\s*(#|$)/;
         if (!@columns && $line =~ /^cpu\s+(\S+)\s+(.+?)\s*$/) {
             $cpu_classes{$2} = $1;
+            next;
+        }
+        if (!@columns && $line =~ /^scale(?:\s|$)/) {
+            return (undef, "$budget_file: a scale line is `scale ROW OFFSET REFERENCE`, in whole seconds above 0")
+                if $line !~ /^scale\s+(\S+)\s+([1-9]\d*)\s+([1-9]\d*)\s*$/;
+            $scales{$1} = [$2, $3];
             next;
         }
         my ($name, @values) = split ' ', $line;
@@ -337,11 +392,31 @@ sub budget_for {
             return ($value, undef) if defined $class && $columns[$index] eq $class;
             $slowest = $value if $value ne '-' && (!defined $slowest || $value > $slowest);
         }
-        my $note = sprintf 'Linux CPU model "%s" has no class column; %s uses the slowest Linux class budget (%s)',
-            $model, $label, defined $slowest ? "$slowest s" : 'unavailable';
+        my $note = sprintf 'Linux CPU model "%s" has no class column; %s uses the slowest Linux class budget',
+            $model, $label;
         return ($slowest, undef, $note);
     }
     return (undef, undef);
+}
+
+# The budget of a stage whose row is scaled: the cell times the estimate plus
+# the row's OFFSET, over its REFERENCE, rounded up to a whole second, in integer
+# milliseconds so that no float error moves an exact result. A stage with no
+# budget (`-`, no row or a problem) keeps what it has. A scaled row needs the
+# estimate in seconds, up to three decimals, in WHITEFOOT_BUDGET_ESTIMATE; a
+# missing or malformed one is a table problem, and a stage of any other row
+# ignores the variable.
+sub scaled_budget {
+    my ($label, $budget, $problem) = @_;
+    return ($budget, $problem) if defined $problem || !defined $budget || $budget eq '-' || !$scales{$label};
+    my $estimate = $ENV{WHITEFOOT_BUDGET_ESTIMATE} // '';
+    my ($whole, $fraction) = $estimate =~ /^(\d+)(?:\.(\d{1,3}))?$/
+        or return (undef, "$label is a scaled row of $budget_file and needs WHITEFOOT_BUDGET_ESTIMATE, its estimate in seconds"
+            . ($estimate eq '' ? '' : ", not '$estimate'"));
+    my $milliseconds = $whole * 1000 + substr(($fraction // '') . '000', 0, 3);
+    my ($offset, $reference) = @{ $scales{$label} };
+    my $scaled = $budget * ($offset * 1000 + $milliseconds);
+    return (int(($scaled + $reference * 1000 - 1) / ($reference * 1000)), undef);
 }
 
 # The final verdict of a job. An overrun of a stage's budget is listed and
@@ -391,15 +466,23 @@ sub budget_verdict {
         }
         push @record_faults, pending_budget_records($record);
     }
+    # A verdict over records that name no stage has held nothing to a budget,
+    # and saying that every stage was within it would pass a job that timed
+    # none.
+    if (!@entries && !@record_faults && !grep { -s "$_.stages" } @_) {
+        print "== STAGE TIMING COLLECTION FAILED ==\n";
+        print "@_: no stage was recorded\n";
+        exit 1;
+    }
     if (!@entries && !@record_faults) {
         print "time budgets: every recorded stage finished within its budget\n";
         exit 0;
     }
     my $over = join '', map { "$_\n" } @entries;
     my @collection = grep { /^  COLLECTION: / } @entries;
-    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED|COLLECTION): / } @entries;
+    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|COLLECTION): / } @entries;
     if (!@fixed && !@collection && !@record_faults) {
-        my $overruns = grep { /^  (?:REPORT-ONLY|ENFORCED): / } @entries;
+        my $overruns = grep { /^  REPORT-ONLY: / } @entries;
         print(($overruns
             ? "time budgets: overruns are listed and do not fail the job\n"
             : "time budgets: no overruns; notes follow\n"), $over);

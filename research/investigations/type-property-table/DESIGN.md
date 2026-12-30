@@ -73,7 +73,7 @@ Each site is a sentence or table that decides something by naming types.
 One row per type form, from the sites above, written with the header and the
 values of TYPE-12 in `spec/next/kernel-spec.md`, whose table of values gives
 each value's meaning; the last row is appendix B's. Each cell is what the
-active rules give, and the chapter's tables equal this one except in the three
+active rules give, and the chapter's tables equal this one except in the four
 cells listed below it.
 
 | Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
@@ -103,7 +103,7 @@ cells listed below it.
 | `Frozen<T>` | value reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | none | (8, 8) | none |
 | `ConcurrentHashMap<V>` | entries owned | by parts | by parts | by parts | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | none | (32, 16) | none |
 | `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
-| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset | len exact | no | no | none | (24, 8) | none |
+| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset; injective | len exact | no | no | none | (24, 8) | none |
 | `DecisionCell` | none | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
 | the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
 | the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
@@ -115,6 +115,7 @@ The cells of the chapter that differ from the active rules:
 | Row | Column | Active rules | Chapter | Ground |
 | --- | --- | --- | --- | --- |
 | an enum | Placement | any but const item (CONST-2) | any | the owner's decision, section 7 row 1 |
+| `Array<T>` | Copy | by parts (OWN-1) | no | the owner's decision `a-runtime-capacity-array-has-no-copy` ([SPEC-GAPS.md](../spec-redesign/SPEC-GAPS.md)) |
 | `ConcurrentHashMap<V>` | Placement | the state of a shared object and an operand of an exchange (TYPE-9) | any but const item | item 111, which the skeleton adopts: a map is an ordinary value, and chapter 12 (SHARE-2's map row) states what an atomic statement does with one; section 7 row 3 |
 | `ConcurrentHashMap<V>` | Layout ceiling | (32, 16): no line of OP-9 names a map, so it takes the pair of "every other fieldless opaque struct" | (8, 8) | item 111: a map value is one word naming storage the runtime holds (PR 523 at 0624cdfe4) |
 
@@ -133,10 +134,10 @@ rows, as their Drop cells differ. `Segments<T>` has the Reference origin
 `all` form ranges by REF-4's own sentences, as a page of a `Paged<T>` does. `Entries<V>` takes any place but a const
 item: the first version described it as only a reference's referent, which is
 how it is formed, but no rule restricts its placement, as none restricts a
-program's own fieldless opaque struct. Its Subscript cell is `entry offset`,
+program's own fieldless opaque struct. Its Subscript cell has `entry offset`,
 not `offset`: it selects an entry of type `Option<V>` through the target's key
-set, and no active rule states its slot map injective, though a key set's keys
-are distinct (line 2459). A type's element type and Copy, Drop and `==` read
+set. It has `injective` since SHARE-2 states that distinct indices select
+distinct entries below one formation, whose keys are distinct (item 1766). A type's element type and Copy, Drop and `==` read
 `by parts` for every declared nominal, so no cell restates `nocopy` or
 `nodrop`. The `==` cell is `no` for `Box` and the storage shapes other than
 `Array<T, N>`, which OP-16 leaves out of its structural clause by name. The
@@ -337,8 +338,8 @@ no decision or record grounds; the owner admitted both.
   decision does not reach an `Entries`, which RANGE-1 refuses at every step of
   a projection: it too has an offset subscript owing `i < len`, and a key
   set's keys are distinct (line 2459), so the owner's words as first written
-  admit it. The chapter's cells separate them twice: an `Entries` has the
-  Subscript cell `entry offset`, which selects an entry of type `Option<V>`
+  admit it. The chapter's cells separate them twice: an `Entries` has
+  `entry offset` in its Subscript cell, which selects an entry of type `Option<V>`
   through the key set, and the Parts cell `entries reached`, while a
   `Ring` has `offset; injective` and `elements owned`. So chapter 10 can state
   the property as an offset subscript over a type whose parts are elements. T2
@@ -657,7 +658,7 @@ referent, so without the signatures its cell was never asked.
   | `type9-neg-map-type-argument-in-a-result` | reject EFF-2; rules TYPE-9, FN-2, EFF-2 | the cell admits `Option<ConcurrentHashMap<u8>>` as the instance's result, and `nothing_of` declares `reads(handle)` that its body never exhibits |
 - At 53c4d9326, 164 copy records were the runtime-capacity `Array<T>`s:
   OWN-1 gives an `Array` of either capacity form its element's capabilities,
-  as the draft's row does, and the active copy walk answers false. Giving the
+  as the draft's row then did, and the active copy walk answers false. Giving the
   walk the element's copy (700f41ab9) admits a copy-bounded parameter taking
   an `Array<u8>` only as a referent, as the rules do, but it also accepts a
   runtime-capacity value bound to a name, a place TYPE-9 refuses it:
@@ -668,12 +669,13 @@ referent, so without the signatures its cell was never asked.
   active checker judges TYPE-9's homes only at written types, at type
   arguments and at a move out of a cell, so the walk's false is what keeps a
   copy of a cell's runtime-capacity content out of a binding. The change was
-  taken back. The owner chose to keep the active answer until the switch, and
-  the comparison excuses exactly these records: its entry "a runtime-capacity
-  Array's copy" predicts no copy only for a runtime-capacity `Array<T>` whose
-  Copy the table gives as its element's, so a wrong cell or resolution still
-  disagrees (decision
-  `active-copy-walk-keeps-runtime-arrays-out-of-bindings`).
+  taken back. The draft's row now holds `no` in its Copy column (item 1781,
+  [SPEC-GAPS.md](../spec-redesign/SPEC-GAPS.md)), so the table and the active
+  walk give one answer and the comparison excuses none of these records
+  (decision `a-runtime-capacity-array-has-no-copy`). The active specification
+  still gives this array its element's copy (OWN-1), while the active compiler
+  answers that it has none; that difference stays until the switch to the
+  redesigned specification.
 - At 8c8a787a4 one guard record answered otherwise, from
   `share-neg-guard-reads-clock-in-key-set-entries`: the
   active walk reads `Entries<Stamp>` through its entries, and the block's first

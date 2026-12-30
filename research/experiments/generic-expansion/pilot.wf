@@ -1,0 +1,17 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn leaf<T>() -> result: unit pure {
+  return unit;
+}
+
+fn fork<T>() -> result: unit pure {
+  leaf::<Box<T>>();
+  leaf::<Box<T>>();
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  fork::<u8>();
+  return exit_status(code: 0_u8);
+}

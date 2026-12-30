@@ -37,7 +37,7 @@ inductive Op where
   | cvt | cvtChecked | cvtDefined | cvtWrap | cvtNearest
   deriving DecidableEq, Repr
 
--- spec OP-10 60a42952cc6d0426
+-- spec OP-10 67f35452d02f0f37
 /-- The window rows, each called through its record [PRE-1]. Writing one
 element is no window row: it is the ordinary assignment [SET-1], so no
 constructor here writes an element in place. -/
@@ -152,14 +152,6 @@ def spelling (o : Op) : String :=
   | none => o.base
   | some m => if o.symbolic then o.base ++ m.text else o.base ++ "." ++ m.text
 
-/-- The families that produce a NaN whose bits the table does not state, so
-that the `NanRule` picks them: the strict arithmetic, `fmin` and `fmax`,
-`frem` and the four integral roundings. -/
-def nanRow : Op → Bool
-  | .fadd | .fsub | .fmul | .fdiv | .fsqrt | .ffma | .fmin | .fmax | .frem
-  | .ffloor | .fceil | .ftrunc | .froundeven => true
-  | _ => false
-
 end Op
 
 namespace WinOp
@@ -177,6 +169,17 @@ def spelling : WinOp → String
   | .clear => "clear" | .freeEmpty => "free_empty"
 
 end WinOp
+
+/-- The number of operands a family's rows take, and the number of type
+arguments they write. -/
+def Op.arity : Op → Nat × Nat
+  | .ineg | .iabs | .inegWrap | .iabsWrap | .inegDefined | .iabsDefined | .inegChecked | .iabsChecked
+  | .inot | .ipopcount | .iclz | .ictz | .ibswap | .fsqrt | .fneg | .fabs
+  | .ffloor | .fceil | .ftrunc | .froundeven | .bnot => (1, 0)
+  | .ffma => (3, 0)
+  | .finf | .fnan => (0, 1)
+  | .reinterpret | .cvt | .cvtChecked | .cvtDefined | .cvtWrap | .cvtNearest => (1, 2)
+  | _ => (2, 0)
 
 namespace OpFamily
 

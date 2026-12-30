@@ -5,7 +5,8 @@ import Whitefoot.RelStatements
 # The facts a call gives (CALL-6)
 
 At delivery [CALL-6] the call's writes give each written root a
-new version, the call's result is a value of its own, and each postcondition
+new version, the call's result is a value of its own unless an operation
+table row gives it [STATE-3], and each postcondition
 the call's route selects holds as a fact, read over the arguments' values
 before the call, the results, and each written referent's new version. A
 contract whose postconditions of one route contradict its requirements while
@@ -26,7 +27,7 @@ structure ValueAccess where
 /-- What a call is given: its callee, the callee's contract with its block's
 definitions substituted, each parameter passed by value with the caller's
 value it receives, each reference parameter with the caller's reference
-value, the name of the call's result, a value of its own, with its type, the
+value, the name of the call's result with its type, the
 place context REL-3's rows read of the callee, from which the type invariants
 it gives as postconditions come, and the call's site, which names what the
 call makes. -/
@@ -41,8 +42,25 @@ structure CallInfo (σ : StateSetting) where
   ctx : PlaceCtx σ.toRelSetting := {}
   site : String
 
+/-- What the part of a window an entry of a function's row names stands for at
+a call that runs the function's body. One `last` stands for every slot the
+body's successive removals reach, and one `next` for every slot its successive
+appends do [WIN-2, EFF-2], so the call can write any filled slot under the one
+and any free slot under the other. OWN-7 gives the two the answers of `filled`
+and `free` beside an index, a range and a page. -/
+def reachedPart (p : String) : String :=
+  if p == "last" then "filled" else if p == "next" then "free" else p
+
+/-- An entry with the part its function's body can reach. -/
+def RowRegion.reached (r : RowRegion) : RowRegion :=
+  match r.selection with
+  | .window p => { r with selection := .window (reachedPart p) }
+  | _ => r
+
 /-- Resolve each position exactly once, in the caller before the call.
-A formal absent from the value arguments cannot identify a write. -/
+A formal absent from the value arguments cannot identify a write. A window part
+of a body's row stands for the slots the body can reach (`reachedPart`). An
+operation table row takes or fills one slot, which its part names. -/
 def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : String → String)
     (w : String × RowRegion) : Option (String × RowRegion) := do
   let r ← info.refs.lookup w.1
@@ -56,6 +74,7 @@ def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : Strin
     | .interval lo hi => do pure (SRowSelection.interval (← pos lo) (← pos hi))
     | .page i => (pos i).map SRowSelection.page
     | .segment i => (pos i).map SRowSelection.segment
+    | .window p => some (.window (if (σ.rowOp info.callee).isSome then p else reachedPart p))
     | s => some s
   return (canon r, { path, selection, suffix })
 
@@ -69,32 +88,125 @@ def callWrites (σ : StateSetting) (info : CallInfo σ) (canon : String → Stri
     List (String × RowRegion) :=
   (σ.rowWrites info.callee).filterMap (info.actualWrite canon)
 
-/-- REL-3 postconditions keep their binder for the invariant frame.
-Only the collection of reads substitutes the particular result or exit
-referent. -/
-def CallInfo.carriedPosts {σ : StateSetting} (info : CallInfo σ) : List (String × String × Stated) :=
-  (invariantPositions σ.toRelSetting info.ctx).filterMap fun (x, c, k) =>
-    if k == .postcondition then some (x, σ.carriedClause c) else none
+/-- The places the call changes: those of its callee (`rowChanges`), with the
+actual paths substituted as for its writes [STATE-3, EFF-5]. A loop's header
+takes these. The state after the call gives every place the call writes a
+value of its own (`callWritten`), or what the operation table row gives there
+(`callValued`), a changed place or not. -/
+def callChanges (σ : StateSetting) (info : CallInfo σ) (canon : String → String := id) :
+    List (String × RowRegion) :=
+  (σ.rowChanges info.callee).filterMap (info.actualWrite canon)
 
+/-- The place context a callee's postconditions are formed in at the call:
+its parameters, and the result binder at the call's result type. -/
+def CallInfo.returnCtx {σ : StateSetting} (info : CallInfo σ) : PlaceCtx σ.toRelSetting :=
+  { info.ctx with results := [(info.contract.result, info.resultTy)] }
+
+/-- The type invariants the continuation adds: for each REL-3 gives as a
+postcondition, its clause with the binder replaced by the result, or by the
+referent of a written reference parameter. The clause is formed where its
+type declares it (`CallInfo.clausesFormed`), and replacing the binder can
+make it larger than a relation as written may be. A range parameter's
+referent is the vector of its elements, so the clause reads them and its
+length as a written postcondition does. -/
+def CallInfo.carriedPosts {σ : StateSetting} (info : CallInfo σ) : List Stated :=
+  ((invariantPositions σ.toRelSetting info.ctx).filter (·.2.2 == .postcondition)).map fun (x, c, _) =>
+    (σ.carriedClause c).2.substMany
+      [((σ.carriedClause c).1, if x == info.contract.result then Term.name x else .deref (.name x))]
+
+-- spec REL-3 4a404f549b5621e9
+/-- What each exit of a function's body owes for the type invariants REL-3
+gives as postconditions: each clause a call's continuation adds
+(`CallInfo.carriedPosts`), which has no route, so every exit owes it. `info`
+is what a call of the function is given. A function whose definition the
+build supplies gives none (`invariantPositions`), so it owes none. -/
+def invariantsOwedAtExit {σ : StateSetting} (info : CallInfo σ) : List Obligation :=
+  info.carriedPosts.zipIdx.map fun (s, i) => Obligation.holds .typeInvariant i s none
+
+/-- The clauses the continuation adds as facts, each with the variant its
+route names: the written postconditions, then the type invariants. -/
 def CallInfo.returnClauses {σ : StateSetting} (info : CallInfo σ) : List (Stated × Option String) :=
   info.contract.ensures.map (Ensures.atResult info.contract.result) ++
-    info.carriedPosts.map fun (x, binder, s) =>
-      let t := if x == info.contract.result then Term.name x else .deref (.name x)
-      (s.substMany [(binder, t)], none)
+    info.carriedPosts.map fun s => (s, none)
 
 /-- The version name for a substituted write in the call's row [CALL-6]. -/
 def CallInfo.writeName {σ : StateSetting} (info : CallInfo σ) (i : Nat) : String :=
   s!"{info.site} write {i}"
 
+/-- The state after the call's writes: each entry of its row, substituted,
+written through the caller's reference it receives [STATE-3]. Every entry
+selects its places in the versions before the call, whatever the entries
+before it wrote [EFF-5]. -/
+def callWritten (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
+  let roots := st.roots
+  let locs := st.locationsOf
+  (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
+    st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
+      (info.writeName i) { locs, entry := some (row, roots) }) st
+
+/-- The call as one of the operation table row `op`: its operands in the
+order of its parameters, each a value or a reference by its paths in the state
+before the call, with the versions their roots have there [EFF-5]. -/
+def tableCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : String) : TableCall :=
+  { callee := info.callee, op, operands := info.contract.params.filterMap fun x =>
+      match info.refs.lookup x with
+      | some r =>
+        let r := st.canon r
+        some (.ref ((st.targetsOf st.nodes.length r).filterMap fun t =>
+          (st.rootVer t.root).map fun before => { target := t, src := st.writeSource (st.locationsOf t) t.root r, before }))
+      | none => (info.values.lookup x).map fun y => .value (st.canon y) }
+
+/-- Each path of each reference operand, with the operand's position among
+the reference operands. -/
+def TableCall.windows (c : TableCall) : List (Nat × TableTarget) :=
+  (c.operands.filterMap fun
+    | .ref ts => some ts
+    | .value _ => none).zipIdx.flatMap fun (ts, k) => ts.map fun t => (k, t)
+
+/-- The state with the window one path names holding what the row gives. -/
+def storedStep {σ : StateSetting} (site : String) (c : TableCall) (st : State σ) (x : Nat × TableTarget) : State σ :=
+  match st.rootVer x.2.src.root with
+  | some old =>
+    match st.tyOf old with
+    | some ty =>
+      let ver := st.unused s!"{site} row {x.1}"
+      (st.addNode ver (.ver (.stored old c x.1 x.2)) ty).setRoot x.2.src.root ver
+    | none => st
+  | none => st
+
+-- spec STATE-3 18d539ec46601c5f
+/-- The state after the call's writes, with the values an operation table row
+gives them. A call of a function that is no row's record leaves every written
+place a value of its own (`callWritten`). A row's call then gives each window
+it is passed what the row's Result value and Result facts cells give there
+after the call, read in the versions before the call [STATE-3, OP-17]. The
+row's own function gives them (`StateSetting.rowStored`), so nothing here says
+which places a row keeps, moves or fills. -/
+def callValued (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
+  match σ.rowOp info.callee with
+  | some op =>
+    let c := tableCall st info op
+    c.windows.foldl (storedStep info.site c) (callWritten σ st info)
+  | none => callWritten σ st info
+
+-- spec STATE-3 18d539ec46601c5f
+/-- The call's result: what an operation table row's Result value cell or a
+construction gives, and otherwise a value of its own [STATE-3, CALL-6, OP-13,
+OP-17]. -/
+def callResult (σ : StateSetting) (st : State σ) (info : CallInfo σ) : SVal :=
+  match σ.rowOp info.callee with
+  | some op => .handed (tableCall st info op)
+  | none => .own
+
 /-- Collect the reads of the continuation after applying the row. The
 pre-call versions belong to this call, independently of the caller's
-activation-entry versions. Passing a reference alone requests no read. -/
+activation-entry versions. Passing a reference alone requests no read. A
+passed name may be an alias, which is no node: the reads use the value it
+stands for before the call. -/
 def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ × ReadMap :=
   let before := st
-  let st := (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
-    st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
-      (info.writeName i) (if row.selection == .whole then none else some row)) st
-  let st := st.addValue info.result .own info.resultTy
+  let st := callValued σ st info
+  let st := st.addValue info.result (callResult σ before info) info.resultTy
   let names := (info.contract.result, info.result) ::
     (info.values ++ info.refs).map fun (p, v) => (p, st.canon v)
   let m : ReadMap :=
@@ -103,13 +215,14 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
       shadowed := fun y => info.contract.params.contains y || info.contract.result == y }
   info.refs.foldl (fun (acc : State σ × ReadMap) (p, r) =>
     let (st, m) := acc
+    let r := before.canon r
     if m.requests.any (fun us => !(us.any fun u => u.root == p && u.selection.isSome)) then acc
     else
       match before.singleTarget r with
       | some t =>
         let old := (before.rootVer t.root).map fun ov => (ov, s!"{info.site} {p}^ at entry")
         st.mapSelections m p r t old s!"{info.site} {p}^ at the exit" false
-      | none => acc) (st, m)
+      | none => st.mapAlternatives m p r before.rootVer) (st, m)
 
 -- spec CALL-6 79cae568936784f8
 -- spec CALL-6 cf24398f5de6bfe1
@@ -117,28 +230,23 @@ def callReadMap (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
 /-- The state at delivery, an ordinary continuation or a completed join.
 The value names in `info` refer to the argument acts at launch even if
 the starter has since written the argument bindings. The call's writes, each
-giving its root a new version, a value of its own where the callee's row
-writes [STATE-3], before the postconditions are added; the result, a value
-of its own [STATE-3]; and each postcondition of the callee that the call's
+giving its root a new version, whose written places hold what an operation
+table row gives there and otherwise a value of their own [STATE-3], before the
+postconditions are added; the result, by the same rule (`callResult`); and each postcondition of the callee that the call's
 route selects, with the arguments' values before the call in place of the
 parameters read at entry, the result in place of the result binder, and the
 new version of each referent the call writes in place of a read at the exit
 [MSR-3], a routed postcondition holding where its result holds its variant,
-then each type invariant REL-3 gives as a postcondition. A referent of
-several paths is no one value, so a postcondition that reads it adds
-nothing (`State.addMapped`). -/
+then each type invariant REL-3 gives as a postcondition, read as one over
+the result or the referent its binder names. Multiple ordinary header
+paths use a private observation of the selected argument. -/
 def callContinuation (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let (st, m) := callReadMap σ st info
   let st := info.contract.ensures.zipIdx.foldl (fun (st : State σ) (e, k) =>
     let (body, tag) := e.atResult info.contract.result
     st.addMapped s!"{info.site} postcondition {k}" body m .call (tag.map fun v => (info.result, v))) st
-  info.carriedPosts.zipIdx.foldl (fun (st : State σ) ((x, binder, s), k) =>
-    let value := if x == info.contract.result then some info.result else m.deref x
-    match value with
-    | some v =>
-      st.addMapped s!"{info.site} invariant {k}" s
-        { name := fun y => if y == binder then some v else none } .call
-    | none => st) st
+  info.carriedPosts.zipIdx.foldl (fun (st : State σ) (s, k) =>
+    st.addMapped s!"{info.site} invariant {k}" s m .call) st
 
 /-- Check a routed clause where it was written. Replacing its binders
 by payload paths at the call can increase the size of the expression. -/
@@ -147,9 +255,6 @@ def Ensures.formedForMap (σ : RelSetting) (ctx : PlaceCtx σ) (e : Ensures) : B
   | none => (statedFailure σ ctx .postcondition e.body).isNone
   | some rt => (routeFailure σ ctx rt).isNone &&
     (statedFailure σ (routedCtx σ ctx rt) .postcondition e.body).isNone
-
-def CallInfo.returnCtx {σ : StateSetting} (info : CallInfo σ) : PlaceCtx σ.toRelSetting :=
-  { info.ctx with results := [(info.contract.result, info.resultTy)] }
 
 def CallInfo.clausesFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
   let ctx := info.returnCtx
@@ -172,27 +277,32 @@ def RowRegion.typedAt (σ : StateSetting) (row : RowRegion) (ty : σ.Ty) : Bool 
 /-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
-each of which begins with the call's site. -/
+each of which begins with the call's site. No reference the callee writes through may
+name a length of selected entries (`RefTarget.writable`), or entries selected of a map:
+its type gives no element there, and a selection that a header saved is told by its
+target (`State.fromMap`). The state still has the parameters
+its referents' observations read (`State.formalsRooted`), as at a write. -/
 def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
   let keys := info.values.map (·.1) ++ info.refs.map (·.1)
   let arg := fun (x : String) (ty : σ.Ty) =>
     let args := if (σ.referent ty).isSome then info.refs else info.values
     (args.lookup x).any fun v => st.readsVal v && (st.tyOf (st.canon v)).any (σ.sameTy ty)
-  info.ctx.params.map (·.1) == info.contract.params &&
+  st.formalsRooted && info.ctx.params.map (·.1) == info.contract.params &&
     decide info.contract.params.Nodup && decide keys.Nodup &&
     keys.length == info.contract.params.length && !keys.contains info.contract.result &&
     info.ctx.params.all (fun (x, ty) => arg x ty) &&
     info.valueAccesses.all (fun e => (info.values.lookup e.argument).isSome &&
       st.capturePath e.root e.path) &&
-    info.refs.all (fun (_, r) => (st.targetsOf st.nodes.length r).all fun t =>
+    info.refs.all (fun (_, r) => st.placesKnown r && (st.targetsOf st.nodes.length r).all fun t =>
       st.capturePath t.root t.path) &&
     (σ.rowWrites info.callee).all (fun w => (info.actualWrite st.canon w).any fun (ref, row) =>
       let ts := st.targetsOf st.nodes.length ref
       !ts.isEmpty && row.positions.all st.isVal &&
         ((st.tyOf ref).bind σ.referent).any fun ty =>
           row.typedAt σ ty && ts.all fun t =>
-            (st.versionType t.root t.path).any fun backing =>
-              if t.capture == .plain then σ.sameTy backing ty
+            t.writable && (st.versionType t.root t.path).any fun backing =>
+              if t.capture.isSaved then !st.fromMap t
+              else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     !State.madeByTransfer (info.site ++ " ") &&
@@ -200,8 +310,14 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
     st.aliases.all (fun a => !a.1.startsWith (info.site ++ " ")) &&
     st.nodes.all fun n => !n.name.startsWith (info.site ++ " ")
 
+/-- What a return's clauses are read in: no result is a reference [TYPE-12], and
+only a route's own binders stand for fields of the result [REL-5], so the
+context names none. -/
+def CallInfo.returnsFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
+  info.ctx.routeFields.isEmpty && (σ.referent info.resultTy).isNone
+
 def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
-  info.argumentsFormed st && info.clausesFormed
+  info.argumentsFormed st && (info.clausesFormed && info.returnsFormed)
 
 -- spec CALL-6 0ab100b868d21ffc
 /-- The frame a callee's exit is read in from a call: each parameter passed
@@ -262,7 +378,9 @@ postconditions are judged in it: at the function's declaration
 where a routed postcondition is owed in the state where the result holds
 its variant [REL-6] (`exitState`). The binders' roots are those of the frame
 the postcondition is read in, which no program point holds: this is a state
-obligations are derived in, not one a point's arrivals are covered by. -/
+obligations are derived in, not one a point's arrivals are covered by. Each
+binder's root is named apart from the roots the state's nodes read, so no
+node's content reads the place of a root that has none. -/
 def State.onRoute {σ : StateSetting} (st : State σ) (r variant : String) (binds : List FieldBind)
     (site : String) : State σ :=
   let x := st.canon r
@@ -276,7 +394,7 @@ def State.onRoute {σ : StateSetting} (st : State σ) (r variant : String) (bind
     binds.foldl (fun (st : State σ) b =>
       let v := st.unused s!"{site} {b.bound}"
       let st := st.readVer v whole [.payload variant b.field]
-      let root := st.unused s!"{site} root {b.bound}"
+      let root := st.unused s!"{site} root {b.bound}" st.nodeRoots
       st.declare b.bound root v (st.unused s!"{site} version {b.bound}" [root])) st
 
 -- spec CALL-6 0ab100b868d21ffc
@@ -287,12 +405,14 @@ parameter the version its root had at the function's entry, a parameter's
 value there and a reference parameter's reference, through which a
 postcondition reads the referent at the exit or at entry, whatever the body
 later set the parameter's own root to. Its roots `exit x` are those of the
-frame a postcondition is read in, as `State.onRoute`'s are. -/
+frame a postcondition is read in, as `State.onRoute`'s are, and are named
+apart from the roots the state's nodes read, so that no node's content reads
+the place of a root that has none. -/
 def exitView {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : String) : State σ :=
   let st := sig.params.foldl (fun (s : State σ) (x, _, _) =>
-    let root := s.unused ("exit parameter " ++ x)
+    let root := s.unused ("exit parameter " ++ x) s.nodeRoots
     { s.setRoot root (entryVerName x) with names := (x, root) :: s.names }) { st with names := [] }
-  let root := st.unused "exit result"
+  let root := st.unused "exit result" st.nodeRoots
   st.declare sig.contract.result root r (st.unused "exit result version" [root])
 
 /-- Only roots introduced by the view have no machine placement. -/

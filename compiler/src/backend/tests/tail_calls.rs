@@ -165,6 +165,13 @@ fn ineligible_unmarked_calls_keep_their_ordinary_lowering() {
             "walk",
         ),
         (
+            include_str!(
+                "../../../../tests/conformance/cases/share2-pos-entries-reference-over-a-local-set-through-self-call-one-object.wf"
+            ),
+            "walk",
+            "walk",
+        ),
+        (
             include_str!("../../../../tests/conformance/cases/fn10-neg-shared-release.wf"),
             "walk",
             "walk",
@@ -207,7 +214,7 @@ fn ineligible_unmarked_calls_keep_their_ordinary_lowering() {
 fn automatic_tail_selection_cannot_discharge_an_ordinary_requirement() {
     let source = include_str!("../../../../tests/conformance/cases/fn10-neg-requires.wf")
         .replace("musttail ", "");
-    assert_eq!(compile_rejection(source.as_bytes()).rule_id(), Some("FN-8"));
+    assert_eq!(compile_rejection(source.as_bytes()).rule_id(), Some("REL-6"));
 }
 
 #[test]

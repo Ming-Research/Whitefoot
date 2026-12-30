@@ -1,0 +1,21 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn probe(x: u64, y: u64) -> result: unit pure contract {
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
+} {
+  doc "The program of prf1-pos-binder-multiplicity-comparison-step with its redundant certificate deleted: the range 3..4 fixes the binder at 3 [OP-18], so the multiplication rows give scaled_x == 3 * x and scaled_y == 3 * y [OP-17] and the requirement x <= y decides the invariant by the basis alone [DER-3].";
+  for (i in 3_u64..4_u64) {
+    let scaled_x = i * x;
+    let scaled_y = i * y;
+    invariant scaled: scaled_x <= scaled_y;
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  let finished = probe(x: 2_u64, y: 5_u64);
+  return exit_status(code: 0_u8);
+}

@@ -1,0 +1,142 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Maps {
+  left: ConcurrentHashMap<u64>;
+  right: ConcurrentHashMap<u64>;
+}
+
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn raise(slot: &Option<u64>) -> result: unit writes(slot) {
+  let before = worth(slot: slot);
+  let after = before +wrap 1_u64;
+  set slot^ = Some<u64>(value: after);
+  return unit;
+}
+
+fn count_up(maps: Shared<Maps>, finished: Shared<u64>) -> result: unit pure waits {
+  doc "Adds 1 to one entry of each map, both in one statement, again and again.";
+  let a = &names[0_u64..1_u64];
+  for (round in 0_u64..400_u64) {
+    atomic m = &maps {
+      raise(slot: &m^.left[a]);
+      raise(slot: &m^.right[a]);
+    }
+  }
+  atomic f = &finished {
+    set f^ = f^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn by_entries(maps: &Shared<Maps>) -> sum: u64 reads(maps) waits {
+  doc "The left entry's value less the right one's, 128 times: 0 where the statement holds both entries.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic m = &maps^ {
+    let l = &m^.left[a];
+    let r = &m^.right[a];
+    for (i in 0_u64..256_u64) {
+      let odd = i % 2_u64;
+      let v = 0_u64;
+      if odd == 0_u64 {
+        set v = worth(slot: l);
+      } else {
+        let taken = worth(slot: r);
+        set v = 0_u64 -wrap taken;
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn by_maps(maps: &Shared<Maps>) -> sum: u64 reads(maps) waits {
+  doc "The same with each entry reached in the round that reads it.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic m = &maps^ {
+    for (i in 0_u64..256_u64) {
+      let odd = i % 2_u64;
+      let v = 0_u64;
+      if odd == 0_u64 {
+        set v = worth(slot: &m^.left[a]);
+      } else {
+        let taken = worth(slot: &m^.right[a]);
+        set v = 0_u64 -wrap taken;
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn total(maps: &Shared<Maps>, second: Bool) -> sum: u64 reads(maps) waits {
+  doc "The value of the first name's entry in one map, added up over 256 rounds of a loop that is the first to use the entry.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic m = &maps^ {
+    let e = if second {
+      give &m^.right[a];
+    } else {
+      give &m^.left[a];
+    }
+    for (i in 0_u64..256_u64) {
+      let v = worth(slot: e);
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Loops inside a statement that may run in parts at the same time, and whose rounds are the first to use what the statement names, read under its locks while two other contexts write. The status is 0, 1 or 2 where a statement that names two maps' entries before its loop or in it saw another's write half done, or 3 or 4 when a map's count is wrong at the end.";
+  let left = map_new::<u64>(capacity: 1_u64);
+  let right = map_new::<u64>(capacity: 1_u64);
+  let both = Maps(left: move left, right: move right);
+  let maps = shared_new::<Maps>(value: move both);
+  let finished = shared_new::<u64>(value: 0_u64);
+  let maps_one = shared_share::<Maps>(shared: &maps);
+  let finished_one = shared_share::<u64>(shared: &finished);
+  let maps_two = shared_share::<Maps>(shared: &maps);
+  let finished_two = shared_share::<u64>(shared: &finished);
+  spawn count_up(maps: move maps_one, finished: move finished_one);
+  spawn count_up(maps: move maps_two, finished: move finished_two);
+  for @rounds (round in 0_u64..200_u64) {
+    let first = by_entries(maps: &maps);
+    if first != 0_u64 {
+      return exit_status(code: 1_u8);
+    }
+    let second = by_maps(maps: &maps);
+    if second != 0_u64 {
+      return exit_status(code: 2_u8);
+    }
+  }
+  let ended = 0_u64;
+  atomic f = &finished when f^ == 2_u64 {
+    set ended = f^;
+  }
+  let first_map = False();
+  let left_total = total(maps: &maps, second: first_map);
+  if left_total != 204800_u64 {
+    return exit_status(code: 3_u8);
+  }
+  let second_map = True();
+  let right_total = total(maps: &maps, second: second_map);
+  if right_total != 204800_u64 {
+    return exit_status(code: 4_u8);
+  }
+  return exit_status(code: 0_u8);
+}

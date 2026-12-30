@@ -32,6 +32,8 @@ first option of each, and item 787 wrote them into STATE-4.
 | 787 `equal-bound` | a state form's bound at its constant plus its margin is recorded as a fact and not carried | STATE-4's paragraph on margins |
 | 787 `kept-own-values` | a state form whose margin is at most 0 and whose values are all the join's joined values is also recorded at its constant plus its margin, with no theory call | STATE-4's paragraph on margins |
 | 787 `far-kept-form` | a kept form naming a value no join joins stays unrecorded, though after three keeping joins a later join then loses it (`q_reread_far_k3`) | STATE-4's paragraph on margins |
+| 1845 `join-relations-for-equal-variables` | each place that held a value at the fork gets the value's relations, the other old values replaced by the first place that held them or kept | STATE-4's state forms |
+| 1845 `checked-product-in-two-arms` | no bound of what a checked result's `Ok` holds is recorded at a join; the program matches in each arm | no sentence: STATE-4 is unchanged |
 | 464 `write-versions` | a write gives its root a new version read by cases, and removes nothing | STATE-3, second to fourth bullets; OWN-7's last paragraph; WIN-2; REF-2's paragraph on summarized paths |
 | 464 `fold-by-value` | a product folds to a multiplication on the same two values | PRF-1, the multiplied step, by STATE-3's first bullet |
 | 464 `type-invariant-use` | `use NAME(value, bound values...)`, NAME looked up among the first value's type's invariants | PRF-2, second bullet |
@@ -70,7 +72,7 @@ How chapter 11 gives each row, in the rows' order:
 | --- | --- | --- |
 | `range2-neg-ordinary-disjunction` | The requirement `bor(below, above)` is a relation (REL-1) owed at the call (REL-6). `x` is one value with the read `xs^[0_u64]` (STATE-3), so DER-1 step 1 instantiates the range requirement at 0, which the branch fact `0_u64 < xs^.len` (STATE-2) puts in range; the instance `x != 2` and the goal's negation, `x >= 2` and `x <= 2`, are contradictory in every branch of the disequality's split. Rejected today at FN-8, accepted in the draft | T2 (#482) |
 | Halo's `exchange` | `swap` writes each place with the other's old value (STATE-3), and a measure is a read along the place's path (OP-15), so after it `active^.inner.len` is the value `saved^.inner.len` had, and the requirement about that value derives the postcondition at the exit (REL-6, DER-1); this is #309 | T1 (#481) |
-| returning a call | the result of a call is a value of its own (STATE-3), the callee's postconditions are facts about it at the call's continuation (CALL-6), and the exit reads the body's values there (REL-3's postcondition row), so `return f(x: x);` proves what `let y = f(x: x); return y;` proves, as `return value + 1_u64;` does by one operation row (STATE-3, OP-17) | T3 (#483) |
+| returning a call | the result of a call is a value of its own, or for a call of an operation table row the value the row's Result value cell gives (STATE-3), the callee's postconditions are facts about it at the call's continuation (CALL-6), and the exit reads the body's values there (REL-3's postcondition row), so `return f(x: x);` proves what `let y = f(x: x); return y;` proves, as `return value + 1_u64;` does by one operation row (STATE-3, OP-17) | T3 (#483) |
 | ENT-2's term classes | a place's value is the read of its root's version along its path, and STATE-3's first bullet is the one rule for when two values are one; the rule map sends ENT-2 to STATE-1 and ENT-3.S5 to STATE-3 | T1 (#481) |
 | `x != 2` and `2x != 4` | DER-1 step 3 solves the negation `2 * x - 4 == 0` over the integers to `x == 2`, at which the two sides of `x - 2 != 0` agree, so the problem is contradictory; one derivation proves every obligation (DER-1's first sentence), so no range clause elsewhere in a function changes a verdict | T1 (#481) |
 | `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot` | `place_back` writes the window with the row's content (OP-17, its window rows), so the new version's read at the old length is `first`'s value (STATE-3); `take_back`'s result is the read of that version at `len(w) - 1`, the same value; `box_slots_new`'s postconditions (CALL-6) give its `inner.len` 0 and `inner.cap` 8, so the second `place_back`'s domain is derived (DER-1). The test `seen == 3_u8` reads a written version that its basis does not open, so it is not redundant (DER-3). Rejected today at FN-8, run with exit 0 in the draft | T1 (#481) |
@@ -89,6 +91,13 @@ How chapter 11 gives each row, in the rows' order:
 | #259, its seventh wording | taken: rebinding a reference invalidates no fact, since facts are about values (STATE-3) and validity is no fact of the state (REF-2) | no verdict changes |
 
 ## The map's ambiguous ids
+
+ENT-5, ENT-6 and MSR-4 retire in part and their other lines merge into OP-17,
+so the check counts them as ambiguous too (`spec/next/README.md`): a case that
+cites one names OP-17 only where it exercises an operation row. RANGE-3 is
+split by its counted lines: the owed sites to REL-3, the derivation to DER-1,
+the fixed steps and the two ceilings to DER-2, and the rejection of a fact not
+established to REL-6.
 
 Chapter 11 split DIAG-2 lines 22 to 24 between CALL-6 and STATE-5, and
 INV-1's header lines between STATE-5 and STATE-2, so DIAG-2, INV-1, FN-8,
@@ -109,6 +118,9 @@ cites one needs a ledger entry whose `rules` names the ids it exercises
 | a postcondition at a call, a recursive component, a contradictory contract | CALL-6 |
 | a certificate's steps, their fold and their count | PRF-1 |
 | a named instance in a certificate | PRF-2 |
+| the bounds, value or relation an operation's result has | OP-17 |
+| where an instance is owed or assumed | REL-3 |
+| a fact not derived where it is owed | REL-6 |
 | an invariant a part carries | INV-2 |
 
 ## The grammar for S2
@@ -124,58 +136,79 @@ of CONST-1 in chapter 6. The construct table's
 
 Chapter 11 retires a decimal multiplicity (`use 2 times (...)`), a bare name
 premise (`use length_lo;`) and a multiplied name (`use n times name(...)`).
-These sources use them, and change with the switch's verdicts, most by
-deleting the step or by a lemma `use (...)` before it:
+Item 2146 changed every source that only happened to write one to a form both
+rule sets accept: the compute programs, the language tour, nine conformance
+cases and two compiler tests. A multiple the active rules do not derive in one
+step is written there as local invariants, each at most double the one before
+it. The compiler keeps the sources below until the switch, because
+the retired step is what they ask about. This command finds them, outside the
+conformance cases, the archived and the frozen records:
 
-- `lib/std/collections/priority_queue/priority-queue.wf` line 145;
-- `lib/std/collections/vector/grow-vector.wf` lines 133 and 135;
-- `tests/programs/compute/bfs.wf` lines 40 and 121;
-- `tests/programs/compute/radix_scatter.wf` lines 106, 110, 175, 197, 198,
-  201, 202 and 215;
-- 34 conformance cases with 53 such steps: `gram4-neg-multiplied-use-relation-bare`
-  and `gram4-neg-typed-multiplicity` (T8), six `inv1-*` and nineteen `prf1-*`
-  (T3), five `msr4-*` (T1) and two `op5-*` (T5), found by `grep -E '\buse ([0-9]+ times|[a-z_][a-z0-9_]*;|[a-z_0-9]+ times [a-z_][a-z0-9_]*)'`
-  over `tests/conformance/cases`.
+```sh
+git grep -nP '\buse ([0-9]+ times|[a-z_][a-z0-9_]*;|[a-z_0-9]+ times [a-z_][a-z0-9_]*)' -- \
+  lib tests/programs docs compiler spec/next
+```
 
-Two later cases, `wait3-neg-pending-target-before-step` and
-`wait3-neg-joined-target-before-step`, use `use 0 times (...)` to distinguish
-target formation from step formation. Under the active grammar the first
-fails at the pending read (INV-1), the second at the step (PRF-1). The
-draft's GRAM-4 rejects both at the decimal before either semantic judgment.
-The syntax comparison reads GRAM-4 among INV-1's destinations in
-`spec/next/rules/10.tsv` for the first case. Only the second needs a line
-in `proof/Whitefoot/waiting.txt` because PRF-1 maps to PRF-1 alone.
-At the switch, use a step the draft parses with a semantic
-formation error to preserve the order check.
+| Place | Writes | Why it stays, and what becomes of it at the switch |
+| --- | --- | --- |
+| `compiler/src/driver/draft_rules/tests/contract_subscript_corners.rs` 455, 462 | `use 2 times (0_u64 <= {read});`, `use low;` | the draft's refusal of both forms [GRAM-4] is the point; at the switch the two rows go |
+| `compiler/src/driver/draft_rules/tests/nested_invariants.rs` 100 | `use low;` | the same refusal is the point |
+| `compiler/src/driver/draft_rules/tests/nested_subscripts.rs` 232 | `use low;` | the active rules' judgment of a named premise; the row goes, since the comparison step it would become is the row above it |
+| `compiler/src/driver/draft_rules/tests/relation_subscripts.rs` 116 | `use 2 times (p < k);` | it asks that the draft refuses the retired step |
+| `compiler/src/driver/pinned_repairs/kind_coverage.rs` 1909 | `use 3 times pair_bound;` | the repair of the active rejection of a factor of one, which goes with the decimal |
+| `compiler/src/driver/pinned_repairs/selector_scope.rs` 70, 97 | `use 3 times first;`, `use 3 times (a <= b);` | the active rejection of a header invariant named after its loop, and its repair, which keeps the multiplier; PRF-2 now gives that rejection of a range invariant |
+| `compiler/src/driver/tests.rs` 1829 | `use missing;` | a name that resolves to nothing; at the switch `use missing(value);`, reject PRF-2 |
+| `compiler/src/resolution/tests.rs` 1136 | `use 3 times {spelling};` | goes: no step names a scalar invariant |
+| `compiler/src/resolution/tests.rs` 1577, 1581, 1644, 1737, 1750 | `use ceiling;`, `use repeated;`, `use same;`, `use stable;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
+| `compiler/src/semantic/kernel/certificate/recording.rs` 81 | `use 2 times (..);` | the comment goes with the variant it describes |
+| `compiler/src/semantic/tests/kernel_certificate.rs` 990 | `use 2 times (p < k);` | stays while the recording keeps the variant, then goes with it |
+| `compiler/src/semantic/tests/kernel_derive/redundancy.rs` 479 | `use 2 times (value <= limit);` | it asks that a certificate with a retired step is not posed; goes with the variant |
+| `compiler/src/semantic/tests/kernel_permission.rs` 2261 | `use 3 times (first + second <= first_limit + second_limit);` | it needs a certificate the walk does not judge, which the retired step is; goes with the variant |
+| `compiler/src/semantic/tests/permission/spawns.rs` 238 | `use 0 times (` | the zero multiplier is the point; goes with the decimal |
+| `compiler/src/semantic/tests/range_ordinary.rs` 217 | `use 2 times valid(i);` | goes with the active checker; GRAM-4 refuses a multiplied name |
+| `compiler/src/semantic/tests/source_proofs.rs` 153, 938 to 940, 1201, 1211, 1250, 1319, 1498, 1509, 1568, 1569, 1613, 1656, 1668, 1702 | decimal multiplicities and bare names | they go with the active checker's proof walk, whose tests these are |
+| `compiler/src/syntax/parser/finalize/tests/canonical.rs` 641, 643 | `use 2 times (left <= right);`, `use earlier;` | the active grammar's layout of these forms; at the switch `use (left <= right);` and `use earlier(left);` |
+| `compiler/src/syntax/parser/tests.rs` 715, 722, 891 | `use limit;`, `use 2 times (0_i32 <= 0_i32);`, `use 2 times (left <= right);`, `use prior_order;` | the active grammar's productions; at the switch `use prefix(first);`, `use two times (0_i32 <= 0_i32);`, `use (left <= right);` and `use prior_order(left);` |
 
-`histogram.wf`, `prefix.wf` and `stencil.wf` multiply by a named value, a form
-that stays.
+Left as they are: `docs/articles/proofs-by-hand.md` 256, whose article names
+the compiler revision its programs were checked with, and the prose matches in
+`compiler/src/semantic/entailment/state.rs` and
+`compiler/src/semantic/check/acceptance.rs`. `histogram.wf`, `prefix.wf` and
+`stencil.wf` multiply by a named value, a form that stays.
 
-The same `grep` over the rest of the repository finds three further kinds of
-source:
+The same pattern finds 29 conformance case sources, listed here with why they
+stay:
 
-- `docs/guide/language-tour.md` lines 749 to 751 (`use 2 times base_p;`,
-  `use 3 times base_q;`, `use 4 times base_r;`) and the sentence at line 757
-  that explains them. The corpus group of `make check` compiles the guide's
-  examples, so the guide changes with the switch. Reading DER-1 and DER-3,
-  the example's target `2 * p + 3 * q + 4 * r <= ...` is decided by the basis
-  from the three requirements, so its certificate would be redundant; the
-  example needs a target the basis does not decide, not only the new
-  spelling.
-- `docs/articles/proofs-by-hand.md` line 256 (`use 3 times pair;`). The
-  article names the compiler revision its programs were checked with
-  (line 296, commit `da368080f`), so it stays as written.
-- nine test files of the compiler embed sources with these forms, 33 lines in
-  all: `compiler/src/semantic/tests/source_proofs.rs`,
-  `compiler/src/resolution/tests.rs`, `compiler/src/syntax/parser/tests.rs`,
-  `compiler/src/syntax/parser/finalize/tests/canonical.rs`,
-  `compiler/src/driver/pinned_repairs/selector_scope.rs`,
-  `compiler/src/driver/pinned_repairs/kind_coverage.rs`,
-  `compiler/src/driver/tests.rs`,
-  `compiler/src/semantic/tests/loop_permission.rs` and
-  `compiler/src/semantic/tests/range_ordinary.rs`. They change with the
-  parser (S2's grammar) and the checker they test; the grep's two other
-  compiler matches are prose, a comment and a repair message.
+- `gram4-neg-multiplied-use-relation-bare` and `gram4-neg-typed-multiplicity`
+  reject at GRAM-4 already, and `prf1-neg-explicit-factor-one` and
+  `prf1-neg-literal-factor-zero` test the spelling of a decimal factor.
+- `inv1-neg-expired-operation-proof-name`, `inv1-neg-forward-proof-name`,
+  `inv1-neg-header-name-after-loop`, `inv1-neg-operation-is-not-a-proof-name`,
+  `inv1-neg-proof-names-redundant-after-l0-header` and
+  `inv1-pos-scaled-operation-and-mode-proof-names` ask what a step's bare name
+  finds.
+- `op5-neg-redundant-explicit-use-published` and
+  `op5-pos-redundant-comparison-not-l0` need a certificate the active rules do
+  not find redundant, which their weighted names give.
+- The other `prf1-*` cases ask about the active certificate itself: named and
+  weighted steps, a repeated step, or a redundant one. They are
+  `prf1-neg-certificate-redundant-after-l0-exhaustion`,
+  `prf1-neg-certificate-redundant-after-l0-header`,
+  `prf1-neg-certified-image-after-replacement`,
+  `prf1-neg-duplicate-named-and-relation`, `prf1-neg-duplicate-scaled-use`,
+  `prf1-neg-duplicate-use`, `prf1-neg-mismatched-coefficient-vector`,
+  `prf1-neg-redundant-mixed-bound`, `prf1-pos-active-scaled-header-reference`,
+  `prf1-pos-binder-multiplicity`, `prf1-pos-chained-weighted-certificates`,
+  `prf1-pos-explicit-factor`, `prf1-pos-mixed-named-and-relation`,
+  `prf1-pos-multiplied-relation-use`,
+  `prf1-pos-scaled-certificate-after-exhaustion`,
+  `prf1-pos-three-weighted-premises` and `prf1-pos-write-after-certificate`.
+
+Each of them but the two `gram4-neg-*` has a line in
+`tests/conformance/next/`, and `T3-TARGETS.md` (section 9) says what it asks
+and what replaces it. In `tests/conformance/next/cases/` only
+`gram4-neg-a-multiplied-name` and `gram4-neg-a-step-of-a-bare-name` write one,
+to reject it.
 
 ## For C12
 

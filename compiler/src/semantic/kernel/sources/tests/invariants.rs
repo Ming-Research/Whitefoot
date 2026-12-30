@@ -15,24 +15,33 @@ use crate::ir::{
     IrOperation, IrPlaceId, IrProof, IrRootId, IrRootKey, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::certificate;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
-use crate::semantic::kernel::invariant::{Subject, carried, lift};
+use crate::semantic::kernel::invariant::identity::Position;
+use crate::semantic::kernel::invariant::limit::carried;
+use crate::semantic::kernel::invariant::{Subject, lift};
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    DomainSide, Formed, Linear, Read, Root, Step as ReadStep, Version, Written,
+    DomainSide, Formed, Linear, Read, Relation, Root, Shared, Step as ReadStep, Version, Written,
 };
 use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
-use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
+use crate::semantic::kernel::sources::obligations::{self, OwnKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
-use crate::semantic::kernel::sources::{Answer, Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
-use crate::semantic::kernel::state::facts::{Fact, relation_keys};
+use crate::semantic::kernel::sources::{Answer, Claim, OwnGoal, ExitAnswer, Goal, Slot, Sources};
+use crate::semantic::kernel::state::facts::{ClauseName, ClauseRoot, Fact, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedStatement, CheckedType};
 
 mod adversarial;
+mod corners;
+mod enumeration;
+mod identity;
+mod limit;
+mod positions;
 
 /// `Leaf` declares an invariant, `Mid` one of its own over a `Leaf` part,
 /// and `Top` none, over a `Mid` and a `Leaf`.
@@ -81,8 +90,7 @@ const RESET: &str = "struct Tally {\n  n: u64;\n  invariant few(tally): tally.n 
 /// carries `Leaf`'s through a part [SHARE-2, INV-2].
 const SHELF: &str = "struct Shelf {\n  leaf: Leaf;\n}\n\nfn wipe(shelf: Shared<Shelf>) -> result: u64 pure waits {\n  atomic c = &shelf {\n    set c^.leaf.v = 0_u64;\n  }\n  return 0_u64;\n}\n";
 
-/// A range header invariant written before an affine one: the active
-/// checker records only the affine one [RANGE-1].
+/// A range header invariant written before an affine one: only the affine one has a shared record.
 const BUILT: &str = "fn fill(cells: &Array<u64, 4>) -> r: unit writes(cells) {\n  for (\n    i in 0_u64..4_u64,\n    invariant forall built(q in 0_u64..i): cells^[q] == q,\n    invariant capped: i <= 4_u64\n  ) {\n    set cells^[i] = i;\n  }\n  return unit;\n}\n";
 
 /// An ordinary loop with three next-header inputs, in source order: a
@@ -195,13 +203,18 @@ fn local_root(kept: &KeptForm, statement: usize) -> IrRootId {
     root(&kept.form, IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding)))
 }
 
-/// The goals the walk drafted at `at` as carried invariants no record owes.
-fn carried_drafts(sources: &Sources, at: Point) -> Vec<Claim> {
+/// The goals of the carried set that answer no shared record.
+fn unrecorded(sources: &Sources) -> impl Iterator<Item = &OwnGoal> {
     sources
-        .draft_only
-        .iter()
-        .filter(|drafted| drafted.kind == DraftKind::CarriedInvariant && drafted.point == at)
-        .map(|drafted| drafted.answer.goal.claim.clone())
+        .own_goals()
+        .filter(|own_goal| own_goal.carried.as_ref().is_some_and(|carried| !sources.keys.contains(&carried.key)))
+}
+
+/// The claims of the goals of the carried set at `at` that answer no record.
+fn carried_goals(sources: &Sources, at: Point) -> Vec<Claim> {
+    unrecorded(sources)
+        .filter(|own_goal| own_goal.point == at)
+        .map(|own_goal| own_goal.answer.goal.claim.clone())
         .collect()
 }
 
@@ -222,7 +235,7 @@ fn reads_of(formed: &Formed<Read>) -> Vec<Read> {
 /// The read of the bound variable `position`, as a lifted path names its
 /// subscript.
 fn subscript(position: u32) -> ReadStep {
-    ReadStep::Index(Linear {
+    ReadStep::Index(Shared::new(Linear {
         terms: vec![(
             Read {
                 root: Root::Bound(position),
@@ -230,10 +243,10 @@ fn subscript(position: u32) -> ReadStep {
                 version: Version::AtPoint,
                 domain: DomainSide::HoldsWhereDefined,
             },
-            1,
+            Num::ONE,
         )],
-        constant: 0,
-    })
+        constant: Num::ZERO,
+    }))
 }
 
 /// [INV-2] the carried set is ordered by path length first: `Top`'s
@@ -296,7 +309,7 @@ fn a_part_invariant_is_lifted_through_its_path() {
     let shapes = found
         .iter()
         .map(|carried| {
-            let lifted = lift(carried, &subject).expect("the lift fits i128").expect("the invariant is formed");
+            let lifted = lift(carried, &subject).expect("the invariant is formed");
             let binders = match &lifted {
                 Formed::Plain(_) => None,
                 Formed::Forall(clause) => Some(clause.binders.len()),
@@ -316,7 +329,7 @@ fn a_part_invariant_is_lifted_through_its_path() {
         ],
         "each part's invariant, in INV-2's order"
     );
-    let reads = |index: usize| reads_of(&lift(&found[index], &subject).expect("fits").expect("formed"));
+    let reads = |index: usize| reads_of(&lift(&found[index], &subject).expect("formed"));
     for (index, steps, defined) in [
         (1, vec![ReadStep::Field(0), ReadStep::Field(0)], false),
         (2, vec![ReadStep::Field(1), payload], true),
@@ -335,7 +348,7 @@ fn a_part_invariant_is_lifted_through_its_path() {
     }
     // The payload's clause binds nothing: only its reads' definedness
     // carries the variant.
-    match lift(&found[2], &subject).expect("fits").expect("formed") {
+    match lift(&found[2], &subject).expect("formed") {
         Formed::Forall(clause) => {
             assert!(clause.binders.is_empty() && clause.guards.is_empty(), "{clause:?}");
         }
@@ -365,7 +378,7 @@ fn a_range_invariant_is_lifted_within_two_bound_variables() {
         version: Version::Entry,
         referent: true,
     };
-    let Formed::Forall(clause) = lift(one, &subject).expect("fits").expect("formed") else {
+    let Formed::Forall(clause) = lift(one, &subject).expect("formed") else {
         panic!("a clause");
     };
     assert_eq!(clause.binders.len(), 2, "the path's, then the invariant's own");
@@ -425,10 +438,9 @@ fn carried_invariants_hold_from_the_entry_after_the_written_requirements() {
     });
 }
 
-/// [REL-3] a call owes its callee's carried requirements: the record the
-/// active checker forms for a struct's own invariant is answered over the
-/// argument's referent before the call, and each part's invariant, which
-/// no record owes, is drafted in the carried set's order.
+/// [REL-3] a call owes its callee's carried requirements: the shared record of a struct's own
+/// invariant is answered over the argument's referent before the call, and each part's invariant,
+/// which has no record, is a goal in the carried set's order.
 #[test]
 fn a_call_owes_its_callees_carried_requirements() {
     let items = format!("{LEAVES}{NEED}");
@@ -448,7 +460,7 @@ fn a_call_owes_its_callees_carried_requirements() {
         let answer = one_answer(kept, sources, RecordKind::CarriedRequirement);
         assert_eq!(answer.goal.claim, at_most_claim(leaf_v, 9), "the record's invariant over leaf");
         assert_eq!(
-            carried_drafts(sources, at),
+            carried_goals(sources, at),
             vec![at_most_claim(pad, 4), at_most_claim(top_leaf_v, 9), at_most_claim(mid_leaf_v, 9)],
             "top's parts' invariants, in the carried set's order"
         );
@@ -490,10 +502,9 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
     let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
     assert_eq!(answer.goal.claim, at_most_claim(field, 9), "over the returned value");
     assert!(
-        carried_drafts(&sources, return_point(&form.form)).is_empty()
-            && sources.draft_only.iter().all(|drafted| drafted.kind != DraftKind::CarriedInvariant),
+        unrecorded(&sources).next().is_none(),
         "a record owes each: {:?}",
-        sources.draft_only
+        sources.own_answers
     );
 
     let form = kept(&forms, "user");
@@ -504,6 +515,27 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
     let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
     let facts = state.facts(next(at)).expect("facts");
     assert!(facts.contains(&at_most(field, 9)), "the result's invariant after the call: {facts:?}");
+}
+
+/// [INV-2, WAIT-3] The result's carried invariant belongs to its delivery.
+#[test]
+fn a_spawn_delivers_the_carried_set_at_its_await() {
+    let items = format!("{LEAVES}{}", FRESH
+        .replace("pure contract", "pure waits contract")
+        .replace("let got = fresh(seed: seed);", "let got = spawn fresh(seed: seed);\n  let other = seed;"));
+    let forms = forms_of(&items, &["user"]);
+    let form = kept(&forms, "user");
+    let mut state = form.state().unwrap();
+    form.sources(&mut state, &mut super::spawn::Relations).unwrap();
+    let (at, result) = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { result, .. }) => Some((point, *result)),
+        _ => None,
+    }).expect("delivery");
+    let result = state.class(result).unwrap();
+    let field = state.sub(result, vec![Step::Field(0)]).unwrap();
+    let fact = at_most(field, 9);
+    assert!(!state.facts(at).unwrap().contains(&fact));
+    assert!(state.facts(next(at)).unwrap().contains(&fact));
 }
 
 /// [REL-3, CALL-6] a callee whose definition the build supplies owes its
@@ -519,13 +551,13 @@ fn a_supplied_callee_owes_requirements_and_gives_no_carried_postcondition() {
             panic!("two calls: {calls:?}");
         };
         for at in [*placed_at, *taken_at] {
-            let drafted = carried_drafts(sources, at);
+            let goals = carried_goals(sources, at);
             assert!(
-                drafted.iter().any(|claim| matches!(
+                goals.iter().any(|claim| matches!(
                     claim,
                     Claim::Clause { roots, .. } if roots.iter().any(|(root, version, _)| *root == Root::Parameter(0) && *version == Version::Entry)
                 )),
-                "the window's elements' invariant before the call: {drafted:?}"
+                "the window's elements' invariant before the call: {goals:?}"
             );
             let after = next(at);
             let facts = state.facts(after).expect("facts");
@@ -569,9 +601,9 @@ fn a_generic_instance_carries_its_types_invariants() {
             _ => {
                 assert_eq!(owed, 0, "a type parameter carries nothing");
                 assert!(
-                    sources.draft_only.iter().all(|drafted| drafted.kind != DraftKind::CarriedInvariant),
+                    sources.own_goals().all(|own_goal| own_goal.kind != OwnKind::CarriedInvariant),
                     "{:?}",
-                    sources.draft_only
+                    sources.own_answers
                 );
             }
         }
@@ -611,38 +643,44 @@ fn a_range_postcondition_reads_each_version_of_a_written_referent() {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("the postcondition holds after the call: {facts:?}"));
-        assert!(roots.contains(&(Root::Parameter(0), Version::Entry, before)), "{roots:?}");
-        assert!(roots.contains(&(Root::Parameter(0), Version::Exit, exited)), "{roots:?}");
+        for (version, value) in [(Version::Entry, before), (Version::Exit, exited)] {
+            let (_, _, root) = roots
+                .iter()
+                .find(|(root, held, _)| (root, *held) == (&Root::Parameter(0), version))
+                .unwrap_or_else(|| panic!("the clause reads keep at {version:?}: {roots:?}"));
+            assert_eq!(state.read_root(*root, &[], &[]).expect("a read"), Some(value), "{version:?}");
+        }
     });
 }
 
-/// [REL-3] a callee's range requirement is owed at the call as a clause
-/// whose parameter root stands for the argument's referent before the
-/// call; the active checker forms no record for it.
+/// [REL-3] a callee's range requirement is owed at the call as a clause whose parameter root stands
+/// for the argument's referent before the call; it has no shared record.
 #[test]
 fn a_range_requirement_is_a_clause_at_the_call() {
     with_sources_of(CELLS, "ask", &mut proved(), |kept, state, sources| {
         let (at, _, call) = call_of(kept, "need");
         let (window, path) = state.window(call, 0).expect("a window").expect("one place");
         let before = state.value_at(at, window, &path).expect("a value").expect("cells holds a value");
-        let drafted = sources
-            .draft_only
-            .iter()
-            .filter(|drafted| drafted.kind == DraftKind::RangeRequirement && drafted.point == at)
+        let own_goal = sources
+            .own_goals()
+            .filter(|own_goal| own_goal.kind == OwnKind::RangeRequirement && own_goal.point == at)
             .collect::<Vec<_>>();
-        let [drafted] = drafted.as_slice() else {
-            panic!("one range requirement at the call: {:?}", sources.draft_only);
+        let [own_goal] = own_goal.as_slice() else {
+            panic!("one range requirement at the call: {:?}", sources.own_answers);
         };
-        let Claim::Clause { roots, at: read_at, .. } = &drafted.answer.goal.claim else {
-            panic!("a clause: {:?}", drafted.answer.goal);
+        let Claim::Clause { roots, at: read_at, .. } = &own_goal.answer.goal.claim else {
+            panic!("a clause: {:?}", own_goal.answer.goal);
         };
         assert_eq!(*read_at, at, "read before the call");
+        let [(Root::Parameter(0), _, root)] = roots.as_slice() else {
+            panic!("one parameter: {roots:?}");
+        };
         assert_eq!(
-            roots.iter().map(|(root, _, value)| (root.clone(), *value)).collect::<Vec<_>>(),
-            vec![(Root::Parameter(0), before)],
+            state.read_root(*root, &[], &[]).expect("a read"),
+            Some(before),
             "the parameter stands for the referent before the call"
         );
-        assert!(sources.unrecorded.is_empty(), "{:?}", sources.unrecorded);
+        assert_eq!(sources.unanswered_own().count(), 0, "{:?}", sources.own_answers);
     });
 }
 
@@ -672,26 +710,38 @@ fn a_local_invariant_is_a_fact_only_once_derived() {
     }
 }
 
-/// [PRF-1] a local invariant with a written certificate that is not
-/// derived without it is listed, the walk's derivation reaching the
-/// certificate block's check only once item #796 answers it by the one
-/// derivation; derived without it, it is answered and a fact.
+/// [PRF-1] a local invariant with a written certificate is judged by it at
+/// its point: its step names a requirement the state holds, which is not
+/// derived, so it is answered as proved and a fact from the next point where
+/// the target is derived, and answered as not proved and no fact where the
+/// target is not.
 #[test]
-fn a_certificate_not_needed_is_answered_and_one_needed_is_listed() {
-    for (outcome, derived) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
-        with_sources_of(PROBE, "probe", &mut Scripted::all(outcome), |kept, _, sources| {
+fn a_certificate_is_judged_by_its_steps() {
+    for (outcome, holds) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
+        with_sources_of(PROBE, "probe", &mut Scripted::all(outcome), |kept, state, sources| {
             let records = records_of(kept, RecordKind::LocalInvariant);
             let [record] = records.as_slice() else {
                 panic!("one local invariant: {records:?}");
             };
-            let listed = sources.unanswered.contains(&(*record, Unsupported::Certificate));
-            assert_eq!(listed, !derived, "{:?}", sources.unanswered);
-            assert_eq!(
-                matches!(sources.answers[*record as usize], Slot::One(_)),
-                derived,
-                "{:?}",
-                sources.answers[*record as usize]
-            );
+            let [certified] = sources.certificates.as_slice() else {
+                panic!("one certificate judged: {:?}", sources.certificates);
+            };
+            assert_eq!(certified.name, "bounded");
+            match &certified.verdict {
+                certificate::Outcome::Holds => assert!(holds, "{certified:?}"),
+                certificate::Outcome::TargetNotDerived(_) => assert!(!holds, "{certified:?}"),
+                other => panic!("a verdict of the steps: {other:?}"),
+            }
+            let Slot::One(answer) = &sources.answers[*record as usize] else {
+                panic!("answered: {:?}", sources.answers[*record as usize]);
+            };
+            assert_eq!(answer.outcome == Outcome::Proved, holds, "{answer:?}");
+            let Claim::Relation(relation) = &answer.goal.claim else {
+                panic!("a relation: {answer:?}");
+            };
+            let at = record_point(kept, RecordKind::LocalInvariant);
+            let fact = Fact::Relation(relation.clone());
+            assert_eq!(state.facts(next(at)).expect("facts").contains(&fact), holds, "from the next point");
         });
     }
 }
@@ -708,7 +758,7 @@ impl Derivation for Watching {
         Ok(type_interval(state, value))
     }
 
-    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Judged, StateFailure> {
+    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
         let facts = state.facts(point)?;
         self.seen.push((point, goal.clone(), facts));
         let outcome = if self.open_at == Some(point) {
@@ -716,10 +766,18 @@ impl Derivation for Watching {
         } else {
             Outcome::Proved
         };
-        Ok(Judged::whole(outcome, goal))
+        Ok(Some(Judged::whole(outcome, goal)))
+    }
+
+    fn contradictory_with_no_case(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
     }
 
     fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
+    }
+
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, StateFailure> {
         Ok(false)
     }
 }
@@ -774,7 +832,14 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
     let ([arm], [back]) = (arms.as_slice(), backs.as_slice()) else {
         panic!("one input of each kind: {arms:?} {backs:?}");
     };
-    let (base_at, next_at) = (state.end(arm.from), state.end(back.from));
+    // Both fixtures have a single body whose assignment precedes the
+    // shared counter update. Check the input at that assignment's block.
+    let body = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. })
+            if point.block != back.from => Some(point.block),
+        _ => None,
+    }).expect("a body assignment");
+    let (base_at, next_at) = (state.end(arm.from), state.end(body));
     drop(state);
     let at_header = Point { block: header, index: 0 };
     for base_open in [false, true] {
@@ -785,7 +850,8 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
         };
         let sources = form.sources(&mut state, &mut watching).expect("the sources form");
         let (binder, place) = binder_of(form, &mut state, header);
-        let stepped = state.place_value(next_at, place).expect("a value").expect("the binder holds a value");
+        assert_eq!(state.place_value(next_at, place).unwrap(), Some(binder), "the update has not run");
+        let stepped = state.affine(&[(binder, Num::ONE)], &Num::ONE).unwrap().expect("b + 1");
         assert_ne!(stepped, binder, "the binder is stepped on the next-header input");
         let [lo, a, b] = ["lo", "a", "b"].map(|name| entry_of(form, &mut state, name));
         let [x, y] = [0, 1].map(|statement| {
@@ -827,14 +893,49 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
                 "header facts once the base batch is derived: {facts:?}"
             );
         }
-        for record in records_of(form, RecordKind::HeaderInvariant) {
-            let Slot::Inputs(inputs) = &sources.answers[record as usize] else {
-                panic!("inputs: {:?}", sources.answers[record as usize]);
+        // [STATE-5, DIAG-4] the base batch is judged before the body's goals, and the next-header
+        // batch after them, so the order the specification's acceptance reports the first failure
+        // in places each input's answer where the walk reaches it.
+        let body_order = form
+            .function
+            .obligations
+            .iter()
+            .zip(&sources.answers)
+            .filter(|(record, _)| obligations::kind(&form.function, record) == RecordKind::IntegerDomain)
+            .filter_map(|(_, slot)| match slot {
+                Slot::One(answer) => Some(answer.order),
+                _ => None,
+            })
+            .min();
+        let records = records_of(form, RecordKind::HeaderInvariant);
+        let mut batches = vec![Vec::new(), Vec::new()];
+        for record in &records {
+            let Slot::Inputs(inputs) = &sources.answers[*record as usize] else {
+                panic!("inputs: {:?}", sources.answers[*record as usize]);
             };
             assert_eq!(
                 inputs.iter().map(|(point, _)| *point).collect::<Vec<_>>(),
                 vec![base_at, next_at],
                 "answered at the base input, then at the next-header one"
+            );
+            for (batch, (_, answer)) in batches.iter_mut().zip(inputs) {
+                batch.push(answer.order);
+            }
+        }
+        let (base_orders, next_orders) = (&batches[0], &batches[1]);
+        assert_eq!(base_orders.len(), records.len());
+        assert!(
+            base_orders.iter().max() < next_orders.iter().min(),
+            "the base batch's answers come before the next-header batch's: {batches:?}"
+        );
+        assert!(
+            base_orders.windows(2).all(|pair| pair[0] < pair[1]) && next_orders.windows(2).all(|pair| pair[0] < pair[1]),
+            "each batch is judged in written order: {batches:?}"
+        );
+        if let Some(body_order) = body_order {
+            assert!(
+                base_orders.iter().all(|order| *order < body_order) && next_orders.iter().all(|order| body_order < *order),
+                "the body's goal lies between the base and the next-header batches: {batches:?}, body {body_order}"
             );
         }
     }
@@ -880,11 +981,17 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
                 }
                 Outcome::OverCeiling(ceiling) => {
                     assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
-                    assert_eq!(payload.repairs, Vec::<String>::new(), "no unproved route over a ceiling");
+                    // Every unproved route adds a fact, which keeps the
+                    // problem over the ceiling; the one route moves the
+                    // computation out.
+                    assert_eq!(
+                        payload.repairs,
+                        vec![words::move_computation_out(&payload.construct, &payload.obligation)]
+                    );
                 }
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
-                    let guard = words::add_guard(&payload.construct, &payload.obligation);
+                    let guard = words::add_guard(&payload.construct, &payload.obligation, &payload.obligation);
                     let requirement = words::add_requirement(&payload.obligation);
                     assert!(payload.repairs.contains(&guard), "{:?}", payload.repairs);
                     assert!(payload.repairs.contains(&requirement), "t is computed from entry values");
@@ -941,49 +1048,41 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
     }
 }
 
-/// [REL-3, SHARE-2] a type invariant owed at an edge that leaves an atomic
-/// block is listed, the state modelling no such edge yet (item #477): each
-/// record the active checker forms there, which the record's place in the
-/// atomic statement identifies, and, for a state that carries an invariant
-/// no record owes, its hold once.
+/// [REL-3, SHARE-2, STATE-2] each edge that leaves an atomic block owes the
+/// invariants of the state the statement holds, over what the block left in
+/// it: the record of the state's own invariant takes the answer, and an
+/// invariant of a part, which no record owes, is listed alone. A write
+/// through the binding is a write of the held object, so the value judged is
+/// the written one.
 #[test]
-fn an_atomic_exit_is_listed_unsupported() {
+fn an_atomic_exit_owes_the_held_states_invariants() {
     with_sources_of(RESET, "reset", &mut proved(), |kept, _, sources| {
-        let records = records_of(kept, RecordKind::Construction);
-        assert!(!records.is_empty(), "the atomic block's end owes Tally's invariant");
-        for record in records {
-            assert!(
-                sources.unanswered.contains(&(record, Unsupported::AtomicExit)),
-                "{:?}",
-                sources.unanswered
-            );
-        }
-        assert!(
-            !sources.unformed.contains(&Unsupported::AtomicExit),
-            "Tally's own invariant is the record's: {:?}",
-            sources.unformed
-        );
+        let records = records_of(kept, RecordKind::AtomicExit);
+        let [record] = records.as_slice() else {
+            panic!("the atomic block's end owes Tally's invariant once: {records:?}");
+        };
+        assert!(sources.unanswered.is_empty() && sources.unformed.is_empty(), "{sources:?}");
+        let Slot::One(answer) = &sources.answers[*record as usize] else {
+            panic!("the record's answer: {:?}", sources.answers[*record as usize]);
+        };
+        assert_eq!(answer.outcome, Outcome::Proved);
     });
     with_sources_of(&format!("{LEAVES}{SHELF}"), "wipe", &mut proved(), |kept, _, sources| {
         assert!(
-            records_of(kept, RecordKind::Construction).is_empty(),
+            records_of(kept, RecordKind::AtomicExit).is_empty(),
             "no record owes Leaf's invariant through Shelf's part"
         );
-        assert_eq!(
-            sources
-                .unformed
-                .iter()
-                .filter(|why| **why == Unsupported::AtomicExit)
-                .count(),
-            1,
-            "the hold lists its exits once: {:?}",
-            sources.unformed
-        );
+        let owed = sources
+            .own_goals()
+            .filter_map(|goal| goal.carried.as_ref())
+            .map(|carried| (carried.position, carried.key.role.clone()))
+            .collect::<Vec<_>>();
+        assert_eq!(owed, [(Position::Target(0), "carried-atomic:0:f0".to_owned())]);
     });
 }
 
 /// [STATE-5, REL-3] a range header invariant, which no record owes, is a
-/// member of its loop's batch in written order: drafted at each input,
+/// member of its loop's batch in written order: posed at each input,
 /// judged with no other member's instance there, and a clause of the
 /// header's values only once the base batch is derived.
 #[test]
@@ -999,7 +1098,14 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
     let ([arm], [back]) = (arms.as_slice(), backs.as_slice()) else {
         panic!("one input of each kind: {arms:?} {backs:?}");
     };
-    let (base_at, next_at) = (state.end(arm.from), state.end(back.from));
+    // Both fixtures have a single body whose assignment precedes the
+    // shared counter update. Check the input at that assignment's block.
+    let body = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. })
+            if point.block != back.from => Some(point.block),
+        _ => None,
+    }).expect("a body assignment");
+    let (base_at, next_at) = (state.end(arm.from), state.end(body));
     drop(state);
     let at_header = Point { block: header, index: 0 };
     for base_open in [false, true] {
@@ -1009,13 +1115,12 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
             seen: Vec::new(),
         };
         let sources = form.sources(&mut state, &mut watching).expect("the sources form");
-        let drafted = sources
-            .draft_only
-            .iter()
-            .filter(|drafted| drafted.kind == DraftKind::RangeHeaderInvariant)
-            .map(|drafted| drafted.point)
+        let points = sources
+            .own_goals()
+            .filter(|own_goal| own_goal.kind == OwnKind::RangeHeaderInvariant)
+            .map(|own_goal| own_goal.point)
             .collect::<Vec<_>>();
-        assert_eq!(drafted, vec![base_at, next_at], "drafted at the base input, then at the next-header one");
+        assert_eq!(points, vec![base_at, next_at], "judged at the base input, then at the next-header one");
         let mut built = None;
         for at in [base_at, next_at] {
             // The range member is the one clause judged at the input, and
@@ -1035,10 +1140,16 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
                 panic!("`capped` is judged after the range member at {at:?}: {:?}", watching.seen);
             };
             assert_eq!(*point, at, "`capped` is judged at the same input");
-            let (Claim::Clause { clause, at: posed, .. }, Claim::Relation(capped)) = (&range.claim, &affine.claim) else {
+            let (Claim::Clause { clause, at: posed, roots }, Claim::Relation(capped)) = (&range.claim, &affine.claim) else {
                 panic!("the range member, then `capped`, in written order: {range:?} {affine:?}");
             };
             assert_eq!(*posed, at, "the range member is read at its input");
+            if at == next_at {
+                let (binder, _) = binder_of(form, &mut state, header);
+                let successor = state.affine(&[(binder, Num::ONE)], &Num::ONE).unwrap().expect("b + 1");
+                assert!(roots.iter().any(|(root, _, value)| matches!(root, Root::Local(_)) && *value == ClauseRoot::Value(successor)),
+                    "the next range endpoint is b + 1: {roots:?}");
+            }
             built.get_or_insert_with(|| clause.clone());
             let is_range_instance = |fact: &Fact| matches!(fact, Fact::Clause { at: held, .. } if *held == at);
             assert!(
@@ -1062,7 +1173,7 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
         assert_eq!(
             facts.iter().any(|fact| matches!(
                 fact,
-                Fact::Clause { clause, at, roots } if *clause == built && *at == at_header && roots.is_empty()
+                Fact::Clause { clause, at, roots, name: ClauseName::Lexical(_) } if *clause == built && *at == at_header && roots.is_empty()
             )),
             !base_open,
             "the range member is a clause of the header's values once the base batch is derived: {facts:?}"
@@ -1115,9 +1226,8 @@ fn next_header_answers_are_in_source_order() {
     });
 }
 
-/// The corpus test's audit over this module's fixtures, under both
-/// outcomes: every invariant record answered or listed, and every carried
-/// invariant no record owes a draft-only goal.
+/// The corpus test's audit over this module's fixtures, under both outcomes: every invariant record
+/// answered or listed, and every carried invariant no shared record owes a goal of an own record.
 #[test]
 fn the_invariant_fixtures_pass_the_audit() {
     let programs = [
@@ -1135,7 +1245,7 @@ fn the_invariant_fixtures_pass_the_audit() {
         (BUILT.to_owned(), vec!["fill"]),
         (SPIN.to_owned(), vec!["spin"]),
     ];
-    let (mut invariants, mut drafted) = (0, 0);
+    let (mut invariants, mut carried) = (0, 0);
     for (items, names) in &programs {
         let forms = forms_of(items, names);
         for name in names {
@@ -1148,10 +1258,10 @@ fn the_invariant_fixtures_pass_the_audit() {
                 let audit = audit(&mut state, &form.function, &sources).expect("the audit runs");
                 assert!(audit.defects.is_empty(), "{name}: {:?}", audit.defects);
                 invariants += audit.invariants;
-                drafted += audit.carried;
+                carried += audit.carried;
             }
         }
     }
     assert!(invariants > 0, "invariant records are answered");
-    assert!(drafted > 0, "carried invariants are drafted");
+    assert!(carried > 0, "no goal of a carried invariant was judged");
 }

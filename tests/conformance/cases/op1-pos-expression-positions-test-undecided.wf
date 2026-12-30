@@ -1,0 +1,102 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn expression_position_0() -> status: ExitStatus pure {
+  let a = 6_u64;
+  let b = 7_u64;
+  let c = a +wrap b;
+  return exit_status(code: 0_u8);
+}
+
+fn step(a: u64) -> result: Result<u64, Overflow> pure {
+  let b = 7_u64;
+  let c = propagate a +checked b;
+  return Ok<u64, Overflow>(value: c);
+}
+
+fn expression_position_1() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
+
+fn expression_position_2() -> status: ExitStatus pure {
+  let a = 6_u64;
+  let b = 7_u64;
+  set a = a +wrap b;
+  return exit_status(code: 0_u8);
+}
+
+fn add(a: u64) -> result: u64 pure {
+  let b = 7_u64;
+  return a +wrap b;
+}
+
+fn expression_position_3() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
+
+fn expression_position_4(f: Bool) -> status: ExitStatus pure {
+  let a = 6_u64;
+  let b = 7_u64;
+  let c = if f {
+    give a +wrap b;
+  } else {
+    give a;
+  }
+  return exit_status(code: 0_u8);
+}
+
+fn expression_position_5() -> status: ExitStatus pure {
+  let a = 6_u64;
+  let b = 7_u64;
+  match a +checked b {
+    Ok(value: v) => {
+      return exit_status(code: 0_u8);
+    }
+    Err(error: e) => {
+      return exit_status(code: 0_u8);
+    }
+  }
+}
+
+fn expression_position_6() -> status: ExitStatus pure {
+  let a = 6_u64;
+  let b = 7_u64;
+  let c = match a +checked b {
+    Ok(value: v) => {
+      give 1_u64;
+    }
+    Err(error: e) => {
+      give 2_u64;
+    }
+  }
+  return exit_status(code: 0_u8);
+}
+
+fn expression_position_7() -> status: ExitStatus pure {
+  let a = 6_u64;
+  let b = 7_u64;
+  let tested_1 = a +defined b;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+    return exit_status(code: 0_u8);
+  }
+  return exit_status(code: 0_u8);
+}
+
+fn expression_position_8() -> status: ExitStatus pure {
+  let a = 6_u64;
+  let b = 7_u64;
+  let tested_2 = a +defined b;
+  let outcome_2 = seen_at_run(value: tested_2);
+  let c = if outcome_2 {
+    give 1_u64;
+  } else {
+    give 2_u64;
+  }
+  return exit_status(code: 0_u8);
+}

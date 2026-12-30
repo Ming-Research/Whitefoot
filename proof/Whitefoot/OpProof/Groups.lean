@@ -6,8 +6,10 @@ import Whitefoot.OpProof.Common
 `ResultFactsSound` is split into the exact integer rows, the other integer
 rows and the rows of `OpRowsFloat.lean`. `FactsExact.lean` and
 `FactsOther.lean` prove the groups, and `Compose.lean` discharges the hull
-premises and uses `resultFactsSound_of_groups` to cover the whole table.
-`RowFactsSound`, `ResultFactsSound` at one row, is in `Common.lean`.
+premises and uses `rowFactsSound_of_groups` to cover the whole table.
+`RowFactsSound`, `ResultFactsSound` at one row's facts cell, is in
+`Common.lean`; `Singles.lean` proves the facts at operands of one value for
+every row at once.
 -/
 
 namespace Kernel
@@ -44,7 +46,7 @@ def ResultFactsSoundIntOther : Prop := ResultFactsSoundOn intOtherRows
 /-- `ResultFactsSound` at the rows of `OpRowsFloat.lean`. -/
 def ResultFactsSoundRest : Prop := ResultFactsSoundOn restRows
 
-/-! ## The three groups give `ResultFactsSound` -/
+/-! ## The three groups cover the table -/
 
 /-- Every row of the table is in one of the three groups. -/
 theorem scalarRows_grouped :
@@ -58,14 +60,13 @@ theorem scalarRows_grouped :
     rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals simp [exactRows, intOtherRows, restRows]
 
-/-- The three groups together give `ResultFactsSound`. -/
-theorem resultFactsSound_of_groups :
-    ResultFactsSoundExact → ResultFactsSoundIntOther → ResultFactsSoundRest → ResultFactsSound := by
-  intro hE hO hR inv o targs tys row rt n lay c vs v hs
-  obtain ⟨hmem, _, _⟩ := Op.select?_some hs
+/-- The three groups together give `RowFactsSound` at every row. -/
+theorem rowFactsSound_of_groups (hE : ResultFactsSoundExact) (hO : ResultFactsSoundIntOther)
+    (hR : ResultFactsSoundRest) : ∀ row ∈ scalarRows, RowFactsSound row := by
+  intro row hmem
   rcases scalarRows_grouped row hmem with h | h | h
-  · exact hE row h inv o targs tys rt n lay c vs v hs
-  · exact hO row h inv o targs tys rt n lay c vs v hs
-  · exact hR row h inv o targs tys rt n lay c vs v hs
+  · exact hE row h
+  · exact hO row h
+  · exact hR row h
 
 end Kernel

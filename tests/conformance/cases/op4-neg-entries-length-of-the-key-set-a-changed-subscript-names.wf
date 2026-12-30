@@ -1,0 +1,15 @@
+fn call(m: &ConcurrentHashMap<u8>, sets: &[KeySet]) -> result: unit reads(sets), writes(m) contract {
+  requires 1_u64 < sets^.len;
+} {
+  let i = 0_u64;
+  let entries = &m^[sets^[i]];
+  set i = 1_u64;
+  if 0_u64 < sets^[i].len {
+    set entries^[0_u64] = None<u8>();
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

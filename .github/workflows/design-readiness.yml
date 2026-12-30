@@ -1,11 +1,14 @@
 # Nothing unlogged reaches main.
 #
 # On a draft branch the agent changes the design tree and the specification
-# freely. `make design-ready` fails while either differs from its base without
-# a new entry in its change log (`design/log.md`, `spec/log.md`) that names
-# every changed node or rule. A draft shows the job as skipped, so work in
-# progress never turns it red; it runs where its answer decides something: a
-# pull request that is ready for review, and main.
+# freely. `make design-ready` fails while the specification differs from its
+# base without a new entry in its change log (`spec/log.md`) that names every
+# changed rule, and while the retired design tree change log `design/log.md`
+# exists again (the old log is frozen in `archive/design-log.md`; a change to
+# the design tree is recorded by its decisions and by git history). A draft
+# shows the job as skipped, so work in progress never turns it red; it runs
+# where its answer decides something: a pull request that is ready for
+# review, and main.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -39,9 +42,14 @@ on:
         default: ''
       runner:
         description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
-        # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
+        # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
         required: false
         default: 'github'
+      kind:
+        description: The kind of run the engine asks for (check, precheck or ahead); a run by hand is a check
+        type: string
+        required: false
+        default: check
 
 # Each main commit gets its own group, as in gate.yml: a shared main group
 # would cancel the run of every merge but the last of a quick succession, and
@@ -67,7 +75,7 @@ jobs:
     outputs:
       lot: ${{ steps.base.outputs.lot }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The commit an engine's request gives; for any other run, empty,
           # which is the commit of the event.
@@ -104,7 +112,7 @@ jobs:
           echo "DESIGN_REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
           git log --oneline -1 "$design_review_base"
 
-      - name: Require a change-log entry for tree and specification changes
+      - name: Require a specification log entry and no design log
         run: make design-ready
 
   # Only in a run the engine asked for: how the check ended, as JUnit XML in
@@ -134,7 +142,12 @@ jobs:
               out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
               if failed:
                   text = f"the job {key} ended in {result}; the run's list of jobs says which step"
-                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
+                  if note:
+                      text = f"{note}\n{text}"
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
               out.append("  </testsuite>")
           out.append("</testsuites>")
           path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
@@ -148,11 +161,11 @@ jobs:
               with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
                   json.dump(receipt, handle)
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

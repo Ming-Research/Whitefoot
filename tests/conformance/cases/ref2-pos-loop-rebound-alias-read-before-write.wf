@@ -1,0 +1,22 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn stale_alias(cells: &Array<Box<u64>, 4>, j: u64) -> result: unit writes(cells) contract {
+  requires j < 4_u64;
+} {
+  doc "The alias q takes what r named at the previous iteration. The read through q precedes the write at j, so the write cannot end q before the read, and r is separate from the write on the guarded path.";
+  let r = &cells^[0_u64].inner;
+  for (i in 0_u64..2_u64) {
+    let q = r;
+    let seen = q^;
+    set r = &cells^[i].inner;
+    if i != j {
+      set cells^[j] = box_new::<u64>(value: 9_u64);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

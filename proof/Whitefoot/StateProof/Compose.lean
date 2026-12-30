@@ -1,7 +1,23 @@
+import Whitefoot.StateProof.Edges
+import Whitefoot.StateProof.Extend
+import Whitefoot.StateProof.Values
+import Whitefoot.StateProof.ValuesFor
+
 /-!
 # Composition of the L8 proofs (#893)
 
-Combine the eleven pieces to prove `SourceFactsHold` and `StepStaysCovered`
-and discharge the premises between pieces. See "The pieces of the proofs"
-in `research/investigations/spec-redesign/LEAN-L8.md`.
+The value and edge proofs together establish `SourceFactsHold` for acts
+other than writes. Writes have their own statement, `WriteKeepsCovered`.
 -/
+
+namespace Kernel
+
+open StateProof
+
+theorem sourceFactsHold : SourceFactsHold :=
+  sourceFactsHold_of_pieces (ValueActs.valueActsCovered transfersExtend)
+    (edgeActsCovered_of transfersExtend valuesForCovered)
+
+#print axioms sourceFactsHold
+
+end Kernel

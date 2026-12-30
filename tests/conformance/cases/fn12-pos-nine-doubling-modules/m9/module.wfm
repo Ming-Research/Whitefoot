@@ -1,0 +1,1 @@
+public fn level<T: drop>() -> result: u8 pure doc "Ends the chain.";

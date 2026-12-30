@@ -4,8 +4,7 @@ import Whitefoot.TypeProof.Interface
 # Part L3, piece 11, part 1 (#1059): assignment, the typed view and its parts
 
 The proofs of `AssignStoresOnce` and `TypingFillsView`, each a theorem of
-namespace `Kernel` whose type is the statement, listed in
-`Whitefoot/theorems.txt` under this file; that `ValueType`, which the shared
+namespace `Kernel` whose type is the statement; that `ValueType`, which the shared
 statements read, holds of exactly the types `valueTypes` lists, which typing
 writes into the view (`L3.valueType_iff`); and that `TypedViewSources` follows
 from the five statements of `TypeProof/Sources.lean` the later parts of
@@ -65,7 +64,7 @@ theorem mem_ownedTypeOf {m : Option MT} {t : Ty} : t ∈ ownedTypeOf m ↔ m = s
   | some (.owned u) =>
     simp only [ownedTypeOf, List.mem_singleton, Option.some.injEq, MT.owned.injEq]
     exact ⟨fun h => h.symm, fun h => h.symm⟩
-  | some (.ref _) => simp [ownedTypeOf]
+  | some (.ref _) | some (.unread _) => simp [ownedTypeOf]
   | none => simp [ownedTypeOf]
 
 theorem mem_ownedResultTypes {rs : Option (List MT)} {t : Ty} :
@@ -82,6 +81,7 @@ theorem mem_ownedResultTypes {rs : Option (List MT)} {t : Ty} :
         subst he
         exact ⟨ms, rfl, hx⟩
       | ref _ => simp [MT.ownedTy?] at he
+      | unread _ => simp [MT.ownedTy?] at he
     · rintro ⟨ms', rfl, hm⟩
       exact ⟨.owned t, hm, rfl⟩
 
@@ -132,8 +132,8 @@ theorem typedViewSources_of_parts (entries : TypedViewsEntryFree) (verdicts : Mo
   · intro pr l3 sel p u hp
     obtain ⟨formed, fn6, regular, selected⟩ := verdicts pr l3 sel p u hp
     exact ⟨formed, fn6, regular, selected, scopes pr l3 sel p u hp⟩
-  · intro pr l3 sel p u hp inputs
-    have hv := view pr l3 sel p u hp inputs
-    exact ⟨hv, roots enc faithful pr l3 sel p u hp inputs hv⟩
+  · intro pr l3 sel p u hp
+    have hv := view pr l3 sel p u hp
+    exact ⟨hv, roots enc faithful pr l3 sel p u hp hv⟩
 
 end Kernel

@@ -3522,6 +3522,418 @@ for the host toolchain's self-test, or a faster `check-research-inputs.py`
 path resolution), would shorten fast classes but not the slow ones, whose
 files half is as long as the shortened tools half.
 
+### Two overruns of repository-invariants after the proof test changed (item 1546)
+
+**What the Gate logs show.** The two parallel recipes in the Makefile
+finish at different times. The table gives seconds since the start of the
+stage up to selected output lines, then the stage's own elapsed time.
+The last tools line is `test-proof-check: ok`. The last files marker is
+the manual size report, followed by the two Git path checks. All five
+commands ended with exit 0. All five jobs used image 20261129.29.1.
+
+| CPU and static job | Commit | Input scan done | Cache tests done | Lock tests done | Gate matrix done | Gate scope done | Tools done | Files marker | Stage |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [7763](https://github.com/Ming-Research/Whitefoot/actions/runs/50559922958/job/156008037152) | `49849d045` | 8.61 | 14.49 | — | 17.53 | 25.30 | 24.76 | 31.27 | 31.50 |
+| [7763](https://github.com/Ming-Research/Whitefoot/actions/runs/50564350104/job/156021972782) | `ee7db565a` | 8.85 | 14.49 | 21.65 | 24.54 | 31.51 | 24.83 | 37.35 | 37.58 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/49840914990/job/153574486420) | `19ca0ae44` | 7.91 | 13.42 | — | 16.38 | 24.09 | 29.20 | 30.39 | 30.59 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50287212728/job/155108297133) | `59404adc8` | 7.33 | 16.75 | — | 21.14 | 31.28 | 33.81 | 40.11 | 40.38 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50563082661/job/156017969457) | `186054913` | 6.32 | 10.95 | 17.36 | 22.36 | 27.76 | 21.28 | 32.60 | 32.76 |
+
+On the 7763 the new test of measurement reservations reported 6.766 s,
+against a stage difference of 6.08 s. The change that added it
+(`b3d4e3dd7`) also changed the cache test. On the 9V74 the earlier two
+trees have identical Makefile, .github and ci contents. The interval from
+the declaration check to the end of the cache test grew from 5.33 to
+9.10 s, the matrix-to-scope interval from 7.71 to 10.14 s and the JUnit
+self-test's own time from 2.835 to 4.392 s. In the later 9V74 job even
+the additional 6.124 s of reservation tests fit. Each over-budget merge
+itself changed only Lean proofs, the theorem list or research notes.
+These comparisons across jobs leave the host and the tree confounded.
+
+**Comparison and rejection criteria.** Start with two hosted Ubuntu jobs
+in opposite order. On each, time the stage and each recipe line with
+the shell method of item 1300. Compare the two early 9V74 trees and
+compare `ee7db565a` with the same tree with only the lock test invocation
+removed in a disposable timing control. Reject a repeatable tree effect
+if the direction reverses or the implicated commands do not account for
+the difference. To explain crossing 35 s by a change alone, its paired
+cost must also cover the original excess. A failure to reproduce leaves
+the historical host's contribution uncertain.
+
+On `077619f20` compare the full stage with the same commands running the
+cache and lock tests in a separate parallel recipe. Reject the scheduling
+change if any check is lost, a failure is hidden, or the stage does not
+get shorter in both orders. Check the time of the tools path against
+the total. Separately time the groups of `test-run-check.sh` and remove
+the Windows join group only in a control. Attribute the present delay
+to that group only if it finishes last and removing it shortens the
+script. No control counts as correctness evidence or a budget sample.
+
+**First pairs.** Both jobs of [run 50566452893](https://github.com/Ming-Research/Whitefoot/actions/runs/50566452893)
+at `fc7e11cf6` got four processors on Xeon 6975P-C. All commands exited
+0. Times in seconds come from the stage wrapper and the last command
+of each parallel recipe. The second job ran the rows in reverse order.
+
+| Tree or control | [Forward](https://github.com/Ming-Research/Whitefoot/actions/runs/50566452893/job/156028368588) stage / files / tools / cache | [Reverse](https://github.com/Ming-Research/Whitefoot/actions/runs/50566452893/job/156028368383) stage / files / tools / cache |
+|---|---|---|
+| `19ca0ae44` | 23.41 / 19.31 / 23.40 / — | 23.28 / 18.77 / 23.27 / — |
+| `59404adc8` | 23.18 / 18.63 / 23.18 / — | 23.34 / 18.89 / 23.33 / — |
+| `ee7db565a` without lock test | 21.58 / 21.57 / 17.86 / — | 19.28 / 19.27 / 17.69 / — |
+| `ee7db565a` | 23.57 / 23.57 / 17.74 / — | 23.94 / 23.94 / 17.92 / — |
+| `077619f20` | 23.28 / 23.27 / 17.67 / — | 23.98 / 23.97 / 18.17 / — |
+| Same with cache and lock tests parallel to files and tools | 18.02 / 16.34 / 18.02 / 8.68 | 19.60 / 19.21 / 19.54 / 12.29 |
+
+The two early trees changed order. On both, tools finished last. Their
+host toolchain test took 6.43–6.64 s, compared with 0.19–0.90 s on
+the later trees (see the [isolated comparison](../host-toolchain-self-test/README.md)
+for the change in `4fa035863`). The lock command took 4.43 and 4.48 s.
+Its net cost was 1.99 and 4.66 s. In the forward pair the cache test
+itself took 5.83 s in the control and 3.36 s in the full run. The lock
+test's cost alone on this model does not consistently cover the 7763's
+excess. The input scan took 4.92–5.38 s across the twelve passes.
+
+Running the cache and lock tests alongside the other two recipes saved
+5.26 and 4.38 s even though the cache test itself grew from 3.24 to
+4.14 and 3.42 to 6.98 s. Tools finished last in both trials. The
+standalone wrapper test took 7.01 and 7.04 s. In each job `windows_join`
+finished last, at 7.00 and 7.03 s. Without it the same test took 1.15
+and 1.17 s. This explains the present cost of the wrapper test on
+this model. Neither historical overrun waited for tools.
+
+**Next comparison.** Repeat each historical pair on its original CPU
+model where available. For the current stage compare the original
+schedule, the third recipe above and starting that recipe with the
+wrapper test moved from tools. This would overlap the Windows waits
+with the proof test and defer cache work until after the wrapper's
+initial burst of processes. Require the same successful command list in
+each schedule. Prefer the extra move only if it also saves elapsed time
+over the third recipe alone across the sampled models. Use hosted jobs
+only for these comparisons, with one unfiltered job and the others
+doing the work only on the two affected models.
+
+**EPYC 9V74.** [Run 50567004939](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939)
+at `236f65284` drew four of these runners and no 7763. The unfiltered
+job ran on a Xeon 6973P-C. All timed commands exited 0. Each job
+compared sorted shell traces (exit code and first 75 characters of
+each command, including nested `uname` calls). They matched between
+the three schedules on `077619f20`. All values below are seconds.
+
+| CPU and job | Order | `19ca0ae44` | `59404adc8` | Current | Third recipe | Third recipe starting with wrapper |
+|---|---|---:|---:|---:|---:|---:|
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066373) | forward | 27.63 | 26.76 | 31.49 | 23.20 | 23.99 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066391) | reverse | 25.71 | 25.77 | 29.73 | 21.18 | 25.55 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066411) | reverse | 26.78 | 26.52 | 31.52 | 23.52 | 25.90 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066493) | reverse | 25.88 | 25.91 | 31.67 | 21.50 | 26.11 |
+| [6973P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066466) | forward | — | — | 32.56 | 20.19 | 20.83 |
+
+The 9V74 tree difference ranged from −0.87 to +0.06 s. The original
+40.38 s did not recur. On `59404adc8` files finished in 23.66–25.90 s
+and tools in 25.69–26.75 s. The cache test took 4.10–4.35 s, the scope
+test 3.13–3.79 s and the JUnit command 2.48–2.92 s. Both paths were
+slower in the original job. Variation among runs fits those observations.
+There is no measurement of that runner's load that identifies a cause.
+
+On the current tree the 9V74 files path took 29.73–31.67 s against
+20.23–21.24 s for tools. With the third recipe the last files command
+finished in 21.17–23.52 s, tools in 21.12–22.58 s and the new recipe in
+11.11–12.19 s. Moving the wrapper as well lost time on every host.
+The unchanged input scan took 6.07–6.30 s in the current schedule and
+5.73–6.32 s with the third recipe. Changing its path recognition would
+add a separate correctness burden and does not explain either overrun.
+
+The outstanding comparison is the 7763 pair and the two retained
+schedules. Target only that model for the timings. Check failure
+propagation on one host by breaking the cache key and the refusal
+status separately in temporary copies. Require a nonzero stage exit
+at the corresponding assertion in each case.
+
+**EPYC 7763.** [Run 50567489905](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905)
+at `3cee1b6ff` measured three 7763 hosts. Times are seconds. The
+first pair isolates the invocation in the original over-budget tree.
+The second pair uses all checks on the later tree. All twelve runs
+exited 0. The two full schedules gave matching command traces as above.
+
+| Job | Order | `ee7db565a` without lock test | With it | Difference | `077619f20` | With third recipe | Saved |
+|---|---|---:|---:|---:|---:|---:|---:|
+| [2](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905/job/156031554504) | forward | 29.75 | 35.46 | 5.71 | 35.06 | 26.54 | 8.52 |
+| [1](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905/job/156031554477) | reverse | 30.88 | 36.83 | 5.95 | 36.64 | 28.20 | 8.44 |
+| [4](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905/job/156031554466) | reverse | 30.42 | 36.47 | 6.05 | 35.86 | 27.65 | 8.21 |
+
+Each control crossed back below 35 s. The extra work added to the
+files recipe by `b3d4e3dd7` suffices to explain crossing the line on
+this model. It was already in the parent of the proof change. A
+[subsequent full Gate](https://github.com/Ming-Research/Whitefoot/actions/runs/50565109783/job/156024349953)
+on `077619f20` took 36.55 s, including 6.439 s reported by the lock test.
+
+On that tree in the paired jobs, files took 35.06–36.63 s with tools
+done in 23.35–24.18 s. With the third recipe, files took 26.53–28.19 s,
+tools 24.84–25.70 s and cache plus lock 13.79–16.41 s. Overlap has a
+cost. The cache test ran for 9.70–10.32 s against 5.35–5.50 s. The
+gain comes from finishing independent checks sooner together. All
+three 7763 pairs, all four 9V74 pairs and both 6975P-C pairs favor
+moving the two commands. The comparison predates the extra unit
+profile cases in `test-gate-matrix.sh` at `2506fe9d1`.
+
+**Failure controls.** On a [9V74 in the same run](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905/job/156031554263)
+the third recipe on `077619f20` failed with status 1 and the stage with
+status 2 for each of two separate changes. Dropping the overlay from
+the compiler cache key made a build with an overlay share the plain
+entry. After restoring that key, returning 76 for a lock with no
+measurement marker failed the required status of 75 in both
+`test_ambiguous_reservations_and_missing_scope` and
+`test_lost_publication_preserves_legacy_lock`. The checks and their
+expected results are unchanged in the proposed schedule.
+
+**Budget sample.** The [stage records](repository-invariants-gate-2026-12.tsv)
+come from the logs of the Linux static jobs of full engine Gate checks
+after [item 1300](https://github.com/Ming-Research/Whitefoot/actions/runs/49677803457)
+through [the check of 1ae7267a7](https://github.com/Ming-Research/Whitefoot/actions/runs/50565797718).
+For each distinct run take the job for the checked commit, the exact
+model name and the time and exit status on the stage's `== END` line.
+The 127 readings give 123 distinct runs, each with one finish and exit
+0. Through `ee7db565a` there were 121, of which 52 precede the engine's
+stage records and 11 more lacked a model there. The logs recover both
+sets. Only the two original jobs overran through that point. The next
+two checks add the 7763 overrun above and a 32.95 s 9V74. The fast
+static job does not log the CPU model in its setup. The probes have
+separate labels and contribute no Gate samples.
+
+The table shows what applying the Linux rule to the full historical
+window would give. The calculation uses hundredths as in
+`.github/recompute-time-budgets.py`, at most 50 successful stage runs
+per exact model, and 20 to qualify. The owner column for 8573C would
+take the larger of 40 s from its own data and the largest recomputed
+value of 50 s. The two unmapped CPUs use the row's largest Linux value.
+
+| CPU | Runs | Short of 20 | Median s | Max s | Historical calculation s | Existing s |
+|---|---:|---:|---:|---:|---:|---:|
+| EPYC 7763 | 23 | 0 | 29.79 | 37.58 | 50 | 35 |
+| EPYC 9V74 | 17 | 3 | 28.88 | 40.38 | keep | 35 |
+| EPYC 9V45 | 14 | 6 | 24.10 | 27.70 | keep | 30 |
+| Xeon 8573C | 13 | 7 | 28.54 | 32.31 | 50 | 35 |
+| Xeon 6975P-C | 49 | 0 | 22.62 | 23.83 | 30 | 35 |
+| Xeon 6973P-C | 5 | 15 | 25.36 | 26.45 | largest | 35 |
+| Xeon 8370C | 2 | 18 | 27.46 | 28.55 | largest | 35 |
+
+The window combines different workloads. All 49 runs on the 6975P-C
+predate the toolchain test change at `4fa035863` and the reservation
+test. Of the five Gate runs with that test, two were on the 7763,
+two on the 9V74 and one on the 8573C. They are short by 18, 18 and
+19 respectively, and the other models by 20. There are no Gate runs
+of the third recipe here. As for this stage in the December 10
+comparison (decision `new-budget-rows-are-set-from-the-runs-they-have`),
+retain the cells pending 20 runs of the changed workload per class.
+Raising the 7763 and 8573C cells to 50 s would hide the reproduced
+overrun. The 6975P-C evidence supports checking for a tighter budget
+when ordinary checks supply the sample.
+
+### Budget overruns of 2026-12-21 (item 1665)
+
+**The overruns.** Three stage overruns were reported on 2026-12-21: the step
+`repository-invariants` of the static job took 31.3 s against 30 s on an EPYC
+9V45 (commit `655941bd1`, run 50795131867) and 38.5 s against 35 s on an EPYC
+7763 (commit `ccccada12`, run 50797114799), in two merges that changed only
+Lean proofs; the step `compiler/test-build-sanitized-corpus` took 118.7 s
+against 110 s in the job `tsan conformance 1 of 3` on an EPYC 9V45 (commit
+`351681223`, run 50801962997), in a merge that added four conformance cases.
+The times below are the stage seconds the engine recorded (`timed_steps`),
+which `run-check.pl` writes to a record with three decimals and to its
+`== END` line with two; the readings of failed jobs are 9 of the 174 readings of
+`repository-invariants` and none of the 328 of the sanitized build.
+
+**`repository-invariants` is CPU-bound and grew by added self-tests.** It runs
+about 25 self-tests and file checks of the repository's tooling. One run per
+command on two hosted runners of 4 vCPUs (run 50809673526, commit `341b7a5fd`,
+bash `time`; seconds, wall then user plus system):
+
+| command | EPYC 9V74 | Xeon 8573C |
+|---|---:|---:|
+| `test-proof-check.sh` | 15.5 / 13.7 | 15.4 / 13.6 |
+| `test-measure-build-cache.sh` | 13.1 / 12.4 | 13.7 / 13.8 |
+| `junit.py --self-test` | 9.2 / 9.3 | 9.2 / 9.4 |
+| `test-run-check.sh` | 7.6 / 6.5 | 7.7 / 6.8 |
+| `test-measure-lock.py` | 14.9 / 6.0 | 15.0 / 6.2 |
+| `check-research-inputs.py` | 5.3 / 5.3 | 5.5 / 5.5 |
+| `test-gate-scope.sh` | 5.1 / 4.4 | 4.2 / 4.2 |
+| the other 19 commands together | 12.3 / 11.1 | 12.1 / 10.1 |
+
+Their user plus system time is about 69 s on both hosts. On 4 vCPUs that is a
+floor of about 17 s, and the stage's own time was 23 to 33 s. The scan of all
+tracked files for personal paths and the English check take under 1 s together
+(run 50806463740), so the Lean files are not the cause. Across 2026-12-20 and
+2026-12-21 the stage went from 18 to 25 s to 23 to 42 s by CPU model, as the
+gate's selection tests (#852) and the Lean budget tests (#1610, #1622) joined
+it.
+
+**Running the self-tests side by side did not help.** The three parallel
+recipes of the Makefile were replaced by one make target for each self-test,
+run on all processors, longest first (commit `556cc6a52`; not merged). Six
+runs of the stage under `run-check.pl` (run 50809350243, commit `94cbc4866`):
+
+| CPU | stage s | user plus system s | median of the old layout's last 50 readings, s |
+|---|---:|---:|---:|
+| EPYC 9V45, three jobs | 23.73, 23.44, 22.77 | 68.0, 66.9, 63.9 | 22.8 |
+| Xeon 6973P-C | 23.84 | 69.0 | none |
+| EPYC 9V74 | 27.92 | 82.7 | 28.9 |
+| EPYC 7763 | 32.81 | 107.7 | 30.9 |
+
+The differences from the old medians are -3% on the 9V74, +3% on the 9V45
+and +6% on the 7763: the stage already keeps the 4 vCPUs busy, so there is no
+waiting to overlap. The acceptance criterion written for it (each run below
+0.85 times its class median) was not met on any run, and the Makefile is as it
+was.
+
+**The budget of `repository-invariants`.** The last 50 readings of a class mix
+runs before and after the growth. Runs since commit `c23d9e7cd` (the first
+checked after #852), every one in a job that passed:
+
+| class | runs | median s | max s | cell |
+|---|---:|---:|---:|---:|
+| epyc-7763 | 12 | 33.0 | 42.3 | 35 |
+| epyc-9v74 | 4 | 30.0 | 31.1 | 35 |
+| epyc-9v45 | 3 | 26.1 | 31.3 | 30 |
+| xeon-8573c | 7 | 30.6 | 31.7 | 35 |
+| xeon-6975p | 10 | 22.8 | 25.0 | 35 |
+
+None has 20 runs. The rule applied to the whole window of recorded runs would
+give about 60 s for the 7763 (38 runs) and the 9V74 (27), 45 s for the 8573C
+(22) and 30 s for the 6975P (42), with the growth counted in the margin above
+the median; the 9V45 has 16 runs and would keep its cell. The cells stay until
+a class has 20 runs after the growth and are recomputed then, as the rule has
+it for a class with fewer than 20 runs (the architect answered the question
+`invariants-budget-window`, and the earlier `invariants-budget-cells`, so for
+the owner). Until then the 7763 and the
+9V45 cells will report overruns that are the growth, not a runner fault.
+
+**`compiler/test-build-sanitized-corpus` did not slow down.** The step is
+`cargo test --no-run` of the corpus test executable. The four cases of #1234
+are read when the tests run, not compiled in. Two jobs of commit `351681223` on
+the same CPU class took 118.7 s (`tsan conformance 1 of 3`) and 95.0 s
+(`tsan conformance 3 of 3`), and the 83 distinct readings of the Xeon 6975P stay
+between 104.9 and 118.3 s. The cells 155, 165, 110, 165 and 165 s
+were set from 24 builds of three paired runs, and every class now has 20 or
+more runs (33 to 50). `recompute-time-budgets.py collect` listed the newest
+1000 runs of `sanitizers.yml`, of which the newest 150 gave 24 jobs (run
+50808454839), too few to reach 20 on a class, so the samples file for
+`table` was made from the engine's 328 readings of the stage (all in jobs that
+passed, exactly one job for each reading), the newest 50 distinct runs of each
+class, in hundredths as the log's `== END` line has them:
+
+| class | runs | median s | max s | old | new |
+|---|---:|---:|---:|---:|---:|
+| epyc-7763 | 50 | 144.0 | 156.4 | 155 | 185 |
+| epyc-9v74 | 50 | 116.0 | 143.9 | 165 | 190 |
+| epyc-9v45 | 43 | 98.3 | 148.9 | 110 | 215 |
+| xeon-8573c | 33 | 145.0 | 153.0 | 165 | 180 |
+| xeon-6975p | 50 | 113.5 | 118.3 | 165 | 140 |
+
+The 9V45 cell rests on one run of 148.9 s (commit `23f1b973b`) against a
+median of 98.3 s, as the rule has it. The 6975P value is the rule's
+about 135.01 rounded up to 140, within a hundredth of 135.
+
+**Not done here.** Cutting the CPU of the large self-tests (the research-input
+scan reads every tracked source file line by line; the JUnit, proof-check and
+build-cache tests are the others) is the only way to shorten the stage, and
+each needs its own test and review. Running the tooling self-tests only when
+the tooling changes would spare the Lean-only merges, but it adds a mechanism
+and narrows what each gate run checks, which is the owner's choice. Splitting
+the stage into stages of their own would show each one's growth and shorten
+nothing.
+
+### Self-test CPU cut and stage timing of the fast checks (item 1668)
+
+**Where the CPU of `repository-invariants` went.** Per command, user plus
+system seconds, from a temporary workflow that ran each command under `time`
+and counted the processes it started with `strace -f -e trace=execve` (run
+50833362522, commit `4bbcfe1ba`, EPYC 9V45; the processes are the commands'
+own children):
+
+| command | CPU s | processes | what most of them were |
+|---|---:|---:|---|
+| `junit.py --self-test` | 11.8 | 1,630 | 426 `python3`, 328 fake `gh` (a Python script; 133 serving a ZIP) |
+| `test-proof-check.sh` | 11.5 | 2,937 | 525 `perl` (six `run-check.pl` stages in each of about 50 runs), 302 `mkdir`, 289 `grep`, 247 `dirname` |
+| `test-measure-build-cache.sh` | 11.2 | 1,769 | 514 `git`, 164 `rustc -vV` (a rustup shim), 74 clang stand-ins |
+| `test-run-check.sh` | 5.3 | 1,169 | 200 `perl` |
+| `test-measure-lock.py` | 4.8 | 532 | 51 `systemd-run`; 14 s of wall clock waiting |
+| `test-gate-scope.sh` | 3.5 | 1,654 | 692 `jq` |
+
+`check-research-inputs.py` was 5.3 s in #1665's table; `cProfile` on one
+core attributed 2.4 of 8.5 profiled seconds to 25,410 `within_forbidden`
+calls (50,821 `Path.resolve`) and 1.7 s to the two token expressions on 536,000
+lines.
+
+**What changed, and what each change leaves in place.**
+
+- `check-research-inputs.py` shares one resolution of each candidate path and
+  of `research/` for the whole scan, and skips a line that has no `/`, no quote
+  and no manual Make target name in the file, since neither token expression
+  can match it. Two cases the shortcut must not skip (a manual target named on
+  a line with no `/`, and a quoted `fixture.wf` that a symbolic link sends into
+  `research/`) fail when the skip is made on `/` alone, and a comparison of a
+  shared resolution with a fresh one covers the cache. 5.07 s to 1.84 s of user
+  time on one core of the author's machine.
+- `test-measure-build-cache.sh` reads shell functions as the host's clang and
+  `rustc`, exported so that the child bash of the host-lock case reads the same
+  ones. It had run the real `rustc -vV` through rustup in every key, 164 times.
+  The key now has a check that it follows the Rust toolchain (`rustc-out-of-key`
+  among eight mutants; it had no check of that input).
+- The fake `gh` of `junit.py`'s self-test is a shell script that prints files
+  written beforehand and counts its calls, where it was a Python program that
+  loaded the whole state for each call; the 335 calls of the self-test spent
+  most of the 11.8 s on interpreter starts.
+- `test-proof-check.sh` writes its model modules with expansions instead of
+  `dirname`, `basename` and `mkdir` processes (a local variable named `name`
+  in a helper overwrote the caller's local one in the first version, and the
+  case that read it failed).
+
+**Result, same runner, same run.** The stage on the base commit `877d39b00` and
+on the candidate, two rounds, `make repository-invariants` under `run-check.pl`
+(run 50838067589, Xeon 6975P-C, candidate commit `5a088acf8`):
+
+| side | wall s | user s | sys s | user plus sys s |
+|---|---:|---:|---:|---:|
+| base, round 1 | 31.45 | 50.05 | 15.86 | 65.9 |
+| candidate, round 1 | 21.04 | 33.20 | 12.27 | 45.5 |
+| base, round 2 | 29.00 | 42.45 | 14.06 | 56.5 |
+| candidate, round 2 | 20.83 | 32.70 | 11.88 | 44.6 |
+
+The wall clock fell by 31% and user plus system by 26% (the base's two rounds
+are 9 s apart in CPU; the candidate's differ by 1). The commands on the
+candidate, user plus system (the same run): `test-proof-check.sh` 10.0,
+`test-run-check.sh` 5.1, `test-measure-lock.py` 5.0, `junit.py` tests 4.7,
+`test-gate-scope.sh` 3.4, `test-measure-build-cache.sh` 2.2. Those of the
+base are the first table's, from a different CPU model. `test-proof-check.sh`
+still starts 50 times the six stages' `run-check.pl` (a `perl` that loads
+`POSIX`), and its timing cases need each of them.
+
+**Running them only when the tools change was not done.** The owner was asked
+whether the self-tests should become a gate group chosen by the changed paths
+(a merge that changes only Lean proofs would then skip them, 45 to 69 CPU
+seconds, and the group would run in a job of its own beside static when
+selected, at the cost of the job's set-up, a row of budgets for it, and a
+narrower range of self-tests between weekly runs) and answered that they stay in
+every static group, so the cut above is made in the tests.
+
+**The budgets are unchanged.** The row keeps its cells until each class has 20
+readings of the faster stage (decision `new-budget-rows-are-set-from-the-runs-they-have`).
+
+**Why the fast check never reported stage seconds for static.** The `static`
+and `runtime` jobs of `fast.yml` set no `WHITEFOOT_TIME_BUDGET_RECORD`, so
+`run-check.pl` wrote no `.stages` file, and ran no `junit.py stages`, so no
+`<job>/<name>.seconds.csv` reached the engine; only the `proof` job did. The
+fault is in the workflow, not in the engine's reading. Both jobs now take the
+record from the workflow's `junit.py` (`stages --when-supported`), as the
+`proof` job did with a copy of the same shell. The `tests` job still reports
+none: its stage labels (`fast/test-build`, `fast/tests`) have no row in the
+table, and a recorded stage without a row fails the job.
+
+**Why `collect` could not gather 20 readings of a sanitizer job.** It listed the
+newest 1,000 runs of a workflow (GitHub's limit for one query) and kept the
+newest `--limit` of them, while most `sanitizers.yml` runs hold only skipped
+jobs: the newest 150 gave 24 jobs. `--jobs N` goes on until N jobs whose names
+start with a `--job` prefix are kept, and asks for the runs created no later
+than the last one a full listing held.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
@@ -3557,3 +3969,385 @@ full local gate, warm, in about three.
 - The unit job's two builds of one 243,000-line crate remain the largest
   cost and grow with the compiler; the budget makes that growth visible and
   forces the decision when it arrives.
+
+## The fast check's test build, and readings of 2026-12-22
+
+### The fast check's test build
+
+The job `tests` of `fast.yml` runs four stages under `run-check.pl`: the build of the test programs that hold the named tests, a listing of the named tests, and one run each for the named tests and the named conformance cases. It reported no stage seconds and no `fast/` row existed. [fast-tests-stages-2026-12-22.tsv](fast-tests-stages-2026-12-22.tsv) holds the stage lines of 323 `tests` jobs that ended from 2026-12-16 13:36 to 2026-12-22 10:40 UTC, read from their logs (run 51040733481).
+
+The rule over the builds that ended with exit 0, the latest 50 of each class, gives the row `fast/test-build`: 305 s on EPYC 7763 (61 builds in the sample), 365 s on EPYC 9V74 (68), 225 s on EPYC 9V45 (45), 315 s on Xeon 8573C (31) and 250 s on Xeon 6975P (98).
+
+The other three stages have no row and report no seconds. What they take follows the names a request gives: with exit 0 the named tests took from 0.04 to 19.35 s (median 1.15) and the cases at most 18.99 s, and a run with another status took up to 610 s. The engine compares the seconds of one step and unit between runs, and its store asks for steps whose seconds do not depend on the tests named; it also judges each test by its own time and limits the time of all of them. Holding all four to rows would check each stage's total, and would report a request that names many tests as over budget.
+
+The build follows the change's size and the programs built. Where the job then ran only cases, the builds with exit 0 had a median of 8.0 s (65 builds, at most 74.4 s); only tests, 94.3 s (180, at most 162.1 s); both, 116.9 s (72, at most 209.8 s). The unit of the reported seconds is therefore the programs built (for example `--lib --test=corpus`), so that builds of different programs are not compared, and the one row is loose for a build of the corpus program alone.
+
+### repository-invariants after the self-test CPU cut
+
+The rule asks for 20 readings of a class since the stage changed (`b590d9c47`). The engine's `timed_steps` on 2026-12-22, counting once each run whose `static` job passed and whose commit holds `b590d9c47`, has: EPYC 7763 10 readings (33.2 to 38.0 s), EPYC 9V74 8 (27.8 to 36.1), EPYC 9V45 5 (24.3 to 28.5), Xeon 8573C 4 (30.7 to 41.6), Xeon 6975P 10 (21.0 to 22.2), and, with no column, Xeon 6973P 2 and Xeon 8370C 1. No column has 20, so the cells stay; the row is to be recomputed when each column has 20. The stage is not clearly faster on every class: EPYC 7763 still exceeds its 35 s cell in some runs.
+
+### The proof stages of about 31 s
+
+In run 50843827823 `lake build` failed, and the log shows `lake exe theorems` elaborating the same modules (`ExitWholeNames`, `Fixtures/OwnershipCounterexamples`) again and failing again; run 51036353971 shows four later stages of about 141 s each after a failed build. Lake keeps no record of a failed module. In `timed_steps` over the readings after 22862, `proof-theorems` took at most 4.229 s in the 612 jobs that passed, and all 85 readings over 10 s were in jobs that failed. So the rows are not changed. `proof-check.sh` now runs the stages after a build that exits 1 as `lake --no-build exe`, which in a small project on Lean 4.35.0 with `precompileModules` (run 51043849146) exits 3 at once when a module it needs failed and runs an executable that is up to date, with the same pass or fail as `lake exe`. After a build with another status, or one that never ran, the later stages build as before.
+
+### test-proof-check.sh
+
+It was not shortened: without removing cases, the remaining way was to replace the POSIX calls of `run-check.pl`, which every CI stage runs, Windows ones included, for a gain that the stage's own times, which vary by up to a third between runs of one class, would not show.
+
+## History moved from the budget table's comments, 2026-12-23
+
+The table's comments keep its rules; what follows is what they said of past
+recomputes and raises, as it stood before item 1673 moved it here.
+
+```text
+# Wall-time budgets in seconds, one row per labeled verification stage.
+# Linux columns name CPU classes mapped below to exact /proc/cpuinfo model
+# names. For each stage and CPU model, count only runs that ended with exit 0.
+# With at least 20 eligible runs, use the latest 50 or all available if fewer.
+# The budget is 1.1 times the maximum plus its distance above the median,
+# rounded up to 5 s with a 10 s floor. A class whose runs vary little keeps a
+# margin near 10%. The margin grows with the spread above the median so the
+# gate can tolerate slow hosts and still catch a stage that has slowed. The floor
+# is older than the 2026-10-13 ruling and can affect only stages whose measured
+# maximum is below about 9 s. .github/recompute-time-budgets.py applies the rule
+# to the stage times in CI logs; the gate.yml rows were last recomputed on
+# 2026-11-25 over the newest 50 runs of each stage and class (a class that
+# follows the rule had 20 to 50 of them; research/investigations/test-economy/
+# time-budgets.md, "The margin of the budget rule"), except the Linux cells of
+# compiler/test-build-unit, compiler/test-unit-shard and check/unit-shard,
+# recomputed on 2026-12-07 over the runs of gate.yml from 2026-11-26 (same
+# file, "Unit part budgets recomputed on 2026-12-07"; the epyc-9v45 cells of
+# those three rows follow the rule on 19 runs, one short of the 20 it asks for,
+# by the owner's ruling of that day). The row compiler/test-build-sanitized-corpus
+# of sanitizers.yml was recomputed on 2026-12-21 over the newest 50 runs of each
+# class (33 to 50 of them, listed below at the row). The rows of the other
+# workflows (io-hosts, proof, map-sanitizers) and the other rows of
+# sanitizers.yml were not recomputed: the newest runs collected of them on
+# 2026-11-26 give no class 20 samples of a stage, and the logs of all but
+# sanitizers name no CPU model, so a run cannot be given a class. Each of those
+# holds the value it had under the former rule, a fixed 10% over the maximum, or the provisional value noted
+# at it, raised by a tenth, rounded up to 5 s, in the owner's raise of
+# 2026-11-25 (cells at the 10 s floor were not raised). A cell with fewer than
+# 20 eligible runs of its class keeps its value, except in a column the owner
+# added (see xeon-8573c and xeon-6975p below). A new row sets each cell once
+# by the rule above from the eligible runs it has, using the row's largest
+# for a class with no eligible runs. Each new cell keeps its value until
+# its class has 20 eligible runs.
+# A model with fewer than 20 eligible runs has no column unless the owner adds
+# one. An unmapped model uses the stage's largest Linux class budget and is
+# reported by name. Unsampled rows
+# retain the former Linux values until per-CPU runs are recorded in
+# research/investigations/test-economy/time-budgets.md.
+#
+# xeon-8573c was added by the owner on 2026-10-13 with fewer than the 20 runs a
+# class needs. A row with 20 or more runs on this CPU follows the rule like any
+# class, recomputed with .github/recompute-time-budgets.py. With fewer, the
+# value is the larger of the row's largest recomputed class value and, where a
+# run on this CPU was found, that run's budget by the rule above (13 and 8 runs
+# for the two sanitizer programs rows, none for the others). Evidence:
+# research/investigations/test-economy/time-budgets.md.
+# xeon-6975p was added on 2026-11-25 (item 289): the hosted pool had moved to
+# this model, 16 of the 36 jobs of one experiment and 50 of the 80 of two
+# sampling batches, and without a column it took each row's largest class value.
+# It follows the rule of xeon-8573c above. Until a row has 20 runs on this CPU,
+# its value is the larger of the row's largest recomputed class value and, where
+# a run on this CPU was found, that run's budget by the rule above. Every row
+# started at the largest of its Linux cells before the column existed, which is
+# the value an unmapped model had.
+# repository-invariants: the owner raised its Linux cells of 30 s to 35 s on
+# 2026-12-07, after the stage took 30.6 s and 30.7 s on GitHub's runners in two
+# full checks of one change that left the stage's inputs as they were; the
+# report-only macos cell keeps its value. The owner raised the epyc-9v45 cell
+# from 25 s to 30 s on 2026-12-07, after the stage took 25.8 s on that class in
+# the full check of a change that touched none of its inputs, and 25.7 s in a
+# run of main on 2026-11-26.
+# Item 1665 (2026-12-21): the stage grew when the gate's selection tests
+# (#852) and the Lean budget tests (#1610, #1622) joined it on 2026-12-20,
+# from 18 to 25 s to 23 to 42 s by CPU model. Its self-tests need about 70 CPU
+# seconds on a runner of 4 vCPUs, and running them side by side (one make
+# target each) gave no gain: 22.8 to 32.8 s in six runs on four CPU models,
+# against the old layout's medians of 22.8 to 30.9 s on three of them, so the
+# recipe is as it was. The recorded window mixes runs before and after the
+# growth, so the rule is not applied to it. Runs since commit c23d9e7cd, the
+# first checked after #852, all in jobs that passed: epyc-7763 12 (median
+# 33.0 s, maximum 42.3 s), xeon-6975p 10 (22.8, 25.0), xeon-8573c 7 (30.6,
+# 31.7), epyc-9v74 4 (30.0, 31.1), epyc-9v45 3 (26.1, 31.3). None has the 20 runs the rule asks for, so
+# the cells above stay and are recomputed when a class has 20 (the architect
+# answered question invariants-budget-window so for the owner). The rule over
+# the whole window would give about 60 s (epyc-7763, epyc-9v74), 45 s
+# (xeon-8573c) and 30 s (xeon-6975p), with the growth counted in the margin;
+# epyc-9v45 has 16 runs there
+# (research/investigations/test-economy/time-budgets.md, "Budget overruns of
+# 2026-12-21").
+# The row was first set from the three paired candidate runs in
+# research/investigations/test-economy/merge-rounds.md (24 successful builds)
+# and recomputed on 2026-12-21 (item 1665) by the rule above, now that every
+# class has 20 or more runs, from the stage seconds the engine recorded
+# (research/investigations/test-economy/time-budgets.md, "Budget overruns of
+# 2026-12-21"): epyc-7763 50 runs (median 144.0, maximum 156.4), epyc-9v74 50
+# (116.0, 143.9), epyc-9v45 43 (98.3, 148.9), xeon-8573c 33 (145.0, 153.0),
+# xeon-6975p 50 (113.5, 118.3), both xeons now by the rule on their own runs.
+```
+
+## Recompute from the engine's readings, 2026-12-23
+
+Item 1673. The rows `repository-invariants` and
+`compiler/test-build-sanitized-corpus` were recomputed by
+`recompute-time-budgets.py table` from stage seconds the engine recorded, whose
+job passed, on GitHub's x86-64 Linux runners. This query selected them, with
+`STEP` each of the two labels:
+
+```sql
+SELECT substr(m.name,1,instr(m.name,' (X64')-1) AS cpu, s.reading, s.millis, t.commit_id
+FROM timed_steps s JOIN timed t ON t.reading = s.reading
+JOIN machines m ON m.machine = s.machine
+JOIN timed_jobs j ON j.work = t.work AND j.at = t.at AND j.name = s.job
+WHERE s.step = 'STEP' AND j.passed = 1 AND m.name LIKE '% (X64,%ubuntu%'
+ORDER BY s.reading DESC
+```
+
+The latest 50 of each CPU model that has a column were used. For
+`repository-invariants` only readings whose commit holds `1a5b0b6cd` (PR1176)
+were eligible, which all of the latest 50 did: readings 29475 to 30591 among
+them. For the sanitized build the readings lay between 24103 and 30584. A
+throwaway converter wrote them as the samples file, one job a reading with the
+model, the label, the seconds and exit 0. What the script printed:
+
+| stage | class | runs | median s | max s | old | new |
+|---|---|---:|---:|---:|---:|---:|
+| `repository-invariants` | epyc-7763 | 50 | 36.5 | 38.9 | 35 | 50 |
+| `repository-invariants` | epyc-9v74 | 50 | 33.3 | 40.7 | 35 | 55 |
+| `repository-invariants` | epyc-9v45 | 50 | 27.2 | 31.3 | 30 | 40 |
+| `repository-invariants` | xeon-8573c | 50 | 34.2 | 43.6 | 35 | 60 |
+| `repository-invariants` | xeon-6975p | 50 | 24.2 | 26.9 | 35 | 35 |
+| `compiler/test-build-sanitized-corpus` | epyc-7763 | 50 | 160.1 | 171.6 | 185 | 205 |
+| `compiler/test-build-sanitized-corpus` | epyc-9v74 | 50 | 128.3 | 165.8 | 190 | 225 |
+| `compiler/test-build-sanitized-corpus` | epyc-9v45 | 50 | 107.6 | 130.3 | 215 | 170 |
+| `compiler/test-build-sanitized-corpus` | xeon-8573c | 50 | 151.8 | 183.9 | 180 | 235 |
+| `compiler/test-build-sanitized-corpus` | xeon-6975p | 50 | 125.5 | 132.5 | 140 | 155 |
+
+The sanitized build's readings rose 5 to 10% from about reading 28000; the
+guess, not measured, is the growth of the compiler crate. No reading was cut by
+date.
+
+`windows-rust` went from 15 to 25 s by the Windows raise of 10 s (readings of
+9.1 to 15.5 s, four over 15 s on 2026-12-22 and 2026-12-23), and the macOS cell
+of `map-tsan` from 45 to 55 s (45.5 to 52.2 s on unrelated works).
+
+## Stages that need no new row or record, 2026-12-23
+
+A stage CI runs with no budget row fails its job's verdict already, so no row
+was missing to add. The engine records each reading's CPU model, so the logs of
+`completion-linux` and `proof.yml` need not print it for a recompute.
+
+## The completion-linux corpus stages, 2026-12-23
+
+The job ran `driver_count` and the busy-ring receive under the whole corpus's
+two labels, so their budgets (135 s and more for the build, 205 s and more for
+the run) could not show this job slowing. Each now has its own label. The rows
+are set by the rule for a new row from the job's readings on the engine's
+records that passed, under the old labels: the build's 14, 11, 13, 3 and 13
+runs on EPYC 7763, 9V74, 9V45, Xeon 8573C and 6975P-C give 190, 155, 180, 190 and
+155 s. A run stage read 2.6 to 4.5 s on every model, so both runs take the 10 s
+floor.
+
+## Recompute for item 1977, 2026-12-24
+
+Item 1977. `compiler/test-build-corpus` overran 14 times on 2026-12-23 and
+12-24 and `check/runtime` three times. `proof-runs` read up to 42.3 s on Xeon
+8573C against a cell of 40, and 41.9 s against 45 in one reported run.
+
+### Readings
+
+The query of [Recompute from the engine's readings](#recompute-from-the-engines-readings-2026-12-23),
+for readings of jobs that passed, restricted to `command='gate'` for
+`compiler/test-build-corpus` and `check/runtime` (the I/O host job once ran
+under the build's label) and to `command='proof'` for `proof-runs`, latest 50
+of each CPU model. `budget_for` of `.github/recompute-time-budgets.py` gives:
+
+| stage | class | runs | median s | max s | old | rule |
+|---|---|---:|---:|---:|---:|---:|
+| `check/runtime` | epyc-7763 | 21 | 33.8 | 35.1 | 35 | 40 |
+| `check/runtime` | epyc-9v74 | 39 | 28.0 | 32.8 | 40 | 45 |
+| `check/runtime` | epyc-9v45 | 26 | 23.8 | 26.5 | 30 | 35 |
+| `check/runtime` | xeon-8573c | 14 | 33.9 | 35.2 | 35 | 45 |
+| `check/runtime` | xeon-6975p | 34 | 26.8 | 28.2 | 40 | 35 |
+| `proof-runs` | epyc-7763 | 50 | 41.8 | 42.6 | 45 | 50 |
+| `proof-runs` | epyc-9v74 | 50 | 31.3 | 40.7 | 45 | 55 |
+| `proof-runs` | epyc-9v45 | 50 | 22.5 | 24.9 | 45 | 30 |
+| `proof-runs` | xeon-8573c | 50 | 36.0 | 42.3 | 40 | 55 |
+| `proof-runs` | xeon-6975p | 50 | 27.4 | 27.8 | 30 | 35 |
+| `compiler/test-build-corpus` | epyc-7763 | 50 | 170.4 | 185.1 | 180 | not set |
+| `compiler/test-build-corpus` | epyc-9v74 | 50 | 138.4 | 167.8 | 165 | not set |
+| `compiler/test-build-corpus` | epyc-9v45 | 50 | 117.9 | 154.0 | 135 | not set |
+| `compiler/test-build-corpus` | xeon-8573c | 50 | 164.7 | 187.3 | 185 | not set |
+| `compiler/test-build-corpus` | xeon-6975p | 50 | 135.0 | 145.2 | 185 | not set |
+
+`xeon-8573c` of `check/runtime` has fewer than 20 runs and takes, as an owner
+column, the row's largest recomputed cell (45, over 40 from its own runs).
+
+The EPYC 9V74 window of `proof-runs` holds one slow reading, 40.7 s (reading
+32084, commit `7e89c87cf`, item 1917), recorded while this change was under
+review; the next largest is 33.3 s, and without it the rule gave 40 s. Why that
+run was slow was not examined.
+
+The build row keeps its cells. Its readings are of the build with local
+ThinLTO, which the corpus parts
+[no longer make](unit-and-receipt-job-costs.md#result-adopted), so they do
+not describe the step, as with other rows whose content a change altered. The
+largest reading of each class times the highest build ratio of the trial
+(0.759) is 140.5, 127.4, 116.9, 142.2 and 110.2 s, within the cells. These
+are estimates; the class is recomputed once it has 20 runs of the new build.
+
+### What got slower
+
+- **The corpus test build.** The row's cells were last set on 2026-11-25 and
+  26, not by item 1673. Against the medians of that recompute (119.5, 99.1,
+  84.5 and 116.0 s on EPYC 7763, 9V74, 9V45 and Xeon 8573C) the medians above
+  are about 40% longer. Lines of `compiler/src` outside paths naming tests went
+  from 309,926 (`3f87c911e`, 11-26) to 370,113 (`2708877f4`, 12-21) and
+  413,536 (`434aab346`, 12-24). The daily means rose from 151 to 176 s on
+  EPYC 7763 and 120 to 136 s on 6975P-C between 12-22 and 12-24, over many
+  merges with no single step. The gate profile, `Cargo.toml`, `Cargo.lock`,
+  `build.rs` and the LLVM pin did not change from `2708877f4` to `434aab346`.
+  That source growth is the cause is inferred from the two rising together; it
+  was not tested by building both states on one host.
+- **`proof-runs`.** Daily means on EPYC 7763 from 12-21 to 12-24 were 36.0,
+  35.3, 37.2 and 41.6 s, while the files under `proof/Fixtures` went from 135
+  (`2708877f4`) to 230 (`434aab346`). The added cases are the inferred cause.
+- **`check/runtime`** stepped between 11-25 and 11-27 and has been level
+  since. [Run 51564627489](https://github.com/Ming-Research/Whitefoot/actions/runs/51564627489)
+  read the logs of past gate runs, up to five a day: on EPYC 7763 the stage
+  took 25.4 s on 11-25 (`a0a20243e`, one job) and 33.5 s on 11-27 (two jobs),
+  and 32 to 33.6 s on every later day with a reading; 6975P-C medians stayed
+  between 25.9 and 27.7 s, though one 11-25 job before the step read 19.3 s.
+  From the 11-25 EPYC 7763 job to the 11-27 one, the log's gaps of at least
+  0.4 s grew from 10.1 to 13.4 s after compile commands and from 4.6 to 8.4 s
+  after test runs' lines. New at the
+  step are the build of the concurrent map test's
+  `-DWF_CMAP_REFUSAL_CONTINUES` variant (3.5 s) and its runs that must fail,
+  from `4db5e6c1f` (#566, 11-25). The cause is the added tests; how much of the
+  step other test changes of those two days hold, such as `217696517` to the
+  same test, was not separated.
+
+## The runtime model's stages, 2026-12-24
+
+The waits of a map statement now suspend it, so the map's clients have more
+executions and three new cases, and there are more planted faults. The rows of
+the five stages that changed are set again by the rule for a new row, from the
+runs in which every row of the stage passed with the clients as they now are
+(workflow runs 51519712147, 51562385767 and 51581017271, and 51595691402 for
+`model-map-imm-move`, whose client reaches 70,140 blocked executions where it
+reached 19,019):
+
+| stage | runs, s | old | new |
+|---|---|---:|---:|
+| `model-self-test` | 8.7, 7.4 | 10 | 15 |
+| `model-faults` | 9.5, 25.5 | 10 | 40 |
+| `model-map-rc11` | 359.4, 591.2, 934.4 | 405 | 1375 |
+| `model-map-imm` | 609.7, 893.5 | 460 | 1125 |
+| `model-map-imm-move` | 1730.5 | 1365 | 1905 |
+
+The logs name no CPU model, and the spread is that of the hosted machines: the
+counts of executions are the same in every run.
+
+## Slower static and runtime stages, 2026-12-25 (item 2075)
+
+The engine reported `repository-invariants` and `check/runtime` slower on
+Linux, and `check/static` and `compiler/lint` over their macOS budgets. The
+times are stage or recipe wall seconds.
+
+### `repository-invariants` on Linux: added self-test cases
+
+[Run 51866733135](https://github.com/Ming-Research/Whitefoot/actions/runs/51866733135)
+alternated `f7ebb7c35` and `4361da7d2` for two rounds on one Xeon 6975P-C: the
+recipe went from 26.6 to 36.5 s and only `test-proof-check.sh` moved, from 17.6
+to 27.5 s. [Run 51868148449](https://github.com/Ming-Research/Whitefoot/actions/runs/51868148449)
+on EPYC 7763 read that test at 25.4 s at `f7ebb7c35`, 32.3 s after PR1370,
+34.2 s after PR1378 and 38.3 s after PR1381. Traced in
+[run 51871721207](https://github.com/Ming-Research/Whitefoot/actions/runs/51871721207),
+the new parts are the build stopped at its limit, 5.2 s (PR1370), the joining
+of divided parts, 2.7 s (PR1381), and the superseding of kept builds, 0.7 s
+(PR1378); the older parts were nearly level (independent cases 6.2 to 6.5 s,
+memory limit 6.0 to 6.1 s).
+
+The change removes two idle waits that no assertion reads, the fake build's
+1 s sleep after it holds its memory and 2 s of the hung build's limit, and
+moves `test-run-check.sh` out of the longest of the three lanes. No check is
+dropped. The changed test passed 70 of 70 runs on Linux under two busy loops a
+processor (run 51871721207) and 24 of 24 on macOS
+([run 51876368875](https://github.com/Ming-Research/Whitefoot/actions/runs/51876368875)).
+The independent cases still run one after another: neither an idle wait nor
+repeated preparation was shown in them.
+
+PR1393 and PR1396 then added cases to the same test, so the recipe was read
+again on the merged base:
+[run 51877762088](https://github.com/Ming-Research/Whitefoot/actions/runs/51877762088)
+alternated the recipe of `4dbb1bb6f` and of the change (`761606a87`), three
+rounds a job.
+
+| CPU | before, s | after, s | budget, s |
+|---|---:|---:|---:|
+| EPYC 7763 | 54.1–54.9 | 45.3–46.6 | 50 |
+| EPYC 9V74 | 46.0–47.4 | 37.1–37.6 | 55 |
+| EPYC 9V45 (2 jobs) | 39.9–43.5 | 30.7–32.9 | 40 |
+| Xeon 8573C | 47.6–49.9 | 40.0–40.3 | 60 |
+| Xeon 6975P-C (2 jobs) | 36.8–39.7 | 27.3–28.9 | 35 |
+| Xeon 8370C (no column: the row's largest) | 46.0–47.3 | 37.6–37.9 | 60 |
+
+The Linux cells are unchanged. EPYC 7763 has the least room, 3.4 s.
+
+### `check/runtime` on Linux: the machines
+
+EPYC 9V74 gate runs read 34.66 and 34.55 s on 2026-12-24 (`0929ce751`,
+`6b8e1547b`), before `700caefa6`, the commit the report dates the step from,
+and 28.2 s on `4361da7d2` after it. Normalized by each machine's median, the
+stage's readings from 12-24 are 5.4% above earlier ones in the gate and 3% in
+the fast check, as are `test-change-scope` (5.8%) and `test-fast-state` (4.2%),
+whose content did not change. The stage is within its cells; nothing changes.
+
+### `compiler/lint`: more compiler source
+
+[Run 51866733135](https://github.com/Ming-Research/Whitefoot/actions/runs/51866733135)
+built the stage from an empty target directory on one Xeon 6975P-C, two rounds
+in the order below:
+
+| source | lines of Rust in the compiler | round 1, s | round 2, s |
+|---|---:|---:|---:|
+| `d94da2aff` (12-10) | 489,187 | 38.7 | 30.2 |
+| `6e17281e4` (12-21) | 503,823 | 27.5 | 28.2 |
+| `4361da7d2` | 618,470 | 35.3 | 35.5 |
+
+The 38.7 s is above both readings of `4361da7d2` and does not fit the growth.
+It was the first build of the job; that this made it slow is a guess that no
+run has tested. The comparison therefore rests on `6e17281e4` against
+`4361da7d2`, 7 to 8 s apart in both rounds, on the second round of
+`d94da2aff`, and on macOS (run 51868148449), where `d94da2aff` took 62 to 75 s
+and `4361da7d2` 95 to 110 s. The growth is attributed to the source, with the
+same runner and toolchain; removing it would mean checking less. Linux stays
+within its cells.
+
+### The five macOS budgets
+
+The macOS cells follow 1.25 times the slowest reading, rounded up to 5 s; the
+Linux margin rule is not written for macOS, whose overruns are only reported.
+
+| stage | readings, s | old | new |
+|---|---|---:|---:|
+| `check/static` | 250.7, 372.1, 285.1, 252.3, 241.5, 246.8 | 125 | 470 |
+| `compiler/lint` | 110.8, 189.8, 139.1, 100.3, 93.3, 104.2 | 75 | 240 |
+| `repository-invariants` | 97.3, 118.8, 94.3, 98.1; recipe alone with the moved line 94.2, 99.0, 100.2, 102.3, 105.3, 103.5, 92.3, 94.9, 85.0, 129.7, 98.8, 97.9 | 30 | 165 |
+| `test-change-scope` | 18.9, 23.9, 21.4, 20.4 | 10 | 30 |
+| `spec-archives` | 10.4, 15.2, 12.2, 15.6 | 10 | 20 |
+
+The first four readings of each row are run 51868148449 on `macos-15`; the
+fifth and sixth of the first two rows are runs 51865353998 and 51869353625, and
+the recipe readings are
+[run 51869673910](https://github.com/Ming-Research/Whitefoot/actions/runs/51869673910).
+Runs 51868148449 and 51869673910 skipped the self-test's GNU tar case, which
+then failed on macOS, and held the two waits, so their invariants readings are
+a few seconds high. On the merged base with the change (run 51877762088) the
+whole static group passed on macOS: `check/static` 262.9 s, `compiler/lint`
+108.4 s, `repository-invariants` 105.9 s, `test-change-scope` 20.2 s and
+`spec-archives` 11.3 s. The same machine label varies by about two times, so
+these cells report only large slowdowns.

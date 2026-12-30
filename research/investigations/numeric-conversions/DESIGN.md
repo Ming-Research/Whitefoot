@@ -371,7 +371,11 @@ boundaries before the proposal can be considered complete.
 ### One relation, three interfaces
 
 Define one partial value function `C(S,D,x)` and its total Boolean domain
-`D(S,D,x)`. The following rows partition the supported pairs and values:
+`D(S,D,x)`. The following rows partition the supported pairs and values.
+Since 2026-12-22 a float type has one NaN [OP-8], so what this design says of
+a NaN's payload and sign, that a same-type conversion preserves them and a
+cross-format one makes them canonical, no longer holds: each conversion gives
+NaN for NaN ([the record](../float-nan-results/README.md)).
 
 | Pair/value class | Domain and selected result |
 |---|---|

@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 # The stages of .github/workflows/interpreter-compare.yml (README.md beside
-# this file), in one place so that a temporary workflow on a work branch can
-# run the same commands the manual workflow runs. The workflow runs the sample
+# this file), in one place so that a person can run by hand the same commands
+# the manual workflow runs. The workflow runs the sample
 # mode; the time stage is what the measurement `interpreter-compare` of
 # wf-agents.toml replaced.
 #
 #   run.sh STAGE
 #
 # Stages: inputs, perf-setup, tools, selftest, build, time, sample, summary.
-# The inputs are environment variables; OUT, CANDIDATE and RUNNER_KIND (github
-# or 14900k) are required, the others default as the workflow's inputs do:
+# The inputs are environment variables; OUT and CANDIDATE are required, the
+# others default as the workflow's inputs do:
 #   BASE            base commit or branch; empty means the candidate's merge
 #                   base with main
-#   CPU             the CPU every timed process is pinned to; empty means 2 on
-#                   the 14900K and 1 on GitHub
+#   CPU             the CPU every timed process is pinned to; empty means 1
 #   MODE            time (interleaved timing) or sample (per-instruction CPU
 #                   samples); default time
 #   ITERATIONS      CoreMark iterations; default 2000
@@ -35,9 +34,7 @@ mode=${MODE:-time}
 iterations=${ITERATIONS:-2000}
 rounds=${ROUNDS:-10}
 cpu=${CPU:-}
-if [ -z "$cpu" ]; then
-    if [ "${RUNNER_KIND:-}" = 14900k ]; then cpu=2; else cpu=1; fi
-fi
+if [ -z "$cpu" ]; then cpu=1; fi
 wfc=$OUT/candidate/compiler/target/gate/whitefootc
 generator=research/experiments/match-dispatch/wasm
 silverfir_revision=5f248e4420102356be7edadbdb4db2ae105d3270
@@ -112,10 +109,6 @@ tools)
     /usr/bin/clang --version
     nproc
     lscpu
-    if [ "${RUNNER_KIND:-}" = 14900k ]; then
-        echo "load: $(cat /proc/loadavg)"
-        ps -eo pid,pcpu,args --sort=-pcpu | sed -n 1,8p
-    fi
     if [ "$mode" = sample ]; then
         perf --version
         echo "kernel.perf_event_paranoid=$(cat /proc/sys/kernel/perf_event_paranoid)"
@@ -213,7 +206,7 @@ sample)
 
 summary)
     {
-        echo "## interpreter-compare: $mode (${RUNNER_KIND:-?})"
+        echo "## interpreter-compare: $mode"
         echo
         echo '```text'
         if [ "$mode" = sample ]; then

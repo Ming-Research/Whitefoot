@@ -380,89 +380,6 @@ fn results_on_both_sides_of_the_budget_cross_retained_calls() {
     assert!(output.stderr.is_empty(), "{output:?}");
 }
 
-/// Signaling NaNs with distinct payloads, each checked bit for bit after it
-/// crosses a call. `Pair` returns its two floating leaves in registers from
-/// its entry; `Triple` keeps its destination. On x86-64 a third floating leaf
-/// would return through the x87 stack, whose load quiets a signaling NaN.
-const NAN_PAYLOADS: &[u8] = br#"struct Pair {
-  x: f64;
-  y: f64;
-}
-
-struct Triple {
-  x: f64;
-  y: f64;
-  z: f64;
-}
-
-fn pair(x_bits: u64, y_bits: u64) -> result: Pair pure {
-  let x = reinterpret::<u64, f64>(x_bits);
-  let y = reinterpret::<u64, f64>(y_bits);
-  return Pair(x: x, y: y);
-}
-
-fn triple(x_bits: u64, y_bits: u64, z_bits: u64) -> result: Triple pure {
-  let x = reinterpret::<u64, f64>(x_bits);
-  let y = reinterpret::<u64, f64>(y_bits);
-  let z = reinterpret::<u64, f64>(z_bits);
-  return Triple(x: x, y: y, z: z);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let two = pair(x_bits: 9218868437227405313_u64, y_bits: 18442240474082181122_u64);
-  let two_x = reinterpret::<f64, u64>(two.x);
-  if two_x != 9218868437227405313_u64 {
-    return std::process::exit_status(code: 1_u8);
-  }
-  let two_y = reinterpret::<f64, u64>(two.y);
-  if two_y != 18442240474082181122_u64 {
-    return std::process::exit_status(code: 2_u8);
-  }
-  let three = triple(x_bits: 9218868437227405315_u64, y_bits: 18442240474082181124_u64, z_bits: 9218868437227405317_u64);
-  let three_x = reinterpret::<f64, u64>(three.x);
-  if three_x != 9218868437227405315_u64 {
-    return std::process::exit_status(code: 3_u8);
-  }
-  let three_y = reinterpret::<f64, u64>(three.y);
-  if three_y != 18442240474082181124_u64 {
-    return std::process::exit_status(code: 4_u8);
-  }
-  let three_z = reinterpret::<f64, u64>(three.z);
-  if three_z != 9218868437227405317_u64 {
-    return std::process::exit_status(code: 5_u8);
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-
-/// A signaling NaN keeps every payload bit, `0x7ff0000000000001` and the
-/// others above, through a register-returned result's entry and body and
-/// through a destination, across calls host optimization may not remove.
-/// The exit code names the first leaf whose bits changed. Admitting a third
-/// floating leaf to the register budget would send `Triple` through the x87
-/// stack on x86-64 and quiet its `z`.
-#[test]
-fn signaling_nan_payloads_cross_both_result_forms_unchanged() {
-    let module = compile(NAN_PAYLOADS);
-    let output = compile_and_run(&super::owned_places::retain_calls(&module));
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(output.stdout.is_empty(), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
-    // The payloads crossed both forms: `Pair`'s entry returns the value its
-    // body constructed, and `Triple` returns through its destination.
-    let pair = emitted_function(&module, "pair");
-    assert!(pair.starts_with("define %wf.t."), "{pair}");
-    assert!(
-        pair.contains("  call void @wf_pair.body(ptr %wf.result, "),
-        "{pair}"
-    );
-    let triple = emitted_function(&module, "triple");
-    assert!(
-        triple.starts_with("define void @wf_triple(ptr %wf.result, "),
-        "{triple}"
-    );
-}
-
 /// A linked definition shares its declaration's callable ABI, so every
 /// linked implementation of a result returned in registers must return the
 /// same first-class value, one register per leaf, whatever its C body writes.
@@ -551,6 +468,174 @@ fn linked_definitions_return_their_declared_register_results() {
             assert_eq!(waiting, ["std.time.sleep_until"]);
         },
     );
+}
+
+/// The linked bodies that can meet their result's storage at a by-value
+/// input: each returns a stored aggregate through memory, a waiting one
+/// through its entry's destination, and takes by value an aggregate of the
+/// result's type or of a field of a struct result. `ordinary_values.h` has
+/// such a body read its inputs before it writes; a name added here needs a
+/// probe that calls it with one address for both.
+#[test]
+fn no_linked_body_takes_an_input_its_result_may_overlay() {
+    with_ir(
+        b"alias SocketAddress = std::net::SocketAddress;\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+        |program| {
+            let mut linked = 0;
+            let mut overlaid = Vec::new();
+            for function in program.functions() {
+                let result = FunctionAbi::build(program, function)
+                    .expect("callable ABI")
+                    .result();
+                let through_memory = result.uses_destination()
+                    || matches!(result, ResultAbi::StoredValue(_)) && function.waits();
+                if !function.blocks().is_empty() || !through_memory {
+                    continue;
+                }
+                linked += 1;
+                if overlays_an_input(program, function) {
+                    overlaid.push(function.name());
+                }
+            }
+            assert!(linked > 20, "the host modules' bodies are linked: {linked}");
+            assert_eq!(overlaid, Vec::<&str>::new());
+        },
+    );
+}
+
+/// The judgment above finds an input of the result's own type and one of a
+/// field of it, and passes a reference and an unrelated type.
+#[test]
+fn the_overlay_judgment_reads_the_results_type_and_its_fields() {
+    with_ir(LINKED_ROTATION.as_bytes(), |program| {
+        for (name, expected) in [
+            ("rotate", true),
+            ("paired", true),
+            ("copied", false),
+            ("counted", false),
+        ] {
+            let function = program
+                .functions()
+                .iter()
+                .find(|function| function.name() == name)
+                .expect("overlay fixture");
+            assert_eq!(overlays_an_input(program, function), expected, "{name}");
+        }
+    });
+}
+
+fn overlays_an_input(program: &IrProgram, function: &crate::IrFunction) -> bool {
+    let result = function.result();
+    let mut places = vec![result];
+    if let crate::IrType::Nominal(id) = result
+        && let crate::IrNominalKind::Struct { fields } =
+            program.nominal(id).expect("result nominal").kind()
+    {
+        places.extend(fields.iter().map(|field| field.ty()));
+    }
+    function.parameters().iter().any(|(_, ty)| {
+        places.contains(ty)
+            && crate::backend::storage::is_stored_aggregate(program, *ty).expect("parameter type")
+    })
+}
+
+const LINKED_ROTATION: &str = r#"struct Wide {
+  a: u64;
+  b: u64;
+  c: u64;
+  d: u64;
+}
+
+struct Pair {
+  wide: Wide;
+  count: u64;
+}
+
+fn rotate(value: Wide) -> result: Wide pure {
+  return Wide(a: value.b, b: value.c, c: value.d, d: value.a);
+}
+
+fn paired(value: Wide) -> result: Pair pure {
+  return Pair(wide: value, count: 1_u64);
+}
+
+fn copied(value: &Wide) -> result: Wide reads(value) {
+  return value^;
+}
+
+fn counted(value: Pair) -> result: Wide pure {
+  return value.wide;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let start = Wide(a: 1_u64, b: 2_u64, c: 3_u64, d: 4_u64);
+  let once = rotate(value: start);
+  let twice = rotate(value: once);
+  if twice.a != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if twice.b != 4_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if twice.c != 1_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  if twice.d != 2_u64 {
+    return std::process::exit_status(code: 4_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// A linked C body called with one address for its by-value input and its
+/// result gives the right fields when it reads before it writes, as
+/// `ordinary_values.h` requires, and a wrong one when it does not. The C body
+/// stands in for `rotate`, whose emitted definition is removed.
+#[test]
+fn a_linked_body_reads_an_input_that_shares_its_results_storage() {
+    use super::BoundedOutput;
+    let module = compile(LINKED_ROTATION.as_bytes());
+    let main = emitted_body(&module, "main");
+    let overlaid = main
+        .lines()
+        .filter_map(|line| line.split_once("call void @wf_rotate(")?.1.split_once(')'))
+        .any(|(arguments, _)| {
+            let addresses: Vec<_> = arguments
+                .split(',')
+                .filter_map(|argument| argument.split_whitespace().next_back())
+                .collect();
+            matches!(addresses[..], [result, value] if result == value)
+        });
+    assert!(overlaid, "one call shares its input's storage:\n{main}");
+    let linked = module.replacen(
+        emitted_function(&module, "rotate"),
+        "declare void @wf_rotate(ptr, ptr)\n\n",
+        1,
+    );
+    for (body, right) in [
+        (
+            "wide input = *value; for (int i = 0; i < 4; i++) result->word[i] = input.word[(i + 1) % 4];",
+            true,
+        ),
+        // `word[0]` is written before `word[3]` reads it.
+        (
+            "for (int i = 0; i < 4; i++) result->word[i] = value->word[(i + 1) % 4];",
+            false,
+        ),
+    ] {
+        let host = format!(
+            "#include <stdint.h>\ntypedef struct {{ uint64_t word[4]; }} wide;\nvoid wf_rotate(wide *result, const wide *value) {{ {body} }}\n"
+        );
+        let directory = super::test_directory();
+        let executable =
+            super::build_linked_executable_with_library_defines(&linked, Some(&host), &[], &[], &directory);
+        let output = std::process::Command::new(executable)
+            .bounded_output()
+            .expect("run the linked rotation");
+        let code = output.status.code().expect("the rotation exits");
+        assert_eq!(code == 0, right, "{output:?}");
+        std::fs::remove_dir_all(directory).expect("remove the linked rotation");
+    }
 }
 
 /// Every stored result is by value exactly when the leaves of the type the

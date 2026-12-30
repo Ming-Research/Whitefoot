@@ -5,7 +5,8 @@ Each case is a canonical `.wf` source (tests/conformance/cases/<id>.wf), or a
 module-form case directory (tests/conformance/cases/<id>/) holding a
 `modules.wfg` graph and one directory per module [MOD-1, MOD-2], plus a
 manifest entry (tests/conformance/manifest.jsonl) declaring the rule id(s) it
-exercises and the expected verdict. Cases are driven through a named toolchain
+exercises and the expected verdict; a rule no source verdict covers is a
+coverage annotation in tests/conformance/annotations.jsonl instead. Cases are driven through a named toolchain
 adapter. The active adapter is native, not Python: `compiler/tests/corpus.rs`
 checks `accept` and `reject` through the ordinary compiler's complete source
 front end, compiles `run` and `unsupported` through the complete target path,
@@ -99,6 +100,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 CASES = HERE / "cases"
 MANIFEST = HERE / "manifest.jsonl"
+ANNOTATIONS = HERE / "annotations.jsonl"
 # The active specification is these two files in order, the core and then its
 # appendix; its bytes, and so its identity, are their concatenation.
 ACTIVE_SPEC = (Path("spec/kernel-spec.md"), Path("spec/kernel-appendix.md"))
@@ -138,15 +140,29 @@ def matches(v, expect):
 
 
 def load_manifest():
-    """Split manifest lines into cases (have "id") and coverage annotations (have "covered_by")."""
-    cases, annots = [], []
-    for ln in MANIFEST.read_text().splitlines():
+    """Read the cases from manifest.jsonl and the coverage annotations from annotations.jsonl.
+
+    Each file holds one kind of row only, and the reader rejects the other kind:
+    a git merge moves a row between the two files without any conflict, so this
+    placement check is what makes such a move fail.
+    """
+    return _read_rows(MANIFEST, want_id=True), _read_rows(ANNOTATIONS, want_id=False)
+
+
+def _read_rows(path, want_id):
+    rows = []
+    for number, ln in enumerate(path.read_text().splitlines(), 1):
         ln = ln.strip()
         if not ln or ln.startswith("#"):
             continue
-        o = json.loads(ln)
-        (cases if "id" in o else annots).append(o)
-    return cases, annots
+        row = json.loads(ln)
+        if ("id" in row) != want_id:
+            if want_id:
+                raise ValueError(f"{path.name} line {number} has no id: "
+                                 "coverage annotations belong in annotations.jsonl")
+            raise ValueError(f"{path.name} line {number} has an id: cases belong in manifest.jsonl")
+        rows.append(row)
+    return rows
 
 
 def run_cases(cases):
@@ -170,14 +186,11 @@ def run_cases(cases):
 RULE_ID = r"[A-Z]+-[0-9]+[a-z]?(?:\.S[0-9]+)?"
 
 
-def specification_rules(text, reserved=frozenset()):
+def specification_rules(text):
     """Check Markdown definition/reference integrity without a compiler build.
 
     Sub-rule anchors are checked individually, but coverage counts their parent.
     This checks citations, not semantic uniqueness or a change's selection ground.
-    A reference also resolves when its id is in `reserved`: the draft
-    specification under spec/next/ cites rules another chapter has reserved but
-    not yet written (spec/next/README.md). The active specification passes none.
     """
     definitions = {}
     for number, line in enumerate(text.splitlines(), 1):
@@ -192,7 +205,7 @@ def specification_rules(text, reserved=frozenset()):
             definitions[rule] = number
     for number, line in enumerate(text.splitlines(), 1):
         for match in re.finditer(rf"\[({RULE_ID})\]", line):
-            if match[1] not in definitions and match[1] not in reserved:
+            if match[1] not in definitions:
                 raise ValueError(
                     f"specification line {number}: unresolved rule reference [{match[1]}]"
                 )
@@ -413,9 +426,7 @@ def expectation_errors(case_id, expect, case_rules, known, source_names=frozense
     """A case's cited rules and its EXPECT, checked against the rule ids `known`.
 
     `source_names` are the case source names in `cases_dir` (case_source_names),
-    which the span checks read. The draft specification's ledger check
-    (.github/check-spec-next.py) calls this on each overlaid case, so the
-    manifest and the ledger share one definition of a well-formed verdict.
+    which the span checks read.
     """
     errors = []
     if not isinstance(case_rules, list) or not case_rules:
@@ -592,8 +603,8 @@ def verdict_diff(revision):
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "all"
     verbose = "-v" in sys.argv
-    cases, annots = load_manifest()
     try:
+        cases, annots = load_manifest()
         validate_manifest(cases, annots)
     except ValueError as error:
         print(error, file=sys.stderr)

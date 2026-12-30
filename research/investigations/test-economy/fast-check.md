@@ -534,3 +534,52 @@ Condition 2 of `research/experiments/fast-check-measure/README.md` (the twin's r
 within 0.98 to 1.02) holds on the NUC: the six ratios above are 0.9967 to 1.0028, and every twin interval holds 1.
 The control (`control=slow`) was not requested on the NUC; its reading of 1.698 is the hosted machine's (that
 record).
+
+## Whole walks and listed tests recorded as skipped (2026-12-23)
+
+The fast check records a name it does not run as a skipped testcase with its reason, not as a failed one. The
+merge check re-runs each failed test commit by commit, so a refusal recorded as failed failed on every commit
+and blamed the first one. This section holds the measurements the list's entries rest on. The 2026-12-07 sections
+above are unchanged.
+
+### Solo runs
+
+Each candidate ran alone in one fast request on 195835a91. The batch column is the same test in a request with
+other tests, which is a screen only.
+
+| test | solo (run) | batch (run) | outcome |
+|---|---|---|---|
+| `doc_examples::documentation_examples` | 12.409 s (51375685497) | 12.375 s (51374533608) | listed |
+| `programs::containers::hash_map_operations_preserve_owned_pairs_in_both_lowering_modes` | 12.204 s (51375690951) | 12.804 s (51374533608) | listed |
+| `driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs` | 8.317 s (51375676275), 9.221 s (51375678808) | 8.640 s (51374116509) | listed as the named exception |
+| `backend::tests::ranges::stable_scatter_matches_an_independent_oracle_and_hands_out_output_work` | 8.127 s (51376100142) | 9.846 s (51374533608) | not listed |
+| `backend::tests::ranges::compute_oracle_rejects_wrong_values_and_missing_worker_observations` | 7.024 s (51376110689) | 8.723 s (51374533608) | not listed |
+| `programs::cache_slot_corners::fragment_builds_keep_one_object_per_fragment_across_edits` | 6.618 s (51376103659) | 8.285 s (51374533608) | not listed |
+
+### The draft test in fast requests
+
+The draft test is listed although it takes under 10 s on its own, because fast requests with other tests run it past
+10 s. The query was run through the engine's query tool. Its result is the record count, the records over 10 s,
+the smallest and largest seconds, and the newest run in the result:
+
+```sql
+select count(*) as n, sum(x.millis>10000) as over_10s, min(x.millis) as min_ms, max(x.millis) as max_ms, max(t.run_id) as max_run
+from timed_tests x join timed t on t.work=x.work and t.at=x.at
+where x.test=(select test from tests_ever_reported where name='driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs' limit 1)
+  and x.millis is not null and t.workflow like '%fast%' and t.run_id>51300000000 and t.run_id<=51381653115
+```
+
+The upper bound is R = 51381653115, the newest run in the result, so a re-run reads the same rows. The bounded
+query was run on 2026-12-23 and gave `n` 39, `over_10s` 21, `min_ms` 7212, `max_ms` 18196, `max_run` 51381653115:
+the figures in the list line (7.2 to 18.2 s, 21 of 39 over 10 s, runs up to 51381653115) are these.
+Earlier planning quoted 19 of 37 over 10 s from an older query; the bounded query above gives 21 of 39.
+
+### What this does not show
+
+- Only the draft test has a fast-request query. `doc_examples::documentation_examples` and the hash-map test are
+  listed on their solo runs alone.
+- The solo runs came from two hosted CPU models (Intel Xeon 6975P-C and AMD EPYC 9V74, the hosts of runs 51376100142
+  and 51375676275 as the planning notes give them). The query's records are not split by runner here. Runner variance of
+  up to 1.6 times by CPU model is recorded in `design/decisions/development/verification.md`, so a test near 10 s may
+  cross the line on another runner.
+- How the engine reads a skipped testcase is outside this repository (wf-agents #1856) and is not measured here.

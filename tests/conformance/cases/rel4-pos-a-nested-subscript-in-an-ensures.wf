@@ -1,0 +1,25 @@
+fn width(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 reads(a), reads(b) contract {
+  requires i < b^.len;
+  requires b^[i].len < a^.len;
+  ensures r <= a^[b^[i].len].len;
+} {
+  let at = b^[i].len;
+  return a^[at].len;
+}
+
+fn probe(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 reads(a), reads(b) {
+  if 0_u64 < b^.len {
+    let at = b^[0_u64].len;
+    if at < a^.len {
+      if a^[at].len <= 3_u64 {
+        let w = width(a: a, b: b, i: 0_u64);
+        return 3_u64 - w;
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

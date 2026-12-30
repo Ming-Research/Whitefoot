@@ -1,0 +1,11 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn kept(total: u64) -> total: u64 pure {
+  doc "The result takes the parameter's name, which is live where the result is written [FN-9, TYPE-6].";
+  return total;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

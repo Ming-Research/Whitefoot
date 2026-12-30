@@ -1,3 +1,6 @@
+import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.MemberPending
+import Whitefoot.OpStatements
 import Fixtures.Concurrency
 
 /-!
@@ -101,10 +104,11 @@ def launched : M :=
                roots := (H.root, handle) :: refs ++ [(A.root, handle), payload] }
     origins := [([], { creations := 1, started := 2, sites := 1 })]
     strands := [waiting, xStart, yStart]
+    launches := [(([], 0), .launch)]
     members
     trace := shared.trace ++ #[access [] .consume B,
-      ⟨[], .start X, [], false⟩, ⟨[], .refBind (R X).root [A] none, [], false⟩,
-      ⟨[], .start Y, [], false⟩, ⟨[], .refBind (R Y).root [A] none, [], false⟩] }
+      ⟨[], .start X, [], false⟩, ⟨[], .refBind (R X).root [A] ⟨none, []⟩, [], false⟩,
+      ⟨[], .start Y, [], false⟩, ⟨[], .refBind (R Y).root [A] ⟨none, []⟩, [], false⟩] }
 def queuedA : M := { launched with strands := [waiting, xQueued, yStart] }
 def queuedH : M := { launched with strands := [waiting, xStart, yQueued] }
 def queuedBoth : M := { launched with strands := [waiting, xQueued, yQueued] }
@@ -259,7 +263,7 @@ theorem graph_modes (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands) :
     st.mode = .run ∨ st = waiting := by
   cases i
   all_goals
-    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+    simp only [snapshot, initial, Machine.start, Machine.startAt, made, shared, launched, queuedA, queuedH,
       queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
       List.not_mem_nil, or_false] at mem
     first | subst st | rcases mem with rfl | rfl | rfl
@@ -576,7 +580,8 @@ theorem mismatch {start n : M} {st t : S}
 
 def view : Views Path' := fun _ _ => .run
   [{ accesses := [{ use := .write, place := none }] }, { accesses := [] }]
-def den : Denotes Path' := fun _ _ _ _ _ => False
+def den : Denotes Path' := fun _ _ =>
+  { place := fun _ _ _ => False, words := fun _ _ _ => False, found := fun _ _ _ _ => False }
 def types : Place → Owned → Prop := fun _ _ => True
 
 /-- The only non-private program access by a member is X consuming A.
@@ -594,7 +599,7 @@ def traceShape (m : M) : Bool :=
 
 theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true) :
     CoveredIn view den m := by
-  intro i e a s k recorded kind program listed pre
+  intro i e a s k recorded kind program listed _ pre
   have atIndex := List.all_eq_true.mp shape i
     (List.mem_range.mpr (Array.getElem?_eq_some_iff.mp recorded).1)
   simp only [recorded, kind, program, Bool.false_or] at atIndex
@@ -605,20 +610,22 @@ theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true
   rcases atMember with own | ⟨pair, place⟩
   · exact .inl own
   · cases pair
-    refine .inr ⟨?_, ⟨.write, none, false⟩, List.mem_cons_self, rfl, fun _ => rfl,
-      .inl rfl⟩
-    intro z l entry _ _
-    rw [mem] at entry
-    simp only [members, List.mem_cons, List.not_mem_nil, or_false] at entry
-    rw [place]
-    rcases entry with eq | eq <;> cases eq <;> intro own <;> cases own
+    refine .inr ⟨?_, ?_⟩
+    · intro z l entry _ _
+      rw [mem] at entry
+      simp only [members, List.mem_cons, List.not_mem_nil, or_false] at entry
+      rw [place]
+      rcases entry with eq | eq <;> cases eq <;> intro own <;> cases own
+    · have binding : a.place.root.immutableB = false := by rw [place]; rfl
+      simp only [binding, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨⟨.write, none, false, false⟩, List.mem_cons_self, rfl, fun _ => rfl, .inl rfl⟩
 
 theorem soloCover {m : M} {s : StrandId} (cover : CoveredIn view den m)
     (i : Nat) (e : Event) (a : Access) (seen : m.trace[i]? = some e)
     (origin : s <+: e.origin) (kind : e.kind = .access a) (program : m.objectReleaseAt i = false) :
     EnclosingCover view den m s a := by
-  intro z k mem _ parent
-  apply cover i e a z k seen kind program mem
+  intro z k mem chosen parent
+  apply cover i e a z k seen kind program mem chosen
   obtain ⟨a, rfl⟩ := parent
   obtain ⟨b, eq⟩ := origin
   exact ⟨a ++ b, (List.append_assoc _ _ _).symm.trans eq⟩
@@ -681,7 +688,7 @@ theorem resources (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands)
   refine ⟨live i, ?_⟩
   cases i
   all_goals
-    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+    simp only [snapshot, initial, Machine.start, Machine.startAt, made, shared, launched, queuedA, queuedH,
       queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
       List.not_mem_nil, or_false] at mem
     first | subst st; cases member | rcases mem with rfl | rfl | rfl
@@ -726,7 +733,7 @@ theorem actual_rows (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands) :
     (st.mode = .run ∨ st = waiting) ∧ ReadyAt (snapshot i) st := by
   cases i
   all_goals
-    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+    simp only [snapshot, initial, Machine.start, Machine.startAt, made, shared, launched, queuedA, queuedH,
       queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
       List.not_mem_nil, or_false] at mem
     first | subst st | rcases mem with rfl | rfl | rfl
@@ -1047,6 +1054,31 @@ theorem obligations (m : M) : ObligationsSound code pathJudges view den env m :=
   obtain ⟨safe, rows, names, cover⟩ := all_solo member path
   exact ⟨safe, rows, names, soloCover cover⟩
 
+theorem stored_of {m : M} (checked : storedLive m = true) : StoredHandlesLive m := by
+  intro h mem o present
+  have found := List.all_eq_true.mp (List.all_eq_true.mp checked h mem) o present
+  cases e : m.obj? o with
+  | none => rw [e] at found; contradiction
+  | some ob =>
+    rw [e] at found
+    exact ⟨ob, rfl, found⟩
+
+/-- Each isolated machine, through X's release of A and Y's release of
+H, keeps the remaining handle in the store and counts it. -/
+theorem solo_handles {s : StrandId} {k : MemberKey} {n : M} (member : (s, k) ∈ members)
+    (path : Alone s launched n) : StoredHandlesLive n ∧ HandlesCountedIn n := by
+  simp only [members, List.mem_cons, List.not_mem_nil, or_false] at member
+  have states : n ∈ [launched, queuedA, releasedA, outcome releasedA X, returned releasedA X] ∨
+      n ∈ [launched, queuedH, releasedH, outcome releasedH Y, returned releasedH Y] := by
+    rcases member with pair | pair <;> cases pair
+    · exact .inl (soloX path)
+    · exact .inr (soloY path)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at states
+  rcases states with (rfl | rfl | rfl | rfl | rfl) | (rfl | rfl | rfl | rfl | rfl)
+  all_goals first
+    | exact ⟨stored_of rfl, counted_one (record := ⟨.frozen, 2, 0, true, 0⟩) rfl rfl⟩
+    | exact ⟨stored_of rfl, counted_one (record := ⟨.frozen, 1, 1, true, 0⟩) rfl rfl⟩
+
 /-! ## The single taken site and the two endpoints -/
 
 theorem site_shape {m : M} {b : MemberSite Point} (launch : b.Occurs code env m) :
@@ -1066,10 +1098,10 @@ theorem copy_start {b : MemberSite Point} {s : StrandId} {store : Store}
     exact eq
 
 theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m) :
-    b.Targets view den types ∧ b.Contributions code env types := by
+    b.Targets code env view den types ∧ b.Contributions code env types := by
   obtain ⟨cells, start⟩ := site_shape launch
   constructor
-  · simp [MemberSite.Targets, cells]
+  · exact MemberSite.targets_none cells
   · intro s k mem _
     rw [start] at mem
     refine ⟨?_, ⟨.inl rfl, ?_⟩, ?_⟩
@@ -1083,8 +1115,15 @@ theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m)
       rw [start] at path
       exact path
     have facts := all_solo mem alone
-    exact ⟨facts.2.2.1, u, path, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl,
+    exact ⟨⟨facts.2.2.1, facts.2.1.endsNoStatement⟩, u, path, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl, fun _ _ => rfl,
       by simp [cells], by simp [cells]⟩
+
+/-- No row of the code ends with a self-tail transfer. -/
+theorem rows_noTail (pt : Point) (act : ActId) : (Code.rowAt code pt act).NoTail := by
+  cases pt <;> first
+    | exact rfl
+    | trivial
+    | (intro h; first | exact rfl | trivial | (dsimp only; split <;> first | exact rfl | trivial))
 
 theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn view den m) :
     MemberFacts code env pathJudges view den types m := by
@@ -1096,11 +1135,14 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     inexhaustible := fun _ _ => rfl
     reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
       (.step _ launched _ (.strand []) launch_step path))
-    faithful := ⟨cover, sitesFaithful m, locality m, ?_⟩
+    faithful := ⟨cover, ⟨fun _ _ _ _ _ _ _ _ _ word => word.elim, fun _ _ _ _ _ _ word => word.elim⟩,
+      sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail, ?_⟩
     lawful := cellsLawful m
-    names := ?_
     sites := site_facts
     resources := ?_
+    soloHandles := fun _ _ _ launch n path => by
+      obtain ⟨rfl, member⟩ := only_launch launch
+      exact solo_handles member path
   }
   · intro _ _ _ _ _ _ _ _ _ empty
     cases empty
@@ -1144,6 +1186,17 @@ theorem afterPosition : MemberPosition code env consumed Y yKey yClean launched 
 
 #print axioms afterPosition
 
+/-- Only the actual queue starts with a step here: the release of the
+frozen root, which the isolated execution never owes. The pending transfer
+gives that step and the position after it. -/
+theorem deadStep : MemberStepResult code env dead Y
+    (MemberAdvance code env dead Y yKey yDead launched releasedH) :=
+  memberPendingTransfers Program Point Path' code env pathJudges view den types dead beforeFacts
+    Y yKey yDead (List.cons_ne_nil _ _) launched releasedH
+    (List.mem_cons_of_mem _ List.mem_cons_self) rfl rfl beforePosition rfl prospective
+
+#print axioms deadStep
+
 /-- Even when the frame has no current selection, a live frozen value
 protected throughout the prefix cannot disagree at a position. -/
 theorem protectedLive {P C : Type} [Code C P] {c : C} {e : Env}
@@ -1157,7 +1210,7 @@ theorem protectedLive {P C : Type} [Code C P] {c : C} {e : Env}
   obtain ⟨t, _, _, agree⟩ := position.control
   apply different
   refine agree _ ?_ outside
-  simp only [MemberRetained, FrozenRetained, left, right]
+  simp only [MemberRetained, ObjectRetained, left, right]
   exact ⟨ha, hb⟩
 
 #print axioms protectedLive

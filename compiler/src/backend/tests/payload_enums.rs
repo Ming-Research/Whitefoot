@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use super::system::with_ir;
 use super::{OverlapLowering, compile, compile_link_and_run, emit_lowered};
 use crate::target::{
-    TargetLayout, TargetStorageType, is_memory_only, is_union_enum, validate_static_storage,
+    TargetLayout, TargetStorageType, holds_union_inline, is_union_enum, validate_static_storage,
 };
 use crate::{IrNominalKind, IrProgram, IrType};
 
@@ -629,7 +629,7 @@ fn memory_only_type_names(source: &[u8]) -> Vec<String> {
             .nominals()
             .iter()
             .filter(|nominal| {
-                is_memory_only(
+                holds_union_inline(
                     program.nominals(),
                     program.elements(),
                     IrType::Nominal(nominal.id()),

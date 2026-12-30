@@ -7,29 +7,22 @@
 //! risk of a rule that lets an implementation choose a combination tree is a
 //! loop that should have been refused and was not. Design:
 //! `research/investigations/proof-derived-parallelism/loop/DESIGN.md`.
-//!
-//! v0.60 keeps the accumulator condition and the body's exit refusals and
-//! replaces the view-formation family by [REF-4]'s proved range reference
-//! `&r[s*i+b..s*i+b+s]`. `LoopDenial::Loan` is gone with [CAP-1]: there is one
-//! reference kind, and what a callee reaches through one is its declared row
-//! projected onto the actual's path, which condition 2 already judges. Every
-//! fixture that used to name a loan therefore names the shared write or the
-//! uncovered read the row actually exhibits, and the read-only borrows v0.59
-//! refused by their exclusivity are now permitted.
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::entailment::{DerivationRootKind, ObligationFamily};
-use super::super::loop_permission::{
-    LoopActualization, LoopCombine, LoopDenial, LoopPermission, LoopVerdict, SplitAdvice,
-};
-use super::super::permission::PermissionMetadata;
-use super::{with_semantics, with_semantics_dark};
+use super::super::kernel::permission::{Exclusion, Verdict};
+use super::super::overlap::table::{JudgedLoop, PermissionTable};
+use super::super::overlap::{LoopActualization, LoopCombine};
+use super::with_semantics;
 
+mod accumulators;
 mod dispatch;
+mod entries;
 mod fields;
-mod split_advice;
-mod split_advice_corners;
+pub(super) mod key_set_corners;
+pub(super) mod key_sets;
+pub(super) mod keys;
+mod segments;
 
 /// A loop that only reads its handle still changes the shared control verdict.
 /// Without the boundary judgment its empty write footprint permits a split.
@@ -47,15 +40,10 @@ fn main() -> result: unit pure {
   return decide(cell: &cell);
 }
 "#;
-    assert!(matches!(
-        denied(source, "decide", 2),
-        LoopDenial::BodyForm {
-            form: "a call with a decision-cell boundary [SHARE-3]"
-        }
-    ));
+    assert_eq!(excluded(source, "decide"), Exclusion::OneWordCell);
 }
 
-fn permission_of(source: &[u8]) -> PermissionMetadata {
+fn permission_of(source: &[u8]) -> PermissionTable {
     with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("loop permission fixture must check: {outcome:?}");
@@ -64,61 +52,48 @@ fn permission_of(source: &[u8]) -> PermissionMetadata {
     })
 }
 
-fn dark_permission_of(source: &[u8]) -> PermissionMetadata {
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("dark loop permission fixture must check: {outcome:?}");
-        };
-        program.data.permission.clone()
-    })
-}
 
 /// The only counted loop of one function. Every fixture below keeps its
 /// interesting function to a single loop so the assertion cannot drift onto a
 /// neighbour; the nesting fixtures name their loops by ordinal instead.
-fn only_loop<'table>(table: &'table PermissionMetadata, name: &str) -> &'table LoopPermission {
-    let judged = &loops(table, name);
-    assert_eq!(
-        judged.len(),
-        1,
-        "{name} must have exactly one counted loop: {judged:?}"
-    );
-    judged[0]
-}
-
-fn loops<'table>(table: &'table PermissionMetadata, name: &str) -> Vec<&'table LoopPermission> {
-    table
-        .named(name)
-        .unwrap_or_else(|| panic!("no permission table for {name}"))
-        .loops
-        .iter()
-        .collect()
-}
-
-/// The denial of one loop, asserted to cite the expected condition.
-fn denial(judged: &LoopPermission, condition: u8) -> &LoopDenial {
-    let LoopVerdict::Denied(denial) = &judged.verdict else {
-        panic!("expected a denial, got {:?}", judged.verdict);
+fn only_loop<'table>(table: &'table PermissionTable, name: &str) -> &'table JudgedLoop {
+    let [judged] = loops(table, name) else {
+        panic!("{name} must have exactly one counted loop: {:?}", loops(table, name));
     };
-    assert_eq!(
-        denial.condition(),
-        condition,
-        "denied by the wrong condition: {denial:?}"
-    );
-    denial
+    judged
 }
 
-fn denied(source: &[u8], function: &str, condition: u8) -> LoopDenial {
+fn loops<'table>(table: &'table PermissionTable, name: &str) -> &'table [JudgedLoop] {
+    &table.named(name).unwrap_or_else(|| panic!("no permissions for {name}")).loops
+}
+
+/// Whether two iterations are left with accesses that are not disjoint
+/// [PAR-2], where the iterations are judged at all.
+fn left_overlapping(judged: &JudgedLoop) -> bool {
+    matches!(judged.verdict, Verdict::NotGranted(_) | Verdict::Rests(_))
+}
+
+fn overlapping(source: &[u8], function: &str) {
     let table = permission_of(source);
-    denial(only_loop(&table, function), condition).clone()
+    let judged = only_loop(&table, function);
+    assert!(left_overlapping(judged), "{function}: {:?}", judged.verdict);
 }
 
-fn permitted(source: &[u8], function: &str) -> LoopPermission {
+/// Why no iteration of the one loop of `function` has a permission [PAR-1].
+fn excluded(source: &[u8], function: &str) -> Exclusion {
+    let table = permission_of(source);
+    let Verdict::Excluded(exclusion) = only_loop(&table, function).verdict else {
+        panic!("{function}: {:?}", only_loop(&table, function).verdict);
+    };
+    exclusion
+}
+
+fn permitted(source: &[u8], function: &str) -> JudgedLoop {
     let table = permission_of(source);
     let judged = only_loop(&table, function).clone();
     assert_eq!(
         judged.verdict,
-        LoopVerdict::PermittedEligible,
+        Verdict::Granted,
         "expected an eligible permitted loop"
     );
     judged
@@ -133,12 +108,12 @@ fn bfs_pull_is_permitted_while_sparse_discovery_remains_source_ordered() {
     let table = permission_of(source);
     assert_eq!(
         only_loop(&table, "pull_level").verdict,
-        LoopVerdict::PermittedEligible
+        Verdict::Granted
     );
     assert!(
         loops(&table, "bfs_sparse")
             .iter()
-            .all(|item| matches!(item.verdict, LoopVerdict::Denied(_)))
+            .all(|item| !item.verdict.is_granted())
     );
 }
 
@@ -151,11 +126,10 @@ fn descending_reference_transfers_keep_the_counted_loop_sequential() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/ref1-pos-wildcard-three-holder-join.wf"
     );
-    let refused = denied(source, "inspect", 2);
-    assert!(matches!(refused, LoopDenial::SharedWrite { .. }));
+    overlapping(source, "inspect");
 }
 
-/// [CALL-4] a body that binds a callee's ordered result list: each binder
+/// [REL-3] a body that binds a callee's ordered result list: each binder
 /// is this iteration's own, and the call is the statement's footprint.
 const ORDERED_RESULT_MAP: &[u8] = br#"fn halves(seed: u64) -> (high: u64, low: u64) pure {
   let high = seed / 65536_u64;
@@ -249,22 +223,19 @@ fn a_binder_consumed_in_the_body_is_storage_of_the_iteration() {
 fn a_binder_list_call_writing_shared_storage_is_denied() {
     // The call's row writes the one element every iteration names, so the
     // binder list's right-hand side is judged as a `let`'s would be.
-    let refused = denied(ORDERED_RESULT_MAP, "shared", 2);
-    assert!(
-        matches!(refused, LoopDenial::SharedWrite { .. }),
-        "{refused:?}"
-    );
+    overlapping(ORDERED_RESULT_MAP, "shared");
 }
 
 /// The runtime-stride partition: one range reference per iteration over one
 /// runtime-capacity origin, with the endpoint proof written as an explicit
 /// local invariant. This is the shape [PAR-2]'s proved range family exists
 /// for, and the derived fixtures below change exactly one thing about it
-/// each.
+/// each. The rows are apart by a product of the two iterations' numbers,
+/// which only a separation certificate names [PAR-3].
 const RUNTIME_PARTITION_SOURCE: &str = r#"fn paint(output: &[u64]) -> result: u64 writes(output) {
   let count = output^.len;
   for (x in 0_u64..count) {
-    set output^[x] = 1_u64;
+    set output^[x] = x;
   }
   return count;
 }
@@ -278,7 +249,12 @@ fn partition(width: u64, padding: u64, base: u64) -> result: Box<Array<u64>> pur
   let cells = 6_u64 * stride;
   let total = cells + base;
   let values = box_array_filled::<u64>(count: total, value: 0_u64);
-  for (i in 0_u64..4_u64) {
+  for (
+    i in 0_u64..4_u64,
+    apart(a, b) {
+      use stride times (a + 1_u64 <= b);
+    }
+  ) {
     let offset = i * stride;
     let start = offset + base;
     let end = start + stride;
@@ -296,6 +272,17 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
+
+/// The same without the certificate, for the fixtures whose rows are not
+/// apart, which would reject it.
+fn uncertified_partition() -> String {
+    let source = RUNTIME_PARTITION_SOURCE.replace(
+        "for (\n    i in 0_u64..4_u64,\n    apart(a, b) {\n      use stride times (a + 1_u64 <= b);\n    }\n  ) {",
+        "for (i in 0_u64..4_u64) {",
+    );
+    assert_ne!(source, RUNTIME_PARTITION_SOURCE);
+    source
+}
 
 /// An element write reached through `^` of a reference parameter whose row
 /// declares the write is one of the places [PAR-2] admits.
@@ -316,15 +303,14 @@ fn a_reference_parameter_element_write_is_an_admitted_element_map() {
 }
 
 #[test]
+fn runtime_width_rows_can_run_as_an_independent_map() {
+    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-runtime-stride-range-helper.wf");
+    let judged = permitted(source, "rows");
+    assert_eq!(judged.actualization, Some(LoopActualization::IndependentMap));
+}
+
+#[test]
 fn runtime_stride_sum_base_and_descendant_helper_calls_are_permitted() {
-    with_semantics(RUNTIME_PARTITION_SOURCE.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}");
-        };
-        for function in &program.data.functions {
-            super::entailment::validate_derivations(&function.entailment);
-        }
-    });
     let judged = permitted(RUNTIME_PARTITION_SOURCE.as_bytes(), "partition");
     assert_eq!(
         judged.actualization,
@@ -354,69 +340,31 @@ fn runtime_preheader_products_expand_transparent_stride_handles() {
         "",
         "  invariant kept_stride: stride <= 16_u64;\n  set width = 0_u64;\n  set padding = 0_u64;\n",
     ] {
-        let source = source.replace("  for (i", &format!("{writes}  for (i"));
+        let source = source.replace("  for (\n    i in", &format!("{writes}  for (\n    i in"));
         with_semantics(source.as_bytes(), |outcome| {
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("runtime partition must check: {outcome:?}");
             };
-            let judged = only_loop(&program.data.permission, "partition");
-            assert_eq!(judged.verdict, LoopVerdict::PermittedEligible);
+            let table = program.data.permission.clone();
+            let judged = only_loop(&table, "partition");
+            assert_eq!(judged.verdict, Verdict::Granted);
             assert_eq!(
                 judged.actualization,
                 Some(LoopActualization::IndependentMap)
             );
-
-            let function = program
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == "partition")
-                .expect("partition function");
-            let summary = &function.entailment;
-            let formations = summary
-                .obligations
-                .iter()
-                .filter(|outcome| outcome.family == ObligationFamily::RangeFormation)
-                .collect::<Vec<_>>();
-            assert_eq!(formations.len(), 2);
-            assert!(formations.iter().all(|outcome| outcome.discharged));
-            assert!(formations[0].range_partitions.is_empty());
-            assert_eq!(formations[1].range_partitions.len(), 1);
-            let partition = &formations[1].range_partitions[0];
-            assert_eq!(partition.stride.constant_value(), 0);
-            assert_eq!(partition.stride.terms().len(), 2);
-            assert!(
-                partition
-                    .stride
-                    .terms()
-                    .iter()
-                    .all(|term| term.coefficient() == 1)
-            );
-            let signs = summary
-                .derivations
-                .roots
-                .iter()
-                .filter_map(|root| match root.kind {
-                    DerivationRootKind::RangePartition { base, .. } => Some(base),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(signs, [false, true]);
-            super::entailment::validate_derivations(summary);
         });
     }
 }
 
 /// The same partition with its two endpoints bound through different exact
-/// products and its domain established by ordinary guards rather than by the
-/// written proof. [PAR-2] consumes the retained exact images, not the
-/// spelling, so the range family must still recognize it.
+/// products, which a local invariant relates, and its domain established by
+/// ordinary guards rather than by the written proof.
 #[test]
 fn equivalent_product_endpoints_use_checked_images() {
     let source = br#"fn paint(output: &[u64]) -> result: u64 writes(output) {
   let count = output^.len;
   for (x in 0_u64..count) {
-    set output^[x] = 1_u64;
+    set output^[x] = x;
   }
   return count;
 }
@@ -430,11 +378,19 @@ fn partition(width: u64, padding: u64, base: u64) -> result: Box<Array<u64>> pur
   let cells = 6_u64 * stride;
   let total = cells + base;
   let values = box_array_filled::<u64>(count: total, value: 0_u64);
-  for (i in 0_u64..4_u64) {
+  for (
+    i in 0_u64..4_u64,
+    apart(a, b) {
+      use stride times (a + 1_u64 <= b);
+    }
+  ) {
     let offset = i * stride;
     let start = offset + base;
     let after = i + 1_u64;
     let limit = after * stride;
+    invariant stepped: limit <= offset + stride {
+      use stride times (after <= i + 1_u64);
+    }
     let end = limit + base;
     if start <= end {
       if end <= total {
@@ -463,26 +419,20 @@ fn main() -> status: std::process::ExitStatus pure {
 /// partitions on one origin cannot have different maps.
 #[test]
 fn disjoint_siblings_with_shifted_partitions_can_cross_between_iterations() {
-    let source = RUNTIME_PARTITION_SOURCE.replace(
+    let source = uncertified_partition().replace(
         "    let painted = paint(output: row);",
         "    let painted = paint(output: row);\n    let shifted = end + stride;\n    invariant room: shifted <= total {\n      use stride times (i + 2_u64 <= 6_u64);\n    }\n    let other = &values.inner[end..shifted];\n    let second = paint(output: other);",
     );
-    assert!(matches!(
-        denied(source.as_bytes(), "partition", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "partition");
 }
 
 #[test]
 fn a_shifted_read_of_a_written_origin_can_cross_between_iterations() {
-    let source = RUNTIME_PARTITION_SOURCE.replace(
+    let source = uncertified_partition().replace(
         "    let painted = paint(output: row);",
         "    let painted = paint(output: row);\n    let shifted = end + stride;\n    invariant room: shifted <= total {\n      use stride times (i + 2_u64 <= 6_u64);\n    }\n    let other = &values.inner[end..shifted];\n    let size = other^.len;\n    if 0_u64 < size {\n      let observed = other^[0_u64];\n    }",
     );
-    assert!(matches!(
-        denied(source.as_bytes(), "partition", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "partition");
 }
 
 #[test]
@@ -499,10 +449,10 @@ fn forming_an_unused_shifted_reference_reads_no_written_elements() {
 
 #[test]
 fn read_only_range_work_does_not_fabricate_an_independent_write_map() {
-    let source = RUNTIME_PARTITION_SOURCE
+    let source = uncertified_partition()
         .replace("writes(output)", "reads(output)")
         .replace(
-            "    set output^[x] = 1_u64;",
+            "    set output^[x] = x;",
             "    let observed = output^[x];",
         );
     assert_eq!(
@@ -515,14 +465,11 @@ fn read_only_range_work_does_not_fabricate_an_independent_write_map() {
 /// origin outside every iteration's own tile.
 #[test]
 fn a_whole_origin_read_outside_the_tile_denies_overlap() {
-    let source = RUNTIME_PARTITION_SOURCE.replace(
+    let source = uncertified_partition().replace(
         "    let painted = paint(output: row);\n  }",
         "    let painted = paint(output: row);\n    if 0_u64 < total {\n      let outside = values.inner[0_u64];\n    }\n  }",
     );
-    assert!(matches!(
-        denied(source.as_bytes(), "partition", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "partition");
 }
 
 /// A constant offset gives every iteration the same extent, so the retained
@@ -531,27 +478,24 @@ fn a_whole_origin_read_outside_the_tile_denies_overlap() {
 /// is then an ordinary shared write.
 #[test]
 fn a_constant_nonempty_range_is_not_an_iteration_partition() {
-    let source = RUNTIME_PARTITION_SOURCE
+    let source = uncertified_partition()
         .replace("    let offset = i * stride;", "    let offset = 0_u64 * stride;")
         .replace(
             "    invariant bounded: end <= total {\n      use stride times (i + 1_u64 <= 6_u64);\n    }",
             "    invariant bounded: end <= total;",
         );
-    assert!(matches!(
-        denied(source.as_bytes(), "partition", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "partition");
 }
 
 /// The runtime partition with its range formed at the call argument instead
 /// of bound first.
-fn inline_partition_source() -> String {
-    let source = RUNTIME_PARTITION_SOURCE.replace(
+fn inline_partition(source: &str) -> String {
+    let inline = source.replace(
         "    let row = &values.inner[start..end];\n    let painted = paint(output: row);",
         "    let painted = paint(output: &values.inner[start..end]);",
     );
-    assert_ne!(source, RUNTIME_PARTITION_SOURCE);
-    source
+    assert_ne!(inline, source);
+    inline
 }
 
 /// [PAR-2]: "A proved range reference is a range reference
@@ -561,7 +505,7 @@ fn inline_partition_source() -> String {
 #[test]
 fn a_range_formed_at_the_call_argument_is_a_proved_range_reference() {
     assert_eq!(
-        permitted(inline_partition_source().as_bytes(), "partition").actualization,
+        permitted(inline_partition(RUNTIME_PARTITION_SOURCE).as_bytes(), "partition").actualization,
         Some(LoopActualization::IndependentMap)
     );
 }
@@ -571,16 +515,13 @@ fn a_range_formed_at_the_call_argument_is_a_proved_range_reference() {
 /// ordinary shared write exactly as it is for the bound spelling.
 #[test]
 fn a_constant_range_formed_at_the_call_argument_is_not_a_partition() {
-    let source = inline_partition_source()
+    let source = inline_partition(&uncertified_partition())
         .replace("    let offset = i * stride;", "    let offset = 0_u64 * stride;")
         .replace(
             "    invariant bounded: end <= total {\n      use stride times (i + 1_u64 <= 6_u64);\n    }",
             "    invariant bounded: end <= total;",
         );
-    assert!(matches!(
-        denied(source.as_bytes(), "partition", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "partition");
 }
 
 /// A counted loop whose written range is cut from a range the body itself
@@ -591,9 +532,7 @@ fn a_constant_range_formed_at_the_call_argument_is_not_a_partition() {
 const SHIFTING_ORIGIN_SOURCE: &str = r#"fn bump(output: &[u64], mark: u64) -> result: u64 writes(output) {
   let count = output^.len;
   for (x in 0_u64..count) {
-    let old = output^[x];
-    let next = old +wrap mark;
-    set output^[x] = next;
+    set output^[x] = mark;
   }
   return count;
 }
@@ -628,17 +567,11 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_partition_of_a_range_formed_inside_the_body_is_not_a_proved_range() {
     for write in [
-        "    let painted = bump(output: &w^[i..hi], mark: 1_u64);\n",
-        "    let u = &w^[i..hi];\n    let painted = bump(output: u, mark: 1_u64);\n",
+        "    let painted = bump(output: &w^[i..hi], mark: i);\n",
+        "    let u = &w^[i..hi];\n    let painted = bump(output: u, mark: i);\n",
     ] {
         let source = SHIFTING_ORIGIN_SOURCE.replace("{write}", write);
-        assert!(
-            matches!(
-                denied(source.as_bytes(), "shifted", 2),
-                LoopDenial::SharedWrite { .. }
-            ),
-            "{write}"
-        );
+        overlapping(source.as_bytes(), "shifted");
     }
 }
 
@@ -669,7 +602,7 @@ fn a_reslice_of_a_proved_range_inherits_its_partition() {
 /// rather than starting a search.
 #[test]
 fn a_stride_computed_from_the_current_index_is_not_loop_invariant() {
-    let source = RUNTIME_PARTITION_SOURCE
+    let source = uncertified_partition()
         .replace(
             "  let stride = width + padding;\n  let cells = 6_u64 * stride;\n  let total = cells + base;",
             "  let cells = 96_u64;\n  let total = cells + base;",
@@ -682,10 +615,7 @@ fn a_stride_computed_from_the_current_index_is_not_loop_invariant() {
             "    invariant bounded: end <= total {\n      use stride times (i + 1_u64 <= 6_u64);\n    }",
             "    invariant bounded: end <= total;",
         );
-    assert!(matches!(
-        denied(source.as_bytes(), "partition", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "partition");
 }
 
 /// The compute programs under `tests/programs/compute` are not owned by this
@@ -698,10 +628,10 @@ fn runtime_stencil_rows_retain_adjacent_range_permission() {
     let rows = loops(&table, "stencil");
     assert_eq!(rows.len(), 4);
     for row in [&rows[0], &rows[2], &rows[3]] {
-        assert_eq!(row.verdict, LoopVerdict::PermittedEligible, "{row:?}");
+        assert_eq!(row.verdict, Verdict::Granted, "{row:?}");
         assert_eq!(row.actualization, Some(LoopActualization::IndependentMap));
     }
-    assert!(matches!(rows[1].verdict, LoopVerdict::Denied(_)));
+    assert!(!rows[1].verdict.is_granted());
 }
 
 /// As above: the blocked compute helpers are whole-program evidence owned by
@@ -714,14 +644,11 @@ fn blocked_compute_helpers_retain_partition_permission_around_local_recurrences(
     let stages = loops(&prefix, "prefix");
     assert_eq!(stages.len(), 3);
     for stage in [&stages[0], &stages[2]] {
-        assert_eq!(stage.verdict, LoopVerdict::PermittedEligible, "{stage:?}");
+        assert_eq!(stage.verdict, Verdict::Granted, "{stage:?}");
         assert_eq!(stage.actualization, Some(LoopActualization::IndependentMap));
     }
-    assert!(matches!(stages[1].verdict, LoopVerdict::Denied(_)));
-    assert!(matches!(
-        loops(&prefix, "scan_block")[0].verdict,
-        LoopVerdict::Denied(_)
-    ));
+    assert!(!stages[1].verdict.is_granted());
+    assert!(!loops(&prefix, "scan_block")[0].verdict.is_granted());
 
     let histogram = permission_of(include_bytes!(
         "../../../../tests/programs/compute/histogram.wf"
@@ -729,13 +656,11 @@ fn blocked_compute_helpers_retain_partition_permission_around_local_recurrences(
     let stages = loops(&histogram, "histogram");
     assert_eq!(stages.len(), 2);
     for stage in stages {
-        assert_eq!(stage.verdict, LoopVerdict::PermittedEligible, "{stage:?}");
+        assert_eq!(stage.verdict, Verdict::Granted, "{stage:?}");
         assert_eq!(stage.actualization, Some(LoopActualization::IndependentMap));
     }
-    assert!(matches!(
-        loops(&histogram, "count_block")[0].verdict,
-        LoopVerdict::Denied(_)
-    ));
+    // Each iteration adds to one counter, which one operation accumulates.
+    assert_eq!(loops(&histogram, "count_block")[0].verdict, Verdict::Granted);
 }
 
 /// The reduction: a counted loop over a pure callee, folding one accumulator
@@ -769,11 +694,6 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
     let judged = permitted(source, "main");
     assert_eq!(judged.combines, vec!["+wrap"]);
-    assert_eq!(
-        judged.split_advice,
-        SplitAdvice::None,
-        "a permitted loop needs no rewrite advice"
-    );
 }
 
 /// A checked local invariant is erased before execution. It contributes no
@@ -790,7 +710,7 @@ fn a_local_invariant_in_the_body_has_no_runtime_footprint() {
 }
 "#;
     let judged = permitted(source, "main");
-    assert_eq!(judged.verdict, LoopVerdict::PermittedEligible);
+    assert_eq!(judged.verdict, Verdict::Granted);
     assert_eq!(judged.combines, vec!["+wrap"]);
     assert!(matches!(
         judged.actualization,
@@ -954,7 +874,7 @@ fn nested_counted_loops_are_each_judged_on_their_own_terms() {
     let judged = loops(&table, "main");
     assert_eq!(judged.len(), 2, "one verdict per loop: {judged:?}");
     for level in judged {
-        assert_eq!(level.verdict, LoopVerdict::PermittedEligible);
+        assert_eq!(level.verdict, Verdict::Granted);
         assert_eq!(level.combines, vec!["+wrap"]);
     }
 }
@@ -978,15 +898,12 @@ fn a_nested_map_is_granted_only_to_the_binder_in_its_retained_image() {
     let table = permission_of(source);
     let judged = loops(&table, "main");
     assert_eq!(judged.len(), 2);
-    assert_eq!(judged[0].verdict, LoopVerdict::PermittedEligible);
+    assert_eq!(judged[0].verdict, Verdict::Granted);
     assert_eq!(
         judged[0].actualization,
         Some(LoopActualization::IndependentMap)
     );
-    assert!(matches!(
-        denial(judged[1], 1),
-        LoopDenial::IndexedReduction { .. }
-    ));
+    assert!(left_overlapping(&judged[1]));
 }
 
 /// An explicit proof cannot name an unavailable premise. PRF-1 rejects the
@@ -996,7 +913,7 @@ fn an_unproved_source_premise_cannot_authorize_a_loop_subscript() {
     let source = br#"fn tally(src: &Slots<u64, 64>, limit: u64) -> result: u64 reads(src) {
   let spare = src^.len;
   invariant scaled_limit_fits: 4_u64 * limit <= 4_u64 * spare {
-    use 4 times (limit <= spare);
+    use (limit <= spare);
   }
   let total = 0_u64;
   for @sum (i in 0_u64..limit) {
@@ -1020,7 +937,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(issue.rule(), SemanticRule::Prf1);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedSourceProof { .. }
+            SemanticIssueKind::RejectedCertificate { .. }
         ));
     });
 }
@@ -1076,10 +993,7 @@ fn a_float_accumulator_is_denied_by_condition_one() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert!(matches!(
-        denied(source, "main", 1),
-        LoopDenial::NotAReduction { .. }
-    ));
+    overlapping(source, "main");
 
     // The identical loop over an integer accumulator is permitted, so the
     // refusal above is about the operation and not about the loop.
@@ -1101,10 +1015,7 @@ fn a_float_accumulator_is_denied_by_condition_one() {
 fn a_signed_saturating_accumulator_is_denied_by_condition_one() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/par2-neg-signed-saturating.wf");
-    assert!(matches!(
-        denied(source, "reduce", 1),
-        LoopDenial::NotAReduction { .. }
-    ));
+    overlapping(source, "reduce");
 }
 
 /// A fold hidden behind a pure callee is refused: the combine must be a
@@ -1127,10 +1038,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert!(matches!(
-        denied(source, "main", 1),
-        LoopDenial::NotAReduction { .. }
-    ));
+    overlapping(source, "main");
 }
 
 /// A scan carries a value no operation combines: the write reads nothing of
@@ -1145,10 +1053,7 @@ fn carried_state_that_is_no_reduction_is_denied_by_condition_one() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert!(matches!(
-        denied(source, "main", 1),
-        LoopDenial::NotAReduction { .. }
-    ));
+    overlapping(source, "main");
 }
 
 /// A whole-binding `set` of enclosing storage carries state across iterations
@@ -1168,10 +1073,7 @@ fn a_set_of_enclosing_storage_is_denied_by_condition_one() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert!(matches!(
-        denied(source, "main", 1),
-        LoopDenial::NotAReduction { .. }
-    ));
+    overlapping(source, "main");
 }
 
 /// An accumulator read a second time makes the iterations order-dependent:
@@ -1187,10 +1089,7 @@ fn an_accumulator_read_outside_its_combine_is_denied_by_condition_one() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let LoopDenial::AccumulatorRead { reads, .. } = denied(source, "main", 1) else {
-        panic!("expected a read-count denial");
-    };
-    assert_eq!(reads, 2);
+    overlapping(source, "main");
 }
 
 /// The read count walks the *subscript* of a write target too.
@@ -1215,10 +1114,7 @@ fn an_accumulator_read_in_a_write_subscript_is_denied_by_condition_one() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let LoopDenial::AccumulatorRead { reads, .. } = denied(source, "main", 1) else {
-        panic!("expected a read-count denial");
-    };
-    assert_eq!(reads, 3, "the guard, the subscript, and the combine");
+    overlapping(source, "main");
 }
 
 /// A reference to the accumulator formed in the body is an occurrence of that
@@ -1235,16 +1131,13 @@ fn a_reference_to_the_accumulator_is_a_read_of_it() {
   for @sum (i in 0_u64..16_u64) {
     let view = &total;
     let seen = view^;
-    let bumped = seen +wrap i;
+    let bumped = seen +wrap 1_u64;
     set total = total +wrap i;
   }
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let LoopDenial::AccumulatorRead { reads, .. } = denied(source, "main", 1) else {
-        panic!("expected a read-count denial");
-    };
-    assert_eq!(reads, 2, "the formation and the combine");
+    overlapping(source, "main");
 
     // A reference taken *after* the loop is outside the body, so the same
     // reduction stays permitted: the count is per body, never per function.
@@ -1262,10 +1155,10 @@ fn a_reference_to_the_accumulator_is_a_read_of_it() {
     permitted(after, "main");
 }
 
-/// Two accumulators are refused, and this is the one refusal the split advice
-/// outlives: a hand-written recursion may return an aggregate.
+/// Each accumulated cell is judged by its own row, so a loop may accumulate
+/// several [PAR-4].
 #[test]
-fn two_accumulators_are_denied_by_condition_one_and_keep_the_split_advice() {
+fn two_cells_accumulated_by_different_rows_are_permitted() {
     let source = b"fn main() -> status: std::process::ExitStatus pure {
   let total = 0_u64;
   let mask = 0_u64;
@@ -1276,17 +1169,7 @@ fn two_accumulators_are_denied_by_condition_one_and_keep_the_split_advice() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let table = permission_of(source);
-    let judged = only_loop(&table, "main");
-    let LoopDenial::ManyAccumulators { accumulators } = denial(judged, 1) else {
-        panic!("expected an accumulator-count denial");
-    };
-    assert_eq!(*accumulators, 2);
-    assert_eq!(
-        judged.split_advice,
-        SplitAdvice::Eligible,
-        "the rewrite is still available"
-    );
+    let judged = permitted(source, "main");
     assert_eq!(judged.combines, vec!["+wrap", "ior"]);
 }
 
@@ -1310,11 +1193,8 @@ fn a_nested_endpoint_reading_the_accumulator_denies_only_the_outer_loop() {
     let table = permission_of(source);
     let judged = loops(&table, "main");
     assert_eq!(judged.len(), 2);
-    assert!(matches!(
-        denial(judged[0], 1),
-        LoopDenial::AccumulatorRead { .. }
-    ));
-    assert_eq!(judged[1].verdict, LoopVerdict::PermittedEligible);
+    assert!(left_overlapping(&judged[0]));
+    assert_eq!(judged[1].verdict, Verdict::Granted);
 }
 
 // ----------------------------------------------------------------------
@@ -1344,10 +1224,10 @@ fn a_proven_counted_binder_element_map_is_permitted() {
 }
 
 /// Slots use direct logical-to-physical offsets, while a Ring adds its
-/// runtime head and wraps modulo capacity [WIN-1]. The same proved counted
-/// index is therefore an independent element map only for Slots [PAR-2].
+/// runtime head and wraps modulo capacity [WIN-1]. Two offsets proved distinct
+/// are two elements of either [OWN-7], so both loops are permitted.
 #[test]
-fn a_ring_subscript_is_not_an_affine_element_map() {
+fn a_ring_subscript_is_an_element_map_as_a_slots_is() {
     let source = b"fn slots_map() -> result: u64 pure {
   let values = array_filled::<u64, 4>(value: 0_u64);
   let slots = slots_from_array::<u64, 4>(values: values);
@@ -1372,11 +1252,9 @@ fn ring_map() -> result: u64 pure {
     let table = permission_of(source);
     assert_eq!(
         only_loop(&table, "slots_map").verdict,
-        LoopVerdict::PermittedEligible
+        Verdict::Granted
     );
-    let ring = only_loop(&table, "ring_map");
-    assert!(matches!(denial(ring, 2), LoopDenial::SharedWrite { .. }));
-    assert_eq!(ring.actualization, None);
+    assert_eq!(only_loop(&table, "ring_map").verdict, Verdict::Granted);
 }
 
 /// Permission consumes the offset's exact checked value rather than its
@@ -1402,46 +1280,6 @@ fn a_copied_affine_binder_element_map_is_permitted() {
     );
 }
 
-/// The permission result above must come from checked OP-4 evidence, not from
-/// recognizing the source expression again. The retained outcome records the
-/// exact coefficient and constant computed at that program point.
-#[test]
-fn op4_retains_the_affine_index_map_consumed_by_parallel_permission() {
-    let source = b"fn main() -> status: std::process::ExitStatus pure {
-  let out = array_filled::<u64, 128>(value: 0_u64);
-  for @fill (i in 0_u64..64_u64) {
-    let step = i;
-    let slot = step * 2_u64;
-    set out[slot] = i;
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-";
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the affine map fixture must check: {outcome:?}");
-        };
-        let main = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main is checked");
-        let maps = main
-            .entailment
-            .obligations
-            .iter()
-            .find(|outcome| outcome.family == super::super::entailment::ObligationFamily::Bounds)
-            .expect("the mapped subscript has one OP-4 outcome")
-            .affine_index_maps
-            .as_slice();
-        let [map] = maps else {
-            panic!("the discharged OP-4 site must retain one active-loop image: {maps:?}");
-        };
-        assert_eq!(map.coefficient, 2);
-        assert_eq!(map.constant, 0);
-    });
-}
 
 /// A constant image has coefficient zero and is not injective. OP-4 proves
 /// the element access itself; the indexed family still denies a plain store.
@@ -1456,10 +1294,7 @@ fn a_zero_coefficient_element_map_is_denied() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert!(matches!(
-        denied(source, "main", 1),
-        LoopDenial::IndexedReduction { .. }
-    ));
+    overlapping(source, "main");
 }
 
 /// Snapshotting the thin pointer for an admitted element map never grants a
@@ -1492,21 +1327,15 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert!(matches!(
-        denied(source, "replace_owner", 1),
-        LoopDenial::NotAReduction { .. }
-    ));
-    assert!(matches!(
-        denied(source, "grow_owner", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source, "replace_owner");
+    overlapping(source, "grow_owner");
 }
 
 /// Two injective maps do not automatically have disjoint images across
-/// iterations. The fixed rule therefore requires every write site on one
-/// mapped root to carry the same coefficient and constant.
+/// iterations. An even and an odd position never meet; `i` and `i + 1` of two
+/// iterations do.
 #[test]
-fn two_different_affine_maps_of_one_root_are_denied() {
+fn two_affine_maps_of_one_root_that_never_meet_are_permitted() {
     let source = b"fn main() -> status: std::process::ExitStatus pure {
   let out = array_filled::<u64, 128>(value: 0_u64);
   for @fill (i in 0_u64..64_u64) {
@@ -1518,10 +1347,11 @@ fn two_different_affine_maps_of_one_root_are_denied() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert!(matches!(
-        denied(source, "main", 1),
-        LoopDenial::IndexedReduction { .. }
-    ));
+    permitted(source, "main");
+    let meeting = String::from_utf8(source.to_vec())
+        .expect("the program is text")
+        .replace("i * 2_u64", "i * 1_u64");
+    overlapping(meeting.as_bytes(), "main");
 }
 
 /// Repeating one mapped write is harmless: one iteration may update its own
@@ -1568,7 +1398,7 @@ fn a_same_index_read_modify_write_is_permitted() {
     );
 }
 
-/// [PAR-2, MSR-2] the mapped root's descriptor is disjoint from every
+/// [PAR-2, STATE-1] the mapped root's descriptor is disjoint from every
 /// admitted element write, including when a helper's row reads it.
 #[test]
 fn mapped_root_measure_reads_are_permitted() {
@@ -1578,7 +1408,7 @@ fn mapped_root_measure_reads_are_permitted() {
     let table = permission_of(source);
     for function in ["guarded_slots", "guarded_array", "helper_slots"] {
         let judged = only_loop(&table, function);
-        assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{function}");
+        assert_eq!(judged.verdict, Verdict::Granted, "{function}");
         assert_eq!(
             judged.actualization,
             Some(LoopActualization::IndependentMap),
@@ -1595,10 +1425,7 @@ fn a_whole_root_helper_row_still_denies_a_mapped_write() {
     let source =
         include_str!("../../../../tests/conformance/cases/par2-pos-affine-element-measure-read.wf")
             .replace("reads(a.len)", "reads(a)");
-    assert!(matches!(
-        denied(source.as_bytes(), "helper_slots", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source.as_bytes(), "helper_slots");
 }
 
 #[test]
@@ -1617,10 +1444,7 @@ fn a_written_range_origin_may_be_measured_inside_the_body() {
 fn appending_beside_an_affine_element_write_still_denies() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/par2-neg-affine-element-append.wf");
-    assert!(matches!(
-        denied(source, "append_while_mapping", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source, "append_while_mapping");
 }
 
 /// A measure read does not cover an element read with a different map.
@@ -1641,14 +1465,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert!(matches!(
-        denied(source, "update", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source, "update");
 }
 
 /// A measure inside an element belongs to that element's storage, rather
-/// than to the mapped root's unchanged descriptor [MSR-2].
+/// than to the mapped root's unchanged descriptor [STATE-1].
 #[test]
 fn nested_measures_still_require_the_same_element_map() {
     let source = r#"fn update(a: &Array<Array<u64, 2>, 4>) -> result: unit writes(a) {
@@ -1670,10 +1491,7 @@ fn main() -> status: std::process::ExitStatus pure {
         Some(LoopActualization::IndependentMap)
     );
     let shifted = source.replace("let size = a^[i].len;", "let size = a^[next].len;");
-    assert!(matches!(
-        denied(shifted.as_bytes(), "update", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(shifted.as_bytes(), "update");
 }
 
 /// The direct owned-Array measure form is admitted beside a same-map read.
@@ -1710,10 +1528,7 @@ fn a_whole_collection_read_still_denies_a_same_map_update() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert!(matches!(
-        denied(source, "main", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source, "main");
 }
 
 /// A writable reference parameter is one source place. Once OP-4 proves `i` is
@@ -1780,7 +1595,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     let table = permission_of(shifted.as_bytes());
     let judged = only_loop(&table, "update");
-    assert!(matches!(denial(judged, 2), LoopDenial::SharedWrite { .. }));
+    assert!(left_overlapping(judged));
     assert_eq!(judged.actualization, None);
 }
 
@@ -1893,7 +1708,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(issue.rule(), SemanticRule::Prf1);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedSourceProof { .. }
+            SemanticIssueKind::RejectedCertificate { .. }
         ));
     });
 }
@@ -1920,33 +1735,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert!(matches!(
-        denied(source, "main", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source, "main");
 }
 
-/// An exact affine value is insufficient when OP-4 cannot prove the subscript
-/// is inside the collection. The dark entry lets this test inspect that
-/// fail-closed permission verdict without changing ordinary source acceptance.
-#[test]
-fn an_unproved_counted_binder_element_map_remains_denied() {
-    let source = b"fn main() -> status: std::process::ExitStatus pure {
-  let out = array_filled::<u64, 64>(value: 0_u64);
-  for @fill (i in 0_u64..64_u64) {
-    let slot = i + 1_u64;
-    set out[slot] = i;
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-";
-    let table = dark_permission_of(source);
-    assert!(matches!(
-        denial(only_loop(&table, "main"), 1),
-        LoopDenial::IndexedReduction { reason, .. } if reason.contains("OP-4")
-    ));
-    assert_eq!(only_loop(&table, "main").actualization, None);
-}
 
 /// An unavailable affine map now consults the indexed family. A plain store
 /// still denies, under its update-only condition rather than the old
@@ -1964,10 +1755,7 @@ fn a_non_injective_store_is_denied_by_the_indexed_update_condition() {
 ";
     let table = permission_of(source);
     let judged = only_loop(&table, "main");
-    assert!(matches!(
-        denial(judged, 1),
-        LoopDenial::IndexedReduction { .. }
-    ));
+    assert!(left_overlapping(judged));
     assert_eq!(judged.actualization, None);
 }
 
@@ -1987,7 +1775,7 @@ fn a_stencil_is_denied_by_condition_two() {
 ";
     let table = permission_of(source);
     let judged = only_loop(&table, "main");
-    assert!(matches!(denial(judged, 2), LoopDenial::SharedWrite { .. }));
+    assert!(left_overlapping(judged));
     assert_eq!(judged.actualization, None);
 }
 
@@ -2017,10 +1805,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    assert!(matches!(
-        denied(source, "main", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(source, "main");
 }
 
 /// The two spellings of one call statement: its result bound by `let`, and
@@ -2034,22 +1819,12 @@ fn call_statement_forms(template: &str) -> [String; 2] {
 }
 
 /// What a loop verdict says, without the node paths two spellings of one
-/// statement necessarily differ in: the denied condition, the actualization,
-/// the accumulator operations, and the split advice.
-type VerdictShape = (
-    Option<u8>,
-    Option<LoopActualization>,
-    Vec<&'static str>,
-    (&'static str, usize),
-);
+/// statement necessarily differ in: whether it is granted, the actualization
+/// and the accumulating rows.
+type VerdictShape = (bool, Option<LoopActualization>, Vec<&'static str>);
 
-fn verdict_shape(judged: &LoopPermission) -> VerdictShape {
-    (
-        judged.verdict.denied_condition(),
-        judged.actualization,
-        judged.combines.clone(),
-        split_advice::advice_shape(&judged.split_advice),
-    )
+fn verdict_shape(judged: &JudgedLoop) -> VerdictShape {
+    (judged.verdict.is_granted(), judged.actualization, judged.combines.clone())
 }
 
 /// Judges both spellings of one call statement and returns the one shape
@@ -2096,9 +1871,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let (condition, actualization, combines, _) =
+    let (granted, actualization, combines) =
         same_verdict_for_both_call_forms(template, "main");
-    assert_eq!(condition, None, "both spellings must be permitted");
+    assert!(granted, "both spellings must be permitted");
     assert_eq!(combines, vec!["+wrap"]);
     assert!(matches!(
         actualization,
@@ -2127,7 +1902,12 @@ fn rows(width: u64) -> result: Box<Array<u64>> pure contract {
 } {
   let cells = 3_u64 * width;
   let values = box_array_filled::<u64>(count: cells, value: 0_u64);
-  for (r in 0_u64..3_u64) {
+  for (
+    r in 0_u64..3_u64,
+    apart(a, b) {
+      use width times (a + 1_u64 <= b);
+    }
+  ) {
     let start = r * width;
     let end = start + width;
     invariant bounded: end <= cells {
@@ -2144,8 +1924,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let (condition, actualization, _, _) = same_verdict_for_both_call_forms(template, "rows");
-    assert_eq!(condition, None, "both spellings must be permitted");
+    let (granted, actualization, _) = same_verdict_for_both_call_forms(template, "rows");
+    assert!(granted, "both spellings must be permitted");
     assert_eq!(actualization, Some(LoopActualization::IndependentMap));
 }
 
@@ -2201,8 +1981,8 @@ fn main() -> status: std::process::ExitStatus pure {
             "the discarded Box must be a releasing expression statement: {body:?}"
         );
     });
-    let (condition, _, combines, _) = same_verdict_for_both_call_forms(template, "main");
-    assert_eq!(condition, None, "both spellings must be permitted");
+    let (granted, _, combines) = same_verdict_for_both_call_forms(template, "main");
+    assert!(granted, "both spellings must be permitted");
     assert_eq!(combines, vec!["+wrap"]);
 }
 
@@ -2228,14 +2008,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let (condition, actualization, _, _) = same_verdict_for_both_call_forms(template, "main");
-    assert_eq!(condition, Some(2));
+    let (granted, actualization, _) = same_verdict_for_both_call_forms(template, "main");
+    assert!(!granted);
     assert_eq!(actualization, None);
     let [_, discarded] = call_statement_forms(template);
-    assert!(matches!(
-        denied(discarded.as_bytes(), "main", 2),
-        LoopDenial::SharedWrite { .. }
-    ));
+    overlapping(discarded.as_bytes(), "main");
 }
 
 // ----------------------------------------------------------------------
@@ -2278,10 +2055,7 @@ fn main(factory: &std::io::HandleFactory, root: &std::fs::DirectoryRead) -> resu
   return unit;
 }
 "#;
-    assert!(matches!(
-        denied(source, "main", 5),
-        LoopDenial::WaitingCall { .. }
-    ));
+    assert_eq!(excluded(source, "main"), Exclusion::MayWait);
 }
 
 /// The direct PRE-1 declaration's ordinary factory, input and destination
@@ -2305,10 +2079,7 @@ fn a_direct_read_state_transition_writes_enclosing_storage() {
   return unit;
 }
 "#;
-    assert!(matches!(
-        denied(source, "main", 5),
-        LoopDenial::WaitingCall { .. }
-    ));
+    assert_eq!(excluded(source, "main"), Exclusion::MayWait);
 }
 
 // ----------------------------------------------------------------------
@@ -2331,10 +2102,7 @@ fn a_break_out_of_the_loop_is_denied_by_condition_four() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let LoopDenial::Exit { edge } = denied(source, "main", 4) else {
-        panic!("expected an exit denial");
-    };
-    assert_eq!(edge, "a break");
+    assert_eq!(excluded(source, "main"), Exclusion::Leaves);
 }
 
 /// A `break` naming an *enclosing* loop leaves this one too, while a `break`
@@ -2357,10 +2125,7 @@ fn a_break_to_an_enclosing_loop_is_denied_while_an_inner_break_is_not() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let LoopDenial::Exit { edge } = denied(outward, "main", 4) else {
-        panic!("expected an exit denial");
-    };
-    assert_eq!(edge, "a break");
+    assert_eq!(excluded(outward, "main"), Exclusion::Leaves);
 
     let inward = b"fn main() -> status: std::process::ExitStatus pure {
   let total = 0_u64;
@@ -2401,10 +2166,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let LoopDenial::Exit { edge } = denied(source, "walk", 4) else {
-        panic!("expected an exit denial");
-    };
-    assert_eq!(edge, "a return");
+    assert_eq!(excluded(source, "walk"), Exclusion::Leaves);
 }
 
 /// A `give` that delivers into a value initializer the *body* opens leaves
@@ -2468,10 +2230,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let LoopDenial::Exit { edge } = denied(source, "scan_until", 4) else {
-        panic!("expected an exit denial");
-    };
-    assert_eq!(edge, "a give");
+    assert_eq!(excluded(source, "scan_until"), Exclusion::Leaves);
 
     // The same loop with the give removed is permitted, so the refusal is
     // about the edge and not about the shape.
@@ -2523,10 +2282,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    let LoopDenial::Exit { edge } = denied(source, "tally", 4) else {
-        panic!("expected an exit denial");
-    };
-    assert_eq!(edge, "a propagate");
+    assert_eq!(excluded(source, "tally"), Exclusion::Leaves);
 }
 
 // ----------------------------------------------------------------------
@@ -2582,7 +2338,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let table = permission_of(source);
     let judged = only_loop(&table, "main");
-    assert_eq!(judged.verdict, LoopVerdict::PermittedEligible);
+    assert_eq!(judged.verdict, Verdict::Granted);
     assert_eq!(judged.combines, vec!["+wrap"]);
     assert!(matches!(
         judged.actualization,
@@ -2615,16 +2371,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let table = permission_of(source);
     let judged = only_loop(&table, "main");
-    let LoopVerdict::Denied(LoopDenial::AccumulatorRead { reads, .. }) = &judged.verdict else {
-        panic!(
-            "a guard and guarded subscript reading the accumulator must refuse, got {:?}",
-            judged.verdict
-        );
-    };
-    assert_eq!(
-        *reads, 3,
-        "the guard read and its guarded subscript both count beside the combine's"
-    );
+    assert!(left_overlapping(judged), "{:?}", judged.verdict);
 }
 
 /// A callee whose branch proves its own subscript is a normal pure call in the
@@ -2654,7 +2401,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let table = permission_of(source);
     let judged = only_loop(&table, "main");
-    assert_eq!(judged.verdict, LoopVerdict::PermittedEligible);
+    assert_eq!(judged.verdict, Verdict::Granted);
     assert!(
         judged.actualization.is_some(),
         "a permitted loop over a proof-complete callee still carries its fold"
@@ -2765,11 +2512,11 @@ fn main() -> status: std::process::ExitStatus pure {
     .map(|source| {
         let table = permission_of(source);
         let judged = only_loop(&table, "tally");
-        (judged.verdict.clone(), judged.combines.clone())
+        (judged.verdict.is_granted(), judged.combines.clone())
     });
     assert_eq!(
         verdicts[0],
-        (LoopVerdict::PermittedEligible, vec!["+wrap"]),
+        (true, vec!["+wrap"]),
         "the structurally bounded loop is permitted"
     );
     assert_eq!(
@@ -3012,11 +2759,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn element_maps_on_overlapping_roots_deny() {
     for function in ["inner_root_inside_outer", "whole_row_beside_inner"] {
-        let refused = denied(ELEMENT_SUBTREE_SOURCE.as_bytes(), function, 2);
-        assert!(
-            matches!(refused, LoopDenial::SharedWrite { .. }),
-            "{function}: {refused:?}"
-        );
+        overlapping(ELEMENT_SUBTREE_SOURCE.as_bytes(), function);
     }
 }
 
@@ -3032,20 +2775,18 @@ fn accesses_below_one_mapped_element_are_in_the_element_family() {
     }
 }
 
+/// Two fields of two elements are two places [OWN-7]; one element every
+/// iteration names, or the whole run, is not told from an iteration's own.
 #[test]
 fn an_element_subtree_access_still_denies_what_reaches_another_element() {
-    for function in [
-        "read_other",
-        "two_maps",
-        "other_argument_unmapped",
-        "whole_beside",
-    ] {
-        let refused = denied(ELEMENT_SUBTREE_SOURCE.as_bytes(), function, 2);
-        assert!(
-            matches!(refused, LoopDenial::SharedWrite { .. }),
-            "{function}: {refused:?}"
-        );
-    }
+    let table = permission_of(ELEMENT_SUBTREE_SOURCE.as_bytes());
+    let expected = [
+        ("read_other", true),
+        ("two_maps", true),
+        ("other_argument_unmapped", false),
+        ("whole_beside", false),
+    ];
+    assert_eq!(expected.map(|(name, _)| (name, only_loop(&table, name).verdict.is_granted())), expected);
 }
 
 /// [PAR-2, TYPE-9] a segment subscript is an element of the `Segments` place
@@ -3129,11 +2870,7 @@ fn a_loop_filling_its_own_segment_is_an_independent_map() {
 #[test]
 fn a_segment_loop_denies_the_whole_run_another_map_and_an_unmapped_offset() {
     for function in ["beside_all", "next_segment", "indirect"] {
-        let refused = denied(SEGMENTS_SOURCE.as_bytes(), function, 2);
-        assert!(
-            matches!(refused, LoopDenial::SharedWrite { .. }),
-            "{function}: {refused:?}"
-        );
+        overlapping(SEGMENTS_SOURCE.as_bytes(), function);
     }
 }
 
@@ -3199,8 +2936,8 @@ fn indexed_operations_and_scalar_composition_are_permitted() {
         ),
     ] {
         let judged = permitted(source, "reduce");
-        assert_eq!(judged.combines, vec![combine]);
-        assert_eq!(judged.split_advice, SplitAdvice::None);
+        // The scalar case accumulates an array's cells and a scalar.
+        assert!(matches!(judged.combines.as_slice(), [one] | [one, _] if *one == combine), "{judged:?}");
         assert!(judged.actualization.is_some());
         assert_eq!(judged.indexed.len(), 1);
         let super::super::IndexedFamilyKind::Reduce { op } = judged.indexed[0].kind else {
@@ -3227,7 +2964,7 @@ fn indexed_storage_shapes_and_repeated_updates_share_the_rule() {
         let judged = only_loop(&table, name);
         assert_eq!(
             judged.verdict,
-            LoopVerdict::PermittedEligible,
+            Verdict::Granted,
             "{name}: {judged:?}"
         );
         assert!(judged.actualization.is_some());
@@ -3239,81 +2976,34 @@ fn indexed_storage_shapes_and_repeated_updates_share_the_rule() {
     );
 }
 
+/// Whether the loop of each `(case, program, granted)` is granted, all at once.
+fn judged_as(cases: &[(&str, &[u8], bool)]) {
+    let expected = cases.iter().map(|(case, _, granted)| (*case, *granted)).collect::<Vec<_>>();
+    let judged = cases
+        .iter()
+        .map(|(case, source, _)| (*case, only_loop(&permission_of(source), "reduce").verdict.is_granted()))
+        .collect::<Vec<_>>();
+    assert_eq!(judged, expected);
+}
+
+/// [PAR-4] a read of an accumulated cell whose value reaches nothing but its
+/// own next value is a read of the old value, however the program spells it;
+/// a read that decides something else, a second operation or a write of
+/// another value is none.
 #[test]
-fn indexed_denials_name_the_failed_condition_after_ordinary_checking() {
-    for (source, reason_fragment) in [
-        (
-            include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-prefix-read.wf")
-                .as_slice(),
-            "every occurrence",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-check-before-update.wf"
-            )
-            .as_slice(),
-            "every occurrence",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-subscript-read.wf"
-            )
-            .as_slice(),
-            "every occurrence",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-contribution-read.wf"
-            )
-            .as_slice(),
-            "contribution",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-mixed-operations.wf"
-            )
-            .as_slice(),
-            "one fixed operation",
-        ),
-        (
-            include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mixed-write.wf")
-                .as_slice(),
-            "each indexed write",
-        ),
-        (
-            include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-length-change.wf")
-                .as_slice(),
-            "length changes",
-        ),
-        (
-            include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-wrong-cell.wf")
-                .as_slice(),
-            "target's subscripted place",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-wrong-operation.wf"
-            )
-            .as_slice(),
-            "admitted set",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-range-formation.wf"
-            )
-            .as_slice(),
-            "every occurrence",
-        ),
-    ] {
-        let refused = denied(source, "reduce", 1);
-        let LoopDenial::IndexedReduction { reason, .. } = refused else {
-            panic!("expected the indexed condition, got {refused:?}");
-        };
-        assert!(
-            reason.contains(reason_fragment),
-            "{reason_fragment}: {reason}"
-        );
-    }
+fn an_indexed_accumulator_is_read_only_for_its_own_next_value() {
+    judged_as(&[
+        ("prefix-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-prefix-read.wf").as_slice(), true),
+        ("check-before-update", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-check-before-update.wf").as_slice(), false),
+        ("subscript-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-subscript-read.wf").as_slice(), false),
+        ("contribution-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-contribution-read.wf").as_slice(), true),
+        ("mixed-operations", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mixed-operations.wf").as_slice(), false),
+        ("mixed-write", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mixed-write.wf").as_slice(), false),
+        ("length-change", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-length-change.wf").as_slice(), false),
+        ("wrong-cell", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-wrong-cell.wf").as_slice(), false),
+        ("wrong-operation", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-wrong-operation.wf").as_slice(), false),
+        ("range-formation", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-range-formation.wf").as_slice(), true),
+    ]);
 }
 
 #[test]
@@ -3329,7 +3019,7 @@ fn indexed_histogram_and_extrema_carry_private_root_contracts() {
         let judged = only_loop(&table, name);
         assert_eq!(
             judged.verdict,
-            LoopVerdict::PermittedEligible,
+            Verdict::Granted,
             "{name}: {judged:?}"
         );
         assert!(judged.actualization.is_some());
@@ -3367,10 +3057,7 @@ fn continue_keeps_the_counted_update_but_an_outer_continue_leaves_the_range() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let LoopDenial::Exit { edge } = denied(outward, "main", 4) else {
-        panic!("expected the counted-loop exit denial");
-    };
-    assert_eq!(edge, "a continue to an enclosing loop");
+    assert_eq!(excluded(outward, "main"), Exclusion::Leaves);
 }
 
 const PAGED_SOURCE: &str = r#"fn fill(page: &[u64]) -> result: unit writes(page) {
@@ -3487,7 +3174,7 @@ fn indexed_measures_temporaries_and_unsigned_saturation_are_permitted() {
             let judged = only_loop(&table, name);
             assert_eq!(
                 judged.verdict,
-                LoopVerdict::PermittedEligible,
+                Verdict::Granted,
                 "{name}: {judged:?}"
             );
             assert_eq!(judged.combines, vec![combine], "{name}");
@@ -3501,34 +3188,25 @@ fn indexed_measures_temporaries_and_unsigned_saturation_are_permitted() {
     }
 }
 
+/// [PAR-4] a temporary between the read and the write of a cell changes
+/// nothing about which values reach which.
 #[test]
-fn indexed_temporary_denials_report_the_temporary_contract() {
-    for (source, reason_fragment) in [
-        (include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-twice.wf").as_slice(), "used exactly once"),
-        (include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-borrow.wf").as_slice(), "used exactly once"),
-        (include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-rebound.wf").as_slice(), "immutable"),
-        (include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-root-write.wf").as_slice(), "single-use temporary"),
-        (include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-root-read.wf").as_slice(), "single-use temporary"),
-        (include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-index-write.wf").as_slice(), "single-use temporary"),
-        (include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-contribution-write.wf").as_slice(), "single-use temporary"),
-        (include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-chain.wf").as_slice(), "single-use temporary"),
-    ] {
-        let refused = denied(source, "reduce", 1);
-        let LoopDenial::IndexedReduction { reason, .. } = refused else {
-            panic!("expected an indexed temporary denial, got {refused:?}");
-        };
-        assert!(reason.contains(reason_fragment), "{reason_fragment}: {reason}");
-        assert!(!reason.contains("constant mark"), "{reason}");
-    }
+fn a_temporary_between_the_read_and_the_write_is_followed_by_its_value() {
+    judged_as(&[
+        ("temporary-twice", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-twice.wf").as_slice(), true),
+        ("temporary-borrow", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-borrow.wf").as_slice(), true),
+        ("temporary-rebound", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-rebound.wf").as_slice(), true),
+        ("temporary-root-write", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-root-write.wf").as_slice(), true),
+        ("temporary-root-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-root-read.wf").as_slice(), true),
+        ("temporary-index-write", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-index-write.wf").as_slice(), false),
+        ("temporary-contribution-write", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-contribution-write.wf").as_slice(), true),
+        ("temporary-chain", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-temporary-chain.wf").as_slice(), true),
+    ]);
 }
 
 #[test]
 fn a_page_index_and_a_logical_index_are_different_parallel_maps() {
-    let refused = denied(PAGED_SOURCE.as_bytes(), "mixed", 2);
-    assert!(
-        matches!(refused, LoopDenial::SharedWrite { .. }),
-        "{refused:?}"
-    );
+    overlapping(PAGED_SOURCE.as_bytes(), "mixed");
 }
 
 #[test]
@@ -3541,7 +3219,7 @@ fn disjoint_paged_runs_are_proved_range_partitions() {
     let table = permission_of(PAGED_SOURCE.as_bytes());
     let overlapping = only_loop(&table, "overlapping");
     assert!(
-        matches!(overlapping.verdict, LoopVerdict::Denied(_)),
+        !overlapping.verdict.is_granted(),
         "runs [i, i + 2) of two iterations overlap: {overlapping:?}"
     );
 }
@@ -3571,14 +3249,14 @@ fn indexed_marks_and_record_fields_retain_their_family_contracts() {
         }
     ));
     let table = permission_of(include_bytes!(
-        "../../../../tests/conformance/cases/par2-pos-indexed-fields.wf"
+        "../../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf"
     ));
     let maps = only_loop(&table, "different_maps");
-    assert_eq!(maps.verdict, LoopVerdict::PermittedEligible);
+    assert_eq!(maps.verdict, Verdict::Granted);
     assert_eq!(maps.indexed.len(), 2);
     let families = loops(&table, "reduce");
-    let judged = families[0];
-    assert_eq!(judged.verdict, LoopVerdict::PermittedEligible);
+    let judged = &families[0];
+    assert_eq!(judged.verdict, Verdict::Granted);
     assert_eq!(judged.indexed.len(), 2);
     assert_eq!(judged.indexed[0].root, judged.indexed[1].root);
     assert_eq!(judged.indexed[0].fields, vec![1]);
@@ -3597,62 +3275,17 @@ fn indexed_marks_and_record_fields_retain_their_family_contracts() {
     ));
 }
 
+/// [PAR-4] one value every write of a cell writes is its mark. A cell that is
+/// marked and read is refused.
 #[test]
-fn indexed_marks_and_fields_deny_mixed_updates_and_root_reads() {
-    for (case, source, expected) in [
-        (
-            "mark-constants",
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-mark-constants.wf"
-            )
-            .as_slice(),
-            "one fixed operation or one constant",
-        ),
-        (
-            "mark-operation",
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-mark-operation.wf"
-            )
-            .as_slice(),
-            "one fixed operation or one constant",
-        ),
-        (
-            "mark-subscript-read",
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-mark-subscript-read.wf"
-            )
-            .as_slice(),
-            "every occurrence",
-        ),
-        (
-            "field-whole-write",
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-field-whole-write.wf"
-            )
-            .as_slice(),
-            "integer or Bool cell",
-        ),
-        (
-            "field-sibling-read",
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-field-sibling-read.wf"
-            )
-            .as_slice(),
-            "every occurrence",
-        ),
-    ] {
-        let table = permission_of(source);
-        let judged = only_loop(&table, "reduce");
-        assert!(
-            matches!(judged.verdict, LoopVerdict::Denied(_)),
-            "{case} must be denied, got {:?}",
-            judged.verdict
-        );
-        let LoopDenial::IndexedReduction { reason, .. } = denial(judged, 1) else {
-            panic!("{case} must be denied by the indexed reduction rule");
-        };
-        assert!(reason.contains(expected), "{case}: {reason}");
-    }
+fn indexed_marks_and_fields_are_judged_by_the_values_written() {
+    judged_as(&[
+        ("mark-constants", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mark-constants.wf").as_slice(), true),
+        ("mark-operation", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mark-operation.wf").as_slice(), true),
+        ("mark-subscript-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-mark-subscript-read.wf").as_slice(), false),
+        ("field-whole-write", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-field-whole-write.wf").as_slice(), true),
+        ("field-sibling-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-field-sibling-read.wf").as_slice(), true),
+    ]);
 }
 
 #[test]
@@ -3662,7 +3295,7 @@ fn indexed_copied_cell_shapes_are_permitted() {
     let table = permission_of(source);
     for function in ["reduce", "copied_direct"] {
         let judged = only_loop(&table, function);
-        assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
+        assert_eq!(judged.verdict, Verdict::Granted, "{judged:?}");
         assert_eq!(judged.combines, vec!["+wrap"]);
         assert_eq!(judged.indexed.len(), 1);
         assert!(judged.indexed[0].calls.is_empty());
@@ -3682,8 +3315,9 @@ fn indexed_calls_retain_family_substitutions_and_ledger_wording() {
             ("composed", "forward"),
             ("nested_owner", "mark"),
         ] {
-            let judged = only_loop(&program.data.permission, function);
-            assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
+            let table = program.data.permission.clone();
+            let judged = only_loop(&table, function);
+            assert_eq!(judged.verdict, Verdict::Granted, "{judged:?}");
             assert_eq!(judged.combines, vec!["ior"]);
             assert_eq!(judged.indexed.len(), 1);
             let family = &judged.indexed[0];
@@ -3715,8 +3349,9 @@ fn indexed_calls_retain_family_substitutions_and_ledger_wording() {
                 vec![mapped]
             );
         }
-        let paired = only_loop(&program.data.permission, "two_roots");
-        assert_eq!(paired.verdict, LoopVerdict::PermittedEligible, "{paired:?}");
+        let table = program.data.permission.clone();
+        let paired = only_loop(&table, "two_roots");
+        assert_eq!(paired.verdict, Verdict::Granted, "{paired:?}");
         assert_eq!(paired.indexed.len(), 2);
         assert_eq!(paired.indexed[0].calls[0].argument, 0);
         assert_eq!(paired.indexed[1].calls[0].argument, 1);
@@ -3724,188 +3359,32 @@ fn indexed_calls_retain_family_substitutions_and_ledger_wording() {
             paired.indexed[0].calls[0].call,
             paired.indexed[1].calls[0].call
         );
-        assert!(
-            program
-                .data
-                .permission_ledger
-                .iter()
-                .any(|line| line.text.contains("indexed reductions under ior"))
-        );
     });
 }
 
+/// [PAR-4] the same of a copy of the old value, and through a helper whose
+/// body only accumulates; a helper that calls itself is read no further.
 #[test]
-fn copied_cells_and_helper_calls_deny_the_first_failed_indexed_condition() {
-    for (source, expected) in [
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-twice.wf"
-            )
-            .as_slice(),
-            "copy must be immutable and used exactly once",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-root-read.wf"
-            )
-            .as_slice(),
-            "no intervening root access",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-wrong-cell.wf"
-            )
-            .as_slice(),
-            "target's subscripted place",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-helper-check-before-update.wf"
-            )
-            .as_slice(),
-            "every occurrence",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-helper-unsummarized.wf"
-            )
-            .as_slice(),
-            "each indexed write",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-helper-argument-read.wf"
-            )
-            .as_slice(),
-            "every other argument",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-helper-mixed-operations.wf"
-            )
-            .as_slice(),
-            "one fixed operation or one constant",
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-helper-recursive.wf"
-            )
-            .as_slice(),
-            "acyclic",
-        ),
-    ] {
-        let LoopDenial::IndexedReduction { reason, .. } = denied(source, "reduce", 1) else {
-            panic!("expected the indexed-family condition");
-        };
-        assert!(reason.contains(expected), "{expected}: {reason}");
-    }
+fn copied_cells_and_helper_calls_accumulate_by_what_the_values_reach() {
+    judged_as(&[
+        ("copied-cell-twice", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-twice.wf").as_slice(), true),
+        ("copied-cell-root-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-root-read.wf").as_slice(), true),
+        ("copied-cell-wrong-cell", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-wrong-cell.wf").as_slice(), false),
+        ("helper-check-before-update", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-check-before-update.wf").as_slice(), false),
+        ("helper-unsummarized", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-unsummarized.wf").as_slice(), false),
+        ("helper-argument-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-argument-read.wf").as_slice(), true),
+        ("helper-mixed-operations", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-mixed-operations.wf").as_slice(), false),
+        ("helper-recursive", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-recursive.wf").as_slice(), false),
+    ]);
 }
 
-#[test]
-fn indexed_summary_cache_reuses_successes_and_cycle_denials_per_parameter() {
-    use super::super::permission::{PermissionSignature, Program};
-    for (source, recursive) in [
-        (
-            include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf")
-                .as_slice(),
-            false,
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/par2-neg-indexed-helper-recursive.wf"
-            )
-            .as_slice(),
-            true,
-        ),
-    ] {
-        with_semantics(source, |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("{outcome:?}");
-            };
-            let functions = &checked.data.functions;
-            let signatures = functions
-                .iter()
-                .map(|function| PermissionSignature {
-                    name: function.name.clone(),
-                    decision_cell: false,
-                    parameter_declarations: function
-                        .parameters
-                        .iter()
-                        .map(|p| p.declaration)
-                        .collect(),
-                    parameter_modes: function.parameters.iter().map(|p| p.mode).collect(),
-                    // Release pricing does not participate in indexed summaries.
-                    parameter_releases: vec![false; function.parameters.len()],
-                    reads: function.declared_state_reads.clone(),
-                    writes: function.declared_state_writes.clone(),
-                })
-                .collect::<Vec<_>>();
-            let program = Program::new(functions, &signatures);
-            let function = functions
-                .iter()
-                .find(|f| f.name == if recursive { "mark" } else { "forward" })
-                .unwrap();
-            let first = program.indexed_summaries.get(&program, function.id, 0);
-            if recursive {
-                assert!(first.as_ref().unwrap_err().reason.contains("acyclic"));
-            } else {
-                assert_eq!(first.as_ref().unwrap().len(), 1);
-            }
-            assert_eq!(
-                program.indexed_summaries.computations.get(),
-                if recursive { 1 } else { 2 }
-            );
-            let repeated = program.indexed_summaries.get(&program, function.id, 0);
-            assert_eq!(first, repeated);
-            assert_eq!(
-                program.indexed_summaries.computations.get(),
-                if recursive { 1 } else { 2 }
-            );
-            let other = program.indexed_summaries.get(&program, function.id, 1);
-            assert!(other.unwrap_err().reason.contains("reference parameter"));
-            assert_eq!(
-                program.indexed_summaries.computations.get(),
-                if recursive { 2 } else { 3 }
-            );
-            if !recursive {
-                let paired = functions.iter().find(|f| f.name == "paired").unwrap();
-                let before = program.indexed_summaries.computations.get();
-                let left = program
-                    .indexed_summaries
-                    .get(&program, paired.id, 0)
-                    .unwrap();
-                let right = program
-                    .indexed_summaries
-                    .get(&program, paired.id, 1)
-                    .unwrap();
-                assert_eq!(left[0].root.binding(), Some(paired.parameters[0].binding));
-                assert_eq!(right[0].root.binding(), Some(paired.parameters[1].binding));
-                assert_eq!(program.indexed_summaries.computations.get(), before + 2);
-                assert_eq!(
-                    program
-                        .indexed_summaries
-                        .get(&program, paired.id, 0)
-                        .unwrap(),
-                    left
-                );
-                assert_eq!(program.indexed_summaries.computations.get(), before + 2);
-            }
-        });
-    }
-}
 
 #[test]
 fn indexed_helper_aliases_require_one_operation_per_resolved_family() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/par2-neg-indexed-helper-aliased-operations.wf"
     );
-    let LoopDenial::IndexedReduction { reason, .. } = denied(source, "reduce", 1) else {
-        panic!("expected the indexed-family condition");
-    };
-    assert!(
-        reason.contains("one fixed operation or one constant"),
-        "{reason}"
-    );
+    overlapping(source, "reduce");
 }
 
 #[test]
@@ -3923,13 +3402,7 @@ fn indexed_direct_aliases_require_one_operation_per_resolved_family() {
         "double_cell(p: second);",
         "set second^[0_u64] = second^[0_u64] *wrap 2_u64;",
     );
-    let LoopDenial::IndexedReduction { reason, .. } = denied(source.as_bytes(), "reduce", 1) else {
-        panic!("expected the indexed-family condition");
-    };
-    assert!(
-        reason.contains("one fixed operation or one constant"),
-        "{reason}"
-    );
+    overlapping(source.as_bytes(), "reduce");
 }
 
 #[test]
@@ -3937,28 +3410,28 @@ fn indexed_helper_aliases_cannot_hide_ordinary_root_occurrences() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/par2-neg-indexed-helper-aliased-read.wf"
     );
-    let LoopDenial::IndexedReduction { reason, .. } = denied(source, "reduce", 1) else {
-        panic!("expected the indexed-family condition");
-    };
-    assert!(reason.contains("every occurrence"), "{reason}");
+    overlapping(source, "reduce");
 }
 
 #[test]
-fn indexed_compatible_aliases_share_families_and_allow_disjoint_fields() {
+fn indexed_compatible_aliases_share_families() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
     let table = permission_of(source);
+    // The helper's row writes the whole cells, the field another operation
+    // accumulates included, and each cell has one operation [PAR-4].
+    for name in ["fields", "fields_reversed"] {
+        assert!(left_overlapping(only_loop(&table, name)), "{name}");
+    }
     for (name, families, calls) in [
         ("calls", 1, 2),
         ("direct", 1, 0),
-        ("fields", 2, 1),
-        ("fields_reversed", 2, 1),
         ("mixed", 1, 1),
     ] {
         let judged = only_loop(&table, name);
         assert_eq!(
             judged.verdict,
-            LoopVerdict::PermittedEligible,
+            Verdict::Granted,
             "{name}: {judged:?}"
         );
         assert_eq!(judged.indexed.len(), families, "{name}");
@@ -3985,11 +3458,9 @@ fn indexed_aliased_roots_require_identical_or_disjoint_resolved_places() {
      .replace("double_cell(p: second);", "add_one(p: second);")
      .replace("return cells[0_u64];", "return cells[0_u64][0_u64];")
      .replace("let observed = reduce();", "let observed = reduce(choice: 0_u64);");
-    let LoopDenial::IndexedReduction { reason, .. } = denied(source.as_bytes(), "reduce", 1) else {
-        panic!("expected the indexed-family condition");
-    };
-    assert!(
-        reason.contains("one fixed resolved storage path"),
-        "{reason}"
-    );
+    permitted(source.as_bytes(), "reduce");
+    // Under two operations, whether the two are one cell decides.
+    let mixed = source.replace("add_one(p: second);", "double_cell(p: second);");
+    assert_ne!(mixed, source);
+    overlapping(mixed.as_bytes(), "reduce");
 }

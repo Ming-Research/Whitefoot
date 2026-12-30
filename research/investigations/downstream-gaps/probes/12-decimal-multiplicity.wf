@@ -1,0 +1,15 @@
+fn probe(at: u64, count: u64) -> r: unit pure contract {
+  requires at < count;
+  requires count <= 1000_u64;
+} {
+  let start = at * 3_u64;
+  let total = count * 3_u64;
+  invariant within: start + 3_u64 <= total {
+    use 3 times (at + 1_u64 <= count);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

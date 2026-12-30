@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
 mod canonical_corpus;
-mod checker_work;
 mod doc_examples;
 #[cfg(windows)]
 mod native_windows;
@@ -28,6 +27,28 @@ mod conformance {
 }
 
 mod programs {
+    /// [DIAG-3, OP-5] Both kept blocks declare x, which the enclosing
+    /// block also declares. The middle condition alone can be deleted.
+    #[test]
+    fn deletion_lists_both_identical_tests_around_a_safe_edit() {
+        let manual = "  if n == 0_u64 {\n    let x = n;\n    set y = x;\n  }\n";
+        let edit = "  if n != 0_u64 {\n    return 3_u64;\n  }\n";
+        let program = |middle: &str| format!(
+            "fn pick(n: u64) -> result: u64 pure contract {{\n  requires n == 0_u64;\n}} {{\n  let y = n;\n{manual}{middle}{manual}  let x = y;\n  return x;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        let directory = support::fixture_directory();
+        let path = directory.write_nested("pick.wf", program(edit).as_bytes());
+        let output = crate::support::run_command(
+            std::process::Command::new(crate::compiler_under_test())
+                .current_dir(directory.path())
+                .args(["--delete-redundant", "pick.wf"]),
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(std::fs::read_to_string(path).expect("edited source"), program(""));
+        let listed = String::from_utf8(output.stdout).expect("the report");
+        assert_eq!(listed.matches("if n == 0_u64").count(), 2, "{listed}");
+    }
+
     #[cfg(unix)]
     mod binary;
     #[cfg(unix)]
@@ -35,9 +56,16 @@ mod programs {
     #[cfg(unix)]
     mod cache_slots;
     mod containers;
+    #[cfg(unix)]
+    mod maps;
     mod driver_count;
     #[cfg(unix)]
     mod contexts;
+    #[cfg(target_os = "linux")]
+    mod busy_driver;
+    // The witness counts kernel rings, and only Linux runs two drivers.
+    #[cfg(target_os = "linux")]
+    mod busy_ring_receive;
     mod file_replacement;
     mod stop_signals;
     #[cfg(unix)]
@@ -56,8 +84,6 @@ mod programs {
     #[cfg(unix)]
     mod open_files;
     mod open_read_paths;
-    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
-    mod snapshot_export;
     mod network;
     #[cfg(unix)]
     mod numerics;

@@ -1,4 +1,5 @@
-import Whitefoot
+import Whitefoot.PointReading
+import Whitefoot.Statements
 
 /-!
 # Scripts that drive the machine's own transitions
@@ -18,6 +19,8 @@ namespace Probe
 open Kernel
 
 abbrev Pt := Nat × Nat
+
+instance : PointReading Pt := {}
 
 /-- Code whose functions are lists of probe rows; function 0 is the entry. -/
 structure Script where
@@ -55,7 +58,7 @@ def handleOf (k : ObjId → Row Pt) : Held → Row Pt
 
 /-- The code an execution ended with. -/
 def exitOf : Outcome Pt → Option Int
-  | .ended (.owned (.agg _ _ (.full (.int _ _ c) .nil))) _ => some c
+  | .ended [(.owned (.agg _ _ (.full (.int _ _ c) .nil)))] _ => some c
   | _ => none
 
 /-- The trace of a run. -/
@@ -264,7 +267,7 @@ def racing : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .read (v a "r") fun h =>
       match h with
-      | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
+      | .ref p _ => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
       | _ => .outside "not a reference",
     fun _ => .finish (.ret []) ]
 ]⟩
@@ -297,7 +300,7 @@ def reduction : Script := ⟨[
       | _, _ => .outside "not a cell" ],
   [ fun a => .read (v a "c") fun r => .read (v a "m") fun k =>
       match r, k with
-      | .ref c, .ref m => .read c fun x =>
+      | .ref c _, .ref m _ => .read c fun x =>
         match x with
         | .owned w => .write c (.owned (tens w (u8 3))) (.write m (.owned (Owned.bool true))
             (.finish (.goto (1, 1))))
@@ -306,7 +309,7 @@ def reduction : Script := ⟨[
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "c") fun r =>
       match r with
-      | .ref c => .read c fun x =>
+      | .ref c _ => .read c fun x =>
         match x with
         | .owned w => .write c (.owned (tens w (u8 4))) (.finish (.goto (2, 1)))
         | _ => .outside "not a cell"

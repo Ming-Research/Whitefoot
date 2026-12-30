@@ -9,7 +9,8 @@ The only built-in exchange is the two-place swap; replacing a place's value whil
 - replaced: Refusing whole-binding exchange on places of slice type and arena type was on main; the owner changed it, because neither is a type any more, so no value carries the static origin set or the confinement the refusal protected.
 
 ### decision field-move-consumes-the-owner
-A move out of a field consumes the whole owner and releases its other affine parts, and a remaining linear part refuses the move unless it is taken in the same destructuring.
+A field or payload move consumes the whole owner and releases its remaining affine parts, and is refused if any enclosing type declares `nodrop` or any remaining part is linear.
+- replaced: Allowing a field move whenever all remaining parts had drop was on main; the architect changed it for the owner, because a visible field could then end a declared `nodrop` value without whole destructuring or transfer to a consuming operation.
 - rejected: an agent proposed a partial move that leaves the owner alive with one part missing; the owner rejected it, because a partly moved owner is a hole under another name, while a whole-owner consume keeps every place a program can name wholly present or gone.
 
 ### decision no-move-out-of-a-slot

@@ -1,0 +1,8 @@
+fn call(m: &ConcurrentHashMap<Box<u64>>, first: &[u8], second: &[u8]) -> result: unit reads(first), reads(second), writes(m) {
+  swap(first: &m^[first], second: &m^[second]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

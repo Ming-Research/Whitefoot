@@ -1,8 +1,6 @@
 //! Runtime value uses shared by capture selection, CFG transfer, storage and emission.
 
-use super::{
-    IrArrayRoot, IrDrop, IrDropSubject, IrInstruction, IrOperation, IrTerminator, IrValueId,
-};
+use super::{IrDrop, IrDropSubject, IrInstruction, IrOperation, IrTerminator, IrValueId};
 
 fn copied(value: &IrValueId) -> IrValueId {
     *value
@@ -99,11 +97,13 @@ macro_rules! operation_operands {
     ($operation:expr, $iter:ident, $value:path) => {
         match $operation {
             IrOperation::Constant(_)
+            | IrOperation::UnusedReference
             | IrOperation::ConstantAddress { .. }
             | IrOperation::Window
             | IrOperation::ContextJoin { .. }
-            | IrOperation::SnapshotAtomicBegin
-            | IrOperation::SnapshotAtomicEnd
+            | IrOperation::StatementOpen { .. }
+            | IrOperation::StatementBegin { .. }
+            | IrOperation::StatementEnd { .. }
             | IrOperation::SharedNew { .. }
             | IrOperation::DecisionCellNew { .. }
             | IrOperation::TableEntrySlot { .. }
@@ -115,7 +115,6 @@ macro_rules! operation_operands {
             | IrOperation::TableHoldWhole { .. }
             | IrOperation::TableHoldTake { .. }
             | IrOperation::TableHoldRelease { .. }
-            | IrOperation::EntriesRecord { .. }
             | IrOperation::WatchBegin { .. }
             | IrOperation::WatchPark { .. } => Vec::new(),
             IrOperation::Call { arguments, .. }
@@ -130,7 +129,6 @@ macro_rules! operation_operands {
             | IrOperation::ArrayFill { value, .. }
             | IrOperation::FullArrayConversion { value }
             | IrOperation::BoxNew { value, .. }
-            | IrOperation::BoxTake { value, .. }
             | IrOperation::BoxDeref { value, .. }
             | IrOperation::RuntimeBoxPayload { owner: value, .. }
             | IrOperation::RuntimeBoxOwner { payload: value, .. }
@@ -144,20 +142,19 @@ macro_rules! operation_operands {
             | IrOperation::SharedAcquire { object: value }
             | IrOperation::SharedTake { object: value }
             | IrOperation::SharedUnlock { object: value, .. }
-            | IrOperation::ConcurrentHashMapNew {
+            | IrOperation::MapNew {
                 capacity: value, ..
             }
+            | IrOperation::MapSettle { table: value }
+            | IrOperation::MapTakeContents { table: value }
+            | IrOperation::MapClear { table: value }
             | IrOperation::AtomicGroupTarget { object: value, .. }
             | IrOperation::ConcurrentHashMapCount { table: value }
-            | IrOperation::ConcurrentHashMapClear { table: value }
             | IrOperation::TableHoldBegin { table: value, .. }
-            | IrOperation::TableHoldKey { key: value, .. }
-            | IrOperation::TableHoldKeys { set: value, .. }
-            | IrOperation::TableHoldSlot {
-                position: value, ..
-            }
             | IrOperation::KeySetNew { capacity: value }
             | IrOperation::KeySetBytes { set: value }
+            | IrOperation::EntriesCount { entries: value }
+            | IrOperation::EntriesSet { entries: value }
             | IrOperation::WatchTable { table: value, .. } => vec![$value(value)],
             // A wake test reads its state, field addresses and captured
             // operands where the watch registers.
@@ -171,14 +168,15 @@ macro_rules! operation_operands {
             IrOperation::TableHeldEntries {
                 table, set: key, ..
             }
+            | IrOperation::MapOwnEntries {
+                table, set: key, ..
+            }
+            | IrOperation::MapOwnEntry { table, key, .. }
             | IrOperation::TableHeldEntry { table, key, .. }
             | IrOperation::TableLockEntry { table, key, .. } => vec![$value(table), $value(key)],
-            IrOperation::EntriesFill {
-                entries,
-                position,
-                set,
-                ..
-            } => vec![$value(entries), $value(position), $value(set)],
+            IrOperation::EntriesSlot { entries, offset } => {
+                vec![$value(entries), $value(offset)]
+            }
             IrOperation::KeySetInsert { set, key } => vec![$value(set), $value(key)],
             IrOperation::ConcurrentHashMapScan {
                 table,
@@ -202,10 +200,7 @@ macro_rules! operation_operands {
             IrOperation::KeySetReadKey { set, index, out } => {
                 vec![$value(set), $value(index), $value(out)]
             }
-            IrOperation::ArrayIndex { root, offset, .. } => match root {
-                IrArrayRoot::Value(value) => vec![$value(value), $value(offset)],
-                IrArrayRoot::Constant(_) => vec![$value(offset)],
-            },
+            IrOperation::ArrayIndex { root, offset, .. } => vec![$value(root), $value(offset)],
             IrOperation::BufferFill { length, value, .. } => vec![$value(length), $value(value)],
             IrOperation::SegmentsFill { lengths, value, .. } => {
                 vec![$value(lengths), $value(value)]
@@ -216,9 +211,7 @@ macro_rules! operation_operands {
             IrOperation::PagedPageLen { .. } => vec![],
             IrOperation::PagedPage { paged, index } => vec![$value(paged), $value(index)],
             IrOperation::SegmentSlice { segments, index } => vec![$value(segments), $value(index)],
-            IrOperation::BufferMeasure { buffer } | IrOperation::SliceFromBuffer { buffer } => {
-                vec![$value(buffer)]
-            }
+            IrOperation::SliceFromBuffer { buffer } => vec![$value(buffer)],
             IrOperation::ContainerMeasure { container, .. } => vec![$value(container)],
             IrOperation::RunIndex { run, offset, .. } => vec![$value(run), $value(offset)],
             IrOperation::RunBoundary { run, value, .. } => std::iter::once($value(run))
@@ -226,7 +219,7 @@ macro_rules! operation_operands {
                 .collect(),
             IrOperation::RunTaken { run, .. }
             | IrOperation::RunClear { run }
-            | IrOperation::SliceFromRun { run } => {
+            | IrOperation::SliceFromRun { run, .. } => {
                 vec![$value(run)]
             }
             IrOperation::RunShift { run, index, .. } => vec![$value(run), $value(index)],
@@ -249,7 +242,6 @@ macro_rules! operation_operands {
             } => {
                 vec![$value(slice), $value(start), $value(end)]
             }
-            IrOperation::BufferIndex { buffer, offset, .. } => vec![$value(buffer), $value(offset)],
             IrOperation::BufferProbeSkip {
                 buffer,
                 index,
@@ -299,8 +291,7 @@ macro_rules! operation_operands {
                 | super::IrPlaceStep::EnumVariant { .. } => vec![$value(address)],
                 super::IrPlaceStep::RunElement { offset, .. }
                 | super::IrPlaceStep::ArrayElement { offset, .. }
-                | super::IrPlaceStep::BufferElement { offset, .. }
-                | super::IrPlaceStep::EntriesElement { offset } => {
+                | super::IrPlaceStep::BufferElement { offset, .. } => {
                     vec![$value(address), $value(offset)]
                 }
             },

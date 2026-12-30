@@ -1,0 +1,25 @@
+nocopy struct Owner {
+  content: Box<u64>;
+}
+
+fn probe(s: &Segments<Owner>, other: &Owner) -> result: u64 writes(s), writes(other) {
+  doc "REF-2, OP-11: the exchange writes one^[0] whole, and saved names a field of it through all.";
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  let saved = &all^[0_u64].content;
+  swap(first: &one^[0_u64], second: other);
+  return saved^.inner;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -4,9 +4,6 @@ use core::fmt;
 /// also addresses the build cache's records.
 pub(crate) mod sha256;
 
-/// The redesigned specification's rule order, rejection lines and rule map.
-pub(crate) mod draft;
-
 /// The SHA-256 identity of one exact kernel specification.
 #[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SpecHash([u8; 32]);
@@ -38,30 +35,6 @@ impl fmt::Display for SpecHash {
         }
         Ok(())
     }
-}
-
-/// The rules a unit is formed and judged under.
-///
-/// The active specification's rules are the acceptance path: the command
-/// line, every cache and every public entry use them. The redesigned
-/// specification drafted in `spec/next/` has no authority before the switch;
-/// its rules run beside the active ones only where a test or the verdict
-/// ledger names them, through entries that take no cache. Today the two
-/// differ in shared state and in relation formation. In shared state an
-/// atomic statement holds one shared object, a `ConcurrentHashMap<V>` is an
-/// ordinary value made by `map_new`, and an atomic block that rebinds its
-/// binding leaves the state's type invariants unproved at each edge that
-/// leaves it [REL-6]. A relation the draft does not form is rejected where
-/// it is written [REL-5], with the reason and its repair.
-#[doc(hidden)]
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub enum RuleSet {
-    /// The active specification's rules.
-    #[default]
-    Active,
-    /// The draft specification's shared-state and relation-formation rules,
-    /// beside the active ones.
-    Draft,
 }
 
 /// Repository-relative stable paths of the active kernel specification's two

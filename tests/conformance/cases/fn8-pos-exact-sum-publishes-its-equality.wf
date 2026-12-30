@@ -1,0 +1,19 @@
+fn takes(sum: u64, a: u64, b: u64) -> result: unit pure contract {
+  requires a <= 255_u64;
+  requires b <= 255_u64;
+  requires sum == a + b;
+} {
+  return unit;
+}
+
+fn probe(p: u8, q: u8) -> result: unit pure {
+  let a = cvt::<u8, u64>(p);
+  let b = cvt::<u8, u64>(q);
+  let total = a + b;
+  takes(sum: total, a: a, b: b);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

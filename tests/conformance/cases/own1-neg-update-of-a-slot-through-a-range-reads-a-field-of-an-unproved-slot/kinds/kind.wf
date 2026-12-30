@@ -1,0 +1,5 @@
+fn make_row(width: u64) -> made: Row pure {
+  let bytes = slots_new::<u8, 2>();
+  let made = Row(width: width, bytes: move bytes);
+  return move made;
+}

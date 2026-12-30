@@ -1,4 +1,9 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.MemberLineage
+import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.ConcurrencyProof.MemberPlaceSources
 
 /-! # Protection of prospective accesses and pending reduction targets (#1032)
 
@@ -25,35 +30,42 @@ private theorem preserves (frame : MemberPlaceFrame) {start m : Machine P} {y : 
   exact frame C P c env u v s p (appendPath reached before) step
     (apart u v s before step after outside)
 
+/-- No outside step changes a binding of an activation below the member. -/
+theorem MemberHistory.bindingOutside {start m : Machine P} {y : StrandId} {k : MemberKey}
+    {st : Strand P} (hist : MemberHistory c env start m y k st) (frame : MemberPlaceFrame)
+    {a : ActId} (own : y <+: a.1) (name : String) :
+    OutsidePreserves c env start m y (Place.binding a name) := by
+  obtain ⟨_, starter, path, step, _⟩ := hist.birth
+  apply preserves frame (path.tail (s := .strand starter) step)
+  intro u v s before move after outside
+  obtain ⟨same, apart⟩ := (hist.outside u v s before move after outside).2 a own
+  rintro (⟨e, he, b, hb, _, overlap⟩ | ⟨act, label, root, changed⟩)
+  · rw [apart e he b hb name] at overlap
+    cases overlap
+  · change Root.binding a name = Root.binding act label at root
+    cases root
+    exact changed same
+
 /-- The member's own frame is protected before we know which of its
 references the next row uses. -/
 private theorem bindingsAgree (frame : MemberPlaceFrame) {start m n : Machine P}
     {y : StrandId} {k : MemberKey} {st : Strand P} (hist : MemberHistory c env start m y k st)
     (pos : MemberPosition c env m y k st start n) : MemberBindingsAgree m n st := by
   intro f fs frames name
-  obtain ⟨_, starter, path, step, rest, _⟩ := pos.birth
+  obtain ⟨_, _, _, _, rest, _⟩ := pos.birth
   obtain ⟨t, ht, _, _, acts, _⟩ := hist.live m rest (.refl m)
   have eq : t = st := Option.some.inj (ht.symm.trans pos.strand)
   subst t
   have own := (acts f (by rw [frames]; exact List.mem_cons_self)).1
   obtain ⟨solo, _, _, agree⟩ := pos.control
-  apply agree (Place.binding f.act name) (by trivial)
-  apply preserves frame (path.tail (s := .strand starter) step)
-  intro u v s before move after outside
-  obtain ⟨same, apart⟩ := (hist.outside u v s before move after outside).2 f.act own
-  rintro (⟨e, he, a, ha, _, overlap⟩ | ⟨act, label, root, changed⟩)
-  · rw [apart e he a ha name] at overlap
-    cases overlap
-  · change Root.binding f.act name = Root.binding act label at root
-    cases root
-    exact changed same
+  exact agree (Place.binding f.act name) (by trivial) (hist.bindingOutside frame own name)
 
 /-- The need and the conditional store comparison refer to the same
 isolated strand, even if the need has no access event. -/
 private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (pos : MemberPosition c env m y k st start n) {p : Place} (need : MemberNeeds c env n y p)
     (kept : OutsidePreserves c env start m y p ∧
-      ∀ o, p.root = .frozen o → FrozenRetained m n o) : PlaceAgrees m.store n.store p := by
+      ∀ o, (p.root = .frozen o ∨ p.root = .word o) → ObjectRetained m n o) : PlaceAgrees m.store n.store p := by
   obtain ⟨t, ht, _, agree⟩ := pos.control
   obtain ⟨r, hr, storage, _⟩ := need
   have eq : r = t := Option.some.inj (hr.symm.trans ht)
@@ -61,14 +73,15 @@ private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {s
   refine agree p ?_ kept.1
   unfold MemberRetained
   cases root : p.root with
-  | frozen o => exact kept.2 o root
+  | frozen o => exact kept.2 o (.inl root)
+  | word o => exact kept.2 o (.inr root)
   | _ => exact storage
 
 /-- A mark can write and an operation also reads, even with no
 contributions. Both use the target selected by the starter. -/
-private theorem reductionPlace (st : Strand P) (cl : Cell) (a : Access)
+private theorem reductionPlace (st : Strand P) (cl : CellPart) (a : Access)
     (h : a ∈ cl.reductionAccesses st.reach) : a.place = st.reached cl.cell := by
-  cases family : cl.family <;> simp [Cell.reductionAccesses, family] at h
+  cases family : cl.family <;> simp [CellPart.reductionAccesses, family] at h
   · rcases h with rfl | rfl <;> rfl
   · subst a
     rfl
@@ -89,8 +102,7 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
       intro p need kind
       refine agrees pos need ⟨preserves frame (path.tail (s := .strand starter) step) (apart p need kind), ?_⟩
       intro o root
-      rw [root] at kind
-      exact False.elim kind
+      rcases root with root | root <;> (rw [root] at kind; exact False.elim kind)
     have kept := objects C P Q c env J V den T m facts y k st start n hist pos src base
     intro p need
     cases root : p.root with
@@ -111,5 +123,9 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
     intro cl listed a access
     rw [reductionPlace b.starter cl a access]
     exact preserves frame (entry.tail (s := .strand b.starter.id) launch) (apart cl listed)
+
+theorem memberPlacesStable : MemberPlacesStable :=
+  memberPlacesStable_of memberPlaceFrame memberLineage memberPlaceSources memberOrdinaryPlaces
+    memberObjectPlaces
 
 end Kernel

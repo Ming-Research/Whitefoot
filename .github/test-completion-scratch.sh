@@ -76,7 +76,7 @@ got_b=$(resolved "$work/b")
 # than its sources and the rest of the case shows nothing.
 shared=$work/shared
 mkdir -p "$shared"
-programs="concurrent-map-test-copy-out concurrent-map-test-locked concurrent-map-test-collide concurrent-map-test-ignore-activity concurrent-map-test-refusal-continues"
+programs="concurrent-map-test-copy-out concurrent-map-test-locked concurrent-map-test-collide concurrent-map-test-ignore-activity concurrent-map-test-faults"
 targets=
 for name in $programs control; do
     : > "$shared/$name"

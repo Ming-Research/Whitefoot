@@ -35,11 +35,13 @@ mod frozen;
 mod generics;
 mod heap_alignment;
 mod heap_programs;
-mod indexed_reductions;
+pub(crate) mod indexed_reductions;
 mod integer_absolute;
 mod integer_conversion;
 mod integer_extended;
 mod integer_negation;
+mod large_value_semantics;
+mod large_values;
 mod layout_transfers;
 mod loop_split;
 mod match_dispatch;
@@ -48,7 +50,7 @@ mod parallel;
 /// Union-laid-out payload enums (compiler/payload-enum-layout).
 mod payload_enums;
 mod phases;
-/// Range references over the three storage origins [REF-4, STOR-1], and the
+/// Range references over the three storage origins [REF-4, TYPE-12], and the
 /// compute kernels that take a range of work.
 ///
 /// This module was `slices`. `Slice<T>` and `MutSlice<T>` are not types in
@@ -81,12 +83,13 @@ mod resource_enums;
 mod result_abi;
 mod shared_environment;
 mod shared_maps;
-mod snapshot;
 mod stack_ledger;
 mod storage_alias;
 mod system;
 mod tail_calls;
 mod target_frame;
+mod test_clock;
+mod unused_references;
 /// [TYPE-9]'s storage shapes and the cell as the backend emits them: their
 /// construction [OP-13], target qualification [STOR-6, OP-9] and
 /// compiler-derived release [STOR-3, WIN-3].
@@ -100,15 +103,17 @@ mod windows;
 // proofs are checked before lowering, so no backend latch or IR-mutation
 // path exists for them. Resource-record latch coverage remains in `exhaustion`.
 
+use std::collections::HashMap;
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, COMPLETION_BRIDGE_HEADER, COMPLETION_BRIDGE_SOURCE,
+    COMPLETION_BRIDGE_HEADER, COMPLETION_BRIDGE_SOURCE,
     COMPLETION_CONTRACT_HEADER, COMPLETION_FILE_ADAPTER_HEADER, COMPLETION_FILE_ADAPTER_SOURCE,
     COMPLETION_FILE_POSIX_HEADER, COMPLETION_FILE_POSIX_SOURCE, COMPLETION_LINUX_IO_URING_HEADER,
     COMPLETION_LINUX_IO_URING_SOURCE, COMPLETION_RUNTIME_SOURCE, COMPLETION_SOCKET_ADDRESS_HEADER,
@@ -230,7 +235,7 @@ fn emit_lowered(source: &[u8], overlap: OverlapLowering) -> String {
 }
 
 /// [`emit`] through the test-only checker entry that forces the
-/// arithmetic-mode dissolution switch on [OP-2, ENT-6], so the emitted
+/// arithmetic-mode dissolution switch on [OP-17, DER-1], so the emitted
 /// module of the v0.31 candidate judgment can be compared against the
 /// default v0.30 emission of the same source.
 fn emit_arithmetic_obligations(source: &[u8]) -> String {
@@ -241,7 +246,7 @@ fn emit_arithmetic_obligations(source: &[u8]) -> String {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -287,7 +292,7 @@ fn emit_arithmetic_obligations(source: &[u8]) -> String {
 }
 
 /// [`emit`] through the test-only checker entry that forces the division
-/// dissolution switch on [OP-2, ENT-6]. The shipped switch is on too, so this
+/// dissolution switch on [OP-17, DER-1]. The shipped switch is on too, so this
 /// entry emits from the same judgment as [`emit`] and records which judgment
 /// its callers mean.
 fn emit_division_obligations(source: &[u8]) -> String {
@@ -298,7 +303,7 @@ fn emit_division_obligations(source: &[u8]) -> String {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -415,13 +420,172 @@ fn build_executable(llvm: &str, directory: &Path) -> PathBuf {
     build_linked_executable(llvm, None, &[], directory)
 }
 
+type ScriptedObjectKey = (&'static str, Vec<String>);
+type ScriptedObjectSlot = Arc<OnceLock<Arc<[u8]>>>;
+
+/// Identical scripted units share object bytes within the test process.
+/// The embedded sources and headers, resolved clang and compile options
+/// are fixed. A unit with a custom body uses its own fresh build.
+#[derive(Default)]
+struct ScriptedRuntimeObjects(Mutex<HashMap<ScriptedObjectKey, ScriptedObjectSlot>>);
+
+impl ScriptedRuntimeObjects {
+    fn get_or_compile(
+        &self,
+        name: &'static str,
+        defines: &[String],
+        compile: impl FnOnce() -> Vec<u8>,
+    ) -> Arc<[u8]> {
+        let slot = Arc::clone(
+            self.0
+                .lock()
+                .expect("lock scripted objects")
+                .entry((name, defines.to_vec()))
+                .or_default(),
+        );
+        Arc::clone(slot.get_or_init(|| compile().into()))
+    }
+}
+
+#[test]
+fn scripted_runtime_objects_share_only_successful_identical_compiles() {
+    use std::sync::Barrier;
+    use std::sync::atomic::AtomicU8;
+
+    let objects = ScriptedRuntimeObjects::default();
+    let defines = ["FIRST=1".to_owned(), "SECOND=2".to_owned()];
+    let reversed = [defines[1].clone(), defines[0].clone()];
+    let compile_count = AtomicU8::new(0);
+    let compile = || vec![compile_count.fetch_add(1, Ordering::Relaxed)];
+    let together = Barrier::new(2);
+    let (first, second) = std::thread::scope(|scope| {
+        let request = || {
+            together.wait();
+            objects.get_or_compile("sched/core.c", &defines, compile)
+        };
+        let worker = scope.spawn(request);
+        (request(), worker.join().expect("second object request"))
+    });
+    assert!(
+        Arc::ptr_eq(&first, &second),
+        "identical requests share the object"
+    );
+    assert_eq!(compile_count.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        &*objects.get_or_compile("other/core.c", &defines, compile),
+        &[1]
+    );
+    assert_eq!(
+        &*objects.get_or_compile("sched/core.c", &reversed, compile),
+        &[2]
+    );
+    assert!(
+        std::panic::catch_unwind(|| {
+            objects.get_or_compile("failed.c", &defines, || panic!("failed compile"))
+        })
+        .is_err()
+    );
+    assert_eq!(
+        &*objects.get_or_compile("failed.c", &defines, compile),
+        &[3]
+    );
+    assert_eq!(compile_count.load(Ordering::Relaxed), 4);
+}
+
+#[test]
+fn scripted_library_bodies_stay_local_to_each_link() {
+    let llvm = r#"
+declare i32 @wf_test_scripted_body()
+declare i32 @wf__floor_run(i32, ptr)
+define i32 @main(i32 %argc, ptr %argv) {
+  %status = call i32 @wf__floor_run(i32 %argc, ptr %argv)
+  ret i32 %status
+}
+define i32 @wf__main_body(i32 %argc, ptr %argv) {
+  %status = call i32 @wf_test_scripted_body()
+  ret i32 %status
+}
+"#;
+    // Empty definitions share the object table with every other scripted test
+    // that interposes only the library body, so the units are built once.
+    for value in [17, 39] {
+        let directory = test_directory();
+        let fixture = format!("int wf_test_scripted_body(void) {{ return {value}; }}");
+        let executable = build_linked_executable_with_library_fixture(
+            llvm,
+            None,
+            &[],
+            &[],
+            &fixture,
+            &directory,
+        );
+        let contents: Vec<_> = directory
+            .read_dir()
+            .expect("list the native test directory")
+            .map(|entry| entry.expect("read a native test artifact").path())
+            .collect();
+        assert_eq!(
+            contents.as_slice(),
+            std::slice::from_ref(&executable),
+            "staged inputs are removed"
+        );
+        let output = Command::new(executable)
+            .bounded_output()
+            .expect("run the linked scripted body");
+        std::fs::remove_dir_all(directory).expect("remove scripted body test directory");
+        assert_eq!(output.status.code(), Some(value), "{output:?}");
+    }
+}
+
+fn compile_scripted_runtime_object(
+    name: &str,
+    directory: &Path,
+    defines: &[String],
+    object: &Path,
+) -> Vec<u8> {
+    let mut command = clang();
+    command.arg("-std=c11");
+    for define in defines {
+        command.arg(format!("-D{define}"));
+    }
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
+    let output = command
+        .arg("-pthread")
+        .arg("-I")
+        .arg(directory)
+        .arg("-I")
+        .arg(directory.join("completion"))
+        .arg("-x")
+        .arg(if name.ends_with(".ll") { "ir" } else { "c" })
+        .arg(directory.join(name))
+        .args(HOST_OPTIMIZATION_ARGUMENTS)
+        .arg("-c")
+        .arg("-o")
+        .arg(object)
+        .output()
+        .expect("compile scripted runtime unit");
+    assert!(
+        output.status.success(),
+        "clang rejected scripted runtime unit {name}:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::read(object).expect("read scripted runtime object")
+}
+
 fn append_runtime_units_with_library_defines(
     command: &mut Command,
     directory: &Path,
+    defines: &[String],
     library_defines: &[String],
     library_fixture: &str,
     needs_heap: bool,
-) -> Option<Vec<&'static str>> {
+) -> Vec<PathBuf> {
+    static OBJECTS: LazyLock<ScriptedRuntimeObjects> =
+        LazyLock::new(ScriptedRuntimeObjects::default);
+
     let units = [
         ("heap.c", crate::HEAP_SOURCE),
         ("ordinary_values.h", ORDINARY_VALUES_HEADER),
@@ -436,16 +600,6 @@ fn append_runtime_units_with_library_defines(
         ("completion/contract.h", COMPLETION_CONTRACT_HEADER),
         ("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
         ("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-        (
-            "completion/snapshot_export.h",
-            crate::SNAPSHOT_EXPORT_HEADER,
-        ),
-        ("completion/fork_capsule.h", crate::FORK_CAPSULE_HEADER),
-        (
-            "completion/snapshot_export.c",
-            crate::SNAPSHOT_EXPORT_SOURCE,
-        ),
-        ("completion/fork_capsule.c", crate::FORK_CAPSULE_SOURCE),
         ("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
         (
             "completion/socket_address.h",
@@ -484,7 +638,10 @@ fn append_runtime_units_with_library_defines(
             .expect("write ordinary library unit");
     }
     let custom_library = !library_defines.is_empty() || !library_fixture.is_empty();
-    let mut artifacts: Vec<_> = units.into_iter().map(|(name, _)| name).collect();
+    let mut artifacts: Vec<_> = units
+        .into_iter()
+        .map(|(name, _)| directory.join(name))
+        .collect();
     command
         .arg("-I")
         .arg(directory)
@@ -499,44 +656,13 @@ fn append_runtime_units_with_library_defines(
         {
             continue;
         }
-        if matches!(
-            name,
-            "completion/snapshot_export.c" | "completion/fork_capsule.c"
-        ) {
-            let object = directory.join(name).with_extension("o");
-            #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
-            let output = clang()
-                .args(HOST_OPTIMIZATION_ARGUMENTS)
-                .args(crate::RESTRICTED_CHILD_COMPILE_ARGUMENTS)
-                .arg("-std=c11")
-                .arg("-pthread")
-                .arg("-I")
-                .arg(directory)
-                .arg("-I")
-                .arg(directory.join("completion"))
-                .arg("-c")
-                .arg(directory.join(name))
-                .arg("-o")
-                .arg(&object)
-                .output()
-                .expect("compile restricted child unit");
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            command.arg("-x").arg("none").arg(object);
-            artifacts.push(if name.ends_with("snapshot_export.c") {
-                "completion/snapshot_export.o"
-            } else {
-                "completion/fork_capsule.o"
-            });
-            continue;
-        }
-        command
-            .arg("-x")
-            .arg(if name.ends_with(".ll") { "ir" } else { "c" })
-            .arg(directory.join(name));
+        let object = directory.join(format!("{name}.o"));
+        let bytes = OBJECTS.get_or_compile(name, defines, || {
+            compile_scripted_runtime_object(name, directory, defines, &object)
+        });
+        std::fs::write(&object, &bytes).expect("stage scripted runtime object");
+        command.arg("-x").arg("none").arg(&object);
+        artifacts.push(object);
     }
     if custom_library {
         // A scripted linked body interposes this library translation unit's
@@ -565,9 +691,9 @@ fn append_runtime_units_with_library_defines(
             String::from_utf8_lossy(&reached.stderr)
         );
         command.arg("-x").arg("none").arg(&object);
-        artifacts.push("ordinary_values.o");
+        artifacts.push(object);
     }
-    Some(artifacts)
+    artifacts
 }
 
 /// Links one emitted module, optionally with one host translation unit, into
@@ -673,7 +799,7 @@ fn build_linked_executable_inner(
     if defines.is_empty() && library_defines.is_empty() && library_fixture.is_empty() {
         // These inputs and options are immutable for this test executable.
         // Keep each program and observer fresh, but compile the ordinary
-        // library once. Macro-interposed cases retain their own C build below.
+        // library once. Macro-interposed cases use their own object table.
         let (sources, objects) = crate::native_test_support::append_runtime_objects(
             &mut command,
             directory,
@@ -688,15 +814,14 @@ fn build_linked_executable_inner(
         std::fs::write(&floor_unit, FLOOR_RUNTIME_SOURCE).expect("write the floor runtime");
         command.arg("-x").arg("c").arg(&floor_unit);
         staged_units.push(floor_unit);
-        if let Some(names) = append_runtime_units_with_library_defines(
+        staged_units.extend(append_runtime_units_with_library_defines(
             &mut command,
             directory,
+            defines,
             library_defines,
             library_fixture,
             needs_heap,
-        ) {
-            staged_units.extend(names.into_iter().map(|name| directory.join(name)));
-        }
+        ));
     }
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
     let compile = command
@@ -730,7 +855,7 @@ fn build_linked_executable_inner(
 ///
 /// The bytes are passed as raw `OsStr`s so a test can hand the program an
 /// argument that is not valid text [HOST-1].
-fn compile_and_run_with(llvm: &str, arguments: &[&[u8]]) -> std::process::Output {
+pub(crate) fn compile_and_run_with(llvm: &str, arguments: &[&[u8]]) -> std::process::Output {
     compile_link_and_run(llvm, None, arguments)
 }
 
@@ -1448,7 +1573,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(output.stderr.is_empty());
 }
 
-/// [OP-2] bare exact arithmetic is rejected when its domain is refuted; there
+/// [OP-17] bare exact arithmetic is rejected when its domain is refuted; there
 /// is no implicit runtime fallback.
 #[test]
 fn bare_infix_overflow_is_a_static_op2_rejection() {
@@ -1460,7 +1585,7 @@ fn bare_infix_overflow_is_a_static_op2_rejection() {
 }
 "#;
     let failure = compile_rejection(source);
-    assert_eq!(failure.rule_id(), Some("OP-2"));
+    assert_eq!(failure.rule_id(), Some("OP-17"));
     assert!(failure.detail().contains("hi +defined one"));
 }
 
@@ -1622,6 +1747,6 @@ fn integer_overflow_has_no_op2_runtime_record_path() {
 }
 "#;
     let failure = compile_rejection(source);
-    assert_eq!(failure.rule_id(), Some("OP-2"));
+    assert_eq!(failure.rule_id(), Some("OP-17"));
     assert!(failure.detail().contains("hi +defined one"));
 }

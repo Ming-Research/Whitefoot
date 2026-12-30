@@ -92,7 +92,7 @@ fn get(b: &[i32], i: u64) -> result: i32 reads(b) {
 
 ## 计数循环的上界不能超过长度
 
-计数循环的变量取遍区间里每个值，每个值都要是合法下标。
+计数循环的变量取遍区间里每个值，每个值都要是合法下标。循环体永远走不到下一次迭代时也一样：变量不会因此被当成第一个值，只对第一个值证得出的下标会被拒。改法是要求 `count` 不超过长度，或者用 `if k < data^.len` 围住读取。
 
 能过：
 
@@ -120,6 +120,46 @@ fn scan(data: Array<u8, 8>) -> result: u8 pure {
 }
 ```
 
+能过：循环体停在死循环里，`count` 不超过长度。
+
+```whitefoot
+fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {
+  requires count <= data^.len;
+} {
+  for (k in 0_u64..count) {
+    let v = data^[k];
+    loop @spin {
+      let idle = v;
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：只知道至少有一个元素，`k` 却可以是区间里任何一个值。
+
+```whitefoot reject OP-4
+fn first(count: u64, data: &[u64]) -> result: u64 reads(data) contract {
+  requires 1_u64 <= data^.len;
+} {
+  for (k in 0_u64..count) {
+    let v = data^[k];
+    loop @spin {
+      let idle = v;
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
 ## 往窗口放元素以前，要证明有空槽
 
 `place_back` 要求 `len < cap`，`take_back` 要求 `len > 0`。编译器从前面的 `place_back` 数出长度，数不出来就要你自己证明。
@@ -137,7 +177,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：放第三个时已经满了。
 
-```whitefoot reject FN-8
+```whitefoot reject REL-6
 fn main() -> status: std::process::ExitStatus pure {
   let r = slots_new::<u64, 2>();
   place_back(window: &r, value: 1_u64);
@@ -250,7 +290,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：新容量 2 比旧容量 4 小。
 
-```whitefoot reject FN-8
+```whitefoot reject REL-6
 fn main() -> status: std::process::ExitStatus pure {
   let heap = box_slots_new::<u8>(capacity: 4_u64);
   grow(cell: &heap, capacity: 2_u64);
@@ -345,7 +385,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：窗口里还有一个，长度没有证明是零。
 
-```whitefoot reject OP-14
+```whitefoot reject REL-6
 nodrop struct Token {
   value: u64;
 }
@@ -377,7 +417,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 被拒：`box_new` 分配堆。
 
-```whitefoot reject STOR-8
+```whitefoot reject PROG-5
 program no_heap;
 
 fn main() -> status: std::process::ExitStatus pure {

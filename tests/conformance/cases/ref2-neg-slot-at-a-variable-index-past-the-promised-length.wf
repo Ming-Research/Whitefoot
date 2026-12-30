@@ -1,0 +1,30 @@
+fn trim(window: &Slots<u64, 4>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len >= 1_u64;
+  ensures window^.len >= 1_u64;
+} {
+  if 1_u64 < window^.len {
+    let old = take_back(window: window);
+  }
+  return unit;
+}
+
+fn probe(outer: &Slots<Slots<u64, 4>, 3>, at: u64) -> result: u64 writes(outer) {
+  doc "REF-2, OP-10: The callee promises that one slot stays filled in a window reached through a range by an index variable, and the slot reference was formed at the second slot.";
+  if outer^.len < 2_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64..2_u64];
+  if 2_u64 <= at {
+    return 0_u64;
+  }
+  if part^[at].len <= 1_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[at][1_u64];
+  trim(window: &part^[at]);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

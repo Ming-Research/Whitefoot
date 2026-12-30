@@ -108,7 +108,7 @@ environment, passes the test where no strand has a step. -/
 theorem overlapCase_final {env : Env} {m : Machine SourcePt}
     (hr : Reaches overlapCaseCode env.unordered (Machine.start overlapCaseCode) m)
     (hf : Final overlapCaseCode env.unordered m) (hb : m.endedByHost = false) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧ racesE m.trace.toList = false ∧
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ racesE m.trace.toList = false ∧
       endsAlike overlapCaseInOrderEnd m = true ∧ membersCompleteTest m = true := by
   obtain ⟨e₀, h0, hk, hw⟩ := overlapCase_walk_every env
   obtain ⟨hr₀, hf₀⟩ := (walk_safe_choice hw overlapCaseNode_parts h0 env hk).2.1 m hr hf hb
@@ -120,7 +120,7 @@ under every environment, has status 0 and is alike the in-order end. -/
 theorem overlapCase_plain_final {env : Env} {m : Machine SourcePt}
     (hr : Reaches overlapCasePlainCode env.unordered (Machine.start overlapCasePlainCode) m)
     (hf : Final overlapCasePlainCode env.unordered m) (hb : m.endedByHost = false) :
-    m.ended = some (.owned (exitStatusValue 0)) ∧ endsAlike overlapCaseInOrderEnd m = true := by
+    m.ended = some [(.owned (exitStatusValue 0))] ∧ endsAlike overlapCaseInOrderEnd m = true := by
   obtain ⟨hr₀, hf₀⟩ := (walk_safe overlapCase_walk_plain overlapCasePlainNode_parts env).2.1 m hr hf hb
   obtain ⟨w, hp⟩ := reaches_iff_path.mp hr₀
   exact overlapCasePlainLeaf_parts (walk_final overlapCase_walk_plain hp hf₀)
@@ -255,7 +255,7 @@ theorem overlapCaseHostHistory : OverlapCaseHostHistory := by
         (hostAtEnd_done (overlapCaseNode_host hn) hxe) rfl hrec
         (overlapCaseHistoryAlike_none (overlapCaseNode_history hn) hxe) rfl
       have hmay' : (Machine.start overlapCasePlainCode : Machine SourcePt).hostMay env.unordered = true := by
-        simp [Machine.hostMay, exhausted_unordered, Machine.start]
+        simp [Machine.hostMay, exhausted_unordered, Machine.start, Machine.startAt]
       refine ⟨m', Reaches.step _ m' m' .terminate ?_ (Reaches.refl _), hend, by rw [hhist]⟩
       simp [stepAt, hmay', ht']
     · cases ht

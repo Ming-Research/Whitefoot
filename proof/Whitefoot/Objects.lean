@@ -34,8 +34,8 @@ structure Machine (P : Type) where
   strands : List (Strand P) := []
   trace : Array Event := #[]
   record : Bool := true
-  /-- The status the execution ended with, once it has ended. -/
-  ended : Option Held := none
+  /-- All results in order at entry return, or the single status of a context end or host termination. -/
+  ended : Option (List Held) := none
   /-- The host supplied the status by terminating the execution [HOST-2].
   Handle counts need its source even when recording is off. -/
   endedByHost : Bool := false
@@ -54,6 +54,19 @@ structure Machine (P : Type) where
   origins : List (StrandId × Counts) := []
   /-- Each member of an overlap site reached so far, by its origin. -/
   members : List (StrandId × MemberKey) := []
+  /-- Bindings whose current lifetime has ended in an activation still in
+  the store. A whole-root write begins a new lifetime at a reused root. -/
+  endedBindings : List Root := []
+  /-- The point each overlap site reached so far was launched at, by the
+  origin that reached it and how many sites that origin reached before. No
+  step reads it. -/
+  launches : List ((StrandId × Nat) × P) := []
+
+/-- No parallel group's permission was taken in the execution up to the
+machine: each member ran in order on the strand that reached its group, or no
+group was reached [PAR-1]. A machine keeps every member its execution began,
+so this says it of the whole execution so far. -/
+def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
 
 namespace Machine
 
@@ -79,9 +92,22 @@ def walk? (m : Machine P) (o : ObjId) : Option (Owned → List ObjId) :=
 def setObj (m : Machine P) (o : ObjId) (ob : Obj) : Machine P :=
   { m with objects := m.objects.map fun (i, x) => if i == o then (i, ob) else (i, x) }
 
+/-- The machine with a site's launch recorded. -/
+def noteLaunch (m : Machine P) (o : StrandId) (site : Nat) (pt : P) : Machine P :=
+  { m with launches := ((o, site), pt) :: m.launches }
+
 /-- What an origin has used so far. -/
 def counts (m : Machine P) (o : StrandId) : Counts :=
   ((m.origins.find? (·.1 == o)).map (·.2)).getD {}
+
+theorem noteLaunch_counts (m : Machine P) (o : StrandId) (site : Nat) (pt : P) (y : StrandId) :
+    (m.noteLaunch o site pt).counts y = m.counts y := rfl
+
+theorem noteLaunch_strands (m : Machine P) (o : StrandId) (site : Nat) (pt : P) :
+    (m.noteLaunch o site pt).strands = m.strands := rfl
+
+theorem noteLaunch_store (m : Machine P) (o : StrandId) (site : Nat) (pt : P) :
+    (m.noteLaunch o site pt).store = m.store := rfl
 
 /-- The machine with an origin's counts replaced. -/
 def setCounts (m : Machine P) (o : StrandId) (c : Counts) : Machine P :=
@@ -93,13 +119,33 @@ def originOf (m : Machine P) (s : StrandId) : StrandId :=
   | some st => st.origin
   | none => s
 
-/-- The machine with events of a strand appended to its trace, each with the
-origin of the strand's running activation. -/
+/-- Update binding lifetimes from the events a step makes. -/
+def noteBindingEvent (ended : List Root) : EvKind → List Root
+  | .scopeEnd roots => roots.foldl (fun ended r => match r with
+      | .binding .. => if ended.contains r then ended else r :: ended
+      | _ => ended) ended
+  | .access a =>
+    if a.kind == .write && a.place.path.isEmpty then ended.filter (· != a.place.root)
+    else ended
+  | .refBind r _ _ => ended.filter (· != r)
+  | _ => ended
+
+/-- Keep binding lifetimes even when tracing is disabled. -/
+def noteBindings (m : Machine P) (ks : List EvKind) : Machine P :=
+  { m with endedBindings := ks.foldl noteBindingEvent m.endedBindings }
+
+@[simp] theorem noteBindings_trace (m : Machine P) (ks : List EvKind) :
+    (m.noteBindings ks).trace = m.trace := rfl
+
+/-- Record changes to binding lifetimes, and append the events with the
+origin of the strand's running activation when tracing is enabled. -/
 def emit (m : Machine P) (s : StrandId) (ks : List EvKind) : Machine P :=
   if m.record then
     let o := m.originOf s
-    { m with trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray }
-  else m
+    { m with
+      trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray
+      endedBindings := (m.noteBindings ks).endedBindings }
+  else m.noteBindings ks
 
 /-- The machine with the events of its trace from index `n` on marked as
 made by a step of the host (`Event.byHost`). -/
@@ -173,7 +219,7 @@ def share (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (des
     else .error "a share of an object every handle of which has ended"
   | none => .error "a share of no object"
 
--- spec EXEC-2 bcf213e81883a221
+-- spec EXEC-2 9c61a5e7d432507d
 /-- The end of one handle of `o`: by its consumption, by a close (`receiver`,
 the place the close's result goes to), by its release, or by the completion
 of an atomic statement, which counted as one handle from the step that began
@@ -205,6 +251,14 @@ def endHandles (m : Machine P) (s : StrandId) : List ObjId → Except String (Ma
       | .error e => .error e
       | .ok (m, q) => .ok (m, p ++ q)
 
+/-- The value a close returns for a state it receives: `Some` holding the
+state, in the representation of every enum value [PRE-1]. -/
+def Held.received : Held → Held
+  | .owned v => .owned (.agg false 1 (.full v .nil))
+  | h => h
+
+theorem Held.received_targets (v : Held) : v.received.targets = v.targets := by cases v <;> rfl
+
 -- spec EXEC-2 9e7de7b46a976671
 /-- An object's end of life, a step of its own after the end of its last
 handle: when that end was a close of a shared object, the close receives the
@@ -233,7 +287,7 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
       match m.store.get? root with
       | none => .error "the end of life of an object whose root holds no value"
       | some state =>
-        match (m.store.setRoot root.root none).put r (some state) with
+        match (m.store.setRoot root.root none).put r (some state.received) with
         | none => .error "a close whose place names no part"
         | some store =>
           .ok (({ m with store } : Machine P).emit s
@@ -241,7 +295,7 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
 
 -- spec EXEC-3 d3a591000f795ef2
 -- spec EXEC-5 1af4813764e92acd
--- spec EXEC-6 4e47fbcc6bcda300
+-- spec EXEC-6 a9496c81d46324e2
 -- spec EXEC-6 1ae0d0b0e733a13f
 /-- A release of the value a place holds, a step that consumes the place: it
 is defined exactly when the place holds a value; it releases the parts the
@@ -257,8 +311,8 @@ def release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Pl
   | some h, some store =>
     let m := ({ m with store } : Machine P).emit s [.access { kind := .consume, place := p }]
     match h with
-    | .ref _ => .ok (m, [])
-    | .range _ _ => .ok (m, [])
+    | .ref _ _ => .ok (m, [])
+    | .range _ _ _ => .ok (m, [])
     | .owned v =>
       let m := if v.allocations == 0 then m else m.emit s [.free v.allocations]
       endHandles m s (walk v)
@@ -279,11 +333,11 @@ def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : P
   | _, false, _, _ => .error "a close whose place does not admit the state's write"
   | _, _, _, _ => .error "a close of a place that holds no handle"
 
--- spec SHARE-2 1e6eadba342a1a2b
-/-- An atomic statement begins, having read its one handle: from this step
-it counts as one handle of the object that handle names, until it completes
-[EXEC-2]; it takes effect at a later step [SHARE-3]. It read a handle of the
-object, so it is defined only while the object has a handle that has not
+-- spec SHARE-2 68d11f1e3039559a
+/-- An atomic statement begins on one of the objects it names, having read a
+handle of each: from this step it counts as one handle of the object, until it
+completes [EXEC-2]; it takes effect at a later step [SHARE-3]. It read a handle
+of the object, so it is defined only while the object has a handle that has not
 ended. -/
 def beginStatement (m : Machine P) (s : StrandId) (o : ObjId) : Except String (Machine P) :=
   match m.obj? o with
@@ -292,9 +346,33 @@ def beginStatement (m : Machine P) (s : StrandId) (o : ObjId) : Except String (M
     else .error "an atomic statement on an object every handle of which has ended"
   | none => .error "an atomic statement on no object"
 
-/-- An atomic statement completes, ending the handle it counted as for the
-object it holds, given as the list of that one object; its completion is no
-shared effect. -/
+/-- An atomic statement begins on each object it names, in order. -/
+def beginStatements (m : Machine P) (s : StrandId) : List ObjId → Except String (Machine P)
+  | [] => .ok m
+  | o :: os =>
+    match beginStatement m s o with
+    | .error e => .error e
+    | .ok m => beginStatements m s os
+
+/-- What each begin on one object keeps, a statement's begin on all of its
+objects keeps. -/
+theorem beginStatements_keeps {R : Machine P → Prop} {s : StrandId} {os : List ObjId}
+    (one : ∀ {m n : Machine P} {o : ObjId}, o ∈ os → R m → beginStatement m s o = .ok n → R n)
+    {m n : Machine P} (h : R m) (ok : beginStatements m s os = .ok n) : R n := by
+  induction os generalizing m with
+  | nil =>
+    simp only [beginStatements, Except.ok.injEq] at ok
+    exact ok ▸ h
+  | cons o os ih =>
+    simp only [beginStatements] at ok
+    split at ok
+    · cases ok
+    · rename_i first
+      exact ih (fun mem => one (List.mem_cons_of_mem _ mem)) (one (List.mem_cons_self ..) h first) ok
+
+/-- An atomic statement completes on each object of the list, those it holds,
+in order, ending the handle it counted as for each; its completion is no shared
+effect. -/
 def completeStatement (m : Machine P) (s : StrandId) : List ObjId →
     Except String (Machine P × List Pending)
   | [] => .ok (m, [])

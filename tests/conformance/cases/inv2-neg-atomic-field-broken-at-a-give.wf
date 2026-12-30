@@ -1,0 +1,25 @@
+struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+
+struct State {
+  single: Index;
+  items: Array<Index, 4>;
+}
+
+fn poke(state: Shared<State>, early: Bool) -> result: u8 pure waits {
+  let picked = if early {
+    atomic s = &state {
+      set s^.single.value = 31_u64;
+      give 7_u8;
+    }
+  } else {
+    give 8_u8;
+  }
+  return picked;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

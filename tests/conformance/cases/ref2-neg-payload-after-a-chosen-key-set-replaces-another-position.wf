@@ -1,0 +1,25 @@
+fn call(m: &ConcurrentHashMap<Box<u64>>, first: &KeySet, second: &KeySet, flag: Bool) -> result: u64 reads(first), reads(second), writes(m) {
+  let left = &m^[first^];
+  let chosen = left;
+  if flag {
+    set chosen = &m^[second^];
+  }
+  if 0_u64 < left^.len {
+    match left^[0_u64] {
+      Some(value: kept) => {
+        if 1_u64 < chosen^.len {
+          set chosen^[1_u64] = None<Box<u64>>();
+        }
+        return kept^.inner;
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -2,7 +2,21 @@
  * The empty pipe and OUTSIDE barrier choose the schedule; the guard only
  * diagnoses a hang. Handwritten entries are shared with driver_service_test. */
 #define _GNU_SOURCE
+#if defined(__linux__) && defined(WF_DRIVER_SERVICE_TEST_REPLACEMENT_NO_REAP)
+#include "linux_io_uring.h"
+
+/* Suppress only native progress on the thread acquiring the reservation. */
+static _Thread_local int skip_takeover_reap;
+static int test_ring_progress(wf_linux_io_uring_adapter *adapter, size_t budget,
+                              unsigned wait, size_t *published) {
+    if (!skip_takeover_reap) return wf_linux_io_uring_progress(adapter, budget, wait, published);
+    *published = 0;
+    return 0;
+}
+#define wf_linux_io_uring_progress test_ring_progress
+#endif
 #include "bridge.c"
+#undef wf_linux_io_uring_progress
 #include "../runtime_test_guard.h"
 #include <pthread.h>
 
@@ -26,7 +40,7 @@ static uint64_t group[2] = {1u, 0u};
 void wf_driver_service_test_resume(void *opaque) {
     native_service_frame *frame = opaque;
     CHECK(wf_driver_service == NULL);
-    CHECK((wf_context_outside & WF_DRIVER_PHASE_MASK) == WF_DRIVER_OUTSIDE);
+    CHECK((wf__run_departed & WF_DRIVER_PHASE_MASK) == WF_DRIVER_OUTSIDE);
     if (frame->kind == FRAME_COMPUTE) {
         CHECK(wf_executor_index == 0u);
         atomic_store(&computing, 1u);
@@ -107,7 +121,21 @@ static void *owner_main(void *opaque) {
     return NULL;
 }
 
-int main(void) {
+/* Observe the kernel result without entering the ring or publishing it. */
+static void make_read_ready(int descriptor, const wf_completion_record *record) {
+    CHECK(write(descriptor, payload, sizeof(payload)) == (ssize_t)sizeof(payload));
+    wf_linux_io_uring_adapter *adapter = &wf_bridge_linux_adapter;
+    unsigned head = __atomic_load_n(adapter->completion_head, __ATOMIC_ACQUIRE);
+    while (head == __atomic_load_n(adapter->completion_tail, __ATOMIC_ACQUIRE)) wf_prim_yield();
+    struct io_uring_cqe completion = adapter->completion_entries[head & *adapter->completion_mask];
+    CHECK(completion.user_data == (uint64_t)(uintptr_t)record);
+    CHECK(completion.res == (int)sizeof(payload));
+    CHECK(wf_bridge_record_state(record) == WF_COMPLETION_PENDING);
+}
+
+int main(int argc, char **argv) {
+    int ready_at_takeover = argc == 2 && strcmp(argv[1], "ready-at-takeover") == 0;
+    CHECK(argc == 1 || ready_at_takeover);
     wf_test_guard_start(30);
     wf_bridge_require();
     if (!wf_bridge_ring_ready()) {
@@ -157,46 +185,56 @@ int main(void) {
         == __atomic_load_n(wf_bridge_linux_adapter.submission_tail, __ATOMIC_ACQUIRE));
     CHECK(wf_driver_root.timer_count == 1u);
     CHECK(wf_driver_root.timers[0] == &owner.timer);
+    owner.timer.timer_at = 0u;
+    wf_completion_record *timer = owner.timer.record;
+    if (ready_at_takeover) {
+        wf_test_guard_phase("observe pipe read CQE before takeover");
+        make_read_ready(descriptors[1], record);
+    }
     wf_test_guard_phase("reserve and claim the submitting driver's whole role");
-    CHECK(wf_driver_reassign(&wf_driver_root, WF_HANDOFF_TAU_NS + 2u));
+    CHECK(wf_driver_reassign(&wf_driver_root, atomic_load(&wf_driver_root.service_token)));
     wf_spin_lock(&wf_executor_lock);
     CHECK(wf_executors[1].assignment == &wf_driver_root);
     wf_executors[1].assignment = NULL;
     wf_spin_unlock(&wf_executor_lock);
     wf_executor_index = 1u;
+#if defined(WF_DRIVER_SERVICE_TEST_REPLACEMENT_NO_REAP)
+    skip_takeover_reap = ready_at_takeover;
+#endif
     wf_driver_acquire_reserved(&wf_driver_root);
+#if defined(WF_DRIVER_SERVICE_TEST_REPLACEMENT_NO_REAP)
+    skip_takeover_reap = 0;
+#endif
     CHECK(wf_bridge_linux_current() == &wf_bridge_linux_adapter);
     CHECK(wf_driver_service == &wf_driver_root && !atomic_load(&wf_drivers_moving));
-    CHECK(wf_driver_expire_wait(&wf_driver_root, &owner.timer, WF_HANDOFF_TAU_NS + 2u, 0));
+    CHECK(wf_bridge_record_state(timer) == WF_COMPLETION_DONE);
+    CHECK(!wf_driver_root.timer_count);
     CHECK(wf_run_take(&wf_driver_root) == &owner.timer);
-    CHECK(wf_run_take(&wf_driver_root) == NULL);
-    CHECK(wf_driver_root.parked == reader && !atomic_load(&resumed));
-
-    wf_test_guard_phase("replacement publishes native read while submitter remains OUTSIDE");
-    CHECK(write(descriptors[1], payload, sizeof(payload)) == (ssize_t)sizeof(payload));
-    /* Wait for the real CQE without entering the ring. The negative image
-     * sees the same completed kernel read, then omits only publication. */
-    wf_linux_io_uring_adapter *adapter = wf_bridge_linux_current();
-    unsigned head = __atomic_load_n(adapter->completion_head, __ATOMIC_ACQUIRE);
-    while (head == __atomic_load_n(adapter->completion_tail, __ATOMIC_ACQUIRE)) wf_prim_yield();
-    struct io_uring_cqe completion = adapter->completion_entries[head & *adapter->completion_mask];
-    CHECK(completion.user_data == (uint64_t)(uintptr_t)record);
-    CHECK(completion.res == (int)sizeof(payload));
-    CHECK(wf_bridge_record_state(record) == WF_COMPLETION_PENDING);
+    if (ready_at_takeover) {
+        unsigned takeover_state = wf_bridge_record_state(record);
+        CHECK(takeover_state == WF_COMPLETION_DONE);
+    } else {
+        CHECK(atomic_load(&wf_driver_root.host_waits) == 1u);
+        CHECK(wf_run_take(&wf_driver_root) == NULL);
+        CHECK(wf_driver_root.parked == reader && !atomic_load(&resumed));
+        wf_test_guard_phase("replacement publishes native read while submitter remains OUTSIDE");
+        make_read_ready(descriptors[1], record);
 #if !defined(WF_DRIVER_SERVICE_TEST_REPLACEMENT_NO_REAP)
-    /* Test-only omission in the control image; bridge.c and every production
-     * object retain their ordinary bytes and have no conditional hook. */
-    (void)wf_bridge_progress();
+        (void)wf_bridge_progress();
 #endif
-    CHECK(wf_bridge_record_state(record) == WF_COMPLETION_DONE);
+        CHECK(wf_bridge_record_state(record) == WF_COMPLETION_DONE);
+    }
+    CHECK(!atomic_load(&wf_driver_root.host_waits) && wf_driver_root.parked == NULL);
     CHECK(record->result.kind == WF_FILE_READ && record->result.error_code == 0);
     CHECK(record->result.value == (int64_t)sizeof(payload));
     CHECK(record->request.operation.read.buffer == reader_frame.bytes);
     CHECK(memcmp(reader_frame.bytes, payload, sizeof(payload)) == 0);
     CHECK(reader_frame.before == 0xa5u && reader_frame.after == 0x5au);
     CHECK(!atomic_load(&destroyed_read) && !atomic_load(&release_compute));
-    CHECK(wf_linux_io_uring_in_flight(adapter) == 0u);
+    CHECK(wf_linux_io_uring_in_flight(wf_bridge_linux_current()) == 0u);
     CHECK(wf_run_take(&wf_driver_root) == reader);
+    CHECK(wf_run_take(&wf_driver_root) == NULL);
+    CHECK(!atomic_load(&resumed));
     CHECK(wf_context_run(&wf_driver_root, reader));
     CHECK(atomic_load(&resumed) == 1u && atomic_load(&destroyed_read) == 1u);
     CHECK(group[0] == 0u && !atomic_load(&wf_context_live));

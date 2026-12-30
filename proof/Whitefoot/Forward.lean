@@ -15,7 +15,7 @@ namespace Kernel
 success-or-failure enum's success variant `okTag` and failure variant
 `errTag`: a success with its payload, or a failure, kept whole to be
 returned. A value of neither variant is excluded by ERR-3's judgment. Part
-L2's construct rows take this reading as their parameter `Params.outcome`.
+L2's construct rows take this reading as their parameter `RowParams.outcome`.
 `Fixtures/Provisional.lean` gives it the prelude's tags until parts L3 and
 L13 resolve the enum. -/
 def forwardOutcome (okTag errTag : Nat) : Owned → Except String (Bool × Owned)

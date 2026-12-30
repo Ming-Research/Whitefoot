@@ -15,7 +15,7 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {last m n u : Machine P}
   {ids : List StrandId} {b : MemberSite P}
 
 theorem initial (c : C) (env : Env) (last : Machine P) : State c env last (Machine.start c) := by
-  let f : Frame P := { point := Code.entry c, act := ([], 0), origin := [] }
+  let f : Frame P := { point := Code.entry c, act := (Code.entryStart c).act, origin := [] }
   let root : Strand P := { id := [], frames := [f] }
   have only : ∀ t : Strand P, (Machine.start c).strand? t.id = some t → t = root := by
     intro t h
@@ -25,19 +25,21 @@ theorem initial (c : C) (env : Env) (last : Machine P) : State c env last (Machi
     have := lengthLe pre
     simp at this
   have frame : FrameAt (Machine.start c) [] f := by
-    exact ⟨⟨used, self _, fun _ _ sub => sub⟩, rfl, Nat.zero_lt_succ 0,
-      List.mem_cons_self, by simp [f], by simp [f]⟩
+    exact ⟨⟨used, self _, fun _ _ sub => sub⟩, rfl,
+      (Machine.start_acts (EntryStart.act_mem (Code.entryStart c))).2, EntryStart.act_mem _, by simp [f], by simp [f]⟩
   have roots : Roots (Machine.start c : Machine P).store := by
     unfold Roots
     intro d hd
-    obtain ⟨_, _, _, _, e⟩ := Machine.start_root_mem (r := d.1) (h := d.2) hd
-    rw [e]
-    exact Entry.owned _ _
-  refine ⟨roots, fun _ => Nat.zero_lt_succ 0,
-    ?_, by simp [Machine.start], by simp [Taken, Machine.start], ?_, ?_, ?_⟩
+    intro q hq
+    obtain ⟨x, e, _, adm⟩ := Machine.start_selects (r := d.1) (h := d.2) hd hq
+    refine ⟨_, x, e, fun a n root => ?_⟩
+    rw [(EntryStart.admits_binding adm root).1]
+    exact ⟨[], rfl⟩
+  refine ⟨roots, Machine.start_acts_pos c true,
+    ?_, by simp [Machine.start, Machine.startAt], by simp [Taken, Machine.start, Machine.startAt], ?_, ?_, ?_⟩
   · intro t get
     obtain rfl := only t get
-    exact ⟨used, by simp [Result, root], by simp [Redirects, root], fun _ => rfl,
+    exact ⟨used, by simp [Result, root], by simp [Redirects, root], fun _ => ⟨rfl, rfl⟩,
       fun _ => rfl, ⟨by simp [root], by simpa [root] using frame⟩, by simp [root],
       by simp [root], by simp [root, Queue], by simp [root], by simp [root], by simp [root]⟩
   · intro t get
@@ -114,7 +116,7 @@ theorem State.holder (h : State c env last m) (get : m.strand? st.id = some st)
     refine ⟨t, List.mem_of_find?_eq_some ht, self _, ?_⟩
     unfold Strand.reach at ho
     split at ho
-    · simp [(h.get ht).within ctx] at ho
+    · simp [((h.get ht).within ctx).1] at ho
     · exact ho
   · intro t _ _ _ site par js _ _ wait ih o ho
     rw [wait.holding] at ho

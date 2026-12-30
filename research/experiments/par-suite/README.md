@@ -99,21 +99,17 @@ python3 -B research/experiments/par-suite/run.py \
 
 For a frozen verdict use fresh paths and `--phase verdict`. The default widths
 are `1 2 4 8 16 default`; `default` unsets `WF_WORKERS`, it is not an alias for
-an explicit width. Above-core counts remain included. On the 14900K add `32`.
+an explicit width. Above-core counts remain included.
 Rounds must be at least three. `--process-timeout` defaults to 60 seconds;
 a timeout is missing measurement evidence and stops the campaign, never a
 source-language rejection or a passing cell. Existing directories are refused.
 
 Dispatch `compute-bench.yml` with `experiment: par-suite`,
-`placement_runner: github|14900k` and `placement_rounds` (minimum 3). The job
-builds the compiler, runs instrument controls, runs the small visible pilot,
-then measures the frozen baseline grid including held-out verdict cells and
-real programs. It uploads data on failure as well as success. The 60-minute
-job limit is a campaign guard, not evidence that this initial grid fits an
-hour: no native campaign has yet been run. A run on the 14900K takes the whole
-machine and starts only with the owner's nod; the step that times holds the
-machine's other jobs off while it runs (the gate of the wf-agents engine). The
-job does not access the machine through the home network.
+`placement_rounds` (minimum 3). The job runs on a hosted runner: it builds the
+compiler, runs instrument controls, runs the small visible pilot, then measures
+the visible cells of the frozen baseline grid, as a trend that decides nothing.
+It uploads data on failure as well as success. The 60-minute job limit is a
+campaign guard, not evidence that this initial grid fits an hour.
 
 ## Measurement and verdict
 

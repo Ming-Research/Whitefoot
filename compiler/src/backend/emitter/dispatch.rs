@@ -84,7 +84,8 @@ enum ArgumentRegisters {
 impl ArgumentRegisters {
     /// The integer and floating-point argument registers parameters of these
     /// LLVM types take, or the first type that is not a pointer, an integer,
-    /// a float or a range's `{ ptr, i64 }` pair.
+    /// a float, a range's `{ ptr, i64 }` pair or the four words of an entries
+    /// reference.
     fn demand(types: &[String]) -> Result<(usize, usize), String> {
         let (mut integer, mut float) = (0_usize, 0_usize);
         for ty in types {
@@ -92,6 +93,7 @@ impl ArgumentRegisters {
                 "ptr" => integer += 1,
                 "float" | "double" => float += 1,
                 "{ ptr, i64 }" => integer += 2,
+                "{ ptr, i64, i64, ptr }" => integer += 4,
                 other
                     if other.strip_prefix('i').is_some_and(|width| {
                         !width.is_empty() && width.bytes().all(|byte| byte.is_ascii_digit())
@@ -762,7 +764,8 @@ impl FunctionEmitter<'_, '_> {
             Some("the function has overlap groups")
         } else if self.function.synthesis().is_some() {
             Some("the function is compiler-synthesized")
-        } else if !super::contexts::context_group_prelude(self.function).is_empty()
+        } else if !super::contexts::context_group_prelude(self.function, &self.frame.bound_starts)
+            .is_empty()
             || !super::shared::record_prelude(self.function).is_empty()
         {
             Some("the function has a context or shared-record prelude")
@@ -1211,7 +1214,7 @@ impl FunctionEmitter<'_, '_> {
                     .find(|(parameter, _)| *parameter == value)
                     .map_or(value, |(_, argument)| *argument);
                 let slot = self.entry_slot(FunctionSlot::Spill(value))?;
-                let ty = self.output.type_name(self.program, ty)?;
+                let ty = self.first_class_type_name(ty)?;
                 let operand = self.value_name(source);
                 writeln!(self.output, "  store {ty} {operand}, ptr {slot}")
                     .map_err(|_| BackendFailure::TextEmission)?;

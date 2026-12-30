@@ -1,0 +1,19 @@
+nodrop struct Holder {
+  slot: Option<Box<u64>>;
+}
+
+fn take(holder: Holder) -> result: u64 pure {
+  match move holder.slot {
+    Some(value: cell) => {
+      let n = cell.inner;
+      return n;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

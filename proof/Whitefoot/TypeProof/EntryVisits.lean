@@ -3,56 +3,18 @@ import Whitefoot.TypeProof.EntryChecks
 
 /-! # Nominal inspections for one entry (L3, piece 14.4)
 
-Seed every row before expanding fields. The queue keeps full requests in
-discovery order. Only its membership test forgets nominal callbacks.
+Seed every row before expanding fields. The queue keeps the first request
+of each nominal instance in discovery order.
 -/
 
 namespace Kernel
 namespace L3
 
-namespace Argument
-
-mutual
-private def same : Argument → Argument → Bool
-  | .typeParam i, .typeParam j | .fnParam i, .fnParam j | .float i, .float j => decide (i = j)
-  | .constant a, .constant b => decide (a = b)
-  | .int n s, .int m t => decide (n = m ∧ s = t)
-  | .unit, .unit => true
-  | .nominal d xs, .nominal e ys => decide (d = e) && sameList xs ys
-  | .function d xs, .function e ys => decide (d = e) && sameList xs ys
-  | _, _ => false
-
-private def sameList : List Argument → List Argument → Bool
-  | [], [] => true
-  | x :: xs, y :: ys => same x y && sameList xs ys
-  | _, _ => false
-end
-
-mutual
-private theorem same_iff (a b : Argument) : same a b = true ↔ a = b := by
-  cases a <;> cases b <;> simp [same]
-  all_goals
-    rename_i d xs e ys
-    exact fun _ => sameList_iff xs ys
-
-private theorem sameList_iff (xs ys : List Argument) : sameList xs ys = true ↔ xs = ys := by
-  cases xs with
-  | nil => cases ys <;> simp [sameList]
-  | cons x xs =>
-    cases ys with
-    | nil => simp [sameList]
-    | cons y ys => simp [sameList, same_iff x y, sameList_iff xs ys]
-end
-
-instance : DecidableEq Argument := fun a b => decidable_of_iff (same a b = true) (same_iff a b)
-
-end Argument
-
 namespace EntryVisits
 
 abbrev Visit := Nat × NominalDemand
 
-def key (v : Visit) := v.2.term.erase
+def key (v : Visit) := v.2.term
 
 def atRow (k : Nat) (ds : List NominalDemand) : Visits := ds.map (k, ·)
 
@@ -319,9 +281,7 @@ theorem inspected (checks : Modules.InstanceChecks NominalDemand) (typed p : Mod
     have eq : v.1 = k := beq_iff_eq.mp (List.mem_filter.mp mem).2
     simp [Function.comp_def, restore, eq]
 
-theorem erased_map (xs : Visits) : erasedKeys xs = xs.map key := by
-  rw [erasedKeys, visitKeys, List.map_map]
-  rfl
+theorem keys_map (xs : Visits) : visitKeys xs = xs.map key := rfl
 
 private theorem restored_keys (p : Modules.Program) (xs : Visits) :
     (xs.map (restore p)).map key = xs.map key := by
@@ -449,11 +409,11 @@ private abbrev Inv (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : C
 
 private theorem complete (a : Inputs ops rows e vs) (h : Inv ops rows e vs q.items.length q)
     {xs : Visits} (perm : xs.Perm (q.items.map (restore e.p))) :
-    (erasedKeys xs).Nodup ∧ VisitSources e vs xs ∧ VisitClosure rows e vs xs := by
+    (visitKeys xs).Nodup ∧ VisitSources e vs xs ∧ VisitClosure rows e vs xs := by
   have keys := perm.map key
-  rw [restored_keys, ← erased_map xs] at keys
+  rw [restored_keys, ← keys_map xs] at keys
   have covers : ∀ w ∈ initial ops rows e vs ++ q.items.flatMap (children ops),
-      key w ∈ erasedKeys xs := by
+      key w ∈ visitKeys xs := by
     intro w hw
     apply keys.mem_iff.mpr
     apply Classical.byContradiction
@@ -480,16 +440,6 @@ private theorem complete (a : Inputs ops rows e vs) (h : Inv ops rows e vs q.ite
 
 /-! ## Completion and stability -/
 
-def requiredKey (e : EntryCase) (k : Argument) :=
-  ∃ x, Needed e.pr e.l3 e.p e.r x ∧ x.erase = k
-
-theorem finite_keys (finite : FiniteSet (Needed e.pr e.l3 e.p e.r)) :
-    FiniteSet (requiredKey e) := by
-  obtain ⟨xs, _, mem⟩ := finite
-  apply GeneratedProof.finite_of_cover (xs.map Argument.erase)
-  rintro k ⟨x, need, rfl⟩
-  exact List.mem_map.mpr ⟨x, (mem x).mpr need, rfl⟩
-
 private def run (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (n : Nat) :=
   drain ops n 0 (batch ⟨[], []⟩ (initial ops rows e vs))
 
@@ -500,17 +450,17 @@ private theorem Inputs.run_inv (a : Inputs ops rows e vs) (n : Nat) :
       (out.2 = false → j = 0 + n ∧ j < out.1.items.length) :=
   walk a.step n (start ops a.seeded)
 
-/-- A list enumerating the image of Needed under erasure suffices.
-When the list has no duplicates this charges one step per distinct key. -/
+/-- A list enumerating Needed without duplicates charges one step per
+distinct key. -/
 private theorem Inputs.ends (a : Inputs ops rows e vs) (ks : List Argument)
-    (cover : ∀ k, k ∈ ks ↔ requiredKey e k) : (run ops rows e vs ks.length).2 = true := by
+    (cover : ∀ k, k ∈ ks ↔ Needed e.pr e.l3 e.p e.r k) : (run ops rows e vs ks.length).2 = true := by
   let out := run ops rows e vs ks.length
   obtain ⟨j, h, _, pending⟩ := a.run_inv ks.length
   have sub : out.1.items.map key ⊆ ks := by
     intro k hk
     obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hk
     obtain ⟨_, _, i, _, reach, req⟩ := h.source v hv
-    exact (cover _).mpr ⟨_, ⟨i, _, reach, req, rfl⟩, rfl⟩
+    exact (cover _).mpr ⟨i, _, reach, req, rfl⟩
   have le := h.valid.unique.length_le_of_subset sub
   rw [List.length_map] at le
   cases done : (run ops rows e vs ks.length).2 with
@@ -560,7 +510,7 @@ theorem correct {fuel : Nat} (enum : Enumerates ops e)
   let a : Inputs ops rows e vs := inputs enum recov
   constructor
   · intro finite
-    obtain ⟨ks, _, cover⟩ := finite_keys finite
+    obtain ⟨ks, _, cover⟩ := finite
     have done := a.ends ks cover
     refine ⟨ks.length, fun more le => ?_⟩
     exact (congrArg Prod.snd (stable_schedule done more le)).trans done

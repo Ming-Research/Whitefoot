@@ -1,0 +1,11 @@
+fn clamp_up(pos: u64, start: u64, length: u64) -> result: u64 pure contract {
+  requires pos <= length;
+  ensures result <= length;
+} {
+  let chosen = pos;
+  let too_near = chosen < start;
+  if too_near {
+    set chosen = start;
+  }
+  return chosen;
+}

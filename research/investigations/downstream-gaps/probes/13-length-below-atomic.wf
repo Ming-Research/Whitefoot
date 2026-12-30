@@ -1,0 +1,17 @@
+struct Queue {
+  chunks: Box<Slots<u64>>;
+}
+
+fn probe(queue: &Shared<Queue>) -> r: u64 reads(queue) waits {
+  atomic state = &queue^ {
+    if state^.chunks.inner.len > 0_u64 {
+      let last = take_back(window: &state^.chunks.inner);
+      return last;
+    }
+    return 0_u64;
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

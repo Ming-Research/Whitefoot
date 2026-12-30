@@ -74,18 +74,19 @@ def relayTree : Tree := .node "program" (CTree.toTreeList relayItems)
 /-- The relay case as the views and the rows read it. -/
 def relaySource : Source := readSource relayTree
 
+/-- The bindings of the relay case that are live on an edge that leaves their
+scope, each with its function and type. `relay` moves its parameters into its
+call, `run` moves the handles it shares into its start, and the other
+parameters of `run`, each `value` and each `sum` are references, which have no
+release. -/
+def relayLive : List ((String × String) × String) :=
+  [(("consume", "cell"), "Shared<u8>"), (("consume", "total"), "Shared<u8>"),
+   (("consume", binderName "seen" [0]), "u8"), (("main", binderName "cell" [0]), "Shared<u8>"),
+   (("main", binderName "total" [1]), "Shared<u8>"), (("main", binderName "code" [3]), "u8")]
+
 /-- The parameters the rows of the relay case run with: the first case's,
-with the releases of its edges [STOR-3]: the return of `consume` releases
-both its parameters, and the return of `main` its two handles, each a handle
-of `Shared<u8>`, whose walk is `Owned.handles`. `relay` moves its parameters
-into its call, and `run` moves the handles it shares into its start. -/
-def relayParams : Params :=
-  { firstCaseParams with
-    release := fun pt act gone =>
-      (gone.filter fun b =>
-        (pt.fn == "consume" && (b == "cell" || b == "total")) ||
-          (pt.fn == "main" && (b == binderName "cell" [0] || b == binderName "total" [1]))).map
-        fun b => (Place.binding act b, Owned.handles) }
+with the releases of the relay's own live bindings [STOR-3]. -/
+def relayParams : RowParams := { firstCaseParams with release := releasesOf relayLive }
 
 /-- The relay case's code. -/
 def relayCode : SourceCodeK := { source := relaySource, params := relayParams }
