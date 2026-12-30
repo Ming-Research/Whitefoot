@@ -455,19 +455,21 @@ variable {r : StrandReach} {p : Place} {row : Row SourcePt} {prm : RowParams} {s
 
 /-- Where the row ends in a call, it consumes the place `p`, and puts no
 reference anywhere after that. -/
-def Spent (r : StrandReach) (p : Place) (row : Row SourcePt) : Prop := ∀ s acc t events entry given dests resume,
-  execRow r row s acc = .ok t events (.call entry given dests resume) →
+def Spent (r : StrandReach) (p : Place) (row : Row SourcePt) : Prop := ∀ s acc t events ctl,
+  execRow r row s acc = .ok t events ctl → ctl.Calls →
     ∃ pre v more, events = pre ++ .access { kind := .consume, place := p } v :: more ∧ ∀ ev ∈ more, ¬ Binds ev
 
-/-- A control that enters no function. -/
+/-- A control that neither enters a body nor invokes the host. -/
 def NoCall : Control SourcePt → Prop
-  | .call .. => False
+  | .call .. | .host .. => False
   | _ => True
 
-theorem Spent.of_finishes (h : RowFinishes NoCall row) : Spent r p row := fun _ _ _ _ _ _ _ _ ran =>
-  False.elim (own_execRow_finishes r h ran)
+theorem Spent.of_finishes (h : RowFinishes NoCall row) : Spent r p row := by
+  intro _ _ _ _ ctl ran calls
+  have no := own_execRow_finishes r h ran
+  cases ctl <;> first | exact False.elim no | cases calls
 
-theorem Spent.of_spends (h : Spends r p row) : Spent r p row := fun s acc t events _ _ _ _ ran =>
+theorem Spent.of_spends (h : Spends r p row) : Spent r p row := fun s acc t events _ ran _ =>
   h s acc t events _ ran
 
 theorem Spent.of_ite {c : Prop} [Decidable c] {a b : Row SourcePt} (yes : c → Spent r p a) (no : ¬c → Spent r p b) :
@@ -816,9 +818,9 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
     (stands : stmtAt f.body pt.pos = some t) (stage : listStage? prm src f.name t.stmt pt.phase = none)
     (second : pt.phase = afterPartMove) {m : PartMove} (moves : partMove? (scopeAt f pt.pos) t.stmt = some m)
     {M : Machine SourcePt} (recording : M.record = true) {s : StrandId} {r : StrandReach} (straight : r.redirect = [])
-    {act : ActId} {u v : Store} {es : List RowEvent} {entry resume : SourcePt} {given : List (String × Held)}
-    {dests : List Place}
-    (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es (.call entry given dests resume)) :
+    {act : ActId} {u v : Store} {es : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es ctl)
+    (calls : ctl.Calls) :
     ∀ x ∈ m.names pt.pos, Unselected (M.emit s (es.map RowEvent.toEvKind)).trace (.binding act x.2) := by
   intro x mem
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 mem
@@ -838,7 +840,7 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
   obtain ⟨pre, w, more, rfl, quiet⟩ := stmtRow_spent (r := r) (x := z.1) (y := binderName z.1 pt.pos)
     (pt := { fn := pt.fn, pos := pt.pos }) (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) straight
     (held_lookup (scope := pi.scope) pt.pos held) (held_use reads hf stands moves pt.fn held)
-    _ _ _ _ _ _ _ _ ran
+    _ _ _ _ _ ran calls
   exact unselected_emit recording rfl rfl rfl quiet
 
 /-- The stage of a result list whose expression moves a part does too. -/
