@@ -353,11 +353,41 @@ structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine P)
   ordinary : OrdinaryRoot a.place.root
   held : ∀ o, a.place.root = .state o → o ∈ st.reach.holding
 
-theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
-    {st : Strand P} {a : Access} (facts : MemberFacts c env J V den T m)
+/-- A caller's outward write paths at a particular launch. The source
+instantiation fixes how the paths are substituted. Containment is
+required for the opposing member, including its descendants, and
+separation is checked on the outward paths themselves. -/
+structure CallerLayer (bounds : MemberSite P → Frame P → List Place → Prop)
+    (m : Machine P) (b : MemberSite P) (w : StrandId) (p : Place) : Prop where
+  externalRoot : ¬ OwnRoot w p.root
+  boundary : ∃ f ∈ b.starter.frames, ∃ writes, bounds b f writes ∧
+    (∀ q ∈ writes, q.overlaps p = false) ∧
+    ∀ (i : Nat) (e : Event) (d : Access), m.trace[i]? = some e → e.kind = .access d → d.writes = true →
+      m.objectReleaseAt i = false → w <+: e.origin → d.place.root = p.root →
+      ∃ q ∈ writes, q.covers d.place = true
+
+/-- The reason for retaining a physical place may differ at every
+enclosing launch. The left cover can be a prefix of the holder.
+It need not occur in the trace. -/
+structure HolderLayers (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
+    (bounds : MemberSite P → Frame P → List Place → Prop)
+    (start m n : Machine P) (y : StrandId) (st : Strand P) (p : Place) : Prop where
+  localRoot : Local m y p
+  ordinary : OrdinaryRoot p.root
+  held : ∀ o, p.root = .state o → o ∈ st.reach.holding
+  layer : ∀ (b : MemberSite P) z w k l, b.Occurs c env m → Reaches c env b.start start →
+    b.Starts z k → b.Starts w l → k.index ≠ l.index →
+    (z, k) ∈ start.members → (w, l) ∈ start.members → z <+: y →
+    (∃ a : Access, a.place.covers p = true ∧ (w, l) ∈ n.members ∧ AccessCovered V den n z k a ∧
+      ((∃ q, a.place.covers (st.reached q) = true) ∨ OwnRoot y a.place.root)) ∨
+      OwnRoot z p.root ∨ CallerLayer bounds m b w p
+
+theorem HolderLayers.protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
+    {st : Strand P} {p : Place}
+    {bounds : MemberSite P → Frame P → List Place → Prop} (facts : MemberFacts c env J V den T m)
     (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
-    (sel : Selected V den start m n y st a) :
-    OutsideFootprint c env start m y a.place := by
+    (sel : HolderLayers c env V den bounds start m n y st p) :
+    OutsideFootprint c env start m y p := by
   obtain ⟨_, s₀, init, first, tail, _⟩ := hist.birth
   have base := init.tail (s := .strand s₀) first
   have last := path.point m ⟨facts.reached, .refl _⟩
@@ -369,14 +399,14 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
   have move := path.step u v src reach step after
   have div := (hist.outside u v src before step after outside).1
   rintro (⟨e, he, d, hd, write, overlap⟩ | ⟨act, name, root, changed⟩)
-  · have eq : d.place.root = a.place.root := by
+  · have eq : d.place.root = p.root := by
       apply Classical.byContradiction
       intro ne
       rw [ov_overlaps_of_root ne] at overlap
       cases overlap
     have ord : OrdinaryRoot d.place.root := eq.symm ▸ sel.ordinary
     rcases div with ⟨x, _, context, cut⟩ |
-      ⟨b, z, w, k, l, site, _, left, right, ne, hz, hw, above, other⟩
+      ⟨b, z, w, k, l, site, earlier, left, right, ne, hz, hw, above, other⟩
     · obtain ⟨t, lookup, active, same, _⟩ := hist.live u before rest
       have localD : Local m t.id d.place := by
         intro act name root
@@ -392,23 +422,42 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
       have keep := path.members start m base tail (.refl _)
       have actual := facts.faithful.covered i e d w l record hd program (keep _ hw)
         right.2.2.1 (by rw [origin]; exact other)
-      have prospect := sel.cover z k (sel.listed _ hz) left.2.2.1 above
-      have apart := differentRuns facts hist (last.names st here) site left right ne hz above
-        (sel.listed _ hw) (keep _ hz) prospect sel.source actual write
-      rw [apart] at overlap
-      cases overlap
+      rcases sel.layer b z w k l site earlier left right ne hz hw above with
+        ⟨a, over, listed, prospect, source⟩ | own | caller
+      · have apart := differentRuns facts hist (last.names st here) site left right ne hz above
+          listed (keep _ hz) prospect source actual write
+        exact Bool.noConfusion (overlap.symm.trans (ov_apart_of_covers apart (ov_covers_refl _) over))
+      · exact notOtherRoot right left ne.symm actual (keep _ hz) (eq.symm ▸ own)
+      · obtain ⟨_, _, _, _, separate, contains⟩ := caller.boundary
+        obtain ⟨q, hq, over⟩ := contains i e d record hd write program (by rw [origin]; exact other) eq
+        exact Bool.noConfusion (overlap.symm.trans (ov_apart_of_covers (separate q hq) over (ov_covers_refl _)))
   · have changes := move.acts act changed
     rcases div with ⟨x, _, context, cut⟩ |
-      ⟨b, z, w, k, l, _, _, left, right, ne, hz, hw, above, other⟩
+      ⟨b, z, w, k, l, site, earlier, left, right, ne, hz, hw, above, other⟩
     · obtain ⟨t, lookup, active, _⟩ := hist.live u before rest
       have together := changes.2 t (List.mem_of_find?_eq_some lookup) active
         (by rw [idOf lookup]; exact sel.localRoot act name root)
       rw [idOf lookup] at together
       exact cut (together x (atU.contexts x context))
-    · have cov := sel.cover z k (sel.listed _ hz) left.2.2.1 above
-      apply notOtherRoot left right ne cov (sel.listed _ hw)
-      rw [root]
-      exact List.isPrefixOf_iff_prefix.mpr (ov_prefix_trans other changes.1)
+    · have owns : OwnRoot w p.root := by
+        rw [root]
+        exact List.isPrefixOf_iff_prefix.mpr (ov_prefix_trans other changes.1)
+      rcases sel.layer b z w k l site earlier left right ne hz hw above with
+        ⟨a, over, listed, cov, _⟩ | own | caller
+      · exact notOtherRoot left right ne cov listed ((ov_covers_iff.mp over).1 ▸ owns)
+      · exact differentRoots left right ne _ own owns
+      · exact caller.externalRoot owns
+
+theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
+    {st : Strand P} {a : Access} (facts : MemberFacts c env J V den T m)
+    (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
+    (sel : Selected V den start m n y st a) :
+    OutsideFootprint c env start m y a.place := by
+  apply HolderLayers.protect (n := n) (bounds := fun _ _ _ => False) facts path hist
+  refine ⟨sel.localRoot, sel.ordinary, sel.held, ?_⟩
+  intro b z w k l _ _ left _ _ hz hw above
+  exact .inl ⟨a, ov_covers_refl _, sel.listed _ hw,
+    sel.cover z k (sel.listed _ hz) left.2.2.1 above, sel.source⟩
 
 /-- A saved operand is selected before the call or scope exit. Its reach
 is unchanged while this member remains unfinished. -/

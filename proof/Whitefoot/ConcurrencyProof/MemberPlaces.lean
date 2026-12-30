@@ -30,6 +30,29 @@ private theorem preserves (frame : MemberPlaceFrame) {start m : Machine P} {y : 
   exact frame C P c env u v s p (appendPath reached before) step
     (apart u v s before step after outside)
 
+/-- Agreement on a retained holder does not require a read of it. -/
+theorem Ordinary.HolderLayers.agrees {Q : Type} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : CellDomain} {start m n : Machine P} {y : StrandId}
+    {k : MemberKey} {st : Strand P} {p : Place}
+    {bounds : MemberSite P → Frame P → List Place → Prop}
+    (h : Ordinary.HolderLayers c env V den bounds start m n y st p)
+    (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)
+    (pos : MemberPosition c env m y k st start n) : PlaceAgrees m.store n.store p := by
+  obtain ⟨_, starter, path, step, _⟩ := hist.birth
+  have through := Ordinary.onPath facts (Ordinary.advances facts hist.running)
+  have outside := preserves memberPlaceFrame (path.tail (s := .strand starter) step)
+    (h.protect facts through hist)
+  obtain ⟨t, _, ctrl, agree⟩ := pos.control
+  refine agree p ?_ outside
+  have ordinary := h.ordinary
+  cases root : p.root with
+  | state o =>
+    have held := h.held o root
+    rw [ctrl.2.2.1] at held
+    simpa only [MemberRetained, MemberStorage, root] using held
+  | frozen _ | word _ => rw [root] at ordinary; exact False.elim ordinary
+  | _ => simp [MemberRetained, MemberStorage, root]
+
 /-- No outside step changes a binding of an activation below the member. -/
 theorem MemberHistory.bindingOutside {start m : Machine P} {y : StrandId} {k : MemberKey}
     {st : Strand P} (hist : MemberHistory c env start m y k st) (frame : MemberPlaceFrame)
