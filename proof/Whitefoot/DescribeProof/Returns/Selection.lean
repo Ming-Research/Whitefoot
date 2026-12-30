@@ -293,6 +293,7 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
         targetAt σ st v a.store t e.held ty = true → targetAt σ st v b.store t e.held ty = true)
     {cl : Stated} {tag : Option String} (hc : (cl, tag) ∈ info.returnClauses)
     {u : ReadUse} (hu : u ∈ cl.readUses)
+    (physical : info.capturedCount u = false)
     (available : u.available σ (returnFrame σ params result a.store b.store b.history)) :
     ReturnSelectionSource σ st info v (returnFrame σ params result a.store b.store b.history) u := by
   intro atEntry sel r refs reads
@@ -310,7 +311,7 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
   cases atEntry with
   | true => exact target
   | false =>
-    refine keeps e he ⟨cl, tag, hc, u, hu, name.symm, by rw [sel]; rfl⟩ valid ty referent ?_
+    refine keeps e he ⟨cl, tag, hc, u, hu, name.symm, (by rw [sel]; rfl), physical⟩ valid ty referent ?_
       r refs reads t only target
     intro p hp
     cases held : e.held with

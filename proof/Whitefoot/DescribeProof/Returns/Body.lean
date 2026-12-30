@@ -264,8 +264,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
     checked (one v hv cov) (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) typed
     (fun x ty z hz => (folds x ty z hz).1) ?_ available
-  intro cl tag hc use mem
-  refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
+  intro cl tag hc use mem physical
+  refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem physical (available cl tag hc use mem physical)
   intro e he read valid ty referent present r refs used t only target
   obtain ⟨roots, _, machine, live, i, bound⟩ := places e he read
   have heads := heads_after restored.replayed away beforeVacant (kept under running) roots machine

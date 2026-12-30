@@ -472,6 +472,18 @@ def EntrySig.captures {σ : StateSetting} (sig : EntrySig σ) (x : String) : Boo
   sig.params.any fun (y, ty, ref) =>
     y == x && ref && (σ.referent ty).any σ.capturesLength
 
+/-- The callee's signature as its caller reads it: a parameter is a reference
+where its type has a referent. -/
+def CallInfo.sig {σ : StateSetting} (info : CallInfo σ) : EntrySig σ :=
+  { fn := info.callee, contract := info.contract, ctx := info.ctx,
+    params := info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
+
+/-- Only a direct count of an ordinary range formal is absent from
+the contract footprint. A mixed clause still reads the same parameter
+through its other occurrences. -/
+def CallInfo.capturedCount {σ : StateSetting} (info : CallInfo σ) (u : ReadUse) : Bool :=
+  u.term.directLength?.isSome && info.sig.captures u.root
+
 /-- The runtime witness for a direct count must be an ordinary range
 parameter. In particular an Entries parameter cannot use its stored list
 of places as a substitute for reading its KeySet. -/

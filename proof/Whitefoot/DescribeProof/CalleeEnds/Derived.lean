@@ -51,7 +51,7 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     (valid : ∀ o ∈ owedAtExit sig.contract ex false number ++ invariantsOwedAtExit info,
       ∀ t ∈ o.rootReads, ∀ x early, t.throughParameter? = some (x, early) → x ∈ sig.params.map (·.1) →
       (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
-      ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
+      info.readsThrough x → ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
         σ.refValid a.history (.binding act (entryName x)) = true ∧
           ∀ q formed, held = .ref q formed → ((if early then a.entry else a.store).get? q).isSome = true) :
     PostconditionsAtReturn σ info (returnFrame σ params result a.entry a.store a.history) ∧

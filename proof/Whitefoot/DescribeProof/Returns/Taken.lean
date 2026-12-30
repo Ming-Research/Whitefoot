@@ -125,6 +125,7 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
       ReturnSelectionSource (R.setting src) (st.applyAll before) info v
         (returnFrame (R.setting src) params result a1.store a2.store a2.history) u)
     (available : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) :
     CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result := by
   obtain ⟨first, later⟩ := apart s f ready arrived made earlier g strand store events c row k before info after st

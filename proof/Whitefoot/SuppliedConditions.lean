@@ -236,9 +236,11 @@ def ClosesHandBackState (received : start.Formed) : Prop :=
     ∃ o n prior, HandedBack (R.setting src).toRelSetting args first last result ty o n prior
 
 /-- A clause that a call's continuation adds reads through the reference the
-parameter named `x` holds, at the return or as it was at the call. -/
+parameter named `x` holds, at the return or as it was at the call.
+A direct count alone requires only the argument value. -/
 def CallInfo.readsThrough {σ : StateSetting} (info : CallInfo σ) (x : String) : Prop :=
-  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true
+  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true ∧
+    info.capturedCount u = false
 
 /-- Facts about the individual events of a supplied step. The binding
 condition (`PreservesRef.binds`) is separate from scope and atomic completion

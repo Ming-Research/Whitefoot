@@ -152,12 +152,12 @@ def SuppliedReading (w : Witness R) (src : SourceProgram) (env : Env) (start : E
 
 /-- What an activation of `b` receives in `args` keeps what the contract of
 `callee`, its boundary, reads apart from what the body's row writes, as EFF-5
-has it of a call: no place the row writes lies strictly above what a passed
+has it of a call. A captured count needs no place. No place the row writes lies strictly above what a passed
 reference the contract reads through selects, or at or above its range's base
 or a key set it depends on. -/
 def ReadsKeptApart {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
     (args : List (String × Held)) (store : Store) (act : ActId) : Prop :=
-  ∀ rd ∈ callee.contractReads, ∀ v ts,
+  ∀ rd ∈ callee.contractReads, rd.read.isCapturedLength callee.params = false → ∀ v ts,
     (entryName rd.read.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
       (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
 

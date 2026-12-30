@@ -145,12 +145,13 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
   · intro ns selected
     obtain ⟨k, listed, node⟩ := produced.variants ns selected
     exact ⟨_, k, value, node.content record.wf content, listed⟩
-  · intro o ho t ht y early through param fresh
+  · intro o ho t ht y early through param fresh physical
     have owed : R.OwedAtEnd src sig o := by
       rcases List.mem_append.1 ho with post | inv
       · exact .inl ⟨x.info, fun rt => ((R.setting src).variants info.resultTy).bind (indexIn rt.variant), post⟩
       · exact .inr ⟨q, p, before, info, after, into, name, contract, inv⟩
     exact EndReads.valid endReads startAt fn param (atEntry := early)
-      (returned s under n later h rs atEnd ret plain _ sig startAt fn o owed t ht y early through param fresh)
+      (returned s under n later h rs atEnd ret plain _ sig startAt fn o owed t ht y early through param fresh
+        ⟨q, p, before, info, after, into, name, contract, physical⟩)
 
 end Kernel.DescribeProof.CalleeEnds

@@ -408,11 +408,12 @@ theorem return_available (laws : StateLaws σ)
     (stand : ∀ x, (σ.constant x).isSome = true → (after.get? ⟨.constant x, []⟩).isSome = true)
     (values : ∀ e ∈ params, σ.referent e.ty = none → ∃ w, e.held = .owned w)
     (there : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, ∀ atEntry, u.selection = some atEntry →
-      ∀ e ∈ params, e.name = u.root → (σ.referent e.ty).isSome = true →
+      info.capturedCount u = false → ∀ e ∈ params, e.name = u.root → (σ.referent e.ty).isSome = true →
         PassedThere σ before after history atEntry e) :
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      info.capturedCount u = false →
       u.available σ (returnFrame σ params result before after history) := by
-  intro s tag hs u hu
+  intro s tag hs u hu physical
   obtain ⟨begins, through⟩ := stated_uses (return_rooted laws plain shape hs) u hu
   have whole : ((result :: params).map (·.name)).Nodup := by
     rw [List.map_cons, named]
@@ -447,7 +448,7 @@ theorem return_available (laws : StateLaws σ)
   | some atEntry =>
     obtain ⟨ty, hp, refers⟩ := through (by rw [sel]; rfl)
     obtain ⟨e, he, eq, rfl⟩ := param _ _ hp
-    obtain ⟨valid, rty, hr, held⟩ := there s tag hs u hu atEntry sel e he eq refers
+    obtain ⟨valid, rty, hr, held⟩ := there s tag hs u hu atEntry sel physical e he eq refers
     have look := found e (List.mem_cons_of_mem _ he)
     rw [eq] at look
     rcases held with ⟨p, ks, w, held, content, typed⟩ | ⟨b, es, ks, held, distinct, covered, elements, counted⟩
@@ -464,10 +465,11 @@ theorem return_available_values (laws : StateLaws σ)
     (stand : ∀ x, (σ.constant x).isSome = true → (after.get? ⟨.constant x, []⟩).isSome = true)
     (owned : ∀ e ∈ params, ∃ w, e.held = .owned w) :
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      info.capturedCount u = false →
       u.available σ (returnFrame σ params result before after history) := by
   obtain ⟨named, _, w, held, _⟩ := given
   refine return_available laws plain shape args.1 args.2.1 named ⟨w, held⟩ stand (fun e he _ => owned e he) ?_
-  intro _ _ _ _ _ _ _ e he _ refers
+  intro _ _ _ _ _ _ _ _ e he _ refers
   obtain ⟨x, value⟩ := owned e he
   exact absurd value ((parameter_held formed args he).2 refers x)
 

@@ -82,12 +82,10 @@ def rangeCall : CallSite :=
 def rangeLength : Boundary Probe.Calls.FTy Probe.Calls.Clause := rangeCallee [.plain (.measure "len")]
 
 #guard (eff5Check (Probe.Calls.overlapAt []) rangeLength rangeCall).isNone
-#guard rangeLength.lengthsNamed == ["r"]
 #guard cutCallOk rangeLength (Probe.Calls.overlapAt []) [] rangeCall
 -- A read of the elements is one EFF-5 compares.
 #guard (eff5Check (Probe.Calls.overlapAt []) (rangeCallee []) rangeCall).isSome
 #guard !cutCallOk (rangeCallee []) (Probe.Calls.overlapAt []) [] rangeCall
-#guard (rangeCallee []).lengthsNamed.isEmpty
 
 /-! A captured length needs no comparison with a write to another array or
 to a second range of the same array, even without a proof of separation. -/
