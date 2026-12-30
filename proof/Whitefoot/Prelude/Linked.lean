@@ -398,7 +398,7 @@ private structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : 
   at_ : d.entry = entry
   results : fn.boundary.results.length = 1
   first : ∀ a, Fine (Ends next (d.after.isSome = true)) (d.first a)
-  after : ∀ row, d.after = some row → ∀ a, Fine (Ends next True) (row a)
+  after : ∀ row, d.after = some row → ∀ a, Fine (Ends next False) (row a)
 
 private theorem object_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
     (p : BoundaryParam Ty) (op : ObjectOp) (entry next : P) : Stays (objectDefinition tc fn p op entry next) fn entry next := by
@@ -418,14 +418,14 @@ private theorem once_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : fn.
 
 private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
     {first after : ActId → Row P} (entry next : P) (h : ∀ a, Fine (Ends next True) (first a))
-    (k : ∀ a, Fine (Ends next True) (after a)) :
+    (k : ∀ a, Fine (Ends next False) (after a)) :
     Stays { fn, entry, first, after := some after } fn entry next :=
   ⟨rfl, rfl, one, fun a => RowEnds.weaken (by
       rintro c (⟨x, y, z⟩ | r)
       · exact .inl ⟨x, y, fun n hn => ⟨(z n hn).1, rfl⟩⟩
       · exact .inr r) (h a), fun _ h => by cases h; exact k⟩
 
-private theorem leave_ends {next : P} (_ : ActId) : Fine (Ends next True) (ret .unit) := ret_ends _
+private theorem leave_ends {next : P} (_ : ActId) : Fine (Ends next False) (ret .unit) := ret_ends _
 
 private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : BoundaryParam Ty} {entry next : P}
     {d : Definition P} (one : fn.boundary.results.length = 1)
@@ -555,6 +555,19 @@ private theorem supply_stays {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
       · exact named_supply one h
   · cases h
 
+/-- A supplied continuation finishes the invocation, even when it has
+to consume a report and read the parameters before returning. -/
+theorem supply_after_returns {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause}
+    {types : List Ty} {consts : List CArg} {entry next : P} {d : Definition P}
+    (built : supply tc inputs fn types consts entry next = some d)
+    {row : ActId → Row P} (after : d.after = some row)
+    {a : ActId} {reach : StrandReach} {store out : Store} {acc events : List RowEvent} {ctl : Control P}
+    (ran : execRow reach (row a) store acc = .ok out events ctl) :
+    ∃ value, ctl = .ret [value] := by
+  rcases RowEnds.exec ((supply_stays built).after row after a) ran with ⟨own, _, edges⟩ | returned
+  · cases ctl <;> simp [ownedByNoKind, Control.continuations] at own edges
+  · exact returned
+
 /-! ## Linking -/
 
 private theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List α} {ys : List β},
@@ -681,6 +694,6 @@ theorem linkedEntriesConfined : LinkedEntriesConfined := by
       | some row => row act
       | none => .outside "unknown prelude continuation")
     rw [at_, Option.bind_some, hr]
-    exact close i d True _ at_ named (fun _ => by rw [hr]; rfl) ((stays i d at_).after row hr act)
+    exact close i d False _ at_ named False.elim ((stays i d at_).after row hr act)
 
 end Kernel.Prelude
