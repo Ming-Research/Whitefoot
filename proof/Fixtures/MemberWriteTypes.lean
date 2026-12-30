@@ -37,10 +37,31 @@ example {m : Machine SourcePt} {key : String} {q : Place} :
   cases eq
 
 private def tagged : TypeCells String :=
-  { Probe.SourceHandles.handleCells with variants := fun _ => [["u64"], ["shared"]] }
+  { Probe.SourceHandles.handleCells with word := "word", variants := fun _ => [["u64"], ["shared"]] }
 
 #guard typeAtPath tagged "choice" (.agg false 0 .nil) [0] == some "u64"
 #guard typeAtPath tagged "choice" (.agg false 1 .nil) [0] == some "shared"
+
+/-- A vacant leaf has a field type. Descending through that same
+vacancy loses the parent, even if the reader also lost the type. -/
+private def vacant : Owned := .agg false 0 (.vacant .nil)
+
+example : ConcretePath tagged "choice" vacant [0] (some "u64") :=
+  ⟨"u64", rfl, .inl rfl⟩
+
+example : ¬ ConcretePath tagged "choice" vacant [0, 0] none := by
+  rintro ⟨_, eq, _⟩
+  cases eq
+
+example : ¬ ConcretePath tagged "choice" vacant [0, 0] (some "u64") := by
+  rintro ⟨_, rfl, part | ⟨word, _⟩⟩
+  · cases part
+  · exact (by decide : ("u64" : String) ≠ "word") word
+
+example : ¬ ConcretePath tagged "choice" (.agg false 1 (.vacant .nil)) [0] (some "u64") := by
+  rintro ⟨_, rfl, part | ⟨word, _⟩⟩
+  · exact (by decide : ("shared" : String) ≠ "u64") (Option.some.inj part)
+  · exact (by decide : ("u64" : String) ≠ "word") word
 
 example (r : Root) : RowKept.Protected ⟨r, [1]⟩ ⟨r, [0, 0]⟩ :=
   RowKept.protect (by simp [Place.covers])
