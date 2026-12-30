@@ -14,18 +14,15 @@ variable {P : Type} {pre extra tail : History} {ls : List Link} {since : Nat}
 
 /-- An unchanged lookup is insufficient. Exclude covering writes and
 consumes in the actual step, and account separately for scope ends. -/
-theorem Intact.ofFootprint (away : ∀ l ∈ ls, ¬ InFootprint m n l.place)
-    (scope : ∀ l ∈ ls, ∀ e ∈ stepEvents m n, ∀ rs, e.kind = .scopeEnd rs →
-      rs.contains l.place.root = false) : Intact ls (stepEvents m n) := by
+theorem Intact.ofWrites {events : List Event}
+    (away : ∀ l ∈ ls, ∀ e ∈ events, ∀ a, e.kind = .access a → a.writes = true →
+      a.place.covers l.place = false)
+    (scope : ∀ l ∈ ls, ∀ e ∈ events, ∀ rs, e.kind = .scopeEnd rs →
+      rs.contains l.place.root = false) : Intact ls events := by
   intro l hl e he
   cases kind : e.kind with
   | access a =>
-    have clear : a.writes = true → a.place.covers l.place = false := by
-      intro writes
-      cases cover : a.place.covers l.place with
-      | false => rfl
-      | true => exact (away l hl (.inl ⟨e, he, a, kind, writes,
-          by simp [Place.overlaps, cover]⟩)).elim
+    have clear := away l hl e he a kind
     cases k : a.kind with
     | read => simp [Link.survives, invEvOf, kind, k]
     | write => simp [Link.survives, invEvOf, kind, k, clear (by simp [Access.writes, k])]
@@ -34,6 +31,15 @@ theorem Intact.ofFootprint (away : ∀ l ∈ ls, ¬ InFootprint m n l.place)
       cases mark : a.updateTarget <;> simp [Link.survives, invEvOf, kind, k, mark, separate]
   | scopeEnd rs => simp [Link.survives, invEvOf, kind, scope l hl e he rs kind]
   | _ => simp [Link.survives, invEvOf, kind]
+
+theorem Intact.ofFootprint (away : ∀ l ∈ ls, ¬ InFootprint m n l.place)
+    (scope : ∀ l ∈ ls, ∀ e ∈ stepEvents m n, ∀ rs, e.kind = .scopeEnd rs →
+      rs.contains l.place.root = false) : Intact ls (stepEvents m n) := by
+  refine Intact.ofWrites ?_ scope
+  intro l hl e he a kind writes
+  apply Bool.eq_false_iff.mpr
+  intro cover
+  exact away l hl (.inl ⟨e, he, a, kind, writes, by simp [Place.overlaps, cover]⟩)
 
 theorem Intact.insert (old : Intact ls ((pre ++ tail).toList.drop since))
     (past : since ≤ pre.size) (added : Intact ls extra.toList) :

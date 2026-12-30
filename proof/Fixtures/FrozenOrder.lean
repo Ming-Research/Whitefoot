@@ -381,6 +381,25 @@ theorem restoredTake :
     pairStart.takes (written "g") (.strand []) zero (.place (callerLink "f").place) = false := by
   decide +kernel
 
+/-- Both paths start at the same pair. The actual write to g
+preserves f's path and invalidates g's path even with both lookups
+restored. -/
+theorem restoredPaths :
+    Intact (viaCaller "f").links [replace "g"] ∧
+    ¬ Intact (viaCaller "g").links [replace "g"] := by
+  constructor
+  · apply twoEntries.1.path.intact
+    · intro l hl e he a kind _ same
+      obtain rfl := List.mem_singleton.mp hl
+      obtain rfl := List.mem_singleton.mp he
+      cases kind
+      exact absurd same (by decide +kernel)
+    · intro _ _ e he rs kind
+      obtain rfl := List.mem_singleton.mp he
+      cases kind
+  · exact fun h => Bool.noConfusion
+      (show false = true from h (callerLink "g") List.mem_cons_self (replace "g") List.mem_cons_self)
+
 theorem delayed :
     HappensBefore siblingTake 0 4 ∧ HappensBefore siblingTake 0 5 ∧
     ¬ HappensBefore siblingTake 4 5 ∧ ¬ HappensBefore siblingTake 5 4 ∧

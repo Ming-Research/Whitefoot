@@ -1,4 +1,6 @@
 import Whitefoot.ConcurrencyProof.BorrowHome
+import Whitefoot.ConcurrencyProof.BorrowReplay
+import Whitefoot.OwnProofs.Overlap
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.StorePut
@@ -28,6 +30,71 @@ theorem EntryChain.binding (path : EntryChain entry ws ls o) (mem : l ∈ ls)
     rcases List.mem_cons.mp mem with rfl | tail
     · cases root
     · exact ih tail
+
+/-- An actual write on a caller root must be bounded by an entry
+write. On a frozen root the same comparison must rule out a write
+altogether, including a cleanup. -/
+theorem EntryChain.intact {events : List Event} (path : EntryChain entry ws ls o)
+    (bound : ∀ l ∈ ls, ∀ e ∈ events, ∀ a, e.kind = .access a → a.writes = true →
+      l.place.root = a.place.root →
+      ∃ name, l.place.root = .binding ([], 0) name ∧ ∃ w ∈ ws, w.covers a.place = true)
+    (scope : ∀ l ∈ ls, ∀ e ∈ events, ∀ rs, e.kind = .scopeEnd rs →
+      rs.contains l.place.root = false) : Intact ls events := by
+  refine Intact.ofWrites ?_ scope
+  intro l hl e he a kind writes
+  apply Bool.eq_false_iff.mpr
+  intro covers
+  obtain ⟨_, root, w, hw, over⟩ := bound l hl e he a kind writes (ov_covers_iff.mp covers).1
+  exact Bool.noConfusion (((path.binding hl root).2 w hw).symm.trans (ov_covers_trans over covers))
+
+theorem EntryChain.scope {opening : Option Opening} {since : Nat} {h : History}
+    (path : EntryChain entry ws ls o) : inScope ls opening since h = true := by
+  induction path with
+  | caller => rfl
+  | inner _ _ _ _ _ ih => exact ih
+
+/-- Evidence for one particular entry occurrence through a row
+prefix. The write comparison is required even for support places
+which were outside the call comparison. -/
+structure EntrySegment (m : Machine P) (s : Store) (h : History)
+    (ws : List Place) (ls : List Link) : Prop where
+  bound : ∀ l ∈ ls, ∀ e ∈ h.toList, ∀ a, e.kind = .access a → a.writes = true →
+    l.place.root = a.place.root →
+    ∃ name, l.place.root = .binding ([], 0) name ∧ ∃ w ∈ ws, w.covers a.place = true
+  scope : ∀ l ∈ ls, ∀ e ∈ h.toList, ∀ rs, e.kind = .scopeEnd rs →
+    rs.contains l.place.root = false
+  current : ∀ l ∈ ls, l.atStore m.store ∧ l.atStore s ∧ Kind m l.obj .frozen
+
+/-- Compose the selected entry path and every other occurrence with
+the binding actually read. Each dependency needs its own formation
+lookup, independently of its current value. -/
+theorem Entry.source {Ty : Type} [DecidableEq Ty] {body : Body Ty} {name : String}
+    {ctx : Context P} {es : List RowEvent} {s : Store} {p : Place} {r : Read}
+    {b : Loan} {idx : Nat} (formed : Entry body entry name b o)
+    (read : Occurs ctx r) (earlier : r.before es) (binding : Binding ctx r b idx es)
+    (covers : b.selected.covers p = true)
+    (selected : EntrySegment ctx.machine s (history ctx es)
+      (if body.row.any (·.path.param == name) then startWrites body entry else []) b.links)
+    (others : ∀ d ∈ b.others, (∀ l ∈ d.links, l.atStore b.formed) ∧
+      EntrySegment ctx.machine s (history ctx es)
+        (if body.row.any (·.path.param == name) then startWrites body entry else []) d.links) :
+    Source ctx es s p (.borrowed r b idx) o := by
+  refine .borrowed read earlier formed.formation binding (fun l hl => (selected.current l hl).1)
+    ⟨?_, ?_, fun l hl => (selected.current l hl).2.1⟩
+    (fun l hl => (selected.current l hl).2.2) ⟨formed.complete, formed.path.scope, ?_⟩ covers
+  · rw [formed.initial]
+    exact Nat.zero_le _
+  · rw [formed.initial, List.drop_zero]
+    exact formed.path.intact selected.bound selected.scope
+  · intro d hd
+    obtain ⟨i, root, since, store, path⟩ := formed.otherPaths d hd
+    obtain ⟨lookup, part⟩ := others d hd
+    refine ⟨⟨i, root, path.chain⟩, by rw [since]; exact Nat.zero_le _, path.scope, ?_, ?_⟩
+    · rw [since, List.drop_zero]
+      exact path.intact part.bound part.scope
+    · intro l hl
+      rw [store]
+      exact ⟨lookup l hl, part.current l hl⟩
 
 theorem EntryChain.origin (path : EntryChain entry ws ls o) (mem : l ∈ ls)
     (same : Ordinary.Same m actor []) : BindingOrigin m actor l.place := by
