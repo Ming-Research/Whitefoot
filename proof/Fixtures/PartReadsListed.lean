@@ -110,7 +110,28 @@ def diagonal (second : String) : Bool :=
   let act : Act σ := .form "made" "r^" [.index "first", .index second, payload] (T.ref u64) none
   act.partsListed ObligationProblem.derives st [.read "first" "i" [], .read "second" "k" []]
 
+/-- A changed dependency must not prevent a different complete
+observation from supplying a comparison. Rebinding the reference
+itself removes the old descriptor from consideration altogether. -/
+private def candidates (replaceIndex replaceRef : Bool) : Bool :=
+  let σ := setting false false []
+  let slot := fun x => Term.index ref (n x)
+  let st := entryRoots σ {
+    fn := "f", ctx := {}, params := [("r", T.ref (.arr .insn), true),
+      ("s", T.ref (.arr .insn), true), ("i", u64, false), ("k", u64, false)]
+    contract := { params := ["r", "s", "i", "k"], result := "result",
+      requires := ["i", "k"].map fun x => .rel (tag (slot x)), ensures := [] } }
+  let st := if replaceIndex then st.setRoot "i" (entryVerName "k") else st
+  let st := if replaceRef then st.setRoot "r" (entryVerName "s") else st
+  let choices := ObligationProblem.pathChoices st ⟨[], "r", slot "k", some false⟩
+  let expected := if replaceRef then [] else if replaceIndex then ["k"] else ["i", "k"]
+  choices.length == expected.length && (choices.zip expected).all fun (pair, x) =>
+    pair.1.term.beq (slot x)
+
 def casesOfParts : List (String × Bool) := [
+  ("two frozen candidates", candidates false false),
+  ("one remaining frozen candidate", candidates true false),
+  ("different reference capture", candidates false true),
   ("one complete path", diagonal "first"),
   ("mixed paths", !diagonal "second"),
   ("two observed alternatives", eitherTag ["i", "k"]),
