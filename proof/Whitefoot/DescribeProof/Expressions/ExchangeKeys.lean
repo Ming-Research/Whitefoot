@@ -51,4 +51,27 @@ theorem exchange_entry_missed (I : Inside d pre post (.swap p q))
   have named := I.typed.2 p (show p ∈ (Ev.swap p q).places from List.mem_cons_self)
   rcases named.root with ⟨_, hx⟩ | ⟨_, hx⟩ <;> rw [hx] at eq <;> cases eq
 
+/-- Read the holder at the boundary of this swap. The same frame map
+identifies every local dependency, including a selector inherited by a
+copy. Only the entry alternative uses the call's comparison. -/
+theorem exchange_selector_origin (I : Inside d pre post (.swap p q))
+    {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none)
+    {held : Held} (stored : I.s₁.root? (.binding d.f.act g.name) = some held) :
+    selectorRootsLive I.s₁ held = true ∧ entryKeysApart d.m.store d.b d.f.act ∧
+    ∃ G, ∀ key ∈ held.selectors, EntryKey d.m.store d.b d.f.act key ∨
+      ∃ dep ∈ g.dependencies, RowKeySets.Selects I.S.row.toInput G I.s₁ key dep.selector := by
+  have listed : g ∈ (I.S.row.captures pre).input.holders := by
+    rw [I.S.state]
+    exact mem
+  obtain ⟨w, selected, keys, _⟩ := I.S.sound.selected g listed valid
+  have root : I.s₁.root? (.binding d.f.act g.name) = some w.held := selected.root
+  obtain rfl : held = w.held := Option.some.inj (stored.symm.trans root)
+  obtain ⟨G, shared⟩ := I.S.row.shared
+  have quiet : ∀ e ∈ I.S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
+    rintro e he n p guard rfl
+    have goes := I.S.goes _ he
+    simp [Ev.endsStep] at goes
+  exact ⟨keys.1, shared.2.2, G, RowKeySets.boundaries_keyed I.S.row.toInput shared quiet pre
+    I.s₁ I.acc₁ I.S.row.finalBoundary g listed valid w.held root⟩
+
 end Kernel.EventCut

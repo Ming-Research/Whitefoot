@@ -94,7 +94,7 @@ private theorem ranged_last {above rest : List Tree} {step : Tree} {path : SPath
     | some z =>
       rw [got] at last
       have eq : some z = some l := last
-      cases eq
+      rw [← Option.some.inj eq] at yes
       rw [(steps_shapes gives z (List.mem_of_getLast? got)).not_referent] at yes
       cases yes
 
