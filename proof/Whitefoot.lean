@@ -2432,6 +2432,7 @@ import Whitefoot.DescribeProof.Returns.WholePositions
 import Whitefoot.DescribeProof.Returns.WholeSelection
 import Whitefoot.DescribeProof.Returns.WholeAgreement
 import Whitefoot.DescribeProof.Returns.WindowObservations
+import Whitefoot.DescribeProof.Returns.WindowBefore
 import Whitefoot.DescribeProof.Returns.WindowWrites
 import Whitefoot.DescribeProof.Returns.PartialObservations
 import Whitefoot.DescribeProof.Returns.WindowDeclaration

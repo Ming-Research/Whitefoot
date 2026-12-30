@@ -100,6 +100,12 @@ structure TableInputs (σ : StateSetting) (st : State σ) (info : CallInfo σ)
   resolved : ∀ x ∈ callWrites σ info st.canon, ∃ t qs, chosenTargets st v x = [t] ∧
     rowPlaces σ st v s x.1 t x.2 = some qs
 
+/-- Agreement at a successful operand lookup, without equality of entire roots. -/
+def WindowValues {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : String)
+    (v : SValuation) (s : Store) : Prop :=
+  ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
+    (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt s p
+
 /-- The remaining version comparison for #2274. The actual entry
 and exit stores come from the supplied run. The caller's stores come
 from evaluating the arguments and replaying the listed writes. -/
@@ -132,6 +138,7 @@ def SuppliedTableTransfer : Prop :=
         (R.enteredWith src sig next s f) →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       TableInputs (R.setting src) (st.applyAll before) info v a1.store (parameters k.act info passed) →
+      WindowValues (st.applyAll before) info op v a1.store →
     ∀ a2, TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd →
       (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store

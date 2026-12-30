@@ -10,6 +10,7 @@ import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Source
 import Whitefoot.DescribeProof.Returns.TableStores
 import Whitefoot.DescribeProof.Returns.Typed
+import Whitefoot.DescribeProof.Returns.WindowBefore
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.WaysKept.Slots
 
@@ -253,12 +254,15 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       exact clear d dest (Option.isNone_iff_eq_none.mp empty)
     intro v hv cov
     refine ⟨ran, ?_⟩
+    let caller : BodyReturn R src m prior :=
+      ⟨s, f, made, earlier, g, strand, store, events, entry, passed, dests, resume, q, before, info,
+        after, st, inputs, a1, args, k, under, rs, atEnd, ready, arrived, row, at_, given, ends, running⟩
     exact transfer R w permits src env start received h free m prior so s f.readAct
       made earlier g strand store events entry passed dests resume row q before info after st inputs a1 args
       at_ given k rs atEnd ends last n later ret next y first actual gives selects passedTo op hop
       actualSig ty written inst matched signed.entered.same executed same v hv cov
       ⟨well, formed, values v hv cov, initial v hv cov, one v hv cov⟩
-      a2 (restored.taken v hv cov) restored.kept ran
+      (caller.window_values h covered free so hv cov hop) a2 (restored.taken v hv cov) restored.kept ran
   have taken := restored.taken
   have kept := restored.kept
   have typed : StoreTyped (R.setting src) (st.applyAll before) a2 := by
