@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Returns.Supplied
 import Whitefoot.OwnProofs.SuppliedWaiting
+import Whitefoot.OwnProofs.WholeRuns
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallStates
 
@@ -31,11 +32,24 @@ private def program (direct : Bool) : Prog :=
 
 local instance : DecidableEq Ty := Ty.decEq
 
+private abbrev Pt := CallPoint SourcePt
+
+private def checkedWait (R : SeqRun (LinkedCode SourcePt) Pt Ty)
+    (m : Machine Pt) (g f : Frame Pt) : Option (PLift (R.WaitsHeldAt m g f)) :=
+  match caller : R.nodeOf g.point, upper : R.nodeOf.functionAt f.point with
+  | some (fn, r), some fa =>
+    if ok : waitsHeld R.tc R.prog R.pr m.store fn r g.act fa f.act f.dests then
+      some ⟨fn, r, fa, caller, upper, ok⟩
+    else none
+  | _, _ => none
+
 /-- A fragment of the ownership graph. The two windows are live on entry
 to the call. Index 1 denotes join, 2 denotes append, and 3 is a duplicate
 declaration used to check that signature equality cannot select the target. -/
 private def waitingChecks (p : Prog) (direct : Bool) (name : String)
-    (g f : Frame (CallPoint SourcePt)) (s t : Store) : Bool := Id.run do
+    (l : Linked) (g f : Frame Pt) (before after : Machine Pt) : Bool := Id.run do
+  let s := before.store
+  let t := after.store
   let .source callerPt := g.point | return false
   let .enter 4 := f.point | return false
   let some app := p.spec? name | return false
@@ -63,6 +77,13 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
   let expanded := whole ++ [⟨.binding x, [.measure Layout.len]⟩, ⟨.binding y, [.measure Layout.len]⟩]
   let prog := graph (if direct then expanded else whole)
   let edge : WaitEdge := ⟨1, callee, 2⟩
+  let run := fun (upper : Nat) =>
+    let points : NodeMap Pt Ty := {
+      node := fun q => if q == g.point then some (0, 2) else none
+      supplied := fun q => if q == .enter 4 then some ⟨upper, 4, true, none⟩ else none }
+    let reading : Realized (LinkedCode SourcePt) Pt Ty :=
+      ⟨l.code, p.env, p.input.cells, fun _ _ _ => false, prog, points, fun _ _ _ => 0⟩
+    reading.run
   let held := fun store upper (origin : Option WaitEdge) =>
     waitsHeld p.input.cells prog (fun _ _ _ => false) store 0 2 g.act upper f.act f.dests origin
   let expected := [a, a.below [Layout.len], b, b.below [Layout.len]]
@@ -73,6 +94,7 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
     writesFromRows prog && !writesFromRows (graph (if direct then whole else expanded)) &&
     !writesFromRows (graph [wholeOf x]) &&
     writeEntryPlaces s actual f.act == expected && writeEntryPlaces t actual f.act == expected &&
+    (checkedWait (run 2) before g f).isSome && (checkedWait (run 2) after g f).isSome &&
     held s 2 (some edge) && held t 2 (some edge) && (held s 2 none == direct) &&
     !held s 3 (some edge) && !held s 2 (some { edge with node := 0 }) &&
     !held s 2 (some { edge with formal := 3 })
@@ -113,8 +135,8 @@ private def inspect (direct : Bool) : Option Bool := do
     !binds (args.take 3 ++ [(entryName "source", x)]) &&
     !binds (boundArgs ["to", "from"] [("to", x), ("from", y)]) &&
     args.all fun (n,h) => next.store.root? (.binding f.act n) == some h)
-  let .ok out _ (.ret [.unit]) := execRow st.reach (Code.rowAt l.code f.point f.act) next.store [] | none
-  guard (waitingChecks p direct target.name waiting f next.store out)
+  let .ok out events (.ret [.unit]) := execRow st.reach (Code.rowAt l.code f.point f.act) next.store [] | none
+  guard (waitingChecks p direct target.name l waiting f next (next.afterRow [] out events))
   let value := fun (s : Store) (q : Place) i => s.get? (q.below (Layout.slotPath i))
   let length := fun (s : Store) (q : Place) => s.get? (q.below [Layout.len])
   guard (value next.store a 0 == some (.owned (codeV 5)) && value next.store b 0 == some (.owned (codeV 7)))
