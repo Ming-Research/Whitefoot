@@ -106,10 +106,10 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     (hb' : R.prog[fn']? = some b') (hn' : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (step : stepBy R.code R.env m₀ s = some m₁)
     (after : R.Reached m₁) :
-    ∃ (st₁ : Strand P) (f₁ : Frame P) (b : Body Ty) (pos : 0 < f₁.act.2), m₁.strand? s = some st₁ ∧
+    ∃ (st₁ : Strand P) (f₁ : Frame P) (b : Body Ty) (_pos : 0 < f₁.act.2), m₁.strand? s = some st₁ ∧
       st₁.frames.head? = some f₁ ∧ R.prog[callee]? = some b ∧
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧
-      Fixed ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩ R
+      Fixed ⟨s, st₀.frames.length, f₁.act, callee⟩ R
         (CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b) b m₁ := by
   have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, _, bound, fresh, stacks, selected⟩ :=
@@ -118,7 +118,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     rw [fresh]
     exact (FrameStep.inv_reaches run₀.1 (FrameStep.inv_start R.code)).first _
   refine ⟨st₁, f₁, b, pos, hs, hf, hb, fresh, ?_⟩
-  refine initial (w := ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩) before hs hf size point
+  refine initial (w := ⟨s, st₀.frames.length, f₁.act, callee⟩) before hs hf size point
     rfl fresh stacks ?_ ?_
   · intro rest shape g hg same
     have pw := StackOrder.activationOrder after (List.mem_of_find?_eq_some hs)
@@ -145,7 +145,7 @@ private theorem finish {j : Nat} (live : Live w R chosen b m)
     (run : RunningFrame R.code R.env m w.strand st f) (point : R.nodeOf f.point = some (fn, j))
     (len : st.frames.length = w.depth + 1) :
     fn = w.fn ∧ Within chosen b f.act m.store := by
-  obtain ⟨_, _, within, ⟨y, hy, above, a, below, shape, size, _, _, eq, k, here⟩, _⟩ := live
+  obtain ⟨_, within, ⟨y, hy, above, a, below, shape, size, _, _, eq, k, here⟩, _⟩ := live
   have hs : strandAt m.strands w.strand = some st := run.2.2.1
   rw [hs] at hy
   cases Option.some.inj hy
@@ -170,9 +170,9 @@ theorem callAliasing : CallAliasing := by
   have reach := Realized.reached_of_premises hr.1
   have started : Reaches R.code R.env (Machine.start R.code) m₁ := run₀.1.tail (s := .strand s) step
   have after : R.Reached m₁ := reach.earlier started (reaches_of_above path)
-  obtain ⟨st₁, f₁, b, pos, _, _, hb, _, start⟩ := begun run₀ point₀ row hb' hn' last called step after
-  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩
-  have live := duration (w := w) hb ⟨w.act, w.positive, start⟩ path started reach
+  obtain ⟨st₁, f₁, b, _, _, _, hb, _, start⟩ := begun run₀ point₀ row hb' hn' last called step after
+  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee⟩
+  have live := duration (w := w) hb ⟨w.act, start⟩ path started reach
   obtain ⟨same, within⟩ := finish live run hr.2.2 len
   have body : R.prog[fn]? = some b := by rw [same]; exact hb
   refine writes_under_call hr body ?_ res ha hw ho

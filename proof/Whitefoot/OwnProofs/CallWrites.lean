@@ -90,6 +90,7 @@ store its calling row leaves, the objects the strand holds at the call, and the
 frames that wait below the callee. -/
 structure Ongoing (R : Realized C P Ty) where
   call : CallScope.Call
+  positive : 0 < call.act.2 ∨ call.act.1 = []
   body : Body Ty
   chosen : Place → Prop
   held : List ObjId
@@ -818,7 +819,8 @@ private theorem step_hosts (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
 /-- Update the activation at the call's depth, retaining its first number
 and both the selection and the waiting frames of the original call. -/
 def Ongoing.atNumber (w : Ongoing R) (n : Nat) (later : w.call.act.2 ≤ n) : Ongoing R :=
-  { w with call := { w.call with act := (w.call.act.1, n), positive := w.call.positive.imp_left (Nat.lt_of_lt_of_le · later) }
+  { w with call := { w.call with act := (w.call.act.1, n) }
+           positive := w.positive.imp_left (Nat.lt_of_lt_of_le · later)
            first := ⟨w.first.val, Nat.le_trans w.first.property later⟩ }
 
 /-- The row replacing the tracked frame. Transfers higher up the stack
@@ -841,7 +843,7 @@ theorem Ongoing.At.follow (at' : w.At m) (h : R.StepFrom m s st m')
     intro u body fn depth drops stack live
     refine ⟨by rw [body, fn]; exact at'.body, ?_, depth, drops, stack⟩
     obtain ⟨y, above, g, there, shape, act, _⟩ := stack
-    obtain ⟨a, pos, fixed⟩ := live
+    obtain ⟨a, fixed⟩ := live
     obtain ⟨x, hx, top, z, below, frames, size, _, _, eq, _⟩ := fixed.2.1
     obtain rfl : y = x := Option.some.inj (there.symm.trans hx)
     rw [shape] at frames
@@ -853,7 +855,7 @@ theorem Ongoing.At.follow (at' : w.At m) (h : R.StepFrom m s st m')
   have live : CallScope.Live w.call R w.chosen w.body m' := by
     obtain ⟨n, _, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
     subst eq
-    exact CallScope.strandStep (u := n) reach at'.body ⟨_, w.call.positive, at'.live⟩ taken stays
+    exact CallScope.strandStep (u := n) reach at'.body ⟨w.call.act, at'.live⟩ taken stays
   have drops := at'.drops_after reach (src := .strand s) step
   suffices stack' : w.Stack m' ∨ ∃ (n : Nat) (later : w.call.act.2 < n),
       w.Transfer m s st n ∧ (w.atNumber n (Nat.le_of_lt later)).Stack m' by
@@ -1710,7 +1712,8 @@ ones it writes at (`CallScope.CallWritten`). -/
 def calling (R : Realized C P Ty) (m₀ : Machine P) (s : StrandId) (st₀ : Strand P) (g₀ : Frame P)
     (callers : List (Frame P)) (store₀ : Store) (resume : P) (args : List (String × Held)) (writes : List (RPlace Ty))
     (callee : Nat) (b : Body Ty) (pos : 0 < (m₀.counts g₀.origin).acts) : Ongoing R where
-  call := ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, .inl pos⟩
+  call := ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee⟩
+  positive := .inl pos
   body := b
   chosen := CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b
   held := st₀.holding
@@ -1729,6 +1732,7 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
       (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos).At m₁ := by
   obtain ⟨st₁, f₁, b, pos, there, head, body, act, live⟩ :=
     CallScope.begun run₀ point₀ row hb' hn' last called step after
+  rw [act] at live
   have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
   have run := allAgree_of_agreeing returnAgrees R m₀ before
   have h : R.StepFrom m₀ s st₀ m₁ := ⟨before, run.agree, run₀.2.2.1, step, run.share, run, after.edge run₀.1 step⟩
@@ -1748,12 +1752,6 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
   · have before : st₀.mode = .host k d ws p v := mode
     rw [run₀.2.2.2.2.1] at before
     cases before
-  have same : (⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, .inl pos'⟩ : CallScope.Call) =
-      ⟨s, st₀.frames.length, _, callee, .inl pos⟩ := by
-    congr 1
-    exact act.symm
-  show CallScope.Fixed ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, .inl pos'⟩ R _ b m₁
-  rw [same]
   exact live
 
 /-! ## The references a call keeps -/

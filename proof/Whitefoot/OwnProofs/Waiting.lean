@@ -289,11 +289,7 @@ theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : A
   rw [shape] at order
   obtain ⟨_, lower_order, across⟩ := List.pairwise_append.mp order
   have below := (List.pairwise_cons.mp lower_order).1
-  have pos : 0 < upper.2 := by
-    have lt := (below g List.mem_cons_self).2
-    rw [fa] at lt
-    exact Nat.lt_of_le_of_lt (Nat.zero_le _) lt
-  let w : CallScope.Call := ⟨waiting, (g :: older).length, upper, fn, .inl pos⟩
+  let w : CallScope.Call := ⟨waiting, (g :: older).length, upper, fn⟩
   obtain ⟨u, effects, hu⟩ := stepBy_next step
   have live₀ := (stepStrand_next_shape hu).1
   have ids : ∀ {y : Strand P}, y ∈ m.strands → ∀ z ∈ y.frames, z.act.1 = y.id :=

@@ -21,7 +21,8 @@ variable {C P Ty : Type} [Code C P] {R : Realized C P Ty}
 frames and held objects. -/
 def replacing (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (g : Frame P)
     (below : List (Frame P)) (fn : Nat) (b : Body Ty) (pos : 0 < g.act.2) : Ongoing R where
-  call := ⟨s, below.length, g.act, fn, .inl pos⟩
+  call := ⟨s, below.length, g.act, fn⟩
+  positive := .inl pos
   body := b
   chosen := fun c => c ∈ writeEntryPlaces m.store b g.act
   held := st.holding

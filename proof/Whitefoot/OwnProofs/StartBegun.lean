@@ -22,7 +22,8 @@ variable {C P Ty : Type} [Code C P]
 
 /-- The entry's activation, whose body is `b`. -/
 def starting (R : Realized C P Ty) (b : Body Ty) : Ongoing R where
-  call := ⟨[], 0, (Code.entryStart (P := P) R.code).act, 0, .inr rfl⟩
+  call := ⟨[], 0, (Code.entryStart (P := P) R.code).act, 0⟩
+  positive := .inr rfl
   body := b
   chosen := fun c =>
     c ∈ writeEntryPlaces (Machine.start R.code : Machine P).store b (Code.entryStart (P := P) R.code).act
