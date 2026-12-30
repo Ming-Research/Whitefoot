@@ -61,7 +61,7 @@ theorem value_source {root : String} {pos : SPos}
     (hit : p.offsets[i]? = some (.value root pos))
     (read : a.observed launch i (.value root pos) = some v) :
     ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
-      (history.step c.code.base.params c.code.base.source m (.strand f.act.1) a.first) u prior l ∧
+      (history.handoff c.code.base.params c.code.base.source m f a.first) u prior l ∧
       OffsetsSeen.Unchanged c env a.strand p.fn (.value root pos) u l a.last a.ledger ∧
       ∃ st g rest z, u.strand? a.strand = some st ∧ st.frames = g :: rest ∧
         st.frames.all (·.point.caller.isSome) = true ∧ g.point.fn = p.fn ∧

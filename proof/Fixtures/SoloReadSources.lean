@@ -130,7 +130,7 @@ theorem different (w : RefFlow) (r : String) :
     (Ledger.stepIn (fun _ => some w) before (.strand []) after {}).refs child r ≠
     (Ledger.stepIn (fun _ => some w) before (.strand launcher.act.1) after {}).refs child r := by
   have fresh : child ∉ before.store.acts := by decide +kernel
-  simp only [Ledger.stepIn, launch.2.2.1, launch.2.2.2.1, fresh, ↓reduceIte,
+  simp only [Ledger.stepIn, Ledger.stepFrame, launch.2.2.1, launch.2.2.2.1, fresh, ↓reduceIte,
     launch.2.2.2.2, Ledger.leave]
   simp
 

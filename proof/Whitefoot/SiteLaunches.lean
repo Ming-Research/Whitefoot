@@ -195,7 +195,7 @@ def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : Site
     launchOffset (launchLedger c env m₀ f) f.act o = some (v (.at i))) ∧
   ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
     ∃ L, OffsetsSeen c env y q.fn q.offsets start
-      ((ledgerAt c env m₀).step c.code.base.params c.code.base.source m₀ (.strand f.act.1) start) u seen L ∧
+      ((ledgerAt c env m₀).handoff c.code.base.params c.code.base.source m₀ f start) u seen L ∧
       standsAt y q.fn q.here u = true ∧
       ∀ i o, q.offsets[i]? = some o → q.localOffset o = true →
         memberOffset c.code.base.params c.code.base.source u L y seen i o = some (v (.at i))
