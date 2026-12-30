@@ -8,6 +8,17 @@ open Kernel Fixture DeclaredPlaces StateJudgmentsProbe
 
 private def source := include_str "SelectedIndex.wf"
 
+open ObligationProblem in
+/-- Distinguish a missing observation, an unproved bound and a missing tag. -/
+private def selectionReport {σ : StateSetting} (st : State σ) (g : Stated) : String :=
+  let us := g.readUses
+  let asked := us.flatMap (pathRequests st us)
+  let choices := us.flatMap (pathChoices st)
+  let positions := (onePath choices).map fun r =>
+    ((r.readUses []).map (fun u => (u.root, positionSource st us u)), derivesStated st [] [] (.rel r))
+  let mapped := derivesWith st [] [] g asked
+  s!"paths={choices.length}, positions={repr positions}, mapped={mapped}"
+
 private def check (what text : String) (expected : Nat) : IO Unit := do
   let some tree := treeOf text | throw (IO.userError s!"{what}: no tree")
   let src := readSource tree
@@ -18,6 +29,18 @@ private def check (what text : String) (expected : Nat) : IO Unit := do
   let c := Kernel.srcCode prm sp src
   let got := refusalsOf sp src c srcDerives
   let bad := codeProblems prm src c srcDerives
+  let mut seen := false
+  for (_, into) in c.table do
+    let .invariant p acts inv _ := into | continue
+    let some st := stateAt c srcDerives p | throw (IO.userError s!"{what}: no invariant state")
+    let here := st.applyAll acts
+    let g := Stated.rel inv.rel
+    let defined := g.owedSelections.map fun r => srcDerives here (r.obligation .localInvariant 0)
+    let tag := srcDerives here (.holds .localInvariant 0 g inv.certificate)
+    unless !defined.isEmpty && defined.all id && tag == (expected == 0) do
+      throw (IO.userError s!"{what}: defined={repr defined}, tag={tag}, {selectionReport here g}")
+    seen := true
+  unless seen do throw (IO.userError s!"{what}: missing invariant")
   unless bad.isEmpty && got == { invariant := expected } do
     throw (IO.userError s!"{what}: {repr got}, {bad}")
 
