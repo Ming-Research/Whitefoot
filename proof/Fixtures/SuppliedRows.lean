@@ -94,24 +94,26 @@ private def callerBody (site : CallSite) : BodyView Ty :=
     vertices := 3, succ := fun _ => [], contributes := fun _ => [] }
 
 private def staticCall (p : SuppliedCallStates.Prog) (site : CallSite) (formal : Boundary Ty RelClause)
-    (callee : Body Ty) (event : Ev Ty) (locals : List (String × Ty × BindMode)) : Bool :=
-  let caller : Body Ty := { locals, nodes := [{ evs := [event] }] }
-  let names : ViewMap := ⟨fun i => if i == 0 then "main" else site.callee, fun _ j => j⟩
-  let main := { formal with params := [], row := [], requires := [], ensures := [], supplied := false }
-  let fs : Kernel.Prog Ty RelClause := [
+    (callee : Body Ty) (event : Ev Ty) (locals : List (String × Ty × BindMode))
+    (target : CallTarget) (entry : SourcePt) (sig : EntrySig p.setting)
+    (actual : Boundary Ty RelClause) (projection : Body Ty) : Bool :=
+  let results : List Ty := [.named (.host "std::process::ExitStatus") [] [] []]
+  let caller : Body Ty := { locals, results, nodes := [{ evs := [event] }] }
+  let names : ViewMap := ⟨fun i => if i == 0 then "main" else if i == 1 then site.callee else target.name,
+    fun _ j => j⟩
+  let main := { formal with params := [], results, waits := site.starts, row := [], requires := [], ensures := [], supplied := false }
+  let front : Kernel.Prog Ty RelClause := [
     { name := "main", boundary := main, body := some (callerBody site) },
     { name := site.callee, boundary := formal, body := none }]
+  let direct := site.callee == target.name
+  let fs := if direct then front else front ++ [{ name := target.name, boundary := actual, body := none }]
+  let bs := if direct then [caller, callee] else [caller, callee, projection]
   let states := (callerView p).states
-  let c : Ctx Ty := { tc := p.input.cells, pr := fun _ _ => false, body := caller, node := 0 }
-  let bs := [caller, callee]
-  let st : AState Ty := { live := locals.map Prod.fst }
-  let summary := [functionsAgree bs fs names, signaturesAgree bs fs names, bodiesAgree bs fs states names,
-    rowsAgree bs fs states names, formal.supplied, (LinkedRegions.view p.input).sameRow formal.row callee.row,
-    eventRowPresent bs event, sameNode names 0 ((callerBody site).node 0) event,
-    argumentsAt c.tc bs fs states names 0 c st event, writesFromRows bs]
-  dbg_trace "event {site.callee} {summary}"
-  suppliedRowsAgree [caller, callee] fs states names (fun _ => LinkedRegions.view p.input) &&
-    suppliedEvent c.tc [caller, callee] fs states names 0 c.pr c.node { live := locals.map Prod.fst }
+  let select := fun t d => suppliedSelection (σ := p.setting) fs site [site.callee] t
+    (fun x => if x == target.name then d else none) entry
+  suppliedRowsAgree bs fs states names (fun _ => LinkedRegions.view p.input) &&
+    suppliedEvent p.input.cells bs fs states names 0 (fun _ _ => false) 0 { live := locals.map Prod.fst } &&
+    select (some target) (some sig) && !select none (some sig) && !select (some target) none
 
 private def appendBody (b : Boundary Ty RelClause) : Body Ty :=
   { params := b.bodyParams, results := b.results
@@ -152,7 +154,6 @@ private def inspect (direct : Bool) : Option Bool := do
     args.all fun (n,h) => next.store.root? (.binding f.act n) == some h)
   let arrival := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none [] (frameOf f) (machineOf next)
   let roots := (entryFrame p.setting sig arrival).roots
-  dbg_trace "roots {roots.map (·.name)} vs {ordinary.map Prod.fst}"
   guard (roots.map (fun e => (e.name, e.held)) == ordinary)
   let formal := if direct then actual else formalOf actual
   let body := if direct then appendBody actual else
@@ -164,27 +165,21 @@ private def inspect (direct : Bool) : Option Bool := do
   let expanded := whole ++ [⟨.binding x, [.measure Layout.len]⟩, ⟨.binding y, [.measure Layout.len]⟩]
   let check := fun ws => staticCall p site formal body
     (.call 1 [.ref (wholeOf x), .ref (wholeOf y)] ws [d] false)
-    [(x, slots2, .own), (y, slots1, .own), (d, .unit, .own)]
-  dbg_trace "static {check whole} {check expanded} {check [wholeOf x]}"
-  let good := (check (if direct then expanded else whole) && !check (if direct then whole else expanded) &&
+    [(x, slots2, .own), (y, slots1, .own), (d, .unit, .own)] target entry sig actual (appendBody actual)
+  guard (check (if direct then expanded else whole) && !check (if direct then whole else expanded) &&
     !check [wholeOf x])
   let wrong := { actual with row := ⟨.writes, "destination", [.part .filled], false⟩ :: actual.row.tail }
   let o := LinkedRegions.view p.input
-  dbg_trace "declaration {o.sameRow wrong.row (appendBody actual).row} {windowDeclaration p sig actual} {windowDeclaration p sig wrong} {windowDeclaration p sig { actual with requires := [] }}"
   guard (o.sameRow wrong.row (appendBody actual).row && !windowDeclaration p sig wrong &&
     !windowDeclaration p sig { actual with requires := [] })
   let ps ← comparisonParts p.setting sig arrival.entry roots
-  dbg_trace "parts {ps.map fun e => (e.argument,e.place.path,e.writes,e.contractRead)}"
   guard (ps.any (·.contractRead) && [a.below (Layout.slotPath 1), a.below [Layout.len],
     b.below (Layout.slotPath 0), b.below [Layout.len]].all fun q => ps.any fun z => z.writes && z.place == q)
   let input : Machine Nat := { store := m.store }
-  dbg_trace "transfer {judged (callerView p) input site formal args} {agrees actual formal site.args} {ps.all fun a => ps.all (layoutCheck a)} {ps.map (fun z => evidence (callerView p) input actual formal site [z])}"
-  return good && (certified p input site actual formal args sig arrival.entry roots).isSome
+  return (certified p input site actual formal args sig arrival.entry roots).isSome
 
-#eval inspect false
 #guard inspect false == some true
 #guard inspect true == some true
-
 
 /-- An empty comparison cannot distinguish two handles. Check the value
 against the starter's binding and the child created by that step. -/
@@ -207,7 +202,6 @@ private def started : Option Bool := do
   let some (.owned (.handle obj)) := m.store.get? (.binding g.act h) | none
   let event : Ev Ty := .start 1 [.use (wholeOf h) .move] (some r)
   let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none sid (frameOf child) (machineOf next)
-  dbg_trace "launch {target.name} {args.map Prod.fst}"
   let check := fun (selected : Option CallTarget) (decl : Option (DeclaredFn p.setting)) (value : ObjId) => Id.run do
     let some t := selected | return false
     let .supplied entry := t.kind | return false
@@ -219,19 +213,16 @@ private def started : Option Bool := do
     let sig := d.sig t.name
     let roots := (entryFrame p.setting sig a).roots
     let .ok passed := passArgs t.params [.owned (.handle value)] | return false
-    dbg_trace "launch checks {entry == pointOf child.point} {(CalleeNames.layoutOf l).entry t.name == some entry} {args == passed} {(roots.map fun e => (e.name, e.held)) == passed} {staticCall p site b body event [(h, shared byte, .own), (r, optional byte, .own)]}"
     return t.name == "shared_close#1" && entry == pointOf child.point &&
       (CalleeNames.layoutOf l).entry t.name == some entry && args == passed &&
       (roots.map fun e => (e.name, e.held)) == passed &&
       sig.params.all (fun q => !q.2.2) && comparedApart p.setting sig a.entry roots &&
       (event.calledRow [body, body]).isNone &&
-      staticCall p site b body event [(h, shared byte, .own), (r, optional byte, .own)]
-  dbg_trace "start {check (some target) (p.declared l.src target.name) obj}"
+      staticCall p site b body event [(h, shared byte, .own), (r, optional byte, .own)] t entry sig b body
   let decl := p.declared l.src target.name
   return check (some target) decl obj && !check none decl obj && !check (some target) none obj &&
     !check (some target) decl (obj.1, obj.2 + 1)
 
-#eval started
 #guard started == some true
 
 #print axioms Kernel.entryArgumentsApartWith

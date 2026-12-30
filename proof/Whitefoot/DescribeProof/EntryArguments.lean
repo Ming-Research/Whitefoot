@@ -12,7 +12,7 @@ there of the function's own row holds in that machine's store (`NodeRow`), and
 `StateProof.EntryApart.comparedApart_entry` takes it to the places the states compare.
 
 For a supplied function, `incoming` recovers the actual declaration, the
-caller's comparison and the arguments it passed. `direct_installed` derives
+caller's comparison and the arguments it passed. `read_installed` derives
 the observations there and transfers the list through evaluation and binding.
 A bound call uses the formal comparison and the actual declaration.
 The reading owes the types, positions and operand paths at the call.

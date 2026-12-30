@@ -182,6 +182,32 @@ theorem read_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ.
   exact SuppliedComparison.transfer (parts := ps) judged agree (fun a ha => bound_selection paths cuts (origins a ha))
     (inside ps eq)
 
+section Direct
+
+variable {σ : StateSetting} {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
+
+/-- A direct library entry, with the declaration interpreted at the caller.
+The two equalities transfer the successful computation, including every
+support and descriptor, through evaluation and installation. -/
+theorem direct_installed {passed : List (String × Held)} {tyOf : T → σ.Ty}
+    {rt : Root → Option T} {arrival : ArrivalAt σ} {evaluated : Store}
+    (laws : StateLaws σ) (lawful : LawfulCells o.tc) (formed : sig.formed = true)
+    (regions : SuppliedRegions sig tyOf actual o)
+    (positions : RegionReads.EntryPositionsRead σ actual o v sig params m.store)
+    (captures : Captures sig m.store params)
+    (operands : OperandTypes sig tyOf actual o rt m.store params)
+    (judged : ArgumentsApart r m fr fn i site actual passed)
+    (paths : DirectPaths r m fr fn i site actual o v ch (targetOf (σ := σ) params))
+    (moves : comparisonParts σ sig m.store params = comparisonParts σ sig evaluated params)
+    (installed : comparisonParts σ sig evaluated params =
+      comparisonParts σ sig arrival.entry (entryFrame σ sig arrival).roots) :
+    comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
+  exact read_installed (arrival := arrival) (evaluated := evaluated) (params := params)
+    laws lawful formed regions captures judged
+    ⟨rt, v, ch, positions, operands, paths, .inl rfl⟩ moves installed
+
+end Direct
+
 /-- The actual signature orders the bindings. Both declarations use the
 same operand vector. Derive the list and all its selections before using
 the caller's formal comparison and installing the actual bindings. -/

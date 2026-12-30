@@ -393,29 +393,6 @@ theorem direct_apart {passed : List (String × Held)}
       · exact absurd (ea.selected.writes wa).2 (by rw [footprint_reads he]; simp)
       · exact absurd (fb.selected.writes wb).2 (by rw [footprint_reads hf]; simp)
 
-/-- A direct library entry, with the declaration interpreted at the caller.
-The two equalities transfer the successful computation, including every
-support and descriptor, through evaluation and installation. -/
-theorem direct_installed {passed : List (String × Held)} {tyOf : T → σ.Ty}
-    {rt : Root → Option T} {arrival : ArrivalAt σ} {evaluated : Store}
-    (laws : StateLaws σ) (lawful : LawfulCells o.tc) (formed : sig.formed = true)
-    (regions : SuppliedRegions sig tyOf actual o)
-    (positions : EntryPositionsRead σ actual o v sig params m.store)
-    (captures : Captures sig m.store params)
-    (operands : OperandTypes sig tyOf actual o rt m.store params)
-    (judged : ArgumentsApart r m fr fn i site actual passed)
-    (paths : DirectPaths r m fr fn i site actual o v ch (targetOf (σ := σ) params))
-    (moves : comparisonParts σ sig m.store params = comparisonParts σ sig evaluated params)
-    (installed : comparisonParts σ sig evaluated params =
-      comparisonParts σ sig arrival.entry (entryFrame σ sig arrival).roots) :
-    comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
-  have parts := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt)
-    (argumentsTyped_of_laws laws) lawful formed regions positions captures operands
-  have result := direct_apart (σ := σ) (sig := sig) (params := params) judged paths parts
-  unfold comparedApart at result ⊢
-  rw [← installed, ← moves]
-  exact result
-
 end Paths
 
 end Supplied
