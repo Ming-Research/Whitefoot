@@ -82,6 +82,27 @@ theorem useAt_iff {t : History} {root candidate : Root} {i index : Nat} {v : Hel
   exact ⟨fun ⟨⟨r, n, bind⟩, ok⟩ => ⟨r, n, bind, ok⟩,
     fun ⟨r, n, sel⟩ => ⟨⟨r, n, sel.recorded⟩, sel.valid⟩⟩
 
+def throughWrite (prior : History) (s o : StrandId) (src dst : Root) : History :=
+  Creation.appendEvents prior s o
+    [.access {kind := .read, place := ⟨src, []⟩}, .access {kind := .write, place := ⟨dst, []⟩}]
+
+def sentHistory (prior : History) (s o : StrandId) (src dst : Root) (v : Held) : History :=
+  let write : Access := {kind := .write, place := ⟨dst, []⟩}
+  Creation.appendEvents prior s o
+    (.access {kind := .read, place := ⟨src, []⟩} ::
+      (RowEvent.ofWrite write write.place v).map RowEvent.toEvKind)
+
+/-- A transfer changes the holder of the live selection. Check the old
+record through the write, and require the very next event to supply the
+outer record used at the later read. -/
+def handBackUse (prior current : History) (s o : StrandId) (src dst : Root)
+    (i : Nat) (v : Held) (candidate : Root) (index : Nat) : Bool :=
+  let through := throughWrite prior s o src dst
+  let sent := sentHistory prior s o src dst v
+  decide (current.extract 0 sent.size = sent) &&
+    useAt prior src i v src i && useAt through src i v src i &&
+    useAt current dst through.size v candidate index
+
 #print axioms useAt_iff
 
 theorem formed (t : History) (e : Event) {root : Root} {ts : List Place} {support : RefSupport}
@@ -182,6 +203,29 @@ theorem Trail.selection {h : Holder R.BodyTy} {root : Root} {ts : List Place} {v
   | incoming edge _ ih =>
     obtain ⟨old, atEdge, name, valid, retains⟩ := edge _ mem ok
     exact ih old atEdge name retains valid atEdge
+
+/-- Keep the formation witness from the inner segment. A later scope end
+may invalidate the inner holder without touching the outer selection. -/
+theorem Trail.handBack {h : Holder R.BodyTy} {srcRoot dst : Root} {ts : List Place}
+    {v : Held} {i bound : Nat} {prior current : History} {a : AState R.BodyTy}
+    {s o : StrandId}
+    (path : Trail w src code env ms j srcRoot ts v i bound h prior a)
+    (ok : h.invalid = none) (mem : h ∈ a.holders)
+    (targets : v.targets = some ts)
+    (kept : Selected srcRoot ts v.support i (throughWrite prior s o srcRoot dst))
+    (sent : let t := sentHistory prior s o srcRoot dst v
+            current.extract 0 t.size = t)
+    (outer : Selected dst ts v.support (throughWrite prior s o srcRoot dst).size current) :
+    (∃ first state, BindingSource w src code env ms bound srcRoot v ts i first state) ∧
+    (∀ candidate index, handBackUse prior current s o srcRoot dst i v candidate index = true ↔
+      candidate = dst ∧ index = (throughWrite prior s o srcRoot dst).size) := by
+  obtain ⟨inner, origin⟩ := path.selection ok mem
+  refine ⟨origin, fun candidate index => ?_⟩
+  simp only [handBackUse, Bool.and_eq_true, decide_eq_true_eq, useAt_iff targets]
+  exact ⟨fun test => ⟨test.2.1, test.2.2.1⟩, fun same =>
+    ⟨⟨⟨sent, rfl, rfl, inner⟩, rfl, rfl, kept⟩, same.1, same.2, outer⟩⟩
+
+#print axioms Trail.handBack
 
 #print axioms prepared
 #print axioms postBounds
