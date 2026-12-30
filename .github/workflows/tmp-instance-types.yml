@@ -14,6 +14,7 @@ jobs:
           persist-credentials: false
       - name: Compile small roots and inspect the imported declarations
         run: |
+          set -euo pipefail
           sudo sysctl -w kernel.core_pattern=core
           curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
@@ -22,13 +23,12 @@ jobs:
           cp proof/lean-toolchain proof/StandardAxioms.lean "$scratch/"
           cd "$scratch"
           lean --version
-          export LEAN_PATH="$PWD"
+
           grep -nE 'def (isInstance|getInstancePriority)' "$(lean --print-prefix)/src/lean/Lean/Meta/Instances.lean" || true
           cat >Whitefoot.lean <<'EOF'
           namespace Probe
           section
           local instance (priority := high) crookedOne : OfNat Nat 1 := ⟨Nat.zero⟩
-          #synth OfNat Nat 1
           theorem altered : (0 : Nat) = 1 := rfl
           end
           #print axioms altered
@@ -58,7 +58,6 @@ jobs:
           abbrev indirect : Op := ⟨fun a _ => a⟩
           section
           attribute [local instance] indirect
-          #synth Add Alias
           end
           structure Wrapped where
             op : BEq String
@@ -73,42 +72,57 @@ jobs:
           instance (n : Nat) : OfNat Custom n := ⟨⟨n⟩⟩
           end Other
           EOF
-          cat >Inspect.lean <<'EOF'
-          import Lean
-          import Whitefoot
-          import Fixtures
+          cat >lakefile.lean <<'EOF'
+          import Lake
+          open Lake DSL
+          package probe where
+            leanOptions := #[⟨`autoImplicit, false⟩]
+            weakLeanArgs := #["-j1"]
+          @[default_target]
+          lean_lib Whitefoot where
+            roots := #[`Whitefoot, `Fixtures]
+            precompileModules := true
+          @[default_target]
+          lean_lib StandardAxioms
+          EOF
+          build() {
+            perl "$GITHUB_WORKSPACE/.github/run-check.pl" proof-build-unestimated lake build --wfail
+          }
+          build
+          cat >> StandardAxioms.lean <<'EOF'
+
           open Lean Meta Elab Command
-          #synth OfNat Nat 1
-          #synth Add Int
-          open Probe in
-          #synth Add Int
           run_cmd do
             let env ← getEnv
             for i in [0:env.header.moduleNames.size] do
               let root := env.header.moduleNames[i]!
               unless root == `Whitefoot || root == `Fixtures do continue
               for n in env.header.moduleData[i]!.constNames do
-                let some ci := env.find? n | continue
+                let some ci := env.find? n | throwError m!"missing {n}"
                 liftTermElabM do
-                  forallTelescope ci.type fun _ ty => withTransparency .all do
-                    let cls ← whnf ty
-                    if n == `Other.viaEq then
-                      logInfo m!"{n}: {ty}, normalized {cls}"
-                    unless [``OfNat, ``BEq, ``Add, ``LT, ``HAdd].contains (cls.getAppFn.constName?.getD .anonymous) do return
-                    let carrier ← whnf cls.getAppArgs[0]!
-                    logInfo m!"{root} {n} : {ty} -> {cls.getAppFn} on {carrier} active={isInstanceCore env n}"
+                  withTransparency .all do
+                    forallTelescopeReducing ci.type fun _ ty => do
+                      let t ← whnf ty
+                      let c := if t.isAppOf ``Decidable then t.getAppArgs[0]! else t
+                      unless [``OfNat, ``BEq, ``Add, ``LT, ``HAdd, ``Eq].contains (c.getAppFn.constName?.getD .anonymous) do return
+                      if c.isAppOf ``Eq && !t.isAppOf ``Decidable then return
+                      let carrier ← whnf c.getAppArgs[0]!
+                      if [``Nat, ``Int, ``Bool, ``String, ``List].contains (carrier.getAppFn.constName?.getD .anonymous) then
+                        logError m!"prohibited {root} {n} : {c.getAppFn} on {carrier}"
           EOF
-          cat >Control.lean <<'EOF'
-          import Whitefoot
-          example : (0 : Nat) = 1 := rfl
-          EOF
-          for source in Whitefoot Fixtures StandardAxioms Inspect; do
-            perl "$GITHUB_WORKSPACE/.github/run-check.pl" proof-build-unestimated lean -j1 -o "$source.olean" "$source.lean" | tee "$source.out"
-            if grep -i 'warning:' "$source.out"; then exit 1; fi
+          if build >negative.log 2>&1; then cat negative.log; exit 1; fi
+          cat negative.log
+          for name in Probe.crookedOne Probe.scopedInt Probe.hidden Probe.unused Other.indirect Other.projected Other.Wrapped.op Other.het Other.viaEq Other.instBEqListNat; do
+            grep -E "prohibited (Whitefoot|Fixtures) $name" negative.log >/dev/null
           done
-          if perl "$GITHUB_WORKSPACE/.github/run-check.pl" proof-build-unestimated lean -j1 Control.lean >control.log 2>&1; then
-            cat control.log
-            exit 1
-          fi
-          cat control.log
-          grep -F 'Control.lean:2:' control.log
+          cat >Whitefoot.lean <<'EOF'
+          theorem ordinary : (1 : Nat) = Nat.succ 0 := rfl
+          EOF
+          sed -i '2,/^structure Custom where$/{ /^structure Custom where$/!d; }' Fixtures.lean
+          cat >>Fixtures.lean <<'EOF'
+          class PointReading (α : Type) where
+            read : α
+          instance : PointReading Nat := ⟨0⟩
+          example : (1 : Other.Custom).n = 1 := rfl
+          EOF
+          build
