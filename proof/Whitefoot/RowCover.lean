@@ -195,6 +195,17 @@ def NodeReaches [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realiza
   i < b.nodes.length ∧ ∃ x ∈ nodeContributes prog b i, (∃ y, x.path.root = .refParam y) ∧
     (write = true → x.write = true) ∧ ∀ n ≤ (anchorSteps x.path.steps).length, ∃ z ∈ r.reachedAt m S fr fn i write (x.path.upTo n), z.covers d = true
 
+/-- Identify wrappers by the installation step, independently of a
+particular access. A later call in the same strand has a different act. -/
+def FunctionAt [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (A : ActId) : Prop :=
+  ¬ ∃ j s st g members cells next, j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) A ∧
+    AtSite c (ms j) st g members cells next ∧ env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
+    ∃ i : Nat, ∃ entry name, members[i]? = some entry ∧
+      A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
+      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
+      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
+      ∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none
+
 /-- Each access that the row of a running frame at a node makes at a place its
 activation was passed (`PassedIn`) lies under a path that the node contributes,
 read in the store the access is made in (`NodeReaches`).
@@ -461,12 +472,18 @@ def WrapperLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
   FirstRuns c env ms j A (j + 1) ∧
   (∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none) ∧
   ∃ members cells next, AtSite c (ms j) st g members cells next ∧
+    env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
     ∃ i : Nat, ∃ entry name, members[i]? = some entry ∧
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
       (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
       (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
-      ∃ tc : TypeCells T, ∃ val targets, ∃ steps : List (StepR T), ∃ l : Loc T,
+      ∃ fn k raw, r.site g.point = some (fn, k) ∧
+        ∃ steps : List (StepR T), ∃ l : Loc T,
+        let tc := (r.states fn k).tc
+        let val := r.val (ms j) g
+        let targets := r.targets (ms j) g
         let whole : Loc T := .path ⟨.binding name, steps⟩
+        (r.states fn k).resolve ⟨.binding name, raw⟩ = some whole ∧
         (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
         ∃ sel, l.duringCall.select tc val (ms j).store g.act targets = some sel ∧
           ∃ z ∈ sel.accessed a.writes, z.covers a.place = true

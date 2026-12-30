@@ -269,13 +269,15 @@ theorem noFormals (L : MemberLaunch c env ms p j st g entries cells next y k)
 this launch. The empty path selects the binding in the launch store.
 The launch reading must independently list this same operand. -/
 theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
-    {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel}
+    {r : Realization T SourcePt} {fn : String} {i : Nat}
     (L : MemberLaunch c env ms p j st g entries cells next y k)
     (ok : checks (entries[k.index]'L.index).1 (entries[k.index]'L.index).2
       (ms (j + 1)).store (y, 0) g.act key fr now a = true)
-    (listed : ContributionReading view (ms j) g k.index tc val targets
+    (point : r.site g.point = some (fn, i))
+    (resolve : (r.states fn i).resolve ⟨.binding key, []⟩ = some (.path ⟨.binding key, []⟩))
+    (listed : ContributionReading view (ms j) g k.index (r.states fn i).tc (r.val (ms j) g) (r.targets (ms j) g)
       (.path ⟨.binding key, []⟩) false) :
-    WrapperRoute view ms j g y k.index (entries[k.index]'L.index) cells a := by
+    WrapperRoute r view ms j g y k.index (entries[k.index]'L.index) cells a := by
   obtain ⟨_, _, role, _, read, place, _, bound, _⟩ := checked ok
   have saved : (entries[k.index]'L.index).1.caller = some (.call g.act) := by
     unfold SourcePt.callAct? at role
@@ -291,7 +293,7 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     contradiction
   rw [place] at bound
   have mode : a.writes = false := by simp [Access.writes, read]
-  refine ⟨saved, ?_, ?_, key, tc, val, targets, [], .path ⟨.binding key, []⟩, apart,
+  refine ⟨saved, ?_, ?_, key, fn, i, [], point, [], .path ⟨.binding key, []⟩, resolve, apart,
     (L.argument _ apart).symm.trans bound, mode.symm ▸ listed, .inl rfl, ?_⟩
   · intro d name root
     rw [place] at root
@@ -313,8 +315,7 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
 the two consumers of the direct route. The prefix store is the one
 returned by the executing row, even if other strands ran first. -/
 theorem atRead {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
-    {r : Realization T SourcePt} {tc : TypeCells T} {val : Valuation}
-    {targets : Nat × String → Option Sel} {site : SourceSite} {t n : Nat}
+    {r : Realization T SourcePt} {fn : String} {i : Nat} {site : SourceSite} {t n : Nat}
     {z : Strand SourcePt} {fs : List (Frame SourcePt)} {store : Store}
     {evs : List RowEvent} {ctl : Control SourcePt}
     (L : MemberLaunch c env ms p j st g entries cells next y k)
@@ -327,7 +328,9 @@ theorem atRead {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     (ok : rowStoreBefore c (ms t) z fr n = some now ∧
       checks (entries[k.index]'L.index).1 (entries[k.index]'L.index).2
       (ms (j + 1)).store (y, 0) g.act key fr now a = true)
-    (listed : ContributionReading view (ms j) g k.index tc val targets
+    (point : r.site g.point = some (fn, i))
+    (resolve : (r.states fn i).resolve ⟨.binding key, []⟩ = some (.path ⟨.binding key, []⟩))
+    (listed : ContributionReading view (ms j) g k.index (r.states fn i).tc (r.val (ms j) g) (r.targets (ms j) g)
       (.path ⟨.binding key, []⟩) false) :
     rowStoreBefore c (ms t) z fr n = some now ∧ MadeAt ms t n y (y, 0) a ∧
     (∀ opened, PassedIn opened now fr.act a.place) ∧
@@ -336,7 +339,7 @@ theorem atRead {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
   obtain ⟨act, _, role, _, read, place, _, _, _, external, plain⟩ := checked ok.2
   obtain ⟨_, _, _, _, _, _, _, _, argsAt⟩ := arguments L.site found form L.index role
-  have route := direct L ok.2 listed
+  have route := direct L ok.2 point resolve listed
   have passed : PassedTo c env r ms p (y, 0) t a.place :=
     ⟨plain, .inl ⟨g.act, key, congrArg Place.root place, fun below =>
       begun_after run L.begins.begins L.begins.lt below (running_allocated L.begins.begins.running)⟩⟩
