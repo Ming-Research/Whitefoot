@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.RootTypes.Backed
+import Whitefoot.DescribeProof.RootTypes.Names
 import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.DescribeProof.MemberFrames
 import Whitefoot.SafetyProof.MemberOldValue
@@ -869,5 +871,134 @@ theorem iterationCellHome {code : Started SiteCode} {env : Env} {ms : Nat → Ma
   exact (launchedCellHome L batch lookup top atSite inside listed seen shared).2
 
 #print axioms iterationCellHome
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+private theorem outsideCandidate {c : MemberCtx} {r : String} (mem : r ∈ c.candidates) :
+    r ∉ c.inner ∧ ((c.tys.lookup r).bind cellTy?).isNone = false := by
+  unfold MemberCtx.candidates at mem
+  obtain ⟨⟨_, _⟩, _, mem⟩ := List.mem_flatMap.mp mem
+  obtain ⟨_, _, mem⟩ := List.mem_filterMap.mp mem
+  obtain ⟨_, _, mem⟩ := Option.bind_eq_some_iff.mp mem
+  split at mem
+  · cases mem
+  · rename_i excluded
+    cases mem
+    constructor
+    · intro localRoot
+      exact excluded (Bool.or_eq_true_iff.mpr (.inl (List.contains_iff_mem.mpr localRoot)))
+    · exact Bool.eq_false_iff.mpr fun missing => excluded (Bool.or_eq_true_iff.mpr (.inr missing))
+
+/-- The singleton iteration table filters out every binding declared
+by the iteration, including its counted binder. -/
+theorem iterationCandidate {prm : RowParams} {src : Source} {site : SourceSite}
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : src.fn? site.fn = some fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x) :
+    x.root ∉ declaredInside (.iteration site.first) fn ∧
+      (((siteBindings src fn prm).lookup x.root).bind cellTy?).isNone = false := by
+  have mem := List.mem_of_getElem? listed
+  rw [SourceSite.cells, found] at mem
+  change x ∈ cellsOf prm src fn site.outer site.serves site.solo at mem
+  unfold cellsOf at mem
+  dsimp only at mem
+  obtain ⟨r, roots, result⟩ := List.mem_filterMap.mp mem
+  obtain ⟨c, contexts, candidate⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp roots)
+  obtain ⟨m, member, rfl⟩ := List.mem_map.mp contexts
+  have solo : site.solo = [.iteration site.first] := by
+    unfold SourceSite.solo
+    cases h : site.form
+    · exact (loop h).elim
+    all_goals rfl
+  rw [solo, List.mem_singleton] at member
+  subst m
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp result
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp result
+  exact outsideCandidate (c := MemberCtx.of prm src fn site.outer (.iteration site.first)) candidate
+
+private theorem skippedLets (body : List Tree) (b : SPos) (env : List (String × String))
+    (n j : Nat) (first : firstRunnable body n = some j) : letsBefore body b n j env = env := by
+  induction body generalizing n with
+  | nil => cases first
+  | cons s rest ih =>
+    by_cases inv : s.stmt.prod = "invariant_stmt"
+    · simp only [firstRunnable, inv, beq_self_eq_true, ite_true] at first
+      have empty : bindsAfter s = [] := by simp [bindsAfter, inv]
+      rw [letsBefore, empty]
+      split
+      · exact ih (n+1) first
+      · rfl
+    · simp [firstRunnable, inv] at first
+      subst j
+      simp [letsBefore]
+
+private theorem bodyScope {body : List Tree} {idx : Nat} (first : firstRunnable body 0 = some idx) :
+    ∀ (pos : SPos) (ss : List Tree) (base : SPos) (env : List (String × String)) {s : Tree},
+    stmtAt ss pos = some s → (blocksOf s)[0]? = some body →
+    scopeIn (fun _ _ => []) ss base (pos ++ [0,idx]) env =
+      boundIn s 0 (base ++ pos ++ [0]) ++ scopeIn (fun _ _ => []) ss base pos env
+  | [], _, _, _, _, h, _ => by cases h
+  | [i], ss, base, env, s, h, block => by
+    have atIndex : ss[i]? = some s := h
+    have shape : base ++ [i] ++ [0] = base ++ [i,0] := List.append_assoc base [i] [0]
+    show scopeIn _ ss base [i,0,idx] env = _
+    rw [shape]
+    simp only [scopeIn, atIndex, block, List.nil_append]
+    exact skippedLets body _ _ 0 idx first
+  | i :: k :: rest, ss, base, env, s, h, block => by
+    simp only [stmtAt] at h
+    split at h
+    · next outer atOuter =>
+      split at h
+      · next nested atNested =>
+        have shape : base ++ i :: k :: rest = base ++ [i,k] ++ rest :=
+          (List.append_assoc base [i,k] rest).symm
+        show scopeIn _ ss base (i :: k :: (rest ++ [0,idx])) env = _
+        rw [shape]
+        simp only [scopeIn, atOuter, atNested]
+        exact bodyScope first rest nested (base ++ [i,k]) _ h block
+      · cases h
+    · cases h
+
+theorem iterationScope {prm : RowParams} {src : Source} {site : SourceSite}
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : src.fn? site.fn = some fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {h : HeaderInfo} {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b)
+    {body : List Tree} {idx : Nat} (block : blockAt fn.body (site.first ++ [0]) = some body)
+    (first : firstRunnable body 0 = some idx)
+    {name : String} (scope : (scopeAt fn (site.first ++ [0,idx])).lookup name = some x.root) :
+    (scopeAt fn site.first).lookup name = some x.root ∧ x.root ≠ loopBinder pi.stmt site.first := by
+  obtain ⟨s, key, atLoop, form, binds, root, _⟩ := counts b counter
+  have outside := (iterationCandidate loop found listed).1
+  have different : x.root ≠ b.root := by
+    intro same
+    apply outside
+    apply List.mem_append_left
+    simp [atLoop, binds, same, root]
+  refine ⟨?_, by rw [← countedRoot counts counter info]; exact different⟩
+  have bodyAt : (blocksOf s)[0]? = some body := by
+    rw [blockAt, List.getLast?_concat, List.dropLast_concat, atLoop] at block
+    exact block
+  have bare := DescribeProof.RootTypes.stmt_same (s := s.stmt) (by rw [form]; decide)
+  have keys : bindsIn s 0 = [key] := by
+    unfold bindsIn at binds ⊢
+    rw [bare] at binds
+    exact binds
+  unfold scopeAt at scope
+  rw [bodyScope first site.first fn.body [] _ atLoop bodyAt] at scope
+  simp only [List.nil_append, boundIn, keys, List.reverse_singleton, List.map_cons,
+    List.map_nil, List.cons_append, ← root] at scope
+  by_cases same : name = key
+  · subst name
+    rw [RelSubst.lookup_cons_eq] at scope
+    exact (different (Option.some.inj scope.symm)).elim
+  · rw [RelSubst.lookup_cons_ne same] at scope
+    exact scope
+
+#print axioms iterationCandidate
+#print axioms iterationScope
 
 end Kernel.MemberEntry
