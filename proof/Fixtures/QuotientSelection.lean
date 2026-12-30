@@ -52,6 +52,24 @@ example {σ : StateSetting} (j : String) (fork : State σ)
   intro i s live
   cases live
 
+-- A join cannot introduce a row merely by adding an arm condition.
+example {src : Source} (code : SrcCode (siteStateSetting src))
+    (derive : SiteState src → Obligation → Bool) (pre : List SPt) (point fork : SPt)
+    (j : String) (ins : List (SPt × List (Act (siteStateSetting src))))
+    (idle : ∀ e ∈ ins, e.2 = []) {raw : SiteState src} {g : Fact}
+    (edge : SymCode.into code point = .join j fork ins)
+    (made : siteTransferRule derive (fun d => (SoloTable.prefixTable code derive pre).lookup d)
+      (SymCode.into code point) = some raw)
+    (mem : g ∈ raw.facts) (row : g.source = .row) :
+    QuotientProof.EarlierRow code derive pre point g := by
+  apply Classical.byContradiction
+  intro fresh
+  obtain ⟨i, p, acts, _, _, atEdge, _, _, _, before, act, after, eq, _⟩ :=
+    QuotientProof.join_edge_origin code derive (pre := pre) (point := point) edge made mem row fresh
+  have empty : acts = [] := idle (p, acts) (List.mem_of_getElem? atEdge)
+  rw [empty] at eq
+  cases before <;> cases eq
+
 private def narrow : RangeClause :=
   ⟨"", [⟨"j", tK 1, tK 2⟩], [], [rLe (tK 1) (.name "j")]⟩
 
