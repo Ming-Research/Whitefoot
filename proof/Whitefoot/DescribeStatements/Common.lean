@@ -306,6 +306,40 @@ def PastRun (σ : StateSetting) (st : State σ) (v : SValuation) (act : Act σ) 
     st.startsInRun p.base = true ∧ runElements st (evalAll σ v st) p.base = some es ∧
     OperandHolds σ st v i (.owned (.int 64 false z)) ∧ (es.length : Int) ≤ z
 
+/-- The read of the base used by the bounds judgment. Its value is
+typed, the offset survives the read, and the selected measure fails
+the strict bound. The two alternatives mirror the views of judgeRange. -/
+def DescriptorView (σ : StateSetting) (st : State σ) (v : SValuation)
+    (root : String) (path : SPath) (i : String) (z : Nat) (capture : Capture) : Prop :=
+  ∀ a, CoversUnder σ st a v →
+    ∃ (S : State σ) (w : SValuation) (name : String) (u : Owned) (ty : σ.Ty) (n : Int),
+      S.WellFormed = true ∧ CoversUnder σ S a w ∧
+      contentIn (evalAll σ w S) (S.canon name) = some (.owned u) ∧ S.tyOf (S.canon name) = some ty ∧
+      σ.typed u ty = true ∧ (∀ b s j, u ≠ .int b s j) ∧
+      OperandHolds σ S w i (.owned (.int 64 false z)) ∧ n ≤ z ∧
+      let (view, base) := S.bindOperand "the base" "the base's version" name
+      match capture with
+      | .segment _ => σ.measure ty "len" u = some n ∧ ∃ len,
+          st.lengthAt ⟨.root root, path⟩ = some (view,len) ∧
+          (fixedLen σ ty base = some len ∨ len = .measure base "len")
+      | .page _ => σ.measure ty MeasureCell.pageCount.name u = some n ∧
+          st.bindMeasured ⟨.root root, path⟩ MeasureCell.pageCount.name = some (view,base,ty)
+      | _ => False
+
+/-- The selector is past the segment count or the start of its page
+is past the last element. Read the count at the captured owner path. -/
+def PastDescriptor (σ : StateSetting) (st : State σ) (v : SValuation) (act : Act σ) : Prop :=
+  match act with
+  | .formRange _ _ root path _ capture _ =>
+    ∃ tc ver t w, ∃ n : Nat, ∃ i, ∃ z : Nat, σ.rangeCells = some tc ∧ st.rootVer root = some ver ∧
+      ((st.tyOf ver).bind fun u => pathTy σ u (path.canonical st.canon)) = some t ∧
+      readContent σ (evalAll σ v st) st.tyOf ver (path.canonical st.canon) = some (.owned w) ∧
+      w.at? [Layout.len] = some (.int 64 false n) ∧ OperandHolds σ st v i (.owned (.int 64 false z)) ∧
+      DescriptorView σ st v root path i z capture ∧
+      ((capture = .segment i ∧ tc.segmented t = true ∧ n ≤ z) ∨
+       (capture = .page i ∧ 0 < tc.pageSize t ∧ n ≤ z * tc.pageSize t))
+  | _ => False
+
 /-- An act that no store admits under a valuation, for a reason part L5's
 judgments of operations and runs exclude: a row with no result at its
 operands' values, where one of the operation table's is outside its Domain
@@ -317,6 +351,7 @@ def SiteUndefined (σ : StateSetting) (st : State σ) (v : SValuation) (act : Ac
     (∀ x w, (x, w) ∈ args.zip ws → OperandHolds σ st v x (.owned w)) ∧ σ.apply r ws = none ∧
     ∀ o ts, OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o) →
       (rowKeyParts r).2.mapM numTyNamed? = some ts → o.domainAt ts ws = some false) ∨
+  PastDescriptor σ st v act ∨
   ∃ lo hi parent l h, act.interval? = some (lo, hi, parent) ∧
     OperandHolds σ st v lo (.owned (.int 64 false l)) ∧ OperandHolds σ st v hi (.owned (.int 64 false h)) ∧
       (h < l ∨ ∃ ref es, parent = some ref ∧ st.startsInRun (.through ref) = true ∧

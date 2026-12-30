@@ -99,7 +99,7 @@ theorem declare_names (laws : StateLaws σ) (x root y ver : String) :
   obtain ⟨A, al, follows⟩ := lasts
   obtain ⟨adds, wellT⟩ := perform_addsWF laws (wellFormed_iff.1 wf) _ formed
   have wt := wellT.wellFormed
-  obtain ⟨op, ty, ht, node⟩ := (alive_declare laws wf formed cover al taken output after
+  obtain ⟨op, ty, ht, node⟩ := (aliveWith_declare (opening_numbers laws) laws wf formed cover al taken output after
     (fun t typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).2)
     (fun t typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).1.2 t typed refers) coded).2
   obtain ⟨_, _, _, _, _, _, known, _⟩ := declare_state formed
@@ -143,7 +143,7 @@ theorem atomic_names (laws : StateLaws σ) (root ver : String) (ty : σ.Ty) (sit
   obtain ⟨A, al, _⟩ := lasts
   obtain ⟨adds, wellT⟩ := perform_addsWF laws (wellFormed_iff.1 wf) _ formed
   have wt := wellT.wellFormed
-  obtain ⟨op, unknown⟩ := (alive_atomic laws wf formed cover al taken output after).2
+  obtain ⟨op, unknown⟩ := (aliveWith_atomic (opening_numbers laws) laws wf formed cover al taken output after).2
   have known := (RootsMade.atomic_from S root ver ty site).1
   obtain ⟨_, _, _, _, took', _⟩ := taken
   have took : w.took = v.took := after.1.trans (took'.trans cover.1.symm)

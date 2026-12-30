@@ -65,7 +65,7 @@ theorem call_by (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
     (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∧
-      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos)
+      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
         (R.stateParams src) dc before info := by
   have own : NamesOwn f.params := params_own reads hf
   obtain ⟨name, names, _⟩ := enters.names
@@ -112,7 +112,7 @@ theorem call_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
     (SPt.of p, before, info) ∈ (R.symbolic src).continuations ∧ ∃ f ∈ (R.source src).fns, p.fn = f.name ∧
-      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos)
+      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
         (R.stateParams src) dc before info := by
   obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
   obtain ⟨e, enters, placed⟩ := fired
@@ -157,7 +157,7 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     (transfer : (SPt.of pt, some st, before) ∈ (R.symbolic src).transfers (R.derives src))
     {g : SourceFn} (hg : g ∈ (R.source src).fns) (named : pt.fn = g.name) {names : List (String × String)}
     {dc : DeclaredCall (R.setting src)} (own : FormsProof.ScopeOwn names)
-    (givenBy : CallEdges.GivenBy (R.params src) (R.source src) names (referentPlaceAt g pt.pos) (R.stateParams src) dc
+    (givenBy : CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) g pt.pos) (R.stateParams src) dc
       before info)
     {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
     (taken : ActsTaken (R.setting src) st before a a1 inputs values)
@@ -184,7 +184,8 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
       transfer fn_ eq
   have ranges : PassedLive.RangeParents st before :=
     PassedLive.ranges_from laws wf formed taken ⟨v, holds⟩ givenBy.2.2.2 fun first rest _ _ _ eq known root =>
-      PassedLive.known_refers accepts reads hg map.toMapGiven (rooted first _ eq) known root
+      PassedLive.known_refers accepts reads hg map.toMapGiven (rooted first _ eq) (by
+        simpa only [selectedReferent, Option.isSome_map] using known) root
   -- a reference is read of a binding of the function's own
   have readOwn : ∀ y, Act.read r y [] ∈ before → referentBinding y = none := by
     intro y mem

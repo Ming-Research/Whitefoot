@@ -252,13 +252,23 @@ theorem calm_ends {tape : Tape Cell} : ∀ {row : Row SourcePt}, calm row = true
 theorem typed_ends {code : SiteCode} {pt : SourcePt} {act : ActId} {tape : Tape Cell}
     (ends : Ends tape (code.rowAt pt act))
     (operand : sourceOperand code pt act = fun k => k (none, .owned .unit))
-    (walked : StateT.run (operandWalk types cells code pt) tape = .ok (.value .unit, tape)) :
+    (plain : some .keyByte ∉ tape)
+    (walked : Walk.run (operandWalk types cells code pt) tape = .ok (.value .unit, tape)) :
     TypedRowEnds types cells code pt act tape := by
-  refine ⟨fun _ => ends.goes, fun _ o h n _ may => absurd rfl (may _ ends.begins o h n), fun κ is => ?_⟩
-  rw [walked] at is
-  dsimp only at is
-  rw [← is, operand]
-  exact .here _ _ (by decide +kernel : fitsTy cells .unit .unit = true)
+  refine ⟨?_, fun _ o h n _ may => absurd rfl (may _ ends.begins o h n), ?_⟩
+  · intro _ r s flat widths expansion answers acc why stuck
+    rw [expansion.plain plain] at answers
+    exact ends.goes.stuck answers stuck
+  · intro κ is
+    rw [walked] at is
+    dsimp only at is
+    rw [← is, operand]
+    intro ev k₀ r s flat widths expansion answers acc
+    rw [expansion.plain plain] at answers
+    have hands : Hands cells (fun a : Option Place × Held => (Kind.value .unit).admits cells a.2)
+        tape (fun k : Option Place × Held → Row SourcePt => k (none, .owned .unit)) :=
+      .here _ _ (by decide +kernel : fitsTy cells .unit .unit = true)
+    exact hands.passes k₀ (acc := acc) answers
 
 theorem formed_ends {code : SiteCode} {pt : SourcePt} {act : ActId} {tape : Tape Cell}
     (ends : Ends tape (code.rowAt pt act)) : FormedRowEnds code pt act :=
