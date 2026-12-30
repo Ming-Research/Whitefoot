@@ -267,6 +267,21 @@ theorem indexedChecks : ReferenceChecks indexed.code :=
   ⟨indexedOutputs, indexedCopies, indexedTransfers, indexedEntries⟩
 
 set_option maxRecDepth 16384 in
+theorem reboundFourNested : (rebound 4).code.nestedOutputs = true := by decide +kernel
+
+#print axioms reboundFourNested
+
+set_option maxRecDepth 16384 in
+theorem reboundFiveNested : (rebound 5).code.nestedOutputs = true := by decide +kernel
+
+#print axioms reboundFiveNested
+
+set_option maxRecDepth 16384 in
+theorem indexedNested : indexed.code.nestedOutputs = true := by decide +kernel
+
+#print axioms indexedNested
+
+set_option maxRecDepth 16384 in
 theorem reboundFourDirect : (rebound 4).code.noAccumulations = true := by decide +kernel
 
 #print axioms reboundFourDirect
