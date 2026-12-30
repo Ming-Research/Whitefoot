@@ -153,4 +153,6 @@ example {a : AState T} {h : Holder T} {l : Loc T}
 
 #print axioms Kernel.CaptureArrival.Landing.pending
 
+#print axioms Kernel.CaptureArrival.Landing.delivery
+
 end NestedCaptures
