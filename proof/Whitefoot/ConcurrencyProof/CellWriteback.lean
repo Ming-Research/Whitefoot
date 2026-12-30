@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.ConcurrencyProof.CellWriteValues
 import Whitefoot.ConcurrencyProof.SerialReturn
 
@@ -25,17 +26,6 @@ def Inputs (T : CellPart → Owned → Prop) (r : StrandReach) (acts : List ActI
     (AccRow.mk op e).Lawful (T x) ∧
     (∀ v, s.get? (x.cell.redirectBy r.redirect) = some (.owned v) → T x v) ∧
     (∀ a ∈ acts, ∀ v, s.get? (x.copy a) = some (.owned v) → T x v)
-
-private theorem installed {p : Place} {hs : List ObjId} {v : Owned}
-    (put : lifecycleWrite m y hs p (.owned v) = .ok n) :
-    m.store.put p (some (.owned v)) = some n.store := by
-  unfold lifecycleWrite at put
-  split at put
-  · rename_i t _ done
-    cases put
-    rw [FrameStep.emit_store]
-    exact done
-  · cases put
 
 private theorem combined {s : Store} {op : Owned → Owned → Owned} {e first : Owned}
     (law : (AccRow.mk op e).Lawful (T x)) (start : T x first)
@@ -67,14 +57,14 @@ theorem reduced (inputs : Inputs T r acts m.store x) (run : reduceCell m y r act
     rw [reduce_op fam got] at run
     split at run
     · cases run
-    · have put := installed run
+    · have put := StoreSame.lifecycleWrite_put run
       rw [FrameStep.emit_store] at put
       exact .inr ⟨_, combined (T := T) law (target v got) copies, put⟩
   | mark v =>
     rw [fam] at inputs
     rw [reduce_mark fam] at run
     split at run
-    · have put := installed run
+    · have put := StoreSame.lifecycleWrite_put run
       rw [FrameStep.emit_store] at put
       exact .inr ⟨v, inputs, put⟩
     · rename_i none_

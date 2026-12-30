@@ -31,10 +31,10 @@ def observe (c : SiteCode) : Nat → Machine SourcePt → List Turn →
 
 def writes (c : SiteCode) := observe c fuel (Machine.start c) []
 
-def ordinary := [(some (u64V 0), some (u64V 0)), (some (u64V 0), some (u64V 1)),
-  (some (u64V 1), some (u64V 3))]
-def joined := [(some (u64V 0), some (u64V 3))]
-def wrongWidth := [(some (u64V 0), some (Held.owned (.int 8 false 3)))]
+def ordinary := [(some (MemberProbe.u64V 0), some (MemberProbe.u64V 0)), (some (MemberProbe.u64V 0), some (MemberProbe.u64V 1)),
+  (some (MemberProbe.u64V 1), some (MemberProbe.u64V 3))]
+def joined := [(some (MemberProbe.u64V 0), some (MemberProbe.u64V 3))]
+def wrongWidth := [(some (MemberProbe.u64V 0), some (Held.owned (.int 8 false 3)))]
 
 #guard writes outerOnly == some [ordinary, ordinary]
 #guard writes both == some [joined, joined]

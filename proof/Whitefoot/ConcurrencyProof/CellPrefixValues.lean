@@ -78,11 +78,11 @@ theorem prefixHolds (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
 
 /-- Retain the occurrence in the step even when other writes have exactly
 the same access record. -/
-theorem At.typed {i : Nat} {trace : List Event}
+theorem At.typed {i : Nat} {logEvents : List Event}
     (edit : At r start initial final events ctl i q w)
-    (log : Logged events trace) (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
+    (log : Logged events logEvents) (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
     (first : F.Holds T (initial.get? q)) (source : Classifies r start initial q F T) :
-    ∃ e a v, trace[i]? = some e ∧ e.kind = .access a ∧ a.place = q ∧
+    ∃ e a v, logEvents[i]? = some e ∧ e.kind = .access a ∧ a.place = q ∧
       a.writes = true ∧ w = some (.owned v) ∧ T v := by
   obtain ⟨e, a, found, kind, place, write, _⟩ := edit.logged log
   obtain ⟨_, _, _, b, _, _, _, prior, _, move, _, eq, installed, _, writes, _⟩ := edit
@@ -91,13 +91,13 @@ theorem At.typed {i : Nat} {trace : List Event}
   obtain ⟨v, value, typed⟩ := suppliedValue law mark held ((source prior move writes hit).2.2 w installed)
   exact ⟨e, a, v, found, kind, place, write, value, typed⟩
 
-theorem repeatedEdits {trace : List Event}
+theorem repeatedEdits {logEvents : List Event}
     (run : execRow r start initial [] = .ok final events ctl)
-    (log : Logged events trace) (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
+    (log : Logged events logEvents) (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
     (first : F.Holds T (initial.get? q)) (source : Classifies r start initial q F T) :
-    Edits (fun p w => WrittenAt trace p w ∧ (p = q → ∃ v, w = some (.owned v) ∧ T v))
+    Edits (fun p w => WrittenAt logEvents p w ∧ (p = q → ∃ v, w = some (.owned v) ∧ T v))
       q.root initial final := by
-  apply typedEdits run q T trace log
+  apply typedEdits run q T logEvents log
   intro i value edit
   obtain ⟨_, _, v, _, _, _, _, eq, typed⟩ := edit.typed log law mark first source
   exact ⟨v, eq, typed⟩

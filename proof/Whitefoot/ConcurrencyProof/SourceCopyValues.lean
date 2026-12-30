@@ -122,14 +122,19 @@ theorem transfer {y : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     run ctlStep law typed (holds old) source
   exact ⟨access, edits, advance old access edits⟩
 
+/-- Check the original operand at the first matching layer, including
+an inherited redirect hidden by other entries for different cells. -/
+def WholeWrite (m : Machine SourcePt) (x : CellPart) (y : StrandId) (a : Access) : Prop :=
+  ∀ actor, m.strand? y = some actor →
+      ∀ p : Place, ∀ cl dest, p.outsideCopies = true → a.place = p.redirectBy actor.redirect →
+      actor.redirect.find? (fun entry => entry.1.covers p) = some (cl, dest) →
+      m.standsFor a.place = p → x.cell.covers p = true → p.path = [] ∧ a.kind = .write
+
 /-- Invert the first matching redirect. A direct read of a completed
 copy cannot be a write. A whole original destination admits no suffix. -/
 theorem original {y : StrandId} {a : Access} (origin : CopyOrigin m z y a)
     (write : a.writes = true) (cover : x.cell.covers (m.standsFor a.place) = true)
-    (classify : ∀ actor, m.strand? y = some actor →
-      ∀ p : Place, ∀ cl dest, p.outsideCopies = true → a.place = p.redirectBy actor.redirect →
-      actor.redirect.find? (fun entry => entry.1.covers p) = some (cl, dest) →
-      m.standsFor a.place = p → x.cell.covers p = true → p.path = [] ∧ a.kind = .write) :
+    (classify : WholeWrite m x y a) :
     m.standsFor a.place = x.cell ∧ a.kind ≠ .consume := by
   obtain ⟨actor, found, redirected | direct⟩ := origin
   · obtain ⟨p, cl, dest, outside, place, first, _, eq⟩ := redirected
@@ -140,6 +145,68 @@ theorem original {y : StrandId} {a : Access} (origin : CopyOrigin m z y a)
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, eq, _⟩ := direct
     rw [eq] at write
     cases write
+
+/-- On an active edge the writer proof identifies the strand. The source
+classification concerns the unredirected destination. The edit proof
+supplies the value at each put, even when the final lookup is unchanged. -/
+structure ActiveEdits (x : CellPart) (z : StrandId) (m n : Machine SourcePt) : Prop where
+  actors : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
+    a.place.root = (x.copy (z, 0)).root → z <+: e.strand
+  source : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
+    WholeWrite m x e.strand a
+  edits : Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+    (p = x.copy (z, 0) → ∃ v, w = some (.owned v) ∧ sourceDomain x v))
+    (x.copy (z, 0)).root m.store n.store
+
+/-- Follow one numbered launch up to any edge of the wait. A protected
+edge uses the lookup equality directly. The active proof may use types
+from any strictly earlier machine, including the start of this step. -/
+theorem interval {Q T : Type} [DecidableEq T] {J : Judges Q}
+    {view : LaunchReading SourcePt Q T} {ms : Nat → Machine SourcePt} {p j stop : Nat}
+    {st : Strand SourcePt} {g : Frame SourcePt}
+    {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
+    (endpoint : MemberEndpoint c env J view (ms p)) (run : RunTo c env ms p)
+    (launch : MemberLaunch c env ms p j st g members cells next z k)
+    (part : x.In cells) (begun : j < stop) (within : stop ≤ p)
+    (turn : ∀ t, j < t → t < stop →
+      (∀ u, j < u → u ≤ t → LegalAt x z (ms u).store) →
+      ((∃ child, (ms t).strand? z = some child ∧ child.completed = true ∧
+        ∀ q : CellPart, (ms (t+1)).store.get? (q.copy (z, 0)) =
+          (ms t).store.get? (q.copy (z, 0))) ∨
+       (Lineage.Active (ms t) z ∧ ActiveEdits x z (ms t) (ms (t+1))))) :
+    ∀ u, j < u → u ≤ stop → LegalAt x z (ms u).store ∧
+      ((∀ t, j < t → t < u → ¬ Written (stepEvents (ms t) (ms (t+1))) (x.copy (z, 0))) →
+        (ms u).store.get? (x.copy (z, 0)) = x.family.initialCopy) := by
+  obtain ⟨b, occ, child, first, _, _, listed⟩ := launch.occurs run (Nat.lt_of_lt_of_le begun within)
+    (Nat.le_refl p)
+  intro u
+  induction u using Nat.strongRecOn with
+  | ind u ih =>
+    intro after le
+    by_cases start : u = j + 1
+    · rw [start, ← first]
+      have init := initial endpoint.2.1 occ child (show x.In b.cells by rwa [listed])
+      exact ⟨init.1, fun _ => init.2⟩
+    cases u with
+    | zero => omega
+    | succ t =>
+      have jt : j < t := by omega
+      have lt : t < stop := le
+      have prev := ih t (Nat.lt_succ_self t) jt (Nat.le_of_lt lt)
+      have quiet : (∀ i, j < i → i < t + 1 →
+          ¬ Written (stepEvents (ms i) (ms (i+1))) (x.copy (z, 0))) →
+          (ms t).store.get? (x.copy (z, 0)) = x.family.initialCopy :=
+        fun h => prev.2 fun i ji it => h i ji (Nat.lt_succ_of_lt it)
+      rcases turn t jt lt (fun i ji it =>
+        (ih i (Nat.lt_succ_of_le it) ji (Nat.le_trans it (Nat.le_of_lt lt))).1) with
+        ⟨_, _, _, kept⟩ | ⟨_, active⟩
+      · have done := returned (m := ms t) (n := ms (t+1)) (z := z) kept prev.1
+        exact ⟨done.1, fun h => done.2 (quiet h)⟩
+      have exactPart := SourceCopyWrites.writesAt endpoint run launch jt (Nat.lt_of_lt_of_le lt within)
+        part active.actors (fun e mem a kind write origin cover =>
+          original origin write cover (active.source e mem a kind write))
+      have done := advance prev.1 exactPart active.edits
+      exact ⟨done.1, fun h => (done.2 (h t jt (Nat.lt_succ_self t))).trans (quiet h)⟩
 
 /-- Supply the reducer with actual inputs, even when a mark is absent.
 No future reduction step is needed. -/
@@ -187,5 +254,6 @@ theorem waitingInputs {r : StrandReach} {ids : List StrandId}
 #print axioms transfer
 #print axioms original
 #print axioms inputs
+#print axioms interval
 
 end Kernel.SourceCopyValues
