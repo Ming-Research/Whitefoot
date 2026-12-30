@@ -1656,4 +1656,43 @@ private def afterHandBack (moved : Bool) : Bool :=
 #guard afterHandBack false
 #guard afterHandBack true
 
+/-- Run both physical rows, including the read on the skipped path.
+The starter already has a different reference, so a skipped write must
+leave both its old value and its old record in place. -/
+private def handBackThenPrepare (skip moved : Bool) : Bool := Id.run do
+  let outer : ActId := ([], 0)
+  let inner : ActId := ([0], 0)
+  let member : MemberAt := ⟨"main", [], outer, [("r", outer)], ["r"], [], ["r"]⟩
+  let old := Held.ref (Place.binding outer "y")
+  let target := Place.binding (if skip then inner else outer) "x"
+  let value := Held.ref target
+  let src := Root.binding inner "r"
+  let dst := Root.binding outer "r"
+  let loss : List EvKind := if moved then [.access {kind := .consume, place := target}] else []
+  let prior := Creation.appendEvents #[] [] []
+    (bindEvents outer [("r", old)] ++ bindEvents inner [("r", value)] ++ loss)
+  let roots := [(src, value), (dst, old), (Root.binding outer "y", Held.owned (.int 64 false 1))]
+  let store : Store := { acts := [inner, outer], roots :=
+    if moved then roots else (target.root, Held.owned (.int 64 false 0)) :: roots }
+  let .ok written events (.ret []) := execRow {} (member.handBack inner) store [] | return false
+  let row : Machine SourcePt := { store := written, trace := prior }
+  let handed := row.emit [] (events.map RowEvent.toEvKind)
+  let resumed := (handed.emit [] (activationEnd handed inner)).dropActivation inner
+  let next := readRefs (homeIn none outer) ["r"] [] fun refs =>
+    .finish (.goto {fn := "main", pos := [], caller := some (.launch none refs none)})
+  let .ok _ [.access read none] (.goto pt) := execRow {} next resumed.store [] | return false
+  let [("r", saved)] := pt.refs | return false
+  unless read.place.root == dst && read.kind == .read && (resumed.store.root? src).isNone do
+    return false
+  if skip then
+    return events.length == 1 && saved.sameRef old &&
+      lastBind resumed.trace dst == lastBind prior dst &&
+      MemberEntry.useAt resumed.trace dst 0 old dst 0
+  return events.length == 3 && saved.sameRef value && refValid resumed.trace dst &&
+    (MemberEntry.handBackUse prior resumed.trace [] [] src dst 1 saved dst (prior.size + 2) == !moved)
+
+#guard handBackThenPrepare false false
+#guard handBackThenPrepare false true
+#guard handBackThenPrepare true false
+
 end OverlapStatesProbe
