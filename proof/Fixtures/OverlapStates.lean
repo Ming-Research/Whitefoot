@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.LaunchSelection
 import Fixtures.ArrivalMoments
 import Fixtures.StatementInstances
 import Fixtures.DeclaredPlaces
@@ -1155,6 +1156,25 @@ def sharedPrograms : List (String × Source × List Target) :=
     throw (IO.userError s!"a site of calls alone: {control}")
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
+/-- Compare the original binding in the source reading with the
+private installation in the physical trace. Keep the two indices distinct. -/
+private def copyChecks (c : SiteCode) (region : SPos) : List (Bool × Bool × Bool × Bool) :=
+  let x := binderName "r" [1]
+  let root := Root.binding ([], 0) x
+  (inOrder c).filterMap fun m => do
+    let f ← (m.strand? []).bind (·.frames.head?)
+    let w ← f.point.inside
+    guard (w.region == region && f.point.phase == 0)
+    let privateRoot := Root.binding f.act x
+    let v ← m.store.root? privateRoot
+    let t := (m.asStatements c).trace
+    let (i, _, _) ← lastBind t root
+    let (j, _, _) ← lastBind m.trace privateRoot
+    return (MemberEntry.useAt t root i v root i,
+      MemberEntry.useAt m.trace privateRoot j v privateRoot j,
+      MemberEntry.useAt t root i v privateRoot j,
+      MemberEntry.useAt t root i v root (i + 1))
+
 -- [REF-2] A content write preserves r. Both children read it, but the
 -- source bound it only once, even when all copies name the same target.
 #eval show IO Unit from do
@@ -1175,6 +1195,9 @@ def sharedPrograms : List (String × Source × List Target) :=
       | .refBind q ts _ => if q == r then some ts else none
       | _ => none
     return (w.region, refValid h r, bindings)
+  for region in [[3, 0, 0], [3, 0, 1]] do
+    unless copyChecks S.code region == [(true, true, false, false)] do
+      throw (IO.userError s!"wrong binding evidence at {region}")
   unless whole S.code && seen == [([3, 0, 0], true, [[a]]), ([3, 0, 1], true, [[a]])] do
     throw (IO.userError s!"source bindings at the two reads: {repr seen}")
 
@@ -1219,10 +1242,49 @@ def nestedValidity (c : SiteCode) : List (String × Bool) :=
   let some tree := DeclaredPlaces.treeOf movedNested | throw (IO.userError "no tree for nested references")
   let S := subject tree (some [{ fn := "main", first := [3], count := 2 },
     { fn := "main", first := [3, 0, 0], count := 2 }])
+  unless (copyChecks S.code [3]).head? == some (false, true, false, false) do
+    throw (IO.userError "a private binding must not revive the moved original")
   let seen := nestedValidity S.code
   unless whole S.code && seen.take 3 == [("before", false), ("x", false), ("y", false)] &&
       !(seen.drop 3).isEmpty && (seen.drop 3).all (· == ("after", false)) do
     throw (IO.userError s!"validity of r across the inner launch: {repr seen}, ended: {whole S.code}")
+
+/-- Hold the second member's physical root, selection and original
+index fixed while comparing the installation and the later entry. -/
+private def waitingCopy (c : SiteCode) : Option (Bool × Bool × Bool × Bool) := do
+  let ms := inOrder c
+  let atRegion := fun (region : SPos) => ms.find? fun m =>
+    ((m.strand? []).bind (·.frames.head?)).any fun f =>
+      f.point.phase == 0 && f.point.inside.any fun w => w.region == region
+  let installed ← atRegion [2]
+  let later ← atRegion [3]
+  let f ← (later.strand? []).bind (·.frames.head?)
+  let x := binderName "r" [1]
+  let source := Root.binding ([], 0) x
+  let copy := Root.binding f.act x
+  let v ← installed.store.root? copy
+  guard (later.store.root? copy == some v)
+  let t := (installed.asStatements c).trace
+  let u := (later.asStatements c).trace
+  let (i, _, _) ← lastBind t source
+  let (j, _, _) ← lastBind installed.trace copy
+  guard (lastBind u source == lastBind t source && t.size < u.size)
+  return (MemberEntry.useAt t source i v source i, MemberEntry.useAt installed.trace copy j v copy j,
+    MemberEntry.useAt u source i v source i, MemberEntry.useAt later.trace copy j v copy j)
+
+-- Both members receive r. The first moves the target after installation.
+-- Check the second member before the untaken branch, without claiming acceptance.
+#eval show IO Unit from do
+  let src := text [] [DerivedSites.array "a" 3, "  let r = &a;", "  let b = move a;",
+    "  if 0_u64 == 1_u64 {", "    let v = r^[0_u64];", "  }"]
+  let some tree := DeclaredPlaces.treeOf src | throw (IO.userError "no tree for a move after launch")
+  let S := subject tree (some [{ fn := "main", first := [2], count := 2 }])
+  let start := copyChecks S.code [2]
+  let later := copyChecks S.code [3]
+  unless whole S.code && waitingCopy S.code == some (true, true, false, false) &&
+      start.head? == some (true, true, false, false) &&
+      later.head? == some (false, false, false, false) do
+    throw (IO.userError s!"move after installation: {repr start} then {repr later}")
 
 #eval show IO Unit from do
   let some tree := DeclaredPlaces.treeOf callsReading | throw (IO.userError "no tree for calls reading r")

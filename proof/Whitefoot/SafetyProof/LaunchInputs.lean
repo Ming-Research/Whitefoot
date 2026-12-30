@@ -137,6 +137,30 @@ theorem savedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
     preservedSelection L origin.live selected,
     installedSelection L _ _ _ _ suffix last plain ts origin.targets⟩
 
+/-- At the access cut, use the original binding tracked by the copies.
+The private record is evidence of installation only. -/
+theorem Copies.useAtCut {n bound i : Nat} {root physical : Root} {x : String}
+    {v : Held} {ts : List Place} {h : Holder R.BodyTy} {a : AState R.BodyTy}
+    {strand : StrandId} {frame : Frame SourcePt} {remaining : Row SourcePt}
+    {store : Store} {events : List RowEvent}
+    (copies : Copies code env ms root x v ts i bound n physical)
+    (targets : v.targets = some ts)
+    (cut : RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store remaining store events)
+    (lookup : store.root? physical = some v)
+    (path : Trail w src code env ms n root ts v i bound h
+      ((ms n).emit strand (events.map RowEvent.toEvKind)).trace a)
+    (ok : h.invalid = none) (mem : h ∈ a.holders) :
+    (∃ first state, BindingSource w src code env ms bound root v ts i first state) ∧
+    (∀ candidate index, useAt ((ms n).emit strand (events.map RowEvent.toEvKind)).trace
+      root i v candidate index = true ↔ candidate = root ∧ index = i) ∧
+    RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store remaining store events ∧
+    store.root? physical = some v ∧ Copies code env ms root x v ts i bound n physical := by
+  obtain ⟨sel, source⟩ := path.selection ok mem
+  refine ⟨source, fun candidate index => ?_, cut, lookup, copies⟩
+  rw [useAt_iff targets]
+  exact ⟨fun test => ⟨test.1, test.2.1⟩, fun test => ⟨test.1, test.2, sel⟩⟩
+
+#print axioms Copies.useAtCut
 #print axioms ReadAt.lookup
 #print axioms Preparation.lookup
 #print axioms savedSuffix

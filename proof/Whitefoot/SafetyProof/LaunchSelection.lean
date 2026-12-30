@@ -65,6 +65,25 @@ structure Selected (root : Root) (ts : List Place) (support : RefSupport)
   recorded : lastBind t root = some (i, ts, support)
   valid : refValid t root = true
 
+/-- Check a proposed justification at the current access. The root and
+index come from the original binding, independently of the proposed record.
+The history must include the events up to this access. -/
+def useAt (t : History) (root : Root) (i : Nat) (v : Held) (candidate : Root) (index : Nat) : Bool :=
+  match v.targets with
+  | none => false
+  | some ts => decide (candidate = root ∧ index = i ∧ lastBind t root = some (i, ts, v.support)) &&
+      refValid t root
+
+theorem useAt_iff {t : History} {root candidate : Root} {i index : Nat} {v : Held} {ts : List Place}
+    (targets : v.targets = some ts) :
+    useAt t root i v candidate index = true ↔
+      candidate = root ∧ index = i ∧ Selected root ts v.support i t := by
+  simp only [useAt, targets, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨⟨r, n, bind⟩, ok⟩ => ⟨r, n, bind, ok⟩,
+    fun ⟨r, n, sel⟩ => ⟨⟨r, n, sel.recorded⟩, sel.valid⟩⟩
+
+#print axioms useAt_iff
+
 theorem formed (t : History) (e : Event) {root : Root} {ts : List Place} {support : RefSupport}
     (bind : e.kind = .refBind root ts support) :
     Selected root ts support t.size (t.push e) := by
