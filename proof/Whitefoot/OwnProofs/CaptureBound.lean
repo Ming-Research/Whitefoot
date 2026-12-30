@@ -11,6 +11,31 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty}
   {entry : Holder Ty → Loc Ty → Prop} {G : TargetMap}
   {chosen : Holder Ty → Option (RowSelection Ty)} {u t : Store}
 
+theorem bound_types (d : RowDone C P Ty) {x : String} {T : Ty} {v : Owned}
+    (decl : d.b.decl? x = some (T, .own))
+    (put : u.put (Place.binding d.f.act x) (some (.owned v)) = some t) :
+    d.R.rootTy d.st.frames t = d.R.rootTy d.st.frames u := by
+  obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
+  have order := StackOrder.activationOrder d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
+  rw [stack] at order
+  refine RowShares.stackRootTy_put put ?_
+  intro _ g hg c hc n hn same
+  obtain ⟨eq, name⟩ := Root.binding.inj same
+  subst name
+  have top : g = d.f := by
+    rw [stack] at hg
+    rcases List.mem_cons.mp hg with h | h
+    · exact h
+    · have older := ((List.pairwise_cons.mp order).1 g h).2
+      rw [eq] at older
+      exact (Nat.lt_irrefl _ older).elim
+  subst g
+  rw [d.point, Option.bind_some] at hc
+  obtain rfl := Option.some.inj (d.body.symm.trans hc)
+  obtain ⟨_, ref⟩ := Guards.binder_ref d.reached.1.2.2.2.1 d.body hn
+  rw [decl] at ref
+  cases ref
+
 /-- Use the actual selected location to check that the whole-binding
 write spares it. The same argument applies after child cleanup and
 when the control writes directly into the row's store. -/
@@ -22,27 +47,8 @@ theorem Delivery.bound {x : String} {T : Ty} {a : AState Ty} {v : Owned}
     (names : ReferenceNames.Names u d.f.act d.b)
     (put : u.put (Place.binding d.f.act x) (some (.owned v)) = some t) :
     Delivery d entry G chosen t (d.R.rootTy d.st.frames t) := by
+  have types := bound_types d decl put
   obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
-  have order := StackOrder.activationOrder d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
-  rw [stack] at order
-  have types : d.R.rootTy d.st.frames t = d.R.rootTy d.st.frames u := by
-    refine RowShares.stackRootTy_put put ?_
-    intro _ g hg c hc n hn same
-    obtain ⟨eq, name⟩ := Root.binding.inj same
-    subst name
-    have top : g = d.f := by
-      rw [stack] at hg
-      rcases List.mem_cons.mp hg with h | h
-      · exact h
-      · have older := ((List.pairwise_cons.mp order).1 g h).2
-        rw [eq] at older
-        exact (Nat.lt_irrefl _ older).elim
-    subst g
-    rw [d.point, Option.bind_some] at hc
-    obtain rfl := Option.some.inj (d.body.symm.trans hc)
-    obtain ⟨_, ref⟩ := Guards.binder_ref d.reached.1.2.2.2.1 d.body hn
-    rw [decl] at ref
-    cases ref
   have typed : d.R.rootTy d.st.frames u (.binding d.f.act x) = some T := by
     rw [stack]
     simp [SeqRun.rootTy, stackRootTy, d.point, d.body, decl]

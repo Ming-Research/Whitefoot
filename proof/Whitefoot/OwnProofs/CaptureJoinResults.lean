@@ -13,6 +13,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
   {entry : Holder Ty → Loc Ty → Prop} {G : TargetMap}
   {chosen : Holder Ty → Option (RowSelection Ty)} {ids : List StrandId}
 
+/-- A result may change a binding of the joining frame. All other
+readable roots and the type function survive the cleanup. -/
+structure ResumeStore (d : RowDone C P Ty) (y : Strand P) (s t : Store) : Prop where
+  types : d.R.rootTy d.st.frames t = d.R.rootTy d.st.frames s
+  roots : ∀ r, StrandLocal.Readable d.R.order.home y.id y.holding r →
+    (∀ name, r ≠ .binding d.f.act name) → t.root? r = s.root? r
+
 /-- Cleanup only removes roots belonging to completed children. Use
 the input state for readability and the output for the selected paths. -/
 private theorem WaitingOn.cleanup (wait : WaitingOn d p ms ss start i y)
@@ -63,7 +70,8 @@ theorem WaitingOn.join_delivery (wait : WaitingOn d p ms ss start i y)
     (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1)))
     (found : (ms (i+1)).strand? d.strand = some z)
     (original : Delivery d entry G chosen d.store (d.R.rootTy d.st.frames d.store)) :
-    rangesWellFormed (ms (i+1)).store = true ∧
+    ResumeStore d y (ms i).store (ms (i+1)).store ∧
+      rangesWellFormed (ms (i+1)).store = true ∧
       Delivery d entry G chosen (ms (i+1)).store (d.R.rootTy z.frames (ms (i+1)).store) := by
   obtain ⟨_, _, _, look, paused⟩ := wait.current
   obtain ⟨f, rest, stack, act, point, originalStack⟩ := paused.stack
@@ -102,6 +110,13 @@ theorem WaitingOn.join_delivery (wait : WaitingOn d p ms ss start i y)
     rw [moved, originalStack]
     exact rootTy_top act d.point dest
   rw [types]
+  have clean : ResumeStore d y (ms i).store (dropped (ids.map fun j => (j, 0)) (ms i).store) := by
+    have away : y.id ∉ ids := by rw [ExitOthers.strand_id look]; exact no
+    constructor
+    · rw [← paused.types (ms i).store, ← paused.types (dropped _ _)]
+      exact rootTy_same fun g hg name => dropped_reads homes (ms i).store away
+        (holding := y.holding) (r := .binding g.act name) (ExitHistory.frame_ids reach live mem g hg)
+    · exact fun _ read _ => dropped_reads homes _ away read
   obtain ⟨fn, j, b, node, pos, body, atNode, _, kind, children⟩ := joins
   rw [point, d.point] at pos
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pos)
@@ -114,7 +129,7 @@ theorem WaitingOn.join_delivery (wait : WaitingOn d p ms ss start i y)
   · have untouched := joinResults_none ids results (fun j hj => by rw [Machine.emit_strands]; exact none j hj)
     rw [untouched, Machine.emit_store] at store
     rw [store]
-    refine ⟨dropped_ranges (ranges_at live agree look top), ?_⟩
+    refine ⟨clean, dropped_ranges (ranges_at live agree look top), ?_⟩
     apply wait.cleanup past reach agree live homes no original
     rw [d.leaves, single_of formed last rfl]
     exact fun _ h _ => h
@@ -158,7 +173,11 @@ theorem WaitingOn.join_delivery (wait : WaitingOn d p ms ss start i y)
       exact fun h m valid => (RowEditAccess.write_survives _ _ _ h valid m).1
     have base := wait.cleanup past reach agree live homes no original kept
     have wf : rangesWellFormed u = true := dropped_ranges (ranges_at live agree look top)
-    constructor
+    refine ⟨⟨(bound_types d decl write).trans clean.types, ?_⟩, ?_, ?_⟩
+    · intro r read away
+      rw [Place.binding, Store.put_root] at write
+      rw [← Option.some.inj write, Store.root?_setRoot_other _ _ (away name)]
+      exact clean.roots r read away
     · rw [Place.binding, Store.put_root] at write
       rw [← Option.some.inj write]
       apply List.all_eq_true.mpr

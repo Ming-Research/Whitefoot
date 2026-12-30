@@ -20,7 +20,8 @@ theorem WaitingOn.deliver {entry : Holder Ty → Loc Ty → Prop} {G : TargetMap
     (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1)))
     (found : (ms (i+1)).strand? d.strand = some z) (run : z.mode = .run)
     (original : Delivery d entry G chosen d.store (d.R.rootTy d.st.frames d.store)) :
-    rangesWellFormed (ms (i+1)).store = true ∧
+    ResumeStore d y (ms i).store (ms (i+1)).store ∧
+      rangesWellFormed (ms (i+1)).store = true ∧
       Delivery d entry G chosen (ms (i+1)).store (d.R.rootTy z.frames (ms (i+1)).store) := by
   obtain ⟨_, _, _, look, paused⟩ := wait.current
   cases paused.mode with
@@ -31,12 +32,15 @@ theorem WaitingOn.deliver {entry : Holder Ty → Loc Ty → Prop} {G : TargetMap
     rw [ctl] at edge
     obtain ⟨_, _, _, last⟩ := edge.2
     have only := StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) rfl
-    refine ⟨?_, wait.atomic_delivery past reach mode turn step found run only original⟩
+    have saved := wait.atomic_delivery past reach mode turn step found run only original
     rw [turn] at step
     have stored := (paused.acquisition look mode step found run).1
     obtain ⟨f, rest, stack, _⟩ := paused.stack
     have top : f ∈ y.frames := by rw [stack]; exact List.mem_cons_self
     obtain ⟨_, _, taken⟩ := stepBy_next (show stepBy d.R.code d.R.env (ms i) d.strand = _ from step)
+    refine ⟨?_, ?_, saved⟩
+    · rw [stored]
+      exact ⟨rfl, fun _ _ _ => rfl⟩
     rw [stored]
     exact SharesKept.ranges_at (stepStrand_next_shape taken).1 agree look top
 
@@ -65,13 +69,99 @@ theorem WaitingOn.resume_head (wait : WaitingOn d p ms ss start i y)
     (fresh : ∀ k, d.R.nodeOf p = some (d.fn, k) → ∀ a v, (a, v) ∈ reads (i+1) d.f.act →
       CaptureFresh.freshAt d.b k a = true)
     (same : ∀ a v w, (a, v) ∈ reads (i+1) d.f.act → (a, w) ∈ reads (i+1) d.f.act → v = w) :
-    ∃ v tr, TurnLanding d.R.toRealized ms ss i d.f.act (vs i d.f.act) (tracks i d.f.act)
+    ResumeStore d y (ms i).store (ms (i+1)).store ∧
+      ∃ v tr, TurnLanding d.R.toRealized ms ss i d.f.act (vs i d.f.act) (tracks i d.f.act)
       (reads (i+1) d.f.act) v tr := by
   obtain ⟨lt, atStart, _⟩ := wait.current
   have initial := prefixRun.accounts start (Nat.le_of_lt lt) d.f.act
   rw [atStart, ← source, sameOrigin] at initial
   obtain ⟨⟨G, chosen, original⟩, _⟩ := wait.accounts initial free before now past
-  obtain ⟨wf, saved⟩ := wait.deliver past reach agree turn step found run original
-  exact wait.land (source.trans sameValue) turn step found run saved free now wf shape fresh same
+  obtain ⟨kept, wf, saved⟩ := wait.deliver past reach agree turn step found run original
+  exact ⟨kept, wait.land (source.trans sameValue) turn step found run saved free now wf shape fresh same⟩
+
+open SharesKept CapturePrefix
+
+/-- A suspended frame cannot name the activation above it. This also
+covers the base of an empty range and the roots of key selectors. -/
+theorem ResumeStore.lower {f g : Frame P} {rest : List (Frame P)}
+    {prior : Holder Ty → Loc Ty → Prop} {previous : List (Nat × Nat)} {v : Valuation}
+    (kept : ResumeStore d y (ms i).store (ms (i+1)).store)
+    (account : Account d.R.toRealized (ms i) g.act prior previous v)
+    (free : d.R.toRealized.MemberFree)
+    (now : Reaches d.R.code d.R.env (Machine.start d.R.code) (ms i))
+    (reach : d.R.Reached (ms i)) (agree : d.R.AgreedRun (ms i)) (live : (ms i).ended = none)
+    (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1)))
+    (look : (ms i).strand? d.strand = some y) (found : (ms (i+1)).strand? d.strand = some z)
+    (paused : Paused d p y) (stack : y.frames = f :: rest) (act : f.act = d.f.act)
+    (moved : z.frames = { f with point := p } :: rest) (below : g ∈ rest) :
+    TurnLanding d.R.toRealized ms ss i g.act v prior [] v prior := by
+  have member : y ∈ (ms i).strands := List.mem_of_find?_eq_some look
+  have was : g ∈ y.frames := by rw [stack]; exact List.mem_cons_of_mem _ below
+  have dest : g ∈ z.frames := by rw [moved]; exact List.mem_cons_of_mem _ below
+  have order := StackOrder.activationOrder reach member
+  rw [stack] at order
+  have older := ((List.pairwise_cons.mp order).1 g below).2
+  rw [act] at older
+  have same (r) (acc : ExitFacts.accessible d.R.order g.act r) (held : ExitFacts.stateHeld y.holding r) :
+      (ms (i+1)).store.root? r = (ms i).store.root? r := by
+    refine kept.roots r (StrandLocal.readable_of_accessible
+      (ExitHistory.frame_ids reach live member g was) r acc held) ?_
+    intro name eq
+    subst r
+    exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le older (ExitFacts.accessible.le acc))
+  obtain ⟨head, tail, frames, _, point, _⟩ := paused.stack
+  have eq := (List.cons.inj (stack.symm.trans frames)).1
+  subst head
+  have here : d.R.nodeOf f.point = some (d.fn, d.j) := by rw [point]; exact d.point
+  obtain ⟨k, next, _⟩ := paused.edge
+  have types : d.R.rootTy z.frames (ms (i+1)).store = d.R.rootTy y.frames (ms i).store := by
+    rw [moved, rootTy_top (R := d.R) (f := f) (f' := { f with point := p }) rfl here next, ← stack, paused.types, paused.types]
+    exact kept.types
+  obtain ⟨fn, j, b, a, _, pos, body, state, _⟩ := agree.share live d.strand y look g was
+  obtain ⟨G, paths⟩ := account.at_frame (R := d.R) free now look was pos body state
+  have result : Paths prior d.R.tc v (ms (i+1)).store (d.R.rootTy z.frames (ms (i+1)).store)
+      g.act G b a := by
+    refine paths.kept (ranges_at live agree.agree look was)
+      (.of_same fun _ => same _ ExitFacts.accessible.self trivial) ?_ (fun _ _ _ r _ _ => congrFun types r)
+    intro h mem valid r hit
+    obtain ⟨value, ts, root, targets, sel⟩ := hit
+    have named : Named d.R (ms i).store g r :=
+      ⟨h.name, value, ts, root, targets, sel, fn, j, b, a, pos, body, state, h, mem, valid, rfl⟩
+    obtain ⟨acc, held⟩ := named_at reach live look was named
+    exact same r acc held
+  have both := Paths.account (R := d.R) (m := ms i) (old := v) (reads := []) result free
+    (now.tail step) found dest pos body state (by simp) (.inl rfl)
+  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary .kept⟩
+
+    ∀ g ∈ z.frames, ∃ v tr, TurnLanding d.R.toRealized ms ss i g.act (vs i g.act) (tracks i g.act)
+      (reads (i+1) g.act) v tr := by
+  obtain ⟨kept, head⟩ := wait.resume_head prefixRun source sameValue sameOrigin free before now past
+    reach agree.agree turn step found run shape fresh same
+  obtain ⟨_, _, _, look, paused⟩ := wait.current
+  have taken : stepBy d.R.code d.R.env (ms i) d.strand = some (ms (i+1)) := by
+    rw [turn] at step
+    exact step
+  obtain ⟨w, hit, result⟩ := paused.turn look taken
+  have eq := Option.some.inj (hit.symm.trans found)
+  subst w
+  rcases result with ⟨again, _, _⟩ | ⟨_, f, rest, frames, moved, act, _⟩
+  · cases again.mode with
+    | all _ h | one _ _ _ _ h | guard _ h => rw [run] at h; contradiction
+  intro g mem
+  have plain := free.stack (now.tail step) found
+  have id := plain g mem
+  rw [moved, List.mem_cons] at mem
+  rcases mem with rfl | below
+  · change ∃ v tr, TurnLanding d.R.toRealized ms ss i f.act (vs i f.act) (tracks i f.act)
+      (reads (i+1) f.act) v tr
+    rw [act]
+    exact head
+  · have waits : g.act ∈ waitingActs (ms (i+1)) := by
+      rw [← id]
+      exact waiting_below (f := { f with point := p }) found (by rw [speakers_plain plain, moved]) below
+    rw [silent _ waits]
+    obtain ⟨_, _, actual⟩ := stepBy_next taken
+    exact ⟨_, _, kept.lower (prefixRun.accounts i (Nat.le_refl _) g.act) free now reach agree
+      (stepStrand_next_shape actual).1 step look found paused frames act moved below⟩
 
 end Kernel.CaptureArrival
