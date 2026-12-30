@@ -1,90 +1,44 @@
-name: Trace cold build differences
+name: Release pin inventory
 on:
   push:
     branches: ['wf-try/**']
 permissions:
   contents: read
 jobs:
-  trace:
+  pins:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          set -eu
-          sudo sysctl -w kernel.core_pattern=core
-          export TMPDIR="$RUNNER_TEMP"
-          /usr/bin/clang --version
-          sed -i '/let directory = .*whitefootc-{}-{build}/a\    let directory = std::env::var_os("FIXED").map(std::path::PathBuf::from).unwrap_or(directory);' compiler/src/bin/whitefootc.rs
-          sed -i '/let directory = .*whitefootc-{}-{build}/,/^    result$/s/let _ = std::fs::remove_dir_all(\&directory);/std::fs::rename(\&directory, std::env::var_os("SAVE").unwrap()).unwrap();/' compiler/src/bin/whitefootc.rs
-          sed -i -e 's/\.arg(directory.join(relative_path));/.current_dir(\&directory).arg(relative_path);/' -e 's/\.args(\&objects)/.current_dir(directory).args(objects.iter().map(|p| p.file_name().unwrap()))/' compiler/src/bin/whitefootc.rs
-          sed -i '/^fn description_constant(.*{/a\    let mut description = description.clone(); for part in \&mut description.parts { if let crate::source::DescriptionPart::Position(pos) = part { pos.display_path.clone_from(\&pos.logical_path); } }' compiler/src/backend/emission.rs
-          git diff
-          cargo fetch --manifest-path compiler/Cargo.toml --locked
-          perl .github/run-check.pl compiler/build cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked --offline
-          export WF="$PWD/compiler/target/gate/whitefootc"
-          mkdir "$TMPDIR"/{a,b}
-          for d in a b; do cp tests/programs/lock_on_use.wf "$TMPDIR/$d/"; done
-          for d in a b; do cp tests/programs/deadlock_loop_join.wf "$TMPDIR/$d/"; done
-          cd "$TMPDIR"
-          cat > trace.sh <<'SH'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           set -euo pipefail
-          for d in a b; do "$WF" --emit-llvm "$PWD/$d/lock_on_use.wf" -o "$d.ll"; done
-          diff -u a.ll b.ll | head -c 1200 || true
-          for mode in thin plain full cached; do
-            for i in p source; do
-              src=a
-              cache=c
-              unset FIXED
-              case $i in
-                p|q) ;;
-                *) ;;
-              esac
-              if [[ $i == cache ]]; then cache=d; fi
-              if [[ $i == source ]]; then src=b; cache=d; fi
-              args=()
-              case $mode in
-                thin) args=(--cache "$PWD/$cache" --fragments function);;
-                cached) args=(--cache "$PWD/$cache");;
-                full) args=(--full-lto);;
-              esac
-              dir=$mode-$i
-              mkdir "$dir"
-              input="$PWD/$src/lock_on_use.wf"
-
-              SAVE="$PWD/$dir/staged" "$WF" "${args[@]}" "$input" -o "$PWD/$dir/out"
-              if [[ -d $cache ]]; then mv "$cache" "$dir/cache"; fi
-              objcopy -O binary -j .text "$dir/out" "$dir/text"
-              (cd "$dir";
-              for group in 'unit-*.o' 'fragment-*.ll' 'program-*.o' 'llvmcache-*'; do
-                find . -name "$group" -type f -exec sha256sum {} + | cut -d' ' -f1 | sort > "$group.hash"
-              done)
-              ref=$mode-p
-              if [[ $i == p || $i == q ]]; then ref=$mode-p; fi
-              echo "$dir vs $ref"
-              for f in out text 'unit-*.o.hash' 'fragment-*.ll.hash' 'program-*.o.hash' 'llvmcache-*.hash'; do
-                if [[ -f "$dir/$f" ]]; then
-                  cmp "$ref/$f" "$dir/$f" || true
-
+          export TMPDIR="$RUNNER_TEMP"
+          cd "$TMPDIR"
+          cat > inventory.sh <<'SH'
+          set -euo pipefail
+          for project in Firn-wf Halo-wf Snowghost-wf; do
+            repo=Ming-Research/$project
+            gh api --paginate "repos/$repo/pulls?state=open&per_page=100" --jq '.[]|[.head.sha,"pr",.number]|@tsv' > "$project.tips"
+            git init -q "$project"
+            (
+              cd "$project"
+              git fetch -q --filter=blob:none "https://github.com/$repo.git" '+refs/heads/*:refs/remotes/origin/*' '^refs/heads/wf-try/*' $(awk '{print $1}' ../"$project.tips")
+              git for-each-ref --format='%(objectname) branch %(refname:strip=3)' refs/remotes/origin >> ../"$project.tips"
+              while read -r sha kind name; do
+                pin=$(git log -1 --format= --raw --no-abbrev "$sha" -- whitefoot.pin | awk '/^:/{print $4}')
+                echo "${pin:-absent} $kind $name"
+              done < ../"$project.tips" > ../"$project.blobs"
+              echo "$project"
+              awk '{print $1}' ../"$project.blobs" | sort -u | while read -r pin; do
+                if [[ "$pin" == absent || "$pin" =~ ^0+$ ]]; then tag=absent; else
+                  git fetch -q --no-tags "https://github.com/$repo.git" "$pin"
+                  tag=$(git cat-file blob "$pin" | awk '/^release *=/{print $3}')
+                  test -n "$tag"
                 fi
+                awk -v p="$pin" -v t="$tag" '$1==p {n[$2]++;sample[$2]=$3} END{for(k in n)print t,k,n[k],sample[k]}' ../"$project.blobs"
               done
-              readelf -n "$dir/out" | grep "Build ID" || true
-            done
-          done
-          for d in a b; do
-            SAVE="$PWD/dead-$d" "$WF" --report --cache "$PWD/dead-cache" "$PWD/$d/deadlock_loop_join.wf" -o "$PWD/dead"
-            timeout 10 ./dead || echo status=$?
-          done
-          mkdir graph
-          printf 'pkg: [std::process];\n\nentry app = pkg::main;\n' > graph/modules.wfg
-          printf 'public fn main() -> status: std::process::ExitStatus pure doc "Returns a code.";\n' > graph/module.wfm
-          for i in {1..10}; do
-            printf 'fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: %s_u8);\n}\n' "$i" > graph/main.wf
-            SAVE="$PWD/step-$i" "$WF" --cache "$PWD/growth" --fragments function --graph "$PWD/graph/modules.wfg" --entry app -o "$PWD/app"
-            code=0; ./app || code=$?; test "$code" = "$i"
-            if [[ $i == 1 || $i == 10 ]]; then
-              echo "after $i"
-              find growth -type f -printf '%h %s\n' | awk '{n[$1]++;b[$1]+=$2}END{for(k in n)print k,n[k],b[k]}' | sort
-            fi
+            )
           done
           SH
-          perl "$GITHUB_WORKSPACE/.github/run-check.pl" trace bash trace.sh
+          perl "$GITHUB_WORKSPACE/.github/run-check.pl" inventory bash inventory.sh
