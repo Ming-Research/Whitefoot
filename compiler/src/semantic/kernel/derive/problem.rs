@@ -1629,7 +1629,8 @@ pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
 /// The bounds `B` at which `x <= B`, `x` being `value` without its constant,
 /// is `literal` or its negation, where `literal` compares that expression
 /// with a constant: a bound gives the one of its side, an equality or a
-/// disequality with `c` gives `c` and `c - 1`.
+/// disequality with `c` gives `c` and `c - 1`, including each member
+/// of an inclusion or exclusion.
 fn compared_bounds(value: &Lin, literal: &Literal) -> Vec<Num> {
     let (Some((first, along)), Some((literal_first, against))) = (value.terms.first(), literal.lin.terms.first())
     else {
@@ -1648,22 +1649,27 @@ fn compared_bounds(value: &Lin, literal: &Literal) -> Vec<Num> {
     {
         return Vec::new();
     }
-    // Times q * q > 0: `alpha * x + beta`.
-    let alpha = p.times(q);
-    let beta = literal.lin.constant.times(q).times(q);
-    match &literal.rel {
-        Rel::Le if alpha.is_positive() => beta.neg().div_floor(&alpha).into_iter().collect(),
-        Rel::Le => beta
-            .div_ceil(&alpha.neg())
-            .map(|least| least.minus(&Num::ONE))
+    // For equality with a label m, x = (m - k) * q / p must be integral.
+    let adjacent = |member: &Num| {
+        member.minus(&literal.lin.constant).times(q).div_exact(p)
             .into_iter()
-            .collect(),
-        Rel::Eq | Rel::Ne => beta
-            .neg()
-            .div_exact(&alpha)
-            .map(|c| vec![c.clone(), c.minus(&Num::ONE)])
-            .unwrap_or_default(),
-        _ => Vec::new(),
+            .flat_map(|c| [c.clone(), c.minus(&Num::ONE)])
+    };
+    match &literal.rel {
+        Rel::Le => {
+            // Times q * q > 0: `alpha * x + beta`.
+            let alpha = p.times(q);
+            let beta = literal.lin.constant.times(q).times(q);
+            let bound = if alpha.is_positive() {
+                beta.neg().div_floor(&alpha)
+            } else {
+                beta.div_ceil(&alpha.neg()).map(|least| least.minus(&Num::ONE))
+            };
+            bound.into_iter().collect()
+        }
+        Rel::Eq | Rel::Ne => adjacent(&Num::ZERO).collect(),
+        Rel::Excluded(set) | Rel::Included(set) => set.iter().flat_map(adjacent).collect(),
+        Rel::Domain { .. } => Vec::new(),
     }
 }
 
