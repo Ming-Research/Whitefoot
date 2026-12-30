@@ -281,8 +281,8 @@ theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
     exact RowFinishes.of_withExpr fun _ => .write _ _ _ (following_finishes here.named phase madeEdge g.readAct [])
   refine following_returns h covered formed free known parts so reads ready arrives row here phase
     (by rcases binds.kind with kind | kind <;> simp [kind])
-    (by rcases binds.kind with kind | kind <;> simp [kind]) passed moved mem call madeEdge next ?_
-  intro live domain a args at_ empty own r targs called b S vs T origin result typed held admits follow
+    (by rcases binds.kind with kind | kind <;> simp [kind]) (.inl passed) moved mem call madeEdge next ?_
+  intro live domain a args at_ _ empty own r targs called b S vs T origin result typed held admits follow
   let first : List (Act (R.setting src)) := [.declare x (binderName x dest) info.result ver]
   have within_ : Formed.Within first := Formed.within_one rfl
   obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := ed) within_ gone

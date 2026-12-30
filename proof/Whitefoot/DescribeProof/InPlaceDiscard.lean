@@ -127,8 +127,8 @@ theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
     rw [eq, children]
     rfl
   refine following_returns h covered formed free known parts so reads ready arrives row here phase
-    (by simp [kind]) (by simp [kind]) passed moved mem call madeEdge next ?_
-  intro live domain a args at_ empty own r targs called b S vs T origin _ _ _ _ follow
+    (by simp [kind]) (by simp [kind]) (.inl passed) moved mem call madeEdge next ?_
+  intro live domain a args at_ _ empty own r targs called b S vs T origin _ _ _ _ follow
   have item : (rowExprs s0.stmt).head? = some (.node "expr" [child]) := by simp [rowExprs, kind, kids]
   obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ statement item shape called
   have ran := row.row

@@ -1218,6 +1218,129 @@ theorem success_walk (h : DescribePremises w permits source env start received)
     write_keeps h.accepts h.reads h.laws writes here.ready wf admits follow going.along onEdge
       (success_within _ _ _) closed at_.place⟩
 
+/-- Replay the same operation on the selected success edge. The machine
+writes the payload. Only the symbolic store has the outcome binding. -/
+theorem success_receives (h : DescribePremises w permits source env start received)
+    (known : CodeKnown R source) (plain : m.Plain)
+    (free : RaceFreeRuns (R.started source start received) env)
+    {later : Machine SourcePt} {past : List (Machine SourcePt)} {g : Frame SourcePt}
+    (ex : Execution (R.started source start received) env (later :: past))
+    (ready : Ready later sid g) (arrives : Reader.Arrives (later :: past) sid g)
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R source past sid g.readAct m prior f strand store events ctl)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    (others : OthersKeep R source env m prior) (writes : WritesTake R source env start m prior)
+    {pi : PosInfo} {rd : ActReads (R.setting source)}
+    (point : AtPoint R source m sid f initial strand fn f.point pi rd fuel)
+    {expr : Tree} {x : String} {scope : List (String × String)}
+    (statement : statementRead (R.params source) (R.source source) fn f.point = some (stmt.stmt, scope, fuel))
+    (item : (rowExprs stmt.stmt).head? = some expr)
+    (shape : Code.rowAt (R.code source) f.point f.act =
+      withExpr (R.params source) (R.source source) f.readAct scope fuel expr
+        (settling (R.params source) (R.source source) fn f.point f.readAct stmt.stmt x
+          (followingWith fn.body f.point.pos)))
+    (phase : f.point.phase = 0)
+    {ed : SymEdge (R.setting source)} {c : SymCall (R.setting source)}
+    {dc : DeclaredCall (R.setting source)} {value : Owned}
+    (live : ed ∈ Formed.liveEdges (R.params source) (R.stateParams source) (R.source source) fn)
+    (mem : ed ∈ mkEdge fn f.point [] 0 (followingWith fn.body f.point.pos) ed.acts
+      (some { info := c.info, after := succeeding f.point.pos 0 x c.info.result, applies := dc.applies }) [])
+    (call : ed.call = some c)
+    {callee : String} {ts : List String} {u : Store}
+    (op : CalledInPlace R source m sid f callee ts u own r)
+    (read : OutcomeRead (R.setting source) (R.params source) (R.source source) c.info.resultTy
+      (((R.stateParams source).declared fn.name).map (·.resultTy)) r)
+    (decoded : (R.params source).outcome (R.source source) r = .ok (true, value))
+    (at_ : ArgumentsAt R source m prior sid f ed.callPoint ed.acts c.info
+      (Formed.walkLeaves ed c.after).2 initial inputs a args)
+    (empty : hiddenSlots (R.params source) (R.stateParams source) (R.source source) (R.symbolic source)
+      (Code.rowAt (R.code source) g.point g.act) g.point g.readAct = []) :
+    Receives R source later past sid g m prior f ed c initial a args := by
+  intro ev result targs called b S vs T origin entry typed held admits follow
+  obtain ⟨_, _, _, same⟩ := called.same op
+  subst result
+  obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_
+    statement item shape called
+  have ran := row.row
+  rw [exec] at ran
+  have notResume : (f.point.phase == 1) = false := by rw [phase]; rfl
+  simp only [settling, propagateCont, decoded, notResume, Bool.false_eq_true, ↓reduceIte] at ran stood
+  have operands := (WaysKept.call_operands h.reads at_.into).operands
+  obtain ⟨closed, d, roots, taken, late, aside, last, out, dst, _, split, whole, going, kept, versions⟩ :=
+    success_walk (dc := dc) (x := x) h known plain here others writes mem call read decoded at_
+      operands typed held point origin stood ran admits follow
+  have from_ : ed.src = f.point ∧ ed.dst.caller = none := by
+    obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
+    rw [← eq]
+    exact ⟨rfl, rfl⟩
+  exact operation_walk (extra := [outcomeName f.point.pos]) h free known ex ready arrives row here others live
+    from_.1 dst (by rw [dst, from_.2, here.caller]) call at_ split whole (SlotsAfterLeaves.empty empty)
+    going closed kept versions
+
+/-- The successful branch of a phase-zero propagation continues along
+the actual following edge, for every valuation of the argument walk. -/
+theorem success_returns (h : DescribePremises w permits source env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started source start received) env)
+    (known : CodeKnown R source) (parts : ∀ p q, PartsFollow (R.symbolic source) (R.derives source) p q)
+    {later : Machine SourcePt} {past : List (Machine SourcePt)} {g : Frame SourcePt}
+    (so : DescribedSoFar (R := R) source env start received later past)
+    (reads : ReadsThere R source later past)
+    (ready : Ready later sid g) (arrives : Reader.Arrives (later :: past) sid g)
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R source past sid g.readAct m prior f strand store events ctl)
+    (here : Here R source m prior sid f strand fn stmt initial inputs)
+    (plain : m.Plain) (others : OthersKeep R source env m prior)
+    (writes : WritesTake R source env start m prior)
+    (phase : f.point.phase = 0) (kind : stmt.stmt.prod = "let_stmt")
+    (form : formOf stmt.stmt = none) {expr : Tree} (passed : propagated? stmt.stmt = some expr)
+    (moved : partMove? (scopeAt fn f.point.pos) stmt.stmt = none)
+    {dc : DeclaredCall (R.setting source)}
+    (decl : declaredCall? (R.params source) (R.stateParams source) (R.source source) fn.name expr = some dc)
+    (inside : dc.endsRow = false)
+    {ts : List String} {u : Store} {value : Owned}
+    (op : CalledInPlace R source m sid f dc.callee ts u own r)
+    (typed : (R.setting source).typed r dc.decl.resultTy = true)
+    (decoded : (R.params source).outcome (R.source source) r = .ok (true, value))
+    (ordinaryJump : ∀ q, ctl = .goto q → q.caller = none)
+    (passes : PassesCall (R.symbolic source) (SPt.of f.point)) :
+    OperationReturns R source later past sid g m prior f store events ctl := by
+  obtain ⟨noValue, item, _, x, _, kids, ordinary, binds⟩ :=
+    propagation_shape (grown_at h.reads here.mem here.stands) kind form passed
+  obtain ⟨⟨_, atRow⟩, statement, shape⟩ := propagating_source here.caller here.fn_ here.stands phase moved kind
+    form noValue kids ordinary passed decl inside f.readAct
+  have startRow : Code.rowAt (R.code source) f.point f.act =
+      sourceRowOf (R.params source) (R.source source) posInfo f.point f.readAct := by
+    rw [here.own]
+    exact (here.row row.row ordinaryJump).resolve_right (by simp [phase])
+  have actual := startRow.trans shape
+  have ran := operation_continuation here.at_ row.row here.fn_ statement item actual op
+  have edges := atRow.edges
+  rw [(atRow.whole phase).1] at edges
+  obtain ⟨_, listed, _⟩ := operation_edge h.reads here passes
+  rw [edges] at listed
+  have outcome := propagation_outcome h.reads here.mem (here.listed h.accepts h.reads).2.2
+    here.stands kind passed decl typed
+  obtain ⟨ed, mem, c, call, ty, _, choice⟩ := settled_edge h.reads.places.releases here.named phase kind form
+    noValue passed binds decl inside (List.ne_nil_of_mem listed) here.reach_plain
+    (continuing_control (h.lands free so.execution) so.execution ready arrives row).1 outcome ran
+  rw [← edges] at mem
+  rcases choice with ⟨payload, ok, built⟩ | ⟨_, _, _, _, failed, _⟩
+  · have next : FollowsAt ed.dst ctl := by
+      have notResume : (f.point.phase == 1) = false := by rw [phase]; rfl
+      simp only [settling, propagateCont, ok, notResume, Bool.false_eq_true, ↓reduceIte] at ran
+      refine own_execRow_finishes strand.reach (.write _ _ _ ?_) ran
+      rw [phase]
+      exact following_finishes here.named phase built f.readAct []
+    refine following_returns h covered formed free known parts so reads ready arrives row here phase
+      (by simp [kind]) (by simp [kind]) (.inr rfl) moved mem call built next ?_
+    intro live domain a args at_ current empty
+    exact success_receives (dc := dc) h known plain free so.execution ready arrives row current others writes
+      (current.atPoint h.static atRow) statement item actual phase live built call op (by rw [ty]; exact outcome)
+      decoded at_ empty
+  · rw [decoded] at failed
+    cases failed
+
 end OperationOutcome
 
 end DescribeProof.InPlaceCalls
