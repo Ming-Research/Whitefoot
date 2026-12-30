@@ -344,6 +344,9 @@ structure CallSite where
   and resolved path. A reference received at entry retains its caller's sets,
   which no path of this function names. -/
   selectors : List (Nat × CodePath) := []
+  /-- Reads of borrow offsets and endpoints, in evaluation order,
+  identified by the supplying argument before held rewriting. -/
+  borrowOffsets : List (Nat × CodePath) := []
   deriving DecidableEq, Repr
 
 /-- What the parts that own them give of a call marked as a guaranteed
