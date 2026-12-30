@@ -178,7 +178,7 @@ def controlEffect (f : Frame P) (c : Counts) : Control P → Option (ControlEffe
     some ⟨[{ point := entry, act := (f.origin, c.acts), dests, origin := f.origin },
         { f with point := resume }], [], [], { c with acts := c.acts + 1 }, [(f.origin, c.acts)]⟩
   | .tail entry _ rel =>
-    some ⟨[{ point := entry, act := (f.origin, c.acts), dests := f.dests, origin := f.origin }],
+    some ⟨[{ point := entry, act := (f.origin, c.acts), dests := f.dests, origin := f.origin, windows := f.windows }],
       rel, [f.act], { c with acts := c.acts + 1 }, [(f.origin, c.acts)]⟩
   | .overlap members _ next =>
     some ⟨orderedFrames f.origin c.started members ++ [{ f with point := next }], [], [],

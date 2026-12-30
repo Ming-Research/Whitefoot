@@ -1235,7 +1235,7 @@ theorem control (w : Ready m m1 x f fs)
       (X := { x with
         steps := x.steps + 1
         frames := { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests := f.dests,
-                    origin := f.origin } :: fs
+                    origin := f.origin, windows := f.windows } :: fs
         pending := x.pending ++ (rel.map fun y =>
           (({ x with steps := x.steps + 1 } : Strand P).reached y.1, y.2)).map
             (fun y => Pending.release y.1 y.2) ++ [Pending.drop f.act] })
@@ -1243,7 +1243,7 @@ theorem control (w : Ready m m1 x f fs)
       (.tail w.mode w.pending (by rw [w.keyed, none']) rfl w.org.symm w.call ?_ w.mode) w.live rfl rfl
       (w.going rfl)
       (fun org => w.orgs (g := { point := entry, act := (f.origin, (m1.counts f.origin).acts),
-                                 dests := f.dests, origin := f.origin }) rfl org)
+                                 dests := f.dests, origin := f.origin, windows := f.windows }) rfl org)
       (fun v h => .inl h) ?_, w.runs.2, fun _ r v found ne => ?_⟩
     · show drops (x.pending ++ _ ++ [Pending.drop f.act]) = _
       rw [drops_append, drops_append, dropsNil, drops_releases]

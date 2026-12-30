@@ -671,7 +671,7 @@ structure Tracking (R : SeqRun C P Ty) (K : Machine P → Prop) where
     Passed N.trace (f.origin, (m.counts f.origin).acts) args →
     (∀ g ∈ callers, Holds m.store m.trace N.store N.trace g.act) →
     At N.store N.trace st.holding
-      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin }
+      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows }
       callers
   Gone : Store → History → ActId → Frame P → Prop := fun _ _ _ _ => True
   keepGone : ∀ {u : Store} {t : History} {v : Store} {t' : History} {a : ActId} {g : Frame P},
@@ -683,7 +683,7 @@ structure Tracking (R : SeqRun C P Ty) (K : Machine P → Prop) where
     R.result m st f = .ok u es (.tail entry args rel) → At m.store m.trace st.holding f callers →
     Gone u (m.afterRow s u es).trace f.act
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
-        origin := f.origin } := by intros; trivial
+        origin := f.origin, windows := f.windows } := by intros; trivial
 
 variable {R : SeqRun C P Ty} {K : Machine P → Prop} (T : Tracking R K)
 
@@ -958,13 +958,13 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
         ({ f with point := p } :: fs))
     (replace : ∀ entry args rel, ctl = .tail entry args rel →
       T.Gone m.store m.trace f.act
-        { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin } ∧
+        { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows } ∧
       ∀ N : Machine P, R.ReachedOver False K N →
         N.store = bindArgs m.store (f.origin, (m.counts f.origin).acts) args →
         Passed N.trace (f.origin, (m.counts f.origin).acts) args →
         (∀ g ∈ fs, Holds m.store m.trace N.store N.trace g.act) →
         T.At N.store N.trace st.holding
-          { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin } fs)
+          { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows } fs)
     (born : ∀ entry args dest p walk (N : Machine P), ctl = .start entry args dest p walk → R.ReachedOver False K N →
       N.store = bindArgs m.store (f.origin ++ [(m.counts f.origin).started], 0) args →
       Passed N.trace (f.origin ++ [(m.counts f.origin).started], 0) args →
@@ -1045,7 +1045,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     · cases hc
     cases hc
     let g : Frame P :=
-      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin }
+      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows }
     have passed : Passed ((({ m with store := bindArgs m.store g.act args } : Machine P).emit st.id
         (bindEvents g.act args))).trace g.act args :=
       bind_passed (by rfl) st.id _ args [] (by simp) uncalled

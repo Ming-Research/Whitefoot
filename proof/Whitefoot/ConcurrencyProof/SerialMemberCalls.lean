@@ -58,7 +58,7 @@ activation it begins is the `a`th of its origin. -/
 def stack (f : Frame P) (fs : List (Frame P)) (a : Nat) : Control P → List (Frame P)
   | .call entry _ dests resume =>
     { point := entry, act := (f.origin, a), dests, origin := f.origin } :: { f with point := resume } :: fs
-  | .tail entry _ _ => { point := entry, act := (f.origin, a), dests := f.dests, origin := f.origin } :: fs
+  | .tail entry _ _ => { point := entry, act := (f.origin, a), dests := f.dests, origin := f.origin, windows := f.windows } :: fs
   | _ => fs
 
 /-- What the strand owes after one. -/

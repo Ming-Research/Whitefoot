@@ -171,11 +171,12 @@ def Held.rootsNamed : Held → List Root
 
 /-- The roots a record names. -/
 def EvKind.rootsNamed : EvKind → List Root
-  | .access a => [a.place.root]
+  | .access a => a.place.root :: a.deferred
+  | .window b => b.holders ++ (b.operands.map (·.root) ++ b.changes.map (·.base.root))
   | .refBind r ts b => r :: (ts.map (·.root) ++ (b.base.toList.map (·.toPlace.root) ++ b.selectors.map (·.root)))
   | .scopeEnd rs => rs
   | .hostNow _ _ _ outcome writes accesses =>
-    outcome.rootsNamed ++ (writes.flatMap Held.rootsNamed ++ accesses.map (·.place.root))
+    outcome.rootsNamed ++ (writes.flatMap Held.rootsNamed ++ accesses.flatMap (fun a => a.place.root :: a.deferred))
   | .hostProduce _ outcome writes => outcome.rootsNamed ++ writes.flatMap Held.rootsNamed
   | _ => []
 
@@ -209,8 +210,16 @@ record. -/
 theorem EvKind.renamed_agree {k : EvKind} (same : ∀ r ∈ k.rootsNamed, f r = g r) : k.renamed f = k.renamed g := by
   cases k with
   | access a =>
-    simp only [EvKind.rootsNamed, List.mem_singleton, forall_eq] at same
-    simp only [EvKind.renamed, EvKind.renameRoots, Access.renamed, place_agree same]
+    simp only [EvKind.rootsNamed, List.forall_mem_cons] at same
+    simp only [EvKind.renamed, EvKind.renameRoots, Access.renamed, place_agree same.1, List.map_congr_left same.2]
+  | window b =>
+    simp only [EvKind.rootsNamed, List.forall_mem_append] at same
+    have changes : b.changes.map (WindowExtent.renamed f) = b.changes.map (WindowExtent.renamed g) :=
+      List.map_congr_left fun w hw => by
+        have eq : f w.base.root = g w.base.root := same.2.2 _ (List.mem_map_of_mem hw)
+        simp only [WindowExtent.renamed, place_agree eq]
+    simp only [EvKind.renamed, EvKind.renameRoots, WindowBoundary.renamed, List.map_congr_left same.1,
+      places_agree same.2.1, changes]
   | refBind r ts b =>
     obtain ⟨base, ks⟩ := b
     simp only [EvKind.rootsNamed, List.forall_mem_cons, List.forall_mem_append] at same
@@ -226,7 +235,10 @@ theorem EvKind.renamed_agree {k : EvKind} (same : ∀ r ∈ k.rootsNamed, f r = 
     simp only [EvKind.rootsNamed, List.forall_mem_append] at same
     have third : accesses.map (Access.renamed f) = accesses.map (Access.renamed g) :=
       List.map_congr_left fun a ha => by
-        simp only [Access.renamed, place_agree (same.2.2 _ (List.mem_map_of_mem ha))]
+        have hs : ∀ r ∈ a.place.root :: a.deferred, f r = g r :=
+          fun r hr => same.2.2 r (List.mem_flatMap.mpr ⟨a, ha, hr⟩)
+        simp only [List.forall_mem_cons] at hs
+        simp only [Access.renamed, place_agree hs.1, List.map_congr_left hs.2]
     simp only [EvKind.renamed, EvKind.renameRoots, Held.renamed_agree same.1, helds_agree same.2.1, third]
   | hostProduce call outcome writes =>
     simp only [EvKind.rootsNamed, List.forall_mem_append] at same
@@ -283,10 +295,13 @@ theorem Event.renameRoots_comp (h f k b : Root → Root) (e : Event) :
       as.map (Access.renamed (h ∘ f)) := by
     intro as
     rw [List.map_map]
-    rfl
+    exact List.map_congr_left fun a _ => by simp only [Function.comp_apply, Access.renamed, place_comp, List.map_map]
   obtain ⟨s, k, o, by_⟩ := e
   cases k with
-  | access a => rfl
+  | access a => simp only [Event.renameRoots, EvKind.renameRoots, Access.renamed, place_comp, List.map_map]
+  | window w =>
+    simp only [Event.renameRoots, EvKind.renameRoots, WindowBoundary.renamed, List.map_map]
+    rfl
   | refBind r ts b =>
     obtain ⟨base, ks⟩ := b
     simp only [Event.renameRoots, EvKind.renameRoots, places_comp]
@@ -308,14 +323,21 @@ private theorem event_id (e : Event) : e.renameRoots id id = e := by
     (List.map_congr_left fun v _ => Held.renamed_id v).trans (List.map_id' hs)
   obtain ⟨s, k, o, by_⟩ := e
   cases k with
-  | access a => rfl
+  | access a => simp only [Event.renameRoots, EvKind.renameRoots, Access.renamed, Place.renamed_id, List.map_id]
+  | window w =>
+    have changes : w.changes.map (WindowExtent.renamed id) = w.changes := List.map_id' _
+    simp only [Event.renameRoots, EvKind.renameRoots, WindowBoundary.renamed, List.map_id, places, changes]
   | refBind r ts b =>
     obtain ⟨base, ks⟩ := b
     simp only [Event.renameRoots, EvKind.renameRoots, places]
     cases base <;> rfl
   | scopeEnd rs => simp only [Event.renameRoots, EvKind.renameRoots, List.map_id]
   | hostNow fn args call outcome writes accesses =>
-    have accs : accesses.map (Access.renamed id) = accesses := List.map_id' accesses
+    have accs : accesses.map (Access.renamed id) = accesses := by
+      have eq : Access.renamed id = id := by
+        funext a
+        simp only [Access.renamed, Place.renamed_id, List.map_id, id_eq]
+      rw [eq, List.map_id]
     simp only [Event.renameRoots, EvKind.renameRoots, Held.renamed_id, helds, accs]
   | hostProduce call outcome writes => simp only [Event.renameRoots, EvKind.renameRoots, Held.renamed_id, helds]
   | _ => rfl
@@ -573,7 +595,7 @@ theorem survives_renamed (inj : ∀ a b, g a = g b → a = b) (r : Root) (ts : L
   obtain ⟨s, k, o, by_⟩ := e
   cases k with
   | access a =>
-    obtain ⟨kind, place, claim, mark⟩ := a
+    obtain ⟨kind, place, claim, mark, deferred⟩ := a
     have written := both (write place) (rfl : false = false)
     have consumed := both (consume place) (rfl : false = false)
     cases kind with

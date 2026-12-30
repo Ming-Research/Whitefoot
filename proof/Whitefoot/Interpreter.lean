@@ -762,7 +762,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       let act : ActId := (o, c.acts)
       .next ((((({ m with store := bindArgs m.store act args } : Machine P).emit s (bindEvents act args)).setCounts o
           { c with acts := c.acts + 1 })).setStrand
-        { st with frames := { point := entry, act, dests := f.dests, origin := o } :: callers,
+        { st with frames := { point := entry, act, dests := f.dests, origin := o, windows := f.windows } :: callers,
                   pending := st.pending ++ rel.map (fun (p, w) => Pending.release p w) ++
                     [Pending.drop f.act] }) eff
   | .start entry args dest next resultRelease =>
@@ -877,6 +877,60 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         (eff ++ [.host, .host, .ending])
 
 -- spec EXEC-5 37d029fb801eee2f
+/-- Inspect just the descriptor words left by an application. These are
+observations of the transition for the trace, not reads by the program. -/
+def Store.windowExtent (store : Store) (base : Place) : Option WindowExtent := do
+  let word := fun i => do
+    let some (.owned (.int 64 false x)) := store.get? (base.below [i]) | none
+    guard (0 ≤ x)
+    return x.toNat
+  return ⟨base, ← word Layout.len, ← word Layout.head, ← word Layout.cap⟩
+
+/-- Resolve parameters while the supplied activation and the original
+operands still exist. A moved owner has its own binding in that activation. -/
+def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
+    (f : Frame P) (callers : List (Frame P)) (ctl : Control P) : Option WindowBoundary := do
+  let g :: _ := callers | none
+  match Code.windowEntry c f.point g.point with
+  | some (op, names, direct) =>
+    let operands ← names.mapM fun x => do
+      let p := st.reached (Place.binding f.act x)
+      if op == .freeEmpty then return p
+      let some (.ref q _) := before.get? p | none
+      return st.reached q
+    let changes := operands.filterMap after.windowExtent
+    return ⟨g.act, before.activationRoots g.act, some op, direct, operands, changes⟩
+  | none =>
+    let .ret _ := ctl | none
+    guard (!f.windows.isEmpty)
+    return ⟨g.act, before.activationRoots g.act, none, false, [], f.windows⟩
+
+/-- Only slot consumptions belonging to this application can temporarily
+vacate a waiting caller's exact target. Ordinary moves of parameters and
+the release walk retain their usual effect. -/
+def windowKinds (before : Store) (callers : List (Frame P)) (evs : List RowEvent)
+    (boundary : Option WindowBoundary) : List EvKind :=
+  match boundary with
+  | none => evs.map RowEvent.toEvKind
+  | some b =>
+    let waiting := callers.tail.flatMap fun f => before.activationRoots f.act
+    let kinds := evs.map fun ev =>
+      match ev.toEvKind with
+      | .access a =>
+        if a.kind == .consume && b.operands.any (fun q => intoWindowAt q a.place) then
+          EvKind.access { a with deferred := waiting }
+        else .access a
+      | k => k
+    kinds ++ [.window b]
+
+/-- A frame with no parent owes no further return. Otherwise carry only
+the last descriptor per window across nested calls and trace reduction. -/
+def windowCallers (callers : List (Frame P)) (boundary : Option WindowBoundary) : List (Frame P) :=
+  match callers, boundary with
+  | g :: parent :: rest, some b =>
+    { g with windows := mergeExtents g.windows b.changes } :: parent :: rest
+  | _, _ => callers
+
 /-- Execute the row at the running frame's point: its accesses, then its
 control. A step that is not defined changes nothing: the strand is stuck. -/
 def rowStep [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) : StrandStep P :=

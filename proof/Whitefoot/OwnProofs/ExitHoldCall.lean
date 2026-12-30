@@ -265,7 +265,7 @@ theorem tail_inv {entry : P} {args : List (String × Held)} {rel : List (Place �
   obtain ⟨st', hs, hid, hfr', hmode', hh', hp'⟩ : ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧
       st'.id = st.id ∧
       st'.frames = ({ point := entry, act := (f.origin, (M1.counts f.origin).acts),
-                      dests := f.dests, origin := f.origin } : Frame P) :: callers ∧
+                      dests := f.dests, origin := f.origin, windows := f.windows } : Frame P) :: callers ∧
       st'.mode = .run ∧ st'.holding = st.holding ∧
       st'.pending = st.pending ++ (rel.map fun (p, w) => (st.reached p, w)).map
         (fun (p, w) => Pending.release p w) ++ [Pending.drop f.act] :=

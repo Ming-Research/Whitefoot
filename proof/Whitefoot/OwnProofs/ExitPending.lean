@@ -216,7 +216,7 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
     (closes : ∀ handle dest next, ctl = .close handle dest next → ExitFacts.closeReceiver R { f with point := next } dest)
     (tail : ∀ entry args rs, ctl = .tail entry args rs →
       Due R st.id
-        ({ point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin } ::
+        ({ point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows } ::
           callers) (queued rs ++ [.drop f.act]))
     (hc : applyControl env m st f callers ctl accs eff = .next n e) : Queues R n.strands := by
   cases ctl

@@ -595,7 +595,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
     · cases he
     cases he
     let c := m.counts []
-    let g : Frame P := {point := entry, act := ([], c.acts), dests := f.dests, origin := []}
+    let g : Frame P := {point := entry, act := ([], c.acts), dests := f.dests, origin := [], windows := f.windows}
     have h2 := ((h.call g rfl args hb).emit (bindEvents g.act args)).frames (gs := g :: fs) fun k hk => by
       rcases List.mem_cons.mp hk with rfl | hk
       · rfl

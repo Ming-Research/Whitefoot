@@ -2572,7 +2572,7 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn R
       exact stack
   case tail entry args rel =>
     let g : Frame P := { point := entry, act := (f.origin, (m.counts f.origin).acts),
-                         dests := f.dests, origin := f.origin }
+                         dests := f.dests, origin := f.origin, windows := f.windows }
     have fresh : g.act ∉ m.store.acts := fun mem => Nat.lt_irrefl _ (inv.acts _ mem).1
     have stack := ha.rest.push (g := g) fresh (free _ fresh) (ha.dest f (.head _)) route
     have owed : Owes R.order ({ st with frames := g :: callers, pending := st.pending ++

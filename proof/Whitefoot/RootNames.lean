@@ -117,7 +117,8 @@ theorem swapOwner_injective (act : ActId) (owner : String → ActId) {a b : Root
   rw [← swapOwner_twice act owner a, h, swapOwner_twice]
 
 /-- An access, its place under its root's other name. -/
-def Access.renamed (g : Root → Root) (a : Access) : Access := { a with place := a.place.renamed g }
+def Access.renamed (g : Root → Root) (a : Access) : Access :=
+  { a with place := a.place.renamed g, deferred := a.deferred.map g }
 
 /-- A record of a row, the roots it names under their other names. -/
 def RowEvent.renamed (g : Root → Root) : RowEvent → RowEvent

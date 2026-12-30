@@ -15,7 +15,7 @@ variable {P Ty : Type}
 
 /-- A frame that executes its own statements. -/
 def own (f : Frame P) : Frame (Point P) :=
-  { point := .own f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
+  { point := .own f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin, windows := f.windows }
 
 /-- The frame of the execution that supplies the statement. The points
 between two boundaries are internal to the induction and have no
@@ -23,7 +23,7 @@ corresponding running row. -/
 def original (f : Frame (Point P)) : Frame P :=
   match f.point with
   | .own p | .launching p _ | .moving p _ _ =>
-    { point := p, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
+    { point := p, act := f.act, dests := f.dests, children := f.children, origin := f.origin, windows := f.windows }
   | .member p a _ | .returning p a _ => { point := p, act := a, origin := f.origin }
 
 /-- All frames saved behind the member, through the starter. -/

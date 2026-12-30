@@ -953,7 +953,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     have here := stay fun _ h => nomatch h
     refine set_keys_one (st := st) h2 rfl others
       (here.tail.push (c := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests,
-                              origin := f.origin }) ?_ here.below)
+                              origin := f.origin, windows := f.windows }) ?_ here.below)
     rintro q ⟨_, _, _, _, _, p, _, v, saved, hq⟩
     rw [tail_store hss, S.hM1] at saved
     have back : Backed u q := List.all_eq_true.mp

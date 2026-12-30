@@ -410,7 +410,7 @@ theorem controlAlike {ctl : Control P} (h : Pair Z A (· = st.id) f.origin a b k
       { m.counts f.origin with acts := (m.counts f.origin).acts + 1 }
     have q := p.setStrand { st with
         frames := { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
-                    origin := f.origin } :: callers
+                    origin := f.origin, windows := f.windows } :: callers
         pending := st.pending ++ (rel.map fun (p, w) => (st.reached p, w)).map (fun (p, w) => Pending.release p w) ++
           [Pending.drop f.act] } rfl (here_of (Machine.emit_strands _ _ _) here)
     refine ⟨_, _, ?_, q, emit_members _ _ _, emit_members _ _ _, fun k hk => bind_plain hk⟩

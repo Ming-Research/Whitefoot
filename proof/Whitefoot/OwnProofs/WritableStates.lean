@@ -648,7 +648,7 @@ private theorem tail_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
     (reachN : R.ReachedOver False R.SourceFacts N) (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args)
     (kept : ∀ g ∈ callers, FrameSteps.Holds m.store m.trace N.store N.trace g.act) :
     Kept R N.store N.trace
-      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin }
+      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin, windows := f.windows }
       callers := by
   obtain ⟨fn, j, b, _, rf⟩ := Hold.row_facts reach run res
   obtain ⟨node, a, o', atNode, state, out⟩ :=
