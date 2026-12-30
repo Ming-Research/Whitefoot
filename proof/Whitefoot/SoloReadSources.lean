@@ -356,3 +356,61 @@ theorem pending_source {prm : RowParams} {src : Source} {act : ActId} {i z : Nat
   · exact .inl observed
 
 end Kernel.Ledger
+
+namespace Kernel.SoloOffset.Visit
+open CallProof
+
+variable {c : Started SiteCode} {env : Env} {ms path : Nat → Machine SourcePt}
+    {choices : Nat → StepSource} {j : Nat} {f : Frame SourcePt} {p q : SitePlace} {k l : Nat}
+
+/-- A visit is indexed by the old machine, whereas the actual member
+installation is indexed by the extended sequence. Relate just the two
+turns at the cut, without changing the visit or its observation list. -/
+theorem at_extension {st es cs next key} {h post : Ledger}
+    (a : Visit c env (ms j) f k p h)
+    (launch : MemberLaunch c env path (j+1) j st f es cs next a.strand key)
+    (atCut : path j = ms j) (first : a.first = path (j+1))
+    (chosen : choices j = .strand st.id)
+    (step : post = h.step c.code.base.params c.code.base.source (ms j) (choices j) (path (j+1))) :
+    OffsetsSeen c env a.strand p.fn p.offsets a.first post a.last a.seen a.ledger := by
+  have handoff := launch.handoff_eq h
+  rw [atCut] at handoff
+  rw [step, chosen, ← handoff, ← first]
+  exact a.path
+
+/-- The successor has a strictly later turn than every old machine,
+so assigning its ledger preserves the whole selected prefix. This
+extends any supplied assignment. Its validity before the launch stays
+with the provider of the prefix. -/
+theorem extend_records {st es cs next ka kb}
+    (cut : SelectedPrefix c env path choices (j+1)) (old : ∀ i ≤ j, path i = ms i)
+    (history : Machine SourcePt → Ledger)
+    (a : Visit c env (ms j) f k p (history (ms j)))
+    (b : Visit c env (ms j) f l q (history (ms j)))
+    (left : MemberLaunch c env path (j+1) j st f es cs next a.strand ka)
+    (right : MemberLaunch c env path (j+1) j st f es cs next b.strand kb)
+    (chosen : choices j = .strand st.id) (first : a.first = path (j+1)) (second : b.first = path (j+1)) :
+    ∃ later : Machine SourcePt → Ledger,
+      (∀ i ≤ j, later (path i) = history (ms i)) ∧
+      later (path (j+1)) = (history (ms j)).step c.code.base.params c.code.base.source
+        (ms j) (choices j) (path (j+1)) ∧
+      OffsetsSeen c env a.strand p.fn p.offsets a.first (later (path (j+1))) a.last a.seen a.ledger ∧
+      OffsetsSeen c env b.strand q.fn q.offsets b.first (later (path (j+1))) b.last b.seen b.ledger := by
+  classical
+  let post := (history (ms j)).step c.code.base.params c.code.base.source (ms j) (choices j) (path (j+1))
+  let later := fun m => if m = path (j+1) then post else history m
+  have step : later (path (j+1)) = post := ite_eq_left rfl
+  have atCut := old j (Nat.le_refl _)
+  refine ⟨later, ?_, step, a.at_extension left atCut first chosen step,
+    b.at_extension right atCut second chosen step⟩
+  intro i le
+  have fresh : path i ≠ path (j+1) := by
+    intro eq
+    have same := ArrivalValues.index_eq cut.run (Nat.le_refl _) (Nat.le_succ_of_le le) eq
+    exact (Nat.ne_of_lt (Nat.lt_succ_of_le le)) same
+  have kept : later (path i) = history (path i) := ite_eq_right fresh
+  exact kept.trans (congrArg history (old i le))
+
+#print axioms extend_records
+
+end Kernel.SoloOffset.Visit
