@@ -24,7 +24,7 @@ Cancellation is the payload-free IoError variant `Cancelled`, carried by `ReadFa
 - rejected: an agent proposed reporting a firing as `DeadlinePassed`, as the performance prototype did; the owner rejected it, because a fired watch must be told apart from a reached deadline.
 
 ### decision guards-observe-cancel-state
-`cancel_state` returns a `SharedRead<CancelState>` over a watch's state, whose public `fired` stays true once fired and false for `cancel_never`, for host waits and atomic guards alike. Observing true establishes a prior firing and visibility of the shared updates preceding it only for an initially false object.
+A watch's `cancel_state` gives a `SharedRead<CancelState>`. Observing `fired` true implies firing and visibility of earlier shared updates only for initially false objects.
 - rejected: an agent proposed requiring every cancellation state to start false; the owner rejected it, because it would restrict entry arguments and generic creation even after a last close transfers the value to its caller.
 - rejected: an agent proposed a program-owned shared stop flag beside cancellation; the owner rejected it, because its update and `cancel_fire` would be two transitions observed apart.
 - rejected: an agent proposed a bare `cancel_fired` query; the owner rejected it, because a read-only row neither registers a guard dependency nor gives a held, coherent observation of the state.
