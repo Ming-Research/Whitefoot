@@ -226,9 +226,9 @@ theorem started_outside {next n : Machine SourcePt} {before later : List (Machin
   letI := R.bodyTypes src
   have laid := points_laid h free
   have reached := newest_reached (execution_suffix _ next _ ex sub)
-  have destEq := Owing.dest_across reached (ObjectsMade.reaches_between later n ex sub)
-    ((Owing.dest_of born).trans target)
-  rw [Owing.dest_of found] at destEq
+  obtain ⟨z, there, kept⟩ := Owing.strand_along reached (ObjectsMade.reaches_between later n ex sub) born
+  obtain rfl := Option.some.inj (there.symm.trans found)
+  have destEq := kept.trans target
   have paid := laid.paid laid.starts_paid (newest_reached ex) under (List.mem_of_find?_eq_some found)
   rw [alone, destEq] at paid
   have noEnd := (paid.2.1 (by simp [CallProof.dueOf])).2.1

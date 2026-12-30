@@ -16,7 +16,7 @@ def suppliedSteps (name : String) : List RStep → Bool
   | _ => false
 
 private theorem written_steps : (Prelude.functions.all fun f =>
-    f.effects.any fun row => row.all fun e => e.cat != .writes || suppliedSteps f.name e.steps) = true := by
+    f.effectRow.any fun row => row.all fun e => e.cat != .writes || suppliedSteps f.name e.steps) = true := by
   decide +kernel
 
 /-- The same specialization supplies the reference parameter and the
