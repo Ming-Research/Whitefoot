@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.ObservationOrigin
 import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
 import Whitefoot.DescribeProof.Returns.FormalWrites
 import Whitefoot.DescribeProof.CallWriteApart
@@ -214,20 +215,53 @@ theorem cut_below_selected {rows : List RowEntry} {e : RowEntry} {d : FormalRead
 
 open FormalsApart
 
-/-- A physical cut must be in the caller row used by the version
-induction. Each captured element can have its own covering entry. -/
+/-- Coverage in the body of the executing caller, before it is identified
+with the body used by the version induction. -/
 def HostCallerCoverage {R : Reader} (w : Witness R) (src : SourceProgram) (made : Machine SourcePt)
     (g : Frame SourcePt) (d : FormalReads) (arg : Held) : Prop :=
-  ∀ f ∈ (R.source src).fns, (SPt.of g.point).fn = f.name →
-    ∀ body, FnRow R w src f body → ∀ p ∈ heldPlaces arg,
+  ∃ i j body, w.nodeOf g.point = some (i, j) ∧ (R.bodies src)[i]? = some body ∧
+    ∀ p ∈ heldPlaces arg,
       ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧ UnderEntry made.store g.act e p
+
+/-- Follow the activation that supplied this saved reference back to its
+entry. A host call leaves the caller on top and has no frame of its own. -/
+theorem caller_body_at_host (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (sub : (made :: earlier) <:+ prior) (ready : Ready made s g)
+    {x : String} {cap : Held} (ref : ∀ u, cap ≠ .owned u)
+    (saved : (R.reading src made earlier s g).entry.root? (.binding g.readAct (entryName x)) = some cap)
+    {fn : SourceFn} (hg : fn ∈ (R.source src).fns) (name : (SPt.of g.point).fn = fn.name)
+    {body : Body R.BodyTy} (row : FnRow R w src fn body)
+    {i j : Nat} (node : w.nodeOf g.point = some (i, j))
+    {current : Body R.BodyTy} (code : (R.bodies src)[i]? = some current) : current = body := by
+  have past := soFar_before so sub
+  have runs := h.runsAt free (newest_reached past.execution)
+  have read := Others.read_ready runs.toLandsAt ready
+  rw [read] at saved
+  obtain ⟨W, first, before, begins, _, sid, act, ⟨_, _, begun⟩, path⟩ :=
+    begun_at_ready runs past.execution (ClauseReads.direct_before runs.toLandsAt covered past) ready ref saved
+  have here : Ready made W.call.strand g := by rw [sid]; exact ready
+  obtain ⟨_, _, entered, _⟩ := begun.running
+  obtain ⟨_, ⟨k, point⟩, _⟩ := ready_of_path (R := w.realized src env start received)
+    begun.under entered.1 path runs.source here act.symm
+  have atNode : w.nodeOf g.point = some (W.call.fn, k) := point
+  have index := (Prod.mk.inj (Option.some.inj (node.symm.trans atNode))).1
+  have same := body_eq_of_entry (before := before) begun.under h covered free so sub
+    (by rw [sid, act]; exact begins) here (read.trans act.symm) hg name row
+  have selected : (R.bodies src)[W.call.fn]? = some W.body := begun.under.body
+  rw [index] at code
+  exact (Option.some.inj (code.symm.trans selected)).trans same
 
 /-- Take the version comparison and the reached rows from one caller
 entry. Attribution here concerns the actual argument, before rowPlaces
 can enumerate any writes. Empty ranges need a writer but no element. -/
 theorem formal_source_at_host (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received made earlier)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (history : DescribedSoFar (R := R) src env start received m prior)
+    (sub : (made :: earlier) <:+ prior)
     (ready : Ready made s g) (reach : ParametersReachAtRows)
     (filled : EveryDescribed ThroughWritesFilled)
     (cuts : ∀ fn ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src fn body →
@@ -235,6 +269,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
     {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {out : SValuation → Prop}
     {v : SValuation} {root : String} {d : FormalReads} {arg : Held}
     (edge : OnEdge R src made earlier s g [] st a out) (rooted : st.formalsRooted = true)
+    (entryAt : a.entry = (R.reading src made earlier s g).entry)
     (hv : out v) (cov : CoversUnder (R.setting src) st a v) (formal : st.formal? root = some d)
     (empty : heldPlaces arg = [] → ∃ region, region ∈ d.writes)
     {ref : String}
@@ -247,6 +282,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
       (heldPlaces arg = [] → Tracked rows alive root d) ∧
       ∀ c, a.capture d = some c → ∀ p ∈ heldPlaces arg,
         (∃ path, CallWrites.pathOf st v root ref p = some path) → ∃ path, BelowCut rows d c p path := by
+  have so := soFar_before history sub
   obtain ⟨initial, first, pre, post, inputs, listed, rfl, from_, taken⟩ := id edge
   rw [List.append_nil] at listed
   have origin : Origin R src made earlier s g.readAct (SPt.of g.point) initial first inputs :=
@@ -272,7 +308,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
   dsimp only at agree
   unfold RootAgreement at agree
   rw [formal] at agree
-  obtain ⟨_, _, parts⟩ := Iterations.formalParts_of h.laws agree
+  obtain ⟨originalCap, _, parts⟩ := Iterations.formalParts_of h.laws agree
   have rows := reached _ _ _ _ _ formal found parts.verTy cap
   refine ⟨body.row, _, values, ?_, ?_⟩
   · intro none
@@ -290,7 +326,18 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
     have equal := Option.some.inj ((savedAt d formal).symm.trans cap)
     subst original
     exact ⟨path, below_whole he write param all (frame.path ref p path selected)⟩
-  · obtain ⟨e, he, write, param, z, selected, covers⟩ := physical fn hg name body row p hp
+  · obtain ⟨idx, jdx, current, point, code, physical⟩ := physical
+    have refCap : ∀ u, originalCap ≠ .owned u := by
+      intro u eq
+      have held := parts.held
+      rw [eq] at held
+      cases held
+    have savedAt := (saved.entry root d formal).trans
+      (CallWrites.formal_frame cov rooted (mem_of_lookup _ found) formal parts).1
+    rw [entryAt] at savedAt
+    have same := caller_body_at_host h covered free history sub ready refCap savedAt hg name row point code
+    subst current
+    obtain ⟨e, he, write, param, z, selected, covers⟩ := physical p hp
     have runs := h.runsAt free (newest_reached so.execution)
     obtain ⟨i, j, b, f, view, n, o, node⟩ :=
       OwnWriteApart.nodeRow_of runs (h.rowsApart free so.inOrder) ready

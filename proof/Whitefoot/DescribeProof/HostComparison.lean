@@ -259,11 +259,12 @@ theorem HostSelectedWrite.bare {R : Reader} {w : Witness R} {src : SourceProgram
     (selected : HostSelectedWrite caller callee made.store g.act x u root)
     {item : RowEntry} (mem : item ∈ callee) (write : item.cat = .writes)
     (name : item.path.param = x) (empty : item.path.steps = []) (atRoot : root = .refParam d.parameter)
-    (same : ∀ f ∈ (R.source src).fns, (SPt.of g.point).fn = f.name →
-      ∀ body, ReferentVersions.FnRow R w src f body → body.row = caller) :
+    {i j : Nat} (node : w.nodeOf g.point = some (i, j))
+    {body : Body R.BodyTy} (code : (R.bodies src)[i]? = some body) (same : body.row = caller) :
     HostCallerCoverage w src made g d u := by
-  intro f hf point body row p hp
-  rw [same f hf point body row]
+  refine ⟨i, j, body, node, code, ?_⟩
+  intro p hp
+  rw [same]
   apply selected item mem write name d.parameter atRoot p
   cases u with
   | owned => cases hp
@@ -318,6 +319,17 @@ def HostSelections (caller callee : List RowEntry) {R : Reader} (w : Witness R) 
         actual.params.findIdx? (·.name == x) = some k →
         (x, []) ∈ actual.entriesOf .writes → BareWrite callee x
 
+/-- Keep the path and the physical write together. The formal used by
+the symbolic target must still be identified with this location's root. -/
+def HostWrittenArgument {R : Reader} (w : Witness R) (src : SourceProgram)
+    (m : Machine SourcePt) (g : Frame SourcePt) (store : Store) (fn : String)
+    (i : Nat) (site : CallSite) (params : List (RootEntry (R.setting src).toRelSetting))
+    (e : RootEntry (R.setting src).toRelSetting) : Prop :=
+  ∃ k paths path l ts, params[k]? = some e ∧ site.args[k]? = some (.ref paths) ∧ path ∈ paths ∧
+    (R.nodeStates src fn i).resolve path = some l ∧ e.held.targets = some ts ∧
+    argLocHolds (R.cells src) (w.callVal m g) store g.act l ts e.held.base = true ∧
+    ∀ d : FormalReads, l.root = .refParam d.parameter → HostCallerCoverage w src m g d e.held
+
 /-- Both rows belong to the completed host event. The callee index is
 the host declaration's index, with no callee frame in the trace. -/
 def HostWriteSites {R : Reader} (w : Witness R) (src : SourceProgram) (m : Machine SourcePt)
@@ -331,7 +343,8 @@ def HostWriteSites {R : Reader} (w : Witness R) (src : SourceProgram) (m : Machi
       AtNode (R.functions src) (w.realization src) g.point fn n f b ∧ (b.node n).callSite? = some site ∧
       HostSelections r.b.row hc.cb.row w src m g store fn n site sig params ∧
       ∀ e ∈ params, e.held.targets.isSome = true → ∀ region,
-        (e.name, region) ∈ (R.setting src).rowWrites sig.fn → BareWrite hc.cb.row e.name
+        (e.name, region) ∈ (R.setting src).rowWrites sig.fn →
+          HostWrittenArgument w src m g store fn n site params e
 
 private theorem first_named {α β : Type} (left : α → String) (right : β → String)
     {x : String} {e : α} {xs : List α} {ys : List β}
@@ -362,6 +375,8 @@ theorem HostSelections.written {R : Reader} {w : Witness R} {src : SourceProgram
     {params : List (RootEntry (R.setting src).toRelSetting)} {caller callee : List RowEntry}
     (selected : HostSelections caller callee w src m g store fn i site sig params)
     {args : List Owned} {writes : List Place} {targets : List (Place × (R.setting src).Ty)}
+    {idx j : Nat} (node : w.nodeOf g.point = some (idx, j))
+    {body : Body R.BodyTy} (code : (R.bodies src)[idx]? = some body) (same : body.row = caller)
     (passed : HostPassed (R.setting src) sig args writes params targets)
     (formed : sig.formed = true) (unique : (params.map (·.name)).Nodup)
     (whole : ∀ w ∈ (R.setting src).rowWrites sig.fn, w.2 = { path := [] })
@@ -369,7 +384,8 @@ theorem HostSelections.written {R : Reader} {w : Witness R} {src : SourceProgram
     (names : sig.params.map (·.1) = actual.params.map (·.name))
     (regions : actual.regionsRead (R.setting src) sig.fn = true) :
     ∀ e ∈ params, e.held.targets.isSome = true → ∀ region,
-      (e.name, region) ∈ (R.setting src).rowWrites sig.fn → BareWrite callee e.name := by
+      (e.name, region) ∈ (R.setting src).rowWrites sig.fn →
+        HostWrittenArgument w src m g store fn i site params e := by
   intro e he ref region listed
   have order : params.map (·.name) = actual.params.map (·.name) := by
     simp only [← names, ← passed.1, List.map_map, Function.comp_def]
@@ -379,8 +395,8 @@ theorem HostSelections.written {R : Reader} {w : Witness R} {src : SourceProgram
     rw [← passed.1, List.getElem?_map, entry, Option.map_some, ref]
   obtain ⟨ty, refers⟩ := Option.isSome_iff_exists.mp
     (EntrySig.formed_refs formed _ (List.mem_of_getElem? param))
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, bare⟩ :=
-    selected k e.name e.ty ty e.held param refers (by rw [List.getElem?_map, entry]; rfl) ref
+  obtain ⟨paths, path, l, ts, arg, mem, loc, targetsAt, holds, writtenAt, bare⟩ :=
+    selected k e.name e.ty ty e.held param refers (by simp only [List.getElem?_map, entry, Option.map_some]) ref
   unfold Boundary.regionsRead at regions
   obtain ⟨steps, member, written⟩ := regionsWritten_left (Bool.and_eq_true_iff.mp regions).2 listed
   have empty : region = { path := [] } := whole _ listed
@@ -390,7 +406,9 @@ theorem HostSelections.written {R : Reader} {w : Witness R} {src : SourceProgram
   change steps.map declaredStep = [] at nil
   have zero : steps = [] := by simpa using nil
   subst steps
-  exact bare actual lookup index member
+  obtain ⟨item, inRow, write, name, emptyPath⟩ := bare actual lookup index member
+  exact ⟨k, paths, path, l, ts, entry, arg, mem, loc, targetsAt, holds, fun d root =>
+    writtenAt.bare (d := d) inRow write name emptyPath root node code same⟩
 
 /-- Read the same argument by parameter name and by position. In particular,
 an empty range has a selection even though it has no first element. -/
@@ -722,11 +740,12 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
   have whole : ∀ entry ∈ (R.setting src).rowWrites sig.fn, entry.2 = { path := [] } := by
     rw [agree.name]
     exact (agree.host host names false kind).2.2.2.1
-  have bare := paths.written passed agree.formed (List.nodup_cons.mp ret.2.1).2 whole
+  have writtenAt := paths.written (idx := r.fn) (j := r.j) (body := r.b) r.point r.body rfl
+    passed agree.formed (List.nodup_cons.mp ret.2.1).2 whole
     (actual := actual) (by rw [name]; exact lookup) regions.views.params regions.views.regions
   have sites : HostWriteSites w src made g store events (.host host args waits dest writes next) sig params :=
     ⟨r, dest, writes, hc, rfl, rfl, rfl, rfl, rfl, r.point, r.body, hc.body, declared,
-      order hc.e hc.hs hc.last (hc.passed host args waits next rfl), fn, i, f, b, site, node, call, paths, bare⟩
+      order hc.e hc.hs hc.last (hc.passed host args waits next rfl), fn, i, f, b, site, node, call, paths, writtenAt⟩
   refine ⟨targets, passed, sites, captured, ?_, returned⟩
   exact compared_signature agree kind callee contract ctx clauses
     (compared_at_arguments (a1 := a1) h.laws lawful agree.formed regions caps operands judged moves)

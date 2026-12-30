@@ -185,8 +185,8 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
   have chosen : t ∈ chosenTargets (st.applyAll pre) v x := by rw [only]; exact List.mem_cons_self
   obtain ⟨empty, whole⟩ := host_writer h covered free (soFar_before so row.before) row.ready at_ write
     (List.mem_filter.mp chosen).1 formal
-  refine formal_source_at_host (ref := x.1) h covered free (soFar_before so row.before) row.ready reach filled cuts edge
-    (CallWriteApart.formed_roots formed) hv cov formal (fun _ => empty) ?_
+  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready reach filled cuts edge
+    (CallWriteApart.formed_roots formed) (unplaced_kept at_.taken ⟨v, hv⟩).2.1 hv cov formal (fun _ => empty) ?_
   by_cases forced : RootWrite state t x.2
   · exact Or.inl (whole forced)
   · exact Or.inr (attr forced)
