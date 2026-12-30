@@ -298,7 +298,8 @@ check. The shared layout alone does not establish `RunningCovered`.
 
 Written before the probe ran. The transcription is
 `proof/Whitefoot/SecondCaseBodies.lean`, and its lowering with the value
-patches is in `proof/Fixtures/SecondCase.lean`. One `proof` check runs:
+patches is now in `proof/Fixtures/SecondCaseLowered.lean`. The probe in
+`proof/Fixtures/SecondCase.lean` checks
 - `accepted` under the facts list and under part L8's answers;
 - `checkRun` of the lowered code under `secondCaseCells`: its findings and
   its final status;
@@ -452,20 +453,21 @@ answers to bounds generated at the node, with every yes derived by
 Showing equal analyses alone cannot transfer a universal statement about
 those facts.
 
-For a generated question, local soundness requires that the derived
-obligation hold in the named frame whenever the state models that frame.
-`ArrivalAt.models_of_covers` supplies the model. This is an instance of
-what `DerivationSound` would give. Part 4 proves it on the walk by
-evaluating the obligation in the named frame, independently of the
-machine's answer. Translation then gives the machine's answer.
+The earlier part 4 walk evaluated the generated obligation in the
+named frame. In the current proof, `operandB` in
+`Fixtures/SecondCaseJoint.lean` checks the shape of the bound, the
+availability of its reads and the agreement of its operands with the
+execution. The joint induction supplies coverage at the recorded
+arrival. For each permitted `KeyVals` extension, `holds_of_covered`
+identifies the frame with `pointFrame`, uses `StateProof.coversUnder_models`
+to obtain the model and applies `secondCaseRules.sound` to the derived
+bound. Agreement of the operands carries the bound to the machine query.
 
-The merge of `f04b26040` (item 510) changes `ModelsUnder`. A name with
+The merge of `f04b26040` (item 510) changed `ModelsUnder`. A name with
 content must appear in the frame. The empty-root argument above no longer
-applies to a covered write with a live `i`. `ArrivalAt.models_of_covers`
-now uses `StateProof.coversUnder_models` after identifying every store
-entry for a source name with L8's `pointEntry`. For general states,
-consumed bindings can still lack content. L8's `DerivesSound` asks for
-`frameReads` as well. The second case retains its local obligation checks.
+applies to a covered write with a live `i`. For general states, consumed
+bindings can still lack content. L8's `DerivesSound` asks for
+`frameReads` as well. The operand check supplies these reads.
 The merge also supplies `SPath.canonical` for captured offsets and checks
 the names that the derivation reads. At the call, `State.termOf` reads
 the integer argument's literal directly from the evaluated value. The
@@ -862,15 +864,15 @@ What the comparison does not give, and who owes it:
    A control without the requirement must be refused.
 3. **The rows' code.** One kernel walk gives safety, the end with status 0,
    and coverage of every arrival.
-4. **The lowered transcription.** It uses #1224's walk infrastructure
-   and #1358's array layout to prove
-   - its `RealizesProgram`, by a walk;
-   - coverage of its arrivals;
-   - `ProvesHolds`, both by the walk and through the bridge;
-   - the composed ownership statement applied to it.
+4. **The lowered transcription.** The walk uses #1224's infrastructure
+   and #1358's array layout to establish local evidence. The joint
+   induction in `Fixtures/SecondCaseJoint.lean` derives coverage and
+   measure typing at each recorded arrival. Its answer stage uses the
+   bridge from the derived bound to the machine query. `answered`
+   projects these answers and `runningRows` supplies the outgoing rows
+   for `RealizesProgram`. The ownership proof combines these conclusions
+   with race freedom from the same induction.
 
-The goal for part 4 is to prove the bridge and discharge the case's
-premises from its walk, leaving the general L4 statements named.
 Item #1205 has since replaced the provisional derivation with part L9's
 (`ObligationProblem.derives`). Typing (#762) remains separate work.
 
