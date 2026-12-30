@@ -314,6 +314,14 @@ def l3Step (inv : Inventory) : Ty → RStep → Option Ty
        | .filled | .free => (elementType inv t).map (Ty.run false))
     else none
 
+/-- The part of a window a name after a dot writes [WIN-2]. -/
+def windowPart? : String → Option WinPart
+  | "next" => some .next
+  | "last" => some .last
+  | "filled" => some .filled
+  | "free" => some .free
+  | _ => none
+
 /-- A label of a match arm [GRAM-12]: a variant, or an integer value. -/
 inductive Label where
   | variant (name : String)

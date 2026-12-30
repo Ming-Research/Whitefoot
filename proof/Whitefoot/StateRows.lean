@@ -171,14 +171,6 @@ def writtenRanges (decl : Tree) : List (String × RangeMode) :=
 
 /-! ## The selection an entry writes -/
 
-/-- The part of a window a name after a dot writes [WIN-2]. -/
-def windowPart? : String → Option WinPart
-  | "next" => some .next
-  | "last" => some .last
-  | "filled" => some .filled
-  | "free" => some .free
-  | _ => none
-
 /-- The setting's slots of a selection are those the type's cells give, in
 every value of the type: `offs` gives the logical offsets from the value, its
 length and its capacity. A selection of no element has no slot, and an

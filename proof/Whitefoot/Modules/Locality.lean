@@ -309,8 +309,11 @@ theorem mod13Eq (complete : Bool) : mod13 complete q m = mod13 complete p m := b
   rw [a.records]
   exact flatMap_agree fun f hf => by rw [a.views f hf]
 
+theorem writtenMod14Eq (pr : Params) : writtenMod14 pr q m = writtenMod14 pr p m := by
+  simp only [writtenMod14, a.bundle, a.face, a.clientUseEq a.face]
+
 theorem mod14Eq (pr : Params) : mod14 pr q m = mod14 pr p m := by
-  simp only [mod14, a.bundle, a.face, a.clientUseEq a.face]
+  simp only [mod14, a.writtenMod14Eq, typedMod14, a.bundle, a.records, a.face, a.clientUseEq a.face]
 
 theorem implEq : q.implRecords m = p.implRecords m := by
   simp only [Program.implRecords, a.records, a.bundle]
@@ -435,6 +438,23 @@ private theorem mod10Eq : mod10StdPrefix q m = mod10StdPrefix p m := by
   dsimp only
   rw [sites_agree (a.own f hf)]
 
+private theorem typedMod14Eq (pr : Params) : typedMod14 pr q m = typedMod14 pr p m := by
+  have bundle : q.isBundleModule m = p.isBundleModule m := a.erased.bundle
+  have use : clientUse pr q m m.interfaceFile = clientUse pr p m m.interfaceFile := funext fun u =>
+    (Erased.clientUseEq q m pr _ u).symm.trans
+      ((a.erased.clientUseEq a.erased.face pr u).trans (Erased.clientUseEq p m pr _ u))
+  unfold typedMod14
+  dsimp only
+  rw [bundle, a.recordsEq, use]
+  split
+  · rfl
+  split
+  next hf =>
+    refine decls_agree (a.own _ hf) fun d => ?_
+    rw [typing_own]
+    rfl
+  · rfl
+
 private theorem prog5Eq (pr : Params) : prog5 pr q m = prog5 pr p m := by
   have heap : q.heapFree m = p.heapFree m := by
     rw [← Erased.heapFreeEq q m, ← Erased.heapFreeEq p m]
@@ -465,7 +485,8 @@ theorem chapter5 (pr : Params) : ∀ j ∈ chapter5Judgments pr, j.judge q m = j
   · exact a.mod10Eq
   · exact erase (f := (mod13 false · m)) (Erased.mod13Eq · m false) (a.erased.mod13Eq false)
   · exact erase (f := (mod13 true · m)) (Erased.mod13Eq · m true) (a.erased.mod13Eq true)
-  · exact erase (f := (mod14 pr · m)) (Erased.mod14Eq · m pr) (a.erased.mod14Eq pr)
+  · have hw := erase (f := (writtenMod14 pr · m)) (Erased.writtenMod14Eq · m pr) (a.erased.writtenMod14Eq pr)
+    exact congrArg₂ List.append hw (a.typedMod14Eq pr)
   · exact erase (f := (mod15 pr · m)) (ReportModules.mod15 pr · m) (a.erased.mod15Eq pr)
   · exact a.prog5Eq pr
 

@@ -241,7 +241,7 @@ contract and function-kind formals, a public field's type or a public
 const's type write and that the module's clients cannot access, in the
 declaring module as elsewhere; a private function's contract and row are
 not judged. -/
-def mod14 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
+def writtenMod14 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
   if p.isBundleModule m then []
   else
     let f := m.interfaceFile
@@ -250,6 +250,22 @@ def mod14 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
       else d.clientNames.filterMap fun uf =>
         let judged := uf.2.all fun n => (selectedField d.fields n.1 n.2).any (·.isPublic)
         if judged && !clientUse pr p m f uf.1 then some (rej "MOD-14" uf.1.site [uf.1.name]) else none
+
+/-- The interface's annotations use the same resolved fields as MOD-5.
+A local invariant never becomes a client obligation. -/
+def typedMod14 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
+  let f := m.interfaceFile
+  if p.isBundleModule m then []
+  else if f ∈ p.recordsOf m then
+    (p.view f).decls.flatMap fun d =>
+      if !d.isPublic then []
+      else (d.typingIn m).uses.filterMap fun u =>
+        let publicPart := u.role == .contract || u.role == .effectRow || u.role == .fnFormal
+        if publicPart && !clientUse pr p m f u then some (rej "MOD-14" u.site [u.name]) else none
+  else []
+
+def mod14 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
+  writtenMod14 pr p m ++ typedMod14 pr p m
 
 /-! ## The callee parameter of part L2's construct rows -/
 

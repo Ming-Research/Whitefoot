@@ -4,10 +4,10 @@ import Whitefoot.TypeProof.ReportModules
 /-!
 # What chapter 5's judgments read of typing (part L13)
 
-A record keeps its typing results by module. MOD-5, MOD-10 and PROG-5 read
+A record keeps its typing results by module. MOD-5, MOD-10, MOD-14 and PROG-5 read
 those of the module they judge, and no other judgment of chapter 5 reads
 any. So each of the others gives the rejections it gives after erasure, and
-these three depend on a record only through its projection to that module.
+these four depend on a record only through its projection to that module.
 -/
 
 namespace Kernel.Modules
@@ -115,7 +115,7 @@ private theorem declOfEq (r : DeclRef) : p.untyped.declOf m r = (p.declOf m r).m
     · rw [view, decls, List.find?_map]
       rfl
 
-private theorem clientUseEq (pr : Params) (f : FileId) (u : Use) :
+theorem clientUseEq (pr : Params) (f : FileId) (u : Use) :
     clientUse pr p.untyped m f u = clientUse pr p m f u := by
   unfold clientUse
   cases u.kind with
@@ -132,8 +132,8 @@ private theorem clientUseEq (pr : Params) (f : FileId) (u : Use) :
       simp only [clientField, declOfEq, Option.map_map] <;> rfl
   | construct | destructure => rfl
 
-theorem mod14Eq (pr : Params) : mod14 pr p.untyped m = mod14 pr p m := by
-  unfold mod14
+theorem writtenMod14Eq (pr : Params) : writtenMod14 pr p.untyped m = writtenMod14 pr p m := by
+  unfold writtenMod14
   change (if p.isBundleModule m then _ else _) = _
   cases p.isBundleModule m
   · simp only [Bool.false_eq_true, ↓reduceIte, view, decls, List.flatMap_map, clientUseEq] <;> rfl

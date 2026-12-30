@@ -781,9 +781,18 @@ private theorem writtenPartsEq (nt : Nat) :
   funext root typed item
   simp only [writtenParts, formTyEq, scDecl]
 
+private theorem selectionRootEq (a : Modules.SelectionW) :
+    selectionRoot (inContext es cx) a = selectionRoot cx a := by
+  simp only [selectionRoot, cxScope, cxLocals, paramEq, scProgram, stdEq, scModule, scDecl,
+    bindersEq, lookupEq, baseEq]
+
+private theorem selectionUsesEq (paths : List Modules.SelectionW) :
+    selectionUses (inContext es cx) paths = selectionUses cx paths := by
+  simp only [selectionUses, cxInv, cxScope, scProgram, stdEq, selectionRootEq]
+
 theorem typedDeclEq (pr : Modules.Params) (l3 : L3Params) (inv : Inventory)
     (m : ModId) (f : FileId) (d : DeclView) :
     typedDecl pr l3 inv (withEntries p es) m f d = typedDecl pr l3 inv p m f d := by
-  simp only [typedDecl, ofEq, writtenPartsEq, typeDeclEq, calleeEq, valuesEq]
+  simp only [typedDecl, ofEq, writtenPartsEq, typeDeclEq, calleeEq, valuesEq, ctxEq, selectionUsesEq]
 
 end Kernel.EntryChange
