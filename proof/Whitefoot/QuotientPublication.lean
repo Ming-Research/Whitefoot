@@ -178,3 +178,55 @@ theorem published_clause {a b q : Term} (ha : Argument a) (hb : Argument b) (hq 
   exact ⟨rfl, clause_ok ha hb hq⟩
 
 end Kernel.QuotientProof
+
+namespace Kernel.QuotientProof
+
+def quotient (a b : Term) : Term := .row "/" [] (.cons a (.cons b .nil))
+
+def power (t : IntTy) (b : Term) : Term := .row "ishl" [] (.cons (tOne t) (.cons b .nil))
+
+variable {a b : Term}
+
+/-- The remainder row publishes the quotient of its operands, even though
+that quotient has no stored result name of its own. -/
+theorem remainder_clauses (v : String) (occ : Occurrence) :
+    resultClauses occ v [a, b] [] false
+      ((ResultFact.family division).substMany [("r", quotient (tOpd 0) (tOpd 1))]) =
+      [(.range (clause a b (quotient a b)), none)] := by
+  rfl
+
+theorem shift_clauses (t : IntTy) (v : String) (occ : Occurrence) :
+    resultClauses occ v [a, b] [] false
+      ((ResultFact.family division).substMany
+        [("r", quotient (tOpd 0) (power t (tOpd 1))), ("b", power t (tOpd 1))]) =
+      [(.range (clause a (power t b) (quotient a (power t b))), none)] := by
+  rfl
+
+variable {inv : Inventory} {ctx : List Bound} {lay : Layouts} {env : FactEnv}
+    {ρ : RelSetting} {fr : RelFrame ρ}
+
+/-- The second operand is the divisor for remainder and the power for
+right shift. Both occurrences use the same value in the same frame. -/
+theorem nested_holds {divisor : Term}
+    (table : ResultFact.Holds inv ctx lay
+      (.family (divisionAt (tOpd 0) divisor (quotient (tOpd 0) divisor))) env)
+    (ha : Argument a) (hb : Argument b)
+    (va : evalVal ρ fr a = evalVal _ (factFrame inv ctx lay env) (tOpd 0))
+    (vb : evalVal ρ fr b = evalVal _ (factFrame inv ctx lay env) divisor)
+    (vq : evalVal ρ fr (quotient a b) =
+      evalVal _ (factFrame inv ctx lay env) (quotient (tOpd 0) divisor)) :
+    holdsRange ρ fr (clause a b (quotient a b)) :=
+  division_holds table ha hb (.binary ha hb) va vb vq
+
+theorem shift_holds (t : IntTy)
+    (table : ResultFact.Holds inv ctx lay ((ResultFact.family division).substMany
+      [("r", quotient (tOpd 0) (power t (tOpd 1))), ("b", power t (tOpd 1))]) env)
+    (ha : Argument a) (hb : Argument b)
+    (va : evalVal ρ fr a = evalVal _ (factFrame inv ctx lay env) (tOpd 0))
+    (vp : evalVal ρ fr (power t b) = evalVal _ (factFrame inv ctx lay env) (power t (tOpd 1)))
+    (vq : evalVal ρ fr (quotient a (power t b)) =
+      evalVal _ (factFrame inv ctx lay env) (quotient (tOpd 0) (power t (tOpd 1)))) :
+    holdsRange ρ fr (clause a (power t b) (quotient a (power t b))) :=
+  nested_holds (divisor := power t (tOpd 1)) table ha (.binary (.literal ..) hb) va vp vq
+
+end Kernel.QuotientProof
