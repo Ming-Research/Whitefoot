@@ -255,7 +255,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
   rw [exec] at ran
   rw [← held] at ran stood
-  have row := here.atRow h expressions writeActs readAt
+  have row := here.atRow h.static expressions writeActs readAt
   obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
   have formed := after_prefix h.accepts h.reads at_
   have places : ∀ d vs, AlongFrom R src m prior s f S out (some b) after d vs →

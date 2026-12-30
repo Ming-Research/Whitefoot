@@ -154,11 +154,12 @@ theorem operation_goes_on (h : DescribePremises w permits src env start received
     ∃ a2 params result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll e.acts) c.info a1 args a2 params result atEnd ∧
       GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 params result := by
+  have landed := h.lands free so.execution
   have noEnd := ListCalls.not_ended h free so.execution ready arrives row
   obtain ⟨refs, own, r, targs, here, _, edge, a2, params, result, eq, kept, held, post⟩ :=
-    returned_with_edge h covered free so row noCall noJoin noHost noEnd at_ given
+    returned_with_edge landed covered so row noCall noJoin noHost noEnd at_ given
   subst a2
-  have five := (row_in_place h covered free so row noJoin ⟨_, _, _, _, at_.into⟩).1
+  have five := (row_at_call landed covered so row noJoin ⟨_, _, _, _, at_.into⟩).1
   have acts := (continuation_given h.accepts h.reads at_.into five).1.evaluated.1
   have returned := (return_arguments reads row at_ (fun _ => given) kept post).2.2
   have follow := ReturnVersions.arguments_follow h covered formed free so row at_ acts initial kept.given

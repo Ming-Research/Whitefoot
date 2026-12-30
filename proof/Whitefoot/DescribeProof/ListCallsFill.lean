@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.HostHistory
 import Whitefoot.ConcurrencyProof.AtomicInside
+import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Entries
@@ -324,7 +325,7 @@ theorem operation_item {R : Reader} {src : SourceProgram} {env : Env} {start : E
     {ty : Option (R.setting src).Ty} (types : ∀ t, ty = some t → t = info.resultTy) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
   obtain ⟨_, v, _, called, _, _, _, _, _, _, value, good⟩ :=
-    InPlaceCalls.returned h covered free so row (by intro _ _ _ _; nofun) (by intro _ _; nofun)
+    InPlaceCalls.returned (h.lands free so.execution) covered so row (by intro _ _ _ _; nofun) (by intro _ _; nofun)
       (by intro _ _ _ _ _ _; nofun) (by intro _ _ _ _; nofun) at_ given
   obtain ⟨_, _, _, held, typed⟩ := good.typed
   cases value.symm.trans held
@@ -421,7 +422,8 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
     rw [here.named] at atStmt
     obtain ⟨q, before, info, after, into, result⟩ :=
       list_continuation h.accepts h.reads here.caller state here.mem here.named here.stands atStmt listed declared
-    obtain ⟨_, _, at_, given⟩ := take q before info after into rfl
+    obtain ⟨_, _, at_, given⟩ := take q before info after into (by
+      simp only [Control.evaluatesArguments, here.caller])
     refine operation_item h free covered so ready arrives row rfl here.fn_ read head ?_ here.plain sc at_ given ?_
     · exact opShape.trans (by rw [row.own])
     · intro t ht
@@ -505,7 +507,7 @@ theorem _root_.Kernel.listCallsFill : ListCallsFill := by
   | some value =>
     obtain ⟨dc, decl⟩ := Option.isSome_iff_exists.mp called
     obtain ⟨earlierSlots, v, stored, fit⟩ := delivered h free covered formed
-      (expressions covered formed roots ways select typed led keys writes others)
+      (expressions covered formed roots ways select typed referentsKnown led keys writes others)
       so ready arrives row noBody here pos plain scope stmt stage item decl listed actual
     exact ⟨earlierSlots, .owned v, stored, fit⟩
 
