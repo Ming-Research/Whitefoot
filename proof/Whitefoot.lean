@@ -2435,6 +2435,7 @@ import Whitefoot.DescribeProof.Returns.WindowObservations
 import Whitefoot.DescribeProof.Returns.WindowBefore
 import Whitefoot.DescribeProof.Returns.WindowWrites
 import Whitefoot.DescribeProof.Returns.PartialObservations
+import Whitefoot.DescribeProof.Returns.ConstructionRanges
 import Whitefoot.DescribeProof.Returns.WindowDeclaration
 import Whitefoot.DescribeProof.Returns.PartialAgreement
 import Whitefoot.DescribeProof.Returns.SuppliedEdits
