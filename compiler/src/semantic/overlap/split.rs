@@ -853,10 +853,10 @@ impl<'s, 'f> Updates<'s, 'f> {
             }
             CheckedExpression::RangeMeasure { root, .. } => self
                 .places
-                .resolve(PlaceRoot::Binding(root.binding), &root.place_path()),
+                .resolve(root.root, &root.place_path()),
             CheckedExpression::RangeElementMeasure { place, .. } => self
                 .places
-                .resolve(PlaceRoot::Binding(place.root.binding), &place.place_path()),
+                .resolve(place.root.root, &place.place_path()),
             _ => return false,
         };
         !measured.is_empty()

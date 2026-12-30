@@ -422,7 +422,7 @@ pub(in crate::semantic) fn target_places(
         // [REF-4] a range reference names one path, so the element a
         // subscript through it writes is that path extended by the index.
         CheckedSetTarget::RangeIndex(target) => places.resolve(
-            PlaceRoot::Binding(target.root.binding),
+            target.root.root,
             &target.place_path(),
         ),
         CheckedSetTarget::Storage(target) => places.resolve(target.root, &container_steps(target)),

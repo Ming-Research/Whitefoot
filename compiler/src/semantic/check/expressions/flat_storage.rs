@@ -1226,6 +1226,21 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
     ) -> Result<MutationTarget, CheckStop> {
+        if let Some(&last) = suffixes.last()
+            && matches!(
+                self.types.declarations.tree.place_suffix(last)?,
+                crate::syntax::views::PlaceSuffix::Range { .. }
+            )
+        {
+            return self.types.declarations.issue_node(
+                SemanticRule::Op4,
+                last,
+                SemanticIssueKind::type_mismatch(
+                    "an element place as the assignment target",
+                    "a run selector",
+                ),
+            );
+        }
         let subscript = self.run_element_subscript(context, node, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
         let suffix = suffixes[subscript];
@@ -2073,12 +2088,10 @@ impl<'unit> Checker<'_, 'unit> {
         ordinary: usize,
     ) -> Result<usize, CheckStop> {
         for (position, suffix) in suffixes.iter().enumerate().rev() {
-            if self
-                .types
-                .declarations
-                .tree
-                .subscript_offset(*suffix)?
-                .is_some()
+            if matches!(
+                self.types.declarations.tree.place_suffix(*suffix)?,
+                crate::syntax::views::PlaceSuffix::Index { .. }
+            )
                 && self.is_run_selection(
                     context,
                     node,

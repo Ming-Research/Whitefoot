@@ -874,7 +874,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let written = if let CheckedExpression::RangeIndex { place, .. } = expression {
             ResolvedPlace {
-                root: PlaceRoot::Binding(place.root.binding),
+                root: place.root.root,
                 path: place.place_path(),
                 atomic_aliases: Vec::new(),
             }
