@@ -2545,6 +2545,7 @@ import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
 import Whitefoot.DescribeProof.ReferentVersions.ReturnStores
 import Whitefoot.DescribeProof.ReferentVersions.MeasureEdits
+import Whitefoot.DescribeProof.ReferentVersions.MeasureInterval
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedRuns
 import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
 import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths

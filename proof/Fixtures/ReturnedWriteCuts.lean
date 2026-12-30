@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Returns.ObservationEnd
+import Whitefoot.DescribeProof.ReferentVersions.MeasureInterval
 import Whitefoot.DescribeProof.ReferentVersions.MeasureEdits
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
