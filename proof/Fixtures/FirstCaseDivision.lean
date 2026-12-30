@@ -60,7 +60,7 @@ def lineOf (l : String) : Option Nat := firstCaseLines.findIdx? (· == l)
 
 -- The guarded variant's execution ends with status 0.
 #guard match Kernel.run guardedDivisionCode firstCaseEnv 2000 with
-  | .ended h _ => h == .owned (exitStatusValue 0)
+  | .ended h _ => h == [.owned (exitStatusValue 0)]
   | _ => false
 
 -- The walk of every interleaving of the unguarded variant is false with
