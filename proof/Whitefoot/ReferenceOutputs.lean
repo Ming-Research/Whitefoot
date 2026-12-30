@@ -435,7 +435,7 @@ private theorem FnReads.lastEdges {c : FnReads} {p : SPos} {t : Tree} {k : Nat}
     change leavePhase (blockBound ss) ≤ k at late
     unfold leavePhase at late ⊢
     unfold testEdge
-    rw [if_neg (by omega), if_neg (by omega)]
+    rw [ite_eq_right (by omega), ite_eq_right (by omega)]
   have first : leavePhase 0 ≤ leavePhase (blockBound ss) := by unfold leavePhase; omega
   have second : leavePhase 0 ≤ k := Nat.le_trans first late
   unfold ss next at eq

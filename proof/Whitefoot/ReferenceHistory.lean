@@ -506,3 +506,99 @@ theorem memberNext {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
 #print axioms memberNext
 
 end Kernel.RefersAsListed
+
+namespace Kernel.SiteCode
+
+/-- Recover the original source edges for the row a member executes.
+At the end of a nested run the frame resumes at the special leave phase. -/
+theorem markingFlows {code : SiteCode} {pt : SourcePt} {fn : SourceFn} {a : ActId}
+    (rows : code.hasRunRows = true)
+    (texts : OwedRows.TargetEntries code.base.params code.base.source)
+    (known : code.base.source.fn? pt.fn = some fn) :
+    let reads := FnReads.of code.base.params code.base.source fn
+    RowFinishes (FlowRows.Flows reads code.base.source (reads.node pt.pos pt.phase))
+      (code.marking.plainRow { pt with caller := none } a) := by
+  let reads := FnReads.of code.base.params code.base.source fn
+  have noLoop : code.marking.isLoop pt.fn pt.pos = false := by
+    cases h : code.marking.isLoop pt.fn pt.pos with
+    | false => rfl
+    | true =>
+      obtain ⟨s, mem, test⟩ := List.any_eq_true.mp h
+      have form := eq_of_beq (Bool.and_eq_true_iff.mp (List.all_eq_true.mp rows s mem)).1
+      simp [form] at test
+  have marked : OwedRows.TargetEntries code.marking.base.params code.base.source :=
+    ⟨texts.supplied⟩
+  have source := FlowRows.sourceRow_flows_of_entries (c := reads) (act := a)
+    (pt := { pt with caller := none }) (prm := code.marking.base.params) marked rfl known
+  change RowFinishes (FlowRows.Flows reads code.base.source (reads.node pt.pos pt.phase)) _
+  unfold plainRow
+  have found : code.marking.base.source.fn? pt.fn = some fn := known
+  simp only [found, noLoop, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  split
+  · rename_i leaving
+    obtain ⟨phase, run⟩ := Bool.and_eq_true_iff.mp leaving
+    obtain ⟨s, mem, test⟩ := List.any_eq_true.mp run
+    simp only [Bool.and_eq_true, beq_iff_eq] at test
+    obtain ⟨⟨same, form⟩, pos⟩ := test
+    have positions := hasRunRows.rows rows s mem fn (by rw [same]; exact known)
+    rw [form] at positions
+    obtain ⟨t, atPos⟩ := positions _ (List.mem_of_elem_eq_true pos)
+    have node : reads.node pt.pos pt.phase = (pt.pos, 4) := by
+      rw [eq_of_beq phase, FlowRows.node_plain (by decide)]
+      rfl
+    rw [node]
+    exact FlowRows.of_edge (c := reads) (f := fn) (p := pt.pos)
+      (target := followingWith fn.body pt.pos) rfl (FlowRows.to_other atPos)
+      (fun _ eq => FlowRows.to_after atPos eq)
+  · exact source
+
+end Kernel.SiteCode
+
+namespace Kernel.RefersAsListed
+
+/-- The preimage of a member's local control supplies the real outgoing
+edge, even when the member replaces the destination with its return tag. -/
+theorem memberRowEdge {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt} {fn : SourceFn}
+    (rows : c.code.hasRunRows = true)
+    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source)
+    (known : c.code.base.source.fn? f.point.fn = some fn)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (member : c.code.hasMember v = true) (ordinary : f.point.phase ≠ memberReturnPhase)
+    (localStep : (∃ p, ctl = .goto p) ∨ ∃ ends rel p, ctl = .scopeExit ends rel p) :
+    ∃ q, (ctl = .goto (v.next q) ∨ ∃ ends rel, ctl = .scopeExit ends rel (v.next q)) ∧
+      q.caller = none ∧ ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+        w.nodeAt q ∈ w.reads.flowEdges (w.nodeAt f.point) := by
+  let reads := FnReads.of c.code.base.params c.code.base.source fn
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  simp [SiteCode.rowAt, away, role, member, ordinary] at row
+  have original : ∃ raw, ctl = v.control f.act raw ∧
+      FlowRows.Flows reads c.code.base.source (reads.node f.point.pos f.point.phase) raw :=
+    own_execRow_finishes (Q := fun k => ∃ raw, k = v.control f.act raw ∧
+      FlowRows.Flows reads c.code.base.source (reads.node f.point.pos f.point.phase) raw)
+      t.reach (v.row_finishes f.act (fun raw flows => ⟨raw, rfl, flows⟩)
+        (SiteCode.markingFlows (pt := f.point) (a := f.act) rows texts known)) row
+  obtain ⟨raw, rfl, flows⟩ := original
+  have liftEdge : ∀ q, reads.LeadsFrom (reads.node f.point.pos f.point.phase) q →
+      q.caller = none ∧ ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+        w.nodeAt q ∈ w.reads.flowEdges (w.nodeAt f.point) := by
+    intro q h
+    refine ⟨h.1, ?_⟩
+    intro w flow
+    unfold flowOf at flow
+    rw [known] at flow
+    cases flow
+    unfold RefFlow.nodeAt
+    rw [RefFlow.of_reads]
+    exact h.2.2
+  cases raw <;> try simp [MemberAt.control] at localStep
+  case goto q => exact ⟨q, .inl rfl, liftEdge q flows⟩
+  case scopeExit ends rel q => exact ⟨q, .inr ⟨_, _, rfl⟩, liftEdge q flows⟩
+
+#print axioms SiteCode.markingFlows
+#print axioms memberRowEdge
+
+end Kernel.RefersAsListed
