@@ -2146,7 +2146,7 @@ mod tests {
     use std::path::{Component, Path, PathBuf};
 
     use super::{
-        CallGrain, DiagnosticFormat, Options, OverlapLowering, RecursionBudget, Stop,
+        CallGrain, DiagnosticFormat, Options, OverlapLowering, RecursionBudget, RuntimeUnit, Stop,
         requested_format, require_runner, runtime_units, source_names,
     };
 
