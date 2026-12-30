@@ -172,9 +172,6 @@ typedef struct wf_cmap_holding {
     uint8_t whole;
     /* The map was held whole before it was taken. */
     uint8_t held;
-    /* A merged target forwards its positions into the primary hold. */
-    struct wf_cmap_holding *primary;
-    uint64_t first;
     uint32_t read;
     /* How far its take has come, zero before and after. */
     uint32_t stage;

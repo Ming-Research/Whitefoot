@@ -1398,17 +1398,12 @@ pub enum IrOperation {
         object: IrValueId,
         wrote: bool,
     },
-    /// Fills target `index` of a type group's record: its object, its
-    /// table hold when it is a map, and whether the statement's block or
-    /// guard may write that object or map, so that the group's release gives
-    /// it up as written, waking its guards, only then [SHARE-3]. Defines
-    /// `Unit`.
+    /// Places a cancellation view in the group. Index zero also resets
+    /// the acquisition cursor for this attempt.
     AtomicGroupTarget {
         record: IrRecord,
         index: u32,
         object: IrValueId,
-        hold: Option<IrRecord>,
-        wrote: bool,
     },
     /// [SHARE-2, SHARE-3] takes every target of a type group, as
     /// `SharedTake` does, for a statement already holding an earlier group.
@@ -1425,7 +1420,6 @@ pub enum IrOperation {
     },
     AtomicGroupRelease {
         record: IrRecord,
-        nominal: Option<IrNominalId>,
     },
     TableHoldRead {
         record: IrRecord,

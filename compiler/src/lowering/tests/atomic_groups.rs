@@ -2,8 +2,7 @@
 //! (compiler/waiting-contexts/state-locks): its first group holds
 //! nothing before it, so it waits as a first object's acquire does and a
 //! guard's reservation can refuse it; a later group is taken by a holder of
-//! an earlier object, which a reservation admits. The record's write flags
-//! are checked where the emitter stores them (backend/tests/wake.rs).
+//! an earlier object, which a reservation admits. The emitter tests check the group's shared cursor.
 
 use super::*;
 use crate::{IrRecord, IrRecordKind};
