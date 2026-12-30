@@ -141,7 +141,7 @@ theorem callTree_at {kids : List Tree} {g : SourceFn} {fuel : Nat} {a : FootAcce
     (source : c.src.fn? fn = some g)
     (effect : (c.calleeRow p entry fn (namedArgs g kids))[i]? = some a) :
     (c.treeAccesses p (fuel+1) entry (.node "call" kids))[(ownCallEntries kids).length + i]? = some a := by
-  rw [MemberCtx.treeAccesses]
+  unfold MemberCtx.treeAccesses
   simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
     beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true, resolve, calleeClass?, source]
   apply after_own
@@ -151,7 +151,7 @@ theorem linkedTree_at {kids : List Tree} {fuel : Nat} {a : FootAccess SitePlace}
     (resolve : resolveCall c.prm c.src (.node "call" kids) = .external fn)
     (effect : (c.linkedRow p entry (.node "call" kids))[i]? = some a) :
     (c.treeAccesses p (fuel+1) entry (.node "call" kids))[(ownCallEntries kids).length + i]? = some a := by
-  rw [MemberCtx.treeAccesses]
+  unfold MemberCtx.treeAccesses
   simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
     beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true, resolve, calleeClass?]
   exact after_own _ _ effect

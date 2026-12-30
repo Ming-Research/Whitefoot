@@ -30,7 +30,9 @@ theorem cursor_binding {f : SourceFn} {m : SoloMember} {outside : List String}
       · have key : b.name = name := by simpa [region, src, allowed, guard] using found
         exact ⟨outer, plain, p, List.mem_filter.mpr ⟨pos, region⟩, b, src, key, allowed⟩
       · simp [region, src, allowed, guard] at found
+        cases found
   · simp [region, guard] at found
+    cases found
 
 theorem run_receiver {f : SourceFn} {inside : Option MemberAt} {act own : ActId}
     {pi : PosInfo} {pos : SPos} {fn name : String} {refs : List String} {i : Nat}
@@ -64,17 +66,20 @@ theorem binds_at_cursor {ctx : MemberCtx} {outside : List String} {own : ActId}
   obtain ⟨_, _, p, pos, b, atPos, key, _⟩ := cursor_binding (m := ctx.member) atCursor
   subst name
   unfold MemberCtx.bindsReference
-  apply Bool.or_eq_true.mpr
+  apply Bool.or_eq_true_iff.mpr
   right
   refine List.any_eq_true.mpr ⟨p, pos, ?_⟩
-  unfold FnReads.formsAt
-  rw [atPos, Option.bind_some]
-  cases ty : ctx.tys.lookup b.name with
-  | none => simp [external]
-  | some t =>
-    cases t with
-    | owned u => exact (reference u ty).elim
-    | ref _ | unread _ => simp [external]
+  have forms : ctx.formsAt p = some (b.name, b.value.bind borrowedBy) := by
+    unfold FnReads.formsAt
+    refine Option.bind_eq_some_iff.mpr ⟨b, atPos, ?_⟩
+    cases ty : ctx.tys.lookup b.name with
+    | none => rfl
+    | some t =>
+      cases t with
+      | owned u => exact (reference u ty).elim
+      | ref _ | unread _ => rfl
+  rw [forms, Option.any_some]
+  exact Bool.or_eq_true_iff.mpr (.inr (congrArg Bool.not external))
 
 /-- A derived site cannot use an external reference handback with
 this type reading. Explicit sites still need the transfer proof. -/
@@ -142,7 +147,7 @@ theorem declared_key_at {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
       rw [List.getElem?_map, bound]
       rfl
   · exact outer
-  · simp [outer]
+  · exact congrArg Bool.not outer
   · cases cell : ctx.cellOf q <;> simp [MemberCtx.access, cell, MemberCtx.otherUse, Use.writes]
   · cases cell : ctx.cellOf q <;> simp only [MemberCtx.access, cell] <;> rfl
 

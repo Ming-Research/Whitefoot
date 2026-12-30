@@ -69,7 +69,8 @@ theorem set_target_at
   let stmt := Tree.node "set_stmt" (s :: target :: rest)
   have fuel : (stmt.tokens.length + 1) * 128 = (stmt.tokens.length * 128 + 127) + 1 := by omega
   unfold MemberCtx.plainAccesses
-  rw [fuel, MemberCtx.treeAccesses]
+  rw [fuel]
+  unfold MemberCtx.treeAccesses
   simp only [show isProofNode "set_stmt" = false from rfl,
     show ("set_stmt" == "atom") = false from rfl,
     show ("set_stmt" == "call") = false from rfl, beq_self_eq_true, Bool.true_and,
