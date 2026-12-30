@@ -576,6 +576,35 @@ def lendsPart : EntryStart :=
     caller := [("j", strct [boxed (u 1), .handle ([], 0)])],
     objects := [⟨.frozen, 1, u 5, releaseWalk cells "u64"⟩] }
 
+-- At the bare read h has been released. The reference itself has no
+-- selectors. Its address type must come from a current caller binding.
+private def afterHandle (a : EntryStart) : Store :=
+  ({ acts := a.acts, roots := a.roots } : Store).setRoot (.binding a.act "h") none
+
+private def inheritedRead (a : EntryStart) (t : T) : Bool :=
+  let c : Ctx T := { tc := frozenCells, body := bodyOf readsAfterRelease, node := 1, pr := fun _ _ => false }
+  let nodes : NodeMap Pt T := { startTypes with caller := fun _ => some t }
+  let s := afterHandle a
+  let rt := stackRootTy readsAfterRelease.prog nodes [] s
+  accessHeld c Sym.own s s rt a.act [] { kind := .read, place := frozenValue }
+    ⟨.read, [.path ⟨.refParam "r", []⟩], false, some (via "r"), none⟩
+
+private def forwardedSource (a : EntryStart) (t : T) : Bool :=
+  let c : Ctx T := { tc := frozenCells, body := bodyOf readsAfterRelease, node := 1, pr := fun _ _ => false }
+  let nodes : NodeMap Pt T := { startTypes with caller := fun _ => some t }
+  let s := afterHandle a
+  sourceTyped c Sym.own s s (stackRootTy readsAfterRelease.prog nodes [] s) a.act [] (fun _ => none)
+    (via "r") "u64"
+
+#guard inheritedRead keepsFrozen "Shared"
+#guard forwardedSource keepsFrozen "Shared"
+#guard inheritedRead lendsPart "BoxHandle"
+#guard forwardedSource lendsPart "BoxHandle"
+#guard !inheritedRead keepsFrozen "u64"
+#guard !forwardedSource keepsFrozen "u64"
+#guard !inheritedRead (lendsFrozen [("k", .handle ([], 1))]) "Shared"
+#guard !forwardedSource (lendsFrozen [("k", .handle ([], 1))]) "Shared"
+
 -- A write of the field beside the handle leaves it, and one of its own field
 -- ends it, so that the entry stops at its read [REF-2, EFF-5].
 def partCheck (L : Lowered) : Bool :=
