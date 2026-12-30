@@ -730,8 +730,15 @@ theorem rowStep_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt 
     (hw : Code.windowEntry c₁ = Code.windowEntry c₂)
     (env : Env) (m : Machine P) (st : Strand P) : rowStep c₁ env m st = rowStep c₂ env m st := by
   have hr : (Code.rowAt c₁ : P → ActId → Row P) = Code.rowAt c₂ := funext fun pt => funext (h pt)
-  unfold rowStep windowBoundary
-  rw [hr, hw]
+  have app : windowApplication c₁ = windowApplication c₂ := by
+    funext before running f g
+    unfold windowApplication
+    rw [hw]
+  have boundary : windowBoundary c₁ = windowBoundary c₂ := by
+    funext before after running f callers ctl
+    cases ctl <;> simp only [windowBoundary, app]
+  unfold rowStep
+  rw [hr, boundary]
 
 theorem stepStrand_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
     (hw : Code.windowEntry c₁ = Code.windowEntry c₂)
