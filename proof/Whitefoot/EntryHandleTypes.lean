@@ -377,4 +377,30 @@ theorem StartFormed.frozen_source {tc : TypeCells T} [DecidableEq T] {b : Body T
     subst v
     exact ⟨y, t, param, which, direct, formed.kept b rfl y t h param direct p part o root⟩
 
+/-- A frozen place of an entry argument has both a registered creation
+and a source at the original parameter. Use the object projection so this
+also applies before building the entry stack invariant. -/
+theorem EntryObjects.frozen_argument [Code C P] [DecidableEq T] {c : C} {tc : TypeCells T}
+    {prog : OwnProgram T} {nodes : NodeMap P T} {b : Body T} {meets : (Nat → T) → Prop}
+    (objects : EntryObjects c tc prog nodes) (entry : prog[0]? = some b)
+    (formed : StartFormed tc prog[0]? (Code.entryStart c) meets)
+    (names : (Code.entryStart c).args.map Prod.fst = b.boundNames)
+    (copies : entriesPaired b (Code.entryStart c).args = true)
+    {x : String} {h : Held} (arg : (x, h) ∈ (Code.entryStart c).args) (ref : h.targets.isSome = true)
+    {p : Place} (part : p ∈ h.targets.getD [] ∨ p ∈ h.support.places) {o : ObjId}
+    (root : p.root = .frozen o) :
+    (∃ obj, (Machine.start c : Machine P).obj? o = some obj ∧ obj.kind = .frozen) ∧
+    (∃ u, (o, ObjKind.frozen, u) ∈ (Code.entryStart c).creations nodes.object) ∧
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧
+      (y, h) ∈ (Code.entryStart c).args ∧
+      HandleKept (Code.entryStart c) (if b.inRow y then startWrites b (Code.entryStart c) else []) o := by
+  rw [entry] at formed
+  have source := formed.frozen_source names copies arg ref part root
+  have admits := formed.formed.refs _ arg p part
+  rw [root] at admits
+  obtain ⟨i, a, rfl, get, kind⟩ := admits
+  obtain ⟨u, decl, _⟩ := objects.objects i a get
+  exact ⟨⟨_, Machine.start_obj?_of_get get, kind⟩,
+    ⟨u, EntryStart.mem_creations.mpr ⟨i, a, rfl, get, kind.symm, decl⟩⟩, source⟩
+
 end Kernel

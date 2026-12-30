@@ -194,7 +194,8 @@ theorem keepsFrozen_not_shared_at_reference :
 
 -- The entry copy has a generated name. It inherits the row use of r.
 example : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFrozen) ([], 0) := by
-  obtain ⟨y, t, param, _, _, kept⟩ := keepsFrozen_startFormed.frozen_source rfl (by decide +kernel)
+  obtain ⟨_, _, y, t, param, _, _, kept⟩ := keepsFrozen_objects.frozen_argument
+    (b := bodyOf readsAfterRelease) rfl keepsFrozen_startFormed rfl (by decide +kernel)
     (x := entryName "r") (h := .ref frozenValue)
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) rfl
       (p := frozenValue) (.inl List.mem_cons_self)
