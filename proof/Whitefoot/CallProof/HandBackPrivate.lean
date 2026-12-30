@@ -1,4 +1,7 @@
 import Whitefoot.CallProof.HandBackRetention
+import Whitefoot.CallProof.HandBackHomes
+import Whitefoot.CallProof.MemberRedirect
+import Whitefoot.LaunchViewsProof
 import Whitefoot.ConcurrencyProof.MemberBeside
 import Whitefoot.ConcurrencyProof.Redirects
 
@@ -110,6 +113,53 @@ theorem retained {Q T : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   rw [← act]
   exact direct rows sites permitted cut.running key
 
+/-- Specialize at the actual return turn, using the launch reading for
+that prefix. Private typing is needed only for the identified member,
+region and receiving name. -/
+theorem retainedAt {Q T : Type} [DecidableEq T] {J : Judges Q}
+    {view : LaunchReading SourcePt Q T} {ty : SourceTyping}
+    {r : Realization T SourcePt} {ms : Nat → Machine SourcePt}
+    {p t n : Nat} {s : StrandId} {x A : ActId} {a : Access}
+    (inputs : CalleeRows.Inputs c ty)
+    (places : RowsNameTheirPlaces (P := SourcePt) c env)
+    (redirects : RedirectInputs c env J view)
+    (run : RunTo c env ms p) (lt : t < p) (free : ∀ i, i < t → ¬ Race (ms i).trace)
+    (made : MadeAt ms t n s x a) (back : PassedHandBack c r env ms t n s x a)
+    (below : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place)
+    (identify : ∀ s st fr name owner names store events n a now,
+      HandBackAt c r env ms t n s st fr name owner names store events a now →
+      ∃ w : MemberAt, fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase)
+    (privateValue : ∀ st fr (w : MemberAt) f outside key,
+      RunningFrame c env (ms t) s st fr → fr.act = x →
+      fr.point.caller = some (.member w) → fr.point.phase = memberReturnPhase →
+      c.code.hasMember w = true → c.code.base.source.fn? w.fn = some f →
+      w.bound = boundRefs f w.region outside → key ∈ w.bound →
+      a.place = Place.binding (w.owner x key) key →
+      ∀ v, (ms t).store.root? (.binding x key) = some v → ∃ z, v.sel? = some z) :
+    (ms (t+1)).store.holdsReference a.place.root = true := by
+  have occurrence := back
+  obtain ⟨_, _, _, owner, _, _, _, _, _, _, key, _, _, path, _, dest⟩ := occurrence
+  have off : ¬ BegunFrom c env ms p A (owner key) :=
+    fun h => passed.not_own (congrArg Place.root dest) h
+  obtain ⟨j, _, _, _, _, _, _, early, _⟩ := path.layer run lt below off
+  obtain ⟨st, fr, w, f, outside, active, act, role, phase, placed, fn, bound, mem, same⟩ :=
+    HandBackHomes.receiver inputs (run.before (Nat.le_of_lt lt)) identify back dest
+  have selected := privateValue st fr w f outside key active act role phase placed fn bound mem
+    (by rw [same]; exact dest)
+  cases t with
+  | zero => omega
+  | succ i =>
+    have reach := run.started (show i ≤ p by omega)
+    obtain ⟨src, step⟩ := run.2 i (by omega)
+    have safe := free i (Nat.lt_succ_self i)
+    have sites : SitesFaithfulIn c J (viewsAt c view.views (ms (i+1)))
+        (denotesAt c env (launchDenotes view) (ms (i+1))) env (ms (i+1)) :=
+      ⟨redirects.fits _ _ _ reach safe step, redirects.waits _ _ _ reach safe step⟩
+    exact retained (places _ _ _ reach safe step) sites
+      (LaunchViews.permittedChoice_viewsAt redirects.permitted (reach.tail step))
+      back run lt made below passed dest selected
+
+#print axioms retainedAt
 #print axioms direct
 #print axioms retained
 
