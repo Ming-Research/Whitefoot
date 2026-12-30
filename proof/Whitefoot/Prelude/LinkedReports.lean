@@ -88,4 +88,51 @@ theorem LinkedSites.report_resume (linked : sourceDefinitions inv inputs apps = 
     exact ⟨value, report, t, hs, es, u, rfl, got, put, steps, body⟩
   · cases ran
 
+section
+variable {P : Type} {r : StrandReach} {s out : Store} {acc events : List RowEvent} {ctl : Control P}
+
+private theorem nat_ran {h : Held} {k : Nat → Row P}
+    (ran : execRow r (natArg h k) s acc = .ok out events ctl) :
+    ∃ n : Int, h = .owned (.int 64 false n) ∧ 0 ≤ n ∧ n.toNat < 2^64 ∧
+      execRow r (k n.toNat) s acc = .ok out events ctl := by
+  unfold natArg at ran
+  split at ran
+  · rename_i n
+    split at ran
+    · rename_i valid
+      exact ⟨n, rfl, valid.1, valid.2, ran⟩
+    · cases ran
+  · cases ran
+
+/-- Recover both quantities independently. The input supplies retained
+bytes and the caller supplies capacity. No edit follows the parameter. -/
+theorem key_set_new_result {cap report : Held}
+    (ran : execRow r (withReport inputs "key_set_new" [cap] report) s acc = .ok out events ctl) :
+    ∃ capacity bytes : Int, cap = .owned (.int 64 false capacity) ∧
+      report = .owned (.int 64 false bytes) ∧
+      0 ≤ capacity ∧ capacity.toNat < 2^64 ∧ 0 ≤ bytes ∧ bytes.toNat < 2^64 ∧
+      ctl = .ret [KeySet.owned { capacity := capacity.toNat, bytes := bytes.toNat }] ∧
+      out = s ∧ events = acc := by
+  simp only [withReport] at ran
+  obtain ⟨capacity, capEq, lo, hi, rest⟩ := nat_ran ran
+  obtain ⟨bytes, reportEq, lo', hi', done⟩ := nat_ran rest
+  simp only [ret, execRow] at done
+  cases done
+  exact ⟨capacity, bytes, capEq, reportEq, lo, hi, lo', hi', rfl, rfl, rfl⟩
+
+/-- The extent passes to the scan independently of the cursor. Its
+mathematical endpoint may be 2^64, so only the cursor uses natArg. -/
+theorem scan_report_ran {map cursor keys report : Held} {limit : Option Nat}
+    (ran : execRow r (scan inputs map cursor keys limit report) s acc = .ok out events ctl) :
+    ∃ width extent start, report = .owned (.int width false extent) ∧
+      cursor = .owned (.int 64 false start) ∧ 0 ≤ start ∧ start.toNat < 2^64 ∧
+      execRow r (Row.mapScan inputs.maps map keys start.toNat extent.toNat limit
+        (scanResult limit.isSome)) s acc = .ok out events ctl := by
+  unfold scan at ran
+  split at ran
+  · obtain ⟨start, eq, lo, hi, scanned⟩ := nat_ran ran
+    exact ⟨_, _, start, rfl, eq, lo, hi, scanned⟩
+  · cases ran
+
+end
 end Kernel.Prelude
