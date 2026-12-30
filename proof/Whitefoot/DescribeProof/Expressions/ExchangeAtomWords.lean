@@ -37,7 +37,9 @@ theorem atoms (keys : rd.key = prm.key src) (measures : rd.measure = measured? p
   | ind fuel ih =>
     intro name depth a as x made s t es h walk demand
     obtain ⟨z, rfl⟩ := demand
-    have ok := walk (fun _ => .finish (.ret [])) []
+    have ok : execRow r (withAtom prm src act rd.names fuel a
+        (fun _ => .finish (.ret []))) s [] = .ok t es (Control.ret (P := Q) []) :=
+      walk (fun _ => .finish (.ret [])) []
     cases fuel with
     | zero => rw [withAtom, execRow] at ok; cases ok
     | succ fuel =>
@@ -49,8 +51,7 @@ theorem atoms (keys : rd.key = prm.key src) (measures : rd.measure = measured? p
         rw [atomActs] at made
         split at made
         · rename_i token kids
-          rw [withAtom, kids] at ok
-          dsimp only at ok
+          simp only [withAtom, kids] at ok
           cases value : literalValue token with
           | error why => rw [value] at made; cases made
           | ok v =>
@@ -73,7 +74,7 @@ theorem atoms (keys : rd.key = prm.key src) (measures : rd.measure = measured? p
             rw [withAtom_move kids, withAtom_move (n := .node "atom" [.leaf o, p]) rfl]
           rw [same] at walk
           exact moved moves plain walk ⟨z, rfl⟩
-        · rename_i p kids
+        · rename_i p _ _ kids
           cases p with
           | leaf token => exfalso; grind
           | node pr ps =>

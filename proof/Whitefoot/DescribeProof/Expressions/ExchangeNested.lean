@@ -57,9 +57,9 @@ theorem offset_read (keys : rd.key = prm.key src)
   · grind
   · grind
   case h_5 => grind
-  rename_i p same
+  rename_i same
   simp only [List.cons.injEq, and_true] at same
-  subst p
+  subst same
   simp only [plain] at ok
   refine observed ?_ (nested keys atoms made ?_ ok)
   · cases root : q.root <;> cases ref : q.through <;>
@@ -87,9 +87,9 @@ theorem offset_measure (keys : rd.key = prm.key src)
   · grind
   · grind
   case h_5 => grind
-  rename_i p same
+  rename_i same
   simp only [List.cons.injEq, and_true] at same
-  subst p
+  subst same
   rw [measure] at ok
   refine observed ?_ ?_
   · cases root : q.root <;> cases ref : q.through <;>

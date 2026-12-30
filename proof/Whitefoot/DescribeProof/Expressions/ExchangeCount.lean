@@ -31,16 +31,18 @@ private theorem held_length {how : MeasureRead}
     rw [kids]
     exact ite_eq_left ends
   have bound := withPlace_bound (prm := prm) (source := src) (act := act) (pr := b.prod) (Q := Q) scope fuel
-  have ok := walk (fun _ => .finish (.ret [])) []
+  have ok : execRow r (withAtom prm src act rd.names (fuel + 1) a
+      (fun _ => .finish (.ret []))) s [] = .ok t evs (Control.ret (P := Q) []) :=
+    walk (fun _ => .finish (.ret [])) []
   rw [withAtom, kidsA] at ok
   split at ok
   · grind
   · grind
   · grind
   case h_5 => grind
-  rename_i p same
+  rename_i same
   simp only [List.cons.injEq, and_true] at same
-  subst p
+  subst same
   rw [measure] at ok
   have same : s = t := by
     rcases length with rfl | rfl
@@ -142,7 +144,7 @@ private theorem fresh_count (keys : rd.key = prm.key src)
               rw [eq, List.dropLast_concat, ← eq]
               cases b with
               | node => rfl
-              | leaf => cases eq
+              | leaf => simp [Tree.kids] at eq
             rw [tree]
             exact borrow
           rw [withRunOf_base source shape.steps scope] at ok
@@ -174,16 +176,18 @@ theorem offset_length (keys : rd.key = prm.key src)
   | none => exact held_length measure length borrow made kidsA notBorrow walk
   | some run =>
     obtain ⟨_, _, _, formed, rfl⟩ := measureActs_run length borrow made
-    have ok := walk (fun _ => .finish (.ret [])) []
+    have ok : execRow r (withAtom prm src act rd.names (fuel + 1) a
+        (fun _ => .finish (.ret []))) s [] = .ok t evs (Control.ret (P := Q) []) :=
+      walk (fun _ => .finish (.ret [])) []
     rw [withAtom, kidsA] at ok
     split at ok
     · grind
     · grind
     · grind
     case h_5 => grind
-    rename_i p same
+    rename_i same
     simp only [List.cons.injEq, and_true] at same
-    subst p
+    subst same
     rw [measure] at ok
     rcases length with rfl | rfl
     · simp only [borrow] at ok
