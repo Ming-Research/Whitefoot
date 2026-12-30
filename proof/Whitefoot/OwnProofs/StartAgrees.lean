@@ -174,8 +174,8 @@ theorem SeqRun.realization_iff {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
   constructor
   · intro h
     have entry := SeqRun.EntryChecks.of_realizes h start trivial
-    obtain ⟨_, _, apart, calls, tails, cover, writes, refs, _, _, ⟨_, results⟩, rows, ⟨walks, values⟩, edges, cells⟩ := h
-    exact ⟨⟨entry, apart, calls, tails, cover, writes, refs, results, cells⟩,
+    obtain ⟨_, _, apart, calls, tails, cover, writes, refs, _, _, _, rows, ⟨walks, values⟩, edges, cells⟩ := h
+    exact ⟨⟨entry, apart, calls, tails, cover, writes, refs, cells⟩,
       fun m => ⟨rows m trivial, walks m trivial, values m trivial⟩, fun m src n => edges m n src trivial⟩
   · rintro ⟨checks, rows, edges⟩
     exact checks.realizes (fun m _ => rows m) fun m src n _ => edges m src n

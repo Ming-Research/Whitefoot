@@ -155,7 +155,7 @@ theorem mem_offsets {j lo hi : Nat} : j ∈ offsets lo hi ↔ lo ≤ j ∧ j < h
   omega
 
 omit [DecidableEq T] in
-theorem slot_at {b : T} {t u : σ.Ty} (alike : SlotsAlike σ tc Fit b t u) (k : Nat) :
+theorem slot_at {b : T} {t u : σ.Ty} (alike : WindowAlike σ tc Fit b t u) (k : Nat) :
     σ.toRelSetting.slotPath t k = Layout.slotPath k := by
   unfold RelSetting.slotPath
   rw [alike.sequence]
@@ -332,7 +332,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
                 some (.one (p.below (Layout.slotPath ((tc.subscript b).slot h c (val s))))) := by
               simp only [selStep, hdesc, Option.bind_some]
               rfl
-            rw [slot_at he] at hx
+            rw [slot_at he.toWindowAlike] at hx
             have value : a.at? (Layout.slotPath ((tc.subscript b).slot h c (val s))) =
                 ownedAt st (p.below (Layout.slotPath ((tc.subscript b).slot h c (val s)))) := (owned_below ha _).symm
             rw [value] at hx
@@ -404,7 +404,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
               cases hoff
               have := List.mem_range'_1.1 hj
               omega
-            rw [slot_at he] at hr
+            rw [slot_at he.toWindowAlike] at hr
             have cut : (Sel.one p).rangeBelow tc st b (val l) (val h) =
                 some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n)))) := by
               simp only [Sel.rangeBelow, hdesc, Option.bind_some, plain, le plain, Bool.not_false, Bool.true_and,
@@ -444,7 +444,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
         have sel : selStep tc val st (.one p) (.page b s) = some (.elems p.run (slotPlaces (tc.subscript b) p d c
             (offsets (val s * tc.pageSize b) (min ((val s + 1) * tc.pageSize b) n)))) := by
           simp only [selStep, hdesc, Option.map_some]
-        rw [slot_at he] at hr
+        rw [slot_at he.toWindowAlike] at hr
         obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
         exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Or.inl (Lies.last bound shaped trivial sel mem cov)⟩
   | @segment t u y b s o runs hy he =>
@@ -482,7 +482,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
           have sel : selStep tc val st (.one p) (.segment b s) =
               some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets lo hi))) := by
             simp only [selStep, got, hdesc, ext, Option.map_some]
-          rw [slot_at he] at hr
+          rw [slot_at he.toWindowAlike] at hr
           obtain ⟨e, mem, cov⟩ := slot_covers (sub := tc.subscript b) (p := p) (h := d) (c := c) hj r
           exact ⟨_ ++ r, by rw [← hr, List.append_assoc], Or.inl (Lies.last bound shaped trivial sel mem cov)⟩
   | @window t u b w o plain he =>

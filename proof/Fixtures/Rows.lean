@@ -28,7 +28,7 @@ def exitOf (src : String) : Option Int :=
   match judgeRecord .source (bytesOf src) with
   | .derived t _ =>
     match Kernel.run (Fixture.codeOf (readSource t)) {} 100000 false with
-    | .ended h _ => Fixture.statusOf h
+    | .ended h _ => Fixture.resultStatus h
     | _ => none
   | _ => none
 

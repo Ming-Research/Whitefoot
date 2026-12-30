@@ -95,7 +95,7 @@ end Found
 
 /-! ## The writes of an event -/
 
-variable {d : RowContext C P Ty} {H : List (ObjId × ObjKind × Ty)} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+variable {d : RowInput C P Ty} {H : List (ObjId × ObjKind × Ty)} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
   {prior : List RowEvent}
 
 /-- A name the body does not declare has no type. -/
@@ -118,7 +118,7 @@ theorem lit_bare (S : Here d pre e post s prior) (plain : literalsWithoutHandles
 /-- What an access that writes may leave: at a written place, only handles of
 the list at the place's type; in a binding, at the type its function gives it;
 or no handle. -/
-def Takes (d : RowContext C P Ty) (H : List (ObjId × ObjKind × Ty)) (pre : List (Ev Ty)) (sa : SAccess Ty) (h : Held) :
+def Takes (d : RowInput C P Ty) (H : List (ObjId × ObjKind × Ty)) (pre : List (Ev Ty)) (sa : SAccess Ty) (h : Held) :
     Prop :=
   (∃ p, sa.place = some p ∧ RowEditEvents.Kept d.context (d.captures pre).input p ∧
     sa.locs = resolve (d.captures pre).input p ∧ ∀ t, d.b.placeTy d.R.tc p = some t → GoodHeld d.R.tc H t h) ∨

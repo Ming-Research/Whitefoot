@@ -52,7 +52,7 @@ def secondMachines : List (Machine SourcePt) :=
 #guard secondMachines.all fun m => m.record && m.trace.all (fun e => e.strand == [])
 
 -- The execution ends with status 0.
-#guard (secondMachines.getLast?.bind (·.ended)) == some (.owned (exitStatusValue 0))
+#guard (secondMachines.getLast?.bind (·.ended)) == some [.owned (exitStatusValue 0)]
 
 -- Chapter 12's views and GIVE-1 find nothing.
 #guard (sourceRejections secondCaseParams secondCaseSource secondCaseTyping).isEmpty
@@ -794,12 +794,12 @@ the library's cells (`checkRun`). -/
 def loweredReport : Report := checkRun secondCaseLowered 600 secondCaseCells
 
 #eval show IO Unit from do
-  let ended := loweredReport.machine.ended == some (.owned (exitStatusValue 0))
+  let ended := loweredReport.machine.ended == some [(.owned (exitStatusValue 0))]
   unless loweredReport.findings.isEmpty && ended do
     throw (IO.userError s!"lowered run: ended with status 0: {ended}; findings: {loweredReport.findings}")
 
 #guard loweredReport.findings.isEmpty
-#guard loweredReport.machine.ended == some (.owned (exitStatusValue 0))
+#guard loweredReport.machine.ended == some [(.owned (exitStatusValue 0))]
 
 /-- The machines of the lowered run. -/
 def loweredMachines : List (Machine Pt) := FirstCaseProbe.picked secondCaseLowered {} 600 (Machine.start secondCaseLowered)
@@ -1121,7 +1121,7 @@ def falseEntryProblem : String :=
 -- ends with status 1.
 /-- The lowered transcription with the wrong sum. -/
 def wrongSumLowered : Lowered := { secondCaseLowered with patch := secondCasePatches wrapAddOne }
-#guard (checkRun wrongSumLowered 600 secondCaseCells).machine.ended == some (.owned (exitStatusValue 1))
+#guard (checkRun wrongSumLowered 600 secondCaseCells).machine.ended == some [(.owned (exitStatusValue 1))]
 #guard heldAt (FirstCaseProbe.picked wrongSumLowered {} 600 (Machine.start wrongSumLowered)) (0, 4) sumM ==
   some (.owned (.int 64 false 22))
 

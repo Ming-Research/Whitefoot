@@ -77,6 +77,80 @@ theorem refReadValue_reads {st : State σ} {ty : σ.Ty} {reads : List RefRead} {
     · exact many kind
   · exact many kind
 
+/-- Where the state knows only the measure of the place a reference leads to, the value the
+measure is read of has the measure of what the store holds there. -/
+theorem through_private (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)
+    {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {x ref m : String} {path : SPath}
+    (new : st.has x = false) (free : st.aliases.lookup x = none)
+    (named : ReadNamed st x (st.readMeasuredThrough x ref path m))
+    (wellW : (st.readMeasuredThrough x ref path m).WellFormed = true)
+    {h : Held} {rty : σ.Ty} (held : contentIn (evalAll σ v st) (st.canon ref) = some h)
+    (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) {t : RefTarget}
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (resolves : targetAt σ st v a.store t h rty = true) (kept : InputsKept st t.cond) {q : Place}
+    (leads : throughPlace σ st v a.store ref t path = some q) {u : Owned} (got : a.store.get? q = some (.owned u))
+    (based : VersionTyped st v t.root) {ty : σ.Ty} {selection : RefSelection} {reads : List RefRead}
+    (all_ : st.refReads ref path (some m) = some (ty, selection, reads)) (whole : st.refReads ref path = none)
+    (typed : σ.typed u ty = true) {z : Int} (value : σ.measure ty m u = some z) :
+    ∃ n V, n ∈ (st.readMeasuredThrough x ref path m).nodes ∧
+      n.name = (st.readMeasuredThrough x ref path m).canon x ∧ n.ty = ty ∧
+      contentIn (evalAll σ v (st.readMeasuredThrough x ref path m)) n.name = some (.owned V) ∧
+      σ.typed V ty = true ∧ σ.measure ty m V = σ.measure ty m u := by
+  have wf := wellFormed_iff.1 well
+  obtain ⟨c, _, chosen⟩ := readTargets_selected well covers.2.2.1 one kept
+  have is_ : st.readMeasuredThrough x ref path m =
+      match st.nodes.find? fun n => decide (n.kind = .val (State.refReadValue selection reads)) && σ.sameTy ty n.ty with
+      | some n => st.alias x n.name
+      | none => st.addNode x (.val (State.refReadValue selection reads)) ty := by
+    unfold State.readMeasuredThrough
+    rw [whole, all_]
+    rfl
+  obtain ⟨n, mem, called, ofType, kind⟩ : ∃ n ∈ (st.readMeasuredThrough x ref path m).nodes,
+      n.name = (st.readMeasuredThrough x ref path m).canon x ∧ n.ty = ty ∧
+        n.kind = .val (State.refReadValue selection reads) := by
+    rw [is_]
+    split
+    · next n found =>
+      have alike := List.find?_some found
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at alike
+      have mem := List.mem_of_find?_eq_some found
+      have other : x ≠ n.name := fun eq => by
+        rw [eq, has_of_mem mem] at new
+        cases new
+      exact ⟨n, by rw [alias_nodes]; exact mem, (alias_canon_self new other (wf_canon well n mem)).symm,
+        (laws.same_ty _ _ alike.2).symm, alike.1⟩
+    · refine ⟨⟨x, .val (State.refReadValue selection reads), ty⟩, ?_, ?_, rfl, rfl⟩
+      · rw [addNode_nodes _ _ _ _ new]
+        exact List.mem_cons_self
+      · rw [addNode_canon]
+        exact (canon_unaliased free).symm
+  obtain ⟨r, listed, target, only⟩ := reads_chosen all_ chosen
+  obtain ⟨_, each⟩ := refReads_parts all_
+  obtain ⟨origin, read⟩ := each r listed
+  rw [target] at read
+  have inside : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
+    rw [one]
+    exact List.mem_singleton_self t
+  have ok := targetsOf_ok wf _ _ t (List.mem_filter.1 inside).1
+  obtain ⟨V, content, alike⟩ := target_held laws well runs covers (t := t) (c := c) (fun y listed => by
+      rcases List.mem_append.1 listed with listed | listed
+      · exact ok.path y listed
+      · exact ok.operands y listed) held refers resolves
+    leads got (fun k is_ => by
+      cases is_
+      exact ⟨based, z, value⟩) read
+  obtain ⟨typedX, sameX⟩ : σ.typed V ty = true ∧ σ.measure ty m V = σ.measure ty m u := by
+    rcases alike with rfl | ⟨typedX, _, is_, sameX⟩
+    · exact ⟨typed, rfl⟩
+    · cases is_
+      exact ⟨typedX, sameX⟩
+  refine ⟨n, V, mem, called, ofType, ?_, typedX, sameX⟩
+  refine (holds1_of_node wellW mem kind ?_ (by rw [ofType]; exact inTypeRange_of_typed laws typedX)).content
+  have reads_ := refReadValue_reads (refReads_ok laws wf all_) kind
+  rw [nodeContent_congr v n (fun y inside => content_cases v well wellW named.spec.sub (.inl (reads_ y inside)))
+    (fun y inside => tyOf_cases well wellW named.spec.sub (.inl (reads_ y inside))), refReadValue_content kind only]
+  exact content
+
 /-- A measure of the place a reference leads to is taken and names the measure of what
 the store holds there, as `found_through_read` takes the read of the place. -/
 theorem through_measure_taken (laws : StateLaws σ)
@@ -91,7 +165,8 @@ theorem through_measure_taken (laws : StateLaws σ)
     (place : ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       throughPlace σ st v a.store ref t path = some q)
     {u : Owned} (got : a.store.get? q = some (.owned u))
-    (based : ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), VersionTyped st v t.root)
+    (based : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+      VersionTyped st v t.root)
     (fits : ∀ ty, pathTy σ rty (path.canonical st.canon) = some ty → σ.typed u ty = true ∧ σ.hasMeasure ty m = true) :
     ActTaken σ st v a a (.measureThrough name ref path m) ∧
       ∃ ty z, pathTy σ rty (path.canonical st.canon) = some ty ∧ σ.measure ty m u = some z ∧
@@ -159,62 +234,12 @@ theorem through_measure_taken (laws : StateLaws σ)
       rw [node] at ofType
       exact Option.some.inj ofType
     | none =>
-      have is_ : st.readMeasuredThrough (st.measuredName name) ref path m =
-          match st.nodes.find? fun n => decide (n.kind = .val (State.refReadValue selection reads)) && σ.sameTy ty n.ty with
-          | some n => st.alias (st.measuredName name) n.name
-          | none => st.addNode (st.measuredName name) (.val (State.refReadValue selection reads)) ty := by
-        unfold State.readMeasuredThrough
-        rw [whole, all_]
-        rfl
-      obtain ⟨n, mem, called, ofType, kind⟩ : ∃ n ∈ (st.readMeasuredThrough (st.measuredName name) ref path m).nodes,
-          n.name = (st.readMeasuredThrough (st.measuredName name) ref path m).canon (st.measuredName name) ∧ n.ty = ty ∧
-            n.kind = .val (State.refReadValue selection reads) := by
-        rw [is_]
-        split
-        · next n found =>
-          have alike := List.find?_some found
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at alike
-          have mem := List.mem_of_find?_eq_some found
-          have other : st.measuredName name ≠ n.name := fun eq => by
-            have new := xname.new
-            rw [eq, has_of_mem mem] at new
-            cases new
-          exact ⟨n, by rw [alias_nodes]; exact mem, (alias_canon_self xname.new other (wf_canon well n mem)).symm,
-            (laws.same_ty _ _ alike.2).symm, alike.1⟩
-        · refine ⟨⟨st.measuredName name, .val (State.refReadValue selection reads), ty⟩, ?_, ?_, rfl, rfl⟩
-          · rw [addNode_nodes _ _ _ _ xname.new]
-            exact List.mem_cons_self
-          · rw [addNode_canon]
-            exact (canon_unaliased xname.free).symm
-      obtain ⟨r, listed, target, only⟩ := reads_chosen all_ chosen
-      obtain ⟨_, each⟩ := refReads_parts all_
-      obtain ⟨origin, read⟩ := each r listed
-      rw [target] at read
-      have inside : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
-        rw [one]
-        exact List.mem_singleton_self t
-      have ok := targetsOf_ok wf _ _ t (List.mem_filter.1 inside).1
-      obtain ⟨t', one', leads⟩ := place
-      rw [one] at one'
-      cases one'
-      obtain ⟨x, content, alike⟩ := target_held laws well runs covers (t := t) (c := c) (fun y listed => by
-          rcases List.mem_append.1 listed with listed | listed
-          · exact ok.path y listed
-          · exact ok.operands y listed) held refers resolves
-        leads got (fun k is_ => by
-          cases is_
-          exact ⟨based t inside, z, value⟩) read
-      obtain ⟨typedX, sameX⟩ : σ.typed x ty = true ∧ σ.measure ty m x = σ.measure ty m u := by
-        rcases alike with rfl | ⟨typedX, _, is_, sameX⟩
-        · exact ⟨typed, rfl⟩
-        · cases is_
-          exact ⟨typedX, sameX⟩
-      refine ⟨n, x, mem, called, ofType, ?_, typedX, sameX⟩
-      refine (holds1_of_node wellW mem kind ?_ (by rw [ofType]; exact inTypeRange_of_typed laws typedX)).content
-      have reads_ := refReadValue_reads (refReads_ok laws wf all_) kind
-      rw [nodeContent_congr v n (fun y inside => content_cases v well wellW named.spec.sub (.inl (reads_ y inside)))
-        (fun y inside => tyOf_cases well wellW named.spec.sub (.inl (reads_ y inside))), refReadValue_content kind only]
-      exact content
+      exact through_private laws well runs covers xname.new xname.free named wellW held refers one resolves (kept t one)
+        (by
+          obtain ⟨t', one', leads⟩ := place
+          rw [one] at one'
+          cases one'
+          exact leads) got (based t one) all_ whole typed value
   subst ofType
   obtain ⟨nodes, source, z', value', content', isVal⟩ := measured_done laws counts wellW named
     (named.has apart (fresh_parts fresh).1) ((named.aliases name apart).trans (fresh_alias fresh)) (fresh_ne_entry fresh)

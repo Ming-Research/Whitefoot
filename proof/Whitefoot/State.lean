@@ -25,7 +25,7 @@ namespace Kernel
 
 -- spec STATE-2 c56a9666fae18916
 -- spec STATE-2 953d76235c5d08e6
--- spec STATE-2 940ecf60246802cb
+-- spec STATE-2 333a951f2f75fcfe
 /-- The rows of STATE-2's table, the sources of facts. Each fact carries the
 row it entered by; the definition that forms a row's fact admits it at the
 point or on the edge the row's second column names, and nowhere else. -/
@@ -529,12 +529,14 @@ def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty 
 
 /-- The content `w` with its slot sequence at `q` as long as `h`'s there, the
 slots behind its own holding no value, as a growth leaves them. The number of
-slots is no value a program reads: the capacity is a word [WIN-1]. A sequence
-with no fewer slots than `h`'s stays as it is, as does one inside a map. -/
+slots is no value a program reads: the capacity is a word [WIN-1]. Neither is how
+its slots are stored, so a sequence keeps its own kind of storage where `h`'s is
+another. A sequence with no fewer slots than `h`'s stays as it is, as does one inside
+a map. -/
 def roomFrom (h w : Owned) (q : Path) : Owned :=
   match w.at? q, h.at? q with
-  | some (.agg hp t ps), some (.agg hp' t' qs) =>
-    if hp = hp' ∧ t = t' ∧ ps.length < qs.length ∧ w.unmapped q = true then
+  | some (.agg hp t ps), some (.agg _ t' qs) =>
+    if t = t' ∧ ps.length < qs.length ∧ w.unmapped q = true then
       (w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length))))).getD w
     else w
   | _, _ => w
@@ -875,17 +877,26 @@ def RefTarget.inSlot (t : RefTarget) (σ : StateSetting) (idx : String → Optio
   | some (el, q) => (σ.element el).isNone || (slotUnder σ el q).isSome
   | none => true
 
+/-- The parts of `o` at and below those that the path `R` names, each of which
+the types' steps lead to. A part need not hold a value: the last step may lead
+to a vacant one, as the steps of a path do (`wildParts`). -/
+def partsBelow (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (R : SPath) : List (Path × σ.Ty) :=
+  wildParts σ projected (some o) ty R ++ (valuesBelow σ projected o ty R).flatMap fun y =>
+    ((σ.partSteps y.2.2).map Prod.fst ++ [SStep.index "*"]).flatMap fun s =>
+      (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 [s]).map fun x => (y.1 ++ x.1, x.2)
+
 /-- Whether the path `q` of a content of type `ty` leads to a place of the type
 `at_` that a header's location names: along the location's shape, where each
 subscript names a slot and a payload step has its variant in the content, or,
-below a known prefix, at a value the types' steps lead to there and along the
-steps after it; and for a run one slot further, at an element. -/
+below a known prefix, at a part the types' steps lead to there and along the
+steps after it; and for a run one slot further, at an element. Neither says
+that the place holds a value. -/
 def HeaderLoc.names (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty at_ : σ.Ty) (q : Path) :
     Bool :=
   let last : SPath := if l.mode.isSome then [.index "*"] else []
   (if l.cover then
-      (valuesBelow σ projected w ty l.storage).flatMap fun y =>
-        (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 (shapeStorage l.suffix ++ last)).map fun x => (y.1 ++ x.1, x.2)
+      (partsBelow σ projected w ty l.storage).flatMap fun y =>
+        (wildParts σ (projected && y.1.isEmpty) (w.at? y.1) y.2 (shapeStorage l.suffix ++ last)).map fun x => (y.1 ++ x.1, x.2)
     else wildParts σ projected (some w) ty (l.storage ++ last)).any fun x => x.1 == q && σ.sameTy x.2 at_
 
 /-- Whether a location names the place `p` below its root, whose version has
