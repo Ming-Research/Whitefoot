@@ -164,6 +164,52 @@ fn a_connect_timeout_after_the_handshake_does_not_start_another_connection() {
     assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_signal_during_the_connect_wait_keeps_the_socket_and_deadline() {
+    const CONTROL: &str = "WHITEFOOT_TEST_CONNECT_SIGNAL_CHILD";
+    if std::env::var_os(CONTROL).is_some() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listen for the signal control");
+        let mut peer = connect_to_listening_address(listener.local_addr().unwrap());
+        let mut accepted = accept_when_ready(&listener);
+        assert_eq!(accepted.peer_addr().unwrap(), peer.local_addr().unwrap());
+        peer.write_all(b"same peer").expect("write through the connected socket");
+        let mut received = [0; 9];
+        accepted.read_exact(&mut received).expect("read the connected peer's bytes");
+        assert_eq!(&received, b"same peer");
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        return;
+    }
+
+    let directory = super::support::fixture_directory();
+    let source = directory.write(
+        b"tcp_connect_signal.c",
+        include_bytes!("../../../tests/programs/tcp_connect_signal.c"),
+    );
+    let mut clang = crate::support::clang();
+    let compiled = crate::support::run_command(
+        clang.current_dir(directory.path())
+            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-pthread"])
+            .arg(source)
+            .args(["-ldl", "-o", "tcp_connect_signal.so"]),
+    );
+    assert!(compiled.status.success(), "{compiled:?}");
+    let module = module_path!().split_once("::").expect("integration test module").1;
+    let test = format!("{module}::a_signal_during_the_connect_wait_keeps_the_socket_and_deadline");
+    let child = crate::support::run_command(
+        std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .current_dir(directory.path())
+            .env(CONTROL, "1")
+            .env("LD_PRELOAD", "./tcp_connect_signal.so")
+            .args(["--exact", &test, "--nocapture"]),
+    );
+    assert!(child.status.success(), "{child:?}");
+    let trace = String::from_utf8(child.stderr).expect("signal control trace");
+    assert_eq!(trace.lines().filter(|line| *line == "connect signal control: connect").count(), 1, "{trace}");
+    assert!(trace.contains("connect signal control: poll interrupted by signal"), "{trace}");
+    assert!(trace.contains("connect signal control: resumed original socket"), "{trace}");
+}
+
 fn bounded_stream(stream: TcpStream) -> TcpStream {
     stream.set_nonblocking(false).expect("blocking peer socket");
     stream
