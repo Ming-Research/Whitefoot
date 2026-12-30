@@ -653,3 +653,13 @@ import Fixtures.LocalRanges
 import Fixtures.ReadRegions
 import Fixtures.WindowInputs
 import Fixtures.BoundaryWalk
+import Fixtures.ProgramReader
+import Fixtures.ProgramCorrespondence
+import Fixtures.ProgramBodies
+import Fixtures.ProgramHosts
+import Fixtures.ProgramInventory
+import Fixtures.ProgramFiles
+import Fixtures.ProgramAliases
+import Fixtures.ProgramFileTypes
+import Fixtures.ProgramEntryPoints
+import Fixtures.ProgramRanges

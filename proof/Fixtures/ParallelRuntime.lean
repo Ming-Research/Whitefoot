@@ -90,12 +90,11 @@ def two := prog "  invariant first: 0_u64 <= 1_u64;
 open ArrivalValues
 example {R : Reader} {src : SourceProgram} {node atNode heads}
     (sites : ReaderSites R src node atNode heads) {env : Env} {start : EntryStart}
-    {received : start.Formed} {m : Machine SourcePt} {prior val s y f i j}
-    (ordered : NoneTaken m) (run : RunningFrame (R.started src start received) env m s y f)
+    {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {val : Machine SourcePt → Frame SourcePt → Valuation} {s y f i j}
+    (_ordered : NoneTaken m) (_run : RunningFrame (R.started src start received) env m s y f)
     (point : node f.point = some (i,j)) (missing : R.stateAt src (SPt.of f.point) = none) :
-    ¬ PrefixReads sites env start received m prior val := by
-  intro reads
-  obtain ⟨st, state, _⟩ := reads.frames ordered s y f i j run point
+    ¬ Observed sites m prior val s f i j point := by
+  rintro ⟨st, state, _⟩
   rw [missing] at state
   contradiction
 

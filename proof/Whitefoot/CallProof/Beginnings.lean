@@ -51,7 +51,7 @@ it began it, at a call node of a call of `fn`, or at another node of `fn`. -/
 inductive Began (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) :
     Nat → ActId → String → Prop
   | start {n : Nat} {fn : String} {f : Fn T K} {b : BodyView T} :
-      AtNode prog r (Code.entry c : P) fn b.entry f b → Began prog r c env ms n (startFrame (P := P) c).act fn
+      ∀ {j}, AtNode prog r (Code.entry c : P) fn j f b → j ∈ reachableVertices b → Began prog r c env ms n (startFrame (P := P) c).act fn
   | call {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
       {gf : Fn T K} {gb : BodyView T} {site : CallSite} :
       Began prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →
@@ -68,7 +68,7 @@ variable {prog : Prog T K} {r : Realization T P} {c : C} {env : Env} {ms : Nat �
 theorem Began.later {n n' : Nat} {act : ActId} {fn : String} (h : Began prog r c env ms n act fn)
     (le : n ≤ n') : Began prog r c env ms n' act fn := by
   cases h with
-  | start at_ => exact .start at_
+  | start at_ reached => exact .start at_ reached
   | call before begins at_ reached site lt => exact .call before begins at_ reached site (Nat.lt_of_lt_of_le lt le)
   | member before begins at_ reached site lt => exact .member before begins at_ reached site (Nat.lt_of_lt_of_le lt le)
 
@@ -302,10 +302,11 @@ theorem Laid.frames_known (h : Laid prog c r)
     intro _ st mem
     rw [run.1] at mem
     obtain rfl := List.mem_singleton.mp mem
-    obtain ⟨fn, f, b, hf, hb, _, site⟩ := h.structural.1
+    obtain ⟨fn, f, b, hf, hb, _, j, site, path⟩ := h.structural.1
+    have reached := path_reachable (h.structural.2.2.2 _ _ _ hf hb) path (entry_reachable b)
     refine ⟨fun g hg => ?_, fun _ e => by cases e⟩
     obtain rfl := List.mem_singleton.mp hg
-    exact ⟨fn, .node hf hb site (entry_reachable b), .start ⟨site, hf, hb⟩⟩
+    exact ⟨fn, .node hf hb site reached, .start ⟨site, hf, hb⟩ reached⟩
   | succ n ih =>
     intro upto y mem
     have old := ih (Nat.le_of_succ_le upto)

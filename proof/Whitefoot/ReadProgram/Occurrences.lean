@@ -155,7 +155,7 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
   let missing := defaults.filter fun p => (positions.lookup p.1).isNone
   return ⟨positions ++ missing, captures, terms⟩
 
-private def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
+def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (q : Query Ty) : Option Obligation :=
   let term := fun k => facts.terms.lookup k <|> literalCapture part k <|> symTerm part.body j st k
   let base := fun p => placeTerm part.body j st p

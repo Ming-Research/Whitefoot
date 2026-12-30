@@ -43,7 +43,7 @@ theorem Laid.one_function (laid : Laid prog c r) (paths : PathsResolveByStep pro
   obtain ⟨fn, at_, began⟩ := (laid.frames_known paths.selfTail run p (Nat.le_refl _) y hy).1 f hf
   refine ⟨fn, at_, fun ⟨fd, hfd, none_⟩ => ?_⟩
   have notFirst : f.act ≠ (startFrame (P := P) c).act := fun first => by
-    obtain ⟨_, _, at₀⟩ := began.entry run first (Nat.le_refl _)
+    obtain ⟨_, _, _, at₀⟩ := began.entry run first (Nat.le_refl _)
     obtain rfl := Option.some.inj (hfd.symm.trans at₀.fn)
     exact Option.some_ne_none _ (at₀.body.symm.trans none_)
   refine ⟨notFirst, fun i le x hx g hg same => ?_⟩

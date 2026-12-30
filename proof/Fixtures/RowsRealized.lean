@@ -195,7 +195,7 @@ def bodyRead : BodyView FTy :=
 /-- `run`'s body: the call of `read`, the forwarding construct, the return, the return sink and
 the normal exit. -/
 def bodyRun : BodyView FTy :=
-  { nodes := [.call readSite 1, .propagate .owned resT, .ret [(.owned, resT)]], statements := [0, 2],
+  { nodes := [.call readSite 1, .propagate .owned resT, .ret [(.owned, resT)], .other], statements := [0, 2],
     entry := 0, normalExit := 4, returnSink := 3, vertices := 5,
     succ := fun i => match i with
       | 0 => [1]
@@ -797,7 +797,12 @@ theorem structuralSites : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy
     structural_at rfl rfl main_1_1_0_0_0_s, structural_at rfl rfl main_2_s, trivial⟩
 
 example : ControlCellsStructural code prog real := by
-  refine ⟨⟨"main", fnMain, bodyMain, rfl, rfl, rfl, rfl⟩, entries_placed, ?_, numbered_of prog (by decide)⟩
+  refine ⟨⟨"main", fnMain, bodyMain, rfl, rfl, rfl, 0, rfl, .here (by decide)⟩, ?_, ?_, numbered_of prog (by decide)⟩
+  · intro fn f b e hf hb he
+    refine ⟨_, entries_placed fn f b e hf hb he, .here ?_⟩
+    have mem := List.mem_of_find?_eq_some hf
+    simp only [prog, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl | rfl <;> cases hb <;> decide
   intro pt act fn i f b hs hf hb
   exact eachSite_mem _ pt fn i layout structuralSites (siteIn_mem layout pt (fn, i) hs) act f b hf hb
 
