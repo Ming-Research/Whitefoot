@@ -58,6 +58,27 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   intro _ _ _ other
   exact (other ⟨q, ks, rfl, ordinary, plain, root, empty⟩).elim
 
+-- An empty range has a base but no element for which to demand a
+-- location. An absent location list also makes the within guard false.
+example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    {info : CallInfo σ} {x : String × RowRegion} {t : RefTarget} {p : Place}
+    {b : RunBase} {ks : List Place} {ty : σ.Ty} {mode : Option RangeMode}
+    (laws : StateLaws σ) (formed : info.formedIn st = true)
+    (bare : ∀ w ∈ σ.rowWrites info.callee, w.2 = { path := [] })
+    (mem : x ∈ callWrites σ info st.canon) (cover : CoversUnder σ st a v)
+    (only : StateProof.CallWrites.chosenTargets st v x = [t])
+    (target : targetAt σ st v a.store t (.range b [] ks) ty = true)
+    (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some (.range b [] ks))
+    (type : (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty)
+    (typed : captureTyped σ ty mode a.store p (.range b [] ks) = true)
+    (ordinary : st.formal? t.root = none)
+    (empty : (st.writeSource (st.locationsOf t) t.root x.1).locs = []) :
+    rowPlaces σ st v a.store x.1 t x.2 = some [] := by
+  apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
+  intro actual here whole _
+  exact Returns.whole_ordinary laws cover whole ordinary target held typed here
+    (fun _ _ mem => nomatch mem) (fun ne => (ne empty).elim)
+
 -- Even a short reply lists every selected element. If every element of
 -- each affected formal is covered, no residual observation can remain.
 example {σ : StateSetting} {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
