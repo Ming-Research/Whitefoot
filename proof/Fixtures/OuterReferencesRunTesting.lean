@@ -128,33 +128,48 @@ def rebound (first : Nat) : Program :=
                    { fn := "main", first := [7], count := 2 }]
     watch := [("r", [2], refTo "y" [1]), ("v", [7], u64V 2)] }
 
+#guard (rebound 4).code.sites.map (·.first) == [[4], [7]]
+#guard (rebound 5).code.sites.map (·.first) == [[5], [7]]
+
+def firstLaunch (expected : Nat) (pos : SPos) (act : ActId) (prepared : Option ActId) : Bool :=
+  pos == [expected] && (expected != 5 || prepared == some act)
+
+#guard !(firstLaunch 5 [4] ([], 0) none)
+#guard !(firstLaunch 5 [5] ([], 0) none)
+#guard !(firstLaunch 5 [5] ([], 0) (some ([0], 0)))
+#guard firstLaunch 5 [5] ([], 0) (some ([], 0))
+
 /-- Inspect the actual launch steps, including frames that face a later
 statement before the assigning member has run. -/
-def transfers (c : SiteCode) (env : Env) (w : RefFlow) :
-    Nat → Ledger → Machine SourcePt → List String
-  | 0, _, _ => ["out of steps"]
-  | n + 1, L, m => Id.run do
+def transfers (c : SiteCode) (env : Env) (w : RefFlow) (expected : Nat) :
+    Option ActId → Nat → Ledger → Machine SourcePt → List String
+  | _, 0, _, _ => ["out of steps"]
+  | preparedBy, n + 1, L, m => Id.run do
     let some (s, after) := (stepSources m).findSome? fun s => (stepAt c env m s).map (s, ·)
       | return ["missing second launch"]
     let next := L.stepIn c (fun _ => some w) m s after
-    let go := transfers c env w n next after
-    let some f := rowFrame? m s | return go
+    let go := fun seen => transfers c env w expected seen n next after
+    let some f := rowFrame? m s
+      | return if after.launches.length == m.launches.length then go preparedBy else ["launch without frame"]
     let r := binderName "r" [2]
     if after.launches.length == m.launches.length then
-      if (c.siteAt f.point).isSome && f.point.pos == [5] then
+      if m.launches.isEmpty && (c.siteAt f.point).isSome && f.point.pos == [5] then
         let atPrep := (L.now w.reads f.act r).target.formed
         let prepared := (next.now w.reads f.act r).target.formed
         let root := Place.binding f.act r
         if atPrep != some [2] || prepared != some [2] ||
             m.store.get? root != some (refTo "x" [0]) || after.store.get? root != some (refTo "x" [0]) then
-          return [s!"preparation {reprStr atPrep} to {reprStr prepared}"] ++ go
-      return go
+          return [s!"preparation {reprStr atPrep} to {reprStr prepared}"] ++ go preparedBy
+        return go (some f.act)
+      return go preparedBy
     let some site := c.siteAt f.point | return ["launch without site"]
     let atSite := L.atLaunch c.base.params c.base.source f
     let st := launchStore m f
     let root := Place.binding f.act r
     let record := (atSite.now w.reads f.act r).target
     if site.first == [7] then
+      if m.launches.map (fun entry => entry.2.pos) != [[expected]] then
+        return [s!"missing first launch at {expected} before v"]
       let [(name, [some q])] := c.outerReferences site | return ["expected one known target"]
       let y := Place.binding f.act (binderName "y" [1])
       if name != r || st.get? root != some (.ref y) || !refValid m.trace root.root ||
@@ -163,6 +178,8 @@ def transfers (c : SiteCode) (env : Env) (w : RefFlow) :
       if record.formed != some [5] || record.place != some q.toTargetPlace then
         return [s!"resumed at v with y in storage but ledger has {reprStr record}"]
       return []
+    if !m.launches.isEmpty || !firstLaunch expected site.first f.act preparedBy then
+      return [s!"expected first launch at {expected}, saw {site.first}, prepared by {reprStr preparedBy}"]
     let frames := after.strands.flatMap (·.facing)
     let before := fun (p : SPos) (pos : SPos) => frames.any fun g =>
       g.point.pos == p && after.store.get? (Place.binding g.act r) == some (refTo "x" [0]) &&
@@ -170,7 +187,7 @@ def transfers (c : SiteCode) (env : Env) (w : RefFlow) :
         (w.at_ (w.nodeAt g.point) r).map (·.formed) == [some pos]
     let errors := if record.formed == some [2] && w.closed && before [5] [2] &&
         before [6] [5] && before [7] [5] then [] else [s!"launch {site.first} entered with {reprStr record.formed}, writer {before [5] [2]}, unused {before [6] [5]}, waiting {before [7] [5]}"]
-    return errors ++ go
+    return errors ++ go preparedBy
 
 def indexedBody (taken : Bool) :=
   [array "a" 3, "  let i = 1_u64;", "  let r = &a[0_u64];",
@@ -661,17 +678,23 @@ def schedules (nested : Bool) : List Env :=
     else []
 
 #eval show IO Unit from do
-  let cases := [(rebound 4, none), (rebound 5, none), (indexed, some true), (indexedBranch false, some false)]
+  let cases : List (Program × Sum Nat Bool) :=
+    [(rebound 4, .inl 4), (rebound 5, .inl 5), (indexed, .inr true), (indexedBranch false, .inr false)]
   let problems := cases.flatMap fun (p, branch) =>
     let c := p.code
     match flowOf c.base.params p.source p.source.entryPt with
     | none => ["missing entry flow"]
     | some w =>
-      let skipped : List Listed := if branch == some false then [([3, 0, 0], 2, .run)] else []
-      wrongWithSkipped p skipped ++ (schedules branch.isSome).flatMap fun env =>
+      let skipped : List Listed := match branch with
+        | .inr false => [([3, 0, 0], 2, .run)]
+        | _ => []
+      let nested := match branch with
+        | .inl _ => false
+        | .inr _ => true
+      wrongWithSkipped p skipped ++ (schedules nested).flatMap fun env =>
         let run := match branch with
-          | some taken => nestedTransfers c env w taken 0
-          | none => transfers c env w
+          | .inr taken => nestedTransfers c env w taken 0
+          | .inl expected => transfers c env w expected none
         (run fuel {} (Machine.start c)).map fun msg =>
           s!"{p.name}, outer {env.overlap [] 0}, inner {env.overlap [0] 0}: {msg}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
