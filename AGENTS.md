@@ -354,7 +354,10 @@ program execution.
   their imports. It reports how many importers it deferred. The installed
   command's `reach` checks the change from the base. It runs static,
   the other groups the gate selects and, when the change touches an input
-  of the proof workflow, all five proof stages. Measurements, workflows,
+  of the proof workflow, all five proof stages. Direct `static` names the
+  script self-tests it leaves out when their inputs are unchanged. `reach`
+  runs those tests too. Both leave the measurement lock and memory group
+  tests to hosted CI. Measurements, workflows,
   requests for job logs and checks before a merge stay hosted.
 - For hosted requests the wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and

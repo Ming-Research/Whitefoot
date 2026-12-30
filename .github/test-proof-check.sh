@@ -2359,10 +2359,21 @@ if [ -n "$cgroup_reason" ]; then
         || fail "a hosted runner cannot give the memory limit: $cgroup_reason"
     echo "test-proof-check: the memory limit is skipped: $cgroup_reason"
 else
-    leftover() { find /sys/fs/cgroup -maxdepth 1 -name 'whitefoot-proof-*' | grep . || true; }
+    # proof-check.sh names its cgroups with its own PID. Other checks
+    # can be running on this host throughout the test.
+    memory_check() {
+        bash "$script" "$@" &
+        echo "$!" >> "$work/checked-pids"
+        wait "$!"
+    }
+    leftover() {
+        while read -r pid; do
+            find /sys/fs/cgroup -maxdepth 1 -name "whitefoot-proof-$pid-*"
+        done < "$work/checked-pids"
+    }
     status=0
     : > "$FAKE_LAKE_LOG"
-    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 bash "$script" "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
+    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 memory_check "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
     [ "$status" -eq 1 ] || fail "a build that needs more than its memory limit exited $status, not 1"
     [ "$(cat "$work/logs-hog/stages")" = "proof-coverage 0
 proof-build-unestimated 1
@@ -2388,7 +2399,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
         : > "$FAKE_LAKE_LOG"
         status=0
         WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 FAKE_LAKE_HOG_STAGE=${2:-build} FAKE_LAKE_FAILS=$1 \
-            bash "$script" "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
+            memory_check "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
         [ "$status" -eq 1 ] || fail "a check over its memory limit ($1) exited $status, not 1"
         tail -n 1 "$work/hog.txt"
     }
@@ -2418,7 +2429,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
 
     # A child that fits its limit passes, and its stage says how much it used.
     : > "$FAKE_LAKE_LOG"
-    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=16 bash "$script" "$work/logs-fits" > "$work/fits.txt" 2>&1 || fail "a build that fits its memory limit failed"
+    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=16 memory_check "$work/logs-fits" > "$work/fits.txt" 2>&1 || fail "a build that fits its memory limit failed"
     grep -q '^proof-build-unestimated 0$' "$work/logs-fits/stages" || fail "a build that fits its memory limit did not pass"
     grep -q '^proof-check: proof-build-unestimated used at most [0-9]* MiB of its memory limit of 128 MiB$' "$work/logs-fits/proof-build-unestimated.log" \
         || fail "the build that fits did not say how much it used"
@@ -2437,7 +2448,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     : > "$FAKE_LAKE_LOG"
     status=0
     WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_MEMORY_MAX=134217728 WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
-        WHITEFOOT_CPUINFO=$work/proof-cpuinfo FAKE_LAKE_FAILS='exe theorems' bash "$script" "$work/logs-limit-row" > "$work/limit-row.txt" 2>&1 || status=$?
+        WHITEFOOT_CPUINFO=$work/proof-cpuinfo FAKE_LAKE_FAILS='exe theorems' memory_check "$work/logs-limit-row" > "$work/limit-row.txt" 2>&1 || status=$?
     [ "$status" -eq 1 ] || fail "a failed theorem check under the memory limit exited $status, not 1: $(tail -n 5 "$work/limit-row.txt" | tr '\n' '|')"
     grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-unestimated, held to proof-build-unestimated$' "$work/limit-row.txt" \
         || fail "the restored directory under the memory limit was not the build with no estimate: $(grep '^proof-check:' "$work/limit-row.txt" | tr '\n' '|')"
@@ -2466,7 +2477,7 @@ proof-syntax 0" ] || fail "the stages file of a failed theorem check under the m
         : > "$FAKE_LAKE_LOG"
         status=0
         PATH=$work/nobuildcgroup:$PATH WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_FAILS= \
-            bash "$script" "$work/logs-no-cgroup" > "$work/no-cgroup.txt" 2>&1 || status=$?
+            memory_check "$work/logs-no-cgroup" > "$work/no-cgroup.txt" 2>&1 || status=$?
         [ "$status" -eq 1 ] || fail "a build stage with no memory limit ($refused) exited $status, not 1"
         grep -Eq '^proof-check: could not (make the memory limit of proof-build|move the stage into its memory limit)' "$work/no-cgroup.txt" \
             || fail "the build stage was given its memory limit ($refused)"
@@ -2478,7 +2489,7 @@ proof-syntax 0" ] || fail "the stages file of a failed theorem check under the m
     # A setting that is no positive integer stops the check before any stage.
     : > "$FAKE_LAKE_LOG"
     status=0
-    WHITEFOOT_PROOF_MEMORY_MAX=lots bash "$script" "$work/logs-bad-max" > "$work/bad-max.txt" 2>&1 || status=$?
+    WHITEFOOT_PROOF_MEMORY_MAX=lots memory_check "$work/logs-bad-max" > "$work/bad-max.txt" 2>&1 || status=$?
     [ "$status" -eq 1 ] || fail "a memory limit that is no number exited $status, not 1"
     [ ! -s "$FAKE_LAKE_LOG" ] || fail "a memory limit that is no number still ran stages"
     grep -q 'WHITEFOOT_PROOF_MEMORY_MAX' "$work/bad-max.txt" || fail "a memory limit that is no number was not named"
@@ -2522,6 +2533,7 @@ run_cases() {
 pending=
 for cases in join_cases timing_cases stage_cases history_cases restored_cases unfinished_cases \
              split_cases room_cases cold_cases failure_cases part_cases memory_cases; do
+    if [ "$cases" = memory_cases ] && [ "${WHITEFOOT_DIRECT:-}" = 1 ]; then continue; fi
     run_cases "$cases" &
     pending="$pending $!:$cases"
 done

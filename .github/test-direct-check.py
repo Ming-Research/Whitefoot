@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
@@ -87,12 +88,15 @@ class Direct(unittest.TestCase):
         tree = SCRIPT.resolve().parents[1]
         with patch.dict(sandbox.__globals__, {"MAIN": tree}):
             for reach, weight, memory in ((False, 100, 10), (True, 20, 28)):
-                args = sandbox(tree, tree, 3, True, reach)
+                args = sandbox(tree, tree, 3, reach)
                 self.assertIn(f"CPUWeight={weight}", args)
                 self.assertIn(f"MemoryMax={memory}G", args)
                 self.assertIn("MemorySwapMax=0", args)
                 self.assertIn("OOMPolicy=continue", args)
                 self.assertIn("--unshare-all", args)
+                pos = args.index("--ro-bind-fd")
+                self.assertEqual(args[pos+1:pos+3], ["3", "/main"])
+                self.assertNotIn("Delegate=yes", args)
 
     def test_xml_preserves_diagnostics(self):
         root = direct["document"](3)
@@ -167,8 +171,11 @@ class Direct(unittest.TestCase):
                  "Whitefoot.A": set(), "Whitefoot.B": {"Whitefoot.A"},
                  "Whitefoot.C": {"Whitefoot.A"}, "Whitefoot.D": {"Whitefoot.B", "Whitefoot.C"},
                  "StandardAxioms": {"Whitefoot"}}
-        self.assertEqual(direct["plan"](graph, {"Whitefoot.A"}, set()), 5)
-        self.assertEqual(direct["plan"](graph, {"Whitefoot.A", "Whitefoot.D"}, set()), 2)
+        pending = direct["plan"](graph, {"Whitefoot.A"}, set())
+        self.assertEqual(len(pending), 5)
+        self.assertEqual(direct["plan"](graph, set(), set(), pending), pending)
+        self.assertEqual(len(direct["plan"](graph, {"Whitefoot.D"}, set(), pending)), 2)
+        self.assertEqual(len(direct["plan"](graph, {"Whitefoot.A", "Whitefoot.D"}, set())), 2)
 
     def test_roots_and_deleted_imports(self):
         with self.assertRaisesRegex(ValueError, "not imported by Fixtures"):
@@ -180,60 +187,113 @@ class Direct(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "deleted build target"):
             direct["plan"]({}, set(), {"Coverage"})
 
-    def test_deadline_preserves_the_file_even_when_a_pipe_stays_open(self):
-        run = direct["run"]
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.__globals__, {
-                "ROOT": Path(tmp), "MAIN": Path(tmp), "sandbox": lambda *_: ["box"]}):
-            work = Path(tmp) / "work"
-            (work / "tree").mkdir(parents=True)
-            with patch("subprocess.Popen") as box:
-                proc = box.return_value
-                proc.communicate.side_effect = subprocess.TimeoutExpired(
-                    "box", 295, stderr=b"proof build of Whitefoot/A.lean")
-                status, xml = run(REQUEST.copy(), None, work)
-                self.assertEqual(status, 1)
-                self.assertIn("Whitefoot/A.lean", ET.fromstring(xml).findtext(".//error"))
-                proc.kill.assert_called_once()
-                proc.wait.assert_not_called()
-                proc.communicate.side_effect = subprocess.TimeoutExpired(
-                    "box", 295, output=b'<testsuites><properties><property name="wf.deferred" value="0"/>'
-                    b'</properties><testsuite name="checks">'
-                    b'<testcase name="proof"><failure>timeout in A.lean</failure></testcase>'
-                    b'</testsuite></testsuites>')
-                status, xml = run(dict(REQUEST, call="d" * 32), None, work)
-                self.assertEqual(status, 1)
-                self.assertEqual(ET.fromstring(xml).findtext(".//failure"), "timeout in A.lean")
-                self.assertFalse((work / "proof").exists())
+    def test_lean_paths_are_unique_and_canonical(self):
+        for paths in (["Whitefoot.Value.lean"], ["A.lean", "A.lean"]):
+            with self.assertRaises(ValueError):
+                direct["imports"](paths)
+
+    def test_configuration_builds_everything_and_only_a_pass_clears_deferred(self):
+        proof = direct["proof"]
+        for config in ("lakefile.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain"):
+            full = Mock(side_effect=[RuntimeError("broken"), "all built"])
+            git = Mock(side_effect=["proof/" + config, "proof/A.lean"] * 2)
+            state = dict(pending=["A"])
+            with patch.dict(proof.__globals__, git=git, full_proof=full):
+                q = dict(since=REQUEST["base"], reach=False)
+                with self.assertRaisesRegex(RuntimeError, "broken"):
+                    proof(q, state)
+                self.assertEqual(state["pending"], ["A"])
+                self.assertEqual(proof(q, state), "all built")
+                self.assertEqual(state["pending"], [])
+
+    def test_no_change_prunes_even_after_a_stopped_build(self):
+        proof = direct["proof"]
+        prune = Mock()
+        state = dict(pending=["A"])
+        with patch.dict(proof.__globals__, git=Mock(return_value=""), command=prune):
+            proof(dict(since=REQUEST["base"], reach=False), state)
+        prune.assert_called_once_with(["perl", direct["HELPERS"] / "proof-cache.pl"], cwd="proof")
+        self.assertEqual(state["pending"], ["A"])
+
+    def test_capture_bounds_both_streams_and_names_the_file_on_timeout(self):
+        capture = direct["capture"]
+        with patch.dict(capture.__globals__, OUTPUT_LIMIT=128):
+            for fd in (1, 2):
+                with subprocess.Popen([sys.executable, "-c", f"import os; os.write({fd}, b'x'*256)"],
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                    with self.assertRaisesRegex(RuntimeError, "output exceeded"):
+                        capture(proc, time.monotonic() + 5)
+            with subprocess.Popen([sys.executable, "-c", "import os,time;os.write(2,b'A.lean');time.sleep(5)"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                try:
+                    with self.assertRaisesRegex(RuntimeError, "A.lean"):
+                        capture(proc, time.monotonic() + 1)
+                finally:
+                    proc.kill()
 
     def test_last_passing_proof_and_replay(self):
         run = direct["run"]
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.__globals__, {
-                "ROOT": Path(tmp), "MAIN": Path(tmp), "sandbox": lambda *_: ["box"]}):
-            work = Path(tmp) / "work"
-            (work / "tree").mkdir(parents=True)
-            with patch("subprocess.Popen") as box:
-                proc = box.return_value
-                proc.returncode = 0
-                def response(body):
-                    proc.communicate.return_value = (
-                        '<testsuites><properties><property name="wf.deferred" value="4"/></properties>'
-                        '<testsuite name="checks"><testcase name="proof">'
-                        + body + '</testcase></testsuite></testsuites>', "")
-                response("<failure>bad</failure>")
-                first = run(REQUEST.copy(), None, work)
-                self.assertEqual(first[0], 1)
-                self.assertEqual([(p.get("name"), p.get("value")) for p in
-                                  ET.fromstring(first[1]).findall("./properties/property")],
-                                 [("wf.deferred", "4"), ("wf.call", REQUEST["call"]),
-                                  ("wf.commit", REQUEST["commit"])])
-                self.assertFalse((work / "proof").exists())
-                self.assertEqual(first, run(REQUEST.copy(), None, work))
-                box.assert_called_once()
-                response("")
-                run(dict(REQUEST, call="c" * 32), None, work)
-                self.assertEqual((work / "proof").read_text(), REQUEST["commit"])
-                run(dict(REQUEST, call="d" * 32, commit="f" * 40), None, work)
-                self.assertEqual(json.loads(proc.communicate.call_args.args[0])["since"], REQUEST["commit"])
+        build = Mock()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.__globals__, build=build):
+            work = Path(tmp)
+            def response(body):
+                build.return_value = ET.fromstring(
+                    '<testsuites><pending>["A","B"]</pending><testsuite name="checks">'
+                    '<testcase name="proof">' + body + '</testcase></testsuite></testsuites>')
+            response("<failure>bad</failure>")
+            first = run(REQUEST, None, work)
+            self.assertEqual(first[0], 1)
+            self.assertFalse((work / "proof").exists())
+            self.assertEqual(first, run(REQUEST, None, work))
+            build.assert_called_once()
+            response("<skipped/>")
+            run(dict(REQUEST, call="a"*32), None, work)
+            self.assertFalse((work / "proof").exists())
+            response("")
+            with patch.dict(run.__globals__, atomic=Mock(side_effect=OSError("disk full"))):
+                with self.assertRaises(OSError):
+                    run(dict(REQUEST, call="c"*32), None, work)
+            self.assertFalse((work / "proof").exists())
+            status, xml = run(dict(REQUEST, call="c"*32), None, work)
+            self.assertEqual(status, 0)
+            self.assertEqual({p.get("name"): p.get("value") for p in ET.fromstring(xml).find("properties")},
+                             {"wf.deferred":"2", "wf.call":"c"*32, "wf.commit":REQUEST["commit"]})
+            run(dict(REQUEST, call="d"*32, commit="f"*40), None, work)
+            self.assertEqual(build.call_args.args[0]["since"], REQUEST["commit"])
+            self.assertEqual(build.call_args.args[0]["pending"], ["A","B"])
+
+    def test_space_check_refuses_a_new_tree(self):
+        run = direct["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.dict(run.__globals__, ROOT=root, MAIN=SCRIPT.resolve().parents[1]), \
+                    patch("shutil.disk_usage", return_value=Mock(free=49_999_999_999)):
+                work = root / "works/i/2"
+                status, xml = run(REQUEST, root, work)
+                self.assertEqual(status, 1)
+                self.assertIn("50 GB", ET.fromstring(xml).findtext(".//error"))
+                self.assertFalse((work / "copy").exists())
+
+    def test_cleanup_respects_the_supervisors_byte_lock(self):
+        collect = direct["collect"]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(collect.__globals__, ROOT=Path(tmp)):
+            root = Path(tmp)
+            busy, stale, fresh = [root / "works/i" / str(n) for n in (2, 3, 4)]
+            for work in (busy, stale, fresh):
+                (work / "copy").mkdir(parents=True)
+            for work in (busy, stale):
+                os.utime(work, (0, 0))
+            with (root / "wf-lock").open("a") as lock, subprocess.Popen(
+                    [sys.executable, "-c", "import fcntl; fcntl.lockf(1,fcntl.LOCK_EX,1,2); "
+                     "print('locked', file=__import__('sys').stderr,flush=True); input()"],
+                    stdout=lock, stderr=subprocess.PIPE, stdin=subprocess.PIPE) as holder:
+                self.assertEqual(holder.stderr.readline().strip(), b"locked")
+                with patch.dict(collect.__globals__, remove=Mock()) as env:
+                    collect(root, fresh.parent / "1")
+                    env["remove"].assert_called_once_with(root, stale, "refs/wf/i/3/")
+                holder.communicate(b"done\n")
+            self.assertTrue((busy / "copy").exists())
+            self.assertFalse((fresh / "copy").exists())
 
     def test_remove_is_scoped_and_repeatable(self):
         with tempfile.TemporaryDirectory() as tmp:

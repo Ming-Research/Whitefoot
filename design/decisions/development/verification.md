@@ -87,7 +87,7 @@ Fast checks reuse incremental Rust builds on GitHub, while the full gate builds 
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
 ### decision direct-checks-reuse-the-build-of-one-work
-Each work reuses its build in a sandbox. Direct proof builds changed modules and their imports. Reach runs the gate groups and the full proof check selected by changes from the base.
+Each sandbox reuses one work's build. Direct proof defers importers. Reach checks the change from the base. Whitefoot is public, so works share Git objects and run their own scripts as hosted CI does.
 - replaced: Hosting all fast checks on GitHub was on main; the owner changed it, because sending each edit there lost the work's own build and made the writer wait for every importer.
 - replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
 
