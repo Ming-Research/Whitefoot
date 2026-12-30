@@ -389,6 +389,7 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
       (R.symbolic source).transfers (R.derives source) → S.actsFormed acts = true)
     (along : AlongFrom R source m prior s f S inputs (some cut) done a held)
     (valid : ValidAs m s f.readAct events (S.applyAll done) a)
+    {aside : List String} (beside : FormsProof.Beside f.readAct aside a.store t)
     (keeps : KeepsReferences (S.applyAll done) f.readAct t a.store) :
     let scope := returnScope posInfo fn stmt f.point.pos f.point.phase []
     let rel := (R.params source).release f.point f.readAct scope
@@ -400,11 +401,12 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     (∀ x ∈ scope, referentBinding x = none) →
     (∀ x ∈ scope, a.place x = some (Place.binding f.readAct x)) →
     (∀ x ∈ scope, ∃ y ∈ last.roots, y.1 = x) →
+    (∀ x ∈ aside, ¬ OpenName x ∧ ∀ y ∈ last.roots, y.1 ≠ x) →
     ∃ b out, AlongFrom R source m prior s f S inputs (some cut) (done ++ acts) b out ∧
       ActsTaken (R.setting source) (S.applyAll done) acts a b held out ∧
       b.place = a.place ∧ b.store = a.store.emptied (rel.map Prod.fst) ∧
-      ValidAs m s f.readAct (events ++ leftOwed strand.reach last f.readAct ctl) last b := by
-  intro scope rel ctl acts last ran edge own places retained
+      RowLeaves m s f.readAct events t last b [] aside (leftOwed strand.reach last f.readAct ctl) := by
+  intro scope rel ctl acts last ran edge own places retained apart
   have noneEnded : endedIn last f.readAct (scope.map (Root.binding f.readAct)) = [] := by
     apply List.eq_nil_iff_forall_not_mem.mpr
     intro root mem
@@ -420,13 +422,18 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
   have mapped : rel.map Prod.fst =
       (releasedRoots (R.params source) f.point scope).map (Place.binding f.readAct) :=
     each.places _ _ _
+  obtain ⟨b, out, after, taken, placed, store, validAfter⟩ :=
+    releases_taken_from writes ready at_ formed ran
+      (fun r => s!"{f.point.pos}.{f.point.phase} {s!"{r} released"}")
+      (releasedRoots (R.params source) f.point scope) (pre := []) along edge
+      (by simpa only [List.append_nil] using valid) keeps
+      (fun x hx => own x (sub x hx)) (fun x hx => places x (sub x hx)) owed
   rw [mapped]
   simp only [ctl, leftOwed, noneEnded]
-  exact releases_taken_from writes ready at_ formed ran
-    (fun r => s!"{f.point.pos}.{f.point.phase} {s!"{r} released"}")
-    (releasedRoots (R.params source) f.point scope) (pre := []) along edge
-    (by simpa only [List.append_nil] using valid) keeps
-    (fun x hx => own x (sub x hx)) (fun x hx => places x (sub x hx)) owed
+  refine ⟨b, out, after, taken, placed, store, validAfter, ?_, fun x hx => .inr (apart x hx),
+    fun _ _ impossible => nomatch impossible⟩
+  rw [owed, consumed_places, store]
+  exact beside_ended _ beside
 
 theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
     (one : stmt.kids.filter (·.prod == "expr") = [expr])

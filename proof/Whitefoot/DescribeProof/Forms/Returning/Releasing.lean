@@ -187,4 +187,14 @@ theorem releases_taken_from {origin : Option (ArrivalAt (R.setting src))}
 
 end Taken
 
+theorem consumed_places (act : ActId) : ∀ rs : List String,
+    (RowEvent.accesses (rs.map (consumed act))).map (·.place) = rs.map (Place.binding act)
+  | [] => rfl
+  | r :: rs => congrArg (Place.binding act r :: ·) (consumed_places act rs)
+
+theorem beside_ended {act : ActId} {aside : List String} : ∀ (ps : List Place) {t t1 : Store}, Beside act aside t t1 →
+    Beside act aside (t.emptied ps) (t1.emptied ps)
+  | [], _, _, h => h
+  | p :: ps, _, _, h => beside_ended ps (sameOn_empty h p)
+
 end Kernel.FormsProof
