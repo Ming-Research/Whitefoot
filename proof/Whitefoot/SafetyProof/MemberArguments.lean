@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.MemberFrames
 import Whitefoot.SafetyProof.MemberOldValue
 import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Expressions.Operations
@@ -365,5 +366,64 @@ theorem borrowedCellWrite {c : MemberCtx} {p : SPos} {r : StrandReach} {own : Ac
   exact (passedCellWrite stmt inside call fn decl effect write whole arg passed referred cell).2
 
 #print axioms borrowedCellWrite
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem seenHome (inside : Option MemberAt) (act : ActId) (x : String)
+    (names : List String) (mem : x ∈ names) :
+    (seenNames inside act names).lookup x = some (homeIn inside act x) := by
+  induction names with
+  | nil => cases mem
+  | cons n names ih =>
+    by_cases same : x = n
+    · subst n
+      simp [seenNames, List.lookup]
+    · change List.lookup x ((n, homeIn inside act n) :: seenNames inside act names) = _
+      rw [RelSubst.lookup_cons_ne same]
+      exact ih ((List.mem_cons.mp mem).resolve_left same)
+
+/-- Statements of a run and independent iterations both take the
+starter's home for a seen name that the member does not keep locally. -/
+theorem launchedCellHome {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    {w : MemberAt} (inside : f.point.inside = some w)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    (seen : x.root ∈ w.seen.map Prod.fst) (shared : w.keeps x.root = false) :
+    w.home f.act x.root = homeIn g.point.inside g.act x.root ∧
+    child.reached (Place.binding (w.home f.act x.root) x.root) = copyPlace (y,0) i := by
+  have table : ∃ names, w.seen = seenNames g.point.inside g.act names := by
+    obtain ⟨actual, _, _, _, _, run | loop⟩ := indexedEntry L batch lookup top atSite
+    · obtain ⟨pos, _, _, _, made⟩ := run
+      obtain ⟨pi, _, ⟨_, _, entry⟩ | entry⟩ := RowReasons.siteMember_entry made
+      · have impossible := inside.symm.trans (congrArg SourcePt.inside entry)
+        cases impossible
+      · have point := inside.symm.trans (congrArg SourcePt.inside entry)
+        rw [DescribeProof.MemberStacks.next_inside] at point
+        rw [Option.some.inj point]
+        exact ⟨namesOutside actual pos pi.here, rfl⟩
+    · obtain ⟨_, _, pi, _, _, _, _, _, _, _, _, _, _, _, entry, _⟩ := loop
+      have point := inside.symm.trans (congrArg SourcePt.inside entry)
+      rw [DescribeProof.MemberStacks.next_inside] at point
+      rw [Option.some.inj point]
+      exact ⟨namesOutside actual (site.first ++ [0])
+        (pi.header.filter (· != loopBinder pi.stmt site.first)), rfl⟩
+  obtain ⟨names, eq⟩ := table
+  rw [eq] at seen
+  have mem : x.root ∈ names := by simpa [seenNames, List.map_map, Function.comp_def] using seen
+  have home : w.home f.act x.root = homeIn g.point.inside g.act x.root := by
+    simp [MemberAt.home, shared, eq, seenHome _ _ _ _ mem]
+  refine ⟨home, ?_⟩
+  rw [home]
+  exact (sourceCopy L batch lookup atSite listed).2.2
+
+#print axioms launchedCellHome
 
 end Kernel.MemberEntry
