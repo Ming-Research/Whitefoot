@@ -2622,6 +2622,7 @@ import Whitefoot.DescribeProof.Expressions.PlaceWalks
 import Whitefoot.DescribeProof.Expressions.ReadsFound
 import Whitefoot.DescribeProof.Expressions.ThroughFound
 import Whitefoot.DescribeProof.Expressions.ExchangeSlots
+import Whitefoot.DescribeProof.Expressions.ExchangeKeys
 import Whitefoot.DescribeProof.Expressions.RunForms
 import Whitefoot.DescribeProof.Expressions.RunTaken
 import Whitefoot.DescribeProof.Expressions.RunParts
