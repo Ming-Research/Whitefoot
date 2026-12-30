@@ -794,15 +794,15 @@ private theorem RowDone.callNoBegin (last : d.node.evs.getLast? = some e)
 theorem RowDone.callTypesKept (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (cut : d.boundary d.node.evs.dropLast before prior) :
     d.R.rootTy d.st.frames d.store = d.R.rootTy d.st.frames before :=
-  (RowShares.boundary_types d.toRowContext (callBeginsNothing (d := d) last callee) d.finalBoundary).trans
-    (RowShares.boundary_types d.toRowContext (callBeginsNothing (d := d) last callee) cut).symm
+  (RowShares.boundary_types d.toRowContext.toInput (callBeginsNothing (d := d) last callee) d.finalBoundary).trans
+    (RowShares.boundary_types d.toRowContext.toInput (callBeginsNothing (d := d) last callee) cut).symm
 
 /-- The roots keep their types through such a node's row. -/
 private theorem spanTypes {i j : Nat} {s u : Store} (noBegin : d.node.beginsAtomic = false)
     (span : CallReplay.Interval d i j s u) :
     d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames s :=
   span.forward (fun t => d.R.rootTy d.st.frames t = d.R.rootTy d.st.frames s) rfl
-    fun x _ _ before => (RowShares.access_types d.toRowContext noBegin x).trans before
+    fun x _ _ before => (RowShares.access_types d.toRowContext.toInput noBegin x).trans before
 
 /-- A reference still held at the call was held before the call's event, with
 the same key sets. -/
@@ -1096,7 +1096,7 @@ private theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
   obtain ⟨z, _, formed, inside, _⟩ := CallAccess.target (r := d.toRowRun)
     (split_last last) cut pending selected matched
   have nf := d.pendingUnfrozen (by rw [pending]; exact List.mem_singleton_self dest)
-  obtain ⟨zout, formed⟩ := RowBinding.boundary_fresh (d := d.toRowContext) cut
+  obtain ⟨zout, formed⟩ := RowBinding.boundary_fresh (d := d.toRowContext.toInput) cut
     (fun _ => d.typesAfter_of) (RowBinding.held_sel shared (RowBinding.boundary_ranges cut) (FirstEvent.access access).1)
     (fun n _ => ((d.comparisonAt cut).2 n).symm) formed inside nf
   have noParts : ∀ t w, StepR.part t w ∉ p.steps := by
@@ -2396,7 +2396,7 @@ private theorem CheckedCall.argumentKeysLive
     | true =>
       rw [(ov_covers_iff.mp hit).1, nf] at frozen
       cases frozen
-  · exact RowKeySets.entry_apart d.toRowContext shared.2.2 a writes entry
+  · exact RowKeySets.entry_apart d.toRowContext.toInput shared.2.2 a writes entry
   rw [stEq] at dep
   have apart {r : RPlace Ty} {l : Loc Ty} {x : Sel} (consumed : (true, r) ∈ e.argPlaces d.context)
       (named : r ∈ e.places) (hl : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) r)
@@ -3160,7 +3160,7 @@ private theorem RowDone.callWrites (d : RowDone C P Ty) {e : Ev Ty} {fa : Nat}
   · exact .inr (.inl ⟨x', own⟩)
   · have places := called_place callee named
     have binder : b ∈ d.b.atomicBinders :=
-      RowKeySets.resolved_state (d := d.toRowContext) (List.dropLast_prefix _)
+      RowKeySets.resolved_state (d := d.toRowContext.toInput) (List.dropLast_prefix _)
         (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) places)
         (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact loc) b lroot
     have start := WriteSource.binder_start d.toRowRun binder
@@ -3230,7 +3230,7 @@ private theorem RowDone.callKeysApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : N
       exact d.toRowContext.entry_unfrozen he cat hz
     · rw [own]; rfl
     · rw [state]; rfl
-  rcases (RowKeySets.boundaries_keyed d.toRowContext shared (RowDone.callNoBegin (d := d) last callee) _ _ _ cut
+  rcases (RowKeySets.boundaries_keyed d.toRowContext.toInput shared (RowDone.callNoBegin (d := d) last callee) _ _ _ cut
       g here valid held before).cases hy with frozen | entry | ⟨k, hk, _, w, vals, reads⟩
   · rw [root, nf] at frozen
     cases frozen
@@ -3267,8 +3267,8 @@ private theorem RowDone.callKeysApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : N
   · have atBoundary := call.rowBefore (d := d) last callee body cut r i p v row
     obtain ⟨l, hl, x, hx, left⟩ := row.operand call good targets (Bool.and_eq_true_iff.mp facts.held).2 atBoundary hq nf
     have factsAt : RowComparison.Facts d.R.tc d.context.proves w d.m.store u d.f.act :=
-      ⟨facts.cells, facts.held, RowKeyEdits.answers_under d.toRowContext vals, fun _ _ _ _ ha hx hy =>
-        RowComparison.compared (RowKeyEdits.comparisons_under d.toRowContext w u (StatesApart.at_boundary d.toRowContext cut)) ha
+      ⟨facts.cells, facts.held, RowKeyEdits.answers_under d.toRowContext.toInput vals, fun _ _ _ _ ha hx hy =>
+        RowComparison.compared (RowKeyEdits.comparisons_under d.toRowContext.toInput w u (StatesApart.at_boundary d.toRowContext.toInput cut)) ha
           (hx.comparedAt roots) (hy.comparedAt roots)⟩
     have place : r.path.subst p ∈ e.places := called_place callee named
     have within : l.extend (r.path.steps.map RowStep.toStepR) ∈
@@ -3396,7 +3396,7 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
       have named := writes_of_rows recorded (List.mem_of_getElem? d.body) (List.mem_of_getElem? d.atNode)
         (Ev.mem_of_getLast? last) sub written'
       exact KeySetCalls.entry_missed shared.2.2 (RowDone.callNoBegin (d := d) last callee) under
-        (RowKeySets.resolved_state (d := d.toRowContext) (List.dropLast_prefix _)
+        (RowKeySets.resolved_state (d := d.toRowContext.toInput) (List.dropLast_prefix _)
           (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (called_place callee named))
           (by rw [stEq]; exact loc')) stored entry
     exact KeySetCalls.argument_missed shared (RowDone.callNoBegin (d := d) last callee) events cut
@@ -4047,7 +4047,7 @@ theorem CheckedCall.entryApart {d : RowDone C P Ty} {cb : Body Ty}
     rowsApartHeld (bindArgs d.store fresh args) cb fresh = true := by
   obtain ⟨_, _, prior, _, cut, good, shared, facts, roots⟩ := d.sharedBeforeLast last
   obtain ⟨params, comp⟩ := d.reached.comparedRows d.body d.atNode d.state last body sub
-  exact h.rowsApart bind params comp good shared facts roots d.grounded (StatesApart.at_boundary d.toRowContext cut)
+  exact h.rowsApart bind params comp good shared facts roots d.grounded (StatesApart.at_boundary d.toRowContext.toInput cut)
     (h.rowBefore (d := d) last callee body cut)
 
 /-- What an entry `r` of the row of the function a call calls lets it write

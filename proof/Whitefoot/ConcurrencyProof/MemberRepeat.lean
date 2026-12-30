@@ -424,7 +424,7 @@ end
 open Lineage HeldLive StrandTrace StrandOrder MemberBeside MemberObjects MemberStands MemberOutside
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : CellDomain}
   {m n N m₁ m₂ : Machine P} {src : StepSource} {s t w v : StrandId} {k l : MemberKey} {x y : Strand P}
   {e e' : Event} {a a' : Access}
 
@@ -510,7 +510,7 @@ theorem Lives.stays {r : Root} (h : Lives m s t r) (good : MemberStands.Good c e
 
 /-- Strands `s` and `t`, under two members of one taken site, are members
 themselves, and each takes a step from `m`. -/
-structure Pair (c : C) (env : Env) (J : Judges Q) (R : Place → Owned → Prop) (m : Machine P)
+structure Pair (c : C) (env : Env) (J : Judges Q) (R : CellDomain) (m : Machine P)
     (w v s t : StrandId) (x y : Strand P) (k l : MemberKey) (m₁ m₂ : Machine P) : Prop where
   law : Law (P := P) c env.unordered J R
   reach : Reaches c env.unordered (Machine.start c) m

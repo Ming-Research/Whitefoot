@@ -1044,6 +1044,11 @@ structure StepsFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judge
   firstFrame : FirstFrameTailsIn c V env m
   names : CopiesUnnamedIn c env m
 
+/-- Index the value domain by the part listed at the launch. The same address
+can have different families in different executions. The original part stays
+the index when a member redirects its accesses to a copy. -/
+abbrev CellDomain := CellPart → Owned → Prop
+
 /-- The values a member's copy of a cell may start from: for an operation, a
 value of the cell's type `T`, and for a mark, a value or none [WAIT-2]. -/
 def Family.Starts (T : Owned → Prop) : Family → Option Held → Prop
@@ -1170,7 +1175,7 @@ of one execution: it runs a member apart from the execution that reaches its
 site. For `SiteCode` it is owed (#2152): `siteCode_touchesAccumulate` gives
 which statements touch a listed cell, and `follow_runs` compares the runs once
 each step is known to be one of those or to touch none. -/
-def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) : Prop :=
+def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : CellDomain) : Prop :=
   ∀ (env : Env) (m m₀ m₁ m₂ : Machine P) (st st₁ : Strand P) (f g : Frame P)
       (callers rest : List (Frame P)) (s' : Store) (accs : List RowEvent)
       (members : List (P × List (String × Held))) (cells : List Cell) (next : P) (k : Nat) (x : CellPart)
@@ -1184,7 +1189,7 @@ def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Pro
     m₁.strand? st.id = some st₁ → st₁.frames = g :: rest →
     g.origin = f.origin ++ [(m.counts f.origin).started + k] → g.act = (g.origin, 0) →
     (∀ e ∈ m₁.trace.toList, ¬ g.origin <+: e.origin) →
-    x.In cells → x.family.Starts (T x.cell) w₁ → x.family.Starts (T x.cell) w₂ →
+    x.In cells → x.family.Starts (T x) w₁ → x.family.Starts (T x) w₂ →
     m₁.store.put x.cell w₁ = some store₁ → m₁.store.put x.cell w₂ = some store₂ →
     StepsAlone c env.inOrder st.id (fun u => ∃ y, u.strand? st.id = some y ∧ rest.length < y.frames.length)
       { m₁ with store := store₁ } m₂ →
@@ -1194,7 +1199,7 @@ def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Pro
         { m₁ with store := store₂ } m₂' ∧
       (∃ st₂', m₂'.strand? st.id = some st₂' ∧ st₂'.frames = rest) ∧ m₂'.trace = m₂.trace ∧
       (∀ q, x.cell.overlaps q = false → m₂'.store.get? q = m₂.store.get? q) ∧
-      x.family.Leaves (T x.cell) w₁ w₂ (m₂.store.get? x.cell) (m₂'.store.get? x.cell)
+      x.family.Leaves (T x) w₁ w₂ (m₂.store.get? x.cell) (m₂'.store.get? x.cell)
 
 -- spec PAR-4 ce48f978ad046b8d
 /-- A row of the operation table with an accumulation identity: its
@@ -1262,7 +1267,7 @@ element of a family may hold nothing: the row need not know which elements an
 array has (`MemberSite.Uses`).
 For `SiteCode` it is owed (#2186); the laws of each listed cell's family are
 proved (`Varied.family_lawful`). -/
-def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) (env : Env)
+def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : CellDomain) (env : Env)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
       (accs : List RowEvent) (members : List (P × List (String × Held))) (cells : List Cell) (next : P)
@@ -1270,10 +1275,10 @@ def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop)
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs (.overlap members cells next) →
-    x.In cells → x.family.Lawful (T x.cell) ∧
-      (x.family.Holds (T x.cell) (s'.get? (st.reached x.cell)) ∨
+    x.In cells → x.family.Lawful (T x) ∧
+      (x.family.Holds (T x) (s'.get? (st.reached x.cell)) ∨
         x.sub ≠ [] ∧ s'.get? (st.reached x.cell) = none) ∧
-      x.EntryTypeAtJoin c env m st cells next (T x.cell)
+      x.EntryTypeAtJoin c env m st cells next (T x)
 
 /-! ## The cells of an actual launch -/
 
@@ -1359,14 +1364,14 @@ that permits the enclosing site must include even a potential mark.
 `CellsLawfulIn` supplies the operation value at the post-row store. All of it
 is asked only of the parts the join may combine (`MemberSite.Uses`). -/
 def MemberSite.Targets (b : MemberSite P) (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) : Prop :=
+    (T : CellDomain) : Prop :=
   (∀ x z : CellPart, b.Uses c env x → b.Uses c env z → x ≠ z →
     (b.starter.reached x.cell).overlaps (b.starter.reached z.cell) = false) ∧
   ∀ x : CellPart, b.Uses c env x →
     (match x.family with
-     | .mark v => T x.cell v ∧
+     | .mark v => T x v ∧
        (b.store.get? (b.starter.reached x.cell) = none ∨
-         ∃ w, b.store.get? (b.starter.reached x.cell) = some (.owned w) ∧ T x.cell w)
+         ∃ w, b.store.get? (b.starter.reached x.cell) = some (.owned w) ∧ T x w)
      | .op _ _ => True) ∧
     ∀ a ∈ x.reductionAccesses b.starter.reach,
       LocalTo [b.before.store] b.frame.act b.starter.reach.redirect a.place ∧
@@ -1374,20 +1379,20 @@ def MemberSite.Targets (b : MemberSite P) (c : C) (env : Env) (V : Views Q) (den
       EnclosingCover V den b.before b.frame.origin a
 
 theorem MemberSite.targets_none {b : MemberSite P} (none_ : b.cells = []) {c : C} {env : Env} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} : b.Targets c env V den T :=
+    {den : Denotes Q} {T : CellDomain} : b.Targets c env V den T :=
   ⟨fun _ _ h => absurd h (uses_none none_), fun _ h => absurd h (uses_none none_)⟩
 
 /-- Change only the initial copies. Include the actual launch verbatim:
 rewriting an unchanged binding can reorder the store's roots. A family's copy
 keeps each element's payload slot. A map entry can exist but refuse a scalar write. -/
-def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y : StrandId)
+def MemberSite.CopyStarts (b : MemberSite P) (T : CellDomain) (y : StrandId)
     (s : Store) : Prop :=
   (s = b.start.store ∨ ∃ init : Nat → Option Held,
     s = (List.range b.cells.length).foldl (fun store i =>
       store.setRoot (copyPlace (y, 0) i).root (init i)) b.start.store) ∧
   ∀ x : CellPart, x.In b.cells →
     let w := s.get? (x.copy (y, 0))
-    x.family.Starts (T x.cell) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T x.cell v) ∧
+    x.family.Starts (T x) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T x v) ∧
       (x.sub = [] ∨ s.placeExists (x.copy (y, 0)) = true ∧ s.selectsEntry (x.copy (y, 0)) = none)
 
 /-- A child leaves the starter's target alone. For an access under its
@@ -1418,7 +1423,7 @@ the record and trace of one that went on (`endsStarters`,
 under one of the places the cell stands for. At return each copy has the same
 contribution in both runs, including no mark. Neither run performs a join. -/
 def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
-    (T : Place → Owned → Prop) : Prop :=
+    (T : CellDomain) : Prop :=
   ∀ y k, (y, k) ∈ b.start.members → (y, k) ∉ b.before.members →
     (∀ x : CellPart, x.In b.cells → b.start.store.get? (x.copy (y, 0)) = x.family.initialCopy) ∧
     b.CopyStarts T y b.start.store ∧
@@ -1437,7 +1442,7 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
         (∀ st, u.strand? y = some st → st.completed = true →
           ∀ x : CellPart, x.In b.cells →
             let p := x.copy (y, 0)
-            x.family.Leaves (T x.cell) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p))
+            x.family.Leaves (T x) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p))
 
 /-- Every handle the store holds names a live object [EXEC-2]: no step
 installs a handle of an object whose life has ended. Counting live
@@ -1489,7 +1494,7 @@ structure CleanupOwned (m : Machine P) : Prop where
 /-- The source premises specific to the member simulation. Each ranges
 over launches or ownership facts of the prefix at hand. -/
 structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) : Prop where
+    (T : CellDomain) (m : Machine P) : Prop where
   separation : SeparationSound J V den
   obligations : ObligationsSound c J V den env m
   permitted : PermittedChoice J V env
@@ -1542,7 +1547,7 @@ before, and which site that is depends on the execution: another order of the
 shared effects may give a context another value to branch on. So one view of
 a key need not fit every execution (`Fixtures/ConcurrencyCounterexamples.lean`,
 `orderedSite`). -/
-def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
+def ChoiceFaithful (c : C) (env : Env) (J : Judges Q) (T : CellDomain) : Prop :=
   ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
     (∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m) ∧
       ∀ s why, stepStrand c env' m s ≠ .stop (.stuck why)
@@ -1577,7 +1582,7 @@ theorem Env.Within.trans {a b d : Env} (h : a.Within b) (h' : b.Within d) : a.Wi
     h.maps.trans h'.maps⟩
 
 theorem ChoiceFaithful.within {C P Q : Type} [Code C P] {c : C} {env env' : Env} {J : Judges Q}
-    {T : Place → Owned → Prop} (h : ChoiceFaithful (P := P) c env J T) (w : env'.Within env) :
+    {T : CellDomain} (h : ChoiceFaithful (P := P) c env J T) (w : env'.Within env) :
     ChoiceFaithful (P := P) c env' J T :=
   fun e m we r => h e m (we.trans w) r
 
@@ -1735,7 +1740,7 @@ that no member ends a handle of a shared object it was given
 the state (`Fixtures/CleanupTransfer.lean`, `closesSee`). -/
 def PermissionKeepsInOrder : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop),
+    (T : CellDomain),
     ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
     (∀ m, Reaches c env.inOrder (Machine.start c) m → Final c env.inOrder m → MembersReturned m →
       ∃ m', Reaches c env (Machine.start c) m' ∧ Final c env m' ∧ SameStore m.store m'.store ∧
@@ -1771,7 +1776,7 @@ passes the site's join. [PAR-2]'s state-place observables are the state the
 join publishes. -/
 def HostEffectsFollowSharedState : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (m : Machine P),
+    (T : CellDomain) (m : Machine P),
     ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
     Reaches c env (Machine.start c) m → OrdersCover env m →
     ¬ HostTerminated m →
@@ -1811,7 +1816,7 @@ allows, since [HOST-1] lets an independent member's host effects come while
 an earlier member never completes. -/
 def NonCompletingIteration : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (m : Machine P),
+    (T : CellDomain) (m : Machine P),
     ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
     Reaches c env (Machine.start c) m → OrdersCover env m →
     ¬ HostTerminated m → Final c env m → (m.ended = none → m.OwesNothing) → ¬ m.Settled →
@@ -1865,7 +1870,7 @@ execution is observable [EXEC-7]: after the termination no strand takes a step
 that could read what the members left in the store. -/
 def TerminatedFollowsInOrder : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (m : Machine P),
+    (T : CellDomain) (m : Machine P),
     ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
     Reaches c env (Machine.start c) m → OrdersCover env m →
     HostTerminated m →

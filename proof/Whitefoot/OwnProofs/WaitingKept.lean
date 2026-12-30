@@ -432,7 +432,7 @@ theorem respects (d : RowDone C P Ty) : Respects d (limits d) where
   kept _ h := h.2
   apart _ h := h.2
 
-theorem chain (d : RowDone C P Ty) : Chain (limits d) d.R.tc (startTy d.toRowContext) d.m.store d.store :=
+theorem chain (d : RowDone C P Ty) : Chain (limits d) d.R.tc (startTy d.toRowContext.toInput) d.m.store d.store :=
   final_chain (respects d)
 
 /-- A whole root the row's activation does not own is kept: it has no proper
@@ -452,19 +452,19 @@ theorem kept_of_apart (h : (limits d).apart q) : (limits d).kept q :=
 the row keeps it, it has a typed position, and it holds no value whose
 release does work unless it held it before. -/
 def Left (d : RowDone C P Ty) (q : Place) : Prop :=
-  (limits d).kept q ∧ (∃ t, typedAt d.R.tc d.m.store (startTy d.toRowContext) t q = true) ∧
+  (limits d).kept q ∧ (∃ t, typedAt d.R.tc d.m.store (startTy d.toRowContext.toInput) t q = true) ∧
     ((limits d).apart q ∨ ∀ v, d.store.get? q = some v → v.releaseWork = false)
 
-theorem Left.typed (h : Left d q) : ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext) t q = true := by
+theorem Left.typed (h : Left d q) : ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext.toInput) t q = true := by
   obtain ⟨kept, ⟨t, typed⟩, _⟩ := h
   exact ⟨t, (chain d).typed kept typed⟩
 
 /-- A root has the same declared type when the row ends, where the row begins no
 statement on a state. -/
 theorem end_types {x : Root} (state : ∀ o, x = .state o → d.node.beginsAtomic = false) :
-    d.R.rootTy d.st.frames d.store x = startTy d.toRowContext x := by
+    d.R.rootTy d.st.frames d.store x = startTy d.toRowContext.toInput x := by
   cases root : x with
-  | state o => exact congrFun (RowShares.boundary_types d.toRowContext (state o root) d.finalBoundary) _
+  | state o => exact congrFun (RowShares.boundary_types d.toRowContext.toInput (state o root) d.finalBoundary) _
   | _ => exact RowShares.rootTy_off_state d.R d.st.frames d.m.store d.store (fun _ h => by cases h)
 
 /-! ## A frame that waits below the running one -/
@@ -589,7 +589,7 @@ theorem entry_kept (apart : rowsApartHeld d.m.store b g.act = true) (wf : heldWe
 /-- What a valid reference of the frame selects is kept, and so are the slots
 of its range's base. -/
 theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {w : RowSelection Ty}
-    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext) b z) :
+    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext.toInput) b z) :
     (∀ q ∈ w.targets, (limits d).kept q) ∧ ∀ q ∈ w.held.base, (limits d).kept (q.below [Layout.slots]) := by
   obtain ⟨root, targets, _, _, qualified, _⟩ := known
   obtain ⟨types, base⟩ := RowEditAccess.targets_typed targets qualified
@@ -693,7 +693,7 @@ frame may write; one a dependency of the variable selects has such a type, and
 no place the frame above writes structurally covers it. -/
 theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held} {ts : List Place}
     (root : d.m.store.root? (.binding g.act z.name) = some v) (ht : v.targets = some ts) {G : TargetMap}
-    (share : frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) {y : Place}
+    (share : frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a) {y : Place}
     (hy : y ∈ v.selectors) : (limits d).kept (y.below [Layout.slots]) := by
   obtain ⟨_, keys, passed⟩ := share
   have foot : Foot d.R (g :: rest) y.root :=
@@ -713,21 +713,21 @@ theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
 
 /-- A binding declared for a value has its declared type on the stack. -/
 theorem own_type {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) :
-    startTy d.toRowContext (.binding g.act x) = some t := by
+    startTy d.toRowContext.toInput (.binding g.act x) = some t := by
   refine root_suffix d.reached (strand (d := d)) h.suf ?_
   simp [SeqRun.rootTy, stackRootTy, h.waits.point, h.waits.body, decl]
 
 theorem own_typed {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) (s : Store) :
-    typedAt d.R.tc s (startTy d.toRowContext) t (Place.binding g.act x) = true := by
+    typedAt d.R.tc s (startTy d.toRowContext.toInput) t (Place.binding g.act x) = true := by
   simp [typedAt, Place.binding, h.own_type decl, typeUnder, Place.covers]
 
 /-- A binding declared for a value of a primitive type has no typed place
 strictly inside it. -/
 theorem primitive_whole {x : String} {u t : Ty} (decl : b.decl? x = some (u, .own))
     (prim : d.R.tc.primitive u = true) (root : q.root = .binding g.act x) {s : Store}
-    (typed : placeTyped d.R.tc s (startTy d.toRowContext) t q = true) : q = Place.binding g.act x := by
+    (typed : placeTyped d.R.tc s (startTy d.toRowContext.toInput) t q = true) : q = Place.binding g.act x := by
   have nc : ∀ c, q.root ≠ .constant c := fun c eq => by rw [root] at eq; cases eq
-  have address : RowEdit.Placed d.R.tc s (startTy d.toRowContext) q :=
+  have address : RowEdit.Placed d.R.tc s (startTy d.toRowContext.toInput) q :=
     (Bool.or_eq_true_iff.mp typed).imp (fun typed => ⟨t, CallFill.address_of_typed nc
       (RowEdit.typedAt_some nc (by rw [root]; rfl) typed) typed⟩) (wordPos_of_typed nc)
   have whole := CallFill.address_of_typed (fun c eq => by cases eq)
@@ -748,7 +748,7 @@ theorem dest_left (hq : q ∈ above.dests) (nf : q.root.isFrozen = false) {t : T
     (typed : typedAt d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t q = true) : Left d q := by
   have foot := dest_foot d.reached d.running h.suffix hq nf typed
   have out := h.outside foot
-  have typed' : typedAt d.R.tc d.m.store (startTy d.toRowContext) t q = true := by
+  have typed' : typedAt d.R.tc d.m.store (startTy d.toRowContext.toInput) t q = true := by
     rw [EntriesTyped.typedAt_root (suffix_root d.reached (strand (d := d)) h.suf typed)]
     exact typed
   by_cases prot : q ∈ protectedDest d.R.tc b g.act above.dests
@@ -772,7 +772,7 @@ theorem dest_left (hq : q ∈ above.dests) (nf : q.root.isFrozen = false) {t : T
       · exact same
       · rw [ov_overlaps_of_root same] at over
         cases over
-    obtain ⟨o, mem, rfl, _⟩ := entry_hole d.toRowContext he writes selected []
+    obtain ⟨o, mem, rfl, _⟩ := entry_hole d.toRowContext.toInput he writes selected []
     have oroot : o.root = .binding g.act x :=
       (ov_covers_iff.mp (ov_covers_trans (ov_covers_below o _) cover)).1.symm.trans proot
     obtain ⟨t', fit, typedO⟩ := entry_end d mem
@@ -784,7 +784,7 @@ theorem dest_left (hq : q ∈ above.dests) (nf : q.root.isFrozen = false) {t : T
     have addressO := CallFill.address_of_typed (fun c eq => by cases eq)
       (by rw [show (Place.binding g.act x).root = .binding g.act x from rfl, h.own_type decl]; rfl)
       ((Bool.or_eq_true_iff.mp typedO).resolve_right (by
-        rw [show wordTyped d.R.tc d.store (startTy d.toRowContext) t' (Place.binding g.act x) = false from wordTyped_root]
+        rw [show wordTyped d.R.tc d.store (startTy d.toRowContext.toInput) t' (Place.binding g.act x) = false from wordTyped_root]
         simp))
     obtain rfl := Option.some.inj (addressO.symm.trans addressQ)
     have law := lawful d.toRowWhole
@@ -819,7 +819,7 @@ theorem dest_left (hq : q ∈ above.dests) (nf : q.root.isFrozen = false) {t : T
     | true => exact (hit ⟨p, entry, nc, over⟩).elim
 
 /-- A valid reference is held by a binding that is not live. -/
-theorem holder_dead (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
+theorem holder_dead (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true)
     {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : z.name ∉ a.live := by
   obtain ⟨G, share⟩ := share
   rcases RowShares.witness_of_shared share mem valid with ⟨_, _, _, ref⟩ | ⟨w, known, _⟩
@@ -876,7 +876,7 @@ theorem paths {z : Holder Ty} (mem : z ∈ a.holders) {l : Loc Ty} (hl : l ∈ z
 /-- No edit of the row is in a binding a valid reference of the frame is read
 through. -/
 theorem still_read {z : Holder Ty} (mem : z ∈ a.holders) {w : RowSelection Ty}
-    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext) b z) :
+    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext.toInput) b z) :
     ∀ n ∈ readThrough z.name w.loc.root, (limits d).still (.binding g.act n) :=
   WaitingKept.still_read (fun _ ref => h.still (h.ref_dead ref))
     (fun _ q _ root => (reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl).read)
@@ -899,12 +899,12 @@ theorem start_ranges : rangesWellFormed d.m.store = true := by
 
 /-- What a valid reference of the frame selects it selects after the row as
 well. -/
-theorem known_after (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a)
+theorem known_after (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
-    (∃ w : RowSelection Ty, w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext) b z ∧
-      w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d.toRowContext) b z) ∨
+    (∃ w : RowSelection Ty, w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext.toInput) b z ∧
+      w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d.toRowContext.toInput) b z) ∨
     ∃ G v, d.m.store.root? (.binding g.act z.name) = some v ∧ v.intoFrozen = true ∧ b.isRef z.name = true ∧
-      FrozenAt d.R.tc (d.R.val d.m g) d.store (startTy d.toRowContext) b g.act G z v := by
+      FrozenAt d.R.tc (d.R.val d.m g) d.store (startTy d.toRowContext.toInput) b g.act G z v := by
   obtain ⟨G, full⟩ := share
   rcases RowShares.witness_of_shared full.1 mem valid with ⟨v, root, inside, ref⟩ | ⟨w, known, _⟩
   · obtain ⟨ts, targets⟩ : ∃ ts, v.targets = some ts := by
@@ -921,7 +921,7 @@ theorem known_after (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store
 
 /-- A valid reference of the frame and one of its locations, which selects after
 the row what it did; the row keeps the places. -/
-theorem holds_after (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a)
+theorem holds_after (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : ∃ v ts u,
       d.m.store.root? (.binding g.act z.name) = some v ∧ d.store.root? (.binding g.act z.name) = some v ∧
         v.targets = some ts ∧ b.decl? z.name = some (u, .ref) ∧ (∀ q ∈ ts, (limits d).kept q) ∧
@@ -941,17 +941,17 @@ theorem holds_after (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store
 
 /-- The edits of the row respect what the frame must keep. -/
 theorem carries (left : ∀ q ∈ L, Left d q)
-    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a)
+    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup)
-    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true) :
-    Carries (limits d) d.R.tc (d.R.val d.m g) (startTy d.toRowContext) (d.R.rootTy d.st.frames d.store) d.m.store d.store
+    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true) :
+    Carries (limits d) d.R.tc (d.R.val d.m g) (startTy d.toRowContext.toInput) (d.R.rootTy d.st.frames d.store) d.m.store d.store
       d.m.trace (d.m.afterRow d.strand d.store d.events).trace b g.act a L (d.ctl.pendingDest ++ L) := by
   have after := fun (z : Holder Ty) (mem : z ∈ a.holders) (valid : z.invalid = none) => h.holds_after share mem valid
   obtain ⟨G, full⟩ := share
   unfold frameAgrees at old
   simp only [Bool.and_eq_true] at old
   obtain ⟨⟨⟨_, own⟩, ⟨rows, _⟩, wf⟩, _⟩ := old
-  have holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext) t q = true := fun q hq => (left q hq).typed
+  have holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext.toInput) t q = true := fun q hq => (left q hq).typed
   exact {
     law := lawful d.toRowWhole
     chain := chain d
@@ -1009,9 +1009,9 @@ theorem carries (left : ∀ q ∈ L, Left d q)
 /-- The frame agrees with its state after the row, but at the places written
 later. -/
 theorem agrees (left : ∀ q ∈ L, Left d q)
-    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a)
+    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup)
-    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true) :
+    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store (d.m.afterRow d.strand d.store d.events).trace
       (d.R.rootTy d.st.frames d.store) b g.act (d.ctl.pendingDest ++ L) [] a = true :=
   (h.carries left share nd old).agrees old
@@ -1021,7 +1021,7 @@ theorem agrees (left : ∀ q ∈ L, Left d q)
 /-- No valid reference of the frame selects a place strictly inside one the
 row's control writes later. -/
 theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {w : RowSelection Ty}
-    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext) b z) (hq : q ∈ d.ctl.pendingDest) :
+    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext.toInput) b z) (hq : q ∈ d.ctl.pendingDest) :
     w.held.selectsInside q = false := by
   obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
   obtain ⟨root, targets, _, _, qualified, _⟩ := known
@@ -1100,7 +1100,7 @@ theorem position (hq : q ∈ above.dests) {t : Ty}
 /-- The frame still protects its references and return places for the frames
 above it. -/
 theorem pending {holes : List Place}
-    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
+    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true)
     (old : d.R.PendingHeld d.m g rest (holes ++ above.dests) above) :
     (d.R.valuedAt d.m).PendingHeld (d.m.afterRow d.strand d.store d.events) g rest
       (d.ctl.pendingDest ++ holes ++ above.dests) above := by

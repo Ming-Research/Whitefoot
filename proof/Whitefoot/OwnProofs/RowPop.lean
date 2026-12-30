@@ -8,7 +8,7 @@ import Whitefoot.OwnProofs.RowPrefixes
 namespace Kernel.RowPop
 open Joins RowComparison
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowInput C P Ty}
   {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
   {G : TargetMap} {h : Holder Ty} {y : Sel}
 
@@ -107,7 +107,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
   by_cases word : ∃ i < Layout.slots, y = .one (k.window.below [i])
   · exact .inl word
   refine .inr ?_
-  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 k.len).2 _ _ _ k.lenEvent
+  have facts := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 k.len).2 _ _ _ k.lenEvent
   obtain ⟨fresh, wt, storage⟩ := window_typed k facts.2.2.2.1
   obtain ⟨roots, held, grounds⟩ := facts.2.2.2.2
   rw [k.lenStore] at roots held grounds
@@ -128,7 +128,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     exact Option.some.inj selectedAtEntry
   subst y'
   have cells := RowEditAccess.lawful d
-  have answers := d.reached.known.answers d.strand d.st d.f d.fn d.j d.running d.point _ (KeyVals.refl _)
+  have answers := d.answers d.strand d.st d.f d.fn d.j d.running d.point _ (KeyVals.refl _)
   have entryHeld := d.agrees
   simp only [frameAgrees, Bool.and_eq_true] at entryHeld
   have comp := rowComparisonSound Ty d.context (d.R.val d.m d.f) d.m.store s d.f.act
@@ -183,12 +183,17 @@ private theorem adjacent_store {x prev : RowAccess d.toRowRun}
   exact Option.some.inj ((x.path.storeBefore (point := d.f.point)).symm.trans after)
 
 /-- Accesses at one index of the row are one access. -/
-theorem matching_access {x z : RowAccess d.toRowRun}
+theorem matching_access_run {row : RowRun C P Ty} {x z : RowAccess row}
     (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses z.prior).length) :
     x.before = z.before ∧ x.access = z.access := by
   have access := x.traceAccess
   rw [index] at access
-  exact ⟨(x.path.same_cut d.f.point z.path index).1, Option.some.inj (access.symm.trans z.traceAccess)⟩
+  exact ⟨(x.path.same_cut row.f.point z.path index).1, Option.some.inj (access.symm.trans z.traceAccess)⟩
+
+theorem matching_access {x z : RowAccess d.toRowRun}
+    (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses z.prior).length) :
+    x.before = z.before ∧ x.access = z.access :=
+  matching_access_run index
 
 /-- An end take consumes a slot of its window. -/
 theorem take_below (k : d.toRowRun.TakeAccesses pre p dest s prior) :
@@ -454,7 +459,23 @@ theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior) :
   obtain ⟨t, storage⟩ := Option.isSome_iff_exists.mp base
   exact ⟨t, (d.storage_after (window_unfrozen k)).symm.trans storage⟩
 
-theorem rowPopShares : RowPopShares := by
+theorem rowPopSharesFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty)
+    (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
+    (x : RowAccess d.toRowRun) (sa : SAccess Ty) (h : Holder Ty) (w : RowSelection Ty),
+    let val := d.R.val d.m d.f
+    let a := (d.captures pre).input
+    d.boundary pre s prior → d.prefixFacts pre s prior →
+    x.atEvent pre e sa → x.factsAt sa →
+    (∃ p dest, e = .pop p dest ∧ sa.kind ≠ .read ∧ sa.place ≠ none) →
+    CompareAt d.context val d.m.store x.before d.f.act →
+    (d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
+      ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n) →
+    targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
+    h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →
+    w.Witness d.R.tc val d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h →
+    x.KeepsPath h w ∧ w.observations d.R.tc val d.f.act G x.before x.after x.access ∧
+    w.Witness d.R.tc val d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h := by
   intro C P Ty _ _ d pre e s prior G x sa h w
   dsimp only
   intro boundary _ atEvent facts edit _ roots shared member survives valid _ witness
@@ -516,6 +537,10 @@ theorem rowPopShares : RowPopShares := by
       (slots_aside eq aside)
       (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage,
         storage_excluded witness.1.2.1 (RowEdit.known_outside witness.1 fun _ => rfl) witness.1.2.2.2.1 witness.reads hd nd aside⟩)))
+
+theorem rowPopShares : RowPopShares := by
+  intro C P Ty _ _ d
+  exact rowPopSharesFromInput C P Ty d.toInput
 
 /-- An end take's two window edits keep every selection of a holder the take
 leaves valid whose known path takes no referent step, beside the witness the

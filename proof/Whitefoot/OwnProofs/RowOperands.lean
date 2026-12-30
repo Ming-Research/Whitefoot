@@ -1082,7 +1082,7 @@ theorem moved_place {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)
     p ∈ (Ev.call fn args writes dest tl).places :=
   List.mem_append_right writes (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
 
-theorem args_clean (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+theorem args_clean (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) :
     (RowEditEvents.argsFrom d.context args (pre.foldl (fun s e => (evStep d.context s e).1) d.input) []).2
@@ -1099,7 +1099,7 @@ theorem args_clean (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} 
   exact (List.append_eq_nil_iff.mp clean).1
 
 /-- A moved operand of a self-call is a place of an own-mode binding. -/
-theorem moved_owner (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+theorem moved_owner (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) {p : RPlace Ty}
     (mem : Arg.own (.use p .move) ∈ args) : (∃ y, ownRoot d.context p = some y) ∧ .content ∉ p.steps := by
@@ -1114,7 +1114,7 @@ theorem moved_owner (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
   exact consumed_owner (place_not_state d.toRowRun callMem places) (useLeaf_move_clean leaf)
 
 /-- The holder of a self-call's reference argument is valid at the event's input. -/
-theorem holder_valid (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+theorem holder_valid (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) {p : RPlace Ty}
     (mem : Arg.ref p ∈ args) :
@@ -1134,7 +1134,7 @@ theorem holder_valid (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat
 
 /-- One access of a self-call's event reads or consumes an own-mode binding of
 the activation. -/
-theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+theorem call_access (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) (x : RowAccess d.toRowRun)
     (lo : (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length)
@@ -1186,7 +1186,7 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
             rfl nd nc walk
           exact ⟨y, RowEditEvents.isOwn_decl own, under_places inside placed⟩
 
-theorem tail_total (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+theorem tail_total (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (hpost : ∀ x ∈ post, x.isScopeExit = true) :
@@ -1198,7 +1198,7 @@ theorem tail_total (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} 
 
 /-- The stores from the event's input to the row's end agree but at the
 activation's `Written` bindings. -/
-theorem agree_chain (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+theorem agree_chain (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (total : (RowEvent.accesses d.events).length = (d.captures pre).accesses +
@@ -1230,7 +1230,7 @@ theorem agree_chain (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
     · rw [root]
       exact fun e => hR y written e.symm
 
-theorem agree_between (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
+theorem agree_between (d : RowInput C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : List String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (total : (RowEvent.accesses d.events).length = (d.captures pre).accesses +
@@ -1260,7 +1260,7 @@ theorem find_congr {α : Type} {f g : α → Bool} (xs : List α)
 /-- The declared types of a stack's roots agree in stores that agree but at
 the running activation's `Written` bindings: an atomic statement's binding,
 which types an object's state, is a reference variable. -/
-theorem rootTy_agree (d : RowContext C P Ty) {s u : Store} (agree : Agree d.b d.f.act s u) :
+theorem rootTy_agree (d : RowInput C P Ty) {s u : Store} (agree : Agree d.b d.f.act s u) :
     d.R.rootTy d.st.frames s = d.R.rootTy d.st.frames u := by
   have unique := framesDistinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running
   funext r

@@ -424,9 +424,9 @@ theorem compared_under (I : Inside d pre post e) {v : Valuation} (vals : KeyVals
     (hy : RowComparison.Selected d.R.tc v I.s₁ d.f.act G r y) :
     RowComparison.Compares d.R.tc d.context.proves l r x y := by
   have cells : LawfulCells d.R.tc := law d
-  have answers := RowKeyEdits.answers_under I.S.row vals
-  have compared := (RowKeyEdits.compare_under I.S.row vals (standing_ranges I).1 (standing_ranges I).2
-    (StatesApart.at_boundary I.S.row I.S.row.finalBoundary)).1
+  have answers := RowKeyEdits.answers_under I.S.row.toInput vals
+  have compared := (RowKeyEdits.compare_under I.S.row.toInput vals (standing_ranges I).1 (standing_ranges I).2
+    (StatesApart.at_boundary I.S.row.toInput I.S.row.finalBoundary)).1
   have facts : RowComparison.Facts d.R.tc d.context.proves v d.m.store I.s₁ d.f.act :=
     ⟨cells, (standing_ranges I).2, answers, fun _ _ _ _ ha hx hy =>
       compared _ _ _ _ ha (hx.comparedAt (standing_ranges I).1) (hy.comparedAt (standing_ranges I).1)⟩

@@ -110,7 +110,7 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
     rintro e he n p guard rfl
     have goes := S.goes _ he
     simp [Ev.endsStep] at goes
-  rcases FrozenBindings.KeysOf.cases (RowKeySets.boundaries_keyed S.row shared quiet pre d.store d.events
+  rcases FrozenBindings.KeysOf.cases (RowKeySets.boundaries_keyed S.row.toInput shared quiet pre d.store d.events
       S.row.finalBoundary g mem' valid w.held root₁) hk with frozen | entry | ⟨k, hk, _, v, _, sel⟩
   · rw [root] at frozen
     cases frozen

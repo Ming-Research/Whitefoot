@@ -95,7 +95,7 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
     fun c eq => not_constant d write c ((ov_covers_iff.mp cover).1.symm.trans eq)
   obtain ⟨_, whole, _⟩ := S.entry_at hole
   have part := EntriesTyped.typed_of_address address (EntriesTyped.occupied whole)
-  obtain ⟨x, t0, v, param, row, saved, target⟩ := EntryOccupancy.entry_parts S.row hole
+  obtain ⟨x, t0, v, param, row, saved, target⟩ := EntryOccupancy.entry_parts S.row.toInput hole
   have saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v := saved
   obtain ⟨r, path⟩ := l
   rcases rel_nil_or_snoc path with rfl | ⟨q, i, rfl⟩
@@ -103,33 +103,33 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
   simp only [(rel_snoc_last q i).2] at parent
   have over : (⟨r, q⟩ : Place).covers ⟨r, q ++ [i]⟩ = true := ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩
   -- the type it had on entry
-  obtain ⟨t, start⟩ := RowKept.entry_placed (EntriesTyped.inputFacts S.row).2.1 param row
+  obtain ⟨t, start⟩ := RowKept.entry_placed (EntriesTyped.inputFacts S.row.toInput).2.1 param row
     (q := ⟨r, q ++ [i]⟩) (by
       show _ ∈ heldTargets d.m.store (.binding d.f.act (entryName x))
       unfold heldTargets
       rw [saved]
       exact target)
-  have placed : placeTyped d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true :=
+  have placed : placeTyped d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true :=
     start.elim placeTyped_of_typed fun word => placeTyped_of_word word.2
   -- the row keeps it, and keeps the map a map
   obtain ⟨types, words, back⟩ :
-      (typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        typedAt d.R.tc d.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
-      (wordTyped d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        wordTyped d.R.tc d.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
+      (typedAt d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true →
+        typedAt d.R.tc d.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true) ∧
+      (wordTyped d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true →
+        wordTyped d.R.tc d.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true) ∧
       ((∃ x, d.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) →
         ∃ x, d.m.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) := by
     refine S.row.toRowRun.boundary_invariant (Q := fun w =>
-      (typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        typedAt d.R.tc w (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
-      (wordTyped d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        wordTyped d.R.tc w (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
+      (typedAt d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true →
+        typedAt d.R.tc w (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true) ∧
+      (wordTyped d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true →
+        wordTyped d.R.tc w (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true) ∧
       ((∃ x, w.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) →
         ∃ x, d.m.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers)) ⟨id, id, id⟩ (fun a before => ?_) S.row.finalBoundary
     rcases RowKept.edit_of_advance a.advance with eq | ⟨wr, edit, nc⟩
     · rw [← eq]
       exact before
-    · have safe := EntriesTyped.protected_write S.row row saved target placed a wr nc
+    · have safe := EntriesTyped.protected_write S.row.toInput row saved target placed a wr nc
       refine ⟨fun h => edit.typed safe (before.1 h), fun h => edit.word safe (before.2.1 h), fun ⟨x, keyed, num⟩ =>
         before.2.2 ?_⟩
       have head := edit.head (q := ⟨r, q⟩) (safe _ over (by simp))
@@ -138,9 +138,9 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
       cases head with
       | same => exact ⟨x, rfl, num⟩
       | keyed kept => exact ⟨_, rfl, kept.symm.trans num⟩
-  have rooted : d.R.rootTy d.st.frames d.store = RowKept.startTy S.row :=
+  have rooted : d.R.rootTy d.st.frames d.store = RowKept.startTy S.row.toInput :=
     (RowFormedStep.before_none S.no_holes S.row.finalBoundary S.begins_nothing S.sound.shaped).types
-  have typed : typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true ∧ t = u := by
+  have typed : typedAt d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true ∧ t = u := by
     rcases start with typed | ⟨_, word⟩
     · have now : typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t ⟨r, q ++ [i]⟩ = true := by
         rw [rooted]
@@ -211,7 +211,7 @@ theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {now : Stor
   · have write := WriteSource.entry_place mem writes hz
     have fixed : ∀ c, W.root ≠ .constant c :=
       fun c eq => not_constant d write c ((ov_covers_iff.mp cover).1.symm.trans eq)
-    obtain ⟨q, hole, above, _⟩ := RowKept.entry_covered S.row mem writes hz cover
+    obtain ⟨q, hole, above, _⟩ := RowKept.entry_covered S.row.toInput mem writes hz cover
     by_cases eq : q = W
     · subst eq
       exact target_entry S hole write cover address deep parent

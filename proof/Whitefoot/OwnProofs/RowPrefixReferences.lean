@@ -239,7 +239,7 @@ private theorem formation_shape {val : Valuation} {s : Store} {act : ActId}
 end
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowInput C P Ty}
 
 private theorem event_access {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (position : x.atEvent pre e sa) : ∃ post, d.node.evs = pre ++ e :: post ∧
@@ -326,7 +326,7 @@ theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
     · exact put_other write other
 
 /-- An access leaves the binding that holds what a parameter was passed. -/
-theorem entry_binding (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (name : String) :
+theorem entry_binding (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (name : String) :
     x.after.root? (.binding d.f.act (entryName name)) = x.before.root? (.binding d.f.act (entryName name)) := by
   cases h : x.access.writes with
   | true => exact advance_other x.advance (Ne.symm (not_entry h name))
@@ -335,20 +335,20 @@ theorem entry_binding (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (name :
     rcases x with ⟨row, s, prior, acc, added, next, t, path, adv, rest⟩
     cases adv <;> simp_all
 
-private theorem entry_selection (d : RowContext C P Ty) (x : RowAccess d.toRowRun)
+private theorem entry_selection (d : RowInput C P Ty) (x : RowAccess d.toRowRun)
     (before : ∀ name, rootSel x.before d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) :
     ∀ name, rootSel x.after d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
   intro name
   simpa only [rootSel, entry_binding d x name] using before name
 
-private def Facts (d : RowContext C P Ty) (s : Store) : Prop :=
+private def Facts (d : RowInput C P Ty) (s : Store) : Prop :=
   (∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
   heldWellFormed s d.f.act = true
 
-private abbrev Earlier (d : RowContext C P Ty) (n : Nat) :=
+private abbrev Earlier (d : RowInput C P Ty) (n : Nat) :=
   ∀ j ≤ n, ∀ s, d.snapshot j = some s → Facts d s
 
-private theorem entry_facts (d : RowContext C P Ty) : Facts d d.m.store := by
+private theorem entry_facts (d : RowInput C P Ty) : Facts d d.m.store := by
   have h := d.agrees
   simp only [frameAgrees, Bool.and_eq_true] at h
   exact ⟨fun _ => rfl, h.1.2.2⟩
@@ -666,7 +666,7 @@ theorem claim_owned (x : RowAccess d.toRowRun) (h : Held) (claim : x.access.clai
   have checked := d.claims x.access (some h) (by simp [final, mem]) claim
   cases h <;> simp_all [Held.targets]
 
-private theorem facts_at_cuts (d : RowContext C P Ty)
+private theorem facts_at_cuts (d : RowInput C P Ty)
     (step : ∀ x : RowAccess d.toRowRun, Earlier d (RowEvent.accesses x.prior).length → Facts d x.after) :
     ∀ n ≤ (RowEvent.accesses d.events).length, ∀ s, d.snapshot n = some s → Facts d s := by
   intro n
@@ -690,13 +690,13 @@ private theorem facts_at_cuts (d : RowContext C P Ty)
       exact step x known
 
 /-- Each access keeps the facts it is made in, given those at every earlier cut. -/
-private theorem step_facts (d : RowContext C P Ty) (source : d.sourceRecords)
+private theorem step_facts (d : RowInput C P Ty) (source : d.sourceRecords)
     (y : RowAccess d.toRowRun) (earlier : Earlier d (RowEvent.accesses y.prior).length) : Facts d y.after := by
   have before := earlier _ (Nat.le_refl _) _ y.path.storeBefore
   exact ⟨entry_selection d y before.1, advance_held y.advance before.2 (claim_owned y)
     (fun _ _ mem targets => new_reference mem targets source earlier)⟩
 
-theorem references (d : RowContext C P Ty) (source : d.sourceRecords)
+theorem references (d : RowInput C P Ty) (source : d.sourceRecords)
     (x : RowAccess d.toRowRun) : Facts d x.before := by
   have count : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨pre, e, sa, position⟩ := x.positions.1
@@ -707,7 +707,7 @@ theorem references (d : RowContext C P Ty) (source : d.sourceRecords)
 
 /-- The cut after every access of the row is the store the row leaves: no
 step of a row but its access changes the store. -/
-theorem final_snapshot (d : RowContext C P Ty) :
+theorem final_snapshot (d : RowInput C P Ty) :
     d.snapshot (RowEvent.accesses d.events).length = some d.store := by
   obtain ⟨_, path⟩ : ∃ row,
       RowPrefix d.st.reach d.start d.m.store row d.store d.events :=
@@ -718,13 +718,13 @@ theorem final_snapshot (d : RowContext C P Ty) :
   exact path.storeBefore
 
 /-- The references are well formed at every cut of the row. -/
-theorem held_at_cut (d : RowContext C P Ty) (source : d.sourceRecords) {n : Nat} {s : Store}
+theorem held_at_cut (d : RowInput C P Ty) (source : d.sourceRecords) {n : Nat} {s : Store}
     (bound : n ≤ (RowEvent.accesses d.events).length) (cut : d.snapshot n = some s) :
     heldWellFormed s d.f.act = true :=
   (facts_at_cuts d (step_facts d source) n bound s cut).2
 
 /-- The facts hold in the store the row leaves. -/
-theorem references_at_end (d : RowContext C P Ty) (source : d.sourceRecords) :
+theorem references_at_end (d : RowInput C P Ty) (source : d.sourceRecords) :
     Facts d d.store :=
   facts_at_cuts d (step_facts d source) _ (Nat.le_refl _) _ (final_snapshot d)
 
@@ -733,9 +733,19 @@ end
 end RowPrefixReferencesProof
 
 /-- The references before each access and at the row's end. -/
-theorem rowPrefixReferences : RowPrefixReferences := by
+theorem rowPrefixReferencesFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty), d.sourceRecords →
+    (∀ x : RowAccess d.toRowRun,
+      (∀ name, rootSel x.before d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
+      heldWellFormed x.before d.f.act = true) ∧
+    (∀ name, rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
+    heldWellFormed d.store d.f.act = true := by
   intro C P Ty _ _ d source
   exact ⟨fun x => RowPrefixReferencesProof.references d source x,
     RowPrefixReferencesProof.references_at_end d source⟩
+
+theorem rowPrefixReferences : RowPrefixReferences := by
+  intro C P Ty _ _ d
+  exact rowPrefixReferencesFromInput C P Ty d.toInput
 
 end Kernel

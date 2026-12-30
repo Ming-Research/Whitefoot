@@ -395,7 +395,7 @@ variable (d : RowDone C P Ty) {callers : List (Frame P)} {g : Frame P} {q : Plac
 
 /-- The key sets the running frame was passed are held on entry to its row,
 where they are live: they lie outside the activation. -/
-theorem entry_sets (d : RowContext C P Ty)
+theorem entry_sets (d : RowInput C P Ty)
     (live : ∀ e, Passed d.R d.m.store d.f e → selectorRootsLive d.m.store e = true) :
     EntryKeySetsHeld d d.m.store := by
   intro p hp held root
@@ -408,7 +408,7 @@ theorem entry_sets (d : RowContext C P Ty)
 
 theorem running_live (live : ∀ e, Passed d.R d.m.store d.f e → selectorRootsLive d.m.store e = true) :
     ∀ e, Passed d.R d.store d.f e → selectorRootsLive d.store e = true := by
-  have after := RowBoundary.entry_keys d.toRowContext (entry_sets d.toRowContext live) d.finalBoundary
+  have after := RowBoundary.entry_keys d.toRowContext.toInput (entry_sets d.toRowContext.toInput live) d.finalBoundary
   rintro e ⟨fn, j, b, point, body, p, hp, saved⟩
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
@@ -421,7 +421,7 @@ theorem running_entries : EntriesFrom d.m.store d.store d.f.act := by
   have same := d.toRowRun.boundary_invariant
     (Q := fun v => ∀ name, v.root? (.binding d.f.act (entryName name)) =
       d.m.store.root? (.binding d.f.act (entryName name)))
-    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d.toRowContext x name).trans (before name))
+    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d.toRowContext.toInput x name).trans (before name))
     d.finalBoundary
   intro x w ts saved _
   exact (same x).symm.trans saved
@@ -540,7 +540,7 @@ theorem passed_live (live : ∀ e, Passed d.R d.m.store d.f e → selectorRootsL
     (ctl : d.ctl = .call entry args dests resume) : ∀ n v, (n, v) ∈ args → selectorRootsLive d.store v = true :=
   d.argumentKeys ctl fun before prior cut g hg valid => by
     obtain ⟨w, selected, held, _⟩ :=
-      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext live) (RowShape.endShaped d) _ _ before
+      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext.toInput live) (RowShape.endShaped d) _ _ before
         prior rfl cut).holds cut hg valid
     exact ⟨w, selected, held.1⟩
 
@@ -550,7 +550,7 @@ theorem replaced_live (live : ∀ e, Passed d.R d.m.store d.f e → selectorRoot
     (ctl : d.ctl = .tail entry args rel) : ∀ n v, (n, v) ∈ args → selectorRootsLive d.store v = true :=
   d.tailKeys ctl fun pre before prior _ cut g hg valid => by
     obtain ⟨w, selected, held, _⟩ :=
-      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext live) (RowShape.endShaped d) _ _ before
+      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext.toInput live) (RowShape.endShaped d) _ _ before
         prior rfl cut).holds cut hg valid
     exact ⟨w, selected, held.1⟩
 
@@ -1523,7 +1523,8 @@ theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R 
 /-- At every machine of an agreed run the key sets each frame's arguments
 depend on are live, and no place a frame writes on its return covers one of a
 frame below it. -/
-theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
+theorem keysOnArrival (reach : R.ReachedWith (fun _ => True) m) (live : m.statementsLive)
+    (past : ∀ u, R.StrictlyBefore m u → R.Reached u) (run : R.AgreedRun m) :
     KeysHeld R m := by
   induction run with
   | start _ _ =>
@@ -1557,7 +1558,10 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
     subst same
     exact args.values.selectors y t par v one
   | @step m m' src run step _ _ _ old =>
-    have here : R.Reached m := reach.before (reaches_of_agreed run) step
+    have here : R.Reached m := past m ⟨reaches_of_agreed run, m', src, step, .refl _⟩
+    have prev : KeysHeld R m := old here.bare here.statementsLive (by
+      rintro u ⟨hu, v, src', next, rest⟩
+      exact here.passed hu next rest)
     have goes := step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by
       intro x y hs ht held z hz
@@ -1567,7 +1571,7 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
     cases here.2.2.1.steps goes with
     | @shift s _ sh =>
       have kept : ∀ y ∈ m.strands, StackKeys R m'.store y.frames := fun y hy =>
-        (old here y hy).keep
+        (prev y hy).keep
           (fun g hg x w ts saved _ => by rwa [sh.bindings here.2.2.1 hy hg (entryName x)] at saved)
           (.of_all fun _ => sh.root fun _ _ _ e => nomatch e)
           fun g hg q key _ => .same (sh.root fun t changes x root => by
@@ -1599,20 +1603,25 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
         · exact (Option.some.inj next).symm
         · cases next
       have next : R.At m' := here.2.2.1.tail goes
-      rw [eq] at next reach ⊢
-      exact carry (x := u) rfl rfl (step_keys here run (old here) hu reach.statementsLive fun _ hx => next.home hx)
-    | host s => exact production_keys here run (old here) step
+      rw [eq] at next live ⊢
+      exact carry (x := u) rfl rfl (step_keys here run prev hu live fun _ hx => next.home hx)
+    | host s => exact production_keys here run prev step
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht (old here)
+      exact carry hs ht prev
+
+theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) : KeysHeld R m := by
+  refine keysOnArrival reach.bare reach.statementsLive ?_ run
+  rintro u ⟨hu, v, src, step, rest⟩
+  exact reach.passed hu step rest
 
 /-- On entry to a row the key sets each reference parameter was passed with are
 held [PRE-1]. The row keeps them (`RowShape.entry_keys_kept`), so they are held
 at each of its boundaries, which `RowFormedStep` asks. -/
-theorem entryKeySetsHeld (d : RowContext C P Ty) : EntryKeySetsHeld d d.m.store := by
+theorem entryKeySetsHeld (d : RowContext C P Ty) : EntryKeySetsHeld d.toInput d.m.store := by
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
-  exact entry_sets d fun _ => (keysHeld d.reached d.history d.st mem).sound (by rw [stack]; exact List.mem_cons_self)
+  exact entry_sets d.toInput fun _ => (keysHeld d.reached d.history d.st mem).sound (by rw [stack]; exact List.mem_cons_self)
 
 end EntryKeys
 
@@ -1627,7 +1636,7 @@ theorem rowBoundarySelected : RowBoundarySelected := by
   obtain ⟨w, selected, held, filled, whole⟩ :=
     (boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior
       rfl cut).holds cut mem valid
-  exact ⟨w, selected, filled, inner_entry d.toRowContext cut mem valid selected, held.1, whole⟩
+  exact ⟨w, selected, filled, inner_entry d.toRowContext.toInput cut mem valid selected, held.1, whole⟩
 
 /-- The last boundary is the row's end, where the binding alone decides what
 a selection holds. -/
@@ -1650,12 +1659,12 @@ theorem rowSelectedOccupied : RowSelectedOccupied := by
 theorem rowBindingOccupied : RowBindingOccupied :=
   RowOccupied.rowBindingOccupied_of_boundaries fun _ _ _ _ _ d pre s prior cut =>
     ⟨(boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior
-      rfl cut).occupied cut, entryInnerFilled d.toRowContext cut⟩
+      rfl cut).occupied cut, entryInnerFilled d.toRowContext.toInput cut⟩
 
 /-- A prefix ending at an event boundary also supplies existence. Its end
 can be an inner boundary, even when the rest of the row stops. -/
 theorem RowContext.formedPlacesPresent {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    (d : RowContext C P Ty) (last : EndShaped d) (x : RowAccess d.toRowRun) :
+    (d : RowContext C P Ty) (last : EndShaped d.toInput) (x : RowAccess d.toRowRun) :
     FormedPlacesPresentAt d x := by
   obtain ⟨pre, e, sa, post, left, right, events, inside, count⟩ := x.positions.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, events.symm⟩
@@ -1664,7 +1673,7 @@ theorem RowContext.formedPlacesPresent {C P Ty : Type} [Code C P] [DecidableEq T
   have len := congrArg List.length inside
   simp only [List.length_append, List.length_cons] at len
   exact RowFormedStep.rowFormedStep C P Ty d pre e post s prior events cut B.shaped
-    (entry_keys d (EntryKeys.entryKeySetsHeld d) cut)
+    (entry_keys d.toInput (EntryKeys.entryKeySetsHeld d) cut)
     (B.fits (EntryKeys.entryKeySetsHeld d) events cut) (B.occupied cut) x (by omega) (by omega)
 
 /-- A reference can be formed to each place a formation selects, and these

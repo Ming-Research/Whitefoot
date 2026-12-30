@@ -289,7 +289,7 @@ theorem Tracked.row_dest (d : RowDone C P Ty) {w : Ongoing d.R} (fixed : Fixed w
   have low : w.below <:+ d.st.frames := ⟨above ++ [g], by rw [stack, shape]; simp⟩
   obtain ⟨T, type⟩ := formed.root
   have types := type.trans (WaitingKept.root_suffix reach mem low type).symm
-  rcases formed.congr (rt' := startTy d.toRowContext) rfl types with
+  rcases formed.congr (rt' := startTy d.toRowContext.toInput) rfl types with
     ⟨t, address⟩ | ⟨b, i, t, rfl, storage⟩ | ⟨y, t, rfl, address, key, backed⟩ | word
   · exact dest_above (WaitingKept.respects d) writes hq out kept cover lt address cover (.inr lt)
   · obtain ⟨address, plain, _⟩ := RowEdit.storage_facts storage
@@ -374,8 +374,8 @@ theorem Tracked.row_host (d : RowDone C P Ty) {w : Ongoing d.R} (fixed : Fixed w
   have fixed' : ∀ c, y.1.root ≠ .constant c := WaitingWrites.entry_not_constant d stack
     (SharesKept.agrees_top d.history.agree d.running stack d.point d.body d.state).2 _ (out.entry origin)
   obtain ⟨t', _, type, _, _, address⟩ := h.address hy
-  have types : d.R.rootTy d.st.frames d.store = startTy d.toRowContext :=
-    RowShares.boundary_types d.toRowContext (callBeginsNothing (d := d) h.last h.callee) d.finalBoundary
+  have types : d.R.rootTy d.st.frames d.store = startTy d.toRowContext.toInput :=
+    RowShares.boundary_types d.toRowContext.toInput (callBeginsNothing (d := d) h.last h.callee) d.finalBoundary
   rw [types] at address
   exact address_protected (WaitingKept.respects d) (WaitingKept.chain d) kept origin fixed' address
     fun prim => source (parts t' type prim).1
@@ -496,7 +496,7 @@ private theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w 
     cases made
     exact ⟨binding, fun z named =>
       ⟨(t.made_host fixed reach live history calm found pending mode stack res hq).2 z named, fun no => by cases no⟩⟩
-  · obtain ⟨k, d, ws, p, u, mode, hq⟩ := waiting
+  · obtain ⟨k, d, ws, p, u, mode, hq, _⟩ := waiting
     rw [kind] at made
     cases made
     exact ⟨binding, fun z named => ⟨(t.hosts st found k d ws p u mode q hq).2 z named, fun no => by cases no⟩⟩

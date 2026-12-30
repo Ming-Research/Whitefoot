@@ -386,6 +386,7 @@ theorem construction_taken (given : OperandPremises env start received m prior s
     (kids : e.kids = [.node "call" ck])
     (target : resolveCall (R.params src) (R.source src) (.node "call" ck) = .construction tag fields)
     (typed : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
     {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
       some (acts, x)) {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
@@ -433,7 +434,8 @@ theorem construction_taken (given : OperandPremises env start received m prior s
       K.left_kept row (addValue_roots _ _ _ _), fun v out _ => says (b := b) (holds v out).1 typed⟩
   · rw [List.append_assoc] at edge
     have first := operands_evaluated given atoms (fuel := fuel) made
-      (fun n hn => ⟨(operands n hn).1, (operands n hn).2.1⟩) (fun n hn => (operands n hn).2.2) edge placed row
+      (fun n hn => ⟨(operands n hn).1, (operands n hn).2.1⟩)
+      (fun n hn => origin_operands origin n (by rw [operandsOf, kids]; exact hn)) (fun n hn => (operands n hn).2.2) edge placed row
     refine first.then_ends (V := fun hs => constructed ((callArgs ck).map (·.1)) tag fields hs)
       fun events hs _ c out taken _ value _ stand => ?_
     have rootless : Rootless (ps.flatMap (·.1)) := fun act mem => rootless act (List.mem_append_left _ mem)

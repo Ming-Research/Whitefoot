@@ -212,7 +212,7 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
     obtain ⟨extra, judged⟩ := read.judged k _ a written eq actual (l.extend (f.path.steps.map RowStep.toStepR))
       (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl) r hr
     have proper := RowComparison.cutNoProper (c := d.context) facts roots (fun p q answer => d.grounded p q answer)
-      (StatesApart.at_boundary d.toRowContext cut) read.order left right dl dr judged
+      (StatesApart.at_boundary d.toRowContext.toInput cut) read.order left right dl dr judged
     exact ⟨fun q hq => ov_unfrozen plain (proper.1 c hy q (sel.1 ▸ hq)),
       fun b hb => ov_unfrozen plain (proper.2 c hy b (sel.2.symm.trans hb))⟩
 

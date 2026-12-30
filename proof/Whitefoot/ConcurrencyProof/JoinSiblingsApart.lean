@@ -31,7 +31,7 @@ namespace Kernel
 namespace JoinSiblingsApart
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
+  {den : Denotes Q} {T : CellDomain} {m : Machine P}
 
 /-- Two different children of one origin are not prefixes of one another. -/
 theorem not_prefix {z z' o : StrandId} {a a' : Nat} (hz : z = o ++ [a]) (hz' : z' = o ++ [a'])

@@ -447,7 +447,7 @@ theorem selectedTarget {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
   obtain ⟨x, _, _, same, _⟩ := targetAt (r := d.toRowRun) last cut
   have roots := ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).1
   rw [same] at roots
-  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_place (d := d) cut good shared ready roots fresh mem nf
+  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_place (d := d.toInput) cut good shared ready roots fresh mem nf
   exact ⟨l, hl, sel, mem, chosen⟩
 
 /-- A marked clear seen during argument evaluation is precisely the
@@ -475,7 +475,7 @@ theorem selectedTake {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
   rw [same, before, records] at fresh
   rw [refs, types] at fresh
   rw [same, before] at roots
-  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_place (d := d) cut good shared ready roots fresh mem nf
+  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_place (d := d.toInput) cut good shared ready roots fresh mem nf
   exact ⟨l, hl, sel, mem, chosen⟩
 
 end Kernel.CallAccess

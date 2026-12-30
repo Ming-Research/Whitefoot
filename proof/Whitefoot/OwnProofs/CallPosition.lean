@@ -54,9 +54,9 @@ theorem update {C P : Type} [Code C P] {r : RowDone C P Ty}
     obtain ⟨x, read, _⟩ := RowComparison.holder good shared live valid
     exact ⟨x, read⟩
   have ready := FirstEvent.access access
-  have closed := (RowBinding.boundary_fresh (d := r.toRowContext) cut (fun _ => r.toRowRun.typesAfter_of)
-    (RowBinding.held_sel shared (RowBinding.boundary_ranges (d := r.toRowContext) cut) ready.1)
+  have closed := (RowBinding.boundary_fresh (d := r.toRowContext.toInput) cut (fun _ => r.toRowRun.typesAfter_of)
+    (RowBinding.held_sel shared (RowBinding.boundary_ranges (d := r.toRowContext.toInput) cut) ready.1)
     (fun name _ => (roots name).symm) checked mem nf).2
-  exact SlotFilled.fresh (r := r.toRowContext) cut held ready (fun name _ => roots name) noPart closed mem
+  exact SlotFilled.fresh (r := r.toRowContext.toInput) cut held ready (fun name _ => roots name) noPart closed mem
 
 end Kernel.CallPosition

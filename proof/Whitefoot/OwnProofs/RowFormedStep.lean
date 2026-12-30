@@ -207,7 +207,7 @@ theorem waiting_none (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false)
 
 /-- What the row and `BoundaryShaped` give at the boundary `pre`, in store
 `s`, before an event of a node that begins no statement. -/
-structure Before (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop where
+structure Before (d : RowInput C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop where
   cut : ∃ prior, d.boundary pre s prior
   noBegin : d.node.beginsAtomic = false
   types : d.R.rootTy d.st.frames s = RowKept.startTy d
@@ -273,25 +273,25 @@ theorem acts_boundary (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store} {prio
   d.boundary_invariant (Q := fun u => u.acts = d.m.store.acts) rfl
     (fun y before => (advance_acts y.advance).trans before) cut
 
-theorem boundaryHoles_nil (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem boundaryHoles_nil (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) : boundaryHoles d pre = [] := by
   unfold boundaryHoles
   rw [ite_eq_left (by simp [split])]
 
 /-- The accesses before the node's end are the row's. -/
-private theorem captures_total (d : RowContext C P Ty) :
+private theorem captures_total (d : RowInput C P Ty) :
     (d.captures d.node.evs).accesses = (RowEvent.accesses d.events).length :=
   (d.capturePositions d.node.evs).2.1.trans d.access_count.symm
 
 /-- At every event boundary the entry targets are those the row began with,
 and the references the store holds are well formed. -/
-theorem refs_at {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem refs_at {d : RowInput C P Ty} {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) :
     (∀ n, rootSel s d.f.act (.refParam n) = rootSel d.m.store d.f.act (.refParam n)) ∧
       heldWellFormed s d.f.act = true := by
   have snap : d.snapshot (d.captures pre).accesses = some s :=
     (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
-  have refs := rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1
+  have refs := rowPrefixReferencesFromInput C P Ty d d.toRowRun.source_records
   have le : (d.captures pre).accesses ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨tail, ht⟩ := cut.1
     have h := RowShares.accesses_le d.toRowRun pre tail
@@ -312,7 +312,7 @@ theorem refs_at {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {prior 
 
 /-- A boundary with no pending destination, of a node that begins no
 statement. -/
-theorem before_none {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem before_none {d : RowInput C P Ty} {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (none_ : boundaryHoles d pre = []) (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false)
     (shaped : BoundaryShaped d pre s) : Before d pre s := by
   obtain ⟨params, held⟩ := refs_at cut
@@ -331,13 +331,13 @@ theorem before_none {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {pr
     live, entries, opened }
 
 /-- The boundary before an event of a node that begins no statement. -/
-theorem before_at {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+theorem before_at {d : RowInput C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} (split : d.node.evs = pre ++ e :: post)
     (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false) (shaped : BoundaryShaped d pre s) :
     Before d pre s :=
   before_none (boundaryHoles_nil d split) cut noBegin shaped
 
-theorem before_of (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+theorem before_of (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {name : String} (split : d.node.evs = pre ++ e :: post)
     (cut : d.boundary pre s prior) (bound : name ∈ e.boundRefs) (shaped : BoundaryShaped d pre s) :
     Before d pre s :=
@@ -345,7 +345,7 @@ theorem before_of (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} 
 
 section Before
 
-variable {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store}
+variable {d : RowInput C P Ty} {pre : List (Ev Ty)} {s : Store}
 
 /-- A reached entry target fits its type at the boundary and keeps the
 position it had on entry. -/
@@ -415,7 +415,7 @@ theorem open_at (F : Before d pre s) {l : Place}
   obtain ⟨y, o, hb, binder, hs, rfl, _⟩ := OpenStateRootTyped.opened_binding d.toRowRun hl
   obtain ⟨t, hd⟩ := RowEditEvents.atomic_ref d.toRowRun binder
   refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hs⟩
-  have last := openStateRootTyped C P Ty d y t _ hb hd hs
+  have last := openStateRootTypedFromInput C P Ty d y t _ hb hd hs
   rw [F.types]
   exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
 
@@ -470,7 +470,7 @@ end Before
 /-! ## Where a formation starts -/
 
 /-- The selection a written place's steps start from. -/
-def Origin (d : RowContext C P Ty) (s : Store) (a : AState Ty) (p : RPlace Ty) (x : Sel) : Prop :=
+def Origin (d : RowInput C P Ty) (s : Store) (a : AState Ty) (p : RPlace Ty) (x : Sel) : Prop :=
   (∃ n, p.root = .refParam n ∧ rootSel d.m.store d.f.act (.refParam n) = some x) ∨
   (∃ n, p.root = .binding n ∧ .deref ∉ p.steps ∧ x = .one (Place.binding d.f.act n)) ∨
   (∃ c, p.root = .constant c ∧ x = .one ⟨.constant c, []⟩) ∨
@@ -479,7 +479,7 @@ def Origin (d : RowContext C P Ty) (s : Store) (a : AState Ty) (p : RPlace Ty) (
 
 /-- A written place's selection comes by its written steps from one of the four
 starts, where the records name what a valid reference holds (`lookup`). -/
-theorem start (d : RowContext C P Ty) {s : Store} {prior : List RowEvent} {a : AState Ty}
+theorem start (d : RowInput C P Ty) {s : Store} {prior : List RowEvent} {a : AState Ty}
     {p : RPlace Ty} {z : Sel} {rt' : Root → Option Ty}
     (lookup : ∀ name x, (s.root? (.binding d.f.act name)).bind Held.sel? = some x →
       (boundSoFar d.f.act prior).lookup name = none ∨ (boundSoFar d.f.act prior).lookup name = some (some x))
@@ -540,7 +540,7 @@ theorem start (d : RowContext C P Ty) {s : Store} {prior : List RowEvent} {a : A
 
 /-! ## The selected places at the boundary -/
 
-theorem holes_eq (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem holes_eq (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) (noBegin : d.node.beginsAtomic = false) (name : String) :
     boundarySelectionHoles d pre name = rowEntryTargets d.m.store d.b d.f.act d.j := by
   unfold boundarySelectionHoles
@@ -558,14 +558,14 @@ theorem owns_of_fit {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place} {L : Li
 fits its address type but under some holes, and at or under one of these a step
 from its root reads the place's own fit. A whole root holds an owned value.
 Outside the activation the holes are the reached entry targets and the open statement's state. -/
-def Grounded (d : RowContext C P Ty) (s : Store) (z : Place) : Prop :=
+def Grounded (d : RowInput C P Ty) (s : Store) (z : Place) : Prop :=
   (∃ T, d.R.rootTy d.st.frames s z.root = some T) →
     ∃ K, (outsideAct d.f.act z = true → K = rowEntryTargets d.m.store d.b d.f.act d.j) ∧
       Restart d.R.tc s (d.R.rootTy d.st.frames s) (fun q => q.root = z.root) K ∧
       FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) K z ∧ (z.path = [] → s.ownsValue z = true)
 
 /-- A freshly written step hands `Grounded` to each place it selects. -/
-theorem Grounded.step {d : RowContext C P Ty} {s : Store} {q : Place} {a : StepR Ty} {z : Sel}
+theorem Grounded.step {d : RowInput C P Ty} {s : Store} {q : Place} {a : StepR Ty} {z : Sel}
     (parent : RowEdit.parentFits d.R.tc s (d.R.rootTy d.st.frames s) (.one q) a = true)
     (bound : (Sel.one q).stepBound d.R.tc (d.R.val d.m d.f) s a = true)
     (shape : (Sel.one q).stepShaped d.R.tc (d.R.val d.m d.f) s a = true)
@@ -603,7 +603,7 @@ theorem Grounded.step {d : RowContext C P Ty} {s : Store} {q : Place} {a : StepR
 
 /-- A formation's written steps start, at the boundary before its event, from
 grounded places, by one of the four starts. -/
-theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
+theorem selected_start (d : RowInput C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} {s : Store} {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel}
     {rt : Root → Option Ty}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (F : Before d pre s)
@@ -819,7 +819,7 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
 /-- Each place a formation selects, a part of a type or a word, exists at the
 boundary before its event, a whole root holds an owned value there, and outside the activation
 it fits that type but at the reached entry targets and the open statement's state. -/
-theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
+theorem selected_good (d : RowInput C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} {s : Store} {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (F : Before d pre s)
     (selected : BoundarySelected d pre s prior) (occupied : RowOccupied.BoundaryOccupied d pre s)
@@ -868,12 +868,12 @@ theorem event_unique (d : RowRun C P Ty) {pre pre' post post' : List (Ev Ty)} {e
     omega
 
 /-- Every binding record of a name a node binds is its event's. -/
-theorem record_event (d : RowContext C P Ty) {name : String} (mem : name ∈ d.node.evs.flatMap Ev.boundRefs)
+theorem record_event (d : RowInput C P Ty) {name : String} (mem : name ∈ d.node.evs.flatMap Ev.boundRefs)
     (x : RowAccess d.toRowRun) {ts : List Place} {support : RefSupport}
     (record : .refBind (.binding d.f.act name) ts support ∈ x.added) :
     ∃ pre e post i, d.node.evs = pre ++ e :: post ∧ e.boundRefs[i]? = some name ∧
       x.sourceAt pre e i name ts support := by
-  rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
+  rcases d.toRowRun.source_records.2 x _ ts support record with
     atomic | ⟨pre, e, post, i, name', split, slot, hroot, source⟩
   · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
     obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
@@ -885,7 +885,7 @@ theorem record_event (d : RowContext C P Ty) {name : String} (mem : name ∈ d.n
 
 /-- An event that does not bind a reference variable of the node leaves the
 reference it holds: what it holds after the event it held before. -/
-theorem event_keeps (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
+theorem event_keeps (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
     {prior later : List RowEvent} (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
     (after : d.boundary (pre ++ [e]) u later) {r : String} (mem : r ∈ d.node.evs.flatMap Ev.boundRefs)
     (free : r ∉ e.boundRefs) {held : Held} {ts : List Place}
@@ -935,7 +935,7 @@ theorem event_keeps (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
 
 /-- At an event boundary a reference variable an earlier event of the node
 bound holds the key sets of its newest capture. -/
-theorem captured_selectors (d : RowContext C P Ty) : ∀ (n : Nat) (pre : List (Ev Ty)), pre.length = n →
+theorem captured_selectors (d : RowInput C P Ty) : ∀ (n : Nat) (pre : List (Ev Ty)), pre.length = n →
     ∀ {s : Store} {prior : List RowEvent}, d.boundary pre s prior → ∀ {r : String} {b : RefCapture Ty},
       (d.captures pre).rev.find? (·.name == r) = some b → ∀ {held : Held} {ts : List Place},
       s.root? (.binding d.f.act r) = some held → held.targets = some ts → held.selectors = b.selectors := by
@@ -968,7 +968,7 @@ theorem captured_selectors (d : RowContext C P Ty) : ∀ (n : Nat) (pre : List (
     rw [StateLanding.captures_snoc] at found
     rcases StateLanding.event_found _ _ _ _ _ _ found with ⟨bound, _, sels, _⟩ | ⟨free, earlier⟩
     · obtain ⟨sel, _, _, now⟩ :=
-        (RowBinding.binding_lookups split bound cut0 cut (rowPrefixBindings C P Ty d).1).2.1 r bound
+        (RowBinding.binding_lookups split bound cut0 cut d.toRowRun.source_records).2.1 r bound
       rw [root] at now
       rw [Option.some.inj now, sels, snap]
       cases sel <;> rfl
@@ -1009,7 +1009,7 @@ theorem selecting_held {c : Ctx Ty} {val : Valuation} {act : ActId} {cs : Captur
 /-! ## The parameters a place names -/
 
 /-- A slot path rooted at a reference parameter's target names a parameter. -/
-theorem slot_param {d : RowContext C P Ty} {p : RPlace Ty} (slot : slotRootTyped d.b p = true) {z : String}
+theorem slot_param {d : RowInput C P Ty} {p : RPlace Ty} (slot : slotRootTyped d.b p = true) {z : String}
     (root : p.root = .refParam z) : ∃ x ∈ d.b.params, x.1 = z := by
   simp only [slotRootTyped, root, Bool.and_eq_true, beq_iff_eq] at slot
   obtain ⟨x, found, _⟩ := Option.map_eq_some_iff.mp slot.2
@@ -1017,7 +1017,7 @@ theorem slot_param {d : RowContext C P Ty} {p : RPlace Ty} (slot : slotRootTyped
 
 /-- A selecting set read below a reference parameter's target is under an
 entry of the row, and a row's entries name parameters [EFF-1, EFF-2]. -/
-theorem keys_param {d : RowContext C P Ty} {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty} {i : Sym}
+theorem keys_param {d : RowInput C P Ty} {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty} {i : Sym}
     (events : d.node.evs = pre ++ .formEntries y m keys i :: post) {z : String}
     (root : keys.root = .refParam z) : ∃ x ∈ d.b.params, x.1 = z := by
   have under := d.toRowRun.accessesUnderRow d.reached.1.2.2.2.2.2.1
@@ -1047,7 +1047,7 @@ theorem keys_param {d : RowContext C P Ty} {pre post : List (Ev Ty)} {y : String
 
 /-- The handle a checked place crosses is held where it is crossed, outside
 every reference variable. -/
-theorem crossed_held (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem crossed_held (d : RowInput C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     {name : String} {p : RPlace Ty} {sel : Sel} (cut : d.boundary pre s prior)
     (source : name ∈ d.node.evs.flatMap Ev.boundRefs)
     (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
@@ -1068,7 +1068,7 @@ theorem crossed_held (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {p
 
 /-- The key sets the record of a formation names are held at the boundary
 before its event. -/
-theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+theorem captured_held (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel} {reads : List (Nat × Place)}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (entryKeys : EntryKeySetsHeld d s)
     (selected : BoundarySelected d pre s prior) (bound : name ∈ e.boundRefs)
@@ -1115,7 +1115,7 @@ theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
       obtain ⟨p0, slot, same⟩ := OuterEntry.formed_root d he bound place
       exact slot_param slot (same.trans root)) inh
   · obtain ⟨p', _, _, place', capture', _, _, _, fresh, _⟩ :=
-      ((rowPrefixBindings C P Ty d).2 pre s prior cut).2 e post split name bound
+      d.toRowRun.formation_checked split cut name bound
     obtain rfl := Option.some.inj (place'.symm.trans place)
     obtain ⟨_, p'', place'', resolved⟩ := StateLanding.captureSelection_parts capture'
     obtain rfl := Option.some.inj (place''.symm.trans place)
@@ -1141,7 +1141,7 @@ theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
 /-- Each place a formation selects in a frozen value is reached from a handle
 its record names: the one the place crosses, or one the reference it starts
 from stands on [SHARE-1]. -/
-theorem place_anchored (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem place_anchored (d : RowInput C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     {name : String} {p : RPlace Ty} {sel : Sel} (cut : d.boundary pre s prior)
     (entryKeys : EntryKeySetsHeld d s) (selected : BoundarySelected d pre s prior)
     (source : name ∈ d.node.evs.flatMap Ev.boundRefs)
@@ -1250,7 +1250,7 @@ theorem place_anchored (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} 
 
 /-- The record of a formation names a handle for each frozen value it names a
 place of. -/
-theorem captured_anchored (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+theorem captured_anchored (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel} {reads : List (Nat × Place)}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (entryKeys : EntryKeySetsHeld d s)
     (selected : BoundarySelected d pre s prior) (bound : name ∈ e.boundRefs)
@@ -1263,7 +1263,7 @@ theorem captured_anchored (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e :
   have he : e ∈ d.node.evs := by simp [split]
   have source : name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
   obtain ⟨p', sel', _, place', capture', _, _, _, fresh, _⟩ :=
-    ((rowPrefixBindings C P Ty d).2 pre s prior cut).2 e post split name bound
+    d.toRowRun.formation_checked split cut name bound
   obtain rfl : p = p' := Option.some.inj (place.symm.trans place')
   obtain rfl : sel = sel' := congrArg (fun y : Store × Sel × List (Nat × Place) => y.2.1)
     (Option.some.inj (capture.symm.trans capture'))
@@ -1358,7 +1358,7 @@ theorem captured_anchored (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e :
 
 /-- What a formation selects in a frozen object's value exists and fits the
 type it is selected at: the value has the type its object was created at. -/
-theorem frozen_present (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+theorem frozen_present (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel} {v : Ty}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (F : Before d pre s)
     (selected : BoundarySelected d pre s prior) (bound : name ∈ e.boundRefs)
@@ -1444,7 +1444,7 @@ valid references selected, the places a source binding's record selects exist
 in the store before the access, its key sets are held and lie outside the
 variable's own binding, and outside the activation the places fit but at the reached entry
 targets and the open statement's state, and in a frozen value with no hole. -/
-theorem formed_present (d : RowContext C P Ty)
+theorem formed_present (d : RowInput C P Ty)
     {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
     (shaped : BoundaryShaped d pre s) (entryKeys : EntryKeySetsHeld d s) (selected : BoundarySelected d pre s prior)
@@ -1470,7 +1470,7 @@ theorem formed_present (d : RowContext C P Ty)
   obtain rfl : s' = s := Option.some.inj (snap.symm.trans at0)
   have F := before_of d split cut bound shaped
   obtain ⟨p, sel', reads', place, capture', _, _, ⟨t, decl, ty⟩, captured, fresh⟩ :=
-    (((rowPrefixBindings C P Ty d).2 pre' s' prior cut).2 e' post split) name bound
+    (d.toRowRun.formation_checked split cut) name bound
   obtain rfl : sel' = sel := congrArg (fun y : Store × Sel × List (Nat × Place) => y.2.1)
     (Option.some.inj (capture'.symm.trans capture))
   subst hb
@@ -1510,7 +1510,7 @@ theorem formed_present (d : RowContext C P Ty)
       exact ⟨there, whole, fit, fun h => by cases h⟩
   obtain ⟨_, _, after⟩ := d.toRowRun.boundary_exists (pre' ++ [e']) ⟨post, by simp [split]⟩
   have he : e' ∈ d.node.evs := by simp [split]
-  have kept := (RowBinding.binding_lookups split bound cut after (rowPrefixBindings C P Ty d).1).2.2
+  have kept := (RowBinding.binding_lookups split bound cut after d.toRowRun.source_records).2.2
     (RowEvent.accesses x.prior).length x.before lo (Nat.le_of_lt hi) x.path.storeBefore
   have same : ∀ r, (d.R.rootTy d.st.frames s' r).isSome = true → x.before.root? r = s'.root? r := by
     intro r hr
@@ -1604,7 +1604,16 @@ end Row
 /-- A place a formation selects exists, a whole root it selects holds an owned value,
 and the place fits outside the activation, at each access of an event before which the boundary is shaped and its valid
 references selected. -/
-theorem rowFormedStep : RowFormedStep := by
+theorem rowFormedStepFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty)
+    (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
+    d.node.evs = pre ++ e :: post → d.boundary pre s prior →
+    BoundaryShaped d pre s → EntryKeySetsHeld d s → BoundarySelected d pre s prior →
+    RowOccupied.BoundaryOccupied d pre s →
+    ∀ x : RowAccess d.toRowRun,
+      (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length →
+      (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses →
+      RowInput.presentAt d x := by
   intro C P Ty _ _ d pre e post s prior split cut shaped entryKeys selected occupied x lo hi name ts support held mem record ht hb
   obtain ⟨noBegin, present, apart, _, fits, _⟩ := formed_present d split cut shaped entryKeys selected occupied x lo hi mem
     record ht hb
@@ -1617,6 +1626,10 @@ theorem rowFormedStep : RowFormedStep := by
     unfold rowHoles at h ⊢
     exact List.mem_append_right _ (by simpa using h)
   · exact List.mem_append_right _ h
+
+theorem rowFormedStep : RowFormedStep := by
+  intro C P Ty _ _ d
+  exact rowFormedStepFromInput C P Ty d.toInput
 
 end RowFormedStep
 end Kernel

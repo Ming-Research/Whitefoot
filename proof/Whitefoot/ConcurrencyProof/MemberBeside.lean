@@ -270,7 +270,7 @@ theorem separatedInTurn (reach : Reaches c env.unordered (Machine.start c) m)
 /-! ## The strands of a pair -/
 
 section
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {a b : DrainedLabel}
 
 theorem ownerOf (reach : Reaches c env (Machine.start c) m) (look : m.strand? s = some x) :

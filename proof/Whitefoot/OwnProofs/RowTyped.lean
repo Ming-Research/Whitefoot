@@ -174,10 +174,10 @@ variable {d : RowDone C P Ty}
 /-- What an event of a completed row meets at the boundary before it. -/
 theorem here_at (noBegin : d.node.beginsAtomic = false) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} (split : d.node.evs = pre ++ e :: post) (cut : d.toRowRun.boundary pre s prior) :
-    Here d.toRowContext pre e post s prior := by
+    Here d.toRowContext.toInput pre e post s prior := by
   have keys := EntryKeys.entryKeySetsHeld d.toRowContext
   have B := RowBoundary.boundary_sound d.toRowContext keys (endShaped d) _ pre s prior rfl cut
-  exact ⟨split, cut, RowFormedStep.before_at split cut noBegin B.shaped, B.fits keys split cut, B.occupied cut⟩
+  exact ⟨split, cut, RowFormedStep.before_at (d := d.toRowContext.toInput) split cut noBegin B.shaped, B.fits keys split cut, B.occupied cut⟩
 
 /-- The store at each event boundary of a completed row is sound. -/
 theorem boundaries_sound (noBegin : d.node.beginsAtomic = false) (plain : literalsWithoutHandles d.R.prog = true)
@@ -187,7 +187,7 @@ theorem boundaries_sound (noBegin : d.node.beginsAtomic = false) (plain : litera
       d.toRowRun.boundary pre s prior → Sound d.toRowRun H s
   | 0, pre, s, prior, len, cut => by
     obtain rfl := List.eq_nil_of_length_eq_zero len
-    obtain ⟨rfl, _⟩ := start_cut (d := d.toRowContext) cut
+    obtain ⟨rfl, _⟩ := start_cut (d := d.toRowContext.toInput) cut
     exact sound_start registry typed
   | n + 1, pre, s, prior, len, cut => by
     rcases List.eq_nil_or_concat pre with rfl | ⟨pre0, e, rfl⟩
@@ -202,7 +202,7 @@ theorem boundaries_sound (noBegin : d.node.beginsAtomic = false) (plain : litera
 end Ordinary
 
 /-- What an event hands its step's control is of the list. -/
-theorem carried_kept {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
+theorem carried_kept {d : RowInput C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
     (S : Here d pre e post s prior) (plain : literalsWithoutHandles d.R.prog = true) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (sound : Sound d.toRowRun H s) (kept : Kept d.toRowRun)
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [e]) u prior') :
@@ -369,11 +369,11 @@ private theorem begin_writes {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {
     have bef := before_at count at_
     have kind : z.access.kind = .write := kind_at ev
     obtain ⟨v, there⟩ := advance_leaves z.advance kind
-    obtain ⟨t, hd⟩ := (RowEditEvents.ev_facts d.toRowContext split).begin y.1
+    obtain ⟨t, hd⟩ := (RowEditEvents.ev_facts d.toRowContext.toInput split).begin y.1
       (List.mem_map.mpr ⟨y, sub y List.mem_cons_self, rfl⟩)
     have after : Sound d.toRowRun H z.after :=
       write_sound typed once z (by rw [bef]; exact sound) kind there
-        (.inr (.inl ⟨y.1, bind_place (d := d.toRowContext) ev rfl, fun T named => by
+        (.inr (.inl ⟨y.1, bind_place (d := d.toRowContext.toInput) ev rfl, fun T named => by
           cases (named.decl d.body hd).2⟩))
     have next := z.snapshot_after
     rw [count] at next
@@ -395,7 +395,7 @@ theorem begin_kept {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {g : Atomic
     have last := d.toRowRun.finalBoundary
     rw [only] at last
     exact last
-  have same := finish (d := d.toRowContext) final inside at2
+  have same := finish (d := d.toRowContext.toInput) final inside at2
   refine ⟨by rw [← same]; exact sound2, fun p mem => ?_⟩
   unfold Handed at handed
   generalize d.ctl = ctl at handed mem

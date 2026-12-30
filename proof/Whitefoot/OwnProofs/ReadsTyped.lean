@@ -150,7 +150,7 @@ theorem facts_at {d : RowPart C P Ty} {runs : String → Option Bool} {pre post 
       (RowShares.rowBoundaryWitnesses C P Ty h.row G entry.1 pre d.store d.events h.row.finalBoundary)
   have params : ∀ x, rootSel d.store d.f.act (.refParam x) = rootSel d.m.store d.f.act (.refParam x) := compared.2
   have formed : heldWellFormed d.store d.f.act = true := compared.1.held
-  have apart : StatesOpened d.b d.m.store d.store d.f.act := StatesApart.at_boundary h.row h.row.finalBoundary
+  have apart : StatesOpened d.b d.m.store d.store d.f.act := StatesApart.at_boundary h.row.toInput h.row.finalBoundary
   exact {
     constants := constantsHeld_same d.consts (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1)
     live := boundary.live
