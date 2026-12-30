@@ -258,7 +258,8 @@ theorem second_match_target {R : Reader} {src : SourceProgram}
   obtain ⟨k, q, selected, target, control⟩ := operation_match_target run
   refine ⟨k, q, selected, target, control, ?_⟩
   unfold dispatched at run
-  simp only [selected, List.append_nil, target] at run
+  dsimp only [opening] at target
+  simp only [opening, selected, List.append_nil, target] at run
   have writes := arm_writes_owned (R.params src) (R.source src) f.readAct f.point.pos k
     (armsOf move.stmt)[k]? v
   obtain ⟨suffix, rfl, quiet⟩ := quiet_owned_writes (reach := strand.reach) writes
@@ -447,7 +448,7 @@ theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String
   suffices Does strand.reach (WentBy R src made earlier s g S vs (some b) strand.reach
       (mkEdge fn (opening g.point) [] 0 (followingWith fn.body g.point.pos) [] none []) [] [] [])
       True (assignmentEdge (R.params src) fn g.point g.readAct []) a.store ev from this.1 _ _ _ ran
-  exact does_edge (pt := opening g.point) (k := 0) (owns := []) (hidden := []) (established := [])
+  exact does_edge (a := b) (pt := opening g.point) (k := 0) (owns := []) (hidden := []) (established := [])
     (extra := []) (first := []) (target := followingWith fn.body g.point.pos)
     (prm := R.params src) here.named rfl
     (fun pt gone _ member => h.reads.places.releases.leaving pt g.readAct gone member)
@@ -488,8 +489,7 @@ theorem second_discard_returns {child : Tree} {rest : List Tree} {dc : DeclaredC
   have lifted := opened.edges _ edges (by
     intro d member
     obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp member
-    rw [← eq]
-    rfl)
+    rw [← eq])
   rw [edges] at nonempty
   obtain ⟨d, mem⟩ := List.exists_mem_of_ne_nil _ nonempty
   let saved := move.held.map fun z => binderName z.1 g.point.pos
@@ -505,6 +505,7 @@ theorem second_discard_returns {child : Tree} {rest : List Tree} {dc : DeclaredC
     unfold mkEdge at built
     obtain ⟨target, entry, eq⟩ := List.mem_map.mp built
     obtain ⟨q, found, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_def.1 (Option.mem_toList.1 entry))
+    dsimp only [opening] at eq found
     rw [Formed.stays here.stands (.inl found)] at eq
     obtain ⟨⟨pos, ph⟩, passed⟩ := q
     simp only [edge, leaving, shape]
