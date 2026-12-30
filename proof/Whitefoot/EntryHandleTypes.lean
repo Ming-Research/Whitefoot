@@ -184,6 +184,30 @@ theorem start_kind {i : Nat} {x : StartObject} {e : T} {u : ObjKind × T}
   cases kind : x.kind <;> cases k <;>
     simp [startHandle, get, kind, TypeCells.state, obj] at valid ⊢ <;> exact valid
 
+/-- Recover the type at the caller's actual handle path. A protected
+walk suffices even if a sibling changed. This gives the address type,
+leaving the current handle lookup to the lifetime proof. -/
+theorem caller_frozen_address
+    (typed : StartTyped tc entry start callerTy objectTy)
+    {x : String} {v : Owned} {path : Path} {i : Nat} {obj : StartObject}
+    (mem : (x, v) ∈ start.caller) (atPath : v.at? path = some (.handle ([], i)))
+    (get : start.objects[i]? = some obj) (kind : obj.kind = .frozen)
+    {s : Store} {rt : Root → Option T}
+    (decl : rt (.binding ([], 0) x) = some (callerTy x))
+    (walk : RowKept.walk tc s ⟨.binding ([], 0) x, []⟩ (callerTy x) path =
+      typeAtPath tc (callerTy x) v path) :
+    ∃ e, RowEdit.addressTy tc s rt ⟨.binding ([], 0) x, path⟩ = some e ∧
+      tc.object e = some (.frozen, objectTy i) := by
+  have check := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (typed.caller x v mem).1).2
+    path (HandleTypes.mem_paths path v atPath)
+  cases ty : typeAtPath tc (callerTy x) v path with
+  | none => simp [atPath, ty] at check
+  | some e =>
+    refine ⟨e, ?_, ?_⟩
+    · simp only [RowEdit.addressTy, decl, Option.bind_some]
+      exact CallFill.walk_route path (walk.trans ty)
+    · simpa [atPath, ty, startHandle, get, kind] using check
+
 /-- Check each occurrence, even if another path also names this object. -/
 theorem start_occurrence (formed : start.Formed)
     (types : EntryCreationTypes start nodes objectTy initial) {t : T} {v : Owned}
