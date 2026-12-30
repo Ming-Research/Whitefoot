@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.Overlap
 import Whitefoot.StateProof.CallWrites.Stored
 
 /-!
@@ -592,6 +593,89 @@ theorem returned_single_window {callee op : String} {before after : Store}
   rw [places, Bool.and_eq_true] at ran
   have written := List.all_eq_true.mp ran.2 (p, window) List.mem_cons_self
   exact ⟨of_decide_eq_true written, of_decide_eq_true ran.1⟩
+
+/-- The descriptor dependencies used to find the next slot are reads.
+Only the length word and a selected slot can be written. -/
+private theorem append_path {ty : σ.Ty} (layout : WindowChanges.MachineWindow σ ty)
+    (idx : String → Option Int) (a : Owned) {row : RowRegion} {part : ObservedPart}
+    (kind : row = { path := [], selection := .measure "len" } ∨
+      row = { path := [], selection := .window "next" })
+    (member : part ∈ row.parts σ idx ty (some a) false) (terminal : part.support = false) :
+    part.path = [Layout.len] ∨ ∃ k, part.path = Layout.slotPath k := by
+  rcases kind with rfl | rfl
+  · change part ∈ observePath σ idx [.measure "len"] [] ty (some a) false at member
+    rw [observe_measure] at member
+    rcases List.mem_append.mp member with dep | word
+    · exact absurd (layoutWords_marks [] ty a _ part dep).2 (by simp [terminal])
+    · rw [List.mem_singleton.mp word, layout.len]
+      exact .inl rfl
+  · change part ∈ observePath σ idx [.group (.window "next")] [] ty (some a) false at member
+    rw [observe_group idx (.window "next") [] [] ty a (by intro lo hi; nofun)] at member
+    rcases List.mem_append.mp member with dep | slots
+    · exact absurd (layoutWords_marks [] ty a _ part dep).2 (by simp [terminal])
+    cases h : σ.rowSlots ty a (.window "next") idx with
+    | none =>
+      rw [h, slotsPart] at slots
+      rw [List.mem_singleton.mp slots] at terminal
+      cases terminal
+    | some ks =>
+      rw [h, slotsPart] at slots
+      rcases List.mem_cons.mp slots with rfl | slots
+      · cases terminal
+      obtain ⟨k, _, step⟩ := List.mem_flatMap.mp slots
+      obtain ⟨el, he⟩ := Option.isSome_iff_exists.mp layout.element
+      rw [stored_whole idx _ _ _ _ _ _ he] at step
+      rcases List.mem_cons.mp step with rfl | leaf
+      · cases terminal
+      rw [observePath] at leaf
+      simp only [Bool.false_eq_true, ↓reduceIte, List.mem_singleton] at leaf
+      subst part
+      exact .inr ⟨k, by simp [RelSetting.slotPath, layout.slots, Layout.slotPath]⟩
+
+/-- Use the frame at the capacity word itself. This also works when
+the next-slot selection was empty and hence gives no bound on length. -/
+theorem append_capacity {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {p : Place} {ks : List Place} {ty : σ.Ty} {initial current : Owned}
+    (layout : WindowChanges.MachineWindow σ ty)
+    (returned : CallReturned σ st info v a a' params result)
+    (writes : ∀ w ∈ callWrites σ info st.canon,
+      contentIn (evalAll σ v st) (st.canon w.1) = some (.ref p ks) ∧
+      (st.tyOf (st.canon w.1)).bind σ.referent = some ty ∧
+      (w.2 = { path := [], selection := .measure "len" } ∨
+       w.2 = { path := [], selection := .window "next" }))
+    (before : ownedAt a.store p = some initial) (after : ownedAt a'.store p = some current) :
+    initial.at? [Layout.cap] = current.at? [Layout.cap] := by
+  have frame := returned.2.2.1 ⟨p.root, p.path ++ [Layout.cap]⟩
+  have same : ownedAt a'.store ⟨p.root, p.path ++ [Layout.cap]⟩ =
+      ownedAt a.store ⟨p.root, p.path ++ [Layout.cap]⟩ := by
+    unfold ownedAt
+    suffices eq : a'.store.get? ⟨p.root, p.path ++ [Layout.cap]⟩ =
+        a.store.get? ⟨p.root, p.path ++ [Layout.cap]⟩ by rw [eq]
+    apply frame
+    intro w hw t _ _ qs resolved q hq overlap
+    obtain ⟨capture, referent, kind⟩ := writes w hw
+    obtain ⟨c, u, _, _, target, hc, hu, _, _, _, places, _⟩ := rowPlaces_spec resolved
+    have held : c = .ref p ks := Option.some.inj (hc.symm.trans capture)
+    have typed : u = ty := Option.some.inj (hu.symm.trans referent)
+    subst c u
+    unfold RowRegion.places at places
+    obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
+    obtain ⟨part, mem, phys⟩ := Extend.mapM_mem _ mapped q hq
+    obtain ⟨member, terminal⟩ := List.mem_filter.mp mem
+    have path := append_path layout _ target kind member (by simpa using terminal)
+    rw [physical_placeOf] at phys
+    have point : q = ⟨p.root, p.path ++ part.path⟩ := (Option.some.inj phys).symm
+    rw [point] at overlap
+    rcases path with len | ⟨k, slot⟩
+    · rw [len] at overlap
+      exact Bool.false_ne_true ((ov_below_apart p [] (u := Layout.len) (v := Layout.cap)
+        [] [] (by decide)).symm.trans overlap)
+    · rw [slot] at overlap
+      exact Bool.false_ne_true ((ov_below_apart p [] (u := Layout.slots) (v := Layout.cap)
+        [k] [] (by decide)).symm.trans overlap)
+  rw [ownedAt_suffix, ownedAt_suffix, before, after] at same
+  exact same.symm
 
 /-- Recover the exact ordered row answer from the call's returned
 contents. The reference is first and every remaining operand is a

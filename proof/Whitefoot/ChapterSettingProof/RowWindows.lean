@@ -75,6 +75,19 @@ theorem stored_takeBack_after_placeBack {t e : Ty} {before placed after unit res
 /-- Discharge the state's back-row laws from the chapter layouts and
 the operation table, including existence of the result at a true domain. -/
 theorem back_rows (I : ChapterInput) : BackRows I.chapterSetting where
+  layout := by
+    intro ty e admitted
+    change I.backAdmits ty (some e) = true at admitted
+    cases ty with
+    | ref _ | unread _ => cases admitted
+    | owned t =>
+      cases e with
+      | ref _ | unread _ => cases admitted
+      | owned elem =>
+        simp only [backAdmits, Bool.and_eq_true] at admitted
+        obtain ⟨_, _, s, eq, shape⟩ := placeBack_admits admitted.1
+        rw [← (List.cons.inj eq).1] at shape
+        exact (window_cells shape admitted.2).layout
   take := by
     intro ty a admitted typed domain
     change I.backAdmits ty none = true at admitted

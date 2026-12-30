@@ -2305,10 +2305,24 @@ def ReadTyped (σ : StateSetting) (f : RelFrame σ.toRelSetting) (t : Term) (w :
   ∃ ty, σ.typed w ty = true ∧
     (typeOf σ.toRelSetting f.tyOf t = some ty ∨ ∃ b s z, t = .lit b s z ∧ w = .int b s z)
 
+namespace StateProof.WindowChanges
+
+/-- What a setting gives of a window type the machine's layout stores: its
+slots and measures lie where `WindowLayout.machine` puts them. -/
+structure MachineWindow (σ : StateSetting) (t : σ.Ty) : Prop where
+  slots : σ.slotsPath t = [Layout.slots]
+  element : (σ.element t).isSome = true
+  len : ∀ w, σ.measurePath t w "len" = some [Layout.len]
+  cap : ∀ w, σ.measurePath t w "cap" = some [Layout.cap]
+
+end StateProof.WindowChanges
+
 /-- The domain for each back row follows from the two measured lengths
 at a return. For placement the capacity word must also be preserved.
 The element equation requires the very window the placement produced. -/
 structure BackRows (σ : StateSetting) : Prop where
+  layout : ∀ (ty e : σ.Ty), σ.backAdmits ty (some e) = true →
+    StateProof.WindowChanges.MachineWindow σ ty
   take : ∀ (ty : σ.Ty) (a : Owned), σ.backAdmits ty none = true → σ.typed a ty = true →
     (∀ n : Nat, σ.measure ty "len" a = some (n : Int) → 0 < n) →
     ∃ b r, σ.rowStored "take_back" [(ty, a)] = some ([b], r)

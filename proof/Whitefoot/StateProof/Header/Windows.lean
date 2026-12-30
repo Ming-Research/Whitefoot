@@ -289,14 +289,6 @@ theorem setAt_comm {w w1 w2 : Owned} {i j n : Nat} {y : Option Owned} (hij : i �
 
 /-! ## The overlay of a window stored by the machine's layout -/
 
-/-- What a setting gives of a window type the machine's layout stores: its
-slots and measures lie where `WindowLayout.machine` puts them. -/
-structure MachineWindow (σ : StateSetting) (t : σ.Ty) : Prop where
-  slots : σ.slotsPath t = [Layout.slots]
-  element : (σ.element t).isSome = true
-  len : ∀ w, σ.measurePath t w "len" = some [Layout.len]
-  cap : ∀ w, σ.measurePath t w "cap" = some [Layout.cap]
-
 theorem takeFrom_of {o h z x : Owned} {i : Nat} (ho : ∀ m, o ≠ .keyed m) (hx : h.at? [i] = some x) (hz : o.setAt [i] (some x) = some z) :
     takeFrom h o [i] = z := by
   simp [takeFrom, Owned.takePart, Owned.at?, hx, hz, unmapped_one ho i]
