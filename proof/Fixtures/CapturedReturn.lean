@@ -32,6 +32,14 @@ private def needsCountOnly (a b : Term) : List Bool :=
 #guard needsCountOnly firstOfR countOfR == [false, false, true, true, false]
 #guard needsCountOnly countOfR (.lit 64 false 2) == [true, true, true]
 
+-- A length used as an index has its own prefix. Changing the
+-- indexed parameter changes only the need for that parameter's target.
+private def indexedByCount (x : String) := Term.index (.deref (.name x)) countOfR
+
+#guard purposes (indexedByCount "r") (.lit 64 false 9) == [none, some ("r", false), none, none]
+#guard needsCountOnly (indexedByCount "r") (.lit 64 false 9) == [false, true, true, false, false]
+#guard needsCountOnly (indexedByCount "v") (.lit 64 false 9) == [false, true, true, true, true]
+
 def sourceText := program
   ("fn replace(r: &[u64], v: &Array<u64, 3>) -> made: u64 writes(v) contract {\n" ++
    "  requires r^.len == 2_u64;\n  ensures r^.len == 2_u64;\n} {\n" ++
@@ -132,6 +140,13 @@ def observe : Except String Seen := do
       (evalCount frame firstOfR).isNone && (evalCount keyed len).isNone &&
       (evalInt σ.toRelSetting frame len).isNone do
     throw "only contract counts can outlive the selection"
+  -- The new array has a slot at offset two. The stale range cannot
+  -- be indexed even at the in-bounds offset (count - 1).
+  let lastOfR := Term.index (.deref (.name "r")) (.sub len (.lit 64 false 1))
+  unless evalCount frame (indexedByCount "v") == some 9 &&
+      (evalCount lost (indexedByCount "v")).isNone &&
+      evalCount frame (.sub len (.lit 64 false 1)) == some 1 && (evalCount frame lastOfR).isNone do
+    throw "a count supplies an index but cannot restore the target"
   return {
     count := evalCount frame len
     emptyStore := evalCount { frame with entry := empty, now := empty } len
