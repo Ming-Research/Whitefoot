@@ -1788,6 +1788,7 @@ import Whitefoot.SafetyProof.LaunchCapture
 import Whitefoot.SafetyProof.FirstCopies
 import Whitefoot.SafetyProof.FirstDestination
 import Whitefoot.SafetyProof.SourceFirst
+import Whitefoot.SafetyProof.HostBindings
 import Whitefoot.SafetyProof.FirstReturn
 import Whitefoot.SafetyProof.FirstScope
 import Whitefoot.SafetyProof.FirstShare
