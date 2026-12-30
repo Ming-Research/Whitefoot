@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.StateProof.Entry
 import Whitefoot.SourceSitesFormed
 import Whitefoot.SourceHandles
 import Whitefoot.ConcurrencyProof.HandleBridges
@@ -421,6 +422,75 @@ def EntryWriteObserved (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ
           (match e.held with | .range .. => true | _ => false),
         y.support = false ∧ ∃ p, physicalObservation e.held y = some p ∧ p.covers q = true
 
+/-- Use the actual parameter lookup at the arrival. Only the path from
+the declared row to the observation depends on the particular selection. -/
+theorem EntryWriteObserved.of_row {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    {x : String} {ty : σ.Ty} {pl q : Place} {h : Held} {row : RowRegion}
+    (formed : sig.formed = true) (meets : EntryMeets σ sig a) (param : (x, ty, true) ∈ sig.params)
+    (position : a.place x = some pl) (value : a.store.get? pl = some h)
+    (write : (x, row) ∈ σ.rowWrites sig.fn)
+    (path : ∀ t base, σ.referent ty = some t →
+      captureTyped σ t (sig.ranges.lookup x) a.entry base h = true →
+      let d := formalReads σ sig x
+      let eval := frozenIndex (entryRoots σ sig) a.entry
+        ((entryFrame σ sig a).roots.map fun v => (entryVerName v.name, some v.held)) d
+      ∃ y ∈ observePath σ (fun n => eval (.name n)) (row.region eval) [] t (captureContents a.entry h)
+          (match h with | .range .. => true | _ => false),
+        y.support = false ∧ ∃ p, physicalObservation h y = some p ∧ p.covers q = true) :
+    EntryWriteObserved σ sig a q := by
+  obtain ⟨loc, v, atLoc, get, _, _, valid⟩ := meets.1 x ty true param
+  rw [position] at atLoc
+  cases atLoc
+  rw [value] at get
+  cases get
+  obtain ⟨_, base, t, _, referent, capture⟩ := valid rfl
+  have lookup := StateProof.entryFrame_lookup formed param position value
+  refine ⟨referentName x, formalReads σ sig x, (StateProof.entry_formal formed param).1,
+    { name := x, root := pl.root, held := h, ty }, t, lookup, referent, row, ?_, ?_⟩
+  · exact List.mem_filterMap.mpr ⟨(x, row), write, by simp⟩
+  · have seen := path t base referent capture
+    cases h <;> exact seen
+
+/-- Whole writes select the reference itself or every captured range
+element. The indices are those of the capture, including repeated values. -/
+theorem EntryWriteObserved.whole {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    {x : String} {ty : σ.Ty} {pl q : Place} {h : Held}
+    (formed : sig.formed = true) (meets : EntryMeets σ sig a) (param : (x, ty, true) ∈ sig.params)
+    (position : a.place x = some pl) (value : a.store.get? pl = some h)
+    (write : (x, { path := [] }) ∈ σ.rowWrites sig.fn)
+    (target : q ∈ h.targets.getD []) : EntryWriteObserved σ sig a q := by
+  apply EntryWriteObserved.of_row formed meets param position value write
+  intro t base _ capture d eval
+  cases h with
+  | owned => cases target
+  | ref r ks =>
+    have eq : q = r := List.mem_singleton.mp target
+    subst r
+    change ∃ y ∈ observePath σ (fun n => eval (.name n)) [] [] t (ownedAt a.entry q) false,
+      y.support = false ∧ ∃ p, physicalObservation (.ref q ks) y = some p ∧ p.covers q = true
+    rw [observePath]
+    refine ⟨_, List.mem_cons_self, rfl, q, ?_, ov_covers_refl q⟩
+    simp [physicalObservation]
+  | range b es ks =>
+    obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp (show q ∈ es from target)
+    cases el : σ.element t with
+    | none => simp [captureTyped, el] at capture
+    | some u =>
+      have inside : i ∈ List.range (projectRange a.entry es).partCount := by
+        rw [List.mem_range, StateProof.projectRange_count]
+        exact (List.getElem?_eq_some_iff.mp get).1
+      let data := projectRange a.entry es
+      change ∃ y ∈ observePath σ (fun n => eval (.name n)) [] [] t (some data) true,
+        y.support = false ∧ ∃ p, physicalObservation (.range b es ks) y = some p ∧ p.covers q = true
+      have projected : observePath σ (fun n => eval (.name n)) [] [] t (some data) true =
+          (List.range data.partCount).map fun i =>
+            { path := [] ++ [i], value := data.at? [i],
+              typed := (data.at? [i]).all fun w => typedHeld σ (.owned w) u } := by
+        rw [observePath] <;> first | exact el | rfl
+      rw [projected]
+      refine ⟨_, List.mem_map.mpr ⟨i, inside, rfl⟩, rfl, q, ?_, ov_covers_refl q⟩
+      simp [physicalObservation, get]
+
 /-- Follow the row into the comparison result, retaining its write flag
 and its place through both list traversals and the physical projection. -/
 theorem EntryWriteObserved.compared {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
@@ -453,7 +523,9 @@ theorem EntryWriteObserved.compared {σ : StateSetting} {sig : EntrySig σ} {a :
   simp [physical, direct, flag]
 
 /-- Transfer the entry comparison to actual machine writes. The reader
-must match each written row place to a declared observation. An empty
+must match each written root to a declared observation. Static row paths
+stop before a window selection, so the observed slot may be strictly
+below the machine path. Only root equality is needed here. An empty
 range has no such place, so this gives no conclusion about its base. -/
 theorem entry_writes_readonly [Code C P] {c : C} {prog : OwnProgram T} {b : Body T}
     {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
@@ -461,7 +533,13 @@ theorem entry_writes_readonly [Code C P] {c : C} {prog : OwnProgram T} {b : Body
     (names : (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames)
     (copies : entriesPaired b (Code.entryStart c).args = true)
     (meets : EntryMeets σ sig a) (readonly : WritesNoFrozen σ sig a)
-    (observed : ∀ q ∈ startWrites b (Code.entryStart c), EntryWriteObserved σ sig a q)
+    (formed : sig.formed = true) (now : a.store = (Machine.start c : Machine P).store)
+    (bindings : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      a.place x = some (Place.binding (Code.entryStart c).act x) ∧ ∃ u, (x, u, true) ∈ sig.params)
+    (partialWrites : ∀ e ∈ b.row, (e.cat == .writes) = true →
+      (e.path.param, { path := [] }) ∉ σ.rowWrites sig.fn →
+      ∀ h, (e.path.param, h) ∈ (Code.entryStart c).args →
+      ∀ q ∈ heldRowPlaces e.path (some h), ∃ r : Place, q.root = r.root ∧ EntryWriteObserved σ sig a r)
     {q : Place} (written : q ∈ writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act) :
     (∀ x, q.root ≠ .constant x) ∧ ∀ o, q.root ≠ .frozen o := by
   rw [entry_writes_eq_start (c := c) rows entry names copies] at written
@@ -470,9 +548,27 @@ theorem entry_writes_readonly [Code C P] {c : C} {prog : OwnProgram T} {b : Body
     have apart := meets.2.1
     simp [comparedApart, result] at apart
   | some parts =>
-    obtain ⟨p, mem, writes, cover⟩ := (observed q written).compared result
-    rw [(ov_covers_iff.mp cover).1]
-    exact readonly parts result p mem writes
+    unfold startWrites at written
+    obtain ⟨e, mem, selected⟩ := List.mem_flatMap.mp written
+    split at selected
+    · rename_i writes
+      obtain ⟨t, param⟩ := rowParameter rows (List.mem_of_getElem? entry) mem
+      obtain ⟨h, direct, _, _⟩ := entry_pair names copies param
+      rw [argument_lookup (Code.entryStart_formed c).args direct] at selected
+      have source : ∃ r : Place, q.root = r.root ∧ EntryWriteObserved σ sig a r := by
+        by_cases whole : (e.path.param, { path := [] }) ∈ σ.rowWrites sig.fn
+        · obtain ⟨place, u, declared⟩ := bindings _ t param
+          have value : a.store.get? (Place.binding (Code.entryStart c).act e.path.param) = some h := by
+            rw [now]
+            exact Machine.start_arg direct
+          obtain ⟨r, target, eq⟩ := heldRowPlaces_target selected
+          exact ⟨r, congrArg Place.root eq, EntryWriteObserved.whole formed meets declared place value whole target⟩
+        · exact partialWrites e mem writes whole h direct q selected
+      obtain ⟨r, same, seen⟩ := source
+      obtain ⟨p, listed, flag, cover⟩ := seen.compared result
+      rw [same, (ov_covers_iff.mp cover).1]
+      exact readonly parts result p listed flag
+    · cases selected
 
 /-- Keep the same caller handle and address type through edits below
 the entry writes. The source's clearance is available for a used

@@ -1068,6 +1068,12 @@ private def popTrace (separate : Bool) := do
   let frame ← st.frames.head?
   let arrival := arrivalRead state.chapterSetting ValidityDigest.ofTrace referentBinding none [] frame projected
   let roots := (entryFrame state.chapterSetting sig arrival).roots
+  -- The static path of w.last stops at w. Its physical write is
+  -- below that path. The length write also shares the root.
+  let parts ← comparisonParts state.chapterSetting sig m.store roots
+  guard ((startWrites pairBody (pair separate)).contains a)
+  guard (parts.any fun p => p.writes && p.place == a.below [Layout.slots, 1])
+  guard (parts.all fun p => !p.writes || (p.place.root == a.root && !p.place.covers a))
   let apart := comparedApart state.chapterSetting sig m.store roots
   let stop := match stepStrand l.code pops.env last [] with
     | .stop (.stuck why) => why
