@@ -820,4 +820,26 @@ theorem noHandleChild :
     decide +kernel
   exact Bool.noConfusion (overlaps.symm.trans apart)
 
+/-- The entry reads the parameter and then its frozen value. The
+caller did not pass the handle and there is no handle read. -/
+theorem creationBeforeLoan :
+    ∃ n, stepBy program {} initial [] = some n ∧
+      n.trace[4]? = some ⟨[], .access value, [], false⟩ ∧
+      HappensBefore n.trace 0 4 := by
+  have enabled : (stepBy program {} initial []).isSome = true := by decide +kernel
+  obtain ⟨n, step⟩ := Option.isSome_iff_exists.mp enabled
+  have events : ((stepBy program {} initial []).getD initial).trace[4]? =
+      some ⟨[], .access value, [], false⟩ := by decide +kernel
+  rw [step, Option.getD_some] at events
+  have reach : Reaches program {} initial n := .step _ _ _ (.strand []) step (.refl _)
+  have made : initial.trace[0]? = some ⟨[], .create zero, [], false⟩ := rfl
+  have res : Resources initial :=
+    ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
+      handlesCounted_of_handlesCountedAt (by decide +kernel)⟩
+  have held : Anchored initial lent.links zero := entryChecked.source.anchored res
+  refine ⟨n, step, events, ?_⟩
+  exact held.createdBefore (l := callerLink "k") List.mem_cons_self reach
+    (HandleOrder.at_longer (prefix_of_reaches (.refl _) reach) made) rfl
+    (by decide +kernel) events
+
 end RowPlaces.Frozen

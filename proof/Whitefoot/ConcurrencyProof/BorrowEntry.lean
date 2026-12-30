@@ -83,4 +83,23 @@ theorem EntryChain.callerLayer {bounds : MemberSite P → Frame P → List Place
   rw [start.2.2.2.2.1] at empty
   exact List.cons_ne_nil _ _ (List.append_eq_nil_iff.mp empty).2
 
+/-- At entry every link already has an object record. Compare its
+unique creation with the actual later event, even for a dependency
+or a container which has no read event of its own. -/
+theorem Anchored.createdBefore {C : Type} [Code C P] {c : C} {env : Env}
+    {i j : Nat} {d e : Event}
+    (held : Anchored (Machine.start c : Machine P) ls o) (mem : l ∈ ls)
+    (reach : Reaches c env (Machine.start c) m)
+    (seen : m.trace[i]? = some d) (made : d.kind = .create l.obj)
+    (later : (Machine.start c : Machine P).trace.size ≤ j)
+    (event : m.trace[j]? = some e) : HappensBefore m.trace i j := by
+  obtain ⟨ob, get, _⟩ := HandleOrder.there_of_live (held.links l mem).2
+  have start : Reaches c env (Machine.start c : Machine P) (Machine.start c) := .refl _
+  obtain ⟨k, first, atStart, kind⟩ := HandlePlaces.creation_of start
+    (show (Machine.start c : Machine P).obj? l.obj ≠ none by rw [get]; simp)
+  have atCut := HandleOrder.at_longer (prefix_of_reaches start reach) atStart
+  obtain rfl := HandleOrder.create_once reach seen atCut made kind
+  exact HandlePlaces.start_first reach (StrandTrace.inside atStart) atCut _
+    j e (Nat.le_refl _) later event
+
 end Kernel.FrozenBorrow
