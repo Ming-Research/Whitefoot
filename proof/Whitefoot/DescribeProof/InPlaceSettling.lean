@@ -169,4 +169,157 @@ theorem second_success_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {f
   · rw [decoded] at failed
     cases failed
 
+/-- Identify a propagation by its right-hand side. The expression may
+have new operands and need not have the original token tree. -/
+private theorem propagation_kids {stmt expr rhs : Tree} (kids : RowKids expr stmt)
+    (kind : stmt.prod = "let_stmt")
+    (right : stmt.kids.find? (·.prod == "propagate_let_rhs") = some rhs) :
+    propagated? stmt = some expr ∧ valueForm? stmt = none ∧
+      ∃ k x rest, stmt.kids = k :: .leaf x :: rest ∧
+        (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = none ∧
+        bindsAfter stmt = [x.text] := by
+  cases kids with
+  | lets a x b tag cs _ found form =>
+    have side : tag = "propagate_let_rhs" := by
+      refine Classical.byContradiction fun ne => ?_
+      simp [Tree.kids, Tree.prod, ne] at right
+    subst tag
+    refine ⟨?_, by simp [valueForm?, Tree.kids, Tree.prod], .leaf a, x,
+      [.leaf b, .node "propagate_let_rhs" cs], rfl, by simp [Tree.prod], ?_⟩
+    · simpa [propagated?, Tree.kids, Tree.prod] using found
+    · simp [bindsAfter, Tree.stmt, Tree.prod, form, Tree.kids]
+  | tests tag ks kinds _ =>
+    change tag = "let_stmt" at kind
+    simp [kind] at kinds
+  | _ => simp [Tree.prod] at kind
+
+private theorem original_propagation {stmt expr rhs : Tree} {scope : List (String × String)}
+    (root : RootTypes.Root stmt) (moved : partMove? scope stmt = some move)
+    (kids : RowKids expr stmt) (kind : stmt.prod = "let_stmt")
+    (right : move.stmt.kids.find? (·.prod == "propagate_let_rhs") = some rhs) :
+    propagated? stmt = some expr := by
+  obtain ⟨g, shape, prods, _⟩ := let_moved root moved kind
+  rw [shape] at right
+  change (stmt.kids.map g).find? (·.prod == "propagate_let_rhs") = some rhs at right
+  rw [List.find?_map] at right
+  obtain ⟨u, found, _⟩ := Option.map_eq_some_iff.1 right
+  exact (propagation_kids (rhs := u) kids kind
+    (by simpa only [Function.comp_def, prods] using found)).1
+
+/-- Recover the decoder from the original declaration, and execute the
+rewritten call. A failure retains the exact error for the return walk. -/
+theorem second_propagation {x cond : Tree} {dc : DeclaredCall (R.setting src)}
+    {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    (phase : g.point.phase = afterPartMove)
+    (listed : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = none)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
+    (plain : made.Plain)
+    (kids : RowKids x s0.stmt) {rhs : Tree}
+    (passed : propagated? move.stmt = some rhs) (item : (rowExprs move.stmt).head? = some cond)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
+    (inside : dc.endsRow = false) (op : CalledInPlace R src made s g dc.callee targs u own r)
+    (typed : (R.setting src).typed r dc.decl.resultTy = true) (spent : SecondSpent made s g move own) :
+    OperationReturns R src m prior s f made earlier g store events ctl ∨
+      (propagated? move.stmt = some cond ∧
+        ∃ failed, (R.params src).outcome (R.source src) r = .ok (false, failed)) := by
+  have root := RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)
+  have written := RootTypes.row_written root (e := x) (by rw [kids.rows]; exact List.mem_cons_self)
+  obtain ⟨ck, call, _⟩ := RootTypes.declared_decl decl
+  obtain ⟨_, restated, _⟩ := restated_moved (R.params src) (R.source src) moved kids written
+    (List.mem_of_head? item) call
+  have kind : s0.stmt.prod = "let_stmt" := by
+    refine Classical.byContradiction fun other => ?_
+    have no := row_unpropagated h.reads here.mem here.stands other
+    rw [RootTypes.rowStmt_some moved, passed] at no
+    cases no
+  have isLet := (Formed.partMove_prod moved).trans kind
+  obtain ⟨child, right, _⟩ := Option.bind_eq_some_iff.1 (show
+    (move.stmt.kids.find? (·.prod == "propagate_let_rhs")).bind
+      (fun t => t.kids.find? (·.prod == "expr")) = some rhs from passed)
+  have original := original_propagation root moved kids kind right
+  obtain ⟨d, old, same⟩ := original_declaration root moved kids item decl
+  have outcome := propagation_outcome h.reads here.mem (here.listed h.accepts h.reads).2.2
+    here.stands kind original old (r := r) (by rw [same]; exact typed)
+  rw [same] at outcome
+  have form := restated.kids.form isLet
+  obtain ⟨current, noValue, k, name, rest, children, other, binds⟩ :=
+    propagation_kids restated.kids isLet right
+  obtain ⟨_, _, _, _, _, choice⟩ := id outcome
+  rcases choice with ⟨_, _, value, _, _, decoded⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, decoded⟩
+  · obtain ⟨pi, rd, fuel, opened, stmt, scope, read⟩ :=
+      open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+    refine .inl (second_success_returns h covered formed free known parts so reads ready arrives row here
+      phase opened stmt plain kept writes isLet form noValue current binds decl inside op spent read item
+      ?_ outcome decoded)
+    have path := decl
+    rw [← here.named] at path
+    obtain ⟨noCall, object, library⟩ := operation_path path inside
+    unfold propagated? at current
+    rw [children] at current
+    obtain ⟨_, side, expr⟩ := Option.bind_eq_some_iff.1 current
+    have atRow := (here.row row.row ordinary).resolve_right (by simp [phase, afterPartMove])
+    rw [atRow, opened.row, here.own]
+    rw [show opening g.point = ⟨g.point.fn, g.point.pos, 0, g.point.caller⟩ from rfl]
+    rw [propagating_row (pi := pi) (by rw [stmt, isLet]) (by rw [stmt, form]) (by rw [stmt, noValue])
+      ((congrArg Tree.kids stmt).trans children) other side expr noCall object library,
+      stmt, scope, opened.fuels, opened.next]
+  · exact .inr ⟨current, _, decoded⟩
+
+/-- Isolate just the return, failed propagation and assignment obligations
+of the held-operand row. -/
+theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
+    {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    (phase : g.point.phase = afterPartMove)
+    (listed : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = none)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
+    (plain : made.Plain)
+    (called : RowCall move.stmt cond) (kids : RowKids x s0.stmt)
+    (item : (rowExprs move.stmt).head? = some cond)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
+    (inside : dc.endsRow = false) (op : CalledInPlace R src made s g dc.callee targs u own r)
+    (typed : (R.setting src).typed r dc.decl.resultTy = true) (spent : SecondSpent made s g move own) :
+    OperationReturns R src m prior s f made earlier g store events ctl ∨
+      (move.stmt.prod = "return_stmt" ∧ move.stmt.kids.filter (·.prod == "expr") = [cond]) ∨
+      (propagated? move.stmt = some cond ∧
+        ∃ failed, (R.params src).outcome (R.source src) r = .ok (false, failed)) ∨
+      (move.stmt.prod = "set_stmt" ∧ (∃ p, move.stmt.kids.find? (·.prod == "place") = some p) ∧
+        move.stmt.kids.find? (·.prod == "expr") = some cond) := by
+  by_cases ret : move.stmt.prod = "return_stmt"
+  · obtain ⟨e, one⟩ := ObjectRows.call_exprs called ret
+    have eq : e = cond := by simpa [rowExprs, ret, one] using item
+    exact .inr (.inl ⟨ret, eq ▸ one⟩)
+  cases passed : propagated? move.stmt with
+  | some rhs =>
+    rcases second_propagation h covered formed free known parts so reads ready arrives row here kept writes
+      ordinary phase listed moved plain kids passed item decl inside op typed spent with done | failed
+    · exact .inl done
+    · exact .inr (.inr (.inl failed))
+  | none =>
+    rcases second_ordinary h covered formed free known parts so reads ready arrives row here kept writes
+      ordinary phase listed moved plain called kids ret passed item decl inside op typed spent with done | assign
+    · exact .inl done
+    · exact .inr (.inr (.inr assign))
+
 end Kernel.DescribeProof.InPlaceCalls

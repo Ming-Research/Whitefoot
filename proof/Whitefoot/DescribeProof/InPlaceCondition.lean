@@ -142,7 +142,7 @@ private theorem original_test {x stmt : Tree} {scope : List (String × String)}
   rw [orig, Option.getD_some]
   exact found
 
-private theorem original_declaration {scope : List (String × String)} {stmt x cond : Tree} {dc : DeclaredCall (R.setting src)}
+theorem original_declaration {scope : List (String × String)} {stmt x cond : Tree} {dc : DeclaredCall (R.setting src)}
     (root : RootTypes.Root stmt) (moved : partMove? scope stmt = some move)
     (kids : RowKids x stmt) (item : (rowExprs move.stmt).head? = some cond)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc) :
