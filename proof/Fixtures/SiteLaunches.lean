@@ -3,6 +3,7 @@ import Fixtures.RowsRealized
 import Whitefoot.Literal
 import Whitefoot.RaceByEvents
 import Whitefoot.SiteLaunches
+import Whitefoot.SoloOffsets
 
 /-! # The place a view names for an offset its iteration computes
 
