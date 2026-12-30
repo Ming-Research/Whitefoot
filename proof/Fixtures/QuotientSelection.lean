@@ -9,6 +9,17 @@ import Whitefoot.SoloTable
 namespace QuotientSelection
 open Kernel OwnFixture
 
+example {σ : StateSetting} (s : State σ) (xs : List String) (ev : String → Option String)
+    (requests : Option (List ReadUse)) :
+    QuotientProof.RowsFrom s (s.valuesFor xs ev requests).1 :=
+  QuotientProof.RowsFrom.valuesFor s xs ev requests
+
+example {src : Source} (derive : SiteState src → Obligation → Bool)
+    (lookup : SPt → Option (SiteState src)) (sig : EntrySig (siteStateSetting src))
+    {st : SiteState src} (made : siteTransfer derive lookup (.entry sig) = some st) :
+    QuotientProof.Published st.facts :=
+  QuotientProof.published_entry derive lookup sig made
+
 private def narrow : RangeClause :=
   ⟨"", [⟨"j", tK 1, tK 2⟩], [], [rLe (tK 1) (.name "j")]⟩
 
