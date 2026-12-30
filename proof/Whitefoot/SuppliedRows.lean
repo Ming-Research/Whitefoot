@@ -26,12 +26,19 @@ def eventRowPresent (bodies : OwnProgram T) (e : Ev T) : Bool :=
 
 /-- Keep the static callee number and the caller node tied to this event.
 The selected implementation can have another number. -/
-def suppliedEvent (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K)
+def suppliedEvent [TypeSys T] (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K)
     (states : String → Nat → OverlapAt T) (vm : ViewMap) (fn : Nat)
     (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
-  eventRowPresent bodies e && ((viewAt prog states vm fn c.node).any fun (_, v, n, _) => sameNode vm fn (v.node n) e) &&
+  bodies[fn]? == some c.body && ((c.body.nodes[c.node]?).bind (·.evs.getLast?)) == some e &&
+  eventRowPresent bodies e &&
+  (match e with
+   | .start k .. => (boundaryOf prog (vm.name k)).any fun b =>
+       b.params.all (·.mode == .owned) && (eff1Check b.params b.row).isNone
+   | _ => true) &&
+  ((viewAt prog states vm fn c.node).any fun (_, v, n, _) => sameNode vm fn (v.node n) e) &&
   argumentsAt tc bodies prog states vm fn c st e && writesFromRows bodies
 
+omit [DecidableEq T] in
 /-- WAIT-3 and EFF-1 together leave a start with no row entries.
 The reads and moves of the launching expression still belong to the caller. -/
 theorem start_row_empty [TypeSys T] {b : Boundary T K}

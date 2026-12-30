@@ -1,3 +1,5 @@
+import Fixtures.CalleeNames
+import Fixtures.SuppliedCallConditions
 import Fixtures.BoundAppend
 import Whitefoot.SuppliedRows
 
@@ -21,4 +23,201 @@ private def declarationRows (xs : List RowEntry) : Bool :=
 -- Dropping destination.free still leaves destination among the written parameters.
 #guard !declarationRows projection.tail
 
+#guard !declarationRows (⟨.reads, ⟨"destination", []⟩⟩ :: projection.tail)
+
 end ComparedCalls.BoundAppend
+
+namespace SuppliedRowsFixture
+
+open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates
+
+private def byte : Ty := .int 8 false
+private def slots2 := Ty.prelude "Slots" [byte] [.lit 2]
+
+private def program (direct : Bool) : SuppliedCallStates.Prog :=
+  let call := if direct then "append(destination: &a, source: &b);" else "join(to: &a, from: &b);"
+  { what := "two nonempty windows"
+    text := FirstCaseCorners.textOf (mainOf [
+      "  let a = slots_new::<u8, 2>();", "  let b = slots_new::<u8, 1>();",
+      "  place_back(window: &a, value: 5_u8);", "  place_back(window: &b, value: 7_u8);",
+      "  " ++ call, exits "0_u8"])
+    picks := [("slots_new", [byte], [.lit 2]), ("slots_new", [byte], [.lit 1]),
+      ("place_back", [slots2, byte], []), ("place_back", [slots1, byte], []), ("append", [slots2, slots1], [])]
+    typed := fun prm => { prm with callee := fun src path =>
+      if path == ["join"] then .external "append" else prm.callee src path }
+    env := ends 0 0 }
+
+local instance : DecidableEq Ty := Ty.decEq
+
+local instance : TypeSys Ty := L3.typeSys (Inventory.of []) (fun _ _ _ => [])
+
+open SuppliedCallConditions StateProof.SuppliedComparison
+open ComparedCalls (frame argumentsApart_of)
+open ComparedCalls.BoundAppend (layoutCheck layout_sound evidence transferred)
+
+private def formalOf (b : Boundary Ty RelClause) : Boundary Ty RelClause :=
+  let len := fun x => Term.measure (.deref (.name x)) "len"
+  let old := fun x => Term.measure (.deref (.entry (.name x))) "len"
+  { b with
+    params := [⟨"to", .ref, slots2⟩, ⟨"from", .ref, slots1⟩]
+    row := [⟨.writes, "to", [], false⟩, ⟨.writes, "from", [], false⟩]
+    requires := [{ requirement := true, stated := .rel (.cmp .le (len "from")
+      (.sub (.measure (.deref (.name "to")) "cap") (len "to"))) }]
+    ensures := [{ requirement := false, stated := .rel (.cmp .eq (len "to") (.add (old "to") (old "from"))) }] }
+
+/-- Check the observed components before applying the general transfer.
+The only pairwise layout tests here concern a single argument. -/
+private def certified (p : SuppliedCallStates.Prog) (input : Machine Nat) (site : CallSite)
+    (actual formal : Boundary Ty RelClause) (args : List (String × Held)) (sig : EntrySig p.setting)
+    (s : Store) (roots : List (RootEntry p.setting.toRelSetting)) :
+    Option (PLift (CallViewsAgree sig.fn sig MT.owned actual ∧
+      comparedApart p.setting sig s roots = true)) :=
+  let r := callerView p
+  if hd : windowDeclaration p sig actual then
+    if hj : judged r input site formal args then
+      if ha : agrees actual formal site.args then
+        if hi : (comparisonParts p.setting sig s roots).any
+            (fun parts => parts.all fun a => parts.all (layoutCheck a)) then
+          if he : (comparisonParts p.setting sig s roots).any (evidence r input actual formal site) then
+            some ⟨(windowDeclaration_sound hd).1,
+              transferred (argumentsApart_of (r := r) (m := input) (s := site) (b := formal) (args := args) hj)
+                ha (layout_sound hi) he⟩
+          else none
+        else none
+      else none
+    else none
+  else none
+
+private def callerBody (site : CallSite) : BodyView Ty :=
+  { nodes := [.call site 1], statements := [0], entry := 0, normalExit := 1, returnSink := 2,
+    vertices := 3, succ := fun _ => [], contributes := fun _ => [] }
+
+private def staticCall (p : SuppliedCallStates.Prog) (site : CallSite) (formal : Boundary Ty RelClause)
+    (callee : Body Ty) (event : Ev Ty) (locals : List (String × Ty × BindMode)) : Bool :=
+  let caller : Body Ty := { locals, nodes := [{ evs := [event] }] }
+  let names : ViewMap := ⟨fun i => if i == 0 then "main" else site.callee, fun _ j => j⟩
+  let main := { formal with params := [], row := [], requires := [], ensures := [], supplied := false }
+  let fs : Kernel.Prog Ty RelClause := [
+    { name := "main", boundary := main, body := some (callerBody site) },
+    { name := site.callee, boundary := formal, body := none }]
+  let states := (callerView p).states
+  let c : Ctx Ty := { tc := p.input.cells, pr := fun _ _ => false, body := caller, node := 0 }
+  suppliedRowsAgree [caller, callee] fs states names (fun _ => LinkedRegions.view p.input) &&
+    suppliedEvent c.tc [caller, callee] fs states names 0 c { live := locals.map Prod.fst } event
+
+private def appendBody (b : Boundary Ty RelClause) : Body Ty :=
+  { params := b.bodyParams, results := b.results
+    row := [⟨.writes, ⟨"destination", []⟩⟩, ⟨.writes, ⟨"destination", [.measure Layout.len]⟩⟩,
+      ⟨.writes, ⟨"source", []⟩⟩, ⟨.writes, ⟨"source", [.measure Layout.len]⟩⟩] }
+
+/-- The token lookup, arguments, caller store and entered roots all come
+from the transition that pushes append. The fixture supplies the binding. -/
+private def inspect (direct : Bool) : Option Bool := do
+  let p := program direct
+  let l ← p.linked
+  let main ← l.src.fn? "main"
+  let name := if direct then "append" else "join"
+  let tok ← (Tree.tokensList main.body).find? (·.text == name)
+  let target ← l.prm.target main.name tok.start
+  let .supplied entry := target.kind | none
+  guard (target.name == "append#4" && (CalleeNames.layoutOf l).entry target.name == some entry)
+  let actual := (← p.spec? target.name).fn.boundary
+  let sig := (← p.declared l.src target.name).sig target.name
+  let (m, g, args, dests, resume) ← (FirstCaseCorners.picked l.code p.env 200 (Machine.start l.code)).findSome? fun m => do
+    let g ← (readyOf m).lookup []
+    let st ← m.strand? []
+    let .ok _ _ (.call (.enter 4) args dests resume) :=
+      execRow st.reach (Code.rowAt l.code g.point g.act) m.store [] | none
+    some (m, g, args, dests, resume)
+  let next ← stepBy l.code p.env m []
+  let st ← next.strand? []
+  let [f, waiting] := st.frames | none
+  guard (pointOf f.point == entry && f.point == .enter 4 && waiting.act == g.act && waiting.point == resume &&
+    f.dests == dests && f.act != g.act && g.act == frame.act && (pointOf g.point).pos == [4])
+  let x := binderName "a" [0]
+  let y := binderName "b" [1]
+  let d := hiddenName "result" [4]
+  let a := Place.binding g.act x
+  let b := Place.binding g.act y
+  let .ok ordinary := passArgs target.params [.ref a, .ref b] | none
+  guard (args == boundArgs target.referenceParams ordinary && dests == [Place.binding g.act d] &&
+    args.all fun (n,h) => next.store.root? (.binding f.act n) == some h)
+  let arrival := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none [] (frameOf f) (machineOf next)
+  let roots := (entryFrame p.setting sig arrival).roots
+  guard (roots.map (fun e => (e.name, e.held)) == ordinary)
+  let formal := if direct then actual else formalOf actual
+  let body := if direct then appendBody actual else
+    { params := formal.bodyParams, results := formal.results,
+      row := [⟨.writes, ⟨"to", []⟩⟩, ⟨.writes, ⟨"from", []⟩⟩] }
+  let site : CallSite := { callee := if direct then target.name else name, args := [
+    .ref [⟨.binding x, []⟩], .ref [⟨.binding y, []⟩]] }
+  let whole : List (RPlace Ty) := [wholeOf x, wholeOf y]
+  let expanded := whole ++ [⟨.binding x, [.measure Layout.len]⟩, ⟨.binding y, [.measure Layout.len]⟩]
+  let check := fun ws => staticCall p site formal body
+    (.call 1 [.ref (wholeOf x), .ref (wholeOf y)] ws [d] false)
+    [(x, slots2, .own), (y, slots1, .own), (d, .unit, .own)]
+  guard (check (if direct then expanded else whole) && !check (if direct then whole else expanded) &&
+    !check [wholeOf x])
+  let wrong := { actual with row := ⟨.writes, "destination", [.part .filled], false⟩ :: actual.row.tail }
+  let o := LinkedRegions.view p.input
+  guard (o.sameRow wrong.row (appendBody actual).row && !windowDeclaration p sig wrong &&
+    !windowDeclaration p sig { actual with requires := [] })
+  let ps ← comparisonParts p.setting sig arrival.entry roots
+  guard (ps.any (·.contractRead) && [a.below (Layout.slotPath 1), a.below [Layout.len],
+    b.below (Layout.slotPath 0), b.below [Layout.len]].all fun q => ps.any fun z => z.writes && z.place == q)
+  let input : Machine Nat := { store := m.store }
+  return (certified p input site actual formal args sig arrival.entry roots).isSome
+
+#guard inspect false == some true
+#guard inspect true == some true
+
+
+/-- An empty comparison cannot distinguish two handles. Check the value
+against the starter's binding and the child created by that step. -/
+private def started : Option Bool := do
+  let p ← forms.find? (·.what == "a started close")
+  let l ← p.linked
+  let main ← l.src.fn? "main"
+  let tok ← (Tree.tokensList main.body).find? (·.text == "shared_close")
+  let target ← l.prm.target main.name tok.start
+  let (m, g, args) ← (FirstCaseCorners.picked l.code p.env 200 (Machine.start l.code)).findSome? fun m => do
+    let g ← (readyOf m).lookup []
+    let st ← m.strand? []
+    let .ok _ _ (.start (.enter 1) args ..) :=
+      execRow st.reach (Code.rowAt l.code g.point g.act) m.store [] | none
+    some (m, g, args)
+  let next ← stepBy l.code p.env m []
+  let (sid, child) ← (readyOf next).find? fun (s, f) => !s.isEmpty && f.point == .enter 1
+  let h := binderName "h" [0]
+  let r := binderName "r" [1]
+  let some (.owned (.handle obj)) := m.store.get? (.binding g.act h) | none
+  let event : Ev Ty := .start 1 [.use (wholeOf h) .move] (some r)
+  let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none sid (frameOf child) (machineOf next)
+  let check := fun (selected : Option CallTarget) (decl : Option (DeclaredFn p.setting)) (value : ObjId) => Id.run do
+    let some t := selected | return false
+    let .supplied entry := t.kind | return false
+    let some d := decl | return false
+    let some app := p.spec? t.name | return false
+    let b := app.fn.boundary
+    let site : CallSite := { callee := t.name, starts := true,
+      args := [.byValue true (some ⟨.binding h, []⟩) [] h] }
+    let body : Body Ty := { params := b.bodyParams, results := b.results }
+    let sig := d.sig t.name
+    let roots := (entryFrame p.setting sig a).roots
+    let .ok passed := passArgs t.params [.owned (.handle value)] | return false
+    return t.name == "shared_close#1" && entry == pointOf child.point &&
+      (CalleeNames.layoutOf l).entry t.name == some entry && args == passed &&
+      (roots.map fun e => (e.name, e.held)) == passed &&
+      sig.params.all (fun q => !q.2.2) && comparedApart p.setting sig a.entry roots &&
+      (event.calledRow [body, body]).isNone &&
+      staticCall p site b body event [(h, shared byte, .own), (r, optional byte, .own)]
+  let decl := p.declared l.src target.name
+  return check (some target) decl obj && !check none decl obj && !check (some target) none obj &&
+    !check (some target) decl (obj.1, obj.2 + 1)
+
+#guard started == some true
+
+#print axioms Kernel.entryArgumentsApartWith
+#print axioms Kernel.DescribeProof.EntryArguments.read_installed
+
+end SuppliedRowsFixture
