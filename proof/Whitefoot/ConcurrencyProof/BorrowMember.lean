@@ -102,4 +102,38 @@ theorem Protected.memberField {store h loan} (safe : Protected n store h loan)
   exact ⟨u, root, chain.field facts hist pos
     (fun l hl => ⟨(look l hl).2.1, safe.live res mem hl⟩) layers root⟩
 
+/-- Compare every occurrence of a borrowed operand at the final row
+prefix. A nested read can use a different object from the borrowed one. -/
+theorem Checked.memberLoan {ctx : Context P} {ev : Evaluation} {loan u bound}
+    (checked : Checked ctx ev o) (via : ev.route.inherited o = some (loan, u, bound))
+    (res : Resources ctx.machine) (facts : MemberFacts c env J V den T m)
+    (hist : MemberHistory c env start m y k st)
+    (pos : MemberPosition c env m y k st start ctx.machine)
+    (selected : ∀ l ∈ ev.route.links o, OrdinaryRoot l.place.root →
+      Ordinary.HolderLayers c env V den bounds start m ctx.machine y st l.place)
+    (others : ∀ (idx : Nat) (d : Dependency), loan.others[idx]? = some d →
+      ∀ l ∈ d.links, OrdinaryRoot l.place.root →
+        Ordinary.HolderLayers c env V den bounds start m ctx.machine y st l.place) :
+    let h := history ctx ev.use.prior
+    loan.formedAt u ∧ loan.since ≤ bound ∧ Retained loan ev.use.store h ∧
+      Protected ctx.machine ev.use.store h loan ∧
+      (∀ l ∈ ev.route.links o, l.agreed m ctx.machine) ∧
+      PlaceAgrees m.store ctx.machine.store ev.use.access.place ∧
+      ObjectRetained m ctx.machine o ∧
+      PlaceAgrees m.store ctx.machine.store loan.selected ∧
+      ObjectRetained m ctx.machine u ∧
+      ∀ (idx : Nat) (d : Dependency), loan.others[idx]? = some d →
+        ∃ v, d.place.root = .frozen v ∧ (∀ l ∈ d.links, l.agreed m ctx.machine) ∧
+          OutsidePreserves c env start m y d.place ∧ ObjectRetained m ctx.machine v ∧
+          PlaceAgrees m.store ctx.machine.store d.place := by
+  obtain ⟨formed, le, kept, safe⟩ := checked.source.inherited via
+  obtain ⟨same, _, life, field⟩ := checked.source.memberField res facts hist pos selected
+  have sub := Route.inherited_links via
+  obtain ⟨_, _, oldLife, oldField⟩ := formed.1.field facts hist pos
+    (fun l hl => ⟨(checked.source.chain.2 l (sub l hl)).1,
+      checked.source.allLive res l (sub l hl)⟩)
+    (fun l hl => selected l (sub l hl)) formed.2.2.2
+  exact ⟨formed, le, kept, safe, same, field, life, oldField, oldLife,
+    fun idx d occ => safe.memberField res occ facts hist pos (others idx d occ)⟩
+
 end Kernel.FrozenBorrow

@@ -155,7 +155,7 @@ def Route.inherited : Route → ObjId → Option (Loan × ObjId × Nat)
   | .borrowed _ loan bound, u => some (loan, u, bound)
   | .nested parent u _, _ => parent.inherited u
 
-private theorem Route.inherited_links {route : Route} {loan u bound}
+theorem Route.inherited_links {route : Route} {loan u bound}
     (via : route.inherited o = some (loan, u, bound)) :
     ∀ l ∈ loan.links, l ∈ route.links o := by
   induction route generalizing o with
