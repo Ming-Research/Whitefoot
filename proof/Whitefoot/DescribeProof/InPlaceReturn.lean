@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.Forms.Eaten
 import Whitefoot.DescribeProof.Forms.Leaving
@@ -485,7 +486,6 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     (along : AlongFrom R source m prior s f S inputs (some cut) done a held)
     (before : ValidAs m s f.readAct priorEvents (S.applyAll done) a)
     {temps : List String} (compared : FormsProof.Beside f.readAct temps a.store u)
-    (absent : ¬ FormsProof.HasRoot initial (hiddenName s!"ret{0}" f.point.pos))
     (names : ∀ x, FormsProof.HasRoot (S.applyAll done) x ↔ x ∉ temps ∧ FormsProof.HasRoot S x)
     (places : ∀ r, a.place r = (R.reading source m prior s f).place r)
     (early : ∀ root, .leave root ∈ done → ∀ caller, (R.source source).fn? f.point.fn = some caller →
@@ -507,6 +507,12 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
       GoingFrom R source m prior s f S inputs (some cut) strand.reach d t events control
         (done ++ acts) scope [] [] aside b out := by
   intro scope rel aside acts shape edge inScope stays away
+  have absent : ¬ FormsProof.HasRoot initial (hiddenName s!"ret{0}" f.point.pos) := by
+    rintro ⟨r, mem, eq⟩
+    obtain ⟨wf, typed⟩ := (RootTypes.coded R source h.accepts h.reads h.laws here.mem).rows
+      f.point here.named initial here.state here.caller
+    exact (root_apart_at h.reads here.mem (typed_root_kind wf typed r mem)
+      (key := "ret0") (.inr rfl)).2 f.point.pos eq
   have atCut := edge_has_root h.accepts h.reads h.laws here.state here.wellFormed along.edgeFrom
   have present : ∀ x ∈ scope, FormsProof.HasRoot (S.applyAll done) x := by
     intro x hx
