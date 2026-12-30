@@ -167,13 +167,13 @@ private theorem shortenWindow_ends (q : Place) (a b : Owned) (next : Row P)
   · row_ends
 
 private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Place × Owned)) :
-    ∀ (i : Nat) (vs : List Owned) (next : Row P), Fine ctl next →
+    ∀ (i : Nat) (vs : List Owned) (next : Row P), (vs.length = ws.length → Fine ctl next) →
       Fine ctl (writeWindows op at_ i ws vs next) := by
   induction ws with
   | nil =>
     intro i vs next h
     cases vs with
-    | nil => simpa only [writeWindows] using h
+    | nil => simpa only [writeWindows] using h rfl
     | cons =>
       unfold writeWindows
       row_ends
@@ -184,13 +184,27 @@ private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Pl
       unfold writeWindows
       row_ends
     | cons v vs =>
+      have rest := ih (i + 1) vs next (fun eq => h (congrArg Nat.succ eq))
       unfold writeWindows
       dsimp only
       split
-      · exact .write _ _ _ (ih _ _ _ h)
+      · exact .write _ _ _ rest
       · split
-        · exact shortenWindow_ends _ _ _ _ (ih _ _ _ h)
-        · exact extendWindow_ends _ _ _ _ _ (ih _ _ _ h)
+        · exact shortenWindow_ends _ _ _ _ rest
+        · exact extendWindow_ends _ _ _ _ _ rest
+
+/-- A mismatch stops before the final row, independently of what that
+row does and of which windows use incremental writes. -/
+theorem writeWindows_count {op : WinOp} {index : Option Nat} {i : Nat}
+    {ws : List (Place × Owned)} {vs : List Owned} {last : Row P}
+    {reach : StrandReach} {s t : Store} {acc events : List RowEvent} {c : Control P}
+    (ran : execRow reach (writeWindows op index i ws vs last) s acc = .ok t events c) :
+    vs.length = ws.length := by
+  by_cases same : vs.length = ws.length
+  · exact same
+  exfalso
+  exact RowEnds.exec (writeWindows_ends (ctl := fun _ => False) op index ws i vs last
+    (fun eq => (same eq).elim)) ran
 
 private theorem natArg_ends (v : Held) (k : Nat → Row P) (h : ∀ n, Fine ctl (k n)) : Fine ctl (natArg v k) := by
   unfold natArg
@@ -214,6 +228,96 @@ private theorem takeArgs_ends (tc : TypeCells Ty) (a : ActId) (ps : List (Bounda
     exact takeArg_ends _ _ _ _ fun _ => ih _ fun _ => h _
 
 end builders
+
+/-- The values and window addresses collected in argument order. The
+address used for a read is redirected by the running strand. The write
+builder receives the original address so it redirects it just once. -/
+inductive OperandReads (reach : StrandReach) (s : Store) :
+    List Held → List Owned → List (Place × Owned) → List RowEvent → Prop where
+  | nil : OperandReads reach s [] [] [] []
+  | value {hs vs ws es v} : OperandReads reach s hs vs ws es →
+      OperandReads reach s (.owned v :: hs) (v :: vs) ws es
+  | window {hs vs ws es} {p : Place} {ks v} :
+      s.get? (p.redirectBy reach.redirect) = some (.owned v) →
+      OperandReads reach s hs vs ws es →
+      OperandReads reach s (.ref p ks :: hs) (v :: vs) ((p, v) :: ws)
+        (.access { kind := .read, place := p.redirectBy reach.redirect } none :: es)
+
+theorem operands_ran {reach : StrandReach} {s t : Store} {acc events : List RowEvent}
+    {c : Control P} {args : List Held} {k : List Owned → List (Place × Owned) → Row P}
+    (ran : execRow reach (operands args k) s acc = .ok t events c) :
+    ∃ vs ws es, OperandReads reach s args vs ws es ∧
+      execRow reach (k vs ws) s (acc ++ es) = .ok t events c := by
+  induction args generalizing k acc with
+  | nil => exact ⟨[], [], [], .nil, by simpa only [operands, List.append_nil] using ran⟩
+  | cons x xs ih =>
+    cases x with
+    | range => simp [operands, execRow] at ran
+    | owned v =>
+      unfold operands at ran
+      obtain ⟨vs, ws, es, reads, rest⟩ := ih ran
+      exact ⟨v :: vs, ws, es, .value reads, rest⟩
+    | ref p ks =>
+      simp only [operands, execRow] at ran
+      split at ran
+      · rename_i h _ held
+        cases h with
+        | owned v =>
+          obtain ⟨vs, ws, es, reads, rest⟩ := ih ran
+          exact ⟨v :: vs, (p, v) :: ws, _, .window held reads,
+            by simpa only [List.append_assoc, List.singleton_append] using rest⟩
+        | ref => simp [execRow] at ran
+        | range => simp [execRow] at ran
+      · cases ran
+
+/-- The actual non-consuming operation ran its evaluator on precisely
+the operands it read, and installed one output per window parameter.
+This includes clear before its deferred releases. -/
+theorem window_evaluated {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
+    {a : ActId} {args : List Held} {next : P} {reach : StrandReach}
+    {s t : Store} {acc events : List RowEvent} {c : Control P}
+    (ran : execRow reach (window tc row tys a args next) s acc = .ok t events c) :
+    ∃ vs ws es out, OperandReads reach s args vs ws es ∧
+      row.eval Layouts.machine tys vs = some out ∧ out.windows.length = ws.length := by
+  unfold window at ran
+  obtain ⟨vs, ws, es, reads, rest⟩ := operands_ran ran
+  dsimp only at rest
+  split at rest
+  · cases rest
+  · rename_i out evaluated
+    exact ⟨vs, ws, es, out, reads, evaluated, writeWindows_count rest⟩
+
+/-- Freeing consumes the owner through the scope exit. The evaluator
+already succeeded on the value read before that exit. -/
+theorem freeEmpty_evaluated {tc : TypeCells Ty} {ty : Ty} {a : ActId} {x : String}
+    {next : P} {reach : StrandReach} {s t : Store} {acc events : List RowEvent} {c : Control P}
+    (ran : execRow reach (freeEmpty tc ty a x next) s acc = .ok t events c) :
+    ∃ v, s.get? ((Place.binding a x).redirectBy reach.redirect) = some (.owned v) ∧
+      winFreeEmpty.eval Layouts.machine [ty] [v] = some { windows := [], result := .unit } ∧
+      t = s ∧ c = .scopeExit [x] [(Place.binding a x, releaseWalk tc ty)] next := by
+  simp only [freeEmpty, execRow] at ran
+  split at ran
+  · rename_i h _ held
+    cases h with
+    | owned v =>
+      split at ran
+      · rename_i ok
+        cases ran
+        refine ⟨v, held, ?_, rfl, rfl⟩
+        obtain ⟨out, evaluated⟩ := Option.isSome_iff_exists.mp ok
+        have shape : out = { windows := [], result := .unit } := by
+          change (freeEmptyView Layouts.machine ty v).bind
+            (fun view => if view.len == 0 then some { windows := [], result := .unit } else none) =
+              some out at evaluated
+          obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.mp evaluated
+          split at got
+          · exact (Option.some.inj got).symm
+          · cases got
+        exact evaluated.trans (congrArg some shape)
+      · cases ran
+    | ref => cases ran
+    | range => cases ran
+  · cases ran
 
 /-! ## The operations -/
 
@@ -329,7 +433,7 @@ private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty
   refine operands_ends _ _ fun vs ws => ?_
   split
   · row_ends
-  · refine writeWindows_ends _ _ _ _ _ _ ?_
+  · refine writeWindows_ends _ _ _ _ _ _ fun _ => ?_
     split
     next clear =>
       split
