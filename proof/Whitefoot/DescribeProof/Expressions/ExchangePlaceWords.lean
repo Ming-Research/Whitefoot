@@ -16,7 +16,7 @@ variable {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting progra
   {Q : Type} {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
   {s t : Store} {acc evs : List RowEvent} {c : Control Q} {n : Nat}
 
-private theorem forming {name lo hi : String} {run : RunBorrow} {made : RunSource}
+theorem forming {name lo hi : String} {run : RunBorrow} {made : RunSource}
     {ty : (R.setting program).Ty} {form : List (Act (R.setting program))}
     (forms : RunForm rd name run made lo hi ty form) : ExchangeWords act s s form := by
   refine ⟨Emptied.refl _, ?_⟩

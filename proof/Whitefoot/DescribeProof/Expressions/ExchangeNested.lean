@@ -18,7 +18,7 @@ variable {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting progra
   {s t : Store} {evs : List RowEvent} {fuel depth : Nat} {name : String}
   {as : List (Act (R.setting program))} {ps : List Tree} {h : Held}
 
-private theorem observed {op : Act (R.setting program)} (quiet : leavesStore op = true)
+theorem observed {op : Act (R.setting program)} (quiet : leavesStore op = true)
     (before : ExchangeWords act s t as) : ExchangeWords act s t (as ++ [op]) := by
   apply before.append
   refine ⟨Emptied.refl _, ?_⟩
