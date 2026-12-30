@@ -134,6 +134,36 @@ theorem delayed :
 
 end RowPlaces.Frozen
 
+namespace RowPlaces.Frozen.Review
+
+open Kernel Kernel.FrozenBorrow
+
+/-- Both projections start with the same intact loan. The only take is
+of its selector's holder, after the use. No accepted launch is assumed. -/
+private def sharedPrefix : Machine Nat :=
+  { keptKeys.machine with trace := keptKeys.machine.trace ++
+      #[⟨[], .start [0], [], false⟩, ⟨[], .start [1], [], false⟩,
+        ⟨[0], .access incoming, [0], false⟩, ⟨[0], .access value, [0], false⟩] }
+
+private def beside : Machine Nat :=
+  { sharedPrefix with trace := sharedPrefix.trace.push { eraseKey with strand := [1], origin := [1] } }
+
+private def afterJoin : Machine Nat :=
+  { sharedPrefix with trace := (sharedPrefix.trace.push ⟨[], .join [0], [], false⟩).push eraseKey }
+
+theorem delayedSelector :
+    Checked keptKeys (trial keptKeys (sampleLoan (callerLink "k") keyed)) zero ∧
+    sharedPrefix.takes beside (.strand [1]) zero (.place (callerLink "k").place) = false ∧
+    sharedPrefix.takes afterJoin (.strand []) zero (.place (callerLink "k").place) = false ∧
+    sharedPrefix.takes beside (.strand [1]) innerId (.place keyLink.place) = true ∧
+    sharedPrefix.takes afterJoin (.strand []) innerId (.place keyLink.place) = true ∧
+    ¬ HappensBefore beside.trace 6 7 ∧ HappensBefore afterJoin.trace 6 8 := by
+  refine ⟨keptSupport, ?_⟩
+  unfold HappensBefore
+  decide +kernel
+
+end RowPlaces.Frozen.Review
+
 /-! ## Opening orders can expose a new delivery
 
 This tests the implication between two machine predicates alone. The
