@@ -27,9 +27,13 @@ private def entriesTy : MT := .ref (.one (Ty.prelude "Entries" [Ty.u8]))
 
 /-! ## From the source -/
 
-private def text : String :=
-  "fn walk(before: &Entries<u8>) -> result: u64 reads(before.len) {\n" ++
-  "  let length = &before^.len;\n  return length^;\n}\n"
+private def walkLines : List String := [
+  "fn walk(before: &Entries<u8>) -> result: u64 reads(before.len) {",
+  "  let length = &before^.len;",
+  "  return length^;",
+  "}"]
+
+private def text : String := String.join (walkLines.map (· ++ "\n"))
 
 /-- The borrow is the second statement and its holder a local, as in
 `share2-pos-entries-length-reference-across-loop-rounds-one-object`. -/
@@ -49,8 +53,13 @@ private def walkSetting : StateSetting :=
     rowPaths := fun fn x =>
       if fn == "walk" && x == "before" then [{ path := [], selection := .measure "len" }] else [] }
 
+local instance : DecidableEq walkSetting.Ty := inferInstanceAs (DecidableEq MT)
+
 private def walkRows : RowParams :=
   { Fixture.params with
+    operation := tableOperation
+    callee := fun _ path => .unresolved ("::".intercalate path)
+    remaining := fun _ _ _ => none
     step := fun _ _ => none
     measure := fun _ s => if s.tokens.map (·.text) == [".", "len"] then some .entries else none }
 
@@ -75,6 +84,49 @@ private def walkParams : SourceStateParams walkSetting where
   localInvariant _ _ := none
   separation _ _ := none
   rowReading _ _ _ := none
+
+private def walkBytes : Bytes := nats% linesBytes walkLines
+private def walkItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes walkLines))
+private def walkTree : Tree := .node "program" (CTree.toTreeList walkItems)
+private def walkSource := readSource walkTree
+
+private theorem walkParses : ∃ toks, judgeRecord .source walkBytes = .derived walkTree toks := by
+  have facts : LitFacts walkBytes walkItems fnWords [0, walkBytes.length] [(0, 1)] (fun _ => [0, 1]) :=
+    ⟨rfl, fnWords_own, by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel, by decide +kernel⟩
+  exact ⟨_, literal_derives recognitionExact grammarUnambiguous facts⟩
+
+private def walkType (n : Tree) : Option MT :=
+  match n.tokens.map (·.text) with
+  | ["Entries", "<", "u8", ">"] => some (.owned (Ty.prelude "Entries" [Ty.u8]))
+  | ["u64"] => some (.owned Ty.u64)
+  | _ => none
+
+private def walkRoot (_ : SourceFn) (b : String) : Option MT :=
+  if b == "before" then some entriesTy else if b == binderName "length" [0] then some scalar else none
+
+private theorem walkTyping :
+    TypingFacts walkSource walkRows walkParams walkType walkRoot [] where
+  pages := PageTypes.none
+  signatures := by decide +kernel
+  expressions := by decide +kernel
+  borrows := by decide +kernel
+  passed := by decide +kernel
+  rows := by decide +kernel
+  objects := by decide +kernel
+  noOther := by decide +kernel
+  single := by decide +kernel
+
+private theorem walkListed : walkSig.ListsRuns := by
+  intro x t ty mem _ refers ordinary
+  have eq : (x, t, true) = ("before", entriesTy, true) := List.mem_singleton.mp mem
+  cases eq
+  have view : some (MT.owned (Ty.prelude "Entries" [Ty.u8])) = some ty := refers
+  cases view
+  have selected : (walkSetting.entryElement (.owned (Ty.prelude "Entries" [Ty.u8]))).isSome = true :=
+    by decide +kernel
+  rw [ordinary] at selected
+  cases selected
 
 private def walkFormation (source : String) : Option (Bool × Bool × Bool × Bool) := do
   let .derived tree _ := judgeRecord .source (bytesOf source) | none
