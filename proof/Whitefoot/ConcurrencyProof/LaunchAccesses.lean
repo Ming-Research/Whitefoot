@@ -91,12 +91,12 @@ theorem Record.keep {u v : Machine P} {t : Strand P} {es : List Event} (h : Reco
 the redirects map every cell to a copy. -/
 theorem far {t : Strand P} {p : Place} (plain : ∀ cl ∈ b.cells, cl.cell.outsideCopies = true)
     (maps : ∀ cl ∈ b.cells, ∃ copy, (cl.places, copy) ∈ t.redirect)
-    (copies : Ordinary.CopyNames t.reach) (h : JoinWrites.Fits Never z t.reach p) : Far b z p := by
+    (copies : Ordinary.CopyNames t.reach) (h : JoinWrites.StepFits Never z t p) : Far b z p := by
   rcases h with ⟨q, _, rfl⟩ | own | no
   · refine .inr fun cl hc => ?_
     obtain ⟨copy, mem⟩ := maps cl hc
     exact Ordinary.redirectedAway (by rw [ReplayPlaces.redirectOf]; exact mem) (plain cl hc) copies
-  · exact .inl own
+  · exact .inl own.1
   · exact no.elim
 
 theorem eventsOf {u v : Machine P} {es : List Event} (tr : v.trace.toList = u.trace.toList ++ es) :
@@ -182,7 +182,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     (plain : ∀ cl ∈ b.cells, cl.cell.outsideCopies = true)
     (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
     (get : u.strand? s = some t) (owed : t.pending = q :: rest) (record : Record b z u t) :
-    StepNews b z s u v (fun a => Far b z a.place ∧ JoinWrites.Fits Never z t.reach a.place ∧ a.admitted t.writes = true) := by
+    StepNews b z s u v (fun a => Far b z a.place ∧ JoinWrites.StepFits Never z t a.place ∧ a.admitted t.writes = true) := by
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
   have other := OtherStep.Inv.path reach (OtherStep.Inv.start c)
   have life := (OtherStep.Inv.step (src := .strand s) other step).life
@@ -256,7 +256,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
       · have same' : a = { kind := .consume, place := p } := (EvKind.access.inj kind).symm
         subst same'
         rcases head with ⟨due, adm⟩ | ⟨p', walk', o, eq, hc, last⟩
-        · exact .inl ⟨far plain record.maps copies due, due, adm⟩
+        · exact .inl ⟨far plain record.maps copies (JoinWrites.Fits.step due), JoinWrites.Fits.step due, adm⟩
         · injection eq with ep _
           subst ep
           refine .inr (ChildEvents.objectReleaseAt_of found (ChildEvents.cleanup_life life hc) ?_)
@@ -336,7 +336,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     (rest : Reaches c env v m) (kept : Kept b z k u) (get : u.strand? s = some t)
     (below : z <+: s) (empty : t.pending = []) :
     News b z s u v ∧ ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a →
-      Far b z a.place ∧ JoinWrites.Fits Never z t.reach a.place := by
+      Far b z a.place ∧ JoinWrites.StepFits Never z t a.place := by
   have plain := Ordinary.originalCell names launch
   have mem : t ∈ u.strands := List.mem_of_find?_eq_some get
   have record := kept.records s t get below
@@ -352,7 +352,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     refine ⟨good, ?_, ?_, ?_, ?_⟩
     · intro f hf
       exact ⟨Lineage.chain below (StrandOrigins.frameOwner reach get hf).under,
-        (StrandOrigins.everyone reach s t get).homed f hf⟩
+        StrandOrigins.homes reach s t get f hf⟩
     · intro f fs store evs ctl mode pending frames row
       refine ⟨names u s ⟨reach, v, step, rest⟩ _ _ _ _ _ _ get mode pending frames row, ?_⟩
       cases wait : ctl.waits with
@@ -377,7 +377,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
         exact (kept.records i x found (inside i hi)).good.result
   obtain ⟨log, strands⟩ := JoinWrites.stepMoves get live active room facts step
   have each : ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a →
-      Far b z a.place ∧ JoinWrites.Fits Never z t.reach a.place := by
+      Far b z a.place ∧ JoinWrites.StepFits Never z t a.place := by
     intro e he a kind
     have fits := log.events he
     rw [kind] at fits
@@ -546,20 +546,40 @@ theorem Kept.step {u v : Machine P} {src : StepSource}
     · exact (kept.events i e a old kind below).imp id (ChildEvents.flag_step other inv step)
     · exact news.events i e a ge found kind below
 
-/-- At its launch a member is new, and so is every strand and every access
-below it. -/
-theorem Kept.start (launch : b.Occurs c env m) (starts : b.Starts z k) : Kept b z k b.start := by
+private theorem freshAtLaunch (starts : b.Starts z k) :
+    ∀ w, Lineage.Reserved b.before w → ¬ z <+: w := by
   have eq : z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + k.index] := by
     have h := starts.2.2.2.2.1
     rwa [starts.1] at h
-  have fresh : ∀ w, Lineage.Reserved b.before w → ¬ z <+: w := by
-    intro w used pre
-    rw [eq] at pre
-    have := used _ _ pre
-    omega
+  intro w used pre
+  rw [eq] at pre
+  have := used _ _ pre
+  omega
+
+/-- Accesses before the launch and in the launch step itself have origins
+already reserved before the children were allocated. -/
+theorem noAccessAtLaunch (launch : b.Occurs c env m) (starts : b.Starts z k)
+    {i : Nat} {e : Event} {a : Access} (found : b.start.trace[i]? = some e) (kind : e.kind = .access a)
+    (below : z <+: e.origin) : False := by
+  have fresh := freshAtLaunch starts
   have inv := FrameStep.inv_reaches launch.1 (FrameStep.inv_start c)
   have step : stepAt c env b.before (.strand b.starter.id) = some b.start :=
     launch.2.2.2.2.2.2.2.1
+  obtain ⟨es, tr⟩ := (FrameStep.stepAt_rel inv step).trace
+  rcases traceAt tr.symm found with ⟨_, old⟩ | ⟨_, inside⟩
+  · exact fresh _ (reservedEvents launch.1 i e a old kind) below
+  · rcases StepEvents.source step (by rw [eventsOf tr.symm]; exact inside) with
+      ⟨_, org, x, get⟩ | ⟨_, _, term⟩
+    · rw [org] at below
+      exact fresh _ (inv.origin get) below
+    · rw [term] at kind
+      cases kind
+
+/-- At its launch a member is new, and so is every strand and every access
+below it. -/
+theorem Kept.start (launch : b.Occurs c env m) (starts : b.Starts z k) : Kept b z k b.start := by
+  have fresh := freshAtLaunch starts
+  have inv := FrameStep.inv_reaches launch.1 (FrameStep.inv_start c)
   refine ⟨starts.2.2.2.2.2.2, ?_, ?_⟩
   · intro y t found below
     have mem : t ∈ b.start.strands := List.mem_of_find?_eq_some found
@@ -574,16 +594,7 @@ theorem Kept.start (launch : b.Occurs c env m) (starts : b.Starts z k) : Kept b 
         b.entries).2 t prior).resolve_left (fun h => fresh _ (inv.ids t (old ▸ h)) below)
       exact Record.ofGood blank.good maps (by simp [blank.2.2.1])
   · intro i e a found kind below
-    exfalso
-    obtain ⟨es, tr⟩ := (FrameStep.stepAt_rel inv step).trace
-    rcases traceAt tr.symm found with ⟨_, old⟩ | ⟨_, inside⟩
-    · exact fresh _ (reservedEvents launch.1 i e a old kind) below
-    · rcases StepEvents.source step (by rw [eventsOf tr.symm]; exact inside) with
-        ⟨_, org, x, get⟩ | ⟨_, _, term⟩
-      · rw [org] at below
-        exact fresh _ (inv.origin get) below
-      · rw [term] at kind
-        cases kind
+    exact (noAccessAtLaunch launch starts found kind below).elim
 
 /-- What a taken launch keeps of a member it started holds at the machine it is
 on the path to. -/
@@ -663,6 +674,19 @@ theorem bornAt {a n : Machine P} {src : StepSource}
   | terminate =>
     rw [Birth.terminate_members step] at mem
     exact absurd mem new
+
+/-- From an in-order prefix, any taken member at the next machine has
+just been born. This includes the step that first takes permission. -/
+theorem coveredAfterNone {u : Machine P} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some m)
+    (none : NoneTaken u) : CoveredIn V den m := by
+  intro i e a y key found kind _ mem taken below
+  have new : (y, key) ∉ u.members := by
+    intro old
+    have := (none _ old).symm.trans taken
+    cases this
+  obtain ⟨b, launch, _, start, starts⟩ := bornAt reach step y key mem new taken
+  exact (noAccessAtLaunch launch starts (i := i) (by rw [start]; exact found) kind below).elim
 
 private theorem Shared.step {a n : Machine P} {src : StepSource}
     (reach : Reaches c env (Machine.start c) a) (h : Shared c env a)

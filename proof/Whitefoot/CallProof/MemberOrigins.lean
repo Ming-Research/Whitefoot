@@ -6,6 +6,10 @@ import Whitefoot.ConcurrencyProof.MemberHolders
 
 namespace Kernel.CallProof
 
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 variable {Q T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
   {J : Judges Q} {view : LaunchReading SourcePt Q T} {ms : Nat → Machine SourcePt}
@@ -97,7 +101,7 @@ theorem Reading.member (F : Reading prog c r env ms p t n s x a)
     RowCovers c env prog r ms t (y, 0) (ms (j + 1)).store a.writes a.place ∧
     NodeClaim prog c r env ms p t s x j (y, 0) a.writes a.place := by
   obtain ⟨claim, nodes⟩ := F.both L.begins.begins L.begins.lt (F.all.member_body L) from_ passed
-  obtain ⟨e, le, first, row⟩ := claim.resolve_left (L.noResult F.all.run)
+  obtain ⟨e, le, first, row⟩ := claim.resolve_left fun h => L.noResult F.all.run h.1
   have after := first.after
   have eq : e = j + 1 := by
     apply Nat.le_antisymm _ after

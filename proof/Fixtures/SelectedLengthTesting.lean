@@ -1,5 +1,6 @@
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
+import Fixtures.NumberChecks
 import Whitefoot.MergedStates
 
 /-!
@@ -55,7 +56,8 @@ private def savedAs {σ : StateSetting} (enter : State σ) (h : HeaderInfo) (v :
       (match g with | .range .. => referent.bind σ.element | _ => referent) q) (r ++ " placed")
 
 /-- What fails of a read of all of `r^`, whose holder is to have `g` and whose
-value is to be `n`. A length is no place a write reaches [TYPE-2]. -/
+value is to be `n`. A length is no place a write reaches [TYPE-2]: it is the number
+`NumberAt` finds, also where the header names it by a cover alone. -/
 private def readAs {σ : StateSetting} (st : State σ) (v : SValuation) (s : Store) (u64 : σ.Ty) (r : String) (g : Held)
     (n : Nat) (readonly : Bool) : List String :=
   let held := st.perform (.read "probe" r [])
@@ -65,7 +67,10 @@ private def readAs {σ : StateSetting} (st : State σ) (v : SValuation) (s : Sto
   | [t] => check (targetAt σ held v s t g u64) (r ++ " target") ++
       check (throughReadPlace σ held v s "probe" t [] == g.targets.bind (·.head?)) (r ++ " address") ++
       check (act.formedIn held && contentIn (evalAll σ v after) (after.canon "probed") == some (number n)) (r ++ " value") ++
-      check (!readonly || (throughPlace σ held v s "probe" t []).isNone) (r ++ " write")
+      check (!readonly || (throughPlace σ held v s "probe" t []).isNone) (r ++ " write") ++
+      check (!readonly || (g.targets.bind (·.head?)).any fun p => (held.rootVer t.root).any fun ver =>
+        NumberChecks.at_ held v s "probe" t [] ver ⟨⟨p.root, p.path.take (p.path.length - 2)⟩, n, g.selectors⟩)
+        (r ++ " number")
   | _ => [r ++ " targets"]
 
 /-! ## Two parameters, of which only the lengths are read
@@ -113,6 +118,36 @@ private def code (observes : Bool) : FnCode (ctx observes) :=
       info, holders := ["r", "chosen"], scope := ["es", "more", "r", "chosen"],
       written := [.known "r" { path := [] }, .known "chosen" { path := [] }], anywhere := [] })] }
 
+/-- At the cut between the holder read and the length borrow, vary
+only the candidate selection. The last two candidates are local probes,
+not values supplied to the header by the execution. -/
+private def selectionAt (st : State (ctx true)) (a : ArrivalAt (ctx true)) (v : SValuation)
+    (g : Held) : List String := Id.run do
+  let σ := ctx true
+  let now := st.perform (.read "now" "chosen" [])
+  let memo := evalAll σ v now
+  let some t := NumberChecks.target now v "now" | return ["chosen targets"]
+  let some ver := now.rootVer t.root | return ["chosen version"]
+  let src := now.rangeSource t.root (now.canon "now")
+  let parent := src.projection.bind (contentIn memo)
+  let some ty := (now.tyOf src.ref).bind σ.referent | return ["chosen type"]
+  let .range b es keys := g | return ["chosen kind"]
+  let test := fun h =>
+    let w := src.numberAtMap σ (v.place t.root) parent (some h) (some ty)
+      (now.tyOf ver) (contentValue memo ver) len
+    (t.fits σ v memo now.tyOf h, targetAt σ now v a.store t h ty, w.map (·.held))
+  let act := Act.refPart (σ := σ) "later" "now" len one
+  let after := now.perform act
+  let expected := Held.ref (b.toPlace.below [Layout.lengths, es.length]) keys
+  return check (parent == some g && contentIn memo src.ref == some g) "chosen capture" ++
+    check ((now.formal? t.root).any fun d =>
+      formalAgreement now d memo a.entry a.store t.root ver b.toPlace) "formal agreement" ++
+    check (test g == (true, true, some expected)) "chosen number" ++
+    check (NumberChecks.facts now a v "now" b.toPlace es keys) "chosen facts" ++
+    check (act.formedIn now && contentIn (evalAll σ v after) (after.canon "later") == some expected) "fresh length" ++
+    check (test (.range b es [local_ "different"]) == (true, true, none)) "changed keys" ++
+    check (es.isEmpty || test (.range b [] keys) == (true, true, none)) "dropped elements"
+
 private def failures (ks ls : Prelude.KeySet) : List String := Id.run do
   let σ := ctx true
   let some hs := (code true).settle 8 | return ["settle"]
@@ -143,12 +178,12 @@ private def failures (ks ls : Prelude.KeySet) : List String := Id.run do
         entry := store, history := [binding "r" r, binding "chosen" chosen], place := v.place, took := v.took }
     v := h.atArrival enter input a v (h.indexValues input v)
     bad := bad ++ savedAs enter h v "r" r ++ savedAs enter h v "chosen" chosen ++
-      readAs st v a.store (.owned Ty.u64) "r" r n.keys.length true
+      readAs st v a.store (.owned Ty.u64) "r" r n.keys.length true ++ selectionAt st a v chosen
   return bad
 
 private def sizes : List (Prelude.KeySet × Prelude.KeySet) :=
   [({}, MapMeasures.twoKeys), (MapMeasures.twoKeys, MapMeasures.oneKey), (MapMeasures.oneKey, {}),
-   (MapMeasures.twoKeys, MapMeasures.twoKeys)]
+   (MapMeasures.twoKeys, MapMeasures.twoKeys), (MapMeasures.twoKeys, ⟨2, 18, [[1], [2]]⟩), ({}, {})]
 
 #eval OwnFixture.expectEq "a length kept while the selection it was taken of is rebound"
   (sizes.map fun (ks, ls) => (failures ks ls).eraseDups) (sizes.map fun _ => [])

@@ -180,7 +180,7 @@ theorem owned_delivery (h : DescribePremises w permits src env start received)
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
         (st.applyAll e.acts) c.info a1 values a2 params entry atEnd →
       ResultGiven R src c.info a1 a2 params entry →
-      SameOn (Readable s strand.holding) store last → last.put dest (some answer) = some m.store →
+      SameOn (Readable id s strand.holding) store last → last.put dest (some answer) = some m.store →
       ReceivesDelivery R src m prior s f e c st a1 values a2 entry) →
     ∃ a2 params atEnd,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)

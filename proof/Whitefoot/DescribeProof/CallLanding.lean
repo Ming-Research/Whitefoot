@@ -354,7 +354,7 @@ theorem stmtRow_lands (named : pt.fn = f.name) (caller : pt.caller = none)
       (followingWith f.body q).map
         (pointOf f.name ∘ stmtContinuation posInfo f pos) :=
     fun _ => next_point
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
     | with_reducible exact .outside _
@@ -467,6 +467,9 @@ def LandsAs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : A
 
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat} {f : SourceFn}
   {pt : SourcePt} {s e : Tree} {dc : DeclaredCall σ}
+
+private theorem made_here {caller : String} (h : Placing prm sp src caller s dc) :
+    Making prm sp src caller s dc := h.1
 
 theorem as_nil : LandsAs prm sp src rd fuel f pt s [] := fun _ h => by cases h
 
@@ -725,6 +728,10 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
   have hJoins : ∀ (k : Nat) q acts call owns, pt.phase = 5 →
       LandsAs prm sp src rd fuel f pt s (edge k q acts call owns) :=
     fun _ _ _ _ _ five _ _ _ _ => .inl five
+  have assigned : ∀ {expr dc}, (testKind? s).getD s.prod = "set_stmt" →
+      declaredCall? prm sp src f.name expr = some dc →
+      s.kids.find? (·.prod == "expr") = some expr → Making prm sp src f.name s dc :=
+    fun kind decl side => ⟨_, call_assigned kind side, decl⟩
   have hUpdate : ∀ (k : Nat) (dc : DeclaredCall σ) (param : String) (place : Tree) acts info put owns, Making prm sp src f.name s dc →
       (testKind? s).getD s.prod = "set_stmt" → updatedBy? prm src f.name s = some (param, place) →
       updateActs rd fuel dc param place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
@@ -746,7 +753,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       dc.way = .body → listed = some acts →
       LandsAs prm sp src rd fuel f pt s (callEdge k resume dc acts) := by
     intro k dc acts kind tuple given body is
-    refine hCall _ _ _ _ (make_tuple kind tuple given) fun _ => ?_
+    refine hCall _ _ _ _ (make_tuple kind tuple given).1 fun _ => ?_
     obtain ⟨c, call, decl⟩ := Option.bind_eq_some_iff.1 given
     obtain ⟨g, as, calls⟩ := enters_called decl body
     unfold listed at is
@@ -765,7 +772,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src f.name (.node "expr" [c])) = some dc →
       dc.way = .target t → LandsAs prm sp src rd fuel f pt s (callEdge k again dc []) := by
     intro k dc t kind tuple given target
-    refine hAgain k dc (make_tuple kind tuple given) ?_
+    refine hAgain k dc (make_tuple kind tuple given).1 ?_
     obtain ⟨c, call, decl⟩ := Option.bind_eq_some_iff.1 given
     have form := tupleForm tuple
     refine .packed (kind_of kind (by decide) (by decide)).1 form call ?_
@@ -778,7 +785,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       declaredCall? prm sp src f.name (.node "expr" [c]) = some dc →
       LandsAs prm sp src rd fuel f pt s (callEdge 0 (alone dc c) dc []) := by
     intro dc c rest zero kind kids given
-    refine hCall _ _ _ _ (make_alone kind kids given) fun ends => ?_
+    refine hCall _ _ _ _ (make_alone kind kids given).1 fun ends => ?_
     simp only [alone]
     cases way : dc.way with
     | body =>
@@ -821,16 +828,17 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       | exact hJoins _ _ _ _ _ (by assumption)
       | exact hListed _ _ _ (by assumption) (by assumption) (by assumption) (by assumption) rfl
       | exact hPacked _ _ _ (by assumption) (by assumption) (by assumption) (by assumption)
-      | exact hUpdate _ _ _ _ _ _ _ _ (by call_made) (by assumption) (by assumption) (by assumption)
-      | exact hAgain _ _ (by call_made) (by first
+      | exact hUpdate _ _ _ _ _ _ _ _ (assigned (by assumption) (by assumption)
+          (by first | assumption | with_unfolding_all assumption)) (by assumption) (by assumption) (by assumption)
+      | exact hAgain _ _ (made_here (by call_placed)) (by first
           | exact land_passed (by assumption) (by assumption)
           | exact land_returned (by assumption)
           | exact land_assigned (by assumption) (by assumption)
           | exact land_again_tested (by assumption) (by decide))
-      | exact hReturningCall _ _ _ (by call_made) (by assumption)
-      | exact hCall _ _ _ _ (by call_made) fun h => absurd h (by assumption)
-      | exact hWith _ _ _ _ _ (by call_made) (fun h => absurd h (by assumption)) fun h => absurd h (by assumption)
-      | (refine hBound _ _ _ _ _ _ (by call_made) fun enters => ?_
+      | exact hReturningCall _ _ _ (made_here (by call_placed)) (by assumption)
+      | exact hCall _ _ _ _ (made_here (by call_placed)) fun h => absurd h (by assumption)
+      | exact hWith _ _ _ _ _ (made_here (by call_placed)) (fun h => absurd h (by assumption)) fun h => absurd h (by assumption)
+      | (refine hBound _ _ _ _ _ _ (made_here (by call_placed)) fun enters => ?_
          rw [ite_eq_left enters]
          with_unfolding_all first
            | exact land_bound (by assumption) (by assumption) (by assumption)

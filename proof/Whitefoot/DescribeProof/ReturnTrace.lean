@@ -44,7 +44,7 @@ theorem arguments_trace {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume))
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) :
     ∃ new : List Event, atEnd.trace = (made.emit s (events.map RowEvent.toEvKind)).trace ++ new.toArray := by
-  obtain ⟨first, sub, step, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨first, sub, step, _⟩ := left_by (h.runsAt free (newest_reached ex)).toLandsAt ex ready arrives row
   have started : (made.emit s (events.map RowEvent.toEvKind)).trace.toList <+: first.trace.toList := by
     obtain ⟨_, z, hz, _, due, mode, callers, frames⟩ := id row.ready
     obtain rfl := Option.some.inj (row.running.symm.trans hz)

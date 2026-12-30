@@ -29,16 +29,6 @@ from, each a fact of one step the execution took, over any code:
 
 namespace Kernel
 
-/-- The handles the values a control carries out of its row are or hold,
-counted as `handlesHeld` counts the store: what it passes on
-(`Control.passes`), the arguments of a tail transfer and of a site's members
-among them, and the value a creation moves into its object. -/
-def Control.handles {P : Type} (ctl : Control P) : List ObjId :=
-  ctl.passes.flatMap Held.handleList ++
-    match ctl with
-    | .create _ _ v _ _ => v.handles
-    | _ => []
-
 /-- The cells a control's site accumulates. -/
 def Control.cells {P : Type} : Control P → List Cell
   | .overlap _ cells _ => cells
@@ -170,13 +160,13 @@ every execution that takes no more sites than `env` does. `HandlesFaithful`
 speaks of the store alone, and the views reach it only through this pair. It
 stands where `ChoiceFaithful` does, so it says too that no strand is stuck,
 which the facts on handles do not use. -/
-def HandleViewsFaithful (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
+def HandleViewsFaithful (c : C) (env : Env) (J : Judges Q) (T : CellDomain) : Prop :=
   ∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
     (∃ (V : Views Q) (den : Denotes Q), MemberFacts c env' J V den T m ∧
       ViewsTellHandles c env' J V den m ∧ LaunchValuesCovered c env' J V den m) ∧
       ∀ s why, stepStrand c env' m s ≠ .stop (.stuck why)
 
-theorem HandleViewsFaithful.choice {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+theorem HandleViewsFaithful.choice {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
     (h : HandleViewsFaithful (P := P) c env J T) : ChoiceFaithful (P := P) c env J T := by
   intro env' m within reach
   obtain ⟨⟨V, den, facts, _, _⟩, runs⟩ := h env' m within reach
@@ -206,14 +196,14 @@ given a further one of, where its view tells which of the places it reaches
 hold such handles [PAR-1]. -/
 def MemberHandlesFollow : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ViewsTellHandles c env J V den m → LaunchValuesCovered c env J V den m →
     HandlesNotMade c env m → CreationsListHandles c env m → MembersEndNoOutsideShared c env m
 
 /-- `HandlesFaithful` from the views, the handles and the creations of every
 execution that takes no more sites. -/
 def HandlesFaithfulFollows : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop),
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain),
     HandleViewsFaithful (P := P) c env J T →
     (∀ (env' : Env) (m : Machine P), env'.Within env → Reaches c env' (Machine.start c) m →
       HandlesNotMade c env' m) →
@@ -223,21 +213,15 @@ def HandlesFaithfulFollows : Prop :=
 
 /-! ## What part L4's premises give of these -/
 
-/-- Whether `Control.carriedHandles` lists the handles a control carries out
-of its row. It lists none of a site's members' arguments, though the site
-carries them. -/
-def Control.countsCarried {P : Type} : Control P → Bool
-  | .overlap _ _ _ => false
-  | _ => true
-
-/-- `RowsKeepHandles` gives the first part of `HandlesNotMade.rows` at every
-control whose handles it counts. -/
+/-- The handle permutation of a realized row implies the count bound for
+every control, including launches, through the first taken launch.
+#2118 owes the bound afterwards. -/
 def KeptRowsMakeNoHandle : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m₀ : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m m₀ : Machine P) (st : Strand P)
     (f : Frame P) (callers : List (Frame P)) (fn j : Nat) (s' : Store) (evs : List RowEvent) (ctl : Control P),
-    RowsKeepHandles R → StepTaken R.code R.env m m₀ st.id → st ∈ m₀.strands → st.mode = .run →
+    RowsKeepHandles R → NoneTaken m₀ → StepTaken R.code R.env m m₀ st.id → st ∈ m₀.strands → st.mode = .run →
     st.pending = [] → st.frames = f :: callers → R.nodeOf f.point = some (fn, j) →
-    R.result m₀ st f = .ok s' evs ctl → ctl.countsCarried = true →
+    R.result m₀ st f = .ok s' evs ctl →
     ∀ o, (storeHandles s' ++ ctl.handles).count o ≤ (storeHandles m₀.store).count o
 
 /-- The derived release's walk lists what `CreationsListHandles` asks of a

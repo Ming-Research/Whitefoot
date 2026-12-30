@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.StateProof.Header.Iterations
@@ -45,7 +46,7 @@ theorem fromFirst_untouched (laws : StateLaws σ) {entering T : State σ} {h : H
     obtain ⟨ver, found⟩ := Option.isSome_iff_exists.1 (keeps.roots rv.1 there)
     exact ⟨ver, mem_of_lookup _ found⟩
   refine ⟨F.covers, F.inputs, fun r hr => (congrFun place r).trans (F.place r hr), entry.trans F.entry,
-    fun r hr hs hf p ty hp ht => ?_, fun r hr hs d hf p ty c hp ht hc => ?_⟩
+    fun r hr hs hf p hp => ?_, fun r hr hs d hf p ty c hp ht hc => ?_⟩
   · have stays : a'.store.get? p = a.store.get? p := by
       obtain ⟨ver, mem⟩ := rooted r hr
       obtain ⟨p1, at1, agree1⟩ := before.2.2.2.1 (r.1, ver) mem
@@ -63,7 +64,7 @@ theorem fromFirst_untouched (laws : StateLaws σ) {entering T : State σ} {h : H
       rw [formal, hf] at agree1 agree2
       exact agree2.1.trans agree1.1.symm
     rw [stays]
-    exact F.owned r hr hs hf p ty hp ht
+    exact F.owned r hr hs hf p hp
   · have stays : captureContents a'.store c = captureContents a.store c := by
       obtain ⟨ver, mem⟩ := rooted r hr
       obtain ⟨p1, _, agree⟩ := before.2.2.2.1 (r.1, ver) mem
@@ -101,7 +102,9 @@ theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c :
     (stateT : stateAt c derives q = some (header σ derives (est.applyAll eacts) h).readMeasures)
     (wf : (est.applyAll eacts).WellFormed = true) (formed : h.formedIn (est.applyAll eacts) nexts = true)
     {p : P} {a : ArrivalAt σ} {inputs : SValuation → Prop} (run : SymRun σ c derives p a inputs) :
-    p = q → ∀ u, inputs u → ∃ a0 v0, FromFirst (est.applyAll eacts) h a0 v0 a u := by
+    p = q → ∀ u, inputs u → ∃ a0 v0, FromFirst (est.applyAll eacts) h a0 v0 a u ∧
+      SummaryInputs σ (est.applyAll eacts) (est.applyAll eacts) h v0 a0 ∧
+      ReadsHeld σ (est.applyAll eacts) a0 ((est.applyAll eacts).valueReads h.endpoints) := by
   have parts := headerParts_of laws formed
   have wfT := (FormsProof.header_made laws derives wf formed).wf
   have keeps := (RootsLive.header_keeps laws derives wf formed).1
@@ -137,11 +140,11 @@ theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c :
     rw [same, into] at at_
     cases at_
   | headerEnter q' p acts h' st a a' prior out at_ state run taken binder sums apart avail ends reads sources ih =>
-    rintro rfl u ⟨v, _, first, inputs', _⟩
+    rintro rfl u ⟨v, outs, first, inputs', _⟩
     rw [into] at at_
     cases at_
     obtain rfl := Option.some.inj (stateE.symm.trans state)
-    exact ⟨a', v, (FromFirst.first _ first).under inputs'⟩
+    exact ⟨a', v, (FromFirst.first _ first).under inputs', sums v outs first, ends⟩
   | headerNext q' p e' acts eacts' h' st est' prev a a' last prior out at_ next stateE' state before run taken
       unwritten binder counts took avail sums held sources ihPrev ih =>
     rintro rfl u ⟨v, outs, here, inputs', _⟩
@@ -149,30 +152,32 @@ theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c :
     cases at_
     obtain rfl := Option.some.inj (stateE.symm.trans stateE')
     obtain ⟨_, w, admitted, _, again⟩ := sums v outs here
-    obtain ⟨a0, v0, F⟩ := ihPrev rfl w admitted
-    exact ⟨a0, v0, (F.next rooted again unwritten).under inputs'⟩
+    obtain ⟨a0, v0, F, base⟩ := ihPrev rfl w admitted
+    exact ⟨a0, v0, (F.next rooted again unwritten).under inputs', base⟩
   | others p a a' ins run entry place took untouched ih =>
     rintro rfl u admits
-    obtain ⟨a0, v0, F⟩ := ih rfl u admits
+    obtain ⟨a0, v0, F, base⟩ := ih rfl u admits
     obtain ⟨w, admitted, covers, carried⟩ := there run
     have un := untouched _ stateT w admitted covers
     obtain ⟨after, _⟩ := untouchedKeepsCovered σ _ a a' w laws wfT covers carried entry place took un
-    exact ⟨a0, v0, fromFirst_untouched laws wf wfT keeps parts F covers after entry place un⟩
+    exact ⟨a0, v0, fromFirst_untouched laws wf wfT keeps parts F covers after entry place un, base⟩
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- What `runs_from_first` gives of an accepted program's run. -/
 theorem run_from_first (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo}
+    (h : StaticPremises w permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo}
     {est : State (R.setting src)} {nexts : List (State (R.setting src))}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (wf : (est.applyAll eacts).WellFormed = true) (formed : i.formedIn (est.applyAll eacts) nexts = true)
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (run : R.Run src q a inputs) {u : SValuation}
-    (admits : inputs u) : ∃ a0 v0, FromFirst (est.applyAll eacts) i a0 v0 a u := by
+    (admits : inputs u) : ∃ a0 v0, FromFirst (est.applyAll eacts) i a0 v0 a u ∧
+      SummaryInputs (R.setting src) (est.applyAll eacts) (est.applyAll eacts) i v0 a0 ∧
+      ReadsHeld (R.setting src) (est.applyAll eacts) a0 ((est.applyAll eacts).valueReads i.endpoints) := by
   have code := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) q a inputs h.laws h.sound
     h.accepts.headers code run
-  obtain ⟨est', stateE', made⟩ := RootsLive.header_made h into (S := st) state
+  obtain ⟨est', stateE', made⟩ := RootsLive.header_made h.static into (S := st) state
   obtain rfl := Option.some.inj ((show R.stateAt src e = some est' from stateE').symm.trans stateE)
   subst made
   exact runs_from_first covered h.laws h.sound h.accepts.headers code into stateE state wf formed run rfl u admits

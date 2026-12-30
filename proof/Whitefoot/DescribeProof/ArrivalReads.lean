@@ -34,10 +34,10 @@ open ReadyArrivalsProof StrandLocal Others StateProof
 read. -/
 def HoldsWithin (t : Store) : Prop :=
   ∀ (act : ActId) (x : String) (v : Held), t.root? (.binding act x) = some v →
-    ∀ q ∈ v.places, ExitFacts.accessible act q.root
+    ∀ q ∈ v.places, ExitFacts.accessible .machine act q.root
 
 theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
-    (reach : R.Reached m) : HoldsWithin m.store := by
+    {now : Prop} {K : Machine P → Prop} (reach : R.run.ReachedOver now K m) : HoldsWithin m.store := by
   intro act x v hv q hq
   cases ht : v.targets with
   | none =>
@@ -52,12 +52,12 @@ theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C
       exact selected q mem
     · exact support q mem
 
-theorem own_accessible (act : ActId) (x : String) : ExitFacts.accessible act (Place.binding act x).root :=
-  ⟨rfl, Nat.le_refl _⟩
+theorem own_accessible (act : ActId) (x : String) : ExitFacts.accessible .machine act (Place.binding act x).root :=
+  ⟨rfl, .inl rfl⟩
 
 theorem referred_within {t : Store} (ok : HoldsWithin t) {act : ActId} {x : String} {p : Place}
-    (h : referredPlace t act x = some p) : ExitFacts.accessible act p.root := by
-  have held : ∀ v, t.get? (Place.binding act x) = some v → ∀ q ∈ v.places, ExitFacts.accessible act q.root :=
+    (h : referredPlace t act x = some p) : ExitFacts.accessible .machine act p.root := by
+  have held : ∀ v, t.get? (Place.binding act x) = some v → ∀ q ∈ v.places, ExitFacts.accessible .machine act q.root :=
     fun v hv q hq => ok act x v hv q hq
   unfold referredPlace at h
   split at h
@@ -71,8 +71,8 @@ theorem referred_within {t : Store} (ok : HoldsWithin t) {act : ActId} {x : Stri
 
 theorem opened_within {t : Store} (ok : HoldsWithin t) (act : ActId) :
     ∀ (pairs : List (String × String)) (opened : List (String × Place)),
-      (∀ e ∈ opened, ExitFacts.accessible act e.2.root) →
-        ∀ e ∈ openedAfter t act pairs opened, ExitFacts.accessible act e.2.root
+      (∀ e ∈ opened, ExitFacts.accessible .machine act e.2.root) →
+        ∀ e ∈ openedAfter t act pairs opened, ExitFacts.accessible .machine act e.2.root
   | [], _, h => h
   | (r, x) :: rest, opened, h => by
     refine opened_within ok act rest
@@ -89,7 +89,7 @@ variable {P : Type}
 /-- What an activation's record gives is what it may read. -/
 structure RecordWithin (act : ActId) (r : ArrivalRecord P) : Prop where
   entry : HoldsWithin r.entry
-  opened : ∀ e ∈ r.opened, ExitFacts.accessible act e.2.root
+  opened : ∀ e ∈ r.opened, ExitFacts.accessible .machine act e.2.root
 
 /-- Every record of a list gives what its activation may read. -/
 def RecordsWithin (w : ArrivalState P) : Prop := ∀ s act r, w.get (s, act) = some r → RecordWithin act r
@@ -138,8 +138,8 @@ theorem records_within : ∀ (prior : List (Machine P)) (m : Machine P), (∀ n 
 end Records
 
 theorem places_within {entry : Store} (ok : HoldsWithin entry) {opened : List (String × Place)} {act : ActId}
-    (h : ∀ e ∈ opened, ExitFacts.accessible act e.2.root) {referent : String → Option String} {r : String} {p : Place}
-    (at_ : placesAt entry opened act referent r = some p) : ExitFacts.accessible act p.root := by
+    (h : ∀ e ∈ opened, ExitFacts.accessible .machine act e.2.root) {referent : String → Option String} {r : String} {p : Place}
+    (at_ : placesAt entry opened act referent r = some p) : ExitFacts.accessible .machine act p.root := by
   unfold placesAt at at_
   split at at_
   · split at at_
@@ -159,19 +159,18 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- Every machine of an execution holds references only into what the activation
 of each may read. -/
-theorem stores_within {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
-    ∀ n ∈ ms, HoldsWithin n.store := by
+theorem stores_within {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) : ∀ n ∈ m :: prior, HoldsWithin n.store := by
   intro n hn
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem hn
-  exact holds_within (R := w.realized src env start received)
-    (owned_reached h free (newest_reached (execution_suffix ms n earlier ex ⟨later, eq.symm⟩))).1
+  exact holds_within (R := w.realized src env start received) (h.suffix ex ⟨later, eq.symm⟩).landed.arrived
 
 /-- Each root an arrival places is at one the activation it is read in may
 read. -/
 theorem placed_within {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ok : ∀ n ∈ m :: prior, HoldsWithin n.store) (s : StrandId) (f : Frame SourcePt) {r : String} {p : Place}
-    (at_ : (R.reading src m prior s f).place r = some p) : ExitFacts.accessible f.readAct p.root := by
+    (at_ : (R.reading src m prior s f).place r = some p) : ExitFacts.accessible .machine f.readAct p.root := by
   obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
     (opens := (R.symbolic src).opens) prior m
   have hw' : R.recordsOf src (m :: prior) = some w := hw
@@ -194,10 +193,10 @@ theorem placed_readable {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ok : ∀ n ∈ m :: prior, HoldsWithin n.store) {s : StrandId} {f : Frame SourcePt} (own : f.readAct.1 = s)
     {holding : List ObjId} {state : State (R.setting src)}
     (apart : ∀ o, o ∉ holding → storeRootApart state (R.reading src m prior s f) (.state o) = true) :
-    ∀ x ∈ state.roots, ∀ p, (R.reading src m prior s f).place x.1 = some p → Readable s holding p.root := by
+    ∀ x ∈ state.roots, ∀ p, (R.reading src m prior s f).place x.1 = some p → Readable ActOrder.machine.home s holding p.root := by
   rintro ⟨y, ver⟩ mem p at_
   have near := placed_within ok s f at_
-  refine readable_of_accessible own p.root near ?_
+  refine readable_of_accessible (ord := .machine) own p.root near ?_
   cases root : p.root with
   | state o =>
     show o ∈ holding
@@ -405,6 +404,7 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
   · exact launch_begins names _ _ _
   · rw [plain]
     show Begins _ ((R.code src).plainRow pt act)
+    have resume : (pt.phase == loopLaunchPhase) = false := beq_eq_false_iff_ne.2 (by unfold loopLaunchPhase; omega)
     have leave : (pt.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
     unfold SiteCode.plainRow
     split
@@ -416,7 +416,7 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
         · exact True.intro
         · rename_i pi info
           exact counter_apart (pt := pt) (names k (List.mem_of_find?_eq_some found)) info act
-      · simp only [leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      · simp only [resume, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
         exact fresh_begins names plain fresh _
 
 /-- The slots agree at an arrival where they agreed at one whose store has what

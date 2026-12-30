@@ -49,24 +49,29 @@ private theorem opened_states {store : Store} {act : ActId} {pos : SPos} {ts : L
     exact ⟨i, (Option.some.inj found).symm⟩
   · exact old name p found
 
-private theorem ready_states (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) :
+/-- The step that stands before a launch is left out: the frame is at a point
+without a caller, as each frame of a machine whose row was executed is. -/
+private theorem ready_states (covered : StepStaysCovered) :
     ∀ (N : Nat) (prior : List (Machine SourcePt)) (m : Machine SourcePt), prior.length < N →
-      DescribedSoFar (R := R) src env entryStart received m prior →
-      ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f →
+      LandsAt w permits src env entryStart received m → DescribedSoFar (R := R) src env entryStart received m prior →
+      ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → f.point.caller = none →
       ∀ r, recordOf R src (m :: prior) s f.readAct = some r → States r := by
   intro N
   induction N with
   | zero => intro prior m size; omega
   | succ N ih =>
-    intro prior m size so s f ready r record
-    rcases same_or_arrives so.execution ready with ⟨m0, before, rfl, ready0, same⟩ | launches | arrives
+    intro prior m size h so s f ready caller r record
+    rcases same_or_arrives so.execution ready with ⟨m0, before, rfl, ready0, same⟩ | launches | prepares | arrives
     · rw [recordOf_same so.execution same] at record
       exact ih before m0 (by simp only [List.length_cons] at size; omega)
-        (soFar_before so (List.suffix_refl _)) s f ready0 r record
+        (h.earlier so.execution (List.suffix_refl _)).toLandsAt (soFar_before so (List.suffix_refl _)) s f ready0 caller
+        r record
     · obtain ⟨_, _, _, _, _, launch⟩ := launches
-      rw [SourcePt.callAct?, (ready_home h free (newest_reached so.execution) ready).2] at launch
+      rw [SourcePt.callAct?, caller] at launch
       cases launch
+    · obtain ⟨_, _, _, _, role⟩ := prepares
+      rw [caller] at role
+      cases role
     · by_cases first : R.lastPoint src prior s f = none
       · obtain ⟨r', hit, empty, _⟩ := first_record so.execution arrives first
         obtain rfl := Option.some.inj (record.symm.trans hit)
@@ -92,14 +97,15 @@ private theorem ready_states (h : DescribePremises w permits src env entryStart 
           (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) before m0 (execution_tail so.execution).2
           s f.readAct r0 record0
         have soMade := soFar_before so left.1
+        have there := h.earlier so.execution left.1
+        have plainG := ready_plain there left.2.1
         have short := left.1.length_le
         simp only [List.length_cons] at short size
-        have old := ih earlier made (by omega) soMade s g left.2.1 r0 (by rw [left.2.2.1]; exact recordMade)
+        have old := ih earlier made (by omega) there.toLandsAt soMade s g left.2.1 plainG r0 (by rw [left.2.2.1]; exact recordMade)
         obtain ⟨n1, strand1, store, events, ctl, sub, step, _, running, row, mem⟩ :=
-          next_point h free so.execution ready arrives left
-        have sourceG := SiteCode.has_of_ran h.contexts.sites
-          (ready_home h free (newest_reached soMade.execution) left.2.1).2 row
-        obtain ⟨_, fn, t, _, _, G⟩ := FormsProof.here_of h covered free soMade (so.before _ left.1) left.2.1 sourceG
+          next_point h so.execution ready arrives left
+        have sourceG := SiteCode.has_of_ran h.contexts.sites plainG row
+        obtain ⟨_, fn, t, _, _, G⟩ := FormsProof.here_of there covered (so.before _ left.1) left.2.1 sourceG
         obtain rfl := Option.some.inj (running.symm.trans G.at_)
         have stmtPoint : PointReading.statement r0.last = g.point := by
           rw [← last]
@@ -119,10 +125,10 @@ private theorem ready_states (h : DescribePremises w permits src env entryStart 
             rintro q rfl
             have eq : f.point = q := List.mem_singleton.mp mem
             rw [← eq]
-            exact (ready_home h free (newest_reached so.execution) ready).2
+            exact caller
           rcases G.row row' ordinary with code | ⟨header, _⟩
           · rw [code] at row'
-            obtain ⟨_, _, _, _, refers⟩ := binding_since h free so.execution ready.1 left sub
+            obtain ⟨_, _, _, _, refers⟩ := binding_since h so.execution ready.1 left sub
               step running G.reach_plain row' code G.fn_ G.caller G.stands kind firstG.2
             rw [opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands firstG.2 kind] at found
             have own : g.act = f.readAct := G.own.symm.trans left.2.2.1
@@ -133,11 +139,11 @@ private theorem ready_states (h : DescribePremises w permits src env entryStart 
         · rw [opens_away h.reads G.mem G.named (fun at_ zero => firstG ⟨at_, zero⟩)] at found
           exact old name p found
 
-theorem previous_opening (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    {s : StrandId} {f : Frame SourcePt} {x : String} {pos : SPos} {p : Place}
+/-- A strand that waits is at no row, so `plain` asks nothing of it. -/
+theorem previous_opening {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId}
+    (plain : ∀ g, Ready m s g → g.point.caller = none) {f : Frame SourcePt} {x : String} {pos : SPos} {p : Place}
     (placed : (R.reading src m prior s f).place (referentName (binderName x pos)) = some p) :
     p = Place.binding f.readAct (referentName (binderName x pos)) ∨ ∃ o, p = ⟨.state o, []⟩ := by
   have declared : declaredInBody (binderName x pos) = true := by
@@ -157,12 +163,13 @@ theorem previous_opening (h : DescribePremises w permits src env entryStart rece
   | some r =>
     obtain ⟨made, earlier, g, left, _, record⟩ := left_from (joinOf := (R.symbolic src).joinOf)
       (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) prior m so.execution s f.readAct r hit
-    have past : DescribedSoFar (R := R) src env entryStart received made earlier := by
+    have past : DescribedSoFar (R := R) src env entryStart received made earlier ∧ g.point.caller = none := by
       rcases List.suffix_cons_iff.mp left.1 with eq | sub
       · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-        exact so
-      · exact soFar_before so sub
-    have all := ready_states h covered free (earlier.length + 1) earlier made (by omega) past s g left.2.1 r
+        exact ⟨so, plain g left.2.1⟩
+      · exact ⟨soFar_before so sub, ready_plain (h.earlier so.execution sub) left.2.1⟩
+    have all := ready_states covered (earlier.length + 1) earlier made (by omega) (h.suffix so.execution left.1) past.1
+      s g left.2.1 past.2 r
       (by rw [left.2.2.1]; exact record)
     simp only [hit, Option.map_some, Option.getD_some, declared, ↓reduceIte] at placed
     split at placed

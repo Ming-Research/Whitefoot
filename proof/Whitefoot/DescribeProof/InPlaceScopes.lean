@@ -102,9 +102,9 @@ theorem operation_cleanup {env : Env} {start : EntryStart} {received : start.For
       LeavesIn f.readAct (rowTrace m s store events owed) (roots.map (Root.binding f.readAct))
         (S.applyAll first) rest b last := by
   have places := end_places here kept fromRow going.places
-  have logged := row_logged h free reach here.ready here.at_ row
-  have recording := ExitHistory.recording (Others.owned_reached h free reach).1
-  have whole := end_whole here h free reach kept fromRow going.places row going.left
+  have logged := row_logged (h.runsAt free reach) here.ready here.at_ row
+  have recording := ExitHistory.recording (h.runsAt free reach).source
+  have whole := end_whole here (h.runsAt free reach) kept fromRow going.places row going.left
   refine ⟨places, end_holds going.left places (fun _ _ mem => by cases mem) ?_, ?_⟩
   · intro p held there _ q sel x mem
     have no : ¬ OpenName x := by
@@ -112,7 +112,7 @@ theorem operation_cleanup {env : Env} {start : EntryStart} {received : start.For
       · cases absent
       · exact no
     have hidden : Unreferred (m.afterRow s store events).trace (.binding f.readAct x) :=
-      row_unreferred h (machine_plain h free reach) row no
+      row_unreferred h.static (machine_plain h.static (fun u src before step => h.contexts.places u _ src before (free u before) step) reach) row no
     exact away_unreferred logged hidden there q sel
   · refine going_leaves h.validity recording going rfl ?_ whole logged (fun _ mem => by cases mem)
     intro x mem off
@@ -151,7 +151,7 @@ theorem operation_moment {env : Env} {start : EntryStart} {received : start.Form
     rw [view] at moment
     exact moment
   · obtain rfl : roots = [] := none_
-    obtain ⟨n, sub, step, _⟩ := left_by h free ex ready arrives row
+    obtain ⟨n, sub, step, _⟩ := left_by (h.lands free ex) ex ready arrives row
     obtain ⟨_, _, _, _, _, _, saved, trace⟩ := join_step row.ready row.running row.row step
     refine .inr ⟨_, _, _, _, _, _, _, row, rfl, n, sub, ?_⟩
     change ({ trace := rowTrace made s store events [], store := rowStore store [] } : MomentView) =

@@ -40,7 +40,7 @@ theorem fits_value {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Pla
 
 /-- What a reference names is of its referent's type in the store `s'`, where
 it fits the type in a store `s` that holds the same at its places. -/
-theorem named_there (h : DescribePremises w permits src env start received) {s s' : Store}
+theorem named_there (h : StaticPremises w permits src env start received) {s s' : Store}
     {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} (own : R.ownType src rty = some t)
     (same : ∀ p ∈ heldPlaces v, s'.get? p = s.get? p) (fit : selFitsExcept (R.cells src) s [] t v.sel? = true)
     (whole : ∃ r : Root, rangeHeldOk (r, v) = true) (counted : v.counted) :
@@ -80,16 +80,37 @@ theorem named_there (h : DescribePremises w permits src env start received) {s s
         · simp only [typedHeld, StateProof.inTypeRange_of_typed h.laws typed, typed, Bool.and_self]
     · cases fit
 
-/-- Each reference parameter a return's clause reads through is there where the
-callee's body ended. -/
-theorem passed_at_return (h : DescribePremises w permits src env start received)
-    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+/-- Both stores used by an exit may differ from the machines' stores.
+It suffices that they agree where this parameter leads and that its
+validity agrees at the two roots. The clause need only read through the
+parameter at one of the two moments. -/
+theorem passed_in_stores {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
-    PassedAtReturn R src m prior := by
-  intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
-    params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
+  ∀ s act made earlier g strand store events entry passed dests resume,
+    CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
+    ∀ q before after (info : CallInfo (R.setting src)) st (a1 : ArrivalAt (R.setting src))
+    inputs args params v,
+    SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
+    (R.InSource src entry ∨ R.declaration src info.callee = none) →
+    R.stateAt src (SPt.of g.point) = some st →
+    ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args → args v →
+    CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ReturnArgs (R.setting src) (st.applyAll before) info v params →
+    ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd →
+    ∀ e ∈ params, info.readsThrough e.name → ((R.setting src).referent e.ty).isSome = true →
+    ∀ (initial final : Store) (hist : (R.setting src).History),
+      (R.setting src).refValid hist e.root =
+        (R.setting src).refValid (R.history src atEnd.trace) (.binding h.act (entryName e.name)) →
+      (∀ p ∈ heldPlaces e.held, initial.get? p = a1.store.get? p) →
+      (∀ p ∈ heldPlaces e.held, final.get? p = atEnd.store.get? p) →
+      ∀ early, PassedThere (R.setting src) initial final hist early e := by
+  intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 inputs args
+    params v into undeclared state given hv covers ret k rs atEnd ends e he through refers initial final hist history old same early
+  obtain ⟨c, tag, hs, u, hu, root, sel⟩ := through
+  have name := root.symm
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
   have formed := continuation_formed code into state
   have param : (u.root, e.ty) ∈ info.ctx.params := by
@@ -103,23 +124,52 @@ theorem passed_at_return (h : DescribePremises w permits src env start received)
   have mem : (u.root, e.held) ∈ passed := by
     rw [← name, ← name', ← held]
     exact passed' e' he'
-  obtain ⟨valid, counted, t, ts, own, targets, fits⟩ :=
-    read_passed h code free ex direct row into undeclared state ends hs hu (by rw [sel]; rfl) param referent mem
+  have source : ∀ fa, w.nodeOf.node entry = some (fa, 0) →
+      DescribeProof.EntryOf (R.params src) (R.source src) g.point.fn entry info.callee →
+        ∃ f ∈ (R.source src).fns, entry = entryOf f ∧ f.name = info.callee := by
+    intro _ _ enters
+    rcases undeclared with inside | none_
+    · rcases enters with source | ⟨_, _, target, kind, _⟩
+      · exact source
+      obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ target
+      unfold Reader.InSource Source.has at inside
+      rw [(agrees.entered _ kind).2.2] at inside
+      cases inside
+    · exact DescribeProof.CalleeNames.source_of_undeclared h.declarations none_ enters
+  obtain ⟨valid, counted, t, ts, own, targets, fits, _⟩ :=
+    read_passed h code ex direct row into
+      source state ends hs hu sel
+      param referent mem
   have places : heldPlaces e.held = ts := by
     cases eq : e.held with
     | owned u => exact absurd eq (reference u)
     | ref => rw [eq] at targets; cases targets; rfl
     | range => rw [eq] at targets; cases targets; rfl
   refine ⟨?_, rty, referent, ?_⟩
-  · rw [history, atEntry e he reference, name]
+  · rw [history, name]
     exact (h.validity _ _).1.trans valid
   · cases early with
     | true =>
-      refine named_there h own (fun p hp => given.2.2.2.2.1 p fun dest mem gone => ?_) fits.atCall fits.whole counted
+      refine named_there h.static own (fun p hp => (old p hp).trans
+        (given.2.2.2.2.1.1 p fun dest mem gone => ?_)) fits.atCall fits.whole counted
       exact fits.taken dest mem gone p (places ▸ hp)
     | false =>
-      exact
-        named_there h own (same e he ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩) fits.atEnd fits.whole counted
+      exact named_there h.static own same fits.atEnd fits.whole counted
+
+/-- Each reference parameter a return's clause reads through is there where the
+callee's body ended. -/
+theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
+    PassedAtReturn R src (fun pt fn => R.InSource src pt ∨ R.declaration src fn = none) prior := by
+  intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
+    params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
+  have through : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩
+  refine passed_in_stores h code ex direct s act made earlier g strand store events entry passed dests resume row
+    q before after info st a1 inputs args params v into undeclared state given hv covers ret k rs atEnd ends
+    e he through refers a1.store a2.store a2.history ?_ (fun _ _ => rfl) (same e he through) early
+  rw [history, atEntry e he ((parameter_held (continuation_formed code into state) ret he).2 refers)]
 
 end ClauseReads
 
@@ -128,7 +178,11 @@ ended. -/
 theorem returnsReadThere : ReturnsReadThere := by
   intro covered formed _ _ _ R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
-  exact ClauseReads.returnReads_of_passed h.reads h.laws code so.execution
-    (ClauseReads.passed_at_return h code free so.execution (ClauseReads.direct_before h covered free so))
+  refine ClauseReads.returnReads_of_passed h.reads h.laws code so.execution so.calls ?_
+    (ClauseReads.passed_at_return (h.lands free so.execution) code so.execution
+      (ClauseReads.direct_before (h.lands free so.execution) covered so)) (fun _ _ none_ => .inr none_)
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ undeclared same declared
+  rw [same, undeclared] at declared
+  cases declared
 
 end Kernel

@@ -19,25 +19,24 @@ def returningRow (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt
     (hs : List Held) : Row SourcePt :=
   if hs.length != ((List.range fn.results.length).map (returnedSlot act pt.pos)).length then
     .outside "a return of another number of values than its function declares"
-  else if (atomicAround fn.body pt.pos).isSome then
-    writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
+  else routeReturn fn.body pt.pos
+    (fun ph => writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
       ((if pt.phase == 1 then
           edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (takenNames prm src pt.fn s pt.pos)
-        else edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase []) (some ((pt.pos, 12), [])))
-  else if startsWhole fn.body then
-    writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
-      (.finish (.join { pt with phase := 9 }))
-  else if (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
-      (takenAt prm src pt.fn fn.body s pt.pos pt.phase))).isEmpty then
-    match ownedAll hs with
-    | some vs => .finish (.ret vs)
-    | none => .outside whyReturnRef
-  else
-    writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
-      (.finish (.scopeExit (returnScope posInfo fn s pt.pos pt.phase
-          (takenAt prm src pt.fn fn.body s pt.pos pt.phase))
-        (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
-          (takenAt prm src pt.fn fn.body s pt.pos pt.phase))) { pt with phase := 4 }))
+        else edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase []) (some ((pt.pos, ph), []))))
+    (fun ph => writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
+      (.finish (.goto { pt with phase := ph })))
+    (if (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
+        (takenAt prm src pt.fn fn.body s pt.pos pt.phase))).isEmpty then
+      match ownedAll hs with
+      | some vs => .finish (.ret vs)
+      | none => .outside whyReturnRef
+    else
+      writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
+        (.finish (.scopeExit (returnScope posInfo fn s pt.pos pt.phase
+            (takenAt prm src pt.fn fn.body s pt.pos pt.phase))
+          (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
+            (takenAt prm src pt.fn fn.body s pt.pos pt.phase))) { pt with phase := 4 })))
 
 end Kernel.FormsProof
 
@@ -194,7 +193,7 @@ theorem immediate_of_finish (each : ReleasesEach prm) (named : pt.fn = fn.name) 
     intro bad
     apply cannot
     intro v
-    unfold returningRow
+    unfold returningRow routeReturn
     split
     · exact .outside _
     next count =>
@@ -222,9 +221,9 @@ theorem immediate_of_finish (each : ReleasesEach prm) (named : pt.fn = fn.name) 
       exact other.trans (same.symm.trans empty)
     unfold gone at none_
     rw [named, phase] at none_
-    simp only [leavesVia, phase, atomic, starts, none_, Bool.false_eq_true, ↓reduceIte]
+    simp only [leavesVia, routeReturn, phase, atomic, starts, none_, Bool.false_eq_true, ↓reduceIte]
   · intro r
-    unfold returningRow
+    unfold returningRow routeReturn
     dsimp only [List.length]
     unfold gone at empty
     rw [ite_eq_right count, ite_eq_right atomic, ite_eq_right starts, ite_eq_left empty]

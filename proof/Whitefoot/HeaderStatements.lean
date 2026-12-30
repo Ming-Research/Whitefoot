@@ -59,11 +59,11 @@ def HeaderPlaced (σ : StateSetting) (entering input : State σ) (h : HeaderInfo
           | .range .. => ((t.choice.bind S.tyOf).bind σ.referent).bind σ.element
           | _ => (t.choice.bind S.tyOf).bind σ.referent) q = true
 
-/-- `P` at each arrival at a loop's header, on entering it and for a further
-iteration: of the state on entering the loop and the one the arrival comes
-from. -/
-structure AtHeaders (R : Reader) (src : SourceProgram)
+/-- The judgment on entry and the judgment at each further
+iteration. The latter can refer to the preceding visit to this header. -/
+structure HeaderVisits (R : Reader) (src : SourceProgram)
     (P : State (R.setting src) → State (R.setting src) → HeaderInfo → SValuation → ArrivalAt (R.setting src) → Prop)
+    (Q : SPt → State (R.setting src) → State (R.setting src) → HeaderInfo → SValuation → ArrivalAt (R.setting src) → Prop)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ q p acts h st (a a' : ArrivalAt (R.setting src)) inputs out,
@@ -79,7 +79,24 @@ structure AtHeaders (R : Reader) (src : SourceProgram)
     ActsTaken (R.setting src) st acts a a' inputs out →
     R.OnTheWay src m prior s f p a inputs q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
-      P (est.applyAll eacts) (st.applyAll acts) h v a'
+      Q q (est.applyAll eacts) (st.applyAll acts) h v a'
+
+/-- The same requirement on both edges. -/
+abbrev AtHeaders (R : Reader) (src : SourceProgram)
+    (P : State (R.setting src) → State (R.setting src) → HeaderInfo → SValuation → ArrivalAt (R.setting src) → Prop)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  HeaderVisits R src P (fun _ => P) m prior
+
+/-- The counter is a root on entry but is outside the comparison of
+listed writes. Use the preceding visit and the preservation conditions
+of `JoinsEnter.describes` to compare with the entering version. -/
+def FurtherPlaced (R : Reader) (src : SourceProgram) (q : SPt)
+    (E I : State (R.setting src)) (h : HeaderInfo) (v : SValuation) (a : ArrivalAt (R.setting src)) : Prop :=
+  ∀ previous earlier, R.Run src q previous earlier →
+    UnwrittenKept (R.setting src) E h previous a →
+    (∃ u, earlier u ∧ CoversUnder (R.setting src) (header (R.setting src) (R.derives src) E h) previous u ∧
+      KeepsInputs E u v) →
+    HeaderPlaced (R.setting src) E I h v a
 
 /-- #2198. A header makes the versions itself, so what is led alike in the state
 an edge leads from does not give it. The state's agreement with the store does
@@ -92,12 +109,14 @@ def HeadersLedAlike : Prop :=
 
 /-- #2195. A header's formation asks that its locations take in those of each incoming
 reference (`HeaderInfo.describesInput`), which follow what it was taken of
-(`State.allLocations`). It is to be proved along the references each was taken of,
-that each place it holds is one those locations name in the store, whose steps
-the header's version has too (`HeadersLedAlike` below a parameter). -/
+(`State.allLocations`). The places must be named in the header version,
+including below a parameter where that version may differ from the store.
+`HeadersLedAlike` concerns only plain locations.
+`DescribeProof/SavedPlaces/Whole.lean` proves it of a program with
+`Reader.NoLengthReferences` (#2268) and `Reader.NoEntrySelections` (#2257). -/
 def SavedPlacesNamed : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed fun R src _ _ m prior => AtHeaders R src (HeaderPlaced (R.setting src)) m prior
+    EveryDescribed fun R src _ _ m prior => HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior
 
 /-- What the joins and the entered headers on a way take. `took`, `enters` and
 `apart` are the fields of `JoinsTake`; `describes` is what its `goesOn` says of
@@ -150,8 +169,8 @@ def JoinsAndEntries : Prop :=
 
 /-- What a loop's further iteration keeps of the last arrival at its header
 before it. There is a stretch of the run since such an arrival, and what is
-kept holds of every one (`Reader.Since`): each part the loop does not change
-(`UnwrittenKept`), the counted binder's sequence and the inputs the joins before
+kept holds of every one (`Reader.Since`): the place of each root and what holds
+a value (`UnwrittenKept`), the counted binder's sequence and the inputs the joins before
 the loop took. Each valuation admitted now has, on what is outside the loop, the
 values of some valuation admitted at that arrival. It need not have those of
 every one: no value of the execution settles what an arm it did not take left
@@ -173,12 +192,9 @@ def IterationKeeps (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
             CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u ∧
             KeepsInputs (est.applyAll eacts) u v
 
-/-- #2265. #2183 proved its parts along the stretch since the last arrival at the
-header (`Reader.Since`), but for the contents in `UnwrittenKept` and for `NextBinder`
-(`DescribeProof/Headers/Back.lean`, `Records.lean` and `Further.lean`). Of a root
-the loop keeps in part, `HeaderPartsFollow` compares the versions, which gives the
-contents where the store has a value at both arrivals. That it still has one is to
-be carried along the stretch. -/
+/-- What the stretch since the last visit keeps. Proved in
+`DescribeProof/Headers/Iterations.lean` (#2183, #2265). The header's list of
+writes accounts for the contents in `StateProof/Header/Kept.lean`. -/
 def LoopsGoOn : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → HeaderPartsFollow →
     EveryDescribed fun R src _ _ m prior => IterationKeeps R src m prior

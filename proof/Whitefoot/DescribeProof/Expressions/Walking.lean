@@ -29,7 +29,7 @@ edge.
 - `Left`: what a part of the walk, with its records, leaves of the arrival it
   began at (`ValidOn`).
 - `Edge`: that acts are the next of the edge walked.
-- `where_`: the storage a place of the row is. -/
+- `where_`: the storage a place of the row is, the place itself (`stays`). -/
 structure Walking (σ : StateSetting) (Q : Type) (act : ActId) (E : Prop) where
   Ends : ∀ {α : Type}, Store → ((α → Row Q) → Row Q) → WalkEnd α → Prop
   Stands : Row Q → List RowEvent → State σ → ArrivalAt σ → Prop
@@ -63,16 +63,17 @@ structure Walking (σ : StateSetting) (Q : Type) (act : ActId) (E : Prop) where
   /-- The first acts of an edge are on it. -/
   edge_first : ∀ {xs ys : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {held : SValuation → Prop},
     Edge (xs ++ ys) st a held → Edge xs st a held
-  /-- A binding of the activation is where it is. -/
-  own : ∀ r : String, where_ (Place.binding act r) = Place.binding act r
-  /-- A read, which changes neither the state's roots nor the arrival. The
+  /-- A place is where it is: what walks here has no copies that another place is
+  read in. A binding's own place alone does not settle where its parts are. -/
+  stays : ∀ p : Place, where_ p = p
+  /-- A read of a place that exists, which changes neither the state's roots nor the arrival. The
   root it reads below, where it is a binding of the activation, holds no
   reference the arrival counts as ended. -/
   read : ∀ {p : Place} {k : Held → Row Q} {acc : List RowEvent} {st : State σ} {a : ArrivalAt σ},
     Stands (.read p k) acc st a →
     (∃ why, stuckOwner why ≠ some .operations ∧ Ends a.store (fun k => .read p k) (.stops why)) ∨
-    ∃ evs x y, a.store.get? (where_ p) = some x ∧ Ends a.store (fun k => .read p k) (.gives a.store evs x) ∧
-      Alike E x y ∧ Stands (k y) (acc ++ evs) st a ∧
+    ∃ evs x y, a.store.get? (where_ p) = some x ∧ a.store.placeExists (where_ p) = true ∧
+      Ends a.store (fun k => .read p k) (.gives a.store evs x) ∧ Alike E x y ∧ Stands (k y) (acc ++ evs) st a ∧
       (∀ st1 : State σ, st1.roots = st.roots → Left acc evs st a st1 a) ∧
       ∀ root below, where_ p = ⟨.binding act root, below⟩ → (∃ ver, (root, ver) ∈ st.roots) →
         a.place root = some (Place.binding act root) → holderValid a root = true
@@ -90,6 +91,11 @@ structure Walking (σ : StateSetting) (Q : Type) (act : ActId) (E : Prop) where
         (∀ v, held v → CoversUnder σ st1 a v → WrittenAt st1 v a (where_ p) none taken ∧ WriteStands st1 v a taken) →
         ∃ b out, ActsTaken σ st1 [taken] a b held out ∧ b.store = t ∧ Left acc evs st1 a (st1.perform taken) b ∧
           Stands (k y) (acc ++ evs) (st1.perform taken) b
+
+/-- A binding of the activation is where it is. -/
+theorem Walking.own {σ : StateSetting} {Q : Type} {act : ActId} {E : Prop} (K : Walking σ Q act E) (r : String) :
+    K.where_ (Place.binding act r) = Place.binding act r :=
+  K.stays _
 
 /-- What a value is kept through, by whatever walks it. -/
 theorem Walking.map {σ : StateSetting} {Q : Type} {act : ActId} {E : Prop} (K : Walking σ Q act E) {α β : Type}
@@ -153,8 +159,8 @@ theorem EdgeOf.first {xs ys : List (Act (R.setting src))} {st : State (R.setting
 /-- A strand's row walks the expressions of its point. Where it takes a place,
 its edge's act does by what the writes take (`WritesTake`), which asks that the
 roots are where the row has them (`InRow`). -/
-def rowWalking (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+def rowWalking (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ready : Ready m s f)
     (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (writes : WritesTake R src env start m prior)
     (E : Prop) : Walking (R.setting src) SourcePt f.readAct E where
   Ends := fun t W e => Walks strand.reach t W e
@@ -171,34 +177,34 @@ def rowWalking (h : DescribePremises w permits src env start received) (free : R
   left_after := validOn_after
   edge_after := EdgeOf.after
   edge_first := EdgeOf.first
-  own := fun r => by rw [plain]; rfl
+  stays := fun p => by rw [plain]; rfl
   read := by
     intro p k acc st a row
     obtain ⟨u, path, keeps, _⟩ := row.stands
-    obtain ⟨old, there, _⟩ := row_reads h free reach ready found path
-    obtain ⟨y, alike, next⟩ := row.read h free reach ready found
-    rcases walks_read (P := SourcePt) strand.reach a.store p with ⟨x, here, walk⟩ | ⟨why, owner, walk⟩
-    · refine .inr ⟨_, x, y, here, walk, alike x here, next, fun st1 roots => validOn_reads (fun e mem => ?_)
+    obtain ⟨old, there, _⟩ := row_reads h tries ready found path
+    obtain ⟨y, alike, next⟩ := row.read h tries ready found
+    rcases walks_read (P := SourcePt) strand.reach a.store p with ⟨x, here, exists_, walk⟩ | ⟨why, owner, walk⟩
+    · refine .inr ⟨_, x, y, here, exists_, walk, alike x here, next, fun st1 roots => validOn_reads (fun e mem => ?_)
         row.valid roots rfl, fun root below at_ inside place => ?_⟩
       · rw [List.mem_singleton] at mem
         subst mem
         rfl
       · have at_ : p.redirectBy strand.reach.redirect = _ := at_
         rw [at_] at there
-        refine holder_valid h free reach ready found path keeps row.valid inside place (below := below)
+        refine holder_valid h tries ready found path keeps row.valid inside place (below := below)
           (value := none) (kind := .read) (by simp) ?_ there
         exact congrArg (fun q => Attempt.access { kind := .read, place := q } none) at_
     · exact .inl ⟨why, by rw [owner]; simp, walk⟩
   consume := by
     intro p k acc st a row
     obtain ⟨u, path, keeps, same⟩ := row.stands
-    obtain ⟨y, u', there, put, step⟩ := row_consumes h free reach ready found path
+    obtain ⟨y, u', there, put, step⟩ := row_consumes h tries ready found path
     rcases walks_consume (P := SourcePt) strand.reach a.store p with ⟨x, t, here, gone, walk⟩ | ⟨why, owner, walk⟩
     · refine .inr ⟨_, x, y, t, here, walk, alike_at keeps same there here,
         fun root below at_ inside place => ?_, fun st1 held taken roots edge typed written => ?_⟩
       · have at_ : p.redirectBy strand.reach.redirect = _ := at_
         rw [at_] at there
-        refine holder_valid h free reach ready found path keeps row.valid inside place (below := below)
+        refine holder_valid h tries ready found path keeps row.valid inside place (below := below)
           (value := none) (kind := .consume) (by simp) ?_ there
         exact congrArg (fun q => Attempt.access { kind := .consume, place := q } none) at_
       · have keeps' := keeps.consume put gone

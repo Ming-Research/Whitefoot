@@ -17,20 +17,20 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {fn : SourceFn} {stmt : Tree}
 
-theorem cut_reads (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+theorem cut_reads (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
+    (plain : ∀ g, Ready m s g → g.point.caller = none)
     (caller : f.point.caller = none) (found : (R.source src).fn? f.point.fn = some fn)
     (stands : stmtAt fn.body f.point.pos = some stmt) (phase : f.point.phase = 0)
     (kind : stmt.stmt.prod = "atomic_stmt")
     {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (row : InRow R src m prior s f [] acts st a held)
     (once : (namesAt stmt.stmt f.point.pos).Nodup)
-    (q : Place) (near : Readable f.readAct.1 [] q.root)
+    (q : Place) (near : Readable id f.readAct.1 [] q.root)
     (away : ∀ y ∈ namesAt stmt.stmt f.point.pos, q.root ≠ .binding f.readAct y) :
     ∀ value, a.store.get? q = some value → m.store.get? q = some value := by
   obtain ⟨places, st0, before, after, inputs, state, listed, taken, v, hv, _⟩ :=
-    covered_cut h covered caller found stands phase kind row
+    covered_cut h.static covered caller found stands phase kind row
   obtain ⟨e, edge, sub⟩ := transfer_edge h.reads caller found stands phase kind listed
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have silent := SourceGuards.guard_of_accepted h.accepts.contexts hf stands kind
@@ -63,7 +63,7 @@ theorem cut_reads (h : DescribePremises w permits src env start received)
     obtain ⟨b, hb, pair⟩ := List.mem_flatMap.mp member
     obtain ⟨⟨x, t⟩, _, rfl⟩ := List.mem_map.mp hb
     rcases List.mem_cons.mp pair with rfl | tail
-    · rcases previous_opening h covered free so placed with rfl | ⟨o, rfl⟩
+    · rcases previous_opening h covered so plain placed with rfl | ⟨o, rfl⟩
       · exact apart
       · exact outside o
     · cases List.mem_singleton.mp tail

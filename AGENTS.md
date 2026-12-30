@@ -57,6 +57,13 @@ describe evidence, not a workflow step.
   decides when compatibility starts to count.
 - `research/README.md` holds the method for attributing a performance loss or
   proof cost and for agent writer trials.
+- If you change the parameters of a shared definition or theorem, after the
+  usual merge of `main` before review, search the entire revision of `main` you
+  just merged for every use of each affected name (including its old spelling
+  if renamed). Check each use in the merged result against the new parameters,
+  especially in files added to `main` since the branch was created, even if
+  they merged without conflicts. Fix all known omissions together before
+  requesting the usual checks. This adds no merge or round of checks.
 - The completion report also shows every specification change rule by rule,
   with its before and after behavior and the card that selected it or why it
   needed none.
@@ -111,8 +118,8 @@ Whitefoot's extra merge preconditions:
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
 6. When the merge changes the specification, `proof/`, the conformance
-   cases or `tests/programs/bound_context_block_end.wf`, whose bytes the Lean
-   model states, `proof.yml` passes on the exact revision being merged.
+   cases, or either program whose bytes the Lean model states
+   (`tests/programs/bound_context_block_end.wf` and `tests/programs/heap_run.wf`), `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
 content, its runner and adapter, gate-integrity tests, and any collection or
@@ -319,7 +326,8 @@ program execution.
   runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
   the PR's head),
   `proof.yml` on every push to a PR that changes the specification, `proof/`,
-  the conformance cases, `tests/programs/bound_context_block_end.wf`, that
+  the conformance cases, `tests/programs/bound_context_block_end.wf`,
+  `tests/programs/heap_run.wf`, that
   workflow or its scripts for proof checking and cache cleanup, drafts included,
   and on such a push to `main` (the Lean model's sentence coverage, proofs,
   theorem check, execution of cases in its fragment, grammar data against the
@@ -447,9 +455,7 @@ are recorded, use the latest 50 or all available if fewer. Add 1.1 times the
 maximum to its distance above the median, round up to 5 s, and apply a 10 s floor.
 Models with fewer than 20 eligible runs have no column unless the owner adds
 one. Unknown models use the stage's largest Linux budget, with a note.
-macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
-(comma-separated labels, for a stage whose time a change of the runner's image
-moves) are report-only. Windows rows keep their rule.
+No overrun fails a job. Windows rows keep their rule.
 CI lists overruns in the budget step log. Gate also includes them in its job
 summary. A missing row, an unreadable table or a timing collection error
 fails the job. In a check requested by the engine, each stage job uploads

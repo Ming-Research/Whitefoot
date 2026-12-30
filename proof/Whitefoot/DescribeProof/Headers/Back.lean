@@ -35,6 +35,13 @@ private theorem batch_back {σ : StateSetting} (laws : StateLaws σ) {st : State
     obtain ⟨u, from_, keep, _⟩ := ih next formed.2 w hw
     obtain ⟨v, hv, covers, first⟩ := fromAct_keeps from_
     exact ⟨v, hv, Identities.keeps_trans first (Identities.keeps_down wf next sub keep), fun _ => covers⟩
+  | known st act acts a a' b before x h after _ _ _ ih =>
+    intro wf formed w hw
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨sub, next⟩ := Identities.perform_ok laws wf formed.1
+    obtain ⟨u, from_, keep, _⟩ := ih next formed.2 w hw
+    obtain ⟨v, hv, covers, first⟩ := fromAct_keeps from_.1
+    exact ⟨v, hv, Identities.keeps_trans first (Identities.keeps_down wf next sub keep), fun _ => covers⟩
 
 variable {R : Reader} {src : SourceProgram}
 
@@ -164,7 +171,7 @@ theorem entering_captures {σ : StateSetting} (laws : StateLaws σ) {E : State �
 
 /-- The state at a loop's header, from the state entering the loop. -/
 theorem header_state {env : Env} {start : EntryStart} {received : start.Formed} {w0 : Witness R} {permits : HostPermits}
-    (h : DescribePremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
+    (h : StaticPremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
     {i : HeaderInfo} {est Q : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
     (stateE : R.stateAt src e = some est) (stateQ : R.stateAt src q = some Q) :
     Q = (header (R.setting src) (R.derives src) (est.applyAll eacts) i).readMeasures := by
@@ -210,16 +217,51 @@ theorem settles_back {σ : StateSetting} {T : State σ} {a b : ArrivalAt σ} {v0
       exact fun _ _ _ _ => rfl
     · exact fun x ty k h => (same.2 x ty k h).symm
 
-/-- Each valuation the run admits since the header's last visit has, on what is
-outside the loop, the values of one admitted at that visit, and covers it where
+/-- Every state in the body includes the nodes of this visit to the header.
+The induction over the code starts after the header, so its own back edges
+do not enter the argument. -/
+theorem visit_nodes {w0 : Witness R} {permits : HostPermits}
+    (h : StaticPremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
+    {i : HeaderInfo} {Q : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
+    (stateQ : R.stateAt src q = some Q) {p : SPt} (at_ : p = q ∨ InLoop q p)
+    {T : State (R.setting src)} (state : R.stateAt src p = some T) : ∀ n ∈ Q.nodes, n ∈ T.nodes := by
+  rcases at_ with rfl | within
+  · obtain rfl := Option.some.inj (stateQ.symm.trans state)
+    exact fun _ mem => mem
+  have grown := grows_past h.laws (acceptedCodeFormed R src h.accepts h.reads)
+    (accepted_wellFormed R src h.accepts h.reads h.laws) stateQ (before := []) (In := InLoop q)
+    (fun _ _ here _ enters => entry_outside h.reads into enters here)
+    (fun _ _ here _ acts taken => by
+      rcases body_edge h.reads into (.inl (taken_incoming taken)) here with same | inside
+      · exact .inr ⟨same, acts, rfl⟩
+      · exact .inl inside) p T state within
+  exact grown.nodes
+
+/-- Even the entering state of an inner loop contains this visit's nodes. -/
+theorem visit_keeps {w0 : Witness R} {permits : HostPermits}
+    (h : StaticPremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
+    {i : HeaderInfo} {Q : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
+    (stateQ : R.stateAt src q = some Q) {p r : SPt} (from_ : p = q ∨ InLoop q p) (within : InLoop q r)
+    {v w : SValuation} (keep : StepKeeps R src p r v w) : KeepsInputs Q v w := by
+  have wf := accepted_wellFormed R src h.accepts h.reads h.laws
+  refine keep Q (wf _ _ stateQ) (fun _ state => visit_nodes h into stateQ from_ state)
+    fun e' acts i' est into' state => ?_
+  have edge := body_edge h.reads into (p := e') (.inl (by rw [into']; exact List.mem_singleton.2 rfl)) within
+  have ok := (acceptedTransfersFormed R src h.accepts h.reads h.laws).header _ _ _ _ _ into' state
+  exact fun n mem => (Identities.acts_ok h.laws acts est (wf _ _ state) ok).1 n
+    (visit_nodes h into stateQ edge state n mem)
+
+/-- Each valuation the run admits since the header's last visit has, on the
+header's nodes, the values of one admitted at that visit, and covers it where
 it covers the arrival now. -/
 theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : HostPermits}
-    (h : DescribePremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
+    (h : StaticPremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
     {i : HeaderInfo} {est : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
-    (stateE : R.stateAt src e = some est) {visited ms : List (Machine SourcePt)} {p : SPt}
+    (stateE : R.stateAt src e = some est) {Q : State (R.setting src)} (stateQ : R.stateAt src q = some Q)
+    {visited ms : List (Machine SourcePt)} {p : SPt}
     {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
     (since : R.Since src s act (InLoop q) q visited previous earlier ms p a inputs) :
-    ∀ w, inputs w → ∃ u, earlier u ∧ KeepsInputs (est.applyAll eacts) u w ∧
+    ∀ w, inputs w → ∃ u, earlier u ∧ KeepsInputs Q u w ∧
       (CoversAt R src p a w → CoversAt R src q previous u) := by
   have wfE := body_wf h.accepts h.reads h.laws into stateE
   have code := acceptedCodeFormed R src h.accepts h.reads
@@ -230,14 +272,14 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
     obtain ⟨v, hv, keeps, cov⟩ := edge_back h.accepts h.reads h.laws step run hw
     obtain ⟨u, hu, first, covU⟩ := ih v hv
     exact ⟨u, hu, Identities.keeps_trans first
-      (body_keeps h.accepts h.reads h.laws into stateE (since_ends past) (.inr within) wfE keeps),
+      (visit_keeps h into stateQ (since_ends past) within keeps),
       fun full => covU (cov full)⟩
   | returned ms p r a b before after a1 args a2 past back ended within ih =>
     intro w hw
     obtain ⟨v, hv, keeps, cov⟩ := return_back h.accepts h.reads h.laws back hw
     obtain ⟨u, hu, first, covU⟩ := ih v hv
     exact ⟨u, hu, Identities.keeps_trans first
-      (body_keeps h.accepts h.reads h.laws into stateE (since_ends past) (.inr within) wfE keeps),
+      (visit_keeps h into stateQ (since_ends past) within keeps),
       fun _ => covU cov⟩
   | later _ _ _ _ _ _ ih => exact ih
   | settles m prior f a inputs past _ _ settled _ took ih =>
@@ -259,8 +301,9 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
       exact (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 keptBy).1).1
     have parts := headerParts_of h.laws formedIn
     have visit := traced_run (since_visit past)
-    obtain ⟨Q, _, stateQ, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) q previous earlier
-      h.laws h.sound h.accepts.headers code visit
+    have grown := body_grows h.accepts h.reads h.laws into stateE stateQ (.inl rfl)
+    have fromE := Identities.keeps_down wfE grown.two grown.nodes first
+    have fromE0 := Identities.keeps_down wfE grown.two grown.nodes first0
     have made := header_state h into stateE stateQ
     have known : T.known = (est.applyAll eacts).known := by
       obtain ⟨g, hg, pos, eq, _⟩ := loop_header h.reads into
@@ -276,19 +319,19 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
     have formalE : (est.applyAll eacts).formal? r = some d := by
       rw [formal?_known wfE, ← known, ← formal?_known wfT]
       exact formal
-    obtain ⟨a0, z, F⟩ := run_from_first covered h into stateE wfE formedIn visit hu
-    obtain ⟨a0', z', F'⟩ := run_from_first covered h into stateE wfE formedIn visit hu0
+    obtain ⟨a0, z, F, _⟩ := run_from_first covered h into stateE wfE formedIn visit hu
+    obtain ⟨a0', z', F', _⟩ := run_from_first covered h into stateE wfE formedIn visit hu0
     obtain ⟨has, one⟩ := entering_captures h.laws parts rooted F formalE
     obtain ⟨_, two⟩ := entering_captures h.laws parts rooted F' formalE
     obtain ⟨n, node, name⟩ := node_of_has has
-    rw [← name, content_sub w wfE wfT grows.nodes n node, content_sub v0 wfE wfT grows.nodes n node, ← first n node,
-      ← first0 n node, name, one, two]
+    rw [← name, content_sub w wfE wfT grows.nodes n node, content_sub v0 wfE wfT grows.nodes n node, ← fromE n node,
+      ← fromE0 n node, name, one, two]
 
 /-- What `IterationKeeps` says of the valuations: each one a further
 iteration's edge leaves, where it covers the arrival, has the values of the
 entering state of one that covers the header's last visit. -/
 theorem next_back (covered : StepStaysCovered) {w0 : Witness R} {permits : HostPermits}
-    (h : DescribePremises w0 permits src env start received) {q e p : SPt} {acts eacts : List (Act (R.setting src))}
+    (h : StaticPremises w0 permits src env start received) {q e p : SPt} {acts eacts : List (Act (R.setting src))}
     {i : HeaderInfo} {est st : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
     (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) (stateE : R.stateAt src e = some est)
     (state : R.stateAt src p = some st) {visited ms : List (Machine SourcePt)}
@@ -298,7 +341,8 @@ theorem next_back (covered : StepStaysCovered) {w0 : Witness R} {permits : HostP
     (covers : CoversUnder (R.setting src) (st.applyAll acts) a' v) :
     ∃ u, earlier u ∧
       CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) i) previous u ∧
-      KeepsInputs (est.applyAll eacts) u v := by
+      KeepsInputs (est.applyAll eacts) u v ∧
+      KeepsInputs (header (R.setting src) (R.derives src) (est.applyAll eacts) i).readMeasures u v := by
   have code := acceptedCodeFormed R src h.accepts h.reads
   have wfE := body_wf h.accepts h.reads h.laws into stateE
   have wf := accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
@@ -309,10 +353,12 @@ theorem next_back (covered : StepStaysCovered) {w0 : Witness R} {permits : HostP
     h.laws h.sound h.accepts.headers code visit
   have made := header_state h into stateE stateQ
   obtain ⟨w, hw, keep, cov⟩ := batch_back h.laws taken wf ((formed_into code stateQ).1 p acts next st state) v admits
-  obtain ⟨u, hu, first, covU⟩ := since_back covered h into stateE inside w hw
+  obtain ⟨u, hu, first, covU⟩ := since_back covered h into stateE stateQ inside w hw
   obtain ⟨_, _, _, formedIn, _⟩ := RootsLive.header_formed h into stateE
-  refine ⟨u, hu, ?_, Identities.keeps_trans first (Identities.keeps_down wfE wf
-    (body_grows h.accepts h.reads h.laws into stateE state (.inr within)).nodes keep)⟩
+  have grown := body_grows h.accepts h.reads h.laws into stateE stateQ (.inl rfl)
+  have kept := Identities.keeps_trans first (Identities.keeps_down grown.two wf
+    (visit_nodes h into stateQ (.inr within) state) keep)
+  refine ⟨u, hu, ?_, Identities.keeps_down wfE grown.two grown.nodes kept, made ▸ kept⟩
   have full := covU (one_state state (cov covers)) Q stateQ
   rw [made] at full
   have values := (Extend.headerValues_wf h.laws (R.derives src) (Extend.wellFormed_iff.1 wfE)

@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.EventReadsTyped
 import Whitefoot.OwnProofs.PartBoundaries
 import Whitefoot.OwnProofs.RowEntries
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Each read of a reached row gives a value of its place's kind (part L4)
@@ -91,7 +92,7 @@ def site (d : RowPart C P Ty) (runs : String → Option Bool) : RowSite P Ty whe
   runs := runs
 
 /-- The bodies a run's code realizes are judged. -/
-theorem judged {R : Realized C P Ty} {m : Machine P} (reached : R.Reached m)
+theorem judged {R : SeqRun C P Ty} {m : Machine P} (reached : R.Reached m)
     (named : programPlacesNamed R.tc R.pr R.prog = true) :
     BodiesJudged R.tc R.pr R.prog := by
   obtain ⟨accepted, formed, apart, calls, tails, rows, writes, refs, names, _, _, _, _, _, law⟩ := reached.1
@@ -104,7 +105,7 @@ theorem entered (d : RowPart C P Ty) (runs : String → Option Bool)
   point := d.point
   body := d.body
   atNode := d.nodeAtRow
-  constants := constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1
+  constants := d.reached.2.2.1.constantsHeld d.reached.2.2.2.1
   agrees := d.agrees
   shared := d.shared
 
@@ -138,9 +139,9 @@ theorem facts_at {d : RowPart C P Ty} {runs : String → Option Bool} {pre post 
       (RowShares.rowBoundaryWitnesses C P Ty h.row G entry.1 pre d.store d.events h.row.finalBoundary)
   have params : ∀ x, rootSel d.store d.f.act (.refParam x) = rootSel d.m.store d.f.act (.refParam x) := compared.2
   have formed : heldWellFormed d.store d.f.act = true := compared.1.held
-  have apart : StatesOpened d.b d.m.store d.store d.f.act := StatesApart.at_boundary h.row h.row.finalBoundary
+  have apart : StatesOpened d.b d.m.store d.store d.f.act := StatesApart.at_boundary h.row.toInput h.row.finalBoundary
   exact {
-    constants := constantsHeld_same d.consts (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1)
+    constants := constantsHeld_same d.consts (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1)
     live := boundary.live
     entries := fun _ mem => h.entry_at mem
     opened := fun _ mem => h.open_at mem
@@ -387,17 +388,17 @@ open ReadsTyped in
 their nodes do, each read of a row and of a guard gives a value of the kind
 chapter 7's view gives its place, once each event's reads do from the facts
 before it. -/
-theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P]
-    [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool}
-    (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.Reached m) (attempts : RowsAttemptTheirNode R)
+theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P] [PointReading P]
+    [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool} (free : R.MemberFree)
+    (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m) (attempts : RowsAttemptTheirNode R)
     (headers : HeadersMatchTheirStatements R)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (refs : ReferencesKinded R runs) :
     ReadsTyped R.code R.env R.tc R.pr R.prog R.nodeOf.node runs := by
   intro m s x f fs reach live look _ none_ frames
   refine ⟨fun run => ?_, fun o h seen next waits all others => ?_⟩
-  · have running : RunningFrame R.code R.env m s x f := ⟨reach, live, look, none_, run, fs, frames⟩
+  · have running : R.run.Running m s x f := Realized.run_running.mpr ⟨reach, live, look, none_, run, fs, frames⟩
     obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
-    let d := RowPart.ofPrefix (reached m reach) attempts running point body atNode state .entry
+    let d := RowPart.ofPrefix (reached m reach) (Realized.run_attempts free attempts) running point body atNode state .entry
     obtain ⟨_, along⟩ := refs m s x f fs fn j b reach live look none_ frames point body
     exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers d boundaries named
       (fun pre post e row u acc split path count =>
@@ -405,7 +406,10 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
     obtain ⟨fn, j, b, node, a, G, y, p, guard, _, point, body, atNode, state, only, agree, shared, bound⟩ :=
-      GuardReads.waiting_at here live look none_ waits words others frames
+      GuardReads.waiting_at here live Realized.run_calm look none_ waits words others frames
+    change R.nodeOf f.point = some (fn, j) at point
+    change R.prog[fn]? = some b at body
+    change R.stateAt fn j = some a at state
     have found : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
       simp [nodeAt?, body, Realized.ins_of_stateAt body state, atNode, ctxAt]
     let d : RowSite P Ty :=
@@ -417,10 +421,11 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
       point := point
       body := body
       atNode := found
-      constants := constantsHeld_reached here.2.2.2.1 here.2.2.1
+      constants := here.2.2.1.constantsHeld here.2.2.2.1
       agrees := agree
       shared := ⟨G, shared⟩ }
-    have header := headers m s x f fs o h seen next fn j _ a node reach live look none_ waits words others frames point
+    have header := Realized.run_headers free headers m s x f fs o h seen next fn j _ a node (Realized.run_at.mpr reach)
+      Realized.run_calm live look none_ waits words others frames point
       found
     refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, (keyWidths (R.val m f)).key, point, found,
       by simp [Node.beginsAtomic, only], ?_⟩

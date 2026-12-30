@@ -209,13 +209,20 @@ theorem spends_offsets (straight : r.redirect = []) (there : scope.lookup x = so
             split
             · exact range _ _ _ used
             · rename_i single
-              refine spends_index straight there (here.index kids single) fun h => ?_
-              simp only [withSlot]
-              repeat' first
-                | exact quiet_outside _
-                | exact quiet.2.2.1 _ _ _ (fun _ => .outside "") rest
-                | (apply quiet_operands.read (l := fun _ => .outside ""); intro)
-                | split
+              split
+              · refine spends_index straight there (here.index kids single) fun h => ?_
+                simp only [withSlot]
+                repeat' first
+                  | exact quiet_outside _
+                  | exact quiet.2.2.1 _ _ _ (fun _ => .outside "") rest
+                  | (apply quiet_operands.read (l := fun _ => .outside ""); intro)
+                  | split
+              · refine spends_index straight there (here.index kids single) fun h => ?_
+                split
+                · exact quiet_operands.keyBytes _ _ (fun _ => .outside "") fun _ =>
+                    quiet.2.2.1 _ _ _ (fun _ => .outside "") rest
+                · exact quiet_outside _
+              · exact (stops_outside _).spends _
         · have later := used.tail here
           simp only [withSteps, withSlot]
           repeat' first
@@ -227,6 +234,7 @@ theorem spends_offsets (straight : r.redirect = []) (there : scope.lookup x = so
             | subst ss
             | (apply (spends_operands _).read (l := fun _ => .outside ""); intro)
             | (apply before.1 _ _ (fun _ => .outside ""); intro)
+            | (apply (spends_operands _).keyBytes _ _ (fun _ => .outside ""); intro)
             | split
     · intro h s ss used
       rw [withRangeStep]
@@ -321,6 +329,29 @@ private theorem offset_entries {p b holder : Tree} (used : OffsetIn x (p.kids.dr
     · cases measure
   · cases measure
 
+/-- The final subscript of an entries selection is a place atom.
+A move of a held offset must therefore occur in the map's path. -/
+private theorem offset_map {p m selector : Tree} (used : OffsetIn x (p.kids.drop 1))
+    (takes : entriesBorrow? (prm.key src) p = some (m, selector)) :
+    OffsetIn x (m.kids.drop 1) := by
+  unfold entriesBorrow? at takes
+  obtain ⟨⟨base, step, q⟩, placed, takes⟩ := Option.bind_eq_some_iff.1 takes
+  dsimp only at takes
+  split at takes
+  · cases takes
+    unfold placedLast? at placed
+    split at placed
+    · rename_i last at_
+      split at placed
+      · rename_i left ks right kids
+        cases placed
+        refine (offset_last used at_).resolve_right fun hit => ?_
+        have eq := hit.index kids (by change ¬false = true; decide)
+        cases eq
+      · cases placed
+    · cases placed
+  · cases takes
+
 private theorem offset_run {p : Tree} {run : RunBorrow} (used : OffsetIn x (p.kids.drop 1))
     (takes : runBorrow? p = some run) :
     OffsetIn x ((run.holder.getD run.base).kids.drop 1) ∨ run.lo = moveOf x ∨ run.hi = moveOf x := by
@@ -401,14 +432,19 @@ theorem spends_slot (straight : r.redirect = []) (there : scope.lookup x = some 
     · rename_i run takes
       exact spends_run_offset straight there used takes rest
     · split
-      · rename_i b measure
-        split
-        · rename_i holder ref
-          exact spends_place_offset straight there (offset_entries used measure ref) fun q =>
-            quiet_operands.read (l := fun _ => .outside "") q.place
-              (quiet_operands.entriesLength _ (fun _ _ => .outside "") fun _ _ => rest _)
-        · exact (stops_outside _).spends _
-      · exact spends_place_offset straight there used fun q => rest q.borrowed
+      · rename_i m selector takes
+        exact spends_place_offset straight there (offset_map used takes) fun q =>
+          (quiet_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun key =>
+            quiet_operands.mapEntries q key _ (fun _ => .outside "") rest
+      · split
+        · rename_i b measure
+          split
+          · rename_i holder ref
+            exact spends_place_offset straight there (offset_entries used measure ref) fun q =>
+              quiet_operands.read (l := fun _ => .outside "") q.place
+                (quiet_operands.entriesLength _ (fun _ _ => .outside "") fun _ _ => rest _)
+          · exact (stops_outside _).spends _
+        · exact spends_place_offset straight there used fun q => rest q.borrowed
 
 theorem spends_slots (straight : r.redirect = []) (there : scope.lookup x = some y) :
     ∀ {ns : List Tree}, (∃ a ∈ ns, UsesSlot x a) → ∀ {k : List Held → Row P}, (∀ hs, Quiet r (k hs)) →
@@ -556,6 +592,22 @@ theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
     · rw [same, beq_self_eq_true]
     · rw [beq_eq_false_iff_ne.2 same]
       exact ih ((List.mem_cons.1 mem).resolve_left fun eq => same (congrArg Prod.fst eq))
+
+/-- After evaluating these operands, including references, the trace has
+no valid reference into a held binding. -/
+theorem second_unselected {P : Type} {m : Machine P} {strand : StrandId} {r : StrandReach}
+    {prm : RowParams} {src : Source} {act : ActId} {pos : SPos} {fuel : Nat} {ops : List Tree}
+    (slots : ∀ z ∈ move.held, ∃ a ∈ ops, UsesSlot z.1 a) (straight : r.redirect = [])
+    (recording : m.record = true) {k : List Held → Row P} (rest : ∀ hs, Quiet r (k hs))
+    {store t : Store} {acc events : List RowEvent} {c : Control P}
+    (ran : execRow r (withAtoms prm src act (move.names pos ++ scope) fuel ops k) store acc = .ok t events c) :
+    ∀ z ∈ move.held, Unselected (m.emit strand (events.map RowEvent.toEvKind)).trace
+      (.binding act (binderName z.1 pos)) := by
+  intro z mem
+  have spent := spends_slots (prm := prm) (src := src) (act := act) (fuel := fuel) straight
+    (held_lookup (scope := scope) pos mem) (slots z mem) rest
+  obtain ⟨pre, v, more, rfl, quiet⟩ := spent _ _ _ _ _ ran
+  exact unselected_emit recording rfl rfl rfl quiet
 
 end Second
 

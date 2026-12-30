@@ -50,7 +50,7 @@ theorem prefix_open {Q : Type} {r : StrandReach} {start row : Row Q} {s u : Stor
 
 /-- The references a prefix of reads finds in whole bindings are valid at
 the entry of the node, for any of the statement's handles. -/
-theorem resolution_prefix (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem resolution_prefix (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])
@@ -111,13 +111,14 @@ theorem resolution_again {r : StrandReach} {start row : Row SourcePt} {s u : Sto
 the same records for this handle, after those of the handles before it.
 Recover validity at the waiting frame from the holder at each cut of the
 entry row. -/
-theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])
     {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)}
     {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
-    (reach : d.R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
+    {now : Prop} {K : Machine SourcePt → Prop} (reach : d.R.ReachedOver now K m) (agreed : d.R.AgreedRun m)
+    (live : m.ended = none) (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next) (hf : st.frames = f :: callers)
     (point : f.point = d.f.point) (activation : f.readAct = d.f.act) (localAct : f.readAct = f.act)
     (plain : d.st.reach.redirect = []) {W : (KeyedPlace → Row SourcePt) → Row SourcePt}
@@ -142,7 +143,7 @@ theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty)
   rcases valid a (split a mem) y h loc (same a mem h got) with owned | valid
   · exact .inl owned
   · right
-    have now := waiting_holder d reach live hs hp hm hf point valid
+    have now := waiting_holder d reach agreed live hs hp hm hf point valid
     rwa [localAct]
 
 end Kernel.DescribeProof

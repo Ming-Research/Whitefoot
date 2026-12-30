@@ -159,7 +159,7 @@ theorem ready_strand (h : DescribePremises w permits src env start received)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) : f.act.1 = s := by
   obtain ⟨live, st, found, _, _, _, rest, frames⟩ := ready
-  refine (ExitHistory.frame_ids (Others.owned_reached h free reach).1 live (List.mem_of_find?_eq_some found) f ?_).trans
+  refine (ExitHistory.frame_ids (h.runsAt free reach).source live (List.mem_of_find?_eq_some found) f ?_).trans
     (ExitOthers.strand_id found)
   rw [frames]
   exact List.mem_cons_self
@@ -172,7 +172,7 @@ theorem ready_only (h : DescribePremises w permits src env start received)
     (ready : Ready m s f) {y : Strand SourcePt} (mem : y ∈ m.strands) {g : Frame SourcePt} (frame : g ∈ y.frames)
     (same : g.act = f.act) : g = f ∧ y.mode = .run ∧ m.strand? s = some y := by
   obtain ⟨_, st, found, _, _, mode, rest, frames⟩ := ready
-  obtain ⟨eq, eq'⟩ := ExitActs.frames_unique (Others.owned_reached h free reach).1 mem (List.mem_of_find?_eq_some found)
+  obtain ⟨eq, eq'⟩ := ExitActs.frames_unique (h.runsAt free reach).source mem (List.mem_of_find?_eq_some found)
     frame (by rw [frames]; exact List.mem_cons_self) same
   subst eq
   exact ⟨eq', mode, found⟩
@@ -243,12 +243,12 @@ theorem joinsReachTheirStarts : JoinsReachTheirStarts := by
       (by rw [frames]; exact List.mem_cons_self)
   have joins := own_execRow_finishes strand.reach (keptRows.rows _ g.act goodMade) row.row
   obtain ⟨_, k1, place1, owes1, _, _, _, at1, five⟩ := joins
-  rw [SourceJoins.owes_plain (Others.ready_plain h free reachMade row.ready)] at owes1
+  rw [SourceJoins.owes_plain (Others.ready_plain (h.runsAt free reachMade) row.ready)] at owes1
   obtain ⟨plain1, _, f1, fn1, _, binds1⟩ := owes1
   have position : k0.1 = k1.1 :=
     same_position (R := R) (src := src) (bound_position binds0) (bound_position binds1) (place0.symm.trans place1)
   -- The points of the activation since are of one function.
-  have plain0 := Others.ready_plain h free reach0 ready0
+  have plain0 := Others.ready_plain (h.runsAt free reach0) ready0
   have fn0 : (R.source src).fn? g0.point.fn = some f0 := fn0
   have name0 : f0.name = g0.point.fn := by simpa using List.find?_some fn0
   have faced : ∀ y ∈ n0.strands, Facing (fun p : SourcePt => p.fn = g0.point.fn) g.act y.facing := by
@@ -295,15 +295,15 @@ theorem joinsReachTheirStarts : JoinsReachTheirStarts := by
   obtain ⟨_, state⟩ := SiteSteps.run_stated h.accepts h.reads (traced_run traced)
   obtain ⟨acts, info0, listed, callee, values, refs⟩ := JoinEdges.join_start h.accepts h.reads h.laws fn1 plain1 five
     at_ binds plain0 sameFn samePos begins next0' (fun zero => unmoved0 zero tree at_) state into
-  have ownG : g.readAct = g.act := Others.read_ready h free reachMade row.ready
+  have ownG : g.readAct = g.act := Others.read_ready (h.runsAt free reachMade).toLandsAt row.ready
   refine ⟨n0, later0, g0, args, acts, info0, ⟨⟨n', sub, changed⟩, ready0, ?_, ⟨st0, store0, events0, entry, dest, next0,
     walk, found0, run0⟩, listed⟩, ⟨n', sub, absent, by rw [found1]; rfl⟩, ?_, callee, values, refs⟩
-  · rw [Others.read_ready h free reach0 ready0, own0, ownG]
+  · rw [Others.read_ready (h.runsAt free reach0).toLandsAt ready0, own0, ownG]
   -- The rows between.
   intro x later' within size k ready own
   have exX := execution_suffix _ x later' exMade within
   have reachX := newest_reached exX
-  have own : k.act = g.act := (Others.read_ready h free reachX ready).symm.trans (own.trans ownG)
+  have own : k.act = g.act := (Others.read_ready (h.runsAt free reachX).toLandsAt ready).symm.trans (own.trans ownG)
   obtain ⟨y, mem, k', frame, own', kid⟩ := since x later' within size
   obtain ⟨rfl, mode, _⟩ := ready_only h free reachX ready mem frame (own'.trans own.symm)
   have there : Owing.dest x t = some dest := by
@@ -312,7 +312,7 @@ theorem joinsReachTheirStarts : JoinsReachTheirStarts := by
     rw [Owing.dest_of found, kept, to1]
   have faces := (Owing.all keptRows settle reachX y mem).frames k' (by rw [Owing.facing_run mode]; exact frame)
   obtain ⟨k2, place2, owes2⟩ := faces.owed kid there
-  rw [SourceJoins.owes_plain (Others.ready_plain h free reachX ready)] at owes2
+  rw [SourceJoins.owes_plain (Others.ready_plain (h.runsAt free reachX) ready)] at owes2
   obtain ⟨plain2, _, f2, fn2, owed, binds2⟩ := owes2
   have position2 : k0.1 = k2.1 :=
     same_position (R := R) (src := src) (bound_position binds0) (bound_position binds2) (place0.symm.trans place2)

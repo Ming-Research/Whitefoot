@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.BodyWrites
 import Whitefoot.DescribeProof.BoundRoots
 import Whitefoot.DescribeProof.JoinDelivery
@@ -77,13 +78,16 @@ private theorem covered_input (laws : StateLaws σ) {st : State σ} {before : Li
     (taken : ActsTaken σ st before a a1 inputs args) (wf : st.WellFormed = true)
     (formed : st.actsFormed before = true) (given : args u) (cov : CoversUnder σ (st.applyAll before) a1 u) :
     ∃ v, inputs v ∧ CoversUnder σ st a v ∧ KeepsInputs st v u := by
-  cases taken with
-  | nil => exact ⟨u, given, cov, Identities.keeps_refl _ _⟩
-  | cons st act acts a a' a'' prior out here rest =>
+  cases before with
+  | nil =>
+    cases taken
+    exact ⟨u, given, cov, Identities.keeps_refl _ _⟩
+  | cons act acts =>
+    obtain ⟨_, _, firstAct, rest⟩ := taken_cons taken
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨sub, next⟩ := Identities.perform_ok laws wf formed.1
     obtain ⟨w, from_, keep⟩ := Identities.acts_keep laws rest next formed.2 u given
-    obtain ⟨v, hv, covers, first⟩ := fromAct_keeps from_
+    obtain ⟨v, hv, covers, first⟩ := fromAct_keeps (firstAct w from_)
     exact ⟨v, hv, covers, fun n hn => (first n hn).trans (Identities.keeps_down wf next sub keep n hn)⟩
 
 /-- At expression i the earlier slots still have their old names. The
@@ -218,19 +222,8 @@ private theorem after_list_begins {R : Reader} {src : SourceProgram} {fn : Sourc
       have next := (RootTypes.stage_next stage).2 q.phase large
       rw [mod] at next
       exact ⟨_, _, next⟩
-  show Begins _ ((R.code src).rowAt q a)
-  unfold SiteCode.rowAt
-  split
-  · exact launch_begins names _ _ _
-  · rw [same]
-    show Begins _ ((R.code src).plainRow q a)
-    have header : (q.phase == 2) = false := beq_eq_false_iff_ne.2 (by omega)
-    have leave : (q.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
-    unfold SiteCode.plainRow
-    split
-    · exact source
-    · simp only [header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-      exact source
+  exact FormsProof.row_begins reads (d := q) same (by omega)
+    (by unfold runLeavePhase; omega) (by unfold loopLaunchPhase; omega) source
 
 /-- A call writes only under the roots placed before it. A hidden
 slot separate from all of them keeps its value even for a table row. -/
@@ -292,12 +285,12 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   obtain ⟨written, same⟩ := returned_list_slot h free ex ready arrives here.caller row kept.ends
   obtain ⟨frame, higher, _, _, _, under, _, running, _⟩ := returned_writes h free ex ready arrives row kept.ends
   have mine : g.act.1 = s := by
-    have own := ready_own h free (newest_reached ex) ready
+    have own := ready_own (h.runsAt free (newest_reached ex)).toLandsAt ready
     rw [frame] at own
     exact own
   obtain ⟨_, u, hu, cov⟩ := acts_covered h.laws at_.taken here.wellFormed pre here.admits
   have returned := ((return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2 u hu cov).1
-  have interval : ∀ j < i, atEnd.store.get? (listSlot g.act j) = store.get? (listSlot g.act j) := by
+  have interval : ∀ j < i, atEnd.store.get? (listSlot g.act j) = a1.store.get? (listSlot g.act j) := by
     intro j lt
     have apart : ∀ d ∈ [listSlot g.act i], d.overlaps (listSlot g.act j) = false := by
       intro d mem
@@ -307,7 +300,7 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       refine ⟨mine, fun x eq => ?_⟩
       exact (Nat.ne_of_lt higher) (congrArg Prod.snd (Root.binding.inj eq).1)
     rw [← kept_place (q := listSlot g.act j) kept running root (fun d mem => apart d (List.mem_filter.1 mem).1)]
-    refine Eq.trans (call_keeps_slot h.laws cov returned ?_) (argued.2.2.2.2.1 _ (fun d mem _ => apart d mem))
+    apply call_keeps_slot h.laws cov returned
     intro r mem p placed
     obtain ⟨r', earlierRoot, sameName⟩ := rootless_roots rootless st r mem
     rw [at_.place, ← sameName] at placed
@@ -316,16 +309,12 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     exact away
   have old : ∀ j < i, m.store.get? (listSlot f.readAct j) = made.store.get? (listSlot f.readAct j) := by
     intro j lt
-    have compared := argued.2.2.2.2.1 (listSlot g.act j) (by
-      intro d mem _
-      rw [List.mem_singleton.mp mem]
-      exact list_slot_apart lt)
     have own : g.readAct = g.act := (SourcePt.reading_plain here.caller).1 _
     have initial : a1.store.get? (listSlot g.readAct j) = made.store.get? (listSlot g.readAct j) :=
       ListStage.keeps_slot h.laws at_.taken here.wellFormed pre here.admits rootless
         (ListStage.slot_unplaced h others here j)
     rw [own] at initial
-    rw [same j lt, ← row.own, own, interval j lt, ← compared, initial]
+    rw [same j lt, ← row.own, own, interval j lt, initial]
   have name := listed live source
   have bound := (List.getElem?_eq_some_iff.1 name).1
   simp only [listedValues, List.length_map, List.length_zipIdx] at bound
@@ -373,10 +362,10 @@ theorem caller_kept_root {R : Reader} {w : Witness R} {permits : HostPermits} {s
     {holding : List ObjId} (held : ∀ o ∈ strand.holding, o ∈ holding) :
     ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
       KeptRoot s holding callee p.root := by
-  have within := Arrivals.stores_within h free ex
+  have within := Arrivals.stores_within (h.lands free ex) ex
   have mine : g.readAct.1 = s := by
     rw [here.own]
-    exact ready_own h free (newest_reached ex) here.ready
+    exact ready_own (h.runsAt free (newest_reached ex)).toLandsAt here.ready
   obtain ⟨_, z, found, _, _, _, callers, frames⟩ := here.ready
   rw [Option.some.inj (found.symm.trans here.at_)] at frames
   intro r mem p loc
@@ -386,8 +375,7 @@ theorem caller_kept_root {R : Reader} {w : Witness R} {permits : HostPermits} {s
   intro x eq
   have near := Arrivals.placed_within (R := R) (src := src) within s g loc
   rw [here.own, eq] at near
-  change callee.1 = g.act.1 ∧ callee.2 ≤ g.act.2 at near
-  exact Nat.not_le_of_lt higher near.2
+  exact Nat.not_le_of_lt higher near.le
 
 /-- When the same callers are below the resumed frame, a root that
 stood for a parameter's referent still cannot hold a reference. Its
@@ -406,8 +394,8 @@ theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {s
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st) :
     ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
       ∀ v, m.store.get? p = some v → v.targets.isNone = false → p = Place.binding g.readAct r.1 := by
-  obtain ⟨_, origin⟩ := RootPlaces.placed_at h covered free before running stack
-  have owned := (Others.owned_reached h free reach).1
+  obtain ⟨_, origin⟩ := RootPlaces.placed_at (h.lands free before.execution) covered before running stack
+  have owned := (h.runsAt free reach).source
   obtain ⟨live, z, hz, _, due, mode, _⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans hz)
   have run : RunningFrame (R.started src start received) env m s now f :=
@@ -417,7 +405,7 @@ theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {s
   · exact own
   · rw [StackOrder.object_owned owned (k := .shared) (o := o) get] at ref
     cases ref
-  · rw [Parameters.pointed_owned owned run resumed (origin.given z p points).1 get] at ref
+  · rw [Parameters.pointed_owned owned (Realized.run_running.mpr run) resumed (origin.given z p points).1 get] at ref
     cases ref
 
 /-- A single result write cannot alter a different root of the caller. -/
@@ -512,7 +500,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
       (ret.before.trans (List.suffix_cons m prior)))
     obtain ⟨_, _, ran, eq⟩ := ret.row
     rw [eq, Machine.afterRow_store]
-    exact row_logged h free reach ret.ready ret.running ran
+    exact row_logged (h.runsAt free reach) ret.ready ret.running ran
   obtain ⟨under, _, _, _, _, _, _, endRun, _, _, _, _, _, _, higher, held, stack, ⟨now, found, resumed⟩, _, endEq, _⟩ :=
     returned_at h free ex ready arrives row kept.ends
   have running : atEnd.strand? s = some under := by
@@ -562,8 +550,8 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have own := row.own.symm.trans here.own
   have reach := newest_reached ex
   have mine : f.readAct.1 = s := by
-    rw [Others.read_ready h free reach ready]
-    exact ready_own h free reach ready
+    rw [Others.read_ready (h.runsAt free reach).toLandsAt ready]
+    exact ready_own (h.runsAt free reach).toLandsAt ready
   have same := result_beside (u := a2.store) (d := (listSlot g.act i).root)
     (one_binding_written (d := listSlot g.act i)
       (empty := Control.vacated store (.call entry given [listSlot g.act i] resume)) rfl
@@ -582,7 +570,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     rw [(readMeasures_kept _).roots] at mem
     exact original r (Formed.leaves_roots gone r mem)
   refine Arrivals.taken_result (S := T) (gone := []) (out := out) (b := a2) h.validity ?_
-    (ExitHistory.recordedAt (Others.owned_reached h free reach).1) same
+    (ExitHistory.recordedAt (h.runsAt free reach).source) same
     (fun _ => ⟨⟨trivial, fun _ eq => nomatch eq⟩, fun eq => nomatch eq⟩) ?_ ?_ ?_
     (fun _ mem => absurd mem List.not_mem_nil) versions ?_
   · intro r mem
@@ -608,15 +596,14 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     exact references r' prev p loc v get ref
   · intro x v get ok q mem
     have member : q ∈ v.places := List.mem_append_left _ (by cases v <;> exact mem)
-    have near := Arrivals.stores_within h free ex m List.mem_cons_self f.readAct x v get q member
+    have near := Arrivals.stores_within (h.lands free ex) ex m List.mem_cons_self f.readAct x v get q member
     have obj := ready_held h free reach ready found x v get ok q member
     rw [holding] at obj
     refine ⟨⟨StrandLocal.readable_of_accessible mine q.root near obj, ?_⟩, ?_⟩
     · intro y eq
       rw [own, eq] at near
-      change k.act.1 = g.act.1 ∧ k.act.2 ≤ g.act.2 at near
-      exact Nat.not_le_of_lt higher near.2
-    · have plain := (machine_plain h free reach).store (.binding f.readAct x) v get q member
+      exact Nat.not_le_of_lt higher near.le
+    · have plain := (BoundRoots.reached_plain h free reach).store (.binding f.readAct x) v get q member
       exact fun eq => list_name_reserved i (plain.named g.act _ eq)
   · intro v hv _
     exact body_list_slots h known free ex ready arrives stage point row live source listed at_ kept post

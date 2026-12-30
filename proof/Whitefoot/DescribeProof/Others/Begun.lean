@@ -147,15 +147,16 @@ open AtomicPoints (AtomicAt ending_strands)
 
 section Row
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {o : ObjId}
   {hd : Atomic} {n : P}
 
 /-- Each access of the row that begins an atomic statement reads, except for writes
 to the statement's bindings. -/
-theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+theorem begin_records (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.atomicBegin o hd n)) :
-    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.kind = .write := by
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read →
+      a.kind = .write ∧ ∃ x, Pr.BeginAt R f x ∧ a.place = Place.binding f.act x := by
   have reach := hfrom.1
   have run := SharesKept.running_of hfrom hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run hres
@@ -173,8 +174,14 @@ theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm :
   have only : d.node.evs = [.atomicBegin x p guard] := only
   intro a mem nonread
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show a ∈ RowEvent.accesses d.toRowRun.events from mem)
-  obtain ⟨_, _, _, _, _, record⟩ := (RowShares.begin_write d.toRowContext only y nonread).1
-  exact (y.advance.binding_write record).1
+  obtain ⟨z, begun, at_, _, _, record⟩ := (RowShares.begin_write d.toRowContext.toInput only y nonread).1
+  exact ⟨(y.advance.binding_write record).1, z,
+    ⟨fn, j, b, node, at'.point, at'.body, at'.atNode, _, last, begun⟩, at_⟩
+
+theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.atomicBegin o hd n)) :
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.kind = .write := fun a mem nonread =>
+  (begin_records hfrom hp hm hfr hres a mem nonread).1
 
 /-- The row that begins an atomic statement keeps the store at every root except the
 bindings it writes, and binds a reference at no other. -/
@@ -190,15 +197,16 @@ theorem begin_keeps (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : 
   exact ⟨kept, fun q ts b mem => Classical.not_not.1 (apart _ mem)⟩
 
 omit [DecidableEq Ty] in
-/-- What the step of such a row adds to the row's events binds no reference, and its
-strand holds nothing, before or after it. -/
+/-- The step of such a row records the row's events, and what it adds to them binds
+no reference. Its strand holds nothing, before or after it. -/
 theorem begins_added {c : C} {env : Env} {k k1 : Machine P} (recording : k.record = true) (ready : Ready k s f)
     (running : k.strand? s = some st)
     (row : execRow st.reach (Code.rowAt c f.point f.act) k.store [] = .ok store evs (.atomicBegin o hd n))
     (step : stepBy c env k s = some k1) :
     st.holding = [] ∧ (∃ st1, k1.strand? s = some st1 ∧ st1.holding = []) ∧
       ∃ new : List Event, k1.trace = k.trace ++ new.toArray ∧
-        ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → RowEvent.refBind q ts b ∈ evs := by
+        (∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → RowEvent.refBind q ts b ∈ evs) ∧
+          ∀ ev ∈ evs, ∃ e ∈ new, e.kind = ev.toEvKind := by
   obtain ⟨_, _, _, _, eff, N, es, raw, rfl⟩ := row_step ready running row step
   obtain ⟨holds, strands⟩ := Strands.ctlAtomicBegin_strands raw
   have holds : st.holding = [] := holds
@@ -219,8 +227,17 @@ theorem begins_added {c : C} {env : Env} {k k1 : Machine P} (recording : k.recor
           (by assumption)).installed _
       · cases raw
   obtain ⟨more, trace', apart⟩ := quiet.events
-  obtain ⟨new, trace, kinds⟩ := ExitSeparate.afterRow_new k s store evs recording
-  refine ⟨holds, ⟨_, there, holds⟩, new ++ more, ?_, fun e mem q ts b kind => ?_⟩
+  obtain ⟨new, trace, kinds, logs⟩ : ∃ new : List Event, (k.afterRow s store evs).trace = k.trace ++ new.toArray ∧
+      (∀ e ∈ new, ∃ ev ∈ evs, e.kind = ev.toEvKind) ∧ ∀ ev ∈ evs, ∃ e ∈ new, e.kind = ev.toEvKind := by
+    refine ⟨_, RowKept.trace_after k recording s store evs, fun e mem => ?_, fun ev mem =>
+      ⟨_, List.mem_map.2 ⟨_, List.mem_map.2 ⟨ev, mem, rfl⟩, rfl⟩, rfl⟩⟩
+    obtain ⟨_, inside, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨ev, was, rfl⟩ := List.mem_map.1 inside
+    exact ⟨ev, was, rfl⟩
+  refine ⟨holds, ⟨_, there, holds⟩, new ++ more, ?_, fun e mem q ts b kind => ?_, fun ev mem => ?_⟩
+  rotate_left 2
+  · obtain ⟨e, inside, same⟩ := logs ev mem
+    exact ⟨e, List.mem_append_left _ inside, same⟩
   · show N.trace = _
     rw [trace', trace, Array.append_assoc]
     simp
@@ -245,44 +262,44 @@ variable {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] {R : Realized C Source
 /-- From the machine `x`, at which a strand waits at an atomic statement, to a later
 one before which it came to no row: what it can read is the same, and no reference
 was put into a binding of an activation of its. -/
-theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine SourcePt} {later : List (Machine SourcePt)} (found0 : x.strand? s = some st) (going0 : st.completed = false)
+theorem waiting_since {x : Machine SourcePt} {later : List (Machine SourcePt)} (found0 : x.strand? s = some st) (going0 : st.completed = false)
     (pend : st.pending = []) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
     (mode : st.mode = .atomic o hd seen next) {g : Frame SourcePt} {callers : List (Frame SourcePt)}
     (frames : st.frames = g :: callers) :
-    ∀ (before : List (Machine SourcePt)) (y : Machine SourcePt), Execution R.code R.env (y :: before) →
+    ∀ (before : List (Machine SourcePt)) (y : Machine SourcePt), Execution R.code R.env (y :: before) → R.Landed y →
       (x :: later) <:+ (y :: before) →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ k, ¬ Ready n s k) →
       (∃ st', y.strand? s = some st' ∧ st'.completed = false ∧ st'.pending = [] ∧
         ((st'.holding = st.holding ∧ st'.frames = g :: callers ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
           st'.mode = .run ∧ st'.frames = { g with point := next } :: callers)) ∧
-        SameOn (Readable s st.holding) x.store y.store ∧
+        SameOn (Readable id s st.holding) x.store y.store ∧
         ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, a.1 = s → Elsewhere a e := by
   have here : (∃ st', x.strand? s = some st' ∧ st'.completed = false ∧ st'.pending = [] ∧
       ((st'.holding = st.holding ∧ st'.frames = g :: callers ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
         st'.mode = .run ∧ st'.frames = { g with point := next } :: callers)) ∧
-      SameOn (Readable s st.holding) x.store x.store ∧
+      SameOn (Readable id s st.holding) x.store x.store ∧
       ∃ new : List Event, x.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, a.1 = s → Elsewhere a e :=
     ⟨⟨st, found0, going0, pend, .inl ⟨rfl, frames, seen, mode⟩⟩, .refl _, [], by simp, fun _ h => by cases h⟩
   intro before
   induction before with
   | nil =>
-    intro y _ sub _
+    intro y _ _ sub _
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons y0 before ih =>
-    intro y ex sub none_
+    intro y ex lands sub none_
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+    obtain ⟨lands0, owned, agreed, after⟩ := lands.back (newest_reached earlier) step
     have live0 := running_of_stepAt step
     obtain ⟨⟨st1, found, going, pend1, which⟩, same, new, trace, quiet⟩ :=
-      ih y0 earlier shorter fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
+      ih y0 earlier lands0 shorter fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
     have far : later.length ≤ before.length := by
       have := shorter.length_le
       simp only [List.length_cons] at this
@@ -291,8 +308,6 @@ theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
     rotate_left
     · exact absurd ⟨live0, st1, found, going, pend1, run, _, stack⟩
         (none_ y0 before (List.suffix_refl _) far { g with point := next })
-    obtain ⟨owned, run⟩ := good y0 (newest_reached earlier)
-    have after := (good y (newest_reached ex)).1
     have added : ∀ more : List Event, y.trace = y0.trace ++ more.toArray →
         (∀ e ∈ more, ∀ a : ActId, a.1 = s → Elsewhere a e) →
           ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, a.1 = s → Elsewhere a e := by
@@ -332,10 +347,10 @@ theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
       have busy : st1.frames ≠ [] := by
         rw [frames1]
         exact List.cons_ne_nil _ _
-      have supplied := not_supplied (R := R) found away step
-      have kept := source_keeps owned run after step mine supplied found busy
+      have supplied := not_supplied (R := R.run) found away step
+      have kept := source_keeps owned agreed after step mine supplied found busy
       rw [holds] at kept
-      obtain ⟨more, trace', quiet'⟩ := source_elsewhere owned run after step mine found busy
+      obtain ⟨more, trace', quiet'⟩ := source_elsewhere owned agreed after step mine found busy
       refine ⟨⟨st1, ?_, going, pend1, .inl ⟨holds, frames1, seen1, mode1⟩⟩, same.trans kept, added more trace' quiet'⟩
       by_cases live : y.ended = none
       · exact (record_kept owned found mine supplied step live).trans found
@@ -358,8 +373,7 @@ def BoundAt (f : Frame SourcePt) (t : Tree) (r : Root) : Prop :=
 one at which it waits there since: what the strand can read without the object is the
 same but for the statement's binding, and no reference was put into another binding of
 an activation of its. -/
-theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem begun {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env (m :: prior)) {made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} (sub : (made :: earlier) <:+ prior) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready made s f) {st : Strand SourcePt} {callers : List (Frame SourcePt)} (look : m.strand? s = some st)
@@ -375,12 +389,9 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
       ∀ o hd n, ctl = .atomicBegin o hd n → f.point.phase = 0 ∧ AtomicAt fn.body f.point.pos) :
     ∃ x, made.strand? s = some x ∧ x.holding = [] ∧ x.frames = f :: callers ∧ x.mode = .run ∧ x.pending = [] ∧
       f.point.phase = 0 ∧ t.stmt.prod = "atomic_stmt" ∧
-      SameOn (fun r => Readable s [] r ∧ ¬ BoundAt f t r) made.store m.store ∧
+      SameOn (fun r => Readable id s [] r ∧ ¬ BoundAt f t r) made.store m.store ∧
       ∃ new : List Event, m.trace = made.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b →
         ∀ a : ActId, a.1 = s → ∀ y, q = .binding a y → BoundAt f t q := by
-  have good : ∀ n, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
-      (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n :=
-    fun n reach => owned_reached h free reach
   -- The row that began the wait is the one the strand executed at `made`.
   obtain ⟨made', earlier', x, f', callers', store, evs, sub', ready', running, ran, eq, _, idle'⟩ :=
     FormsProof.waited prior m ex st seen look mode
@@ -399,14 +410,13 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
     simp only [List.length_cons] at this ⊢
     omega)
   have reach := newest_reached (execution_suffix (m :: prior) made' earlier' ex (sub.trans (List.suffix_cons _ _)))
-  have reach1 := newest_reached (execution_suffix (m :: prior) n1 (made' :: earlier') ex sub1)
-  obtain ⟨owned, run⟩ := good made' reach
+  obtain ⟨owned, run⟩ := (h.earlier ex sub).owned
   obtain rfl : from_ = .strand s := by
     apply Classical.byContradiction
     intro other
-    have away := not_supplied (R := w.realized src env entryStart received) running (not_at_host ran.mode) step
+    have away := not_supplied (R := (w.realized src env entryStart received).run) running (not_at_host ran.mode) step
     by_cases live : n1.ended = none
-    · have same := record_kept (R := w.realized src env entryStart received) owned running other away step live
+    · have same := record_kept (R := (w.realized src env entryStart received).run) owned running other away step live
       exact idle n1 (made' :: earlier') sub1 (Nat.lt_succ_self _) f (ready_of_same live ready same.symm)
     · have strands := ending_strands step ready.1 live
       rcases List.suffix_cons_iff.1 sub1 with eq | shorter
@@ -444,15 +454,15 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
     · cases no
     obtain ⟨z, hz, eq⟩ := (named _ hv).1
     exact ⟨z, hz, congrArg Place.root eq⟩
-  have hfrom : (w.realized src env entryStart received).StepFrom made' s x n1 :=
-    ⟨owned, run.agree, running, step, run.share, run, (good n1 reach1).1.edge owned.2.2.1 step⟩
+  have hfrom : (w.realized src env entryStart received).run.StepFrom made' s x n1 :=
+    ⟨owned, run.agree, running, step, run.share, run, (h.suffix ex sub1).edge reach step, step⟩
   obtain ⟨kept, binds⟩ := begin_keeps hfrom ran.owes ran.mode ran.frames row written
-  obtain ⟨holds, ⟨st1, found1, holds1⟩, new, trace, refs⟩ :=
+  obtain ⟨holds, ⟨st1, found1, holds1⟩, new, trace, refs, _⟩ :=
     begins_added (ExitHistory.recording owned) ready running row step
   obtain ⟨stored, st1', callers1, found1', going1, pend1, mode1, frames1⟩ := begins_after ready running row step
   obtain rfl := Option.some.inj (found1.symm.trans found1')
-  obtain ⟨_, since, more, trace', quiet⟩ := waiting_since (R := w.realized src env entryStart received) good found1 going1
-    pend1 mode1 frames1 prior m ex sub1 fun n rest sub' longer k =>
+  obtain ⟨_, since, more, trace', quiet⟩ := waiting_since (R := w.realized src env entryStart received) found1 going1
+    pend1 mode1 frames1 prior m ex h.landed sub1 fun n rest sub' longer k =>
       idle n rest (sub'.trans (List.suffix_cons _ _)) (by simp only [List.length_cons] at longer; omega) k
   rw [holds1] at since
   refine ⟨x, running, holds, ran.frames, ran.mode, ran.owes, phase, kind,

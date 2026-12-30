@@ -134,7 +134,7 @@ theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
   have ran := row.row
   rw [exec] at ran
   have along := after_call origin (show b.place = _ from at_.place)
-  have point := here.atPoint h read
+  have point := here.atPoint h.static read
   have went := (point.goesBy (a := b) (st0 := S) (k := 0) (target := followingWith fn.body g.point.pos) (owns := [])
     (first := []) (fun _ h => by cases h) Formed.within_nil (congrFun at_.place) along (.same stood.valid [])).1
   rw [phase] at went

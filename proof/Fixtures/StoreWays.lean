@@ -11,10 +11,13 @@ elements. `set x^ = z;` replaces the array, and `r^` keeps the version of two
 elements. After it `&r^[0]` names a slot in that version, and where `z` is empty
 the store has no such element. A reference formed there would select no target.
 
-A program cannot be so: the bound of the subscript reads the length of `r^`,
-which the row then has to name. `ActTaken` asks that the version and the store
-lead to one place (`leadsAlike`), so the acts alone do not reach such a
-reference.
+The subscript owes a bound [OP-4]. A proof adds no read to the row [EFF-2].
+Here neither the row nor the contract names the length, so the bound has to
+hold for any value of the array's type, including the empty array in the
+store. It does not. A requirement on the length would name it in the call's
+comparison against the write through `x` [EFF-5]. `ActTaken` asks that the
+version and the store lead to one place (`leadsAlike`), so the acts alone do
+not reach such a reference.
 -/
 
 namespace StoreWays

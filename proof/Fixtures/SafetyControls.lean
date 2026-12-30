@@ -1,5 +1,6 @@
 import Whitefoot.CoverCheck
 import Whitefoot.Safety
+import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyMachine
 import Whitefoot.StateReadingProof
 import Whitefoot.SecondCaseBodies
@@ -206,6 +207,8 @@ theorem firstCase_meets (env : Env) :
   · intro m reach s why stuck
     exact (safe m (reaches_nil reach)).1 s why ((stepStrand_nil m s).symm.trans stuck)
   · intro ms ex _ x hx _
+    have plain : Machine.asStatements ((reader firstCaseCode).code program) = id := rfl
+    rw [plain, List.map_id] at hx
     exact firstCaseArrivalsCovered env ms (execution_unordered ms ((executionFrom_start ms).mp ex)) x hx
   · intro m reach
     exact (safe m (reaches_nil reach)).2
@@ -590,6 +593,22 @@ def lendingSetting : StateSetting :=
     rowPaths := fun _ _ => []
     rowWrites := fun fn => if fn == "main" then [("r", { path := [] })] else [] }
 
+/-- A free name in an abstract invariant can be captured when the state
+binder is renamed or when the result is bound. The stored constant stays
+four throughout. A resolved constant name avoids both bindings. -/
+private def closeConstant (x binder : String) (v : Owned) : Option Int :=
+  let σ := { firstCaseRelSetting.withOwnership with
+    constant := fun y => if y == x then some (.owned (.int 8 false), some 4) else none }
+  let store : Store := { roots := [(.constant x, .owned (.int 8 false 4))] }
+  evalInt σ { entry := store, now := store, history := #[],
+              roots := [⟨binder, .binding ([], 0) binder, .owned v, MT.owned (.int 8 false)⟩] } (.name x)
+
+#guard closeConstant "closed state" "m" (.int 8 false 6) == some 4
+#guard closeConstant "closed state" "closed state" (.int 8 false 6) == some 6
+#guard closeConstant "result" "closed state" (.int 8 false 6) == some 4
+#guard closeConstant "result" "result" (.agg false 0 .nil) == none
+#guard closeConstant "@result" "result" (.agg false 0 .nil) == some 4
+
 /-- What its entry's condition reads of the source. -/
 def lendingStates (src : Source) : SourceStateParams lendingSetting where
   entry f := some { fn := f.name, params := firstCaseParamTys src f.name,
@@ -614,6 +633,23 @@ def lendingStart (held : Held) : EntryStart :=
 
 /-- The place of the caller's binding. -/
 def lentPlace : Place := ⟨.binding ([], 0) "k", []⟩
+
+/-- A control for the three signature conditions alone. The supplied selector
+is deliberately invalid for this u8. No claim about StartTyped is made. -/
+def writesSelector := lendingStart (.ref lentPlace [lentPlace])
+
+example : ∃ sig, lendingReader.entrySig lendingProgram = some sig ∧
+    Receives sig.params writesSelector.args ∧
+    EntryMeets lendingSetting sig (arrivalOf lendingReader lendingProgram writesSelector) ∧
+    WritesNoFrozen lendingSetting sig (arrivalOf lendingReader lendingProgram writesSelector) :=
+  entry_of_checked (R := lendingReader) (by decide +kernel)
+
+example : ¬ entryKeysApart { roots := writesSelector.roots }
+    ({ params := [("r", "u8", .ref)], row := [⟨.writes, ⟨"r", []⟩⟩] } : Body String) writesSelector.act := by
+  intro clear
+  have miss := (clear lentPlace ⟨("r", "u8", .ref), by simp, .ref lentPlace [lentPlace], rfl,
+    List.mem_singleton_self _⟩).2 ⟨.writes, ⟨"r", []⟩⟩ (by simp) rfl lentPlace (by decide +kernel)
+  exact Bool.false_ne_true miss.symm
 
 /-- A reference to a place it may reach. -/
 theorem lendingStart_formed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
@@ -661,6 +697,30 @@ theorem lending_startFormed {q : Place} (reached : (lendingStart (.ref q)).admit
 theorem lending_trusted :
     lendingReader.TrustedBase (fun _ => True) lendingProgram firstCaseEnv (lendingStart (.ref lentPlace)) :=
   trusted (by decide +kernel) (lending_startFormed ⟨rfl, by decide⟩)
+
+/-- The access bound in SuppliedMeets compares writes by place. At one
+and the same permitted place, taking and then replacing a byte ends the
+reference, even though its binding and the final value can be identical. -/
+private def lentAccess (kind : AccessKind) : Option Bool := do
+  let start := lendingStart (.ref lentPlace)
+  let raw ← lendingReader.entrySig lendingProgram
+  let post : Ensures := { route := none, body := .rel (.cmp .eq (.deref (.name "r")) (.lit 8 false 4)) }
+  let sig := { raw with contract := { raw.contract with ensures := [post] } }
+  let a := arrivalOf lendingReader lendingProgram start
+  let params := (entryFrame lendingSetting sig a).roots
+  let parts ← comparisonParts lendingSetting sig a.entry params
+  let access : Access := { kind, place := lentPlace }
+  guard (comparedApart lendingSetting sig a.entry params && access.writes &&
+    parts.any fun p => p.writes && p.place.covers access.place)
+  let r := Root.binding start.act (entryName "r")
+  let history := (lendingReader.startOf lendingProgram start).trace
+  let after := (history.push ⟨[], .access access, [], false⟩).push
+    ⟨[], .access { kind := .write, place := lentPlace }, [], false⟩
+  guard (refValid history r && decide (lastBind after r = lastBind history r))
+  return refValid after r
+
+#guard lentAccess .write == some true
+#guard lentAccess .consume == some false
 
 /-- The trusted base refuses a value in the place of the reference. -/
 theorem value_not_trusted (permits : HostPermits) (env : Env) :
@@ -1035,6 +1095,12 @@ theorem sharedType_two {ty : MT} {s : String} (h : sharedType carriedType ty = s
 
 /-- The premise holds of the right map. -/
 theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType carriedType) where
+  state_injective := by
+    intro h s t u state ht hu
+    have eq : "u8" = s := by
+      by_cases handle : h = "Shared" <;> simp [TypeCells.state, sharedCells, handle] at state <;> exact state
+    subst s
+    exact (sharedType_byte ht).trans (sharedType_byte hu).symm
   invariants := by
     intro t u s ht hu history store root w met c mem
     have byte : u = .owned (.int 8 false) := carrying_byte mem
@@ -1101,6 +1167,13 @@ theorem mergedTypes_refused :
       have same : MT.owned (.int 8 true) = MT.owned (.int 8 false) := carrying_byte mem
       simp at same)
   exact absurd (holds_rel (met () List.mem_cons_self)) (by decide +kernel)
+
+/-- The shared state type alone also rules out merging the two bytes. -/
+theorem mergedStates_refused {map : MT → Option String} (signed : map (.owned (.int 8 true)) = some "u8")
+    (unsigned : map (.owned (.int 8 false)) = some "u8") : ¬ TypesMatch carryingStates sharedCells map := by
+  intro right
+  have eq := right.state_injective "Shared" "u8" _ _ rfl signed unsigned
+  cases eq
 
 /-- With no invariants on either type, the same map still fails the
 condition on values alone. The unsigned byte 200 is no signed byte. -/
@@ -1275,17 +1348,38 @@ instance : Code FillCall Nat where
   entry _ := 0
   rowAt c _ act := .finish (.host "fill" [] true (Place.binding act "x") (filled c.n) 1)
 
-/-- The call's declaration. No list of types of a fixed length can give the
-type of each written byte, so it lists none. -/
+def fillSignature : EntrySig rangeSetting :=
+  let ty := MT.ref (.run false (.int 8 false))
+  { fn := "fill", params := [("dest", ty, true)], ranges := [("dest", .contiguous)]
+    ctx := { params := [("dest", ty)], written := ["dest"], supplied := true }
+    contract := { params := ["dest"], result := "result", requires := [], ensures := [] } }
+
+/-- No fixed list of types can give the type of each written byte. -/
 def fillDeclaration (_ : String) : Option (EntrySig rangeSetting × MT × List MT) :=
-  some ({ fn := "fill", params := [], ctx := {},
-          contract := { params := [], result := "result", requires := [], ensures := [] } },
-    MT.owned .unit, [])
+  some (fillSignature, MT.owned .unit, [])
 
 /-- What the call's argument holds. -/
 def fillParams (n : Nat) : List (RootEntry rangeSetting.toRelSetting) :=
   [{ name := "dest", root := .binding ([], 0) "bytes"
      held := .range (Place.binding ([], 0) "bytes").run (filled n) [], ty := MT.ref (.run false (.int 8 false)) }]
+
+/-- The actual control and the reader agree on every selected byte.
+The reader names the formal, while the actual names the array. -/
+theorem fill_targets (n : Nat) :
+    ∃ targets, HostPassed rangeSetting fillSignature [] (filled n) (fillParams n) targets ∧
+      hostTargets? rangeSetting ((fillParams n).map fun e => { e with root := .binding ([], 0) "dest" })
+        ["dest"] = some targets := by
+  refine ⟨(filled n).map (·, MT.owned (.int 8 false)), ⟨rfl, ?_, rfl, ?_, ?_⟩, ?_⟩
+  · intro e mem
+    obtain rfl := List.mem_singleton.mp mem
+    rfl
+  · change some (((filled n).map (·, MT.owned (.int 8 false))) ++ []) = _
+    rw [List.append_nil]
+    rfl
+  · simp [List.map_map, Function.comp_def]
+  · change some (((filled n).map (·, MT.owned (.int 8 false))) ++ []) = _
+    rw [List.append_nil]
+    rfl
 
 /-- The environment whose host writes `values` at every call. -/
 def filling (values : List Held) : Env :=

@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.HostHistory
 import Whitefoot.ConcurrencyProof.AtomicInside
+import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Entries
@@ -42,7 +43,7 @@ theorem call_inputs {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
           ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args := by
   have prefixSo := soFar_before so row.before
   have described := so.before _ row.before
-  have plain := Others.ready_plain h free (newest_reached prefixSo.execution) row.ready
+  have plain := Others.ready_plain (h.runsAt free (newest_reached prefixSo.execution)) row.ready
   obtain ⟨inputs, traced, follow, slots, started⟩ :=
     described.1 s g row.ready (SiteCode.has_of_ran h.contexts.sites plain row.row)
   obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _ _ h.laws h.sound
@@ -139,8 +140,8 @@ theorem host_filled {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
   obtain ⟨_, _, _, _, before, after, first, puts, second, _, put⟩ :=
     HostCalls.host_arrived h free ex ready arrives row same
   have mine : f.readAct.1 = s := by
-    rw [Others.read_ready h free (newest_reached ex) ready]
-    exact ready_own h free (newest_reached ex) ready
+    rw [Others.read_ready (h.lands free ex) ready]
+    exact ready_own (h.lands free ex) ready
   rw [Strand.reached_nil straight, answer] at put
   refine delivery_filled (slots.kept ?_) typed put
   intro j lt
@@ -166,7 +167,7 @@ theorem goto_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     (same : next.caller = g.point.caller) :
     f = { g with point := next } ∧ m.store = store ∧ m.trace = (made.afterRow s store events).trace ∧
       R.Moment src m prior s f m.view [] := by
-  obtain ⟨n, sub, step, live, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨n, sub, step, live, _⟩ := left_by (h.lands free ex) ex ready arrives row
   have ran : execRow strand.reach (Code.rowAt (R.started src start received) g.point g.act) made.store [] =
       .ok store events (.goto next) := row.row
   obtain ⟨st, rest, found, mode, frames, idle, saved, trace⟩ := goto_step row.ready row.running ran step
@@ -183,11 +184,8 @@ theorem goto_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     · intro x between _ after lt
       rw [← tail, List.length_cons] at lt
       exact absurd lt (Nat.not_lt.mpr after)
-  · have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct := by
-      rw [← row.own]
-      change next.callAct?.getD g.act = g.point.callAct?.getD g.act
-      unfold SourcePt.callAct?
-      rw [same]
+  · have own : ({ g with point := next } : Frame SourcePt).readAct = f.readAct :=
+      (HostCalls.readAct_after g same).trans row.own
     apply False.elim
     apply row.last n _ shorter (Nat.lt_succ_self _) _ own
     refine ⟨live, st, found, ?_, idle, mode, rest, frames⟩
@@ -235,7 +233,7 @@ theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : 
   cases read.symm.trans read'
   cases item.symm.trans item'
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
-  have plain := (machine_plain h free reach).store
+  have plain := (machine_plain h.static (fun u src before step => h.contexts.places u _ src before (free u before) step) reach).store
   have direct : strand.reach.redirect = [] := by unfold Strand.reach; split <;> exact straight
   have kept := operation_slots sc direct plain decl here walk
   rw [row.own] at kept
@@ -275,7 +273,7 @@ theorem host_item {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
     (types : ∀ d, (R.stateParams src).declared target.name = some d → ∀ t, ty = some t → t = d.resultTy) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
-  have plain := (machine_plain h free reach).store
+  have plain := (machine_plain h.static (fun u src before step => h.contexts.places u _ src before (free u before) step) reach).store
   have direct : strand.reach.redirect = [] := by unfold Strand.reach; split <;> exact straight
   have ran := row.row
   rw [shape] at ran
@@ -327,7 +325,7 @@ theorem operation_item {R : Reader} {src : SourceProgram} {env : Env} {start : E
     {ty : Option (R.setting src).Ty} (types : ∀ t, ty = some t → t = info.resultTy) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
   obtain ⟨_, v, _, called, _, _, _, _, _, _, value, good⟩ :=
-    InPlaceCalls.returned h covered free so row (by intro _ _ _ _; nofun) (by intro _ _; nofun)
+    InPlaceCalls.returned (h.lands free so.execution) covered so row (by intro _ _ _ _; nofun) (by intro _ _; nofun)
       (by intro _ _ _ _ _ _; nofun) (by intro _ _ _ _; nofun) at_ given
   obtain ⟨_, _, _, held, typed⟩ := good.typed
   cases value.symm.trans held
@@ -347,7 +345,7 @@ theorem not_ended {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
     (row : CallRow R src prior s f.readAct made earlier g strand store events c) :
     ∀ fn args status dest, c ≠ .endExecution fn args status dest := by
   rintro fn args status dest rfl
-  obtain ⟨_, _, step, live, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨_, _, step, live, _⟩ := left_by (h.lands free ex) ex ready arrives row
   have ran : execRow strand.reach (Code.rowAt (R.started src start received) g.point g.act) made.store [] =
       .ok store events (.endExecution fn args status dest) := row.row
   obtain ⟨_, _, _, _, _, _, _, raw, rfl⟩ := row_step row.ready row.running ran step
@@ -424,7 +422,8 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
     rw [here.named] at atStmt
     obtain ⟨q, before, info, after, into, result⟩ :=
       list_continuation h.accepts h.reads here.caller state here.mem here.named here.stands atStmt listed declared
-    obtain ⟨_, _, at_, given⟩ := take q before info after into rfl
+    obtain ⟨_, _, at_, given⟩ := take q before info after into (by
+      simp only [Control.evaluatesArguments, here.caller])
     refine operation_item h free covered so ready arrives row rfl here.fn_ read head ?_ here.plain sc at_ given ?_
     · exact opShape.trans (by rw [row.own])
     · intro t ht
@@ -443,19 +442,15 @@ theorem exit_point {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     {names : List String}
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.scopeExit names rel next)) :
     f.point = next := by
-  obtain ⟨_, sub, step, _, _⟩ := left_by h free ex ready arrives row
-  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n :=
-    fun _ reach => owned_reached h free reach
+  obtain ⟨_, sub, step, _, _⟩ := left_by (h.lands free ex) ex ready arrives row
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
-  have own := (Others.read_ready h free reach row.ready).symm.trans row.own
+  have own := (Others.read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
   obtain ⟨_, _, found, mode, frames, _⟩ :=
-    exit_step (ExitHistory.recording (good made reach).1) row.ready row.running row.row step
+    exit_step (ExitHistory.recording (h.runsAt free reach).source) row.ready row.running row.row step
   obtain ⟨_, last, _, top, _⟩ :=
-    runs_since (R := w.realized src env start received) (act := f.readAct) good found mode frames own prior m ex sub ready.1
+    runs_since (R := w.realized src env start received) (act := f.readAct) found mode frames own prior m ex (h.lands free ex).landed sub ready.1
       fun n rest suffix size frame act there => row.last n rest suffix (by simp only [List.length_cons] at size; omega)
-        frame ((Others.read_ready h free (newest_reached
-          (execution_suffix _ n rest ex (suffix.trans (List.suffix_cons _ _)))) there).trans act) there
+        frame ((Others.read_ready (h.lands free (execution_suffix _ n rest ex (suffix.trans (List.suffix_cons _ _)))) there).trans act) there
   obtain ⟨_, _, now, _, _, _, _, stack⟩ := ready
   cases last.symm.trans now
   exact congrArg Frame.point (List.cons.inj (stack.symm.trans top)).1
@@ -469,8 +464,8 @@ theorem _root_.Kernel.listCallsFill : ListCallsFill := by
     row noBody fn s0 es i second e named stands stage item called next
   have prefixSo := soFar_before so row.before
   have reach := newest_reached prefixSo.execution
-  have caller := Others.ready_plain h free reach row.ready
-  obtain ⟨strand0, fn0, stmt0, _, _, here⟩ := here_of h covered free prefixSo (so.before _ row.before) row.ready
+  have caller := Others.ready_plain (h.runsAt free reach) row.ready
+  obtain ⟨strand0, fn0, stmt0, _, _, here⟩ := here_of (h.runsAt free reach) covered (so.before _ row.before) row.ready
     (SiteCode.has_of_ran h.contexts.sites caller row.row)
   have strand0Eq := Option.some.inj (here.at_.symm.trans row.running)
   subst strand0
@@ -478,8 +473,8 @@ theorem _root_.Kernel.listCallsFill : ListCallsFill := by
   subst fn0
   have stmt0Eq := Option.some.inj (here.stands.symm.trans stands)
   subst stmt0
-  obtain ⟨_, _, step, _, _⟩ := left_by h free so.execution ready arrives row
-  have source := here.row row.row (fun q eq => here.ordinary h free reach step (eq ▸ row.row))
+  obtain ⟨_, _, step, _, _⟩ := left_by (h.lands free so.execution) so.execution ready arrives row
+  have source := here.row row.row (fun q eq => here.ordinary (Others.plainReady (h.runsAt free (reach.tail (s := .strand s) step))) step (eq ▸ row.row))
   have phase : g.point.phase ≠ 2 := by
     intro two
     simp [listStage?, two] at stage
@@ -512,7 +507,7 @@ theorem _root_.Kernel.listCallsFill : ListCallsFill := by
   | some value =>
     obtain ⟨dc, decl⟩ := Option.isSome_iff_exists.mp called
     obtain ⟨earlierSlots, v, stored, fit⟩ := delivered h free covered formed
-      (expressions covered formed roots ways select typed led keys writes others)
+      (expressions covered formed roots ways select typed referentsKnown led keys writes others)
       so ready arrives row noBody here pos plain scope stmt stage item decl listed actual
     exact ⟨earlierSlots, .owned v, stored, fit⟩
 

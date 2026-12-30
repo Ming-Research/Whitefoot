@@ -208,18 +208,11 @@ section Row
 
 variable {prm : RowParams} {src : Source} {f : SourceFn} {p : SourcePt} {s0 : Tree}
 
-/-- Where the row at the point `p` of the statement `s0` evaluates `e`: the
-statement's first row, or a stage of its result list. -/
-def Placed (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 e : Tree) : Prop :=
-  (∃ s, Rowed f p s0 s ∧ RowCall s e) ∨
-    ∃ es i second, listStage? prm src f.name s0.stmt p.phase = some (es, i, second) ∧
-      listedExpr (scopeAt f p.pos) es i second = some e
-
 /-- What a control that begins an activation, calls the host, transfers or joins a started
 call says of the row at `p`. -/
 def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : Tree) : Control SourcePt → Prop
-  | .call entry _ _ _ => ∃ e, Enters prm src f.name false e entry ∧ Placed prm src f p s0 e
-  | .start entry _ _ _ _ => ∃ e, Enters prm src f.name true e entry ∧ ∃ s, Rowed f p s0 s ∧ RowCall s e
+  | .call entry args _ _ => ∃ e, Enters prm src f.name false e entry args ∧ Placed prm src f p s0 e
+  | .start entry args _ _ _ => ∃ e, Enters prm src f.name true e entry args ∧ ∃ s, Rowed f p s0 s ∧ RowCall s e
   | .host fn .. => ∃ e, CallsHost prm src f.name e fn ∧ Placed prm src f p s0 e
   | .tail .. => ∃ s e, Rowed f p s0 s ∧ s.prod = "return_stmt" ∧ RowCall s e ∧ Transfers prm src e
   | .joinOne .. => p.phase = 5
@@ -236,7 +229,7 @@ theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (same : ph =
     exact ⟨e, enters, s, rowed, at_.call⟩
   | host fn args waits dest writes next =>
     obtain ⟨e, at_, enters⟩ := h
-    exact ⟨e, enters, .inl ⟨s, rowed, at_⟩⟩
+    exact ⟨e, enters.calls, .inl ⟨s, rowed, at_⟩⟩
   | tail entry args rel =>
     obtain ⟨kind, e, at_, transfers⟩ := h
     exact ⟨s, e, rowed, kind, at_, transfers⟩
@@ -298,7 +291,7 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
       obtain ⟨e, listed, enters⟩ := h
       rw [sc] at listed
       rw [st, named] at stage
-      exact ⟨e, enters, .inr ⟨es, i, second, stage, listed⟩⟩
+      exact ⟨e, enters.calls, .inr ⟨es, i, second, stage, listed⟩⟩
     | joinOne dest next => exact h.elim
     | tail entry args rel => exact h.elim
     | _ => exact True.intro
@@ -463,9 +456,9 @@ theorem declared_unmarked {ck : List Tree} (kids : e.kids = [.node "call" ck]) {
 /-- The original list element names a declared call even when the row
 uses temporary bindings for moved operands. -/
 theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {second : Bool}
-    {entry : SourcePt} {dc : DeclaredCall σ}
+    {entry : SourcePt} {args : List (String × Held)} {dc : DeclaredCall σ}
     (listed : listedExpr scope (s.kids.filter (·.prod == "expr")) i second = some e)
-    (enters : Enters prm src caller false e entry)
+    (enters : Enters prm src caller false e entry args)
     (decl : declaredCall? prm sp src caller e = some dc) :
     ∃ x, (s.kids.filter (·.prod == "expr"))[i]? = some x ∧ (declaredCall? prm sp src caller x).isSome = true := by
   obtain ⟨ck, kids, spawn, resolved⟩ := enters
@@ -611,7 +604,8 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     · exact .inr (by rw [started]; exact Option.some_ne_none _)
   have stands' : stmtAt f'.body e'.src.pos = some s0 := by rw [posEq]; exact stands
   obtain ⟨s, rowed, at_⟩ := placed
-  rcases symEdges_sited stands' here has with ⟨five, noStart, _⟩ | ⟨stage, s', rowed', x, sited, startEq, callEq, actsEq⟩ |
+  rcases symEdges_sited stands' here has with ⟨five, noStart, _⟩ |
+      ⟨stage, s', _, _, rowed', reading, ⟨_, names', _⟩, x, sited, startEq, callEq, actsEq⟩ |
       ⟨es, i, second, stage⟩
   · rcases kind with ⟨_, phase, _⟩ | ⟨_, started⟩
     · exact absurd (by rw [lies]; exact five) phase
@@ -627,7 +621,10 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       rcases sited.1 c' called' with ⟨five, _⟩ | ⟨_, dc, making, given⟩
       · cases five
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at given
-        exact ⟨dc, making, given⟩
+        obtain ⟨e, at_, read⟩ := making
+        have made := given.given reading.2 ⟨e, at_, read⟩
+        rw [names'.names, reading.1] at made
+        exact ⟨dc, ⟨e, at_, read⟩, made⟩
     obtain ⟨rfl, phaseSame⟩ := rowed_same posEq rowed rowed'
     have point : e'.src = p := point_ext fnEq posEq phaseSame (edgeCaller.trans caller.symm)
     have one := rowed_side (stmt_derived reads hf stands) rowed
@@ -639,7 +636,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       rw [← acts, ← given, posEq] at givenBy
       obtain ⟨q, after, into⟩ := into
       exact ⟨whole, _, rowed, .inl ⟨dc, q, after, into, made, givenBy⟩⟩
-    · obtain ⟨_, given, _, y, as, aty, spawned⟩ := sited.2 before info (startEq.trans started)
+    · obtain ⟨_, given, _, _, y, as, aty, spawned⟩ := sited.2 before info (startEq.trans started)
       obtain rfl := rowCall_same one aty.call at_
       exact ⟨whole, _, rowed, .inr ⟨as, starts, given, aty, spawned⟩⟩
   -- A result list has more than the one expression such a row evaluates.
@@ -719,7 +716,7 @@ the declaration of the function or library instance entered. -/
 theorem owed_enters (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {f : SourceFn} (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 : Tree}
     (stands : stmtAt f.body p.pos = some s0) {marked : Bool} {e : Tree} {entry : SourcePt}
-    (enters : Enters (R.params src) (R.source src) f.name marked e entry)
+    {args : List (String × Held)} (enters : Enters (R.params src) (R.source src) f.name marked e entry args)
     (placed : Placed (R.params src) (R.source src) f p s0 e)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :

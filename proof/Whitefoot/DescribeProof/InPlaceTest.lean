@@ -130,7 +130,7 @@ theorem receives_test {w : Witness R} {permits : HostPermits} {env : Env}
     Receives R src m prior s f made earlier g e c st a args := by
   have split : walkLeaves e c.after = ([], [.branch c.info.result truth site]) := by rw [branch]; rfl
   obtain ⟨_, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
-  have formed := (call_transfer_of_reads h.reads h.accepts at_.into at_.state).2.2
+  have formed := (call_transfer h.accepts h.reads at_.into at_.state).2.2
   have all := transfers_formed R src h.accepts h.reads _ _ _ (after_listed at_)
   rw [split] at all
   unfold Receives

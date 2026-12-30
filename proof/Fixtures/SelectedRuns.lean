@@ -101,6 +101,12 @@ def emptied (prm : RowParams) (text : String) : Except String (Nat × List Strin
       | _, _ => []
   return (judged.length, (judged.filter (!·.1)).map (·.2))
 
+/-- Whether the code of a program refers to no length of selected entries, as the proof of
+the two statements asks (`Reader.NoLengthReferences`). -/
+def withoutLengths (prm : RowParams) (text : String) : Except String Bool := do
+  let r ← followRun prm text
+  return (r.sym.transfers ObligationProblem.derives).all fun (_, st, acts) => st.all (·.formsNoLength acts)
+
 /-- What is wrong with a program: an act not taken, a live reference that does
 not select its target or refers to no value of its type, and a control that does
 not fail. -/
@@ -115,6 +121,9 @@ def wrong (text : String) (prm : RowParams := DeclaredPlaces.params) : List Stri
   (match failures prm text elsewhere with
     | .error e => [e]
     | .ok fs => if (live fs).isEmpty then ["another place is taken for the one held"] else []) ++
+  (match withoutLengths prm text with
+    | .error e => [e]
+    | .ok plain => if plain then [] else ["a length of selected entries is referred to"]) ++
   match untyped prm text true with
     | .error e => [e]
     | .ok (_, bad) => if bad.isEmpty then ["a value of another type is taken for one of the referent's"] else []
@@ -207,9 +216,11 @@ private def fromResult := program
    "  let g = tail^.len;"]
 
 /-- Keep the real formation and try it also with a parent read from a
-join. Both branches have the right type. When one has no known place,
-the other still gives a target matching the formation. -/
-private def parentChecks : Except String (List (Bool × Bool × Bool × Bool)) := do
+join, whose target carries the join's condition. A run of such a parent is
+taken through the parent's value (`.slice`) and not of its root. Both branches
+have the right type. When one has no known place, the other still gives a target
+matching the formation. -/
+private def parentChecks : Except String (List (Bool × Bool × Bool × Bool × Bool)) := do
   let r ← followRun DeclaredPlaces.params fromResult
   let edges ← r.edges
   return edges.flatMap fun e => (e.passed.zip e.acts).filterMap fun ((_, now, _, _), act) => do
@@ -218,14 +229,28 @@ private def parentChecks : Except String (List (Bool × Bool × Bool × Bool)) :
       let base := now.addNode "unknown" (.ver .base) ty
       let both := base.addNode "joined" (.ver (.joined "fork" [parent, other])) ty
       both.addNode "copy" (.val (.read "joined" [])) ty
-    let probe := Act.formRange (σ := tracedOf r.d) name len root path ty (.interval mode lo hi (some "copy")) term
+    let ofRoot := Act.formRange (σ := tracedOf r.d) name len root path ty (.interval mode lo hi (some "copy")) term
+    let probe := Act.slice (σ := tracedOf r.d) name len "copy" mode lo hi ty term
     let missing := joined "unknown"
-    return (act.formedIn now, probe.formedIn (joined parent),
+    return (act.formedIn now, probe.formedIn (joined parent), ofRoot.formedIn (joined parent),
       !(missing.targetsOf missing.nodes.length "copy").isEmpty && !missing.placesKnown "copy",
       probe.formedIn missing)
 
 #eval expectRun "a parent with a target on only one arm"
-  (· == [(true, true, true, false)]) parentChecks
+  (· == [(true, true, false, true, false)]) parentChecks
+
+private def temporaryExchange := program ""
+    [threes, "  let a = 5_u64;", "  let p = &a;", "  swap(first: p, second: &v[1_u64..3_u64][1_u64]);", "  let e = p^;",
+     "  let g = e;"]
+
+-- Only the second write uses an unbound range. Keep p and all root
+-- versions unchanged. A skipped comparison must fail this control.
+#eval expect "wrong temporary range at the second swap write"
+  (fun fs => (fs.filter fun f => f.live && f.known).length == 1)
+  (failures DeclaredPlaces.params temporaryExchange (temporary := fun h =>
+    match h with
+    | .range .. => elsewhere h
+    | _ => h))
 
 private def programs : List (String × String) := [
   ("a slot outside the contract reads", boundOnly),
@@ -262,9 +287,7 @@ private def programs : List (String × String) := [
     [threes, "  let k = 3_u64;", "  let part = if k == 3_u64 {", "    give &v[1_u64..3_u64];", "  } else {",
      "    give &v[0_u64..2_u64];", "  }", "  set part^[0_u64] = 9_u64;", "  let rest = &part^[0_u64..1_u64];", "  let a = rest^[0_u64];",
      "  let g = a;"]),
-  ("an exchange through a run no variable holds", program ""
-    [threes, "  let a = 5_u64;", "  let p = &a;", "  swap(first: p, second: &v[1_u64..3_u64][1_u64]);", "  let e = p^;",
-     "  let g = e;"]),
+  ("an exchange through a run no variable holds", temporaryExchange),
   ("an exchange of an element of a part with one of a run", program rowDecl
     ["  let s = make_row(first: 1_u64);", "  let r = &s.cells;", threes, "  let i = 1_u64;",
      "  swap(first: &r^[i], second: &v[1_u64..3_u64][0_u64]);", "  let e = r^[1_u64];", "  let g = e;"]),

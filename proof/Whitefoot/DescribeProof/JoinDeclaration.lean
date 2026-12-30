@@ -71,9 +71,9 @@ theorem join_slots (plain : f.point.caller = none) (phase : f.point.phase = 5 �
       have at_ := List.find?_some site
       cases form : z.form <;> simp [form, plain] at at_
       omega
-  have header : (f.point.phase == 2) = false ∧ (f.point.phase == runLeavePhase) = false := by
-    rcases phase with h | h <;> rw [h] <;> exact ⟨rfl, rfl⟩
-  simp only [SiteCode.rowAt, noSite, plain, SiteTargets.plainRow_source header.1 header.2]
+  have header : (f.point.phase == 2) = false ∧ (f.point.phase == loopLaunchPhase) = false ∧ (f.point.phase == runLeavePhase) = false := by
+    rcases phase with h | h <;> rw [h] <;> exact ⟨rfl, rfl, rfl⟩
+  simp only [SiteCode.rowAt, noSite, plain, SiteTargets.plainRow_source header.1 header.2.1 header.2.2]
   exact FirstReads.phase_begins plain (by omega) _
 
 /-- Both a body and a join deliver one owned result this way. Only
@@ -115,11 +115,11 @@ theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known 
     (refs : info.refs = [])
     {result : RootEntry (R.setting src).toRelSetting} (typed : ResultEntry (R.setting src) info result)
     {value : Owned} (held : result.held = .owned value) {holding : List ObjId}
-    (same : SameOn (Readable s holding)
+    (same : SameOn (Readable ActOrder.machine.home s holding)
       (made.store.setRoot (.binding g.readAct (binderName x g.point.pos)) (some (.owned value))) m.store)
-    (write : JoinWrite (Readable s holding) made.trace m.trace (Place.binding g.readAct (binderName x g.point.pos)))
+    (write : JoinWrite (Readable ActOrder.machine.home s holding) made.trace m.trace (Place.binding g.readAct (binderName x g.point.pos)))
     (plain : f.point.caller = none) (phase : f.point.phase = 5 ∨ f.point.phase = 6)
-    (places : JoinPlaces R src made earlier s g (Readable s holding) st (binderName x g.point.pos)) :
+    (places : JoinPlaces R src made earlier s g (Readable ActOrder.machine.home s holding) st (binderName x g.point.pos)) :
     let a := R.reading src made earlier s g
     let acts : List (Act (R.setting src)) := [.declare x (binderName x g.point.pos) info.result ver]
     let S := callContinuation (R.setting src) st info
@@ -154,7 +154,7 @@ theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known 
   have roots : (S.perform d).readMeasures.roots = (root, ver) :: st.roots.filter (·.1 != root) := by
     obtain ⟨_, _, _, roots, _⟩ := declare_state decl
     rw [(readMeasures_kept _).roots, roots, quiet.1.roots]
-  have placed : ∀ r ∈ (S.perform d).readMeasures.roots, ∀ z, b.place r.1 = some z → Readable s holding z.root := by
+  have placed : ∀ r ∈ (S.perform d).readMeasures.roots, ∀ z, b.place r.1 = some z → Readable ActOrder.machine.home s holding z.root := by
     rw [roots]
     intro r mem z hz
     rcases List.mem_cons.1 mem with rfl | old

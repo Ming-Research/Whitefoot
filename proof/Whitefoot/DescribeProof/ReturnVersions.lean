@@ -42,9 +42,9 @@ private theorem store_node {W : Place → Prop} {s t : Store} (changed : Changed
       have bad := off z mem
       rw [StateProof.covers_self] at bad
       cases bad
-    obtain ⟨_, _, _, _, before, after, len⟩ := changed.above p mem z cov ne off
-    rw [before, after]
-    simp only [Option.map_some, Owned.node, len]
+    rcases changed.above p mem z cov ne off with
+      ⟨_, _, _, _, before, after, len⟩ | ⟨_, _, before, after, len⟩ <;>
+      simp only [before, after, Option.map_some, Owned.node, len]
   · rw [changed.value fun p mem => ?_]
     unfold Place.overlaps
     rw [off p mem, Bool.false_or]
@@ -290,7 +290,7 @@ private theorem window_after (laws : StateLaws σ) (wf : st.WellFormed = true) (
     {S : State σ} (now : FollowsAfter st a b u S) {k : Nat} {t : TableTarget}
     (member : (k, t) ∈ (tableCall st info op).windows) :
     FollowsAfter st a b u (storedStep info.site (tableCall st info op) S (k, t)) := by
-  have hr := CallWrites.arguments_rooted formed
+  have hr := CallWrites.call_rooted formed
   have inv := storedStep_inv laws (callFormed_of formed)
     (tableCall_has (wellFormed_iff.mp wf) (callFormed_of formed) op) now.inv member
   revert inv
@@ -439,7 +439,7 @@ theorem body_follows (laws : StateLaws σ) (wf : st.WellFormed = true) (formed :
   have ht := after.1.trans (call.1.2.2.1.trans cover.1.symm)
   have ret := returned_of he hp ht call
   have hc := coversUnder_same he ht hp cover
-  have hr := CallWrites.arguments_rooted formed
+  have hr := CallWrites.call_rooted formed
   have written := written_after laws wf hc hr ret beside (versionsFollow_val he (before v arg cover))
     (reached_written laws w (callFormed_of formed) hc hr ret inputs)
   refine quiet_follows laws wf hc hr ?_ (callContinuation_quiet laws w formed) after

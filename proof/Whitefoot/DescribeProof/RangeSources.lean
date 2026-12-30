@@ -110,6 +110,27 @@ theorem reading_parentless (q : PlaceAt) (name : String) :
   · exact gives_some rfl
   · exact gives_map (gives_any _) fun _ _ => rfl
 
+theorem forming_parentless (q : PlaceAt) (name : String) (ty : σ.Ty) (how : Option (Tree × MeasureRead)) :
+    Gives (q.forming (σ := σ) name ty how) fun a => rangeParent? a = none := by
+  unfold PlaceAt.forming
+  split
+  · exact gives_some rfl
+  · exact gives_map (gives_any _) fun _ _ => rfl
+
+/-- Selecting entries forms no run at a known place. -/
+theorem selecting_sourced (rd : ActReads σ) (name : String) (m set e : Tree) {as bs : List (Act σ)}
+    (p q : PlaceAt) (h : Sourced known as) (h' : Sourced known bs) :
+    Gives (selectingActs rd name m set e as p bs q) (Sourced known) := by
+  unfold selectingActs
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_parentless _ _ _ _) fun _ one => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_parentless _ _ _ _) fun _ two => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  exact gives_some (sourced_append (sourced_append (sourced_append h (sourced_one one))
+    (sourced_append h' (sourced_one two))) (sourced_cons rfl (sourced_one rfl)))
+
 /-- What a run is formed of at a known place is what its base is reached
 through, where the code knows the place that names. -/
 theorem source_through (rd : ActReads σ) (run : RunBorrow) (q : PlaceAt) (ty : σ.Ty) :
@@ -163,14 +184,13 @@ theorem walks_sourced (rd : ActReads σ) : ∀ fuel, WalksSourced rd fuel
         · exact gives_none
       · split
         · exact gives_map (ih.run _ _ _) fun _ h => h.1
-        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          dsimp only
-          split
-          · exact gives_bind (Q := fun a => rangeParent? a = none) (gives_some rfl) fun _ h' =>
-              gives_some (sourced_append h.1 (sourced_one h'))
-          · exact gives_bind (Q := fun a => rangeParent? a = none) (gives_map (gives_any _) fun _ _ => rfl) fun _ h' =>
-              gives_some (sourced_append h.1 (sourced_one h'))
+        · split
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h' => ?_
+            exact gives_bind (selecting_sourced _ _ _ _ _ _ _ h.1 h'.1) fun _ all => gives_some all
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            exact gives_bind (forming_parentless _ _ _ _) fun _ h' => gives_some (sourced_append h.1 (sourced_one h'))
       · exact gives_none
       · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only
@@ -263,9 +283,11 @@ theorem walks_sourced (rd : ActReads σ) : ∀ fuel, WalksSourced rd fuel
         split
         · split
           · split
-            · rename_i one two
-              exact gives_some (sourced_append (ih.atom _ _ _ one) (ih.steps _ _ _ _ two))
             · exact gives_none
+            · split
+              · rename_i one two
+                exact gives_some (sourced_append (ih.atom _ _ _ one) (ih.steps _ _ _ _ two))
+              · exact gives_none
           · split
             · exact gives_none
             · exact gives_none

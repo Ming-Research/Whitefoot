@@ -84,8 +84,9 @@ theorem direct (env : Env) :
     cases q with
     | ltLen offset base =>
       simp only [boundOperands, Bool.and_eq_true] at read
-      obtain ⟨hi, hl⟩ := unkeyed (store := m.store) (act := f.act) read.2 keys
-      simpa only [Query.holds, hi, hl] using holds
+      obtain ⟨hi, hl⟩ := unkeyed (store := m.store) (act := f.readAct) read.2 keys
+      simp only [Query.holds, hi, hl]
+      exact holds
     | _ => simp [boundOperands] at read
 
 private theorem bound_eq (h : isBound o = true) :
@@ -157,7 +158,8 @@ theorem agrees (env : Env) :
       secondCasePr secondCaseCells valuation := by
   intro m s strand f run prior ex fn j st a aligned b q o hb yes ho holds v keys
   obtain ⟨rfl, offset, base, rfl, hi, hlen, names⟩ := operands run ex aligned hb yes ho
-  obtain ⟨sameOffset, sameLength⟩ := unkeyed (store := m.store) (act := f.act) names keys
+  obtain ⟨sameOffset, sameLength⟩ := unkeyed (store := m.store) (act := f.readAct) names keys
+  have hlen : lenOf secondCaseCells (valuation m f) m.store f.readAct base = some 4 := hlen
   have cmp : Holds secondCaseRelSetting (a.frameOf st)
       (.rel (.cmp .lt (.name "i") (.lit 64 false 4))) := holds (by simp)
   have lt : Int.ofNat (valuation m f offset) < 4 :=

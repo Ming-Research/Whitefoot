@@ -35,9 +35,10 @@ theorem arguments_separate (h : DescribePremises w permits src env entry receive
     (row : CallRow R src prior s act made earlier g strand store events c)
     (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
     {v : SValuation} (hv : args v) : Separate (st.applyAll before) a1 := by
-  have known := runsKnown covered formed h
+  have known := runsKnown covered formed h.static
   have then_ := soFar_before so row.before
-  have out := EntryRecords.reading_outside h free (EntryRows.noTransfer_before h covered free then_)
+  have landed := h.lands free then_.execution
+  have out := EntryRecords.reading_outside landed (EntryRows.noTransfer_before landed covered then_)
     then_.execution row.ready
   obtain ⟨_, listed⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   exact (acts_apart h.laws at_.taken (known.states _ _ at_.state)
@@ -62,10 +63,11 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
     (u : SValuation) (input : FromCall (st.applyAll before) info a1 a2 result.held args u)
     (cover : CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 u) :
     versionsFollow (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) u a2 = true := by
-  have known := runsKnown covered formed h
+  have known := runsKnown covered formed h.static
   have wf := known.states _ _ at_.state
   have then_ := soFar_before so row.before
-  have out := EntryRecords.reading_outside h free (EntryRows.noTransfer_before h covered free then_)
+  have landed := h.lands free then_.execution
+  have out := EntryRecords.reading_outside landed (EntryRows.noTransfer_before landed covered then_)
     then_.execution row.ready
   obtain ⟨call, listed⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   have all := transfers_formed R src h.accepts h.reads (SPt.of g.point) st
@@ -74,9 +76,9 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
   obtain ⟨v, hv, cov, _⟩ := input.1
   have separate := arguments_separate h covered formed free so row at_ hv
   refine body_follows h.laws well call
-    (separate.beside h.laws well cov (CallWrites.arguments_rooted call)) given windows returned ?_ input cover
+    (separate.beside h.laws well cov (CallWrites.call_rooted call)) given windows returned ?_ input cover
   have within := acts.rootless.within
-  refine more_follow h.laws (fun _ changes => writes_follow covered formed h out changes)
+  refine more_follow h.laws (fun _ changes => writes_follow covered formed h.static out changes)
     (.point _ _ at_.state ⟨_, at_.traced, .inl rfl⟩) wf all before [] (.nil _ _ _) (initial st at_.state) at_.taken
     ⟨[], by simpa using listed⟩ ?_ ?_ ?_
   · intro x hx

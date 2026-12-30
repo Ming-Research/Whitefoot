@@ -1,3 +1,6 @@
+import Whitefoot.OwnProofs.CallWrites
+import Whitefoot.RelSubstitution
+import Whitefoot.DescribeStatements.Began
 import Whitefoot.SafetyPremises
 import Whitefoot.Prelude.Boundary
 
@@ -14,17 +17,17 @@ between the two, and none is part of the trusted base:
 - `DeclarationsAgree` and `HostArgumentsAgree` (#2169): the two declarations are
   one, but for what a close of a shared object hands back, and a host call's
   written postconditions hold with the arguments its row passed.
-- `TableRowsFollowed` (#1872): a library function that is a row of the operation
+- `TableRowsFollowed` (#2303): a library function that is a row of the operation
   table does what the row's cells say.
-- `ClosesHandBackState` (#1872): a close of the last handle gives the value the
+- `ClosesHandBackState` (#2303): a close of the last handle gives the value the
   object's state held while no strand held the object.
-- `SuppliedKeepsParameters` (#1872): a library function leaves the references it
+- `SuppliedKeepsParameters` (#2302): a library function leaves the references it
   was passed as they were, and values of their types behind them.
-- `SuppliedGuardsDefined` (#1872): a guard a library function waits at is
+- `SuppliedGuardsDefined` (#2302): a guard a library function waits at is
   defined.
 
 They are stated for the definitions the code runs. `Reader.code` links none yet
-(`whyUnlinked`, #1872), so the last four speak of no step of a program today.
+(`whyUnlinked`, #2301), so the last four speak of no step of a program today.
 -/
 
 namespace Kernel
@@ -49,37 +52,61 @@ contract. The caller's contract has beside it only the type invariants of the
 state a close hands back (`Prelude.closedInvariants`), which no definition
 promises (`ClosedStatesHold`).
 
+- `formed`, `plain`: the declaration is formed as acceptance asks of a source
+  function's (`EntrySig.formed`), and no parameter is spelled as a reserved
+  name: a referent's root (`x^`), a binding of a body (`x@p`) or what a reference
+  parameter held at entry (`$inx`). A source parameter is none by its spelling
+  [LEX-5].
+- `referents`: the type used by `callInfoBy` identifies exactly the reference
+  parameters marked by the signature. `ranges` distinguishes range references.
 - `result`: a declaration of one result gives it the type `ty`, and `ty` has a
   field for each of several, in their order [FN-1].
+- `supplied`: a library or host call adds no automatic type postconditions
+  [REL-3]. Its two contexts must still agree on the requirements.
 - `entered`: a call of a library function enters it at the point the layout
   gives it, which is in no function of the source.
 - `rows`: the setting's row of the function writes through its reference
   parameters.
 - `host`: the row calls the host by the instance's name, and writes what the
   setting's row of it writes, in that order, each entry the whole referent of its
-  parameter (`hostTargets?`). No postcondition of a host function reads through a
-  reference [PRE-2], since the machine binds no parameter of a host call. -/
+  parameter (`hostTargets?`). A host function closes no shared object. No
+  postcondition of one reads through a reference [PRE-2], as the caller adds it
+  (`Ensures.atResult`), since the machine binds no parameter of a host call. -/
 structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty)
     (written : List (R.setting src).Ty) (d : DeclaredFn (R.setting src)) : Prop where
+  formed : sig.formed = true
+  plain : ∀ x ∈ t.params.map (·.1), referentBinding x = none ∧ declaredInBody x = false ∧ isEntryName x = false
   name : sig.fn = t.name
   params : sig.params.map (·.1) = t.params.map (·.1) ∧ d.params = t.params.map (·.1)
   modes : sig.params.map (·.2.2) = t.params.map (·.2 != .owned)
+  referents : ∀ p ∈ sig.params, ((R.setting src).referent p.2.1).isSome = p.2.2
   ranges : ∀ p ∈ t.params, (sig.ranges.lookup p.1).isSome = (p.2 == .rangeRef)
   result : d.resultTy = ty ∧
     (d.ctx.results.map (·.2) = [ty] ∨ ∀ i r, d.ctx.results[i]? = some r → (R.setting src).field ty r.1 = some (i, r.2))
   types : d.ctx.params = sig.params.map fun (x, ty, _) => (x, ty)
   context : ∀ x, x ∈ invariantPositions (R.setting src).toRelSetting sig.ctx ↔
     x ∈ invariantPositions (R.setting src).toRelSetting d.ctx
+  supplied : d.ctx.supplied = true
   contract : d.contract =
     sig.contract.promising (if t.closes then Prelude.closedInvariants (R.setting src) ty else [])
+  /-- Neither substitution in a close captures a free name of the
+  invariant. This concerns resolved names, including those of constants. -/
+  closeNames : t.closes = true → ∀ i state, (R.setting src).payloadField ty "Some" "value" = some (i, state) →
+    ∀ c ∈ (R.setting src).carries state,
+      let clause := (R.setting src).carriedClause c
+      RelSubst.StatedOver (fun y => y = clause.1 ∨ y ≠ "closed state" ∧ y ≠ sig.contract.result) clause.2
+  /-- The state a close hands back carries clauses formed in the scope of
+  their binder and constants, before the caller adds its parameters. -/
+  closeFormed : t.closes = true → ∀ i state, (R.setting src).payloadField ty "Some" "value" = some (i, state) →
+    carriedUnformed (R.setting src) state = []
   entered : ∀ e, t.kind = .supplied e →
     (R.layout src).entry t.name = some e ∧ (R.layout src).supplied e = some t.name ∧
       (R.source src).fn? e.fn = none
   rows : ∀ w ∈ (R.setting src).rowWrites t.name, w.1 ∈ t.referenceParams
   host : ∀ fn writes ends, t.kind = .host fn writes ends →
-    fn = t.name ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
+    fn = t.name ∧ t.closes = false ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
       (∀ w ∈ (R.setting src).rowWrites t.name, w.2 = { path := [] }) ∧
-      ∀ e ∈ sig.contract.ensures, ∀ u ∈ e.body.readUses, u.selection = none
+      ∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses, u.selection = none
   /-- Appendix B postconditions compare values, including payloads of the
   result. Their truth survives a change of store that preserves constants.
   The absence of selected names alone does not exclude every dereference. -/
@@ -168,7 +195,7 @@ cells say [OP-17]: where a call entered with its conditions met returns, the
 windows its parameters name hold what the row gives at the operands they had,
 and the result is the row's (`rowExecuted`). Its postconditions speak of the
 windows' lengths alone, so this says more than the trusted base does. It holds
-of a function that is no row without a premise. #1872 proves it of the
+of a function that is no row without a premise. #2303 proves it of the
 definitions it links. -/
 def TableRowsFollowed : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
@@ -185,54 +212,89 @@ def closedState? (σ : RelSetting) (ty : σ.Ty) (v : Owned) : Option Owned :=
   | some vs, some tag, some (i, _) => if indexIn "Some" vs == some tag then v.at? [i] else none
   | _, _, _ => none
 
-/-- A close that hands back a state gives the value the object's state held:
-that of the object its handle names, in a machine between its entry and its
-return in which no strand holds the object. The invariants such a value
-satisfies are the object's (`Reader.ObjectStatesHold`), and nothing the
-definition promises. #1872 proves it of the definition it links. -/
-def ClosesHandBackState : Prop :=
+/-- The two obligations of a close concern the same execution. Its lists run
+newest first. The entry is the machine reached by the actual call or start,
+and the final row returns the variant that carries the state [STATE-2]. -/
+def CloseReturns (received : start.Formed)
+    (P : List (RootEntry (R.setting src).toRelSetting) → List (Machine SourcePt) → List (Machine SourcePt) →
+      Owned → (R.setting src).Ty → (R.setting src).Ty → Prop) : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written, R.Closes src fn →
     SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
-    ∀ store evs rs w, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
-      closedState? (R.setting src).toRelSetting ty (packResults rs) = some w →
-      ∃ e ∈ R.enteredWith src sig m₀ s₀ f₀, ∃ o n, e.held = .owned (.handle o) ∧
-        Reaches (R.code src) env m₀ n ∧ Reaches (R.code src) env n m ∧ (∀ y ∈ n.strands, o ∉ y.holding) ∧
-          n.store.get? { root := .state o, path := [] } = some (.owned w)
+    ∀ made earlier later, DescribeProof.Began (R.started src start received) made m₀ s₀ f₀ →
+      Execution (R.started src start received) env (m :: later) → (m₀ :: made :: earlier) <:+ (m :: later) →
+    ∀ store evs rs, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
+    ∀ vs tag i state, (R.setting src).variants ty = some vs → (packResults rs).tag? = some tag →
+      indexIn "Some" vs = some tag → (R.setting src).payloadField ty "Some" "value" = some (i, state) →
+      P (R.enteredWith src sig m₀ s₀ f₀) (m₀ :: made :: earlier) (m :: later) (packResults rs) ty state
 
-/-- What the row of a definition leaves of a reference `h` that the parameter
-`x` was passed, in an activation `act`: the row ends in `ctl`, with the records
-`evs` and the store `store`.
+/-- The state of the object named by an argument, while unheld during
+this close, is exactly the value handed back. -/
+structure HandedBack (σ : RelSetting) (args : List (RootEntry σ)) (first last : List (Machine SourcePt))
+    (result : Owned) (ty : σ.Ty) (o : ObjId) (n : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  handle : ∃ e ∈ args, e.held = .owned (.handle o)
+  since : first <:+ (n :: prior)
+  untilReturn : (n :: prior) <:+ last
+  free : ∀ y ∈ n.strands, o ∉ y.holding
+  value : ∃ v, closedState? σ ty result = some v ∧ n.store.get? { root := .state o, path := [] } = some (.owned v)
 
-- `kept`: neither the parameter's binding nor the one that keeps what it was
-  passed (`entryName`) is written, bound anew or left out of scope.
-- `stays`: no place the reference needs is consumed, nor one above it. A content
-  the row takes is replaced through a write [REF-2].
-- `typed`: where the function's row writes through `x` and the definition
-  returns, what the reference selects holds values of its referent's type again. -/
-structure ParameterKept (sig : EntrySig (R.setting src)) (before : Store) (act : ActId) (x : String)
-    (ty : (R.setting src).Ty) (h : Held) (store : Store) (evs : List RowEvent) (ctl : Control SourcePt) : Prop where
-  kept : ∀ y, y = x ∨ y = entryName x →
-    (∀ ts support, RowEvent.refBind (.binding act y) ts support ∉ evs) ∧
-      (∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.place.root ≠ .binding act y) ∧
-      ∀ ends rel next, ctl = .scopeExit ends rel next → y ∉ ends
-  stays : ∀ a ∈ RowEvent.accesses evs, a.kind = .consume → ∀ q ∈ heldPlaces h ++ h.support.places,
-    a.place.covers q = false
-  typed : ∀ rs, ctl = .ret rs → (∃ r, (x, r) ∈ (R.setting src).rowWrites sig.fn) →
-    ∀ rty q, (R.setting src).referent ty = some rty →
-      captureTyped (R.setting src) rty (sig.ranges.lookup x) before q h = true →
-        captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true
+/-- Every selected Some route gives a handback, including the existence of
+its payload. The invariant follows separately from ObjectStatesHold. #2303
+proves this of the definition it links. -/
+def ClosesHandBackState (received : start.Formed) : Prop :=
+  CloseReturns R src env start received fun args first last result ty _ =>
+    ∃ o n prior, HandedBack (R.setting src).toRelSetting args first last result ty o n prior
 
-/-- A library function keeps each reference it was passed (`ParameterKept`).
-Its declaration does not say so: what it may access of the places it was passed
-is `SuppliedMeets`, which speaks of no binding of its own and allows it to take
-what it may write, and a postcondition need not say what a written place holds.
-#1872 proves it of the definitions it links. -/
+/-- A clause that a call's continuation adds reads through the reference the
+parameter named `x` holds, at the return or as it was at the call. -/
+def CallInfo.readsThrough {σ : StateSetting} (info : CallInfo σ) (x : String) : Prop :=
+  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true
+
+/-- Facts about the individual events of a supplied step. The binding
+condition (`PreservesRef.binds`) is separate from scope and atomic completion
+and from the places a write or a take reaches. In particular an unmarked
+take of the target itself counts as a write for `SuppliedMeets` but ends
+the reference [REF-2]. No validity judgment is assumed here. -/
+def ParameterEvents (t t' : History) (r : Root) (h : Held) : Prop :=
+  ∃ events : List Event, t' = t ++ events.toArray ∧
+    ∀ ts, h.targets = some ts → ∀ e ∈ events, CallWrites.PreservesRef r ts h.support e
+
+/-- What a definition, entered in the machine `m₀` by the activation `act` of the
+strand `s`, leaves of the reference `h` that its parameter `x` was passed.
+
+- `kept`: a step the strand makes, or the host makes for it, keeps what the
+  parameter's binding holds and what the binding that keeps the argument
+  (`entryName`) holds, as long as the activation goes on.
+- `atEnd`: the row that returns keeps the second, up to the end of the
+  activation's bindings; and what the reference selects holds values of its
+  referent's type then, as at the entry. -/
+structure ParameterKept (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s : StrandId) (act : ActId) (x : String)
+    (ty : (R.setting src).Ty) (h : Held) : Prop where
+  kept : ∀ m m' by_, Reaches (R.code src) env m₀ m → by_ = .strand s ∨ by_ = .host s →
+    stepAt (R.code src) env m by_ = some m' → (∃ st ∈ m'.strands, ∃ g ∈ st.frames, g.act = act) →
+    ∀ y, y = x ∨ y = entryName x → ParameterEvents m.trace m'.trace (.binding act y) h
+  atEnd : ∀ m st f store evs rs, Reaches (R.code src) env m₀ m →
+    RunningFrom (R.code src) env (R.startOf src start) m s st f → f.act = act →
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
+      ParameterEvents m.trace (m.afterRow s store evs).trace (.binding act (entryName x)) h ∧
+        ∀ rty q, (R.setting src).referent ty = some rty →
+          captureTyped (R.setting src) rty (sig.ranges.lookup x) m₀.store q h = true →
+            captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true
+
+/-- A library function keeps each reference it was passed that a clause of a
+call's return reads through (`ParameterKept`). Its declaration does not say so:
+what it may access of the places it was passed is `SuppliedMeets`, which speaks
+of no binding of its own and allows it to take what it may write, and a
+postcondition need not say what a written place holds. A reference no clause
+reads through is left out, since a write through another parameter may end it.
+It speaks of the definition's own steps alone: that no other strand ends such a
+reference is proved (`DescribeProof/SuppliedReferences.lean`). #2302 proves it of
+the definitions it links, entered with their conditions met. -/
 def SuppliedKeepsParameters : Prop :=
-  ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
-    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
-    ∀ store evs ctl, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs ctl →
-      ∀ x pty h, (x, pty, true) ∈ sig.params → m₀.store.root? (.binding f.act x) = some h →
-        ParameterKept R src sig m₀.store f.act x pty h store evs ctl
+  ∀ m₀ s₀ st₀ f₀ fn sig ty written,
+    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m₀ s₀ st₀ f₀ fn sig ty written →
+    ∀ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after → info.callee = fn →
+    ∀ x pty h, (x, pty, true) ∈ sig.params → info.readsThrough x → m₀.store.root? (.binding f₀.act x) = some h →
+      ParameterKept R src env start sig m₀ s₀ f₀.act x pty h
 
 /-- The guard of an atomic statement that a definition waits at is not
 undefined for a reason of an operation's. `SuppliedConfined` says it for

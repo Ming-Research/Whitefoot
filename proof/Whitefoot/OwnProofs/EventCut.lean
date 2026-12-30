@@ -194,7 +194,8 @@ theorem strikes_binding (y : String) (kind : AccessKind) (mark : Bool) (key : Op
     Strikes (⟨kind, [bindingLoc y], mark, none, key⟩ : SAccess Ty) y := ⟨⟨.binding y, []⟩, rfl, rfl, by simp⟩
 
 omit [DecidableEq Ty] in
-private theorem operand_move {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowOperands.argAccesses kw c a x)
+/-- An operand's one access that is no read consumes the place it moves. -/
+theorem operand_move {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowOperands.argAccesses kw c a x)
     (nonread : sa.kind ≠ .read) :
     ∃ p, x = .own (.use p .move) ∧ sa = ⟨.consume, resolve a p, false, some p, none⟩ := by
   cases x with
@@ -553,7 +554,7 @@ theorem roots_since {gone : List String} {N : Nat} {row₁ : Row P} {s₁ : Stor
 
 /-- A root that holds something at the cut exists. -/
 theorem roots_exist (d : RowPart C P Ty) : RootsExist d.store :=
-  d.path.keeps (Q := RootsExist) (PlaceFrame.reached d.reached.2.2.1).2.1 fun move => RowFormedStep.advance_roots move
+  d.path.keeps (Q := RootsExist) d.reached.2.2.1.placed.2.1 fun move => RowFormedStep.advance_roots move
 
 /-- An atomic statement's binding is a reference variable. -/
 theorem binder_isRef {tc : TypeCells Ty} {prog : OwnProgram Ty} (calls : callsTyped tc prog = true) {fn : Nat}
@@ -575,7 +576,7 @@ theorem types_since {gone : List String} {s u : Store} (plain : ∀ y ∈ gone, 
   funext r
   cases r <;> try rfl
   case state o =>
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     apply RowOperands.findSome_congr
     intro g hg
     cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with
@@ -733,7 +734,7 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
     | some x0 =>
       rw [hx] at hr
       have hole : r ∈ rowHoles d.m.store d.b d.f.act [] :=
-        EntryOccupancy.target_hole S.row inRow (EntryOccupancy.rootSel_targets hx r hr)
+        EntryOccupancy.target_hole S.row.toInput inRow (EntryOccupancy.rootSel_targets hx r hr)
       have no : r.covers q = false := off r (List.mem_append_left _ hole)
       have over : q.covers r = true := by
         rcases comparable above cover with h | h
@@ -765,7 +766,7 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
           intro z hz eq
           rw [qr] at eq
           rcases List.mem_append.mp hz with hz | hz
-          · obtain ⟨name, t, w, param, _, saved, target⟩ := EntryOccupancy.entry_parts S.row hz
+          · obtain ⟨name, t, w, param, _, saved, target⟩ := EntryOccupancy.entry_parts S.row.toInput hz
             have no := S.row.apart name t .ref w z o param saved (.inl ⟨rfl, .inl target⟩) eq
             unfold Body.stateApart at no
             have no := List.all_eq_true.mp no y binder
@@ -809,7 +810,7 @@ theorem type_of_decl (d : RowPart C P Ty) (u : Store) {x : String} {t : Ty} (dec
     d.R.rootTy d.st.frames u (.binding d.f.act x) = some t := by
   obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
   rw [stack]
-  simp [Realized.rootTy, stackRootTy, d.point, d.body, decl]
+  simp [SeqRun.rootTy, stackRootTy, d.point, d.body, decl]
 
 omit [DecidableEq Ty] in
 /-- A location whose root reaches a place at or above one of a binding of the

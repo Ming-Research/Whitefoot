@@ -61,6 +61,7 @@ def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::fs::close_directory_write"
     [⟨"factory", .ref, factoryTy⟩, ⟨"directory", .owned, hostTy "std::fs::DirectoryWrite"⟩]
     [.unit] (writes := ["factory"]) (waits := true),
+  hostFn "std::time::clock_share" [⟨"clock", .ref, clockTy⟩] [clockTy] (reads := ["clock"]),
   hostFn "std::time::now" [⟨"clock", .ref, clockTy⟩] [instantTy] (writes := ["clock"]),
   hostFn "std::time::instant_after" [⟨"instant", .owned, instantTy⟩, ⟨"nanoseconds", .owned, u64⟩] [instantTy],
   hostFn "std::time::nanoseconds_from" [⟨"earlier", .owned, instantTy⟩, ⟨"later", .owned, instantTy⟩] [u64],
@@ -162,7 +163,8 @@ def link (text : String) (picks : List Pick := []) (handles : List (String × St
   let tc := L3.actualCells inv L3.segmentsLengths
   let prm := withCancellationReleases tc (typed (params handles)) owners
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
-  return { src, code, prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
+  return { src := code.withDeclarations src calls, code,
+           prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
 
 /-- The code with an entry step before the source: it calls the unchanged
 `main` with one value for its one parameter, which the machine's start does
@@ -245,7 +247,7 @@ private def callThatWaits (arg out write : Owned) : List Event :=
 
 private def describe (o : Outcome (CallPoint SourcePt)) : String :=
   match o with
-  | .ended h m => s!"ended with {reprStr (statusOf h)}, host calls {(hostCalls m.trace.toList).map (·.1)}, {
+  | .ended h m => s!"ended with {reprStr (resultStatus h)}, host calls {(hostCalls m.trace.toList).map (·.1)}, {
       (hostCalls m.trace.toList).map fun c => c.2.map fun v => reprStr (statusOf (.owned v), intOf v)}"
   | .stopped stops _ => s!"stopped with {reprStr stops}"
   | .outOfFuel _ => "out of fuel"
@@ -262,7 +264,7 @@ def check (code : Option (LinkedCode SourcePt)) (env : Env) (status : Int)
     match Kernel.run c env 4000 with
     | .ended h m =>
       let t := m.trace.toList
-      problem (statusOf h == some status && hostCalls t == calls && !wrongStatus t)
+      problem (resultStatus h == some status && hostCalls t == calls && !wrongStatus t)
         (describe (.ended h m)) ++ problem (!handlesAtHost t) "the host is passed or gives a handle"
     | o => [describe o]
 
@@ -369,7 +371,7 @@ def caseProblems (name text : String) (status : Int) : List String :=
         match Kernel.run c env 4000 with
         | .ended h m =>
           let t := m.trace.toList
-          problem (statusOf h == some status && !wrongStatus t &&
+          problem (resultStatus h == some status && !wrongStatus t &&
               hostCalls (t.filter (·.strand == [1])) == [endCall 1, ("std::process::exit_now", [statusV 1])])
             (describe (.ended h m))
         | o => [describe o]

@@ -66,8 +66,7 @@ of the control changed by `saved`. -/
 def updates (p : Prog) (saved : Place → Place := id) : List Update :=
   p.linked.toList.flatMap fun l =>
     let F := p.facts l (p.sym l)
-    let history : StatementInstances.HistoryOf p.setting := fun act place content (t : ValidityDigest) =>
-      (ArrivalMoments.eventsOf act place content).foldl ValidityDigest.step t
+    let history := ArrivalMoments.recordedWith (σ := p.setting) ValidityDigest.step
     let ks := p.carried_ l F.sym (p.run l)
     updatesIn F history ks
       (fun m g => match rowOf l m [] g with

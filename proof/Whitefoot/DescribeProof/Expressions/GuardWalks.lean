@@ -25,6 +25,12 @@ namespace DescribeProof
 
 open Others
 
+/-- The continuation in `atomicHeader` after the guard's expression. -/
+def guardResult : Held → Row Bool
+  | .owned (.agg false 1 .nil) => .finish (.goto true)
+  | .owned (.agg false 0 .nil) => .finish (.goto false)
+  | _ => .outside "a guard that is no Bool"
+
 /-! ## How a test's walk ends -/
 
 section Ends
@@ -170,7 +176,7 @@ def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o
     Walking (R.setting src) Bool f.readAct E where
   Ends := fun t W e => TestWalks objects t W e
   Stands := fun row _ st a => GuardAt R src m s f objects check row st a
-  Left := fun _ _ _ _ _ _ => True
+  Left := fun _ _ _ a _ a1 => a1 = a
   Edge := EdgeOf R src m prior s f
   where_ := fun p => p
   here := fun _ _ => ⟨rfl, fun _ acc => ⟨acc, rfl⟩⟩
@@ -178,18 +184,23 @@ def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o
   bind := TestWalks.bind
   bind_stops := fun walk _ acc => walk _ acc
   stands_kept := fun row roots => ⟨row.checked, row.same, validWith_kept row.valid roots⟩
-  left_kept := fun _ _ => trivial
-  left_after := fun _ _ => trivial
+  left_kept := fun _ _ => rfl
+  left_after := fun first second => second.trans first
   edge_after := EdgeOf.after
   edge_first := EdgeOf.first
-  own := fun _ => rfl
+  stays := fun _ => rfl
   read := by
     intro p k acc st a row
     obtain ⟨reads, all⟩ := row.checked
     obtain ⟨cell, defined, valid, x, get, next⟩ := checked_read good all
     have there : a.store.get? p = some x := (row.same.get? p.path trivial).trans get
-    refine .inr ⟨[], x, x, there, testWalks_read cell (by rw [alike_defined row.same]; exact defined) there, .refl x,
-      ⟨⟨_, next⟩, row.same, row.valid⟩, fun _ _ => trivial, fun root below at_ inside place => ?_⟩
+    have exists_ : a.store.placeExists p = true := by
+      have parts := defined
+      unfold Access.defined at parts
+      exact (row.same.placeExists p.path trivial).trans
+        (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts).1).1
+    refine .inr ⟨[], x, x, there, exists_, testWalks_read cell (by rw [alike_defined row.same]; exact defined) there, .refl x,
+      ⟨⟨_, next⟩, row.same, row.valid⟩, fun _ _ => rfl, fun root below at_ inside place => ?_⟩
     have at_ : p = ⟨.binding f.readAct root, below⟩ := at_
     subst at_
     unfold holderValid
@@ -223,7 +234,7 @@ theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} 
     (walked : Evaluated (guardWalking (R := R) (src := src) (s := s) (prior := prior) (E := E) check good) W k acts says
       like target acc st a held)
     {fin : WalkEnd α} (walk : TestWalks objects a.store W fin) :
-    WalkTaken st acts a held (fun _ _ => True) (says (st.applyAll acts)) target fin := by
+    WalkTaken st acts a held (fun _ a1 => a1 = a) (says (st.applyAll acts)) target fin := by
   obtain ⟨fin', here, taken⟩ := walked.taken
   have one := TestWalks.unique here walk
   cases fin' with
@@ -231,8 +242,8 @@ theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} 
     cases fin with
     | gives t' es' x' =>
       obtain ⟨rfl, rfl⟩ := one
-      obtain ⟨b, out, acts, store, _, value⟩ := taken
-      exact ⟨b, out, acts, store, trivial, value⟩
+      obtain ⟨b, out, acts, store, left, value⟩ := taken
+      exact ⟨b, out, acts, store, left, value⟩
     | stops why => exact False.elim one
   | stops why =>
     cases fin with
@@ -248,8 +259,8 @@ theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} 
 no other strand holds an object of the statement: the header is the source's,
 but for the objects beside the target, which the row reads, and names no
 one-word cell. -/
-theorem guard_checked (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (live : m.ended = none)
+theorem guard_checked (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (live : m.ended = none)
     (found : m.strand? s = some strand) (idle : strand.pending = []) {header : Atomic} {seen : List (Held × Nat)}
     {next : SourcePt} {callers : List (Frame SourcePt)} (mode : strand.mode = .atomic o header seen next)
     (frames : strand.frames = f :: callers)
@@ -259,24 +270,24 @@ theorem guard_checked (h : DescribePremises w permits src env start received) (f
         ((atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test (seen.map (·.1))).attemptsAll
           (header.held o) check m.store [] = true := by
   have mem : strand ∈ m.strands := List.mem_of_find?_eq_some found
-  have own : f.readAct = f.act := read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
+  have own : f.readAct = f.act := read_own h.toLandsAt found (by rw [frames]; exact List.mem_cons_self)
   have same : header =
       { atomicHeaderAt (R.params src) (R.source src) f.point f.readAct with beside := header.beside } := by
     obtain ⟨g, rest, stack, same⟩ := waitingHeader_of_rows (c := R.started src start received)
-      (SiteCode.givesHeaders (R.code src)) reach mem mode
+      (SiteCode.givesHeaders (R.code src)) h.reaches mem mode
     rw [frames] at stack
     cases stack
     rw [own]
     rw [(R.code src).headerAt_source
-      (never_member h free reach found (by rw [frames]; exact List.mem_cons_self))] at same
+      (never_member h.toLandsAt found (by rw [frames]; exact List.mem_cons_self))] at same
     exact same
-  obtain ⟨good, run⟩ := owned_reached h free reach
+  obtain ⟨good, run⟩ := h.owned
   have words : header.words[seen.length]? = none := by
     rw [same]
     show (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).words[seen.length]? = none
     rw [atomicHeaderBy_words]
     rfl
-  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good (h.ownership.headers free) h.ownership.named live found
+  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good tries.headers h.ownership.named live Realized.run_calm found
     idle mode words alone frames
   have test : header.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test := by
     have tests := congrArg Atomic.test same

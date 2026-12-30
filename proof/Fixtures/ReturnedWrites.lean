@@ -178,7 +178,7 @@ def appending (what window target : String) (before : List String := []) (reads 
     picks := [("place_back", [slots2, u8], []), ("slots_new", [u8], [.lit 2]), ("place_back", [slots2, u8], [])]
     parts := [("push_and_bump", [("window", { path := [], selection := .measure "len" }),
       ("window", { path := [], selection := .window "next" })])]
-    reading := if reads then [("push_and_bump", ["window"])] else []
+    reads := if reads then [("push_and_bump", [("window", { path := [] })])] else []
     tys := [("v", .owned slots2), ("old", .owned u8), ("x", .owned u8), ("window", .ref (.one slots2)), ("r", .ref (.one slots2))] }
 
 def byBinding : Prog := appending "an update beside an append" "&v" "v"
@@ -191,8 +191,7 @@ instance (p : Prog) : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq M
 def updates (p : Prog) (saved : Place → Place := id) : List Update :=
   p.linked.toList.flatMap fun l =>
     let F := p.facts l (p.sym l)
-    let history : StatementInstances.HistoryOf p.setting := fun act place content (t : ValidityDigest) =>
-      (ArrivalMoments.eventsOf act place content).foldl ValidityDigest.step t
+    let history := ArrivalMoments.recordedWith (σ := p.setting) ValidityDigest.step
     updatesIn F history (p.carried_ l F.sym (p.run l))
       (fun m g => match rowOf l m [] g with
         | some (.ok _ _ (.call (.source _) _ [q] _)) => some q

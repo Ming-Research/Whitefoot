@@ -19,11 +19,12 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- Unless the row ends an atomic statement, every object it holds
 is still held by its strand after the control takes effect. -/
-theorem row_still (reach : R.Reached m) (step : stepAt R.code R.env m (.strand s) = some n)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+theorem row_still (reach : R.run.Reached m) (step : stepAt R.code R.env m (.strand s) = some n)
+    (run : R.run.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (other : ∀ q, ctl ≠ .atomicEnd q) (held : o ∈ st.holding) :
     n.heldAt o (.statement f.act.1) = true := by
-  obtain ⟨path, live, found, _, _, rest, stack⟩ := run
+  obtain ⟨⟨atM, _, _⟩, live, found, _, _, rest, stack⟩ := run
+  have path := Realized.run_at.mp atM
   have own : f.act.1 = s :=
     (frame_ids reach live (List.mem_of_find?_eq_some found) f (by rw [stack]; exact List.mem_cons_self)).trans
       (ExitOthers.strand_id found)
@@ -52,24 +53,20 @@ theorem row_still (reach : R.Reached m) (step : stepAt R.code R.env m (.strand s
 
 /-- An argument binding that uses an object can only be from a call in
 the same strand. The row's entry records and open statement cover it. -/
-theorem passed_held (reach : R.Reached m) (step : stepAt R.code R.env m (.strand s) = some n)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+theorem passed_held (reach : R.run.Reached m) (step : stepAt R.code R.env m (.strand s) = some n)
+    (run : R.run.Running m s st f) (res : R.result m st f = .ok u es ctl)
     {args : List (String × Held)} (passes : FrameSteps.PassesTo m.counts f.origin ctl act args)
     (passed : FrameSteps.Unrecorded m.trace act → FrameSteps.Passed n.trace act args)
     {i : Nat} {ts : List Place} {b : RefSupport}
     (last : lastBind n.trace (.binding act name) = some (i, ts, b)) (uses : UsesState ts b o) :
     n.heldAt o (.statement act.1) = true := by
-  have fresh : ¬ FrameStep.Allocated m act := by
-    rcases passes with ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
-    · exact BegunFrames.call_unnumbered _
-    · exact BegunFrames.start_unnumbered _
-    · exact BegunFrames.call_unnumbered _
+  have fresh : ¬ FrameStep.Allocated m act := passes.fresh
   obtain ⟨v, arg, target, rfl⟩ := passed (FrameSteps.unrecorded reach act fresh) name i ts b last
   obtain ⟨rest, stack⟩ := run.2.2.2.2.2
   have leaves := StateHeld.row_leaves atomicStackHolds reach run stack res
   rcases passes with ⟨entry, dests, next, rfl, rfl⟩ | ⟨entry, dest, next, walk, rfl, _⟩ | ⟨entry, rel, rfl, rfl⟩
   · have frame : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
-    have origin := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
+    have origin : f.origin = f.act.1 := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
     change n.heldAt o (.statement f.origin) = true
     rw [origin]
     refine row_still reach step run res (fun _ eq => by cases eq) ?_
@@ -80,7 +77,7 @@ theorem passed_held (reach : R.Reached m) (step : stepAt R.code R.env m (.strand
     rw [none_] at target
     cases target
   · have frame : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
-    have origin := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
+    have origin : f.origin = f.act.1 := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
     change n.heldAt o (.statement f.origin) = true
     rw [origin]
     exact row_still reach step run res (fun _ eq => by cases eq)
@@ -89,14 +86,14 @@ theorem passed_held (reach : R.Reached m) (step : stepAt R.code R.env m (.strand
 
 /-- The remaining case is a binding made by the row itself. Its entry
 in the row's event list is the one still recorded after the control. -/
-theorem bound_of_rows (rows : ∀ {m n s st f u es ctl}, R.Reached m →
+theorem bound_of_rows (rows : ∀ {m n s st f u es ctl}, R.run.Reached m →
     stepAt R.code R.env m (.strand s) = some n → n.ended = none →
-    RunningFrame R.code R.env m s st f → R.result m st f = .ok u es ctl → act = f.act →
+    R.run.Running m s st f → R.result m st f = .ok u es ctl → act = f.act →
     ∀ i ts b, lastBind (m.afterRow st.id u es).trace (.binding act name) = some (i, ts, b) →
       RowEvent.refBind (.binding act name) ts b ∈ es →
       ∀ o, UsesState ts b o → n.heldAt o (.statement act.1) = true) :
     BoundHere R act name := by
-  intro m n src reach step live i ts b last le o uses
+  intro m n src reach _ step live i ts b last le o uses
   have new : lastBind m.trace (.binding act name) ≠ some (i, ts, b) :=
     fun old => Nat.not_lt_of_le le (OtherSteps.last_below old)
   cases src with

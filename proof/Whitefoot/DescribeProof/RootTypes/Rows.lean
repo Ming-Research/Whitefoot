@@ -888,6 +888,35 @@ theorem replaced_place {p p' : Tree} (R : Root s0.stmt) (is0 : s0.stmt.prod = "l
     · exact h
 
 omit laws b w in
+/-- Each binder of a statement that destructures the place `p` takes the field
+it names, and the source gives it that field's type. -/
+theorem part_typed {p fb y : Tree} {fld bt : Tok} (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids)
+    (place : p.prod = "place") (hb0 : fb ∈ (s0.stmt.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids)
+    (hk : fb.kids = [.leaf fld, y, .leaf bt]) :
+    ∃ t u, sp.exprTy f pos (placeExpr p) = some t ∧ pathTy σ t [.field fld.text] = some u ∧
+      Bound prm sp src f (binderName bt.text pos) u := by
+  have R := root_of (stmt_derived reads hf hs)
+  have alone : ∀ {n : String}, letParts.contains n = true → n ≠ "place" →
+      s0.stmt.kids.find? (·.prod == n) = none := fun hn ne =>
+    let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)
+  have found0 := place_found R is0 mem place
+  obtain ⟨u, asked, root⟩ := map.binding here hs (b := binderName bt.text pos)
+    (ty := fieldTyOf (sp.exprTy f pos (placeExpr p)) fld.text) (by
+      unfold introduced
+      refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ?_)))
+      have none1 : propagated? s0.stmt = none := by
+        unfold propagated?
+        rw [alone (n := "propagate_let_rhs") (by decide) (by decide)] <;> rfl
+      simp only [is0, none1, alone (n := "ordinary_let_rhs") (by decide) (by decide),
+        alone (n := "call") (by decide) (by decide), found0]
+      refine List.mem_filterMap.2 ⟨fb, hb0, ?_⟩
+      rw [hk] <;> rfl)
+  obtain ⟨t, reads', path⟩ := Option.bind_eq_some_iff.1 asked
+  exact ⟨t, u, reads', path,
+    introduced_root (e := (bt.text, binderName bt.text pos)) here hs (.inl ⟨part_after R is0 mem place hb0 hk, rfl⟩),
+    root⟩
+
+omit laws b w in
 /-- What the source says of a statement that destructures the place `p`, where
 the row's tree has the place `p'` in its stead. -/
 theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids)
@@ -896,9 +925,6 @@ theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.p
     (typed : ∀ t u fld, sp.exprTy f pos (placeExpr p) = some t → pathTy σ t [.field fld] = some u → P →
       PlaceTyped rd B p' (some t)) : RowTypes prm sp src f pos P rd B s := by
   have R := root_of (stmt_derived reads hf hs)
-  have alone : ∀ {n : String}, letParts.contains n = true → n ≠ "place" →
-      s0.stmt.kids.find? (·.prod == n) = none := fun hn ne =>
-    let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)
   obtain ⟨none_, v, one, fields⟩ := replaced_place R is0 mem place kids place'
   have other : (testKind? s).getD s.prod ≠ "match_stmt" := fun kind => by
     have kind := matched_kind kind
@@ -919,31 +945,8 @@ theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.p
   · have is1 := one p1 found
     subst is1
     have hb0 := fields fb hb
-    have found0 : s0.stmt.kids.find? (·.prod == "place") = some p := by
-      cases h : s0.stmt.kids.find? (·.prod == "place") with
-      | none => exact absurd (beq_iff_eq.2 place) (List.find?_eq_none.1 h p mem)
-      | some p2 =>
-        obtain ⟨ks, e⟩ := node_of is0 (by decide)
-        have d := R.derived.self
-        have mem2 := List.mem_of_find?_eq_some h
-        have mem1 := mem
-        rw [e] at d mem2 mem1
-        rw [one_kid (S := letParts) (by decide) let_parts d mem2 mem1 (by rw [found_prod h]; decide)
-          (by rw [place]; decide)]
-    obtain ⟨u, asked, root⟩ := map.binding here hs (b := binderName bt.text pos)
-      (ty := fieldTyOf (sp.exprTy f pos (placeExpr p)) fld.text) (by
-        unfold introduced
-        refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ?_)))
-        have none1 : propagated? s0.stmt = none := by
-          unfold propagated?
-          rw [alone (n := "propagate_let_rhs") (by decide) (by decide)] <;> rfl
-        simp only [is0, none1, alone (n := "ordinary_let_rhs") (by decide) (by decide),
-          alone (n := "call") (by decide) (by decide), found0]
-        refine List.mem_filterMap.2 ⟨fb, hb0, ?_⟩
-        rw [hk] <;> rfl)
-    obtain ⟨t, reads', path⟩ := Option.bind_eq_some_iff.1 asked
-    refine ⟨t, u, typed t u _ reads' path, path, ?_, root⟩
-    exact introduced_root (e := (bt.text, binderName bt.text pos)) here hs (.inl ⟨part_after R is0 mem place hb0 hk, rfl⟩)
+    obtain ⟨t, u, reads', path, root⟩ := part_typed reads hf map here hs is0 mem place hb0 hk
+    exact ⟨t, u, typed t u _ reads' path, path, root⟩
   · rw [is] at e
     exact absurd e (by decide)
   · rw [is] at e
@@ -983,7 +986,9 @@ theorem place_back {p p' : Tree} (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ 
     cases hu
   rw [ite_eq_right plain] at fixed
   rw [← ht]
-  exact place_typed reads laws hf map (w.walks now).types there (fun _ _ _ => by rw [same]; exact there) fun _ _ _ => by rw [same]; exact fixed
+  exact place_typed reads laws hf map (w.walks now).types there (fun _ _ _ => by rw [same]; exact there) fun _ _ _ single => by
+    rw [same] at single ⊢
+    exact fixed.trans (sourcePlaceTy_plain single)
 
 omit b in
 /-- What the source says of a statement a row carries out as it stands. -/

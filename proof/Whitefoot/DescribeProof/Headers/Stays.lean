@@ -58,6 +58,11 @@ theorem acts_constants {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt �
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
     obtain ⟨_, _, one⟩ := here v holds covers
     exact constantsKept_trans (act_constants one) (ih some_)
+  | known st act acts a a' a'' prior y h out _ here rest ih =>
+    obtain ⟨⟨w, from_, _⟩, _⟩ := acts_back rest some_
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_.1
+    obtain ⟨_, _, one, _⟩ := here v holds covers
+    exact constantsKept_trans (act_constants one) (ih some_)
 
 /-- No act opens the root as an atomic statement's state. -/
 def Shuts (acts : List (Act σ)) (x : String) : Prop :=
@@ -88,6 +93,11 @@ theorem acts_place {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
     obtain ⟨_, _, one⟩ := here v holds covers
     exact ih some_ (fun z mem => off z (List.mem_cons_of_mem _ mem)) (act_place one (off _ List.mem_cons_self) at_)
+  | known st act acts a a' a'' prior y h out _ here rest ih =>
+    obtain ⟨⟨w, from_, _⟩, _⟩ := acts_back rest some_
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_.1
+    obtain ⟨_, _, one, _⟩ := here v holds covers
+    exact ih some_ (fun z mem => off z (List.mem_cons_of_mem _ mem)) (act_place one (off _ List.mem_cons_self) at_)
 
 end Acts
 
@@ -111,7 +121,7 @@ variable {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness
 
 /-- An edge takes its acts, which the run admits a valuation after, and leaves the
 store, the entry and the places they leave. -/
-theorem step_acts (h : DescribePremises w permits src env start received) {p r : SPt}
+theorem step_acts (h : StaticPremises w permits src env start received) {p r : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
     (step : SymStep (R.symbolic src) (R.derives src) p a before r b after) (valued : Valued R src r b after) :
     ∃ st acts d out, R.stateAt src p = some st ∧ EdgeActs R src p acts r ∧
@@ -147,7 +157,7 @@ theorem step_acts (h : DescribePremises w permits src env start received) {p r :
 
 /-- An edge keeps the entry store, the named constants and the places of the
 roots its acts do not open. -/
-theorem step_stays (h : DescribePremises w permits src env start received) {p r : SPt}
+theorem step_stays (h : StaticPremises w permits src env start received) {p r : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
     (step : SymStep (R.symbolic src) (R.derives src) p a before r b after) (valued : Valued R src r b after) :
     b.entry = a.entry ∧ ConstantsKept (R.setting src).toRelSetting a.store b.store ∧
@@ -159,7 +169,7 @@ theorem step_stays (h : DescribePremises w permits src env start received) {p r 
   exact acts_constants taken some_
 
 /-- And so does a call that returned, with the acts before it and after it. -/
-theorem return_stays (h : DescribePremises w permits src env start received) {p r : SPt}
+theorem return_stays (h : StaticPremises w permits src env start received) {p r : SPt}
     {a a1 a2 b : ArrivalAt (R.setting src)} {before args after : SValuation → Prop}
     (back : SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 r b after)
     (valued : Valued R src r b after) :
@@ -199,14 +209,14 @@ variable {s : StrandId} {act : ActId} {passes : SPt → Prop} {q p : SPt} {visit
   {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
 
 /-- A run admits a valuation wherever it stands. -/
-theorem run_valued (covered : StepStaysCovered) (h : DescribePremises w permits src env start received)
+theorem run_valued (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
     (run : R.Run src p a inputs) : Valued R src p a inputs := by
   obtain ⟨T, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ a inputs
     h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) run
   exact ⟨T, v, state, holds, covers⟩
 
 /-- A stretch keeps the entry store and the named constants. -/
-theorem since_stays (covered : StepStaysCovered) (h : DescribePremises w permits src env start received)
+theorem since_stays (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
     (since : R.Since src s act passes q visited previous earlier ms p a inputs) :
     a.entry = previous.entry ∧ ConstantsKept (R.setting src).toRelSetting previous.store a.store := by
   induction since with
@@ -224,7 +234,7 @@ theorem since_stays (covered : StepStaysCovered) (h : DescribePremises w permits
     exact ⟨settled.1.trans ih.1, constantsKept_trans ih.2 (settled.2.2 T state v holds covers).2⟩
 
 /-- A stretch keeps the place of a root that no edge to a point of it opens. -/
-theorem since_place (covered : StepStaysCovered) (h : DescribePremises w permits src env start received) {x : String}
+theorem since_place (covered : StepStaysCovered) (h : StaticPremises w permits src env start received) {x : String}
     (off : ∀ p r acts, passes r → EdgeActs R src p acts r ∨ CallActs R src p acts r → Shuts acts x)
     (since : R.Since src s act passes q visited previous earlier ms p a inputs) {z : Place}
     (at_ : previous.place x = some z) : a.place x = some z := by

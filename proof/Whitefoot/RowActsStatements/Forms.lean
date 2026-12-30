@@ -154,7 +154,9 @@ is of the steps of the source's rows (`InSource`): a definition the build
 supplies has no edges.
 
 - `goes`: a row at a point that makes no call, after which the strand goes on
-  in the same activation, took an edge to the point it goes on at. Of a row
+  in the same activation, took an edge to the point it goes on at. The
+  execution must still be live. The final return of the entry function
+  keeps its frame but has only an exit, covered by `ends`. Of a row
   that ends scopes or leaves releases, the arrivals agree with
   `Reader.leftView`, and of any other with the machine after the step.
 - `enters`: a strand that waits at the guard of an atomic statement and whose
@@ -166,7 +168,7 @@ supplies has no edges.
 structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.InSource src f.point →
-    ¬ PassesCall (R.symbolic src) (SPt.of f.point) → ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 →
+    ¬ PassesCall (R.symbolic src) (SPt.of f.point) → ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.ended = none → NoneTaken m1 →
       m1.strand? s = some st1 →
       st1.goesOn = some g → g.act = f.act →
       ∀ strand store events c, m.strand? s = some strand →
@@ -281,13 +283,15 @@ def Reader.rowGroup (R : Reader) (src : SourceProgram) (pt : SourcePt) : RowGrou
 /-- `StepsTakeEdges` of the points of one group. A row that is stuck for an
 operation's domain or a subscript reached a site (`stops`), and so did the
 test of a guard (`guards`), which is of the group of atomic statements as the
-step into their block is (`enters`). -/
+step into their block is (`enters`). Host termination can leave a waiting frame in place.
+A guard is tested only while execution is live and no other strand holds an object
+the statement names. -/
 structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) (env : Env)
     (start : EntryStart) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.InSource src f.point → R.rowGroup src f.point = group →
     ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
-    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
-      st1.goesOn = some g → g.act = f.act →
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.ended = none → NoneTaken m1 →
+      m1.strand? s = some st1 → st1.goesOn = some g → g.act = f.act →
       ∀ strand store events c, m.strand? s = some strand →
         execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
         match c with
@@ -307,8 +311,9 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
     m.strand? s = some st → st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
       ∃ inputs, R.RunAtRow src prior s f inputs ∧ R.EdgeTakenBy src m prior s f g m1 st1 m1.view [] inputs
-  guards : group = .sharing → R.Described src env start (m :: prior) → ∀ s st o header seen next why,
+  guards : group = .sharing → m.ended = none → R.Described src env start (m :: prior) → ∀ s st o header seen next why,
     m.strand? s = some st → st.completed = false → st.pending = [] → st.mode = .atomic o header seen next →
+    (∀ y ∈ m.strands, y.id ≠ s → ∀ i ∈ header.held o, i ∉ y.holding) →
     evalTest (header.held o) (header.test (seen.map (·.1))) m.store [] = .error why → stuckOwner why = some .operations →
     R.SiteReached src
 
@@ -316,7 +321,7 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
 forms. -/
 def GroupReachesEdges (group : RowGroup) : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed (GroupTakesEdges group)
 
@@ -327,8 +332,9 @@ def PlainFormsReachEdges : Prop := GroupReachesEdges .plain
 /-- The forms that take values out of what holds them (#2122). -/
 def TakingFormsReachEdges : Prop := GroupReachesEdges .taking
 
-/-- The forms of objects and contexts (#2123). -/
-def SharingFormsReachEdges : Prop := GroupReachesEdges .sharing
+/-- The forms of objects and contexts (#2123). The edge into an atomic block adds
+what the type of the object's state says of it, which `GuardedStatesTyped` gives. -/
+def SharingFormsReachEdges : Prop := GuardedStatesTyped → GroupReachesEdges .sharing
 
 /-- The returns and the propagations, a success of one among them (#2124). -/
 def ReturningFormsReachEdges : Prop := GroupReachesEdges .returning
@@ -343,8 +349,8 @@ does not change it (`FollowsAfter`). The four groups of forms give it
 (`formsReachEdges_of_groups`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
-      ExpressionsTakeActs → OthersAndAtomic →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
+      ExpressionsTakeActs → OthersAndAtomic → GuardedStatesTyped →
       EveryDescribed StepsTakeEdges
 
 end Kernel

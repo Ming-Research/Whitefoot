@@ -59,6 +59,26 @@ theorem reading_quiet (q : PlaceAt) (name : String) : Gives (q.reading (σ := σ
   · exact gives_some rfl
   · exact gives_map (gives_any _) fun _ _ => rfl
 
+theorem forming_quiet (q : PlaceAt) (name : String) (ty : σ.Ty) (how : Option (Tree × MeasureRead)) :
+    Gives (q.forming (σ := σ) name ty how) fun a => allowed a = true := by
+  unfold PlaceAt.forming
+  split
+  · exact gives_some rfl
+  · exact gives_map (gives_any _) fun _ _ => rfl
+
+theorem selecting_quiet (rd : ActReads σ) (name : String) (m set e : Tree) {as bs : List (Act σ)}
+    (p q : PlaceAt) (h : Quiet as) (h' : Quiet bs) :
+    Gives (selectingActs rd name m set e as p bs q) Quiet := by
+  unfold selectingActs
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_quiet _ _ _ _) fun _ one => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_quiet _ _ _ _) fun _ two => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  exact gives_some (quiet_append (quiet_append (quiet_append h (quiet_one one))
+    (quiet_append h' (quiet_one two))) (quiet_cons rfl (quiet_one rfl)))
+
 /-- What the acts of the walks within `fuel` are. -/
 structure WalksQuiet (rd : ActReads σ) (fuel : Nat) : Prop where
   atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Quiet x.1
@@ -85,14 +105,13 @@ theorem walks_quiet (rd : ActReads σ) (ordinary : Ordinary rd) : ∀ fuel, Walk
         · exact gives_none
       · split
         · exact gives_map (ih.run _ _ _) fun _ h => h
-        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          dsimp only
-          split
-          · exact gives_bind (Q := fun a => allowed a = true) (gives_some rfl) fun _ h' =>
-              gives_some (quiet_append h (quiet_one h'))
-          · exact gives_bind (Q := fun a => allowed a = true) (gives_map (gives_any _) fun _ _ => rfl) fun _ h' =>
-              gives_some (quiet_append h (quiet_one h'))
+        · split
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h' => ?_
+            exact gives_bind (selecting_quiet _ _ _ _ _ _ _ h h') fun _ all => gives_some all
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            exact gives_bind (forming_quiet _ _ _ _) fun _ h' => gives_some (quiet_append h (quiet_one h'))
       · exact gives_none
       · rename_i o p _
         intro pair made
@@ -166,9 +185,11 @@ theorem walks_quiet (rd : ActReads σ) (ordinary : Ordinary rd) : ∀ fuel, Walk
         split
         · split
           · split
-            · rename_i one two
-              exact gives_some (quiet_append (ih.atom _ _ _ one) (ih.steps _ _ _ _ two))
             · exact gives_none
+            · split
+              · rename_i one two
+                exact gives_some (quiet_append (ih.atom _ _ _ one) (ih.steps _ _ _ _ two))
+              · exact gives_none
           · split
             · exact gives_none
             · exact gives_none

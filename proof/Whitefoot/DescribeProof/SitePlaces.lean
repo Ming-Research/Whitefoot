@@ -139,12 +139,12 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- Every machine of an execution holds references only to bindings above the
 one that holds them. -/
-theorem stores_local (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last)
-    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) : ∀ n ∈ ms, Lineage.Roots n.store := by
+theorem stores_local {ms : List (Machine SourcePt)}
+    (rows : ∀ n ∈ ms, RowsStayLocalIn (R.started src start received) env n) (ex : Execution (R.started src start received) env ms) : ∀ n ∈ ms, Lineage.Roots n.store := by
   intro n hn
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem hn
   have reach := newest_reached (execution_suffix ms n earlier ex ⟨later, eq.symm⟩)
-  exact (PlacesAbove.along (rows n) reach (.refl _)).1.1.roots
+  exact (PlacesAbove.along (rows n hn) reach (.refl _)).1.1.roots
 
 /-- Each root an arrival places is at a binding above the origin of the
 activation it is read in. -/
@@ -275,8 +275,8 @@ end Reading
 
 /-- At these phases only the first read or move can ask for a slot,
 and that slot holds the whole result of the preceding call. -/
-theorem early_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
-    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7) :
+private theorem slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7 ∨ pt.phase = 11) :
     hiddenSlots prm sp source c row pt act =
       (match row with
       | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
@@ -301,6 +301,30 @@ theorem early_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
       rfl
     · rfl
   · rfl
+
+/-- At these phases only the first read or move can ask for a slot,
+and that slot holds the whole result of the preceding call. -/
+theorem early_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7) :
+    hiddenSlots prm sp source c row pt act =
+      (match row with
+      | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | _ => []) :=
+  slots_kept (by omega)
+
+open FirstReads in
+/-- A row at a phase no value of the statement is kept to, but for a call's
+result, lists no slot of an earlier row where it does not begin by taking
+that result. -/
+theorem no_slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7 ∨ pt.phase = 11)
+    (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
+    hiddenSlots prm sp source c row pt act = [] := by
+  rw [slots_kept (by omega)]
+  cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
 
 open FirstReads in
 /-- A row at a phase no value of the statement is kept to, but for a call's

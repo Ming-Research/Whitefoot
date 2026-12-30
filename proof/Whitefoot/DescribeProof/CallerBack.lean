@@ -32,15 +32,15 @@ theorem ended_reference {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st) :
     ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p → (∀ x, p.root ≠ .binding k.act x) →
       ∀ v, u.get? p = some v → v.targets.isNone = false → p = Place.binding g.readAct r.1 := by
-  obtain ⟨_, origin⟩ := RootPlaces.placed_at h covered free before running stack
+  obtain ⟨_, origin⟩ := RootPlaces.placed_at (h.lands free before.execution) covered before running stack
   let Q := w.realized src env start received
-  have owned : Q.Reached n := (Others.owned_reached h free run.1).1
+  have owned : Q.run.Reached n := (h.runsAt free run.1).source
   intro r mem p loc away v get ref
   have root := reference_whole get ref
   cases targets : v.targets with
   | none => rw [targets] at ref; cases ref
   | some ts =>
-    obtain ⟨a, x, eq⟩ := StackOrder.referenceAfterRow (R := Q) owned run ran root targets
+    obtain ⟨a, x, eq⟩ := StackOrder.referenceAfterRow (R := Q.run) owned (Realized.run_running.mpr run) ran root targets
     rcases origin.roots st state r mem p loc with own | ⟨o, _, rfl⟩ | ⟨z, points⟩
     · exact own
     · cases eq
@@ -48,7 +48,7 @@ theorem ended_reference {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       have ne : a ≠ k.act := fun same => away x (by rw [eq, same])
       rw [eq] at root
       obtain ⟨old, us, there, was, _⟩ :=
-        (FrameSteps.row_holds (R := Q) owned run ran s ne).1 x t ⟨v, ts, root, targets, .inl sel⟩
+        (FrameSteps.row_holds (R := Q.run) owned (Realized.run_running.mpr run) ran s ne).1 x t ⟨v, ts, root, targets, .inl sel⟩
       have pointed := (origin.given z p points).1
       have more : Parameters.Pointed Q strand.holding g.readAct (g' :: callers) ⟨p.root, []⟩ :=
         { reaches := pointed.reaches
@@ -58,7 +58,7 @@ theorem ended_reference {R : Reader} {w : Witness R} {permits : HostPermits} {sr
           bindings := fun a x at_ => (pointed.bindings a x at_).imp_right fun ⟨x, mem, rest⟩ =>
             ⟨x, List.mem_cons_of_mem _ mem, rest⟩
           constants := pointed.constants }
-      have none_ := Parameters.pointed_owned owned run frames more (v := old)
+      have none_ := Parameters.pointed_owned owned (Realized.run_running.mpr run) frames more (v := old)
         (by rw [Store.get?_root, eq]; exact there)
       rw [none_] at was
       cases was
@@ -102,11 +102,11 @@ structure CallerBack (R : Reader) (src : SourceProgram) (m atEnd : Machine Sourc
 /-- A place the caller may name, at an object its strand holds, is one the
 callee's end leaves. -/
 private theorem reachable_kept {s : StrandId} {a k : ActId} {holding : List ObjId} (mine : a.1 = s)
-    (higher : a.2 < k.2) {r : Root} (near : ExitFacts.accessible a r) (held : ExitFacts.stateHeld holding r) :
+    (higher : a.2 < k.2) {r : Root} (near : ExitFacts.accessible ActOrder.machine a r) (held : ExitFacts.stateHeld holding r) :
     KeptRoot s holding k r := by
-  refine ⟨readable_of_accessible mine r near held, fun y eq => ?_⟩
+  refine ⟨readable_of_accessible (ord := .machine) mine r near held, fun y eq => ?_⟩
   rw [eq] at near
-  exact Nat.not_le_of_lt higher near.2
+  exact Nat.not_le_of_lt higher near.le
 
 theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
@@ -149,23 +149,23 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     exact List.suffix_cons _ _
   have reachN := newest_reached (execution_suffix (m :: prior) n later ex subN)
   let Q := w.realized src env start received
-  have ownedN : Q.Reached n := (Others.owned_reached h free reachN).1
+  have ownedN : Q.run.Reached n := (h.runsAt free reachN).source
   have liveN : n.ended = none := RootsLive.runs_before ex ready.1 subN
   have runN : RunningFrame (R.started src start received) env n s under k :=
     ⟨reachN, liveN, runningN, dueN, modeN, _, stackN⟩
   have apart : g.act ≠ k.act := fun eq => Nat.ne_of_lt higher (congrArg Prod.snd eq)
   have quietRow : FrameSteps.Quiet g.act n.trace atEnd.trace := by
     rw [endEq]
-    exact FrameSteps.row_quiet (R := Q) ownedN runN ran s apart
+    exact FrameSteps.row_quiet (R := Q.run) ownedN (Realized.run_running.mpr runN) ran s apart
   have loggedEnd : ExitHistory.Logged atEnd.store atEnd.trace := by
     obtain ⟨_, n', later', _, _, ret, _⟩ := kept.ends.returns
     have reach' := newest_reached (execution_suffix (m :: prior) n' later' ex
       (ret.before.trans (List.suffix_cons m prior)))
     obtain ⟨_, _, ran', eq⟩ := ret.row
     rw [eq, Machine.afterRow_store]
-    exact row_logged h free reach' ret.ready ret.running ran'
+    exact row_logged (h.runsAt free reach') ret.ready ret.running ran'
   have own : f.readAct = g.act := row.own.symm.trans here.own
-  have mine : g.act.1 = s := ready_own h free (newest_reached beforeCall.execution) here.ready
+  have mine : g.act.1 = s := ready_own (h.runsAt free (newest_reached beforeCall.execution)).toLandsAt here.ready
   have mineF : f.readAct.1 = s := by rw [own]; exact mine
   have original := caller_roots h.laws rootless wf formed
   have readable := caller_kept_root h free beforeCall.execution others here higher held
@@ -174,7 +174,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     rw [kept.same.2.1, at_.place]
   refine ⟨under.holding, own, mine, higher, ?_, kept.history, fun _ mem => (List.mem_filter.1 mem).1,
     kept.kept under running, size, puts, ⟨M, o, o', trace⟩,
-    ExitHistory.recordedAt (Others.owned_reached h free reach).1, loggedEnd,
+    ExitHistory.recordedAt (h.runsAt free reach).source, loggedEnd,
     arguments_trace h free ex ready arrives row kept.ends, BoundRoots.return_quiet h free ex ready arrives row kept.ends,
     ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro x plain
@@ -201,7 +201,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       r' prev p loc v get ref
   · intro x v get valid q mem
     rw [← own] at get valid
-    have near := Arrivals.stores_within h free ex m List.mem_cons_self f.readAct x v get q mem
+    have near := Arrivals.stores_within (h.lands free ex) ex m List.mem_cons_self f.readAct x v get q mem
     have obj := ready_held h free reach ready found x v get valid q mem
     rw [holding] at obj
     rw [own] at near
@@ -218,7 +218,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
         rwa [targets] at this
       obtain ⟨i, _, last, _⟩ := loggedEnd (.binding g.act x) v ts get targets
       have bounded := BoundRoots.return_within h free ex kept.ends x i ts v.support last
-      have near : ExitFacts.accessible g.act q.root := mem.elim (bounded.1 q) (bounded.2 q)
+      have near : ExitFacts.accessible ActOrder.machine g.act q.root := mem.elim (bounded.1 q) (bounded.2 q)
       refine reachable_kept mine higher near ?_
       cases root : q.root with
       | state o =>
@@ -238,8 +238,8 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       rw [stackN]
       exact List.mem_cons_self
     rw [← savedN] at hd
-    have near := OtherRoots.dest_readable (R := Q) ownedN liveN mem top hd
+    have near := OtherRoots.dest_readable (R := Q.run) ownedN liveN mem top hd
     rw [ExitOthers.strand_id runningN] at near
-    exact ⟨near, (StackOrder.destsBelow (R := Q) ownedN mem k top d hd).2⟩
+    exact ⟨near, fun x eq => Nat.lt_irrefl _ ((StackOrder.destsBelow ownedN mem k top d hd).2 k.act x eq)⟩
 
 end Kernel.DescribeProof

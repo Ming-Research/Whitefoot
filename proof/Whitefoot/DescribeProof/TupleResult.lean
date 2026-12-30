@@ -119,8 +119,7 @@ theorem Stands.declare (laws : StateLaws σ) (trace : ReadsTrace σ hist) (S : S
     have stored := OwnWriteTyped.declare_typed (a1 := b') laws S.wf decl cover S.rooted place content.symm stands put
       rfl rfl fresh
     exact ⟨Place.binding act root, place, (congrArg (b.store.put (Place.binding act root)) content).trans put, rfl, rfl,
-      fun _ _ => rfl, OwnWriteTaken.kept_constants put rfl, fresh, stored, by rw [content]; exact changed, rfl,
-      fun q at_ => Option.some.inj (place.symm.trans at_)⟩
+      fun _ _ => rfl, OwnWriteTaken.kept_constants put rfl, fresh, stored, by rw [content]; exact changed, rfl, fun _ loc => Option.some.inj (place.symm.trans loc)⟩
   · refine {
       wf := out.2.wellFormed
       rooted := rooted_more S.wf out.2.wellFormed out.1.kept known S.rooted (fun r mem => ?_) (fun r mem => ?_)
@@ -224,7 +223,7 @@ theorem Stands.read (laws : StateLaws σ) (S : Stands hist act T b t prior) (pla
       (FollowsProof.versionsFollow_val (evalAll_supply v _ batch off) (S.follow v hv cov)) cover
   · obtain ⟨v, batch, _, cov, off, _, _, gives⟩ := from_
     have cov := coversUnder_supply batch off cov
-    obtain ⟨_, content, value⟩ := took _ cov
+    obtain ⟨_, content, value, _⟩ := took _ cov
     have content := (gives _ value).symm.trans content
     refine ⟨content, fun h g hg ht => ?_⟩
     obtain ⟨t0, u0, top, way, made⟩ := RootTypes.value_read laws (wellFormed_iff.1 S.wf) form

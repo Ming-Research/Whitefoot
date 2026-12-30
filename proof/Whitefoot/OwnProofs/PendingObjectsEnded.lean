@@ -11,7 +11,7 @@ first (`Kernel.endOfLife`). A scope exit queues the releases of bindings, as
 does the retirement of an activation, and the release of a value queues only
 ends of life (`OtherStep.release_ended`). So at every machine an execution
 reaches, each such release in any strand's queue names an object whose life
-has ended, and no step brings a dead object back (`OtherStep.deadStays_step`).
+has ended, and no step brings a dead object back (`OtherStep.DeadStays`).
 -/
 
 namespace Kernel.ExitHistory
@@ -130,8 +130,7 @@ variable {C P Ty : Type} {D : ObjId → Prop} {s : StrandId} {p : Pending}
   {m n : Machine P} {st : Strand P} {e : List Effect}
 
 /-- The strand's pending step keeps what is queued. -/
-private theorem Dead.pending [Code C P] {c : C} {env : Env}
-    (path : Reaches c env (Machine.start c) m) {x : Strand P} (hx : x ∈ m.strands)
+private theorem Dead.pending (inv : OtherStep.Inv m) {x : Strand P} (hx : x ∈ m.strands)
     (hxp : x.pending = p :: st.pending)
     (hD : ∀ y : Machine P, y.objects = n.objects → ∀ o, EndedAt y o → D o)
     (h : Dead D m.strands) (rest : QueueEnded D st.pending)
@@ -155,7 +154,7 @@ private theorem Dead.pending [Code C P] {c : C} {env : Env}
       rw [setStrand_strands, endOfLife_strands hy]
       apply h.set
       exact QueueEnded.append
-        (QueueEnded.of_entries (hD y rfl) (OtherStep.endOfLife_ended path hx hxp hy).2) rest
+        (QueueEnded.of_entries (hD y rfl) (OtherStep.endOfLife_ended inv hx hxp hy).2) rest
     · cases step
   | drop act =>
     simp only [pendingStep] at step
@@ -280,8 +279,8 @@ variable [Code C P]
 
 /-- A step of one strand keeps what is queued: it queues the release of an
 object's root only at its end of life. -/
-private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m.strands)
-    (reach : R.Reached m)
+private theorem Dead.strand [DecidableEq Ty] {R : SeqRun C P Ty} {K : Machine P → Prop} (h : Dead D m.strands)
+    (reach : R.ReachedWith K m)
     (hD : ∀ y : Machine P, y.objects = n.objects → ∀ o, EndedAt y o → D o)
     (step : stepStrand R.code R.env m s = .next n e) : Dead D n.strands := by
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape step
@@ -292,7 +291,7 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
     have old := h st mem
     rw [hp] at old
     rw [stepStrand_pending hend hs hc hex hp] at step
-    exact Dead.pending reach.2.2.1 mem
+    exact Dead.pending reach.2.2.1.owes mem
       (st := { st with steps := st.steps + 1, pending := ps }) hp hD h old.tail step
   | nil =>
     rcases shape.mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
@@ -305,11 +304,11 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
       cases hfr : st.frames with
       | nil => simp [hfr] at step
       | cons f callers =>
-        have run : RunningFrame R.code R.env m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, mode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at step
         | ok store es ctl =>
+          have run : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
           obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
           rw [res] at hz
@@ -367,8 +366,8 @@ def PendingObjectsEnded (m : Machine P) : Prop := Dead (EndedAt m) m.strands
 the root of an object in any strand's queue names an object whose life has
 ended. A scope exit queues only releases of bindings, and an end of life ends
 the life of its object before it queues the release of its root. -/
-theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
-    (reach : R.Reached m) : PendingObjectsEnded m := by
+theorem pendingObjectsEnded [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {now : Prop}
+    {K : Machine P → Prop} (reach : R.ReachedOver now K m) : PendingObjectsEnded m := by
   refine reach.invariant (fun m => PendingObjectsEnded m) ?_ ?_
   · intro x hx p w k o hm
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
@@ -376,7 +375,7 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     simp at hm
   intro x y src hr _ h step
   have path := hr.2.2.1
-  have ds := OtherStep.deadStays_step path step
+  have ds := path.deadStays step
   have lifted : Dead (EndedAt y) x.strands := fun t ht => QueueEnded.lift (h t ht) ds
   have hD : ∀ z : Machine P, z.objects = y.objects → ∀ o, EndedAt z o → EndedAt y o := by
     intro z hz o ⟨b, hb, hd⟩
@@ -384,6 +383,13 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     unfold Machine.obj? at hb ⊢
     rw [← hz]
     exact hb
+  cases path.steps step with
+  | shift sh =>
+    unfold PendingObjectsEnded
+    rw [sh.strands, setStrand_strands]
+    refine lifted.set (QueueEnded.of_binding fun _ _ mem => ?_)
+    cases mem
+  | honest step => ?_
   cases src with
   | host =>
     obtain ⟨_, _, _, _, _, _, _, mem, _, _, mode, same⟩ := HostCalls.produced_strands step

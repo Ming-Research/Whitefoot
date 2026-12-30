@@ -8,7 +8,7 @@ import Whitefoot.StateJudgments
 
 For each list `stateRejections` joins, a program whose one missing fact
 refuses exactly that obligation, and the same program with the fact, which
-nothing refuses. A program's lists are compared all eight at once, so a
+nothing refuses. A program's lists are compared all nine at once, so a
 refusal that another judgment gives fails the check too. The derivation is
 the one derivation (`ObligationProblem.derives`).
 
@@ -29,6 +29,7 @@ joins them. -/
 structure Refusals where
   row : Nat := 0
   subscript : Nat := 0
+  payload : Nat := 0
   range : Nat := 0
   exit : Nat := 0
   invariant : Nat := 0
@@ -50,6 +51,7 @@ structure Judged where
 prelude's variants and of a propagation's outcome. -/
 def paramsFor (handles : List (String × String)) : RowParams :=
   { FirstCaseCorners.releasing handles with
+    measure := Fixture.measuring.measure
     callee := fun src path =>
       match firstCaseParams.callee src path with
       | .unresolved _ => Fixture.callee src path
@@ -62,6 +64,7 @@ def refusalsOf {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) (c
     (derives : State σ → Obligation → Bool) : Refusals :=
   { row := (rowRejections sp c derives).length
     subscript := (subscriptRejections c derives).length
+    payload := (payloadRejections c derives).length
     range := (rangeRejections c derives).length
     exit := (exitRejections sp src c derives).length
     invariant := (invariantRejections c derives).length
@@ -356,6 +359,53 @@ def stopsAtDivision (j : Judged) : Bool :=
 #eval FirstCaseCorners.expectNone "a guard's division" <|
   FirstCaseCorners.problem (guards.map stopsAtDivision == [true, false]) "the runs stop otherwise"
 
+/-! ## Payload steps
+
+A payload step newly written needs the variant [REF-1]. -/
+
+/-- A program of a function with a parameter `p` or more, over an enum. -/
+def ofChoice (sig : String) (body : List String) : String := fnProgram sig [] body (decls := choiceDecl)
+
+/-- `match` on `e`, the arm `Taken` running `taken`, the other returning. -/
+def whereTaken (e : String) (taken : List String) (binders : String := "..") : List String :=
+  [s!"match {e} \{", "  Missing() => {", "    return 0_u64;", "  }", s!"  Taken({binders}) => \{"] ++ taken.map ("    " ++ ·) ++ ["  }", "}"]
+
+def byValue := "of(c: Choice) -> r: u64 pure"
+def byRef := "of(p: &Choice) -> r: u64 reads(p)"
+def written := "of(p: &Choice) -> r: u64 reads(p), writes(p)"
+
+def payloads : List Judged := [
+  { what := "a payload read with no variant known", text := ofChoice byValue ["return c.Taken.amount;"], refused := { payload := 1 } },
+  { what := "a payload read in the arm", text := ofChoice byValue (whereTaken "c" ["return c.Taken.amount;"] ++ []) },
+  { what := "a payload read in the other arm",
+    text := ofChoice byValue ["match c {", "  Missing() => {", "    return c.Taken.amount;", "  }", "  Taken(..) => {", "    return 0_u64;", "  }", "}"],
+    refused := { payload := 1 } },
+  { what := "a payload read after the match", text := ofChoice byValue (whereTaken "c" [] ++ ["return c.Taken.amount;"]) },
+  { what := "a payload of a referent with no variant known", text := ofChoice byRef ["return p^.Taken.amount;"], refused := { payload := 1 } },
+  { what := "a payload of a referent in the arm", text := ofChoice byRef (whereTaken "p^" ["return p^.Taken.amount;"]) },
+  { what := "a payload borrowed in the arm", text := ofChoice byRef (whereTaken "p^" ["let x = &p^.Taken.amount;", "return x^;"]) },
+  { what := "an arm's reference read in the arm", text := ofChoice byRef (whereTaken "p^" ["return a^;"] "amount: a, ..") },
+  { what := "a payload written, then another read",
+    text := ofChoice written (whereTaken "p^" ["set p^.Taken.amount = 1_u64;", "return p^.Taken.spare;"]) },
+  { what := "a payload read after its enum is written",
+    text := ofChoice written (whereTaken "p^" ["set p^ = Missing();", "return p^.Taken.spare;"]), refused := { payload := 1 } },
+  { what := "a payload read in a loop in the arm",
+    text := ofChoice byRef (whereTaken "p^" ["let k = 0_u64;", "for (i in 0_u64..2_u64) {", "  set k = p^.Taken.amount;", "}", "return k;"]) },
+  { what := "a payload written in a loop in the arm",
+    text := ofChoice written (whereTaken "p^" ["for (i in 0_u64..2_u64) {", "  set p^.Taken.amount = i;", "}", "return 0_u64;"]) },
+  { what := "a payload of an element", text := ofChoice "of(v: &Array<Choice, 2>, i: u64) -> r: u64 reads(v)"
+      (["if i >= 2_u64 {", "  return 0_u64;", "}"] ++ whereTaken "v^[i]" ["return v^[i].Taken.amount;"]) },
+  { what := "matching one element gives no variant for its neighbour",
+    text := ofChoice "of(v: &Array<Choice, 2>) -> r: u64 reads(v)"
+      (whereTaken "v^[0_u64]" ["return v^[1_u64].Taken.amount;"]), refused := { payload := 1 } },
+  { what := "a payload through a reference bound again", text := ofChoice "of(p: &Choice, q: &Choice) -> r: u64 reads(p), reads(q)"
+      (["let x = p;", "set x = q;"] ++ whereTaken "x^" ["return x^.Taken.amount;"]) },
+  { what := "a payload through a reference to either of two",
+    text := ofChoice "of(p: &Choice, q: &Choice, k: u64) -> r: u64 reads(p), reads(q)"
+      (["let x = p;", "if k >= 1_u64 {", "  set x = q;", "}"] ++ whereTaken "x^" ["return x^.Taken.amount;"]) }]
+
+#eval FirstCaseCorners.expectNone "what a payload step asks" (payloads.flatMap (·.problems))
+
 #eval FirstCaseCorners.expectNone "what a state refuses" ((functions ++ objects ++ guards).flatMap (·.problems))
 
 /-! ## What is not read is refused -/
@@ -376,5 +426,100 @@ def unreadable : Option (List SiteFault × List SiteFault) := do
 #guard match unreadable with
   | some ([.unread _], [.noState]) => true
   | _ => false
+
+/-! ## A measure only a requirement knows [OP-4]
+
+`requires i < r^.len` publishes the length of the referent's version and not its
+elements, so the version's measure is known where its value is not read. The same
+holds for the count of a window's pages, `pages.len`. The setting is the source's
+with no length fixed by a type, so an array stands there as a window does: its
+length is its value's own, and it has a page count too. -/
+
+/-- The setting in which no measure is fixed by its type and each type with a
+length has a page count. -/
+def windows : StateSetting :=
+  let source := sourceStateSettingOf {}
+  { source with
+    measureFacts := fun _ _ _ _ => []
+    hasMeasure := fun ty m => source.hasMeasure ty "len" && (m == "len" || m == "pages.len") }
+
+/-- What the function requires of the measure `m` of `r^`: that `i` is below
+it, that it is not zero, which makes it known and does not bound `i`, or
+nothing. -/
+inductive WindowRequirement where
+  | bound
+  | nonempty
+  | nothing
+
+def WindowRequirement.clauses (m : String) : WindowRequirement → List Stated
+  | .bound => [.rel (.cmp .lt (.name "i") (.measure (.deref (.name "r")) m))]
+  | .nonempty => [.rel (.cmp .lt (.lit 64 false 0) (.measure (.deref (.name "r")) m))]
+  | .nothing => []
+
+inductive WindowVerdict where
+  | accepted
+  | missingBound
+  | unread
+  | other
+  deriving DecidableEq, Repr
+
+/-- What `judge` finds in the entry state of a function whose row is pure and
+that has the requirement, with whether the state reads the referent's value and
+whether it knows the measure. The one missing bound is a strict bound by `m`. -/
+def windowVerdict (m : String) (judge : State windows → List SiteFault) (required : WindowRequirement) :
+    Option (Bool × Bool × WindowVerdict) := do
+  let ref ← refTy (.array .u64 3)
+  let sig : EntrySig windows :=
+    { fn := "f", params := [("r", ref, true), ("i", Whitefoot.Ty.int .u64, false)], ctx := {},
+      contract := { params := ["r", "i"], result := "result", ensures := [],
+                    requires := required.clauses m } }
+  let st := stateAtEntry windows sig
+  let verdict : WindowVerdict := match judge st with
+    | [] => .accepted
+    | [.obligation (.entails [] (.rel (.cmp .lt _ (.measure _ k))))] => if k == m then .missingBound else .other
+    | [.unread _] => .unread
+    | _ => .other
+  return (st.versionRead "r^" [], st.measureKnown "r^" [] m, verdict)
+
+/-- The subscript of `r^` by the parameter `i`. -/
+def windowSubscript : WindowRequirement → Option (Bool × Bool × WindowVerdict) :=
+  windowVerdict "len" fun st =>
+    judgeSubscripts (ObligationProblem.derives (σ := windows)) st [.read "k" "i" []]
+      ⟨.root "r^", [.index "k"]⟩
+
+/-- The same subscript through `p`, a local copy of the reference `r`. -/
+def referenceSubscript : WindowRequirement → Option (Bool × Bool × WindowVerdict) :=
+  windowVerdict "len" fun st =>
+    judgeSubscripts (ObligationProblem.derives (σ := windows)) st [.read "p" "r" [], .read "k" "i" []]
+      ⟨.through "p", [.index "k"]⟩
+
+/-- The page of `r^` that the parameter `i` selects. -/
+def pageSelection : WindowRequirement → Option (Bool × Bool × WindowVerdict) :=
+  windowVerdict "pages.len" fun st =>
+    judgeRange (ObligationProblem.derives (σ := windows)) (st.applyAll [.read "k" "i" []]) "r^" [] (.page "k")
+
+/-- The problems of a use that is accepted where its bound is required, that
+owes exactly this bound where the measure is known and does not bound the
+index, and whose verdict is `unknown` where nothing names the measure. -/
+def windowProblems (what : String) (unknown : WindowVerdict)
+    (use : WindowRequirement → Option (Bool × Bool × WindowVerdict)) : List String :=
+  FirstCaseCorners.problem (use .bound == some (false, true, .accepted))
+    s!"{what}, bound required: {repr (use .bound)}" ++
+  FirstCaseCorners.problem (use .nonempty == some (false, true, .missingBound))
+    s!"{what}, only the measure known: {repr (use .nonempty)}" ++
+  FirstCaseCorners.problem (use .nothing == some (false, false, unknown))
+    s!"{what}, nothing required: {repr (use .nothing)}"
+
+#eval FirstCaseCorners.expectNone "a length only a requirement knows"
+  (windowProblems "a subscript" .missingBound windowSubscript)
+
+-- A read through a reference has no value where the state knows nothing of the
+-- place it names, so nothing states the bound there and the use is refused as
+-- unread.
+#eval FirstCaseCorners.expectNone "a length only a requirement knows, through a reference"
+  (windowProblems "a subscript through a reference" .unread referenceSubscript)
+
+#eval FirstCaseCorners.expectNone "a page count only a requirement knows"
+  (windowProblems "a page selection" .missingBound pageSelection)
 
 end StateJudgmentsProbe

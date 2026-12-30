@@ -18,7 +18,7 @@ open PlaceReads FirstAccess in
 /-- A whole binding read by the row of a begin either holds an owned value
 or has a valid holder in the input state of this node, whichever of the
 statement's handles the read is for. -/
-theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem resolution_holder (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])
@@ -41,7 +41,8 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirState
   obtain ⟨I⟩ := inside_at d headers named states (partBoundariesHold C P Ty d named) split (by omega)
   have cases_ : Handles d.widths d.context (d.after []) (.atomicBegin n p guard) left sa
       (h.targets = none ∨ FirstEvent.Valid (d.after []).holders x) :=
-    { writes := by
+    { words := fun _ _ _ same => by cases same
+      writes := by
         rintro ⟨write, _⟩
         exact absurd ((matched_kind T.matched).1.trans write) read.kind
       operands := by
@@ -55,10 +56,7 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirState
         ((bare_usable I eq count reads ready parts named).reads_named read T mem).imp_right And.left
       takes := by
         rintro q kind mark _ ready parts named reads rfl
-        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp))
-      words := by
-        rintro _ _ _ made
-        cases made }
+        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp)) }
   exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
     (fun _ _ h => by cases h) eq cases_
 
@@ -66,12 +64,13 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirState
 valuation of the waiting machine need not be the earlier valuation. -/
 theorem waiting_holder (d : RowPart C P Ty) {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
-    (reach : d.R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
+    {now : Prop} {K : Machine P → Prop} (reach : d.R.ReachedOver now K m) (agreed : d.R.AgreedRun m)
+    (live : m.ended = none) (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next) (hf : st.frames = f :: callers)
     (point : f.point = d.f.point) {x : String} (valid : FirstEvent.Valid d.input.holders x) :
     Kernel.refValid m.trace (.binding f.act x) = true := by
   obtain ⟨fn, j, _, _, a, _, _, _, _, _, at_, _, _, state, _, agree, _⟩ :=
-    GuardReads.waiting_frame reach live hs hp hm hf
+    GuardReads.waiting_frame reach agreed live hs hp hm hf
   rw [point, d.point] at at_
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj at_)
   rw [d.state] at state

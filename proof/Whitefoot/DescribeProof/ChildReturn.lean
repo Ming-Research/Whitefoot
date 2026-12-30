@@ -88,7 +88,7 @@ theorem finished [Code C P] {c : C} {from_ : StepSource}
     obtain ⟨_, ⟨x, found, active⟩, _⟩ := stepStrand_next_shape raw
     have here : y ∈ u.strands := by rw [eq] at mem; exact mem
     have moves := (strand_moves (new := fun _ => True) found (fun _ _ _ _ _ => trivial) raw y here).resolve_left fresh
-    obtain ⟨move, toX⟩ := moves.resolve_right fun born => by
+    obtain ⟨move, toX, _⟩ := moves.resolve_right fun born => by
       obtain ⟨_, _, _, _, _, single, _⟩ := born
       rw [empty] at single
       cases single
@@ -114,7 +114,7 @@ theorem finished [Code C P] {c : C} {from_ : StepSource}
     have moved := (control_ran (c := c) (new := fun _ => True) (st := { x with steps := x.steps + 1 }) stack
       mode ⟨_, _, _, _, row⟩ (fun _ _ => trivial) control y there).resolve_left new_
     obtain ⟨move', _⟩ := moved.resolve_right fun born => by
-      obtain ⟨_, _, _, _, _, single, _⟩ := born
+      obtain ⟨_, _, _, _, _, single, _⟩ := born.1
       rw [empty] at single
       cases single
     obtain ⟨rs, rfl⟩ := last_row move' empty
@@ -166,7 +166,7 @@ theorem returned (h : DescribePremises w permits src env start received)
       · exact ends.last z tail shorter size
     obtain ⟨rows, settle⟩ := JoinStarts.code_kept h
     have owed := Owing.all rows settle (newest_reached before)
-    have agreed := (Others.owned_reached h free reach).1
+    have agreed := (h.runsAt free reach).source
     have empty := ((reached_strands agreed.1 agreed.2.2.1).2.2 y mem).done done_
     obtain ⟨under, k, store, events, rs, ready, found, single, target, ran, value⟩ :=
       finished step (fun z hz toZ => ((owed z hz).result (by rw [toZ]; rfl)).2) mem old to_ done_ empty

@@ -108,8 +108,9 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
     (takes : BodyTakesResult R src m prior) : BodyGoesOn R src m prior := by
   intro s f ready arrives made earlier g strand store events entry given dests resume row passes
   have before := soFar_before so row.before
-  have plain := Others.ready_plain h free (newest_reached before.execution) row.ready
-  obtain ⟨z, fn, t, st0, _, here⟩ := here_of h covered free before (so.before _ row.before) row.ready
+  have runs := h.runsAt free (newest_reached before.execution)
+  have plain := Others.ready_plain runs row.ready
+  obtain ⟨z, fn, t, st0, _, here⟩ := here_of runs covered (so.before _ row.before) row.ready
     (SiteCode.has_of_ran h.contexts.sites plain row.row)
   have eq : z = strand := Option.some.inj (here.at_.symm.trans row.running)
   subst z

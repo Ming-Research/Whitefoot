@@ -212,8 +212,8 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     | cons m0 before => exact (execution_tail ex).2
   obtain ⟨r, record, lastPoint, recordMade⟩ := record_left exPrior
     (show LeftFrom prior s f.readAct made earlier g from ⟨row.before, row.ready, row.own, row.last⟩)
-  have plainF := ready_plain h free (newest_reached ex) ready
-  have plainG := ready_plain h free (newest_reached (execution_suffix prior made earlier exPrior row.before)) row.ready
+  have plainF := ready_plain (h.runsAt free (newest_reached ex)) ready
+  have plainG := ready_plain (h.runsAt free (newest_reached (execution_suffix prior made earlier exPrior row.before))) row.ready
   have statementG := (SourcePt.reading_plain plainG).2.1
   obtain ⟨r', record', entry', opened', took'⟩ := record_step ex arrives record lastPoint statementG
     (SourcePt.reading_plain plainF).2.1
@@ -255,7 +255,7 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
   intro U atU v hv cover
   obtain rfl := Option.some.inj (stateT.symm.trans atU)
   by_cases headed : (Formed.headerOf e.passed).isSome = true
-  · rw [read_ready h free (newest_reached ex) ready, header_slots h.reads hf live headed dst f.act]
+  · rw [read_ready (h.runsAt free (newest_reached ex)).toLandsAt ready, header_slots h.reads hf live headed dst f.act]
     rfl
   · have cover' := covers_back (Z := ReadUnder (S.applyAll (walkLeaves e c.after).1) b)
       (a := { b with history := hist, took := took }) (a' := R.reading src m prior s f)

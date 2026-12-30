@@ -5,6 +5,10 @@ import Whitefoot.CallProof.MemberLive
 
 namespace Kernel.CallProof
 
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 open Joins RowComparison StrandLocal
 
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
@@ -65,7 +69,7 @@ theorem RowPremises.result_start (R : RowPremises prog c r env ms p)
       exact begun_after R.run begins lt before (running_allocated begins.running)
     have lift : MemberSource prog c env r ms p t y fr.act a → MemberSource prog c env r ms p t y child a :=
       fun source => source.imp_right fun h => ⟨other, h.2⟩
-    rcases result_named R.run lt begins res with ⟨ctl, row, d, mem, rfl⟩ | ⟨d, mem, rfl⟩
+    rcases result_named R.run lt begins res with ⟨ctl, row, d, mem, rfl⟩ | ⟨_, d, mem, rfl⟩
     · obtain ⟨_, _, _, _, at_, _⟩ := beginner R.run R.laid R.paths begins lt
       exact lift <| R.destination_source (a := a) lt qt row at_ before passed mem cov
     · obtain ⟨h, s', z', fr', start, hp, inherit_⟩ := ih
@@ -104,7 +108,7 @@ theorem RowPremises.running_source (R : RowPremises prog c r env ms p)
   · exact .inl ⟨t, s, z, fr, fn, i, f, b, Nat.le_refl _, run, first, at_,
       R.first_operand L lt made early ys fresh run first mine at_ passed (summary first)⟩
   obtain ⟨q, _, _, _, begins, qp, result⟩ := R.result_start (a := a) L passed above
-  rcases R.node_here lt run mine at_ begins qp n s fr.act a made (passed.under above) with res | hit
+  rcases R.node_here lt run mine at_ begins qp n s fr.act a made (passed.under above) with ⟨res, _⟩ | hit
   · exact result (Nat.le_of_lt (begun_later R.run begins qp .self (Nat.le_of_lt lt)
       (running_allocated run))) res
   obtain ⟨hy, hh⟩ := running_mem run
@@ -132,7 +136,7 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     rintro ⟨z, hz, fr, hf, rfl⟩
     exact ⟨z, hz, fr, hf, .self⟩
   rcases R.base_cause lt made named begins hp no (passed.under above) with
-      ⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ | res | ⟨_, dest⟩ |
+      ⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ | ⟨res, _⟩ | ⟨_, dest⟩ |
       ⟨red, now, q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ |
       ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩
   · exact R.running_source L lt made early ys fresh run mine at_ above passed
