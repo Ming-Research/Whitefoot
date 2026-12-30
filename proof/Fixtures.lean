@@ -624,3 +624,4 @@ import Fixtures.SelectionCuts
 import Fixtures.WriteOccurrences
 import Fixtures.WriteReplay
 import Fixtures.WriteSources
+import Fixtures.WriteVisits
