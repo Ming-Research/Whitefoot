@@ -76,7 +76,7 @@ theorem states (real : R.realizes)
     (keeps : R.RowsKeepHandles) (quiet : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
     (waiting : ∃ waits, WaitsFormed waits R.prog)
-    (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true) :
+    (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : R.At m) : R.StatesFitAt m ∧ ReceiversAt R m :=
   have h := arrivalFacts real holds constants keeps quiet exits starts waiting rows plain _ m reach (Nat.lt_succ_self _)
   ⟨h.2.1.contents.toStatesFitAt, h.2.2⟩
