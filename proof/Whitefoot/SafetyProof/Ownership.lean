@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.MemberConclusions
 import Whitefoot.SafetyProof.Start
 
 namespace Kernel
@@ -15,5 +16,14 @@ theorem codeRealizes (accepts : R.Accepts src) (h : OwnershipPremises w src env 
   viewsRealize (Started SiteCode) SourcePt R.BodyTy R.Clause (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src)
     (R.functions src) (R.nodeStates src) w.views w.nodeOf w.ownVal accepts.ownership accepts.calls h.views
     (h.realizes free)
+
+/-- Shared-state fit follows from the same independent ownership inputs
+that give the handle count, up to the first taken launch. -/
+theorem OwnershipPremises.contents (h : OwnershipPremises w src env start received)
+    (accepts : R.Accepts src) (free : RaceFreeRuns (R.started src start received) env) :
+    StateContentsFit (w.realized src env start received) :=
+  InOrder.stateContentsFit_of_realizes (R := w.realized src env start received)
+    (codeRealizes accepts h free) (h.holds free) h.constants (h.handles free) (h.quiet free)
+    (h.walks free) (h.starts free) h.waits (h.types free) h.literals
 
 end Kernel

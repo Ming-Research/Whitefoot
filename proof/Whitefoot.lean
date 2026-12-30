@@ -1058,7 +1058,6 @@ import Whitefoot.OwnProofs.HostWaits
 import Whitefoot.OwnProofs.HostSteps
 import Whitefoot.OwnProofs.HostLeft
 import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.OwnProofs.SharedStateComposition
 import Whitefoot.OwnProofs.SharedStateSteps
 import Whitefoot.OwnProofs.UnheldStates
 import Whitefoot.OwnProofs.CountHost
