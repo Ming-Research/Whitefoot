@@ -793,10 +793,45 @@ def ReadUse.CountAgrees (σ : StateSetting) (contract : Contract) (m : ReadMap)
   ∃ n z e, contractCount σ contract f u.root = some n ∧ m.length u.root = some z ∧
     u.mapped m = some z ∧ g.lookup z = some e ∧ e.held = .owned (.int 64 false n) ∧ e.ty = σ.int 64 false
 
+/-- A substituted index can become defined when a captured count is
+available. The original request still chooses the map leg. Only the
+observations use the new binders and indices. -/
+def ReadUse.SameLeg (u : ReadUse) (t : Term) : Prop :=
+  (∀ b, u.term = .measure (.deref b) "len" ↔ t = .measure (.deref b) "len") ∧
+    (u.term.belowSlot = true → t.belowSlot = true)
+
+theorem ReadUse.sameLeg_self (u : ReadUse) : u.SameLeg u.term :=
+  ⟨fun _ => Iff.rfl, id⟩
+
+def ReadUse.PhysicalAgrees (σ : StateSetting) (m : ReadMap)
+    (f g : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  match u.selection with
+  | none => u.Agrees σ m f g
+  | some early =>
+    ∃ y e ty, u.mapped m = some y ∧ f.lookup u.root = some e ∧
+      σ.refValid f.history e.root = true ∧ σ.referent e.ty = some ty ∧
+      ∀ scope term, u.SameLeg term → ∃ target, g.lookup y = some target ∧
+        ReadUse.selectionAgrees σ m { u with scope, term } f
+          (if early then f.entry else f.now) ty e.held target
+
+theorem ReadUse.PhysicalAgrees.original {σ : StateSetting} {m : ReadMap}
+    {f g : RelFrame σ.toRelSetting} {u : ReadUse} (h : u.PhysicalAgrees σ m f g) :
+    u.Agrees σ m f g := by
+  unfold PhysicalAgrees at h
+  cases sel : u.selection with
+  | none => rw [sel] at h; exact h
+  | some early =>
+    rw [sel] at h
+    obtain ⟨y, e, ty, mapped, found, valid, ref, obs⟩ := h
+    obtain ⟨target, look, agrees⟩ := obs u.scope u.term u.sameLeg_self
+    unfold Agrees
+    rw [sel, mapped]
+    exact ⟨e, ty, target, found, valid, ref, look, agrees⟩
+
 def ContractMapAgrees (σ : StateSetting) (contract : Contract) (m : ReadMap) (s : Stated)
     (f g : RelFrame σ.toRelSetting) : Prop :=
   f.bound = [] ∧ g.bound = [] ∧
-    ∀ u ∈ s.readUses, u.Agrees σ m f g ∨ u.CountAgrees σ contract m f g
+    ∀ u ∈ s.readUses, u.PhysicalAgrees σ m f g ∨ u.CountAgrees σ contract m f g
 
 /-- What the statement of a call's reads asks of one clause of its
 continuation, with the variant its route names: where the return frame's

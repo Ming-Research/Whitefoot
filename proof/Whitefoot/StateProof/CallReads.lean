@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.Selections
+import Whitefoot.DescribeProof.ClauseReads.Shape
 import Std.Data.String.ToNat
 
 /-!
@@ -2021,6 +2021,8 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
     cases hsel : u.selection with
     | none =>
       left
+      unfold ReadUse.PhysicalAgrees
+      rw [hsel]
       refine name_agrees C Fm hargs ⟨hrname, hrty, W, hheld, hWt⟩ hheld hresult k2 k4 hsel ?_ ?_ a'.history
       · rcases hok with h | ⟨_, h⟩
         · exact Or.inl h
@@ -2039,19 +2041,29 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
       case inr =>
         exact Or.inr (count_agrees hs param free fresh count hy (selected u huR) a'.entry a'.store a'.history)
       left
-      obtain ⟨e, ty, W0, he, hvalid, hty, hW0, hmatch, hbind⟩ := available_selection hsel hav
+      unfold ReadUse.PhysicalAgrees
+      rw [hsel]
+      obtain ⟨e, ty, _, he, hvalid, hty, _⟩ := available_selection hsel hav
+      refine ⟨y, e, ty, hy, he, hvalid, hty, fun scope term leg => ?_⟩
+      have av := available_reindexed hl hav scope term
+      obtain ⟨e0, ty0, W0, he0, _, hty0, hW0, hmatch, hbind⟩ :=
+        available_selection (u := { u with scope, term }) hsel av
+      have eq : e0 = e := Option.some.inj (he0.symm.trans he)
+      subst e0
+      have eq : ty0 = ty := Option.some.inj (hty0.symm.trans hty)
+      subst ty0
       have M := selected u huR at0 hsel e ty he hty (by
         intro x hx
         rw [hx] at hmatch
         exact hmatch)
       have hW1 : captureContents ((fun b : Bool => if b then a.store else a'.store) at0) e.held = some W0 := by
         cases at0 <;> exact hW0
-      obtain ⟨e', h4, h5⟩ := selection_agrees (S := fun b : Bool => if b then a.store else a'.store) (target := ty) hs k3 huR
-        hsel hy hW1 hmatch hbind M (fun _ h => nomatch h) a'.entry a'.store a'.history
-      unfold ReadUse.Agrees
-      rw [hsel, hy]
-      refine ⟨e, ty, e', he, hvalid, hty, h4, ?_⟩
+      obtain ⟨e', h4, h5⟩ := selection_agrees (S := fun b : Bool => if b then a.store else a'.store)
+        (target := ty) hs k3 huR hsel hy hW1 hmatch scope term leg hbind M
+        (fun _ h => nomatch h) a'.entry a'.store a'.history
+      refine ⟨e', h4, ?_⟩
       cases at0 <;> exact h5
+
 /-- **The reads of a call's continuation agree with the frame of its return**
 (`CallReadMapAgrees`), where the transfers keep states well formed. -/
 theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallReadMapAgrees := by
