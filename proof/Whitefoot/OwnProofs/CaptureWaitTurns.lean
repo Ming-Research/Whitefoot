@@ -144,7 +144,8 @@ theorem WaitingOn.resume [PointReading P]
     (same : ∀ a v w, (a, v) ∈ rs → (a, w) ∈ rs → v = w) :
     ∃ k next, d.R.nodeOf p = some (d.fn, k) ∧
       Account d.R.toRealized (ms (i+1)) d.f.act (Arrived d k G entry next) rs next ∧
-      Advances d.R.toRealized (ms i) (ms (i+1)) d.f.act (d.R.val d.m d.f) next := by
+      Advances d.R.toRealized (ms i) (ms (i+1)) d.f.act (d.R.val d.m d.f) next ∧
+      d.f.act ∉ CapturePrefix.waitingActs (ms (i+1)) := by
   obtain ⟨_, _, _, look, wait⟩ := history.current
   have after := before.tail step
   rw [turn] at step
@@ -155,6 +156,9 @@ theorem WaitingOn.resume [PointReading P]
   · cases again.mode with
     | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
   · have top : { f with point := p } ∈ z.frames := by rw [frames]; exact List.mem_cons_self
-    exact saved.land (m := ms i) free after hit top act wait.edge wf shape fresh same
+    obtain ⟨k, next, point, account, update⟩ :=
+      saved.land (m := ms i) free after hit top act wait.edge wf shape fresh same
+    have active := running_active (R := d.R) free after hit run frames
+    exact ⟨k, next, point, account, update, by rw [← act]; exact active⟩
 
 end Kernel.CaptureArrival

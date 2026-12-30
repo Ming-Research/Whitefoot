@@ -865,6 +865,7 @@ import Whitefoot.OwnProofs.CaptureRenewal
 import Whitefoot.OwnProofs.CaptureRun
 import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.OwnProofs.CaptureWaitTurns
+import Whitefoot.OwnProofs.CaptureDelayed
 import Whitefoot.OwnProofs.CaptureHostEdits
 import Whitefoot.OwnProofs.Continuing
 import Whitefoot.OwnProofs.TargetIdentities
