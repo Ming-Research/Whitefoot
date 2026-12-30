@@ -150,6 +150,20 @@ example : ¬ coveredBy 0 := by
   obtain rfl := List.mem_singleton.mp selected
   exact Bool.false_ne_true covers
 
+-- A field followed by a page is complete up to the field. A saved
+-- prefix with the same field has no complete alternative.
+example {σ : StateSetting} (st : State σ) (t : RefTarget) (loc : HeaderLoc) :
+    HostCalls.FieldWrite st { t with path := [.field "data"], capture := .page "i" } { path := [] } ∧
+    ¬ HostCalls.FieldWrite st { t with path := [.field "data"], capture := .saved loc } { path := [] } := by
+  constructor
+  · refine ⟨[.field "data", .page "i"], List.mem_cons_self, ?_⟩
+    intro steps code
+    obtain rfl : steps = [] := (Option.some.inj code).symm
+    exact List.prefix_refl _
+  · rintro ⟨known, mem, _⟩
+    change (known, true) ∈ [([RStep.field "data"], false)] at mem
+    cases List.mem_singleton.mp mem
+
 end CallerField
 
 -- A caller write covers a descendant of the saved place, even when

@@ -163,12 +163,14 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
         (made :: earlier))
     (namesAtStart : HostNameStart st pre (R.reading src made earlier s g) inputs)
     {params : List (RootEntry (R.setting src).toRelSetting)}
+    (returned : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll pre) info v params)
     (writers : let state := st.applyAll pre
       ∀ v, out v → CoversUnder (R.setting src) state a1 v →
       ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
       ∀ x, info.actualWrite state.canon (e.name, region) = some x →
       ∀ t, chosenTargets state v x = [t] → ∀ d, state.formal? t.root = some d →
-        ¬ RootWrite state t x.2 → HostCallerCoverage w src made g d e.held ∨
+        ¬ RootWrite state t x.2 → ¬ FieldWrite state t x.2 → HostCallerCoverage w src made g d e.held ∨
           (∀ p ∈ heldPlaces e.held, attributedWrite state a1 t.root p = true)) :
     HostWriteSources (R := R) (src := src) st pre (R.reading src made earlier s g) inputs info a1 out params := by
   obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
@@ -183,13 +185,35 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
   have write : x ∈ callWrites (R.setting src) info (st.applyAll pre).canon :=
     List.mem_filterMap.mpr ⟨_, listed, actual⟩
   have chosen : t ∈ chosenTargets (st.applyAll pre) v x := by rw [only]; exact List.mem_cons_self
-  obtain ⟨empty, whole⟩ := host_writer h covered free (soFar_before so row.before) row.ready at_ write
+  obtain ⟨empty, field, whole⟩ := host_writer h covered free (soFar_before so row.before) row.ready at_ write
     (List.mem_filter.mp chosen).1 formal
   refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready reach filled cuts edge
     (CallWriteApart.formed_roots formed) (unplaced_kept at_.taken ⟨v, hv⟩).2.1 hv cov formal (fun _ => empty) ?_
   by_cases forced : RootWrite state t x.2
   · exact Or.inl (whole forced)
-  · exact Or.inr (attr forced)
+  right
+  by_cases fields : FieldWrite state t x.2
+  · left
+    refine ⟨t, rfl, ?_, field forced fields⟩
+    have origin : Origin R src made earlier s g.readAct (SPt.of g.point) st
+        (R.reading src made earlier s g) inputs :=
+      .inr ⟨g, rfl, rfl, .point st inputs at_.state ⟨_, at_.traced, .inl rfl⟩⟩
+    obtain ⟨caller, hg, name, _⟩ := origin_row h covered free (soFar_before so row.before) origin
+    obtain ⟨r, lookup, eq⟩ := Returns.actual_ref (st := state) actual
+    have operand := (run_call_operands h.static hg (traced_run at_.traced) name at_.into at_.state
+      at_.taken v hv cov e.name r (mem_of_lookup _ lookup)).2
+    have ret := returned v hv cov
+    obtain ⟨other, member, nameEq, _, _, _, content⟩ := Returns.reference_entry formed ret lookup
+    have unique := (List.nodup_cons.mp ret.2.1).2
+    have byName := FormsProof.lookup_named unique member
+    change other.name = e.name at nameEq
+    rw [nameEq] at byName
+    have same := Option.some.inj (byName.symm.trans (FormsProof.lookup_named unique he))
+    subst other
+    unfold chosenTargets at chosen
+    rw [eq] at chosen
+    exact operand.selected content (List.mem_filter.mp chosen).1 (List.mem_filter.mp chosen).2
+  · exact Or.inr (attr forced fields)
 
 /-- Replay before deriving separation, lookup preservation and formal
 observations. The latter use the caller's trace and the same replayed

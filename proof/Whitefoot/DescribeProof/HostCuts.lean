@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
+import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
 import Whitefoot.DescribeProof.Returns.ObservationOrigin
 import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
 import Whitefoot.DescribeProof.Returns.FormalWrites
@@ -110,6 +112,43 @@ theorem below_whole {rows : List RowEntry} {e : RowEntry} {d : FormalReads}
     refine ⟨e, entry, write, param, [], base, path, ?_, rfl, (Option.some.inj placed).symm⟩
     simp [CutPath, RowPath.below, whole, Place.below]
 
+private theorem static_zip {steps known : List RStep}
+    (pairs : ((anchorSteps (steps.map RStep.duringCall)).zip (known.map RStep.duringCall)).all
+      (fun (s, t) => s.alike t) = true)
+    (len : (anchorSteps (steps.map RStep.duringCall)).length ≤ (known.map RStep.duringCall).length) :
+    staticSteps steps <+: staticSteps known := by
+  induction steps generalizing known with
+  | nil => exact List.nil_prefix
+  | cons s rest ih =>
+    by_cases fixed : s.isStatic = true
+    · have anchor : anchorSteps ((s :: rest).map RStep.duringCall) =
+          s.duringCall :: anchorSteps (rest.map RStep.duringCall) := by
+        cases s <;> first | rfl | cases fixed
+      rw [anchor] at len pairs
+      cases known with
+      | nil => cases len
+      | cons t tail =>
+        rw [List.map_cons, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at pairs
+        have same : s = t := by
+          have matchStep := pairs.1
+          cases s <;> simp [RStep.isStatic] at fixed <;>
+            cases t <;> simp [RStep.duringCall, RStep.alike, beq_iff_eq] at matchStep ⊢ <;> exact matchStep
+        subst t
+        simp only [staticSteps, List.takeWhile_cons_of_pos fixed]
+        exact List.cons_prefix_cons.mpr ⟨rfl, ih pairs.2 (Nat.le_of_succ_le_succ len)⟩
+    · simp only [staticSteps, List.takeWhile_cons, fixed, ↓reduceIte]
+      exact List.nil_prefix
+
+/-- A complete path whose static part is already in the argument.
+A page or interval can follow the last field without adding a field. -/
+def FieldWrite {σ : StateSetting} (st : State σ) (t : RefTarget) (row : RowRegion) : Prop :=
+  ∃ known, (known, true) ∈ st.targetSteps t [] ∧
+    ∀ steps, row.code = some steps → staticSteps (known ++ steps) <+: t.path.map SStep.code
+
+def FieldRegion (t : RefTarget) (d : FormalReads) : Prop :=
+  ∃ region ∈ d.writes, ∃ steps, writtenAs region steps = true ∧
+    staticSteps steps <+: t.path.map SStep.code
+
 /-- A formal selected by a host write contributes a caller write even
 when its capture has no elements. Use the static path of the actual node
 before resolving any physical writes. -/
@@ -125,6 +164,7 @@ theorem host_writer (h : DescribePremises w permits src env start received)
     (target : t ∈ (st.applyAll pre).targetsOf (st.applyAll pre).nodes.length x.1)
     (formal : (st.applyAll pre).formal? t.root = some d) :
     (∃ region, region ∈ d.writes) ∧
+    (¬ RootWrite (st.applyAll pre) t x.2 → FieldWrite (st.applyAll pre) t x.2 → FieldRegion t d) ∧
     (RootWrite (st.applyAll pre) t x.2 →
       ∀ f ∈ (R.source src).fns, (SPt.of g.point).fn = f.name →
       ∀ callerBody, FnRow R w src f callerBody →
@@ -152,16 +192,21 @@ theorem host_writer (h : DescribePremises w permits src env start received)
   obtain ⟨steps, code, paths⟩ := each
   let state := st.applyAll pre
   have choice : ∃ known whole, (known, whole) ∈ state.targetSteps t [] ∧
+      (¬ RootWrite state t region → FieldWrite state t region →
+        whole = true ∧ staticSteps (known ++ steps) <+: t.path.map SStep.code) ∧
       (RootWrite state t region → match (if whole then known ++ steps else known) with
         | [] => whole = true | s :: _ => s.isStatic = false) := by
     by_cases forced : RootWrite state t region
-    · obtain ⟨known, whole, mem, first⟩ := forced
-      exact ⟨known, whole, mem, fun _ => first steps code⟩
+    · obtain ⟨known, whole, mem, first⟩ := id forced
+      exact ⟨known, whole, mem, fun no => (no forced).elim, fun _ => first steps code⟩
+    by_cases fields : FieldWrite state t region
+    · obtain ⟨known, mem, pre⟩ := fields
+      exact ⟨known, true, mem, fun _ _ => ⟨rfl, pre steps code⟩, fun h => (forced h).elim⟩
     obtain ⟨part, member⟩ := capture_step state (state.nodes.length + 1) t
     have someSteps : ∃ z, z ∈ state.targetSteps t [] := ⟨_, List.mem_map_of_mem member⟩
     obtain ⟨⟨known, whole⟩, mem⟩ := someSteps
-    exact ⟨known, whole, mem, fun h => (forced h).elim⟩
-  obtain ⟨known, whole, here, first⟩ := choice
+    exact ⟨known, whole, mem, fun _ h => (fields h).elim, fun h => (forced h).elim⟩
+  obtain ⟨known, whole, here, field, first⟩ := choice
   obtain ⟨path, hp, aligned⟩ := List.any_eq_true.mp (paths (known, whole) here)
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
   obtain ⟨contributes, writes⟩ := List.mem_filter.mp hy
@@ -171,9 +216,20 @@ theorem host_writer (h : DescribePremises w permits src env start received)
   obtain ⟨e, he, stated, len, path⟩ := ViewsProof.entry_states node.eff2 ha
   have param : e.root = d.parameter := SRoot.refParam.inj
     ((congrArg CodePath.root (path.symm.trans (cuts e.steps.length len).2)).trans root)
-  obtain ⟨r, hr, _⟩ := region_of_entry h.static hg name at_.into at_.state formal
+  obtain ⟨r, hr, written⟩ := region_of_entry h.static hg name at_.into at_.state formal
     (caller := fn) boundary he (stated (category.trans writes)) param
-  refine ⟨⟨r, hr⟩, ?_⟩
+  refine ⟨⟨r, hr⟩, ?_, ?_⟩
+  · intro no fields
+    obtain ⟨rfl, pre⟩ := field no fields
+    have matched : CodePath.isAt ⟨y.path.root, y.path.steps.map RStep.duringCall⟩
+        ((known ++ steps).map RStep.duringCall) true = true := (Bool.and_eq_true_iff.mp aligned).2
+    unfold CodePath.isAt at matched
+    obtain ⟨pairs, bound⟩ := Bool.and_eq_true_iff.mp matched
+    simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at bound
+    have prefixPath : e.steps <+: y.path.steps := List.prefix_iff_eq_take.mpr
+      (congrArg CodePath.steps (path.symm.trans (cuts e.steps.length len).2))
+    exact ⟨r, hr, e.steps, written, (ViewsProof.takeWhile_prefix RStep.isStatic prefixPath).trans
+      ((static_zip (steps := y.path.steps) (known := known ++ steps) pairs bound.1).trans pre)⟩
   intro force f hf fname callerBody row
   obtain ⟨k, l, other, _, _, overlap, entry, _, view, same⟩ := row
   have entryKey := (h.callees.functions (entryOf f) k l entry).source f hf (Formed.entry_point f).1
@@ -254,6 +310,41 @@ theorem caller_body_at_host (h : DescribePremises w permits src env start receiv
   rw [index] at code
   exact (Option.some.inj (code.symm.trans selected)).trans same
 
+/-- Match the field offsets of the evaluated operand to the caller cut.
+For a range use the ordinal in the original capture. -/
+theorem operand_below {σ : StateSetting} {st : State σ} {v : SValuation}
+    {a : ArrivalAt σ} {t : RefTarget} {arg c : Held} {d : FormalReads}
+    {ver : String} {rows : List RowEntry} {p : Place} {path : Path}
+    (laws : StateLaws σ) (cov : CoversUnder σ st a v) (rooted : st.formalsRooted = true)
+    (target : OperandTarget st v t arg) (formal : st.formal? t.root = some d)
+    (found : st.rootVer t.root = some ver) (cap : a.capture d = some c)
+    (fields : FieldRegion t d) (selected : RowsSelected σ st rows)
+    (hp : p ∈ heldPlaces arg) (placed : CallWrites.placeOf c path = some p) :
+    BelowCut rows d c p path := by
+  obtain ⟨region, member, steps, written, pre⟩ := fields
+  obtain ⟨_, atBase, agree⟩ := cov.2.2.2.1 _ (mem_of_lookup _ found)
+  dsimp only at agree atBase
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  obtain ⟨other, _, parts⟩ := Iterations.formalParts_of laws agree
+  have eq := Option.some.inj ((CallWrites.formal_frame cov rooted (mem_of_lookup _ found)
+    formal parts).1.symm.trans cap)
+  subst other
+  obtain ⟨e, mem, cat, param, cut, _⟩ :=
+    selected _ _ _ _ formal found parts.verTy region member _ _ c parts.held (fun _ => none)
+  refine BelowCut.of_fields mem cat param cut written pre placed ?_
+  intro base keys same
+  subst c
+  have typed := parts.held
+  simp only [captureTyped, Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at typed
+  obtain ⟨⟨ordinary, rfl⟩, _⟩ := typed
+  have offsets := ((target.fields d formal ordinary).2 _ _
+    ((congrFun cov.2.1 _).trans atBase) parts.entryTy).1
+  have hit : p ∈ arg.targets.getD [] := by cases arg <;> exact hp
+  have actual := (offsets _ rfl p hit).2
+  cases Option.some.inj placed
+  simpa only [List.drop_left] using actual
+
 /-- Take the version comparison and the reached rows from one caller
 entry. Attribution here concerns the actual argument, before rowPlaces
 can enumerate any writes. Empty ranges need a writer but no element. -/
@@ -276,6 +367,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
     (source : (∀ f ∈ (R.source src).fns, (SPt.of g.point).fn = f.name →
         ∀ body, FnRow R w src f body →
           ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.steps = []) ∨
+      (∃ t, t.root = root ∧ OperandTarget st v t arg ∧ FieldRegion t d) ∨
       HostCallerCoverage w src made g d arg ∨
       (∀ p ∈ heldPlaces arg, attributedWrite st a root p = true)) :
     ∃ rows alive, AtFormals st v (ValueAt (R.setting src) rows alive a.store) ∧
@@ -318,7 +410,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
   intro other held p hp named
   have eq := Option.some.inj (held.symm.trans cap)
   subst other
-  rcases source with whole | physical | attr
+  rcases source with whole | fields | physical | attr
   · obtain ⟨e, he, write, param, all⟩ := whole fn hg name body row
     obtain ⟨path, selected⟩ := named
     have same : a.sameBut a := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
@@ -326,6 +418,14 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
     have equal := Option.some.inj ((savedAt d formal).symm.trans cap)
     subst original
     exact ⟨path, below_whole he write param all (frame.path ref p path selected)⟩
+  · obtain ⟨t, rfl, operand, region⟩ := fields
+    obtain ⟨path, selected⟩ := named
+    have same : a.sameBut a := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
+    obtain ⟨original, frame, savedAt⟩ := CallWrites.root_capture h.laws cov rooted same (mem_of_lookup _ found)
+    have equal := Option.some.inj ((savedAt d formal).symm.trans cap)
+    subst original
+    exact ⟨path, operand_below h.laws cov rooted operand formal found cap region
+      (row.selected h hg listed name) hp (frame.path ref p path selected)⟩
   · obtain ⟨idx, jdx, current, point, code, physical⟩ := physical
     have refCap : ∀ u, originalCap ≠ .owned u := by
       intro u eq

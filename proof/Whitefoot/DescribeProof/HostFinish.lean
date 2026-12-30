@@ -499,6 +499,8 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
       ∀ params, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params →
         ∀ targets, HostPassed (R.setting src) sig args writes params targets →
         HostWriteSites w src made g store events (.host fn args waits dest writes next) sig params →
+        (∀ v, out v → CoversUnder (R.setting src) (st.applyAll e.acts) a1 v →
+          ReturnArgs (R.setting src) (st.applyAll e.acts) c.info v params) →
         HostWriteSources (R := R) (src := src) st e.acts (R.reading src made earlier s g) inputs c.info a1 out params) :
     ∃ a2 params result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
@@ -534,7 +536,7 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
     exact compared
   have kept := written_kept h covered free reachRows led selects so apart ready arrives row at_ five
     given ended first puts kind agree callee contract ctx passed fit captures selected returned checked result
-      (fun nonempty => resolve nonempty params initial targets passed sites)
+      (fun nonempty => resolve nonempty params initial targets passed sites returned)
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
   refine ⟨_, params, result, atEnd, kept, ?_⟩
   refine host_goes_on h covered accepted free known parts so reads ready arrives row closed moment
