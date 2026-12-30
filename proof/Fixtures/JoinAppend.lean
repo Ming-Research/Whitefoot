@@ -162,6 +162,7 @@ private def inspect (direct : Bool) : Option Bool := do
 #guard inspect false == some true
 
 #print axioms Kernel.SuppliedWaiting.waitsAt
+#print axioms Kernel.SuppliedWaiting.callerAt
 #print axioms Kernel.DescribeProof.Returns.Supplied.Run.references
 
 end JoinAppend
