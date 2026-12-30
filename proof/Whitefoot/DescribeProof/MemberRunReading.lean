@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.MemberRunRoots
+import Whitefoot.SafetyProof.PrefixInduction
 
 /-!
 # Comparing the roots selected at a run
@@ -105,6 +106,41 @@ theorem runReading {ty : SourceTyping} {prior : ReadOrigins.History}
   · refine turn.externalRoot h post reach index inside base mem n bound (by rw [base]; exact outside) ?_
     simpa only [Machine.asStatements, turn.sites, Bool.false_eq_true, ↓reduceIte] using plain
 
+/-- Use the same indexed history for the saved arguments and the reader.
+Only strict predecessors need ownership edges. The remaining scope
+condition refers to the old machine alone. -/
+theorem runReadingAt {Ty : Type} [DecidableEq Ty] {Q : SeqRun (Started SiteCode) SourcePt Ty}
+    {ms : Nat → Machine SourcePt} {j : Nat} {ty : SourceTyping}
+    (accepts : sourceRejections Q.code.code.base.params Q.code.code.base.source ty = []) (formed : SitesFormed Q.code.code)
+    (texts : ReaderTexts Q.code.code.base.params Q.code.code.base.source)
+    (once : ty.SettlesAsRows Q.code.code.base.params Q.code.code.base.source)
+    (entry : (Code.entryStart (P := SourcePt) Q.code).Formed)
+    (rows : RowsStayLocalIn Q.code Q.env (ms j)) (path : RunTo Q.code Q.env ms j)
+    (edges : EarlierEdges Q ms j)
+    {R : Reader} {src : SourceProgram} (step : stepAt Q.code Q.env (ms j) from_ = some u) (ordered : NoneTaken u)
+    (ready : Ready ((ms j).asStatements Q.code.code) s f) (run : Q.code.code.launchesRun f.point = true)
+    (changed : u.strand? s ≠ (ms j).strand? s)
+    (scope : ∀ g : Frame SourcePt, f = g.asStatement (viewNames (ms j).running) → Ready (ms j) s g →
+      ∀ site, Q.code.code.siteAt g.point = some site → site.form = .run →
+      ∀ fn, Q.code.code.base.source.fn? site.fn = some fn → site.ready fn g.point = true →
+      ∀ p ∈ site.positions, ∀ pi, posInfo fn p = some pi →
+      ∀ a n, R.ReadsRoot src ((ms j).asStatements Q.code.code)
+        ((PrefixInduction.prior ms j).map (Machine.asStatements Q.code.code)) s f (.binding a n) →
+        InScope (ms j) g fn p pi a n) :
+    (∀ r, R.ReadsRoot src ((ms j).asStatements Q.code.code)
+        ((PrefixInduction.prior ms j).map (Machine.asStatements Q.code.code)) s f r →
+      (u.asStatements Q.code.code).store.root? r = ((ms j).asStatements Q.code.code).store.root? r) ∧
+    (∀ a n, R.ReadsRoot src ((ms j).asStatements Q.code.code)
+        ((PrefixInduction.prior ms j).map (Machine.asStatements Q.code.code)) s f (.binding a n) →
+      (a ∈ (u.asStatements Q.code.code).store.acts ↔ a ∈ ((ms j).asStatements Q.code.code).store.acts)) := by
+  have reach := path.started (Nat.le_refl j)
+  have before := ordered.before reach (.step _ _ _ from_ step (.refl _))
+  have copies := (copiesAndTargets accepts formed texts once entry rows path before
+    (running_of_stepAt step) edges).1
+  exact runReading accepts formed texts once entry rows (PrefixInduction.actual path)
+    step ordered ready run changed copies scope
+
 #print axioms runReading
+#print axioms runReadingAt
 
 end Kernel.DescribeProof.MemberStacks
