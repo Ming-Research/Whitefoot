@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.FoundBefore
 import Whitefoot.DescribeProof.HeldReferences.Continuation
+import Whitefoot.DescribeProof.RootsOnce
 
 /-!
 # Join choices at an exchange prefix [OP-11]
@@ -19,6 +20,26 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {s : StrandId} {f : Frame SourcePt} {acts : List (Act (R.setting src))}
   {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
   {held : SValuation → Prop} {v : SValuation}
+
+/-- Recover uniqueness at the operand cut, including a continuation
+where argument evaluation has already changed some versions. -/
+theorem exchange_roots_once (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (edge : OnEdge R src m prior s f acts st a held) : RootsMade.OneEach st := by
+  obtain ⟨T, _, pre, _, _, listed, rfl, origin, _⟩ := edge
+  rw [List.append_assoc] at listed
+  have formed := transfers_formed R src accepts know.reads _ _ _ listed
+  refine RootsMade.acts_once know.laws (wellFormed_iff.1 (origin.formals accepts know.reads know.laws).1)
+    (RootTypes.formed_append formed).1 ?_
+  cases origin with
+  | point _ _ state _ => exact RootsMade.states_once accepts know.reads know.laws _ _ state
+  | called q before after info S inputs args a1 targs own r into state stands first _ _ refs =>
+    obtain ⟨_, ok, call⟩ := call_transfer accepts know.reads into state
+    have wf := wellFormed_iff.1 (know.states _ _ state)
+    have quiet := callContinuation_quiet know.laws (applyAll_wf know.laws wf ok) call
+    rw [callValued_values refs] at quiet
+    unfold RootsMade.OneEach
+    rw [quiet.1.roots]
+    exact RootsMade.acts_once know.laws wf ok (RootsMade.states_once accepts know.reads know.laws _ _ state)
 
 /-- Join evidence depends only on the prefix and its input records.
 In particular it does not require the next act to succeed. -/
