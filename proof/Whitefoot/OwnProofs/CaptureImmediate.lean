@@ -102,7 +102,39 @@ private theorem Immediate.out (kind : Immediate d p) (stack : d.st.frames = d.f 
         exact Machine.emit_store _ _ _
 
 
+omit [Code C P] [DecidableEq Ty] in
+/-- The unchanged-stack outcome of a return ends the execution.
+A live child may leave a pending release even with no frames. -/
+private theorem live_return {env : Env} {m u : Machine P} {st : Strand P} {f : Frame P}
+    {results : List Owned} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m st f rest (.ret results) accs eff = .next u e)
+    (live : u.ended = none) :
+    ∃ y, u.strands = Strands.setL m.strands y ∧ y.id = st.id ∧ y.frames = rest := by
+  cases rest with
+  | nil =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; rw [emit_ended] at live; cases live)
+      | (rename_i hw; have same := lifecycleWrite_strands hw; cases h
+         rw [Strands.setStrand_strands, same]; exact ⟨_, rfl, rfl, rfl⟩)
+      | (cases h; rw [Strands.setStrand_strands, Machine.lastReturn_strands]
+         exact ⟨_, rfl, rfl, rfl⟩)
+  | cons g tail =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; rw [emit_ended] at live; cases live)
+      | (cases h
+         have hs := writePairs_strands ‹writePairs _ _ _ _ = .ok _›
+         simp only [Strands.setStrand_strands, hs, Machine.dropActivation, Machine.dropActivations,
+           Machine.emit_strands]
+         exact ⟨_, rfl, rfl, rfl⟩)
+
 inductive Direct (d : RowDone C P Ty) : Prop where
+  | returned {results} (ctl : d.ctl = .ret results)
   | advance {q} (kind : Immediate d q)
   | call {entry args dests q} (ctl : d.ctl = .call entry args dests q)
   | tail {entry args rel} (ctl : d.ctl = .tail entry args rel)
@@ -120,6 +152,7 @@ theorem Direct.landings [PointReading P]
     (stack : d.st.frames = d.f :: rest)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f rest)
     (step : stepBy d.R.code d.R.env d.m d.strand = some n) (goes : d.R.Goes d.m (.strand d.strand) n)
+    (live : n.ended = none)
     (starts : ∀ entry i c, d.R.nodeOf entry = some (i, 0) → d.R.prog[i]? = some c → 0 < c.nodes.length)
     (shape : ∀ fn b, d.R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (same : ∀ act i z w, (i, z) ∈ future act → (i, w) ∈ future act → z = w)
@@ -152,6 +185,25 @@ theorem Direct.landings [PointReading P]
       · rw [prior] at missing
         contradiction
   cases kind with
+  | @returned results ctl =>
+    obtain ⟨u, e, control, rfl⟩ := actual_control d stack step
+    have ran := d.ran
+    rw [ctl] at ran control
+    obtain ⟨y, set, id, frames⟩ := live_return control live
+    rw [Machine.afterRow_strands] at set
+    apply one y set (id.trans (ExitOthers.strand_id d.running.2.2.1))
+    intro found g mem
+    cases rest with
+    | nil => rw [frames] at mem; contradiction
+    | cons h tail =>
+      have fresh : ∀ f ∈ y.frames, ∀ fn j b, d.R.nodeOf f.point = some (fn, j) →
+          d.R.prog[fn]? = some b → ∀ i z, (i, z) ∈ future f.act → CaptureFresh.freshAt b j i = true := by
+        intro f hf fn j b pos body i z read
+        exact (reading y (List.mem_of_find?_eq_some found) f hf
+          (List.ne_nil_of_mem read)).2.2 fn j b pos body i z read
+      obtain ⟨v, land⟩ := return_landings accounts values d.running.2.1 free before d.reached
+        d.history d.running stack ran control after found frames shape fresh same silent g mem
+      exact ⟨v, _, land⟩
   | start ctl =>
     exact start_landings accounts values free before arrival stack ctl step goes (starts _)
       shape same silent present reading
