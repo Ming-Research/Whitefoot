@@ -146,6 +146,25 @@ variable {R : Reader} {src : SourceProgram} {made : Machine SourcePt}
   {initial : State (R.setting src)} {inputs args out : SValuation → Prop}
   {a1 a2 b : ArrivalAt (R.setting src)} {returned : Held} {u : SValuation}
 
+/-- Pull the actual permitted valuation back through the suffix of
+the arguments. Only names already defined at the cut are retained. -/
+theorem argument_operand (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src))
+    (at_ : ArgumentsAt R src made earlier s g q (acts ++ tail) info after initial inputs a1 args)
+    {v : SValuation} (hv : args v)
+    (covers : CoversUnder (R.setting src) (initial.applyAll (acts ++ tail)) a1 v) :
+    ∃ c mid, ActsTaken (R.setting src) initial acts (R.reading src made earlier s g) c inputs mid ∧
+      ∃ w, mid w ∧ CoversUnder (R.setting src) (initial.applyAll acts) c w ∧
+        OperandKept (initial.applyAll acts) (initial.applyAll (acts ++ tail)) w v := by
+  obtain ⟨c, mid, prefixTaken, suffix⟩ := taken_split acts (ys := tail) at_.taken
+  have wf := Formed.accepted_wellFormed R src accepts reads laws _ _ at_.state
+  have transfer := (CallWriteApart.call_formed accepts reads at_.into at_.state).2
+  have ok := RootTypes.formed_append (transfers_formed R src accepts reads _ _ _ transfer)
+  have valid := RootTypes.applyAll_wf laws (wellFormed_iff.mp wf) ok.1
+  obtain ⟨w, hw, kept, back⟩ := operand_acts_with_cover laws valid suffix ok.2 hv
+  rw [State.applyAll_append] at covers ⊢
+  exact ⟨c, mid, prefixTaken, w, hw, back covers, kept⟩
+
 /-- A successful selection at a continuation cut uses the argument
 prefix from this call. The remaining comparison is local to the
 place acts, even when a later argument consumes a binding. -/
