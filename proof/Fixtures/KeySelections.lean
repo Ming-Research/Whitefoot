@@ -146,7 +146,9 @@ theorem saved_width (map holder base p : Place) :
   cases follows with
   | read _ _ _ _ next =>
     have admitted : (Kind.run false).admits OwnFixture.cells (.range base.run [p] []) :=
-      ⟨rfl, by decide +kernel⟩
+      ⟨rfl, by
+        change fitsTy OwnFixture.cells OwnFixture.cells.word (.int 64 false 1) = true
+        decide +kernel⟩
     have missing := next (.range base.run [p] []) admitted
     simp only [Row.mapEntry, Row.readKeyBytes] at missing
     cases missing
