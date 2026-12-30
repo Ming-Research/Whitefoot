@@ -545,8 +545,8 @@ fn member_result_guards_and_row_operands() {
         check("x: u64", "1_u64 <= x",
             &format!("let z = x +checked 1_u64; match z {{\n      Ok(value: k) => {{{}\n      }}\n      Err(error: err) => {{{}\n      }}\n    }}{}", at(0), at(1), at(2)), (arm != 0).then_some(("OP-17", "x + 1_u64")));
     }
-    // The valid factor-four case is a known checker gap, recorded in
-    // S5-PREMISES/2190.md. MemberClauses requires its two-round proof.
+    check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 4_u64 * d",
+        "let q = n / d; let k = q / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[k];", None);
     check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",
         "let q = n / d; let k = q / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[k];", Some(("OP-4", "[k]")));
     check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 8_u64 * d",
@@ -598,4 +598,43 @@ fn quotient_branch_controls_identical_writes() {
 #[test]
 fn a_varying_offset_selects_no_constant_quotient_bound() {
     quotient_writes("let seen = a^[k];\n    let w = i + 16_u64;\n    set a^[w] = i;", false, false);
+}
+
+/// [PAR-1, PAR-2] Either access is possible alone in all four programs.
+/// Only the conditions together can separate these identical places.
+#[test]
+fn both_access_conditions_decide_ordinary_overlap() {
+    for (comparison, granted) in [("<=", false), ("==", true)] {
+        let source = format!("fn probe(out: &Array<u64, 4>) -> result: unit writes(out) {{
+  for (k in 0_u64..4_u64) {{
+    if k {comparison} 1_u64 {{
+      set out^[0_u64] = k;
+    }}
+  }}
+  return unit;
+}}
+");
+        let (record, result) = check_record(&source, "probe");
+        result.expect("a sequential loop");
+        let record = record.unwrap();
+        let loops = &record.permissions.as_ref().unwrap().loops;
+        assert_eq!(loops.len(), 1);
+        assert_eq!(matches!(loops[0].verdict, Verdict::Granted), granted, "{}", report(&record));
+    }
+    for (limit, granted) in [(1, false), (2, true)] {
+        let source = format!("fn probe(out: &Array<u64, 4>, k: u64) -> result: unit writes(out) {{
+  if k < 2_u64 {{
+    set out^[0_u64] = 1_u64;
+  }}
+  if k >= {limit}_u64 {{
+    set out^[0_u64] = 2_u64;
+  }}
+  return unit;
+}}
+");
+        let (record, result) = check_record(&source, "probe");
+        result.expect("sequential statements");
+        let record = record.unwrap();
+        assert_eq!(overlaps(&record, "if k <", "if k >="), granted, "{}", report(&record));
+    }
 }

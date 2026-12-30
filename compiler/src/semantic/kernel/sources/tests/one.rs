@@ -739,3 +739,40 @@ fn the_invariants_of_the_state_an_atomic_statement_holds_are_facts_at_its_entry(
         });
     }
 }
+
+/// [DER-1, DER-2] The first comparison exists only on one input of a
+/// join. Its instance selects 3 for q, even though its guard is not given.
+#[test]
+fn join_input_selects_a_second_quotient_bound() {
+    let forms = forms_of("fn probe(a: u64, b: u64) -> r: u64 pure {\n  let x = a;\n  if a < b {\n    set x = b;\n  }\n  return x;\n}\n", &["probe"]);
+    let form = kept(&forms, "probe");
+    let mut state = form.state().unwrap();
+    let join = (0..state.form().blocks.len()).map(super::block_id)
+        .find(|block| state.arm_sources(*block).len() == 2).unwrap();
+    let a = entry_of(form, &mut state, "a");
+    let b = entry_of(form, &mut state, "b");
+    let ty = state.ir_type(CheckedType::Integer(IntegerType::U64)).unwrap();
+    let two = state.constant(IntegerType::U64, 2).unwrap().unwrap();
+    let q = quotient_of(&mut state, a, b, ty);
+    let k = quotient_of(&mut state, q, two, ty);
+    let trigger = state.on_arms(join, vec![0], Fact::Relation(atom(&[(k, 1)], Written::Greater, &[], 1))).unwrap();
+    for count in [253, 254] {
+        let mut former = Former::new(&mut state, super::point(0, 0));
+        for fact in [quotient_family(a, b, q), quotient_family(q, two, k), trigger.clone()] {
+            former.fact(&fact).unwrap();
+        }
+        let inner = former.lin(AtomKey::Value(q)).unwrap();
+        let outer = former.lin(AtomKey::Value(k)).unwrap();
+        let bound = |value: &Lin, j: i128| Literal::at_most(value, &Lin::constant(Num::from(j)));
+        // Two additional indices come from the u64 maxima of q and k.
+        let mut goal = (10..10 + count).map(|j| bound(&inner, j)).collect::<Vec<_>>();
+        goal.push(bound(&inner, 10));
+        former.open_with(&[goal]).unwrap();
+        let problem = &former.problem;
+        let guard = bound(&inner, 3);
+        assert!(problem.rules.iter().any(|r| r.conclusions == [bound(&outer, 1)] && r.guards == [guard.clone()]));
+        assert_eq!(problem.rules.iter().filter(|r| r.conclusions == [guard.clone()]).count(), 1);
+        assert!(!problem.given.iter().any(|g| g.literal == guard || g.literal == Literal::below(&Lin::constant(Num::ONE), &outer)));
+        assert_eq!(former.over_instances, count == 254);
+    }
+}
