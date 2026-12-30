@@ -359,6 +359,24 @@ example (part : WinPart) (growth : part = .next ∨ part = .free)
     rfl rfl (fun _ => ⟨windows, growth⟩) (by omega)
   cases kept
 
+def rangeBoundary (part : WinPart) :=
+  bnd [refP "x" "Slots<u64>", refP "y" "Slots<u64>", valP "zero" "u64", valP "i" "u64"]
+    [ent .reads "x" [.range "zero" "i"], ent .writes "y" [.measure "len"], ent .writes "y" [.part part]]
+
+/-- The upper end is three, past the length two. The visible first
+element still conflicts with a last or filled write. -/
+example (part : WinPart) (last : part.holdsLast = true) :
+    ¬ CoversApart (fun _ => True) (rangeBoundary part) point ArgumentRuns.values shared act := by
+  intro apart
+  have out := removal_excludes_range (xs := []) (ys := []) (x := "x") (y := "y")
+    (lo := .at 103) (hi := .at 100) (i := 0) (v := false) (t := "Slots<u64>")
+    (part := part) (w := w) (n := 2) (head := 0) (cap := 4) apart
+    ⟨par "x" [.range "zero" "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) trivial trivial last ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl rfl (by decide)
+    (by decide +kernel) (by decide +kernel)
+  exact Nat.not_succ_le_zero 1 out
+
 example (after : CallWritesApartAfter) (frames : FramesAgree) (reach : ParametersReachStorage)
     (windows : WindowComparisonsAtCalls) : OfEntries CallWriteApartAfter :=
   after frames reach windows
