@@ -1,0 +1,49 @@
+name: Trial language archive
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the language package against the FN-8 diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir release
+          python3 - <<'PY'
+          from pathlib import Path
+          from textwrap import dedent
+
+          workflow = Path('.github/workflows/compiler-release.yml').read_text()
+          _, _, commands = workflow.partition('      - name: Pack the specification and the standard library sources\n        run: |\n')
+          assert commands, 'missing language archive step'
+          commands, _, following = commands.partition('\n      - name: Write the manifest and checksums')
+          assert following, 'missing checksum step'
+          Path('release/pack.sh').write_text(dedent(commands) + '\n')
+          PY
+          bash release/pack.sh
+          cp release/whitefoot-language.tar.gz release/first.tar.gz
+          bash release/pack.sh
+          cmp release/first.tar.gz release/whitefoot-language.tar.gz
+          mkdir release/unpacked
+          tar -xzf release/whitefoot-language.tar.gz -C release/unpacked
+          path=std/collections/deque/deque.wf
+          matches_diagnostic() {
+            test -f "$1/lib/$path" &&
+              test "$(sed -n '46s/^..//p' "$1/lib/$path")" = 'requires values^.inner.len > 0_u64;'
+          }
+          matches_diagnostic release/unpacked
+          cmp "lib/$path" "release/unpacked/lib/$path"
+          mkdir -p release/interface-only/lib/std/collections/deque
+          cp release/unpacked/lib/std/collections/deque/module.wfm release/interface-only/lib/std/collections/deque/
+          if matches_diagnostic release/interface-only; then
+            echo 'Interface-only control unexpectedly resolves the diagnostic' >&2
+            exit 1
+          fi
+          (cd release && sha256sum whitefoot-language.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS)
