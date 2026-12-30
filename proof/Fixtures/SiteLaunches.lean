@@ -204,4 +204,13 @@ theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 ele
     obtain ⟨x, mem, same⟩ := List.any_eq_true.mp inside
     exact ⟨sel, here, x, mem, (beq_iff_eq.mp same).symm⟩
 
+/-- The value 2 comes from a read along the second member's own trace.
+No launch input or sibling can supply it. -/
+example : ∃ u, offsetAt second element.fn u (.value (binderName "k" [1, 0, 0]) [1, 0, 1]) = some 2 := by
+  obtain ⟨L, trace⟩ := alone_seen (initial := (ledgerAt code env atLaunch).step code.code.base.params
+    code.code.base.source atLaunch (.strand (frameOf atLaunch).act.1) started) toWrite _ _ _ .start
+  obtain ⟨u, _, _, _, read, _⟩ := trace.lastRead
+    (i := 0) (o := .value (binderName "k" [1, 0, 0]) [1, 0, 1]) (v := 2) rfl (by decide +kernel)
+  exact ⟨u, read⟩
+
 end SiteLaunches
