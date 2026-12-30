@@ -48,10 +48,11 @@ fn main() -> status: std::process::ExitStatus pure waits {
 ```whitefoot
 alias CancelState = std::time::CancelState;
 
-fn main(h: Shared<CancelState>) -> result: Option<CancelState> pure waits {
+fn main(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelState>) pure waits {
   let other = shared_share::<CancelState>(shared: &h);
   let first = shared_close::<CancelState>(shared: move other);
-  return shared_close::<CancelState>(shared: move h);
+  let second = shared_close::<CancelState>(shared: move h);
+  return move first, move second;
 }
 ```
 
@@ -60,9 +61,10 @@ fn main(h: Shared<CancelState>) -> result: Option<CancelState> pure waits {
 ```whitefoot reject OWN-16
 alias CancelState = std::time::CancelState;
 
-fn main(h: Shared<CancelState>) -> result: Option<CancelState> pure waits {
+fn main(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelState>) pure waits {
   let other = shared_share::<CancelState>(shared: &h);
   let first = shared_close::<CancelState>(shared: move other);
-  return shared_close::<CancelState>(shared: h);
+  let second = shared_close::<CancelState>(shared: h);
+  return move first, move second;
 }
 ```
