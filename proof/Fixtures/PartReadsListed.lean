@@ -63,8 +63,9 @@ parameter. A summary of two roots supplies no such unique root. -/
 def writeVia (base : T) (path : SPath) (rows : List RowRegion) (joined := false) : Bool :=
   let σ := setting true false rows
   let st := entryRoots σ {
-    fn := "f", ctx := {}, params := [("r", T.ref base, true), ("s", T.ref base, true), ("i", u64, false)]
-    contract := { params := ["r", "s", "i"], result := "result", requires := [], ensures := [] } }
+    fn := "f", ctx := {}, params := [("r", T.ref base, true), ("s", T.ref base, true),
+      ("i", u64, false), ("k", u64, false)]
+    contract := { params := ["r", "s", "i", "k"], result := "result", requires := [], ensures := [] } }
   let alternatives := st.targetsOf st.nodes.length "&r" ++ st.targetsOf st.nodes.length "&s"
   let st := st.addNode "either" (.val (.summary alternatives)) (T.ref base)
   let ptr := if joined then "either" else "&r"
@@ -75,6 +76,10 @@ def writeVia (base : T) (path : SPath) (rows : List RowRegion) (joined := false)
 def casesOfParts : List (String × Bool) := [
   ("named ring write through", writeVia (.arr u64) [.index "j"] [{ path := [.index "i"] }]),
   ("unnamed ring write through", !writeVia (.arr u64) [.index "j"] []),
+  ("length alone cannot locate a ring write through a reference",
+    !writeVia (.arr u64) [.index "j"] [{ path := [], selection := .measure "len" }]),
+  ("a different index cannot locate a ring write through a reference",
+    !writeVia (.arr u64) [.index "j"] [{ path := [.index "k"] }]),
   ("unnamed payload write through", !writeVia .insn [payload] []),
   ("named payload write through", writeVia .insn [payload] [{ path := [] }]),
   ("two possible roots", writeVia (.arr u64) [.index "j"] [] true),
