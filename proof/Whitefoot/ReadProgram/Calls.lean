@@ -231,10 +231,10 @@ def PlaceScope.read (sc : PlaceScope) : PlaceW → Option ActualPlaces
       | .own, _ => sc.steps t ss
     let offsets ← sc.offsets ss
     let selectors ← match below.getLast?, ss.getLast? with
-      | some (.index k), some (.index a) => do
-        if !k.startsWith "@keys:" then return base.selectors
-        let keys ← sc.keySetOffset a
-        return base.selectors ++ keys.paths ++ keys.selectors
+      | some (.index k), some (.index a) =>
+        if k.startsWith "@keys:" then
+          (sc.keySetOffset a).map fun keys => base.selectors ++ keys.paths ++ keys.selectors
+        else some base.selectors
       | _, _ => some base.selectors
     return {
       paths := base.paths.map fun p => { p with steps := p.steps ++ below }
