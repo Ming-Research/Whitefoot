@@ -124,7 +124,7 @@ theorem holder_paths {σ : StateSetting} {T : State σ} {u : SValuation} {b : Ar
 can be recovered before proving occupancy of the complete parent. -/
 def ProjectedPaths {σ : StateSetting} (T : State σ) (u : SValuation) (b : ArrivalAt σ) (t : RefTarget)
     (g : Held) (ty : σ.Ty) : Prop :=
-  ∀ d, T.formal? t.root = some d → d.writes ≠ [] → t.path ≠ [] →
+  ∀ d, T.formal? t.root = some d → t.path ≠ [] →
     (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
     (CaptureHolder T u b d → ∀ c base, b.capture d = some c →
       (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c)
