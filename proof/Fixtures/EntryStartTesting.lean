@@ -322,22 +322,24 @@ theorem kept_of_check {b : Body U} {s : EntryStart} (check : keptCheck b s = tru
   simpa using List.all_eq_true.mp free w written
 
 /-- What `StartFormed` asks of a start of an entry whose body is `b`, under one
-typing of the caller's bindings and of the objects, but for the objects'
-walks, decided. `startFormed_of_check` holds it to `StartFormed`: a condition
+typing of the caller's bindings and of the objects, where the program's named
+constants are `constants`, but for the objects' walks, decided. `startFormed_of_check` holds it to `StartFormed`: a condition
 added there has to be added here. -/
-def startCheck (tc : TypeCells U) (b : Body U) (s : EntryStart) (callerTy : String → U) (objectTy : Nat → U) : Bool :=
+def startCheck (tc : TypeCells U) (b : Body U) (s : EntryStart) (callerTy : String → U) (objectTy : Nat → U)
+    (constants : List (String × U × Owned) := []) : Bool :=
   formedCheck s && keptCheck b s &&
     s.objects.zipIdx.all (fun x => startValue tc s.objects objectTy (objectTy x.2) x.1.value) &&
     s.caller.all (fun x => startValue tc s.objects objectTy (callerTy x.1) x.2 && (!machineName x.1 &&
       (((copyPrefix :: temporaryStarts).all fun w => !w.toList.isPrefixOf x.1.toList) && !namesOpened x.1))) &&
     (b.params.all fun p => decide (p.2.2 = .ref) || passedValue tc s objectTy p.1 p.2.1) &&
     b.params.all fun p => decide (p.2.2 = .own) ||
-      s.args.all fun a => a.1 != p.1 || startSelects tc s callerTy objectTy b p.1 p.2.1 a.2
+      s.args.all fun a => a.1 != p.1 || startSelects tc constants s callerTy objectTy b p.1 p.2.1 a.2
 
 theorem checked_start {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy : String → U}
-    {objectTy : Nat → U} (check : startCheck tc b s callerTy objectTy = true)
+    {objectTy : Nat → U} {constants : List (String × U × Owned)}
+    (check : startCheck tc b s callerTy objectTy constants = true)
     (walks : ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.walk = releaseWalk tc (objectTy i)) :
-    s.Formed ∧ FrozenKept b s ∧ StartTyped tc (some b) s callerTy objectTy := by
+    s.Formed ∧ FrozenKept b s ∧ StartTyped tc (some b) constants s callerTy objectTy := by
   unfold startCheck at check
   simp only [Bool.and_eq_true] at check
   obtain ⟨⟨⟨⟨⟨formed, kept⟩, objects⟩, caller⟩, args⟩, refs⟩ := check
@@ -372,17 +374,19 @@ theorem checked_start {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy
     · exact here
 
 theorem startFormed_meets_of_check {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy : String → U}
-    {objectTy : Nat → U} (check : startCheck tc b s callerTy objectTy = true)
+    {objectTy : Nat → U} {constants : List (String × U × Owned)}
+    (check : startCheck tc b s callerTy objectTy constants = true)
     (walks : ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.walk = releaseWalk tc (objectTy i))
     {meets : (Nat → U) → Prop} (ok : meets objectTy) :
-    StartFormed tc (some b) s meets := by
+    StartFormed tc (some b) s meets constants := by
   obtain ⟨formed, kept, typed⟩ := checked_start check walks
   exact ⟨formed, fun b' eq => by cases eq; exact kept, callerTy, objectTy, typed, ok⟩
 
 theorem startFormed_of_check {tc : TypeCells U} {b : Body U} {s : EntryStart} {callerTy : String → U}
-    {objectTy : Nat → U} (check : startCheck tc b s callerTy objectTy = true)
+    {objectTy : Nat → U} {constants : List (String × U × Owned)}
+    (check : startCheck tc b s callerTy objectTy constants = true)
     (walks : ∀ (i : Nat) (x : StartObject), s.objects[i]? = some x → x.walk = releaseWalk tc (objectTy i)) :
-    StartFormed tc (some b) s :=
+    StartFormed tc (some b) s (constants := constants) :=
   startFormed_meets_of_check check walks trivial
 
 end
@@ -420,9 +424,12 @@ example : ¬ StartFormed cells (some (bodyOf readsLentState)) number := by
   intro ⟨_, _, callerTy, objectTy, typed, _⟩
   have selects := typed.refs _ rfl "r" "Shared<Outer>" List.mem_cons_self (.ref (lent "k")) List.mem_cons_self
   have type : callerTy "k" = "Shared<Outer>" := by
-    have here : argSelection cells { roots := number.roots } (startRootTy callerTy objectTy) (bodyOf readsLentState) "r"
-        "Shared<Outer>" (.one (lent "k")) = true := (Bool.and_eq_true_iff.mp selects).1
-    have placed : RowEdit.selectionPlaced cells { roots := number.roots } (startRootTy callerTy objectTy)
+    have here : argSelection cells (startStore (Ty := T) [] number) (startRootTy [] callerTy objectTy) (bodyOf readsLentState) "r"
+        "Shared<Outer>" (.one (lent "k")) = true := by
+      unfold startSelects at selects
+      dsimp only at selects
+      exact (Bool.and_eq_true_iff.mp selects).1
+    have placed : RowEdit.selectionPlaced cells (startStore (Ty := T) [] number) (startRootTy [] callerTy objectTy)
         "Shared<Outer>" (.one (lent "k")) = true := by
       rcases Bool.or_eq_true_iff.mp here with part | word
       · exact Bool.or_eq_true_iff.mpr (.inl part)
@@ -462,6 +469,83 @@ def wordCheck (row : List RowEntry) (t : T) (r q : Place) : Bool :=
 #guard !wordCheck [rowReads "r", rowWrites "q"] "u64" ((lent "w").below [Layout.slots]) (lent "k")
 #guard !wordCheck [rowReads "r", rowWrites "q"] "u64" ((lent "k").below [Layout.len]) (lent "k")
 
+/-! A reference to a named constant selects a part of the type the constant is
+declared with [CONST-2, TYPE-8]. -/
+
+/-- `body`, in a program that declares the constant `c` of type `t`, whose
+value is `v`. -/
+def withConstant (body : Body T) (t : T) (v : Owned) (static : v.releaseWork = false := by decide +kernel) : Lowered :=
+  { prog := [{ body with consts := [("c", t)] }], consts := [("c", v)]
+    consts_static := by simp [static]
+    consts_names := by simp }
+
+/-- The named constants of a program. -/
+def constantsOf (L : Lowered) : List (String × T × Owned) := OwnProgram.constants L.prog L.consts
+
+/-- `main(r: &u8)` returns what `r` selects. -/
+def readsByte : Body T :=
+  { params := [("r", "u8", .ref)], locals := [("y", "u8", .own)], row := [rowReads "r"],
+    nodes := [nd [.init "y" (.leaf (bare (via "r")))] [1], nd [.ret [.agg false 0 [bare (B "y")]] none] []] }
+
+/-- The constant's place. -/
+def constantAt (path : Path) : Place := ⟨.constant "c", path⟩
+
+/-- What the entry receives: a reference to `q`. -/
+def lendsConstant (q : Place) : EntryStart := { args := passes "r" q }
+
+/-- Whether the start is typed where it passes the constant of `L`. -/
+def constantCheck (L : Lowered) (s : EntryStart) : Bool :=
+  startCheck cells (bodyOf L) s (fun _ => "u8") (fun _ => "u8") (constantsOf L)
+
+def byteConstant : Lowered := withConstant readsByte "u8" (.int 8 false 4)
+#guard exitOf (ran byteConstant (lendsConstant (constantAt []))) == some 4
+theorem byteConstant_startFormed :
+    StartFormed cells (some (bodyOf byteConstant)) (lendsConstant (constantAt []))
+      (constants := constantsOf byteConstant) :=
+  startFormed_of_check (callerTy := fun _ => "u8") (objectTy := fun _ => "u8") (by decide +kernel)
+    fun _ _ h => by simp [lendsConstant] at h
+
+-- A `u64` constant is no `&u8`'s target, under any typing of what the start holds.
+def wideConstant : Lowered := withConstant readsByte "u64" (u 4)
+#guard !constantCheck wideConstant (lendsConstant (constantAt []))
+example : ¬ StartFormed cells (some (bodyOf wideConstant)) (lendsConstant (constantAt []))
+    (constants := [("c", "u64", u 4)]) := by
+  intro ⟨_, _, callerTy, objectTy, typed, _⟩
+  have selects := typed.refs _ rfl "r" "u8" List.mem_cons_self (.ref (constantAt [])) List.mem_cons_self
+  have here : argSelection cells (startStore [("c", "u64", u 4)] (lendsConstant (constantAt [])))
+      (startRootTy [("c", "u64", u 4)] callerTy objectTy) (bodyOf wideConstant) "r" "u8"
+      (.one (constantAt [])) = true := by
+    unfold startSelects at selects
+    dsimp only at selects
+    exact (Bool.and_eq_true_iff.mp selects).1
+  have placed : RowEdit.selectionPlaced cells (startStore [("c", "u64", u 4)] (lendsConstant (constantAt [])))
+      (startRootTy [("c", "u64", u 4)] callerTy objectTy) "u8" (.one (constantAt [])) = true := by
+    rcases Bool.or_eq_true_iff.mp here with part | word
+    · exact Bool.or_eq_true_iff.mpr (.inl part)
+    · exact (Bool.and_eq_true_iff.mp word).2
+  simp [startRootTy, constantAt, RowEdit.selectionPlaced, RowEdit.selectionTyped, RowEdit.wordPos, RowEdit.addressTy,
+    RowEdit.route] at placed
+example : constantsOf wideConstant = [("c", "u64", u 4)] := rfl
+
+-- A constant no body declares has no type to be passed as.
+#guard !constantCheck { byteConstant with prog := [readsByte] } (lendsConstant (constantAt []))
+
+-- A slot of a constant storage, and a range of its slots, of the parameter's
+-- type and of another. The words of the storage are no elements of it.
+def storageConstant (body : Body T) : Lowered :=
+  withConstant body "Slots<u8>" (storage 2 2 0 [some (.int 8 false 4), some (.int 8 false 6)])
+def constantRange (elems : List Place) : EntryStart :=
+  { args := [("r", .range (constantAt []).run elems), (entryName "r", .range (constantAt []).run elems)] }
+#guard constantCheck (storageConstant readsByte) (lendsConstant (constantAt [Layout.slots, 1]))
+#guard exitOf (ran (storageConstant readsByte) (lendsConstant (constantAt [Layout.slots, 1]))) == some 6
+#guard !constantCheck (storageConstant { params := [("r", "u64", .ref)] })
+  (lendsConstant (constantAt [Layout.slots, 1]))
+#guard constantCheck (storageConstant (bodyOf (readsAt 0))) (constantRange [constantAt [Layout.slots, 1]])
+#guard exitOf (ran (storageConstant (bodyOf (readsAt 0))) (constantRange [constantAt [Layout.slots, 1]])) == some 6
+#guard !constantCheck (storageConstant { params := [("r", "Range<u64>", .ref)] })
+  (constantRange [constantAt [Layout.slots, 1]])
+#guard !constantCheck (storageConstant (bodyOf (readsAt 0))) (constantRange [constantAt [Layout.len]])
+
 /-- `main(r: &u64, h: Frozen<u64>)` releases `h`, then reads `r`. -/
 def readsAfterRelease : Lowered :=
   { prog := [{
@@ -493,7 +577,7 @@ def keepsFrozen : EntryStart := lendsFrozen [("k", .handle ([], 0))]
 -- The caller keeps the same handle and object in every case. The
 -- declared referent type and the path within the object still matter.
 private def frozenSelection (t : T) (h : Held) : Bool :=
-  startSelects frozenCells keepsFrozen (fun _ => "Shared") (fun _ => "u64")
+  startSelects frozenCells [] keepsFrozen (fun _ => "Shared") (fun _ => "u64")
     (bodyOf readsAfterRelease) "r" t h
 
 #guard frozenSelection "u64" (.ref frozenValue)
@@ -706,7 +790,7 @@ private theorem edit : HostPlaces.Written [field] before after :=
 type for both the live holder and the parameter's saved binding. -/
 example : EntriesTyped.FrozenBinding frozenCells after types lendsPart.act "r" "u64" ∧
     EntriesTyped.FrozenBinding frozenCells after types lendsPart.act (entryName "r") "u64" := by
-  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := body) (s := lendsPart)
+  obtain ⟨formed, kept, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := body) (s := lendsPart)
     (callerTy := fun _ => "BoxHandle") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
   have roots : ∀ r h, lendsPart.Holds r h → before.root? r = some h :=
     fun _ _ held => Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds held)
@@ -760,7 +844,7 @@ example : EntryAnchors.Supports loanBody lentFrozen loanStore "r" (.ref frozenVa
         some (k, "u64") ∧
       EntriesTyped.SupportedPosition frozenCells loanStore (stackRootTy [loanBody] loanTypes [] loanStore)
         "u64" (.one frozenValue) := by
-  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := loanBody) (s := lentFrozen)
+  obtain ⟨formed, kept, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := loanBody) (s := lentFrozen)
     (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
   have roots : ∀ r h, lentFrozen.Holds r h → loanStore.root? r = some h :=
     fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held
@@ -827,7 +911,7 @@ example :
 
 example : EntriesTyped.FrozenBinding frozenCells loanStore loanRT lentFrozen.act "r" "u64" ∧
     EntriesTyped.FrozenBinding frozenCells loanStore loanRT lentFrozen.act (entryName "r") "u64" := by
-  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := loanBody) (s := lentFrozen)
+  obtain ⟨formed, kept, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := loanBody) (s := lentFrozen)
     (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
   refine HandleOrigin.frozen_bindings formed typed kept
     (fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held) ?_ loanArguments List.mem_cons_self
@@ -837,7 +921,7 @@ example : EntriesTyped.FrozenBinding frozenCells loanStore loanRT lentFrozen.act
 
 example : EntriesTyped.FrameBindings frozenCells loanStore loanRT loanBody lentFrozen.act
     (entryState loanBody) := by
-  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := loanBody) (s := lentFrozen)
+  obtain ⟨formed, kept, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := loanBody) (s := lentFrozen)
     (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)
   refine HandleOrigin.frozen_frame formed typed kept
     (fun _ _ held => Machine.start_root?_of_holds (c := loanCode) held) ?_ loanArguments
@@ -874,7 +958,7 @@ example : ∃ q k, EntryAnchors.ProtectedBy (bodyOf readsAfterRelease) keepsFroz
     EntriesTyped.SupportedPosition frozenCells (afterHandle keepsFrozen) keptTypes "u64"
       (.one frozenValue) := by
   let s : Store := { roots := keepsFrozen.roots }
-  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := bodyOf readsAfterRelease)
+  obtain ⟨formed, kept, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := bodyOf readsAfterRelease)
     (s := keepsFrozen) (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
     (by decide +kernel) (one_walk rfl)
   have roots : ∀ r h, keepsFrozen.Holds r h → s.root? r = some h :=
@@ -906,7 +990,7 @@ example : EntriesTyped.FrozenBinding frozenCells aliasStore keptTypes keepsFroze
     EntriesTyped.FrozenBinding frozenCells aliasStore keptTypes keepsFrozen.act (entryName "r") "u64" := by
   let s : Store := { roots := keepsFrozen.roots }
   let b := bodyOf readsAfterRelease
-  obtain ⟨formed, kept, typed⟩ := checked_start (tc := frozenCells) (b := b)
+  obtain ⟨formed, kept, typed⟩ := checked_start (constants := []) (tc := frozenCells) (b := b)
     (s := keepsFrozen) (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
     (by decide +kernel) (one_walk rfl)
   have roots : ∀ r h, keepsFrozen.Holds r h → s.root? r = some h :=
@@ -944,7 +1028,7 @@ example : EntriesTyped.SupportedPosition rangeCells { roots := (frozenRange []).
     rangeTypes
     "Range<u8>" (.elems frozenValue.run []) := by
   let s : Store := { roots := (frozenRange []).roots }
-  obtain ⟨formed, kept, typed⟩ := checked_start (tc := rangeCells) (b := rangeBody) (s := frozenRange [])
+  obtain ⟨formed, kept, typed⟩ := checked_start (constants := []) (tc := rangeCells) (b := rangeBody) (s := frozenRange [])
     (callerTy := fun _ => "Shared") (objectTy := fun _ => "Slots<u8>") (by decide +kernel) (one_walk rfl)
   have roots : ∀ r h, (frozenRange []).Holds r h → s.root? r = some h :=
     fun _ _ held => Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds held)

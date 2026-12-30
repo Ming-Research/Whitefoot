@@ -1084,9 +1084,10 @@ theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references 
     (led : CallPlacesLed) (transfer : Returns.SuppliedTableTransfer) (supplied : Returns.SuppliedCallsKept)
     (resolve : Returns.WrittenPartsResolve) (lengths : Returns.LengthsFollowed)
     (store : ReturnsKeepStore)
-    (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
+    (guarantees : ReturnsGiveGuarantees) (windows : CallsHoldWindows) (back : CallsWriteBack)
+    (inPlace : InPlaceCallsDescribed)
     (started : StartedCallsPrecede) : EntriesAndReturns :=
   entriesAndReturns ways references passed entryArgumentsApart entered suppliedReads closed entriesDescribed writes frames
-    reach led transfer supplied resolve lengths store guarantees inPlace started
+    reach led transfer supplied resolve lengths store guarantees windows back inPlace started
 
 end Kernel

@@ -224,8 +224,9 @@ def ActualCreationFacts (c : C) (env : Env) (last : Machine P) (tc : TypeCells T
 theorem creationsListHandles [DecidableEq T] (law : LawfulCells tc)
     (agree : HandleTypeAgreement tc table number valid decision)
     {meets : (Nat → T) → Prop} {entry : Option (Body T)}
-    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets)
-    (source : ∃ ct ot H, StartTyped tc entry (Code.entryStart c) ct ot ∧ meets ot ∧
+    {constants : List (String × T × Owned)}
+    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets constants)
+    (source : ∃ ct ot H, StartTyped tc entry constants (Code.entryStart c) ct ot ∧ meets ot ∧
       EntryCreationTypes (Code.entryStart c) nodes ot H ∧
         EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
         (∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →

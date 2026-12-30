@@ -173,7 +173,7 @@ variable {tc : TypeCells T} {table : TypeTable} {number : T → Nat} {valid : T 
 variable {callerTy : String → T} {entry : Option (Body T)}
 
 section Entry
-variable [DecidableEq T]
+variable [DecidableEq T] {constants : List (String × T × Owned)}
 
 /-- A shared handle's state lookup and the other two kinds' object lookups
 all give the indexed object's own kind and declared type. -/
@@ -189,7 +189,7 @@ theorem start_kind {i : Nat} {x : StartObject} {e : T} {u : ObjKind × T}
 walk suffices even if a sibling changed. This gives the address type,
 leaving the current handle lookup to the lifetime proof. -/
 theorem caller_frozen_address
-    (typed : StartTyped tc entry start callerTy objectTy)
+    (typed : StartTyped tc entry constants start callerTy objectTy)
     {x : String} {v : Owned} {path : Path} {i : Nat} {obj : StartObject}
     (mem : (x, v) ∈ start.caller) (atPath : v.at? path = some (.handle ([], i)))
     (get : start.objects[i]? = some obj) (kind : obj.kind = .frozen)
@@ -212,7 +212,7 @@ theorem caller_frozen_address
 /-- A retained caller handle supplies a typed path at entry. The same
 derivation can be replayed with another stack typing when that very head
 is still typed and its frozen parents have been preserved. -/
-theorem kept_occurrence (typed : StartTyped tc entry start callerTy objectTy)
+theorem kept_occurrence (typed : StartTyped tc entry constants start callerTy objectTy)
     {s : Store} {rt : Root → Option T} {written : List Place} {o : ObjId}
     (roots : ∀ r h, start.Holds r h → s.root? r = some h)
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
@@ -265,7 +265,7 @@ theorem kept_occurrence (typed : StartTyped tc entry start callerTy objectTy)
 different addresses. Replaying the initial derivation needs the original
 head and the same frozen values, even for a range without elements. -/
 theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
-    (formed : start.Formed) (typed : StartTyped tc (some b) start callerTy objectTy)
+    (formed : start.Formed) (typed : StartTyped tc (some b) constants start callerTy objectTy)
     (kept : FrozenKept b start)
     (roots : ∀ r h, start.Holds r h → s.root? r = some h)
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
@@ -291,18 +291,22 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
   · simp [Place.covers, root]
   intro u rt' same current
   have occurrence := replay u rt' same current
-  let initial : Store := { roots := start.roots }
+  let initial := startStore constants start
   have checked := (Bool.and_eq_true_iff.mp (typed.refs b rfl x t param h arg)).1
-  have placed : RowEdit.selectionPlaced tc initial (startRootTy callerTy objectTy) t z = true := by
-    have test : argSelection tc initial (startRootTy callerTy objectTy) b x t z = true := by
-      rw [selected] at checked
-      cases z <;> simp only [Sel.storage] at root <;> simpa [initial, root] using checked
+  change h.sel?.any (argSelection tc initial (startRootTy constants callerTy objectTy) b x t) = true at checked
+  have placed : RowEdit.selectionPlaced tc initial (startRootTy constants callerTy objectTy) t z = true := by
+    have test : argSelection tc initial (startRootTy constants callerTy objectTy) b x t z = true := by
+      simpa only [selected, Option.any_some] using checked
     rcases Bool.or_eq_true_iff.mp test with direct | word
     · simp only [RowEdit.selectionPlaced, direct, Bool.true_or]
     · exact (Bool.and_eq_true_iff.mp word).2
   have held := roots _ _ (.object get)
-  have old : initial.root? (obj.kind.root ([], i)) = some (.owned obj.value) :=
-    Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds (.object get))
+  have old : initial.root? (obj.kind.root ([], i)) = some (.owned obj.value) := by
+    have first : ({ roots := start.roots } : Store).root? (obj.kind.root ([], i)) = some (.owned obj.value) :=
+      Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds (.object get))
+    unfold Store.root? at first
+    obtain ⟨v, found, eq⟩ := Option.map_eq_some_iff.mp first
+    simp only [initial, startStore, Store.root?, List.find?_append, found, Option.some_or, Option.map_some, eq]
   rw [kind] at held old
   have unchanged := (same _ _ held live.leads).trans old.symm
   refine EntriesTyped.SupportedPosition.of_addresses ?_ placed
@@ -318,7 +322,7 @@ physical type path. Only the original parameter supplies the caller
 source, even when another argument has an equal selection. -/
 theorem inherited_selection {b : Body T} {s : Store} {rt : Root → Option T}
     {support : String → Held → Prop}
-    (formed : start.Formed) (typed : StartTyped tc (some b) start callerTy objectTy)
+    (formed : start.Formed) (typed : StartTyped tc (some b) constants start callerTy objectTy)
     (kept : FrozenKept b start)
     (roots : ∀ r h, start.Holds r h → s.root? r = some h)
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
@@ -346,7 +350,7 @@ theorem inherited_selection {b : Body T} {s : Store} {rt : Root → Option T}
 
 theorem frozen_bindings {b : Body T} {s : Store} {rt : Root → Option T}
     {support : String → Held → Prop}
-    (formed : start.Formed) (typed : StartTyped tc (some b) start callerTy objectTy)
+    (formed : start.Formed) (typed : StartTyped tc (some b) constants start callerTy objectTy)
     (kept : FrozenKept b start)
     (roots : ∀ r h, start.Holds r h → s.root? r = some h)
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
@@ -363,7 +367,7 @@ theorem frozen_bindings {b : Body T} {s : Store} {rt : Root → Option T}
 entry. All reference holders are initially valid, even for unused formals. -/
 theorem frozen_frame {b : Body T} {s : Store} {rt : Root → Option T}
     {support : String → Held → Prop}
-    (formed : start.Formed) (typed : StartTyped tc (some b) start callerTy objectTy)
+    (formed : start.Formed) (typed : StartTyped tc (some b) constants start callerTy objectTy)
     (kept : FrozenKept b start)
     (roots : ∀ r h, start.Holds r h → s.root? r = some h)
     (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
@@ -392,7 +396,7 @@ theorem start_occurrence (formed : start.Formed)
 /-- The caller's declarations and the argument checks fill the ownership
 entry for the same choice of types as the creation history. -/
 theorem entry_objects [Code C P] {c : C} {prog : OwnProgram T}
-    (typed : StartTyped tc prog[0]? (Code.entryStart (P := P) c) callerTy objectTy)
+    (typed : StartTyped tc prog[0]? constants (Code.entryStart (P := P) c) callerTy objectTy)
     (types : EntryCreationTypes (Code.entryStart c) nodes objectTy initial)
     (read : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → nodes.caller x = some (callerTy x))
     (names : ∀ b, prog[0]? = some b → (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames) :
@@ -493,7 +497,8 @@ theorem entry_frozen (agree : HandleTypeAgreement tc table number valid decision
 theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {ct : String → T} {ot : Nat → T} {H : CreationList T}
     (formed : (Code.entryStart (P := P) c).Formed)
-    (typed : StartTyped tc entry (Code.entryStart c) ct ot)
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc entry constants (Code.entryStart c) ct ot)
     (types : EntryCreationTypes (Code.entryStart c) nodes ot H)
     (held : EntryHandleTypes tc (Code.entryStart c) H ct ot entry)
     (checked : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
@@ -520,8 +525,9 @@ theorem chosen_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc tabl
 derived walks. Nothing about those checks is added to StartFormed. -/
 theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {meets : (Nat → T) → Prop}
-    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets)
-    (source : ∃ ct ot H, StartTyped tc entry (Code.entryStart c) ct ot ∧ meets ot ∧
+    {constants : List (String × T × Owned)}
+    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets constants)
+    (source : ∃ ct ot H, StartTyped tc entry constants (Code.entryStart c) ct ot ∧ meets ot ∧
       EntryCreationTypes (Code.entryStart c) nodes ot H ∧
         EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
         ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →

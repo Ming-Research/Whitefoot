@@ -1016,6 +1016,7 @@ private theorem beginRefs [Named] [Code C P] (d : RowWhole C P Ty) (free : ∀ c
     (named : ∀ o hd n, d.ctl = .atomicBegin o hd n → ∀ i ∈ hd.held o, Named.admits i) :
     Refs d.R.order old d.store ∧ ∀ r ts base, RowEvent.refBind r ts base ∈ d.events →
       (∃ b y, r = .binding b y ∧ Limits d.R.order old b y ts base) ∨
+        atomicBindMatches d.f.act d.node.evs r ts base = true ∧
         ∃ o hd n, d.ctl = .atomicBegin o hd n ∧ ∃ i ∈ hd.held o, d.store.root? r = some (.ref ⟨.state i, []⟩) := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -1053,9 +1054,9 @@ private theorem beginRefs [Named] [Code C P] (d : RowWhole C P Ty) (free : ∀ c
       · exact ih e mem
       · exact ⟨⟨row, s, acc, z, added, next, t, path, step, rest⟩, mem⟩
     obtain ⟨w, record⟩ := reach _ mem
-    rcases made w record with bounded | ⟨⟨y, begun, rfl⟩, _⟩
+    rcases made w record with bounded | ⟨⟨y, begun, rfl⟩, atm⟩
     · exact .inl bounded
-    · exact .inr ⟨o, hd, n, ctl, state y begun⟩
+    · exact .inr ⟨atm, o, hd, n, ctl, state y begun⟩
   intro r v hv ts ht
   have origin : d.m.store.root? r = some v ∨
       ∃ w : RowAccess d.toRowRun, RowEvent.refBind r ts v.support ∈ w.added := by
@@ -1138,7 +1139,7 @@ private theorem runRefs [n : Named] [Code C P] (d : RowWhole C P Ty)
       have one := step.one_access
       unfold RowEvent.accesses at one ⊢
       rw [List.filterMap_append, one, List.length_append, List.length_singleton]
-    have new : ∀ root ts base, RowEvent.refBind root ts base ∈ added →
+    have bound : ∀ root ts base, RowEvent.refBind root ts base ∈ added →
         ∃ b x, root = .binding b x ∧ Limits d.R.order old b x ts base := by
       intro root ts base hm
       rcases records.2 x root ts base hm with atm | ⟨pre, e, post, i, name, events, binder, hr, src⟩
@@ -1183,8 +1184,9 @@ private theorem runRefs [n : Named] [Code C P] (d : RowWhole C P Ty)
         have earlier : prior <+: acc := RowPrefix.prefix_of_le d.f.point boundary.2.2.choose_spec.1 path
           (by rw [← pos.2.1]; exact hle)
         exact q.2.2.selectors earlier lookup
-    have ht : Refs d.R.order old t := advance_refs step q.2.1 (fun w hm hc => claims a w (inEvents _ hm) hc) new
-    refine ⟨fun k s' hk hs => ?_, ht, fun root ts base hm => (List.mem_append.mp hm).elim (q.2.2 _ _ _) (new _ _ _)⟩
+    have ht : Refs d.R.order old t := advance_refs step q.2.1 (fun w hm hc => claims a w (inEvents _ hm) hc) bound
+    refine ⟨fun k s' hk hs => ?_, ht, fun root ts base hm =>
+      (List.mem_append.mp hm).elim (q.2.2 root ts base) (bound root ts base)⟩
     rw [count] at hk
     rcases Nat.lt_or_eq_of_le hk with lt | eq
     · exact q.1 k s' (Nat.le_of_lt_succ lt) hs
@@ -1204,7 +1206,8 @@ private theorem rowRecords [Named] [Code C P] {R : SeqRun C P Ty} {m : Machine P
     (named : ∀ o hd n, ctl = .atomicBegin o hd n → ∀ i ∈ hd.held o, Named.admits i)
     (res : R.result m st f = .ok t evs ctl) :
     Refs R.order old t ∧ ∀ r ts base, RowEvent.refBind r ts base ∈ evs → (∃ b x, r = .binding b x ∧ Limits R.order old b x ts base) ∨
-      ∃ o hd n, ctl = .atomicBegin o hd n ∧ ∃ i ∈ hd.held o, t.root? r = some (.ref ⟨.state i, []⟩) := by
+      ∃ evs : List (Ev Ty), atomicBindMatches f.act evs r ts base = true ∧
+        ∃ o hd n, ctl = .atomicBegin o hd n ∧ ∃ i ∈ hd.held o, t.root? r = some (.ref ⟨.state i, []⟩) := by
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 run
   have res' := res
   unfold Realized.result at res'
@@ -1222,7 +1225,9 @@ private theorem rowRecords [Named] [Code C P] {R : SeqRun C P Ty} {m : Machine P
       result := res }
   by_cases begins : ∃ x q g, d.node.evs.getLast? = some (.atomicBegin x q g)
   · obtain ⟨_, _, _, last⟩ := begins
-    exact beginRefs d free refs last named
+    obtain ⟨after, records⟩ := beginRefs d free refs last named
+    refine ⟨after, fun r ts base mem => ?_⟩
+    exact (records r ts base mem).imp_right fun proof => ⟨d.node.evs, proof⟩
   · obtain ⟨after, records⟩ := runRefs d
       (fun n u hn => reg n u (by rw [d.snapshot_eq] at hn; exact hn)) free refs fun x q g last => begins ⟨x, q, g, last⟩
     exact ⟨after, fun _ _ _ mem => .inl (records _ _ _ mem)⟩
@@ -3147,7 +3152,7 @@ theorem unnamedRecords {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h
   rcases (rowRecords h run current.2 (idle h run) inv.1 (fun o' hd n eq i held => show i ≠ o from
     fun same => other o' hd n eq (same ▸ held)) res).2 r ts base mem with ⟨_, _, _, lim⟩ | begins
   · exact .inl lim.unnamed
-  · exact .inr begins
+  · exact .inr begins.choose_spec.2
 
 /-- No argument a row passes to the activation it begins names it. -/
 theorem unnamedArgs {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
@@ -3426,6 +3431,31 @@ theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Fr
     (hv : t.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible R.order a) :=
   (rowRefs h run (idle h run) (reached h).1 res).accessible hv ht
+
+/-- Whatever holds a reference before the row's control runs is a binding. -/
+theorem referenceAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : R.Running m sid st f) (res : R.result m st f = .ok t evs ctl)
+    {r : Root} {v : Held} {ts : List Place} (hv : t.root? r = some v) (ht : v.targets = some ts) :
+    ∃ a x, r = .binding a x := by
+  obtain ⟨a, x, eq, _⟩ := rowRefs h run (idle h run) (reached h).1 res r v (ov_root?_mem hv) ts ht
+  exact ⟨a, x, eq⟩
+
+/-- A reference a row records selects only what its binding's activation may,
+even where a later event of the row takes it out of the store. -/
+theorem recordedByRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    (run : R.Running m sid st f) (res : R.result m st f = .ok t evs ctl)
+    {a : ActId} {x : String} {ts : List Place} {support : RefSupport}
+    (mem : RowEvent.refBind (.binding a x) ts support ∈ evs) :
+    ExitFacts.rootsOf ts support (ExitFacts.accessible R.order a) := by
+  rcases (rowRecords h run (fun _ _ _ _ _ _ _ => True.intro) (idle h run) (reached h).1 (fun _ _ _ _ _ _ => trivial) res).2 _ _ _ mem with
+    ⟨b, y, eq, lim⟩ | ⟨_, atm, _⟩
+  · obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
+    exact lim.roots
+  · obtain ⟨_, _, _, _, eq⟩ := atomicBindMatches_root atm
+    obtain rfl := (Root.binding.inj eq).1
+    exact (atomic_targets (ord := R.order) (x := x) (idle h run) (fun _ _ => trivial) atm).roots
 
 /-- A frame with the next activation of a strand's first frame's origin replaces
 that first frame. -/

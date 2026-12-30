@@ -74,7 +74,7 @@ theorem hiddenStart (b : Body Ty) (params : b.params = [])
 /-- At this root the path is empty, so only the table's agreement
 on the type itself is needed. Any earlier rejection also persists. -/
 theorem frozen_rejected {entry : Option (Body Ty)} {ct : String → Ty} {ot : Nat → Ty}
-    (typed : StartTyped actual entry (retained true) ct ot)
+    {constants : List (String × Ty × Owned)} (typed : StartTyped actual entry constants (retained true) ct ot)
     (table : TypeTable) (number : Ty → Nat) (loc : String) (xs : List Nat)
     (member : number (ot 1) ∈ xs)
     (self : number (ot 1) ∈ table.parts (number (ot 1)))
@@ -213,7 +213,7 @@ example {s t : Store}
       [OwnFixture.boxed (OwnFixture.u 1), .handle ([], 0)])))
     (edit : RowKept.Edit s t ((lent "j").below [0])) :
     ∃ e, RowEdit.addressTy OwnFixture.EntryStartTesting.frozenCells t
-        (startRootTy (fun _ => "BoxHandle") (fun _ => "u64")) ((lent "j").below [1]) = some e ∧
+        (startRootTy [] (fun _ => "BoxHandle") (fun _ => "u64")) ((lent "j").below [1]) = some e ∧
       OwnFixture.EntryStartTesting.frozenCells.object e = some (.frozen, "u64") := by
   have check : startCheck OwnFixture.EntryStartTesting.frozenCells
       (bodyOf (readsAfterField 0 (OwnFixture.boxed (OwnFixture.u 2)))) lendsPart
@@ -223,7 +223,7 @@ example {s t : Store}
     RowKept.protect (fun _ => Nat.le_refl 1)
   have same := edit.walk safe OwnFixture.EntryStartTesting.frozenCells [1] (lent "j") "BoxHandle" rfl
   exact HandleOrigin.caller_frozen_address typed (x := "j") (path := [1]) (i := 0)
-    (s := t) (rt := startRootTy (fun _ => "BoxHandle") (fun _ => "u64"))
+    (s := t) (rt := startRootTy [] (fun _ => "BoxHandle") (fun _ => "u64"))
     (v := OwnFixture.strct [OwnFixture.boxed (OwnFixture.u 1), .handle ([], 0)])
     (obj := ⟨.frozen, 1, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩)
     List.mem_cons_self rfl rfl rfl rfl (same.symm.trans (RowKept.walk_owned held _ _ _))

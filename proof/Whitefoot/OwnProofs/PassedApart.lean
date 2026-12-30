@@ -16,7 +16,7 @@ in the store its row leaves lies strictly above what the reference selects, or
 at or above its range's base or a key set it depends on. What the callee
 writes through the argument itself lies at or below what it selects. The key
 sets are `RowDone.calleeKeysApart`. `passed_kept` gives `passed_valid` from it.
-`target_apart` and `dest_apart` say the same of a place the row left empty for
+`argument_target_apart`, `target_apart` and `dest_apart` say the same of a place the row left empty for
 the result.
 -/
 
@@ -219,35 +219,29 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
 /-- An in-place update that took its target's value compared the target with each
 reference it passes [OP-12, EFF-5]: the place overlaps nothing the reference
 selects, and lies at or above no base of its range, whether or not the range
-has an element. -/
-theorem target_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (String × Held)} {dests : List Place}
-    (ctl : d.ctl = .call entry bindings dests resume) {p : RPlace Ty} {g : Nat} {actual : List (Arg Ty)}
-    {ws : List (RPlace Ty)} {cb : Body Ty} (last : d.node.evs.getLast? = some (.update p g actual ws))
-    (body : d.R.prog[g]? = some cb) {act : ActId} (fresh : ∀ x v, (Root.binding act x, v) ∉ d.store.roots) {j : Nat}
-    {x : String} {t : Ty} {v : Held} {ts : List Place}
-    (param : cb.params[j + callOffset (Ev.update p g actual ws)]? = some (x, t, .ref))
-    (passed : (entryName x, v) ∈ bindings) (ht : v.targets = some ts) {dest : Place}
-    (alone : d.ctl.pendingDest = [dest]) (gone : d.store.get? dest = none) :
+has an element. It holds of an update that enters a body and of one that calls
+the host. -/
+theorem argument_target_apart (d : RowDone C P Ty) {p : RPlace Ty} {g : Nat} {actuals : List (Arg Ty)}
+    {ws : List (RPlace Ty)} {cb : Body Ty} (last : d.node.evs.getLast? = some (.update p g actuals ws))
+    (body : d.R.prog[g]? = some cb) {args : List (String × Held)}
+    (call : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals (Ev.update p g actuals ws))
+      (callOffset (Ev.update p g actuals ws)))
+    {i : Nat} {x : String} {t : Ty} {a : RPlace Ty} {v : Held} {ts : List Place}
+    (param : cb.params[i + callOffset (Ev.update p g actuals ws)]? = some (x, t, .ref))
+    (actual : (callActuals (Ev.update p g actuals ws))[i]? = some (.ref a)) (typed : TypedArgument d.context t a)
+    (arg : SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) a v)
+    (ht : v.targets = some ts) {dest : Place} {old : Owned} (alone : d.ctl.pendingDest = [dest])
+    (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
+    (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
+      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true)
+    (gone : d.store.get? dest = none) :
     (∀ q ∈ ts, dest.overlaps q = false) ∧ ∀ b, v.base = some b → dest.covers b = false := by
-  have pending : d.ctl.pendingDest = dests := by rw [ctl]; rfl
-  have callee : (Ev.update p g actual ws).callee = some (g, ws) := rfl
-  have args := (stepLeaves_parts d.stepChecks.2).callArgsMatch
-  rw [ctl] at args
-  obtain ⟨old, matched⟩ := callArgsMatch_value last args
-  obtain ⟨_, dest', one, selected⟩ := callArgsMatch_update last args
-  obtain rfl : dests = [dest] := pending.symm.trans alone
-  obtain rfl : dest = dest' := List.singleton_inj.mp one
-  obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall ctl last callee body
-  have bind : EntryBindings cb d.store act bindings :=
-    ⟨fresh, bound.distinct, bound.names, bound.copies⟩
-  obtain ⟨v', hm, i, a, eq, actual', typed, arg, _⟩ := call.atParam bind param
-  obtain rfl : j = i := by omega
-  obtain ⟨w, one', two, _⟩ := entry_pair bind.names bind.copies (List.mem_of_getElem? param)
-  obtain rfl : v = w := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
-  obtain rfl : v = v' := Option.some.inj ((bind.lookup one').symm.trans (bind.lookup hm))
+  have callee : (Ev.update p g actuals ws).callee = some (g, ws) := rfl
   obtain ⟨G, u, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
-  obtain ⟨_, _, ⟨_, _, formed, _⟩⟩ := call.argumentBefore (d := d) last callee body cut actual' param typed arg
-  obtain ⟨nd, valid⟩ := (call.origin actual' typed arg).ready good
+  obtain ⟨_, _, ⟨_, _, formed, _⟩⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
+  obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
   obtain ⟨z, hz, _⟩ := arg.walk.concrete
   have plain : dest.root.isFrozen = false := d.pendingUnfrozen (by rw [alone]; simp)
   obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) good shared (RowBinding.boundary_ranges cut)
@@ -275,16 +269,45 @@ theorem target_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
   have ready := updateReady (accepted_last_event d.reached.1.1 atNode last)
   obtain ⟨l, hl, s, inside, left⟩ := CallAccess.selectedTarget (d := d.toRowContext) (split_last last) cut good shared
     ready alone plain selected matched
-  have consume : (true, p) ∈ (Ev.update p g actual ws).argPlaces d.context := by
+  have consume : (true, p) ∈ (Ev.update p g actuals ws).argPlaces d.context := by
     simp [Ev.argPlaces, take]
-  have pass : (false, a) ∈ (Ev.update p g actual ws).argPlaces d.context :=
-    List.mem_cons_of_mem _ (List.mem_filterMap.mpr ⟨.ref a, List.mem_of_getElem? actual', rfl⟩)
+  have pass : (false, a) ∈ (Ev.update p g actuals ws).argPlaces d.context :=
+    List.mem_cons_of_mem _ (List.mem_filterMap.mpr ⟨.ref a, List.mem_of_getElem? actual, rfl⟩)
   have node := Creation.formed_at d.reached.1.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
   obtain ⟨pairs, _⟩ := lastCallChecks node (d.reached.comparedArguments d.body d.atNode d.state) last callee
   have sep := moveApart (c := d.context) pairs consume pass l hl r hr
   have clear := (RowComparison.compare facts left right).2.2 (by simp [overlapsLoc]; exact sep)
   exact ⟨fun q hq => ov_unfrozen plain (clear.1 dest inside q (sel.1 ▸ hq)),
     fun b hb => ov_unfrozen plain (clear.2.1 dest inside b (sel.2.symm.trans hb))⟩
+
+/-- `argument_target_apart`, of an update that enters a body, by the binding it
+passes the reference in. -/
+theorem target_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry bindings dests resume) {p : RPlace Ty} {g : Nat} {actual : List (Arg Ty)}
+    {ws : List (RPlace Ty)} {cb : Body Ty} (last : d.node.evs.getLast? = some (.update p g actual ws))
+    (body : d.R.prog[g]? = some cb) {act : ActId} (fresh : ∀ x v, (Root.binding act x, v) ∉ d.store.roots) {j : Nat}
+    {x : String} {t : Ty} {v : Held} {ts : List Place}
+    (param : cb.params[j + callOffset (Ev.update p g actual ws)]? = some (x, t, .ref))
+    (passed : (entryName x, v) ∈ bindings) (ht : v.targets = some ts) {dest : Place}
+    (alone : d.ctl.pendingDest = [dest]) (gone : d.store.get? dest = none) :
+    (∀ q ∈ ts, dest.overlaps q = false) ∧ ∀ b, v.base = some b → dest.covers b = false := by
+  have pending : d.ctl.pendingDest = dests := by rw [ctl]; rfl
+  have callee : (Ev.update p g actual ws).callee = some (g, ws) := rfl
+  have args := (stepLeaves_parts d.stepChecks.2).callArgsMatch
+  rw [ctl] at args
+  obtain ⟨old, matched⟩ := callArgsMatch_value last args
+  obtain ⟨_, dest', one, selected⟩ := callArgsMatch_update last args
+  obtain rfl : dests = [dest] := pending.symm.trans alone
+  obtain rfl : dest = dest' := List.singleton_inj.mp one
+  obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall ctl last callee body
+  have bind : EntryBindings cb d.store act bindings :=
+    ⟨fresh, bound.distinct, bound.names, bound.copies⟩
+  obtain ⟨v', hm, i, a, eq, actual', typed, arg, _⟩ := call.atParam bind param
+  obtain rfl : j = i := by omega
+  obtain ⟨w, one', two, _⟩ := entry_pair bind.names bind.copies (List.mem_of_getElem? param)
+  obtain rfl : v = w := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
+  obtain rfl : v = v' := Option.some.inj ((bind.lookup one').symm.trans (bind.lookup hm))
+  exact argument_target_apart d last body call param actual' typed arg ht alone selected matched gone
 
 /-- Where a call's result goes to a place its row left empty, an update's
 target whose value the row took [OP-12], that place overlaps nothing a passed

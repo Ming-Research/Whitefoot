@@ -21,17 +21,14 @@ chapter 9's interface (`Prog`, `Boundary`, `BodyView`) is read from part
 L13's record view (a function's `DeclView.header` and `stmts`), with part
 L3's typing over the same view, not off L2's derivation tree a second time,
 so the tree is projected once and no written fact is held in two places
-(decision lean-parts-read-one-record-view). That reading, with chapter 7's
-view read from the same program and the map between the two views' nodes,
-is item #762's, which projects L2's derivation tree into the record view
-once and gives the model its direct reading of every conformance case;
-every sentence below that waits for "one resolved program" waits for that
-reading. The record view lacks two things chapter 9 needs: a call's
-`musttail` and `spawn` markers, which L13's view would gain, and the state at
-a node, which is parts L8's and L9's. Until #762, the fixture pass reads
-written programs through the older model's parser
-(`Fixtures/CallFragment.lean`), in the fixtures and not the model, against
-that decision for the fixtures only (question `chapter9-reading`, option 1).
+(decision lean-parts-read-one-record-view). [The call reader](S5-PREMISES/2175.md)
+uses chapter 6 typing at each instance. It looks up the missing `musttail`
+marker by the original call span. Starts remain unread pending #2172.
+Chapter 7 supplies node numbering and the reference facts at each use.
+Chapter 9 reads its own structural edges and effects. The call graph needs
+an extra edge from launch to resumption. #2171 proves agreement of the views.
+The older fixture pass (`Fixtures/CallFragment.lean`) uses the previous
+parser under question `chapter9-reading`, option 1.
 L2's rows take the outcome of a `propagate` operand as a parameter of part
 L6's: it is L6's reading `forwardOutcome`, given the prelude's `Result` tags
 until #762 reads the program through the record view, where parts L3 and L13
