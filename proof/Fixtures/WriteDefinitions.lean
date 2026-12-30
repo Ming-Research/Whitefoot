@@ -22,4 +22,19 @@ example {ctx : MemberCtx} {p : SPos} {name : String} {i : Nat}
       u.use.writes = true ∧ ∃ key, u.place = some key ∧ key.place = ⟨.binding name, []⟩ :=
   declared_binding_at bound outer
 
+-- Synthetic turn numbers. An installation in the disputed turn
+-- has not yet edited its predecessor.
+example : ∃ d, d = 5 ∧ LastCompleted (fun i => i = 2 ∨ i = 5 ∨ i = 7) 1 7 d := by
+  obtain ⟨d, h⟩ := last_completed (fun i => i = 2 ∨ i = 5 ∨ i = 7) (show 1 < 7 by decide)
+  have bound := h.latest 5 (by decide) (by decide) (.inr (.inl rfl))
+  have source := h.source
+  have before := h.before
+  exact ⟨d, by omega, h⟩
+
+example : ∃ d, d = 1 ∧ LastCompleted (fun i => i = 1 ∨ i = 7) 1 7 d := by
+  obtain ⟨d, h⟩ := last_completed (fun i => i = 1 ∨ i = 7) (show 1 < 7 by decide)
+  have source := h.source
+  have before := h.before
+  exact ⟨d, by omega, h⟩
+
 end WriteDefinitions
