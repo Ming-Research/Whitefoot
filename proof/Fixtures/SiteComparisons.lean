@@ -203,14 +203,20 @@ def memberRows (src : Source) (related discard : Bool) : Option (SitePair.Merged
   let launch := start.declare "index" "index" "i" "iv"
   let fork := siteAct launch (.own "n" ty)
   let fork := fork.addFact "bound" [] (.rel (rLt (.name "n") (.mul (tK 4) (.name "d")))) .branch
+  let fork := fork.declare "out" "out" "n" "initial out"
   let left := fork.addFact "zero" [] (.rel (rEq (.name "i") (tK 0))) .branch
   let right := fork.addFact "one" [] (.rel (rEq (.name "i") (tK 1))) .branch
   let left := if related then
       siteActs left [.lit "three" (.int 64 false 3) ty, .row "r" "%" ["n", "three"] ty,
         .row "q" "/" ["n", "three"] ty]
     else siteAct left (.row "q" "/" ["n", "d"] ty)
+  let left := left.write "out" [] (.value "q") "assigned out"
   let left := if discard then left.addFact "dead" [] (.rel falsumRel) .branch else left
   let here := join (siteStateSetting src) "choice" fork [left, right]
+  -- As at an access guarded by out < 64, read the joined version.
+  -- DER-1 opens a choice when the problem reaches a joined value.
+  let here := here.readInto "observed" "out" []
+  let here := here.addFact "access" [] (.rel (rLt (here.termOf "observed") (tK 64))) .branch
   let m := SitePair.merge (launch, some ("i", "iv")) here here
   guard (m.names false "q" != m.names true "q" && m.names false "d" == some "d" &&
     m.names true "d" == some "d")
@@ -237,20 +243,22 @@ def rowAnswers (src : Source) (m : SitePair.Merged (siteStateSetting src)) (rela
 
 #eval show IO Unit from do
   let src := fill [] []
+  let mut problems := []
   for related in [false, true] do
     let some m := memberRows src related false | throw <| IO.userError "member row names"
     for lower in [false, true] do
       for second in [false, true] do
         let got := rowAnswers src m related lower second
         unless got == some (second == lower, false) do
-          throw <| IO.userError s!"related={related} lower={lower} second={second} got {reprStr got}"
+          problems := s!"related={related} lower={lower} second={second} got {reprStr got}" :: problems
     let some dead := memberRows src related true | throw <| IO.userError "discarded row names"
     unless dead.state.facts.all (fun f => f.source != .row) do
-      throw <| IO.userError "a discarded input supplied a row fact"
+      problems := "a discarded input supplied a row fact" :: problems
   let first := List.range 200
   let second := List.range 256 |>.drop 100
   unless quotientIndices first second == some (List.range 256) &&
       (quotientIndices first (256 :: second)).isNone do
-    throw <| IO.userError "DER-2 must count the union of both rounds"
+    problems := "DER-2 must count the union of both rounds" :: problems
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end SiteComparisons
