@@ -487,8 +487,8 @@ def guardReads (at_ : At Ty) (g : Tree) : Rd Ty (List (RPlace Ty)) := do
 /-- Moving the target to the event's own fields preserves every ordinal,
 including equal handle places bound to different names. -/
 theorem beginAtomic_named {named : List (String × RPlace Ty)} {k : Nat}
-    {x : String} {h : RPlace Ty} (guard : List (RPlace Ty)) (atK : named[k]? = some (x, h)) :
-    ({ guard, beside := named.eraseIdx k, before := k } : AtomicHead Ty).named x h = named := by
+    {x : String} {h : RPlace Ty} (header : AtomicHead Ty) (atK : named[k]? = some (x, h)) :
+    ({ header with beside := named.eraseIdx k, before := k } : AtomicHead Ty).named x h = named := by
   unfold AtomicHead.named
   induction named generalizing k with
   | nil => simp at atK

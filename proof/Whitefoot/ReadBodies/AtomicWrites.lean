@@ -192,4 +192,29 @@ theorem noWriteThrough {ws : List (BindingWrite Ty)} {name : String}
   rw [empty] at bad
   cases bad
 
+/-- An empty diagnostic list excludes writes through this particular
+binding in the numbered body. Require the successful projection even
+when the source view defaults missing keys to an empty list. -/
+theorem ReadBodies.noWrite_of_emptySites {r : ReadBodies Ty} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {src : Source} {fn : String} {pos : SPos} {ordinal : Nat}
+    {located : List (SourcePt × BindingWrite Ty)}
+    (read : r.locatedAtomicWrites tc pr src fn pos ordinal = some located)
+    (site : SourcePt × BindingWrite Ty → String) (empty : located.map site = []) :
+    ∃ i j name ws, r.nodeAt fn (pos, 0) = some (i, j) ∧
+      bindingAt r.prog i j ordinal = some name ∧ bodyWrites tc pr r.prog i = some ws ∧
+      ∀ w ∈ ws, w.loc.root ≠ .state name := by
+  have raw := ReadBodies.locatedAtomicWrites_keeps read
+  rw [List.map_eq_nil_iff.mp empty, List.map_nil] at raw
+  unfold ReadBodies.atomicWrites at raw
+  obtain ⟨f, _, rest⟩ := Option.bind_eq_some_iff.mp raw
+  obtain ⟨t, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨⟨x, p⟩, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨⟨i, j⟩, point, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨name, binding, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨ws, writes, result⟩ := Option.bind_eq_some_iff.mp rest
+  have absent : writesThrough ws name = [] := Option.some.inj result
+  exact ⟨i, j, name, ws, point, binding, writes, noWriteThrough absent⟩
+
 end Kernel.ReadBodies
