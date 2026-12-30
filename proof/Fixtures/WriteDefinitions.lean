@@ -1,3 +1,4 @@
+import Fixtures.MemberStores
 import Whitefoot.CallProof.WriteDefinitions
 
 /-! # Which declaration can be external to a member? [PAR-2] -/
@@ -36,5 +37,23 @@ example : ∃ d, d = 1 ∧ LastCompleted (fun i => i = 1 ∨ i = 7) 1 7 d := by
   have source := h.source
   have before := h.before
   exact ⟨d, by omega, h⟩
+
+end WriteDefinitions
+
+namespace WriteDefinitions
+open Kernel Kernel.CallProof
+
+example {P : Type} {m : Machine P} {q : Place} {key ty : String}
+    {typeOf : String → Option String} {rootTy : Machine P → Root → Option String}
+    {outside : String → Prop} {external : Machine P → Root → Prop}
+    {listed : Machine P → String → Place → Prop}
+    (types : MemberDeclarationTypes OwnFixture.cells typeOf outside rootTy external listed)
+    (live : q.root.inLifetime m) (whole : q.path = [])
+    (decl : rootTy m q.root = some ty) (want : typeOf key = some ty) :
+    PositionTyped OwnFixture.cells m.store q (some ty) (typeOf key) := by
+  apply position_of_declaration types live decl
+  · simp [whole]
+  · simp [lastPart, whole]
+  · exact .inl ⟨whole, want⟩
 
 end WriteDefinitions
