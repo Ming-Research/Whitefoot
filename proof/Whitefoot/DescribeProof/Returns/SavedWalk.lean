@@ -75,21 +75,36 @@ theorem first_walk_room (laws : StateLaws σ) (live : ReferentThere σ before ty
     rw [eq, List.dropLast_concat, List.getLast?_concat, parent]
     exact decide_eq_true bound
 
+/-- The layout words are protected from edits. For the length we
+can instead show that both lengths admit the frozen offset. -/
+def SavedSlotWords (σ : StateSetting) (D : Place → Prop) (p : Place)
+    (ty : σ.Ty) (a b : Owned) (r : Path) : Prop :=
+  ∀ (u : Path) (el : σ.Ty) (c d : Owned) (z : Int) (k : Nat),
+    TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d →
+    (σ.element el).isSome = true → σ.slot el c z = some k → (u ++ σ.toRelSetting.slotPath el k) <+: r →
+    let free := fun word => ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false
+    (∀ word ∈ σ.layoutSupport el c (.slot z), free word) ∧
+      ((∀ word, σ.measurePath el c "len" = some word → free word) ∨
+        ∃ n m, σ.measure el "len" c = some n ∧ σ.measure el "len" d = some m ∧ z < n ∧ z < m)
+
 /-- Recover the route using only strict ancestors. The last step can
 end at a vacant part. The slot premise concerns each actual offset,
 even when the length of the containing window has changed. -/
 theorem saved_walk_of_edits {Z : Root → Prop} {D : Place → Prop}
     (kept : CallProof.KeptOutside Z D before after) (root : Z dest.root)
     (free : ∀ d, D d → ∀ q, q.covers dest = true → q ≠ dest → d.covers q = false)
-    (slots : ∀ p el tp tail a b r, WalkStart σ idx ty h path p el tail →
+    (words : ∀ p el tp tail a b r, WalkStart σ idx ty h path p el tail →
       ownedAt before p = some a → ownedAt after p = some b →
-      walkPath σ idx a el tail = some (r, tp) → dest = p.below r → tail ≠ [] → SlotsAbove σ el a b r)
+      walkPath σ idx a el tail = some (r, tp) → dest = p.below r → tail ≠ [] →
+      SavedSlotWords σ D p el a b r)
     (laws : StateLaws σ) (live : ReferentThere σ before ty h) :
     SavedWalk σ before after idx ty h path dest := by
   intro p el tp tail a r start here walk eq nonempty
   have ne := walk_ne_nil nonempty walk
   obtain ⟨b, there, heads⟩ := saved_ancestors kept root free here eq ne
-  refine ⟨b, there, heads, slots p el tp tail a b r start here there walk eq nonempty, ?_⟩
+  have slots := saved_slots laws kept (p := p) (by rw [eq] at root; exact root) here there heads
+    (words p el tp tail a b r start here there walk eq nonempty)
+  refine ⟨b, there, heads, slots, ?_⟩
   exact fun _ => .inr (first_walk_room laws live start here walk nonempty)
 
 end Kernel.DescribeProof.Returns
