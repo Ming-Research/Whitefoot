@@ -697,6 +697,7 @@ import Whitefoot.DescribeProof.MemberReleases
 import Whitefoot.DescribeProof.MemberQueue
 import Whitefoot.DescribeProof.MemberPreparation
 import Whitefoot.DescribeProof.MemberCopies
+import Whitefoot.DescribeProof.MemberSavedRows
 import Whitefoot.DescribeProof.MemberLoopCopies
 import Whitefoot.DescribeProof.MemberDepth
 import Whitefoot.DescribeProof.MemberHeld

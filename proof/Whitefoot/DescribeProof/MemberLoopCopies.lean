@@ -12,7 +12,7 @@ open MemberInputs
 variable {Ty : Type} [DecidableEq Ty] {R : SeqRun (Started SiteCode) SourcePt Ty}
   {ms : Loop.History} {i j : Nat} {x : Strand SourcePt} {g : Frame SourcePt} {fs : Frames}
 
-private theorem backSaved {s : Store} {a : ActId} {inside : Option MemberAt}
+theorem backSaved {s : Store} {a : ActId} {inside : Option MemberAt}
     {refs : List (String × Held)} {bounds : Option (Int × Int)}
     (h : Saved s (homeIn inside a) refs) (q : SourcePt) :
     let p := backTo inside {q with caller := some (.launch bounds refs none)}
