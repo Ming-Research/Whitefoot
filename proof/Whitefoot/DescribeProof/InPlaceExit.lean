@@ -76,6 +76,18 @@ theorem operation_exit (h : Here R src m prior s f strand fn s0 st inputs)
     dsimp only [y]
     rw [SPt.of_plain plain]
 
+theorem returning_not_join (h : Here R src m prior s f strand fn s0 st inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs)) :
+    (SPt.of f.point).phase ≠ 5 := by
+  intro five
+  rw [SPt.of_plain h.caller] at five
+  have ran := row
+  rw [source_at_join h.caller five] at ran
+  unfold sourceRowOf at ran
+  obtain ⟨_, _, eq⟩ := sourceRow_joins five ran
+  cases eq
+
 /-- At the last row the operation has only owned operands. Its clauses
 can therefore be read directly, without the later machine required by
 ReturnReadsOf. The current row is last in the history through itself. -/
@@ -100,14 +112,7 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
         ReturnArgs (R.setting src) (st.applyAll before) info v params := by
-  have five : (SPt.of f.point).phase ≠ 5 := by
-    intro five
-    rw [SPt.of_plain h.caller] at five
-    have ran := row
-    rw [source_at_join h.caller five] at ran
-    unfold sourceRowOf at ran
-    obtain ⟨_, _, eq⟩ := sourceRow_joins five ran
-    cases eq
+  have five := returning_not_join h row
   have current : CallRow R src (m :: prior) s f.readAct m prior f strand store events (.ret rs) := by
     refine ⟨⟨[], rfl⟩, h.ready, rfl, ?_, h.at_, row⟩
     intro n later sub longer

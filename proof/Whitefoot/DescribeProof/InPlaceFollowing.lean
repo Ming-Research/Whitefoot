@@ -196,26 +196,28 @@ private theorem operation_list_row {σ : StateSetting} {prm : RowParams} {sp : S
 
 /-- A call edge excludes the holding stage. The expression on that edge
 and the expression executed by the machine have the same declaration. -/
-theorem stage_returns {w : Witness R} {permits : HostPermits} {env : Env}
+theorem stage_operation {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
-    (expressions : EveryDescribed ExpressionsTake)
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (reads : ReadsThere R src m prior)
-    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
-    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
-    (noCall : ∀ entry given dests resume, ctl ≠ .call entry given dests resume)
-    (noJoin : ∀ dest next, ctl ≠ .joinOne dest next)
-    (noHost : ∀ host args waits dest writes next, ctl ≠ .host host args waits dest writes next)
     {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
     (here : Here R src made earlier s g strand fn s0 st inputs)
     (passes : PassesCall (R.symbolic src) (SPt.of g.point))
-    (others : OthersKeep R src env made earlier)
     {xs : List Tree} {i : Nat} {second : Bool}
-    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second)) :
-    OperationReturns R src m prior s f made earlier g store events ctl := by
+    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second))
+    (ran : execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events ctl)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    {tree : Tree} {names : List (String × String)} {n : Nat} {expr : Tree} {actualDC : DeclaredCall (R.setting src)}
+    (actual : statementRead (R.params src) (R.source src) fn g.point = some (tree, names, n))
+    (first : (rowExprs tree).head? = some expr)
+    (real : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some actualDC)
+    (inside : actualDC.endsRow = false) :
+    ctl = .goto { g.point with phase := afterListed xs.length i } ∧
+    ScopePlain names ∧
+    Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct names n expr (fun value =>
+        .write (listSlot g.readAct i) value (.finish (.goto { g.point with phase := afterListed xs.length i }))) ∧
+    ∃ d ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point,
+      (∃ c, d.call = some c) ∧ ∃ x, xs[i]? = some x ∧
+        (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name x).isSome = true := by
   obtain ⟨d, edge, c, call⟩ := operation_edge h.reads here passes
   obtain ⟨e, dc, listed, decl, _⟩ := (CallEdges.symEdges_stage here.stands stage edge).2.1 c call
   obtain ⟨x, item⟩ : ∃ x, xs[i]? = some x := by
@@ -238,15 +240,10 @@ theorem stage_returns {w : Witness R} {permits : HostPermits} {env : Env}
   rw [← stmt, ← here.named] at atPoint
   rw [← scope] at listed
   obtain ⟨tree, _, read, head, sc, _, _⟩ := ListCalls.read_item pos plain atPoint item written declared listed
-  obtain ⟨_, _, _, _, _, _, _, _, _, actual, first, real, inside, _⟩ :=
-    continuing_operation h covered formed free expressions so ready arrives row noCall noJoin noHost here passes
   cases read.symm.trans actual
   cases head.symm.trans first
   cases decl.symm.trans real
-  have reach := newest_reached (soFar_before so row.before).execution
-  obtain ⟨_, _, step, _, _⟩ := left_by (h.lands free so.execution) so.execution ready arrives row
-  have source := here.row row.row (fun q eq =>
-    here.ordinary (Others.plainReady (h.runsAt free (reach.tail (s := .strand s) step))) step (eq ▸ row.row))
+  have source := here.row ran ordinary
   have phase : g.point.phase ≠ 2 := by
     intro two
     simp [listStage?, two] at stage
@@ -260,14 +257,43 @@ theorem stage_returns {w : Witness R} {permits : HostPermits} {env : Env}
     rw [here.own]
     exact shape
   have actualRow := stageRow.trans op
-  have ran := row.row
   rw [actualRow] at ran
   have jump := own_execRow_finishes
     (Q := fun x => x = .goto { g.point with phase := afterListed xs.length i }) strand.reach
     (RowFinishes.of_withExpr fun v => .write _ v _ (.finish _ rfl)) ran
+  exact ⟨jump, sc, actualRow, d, edge, ⟨c, call⟩, x, item, Option.isSome_iff_exists.2 ⟨original, declared⟩⟩
+
+theorem stage_returns {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (expressions : EveryDescribed ExpressionsTake)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (noCall : ∀ entry given dests resume, ctl ≠ .call entry given dests resume)
+    (noJoin : ∀ dest next, ctl ≠ .joinOne dest next)
+    (noHost : ∀ host args waits dest writes next, ctl ≠ .host host args waits dest writes next)
+    {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (passes : PassesCall (R.symbolic src) (SPt.of g.point))
+    (others : OthersKeep R src env made earlier)
+    {xs : List Tree} {i : Nat} {second : Bool}
+    (stage : listStage? (R.params src) (R.source src) fn.name s0.stmt g.point.phase = some (xs, i, second)) :
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, read, head, decl, inside, _⟩ :=
+    continuing_operation h covered formed free expressions so ready arrives row noCall noJoin noHost here passes
+  have reach := newest_reached (soFar_before so row.before).execution
+  obtain ⟨_, _, step, _, _⟩ := left_by (h.lands free so.execution) so.execution ready arrives row
+  obtain ⟨jump, sc, actualRow, d, edge, ⟨c, call⟩, original⟩ :=
+    stage_operation h here passes stage row.row (fun q eq =>
+      here.ordinary (Others.plainReady (h.runsAt free (reach.tail (s := .strand s) step))) step (eq ▸ row.row))
+      read head decl inside
   subst ctl
   refine listed_returns h covered formed free known parts so reads ready arrives stage row here read head ?_ sc
-    edge call ⟨x, item, Option.isSome_iff_exists.2 ⟨original, declared⟩⟩ others
+    edge call original others
   exact actualRow.trans (by rw [row.own])
 
 /-- The result-taking part can use any argument valuation admitted by

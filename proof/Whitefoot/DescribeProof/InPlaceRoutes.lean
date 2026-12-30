@@ -239,6 +239,41 @@ theorem second_failure_ends {R : Reader} {src : SourceProgram}
     rw [sameValue, typeEq]
     exact ⟨outcome, failed, decoded, sameStore.trans storeEq, sameEvents.trans eventsEq, result⟩
 
+/-- A returning operation cannot be a join or a list item. The latter
+writes a slot and jumps even when it is the last item. -/
+theorem return_opening {R : Reader} {src : SourceProgram}
+    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
+    {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
+    {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
+    (here : Here R src m prior s f strand fn s0 st inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
+    (passes : PassesCall (R.symbolic src) (SPt.of f.point)) :
+    ∃ stmt rd fuel written expr, CallPoints.At R src f.point fn stmt rd fuel written ∧ RowCall stmt expr := by
+  obtain ⟨q, before, info, after, into⟩ := passes
+  rcases CallPoints.call_at h.reads here.caller into with five | listed | opening
+  · have no := returning_not_join here row
+    rw [SPt.of_plain here.caller] at no
+    exact (no five).elim
+  · obtain ⟨other, mem, _, ⟨named, _, t, xs, i, second, at_, stage⟩, _⟩ := listed
+    have eq := Formed.same_of_nodup_map h.reads.functionKeys other mem fn here.mem (named.symm.trans here.named)
+    subst other
+    cases here.stands.symm.trans at_
+    have pass : PassesCall (R.symbolic src) (SPt.of f.point) := ⟨q, before, info, after, into⟩
+    obtain ⟨_, _, _, _, _, _, _, _, _, read, head, decl, inside, _⟩ :=
+      return_operation h covered formed so.execution described walks here pass row
+    have jump := (stage_operation h here pass stage row (fun _ eq => nomatch eq) read head decl inside).1
+    cases jump
+  · obtain ⟨other, stmt, rd, fuel, written, point, x, _, called, _⟩ := opening
+    have eq := Option.some.inj (point.found.symm.trans here.fn_)
+    subst other
+    exact ⟨stmt, rd, fuel, written, x, point, called⟩
+
 /-- Recover the operation from the returning row itself. Both kinds of
 exit use that row, including when the operands were held earlier. -/
 theorem opening_ends {R : Reader} {src : SourceProgram}
