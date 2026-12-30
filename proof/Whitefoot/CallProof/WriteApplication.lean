@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.WriteDefinitions
 import Whitefoot.CallProof.WriteAssignments
 import Whitefoot.CallProof.WriteTransport
 import Whitefoot.CallProof.WriteVisits
@@ -26,12 +27,63 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {y : StrandId} {k : MemberKey} {a b : Access} {typeOf : SitePlace → Option T}
   {view : LaunchReading SourcePt SitePlace T}
 
+variable {rootTy : Machine SourcePt → Root → Option T}
+  {declared : Machine SourcePt → Root → T → Prop}
+  {outside : T → Prop} {ext : Machine SourcePt → Root → Prop}
+  {corresponds : Machine SourcePt → SitePlace → Place → Prop}
+
+/-- The independent declaration and store observations at the start
+of the walk. The correspondence relation is the declaration reader's,
+not membership in the parallel view. -/
+def PositionBasis (rootTy : Machine SourcePt → Root → Option T) (typeOf : SitePlace → Option T)
+    (corresponds : Machine SourcePt → SitePlace → Place → Prop)
+    (m : Machine SourcePt) (key : SitePlace) (q : Place) : Prop :=
+  (∀ i, i < q.path.length → m.store.holds ⟨q.root, q.path.take i⟩ = true) ∧
+  lastPart m.store q = true ∧
+  ∃ t, rootTy m q.root = some t ∧ ((q.path = [] ∧ typeOf key = some t) ∨
+    (corresponds m key q ∧ ∃ v u, m.store.root? q.root = some (.owned v) ∧ typeOf key = some u))
+
+theorem MemberLaunch.walk_start (L : MemberLaunch c env ms p j st g members cells next y k)
+    (run : RunTo c env ms p) (later : d < t) (lt : t < p)
+    (live : LiveRootTypes c env rootTy declared)
+    (types : MemberDeclarationTypes tc typeOf outside rootTy ext corresponds)
+    {q : Place} {key : SitePlace}
+    (read : rootTy (ms t) q.root = some ty)
+    (active : ∀ i, d < i → i ≤ t → q.root.inLifetime (ms i))
+    (basis : if d = j then q.root.inLifetime (ms j) ∧ PositionBasis rootTy typeOf corresponds (ms j) key q
+             else PositionBasis rootTy typeOf corresponds (ms (d+1)) key q) :
+    PositionTyped tc (ms (d+1)).store q (some ty) (typeOf key) := by
+  have atStart (l : Nat) (le : l ≤ t)
+      (alive : ∀ i, l ≤ i → i ≤ t → q.root.inLifetime (ms i))
+      (data : PositionBasis rootTy typeOf corresponds (ms l) key q) :
+      PositionTyped tc (ms l).store q (some ty) (typeOf key) := by
+    obtain ⟨parents, bound, old, decl, source⟩ := data
+    have now := live_type_along live run le (Nat.le_of_lt lt) alive decl
+    have same := Option.some.inj (now.symm.trans read)
+    subst old
+    exact position_of_declaration types (alive l (Nat.le_refl _) le) decl parents bound source
+  split at basis
+  · rename_i eq
+    subst d
+    apply L.keeps_position run basis.1 (active _ (Nat.lt_succ_self _) later)
+    apply atStart j (Nat.le_of_lt later) _ basis.2
+    intro i lo hi
+    rcases Nat.eq_or_lt_of_le lo with rfl | strict
+    · exact basis.1
+    · exact active i strict hi
+  · exact atStart (d+1) later active basis
+
+#print axioms MemberLaunch.walk_start
+
 /-- The selected write may be earlier than the access being typed.
 The physical ancestor has the actual root and the original path, so
 the type inputs apply to just that position. -/
 theorem MemberLaunch.assignment_after [DecidableEq T]
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (run : RunTo c env ms p) (start : j ≤ d) (lt : t < p)
+    (live : LiveRootTypes c env rootTy declared)
+    (types : MemberDeclarationTypes tc typeOf outside rootTy ext corresponds)
+    (read : rootTy (ms t) a.place.root = some ty)
     {turn ordinal : Nat} {actor : ActId} {who : StrandId}
     (hit : CoveringWrite ms d t n y a turn ordinal who actor b)
     (writers : CoverWriters ms j t n y a)
@@ -60,7 +112,9 @@ theorem MemberLaunch.assignment_after [DecidableEq T]
           (CopyRoot b.place.root ∧ logical.outsideCopies = true ∧ b.place = logical.redirectBy st.redirect ∧
             ∀ cell ∈ cells, cell.places.covers logical ≠ true)) ∧
         (∀ i, d < i → i ≤ t → b.place.root.inLifetime (ms i)) ∧
-        PositionTyped tc (ms (d+1)).store physicalPlace (some ty) (typeOf key)) :
+        (if d = j then b.place.root.inLifetime (ms j) ∧
+          PositionBasis rootTy typeOf corresponds (ms j) key physicalPlace
+         else PositionBasis rootTy typeOf corresponds (ms (d+1)) key physicalPlace)) :
     WriteAtLaunch view.views (physical c view.views (launchDenotes view)) tc typeOf
       (ms j) (ms t) g k a ty := by
   obtain ⟨u, atIndex, place, own, flag, mode⟩ := set_view_at positions stmt kind operand
@@ -91,11 +145,12 @@ theorem MemberLaunch.assignment_after [DecidableEq T]
     have root := (ov_covers_iff.mp covers).1
     have eq : (⟨b.place.root, original.path⟩ : Place) = dest := by
       rw [root, ← path]
-    have prior : PositionTyped tc (ms (d+1)).store dest (some ty) (typeOf key) := by
-      rw [← eq]
-      exact old
     have bound := hit.within
     have lo := hit.after
+    have prior : PositionTyped tc (ms (d+1)).store dest (some ty) (typeOf key) := by
+      rw [← eq]
+      exact L.walk_start (q := ⟨b.place.root, original.path⟩) (d := d) (t := t) run (by omega) lt live types
+        (by rw [(ov_covers_iff.mp hit.cover).1] at read; exact read) active old
     have now := after_installation (q := dest) run start (by omega) lt
       (fun i low high => by rw [← root]; exact active i low high)
       writers shortest covers hit.cover prior
