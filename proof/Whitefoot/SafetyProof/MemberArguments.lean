@@ -298,8 +298,8 @@ theorem borrowedArgument {c : MemberCtx} {p : SPos} {r : StrandReach} {own : Act
       bindings[j]? = some (param, .ref (Place.binding (w.home own root) root) []) := by
   constructor
   · intro entry
-    simp [MemberCtx.referredPlaces, borrow, MemberCtx.placesAt, through?, FnReads.readFrom,
-      Tree.kids, scope]
+    rw [MemberCtx.referredPlaces, borrow]
+    simp [MemberCtx.placesAt, through?, FnReads.readFrom, Tree.kids, scope]
   obtain ⟨hs, evaluated, control⟩ := memberCallCut path
   let v := Held.ref (Place.binding own root) []
   let Q : Control (List Held) → Prop := fun
