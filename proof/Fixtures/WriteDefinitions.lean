@@ -90,3 +90,27 @@ example
   exact ⟨u, listed, place, own, flag, mode, rfl⟩
 
 end WriteDefinitions
+
+namespace WriteDefinitions
+open Kernel Kernel.CallProof
+
+-- The receiving owner can be a grandparent. A member which keeps the
+-- reference itself stops the lookup at the immediate parent.
+example {f : SourceFn} {inside : MemberAt} {act own : ActId} {pi : PosInfo}
+    {pos : SPos} {fn name : String} {refs : List String} {i : Nat}
+    (atCursor : (((runMember fn f (some inside) act pos pi refs).bound.filter
+      fun n => (Place.binding own n).outsideCopies)[i]?) = some name)
+    (kept : inside.keeps name = true) :
+    (runMember fn f (some inside) act pos pi refs).owner own name = act := by
+  have owner := run_receiver atCursor
+  simpa [homeIn, MemberAt.home, kept] using owner
+
+example {ctx : MemberCtx} {outside : List String} {own : ActId} {name : String} {i : Nat}
+    (atCursor : ((boundRefs ctx.f ctx.member.region outside).filter
+      fun n => (Place.binding own n).outsideCopies)[i]? = some name)
+    (external : ctx.inner.contains name = false)
+    (reference : ∀ t, ctx.tys.lookup name ≠ some (.owned t)) :
+    ctx.bindsReference = true :=
+  binds_at_cursor atCursor external reference
+
+end WriteDefinitions
