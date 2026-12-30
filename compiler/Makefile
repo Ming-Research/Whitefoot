@@ -602,6 +602,11 @@ concurrent-map-test-sanitized: $(CONCURRENT_MAP_SOURCES) Makefile
 		test "$$status" -ne 0 && grep -q 'AddressSanitizer: use-after-poison' "$$log" || { \
 			cat "$$log"; echo "concurrent-map-test: a read of a kept spare ($$storage) was not reported as use-after-poison (exit $$status)"; exit 1; }; \
 	done
+	@log="$(COMPLETION_TMP)/concurrent-map-returned-entry.log"; status=0; \
+	ASAN_OPTIONS=detect_leaks=0 "$(COMPLETION_TMP)/concurrent-map-test-sanitized" read-returned-entry \
+		> "$$log" 2>&1 || status=$$?; \
+	test "$$status" -ne 0 && grep -q 'AddressSanitizer: use-after-poison' "$$log" || { \
+		cat "$$log"; echo "concurrent-map-test: returned entry read was not reported as use-after-poison (exit $$status)"; exit 1; }
 concurrent-map-test-tsan: $(CONCURRENT_MAP_SOURCES) Makefile
 	@mkdir -p "$(COMPLETION_TMP)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -fsanitize=thread \

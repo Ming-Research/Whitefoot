@@ -4907,6 +4907,35 @@ static void reserve_cell_addresses(int mapped, int read_spare) {
     wf_cmap_destroy(map);
 }
 
+static void entry_node_addresses(int read_returned) {
+    wf_cmap *map = wf_cmap_create_entries(16, 8, 0);
+    wf_cmap_user *user = wf_cmap_user_at(map, 0);
+    const unsigned char key[] = "entry";
+    wf_cmap_entry entry;
+    uint64_t *slot = test_lock_entry(user, key, sizeof key - 1, 0, &entry);
+    slot[0] = 9;
+    wf_cmap_unlock_entry(user, &entry, 1);
+
+    wf_cmap_entry reader;
+    const uint64_t *reading = test_read_entry(wf_cmap_user_at(map, 1), key, sizeof key - 1, &reader);
+    if (reading != slot || reading[0] != 9)
+        fail("live entry reader lost its slot", reading[0], 9);
+    wf_cmap_unread_entry(wf_cmap_user_at(map, 1), &reader);
+
+    slot = test_lock_entry(user, key, sizeof key - 1, 0, &entry);
+    wf_cmap_unlock_entry(user, &entry, 0);
+    if (read_returned) {
+        printf("concurrent-map-test: returned entry read %llu\n",
+               (unsigned long long)*(volatile uint64_t *)slot);
+    } else {
+        uint64_t *reused = test_lock_entry(user, key, sizeof key - 1, 0, &entry);
+        if (reused != slot || reused[0] != 0 || reused[1] != 0)
+            fail("a returned entry slot was not cleared and reused", reused[0], reused[1]);
+        wf_cmap_unlock_entry(user, &entry, 0);
+    }
+    wf_cmap_destroy(map);
+}
+
 /* A whole hold protects all retired tables even without a matching user
  * publication. Inject a second nonzero gate value as well: checking only
  * gate == 1 would not implement the gate's closed/nonzero contract. */
@@ -6311,6 +6340,10 @@ int main(int argc, char **argv) {
         puts("concurrent-map-test: internal error diagnostics passed");
         return 0;
     }
+    if (argc == 2 && strcmp(argv[1], "read-returned-entry") == 0) {
+        entry_node_addresses(1);
+        return 0;
+    }
     if (argc == 3 && strcmp(argv[1], "present-update-move") == 0 &&
         (strcmp(argv[2], "before-lock") == 0 || strcmp(argv[2], "after-found") == 0)) {
         present_update_follows_move(strcmp(argv[2], "after-found") == 0);
@@ -6412,6 +6445,7 @@ int main(int argc, char **argv) {
     }
     if (argc != 1) return 2;
     invalid_map_requests_report_the_condition();
+    entry_node_addresses(0);
     entries_noninserting();
     if (ENTRY_TESTS) {
         present_update_follows_move(0);
