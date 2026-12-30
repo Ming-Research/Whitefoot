@@ -140,7 +140,7 @@ theorem second_assignment_unselected {R : Reader} {src : SourceProgram}
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
+    (ex : Execution (R.started src start received) env (m :: prior))
     (here : Here R src m prior s f strand fn s0 initial inputs)
     (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
     (kids : RowKids x s0.stmt) (item : (rowExprs move.stmt).head? = some e)
@@ -151,21 +151,22 @@ theorem second_assignment_unselected {R : Reader} {src : SourceProgram}
     (expr : move.stmt.kids.find? (·.prod == "expr") = some e)
     (ordinary : ∀ q, ctl = .goto q → q.caller = none)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl) :
-    ∀ name ∈ move.names f.point.pos,
-      Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct name.2) := by
-  intro name member
-  obtain ⟨z, held, rfl⟩ := List.mem_map.1 member
-  have mem : x ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_cons_self
-  have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) mem
-  have used := second_operation_uses moved kids W item held
-  let scope := move.names f.point.pos ++ scopeAt fn f.point.pos
+    let scope := move.names f.point.pos ++ scopeAt fn f.point.pos
+    let old := (R.params src).displaced (R.source src) (opening f.point) f.readAct
+    ∃ fuel, statementRead (R.params src) (R.source src) fn f.point = some (move.stmt, scope, fuel) ∧
+      Code.rowAt (R.code src) f.point f.act =
+        (withExpr (R.params src) (R.source src) f.readAct scope fuel e fun v =>
+          withPlace (R.params src) (R.source src) f.readAct scope fuel p fun q =>
+            assignmentRow old f.readAct q.place v (assignmentEdge (R.params src) fn f.point f.readAct)) ∧
+      ∀ name ∈ move.names f.point.pos,
+        Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct name.2) := by
+  intro scope old
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
     rw [phase, here.named]
     exact RootTypes.second_unstaged _ _ _ _
-  obtain ⟨pi, rd, fuel, opened, stmt, scopeEq, _⟩ := open_second_read (sp := R.stateParams src)
+  obtain ⟨pi, rd, fuel, opened, stmt, scopeEq, read⟩ := open_second_read (sp := R.stateParams src)
     here.caller here.fn_ here.stands phase listed moved
   have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase, afterPartMove])
-  let old := (R.params src).displaced (R.source src) (opening f.point) f.readAct
   have shape : Code.rowAt (R.code src) f.point f.act =
       withExpr (R.params src) (R.source src) f.readAct scope fuel e fun v =>
         withPlace (R.params src) (R.source src) f.readAct scope fuel p fun q =>
@@ -180,7 +181,13 @@ theorem second_assignment_unselected {R : Reader} {src : SourceProgram}
     simp only [stmtRow, opening, Formed.early0, stmt, kind, target, expr, update, updated, call, object,
       library, opened.next, scopeEq, opened.fuels, BEq.rfl, Nat.reduceBEq,
       Bool.false_eq_true, ↓reduceIte] <;> rfl
-  exact spent_walk h free (newest_reached so.execution) here.ready here.at_ here.reach_plain
+  refine ⟨fuel, read, shape, ?_⟩
+  intro name member
+  obtain ⟨z, held, rfl⟩ := List.mem_map.1 member
+  have mem : x ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_cons_self
+  have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) mem
+  have used := second_operation_uses moved kids W item held
+  exact spent_walk h free (newest_reached ex) here.ready here.at_ here.reach_plain
     (ends_expr (R.params src) (R.source src) f.readAct scope fuel e)
     (operation_spends here.reach_plain (held_lookup (scope := scopeAt fn f.point.pos) f.point.pos held)
       used decl inside)
@@ -854,7 +861,7 @@ theorem second_assignment_receives {p expr original : Tree} {dc : DeclaredCall (
   obtain ⟨same, taken, atWrite⟩ := second_arguments mem lift call at_ rootless.within
   have acts : e.acts = before := by
     obtain ⟨_, localCall, _⟩ := resumed_edge mem
-    rw [lift, leaving, localCall]
+    rw [lift, FormsProof.leaving, localCall]
     obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
     exact (congrArg SymEdge.acts eq).symm
   change actual.info = info at same
@@ -871,6 +878,64 @@ theorem second_assignment_receives {p expr original : Tree} {dc : DeclaredCall (
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   exact assignment_follow (own := ev) h free reach atWrite typed write rowAt rfl sourceOrigin
     inside place slots fits origin admits stood ran
+
+/-- A set on the second row uses the actual held scope for both the
+expression and the target. The lifted edge supplies the argument history. -/
+theorem second_assignment_returns {expr p original : Tree} {dc : DeclaredCall (R.setting src)}
+    {pi : PosInfo} {fuel : Nat}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    (phase : g.point.phase = afterPartMove)
+    (listed : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = none)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
+    (kids : RowKids original s0.stmt)
+    (kind : move.stmt.prod = "set_stmt")
+    (target : move.stmt.kids.find? (·.prod == "place") = some p)
+    (rhs : move.stmt.kids.find? (·.prod == "expr") = some expr)
+    (passed : propagated? move.stmt = none)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc)
+    (inside : dc.endsRow = false) (statement : pi.stmt = move.stmt) :
+    let rd := RootTypes.heldReads move g.point.pos
+      (RootTypes.scopeReads (R.params src) (R.stateParams src) (R.source src) fn g.point.pos)
+    OpenAt (R.params src) (R.stateParams src) (R.source src) fn g.point s0 pi rd fuel move.written
+      (move.held.map fun x => binderName x.1 g.point.pos) →
+    AtRow R src env start made earlier s g initial strand fn (opening g.point) pi rd fuel move.written →
+    statementRead (R.params src) (R.source src) fn g.point = some (move.stmt, rd.names, fuel) →
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  intro rd opened rowAt read
+  have item : (rowExprs move.stmt).head? = some expr := by simp [rowExprs, kind, rhs]
+  obtain ⟨n, actualRead, shape, off⟩ := second_assignment_unselected h free
+    (execution_suffix _ made earlier so.execution (row.before.trans (List.suffix_cons _ _))) here moved kids item decl inside phase kind target rhs ordinary row.row
+  have eq : n = fuel := congrArg (fun x => x.2.2) (Option.some.inj (actualRead.symm.trans read))
+  subst n
+  have nonempty := opened.some_ (here.listed h.accepts h.reads).1
+  rw [statement] at nonempty
+  obtain ⟨before, info, after, built, write, edges⟩ :=
+    assignment_edges (name := g.point.fn) (pos := g.point.pos) (caller := g.point.caller) kind target rhs decl inside nonempty
+  rw [← statement] at edges
+  have sourceOrigin := (opening_set_origins h.accepts h.reads h.laws here opened
+    (p := p) (e := expr) (by rw [statement]; exact kind) (by rw [statement]; exact target)
+    (by rw [statement]; exact rhs)).2
+  refine second_following h covered formed free known parts so reads ready arrives row here phase moved opened
+    edges (by simp [kind]) passed ?_
+  intro d mem
+  refine ⟨?_, ?_⟩
+  · refine own_execRow_finishes strand.reach ?_ row.row
+    rw [shape]
+    exact assignment_finishes (pt := opening g.point) here.named rfl mem
+  intro edge call called live domain a args at_ current slots
+  rw [here.named] at listed
+  exact second_assignment_receives moved listed kids kind target rhs decl off h free known so.execution
+    ready arrives row current kept writes mem rfl live called at_ slots rowAt sourceOrigin built write read shape
 
 end SecondArrival
 

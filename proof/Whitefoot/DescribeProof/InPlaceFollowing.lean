@@ -37,12 +37,12 @@ theorem following_finishes {σ : StateSetting} {prm : RowParams} {fn : SourceFn}
     all_goals first | exact .finish _ (.inl rfl) | exact .finish _ (.inr ⟨_, _, rfl⟩)
 
 theorem assignment_finishes {σ : StateSetting} {prm : RowParams} {src : Source} {fn : SourceFn}
-    {pt : SourcePt} {act : ActId} {p e : Tree} {fuel : Nat} {acts : List (Act σ)}
+    {pt : SourcePt} {act : ActId} {p e : Tree} {fuel : Nat} {scope : List (String × String)} {acts : List (Act σ)}
     {call : Option (SymCall σ)} {ed : SymEdge σ} (named : pt.fn = fn.name) (phase : pt.phase = 0)
     (mem : ed ∈ mkEdge fn pt [] 0 (followingWith fn.body pt.pos) acts call []) :
     RowFinishes (FollowsAt ed.dst)
-      (withExpr prm src act (scopeAt fn pt.pos) fuel e fun h =>
-        withPlace prm src act (scopeAt fn pt.pos) fuel p fun q =>
+      (withExpr prm src act scope fuel e fun h =>
+        withPlace prm src act scope fuel p fun q =>
           assignmentRow (prm.displaced src pt act) act q.place h (assignmentEdge prm fn pt act)) := by
   refine RowFinishes.of_withExpr fun h => RowFinishes.of_withPlace fun q => ?_
   have next : ∀ rel, RowFinishes (FollowsAt ed.dst) (assignmentEdge prm fn pt act rel) :=
