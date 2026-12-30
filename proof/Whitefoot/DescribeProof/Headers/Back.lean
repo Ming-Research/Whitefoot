@@ -268,7 +268,7 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
       have there : (SPt.of f.point).fn = g.name := by
         rcases since_ends past with same | within
         · rw [same]; exact at_
-        · exact within.1.trans at_
+        · exact within.1.1.trans at_
       rw [same_known h.accepts h.reads h.laws hg there at_ state stateQ, made]
       exact (RootsLive.header_keeps h.laws (R.derives src) wfE formedIn).1.known
     refine settles_back wfT (full T state) settled.1 settled.2.1 took (settled.2.2 T state v0 hv0 covers)
