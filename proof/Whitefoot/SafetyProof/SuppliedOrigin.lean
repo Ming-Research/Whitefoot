@@ -19,15 +19,15 @@ theorem basis {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
   letI := R.bodyTypes src
   ⟨accepts.calls, (calls.realizes free).1, calls.structural, calls.members, base.supplied⟩
 
-/-- Use the present frame itself as the occurrence required by SuppliedRun. -/
-theorem current {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
+/-- Identify the definition even when the strand is waiting at a guard. -/
+theorem marker {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt}
     {p : Nat} {y : Strand SourcePt} {f : Frame SourcePt}
     (run : RunTo (R.started src start received) env ms p)
     (laid : letI := R.bodyTypes src; Laid (R.functions src) (R.started src start received) (w.realization src))
     (paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src))
     (placed : PointsPlaced w src) (hy : y ∈ (ms p).strands) (hf : f ∈ y.frames)
-    (outside : ¬ R.InSource src f.point) : SuppliedRun (w.realization src) ms p f.act := by
+    (outside : ¬ R.InSource src f.point) : ∃ fn, (R.layout src).supplied f.point = some fn := by
   letI := R.bodyTypes src
   obtain ⟨fn, point, _⟩ := (laid.frames_known paths.selfTail run p (Nat.le_refl _) y hy).1 f hf
   cases point with
@@ -37,7 +37,18 @@ theorem current {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
   | ended last =>
     have last : w.memberEnd f.point = some fn := last
     exact absurd (placed.source _ (.inr (by rw [last]; rfl))) outside
-  | supplied _ _ _ marked => exact ⟨p, Nat.le_refl _, y, hy, f, hf, rfl, fn, marked⟩
+  | supplied _ _ _ marked => exact ⟨fn, marked⟩
+
+/-- Use the present frame itself as the occurrence required by SuppliedRun. -/
+theorem current {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt}
+    {p : Nat} {y : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunTo (R.started src start received) env ms p)
+    (laid : letI := R.bodyTypes src; Laid (R.functions src) (R.started src start received) (w.realization src))
+    (paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src))
+    (placed : PointsPlaced w src) (hy : y ∈ (ms p).strands) (hf : f ∈ y.frames)
+    (outside : ¬ R.InSource src f.point) : SuppliedRun (w.realization src) ms p f.act := by
+  exact ⟨p, Nat.le_refl _, y, hy, f, hf, rfl, marker run laid paths placed hy hf outside⟩
 
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
   {prog : Prog T K} {c : C} {r : Realization T P} {env : Env}
@@ -164,6 +175,22 @@ theorem through {R : Reader} {w : Witness R} {src : SourceProgram}
     (reaches_started.1 (run.reaches (i := j + 1) (j := p) lt (Nat.le_refl _)))
     ⟨reaches_started.1 now.1, now.2⟩ same.symm here declared meets).1 why
 
+/-- The entry evidence still needed from argument installation. -/
+def Installs (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (history : Nat → Machine SourcePt) (p : Nat) (act : ActId) : Prop :=
+  ∀ j y z g ctl s₀ st₀ f₀, j < p →
+      BeginsAt (R.started src start received) env (history j) y z g (history (j + 1)) act →
+      RowAt (R.started src start received) env (history j) y z g ctl →
+      (∀ entry args rel, ctl ≠ .tail entry args rel) →
+      (∀ members cells next, ctl ≠ .overlap members cells next) →
+      RunningFrame (R.started src start received) env (history (j + 1)) s₀ st₀ f₀ →
+      f₀.act = act →
+      ∃ fn sig ty written, (R.layout src).entry fn = some f₀.point ∧
+        (R.layout src).supplied f₀.point = some fn ∧
+        R.declaration src fn = some (sig, ty, written) ∧
+        EntryMeets (R.setting src) sig
+          (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ (history (j + 1)))
+
 /-- Reduce a non-source attempt to entry evidence on its own issuing
 edge. The callback sees the actual control even for an immediate attempt.
 It owes only the entry, never progress of the supplied frame. -/
@@ -178,18 +205,7 @@ theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
     (placed : PointsPlaced w src)
     (now : RunningFrame (R.started src start received) env (history p) s st f)
     (outside : ¬ R.InSource src f.point)
-    (install : ∀ j y z g ctl s₀ st₀ f₀, j < p →
-      BeginsAt (R.started src start received) env (history j) y z g (history (j + 1)) f.act →
-      RowAt (R.started src start received) env (history j) y z g ctl →
-      (∀ entry args rel, ctl ≠ .tail entry args rel) →
-      (∀ members cells next, ctl ≠ .overlap members cells next) →
-      RunningFrame (R.started src start received) env (history (j + 1)) s₀ st₀ f₀ →
-      f₀.act = f.act →
-      ∃ fn sig ty written, (R.layout src).entry fn = some f₀.point ∧
-        (R.layout src).supplied f₀.point = some fn ∧
-        R.declaration src fn = some (sig, ty, written) ∧
-        EntryMeets (R.setting src) sig
-          (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ (history (j + 1)))) :
+    (install : Installs R src env start received history p f.act) :
     ∀ why, stepStrand (R.started src start received) env (history p) s ≠ .stop (.stuck why) := by
   letI := R.bodyTypes src
   have laid := basis accepts calls base free
@@ -203,6 +219,44 @@ theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
   exact through (w := w) (j := j) run base laid paths placed lt began now same outside
     entry marked declared meets
 
+/-- An operation failure must be in the source once the linked entry
+and guard obligations are supplied. Neither case needs a sequential
+execution, and the guard case does not assume a running row. -/
+theorem sourceOnly {R : Reader} {w : Witness R} {src : SourceProgram}
+    {start : EntryStart} {received : start.Formed} {permits : HostPermits}
+    {history : Nat → Machine SourcePt} {s : StrandId} {why : String}
+    (run : RunTo (R.started src start received) env history p)
+    (accepts : R.Accepts src) (calls : CallPremises w src env start received)
+    (base : R.TrustedBase permits src env start)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src))
+    (placed : PointsPlaced w src) (guards : SuppliedGuardsDefined R src env start)
+    (install : ∀ st f, RunningFrame (R.started src start received) env (history p) s st f →
+      ¬ R.InSource src f.point → Installs R src env start received history p f.act)
+    (stop : stepStrand (R.started src start received) env (history p) s = .stop (.stuck why))
+    (owner : stuckOwner why = some .operations) : RunsSource (R := R) src (history p) s := by
+  intro st f rest found frames
+  apply Classical.byContradiction
+  intro outside
+  have reach := run.started (Nat.le_refl p)
+  rcases StepReasons.stop_operations stop owner with
+    ⟨_, _, ready, _, _⟩ | ⟨t, o, hd, seen, next, look, _, _, mode, _, _, test⟩
+  · obtain ⟨live, t, look, _, idle, mode, _⟩ := ready
+    have same := Option.some.inj (look.symm.trans found)
+    subst t
+    have now : RunningFrame (R.started src start received) env (history p) s st f :=
+      ⟨reach, live, found, idle, mode, rest, frames⟩
+    exact excluded run accepts calls base free paths placed now outside
+      (install st f now outside) why stop
+  · have same := Option.some.inj (look.symm.trans found)
+    subst t
+    have top : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
+    obtain ⟨fn, marked⟩ := marker run (basis accepts calls base free) paths placed
+      (List.mem_of_find?_eq_some found) top outside
+    exact guards _ s st f rest fn o hd seen next (reaches_started.1 reach)
+      found frames marked mode why test owner
+
+#print axioms sourceOnly
 #print axioms excluded
 #print axioms through
 #print axioms basis
