@@ -158,6 +158,30 @@ theorem waiting {k : StoreEdits.Limits} {tr tr' : History} {L L' : List Place}
   · rw [held]
     exact base
 
+theorem keep_selection (good : Joins.Holders (fun _ => True) a.holders)
+    (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t act)
+    (same : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
+      t.root? r = s.root? r)
+    (types : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
+      (∃ T, rt r = some T) → rt' r = rt r) :
+    {h : Holder Ty} (mem : h ∈ a.holders) (valid : h.invalid = none) {w : RowSelection Ty}
+    (wit : w.Witness tc val act G s rt b h) : w.Witness tc val act G t rt' b h := by
+  have facts := good.paths h mem w.loc wit.1.2.2.1
+  obtain ⟨_, _, _, sel, typed⟩ := qualified_placed wit.1.2.2.2.2.1
+  have points (q : Place) (hq : q ∈ w.targets ∨ w.held.basePlace = some q) :
+      ExitHistory.Selects w.targets w.held.base q.root := by
+    rcases hq with target | base
+    · exact .inl ⟨q, target, rfl⟩
+    · obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.mp base
+      exact .inr ⟨r, hr, congrArg Place.root eq⟩
+  have named (q : Place) (hq : q ∈ w.targets ∨ w.held.basePlace = some q) :
+      ExitHistory.RootPoints s act h.name q.root :=
+    ⟨w.held, w.targets, wit.1.1, wit.1.2.1, .inl (points q hq)⟩
+  exact SharesKept.witness_kept wit facts.known facts.suffix wf refs
+    (fun q hq => same h mem valid _ (named q hq))
+    (fun q hq => types h mem valid _ (named q hq)
+      (SharesKept.selects_typed wit.1.2.1 sel typed (points q hq)))
+
 /-- Moving to a different stack or installing a new activation preserves
 the selected path when the reference bindings and selected roots agree. -/
 theorem kept (paths : Paths tracks tc val s rt act G b a)
@@ -170,21 +194,7 @@ theorem kept (paths : Paths tracks tc val s rt act G b a)
   refine ⟨paths.good, ?_⟩
   intro h mem valid
   obtain ⟨w, wit, origin⟩ := paths.selected h mem valid
-  have facts := paths.good.holders.paths h mem w.loc wit.1.2.2.1
-  obtain ⟨_, _, _, sel, typed⟩ := qualified_placed wit.1.2.2.2.2.1
-  have points (q : Place) (hq : q ∈ w.targets ∨ w.held.basePlace = some q) :
-      ExitHistory.Selects w.targets w.held.base q.root := by
-    rcases hq with target | base
-    · exact .inl ⟨q, target, rfl⟩
-    · obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.mp base
-      exact .inr ⟨r, hr, congrArg Place.root eq⟩
-  have named (q : Place) (hq : q ∈ w.targets ∨ w.held.basePlace = some q) :
-      ExitHistory.RootPoints s act h.name q.root :=
-    ⟨w.held, w.targets, wit.1.1, wit.1.2.1, .inl (points q hq)⟩
-  exact ⟨w, SharesKept.witness_kept wit facts.known facts.suffix wf refs
-    (fun q hq => same h mem valid _ (named q hq))
-    (fun q hq => types h mem valid _ (named q hq)
-      (SharesKept.selects_typed wit.1.2.1 sel typed (points q hq))), origin⟩
+  exact ⟨w, keep_selection (a := a) paths.good.holders wf refs same types mem valid wit, origin⟩
 
 theorem put {q : Place} {x : Option Held} {T : Ty} (paths : Paths tracks tc val s rt act G b a)
     (law : LawfulCells tc) (wf : rangesWellFormed s = true) (write : s.put q x = some t)

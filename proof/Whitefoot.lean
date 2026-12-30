@@ -850,6 +850,7 @@ import Whitefoot.OwnProofs.ArgumentWords
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.CaptureArrival
 import Whitefoot.OwnProofs.CaptureCalls
+import Whitefoot.OwnProofs.CaptureDelivery
 import Whitefoot.OwnProofs.CaptureEdges
 import Whitefoot.OwnProofs.CaptureEvents
 import Whitefoot.OwnProofs.CaptureFrames
