@@ -334,6 +334,7 @@ import Whitefoot.BodyPositions
 import Whitefoot.StatementNodes
 import Whitefoot.SourceNames
 import Whitefoot.OperandMoves
+import Whitefoot.EffectEntries
 import Whitefoot.SourceViews
 import Whitefoot.SourceStarts
 import Whitefoot.SourceGuards
@@ -2806,6 +2807,7 @@ import Whitefoot.ReadRecords.Exprs
 import Whitefoot.ReadRecords.Clauses
 import Whitefoot.ReadRecords.Headers
 import Whitefoot.ReadRecords.Bodies
+import Whitefoot.ReadRecords.Selections
 import Whitefoot.ReadRecords.Items
 import Whitefoot.ReadRecords.Graphs
 import Whitefoot.ReadRecords.Program
