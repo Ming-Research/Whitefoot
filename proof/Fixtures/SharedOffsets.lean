@@ -267,3 +267,18 @@ example {src : Source} (states : List (SPt × SiteState src)) (available : List 
   continuation_valid found old args results
 
 end SharedOffsets
+
+namespace SharedOffsets
+open Kernel SiteProductProof
+
+/-- The representative can be named by an untaken arm and can compute
+the operands in reverse order. No equality of the two results is given. -/
+example {src : Source} (st : SiteState src) (sv : SValuation) (wf : st.WellFormed = true)
+    (x y first taken r s : String) (ty : (siteStateSetting src).Ty) (ts : List String)
+    (lhs : rowKeyParts r = ("*", ts)) (rhs : rowKeyParts s = ("*", ts))
+    (rep : ⟨first, .val (.row r [x,y]), ty⟩ ∈ st.nodes)
+    (actual : ⟨taken, .val (.row s [y,x]), ty⟩ ∈ st.nodes) :
+    contentIndex (evalAll _ sv st) first = contentIndex (evalAll _ sv st) taken :=
+  representative wf sv lhs rhs rep actual
+
+end SharedOffsets
