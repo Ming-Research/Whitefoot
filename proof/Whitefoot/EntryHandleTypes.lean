@@ -407,6 +407,29 @@ theorem entry_writes_eq_start [Code C P] {c : C} {prog : OwnProgram T} {b : Body
     Machine.start_arg copy
   simp only [root, argument_lookup (Code.entryStart_formed c).args direct]
 
+/-- Transfer the entry comparison to actual machine writes. The reader
+must relate each written row place to its compared part. An empty range
+has no such place, so this gives no conclusion about its base. -/
+theorem entry_writes_readonly [Code C P] {c : C} {prog : OwnProgram T} {b : Body T}
+    {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    (rows : rowsOnRefParams prog = true) (entry : prog[0]? = some b)
+    (names : (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames)
+    (copies : entriesPaired b (Code.entryStart c).args = true)
+    (meets : EntryMeets σ sig a) (readonly : WritesNoFrozen σ sig a)
+    (compared : ∀ parts, comparisonParts σ sig a.entry (entryFrame σ sig a).roots = some parts →
+      ∀ q ∈ startWrites b (Code.entryStart c), ∃ p ∈ parts, p.writes = true ∧ p.place.covers q = true)
+    {q : Place} (written : q ∈ writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act) :
+    (∀ x, q.root ≠ .constant x) ∧ ∀ o, q.root ≠ .frozen o := by
+  rw [entry_writes_eq_start (c := c) rows entry names copies] at written
+  cases result : comparisonParts σ sig a.entry (entryFrame σ sig a).roots with
+  | none =>
+    have apart := meets.2.1
+    simp [comparedApart, result] at apart
+  | some parts =>
+    obtain ⟨p, mem, writes, cover⟩ := compared parts result q written
+    rw [(ov_covers_iff.mp cover).1]
+    exact readonly parts result p mem writes
+
 /-- Keep the same caller handle and address type through edits below
 the entry writes. The source's clearance is available for a used
 parameter, independently of whether the selected range is empty. -/

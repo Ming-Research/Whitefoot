@@ -344,6 +344,23 @@ private theorem formed : StartFormed cells (some body) (input keys) := by
   | 0 | 1 => cases get; rfl
   | _ + 2 => cases get
 
+-- Changing only the row to writes leaves the empty base frozen. No
+-- physical observation of that argument can mention a written element.
+private def writing : Body String := { body with row := [OwnFixture.rowWrites "r"] }
+
+example : StartFormed cells (some writing) (input keys) ∧ writing.writesParam "r" = true ∧
+    startWrites writing (input keys) = [] ∧
+    (Sel.elems frozenValue.run []).storage.root = .frozen ([], 0) ∧
+    ∀ part, physicalObservation (rangeArg keys) part = none := by
+  refine ⟨?_, rfl, rfl, rfl, ?_⟩
+  · refine startFormed_of_check (callerTy := ct) (objectTy := ot) (by decide +kernel) ?_
+    intro i x get
+    match i with
+    | 0 | 1 => cases get; rfl
+    | _ + 2 => cases get
+  · intro part
+    cases path : part.path <;> simp [physicalObservation, rangeArg, path]
+
 private theorem supported {p : Place} {o : ObjId} (part : p ∈ (rangeArg keys).support.places)
     (root : p.root = .frozen o) :
     HandleKept (input keys) (startWrites body (input keys)) o ∧
