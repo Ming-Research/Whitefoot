@@ -76,6 +76,20 @@ theorem prefixHolds (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
       | mark => exact True.intro
       | op => exact typed
 
+/-- Classify the put before considering the control that follows the row.
+This also applies to a row returning results to a caller. -/
+theorem At.overlap {i : Nat} {p : Place}
+    (edit : At r start initial final events ctl i p w)
+    (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
+    (first : F.Holds T (initial.get? q)) (source : Classifies r start initial q F T)
+    (hit : p.overlaps q = true) :
+    p = q ∧ ∃ v, w = some (.owned v) ∧ T v := by
+  obtain ⟨_, _, _, b, _, _, _, prior, _, move, _, eq, installed, _, writes, _⟩ := edit
+  rw [← eq] at hit
+  obtain ⟨place, _, supply⟩ := source prior move writes hit
+  exact ⟨eq.symm.trans place, suppliedValue law mark (prefixHolds law mark first source prior)
+    (supply w installed)⟩
+
 /-- Retain the occurrence in the step even when other writes have exactly
 the same access record. -/
 theorem At.typed {i : Nat} {logEvents : List Event}
@@ -85,10 +99,8 @@ theorem At.typed {i : Nat} {logEvents : List Event}
     ∃ e a v, logEvents[i]? = some e ∧ e.kind = .access a ∧ a.place = q ∧
       a.writes = true ∧ w = some (.owned v) ∧ T v := by
   obtain ⟨e, a, found, kind, place, write, _⟩ := edit.logged log
-  obtain ⟨_, _, _, b, _, _, _, prior, _, move, _, eq, installed, _, writes, _⟩ := edit
-  have hit : b.place.overlaps q = true := by rw [eq, Place.overlaps, ov_covers_refl]; rfl
-  have held := prefixHolds law mark first source prior
-  obtain ⟨v, value, typed⟩ := suppliedValue law mark held ((source prior move writes hit).2.2 w installed)
+  have hit : q.overlaps q = true := by rw [Place.overlaps, ov_covers_refl]; rfl
+  obtain ⟨_, v, value, typed⟩ := edit.overlap law mark first source hit
   exact ⟨e, a, v, found, kind, place, write, value, typed⟩
 
 theorem repeatedEdits {logEvents : List Event}

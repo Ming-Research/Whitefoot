@@ -1,7 +1,7 @@
 import Whitefoot.ConcurrencyProof.SourceStarts
 import Whitefoot.ConcurrencyProof.SourceTargets
 import Whitefoot.ConcurrencyProof.SourceCopyWrites
-import Whitefoot.ConcurrencyProof.CellReturnValues
+import Whitefoot.ConcurrencyProof.CellPrefixValues
 import Whitefoot.ConcurrencyProof.CellWriteback
 
 /-! # Copy contents from launch through a completed child's waiting interval [WAIT-2]

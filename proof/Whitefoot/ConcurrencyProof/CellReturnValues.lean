@@ -37,7 +37,7 @@ private theorem pairs {holding : List ObjId} {xs : List (Place × Held)}
 when two result values happen to agree. -/
 def Returned (st : Strand P) (f : Frame P) (results : List Owned)
     (p : Place) (w : Option Held) : Prop :=
-  ∃ i d v, f.dests[i]? = some d ∧ results[i]? = some v ∧
+  ∃ i : Nat, ∃ d v, f.dests[i]? = some d ∧ results[i]? = some v ∧
     p = st.reached d ∧ w = some (.owned v)
 
 /-- From the row's final store through the drop and result delivery.
@@ -75,13 +75,42 @@ theorem returnPuts (step : stepBy c env m y = some n) (look : m.strand? y = some
   · cases mem
 
 theorem returnValue {T : Owned → Prop} (ed : Edits (Returned st f results) q.root store n.store)
-    (dest : ∀ i d v, f.dests[i]? = some d → results[i]? = some v →
+    (dest : ∀ i : Nat, ∀ d v, f.dests[i]? = some d → results[i]? = some v →
       (st.reached d).overlaps q = true → st.reached d = q ∧ T v) :
     n.store.get? q = store.get? q ∨ ∃ v, n.store.get? q = some (.owned v) ∧ T v := by
   apply kept ed
   rintro p w ⟨i, d, v, atD, atV, rfl, rfl⟩ hit
   obtain ⟨eq, typed⟩ := dest i d v atD atV hit
   exact ⟨eq, v, rfl, typed⟩
+
+/-- Compose the instruction puts with the result puts in execution order.
+The two indices count different things: row events and result positions.
+A return with no destinations can still have written during its row. -/
+theorem returnStep {F : Family} {T : Owned → Prop}
+    (step : stepBy c env m y = some n) (look : m.strand? y = some st)
+    (idle : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: g :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events (.ret results))
+    (live : ∀ a name, q.root = .binding a name → a ∈ n.store.acts)
+    (law : F.Lawful T) (mark : ∀ v, F = .mark v → T v)
+    (first : F.Holds T (m.store.get? q))
+    (source : Classifies st.reach (Code.rowAt c f.point f.act) m.store q F T)
+    (dest : ∀ i : Nat, ∀ d v, f.dests[i]? = some d → results[i]? = some v →
+      (st.reached d).overlaps q = true → st.reached d = q ∧ T v) :
+    Edits (fun p w =>
+      ((∃ i, At st.reach (Code.rowAt c f.point f.act) m.store store events (.ret results) i p w) ∨
+        Returned st f results p w) ∧
+      (p.overlaps q = true → p = q ∧ ∃ v, w = some (.owned v) ∧ T v))
+      q.root m.store n.store := by
+  refine Edits.trans (t := store) ((edits row q.root).mono ?_)
+    ((returnPuts step look idle mode frames row live).mono ?_)
+  · rintro p w ⟨i, edit⟩
+    exact ⟨.inl ⟨i, edit⟩, edit.overlap law mark first source⟩
+  · intro p w ret
+    refine ⟨.inr ret, ?_⟩
+    rintro hit
+    obtain ⟨i, d, v, atD, atV, rfl, rfl⟩ := ret
+    obtain ⟨eq, typed⟩ := dest i d v atD atV hit
+    exact ⟨eq, v, rfl, typed⟩
 
 /-- A queued release clears its actual operand. A state receiver can
 write a binding, whereas the object's own root is never a binding.
@@ -100,15 +129,17 @@ theorem pendingKept {action : Pending} {rest : List Pending} {a : ActId} {name :
   | release p walk =>
     simp only [pendingStep] at ran
     split at ran
-    · rename_i _ _ done
+    · rename_i after _ done
       cases ran
+      change after.store.get? q = m.store.get? q
       exact get?_put_apart (StackOrder.release_put done) apart
     · cases ran
   | endOfLife o recv =>
     simp only [pendingStep] at ran
     split at ran
-    · rename_i _ _ done
+    · rename_i after _ done
       cases ran
+      change after.store.get? q = m.store.get? q
       apply get?_of_root
       rw [binding]
       exact StoreSame.endOfLife_binding done (fun d eq => by rw [← binding]; exact apart d eq)
@@ -152,6 +183,7 @@ theorem releaseKept {p : Place} {walk : Owned → List ObjId} {rest : List Pendi
 #print axioms releaseKept
 #print axioms returnPuts
 #print axioms returnValue
+#print axioms returnStep
 #print axioms pendingKept
 
 end Kernel.CellWriteValues
