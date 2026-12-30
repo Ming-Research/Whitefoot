@@ -1021,8 +1021,8 @@ theorem no_shrink_call (reqs : List RelClause) (val : Valuation) (e : EntryCall 
 
 namespace LastOnly
 
--- A declared effect can be unused. Keep the signature, caller handle,
--- capacity and machine row fixed when removing the last occupied slot.
+-- Isolate physical comparisons even though EFF-2 rejects this body.
+-- Keep the signature, caller handle, capacity and machine row fixed.
 private def program : SuppliedCallStates.Prog :=
   { what := "declare a last-slot write without executing it"
     text := FirstCaseCorners.textOf [
@@ -1040,7 +1040,19 @@ private def input (full : Bool) : EntryStart :=
     caller := [("k", .handle ([], 0))]
     objects := [⟨.frozen, 1, slots, releaseWalk actual window⟩] }
 
-#guard resolved.sameRow [Probe.Calls.ent .writes "w" [.part .last]] body.row
+private def lastWrite := Probe.Calls.ent .writes "w" [.part .last]
+
+private def boundary : Boundary Ty RelClause :=
+  ⟨[⟨"w", .ref, window⟩], [.u64], [lastWrite], false, [], [], false⟩
+
+-- Returning the literal has no reference accesses at any node.
+private def literalReturn : BodyView Ty :=
+  { nodes := [.other], statements := [0], entry := 0, normalExit := 2,
+    returnSink := 1, vertices := 3, succ := fun i => if i == 0 then [1] else [],
+    contributes := fun _ => [] }
+
+#guard resolved.sameRow boundary.row body.row
+#guard eff2Check [] boundary literalReturn == some (.unexhibited lastWrite)
 
 example (full : Bool) (σ : StateSetting) (own : σ.Ty → Option Ty) (hist : σ.History) (s : Store) :
     StartFormed actual (some body) (input full) (StatesMeet (σ := σ) own hist s (input full)) := by
