@@ -1,5 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.RunTaken
 import Whitefoot.DescribeProof.HeldReferences.Given
+import Whitefoot.DescribeProof.HeldReferences.Parameters
+import Whitefoot.DescribeProof.HeldReferences.Settle
 import Whitefoot.DescribeProof.KnownReferents.FixedSources
 import Whitefoot.DescribeProof.RootTypes.Evaluated
 
@@ -212,6 +214,75 @@ private theorem produced_targets {T : State σ} {name : String} {ts : List RefTa
     rw [State.targetsVia, self, node]
     rfl
 
+/-- The retained parameter version names the entry target. The
+validity guard comes from reading the source of this formation. -/
+theorem RunOrigins.formal (laws : StateLaws σ) (entry : HasEntry st)
+    (cover : CoversUnder σ st a v) {ver : String} {d : FormalReads}
+    (current : st.rootVer root = some ver) (type : st.tyOf ver = some ty)
+    (formal : st.formal? root = some d) (rooted : st.formalsRooted = true)
+    (kept : st.passedKept root = true) (src : rootSource st a root = some h) :
+    RunOrigins st v a root h ty := by
+  unfold State.passedKept at kept
+  rw [formal] at kept
+  have bound : st.rootVer d.parameter = some (entryVerName d.parameter) := beq_iff_eq.1 kept
+  unfold rootSource at src
+  rw [formal] at src
+  dsimp only at src
+  obtain ⟨p, place, src⟩ := Option.bind_eq_some_iff.1 src
+  obtain ⟨_, guardOk, saved⟩ := Option.bind_eq_some_iff.1 src
+  have live : σ.refValid a.history p.root = true := of_guard_some guardOk
+  have capture := (capture_held cover rooted (mem_of_lookup _ current) formal).trans saved
+  obtain ⟨_, _, _, _, recorded, value, _⟩ := formal_captured cover (mem_of_lookup _ current) formal
+  cases recorded.symm.trans capture
+  obtain ⟨wf, sig, hf, nodes, known⟩ := entry
+  obtain ⟨places, refers⟩ := formal_type_at laws hf wf cover nodes known root ver d ty current formal type
+  obtain ⟨x, tr, hp, rfl, rfl⟩ := entry_observed_of_mem hf (known _ (known_of_formal formal))
+  obtain ⟨_, ref⟩ := Option.isSome_iff_exists.1 (show (σ.referent tr).isSome = true from
+    ((params_apart hf).2.2 _ hp).2)
+  have param : (⟨entryVerName x, .ver (.value ("&" ++ x)), tr⟩ : SNode σ) ∈ st.nodes :=
+    nodes _ (entryRoots_node_of hf hp (by simp [paramNodes, ref]))
+  have node : (⟨"&" ++ x, .val (.ref [paramTarget σ sig x]), tr⟩ : SNode σ) ∈ st.nodes :=
+    nodes _ (entryRoots_node_of hf hp (by simp [paramNodes, ref, paramRef, paramTarget]))
+  have nodup := (wellFormed_iff.1 wf).nodup
+  have typed : st.tyOf (entryVerName x) = some tr := tyOf_of_mem nodup param
+  change (st.tyOf (entryVerName x)).bind σ.referent = some ty at refers
+  rw [typed] at refers
+  refine RunOrigins.binding (t := paramTarget σ sig x) current type bound place live places value typed refers ?_
+  change (st.targetsOf st.nodes.length (entryVerName x)).filter _ = _
+  rw [(passes_on wf param (.inr (.inl rfl))).1, produced_targets wf (node?_of_mem nodup node)]
+  rfl
+
+/-- A path starting in a range first selects one of its typed
+elements. Only the suffix is relative to that element. -/
+theorem RunOrigins.select (laws : StateLaws σ) {idx : String → Option Int} {path : SPath}
+    {base : σ.Ty} {q : Place} {keys : List Place}
+    (origin : RunOrigins st v a root h base)
+    (selected : selectedPlace σ a.store idx base h path = some q)
+    (typed : pathTy σ base path = some ty) : RunOrigins st v a root (.ref q keys) ty := by
+  cases h with
+  | owned => cases selected
+  | ref => exact origin.project laws selected typed
+  | range b es ks =>
+    cases path with
+    | nil => cases selected
+    | cons step rest =>
+      cases step with
+      | field | payload => cases selected
+      | index i =>
+        obtain ⟨_, el, e, _, _, elem, atIndex, below⟩ :=
+          SavedPaths.selected_element a.store idx base b es ks i rest selected
+        rw [pathTy, elem, Option.bind_some] at typed
+        rw [← SavedPaths.selected_one a.store idx el e []] at below
+        obtain ⟨ver, start, current, type, paths⟩ := origin
+        have member : (e, el) ∈ (Held.range b es ks).typedPlaces (σ := σ) base := by
+          simp only [Held.typedPlaces, elem, Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+          exact List.mem_map.2 ⟨e, List.mem_of_getElem? atIndex, rfl⟩
+        obtain ⟨u, mem, led⟩ := paths _ member
+        refine ⟨ver, start, current, type, ?_⟩
+        intro x hx
+        obtain rfl := List.mem_singleton.1 hx
+        exact ⟨u, mem, ledFrom_trans led (ledFrom_walk below typed laws)⟩
+
 theorem RunOrigins.root_target {name len : String} {tr : σ.Ty} {e : Term} {path : SPath} {sel : Capture}
     (formed : (Act.formRange name len root path tr sel e).formedIn st = true)
     {w : SValuation} (after : Later st (st.perform (.formRange name len root path tr sel e)) v w)
@@ -233,16 +304,15 @@ theorem RunOrigins.root_target {name len : String} {tr : σ.Ty} {e : Term} {path
     rfl
   · exact (after.quiet.rootVer root).trans current
 
-/-- Reconstruct an ordinary storage interval from the taking of its
+/-- Reconstruct a storage interval from the taking of its
 producer. The capture, rather than the first element, identifies the
 physical base. This works also when the slot list is empty. -/
 theorem RunOrigins.direct_taken (laws : StateLaws σ)
     {name len lo hi : String} {path : SPath} {mode : RangeMode} {tr : σ.Ty} {e : Term}
     {b : RunBase} {es ks : List Place} {w : SValuation}
-    (own : st.formal? root = none)
+    (entry : HasEntry st)
     (formed : (Act.formRange name len root path tr (.interval mode lo hi none) e).formedIn st = true)
     {c : ArrivalAt σ} {inputs : SValuation → Prop}
-    (wf : st.WellFormed = true)
     (made : FromAct st (.formRange name len root path tr (.interval mode lo hi none) e) a c inputs w)
     (covered : CoversUnder σ (st.perform (.formRange name len root path tr (.interval mode lo hi none) e)) c w)
     (content : let T := st.perform (.formRange name len root path tr (.interval mode lo hi none) e);
@@ -252,8 +322,8 @@ theorem RunOrigins.direct_taken (laws : StateLaws σ)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
       t.root = root ∧ t.path = path.canonical st.canon ∧ T.rootVer t.root = some t.ver ∧
       RunOrigins T w c t.root (.range b es ks) ty := by
-  obtain ⟨sameArrival, v, batch, _, _, _, taken, after, value⟩ :=
-    IntervalInput.formRange laws wf formed made covered content
+  obtain ⟨sameArrival, v, batch, _, before, fresh, taken, after, value⟩ :=
+    IntervalInput.formRange laws entry.1 formed made covered content
   subst c
   obtain ⟨_, _, range, slots, _⟩ := taken
   obtain ⟨slots, _, _⟩ := slots (fun _ _ _ _ impossible => by cases impossible)
@@ -270,19 +340,59 @@ theorem RunOrigins.direct_taken (laws : StateLaws σ)
   simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at capture
   have baseEq : q = b.toPlace := capture.1.1.1.2
   subst q
-  simp only [rootSource, own, place, Option.map_some, Option.some.injEq] at src
-  subst source
-  have selected : selectedPlace σ a.store (contentIndex (evalAll σ (v.supply batch) st)) start (.ref p [])
+  have cover := coversUnder_supply batch fresh before
+  have initial : RunOrigins st (v.supply batch) a root source start ∧
+      (path = [] → ∃ keys, source = .ref p keys) := by
+    cases kind : st.formal? root with
+    | none =>
+      obtain rfl : Held.ref p = source := Option.some.inj (by simpa only [rootSource, kind, place, Option.map_some] using src)
+      exact ⟨RunOrigins.ordinary kind place current typed, fun _ => ⟨[], rfl⟩⟩
+    | some d =>
+      have checks := formed
+      simp only [Act.formedIn, Bool.and_eq_true] at checks
+      have cond : ((st.formal? root).isNone || st.formalsRooted &&
+          ((st.projectionOf root).isNone || !path.isEmpty)) = true := checks.2.2
+      simp only [kind, Option.isNone_some, Bool.false_or, Bool.and_eq_true] at cond
+      refine ⟨RunOrigins.formal laws entry cover current typed kind cond.1 checks.2.1 src, ?_⟩
+      intro empty
+      have mode : d.mode = none := by
+        have test := cond.2
+        rw [projection_of_formal kind, empty] at test
+        cases eq : d.mode with
+        | none => rfl
+        | some m => simp [eq] at test
+      obtain ⟨q, held, _, loc, contentAt, _, captured⟩ := formal_captured cover (mem_of_lookup _ current) kind
+      have locEq := Option.some.inj (loc.symm.trans place)
+      subst q
+      have cap := (capture_held cover cond.1 (mem_of_lookup _ current) kind).symm.trans contentAt
+      unfold rootSource at src
+      rw [kind] at src
+      dsimp only at src
+      obtain ⟨_, _, src⟩ := Option.bind_eq_some_iff.1 src
+      obtain ⟨_, _, saved⟩ := Option.bind_eq_some_iff.1 src
+      have eq := Option.some.inj (saved.symm.trans cap)
+      subst source
+      rw [mode] at captured
+      cases held with
+      | owned => cases captured
+      | range => simp [captureTyped] at captured
+      | ref r keys =>
+        simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at captured
+        obtain rfl := captured.1.2
+        exact ⟨keys, rfl⟩
+  have selected : selectedPlace σ a.store (contentIndex (evalAll σ (v.supply batch) st)) start source
       (path.canonical st.canon) = some b.toPlace := by
     unfold runBase at found
     cases hp : path.canonical st.canon with
-    | nil => simpa [hp, selectedPlace] using found
+    | nil =>
+      obtain ⟨keys, eq⟩ := initial.2 (StateProof.canonical_nil hp)
+      rw [eq]
+      simpa [hp, selectedPlace] using found
     | cons x xs => simpa [hp, typed] using found
   have pathType : pathTy σ start (path.canonical st.canon) = some base := by
     rw [ValueActs.pathTy_canonical]
     exact walk
-  have initial := RunOrigins.ordinary (v := v.supply batch) (keys := []) own place current typed
-  have storage := initial.project laws (keys := []) selected pathType
+  have storage := initial.1.select laws (keys := []) selected pathType
   exact RunOrigins.root_target formed after (storage.slots refers slots)
 
 /-- A parented interval takes its selectors from the earlier range,
