@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReferenceTracking
 import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.MemberSteps
 import Whitefoot.TypingStatements
@@ -99,6 +100,37 @@ theorem handBackNamed {r : StrandReach} (plain : r.redirect = []) {m : Machine S
   rw [Store.root?_renamed (viewNames_injective _), get]
   rfl
 
+/-- Use the resumed body's declarations and range table for the private
+copies. The length bound comes from the actual machine, not the table. -/
+theorem Handed.typedReads {r : StrandReach} (h : Handed w own ns t u)
+    (plain : r.redirect = []) (law : LawfulCells tc)
+    (declared : ∀ x ∈ ns, ∃ ty, b.decl? x = some (ty, .ref))
+    (held : ReferenceKinds.HeldSo b runs t own)
+    (selected : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → ∃ z, v.sel? = some z)
+    (counts : ∀ p v, t.get? p = some v → v.counted) :
+    RowAnswers tc r (w.handBackEach own ns) (ns.map (bindingKind b runs)) t ∧
+      ∀ x ∈ ns, ∃ v, t.root? (.binding own x) = some v ∧ Kind.admitsAt tc (bindingKind b runs x) v ∧
+        u.root? (.binding (w.owner own x) x) =
+          if departing own v then t.root? (.binding (w.owner own x) x) else some v := by
+  have typed : ∀ x ∈ ns, ∀ v, t.root? (.binding own x) = some v → Kind.admitsAt tc (bindingKind b runs x) v := by
+    intro x hx v get
+    obtain ⟨ty, decl⟩ := declared x hx
+    obtain ⟨z, sel⟩ := selected x hx v get
+    have small : ReferenceKinds.Small z := by
+      have few := counts (Place.binding own x) v get
+      cases v with
+      | owned _ => cases sel
+      | ref _ _ => obtain rfl := Option.some.inj sel; trivial
+      | range _ _ _ => obtain rfl := Option.some.inj sel; exact few
+    unfold bindingKind
+    rw [decl]
+    exact ReferenceKinds.kind_admits law (o := runs x) rfl sel (held x ty decl v z get sel) small
+  refine ⟨handBackAnswers plain typed, ?_⟩
+  intro x hx
+  obtain ⟨v, get, final⟩ := h.result x hx
+  exact ⟨v, get, typed x hx v get, final⟩
+
+#print axioms Handed.typedReads
 #print axioms Handed.result
 #print axioms handBackAnswers
 #print axioms handBackNamed
