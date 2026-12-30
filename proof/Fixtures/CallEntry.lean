@@ -150,8 +150,8 @@ private def rangeCopies : Bool :=
   let base := Place.binding ([], 0) "window"
   let key := Place.binding ([], 0) "key"
   let elems := [base.below [1], base.below [0]]
-  let t : CallTarget := { name := "take", params := [("page", .rangeRef)], copy := false,
-    kind := .supplied (suppliedPt 0) }
+  let t : CallTarget :=
+    { name := "take", params := [("page", .rangeRef)], copy := false, kind := .supplied (suppliedPt 0) }
   let captured := Held.range base.run elems [key]
   let binds := t.bindsValues [captured]
   let check := fun v => binds (boundArgs ["page"] [("page", v)])
