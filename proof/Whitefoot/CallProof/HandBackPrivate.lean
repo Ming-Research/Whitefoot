@@ -26,7 +26,7 @@ private theorem above (preserves : Preserves c env last)
     ?_ ?_ reach
   · intro _ z hz
     cases List.mem_singleton.mp hz
-    simp [Above, Machine.start, Machine.startAt]
+    simp [Above]
   intro m n src past ih step rest z hz
   have earlier := ih (.step _ _ _ _ step rest)
   rcases HeldLive.stepRecords step with ⟨x, X, get, _, found, fol, all⟩ | same
@@ -85,7 +85,8 @@ theorem direct {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   rw [reachRedirect]
   split
   · rename_i cl copy found
-    have cover : cl.covers (Place.binding f.act key) = true := List.find?_some found
+    have cover := List.find?_some found
+    change cl.covers (Place.binding f.act key) = true at cover
     obtain ⟨q, sub, part, hit⟩ := (CellPlaces.covers_iff _ _).mp cover
     have root := (ov_covers_iff.mp hit).1.trans part.root
     exact (above preserves reach st (List.mem_of_find?_eq_some look) (cl, copy)

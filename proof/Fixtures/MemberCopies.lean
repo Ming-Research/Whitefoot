@@ -576,3 +576,45 @@ def privatePair : Program :=
         (c.launchView pt).permits c.judges, privateTrace m)}"
 
 end MemberProbe.CopyCases
+
+namespace MemberProbe.ReturnSequence
+open Kernel
+
+/-- An inner member returns r to its parent and t to the original
+starter. The middle reference names a departing local. The final
+binding record has an empty target list and still carries its base. -/
+private def sequenceOK : Bool := Id.run do
+  let outer : ActId := ([], 0)
+  let parent : ActId := ([0], 0)
+  let child : ActId := ([0, 0], 0)
+  let old := Held.ref (Place.binding outer "old")
+  let dest := Place.binding outer "x"
+  let base : RunBase := ⟨Place.binding outer "array", false⟩
+  let empty := Held.range base []
+  let entry := bindArgs (bindArgs (bindArgs {} outer [("t", old)]) parent
+    [("r", old), ("s", old)]) child
+    [("r", .ref dest), ("s", .ref (Place.binding child "local")), ("t", empty)]
+  let owner := fun (key : String) => if key == "t" then outer else parent
+  let row : Row Unit := Row.handBackEach child owner ["r", "s", "t"]
+  let .ok final events (.ret []) := execRow {} row entry [] | return false
+  let [.access r none, .access wr none, .refBind first [p] support,
+       .access s none, .access t none, .access wt none, .refBind last [] rangeSupport] := events
+    | return false
+  let before := fun n => row.storeBefore {} () entry n
+  let some pre := before 1 | return false
+  let some skipped := before 2 | return false
+  let some next := before 3 | return false
+  let some write := before 4 | return false
+  return [r, wr, s, t, wt] == [HandBack.read child "r", HandBack.write parent "r",
+      HandBack.read child "s", HandBack.read child "t", HandBack.write outer "t"] &&
+    first == .binding parent "r" && p == dest && support == ⟨none, []⟩ &&
+    last == .binding outer "t" && rangeSupport == ⟨some base, []⟩ &&
+    pre.root? first == some old && skipped.root? first == some (.ref dest) &&
+    next.root? (.binding parent "s") == some old && write.root? last == some old &&
+    final.root? first == some (.ref dest) && final.root? last == some empty &&
+    final.root? (.binding parent "s") == some old
+
+#eval show IO Unit from do
+  unless sequenceOK do throw (IO.userError "wrong handback access, binding record or prefix store")
+
+end MemberProbe.ReturnSequence

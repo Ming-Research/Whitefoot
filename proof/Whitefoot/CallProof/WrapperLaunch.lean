@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.WrapperInput
 import Whitefoot.CallProof.HandBackHomes
 import Whitefoot.CallProof.MemberLayer
 
@@ -55,6 +56,71 @@ theorem launchOfWrapper (run : RunTo c env ms p)
   let key : MemberKey := ⟨g.origin, ((ms j).counts g.origin).sites, idx, true⟩
   refine ⟨es, cs, pc, _, key, ⟨⟨jp, begins, member, rfl⟩, site, choice, rfl, rfl,
     ⟨_, child⟩, lt, rfl⟩, rfl, empty, name, bound, installed⟩
+
+/-- Binding another argument can replace a value but never removes a
+slot. This holds even when the input list contains repeated names. -/
+private theorem absentInput {args : Launch.Args} {key : String}
+    (empty : (bindArgs {} A args).root? (.binding A key) = none) :
+    ∀ arg ∈ args, arg.1 ≠ key := by
+  let put := fun (u : Store) (arg : String × Held) => u.setRoot (.binding A arg.1) (some arg.2)
+  have aux : ∀ xs : Launch.Args, ∀ u : Store,
+      (xs.foldl put u).root? (.binding A key) = none →
+      u.root? (.binding A key) = none ∧ ∀ arg ∈ xs, arg.1 ≠ key := by
+    intro xs
+    induction xs with
+    | nil => exact fun _ h => ⟨h, fun _ mem => by cases mem⟩
+    | cons arg xs ih =>
+      intro u h
+      obtain ⟨here, rest⟩ := ih (put u arg) h
+      unfold put at here
+      by_cases same : key = arg.1
+      · rw [same, Store.root?_setRoot_same] at here
+        cases here
+      rw [Store.root?_setRoot_ne _ _ _ _ (fun eq => same (Root.binding.inj eq).2)] at here
+      refine ⟨here, ?_⟩
+      intro b mem
+      rcases List.mem_cons.mp mem with rfl | later
+      · exact Ne.symm same
+      · exact rest b later
+  exact (aux args (({} : Store).beginActivation A) empty).2
+
+/-- Recover both name conditions of WrapperOperands from the same
+installation as the non-function witness. Only the call role forces
+a statement site. An iteration keeps its own argument list. -/
+theorem launchNames (L : MemberLaunch c env ms p j st g entries cells next y k)
+    (empty : ∀ key, (ms (j+1)).store.root? (.binding (y, 0) (entryName key)) = none) :
+    ((entries[k.index]'L.index).1.callAct? = some g.act →
+      (∃ site, c.code.siteAt g.point = some site ∧ site.form = .run) ∧
+      ∀ arg ∈ g.point.refs, ∀ key, arg.1 ≠ entryName key) ∧
+    (∀ arg ∈ (entries[k.index]'L.index).2, ∀ key, arg.1 ≠ entryName key) := by
+  have fresh : ∀ arg ∈ (entries[k.index]'L.index).2, ∀ key, arg.1 ≠ entryName key := by
+    intro arg mem key
+    have apart : ∀ v ∈ Launch.copies cells, v.1 ≠ entryName key := by
+      intro v h eq
+      have reserved := Launch.copyNames cells v h
+      rw [eq, SourceNames.entry key] at reserved
+      contradiction
+    exact absentInput ((L.argument _ apart).symm.trans (empty key)) arg mem
+  refine ⟨?_, fresh⟩
+  intro called
+  obtain ⟨site, found, role⟩ := HandBackHomes.entryRole L.site (List.getElem?_eq_getElem L.index)
+  have form : site.form = .run := by
+    rcases role with special | ⟨w, inside⟩
+    · exact special.1
+    have uncalled : ∀ pt : SourcePt, pt.inside = some w → pt.callAct? = none := by
+      intro pt h
+      cases role : pt.caller with
+      | none => simp [SourcePt.callAct?, role]
+      | some who =>
+        cases who <;> simp [SourcePt.callAct?, SourcePt.inside, role] at h ⊢
+    rw [uncalled _ inside] at called
+    cases called
+  obtain ⟨_, _, _, _, _, _, _, _, args⟩ := arguments L.site found form L.index called
+  refine ⟨⟨site, found, form⟩, ?_⟩
+  intro arg mem
+  exact fresh arg (by rw [args]; exact List.mem_append_right _ mem)
+
+#print axioms launchNames
 
 /-- Ordinary members can supply a layer without a call wrapper.
 A home different from the starter requires a separate selection at
