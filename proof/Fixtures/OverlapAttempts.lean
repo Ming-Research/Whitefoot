@@ -3,7 +3,7 @@ import Fixtures.AppendBirth
 import Whitefoot.Walk
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.ConcurrencyProof.MemberComposition
-import Whitefoot.ConcurrencyProof.AttemptReplay
+import Whitefoot.ConcurrencyProof.RedirectAttempt
 
 /-! Machine controls for the scope of isolated replay and the location of a failed attempt. -/
 
@@ -133,6 +133,32 @@ theorem omitted : ¬ RowPrefix {} twice store (.outside why) store [event x] := 
     Row.attempts_here (path.attemptsAll (check := check) rfl))
 
 open AttemptReplay
+
+def copied : StrandReach := { redirect := [({ toPlace := x }, y)] }
+
+def move (p : Place) := p.redirectBy copied.redirect
+
+def readX : Access := { kind := .read, place := x }
+
+theorem redirected :
+    ∃ events out, RowAdvance copied (readAt x) store
+      { kind := .read, place := y } events (.outside why) out := by
+  have one : RowAdvance {} (readAt x) store readX [event x] (.outside why) store :=
+    .read (p := x) (v := .owned (u8 7)) (k := fun _ => .outside why) rfl rfl rfl
+  have obs : Projected {} copied move (readAt x) store store readX := by
+    refine ⟨?_, rfl, fun _ => rfl, rfl, ?_⟩
+    · intro p hp
+      change some x = some p at hp
+      cases hp
+      rfl
+    · intro v hv
+      cases hv
+  exact redirectAdvance one obs
+
+theorem wrongCopy : ¬ Projected {} copied id (readAt x) store store readX := by
+  intro obs
+  have bad : y = x := obs.target x rfl
+  exact (by decide +kernel : y ≠ x) bad
 
 def other : Store := store.setRoot y.root (some (.owned (u8 99)))
 
