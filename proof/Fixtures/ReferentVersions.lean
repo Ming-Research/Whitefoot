@@ -483,7 +483,8 @@ def copiedMeasure := calling ("struct Row {\n  used: u64;\n  cells: Array<u64, 3
   let afterWrite := fun (ss : List (String × List Seen)) =>
     through ss && ss.all (·.2.all fun s => s.unlike.isEmpty)
   let bad := report "write old copy" "f" (writeOldCopy "set a^.left = 9_u64;") afterWrite ++
-    report "pass old copy" "f" (writeOldCopy "let c = bump(slot: &a^.left);") afterWrite ++
+    report "pass old copy" "f" (writeOldCopy "let c = bump(slot: &a^.left);") (fun ss =>
+      afterWrite ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("p^", [0])], [], true)]) ++
     report "copied, then ended" "f" copiedThenEnded through ++
     report "copied, then ended, a measure" "f" copiedMeasure through
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
