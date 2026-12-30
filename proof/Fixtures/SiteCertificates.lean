@@ -99,6 +99,23 @@ example (prm : RowParams) (src : Source) (pt : SourcePt) (rd : ActReads (siteSta
   rw [slash]
   exact List.mem_cons_self
 
+/-- A shift may publish a nested division. The source client supplies
+neither a decoded row key nor the number or names of its operands. -/
+example (prm : RowParams) (src : Source) (pt : SourcePt) (rd : ActReads (siteStateSetting src))
+    (fuel : Nat) (e : Tree) (ck : List Tree) (st : SiteState src)
+    (acts : List (Act (siteStateSetting src))) (x : String)
+    (kids : e.kids = [.node "call" ck])
+    (target : resolveCall prm src (.node "call" ck) = .operation "ishr")
+    (made : exprActs prm (siteStateParams src prm) src rd (siteStateSetting src).truth fuel
+      s!"{pt.pos}.{pt.phase} value" e = some (acts, x))
+    (laws : StateLaws (siteStateSetting src)) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true)
+    (free : st.has "%quotient bound" = false)
+    (prior : QuotientProof.Published st.facts) :
+    QuotientProof.Published (siteActs st acts).facts :=
+  SiteWithdrawal.published_shift prm src pt "value" rd fuel e ck st acts x
+    kids target made laws wf formed free prior
+
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `header` are the invariants the loop's header states before
