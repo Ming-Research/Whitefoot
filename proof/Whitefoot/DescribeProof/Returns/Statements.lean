@@ -17,13 +17,13 @@ Each speaks of one call that ran a body and returned (`BodyReturn`).
   definition the build supplies.
 - `WrittenPartsResolve`: each entry the call writes selects places in the
   store and in the version, and the two lists are the same.
-- `ShownPartsAlike`: a part the caller observes after the call, which the
-  call did not write, is in the version as it is in the store.
 - `LengthsFollowed`: a slot that a reference passed goes through is lost
   only by an event that ends the reference, and a reference to the length
   of a selection of a map's entries still selects it.
 
-The last three are #2258's to prove.
+The last two are #2258's to prove. `ObservationResult.lean` proves
+`ShownPartsAlike` for the parts visible to the caller after the call
+that its writes through the same parameter do not cover.
 -/
 
 namespace Kernel.DescribeProof.Returns
@@ -287,7 +287,7 @@ that executed the return row. The statements before those are what the
 proof takes that no work has proved. -/
 def ReturnsKeepStore : Prop :=
   FramesAgree → ParametersReachStorage → CallPlacesLed →
-  SuppliedTableTransfer → SuppliedCallsKept → WrittenPartsResolve → ShownPartsAlike → LengthsFollowed →
+  SuppliedTableTransfer → SuppliedCallsKept → WrittenPartsResolve → LengthsFollowed →
   RowsPassArguments → EntryArgumentsApart →
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) →
     OfCalls ReturnKeepsStore
