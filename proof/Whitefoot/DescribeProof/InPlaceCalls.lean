@@ -273,7 +273,7 @@ theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : 
     {result : RootEntry σ.toRelSetting} {history : σ.History}
     (executed : rowExecuted σ info.callee params result a.store a.store = true)
     (reads : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
-      u.available σ (returnFrame σ params result a.store a.store history)) :
+      info.capturedCount u = false → u.available σ (returnFrame σ params result a.store a.store history)) :
     CallReturned σ st info v a { a with history } params result := by
   have refs := refs_none formed args owned
   have rooted : st.formalsRooted = true := by
@@ -327,7 +327,16 @@ theorem returned_values (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : 
               · exact beq_self_eq_true _
               · exact decide_eq_true rfl
   · intro s tag mem u hu
-    refine ⟨reads s tag mem u hu, fun _ _ r passed => ?_⟩
+    have physical : info.capturedCount u = false := by
+      apply Bool.eq_false_iff.mpr
+      intro count
+      have kind := (Bool.and_eq_true_iff.mp count).2
+      unfold EntrySig.captures CallInfo.sig at kind
+      obtain ⟨_, listed, yes⟩ := List.any_eq_true.mp kind
+      obtain ⟨⟨x, ty⟩, param, rfl⟩ := List.mem_map.mp listed
+      have noRef : σ.referent ty = none := plain _ param
+      simp [noRef] at yes
+    refine Or.inl ⟨reads s tag mem u hu physical, fun _ _ r passed => ?_⟩
     rw [refs] at passed
     cases passed
 
