@@ -363,6 +363,24 @@ def Body.decl? (b : Body Ty) (x : String) : Option (Ty × BindMode) :=
 def Body.isRef (b : Body Ty) (x : String) : Bool :=
   (b.decl? x).map (·.2) == some .ref
 
+/-- A read of the reference binding itself, before any referent step. -/
+def Ev.preparedName (b : Body Ty) : Ev Ty → Option String
+  | .read ⟨.binding x, []⟩ => if b.isRef x then some x else none
+  | _ => none
+
+/-- Compare the entire node before attempting the first access. A normal
+evaluation may resolve a holder but cannot contain a preparation event. -/
+def Body.matchesPreparation (b : Body Ty) (expected : Option (List String)) (events : List (Ev Ty)) : Bool :=
+  match expected with
+  | none => events.all fun e => (e.preparedName b).isNone
+  | some names => events.map (Ev.preparedName b) == names.map some
+
+theorem Body.ordinary_event {b : Body Ty} {events : List (Ev Ty)}
+    (ordinary : b.matchesPreparation none events = true) {e : Ev Ty} (mem : e ∈ events) :
+    e.preparedName b = none := by
+  simp only [Body.matchesPreparation, List.all_eq_true] at ordinary
+  exact Option.isNone_iff_eq_none.mp (ordinary e mem)
+
 /-- Whether a name is an own-mode binding of the body. -/
 def Body.isOwn (b : Body Ty) (x : String) : Bool :=
   (b.decl? x).map (·.2) == some .own

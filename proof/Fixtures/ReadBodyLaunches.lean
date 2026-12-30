@@ -351,6 +351,16 @@ private def callCopies (param : Bool) : Except String Unit := do
     let some (fn, j) := nodes pt | throw "no node"
     let some b := r.prog[fn]? | throw "no body"
     let some nd := b.nodes[j]? | throw "no statement"
+    let expected := c.preparationNames pt
+    unless b.matchesPreparation expected nd.evs do throw "wrong preparation role"
+    if let some names := expected then
+      let [x] := names | throw "expected one preparation name"
+      let ordinary : List (Ev Ty) := [.read ⟨.binding x, [.deref]⟩]
+      unless b.matchesPreparation none ordinary &&
+          !b.matchesPreparation expected ordinary && !b.matchesPreparation none nd.evs &&
+          !b.matchesPreparation expected [] && !b.matchesPreparation expected (nd.evs ++ nd.evs) &&
+          !b.matchesPreparation expected [.read ⟨.binding (x ++ "!"), []⟩] do
+        throw "preparation role or name control"
     let res := execRow st.reach (Code.rowAt c pt f.act) m.store []
     let ok := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
       (rowStoreBefore c m st f) f rest (m.counts f.origin).started res
