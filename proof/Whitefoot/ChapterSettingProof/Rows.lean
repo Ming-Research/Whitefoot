@@ -81,7 +81,7 @@ private theorem int_type {ty : MT} {b : Nat} {s : Bool} {z : Int}
     rfl
   | _ => exact (Bool.false_ne_true eq).elim
 
-private theorem typed_integer {v : Owned} {b : Nat} {s : Bool}
+theorem typed_integer {v : Owned} {b : Nat} {s : Bool}
     (h : I.typed v (.owned (.int b s)) = true) : ∃ z, v = .int b s z := by
   cases v with
   | int w sign z =>
