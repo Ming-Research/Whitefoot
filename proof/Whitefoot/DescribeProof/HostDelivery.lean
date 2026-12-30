@@ -320,7 +320,7 @@ theorem owned_delivery (h : DescribePremises w permits src env start received)
       GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 values a2 params entry := by
   intro answer entry takes
   obtain ⟨saved_, _, _, name, ⟨names, kind⟩, callee, contract, ctx, type, folds, typed,
-      params, targets, passed, plain, compare, returned⟩ :=
+      params, targets, passed, _, plain, compare, returned⟩ :=
     host_inputs h covered at_ given five agree formed ran built (fun refs => (owned refs).elim)
   have noWrites : (R.setting src).rowWrites t.name = [] := by
     apply List.eq_nil_iff_forall_not_mem.mpr

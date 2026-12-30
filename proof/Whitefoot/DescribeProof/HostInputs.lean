@@ -535,6 +535,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
     StoresFold a1 ∧ StoreTyped (R.setting src) (st.applyAll before) a1 ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
+      writes = ((R.setting src).rowWrites info.callee).flatMap (fun w => selectedBy params w.1) ∧
       ((¬ ∃ p ∈ t.params, p.2 ≠ .owned) → info.refs = [] ∧ ∀ e ∈ params, ∃ w, e.held = .owned w) ∧
       (((∃ p ∈ t.params, p.2 ≠ .owned) → comparedApart (R.setting src) info.sig a1.store params [] = true) →
         ∀ u, callCompared (R.setting src) (st.applyAll before) info u a1.store params = true) ∧
@@ -572,7 +573,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     ret ranges owned places.1
   refine ⟨destination, resumed, waits_, callee.trans same, kind, same, contract, ctx, type.trans agree.result.1,
     folds, InPlaceCalls.covered_typed h.laws wf (InPlaceCalls.arguments_rooted good) cov,
-    params, targets, passed, ?_, host_compared (R := R) (src := src) (t := t) declared good ret passedArgs a1.store, ?_⟩
+    params, targets, passed, places.1, ?_, host_compared (R := R) (src := src) (t := t) declared good ret passedArgs a1.store, ?_⟩
   · intro none_
     have owned_ := owned_parameters (R := R) (src := src) (t := t) (params := params) passedArgs none_
     exact ⟨InPlaceCalls.refs_none good ret owned_, owned_⟩
