@@ -1,4 +1,5 @@
 import Whitefoot.TypingStatements
+import Whitefoot.ConcurrencyProof.OperandRows
 import Whitefoot.StopStatements
 
 /-!
@@ -11,6 +12,43 @@ they exclude those reasons from every execution.
 -/
 
 namespace Kernel
+
+namespace KeyFormation
+
+/-- The standalone operand recorded by the walk has the same continuation
+as the byte branch in the source row. The continuation may include a guard
+result or any dispatch of the value handed on. -/
+theorem graft_steps {P : Type} (pt : SourcePt) (ordinal : Nat) (prm : RowParams)
+    (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat)
+    (p : KeyedPlace) (s : Tree) (rest : List Tree) (k : KeyedPlace → Row P)
+    (l r : Tok) (args : List Tree)
+    (kids : s.kids = [.leaf l, .node "atom" args, .leaf r]) (bytes : prm.key src s = some .bytes) :
+    withSteps prm src act scope (fuel + 1) p (s :: rest) k =
+      Operand.graft (afterAtom pt ordinal (.node "atom" args) erase fun key =>
+        withSteps prm src act scope fuel { p with place := p.place.entry key } rest k)
+        (withAtom prm src act scope fuel (.node "atom" args) Operand.back) := by
+  rw [erase_steps pt ordinal prm src act scope fuel p s rest k l r args kids bytes]
+  exact Operand.withAtom_graft fuel _ _
+
+/-- Once the operand returns its range, execution resumes at precisely its
+first byte, or at the selected entry for an empty range. The intermediate
+store and events come from the same execution of the atom. -/
+theorem exec_steps {P : Type} (pt : SourcePt) (ordinal : Nat) (prm : RowParams)
+    (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat)
+    (p : KeyedPlace) (s : Tree) (rest : List Tree) (k : KeyedPlace → Row P)
+    (l r : Tok) (args : List Tree)
+    (kids : s.kids = [.leaf l, .node "atom" args, .leaf r]) (bytes : prm.key src s = some .bytes)
+    (reach : StrandReach) (before now : Store) (prior events : List RowEvent)
+    (base : RunBase) (ps deps : List Place)
+    (atom : execRow reach (withAtom prm src act scope fuel (.node "atom" args) Operand.back) before prior =
+      .ok now events (.goto (.range base ps deps))) :
+    execRow reach (withSteps prm src act scope (fuel + 1) p (s :: rest) k) before prior =
+      execRow reach (Row.readKeyBytes ps fun key =>
+        withSteps prm src act scope fuel { p with place := p.place.entry key } rest k) now events := by
+  rw [graft_steps pt ordinal prm src act scope fuel p s rest k l r args kids bytes]
+  exact Operand.execRow_graft atom
+
+end KeyFormation
 
 /-- A test each of whose ends that is no verdict has a reason `out` admits is
 stuck for such a reason, or at a read that is not defined, whose reason is
