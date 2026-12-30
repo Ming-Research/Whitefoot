@@ -1046,6 +1046,7 @@ def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinu
 #guard derived calls (Elements.every hi 5)
 #guard !derived calls (Elements.every hi 4)
 #guard !derived calls (Elements.every lo 4)
+#guard derived calls (Elements.every lo 5)
 #guard derived (ranged 2) (Elements.every hi 5)
 #guard !derived (ranged 2) (Elements.every hi 4)
 #guard derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
