@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.RootTypes.Trees
 import Whitefoot.CellStatements
 import Whitefoot.CalleeSelection
 import Whitefoot.ConcurrencyProof.CalleeAccumulates
@@ -112,7 +113,7 @@ theorem operand_source (mem : atom ∈ x.operandsAt p t) :
     ∃ i σ entry r e over z, i < x.cells.length ∧ x.stateAt i p = some σ ∧
       x.accumulatesCell p t i = some entry ∧ x.assigned? p t = some (r, e) ∧
       x.rowOver? i σ p e = some over ∧ binaryRow? x.prm x.src e = some z ∧
-      x.independent i σ p atom = true := by
+      (atom = z.2.1 ∨ atom = z.2.2) ∧ x.independent i σ p atom = true := by
   obtain ⟨i, bound, found⟩ := List.mem_filterMap.mp mem
   obtain ⟨entry, how, next⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨σ, state, next⟩ := Option.bind_eq_some_iff.mp next
@@ -130,18 +131,18 @@ theorem operand_source (mem : atom ∈ x.operandsAt p t) :
     · split at result
       · rename_i left
         cases result
-        exact (Bool.and_eq_true_iff.mp left).2
+        exact ⟨.inr rfl, (Bool.and_eq_true_iff.mp left).2⟩
       · split at result
         · rename_i right
           cases result
-          exact (Bool.and_eq_true_iff.mp right).2
+          exact ⟨.inl rfl, (Bool.and_eq_true_iff.mp right).2⟩
         · cases result
   · cases result
 
 theorem independent_of_operand (mem : atom ∈ x.operandsAt p t) :
     ∃ i σ entry, i < x.cells.length ∧ x.stateAt i p = some σ ∧
       x.accumulatesCell p t i = some entry ∧ x.independent i σ p atom = true := by
-  obtain ⟨i, σ, entry, _, _, _, _, bound, state, acc, _, _, _, clean⟩ := operand_source mem
+  obtain ⟨i, σ, entry, _, _, _, _, bound, state, acc, _, _, _, _, clean⟩ := operand_source mem
   exact ⟨i, σ, entry, bound, state, acc, clean⟩
 
 /-- Independence checks every evaluated place of the atom, including
@@ -290,6 +291,150 @@ private theorem row_result {i : Nat} {σ : HeldState} {r : SRoot} {e : Tree}
       simp [binaryRow?, kids] at binary
     · rw [row]; rfl
 
+section OperandPath
+
+open DescribeProof.Listed
+
+/-- The syntax-size bound lets the enclosing expression use its own
+fuel, independent of the fuel used for the atom. -/
+private theorem own_bounded {a node : Tree} {k n : Nat}
+    (seen : node ∈ ownNodes true k a) (fit : a.size ≤ n) :
+    node ∈ ownNodes true n a := by
+  induction k generalizing a n with
+  | zero => simp [ownNodes] at seen
+  | succ k ih =>
+    cases n with
+    | zero => exact (Nat.not_le_of_gt (DeliveryProof.size_pos a) fit).elim
+    | succ n =>
+      cases a with
+      | leaf tok => simpa only [ownNodes] using seen
+      | node prod kids =>
+        obtain ⟨live, top | ⟨child, mem, nested, below⟩⟩ := mem_own.mp seen
+        · exact mem_own.mpr ⟨live, .inl top⟩
+        · change DeliveryProof.size (.node prod kids) ≤ n + 1 at fit
+          rw [DeliveryProof.size_node] at fit
+          have small : child.size ≤ n :=
+            Nat.le_trans (DeliveryProof.size_le_sizeL mem) (Nat.le_of_succ_le_succ fit)
+          exact mem_own.mpr ⟨live, .inr ⟨child, mem, nested, ih below small⟩⟩
+
+private def Below (node a : Tree) : Prop := ∃ k, node ∈ ownNodes true k a
+
+private theorem Below.up {node child parent : Tree} (seen : Below node child)
+    (mem : child ∈ parent.kids) (live : erased true parent.prod = false)
+    (ordinary : child.prod ≠ "stmt") (plain : parent.prod ≠ "if_stmt" ∧ parent.prod ≠ "value_if") :
+    Below node parent := by
+  obtain ⟨n, h⟩ := seen
+  exact ⟨n + 1, own_kid mem live (by simp [nestedIn, ordinary, plain.1, plain.2]) h⟩
+
+private theorem call_below {node a : Tree} {ck : List Tree} {label : Option String}
+    (arg : (label, a) ∈ callArgs ck) (atom : a.prod = "atom") (seen : Below node a) :
+    Below node (.node "call" ck) := by
+  unfold callArgs at arg
+  split at arg
+  · next as found =>
+    obtain ⟨b, mem, eq⟩ := List.mem_map.mp arg
+    cases eq
+    have list : Below node (.node "atom_list" as) :=
+      seen.up (List.mem_filter.mp mem).1 (by simp only [Tree.prod]; decide) (by rw [atom]; decide) (by simp only [Tree.prod]; decide)
+    exact list.up (List.mem_of_find?_eq_some found) (by simp only [Tree.prod]; decide) (by simp only [Tree.prod]; decide) (by simp only [Tree.prod]; decide)
+  · next pr fs _ found =>
+    have hit := List.find?_some (p := fun k : Tree => k.prod == "atom_list" || k.prod == "fieldinit_list") found
+    have kind : pr = "atom_list" ∨ pr = "fieldinit_list" := by
+      rcases Bool.or_eq_true_iff.mp hit with h | h
+      · exact .inl (eq_of_beq h)
+      · exact .inr (eq_of_beq h)
+    obtain ⟨field, mem, got⟩ := List.mem_filterMap.mp arg
+    obtain ⟨inside, tag⟩ := List.mem_filter.mp mem
+    have name := eq_of_beq tag
+    split at got
+    · next n c b kids =>
+      cases got
+      have init : Below node field :=
+        seen.up (by rw [kids]; simp) (by rw [name]; decide) (by rw [atom]; decide) (by rw [name]; decide)
+      have list : Below node (.node pr fs) :=
+        init.up inside (by rcases kind with rfl | rfl <;> simp only [Tree.prod] <;> decide) (by rw [name]; decide)
+          (by rcases kind with rfl | rfl <;> simp only [Tree.prod] <;> decide)
+      exact list.up (List.mem_of_find?_eq_some found) (by simp only [Tree.prod]; decide)
+        (by rcases kind with rfl | rfl <;> simp only [Tree.prod] <;> decide) (by simp only [Tree.prod]; decide)
+    · cases got
+  · cases arg
+
+private theorem binary_below {node a e : Tree} {z : String × Tree × Tree}
+    (expr : e.prod = "expr") (binary : binaryRow? x.prm x.src e = some z)
+    (side : a = z.2.1 ∨ a = z.2.2) (atom : a.prod = "atom") (seen : Below node a) :
+    Below node e := by
+  have up : ∀ {k : Tree}, k ∈ e.kids → k.prod ≠ "stmt" → Below node k → Below node e :=
+    fun mem ordinary h => h.up mem (by rw [expr]; decide) ordinary (by rw [expr]; decide)
+  unfold binaryRow? at binary
+  split at binary
+  · next l op r kids =>
+    cases binary
+    change a = l ∨ a = r at side
+    rcases side with left | right
+    · exact up (k := a) (by rw [kids, left]; exact List.mem_cons_self) (by rw [atom]; decide) seen
+    · subst r
+      have tail : Below node (.node "infix_tail" [op, a]) :=
+        seen.up (by simp [Tree.kids]) (by simp only [Tree.prod]; decide) (by rw [atom]; decide) (by simp only [Tree.prod]; decide)
+      exact up (k := .node "infix_tail" [op, a]) (by rw [kids]; simp) (by simp only [Tree.prod]; decide) tail
+  · next row rest kids =>
+    split at binary
+    · next l r two =>
+      cases binary
+      have filtered : a ∈ rest.filter (·.prod == "atom") := by
+        rw [two]
+        simpa using side
+      have mem := (List.mem_filter.mp filtered).1
+      have args : Below node (.node "truth_apply" (row :: rest)) :=
+        seen.up (List.mem_cons_of_mem _ mem) (by simp only [Tree.prod]; decide) (by rw [atom]; decide) (by simp only [Tree.prod]; decide)
+      exact up (k := .node "truth_apply" (row :: rest)) (by rw [kids]; exact List.mem_cons_self) (by simp only [Tree.prod]; decide) args
+    · cases binary
+  · next ck kids =>
+    split at binary
+    · rename_i args _
+      cases binary
+      apply up (k := .node "call" ck) (by rw [kids]; exact List.mem_cons_self) (by simp only [Tree.prod]; decide)
+      have mem : a ∈ (callArgs ck).map (·.2) := by rw [args]; simpa using side
+      obtain ⟨⟨label, value⟩, got, eq⟩ := List.mem_map.mp mem
+      change value = a at eq
+      subst value
+      exact call_below got atom seen
+    · cases binary
+  · cases binary
+
+open DescribeProof.RootTypes (Each Derived)
+
+private theorem assigned_expr {r : SRoot} {e : Tree} (formed : Each Derived t)
+    (dest : x.assigned? p t = some (r, e)) :
+    e.prod = "expr" ∧ e.size ≤ (e.tokens.length + 1) * 128 := by
+  have bound : ∀ u, DeliveryProof.Bnd u → u.size ≤ (u.tokens.length + 1) * 128 := by
+    intro u h
+    have rank := DeliveryProof.rk_le u
+    unfold DeliveryProof.Bnd DeliveryProof.size at h
+    omega
+  unfold MemberCtx.assigned? at dest
+  split at dest
+  · rename_i shape
+    rw [shape] at formed
+    obtain ⟨v, found, got⟩ := Option.bind_eq_some_iff.mp dest
+    obtain ⟨root, _, eq⟩ := Option.map_eq_some_iff.mp got
+    cases eq
+    exact ⟨eq_of_beq (List.find?_some found), bound _ (formed.self.bounded _
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_of_find?_eq_some found))))⟩
+  · rename_i rhs last shape
+    rw [shape] at formed
+    have inner : Each Derived (.node "ordinary_let_rhs" [rhs, .leaf last]) :=
+      formed.kid (by simp [Tree.kids])
+    split at dest
+    · split at dest
+      · rename_i expr
+        cases dest
+        exact ⟨eq_of_beq expr, bound _ (inner.self.bounded _ List.mem_cons_self)⟩
+      · cases dest
+    · cases dest
+  · cases dest
+
+end OperandPath
+
 /-- The same evaluated place is checked in the operand and in the
 right side containing it. No step, overlap choice or row success is
 required to exclude every listed cell. -/
@@ -300,11 +445,10 @@ theorem member_noncell {prm : RowParams} {src : Source} {s : SourceSite}
     {kids : List Tree} {node : Tree} {d : ResolvedPlace}
     (mem : Tree.node "atom" kids ∈ x.operandsAt p t)
     (atNode : node ∈ ownNodes true (((Tree.node "atom" kids).tokens.length + 1) * 128) (.node "atom" kids))
-    (inExpr : ∀ r e, x.assigned? p t = some (r, e) →
-      node ∈ ownNodes true ((e.tokens.length + 1) * 128) e)
+    (formed : DescribeProof.RootTypes.Each DescribeProof.RootTypes.Derived t)
     (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
     x.cellOf d = none := by
-  obtain ⟨i, σ, entry, r, e, over, z, bound, state, acc, dest, row, binary, independent⟩ :=
+  obtain ⟨i, σ, entry, r, e, over, z, bound, state, acc, dest, row, binary, side, independent⟩ :=
     operand_source mem
   cases cell : x.cellOf d with
   | none => rfl
@@ -325,7 +469,9 @@ theorem member_noncell {prm : RowParams} {src : Source} {s : SourceSite}
     have proper := no_misuse site fn member pos ctx stmt bound
     have result := row_result state dest acc binary row
     obtain ⟨τ, _, clean⟩ := other_independent binary proper state dest result lt same
-    exact (binary_excludes binary clean (inExpr r e dest) place target cell).elim
+    obtain ⟨expr, fit⟩ := assigned_expr formed dest
+    obtain ⟨_, seen⟩ := binary_below expr binary side rfl ⟨_, atNode⟩
+    exact (binary_excludes binary clean (own_bounded seen fit) place target cell).elim
 
 #print axioms member_noncell
 
