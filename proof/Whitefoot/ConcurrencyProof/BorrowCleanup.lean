@@ -211,6 +211,62 @@ theorem Source.inherited {ctx : Context P} {es store p route loan u bound}
     intro l hl
     exact Eq.trans (kept l (subset l hl)) (Eq.symm (old.lookup l hl))
 
+/-- The opening recorded by the operand is an actual event before
+the row. This says nothing about which strand currently reaches the
+state. That requires the frame and holding facts. -/
+structure OpenAtSource (m : Machine P) (u : ObjId) (since : Nat) (a : Opening) : Prop where
+  earlier : a.index < since
+  began : ∃ e, m.trace[a.index]? = some e ∧ e.strand = a.owner ∧ e.kind = .atomicBegin u
+  unclosed : ∀ j e, a.index < j → m.trace[j]? = some e → e.strand = a.owner → e.kind ≠ .atomicEnd u
+
+theorem scopeAtSource {ctx : Context P} {es : List RowEvent} {opening : Option Opening}
+    {since : Nat} {l : Link} {u : ObjId}
+    (scope : inScope ls opening since (history ctx es) = true)
+    (mem : l ∈ ls) (state : l.place.root = .state u) :
+    ∃ a, opening = some a ∧ OpenAtSource ctx.machine u since a := by
+  unfold inScope at scope
+  have check := List.all_eq_true.mp scope l mem
+  simp only [state] at check
+  cases opening with
+  | none => cases check
+  | some a =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at check
+    obtain ⟨⟨early, beginAt⟩, openNow⟩ := check
+    obtain ⟨e, found, both⟩ := (Option.any_eq_true _ _).mp beginAt
+    simp only [Bool.and_eq_true, beq_iff_eq] at both
+    have pre : ctx.machine.trace.toList <+: (history ctx es).toList := by
+      simp only [history, Array.toList_append]
+      exact ⟨_, rfl⟩
+    have old : a.index < ctx.machine.trace.size := by
+      apply Nat.lt_of_not_ge
+      intro after
+      rw [← Array.length_toList] at after
+      rw [← Array.getElem?_toList, history, Array.toList_append, List.getElem?_append_right after,
+        List.toList_toArray] at found
+      obtain ⟨r, _, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? found)
+      have beginKind := both.2
+      cases r <;> cases beginKind
+    refine ⟨a, rfl, early, ⟨e, (getElem?_of_prefix pre old).symm.trans found, both⟩, ?_⟩
+    intro j d later hd owner ends
+    have entry : ((history ctx es).toList.drop (a.index+1))[j-(a.index+1)]? = some d := by
+      rw [List.getElem?_drop, Nat.add_sub_of_le later, Array.getElem?_toList]
+      exact at_longer pre hd
+    have closed : ((history ctx es).toList.drop (a.index+1)).any
+        (fun x => x.strand == a.owner && x.kind == .atomicEnd u) = true :=
+      List.any_eq_true.mpr ⟨d, List.mem_of_getElem? entry, by simp [owner, ends]⟩
+    exact Bool.noConfusion (openNow.symm.trans closed)
+
+/-- Select the opening of this occurrence, even when the operand
+also contains other occurrences of the same place. -/
+theorem Protected.openings {ctx : Context P} {es : List RowEvent} {store loan}
+    (safe : Protected ctx.machine store (history ctx es) loan) :
+    (∀ l ∈ loan.links, ∀ u, l.place.root = .state u →
+      ∃ a, loan.opening = some a ∧ OpenAtSource ctx.machine u loan.since a) ∧
+    (∀ d ∈ loan.others, ∀ l ∈ d.links, ∀ u, l.place.root = .state u →
+      ∃ a, d.opening = some a ∧ OpenAtSource ctx.machine u d.since a) :=
+  ⟨fun _ mem _ state => scopeAtSource safe.scope mem state,
+    fun d hd _ mem _ state => scopeAtSource (safe.dependencies d hd).2.2.1 mem state⟩
+
 theorem Anchored.life (held : Anchored (ms a) ls o) (run : RunTo c env ms n)
     (lead : LeadingUse (ms a) (ms (a+1)) i) (before : a < n)
     {v : Machine P} {src : StepSource} (t : Turn c env J V den (ms n) v src)
