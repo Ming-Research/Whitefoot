@@ -94,7 +94,7 @@ def RawChecks (sc : NameScope) (errors : List Staged) : Prop :=
     let partialArg := ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈ errors
     match fnArgTarget sc q pt s qualifier with
     | .error miss =>
-      if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then partialArg
+      if q.single?.isSome && sc.l3.namesOperation ((q.comps.getLast?).getD "") then partialArg
       else ∀ r ∈ fnArgNameFaults sc q pt s qualifierSite qualifier miss, r ∈ errors
     | .ok target =>
       (target.takesArguments sc = false → items ≠ [] →
