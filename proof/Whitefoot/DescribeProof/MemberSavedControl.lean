@@ -159,8 +159,8 @@ theorem control (step : applyControl env m x f fs ctl accs eff = .next n e)
     all_goals first
       | (cases step; done)
       | (cases step; exact put ((Machine.emit_strands _ _ _).trans rfl) ⟨good, rest, by intro h; cases h⟩)
-      | (cases step; exact put ((lifecycleWrite_strands (by assumption)).trans
-          ((writePairs_strands (by assumption)).trans ((Machine.emit_strands _ _ _).trans rfl)))
+      | (rename_i _ _ wrote _ _ stored; cases step; exact put ((lifecycleWrite_strands stored).trans
+          ((writePairs_strands wrote).trans ((Machine.emit_strands _ _ _).trans rfl)))
           (running run (above good rest)))
   | endExecution =>
     simp only [applyControl] at step
@@ -179,7 +179,7 @@ theorem control (step : applyControl env m x f fs ctl accs eff = .next n e)
       | exact (OwnStep.setCounts_strands _ _ _).trans (create_strands (by assumption))
       | exact OwnStep.share_strands (by assumption)
       | exact OwnStep.complete_strands _ (by assumption)
-      | (split; exact rfl; exact Machine.emit_strands _ _ _)
+      | exact Machine.emit_strands _ _ _
 
 #print axioms control
 
