@@ -296,3 +296,31 @@ example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : Li
   · exact absent u prior l cut f frame w x flow made
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel CallProof
+
+/-- A number absent from both launch sources must have been evaluated
+in the member. A merely matching number in another member is irrelevant. -/
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {st f es cs next k p h key} (a : SoloOffset.Visit c env (ms j) f k p h)
+    (L : MemberLaunch c env ms n j st f es cs next a.strand key)
+    (first : a.first = ms (j+1))
+    {launch : Ledger} {i v pos : Nat} {loop : SPos} {holder : String} {root : SRoot}
+    (inside : p.localHeader loop = true)
+    (read : a.observed launch i (.header loop holder root pos) = some v)
+    (missing : (h.atLaunch c.code.base.params c.code.base.source f).headers f.act
+      (targetName loop holder) = none)
+    (absent : ∀ r e, h.refs f.act r = some e → e.values[pos]?.join ≠ some v) :
+    ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
+      (h.handoff c.code.base.params c.code.base.source (ms j) f a.first) u prior l ∧
+      ∃ g w x, rowFrame? u (.strand a.strand) = some g ∧ g.act = (a.strand, 0) ∧
+        flowOf c.code.base.params c.code.base.source g.point = some w ∧
+        w.EvaluatedOffset l g u.store x pos v := by
+  rcases a.header_number L first inside read with ⟨e, found, _⟩ | ⟨r, e, old, value⟩ | made
+  · rw [missing] at found
+    cases found
+  · exact False.elim (absent r e old value)
+  · exact made
+
+end SoloReadSources
