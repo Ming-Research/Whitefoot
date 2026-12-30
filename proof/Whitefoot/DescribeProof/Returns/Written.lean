@@ -112,7 +112,7 @@ theorem write_argument (formed : info.formedIn st = true) (args : ReturnArgs σ 
 
 /-- The first resolution in `rowPlaces` is in the physical store. The
 second resolution and the shape checks can only reject it. -/
-private theorem physical_places {t : RefTarget} {ref : String} {row : RowRegion} {ps : List Place}
+theorem physical_places {t : RefTarget} {ref : String} {row : RowRegion} {ps : List Place}
     {h : Held} {ty : σ.Ty} (found : rowPlaces σ st v s ref t row = some ps)
     (held : contentIn (evalAll σ v st) (st.rangeSource t.root ref).ref = some h)
     (type : (st.tyOf (st.rangeSource t.root ref).ref).bind σ.referent = some ty) :
