@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.SafetyProof.MemberOldValue
 import Whitefoot.SafetyProof.MemberOperands
 import Whitefoot.SafetyProof.MemberArguments
@@ -305,6 +306,6 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
       .ok (ms n.val).store events (.goto g.point)) :
     child.reached (Place.binding (w.home f.act x.root) x.root) = copyPlace (y,0) i :=
   iterationCellHome L batch lookup top atSite loop found inside listed info scope other plain
-    starter head pos row ran
+    (n := n) starter head pos row ran
 
 end Probe.MemberArguments
