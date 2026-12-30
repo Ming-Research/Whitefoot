@@ -185,3 +185,24 @@ example {code : Started SiteCode} {ms : Nat → Machine SourcePt} {j : Nat}
   slotAfterWrite before edit later lt apart slot bound
 
 end Probe.MemberOperands
+
+namespace Probe.MemberOperands
+open Kernel Kernel.MemberEntry
+
+/-- Earlier claims may have replaced the word. Its current value is
+available without assuming that the next claim succeeds. -/
+example {code : Started SiteCode} {child : Strand SourcePt} {f : Frame SourcePt}
+    {birth t : Store} {dest : Place} {o : ObjId} {events : List RowEvent}
+    {update : Held → Option Held} {next : Held → Row SourcePt}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) birth
+      (.claim dest update next) t events)
+    (word : child.reached dest = ⟨.word o, []⟩)
+    (present : (birth.root? (.word o)).isSome = true) :
+    ({kind := .write, place := child.reached dest, claim := true} : Access).admitted child.writes = true ∧
+    ∃ old, t.get? (child.reached dest) = some old ∧
+      ∀ v, update old = some v → match v with
+        | .owned w => t.takesAt (child.reached dest) w = true
+        | .ref .. | .range .. => (child.reached dest).path = [] :=
+  claimWord path word present
+
+end Probe.MemberOperands
