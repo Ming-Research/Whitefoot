@@ -1,3 +1,4 @@
+import Whitefoot.Prelude.WindowEdits
 import Whitefoot.Prelude.InstanceApplications
 import Whitefoot.Prelude.LinkedPoints
 import Fixtures.CallFormsTesting
@@ -441,6 +442,18 @@ example {tys : List Ty} {vs : List Owned} {out : WinResult}
     out.result = .unit ∧ ∃ ty w L v, tys = [ty] ∧ vs = [w] ∧
       viewOf Layouts.machine ty w = some (L, v) ∧ out.released = v.elems.filter Owned.releaseWork :=
   clear_result admits ev
+
+-- The redirected window, rather than a possibly shadowed caller
+-- binding, must contain the evaluator's output when staging finishes.
+example {tc : TypeCells Ty} {tys : List Ty} {a : ActId} {vs : List Owned}
+    {q : Place} {old v : Owned} {out : WinResult} {next : SourcePt}
+    {r : StrandReach} {s t : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (one : out.windows = [v])
+    (apart : ∀ x ∈ clearedOwners out.released,
+      ((Place.binding a x.1).redirectBy r.redirect).overlaps (q.redirectBy r.redirect) = false)
+    (ran : execRow r (windowEdits tc winClear tys a vs [(q, old)] out next) s acc = .ok t events ctl) :
+    ownedAt t (q.redirectBy r.redirect) = some v :=
+  whole_window_written (by rfl) one (fun _ => apart) ran
 
 private def freeAtSource : Bool := Id.run do
   let app : Prelude.Application := { id := "dispose", name := "free_empty", types := [slots1] }
