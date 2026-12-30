@@ -210,14 +210,18 @@ def TargetsNumbers : Prop :=
               (t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root) ∧
                 ∃ ver, NumberAt st v c.store ref t [] ver w)
 
+/-- The target of an actual range at the producing cut (#2161). -/
+def RunTargets : Prop :=
+  ∀ {p at_ ref after later st c out}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
+        ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
+
 /-- What the acts know of a reference that refers to the elements of a run: a target it can
 have is a run (`run`, #2161), and a place they know it to be within a root is of a run
 (`place`), as the statement that made the reference says (#2272). -/
 structure RunsHeld : Prop where
-  run : ∀ {p at_ ref after later st c out}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
-      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
-        ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
+  run : RunTargets R src m prior s f fn rd q written
   place : ∀ {p at_ ref after later st c out rp}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
     at_.root = none → at_.referent = some rp → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) → rp.run = true
