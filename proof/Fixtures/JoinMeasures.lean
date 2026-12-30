@@ -138,8 +138,10 @@ private def check (i : Nat) (text : String) (strong : Bool) : IO Unit := do
   let entry : SPt := { fn := "turn", pos := [], tag := "entry" }
   let inv : SPt := { fn := "turn", pos := [branchIndex, 1, 0], tag := "edge 0 invariant 0" }
   if missing == [(call, "the callee place_back is outside the provisional resolution")] then
-    let expected : Refusals := { entry := 1, formation := if i == 6 then 0 else 1,
-      invariant := if i == 6 && !strong then 0 else 1 }
+    let expected : Refusals :=
+      { entry := 1
+        formation := if i == 6 then 0 else 1
+        invariant := if i == 6 && !strong then 0 else 1 }
     unless gaps == [call] && bad == [entry, inv] && found && calls.isEmpty && refused == expected &&
         joins == (if i == 3 then 1 else 0) do throw (IO.userError s!"unexpected cut in {i}")
     unless (entryRejections c srcDerives).any (fun x => match x.fault with
