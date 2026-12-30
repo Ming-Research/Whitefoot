@@ -222,3 +222,17 @@ example {L : Ledger} {w : RefFlow} {f : Frame SourcePt} {key r : String}
   exact congrArg Option.join offset
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel
+
+/-- A nested group on the solo path cannot install the observing
+member again, even if it executes on the same strand. -/
+example {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+    {y : StrandId} {f : Frame SourcePt} (valid : Launch.Valid m)
+    (step : stepBy c env.solo m y = some n) (frame : rowFrame? m (.strand y) = some f)
+    (duplicate : firstAmong (n.members.drop m.members.length) (y, 0) = true) : False := by
+  rw [OffsetsSeen.not_reinstalled valid step frame] at duplicate
+  cases duplicate
+
+end SoloReadSources
