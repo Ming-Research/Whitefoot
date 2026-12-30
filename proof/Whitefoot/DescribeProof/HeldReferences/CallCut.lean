@@ -53,7 +53,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (content : contentIn (evalAll (R.setting src) v (S.applyAll pre)) ((S.applyAll pre).canon ref) = some g)
     (typed : ((S.applyAll pre).tyOf ((S.applyAll pre).canon ref)).bind (R.setting src).referent = some ty) :
     let T := S.applyAll pre
-    HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧ ProjectedPaths T a t g ty ∧
+    HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧ ProjectedPaths T v a t g ty ∧
       ((∀ d, T.formal? t.root = some d →
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
         (WholeCopy d t ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
@@ -88,7 +88,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have names := (here v given cover).2 trivial
   have was := names.1
   have rooted := StateProof.CallWrites.call_rooted called
-  refine ⟨entry, was, ordinary, projected_at_cut h.laws cover al settled rooted, ?_⟩
+  refine ⟨entry, was, ordinary, projected_at_cut h.laws cover al settled rooted entry was, ?_⟩
   intro casesAt
   refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary rooted ?_
   · intro x hx

@@ -47,19 +47,44 @@ theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed
   obtain ⟨alive, was⟩ := here v given cover
   exact ⟨entry, write.1, alive, was trivial⟩
 
+/-- A surviving binding of the original capture, possibly distinct
+from the parameter that supplied it. -/
+def CaptureHolder {σ : StateSetting} (T : State σ) (u : SValuation) (b : ArrivalAt σ) (d : FormalReads) : Prop :=
+  ∃ r ver p, (r, ver) ∈ T.roots ∧ b.place r = some p ∧ σ.refValid b.history p.root = true ∧
+    T.placesKnown ver = true ∧ T.tyOf ver = T.tyOf (entryVerName d.parameter) ∧
+    contentIn (evalAll σ u T) ver = contentIn (evalAll σ u T) d.capture
+
+theorem capture_from_holder {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
+    (laws : StateLaws σ) (entry : HasEntry T) (cover : CoversUnder σ T b u)
+    (was : TypedAt T u b) (rooted : T.formalsRooted = true)
+    {root : String} {d : FormalReads} (formal : T.formal? root = some d)
+    (holder : CaptureHolder T u b d) {c : Held} {base : σ.Ty} (cap : b.capture d = some c)
+    (type : (T.rootVer root).bind T.tyOf = some base) : ReferentThere σ b.store base c := by
+  obtain ⟨ver, hr, ht⟩ := Option.bind_eq_some_iff.mp type
+  obtain ⟨wf, sig, hf, nodes, known⟩ := entry
+  have ref := (capture_types_of_entry laws hf wf cover nodes known root ver d base hr formal ht).2
+  obtain ⟨tr, typed, refers⟩ := Option.bind_eq_some_iff.mp ref
+  obtain ⟨r, k, p, mem, place, valid, places, same, content⟩ := holder
+  have actual := capture_held cover rooted (StateProof.mem_of_lookup _ hr) formal
+  exact was r k p c tr base mem place valid (content.trans (actual.trans cap)) (same.trans typed) refers places
+
 /-- For a projection through a copy, the path to the selected part
 can be recovered before proving occupancy of the complete parent. -/
-def ProjectedPaths {σ : StateSetting} (T : State σ) (b : ArrivalAt σ) (t : RefTarget)
+def ProjectedPaths {σ : StateSetting} (T : State σ) (u : SValuation) (b : ArrivalAt σ) (t : RefTarget)
     (g : Held) (ty : σ.Ty) : Prop :=
   ∀ d, T.formal? t.root = some d → d.writes ≠ [] → t.path ≠ [] →
-    ∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2
+    (∀ x ∈ g.typedPlaces ty, ∃ y ∈ rootPlaces T b t.root, LedFrom σ b.store y.1 y.2 x.1 x.2) ∧
+    (CaptureHolder T u b d → ∀ c base, b.capture d = some c →
+      (T.rootVer t.root).bind T.tyOf = some base → ReferentThere σ b.store base c)
 
 theorem projected_at_cut {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
     {A : Place → σ.Ty → Prop} {t : RefTarget} {g : Held} {ty : σ.Ty}
     (laws : StateLaws σ) (cover : CoversUnder σ T b u) (al : Alive σ T u b A)
     (settled : Settled σ T u b.store A t g ty) (rooted : T.formalsRooted = true) :
-    ProjectedPaths T b t g ty :=
-  fun _ formal writes ne => projected_copy_paths laws cover al settled formal rooted writes ne
+    HasEntry T → TypedAt T u b → ProjectedPaths T u b t g ty := by
+  intro entry was d formal writes ne
+  exact ⟨projected_copy_paths laws cover al settled formal rooted writes ne,
+    fun holder _ _ cap type => capture_from_holder laws entry cover was rooted formal holder cap type⟩
 
 /-- The target uses the whole original cell. Its holder may now have
 another version and its current binding need not be valid. -/
@@ -118,7 +143,7 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     (content : contentIn (evalAll (R.setting src) v S) (S.canon ref) = some g)
     (typed : (S.tyOf (S.canon ref)).bind (R.setting src).referent = some ty) :
     ReferentThere (R.setting src) a.store ty g ∧
-    (S.holdersOf ref ≠ [] → ProjectedPaths S a t g ty) ∧
+    (S.holdersOf ref ≠ [] → ProjectedPaths S v a t g ty) ∧
     ((∀ d, S.formal? t.root = some d →
         (d.writes ≠ [] ∧ formalValid S a t.root = true ∧ S.passedKept t.root = true) ∨ WholeCopy d t) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root,
@@ -136,7 +161,7 @@ theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeForm
     have canon := StateProof.Growing.canon_of_has entry.1 (StateProof.has_of_tyOf type)
     obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers write.2
     obtain rfl := (List.cons.inj (only.symm.trans one)).1
-    exact projected_at_cut h.laws cover al settled write.1.2
+    exact projected_at_cut h.laws cover al settled write.1.2 entry was
   obtain ⟨target, spots⟩ := write_target h.laws entry.1 cover al valid resolves write.2 one content typed
   intro casesAt
   exact paths_from_target h.laws entry cover al was target spots ordinary write.1.2 fun d formal =>
