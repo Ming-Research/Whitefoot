@@ -272,6 +272,20 @@ theorem callsOnSelected (B : CallBasis prog c r e tc pr vm nodeOf val)
     ∀ j, j ≤ n → CallsAt prog c r J R env e tc pr nodeOf val ms j :=
   callsOnPrefixes B path ordered fun j le before => arrivalOfSelected (path.cut le) (arrive j le before)
 
+/-- Host controls have no new activation. The path comparisons already hold
+at this turn, with the row and range answers of this same prefix. -/
+theorem CallsAt.comparedPathsApart (h : CallsAt prog c r J R env e tc pr nodeOf val ms n)
+    (B : CallBasis prog c r e tc pr vm nodeOf val)
+    (targets : CoverTargetsHeldAt c env prog r (ms n)) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
+    {callee : Boundary T K}
+    (run : RunningFrame c env (ms n) s st fr) (at_ : AtNode prog r fr.point fn i f b)
+    (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee) :
+    ComparedPathsApart r (ms n) fr fn i site callee :=
+  comparedPathsApartAt B.laid.accepted B.paths B.cells B.written h.ordinary
+    (fun _ _ _ running => h.arrival.formed _ (running_mem running).1 _ (running_mem running).2) targets
+    h.rows.apart h.rows.ranges run at_.site at_.fn at_.body call resolved
+
 /-- EFF-5's judgment of a call about to be made at the turn, in its store. The
 values the call passes are asked of the row that runs there
 (`ValueArgsRealizedAt`). -/
