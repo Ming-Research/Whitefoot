@@ -1213,6 +1213,40 @@ theorem row_source_clear (d : RowInput C P Ty) {b : Body Ty}
   rw [ov_covers_trans wp (ov_covers_trans above hit)] at free
   cases free
 
+/-- An alias formed inside the row needs protection only from the cut
+where it was formed. Keep the particular caller address and object that
+supported that formation, even when another handle reaches the same value. -/
+theorem inherited_segment (d : RowInput C P Ty) {b : Body Ty} {name : String} {ty : Ty} {z : Sel}
+    (scope : CallScope.Within (CallerWrites b (Code.entryStart d.R.code)) d.b d.f.act d.m.store)
+    {q : Place} {k : ObjId} {a : Ty} {row : Row P} {s : Store} {prior : List RowEvent}
+    (path : RowPrefix d.st.reach d.start d.m.store row s prior)
+    (origin : EntryAnchors.ProtectedBy b (Code.entryStart d.R.code) name s q k z.storage)
+    (typed : EntriesTyped.PositionAt d.R.tc s (d.R.rootTy d.st.frames s) q k a ty z)
+    {pre : List (Ev Ty)} {u : Store} {later : List RowEvent} (cut : d.boundary pre u later)
+    (lo : (RowEvent.accesses prior).length ≤ (RowEvent.accesses later).length) :
+    EntryAnchors.ProtectedBy b (Code.entryStart d.R.code) name u q k z.storage ∧
+      EntriesTyped.PositionAt d.R.tc u (d.R.rootTy d.st.frames u) q k a ty z := by
+  obtain ⟨_, _, _, finish, rest⟩ := cut
+  obtain ⟨_, all⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
+  refine RowBoundary.segment d.toRowRun (Q := fun v _ =>
+    EntryAnchors.ProtectedBy b (Code.entryStart d.R.code) name v q k z.storage ∧
+      EntriesTyped.PositionAt d.R.tc v (d.R.rootTy d.st.frames v) q k a ty z)
+    path ⟨origin, typed⟩ finish ?_ lo ?_
+  · intro x _ _ before
+    rcases RowKept.edit_of_advance x.advance with same | ⟨wr, edit, _⟩
+    · rw [← same]
+      exact before
+    have kept := Anchors.ValuesKept.of_roots (RowEdit.advance_frozen x.advance)
+    have clear := row_source_clear d scope x wr origin.source
+    have decl : d.R.rootTy d.st.frames x.after q.root = d.R.rootTy d.st.frames x.before q.root := by
+      obtain ⟨_, _, _, root, _⟩ := origin.source.caller
+      rw [root]
+      rfl
+    obtain ⟨same, current⟩ := before.2.edited kept edit (by rw [clear]; exact Bool.false_ne_true) decl
+    exact ⟨⟨origin.used, origin.source, before.1.live.moved kept same⟩, current⟩
+  · rw [all]
+    simp [RowEvent.accesses]
+
 /-- Replay a used inherited selection at each cut, including before a
 later failure. The frame and original formal need not be the same body. -/
 theorem row_selection (d : RowInput C P Ty) {b : Body Ty} {name : String} {ty : Ty} {z : Sel}
@@ -1222,25 +1256,13 @@ theorem row_selection (d : RowInput C P Ty) {b : Body Ty} {name : String} {ty : 
       (d.R.rootTy d.st.frames d.m.store) ty z)
     {pre : List (Ev Ty)} {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior) :
     EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name u (d.R.rootTy d.st.frames u) ty z := by
-  refine d.toRowRun.boundary_invariant (Q := fun s =>
-    EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name s (d.R.rootTy d.st.frames s) ty z)
-    old ?_ cut
-  intro x before
-  rcases RowKept.edit_of_advance x.advance with same | ⟨wr, edit, _⟩
-  · rw [← same]
-    exact before
   intro frozen
-  obtain ⟨q, k, a, source, live, position⟩ := before frozen
+  obtain ⟨q, k, a, source, live, position⟩ := old frozen
   have used := source
   rw [if_pos read] at used
-  have kept := Anchors.ValuesKept.of_roots (RowEdit.advance_frozen x.advance)
-  have clear := row_source_clear d scope x wr used
-  have decl : d.R.rootTy d.st.frames x.after q.root = d.R.rootTy d.st.frames x.before q.root := by
-    obtain ⟨y, v, _, root, _⟩ := used.caller
-    rw [root]
-    rfl
-  obtain ⟨same, current⟩ := position.edited kept edit (by rw [clear]; exact Bool.false_ne_true) decl
-  exact ⟨q, k, a, source, live.moved kept same, current⟩
+  obtain ⟨protectedAt, current⟩ := inherited_segment d scope (prior := []) .entry
+    (name := name) ⟨read, used, live⟩ position cut (Nat.zero_le _)
+  exact ⟨q, k, a, source, protectedAt.live, current⟩
 
 /-- A used external selection keeps its original source in a callee's
 row, even when that callee has a different name for the selection. -/
