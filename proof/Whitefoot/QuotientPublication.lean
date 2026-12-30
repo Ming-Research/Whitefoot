@@ -1,4 +1,6 @@
 import Whitefoot.StateProof.Growing
+import Whitefoot.StateProof.Extend.ValuesFor
+import Whitefoot.StateProof.Selections
 import Whitefoot.QuotientProof
 import Whitefoot.SoloTable
 import Whitefoot.OpMeaning
@@ -695,7 +697,184 @@ theorem range (s : State σ) (name len : String) (ts : List RefTarget) (ty : σ.
       (before_value _ len (.extent name) (σ.int 64 false) row old)
   · cases row
 
+open StateProof.Extend
+
+private theorem leg (s : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
+    (target : σ.Ty) (atEntry activation : Bool) (ver name : String) :
+    RowsFrom s (s.mapLeg m x ref t target atEntry activation ver name).1 := by
+  unfold State.mapLeg
+  dsimp only
+  split
+  · exact refl _
+  split
+  · exact refl _
+  split
+  · exact same (addNode_facts _ _ _ _)
+  split
+  · exact same (addNode_facts _ _ _ _)
+  split
+  · exact same (addNode_facts _ _ _ _)
+  split
+  · exact same (addNode_facts _ _ _ _)
+  split
+  · exact same (addNode_facts _ _ _ _)
+  · exact readVer _ _ _ _
+
+private theorem selections (s : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
+    (entry : Option (String × String)) (name : String) (activation : Bool) :
+    RowsFrom s (s.mapSelections m x ref t entry name activation).1 := by
+  cases hv : s.rootVer t.root with
+  | none =>
+    unfold State.mapSelections
+    rw [hv]
+    exact refl _
+  | some ver =>
+    cases hr : (s.tyOf (s.canon ref)).bind σ.referent with
+    | none =>
+      unfold State.mapSelections
+      rw [hv, hr]
+      exact refl _
+    | some target =>
+      have now := leg s m x ref t target false activation ver name
+      generalize e1 : s.mapLeg m x ref t target false activation ver name = r1 at now
+      have initial : RowsFrom r1.1 (entryLeg r1.1 r1.2.1 x ref t target entry activation).1 := by
+        cases entry with
+        | none => exact refl _
+        | some pair =>
+          obtain ⟨ev, en⟩ := pair
+          exact leg _ _ _ _ _ _ true activation ev en
+      generalize e2 : entryLeg r1.1 r1.2.1 x ref t target entry activation = r2 at initial
+      have len : RowsFrom r2.1 (capturedLength r2.1 ref t r1.2.2 r2.2.2).1 := by
+        unfold capturedLength
+        split
+        · exact refl _
+        · intro g mem row
+          unfold lengthRead at mem
+          dsimp only at mem
+          rcases Growing.addTypeFacts_mem _ _ _ _ mem with old | typed
+          · rwa [lengthNode_facts] at old
+          · cases row.symm.trans typed.2.1
+      generalize e3 : capturedLength r2.1 ref t r1.2.2 r2.2.2 = r3 at len
+      rw [(mapSelections_eq hv hr e1 e2 e3 rfl rfl rfl).1]
+      refine ((now.trans initial).trans len).trans (same ?_)
+      rw [guardRead_facts, guardRead_facts, guardRead_facts]
+
+private theorem alternatives (s : State σ) (m : ReadMap) (x ref : String)
+    (ev : String → Option String) : RowsFrom s (s.mapAlternatives m x ref ev).1 := by
+  have len (ts : List RefTarget) (isRange : Bool) (r : State σ × ReadMap) :
+      (alternativeLength x ref ts isRange r).1.facts = r.1.facts := by
+    obtain ⟨a, b⟩ := r
+    unfold alternativeLength
+    dsimp only
+    split
+    · rfl
+    · exact (guardRead_facts _ _ _).trans (lengthNode_facts _ _)
+  apply same
+  rw [mapAlternatives_eq]
+  split
+  · rfl
+  split
+  · rfl
+  · dsimp only
+    rw [len, List.foldl_cons, List.foldl_cons, List.foldl_nil]
+    exact (alternativeStep_grow _ _ _ _ _ _ _ true).2.2.1.trans
+      (alternativeStep_grow _ _ _ _ _ _ _ false).2.2.1
+
+private theorem name_step (ev : String → Option String) (acc : State σ × ReadMap) (x : String) :
+    RowsFrom acc.1 (nameStep ev acc x).1 := by
+  obtain ⟨s, m⟩ := acc
+  unfold nameStep
+  dsimp only
+  cases s.names.lookup x with
+  | none => exact refl _
+  | some r =>
+    dsimp only
+    cases s.rootVer r with
+    | none => exact refl _
+    | some ver =>
+      dsimp only
+      split
+      · exact refl _
+      · refine (readInto s (s.readKey ver []) r []).trans ?_
+        split
+        · split
+          · exact selections _ _ _ _ _ _ _ _
+          · exact refl _
+        · exact alternatives _ _ _ _ _
+
+/-- Mapping a clause's names can introduce typed reads, but no operation rows. -/
+theorem valuesFor (s : State σ) (xs : List String) (ev : String → Option String)
+    (requests : Option (List ReadUse)) : RowsFrom s (s.valuesFor xs ev requests).1 := by
+  have walk (ys : List String) (acc : State σ × ReadMap) :
+      RowsFrom acc.1 (ys.foldl (nameStep ev) acc).1 := by
+    induction ys generalizing acc with
+    | nil => exact refl _
+    | cons x ys ih => exact (name_step ev acc x).trans (ih _)
+  rw [valuesFor_eq]
+  exact walk _ _
+
+theorem mapped (s : State σ) (id : String) (body : Stated) (m : ReadMap)
+    (src : FactSource) (other : src ≠ .row) (route : Option (String × String) := none) :
+    RowsFrom s (s.addMapped id body m src route) := by
+  unfold State.addMapped
+  split
+  · unfold State.addRead
+    split
+    · intro g mem row
+      rcases added mem with old | rfl
+      · exact old
+      · exact False.elim (other row)
+    · exact refl _
+  · exact refl _
+
+private theorem roots (sig : EntrySig σ) : RowsFrom ({} : State σ) (entryRoots σ sig) := by
+  intro g mem row
+  unfold entryRoots at mem
+  refine before_fold ?_ mem
+  rintro s ⟨x, ty, isRef⟩ hit
+  dsimp only at hit
+  split at hit
+  · split at hit
+    · dsimp only [State.setRoot] at hit
+      rw [addNode_facts] at hit
+      have prior := before_value _ _ _ _ row hit
+      simpa only [State.setRoot, addNode_facts] using prior
+    · exact hit
+  · dsimp only [State.setRoot] at hit
+    rwa [addNode_facts] at hit
+
+private theorem clauses (s : State σ) (m : ReadMap) (ls : List Stated) (id : Nat → String) :
+    RowsFrom s (ls.zipIdx.foldl (fun st (body, i) => st.addMapped (id i) body m .entry) s) := by
+  intro g mem row
+  refine before_fold ?_ mem
+  rintro a ⟨body, i⟩ hit
+  exact mapped a (id i) body m .entry (by decide) none g hit row
+
+theorem entry (sig : EntrySig σ) : RowsFrom ({} : State σ) (stateAtEntry σ sig) := by
+  let s := entryRoots σ sig
+  let uses := entryUses σ sig
+  let names := ((entryClauses σ sig).flatMap Stated.names ++ uses.map (·.root)).eraseDups
+  let r := s.valuesFor names s.rootVer (some uses)
+  have reads := (roots sig).trans (valuesFor s names s.rootVer (some uses))
+  have req := reads.trans (clauses r.1 r.2 sig.contract.requires (fun i => s!"entry requirement {i}"))
+  exact req.trans (clauses _ r.2 (entryInvariants σ sig) (fun i => s!"entry invariant {i}"))
+
 end RowsFrom
+
+/-- Entry contributes only reads, requirements and type invariants. -/
+theorem published_entry {src : Source} (derive : SiteState src → Obligation → Bool)
+    (lookup : SPt → Option (SiteState src)) (sig : EntrySig (siteStateSetting src))
+    {st : SiteState src} (made : siteTransfer derive lookup (.entry sig) = some st) :
+    Published st.facts := by
+  change some (stateAtEntry _ sig).readMeasures = some st at made
+  cases made
+  apply published_measures
+  intro g mem c x q found
+  have bad : g ∈ ([] : List Fact) := RowsFrom.entry sig g mem (recognized found).1
+  cases bad
+
+#print axioms RowsFrom.valuesFor
+#print axioms published_entry
 
 /-- A recognized family absent before this action comes from the selected
 row. Its route is structural and does not establish that the payload exists. -/
