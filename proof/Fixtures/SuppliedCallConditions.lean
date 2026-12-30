@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.LibraryHistory
 import Whitefoot.DescribeProof.InstalledArguments
 import Whitefoot.DescribeProof.OrdinarySupply
 import Fixtures.LinkedRegions
@@ -74,6 +75,27 @@ example {m : Machine SourcePt} {u v : Store} {a : ActId} {args values : List (St
     (h : DescribeProof.EntryRows.Bound m u a args) (k : DescribeProof.EntryRows.Bound m v a values) :
     args = values ∧ u = v :=
   h.unique_installation k
+
+section
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m m₀ : Machine SourcePt} {prior before : List (Machine SourcePt)} {s s₀ : StrandId}
+    {st st₀ : Strand SourcePt} {f f₀ : Frame SourcePt} {fn : String} {sig : EntrySig (R.setting src)}
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {store : Store}
+    {args : List (String × Held)}
+
+example {received : start.Formed}
+    {u : Machine SourcePt} {past : List (Machine SourcePt)} {t : StrandId}
+    {x : Strand SourcePt} {g : Frame SourcePt} {name : String} {other : EntrySig (R.setting src)}
+    {result : (R.setting src).Ty} {writes : List (R.setting src).Ty} {initial : Store}
+    {values : List (String × Held)}
+    (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
+    (k : LibraryRun R src env start (m :: prior) m s st f u past t x g name other result writes initial values)
+    (ex : Execution (R.started src start received) env (m :: prior)) :
+    args = values ∧ store = initial ∧ fn = name := by
+  obtain ⟨_, _, _, _, _, bindings, stored, called, _⟩ := h.same_call k ex
+  exact ⟨bindings, stored, called⟩
+
+end
 
 private def u8 : Ty := .int 8 false
 private def owned (xs : List String) (t : Ty) : List (String × MT) := xs.map (·, .owned t)
