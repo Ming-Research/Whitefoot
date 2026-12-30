@@ -50,6 +50,34 @@ fn locks<'text>(text: &'text str, function: &str) -> Vec<&'text str> {
         .collect()
 }
 
+/// Follow a handle parameter to its backing slot, then to the actual read
+/// of that slot. State address calculations can occur in a different order.
+fn handle_load<'a>(before: &'a str, parameter: &str) -> (usize, &'a str) {
+    let store = format!("store ptr {parameter}, ptr ");
+    let slot = before.lines()
+        .find_map(|line| line.trim().strip_prefix(&store))
+        .expect("the handle has a backing slot")
+        .split(',').next().unwrap();
+    before.lines().enumerate().find_map(|(position, line)| {
+        let (value, address) = line.trim().split_once(" = load ptr, ptr ")?;
+        (address.split(',').next() == Some(slot)).then_some((position, value))
+    }).unwrap_or_else(|| panic!("no handle read from {slot} in {before}"))
+}
+
+fn check_handle_order(text: &str) {
+    let body = text.split("\ndefine ").find(|body| {
+        body.lines().next().is_some_and(|header| header.contains("wait_for_field("))
+    }).expect("wait_for_field definition");
+    let (before, acquire) = body.split_once("@wf__shared_acquire(ptr ").expect("first lock");
+    // The waiting entry receives the result and parent before the source parameters.
+    let mut parameters = before.lines().next().unwrap().split_once("wait_for_field(").unwrap().1
+        .split(',').skip(2).map(|arg| arg.split_whitespace().last().unwrap());
+    let (board_at, _) = handle_load(before, parameters.next().expect("board"));
+    let (stop_at, stop) = handle_load(before, parameters.next().expect("stop"));
+    assert!(board_at < stop_at, "board must be read before stop: {before}");
+    assert_eq!(acquire.split_once(',').unwrap().0, stop, "stop must be acquired first: {before}");
+}
+
 /// [SHARE-3, WAIT-2] the wakes, the ways out and the loops beside a
 /// cancellation, with the locks in the other order. The program reads the flag
 /// before it reaches each part, and an update made without its part's lock is
@@ -60,19 +88,7 @@ fn a_cancellation_locked_before_an_objects_parts_keeps_them_on_every_way_out() {
     let interface = "public fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n";
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
         let text = compile_in_a_late_module(source, interface, overlap);
-        // SHARE-2 reads board then stop, while the first acquisition is stop.
-        let body = text.split("\ndefine ").find(|body| {
-            body.lines().next().is_some_and(|header| header.contains("wait_for_field("))
-                && body.contains("@wf__shared_acquire(")
-        }).expect("wait_for_field definition");
-        let (before, acquire) = body.split_once("@wf__shared_acquire(ptr ").unwrap();
-        let stop = acquire.split_once(',').unwrap().0;
-        let offset = format!(", i64 {}", crate::backend::SHARED_STATE_OFFSET);
-        let handles = before.lines().filter_map(|line| {
-            line.split_once(" = getelementptr inbounds i8, ptr ")?.1.strip_suffix(&offset)
-        }).filter(|object| before.contains(&format!("{object} = load ptr,"))).collect::<Vec<_>>();
-        assert_eq!(handles.len(), 2, "{before}");
-        assert_eq!(handles[1], stop, "stop must be loaded second: {before}");
+        check_handle_order(&text);
         let locks = locks(&text, "leave");
         assert!(
             locks.len() > 1 && locks[0].starts_with("state)"),
