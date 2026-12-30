@@ -8,6 +8,76 @@ namespace Kernel.DescribeProof.Returns
 
 open StateProof StateProof.CallWrites
 
+/-- Use the window comparison at the earlier calling turn. No description
+of the resumed machine is required. -/
+theorem windows_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (windows : WindowComparisonsAtCalls) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s act made earlier g strand store events c) :
+    letI := R.bodyTypes src
+    ∀ fn i f, (w.realization src).site g.point = some (fn, i) → (R.functions src).fn? fn = some f →
+      RowWindowsApartOn f.boundary ((w.realization src).states fn i)
+        ((w.realization src).val made g) made.store g.readAct := by
+  letI := R.bodyTypes src
+  have past := soFar_before so row.before
+  obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready
+  obtain rfl := Option.some.inj (row.running.symm.trans found)
+  exact fun fn i f => windows R w permits src env start received h free made earlier past s strand g fn i f
+    ⟨newest_reached past.execution, live, row.running, pending, mode, rest, stack⟩
+
+private theorem admitted_word {s : Store} {w : Place} {n : Nat} {i : Int}
+    (word : wordAt s w Layout.len = some n) (inside : 0 ≤ i ∧ i < (n : Int)) :
+    lengthAdmits (ownedAt s (w.below [Layout.len])) i = true := by
+  unfold wordAt at word
+  unfold ownedAt
+  cases h : s.get? (w.below [Layout.len]) with
+  | none => rw [h] at word; cases word
+  | some x =>
+    rw [h] at word
+    cases x with
+    | owned a =>
+      cases a <;> try cases word
+      simp only [lengthAdmits, decide_eq_true_eq]
+      omega
+    | _ => cases word
+
+/-- Each index of a compared interval satisfies the same bound as
+a single index. An empty interval supplies no such index. -/
+theorem growth_keeps {T : Type} {step : StepR T} {val : Valuation} {s t : Store}
+    {w : Place} {n m : Nat} {i : Int}
+    (old : wordAt s w Layout.len = some n) (now : wordAt t w Layout.len = some m)
+    (grows : n ≤ m) (bound : step.beforeGrowth val n = true)
+    (position : match step with
+      | .index _ x => i = (val x : Int)
+      | .range _ lo hi => (val lo : Int) ≤ i ∧ i < (val hi : Int)
+      | _ => False) :
+    lengthAdmits (ownedAt s (w.below [Layout.len])) i =
+      lengthAdmits (ownedAt t (w.below [Layout.len])) i := by
+  have inside : 0 ≤ i ∧ i < (n : Int) := by
+    cases step <;> simp [StepR.beforeGrowth] at bound position <;> omega
+  rw [admitted_word old inside, admitted_word now (by omega : 0 ≤ i ∧ i < (m : Int))]
+
+/-- A standing strict descendant on the other path rules out a removal
+even when the rest of that path does not stand. -/
+theorem removed_prefix {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {ok : String → Prop} {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
+    {s : Store} {act : ActId} {v : Bool} {x y : String} {xs ys : List (StepR T)}
+    {t : T} {part : WinPart} {w p : Place} {k : Nat}
+    (apart : CoversApart ok self o val s act)
+    (cx : o.CoverAt self v x xs) (cy : o.CoverAt self true y (ys ++ [.part t part]))
+    (ne : x ≠ y) (kx : ok x) (ky : ok y) (last : part.holdsLast = true)
+    (base : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (plain : PlainSteps (xs.take k))
+    (at_ : (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val s act (.one p))
+    (below : w.covers p = true) (strict : p ≠ w) : False := by
+  have out := (apart.removed v true x y xs ys t part cx cy ne kx ky (by simp) last w base).1
+    k (.one p) plain at_
+  exact strict (out.1 below)
+
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {u : SValuation}
   {ws : List (String × Place)}
 
