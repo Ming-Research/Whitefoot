@@ -1,5 +1,6 @@
 import Fixtures.MemberProbe
 import Whitefoot.ConcurrencyProof.SourceStarts
+import Whitefoot.ConcurrencyProof.CellTargetAccess
 
 /-! # One binding address at two different cell types
 
@@ -40,11 +41,16 @@ def checked {r : StrandReach} {pt : SourcePt} {act : ActId} {s t : Store}
     {cell : Cell} {next : SourcePt}
     (row : execRow r (Code.rowAt code pt act) s [] = .ok t evs (.overlap ms [cell] next)) :
     {x : CellPart // x.In [cell] ∧ x.family.Lawful (Varied.sourceDomain x) ∧
-      Segments.Legal (Varied.sourceDomain x) x.family x.family.initialCopy} :=
+      Segments.Legal (Varied.sourceDomain x) x.family x.family.initialCopy ∧
+      ∃ site d, code.code.siteAt pt = some site ∧
+        (site.cells code.code.base.params code.code.base.source)[x.index]? = some d ∧
+        x.cell = .binding (homeIn pt.inside act d.root) d.root ∧ x.sub = [] ∧
+        d.family = x.family ∧ d.how.family? = some x.family} :=
   let one := (SourceDomains.declarations (c := code) row).1
   let part : (cell.part 0).In [cell] := Cell.part_in (i := 0) rfl (one cell (by simp))
   let law := SourceDomains.lawful (c := code) row part
-  ⟨cell.part 0, part, law, Segments.legal_initial law⟩
+  ⟨cell.part 0, part, law, Segments.legal_initial law,
+    CellTargetAccess.selected (code := code.code) (pt := pt) (act := act) row part⟩
 
 def value (bits : Nat) (j : Bool) : Option Held :=
   some (.owned (.int bits false (if j then 1 else 0)))
@@ -119,7 +125,9 @@ def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Na
       let x := declared.val
       unless ms.length == 2 && post.members.length == 2 && post.members.all (fun p => !p.2.taken) &&
           f.act == ([], 1) && cell.cell == Place.binding f.act (binderName "s" [0]) &&
-          store.get? cell.cell == zero && x.family.initialCopy == zero do
+          store.get? cell.cell == zero && x.family.initialCopy == zero &&
+          st.reached x.cell == Place.binding (homeIn f.point.inside f.act decl.root) decl.root &&
+          m.store.get? (st.reached x.cell) == zero do
         throw s!"wrong launch in {f.point.fn} at {reprStr f.act}"
       let some active := post.strand? [] | throw "missing starter"
       let first :: second :: _ := active.frames | throw "missing member frames"

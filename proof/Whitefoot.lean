@@ -1237,6 +1237,7 @@ import Whitefoot.ConcurrencyProof.SourceTargets
 import Whitefoot.ConcurrencyProof.SourceDomains
 import Whitefoot.ConcurrencyProof.SourceCopyWrites
 import Whitefoot.ConcurrencyProof.SourceCopyValues
+import Whitefoot.ConcurrencyProof.SourceTargetRights
 import Whitefoot.CallProof.MemberHandleReads
 import Whitefoot.CallProof.MemberHandleMoves
 import Whitefoot.CallProof.MemberHandleSources
