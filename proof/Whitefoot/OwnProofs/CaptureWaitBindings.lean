@@ -102,6 +102,36 @@ theorem WaitingOn.older {h : Holder Ty} {G : TargetMap} {w : RowSelection Ty}
     · cases wait.mode with
       | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
 
+private theorem Paused.acquisition {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
+    {z : Strand P} (wait : Paused d p y) (look : (ms i).strand? d.strand = some y)
+    (mode : y.mode = .atomic o hd seen p)
+    (step : stepBy d.R.code d.R.env (ms i) d.strand = some (ms (i+1)))
+    (found : (ms (i+1)).strand? d.strand = some z) (run : z.mode = .run) :
+    (ms (i+1)).store = (ms i).store ∧
+      d.R.rootTy z.frames (ms (i+1)).store = d.R.rootTy y.frames (ms i).store := by
+  have stored : (ms (i+1)).store = (ms i).store := by
+    obtain ⟨u, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
+    obtain ⟨live, ⟨x, hit, going⟩, more⟩ := stepStrand_next_shape taken
+    have same := Option.some.inj (look.symm.trans hit)
+    subst x
+    rw [eq]
+    exact StackOrder.atomic_store (u := u) live look going more wait.empty mode taken
+  refine ⟨stored, ?_⟩
+  obtain ⟨w, hit, result⟩ := wait.turn look step
+  have eq := Option.some.inj (hit.symm.trans found)
+  subst w
+  rcases result with ⟨again, _, _⟩ | ⟨_, f, rest, frames, moved, _, _⟩
+  · cases again.mode with
+    | all _ h | one _ _ _ _ h | guard _ h => rw [run] at h; contradiction
+  · obtain ⟨g, tail, stack, _, point, _⟩ := wait.stack
+    have equal := (List.cons.inj (frames.symm.trans stack)).1
+    subst g
+    have here : d.R.nodeOf f.point = some (d.fn, d.j) := by rw [point]; exact d.point
+    obtain ⟨k, dest, _⟩ := wait.edge
+    rw [stored, moved]
+    unfold SeqRun.rootTy
+    rw [stackRootTy_point here dest, frames]
+
 /-- Recover the same whole-state reference at acquisition. Its declared
 type comes from the last waiting machine, before taking the step. -/
 theorem WaitingOn.acquired {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
@@ -121,35 +151,13 @@ theorem WaitingOn.acquired {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
   obtain ⟨_, _, _, look, wait⟩ := history.current
   have bound := (history.bindings past name).trans saved
   rw [turn] at step
-  change stepBy d.R.code d.R.env (ms i) d.strand = some (ms (i+1)) at step
-  have stored : (ms (i+1)).store = (ms i).store := by
-    obtain ⟨u, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
-    obtain ⟨live, ⟨x, hit, going⟩, more⟩ := stepStrand_next_shape taken
-    have same := Option.some.inj (look.symm.trans hit)
-    subst x
-    rw [eq]
-    exact StackOrder.atomic_store (u := u) live look going more wait.empty mode taken
-  rw [stored]
+  obtain ⟨stored, types⟩ := wait.acquisition look mode step found run
+  obtain ⟨f, rest, frames, act, point, _⟩ := wait.stack
+  rw [types, stored]
   refine ⟨bound, ?_⟩
-  obtain ⟨w, hit, result⟩ := wait.turn look step
-  have eq := Option.some.inj (hit.symm.trans found)
-  subst w
-  rcases result with ⟨again, _, _⟩ | ⟨_, f, rest, frames, moved, act, _⟩
-  · cases again.mode with
-    | all _ h | one _ _ _ _ h | guard _ h => rw [run] at h; contradiction
-  · obtain ⟨g, tail, stack, _, point, _⟩ := wait.stack
-    have equal := (List.cons.inj (frames.symm.trans stack)).1
-    subst g
-    have here : d.R.nodeOf f.point = some (d.fn, d.j) := by rw [point]; exact d.point
-    rw [← act] at bound
-    obtain ⟨t, decl, ty⟩ := StepShares.binder_type reach (List.mem_of_find?_eq_some look)
-      frames here d.body binder bound
-    obtain ⟨k, dest, _⟩ := wait.edge
-    refine ⟨t, decl, ?_⟩
-    rw [moved]
-    unfold SeqRun.rootTy
-    rw [stackRootTy_point here dest, ← frames]
-    exact ty
+  have here : d.R.nodeOf f.point = some (d.fn, d.j) := by rw [point]; exact d.point
+  rw [← act] at bound
+  exact StepShares.binder_type reach (List.mem_of_find?_eq_some look) frames here d.body binder bound
 
 /-- The incoming choice for a statement binder has only one possible
 location. Its object comes from the actual row record. No equality of
@@ -200,29 +208,9 @@ theorem WaitingOn.atomic_delivery {o : ObjId} {hd : Atomic} {seen : List (Held �
     · have old := wait.older past was valid wit
       obtain ⟨_, _, _, look, paused⟩ := wait.current
       rw [turn] at step
-      change stepBy d.R.code d.R.env (ms i) d.strand = some (ms (i+1)) at step
-      have stored : (ms (i+1)).store = (ms i).store := by
-        obtain ⟨u, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
-        obtain ⟨live, ⟨t, hit, going⟩, more⟩ := stepStrand_next_shape taken
-        have same := Option.some.inj (look.symm.trans hit)
-        subst t
-        rw [eq]
-        exact StackOrder.atomic_store (u := u) live look going more paused.empty mode taken
-      obtain ⟨dest, hit, result⟩ := paused.turn look step
-      have eq := Option.some.inj (hit.symm.trans found)
-      subst dest
-      rcases result with ⟨again, _, _⟩ | ⟨_, f, rest, frames, moved, _, _⟩
-      · cases again.mode with
-        | all _ m | one _ _ _ _ m | guard _ m => rw [run] at m; contradiction
-      · obtain ⟨g, tail, stack, _, point, _⟩ := paused.stack
-        have equal := (List.cons.inj (frames.symm.trans stack)).1
-        subst g
-        have here : d.R.nodeOf f.point = some (d.fn, d.j) := by rw [point]; exact d.point
-        obtain ⟨k, pos, _⟩ := paused.edge
-        rw [stored, moved]
-        unfold SeqRun.rootTy
-        rw [stackRootTy_point here pos, ← frames]
-        exact old
+      obtain ⟨stored, types⟩ := paused.acquisition look mode step found run
+      rw [types, stored]
+      exact old
     · exact (named (List.mem_map.mpr ⟨y, hy, rfl⟩)).elim
 
 end Kernel.CaptureArrival
