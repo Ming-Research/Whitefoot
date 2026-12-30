@@ -424,6 +424,29 @@ theorem second_receives {names : List String} {k : Nat} {target : Option Arrival
 
 /-- The local statement acts precede both its own leaves and those added
 by the holding row. The argument valuation belongs to the lifted edge. -/
+theorem second_arguments_before_leaves {names : List String} {k : Nat} {target : Option Arrival}
+    (mem : ed ∈ mkEdge fn (opening g.point) names k target before (some c) [])
+    (lift : e = leaving g.point (move.held.map fun z => binderName z.1 g.point.pos) ed)
+    (call : e.call = some actual)
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
+      (walkLeaves e actual.after).2 initial domain a args)
+    {first : List (Act (R.setting src))} {extra : List String}
+    (steps : c.after = first ++ extra.map Act.leave)
+    (within_ : Formed.Within first) :
+    actual.info = c.info ∧ ∃ taken, ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
+      (first ++ taken) initial domain a args := by
+  obtain ⟨gone, localCall, _⟩ := resumed_edge mem
+  have lifted := call
+  simp only [lift, leaving, localCall, Option.some.injEq] at lifted
+  subst actual
+  obtain ⟨taken, late, split, _⟩ := split_call_leaves (e := e) within_
+    (extra ++ gone ++ move.held.map fun z => binderName z.1 g.point.pos)
+  simp only [List.map_append, ← List.append_assoc] at split
+  refine ⟨rfl, taken, ?_⟩
+  dsimp only at at_
+  rw [steps, split] at at_
+  exact at_
+
 theorem second_arguments {names : List String} {k : Nat} {target : Option Arrival}
     (mem : ed ∈ mkEdge fn (opening g.point) names k target before (some c) [])
     (lift : e = leaving g.point (move.held.map fun z => binderName z.1 g.point.pos) ed)
@@ -433,17 +456,8 @@ theorem second_arguments {names : List String} {k : Nat} {target : Option Arriva
     (within_ : Formed.Within c.after) :
     actual.info = c.info ∧ ∃ taken, ArgumentsAt R src made earlier s g e.callPoint e.acts actual.info
       (c.after ++ taken) initial domain a args := by
-  obtain ⟨gone, localCall, _⟩ := resumed_edge mem
-  have lifted := call
-  simp only [lift, leaving, localCall, Option.some.injEq] at lifted
-  subst actual
-  obtain ⟨taken, late, split, _⟩ := split_call_leaves (e := e) within_
-    (gone ++ move.held.map fun z => binderName z.1 g.point.pos)
-  rw [List.map_append, ← List.append_assoc] at split
-  refine ⟨rfl, taken, ?_⟩
-  dsimp only at at_
-  rw [split] at at_
-  exact at_
+  exact second_arguments_before_leaves (extra := []) mem lift call at_
+    (by rw [List.map_nil, List.append_nil]) within_
 
 /-- A rewritten let or give declares the result before the held names leave. -/
 theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fuel : Nat} {scope : List (String × String)}

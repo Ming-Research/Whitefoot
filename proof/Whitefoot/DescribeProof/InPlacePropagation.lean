@@ -1166,7 +1166,7 @@ theorem operation_failure (h : DescribePremises w permits source env start recei
 
 /-- On the success edge the machine writes the decoded payload before
 the symbolic outcome leaves scope. -/
-theorem operation_success (h : DescribePremises w permits source env start received)
+theorem operation_success {ph : Nat} (h : DescribePremises w permits source env start received)
     (known : CodeKnown R source) (plain : m.Plain)
     (here : Here R source m prior sid f strand fn stmt initial inputs)
     (others : OthersKeep R source env m prior) (writes : WritesTake R source env start m prior)
@@ -1177,16 +1177,15 @@ theorem operation_success (h : DescribePremises w permits source env start recei
     (at_ : ArgumentsAt R source m prior sid f q before info
       (successPrefix f.point.pos 0 x info.result ++ tail) initial inputs a args)
     (operands : Formed.OperandActs before) (typed : ResultEntry (R.setting source) info entry)
-    (held : entry.held = .owned r) {pi : PosInfo} {rd : ActReads (R.setting source)}
-    (point : AtPoint R source m sid f initial strand fn f.point pi rd fuel) :
+    (held : entry.held = .owned r) :
     let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
     let S := callContinuation (R.setting source) (initial.applyAll before) info
     let vs := FromCall (initial.applyAll before) info a b (.owned r) args
     let dest := Place.binding f.readAct (binderName x f.point.pos)
     let target := followingWith fn.body f.point.pos
-    let next := edge (fun q _ => q) (R.params source) posInfo fn f.readAct f.point.pos f.point.phase [] target
+    let next := edge (fun q _ => q) (R.params source) posInfo fn f.readAct f.point.pos ph [] target
     let first := successPrefix (σ := R.setting source) f.point.pos 0 x info.result
-    let es := mkEdge fn f.point [] 0 target (succeeding (σ := R.setting source) f.point.pos 0 x info.result) none []
+    let es := mkEdge fn { f.point with phase := ph } [] 0 target (succeeding (σ := R.setting source) f.point.pos 0 x info.result) none []
     EdgeFrom R source m prior sid f S b vs →
     Stood R source m sid f S strand (.write dest (.owned value) next) own [] b →
     Does strand.reach (WentBy R source m prior sid f S vs (some b) strand.reach es first [] [outcomeName f.point.pos])
@@ -1201,14 +1200,20 @@ theorem operation_success (h : DescribePremises w permits source env start recei
   refine success_after_call h.accepts h.reads h.laws wf writes here.ready here.at_ h.validity here.reach_plain
     edge along ty variants index found part (fun v hv _ => content v hv) fits loc spare stood.valid stood.path ?_
   intro d out t acc more placed left
-  refine does_edge (pt := f.point) (k := 0) (owns := []) (hidden := []) (established := [])
-    (extra := [outcomeName f.point.pos]) (first := []) (target := target) point.named rfl point.released
+  refine does_edge (pt := { f.point with phase := ph }) (k := 0) (owns := []) (hidden := []) (established := [])
+    (extra := [outcomeName f.point.pos]) (first := []) (target := target) here.named rfl
+    (fun pt gone _ member => h.reads.places.releases.leaving pt f.readAct gone member)
     (fun _ mem => by cases mem) (fun _ mem => by cases mem)
-    (fun q ph z mem => (point.bindings q ph z mem).1)
+    (fun q destPhase z mem => (leaving_own (params_own h.reads here.mem) f.point.pos ph q destPhase z mem).1)
     (fun z mem => ⟨f.point.pos, .inr (.inl (List.mem_singleton.1 mem))⟩)
     (success_within _ _ _) (congrFun (placed.trans at_.place)) more left ?_
   intro ed mem
   exact mem
+
+theorem success_closed (pos : SPos) (x v : String) :
+    Opening.Closed (successPrefix (σ := σ) pos 0 x v) :=
+  Opening.closed_cons rfl (Opening.closed_cons (Opening.opening_binder _ _ _ _ _)
+    (Opening.closed_cons rfl (Opening.closed_cons (Opening.opening_binder _ _ _ _ _) Opening.closed_nil)))
 
 /-- The success walk keeps the scope ends of the actual control separate
 from the outcome, which exists only in the symbolic state. -/
@@ -1227,8 +1232,7 @@ theorem success_walk (h : DescribePremises w permits source env start received)
     (at_ : ArgumentsAt R source m prior sid f ed.callPoint ed.acts c.info
       (Formed.walkLeaves ed c.after).2 initial inputs a args)
     (operands : Formed.OperandActs ed.acts) (typed : ResultEntry (R.setting source) c.info entry)
-    (held : entry.held = .owned r) {pi : PosInfo} {rd : ActReads (R.setting source)}
-    (point : AtPoint R source m sid f initial strand fn f.point pi rd fuel)
+    (held : entry.held = .owned r)
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt} :
     let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
     let S := callContinuation (R.setting source) (initial.applyAll ed.acts) c.info
@@ -1255,12 +1259,10 @@ theorem success_walk (h : DescribePremises w permits source env start received)
   have arg := at_
   rw [split] at arg
   change ArgumentsAt R source m prior sid f ed.callPoint ed.acts c.info (first ++ taken) initial inputs a args at arg
-  have went := (operation_success (x := x) h known plain here others writes read decoded arg operands typed held
-    point origin stood).1 _ _ _ ran
+  have went := (operation_success (ph := f.point.phase) (x := x) h known plain here others writes read decoded arg operands typed held
+    origin stood).1 _ _ _ ran
   obtain ⟨d, roots, aside, last, out, dst, passed, ends, going⟩ := resumed_walk mem call went
-  have closed : Opening.Closed first :=
-    Opening.closed_cons rfl (Opening.closed_cons (Opening.opening_binder _ _ _ _ _)
-      (Opening.closed_cons rfl (Opening.closed_cons (Opening.opening_binder _ _ _ _ _) Opening.closed_nil)))
+  have closed : Opening.Closed first := success_closed _ _ _
   have onEdge : FormsProof.OnEdge R source f S first := ⟨taken, after_listed arg⟩
   obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws arg.into arg.state
   exact ⟨closed, d, roots, taken, late, aside, last, out, dst, passed, split,
@@ -1280,8 +1282,6 @@ theorem success_receives (h : DescribePremises w permits source env start receiv
     (row : CallRow R source past sid g.readAct m prior f strand store events ctl)
     (here : Here R source m prior sid f strand fn stmt initial inputs)
     (others : OthersKeep R source env m prior) (writes : WritesTake R source env start m prior)
-    {pi : PosInfo} {rd : ActReads (R.setting source)}
-    (point : AtPoint R source m sid f initial strand fn f.point pi rd fuel)
     {expr : Tree} {x : String} {scope : List (String × String)}
     (statement : statementRead (R.params source) (R.source source) fn f.point = some (stmt.stmt, scope, fuel))
     (item : (rowExprs stmt.stmt).head? = some expr)
@@ -1318,7 +1318,7 @@ theorem success_receives (h : DescribePremises w permits source env start receiv
   have operands := (WaysKept.call_operands h.reads at_.into).operands
   obtain ⟨closed, d, roots, taken, late, aside, last, out, dst, _, split, whole, going, kept, versions⟩ :=
     success_walk (dc := dc) (x := x) h known plain here others writes mem call read decoded at_
-      operands typed held point origin stood ran admits follow
+      operands typed held origin stood ran admits follow
   have from_ : ed.src = f.point ∧ ed.dst.caller = none := by
     obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
     rw [← eq]
@@ -1386,7 +1386,7 @@ theorem success_returns (h : DescribePremises w permits source env start receive
       (by simp [kind]) (by simp [kind]) (.inr rfl) moved mem call built next ?_
     intro live domain a args at_ current empty
     exact success_receives (dc := dc) h known plain free so.execution ready arrives row current others writes
-      (current.atPoint h.static atRow) statement item actual phase live built call op (by rw [ty]; exact outcome)
+      statement item actual phase live built call op (by rw [ty]; exact outcome)
       decoded at_ empty
   · rw [decoded] at failed
     cases failed
