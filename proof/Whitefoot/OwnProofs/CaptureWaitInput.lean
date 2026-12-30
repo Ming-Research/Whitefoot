@@ -55,7 +55,7 @@ theorem Paused.input (wait : Paused d p y)
     have edge := RowControl.control_edge d
     rw [ctl] at edge
     obtain ⟨x, place, guard, last⟩ := edge.2
-    have only := StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) rfl
+    have only : d.node.evs = [.atomicBegin x place guard] := StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) rfl
     obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
     have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
     have ranges := ranges_at d.running.2.1 d.history.agree d.running.2.2.1 top

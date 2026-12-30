@@ -147,7 +147,7 @@ theorem final_edge (free : own.MemberFree)
     obtain ⟨rfl, _, apart⟩ := same_speaker free reach left right mem lower eq.symm
     have tails := (List.cons.inj (first.symm.trans frames)).2
     exact (apart rest first (tails.symm ▸ below)).elim
-  · intro _ _ head tail _ frames below
+  · intro _ _ head tail _ _ frames below
     rw [before, after, ← eq]
     exact chosen.2 u y head tail g right frames below rfl
 

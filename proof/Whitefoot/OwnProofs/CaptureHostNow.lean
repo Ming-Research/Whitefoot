@@ -24,11 +24,16 @@ theorem actual_control (d : RowDone C P Ty) (stack : d.st.frames = d.f :: rest)
   rw [d.starts] at result
   obtain ⟨u, e, control, done⟩ := ReplaySteps.rowNextOf step d.running.2.2.1
     d.running.2.2.2.1 d.running.2.2.2.2.1 stack result
-  rw [ReplaySteps.foundId d.running.2.2.1] at control
+  have row : ReplaySteps.rowMachine d.m d.st.id d.store d.events =
+      d.m.afterRow d.strand d.store d.events :=
+    congrArg (fun s => ReplaySteps.rowMachine d.m s d.store d.events)
+      (ReplaySteps.foundId d.running.2.2.1)
+  rw [row] at control
   refine ⟨u, e, ?_, done⟩
   rw [← stack]
   exact control
 
+omit [Code C P] in
 theorem HostEdits.append {s t u : Store} (first : HostEdits R T s t)
     (last : HostEdits R T t u) : HostEdits R T s u := by
   induction first with
@@ -80,7 +85,7 @@ theorem host_now {name : String} {args : List Owned} {dest : Place} {writes : Li
   have strands := (lifecycleWrite_strands last).trans ((writePairs_strands wrote).trans
     ((Machine.emit_strands _ _ _).trans (Machine.afterRow_strands _ _ _ _)))
   rw [eq]
-  refine ⟨?_, complete ready d.reached (static_row stack) wrote
+  refine ⟨?_, complete (U := N₂) ready d.reached (static_row stack) wrote
     ((Machine.emit_store _ _ _).trans (Machine.afterRow_store _ _ _ _)) ?_ last⟩
   · change Strands.setL N₂.strands (wentOn d rest p) = _
     rw [strands]

@@ -24,7 +24,7 @@ private theorem host_stack (reach : R.Reached m) (run : R.AgreedRun m)
       HostCalls.produced_strands step
     subst s
     obtain ⟨f, rest, b, a, stands, _⟩ := stands_waiting reach run live mem mode
-    exact ⟨x, answered R x k dest writes p, f, rest, b, a, look, strands, rfl, rfl, stands,
+    exact ⟨x, HostSites.answered R x k dest writes p, f, rest, b, a, look, strands, rfl, rfl, stands,
       host_production reach run mem mode stands step⟩
   · change stepBy R.code R.env m s = some n at step
     obtain ⟨u, e, taken, rfl⟩ := ConsumeKeeps.stepBy_commit step
@@ -34,7 +34,7 @@ private theorem host_stack (reach : R.Reached m) (run : R.AgreedRun m)
     have mem : x ∈ m.strands := List.mem_of_find?_eq_some look
     obtain ⟨f, rest, b, a, stands, rfl⟩ := stands_waiting reach run live mem mode
     have strands := resumed_strands live look going more empty stands.frames mode taken
-    exact ⟨x, took x, f, rest, b, a, look, strands, ExitOthers.strand_id look, rfl, stands,
+    exact ⟨x, took x, f, rest, b, a, look, strands, (show x.id = s from ExitOthers.strand_id look), rfl, stands,
       host_resume reach run look empty mode stands step⟩
 
 variable [PointReading P]
