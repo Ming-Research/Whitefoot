@@ -5,6 +5,7 @@ import Fixtures.FormedReferences
 import Whitefoot.LaunchKeys
 import Whitefoot.LaunchPrefix
 import Whitefoot.LaunchObservations
+import Whitefoot.LaunchAccessKeys
 import Whitefoot.LaunchHistory
 import Whitefoot.LaunchQuotients
 
