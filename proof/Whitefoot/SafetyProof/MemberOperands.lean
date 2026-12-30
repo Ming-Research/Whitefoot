@@ -521,3 +521,79 @@ theorem launchedClaim {R : Reader} {src : SourceProgram} {start : EntryStart} {r
 #print axioms launchedClaim
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem loopEntry {prm : RowParams} {src : Source} {site : SourceSite}
+    {fn : SourceFn} {pt : SourcePt} {act : ActId} {es : Entries} {cs : List Cell} {q : SourcePt}
+    (found : src.fn? site.fn = some fn) (loop : site.form ≠ .run)
+    (launched : siteRow prm src site pt act = .finish (.overlap es cs q))
+    (i : Nat) (index : i < es.length) :
+    ∃ pi pos phase passed lo hi refs inside,
+      posInfo fn site.first = some pi ∧
+      enterWith fn.body site.first 0 = some ((pos,phase),passed) ∧
+      pt.caller = some (.launch (some (lo,hi)) refs inside) ∧
+      i < (hi - lo).toNat ∧
+      let w := loopMember site.fn fn pt.inside act site.first pi (pt.refs.map (·.1))
+      es[i].1 = w.next {fn := site.fn, pos, phase} ∧
+      es[i].2 = (loopBinder pi.stmt site.first, Held.owned (.int 64 false (lo + i))) ::
+        (w.inputs ++ pt.refs) := by
+  cases form : site.form with
+  | run => exact absurd form loop
+  | loop | certified =>
+    simp only [siteRow, found, form] at launched
+    split at launched
+    · rename_i pi first passed lo hi refs inside info into saved
+      obtain ⟨pos,phase⟩ := first
+      cases launched
+      exact ⟨pi,pos,phase,passed,lo,hi,refs,inside,info,into,saved,by simpa using index,by simp⟩
+    · cases launched
+
+/-- The same index selects a statement's source position and its frame.
+Loop iterations share a static member but receive different bindings. -/
+theorem indexedEntry {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) :
+    ∃ fn m, code.code.base.source.fn? site.fn = some fn ∧
+      site.solo[if site.form == .run then k.index else 0]? = some m ∧
+      f.act = (y,0) ∧
+      ((∃ pos, site.form = .run ∧ m = .statement site.first pos ∧
+        site.positions[k.index]? = some pos ∧
+        siteMember code.code.base.params code.code.base.source site fn g.point.inside g.act
+          g.point.refs pos = .ok (f.point, (es[k.index]'L.index).2)) ∨
+       (site.form ≠ .run ∧ m = .iteration site.first ∧
+        ∃ pi pos phase passed lo hi refs inside,
+          posInfo fn site.first = some pi ∧
+          enterWith fn.body site.first 0 = some ((pos,phase),passed) ∧
+          g.point.caller = some (.launch (some (lo,hi)) refs inside) ∧
+          k.index < (hi - lo).toNat ∧
+          let w := loopMember site.fn fn g.point.inside g.act site.first pi (g.point.refs.map (·.1))
+          f.point = w.next {fn := site.fn, pos, phase} ∧
+          (es[k.index]'L.index).2 = (loopBinder pi.stmt site.first, Held.owned (.int 64 false (lo + k.index))) ::
+            (w.inputs ++ g.point.refs))) :=
+by
+  obtain ⟨point, act⟩ := firstFrame (f := f) L batch lookup (by rw [top]; rfl)
+  by_cases form : site.form = .run
+  · obtain ⟨fn, pos, found, atPos, made⟩ := runAt L atSite form
+    refine ⟨fn, .statement site.first pos, found, ?_, act, .inl ⟨pos, form, rfl, atPos, ?_⟩⟩
+    · simp [SourceSite.solo, form, atPos]
+    · rw [point]
+      exact made
+  · obtain ⟨s, here, ⟨fn, found, _⟩, _, row⟩ := sourceLaunchRow L
+    have eq := Option.some.inj (here.symm.trans atSite)
+    subst s
+    refine ⟨fn, .iteration site.first, found, ?_, act, .inr ⟨form, rfl, ?_⟩⟩
+    · cases kind : site.form with
+      | run => exact absurd kind form
+      | loop | certified => simp [SourceSite.solo, kind]
+    · rw [point]
+      exact loopEntry found form row k.index L.index
+
+#print axioms indexedEntry
+
+end Kernel.MemberEntry
