@@ -92,7 +92,7 @@ theorem whole_agreement (selected : σ.rowOp info.callee = some op)
 private theorem unchanged_record (outside : windowRows.find? (·.op.spelling == op) = none)
     (writes : List (String × RowRegion)) : changedPlaces op writes = writes := by
   unfold changedPlaces
-  split <;> subst_vars <;> first | rfl | exact (absurd outside (by decide +kernel)).elim
+  split <;> subst_vars <;> first | rfl | exact absurd outside (by decide +kernel)
 
 /-- The construction branch of rowStored can return a value but has
 no output windows. Range operands still owe their selection bounds. -/
@@ -117,11 +117,11 @@ theorem construction_agreement {I : ChapterInput} {st : State I.chapterSetting}
   unfold storeGives at store
   obtain ⟨os, _, eval⟩ := Option.bind_eq_some_iff.mp store
   change I.rowStored op os = some (ws, r) at eval
-  cases typed : os.all (fun x => I.typed x.2 x.1) with
-  | false => simp [ChapterInput.rowStored, typed] at eval
-  | true =>
-    cases result : I.constructed op os <;> simp [ChapterInput.rowStored, typed, outside, result, guard] at eval
-    obtain ⟨rfl, _⟩ := eval
-    cases k <;> cases found
+  unfold ChapterInput.rowStored at eval
+  obtain ⟨_, _, body⟩ := Option.bind_eq_some_iff.mp eval
+  simp only [outside] at body
+  obtain ⟨_, _, returned⟩ := Option.bind_eq_some_iff.mp body
+  cases Option.some.inj returned
+  cases k <;> cases found
 
 end Kernel.DescribeProof.Returns
