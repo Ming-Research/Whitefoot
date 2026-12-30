@@ -50,6 +50,7 @@ def slotOf (a : Owned) (z : Int) : Option Nat := do
 /-- A setting whose windows are the machine's, with these rows. -/
 def windows (reads : List RowRegion) (writes : List (String × RowRegion)) : StateSetting :=
   { StateCounter.IndexSupport.layout with
+    listedLayout := fun _ => none
     toRelSetting := { StateCounter.IndexSupport.layout.toRelSetting with
       slotsPath := fun _ => [Layout.slots]
       slot := fun _ a z => slotOf a z }
@@ -472,6 +473,7 @@ def slots (w : Owned) (sel : SRowSelection) : Option (List Nat) := do
 
 def setting (rs : List RowRegion) : StateSetting :=
   { windows rs writes with
+    listedLayout := fun _ => none
     toRelSetting := { (windows rs writes).toRelSetting with
       slot := fun _ w z => do
         let n ← wordIn w Layout.len

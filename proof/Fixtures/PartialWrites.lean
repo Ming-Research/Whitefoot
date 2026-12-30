@@ -48,6 +48,7 @@ def spec (n : String) : Option Prelude.Specialization :=
 
 def setting : StateSetting :=
   { secondCaseStateSetting with
+    listedLayout := fun _ => none
     toRelSetting := rel
     measureFacts := fun _ _ _ _ => []
     rowPaths := fun _ _ => []
@@ -208,6 +209,7 @@ def cells : StateSetting :=
         | "cap" => some [Layout.cap]
         | _ => none
       else none
+    listedLayout := fun _ => none
     slotsPath := fun _ => [Layout.slots] }
 
 def n (k : Int) : Owned := .int 64 false k

@@ -153,7 +153,9 @@ private theorem private_tables (st : State σ) (hint : String) (kind : NodeKind)
   unfold State.privateNode
   split
   · rfl
-  · unfold State.addNode; split <;> rfl
+  · change withoutNodes (st.addNode (st.unused hint) kind ty) = withoutNodes st
+    unfold State.addNode
+    split <;> rfl
 
 private theorem checked_tables {st s : State σ} {ref actual label k : String} {suffix : SPath}
     (made : st.checkedBase entry ref actual suffix label = some (s, k)) :
@@ -217,7 +219,9 @@ theorem prepare_result (laws : StateLaws σ) (st : State σ) (m : ReadMap)
       intro x hx
       rcases List.mem_cons.1 hx with rfl | old
       · exact ⟨u, subset _ (List.mem_cons_self ..), acc.1, s, prior.1, made, Grow.refl _,
-          congrArg State.carried tables⟩
+          by
+            have kept := congrArg State.carried tables
+            exact kept⟩
       · obtain ⟨v, hv, a, t, ha, source, ht, kept⟩ := prior.2.2 x old
         exact ⟨v, hv, a, t, ha, source, ht.trans grow, kept⟩
 

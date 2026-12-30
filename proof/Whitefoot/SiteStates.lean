@@ -125,6 +125,9 @@ def siteStateSetting (src : Source) : StateSetting :=
   let σ := siteRelSetting src
   { secondCaseStateSetting with
     toRelSetting := σ
+    listedLayout := fun
+      | .owned (.run paged e) => some ⟨d.cellsOf.listedRunLayout paged e⟩
+      | _ => none
     theoryContra := ObligationProblem.contra σ
     theorySup := ObligationProblem.sup σ
     carriedClause := Lifted.clause

@@ -1363,7 +1363,7 @@ theorem refs_no_target {st b s : State σ} {v w : SValuation} {entry : Store}
         rw [single] at absent
         unfold State.hasAlternatives
         rw [targets]
-        simpa using absent
+        simpa [State.hasAlternatives] using absent
       have idle : refStep st info (t, m) (p, r) = (t, m) := by
         unfold refStep
         dsimp only

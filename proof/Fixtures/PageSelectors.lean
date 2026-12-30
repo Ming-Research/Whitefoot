@@ -131,6 +131,7 @@ def pageSlots (w : Owned) (sel : SRowSelection) (idx : String → Option Int) : 
 the function's does. -/
 def settingWith (field : MT → String → Option (Nat × MT)) : StateSetting :=
   { secondCaseStateSetting with
+    listedLayout := fun _ => none
     toRelSetting := relWith field
     typed := typed
     rangeCells := some cells

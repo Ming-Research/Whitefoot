@@ -49,7 +49,7 @@ def countedSlot (t : MT) (w : Owned) (z : Int) : Option Nat :=
   | some (_, n), some ps => if decide (0 ≤ z) && decide (z < (n : Int)) && ps.length == n then some z.toNat else none
   | _, _ => none
 
-def counting : StateSetting := { secondCaseStateSetting with slot := countedSlot }
+def counting : StateSetting := { secondCaseStateSetting with listedLayout := fun _ => none, slot := countedSlot }
 
 theorem counting_not_lawful : ¬ StateLaws counting := by
   intro laws
