@@ -337,11 +337,23 @@ private def closeEntry (redirect : Bool) : Option Bool := do
   let d ← p.declared l.src "shared_close#1"
   let sig := d.sig "shared_close#1"
   let ms := p.run l
-  let args ← ms.findSome? fun m => (readyOf m).findSome? fun (s, f) =>
-    match rowOf l m s f with
-    | some (.ok _ _ (.start pt args ..)) => if pointOf pt == suppliedPt 1 then some args else none
-    | _ => none
-  let ((m, s, f), _) ← (definitionRuns l ms 1).head?
+  let (args, m, s, f) ← (ms.zip ms.tail).findSome? fun (before, after) =>
+    (readyOf before).findSome? fun (parent, caller) => do
+      let some (.ok _ _ (.start (.enter 1) args dest resume walk)) := rowOf l before parent caller | none
+      let child := caller.origin ++ [(before.counts caller.origin).started]
+      guard ((before.strand? child).isNone)
+      let started ← after.strand? child
+      let [g] := started.frames | none
+      guard (g.point == suppliedPt 1 && g.act == (child, 0) && g.origin == child &&
+        started.resultTo == dest && started.resultRelease.isSome == walk.isSome)
+      let waiting ← after.strand? parent
+      let saved ← waiting.frames.head?
+      guard (saved.act == caller.act && saved.point == pointOf resume &&
+        saved.children == caller.children ++ [child])
+      guard (DescribeProof.EntryRows.installedArgs after.store g.act == args)
+      return (args, after, child, g)
+  let [((_, returned, first), _)] := definitionRuns l ms 1 | none
+  guard (returned == s && first.act == f.act && first.point == f.point)
   let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f m
   let roots := (entryFrame p.setting sig a).roots
   let [("shared", .owned (.handle obj))] := args | none
@@ -557,7 +569,7 @@ private def linkedComparison (p : Prog) (idx : Nat) (site : CallSite) : Option (
 
 /-- Two calls to one instance. The empty windows have equal contents,
 so compare addresses and entry copies independently of the results. -/
-private def repeatedAppend : Option Bool := do
+private def repeatedAppend (record : Bool) : Option Bool := do
   let p := joining "b"
   let text := FirstCaseCorners.textOf (mainOf [
     "  let a = slots_new::<u8, 1>();", "  let b = slots_new::<u8, 1>();",
@@ -566,7 +578,8 @@ private def repeatedAppend : Option Bool := do
   guard ((resolve [0, 1, 2]).isNone && (resolve [0, 1, 2, 1]).isNone &&
     (resolve [0, 1, 2, 3]).isNone && (resolve [0, 1, 2, 2, 2]).isNone)
   let l ← resolve [0, 1, 2, 2]
-  let ms := p.run l
+  let ms := (FirstCaseCorners.picked l.code p.env 4000 (Machine.start l.code record)).map machineOf
+  guard (ms.all fun m => m.record == record && (record || m.trace.isEmpty))
   let entries := (ms.zip ms.tail).filterMap fun (m, n) => do
     let (args, _, f) ← linkedEntry l 2 m n
     return (m, n, args, f)
@@ -582,7 +595,8 @@ private def repeatedAppend : Option Bool := do
     (entryName "destination", x), (entryName "source", y)]
   return xs == expected a b && ys == expected b a
 
-#guard repeatedAppend == some true
+#guard repeatedAppend true == some true
+#guard repeatedAppend false == some true
 
 end LinkedComparisons
 
