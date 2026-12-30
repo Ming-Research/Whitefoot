@@ -876,7 +876,7 @@ theorem open_next {b w : Machine P} (red' : o.reduced n' = some q)
   refine ⟨by rw [← S.run.starts.1]; exact S.run.level, ⟨S.occurs, ⟨st, S.starter', idle, mode, frames⟩,
     fun t ht => ?_, S.run.site.children, ⟨S.run.site.ordered.1, fun z hz => ?_⟩, S.run.site.used,
     S.run.site.whole, fun X hX => S.stored' hX,
-    fun X hX y hy out => S.idle' hX out (List.mem_map.mpr ⟨y, hy, rfl⟩), ?_⟩⟩
+    fun X hX y hy out => S.idle' hX out (List.mem_map.mpr ⟨y, hy, rfl⟩), ?_, LevelSite.initialWindows (o := went o b w) rfl⟩⟩
   · obtain rfl : st = t := Option.some.inj (S.starter'.symm.trans ht)
     exact S.run.site.reach st look
   · by_cases here : z = x.id
@@ -1191,7 +1191,7 @@ starter's step once the member's first activation has ended. -/
 theorem level {ps : List Place} (all : ∀ q ∈ os, q.Holds c env ps) {M : Machine P} {y' : Strand P} (dropped : ∀ name, M.store.root? (.binding (x.id, 0) name) = none)
     (kept : ∀ r, (∀ name, r ≠ .binding (x.id, 0) name) → M.store.root? r = m'.store.root? r)
     (acts : ∀ act, act ∈ M.store.acts ↔ act ∈ m'.store.acts ∧ act ≠ (x.id, 0))
-    (look : M.strand? o.site.starter.id = some y') (bare : y'.bare = (stacked o st later).bare)
+    (look : M.strand? o.site.starter.id = some y') (bare : y'.bare = (stacked { o with lowerWindows := none } st later).bare)
     (others : ∀ s, s ≠ o.site.starter.id → M.strand? s = m.strand? s)
     (members : ∀ z, z ∈ M.members ↔
       z ∈ n'.members.map fun (w, key) => (w, { key with taken := key.taken && key.origin.length != L })) :
@@ -1230,7 +1230,7 @@ theorem level {ps : List Place} (all : ∀ q ∈ os, q.Holds c env ps) {M : Mach
       show _ ↔ act ∈ (placed (went o b w) _ later).acts
       rw [placed_acts]
     · rw [known'.lower_starter low, rest, look]
-      exact congrArg some bare
+      cases later <;> exact congrArg some bare
 
 end Completes
 
@@ -1247,7 +1247,8 @@ theorem goto_shape : ∀ {t : Strand P} (p : P), t.mode = .run → t.pending = [
       mode := .run
       pending := []
       holding := t.holding
-      readOnly := t.readOnly } := by
+      readOnly := t.readOnly
+      windows := t.windows } := by
   intro t p mode pending
   cases t
   dsimp only at mode pending
@@ -1260,17 +1261,18 @@ theorem goto_shape : ∀ {t : Strand P} (p : P), t.mode = .run → t.pending = [
 their frames over its own. -/
 theorem stacked_idle (idle : st.pending = [])
     (blank : ∀ z ∈ later, z.mode = .run ∧ z.pending = [] ∧ z.holding = []) :
-    stacked o st later = { Strand.goto { st with mode := .run } o.site.next with
+    stacked { o with lowerWindows := none } st later = { Strand.goto { st with mode := .run } o.site.next with
       frames := later.flatMap (·.frames) ++ (Strand.goto { st with mode := .run } o.site.next).frames
       mode := .run
       pending := []
       holding := st.holding
-      readOnly := st.readOnly } := by
+      readOnly := st.readOnly
+      windows := st.windows } := by
   cases later with
   | nil => exact goto_shape (t := { st with mode := .run }) o.site.next rfl idle
   | cons z l =>
     obtain ⟨mode, pending, holding⟩ := blank z List.mem_cons_self
-    rw [stacked_cons o st l mode holding, pending, List.flatMap_cons]
+    rw [stacked_cons { o with lowerWindows := none } st l mode holding, pending, List.flatMap_cons]
     rfl
 
 end record
@@ -1515,6 +1517,19 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   rw [h.waiter.id, run.starter] at look₀
   obtain rfl : y = y₀ := Option.some.inj look₀
   rw [run.first, stacked_cons o st later mode (((state h).get h.look).empty memberX)] at bare₀
+  -- A live member cannot own an origin already owned by the waiting starter.
+  have away : ∀ entry ∈ st.windows, ¬ x.id <+: entry.1.1 := by
+    intro entry mem under
+    have parent := (state h).get h.waiter.look
+    have le := Lineage.lengthLe ((parent.windowOwners entry mem).longest x.id ⟨x, h.look⟩ under)
+    have bound := Lineage.lengthLe parent.owner.under
+    obtain ⟨i, xi⟩ := h.waiter.members x.id h.listed
+    rw [xi, List.length_append, List.length_singleton] at le
+    omega
+  have saved : y.windows = o.lowerWindows.getD st.windows := congrArg Strand.windows bare₀
+  have restored := finished_windows (h.site.carried st h.known.look x later run.first y saved away) frames
+  have clear := saved.symm.trans restored
+  rw [clear] at bare₀
   have blank : ∀ z ∈ later, z.mode = .run ∧ z.pending = [] ∧ z.holding = [] := by
     intro z hz
     obtain ⟨_, starts, _⟩ := S.waits hz
@@ -1524,8 +1539,8 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   have bare : (after { y with steps := y.steps + 1 } f
       (later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)
       ((ReplaySteps.rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))).counts f.origin).acts
-      (.ret r')).bare = (stacked o st later).bare := by
-    rw [stacked_idle h.waiter.idle blank]
+      (.ret r')).bare = (stacked { o with lowerWindows := none } st later).bare := by
+    rw [stacked_idle (o := o) h.waiter.idle blank]
     obtain ⟨st', waits, _, _, framesS⟩ := h.site.waiting
     obtain rfl : st' = st := Option.some.inj (waits.symm.trans h.known.look)
     have stack := goto_frames (p := { st' with mode := .run }) (q := o.site.starter) framesS o.site.next

@@ -418,7 +418,7 @@ def MemberRunsExtend : Prop :=
           (∀ r, o.reduced n' = some r → ∀ X ∈ o.parts,
             (r.store.put (o.site.starter.reached X.cell)
               (varied.store.get? (X.copy (x.id, 0)))).isSome = true) →
-          ({ o with actual, varied } : LevelSite P).OpenAt c env T L n')
+          ({ o with actual, varied, lowerWindows := none } : LevelSite P).OpenAt c env T L n')
 
 /-- A continuing member leaves the starter with exactly the new stack and
 queue. The window list is the lower execution's own list, with the original
@@ -459,7 +459,7 @@ def MemberLevelRebuilt : Prop :=
     (∀ z, z ∈ m'.members ↔
       z ∈ n'.members.map fun (w, k) => (w, { k with taken := k.taken && k.origin.length != L })) →
       let os' := os.map fun q =>
-        if q.site.starter.id = o.site.starter.id then { o with actual, varied } else q
+        if q.site.starter.id = o.site.starter.id then { o with actual, varied, lowerWindows := some y'.windows } else q
       n'.LevelSites c env T L os' ∧ m'.LevelAt L n' os'
 
 /-- The second clause of `SerialStepsMatch`, at every kind of step: a member of

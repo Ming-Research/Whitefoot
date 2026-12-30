@@ -146,6 +146,6 @@ theorem member_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     a₁ v₁ a v log faithful run step ((held o run.listed).mono sub) now active goes logs beside freed starter bare others members
   exact ⟨kept, _, low,
     related_of ⟨faithful, serial_tail (src := .strand x.id) run.pair.outside early step⟩ shared sites holds
-      (SerialMemberRebuilt.went_holds held run.listed)⟩
+      (SerialMemberRebuilt.went_holds (a := a) (v := v) (ws := some y'.windows) held run.listed)⟩
 
 end Kernel.SerialMemberClose

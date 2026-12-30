@@ -518,7 +518,7 @@ theorem open_after (h : Runner c env J T L n os o x st k) (mem : o ∈ os)
     (B : Beside c (env.below (L + 1)) o x x' k n n' a₁ v₁ a v) (active : x'.completed = false)
     (fits : ∀ r, o.reduced n' = some r → ∀ X ∈ o.parts,
       (r.store.put (o.site.starter.reached X.cell) (v.store.get? (X.copy (x.id, 0)))).isSome = true) :
-    ({ o with actual := a, varied := v } : LevelSite P).OpenAt c env T L n' := by
+    ({ o with actual := a, varied := v, lowerWindows := none } : LevelSite P).OpenAt c env T L n' := by
   have step' : stepAt c (env.below (L + 1)) n (.strand x.id) = some n' := step
   have kept : ∀ {s w}, n.strand? s = some w → s ≠ x.id → n'.strand? s = some w :=
     fun look ne => record_kept h.stage.reach step' look ne
@@ -531,7 +531,8 @@ theorem open_after (h : Runner c env J T L n os o x st k) (mem : o ∈ os)
   have look' := kept look (starter_other h)
   refine ⟨by rw [← h.starts.1]; exact h.level, ⟨?_, ⟨st', look', idle, mode, frames⟩, fun w hw => ?_,
     h.site.children, ⟨h.site.ordered.1, fun z hz => ?_⟩, h.site.used, h.site.whole, fun X hX => ?_,
-    fun X hX w hw out => ?_, ?_⟩⟩
+    fun X hX w hw out => ?_, ?_,
+    LevelSite.initialWindows (o := { o with actual := a, varied := v, lowerWindows := none }) rfl⟩⟩
   · obtain ⟨p₁, p₂, p₃, p₄, p₅, p₆, p₇, p₈, path⟩ := h.site.launch
     exact ⟨p₁, p₂, p₃, p₄, p₅, p₆, p₇, p₈, path.tail step'⟩
   · obtain rfl : st' = w := Option.some.inj (look'.symm.trans hw)
