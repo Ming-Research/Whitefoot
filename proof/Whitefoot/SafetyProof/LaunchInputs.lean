@@ -74,6 +74,43 @@ theorem savedSuffix (L : MemberLaunch code env ms p j st g es cs q y k) :
     rw [args]
     exact ⟨_ :: _, rfl⟩
 
+private theorem laterFrames (o : StrandId) (d z : Nat) (below : z < d)
+    (es : Entries) (x : String) :
+    NoRebind (.binding (o ++ [z], 0) x) (Launch.orderedBindings o d es) := by
+  induction es generalizing d with
+  | nil => intro ts b; simp [Launch.orderedBindings, Launch.column]
+  | cons e es ih =>
+    obtain ⟨pt, args⟩ := e
+    intro ts b mem
+    change _ ∈ bindEvents (o ++ [d], 0) args ++ Launch.orderedBindings o (d+1) es at mem
+    rcases List.mem_append.mp mem with here | later
+    · obtain ⟨⟨name, v⟩, _, eq⟩ := List.mem_filterMap.mp here
+      cases h : v.targets <;> simp [h, Nat.ne_of_gt below] at eq
+    · exact ih (d+1) (by omega) ts b later
+
+theorem orderedSplit (o : StrandId) (d index : Nat) (es : Entries)
+    (pt : SourcePt) (args : List (String × Held)) (x : String)
+    (atIndex : es[index]? = some (pt, args)) :
+    ∃ before after, Launch.orderedBindings o d es =
+      before ++ bindEvents (o ++ [d + index], 0) args ++ after ∧
+      NoRebind (.binding (o ++ [d + index], 0) x) after := by
+  induction es generalizing d index with
+  | nil => simp at atIndex
+  | cons e es ih =>
+    obtain ⟨p, inputs⟩ := e
+    have unfoldHead : Launch.orderedBindings o d ((p,inputs)::es) =
+        bindEvents (o ++ [d], 0) inputs ++ Launch.orderedBindings o (d+1) es := rfl
+    rw [unfoldHead]
+    cases index with
+    | zero =>
+      cases atIndex
+      exact ⟨[], _, rfl, laterFrames o (d+1) d (by omega) es x⟩
+    | succ i =>
+      obtain ⟨before, after, split, quiet⟩ := ih (d+1) i atIndex
+      rw [show d + i.succ = d + 1 + i by omega]
+      refine ⟨bindEvents (o ++ [d], 0) inputs ++ before, after, ?_, quiet⟩
+      simp only [split, List.append_assoc]
+
 /-- Follow the binding at the read backwards. Each copy has the
 last record of its own indexed launch, still current at the read.
 Only the original root at the original event can end the chain. -/
@@ -107,6 +144,39 @@ inductive Copies (code : Started SiteCode) (env : Env) (ms : Nat → Machine Sou
       (fresh : (ms j).trace.size ≤ d)
       (current : lastBind (ms n).trace (.binding act x) = some (d,ts,v.support)) :
       Copies code env ms root x v ts i bound n (.binding act x)
+
+/-- Construct the copy edge at the instant the ordered member is installed.
+The index counts emitted records, including those of preceding frames. -/
+theorem Copies.installOrdered {fs : List (Frame SourcePt)} {index : Nat} {entry : SourcePt}
+    {args prior rest : List (String × Held)} {x : String} {v : Held} {ts : List Place}
+    {root physical : Root} {i bound fromN : Nat}
+    (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+    (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+    (step : stepBy code env (ms j) st.id = some (ms (j+1)))
+    (on_ : (ms j).record = true)
+    (member : es[index]? = some (entry, args ++ g.point.refs))
+    (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
+    (read : ReadAt code env ms j st g x v fromN physical)
+    (source : Copies code env ms root x v ts i bound fromN physical)
+    (targets : v.targets = some ts)
+    (installed : (ms (j+1)).store.root?
+      (.binding (g.origin ++ [((ms j).counts g.origin).started + index], 0) x) = some v) :
+    Copies code env ms root x v ts i bound (j+1)
+      (.binding (g.origin ++ [((ms j).counts g.origin).started + index], 0) x) := by
+  obtain ⟨origin, history⟩ := Launch.orderedHistory running choice step on_
+  obtain ⟨before, after, split, quiet⟩ :=
+    orderedSplit g.origin ((ms j).counts g.origin).started index es entry _ x member
+  rw [saved, ← List.append_assoc] at split
+  rw [split] at history
+  have born := orderedRecord (ms j).trace st.id origin
+    (g.origin ++ [((ms j).counts g.origin).started + index], 0)
+    before after (args ++ prior) x v rest ts targets last quiet
+  unfold Creation.appendEvents at born
+  rw [← history] at born
+  exact .ordered running choice step (Nat.lt_succ_self j) member rfl saved last read source
+    installed born (by omega) born
+
+#print axioms Copies.installOrdered
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram}
 
