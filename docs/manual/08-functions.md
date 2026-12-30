@@ -1,34 +1,40 @@
 # 8. 函数边界
 
-调用者读到的一个函数，就是它的边界：参数的模式和类型、结果、效果行、契约。调用者只读边界，不读函数体；递归调用也一样。边界之外的东西，函数体怎么变都不改变任何调用的判决。
-
-效果行写在结果后面，用 `reads(路径)` 和 `writes(路径)` 说函数读了、写了调用者哪一块存储，`pure` 是空行。路径从引用参数的名字起头，沿着字段、下标往下走，不写 `^`。
+调用者只读签名、效果行和契约。效果行在结果后写 `reads(路径)` 或 `writes(路径)`，空行写 `pure`。路径从引用形参起头，省去 `^`。
 
 ## 效果行要和函数体一模一样
 
-写多了被拒，写少了也被拒。函数体读了什么、写了什么，行里就恰好写什么。
+每次访问都要有声明覆盖，每条声明也要有访问支持。声明覆盖本路径及其下方的访问。
 
-能过：
+能过：直接传度量只读它自己的路径。
 
 ```whitefoot
-fn peek(counter: &u64) -> result: u64 reads(counter) {
-  return counter^;
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn head(r: &Ring<u64, 8>) -> result: u64 reads(r.head) {
+  return same(x: r^.head);
 }
 ```
 
-被拒：函数体只读，行里却声明了写。
+被拒：声明了写，函数体只读。
 
 ```whitefoot reject EFF-2
-fn peek(counter: &u64) -> result: u64 writes(counter) {
-  return counter^;
+fn peek(p: &u64) -> result: u64 writes(p) {
+  return p^;
 }
 ```
 
-被拒：反过来，函数体读了，行里写 `pure`。
+被拒：没声明这次度量读取。
 
 ```whitefoot reject EFF-2
-fn peek(counter: &u64) -> result: u64 pure {
-  return counter^;
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn head(r: &Ring<u64, 8>) -> result: u64 pure {
+  return same(x: r^.head);
 }
 ```
 

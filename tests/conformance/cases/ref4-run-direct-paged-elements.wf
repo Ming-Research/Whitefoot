@@ -1,0 +1,23 @@
+fn through(p: &u64) -> result: u64 reads(p) {
+  return p^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cell = box_paged_new::<u64>(capacity: 515_u64);
+  for (i in 0_u64..515_u64, invariant length: cell.inner.len == i) {
+    place_back(window: &cell.inner, value: i);
+  }
+  invariant length: cell.inner.len == 515_u64;
+  let value = cell.inner[511_u64..514_u64][1_u64];
+  let borrowed = through(p: &cell.inner[511_u64..514_u64][2_u64]);
+  let length = cell.inner[511_u64..514_u64].len;
+  if value != 512_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if borrowed != 513_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let size = cvt::<u64, u8>(length);
+  let code = size +wrap 39_u8;
+  return std::process::exit_status(code: code);
+}

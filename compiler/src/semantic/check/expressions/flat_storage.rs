@@ -66,6 +66,7 @@ impl CheckedArrayPlace {
 pub(in crate::semantic::check) struct CheckedRangePlace {
     pub(in crate::semantic::check) root: CheckedRangeRoot,
     pub(in crate::semantic::check) declaration: DeclarationId,
+    pub(in crate::semantic::check) mode: CheckedMode,
     pub(in crate::semantic::check) element_type: CheckedType,
     /// The place the reference names [REF-1], for effects and [OWN-7].
     pub(in crate::semantic::check) resolved: ResolvedPlaceSet,
@@ -1856,12 +1857,13 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(CheckedIndexedPlace::Range(CheckedRangePlace {
                 root: CheckedRangeRoot {
                     formation: None,
-                    binding,
+                    root: PlaceRoot::Binding(binding),
                     element,
                     element_type: place.ty,
                     proof_base,
                 },
                 declaration: place.declaration,
+                mode: bindings[&place.declaration].mode,
                 element_type: place.ty,
                 resolved: place.resolved,
                 offsets: CarriedOperands::default(),
@@ -1943,6 +1945,12 @@ impl<'unit> Checker<'_, 'unit> {
             .is_none()
         {
             return Ok(false);
+        }
+        if matches!(
+            self.types.declarations.tree.place_suffix(*last)?,
+            crate::syntax::views::PlaceSuffix::Range { .. }
+        ) {
+            return Ok(true);
         }
         Ok(self
             .selected_place_shape(context, node, suffixes, bindings, root_role)?
@@ -2037,7 +2045,15 @@ impl<'unit> Checker<'_, 'unit> {
                         ty = member.ty();
                     }
                 }
-                crate::syntax::views::PlaceSuffix::Range { .. } => return Ok(None),
+                crate::syntax::views::PlaceSuffix::Range { .. } => {
+                    if !range {
+                        let Some(element) = ty.storage_element() else {
+                            return Ok(None);
+                        };
+                        ty = self.types.element_type(element)?;
+                    }
+                    range = true;
+                }
             }
         }
         // A window's pages name no place of their own until a subscript
@@ -2114,52 +2130,50 @@ impl<'unit> Checker<'_, 'unit> {
             Some(suffixes),
             root_role,
         )?;
-        let CheckedExpression::BorrowSegment {
-            root,
-            element,
-            element_type,
-            ..
-        } = &formed.expression
-        else {
-            return Ok(None);
+        let (root, mut path, step, element, element_type) = match &formed.expression {
+            CheckedExpression::BorrowSegment { root, segment, element, element_type, .. } => {
+                let (base, path) = root.place();
+                (base, path, segment.place_step(), *element, *element_type)
+            }
+            CheckedExpression::RangeOf { source, captured, element, element_type, .. } => {
+                let (base, path) = source.place();
+                (base, path, PlaceStep::Range(*captured), *element, *element_type)
+            }
+            _ => return Ok(None),
         };
-        let binding = root
-            .binding()
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let declaration = bindings
-            .values()
-            .find(|local| local.binding == binding)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?
-            .declaration;
+        let pbase = self
+            .types
+            .declarations
+            .tree
+            .first_child_with(node, Production::Pbase)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let usage = self.types.declarations.use_at(context.check_context, pbase, root_role)?;
+        let ResolvedTarget::Source { declaration, .. } = usage.target() else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        };
         let reference = formed
             .reference
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let identity = root.place();
-        let mut identity = ResolvedPlace {
-            root: identity.0,
-            path: identity.1,
+        path.push(step);
+        let identity = reference.paths.single().unwrap_or(ResolvedPlace {
+            root,
+            path,
             atomic_aliases: Vec::new(),
-        };
-        let CheckedExpression::BorrowSegment { segment, .. } = &formed.expression else {
-            return Err(SemanticCompilerFailure::InvalidResolution.into());
-        };
-        identity.path.push(segment.place_step());
-        let identity = reference.paths.single().unwrap_or(identity);
+        });
         let resolved = ResolvedPlaceSet {
             identity,
             members: reference.paths,
         };
-        let element = *element;
-        let element_type = *element_type;
         Ok(Some(CheckedRangePlace {
             root: CheckedRangeRoot {
-                binding,
+                root,
                 formation: Some(Box::new(formed.expression)),
                 element,
                 element_type,
                 proof_base: None,
             },
             declaration,
+            mode: formed.mode,
             element_type,
             resolved,
             offsets: CarriedOperands {

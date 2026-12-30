@@ -348,7 +348,7 @@ impl<'unit> Checker<'_, 'unit> {
                         measure,
                         root: super::super::super::model::CheckedRangeRoot {
                             formation: None,
-                            binding,
+                            root: PlaceRoot::Binding(binding),
                             element,
                             element_type: place.ty,
                             proof_base,

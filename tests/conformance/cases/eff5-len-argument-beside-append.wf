@@ -1,0 +1,5 @@
+fn main() -> status: std::process::ExitStatus pure {
+  let cell = box_slots_new::<u64>(capacity: 2_u64);
+  place_back(window: &cell.inner, value: cell.inner.len);
+  return std::process::exit_status(code: 0_u8);
+}

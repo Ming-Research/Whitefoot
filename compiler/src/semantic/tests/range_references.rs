@@ -1240,7 +1240,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let resolved = elements
             .iter()
             .map(|place| {
-                places.resolve(PlaceRoot::Binding(place.root.binding), &place.place_path())[0]
+                places.resolve(place.root.root, &place.place_path())[0]
                     .clone()
             })
             .collect::<Vec<_>>();
@@ -1271,7 +1271,7 @@ fn main() -> status: std::process::ExitStatus pure {
             })
             .expect("direct set target");
         let written = places.resolve(
-            PlaceRoot::Binding(target.root.binding),
+            target.root.root,
             &target.place_path(),
         );
         assert_eq!(

@@ -1,0 +1,40 @@
+struct Size {
+  count: u64;
+}
+
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn report(x: u64) -> result: u64 pure waits {
+  return x;
+}
+
+fn pages(p: &Paged<u64>) -> result: u64 reads(p.len) {
+  return same(x: p^.pages.len);
+}
+
+fn count(run: &[u8]) -> result: u64 reads(run.len) {
+  return same(x: run^.len);
+}
+
+fn key_bytes(keys: &KeySet) -> result: u64 reads(keys.bytes) {
+  return same(x: keys^.bytes);
+}
+
+fn size(r: &Ring<u64, 8>) -> result: Size reads(r.len) {
+  return Size(count: r^.len);
+}
+
+fn later(r: &Ring<u64, 8>) -> result: u64 reads(r.cap) waits {
+  let count = spawn report(x: r^.cap);
+  return count;
+}
+
+fn deadline(clock: std::time::Instant, r: &Ring<u64, 8>) -> result: std::time::Instant reads(r.len) {
+  return std::time::instant_after(instant: clock, nanoseconds: r^.len);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  return std::process::exit_status(code: 0_u8);
+}

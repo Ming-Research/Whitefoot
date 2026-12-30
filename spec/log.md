@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-29 Select a range directly within another range
+
+Rules: changed OP-4
+
+Summary: A written range step may select from the run a preceding range step selected. REF-4 checks the inner endpoints against that run's captured length. The recommended option of the direct-reslice question in #2114 selects this spelling and leaves segment and all formations under their existing rules.
+
 ## 2026-12-27 Atomic guards may use the held states' invariants
 
 Rules: changed STATE-2

@@ -50,7 +50,12 @@ pub(crate) fn expression_children(expression: &CheckedExpression) -> Vec<&Checke
                 .offsets()
                 .chain([start.as_ref(), end.as_ref()])
                 .collect(),
-            CheckedRangeSource::Range(_) => vec![start.as_ref(), end.as_ref()],
+            CheckedRangeSource::Range(root) => root
+                .formation
+                .as_deref()
+                .into_iter()
+                .chain([start.as_ref(), end.as_ref()])
+                .collect(),
             CheckedRangeSource::Element(place) => place
                 .offsets()
                 .chain([start.as_ref(), end.as_ref()])

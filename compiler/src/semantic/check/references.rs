@@ -1381,28 +1381,19 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return self.derived_measure_borrow(place_node);
         }
-        // [REF-4] `&x[lo..hi]` forms a range reference. The range step is the
-        // whole of the formation and selects no element place, so it is
-        // resolved here rather than by the ordinary storage walk, and it is
-        // the last written `psuffix`: a range reference is not storage
-        // [TYPE-8], so nothing below it is written.
-        if let Some(position) = self
-            .types
-            .declarations
-            .tree
-            .range_suffix_position(suffixes)?
+        // A final range suffix forms a range reference. An earlier range
+        // suffix supplies a run to the ordinary element projection below.
+        if let Some(&last) = suffixes.last()
+            && matches!(
+                self.types.declarations.tree.place_suffix(last)?,
+                crate::syntax::views::PlaceSuffix::Range { .. }
+            )
         {
-            if position + 1 != suffixes.len() {
-                return self
-                    .types
-                    .declarations
-                    .unsupported(UnsupportedSemanticFeature::ReferenceFormation, place_node);
-            }
             return self.check_range_formation(
                 context,
                 carrier,
                 place_node,
-                suffixes[position],
+                last,
                 &written_suffixes[..written_suffixes.len() - 1],
                 root,
                 root_type,
@@ -1458,7 +1449,7 @@ impl<'unit> Checker<'_, 'unit> {
             Some((
                 CheckedRangeRoot {
                     formation: None,
-                    binding: local.binding,
+                    root: PlaceRoot::Binding(local.binding),
                     element: self.types.intern_element(local.ty)?,
                     element_type: local.ty,
                     proof_base: self.body.exact_description(local),
@@ -1479,9 +1470,6 @@ impl<'unit> Checker<'_, 'unit> {
             && let Some(first) = suffixes.first()
             && let Some(offset_node) = self.types.declarations.tree.subscript_offset(*first)?
         {
-            let local = root_binding
-                .as_ref()
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let mut probe = bindings.clone();
             let offset = self.check_atom(context, offset_node, &mut probe, loop_depth)?;
             self.check_place_offset(offset_node, &offset)?;
@@ -1524,7 +1512,7 @@ impl<'unit> Checker<'_, 'unit> {
                     element,
                     carried,
                     forms_reference,
-                    Some(local),
+                    root_binding.as_ref(),
                     bindings,
                     loop_depth,
                 );
@@ -1533,7 +1521,7 @@ impl<'unit> Checker<'_, 'unit> {
             let mut reference = ReferenceInfo::formed(
                 ReferenceKind::Single,
                 places.clone(),
-                local.reference.as_ref(),
+                root_binding.as_ref().and_then(|local| local.reference.as_ref()),
             );
             self.follow_key_set(&mut reference, &place.path, bindings)?;
             let expression = CheckedExpression::BorrowRangeIndex {
@@ -1563,6 +1551,16 @@ impl<'unit> Checker<'_, 'unit> {
                 effects,
                 accesses,
             });
+        }
+        if let Some(position) = self.types.declarations.tree.range_suffix_position(suffixes)? {
+            return self.types.declarations.issue_node(
+                SemanticRule::Op4,
+                suffixes[position],
+                SemanticIssueKind::type_mismatch(
+                    "an element subscript or length on the selected run",
+                    "another use of the run selector",
+                ),
+            );
         }
         // [STATE-1] retain the exact reference root for proof identity.
         let proof_base = root_binding
@@ -1958,7 +1956,26 @@ impl<'unit> Checker<'_, 'unit> {
         let mut carried = super::expressions::flat_storage::CarriedOperands::default();
         // [OP-4] an element below a direct run selector is an ordinary
         // element place, including when its array or window is sliced.
-        let direct_range = if let Some(last) = self
+        let direct_base = if let Some(&last) = written_base_suffixes.last()
+            && matches!(
+                self.types.declarations.tree.place_suffix(last)?,
+                crate::syntax::views::PlaceSuffix::Range { .. }
+            )
+        {
+            self.selected_run_place(
+                context,
+                place_node,
+                written_base_suffixes,
+                bindings,
+                loop_depth,
+                LexicalUseRole::PlaceBase,
+            )?
+        } else {
+            None
+        };
+        let direct_mode = direct_base.as_ref().map(|base| base.mode);
+        let direct_range = if direct_base.is_none()
+            && let Some(last) = self
             .types
             .declarations
             .tree
@@ -1990,12 +2007,12 @@ impl<'unit> Checker<'_, 'unit> {
                 range.resolved.members,
                 &written_base_suffixes[last..],
             ))
-        } else if range_base && !base_suffixes.is_empty() {
+        } else if direct_base.is_none() && range_base && !base_suffixes.is_empty() {
             let local = root_binding.ok_or(SemanticCompilerFailure::InvalidResolution)?;
             Some((
                 CheckedRangeRoot {
                     formation: None,
-                    binding: local.binding,
+                    root: PlaceRoot::Binding(local.binding),
                     element: self.types.intern_element(local.ty)?,
                     element_type: local.ty,
                     proof_base: self.body.exact_description(local),
@@ -2087,6 +2104,13 @@ impl<'unit> Checker<'_, 'unit> {
                 named,
                 element,
             )
+        } else if let Some(base) = direct_base {
+            carried = base.offsets;
+            (
+                CheckedRangeSource::Range(base.root),
+                base.resolved.members,
+                base.element_type,
+            )
         } else if range_base {
             let local = root_binding.ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let element = self.types.intern_element(local.ty)?;
@@ -2098,7 +2122,7 @@ impl<'unit> Checker<'_, 'unit> {
             (
                 CheckedRangeSource::Range(CheckedRangeRoot {
                     formation: None,
-                    binding: local.binding,
+                    root: PlaceRoot::Binding(local.binding),
                     element,
                     element_type: local.ty,
                     proof_base: self.body.exact_description(local),
@@ -2194,7 +2218,10 @@ impl<'unit> Checker<'_, 'unit> {
                 }
             ),
             CheckedRangeSource::Range(_) => {
-                root_binding.is_some_and(|local| local.mode == CheckedMode::Run)
+                direct_mode.map_or_else(
+                    || root_binding.is_some_and(|local| local.mode == CheckedMode::Run),
+                    |mode| mode == CheckedMode::Run,
+                )
             }
         };
         let element = self.types.intern_element(element_type)?;
