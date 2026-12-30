@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.CallProof.Standing
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.EntryRows
@@ -411,40 +412,6 @@ section Entry
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-private theorem entry_kept {s : StrandId} {a : ActId} {n₁ : Machine SourcePt} {earlier : List (Machine SourcePt)}
-    {E : Store} (first : ∃ r, (R.recordsOf src (n₁ :: earlier)).bind (·.get (s, a)) = some r ∧ r.entry = E) :
-    ∀ (later : List (Machine SourcePt)) (n : Machine SourcePt),
-      Execution (R.started src start received) env (n :: later) → (n₁ :: earlier) <:+ (n :: later) →
-      ∃ r, (R.recordsOf src (n :: later)).bind (·.get (s, a)) = some r ∧ r.entry = E := by
-  intro later
-  induction later with
-  | nil =>
-    intro n _ sub
-    rcases List.suffix_cons_iff.mp sub with eq | shorter
-    · rw [← eq]
-      exact first
-    · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
-  | cons m before ih =>
-    intro n ex sub
-    rcases List.suffix_cons_iff.mp sub with eq | shorter
-    · rw [← eq]
-      exact first
-    obtain ⟨r, record, entry⟩ := ih m (execution_tail ex).2 shorter
-    have nd := strandIds_nodup (newest_reached ex)
-    obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
-      (opens := (R.symbolic src).opens) before m
-    have hw' : R.recordsOf src (m :: before) = some w := hw
-    rw [hw', Option.bind_some] at record
-    have e : R.recordsOf src (n :: m :: before) = _ := recordsAt_cons (m := n) hw
-    rw [e, Option.bind_some]
-    by_cases arr : ∃ z ∈ stepArrivals m n, (s, a) = (z.strand, z.frame.readAct)
-    · obtain ⟨z, hz, eq⟩ := arr
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-      rw [into_get_self _ w (stepArrivals_strands nd) hz, step_get_self, record]
-      exact ⟨_, rfl, entry⟩
-    · rw [into_get_other _ w fun z hz eq => arr ⟨z, hz, eq⟩]
-      exact ⟨r, record, entry⟩
-
 /-- **The entry store of an activation** is that of the machine it began
 in. -/
 theorem entry_begins {n : Machine SourcePt} (h : LandsAt w permits src env start received n) {later : List (Machine SourcePt)}
@@ -488,7 +455,7 @@ theorem entry_begins {n : Machine SourcePt} (h : LandsAt w permits src env start
       rw [← own₁, ← strand, ← frame] at none_ ⊢
       rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) hz, step_get_self, none_]
       exact ⟨_, rfl, rfl⟩
-  obtain ⟨r, record, entry⟩ := entry_kept first later n ex sub
+  obtain ⟨r, record, entry⟩ := EntryRecords.entry_kept_since first later n ex sub
   rw [← own] at record
   unfold Reader.reading arrivalRead recordKey
   simp only [record, Option.map_some, Option.getD_some]

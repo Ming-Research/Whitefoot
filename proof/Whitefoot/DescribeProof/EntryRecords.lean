@@ -539,19 +539,56 @@ theorem record_outside {w : Witness R} {permits : HostPermits} {s : StrandId} {a
       · obtain ⟨_, _, last, _⟩ := ExitHistory.recordedAt h.landed.arrived _ _ _ get refs
         exact clearing_outside path h ex live last
 
-/-- The reading of a frame that executes a row next has an entry store that
-holds no reference of the activation's bindings into itself. -/
-theorem reading_outside {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
+/-- An earlier arrival suffices, even if the frame now waits. -/
+theorem entry_kept_since {s : StrandId} {a : ActId} {n₁ : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {E : Store} (first : ∃ r, (R.recordsOf src (n₁ :: earlier)).bind (·.get (s, a)) = some r ∧ r.entry = E) :
+    ∀ (later : List (Machine SourcePt)) (n : Machine SourcePt),
+      Execution (R.started src start received) env (n :: later) → (n₁ :: earlier) <:+ (n :: later) →
+      ∃ r, (R.recordsOf src (n :: later)).bind (·.get (s, a)) = some r ∧ r.entry = E := by
+  intro later
+  induction later with
+  | nil =>
+    intro n _ sub
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · rw [← eq]
+      exact first
+    · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
+  | cons m before ih =>
+    intro n ex sub
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · rw [← eq]
+      exact first
+    obtain ⟨r, record, entry⟩ := ih m (execution_tail ex).2 shorter
+    obtain ⟨r', now, same⟩ := entry_kept (R := R) (src := src) (s := s) (act := a) ex record
+    exact ⟨r', now, same.trans entry⟩
+
+/-- The entry record of a waiting frame comes from an actual ready
+row. A replacement still clearing its predecessor needs no such record. -/
+theorem outside_since_ready {w : Witness R} {permits : HostPermits} {m made : Machine SourcePt}
+    (h : LandsAt w permits src env start received m) {prior earlier : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+    {s : StrandId} {f : Frame SourcePt} (sub : (made :: earlier) <:+ (m :: prior))
+    (ready : Ready made s f) :
     OutsideRefs (R.reading src m prior s f).entry f.readAct := by
-  obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) ex ready)
+  obtain ⟨first, found⟩ := Option.isSome_iff_exists.mp
+    (ready_recorded (R := R) (src := src) (execution_suffix _ made earlier ex sub) ready)
+  obtain ⟨r, record, _⟩ := entry_kept_since (R := R) (src := src) (s := s) (a := f.readAct)
+    (n₁ := made) (earlier := earlier) (E := first.entry) ⟨first, found, rfl⟩ prior m ex sub
+  change recordOf R src (m :: prior) s f.readAct = some r at record
   have outside := record_outside prior m h ex r record
   unfold recordOf at record
   unfold Reader.reading arrivalRead recordKey
   dsimp only
   rw [record]
   exact outside
+
+/-- The reading of a frame that executes a row next has an entry store that
+holds no reference of the activation's bindings into itself. -/
+theorem reading_outside {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+    OutsideRefs (R.reading src m prior s f).entry f.readAct := by
+  exact outside_since_ready h ex (List.suffix_refl _) ready
 
 end DescribeProof.EntryRecords
 end Kernel
