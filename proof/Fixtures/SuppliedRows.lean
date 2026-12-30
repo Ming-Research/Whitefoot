@@ -121,7 +121,7 @@ private def staticCall (p : SuppliedCallStates.Prog) (prm : RowParams) (pt : Sou
     (args : List (String × Held)) (after : Store) (act : ActId) (site : CallSite) (formal : Boundary Ty RelClause)
     (callee : Body Ty) (event : Ev Ty) (locals : List (String × Ty × BindMode))
     (target : CallTarget) (entry : SourcePt) (sig : EntrySig p.setting)
-    (actual : Boundary Ty RelClause) (projection : Body Ty) : Bool :=
+    (actual : Boundary Ty RelClause) (projection : Body Ty) (wrongHandle : Option ObjId := none) : Bool :=
   let results : List Ty := [.named (.host "std::process::ExitStatus") [] [] []]
   let caller : Body Ty := { locals, results, nodes := [{ evs := [event] }] }
   let names : ViewMap := ⟨fun i => if i == 0 then "main" else if i == 1 then site.callee else target.name,
@@ -142,6 +142,7 @@ private def staticCall (p : SuppliedCallStates.Prog) (prm : RowParams) (pt : Sou
   let boundary := fun program => suppliedSelection (σ := p.setting) program site path
     (prm.target pt.fn offset) (fun x => if x == target.name then some sig else none) entry
   select fs prm (some sig) && boundary fs &&
+    (wrongHandle.all fun bad => !selectAt site fs prm (some sig) [.owned (.handle bad)]) &&
     !installedArgs target operands args {} act &&
     !boundary (fs.filter (·.name != target.name)) &&
     !boundary (fs.filter (·.name != site.callee)) &&
@@ -255,7 +256,7 @@ private def started : Option Bool := do
     let .ok passed := passArgs t.params [.owned (.handle value)] | return false
     return staticCall p l.prm (pointOf g.point) tok.start ["shared_close"] true
       [.owned (.handle value)] args next.store child.act site b body event
-      [(h, shared byte, .own), (r, optional byte, .own)] t entry sig b body &&
+      [(h, shared byte, .own), (r, optional byte, .own)] t entry sig b body (some (obj.1, obj.2 + 1)) &&
       t.name == "shared_close#1" && entry == pointOf child.point &&
       (CalleeNames.layoutOf l).entry t.name == some entry && args == passed &&
       (roots.map fun e => (e.name, e.held)) == passed &&
