@@ -37,6 +37,21 @@ example {src : Source} (code : SrcCode (siteStateSetting src))
       (Or.inr ⟨inv, site, edge⟩) made mem row fresh
   cases before <;> cases eq
 
+-- Nonempty joins need row evidence only for the live inputs, even
+-- when the join places versions and bounds their payloads.
+example {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ))
+    (nonempty : inputs ≠ [])
+    (arms : ∀ i s, (i, s) ∈ liveInputs σ inputs → QuotientProof.Published s.facts) :
+    QuotientProof.Published (join σ j fork inputs).facts :=
+  QuotientProof.published_joined j fork inputs (fun empty => (nonempty empty).elim) arms
+
+example {σ : StateSetting} (j : String) (fork : State σ)
+    (base : QuotientProof.Published fork.facts) :
+    QuotientProof.Published (join σ j fork []).facts := by
+  apply QuotientProof.published_joined j fork [] (fun _ => base)
+  intro i s live
+  cases live
+
 private def narrow : RangeClause :=
   ⟨"", [⟨"j", tK 1, tK 2⟩], [], [rLe (tK 1) (.name "j")]⟩
 
