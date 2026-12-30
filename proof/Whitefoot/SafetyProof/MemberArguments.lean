@@ -484,3 +484,70 @@ theorem assignedCallAccesses {c : MemberCtx} {p : SPos} {n : Tree} {target : SRo
 #print axioms assignedCallAccesses
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem listedCell {prm : RowParams} {src : Source} {site : SourceSite}
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x)
+    (caller : SourceFn) (m : SoloMember) :
+    (site.ctx prm src caller m).isCell (.binding x.root) = some i := by
+  let names := (site.cells prm src).map (·.root)
+  have atName : names[i]? = some x.root := by simp [names, listed]
+  obtain ⟨lt, same⟩ := List.getElem?_eq_some_iff.mp atName
+  change names.findIdx? (· == x.root) = some i
+  refine List.findIdx?_eq_some_iff_getElem.mpr ⟨lt, beq_iff_eq.mpr same, fun j earlier => ?_⟩
+  intro equal
+  exact List.pairwise_iff_getElem.mp (site.cells_distinct prm src) j i _ lt earlier
+    ((beq_iff_eq.mp equal).trans same.symm)
+
+/-- Select the actual statement and launch before following the
+parameter's binding to the indexed copy. -/
+theorem launchedCallWrite {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    {w : MemberAt} (inside : f.point.inside = some w)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    (seen : x.root ∈ w.seen.map Prod.fst) (shared : w.keeps x.root = false)
+    {caller : SourceFn} (found : code.code.base.source.fn? site.fn = some caller)
+    {m : SoloMember} (member : site.solo[if site.form == .run then k.index else 0]? = some m)
+    {c : MemberCtx} (ctx : c = site.ctx code.code.base.params code.code.base.source caller m)
+    {n d a op : Tree} {target : SRoot} {ck : List Tree} {token : Tok}
+    (stmt : c.stmt? f.point.pos = some n) (set : n.prod = "set_stmt")
+    (rhs : c.assigned? f.point.pos n = some (target, .node "expr" [.node "call" ck]))
+    {name : String} {callee : SourceFn} {e : EffectEntry}
+    (call : resolveCall c.prm c.src (.node "call" ck) = .function name)
+    (fn : c.src.fn? name = some callee) (decl : c.src.fnDecl? name = some d)
+    (effect : e ∈ rowEntries d) (write : e.writes = true) (whole : e.below = false)
+    (arg : (namedArgs callee ck).lookup e.param = some a)
+    (borrow : a.kids = [.node "borrow_expr" [op, .node "place" [.node "pbase" [.leaf token]]]])
+    (scope : List.lookup token.text (scopeAt c.f f.point.pos) = some x.root)
+    {fuel : Nat} {resume : SourcePt} {mk : SourcePt → List Passed → SourcePt} {dests : List Place}
+    (row : Code.rowAt code f.point f.act = w.row f.act (callRow mk c.prm c.src f.act
+      (scopeAt c.f f.point.pos) (fuel+3) callee (namedArgs callee ck) dests (some resume)))
+    {t : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store (.finish ctl) t events) :
+    c.writesCell i f.point.pos = true ∧
+    ∃ idx bindings dest, (namedArgs callee ck)[idx]? = some (e.param,a) ∧
+      ctl = .call (mk (entryWith callee).1 (entryWith callee).2) bindings
+        (dests.map (w.place f.act)) (w.next resume) ∧
+      bindings[idx]? = some (e.param, Held.ref dest []) ∧ child.reached dest = copyPlace (y,0) i := by
+  obtain ⟨actual, selected, actualFn, actualMember, _⟩ := indexedEntry L batch lookup top atSite
+  have cell : c.isCell (.binding x.root) = some i := by
+    rw [ctx, Option.some.inj (found.symm.trans actualFn),
+      Option.some.inj (member.symm.trans actualMember)]
+    exact listedCell listed actual selected
+  obtain ⟨depth, included⟩ := assignedCallAccesses set rhs
+  rw [row] at path
+  obtain ⟨writes, idx, bindings, atArg, control, atBinding⟩ :=
+    borrowedCellWrite stmt included call fn decl effect write whole arg cell borrow scope path
+  exact ⟨writes, idx, bindings, Place.binding (w.home f.act x.root) x.root, atArg,
+    control, atBinding, (launchedCellHome L batch lookup top atSite inside listed seen shared).2⟩
+
+#print axioms launchedCallWrite
+
+end Kernel.MemberEntry
