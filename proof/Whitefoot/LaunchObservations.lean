@@ -1,6 +1,6 @@
 import Whitefoot.LaunchPrefix
 import Whitefoot.SoloOffsets
-import Whitefoot.LaunchCertificate
+import Whitefoot.LaunchSteps
 
 /-! # Comparing the two solo observations at a launch [PAR-1, PAR-2]
 
@@ -35,7 +35,8 @@ theorem actualKeys {src : Source} {s : SitePair} (found : sitePairOf src p q = s
     obtain ⟨g, lookup, rfl⟩ := Option.map_eq_some_iff.mp found
     have name : g.name = p.fn := by
       unfold Source.fn? at lookup
-      simpa using List.find?_some lookup
+      have got := List.find?_some (p := fun x : SourceFn => x.name == p.fn) lookup
+      simpa using got
     change (⟨g.name, p.path.take p.depth, p.path.drop p.depth, p.withheld⟩ : SoloKey) = p.key ∧
       (⟨g.name, p.path.take p.depth, q.path.drop q.depth, p.withheld⟩ : SoloKey) = q.key
     rw [name]
@@ -59,9 +60,10 @@ theorem missingMerge {src : Source} {R : SoloReader src}
       fun _ => blocked _
     have empty : ∀ t : Option Rel, t.any (fun r => (pairStates R ask p q).get.all
         (fun st => st.any fun s => siteDerives src s (.entails (ask.getD []) (.rel r)))) = false := by
-      rintro (_ | t)
-      · rfl
-      · exact no t
+      intro t
+      cases t with
+      | none => rfl
+      | some r => exact no r
     have answer : siteAnswers R ask p q x = (questionRel p q x).any (fun r =>
         (pairStates R ask p q).get.all (fun st => st.any fun s =>
           siteDerives src s (.entails (ask.getD []) (.rel r)))) := by

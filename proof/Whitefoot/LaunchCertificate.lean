@@ -70,8 +70,9 @@ theorem certifiedSource {base : SourceCodeK} {pt : SourcePt} {v : CertifiedLoop 
       have permitted := (sitesOf_derived (show owner ∈ sitesOf base.params base.source from listed)).1
       obtain ⟨j, judge⟩ := realJudge permitted member
       obtain ⟨_, reader, st, read, entry, _⟩ := l.judge_formation judge
-      refine ⟨s, original, l, j, reader, st, here, singleton, steps, loc, found,
-        beq_iff_eq.mp (List.find?_some found), judge, read, entry, ?_⟩
+      have location := List.find?_some (p := fun x : CertifiedAt => x.location == v.location) found
+      refine ⟨s, original, l, j, reader, st, rfl, singleton, steps, loc, rfl,
+        beq_iff_eq.mp location, judge, read, entry, ?_⟩
       have same : (siteCodeOf base).judges.steps v = j := by
         change ((loops.find? (·.location == v.location)).bind
           (·.judge base.params base.source)).getD noSteps = j
@@ -81,6 +82,45 @@ theorem certifiedSource {base : SourceCodeK} {pt : SourcePt} {v : CertifiedLoop 
         rfl
       rwa [same] at checked
 
+/-- Interpret the steps of the judge actually selected for this view.
+The semantic inputs are needed only for its reader and entry state.
+The access frame changes only the roots read by the two members. -/
+theorem certifiedAccess {base : SourceCodeK} {pt : SourcePt} {v : CertifiedLoop SitePlace}
+    {b : Bool} {rels : List Stated}
+    (view : (siteCodeOf base).launchView pt = .certified v)
+    (checked : judgeProofSteps ((siteCodeOf base).judges.steps v) b v.steps = .ok rels)
+    (laws : StateLaws (siteStateSetting base.source))
+    (ints : (siteStateSetting base.source).toRelSetting.IntsHaveNoParts)
+    (f : RelFrame (siteStateSetting base.source).toRelSetting) (w : SValuation)
+    (roots : List (RootEntry (siteStateSetting base.source).toRelSetting))
+    (constants : ConstantsInStore (siteStateSetting base.source).toRelSetting f)
+    (supply : ∀ (l : CertifiedAt) j reader st,
+      (((siteCodeOf base).sites.flatMap (·.loops base.source)).find?
+        (·.location == v.location)) = some l →
+      l.judge base.params base.source = some j →
+      memberReads base.params base.source (l.pair.key false) = some reader →
+      l.stateWith base.params base.source reader = some st →
+      judgeProofSteps j b v.steps = .ok rels →
+      ModelsUnder (siteStateSetting base.source) st f w ∧
+      ∀ formed, formSteps (l.settingWith base.params base.source reader)
+          (l.scope base.params base.source) v.steps = .ok formed →
+        ∀ s ∈ formed, inactiveStep base.source (SiteTypes.read base.source)
+          (l.scope base.params base.source) s = false →
+          CertifiedAt.StepInputs l base.params reader st f w s ∧
+          (s.heldInstance (l.settingWith base.params base.source reader) st = none →
+            ∀ t, rowProblem st (.holds .localInvariant 0 s.derived none) = some t → t ≠ st →
+              FactsHold (siteStateSetting base.source) t w f.entry f.now f.history))
+    (names : ∀ q ∈ rels, q.scoped = true ∧ ∀ x ∈ q.names,
+      f.lookup x = ({ f with roots } : RelFrame (siteStateSetting base.source).toRelSetting).lookup x) :
+    ∀ q ∈ rels, Holds (siteStateSetting base.source).toRelSetting { f with roots } q := by
+  obtain ⟨_, _, l, j, reader, st, _, _, _, _, found, _, judge, read, entry, ok⟩ :=
+    certifiedSource view checked
+  obtain ⟨model, inputs⟩ := supply l j reader st found judge read entry ok
+  exact CertifiedAt.stepsAtAccess f roots
+    (CertifiedAt.stepsAtEntry (l := l) (prm := base.params) (R := memberReads base.params base.source)
+      read entry judge ok laws ints model constants inputs) names
+
+#print axioms certifiedAccess
 #print axioms certifiedSource
 
 end Kernel.LaunchFrame
