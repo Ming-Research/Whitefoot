@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ArgumentVersions
 import Whitefoot.DescribeProof.HostList
 import Whitefoot.DescribeProof.ReturnFinish
 
@@ -95,5 +96,134 @@ theorem host_finish {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   · intro _ _ _ _
     rw [slots]
     rfl
+
+/-- Direct deliveries have one symbolic write, followed by scope ends.
+A declaration adds its own root. An update preserves the caller's roots
+and uses separation from the arguments at the original call. -/
+theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt}
+    {q : SPt} {pre rest : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {put : Act (R.setting src)} {ver : String}
+    (accepted : AcceptedCodeFormed)
+    (wf : (st.applyAll pre).WellFormed = true)
+    (formed : info.formedIn (st.applyAll pre) = true)
+    (writesBack : HostCallWritesBack R src env start m prior)
+    (apart : CallWriteApart R src env start m prior) (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
+    (at_ : ArgumentsAt R src made earlier s g q pre info (put :: rest) st inputs a1 out)
+    (given : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
+      (.host fn args waits dest writes next) a1 out)
+    (kept : StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
+      (st.applyAll pre) info a1 out a2 params result atEnd)
+    (post : ResultGiven R src info a1 a2 params result)
+    (acts : Formed.ArgumentActs pre)
+    (host : HostGives R src made g strand store fn args writes params result.held
+      (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls))
+    (production : HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next
+      result.held (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) atEnd)
+    (replay : a2.store = hostWritten a1.store
+      (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)))
+    (delivery : Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace dest)
+    {before after : Store}
+    (first : SameOn (Readable id s strand.holding) store before)
+    (puts : SerialMemberCalls.Puts before
+      (writes.zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) atEnd.store)
+    (last : SameOn (Readable id s strand.holding) atEnd.store after)
+    (write : after.put dest (some result.held) = some m.store)
+    (writable : ∀ c, dest.root ≠ .constant c)
+    (resumption : Resumed m s strand g f)
+    (shape : (∃ x root, put = .declare x root info.result ver ∧
+        dest = .binding f.readAct root ∧ referentBinding root = none) ∨
+      (∃ root path, put = .write root path (.value info.result) ver) ∨
+      ∃ ref path, put = .through ref path (.value info.result) ver)
+    {late : List (Act (R.setting src))}
+    (each : ∀ a ∈ rest ++ late, ∃ x pos, a = .leave (binderName x pos) ∧
+      Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct (binderName x pos)))
+    (slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    let S := callContinuation (R.setting src) (st.applyAll pre) info
+    let vs := FromCall (st.applyAll pre) info a1 a2 result.held out
+    put.formedIn S = true → FormalsNamed S →
+    (∀ u, vs u → CoversUnder (R.setting src) S a2 u → versionsFollow (R.setting src) S u a2 = true) →
+    ∃ b final, ActsTaken (R.setting src) S (put :: rest) a2 b vs final ∧ a2.sameBut b ∧
+      Arrivals.TakenResult R src m prior s f (S.applyAll (put :: rest)).readMeasures late b final := by
+  intro S vs ok named follow
+  obtain ⟨b, same, now, agree, saved, history⟩ :=
+    result_arrival h covered free so ready row at_ kept post acts host production replay delivery
+      first puts last write given.2.2.2.2.1 writable
+  have w := Extend.wellFormed_iff.1
+    (Extend.callContinuation_wf h.laws (Extend.wellFormed_iff.1 wf) formed).2.wellFormed
+  have one : S.actsFormed [put] = true := by
+    show (_ && _) = true
+    rw [ok]
+    rfl
+  have locs := kept.same.2.1.trans at_.place
+  have old := caller_roots h.laws acts.rootless wf formed
+  have acted : ActsTaken (R.setting src) S [put] a2 b vs (FromAct S put a2 b vs) := by
+    rcases shape with ⟨x, root, rfl, rfl, own⟩ | update
+    · have place : a2.place root = some (.binding f.readAct root) := by
+        rw [locs, ← row.own]
+        exact reading_place own
+      refine ResultDeclaration.take_result h.laws wf formed ok post.typed place ?_ saved same history
+      have beforeCall := soFar_before so row.before
+      have others := Others.keeps_arrivals (h.lands free beforeCall.execution) covered beforeCall
+      have new := OwnWriteTaken.declared_new ok
+      intro r mem p loc
+      refine ov_overlaps_of_root fun eq => ?_
+      obtain ⟨r', prev, name⟩ := old r mem
+      rw [locs, ← name] at loc
+      have binding := others.placed s g row.ready st at_.state r' prev p loc
+        (.inl ⟨root, by rw [row.own]; exact eq⟩)
+      rw [name, row.own] at binding
+      rw [binding] at eq
+      exact new r mem (Root.binding.inj eq).2
+    · obtain ⟨typed, resolves⟩ := writesBack s f ready arrives made earlier g strand store events
+        fn args waits dest writes next row q pre info put rest st inputs a1 out at_ given a2 params result atEnd kept post
+      refine update_taken h.laws wf formed update ok typed named post.typed saved same history ?_
+      exact fun v hv cov => ⟨resolves v hv cov,
+        write_back_apart apart reads ready arrives row at_ given kept post rfl hv cov⟩
+  have roots : ∀ r ∈ (S.perform put).roots, (∃ prev ∈ st.roots, prev.1 = r.1) ∨
+      b.place r.1 = some (Place.binding f.readAct r.1) := by
+    intro r mem
+    rcases shape with ⟨x, root, rfl, _, own⟩ | update
+    · obtain ⟨_, _, _, roots, _⟩ := declare_state ok
+      rw [roots] at mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · right
+        rw [same.2.1, locs, ← row.own]
+        exact reading_place own
+      · exact .inl (old r (List.mem_filter.mp mem).1)
+    · have noRoot : Formed.rooting put = false := by
+        rcases update with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+      exact .inl ((old.trans (act_roots noRoot S)) r mem)
+  obtain ⟨final, leaves, done⟩ := host_finish (S := S.perform put) (inputs := FromAct S put a2 b vs)
+    h covered free so ready resumption row host production delivery at_.state
+    (RootTypes.perform_wf h.laws w ok).wellFormed (FormalsNamed.acts h.laws w one named)
+    (same.2.1.trans locs) now agree roots each (fun u from_ cover => by
+      obtain ⟨v, batch, hv, cov, fresh, done, keeps, _⟩ := from_
+      have follows := FollowsProof.versionsFollow_val (evalAll_supply v _ batch fresh) (follow v hv cov)
+      have supplied := coversUnder_supply batch fresh cov
+      rcases shape with ⟨_, _, rfl, _, _⟩ | update
+      · exact FollowsProof.follows_declare h.laws w.wellFormed supplied ok done keeps cover follows
+      · obtain ⟨_, hu, _⟩ := hv.1
+        have separate := ReturnVersions.arguments_separate h covered accepted free so row at_ hu
+        have beside := (separate.along (RootsMade.call_from h.laws wf formed) kept.same.2.1).beside h.laws
+          w.wellFormed cov (ResultDeclaration.call_rooted h.laws wf formed)
+        rcases update with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩
+        · exact FollowsProof.follows_write h.laws w.wellFormed supplied ok (fun e => nomatch e)
+            done keeps cover beside follows
+        · exact FollowsProof.follows_through h.laws w.wellFormed supplied ok (fun e => nomatch e)
+            done keeps cover beside follows) slots
+  exact ⟨b, final, acted.append leaves, same, done⟩
 
 end Kernel.DescribeProof.HostCalls
