@@ -36,14 +36,15 @@ def targetCount (src : Source) (pt : SourcePt) : Nat :=
 /-- The first case's parameters, with `said` of the statement that names
 several handles. A statement on one names a handle that may write. -/
 def saying (said : List Said) : RowParams :=
-  { releasing [("supply", "ready"), ("main", binderName "ready" [0]), ("main", binderName "stop" [1])] with
+  { releasing [("supply", "ready"), ("main", binderName "ready" [0]), ("main", binderName "stop" [1]),
+      ("main", binderName "second_stop" [2])] with
     settles := fun _ _ k => (said[k]?).bind (·.settles)
     readOnlyTarget := fun src pt k =>
       if targetCount src pt == 1 then some false else (said[k]?).bind (·.readOnly) }
 
 /-- `main` makes two objects whose states are 0, starts a context that sets
 the first's to 1, and executes one statement that names `handles`. -/
-def program (handles guard : String) (block : List String) : String := textOf ([
+def program (handles guard : String) (block : List String) (shareStop : Bool := false) : String := textOf ([
   "fn supply(ready: Shared<u8>) -> result: unit pure waits {",
   "  atomic work = &ready {",
   "    set work^ = 1_u8;",
@@ -53,7 +54,8 @@ def program (handles guard : String) (block : List String) : String := textOf ([
   "",
   "fn main() -> status: std::process::ExitStatus pure waits {",
   "  let ready = shared_new::<u8>(value: 0_u8);",
-  "  let stop = shared_new::<u8>(value: 0_u8);",
+  "  let stop = shared_new::<u8>(value: 0_u8);"] ++
+  (if shareStop then ["  let second_stop = shared_share::<u8>(shared: &stop);"] else []) ++ [
   "  let other = shared_share::<u8>(shared: &ready);",
   "  spawn supply(ready: move other);",
   "  let seen = 9_u8;",
@@ -104,6 +106,8 @@ private def trials : List Trial := [
     text := program "work = &ready, state = &stop" "work^ != state^" ["    set seen = work^;"] },
   { what := "one mutable handle repeated", said := [ordinary, settledWritable, settledWritable],
     text := program "work = &ready, state = &stop, again = &stop" "work^ != again^" takes },
+  { what := "two mutable handles for one object", said := [ordinary, settledWritable, settledWritable],
+    text := program "work = &ready, state = &stop, again = &second_stop" "work^ != again^" takes true },
   -- The one handle that may write names the target, wherever it stands.
   { what := "settled states alone, the second writable", said := [settled, settledWritable],
     text := program "state = &stop, work = &ready" "work^ != state^" takes },
@@ -146,7 +150,11 @@ private def rootStops (o : Option (Outcome SourcePt)) (why : Stop) : Bool :=
 -- A guard on the state that stays 0 never lets the statement take effect,
 -- whatever the context does to the other.
 #guard rootStops (outcome "work = &ready, state = &stop" "state^ != 0_u8" [ordinary, settled]) (.waits (.atomic ready))
+#guard rootStops (outcome "work = &ready, state = &stop" "state^ != 0_u8" [ordinary, settledWritable])
+  (.waits (.atomic ready))
 -- The block writes no state beside the target.
+#guard rootStops (outcome "work = &ready, state = &stop" "work^ != state^" [ordinary, settledWritable]
+  ["    set state^ = 1_u8;"]) (.stuck whyWriteUndefined)
 #guard rootStops (outcome "work = &ready, state = &stop" "work^ != state^" [ordinary, settled] ["    set state^ = 1_u8;"])
   (.stuck whyWriteUndefined)
 -- Nor any, where each handle is read-only.

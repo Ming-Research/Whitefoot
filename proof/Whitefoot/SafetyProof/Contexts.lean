@@ -180,6 +180,53 @@ theorem atomicChoice_complete {prm : RowParams} {source : Source} {pt : SourcePt
         | nil => exact absurd (List.mem_singleton.mp mem) ne
         | cons => simp at one
 
+private theorem selected_or_beside {os : List ObjId} {k : Nat} {o : ObjId}
+    (selected : os[k]? = some o) (i : ObjId) :
+    i ∈ os ↔ i = o ∨ i ∈ os.eraseIdx k := by
+  induction os generalizing k with
+  | nil => simp at selected
+  | cons a rest ih =>
+    cases k with
+    | zero =>
+      have eq : a = o := Option.some.inj selected
+      subst a
+      exact List.mem_cons
+    | succ k =>
+      change i ∈ a :: rest ↔ i = o ∨ i ∈ a :: rest.eraseIdx k
+      rw [List.mem_cons, List.mem_cons, ih (k := k) selected, or_left_comm]
+
+/-- The row erases one ordinal, then the machine coalesces identities.
+Every named object is held once and has an event at the shared effect. -/
+theorem atomicChoice_holds {os : List ObjId} {k : Nat} {o : ObjId}
+    (selected : os[k]? = some o) (header : Atomic) :
+    let h := { header with beside := os.eraseIdx k }
+    (h.held o).Nodup ∧ (∀ i, i ∈ h.held o ↔ i ∈ os) ∧
+      ∀ i ∈ os, ∃ point, EvKind.atomicEffect i point ∈ h.effects o := by
+  intro h
+  have same : ∀ i, i ∈ h.held o ↔ i ∈ os :=
+    fun i => (Atomic.mem_held (h := h) (o := o) (i := i)).trans (selected_or_beside selected i).symm
+  exact ⟨h.held_nodup o, same, fun i mem => Atomic.effect_mem ((same i).mpr mem)⟩
+
+/-- Symbolic declarations retain written order and multiplicity. In
+particular a duplicate object still gets two state roots on the edge. -/
+theorem stateBinds_order {σ : StateSetting} (sp : SourceStateParams σ) (rd : ActReads σ)
+    (nm : Nat → String → String) {ts : List ((Tree × String × String) × Nat)} {acts : List (Act σ)}
+    (read : stateBinds sp rd nm ts = some acts) :
+    (acts.filterMap fun
+      | .declare x root _ _ => some (x, root)
+      | _ => none) = ts.map (·.1.2) := by
+  induction ts generalizing acts with
+  | nil =>
+    simp only [stateBinds, Option.some.injEq] at read
+    subst acts
+    rfl
+  | cons t rest ih =>
+    rcases t with ⟨⟨target, x, binder⟩, i⟩
+    simp only [stateBinds, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at read
+    obtain ⟨_, _, _, _, _, _, tail, ht, rfl⟩ := read
+    exact congrArg ((x, binder) :: ·) (ih ht)
+
 /-- The old failure is impossible even for an incomplete reader. -/
 theorem atomicChoice_noBesideError (prm : RowParams) (source : Source) (pt : SourcePt) (n : Nat) :
     atomicChoice prm source pt n ≠
