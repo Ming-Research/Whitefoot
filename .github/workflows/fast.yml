@@ -1057,9 +1057,12 @@ jobs:
         if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure' || (steps.stage.outcome == 'skipped' && steps.join.outcome == 'success')) }}
         env:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
-          KEPT: ${{ steps.fallback.outcome == 'success' && 'none' || needs.proof-start.outputs.kept }}
+          KEPT: ${{ needs.proof-start.outputs.kept }}
+          FALLBACK: ${{ steps.fallback.outcome }}
           MATCHED: ${{ steps.base.outputs.matched }}
         run: |
+          # After a miss only the actual match can establish a kept build.
+          if [ "$FALLBACK" = success ]; then KEPT=none; fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
 
