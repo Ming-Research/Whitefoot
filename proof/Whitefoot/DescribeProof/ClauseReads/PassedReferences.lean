@@ -103,14 +103,14 @@ theorem passed_selection {m : Machine SourcePt} (h : LandsAt w permits src env s
   have safe := (clear param given ht read).2
   have at₁ : UpTo (R.started src start received) env m n₁ :=
     .of_path owned₁.2.2.1 (reaches_newest ex (before.trans (List.suffix_cons _ _)))
+  have endEx := execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior))
   have runₙ : RunningFrame (R.started src start received) env n s under k :=
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+    ⟨newest_reached endEx, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   have selection := begun.ready.selection path ownedₙ runₙ resₙ given ht
     (fun c hc => (safe c hc).1) (fun c hc => (safe c hc).2)
   obtain ⟨number, le, current⟩ := begun.under.along owned₁.2.2.1 path ownedₙ
   obtain ⟨lastAct, lastStack, _⟩ := Returns.waiting_top current ownedₙ runₙ
     ⟨below, callers, frames, { g with point := resume }, List.mem_cons_self, waits⟩
-  have endEx := execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior))
   have endsFit := written_chain (h.earlier ex returns.before) endEx segment begun.ready checked runₙ lastStack resₙ rfl
   have fits := begun.ready.fits_of_written checked path ownedₙ runₙ resₙ rfl
     ⟨number, le, current, lastAct⟩ (List.mem_of_getElem? param) given ht endsFit (fun c hc => (safe c hc).1)
@@ -121,7 +121,7 @@ theorem passed_selection {m : Machine SourcePt} (h : LandsAt w permits src env s
       (fun c hc => (safe c hc).1) (fun c hc => (safe c hc).2)).2,
     ⟨(clear param given ht read).1, ⟨.binding g.act x, checked.whole _ given _⟩, fits.1, fits.2⟩,
     Returns.copy_heads (st := under) (f := k) begun path ownedₙ
-      ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht selection⟩
+      runₙ resₙ given ht selection⟩
 
 /-- The original parameter list also describes the physical frame on a direct interval. -/
 theorem direct_act {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
