@@ -177,6 +177,52 @@ theorem lead_fields : ∀ (fs : List String) (w : Option Owned) (ty : σ.Ty),
     | none => rfl
     | some e => exact congrArg (Option.map _) (lead_fields fs _ e.2)
 
+/-- Each terminal observation below a row argument belongs to the slot
+selected by that argument, below the fields following the subscript. -/
+theorem indexed_part {idx : String → Option Int} (hi : ∀ x z, idx x = some z → val x = z)
+    {x : String} {rest suffix : SPath} {sel : SRowSelection} {ty el result : σ.Ty} {a : Owned}
+    {t : Path} (he : σ.element ty = some el)
+    (hf : fieldsAt σ el (fieldSteps (rowSteps ⟨rest, sel, suffix⟩)) = some (t, result))
+    {pt : ObservedPart}
+    (hp : pt ∈ (⟨.index x :: rest, sel, suffix⟩ : RowRegion).parts σ idx ty (some a) false)
+    (hs : pt.support = false) :
+    ∃ q, leadPath σ val (some a) ty (.index x :: (fieldSteps (rowSteps ⟨rest, sel, suffix⟩)).map .field) =
+      some (q, result) ∧ q <+: pt.path := by
+  let ev := fun t : Term => match t with | .name y => idx y | _ => none
+  let tail := (⟨rest, sel, suffix⟩ : RowRegion).region ev
+  change pt ∈ observePath σ idx (((idx x).map ObservationStep.index).getD .missing :: tail) [] ty (some a) false at hp
+  have habs : ∀ y : ObservedPart, y.support = true → pt ≠ y := by
+    intro y hy h
+    rw [h, hy] at hs
+    cases hs
+  cases hz : idx x with
+  | none =>
+    rw [hz] at hp
+    change pt ∈ observePath σ idx (.missing :: tail) [] ty (some a) false at hp
+    rw [observe_missing] at hp
+    exact absurd (List.mem_singleton.1 hp) (habs _ rfl)
+  | some z =>
+    rw [hz] at hp
+    change pt ∈ observePath σ idx (.index z :: tail) [] ty (some a) false at hp
+    rw [observe_index idx z tail [] ty el a he] at hp
+    rcases List.mem_append.1 hp with hp | hp
+    · obtain ⟨_, _, h⟩ := List.mem_map.1 hp
+      exact absurd h.symm (habs _ rfl)
+    split at hp
+    · next k hk =>
+      rcases List.mem_cons.1 hp with hp | hp
+      · exact absurd hp (habs _ rfl)
+      obtain ⟨m, hm⟩ := region_fields ev ⟨rest, sel, suffix⟩
+      change tail = _ at hm
+      rw [hm, List.nil_append] at hp
+      refine ⟨σ.toRelSetting.slotPath ty k ++ t, ?_, observe_fields idx m _ _ el result t _ hf pt hp hs⟩
+      have hstep : stepPart σ val (some a) ty (.index x) = some (σ.toRelSetting.slotPath ty k, el) := by
+        rw [stepPart_some]
+        simp only [obsStep, hi x z hz, ObservationStep.part, he, hk]
+      rw [lead_cons, hstep, Option.bind_some]
+      simp only [lead_fields, hf, Option.map_some]
+    · exact absurd (List.mem_singleton.1 hp) (habs _ rfl)
+
 theorem lead_append : ∀ (path S : SPath) (w : Option Owned) (ty : σ.Ty),
     leadPath σ val w ty (path ++ S) = (leadPath σ val w ty path).bind fun r =>
       (leadPath σ val (w.bind fun x => x.at? r.1) r.2 S).map fun x => (r.1 ++ x.1, x.2)

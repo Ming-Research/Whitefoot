@@ -1748,6 +1748,17 @@ theorem Base.fields_held (B : Base E v entry now hist) {c : Cond} {src : RangeSo
     exact hl
   · cases h2
 
+theorem lookup_mapped {β : Type} {g : String → Option β} : ∀ {xs : List String} {x : String} {b : β},
+    ((xs.map fun y => (y, g y)).lookup x).join = some b → g x = some b
+  | [], _, _, h => by simp at h
+  | y :: xs, x, b, h => by
+    simp only [List.map_cons, List.lookup] at h
+    split at h
+    · next he =>
+      rw [beq_iff_eq.1 he]
+      exact h
+    · exact lookup_mapped h
+
 /-- The version an entry makes of the parts it writes, which it selects in the
 version before the call. -/
 theorem Base.region_put (B : Base E v entry now hist) {name old before : String} {src : RangeSource} {row : RowRegion}
@@ -1755,7 +1766,8 @@ theorem Base.region_put (B : Base E v entry now hist) {name old before : String}
     (hw : contentValue (evalAll σ v E.st) name = some w) :
     ∃ cap rty u idx, contentIn (evalAll σ v E.st) src.ref = some cap ∧
       (E.st.tyOf src.ref).bind σ.referent = some rty ∧ contentValue (evalAll σ v E.st) before = some u ∧
-      (row.positions = [] → idx = fun _ => none) ∧
+      ((row.positions = [] → idx = fun _ => none) ∧
+        ∀ x z, idx x = some z → E.subs v x = z) ∧
       ∀ {b : Place} {t : Path} {ks : List Place}, src.projection = none → v.place src.root = some b →
         cap = .ref ⟨b.root, b.path ++ t⟩ ks → ∃ a o, u.at? t = some a ∧
           contentValue (evalAll σ v E.st) old = some o ∧ Observed σ idx rty a row ∧
@@ -1767,7 +1779,8 @@ theorem Base.region_put (B : Base E v entry now hist) {name old before : String}
   obtain ⟨cap, rty, u, sel, ps, hcap, hrty, hu, hsel, hps⟩ := CallWrites.applyRegion_some h3
   rw [CallWrites.applyRegion_eq _ _ hcap hrty hu hsel hps] at h3
   refine ⟨cap, rty, u, fun x => ((row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x)).lookup x).join,
-    hcap, hrty, hu, fun h => by rw [h]; rfl, fun {b t ks} hproj hb he => ?_⟩
+    hcap, hrty, hu, ⟨fun h => by rw [h]; rfl,
+      fun _ _ hx => B.index (lookup_mapped (g := contentIndex (evalAll σ v E.st)) hx)⟩, fun {b t ks} hproj hb he => ?_⟩
   subst he
   have hat : u.at? t = some sel := by
     rw [hb] at hsel
@@ -1947,7 +1960,7 @@ theorem Base.links_held (B : Base E v entry now hist) {T : σ.Ty} {before : Stri
             cases hu
             obtain ⟨a, o, ha, ho, hobs, hch⟩ := hput hproj hb0 hce
             obtain ⟨hpath, _, hsel⟩ := writesPart_spec hwp
-            have hidx := hidx (writesPart_positions hwp)
+            have hidx := hidx.1 (writesPart_positions hwp)
             subst hidx
             obtain ⟨h5, h6⟩ := hval o ho
             subst h5 h6
@@ -2475,6 +2488,58 @@ theorem Base.leads_sound (B : Base E v entry now hist) {d : Cond} (hd : v.holds 
 
 /-! ### What a call keeps -/
 
+/-- The path uses the captured index in the very version in which the
+effect selects its slot. A previous write can invalidate that choice. -/
+theorem indexed_spec {c : Cond} {n : SNode σ} {k : String × SPath} (h : E.indexedPath c n = some k) :
+    ∃ old src x rest sel suffix P el t result,
+      n.kind = .ver (.region old old src ⟨.index x :: rest, sel, suffix⟩) ∧
+      E.fieldsTo c src n.ty = some P ∧ ((E.st.tyOf src.ref).bind σ.referent).bind σ.element = some el ∧
+      fieldsAt σ el (fieldSteps (rowSteps ⟨rest, sel, suffix⟩)) = some (t, result) ∧
+      k = (old, P.map .field ++ (.index x :: (fieldSteps (rowSteps ⟨rest, sel, suffix⟩)).map .field)) := by
+  unfold Env.indexedPath at h
+  split at h
+  · next old before src x rest sel suffix hn =>
+    obtain ⟨P, hP, h⟩ := Option.bind_eq_some_iff.1 h
+    split at h
+    · next hcond =>
+      obtain ⟨heq, hel⟩ := Bool.and_eq_true_iff.1 hcond
+      obtain ⟨el, hty, hf⟩ := opt_any hel
+      obtain ⟨⟨t, result⟩, ht⟩ := Option.isSome_iff_exists.1 hf
+      rw [← beq_iff_eq.1 heq] at hn
+      exact ⟨old, src, x, rest, sel, suffix, P, el, t, result, hn, hP, hty, ht, (Option.some.inj h).symm⟩
+    · cases h
+  · cases h
+
+theorem Base.indexed_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {c : Cond}
+    (hc : v.holds c = true) {k : String × SPath} (hk : E.indexedPath c n = some k) {p : List PathVal}
+    (hp : concrete E.labels (E.subs v) k.2 = some p) {w : Owned}
+    (hw : contentValue (evalAll σ v E.st) n.name = some w) (hs : SlotsBeside σ n.ty) :
+    ∃ o, contentValue (evalAll σ v E.st) k.1 = some o ∧
+      ∀ q, Der.isPrefix p q = false → Der.isPrefix q p = false →
+        leaf σ E.labels q w n.ty = leaf σ E.labels q o n.ty := by
+  obtain ⟨name, kind, ty⟩ := n
+  obtain ⟨old, src, x, rest, sel, suffix, P, el, t, result, hkind, hP, hel, hf, rfl⟩ := indexed_spec hk
+  dsimp only at hkind hP hn hw hs hp ⊢
+  subst kind
+  obtain ⟨cap, rty, u, idx, hcap, href, hu, hi, hput⟩ := B.region_put hn hw
+  obtain ⟨hproj, b, path, ks, cty, hb, hce, href2, _, hfields⟩ := B.fields_held hP hc hcap
+  rw [href] at href2 hel
+  cases href2
+  obtain ⟨a, o, ha, ho, _, hch⟩ := hput hproj hb hce
+  rw [hu] at ho
+  cases ho
+  refine ⟨u, hu, fun q hq _ => hit_leaf B.laws hs hch fun y hy => ?_⟩
+  obtain ⟨pt, hpt, hsup, rfl⟩ := hy
+  obtain ⟨slot, hlead, r, hr⟩ := indexed_part hi.2 (ty := rty) hel hf hpt hsup
+  let S := P.map SStep.field ++ (.index x :: (fieldSteps (rowSteps ⟨rest, sel, suffix⟩)).map .field)
+  have hl : leadPath σ (E.subs v) (some u) ty S = some (path ++ slot, result) := by
+    unfold S
+    rw [lead_append, lead_fields, hfields]
+    simp only [Option.bind_some, ha, hlead, Option.map_some]
+  rw [← hr, ← List.append_assoc]
+  exact ⟨_, _, aligned_hit B.laws S (some u) u w ty result _ r (aligned_refl ..) hl, fun ht =>
+    Bool.noConfusion (hq.symm.trans (touches_exact B.labels S p q ty hp ht))⟩
+
 /-- Apart from the place found for it, a call's version has the content the
 version it is made from had. -/
 theorem Base.kept_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {c : Cond}
@@ -2486,8 +2551,12 @@ theorem Base.kept_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ 
         leaf σ E.labels q w n.ty = leaf σ E.labels q o n.ty := by
   unfold Env.keptPath at hk
   obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.1 hk
-  obtain ⟨⟨old, t, P⟩, hrow, rfl⟩ := Option.map_eq_some_iff.1 h1
   have hs := beside_of (Bool.and_eq_true_iff.1 h2).2
+  split at h1
+  · next k' hi =>
+    cases h1
+    exact B.indexed_leaf hn hc hi hp hw hs
+  obtain ⟨⟨old, t, P⟩, hrow, rfl⟩ := Option.map_eq_some_iff.1 h1
   dsimp only at hp ⊢
   rcases B.row_changed hn hc hrow hw with h3 | ⟨o, w0, q, el, ho, hty, hw0, hl, hch⟩
   · exact ⟨w, h3, fun _ _ _ => rfl⟩
@@ -2532,7 +2601,15 @@ theorem Base.kept_mem (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E
     refine (congrFun (B.mem_fallback hn hv) q).trans ?_
     obtain ⟨name, kind, ty⟩ := n
     unfold Env.keptPath at hk
-    obtain ⟨⟨old, t, P⟩, hrow, rfl⟩ := Option.map_eq_some_iff.1 (Option.filter_eq_some_iff.1 hk).1
+    have h1 := (Option.filter_eq_some_iff.1 hk).1
+    split at h1
+    · next k' hi =>
+      cases h1
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, hkind, _, _, _, rfl⟩ := indexed_spec hi
+      dsimp only at hkind
+      subst kind
+      simp only [fallback, Env.copyOf, Option.filter_none]
+    obtain ⟨⟨old, t, P⟩, hrow, rfl⟩ := Option.map_eq_some_iff.1 h1
     unfold Env.rowAt at hrow
     dsimp only at hrow ⊢
     split at hrow
@@ -3599,17 +3676,6 @@ theorem runWrite_region {name old before : String} {src : RangeSource} {row : Ro
     | payload u f =>
       cases h
       exact .inl rfl
-
-theorem lookup_mapped {β : Type} {g : String → Option β} : ∀ {xs : List String} {x : String} {b : β},
-    ((xs.map fun y => (y, g y)).lookup x).join = some b → g x = some b
-  | [], _, _, h => by simp at h
-  | y :: xs, x, b, h => by
-    simp only [List.map_cons, List.lookup] at h
-    split at h
-    · next he =>
-      rw [beq_iff_eq.1 he]
-      exact h
-    · exact lookup_mapped h
 
 /-- What gives a value only under a condition gives it where the condition
 holds. -/

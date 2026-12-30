@@ -1371,13 +1371,29 @@ such a version the element may be past it. -/
 def Env.leads (E : Env σ) (d : Cond) (ty : σ.Ty) (path : SPath) (base : String) : List String :=
   E.st.nodes.foldr (fun n m => if n.name == base || E.keepsLead d ty path m n then n.name :: m else m) []
 
+/-- An indexed effect selects in the version before the call. Use its
+argument and subsequent fields when that version is still the input to
+this write and fields alone lead to the reference. -/
+def Env.indexedPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPath) :=
+  match n.kind with
+  | .ver (.region old before src ⟨.index x :: rest, sel, suffix⟩) =>
+    let fs := fieldSteps (rowSteps ⟨rest, sel, suffix⟩)
+    (E.fieldsTo c src n.ty).bind fun P =>
+      if old == before && (((E.st.tyOf src.ref).bind σ.referent).bind σ.element).any
+          (fun el => (fieldsAt σ el fs).isSome) then
+        some (old, P.map .field ++ (.index x :: fs.map .field))
+      else none
+  | _ => none
+
 /-- The version a version a call leaves has the content of but at and below a
 place, and the place: the one the call changes where the reference's path leads
 there in that version, and the fields the path starts with elsewhere. -/
 def Env.keptPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPath) :=
-  ((E.rowAt c n).map fun k =>
-    (k.1, if k.2.1.path.all isField || (E.leads c n.ty k.2.1.path k.2.1.ver).contains k.1 then k.2.2
-      else (fieldSteps k.2.1.path).map .field)).filter fun k =>
+  (match E.indexedPath c n with
+   | some k => some k
+   | none => (E.rowAt c n).map fun k =>
+     (k.1, if k.2.1.path.all isField || (E.leads c n.ty k.2.1.path k.2.1.ver).contains k.1 then k.2.2
+       else (fieldSteps k.2.1.path).map .field)).filter fun k =>
     (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && slotsBeside σ n.ty
 
 /-- The place a call through a reference of several targets changes in the
