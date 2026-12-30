@@ -18,7 +18,9 @@ open ViewedArrivals ReadyArrivalsProof
 variable {b : Started SiteCode} {env : Env} {m u : Machine SourcePt} {s : StrandId}
   {f g : Frame SourcePt} {from_ : StepSource}
 
-private theorem ownTurn (reach : Reaches b env (Machine.start b) m)
+/-- A change to a ready strand comes from its own step, including the
+preparation and installation turns of a run. -/
+theorem ownTurn (reach : Reaches b env (Machine.start b) m)
     (step : stepAt b env m from_ = some u) (ready : Ready m s g)
     (changed : u.strand? s ≠ m.strand? s) : stepBy b env m s = some u := by
   obtain ⟨_, x, hx, _, _, mode, _⟩ := ready
@@ -155,6 +157,7 @@ theorem runActs {ty : SourceTyping} {prior : ReadOrigins.History}
   have installed := (Launch.orderedLaunch (Launch.reachedValid reach) turn.running turn.choice turn.step).1
   exact launchActs accepts formed texts once entry rows ex before ready run step installed
 
+#print axioms ownTurn
 #print axioms runTurn
 #print axioms runActs
 
