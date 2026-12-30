@@ -319,6 +319,38 @@ private def replayKey (text : String) (input : Tape OwnFixture.T) (answers : Lis
     replayKey "t^[&names[0_u64..0_u64]]" [some .keyByte] []])
   [none, some (2, 0, 0), some (2, 0, 2), none, some (2, 0, 0), some (2, 0, 2), some (1, 0, 0)]
 
+/-- Observe the selected entry in the continuation itself. Replay can
+report an empty key even when the index stops before that continuation. -/
+private def indexedKey (maps : List Place) (upper : Option Nat) :
+    Option (Option Place × Nat × List Nat) := do
+  let text := if upper.isSome then "maps^[0_u64][&names[0_u64..hi]]"
+              else "maps^[0_u64][&names[0_u64..0_u64]]"
+  let (src, atom) ← atomOf text
+  let [place] := atom.kids | none
+  let scope := ["maps", "names", "hi"].map fun n => (n, n)
+  let word := OwnFixture.cells.word
+  let x := { types with literal := fun _ => some word }
+  let walk := Walk.place x OwnFixture.cells params src scope 60 place
+  let tape : Tape OwnFixture.T := [some (.run false)] ++ upper.toList.map (fun _ => some (.value word)) ++ [some .keyByte]
+  let .ok (_, []) := Walk.run walk tape | none
+  let s := (store {}).setRoot (at_ "maps").root (some (.range (at_ "table").run maps))
+  let s := s.setRoot (at_ "hi").root (some (.owned (.int 64 false (upper.getD 0))))
+  let row : Row Place := withPlace params src act scope 60 place fun p => .finish (.goto p.place)
+  let selected ← match execRow {} row s [] with
+    | .ok _ _ (.goto p) => some (some p)
+    | .stuck "a subscript past the elements of a range reference" => some none
+    | _ => none
+  let inputs := Row.keyInputs {} row s
+  let replay := KeySite.formations { fn := "main", pos := [0] } act
+    (inputs.map Prod.snd) (Walk.sites walk tape) []
+  return (selected, inputs.length, replay.map fun pair => pair.2.places.length)
+
+#guard
+  (let one := indexedKey [at_ "table"]
+   [indexedKey [] none, one none, one (some 0), one (some 2)]) ==
+  [some (none, 1, [0]), some (some ((at_ "table").entry []), 1, [0]),
+   some (some ((at_ "table").entry []), 2, [0]), some (some ((at_ "table").entry [97, 98]), 4, [2])]
+
 private def ran (set : Prelude.KeySet) (text : String) : Option (Row Unit × RowResult Unit) := do
   let (src, atom) ← atomOf text
   let row := withAtom paired src act names_ 60 atom keep
