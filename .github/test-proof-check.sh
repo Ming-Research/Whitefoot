@@ -2140,7 +2140,11 @@ STANDIN
         make_products "$runner" 1800000010.5 "$@"
         {
             [ "$broken" = - ] || printf '✖ [3/9] Building %s (1.9s)\nerror: %s.lean:2:0: unsolved goals\n' "$broken" "${broken//.//}"
-            echo '== END proof-build-part: 9.00 s, exit 1 =='
+            if [ "$conclusion" = success ]; then
+                echo '== END proof-build-part: 9.00 s, exit 0 =='
+            else
+                echo '== END proof-build-part: 9.00 s, exit 1 =='
+            fi
         } > "$runner/temp/proof-logs/proof-build-part.log"
         ( cd "$runner" && export RUNNER_TEMP=$runner/temp && bash -e "$work/fast-pack.sh" > /dev/null && bash -e "$work/fast-log.sh" ) \
             || fail "part $number was not packed"
@@ -2160,7 +2164,7 @@ STANDIN
         shift 6
         [ "$(cat "$FAKE_JOIN/last/parts-left")" = "$(printf '%s\n' "$@")" ] || fail "$name: lists $(cat "$FAKE_JOIN/last/parts-left")"
     }
-    # expect_kept CASE KEY: the key the directory is saved under, for the tree.
+    # expect_kept CASE KEY [KEPT MATCHED FALLBACK]: the key after the fast keep step.
     expect_kept() {
         rm -f "$work/kept-output"
         GITHUB_OUTPUT=$work/kept-output RUNNER_TEMP=$FAKE_JOIN/last CONFIG=Linux-cfg KEPT=${3:-none} MATCHED=${4:-} FALLBACK=${5:-skipped} \
