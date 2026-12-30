@@ -548,3 +548,57 @@ theorem bindingOrdinals :
       (i := 1) (ts := [frozenValue]) (base := lent.value.support) rfl away
 
 end RowPlaces.Frozen
+
+namespace Probe.OpenDelivery
+
+open Kernel
+
+/-- The production alone suffices, even with no resumption or
+subsequent reads. Retain the termination restriction on host turns. -/
+theorem waitingDelivery {C P : Type} [Code C P] {c : C} {env : Env}
+    {m : Machine P} {x : Strand P} {k : Nat} {dest : Place} {next : P}
+    (path : Reaches c env.unordered (Machine.start c) m) (free : ¬ Race m.trace)
+    (running : m.ended = none) (lookup : m.strand? x.id = some x)
+    (active : x.completed = false) (mode : x.mode = .host k dest [] next none)
+    (turn : terminatesBy env.unordered m.hostDone = false)
+    (bad : env.unordered.inputs.hostValues x.origin k [] = false) :
+    ¬ RowsNameTheirPlaces c env.unordered := by
+  have host : m.hostMay env.unordered = true := by
+    simp [Machine.hostMay, running, exhausted_unordered]
+  have allowed : stepInTurn env.unordered m x.id [.host] = true := by
+    change (inTurn env.unordered m x.id 0 .host && true) = true
+    simp [inTurn, unordered_hostOrder, namesNext, turn]
+  have enabled : (stepAt c env.unordered m (.host x.id)).isSome = true := by
+    rw [stepAt, if_pos host]
+    unfold produceStep
+    rw [lookup]
+    simp only [mode, active, allowed, Bool.not_false, Bool.true_and, ↓reduceIte]
+    rfl
+  obtain ⟨n, step⟩ := Option.isSome_iff_exists.mp enabled
+  intro places
+  have rows := places m n (.host x.id) path free step
+  have ok := (CopiesUnnamed.deliveries_of_local rows).waiting m n x k dest [] next
+    path step (.refl _) lookup mode
+  exact Bool.noConfusion (bad.symm.trans ok)
+
+private def waits : Script := ⟨[[
+  fun _ => .finish (.goto (0, 1)),
+  fun a => .finish (.host "read" [] true (v a "r") [] (0, 2)),
+  fun _ => .finish (.ret []) ]]⟩
+
+private def suspended : Machine Pt :=
+  (stepBy waits closed.unordered ready []).getD ready
+
+private def caller : Strand Pt :=
+  (suspended.strand? []).getD st
+
+theorem openedWaiting : ¬ RowsNameTheirPlaces (P := Pt) waits closed.unordered := by
+  have first : stepAt waits closed.unordered (Machine.start waits) (.strand []) = some ready := rfl
+  have second : stepAt waits closed.unordered ready (.strand []) = some suspended := rfl
+  have path : Reaches waits closed.unordered (Machine.start waits) suspended :=
+    .step _ _ _ _ first (.step _ _ _ _ second (.refl _))
+  have free : ¬ Race suspended.trace := by unfold Race; decide +kernel
+  exact waitingDelivery (x := caller) (k := 0) (dest := v g.act "r") (next := (0, 2))
+    path free rfl rfl rfl rfl rfl rfl
+
+end Probe.OpenDelivery
