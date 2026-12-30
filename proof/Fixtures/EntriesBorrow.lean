@@ -55,6 +55,7 @@ private def walkSetting : StateSetting :=
     rowPaths := fun fn x =>
       if fn == "walk" && x == "before" then [{ path := [], selection := .measure "len" }] else [] }
 
+local instance : DecidableEq Ty := Ty.decEq
 local instance : DecidableEq walkSetting.Ty := inferInstanceAs (DecidableEq MT)
 
 private def walkRows : RowParams :=
@@ -332,6 +333,7 @@ theorem walkReading : StateReading walkSource walkRows walkParams [] := by
     exact Bool.and_eq_true_iff.mpr ⟨hw, walkWord.mpr hw⟩
   · intro d hd _ _
     have singleton : walkSource.decls = [walkSource.decls.headD (.node "" [])] := rfl
+    change d ∈ walkSource.decls at hd
     rw [singleton] at hd
     obtain rfl := List.mem_singleton.mp hd
     exact ⟨rfl, rfl, rfl⟩

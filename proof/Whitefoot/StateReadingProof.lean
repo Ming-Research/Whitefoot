@@ -193,10 +193,12 @@ theorem noInstanceResults {src : Source} {prm : RowParams} {sp : SourceStatePara
   cases found
 
 omit [DecidableEq σ.Ty] in
-theorem listed_of_no_ranges {src : Source} {sp : SourceStateParams σ}
-    (empty : (src.fns.all fun f => (sp.entry f).all fun sig => sig.ranges.isEmpty) = true) :
-    ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → sig.formed = true → sig.ListsRuns := by
-  intro f hf sig entered _ x t ty _ ranged
+/-- A signature without range parameters owes no projected slot equations. -/
+theorem listsRuns_of_empty {src : Source} {sp : SourceStateParams σ}
+    (empty : (src.fns.all fun f => (sp.entry f).all fun sig => sig.ranges.isEmpty) = true)
+    {f : SourceFn} (hf : f ∈ src.fns) {sig : EntrySig σ} (entered : sp.entry f = some sig) :
+    sig.ListsRuns := by
+  intro x t ty _ ranged
   have none := List.all_eq_true.mp empty f hf
   rw [entered, Option.all_some, List.isEmpty_iff] at none
   rw [none] at ranged
@@ -687,7 +689,8 @@ theorem firstCaseReadingFacts :
   roots := by decide +kernel
   entries := by decide +kernel
   calls := by decide +kernel
-  listed := listed_of_no_ranges (by decide +kernel)
+  listed := fun _ hf _ entered _ => listsRuns_of_empty
+    (src := firstCaseSource) (sp := stateParamsOf firstCaseParams firstCaseSource) (by decide +kernel) hf entered
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel
@@ -807,7 +810,8 @@ theorem secondCaseReadingFacts :
   roots := by decide +kernel
   entries := by decide +kernel
   calls := by decide +kernel
-  listed := listed_of_no_ranges (by decide +kernel)
+  listed := fun _ hf _ entered _ => listsRuns_of_empty
+    (src := secondCaseSource) (sp := secondCaseStateParams secondCaseSource) (by decide +kernel) hf entered
   literals := by decide +kernel
   rowKeys := by decide +kernel
   borrows := by decide +kernel

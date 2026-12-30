@@ -270,6 +270,10 @@ private def nestedFormation : Except String (List (Bool × Bool × Bool)) := do
 
 #eval expectRun "forming the writable slice of a selected row" (· == [(true, true, true)]) nestedFormation
 
+private def boundedMark (elem : String) :=
+  "fn mark(part: &[" ++ elem ++ "]) -> made: u64 writes(part) contract {\n" ++
+  "  requires 0_u64 < part^.len;\n} {\n  set part^[0_u64] = 9_" ++ elem ++ ";\n  return 3_u64;\n}\n\n"
+
 /-- Check the argument before entering the callee. A wrong formal can
 fail before the comparison with the storage behind the slice. -/
 private def nestedTypes (decl : String) : Except String (Bool × Bool × Bool) := do
@@ -300,7 +304,12 @@ private def nestedTypes (decl : String) : Except String (Bool × Bool × Bool) :
   unless write.1 == x && target.writable && row.typedAt σ run &&
       st.tyOf parent == refTy (.array .u64 3) && changed.tyOf parent == some wrong &&
       changed.tyOf ref == some actual && changed.placesKnown ref &&
-      (changed.versionType target.root target.path).isSome do throw "invalid type control"
+      changed.versionType target.root target.path == some backing &&
+      !(st.targetsOf st.nodes.length parent).isEmpty &&
+      !(changed.targetsOf changed.nodes.length parent).isEmpty &&
+      st.runBackingElement target backing == some el &&
+      changed.runBackingElement target backing == some (.int .u8) &&
+      !σ.sameTy el (.int .u8) do throw "invalid type control"
   if σ.sameTy ty actual && !info.argumentsFormed st then
     let names := fun t => (typeNames t).getD []
     let elem := fun t => ((σ.element t).bind typeNames).getD []
@@ -312,9 +321,10 @@ private def nestedTypes (decl : String) : Except String (Bool × Bool × Bool) :
 
 #eval expectRun "only the parent has the wrong element type"
   (· == (true, true, false)) (nestedTypes markDecl)
-#eval expectRun "a u64 slice passed to a byte slice parameter"
-  (· == (false, false, false)) (nestedTypes
-    "fn mark(part: &[u8]) -> made: u64 writes(part) {\n  set part^[0_u64] = 9_u8;\n  return 3_u64;\n}\n\n")
+#eval expectRun "a u64 slice passed to a bounded u64 slice parameter"
+  (· == (true, true, false)) (nestedTypes (boundedMark "u64"))
+#eval expectRun "a u64 slice passed to a bounded byte slice parameter"
+  (· == (false, false, false)) (nestedTypes (boundedMark "u8"))
 
 -- Keep the binding in both programs so only the actual argument changes.
 #eval show IO Unit from do
@@ -330,7 +340,7 @@ the caller's capture and the callee's binding with the caller's grid. -/
 private def shiftedWrite (bound : Bool) : Except String Unit := do
   let part := "&grid[1_u64..2_u64][0_u64][1_u64..3_u64]"
   let arg := if bound then "tail" else part
-  let text := program markDecl (grid ++ ["  set grid[1_u64][2_u64] = 7_u64;",
+  let text := program (boundedMark "u64") (grid ++ ["  set grid[1_u64][2_u64] = 7_u64;",
     "  let tail = " ++ part ++ ";", "  let x = mark(part: " ++ arg ++ ");",
     "  let g = grid[1_u64][1_u64];"])
   let r ← followRun DeclaredPlaces.params text
