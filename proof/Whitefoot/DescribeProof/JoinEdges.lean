@@ -271,7 +271,7 @@ theorem second_moves {p : SourcePt} (second : p.phase = afterPartMove) (at_ : st
       unfold symEdgesOf at here
       simp only [at_, list, moves] at here
       have prod : prodAt f.body e.src.pos = some t.stmt.prod := by simp [prodAt, at_]
-      exact absurd second (RootTypes.stmtEdges_land prm sp src t.stmt _ _ prod e here exit).1
+      exact absurd second (RootTypes.stmtEdges_land prm sp src t.stmt _ _ prod e here exit).2.2.1
 
 /-- The statement at a binding statement's position starts the call that its
 join's edge makes. -/

@@ -372,8 +372,7 @@ theorem caller_kept_root {R : Reader} {w : Witness R} {permits : HostPermits} {s
   intro x eq
   have near := Arrivals.placed_within (R := R) (src := src) within s g loc
   rw [here.own, eq] at near
-  change callee.1 = g.act.1 ∧ callee.2 ≤ g.act.2 at near
-  exact Nat.not_le_of_lt higher near.2
+  exact Nat.not_le_of_lt higher near.le
 
 /-- When the same callers are below the resumed frame, a root that
 stood for a parameter's referent still cannot hold a reference. Its
@@ -600,8 +599,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     refine ⟨⟨StrandLocal.readable_of_accessible mine q.root near obj, ?_⟩, ?_⟩
     · intro y eq
       rw [own, eq] at near
-      change k.act.1 = g.act.1 ∧ k.act.2 ≤ g.act.2 at near
-      exact Nat.not_le_of_lt higher near.2
+      exact Nat.not_le_of_lt higher near.le
     · have plain := (BoundRoots.reached_plain h free reach).store (.binding f.readAct x) v get q member
       exact fun eq => list_name_reserved i (plain.named g.act _ eq)
   · intro v hv _

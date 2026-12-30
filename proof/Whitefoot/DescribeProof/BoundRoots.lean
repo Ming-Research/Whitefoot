@@ -72,6 +72,7 @@ def tracking (R : Realized C P Ty) : FrameSteps.Tracking R.run R.run.SourceFacts
   keepWait hk k := Within.keep k (hk _ List.mem_cons_self).2
   children _ k := k
   childrenWait _ k := k
+  move _ _ _ _ k := k
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := by
@@ -384,7 +385,7 @@ theorem returned_valid (h : DescribePremises w permits src env start received)
     have near := return_within h free ex ends x i ts b last
     have near : ExitFacts.accessible ActOrder.machine g.act q.root := hq.elim (near.1 q) (near.2 q)
     rw [eq] at near
-    exact Nat.not_le_of_lt higher near.2
+    exact Nat.not_le_of_lt higher near.le
 
 theorem reached_plain (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}

@@ -104,9 +104,9 @@ callee's end leaves. -/
 private theorem reachable_kept {s : StrandId} {a k : ActId} {holding : List ObjId} (mine : a.1 = s)
     (higher : a.2 < k.2) {r : Root} (near : ExitFacts.accessible ActOrder.machine a r) (held : ExitFacts.stateHeld holding r) :
     KeptRoot s holding k r := by
-  refine ⟨readable_of_accessible mine r near held, fun y eq => ?_⟩
+  refine ⟨readable_of_accessible (ord := .machine) mine r near held, fun y eq => ?_⟩
   rw [eq] at near
-  exact Nat.not_le_of_lt higher near.2
+  exact Nat.not_le_of_lt higher near.le
 
 theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
@@ -240,6 +240,6 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     rw [← savedN] at hd
     have near := OtherRoots.dest_readable (R := Q.run) ownedN liveN mem top hd
     rw [ExitOthers.strand_id runningN] at near
-    exact ⟨near, (StackOrder.destsBelow (R := Q.run) ownedN mem k top d hd).2⟩
+    exact ⟨near, fun x eq => Nat.lt_irrefl _ ((StackOrder.destsBelow ownedN mem k top d hd).2 k.act x eq)⟩
 
 end Kernel.DescribeProof

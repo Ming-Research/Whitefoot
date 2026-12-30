@@ -337,7 +337,7 @@ which the stack invariant excludes while that frame is present. -/
 theorem held_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.run.Reached n ∧ R.run.AgreedRun n)
     {x : Machine P} {later : List (Machine P)} {below : Frame P} {callers : List (Frame P)} {dests : List Place}
     {o : ObjId} {first : Strand P} (start : x.strand? s = some first) (held : o ∈ first.holding)
-    (opened : ∃ g ∈ below :: callers, StateHeld.Opened R g) :
+    (opened : ∃ g ∈ below :: callers, StateHeld.Opened R.run g) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ (y :: before) → later.length ≤ rest.length →
@@ -372,7 +372,7 @@ theorem held_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
       cases old
     · obtain ⟨z, hz, over, k, frames, _⟩ := between y (y0 :: before) (List.suffix_refl _) (by simp only [List.length_cons]; omega)
       obtain rfl := Option.some.inj (found.symm.trans hz)
-      have stack := (atomicStackHolds C P Ty R y s st reach live found).1
+      have stack := (atomicStackHolds C P Ty R.run y s st reach live found).1
       rw [empty, frames] at stack
       obtain ⟨g, mem, open_⟩ := opened
       exact absurd open_ (StateHeld.closed_opened (StateRuns.closed_stack _ stack g
