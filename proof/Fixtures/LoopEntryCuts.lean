@@ -52,6 +52,7 @@ example {R : Reader} {src : SourceProgram} {f : SourceFn} {p : SPt}
   HeaderOrigins.paired_input accepts reads hf atInput
 
 #print axioms HeaderOrigins.paired_input
+#print axioms HeaderOrigins.paired_induction
 #print axioms HeaderOrigins.FinalRound.target
 #print axioms HeaderOrigins.located
 #print axioms HeaderOrigins.partial_write

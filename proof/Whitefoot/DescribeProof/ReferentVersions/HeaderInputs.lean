@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.Invariants
 import Whitefoot.DescribeProof.ReferentVersions.HeaderChoices
 import Whitefoot.DescribeProof.StartedCalls
 
@@ -21,8 +22,7 @@ private theorem part_matches {pos : SPos} {part : HeaderPart σ}
   unfold fnHeaderPart headerPartOf at found ⊢
   dsimp only at found ⊢
   split at found
-  · rename_i e _ entering _ _ hit
-    rw [hit]
+  · rename_i e _ entering _ _ _
     cases opened : Kernel.headerOf prm sp src f pos e.dst (liveEdges prm sp src f) with
     | none => rw [opened] at found; cases found
     | some o =>
@@ -121,5 +121,62 @@ theorem paired_input {R : Reader} {src : SourceProgram} {f : SourceFn} {p : SPt}
     cases a
     all_goals first | exact .inl rfl | exact .inr ⟨_, _, _, _, rfl, rfl⟩
   · exact .inr ⟨e, acts, _, h', rfl, rfl⟩
+
+/-- Compare the two states in program order. The temporary transfer
+supplies states for all join arms, including arms dropped by the final
+derivation. The header step gets the two summaries separately. -/
+theorem paired_induction {R : Reader} {program : SourceProgram}
+    (accepts : R.Accepts program) (reads : R.Reads program) (hf : f ∈ (R.source program).fns)
+    (hs : List (SPt × HeaderInfo)) (P : SPt → State (R.setting program) → State (R.setting program) → Prop)
+    (step : ∀ p i a b,
+      let lookup := fun q =>
+        ((buildFn (R.params program) (R.stateParams program) (R.source program) f []).statesWith hs).lookup q
+      lookup p = some a → R.stateAt program p = some b →
+      transfer (R.setting program) (fun _ _ => false) lookup i = some a →
+      transfer (R.setting program) (R.derives program) (R.stateAt program)
+        (SymCode.into (R.symbolic program) p) = some b →
+      (i = SymCode.into (R.symbolic program) p ∨ ∃ e acts h h',
+        i = .header e acts h ∧ SymCode.into (R.symbolic program) p = .header e acts h') →
+      (∀ d ∈ i.deps, ∃ t u, lookup d = some t ∧ R.stateAt program d = some u ∧ P d t u) → P p a b) :
+    ∀ p a, ((buildFn (R.params program) (R.stateParams program) (R.source program) f []).statesWith hs).lookup p =
+      some a → ∃ b, R.stateAt program p = some b ∧ P p a b := by
+  let lookup := fun q =>
+    ((buildFn (R.params program) (R.stateParams program) (R.source program) f []).statesWith hs).lookup q
+  let holds := fun p => ∀ a, lookup p = some a → ∃ b, R.stateAt program p = some b ∧ P p a b
+  have order := ordered R program accepts reads
+  have all : ∀ (post pre : List SPt), SymCode.order (R.symbolic program) = pre ++ post →
+      (∀ p ∈ pre, holds p) → ∀ p ∈ SymCode.order (R.symbolic program), holds p := by
+    intro post
+    induction post with
+    | nil =>
+      intro pre eq prior
+      rw [eq, List.append_nil]
+      exact prior
+    | cons p tail ih =>
+      intro pre eq prior
+      refine ih (pre ++ [p]) (by rw [eq]; simp) ?_
+      intro q mem
+      rcases List.mem_append.mp mem with early | here
+      · exact prior q early
+      have equal : q = p := List.mem_singleton.mp here
+      subst p
+      intro a atInput
+      obtain ⟨b, atPoint, i, made, same⟩ := paired_input (hs := hs) accepts reads hf atInput
+      have final := FormsProof.state_made (derives := R.derives program) (p := q) order atPoint
+      refine ⟨b, atPoint, step _ _ _ _ atInput atPoint made final same ?_⟩
+      intro d dep
+      obtain ⟨t, atDep⟩ := transfer_inputs made d dep
+      have old : d ∈ (SymCode.into (R.symbolic program) q).deps := by
+        rcases same with direct | ⟨e, acts, h, h', first, second⟩
+        · rw [← direct]; exact dep
+        rw [first] at dep
+        rw [second]
+        exact dep
+      obtain ⟨u, found, ok⟩ := prior d (order.2.1 pre q tail eq d old) t atDep
+      exact ⟨t, u, atDep, found, ok⟩
+  intro p a atInput
+  obtain ⟨b, atPoint, _⟩ := paired_input (hs := hs) accepts reads hf atInput
+  have here := (states_fed (R.symbolic program) (R.derives program) p b atPoint).1
+  exact all _ [] rfl (by simp) p here a atInput
 
 end Kernel.ReferentVersions.HeaderOrigins
