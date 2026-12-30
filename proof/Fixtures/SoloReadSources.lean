@@ -194,3 +194,31 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     b.recorded_path right chosen second records before extend⟩
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel
+
+/-- Reaching an already described loop again cannot replace a prior
+header by the holder's current contents. -/
+example {L : Ledger} {w : RefFlow} {f : Frame SourcePt} {key r : String}
+    {loop : SPos} {rs : List String} {e : LastBound}
+    (header : (w.reads.stepAt w.names (w.nodeAt f.point)).header = some (loop, rs))
+    (holder : rs.find? (fun x => targetName loop x == key) = some r)
+    (same : (L.now w.reads f.act r).target.loop = some loop)
+    (prior : L.headers f.act key = some e)
+    (different : L.now w.reads f.act r ≠ e) :
+    (L.leave w f).headers f.act key ≠ some (L.now w.reads f.act r) := by
+  rw [Ledger.header_repeat header holder same, prior]
+  exact fun eq => different (Option.some.inj eq).symm
+
+example {L : Ledger} {w : RefFlow} {f : Frame SourcePt} {key r : String}
+    {loop : SPos} {rs : List String} {e : LastBound}
+    (header : (w.reads.stepAt w.names (w.nodeAt f.point)).header = some (loop, rs))
+    (holder : rs.find? (fun x => targetName loop x == key) = some r)
+    (binding : L.refs f.act r = some e) (changed : e.target.loop ≠ some loop)
+    (offset : e.values[0]? = some (some 9)) :
+    ((L.leave w f).headers f.act key).bind (fun x => x.values[0]?.join) = some 9 := by
+  rw [Ledger.header_rebound header holder binding changed]
+  exact congrArg Option.join offset
+
+end SoloReadSources
