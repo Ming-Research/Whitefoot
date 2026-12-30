@@ -105,10 +105,22 @@ private def byParameter (owes : List String) : Prog := windowed "a window by a p
 
 #eval report "windows" [cycle, byVariable, byParameter ["  requires r^.len < r^.cap;"]]
 
--- The second element taken is not the first. That it is the one placed shows in
--- what the state evaluates to at the run, and no derivation reads it yet
--- (`State.oneValue`).
+private def twoSlots : Prog :=
+  let slot := Ty.prelude "Slots" [u8] [.lit 2]
+  { what := "the last of two filled slots", env := ends 0 9
+    picks := [("slots_new", [u8], [.lit 2]), ("place_back", [slot, u8], []),
+      ("place_back", [slot, u8], []), ("take_back", [slot, u8], [])]
+    text := text [] ["  let w = slots_new::<u8, 2>();", placeOf "&w" "7_u8", placeOf "&w" "9_u8",
+      "  let x = take_back(window: &w);", exits "x"]
+    tys := owned ["w"] slot ++ owned ["x"] u8 }
+
+#eval report "last filled slot" [twoSlots]
+#guard derivesAt cycle [3] "x" 7
+#guard derivesAt cycle [5] "y" 9
 #guard !derivesAt cycle [5] "y" 7
+#guard derivesAt byVariable [4] "x" 7
+#guard derivesAt twoSlots [4] "x" 9
+#guard !derivesAt twoSlots [4] "x" 7
 
 #eval FirstCaseCorners.expectNone "windows without room or elements" <|
   refusedFor (byParameter []) "a requirement at" ++

@@ -50,7 +50,7 @@ def cases : List (String × (Bool × Bool × Bool × Nat × Nat × Nat)) := [
   ("take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)", (true, true, true, 0, 0, 0)),
   ("spawn take(x: v[s.lo..s.hi][s.k..s.top].len, token: move s.token)", (true, true, true, 1, 0, 0)),
   ("look(at: &v[s.k], token: move s.token)", (true, true, true, 0, 0, 0)),
-  ("look(at: &v[s.lo..s.hi][s.k], token: move s.token)", (true, false, true, 0, 1, 0)),
+  ("look(at: &v[s.lo..s.hi][s.k], token: move s.token)", (true, true, true, 0, 0, 0)),
   ("peek(run: &v[s.lo..s.hi], token: move s.token)", (true, true, true, 0, 0, 0)),
   ("peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)", (true, false, true, 0, 1, 0))]
 
