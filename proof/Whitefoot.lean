@@ -1192,6 +1192,10 @@ import Whitefoot.CallProof.RowSources
 import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallProof.RowCovered
 import Whitefoot.CallProof.MemberTrace
+import Whitefoot.CallProof.WriteContributions
+import Whitefoot.CallProof.WriteCover
+import Whitefoot.CallProof.WriteCopies
+import Whitefoot.CallProof.WriteTurns
 import Whitefoot.CallProof.AccessBlocks
 import Whitefoot.CallProof.AccessTurns
 import Whitefoot.CallProof.MemberPairs
