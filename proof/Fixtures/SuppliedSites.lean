@@ -258,6 +258,17 @@ def execution (takeSite : Bool) : Option Bool := do
 #guard execution false == some true
 #guard execution true == some true
 
+/-- Run the same member and ordinary schedules without converting
+points to CallPoint. The append has to reach the caller's wrapped slot. -/
+private def sourceExecution (takeSite : Bool) : Option Bool := do
+  let env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => takeSite }
+  let l ← CallForms.link ringProgram.1 ringProgram.2 [] env
+  let c := siteCodeOf { source := l.src, params := l.prm }
+  return observe c env takeSite 200 false false (Machine.start c)
+
+#guard sourceExecution false == some true
+#guard sourceExecution true == some true
+
 /-- Inspect the parent immediately before it launches the append. With no
 offsets or current targets the valuation and header lookup are unused. -/
 private def appendLaunch (code : LinkedCode SourcePt) (sites : SiteCode) (env : Env) :
