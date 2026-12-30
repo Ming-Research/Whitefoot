@@ -114,6 +114,38 @@ theorem shared_context {base : Source} {calls : List ((String × Nat) × CallNam
   cases Option.some.inj read
   exact ⟨rfl, List.mem_cons_self⟩
 
+/-- For the pure constructor the empty row always projects. Exhibit
+the declaration as well as its entry obligations so a missing lookup
+cannot discharge the context check. -/
+theorem shared_declared {base : Source} {calls : List ((String × Nat) × CallName)}
+    (linked : sourceDefinitions inv inputs apps = some c.definitions)
+    {i : Nat} {app : Application} {sel : Specialization}
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    {p : BoundaryParam Ty} {result : Ty}
+    (creator : sel.fn.name = "shared_new") (params : sel.fn.boundary.params = [p])
+    (owned : p.mode = .owned) (results : sel.fn.boundary.results = [result])
+    (empty : sel.fn.boundary.row = []) (contract : sel.contract.params = [p.name])
+    (prm : RowParams) {src : Source} (source : src = sourceWithDefinitions c.definitions base calls) :
+    ∃ d, (siteStateParams src prm).declared app.id = some d ∧
+      (d.sig app.id).ctx.exchange = false ∧ (p.name, MT.owned p.type) ∈ (d.sig app.id).ctx.params := by
+  let constants := sel.consts.flatMap fun a => (constTerm a).names
+  let decl : LinkedDecl := {
+    params := [(p.name, p.mode, p.type)], results := [result], waits := sel.fn.boundary.waits,
+    effects := [], contract := sel.contract, operation := some sel.fn.name, consts := constants,
+    hostName := if sel.fn.host then some app.id else none }
+  have projected : linkedDecl { sel.fn with name := app.id } sel.contract (some sel.fn.name) constants =
+      some decl := by
+    simp [linkedDecl, empty, projectedRow, params, results, contract, guard, decl]
+  have lookup : src.linked.lookup app.id = some decl := by
+    rw [source]
+    exact declaration_at linked index chosen projected base calls
+  have existsDecl : ∃ d, (siteStateParams src prm).declared app.id = some d := by
+    simp only [siteStateParams, lookup, decl]
+    exact ⟨_, rfl⟩
+  obtain ⟨d, read⟩ := existsDecl
+  exact ⟨d, read, shared_context linked index chosen projected creator params owned results source read⟩
+
 theorem marked_iff :
     (c.layout src).supplied pt = some name ↔
       ∃ row, suppliedRow? c.definitions pt = some (name, row) := by
