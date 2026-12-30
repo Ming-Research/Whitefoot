@@ -87,7 +87,7 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
       ∃ st es cs next ka kb,
         ∃ left : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next a.strand ka,
         ∃ right : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next b.strand kb,
-        ka.index = k ∧ kb.index = l ∧ Entry a.first a.strand ka ∧ Entry b.first b.strand kb ∧
+        ka.index = k ∧ kb.index = l ∧ MemberEntry.Entry a.first a.strand ka ∧ MemberEntry.Entry b.first b.strand kb ∧
         (LaunchInputs w src start received cut.run left → BirthValues w src start received cut.run left) ∧
         (LaunchInputs w src start received cut.run right → BirthValues w src start received cut.run right) :=
   a.paired prior b w accepted base

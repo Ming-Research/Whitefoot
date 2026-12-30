@@ -2,6 +2,7 @@ import Whitefoot.SoloOffsets
 import Whitefoot.CallProof.Climb
 import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.SafetyProof.MemberLaunch
+import Whitefoot.SafetyProof.LaunchValues
 
 /-! # Reading a member on a chosen launch history [PAR-1, PAR-2] -/
 
@@ -141,5 +142,55 @@ theorem extend_pair (a : Visit c env (ms j) f k p h) (prior : SelectedPrefix c e
   exact step
 
 #print axioms extend_pair
+
+end Kernel.SoloOffset.Visit
+
+namespace Kernel.SoloOffset.Visit
+open CallProof MemberEntry
+
+private theorem indexed_at {c : Started SiteCode} {env : Env} {path : Nat → Machine SourcePt}
+    {j : Nat} {m : Machine SourcePt} {f : Frame SourcePt} {k : Nat} {p : SitePlace} {h : Ledger}
+    (a : Visit c env m f k p h) (run : RunTo c env path (j+1))
+    (atCut : path j = m) (first : a.first = path (j+1)) :
+    ∃ (key : MemberKey) st es cs next, key.index = k ∧ MemberEntry.Entry a.first a.strand key ∧
+      MemberLaunch c env path (j+1) j st f es cs next a.strand key := by
+  subst m
+  exact a.indexed run (Nat.lt_succ_self j) first
+
+/-- Both installations use the very same launch row. Each side needs
+only the preparation and origins for its own indexed entry. -/
+theorem paired {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {permits : HostPermits} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+    {j : Nat} {f : Frame SourcePt} {p q : SitePlace} {h : Ledger} {k l : Nat}
+    (prior : SelectedPrefix (R.started src start received) env ms ss j)
+    (a : SoloOffset.Visit (R.started src start received) env (ms j) f k p h)
+    (b : SoloOffset.Visit (R.started src start received) env (ms j) f l q h)
+    (w : Witness R) (accepted : R.Accepts src) (base : R.TrustedBase permits src env start) :
+    ∃ path choices, ∃ cut : SelectedPrefix (R.started src start received) env path choices (j+1),
+      (∀ i ≤ j, path i = ms i) ∧ (∀ i < j, choices i = ss i) ∧
+      a.first = path (j+1) ∧ b.first = path (j+1) ∧
+      ∃ st es cs next ka kb,
+        ∃ left : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next a.strand ka,
+        ∃ right : MemberLaunch (R.started src start received) env path (j+1) j st f es cs next b.strand kb,
+        ka.index = k ∧ kb.index = l ∧ MemberEntry.Entry a.first a.strand ka ∧ MemberEntry.Entry b.first b.strand kb ∧
+        (LaunchInputs w src start received cut.run left → BirthValues w src start received cut.run left) ∧
+        (LaunchInputs w src start received cut.run right → BirthValues w src start received cut.run right) := by
+  obtain ⟨path, choices, cut, history, selection, first, second⟩ := a.extend_pair prior b
+  have atCut := history j (Nat.le_refl _)
+  obtain ⟨ka, st, es, cs, next, ia, ea, left⟩ := indexed_at a cut.run atCut first
+  obtain ⟨kb, st', es', cs', next', ib, eb, right⟩ := indexed_at b cut.run atCut second
+  obtain ⟨x, _, _, ⟨_, xs⟩, _, _, row⟩ := left.site
+  obtain ⟨y, _, _, ⟨_, ys⟩, _, _, row'⟩ := right.site
+  have same := ((FrameReach.struct_reaches (cut.run.started (Nat.le_succ j))).apart
+    st (List.mem_of_find?_eq_some x) st' (List.mem_of_find?_eq_some y)
+    f.act (List.mem_append_left _ (head_framed xs))).1 f.act
+    (List.mem_append_left _ (head_framed ys)) rfl
+  rw [same] at x
+  cases Option.some.inj (x.symm.trans y)
+  cases row.symm.trans row'
+  exact ⟨path, choices, cut, history, selection, first, second, _, _, _, _, ka, kb, left, right,
+    ia, ib, ea, eb, launchValues w accepted base cut.run left, launchValues w accepted base cut.run right⟩
+
+#print axioms paired
 
 end Kernel.SoloOffset.Visit
