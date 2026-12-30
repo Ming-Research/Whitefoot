@@ -116,7 +116,7 @@ private theorem return_list {u n : Machine P} {env : Env} {st : Strand P}
   have first : StepUses.Lists u ((u.emit st.id (activationEnd u f.act)).dropActivation f.act)
       (activationEnd u f.act) := (StepUses.Lists.emit u st.id _ record).same rfl
   have recs : ((u.emit st.id (activationEnd u f.act)).dropActivation f.act).record = true :=
-    (Machine.emit_record _ _ _).trans record
+    (Machine.emit_record u st.id (activationEnd u f.act)).trans record
   have silent : (activationEnd u f.act).filterMap access? = [] := by
     unfold activationEnd
     split <;> rfl
