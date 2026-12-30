@@ -212,7 +212,7 @@ theorem supplied_actual (well : t.WellFormed = true)
   have installed := supply ⟨input, u.root, time⟩ mem
   have equal : other.held = .owned W := by
     have got : (⟨input, u.root, time⟩ : ReadInput).content σ f = some (.owned W) := by
-      simp [ReadInput.content, lookup, valid, referent, stored]
+      simp [ReadInput.content, lookup, valid, referent, stored, guard]
     exact Option.some.inj (supplied.symm.trans (installed.trans got))
   unfold ReadUse.Agrees at agrees
   rw [timeOf, mapped] at agrees
@@ -245,5 +245,48 @@ theorem supplied_actual (well : t.WellFormed = true)
       ⟨⟨n, hn, name, (Option.some.inj typeOf).symm, sv, kind⟩, held⟩, ?_⟩
     unfold typedHeld at fits
     exact (Bool.and_eq_true_iff.1 fits).2
+
+end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof
+
+variable {σ : StateSetting} {t s : State σ} {actual input : String}
+
+theorem inputKey_spec (key : inputKey t actual = some input) : InputAt t actual input := by
+  unfold inputKey at key
+  split at key
+  · next name ty found =>
+    obtain ⟨mem, eq⟩ := node?_mem found
+    change name = actual at eq
+    subst name
+    cases key
+    exact .own ty rfl mem
+  · next name ts ty found =>
+    obtain ⟨mem, eq⟩ := node?_mem found
+    change name = actual at eq
+    subst name
+    cases key
+    exact .alternatives ty ts rfl mem
+  · next name ts x ty found =>
+    obtain ⟨mem, eq⟩ := node?_mem found
+    change name = actual at eq
+    subst name
+    split at key
+    · next inner src own =>
+      obtain ⟨node, eq⟩ := node?_mem own
+      change inner = x at eq
+      subst inner
+      cases key
+      exact .guarded ty src ts mem node
+    · contradiction
+  · contradiction
+
+theorem InputAt.grow (origin : InputAt t actual input) (grow : Grow t s) : InputAt s actual input := by
+  cases origin with
+  | own ty same node => exact .own ty same (grow.mem _ node)
+  | alternatives ty ts same node => exact .alternatives ty ts same (grow.mem _ node)
+  | guarded ty src ts node source => exact .guarded ty src ts (grow.mem _ node) (grow.mem _ source)
 
 end Kernel.ContractMeasures

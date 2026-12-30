@@ -27,6 +27,19 @@ structure Binding where
   label : String
   checked : String
 
+/-- Follow only the wrappers installed for an independent observation.
+A guard on a single target names the input underneath it. A guard over
+alternatives receives its own input. -/
+def inputKey (st : State σ) (actual : String) : Option String :=
+  match st.node? actual with
+  | some ⟨_, .val .own, _⟩ => some actual
+  | some ⟨_, .val (.guarded _ none), _⟩ => some actual
+  | some ⟨_, .val (.guarded _ (some x)), _⟩ =>
+    match st.node? x with
+    | some ⟨_, .val .own, _⟩ => some x
+    | _ => none
+  | _ => none
+
 /-- Only independent observations need checking. The original formal's
 own direct read and a range's captured length already have their source. -/
 def prepareOne (st : State σ) (m : ReadMap) (entry : String → Option String)
