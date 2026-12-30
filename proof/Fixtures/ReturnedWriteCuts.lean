@@ -113,6 +113,30 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation
     typedHeld σ (.owned w) el = true :=
   returned_indexed_slot ret formal cap root type mode seen elem slot found
 
+-- The caller names individual indices. No whole observation or
+-- per-slot observation membership is provided by the application.
+example {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+    {info : CallInfo σ} {r old new : String} {d : FormalReads} {ty : σ.Ty}
+    {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {last : Store} {base : RunBase} {es keys : List Place} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (next : (callWritten σ st info).rootVer r = some new)
+    (changed : contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old)
+    (indexed : ∀ row ∈ d.writes, ∃ x, row = { path := [.index x] })
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (stored : ∀ z ∈ es, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true) :
+    ReferentThere σ b.store ty (.range base es keys) :=
+  S.returned_indexed_range laws selected formed cover ret before formal cap root type next changed
+    indexed atEnd stored
+
+#print axioms Kernel.ReferentVersions.RowStart.returned_indexed_range
 #print axioms Kernel.ReferentVersions.returned_indexed_slot
 #print axioms Kernel.ReferentVersions.returned_observed_slot
 #print axioms Kernel.ReferentVersions.RowStart.changed_range
