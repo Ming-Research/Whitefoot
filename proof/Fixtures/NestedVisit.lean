@@ -1,3 +1,4 @@
+import Whitefoot.MachineKeyProof
 import Whitefoot.CallProof.LocalHistory
 import Fixtures.StatementCover
 import Whitefoot.SafetyProof.Contexts
@@ -20,13 +21,42 @@ def ClosedBeforePut (c : Started SiteCode) (env : Env) (last : Machine SourcePt)
       (∀ w u, states w u → ∀ v, (stepBy c env.solo u w).map Machine.forget = some v → states w v) ∧
       ∀ w u, states w u → standsAt w "main" later u = false
 
-/-- A detected repeat gives a closed set only after restoring both
-machines. The restoration premise is on the isolated continuation from
-birth, which need not be an ordinary run from the program entry. -/
-theorem probe_closed {birth : Machine SourcePt} {fuel : Nat}
-    {hdr : SourcePt → ActId → Atomic} {walk : Owned → List ObjId}
-    (restore : ∀ u, Reaches c env.solo birth u → u.fixUp hdr walk = u)
-    (path : Reaches c env.solo birth m) (looped : soloProbe c env y fuel m = some false) :
+/-- Check the two machines themselves. No equality of release functions
+across unrelated rows or reachability in a different environment is needed. -/
+theorem plain_fixed (hdr : SourcePt → ActId → Atomic) (walk : Owned → List ObjId)
+    (plain : plainCycle m = true) : m.fixUp hdr walk = m := by
+  obtain ⟨empty, all⟩ := Bool.and_eq_true_iff.mp plain
+  have walks : m.walks = [] := List.isEmpty_iff.mp empty
+  have strands : m.strands.map (MachineKey.strand hdr walk) = m.strands := by
+    refine (List.map_congr_left (g := id) ?_).trans (List.map_id _)
+    intro x mem
+    have test := List.all_eq_true.mp all x mem
+    obtain ⟨both, mode⟩ := Bool.and_eq_true_iff.mp test
+    obtain ⟨queue, result⟩ := Bool.and_eq_true_iff.mp both
+    have pending : x.pending = [] := List.isEmpty_iff.mp queue
+    have none_ : x.resultRelease = none := Option.isNone_iff_eq_none.mp result
+    have kept : MachineKey.mode hdr x.frames x.mode = x.mode := by
+      cases h : x.mode <;> rw [h] at mode
+      case atomic => cases mode
+      all_goals cases x.frames <;> rfl
+    have hp : x.pending.map (MachineKey.pending walk) = x.pending := by rw [pending]; rfl
+    have hr : x.resultRelease.map (fun _ => walk) = x.resultRelease := by rw [none_]; rfl
+    simp only [MachineKey.strand, kept, hp, hr, id]
+  have hw : (m.walks.map fun e => (e.1, walk)) = m.walks := by rw [walks]; rfl
+  simp only [Machine.fixUp, strands, hw]
+
+/-- A key ignores the implementation of an object walk. Even matching
+object ids never suffice for this cycle check when walks are present. -/
+example (id : ObjId) (walk : Owned → List ObjId) :
+    plainCycle { m with walks := [(id, walk)] } = false := rfl
+
+example (x : Strand SourcePt) (walk : Owned → List ObjId) :
+    plainCycle { m with strands := [{ x with resultRelease := some walk }] } = false := by
+  simp [plainCycle]
+
+#print axioms plain_fixed
+
+theorem probe_closed {fuel : Nat} (looped : soloProbe c env y fuel m = some false) :
     ∃ states : List (Machine SourcePt), m.forget ∈ states ∧
       (∀ u ∈ states, ∀ v, (stepBy c env.solo u y).map Machine.forget = some v → v ∈ states) ∧
       ∀ u ∈ states, standsAt y "main" later u = false := by
@@ -40,7 +70,6 @@ theorem probe_closed {birth : Machine SourcePt} {fuel : Nat}
       cases edge : stepBy c env.solo m y with
       | none => simp [soloProbe, here, edge] at looped
       | some u =>
-        have next := path.tail (s := .strand y) edge
         have unique : ∀ v, (stepBy c env.solo m.forget y).map Machine.forget = some v →
             v = u.forget := by
           intro v eq
@@ -48,9 +77,11 @@ theorem probe_closed {birth : Machine SourcePt} {fuel : Nat}
           exact (Option.some.inj eq).symm
         cases repeat_ : spinRepeat y m u with
         | true =>
-          have key := (Bool.and_eq_true_iff.mp repeat_).2
-          have eq := fixUp_of_sameKeyB hdr walk key
-          rw [fixUp_forget, fixUp_forget, restore m path, restore u next] at eq
+          obtain ⟨checked, key⟩ := Bool.and_eq_true_iff.mp repeat_
+          obtain ⟨first, right⟩ := Bool.and_eq_true_iff.mp checked
+          have left := (Bool.and_eq_true_iff.mp first).2
+          have eq := fixUp_of_sameKeyB c.code.headerAt Owned.handles key
+          rw [plain_fixed _ _ left, plain_fixed _ _ right] at eq
           refine ⟨[m.forget], List.mem_singleton.mpr rfl, ?_, ?_⟩
           · intro w mem v step
             rw [List.mem_singleton.mp mem] at step
@@ -61,7 +92,7 @@ theorem probe_closed {birth : Machine SourcePt} {fuel : Nat}
         | false =>
           have rest : soloProbe c env y fuel u = some false := by
             simpa [soloProbe, here, edge, repeat_] using looped
-          obtain ⟨states, first, closed, absent⟩ := ih next rest
+          obtain ⟨states, first, closed, absent⟩ := ih rest
           refine ⟨m.forget :: states, List.mem_cons_self, ?_, ?_⟩
           · intro w mem v step
             apply List.mem_cons_of_mem
@@ -79,8 +110,7 @@ No particular launch history or first matching child is privileged. -/
 theorem closed_of_probes
     (checks : ∀ b g, Launched c env last k.origin k.site b g →
       ∀ w birth, MemberStarts c env b g k.index w birth →
-        ∃ fuel hdr walk, soloProbe c env w fuel birth = some false ∧
-          ∀ u, Reaches c env.solo birth u → u.fixUp hdr walk = u) :
+        ∃ fuel, soloProbe c env w fuel birth = some false) :
     ClosedBeforePut c env last k := by
   intro b g launched
   let safe := fun (w : StrandId) (u : Machine SourcePt) =>
@@ -89,8 +119,8 @@ theorem closed_of_probes
       ∀ t ∈ states, standsAt w "main" later t = false
   refine ⟨safe, ?_, ?_, ?_⟩
   · intro w birth begins
-    obtain ⟨fuel, hdr, walk, looped, restore⟩ := checks b g launched w birth begins
-    exact probe_closed restore (.refl _) looped
+    obtain ⟨_, looped⟩ := checks b g launched w birth begins
+    exact probe_closed looped
   · rintro w u ⟨states, mem, closed, miss⟩ v edge
     exact ⟨states, closed u mem v edge, closed, miss⟩
   · rintro w u ⟨_, mem, _, miss⟩
@@ -105,9 +135,8 @@ theorem closed_of_launches
     (checks : ∀ b g, Launched c env last k.origin k.site b g →
       ∀ st entries cells next after, AtSite c b st g entries cells next →
         stepAt c env b (.strand st.id) = some after →
-        ∃ fuel hdr walk,
-          soloProbe c env (g.origin ++ [(b.counts g.origin).started + k.index]) fuel after = some false ∧
-          ∀ u, Reaches c env.solo after u → u.fixUp hdr walk = u) :
+        ∃ fuel,
+          soloProbe c env (g.origin ++ [(b.counts g.origin).started + k.index]) fuel after = some false) :
     ClosedBeforePut c env last k := by
   apply closed_of_probes
   intro b g launched w birth born
@@ -240,16 +269,29 @@ theorem closed_of_outer {b after : Machine SourcePt} {st : Strand SourcePt}
     (edge : stepAt c env b (.strand st.id) = some after)
     (only : ∀ src w, stepAt c env b src = some w → w = after)
     (origin : f.origin = k.origin) (count : (b.counts k.origin).sites = k.site)
-    {fuel hdr walk}
-    (probe : soloProbe c env (f.origin ++ [(b.counts f.origin).started + k.index]) fuel after = some false)
-    (restore : ∀ u, Reaches c env.solo after u → u.fixUp hdr walk = u) :
+    {fuel}
+    (probe : soloProbe c env (f.origin ++ [(b.counts f.origin).started + k.index]) fuel after = some false) :
     ClosedBeforePut c env last k := by
   apply closed_of_launches
   intro d g launch actor _ _ _ post _ issued
   obtain ⟨rfl, rfl⟩ := unique_outer (k := k) prefix site edge only origin count launch
   rw [only _ _ issued]
-  exact ⟨fuel, hdr, walk, probe, restore⟩
+  exact ⟨fuel, probe⟩
 
+/-- Connect the executable prefix and loop checks at the exact same
+batch. The endpoint may be either the ordinary successor or child birth. -/
+theorem closed_of_firstBatch {b after : Machine SourcePt} {st : Strand SourcePt}
+    {f : Frame SourcePt} {entries cells next} {steps fuel : Nat}
+    (batch : firstBatch c env steps (Machine.start c) = some (b, after))
+    (site : AtSite c b st f entries cells next)
+    (edge : stepAt c env b (.strand st.id) = some after)
+    (origin : f.origin = k.origin) (count : (b.counts k.origin).sites = k.site)
+    (probe : soloProbe c env (f.origin ++ [(b.counts f.origin).started + k.index]) fuel after = some false) :
+    ClosedBeforePut c env last k := by
+  obtain ⟨prefix, _, only, _⟩ := firstBatch_sound batch
+  exact closed_of_outer prefix site edge only origin count probe
+
+#print axioms closed_of_firstBatch
 #print axioms unique_outer
 #print axioms closed_of_outer
 

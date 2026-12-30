@@ -429,12 +429,15 @@ def code (returns : Bool) : Started SiteCode :=
 
 def later : SPos := [1, 0, 1]
 
-/-- A repeated key in spin is a candidate cycle. The comparison forgets
-walks and needs their restoration proof before it gives equality.
-Neither exhaustion of the search nor a stuck step counts as a cycle. -/
+/-- At a repeat, require that restoring headers and walks changes
+neither projected machine. This control has no atomic or release work. -/
+def plainCycle (m : Machine SourcePt) : Bool :=
+  m.walks.isEmpty && m.strands.all fun x =>
+    x.pending.isEmpty && x.resultRelease.isNone && x.mode.sameB x.mode
+
 def spinRepeat (y : StrandId) (m u : Machine SourcePt) : Bool :=
   (rowFrame? m (.strand y)).any (fun f => f.point.fn == "spin" && f.point.phase == emptyBodyPhase)
-    && m.forget.sameKeyB u.forget
+    && plainCycle m.forget && plainCycle u.forget && m.forget.sameKeyB u.forget
 
 def soloProbe (c : Started SiteCode) (env : Env) (y : StrandId) : Nat → Machine SourcePt → Option Bool
   | 0, _ => none
