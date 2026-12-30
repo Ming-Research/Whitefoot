@@ -191,4 +191,143 @@ theorem viewed {v : View} (cells : WindowCells I t s)
   rw [Option.some.inj (hs.symm.trans (below z n hn low high))]
   exact ⟨inside, view_at view _ inside⟩
 
+private theorem read_all_slots (f : Nat → Option Owned) (n : Nat)
+    (full : ∀ k, k < n → (f k).isSome = true) :
+    ((List.range n).filterMap f).length = n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (full n (Nat.lt_succ_self n))
+    rw [List.range_succ, List.filterMap_append, List.length_append,
+      ih (fun k hk => full k (Nat.lt_succ_of_lt hk))]
+    simp [hx]
+
+/-- Invert the slot map only for an actual physical position. In particular
+a zero-capacity window never needs a positive modulus. -/
+private theorem occupied_iff {h j n c : Nat} (head : h < c) (pos : j < c) (bound : n ≤ c) :
+    (∃ k, k < n ∧ (h + k) % c = j) ↔ (j + c - h) % c < n := by
+  constructor
+  · rintro ⟨k, hk, rfl⟩
+    rwa [rot_inv head (Nat.lt_of_lt_of_le hk bound)]
+  · intro inside
+    refine ⟨_, inside, ?_⟩
+    rw [mod_back head pos]
+    split
+    · rw [show h + (j - h) = j by omega, Nat.mod_eq_of_lt pos]
+    · rw [show h + (j + c - h) = j + c by omega, Nat.add_mod_right, Nat.mod_eq_of_lt pos]
+
+/-- The physical occupancy test of WIN-1 suffices for both counts in
+the row reader. No equality between distinct elements is needed. -/
+theorem viewCore_of_occupied {ss : List (Option Owned)} {n c h : Nat}
+    (size : ss.length = c) (bound : n ≤ c) (head : h = 0 ∨ h < c)
+    (filled : ∀ j, j < c → ((ss[j]?).join.isSome = true ↔ ∃ k, k < n ∧ (h + k) % c = j)) :
+    ∃ v, viewCore n c h ss = some v ∧ v.len = n ∧ v.cap = c ∧ v.head = h := by
+  have logical := read_all_slots (fun k => (ss[(h + k) % max c 1]?).join) n (by
+    intro k hk
+    have pos : 0 < c := by omega
+    rw [show max c 1 = c by omega]
+    exact (filled _ (Nat.mod_lt _ pos)).2 ⟨k, hk, rfl⟩)
+  have physical : ((List.range c).filter fun j => (ss[j]?).join.isSome).length = n := by
+    rcases Nat.eq_zero_or_pos c with zero | pos
+    · rw [show n = 0 by omega, zero]
+      rfl
+    have hh : h < c := by omega
+    refine Eq.trans ?_ (count_rot hh bound)
+    apply congrArg List.length
+    apply filter_congr_mem
+    intro j mem
+    have hj := List.mem_range.mp mem
+    change (ss[j]?).join.isSome = decide ((j + c - h) % c < n)
+    rw [Bool.eq_iff_iff, decide_eq_true_eq, filled j hj, occupied_iff hh hj bound]
+  unfold viewCore
+  have ok : (decide (n ≤ c) && ss.length == c && (h == 0 || decide (h < c))) = true := by
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.or_eq_true]
+    exact ⟨⟨bound, size⟩, head⟩
+  simp only [ok, logical, physical, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+  exact ⟨_, rfl, logical, rfl, rfl⟩
+
+/-- Recover the operation table's input from a fully typed storage.
+A length observation alone does not supply the occupancy premise. -/
+theorem typed_window_view (cells : WindowCells I t s) (typed : I.typed a (.owned t) = true) :
+    (∃ v, (WindowLayout.machine s.isRing).view a = some v) ∧
+    ∀ out, ∃ w, (WindowLayout.machine s.isRing).store a out = some w := by
+  obtain ⟨el, he⟩ := Option.isSome_iff_exists.mp cells.layout.element
+  obtain ⟨parts, e, elem, _⟩ := element_spec (I := I) (t := t) he
+  have agg : ∃ hp tag ps, a = .agg hp tag ps := by
+    obtain ⟨id, ts, cs, fs, rfl⟩ := cells.named
+    exact named_aggregate (I := I) typed (parts_no_handle (by rw [parts, Bool.or_true]))
+  obtain ⟨hp, tag, ps, rfl⟩ := agg
+  have fit : fitsF I.cells ((Owned.agg hp tag ps).size + 1) t (.agg hp tag ps) [] = true := typed
+  simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true,
+    ↓reduceIte, elem, cells.noKey, Bool.and_eq_true] at fit
+  have header := fit.1.2.2
+  simp only [nodeFits, elem, cells.noKey, Option.isNone_some, Bool.false_or, Bool.and_eq_true] at header
+  obtain ⟨shape, _, words⟩ := fit.2
+  obtain ⟨l, c, d, hl, hc, hd, ⟨_, _, d0⟩, _, rfl⟩ := words_there (I := I) (heap := hp) (tag := tag) words
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, sh, st, xs, after, eq⟩ :=
+    letI := Ty.decEq
+    window_form shape
+  cases eq
+  obtain ⟨⟨size, bound, _⟩, test⟩ := (letI := Ty.decEq; window_iff.1 shape)
+  simp only [filledEnd, cells.plain, Bool.false_eq_true, ↓reduceIte] at bound test
+  have desc := header.2
+  simp only [headerFits, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at desc
+  have origin := desc.1.1.2
+  have head : d.toNat = 0 ∨ d.toNat < c.toNat := by
+    rcases origin with rfl | ⟨_, lt⟩ <;> omega
+  have linear : (I.cells.subscript t).reads = false → d.toNat = 0 := by
+    intro no
+    rcases origin with rfl | ⟨yes, _⟩
+    · rfl
+    · rw [no] at yes
+      cases yes
+  have slot : ∀ k, k < l.toNat →
+      (I.cells.subscript t).slot d.toNat c.toNat k = (d.toNat + k) % c.toNat := by
+    intro k hk
+    change (if (I.cells.subscript t).reads then slotOf (some d.toNat) (some c.toNat)
+      else slotOf none none) k = _
+    cases read : (I.cells.subscript t).reads with
+    | true => rfl
+    | false =>
+      rw [linear read, Nat.zero_add, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hk bound)]
+      rfl
+  obtain ⟨v, core, _⟩ := viewCore_of_occupied ((length_toList xs).trans size) bound head (by
+    intro j hj
+    have check := test j hj
+    let filled := (offsets 0 l.toNat).map ((I.cells.subscript t).slot d.toNat c.toNat)
+    have member : j ∈ filled ↔ ∃ k, k < l.toNat ∧ (d.toNat + k) % c.toNat = j := by
+      constructor
+      · intro mem
+        obtain ⟨k, hk, eq⟩ := List.mem_map.mp mem
+        have lt := (mem_offsets.mp hk).2
+        exact ⟨k, lt, (slot k lt).symm.trans eq⟩
+      · rintro ⟨k, hk, rfl⟩
+        exact List.mem_map.mpr ⟨k, mem_offsets.mpr ⟨Nat.zero_le _, hk⟩, slot k hk⟩
+    rw [← member, ← List.contains_iff_mem, get?_toList]
+    cases get : xs.get? j with
+    | none => rw [get] at check; cases check
+    | some x =>
+      rw [get] at check
+      cases x with
+      | none =>
+        change (!filled.contains j) = true at check
+        simp only [Bool.not_eq_true'] at check
+        simp [check]
+      | some x =>
+        change filled.contains j = true at check
+        simp [check])
+  refine ⟨⟨v, ?_⟩, ?_⟩
+  swap
+  · intro out
+    cases s.isRing <;> exact ⟨_, rfl⟩
+  rw [view_split]
+  refine bind_of (a := l.toNat) (Owned.wordAt_number hl)
+    (bind_of (a := c.toNat) (Owned.wordAt_number hc)
+      (bind_of (a := d.toNat) ?_ (bind_of (a := xs.toList) rfl core)))
+  cases ring : s.isRing with
+  | true => exact Owned.wordAt_number hd
+  | false =>
+    rw [linear (cells.ring.trans ring)]
+    rfl
+
 end Kernel.ChapterInput
