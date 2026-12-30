@@ -1,8 +1,8 @@
 import Fixtures.Modules
-import Whitefoot.ViewsProof.Formed
+import Whitefoot.ViewsProof.Typed
 
 /-!
-# Formed references whose source has a reading (#2065)
+# Formed references and calls whose source has a reading (#2065, #2170)
 
 `FormationsRead` asks for one type of chapter 7 for each source type, a run
 reference's element being the run's (`RunCells`). The cells here are chapter
@@ -148,6 +148,84 @@ theorem selected_refused : ¬ FormationsRead tc [one Ty.u8 selected] := fun h =>
   obtain ⟨_, _, read⟩ := event_read h
   have typed := selection_typed (bodies := [one Ty.u8 selected]) (fn := 0) read (by decide +kernel)
   exact absurd typed (by decide +kernel)
+
+/-! ## `let n = get(x: &b);`
+
+The callee takes a reference to one u64 and returns a u64. Changing just
+the parameter to an owned value leaves no reading, for any type mapping. -/
+
+namespace Get
+
+def invoke : Ev Ty := .call 1 [.ref (place "b")] [] ["n"] false
+
+def caller : Body Ty :=
+  { params := [("b", Ty.u64, .own)], locals := [("n", Ty.u64, .own)],
+    nodes := [{ evs := [invoke], succ := [] }] }
+
+def callee (mode : BindMode) : Body Ty :=
+  { params := [("x", Ty.u64, mode)], results := [Ty.u64] }
+
+def context : Context where
+  classOf _ := .other
+  declared path := if path == ["get"] then some (.function ["x"]) else none
+  constOf _ := none
+  integerBound _ := false
+  delivery _ := ""
+
+theorem named : NamedCall ["x"] 1 := by
+  let head := Tree.node "callee" [.leaf ⟨.lower, "get", 0, 3⟩]
+  let arg := Tree.node "atom" [.node "borrow_expr" [.leaf ⟨.oper, "&", 7, 8⟩,
+    .node "place" [.node "pbase" [.leaf ⟨.lower, "b", 8, 9⟩]]]]
+  let field := Tree.node "fieldinit" [.leaf ⟨.lower, "x", 4, 5⟩, .leaf ⟨.punct, ":", 5, 6⟩, arg]
+  exact ⟨context, [head, .leaf ⟨.punct, "(", 3, 4⟩, .node "fieldinit_list" [field],
+    .leaf ⟨.punct, ")", 9, 10⟩], head, rfl, rfl, rfl, rfl⟩
+
+theorem typed : TypedCall id tc caller (callee .ref).params [.ref (place "b")] := by
+  refine ⟨cx, some 0, [("x", .ref (.one Ty.u64))], [], [("x", .borrow borrowB)], {},
+    named, rfl, rfl, rfl, ?_, ?_⟩
+  · intro i x p hx hp
+    cases i <;> simp [callee] at hx hp
+    subst x p
+    exact ⟨by decide +kernel, rfl⟩
+  · intro i w a hw ha
+    cases i <;> simp at hw ha
+    subst w a
+    exact ⟨.ref (.one Ty.u64), formedB, by decide +kernel, by
+      show (place "b").formsRange = false ∧ caller.placeTy tc (place "b") = some Ty.u64
+      decide +kernel⟩
+
+theorem read : CallsRead tc [caller, callee .ref] := by
+  refine ⟨id, runs, ?_⟩
+  intro b hb node hn e he
+  rcases List.mem_cons.mp hb with rfl | hb
+  · obtain rfl := List.mem_singleton.mp hn
+    obtain rfl := List.mem_singleton.mp he
+    intro f cb hf hcb
+    have : 1 = f := Option.some.inj hf
+    subst f
+    have : callee .ref = cb := Option.some.inj hcb
+    subst cb
+    refine ⟨typed, fun _ => ⟨by decide, rfl, ?_⟩⟩
+    intro i d r hd hr
+    cases i <;> simp [callee] at hd hr
+    subst d r
+    exact ⟨.owned Ty.u64, Ty.u64, .own, ⟨by decide +kernel, rfl⟩, by decide +kernel,
+      ⟨by decide +kernel, rfl⟩⟩
+  · obtain rfl := List.mem_singleton.mp hb
+    exact False.elim (List.not_mem_nil hn)
+
+theorem owned_refused : ¬ CallsRead tc [caller, callee .own] := by
+  rintro ⟨ty, cells, events⟩
+  have h := events caller List.mem_cons_self _ List.mem_cons_self invoke List.mem_cons_self
+    1 (callee .own) rfl rfl
+  have call : TypedCall ty tc caller (callee .own).params [.ref (place "b")] := h.1
+  have fits := (typed_call cells call).2 0 (.ref (place "b")) ("x", Ty.u64, .own) rfl rfl
+  exact fits
+
+#print axioms read
+#print axioms owned_refused
+
+end Get
 
 #print axioms borrowed_read
 #print axioms ranged_read
