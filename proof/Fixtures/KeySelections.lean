@@ -264,11 +264,16 @@ private def names_ : List (String × String) :=
   ["s", "table", "twin", "a", "b", "bad", "p", "held", "kept", "again", "far"].map fun x => (x, x)
 
 /-- The atom a one-line program borrows or reads. -/
-private def atomOf (text : String) : Option (Source × Tree) := do
+private def expressionOf (text : String) : Option (Source × Tree) := do
   let src := readSource (← DeclaredPlaces.treeOf s!"fn main() -> result: u64 pure \{\n  let x = {text};\n  return 0_u64;\n}\n")
   let f ← src.fn? "main"
   let rhs ← (← stmtAt f.body [0]).stmt.kids.find? (·.prod == "ordinary_let_rhs")
-  let [atom] := (← rhs.kids.find? (·.prod == "expr")).kids | none
+  let expr ← rhs.kids.find? (·.prod == "expr")
+  return (src, expr)
+
+private def atomOf (text : String) : Option (Source × Tree) := do
+  let (src, expr) ← expressionOf text
+  let [atom] := expr.kids | none
   return (src, atom)
 
 /-- A key takes one block on the source tape. Check success and the exact
@@ -369,6 +374,31 @@ private def afterArgument (ps : List Place) : Option (Bool × Nat × Nat) := do
 #eval OwnFixture.expectEq "a stopped borrow does not reach an empty key in the next argument"
   [afterArgument [], afterArgument [at_ "other"]]
   [some (false, 1, 0), some (true, 1, 1)]
+
+/-- Isolate the evaluation order of an assignment, up to reaching
+its target. Neither the division nor the empty key needs a read. -/
+private def afterDivision (divisor : Nat) : Option (Bool × Nat × Nat) := do
+  let (src, e) ← expressionOf s!"1_u64 / {divisor}_u64"
+  let (_, atom) ← atomOf "table[&names[0_u64..0_u64]]"
+  let [p] := atom.kids | none
+  let scope := [("table", "table"), ("names", "names")]
+  let x := { types with literal := fun _ => some OwnFixture.cells.word,
+    row := fun op _ _ => if op == "/" then some OwnFixture.cells.word else none }
+  let tape : Tape OwnFixture.T := [some .keyByte]
+  let walk := Walk.evalThen x OwnFixture.cells params src scope "main" 60 e fun _ =>
+    Walk.place x OwnFixture.cells params src scope 60 p
+  let .ok (_, []) := Walk.run walk tape | none
+  let row : Row Unit := withExpr params src act scope 60 e fun _ =>
+    withPlace params src act scope 60 p fun _ => .finish (.goto ())
+  let reached ← match execRow {} row (store {}) [] with
+    | .ok .. => some true
+    | .stuck why => if why == domainFailureText "/" then some false else none
+  let answers := (Row.keyInputs {} row (store {})).map Prod.snd
+  let blocks := KeySite.formations { fn := "main", pos := [0] } act answers (Walk.sites walk tape) []
+  return (reached, answers.length, blocks.length)
+
+#eval OwnFixture.expectEq "a failed division does not form an empty key in its continuation"
+  [afterDivision 0, afterDivision 1] [some (false, 0, 0), some (true, 0, 1)]
 
 private def ran (set : Prelude.KeySet) (text : String) : Option (Row Unit × RowResult Unit) := do
   let (src, atom) ← atomOf text
