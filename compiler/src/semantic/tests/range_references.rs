@@ -152,6 +152,58 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_accepts(source);
 }
 
+fn row_selection(body: &str) -> String {
+    format!(
+        "struct Row {{
+  cells: Array<u64, 3>;
+}}
+
+fn pick(rows: &Array<Row, 2>) -> result: u64 reads(rows) {{
+  {body}
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    )
+}
+
+/// [REF-4, OP-4] Each subscript is relative to the run immediately above it.
+#[test]
+fn ranges_separated_by_an_element() {
+    let source = row_selection("return rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][0_u64];");
+    assert_accepts(source.as_bytes());
+}
+
+#[test]
+fn named_ranges_separated_by_an_element() {
+    let source = row_selection(
+        "let first = &rows^[1_u64..2_u64];
+  let second = &first^[0_u64].cells[1_u64..3_u64];
+  return second^[0_u64];",
+    );
+    assert_accepts(source.as_bytes());
+}
+
+/// [REF-4] The field holds three integers. The second range cannot end at four.
+#[test]
+fn second_range_past_the_selected_field() {
+    let source = row_selection("return rows^[1_u64..2_u64][0_u64].cells[1_u64..4_u64][0_u64];");
+    assert_rule_kind(source.as_bytes(), SemanticRule::Ref4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
+}
+
+/// [OP-4] Offset two exists in the field but lies outside its two-element run.
+#[test]
+fn relative_index_past_the_second_range() {
+    let source = row_selection("return rows^[1_u64..2_u64][0_u64].cells[1_u64..3_u64][2_u64];");
+    assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
+}
+
 /// Both positions of a nested range element path owe their own [OP-4]
 /// judgment. The outer failure is reported before the inner position is
 /// considered, following the source's base-outward evaluation order.
