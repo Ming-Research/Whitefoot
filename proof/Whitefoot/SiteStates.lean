@@ -482,11 +482,11 @@ def siteActs {src : Source} (st : SiteState src) (acts : List (Act (siteStateSet
   acts.foldl siteAct st
 
 /-- Evaluate each edge before its join, header, invariant or call. -/
-def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool)
+def siteTransferRule {src : Source} (derives : SiteState src → Obligation → Bool)
     (lookup : SPt → Option (SiteState src)) (into : Into (siteStateSetting src) SPt) : Option (SiteState src) :=
   let apply (p : SPt) (acts : List (Act (siteStateSetting src))) : Option (SiteState src) :=
     (lookup p).map fun st => siteActs st acts
-  let out : Option (SiteState src) := match into with
+  match into with
     | .entry sig => some (stateAtEntry _ sig)
     | .step p acts => apply p acts
     | .join j f ins => do
@@ -497,7 +497,10 @@ def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool
     | .continuation p before info after =>
       (apply p before).map fun st => siteActs (callContinuation _ st info) after
     | .invariant p acts inv site => (apply p acts).map fun st => State.localInvariant derives st inv site
-  out.map State.readMeasures
+
+def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool)
+    (lookup : SPt → Option (SiteState src)) (into : Into (siteStateSetting src) SPt) : Option (SiteState src) :=
+  (siteTransferRule derives lookup into).map State.readMeasures
 
 def siteStatesOf {src : Source} (c : SrcCode (siteStateSetting src)) (derives : SiteState src → Obligation → Bool) :
     List (SPt × SiteState src) :=

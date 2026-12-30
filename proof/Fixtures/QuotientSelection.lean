@@ -79,7 +79,7 @@ example {src : Source} (c : SrcCode (siteStateSetting src)) (p : SPt) (st : Site
     (f : Fact) (cl : RangeClause) (x : String) (q : Term)
     (hit : siteStateAt c (siteDerivationFor src c) p = some st)
     (mem : f ∈ st.facts) (family : rowFamily f = some (cl, x, q)) :
-    ∃ original extra, QuotientProof.FirstRow c (siteDerivationFor src c) original ∧
+    ∃ original : Fact, ∃ extra : Cond, QuotientProof.FirstRow c (siteDerivationFor src c) original ∧
       f = { original with cond := extra ++ original.cond } ∧
       rowFamily original = some (cl, x, q) := by
   rw [SoloTable.slice_eq] at hit

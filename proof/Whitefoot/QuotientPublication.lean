@@ -1,5 +1,6 @@
 import Whitefoot.StateProof.Growing
 import Whitefoot.QuotientProof
+import Whitefoot.SoloTable
 import Whitefoot.OpMeaning
 
 /-! # Publishing the unsigned division family [OP-17]
@@ -556,5 +557,60 @@ theorem row_introduced {src : Source} (st : SiteState src) (name r : String) (ar
         fun mem => newFact (before_value st name .own (.owned result) source mem)⟩
 
 #print axioms row_introduced
+
+section Table
+
+variable {src : Source} (code : SrcCode (siteStateSetting src))
+  (derive : SiteState src → Obligation → Bool)
+
+/-- An earlier dependency contains the same row up to branch conditions.
+This structural comparison does not say which branch was taken. -/
+def EarlierRow (pre : List SPt) (point : SPt) (fact : Fact) : Prop :=
+  ∃ d ∈ (SymCode.into code point).deps, ∃ s,
+    (SoloTable.prefixTable code derive pre).lookup d = some s ∧
+      ∃ g ∈ s.facts, ∃ extra : Cond, fact = { g with cond := extra ++ g.cond }
+
+/-- A row at the raw output of a particular transfer, with no matching
+row at any of its inputs. The prefix identifies the lookup even when
+the same point occurs more than once. -/
+def FirstRow (fact : Fact) : Prop :=
+  fact.source = .row ∧ ∃ pre point rest, code.order = pre ++ point :: rest ∧
+    ∃ raw, siteTransferRule derive (fun d => (SoloTable.prefixTable code derive pre).lookup d)
+      (SymCode.into code point) = some raw ∧ fact ∈ raw.facts ∧
+        ¬ EarlierRow code derive pre point fact
+
+theorem table_origin {p : SPt} {st : SiteState src}
+    (hit : (siteStatesOf code derive).lookup p = some st)
+    (mem : f ∈ st.facts) (row : f.source = .row) :
+    ∃ original : Fact, ∃ extra : Cond, FirstRow code derive original ∧
+      f = { original with cond := extra ++ original.cond } := by
+  let P := fun (_ : SPt) (s : SiteState src) => ∀ g ∈ s.facts, g.source = .row →
+    ∃ original : Fact, ∃ extra : Cond, FirstRow code derive original ∧
+      g = { original with cond := extra ++ original.cond }
+  refine SoloTable.prefix_induction code derive P ?_ hit f mem row
+  intro pre point rest order out lookup ih made g member source
+  unfold siteTransfer at made
+  obtain ⟨raw, produced, rfl⟩ := Option.map_eq_some_iff.mp made
+  have prior := before_measures source member
+  by_cases earlier : EarlierRow code derive pre point g
+  · obtain ⟨d, dep, s, found, old, present, extra, rfl⟩ := earlier
+    obtain ⟨initial, suffix, first, rfl⟩ := ih d dep s found old present source
+    exact ⟨initial, extra ++ suffix, first, by simp only [List.append_assoc]⟩
+  · exact ⟨g, [], ⟨source, pre, point, rest, order, raw, produced, prior, earlier⟩, rfl⟩
+
+/-- Only families introduced by a raw transfer need a new bounds proof.
+All later copies use that same clause, even through nested joins. -/
+theorem published_table {p : SPt} {st : SiteState src}
+    (hit : (siteStatesOf code derive).lookup p = some st)
+    (initial : ∀ g, FirstRow code derive g → Published [g]) :
+    Published st.facts := by
+  intro fact mem c x q selected
+  obtain ⟨g, extra, first, rfl⟩ := table_origin code derive hit mem (recognized selected).1
+  exact initial g first g List.mem_cons_self c x q selected
+
+#print axioms table_origin
+#print axioms published_table
+
+end Table
 
 end Kernel.QuotientProof

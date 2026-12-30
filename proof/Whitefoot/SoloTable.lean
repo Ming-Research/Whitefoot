@@ -17,7 +17,7 @@ theorem transfer_eq {left right : SPt → Option (SiteState src)}
   cases edge with
   | entry => rfl
   | step p _ | header p _ _ | continuation p _ _ _ | invariant p _ _ _ =>
-    simp only [siteTransfer, same p List.mem_cons_self]
+    simp only [siteTransfer, siteTransferRule, same p List.mem_cons_self]
   | join j fork inputs =>
     have walk : ∀ xs : List (SPt × List (Act (siteStateSetting src))),
         (∀ x ∈ xs, left x.1 = right x.1) →
@@ -31,7 +31,7 @@ theorem transfer_eq {left right : SPt → Option (SiteState src)}
         simp only [List.mapM_cons, each x List.mem_cons_self,
           ih fun y h => each y (List.mem_cons_of_mem _ h)]
     have arms := walk inputs fun x h => same x.1 (List.mem_cons_of_mem _ (List.mem_map_of_mem h))
-    simp only [siteTransfer, same fork List.mem_cons_self, arms]
+    simp only [siteTransfer, siteTransferRule, same fork List.mem_cons_self, arms]
 
 private abbrev Table (src : Source) := List (SPt × SiteState src)
 
@@ -145,20 +145,26 @@ theorem at_point (ordered : SymCode.Ordered c) {p : SPt} (mem : p ∈ c.order) :
   cases siteTransfer derives (fun d => acc.lookup d) (SymCode.into c p) <;>
     simp [List.lookup, fresh]
 
-/-- Induct over successful insertions. A skipped transfer publishes
-nothing. No closure or uniqueness of the point list is needed. -/
-theorem lookup_induction (P : SPt → SiteState src → Prop)
-    (step : ∀ p ∈ c.order, ∀ (lookup : SPt → Option (SiteState src)) st,
+/-- The table just before the next point, including earlier insertions
+at repeated points and skipping precisely the failed transfers. -/
+def prefixTable (pre : List SPt) : List (SPt × SiteState src) :=
+  pre.foldl (add c derives) []
+
+theorem prefix_induction (P : SPt → SiteState src → Prop)
+    (step : ∀ pre p rest, c.order = pre ++ p :: rest → ∀ st,
+      let lookup := fun q => (prefixTable c derives pre).lookup q
       (∀ d ∈ (SymCode.into c p).deps, ∀ s, lookup d = some s → P d s) →
       siteTransfer derives lookup (SymCode.into c p) = some st → P p st)
-    {q : SPt} {s : SiteState src} (hit : siteStateAt c derives q = some s) : P q s := by
-  have walk' (xs : List SPt) (acc : Table src) (sub : ∀ p ∈ xs, p ∈ c.order)
+    {q : SPt} {s : SiteState src} (hit : (siteStatesOf c derives).lookup q = some s) : P q s := by
+  have walk' (xs pre : List SPt) (acc : Table src) (order : c.order = pre ++ xs)
+      (built : acc = prefixTable c derives pre)
       (old : ∀ d t, acc.lookup d = some t → P d t) :
       ∀ d t, (xs.foldl (add c derives) acc).lookup d = some t → P d t := by
-    induction xs generalizing acc with
+    induction xs generalizing pre acc with
     | nil => exact old
     | cons p rest ih =>
-      apply ih (add c derives acc p) (fun d h => sub d (List.mem_cons_of_mem _ h))
+      apply ih (pre ++ [p]) (add c derives acc p) (by simpa only [List.append_assoc, List.singleton_append] using order)
+        (by rw [built]; simp only [prefixTable, List.foldl_append, List.foldl_cons, List.foldl_nil])
       unfold add
       split
       · rename_i t h
@@ -167,12 +173,24 @@ theorem lookup_induction (P : SPt → SiteState src → Prop)
         · subst d
           have eq : t = u := by simpa [List.lookup] using found
           subst u
-          exact step p (sub p List.mem_cons_self) (fun i => acc.lookup i) t (fun i _ => old i) h
+          subst acc
+          exact step pre p rest order t (fun i _ => old i) h
         · have ne : (d == p) = false := by simpa using e
           exact old d u (by simpa [List.lookup, ne] using found)
       · exact old
+  exact walk' c.order [] [] rfl rfl (by simp [List.lookup]) q s hit
+
+/-- Induct over successful insertions. A skipped transfer publishes
+nothing. No closure or uniqueness of the point list is needed. -/
+theorem lookup_induction (P : SPt → SiteState src → Prop)
+    (step : ∀ p ∈ c.order, ∀ (lookup : SPt → Option (SiteState src)) st,
+      (∀ d ∈ (SymCode.into c p).deps, ∀ s, lookup d = some s → P d s) →
+      siteTransfer derives lookup (SymCode.into c p) = some st → P p st)
+    {q : SPt} {s : SiteState src} (hit : siteStateAt c derives q = some s) : P q s := by
   rw [slice_eq] at hit
-  exact walk' c.order [] (fun _ h => h) (by simp [List.lookup]) q s hit
+  refine prefix_induction c derives P ?_ hit
+  intro pre p rest order st lookup ih made
+  exact step p (by rw [order]; simp) lookup st ih made
 
 #print axioms at_point
 #print axioms lookup_induction
