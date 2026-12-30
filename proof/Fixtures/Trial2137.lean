@@ -63,7 +63,7 @@ def run : IO Unit := do
   let once := bumped RangeFactsTesting.Rebound.element "vr" "one"
   let one := (eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0"]
   let two := one.applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g1"]
-  for (label, st) in [("one", once), ("two", twice), ("again", again), ("joined", RangeFactsTesting.joined 2)] do
+  for (label, st) in [("one", once), ("two", twice), ("again", RangeFactsTesting.Rebound.again), ("joined", RangeFactsTesting.joined 2)] do
     measureGoal (label ++ " length") st length
     measureGoal (label ++ " hi i") st (.rel (le (hi (at_ "ws" "i")) (lit 5)))
     measureGoal (label ++ " every") st RangeFactsTesting.Rebound.every
