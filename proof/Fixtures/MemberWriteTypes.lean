@@ -1,4 +1,6 @@
-import Whitefoot.CallProof.MemberRoots
+import Whitefoot.CallProof.MemberFrozen
+import Whitefoot.CallProof.WriteSelection
+import Fixtures.SourceHandles
 
 /-! # External writes of parallel members [PAR-1, PAR-4] -/
 
@@ -21,5 +23,64 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   rcases external_kind_of_origin R lt made program from_ external origin with ⟨_, read⟩ | mutable
   · cases writes.symm.trans read
   · exact mutable
+
+/-- Both accesses are in the same step. Only the lower index is prior. -/
+example : Precedes 3 1 3 2 ∧ ¬ Precedes 3 2 3 1 := by unfold Precedes; omega
+
+example {ms : Nat → Machine SourcePt} {j p : Nat} {y : StrandId} {r : Root} {v : Held}
+    (occupied : (ms j).store.root? r = some v) : ¬ DefinesAt ms j p y r := by
+  intro defn
+  cases occupied.symm.trans defn.1
+
+example {m : Machine SourcePt} {key : String} {q : Place} :
+    ¬ LaunchPlace (fun _ _ => none) (fun t : String => some t) (fun _ _ _ => True) m key q := by
+  rintro ⟨_, _, eq, _⟩
+  cases eq
+
+private def tagged : TypeCells String :=
+  { Probe.SourceHandles.handleCells with variants := fun _ => [["u64"], ["shared"]] }
+
+#guard typeAtPath tagged "choice" (.agg false 0 .nil) [0] == some "u64"
+#guard typeAtPath tagged "choice" (.agg false 1 .nil) [0] == some "shared"
+
+example (r : Root) : RowKept.Protected ⟨r, [1]⟩ ⟨r, [0, 0]⟩ :=
+  RowKept.protect (by simp [Place.covers])
+
+example (r : Root) : ¬ RowKept.Protected ⟨r, [0]⟩ ⟨r, [0, 0]⟩ := by
+  intro safe
+  exact safe ⟨r, [0]⟩ (by simp [Place.covers]) (by decide) (ov_covers_refl _)
+
+/-- Check that the reduced input can discharge the actual handle-view
+boundary, with the same physical reading and type table. -/
+example {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
+    {J : Judges Q} {view : LaunchReading SourcePt Q T}
+    {tc : TypeCells T} {typeOf : Q → Option T} {outside : T → Prop}
+    {rootTy : Machine SourcePt → Root → Option T} {declared : Machine SourcePt → Root → T → Prop}
+    {external : Machine SourcePt → Root → Prop} {listed : Machine SourcePt → Q → Place → Prop}
+    (D : RedirectRows c env J view)
+    (unordered : RowsNameTheirPlaces (P := SourcePt) c env.unordered)
+    (live : LiveRootTypes c env rootTy declared)
+    (types : MemberDeclarationTypes tc typeOf outside rootTy external listed)
+    (places : RowsNameTheirPlaces (P := SourcePt) c env)
+    (counted : HandlesAreCounted (P := SourcePt) c env)
+    (tails : FirstFramesMakeNoTail c env view.views)
+    (grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g)
+    (spared : WritesSpareWords c env view)
+    (localFacts : ∀ ms p, RunTo c env ms p → MemberRows c env J view (ms p) →
+      ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r view ms p ∧
+        LaunchDeclarations c env view rootTy typeOf listed ms p ∧ WriteSources c env r external ms p)
+    (answers : AnswersFollowTypes J tc typeOf outside)
+    (handles : HandlesLieAtHandleTypes c env tc rootTy)
+    (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J view.views)
+    (cells : CellsStandForThemselves c env view.views (physical c view.views (launchDenotes view)))
+    (positions : LaunchWordsApart c env J view.views (physical c view.views (launchDenotes view)))
+    {m : Machine SourcePt} (reach : Reaches c env (Machine.start c) m) (free : ¬ Race m.trace) :
+    let V := viewsAt c view.views m
+    let den := denotesAt c env (physical c view.views (launchDenotes view)) m
+    ViewsTellHandles c env J V den m ∧ LaunchValuesCovered c env J V den m :=
+  siteCode_handleViews answers
+    (D.memberWritesTyped unordered live types places counted tails grounds spared localFacts)
+    handles D.permitted formed read cells positions reach free
 
 end MemberWriteTypes
