@@ -381,6 +381,43 @@ private def takeAtSite (indirect : Bool) : Option (Bool × Bool) := do
 #guard takeAtSite false == some (true, false)
 #guard takeAtSite true == some (false, true)
 
+/-- Stop after the supplied return, before the member finishes or joins.
+The member names the starter's window, but initializes and takes from its
+own copy. The result destination belongs to the member too. -/
+private def memberTake : Option (Owned × List (AccessKind × Place)) := do
+  let w := here "w"
+  let initial := window 2 0 [byte 9]
+  let localWindow := window 2 0 (bytes [1, 2])
+  let env : Env := { overlap := fun _ _ => true }
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+      [{ id := "take", name := "take_back", types := [slotsTy 2, u8] }] fun ds i act =>
+    match ds, i with
+    | _, 0 => .write w (.owned initial) <| .finish
+        (.overlap [(.source 1, [])] [{ cell := w, family := .mark localWindow }] (.source 3))
+    | [d], 1 => .write w (.owned localWindow) <|
+        d.invoke [borrow "w"] (Place.binding act "result") (.source 2)
+    | _, _ => .finish (.ret [.unit])
+  let launched ← stepBy c env (Machine.start c) []
+  let entered ← stepBy c env launched [0]
+  let taken ← stepBy c env entered [0]
+  let act : ActId := ([0], 0)
+  let copy := copyPlace act 0
+  guard (entered.store.get? copy == own localWindow && taken.store.get? w == own initial)
+  guard (taken.store.get? copy == own (window 2 0 [byte 1]))
+  let some (.owned v) := taken.store.get? (Place.binding act "result") | none
+  let [b] := boundaries taken.trace | none
+  guard (b.operation == some .takeBack && b.caller == act && b.direct &&
+    b.operands == [copy] && b.changes == [⟨copy, 1, 0, 2⟩])
+  let accesses := (taken.trace.toList.drop entered.trace.size).filterMap fun e => match e.kind with
+    | .access a => if a.place.root == copy.root || a.place.root == w.root then some (a.kind, a.place) else none
+    | _ => none
+  return (v, accesses)
+
+#guard memberTake.isSome
+#guard let copy := copyPlace ([0], 0) 0
+  memberTake == some (byte 2, [(.read, copy.below [Layout.len]), (.read, copy.below [Layout.cap]),
+    (.read, copy.below [Layout.head]), (.consume, copy.below (Layout.slotPath 1)), (.write, copy.below [Layout.len])])
+
 /-- Check the digest at every event, including intermediate consumptions
 and the retained captures of references no longer valid. -/
 private def prefixAnswers (trace : History) (roots : List Root) : Bool :=
