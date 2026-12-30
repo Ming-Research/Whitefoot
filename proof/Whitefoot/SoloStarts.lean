@@ -2,6 +2,10 @@ import Whitefoot.SiteWithdrawal
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.StartEdges
 import Whitefoot.DescribeProof.Forms.Coded
+import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.CallWrites
+import Whitefoot.StateProof.Extend
+import Whitefoot.StateProof.ReadMap
 
 /-! # Started calls in a solo member [WAIT-3, PAR-1]
 
@@ -78,5 +82,54 @@ theorem stable_solo (prm : RowParams) (src : Source) (f : SourceFn) (path : List
   stable_of_atoms m f.name _ (atomic_solo prm src f path)
 
 #print axioms stable_solo
+
+private theorem projected_formed {σ : StateSetting} {st : State σ} {info : CallInfo σ}
+    (formed : info.formedIn st = true) : info.withoutPosts.formedIn st = true := by
+  simp only [CallInfo.formedIn, Bool.and_eq_true] at formed ⊢
+  refine ⟨?_, ?_, formed.2.2⟩
+  · have args := formed.1
+    simp only [CallInfo.withoutPosts, CallInfo.argumentsFormed, Bool.and_eq_true] at args ⊢
+    obtain ⟨⟨⟨⟨⟨⟨before, _⟩, site⟩, fresh⟩, own⟩, aliases⟩, nodes⟩ := args
+    exact ⟨⟨⟨⟨⟨⟨before, rfl⟩, site⟩, fresh⟩, own⟩, aliases⟩, nodes⟩
+  · unfold CallInfo.clausesFormed
+    rw [Bool.and_eq_true]
+    refine ⟨rfl, List.all_eq_true.mpr ?_⟩
+    rintro ⟨x, c, k⟩ member
+    have none := info.withoutPosts_carried
+    unfold CallInfo.carriedPosts at none
+    rw [List.map_eq_nil_iff, List.filter_eq_nil_iff] at none
+    have absent : ¬ (k == PlaceKind.postcondition) = true := none _ member
+    simp only [bne, Bool.eq_false_iff.mpr absent, Bool.not_false, Bool.true_or]
+
+/-- Compare the arguments in the projected signature. The row, operands
+and writes are unchanged. No read of a dropped clause is needed. -/
+theorem return_without_posts {σ : StateSetting} {st : State σ} {info : CallInfo σ}
+    {a b : ArrivalAt σ} {v : SValuation} {args : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
+    (returned : CallReturned σ st info v a b args result)
+    (apart : callCompared σ st info.withoutPosts v a.store args = true)
+    (passed : ReturnArgs σ st info v args) (typed : ResultEntry σ info result) :
+    ∃ w, CoversUnder σ (callContinuation σ st info.withoutPosts) b w ∧ KeepsInputs st v w ∧
+      contentIn (evalAll σ w (callContinuation σ st info.withoutPosts)) info.result = some result.held ∧
+      CallInputs st info b w := by
+  obtain ⟨same, _, untouched, targets, shown, kept, _, store, constants, ran, agrees⟩ := returned
+  have projected : CallReturned σ st info.withoutPosts v a b args result := by
+    refine ⟨same, apart, untouched, targets, shown, kept, ?_, store, constants, ran, agrees⟩
+    intro s tag clause
+    rw [info.withoutPosts_clauses] at clause
+    cases clause
+  refine StateProof.callContinuationCovered_of readMapMeans callWritesCovered
+    (StateProof.callReadMapAgrees_of transfersExtend tableReads)
+    σ st info.withoutPosts a b v args result laws wf (projected_formed formed) cover projected
+    passed typed ?_ ?_
+  · intro e member
+    change e ∈ ([] : List Ensures) at member
+    cases member
+  · intro s member
+    rw [info.withoutPosts_carried] at member
+    cases member
+
+#print axioms return_without_posts
 
 end Kernel.SiteWithdrawal
