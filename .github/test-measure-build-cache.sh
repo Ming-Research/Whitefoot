@@ -65,7 +65,15 @@ stand_in_clang() {
     echo "stand-in clang version ${STAND_IN_CLANG_VERSION:-1}"
 }
 rustc() {
-    echo "stand-in rustc ${STAND_IN_RUSTC_VERSION:-1}"
+    local dir=$PWD
+    while [ "$dir" != / ]; do
+        if [ -f "$dir/rust-toolchain.toml" ]; then
+            printf 'stand-in rustc %s\n' "$(cat "$dir/rust-toolchain.toml")"
+            break
+        fi
+        dir=$(dirname "$dir")
+    done
+    echo "stand-in rustc revision ${STAND_IN_RUSTC_VERSION:-1}"
 }
 export -f stand_in_clang rustc
 export MEASURE_CLANG=stand_in_clang
@@ -129,6 +137,16 @@ ok
 # 4c. The key moves with the Rust toolchain too.
 [ "$(export STAND_IN_RUSTC_VERSION=2; measure_tree_key "$one")" != "$key_one" ] || die "the key ignores the Rust toolchain"
 [ "$(measure_tree_key "$one")" = "$key_one" ] || die "the same toolchain gave two keys"
+ok
+
+# The caller can be another measurement side with its own Rust pin.
+for side in base candidate; do
+    mkdir -p "$work/$side"
+    printf '[toolchain]\nchannel = "%s"\n' "$side" > "$work/$side/rust-toolchain.toml"
+done
+base_key=$(cd "$work/base" && measure_tree_key "$one" "$three" lib/std/collections/hash_map)
+candidate_key=$(cd "$work/candidate" && measure_tree_key "$one" "$three" lib/std/collections/hash_map)
+[ "$base_key" = "$candidate_key" ] || die "the cache key selects Rust from the caller's tree"
 ok
 
 # 5. A build that did not end is no entry: its call fails and prints no tree, the
