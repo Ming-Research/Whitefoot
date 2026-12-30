@@ -3,6 +3,7 @@ import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.Determinism
 import Whitefoot.EntryHandleTypes
 import Whitefoot.OwnProofs.HostCalls
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SourceCopies
 
@@ -45,6 +46,21 @@ host calls. No realization at the destination is used. -/
 def RealizedBefore (R : SeqRun C P Ty) (z : Machine P) : Prop :=
   PrefixInduction.Before R.code R.env
     (fun u => R.At u ∧ R.RealizesOn (R.UpTo u) (R.Crossed u)) z
+
+/-- For a program without member launches, use the actual steps as
+the ownership run. Even the final edge needs only the realization
+through its source. A serial choice at a site does not by itself give
+MemberFree. -/
+theorem realizedBefore_of_memberFree [PointReading P] {R : Realized C P Ty}
+    (free : R.MemberFree)
+    (past : PrefixInduction.Before R.code R.env (fun u =>
+      RealizesOn (UpTo R.code R.env u) (Crossed R.code R.env u)
+        R.code R.env R.tc R.pr R.prog R.nodeOf R.val) z) :
+    RealizedBefore R.run z := by
+  intro u v src reach step suffix
+  have real := Realized.run_realizesOn free (past u v src reach step suffix)
+  exact ⟨Realized.run_at.mpr reach, real.mono (fun _ => Realized.run_passedBy.mp)
+    (fun _ _ _ => Realized.run_crossed.mp)⟩
 
 variable {table : TypeTable} {number : Ty → Nat} {valid : Ty → Prop} {decision : Ty}
 
