@@ -48,7 +48,7 @@ private theorem words {l h a b m g c d : Nat}
   have head : some (u64V g) = some (u64V h) :=
     (integers (by decide) 2 (by change 2 < 4; decide) 64 false h).mp rfl
   simp [u64V] at len head
-  exact ⟨len.symm, head.symm⟩
+  omega
 
 theorem mixed_rejected :
     ¬ (LevelFrom mixed old [] Layout.slots [0, 0] ∨
@@ -82,6 +82,29 @@ theorem two_origins : PartialOutputs before actual combined := by
     | 0 => exact Iff.rfl
     | 1 => constructor <;> intro eq <;> cases eq
     | _ + 2 => omega
+
+private theorem above_second {w : Owned} {ps xs : Parts} {n : Nat}
+    (node : w = .agg false 0 ps) (count : ps.length = 4)
+    (array : w.at? [Layout.slots] = some (.agg false 0 xs)) (size : xs.length = 2)
+    (element : w.at? [Layout.slots, 1] = some (nested n)) :
+    AbovePath w [Layout.slots, 1, 0] := by
+  intro pre k tail cut
+  match pre with
+  | [] =>
+    cases cut
+    exact ⟨false, 0, ps, by rw [node]; rfl, by rw [count]; decide⟩
+  | [_] =>
+    cases cut
+    exact ⟨false, 0, xs, array, by rw [size]; decide⟩
+  | [_, _] =>
+    cases cut
+    exact ⟨false, 0, .full (u64V n) .nil, element, by change 0 < 1; decide⟩
+  | _ :: _ :: _ :: _ => cases cut
+
+theorem retained_path : AbovePath combined [Layout.slots, 1, 0] := by
+  apply two_origins.above
+  · exact above_second (n := 8) rfl rfl rfl rfl rfl
+  · exact above_second (n := 10) rfl rfl rfl rfl rfl
 
 theorem wrong_slot : ¬ PartialOutputs before actual wrong := by
   intro outputs
