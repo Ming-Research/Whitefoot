@@ -1,4 +1,5 @@
 import Whitefoot.CreationFlow
+import Whitefoot.OwnProofs.MemberRows
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.Prelude.Linked
@@ -277,3 +278,41 @@ theorem createdAs {later : Machine (CallPoint P)} (link : Entry c tc f.point)
   exact ⟨.inr ⟨m, n, s, st, f, _, _, _, _, _, _, _, run, ran, mapped.lookup, rfl, step, path⟩, walk⟩
 
 end Kernel.SuppliedCreation
+
+namespace Kernel.InOrder
+
+variable {C P : Type} [Code C P] {code : C}
+
+/-- The row of an ordinary activation in the member projection has the
+same store and events. Only the points in its control have been lifted. -/
+private theorem own_result {p : P} {a : ActId} {reach : StrandReach} {store out : Store}
+    {events : List RowEvent} {ctl : Control (Point P)}
+    (ran : execRow reach (Code.rowAt (Program.mk code) (Point.own p) a) store [] =
+      .ok out events ctl) :
+    ∃ raw, execRow reach (Code.rowAt code p a) store [] = .ok out events raw ∧
+      ctl = control p none raw := by
+  change execRow reach (row (control p none) (Code.rowAt code p a)) store [] = _ at ran
+  rw [exec] at ran
+  cases eq : execRow reach (Code.rowAt code p a) store [] with
+  | stuck => rw [eq] at ran; cases ran
+  | ok _ _ raw =>
+    rw [eq] at ran
+    cases ran
+    exact ⟨raw, rfl, rfl⟩
+
+/-- A supplied constructor entered above a member keeps its creation and
+private return controls, independently of the caller's saved stack. -/
+theorem creation_flow {entry next : P} {kind : ObjKind} {walk : Owned → List ObjId}
+    (flow : CreationFlow code entry next kind walk) :
+    CreationFlow (Program.mk code) (Point.own entry) (Point.own next) kind walk := by
+  refine ⟨fun eq => flow.distinct (Point.own.inj eq), ?_, ?_⟩
+  · intro a reach store out events ctl ran
+    obtain ⟨raw, done, rfl⟩ := own_result ran
+    obtain ⟨value, rfl⟩ := flow.first a reach store out events raw done
+    exact ⟨value, rfl⟩
+  · intro a reach store out events ctl ran
+    obtain ⟨raw, done, rfl⟩ := own_result ran
+    obtain ⟨value, rfl⟩ := flow.after a reach store out events raw done
+    exact ⟨value, rfl⟩
+
+end Kernel.InOrder

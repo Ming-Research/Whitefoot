@@ -1,6 +1,6 @@
 import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.TypeProof.Storage
-import Whitefoot.OwnProofs.MemberRows
+import Whitefoot.OwnProofs.MemberSource
 
 /-!
 # A linked cell from the call through the release of its word
@@ -53,6 +53,17 @@ example {c : LinkedCode Nat} {i id : Nat} {sel : Specialization}
     (mark : mapping.supplied (.enter i) = some ⟨id, i, true, some (sel.fn.name, param.type)⟩) :
     ObjectEntry c cells mapping (.enter i) :=
   ⟨i, id, sel, instanceName, param, kind, rfl, absent, params, name, op, table, mark⟩
+
+/-- Lift the two controls obtained from this creation, without a
+successful machine step or a source node at either point. -/
+example {c : LinkedCode Nat} {mapping : NodeMap Pt Ty} {p next : Pt}
+    {reach : StrandReach} {act : ActId} {store out : Store} {events : List RowEvent}
+    {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place}
+    (link : ObjectEntry c cells mapping p)
+    (ran : execRow reach (Code.rowAt c p act) store [] =
+      .ok out events (.create kind walk value dest next)) :
+    CreationFlow (InOrder.Program.mk c) (InOrder.Point.own p) (InOrder.Point.own next) kind walk :=
+  InOrder.creation_flow (link.flow ran)
 
 private theorem entryMapped : Mapped points (.enter 0) := ⟨0, 1, rfl, rfl, rfl⟩
 
@@ -139,5 +150,7 @@ private def linkedTrial : Bool :=
 
 #print axioms Kernel.SuppliedCreation.ObjectEntry.flow
 #print axioms Kernel.CreationFlow.at_source
+#print axioms Kernel.InOrder.creation_flow
+#print axioms Kernel.InOrder.Faces.function_at
 
 end CellCreation

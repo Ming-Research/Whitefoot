@@ -281,11 +281,9 @@ theorem reads : t.frames = g :: gs := by
   change stack R.nodeOf st.frames = _
   rw [k.frames, k.shape]
 
-/-- The speaking point retains both ways of looking up a creation type.
-The synthetic points between steps cannot be the head of this stack. -/
-theorem creation_type (kind : ObjKind) :
-    (nodes R.nodeOf).creationType R.prog g.point kind =
-      R.nodeOf.creationType R.prog f.point kind := by
+/-- Projecting a speaking frame keeps the exact supplied instance and phase.
+A synthetic point between steps cannot be the head of this stack. -/
+theorem supplied : (nodes R.nodeOf).supplied g.point = R.nodeOf.supplied f.point := by
   have shape := k.shape
   change push R.nodeOf f (stack R.nodeOf rest) = g :: gs at shape
   rcases k.top with same | ⟨different, ds, cs, entry, b, bs, tail, same⟩
@@ -296,6 +294,17 @@ theorem creation_type (kind : ObjKind) :
     rw [← (List.cons.inj shape).1]
     simp only [represent, entry, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
+
+/-- The declaration used to check a waiting caller is unchanged. -/
+theorem function_at : (nodes R.nodeOf).functionAt g.point = R.nodeOf.functionAt f.point := by
+  unfold NodeMap.functionAt
+  rw [k.node, k.supplied]
+
+theorem creation_type (kind : ObjKind) :
+    (nodes R.nodeOf).creationType R.prog g.point kind =
+      R.nodeOf.creationType R.prog f.point kind := by
+  unfold NodeMap.creationType
+  rw [k.node, k.supplied]
 
 theorem result_eq : (S).result (view u) t g =
     InOrder.result (control f.point (saved R.nodeOf f rest)) (R.result u st f) := by
