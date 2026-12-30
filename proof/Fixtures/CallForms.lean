@@ -661,6 +661,33 @@ private def atomicPicks : List Pick := [("map_new", [u8], []), ("shared_new", [u
 #guard rules (atomicOf " when map_count::<u8>(map: &m)" "    set value^ = 1_u8;")
   (atomicPicks ++ [("map_count", [u8], [])]) == some ["SHARE-2"]
 
+/-- Check only the effect projection here. A read-only row alone
+does not license a repeated evaluation. -/
+private def guardEffects (text : String) (picks : List Pick) (missing : Bool := false) :
+    Option (List (Option Bool)) := do
+  let l ← link text picks
+  let f ← l.src.fn? "main"
+  let g ← f.positions.findSome? fun p => do
+    let stmt ← stmtAt f.body p
+    guard (stmt.stmt.prod == "atomic_stmt")
+    atomicGuard? stmt.stmt
+  let prm := if missing then { l.prm with target := fun _ _ => none } else l.prm
+  return (g.own.filter (·.prod == "call")).map fun c =>
+    guardFunctionWrites? prm l.src f.name c
+
+private def guardRead : String :=
+  (shareNegGuardWrites.replace "writes(value)" "reads(value)").replace
+    "  set value^ = 1_u8;\n  return True();" "  return value^ != 0_u8;"
+
+#guard guardEffects guardRead [("shared_new", [u8], [])] == some [some false]
+#guard guardEffects shareNegGuardWrites [("shared_new", [u8], [])] == some [some true]
+
+private def countGuard : String :=
+  atomicOf " when map_count::<u8>(map: &m) == 0_u64" "    set value^ = 1_u8;"
+
+#guard guardEffects countGuard (atomicPicks ++ [("map_count", [u8], [])]) == some [some false]
+#guard guardEffects countGuard (atomicPicks ++ [("map_count", [u8], [])]) true == some [none]
+
 /-- The same typing with no type an object's state may be. -/
 private def noStates : SourceTyping :=
   { viewTyping with
