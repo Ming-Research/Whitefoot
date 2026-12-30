@@ -107,7 +107,7 @@ theorem runReading {ty : SourceTyping} {prior : ReadOrigins.History}
     simpa only [Machine.asStatements, turn.sites, Bool.false_eq_true, ↓reduceIte] using plain
 
 /-- Use the same indexed history for the saved arguments and the reader.
-Only strict predecessors need ownership edges. The remaining scope
+The remaining scope
 condition refers to the old machine alone. -/
 theorem runReadingAt {Ty : Type} [DecidableEq Ty] {Q : SeqRun (Started SiteCode) SourcePt Ty}
     {ms : Nat → Machine SourcePt} {j : Nat} {ty : SourceTyping}
@@ -116,7 +116,6 @@ theorem runReadingAt {Ty : Type} [DecidableEq Ty] {Q : SeqRun (Started SiteCode)
     (once : ty.SettlesAsRows Q.code.code.base.params Q.code.code.base.source)
     (entry : (Code.entryStart (P := SourcePt) Q.code).Formed)
     (rows : RowsStayLocalIn Q.code Q.env (ms j)) (path : RunTo Q.code Q.env ms j)
-    (edges : EarlierEdges Q ms j)
     {R : Reader} {src : SourceProgram} (step : stepAt Q.code Q.env (ms j) from_ = some u) (ordered : NoneTaken u)
     (ready : Ready ((ms j).asStatements Q.code.code) s f) (run : Q.code.code.launchesRun f.point = true)
     (changed : u.strand? s ≠ (ms j).strand? s)
@@ -136,7 +135,7 @@ theorem runReadingAt {Ty : Type} [DecidableEq Ty] {Q : SeqRun (Started SiteCode)
   have reach := path.started (Nat.le_refl j)
   have before := ordered.before reach (.step _ _ _ from_ step (.refl _))
   have copies := (copiesAndTargets accepts formed texts once entry rows path before
-    (running_of_stepAt step) edges).1
+    (running_of_stepAt step)).1
   exact runReading accepts formed texts once entry rows (PrefixInduction.actual path)
     step ordered ready run changed copies scope
 

@@ -1,12 +1,15 @@
 import Whitefoot.DescribeProof.MemberPreparation
 import Whitefoot.DescribeProof.Others
 import Whitefoot.CallProof.Beginnings
+import Whitefoot.CallProof.SavedFailure
+import Whitefoot.ConcurrencyProof.MemberRestrict
+import Whitefoot.SourceRowsProof
 
 /-!
 # Saved reference values while another strand steps
 
 The activation that owns a slot need not have the strand's id. Locate
-its frame, then use the ownership order of this very prefix. Stop at the
+its frame, then exclude overlapping writes by the other strand. Stop at the
 launch: an unused sibling copy need not follow a later hand-back.
 -/
 
@@ -18,35 +21,54 @@ variable {Ty : Type} [DecidableEq Ty] {R : SeqRun (Started SiteCode) SourcePt Ty
   {m u : Machine SourcePt} {s : StrandId} {x : Strand SourcePt} {g : Frame SourcePt}
   {refs : List (String × Held)} {src : StepSource} {fs : Frames}
 
-theorem savedStep (h : Located R.code.code m)
-    (reach : R.Reached m) (run : R.AgreedRun m) (edge : R.Edge m src u) (goes : R.Goes m src u)
-    (step : stepAt R.code R.env m src = some u) (live : u.ended = none)
-    (found : m.strand? s = some x) (same : u.strand? s = some x) (head : x.frames = g :: fs)
-    (saved : Saved m.store (homeIn g.point.inside g.act) refs) :
+theorem savedStep {b : Started SiteCode} {env : Env} (h : Located b.code m)
+    (reach : Reaches b env (Machine.start b) m) (rows : RowsStayLocalIn b env u)
+    (step : stepAt b env m src = some u) (live : u.ended = none)
+    (found : m.strand? s = some x) (same : u.strand? s = some x) (mode : x.mode = .run)
+    (head : x.frames = g :: fs) (saved : Saved m.store (homeIn g.point.inside g.act) refs) :
     Saved u.store (homeIn g.point.inside g.act) refs := by
   have hx : x ∈ m.strands := List.mem_of_find?_eq_some found
-  have kept := Others.unread_kept reach run edge goes live found (same.trans found.symm)
-    (by rw [head]; simp)
+  have other := Others.source_other (StrandSteps.steady reach) step live found (same.trans found.symm)
+  have active : src ≠ .terminate := by
+    intro eq
+    subst src
+    have ended := terminate_ended step
+    rw [live] at ended
+    cases ended
+  have ne : src.concerns ≠ s := by
+    intro eq
+    cases src with
+    | strand i => exact other.1 (congrArg StepSource.strand eq)
+    | host i => exact other.2 (congrArg StepSource.host eq)
+    | terminate => exact active rfl
+  have before := MemberRestriction.localRows (.step _ _ _ src step (.refl _)) rows
   apply saved.kept
   intro n _
   obtain ⟨f, hf, act, _⟩ := (locations (h.stack x hx)
     (f := g) (by rw [head]; exact List.mem_cons_self)).2 n
-  apply kept.root
-  change R.order.home (homeIn g.point.inside g.act n).1 = s
   rw [← act]
-  exact (ExitHistory.frame_ids reach (running_of_stepAt step) hx f hf).trans (StepWalk.found_id found)
+  have apart := CallProof.otherAccessesApart (q := Place.binding f.act n) (name := n)
+    rfl reach step active ne found hf (by intro i w _ _; rw [mode]; rfl)
+    (siteCode_startArgsAreValues b.code) before rows
+  change u.store.get? (Place.binding f.act n) = m.store.get? (Place.binding f.act n)
+  apply Classical.byContradiction
+  intro diff
+  rcases frameWrites _ _ b env m u src _ reach step diff with
+    ⟨e, he, a, kind, _, overlap⟩ | ⟨a, name, root, changed⟩
+  · have missed := List.all_eq_true.mp apart.1 e he
+    simp only [kind, overlap, Bool.not_true, Bool.false_eq_true] at missed
+  · obtain ⟨rfl, rfl⟩ := Root.binding.inj root
+    exact changed apart.2
 
 variable {ms : Nat → Machine SourcePt} {i j : Nat}
 
-/-- The ownership evidence belongs only to the intervening edges. There is
-no premise about the launching row's answers or its successor. -/
+/-- A prepared strand remains runnable while other sources take steps. -/
 def Waiting (R : SeqRun (Started SiteCode) SourcePt Ty) (ms : Nat → Machine SourcePt)
     (i j : Nat) (s : StrandId) : Prop :=
   ∀ k, i ≤ k → k < j →
     (ms (k+1)).strand? s = (ms k).strand? s ∧ Located R.code.code (ms k) ∧
-    R.Reached (ms k) ∧ R.AgreedRun (ms k) ∧
-    ∀ src, stepAt R.code R.env (ms k) src = some (ms (k+1)) →
-      R.Edge (ms k) src (ms (k+1)) ∧ R.Goes (ms k) src (ms (k+1))
+    RowsStayLocalIn R.code R.env (ms (k+1)) ∧
+    ∀ x, (ms k).strand? s = some x → x.mode = .run
 
 theorem savedAtLaunch (run : RunTo R.code R.env ms j) (le : i ≤ j)
     (live : (ms j).ended = none) (waits : Waiting R ms i j s)
@@ -59,9 +81,9 @@ theorem savedAtLaunch (run : RunTo R.code R.env ms j) (le : i ≤ j)
     obtain ⟨src, step⟩ := run.2 k (Nat.lt_succ_self _)
     obtain ⟨here, prior⟩ := ih (run.before (Nat.le_succ k)) (running_of_stepAt step)
       (fun l hi lt => waits l hi (Nat.lt_succ_of_lt lt))
-    obtain ⟨same, h, reach, agree, atStep⟩ := waits k le (Nat.lt_succ_self _)
-    obtain ⟨edge, goes⟩ := atStep src step
-    exact ⟨same.trans here, savedStep h reach agree edge goes step live here (same.trans here) head prior⟩
+    obtain ⟨same, h, rows, mode⟩ := waits k le (Nat.lt_succ_self _)
+    exact ⟨same.trans here, savedStep h (run.started (Nat.le_succ k)) rows step
+      live here (same.trans here) (mode x here) head prior⟩
 
 theorem runCopies (run : RunTo R.code R.env ms j) (lt : i < j)
     (live : (ms j).ended = none) (waits : Waiting R ms (i+1) j s)
