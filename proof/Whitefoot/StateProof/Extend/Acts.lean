@@ -835,11 +835,12 @@ theorem slice_wf {st : State σ} (w : WF st) {name length ref lo hi : String} {m
   unfold State.slice
   exact formRun_wf w hn hlen hne (sliceTarget_ok w href hlo hhi) he
 
-theorem entriesTarget_ok {st : State σ} (w : WF st) {map set : String}
-    (hmap : st.readsVal map = true) (hset : st.readsVal set = true) :
-    ∀ u ∈ (st.targetsOf st.nodes.length map).filterMap (st.entriesTarget (st.canon map) (st.canon set)),
-      TargetOk st u := by
-  intro u hu
+theorem selectEntries_wf {st : State σ} (w : WF st) {name length map set : String} {ty : σ.Ty} {extent : Term}
+    (hn : VersionName st name) (hlen : VersionName st length) (hne : name ≠ length) (hmap : st.readsVal map = true)
+    (hset : st.readsVal set = true) (he : ValueTerm st extent) :
+    QuietWF st (st.selectEntries name length map set ty extent) := by
+  unfold State.selectEntries
+  refine formRun_wf w hn hlen hne (fun u hu => ?_) he
   obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
   unfold State.entriesTarget at hm
   obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
@@ -852,13 +853,6 @@ theorem entriesTarget_ok {st : State σ} (w : WF st) {map set : String}
     · exact has_of_isVal hset
     · exact has_of_isVal hmap
   · exact ho.operands y (List.mem_append_right _ hy')
-
-theorem selectEntries_wf {st : State σ} (w : WF st) {name length map set : String} {ty : σ.Ty} {extent : Term}
-    (hn : VersionName st name) (hlen : VersionName st length) (hne : name ≠ length) (hmap : st.readsVal map = true)
-    (hset : st.readsVal set = true) (he : ValueTerm st extent) :
-    QuietWF st (st.selectEntries name length map set ty extent) := by
-  unfold State.selectEntries
-  exact formRun_wf w hn hlen hne (entriesTarget_ok w hmap hset) he
 
 /-- What a path adds to a target of a reference reads names of the state. -/
 theorem partTarget_ok {st : State σ} (w : WF st) {ref : String} {path : SPath} (href : st.readsVal ref = true)
