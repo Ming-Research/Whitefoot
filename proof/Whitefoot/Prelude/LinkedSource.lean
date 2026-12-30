@@ -23,6 +23,11 @@ inductive CallName where
 /-- The point a row enters the supplied definition of an index at. -/
 def suppliedPt (i : Nat) : SourcePt := { fn := suppliedFn, pos := [i] }
 
+def resumePt (i : Nat) : SourcePt := { suppliedPt i with phase := 1 }
+
+def sourceDefinitions (inv : Inventory) (inputs : Inputs) (apps : List Application) :=
+  linkDefinitions inv inputs apps suppliedPt resumePt
+
 /-- A row's point in the linked code. -/
 /-- Only the two reserved addresses can name a supplied row. The
 definition table decides whether that index and phase exist. -/
@@ -54,6 +59,38 @@ def linkPoint (q : SourcePt) (_ : List Passed) : CallPoint SourcePt :=
   match suppliedPoint? q with
   | some (i, true) => .enter i
   | _ => .source q
+
+/-- Row dispatch and the layout read the same lookup. A definition
+without a second row gives no name at the continuation address. -/
+def suppliedRow? (defs : List (Definition SourcePt)) (q : SourcePt) :
+    Option (String × (ActId → Row SourcePt)) := do
+  let (i, first) ← suppliedPoint? q
+  let d ← defs[i]?
+  let row ← if first then some d.first else d.after
+  return (d.fn.name, row)
+
+theorem suppliedRow?_entry (defs : List (Definition SourcePt)) (i : Nat) :
+    suppliedRow? defs (suppliedPt i) = defs[i]?.map (fun d => (d.fn.name, d.first)) := by
+  simp [suppliedRow?, suppliedPoint?, suppliedPt]
+
+theorem suppliedRow?_resume (defs : List (Definition SourcePt)) (i : Nat) :
+    suppliedRow? defs (resumePt i) =
+      (defs[i]?.bind fun d => d.after.map fun row => (d.fn.name, row)) := by
+  simp [suppliedRow?, suppliedPoint?, resumePt, suppliedPt]
+
+theorem suppliedRow?_origin {defs : List (Definition SourcePt)} {q : SourcePt}
+    {name : String} {row : ActId → Row SourcePt} (found : suppliedRow? defs q = some (name, row)) :
+    ∃ i d, defs[i]? = some d ∧ d.fn.name = name ∧
+      ((q = suppliedPt i ∧ d.first = row) ∨ (q = resumePt i ∧ d.after = some row)) := by
+  unfold suppliedRow? at found
+  obtain ⟨⟨i, first⟩, pt, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨d, at_, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨r, selected, eq⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj eq)
+  refine ⟨i, d, at_, rfl, ?_⟩
+  cases first
+  · exact .inr ⟨suppliedPoint?_eq.mp pt, selected⟩
+  · exact .inl ⟨suppliedPoint?_eq.mp pt, Option.some.inj selected⟩
 
 /-- What the rows read of a function with no source body, from its boundary
 and its name, which for a supplied function is the instance's

@@ -245,6 +245,22 @@ export Kernel.Prelude.LinkedPoints (pointOf linkedAt frameOf modeOf strandOf mac
 #guard let q := pointOf (.resume 2)
   linkedAt q == .resume 2 && linkPoint q [] == .source q
 
+private def suppliedAddresses : Bool := Id.run do
+  let inv := Inventory.of []
+  let array : Prelude.Application :=
+    { id := "filled", name := "array_filled", types := [u8], consts := [.lit 1] }
+  let create : Prelude.Application := { id := "new", name := "shared_new", types := [u8] }
+  let some defs := sourceDefinitions inv {} [array, create] | return false
+  let nameAt := fun q => (suppliedRow? defs q).map Prod.fst
+  return nameAt (suppliedPt 0) == some "filled" && nameAt (resumePt 0) == none &&
+    nameAt (suppliedPt 1) == some "new" && nameAt (resumePt 1) == some "new" &&
+    nameAt (suppliedPt 2) == none && nameAt (resumePt 2) == none &&
+    (sourceDefinitions inv {} [array, { create with id := array.id }]).isNone &&
+    (sourceDefinitions inv {} [{ array with name := "missing" }]).isNone &&
+    (sourceDefinitions inv {} []).isSome
+
+#guard suppliedAddresses
+
 def Prog.run (p : Prog) (l : Linked) : List (Machine SourcePt) :=
   (FirstCaseCorners.picked l.code p.env 4000 (Machine.start l.code)).map machineOf
 
