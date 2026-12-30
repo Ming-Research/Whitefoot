@@ -87,6 +87,7 @@ import Fixtures.EntryReturnInstances
 import Fixtures.SecondCaseRealizes
 import Fixtures.SecondCaseOwnership
 import Fixtures.PrefixInduction
+import Fixtures.ReaderJoint
 import Fixtures.PrefixSafety
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
