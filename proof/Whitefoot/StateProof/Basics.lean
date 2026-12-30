@@ -4624,9 +4624,9 @@ theorem addTypeFacts_nodes (st : State σ) (site x : String) (ty : σ.Ty) :
   obtain ⟨s, i⟩ := a
   exact addFact_nodes _ _ _ _ _
 
-/-- A clause of a type's facts names the value alone. -/
-theorem typeFacts_names {nm : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ typeFacts σ nm ty) :
-    ∀ y ∈ s.names, y = nm := by
+/-- Type facts read only the named value, including a disjunction of tags. -/
+theorem typeFacts_reads {nm : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ typeFacts σ nm ty) :
+    ∃ r, s = .rel r ∧ ∀ t ∈ r.reads, t = .name nm := by
   have hfold : ∀ (ws : List String) (r : Rel), (∀ t ∈ r.reads, t = .name nm) →
       ∀ t ∈ (ws.foldl (fun r w => Rel.truth2 .bor r (.isV (.name nm) false w)) r).reads, t = .name nm := by
     intro ws
@@ -4661,7 +4661,27 @@ theorem typeFacts_names {nm : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ type
           subst hs
           exact ⟨_, rfl, hfold vs _ (fun t ht => by
             simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht)⟩
-  obtain ⟨r, rfl, hr⟩ := key
+  exact key
+
+/-- A type fact cannot stand for either PRE-1 length equation, even
+if the two window names happen to coincide. -/
+theorem typeFacts_noExit {nm : String} {ty : σ.Ty} {f : Fact}
+    (hs : f.stated ∈ typeFacts σ nm ty) : f.backExit = none := by
+  cases hd : f.backExit with
+  | none => rfl
+  | some d =>
+    rw [(f.exitClause d hd).2.2] at hs
+    obtain ⟨r, eq, reads⟩ := typeFacts_reads hs
+    have mem : Term.measure (.name d.exitName) "len" ∈ r.reads := by
+      cases h : d.placed <;>
+        simp only [BackExit.lengthClause, BackExit.lengthEquation, h, Stated.rel.injEq] at eq <;>
+        rw [← eq] <;> simp [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads]
+    cases reads _ mem
+
+/-- A clause of a type's facts names the value alone. -/
+theorem typeFacts_names {nm : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ typeFacts σ nm ty) :
+    ∀ y ∈ s.names, y = nm := by
+  obtain ⟨r, rfl, hr⟩ := typeFacts_reads hs
   intro y hy
   have hy' : y ∈ (r.reads.filterMap Term.root?).eraseDups := hy
   obtain ⟨t, ht, hty⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 hy')

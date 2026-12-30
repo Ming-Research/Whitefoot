@@ -78,6 +78,25 @@ structure BackExit where
   placed : Option String
   deriving DecidableEq
 
+namespace BackExit
+
+/-- PRE-1 fixes both the orientation of the equation and the increment. -/
+def lengthEquation (d : BackExit) (initial current : Term) : Stated :=
+  let before := Term.measure initial "len"
+  let after := Term.measure current "len"
+  let one := Term.lit 64 false 1
+  match d.placed with
+  | none => .rel (.cmp .eq (.add after one) before)
+  | some _ => .rel (.cmp .eq after (.add before one))
+
+def writtenLength (d : BackExit) (p : String) : Stated :=
+  d.lengthEquation (.deref (.entry (.name p))) (.deref (.name p))
+
+def lengthClause (d : BackExit) : Stated :=
+  d.lengthEquation (.name d.entryName) (.name d.exitName)
+
+end BackExit
+
 -- spec STATE-1 59f4085a10290ab4
 /-- A fact: a relation of chapter 10 over the names of the state's values,
 the condition over the branches taken under which it holds, and the row of
@@ -92,6 +111,16 @@ structure Fact where
   route : Option (String × String) := none
   /-- A check on the mapped exit length of this written postcondition. -/
   backExit : Option BackExit := none
+  /-- The protected occurrence can only belong to its own written
+  return equation. This witness is erased, including at a join. -/
+  exitClause : (∀ d, backExit = some d → source = .call ∧ route = none ∧ stated = d.lengthClause) := by
+    intro d h
+    cases h
+
+theorem Fact.noExit {f : Fact} (other : f.source ≠ .call) : f.backExit = none := by
+  cases h : f.backExit with
+  | none => rfl
+  | some d => exact (other (f.exitClause d h).1).elim
 
 def Fact.plain (f : Fact) : Bool := f.cond.isEmpty && f.route.isNone
 
@@ -1072,21 +1101,6 @@ def typedHeld (σ : StateSetting) (h : Held) (ty : σ.Ty) : Bool :=
     | _ => (σ.referent ty).isSome
 
 namespace BackExit
-
-/-- PRE-1 fixes both the orientation of the equation and the increment. -/
-def lengthEquation (d : BackExit) (initial current : Term) : Stated :=
-  let before := Term.measure initial "len"
-  let after := Term.measure current "len"
-  let one := Term.lit 64 false 1
-  match d.placed with
-  | none => .rel (.cmp .eq (.add after one) before)
-  | some _ => .rel (.cmp .eq after (.add before one))
-
-def writtenLength (d : BackExit) (p : String) : Stated :=
-  d.lengthEquation (.deref (.entry (.name p))) (.deref (.name p))
-
-def lengthClause (d : BackExit) : Stated :=
-  d.lengthEquation (.name d.entryName) (.name d.exitName)
 
 /-- Only these values are consulted after the call. Version links
 identify the producer and are never resolved against a later store. -/

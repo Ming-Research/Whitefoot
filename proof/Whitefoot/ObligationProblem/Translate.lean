@@ -958,9 +958,9 @@ def schemaTr (E : Env σ) (f : Fact) : Tr σ Schema :=
 
 /-- Definedness of a checked return is a condition on its valuation.
 The relation and schema translations use only the original clause. -/
-theorem backExit_translation (E : Env σ) (f : Fact) (d : Option BackExit) :
-    factTr E { f with backExit := d } = factTr E f ∧
-    schemaTr E { f with backExit := d } = schemaTr E f :=
+theorem backExit_translation (E : Env σ) (f : Fact) :
+    factTr E { f with backExit := none, exitClause := by intro _ h; cases h } = factTr E f ∧
+    schemaTr E { f with backExit := none, exitClause := by intro _ h; cases h } = schemaTr E f :=
   ⟨rfl, rfl⟩
 
 /-- The term a relation says holds one of some variants. -/
