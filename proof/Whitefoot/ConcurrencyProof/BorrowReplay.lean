@@ -46,12 +46,30 @@ theorem Intact.insert (old : Intact ls ((pre ++ tail).toList.drop since))
 
 /-- Check the owner as well as the object. The index of the original
 begin event stays fixed because it precedes the insertion. -/
-def NoClose (ls : List Link) (opening : Option Opening) (extra : History) : Prop :=
+def KeepsOpening (ls : List Link) (opening : Option Opening) (extra : History) : Prop :=
   ∀ l ∈ ls, ∀ u, l.place.root = .state u → ∀ a, opening = some a →
     extra.toList.any (fun e => e.strand == a.owner && e.kind == .atomicEnd u) = false
 
+/-- The child cannot complete an atomic statement, including on a
+run with varied copies. Use the paired trace only for its events. -/
+theorem KeepsOpening.ofChild {C Q : Type} [Code C P] {c : C} {env : Env}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
+    {b : MemberSite P} {z : StrandId} {key : MemberKey}
+    (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m)
+    (starts : b.Starts z key) (live : m.ended = none) (legal : b.CopyStarts T z s)
+    (run : StepsAlone c env.solo z (fun _ => True) { b.start with store := s } n) :
+    KeepsOpening ls opening (stepEvents b.start n).toArray := by
+  intro l _ u _ a _
+  rw [List.toList_toArray]
+  refine List.any_eq_false.mpr fun e he => ?_
+  obtain ⟨i, found⟩ := List.mem_iff_getElem?.mp he
+  rw [stepEvents, List.getElem?_drop, Array.getElem?_toList] at found
+  have event := ReplaySides.variedEvents facts occ starts live legal run (b.start.trace.size + i) e
+    (Nat.le_add_right _ _) found
+  rw [beq_eq_false_iff_ne.mpr (event.noEnd u), Bool.and_false]
+
 theorem scopeInsert (old : inScope ls opening since (pre ++ tail) = true)
-    (past : since ≤ pre.size) (added : NoClose ls opening extra) :
+    (past : since ≤ pre.size) (added : KeepsOpening ls opening extra) :
     inScope ls opening since (pre ++ (extra ++ tail)) = true := by
   unfold inScope at old ⊢
   apply List.all_eq_true.mpr
@@ -86,12 +104,12 @@ from the lookup after replaying the operand edits. -/
 structure ReplayLinks (m : Machine P) (t : Store) (extra : History)
     (ls : List Link) (opening : Option Opening) : Prop where
   events : Intact ls extra.toList
-  scope : NoClose ls opening extra
+  scope : KeepsOpening ls opening extra
   lookup : ∀ l ∈ ls, l.atStore m.store ∧ l.atStore t ∧ Kind m l.obj .frozen
 
 theorem ReplayLinks.ofAgreement
     (same : ∀ l ∈ ls, l.agreed m n)
-    (events : Intact ls extra.toList) (scope : NoClose ls opening extra)
+    (events : Intact ls extra.toList) (scope : KeepsOpening ls opening extra)
     (edits : ∀ l ∈ ls, t.get? l.place = m.store.get? l.place)
     (kinds : ∀ l ∈ ls, Kind m l.obj .frozen) : ReplayLinks m t extra ls opening := by
   refine ⟨events, scope, ?_⟩
