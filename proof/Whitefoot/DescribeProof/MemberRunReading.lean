@@ -24,9 +24,8 @@ private theorem notKept {fn : SourceFn} {p : SPos} {pi : PosInfo}
     rw [owned] at yes
     cases yes
   · unfold boundRefs at bound
-    have yes := (Bool.and_eq_true.mp (List.mem_filter.mp bound).2).2
-    rw [owned] at yes
-    cases yes
+    have yes := (List.mem_filter.mp bound).2
+    simp [owned] at yes
 
 def InScope (m : Machine SourcePt) (g : Frame SourcePt) (fn : SourceFn)
     (p : SPos) (pi : PosInfo) (a : ActId) (n : String) : Prop :=
