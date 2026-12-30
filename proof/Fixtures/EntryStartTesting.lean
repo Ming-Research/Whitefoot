@@ -724,6 +724,55 @@ example : EntryAnchors.Supports loanBody lentFrozen loanStore "r" (.ref frozenVa
   exact ⟨EntryAnchors.supports kept roots par arg (by intro _ mem; cases mem),
     q, k, ⟨rfl, source, live⟩, head, replay _ _ .refl head⟩
 
+private abbrev loanRT := stackRootTy [loanBody] loanTypes [] loanStore
+
+private theorem loanArguments :
+    EntryArguments frozenCells loanStore loanRT loanBody lentFrozen.act lentFrozen.args
+      (fun _ h => ∀ a ∈ h.selectors, selectorBacked (loanStore.get? a) = true) := by
+  have only : ∀ x t, (x, t, BindMode.ref) ∈ loanBody.params → x = "r" ∧ t = "u64" := by
+    intro x t mem
+    cases List.mem_singleton.mp mem
+    exact ⟨rfl, rfl⟩
+  have arg : ∀ v, ("r", v) ∈ lentFrozen.args → v = .ref frozenValue := by
+    intro v mem
+    rcases List.mem_cons.mp mem with first | last
+    · exact (Prod.mk.inj first).2
+    · exact absurd (Prod.mk.inj (List.mem_singleton.mp last)).1 (by decide +kernel)
+  refine ⟨rfl, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel, ?_, ?_, ?_⟩
+  · intro x t mem v hv
+    obtain ⟨rfl, rfl⟩ := only x t mem
+    obtain rfl := arg v hv
+    exact ⟨.one frozenValue, rfl, by decide +kernel⟩
+  · intro x t mem
+    cases List.mem_singleton.mp mem
+  · intro x t mem v hv
+    obtain ⟨rfl, rfl⟩ := only x t mem
+    obtain rfl := arg v hv
+    exact ⟨.inl ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl⟩
+  · intro x t mem v hv a ha
+    obtain ⟨rfl, rfl⟩ := only x t mem
+    obtain rfl := arg v hv
+    cases ha
+  · intro x t mem write
+    obtain ⟨rfl, rfl⟩ := only x t mem
+    cases write
+  · rintro q ⟨p, mem, e, saved, sel⟩
+    obtain rfl := List.mem_singleton.mp mem
+    change some (Held.ref frozenValue) = some e at saved
+    cases saved
+    cases sel
+  · intro q mem
+    cases mem
+  · intro q mem
+    cases mem
+
+example :
+    EntryArguments frozenCells loanStore loanRT loanBody lentFrozen.act lentFrozen.args
+      (EntryAnchors.Supports loanBody lentFrozen loanStore) ∧
+    ArgumentValues frozenCells (StartState.before loanCode) loanRT loanBody lentFrozen.args
+      (EntryAnchors.Supports loanBody lentFrozen (StartState.before loanCode)) :=
+  Kernel.EntryArguments.external (c := loanCode) loanArguments (kept_of_check (by decide +kernel))
+
 private def keptTypes : Root → Option T :=
   stackRootTy readsAfterRelease.prog { startTypes with caller := fun _ => some "Shared" }
     [] (afterHandle keepsFrozen)

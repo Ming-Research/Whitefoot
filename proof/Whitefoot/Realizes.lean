@@ -4937,12 +4937,13 @@ writes is apart from what another reaches (`rowsApartHeld`) and from the key
 sets the arguments depend on (`entryKeysApart`), and is no named
 constant's [EFF-5, CONST-2]. -/
 structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
-    (args : List (String × Held)) : Prop where
+    (args : List (String × Held))
+    (support : String → Held → Prop := fun _ v => selectorRootsLive s v = true) : Prop where
   names : args.map Prod.fst = b.boundNames
   copies : entriesPaired b args = true
   selections : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args →
     ∃ z, v.sel? = some z ∧ argPlaced tc s rt b x t z = true
-  values : ArgumentValues tc s rt b args
+  values : ArgumentValues tc s rt b args support
   apart : rowsApartHeld s b act = true
   keys : entryKeysApart s b act
   constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x

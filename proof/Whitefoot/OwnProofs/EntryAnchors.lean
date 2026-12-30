@@ -131,6 +131,26 @@ theorem supports {x : String} {ty : Ty} {h : Held}
   obtain ⟨q, k, origin, get, xs, j, eq, chain⟩ := source roots (kept x ty h param arg z part i root)
   exact ⟨q, k, origin, get, xs, j, root.trans eq, chain⟩
 
+/-- A caller place lies outside the entry activation, including when
+the caller lends another reference into that same binding. -/
+theorem Source.outside (source : Source start written q k) (y : String) :
+    q.root ≠ .binding start.act y := by
+  obtain ⟨x, v, mem, eq, _⟩ := source.caller
+  rw [eq, EntryStart.act_of_caller (x := x) (List.mem_map_of_mem mem)]
+  simp
+
+/-- Transfer every selected source while binding or removing the entry's
+arguments. The original parameter still determines the protected writes. -/
+theorem Supports.moved {x : String} {h : Held} (support : Supports b start s x h)
+    (selectors : ∀ a ∈ h.selectors, t.get? a = s.get? a)
+    (caller : ∀ a : Place, (∀ y, a.root ≠ .binding start.act y) → t.get? a = s.get? a)
+    (values : Anchors.ValuesKept s t) : Supports b start t x h := by
+  refine ⟨fun a mem => ?_, fun z mem i root => ?_⟩
+  · rw [selectors a mem]
+    exact support.1 a mem
+  · obtain ⟨a, j, src, live⟩ := support.2 z mem i root
+    exact ⟨a, j, src, live.moved values (caller a src.outside)⟩
+
 theorem Supports.protect {x : String} {h : Held} (support : Supports b start s x h)
     (read : b.inRow x = true) (named : p ∈ h.named) (root : p.root = .frozen o) :
     ∃ q k, ProtectedBy b start x s q k p := by

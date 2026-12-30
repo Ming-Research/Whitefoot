@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.EntryAnchors
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.ConstantsKept
@@ -530,18 +531,13 @@ private theorem WordAt.bind {q : Place} (h : WordAt tc store rt t q)
   · rw [wordTyped_congr (ht q.root ho) (bindArgs_get store act args (q := ⟨q.root, []⟩) ho)]
     exact h.word
 
-private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
-    (ha : act ∉ store.acts) (fresh : ∀ x v, (Root.binding act x, v) ∉ store.roots)
-    (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
-    ArgumentValues tc (bindArgs store act args) rt' b args := by
-  refine ⟨h.owned, ?_, ?_, fun x t hp written q ks hx => (h.parts x t hp written q ks hx).bind ha args ht⟩
-  rotate_left
-  · intro x t hp v hv
-    have live := h.selectors x t hp v hv
-    refine Anchors.live_kept (fun q hq => ?_)
-      (.of_all fun x => bindArgs_other store act args (.frozen x) (by simp)) live
-    obtain ⟨w, hw⟩ := key_held live hq
-    exact bindArgs_get store act args (held_outside fresh hw)
+private theorem ArgumentValues.bindWith {prior next : String → Held → Prop}
+    (h : ArgumentValues tc store rt b args prior)
+    (ha : act ∉ store.acts) (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r)
+    (keep : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args → prior x v → next x v) :
+    ArgumentValues tc (bindArgs store act args) rt' b args next := by
+  refine ⟨h.owned, ?_, fun x t hp v hv => keep x t hp v hv (h.selectors x t hp v hv),
+    fun x t hp written q ks hx => (h.parts x t hp written q ks hx).bind ha args ht⟩
   intro x t hp v hv
   obtain ⟨hr, hk⟩ := h.reference x t hp v hv
   refine ⟨?_, hk⟩
@@ -554,6 +550,17 @@ private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
   | range base es =>
     obtain ⟨hw, e, he, hs⟩ := hr
     exact ⟨hw, e, he, fun q hq => (hs q hq).bind ha args ht⟩
+
+private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
+    (ha : act ∉ store.acts) (fresh : ∀ x v, (Root.binding act x, v) ∉ store.roots)
+    (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
+    ArgumentValues tc (bindArgs store act args) rt' b args := by
+  refine h.bindWith ha ht ?_
+  intro x _ _ v hv live
+  refine Anchors.live_kept (fun q hq => ?_)
+    (.of_all fun x => bindArgs_other store act args (.frozen x) (by simp)) live
+  obtain ⟨w, hw⟩ := key_held live hq
+  exact bindArgs_get store act args (held_outside fresh hw)
 
 /-- What an argument selects before it is bound, from what it selects after. -/
 private theorem TargetAt.unbind {q : Place} (h : TargetAt tc (bindArgs store act args) rt t q)
@@ -572,10 +579,12 @@ private theorem WordAt.unbind {q : Place} (h : WordAt tc (bindArgs store act arg
   · rw [← wordTyped_congr (rt := rt) (rt' := rt) rfl (bindArgs_get store act args (q := ⟨q.root, []⟩) ho)]
     exact h.word
 
-/-- What a call passes, read in the store before it binds its arguments. -/
-theorem ArgumentValues.unbind (h : ArgumentValues tc (bindArgs store act args) rt b args)
+private theorem ArgumentValues.unbindWith {prior next : String → Held → Prop}
+    (h : ArgumentValues tc (bindArgs store act args) rt b args prior)
     (out : ∀ x v, (x, v) ∈ args → ∀ q, q ∈ v.targets.getD [] ∨ q ∈ v.support.places →
-      ∀ y, q.root ≠ .binding act y) : ArgumentValues tc store rt b args := by
+      ∀ y, q.root ≠ .binding act y)
+    (keep : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args → prior x v → next x v) :
+    ArgumentValues tc store rt b args next := by
   refine ⟨h.owned, ?_, ?_, fun x t hp written q ks hx =>
     (h.parts x t hp written q ks hx).unbind (out x _ hx q (.inl (List.mem_singleton_self _)))⟩
   · intro x t hp v hv
@@ -591,10 +600,65 @@ theorem ArgumentValues.unbind (h : ArgumentValues tc (bindArgs store act args) r
     | range base es =>
       obtain ⟨hw, e, he, hs⟩ := hr
       exact ⟨hw, e, he, fun q hq => (hs q hq).unbind (out x _ hv q (.inl hq))⟩
-  · intro x t hp v hv
-    exact Anchors.live_kept
-      (fun q hq => (bindArgs_get store act args (out x v hv q (.inr (List.mem_append_right _ hq)))).symm)
-      (.of_all fun x => (bindArgs_other store act args (.frozen x) (by simp)).symm) (h.selectors x t hp v hv)
+  · exact fun x t hp v hv => keep x t hp v hv (h.selectors x t hp v hv)
+
+/-- What a call passes, read in the store before it binds its arguments. -/
+theorem ArgumentValues.unbind (h : ArgumentValues tc (bindArgs store act args) rt b args)
+    (out : ∀ x v, (x, v) ∈ args → ∀ q, q ∈ v.targets.getD [] ∨ q ∈ v.support.places →
+      ∀ y, q.root ≠ .binding act y) : ArgumentValues tc store rt b args := by
+  refine h.unbindWith out ?_
+  intro x _ _ v hv live
+  exact Anchors.live_kept
+    (fun q hq => (bindArgs_get store act args (out x v hv q (.inr (List.mem_append_right _ hq)))).symm)
+    (.of_all fun x => (bindArgs_other store act args (.frozen x) (by simp)).symm) live
+
+/-- Binding the entry's parameter copies keeps the same caller witnesses.
+The reverse direction reads those witnesses in the pre-binding store. -/
+theorem ArgumentValues.external_binding {start : EntryStart}
+    (ha : start.act ∉ store.acts)
+    (out : ∀ x v, (x, v) ∈ start.args → ∀ q, q ∈ v.targets.getD [] ∨ q ∈ v.support.places →
+      ∀ y, q.root ≠ .binding start.act y) :
+    ArgumentValues tc (bindArgs store start.act start.args) rt b start.args
+        (EntryAnchors.Supports b start (bindArgs store start.act start.args)) ↔
+      ArgumentValues tc store rt b start.args (EntryAnchors.Supports b start store) := by
+  have same {q : Place} (away : ∀ y, q.root ≠ .binding start.act y) :
+      (bindArgs store start.act start.args).get? q = store.get? q :=
+    bindArgs_get store start.act start.args away
+  have frozen := fun i => bindArgs_other store start.act start.args (.frozen i) (by simp)
+  constructor
+  · intro h
+    refine h.unbindWith out ?_
+    intro x _ _ v hv support
+    exact support.moved
+      (fun q mem => (same (out x v hv q (.inr (List.mem_append_right _ mem)))).symm)
+      (fun _ away => (same away).symm) (.of_all fun i => (frozen i).symm)
+  · intro h
+    refine h.bindWith ha (fun _ _ => rfl) ?_
+    intro x _ _ v hv support
+    exact support.moved
+      (fun q mem => same (out x v hv q (.inr (List.mem_append_right _ mem))))
+      (fun _ away => same away) (.of_all frozen)
+
+/-- The caller establishes selector values and retains the source of
+each frozen place. This supplies the same support on both sides of the
+machine's entry bindings without changing any selector list. -/
+theorem EntryArguments.external [Code C P] {c : C}
+    (args : EntryArguments tc (Machine.start c : Machine P).store rt b
+      (Code.entryStart c).act (Code.entryStart c).args
+      (fun _ h => ∀ a ∈ h.selectors, selectorBacked ((Machine.start c : Machine P).store.get? a) = true))
+    (kept : FrozenKept b (Code.entryStart c)) :
+    EntryArguments tc (Machine.start c : Machine P).store rt b
+      (Code.entryStart c).act (Code.entryStart c).args
+      (EntryAnchors.Supports b (Code.entryStart c) (Machine.start c : Machine P).store) ∧
+    ArgumentValues tc (StartState.before (P := P) c) rt b (Code.entryStart c).args
+      (EntryAnchors.Supports b (Code.entryStart c) (StartState.before (P := P) c)) := by
+  have supported := EntryAnchors.arguments args.values kept
+    (fun _ _ held => Machine.start_root?_of_holds (c := c) held)
+  refine ⟨⟨args.names, args.copies, args.selections, supported, args.apart, args.keys,
+    args.constants, args.unfrozen⟩, ?_⟩
+  rw [StartState.store_eq c] at supported
+  exact (ArgumentValues.external_binding (StartState.before_unborn c)
+    (fun _ _ arg _ part => StartState.outside c arg part)).mp supported
 
 private theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
     (v.targets.getD []).all store.placeExists = true := by
