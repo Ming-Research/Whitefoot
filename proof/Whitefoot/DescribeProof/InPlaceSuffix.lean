@@ -241,18 +241,24 @@ theorem second_match_target {R : Reader} {src : SourceProgram}
     (spent : SecondSpent m s f move own)
     (ordinary : ∀ q, ctl = .goto q → q.caller = none)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl) :
+    let names := move.names f.point.pos ++ scopeAt fn f.point.pos
+    ∃ fuel, statementRead (R.params src) (R.source src) fn f.point = some (move.stmt, names, fuel) ∧
+      Code.rowAt (R.code src) f.point f.act =
+        withExpr (R.params src) (R.source src) f.readAct names fuel e
+          (dispatched (R.params src) (R.source src) f.readAct fn (opening f.point) move.stmt []
+            (followingWith fn.body f.point.pos) none) ∧
     ∃ k q, selectArm (R.params src) (R.source src) (armsOf move.stmt) v = .ok k ∧
       testTarget posInfo fn f.point.pos 0 ((boundIn move.stmt k (f.point.pos ++ [k])).map (·.2))
         move.stmt k (testEdge fn.body f.point.pos move.stmt (followingWith fn.body f.point.pos) k) = some q ∧
       ctl = .goto { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } ∧
       ∀ name ∈ move.names f.point.pos,
         Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct name.2) := by
+  intro names
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
     rw [phase, here.named]
     exact RootTypes.second_unstaged _ _ _ _
   obtain ⟨pi, rd, fuel, opened, stmt, scope, read⟩ := open_second_read (sp := R.stateParams src)
     here.caller here.fn_ here.stands phase listed moved
-  let names := move.names f.point.pos ++ scopeAt fn f.point.pos
   have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase, afterPartMove])
   rw [← here.named] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside
@@ -265,7 +271,7 @@ theorem second_match_target {R : Reader} {src : SourceProgram}
       test.row (call_not_through decl) call object library, stmt, scope, opened.fuels, opened.next]
   have run := operation_continuation here.at_ ran here.fn_ read item shape called
   obtain ⟨k, q, selected, target, control⟩ := operation_match_target run
-  refine ⟨k, q, selected, target, control, ?_⟩
+  refine ⟨fuel, read, shape, k, q, selected, target, control, ?_⟩
   unfold dispatched at run
   dsimp only [opening] at target
   simp only [opening, selected, List.append_nil, target] at run

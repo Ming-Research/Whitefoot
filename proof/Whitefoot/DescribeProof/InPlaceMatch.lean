@@ -153,9 +153,9 @@ theorem operation_arm_bare {R : Reader} {source : SourceProgram} {m : Machine So
     {S : State (R.setting source)} {b : ArrivalAt (R.setting source)} {vs : SValuation → Prop}
     {v site : String} {pats : List ArmPattern} {k : Nat} {w : Owned} {ty : (R.setting source).Ty}
     {strand : Strand SourcePt} {own : List RowEvent} {arm : Tree} {established : List String}
-    {target : Option Arrival}
+    {target : Option Arrival} {ph : Nat}
     (stays : leavesAtomic fn.body f.point.pos f.point.pos (leavePhase k) = false)
-    (quiet : leavingRootsBy posInfo fn f.point.pos f.point.phase f.point.pos (leavePhase k) established = [])
+    (quiet : leavingRootsBy posInfo fn f.point.pos ph f.point.pos (leavePhase k) established = [])
     (along : AlongFrom R source m prior s f S vs (some b) [] b vs)
     (places : b.place = (R.reading source m prior s f).place)
     (valid : ValidAs m s f.readAct own S b)
@@ -167,11 +167,11 @@ theorem operation_arm_bare {R : Reader} {source : SourceProgram} {m : Machine So
     (fits : SelectsArm (R.setting source) (R.params source) (R.source source) (armsOf stmt) ty w)
     (selected : selectArm (R.params source) (R.source source) (armsOf stmt) w = .ok k)
     (bare : armBinders arm = []) :
-    let dest := testTarget posInfo fn f.point.pos f.point.phase established stmt k target
+    let dest := testTarget posInfo fn f.point.pos ph established stmt k target
     let row := writeAll (armWrites (R.params source) (R.source source) f.readAct f.point.pos k (some arm) none w)
-      (goOn f.point dest)
+      (goOn { f.point with phase := ph } dest)
     let first : List (Act (R.setting source)) := [.arm v pats k site]
-    let es := mkEdge fn f.point established k dest first none []
+    let es := mkEdge fn { f.point with phase := ph } established k dest first none []
     Formed.Within first ∧ Opening.Closed first ∧
       Does strand.reach (WentBy R source m prior s f S vs (some b) strand.reach es first [] [])
         True row b.store own := by
@@ -186,7 +186,7 @@ theorem operation_arm_bare {R : Reader} {source : SourceProgram} {m : Machine So
   refine ⟨simple.within, Opening.closed_cons rfl Opening.closed_nil, ?_⟩
   unfold row
   rw [armWrites_bare bare]
-  have finish := does_goOn_from (P := f.point) (stmt := stmt) (i := k) (k := k) (taken := [])
+  have finish := does_goOn_from (P := { f.point with phase := ph }) (stmt := stmt) (i := k) (k := k) (taken := [])
     (target := target) (owns := []) (es := es) (Site := True) (r := strand.reach)
     (extra := []) (aside := []) stays quiet simple.within (congrFun places) step
     (fun _ h => nomatch h) (fun _ h => nomatch h) (RowLeaves.same kept [])
@@ -367,9 +367,9 @@ theorem operation_arm_binds {R : Reader} {source : SourceProgram}
     (others : OthersKeep R source env m prior) (writes : WritesTake R source env start m prior)
     {t : Tok} {arm : Tree} {rest : List Tree}
     {zs : List ((String × String) × Act (R.setting source) × Act (R.setting source))}
-    {established : List String} {target : Option Arrival}
+    {established : List String} {target : Option Arrival} {ph : Nat} {tree : Tree}
     (stays : leavesAtomic fn.body f.point.pos f.point.pos (leavePhase k) = false)
-    (quiet : leavingRootsBy posInfo fn f.point.pos f.point.phase f.point.pos (leavePhase k) established = [])
+    (quiet : leavingRootsBy posInfo fn f.point.pos ph f.point.pos (leavePhase k) established = [])
     (kids : arm.kids = .leaf t :: rest) (table : (R.params source).arm (R.source source) arm = some (tag, fields))
     (binders : armBinders arm = zs.map Prod.fst)
     (member : ∀ z ∈ zs, z.1.1 ∈ fields)
@@ -391,8 +391,8 @@ theorem operation_arm_binds {R : Reader} {source : SourceProgram}
     let b := { a with history := R.history source (m.afterRow sid a.store own).trace }
     let S := callContinuation (R.setting source) (initial.applyAll before) info
     let vs := FromCall (initial.applyAll before) info a b (.owned value) args
-    let dest := testTarget posInfo fn pos f.point.phase established stmt.stmt k target
-    let next := goOn f.point dest
+    let dest := testTarget posInfo fn pos ph established tree k target
+    let next := goOn { f.point with phase := ph } dest
     let row := writeAll (armWrites (R.params source) (R.source source) f.readAct pos k (some arm) none value) next
     (∀ y ∈ xs, ∃ field ∈ fields, y.step = .payload t.text field ∧
       y.index = (fields.findIdx? (· == field)).getD 0 ∧ y.act = .read y.name o [y.step]) →
@@ -400,7 +400,7 @@ theorem operation_arm_binds {R : Reader} {source : SourceProgram}
     EdgeFrom R source m prior sid f S b vs →
     Stood R source m sid f S strand row own [] b →
     let first := acts ++ ds
-    let es := mkEdge fn f.point established k dest (first ++ [.leave o]) none []
+    let es := mkEdge fn { f.point with phase := ph } established k dest (first ++ [.leave o]) none []
     Formed.Within first ∧ Opening.Closed first ∧
       Does strand.reach (WentBy R source m prior sid f S vs (some b) strand.reach es first [] [o])
         True row b.store own := by
@@ -417,7 +417,7 @@ theorem operation_arm_binds {R : Reader} {source : SourceProgram}
       RowLeaves m sid f.readAct events store (S.applyAll (acts ++ ds)) c [o] [o] [] →
       Does strand.reach Post True next store events := by
     intro c out store events along places _ left
-    have step := does_goOn_from (P := f.point) (stmt := stmt.stmt) (i := k) (k := k) (taken := [])
+    have step := does_goOn_from (P := { f.point with phase := ph }) (stmt := tree) (i := k) (k := k) (taken := [])
       (target := target) (owns := []) (es := es) (Site := True) (r := strand.reach)
       (extra := [o]) (aside := [o]) stays quiet within_ places along
       (fun x mem => ⟨pos, .inl (List.mem_singleton.1 mem)⟩)
@@ -471,60 +471,64 @@ theorem operation_arm_binds {R : Reader} {source : SourceProgram}
       rfl
 
 /-- Rejoin the selected call edge after dispatch. The arm bindings remain
-in scope. A symbolic scrutinee, if present, leaves before the scope ends. -/
+in scope. The symbolic scrutinee leaves first, then the local scope
+ends, then the temporary operands of a preceding partial move. -/
 theorem operation_arm_walk {R : Reader} {source : SourceProgram}
     {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {initial : State (R.setting source)} {inputs args vs : SValuation → Prop}
-    {a b : ArrivalAt (R.setting source)} {ed : SymEdge (R.setting source)} {c : SymCall (R.setting source)}
+    {a b : ArrivalAt (R.setting source)} {ed base : SymEdge (R.setting source)} {ph : Nat} {saved : List String}
+    {localCall : SymCall (R.setting source)} {c : SymCall (R.setting source)}
     {established extra : List String} {k : Nat} {target next : Option Arrival}
     {arm : Tree} {value : Owned}
     {before first : List (Act (R.setting source))} {r : StrandReach}
     {own events : List RowEvent} {store : Store} {ctl : Control SourcePt}
     (h : DescribePremises w permits source env start received)
     (writes : WritesTake R source env start m prior) (ready : Ready m s f)
-    (mem : ed ∈ mkEdge fn f.point established k target before (some c) [])
-    (called : ed.call = some c) (steps : c.after = first ++ extra.map Act.leave)
+    (mem : base ∈ mkEdge fn { f.point with phase := ph } established k target before (some localCall) [])
+    (called : base.call = some localCall) (dstEq : ed.dst = base.dst)
+    (suffix : c.after = localCall.after ++ saved.map Act.leave)
+    (steps : localCall.after = first ++ extra.map Act.leave)
     (at_ : ArgumentsAt R source m prior s f ed.callPoint ed.acts c.info
       (Formed.walkLeaves ed c.after).2 initial inputs a args)
     (places : b.place = a.place)
     (sel : selectArm (R.params source) (R.source source) (armsOf stmt) value = .ok k)
     (atArm : (armsOf stmt)[k]? = some arm)
     (est : established = (boundIn stmt k (f.point.pos ++ [k])).map (·.2))
-    (dest : target = testTarget posInfo fn f.point.pos f.point.phase established stmt k
+    (dest : target = testTarget posInfo fn f.point.pos ph established stmt k
       (testEdge fn.body f.point.pos stmt next k))
-    (ran : execRow r (dispatched (R.params source) (R.source source) f.readAct fn f.point stmt [] next none
+    (ran : execRow r (dispatched (R.params source) (R.source source) f.readAct fn { f.point with phase := ph } stmt [] next none
       (.owned value)) b.store own = .ok store events ctl) :
     let row := writeAll (armWrites (R.params source) (R.source source) f.readAct f.point.pos k (some arm) none value)
-      (goOn f.point target)
+      (goOn { f.point with phase := ph } target)
     let S := callContinuation (R.setting source) (initial.applyAll ed.acts) c.info
     (∃ v, vs v ∧ CoversUnder (R.setting source) S b v) →
     (∀ v, vs v → CoversUnder (R.setting source) S b v → versionsFollow (R.setting source) S v b = true) →
     (Formed.Within first ∧ Opening.Closed first ∧
       Does r (WentBy R source m prior s f S vs (some b) r
-        (mkEdge fn f.point established k target (first ++ extra.map Act.leave) none []) first [] extra)
+        (mkEdge fn { f.point with phase := ph } established k target (first ++ extra.map Act.leave) none []) first [] extra)
         True row b.store own) →
     ∃ (d : SymEdge (R.setting source)), ∃ roots taken late aside last out,
-      d.dst = ed.dst ∧ d.passed = ed.passed ∧
+      d.dst = ed.dst ∧
       Formed.walkLeaves ed c.after = (late, first ++ taken) ∧
-      taken ++ late = (extra ++ roots).map Act.leave ∧
+      taken ++ late = (extra ++ roots ++ saved).map Act.leave ∧
       GoingFrom R source m prior s f S vs (some b) r d store events ctl first [] extra roots aside last out ∧
       b.sameBut last ∧ ∀ v, out v → CoversUnder (R.setting source) (S.applyAll first) last v →
         versionsFollow (R.setting source) (S.applyAll first) v last = true := by
   intro row S admits follow walked
-  rw [dispatched_arm (P := f.point) sel atArm est, List.append_nil, ← dest] at ran
+  rw [dispatched_arm (P := { f.point with phase := ph }) sel atArm est, List.append_nil, ← dest] at ran
   obtain ⟨within_, closed, does_⟩ := walked
   have went := does_.1 _ _ _ ran
   rw [← steps] at went
-  obtain ⟨d, roots, aside, last, out, dst, passed, ends, going⟩ := resumed_walk mem called went
-  obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := ed) within_ (extra ++ roots)
-  rw [← ends] at split
+  obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk mem called went
+  obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := ed) within_ (extra ++ roots ++ saved)
+  rw [List.map_append, ← List.append_assoc, ← ends, ← suffix] at split
   have arg := at_
   rw [split] at arg
   change ArgumentsAt R source m prior s f ed.callPoint ed.acts c.info (first ++ taken) initial inputs a args at arg
   have onEdge : FormsProof.OnEdge R source f S first := ⟨taken, after_listed arg⟩
   obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws arg.into arg.state
-  exact ⟨d, roots, taken, late, aside, last, out, dst, passed, split, whole, going,
+  exact ⟨d, roots, taken, late, aside, last, out, dst.trans dstEq.symm, split, whole, going,
     write_keeps h.accepts h.reads h.laws writes ready wf admits follow going.along onEdge
       within_ closed (places.trans at_.place)⟩
 
@@ -544,31 +548,36 @@ theorem arm_receives {R : Reader} {source : SourceProgram}
     (row : CallRow R source past sid g.readAct m prior f strand store events ctl)
     (here : Here R source m prior sid f strand fn stmt initial inputs)
     (others : OthersKeep R source env m prior) (writes : WritesTake R source env start m prior)
-    {expr arm : Tree} {scope : List (String × String)} {next : Option Arrival}
-    (statement : statementRead (R.params source) (R.source source) fn f.point = some (stmt.stmt, scope, fuel))
-    (item : (rowExprs stmt.stmt).head? = some expr)
+    {expr arm tree : Tree} {ph : Nat} {scope : List (String × String)} {next : Option Arrival}
+    (statement : statementRead (R.params source) (R.source source) fn f.point = some (tree, scope, fuel))
+    (item : (rowExprs tree).head? = some expr)
     (shape : Code.rowAt (R.code source) f.point f.act =
       withExpr (R.params source) (R.source source) f.readAct scope fuel expr
-        (dispatched (R.params source) (R.source source) f.readAct fn f.point stmt.stmt [] next none))
-    {ed : SymEdge (R.setting source)} {c : SymCall (R.setting source)} {k : Nat}
+        (dispatched (R.params source) (R.source source) f.readAct fn { f.point with phase := ph } tree [] next none))
+    {ed base : SymEdge (R.setting source)} {localCall : SymCall (R.setting source)} {c : SymCall (R.setting source)} {k : Nat}
     {established : List String} {before hold drop : List (Act (R.setting source))}
     {zs : List ((String × String) × Act (R.setting source) × Act (R.setting source))}
     {pats : List ArmPattern} {callee : String} {ts : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (op : CalledInPlace R source m sid f callee ts u own r)
-    (arms : ArmsRead (R.setting source) (R.params source) (R.source source) (armsOf stmt.stmt) c.info.resultTy)
-    (patterns : (armsOf stmt.stmt).mapM (patternOf (R.params source) (R.source source)) = some pats)
-    (fits : SelectsArm (R.setting source) (R.params source) (R.source source) (armsOf stmt.stmt) c.info.resultTy r)
-    (sel : selectArm (R.params source) (R.source source) (armsOf stmt.stmt) r = .ok k)
-    (atArm : (armsOf stmt.stmt)[k]? = some arm)
-    (add : ArmAdds stmt.stmt f.point.pos (fun tag => s!"{f.point.pos}.{0} {tag}") [] c.info.result
-      (some (.value (scrutineeName f.point.pos) c.info.result)) pats arm k hold drop zs (c.after, established))
+    (arms : ArmsRead (R.setting source) (R.params source) (R.source source) (armsOf tree) c.info.resultTy)
+    (patterns : (armsOf tree).mapM (patternOf (R.params source) (R.source source)) = some pats)
+    (fits : SelectsArm (R.setting source) (R.params source) (R.source source) (armsOf tree) c.info.resultTy r)
+    (sel : selectArm (R.params source) (R.source source) (armsOf tree) r = .ok k)
+    (atArm : (armsOf tree)[k]? = some arm)
+    (add : ArmAdds tree f.point.pos (fun tag => s!"{f.point.pos}.{0} {tag}") [] c.info.result
+      (some (.value (scrutineeName f.point.pos) c.info.result)) pats arm k hold drop zs (localCall.after, established))
     (fresh : ∀ x ∈ armBinders arm, binderName x.2 (f.point.pos ++ [k]) ≠ scrutineeName f.point.pos)
     (stays : leavesAtomic fn.body f.point.pos f.point.pos (leavePhase k) = false)
-    (quiet : leavingRootsBy posInfo fn f.point.pos f.point.phase f.point.pos (leavePhase k) established = [])
+    (quiet : leavingRootsBy posInfo fn f.point.pos ph f.point.pos (leavePhase k) established = [])
     (live : ed ∈ Formed.liveEdges (R.params source) (R.stateParams source) (R.source source) fn)
-    (mem : ed ∈ mkEdge fn f.point established k
-      (testTarget posInfo fn f.point.pos f.point.phase established stmt.stmt k
-        (testEdge fn.body f.point.pos stmt.stmt next k)) before (some c) [])
+    (mem : base ∈ mkEdge fn { f.point with phase := ph } established k
+      (testTarget posInfo fn f.point.pos ph established tree k
+        (testEdge fn.body f.point.pos tree next k)) before (some localCall) [])
+    (baseCall : base.call = some localCall) (from_ : ed.src = f.point) (dstEq : ed.dst = base.dst)
+    (saved : List String)
+    (spent : ∀ x ∈ saved, referentBinding x = none ∧
+      Unselected (m.emit sid (events.map RowEvent.toEvKind)).trace (.binding f.readAct x))
+    (suffix : c.after = localCall.after ++ saved.map Act.leave)
     (call : ed.call = some c)
     (at_ : ArgumentsAt R source m prior sid f ed.callPoint ed.acts c.info
       (Formed.walkLeaves ed c.after).2 initial inputs a args)
@@ -584,39 +593,40 @@ theorem arm_receives {R : Reader} {source : SourceProgram}
   rw [exec] at ran
   let pos := f.point.pos
   let site := s!"{pos}.{0} {s!"arm {k}"}"
-  let target := testEdge fn.body pos stmt.stmt next k
-  let dest := testTarget posInfo fn pos f.point.phase established stmt.stmt k target
+  let target := testEdge fn.body pos tree next k
+  let dest := testTarget posInfo fn pos ph established tree k target
   let actual := writeAll (armWrites (R.params source) (R.source source) f.readAct pos k (some arm) none r)
-    (goOn f.point dest)
-  have est : established = (boundIn stmt.stmt k (pos ++ [k])).map (·.2) := add.established
-  rw [dispatched_arm (P := f.point) sel atArm est, List.append_nil] at stood
+    (goOn { f.point with phase := ph } dest)
+  have est : established = (boundIn tree k (pos ++ [k])).map (·.2) := add.established
+  rw [dispatched_arm (P := { f.point with phase := ph }) sel atArm est, List.append_nil] at stood
   suffices ∃ (first : List (Act (R.setting source))) (extra : List String),
-      c.after = first ++ extra.map Act.leave ∧ Formed.Within first ∧ Opening.Closed first ∧
+      localCall.after = first ++ extra.map Act.leave ∧ Formed.Within first ∧ Opening.Closed first ∧
       Does strand.reach (WentBy R source m prior sid f S vs (some b) strand.reach
-        (mkEdge fn f.point established k dest (first ++ extra.map Act.leave) none []) first [] extra)
+        (mkEdge fn { f.point with phase := ph } established k dest (first ++ extra.map Act.leave) none []) first [] extra)
         True actual b.store ev by
     obtain ⟨first, extra, steps, walked⟩ := this
-    obtain ⟨d, roots, taken, late, aside, last, out, dst, _, split, whole, going, kept, versions⟩ :=
-      operation_arm_walk (b := b) (vs := vs) h writes here.ready mem call steps at_ rfl
+    obtain ⟨d, roots, taken, late, aside, last, out, dst, split, whole, going, kept, versions⟩ :=
+      operation_arm_walk (b := b) (vs := vs) h writes here.ready mem baseCall dstEq suffix steps at_ rfl
         sel atArm est rfl ran admits follow walked
-    have from_ : ed.src = f.point ∧ ed.dst.caller = none := by
+    have caller : ed.dst.caller = none := by
+      rw [dstEq]
       obtain ⟨⟨⟨p, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
       rw [← eq]
-      exact ⟨rfl, rfl⟩
-    exact operation_walk (extra := extra) h free known ex ready arrives row here others live
-      from_.1 dst (by rw [dst, from_.2, here.caller]) call at_ split whole (SlotsAfterLeaves.empty empty)
+    exact operation_walk_with (extra := extra) h free known ex ready arrives row here others live
+      from_ dst (by rw [dst, caller, here.caller]) call at_ saved spent split whole (SlotsAfterLeaves.empty empty)
       going walked.2.1 kept versions
   by_cases bare : zs = []
   · obtain ⟨noHold, noDrop⟩ := add.bare bare
     let first : List (Act (R.setting source)) := [.arm c.info.result pats k site]
-    have steps : c.after = first ++ ([] : List String).map Act.leave := by
+    have steps : localCall.after = first ++ ([] : List String).map Act.leave := by
       have eq := add.steps
       dsimp only at eq
       rw [eq, noHold, noDrop, bare] <;> rfl
     refine ⟨first, [], steps, ?_⟩
     have within_ : Formed.Within first := (show Formed.Rootless first from Formed.rootless_one rfl).within
-    obtain ⟨taken, late, split, _⟩ := split_call_leaves (e := ed) within_ []
-    rw [← steps] at split
+    obtain ⟨taken, late, split, _⟩ := split_call_leaves (e := ed) within_ saved
+    have full : c.after = first ++ saved.map Act.leave := by rw [suffix, steps, List.map_nil, List.append_nil]
+    rw [← full] at split
     have arg := at_
     rw [split] at arg
     change ArgumentsAt R source m prior sid f ed.callPoint ed.acts c.info (first ++ taken) initial inputs a args at arg
@@ -639,18 +649,18 @@ theorem arm_receives {R : Reader} {source : SourceProgram}
     (pos := pos) (k := k) declares (xs := zs.map (armPart pos k t.text fields)) (fun y hy => by
       obtain ⟨_, _, _, _, read_⟩ := each y hy
       exact read_)
-  obtain ⟨taken, late, split, _⟩ := split_call_leaves (e := ed) within_ [scrutineeName pos]
+  obtain ⟨taken, late, split, _⟩ := split_call_leaves (e := ed) within_ ([scrutineeName pos] ++ saved)
   let o := scrutineeName pos
   let first : List (Act (R.setting source)) :=
     [.arm c.info.result pats k site] ++ [.declare o o c.info.result s!"{c.info.result} held"] ++
       (zs.map (armPart pos k t.text fields)).map PartTaken.act ++ zs.map (·.2.2)
-  change c.after = first ++ [o].map Act.leave at steps
-  rw [← steps] at split
+  change localCall.after = first ++ [o].map Act.leave at steps
+  rw [List.map_append, ← List.append_assoc, ← steps, ← suffix] at split
   have arg := at_
   rw [split] at arg
   change ArgumentsAt R source m prior sid f ed.callPoint ed.acts c.info (first ++ taken) initial inputs a args at arg
   refine ⟨first, [o], steps, ?_⟩
-  exact operation_arm_binds (tail := taken) (site := site) (target := target) h known plain here others writes stays quiet
+  exact operation_arm_binds (tree := tree) (tail := taken) (site := site) (target := target) h known plain here others writes stays quiet
     kids table add.binders member fresh declares pattern variants index read typed held each arg origin stood
 
 /-- At the first phase a match on an operation uses the ordinary
@@ -711,6 +721,25 @@ theorem operation_match_target {pt : SourcePt} {act : ActId} {r : Owned}
       exact own_execRow_finishes reach (Q := fun c =>
         c = .goto { fn := pt.fn, pos := q.1.1, phase := q.1.2 })
         (RowFinishes.of_writeAll (.finish _ rfl)) ran
+
+/-- A binder in the selected source arm cannot reuse the temporary
+that holds the scrutinee, including when the operands were rewritten. -/
+theorem operation_arm_fresh {bound : List (String × Owned)} {arm : Tree} {k : Nat}
+    (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
+    (stands : stmtAt fn.body pos = some stmt) (is : Matches stmt.stmt cond)
+    (atArm : (armsOf stmt.stmt)[k]? = some arm) :
+    ∀ x ∈ armBinders arm, binderName x.2 (pos ++ [k]) ≠ scrutineeName pos := by
+  obtain ⟨loops, holds⟩ := is.kind
+  intro x member eq
+  have word : RootTypes.Word x.2 := by
+    refine RootTypes.in_word reads hf stands (k := k) x.2 ?_
+    have sameBinds : bindsIn stmt k = bindsIn stmt.stmt k := by
+      unfold bindsIn armsOf
+      simp only [is.self]
+    rw [sameBinds, arm_binds is.self loops holds, atArm]
+    exact List.mem_map.2 ⟨x, member, rfl⟩
+  have name : x.2 = "%scrutinee" := RootTypes.binder_name eq
+  exact word.2 (by rw [name]; decide)
 
 /-- A match without a preceding part move continues by the selected
 operation edge, including when the arm computes an initializer. -/
@@ -785,17 +814,7 @@ theorem match_returns {R : Reader} {source : SourceProgram}
   have finalCaller := landed.2.1
   rw [same] at empty finalCaller
   have readAct : g.readAct = g.act := (SourcePt.reading_plain finalCaller).1 _
-  have fresh : ∀ x ∈ armBinders arm, binderName x.2 (f.point.pos ++ [k]) ≠ scrutineeName f.point.pos := by
-    intro x member eq
-    have word : RootTypes.Word x.2 := by
-      refine RootTypes.in_word h.reads hf here.stands (k := k) x.2 ?_
-      have sameBinds : bindsIn stmt k = bindsIn stmt.stmt k := by
-        unfold bindsIn armsOf
-        simp only [is.self]
-      rw [sameBinds, arm_binds is.self loops holds, atArm]
-      exact List.mem_map.2 ⟨x, member, rfl⟩
-    have name : x.2 = "%scrutinee" := RootTypes.binder_name eq
-    exact word.2 (by rw [name]; decide)
+  have fresh := operation_arm_fresh h.reads hf here.stands is atArm
   refine ⟨rfl, _, _, _, _, into, ?_⟩
   intro state domain a args at_ versions slots given
   have stateIs := Option.some.inj (here.state.symm.trans at_.state)
@@ -804,8 +823,10 @@ theorem match_returns {R : Reader} {source : SourceProgram}
   refine operation_goes_on h covered formed free known parts so reads ready arrives row
     (fun _ _ _ _ eq => by cases eq) (fun _ _ eq => by cases eq) (fun _ _ _ _ _ _ eq => by cases eq)
     closed hf live from_ same call at_ versions given ?_
-  refine arm_receives h known plain free so.execution ready arrives row current others writes statement item actual
-    op ?_ patterns ?_ sel atArm add fresh stays quiet live built call at_ (by rw [readAct]; exact empty)
+  refine arm_receives (ph := f.point.phase) (tree := stmt.stmt) h known plain free so.execution ready arrives row
+    current others writes statement item actual
+    op ?_ patterns ?_ sel atArm add fresh stays quiet live built call from_ rfl [] (fun _ h => nomatch h)
+    (by rw [List.map_nil, List.append_nil]) call at_ (by rw [readAct]; exact empty)
   · change ArmsRead _ _ _ _ info.resultTy
     rw [ty]
     exact arms
