@@ -133,10 +133,12 @@ def readsOther (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame
   let whole := path [] []
   let index := path [.index "Array" 0] []
   let sub := fun hi => path [.range "Array" 0 1] [.lit 1, .lit hi]
+  let missingAfterSlice := path [.range "Array" 0 1, .index "Array" 2] [.lit 1, .lit 2]
   let length := path [.measure Layout.len] []
   let has := fun (q : SitePlace) (p : Place) => (read q).any (· == p)
   unless has whole first && has whole second && !has whole base &&
       has index first && has index second && !has index base &&
+      has missingAfterSlice second && !has missingAfterSlice first &&
       has (sub 2) second && !has (sub 2) first && !(read (sub 1)).any (fun _ => true) &&
       !(saved base.run [] whole).any (fun _ => true) && !(read length).any (fun _ => true) &&
       !(read { index with offsets := [.lit 2] }).any (fun _ => true) &&
