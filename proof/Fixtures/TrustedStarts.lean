@@ -460,6 +460,37 @@ private def chosenArray : Bool := Id.run do
 
 #guard chosenArray
 
+/-- The reader resolves clear at a nonzero index. An entry of the
+right spelling at the wrong index cannot use its operands. -/
+private def preparedClear : Bool := Id.run do
+  let inv := Inventory.of []
+  let entry : Modules.Inst := { fn := .decl bundleModule "main" }
+  let other : Modules.Inst := { fn := .prel "key_set_new" }
+  let some key := implicitKey? "clear" [slots1] | return false
+  let keys := [other, key]
+  let some apps := keys.mapM (Prelude.Application.ofKey inv entry) | return false
+  let some defs := sourceDefinitions inv {} apps | return false
+  let prm := linkedParams (CallForms.params []) (executionCells inv {}) apps (defs.map (·.fn))
+    [(("main", 7), .supplied 1)]
+  let R := SafetyControls.reader ⟨{ aliases := [], fns := [] }, prm⟩
+  let build := fun ks => R.executionOf SafetyControls.program inv entry ks {}
+  let some c := build keys | return false
+  let some wrong := build [key, other] | return false
+  let some target := c.sites.base.params.target "main" 7 | return false
+  let .supplied q := target.kind | return false
+  let a : ActId := ([], 1)
+  let p := Place.binding ([], 0) "w"
+  let st : Store := { roots := [(p.root, .owned (.fullArray [.int 8 false 7])),
+    (.binding a "window", .ref p), (.binding a (entryName "window"), .ref p)], acts := [a, ([], 0)] }
+  let .ok out _ (.scopeExit [] [] next) := execRow {} (Code.rowAt c q a) st [] | return false
+  let some (.owned w) := out.get? p | return false
+  let some v := (WindowLayout.machine false).view w | return false
+  let .ok _ [] (.ret [.unit]) := execRow {} (Code.rowAt c next a) out [] | return false
+  return q == suppliedPt 1 && next == resumePt 1 && v.len == 0 && v.cap == 1 &&
+    target.name == ReadRecords.unitName entry key && (wrong.sites.base.params.target "main" 7).isNone
+
+#guard preparedClear
+
 /-- Execute the reader's own sites and resolved targets. Compare the
 bare reader above and the independently linked CallPoint run. -/
 private def preparedClose (direct : Bool) : Bool := Id.run do
