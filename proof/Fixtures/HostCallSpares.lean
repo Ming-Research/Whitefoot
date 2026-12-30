@@ -131,6 +131,22 @@ example {σ : RelSetting} (ty : σ.Ty) (a b : Place) (old : Owned) (different : 
   have mem := h _ List.mem_cons_self rfl
   simp [Place.run, different] at mem
 
+-- Even at the same place, empty ordinary and entry ranges have
+-- different recorded kinds. Neither can stand in for the other.
+open Kernel.DescribeProof in
+example {σ : RelSetting} (ty : σ.Ty) (a : Place) :
+    let ordinary := Held.range a.run []
+    let entries := Held.range a.keyedBase []
+    let ps : List (RootEntry σ) := [⟨"slice", a.root, ordinary, ty⟩, ⟨"entries", a.root, entries, ty⟩]
+    ordinary.targets = entries.targets ∧ ordinary.base.map RunBase.keyed = some false ∧
+      entries.base.map RunBase.keyed = some true ∧ HostReferencesAt ps [ordinary, entries] ∧
+      ¬ HostReferencesAt ps [entries, ordinary] := by
+  intro ordinary entries ps
+  refine ⟨rfl, rfl, rfl, fun _ _ found _ => found, fun order => ?_⟩
+  have same : entries = ordinary := Option.some.inj (order 0 ordinary rfl rfl)
+  have bad : some true = some false := congrArg (fun v => v.base.map RunBase.keyed) same
+  cases bad
+
 -- The same entry selected using another key set gives the same write.
 example {σ : RelSetting} (ty : σ.Ty) (table entry a b : Place) (different : a ≠ b) :
     (Held.range table.keyedBase [entry] [a]).targets = (Held.range table.keyedBase [entry] [b]).targets ∧
