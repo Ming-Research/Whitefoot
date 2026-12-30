@@ -294,7 +294,7 @@ def sandbox(repo, tree, main_fd, reach=False, whole=False, warm=False):
     lean = (MAIN / "proof/lean-toolchain").read_text().strip().replace("/", "--").replace(":", "---")
     threads = str(len(os.sched_getaffinity(0)))
     scope = [
-        "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={2 if warm else 10 if whole else 20 if reach else 100}",
+        "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={2 if warm else 20 if reach else 100}",
         "-p", f"MemoryMax={REACH_MEMORY if reach or whole or warm else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
         # Keep the reporter alive after the kernel kills a compiler process.
         "-p", "OOMPolicy=continue",

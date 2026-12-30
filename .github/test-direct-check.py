@@ -88,8 +88,10 @@ class Direct(unittest.TestCase):
         sandbox = direct["sandbox"]
         tree = SCRIPT.resolve().parents[1]
         with patch.dict(sandbox.__globals__, {"MAIN": tree}):
-            for reach, weight, memory in ((False, 100, 10), (True, 20, 28)):
-                args = sandbox(tree, tree, 3, reach)
+            # A whole check lands everyone's work: at a tenth of a direct check's weight one got a single core.
+            for kind, weight, memory in (({}, 100, 10), (dict(reach=True), 20, 28), (dict(whole=True), 100, 28),
+                                         (dict(warm=True), 2, 28)):
+                args = sandbox(tree, tree, 3, **kind)
                 self.assertIn(f"CPUWeight={weight}", args)
                 self.assertIn(f"MemoryMax={memory}G", args)
                 self.assertIn("MemorySwapMax=0", args)
