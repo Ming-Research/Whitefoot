@@ -108,6 +108,8 @@ def HostPartsResolved (state : State (R.setting src)) (info : CallInfo (R.settin
       ∀ x ∈ callWrites (R.setting src) info state.canon, x.2 = { path := [] } →
       ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
         info.actualWrite state.canon (e.name, region) = some x →
+        ∀ r, info.refs.lookup e.name = some r → x.1 = state.canon r →
+        state.tyOf x.1 = some e.ty → contentIn (evalAll (R.setting src) v state) x.1 = some e.held →
         ∀ t ty p actual, (R.setting src).referent e.ty = some ty →
         chosenTargets state v x = [t] → targetAt (R.setting src) state v a1.store t e.held ty = true →
         contentIn (evalAll (R.setting src) v state) (state.rangeSource t.root x.1).ref = some e.held →
@@ -175,12 +177,14 @@ theorem written_kept (h : DescribePremises w permits src env start received)
       ∀ x ∈ callWrites (R.setting src) info state.canon, ∃ target ps, chosenTargets state v x = [target] ∧
         rowPlaces (R.setting src) state v a1.store x.1 target x.2 = some ps := by
     intro v hv cov x hx
-    obtain ⟨e, he, region, listed, act, target, ty, p, refers, only, selected, content, type, cap, _⟩ :=
+    obtain ⟨e, he, region, listed, act, r, ref, canon, typed, value,
+        target, ty, p, refers, only, selected, content, type, cap, _⟩ :=
       target_at_host h free covered led selects so row at_ five well hv cov passed
         (given v hv cov) captures arguments hx
     refine ⟨target, _, only, resolve_whole h.laws formed whole hx cov only selected content type cap ?_⟩
     intro a here bareRow
-    exact resolve v hv cov x hx bareRow e he region listed act target ty p a refers only selected content type cap here
+    exact resolve v hv cov x hx bareRow e he region listed act r ref canon typed value
+      target ty p a refers only selected content type cap here
   have order : ∀ v, out v → CoversUnder (R.setting src) state a1 v →
       (callPlaces (R.setting src) state info v a1.store).map Prod.snd = writes :=
     fun v hv cov => (ordered_places well formed (given v hv cov) whole (one v hv cov)).trans places.symm

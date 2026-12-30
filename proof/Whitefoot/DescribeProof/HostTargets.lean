@@ -186,6 +186,8 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
     let memo := evalAll (R.setting src) v S
     ∃ e ∈ params, ∃ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee ∧
       info.actualWrite S.canon (e.name, region) = some x ∧
+      ∃ r, info.refs.lookup e.name = some r ∧ x.1 = S.canon r ∧
+      S.tyOf x.1 = some e.ty ∧ contentIn memo x.1 = some e.held ∧
       ∃ t ty p, (R.setting src).referent e.ty = some ty ∧ chosenTargets S v x = [t] ∧
       targetAt (R.setting src) S v a1.store t e.held ty = true ∧
       contentIn memo (S.rangeSource t.root x.1).ref = some e.held ∧
@@ -208,6 +210,9 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
       target, content, type⟩ := Returns.write_target well formed ret mem source
   change e.name = name at named
   subst name
+  -- Preserve the original reference before using its canonical name for CallLed.
+  have actualType := tp
+  have actualValue := held
   rw [eq] at held tp
   have can := Growing.canon_of_has well (has_of_tyOf tp)
   have selected := only
@@ -229,7 +234,8 @@ theorem target_at_host {R : Reader} {w : Witness R} {permits : HostPermits} {src
   obtain ⟨other, _, p, found, _, cap, _⟩ := captures e.name e.ty param ty refers
   rw [FormsProof.lookup_named (List.nodup_cons.mp ret.2.1).2 he] at found
   obtain rfl := Option.some.inj found
-  exact ⟨_, he, region, listed, actual, t, ty, p, refers, only, target, content, type, cap, EntryArguments.there_of_captured cap, leads⟩
+  exact ⟨_, he, region, listed, actual, r, ref, eq, actualType, actualValue,
+    t, ty, p, refers, only, target, content, type, cap, EntryArguments.there_of_captured cap, leads⟩
 
 theorem separate_targets {ws : List (String × Place)}
     (apart : (ws.map Prod.snd).Pairwise (fun p q => p.overlaps q = false)) :
@@ -301,7 +307,8 @@ theorem typed_after_host {R : Reader} {w : Witness R} {permits : HostPermits} {s
     exact Bool.eq_false_iff.mp (off y hy)
   · rintro ⟨r, z⟩ hz
     obtain ⟨x, hx, t, chosen, rfl, among⟩ := mem_callPlaces.mp hz
-    obtain ⟨e, he, region, listed, _, target, ty, _, refers, only, _, content, type, _, there, paths, cap⟩ :=
+    obtain ⟨e, he, region, listed, _, _, _, _, _, _,
+        target, ty, _, refers, only, _, content, type, _, there, paths, cap⟩ :=
       target_at_host h free covered led selects so row at_ five well hv cov passed ret captures given hx
     rw [only] at chosen
     have targetEq : t = target := List.mem_singleton.mp chosen
