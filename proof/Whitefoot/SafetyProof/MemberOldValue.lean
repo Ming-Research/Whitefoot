@@ -334,3 +334,83 @@ theorem temporaryOrigins (here : p ∈ c.member.positions c.f) (stmt : c.stmt? p
 #print axioms temporaryOrigins
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+/-- Classification can change the old-value flag, but preserves the
+cell number, place, ownership and definition fields of this read. -/
+private theorem classifyRead (xs : List MemberCtx.Accumulation)
+    {a : FootAccess SitePlace} {i : Nat} {old : Bool} {l : List (FootAccess SitePlace)}
+    (mem : {a with use := .cellRead i old} ∈ l) :
+    ∃ flag, {a with use := .cellRead i flag} ∈ xs.foldl (fun acc b => acc.map b.tell) l := by
+  induction xs generalizing old l with
+  | nil => exact ⟨old, mem⟩
+  | cons b bs ih =>
+    have next := List.mem_map_of_mem (f := b.tell) mem
+    simp only [MemberCtx.Accumulation.tell] at next
+    split at next
+    · exact ih (old := true) next
+    · exact ih (old := old) next
+
+/-- Follow the raw read through classification at the actual first
+statement. No future access or completed save is required. -/
+theorem firstSavedRead {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {dest : Place} {next : Held → Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store (.read dest next) s events)
+    (kept : ∀ a ∈ RowEvent.accesses events, a.writes = true → a.place.overlaps (child.reached dest) = false)
+    {i : Nat} {identity : Owned} {combine : Owned → Owned → Owned}
+    (cell : cs[i]? = some ⟨dest,.op identity combine,none⟩)
+    (hit : (newCopies cs (y,0)).find? (fun (c, _) => c.covers dest) =
+      some ((dest : CellPlaces),copyPlace (y,0) i))
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (derived : site ∈ sitesOf code.code.base.params code.code.base.source)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {m : SoloMember} (member : site.solo[if site.form == .run then k.index else 0]? = some m)
+    (ordinary : code.code.launching? f.point = none) (here : f.point.pos ∈ m.positions fn)
+    {t e : Tree} {x : String} {a : FootAccess SitePlace}
+    (stmt : (site.ctx code.code.base.params code.code.base.source fn m).stmt? f.point.pos = some t)
+    (save : (site.ctx code.code.base.params code.code.base.source fn m).assigned? f.point.pos t =
+      some (.binding x,e))
+    (other : (site.ctx code.code.base.params code.code.base.source fn m).isCell (.binding x) ≠ some i)
+    (read : a ∈ (site.ctx code.code.base.params code.code.base.source fn m).plainAccesses f.point.pos t)
+    (kind : a.use = .cellRead i false) :
+    let c := site.ctx code.code.base.params code.code.base.source fn m
+    s.get? (child.reached dest) = some (.owned identity) ∧
+    ({kind := .read, place := child.reached dest} : Access).admitted child.reach.holding = true ∧
+    {a with use := .cellRead i true} ∈ code.code.tells c f.point ∧
+    x ∈ c.kept ∧ c.valueTaken i f.point.pos = true ∧
+    ∀ pos ∈ m.positions fn, ∀ n, c.stmt? pos = some n → c.misuses pos n i = false :=
+by
+  let c := site.ctx code.code.base.params code.code.base.source fn m
+  have raw : {a with use := .cellRead i false} ∈ c.plainAccesses f.point.pos t := by
+    rw [← kind]
+    exact read
+  obtain ⟨flag, classified⟩ := classifyRead (a := a) (c.accumulates f.point.pos t) raw
+  have told : {a with use := .cellRead i flag} ∈ code.code.tells c f.point := by
+    have inside : (c.member.positions c.f).contains f.point.pos = true :=
+      List.contains_iff_mem.mpr here
+    have atStmt : c.stmt? f.point.pos = some t := stmt
+    simp only [SiteCode.tells, ordinary, inside, ite_true, MemberCtx.statementAccesses, atStmt]
+    exact List.mem_append.mpr (.inl classified)
+  obtain ⟨value, admitted, yes, uses⟩ :=
+    firstOld L batch lookup top path kept cell hit atSite derived found member told
+      (old := flag) rfl
+  subst flag
+  obtain ⟨actual, hereSite, _, cells, _⟩ := batch.source
+  have same := Option.some.inj (hereSite.symm.trans atSite)
+  subst actual
+  have listed := (List.getElem?_eq_some_iff.mp cell).1
+  rw [cells, SourceSite.launchCells, List.length_map] at listed
+  have all := sitesOf_accumulates derived found (List.mem_of_getElem? member) listed
+  obtain ⟨saved, taken, _⟩ := temporaryUse (c := c) here stmt save other read kind all
+  exact ⟨value, admitted, told, saved, taken, uses⟩
+
+#print axioms firstSavedRead
+
+end Kernel.MemberEntry
