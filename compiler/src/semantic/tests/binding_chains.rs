@@ -304,18 +304,19 @@ fn repeated_nominal_symbols_follow_the_ordered_leaves() {
     assert_eq!(terminal(&[b, a, b], "struct Extra {\n}\n\n"), expected);
 }
 
+fn tree(n: usize, wide: usize) -> String {
+    if n == 1 {
+        return if wide == 0 { "u8" } else { "u16" }.to_owned();
+    }
+    let left = tree(n / 2, wide.min(n / 2));
+    let right = tree(n - n / 2, wide.saturating_sub(n / 2));
+    format!("Pair<{left}, {right}>")
+}
+
 /// Each internal Pair adds eight punctuation/name bytes to its two children.
 /// The argument of Box straddles the byte limit by changing one leaf.
 #[test]
 fn type_argument_descriptions_start_after_one_thousand_bytes() {
-    fn tree(n: usize, wide: usize) -> String {
-        if n == 1 {
-            return if wide == 0 { "u8" } else { "u16" }.to_owned();
-        }
-        let left = tree(n / 2, wide.min(n / 2));
-        let right = tree(n - n / 2, wide.saturating_sub(n / 2));
-        format!("Pair<{left}, {right}>")
-    }
     let refusal = |wide| {
         let ty = tree(100, wide);
         assert_eq!(ty.len(), 992 + wide);
@@ -336,4 +337,43 @@ fn type_argument_descriptions_start_after_one_thousand_bytes() {
     assert_eq!(first.len(), 16);
     assert_eq!(first, refusal(9));
     assert_ne!(first, refusal(10));
+}
+
+/// The bounded spelling of an interface argument contributes its UTF-8
+/// bytes to the containing type. Measure it from the original ledger.
+#[test]
+fn lock_ledger_counts_an_already_described_function_once() {
+    let state = |source: &str| {
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::Complete(checked) = outcome else {
+                panic!("state checks: {outcome:?}");
+            };
+            checked.data.functions.iter().find(|f| f.name == "hold").unwrap()
+                .body.iter().flatten().find_map(|statement| match statement {
+                    CheckedStatement::Atomic { targets, .. } => Some(targets[0].ledger_state.clone()),
+                    _ => None,
+                }).expect("atomic target")
+        })
+    };
+    let original = holding(8);
+    let name = state(&original);
+    let args = name.strip_prefix("Kept<").unwrap().strip_suffix('>').unwrap();
+    assert!(args.contains("mix::<‹"), "{args}");
+    let room = 1000 - args.len() - ", ".len();
+    let leaves = (room + 8) / 10;
+    let wide = (room + 8) % 10;
+    assert!(wide < leaves);
+    for extra in 0..=1 {
+        let padding = tree(leaves, wide + extra);
+        let source = original.replace("struct Kept<interface Work<T>>", "struct Pair<A: copy, B: copy> {\n  left: A;\n  right: B;\n}\n\nstruct Kept<interface Work<T>, U: drop>")
+            .replace("Kept<B8>", &format!("Kept<B8, {padding}>"));
+        let name = state(&source);
+        let full = format!("Kept<{args}, {padding}>");
+        assert_eq!(full.len(), "Kept<>".len() + 1000 + extra);
+        if extra == 0 {
+            assert_eq!(name, full);
+        } else {
+            assert!(name.starts_with("Kept<‹arguments too long to write out, digest "), "{name}");
+        }
+    }
 }
