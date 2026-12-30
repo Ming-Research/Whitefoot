@@ -275,6 +275,136 @@ theorem stated_used : ∀ s : Stated, StatedThrough x s → UsedThrough x s.read
     · obtain ⟨u, mem, hu⟩ := rel_used (bs := c.binders) g h
       exact UsedThrough.right ⟨u, List.mem_flatMap.2 ⟨g, hg, mem⟩, hu⟩
 
+/-! ## Selections still needed after count substitution -/
+
+/-- If the argument has a count, a surviving dereference must come
+from a different use. Keep the witness in the original request list. -/
+def Remaining (cs : ArgumentCounts) (x : String) (us : List ReadUse) : Prop :=
+  ∃ u ∈ us, u.root = x ∧ u.selection.isSome = true ∧
+    ∀ n, cs x = some n → ∀ early, u.term.directLength? ≠ some (x, early)
+
+private theorem Remaining.left {cs : ArgumentCounts} {us vs : List ReadUse}
+    (h : Remaining cs x us) : Remaining cs x (us ++ vs) :=
+  h.imp fun _ h => ⟨List.mem_append_left _ h.1, h.2⟩
+
+private theorem Remaining.right {cs : ArgumentCounts} {us vs : List ReadUse}
+    (h : Remaining cs x vs) : Remaining cs x (us ++ vs) :=
+  h.imp fun _ h => ⟨List.mem_append_right _ h.1, h.2⟩
+
+private theorem Remaining.changeCounts {cs ds : ArgumentCounts} {us : List ReadUse}
+    (h : Remaining cs x us) (eq : ds x = cs x) : Remaining ds x us := by
+  obtain ⟨u, mem, root, sel, other⟩ := h
+  exact ⟨u, mem, root, sel, fun n hn => other n (eq ▸ hn)⟩
+
+private theorem bare_counts (cs : ArgumentCounts) : ∀ t : Term,
+    bareName (t.withCounts cs) = bareName t
+  | .entry t => bare_counts cs t
+  | .measure t k => by rw [Term.withCounts]; split <;> rfl
+  | .lit .. | .flt .. | .name _ | .field .. | .payload .. | .deref _ | .index ..
+  | .row .. | .add .. | .sub .. | .mul .. => rfl
+
+private theorem not_count {cs : ArgumentCounts} {whole : Term}
+    (h : Through x (whole.withCounts cs)) (n : Int) (hn : cs x = some n)
+    (early : Bool) (eq : whole.directLength? = some (x, early)) : False := by
+  rw [Term.withCounts_direct eq hn] at h
+  exact h
+
+mutual
+private theorem remaining_term {bs : List Binder} {cs : ArgumentCounts} :
+    ∀ (e : Bool) (t whole : Term), Through x (whole.withCounts cs) →
+      Through x ((t.normAt e).withCounts cs) → Remaining cs x (Term.usesIn bs whole (t.normAt e))
+  | _, .lit .., _, _, h | _, .flt .., _, _, h => by cases h
+  | e, .name _, _, _, h => by cases e <;> simp [Term.normAt, Term.withCounts, Through] at h
+  | _, .entry t, w, hw, h => remaining_term true t w hw h
+  | e, .field t _, w, hw, h | e, .payload t _ _, w, hw, h => remaining_term e t w hw h
+  | e, .measure t k, w, hw, h => by
+    rw [Term.normAt, Term.withCounts] at h
+    split at h
+    · exact False.elim h
+    · exact remaining_term e t w hw h
+  | e, .deref t, w, hw, h => by
+    simp only [Term.normAt, Term.withCounts, Through, bare_counts, bareName_norm] at h
+    rw [Term.normAt]
+    rcases h with name | under
+    · rcases norm_bare t e name with eq | eq
+      · rw [eq]
+        exact ⟨⟨bs, x, w, some false⟩, by simp [Term.usesIn], rfl, rfl, not_count hw⟩
+      · rw [eq]
+        exact ⟨⟨bs, x, w, some true⟩, by simp [Term.usesIn], rfl, rfl, not_count hw⟩
+    · obtain ⟨u, mem, rest⟩ := remaining_term (bs := bs) e t w hw under
+      have plain := through_plain _ under
+      rw [bare_counts] at plain
+      exact ⟨u, deref_keeps plain mem, rest⟩
+  | e, .index t i, w, hw, h => by
+    rw [Term.normAt, Term.usesIn]
+    rcases h with base | index
+    · exact (remaining_term e t w hw base).left
+    · exact (remaining_term false i _ index index).right
+  | _, .row _ _ args, _, _, h => remaining_terms args h
+  | e, .add a b, _, _, h | e, .sub a b, _, _, h | e, .mul a b, _, _, h => by
+    rw [Term.normAt, Term.usesIn]
+    rcases h with left | right
+    · exact (remaining_term e a _ left left).left
+    · exact (remaining_term e b _ right right).right
+
+private theorem remaining_terms {bs : List Binder} {cs : ArgumentCounts} :
+    ∀ ts : Terms, ThroughTs x (ts.normAt.withCounts cs) → Remaining cs x (Terms.usesIn bs ts.normAt)
+  | .nil, h => False.elim h
+  | .cons t ts, h => by
+    rw [Terms.normAt, Terms.usesIn]
+    rcases h with left | right
+    · exact (remaining_term false t _ left left).left
+    · exact (remaining_terms ts right).right
+end
+
+private theorem remaining_rel {bs : List Binder} {cs : ArgumentCounts} :
+    ∀ r : Rel, RelThrough x (r.withCounts cs) → Remaining cs x (r.readUses bs)
+  | .truth1 _ a, h => remaining_rel a h
+  | .truth2 _ a b, h => by
+    rcases h with left | right
+    · exact (remaining_rel a left).left
+    · exact (remaining_rel b right).right
+  | .cmp _ a b, h | .defined _ a b, h | .paired a b, h => by
+    rcases h with left | right
+    · exact (remaining_term false a _ left left).left
+    · exact (remaining_term false b _ right right).right
+  | .isV t _ _, h | .bare t, h => remaining_term false t _ h h
+  | .unchanged t, h => by
+    rcases h with left | right
+    · exact (remaining_term false t _ left left).left
+    · exact (remaining_term true t _ right right).right
+
+private theorem remaining_binders {leaf : Prop} :
+    ∀ (bs scope : List Binder) (cs : ArgumentCounts),
+      BindersThrough x leaf (bindersWithCounts cs bs) →
+      Remaining cs x (binderUses scope bs) ∨ (leaf ∧ ArgumentCounts.under cs bs x = cs x)
+  | [], _, _, h => .inr ⟨h, rfl⟩
+  | b :: bs, scope, cs, h => by
+    rw [binderUses]
+    rw [bindersWithCounts, BindersThrough] at h
+    rcases h with (lo | hi) | ⟨ne, tail⟩
+    · exact .inl (remaining_term false b.lo _ lo lo).left.left
+    · exact .inl (remaining_term false b.hi _ hi hi).right.left
+    · change b.var ≠ x at ne
+      have one : ArgumentCounts.under cs [b] x = cs x := by simp [ArgumentCounts.under, ne]
+      rcases remaining_binders bs (scope ++ [b]) _ tail with used | ⟨end_, eq⟩
+      · exact .inl (used.changeCounts one.symm).right
+      · right
+        refine ⟨end_, ?_⟩
+        simpa [ArgumentCounts.under, ne] using eq
+
+theorem remaining_used {cs : ArgumentCounts} : ∀ s : Stated,
+    StatedThrough x (s.withCounts cs) → Remaining cs x s.readUses
+  | .rel r, h => remaining_rel r h
+  | .range c, h => by
+    rw [Stated.withCounts, StatedThrough] at h
+    rcases remaining_binders c.binders [] cs h with used | ⟨⟨g, mem, through⟩, eq⟩
+    · exact used.left
+    · rw [← List.map_append] at mem
+      obtain ⟨r, hr, rfl⟩ := List.mem_map.mp mem
+      obtain ⟨u, hu, rest⟩ := (remaining_rel (bs := c.binders) r through).changeCounts eq.symm
+      exact Remaining.right ⟨u, List.mem_flatMap.mpr ⟨r, hr, hu⟩, rest⟩
+
 /-! ## A substitution of other names -/
 
 private theorem bare_kept {φ : String → Term} (self : φ x = .name x) :
