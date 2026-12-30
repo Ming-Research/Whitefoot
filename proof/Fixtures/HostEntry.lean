@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.HostEntry
 import Fixtures.ProgramStates
 import Fixtures.SafetyControls
 import Fixtures.EntryArguments
@@ -13,32 +14,28 @@ private def slot := base.below (Layout.slotPath 0)
 private def bad : Held := .range base.run [base.below [0]] []
 private def entry : EntryStart := { args := [("bytes", bad), (entryName "bytes", bad)] }
 
-/-- Neither entry binding can reach a frozen root. Both are admitted
-by the constant branch of startSelects, irrespective of the type table. -/
+/-- The bad selection has the right names and alias, but cannot pass
+placement under any typing of the constants or caller. -/
 theorem constantShape {T : Type} [DecidableEq T] (tc : TypeCells T)
-    (body : Body T) (ty : T) (params : body.params = [("bytes", ty, .ref)]) :
-    Receives [("bytes", ty, true)] entry.args ∧ StartFormed tc (some body) entry ∧
-    rangesWellFormed { roots := entry.roots } = false := by
-  have same : ∀ x h, (x, h) ∈ entry.args → h = bad := by
-    intro x h mem
-    simp only [entry, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
-    rcases mem with ⟨_, eq⟩ | ⟨_, eq⟩ <;> exact eq
-  refine ⟨⟨rfl, rfl⟩, ⟨OwnFixture.EntryArguments.formed_of_check (by decide +kernel), ?_, ?_⟩, rfl⟩
-  · intro _ _ x _ h _ mem p hp _ frozen
-    rw [same x h mem] at hp
+    (body : Body T) (ty : T) (params : body.params = [("bytes", ty, .ref)])
+    (constants : List (String × T × Owned)) (meets : (Nat → T) → Prop) :
+    Receives [("bytes", ty, true)] entry.args ∧ entry.Formed ∧ FrozenKept body entry ∧
+    ¬ StartFormed tc (some body) entry meets constants := by
+  refine ⟨⟨rfl, rfl⟩, OwnFixture.EntryArguments.formed_of_check (by decide +kernel), ?_, ?_⟩
+  · intro x _ h _ mem p hp _ frozen
+    have same : h = bad := by
+      simp only [entry, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+      rcases mem with ⟨_, eq⟩ | ⟨_, eq⟩ <;> exact eq
+    rw [same] at hp
     change p ∈ [base.below [0]] ∨ p ∈ [base] at hp
     rcases hp with h | h <;> obtain rfl := List.mem_singleton.mp h <;> cases frozen
-  · refine ⟨fun _ => ty, fun _ => ty, ⟨?_, ?_, ?_, ?_⟩, trivial⟩
-    · intro i obj get
-      simp [entry] at get
-    · intro x v mem
-      cases mem
-    · intro b eq x t mem
-      cases eq
-      simp [params] at mem
-    · intro _ _ x _ _ h mem
-      rw [same x h mem]
-      rfl
+  · intro formed
+    have impossible := MemberEntry.receivedRanges formed
+      (params := [("bytes", ty, true)]) ⟨rfl, rfl⟩ (by rw [params]; rfl)
+      (x := entryName "bytes") (h := bad) (List.mem_cons_of_mem _ List.mem_cons_self)
+      base.root
+    change false = true at impossible
+    cases impossible
 
 /-- A singleton selection of the length word of an array of u64 has
 the element type and is covered by its base. The physical slot test
@@ -74,36 +71,33 @@ private def arrival : ArrivalAt input.chapterSetting :=
   { store := machine.store, entry := machine.store, history := ValidityDigest.ofTrace machine.trace
     place := placesAt machine.store [] entry.act referentBinding, took := fun _ => none }
 
-/-- The entry checks see a read-only argument and a typed u64. They
-do not compare the selected path with the physical slot path. -/
-theorem constantEntry :
-    Receives sig.params entry.args ∧ EntryMeets input.chapterSetting sig arrival ∧
-    WritesNoFrozen input.chapterSetting sig arrival ∧ StartFormed input.cells (some body) entry ∧
-    passedRefsOutside machine.store entry.act = true ∧ rangesWellFormed machine.store = false := by
-  have checked : meetsChecked sig entry.args arrival = true := by decide +kernel
-  obtain ⟨names, meets⟩ := meets_of_checked checked
-  exact ⟨names, meets, writesChecked_iff.mp (by decide +kernel),
-    (constantShape input.cells body (Ty.run false Ty.u64) rfl).2.1,
-    by decide +kernel, by decide +kernel⟩
+private def constants : List (String × Ty × Owned) :=
+  [("data", Ty.prelude "Array" [Ty.u64] [.lit 1], .fullArray [u64V 7])]
 
-#print axioms constantEntry
+private def placed (es : List Place) : Bool :=
+  startSelects input.cells constants entry (fun _ => .u64) (fun _ => .u64)
+    body "bytes" (.run false .u64) (.range base.run es [])
 
-/-- Even checking the signature and the shared object condition of
-the trusted entry leaves the slot shape unconstrained. -/
+#guard placed []
+#guard placed [slot]
+#guard !placed [slot, slot]
+#guard !placed [base.below [0]]
+
+/-- Capture sees a typed word and no write. The separate placement
+check rejects this argument, including with the array installed. -/
 theorem constantEntryStates (own : input.chapterSetting.Ty → Option Ty) :
     sig.formed = true ∧ Receives sig.params entry.args ∧
     EntryMeets input.chapterSetting sig arrival ∧ WritesNoFrozen input.chapterSetting sig arrival ∧
-    StartFormed input.cells (some body) entry
-      (StatesMeet (σ := input.chapterSetting) own arrival.history machine.store entry) ∧
+    passedRefsOutside machine.store entry.act = true ∧ rangesWellFormed machine.store = false ∧
+    (¬ StartFormed input.cells (some body) entry
+      (StatesMeet (σ := input.chapterSetting) own arrival.history machine.store entry) constants) ∧
     heldWellFormed machine.store entry.act = false := by
-  obtain ⟨names, meets, writes, formed, outside, ranges⟩ := constantEntry
-  obtain ⟨caller, objects, typed, _⟩ := formed.typed
-  refine ⟨by decide +kernel, names, meets, writes,
-    ⟨formed.formed, formed.kept, caller, objects, typed, ?_⟩, ?_⟩
-  · intro i x get
-    simp [entry] at get
-  · rw [heldWellFormed, outside, ranges]
-    rfl
+  have checked : meetsChecked sig entry.args arrival = true := by decide +kernel
+  obtain ⟨names, meets⟩ := meets_of_checked checked
+  exact ⟨by decide +kernel, names, meets, writesChecked_iff.mp (by decide +kernel),
+    by decide +kernel, by decide +kernel,
+    (constantShape input.cells body (Ty.run false Ty.u64) rfl constants _).2.2.2,
+    by decide +kernel⟩
 
 #print axioms constantEntryStates
 

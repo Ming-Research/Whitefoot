@@ -53,63 +53,98 @@ theorem entryRanges (c : C) :
       obtain ⟨x, rfl, arg⟩ := Machine.start_reference mem (ts := es) rfl
       exact args x _ arg
 
-/-- Only the constant branch bypasses the storage layout test.
-The same shape applies to the entry alias and the current binding. -/
+/-- The same placement check applies to constants, caller storage and
+object storage, including the read-only branch of argPlaced. -/
 theorem startRangeShape {T : Type} [DecidableEq T] {tc : TypeCells T}
+    {constants : List (String × T × Owned)}
     {start : EntryStart} {caller : String → T} {objects : Nat → T} {b : Body T}
     {x : String} {ty : T} {base : RunBase} {es keys : List Place}
-    (typed : StartTyped tc (some b) start caller objects)
+    (typed : StartTyped tc (some b) constants start caller objects)
     (param : (x, ty, BindMode.ref) ∈ b.params)
-    (arg : (x, Held.range base es keys) ∈ start.args)
-    (ordinary : ∀ n, base.root ≠ .constant n) (r : Root) :
+    (arg : (x, Held.range base es keys) ∈ start.args) (r : Root) :
     rangeHeldOk (r, .range base es keys) = true := by
-  have test := (Bool.and_eq_true_iff.mp (typed.refs b rfl x ty param _ arg)).1
-  have placed : argPlaced tc { roots := start.roots } (startRootTy caller objects)
-      b x ty (.elems base es) = true := by
-    simp only [Held.sel?, Option.any_some] at test
-    cases root : base.root with
-    | constant n => exact False.elim (ordinary n root)
-    | _ => exact test
-  have sel : RowEdit.selectionTyped tc { roots := start.roots } (startRootTy caller objects)
-      ty (.elems base es) = true := by
+  have placed : argPlaced tc (startStore constants start) (startRootTy constants caller objects)
+      b x ty (.elems base es) = true :=
+    (Bool.and_eq_true_iff.mp (typed.refs b rfl x ty param _ arg)).1
+  have sel : RowEdit.selectionTyped tc (startStore constants start)
+      (startRootTy constants caller objects) ty (.elems base es) = true := by
     rcases Bool.or_eq_true_iff.mp placed with good | read
     · exact good
-    · have h := (Bool.and_eq_true_iff.mp read).2
-      simpa [RowEdit.selectionPlaced] using h
+    · simpa [RowEdit.selectionPlaced] using (Bool.and_eq_true_iff.mp read).2
   exact (Bool.and_eq_true_iff.mp sel).2
 
-/-- SiteCode gives rows a constant lookup but supplies no constant
-roots to Machine.start. A captured nonempty range therefore has an
-ordinary base. An empty capture needs no root lookup for its shape. -/
-theorem startCapturedRange {T : Type} [DecidableEq T] {tc : TypeCells T}
-    {c : Started SiteCode} {caller : String → T} {objects : Nat → T} {b : Body T}
-    {x : String} {ty : T} {base : RunBase} {es keys : List Place}
-    {σ : StateSetting} {a : σ.Ty} {mode : Option RangeMode} {p : Place}
-    (typed : StartTyped tc (some b) c.start caller objects)
-    (param : (x, ty, BindMode.ref) ∈ b.params)
-    (arg : (x, Held.range base es keys) ∈ c.start.args)
-    (captured : captureTyped σ a mode (Machine.start c : Machine SourcePt).store p
-      (.range base es keys) = true) (r : Root) :
-    rangeHeldOk (r, .range base es keys) = true := by
-  cases es with
-  | nil => rfl
-  | cons q qs =>
-    refine startRangeShape typed param arg ?_ r
-    intro name eq
-    simp only [captureTyped, Bool.and_eq_true] at captured
-    obtain ⟨_, _, all⟩ := (Option.any_eq_true _ _).mp captured.2
-    obtain ⟨cover, value⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp all q List.mem_cons_self)
-    have same := (ov_covers_iff.mp cover).1.trans eq
-    have absent : (Machine.start c : Machine SourcePt).store.root? q.root = none := by
-      cases get : (Machine.start c : Machine SourcePt).store.root? q.root with
-      | none => rfl
-      | some h =>
-        rcases Machine.start_root?_some get with held | ⟨_, _, mem, _⟩
-        · exact False.elim (held.ne_constant name same)
-        · cases mem
-    cases path : q.path <;> simp [ownedAt, Store.get?, path, absent] at value
+private theorem zippedArg {A B : Type} {a : A} {b : B}
+    {xs : List A} {ys : List B} (mem : (a,b) ∈ xs.zip ys) :
+    b ∈ ys.take xs.length := by
+  induction xs generalizing ys with
+  | nil => simp at mem
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at mem
+    | cons y ys =>
+      rcases List.mem_cons.mp mem with eq | tail
+      · cases eq
+        exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (ih tail)
 
-#print axioms startCapturedRange
+/-- Every range, including a saved alias, comes from an original argument.
+A by-value parameter already has an owned value under its unique name. -/
+theorem receivedRanges {T U : Type} [DecidableEq T] {tc : TypeCells T}
+    {start : EntryStart} {params : List (String × U × Bool)} {b : Body T}
+    {constants : List (String × T × Owned)} {meets : (Nat → T) → Prop}
+    (formed : StartFormed tc (some b) start meets constants)
+    (recv : Receives params start.args) (names : params.map Prod.fst = b.params.map Prod.fst)
+    {x : String} {h : Held} (mem : (x,h) ∈ start.args) (r : Root) :
+    rangeHeldOk (r,h) = true := by
+  have original : ∃ y, (y,h) ∈ start.args.take params.length := by
+    rw [← List.take_append_drop params.length start.args] at mem
+    rcases List.mem_append.mp mem with before | after
+    · exact ⟨x, before⟩
+    rw [recv.2] at after
+    obtain ⟨⟨p,y,v⟩, zipped, eq⟩ := List.mem_filterMap.mp after
+    split at eq
+    · cases eq
+      exact ⟨y, zippedArg zipped⟩
+    · cases eq
+  obtain ⟨y, arg⟩ := original
+  have listed : y ∈ b.params.map Prod.fst := by
+    rw [← names, ← recv.1]
+    exact List.mem_map.mpr ⟨_, arg, rfl⟩
+  obtain ⟨⟨z,t,m⟩, param, eq⟩ := List.mem_map.mp listed
+  change z = y at eq
+  subst z
+  have givenArg := List.mem_of_mem_take arg
+  obtain ⟨_, _, typed, _⟩ := formed.typed
+  cases m with
+  | own =>
+    obtain ⟨v, hv, _⟩ := typed.args b rfl y t param
+    have eq := Option.some.inj ((EntryStart.lookup_of_mem formed.formed.args givenArg).symm.trans
+      (EntryStart.lookup_of_mem formed.formed.args hv))
+    rw [eq]
+    rfl
+  | ref =>
+    cases h with
+    | owned | ref => rfl
+    | range => exact startRangeShape typed param givenArg r
+
+/-- Only the correspondence of entry parameter names is needed from
+the two source views. The store and both entry checks come from the
+same trusted start. -/
+theorem trustedEntryHeld {R : Reader} {src : SourceProgram} {env : Env}
+    {permits : HostPermits} {start : EntryStart}
+    (trusted : R.TrustedBase permits src env start)
+    (entry : ∀ sig, R.entrySig src = some sig →
+      ∃ b, (R.bodies src)[0]? = some b ∧ sig.params.map Prod.fst = b.params.map Prod.fst) :
+    heldWellFormed (R.startOf src start).store start.act = true := by
+  obtain ⟨⟨sig, lookup, recv, _⟩, formed⟩ := trusted.entry
+  obtain ⟨b, first, names⟩ := entry sig lookup
+  let c : Started SiteCode := ⟨R.code src, start, formed.formed⟩
+  refine Bool.and_eq_true_iff.mpr ⟨entryPassedOutside c, (entryRanges c).mpr ?_⟩
+  rw [first] at formed
+  intro x h mem
+  exact receivedRanges formed recv names mem _
+
+#print axioms trustedEntryHeld
 #print axioms startRangeShape
 #print axioms entryPassedOutside
 #print axioms entryRanges

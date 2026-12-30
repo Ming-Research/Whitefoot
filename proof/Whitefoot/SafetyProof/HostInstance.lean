@@ -68,6 +68,29 @@ theorem hostWriteOrder {args ps params targets}
     cases cover
 end
 
+/-- A member changes the home of a binding uniformly below a range
+base. Slot numbers survive even when two homes coincide. -/
+theorem relocatedSlots (w : MemberAt) (act : ActId) {hs : List Held}
+    (shape : ∀ h ∈ hs, ∀ r : Root, rangeHeldOk (r, h) = true)
+    (i : Nat) (base : RunBase) (es keys : List Place)
+    (atIndex : (hs.map (w.held act))[i]? = some (.range base es keys)) :
+    SlotsOf base es := by
+  obtain ⟨h, mem, eq⟩ := List.mem_map.mp (List.mem_iff_getElem?.mpr ⟨i, atIndex⟩)
+  cases h with
+  | owned | ref => cases eq
+  | range b xs ks =>
+    cases eq
+    have slots := (ov_range_ok (shape _ mem b.root)).1
+    intro p hp
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+    obtain ⟨n, rfl⟩ := slots q hq
+    refine ⟨n, ?_⟩
+    change w.place act (b.toPlace.below [Layout.slots, n]) =
+      (w.place act b.toPlace).below [Layout.slots, n]
+    generalize b.toPlace = u
+    obtain ⟨root, path⟩ := u
+    cases root <;> simp only [MemberAt.place, Place.below] <;> split <;> rfl
+
 /-- The nonwaiting case of the member control after inversion of enterTarget.
 The storage obligations concern the captured operands at the cut. They
 do not depend on equality of any consumed value with a later reading. -/
@@ -102,8 +125,7 @@ theorem Edge.hostFromInstance
       ∀ x ∈ targets, ∀ v, typedHeld (R.setting src) (.owned v) x.2 = true →
         Writable t child.writes (child.reached x.1) (.owned v))
     (keep : ∀ p ∈ ps, p.covers (w.place f.act dest) = true → p = w.place f.act dest)
-    (slots : ∀ (i : Nat) base es keys, (hs.map (w.held f.act))[i]? = some (.range base es keys) →
-      SlotsOf base es)
+    (shape : ∀ h ∈ hs, ∀ r : Root, rangeHeldOk (r, h) = true)
     (apart : ∀ sig ty written, R.declaration src target.name = some (sig, ty, written) →
       ∀ i j p r, i ≠ j → HostWriteAt (R.setting src) sig (hs.map (w.held f.act)) i p →
         HostWriteAt (R.setting src) sig (hs.map (w.held f.act)) j r → p.overlaps r = false) :
@@ -117,7 +139,8 @@ theorem Edge.hostFromInstance
   subst ps
   exact ⟨_, _, moved, edge.hostSlots names lookup path moved.2.2.2.2
     (last sig ty written declared) (initial sig ty written d declared state ag _ _ held moved)
-    keep (hostWriteOrder moved held slots (apart sig ty written declared))⟩
+    keep (hostWriteOrder moved held (relocatedSlots w f.act shape)
+      (apart sig ty written declared))⟩
 
 #print axioms hostWriteOrder
 #print axioms Edge.hostFromInstance
