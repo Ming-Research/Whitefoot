@@ -347,3 +347,28 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     (n := n) starter head pos row ran
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {h : HeaderInfo} {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b)
+    (phase : f.point.phase = 0)
+    {name : String} (scope : (scopeAt fn f.point.pos).lookup name = some x.root) :
+    (scopeAt fn site.first).lookup name = some x.root ∧ x.root ≠ loopBinder pi.stmt site.first := by
+  obtain ⟨body, idx, block, first, atBody⟩ :=
+    iterationStart L batch lookup top atSite loop found counts counter phase
+  rw [atBody] at scope
+  exact iterationScope loop found listed info counts counter block first scope
+
+end Probe.MemberArguments
