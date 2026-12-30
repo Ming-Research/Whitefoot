@@ -8,9 +8,9 @@ import Whitefoot.DescribeProof.ReturnFinish
 namespace Kernel.DescribeProof.HostCalls
 
 open FormsProof StrandLocal StateProof
+open CallLanding (pointOf)
 
-/-- A statement that takes the result directly has no pending result slot.
-Its roots come from the caller or from the new binding. Use the stack
+/-- The comparison can omit a reserved result slot. The remaining roots come from the caller or from the new binding. Use the stack
 resumed by this very call to compare references at the end of the wait. -/
 theorem host_finish {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
@@ -31,8 +31,12 @@ theorem host_finish {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     (state : R.stateAt src (SPt.of g.point) = some st)
     (wf : S.WellFormed = true) (named : FormalsNamed S)
     (place : b.place = (R.reading src made earlier s g).place)
-    (history : b.history = R.history src m.trace)
-    (same : SameOn (Readable id s strand.holding) b.store m.store)
+    (valid : ∀ r ∈ S.roots, (R.setting src).refValid b.history (.binding f.readAct r.1) =
+      refValid m.trace (.binding f.readAct r.1))
+    {Z : Root → Prop} (same : SameOn Z b.store m.store) (constants : ∀ k, Z (.constant k))
+    (includeRoot : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → Readable id s strand.holding p.root → Z p.root)
+    (includeRef : ∀ x u, m.store.get? (Place.binding f.readAct x) = some u →
+      ∀ q ∈ u.places, Readable id s strand.holding q.root → Z q.root)
     (roots : ∀ r ∈ S.roots, (∃ old ∈ st.roots, old.1 = r.1) ∨
       b.place r.1 = some (Place.binding f.readAct r.1))
     {taken late : List (Act (R.setting src))}
@@ -40,8 +44,10 @@ theorem host_finish {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct (binderName x pos)))
     {inputs : SValuation → Prop}
     (follow : ∀ u, inputs u → CoversUnder (R.setting src) S b u → versionsFollow (R.setting src) S u b = true)
-    (slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    (slots : ∀ out, ActsTaken (R.setting src) S taken b b inputs out → ∀ v, out v →
+      slotsAgree (R.setting src) (S.applyAll taken).readMeasures v (R.reading src m prior s f) f.readAct
+        (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+          (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true) :
     ∃ out, ActsTaken (R.setting src) S taken b b inputs out ∧
       Arrivals.TakenResult R src m prior s f (S.applyAll taken).readMeasures late b out := by
   obtain ⟨now, callers, found, stack, resumed, holding⟩ := resumption
@@ -52,8 +58,9 @@ theorem host_finish {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   have before := soFar_before so row.before
   have others := Others.keeps_arrivals (h.lands free before.execution) covered before
   have references := caller_reference h covered free before row.running stack current ready found resumed state
-  have placed : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → Readable id s strand.holding p.root := by
+  have placed : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → Z p.root := by
     intro r mem p loc
+    apply includeRoot r mem p loc
     rcases roots r mem with ⟨old, prev, name⟩ | own
     · rw [place, ← name] at loc
       exact Arrivals.placed_readable (R := R) (src := src) (f := g) (state := st)
@@ -61,10 +68,6 @@ theorem host_finish {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
         (fun o no => others.apart s g strand callers o row.running stack no st state) old prev p loc
     · rw [Option.some.inj (loc.symm.trans own)]
       exact mine
-  have valid : ∀ r ∈ S.roots, (R.setting src).refValid b.history (.binding f.readAct r.1) =
-      refValid m.trace (.binding f.readAct r.1) := by
-    intro r _
-    rw [history, (h.validity _ _).1]
   have logged := ExitHistory.recordedAt (h.runsAt free current).source
   have whole : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → ∀ u, m.store.get? p = some u →
       u.targets.isNone = false → p = Place.binding f.readAct r.1 := by
@@ -81,22 +84,19 @@ theorem host_finish {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
         f.readAct x u get q mem
       have obj := ready_held h free current ready found x u get ok q mem
       rw [holding] at obj
-      exact readable_of_accessible mine q.root near obj)
+      exact includeRef x u get q mem (readable_of_accessible mine q.root near obj))
   have leave : ∀ {xs : List (Act (R.setting src))}, (∀ a ∈ xs, a ∈ taken ++ late) → Formed.AllLeave xs := by
     intro xs sub a mem
     obtain ⟨_, _, eq, _⟩ := each a (sub a mem)
     exact ⟨_, eq⟩
-  refine Arrivals.finish h.validity h.laws wf named valid refs holds same (fun _ => trivial)
+  refine Arrivals.finish h.validity h.laws wf named valid refs holds same constants
     (fun r mem => placed r (Formed.leaves_roots (leave fun _ h => List.mem_append_left _ h) r
-      (Formed.leaves_roots (leave fun _ h => List.mem_append_right _ h) r mem))) ?_ follow ?_
+      (Formed.leaves_roots (leave fun _ h => List.mem_append_right _ h) r mem))) ?_ follow slots
   · intro a mem
     obtain ⟨x, pos, eq, away⟩ := each a mem
     refine ⟨x, pos, eq, ?_, host_unselected h free so.execution row host wrote delivery mine away⟩
     rw [place, ← row.own]
     exact reading_place (binder_own _ _)
-  · intro _ _ _ _
-    rw [slots]
-    rfl
 
 /-- Direct deliveries have one symbolic write, followed by scope ends.
 A declaration adds its own root. An update preserves the caller's roots
@@ -210,7 +210,8 @@ theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
   obtain ⟨final, leaves, done⟩ := host_finish (S := S.perform put) (inputs := FromAct S put a2 b vs)
     h covered free so ready resumption row host production delivery at_.state
     (RootTypes.perform_wf h.laws w ok).wellFormed (FormalsNamed.acts h.laws w one named)
-    (same.2.1.trans locs) now agree roots each (fun u from_ cover => by
+    (same.2.1.trans locs) (by intro r _; rw [now, (h.validity _ _).1]) agree (fun _ => trivial)
+    (fun _ _ _ _ read => read) (fun _ _ _ _ _ read => read) roots each (fun u from_ cover => by
       obtain ⟨v, batch, hv, cov, fresh, done, keeps, _⟩ := from_
       have follows := FollowsProof.versionsFollow_val (evalAll_supply v _ batch fresh) (follow v hv cov)
       have supplied := coversUnder_supply batch fresh cov
@@ -224,13 +225,16 @@ theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
         · exact FollowsProof.follows_write h.laws w.wellFormed supplied ok (fun e => nomatch e)
             done keeps cover beside follows
         · exact FollowsProof.follows_through h.laws w.wellFormed supplied ok (fun e => nomatch e)
-            done keeps cover beside follows) slots
+            done keeps cover beside follows) (by
+        intro _ _ _ _
+        rw [slots]
+        rfl)
   exact ⟨b, final, acted.append leaves, same, done⟩
 
 set_option maxHeartbeats 1000000 in
-/-- A binding or update receives its answer directly. Recover the one
-write and the two groups of scope ends from the actual statement edge. -/
-theorem direct_delivery {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+/-- A statement receives a result directly or through a reserved slot.
+The edge determines which scope ends remain for the walk. -/
+theorem statement_delivery {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
@@ -277,7 +281,8 @@ theorem direct_delivery {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (places : l.Dests g.act g.point.pos stmt [dest])
     (resume : l.next.map (CallLanding.pointOf caller.name) = some next)
     (lands : CallLanding.EdgeLands rd fuel caller { g.point with phase := 0 } stmt l e c)
-    (direct : (∃ x root q, l = .bound x root q) ∨ ∃ param place q, l = .updated param place q) :
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) caller)
+    (source : e.src = g.point) (called : e.call = some c) :
     ReceivesDelivery R src m prior s f e c st a1 out a2 result := by
   intro S vs follow
   have delivered : CallLanding.StatementDelivery (R.params src) (R.source src) caller g.point t g.act [dest] next e c :=
@@ -287,12 +292,6 @@ theorem direct_delivery {R : Reader} {src : SourceProgram} {env : Env} {start : 
   have side := EntryCalls.rowed_side (RootTypes.stmt_derived h.reads here.mem here.stands) rowed
   have resumed := CallLanding.resumed_slots (act := g.act) h.reads (by rw [← here.named]; exact here.fn_)
     here.stands rowed side landed resume
-  have slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [] := by
-    rw [own, frame]
-    rcases resumed with again | empty
-    · rcases direct with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases again
-    · exact empty
   obtain ⟨initial, gone, split, leaves, takes⟩ := lands.takes
   have each : ∀ a ∈ gone, ∃ x pos, a = .leave (binderName x pos) ∧
       Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct (binderName x pos)) := by
@@ -308,6 +307,101 @@ theorem direct_delivery {R : Reader} {src : SourceProgram} {env : Env} {start : 
   have all : Formed.AllLeave gone := fun a mem => by
     obtain ⟨_, _, eq, _⟩ := each a mem
     exact ⟨_, eq⟩
+  obtain ⟨_, pre, formed, acted⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
+  have startWF := Extend.wellFormed_iff.1 here.wellFormed
+  have wf := RootTypes.applyAll_wf h.laws startWF pre
+  have quiet := Extend.callContinuation_quiet h.laws wf formed
+  have named := (FormalsNamed.acts h.laws startWF pre
+    (states_referents h.laws known.formed known.states _ _ here.state)).same (quiet.1.known.trans
+      (CallReads.callValued_versions wf.wellFormed c.info (Extend.callFormed_of formed).formed.nodes).known)
+  rcases single_landing h.reads here rowed landed places live source called with ⟨names, q, is⟩ | direct
+  · have hidden := held_names landed is
+    subst is
+    have ds : [dest] = names.map (Place.binding g.act) := places
+    obtain ⟨name, rfl, savedName⟩ := List.map_eq_singleton_iff.mp ds.symm
+    have reserved := (hidden name List.mem_cons_self).reserved
+    have destEq : dest = Place.binding f.readAct name := by rw [own]; exact savedName.symm
+    subst dest
+    have empty : initial = [] := takes
+    subst initial
+    obtain ⟨taken, late, eq, whole⟩ := walkLeaves_split (e := e) (first := [])
+      (fun _ mem => absurd mem List.not_mem_nil) all
+    rw [← split] at eq
+    simp only [List.nil_append] at eq
+    simp only [eq] at acted ⊢
+    have earlierRoots := caller_roots h.laws lands.arguments.rootless wf.wellFormed formed
+    have beforeCall := soFar_before so row.before
+    have others := Others.keeps_arrivals (h.lands free beforeCall.execution) covered beforeCall
+    have current := newest_reached so.execution
+    have plain := BoundRoots.reached_plain h free current
+    have mine : f.readAct.1 = s := by
+      rw [Others.read_ready (h.runsAt free current).toLandsAt ready]
+      exact ready_own (h.runsAt free current).toLandsAt ready
+    have locs := kept.same.2.1.trans at_.place
+    have off : ∀ r ∈ S.roots, ∀ p, a2.place r.1 = some p → p.root ≠ .binding f.readAct name := by
+      intro r mem p loc hit
+      obtain ⟨r', prev, root⟩ := earlierRoots r mem
+      rw [locs, ← root] at loc
+      have placed := others.placed s g row.ready st here.state r' prev p loc
+        (.inl ⟨name, by rw [row.own]; exact hit⟩)
+      rw [placed, row.own] at hit
+      obtain ⟨well, typed⟩ := (RootTypes.coded R src h.accepts h.reads h.laws here.mem).rows
+        g.point here.named st here.state here.caller
+      obtain ⟨ver, found⟩ := Option.isSome_iff_exists.mp (ExitProof.lookup_isSome_of_mem (b := r'.2) prev)
+      obtain ⟨ty, there⟩ := Writes.version_typed well found
+      have want := typed r'.1 ty (RootTypes.rootTyOf_some found there)
+      refine (hidden name List.mem_cons_self).unnamed h.reads here.mem ?_ (Root.binding.inj hit).2
+      by_cases slot : RootTypes.Slot r'.1
+      · exact .inl slot
+      · exact .inr (want.kind slot)
+    obtain ⟨b, _, _, agree, saved, _⟩ :=
+      result_arrival h covered free so ready row at_ kept post lands.arguments host production replay
+        delivery first puts last write given.2.2.2.2.1 writable
+    have stored : a2.store.setRoot (.binding f.readAct name) (some result.held) = b.store :=
+      Option.some.inj saved
+    rw [← stored] at agree
+    have unchanged := result_beside agree
+    have valid : ∀ r ∈ S.roots, (R.setting src).refValid a2.history (.binding f.readAct r.1) =
+        refValid m.trace (.binding f.readAct r.1) := by
+      intro r _
+      have history : a2.history = R.history src atEnd.trace := kept.history
+      rw [history, (h.validity _ _).1]
+      exact slot_valid delivery (reserved_unreferred plain reserved) mine
+        (host_bound_readable h free so.execution row host production r.1)
+    obtain ⟨final, took, landed_⟩ := host_finish (S := S) (taken := taken) (late := late) (inputs := vs)
+      h covered free so ready resumption row host production delivery here.state quiet.2.wellFormed named
+      locs valid unchanged (fun _ => ⟨trivial, fun e => nomatch e⟩)
+      (fun r mem p loc read => ⟨read, off r mem p loc⟩)
+      (fun x u get p mem read => ⟨read, fun hit =>
+        reserved ((plain.store (.binding f.readAct x) u get p mem).named f.readAct _ hit)⟩)
+      (fun r mem => .inl (earlierRoots r mem)) (by rw [whole]; exact each) follow (by
+        intro final took v hv
+        have act : f.act = g.act := by rw [frame]
+        have point : f.point = next := by rw [frame]
+        rw [own, act, point]
+        rcases resumed with again | none_
+        · obtain ⟨namesEq, qEq⟩ := CallLanding.Landing.held.inj again
+          have nameEq := (List.cons.inj namesEq).1
+          subst name
+          subst q
+          have nextEq : next = pointOf caller.name ((g.point.pos, 1), []) := (Option.some.inj resume).symm
+          rw [nextEq]
+          obtain ⟨value, held, _⟩ := post.typed.2.2
+          rw [own, held] at write
+          exact return_slots (pt := pointOf caller.name ((g.point.pos, 1), [])) (act := g.act)
+            (a := R.reading src m prior s f) (rs := [value]) (store := after)
+            h.laws wf.wellFormed formed rfl lands.result post.typed held rfl
+            ⟨m.store, fun _ eq => nomatch eq, write, rfl⟩ acted
+            (fun x mem => all x (by rw [← whole]; exact List.mem_append_left _ mem)) took hv
+        · rw [none_]
+          rfl)
+    exact ⟨a2, final, took, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, landed_⟩
+  have slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [] := by
+    rw [own, frame]
+    rcases resumed with again | empty
+    · rcases direct with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases again
+    · exact empty
   obtain ⟨put, ver, rfl, shape⟩ : ∃ put ver, initial = [put] ∧
       ((∃ x root, put = .declare x root c.info.result ver ∧ dest = .binding f.readAct root ∧
         referentBinding root = none) ∨
@@ -331,14 +425,7 @@ theorem direct_delivery {R : Reader} {src : SourceProgram} {env : Env} {start : 
     rcases shape with ⟨_, _, rfl, _, _⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> exact fun eq => nomatch eq
   obtain ⟨rest, late, eq, whole⟩ := walkLeaves_split (e := e) notLeave all
   rw [← split] at eq
-  simp only [eq, List.cons_append, List.nil_append] at at_ ⊢
-  obtain ⟨_, pre, formed, acted⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
-  have startWF := Extend.wellFormed_iff.1 here.wellFormed
-  have wf := RootTypes.applyAll_wf h.laws startWF pre
-  have quiet := Extend.callContinuation_quiet h.laws wf formed
-  have named := (FormalsNamed.acts h.laws startWF pre
-    (states_referents h.laws known.formed known.states _ _ here.state)).same (quiet.1.known.trans
-      (CallReads.callValued_versions wf.wellFormed c.info (Extend.callFormed_of formed).formed.nodes).known)
+  simp only [eq, List.cons_append, List.nil_append] at at_ acted ⊢
   simp only [State.actsFormed, Bool.and_eq_true] at acted
   exact host_direct (put := put) (rest := rest) (late := late) h covered free so accepted wf.wellFormed
     formed writesBack apart reads ready arrives row at_ given kept post lands.arguments host production replay

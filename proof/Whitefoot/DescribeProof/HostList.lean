@@ -94,7 +94,7 @@ theorem host_unselected {R : Reader} {w : Witness R} {permits : HostPermits} {sr
 
 /-- A result slot is absent from every reference event, including events
 before the write. The two disjoint intervals preserve the binding. -/
-private theorem slot_valid {Z : Root → Prop} {t u : History} {p : Place} {r : Root}
+theorem slot_valid {Z : Root → Prop} {t u : History} {p : Place} {r : Root}
     (write : Arrivals.JoinWrite Z t u p) (hidden : Unreferred u p.root) (reads : Z r)
     (near : refValid t r = true → ∀ i ts b, lastBind t r = some (i, ts, b) →
       ∀ q, q ∈ ts ∨ q ∈ b.places → Z q.root) :
