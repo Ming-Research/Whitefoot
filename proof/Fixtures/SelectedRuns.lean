@@ -279,6 +279,70 @@ private def nestedFormation : Except String (List (Bool × Bool × Bool)) := do
     if (treeOf text).isSome then unfinished arg text else [arg ++ ": no source tree"]
   unless bad.isEmpty do throw (IO.userError (" | ".intercalate bad))
 
+/-- Both actuals select row 1 at offset 0 of the outer interval. Compare
+the caller's capture and the callee's binding with the caller's grid. -/
+private def shiftedWrite (bound : Bool) : Except String Unit := do
+  let part := "&grid[1_u64..2_u64][0_u64][1_u64..3_u64]"
+  let arg := if bound then "tail" else part
+  let text := program markDecl (grid ++ ["  set grid[1_u64][2_u64] = 7_u64;",
+    "  let tail = " ++ part ++ ";", "  let x = mark(part: " ++ arg ++ ");",
+    "  let g = grid[1_u64][1_u64];"])
+  let r ← followRun DeclaredPlaces.params text
+  let σ := tracedOf r.d
+  let [(point, before, info)] := r.sym.table.filterMap (fun (_, input) => do
+      let .continuation p acts call _ := input | none
+      guard (call.callee == "mark")
+      return (p, acts, call)) | throw "expected one mark continuation"
+  let some (i, k, f) := r.carries.zipIdx.findSome? (fun (k, i) => do
+      let f ← atPoint k.prev
+      guard (SPt.of f.point == point)
+      return (i, k, f)) | throw "missing caller"
+  let later := r.carries.drop (i + 1)
+  let some (entry, g) := later.findSome? (fun k => do
+      let g ← atPoint k.prev
+      guard (g.point.fn == "mark")
+      return (k, g)) | throw "missing mark entry"
+  let some (next, h) := later.findSome? (fun k => do
+      let h ← atPoint k.prev
+      guard (h.act == f.act)
+      return (k, h)) | throw "missing caller after mark"
+  let st ← r.stateOf f
+  let some (a, v) := takeActsWith recorded (r.value next h) st before (r.read k f) (r.value k f)
+    | throw "argument acts not taken"
+  let now := st.applyAll before
+  let [(param, actual)] := info.refs | throw "expected one reference argument"
+  let ref := now.canon actual
+  let memo := evalAll σ v now
+  let [t] := (now.targetsOf now.nodes.length ref).filter (RefTarget.selected v memo)
+    | throw "expected one selected target"
+  let some ty := (now.tyOf ref).bind σ.referent | throw "missing referent type"
+  let base := Place.binding f.act (binderName "grid" [1])
+  let row := fun i => base.below [Layout.slots, i]
+  let cells := fun i => [1, 2].map fun j => (row i).below [Layout.slots, j]
+  let expected := Held.range (row 1).run (cells 1)
+  let fits := fun held => t.fits σ v memo now.tyOf held
+  unless fits expected && targetAt σ now v a.store t expected ty &&
+      contentIn memo ref == some expected do throw "wrong caller selection"
+  if fits (.range (row 0).run (cells 0)) || fits (.range (row 1).run (cells 1).reverse) then
+    throw "selection accepted another row or order"
+  let incoming := r.read entry g
+  let some p := incoming.place param | throw "missing part binding"
+  unless incoming.store.get? p == some expected do throw "wrong mark argument"
+  for i in [0, 1] do
+    for j in [0, 1, 2] do
+      let q := (row i).below [Layout.slots, j]
+      let old : Int := if i == 1 && j == 2 then 7 else 1
+      let new := if i == 1 && j == 1 then 9 else old
+      unless a.store.get? q == some (.owned (.int 64 false old)) &&
+          next.prev.store.get? q == some (.owned (.int 64 false new)) do
+        throw s!"unexpected write at grid[{i}][{j}]"
+
+#eval show IO Unit from do
+  for bound in [false, true] do
+    match shiftedWrite bound with
+    | .ok _ => pure ()
+    | .error why => throw (IO.userError s!"shifted slice, bound={bound}: {why}")
+
 private def programs : List (String × String) := [
   ("writing a slice of a row selected inside a slice", nestedWrite),
   ("a slot outside the contract reads", boundOnly),
