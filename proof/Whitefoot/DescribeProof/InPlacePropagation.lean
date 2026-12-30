@@ -245,6 +245,108 @@ theorem outcome_failed_from {origin : Option (ArrivalAt (R.setting src))}
   rw [last]
   exact content w from_
 
+variable {pos : SPos} {phase : Nat} {v : String} {tag i : Nat} {parts : Parts} {names : List String}
+  {ty el : (R.setting src).Ty} {y : Owned}
+
+/-- On the actual failure transfer the error read from the operation is
+packed with the enclosing function's tag. The resulting name has that
+value for all valuations left by the transfer, including at an exit. -/
+theorem failed_after_call (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (wf : st0.WellFormed = true)
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f) (running : m.strand? s = some strand)
+    (history : ReadsTrace (R.setting src) (R.history src)) {result : (R.setting src).Ty} {k : Nat}
+    (edge : OnEdge R src f st0 (failing pos phase (some (result, k)) v))
+    (along : AlongFrom R src m prior s f st0 inputs (some a) [] a inputs)
+    (typed : st0.tyOf (st0.canon v) = some ty)
+    (variants : (R.setting src).variants ty = some names) (index : indexIn "Err" names = some tag)
+    (field : (R.setting src).payloadField ty "Err" "error" = some (i, el)) (part : parts.get? i = some (some y))
+    (value : ∀ w, inputs w → CoversUnder (R.setting src) st0 a w →
+      contentIn (evalAll (R.setting src) w st0) (st0.canon v) = some (.owned (.agg false tag parts)))
+    (fits : typedHeld (R.setting src) (.owned (.agg false tag parts)) ty = true)
+    (at_ : a.place (outcomeName pos) = some (Place.binding f.readAct (outcomeName pos)))
+    (spares : Spares st0 f.readAct a (outcomeName pos)) (valid : ValidAs m s f.readAct acc st0 a)
+    (packed : (R.setting src).typed (.agg false k (Parts.ofList [some y])) result = true) :
+    let acts := failing (σ := R.setting src) pos phase (some (result, k)) v
+    ∃ b out, AlongFrom R src m prior s f st0 inputs (some a) acts b out ∧
+      b.place = a.place ∧
+      b.store = a.store.setRoot (.binding f.readAct (outcomeName pos)) (some (.owned (.agg false tag parts))) ∧
+      b.history = R.history src (m.emit s (acc.map RowEvent.toEvKind)).trace ∧
+      ∀ w, out w → contentIn (evalAll (R.setting src) w (st0.applyAll acts))
+        ((st0.applyAll acts).canon s!"{pos}.0 {"failed"}") = some (.owned (.agg false k (Parts.ofList [some y]))) := by
+  have full : OnEdge R src f st0 ([] ++
+      [.arm v [.variant "Ok", .variant "Err"] 1 s!"{pos}.{phase} {"failure"}"] ++
+      [.declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"failed outcome"}"] ++
+      [.read s!"{pos}.{phase} {"error"}" (outcomeName pos) [.payload "Err" "error"]] ++
+      [.leave (outcomeName pos)] ++
+      [.construct s!"{pos}.0 {"failed"}" k [(.payload "Err" "error", s!"{pos}.{phase} {"error"}")] result]) := edge
+  obtain ⟨b, out, read, placed, store, past, spare, says⟩ :=
+    outcome_read_from accepts reads laws wf writes ready running history (heap := false)
+      full.before.before along rfl typed variants index field part value fits (binder_own _ _) at_ spares valid
+  obtain ⟨last, taken, content⟩ := outcome_failed_from laws wf (full.formed_prefix accepts reads)
+    read (by rw [placed]; exact at_) spare packed fun w holds covers => (says w holds covers).1
+  exact ⟨b, last, taken, placed, store, past, content⟩
+
+/-- The binding of an arrival's store that only the acts have is one more where
+the row's store may differ. -/
+theorem beside_set {act : ActId} {aside : List String} {s t : Store} (h : Beside act aside s t) (o : String)
+    (w : Option Held) : Beside act (o :: aside) (s.setRoot (.binding act o) w) t := by
+  refine ⟨fun r off => ?_, fun n x off => ?_⟩
+  · rw [Store.root?_setRoot_other _ _ (off o List.mem_cons_self)]
+    exact h.root r fun x mem => off x (List.mem_cons_of_mem _ mem)
+  · have acts : (s.setRoot (.binding act o) w).acts = s.acts := by cases w <;> rfl
+    rw [acts]
+    exact h.act n x fun y mem => off y (List.mem_cons_of_mem _ mem)
+
+/-- Write the decoded payload. Only the symbolic outcome binding is
+absent from the row store. Its leave remains with the continuation. -/
+theorem success_after_call (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (wf : st0.WellFormed = true)
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f) (running : m.strand? s = some strand)
+    (history : ReadsTrace (R.setting src) (R.history src)) (plain : strand.reach.redirect = [])
+    {x : String} {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop}
+    (edge : OnEdge R src f st0 (succeeding pos phase x v))
+    (along : AlongFrom R src m prior s f st0 inputs (some a) [] a inputs)
+    (typed : st0.tyOf (st0.canon v) = some ty)
+    (variants : (R.setting src).variants ty = some names) (index : indexIn "Ok" names = some tag)
+    (field : (R.setting src).payloadField ty "Ok" "value" = some (i, el)) (part : parts.get? i = some (some y))
+    (value : ∀ w, inputs w → CoversUnder (R.setting src) st0 a w →
+      contentIn (evalAll (R.setting src) w st0) (st0.canon v) = some (.owned (.agg false tag parts)))
+    (fits : typedHeld (R.setting src) (.owned (.agg false tag parts)) ty = true)
+    (at_ : a.place (outcomeName pos) = some (Place.binding f.readAct (outcomeName pos)))
+    (spares : Spares st0 f.readAct a (outcomeName pos)) (valid : ValidAs m s f.readAct acc st0 a)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (.write (Place.binding f.readAct (binderName x pos)) (.owned y) next) a.store acc)
+    (rest : ∀ acts b out t es, succeeding (σ := R.setting src) pos phase x v = acts ++ [.leave (outcomeName pos)] →
+      AlongFrom R src m prior s f st0 inputs (some a) acts b out →
+      Beside f.readAct [outcomeName pos] b.store t → b.place = a.place →
+      ValidAs m s f.readAct es (st0.applyAll acts) b → Does strand.reach Post True next t es) :
+    Does strand.reach Post True
+      (.write (Place.binding f.readAct (binderName x pos)) (.owned y) next) a.store acc := by
+  have full : OnEdge R src f st0 ([] ++
+      [.arm v [.variant "Ok", .variant "Err"] 0 s!"{pos}.{phase} {"success"}"] ++
+      [.declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"outcome"}"] ++
+      [.read s!"{pos}.{phase} {"payload"}" (outcomeName pos) [.payload "Ok" "value"]] ++
+      [.declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}"] ++
+      [.leave (outcomeName pos)]) := edge
+  obtain ⟨b, out, read, placed, store, past, _, says⟩ :=
+    outcome_read_from accepts reads laws wf writes ready running history (heap := false)
+      full.before.before along rfl typed variants index field part value fits (binder_own _ _) at_ spares valid
+  have beside : Beside f.readAct [outcomeName pos] b.store a.store := by
+    rw [store]
+    exact beside_set (aside := []) ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩ _ _
+  refine does_declare_from writes ready running plain read full.before (binder_own _ _) says path beside
+    ?_ ?_ ?_
+  · intro z mem h got
+    rw [List.mem_singleton.1 mem, store, Store.root?_setRoot_self] at got
+    cases got
+    rfl
+  · intro r _
+    rw [past]
+    exact (history _ _).1
+  · intro c last t es more same kept _ good
+    refine rest _ c last t es ?_ more same (kept.trans placed) good
+    rfl
+
 end Payload
 
 end FormsProof
