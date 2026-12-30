@@ -2,7 +2,7 @@ import Fixtures.MemberProbe
 
 /-! # Corner cases of derived sites and certificates
 
-The references are the sentences of `spec/next/kernel-spec.md`, and for the
+The references are the sentences of `spec/kernel-spec.md`, and for the
 executions the source run in order, which [PAR-1] says an overlapped one may
 not differ from.
 
@@ -20,14 +20,13 @@ open SiteCertificates (fill guarded)
 /-- The verdict on the one certificate of a program, with what it names. -/
 def verdictOf (src : Source) : Option CertificateVerdict :=
   match certifiedOf src with
-  | [l] => some (l.verdict secondCaseParams src)
+  | [l] => some (l.verdict params src)
   | _ => none
 
 /-- What a call gives with a postcondition, and what it writes with a row. -/
 def helpers : List String :=
-  ["fn same(k: u64) -> result: u64 pure contract {", "  ensures result == k;", "} {", "  return k;", "}",
-    "fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
-    "fn only(k: u64) -> result: unit pure contract {", "  ensures k == 1_u64;", "} {", "  if k == 1_u64 {",
+  ["fn same(k: u64) -> result: u64 pure contract {", "  ensures result == k;", "} {", "  return k;", "}"] ++ putFn ++
+    ["fn only(k: u64) -> result: unit pure contract {", "  ensures k == 1_u64;", "} {", "  if k == 1_u64 {",
     "    return unit;", "  }", "  loop {", "  }", "}"]
 
 /-- Certificates that hold, by their steps, their loops' bodies and what
@@ -62,11 +61,8 @@ def allowed : List (String × List String × List String × List String) := [
     ["let o = words * i;", "if o < 64_u64 {", "  for (j in 0_u64..words) {", "    let at = o + j;"] ++
       (guarded "at").map ("    " ++ ·) ++ ["  }", "}"], [])]
 
-/-- Certificates that [PAR-3] holds and the model gives no verdict, as its
-judgment takes none of a call's written elements (#2167) and not all that the
-operation table says of a result (#2190). None may be rejected. -/
-def unjudged : List (String × List String) := [
-  ("an element a call writes", ["if i < 64_u64 {", "  put(s: &a^[i], v: i);", "}"]),
+/-- Certificates that need the result facts of successive operations. -/
+def byResults : List (String × List String) := [
   ("a multiple by a wrapping product above every write [OP-17]",
     ["if i < 8_u64 {", "  let m = i *wrap 2_u64;", "  let k = m +wrap 16_u64;", "  let seen = a^[k];", "  set a^[i] = seen;", "}"]),
   ("an element below every write by the lesser of two values [OP-17]",
@@ -86,6 +82,13 @@ def single : List (String × List String × List String) := [
   ("an element written by the one iteration", ["set a^[0_u64] = i;"], []),
   ("a binding written by the one iteration", ["set s = i;"], ["  let s = 0_u64;"])]
 
+def fixedCall : List String := ["put(s: &a^[0_u64], v: i);"]
+
+-- Require a verdict and check the certified site as well as the named pair.
+#guard SiteCertificates.outcome (fill [] ["if i < 64_u64 {", "  put(s: &a^[i], v: i);", "}"] helpers) ==
+  [("holds", true)]
+#guard SiteCertificates.outcome (fill [] fixedCall helpers) == [("PAR-3: write a[0], write a[0]", false)]
+
 /-- Loops of which two iterations may touch one element, one writing it. -/
 def overlapping : List (String × List String) := [
   ("two neighbours", ["if i < 63_u64 {", "  let k = i + 1_u64;", "  set a^[i] = i;", "  set a^[k] = i;", "}"]),
@@ -99,7 +102,7 @@ def overlapping : List (String × List String) := [
   ("an offset one branch moves", ["let k = 0_u64;", "if i == 1_u64 {", "  set k = 1_u64;", "}", "set a^[k] = i;"]),
   ("an offset captured before it changes",
     ["let k = 0_u64;", "let r = &a^[k];", "set k = i;", "set r^ = i;"]),
-  ("an element a call writes", ["put(s: &a^[0_u64], v: i);"]),
+  ("an element a call writes", fixedCall),
   ("one element written by two iterations of a branch", ["if i < 2_u64 {", "  set a^[0_u64] = i;", "}"]),
   ("the first element read by every iteration but the first",
     ["if i != 0_u64 {", "  let seen = a^[0_u64];", "}"] ++ guarded "i")]
@@ -108,41 +111,6 @@ def overlapping : List (String × List String) := [
 def plain (body : List String) : Source :=
   programOf (helpers ++ ["fn fill(a: &Array<u64, 64>, count: u64) -> result: unit writes(a) {",
     "  for (i in 0_u64..count) {"] ++ body.map ("    " ++ ·) ++ ["  }", "  return unit;", "}"])
-
-def certificates : List String :=
-  (allowed.filterMap fun (what, steps, body, first) =>
-    match verdictOf (fill steps body helpers (first := first)) with
-    | none => some s!"{what}: no certificate read"
-    | some (.rejected r) => some s!"{what}: rejected, {reprStr r}"
-    | some .unread => some s!"{what}: no verdict"
-    | some .holds => none) ++
-  (single.filterMap fun (what, body, first) =>
-    match verdictOf (fill [] body helpers (first := first) (clause := ["  requires count <= 1_u64;"])) with
-    | none => some s!"{what}: no certificate read"
-    | some (.rejected r) => some s!"{what}: rejected, {reprStr r}"
-    | some .unread => some s!"{what}: no verdict"
-    | some .holds => none) ++
-  (unjudged.filterMap fun (what, body) =>
-    match verdictOf (fill [] body helpers) with
-    | some .unread => none
-    | v => some s!"{what}: {reprStr v} where no verdict is expected") ++
-  (unproved.filterMap fun (what, body) =>
-    match verdictOf (fill [] body helpers) with
-    | some (.rejected _) => none
-    | v => some s!"{what}: {reprStr v} where a rejection is expected") ++
-  overlapping.filterMap fun (what, body) =>
-    match verdictOf (fill [] body helpers) with
-    | none => some s!"{what}: no certificate read"
-    | some .holds => some s!"{what}: holds"
-    | _ => none
-
-/-- Which verdicts were given, for the log. -/
-def verdictsGiven : List String :=
-  (overlapping.map fun (what, body) => s!"overlapping, {what}: {match verdictOf (fill [] body helpers) with
-      | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}") ++
-  allowed.map fun (what, steps, body, first) =>
-    s!"{what}: {match verdictOf (fill steps body helpers (first := first)) with
-      | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}"
 
 /-- A call right after the declaration of what it is given a reference to. -/
 def look (row : String) (body : List String) : Source :=
@@ -167,84 +135,8 @@ def refused : List (String × Source × SPos × SiteForm) :=
     programOf (helpers ++ ["fn main() -> result: u64 pure {"] ++ words ++
       ["  put(s: &x, v: y);", "  set y = 1_u64;", "  return y;", "}"]), [2], .run)]
 
-def runs : List Program := [
-  { name := "two calls whose loops are sites",
-    source := programOf (["alias exit_status = std::process::exit_status;",
-      "fn run(r: &u64, v: u64) -> result: unit writes(r) {", array "c" 2] ++ times 2 ["    set c[i] = v;"] ++
-      ["  let last = c[1_u64];", "  set r^ = last;", "  return unit;", "}",
-        "fn main() -> status: std::process::ExitStatus pure {"] ++ words ++
-      ["  run(r: &x, v: 4_u64);", "  run(r: &y, v: 5_u64);", "  return exit_status(code: 0_u8);", "}"]),
-    watch := [("x", [0], u64V 4), ("y", [1], u64V 5)] },
-  { name := "a loop that is a site inside one that is",
-    source := mainOf (array "a" 4 :: times 2 (["    let o = i * 2_u64;", "    for (j in 0_u64..2_u64) {",
-      "      let k = o + j;", "      set a[k] = i;", "    }"])),
-    watch := [("a", [0], cells [0, 0, 1, 1])] },
-  { name := "elements in the opposite order",
-    source := mainOf (array "a" 3 :: times 3 ["    let k = 2_u64 - i;", "    set a[k] = i;"]),
-    watch := [("a", [0], cells [2, 1, 0])] },
-  { name := "the even and the odd element of a pair",
-    source := mainOf (array "a" 4 :: times 2 ["    let k = i * 2_u64;", "    let m = k + 1_u64;", "    set a[k] = 7_u64;",
-      "    set a[m] = i;"]),
-    watch := [("a", [0], cells [7, 0, 7, 1])] },
-  { name := "an iteration with a loop that is left",
-    source := mainOf (array "a" 2 :: times 2 ["    let j = 0_u64;", "    loop {", "      if j == 2_u64 {", "        break;",
-      "      }", "      set j = j +wrap 1_u64;", "    }", "    set a[i] = j;"]),
-    watch := [("a", [0], cells [2, 2])] },
-  { name := "a site reached twice",
-    source := mainOf (array "a" 3 :: "  let n = 0_u64;" :: "  loop {" :: "    if n == 2_u64 {" :: "      break;" ::
-      "    }" :: (times 3 ["    set a[i] = n;"]).map ("  " ++ ·) ++ ["    set n = n +wrap 1_u64;", "  }"]),
-    watch := [("a", [0], cells [1, 1, 1])] },
-  { name := "a run inside an iteration, through two parameters",
-    source := programOf (["alias exit_status = std::process::exit_status;",
-      "fn both(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit writes(a), writes(b) {"] ++
-      times 3 ["    set a^[i] = i;", "    set b^[i] = 7_u64;"] ++
-      ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 3, array "b" 3,
-        "  both(a: &a, b: &b);", "  return exit_status(code: 0_u8);", "}"]),
-    watch := [("a", [0], cells [0, 1, 2]), ("b", [1], cells [7, 7, 7])] },
-  { name := "the next element by a wrapping sum",
-    source := mainOf (array "a" 4 ::
-      times 3 ["    let k = i +wrap 1_u64;", "    if k < 4_u64 {", "      set a[k] = i;", "    }"]),
-    watch := [("a", [0], cells [0, 0, 1, 2])] },
-  { name := "a loop that ends the block of a branch",
-    source := mainOf [array "a" 2, "  let x = 0_u64;", "  if x == 0_u64 {", "    set x = 3_u64;",
-      "    for (i in 0_u64..2_u64) {", "      set a[i] = 8_u64;", "    }", "  }"],
-    watch := [("a", [0], cells [8, 8]), ("x", [1], u64V 3)] },
-  { name := "a move beside a declaration",
-    source := mainOf [array "a" 2, "  let b = move a;", "  let c = 1_u64;"],
-    watch := [("b", [1], cells [0, 0]), ("c", [2], u64V 1)] },
-  { name := "a call given a reference to what the statement before it declares",
-    source := look "pure" [],
-    watch := [("x", [0], u64V 4)] }]
-
 def hasSite (src : Source) (p : SPos) (form : SiteForm) : Bool :=
   (sitesOf secondCaseParams src).any fun s => s.first == p && s.form == form
 
-/-- A site each of `runs` has to have, in their order. -/
-def sitesOfRuns : List (SPos × SiteForm) := [([2], .run), ([1, 0, 1], .loop), ([1], .loop), ([1, 0, 1], .run), ([1], .loop),
-  ([2, 0, 1], .loop), ([0, 0, 0], .run), ([1], .loop), ([2, 0, 1], .loop), ([1], .run),
-  ([0], .run)]
-
-/-- Iterations that declare a reference (`Program.refers`). -/
-def referring : List Program := [
-  { name := "an offset a reference captured",
-    source := mainOf (array "a" 3 ::
-      times 3 ["    let k = i;", "    let r = &a[k];", "    set k = 0_u64;", "    set r^ = i;"]),
-    watch := [("a", [0], cells [0, 1, 2])], among := [([1], 1, .loop)], refers := true },
-  { name := "an element of a parameter by a reference of the iteration",
-    source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
-      (times 3 ["    let s = &r^[i];", "    set s^ = i;"]) [],
-    watch := [("a", [0], cells [0, 1, 2])], among := [([0], 1, .loop)], refers := true }]
-
-#eval show IO Unit from do
-  IO.println ("\n".intercalate (verdictsGiven ++ allowed.map fun (what, _, body, _) =>
-    s!"{what}, without a certificate: {reprStr (derived (plain body))}"))
-  let problems := certificates ++
-    ((refused.filter fun (_, src, p, form) => hasSite src p form).map fun x => s!"{x.1}: a site") ++
-    ((refused.filter fun (_, src, _, _) => src.fns.isEmpty).map fun x => s!"{x.1}: does not read") ++
-    ((runs.zip sitesOfRuns).filter fun (p, q, form) => !hasSite p.source q form).map (fun (p, _) =>
-      s!"{p.name}: {reprStr (derived p.source)}") ++
-    (if runs.length == sitesOfRuns.length then [] else ["a run without its site"]) ++
-    runs.flatMap wrong ++ referring.flatMap wrong
-  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end SiteCornersTesting

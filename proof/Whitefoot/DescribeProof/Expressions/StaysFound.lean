@@ -1,6 +1,6 @@
+import Whitefoot.DescribeProof.HeldReferences.Known
 import Whitefoot.DescribeProof.ClauseReads.Selected
 import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.DescribeProof.HeldReferences.Known
 
 /-!
 # A place stays found over acts that only read (part L8, #2181)
@@ -36,6 +36,21 @@ structure Later (S T : State σ) (v w : SValuation) : Prop where
   took : w.took = v.took
   place : w.place = v.place
 
+/-- The state `T` under `w` has the values `S` has under `v` and their names, whatever
+versions the roots have. -/
+structure Carried (S T : State σ) (v w : SValuation) : Prop where
+  before : S.WellFormed = true
+  after : T.WellFormed = true
+  adds : Adds S T
+  known : T.known = S.known
+  names : ∀ y, Known S y → T.canon y = S.canon y
+  inputs : KeepsInputs S v w
+  took : w.took = v.took
+  place : w.place = v.place
+
+theorem Later.carried {S T : State σ} {v w : SValuation} (h : Later S T v w) : Carried S T v w :=
+  ⟨h.before, h.after, h.quiet.adds, h.quiet.known, h.names, h.inputs, h.took, h.place⟩
+
 theorem Later.refl {S : State σ} (well : S.WellFormed = true) (v : SValuation) : Later S S v v :=
   ⟨well, well, .refl S, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl⟩
 
@@ -45,9 +60,13 @@ theorem later_of_acts (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
     (formed : st.actsFormed acts = true) (still : ∀ act ∈ acts, steady act = true) :
     ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
       ∃ v, prior v ∧ CoversUnder σ st a v ∧ Later st (st.applyAll acts) v w := by
-  induction taken with
-  | nil => exact fun w holds covers => ⟨w, holds, covers, .refl wf w⟩
-  | cons st act acts a a' a'' prior out here rest ih =>
+  induction acts generalizing st a prior with
+  | nil =>
+    cases taken
+    exact fun w holds covers => ⟨w, holds, covers, .refl wf w⟩
+  | cons act acts ih =>
+    obtain ⟨a', mid, head, rest⟩ := taken_split [act] taken
+    change ActsTaken σ (st.perform act) acts a' b mid out at rest
     intro w holds covers
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have first := still act List.mem_cons_self
@@ -55,10 +74,10 @@ theorem later_of_acts (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
     rw [Bool.and_eq_true] at first
     obtain ⟨quiet, next⟩ := perform_quiet laws (wellFormed_iff.1 wf) act formed.1 first.1
     have wf' := wellFormed_iff.2 next
-    obtain ⟨u, from_, covers', later⟩ := ih wf' formed.2 (fun act' mem => still act' (List.mem_cons_of_mem _ mem)) w holds
+    obtain ⟨u, admitted, covers', later⟩ := ih rest wf' formed.2 (fun act' mem => still act' (List.mem_cons_of_mem _ mem)) w holds
       covers
-    obtain ⟨v, holds', before, keeps⟩ := fromAct_keeps from_
-    obtain ⟨batch, _, one⟩ := here v holds' before
+    obtain ⟨v, holds', before, keeps⟩ := fromAct_keeps (from_one head u admitted)
+    obtain ⟨batch, _, one⟩ := prepare_one head v holds' before
     obtain ⟨_, took, place⟩ := act_keeps one
     have unplaced_ : ∀ r, placed act ≠ some r := by
       intro r
@@ -82,42 +101,69 @@ theorem later_of_acts (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
     · rw [later.place, covers'.2.1, before.2.1]
       exact funext fun r => place r (unplaced_ r)
 
+namespace Carried
+
+variable {S T : State σ} {v w : SValuation}
+
+theorem content (h : Carried S T v w) {y : String} (known : S.has y = true) :
+    contentIn (evalAll σ w T) y = contentIn (evalAll σ v S) y := by
+  obtain ⟨n, mem, rfl⟩ := node_of_has known
+  rw [content_sub w h.before h.after h.adds.nodes n mem]
+  exact (h.inputs n mem).symm
+
+theorem value (h : Carried S T v w) {y : String} (known : S.has y = true) :
+    contentValue (evalAll σ w T) y = contentValue (evalAll σ v S) y := by
+  unfold contentValue
+  rw [h.content known]
+
+theorem index (h : Carried S T v w) {y : String} (known : S.has y = true) :
+    contentIndex (evalAll σ w T) y = contentIndex (evalAll σ v S) y := by
+  unfold contentIndex
+  rw [h.value known]
+
+theorem node (h : Carried S T v w) {y : String} (known : S.has y = true) : T.node? y = S.node? y :=
+  node?_cases h.before h.after h.adds.nodes (.inl known)
+
+theorem type (h : Carried S T v w) {y : String} (known : S.has y = true) : T.tyOf y = S.tyOf y :=
+  tyOf_cases h.before h.after h.adds.nodes (.inl known)
+
+theorem self (h : Carried S T v w) {y : String} (known : S.has y = true) : T.canon y = y :=
+  canon_of_has h.after (has_of_sub h.adds.nodes known)
+
+theorem version (h : Carried S T v w) {root ver : String} (at_ : S.rootVer root = some ver) : S.has ver = true :=
+  has_of_isVer (wf_rootVer h.before _ (mem_of_lookup _ at_))
+
+theorem capture (h : Carried S T v w) {root ref : String} (projection : S.projectionOf root = some ref) :
+    S.has ref = true := by
+  obtain ⟨d, formal, _, rfl⟩ := projection_formal projection
+  exact has_of_isVal (wf_known h.before _ (known_of_formal formal)).2
+
+end Carried
+
 namespace Later
 
 variable {S T : State σ} {v w : SValuation}
 
 theorem content (h : Later S T v w) {y : String} (known : S.has y = true) :
-    contentIn (evalAll σ w T) y = contentIn (evalAll σ v S) y := by
-  obtain ⟨n, mem, rfl⟩ := node_of_has known
-  rw [content_sub w h.before h.after h.quiet.adds.nodes n mem]
-  exact (h.inputs n mem).symm
+    contentIn (evalAll σ w T) y = contentIn (evalAll σ v S) y := h.carried.content known
 
 theorem value (h : Later S T v w) {y : String} (known : S.has y = true) :
-    contentValue (evalAll σ w T) y = contentValue (evalAll σ v S) y := by
-  unfold contentValue
-  rw [h.content known]
+    contentValue (evalAll σ w T) y = contentValue (evalAll σ v S) y := h.carried.value known
 
 theorem index (h : Later S T v w) {y : String} (known : S.has y = true) :
-    contentIndex (evalAll σ w T) y = contentIndex (evalAll σ v S) y := by
-  unfold contentIndex
-  rw [h.value known]
+    contentIndex (evalAll σ w T) y = contentIndex (evalAll σ v S) y := h.carried.index known
 
-theorem node (h : Later S T v w) {y : String} (known : S.has y = true) : T.node? y = S.node? y :=
-  node?_cases h.before h.after h.quiet.adds.nodes (.inl known)
+theorem node (h : Later S T v w) {y : String} (known : S.has y = true) : T.node? y = S.node? y := h.carried.node known
 
-theorem type (h : Later S T v w) {y : String} (known : S.has y = true) : T.tyOf y = S.tyOf y :=
-  tyOf_cases h.before h.after h.quiet.adds.nodes (.inl known)
+theorem type (h : Later S T v w) {y : String} (known : S.has y = true) : T.tyOf y = S.tyOf y := h.carried.type known
 
-theorem self (h : Later S T v w) {y : String} (known : S.has y = true) : T.canon y = y :=
-  canon_of_has h.after (has_of_sub h.quiet.adds.nodes known)
+theorem self (h : Later S T v w) {y : String} (known : S.has y = true) : T.canon y = y := h.carried.self known
 
 theorem version (h : Later S T v w) {root ver : String} (at_ : S.rootVer root = some ver) : S.has ver = true :=
-  has_of_isVer (wf_rootVer h.before _ (mem_of_lookup _ at_))
+  h.carried.version at_
 
 theorem capture (h : Later S T v w) {root ref : String} (projection : S.projectionOf root = some ref) :
-    S.has ref = true := by
-  obtain ⟨d, formal, _, rfl⟩ := projection_formal projection
-  exact has_of_isVal (wf_known h.before _ (known_of_formal formal)).2
+    S.has ref = true := h.carried.capture projection
 
 end Later
 
@@ -378,18 +424,21 @@ theorem placeUnder_later (h : Later S T v w) {root : String} {path : SPath} {q :
   rw [canonical_later h known, placeAtPath_later h has_]
   exact place
 
-private theorem nodes_length_le (h : Later S T v w) : S.nodes.length ≤ T.nodes.length := by
+private theorem nodes_length_le (h : Carried S T v w) : S.nodes.length ≤ T.nodes.length := by
   have long := ClauseReads.length_le_of_nodup (l := S.nodes.map (·.name)) (m := T.nodes.map (·.name))
     (noRepeat_iff.1 (wellFormed_iff.1 h.before).nodup) fun y listed => by
       obtain ⟨n, mem, name⟩ := List.mem_map.1 listed
-      exact List.mem_map.2 ⟨n, h.quiet.adds.nodes n mem, name⟩
+      exact List.mem_map.2 ⟨n, h.adds.nodes n mem, name⟩
   simpa only [List.length_map] using long
 
 /-- A reference has the same paths later. -/
-theorem targets_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
+theorem targets_carried (h : Carried S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
     T.targetsOf T.nodes.length ref = S.targetsOf S.nodes.length ref := by
   refine targets_grow h.before (fun y has_ => h.node has_) (fun y has_ => h.self has_)
     (nodes_length_le h) has_ (h.names ref known)
+
+theorem targets_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
+    T.targetsOf T.nodes.length ref = S.targetsOf S.nodes.length ref := targets_carried h.carried known has_
 
 /-- A parent capture is read by the reference's node or a node it follows.
 Restrict the search to that suffix to see that the parent is strictly older. -/
@@ -437,7 +486,7 @@ private theorem fold_targets {α : Type} {f g : α → RefTarget → α} {ts : L
 
 /-- Both searches have enough fuel for every older parent. They agree on
 the memo table as well as on the locations returned for this reference. -/
-private theorem locations_later (h : Later S T v w) (keep : RefTarget → Bool) (saved : RefTarget → HeaderLoc → Option HeaderLoc)
+private theorem locations_carried (h : Carried S T v w) (keep : RefTarget → Bool) (saved : RefTarget → HeaderLoc → Option HeaderLoc)
     (n m : Nat) (pre : List (SNode σ)) (node : SNode σ) (older : List (SNode σ))
     (nodes : S.nodes = pre ++ node :: older) (hn : older.length < n) (hm : older.length < m)
     (seen : List (String × List HeaderLoc)) :
@@ -450,7 +499,7 @@ private theorem locations_later (h : Later S T v w) (keep : RefTarget → Bool) 
     | succ m =>
       have has_ : S.has node.name = true := has_of_mem (by rw [nodes]; exact List.mem_append_right _ List.mem_cons_self)
       unfold State.locationsIn
-      rw [targets_later h (ref := node.name) (.inl has_) (by rw [canon_of_has h.before has_]; exact has_)]
+      rw [targets_carried h (ref := node.name) (.inl has_) (by rw [canon_of_has h.before has_]; exact has_)]
       cases cached : seen.lookup node.name with
       | some => rfl
       | none =>
@@ -467,6 +516,7 @@ private theorem locations_later (h : Later S T v w) (keep : RefTarget → Bool) 
           have short : after.length < older.length := by rw [split_, List.length_append, List.length_cons]; omega
           exact ih m (pre ++ node :: before) k after (by simp [nodes, split_]) (by omega) (by omega) cache
         dsimp only
+        rw [h.type has_]
         cases cap : t.capture with
         | element p path =>
           have eq := recurse p (by rw [cap]; rfl)
@@ -477,9 +527,19 @@ private theorem locations_later (h : Later S T v w) (keep : RefTarget → Bool) 
           | some p =>
             have eq := recurse p (by rw [cap]; rfl)
             simp only [Capture.parent?, eq]
+        | entries p set =>
+          have eq := recurse p (by rw [cap]; rfl)
+          simp only [Capture.parent?, eq]
         | _ => rfl
 
-theorem heldWithin_later (h : Later S T v w) {x : String} (has_ : S.has x = true) (t : RefTarget) :
+/-- The root of a conserved projection. -/
+theorem Carried.projectionOf (h : Carried S T v w) (r : String) : T.projectionOf r = S.projectionOf r := by
+  unfold State.projectionOf
+  rw [Iterations.formal?_known h.after, Iterations.formal?_known h.before, h.known]
+
+/-- A reference is within its locations still where its target's root has its version. -/
+theorem heldWithin_carried (h : Carried S T v w) {x : String} (has_ : S.has x = true) (t : RefTarget)
+    (root : T.rootVer t.root = S.rootVer t.root) :
     heldWithin σ T w t x = heldWithin σ S v t x := by
   have locs : T.locationsOf t x = S.locationsOf t x := by
     obtain ⟨node, mem, rfl⟩ := node_of_has has_
@@ -487,7 +547,7 @@ theorem heldWithin_later (h : Later S T v w) {x : String} (has_ : S.has x = true
     have long := nodes_length_le h
     have short : older.length < S.nodes.length := by rw [nodes]; simp; omega
     unfold State.locationsOf
-    exact congrArg Prod.fst (locations_later h (State.onTargetPath t) (fun _ l => some l) (T.nodes.length + 1)
+    exact congrArg Prod.fst (locations_carried h (State.onTargetPath t) (fun _ l => some l) (T.nodes.length + 1)
       (S.nodes.length + 1) pre node older nodes (by omega) (by omega) [])
   have parent : (S.projectionOf t.root).bind (contentIn (evalAll σ w T)) =
       (S.projectionOf t.root).bind (contentIn (evalAll σ v S)) := by
@@ -496,14 +556,17 @@ theorem heldWithin_later (h : Later S T v w) {x : String} (has_ : S.has x = true
     | some c => exact h.content (h.capture here)
   unfold heldWithin State.writeSource State.rangeSource
   dsimp only
-  rw [h.self has_, canon_of_has h.before has_, locs, h.quiet.projectionOf, h.quiet.rootVer]
+  rw [h.self has_, canon_of_has h.before has_, locs, h.projectionOf, root]
   cases ver : S.rootVer t.root with
   | none => rfl
   | some k =>
     simp only [Option.any_some, h.place, parent, h.content has_, h.type has_,
       h.type (h.version ver), h.value (h.version ver)]
 
-theorem selected_later (h : Later S T v w) {t : RefTarget} (ok : TargetOk S t) :
+theorem heldWithin_later (h : Later S T v w) {x : String} (has_ : S.has x = true) (t : RefTarget) :
+    heldWithin σ T w t x = heldWithin σ S v t x := heldWithin_carried h.carried has_ t (h.quiet.rootVer _)
+
+theorem selected_carried (h : Carried S T v w) {t : RefTarget} (ok : TargetOk S t) :
     t.selected w (evalAll σ w T) = t.selected v (evalAll σ v S) := by
   have conditions : w.holds t.cond = v.holds t.cond := holds_of_took t.cond fun c _ => by rw [h.took]
   have choice : choiceHolds (evalAll σ w T) t.choice = choiceHolds (evalAll σ v S) t.choice := by
@@ -519,12 +582,19 @@ theorem selected_later (h : Later S T v w) {t : RefTarget} (ok : TargetOk S t) :
   rw [conditions, choice]
 
 /-- The paths a reference selects are the same later. -/
-theorem filter_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
+theorem filter_carried (h : Carried S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
     (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) =
       (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) := by
-  rw [targets_later h known has_]
+  rw [targets_carried h known has_]
   exact List.filter_congr fun t inside =>
-    selected_later h (targetsOf_ok (wellFormed_iff.1 h.before) S.nodes.length ref t inside)
+    selected_carried h (targetsOf_ok (wellFormed_iff.1 h.before) S.nodes.length ref t inside)
+
+theorem selected_later (h : Later S T v w) {t : RefTarget} (ok : TargetOk S t) :
+    t.selected w (evalAll σ w T) = t.selected v (evalAll σ v S) := selected_carried h.carried ok
+
+theorem filter_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
+    (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) =
+      (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) := filter_carried h.carried known has_
 
 /-- A path below a reference leads later to the place it led to. -/
 theorem throughPlace_later (h : Later S T v w) {s : Store} {ref : String} {t : RefTarget} {path : SPath} {q : Place}
@@ -709,6 +779,16 @@ theorem resolves_later (h : Later S T v w) {ref : String} (known : Known S ref) 
   refine ⟨tg, by rw [filter_later h known has_, one], at', inputs_later h inputs, ?_⟩
   rw [rootSpots_later h]
   exact paths
+
+/-- So does what a reference to a length asks (`TemporarySelects`). -/
+theorem selects_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true)
+    {s : Store} (resolves : TemporarySelects σ S v s ref) : TemporarySelects σ T w s ref := by
+  intro unheld held t ty content type refers
+  rw [holders_later h known has_] at unheld
+  rw [h.names ref known, h.content has_] at content
+  rw [h.names ref known, h.type has_] at type
+  obtain ⟨selected, kept⟩ := resolves unheld held t ty content type refers
+  exact ⟨source_later h known has_ selected, kept_later h known has_ kept⟩
 
 /-- A place its acts name in a state is what they name later. -/
 theorem is_later (h : Later S T v w) {q : PlaceAt} {a : ArrivalAt σ} {p : Place} (is_ : q.Is S a v p) :

@@ -1,15 +1,31 @@
+import Whitefoot.DescribeProof.Runs
 import Whitefoot.HeaderStatements
 
 /-!
 # The parts give the statement about joins and headers (part L8, #2020)
 
 `JoinsAndHeaders` from `JoinsAndEntries` and `LoopsGoOn`
-(`HeaderStatements.lean`). Of what they take it leaves open `WaysKept`,
-`ReferencesSelect`, `ReferentsTyped`, `HeadersLedAlike`, `SavedPlacesNamed` and
-`HeaderPartsFollow`.
+(`HeaderStatements.lean`): the arrival a further iteration comes from is the
+visit of a stretch of the run since the header. Of what they take,
+`HeaderPartsFollow` is proved. `SavedPlacesNamed`, `ReferencesSelect` and
+`ReferentsTyped` are proved of a program with `Reader.NoLengthReferences` and
+`Reader.NoEntrySelections` and stay open for the others (#2268, #2257). `WaysKept` and `HeadersLedAlike` are open.
 -/
 
 namespace Kernel
+
+/-- Combine the arrival and iteration evidence at the same history. -/
+theorem joinsTake_of {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (entry : JoinsEnter R src m prior) (further : IterationKeeps R src m prior) : JoinsTake R src m prior := by
+  refine ⟨entry.took, entry.enters, ?_, entry.apart⟩
+  intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
+  obtain ⟨⟨visited, previous, earlier, since⟩, each⟩ :=
+    further s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
+  obtain ⟨unwritten, binder, counts, took, keeps⟩ := each visited previous earlier since
+  have run := DescribeProof.traced_run (DescribeProof.since_visit since)
+  exact ⟨previous, earlier, run, unwritten, binder, counts, took, fun v prior covers =>
+    ⟨entry.describes s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
+      previous earlier run unwritten v prior covers (keeps v prior covers), keeps v prior covers⟩⟩
 
 theorem joinsAndHeaders_of_parts (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
     (led : HeadersLedAlike) (named : SavedPlacesNamed) (parts : HeaderPartsFollow) (joins : JoinsAndEntries)
@@ -18,12 +34,6 @@ theorem joinsAndHeaders_of_parts (ways : WaysKept) (references : ReferencesSelec
   have entry := joins covered formed typed others rows (ways covered formed typed) references referents led named R w
     permits src env start received h free m prior so
   have further := loops covered formed typed others rows parts R w permits src env start received h free m prior so
-  refine ⟨entry.took, entry.enters, ?_, entry.apart⟩
-  intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
-  obtain ⟨previous, earlier, run, unwritten, binder, counts, took, keeps⟩ :=
-    further s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
-  exact ⟨previous, earlier, run, unwritten, binder, counts, took, fun v prior covers =>
-    ⟨entry.describes s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
-      previous earlier run unwritten v prior covers (keeps v prior covers), keeps v prior covers⟩⟩
+  exact joinsTake_of entry further
 
 end Kernel

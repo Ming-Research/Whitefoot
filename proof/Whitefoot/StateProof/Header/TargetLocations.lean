@@ -14,21 +14,21 @@ open Growing
 
 variable {σ : StateSetting} {S : State σ} {x y : String}
 
-theorem one_mono {f g : String → List HeaderLoc} {t : RefTarget}
-    (inc : ∀ y, t.capture.parent? = some y → f y ⊆ g y) : one f t ⊆ one g t := by
+theorem one_mono {keyed : Bool} {f g : String → List HeaderLoc} {t : RefTarget}
+    (inc : ∀ y, t.capture.parent? = some y → f y ⊆ g y) : one keyed f t ⊆ one keyed g t := by
   have below : ∀ y, f y ⊆ g y → ∀ (p : HeaderLoc → Bool) (h : HeaderLoc → HeaderLoc),
       ((f y).filter p).map h ⊆ ((g y).filter p).map h := by
     intro y sub p h l hl
     obtain ⟨d, mem, rfl⟩ := List.mem_map.1 hl
     obtain ⟨hd, ok⟩ := List.mem_filter.1 mem
     exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨sub hd, ok⟩, rfl⟩
-  obtain ⟨c, r, ver, path, cap, proj, choice⟩ := t
+  obtain ⟨c, r, ver, path, cap, proj, choice, number, numbers⟩ := t
   cases cap with
   | interval mode lo hi p =>
     cases p with
     | none => exact fun _ h => h
     | some y => exact below y (inc y rfl) _ _
-  | element y way => exact below y (inc y rfl) _ _
+  | element y _ | entries y _ => exact below y (inc y rfl) _ _
   | _ => exact fun _ h => h
 
 theorem filtered_mono (wf : S.WellFormed = true) (hx : S.has x = true) {f g : RefTarget → Bool}
@@ -58,7 +58,7 @@ theorem target_all (wf : S.WellFormed = true) (hx : S.has x = true) (t : RefTarg
 
 theorem target_joined (wf : S.WellFormed = true) {j : String} {ins : List String} {ty : σ.Ty}
     (joined : (⟨x, .ver (.joined j ins), ty⟩ : SNode σ) ∈ S.nodes)
-    (hy : S.has y = true) {i : Nat} (input : ins[i]? = some y) (t : RefTarget) :
+    (hy : S.has y = true) (type : S.tyOf x = S.tyOf y) {i : Nat} (input : ins[i]? = some y) (t : RefTarget) :
     S.locationsOf t y ⊆ S.locationsOf { t with cond := ⟨j, i⟩ :: t.cond } x := by
   let add := fun u : RefTarget => { u with cond := ⟨j, i⟩ :: u.cond }
   have more : ∀ u, State.onTargetPath t u = true → State.onTargetPath (add t) u = true := by
@@ -79,7 +79,11 @@ theorem target_joined (wf : S.WellFormed = true) {j : String} {ins : List String
     rcases List.mem_cons.1 ha with rfl | old
     · exact List.mem_cons_self
     · exact h.2 a old
-  · exact one_mono (f := S.locationsOf t) (g := S.locationsOf (add t)) (t := u)
+  · have keyed : keyedRef S x = keyedRef S y := by
+      unfold keyedRef
+      rw [type]
+    rw [keyed]
+    exact one_mono (f := S.locationsOf t) (g := S.locationsOf (add t)) (t := u)
       (fun z hz => filtered_mono wf (parent_older wf ((enough_of_has hy).mono (Nat.le_succ _)) u mem z hz).has more) found
 
 end Kernel.StateProof.Locations

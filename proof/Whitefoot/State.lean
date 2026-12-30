@@ -25,7 +25,7 @@ namespace Kernel
 
 -- spec STATE-2 c56a9666fae18916
 -- spec STATE-2 953d76235c5d08e6
--- spec STATE-2 940ecf60246802cb
+-- spec STATE-2 333a951f2f75fcfe
 /-- The rows of STATE-2's table, the sources of facts. Each fact carries the
 row it entered by; the definition that forms a row's fact admits it at the
 point or on the edge the row's second column names, and nowhere else. -/
@@ -307,6 +307,40 @@ The base's other elements and its layout are absent from this value. -/
 def projectRange (s : Store) (es : List Place) : Owned :=
   .agg false 0 (projectSlots s es)
 
+/-- Element type for an existing capture. A keyed selection has no
+ordinary slot operation on the map [PRE-1]. -/
+def StateSetting.entryElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=
+  σ.rangeCells.bind fun tc => tc.entryView ty
+
+def StateSetting.entriesLength (σ : StateSetting) (ty : σ.Ty) (path : SPath) : Bool :=
+  (σ.entryElement ty).isSome && σ.hasMeasure ty "len" && path == [.field "len"]
+
+/-- The readonly number of a keyed selection. Even the empty selection
+has this place, at the same depth as a map entry [MSR-1, PRE-1]. -/
+structure EntriesWord where
+  map : Place
+  count : Nat
+  keys : List Place
+  deriving DecidableEq, Repr
+
+def EntriesWord.place (w : EntriesWord) := w.map.below [Layout.lengths, w.count]
+def EntriesWord.value (w : EntriesWord) := Owned.int 64 false w.count
+def EntriesWord.held (w : EntriesWord) := Held.ref w.place w.keys
+
+def EntriesWord.ofView (σ : StateSetting) (ty : σ.Ty) (h : Held) (path : SPath) :
+    Option EntriesWord := do
+  guard (σ.entriesLength ty path)
+  let .range ⟨m, true⟩ es ks := h | none
+  guard (es.length < 2 ^ 64)
+  return ⟨m, es.length, ks⟩
+
+/-- Only a map has the fixed number table. The type of an existing
+selection gives its element type even when no key was selected. -/
+def EntriesWord.inMap (w : EntriesWord) (v : Owned) : Bool :=
+  match v.at? [Layout.lengths] with
+  | some (.keyed (.nil (.map true))) => v.at? [Layout.lengths, w.count] == some w.value
+  | _ => false
+
 /-- The number of parts of a value. -/
 def Owned.partCount : Owned → Nat
   | .agg _ _ ps => ps.length
@@ -494,12 +528,14 @@ def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty 
 
 /-- The content `w` with its slot sequence at `q` as long as `h`'s there, the
 slots behind its own holding no value, as a growth leaves them. The number of
-slots is no value a program reads: the capacity is a word [WIN-1]. A sequence
-with no fewer slots than `h`'s stays as it is, as does one inside a map. -/
+slots is no value a program reads: the capacity is a word [WIN-1]. Neither is how
+its slots are stored, so a sequence keeps its own kind of storage where `h`'s is
+another. A sequence with no fewer slots than `h`'s stays as it is, as does one inside
+a map. -/
 def roomFrom (h w : Owned) (q : Path) : Owned :=
   match w.at? q, h.at? q with
-  | some (.agg hp t ps), some (.agg hp' t' qs) =>
-    if hp = hp' ∧ t = t' ∧ ps.length < qs.length ∧ w.unmapped q = true then
+  | some (.agg hp t ps), some (.agg _ t' qs) =>
+    if t = t' ∧ ps.length < qs.length ∧ w.unmapped q = true then
       (w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length))))).getD w
     else w
   | _, _ => w
@@ -616,6 +652,92 @@ def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String �
   match capture with
   | some (.ref p _) => src.placeAddress σ idx base parent p ty version path
   | _ => src.elementAddress σ idx base parent capture ty version path
+
+/-- Recover a saved scalar from its map, without consulting the variable
+that supplied the selection. A projected root still has its entry capture. -/
+def EntriesWord.saved (σ : StateSetting) (base : Option Place) (parent : Option Held)
+    (ty : Option σ.Ty) (h : Held) : Option EntriesWord := do
+  let m ← base
+  let t ← ty
+  let .ref q ks := h | none
+  match parent with
+  | some cap =>
+    let w ← ofView σ t cap [.field "len"]
+    guard (w.map == m && w.held == h)
+    return w
+  | none =>
+    guard (σ.rangeCells.any fun tc => tc.keyed t)
+    let [_, n] := q.path.drop m.path.length | none
+    let w : EntriesWord := ⟨m, n, ks⟩
+    guard (n < 2 ^ 64 && q == w.place)
+    return w
+
+/-- A projected version contains only the entries. An owned map instead
+contains the fixed table itself. Neither case yields a path for setAt. -/
+def RangeSource.numberAtMap (src : RangeSource) (σ : StateSetting) (base : Option Place)
+    (parent capture : Option Held) (ty rootTy : Option σ.Ty)
+    (version : Option Owned) (path : SPath) : Option EntriesWord := do
+  let h ← capture
+  let t ← ty
+  let root ← rootTy
+  let v ← version
+  guard (src.projection.isSome == parent.isSome)
+  let w ← if path.isEmpty then do
+      guard (σ.sameTy t (σ.int 64 false))
+      EntriesWord.saved σ base parent rootTy h
+    else do
+      let w ← EntriesWord.ofView σ t h path
+      guard (base == some w.map)
+      match parent with
+      | some cap => guard (σ.sameTy root t && cap == h)
+      | none => guard (σ.rangeCells.any fun tc =>
+          tc.keyed root && (tc.elem root).any fun el => (tc.entryView t).any (σ.sameTy el))
+      pure w
+  guard (if parent.isSome then v.partCount == w.count else w.inMap v)
+  return w
+
+/-- The place of the part at a path of a root's version. A range formal's version
+lists the elements its reference captured (`parent`), so there the first step says
+which of them the part lies in [REF-4]. -/
+def partPlace (base : Option Place) (parent : Option Held) (q : Path) : Option Place :=
+  match parent, q with
+  | none, q => base.map (·.below q)
+  | some (.range _ es _), k :: rest => (es[k]?).map (·.below rest)
+  | _, _ => none
+
+/-- A captured selection fixes the physical map. Check its declared path
+and the corresponding part of the current version before reading the table. A map
+below the root, or below an element of a range formal's capture, is a value of its
+own there, with its whole table. -/
+def RangeSource.numberFor (src : RangeSource) (σ : StateSetting) (base : Option Place)
+    (parent capture : Option Held) (ty rootTy : Option σ.Ty)
+    (version : Option Owned) (path : SPath) (mapPath : SPath := []) : Option EntriesWord := do
+  if mapPath.isEmpty then
+    src.numberAtMap σ base parent capture ty rootTy version path
+  else do
+    guard (src.projection.isSome == parent.isSome)
+    let u ← rootTy
+    let v ← version
+    (wildParts σ parent.isSome version u mapPath).findSome? fun (q, el) =>
+      { src with projection := none }.numberAtMap σ (partPlace base parent q) none capture ty (some el) (v.at? q) path
+
+/-- `numberFor`, or, where the path is only a known prefix of the map's own,
+as below a cover a header saved, the number of a map the types' steps lead to
+below it [REF-1]. The capture says which map it is. -/
+def RangeSource.numberUnder (src : RangeSource) (σ : StateSetting) (base : Option Place)
+    (parent capture : Option Held) (ty rootTy : Option σ.Ty)
+    (version : Option Owned) (path mapPath : SPath) : Option EntriesWord :=
+  src.numberFor σ base parent capture ty rootTy version path mapPath <|> do
+    guard (src.projection.isSome == parent.isSome)
+    let u ← rootTy
+    let v ← version
+    (valuesBelow σ parent.isSome v u mapPath).findSome? fun (q, w, el) =>
+      { src with projection := none }.numberAtMap σ (partPlace base parent q) none capture ty (some el) (some w) path
+
+def RangeSource.number (src : RangeSource) (σ : StateSetting) (base : Option Place)
+    (parent capture : Option Held) (ty rootTy : Option σ.Ty)
+    (version : Option Owned) (path : SPath) (mapPath : SPath := []) : Option EntriesWord :=
+  src.numberUnder σ base parent capture (ty.bind σ.referent) rootTy version path mapPath
 
 /-- Read the immutable version in capture order. Preserve vacant slots
 so that absence below one index cannot change any later offset. -/
@@ -739,7 +861,8 @@ def RefTarget.leadsTo (t : RefTarget) (σ : StateSetting) (idx : String → Opti
     (parent : Option Held) (ty : Option σ.Ty) (p : Place) : Bool :=
   if t.projection.isSome && t.path.isEmpty then
     match parent with
-    | some (.range _ es _) => es.any (·.covers p)
+    | some (.range _ es keys) => es.any (·.covers p) ||
+        (t.entriesLength && (EntriesWord.saved σ base parent ty (.ref p keys)).isSome)
     | _ => false
   else (t.past σ idx base parent ty p).isSome
 
@@ -753,17 +876,26 @@ def RefTarget.inSlot (t : RefTarget) (σ : StateSetting) (idx : String → Optio
   | some (el, q) => (σ.element el).isNone || (slotUnder σ el q).isSome
   | none => true
 
+/-- The parts of `o` at and below those that the path `R` names, each of which
+the types' steps lead to. A part need not hold a value: the last step may lead
+to a vacant one, as the steps of a path do (`wildParts`). -/
+def partsBelow (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (R : SPath) : List (Path × σ.Ty) :=
+  wildParts σ projected (some o) ty R ++ (valuesBelow σ projected o ty R).flatMap fun y =>
+    ((σ.partSteps y.2.2).map Prod.fst ++ [SStep.index "*"]).flatMap fun s =>
+      (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 [s]).map fun x => (y.1 ++ x.1, x.2)
+
 /-- Whether the path `q` of a content of type `ty` leads to a place of the type
 `at_` that a header's location names: along the location's shape, where each
 subscript names a slot and a payload step has its variant in the content, or,
-below a known prefix, at a value the types' steps lead to there and along the
-steps after it; and for a run one slot further, at an element. -/
+below a known prefix, at a part the types' steps lead to there and along the
+steps after it; and for a run one slot further, at an element. Neither says
+that the place holds a value. -/
 def HeaderLoc.names (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty at_ : σ.Ty) (q : Path) :
     Bool :=
   let last : SPath := if l.mode.isSome then [.index "*"] else []
   (if l.cover then
-      (valuesBelow σ projected w ty l.storage).flatMap fun y =>
-        (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 (shapeStorage l.suffix ++ last)).map fun x => (y.1 ++ x.1, x.2)
+      (partsBelow σ projected w ty l.storage).flatMap fun y =>
+        (wildParts σ (projected && y.1.isEmpty) (w.at? y.1) y.2 (shapeStorage l.suffix ++ last)).map fun x => (y.1 ++ x.1, x.2)
     else wildParts σ projected (some w) ty (l.storage ++ last)).any fun x => x.1 == q && σ.sameTy x.2 at_
 
 /-- Whether a location names the place `p` below its root, whose version has
@@ -775,11 +907,47 @@ def RangeSource.placed (src : RangeSource) (σ : StateSetting) (l : HeaderLoc) (
   | some q, some ty, some w, some at_ => l.names σ src.projection.isSome w ty at_ q
   | _, _, _, _ => false
 
+/-- Whether the path `q` of a content of type `ty` leads to an entry of a map that
+a header's location names, where the entry's type is `at_`. No step of a type leads
+through a map (`Owned.unmapped`), so `HeaderLoc.names`, which also judges writes,
+leaves the entry out. Every key has its place, stored or not [PRE-1], so only the
+map is looked for in the content. -/
+def HeaderLoc.namesEntry (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty at_ : σ.Ty) (q : Path) :
+    Bool :=
+  l.mode.isSome &&
+  (if l.cover then
+      (valuesBelow σ projected w ty l.storage).flatMap fun y =>
+        (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 (shapeStorage l.suffix)).map fun x => (y.1 ++ x.1, x.2)
+    else wildParts σ projected (some w) ty l.storage).any fun x =>
+      (σ.rangeCells.any fun tc => tc.keyed x.2 && (tc.elem x.2).any fun el => σ.sameTy el at_) &&
+      (x.1 ++ [Layout.slots]).isPrefixOf q && q.length == x.1.length + 2 &&
+      match w.at? (x.1 ++ [Layout.slots]) with
+      | some (.keyed _) => true
+      | _ => false
+
 /-- Whether the location a header saved a target with names the place `p`. The
-value the iteration chose the target by has the type of the reference. -/
+value the iteration chose the target by has the type of the reference. A cover
+names every place below its prefix [REF-1], a length of selected entries only
+where a location it was joined of may be one. Neither that length nor an entry of a
+map is a place of the root's version a write may name, so `HeaderLoc.names` leaves
+both out. -/
 def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base : Option Place) (parent : Option Held)
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
-  RangeSource.placed ⟨t.root, "", t.projection, []⟩ σ l base parent ty w at_ p
+  if t.entriesLength then
+    let keys := (parent.map Held.selectors).getD []
+    let src : RangeSource := ⟨t.root, "", t.projection, []⟩
+    l.root == t.root && l.entriesLength && t.path.shape == l.path.shape &&
+      (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
+      (src.numberFor σ base parent (some (.ref p keys)) at_ ty w [] t.path).isSome
+  else
+    let src : RangeSource := ⟨t.root, "", t.projection, []⟩
+    src.placed σ l base parent ty w at_ p ||
+      (match src.versionPath base parent p, ty, w, at_ with
+       | some q, some ty, some w, some at_ => l.namesEntry σ src.projection.isSome w ty at_ q
+       | _, _, _, _ => false) ||
+      (t.lengths && l.root == t.root && l.cover && l.mode.isNone && l.suffix.isEmpty && t.path.shape == l.path.shape &&
+        (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
+        (src.numberUnder σ base parent (some (.ref p [])) at_ ty w [] t.path).isSome)
 
 /-- The places a reference holds: its own, or the elements of its run. -/
 def heldPlaces : Held → List Place
@@ -813,7 +981,9 @@ def RangeSource.within (src : RangeSource) (σ : StateSetting) (base : Option Pl
 an interval are the slots from its lower endpoint up to its upper one, in
 order, or that part of the run, or of the slots of the place, that the
 reference it was taken through leads to; those of a page, a segment or
-the whole storage are slots there; and what a header saved lies at or below
+the whole storage are slots there; those a key set selects are entries of the map,
+with the key sets both references carry and the set itself, in that order, which
+entries the set selected being asked where the run is formed (`mapEntriesAt`); and what a header saved lies at or below
 the place of the path, an element of a run in a slot of that place where it has
 elements, and at a place the header's location names (`RefTarget.placed`), so
 that what is written through it is a place the header lists. A formal's run is the one the entry gives, and the place
@@ -842,10 +1012,20 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     | _, _ => false
   | .page _, .range _ es _ | .segment _, .range _ es _ | .all, .range _ es _ =>
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
+  | .entries map set, .range b es ks =>
+    match contentIn memo map, contentIn memo set with
+    | some (.ref p ms), some (.ref q ss) =>
+      decide (b = p.keyedBase ∧ ks = ms ++ ss ++ [q]) &&
+        es.all fun x => x.path.getLast?.any fun k => x == p.below [Layout.slots, k]
+    | _, _ => false
   | .saved l, .range _ es _ =>
     es.all fun p => (t.leadsTo σ idx base parent (tyOf t.ver) p && t.inSlot σ idx base parent (tyOf t.ver) p) &&
       t.placed σ l base parent (tyOf t.ver) (contentValue memo t.ver) (referent.bind σ.element) p
-  | .saved l, .ref p _ => t.leadsTo σ idx base parent (tyOf t.ver) p &&
+  | .saved l, .ref p ks =>
+    (if t.entriesLength && (t.path.isEmpty && t.projection.isSome) then
+      t.projection.isSome == parent.isSome &&
+        (EntriesWord.saved σ base parent (tyOf t.ver) (.ref p ks)).isSome
+    else t.leadsTo σ idx base parent (tyOf t.ver) p) &&
       t.placed σ l base parent (tyOf t.ver) (contentValue memo t.ver) referent p
   | .plain, _ | .formal _, _ | .element .., _ => true
   | _, _ => false
@@ -869,12 +1049,13 @@ def inTypeRange (σ : StateSetting) (h : Held) (ty : σ.Ty) : Bool :=
   | _, _ => true
 
 /-- Whether a content is a value of a type [TYPE-12]: it lies in the type's
-range, and where it is an owned value it is a value of the type (L3). -/
+range, where it is an owned value it is a value of the type (L3), and where it is a
+reference or a run the type is a reference's [REF-1]. -/
 def typedHeld (σ : StateSetting) (h : Held) (ty : σ.Ty) : Bool :=
   inTypeRange σ h ty &&
     match h with
     | .owned w => σ.typed w ty
-    | _ => true
+    | _ => (σ.referent ty).isSome
 
 /-- The content the frame of a state's values binds a value with no content
 to: the least value of its type's range, or a value holding its type's first
@@ -1249,18 +1430,22 @@ def readContent (σ : StateSetting) (memo : List (String × Option Held))
 /-- The content of the version `ver` at an offset of a range source's
 capture, along the rest of the path. -/
 def RangeSource.read (src : RangeSource) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
-    (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held := do
+    (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) (mapPath : SPath := []) : Option Held := do
   let w ← contentValue memo ver
-  let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
-    (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (tyOf src.ref) (some w) path
-  (w.at? q).map Held.owned
+  let parent := src.projection.bind (contentIn memo)
+  let cap := contentIn memo src.ref
+  match src.address σ (contentIndex memo) (v.place src.root) parent cap (tyOf src.ref) (some w) path with
+  | some (_, q) => (w.at? q).map Held.owned
+  | none =>
+    let word ← src.number σ (v.place src.root) parent cap (tyOf src.ref) (tyOf ver) (some w) path mapPath
+    return .owned word.value
 
 /-- What one alternative of a read through a reference gives. -/
 def RefRead.content (r : RefRead) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) : Option Held :=
   match r.source with
   | none => readContent σ memo tyOf r.version r.path
-  | some src => src.read σ v memo tyOf r.version r.path
+  | some src => src.read σ v memo tyOf r.version r.path r.target.path
 
 /-- Whether two machine values are one: the same value tree, an integer of
 one width and signedness and a float of one format and encoding, so the
@@ -1296,8 +1481,12 @@ def RefTarget.given (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo :
   else if t.capture != .plain then
     let src : RangeSource := ⟨t.root, t.capture.source name, t.projection, []⟩
     let cap := contentIn memo src.ref
-    (src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo)) cap (tyOf src.ref)
-      (contentValue memo t.ver) t.capture.below).map fun a => Held.ref a.1 ((cap.map Held.selectors).getD [])
+    let parent := src.projection.bind (contentIn memo)
+    match src.address σ (contentIndex memo) (v.place t.root) parent cap (tyOf src.ref)
+        (contentValue memo t.ver) t.capture.below with
+    | some a => some (.ref a.1 ((cap.map Held.selectors).getD []))
+    | none => (src.number σ (v.place t.root) parent cap (tyOf src.ref) (tyOf t.ver)
+        (contentValue memo t.ver) t.capture.below t.path).map EntriesWord.held
   else if let some ref := t.projection then
     let src : RangeSource := ⟨t.root, ref, some ref, []⟩
     let cap := contentIn memo ref
@@ -1310,9 +1499,18 @@ def RefTarget.given (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo :
         Held.ref ⟨p.root, p.path ++ q⟩ (((v.own name).map Held.selectors).getD [])
     | _, _, _ => none
 
+/-- What a row's operand gives the row: its content, where that is a value of the
+operand's own type. A row is defined on operands of the types its table gives
+[OP-17], and its spelling alone does not say them: `==` of a `u8` and a `u64`
+holding one number is no row. -/
+def operandValue (σ : StateSetting) (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty)
+    (x : String) : Option Owned :=
+  (contentValue memo x).filter fun w => (tyOf x).any (σ.typed w)
+
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
-of its own the valuation's, a row's result its Result value at its operands, the result
+of its own the valuation's, a row's result its Result value at its operands, none where
+an operand holds no value of its type (`operandValue`), the result
 of a table row's call what the row gives, or its own value where it gives none,
 a construction the aggregate of its fields' values,
 a read the part of its version's content its path selects, the content
@@ -1343,7 +1541,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   match n.kind with
   | .val .own => v.own n.name
   | .val (.lit w) => some (.owned w)
-  | .val (.row r args) => ((args.mapM (contentValue memo)).bind (σ.apply r)).map Held.owned
+  | .val (.row r args) => ((args.mapM (operandValue σ memo tyOf)).bind (σ.apply r)).map Held.owned
   | .val (.construct tag fields) =>
     ((fields.map (·.2)).mapM (contentValue memo)).map fun ws => .owned (.agg false tag (Parts.ofList (ws.map some)))
   | .val (.read ver path) => readContent σ memo tyOf ver path
@@ -1608,7 +1806,8 @@ def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
     (s : Store) (p : Place) : Held → Bool
   | .ref q _ => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
   | .range b es _ =>
-    mode.isSome && p == b && placesApart es && (σ.element ty).any fun el =>
+    mode.isSome && p == b && placesApart es &&
+      (σ.entryElement ty).isSome == b.keyed && (σ.element ty).any fun el =>
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
 
@@ -2024,19 +2223,18 @@ def locationsIn (st : State σ) (keep : RefTarget → Bool) (saved : RefTarget �
         | .element parent path, _ =>
           let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map fun l =>
-            if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none }
+            if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none, lengths := l.lengths || t.entriesLength }
             else { l with steps := l.steps ++ path.shape, mode := none }, seen)
         | _, some parent =>
           let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map below, seen)
-        | _, none => (ls ++ [below { root := t.root, steps := t.path.shape }], seen)) ([], seen)
+        | _, none =>
+          let keyed := t.capture.isRun && (st.tyOf x).any fun ty =>
+            (σ.referent ty).any fun base => (σ.entryElement base).isSome
+          let steps := t.path.shape ++ (if keyed then [.run .entries] else [])
+          (ls ++ [below { root := t.root, steps }], seen)) ([], seen)
       let ls := ls.eraseDups
       (ls, (x, ls) :: seen)
-
-/-- A loop summary covers every input arm. Only writes through a
-particular target restrict the traversal to that target's path. -/
-def allLocations (st : State σ) (x : String) : List HeaderLoc :=
-  (st.locationsIn (fun _ => true) (fun _ l => some l) (st.nodes.length + 1) x []).1
 
 /-- A slice or part inherits its parent's join literals and header choice.
 Keep only paths selected by this target, including when tracing back to the

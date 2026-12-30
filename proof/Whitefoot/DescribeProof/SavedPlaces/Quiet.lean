@@ -83,14 +83,14 @@ theorem NamedReference.copied {t : RefTarget} (wf : S.WellFormed = true) {x y ro
     (n : NamedReference S u a x root g (S.locationsOf t x)) : NamedReference S u a y root g (S.locationsOf t y) := by
   apply n.rename type
   intro l hl
-  rw [Locations.locations_copy t wf hy hx copy]
+  rw [Locations.locations_copy t wf hy hx type copy]
   exact hl
 
 theorem NamedReference.joined {t : RefTarget} (wf : S.WellFormed = true) {x y root j : String} {g : Held}
     {ins : List String} {ty : σ.Ty} {i : Nat} (hx : S.has x = true) (type : S.tyOf y = S.tyOf x)
     (node : (⟨y, .ver (.joined j ins), ty⟩ : SNode σ) ∈ S.nodes) (input : ins[i]? = some x)
     (n : NamedReference S u a x root g (S.locationsOf t x)) : NamedReference S u a y root g (S.locationsOf { t with cond := ⟨j, i⟩ :: t.cond } y) :=
-  n.rename type (Locations.target_joined wf node hx input t)
+  n.rename type (Locations.target_joined wf node hx type input t)
 
 theorem PlacesNamed.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (quiet : Extend.Quiet S T) (keeps : KeepsInputs S u w) (took : w.took = u.took)

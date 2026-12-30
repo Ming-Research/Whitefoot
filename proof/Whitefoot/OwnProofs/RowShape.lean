@@ -28,7 +28,7 @@ open RowHeldFit
 
 section Row
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowInput C P Ty}
 variable {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)} {s : Store} {prior : List RowEvent}
 
 /-! ## Values under a whole place -/
@@ -97,7 +97,7 @@ theorem Here.target_occupied (H : Here d pre e post s prior) {g : Holder Ty}
       obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
       have eq : l = q := Classical.byContradiction fun ne => qual (.inr ⟨l, hl, cov, ne⟩)
       subst eq
-      have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
+      have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hl
       rcases List.mem_append.mp hl' with hE | hO
       · obtain ⟨_, fit, _⟩ := RowFormedStep.entry_at H.before hE
         exact fit_value fit
@@ -107,9 +107,9 @@ theorem Here.target_occupied (H : Here d pre e post s prior) {g : Holder Ty}
 /-- The parameter a written place of an access is rooted at is one the row
 reaches. -/
 theorem param_row {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEvent pre e sa) {p : RPlace Ty} {n : String}
-    (root : p.root = .refParam n) (direct : ∀ l ∈ sa.locs, l = .path p) : d.b.inRow n = true := by
+    (root : p.root = .refParam n) (direct : ∀ l ∈ sa.locs, l = .path p) (plain : sa.isWord = false) : d.b.inRow n = true := by
   obtain ⟨_, matched, _⟩ := x.positions.2 _ _ _ ev
-  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
+  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched plain
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
   have mem : sa ∈ nodeAccesses d.widths d.context d.input d.node.evs := List.mem_of_getElem? (x.static_at ev)
   have under := List.all_eq_true.mp (List.all_eq_true.mp
@@ -196,7 +196,9 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
           · rw [hh] at hr
             cases hr
           · exact eq
-        have hole := EntryOccupancy.target_hole d (param_row ev root direct)
+        have hole := EntryOccupancy.target_hole d (param_row ev root direct (by
+          obtain ⟨_, _, _, _, inside, _⟩ := ev
+          exact placed_plain (by rw [inside]; simp) hp))
           (EntryOccupancy.rootSel_targets hx _ m)
         obtain ⟨t1, fit, typed⟩ := RowFormedStep.entry_at H.before hole
         rw [H.before.types] at typed
@@ -266,7 +268,11 @@ theorem Here.place_ty (H : Here d pre e post s prior) {x : RowAccess d.toRowRun}
     ∃ t, d.b.placeTy d.R.tc p = some t ∧
       RowEdit.addressTy d.R.tc x.before (RowKept.startTy d) x.access.place = some t := by
   obtain ⟨_, matched, _, operand⟩ := x.positions.2 _ _ _ ev
-  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
+  have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by
+    obtain ⟨_, _, _, _, inside, _⟩ := ev
+    rw [inside]
+    simp
+  obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched (placed_plain mem hp)
   rw [locs] at hl
   have nm := RowEditEvents.nonmeasure_of_kept kept hl
   obtain ⟨_, _, _, _, edit⟩ := operand p hp
@@ -292,9 +298,9 @@ theorem whole_owner {p : RPlace Ty} {n : String} (h : n ∈ p.wholeBinding.toLis
 
 /-! ## An assignment -/
 
-theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p src) post s prior) (next : InnerBoundary d (pre ++ [.assign p src]))
+theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p src) post s prior)
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.assign p src]) u prior') :
-    BoundaryShaped d (pre ++ [.assign p src]) u := by
+    WholeBoundary d.toRowRun (pre ++ [.assign p src]) u := by
   have clean := (RowEditEvents.assign_shape d.context _ p src H.clean).1
   have after := RowOwners.assign_after H.clean
   have typed := H.typed
@@ -343,7 +349,7 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
       rfl
     subst whole
     have place : y.access.place = Place.binding d.f.act x := bind_place ev rfl
-    refine H.shaped_binds next cut' M1 [x] (fun R hR => ?_) (fun n hn => ?_) (fun n hn t hd => ?_)
+    refine H.shaped_binds cut' M1 [x] (fun R hR => ?_) (fun n hn => ?_) (fun n hn t hd => ?_)
     · rw [← bef]
       exact RowOperands.advance_root y.advance R fun _ eq =>
         hR x (List.mem_singleton.mpr rfl) (eq.symm.trans (congrArg Place.root place))
@@ -415,7 +421,7 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
       have keeps := put_keeps y (useLeaves d.context (d.captures pre).input src.leaves).1.live kind
         (by rw [bef]; exact addr) (by rw [bef]; exact occ) hw fit
       rw [bef] at keeps
-      refine H.shaped_roots next cut' _ M2.restricts.live (M2.keeps.trans keeps) [] (fun _ _ => rfl) (fun n hn => .inr ?_)
+      refine H.shaped_roots cut' _ M2.restricts.live (M2.keeps.trans keeps) [] (fun _ _ => rfl) (fun n hn => .inr ?_)
         (fun n hn => by cases hn)
       rcases H.live_from hn with h | ⟨h, no⟩
       · exact RowOwners.displaces_live hj (whole_owner h (H.ok.values n h))
@@ -445,7 +451,7 @@ theorem Here.swap_apart {p q : RPlace Ty} (H : Here d pre (.swap p q) post s pri
     (cov : x.access.place.covers z = true) : z.path.length ≤ x.access.place.path.length := by
   obtain ⟨G, entry⟩ := d.shares
   have atBoundary : RowShares.Witnessed d G s (d.captures pre).input :=
-    RowShares.rowBoundaryWitnesses C P Ty d G entry pre s prior H.cut
+    RowShares.rowBoundaryWitnessesFromInput C P Ty d G entry pre s prior H.cut
   obtain ⟨h, found, passes⟩ := RowShares.held_passes H.split
     (inside.trans (List.append_cons ..)) (by rw [kq]; exact fun h => nomatch h) (fun _ _ eq => by cases eq) hq hg
   have named : h.name = g.name := by simpa using List.find?_some found
@@ -465,9 +471,9 @@ theorem value_leaves {v : Held} {o h : Option Held} (found : o = some v)
   subst found
   simpa [Written.leaves] using w
 
-theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (next : InnerBoundary d (pre ++ [.swap p q]))
+theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior)
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.swap p q]) u prior') :
-    BoundaryShaped d (pre ++ [.swap p q]) u := by
+    WholeBoundary d.toRowRun (pre ++ [.swap p q]) u := by
   have both : swapOperandRejection d.context (d.captures pre).input p = none ∧
       swapOperandRejection d.context (d.captures pre).input q = none := by
     have h := H.clean
@@ -581,7 +587,7 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
     | held _ _ hg hx mem => exact H.swap_apart inside2 rfl rfl c3 bef3 k3 wr hg hx mem cov
   have second := put_keeps x4 (d.captures pre).input.live k4 addrQ occ left4 fit1
   rw [bef4] at second
-  refine H.shaped_roots next cut' _ (fun _ h => h) (first.trans second) [] (fun _ _ => rfl) (fun n hn => .inr ?_)
+  refine H.shaped_roots cut' _ (fun _ h => h) (first.trans second) [] (fun _ _ => rfl) (fun n hn => .inr ?_)
     (fun n hn => by cases hn)
   rcases H.live_from hn with h | ⟨h, _⟩
   · have own := H.ok.values n h
@@ -681,9 +687,9 @@ theorem part_window {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {t : Ty} (
   simp only [take, get, ty, Bool.and_eq_true] at h
   exact h.2.1
 
-theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) post s prior) (next : InnerBoundary d (pre ++ [.pop p dest]))
+theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) post s prior)
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.pop p dest]) u prior') :
-    BoundaryShaped d (pre ++ [.pop p dest]) u := by
+    WholeBoundary d.toRowRun (pre ++ [.pop p dest]) u := by
   have accept : accessRejection d.context (d.captures pre).input p = none := by
     have h := H.clean
     simp only [evStep, popStep] at h
@@ -928,7 +934,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
       rcases base with ⟨m, _, rfl⟩ | hz
       · exact (FitEdit.same_of_cover cqz (Nat.zero_le _)).symm
       · rcases List.mem_append.mp (show Z ∈ rowHoles d.m.store d.b d.f.act [] ++
-            (d.b.openState d.j d.m.store d.f.act).toList from hz) with hE | hO
+            d.b.openState d.j d.m.store d.f.act from hz) with hE | hO
         · obtain ⟨hr, ⟨l, hl⟩⟩ := ov_covers_iff.mp cqz
           have eq : Z = q.below l := EntryOccupancy.place_below hr hl.symm
           by_cases nil : l = []
@@ -949,7 +955,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
         rw [outer c, ov_covers_refl] at above
         exact above rfl
       exact (wh.put_below put4 a b).put_below put5 a b
-  refine H.shaped_roots next cut' _ (fun _ hn => hn) keeps [dest] roots (fun n hn => ?_) (fun n hn t' hd => ?_)
+  refine H.shaped_roots cut' _ (fun _ hn => hn) keeps [dest] roots (fun n hn => ?_) (fun n hn t' hd => ?_)
   · rcases H.live_from hn with h | ⟨h, _⟩
     · exact .inl h
     · exact .inr h
@@ -1012,22 +1018,26 @@ theorem no_begin (next : InnerBoundary d (pre ++ [e])) :
 theorem Here.step (H : Here d pre e post s prior) (next : InnerBoundary d (pre ++ [e])) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [e]) u prior') : BoundaryShaped d (pre ++ [e]) u := by
   have goes := goes_on H.split next
+  unfold BoundaryShaped
+  rw [next.1]
+  change WholeBoundary d.toRowRun (pre ++ [e]) u
   cases e with
-  | init x src => exact H.init next cut'
-  | assign p src => exact H.assign next cut'
-  | swap p q => exact H.swap next cut'
-  | read p => exact H.read next cut'
-  | formRef r p => exact H.formRef next cut'
-  | formRange r b lo hi => exact H.formRange next cut'
-  | formEntries r m ks i => exact H.formEntries next cut'
-  | selectRef p v bs => exact H.selectRef next cut'
-  | select l v bs cov => exact H.select next cut'
-  | destructure l bs cov => exact H.destructure next cut'
-  | storeRef r p => exact H.storeRef next cut'
-  | pop p dest => exact H.pop next cut'
+  | init x src => exact H.init cut'
+  | assign p src => exact H.assign cut'
+  | swap p q => exact H.swap cut'
+  | read p => exact H.read cut'
+  | formRef r p => exact H.formRef cut'
+  | formRange r b lo hi => exact H.formRange cut'
+  | formEntries r m ks i => exact H.formEntries cut'
+  | selectRef p v bs => exact H.selectRef cut'
+  | select l v bs cov => exact H.select cut'
+  | destructure l bs cov => exact H.destructure cut'
+  | storeRef r p => exact H.storeRef cut'
+  | decide h claim => exact H.decide cut'
+  | pop p dest => exact H.pop cut'
   | call fn args writes dest tail =>
     cases tail with
-    | true => exact H.tailCall next cut'
+    | true => exact H.tailCall cut'
     | false => cases goes
   | _ => cases goes
 
@@ -1047,38 +1057,26 @@ theorem start_cut (cut : d.boundary [] s prior) : s = d.m.store ∧ prior = [] :
 /-- After the node's last event the row's end is shaped but at the pending
 destination. -/
 theorem shaped_end (d : RowDone C P Ty) {s : Store} {prior : List RowEvent}
-    (cut : d.boundary d.node.evs s prior) : BoundaryShaped d.toRowContext d.node.evs s := by
+    (cut : d.boundary d.node.evs s prior) : BoundaryShaped d.toRowContext.toInput d.node.evs s := by
   have last : d.snapshot (d.captures d.node.evs).accesses = some d.store :=
     (d.toRowRun.position_of_boundary _ _ _ d.finalBoundary).2.2.2.1
   have here : d.snapshot (d.captures d.node.evs).accesses = some s :=
     (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
   obtain rfl : s = d.store := Option.some.inj (here.symm.trans last)
-  have holes : boundaryHoles d.toRowContext d.node.evs = d.ctl.pendingDest := by simp [boundaryHoles]
+  have holes : boundaryHoles d.toRowContext.toInput d.node.evs = d.ctl.pendingDest := by simp [boundaryHoles]
   unfold BoundaryShaped
   rw [holes]
   refine ⟨?_, rowEntryTargetsFit C P Ty d, fun x t q hb hd ho => ?_⟩
   · have fit := rowLiveFit C P Ty d
     rw [d.output_after, ← (d.capturePositions d.node.evs).2.2.1] at fit
     exact fit
-  · have ofit := d.toRowWhole.open_state d.reached
-    have hs : boundState d.m.store d.f.act x = some q := by
-      unfold Body.openState at ho
-      rw [hb] at ho
-      exact ho
-    unfold openStateFit at ofit
-    simp only [RowRun.context, ctxAt, hb, hd, hs] at ofit
-    refine holdsFit_mono (fun z hz => ?_) ofit
-    split at hz
-    · rename_i hc
-      rw [hc]
-      exact mem_of_guard hz
-    · rename_i hc
-      rw [hc]
-      exact mem_of_guard hz
-    · cases hz
+  · obtain ⟨t', q', hd', ho', fit⟩ := RowHeldFit.open_fit (d.toRowWhole.open_state d.reached) hb
+    obtain rfl : t = t' := (Prod.mk.inj (Option.some.inj (hd.symm.trans hd'))).1
+    obtain rfl := Option.some.inj (ho.symm.trans ho')
+    exact fit
 
 /-- The end of a completed row is shaped. -/
-theorem endShaped (d : RowDone C P Ty) : EndShaped d.toRowContext := .inr fun _ _ cut => shaped_end d cut
+theorem endShaped (d : RowDone C P Ty) : EndShaped d.toRowContext.toInput := .inr fun _ _ cut => shaped_end d cut
 
 end Row
 
@@ -1086,13 +1084,13 @@ end Row
 entry. -/
 theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeStart := by
   intro C P Ty _ _ d s prior last cut
-  obtain ⟨rfl, _⟩ := start_cut cut
+  obtain ⟨rfl, _⟩ := start_cut (d := d.toInput) cut
   have agrees := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees
   have live := agrees.1.1.1.1
   have entries := agrees.1.1.1.2
   have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
-  have shape (holes : boundaryHoles d [] = []) : BoundaryShaped d [] d.m.store := by
+  have shape (holes : boundaryHoles d.toInput [] = []) : BoundaryShaped d.toInput [] d.m.store := by
     unfold BoundaryShaped
     rw [holes, input]
     exact ⟨live, entries, opened C P Ty d⟩
@@ -1108,8 +1106,8 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeS
 /-- An event keeps the boundary shaped. -/
 theorem rowShapeStep : RowShapeStep := by
   intro C P Ty _ _ d pre e post s s' prior prior' last split cut cut' shaped selected occupied
-  have step (next : InnerBoundary d (pre ++ [e])) : BoundaryShaped d (pre ++ [e]) s' :=
-    Here.step ⟨split, cut, RowFormedStep.before_at split cut (no_begin next) shaped, selected, occupied⟩ next cut'
+  have step (next : InnerBoundary d.toInput (pre ++ [e])) : BoundaryShaped d.toInput (pre ++ [e]) s' :=
+    Here.step (d := d.toInput) ⟨split, cut, RowFormedStep.before_at (d := d.toInput) split cut (no_begin next) shaped, selected, occupied⟩ next cut'
   cases post with
   | nil =>
     rcases last with inner | done
@@ -1120,7 +1118,7 @@ theorem rowShapeStep : RowShapeStep := by
       exact ended cut'
   | cons e' post =>
     have within := d.within.length_le
-    refine step ⟨RowFormedStep.boundaryHoles_nil d (post := post) (e := e') (by simp [split]), ?_⟩
+    refine step ⟨RowFormedStep.boundaryHoles_nil d.toInput (post := post) (e := e') (by simp [split]), ?_⟩
     rw [split] at within
     simp only [List.length_append, List.length_cons, List.length_nil] at within ⊢
     omega

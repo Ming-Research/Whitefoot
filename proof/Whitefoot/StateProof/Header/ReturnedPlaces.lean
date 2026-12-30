@@ -8,13 +8,13 @@ import Whitefoot.StateProof.CallWrites.Observed
 Use the description of the complete row in `CallWrites.Became`. A path
 under a written place has the shapes of the returned store all the way
 from the root. Other paths have their old shapes. This includes overlapping
-entries of the row, in either order. A table's later substitution of its
-computed windows is a separate step.
+entries of the row, in either order. The windows a table row then gives are
+followed in `WindowPlaces.lean`.
 -/
 
 namespace Kernel.StateProof
 
-open NamedPlaces CallWrites
+open NamedPlaces Kernel.StateProof.CallWrites
 
 variable {σ : StateSetting} {o x y : Owned} {q : Path}
 
@@ -23,40 +23,56 @@ holds a value. The value may have changed. -/
 def ShapesOn (o y : Owned) (q : Path) : Prop :=
   ∀ r : Path, r <+: q → shapeAt (some y) r = shapeAt (some o) r
 
-theorem ShapesOn.ancestor (h : ShapesOn o y q) (st : Stands (some o) q)
-    {r s : Path} {i : Nat} (eq : q = r ++ i :: s) :
-    ∃ hp t ps, y.at? r = some (.agg hp t ps) ∧ i < ps.length ∧
-      (y.at? r).bind Owned.tag? = (o.at? r).bind Owned.tag? := by
-  obtain ⟨hp, t, ps, old, lt⟩ := st r i s eq
-  change o.at? r = some (.agg hp t ps) at old
-  have same := h r ⟨_, eq.symm⟩
+/-- The shape of every proper prefix. What is at the place itself, and
+whether there is anything, is not compared. -/
+def ShapesAbove (o y : Owned) (q : Path) : Prop :=
+  ∀ (r : Path) (i : Nat) (s : Path), q = r ++ i :: s → shapeAt (some y) r = shapeAt (some o) r
+
+theorem ShapesOn.above (h : ShapesOn o y q) : ShapesAbove o y q :=
+  fun r _ _ eq => h r ⟨_, eq.symm⟩
+
+/-- An aggregate stays one of the same tag and size where the shape is the same. -/
+theorem shape_agg {o y : Owned} {r : Path} {hp : Bool} {t : Nat} {ps : Parts} (old : o.at? r = some (.agg hp t ps))
+    (same : shapeAt (some y) r = shapeAt (some o) r) :
+    ∃ k xs, y.at? r = some (.agg k t xs) ∧ ps.length = xs.length := by
   rw [shapeAt_some, shapeAt_some, old] at same
-  rw [old]
   cases now : y.at? r with
   | none => rw [now] at same; cases same
   | some v =>
     rw [now] at same
     have shape : v.shape = (Owned.agg hp t ps).shape := Option.some.inj same
-    obtain ⟨k, ys, rfl, len⟩ := header_agg
+    obtain ⟨k, xs, rfl, len⟩ := header_agg
       (show SameHeader (.agg hp t ps) v from shape_parts shape.symm)
-    exact ⟨k, t, ys, rfl, len ▸ lt, rfl⟩
+    exact ⟨k, xs, rfl, len⟩
 
-theorem NamedPlaces.Named.of_shapes {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
-    (n : Named σ l projected o ty T el q) (h : ShapesOn o y q) :
+theorem ShapesAbove.ancestor (h : ShapesAbove o y q) (st : Stands (some o) q)
+    {r s : Path} {i : Nat} (eq : q = r ++ i :: s) :
+    ∃ hp t ps, y.at? r = some (.agg hp t ps) ∧ i < ps.length ∧
+      (y.at? r).bind Owned.tag? = (o.at? r).bind Owned.tag? := by
+  obtain ⟨hp, t, ps, old, lt⟩ := st r i s eq
+  change o.at? r = some (.agg hp t ps) at old
+  obtain ⟨k, ys, now, len⟩ := shape_agg old (h r i s eq)
+  exact ⟨k, t, ys, now, len ▸ lt, (congrArg (·.bind Owned.tag?) now).trans (congrArg (·.bind Owned.tag?) old).symm⟩
+
+theorem ShapesAbove.tags (h : ShapesAbove o y q) (st : Stands (some o) q) : TagsKept (some o) (some y) q := by
+  intro r i s eq
+  obtain ⟨_, _, _, _, _, tag⟩ := h.ancestor st eq
+  exact tag
+
+/-- A location names the place still where the shapes above it are kept. -/
+theorem NamedPlaces.Named.of_above {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
+    (n : Named σ l projected o ty T el q) (h : ShapesAbove o y q) :
     Named σ l projected y ty T el q := by
   have st : Stands (some y) q := by
     intro r i s eq
     obtain ⟨hp, t, ps, found, lt, _⟩ := h.ancestor n.stands eq
     exact ⟨hp, t, ps, found, lt⟩
-  have tags : TagsKept (some o) (some y) q := by
-    intro r i s eq
-    obtain ⟨_, _, _, _, _, tag⟩ := h.ancestor n.stands eq
-    exact tag
-  refine ⟨wild_kept _ tags st n.along, st, fun one => ?_⟩
-  have same := h q (List.prefix_refl _)
-  rw [shapeAt_some, shapeAt_some] at same
-  have value := n.value one
-  simpa only [Option.isSome_map, value] using congrArg Option.isSome same
+  exact ⟨wild_kept _ (h.tags n.stands) st n.along, st⟩
+
+theorem NamedPlaces.Named.of_shapes {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
+    (n : Named σ l projected o ty T el q) (h : ShapesOn o y q) :
+    Named σ l projected y ty T el q :=
+  n.of_above h.above
 
 /-- Choose one comparison for a complete path. When a written prefix
 exists, use the outermost such prefix to compare the parts below it. -/
@@ -88,8 +104,21 @@ theorem NamesHeld.written {input old new : Option Held} {Q : Path → Prop}
     (became : Became Q Q input new old) :
     NamesHeld σ locs root projection base parent ty refTy g (ownedOf new :: cs) := by
   intro p hp
-  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, all⟩ := n p hp
-  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, fun c hc => ?_⟩
+  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree, all⟩ := n p hp
+  have from_ : ∃ d ∈ cs, TagsKept d (ownedOf new) r := by
+    rcases became with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, z, m, rfl, returned, rfl, mixed, due⟩
+    · exact ⟨_, before, .refl _ _⟩
+    · exact ⟨_, post, .refl _ _⟩
+    · rcases call_shapes mixed due r with same | same
+      · obtain ⟨_, eq, named⟩ := all _ before
+        cases eq
+        exact ⟨_, before, same.above.tags named.stands⟩
+      · rw [returned] at post
+        obtain ⟨_, eq, named⟩ := all _ post
+        cases eq
+        exact ⟨_, post, same.above.tags named.stands⟩
+  obtain ⟨_, mem, tags⟩ := from_
+  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree.cons mem tags, fun c hc => ?_⟩
   rcases List.mem_cons.1 hc with rfl | h
   · rcases became with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, z, m, rfl, returned, rfl, mixed, due⟩
     · exact all _ before
@@ -106,24 +135,18 @@ theorem NamesHeld.written {input old new : Option Held} {Q : Path → Prop}
   · exact all c h
 
 /-- Combine what a return keeps in storage with what the row changes
-in the version. This only needs validity for the reference being kept. -/
+in the version. This only needs validity for the reference being kept.
+The contents before the call are kept too, for the windows of a table row. -/
 theorem NamesHeld.returned {s t : Store} {input old new : Option Held} {Q : Path → Prop}
     (n : NamesHeld σ locs root projection base parent ty refTy g
       [ownedOf old, storeView projection base parent s])
     {u : σ.Ty} (there : ReferentThere σ t u g) (same : ∀ p ∈ heldPlaces g, Above s t p)
     (post : ownedOf input = storeView projection base parent t) (became : Became Q Q input new old) :
     NamesHeld σ locs root projection base parent ty refTy g
-      [ownedOf new, storeView projection base parent t] := by
+      [ownedOf new, storeView projection base parent t, ownedOf old, storeView projection base parent s] := by
   have kept := n.kept (s := s) (List.mem_cons_of_mem _ List.mem_cons_self) (present_of_there there) same
-  have after := kept.written (input := input) (old := old) (List.mem_cons_of_mem _ List.mem_cons_self)
+  exact kept.written (input := input) (old := old) (List.mem_cons_of_mem _ List.mem_cons_self)
     (by rw [post]; exact List.mem_cons_self) became
-  exact after.weaken (fun _ h => h) (by
-    intro v hv
-    rcases List.mem_cons.1 hv with rfl | h
-    · exact List.mem_cons_self
-    · rw [List.mem_singleton] at h
-      rw [h]
-      exact List.mem_cons_of_mem _ List.mem_cons_self)
 
 end SavedInput
 end Kernel.StateProof

@@ -271,6 +271,18 @@ variable {K : Type} [TypeSys T] [ContractReads K]
 private theorem swapPairs (a b c d : Bool) : ((a && b) || (c && d)) = ((d && c) || (b && a)) := by
   cases a <;> cases b <;> cases c <;> cases d <;> rfl
 
+omit [TypeSys T] in
+/-- States the opened statements' types separate are separated in either order. -/
+private theorem statesApart_comm (o : OverlapAt T) (p q : RPlace T) : statesApart o p q = statesApart o q p := by
+  unfold statesApart
+  rw [Bool.and_comm (!q.hasDeref) (!p.hasDeref)]
+  cases p.root <;> cases q.root <;> first
+    | rfl
+    | (refine congrArg (_ && ·) (Bool.eq_iff_iff.mpr ?_)
+       simp only [List.any_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq]
+       exact ⟨fun ⟨names, z, hz, h, w, hw, g, ne⟩ => ⟨Ne.symm names, w, hw, g, z, hz, h, Ne.symm ne⟩,
+         fun ⟨names, z, hz, h, w, hw, g, ne⟩ => ⟨Ne.symm names, w, hw, g, z, hz, h, Ne.symm ne⟩⟩)
+
 /-- A function's row answers whether two places are apart alike in either
 order. -/
 theorem rowApart_comm (self : Boundary T K) (o : OverlapAt T) (p q : RPlace T) :
@@ -280,6 +292,8 @@ theorem rowApart_comm (self : Boundary T K) (o : OverlapAt T) (p q : RPlace T) :
   rw [Bool.and_comm (!q.hasDeref) (!p.hasDeref)]
   cases p.root <;> cases q.root <;> first
     | rfl
+    | exact congrArg (_ && ·) (statesApart_comm o p q)
+    | exact statesApart_comm o p q
     | (dsimp only
        rw [neb_comm]
        exact congrArg (fun z => _ && (_ && z)) (swapPairs _ _ _ _))

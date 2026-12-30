@@ -254,7 +254,7 @@ theorem rootStable {r : Root} {env' : Env} {a y : Machine P} (inv : FrameStep.In
       have diff' : u'.store.get? ⟨r, []⟩ ≠ u.store.get? ⟨r, []⟩ := by
         rw [get_nil, get_nil]
         exact fun h => diff h.symm
-      rcases rel.store _ diff' with ⟨e, he, acc, hk, hw, hov⟩ | ⟨act, name, hr', _⟩
+      rcases rel.store ⟨r, []⟩ diff' with ⟨e, he, acc, hk, hw, hov⟩ | ⟨act, name, hr', _⟩
       · refine quiet e ?_ acc hk hw (overlaps_root hov)
         rw [split]
         exact List.mem_append_left _ he
@@ -294,7 +294,7 @@ theorem stepsAlone_strand {env' : Env} {s s' : StrandId} {inside : Machine P →
 
 section Join
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P} {b : MemberSite P}
   {ids : List StrandId} {n start after next : Machine P} {t : Strand P}
 

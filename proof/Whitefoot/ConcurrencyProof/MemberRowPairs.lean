@@ -350,7 +350,7 @@ theorem rowAccesses {store : Store} {evs : List RowEvent} (record : m.record = t
 
 /-! ## The cover of an actual row -/
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {start m₁ m₂ : Machine P} {k l : MemberKey} {z w : StrandId}
 
 /-- The views of the sites that enclose a member cover each access of the row
@@ -496,7 +496,7 @@ theorem rowsApart (match' : MemberPrefixesMatch) (facts : MemberFacts c env J V 
     starts facts.reached step (.refl _) kept runs.look runs.under runs.empty).2 e he a kind
   exact JoinSiblingsApart.viewsApart facts.separation facts.faithful.positions facts.faithful.sites
     facts.permitted launch starts starts' ne memberR memberL covA covD writing
-    fun own cl hc both => far.resolve_left own cl hc both.1
+    fun own cl hc both => far.1.resolve_left own cl hc both.1
 
 end MemberRowPairs
 end Kernel

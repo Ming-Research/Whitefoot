@@ -485,15 +485,17 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
 callee takes at its entry binding a reference that one of the locations of its
 argument's place holds, and the entry substituted with that place is in the
 call's row [EFF-5]. -/
-theorem call_writes {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+theorem call_writes {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
     {callee : Nat} {writes : List (RPlace Ty)}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (hb : R.prog[fn']? = some b') (hn : b'.nodes[j']? = some node') (hlast : node'.evs.getLast? = some e)
-    (hcallee : e.callee = some (callee, writes)) :
+    (hcallee : e.callee = some (callee, writes))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
       (args.map Prod.fst).Nodup ∧
       ∃ a, R.stateAt fn' j' = some a ∧
@@ -554,15 +556,17 @@ from the value the call binds to its parameter's entry binding, exactly what
 one of the call's written paths selects in the store the calling row leaves,
 under the caller's valuation: the call's substituted path, whose index
 positions are those of its argument's place, evaluated at the call [EFF-5]. -/
-theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+theorem call_selects {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
     {callee : Nat} {writes : List (RPlace Ty)}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (hb : R.prog[fn']? = some b') (hn : b'.nodes[j']? = some node') (hlast : node'.evs.getLast? = some e)
-    (hcallee : e.callee = some (callee, writes)) :
+    (hcallee : e.callee = some (callee, writes))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
       (args.map Prod.fst).Nodup ∧
       ∀ r ∈ cb.row, r.cat = .writes → ∃ h w, (entryName r.path.param, h) ∈ args ∧ w ∈ writes ∧
@@ -633,12 +637,14 @@ private theorem entry_pairs {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation
 /-- A realized call enters its callee's entry node and binds its callee's
 names, distinct, each reference parameter with a value whose entry copy is
 the same reference. -/
-theorem call_entries {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+theorem call_entries {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P} {args : List (String × Held)}
     {dests : List Place}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀)
-    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume)) :
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    (hrun : R.Running m₀ s st₀ g₀)
+    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
@@ -681,13 +687,15 @@ theorem call_entries {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
 /-- What a realized self-tail transfer binds: its own function's entry node and
 names, distinct, with the arguments its call event passes, judged in the state
 before that event, and each reference parameter's entry copy [FN-10]. -/
-theorem tail_binds {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+theorem tail_binds {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {store₀ : Store} {evs₀ : List RowEvent} {entry : P} {args : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn, j))
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
-    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel)) :
+    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     R.nodeOf entry = some (fn, 0) ∧ args.map Prod.fst = b.boundNames ∧ (args.map Prod.fst).Nodup ∧
       entriesPaired b args = true ∧ ∃ a st eargs, R.stateAt fn j = some a ∧
         tailCallArgs (ctxAt R.tc (R.pr fn) b j) a node.evs = some (st, eargs) ∧
@@ -717,12 +725,14 @@ theorem tail_binds {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st�
 
 /-- A realized self-tail transfer enters its own function's entry node and
 binds its names as a call does (`call_entries`) [FN-10]. -/
-theorem tail_entries {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+theorem tail_entries {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {store₀ : Store} {evs₀ : List RowEvent} {entry : P} {args : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀)
-    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel)) :
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    (hrun : R.Running m₀ s st₀ g₀)
+    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
@@ -740,13 +750,15 @@ theorem tail_entries {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
 the function takes at its entry binding a reference that one of the locations of
 its argument's place holds, and the entry substituted with that place is in the
 tail call's row [EFF-5, FN-10]. -/
-theorem tail_writes {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+theorem tail_writes {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {fn j : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry : P} {args : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))} {b : Body Ty} {node : Node Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn, j))
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn, j))
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel))
-    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
+    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ a st eargs, R.stateAt fn j = some a ∧
       tailCallArgs (ctxAt R.tc (R.pr fn) b j) a node.evs = some (st, eargs) ∧
       ∀ r ∈ b.row, ∃ h p sel i t, (entryName r.path.param, h) ∈ args ∧ h.sel? = some sel ∧
@@ -771,15 +783,16 @@ theorem tail_writes {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st�
   obtain ⟨h, p, sel, mem, hsel, formed, passed, loc⟩ := passed_param hnames matched paired hk
   exact ⟨h, p, sel, k, t, mem, hsel, formed, substRow_mem passed (by simpa using hk) hr rfl, passed, hk, loc⟩
 
+omit [DecidableEq Ty] in
 /-- A step of a running frame that runs its row: the control it ends with,
 applied to the machine just after its row, committed. -/
-private theorem call_applied {c : C} {env : Env} {m m' : Machine P} {s : StrandId} {st : Strand P}
+private theorem call_applied {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (hrun : RunningFrame c env m s st f)
-    (hres : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
-    (hstep : stepBy c env m s = some m') :
+    (hrun : R.Running m s st f)
+    (hres : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
+    (hstep : stepBy R.code R.env m s = some m') :
     ∃ callers m'' e, st.frames = f :: callers ∧ m' = commit m'' e ∧
-      applyControl env (m.afterRow s store evs) { st with steps := st.steps + 1, frames := f :: callers }
+      applyControl R.env (m.afterRow s store evs) { st with steps := st.steps + 1, frames := f :: callers }
         f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next m'' e := by
   obtain ⟨_, hend, hs, hp, hm, callers, hfr⟩ := hrun
@@ -826,15 +839,16 @@ theorem start_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
   cases h
   simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]
 
+omit [DecidableEq Ty] in
 /-- The step of a running frame whose row ends in a call begins the callee's
 activation one frame above the caller's, at its entry, in the store the row
 leaves with the callee's names bound. -/
-theorem call_machine {c : C} {env : Env} {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P}
+theorem call_machine {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P}
     {g₀ : Frame P} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
-    {args : List (String × Held)} {dests : List Place} (hrun : RunningFrame c env m₀ s st₀ g₀)
-    (hres : execRow st₀.reach (Code.rowAt c g₀.point g₀.act) m₀.store [] =
+    {args : List (String × Held)} {dests : List Place} (hrun : R.Running m₀ s st₀ g₀)
+    (hres : execRow st₀.reach (Code.rowAt R.code g₀.point g₀.act) m₀.store [] =
       .ok store₀ evs₀ (.call entry args dests resume))
-    (hstep : stepBy c env m₀ s = some m₁) :
+    (hstep : stepBy R.code R.env m₀ s = some m₁) :
     ∃ st₁ f₁, m₁.strand? s = some st₁ ∧ st₁.frames.head? = some f₁ ∧
       st₁.frames.length = st₀.frames.length + 1 ∧ f₁.point = entry ∧
       m₁.store = bindArgs store₀ f₁.act args ∧
@@ -864,15 +878,17 @@ theorem call_machine {c : C} {env : Env} {m₀ m₁ : Machine P} {s : StrandId} 
 call step leaves are the places one of the call's written paths selects in
 the store the calling row leaves, under the caller's valuation, whatever the
 callee's valuation: the item's lemma for `CallAliasing`. -/
-theorem entry_places_selected {R : Realized C P Ty} {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P}
+theorem entry_places_selected {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P}
     {g₀ : Frame P} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
     {callee : Nat} {writes : List (RPlace Ty)}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hrun : RunningFrame R.code R.env m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (hb : R.prog[fn']? = some b') (hn : b'.nodes[j']? = some node') (hlast : node'.evs.getLast? = some e)
-    (hcallee : e.callee = some (callee, writes)) (hstep : stepBy R.code R.env m₀ s = some m₁) :
+    (hcallee : e.callee = some (callee, writes)) (hstep : stepBy R.code R.env m₀ s = some m₁)
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ st₁ f₁ cb, m₁.strand? s = some st₁ ∧ st₁.frames.head? = some f₁ ∧
       st₁.frames.length = st₀.frames.length + 1 ∧ R.nodeOf f₁.point = some (callee, 0) ∧
       R.prog[callee]? = some cb ∧ args.map Prod.fst = cb.boundNames ∧
@@ -898,7 +914,7 @@ makes to a binding of another activation does (`WritesUnderRow`), though not a
 write rooted at an object's state: what remains of
 `CallAliasing` once the places the callee's entries select are known to
 narrow from those `entry_places_selected` gives. -/
-theorem writes_under_call {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+theorem writes_under_call {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
     {fn j : Nat} {b : Body Ty} {val₀ : Valuation} {store₀ : Store} {act₀ : ActId}
     {writes : List (RPlace Ty)} (hr : R.runs m st f fn j) (hb : R.prog[fn]? = some b)
     (hin : ∀ e ∈ b.row, e.cat = .writes →

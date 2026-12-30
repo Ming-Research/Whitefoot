@@ -1,4 +1,5 @@
 import Whitefoot.Attempts
+import Whitefoot.MemberKinds
 import Whitefoot.WaitingForm
 
 /-!
@@ -40,6 +41,13 @@ part excludes. -/
 def StopsExcluded (c : C) (env : Env) (owner : StopOwner) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (why : String), Reaches c env (Machine.start c) m →
     stepStrand c env m s = .stop (.stuck why) → stuckOwner why ≠ some owner
+
+/-- The ownership stops on one side of the first taken launch. The
+machine about to launch still satisfies `NoneTaken`. The other side
+includes any write by a reduction at the join (#2118). -/
+def OwnershipStopsIn (c : C) (env : Env) (part : Machine P → Prop) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (why : String), Reaches c env (Machine.start c) m → part m →
+    stepStrand c env m s = .stop (.stuck why) → stuckOwner why ≠ some .ownership
 
 end Runs
 
@@ -220,7 +228,8 @@ def stopSites : List StopEntry :=
    ⟨.hostCall, whyWriteUndefined, .hosts, .rules ["HOST-2", "OWN-17", "OP-12", "REF-2"]⟩,
    ⟨.hostResume, whyWriteUndefined, .hosts, .rules ["HOST-2", "WAIT-3", "OWN-17", "OP-12"]⟩,
    ⟨.input, whyWriteUndefined, .hosts, .rules ["EXEC-7", "OWN-17"]⟩,
-   ⟨.reduction, whyWriteUndefined, .unadmitted, .notTaken "the relation admits no overlapped member"⟩]
+   ⟨.reduction, whyWriteUndefined, .unadmitted,
+      .notTaken "at NoneTaken machines no launch has started a reduction to join (#2118 after a taken launch)"⟩]
 
 /-! ## The statements -/
 
@@ -239,7 +248,7 @@ it is read or consumed, and admits it, and no row gives a reason of chapter
 captured subscripts (`programPlacesNamed`), and no write under a read-only
 handle (`readOnlyStatesKept`), which the machine does not admit. -/
 def RowStopsExcluded : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
     R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
@@ -257,7 +266,7 @@ scope exit's release (`ExitsWalkTheirType`) or of a result no binding receives
 row attempts, since each of these steps is a control of a completed row or a
 release a strand owes. -/
 def HandleStopsExcluded : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
     R.premises m → RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R →
     StartsWalkTheirType R → ¬ StopsAt R.code R.env m s why .handles
@@ -272,7 +281,7 @@ nothing by the callee's signature (`resultsReceived`), and an update's result
 lands in the state of no statement on a read-only handle
 (`HeadersMatchTheirStatements`, `readOnlyStatesKept`). -/
 def ReleaseStopsExcluded : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
     R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
     readOnlyStatesKept R.tc R.pr R.prog = true → resultsReceived R.tc R.prog = true → RowsKeepHandles R →
@@ -296,7 +305,7 @@ says of an outstanding call that its production is defined. A host function
 that updates a place in the state of a statement on a read-only handle would
 break it (`HeadersMatchTheirStatements`, `readOnlyStatesKept`). -/
 def HostStopsExcluded : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId),
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId),
     R.premises m → HeadersMatchTheirStatements R → readOnlyStatesKept R.tc R.pr R.prog = true →
     (∀ why, ¬ StopsAt R.code R.env m s why .hosts) ∧
       ∀ (st : Strand P) (k : Nat) (dest : Place) (writes : List Place) (n : P),
@@ -306,7 +315,7 @@ def HostStopsExcluded : Prop :=
 
 /-- No step of a realized run performs an undefined write by a reduction. -/
 def UnadmittedStopsExcluded : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String), R.premises m → ¬ StopsAt R.code R.env m s why .unadmitted
 
 /-- At every machine an execution of the code reaches, the states of the
@@ -315,21 +324,19 @@ or a row hands them back, and the type a close's result is an option of where a
 close is about to receive them (`StatesFit`) [SHARE-2, SHARE-3, EXEC-2]. A premise of every
 theorem about whole runs until it is proved (#1953). That a begin names its
 object at the type it was created with is proved (`reached_of_realizes`). -/
-def StateContentsFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
-  ∀ m : Machine P, Reaches R.code R.env (Machine.start R.code) m →
+def StateContentsFit {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  ∀ m : Machine P, OrderedAt R.code R.env m →
     StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m
 
-/-- Chapter 7 excludes its own stuck steps: in a race-free execution of code
-that realizes an accepted program, given what the other parts owe, no strand
-is stuck for a reason chapter 7's judgments exclude. This is the form the
-first safety theorem (part L14) takes it in, as it takes
-`CallStepsProgress` for chapter 9. -/
+/-- In a realization with no race through the first launch that takes a site's
+permission, chapter 7 excludes its own stuck steps at each machine up to it.
+Part L14 takes the remaining steps separately from #2118. -/
 def OwnershipStepsProgress : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
     ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val →
     constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
-    RaceFreeRuns R.code R.env →
+    (∀ m : Machine P, OrderedAt R.code R.env m → ¬ Race m.trace) →
     RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
     resultsReceived R.tc R.prog = true → RowsKeepHandles R → HostValuesHoldNoHandle R →
@@ -337,6 +344,6 @@ def OwnershipStepsProgress : Prop :=
     programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
     RowsKeepHandleTypes R → literalsWithoutHandles R.prog = true →
-    StopsExcluded R.code R.env .ownership
+    OwnershipStopsIn R.code R.env NoneTaken
 
 end Kernel

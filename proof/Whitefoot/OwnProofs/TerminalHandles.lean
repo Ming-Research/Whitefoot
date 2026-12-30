@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.CountHost
+import Whitefoot.OwnProofs.WordsKept
 
 /-!
 # The states of a sequential program hold older objects (#1039)
@@ -573,6 +574,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       · exact ⟨hc.id, hc.mode, hc.holding, hc.within⟩
     · cases he
   case call entry args dests resume =>
+    rw [Control.carried_call] at hb
     simp only [applyControl, hc.id, origin] at he
     cases he
     let c := m.counts []
@@ -585,6 +587,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       exact h3
     · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
   case tail entry args rel =>
+    rw [Control.carried_tail] at hb
     simp only [applyControl, hc.id, origin] at he
     split at he
     · cases he
@@ -602,6 +605,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       exact h3
     · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
   case create k w v d next =>
+    simp [Control.carriedHandles, Control.handles, Control.passes] at hb
     simp only [applyControl, hc.id, hc.writes, origin] at he
     split at he
     · rename_i z hz
@@ -613,6 +617,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
     · cases he
   case ret result =>
+    rw [Control.carried_ret] at hb
     cases fs with
     | nil =>
       simp only [applyControl, hc.id, List.isEmpty_nil, Bool.true_and, ↓reduceIte] at he
@@ -705,11 +710,11 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       split at live <;> contradiction
   all_goals cases hr
 
-private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    (hseq : R.prog.sequential = true) (hr : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (reach : R.Reached m) {s : StrandId}
     {st : Strand P} {f : Frame P} (hc : Clean st) (hf : st.frames = f :: fs)
-    (run : RunningFrame R.code R.env m s st f) (h : Safe m (f :: fs))
+    (run : R.Running m s st f) (h : Safe m (f :: fs))
     {e : List Effect} (he : rowStep R.code R.env m {st with steps := st.steps + 1} = .next m' e) :
     Inv m' := by
   obtain ⟨fn, j, node, hrz⟩ := realizes_at reach.1 run
@@ -733,14 +738,21 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
         exact older_row st.reach hc.writes _ (h.older .shared) hx
       intro q v mem
       obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reach run hx
-      have wf := reachableWellFormed C P R.code R.env m run.1
+      have wf := reach.2.2.1.wellFormed
       have root := Store.root?_of_mem
-        (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 mem
-      have off : ∀ y, k.root q ≠ .binding f.act y := by cases k <;> simp [ObjKind.root]
-      have kept := BinderSet.row_keeps reach run hx rf.point rf.body rf.hn (r := k.root q)
-        (fun _ => by cases k <;> first | contradiction | rfl)
-        (fun y eq => (off y eq).elim) fun y eq => (off y eq).elim
-      exact h.older k q v (root_mem (kept.symm.trans root))
+        (Reachability.Clean.row _ ⟨wf.2.1, reach.2.2.1.activationIds_nodup⟩ hx).1 mem
+      cases k with
+      | shared => contradiction
+      | word =>
+        rcases WordsKept.row_words reach run hx rf.point rf.body rf.hn q with same | ⟨_, z, now, bare⟩
+        · exact h.older .word q v (root_mem (Eq.trans (Eq.symm same) root))
+        · have eq : v = .owned z := Option.some.inj (root.symm.trans now)
+          subst v
+          exact below_bare (v := .owned z) bare
+      | frozen =>
+        have kept := BinderSet.row_keeps reach run hx rf.point rf.body rf.hn (r := .frozen q)
+          (fun _ => rfl) (fun _ eq => nomatch eq) (fun _ eq => nomatch eq) fun _ eq => nomatch eq
+        exact h.older .frozen q v (root_mem (kept.symm.trans root))
     have hx' : Safe x (f :: fs) := ⟨h.one, h.origins, older, hb₁⟩
     let ks := evs.map RowEvent.toEvKind
     let y := (x.emit [] ks).noteClaims (RowEvent.accesses evs)
@@ -771,9 +783,9 @@ private theorem goto_frames {st : Strand P} {g : Frame P} {rest : List (Frame P)
 /-- At every machine a realized run of a sequential program reaches, each
 state holds handles only of objects with a smaller number, where the states
 its entry's call brings do. -/
-theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} (busy : ∀ pt, R.idle pt = false)
     (hseq : R.prog.sequential = true) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
-    (hr : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (hr : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (given : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
     (reach : R.Reached m) : StatesOlder m.store := by
   refine (reach.invariant Inv ?_ ?_).1
@@ -794,8 +806,12 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       obtain ⟨i, rfl, lt⟩ := (Code.entryStart_formed (P := P) R.code).known o (List.count_pos_iff.mp some_)
       rw [Machine.start_counts, ite_eq_left rfl]
       exact lt
-  · intro x y src here _ inv step
+  · intro x y src here _ inv goes
     have pathx := here.2.2.1
+    have step : stepAt R.code R.env x src = some y := by
+      cases pathx.steps goes with
+      | honest step => exact step
+      | shift sh => exact (Bool.false_ne_true ((busy sh.f.point).symm.trans sh.waits)).elim
     cases src
     case host s =>
       obtain ⟨t, k, dest, writes, next, live, _, mem, sid, _, mode, _⟩ := HostCalls.produced_strands step
@@ -806,7 +822,7 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       subst eq sid
       have reach : R.Reached x := here
       obtain ⟨ks, u, wrote, rfl⟩ := OtherRoots.produced_writes reach mem mode step
-      obtain ⟨_, written, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
+      obtain ⟨_, written, _⟩ := CountHost.waiting_bare (fun u _ => bare u) reach (agreed x reach) mem mode
       rw [hc.id, hc.writes] at wrote
       have done := Safe.writes _ (h.emit ks)
         (fun w hw => written _ (List.of_mem_zip (a := w.1) (b := w.2) hw).2) wrote
@@ -849,11 +865,11 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
         | nil => simp [rowStep, hf] at hs
         | cons f fs =>
           rw [hf] at h
-          exact row hseq hr bare here hc hf ⟨pathx, hend, hst, hp, mode, fs, hf⟩ h hs
+          exact row hseq hr bare here hc hf ⟨⟨pathx, busy f.point, pathx.calm exh⟩, hend, hst, hp, mode, fs, hf⟩ h hs
       · have mem : st ∈ x.strands := List.mem_of_find?_eq_some hst
         have reach : R.Reached x := here
         obtain ⟨g, rest, frames, _⟩ := StackOrder.waitingPlaces reach mem mode
-        obtain ⟨outcome, _, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
+        obtain ⟨outcome, _, _⟩ := CountHost.waiting_bare (fun u _ => bare u) reach (agreed x reach) mem mode
         obtain ⟨v, m₁, given, wrote, rfl⟩ := HostCalls.resume_step hend hst comp exh hp mode hs
         have none_ : v.handleList = [] := by
           rcases (HostCalls.supplied_waiting reach.1 pathx mem mode).2 with none' | some'

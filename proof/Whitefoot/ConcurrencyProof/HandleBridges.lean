@@ -6,8 +6,7 @@ import Whitefoot.ReadyArrivalsProof
 /-!
 # Part L4's facts as premises on handles
 
-`RowsKeepHandles` gives what `HandlesNotMade` asks of a row whose control's
-handles it counts, and the derived release's walk is of the kind
+`RowsKeepHandles` gives what `HandlesNotMade` asks of each completed row, and the derived release's walk is of the kind
 `CreationsListHandles` asks.
 -/
 
@@ -102,22 +101,19 @@ theorem derivedWalksListHandles : DerivedWalksListHandles := by
   rw [none_] at held
   cases held
 
+theorem Control.count_le_of_perm {P : Type} {ctl : Control P} {before after : Store}
+    (perm : (storeHandles after ++ ctl.carriedHandles).Perm (storeHandles before)) (o : ObjId) :
+    (storeHandles after ++ ctl.handles).count o ≤ (storeHandles before).count o := by
+  have balance := perm.count_eq o
+  simp only [Control.carriedHandles, List.count_append] at balance ⊢
+  omega
+
 theorem keptRowsMakeNoHandle : KeptRowsMakeNoHandle := by
-  intro C P Ty _ _ R m m₀ st f callers fn j s' evs ctl keeps taken mem mode pending frames point row carried o
+  intro C P Ty _ _ _ R m m₀ st f callers fn j s' evs ctl keeps none_ taken mem mode pending frames point row o
   obtain ⟨reach, m₁, step, _⟩ := taken
   have look := strand?_of_nodup (strandIds_nodup reach) mem
   have perm := (keeps m₀ st.id st f fn j s' evs ctl
-    ⟨reach, ReadyArrivalsProof.running_of_step step, look, pending, mode, callers, frames⟩ point row).1
-  -- What a control passes to the host is counted as carried, and `Control.handles` leaves it out.
-  have within : ctl.handles.count o ≤ ctl.carriedHandles.count o := by
-    cases ctl with
-    | overlap => exact absurd carried Bool.false_ne_true
-    | host | endExecution => simp [Control.handles, Control.passes]
-    | _ =>
-      refine Nat.le_of_eq (congrArg (List.count o) ?_)
-      simp [Control.handles, Control.passes, Control.carriedHandles, List.flatMap_map, Held.handleList]
-  have kept := perm.count_eq o
-  rw [List.count_append] at kept ⊢
-  omega
+    ⟨⟨reach, ReadyArrivalsProof.running_of_step step, look, pending, mode, callers, frames⟩, none_⟩ point row).1
+  exact Control.count_le_of_perm perm o
 
 end Kernel

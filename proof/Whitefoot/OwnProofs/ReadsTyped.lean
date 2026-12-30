@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.EventReadsTyped
 import Whitefoot.OwnProofs.PartBoundaries
 import Whitefoot.OwnProofs.RowEntries
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Each read of a reached row gives a value of its place's kind (part L4)
@@ -32,7 +33,7 @@ variable {P T : Type} [DecidableEq T]
 invariant, with the type of the state of the statement open on entry, that
 no parameter was passed such a state, and what a reference variable holds. -/
 theorem boundaryFacts_start (d : RowSite P T) (h : d.Entered)
-    (opened : ∀ l ∈ (d.b.openState d.j d.entry d.f.act).toList, ∃ t o, l = ⟨.state o, []⟩ ∧
+    (opened : ∀ l ∈ d.b.openState d.j d.entry d.f.act, ∃ t o, l = ⟨.state o, []⟩ ∧
       d.types d.entry l.root = some t ∧ holdsFitExcept d.tc d.entry t l [] = true)
     (apart : StatesOpened d.b d.entry d.entry d.f.act)
     (refs : RefsKinded d.tc d.b d.runs d.entry d.f.act) :
@@ -91,7 +92,7 @@ def site (d : RowPart C P Ty) (runs : String → Option Bool) : RowSite P Ty whe
   runs := runs
 
 /-- The bodies a run's code realizes are judged. -/
-theorem judged {R : Realized C P Ty} {m : Machine P} (reached : R.Reached m)
+theorem judged {R : SeqRun C P Ty} {m : Machine P} (reached : R.Reached m)
     (named : programPlacesNamed R.tc R.pr R.prog = true) :
     BodiesJudged R.tc R.pr R.prog := by
   obtain ⟨accepted, formed, apart, calls, tails, rows, writes, refs, names, _, _, _, _, _, law⟩ := reached.1
@@ -104,16 +105,16 @@ theorem entered (d : RowPart C P Ty) (runs : String → Option Bool)
   point := d.point
   body := d.body
   atNode := d.nodeAtRow
-  constants := constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1
+  constants := d.reached.2.2.1.constantsHeld d.reached.2.2.2.1
   agrees := d.agrees
   shared := d.shared
 
 theorem answered (d : RowPart C P Ty) (runs : String → Option Bool) : (site d runs).Judged where
-  answers := d.reached.2.1 _ _ _ _ _ _ d.running d.point
+  answers := d.reached.known.answers _ _ _ _ _ d.running d.point
   grounds := by
     intro p q yes
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := d.reached.1
-    obtain ⟨fn, j, point, _, _, grounds⟩ := steps d.m d.strand d.st d.f d.running
+    obtain ⟨fn, j, point, _, _, grounds⟩ := steps d.m (.inr ⟨trivial, rfl⟩) d.strand d.st d.f d.running
     rw [d.point] at point
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
     obtain ⟨b, body, ground⟩ := grounds p q yes
@@ -138,9 +139,9 @@ theorem facts_at {d : RowPart C P Ty} {runs : String → Option Bool} {pre post 
       (RowShares.rowBoundaryWitnesses C P Ty h.row G entry.1 pre d.store d.events h.row.finalBoundary)
   have params : ∀ x, rootSel d.store d.f.act (.refParam x) = rootSel d.m.store d.f.act (.refParam x) := compared.2
   have formed : heldWellFormed d.store d.f.act = true := compared.1.held
-  have apart : StatesOpened d.b d.m.store d.store d.f.act := StatesApart.at_boundary h.row h.row.finalBoundary
+  have apart : StatesOpened d.b d.m.store d.store d.f.act := StatesApart.at_boundary h.row.toInput h.row.finalBoundary
   exact {
-    constants := constantsHeld_same d.consts (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1)
+    constants := constantsHeld_same d.consts (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1)
     live := boundary.live
     entries := fun _ mem => h.entry_at mem
     opened := fun _ mem => h.open_at mem
@@ -152,7 +153,7 @@ theorem facts_at {d : RowPart C P Ty} {runs : String → Option Bool} {pre post 
     wellFormed := formed
     apart := apart
     newest := fun x sel ks held => RowBinding.prefix_newest d.path
-      (fun a v mem claim => h.row.claims a v mem claim) d.f.act x held
+      (CutRow.claims_owned (d := d)) d.f.act x held
     refs := refs }
 
 /-! ## The accesses of one event -/
@@ -202,12 +203,12 @@ theorem moves_from (d : RowPart C P Ty) (runs : String → Option Bool) {pre pos
       rw [List.append_assoc, List.singleton_append] at parts
       obtain ⟨row₀, s₀, acc₀, path₀, at_, moves⟩ := ih left (sa :: right) parts count
       obtain ⟨value, starts, _⟩ := move.attempted
-      obtain ⟨plain, sa', index, matched, held, _⟩ := (d.cut path).next starts
+      obtain ⟨sa', marked, index, matched, held, _⟩ := (d.cut path).next starts
       have index : (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc₁).length]? =
         some sa' := index
       rw [count, event_index split parts] at index
       cases index
-      exact ⟨row₀, s₀, acc₀, path₀, at_, moves.step ⟨plain, matched, held⟩ move⟩
+      exact ⟨row₀, s₀, acc₀, path₀, at_, moves.step ⟨marked, matched, held⟩ move⟩
 
 /-! ## Rows -/
 
@@ -251,20 +252,16 @@ theorem read_typed (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
     (refs : RowKinded d runs)
     {a : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access a value) :
-    a.claim = false ∧ ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
+    ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
       a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined d.store holding = true →
         d.store.get? a.place = some h → Kind.admitsAt d.R.tc (accessKind d.context runs sa) h) := by
-  obtain ⟨plain, sa, index, matched, held, _⟩ := d.next starts
-  have kind : a.kind = sa.kind := by
-    have parts := matched
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at parts
-    exact parts.1.1.1
-  refine ⟨plain, sa, index, kind, fun reads holding h defined got => ?_⟩
+  obtain ⟨sa, marked, index, matched, held, _⟩ := d.next starts
+  refine ⟨sa, index, (matched_kind matched).1, fun reads holding h defined got => ?_⟩
   obtain ⟨pre, e, post, left, right, _, _, _, _, split, _, facts, inside, moves⟩ :=
     event_stands d boundaries named refs index
   exact (eventReadsTyped P Ty (site d runs) (entered d runs named)).1 (answered d runs) pre post e left right
     sa d.st.reach _ d.row _ d.store _ _ d.events a holding h split facts inside reads moves
-    ⟨plain, matched, held⟩ defined got
+    ⟨marked, matched, held⟩ defined got
 
 omit [DecidableEq Ty] in
 /-- The kinds of the accesses from one on. -/
@@ -289,7 +286,6 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
   have each : ∀ {row : Row P} {s : Store} {acc : List RowEvent},
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
       ∀ {a : Access} {value : Option Held}, row.attempt d.st.reach = .access a value →
-      a.claim = false ∧
         ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
         a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined s holding = true →
           s.get? a.place = some h → Kind.admitsAt d.R.tc (accessKind d.context runs sa) h) :=
@@ -298,7 +294,7 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
   induction row with
   | read p k ih =>
     intro s acc path
-    obtain ⟨_, sa, index, kind, typed⟩ := each path rfl
+    obtain ⟨sa, index, kind, typed⟩ := each path rfl
     have reads : sa.kind ≠ .write := fun w => by rw [w] at kind; cases kind
     rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
@@ -309,7 +305,7 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     exact ⟨typed reads _ h defined got, rest⟩
   | consume p k mark ih =>
     intro s acc path
-    obtain ⟨_, sa, index, kind, typed⟩ := each path rfl
+    obtain ⟨sa, index, kind, typed⟩ := each path rfl
     have reads : sa.kind ≠ .write := fun w => by rw [w] at kind; cases kind
     rw [tape_step index, ite_eq_right reads, List.singleton_append]
     unfold RowAnswers
@@ -320,7 +316,7 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     exact ⟨typed reads _ h defined got, rest⟩
   | write p v next ih =>
     intro s acc path
-    obtain ⟨_, sa, index, kind, _⟩ := each path rfl
+    obtain ⟨sa, index, kind, _⟩ := each path rfl
     have writes : sa.kind = .write := kind.symm
     rw [tape_step index, ite_eq_left writes, List.nil_append]
     unfold RowAnswers
@@ -330,8 +326,9 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     rw [count_step acc move] at rest
     exact rest
   | claim p u k _ =>
-    intro s acc path
-    cases (each path rfl).1
+    intro _ _ _
+    unfold RowAnswers
+    trivial
   | outside why =>
     intro _ _ _
     unfold RowAnswers
@@ -345,14 +342,14 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
 
 /-- What an evaluation of a guard's test reads is of the kinds of its node's
 guard reads, where each of those is. -/
-theorem test_answers {tc : TypeCells Ty} {o : ObjId} {s : Store} {check : Test → List Access → Bool} {c : Ctx Ty}
+theorem test_answers {tc : TypeCells Ty} {holding : List ObjId} {s : Store} {check : Test → List Access → Bool} {c : Ctx Ty}
     {runs : String → Option Bool} {accs : List (SAccess Ty)}
     (each : ∀ (p : Place) (k : Held → Test) (acc : List Access), check (.read p k) acc = true →
       ∃ sa, accs[acc.length]? = some sa ∧ sa.kind ≠ .write ∧ ∀ h,
-        ({ kind := .read, place := p } : Access).defined s [o] = true → s.get? p = some h →
+        ({ kind := .read, place := p } : Access).defined s holding = true → s.get? p = some h →
           Kind.admitsAt tc (accessKind c runs sa) h) :
-    ∀ (t : Test) (acc : List Access), t.attemptsAll [o] check s acc = true →
-      TestAnswers tc [o] t (tapeOf c runs (accs.drop acc.length)) s := by
+    ∀ (t : Test) (acc : List Access), t.attemptsAll holding check s acc = true →
+      TestAnswers tc holding t (tapeOf c runs (accs.drop acc.length)) s := by
   intro t
   induction t with
   | read p k ih =>
@@ -365,7 +362,7 @@ theorem test_answers {tc : TypeCells Ty} {o : ObjId} {s : Store} {check : Test �
     unfold TestAnswers
     intro h plain defined got
     refine ⟨typed h defined got, ?_⟩
-    have rest : (k h).attemptsAll [o] check s (acc ++ [{ kind := .read, place := p }]) = true := by
+    have rest : (k h).attemptsAll holding check s (acc ++ [{ kind := .read, place := p }]) = true := by
       cases root : p.root with
       | word w => exact absurd root (plain w)
       | _ =>
@@ -391,29 +388,28 @@ open ReadsTyped in
 their nodes do, each read of a row and of a guard gives a value of the kind
 chapter 7's view gives its place, once each event's reads do from the facts
 before it. -/
-theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P]
-    [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool}
-    (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.Reached m) (attempts : RowsAttemptTheirNode R)
+theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P] [PointReading P]
+    [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool} (free : R.MemberFree)
+    (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m) (attempts : RowsAttemptTheirNode R)
     (headers : HeadersMatchTheirStatements R)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (refs : ReferencesKinded R runs) :
     ReadsTyped R.code R.env R.tc R.pr R.prog R.nodeOf.node runs := by
   intro m s x f fs reach live look _ none_ frames
   refine ⟨fun run => ?_, fun o h seen next waits all others => ?_⟩
-  · have running : RunningFrame R.code R.env m s x f := ⟨reach, live, look, none_, run, fs, frames⟩
+  · have running : R.run.Running m s x f := Realized.run_running.mpr ⟨reach, live, look, none_, run, fs, frames⟩
     obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
-    let d := RowPart.ofPrefix (reached m reach) attempts running point body atNode state .entry
+    let d := RowPart.ofPrefix (reached m reach) (Realized.run_attempts free attempts) running point body atNode state .entry
     obtain ⟨_, along⟩ := refs m s x f fs fn j b reach live look none_ frames point body
     exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers d boundaries named
       (fun pre post e row u acc split path count =>
         along run input node pre post e row u acc d.nodeAtRow split path count) _ _ _ .entry⟩
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
-    have alone : h.held o = [o] := (reached_strands here.1 here.2.2.1).held_alone look waits
-    have only_ := others
-    rw [alone] at only_
-    simp only [List.any_cons, List.any_nil, Bool.or_false] at only_
-    obtain ⟨fn, j, b, node, a, G, y, p, guard, t, _, point, body, atNode, state, only, agree, shared, saved, decl,
-      stateTy, fit⟩ := GuardReads.waiting_at here live look none_ waits words only_ frames
+    obtain ⟨fn, j, b, node, a, G, y, p, guard, _, point, body, atNode, state, only, agree, shared, bound⟩ :=
+      GuardReads.waiting_at here live Realized.run_calm look none_ waits words others frames
+    change R.nodeOf f.point = some (fn, j) at point
+    change R.prog[fn]? = some b at body
+    change R.stateAt fn j = some a at state
     have found : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
       simp [nodeAt?, body, Realized.ins_of_stateAt body state, atNode, ctxAt]
     let d : RowSite P Ty :=
@@ -425,27 +421,25 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
       point := point
       body := body
       atNode := found
-      constants := constantsHeld_reached here.2.2.2.1 here.2.2.1
+      constants := here.2.2.1.constantsHeld here.2.2.2.1
       agrees := agree
       shared := ⟨G, shared⟩ }
-    have header := headers m s x f fs o h seen next fn j _ a node reach live look none_ waits words others frames point
+    have header := Realized.run_headers free headers m s x f fs o h seen next fn j _ a node (Realized.run_at.mpr reach)
+      Realized.run_calm live look none_ waits words others frames point
       found
-    rw [alone] at header
     refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, (keyWidths (R.val m f)).key, point, found,
       by simp [Node.beginsAtomic, only], ?_⟩
-    rw [alone]
     refine test_answers (accs := guardReads (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) a node)
       (fun q k acc ok => ?_) _ [] header.2
     simp only [guardRealizes] at ok
     obtain ⟨sa, index, ok⟩ := any_witness ok
     obtain ⟨matched, held⟩ := Bool.and_eq_true_iff.mp ok
     refine ⟨sa, index, fun w => ?_, fun v defined got => ?_⟩
-    · simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-      have kind := matched.1.1.1
+    · have kind := (matched_kind matched).1
       rw [w] at kind
       cases kind
-    · exact (eventReadsTyped P Ty d entered).2 y p guard t o sa q v only saved decl stateTy fit
+    · exact (eventReadsTyped P Ty d entered).2 y p guard (h.held o) sa q v only bound
         (refs m s x f fs fn j b reach live look none_ frames point body).1 (List.mem_of_getElem? index)
-        ⟨rfl, matched, held⟩ defined got
+        ⟨fun claim => by simp at claim, matched, held⟩ defined got
 
 end Kernel

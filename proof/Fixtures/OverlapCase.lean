@@ -66,12 +66,26 @@ def named (ms : List (Member SitePlace × Bool)) : List (List (FootAccess SitePl
 #guard (callViews overlapCaseSource).map named == some caseViews
 #guard (callViews operandReadSource).map named == some operandReadViews
 
+-- Compare the actual destinations alongside the judgment on the same pair.
+def writePair (src : Source) : Option (Bool × Bool) := do
+  let ms ← callViews src
+  let [(left, true), (right, true)] := ms | none
+  let [a] := left.accesses | none
+  let [b] := right.accesses | none
+  guard (a.use == .write && b.use == .write)
+  let x ← sitePlace? [] 0 0 (← a.place)
+  let y ← sitePlace? [] 0 1 (← b.place)
+  return (x == y, (SiteView.run (ms.map (·.1))).permits (judgesOf overlapCaseParams src ms))
+
+#guard writePair overlapCaseSource == some (false, true)
+#guard writePair sameBindingSource == some (true, false)
+
 -- A node outside the atom's and the call's forms keeps the use its own row
 -- gives and loses only its place: a `place` row's read stays a read, an
 -- `ordinary_let_rhs` row's write a write.
 #guard (overlapCaseSource.fn? "main").map (fun f =>
     let c := MemberCtx.of overlapCaseParams overlapCaseSource f [] (.statement [2] [2])
-    [Tree.node "place" [], .node "ordinary_let_rhs" []].map (c.treeAccesses [2] 1)) ==
+    [Tree.node "place" [], .node "ordinary_let_rhs" []].map (c.treeAccesses [2] 1 true)) ==
   some [[{ use := .read, place := none }], [{ use := .write, place := none }]]
 
 -- No member may wait, leaves its statement or reaches a type other than a
@@ -239,7 +253,7 @@ def hostEndsTaken : Env :=
 
 /-- Whether the host has ended the execution with status 7. -/
 def endedByHost7 (m : Machine SourcePt) : Bool :=
-  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
+  m.endedByHost && m.ended == some [(.owned (exitStatusValue 7))]
 
 #guard anyWithin overlapCaseCode hostEndsTaken.unordered endedByHost7 1 (Machine.start overlapCaseCode)
 #guard anyWithin overlapCaseCode hostEndsTaken.unordered (fun m => endedByHost7 m && !membersCompleteTest m) 20

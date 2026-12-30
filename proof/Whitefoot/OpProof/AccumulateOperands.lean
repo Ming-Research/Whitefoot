@@ -68,10 +68,11 @@ theorem bool2_operands {o : Op} (own : List (String × Decl)) (x y w : Owned)
       exact ⟨fun _ => hasType_bool own q, fun _ => hasType_bool own p⟩
 
 /-- A row that gives a family is its spelling's one row, at an integer type or at
-`Bool`, and has a value only where both operands are of the type or neither is. -/
-theorem identityRow {own : List (String × Decl)} {o : Op} {t : Ty} {fam : Family}
+`Bool`, and produces no handle even on operands outside that type. -/
+theorem identityRowValues {own : List (String × Decl)} {o : Op} {t : Ty} {fam : Family}
     (h : Family.ofRow (Inventory.of own) o t = some fam) :
     ∃ row, Op.rows o = [row] ∧ ((∃ it : IntTy, t = it.ty) ∨ t = Ty.bool) ∧
+      (∀ d, (row.value o d).handles = []) ∧
       ∀ x y w, row.eval o [] [x, y] = some w →
         (HasType (Inventory.of own) t x ↔ HasType (Inventory.of own) t y) := by
   unfold Family.ofRow at h
@@ -97,11 +98,21 @@ theorem identityRow {own : List (String × Decl)} {o : Op} {t : Ty} {fam : Famil
       | exact (Bool.false_ne_true hid).elim
       | (obtain ⟨it, rfl, _⟩ := int2Total_identity_isSome hid
          obtain rfl := int2Total_ops hops
-         exact ⟨rfl, .inl ⟨it, rfl⟩, int2Total_operands it⟩)
+         exact ⟨rfl, .inl ⟨it, rfl⟩, fun _ => rfl, int2Total_operands it⟩)
       | (obtain rfl := eq_bool_of_beq (rowBool2_identity_isSome hid)
          simp [rowBool2] at hops
          rcases hops with rfl | rfl | rfl
-         all_goals exact ⟨rfl, .inr rfl, bool2_operands own⟩)
+         all_goals exact ⟨rfl, .inr rfl, fun _ => rfl, bool2_operands own⟩)
+
+/-- A row that gives a family is its spelling's one row, at an integer type or at
+`Bool`, and has a value only where both operands are of the type or neither is. -/
+theorem identityRow {own : List (String × Decl)} {o : Op} {t : Ty} {fam : Family}
+    (h : Family.ofRow (Inventory.of own) o t = some fam) :
+    ∃ row, Op.rows o = [row] ∧ ((∃ it : IntTy, t = it.ty) ∨ t = Ty.bool) ∧
+      ∀ x y w, row.eval o [] [x, y] = some w →
+        (HasType (Inventory.of own) t x ↔ HasType (Inventory.of own) t y) := by
+  obtain ⟨row, rows, ty, _, both⟩ := identityRowValues h
+  exact ⟨row, rows, ty, both⟩
 
 /-- The combination of a family is its row's value. -/
 theorem ofRow_comb {inv : Inventory} {o : Op} {t : Ty} {row : ScalarRow} {fam : Family} (rows : Op.rows o = [row])

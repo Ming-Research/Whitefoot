@@ -24,7 +24,7 @@ namespace Kernel.MemberSpares
 open Lineage
 open Strands (setL strandAt)
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {last m n u v w : Machine P} {a b s x y z p : StrandId} {k : MemberKey} {src : StepSource} {st : Strand P}
   {o : ObjId} {g : GuardReads}
 

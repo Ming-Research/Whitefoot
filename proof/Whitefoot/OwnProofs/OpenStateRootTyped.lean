@@ -55,6 +55,16 @@ theorem label_of_open {b : Body Ty} {j : Nat} {x : String} (hopen : b.openBinder
     | none => simp
     | some l' => cases l' <;> simp
 
+omit [DecidableEq Ty] in
+/-- A binding open on entry to a node is one of the statement the pass labels the node with. -/
+theorem label_of_opened {b : Body Ty} {j : Nat} {x : String} (hopen : x ∈ b.openBinders j) :
+    ∃ y, (b.opensOnEntry[j]?).bind id = some (some y) ∧ x ∈ b.statementBinders y := by
+  unfold Body.openBinders at hopen
+  split at hopen
+  · rename_i y opens
+    exact ⟨y, label_of_open opens, hopen⟩
+  · cases hopen
+
 end Places
 
 section Row
@@ -62,7 +72,7 @@ section Row
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The node of a row inside an open statement begins none. -/
-theorem open_no_begin (d : RowContext C P Ty) {x : String}
+theorem open_no_begin (d : RowInput C P Ty) {x : String}
     (label : (d.b.opensOnEntry[d.j]?).bind id = some (some x)) : d.node.beginsAtomic = false := by
   have formed := nodeFormed_of_programFormed d.reached.1.2.1 d.nodeAtRow
   have quiet := Guards.open_label (Hold.closed_of_form d.reached.1.2.1 d.body) d.atWhole label formed
@@ -75,30 +85,56 @@ theorem open_no_begin (d : RowContext C P Ty) {x : String}
     case atomicBegin y h g => exact ((quiet _ (d.mem_whole he)).1 y h g rfl).elim
     all_goals simp at hbe
 
+/-- A state open on entry to the running frame's node is the whole state of the
+object a statement binding of the body references. -/
+theorem opened_binding (d : RowRun C P Ty) {l : Place} (mem : l ∈ d.b.openState d.j d.m.store d.f.act) :
+    ∃ x o, x ∈ d.b.openBinders d.j ∧ x ∈ d.b.atomicBinders ∧ boundState d.m.store d.f.act x = some l ∧
+      l = ⟨.state o, []⟩ ∧ d.m.store.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩) := by
+  obtain ⟨x, hx, bound, o, eq, saved⟩ := Body.mem_openState mem
+  obtain ⟨z, label, hz⟩ := label_of_opened hx
+  exact ⟨x, o, hx, Body.statementBinders_atomic (BinderSet.label_binder d.j (Pr.label_lt label) z label) hz,
+    bound, eq, saved⟩
+
 end Row
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- The binding types on arrival need the facts at the source of the
+incoming step. The destination's row supplies no binding type here. -/
+theorem bindingTypes {R : SeqRun C P Ty} {m : Machine P} (here : R.At m)
+    (past : ∀ u, R.StrictlyBefore m u → R.Reached u) :
+    StatementBindings.BindersTyped R m := by
+  rcases here.last with rfl | ⟨u, src, earlier, step⟩
+  · exact StatementBindings.typed_start
+  · have reached := past u ⟨earlier, m, src, step, .refl _⟩
+    exact StatementBindings.typed_step reached (StatementBindings.bindersTyped_reached reached) step
 
 end OpenStateRootTyped
 
 open OpenStateRootTyped in
 /-- At a row's end, the declared type the stack gives the object whose state the statement
 open on entry holds is that statement binding's declared type. -/
-theorem openStateRootTyped : OpenStateRootTyped := by
+theorem openStateRootTypedFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty) (x : String) (t : Ty) (q : Place),
+    x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
+    d.R.rootTy d.st.frames d.store q.root = some t := by
   intro C P Ty _ _ d x t q hopen hdecl hs
   obtain ⟨o, hq, saved⟩ := boundState_eq hs
   subst hq
-  have label := label_of_open hopen
-  have hxb : x ∈ d.b.atomicBinders := BinderSet.label_binder d.j (Pr.label_lt label) x label
+  obtain ⟨z, label, hz⟩ := label_of_opened hopen
+  have hxb : x ∈ d.b.atomicBinders :=
+    Body.statementBinders_atomic (BinderSet.label_binder d.j (Pr.label_lt label) z label) hz
   show d.R.rootTy d.st.frames d.store (.state o) = some t
   refine (congrFun (RowShares.boundary_types d (open_no_begin d label) d.finalBoundary) (.state o)).trans ?_
-  have inv := StatementBindings.bindersTyped_reached d.reached
+  have inv := bindingTypes d.runs.2.2.1 d.past
   have hmem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   obtain ⟨rest, hfr⟩ := d.running.2.2.2.2.2
   have hfm : d.f ∈ d.st.frames := by rw [hfr]; exact List.mem_cons_self
   have binder : ∀ {y : String}, y ∈ d.b.atomicBinders → BinderSet.Binder d.R d.m d.f d.b y :=
     fun hy => ⟨d.st, hmem, hfm, d.fn, d.j, d.point, d.body, hy⟩
   have hnx : StatementBindings.BinderNames d.R d.m o (some (t, .ref)) :=
-    ⟨d.f, d.b, x, binder hxb, saved, hdecl⟩
-  simp only [Realized.rootTy, stackRootTy, hfr, List.findSome?_cons, d.point, d.body, Option.bind_some]
+    ⟨d.f, d.b, x, binder hxb, ⟨[], saved⟩, hdecl⟩
+  simp only [SeqRun.rootTy, stackRootTy, hfr, List.findSome?_cons, d.point, d.body, Option.bind_some]
   cases hfind : d.b.atomicBinders.find?
       (fun y => d.m.store.root? (.binding d.f.act y) == some (.ref ⟨.state o, []⟩)) with
   | none =>
@@ -108,8 +144,12 @@ theorem openStateRootTyped : OpenStateRootTyped := by
     have hy := List.mem_of_find?_eq_some hfind
     have hyv : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩) := by
       simpa using List.find?_some hfind
-    have hny : StatementBindings.BinderNames d.R d.m o (d.b.decl? y) := ⟨d.f, d.b, y, binder hy, hyv, rfl⟩
+    have hny : StatementBindings.BinderNames d.R d.m o (d.b.decl? y) := ⟨d.f, d.b, y, binder hy, ⟨[], hyv⟩, rfl⟩
     have e := inv.agree o _ _ hny hnx
     simp [e]
+
+theorem openStateRootTyped : OpenStateRootTyped := by
+  intro C P Ty _ _ d
+  exact openStateRootTypedFromInput C P Ty d.toInput
 
 end Kernel

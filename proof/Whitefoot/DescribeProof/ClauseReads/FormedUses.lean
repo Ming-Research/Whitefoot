@@ -255,6 +255,35 @@ where
         exact h3
       · exact fun hy => leaf_free rest h e (List.mem_cons_of_mem _ hy)
 
+/-- Each read of a root that a clause with no entry former makes is one of its
+uses'. -/
+theorem formed_reads {Ok : String → Prop} {s : Stated} (over : StatedOver Ok s) (rooted : StatedRooted A D s) :
+    ∀ r ∈ s.rootReads, ∃ u ∈ s.readUses, ReadsAt r u := by
+  cases s with
+  | rel r =>
+    have P := paired_rel (bs := []) (V := []) (fun x => by simp) r over.1 rooted
+    intro t ht
+    obtain ⟨h1, y, h2, h3⟩ := mem_rootReadsOf.1 ht
+    exact P.used t h1 y h2 h3
+  | range c =>
+    have scope : ∀ x, x ∈ c.binders.map (·.var) ↔ c.binders.any (·.var == x) = true := fun x => by
+      simp only [List.mem_map, List.any_eq_true, beq_iff_eq]
+    obtain ⟨-, B2⟩ := paired_binders (V := []) (bs := []) c.binders (fun x => by simp) over.1 rooted.1
+    have G : ∀ g ∈ c.guards ++ c.concl, Paired (c.binders.map (·.var)) (g.readUses c.binders) g.reads := fun g hg =>
+      paired_rel scope g (over.2 g hg).1 (rooted.2 g hg)
+    intro t ht
+    rcases B2 _ t ht with ⟨u, hu, e⟩ | ⟨hl, y, h1, h2⟩
+    · exact ⟨u, List.mem_append_left _ hu, e⟩
+    · have : ∃ g ∈ c.guards ++ c.concl, t ∈ g.reads := by
+        rcases List.mem_append.1 hl with hl | hl
+        · obtain ⟨g, hg, h⟩ := List.mem_flatMap.1 hl
+          exact ⟨g, List.mem_append_left _ hg, h⟩
+        · obtain ⟨g, hg, h⟩ := List.mem_flatMap.1 hl
+          exact ⟨g, List.mem_append_right _ hg, h⟩
+      obtain ⟨g, hg, h⟩ := this
+      obtain ⟨u, hu, e⟩ := (G g hg).used t h y h1 h2
+      exact ⟨u, List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, hu⟩), e⟩
+
 /-- Each use of a clause with no entry former is at the point, of a name the
 clause reads free and at a root it may read; and each read of a root the
 clause makes is one of its uses'. -/
@@ -263,59 +292,47 @@ theorem formed_uses {Ok : String → Prop} {s : Stated} (over : StatedOver Ok s)
     (∀ u ∈ s.readUses, Plain u ∧ RootUse A D u ∧ u.root ∈ s.names) ∧
       ∀ r ∈ s.rootReads, ∃ u ∈ s.readUses, ReadsAt r u := by
   have uses := stated_uses rooted
+  refine ⟨?_, formed_reads over rooted⟩
   cases s with
   | rel r =>
     have P := paired_rel (bs := []) (V := []) (fun x => by simp) r over.1 rooted
-    refine ⟨fun u hu => ⟨P.plain u hu, uses u hu, ?_⟩, fun t ht => ?_⟩
-    · obtain ⟨t, ht, e⟩ := P.read u hu
-      exact rel_read_name ht e
-    · obtain ⟨h1, y, h2, h3⟩ := mem_rootReadsOf.1 ht
-      exact P.used t h1 y h2 h3
+    refine fun u hu => ⟨P.plain u hu, uses u hu, ?_⟩
+    obtain ⟨t, ht, e⟩ := P.read u hu
+    exact rel_read_name ht e
   | range c =>
     have scope : ∀ x, x ∈ c.binders.map (·.var) ↔ c.binders.any (·.var == x) = true := fun x => by
       simp only [List.mem_map, List.any_eq_true, beq_iff_eq]
-    obtain ⟨B1, B2⟩ := paired_binders (V := []) (bs := []) c.binders (fun x => by simp) over.1 rooted.1
+    obtain ⟨B1, -⟩ := paired_binders (V := []) (bs := []) c.binders (fun x => by simp) over.1 rooted.1
     have G : ∀ g ∈ c.guards ++ c.concl, Paired (c.binders.map (·.var)) (g.readUses c.binders) g.reads := fun g hg =>
       paired_rel scope g (over.2 g hg).1 (rooted.2 g hg)
-    refine ⟨fun u hu => ?_, fun t ht => ?_⟩
-    · have hA := uses u hu
-      have named : Plain u ∧ u.root ∈ (c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++
-          c.guards.flatMap Rel.names ++ c.concl.flatMap Rel.names := by
-        rcases List.mem_append.1 (show u ∈ binderUses [] c.binders ++
-            (c.guards ++ c.concl).flatMap (Rel.readUses c.binders) from hu) with hu | hu
-        · obtain ⟨p, b, hb, e⟩ := B1 u hu
-          exact ⟨p, List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨b, hb, e⟩))⟩
-        · obtain ⟨g, hg, hu⟩ := List.mem_flatMap.1 hu
-          obtain ⟨t, ht, e⟩ := (G g hg).read u hu
-          have hn := rel_read_name ht e
-          refine ⟨(G g hg).plain u hu, ?_⟩
-          rcases List.mem_append.1 hg with hg | hg
-          · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, hn⟩))
-          · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, hn⟩)
-      refine ⟨named.1, hA, List.mem_filter.2 ⟨List.mem_eraseDups.2 named.2, ?_⟩⟩
-      have hv : u.root ∉ c.binders.map (·.var) := by
-        intro hm
-        obtain ⟨b, hb, e⟩ := List.mem_map.1 hm
-        exact apart c rfl b hb (by
-          have e' : b.var = u.root := e
-          rw [e']
-          exact hA.1)
-      have hc : (c.binders.map (·.var)).contains u.root = false := by
-        cases h : (c.binders.map (·.var)).contains u.root with
-        | false => rfl
-        | true => exact absurd (List.contains_iff_mem.1 h) hv
-      simp only [hc, Bool.not_false]
-    · rcases B2 _ t ht with ⟨u, hu, e⟩ | ⟨hl, y, h1, h2⟩
-      · exact ⟨u, List.mem_append_left _ hu, e⟩
-      · have : ∃ g ∈ c.guards ++ c.concl, t ∈ g.reads := by
-          rcases List.mem_append.1 hl with hl | hl
-          · obtain ⟨g, hg, h⟩ := List.mem_flatMap.1 hl
-            exact ⟨g, List.mem_append_left _ hg, h⟩
-          · obtain ⟨g, hg, h⟩ := List.mem_flatMap.1 hl
-            exact ⟨g, List.mem_append_right _ hg, h⟩
-        obtain ⟨g, hg, h⟩ := this
-        obtain ⟨u, hu, e⟩ := (G g hg).used t h y h1 h2
-        exact ⟨u, List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, hu⟩), e⟩
+    intro u hu
+    have hA := uses u hu
+    have named : Plain u ∧ u.root ∈ (c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++
+        c.guards.flatMap Rel.names ++ c.concl.flatMap Rel.names := by
+      rcases List.mem_append.1 (show u ∈ binderUses [] c.binders ++
+          (c.guards ++ c.concl).flatMap (Rel.readUses c.binders) from hu) with hu | hu
+      · obtain ⟨p, b, hb, e⟩ := B1 u hu
+        exact ⟨p, List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨b, hb, e⟩))⟩
+      · obtain ⟨g, hg, hu⟩ := List.mem_flatMap.1 hu
+        obtain ⟨t, ht, e⟩ := (G g hg).read u hu
+        have hn := rel_read_name ht e
+        refine ⟨(G g hg).plain u hu, ?_⟩
+        rcases List.mem_append.1 hg with hg | hg
+        · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, hn⟩))
+        · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, hn⟩)
+    refine ⟨named.1, hA, List.mem_filter.2 ⟨List.mem_eraseDups.2 named.2, ?_⟩⟩
+    have hv : u.root ∉ c.binders.map (·.var) := by
+      intro hm
+      obtain ⟨b, hb, e⟩ := List.mem_map.1 hm
+      exact apart c rfl b hb (by
+        have e' : b.var = u.root := e
+        rw [e']
+        exact hA.1)
+    have hc : (c.binders.map (·.var)).contains u.root = false := by
+      cases h : (c.binders.map (·.var)).contains u.root with
+      | false => rfl
+      | true => exact absurd (List.contains_iff_mem.1 h) hv
+    simp only [hc, Bool.not_false]
 
 end ClauseRoots
 end Kernel

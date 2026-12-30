@@ -42,13 +42,13 @@ its statement: at its entry the statement's point, and at its return the point
 after the statement's call, which is the call of its one edge
 (`SymEdge.callPoint`). -/
 def SPt.of (pt : SourcePt) : SPt :=
-  { fn := pt.fn, pos := pt.pos, phase := if pt.callAct?.isSome && pt.phase == memberReturnPhase then 0 else pt.phase,
+  { fn := pt.fn, pos := pt.pos, phase := if pt.callAct?.isSome && pt.phase == memberReturnPhase then 0 else pt.sourcePhase,
     tag := if pt.callAct?.isSome && pt.phase == memberReturnPhase then "call 0" else "" }
 
 /-- A point that is no member's is its own. -/
 theorem SPt.of_plain {pt : SourcePt} (h : pt.caller = none) :
     SPt.of pt = { fn := pt.fn, pos := pt.pos, phase := pt.phase } := by
-  simp [SPt.of, SourcePt.callAct?, h]
+  simp [SPt.of, SourcePt.callAct?, SourcePt.sourcePhase, h]
 
 /-- The point after an edge's call, from which the edge's walk goes on. -/
 def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }
@@ -116,7 +116,7 @@ structure RunFormed (σ : StateSetting) where
 /-- The runs a list of acts from a point forms, in order. -/
 def runsFormed {σ : StateSetting} (p : SPt) (acts : List (Act σ)) : List (RunFormed σ) :=
   acts.filterMap fun
-    | .formRange name .. | .slice name .. => some { name, input := (p, acts) }
+    | .formRange name .. | .slice name .. | .entries name .. => some { name, input := (p, acts) }
     | _ => none
 
 /-- An arrival records its source, the edge it takes among its source's
@@ -407,6 +407,13 @@ private def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) 
         .known root { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step }
       | none => .through (SPt.of e.src, e.acts) ref row
 
+-- spec STATE-5 3d121cdac1098a25
+/-- Whether a path reaches the next header of the loop at `q` over its counted
+update, which gives the binder its next value. -/
+private def countsOn {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : List (SymEdge σ)) : Bool :=
+  let (body, back) := headerReach q head edges
+  body.any fun e => e.src.pos == q && back.contains e.dst
+
 /-- The roots a write through a reference may reach, whichever it is: each
 in scope at the loop but those that hold references, whose bindings only an
 assignment to them changes [REF-1]. A binding whose referent the source fixes
@@ -418,7 +425,7 @@ private def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : S
     (staticRefs f q).map (·.2)
 
 /-- What the source alone gives a loop's header: its information with no
-summary, the reference variables a path to its next header rebinds
+summary and with the counted update's write alone, the reference variables a path to its next header rebinds
 (`holders`), the changes on such paths, the roots in scope at the loop that a
 step of the body may change, and the places a change of an unknown place may be
 to. -/
@@ -428,6 +435,14 @@ structure OpenHeader (σ : StateSetting) where
   written : List (HeaderWrite σ)
   scope : List String
   anywhere : List (String × ChangedPlace)
+
+/-- Whether the header takes something from the states: the summary of a
+reference variable the loop rebinds, or the place a write through a reference is
+to, which the source alone leaves to any root in scope. -/
+def OpenHeader.readsStates {σ : StateSetting} (o : OpenHeader σ) : Bool :=
+  !o.holders.isEmpty || o.written.any fun
+    | .through .. => true
+    | _ => false
 
 -- spec STATE-5 3d121cdac1098a25
 /-- The header with the places its changes are to. `resolve` gives those of a
@@ -441,14 +456,14 @@ def OpenHeader.header {σ : StateSetting} (o : OpenHeader σ)
     | .known root place => [(root, place)]
     | .through input ref row => (resolve input ref row).getD o.anywhere
     | .anywhere => o.anywhere
-  { o.info with writes := places.eraseDups.filter fun p => o.scope.contains p.1 }
+  { o.info with writes := (places.eraseDups.filter fun p => o.scope.contains p.1) ++ o.info.writes }
 
 /-- A header lists the places assignments, exchanges and calls change on a path to a
-next-header input, restricted to roots in scope at the loop. A binding whose
-referent the source fixes is none of them (`knownReference`). A write whose
-place the code does not know may be to any of `referentRoots`. A counted
-binder starts at the lower capture and takes the update's sum on each
-next-header input [STATE-5]. A reference variable such a path rebinds is one
+next-header input, restricted to roots in scope at the loop, and the binder of
+a counted loop, which the update changes. A binding whose referent the source
+fixes is none of them (`knownReference`). A write whose place the code does not
+know may be to any of `referentRoots`. A counted binder starts at the lower
+capture and takes the update's sum on each next-header input [STATE-5]. A reference variable such a path rebinds is one
 of `holders`, whose summary the states give (`FnCode.settle`) [REF-1]. -/
 def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q : SPos)
     (head : SourcePt) (edges : List (SymEdge σ)) : Option (OpenHeader σ) :=
@@ -469,8 +484,10 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
       match bindsIn s 0 with
       | [x] =>
         let root := binderName x (q ++ [0])
-        opened { base with counted := some { name := x, root, value := s!"L{q} {x} value", ver := s!"L{q} {x}",
-                                             lower := "#lower", upper := "#upper", next := root } }
+        let writes := if countsOn q head edges then [(root, ({ path := [] } : ChangedPlace))] else []
+        let counter : Counted := { name := x, root, value := s!"L{q} {x} value", ver := s!"L{q} {x}",
+                                   lower := "#lower", upper := "#upper", next := root }
+        opened { base with writes, counted := some counter }
       | _ => none
     else none
   | none => none
@@ -690,6 +707,10 @@ def headerInputs (c : FnCode σ) (states : List (SPt × State σ)) (H : SPt) : L
     | some (.header e acts _) => (input (e, acts)).toList
     | _ => []) ++ ((c.nexts.lookup H).getD []).filterMap input
 
+/-- The locations of a reference value under the headers' present ones. -/
+def locations (hs : List (SPt × HeaderInfo)) (st : State σ) (x : String) : List HeaderLoc :=
+  st.locations (fun choice => hs.findSome? fun (_, h) => h.locOf choice) x
+
 /-- One round: each header joins to its holders' locations those its inputs
 give them [REF-1]. `gone` lists the holders that get no summary. -/
 def joinRound (c : FnCode σ) (gone : List (SPt × String)) (hs : List (SPt × HeaderInfo)) : List (SPt × HeaderInfo) :=
@@ -699,7 +720,7 @@ def joinRound (c : FnCode σ) (gone : List (SPt × String)) (hs : List (SPt × H
     let holders := ((c.headers.lookup H).map (·.holders)).getD []
     (H, { h with summaries := (holders.filter fun r => !gone.contains (H, r)).filterMap fun r =>
       let ls := inputs.foldl (fun ls st =>
-        ((st.rootVer r).toList.flatMap st.allLocations).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
+        ((st.rootVer r).toList.flatMap (locations hs st)).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
       if ls.isEmpty then none else some (r, ls) })
 
 /-- The rounds until none changes a header, and nothing where `n` do not
@@ -725,23 +746,24 @@ def undescribed (c : FnCode σ) (hs : List (SPt × HeaderInfo)) : List (SPt × S
       else some (H, r)
 
 /-- The headers with their settled summaries and the places their loops
-change, or nothing where the rounds do not suffice. Without a holder the
-source alone gives them.
+change, or nothing where the rounds do not suffice. Where no header reads the
+states (`OpenHeader.readsStates`) the source alone gives them.
 
 A round that changes something adds a location of one holder below one root,
-makes it a known prefix, or shortens the prefix, and none is taken back. With
+makes it a known prefix, shortens the prefix or marks that a length may lie
+below it (`HeaderLoc.lengths`), and none is taken back. With
 `k` holders of all headers and `s` steps written in the function and its
 roots, a static shape comes from at most one written step after another
 without passing the same holder and root twice, so it has at most
-`s * (k * s + 1)` steps, and `k * s * (s * (k * s + 1) + 2) + 1` rounds
+`s * (k * s + 1)` steps, and `k * s * (s * (k * s + 1) + 3) + 1` rounds
 suffice, the last changing nothing. Holders without a description leave, at
 least one each time, and the others begin again. -/
 def settle (c : FnCode σ) (s : Nat) : Option (List (SPt × HeaderInfo)) :=
   let start := c.headers.map fun (H, o) => (H, o.header fun _ _ _ => none)
   let k := (c.headers.map (·.2.holders.length)).sum
-  if k == 0 then some start
+  if !c.headers.any (·.2.readsStates) then some start
   else
-    let enough := k * s * (s * (k * s + 1) + 2) + 1
+    let enough := k * s * (s * (k * s + 1) + 3) + 1
     let rec go : Nat → List (SPt × String) → Option (List (SPt × HeaderInfo))
       | 0, _ => none
       | n + 1, gone => do
@@ -754,7 +776,7 @@ def settle (c : FnCode σ) (s : Nat) : Option (List (SPt × HeaderInfo)) :=
       let resolve := fun (x : SPt × List (Act σ)) (ref : String) (row : RowRegion) => do
         let st ← (states.lookup x.1).map (·.applyAll x.2)
         guard (st.placesKnown (st.canon ref))
-        (st.allLocations (st.canon ref)).mapM (·.changed row)
+        (locations hs st (st.canon ref)).mapM (·.changed row)
       hs.map fun (H, h) => (H, match c.headers.lookup H with
         | some o => { o.header resolve with summaries := h.summaries }
         | none => h)
@@ -771,7 +793,7 @@ written steps. -/
 def settledFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (steps : Nat)
     (f : SourceFn) : FnCode σ :=
   let c := buildFn prm sp src f
-  if c.headers.all (·.2.holders.isEmpty) then c
+  if !c.headers.any (·.2.readsStates) then c
   else
     match c.settle steps with
     | some hs => buildFn prm sp src f hs
@@ -798,8 +820,10 @@ computed from, including entries and the targets of all listed points' edges
 (`SymCode.orderedOn` over the table's points); the transfer into each point
 is formed in the states before it (`Into.formedIn`: each act in the state
 the acts before it leave, each join's inputs, each header with its
-next-header inputs, each call); and each point's state is well formed.
-`lookup` gives each point's state, as `statesOf` computes it. -/
+next-header inputs, each call); each point's state is well formed; and the
+acts before each start, which no edge into a point has, use no reference they
+could have ended and are acts an edge has (`State.temporariesKept`), as
+`unformedCalls` asks. `lookup` gives each point's state, as `statesOf` computes it. -/
 def SrcCode.premiseProblems {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool)
     (lookup : SPt → Option (State σ)) : List String × Nat :=
   let here := fun (q : SPt) => s!"{q.fn} at {q.pos}, phase {q.phase}{if q.tag.isEmpty then "" else ", " ++ q.tag}"
@@ -811,6 +835,9 @@ def SrcCode.premiseProblems {σ : StateSetting} (c : SrcCode σ) (derives : Stat
       | some st => if st.WellFormed then [] else [s!"{here q}: its state is not well formed"]
       | none => []
     formed ++ wf
-  (order ++ each, c.order.length)
+  let started := c.starts.filterMap fun (p, before, _) =>
+    if (lookup p).all (·.temporariesKept [] before) then none
+    else some s!"{here p}: the acts before the call it starts are not those an edge may have"
+  (order ++ each ++ started, c.order.length)
 
 end Kernel

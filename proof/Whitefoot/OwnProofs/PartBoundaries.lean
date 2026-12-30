@@ -138,8 +138,7 @@ private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames
     have mark := h.unmarked static
     simp only [Option.any_some]
     have parts := matched
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at parts
-    have unmarked := parts.1.1.2.trans mark
+    have unmarked := (matched_kind parts).2.trans mark
     simp only [accessMatches, unmarked, Bool.not_false, Bool.true_or] at matched ⊢
     exact matched
   · unfold writesMatchSources
@@ -229,9 +228,7 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
       rw [eq] at quiet
       simp [Node.beginsAtomic] at quiet
     · rfl
-  claims := fun a v mem claim => by
-    rw [made_claimless (d := d) (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)] at claim
-    cases claim
+  claims := h.kept.claims
   apart := fun _ _ _ _ _ _ _ saved uses root =>
     OpenBelow.entry_apart d.reached d.running d.point d.body saved (uses.imp (·.2) id) root
   begun := fun begins => by rw [h.begins_nothing] at begins; cases begins
@@ -244,8 +241,8 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
 include h in
 /-- The row that stands for the cut is sound at its end: the induction over a
 row's events (`RowBoundary.boundary_sound`) speaks of it. -/
-theorem sound : RowBoundary.BoundarySound h.row pre d.store d.events := by
-  have last : EndShaped h.row := by
+theorem sound : RowBoundary.BoundarySound h.row.toInput pre d.store d.events := by
+  have last : EndShaped h.row.toInput := by
     refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
     change pre.length < d.node.evs.length
     rw [h.split, List.length_append, List.length_cons]
@@ -257,7 +254,7 @@ theorem sound : RowBoundary.BoundarySound h.row pre d.store d.events := by
 cut's. -/
 theorem state : (h.row.captures pre).input = d.after pre := (h.row.capturePositions pre).2.2.1
 
-theorem no_holes : boundaryHoles h.row pre = [] := by simp [boundaryHoles, Control.pendingDest]
+theorem no_holes : boundaryHoles h.row.toInput pre = [] := by simp [boundaryHoles, Control.pendingDest]
 
 include h in
 /-- The entry bindings pass places outside the activation. -/
@@ -359,7 +356,7 @@ theorem entry_at {l : Place}
 include h in
 /-- The state of the statement open on entry has at the cut the type its fit
 there is of. -/
-theorem open_at {l : Place} (mem : l ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
+theorem open_at {l : Place} (mem : l ∈ d.b.openState d.j d.m.store d.f.act) :
     ∃ t o, l = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames d.store l.root = some t ∧
       holdsFitExcept d.R.tc d.store t l [] = true := by
   have before := RowFormedStep.before_none h.no_holes h.row.finalBoundary h.begins_nothing h.sound.shaped
@@ -391,7 +388,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
   have above := RowHeldFit.ancestors there
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesProgram at all
+    unfold SeqRun.RealizesOn at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have value : ∀ {t : Ty} {p : Place}, holdsFitExcept d.R.tc d.store t p [] = true → d.store.holds p = true :=
     fun fit => RowHeldFit.holds_of_fit fit rfl
@@ -423,7 +420,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
         exact ⟨x, by rw [out]⟩
       | _ => simp [hr] at out
     rw [hroot] at hT
-    have declared : d.b.decl? x = some (T, .own) := RowHeldFit.own_of_typed h.row (s := d.store) (x := x) hT
+    have declared : d.b.decl? x = some (T, .own) := RowHeldFit.own_of_typed h.row.toInput (s := d.store) (x := x) hT
     have mem' : g ∈ (h.row.captures pre).input.holders := by rw [h.state]; exact mem
     obtain ⟨w', selected', _⟩ := h.sound.selected g mem' valid
     have same : w'.held = w.held := Option.some.inj (selected'.root.symm.trans root)

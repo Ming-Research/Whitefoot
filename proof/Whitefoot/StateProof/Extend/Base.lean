@@ -202,7 +202,7 @@ theorem kept_of_nodes {st T : State σ} (h : T.nodes = st.nodes) : NodesKept st 
 /-- What `State.nodeKinds` asks of a node. -/
 def kindOk (st : State σ) (n : SNode σ) : Bool :=
   match n.kind with
-  | .val (.row r args) => args.all st.isVal && st.truthOperands r args
+  | .val (.row r args) => args.all st.isVal && st.operandTypes r args
   | .val (.construct _ fields) => fields.all fun f => st.isVal f.2
   | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
   | .val (.read ver path) =>
@@ -230,14 +230,11 @@ theorem kindOk_mono {st T : State σ} (hn : NodesKept st T) {n : SNode σ} (h : 
   | val v =>
     cases v with
     | row r args =>
-      have h' : (args.all st.isVal && st.truthOperands r args) = true := h
-      show (args.all T.isVal && T.truthOperands r args) = true
+      have h' : (args.all st.isVal && st.operandTypes r args) = true := h
+      show (args.all T.isVal && T.operandTypes r args) = true
       rw [Bool.and_eq_true] at h' ⊢
-      refine ⟨List.all_eq_true.2 fun x hx => hn.isVal (List.all_eq_true.1 h'.1 x hx), ?_⟩
-      have ht := h'.2
-      unfold State.truthOperands at ht ⊢
-      rw [Bool.or_eq_true] at ht ⊢
-      exact ht.imp_right fun ha => List.all_eq_true.2 fun x hx => any_mono hn.tyOf (List.all_eq_true.1 ha x hx)
+      exact ⟨List.all_eq_true.2 fun x hx => hn.isVal (List.all_eq_true.1 h'.1 x hx),
+        operandTypes_mono (fun _ _ => hn.tyOf) h'.2⟩
     | construct tag fields =>
       have h' : (fields.all fun f => st.isVal f.2) = true := h
       show (fields.all fun f => T.isVal f.2) = true
@@ -299,7 +296,7 @@ structure FactOk (st : State σ) (f : Fact) : Prop where
   inScope : f.stated.scoped = true
   route : st.routeReads f.route = true
   stable : f.stated.stable = true
-  source : (f.route.isNone || f.source == .call || f.source == .join) = true
+  source : (f.route.isNone || f.source == .call || f.source == .join || f.source == .row) = true
 
 theorem FactOk.mono {st T : State σ} (hn : NodesKept st T) (hc : NoConst T) {f : Fact} (h : FactOk st f) :
     FactOk T f :=
@@ -564,7 +561,7 @@ theorem routeTest_names {x v y : String} (h : y ∈ (routeTest x v).names) : y =
 /-- A clause is added only where the state can read it, so the state stays
 well formed. -/
 theorem addRead_wf_of {st : State σ} (w : WF st) (id : String) (c : Cond) (s : Stated) (src : FactSource)
-    (route : Option (String × String)) (hs : (route.isNone || src == .call || src == .join) = true) :
+    (route : Option (String × String)) (hs : (route.isNone || src == .call || src == .join || src == .row) = true) :
     FactsWF st (st.addRead id c s src route) := by
   unfold State.addRead
   split

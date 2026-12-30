@@ -29,7 +29,7 @@ theorem tracked_reached {st : State σ} {v : SValuation} {s : Store} {A : Place 
 theorem alive_reached (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Place → σ.Ty → Prop}
     (al : Alive σ st v a A) : Alive σ st v a (Reached σ a.store A) := by
   refine ⟨aligned_reached laws al.aligned, ?_, ?_, ?_, fun r ver p mem at_ valid => tracked_reached (al.held r ver p mem at_ valid),
-    al.refers, al.clean, al.plain, al.own, al.apart⟩
+    al.refers, al.clean, al.plain, al.own, al.apart, al.filled⟩
   · rintro x tx ⟨u, tu, one, way⟩
     obtain ⟨y, mem, over⟩ := al.inside u tu one
     exact ⟨y, mem, covers_through over (ledFrom_covers way)⟩
@@ -130,17 +130,18 @@ theorem made_tracked {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFor
   · rw [tyOf_cases wS wT sub (.inl (has_of_isVer (wf_rootVer wS _ (mem_of_lookup _ hk))))]
     exact hb
 
-/-- A name of the state, and the reference it has as its content, where it has one, selects
-one target. -/
+/-- A name of the state that has a content where it is a reference with known places, and
+that reference selects one target. -/
 def Follows (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop) (x : String) :
     Prop :=
-  st.has x = true ∧ Tracked σ st v s A x
+  (st.has x = true ∧ Present σ st v x) ∧ Tracked σ st v s A x
 
 /-- `made_tracked` for an act that changes no root. -/
 theorem made_quiet (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {act : Act σ}
     (formed : act.formedIn S = true) (quiet : act.quiet = true) {u w : SValuation} {a b : ArrivalAt σ}
-    (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b act) (output : ActOutput S act u w)
-    (coverT : CoversUnder σ (S.perform act) b w) {name : String} {ts : List RefTarget} {t : σ.Ty}
+    (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b act) (nodes : NewNodesTaken σ S u act)
+    (output : ActOutput S act u w) (coverT : CoversUnder σ (S.perform act) b w) {name : String}
+    (new : S.has name = false) {ts : List RefTarget} {t : σ.Ty}
     (node : (⟨name, .val (.ref ts), t⟩ : SNode σ) ∈ (S.perform act).nodes) (ok : ∀ x ∈ ts, TargetOk S x)
     {tg : RefTarget} (one : ts.filter (RefTarget.selected u (evalAll σ u S)) = [tg]) {s : Store}
     {B : Place → σ.Ty → Prop} (settled : ∀ h ty, tg.given σ u (evalAll σ u S) S.tyOf name = some h →
@@ -151,7 +152,9 @@ theorem made_quiet (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
   have isVal : (S.perform act).isVal name = true :=
     isVal_iff.2 ⟨_, _, node?_of_mem (wf_parts wT.wellFormed).1 node, rfl⟩
   rw [canon_of_has wT.wellFormed (has_of_mem node)]
-  refine ⟨has_of_mem node, ?_⟩
+  refine ⟨⟨has_of_mem node, fun _ _ _ _ => ?_⟩, ?_⟩
+  · rw [← output.2 name isVal]
+    exact (nodes _ node new).1
   exact made_tracked wS wT.wellFormed q.adds.nodes q.roots q.formal? output.1 (by rw [coverT.1, cover.1])
     (by rw [coverT.2.1, cover.2.1]) node (output.2 name isVal).symm ok one settled
 
@@ -172,8 +175,9 @@ def TypedName (S : State σ) (v : SValuation) (s : Store) (x : String) : Prop :=
 The parent typing premise is needed only for the second conclusion. -/
 theorem made_with (P : Prop) (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {act : Act σ}
     (formed : act.formedIn S = true) (quiet : act.quiet = true) {u w : SValuation} {a b : ArrivalAt σ}
-    (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b act) (output : ActOutput S act u w)
-    (coverT : CoversUnder σ (S.perform act) b w) {name : String} {ts : List RefTarget} {t : σ.Ty}
+    (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b act) (nodes : NewNodesTaken σ S u act)
+    (output : ActOutput S act u w) (coverT : CoversUnder σ (S.perform act) b w) {name : String}
+    (new : S.has name = false) {ts : List RefTarget} {t : σ.Ty}
     (node : (⟨name, .val (.ref ts), t⟩ : SNode σ) ∈ (S.perform act).nodes) (ok : ∀ x ∈ ts, TargetOk S x)
     {tg : RefTarget} (one : ts.filter (RefTarget.selected u (evalAll σ u S)) = [tg]) {s : Store}
     {B : Place → σ.Ty → Prop}
@@ -181,7 +185,7 @@ theorem made_with (P : Prop) (laws : StateLaws σ) {S : State σ} (wS : S.WellFo
       σ.referent t = some ty → Settled σ S u s B tg h ty ∧ (P → ReferentThere σ s ty h)) :
     Follows σ (S.perform act) w s B ((S.perform act).canon name) ∧
       (P → TypedName (S.perform act) w s ((S.perform act).canon name)) := by
-  refine ⟨made_quiet laws wS formed quiet cover taken output coverT node ok one
+  refine ⟨made_quiet laws wS formed quiet cover taken nodes output coverT new node ok one
     (fun h ty given ref => (both h ty given ref).1), ?_⟩
   obtain ⟨q, well⟩ := perform_quiet laws (wellFormed_iff.1 wS) act formed quiet
   have isVal : (S.perform act).isVal name = true :=

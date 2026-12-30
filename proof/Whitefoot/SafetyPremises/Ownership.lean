@@ -1,3 +1,4 @@
+import Whitefoot.OperandsFollow
 import Whitefoot.SafetyPremises.Common
 
 namespace Kernel
@@ -33,14 +34,12 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
-  range base. The relation excludes overlapped runs (#1890)
-  and atomic statements that name a state beside their target (#2125).
-  It is false of a program that reaches any of them. `RealizesProgram` follows from the
+  range base. Chapter 7 covers the prefix through the first launch that
+  takes a site's permission. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
-  7's descriptions and the state's summaries have the same targets (#2088),
-  the state at each head covers its arrivals (`StepStaysCovered`, open, #893)
+  7's descriptions and the state's summaries have the same targets (#2088)
   and the holder holds one place. It is still owed for the symbols a formation
   captures (`Sym.at`), which need that the lowering gives each formation its
   own (#1225); for the paths a summary holds no separate offsets of, a run's
@@ -48,13 +47,12 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   element or a whole parameter (#2088); and as a function of the machine and
   the frame, where those statements speak of a run (#2088). #762 reads both
   views from one source.
-- `holds`: what the state answers of a body's paths is true (parts L8 and
-  L9). For an execution that takes no parallel group's permission,
-  `ProvesHoldsOfCover` gives it where the answers are the states', which #762
-  reads; #2088 owes its premises, and one of them, `RunningCovered`, asks that
-  the states cover every running frame at a node. The states need not cover a member of an
-  overlapped execution, so there `holds` needs another ground, which #2118
-  owes.
+- `holds`: the node's answers hold at each machine up to the first launch that
+  takes a permission (`ProvesHolds`). `ProvesHoldsOfCover` treats the
+  state's answers, which #762 reads. Its premises belong to #2088, including
+  `RunningCovered`, which asks for coverage of every running frame at a node.
+  `CallProof.rowAnswer` treats a pair of roots kept by `RootsKept` at a valuation
+  for which `RowApartOn` holds.
 - `counted`: each range a machine holds has a count that is a `u64`, whether
   or not a frame runs there (`RangesCounted`; part L4, #814).
 - `constants`: the code gives each named constant a value of its declared
@@ -63,6 +61,13 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   node's next (`RowsAttemptTheirNode`). `RealizesProgram` says so of the rows
   that complete (`attempts_of_realized`) and nothing of a stuck one. The
   construct table's rows owe it as they owe `realizes` (part L2, #1225).
+- `borrows`: each direct borrow a row has evaluated among a call's or an
+  update's arguments, or holds in the first row of a part move, is the one its
+  node has at that position, counted from the last argument
+  (`BorrowsFollowTheirNode`). A borrow may make no access, so neither
+  `realizes` nor `attempts` says which place it names. It does not say that the
+  place exists. The construct table's rows owe it, and that a start and an
+  operation carried out in the row have no such argument (part L2, #1225).
 - `headers`: an atomic statement's header is read-only as its handle is, and
   each read its guard attempts is its statement's next
   (`HeadersMatchTheirStatements`; part L2, #1225).
@@ -76,7 +81,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   statements read on these bodies (#762), and `results` needs the releases
   of a call statement's results: the table's `expr_stmt` row gives them
   bindings and releases only where its parameters give the releases
-  (`RowParams.discarded`; #1872 for releases that do work).
+  (`RowParams.discarded`; #762 supplies the walks from the result types).
 - `quiet`: no value that passes between the program and the host holds a
   handle (`HostValuesHoldNoHandle`; #1225, from the declared types of the
   host functions, none of which holds one).
@@ -108,8 +113,10 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   of the type its result expects (`StatesFit` carries `guardFit`, `openFit` and
   `closeFit`, #1953).
 
-`OwnershipStepsProgress` gives from these that no row is stuck for a reason
-of chapter 7's. -/
+- `afterOverlap`: #2118 owes the ownership stops after the first taken
+  launch, including an undefined write by a reduction at the join.
+  `OwnershipStepsProgress` excludes the stops up to and including the
+  launch itself. -/
 structure OwnershipPremises : Prop where
   views : letI := R.bodyTypes src; ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src)
     (R.nodeStates src) w.views
@@ -117,11 +124,15 @@ structure OwnershipPremises : Prop where
     RealizesRest (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.started src start received) env →
     ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  afterOverlap : RaceFreeRuns (R.started src start received) env →
+    OwnershipStopsIn (R.started src start received) env MembersOverlapped
   counted : RaceFreeRuns (R.started src start received) env →
     RangesCounted (P := SourcePt) (R.started src start received) env
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.started src start received) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
+  borrows : RaceFreeRuns (R.started src start received) env →
+    BorrowsFollowTheirNode src (w.realized src env start received)
   headers : RaceFreeRuns (R.started src start received) env → HeadersMatchTheirStatements (w.realized src env start received)
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
   invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)

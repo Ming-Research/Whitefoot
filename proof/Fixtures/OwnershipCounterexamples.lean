@@ -1,3 +1,4 @@
+import Whitefoot.HeaderPaths
 import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.OccupiedSlots
 import Whitefoot.OwnProofs.Resolution
@@ -2116,7 +2117,7 @@ handle of object `o` given once and never ended: `ReleasedExactlyOnce`'s
 count at the end fails. -/
 def handleLost (L : Lowered) (o : ObjId) : Bool :=
   let r := checkRun L
-  r.exit == some 0 && (r.machine.ended.map fun h => h.handleList.isEmpty) == some true &&
+  r.exit == some 0 && (r.machine.ended.map fun hs => (hs.flatMap Held.handleList).isEmpty) == some true &&
     handlesGiven r.machine.trace o == 1 && handlesEnded r.machine.trace o == 0
 
 /-- `handleLost`, with every step realizing its node. -/
@@ -2311,7 +2312,7 @@ private def atomicShell : Lowered := { prog := [{
     ("taken", "Box<u64>", .own)],
   nodes := [
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-    nd [.atomicBegin "v" (B "h") []] [2],
+    nd [.atomicBegin "v" (B "h") {}] [2],
     nd [.init "r" (.agg false 0 [lit (boxed (u 1)), mv (B "h")])] [3],
     nd [.init "taken" (.leaf (mv (at_ "r" [.field 0]))), .scopeExit []] [4],
     nd [.atomicEnd "v"] [5],
@@ -2372,7 +2373,7 @@ private def two : Lowered := { prog := [{
   nodes := [
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
     nd [.share "k" (.leaf (lit (u 1))) "u64"] [2],
-    nd [.atomicBegin "v" (B "h") []] [3],
+    nd [.atomicBegin "v" (B "h") {}] [3],
     nd [.init "u" (.leaf (mv (B "k")))] [4],
     nd [.scopeExit [["h", "k", "u"]]] [5],
     nd [.atomicEnd "v"] [6],
@@ -2412,7 +2413,7 @@ private def three : Lowered := { prog := [{
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
     nd [.share "k" (.leaf (lit (u 1))) "u64"] [2],
     nd [.share "n" (.leaf (lit (u 2))) "u64"] [3],
-    nd [.atomicBegin "v" (B "h") []] [4],
+    nd [.atomicBegin "v" (B "h") {}] [4],
     nd [.init "u" (.leaf (mv (B "k")))] [5],
     nd [.init "w" (.leaf (mv (B "n")))] [6],
     nd [.scopeExit [["h", "k", "n", "u", "w"]]] [7],
@@ -2789,7 +2790,7 @@ def checkStatusHandle (record byHost : Bool) : IO Unit := do
     | throw (IO.userError "creation did not step")
   let some n := Kernel.stepAt sharedThenReturns env m (if byHost then .terminate else .strand [])
     | throw (IO.userError "execution did not end")
-  expectEq "end status" (n.ended == some h) true
+  expectEq "end status" (n.ended == some [h]) true
   let expectedBinding := if byHost then some h else none
   expectEq "handle in a" (n.store.root? (.binding ([], 0) "a") == expectedBinding) true
   expectEq "live object's count" ((n.obj? o).map fun ob => (ob.live, ob.handles)) (some (true, 1))
@@ -4467,7 +4468,7 @@ of the edge with `r` holding the constant `Y`. -/
 
 def rebindEdge (b : Body T) (h : Nat) (extra : Root × Held) : Option (Bool × Bool) := do
   let L : Lowered := { prog := [b] }
-  let R : Realized Lowered Pt T := ⟨L, {}, cells, L.pr, L.prog, { node := some }, fun _ _ => ringVal⟩
+  let R : SeqRun Lowered Pt T := ⟨⟨L, {}, cells, L.pr, L.prog, { node := some }, fun _ _ => ringVal⟩, .machine, fun _ => false, fun _ => false, fun _ _ _ => False⟩
   guard (accepted cells L.pr L.prog && programFormed cells L.pr L.prog)
   let node ← b.nodes[h]?
   guard (node.back == some h)
@@ -5933,7 +5934,7 @@ def atomicTwice : Lowered :=
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
         nd [.handle "g" (B "h")] [2],
         nd [.init "again" (.leaf (lit (bool true))), .formRef "r" (B "h")] [3],
-        nd [.atomicBegin "v" (via "r") []] [4],
+        nd [.atomicBegin "v" (via "r") {}] [4],
         nd [.read (via "v")] [5],
         nd [.atomicEnd "v"] [6],
         nd [.scopeExit [["v"]]] [7],
@@ -5973,7 +5974,7 @@ private def guardedEntryRecords : Option (List Bool) := do
   let l : Lowered := { prog := [{
     locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") [via "v"]] [2],
+      nd [.atomicBegin "v" (B "h") { guard := [via "v"] }] [2],
       nd [.atomicEnd "v"] [3], nd [.scopeExit [["v"], ["h"]]] [4], nd [retStatus 0] []] }] }
   let (m, f, .ok store rows ctl) ← stepAt l (0, 1) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 1
@@ -6483,6 +6484,18 @@ def staleSummaryBoth : Lowered :=
   (premisesHold staleSummaryBoth, validAt staleSummaryBoth 0 5 "x",
     validTargetDead staleSummaryBoth 5 "x" "y", firstUnrealized staleSummaryBoth)
   (true, true, (false, false), none)
+
+-- Test presence against the settled input, where a dead root invalidates x.
+def listsRebound (L : Lowered) (includeX : Bool) : Bool := Id.run do
+  let some b := L.prog[0]? | return false
+  let some a := ((analyzeBody cells (L.pr 0) b).pass.ins[5]?).bind id | return false
+  let summaries : List (String × List HeaderLoc) :=
+    if includeX then [("x", [{ root := "e", steps := [], cover := true }])] else []
+  return a.holders.any (·.name == "x") && (reboundAt b 5).contains "x" &&
+    HeaderPaths.listed (reboundAt b 5) a.holders { name := "H", writes := [], summaries }
+
+#guard listsRebound staleSummary false && listsRebound staleSummaryBoth true &&
+  !listsRebound staleSummaryBoth false
 
 -- The second header holds `x`, which its loop rebinds, as a cover of `e`
 -- with no suffix [REF-1]. The write through `x^` may then write a proper
@@ -7829,7 +7842,7 @@ def stateFieldUpdate : Lowered :=
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
         nd [.handle "g" (B "h")] [2],
         nd [.start 1 [mv (B "g")] none] [3],
-        nd [.atomicBegin "v" (B "h") []] [4],
+        nd [.atomicBegin "v" (B "h") {}] [4],
         nd [.update (via "v" [.field 1]) 2 [] []] [5],
         nd [.atomicEnd "v"] [6],
         nd [.scopeExit [["v"]]] [7],
@@ -7838,7 +7851,7 @@ def stateFieldUpdate : Lowered :=
         nd [retStatus 0] []] },
     { params := [("h", "Shared<Outer>", .own)], locals := [("w", "Outer", .ref)], results := ["unit"],
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["h"]]] [4],
@@ -9976,7 +9989,7 @@ example {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
       ∀ v, store.get? q = some (.owned v) → w v = releaseWalk tc t v :=
   releasesMatch_at h hk
 
-example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+example {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
     {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
@@ -9986,24 +9999,24 @@ example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
         ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v :=
   releaseWalkOrder_edges hr hres rfl hb hn ha
 
-example : DistinctReleases → OccupiedReleases → ReleaseFixedPerEdge :=
+example : DistinctReleases → OccupiedReleases → SeqRun.ReleaseFixedPerEdge :=
   releaseFixedPerEdge_of_parts
 
 -- Occupancy holds in the store left by the row, independently of distinctness.
-example (frames : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) (inputs : EdgeInputs R)
+example (frames : FramesAgree) {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) (inputs : R.EdgeInputs)
     {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) :
     ∀ pw ∈ rel, store.holds pw.1 = true :=
   occupiedReleases_of_framesAgree frames C P Ty R m st f fn j hr inputs store evs _ rel hres rfl
 
-example : FramesAgree → FirstEventReady → NoHoleObserved :=
+example : FramesAgree → FirstEventReady → SeqRun.NoHoleObserved :=
   noHoleObserved_of_framesAgree
 
 -- The same first-event statement applies to a return or share, with
 -- either a single or an aggregate source, even if execution gets stuck.
-example {R : Realized C P Ty} {m : Machine P} {st : Strand P}
+example {R : SeqRun C P Ty} {m : Machine P} {st : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (src : Src Ty) (x : String) (t : Ty) (p : RPlace Ty) (hp : p ∈ src.places)
@@ -10016,14 +10029,14 @@ example {R : Realized C P Ty} {m : Machine P} {st : Strand P}
   · exact h C P Ty R m st f fn j hr b node a hb hn ha (.share x src t) (by simp [he]) p hp
 
 -- A substituted write of an update is covered even when the row gets stuck.
-example (hf : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
+example (hf : FramesAgree) {R : SeqRun C P Ty} {m : Machine P} {st : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     {target p : RPlace Ty} {callee : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (he : node.evs.head? = some (.update target callee args ws)) (hp : p ∈ ws)
     {sel : Sel} (hs : resolvePlace R.tc b (R.val m f) m.store f.act p = some sel) :
     ∀ q ∈ sel.places, ∃ l ∈ resolve a p, concretizesB R.tc (R.val m f) m.store f.act l q = true := by
-  have h : ResolveAgreesWithConcretize := resolveAgreesWithConcretize_of_framesAgree hf
+  have h : SeqRun.ResolveAgreesWithConcretize := resolveAgreesWithConcretize_of_framesAgree hf
   exact h C P Ty R m st f fn j hr b node a hb hn ha (.update target callee args ws)
     (by simp [he]) p (by simp [Ev.places, hp]) sel hs
 
@@ -10754,7 +10767,7 @@ private def savedRangeState : Option (List Bool) := do
     params := [("p", "bool", .ref), ("q", "Range<u64>", .ref)]
     row := [rowReads "p", rowReads "q" [.measure Layout.len]]
     locals := ("w", "ArrayPair", .ref) :: c.body.locals
-    nodes := c.body.nodes ++ [nd [.atomicBegin "w" (B "g") []] []] }
+    nodes := c.body.nodes ++ [nd [.atomicBegin "w" (B "g") {}] []] }
   let q : Place := ⟨.state ([], 0), []⟩
   let other : Place := ⟨.state ([1], 0), []⟩
   let saved := Root.binding f.act (entryName "q")
@@ -10943,7 +10956,7 @@ def shadowStateType (mismatch : Bool) : Lowered :=
       locals := [("h", "Shared", .own), ("v", "u64", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -10953,7 +10966,7 @@ def shadowStateType (mismatch : Bool) : Lowered :=
       locals := [("w", state, .ref)],
       row := [rowReads "p"],
       nodes := [
-        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicBegin "w" (B "cell") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["cell", "p"]]] [4],

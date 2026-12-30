@@ -26,27 +26,27 @@ namespace Kernel
 variable {kw : ReadWidths}
 namespace BinderSet
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
 /-- A frame `g` of a strand of the machine is at a node of the body `b`, and
 `x` is the binding of an atomic statement of `b`. -/
-def Binder (R : Realized C P Ty) (m : Machine P) (g : Frame P) (b : Body Ty) (x : String) : Prop :=
+def Binder (R : SeqRun C P Ty) (m : Machine P) (g : Frame P) (b : Body Ty) (x : String) : Prop :=
   ∃ y ∈ m.strands, g ∈ y.frames ∧ ∃ fn j, R.nodeOf g.point = some (fn, j) ∧
     R.prog[fn]? = some b ∧ x ∈ b.atomicBinders
 
 /-- The root of an atomic statement's binding in a frame of a strand. -/
-def BR (R : Realized C P Ty) (m : Machine P) (r : Root) : Prop :=
+def BR (R : SeqRun C P Ty) (m : Machine P) (r : Root) : Prop :=
   ∃ g b x, Binder R m g b x ∧ r = Root.binding g.act x
 
 /-- The stack gives the root of an atomic statement's binding no type, whichever
 strand's frames it searches. -/
-theorem rootTy_none {K : Machine P → Prop} (reach : R.ReachedWith K m) {r : Root} (hr : BR R m r) {st : Strand P}
+theorem rootTy_none {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {r : Root} (hr : BR R m r) {st : Strand P}
     (hst : st ∈ m.strands) (s' : Store) : R.rootTy st.frames s' r = none := by
   obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, hpt, hb, hx⟩, rfl⟩ := hr
   cases hf : st.frames.find? (·.act == g.act) with
   | none =>
-    simp only [Realized.rootTy, stackRootTy, hf]
+    simp only [SeqRun.rootTy, stackRootTy, hf]
     exact StackOrder.callerTy_none reach hy hg x
   | some h =>
     have hmem := List.mem_of_find?_eq_some hf
@@ -54,7 +54,7 @@ theorem rootTy_none {K : Machine P → Prop} (reach : R.ReachedWith K m) {r : Ro
     obtain ⟨_, hgh⟩ := ExitActs.frames_unique reach hy hst hg hmem hact.symm
     subst hgh
     obtain ⟨t, hd⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
-    simp [Realized.rootTy, stackRootTy, hf, hpt, hb, hd]
+    simp [SeqRun.rootTy, stackRootTy, hf, hpt, hb, hd]
 
 /-! ## The binders of a body and its labels -/
 
@@ -85,7 +85,7 @@ theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String)
             exact Or.inr ⟨_, List.mem_cons_self, _, _, rfl⟩
           · rw [ite_eq_right hn] at he
             cases he
-        · have hb' : ∀ (y : String) (h : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin y h g :=
+        · have hb' : ∀ (y : String) (h : RPlace Ty) (g : AtomicHead Ty), e ≠ Ev.atomicBegin y h g :=
             fun y h g heq => hb ⟨y, h, g, heq⟩
           by_cases hend : ∃ y, e = Ev.atomicEnd y
           · obtain ⟨y, rfl⟩ := hend
@@ -141,7 +141,7 @@ theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x
               exact ih i hij hilt x hli
             · unfold Body.atomicBinders
               exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? hnd,
-                List.mem_filterMap.mpr ⟨Ev.atomicBegin x hh gg, he, rfl⟩⟩
+                List.mem_flatMap.mpr ⟨Ev.atomicBegin x hh gg, he, Ev.target_begun x hh gg⟩⟩
 
 /-! ## A row keeps the roots of the atomic statements' bindings -/
 
@@ -150,14 +150,13 @@ the stack gives no type, where no event of the node begins the statement when
 the root is the running activation's. -/
 theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {r : Root}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node)
-    (hnone : ∀ s', R.rootTy st.frames s' r = none)
+    (hnone : ∀ s', R.rootTy st.frames s' r = none) (off : ∀ o, r ≠ .word o)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
-    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, ∀ (h : RPlace Ty) (g : List (RPlace Ty)),
-      e ≠ Ev.atomicBegin y h g) :
+    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, y ∉ e.begun) :
     RootKept.Same r m.store u := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   have pair := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
@@ -183,15 +182,14 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, state := Realized.stateAt_of body hi
-      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-  refine RowRoots.root_same d r ?_ hnone
+      out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+  refine RowRoots.root_same d r off ?_ hnone
   intro e he y hy heq
   have hyb := hbin y heq
   have own := Guards.own_of_formed formed
   rw [hcb] at own
-  obtain ⟨h1, g1, heq'⟩ := Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
-    (own e he) (List.mem_of_getElem? hn) he hyb hy
-  exact nb y heq e he h1 g1 heq'
+  exact nb y heq e he (Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
+    (own e he) (List.mem_of_getElem? hn) he hyb hy)
 
 end BinderSet
 end Kernel

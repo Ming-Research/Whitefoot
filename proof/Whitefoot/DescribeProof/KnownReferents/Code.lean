@@ -110,6 +110,7 @@ structure OpenAvoids (F : Fixes) (o : OpenHeader σ) : Prop where
   holders : ∀ r ∈ o.holders, ¬ F.Whole r
   summaries : o.info.summaries = []
   binder : ∀ b, o.info.counted = some b → ¬ F.Whole b.root
+  writes : ∀ w ∈ o.info.writes, ¬ F.Whole w.1
 
 theorem header_avoids {o : OpenHeader σ} (A : OpenAvoids F o)
     (resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace)))
@@ -119,7 +120,9 @@ theorem header_avoids {o : OpenHeader σ} (A : OpenAvoids F o)
   refine ⟨fun w hw => ?_, holders, targets, A.binder⟩
   have hw : w ∈ (o.header resolve).writes := hw
   unfold OpenHeader.header at hw
-  exact A.scope _ (List.contains_iff_mem.1 (List.mem_filter.1 hw).2)
+  rcases List.mem_append.1 hw with hw | hw
+  · exact A.scope _ (List.contains_iff_mem.1 (List.mem_filter.1 hw).2)
+  · exact A.writes w hw
 
 theorem header_first {o : OpenHeader σ} (A : OpenAvoids F o)
     (resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))) :
@@ -167,15 +170,21 @@ theorem headerOf_avoids (W : FnWalks F prm sp src f) {q : SPos} {head : SourcePt
     dsimp only at h
     split at h
     · cases h
-      exact ⟨scope, holding _, rfl, fun b hb => by cases hb⟩
+      exact ⟨scope, holding _, rfl, (fun b hb => by cases hb), fun w hw => by cases hw⟩
     · split at h
       · rename_i kind
         split at h
         · rename_i x binds
           cases h
-          refine ⟨scope, holding _, rfl, fun b hb => ?_⟩
-          cases hb
-          exact W.counted q s0 x at' (by simpa using kind) binds
+          have own := W.counted q s0 x at' (by simpa using kind) binds
+          refine ⟨scope, holding _, rfl, fun b hb => ?_, fun w hw => ?_⟩
+          · cases hb
+            exact own
+          · dsimp only at hw
+            split at hw
+            · cases List.mem_singleton.1 hw
+              exact own
+            · cases hw
         · cases h
       · cases h
   · cases h
@@ -358,11 +367,12 @@ theorem states_clear {fn : String}
 def LocsIn (A : String → Prop) (r : List HeaderLoc × List (String × List HeaderLoc)) : Prop :=
   (∀ l ∈ r.1, A l.root) ∧ ∀ e ∈ r.2, ∀ l ∈ e.2, A l.root
 
-/-- The locations of a reference, including saved locations, use allowed roots. -/
-theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) :
-    ∀ (n : Nat) (x : String)
+/-- The locations of a reference lie below roots no binding of these is, where
+its state refers to none and the headers so far summarize none. -/
+theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {known : String → Option HeaderLoc}
+    (saved : ∀ choice l, known choice = some l → A l.root) : ∀ (n : Nat) (x : String)
       (seen : List (String × List HeaderLoc)), (∀ e ∈ seen, ∀ l ∈ e.2, A l.root) →
-      LocsIn A (st.locationsIn (fun _ => true) (fun _ l => some l) n x seen) := by
+      LocsIn A (st.locationsIn (fun _ => true) (fun t _ => t.choice.bind known) n x seen) := by
   intro n
   induction n with
   | zero => exact fun _ _ h => ⟨fun _ h => (by cases h), h⟩
@@ -378,8 +388,7 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) :
         refine fold_keeps (P := LocsIn A) _ _ ⟨fun _ h => (by cases h), old⟩ fun acc held t ht => ?_
         obtain ⟨ls, seen'⟩ := acc
         obtain ⟨h1, h2⟩ := held
-        replace ht := (List.mem_filter.1 ht).1
-        have here : A t.root := targetsOf_clear c _ ht
+        have here : A t.root := targetsOf_clear c _ (List.mem_filter.1 ht).1
         have more : ∀ (ms : List HeaderLoc), (∀ l ∈ ms, A l.root) → ∀ l ∈ ls ++ ms, A l.root :=
           fun ms hm l hl => (List.mem_append.1 hl).elim (h1 l) (hm l)
         have mapped : ∀ (g : HeaderLoc → HeaderLoc) (ps : List HeaderLoc), (∀ l, (g l).root = l.root) →
@@ -391,13 +400,8 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) :
         dsimp only
         split
         · refine ⟨more _ fun l hl => ?_, h2⟩
-          rw [List.mem_singleton.1 hl]
-          have saved : ∀ d, t.capture = .saved d → A d.root := by
-            intro d eq
-            have cap := (targetsVia_clear c (fun _ => true) st.nodes.length x t ht).2
-            rw [eq] at cap
-            exact cap
-          exact saved _ (by assumption)
+          obtain ⟨choice, _, hk⟩ := Option.bind_eq_some_iff.1 (Option.mem_toList.1 hl)
+          exact saved choice l hk
         · refine ⟨more _ (mapped _ _ ?_), (ih _ seen' h2).2⟩
           intro l
           split <;> rfl
@@ -488,10 +492,16 @@ theorem round_avoids {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) (gone 
   dsimp only at hx
   obtain ⟨⟨H, h⟩, mem, rfl⟩ := List.mem_map.1 hx
   have A := all _ mem
+  have saved : ∀ choice l, (hs.findSome? fun (_, h) => h.locOf choice) = some l → ¬ F.Whole l.root := by
+    intro choice l found
+    obtain ⟨y, hy, found⟩ := List.exists_of_findSome?_eq_some found
+    unfold HeaderInfo.locOf at found
+    obtain ⟨z, hz, found⟩ := List.exists_of_findSome?_eq_some found
+    exact (all y hy).targets z hz l (List.mem_of_find?_eq_some found)
   have each : ∀ y ∈ (((((c.headers.lookup H).map (·.holders)).getD []).filter fun r => !gone.contains (H, r)).filterMap
       fun r =>
         let ls := (c.headerInputs (c.statesWith hs) H).foldl (fun ls st =>
-          ((st.rootVer r).toList.flatMap st.allLocations).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
+          ((st.rootVer r).toList.flatMap (FnCode.locations hs st)).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
         if ls.isEmpty then none else some (r, ls)), ¬ F.Whole y.1 ∧ ∀ l ∈ y.2, ¬ F.Whole l.root := by
     intro y hy
     obtain ⟨r, hr, made⟩ := List.mem_filterMap.1 hy
@@ -512,7 +522,7 @@ theorem round_avoids {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) (gone 
           | some ls => exact A.targets _ (lookup_some_mem found)
         · refine fold_keeps (P := fun ls : List HeaderLoc => ∀ l ∈ ls, ¬ F.Whole l.root) _ _ old fun ls old l hl => ?_
           obtain ⟨v, _, hl⟩ := List.mem_flatMap.1 hl
-          have clear := locations_clear (inputs_clear W all H st hst) (st.nodes.length + 1) v []
+          have clear := locations_clear (inputs_clear W all H st hst) saved (st.nodes.length + 1) v []
             fun _ h => by cases h
           exact joinLoc_clear (A := fun r => ¬ F.Whole r) (l := l) old (clear.1 l hl)
   exact ⟨A.writes, fun y hy => (each y hy).1, fun y hy => (each y hy).2, A.binder⟩
@@ -663,12 +673,12 @@ theorem good_states (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : St
     exact done (good_invariant laws (S f hf) _ g.1 g.2 inv site) m
 
 /-- It holds as well in each state on the way through a list of acts. -/
-theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
+theorem walked_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
     (S : ∀ f ∈ (R.source prog).fns, (G f).Sound)
     (W : ∀ f ∈ (R.source prog).fns, FnWalks (G f) (R.params prog) (R.stateParams prog) (R.source prog) f)
     {f : SourceFn} (hf : f ∈ (R.source prog).fns) : ∀ p st acts pre post,
       (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog) → p.fn = f.name → acts = pre ++ post →
-        WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre) := by
+        (WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre)) ∧ Walks (G f) acts := by
   intro p st acts pre post mem fn eq
   have formed := transfers_formed R prog accepts reads p st acts mem
   have states := good_states accepts reads laws S W
@@ -680,13 +690,13 @@ theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : Sta
   -- The lists that start in the state of their point.
   have plain : ∀ {q : SPt} {as : List (Act (R.setting prog))}, q.fn = g.name → Walks (G g) as →
       (p, some st, acts) = (q, stateAt (R.symbolic prog) (R.derives prog) q, as) →
-      WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre) := by
+      (WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre)) ∧ Walks (G f) acts := by
     intro q as here w e
     obtain ⟨ep, e⟩ := Prod.mk.inj e
     obtain ⟨h, ea⟩ := Prod.mk.inj e
     rw [same here ep, ← ea] at w
     have start := states q st h.symm f hf ((congrArg SPt.fn ep.symm).trans fn)
-    exact w.good laws (S f hf) start.1 start.2 formed pre post eq
+    exact ⟨w.good laws (S f hf) start.1 start.2 formed pre post eq, w⟩
   rcases part with ⟨t, ht, hx⟩ | ⟨n, hn, y, hy, e⟩ | ⟨s, hs, e⟩
   · have I := inTable t ht
     obtain ⟨p', into⟩ := t
@@ -714,9 +724,54 @@ theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : Sta
       have args := I.2.1.done laws (S g hg) start.1 start.2 hb
       have call := good_call laws (S g hg) args.1 args.2 hi
       rw [Option.some.inj es] at formed ⊢
-      rw [ea] at formed eq
+      rw [ea] at formed eq ⊢
       rw [← same I.1 ep]
-      exact I.2.2.good laws (S g hg) call.1 call.2 formed pre post eq
+      exact ⟨I.2.2.good laws (S g hg) call.1 call.2 formed pre post eq, I.2.2⟩
+  · exact plain (inNexts n hn y hy).1 (inNexts n hn y hy).2 e
+  · exact plain (inStarts s hs).1 (inStarts s hs).2 e
+
+theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
+    (S : ∀ f ∈ (R.source prog).fns, (G f).Sound)
+    (W : ∀ f ∈ (R.source prog).fns, FnWalks (G f) (R.params prog) (R.stateParams prog) (R.source prog) f)
+    {f : SourceFn} (hf : f ∈ (R.source prog).fns) : ∀ p st acts pre post,
+      (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog) → p.fn = f.name → acts = pre ++ post →
+        WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre) := by
+  intro p st acts pre post mem fn eq
+  exact (walked_along accepts reads laws S W hf p st acts pre post mem fn eq).1
+
+/-- The acts of each transfer of a function walk as those of its table do. -/
+theorem transfer_walks (reads : R.Reads prog)
+    (W : ∀ f ∈ (R.source prog).fns, FnWalks (G f) (R.params prog) (R.stateParams prog) (R.source prog) f)
+    {f : SourceFn} (hf : f ∈ (R.source prog).fns) {p : SPt} {st : State (R.setting prog)}
+    {acts : List (Act (R.setting prog))}
+    (mem : (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog)) (fn : p.fn = f.name) :
+    Walks (G f) acts := by
+  obtain ⟨g, hg, part⟩ := RootTypes.transfers_parts R prog mem
+  obtain ⟨sig, entry, _⟩ := reads.entry g hg
+  obtain ⟨inTable, inNexts, inStarts⟩ := part_walks R prog (W g hg) entry
+  have plain : ∀ {q : SPt} {S : Option (State (R.setting prog))} {as : List (Act (R.setting prog))}, q.fn = g.name →
+      Walks (G g) as → (p, some st, acts) = (q, S, as) → Walks (G f) acts := by
+    intro q S as here w e
+    obtain ⟨ep, e⟩ := Prod.mk.inj e
+    obtain ⟨_, ea⟩ := Prod.mk.inj e
+    have same : g = f :=
+      same_of_nodup_map reads.functionKeys g hg f hf (here.symm.trans ((congrArg SPt.fn ep.symm).trans fn))
+    rw [ea, ← same]
+    exact w
+  rcases part with ⟨t, ht, hx⟩ | ⟨n, hn, y, hy, e⟩ | ⟨s, hs, e⟩
+  · have I := inTable t ht
+    obtain ⟨p', into⟩ := t
+    cases into with
+    | entry sig => cases hx
+    | step q as | invariant q as _ _ => exact plain I.1 I.2 (List.mem_singleton.1 hx)
+    | header q as h => exact plain I.1.1 I.1.2 (List.mem_singleton.1 hx)
+    | join j fk ins =>
+      obtain ⟨y, hy, e⟩ := List.mem_map.1 hx
+      exact plain (I y hy).1 (I y hy).2 e.symm
+    | continuation q before info after =>
+      rcases List.mem_cons.1 hx with e | hx
+      · exact plain I.1 I.2.1 e
+      · exact plain I.1 I.2.2 (List.mem_singleton.1 hx)
   · exact plain (inNexts n hn y hy).1 (inNexts n hn y hy).2 e
   · exact plain (inStarts s hs).1 (inStarts s hs).2 e
 

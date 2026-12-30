@@ -252,7 +252,7 @@ def check (arm : Nat) (replace : Bool) : Nat × Bool × Bool × Bool × Bool :=
 
 #guard joinFormed "choice" fork [fork, other] && selected.WellFormed
 #guard ["Branch", "Jump"].all fun tag =>
-  (selected.allLocations "item").any fun l => l.path == [.payload tag "t"]
+  (selected.locations (fun _ => none) "item").any fun l => l.path == [.payload tag "t"]
 #guard [0, 1].all fun i => check i false == (1, true, true, true, true)
 #guard [0, 1].all fun i => check i true == (1, false, false, false, false)
 
@@ -470,7 +470,7 @@ fn turn(p: &Pair) -> result: unit writes(p.left), writes(p.right) {
 }
 "
 
-/-- Replay one header with exactly the named fields. Count its inputs
+/-- Replay one header with exactly the named fields of the pair. Count its inputs
 and how many pass separately, then check them together. -/
 def results (fields : List String) : List (Nat × Nat × Bool) := Id.run do
   let .derived tree _ := judgeRecord .source (program.toUTF8.toList.map (·.toNat)) | return []
@@ -479,14 +479,15 @@ def results (fields : List String) : List (Nat × Nat × Bool) := Id.run do
   let sym := srcCode src (fnInfos tree src d) d
   return sym.table.filterMap fun (q, into) => do
     let .header e acts h := into | none
-    let test := if fields.isEmpty then h else { h with writes := fields.map fun f => ("p^", { path := [.field f] }) }
+    let listed := h.writes.filter (·.1 != "p^") ++ fields.map fun f => ("p^", { path := [.field f] })
+    let test := if fields.isEmpty then h else { h with writes := listed }
     let code := { sym with table := sym.table.map fun (p, i) =>
       (p, if p == q then .header e acts test else i) }
     let states := statesOf code srcDerives
     let entering := (← states.lookup e).applyAll acts
     let edges ← code.nexts.lookup q
     let inputs ← edges.mapM fun (p, back) => (states.lookup p).map (·.applyAll back)
-    guard (test.keptByNexts entering [← states.lookup q])
+    guard (test.unlisted entering (← states.lookup q)).isEmpty
     return (inputs.length, (inputs.filter fun s => test.keptByNexts entering [s]).length,
       test.keptByNexts entering inputs)
 

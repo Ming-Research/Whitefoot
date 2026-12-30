@@ -138,7 +138,7 @@ end Names
 /-! ## The declared types of a stack's roots -/
 
 section Types
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers gs : List (Frame P)}
 
 private theorem find?_mem_congr {α : Type} {l : List α} {p q : α → Bool} (h : ∀ x ∈ l, p x = q x) :
@@ -157,7 +157,7 @@ theorem rootTy_same {t u : Store} (same : ∀ k ∈ gs, ∀ fk jk bk, R.nodeOf k
   funext r
   cases r with
   | state o =>
-    simp only [Realized.rootTy, stackRootTy]
+    simp only [SeqRun.rootTy, stackRootTy]
     refine findSome?_congr_mem fun k hk => ?_
     cases hp : R.nodeOf k.point with
     | none => rfl
@@ -175,7 +175,7 @@ theorem rootTy_same {t u : Store} (same : ∀ k ∈ gs, ∀ fk jk bk, R.nodeOf k
 /-- A row keeps the declared types the frames `gs` of its stack give, where the
 running frame is not one of them or its node begins no statement. -/
 theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (reach : R.Reached m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (sub : ∀ k ∈ gs, k ∈ st.frames)
     (quiet : ∀ k ∈ gs, k.act = f.act → ∀ y p q, Ev.atomicBegin y p q ∉ node.evs) :
@@ -186,10 +186,10 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
     rw [stack]
     exact List.mem_cons_self
   refine rootTy_same fun k hk fk jk bk hp hb x hx => ?_
-  refine BinderSet.row_keeps reach run res point body atNode ?_ ?_ ?_
+  refine BinderSet.row_keeps reach run res point body atNode ?_ (fun _ eq => nomatch eq) ?_ ?_
   · obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
     intro s'
-    simp only [Realized.rootTy, stackRootTy]
+    simp only [SeqRun.rootTy, stackRootTy]
     cases hf : st.frames.find? (·.act == k.act) with
     | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hf k (sub k hk))
     | some y =>
@@ -204,13 +204,14 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
     rw [body] at hb
     obtain rfl := Option.some.inj hb
     exact name ▸ hx
-  · intro y eq e he p q begins
-    exact quiet k hk (Root.binding.inj eq).1 y p q (begins ▸ he)
+  · intro y eq e he begun
+    obtain ⟨z, p, q, _, begins, _⟩ := Ev.begin_of_begun begun
+    exact quiet k hk (Root.binding.inj eq).1 z p q (begins ▸ he)
 
 /-- A frame still waits as it must after the strand's row, where the row
 leaves its entry copies and what its valid references hold as they were. -/
 theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above : Frame P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (reach : R.Reached m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (same : SameMachine m.store u g.act)
     (holders : ∀ fn r b a, Waits R m g above fn r b a → ∀ z ∈ a.holders, z.invalid = none →
       u.root? (.binding g.act z.name) = m.store.root? (.binding g.act z.name))
@@ -234,7 +235,7 @@ statement binding that names the object. -/
 theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
     (h : R.rootTy gs m.store (.state o) = some u) :
     StatementBindings.BinderNames R m o (some (u, .ref)) := by
-  simp only [Realized.rootTy, stackRootTy] at h
+  simp only [SeqRun.rootTy, stackRootTy] at h
   obtain ⟨k, hk, named⟩ := List.exists_of_findSome?_eq_some h
   cases hp : R.nodeOf k.point with
   | none => simp [hp] at named
@@ -247,7 +248,7 @@ theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.fram
       obtain ⟨x, found, decl⟩ := Option.bind_eq_some_iff.mp named
       have held := List.find?_some found
       refine ⟨k, b, x, ⟨st, mem, sub k hk, fn, j, hp, hb, List.mem_of_find?_eq_some found⟩,
-        beq_iff_eq.mp held, ?_⟩
+        ⟨[], beq_iff_eq.mp held⟩, ?_⟩
       split at decl
       · rename_i eq
         cases decl
@@ -256,12 +257,13 @@ theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.fram
 
 /-- A declared type the lower frames of a stack give a root is the one the
 whole stack gives it. -/
-theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+ st.frames) {r : Root} {u : Ty}
+theorem root_suffix_of_typed {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m)
+    (binders : StatementBindings.BindersTyped R m) (mem : st ∈ m.strands) (suf : gs <:+ st.frames) {r : Root} {u : Ty}
     (h : R.rootTy gs m.store r = some u) : R.rootTy st.frames m.store r = some u := by
   obtain ⟨pre, eq⟩ := suf
   cases r with
   | binding a x =>
-    simp only [Realized.rootTy, stackRootTy] at h ⊢
+    simp only [SeqRun.rootTy, stackRootTy] at h ⊢
     cases hf : gs.find? (·.act == a) with
     | none =>
       simp only [hf] at h
@@ -289,16 +291,20 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
     have bound := named_binder mem (fun k hk => by rw [← eq]; exact List.mem_append_right _ hk) h
     cases full : R.rootTy st.frames m.store (.state o) with
     | none =>
-      simp only [Realized.rootTy, stackRootTy] at full h
+      simp only [SeqRun.rootTy, stackRootTy] at full h
       rw [← eq, List.findSome?_append, h] at full
       simp at full
     | some v =>
       have other := named_binder mem (fun _ hk => hk) full
-      cases (StatementBindings.bindersTyped_reached reach).agree _ _ _ other bound
+      cases binders.agree _ _ _ other bound
       rfl
   | constant c => exact h
-  | frozen o => simp [Realized.rootTy, stackRootTy] at h
-  | word o => simp [Realized.rootTy, stackRootTy] at h
+  | frozen o => simp [SeqRun.rootTy, stackRootTy] at h
+  | word o => simp [SeqRun.rootTy, stackRootTy] at h
+
+theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+ st.frames) {r : Root} {u : Ty}
+    (h : R.rootTy gs m.store r = some u) : R.rootTy st.frames m.store r = some u :=
+  root_suffix_of_typed reach (StatementBindings.bindersTyped_reached reach) mem suf h
 
 /-- Of a place typed by the lower frames the whole stack gives the same type
 of its root. -/
@@ -325,7 +331,7 @@ end Types
 /-! ## The entry targets of a waiting frame -/
 
 section EntryTargets
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
   {s : StrandId} {st : Strand P} {f above g : Frame P} {rest : List (Frame P)}
 
 omit [Code C P] [DecidableEq Ty] in
@@ -352,7 +358,7 @@ theorem dead_apart {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m
 inside a place that is under one the frame above may write, or in a root the
 frames from `g` down do not name. -/
 theorem entry_protects {fn r : Nat} {b : Body Ty} {a : AState Ty} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (suf : (g :: rest) <:+ st.frames) (order : Order R (g :: rest))
+    (run : R.Running m s st f) (suf : (g :: rest) <:+ st.frames) (order : Order R (g :: rest))
     (waits : Waits R m g above fn r b a) {p : Place} (place : WaitingWrites.Apart R m id above (g :: rest) p)
     (apart : rowsApartHeld m.store b g.act = true) (wf : heldWellFormed m.store g.act = true)
     {x : String} (row : b.inRow x = true) {v : Held}
@@ -411,7 +417,7 @@ theorem respects (d : RowDone C P Ty) : Respects d (limits d) where
   kept _ h := h.2
   apart _ h := h.2
 
-theorem chain (d : RowDone C P Ty) : Chain (limits d) d.R.tc (startTy d.toRowContext) d.m.store d.store :=
+theorem chain (d : RowDone C P Ty) : Chain (limits d) d.R.tc (startTy d.toRowContext.toInput) d.m.store d.store :=
   final_chain (respects d)
 
 /-- A whole root the row's activation does not own is kept: it has no proper
@@ -431,27 +437,27 @@ theorem kept_of_apart (h : (limits d).apart q) : (limits d).kept q :=
 the row keeps it, it has a typed position, and it holds no value whose
 release does work unless it held it before. -/
 def Left (d : RowDone C P Ty) (q : Place) : Prop :=
-  (limits d).kept q ∧ (∃ t, typedAt d.R.tc d.m.store (startTy d.toRowContext) t q = true) ∧
+  (limits d).kept q ∧ (∃ t, typedAt d.R.tc d.m.store (startTy d.toRowContext.toInput) t q = true) ∧
     ((limits d).apart q ∨ ∀ v, d.store.get? q = some v → v.releaseWork = false)
 
-theorem Left.typed (h : Left d q) : ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext) t q = true := by
+theorem Left.typed (h : Left d q) : ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext.toInput) t q = true := by
   obtain ⟨kept, ⟨t, typed⟩, _⟩ := h
   exact ⟨t, (chain d).typed kept typed⟩
 
 /-- A root has the same declared type when the row ends, where the row begins no
 statement on a state. -/
 theorem end_types {x : Root} (state : ∀ o, x = .state o → d.node.beginsAtomic = false) :
-    d.R.rootTy d.st.frames d.store x = startTy d.toRowContext x := by
+    d.R.rootTy d.st.frames d.store x = startTy d.toRowContext.toInput x := by
   cases root : x with
-  | state o => exact congrFun (RowShares.boundary_types d.toRowContext (state o root) d.finalBoundary) _
+  | state o => exact congrFun (RowShares.boundary_types d.toRowContext.toInput (state o root) d.finalBoundary) _
   | _ => exact RowShares.rootTy_off_state d.R d.st.frames d.m.store d.store (fun _ h => by cases h)
 
 /-! ## A frame that waits below the running one -/
 
 /-- The locations of the state on entry to a node have no referent step in
 their known paths or below their targets. -/
-theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
-    (reach : R.Reached m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
+theorem state_paths {now : Prop} {R : SeqRun C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    {K : Machine P → Prop} (reach : R.ReachedOver now K m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
     ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved := by
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   have ins := Realized.ins_of_stateAt body state
@@ -581,7 +587,7 @@ theorem entry_kept (apart : rowsApartHeld d.m.store b g.act = true) (wf : heldWe
 /-- What a valid reference of the frame selects is kept, and so are the slots
 of its range's base. -/
 theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {w : RowSelection Ty}
-    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext) b z) :
+    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext.toInput) b z) :
     (∀ q ∈ w.targets, (limits d).kept q) ∧ ∀ q ∈ w.held.base, (limits d).kept (q.below [Layout.slots]) := by
   obtain ⟨root, targets, _, _, qualified, _⟩ := known
   obtain ⟨types, base⟩ := RowEditAccess.targets_typed targets qualified
@@ -674,7 +680,7 @@ a dependency of the variable selects has a key set's type, and no place the
 frame above writes structurally covers it. -/
 theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held} {ts : List Place}
     (root : d.m.store.root? (.binding g.act z.name) = some v) (ht : v.targets = some ts) {G : TargetMap}
-    (share : frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) {y : Place}
+    (share : frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a) {y : Place}
     (hy : y ∈ v.selectors) : (limits d).kept (y.below [Layout.slots]) := by
   obtain ⟨_, keys, passed⟩ := share
   have foot : Foot d.R (g :: rest) y.root :=
@@ -693,21 +699,21 @@ theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
 
 /-- A binding declared for a value has its declared type on the stack. -/
 theorem own_type {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) :
-    startTy d.toRowContext (.binding g.act x) = some t := by
+    startTy d.toRowContext.toInput (.binding g.act x) = some t := by
   refine root_suffix d.reached (strand (d := d)) h.suf ?_
-  simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl]
+  simp [SeqRun.rootTy, stackRootTy, h.waits.point, h.waits.body, decl]
 
 theorem own_typed {x : String} {t : Ty} (decl : b.decl? x = some (t, .own)) (s : Store) :
-    typedAt d.R.tc s (startTy d.toRowContext) t (Place.binding g.act x) = true := by
+    typedAt d.R.tc s (startTy d.toRowContext.toInput) t (Place.binding g.act x) = true := by
   simp [typedAt, Place.binding, h.own_type decl, typeUnder, Place.covers]
 
 /-- A binding declared for a value of a primitive type has no typed place
 strictly inside it. -/
 theorem primitive_whole {x : String} {u t : Ty} (decl : b.decl? x = some (u, .own))
     (prim : d.R.tc.primitive u = true) (root : q.root = .binding g.act x) {s : Store}
-    (typed : placeTyped d.R.tc s (startTy d.toRowContext) t q = true) : q = Place.binding g.act x := by
+    (typed : placeTyped d.R.tc s (startTy d.toRowContext.toInput) t q = true) : q = Place.binding g.act x := by
   have nc : ∀ c, q.root ≠ .constant c := fun c eq => by rw [root] at eq; cases eq
-  have address : RowEdit.Placed d.R.tc s (startTy d.toRowContext) q :=
+  have address : RowEdit.Placed d.R.tc s (startTy d.toRowContext.toInput) q :=
     (Bool.or_eq_true_iff.mp typed).imp (fun typed => ⟨t, CallFill.address_of_typed nc typed⟩) (wordPos_of_typed nc)
   have whole := CallFill.address_of_typed (fun c eq => by cases eq) (h.own_typed decl s)
   have no := RowEditAccess.primitive_no_placed prim whole address
@@ -726,7 +732,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
     (typed : typedAt d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t q = true) : Left d q := by
   have foot := dest_foot d.reached d.running h.suffix hq typed
   have out := h.outside foot
-  have typed' : typedAt d.R.tc d.m.store (startTy d.toRowContext) t q = true := by
+  have typed' : typedAt d.R.tc d.m.store (startTy d.toRowContext.toInput) t q = true := by
     rw [EntriesTyped.typedAt_root (suffix_root d.reached (strand (d := d)) h.suf typed)]
     exact typed
   by_cases prot : q ∈ protectedDest d.R.tc b g.act above.dests
@@ -750,7 +756,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
       · exact same
       · rw [ov_overlaps_of_root same] at over
         cases over
-    obtain ⟨o, mem, rfl, _⟩ := entry_hole d.toRowContext he writes selected []
+    obtain ⟨o, mem, rfl, _⟩ := entry_hole d.toRowContext.toInput he writes selected []
     have oroot : o.root = .binding g.act x :=
       (ov_covers_iff.mp (ov_covers_trans (ov_covers_below o _) cover)).1.symm.trans proot
     obtain ⟨t', fit, typedO⟩ := entry_end d mem
@@ -759,7 +765,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
     rw [same] at typedO fit
     have addressO := CallFill.address_of_typed (fun c eq => by cases eq)
       ((Bool.or_eq_true_iff.mp typedO).resolve_right (by
-        rw [show wordTyped d.R.tc d.store (startTy d.toRowContext) t' (Place.binding g.act x) = false from wordTyped_root]
+        rw [show wordTyped d.R.tc d.store (startTy d.toRowContext.toInput) t' (Place.binding g.act x) = false from wordTyped_root]
         simp))
     obtain rfl := Option.some.inj (addressO.symm.trans addressQ)
     have law := lawful d.toRowWhole
@@ -794,7 +800,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
     | true => exact (hit ⟨p, entry, nc, over⟩).elim
 
 /-- A valid reference is held by a binding that is not live. -/
-theorem holder_dead (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
+theorem holder_dead (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true)
     {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : z.name ∉ a.live := by
   obtain ⟨G, share⟩ := share
   obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
@@ -851,7 +857,7 @@ theorem paths {z : Holder Ty} (mem : z ∈ a.holders) {l : Loc Ty} (hl : l ∈ z
 /-- No edit of the row is in a binding a valid reference of the frame is read
 through. -/
 theorem still_read {z : Holder Ty} (mem : z ∈ a.holders) {w : RowSelection Ty}
-    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext) b z) :
+    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext.toInput) b z) :
     ∀ n ∈ readThrough z.name w.loc.root, (limits d).still (.binding g.act n) :=
   WaitingKept.still_read (fun _ ref => h.still (h.ref_dead ref))
     (fun _ q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
@@ -863,10 +869,10 @@ theorem resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l :=
 
 /-- What a valid reference of the frame selects it selects after the row as
 well. -/
-theorem known_after (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
+theorem known_after (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true)
     {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : ∃ w : RowSelection Ty,
-      w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext) b z ∧
-        w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d.toRowContext) b z := by
+      w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext.toInput) b z ∧
+        w.Known d.R.tc (d.R.val d.m g) g.act d.store (startTy d.toRowContext.toInput) b z := by
   obtain ⟨G, share⟩ := share
   obtain ⟨w, known, _⟩ := RowShares.witness_of_shared share mem valid
   obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
@@ -876,17 +882,17 @@ theorem known_after (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.sto
 
 /-- The edits of the row respect what the frame must keep. -/
 theorem carries (left : ∀ q ∈ L, Left d q)
-    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a)
+    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup)
-    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true) :
-    Carries (limits d) d.R.tc (d.R.val d.m g) (startTy d.toRowContext) (d.R.rootTy d.st.frames d.store) d.m.store d.store
+    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true) :
+    Carries (limits d) d.R.tc (d.R.val d.m g) (startTy d.toRowContext.toInput) (d.R.rootTy d.st.frames d.store) d.m.store d.store
       d.m.trace (d.m.afterRow d.strand d.store d.events).trace b g.act a L (d.ctl.pendingDest ++ L) := by
   obtain ⟨G, full⟩ := share
   have share := full.1
   unfold frameAgrees at old
   simp only [Bool.and_eq_true] at old
   obtain ⟨⟨⟨_, own⟩, ⟨rows, _⟩, wf⟩, _⟩ := old
-  have holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext) t q = true := fun q hq => (left q hq).typed
+  have holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext.toInput) t q = true := fun q hq => (left q hq).typed
   exact {
     law := lawful d.toRowWhole
     chain := chain d
@@ -946,9 +952,9 @@ theorem carries (left : ∀ q ∈ L, Left d q)
 /-- The frame agrees with its state after the row, but at the places written
 later. -/
 theorem agrees (left : ∀ q ∈ L, Left d q)
-    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a)
+    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup)
-    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true) :
+    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store (d.m.afterRow d.strand d.store d.events).trace
       (d.R.rootTy d.st.frames d.store) b g.act (d.ctl.pendingDest ++ L) [] a = true :=
   (h.carries left share nd old).agrees old
@@ -958,7 +964,7 @@ theorem agrees (left : ∀ q ∈ L, Left d q)
 /-- No valid reference of the frame selects a place strictly inside one the
 row's control writes later. -/
 theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {w : RowSelection Ty}
-    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext) b z) (hq : q ∈ d.ctl.pendingDest) :
+    (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext.toInput) b z) (hq : q ∈ d.ctl.pendingDest) :
     w.held.selectsInside q = false := by
   obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
   obtain ⟨root, targets, _, _, qualified, _⟩ := known
@@ -1036,7 +1042,7 @@ theorem position (hq : q ∈ above.dests) {t : Ty}
 /-- The frame still protects its references and return places for the frames
 above it. -/
 theorem pending {holes : List Place}
-    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
+    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true)
     (old : d.R.PendingHeld d.m g rest (holes ++ above.dests) above) :
     (d.R.valuedAt d.m).PendingHeld (d.m.afterRow d.strand d.store d.events) g rest
       (d.ctl.pendingDest ++ holes ++ above.dests) above := by

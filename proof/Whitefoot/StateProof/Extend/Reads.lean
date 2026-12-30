@@ -208,6 +208,21 @@ theorem rangeSource_has {st : State σ} (w : WF st) (root : String) {ref : Strin
         rw [this]
     exact has_of_isVal (projectionOf_isVal w hp)
 
+theorem plainSource_spec {st : State σ} {root ver : String} {src : RangeSource} (h : st.plainSource root ver = some src) :
+    ∃ c ty, st.projectionOf root = some c ∧ st.tyOf ver = some ty ∧ (σ.entryElement ty).isSome = true ∧
+      src = st.rangeSource root c := by
+  unfold State.plainSource at h
+  obtain ⟨c, projection, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨ty, typed, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, view, h⟩ := Option.bind_eq_some_iff.1 h
+  exact ⟨c, ty, projection, typed, of_guard_some view, (Option.some.inj h).symm⟩
+
+theorem plainSource_has {st : State σ} (w : WF st) {root ver : String} {src : RangeSource}
+    (h : st.plainSource root ver = some src) : ∀ y ∈ src.operands, st.has y = true := by
+  obtain ⟨c, _, projection, _, _, rfl⟩ := plainSource_spec h
+  have known : st.has c = true := has_of_isVal (projectionOf_isVal w projection)
+  exact rangeSource_has w root (by rw [w.canon known]; exact known)
+
 theorem readInto_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath}
     (hn : ∀ ver, st.rootVer root = some ver → ReadName st name ver path)
     (hq : st.projectionOf root = none ∨ name.startsWith "v " = false)
@@ -296,9 +311,8 @@ theorem rel_factOk {st : State σ} (id : String) {r : Rel} (src : FactSource) (h
 
 theorem measureRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x : String} (m : String)
     (hx : st.isVal (st.canon x) = true) (hf : st.aliases.lookup name = none) (hc : (σ.constant name).isNone = true)
-    (hnv : name.startsWith "v " = false) (hv : st.has name = true → st.isVal name = true) :
-    Reads st (st.measureRead name x m) name True := by
-  have hcc : st.canon (st.canon x) = st.canon x := w.canon (has_of_isVal hx)
+    (hnv : name.startsWith "v " = false) (hv : st.has name = true → st.isVal name = true) (linked := true) :
+    Reads st (st.measureRead name x m linked) name True := by
   unfold State.measureRead
   dsimp only
   obtain ⟨n, sv, hnode, _⟩ := isVal_iff.1 hx
@@ -311,20 +325,21 @@ theorem measureRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x :
     exact has_of_isVal hx
   have hname : (st.addValue name (.measure (st.canon x) m) (σ.int 64 false)).isVal name = true := addValue_isVal hv
   have hx1 := h1.quiet.adds.kept.isVal hx
-  have hform := termOf_form (st.addValue name (.measure (st.canon x) m) (σ.int 64 false)) (st.canon x)
-  have hcan : (st.addValue name (.measure (st.canon x) m) (σ.int 64 false)).canon (st.canon x) = st.canon x := by
-    rw [addValue_canon, hcc]
   have h2 := factsWF_foldl h1.wf
-    (σ.measureFacts n.ty m ((st.addValue name (.measure (st.canon x) m) (σ.int 64 false)).termOf (st.canon x))
+    (σ.readFacts linked n.ty m (.name (st.canon x))
       (.name name)).zipIdx
     (g := fun (st : State σ) ((f, i) : Rel × Nat) => st.addFact s!"{name}:measure{i}" [] (.rel f) .measure)
     fun s hs ws a ha => by
       obtain ⟨f, i⟩ := a
-      have hmem := mem_of_mem_zipIdx ha
+      have hmem : f ∈ σ.fullMeasureFacts n.ty m (.name (st.canon x)) (.name name) := by
+        have mem := mem_of_mem_zipIdx ha
+        cases linked
+        · exact List.mem_append_left _ mem
+        · exact mem
       refine addFact_wf ws _ _ _ _ _ (rel_factOk _ _ ?_ fun y hy => ?_)
-      · exact hl.measure_facts_stable _ _ _ _ hform.1 rfl f hmem
+      · exact hl.measure_facts_stable n.ty m (.name (st.canon x)) (.name name) rfl rfl f hmem
       · rcases hl.measure_facts_names _ _ _ _ f hmem y hy with h | h
-        · rw [hform.2 y h, hcan]
+        · rw [name_names h]
           exact hs.kept.isVal hx1
         · rw [name_names h]
           exact hs.kept.isVal hname

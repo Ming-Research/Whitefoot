@@ -7,12 +7,12 @@ import Whitefoot.DescribeProof.KnownReferents.Scopes
 # A match keeps fixed references (part L8, #2193)
 
 An arm binds payloads, never a whole referent. On a consuming match
-the write follows the payload reads and precedes the declarations.
+the final write waits until after the payloads have been read.
 -/
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (matched matched_back matched_kind stmt_derived)
+open RootTypes (matched matched_back stmt_derived)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {consts : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove}
@@ -24,7 +24,7 @@ def ArmClear (F : Fixes) (s : Tree) (pos : SPos) : Prop :=
 theorem arm_clear (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
     (hs : stmtAt f.body q = some s0) (b : RootTypes.Back s0 m s)
     (kind : (testKind? s).getD s.prod = "match_stmt") : ArmClear (sourceFixes sp f) s q := by
-  have kind := matched_kind kind
+  have kind := RootTypes.matched_kind kind
   have D := stmt_derived reads hf hs
   obtain ⟨plain, _, _, _, prod, kids, _⟩ := matched_back b (RootTypes.root_of D) kind
   have orig : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match" := by
@@ -69,9 +69,8 @@ theorem walks_pairs {before after : List (Act σ)} {pairs : List (Act σ × Act 
     obtain ⟨l, hl, rfl⟩ := List.mem_map.1 ha
     exact (each l hl).2
 
-theorem arm_walks {after : List (Act σ)} {opt : Option (Matched σ)} (safe : Formed.Gives opt (MatchOK F))
-    (clear : ArmClear F s q) (u : Walks F after)
-    (step : RootTypes.ArmStep s q v after opt as) : Walks F as := by
+theorem arm_walks {opt : Option (Matched σ)} (safe : Formed.Gives opt (MatchOK F))
+    (clear : ArmClear F s q) {after : List (Act σ)} (u : Walks F after) (step : RootTypes.ArmStep s q v opt after as) : Walks F as := by
   obtain ⟨a, k, _, _, ha, rfl | ⟨x, _, _, takes, hx, _, rfl, all⟩⟩ := step
   · exact .calm trivial u
   have ok := safe x hx

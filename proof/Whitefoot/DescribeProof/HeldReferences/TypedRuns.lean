@@ -85,7 +85,7 @@ theorem typed_formRange (laws : StateLaws σ) (wf : S.WellFormed = true)
   obtain ⟨_, ver, _, _, _, _, _, _, hr, _, _, _, _, _, own, _, _, refers, _, captured⟩ :=
     rangeAt_parts taken.2.2.1
   have node : (S.perform (.formRange name len root path t sel e)).node? name = some ⟨name, .val (.ref
-      [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none⟩]), t⟩ := by
+      [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩]), t⟩ := by
     show (S.formRange name len root path t sel (S.canonTerm e)).node? name = _
     unfold State.formRange
     rw [hr]
@@ -99,17 +99,32 @@ theorem typed_formRange (laws : StateLaws σ) (wf : S.WellFormed = true)
 /-- All acts preserving the arrival, including the ones that introduce
 a new reference name. -/
 theorem typed_quiet_act (laws : StateLaws σ) (wf : S.WellFormed = true) (params : FormalTypes S)
-    {act : Act σ} (formed : act.formedIn S = true) (quiet : act.quiet = true) (kept : ActKept S made act)
-    (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {act : Act σ} (formed : act.formedIn S = true) (coded : Coded S act) (quiet : act.quiet = true)
+    (kept : ActKept S made act) (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
     (taken : ActTaken σ S v a b act) (output : ActOutput S act v w)
     (coverT : CoversUnder σ (S.perform act) b w) :
     TypedWith (S.perform act) w b (madeNext S made act) := by
   cases act with
   | read => exact typed_read laws wf formed cover lasts was taken output
   | form => exact typed_form laws wf params formed cover lasts was taken output coverT
-  | refPart => exact typed_refPart laws wf formed kept cover lasts was taken output coverT
+  | refPart => exact typed_refPart laws wf formed coded kept cover lasts was taken output coverT
   | slice => exact typed_slice laws wf formed lasts was taken output
   | formRange => exact typed_formRange laws wf formed lasts was taken output
+  | entries name len map set t e =>
+    have ok := formed
+    simp only [Act.formedIn, Bool.and_eq_true] at ok
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := ok
+    obtain ⟨_, _, _, _, _, _, refers, _, _, _, _, _, captured, own, _⟩ := mapEntriesAt_parts taken.2.2
+    have node : (S.perform (.entries name len map set t e)).node? name = some ⟨name, .val (.ref
+        ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
+      RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+    refine typed_run laws wf formed rfl lasts was taken output rfl node ?_ own refers
+      (EntryArguments.there_of_captured captured)
+    intro tg mem
+    obtain ⟨_, _, eq⟩ := List.mem_filterMap.1 mem
+    unfold State.entriesTarget at eq
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+    rfl
   | _ =>
     refine typed_quiet laws wf formed quiet lasts was taken output ?_
     intro _ eq

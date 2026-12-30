@@ -111,6 +111,8 @@ structure Env (σ : StateSetting) where
   vers : List VerKey := []
   keys : List Key := []
   doms : List (DomKey σ) := []
+  /-- Measures read by the premises of this obligation. -/
+  premiseMeasures : List (Term × String) := []
 
 /-- The first number of a range clause's own atoms, above every atom a list
 numbers. -/
@@ -669,28 +671,6 @@ def measuresIn (ts : List Term) : List (Term × String) :=
     | .measure u m => some (u, m)
     | _ => none
 
-/-- What the Measures cell states of a measure of a term, which is none of a
-referent's. -/
-def measureRels (σ : StateSetting) (tyOf : String → Option σ.Ty) (p : Term × String) : List Rel :=
-  match p.1, typeOf σ.toRelSetting tyOf p.1 with
-  | .deref _, _ | .entry _, _ => []
-  | t, some ty => σ.measureFacts ty p.2 t (.measure t p.2)
-  | _, none => []
-
-/-- The measures reached from `todo`: each, and those the relations its cell
-states read, until no new one appears. -/
-def measureClosure (σ : StateSetting) (tyOf : String → Option σ.Ty) :
-    Nat → List (Term × String) → List (Term × String) → List (Term × String)
-  | 0, seen, _ => seen
-  | _, seen, [] => seen
-  | n + 1, seen, p :: todo =>
-    if seen.any fun q => q.1.beq p.1 && q.2 == p.2 then measureClosure σ tyOf n seen todo
-    else measureClosure σ tyOf n (seen ++ [p]) (todo ++ measuresIn ((measureRels σ tyOf p).flatMap Rel.reads))
-
-/-- The measures the relations read, with those their cells name. -/
-def measuresOf (σ : StateSetting) (tyOf : String → Option σ.Ty) (rs : List Rel) : List (Term × String) :=
-  measureClosure σ tyOf 256 [] (measuresIn (rs.flatMap Rel.reads))
-
 /-- A form with no translation is left out. -/
 def skip {α : Type} : Tr σ α → Tr σ (Option α)
   | .ok a => .ok (some a)
@@ -703,6 +683,74 @@ def skipAll {α β : Type} (f : α → Tr σ β) : List α → Tr σ (List β)
     let y ← skip (f x)
     let ys ← skipAll f xs
     return y.toList ++ ys
+
+/-- One visit retains the translation for the goal's needs and range.
+Its relations both determine the next reads and supply the facts. -/
+structure MeasureVisit (σ : StateSetting) where
+  result : Option (Res σ)
+  rels : List Rel
+
+def measureRels (σ : StateSetting) (tyOf : String → Option σ.Ty) (p : Term × String)
+    (linked : Bool) : List Rel :=
+  match p.1, typeOf σ.toRelSetting tyOf p.1 with
+  | .deref _, _ | .entry _, _ => []
+  | t, some ty => σ.readFacts linked ty p.2 t (.measure t p.2)
+  | _, none => []
+
+def visitMeasure (E : Env σ) (C : Ctx) (p : Term × String) : Tr σ (MeasureVisit σ) := do
+  let r ← skip (termTr E C (.measure p.1 p.2))
+  return ⟨r, measureRels σ (E.typeName C) p (r.any (·.typed))⟩
+
+abbrev MeasureKey := Term × String
+
+def MeasureVisit.next (v : MeasureVisit σ) := measuresIn (v.rels.flatMap Rel.reads)
+
+/-- Skip duplicates before asking for a translation. A recoverable miss
+returns to settle, which restarts this walk with the extended environment. -/
+def measureClosure (visit : MeasureKey → Tr σ (MeasureVisit σ)) :
+    Nat → List MeasureKey → List MeasureKey → Tr σ (List (MeasureKey × MeasureVisit σ))
+  | 0, _, _ => .ok []
+  | _, _, [] => .ok []
+  | n + 1, seen, p :: todo =>
+    if seen.any fun q => q.1.beq p.1 && q.2 == p.2 then measureClosure visit n seen todo
+    else do
+      let v ← visit p
+      let rest ← measureClosure visit n (p :: seen) (todo ++ v.next)
+      return (p, v) :: rest
+
+/-- A relation repeats the base in formation's form, including the
+measures in its indices. They need their own cells even if the initial
+queue mentions only the outer selection. -/
+def measureBases (t : Term) : List Term :=
+  t :: t.norm :: (measuresIn t.reads).map Prod.fst
+
+def linkCount : MeasureLink → Nat
+  | .none => 0
+  | .capacity => 1
+  | .pages => 3
+
+/-- Each link comparison repeats the base's reads in both operands. -/
+def measureCost (σ : StateSetting) (ty : σ.Ty) (t : Term) (m : String) : Nat :=
+  let literal := σ.measureFacts ty m t (.measure t m)
+  (measuresIn (literal.flatMap Rel.reads)).length +
+    linkCount (σ.measureLink ty m) * 2 * ((measuresIn t.reads).length + 1)
+
+/-- Reserve the reads of each declared cell once per distinct base,
+independently of which links the current translation can justify. -/
+def measureBudget (σ : StateSetting) (baseType : Term → Option σ.Ty) (todo : List MeasureKey) :
+    List (MeasureKey × Nat) :=
+  let bases := (todo.flatMap fun p => measureBases p.1).foldl (init := ([] : List Term)) fun seen t =>
+    if seen.any (·.beq t) then seen else t :: seen
+  bases.flatMap fun t =>
+    match baseType t with
+    | none => []
+    | some ty => (σ.partMeasures ty).map fun m => ((t, m), measureCost σ ty t m)
+
+def measureWork (σ : StateSetting) (baseType : Term → Option σ.Ty) (todo : List MeasureKey) : Nat :=
+  todo.length + ((measureBudget σ baseType todo).map Prod.snd).sum
+
+def allMeasures (E : Env σ) (C : Ctx) (todo : List MeasureKey) :=
+  measureClosure (visitMeasure E C) (measureWork σ (typeOf σ.toRelSetting (E.typeName C)) todo) [] todo
 
 /-! ## Facts -/
 
@@ -791,7 +839,8 @@ def trueTr (E : Env σ) (C : Ctx) : Rel → Tr σ (List Lit)
 what the Measures cells state of the measures it reads. -/
 def relFacts (E : Env σ) (C : Ctx) (r : Rel) : Tr σ (List Lit) := do
   let ls ← trueTr E C r
-  let ms ← skipAll (relTr E C) ((measuresOf σ (E.typeName C) [r]).flatMap (measureRels σ (E.typeName C)))
+  let visits ← allMeasures E C (measuresIn ([r].flatMap Rel.reads))
+  let ms ← skipAll (relTr E C) (visits.flatMap fun v => v.2.rels)
   return ls ++ ms.map (·.lit)
 
 /-- A fact's condition and what it states under it, a relation alone. -/
@@ -1997,17 +2046,20 @@ def typedFacts (E : Env σ) : Tr σ (List Lit) := do
 /-- What the Measures cells and a measure's type state of the measures of
 `todo` and those reached from them, each where the measure has a value. -/
 def measureFactsTr (E : Env σ) (todo : List (Term × String)) : Tr σ (List Lit) := do
+  let visits ← allMeasures E { needs := true } todo
   let ls ← skipAll (fun p => do
-    let r ← termTr E { needs := true } (.measure p.1 p.2)
+    let r ← match p.2.result with
+      | some r => (Except.ok r : Tr σ (Res σ))
+      | none => .error .none
     let e ← r.num E {}
     match r.need with
     | none => .error .none
     | some ds => do
-      let rs ← skipAll (relTr E {}) (measureRels σ (E.typeName {}) p)
+      let rs ← skipAll (relTr E {}) p.2.rels
       let ends := match σ.range (σ.int 64 false) with
         | some (lo, hi) => if r.typed then [Lit.le (Affine.ofConst lo - e), Lit.le (e - Affine.ofConst hi)] else []
         | none => []
-      return (ends ++ rs.map (·.lit)).map (under ds)) (measureClosure σ (E.typeName {}) 256 [] todo)
+      return (ends ++ rs.map (·.lit)).map (under ds)) visits
   return ls.flatten
 
 /-- The reads of a clause that name none of its bound variables. -/
@@ -2015,17 +2067,30 @@ def closedReads (c : RangeClause) : List Term :=
   ((c.binders.flatMap fun b => b.lo.reads ++ b.hi.reads) ++ (c.guards ++ c.concl).flatMap Rel.reads).filter
     fun t => t.names.all fun x => !c.binders.any (·.var == x)
 
+/-- The definedness of a subscript reads the base length even when
+the written term has no measure selection. In a premise these facts
+remain conditional on the measured term being defined, just as for
+the goal (`measureFactsTr`). -/
+def neededMeasures (ts : List Term) : List (Term × String) :=
+  measuresIn ts ++ ts.filterMap fun
+    | .index t _ => some (t, "len")
+    | _ => none
+
+def premiseReads : Stated → List Term
+  | .rel r => r.reads
+  | .range c => closedReads c
+
 /-- An obligation as a goal, with the facts it brings. `shown` says that a
 clause's ranges are known to have values. -/
 def goalTr (E : Env σ) (shown : Bool) : Stated → Tr σ (Goal × List Lit)
   | .rel r => do
     let x ← relTr E { needs := true } r
     let ds ← needOf x
-    let ms ← measureFactsTr E (measuresIn r.reads)
+    let ms ← measureFactsTr E (neededMeasures r.reads ++ E.premiseMeasures)
     return (.rel (Der.bandAll (ds ++ [x.lit])), x.facts ++ ms)
   | .range c => do
     let s ← clauseTr E [] true shown [] c
-    let ms ← measureFactsTr E (measuresIn (closedReads c))
+    let ms ← measureFactsTr E (neededMeasures (closedReads c) ++ E.premiseMeasures)
     if readsOrdered s then return (.clause s, ms) else .error .none
 
 /-! ## The problem -/
@@ -2397,7 +2462,8 @@ def Env.sound (E : Env σ) : Bool :=
 
 def envOf (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
     (goal : Stated) : Env σ :=
-  let E : Env σ := { st, typed, made }
+  let ps := (facts.drop st.facts.length).map (·.stated) ++ held
+  let E : Env σ := { st, typed, made, premiseMeasures := neededMeasures (ps.flatMap premiseReads) }
   ((E.fill facts held shown goal).fill facts held shown goal).fill facts held shown goal
 
 def _root_.Kernel.Stated.isRel : Stated → Bool

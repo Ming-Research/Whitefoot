@@ -87,6 +87,11 @@ theorem targetAt_same {A B : State σ} {u w : SValuation} {s : Store} {t : RefTa
       (A.rangeSource t.root "").versionPath x g q := by
     intro x g q
     simp only [RangeSource.versionPath, State.rangeSource, proj]
+  have projected : (A.projectionOf t.root).bind (contentIn (evalAll σ w B)) =
+      (A.projectionOf t.root).bind (contentIn (evalAll σ u A)) := by
+    cases hc : A.projectionOf t.root with
+    | none => rfl
+    | some c => exact parent c hc
   unfold targetAt
   dsimp only [Id.run, pure, bind]
   cases hc : t.capture with
@@ -96,7 +101,9 @@ theorem targetAt_same {A B : State σ} {u w : SValuation} {s : Store} {t : RefTa
     have h2 : ∀ (ty : σ.Ty) (g : Held), selectedPlace σ s (contentIndex (evalAll σ w B)) ty g below =
         selectedPlace σ s (contentIndex (evalAll σ u A)) ty g below :=
       fun _ _ => selectedPlace_congr fun y hy => idx y (taken y (List.mem_append_left _ hy)).1
-    simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver, h1.1, h1.2, h2]
+    simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver, h1.1, h1.2, h2, projected]
+    simp only [RangeSource.number, RangeSource.stored, State.rangeSource, proj]
+    rfl
   | _ => simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver]
 
 /-- What a target and a reference to it read of a state and a valuation is one in two:

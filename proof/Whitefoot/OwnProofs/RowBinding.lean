@@ -298,7 +298,7 @@ theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row P}
 
 /-- Proofs about the store across an interval can follow the actual access
 at each index. The first and last observations may be at event boundaries. -/
-theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
+theorem root_interval {C P : Type} [Code C P] (d : RowInput C P Ty)
     {start count : Nat} {s : Store} {root : Root}
     (begin : d.snapshot start = some s) (within : start + count ≤ (RowEvent.accesses d.events).length)
     (kept : ∀ x : RowAccess d.toRowRun, start ≤ (RowEvent.accesses x.prior).length →
@@ -368,7 +368,7 @@ private theorem unique_index {xs : List String} (unique : xs.Nodup) {i j : Nat} 
 
 section Event
 
-variable {C P : Type} [Code C P] {d : RowContext C P Ty}
+variable {C P : Type} [Code C P] {d : RowInput C P Ty}
 
 private theorem same_access_stores (x y : RowAccess d.toRowRun)
     (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length) :
@@ -1282,7 +1282,7 @@ theorem source_marked_here {c : Ctx Ty} {val : Valuation} {entry s : Store} {act
 
 section Conclusion
 
-variable {C P : Type} [Code C P] {d : RowContext C P Ty}
+variable {C P : Type} [Code C P] {d : RowInput C P Ty}
 
 /-- The reference variable an event binds is declared as one. -/
 theorem binding_declared {d : RowRun C P Ty} {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
@@ -1321,7 +1321,7 @@ theorem binding_untyped {e : Ev Ty} {s : Store} {name : String} (ev : e ∈ d.no
     (member : name ∈ e.boundRefs) : d.R.rootTy d.st.frames s (.binding d.f.act name) = none := by
   obtain ⟨t, decl⟩ := binding_declared (d := d.toRowRun) ev member
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
-  simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, decl]
+  simp [SeqRun.rootTy, stackRootTy, frames, d.point, d.body, decl]
 
 private theorem binding_user_name {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : machineName name = false := by
@@ -1333,15 +1333,19 @@ private theorem binding_user_name {e : Ev Ty} {name : String} (ev : e ∈ d.node
   simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 name (List.mem_append.mpr (.inr h))
 
 /-- The program's atomic binders are distinct from the references bound by any event. -/
-theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
-    (member : name ∈ e.boundRefs) : name ∉ d.b.atomicBinders := by
-  have form := d.reached.1.2.1
+theorem binder_not_atomic_run {row : RowRun C P Ty} {e : Ev Ty} {name : String} (ev : e ∈ row.node.evs)
+    (member : name ∈ e.boundRefs) : name ∉ row.b.atomicBinders := by
+  have form := row.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
-  have shape := List.all_eq_true.mp form.2.2.1 d.b (List.mem_of_getElem? d.body)
+  have shape := List.all_eq_true.mp form.2.2.1 row.b (List.mem_of_getElem? row.body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
-  have node := List.all_eq_true.mp shape.1.1.2 d.whole (List.mem_of_getElem? d.atWhole)
-  have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (d.mem_whole ev))).2
+  have node := List.all_eq_true.mp shape.1.1.2 row.whole (List.mem_of_getElem? row.atWhole)
+  have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (row.mem_whole ev))).2
   simpa using List.all_eq_true.mp check name member
+
+theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
+    (member : name ∈ e.boundRefs) : name ∉ d.b.atomicBinders :=
+  binder_not_atomic_run (row := d.toRowRun) ev member
 
 /-- A root at an object's state is at the binding of an atomic statement of
 the body. -/
@@ -1353,9 +1357,9 @@ private theorem event_state_root {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn 
   have typed := (callsTyped_at calls body hn he).1
   cases e <;> try exact True.intro
   case atomicBegin x p guard =>
-    intro name eq
+    intro y named name eq
     cases eq
-    exact List.mem_flatMap.mpr ⟨node, hn, List.mem_filterMap.mpr ⟨_, he, rfl⟩⟩
+    exact Body.mem_atomicBinders.mpr ⟨node, hn, _, he, named⟩
   case selectRef p v bs =>
     have check := (Bool.and_eq_true_iff.mp typed).2
     split at check
@@ -1483,7 +1487,7 @@ theorem root_types_kept {e : Ev Ty} {s u : Store} (ev : e ∈ d.node.evs)
   funext r
   cases r <;> try rfl
   case state o =>
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     apply findSome_eq
     intro g hg
     cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with
@@ -1693,7 +1697,7 @@ theorem fresh_suffix {c : Ctx Ty} {val : Valuation} {entry s : Store}
 /-- Compare a freshly resolved operand against the common target map
 at its event boundary. Here the execution supplies the preceding
 reference records directly, including bindings made in this node. -/
-theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
+theorem boundary_selection {C P : Type} [Code C P] {d : RowInput C P Ty}
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel}
     {G : TargetMap} {a : AState Ty} (cut : d.boundary pre s prior)
     (good : Joins.Good (fun _ => True) a)
@@ -1712,7 +1716,7 @@ theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
 
 /-- Before a fresh operand, the execution's reference records agree
 with the holder that the boundary witness selects. -/
-theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
+theorem bound_lookup {C P : Type} [Code C P] {d : RowInput C P Ty}
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {name : String} {sel : Sel}
     (cut : d.boundary pre s prior)
     (held : (s.root? (.binding d.f.act name)).bind Held.sel? = some sel) :
@@ -1728,7 +1732,7 @@ theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
 
 /-- A captured lookup at any event boundary agrees with a reference
 held there. The name need not have a binding event in this node. -/
-theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
+theorem boundary_lookup {C P : Type} [Code C P] {d : RowInput C P Ty}
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {name : String} {sel : Sel}
     (cut : d.boundary pre s prior)
     (held : (s.root? (.binding d.f.act name)).bind Held.sel? = some sel) :
@@ -1757,14 +1761,14 @@ theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
     obtain ⟨tail, eq⟩ := cut.1
     rw [← eq, List.flatMap_append]
     exact List.mem_append_left _ within
-  rw [← ((rowPrefixBindings C P Ty d).2 pre s prior cut).1 name written]
+  rw [← d.toRowRun.written_lookup (x := name) cut written]
   exact bound_lookup (d := d) cut held
 
 end Records
 
 section Binding
 
-variable {C P : Type} [Code C P] {d : RowContext C P Ty}
+variable {C P : Type} [Code C P] {d : RowInput C P Ty}
 
 private theorem event_formed {e : Ev Ty} (he : e ∈ d.node.evs) : e.referentFormed d.context = true := by
   have allowed := d.toRowRun.binding_formed
@@ -2061,7 +2065,7 @@ private theorem binding_finish {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {p
   exact witness.finish same roots decl layout mem stored
 
 /-- The coherent witness after a binding event for one new holder. -/
-private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior later : List RowEvent}
+theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior later : List RowEvent}
     {G : TargetMap} {holder : Holder Ty}
     (before : d.boundary pre s prior) (after : d.boundary (pre ++ [e]) u later)
     (forms : d.formations pre e s prior) (records : d.sourceRecords)
@@ -2188,7 +2192,7 @@ end Binding
 theorem rowBindingShares : RowBindingShares := by
   intro distinct C P Ty instCode instEq d pre e s s' prior later G
   intro val a before after _ forms shared h member _ bound
-  exact binding_witness before after forms (rowPrefixBindings C P Ty d).1 shared member bound
+  exact binding_witness (d := d.toInput) before after forms d.toRowRun.source_records shared member bound
     (distinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running)
 
 end RowBinding

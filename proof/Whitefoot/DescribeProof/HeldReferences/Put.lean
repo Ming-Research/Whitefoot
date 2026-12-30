@@ -23,7 +23,8 @@ variable {σ : StateSetting}
 
 /-- The kinds that no path gives a known place. -/
 def SaysNothing : NodeKind → Prop
-  | .ver (.slots ..) | .ver .base | .ver (.cond ..) => True
+  | .ver (.region ..) | .ver (.stored ..) => True
+  | .ver (.slots ..) | .ver .base | .ver (.cond ..) | .ver (.header ..) => True
   | .ver (.write _ place w) => ¬ (place = [] ∧ ∃ x, w = .value x)
   | _ => False
 
@@ -53,10 +54,10 @@ theorem unknown_of_kind {T : State σ} (wT : T.WellFormed = true) {n : SNode σ}
       | slots _ _ _ _ => rfl
       | cond _ _ _ _ => rfl
       | value _ => cases nothing
-      | region _ _ _ _ => cases nothing
-      | stored _ _ _ _ => cases nothing
+      | region _ _ _ _ => rfl
+      | stored _ _ _ _ => rfl
       | joined _ _ => cases nothing
-      | header _ _ _ => cases nothing
+      | header _ _ _ => rfl
 
 /-! ## What a write spares -/
 
@@ -117,7 +118,8 @@ def Bound (σ : StateSetting) (T : State σ) (w : SValuation) (s : Store) (B : P
     Prop :=
   (∀ n old y, T.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))) ∧
   (T.placesKnown ver = false ∨ ∀ t, T.tyOf ver = some t → (σ.referent t).isSome = true →
-    (T.formal? r = none ∧ referentBinding r = none) ∧ Tracked σ T w s B ver ∧ ∀ x, contentIn (evalAll σ w T) ver ≠ some (.owned x))
+    (T.formal? r = none ∧ referentBinding r = none) ∧ Tracked σ T w s B ver ∧
+      (∀ x, contentIn (evalAll σ w T) ver ≠ some (.owned x)) ∧ (contentIn (evalAll σ w T) ver).isSome = true)
 
 theorem valid_kept {st : State σ} {a b : ArrivalAt σ} {skip : String → Place → Bool} {ev : InvEv Place Root}
     (hist : validAfter st a b skip ev = true) {r ver : String} (mem : (r, ver) ∈ st.roots) {q : Place}
@@ -201,7 +203,7 @@ theorem alive_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = tr
   · intro r ver mem
     rcases roots r ver mem with ⟨old, _⟩ | ⟨_, ⟨old, root, typed⟩, plain, bound⟩
     · exact .inl ⟨old, by rw [places], formals r, fun q ty _ _ empty one => spot q ty empty one⟩
-    · refine .inr ⟨?_, ?_, ?_, ?_, plain, .inl ⟨old, root, typed, by rw [places], formals r⟩⟩
+    · refine .inr ⟨?_, ?_, ?_, ?_, plain, .inl ⟨old, root, typed, by rw [places], formals r⟩, ?_⟩
       · intro formal q ty at_ typed'
         rw [formals r] at formal
         rw [places] at at_
@@ -216,12 +218,17 @@ theorem alive_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = tr
         rcases bound with none_ | some_
         · rw [none_] at known
           cases known
-        · exact (some_ t typed' ref).2.2
+        · exact (some_ t typed' ref).2.2.1
       · intro t formal typed' ref
         rcases bound with none_ | some_
         · exact none_
         · rw [(some_ t typed' ref).1.1, (some_ t typed' ref).1.2] at formal
           rcases formal with formal | formal <;> cases formal
+      · intro t typed' ref known
+        rcases bound with none_ | some_
+        · rw [none_] at known
+          cases known
+        · exact (some_ t typed' ref).2.2.2
 
 end HeldReferences
 end DescribeProof

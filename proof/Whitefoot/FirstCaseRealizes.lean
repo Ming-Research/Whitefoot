@@ -1,6 +1,6 @@
 import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseProof.Fixed
-import Whitefoot.OwnProofs.WalkOrder
+import Whitefoot.OwnProofs.MemberConclusions
 
 /-!
 # The first case's generated code realizes its program
@@ -85,11 +85,12 @@ theorem firstCase_creationTypes : firstCaseBodies.creationTypes = ["u64"] := by
 node shares. -/
 theorem firstCase_creationsWalk (env : Env) :
     CreationsWalkTheirType firstCaseCode env firstCaseCells firstCaseBodies firstCaseNodeOf := by
-  intro m s st f store evs k w v d n run ok
+  intro m s st f store evs k w v d n ⟨run, _⟩ ok
   have hx := walk_live_node firstCase_walk (fun x h => (firstCaseNode_realized x h).1)
     (reaches_unordered run.1) run.2.1
-  obtain ⟨fn, j, hp, hstep, _⟩ := realizedAt_running firstCaseIns_eq (firstCaseNode_realized m hx).2.2 run
-  rw [ok] at hstep
+  obtain ⟨rest, frames⟩ := run.2.2.2.2.2
+  obtain ⟨fn, j, hp, hstep⟩ := stepRealizes_of_creation ok
+    (realizedAt_running firstCaseIns_eq (firstCaseNode_realized m hx).2.2 run frames)
   obtain ⟨b, node, x, src, t, hb, hn, he⟩ := share_of_created hstep
   have walk : w = firstCaseWalk :=
     own_execRow_finishes st.reach (sourceRowsFixed firstCaseCode (firstCase_walks _) f.point f.act) ok
@@ -121,6 +122,16 @@ theorem firstCase_realizes : FirstCaseRealizes := by
   change false = true at h
   contradiction
 
+/-- No type of the first case is a one-word cell's handle type. -/
+theorem firstCase_wordless : ∀ t, firstCaseCells.namesWord t = false := by
+  intro t
+  have none_ : (firstCaseCells.object t).any (·.1 == .word) = false := by
+    simp only [firstCaseCells]
+    split
+    · rfl
+    · split <;> rfl
+  rw [TypeCells.namesWord, none_, Bool.and_false]
+
 /-- Every machine an execution of the first case's generated code reaches
 meets the premises of the statements about runs. -/
 theorem firstCase_premises (env : Env) (m : Machine SourcePt)
@@ -129,11 +140,24 @@ theorem firstCase_premises (env : Env) (m : Machine SourcePt)
       (fun _ _ => firstCaseValues) m :=
   runPremises_of_walk firstCase_realizes firstCaseIns_eq firstCase_typedWalk firstCaseNode_realized
     firstCaseNode_live (fun _ _ h => (Bool.and_eq_true_iff.mp h).1)
-    (fun _ _ h => by simpa using (Bool.and_eq_true_iff.mp h).2) (fun _ _ _ => rfl) firstCase_consts env m hr
+    (fun _ _ h => by simpa using (Bool.and_eq_true_iff.mp h).2) (fun _ _ _ => rfl) firstCase_consts
+    (fun _ x _ _ => wordsThere_of_wordless firstCase_wordless x) env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstCaseRun (env : Env) : Realized SourceCodeK SourcePt String :=
   ⟨firstCaseCode, env, firstCaseCells, firstCaseNoFacts, firstCaseBodies, firstCaseNodeOf, fun _ _ => firstCaseValues⟩
+
+/-- No execution of the first case launches a parallel group, and each of its
+frames is read in its own activation. -/
+theorem firstCase_memberFree (env : Env) : (firstCaseRun env).MemberFree := by
+  have free : ∀ x, firstCaseNode x = true → envFree firstCaseCode x = true := fun x h => (firstCaseNode_realized x h).1
+  refine Realized.memberFree_of_walk (R := firstCaseRun env) firstCase_walk free fun m reach st mem f frame => ?_
+  have plain : f.point.caller = none := by
+    rcases reaches_empty firstCase_walk free (reaches_unordered reach) with here | ⟨x, here, ended⟩
+    · exact firstCaseNode_plain m (walk_reaches firstCase_walk here) st mem f frame
+    · rw [(terminate_shape ended).2.2.1] at mem
+      exact firstCaseNode_plain x (walk_reaches firstCase_walk here) st mem f frame
+  exact (SourcePt.reading_plain plain).1 f.act
 
 /-- `ReleaseWalkOrder` of the first case: at every machine an execution
 reaches, under every environment, every object's walk is the derived walk of

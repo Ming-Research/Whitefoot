@@ -48,7 +48,7 @@ theorem row_held {P : Type} {r : StrandReach} {row : Row P} {s t : Store} {evs :
       | claim _ defined _ _ _ => exact written (holds _ defined)
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {m n u : Machine P} {o : LevelSite P} {os : List (LevelSite P)} {L : Nat} {st x y : Strand P}
 
 /-- Nothing another strand reaches is in the region, where a context tells

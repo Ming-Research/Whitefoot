@@ -288,7 +288,10 @@ theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty
     have g1' := of_guard_some g1
     simp only [Bool.and_eq_true, List.all_eq_true] at g1'
     have hsame := hl.same_ty _ _ (of_guard_some g2)
-    refine ⟨g1'.1.1, fun i hi => has_of_isVal (g1'.1.2 i hi), ?_, choice_has hok, fun y hy => by cases hy⟩
+    refine ⟨g1'.1.1, fun i hi => has_of_isVal (g1'.1.2 i hi), ?_, choice_has hok, fun y hy => ?_⟩
+    rotate_left
+    · obtain ⟨src, is_, hy⟩ := List.mem_flatMap.1 hy
+      exact plainSource_has w (Option.mem_toList.1 is_) y hy
     refine Bool.or_eq_true_iff.2 (Or.inr (any_mono (o := some selected) (fun a ha => ?_) ?_))
     · rw [← ha]
       exact hs
@@ -366,7 +369,7 @@ theorem measureOf_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x : S
       have hy' : y ∈ [st.canon x] := hy
       rw [List.mem_singleton.1 hy']
       exact has_of_isVal hval) rfl)
-    have ht := termOf_value_ok S.wf (S.quiet.adds.kept.isVal hval)
+    have ht := name_ok (S.quiet.adds.kept.isVal hval)
     have hr := name_ok (S.value trivial)
     exact QuietWF.trans ⟨S.quiet, S.wf⟩ (addRels_wf S.wf (fun i => s!"{name}:measure{i}") .measure fun r hm =>
       ⟨hl.measure_facts_stable _ _ _ _ ht.stable hr.stable r hm,
@@ -525,7 +528,7 @@ theorem readMeasuredThrough_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {
 
 theorem applyRow_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name r : String} {args : List String} {ty : σ.Ty}
     (hn : VersionName st name) (ha : ∀ a ∈ args, st.readsVal a = true)
-    (ht : st.truthOperands r (args.map st.canon) = true) :
+    (ht : st.operandTypes r (args.map st.canon) = true) :
     QuietWF st (st.applyRow name r args ty) := by
   unfold State.applyRow
   dsimp only
@@ -536,7 +539,7 @@ theorem applyRow_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name r : St
       obtain ⟨a, hm, he⟩ := List.mem_map.1 hy
       rw [← he]
       exact ha a hm
-    have hk : ((args.map st.canon).all st.isVal && st.truthOperands r (args.map st.canon)) = true := by
+    have hk : ((args.map st.canon).all st.isVal && st.operandTypes r (args.map st.canon)) = true := by
       rw [Bool.and_eq_true]
       exact ⟨List.all_eq_true.2 hargs, ht⟩
     have h1 := addValue_wf w (name := name) (sv := .row r (args.map st.canon)) (ty := ty) fun _ =>
@@ -737,6 +740,7 @@ theorem capture_operands (f : String → String) : ∀ c : Capture, (c.canonical
   | .segment _ => rfl
   | .all => rfl
   | .saved _ => rfl
+  | .entries _ _ => rfl
   | .element _ below => by
     show SPath.subscripts (below.canonical f) ++ [f _] = (below.subscripts ++ [_]).map f
     rw [subscripts_canonical, List.map_append]
@@ -776,7 +780,7 @@ captures do. -/
 theorem rootTarget_ok {st : State σ} (w : WF st) {root ver : String} {path : SPath} {selector : Capture}
     (hv : st.rootVer root = some ver) (hsub : path.subscripts.all st.readsVal = true)
     (hops : selector.operands.all st.readsVal = true) :
-    TargetOk st ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none⟩ := by
+    TargetOk st ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false, false⟩ := by
   refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
   have hy' : y ∈ ((selector.canonical st.canon).operands ++ (st.projectionOf root).toList) ++ choiceReads none := hy
   rcases List.mem_append.1 hy' with hy' | hy'
@@ -830,6 +834,25 @@ theorem slice_wf {st : State σ} (w : WF st) {name length ref lo hi : String} {m
     QuietWF st (st.slice name length ref mode lo hi ty extent) := by
   unfold State.slice
   exact formRun_wf w hn hlen hne (sliceTarget_ok w href hlo hhi) he
+
+theorem selectEntries_wf {st : State σ} (w : WF st) {name length map set : String} {ty : σ.Ty} {extent : Term}
+    (hn : VersionName st name) (hlen : VersionName st length) (hne : name ≠ length) (hmap : st.readsVal map = true)
+    (hset : st.readsVal set = true) (he : ValueTerm st extent) :
+    QuietWF st (st.selectEntries name length map set ty extent) := by
+  unfold State.selectEntries
+  refine formRun_wf w hn hlen hne (fun u hu => ?_) he
+  obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
+  unfold State.entriesTarget at hm
+  obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
+  have ho := targetsOf_ok w st.nodes.length map t ht
+  refine ⟨has_of_isVer (root_isVer w hv), ho.path, fun y hy => ?_⟩
+  have hy' : y ∈ (([st.canon set] ++ [st.canon map]) ++ (none : Option String).toList) ++ choiceReads t.choice := hy
+  rcases List.mem_append.1 hy' with hy' | hy'
+  · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
+    rcases hy' with rfl | rfl
+    · exact has_of_isVal hset
+    · exact has_of_isVal hmap
+  · exact ho.operands y (List.mem_append_right _ hy')
 
 /-- What a path adds to a target of a reference reads names of the state. -/
 theorem partTarget_ok {st : State σ} (w : WF st) {ref : String} {path : SPath} (href : st.readsVal ref = true)
@@ -1031,7 +1054,7 @@ theorem statedBy_ok {st : State σ} (w : WF st) : ∀ (n : Nat) (c : String), st
     dsimp only
     split
     · next nm r args ty hnode =>
-      have hk : (args.all st.isVal && st.truthOperands r args) = true := w.kinds _ (node?_mem hnode).1
+      have hk : (args.all st.isVal && st.operandTypes r args) = true := w.kinds _ (node?_mem hnode).1
       rw [Bool.and_eq_true] at hk
       have hargs : ∀ a ∈ args, st.isVal a = true := List.all_eq_true.1 hk.1
       have hcan : ∀ a ∈ args, st.isVal (st.canon a) = true := by
@@ -1263,6 +1286,10 @@ theorem perform_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Act
     exact slice_wf w (fresh_name h1) (fresh_name h2) (bne_iff_ne.1 h3) h4
       (List.all_eq_true.1 h5 lo List.mem_cons_self)
       (List.all_eq_true.1 h5 hi (List.mem_cons_of_mem _ List.mem_cons_self)) (termReads_ok h6)
+  | entries name len map set ty e =>
+    simp only [Act.formedIn, Bool.and_eq_true] at hf
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩ := hf
+    exact selectEntries_wf w (fresh_name h1) (fresh_name h2) (bne_iff_ne.1 h3) h4 h5 (termReads_ok h6)
   | branch c truth site => exact branch_wf w truth site hf
   | arm s arms k site =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf

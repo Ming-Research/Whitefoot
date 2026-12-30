@@ -1,16 +1,14 @@
-import Whitefoot.DescribeProof.CallEdges
+import Whitefoot.DescribeProof.Forms.Points
 
 /-!
-# A point the program reaches has an edge (part L8, #1992)
+# A point the program reaches has an edge (part L8, #1992, #2025)
 
 Acceptance asks that the code goes on from each point the program reaches, or
 that the activation ends there (`incompleteFlow`), so each such point has an
 edge (`point_edge`).
 -/
 
-namespace Kernel.DescribeProof.CallEdges
-
-open _root_.Kernel.DescribeProof.Formed
+namespace Kernel.DescribeProof.Formed
 
 section Chain
 
@@ -82,6 +80,32 @@ theorem exits_ending {sig : EntrySig σ} (entry : sp.entry f = some sig) {x}
   rfl
 
 end Built
+
+/-! ## What a point's form needs -/
+
+private theorem range_some (n : Nat) : List.range (max 1 n) ≠ [] := by
+  intro none'
+  have len := congrArg List.length none'
+  rw [List.length_range, List.length_nil] at len
+  omega
+
+/-- A point that needs edges or ends by its statement's form needs one at
+least. -/
+theorem needed_some {prm : RowParams} {src : Source} {f : SourceFn} {s : Tree} {p : SourcePt} {ks ends : List Nat}
+    (h : neededEdges prm src f s p = some (ks, ends)) : ks ≠ [] ∨ ends ≠ [] := by
+  unfold neededEdges at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (simp only [Option.bind_eq_some_iff] at h
+       obtain ⟨_, _, h⟩ := h)
+    | skip
+  all_goals repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact .inl (List.cons_ne_nil _ _))
+    | (cases h; exact .inr (List.cons_ne_nil _ _))
+    | (cases h; exact .inl (range_some _))
 
 section Source
 
@@ -226,25 +250,8 @@ theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
       · rfl
       · rfl
       · rfl
-    refine flow (wants _ fun eq => ?_)
-    cases passes : propagated? s0.stmt with
-    | none =>
-      simp only [neededEdges, passes, Option.bind_none] at eq
-      repeat' split at eq
-      all_goals first
-        | (cases eq; done)
-        | (simp at eq; done)
-        | (simp only [Option.some.injEq, Prod.mk.injEq, List.range_eq_nil, List.length_eq_zero_iff] at eq
-           exact absurd eq.1 (by omega))
-    | some e =>
-      simp only [neededEdges, passes, Option.bind_some] at eq
-      repeat' split at eq
-      all_goals first
-        | (cases eq; done)
-        | (simp at eq; done)
-        | (simp only [Option.some.injEq, Prod.mk.injEq, List.range_eq_nil, List.length_eq_zero_iff] at eq
-           exact absurd eq.1 (by omega))
+    exact flow (wants _ fun eq => (needed_some eq).elim (fun h => h rfl) fun h => h rfl)
 
 end Source
 
-end Kernel.DescribeProof.CallEdges
+end Kernel.DescribeProof.Formed

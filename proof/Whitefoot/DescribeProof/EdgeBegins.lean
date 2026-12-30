@@ -22,7 +22,7 @@ variable {R : Reader} {src : SourceProgram}
 
 /-- The first transfer and the call itself are formed. The second
 transfer uses the latter fact at its own starting state. -/
-theorem call_transfer (know : RunsKnown R src) (accepts : R.Accepts src) {q p : SPt}
+theorem call_transfer (accepts : R.Accepts src) (reads : R.Reads src) {q p : SPt}
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after) (state : R.stateAt src p = some S) :
     (p, some S, before) ∈ (R.symbolic src).transfers (R.derives src) ∧ S.actsFormed before = true ∧
@@ -30,9 +30,9 @@ theorem call_transfer (know : RunsKnown R src) (accepts : R.Accepts src) {q p : 
   have at_ : stateAt (R.symbolic src) (R.derives src) p = some S := state
   have mem := HeaderCounters.into_mem into (by intro is; cases is)
   have reached : q ∈ topo (R.symbolic src).table :=
-    (Formed.topo_spec _ (Formed.table_nodup R src know.reads)).2.2.2 _ mem fun d hd =>
-      Formed.table_fed R src accepts know.reads _ mem d hd
-  have here := know.formed.2 q reached
+    (Formed.topo_spec _ (Formed.table_nodup R src reads)).2.2.2 _ mem fun d hd =>
+      Formed.table_fed R src accepts reads _ mem d hd
+  have here := (acceptedCodeFormed R src accepts reads).2 q reached
   simp only [SymCode.formedAt, Bool.and_eq_true] at here
   have formedIn := here.2
   rw [into] at formedIn
@@ -49,18 +49,29 @@ theorem call_transfer (know : RunsKnown R src) (accepts : R.Accepts src) {q p : 
 /-- Around a call of an accepted program: the acts before it are those of a transfer
 and are formed, the states before and after it are well formed, and the one after has
 the roots of the one before. -/
-theorem call_continues (know : RunsKnown R src) (accepts : R.Accepts src) {q p : SPt}
+theorem call_continues_of_reads (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    {q p : SPt}
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after) (state : R.stateAt src p = some S) :
     (p, some S, before) ∈ (R.symbolic src).transfers (R.derives src) ∧ S.actsFormed before = true ∧
       (S.applyAll before).WellFormed = true ∧
       (callContinuation (R.setting src) (S.applyAll before) info).WellFormed = true ∧
       RootsFrom (S.applyAll before) (callContinuation (R.setting src) (S.applyAll before) info) := by
-  obtain ⟨edge, formedBefore, formedCall⟩ := call_transfer know accepts into state
-  have grown := (Identities.acts_ok know.laws before S (know.states _ _ state) formedBefore).2
+  obtain ⟨edge, formedBefore, formedCall⟩ := call_transfer accepts reads into state
+  have well := Formed.accepted_wellFormed R src accepts reads laws _ _ state
+  have grown := (Identities.acts_ok laws before S well formedBefore).2
   have called :=
-    ((transfersExtend _ (R.derives src) know.laws).2.2.2.2.1 (S.applyAll before) info grown formedCall).2
-  exact ⟨edge, formedBefore, grown, called, call_from know.laws grown formedCall⟩
+    ((transfersExtend _ (R.derives src) laws).2.2.2.2.1 (S.applyAll before) info grown formedCall).2
+  exact ⟨edge, formedBefore, grown, called, call_from laws grown formedCall⟩
+
+theorem call_continues (know : RunsKnown R src) (accepts : R.Accepts src) {q p : SPt}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after) (state : R.stateAt src p = some S) :
+    (p, some S, before) ∈ (R.symbolic src).transfers (R.derives src) ∧ S.actsFormed before = true ∧
+      (S.applyAll before).WellFormed = true ∧
+      (callContinuation (R.setting src) (S.applyAll before) info).WellFormed = true ∧
+      RootsFrom (S.applyAll before) (callContinuation (R.setting src) (S.applyAll before) info) :=
+  call_continues_of_reads accepts know.reads know.laws into state
 
 /-- Where the acts of an edge begin the state is well formed and, where the run admits
 a valuation, its roots are apart. -/

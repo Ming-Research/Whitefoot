@@ -29,7 +29,8 @@ def noMove : PartMove := { ended := [], held := [], stmt := .node "" [] }
 /-- What a row reads the names of a statement by. -/
 def scopeReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) : ActReads σ :=
   { names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos, litTy := sp.litTy,
-    exprTy := sp.exprTy f pos, measure := measured? prm src }
+    exprTy := sp.exprTy f pos, measure := measured? prm src, key := prm.key src,
+    fixed := knownReference f }
 
 /-- What a second row reads them by: the held values first. -/
 def heldReads (m : PartMove) (pos : SPos) (rd : ActReads σ) : ActReads σ :=
@@ -90,6 +91,7 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
       rw [h] at held
       cases held
   have all := held_reads (body_derived reads hf) hs held
+  have parts : MovesParts σ prm src f pos m := acts_parts rfl (fun _ => rfl) h
   unfold partMoveActs at h
   obtain ⟨holds, made, h⟩ := Option.bind_eq_some_iff.1 h
   have each : ∀ l ∈ holds, ∃ x ∈ m.held, ∃ name as v ver, l = as ++ [Act.declare x.1 (binderName x.1 pos) v ver] ∧
@@ -113,7 +115,7 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
   have slot : Slot (binderName x.1 pos) := ⟨i, pos, by rw [held_numbered reads hf held i x hi]⟩
   refine ⟨fun b => absurd b (slot_no_binding reads hf slot), fun b _ e => absurd e (slot_no_referent slot),
-    fun no => absurd slot no, fun _ => ⟨m, hm, x, hx, rfl, fun mem => ?_⟩⟩
+    fun no => absurd slot no, fun _ => ⟨m, hm, x, hx, rfl, fun mem => ?_, parts⟩⟩
   obtain ⟨ks, atom⟩ : ∃ ks, heldAtom x.2 = .node "atom" ks := by
     obtain ⟨ks, e⟩ := (all x hx).2.1
     unfold heldAtom
@@ -123,7 +125,7 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
     · exact ⟨ks, rfl⟩
   have atomTyped : AtomTyped (scopeReads prm sp src f pos) (nameTy sp f pos noMove rootTy) (heldAtom x.2) := by
     rw [atom]
-    exact atom_typed reads laws hf map scope_walks (by rw [written_none (m := noMove) rfl, ← atom]; exact mem)
+    exact atom_typed reads laws hf map scope_walks.types (by rw [written_none (m := noMove) rfl, ← atom]; exact mem)
   obtain ⟨u, hu, read⟩ := atom_value laws made wt f1 (scope_rooted reads hf map here wt tt) atomTyped
   have val : valueTy (t.applyAll as) v = some ty := val
   cases hu.symm.trans val

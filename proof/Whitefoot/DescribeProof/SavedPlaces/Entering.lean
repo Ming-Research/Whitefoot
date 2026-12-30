@@ -1,6 +1,7 @@
 import Whitefoot.StateProof.Header.TargetLocations
 import Whitefoot.StateProof.Header.ReturnedPlaces
 import Whitefoot.DescribeProof.VersionsKept
+import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
 
 /-!
 # Naming the incoming places on entering a loop [REF-1, STATE-5]
@@ -31,15 +32,16 @@ def NamedReference (S : State σ) (v : SValuation) (a : ArrivalAt σ)
       (S.tyOf ev) (S.tyOf x) g [contentValue memo ev, ownedOf (rootContent S a root)]
 
 /-- A write needs a witness on the selected arm. A location from
-another arm at the same offset cannot justify a payload write. -/
+another arm at the same offset cannot justify a payload write, and the length of
+selected entries is no place a write has. -/
 theorem NamedReference.heldWithin (laws : StateLaws σ) {ref : String} {t : RefTarget} {g : Held}
     (n : NamedReference E v a (E.canon ref) t.root g (E.locationsOf t (E.canon ref)))
-    (value : contentIn (evalAll σ v E) (E.canon ref) = some g) :
+    (value : contentIn (evalAll σ v E) (E.canon ref) = some g) (ordinary : t.entriesLength = false) :
     Kernel.heldWithin σ E v t ref = true := by
   obtain ⟨ev, ver, named⟩ := n
   unfold Kernel.heldWithin
   dsimp only [State.writeSource, State.rangeSource]
-  rw [ver, Option.any_some, value]
+  rw [ver, Option.any_some, value, ordinary]
   exact named.within laws (E.canon ref) List.mem_cons_self
 
 /-- The assertion at a point of a run. Only a reference actually held
@@ -72,7 +74,7 @@ theorem version_mix {S : State σ} (wf : S.WellFormed = true) (w : SValuation)
     by_cases has : ∃ x, w.own name = some (.owned x)
     · obtain ⟨x, hx⟩ := has
       rw [Writes.contentValue_eq, header_over wf w node whole prev typed hx, hx]
-      exact .inr (.inr ⟨o, x, _, rfl, rfl, rfl, FormsProof.headerOverlay_mix pj o x ty pats o (.left o x)⟩)
+      exact .inr (.inr ⟨o, x, _, rfl, rfl, rfl, headerOverlay_mix pj o x ty pats⟩)
     · exact .inl ((old (.inr (fun x hx => has ⟨x, hx⟩))).trans prev)
 
 /-- Before the summaries are added, the target's version is the
@@ -118,6 +120,27 @@ theorem base_cases (laws : StateLaws σ) (wf : E.WellFormed = true)
       rw [first]
       rfl
 
+theorem entering_mix (laws : StateLaws σ) (wf : E.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
+    {root ev bv : String} {ty : σ.Ty}
+    (first : E.rootVer root = some ev) (typed : E.tyOf ev = some ty)
+    (base : (headerBases E h).rootVer root = some bv)
+    (summed : h.summaries.any (·.1 == root) = false → (headerSummaries E h).rootVer root = some bv) :
+    OMix (contentValue (evalAll σ v E) ev) (ownedOf (rootContent E a root))
+      (contentValue (evalAll σ w (headerSummaries E h)) bv) := by
+  have ext := headerExtends σ (fun _ _ => false) laws E h nexts wf formed
+  have kept := FormsProof.content_carried wf ext.2.1 ext.1.1.1 inputs.1 (has_of_tyOf typed)
+  rcases base_cases laws wf formed inputs first typed base summed with ⟨rfl, _⟩ | ⟨own, node⟩
+  · left
+    unfold contentValue
+    rw [kept]
+  · have oldType := (tyOf_cases wf ext.2.1 ext.1.1.1 (.inl (has_of_tyOf typed))).trans typed
+    have result := version_mix ext.2.1 w node oldType
+    rw [own] at result
+    unfold contentValue at result ⊢
+    rw [kept] at result
+    exact result
+
 /-- The entry case of the comparison, for a single reference. -/
 theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g : Held}
     (n : NamedReference E v a x root g (E.allLocations x)) :
@@ -132,19 +155,7 @@ theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g 
   have wf := Extend.wellFormed_iff.1 A.wf
   obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed wf first
   obtain ⟨bv, base, type, summed⟩ := A.base_version first typed
-  have kept := A.kept (has_of_tyOf typed)
-  have mix : OMix (contentValue (evalAll σ v E) ev) (ownedOf (rootContent E a root))
-      (contentValue (evalAll σ w (headerSummaries E h)) bv) := by
-    rcases base_cases A.laws A.wf A.formed A.inputs first typed base summed with ⟨rfl, _⟩ | ⟨own, node⟩
-    · left
-      unfold contentValue
-      rw [kept]
-    · have oldType := (tyOf_cases A.wf A.wfS A.sub (.inl (has_of_tyOf typed))).trans typed
-      have result := version_mix A.wfS w node oldType
-      rw [own] at result
-      unfold contentValue at result ⊢
-      rw [kept] at result
-      exact result
+  have mix := entering_mix A.laws A.wf A.formed A.inputs first typed base summed
   have made := Extend.headerBases_made wf (Extend.headerOk_of A.formed)
   have proj := projection_known A.wf made.wf.wellFormed made.rooted.known root
   have parent : (E.projectionOf root).bind (contentIn (evalAll σ w (headerSummaries E h))) =
@@ -173,11 +184,13 @@ theorem incoming_eq {S : State σ} {u : SValuation} {r x : String} (hx : S.rootV
 
 /-- The incoming holder can have a different version on a back edge.
 Only its type has to agree with the entering holder's type. The part
-specific to the edge is how the referent's version is computed. -/
+specific to the edge is how the referent's version is computed. The live reference selects
+no length of selected entries, so neither does the header's location for its root. -/
 theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (empty : NoSuffix h) (describes : h.describesInput I = true)
     (roots : ∀ r ev ty, E.rootVer r = some ev → E.tyOf ev = some ty →
       ∃ ver, I.rootVer r = some ver ∧ I.tyOf ver = some ty)
+    (known : I.known = E.known) (cover : CoversUnder σ I a v) (alive : ∃ A, HeldReferences.Alive σ I v a A)
     (n : PlacesNamed I v a)
     (transfer : ∀ x root g, (∃ old, E.rootVer root = some old) → NamedReference I v a x root g (I.allLocations x) →
       let B := headerBases E h
@@ -210,16 +223,33 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   have step := transfer x t.root g located
     ⟨ver, found, names.weaken (Locations.target_all wi has t) (fun _ h => h)⟩
   rw [type] at step
-  exact step
+  refine ⟨fun l hl same => ?_, step⟩
+  obtain ⟨A, al⟩ := alive
+  obtain ⟨ty, hty, refers⟩ := Option.bind_eq_some_iff.1 (Option.isSome_iff_exists.1 ref).choose_spec
+  have ordinary : I.formal? r = none := (formal_known wf wi known r).trans (ok.typed r ls hr).2
+  have content := (HeldReferences.ordinary_held cover (mem_of_lookup _ hx) ordinary hp).1.symm.trans hg
+  obtain ⟨u, only, settled⟩ := al.held r x p (mem_of_lookup _ hx) hp live g ty _ content hty refers check.1.1.1
+  obtain rfl : u = t := List.singleton_inj.1 (only.symm.trans one)
+  have mem : u ∈ I.targetsOf I.nodes.length x := (List.mem_filter.1 (show u ∈ (I.targetsOf I.nodes.length x).filter
+    (RefTarget.selected v (evalAll σ v I)) by rw [only]; exact List.mem_cons_self)).1
+  obtain ⟨other, hother, both⟩ := List.any_eq_true.1 (List.all_eq_true.1 check.1.2 u mem)
+  have fits := (Bool.and_eq_true_iff.1 both).1
+  have root : other.root = u.root := by
+    unfold HeaderLoc.describes at fits
+    exact beq_iff_eq.1 (Bool.and_eq_true_iff.1 fits).1
+  rw [← SavedPaths.one_location ok hr hother hl (root.trans same.symm)]
+  exact HeldReferences.describes_noLength fits settled.fixed.noLength
 
 /-- The first arrival needs the assertion on the input only. -/
 theorem entering_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
-    (empty : NoSuffix h) (describes : h.describesInput E = true) (cover : CoversUnder σ E a v) (n : PlacesNamed E v a) :
+    (listed : h.keptByNexts E nexts = true) (empty : NoSuffix h) (describes : h.describesInput E = true) (cover : CoversUnder σ E a v)
+    (alive : ∃ A, HeldReferences.Alive σ E v a A) (n : PlacesNamed E v a) :
     HeaderPlaced σ E E h v a := by
   let w := h.atArrival E E a v (h.indexValues E v)
   have A : Arrived E E h nexts a a v v w :=
-    ⟨laws, wf, formed, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
+    ⟨laws, wf, formed, listed, .inl rfl, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
       fun _ ev _ first typed => ⟨ev, first, typed⟩, cover, .first h cover, describes, rfl⟩
-  exact placed_of_named laws wf wf formed empty describes A.roots n fun _ _ _ _ => named_entering A
+  exact placed_of_named laws wf wf formed empty describes A.roots rfl cover alive n
+    fun _ _ _ _ => named_entering A
 
 end Kernel.DescribeProof.SavedPlaces

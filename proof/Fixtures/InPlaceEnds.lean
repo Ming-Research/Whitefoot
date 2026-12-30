@@ -1,4 +1,6 @@
 import Fixtures.InPlaceResults
+import Whitefoot.StateRows
+import Whitefoot.StuckOwners
 
 /-!
 # A reference that a row ends after a call it makes in place
@@ -7,7 +9,8 @@ An assignment evaluates its right side, then the subscripts of its target, and
 then writes [SET-1]. Where the right side is a call made in place, a subscript
 read through a reference is an act after the call. The write that follows can
 end that reference [REF-2]. The history after all the row's events then counts
-the reference as ended, and the read needs it valid (`holderValid`).
+the reference as ended, and the read needs it valid (`holderValid`). A subscript
+past the elements of a range reference stops the row there, after the call.
 -/
 
 namespace InPlaceEnds
@@ -52,12 +55,46 @@ def element : String :=
      "  match r^ {", "    Ok(value: v) => {", "      set xs[v^] = added(a: 1_u64, b: 2_u64);", "    }",
      "    Err(..) => {", "    }", "  }"]
 
+/-- The element is selected in a range of two of the array's four, whose bound
+the subscript itself judges. -/
+def inRange (n : Nat) : String :=
+  program
+    (sumDecl ++ "fn attempt(n: u64) -> made: Sum pure {\n  return Ok(value: n);\n}\n\n")
+    [s!"  let first = attempt(n: {n}_u64);", "  let xs = array_filled::<Sum, 4>(value: first);", "  let r = &xs[0_u64];",
+     "  let part = &xs[1_u64..3_u64];", "  match r^ {", "    Ok(value: v) => {",
+     "      set part^[v^] = added(a: 1_u64, b: 2_u64);", "    }", "    Err(..) => {", "    }", "  }"]
+
 /-- The same reference with a target that reads nothing. -/
 def whole : String :=
   program
     (sumDecl ++ "fn attempt(n: u64) -> made: Sum pure {\n  return Ok(value: n);\n}\n\n")
     ["  let x = attempt(n: 0_u64);", "  let r = &x;", "  match r^ {", "    Ok(value: v) => {",
      "      set x = added(a: 1_u64, b: 2_u64);", "    }", "    Err(..) => {", "    }", "  }"]
+
+/-- At each row at the position `pos` that stops: the production of its
+statement, whether its call ends the row, whether that call alone gives a value,
+whether the row stops for an operation, and the roots read after the call. -/
+def stopped (text : String) (pos : SPos) : List (String × Option Bool × Bool × Bool × List String) :=
+  match treeOf text with
+  | none => []
+  | some tree =>
+    let src := readSource tree
+    let c := Kernel.srcCode InPlaceResults.params (reading tree) src
+    let code : SourceCode := { source := src, params := InPlaceResults.params }
+    (machines code).flatMap fun m => (readyOf m).filterMap fun (s, f) => do
+      guard (f.point.pos == pos && f.point.phase == 0)
+      let strand ← m.strand? s
+      let .stuck why := execRow strand.reach (Code.rowAt code f.point f.act) m.store [] | none
+      let fn ← src.fn? f.point.fn
+      let (stmt, scope, fuel) ← statementRead InPlaceResults.params src fn f.point
+      let e ← (rowExprs stmt).head?
+      let called := declaredCall? InPlaceResults.params (reading tree) src f.point.fn e
+      let alone : RowResult SourcePt := execRow strand.reach
+        (withExpr InPlaceResults.params src f.readAct scope fuel e fun h => .finish (.endExecution "" [] h)) m.store []
+      let gives := match alone with
+        | .ok .. => true
+        | .stuck _ => false
+      return (stmt.prod, called.map (·.endsRow), gives, decide (stuckOwner why = some .operations), readAfter c (SPt.of f.point))
 
 /-- The binding of the matched payload, at the position of its arm. -/
 def payload (at_ : Nat) : String := s!"v@[{at_}, 0]"
@@ -67,6 +104,11 @@ def payload (at_ : Nat) : String := s!"v@[{at_}, 0]"
 #guard ended element [3, 0, 0] == [([payload 3], [payload 3])]
 -- Where the target reads nothing, the binding ends as well.
 #guard ended whole [2, 0, 0] == [([payload 2], [])]
+-- A subscript past the range stops the row in the target, once the call has given
+-- its value. The reads of the range and of the offset are acts after the call:
+-- such rows are those of `InPlaceTargetsReachSites`.
+#guard stopped (inRange 3) [4, 0, 0] == [("set_stmt", some false, true, true, ["part@[3]", payload 4])]
+#guard stopped (inRange 1) [4, 0, 0] == []
 -- The runs agree with their code at each arrival: the check reads no arrival
 -- inside a row.
 #guard (failures element).isEmpty && (failures whole).isEmpty

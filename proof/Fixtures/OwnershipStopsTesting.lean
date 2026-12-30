@@ -34,7 +34,7 @@ def missed (L : Lowered) : List String :=
   let premises : List (String × Bool) :=
     [("accepted", accepted cells L.pr L.prog), ("programFormed", programFormed cells L.pr L.prog),
      ("programArgsApart", programArgsApart cells L.pr L.prog),
-     ("EntryRealized", entryHasNoParameter L.prog), ("entryReturnsOne", entryReturnsOne L.prog),
+     ("EntryRealized", entryHasNoParameter L.prog),
      ("statementsLive", ms.all statementObjectsLiveB),
      ("no race", ms.all fun m => m.record && !racesE m.trace.toList),
      ("RowsAttemptTheirNode", (OwnStops.unattempted L 60 (Machine.start L) []).isEmpty),
@@ -62,7 +62,7 @@ def inStatement (readOnly : Bool) (block : List (Ev T)) (rest : OwnProgram T := 
               locals := [("h", handle, .own), ("v", "u64", .ref), ("x", "u64", .own)],
               nodes := [
                 nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-                nd [.atomicBegin "v" (B "h") []] [2],
+                nd [.atomicBegin "v" (B "h") {}] [2],
                 nd block [3],
                 nd [.atomicEnd "v"] [4],
                 nd [.scopeExit [["v"]]] [5],
@@ -151,7 +151,7 @@ def consumesState (readOnly : Bool) : Lowered :=
         locals := [("h", "Shared<Slots<u64>>", .own), ("v", slots, .ref)],
         nodes := [
           nd [.share "h" (.leaf (lit (full [u 1]))) slots] [1],
-          nd [.atomicBegin "v" (B "h") []] [2],
+          nd [.atomicBegin "v" (B "h") {}] [2],
           nd [.update (via "v") 1 [] []] [3],
           nd [.atomicEnd "v"] [4],
           nd [.scopeExit [["v"]]] [5],

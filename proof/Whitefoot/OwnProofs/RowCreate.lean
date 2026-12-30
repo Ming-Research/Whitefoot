@@ -243,15 +243,15 @@ theorem formed_at {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
   simpa only [hi, hn, Option.bind_some, id, ctxAt] using he
 
 omit [Code C P] in
-theorem stack_types {R : Realized C P Ty} {m : Machine P} {fs gs : List (Frame P)}
+theorem stack_types {R : SeqRun C P Ty} {m : Machine P} {fs gs : List (Frame P)}
     (ht : R.rootTy gs = R.rootTy fs) (holes : List Place) (f : Frame P) (callers : List (Frame P))
     (h : R.SuspendedAgree m fs holes f callers) : R.SuspendedAgree m gs holes f callers := by
   induction callers generalizing f holes with
   | nil => trivial
   | cons g rest ih =>
-    simp only [Realized.SuspendedAgree] at h ⊢
+    simp only [SeqRun.SuspendedAgree] at h ⊢
     refine ⟨?_, h.2.1, h.2.2.1, ih _ _ h.2.2.2⟩
-    unfold Realized.FrameAgreesAt
+    unfold SeqRun.FrameAgreesAt
     rw [ht]
     exact h.1
 
@@ -280,7 +280,8 @@ theorem typed_root {p : RPlace Ty} {ty : Ty} (ht : b.placeTy tc p = some ty) : O
 starts from are the states that atomic statements open. -/
 theorem formation_roots_of {allow : SRoot → Prop} (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (off : ∀ r, OffState r → allow r)
-    (opened : ∀ nd ∈ b.nodes, ∀ x p g, Ev.atomicBegin x p g ∈ nd.evs → allow (.state x)) :
+    (opened : ∀ nd ∈ b.nodes, ∀ x p g, Ev.atomicBegin x p g ∈ nd.evs →
+      ∀ y ∈ (Ev.atomicBegin x p g).begun, allow (.state y)) :
     ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot allow e := by
   intro nd hn e he
   have h := typed_event ht hb nd hn e he
@@ -300,10 +301,12 @@ theorem formation_roots_own (ht : callsTyped tc prog = true) (hb : prog[fn]? = s
     (own : b.decl? name = some (ty, .own)) :
     ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot (· ≠ .state name) e := by
   refine formation_roots_of ht hb (fun _ h => h name) ?_
-  intro nd hn x p g he same
-  have h := typed_event ht hb nd hn _ he
+  intro nd hn x p g he y begun same
   cases same
-  simp [evTyped, own] at h
+  obtain ⟨⟨z, q⟩, named, rfl⟩ := List.mem_map.mp begun
+  obtain ⟨t, _, decl, _⟩ := Ev.begun_typed (typed_event ht hb nd hn _ he) named
+  rw [own] at decl
+  cases decl
 
 /-- Restrict the roots of selected places and also the root of a range's
 base. A subrange of an empty range can still retain that base. -/

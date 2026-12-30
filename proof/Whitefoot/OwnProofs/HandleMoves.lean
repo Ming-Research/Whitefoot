@@ -29,7 +29,8 @@ structure Says where
 /-- The statement that says nothing. -/
 def Says.nothing : Says := ⟨fun _ => True, fun _ _ => trivial, fun _ _ => trivial⟩
 
-variable {P : Type} {m m' m₂ : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjId} {Θ : Says}
+variable {P : Type} {m m' m₂ : Machine P} {home : StrandId → StrandId} {s : StrandId} {hs : List ObjId} {o : ObjId}
+  {Θ : Says}
 
 theorem root_inj {k k' : ObjKind} {o o' : ObjId} (h : k.root o = k'.root o') : k = k' ∧ o = o' := by
   cases k <;> cases k' <;> simp_all [ObjKind.root]
@@ -55,6 +56,8 @@ structure Registry (m : Machine P) : Prop where
   registered : ∀ o w, (o, w) ∈ m.walks → (m.obj? o).isSome = true
   plain : ∀ r v, m.store.root? r = some v →
     (∃ a x, r = .binding a x) ∨ (∃ (k : ObjKind) (o : ObjId), r = k.root o) ∨ v.handleList = []
+  /-- An object's walk ends nothing in a value that holds no handle. -/
+  bare : ∀ o w, (o, w) ∈ m.walks → ∀ v : Owned, v.handles = [] → w v = []
 
 /-- The object is a shared one. -/
 def Shared (m : Machine P) (o : ObjId) : Prop := ∃ ob, m.obj? o = some ob ∧ ob.kind = .shared
@@ -73,11 +76,13 @@ def StatesHeld (m : Machine P) (hs : List ObjId) : Prop := ∀ o ∈ hs, m.outst
 /-- Every handle of the object has ended. -/
 def Spent (m : Machine P) (o : ObjId) : Prop := (m.obj? o).isSome = true ∧ m.outstanding o = 0
 
-/-- A part of a step of strand `s`, which holds the objects `hs`. The strand
-carries the handles `before` into it and `after` out of it, the states of the
+/-- A part of a step of strand `s`, which holds the objects `hs` and runs the
+activations whose strand has the home `s`. The strand carries the handles `before` into it and `after` out of it, the
+  states of the
 objects `gone` leave the store, the activations `new` begin, and the ends of
 life `ps` are owed after it. What `Θ` says of the store it keeps. -/
-structure Moves (s : StrandId) (hs gone : List ObjId) (new : List ActId) (ps : List Pending)
+structure Moves (home : StrandId → StrandId) (s : StrandId) (hs gone : List ObjId) (new : List ActId)
+    (ps : List Pending)
     (before after : ObjId → Nat) (m m' : Machine P) (Θ : Says := .nothing) : Prop where
   balance : ∀ o, m'.outstanding o + (storeHandles m.store).count o + before o =
     m.outstanding o + (storeHandles m'.store).count o + after o
@@ -89,10 +94,10 @@ structure Moves (s : StrandId) (hs gone : List ObjId) (new : List ActId) (ps : L
   kinds : ∀ o ob, m.obj? o = some ob → ∃ ob', m'.obj? o = some ob' ∧ ob'.kind = ob.kind
   visits : ∀ (k : ObjKind) o w v, o ∉ hs → m'.walk? o = some w → m'.store.root? (k.root o) = some (.owned v) →
     Visits (w v) v ∨ (m.walk? o = some w ∧ m.store.root? (k.root o) = some (.owned v))
-  others : ∀ a x v, a.1 ≠ s → a ∉ new → m'.store.root? (.binding a x) = some v →
+  others : ∀ a x v, home a.1 ≠ s → a ∉ new → m'.store.root? (.binding a x) = some v →
     m.store.root? (.binding a x) = some v
   /-- A binding of another strand keeps its value while its activation exists. -/
-  kept : ∀ a x v, a.1 ≠ s → a ∉ new → a ∈ m'.store.acts → m.store.root? (.binding a x) = some v →
+  kept : ∀ a x v, home a.1 ≠ s → a ∉ new → a ∈ m'.store.acts → m.store.root? (.binding a x) = some v →
     m'.store.root? (.binding a x) = some v
   acts : ∀ a ∈ m'.store.acts, a ∈ m.store.acts ∨ a ∈ new
   /-- The store still has the state or value of every other object. -/
@@ -109,14 +114,14 @@ structure Moves (s : StrandId) (hs gone : List ObjId) (new : List ActId) (ps : L
   typed : Θ.holds m.store → Θ.holds m'.store
 
 theorem Moves.shared {gone : List ObjId} {new : List ActId} {ps : List Pending} {a b : ObjId → Nat}
-    (h : Moves s hs gone new ps a b m m' Θ) (was : Shared m o) : Shared m' o := by
+    (h : Moves home s hs gone new ps a b m m' Θ) (was : Shared m o) : Shared m' o := by
   obtain ⟨ob, here, kind⟩ := was
   obtain ⟨ob', there, same⟩ := h.kinds o ob here
   exact ⟨ob', there, same.trans kind⟩
 
 theorem Moves.trans {gone gone' : List ObjId} {new new' : List ActId} {ps qs : List Pending} {a b c d : ObjId → Nat}
-    (h : Moves s hs gone new ps a b m m' Θ) (k : Moves s hs gone' new' qs c d m' m₂ Θ) :
-    Moves s hs (gone ++ gone') (new ++ new') (ps ++ qs) (fun o => a o + c o) (fun o => b o + d o) m m₂ Θ where
+    (h : Moves home s hs gone new ps a b m m' Θ) (k : Moves home s hs gone' new' qs c d m' m₂ Θ) :
+    Moves home s hs (gone ++ gone') (new ++ new') (ps ++ qs) (fun o => a o + c o) (fun o => b o + d o) m m₂ Θ where
   balance o := by
     have first := h.balance o
     have second := k.balance o
@@ -169,14 +174,15 @@ theorem Moves.trans {gone gone' : List ObjId} {new new' : List ActId} {ps qs : L
 
 /-- More states may have left the store. -/
 theorem Moves.gone {gone gone' : List ObjId} {new : List ActId} {ps : List Pending} {a b : ObjId → Nat}
-    (h : Moves s hs gone new ps a b m m' Θ) (sub : ∀ o ∈ gone, o ∈ gone') : Moves s hs gone' new ps a b m m' Θ :=
+    (h : Moves home s hs gone new ps a b m m' Θ) (sub : ∀ o ∈ gone, o ∈ gone') :
+      Moves home s hs gone' new ps a b m m' Θ :=
   { h with
     states := fun o away off => h.states o away fun mem => off (sub o mem)
     born := fun o away off => h.born o away fun mem => off (sub o mem) }
 
 theorem Moves.weaken {gone : List ObjId} {new new' : List ActId} {ps qs : List Pending} {a b c d : ObjId → Nat}
-    (h : Moves s hs gone new ps a b m m' Θ) (acts : ∀ x ∈ new, x ∈ new') (owed : ∀ p ∈ ps, p ∈ qs)
-    (sum : ∀ o, a o + d o = c o + b o) : Moves s hs gone new' qs c d m m' Θ :=
+    (h : Moves home s hs gone new ps a b m m' Θ) (acts : ∀ x ∈ new, x ∈ new') (owed : ∀ p ∈ ps, p ∈ qs)
+    (sum : ∀ o, a o + d o = c o + b o) : Moves home s hs gone new' qs c d m m' Θ :=
   { h with
     balance := fun o => by
       have first := h.balance o
@@ -194,7 +200,7 @@ theorem Moves.objects {ps : List Pending} {a b : ObjId → Nat} (kinds : SameKin
     (owed : ∀ o, m'.outstanding o = 0 → m.outstanding o ≠ 0 → ∃ r, Pending.endOfLife o r ∈ ps)
     (spent : ∀ o, m.outstanding o = 0 → m'.outstanding o = 0)
     (store : m'.store = m.store) (walks : m'.walks = m.walks) (ended : m'.ended = m.ended)
-    (source : m'.endedByHost = m.endedByHost) : Moves s hs [] [] ps a b m m' Θ := by
+    (source : m'.endedByHost = m.endedByHost) : Moves home s hs [] [] ps a b m m' Θ := by
   have here : ∀ o, (m'.obj? o).isSome = (m.obj? o).isSome := by
     intro o
     simpa using congrArg Option.isSome (kinds o)
@@ -210,7 +216,8 @@ theorem Moves.objects {ps : List Pending} {a b : ObjId → Nat} (kinds : SameKin
     rw [store]
     omega
   · intro r
-    refine ⟨fun k o v hv => ?_, fun o w hw => ?_, fun q v hv => r.plain q v (by rw [← store]; exact hv)⟩
+    refine ⟨fun k o v hv => ?_, fun o w hw => ?_, fun q v hv => r.plain q v (by rw [← store]; exact hv),
+      fun o w hw => r.bare o w (by rw [← walks]; exact hw)⟩
     · obtain ⟨ob, ho, kind⟩ := r.state k o v (by rw [← store]; exact hv)
       obtain ⟨ob', ho', same⟩ := stays o ob ho
       exact ⟨ob', ho', same.trans kind⟩
@@ -255,14 +262,14 @@ theorem Moves.objects {ps : List Pending} {a b : ObjId → Nat} (kinds : SameKin
 /-- A part that changes none of the objects, the store and the walks. -/
 theorem Moves.still (objects : m'.objects = m.objects) (store : m'.store = m.store) (walks : m'.walks = m.walks)
     (ended : m'.ended = m.ended) (source : m'.endedByHost = m.endedByHost) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m m' Θ := by
+    Moves home s hs [] [] [] (fun _ => 0) (fun _ => 0) m m' Θ := by
   have same : ∀ o, m'.obj? o = m.obj? o := by simp [Machine.obj?, objects]
   have count : ∀ o, m'.outstanding o = m.outstanding o := by simp [Machine.outstanding, same]
   exact .objects (fun o => by rw [same]) (fun o => .inl (by simp [life, same])) (fun o => by rw [count]) (fun o zero ne => absurd (count o ▸ zero) ne)
     (fun o zero => (count o).trans zero) store walks ended source
 
 theorem Moves.emit (m : Machine P) (y : StrandId) (ks : List EvKind) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit y ks) Θ := by
+    Moves home s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit y ks) Θ := by
   refine .still ?_ (Machine.emit_store m y ks) (WalkOrder.emit_walks m y ks) ?_ ?_
   all_goals unfold Machine.emit; split <;> rfl
 
@@ -286,20 +293,20 @@ private theorem claims_facts : ∀ (as : List Access) (m : Machine P),
     · rfl
 
 theorem Moves.claims (m : Machine P) (as : List Access) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.noteClaims as) Θ := by
+    Moves home s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.noteClaims as) Θ := by
   obtain ⟨kinds, lives, count, ended, source⟩ := claims_facts as m
   exact .objects kinds (fun o => .inl (lives o)) (fun o => by rw [count]) (fun o zero ne => absurd (count o ▸ zero) ne)
     (fun o zero => (count o).trans zero) (Machine.noteClaims_store as m) (WalkOrder.claims_walks as m) ended source
 
 /-- The strand uses up handles it carries. -/
 theorem Moves.ends {os : List ObjId} {ps : List Pending} {r : Option Place} (h : Ends m m' os ps r) :
-    Moves s hs [] [] ps (fun o => os.count o) (fun _ => 0) m m' Θ :=
+    Moves home s hs [] [] ps (fun o => os.count o) (fun _ => 0) m m' Θ :=
   .objects h.kinds (fun o => .inl (h.lives o)) h.balance h.due
     (fun o zero => Nat.eq_zero_of_add_eq_zero_right ((h.balance o).trans zero)) h.store h.walks h.ended h.source
 
 /-- The strand receives a further handle of an object that has one. -/
 theorem Moves.more {ob : Obj} (ho : m.obj? o = some ob) (some_ : ob.handles ≠ 0) :
-    Moves s hs [] [] [] (fun _ => 0) (fun q => [o].count q) m
+    Moves home s hs [] [] [] (fun _ => 0) (fun q => [o].count q) m
       (m.setObj o { ob with handles := ob.handles + 1 }) Θ := by
   have count : ∀ q, (m.setObj o { ob with handles := ob.handles + 1 }).outstanding q =
       m.outstanding q + [o].count q := by
@@ -321,9 +328,35 @@ theorem Moves.more {ob : Obj} (ho : m.obj? o = some ob) (some_ : ob.handles ≠ 
       simp [ne])
     rfl rfl rfl rfl
 
+/-- The strand receives a further handle of each object its statement names. -/
+theorem Moves.begun {y : StrandId} {os : List ObjId} (h : beginStatements m y os = .ok m') :
+    Moves home s hs [] [] [] (fun _ => 0) (fun q => os.count q) m m' Θ := by
+  induction os generalizing m with
+  | nil =>
+    cases h
+    exact (Moves.still rfl rfl rfl rfl rfl).weaken (fun _ h => h) (fun _ h => h) fun _ => by simp
+  | cons o os ih =>
+    simp only [beginStatements] at h
+    split at h
+    · cases h
+    rename_i first
+    simp only [beginStatement] at first
+    split at first
+    · rename_i ob found
+      split at first
+      · rename_i some_
+        cases first
+        refine (((Moves.more found (by simpa using some_)).trans (.emit _ _ _)).trans (ih h)).weaken
+          (fun _ h => h) (fun _ h => h) fun q => ?_
+        show 0 + 0 + 0 + (o :: os).count q = 0 + ([o].count q + 0 + os.count q)
+        rw [show o :: os = [o] ++ os from rfl, List.count_append]
+        omega
+      · cases first
+    · cases first
+
 /-- An object is live no longer. -/
 theorem Moves.dead {ob : Obj} (ho : m.obj? o = some ob) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.setObj o { ob with live := false }) Θ := by
+    Moves home s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.setObj o { ob with live := false }) Θ := by
   have count : ∀ q, (m.setObj o { ob with live := false }).outstanding q = m.outstanding q := by
     intro q
     rw [ReleaseTrace.outstanding_set ho]
@@ -339,24 +372,26 @@ theorem Moves.dead {ob : Obj} (ho : m.obj? o = some ob) :
     (fun q zero => (count q).trans zero) rfl rfl rfl rfl
 
 /-- A part that changes the store alone: a state or value of an object either
-stays or is the state of an object the strand holds, and a new value is a
-binding's or an object's. -/
+stays, is the state of an object the strand holds, or stands where one was and
+is what the object's walk visits, and a new value is a binding's or an
+object's. -/
 theorem Moves.store {gone : List ObjId} {new : List ActId} {a b : ObjId → Nat} (objects : m'.objects = m.objects)
     (walks : m'.walks = m.walks) (ended : m'.ended = m.ended) (source : m'.endedByHost = m.endedByHost)
     (count : ∀ o, (storeHandles m.store).count o + a o = (storeHandles m'.store).count o + b o)
     (unique : Unique m.store → Unique m'.store) (active : Active m.store → Active m'.store)
     (acts : ∀ x ∈ m'.store.acts, x ∈ m.store.acts ∨ x ∈ new)
-    (others : ∀ x n v, x.1 ≠ s → x ∉ new → m'.store.root? (.binding x n) = some v →
+    (others : ∀ x n v, home x.1 ≠ s → x ∉ new → m'.store.root? (.binding x n) = some v →
       m.store.root? (.binding x n) = some v)
-    (kept : ∀ x n v, x.1 ≠ s → x ∉ new → x ∈ m'.store.acts → m.store.root? (.binding x n) = some v →
+    (kept : ∀ x n v, home x.1 ≠ s → x ∉ new → x ∈ m'.store.acts → m.store.root? (.binding x n) = some v →
       m'.store.root? (.binding x n) = some v)
     (state : ∀ (k : ObjKind) o v, m'.store.root? (k.root o) = some v →
-      m.store.root? (k.root o) = some v ∨ (k = .shared ∧ o ∈ hs))
+      m.store.root? (k.root o) = some v ∨ (k = .shared ∧ o ∈ hs) ∨
+        ((m.store.root? (k.root o)).isSome = true ∧ ∃ z, v = .owned z ∧ ∀ w, m.walk? o = some w → Visits (w z) z))
     (states : ∀ o, o ∉ hs → o ∉ gone → Home m.store o → Home m'.store o)
     (plain : ∀ r v, m'.store.root? r = some v →
       m.store.root? r = some v ∨ (∃ a x, r = .binding a x) ∨ ∃ (k : ObjKind) (o : ObjId), r = k.root o)
     (out : StatesHeld m hs) (typed : Θ.holds m.store → Θ.holds m'.store) :
-    Moves s hs gone new [] a b m m' Θ := by
+    Moves home s hs gone new [] a b m m' Θ := by
   have same : ∀ o, m'.obj? o = m.obj? o := by simp [Machine.obj?, objects]
   have outs : ∀ o, m'.outstanding o = m.outstanding o := by simp [Machine.outstanding, same]
   have found : ∀ o, m'.walk? o = m.walk? o := by simp [Machine.walk?, walks]
@@ -367,11 +402,13 @@ theorem Moves.store {gone : List ObjId} {new : List ActId} {a b : ObjId → Nat}
     rw [outs]
     omega
   · intro r
-    refine ⟨fun k o v hv => ?_, fun o w hw => ?_, fun q v hv => ?_⟩
+    refine ⟨fun k o v hv => ?_, fun o w hw => ?_, fun q v hv => ?_, fun o w hw => r.bare o w (by rw [← walks]; exact hw)⟩
     · rw [same]
-      rcases state k o v hv with old | ⟨rfl, held⟩
+      rcases state k o v hv with old | ⟨rfl, held⟩ | ⟨was, _⟩
       · exact r.state k o v old
       · exact (out o held).2
+      · obtain ⟨z, old⟩ := Option.isSome_iff_exists.mp was
+        exact r.state k o z old
     · rw [same]
       exact r.registered o w (by rw [← walks]; exact hw)
     · rcases plain q v hv with old | binding | state
@@ -387,9 +424,11 @@ theorem Moves.store {gone : List ObjId} {new : List ActId} {a b : ObjId → Nat}
     exact ⟨ob, (same o).trans ho, rfl⟩
   · intro k o w v away hw hv
     rw [found] at hw
-    rcases state k o _ hv with old | ⟨_, held⟩
+    rcases state k o _ hv with old | ⟨_, held⟩ | ⟨_, z, eq, visits⟩
     · exact .inr ⟨hw, old⟩
     · exact absurd held away
+    · cases eq
+      exact .inl (visits w hw)
   · exact others
   · exact kept
   · exact acts
@@ -400,9 +439,10 @@ theorem Moves.store {gone : List ObjId} {new : List ActId} {a b : ObjId → Nat}
     rw [outs] at zero
     obtain ⟨k, root⟩ := root
     obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp root
-    rcases state k o v hv with old | ⟨_, held⟩
+    rcases state k o v hv with old | ⟨_, held⟩ | ⟨was, _⟩
     · exact .inl ⟨zero, .of old⟩
     · exact absurd zero (out o held).1
+    · exact .inl ⟨zero, k, was⟩
   · intro o done
     exact ⟨by rw [same]; exact done.1, (outs o).trans done.2⟩
   · exact ended
@@ -413,9 +453,9 @@ theorem Moves.store {gone : List ObjId} {new : List ActId} {a b : ObjId → Nat}
 into them. -/
 theorem Moves.put {gone : List ObjId} {p : Place} {w : Option Held} {t : Store} (unique : Unique m.store)
     (put : m.store.put p w = some t) (out : StatesHeld m hs)
-    (here : (∃ a x, p.root = .binding a x ∧ a.1 = s ∧ a ∈ m.store.acts) ∨ (∃ o ∈ hs, p.root = .state o) ∨
+    (here : (∃ a x, p.root = .binding a x ∧ home a.1 = s ∧ a ∈ m.store.acts) ∨ (∃ o ∈ hs, p.root = .state o) ∨
       (w = none ∧ ∃ o ∈ gone, ∃ k : ObjKind, p = ⟨k.root o, []⟩)) (typed : ∀ v, w = some v → Θ.holds m.store → Θ.holds t) :
-    Moves s hs gone [] [] (fun o => heldCount o w) (fun o => heldCount o (m.store.get? p)) m
+    Moves home s hs gone [] [] (fun o => heldCount o w) (fun o => heldCount o (m.store.get? p)) m
       { m with store := t } Θ := by
   have count := put_count unique put
   have read : t.get? p = w := StateProof.get?_put_self put
@@ -424,7 +464,7 @@ theorem Moves.put {gone : List ObjId} {p : Place} {w : Option Held} {t : Store} 
   have other : ∀ r, r ≠ p.root → t.root? r = m.store.root? r := fun r ne => by
     rw [set]
     exact Store.root?_setRoot_other _ _ ne
-  have apart : ∀ a x, a.1 ≠ s → Root.binding a x ≠ p.root := by
+  have apart : ∀ a x, home a.1 ≠ s → Root.binding a x ≠ p.root := by
     intro a x ne eq
     rcases here with ⟨a', x', eq', mine, _⟩ | ⟨o, _, eq'⟩ | ⟨_, o, _, k, eq'⟩
     · cases eq'.symm.trans eq.symm
@@ -464,7 +504,7 @@ theorem Moves.put {gone : List ObjId} {p : Place} {w : Option Held} {t : Store} 
     · rcases here with ⟨a', x', eq', _, _⟩ | ⟨o', held, eq'⟩ | ⟨rfl, o', _, k', rfl⟩
       · exact (root_binding (eq.trans eq')).elim
       · obtain ⟨rfl, rfl⟩ := root_inj (k' := .shared) (eq.trans eq')
-        exact .inr ⟨rfl, held⟩
+        exact .inr (.inl ⟨rfl, held⟩)
       · obtain ⟨rfl, rfl⟩ := root_inj eq
         rw [Store.get?_root, root] at read
         cases read
@@ -507,14 +547,14 @@ theorem write_root {t : Store} {held : List ObjId} {p : Place}
 
 theorem Moves.write {y : StrandId} {held : List ObjId} {d : Place} {v : Held} (unique : Unique m.store)
     (ok : lifecycleWrite m y held d v = .ok m') (out : StatesHeld m hs)
-    (sub : ∀ o ∈ held, o ∈ hs) (mine : ∀ a x, d.root = .binding a x → a ∈ m.store.acts → a.1 = s)
+    (sub : ∀ o ∈ held, o ∈ hs) (mine : ∀ a x, d.root = .binding a x → a ∈ m.store.acts → home a.1 = s)
     (typed : ∀ t, m.store.put d (some v) = some t → Θ.holds m.store → Θ.holds t) :
-    Moves s hs [] [] [] (fun o => v.handleList.count o) (fun o => heldCount o (m.store.get? d)) m m' Θ := by
+    Moves home s hs [] [] [] (fun o => v.handleList.count o) (fun o => heldCount o (m.store.get? d)) m m' Θ := by
   simp only [lifecycleWrite] at ok
   split at ok
   · rename_i t hd hp
     cases ok
-    have here : (∃ a x, d.root = .binding a x ∧ a.1 = s ∧ a ∈ m.store.acts) ∨ (∃ o ∈ hs, d.root = .state o) ∨
+    have here : (∃ a x, d.root = .binding a x ∧ home a.1 = s ∧ a ∈ m.store.acts) ∨ (∃ o ∈ hs, d.root = .state o) ∨
         (some v = none ∧ ∃ o ∈ ([] : List ObjId), ∃ k : ObjKind, d = ⟨k.root o, []⟩) := by
       rcases write_root hd with ⟨a, x, eq, mem⟩ | ⟨o, mem, eq⟩
       · exact .inl ⟨a, x, eq, mine a x eq mem, mem⟩
@@ -569,7 +609,7 @@ private theorem drops_store : ∀ (as : List ActId) (t : Store), Unique t →
 
 theorem Moves.drops {as : List ActId} (unique : Unique m.store) (out : StatesHeld m hs)
     (h : ∀ a ∈ as, ∀ x v, m.store.root? (.binding a x) = some v → v.releaseWork = false) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.dropActivations as) Θ := by
+    Moves home s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.dropActivations as) Θ := by
   obtain ⟨count, unique', active, acts, roots, stay⟩ := drops_store as m.store unique h
   refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => unique') active (fun a ha => .inl (acts a ha))
     (fun _ _ _ _ _ root => roots _ _ root)
@@ -582,14 +622,14 @@ theorem Moves.drops {as : List ActId} (unique : Unique m.store) (out : StatesHel
 
 theorem Moves.drop {a : ActId} (unique : Unique m.store) (out : StatesHeld m hs)
     (h : ∀ x v, m.store.root? (.binding a x) = some v → v.releaseWork = false) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.dropActivation a) Θ :=
+    Moves home s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.dropActivation a) Θ :=
   Moves.drops (as := [a]) unique out fun b hb => by rw [List.mem_singleton.mp hb]; exact h
 
 /-- The arguments of a new activation leave the strand's hands. -/
 theorem Moves.args {a : ActId} {args : List (String × Held)} (unique : Unique m.store) (active : Active m.store)
     (fresh : a ∉ m.store.acts) (names : (args.map Prod.fst).Nodup) (out : StatesHeld m hs)
     (typed : Θ.holds m.store → Θ.holds (bindArgs m.store a args)) :
-    Moves s hs [] [a] [] (fun o => (args.flatMap fun x => x.2.handleList).count o) (fun _ => 0) m
+    Moves home s hs [] [a] [] (fun o => (args.flatMap fun x => x.2.handleList).count o) (fun _ => 0) m
       { m with store := bindArgs m.store a args } Θ := by
   obtain ⟨installed, acts⟩ := bind_args (args := args) active unique fresh names
   have roots := (FrameStep.bindArgs_roots m.store a args).2
@@ -619,9 +659,9 @@ def created (m : Machine P) (k : ObjKind) (o : ObjId) (w : Owned → List ObjId)
 /-- A creation moves the state or value into the store and leaves the strand
 its handle. -/
 theorem Moves.create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} (unique : Unique m.store) (registry : Registry m)
-    (fresh : ∀ ob, (o, ob) ∉ m.objects) (visits : Visits (w v) v)
+    (fresh : ∀ ob, (o, ob) ∉ m.objects) (visits : Visits (w v) v) (bare : ∀ u : Owned, u.handles = [] → w u = [])
     (typed : Θ.holds m.store → Θ.holds (m.store.setRoot (k.root o) (some (.owned v)))) :
-    Moves s hs [] [] [] (fun q => v.handles.count q) (fun q => [o].count q) m (created m k o w v) Θ := by
+    Moves home s hs [] [] [] (fun q => v.handles.count q) (fun q => [o].count q) m (created m k o w v) Θ := by
   have ho : m.obj? o = none := by
     have none_ : m.objects.find? (·.1 == o) = none := by
       refine List.find?_eq_none.mpr fun x hx => ?_
@@ -678,7 +718,7 @@ theorem Moves.create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} (uniqu
     rw [outs, count]
     omega
   · intro _
-    refine ⟨fun k' q x hx => ?_, fun q u hu => ?_, fun r x hx => ?_⟩
+    refine ⟨fun k' q x hx => ?_, fun q u hu => ?_, fun r x hx => ?_, fun q u hu => ?_⟩
     · rw [obj]
       by_cases eq : q = o
       · subst eq
@@ -697,6 +737,10 @@ theorem Moves.create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} (uniqu
     · by_cases eq : r = k.root o
       · exact .inr (.inl ⟨k, o, eq⟩)
       · exact registry.plain r x ((Store.root?_setRoot_other _ _ eq).symm.trans hx)
+    · rcases List.mem_append.mp hu with mem | mem
+      · exact registry.bare q u mem
+      · cases List.mem_singleton.mp mem
+        exact bare
   · exact fun _ => unique_set unique _ _
   · exact fun active => active.set _ fun a x eq => (root_binding eq).elim
   · intro q u hu
@@ -773,13 +817,13 @@ theorem Moves.create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} (uniqu
   · exact typed
 
 theorem Moves.setStrand (m : Machine P) (y : Strand P) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.setStrand y) Θ := .still rfl rfl rfl rfl rfl
+    Moves home s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.setStrand y) Θ := .still rfl rfl rfl rfl rfl
 
 theorem Moves.setStrands (m : Machine P) (ys : List (Strand P)) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m { m with strands := ys } Θ := .still rfl rfl rfl rfl rfl
+    Moves home s hs [] [] [] (fun _ => 0) (fun _ => 0) m { m with strands := ys } Θ := .still rfl rfl rfl rfl rfl
 
 theorem Moves.setCounts (m : Machine P) (y : StrandId) (c : Counts) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.setCounts y c) Θ := .still rfl rfl rfl rfl rfl
+    Moves home s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.setCounts y c) Θ := .still rfl rfl rfl rfl rfl
 
 end HandleMoves
 end Kernel

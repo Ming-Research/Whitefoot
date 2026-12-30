@@ -133,6 +133,13 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a length of a place that selects no entries",
      .exact "a length of a value that is no reference to selected entries",
      .exact "a subscript offset that is no u64",
+     .exact "a map subscript needs a map and a byte range",
+     .exact "a key element must be a byte",
+     .exact "a key element must be owned",
+     .exact "entries selected outside a borrow",
+     .exact "an entries selection needs two places",
+     .exact "the selector must name a key set",
+     .exact "the selecting key set is malformed",
      .exact "a run endpoint that is no u64",
      .exact "a construction that does not write each declared field",
      .exact "the exchange takes two references",
@@ -207,12 +214,10 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a call statement's releases of another number of results",
      .exact "whether an atomic statement's handle is read-only waits for part L3",
      .exact "whether the state an atomic statement's handle names settles once waits for part L3",
-     -- The machine runs a statement that names states that settle once beside
-     -- its target; chapter 7's relation admits none (`controlMatches`, #2125).
-     -- It never writes a state beside the target, so a handle that could write
-     -- one has no row. The specification admits such a handle in the module that
-     -- declares the state's type, and no function of the host modules writes
-     -- one so.
+     -- The machine has no row for a handle that can write a settled state
+     -- beside the target. The specification permits such a handle in the
+     -- module declaring the state type. No host module function uses one
+     -- to write a state beside the target.
      .exact "an atomic statement that may write a settled state beside its target",
      .exact "a generic identity waits for part L3",
      .exact "an arm naming a const waits for part L3",
@@ -221,12 +226,12 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",
      .exact "array_filled takes an element type and a count, and one value",
-     -- A call in an atomic statement's guard (#1872). The second is also given
+     -- A call in an atomic statement's guard (#2304). The second is also given
      -- where the reader names no instance of the callee (`RowParams.target`).
      .exact "a function call outside a call position",
      .around "no instance of " " at a call position here",
      -- The entry of a definition the build supplies, in a code that links none.
-     -- `LinkedCode` enters it; the reader's code does not link (#1872).
+     -- `LinkedCode` enters it; the reader's code does not link (#2301).
      .exact whyUnlinked,
      -- A result list bound from a function with several results and no source
      -- body whose instance the reader does not name (`RowParams.target`, #762). A

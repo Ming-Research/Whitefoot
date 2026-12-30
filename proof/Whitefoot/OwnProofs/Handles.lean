@@ -18,11 +18,11 @@ def FreesFollowConsumes (t : List Event) : Prop :=
     ∃ (d : Event) (a : Access), 0 < i ∧ t[i - 1]? = some d ∧ d.strand = e.strand ∧
       d.kind = .access a ∧ a.kind = .consume
 
-/-- At the root's return with a handle-free status every handle has ended.
+/-- At the root's return with handle-free results every handle has ended.
 `HandlesEndedOrKept` gives this where no state leads back to its own object
 and the entry's caller lent no storage that holds a handle. -/
 def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
-  m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+  m.ended.isSome = true → (returnedHandles m.ended = []) →
     ¬ EndsByHost m.trace →
     ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
 
@@ -811,7 +811,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     split at h
     · cases h
     · cases h
-      have next := emit_quiet (m := { m with ended := some status }) hm st.id
+      have next := emit_quiet (m := { m with ended := some [status] }) hm st.id
         [.hostCall name args (m.counts f.origin).hostCalls, .ended] (by simp [quiet])
       exact next
   all_goals simp [Control.realizable, Control.concurrent] at hc
@@ -885,15 +885,41 @@ private theorem after_row (hm : ReleaseTrace m) (hb : bounded m) (s : StrandId) 
 /-- Every prefix of a realized execution, of any interleaving of its strands,
 has the balance and the free predecessor property.
 Well-formedness supplies freshness at creation. -/
-theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [DecidableEq Ty]
-    {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hr : Reaches R.code R.env (Machine.start R.code) m) : ReleaseTrace m := by
-  refine reaches_invariant ReleaseTrace ?_ ?_ hr
+theorem of_reaches (hWF : SeqRun.MachinesWellFormed) {C Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : SeqRun C P Ty}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    (hr : R.At m)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) : ReleaseTrace m := by
+  refine hr.invariant_past (on := on) ReleaseTrace ?_ ?_ past
   · refine ⟨rfl, fun o => ?_, no_free fun e he n => ?_⟩
     · rw [start_ended, start_given, Nat.zero_add]
     · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;> rw [k] <;> simp
-  · intro m m' src hrm hm hstep
+  · intro m m' src hrm here past hm hstep
+    cases hrm.steps hstep with
+    | @shift sid _ sh =>
+      have same : ∀ ks o, (m.emit sid ks).outstanding o = m.outstanding o := by
+        intro ks o
+        unfold Machine.emit
+        split <;> rfl
+      refine ⟨sh.same.2.2.1.trans hm.1, ?_⟩
+      have out : m'.outstanding = m.outstanding := by
+        funext o
+        simp only [Machine.outstanding, Machine.obj?, sh.same.1]
+      rw [out]
+      rcases sh.begun with ⟨_, trace⟩ | ⟨args, _, _, _, _, _, _, trace⟩ | ⟨_, _, _, _, trace⟩
+      · rw [trace]
+        exact hm.2
+      · have next := emit_quiet hm sid _ (bind_quiet sh.next args)
+        rw [trace]
+        exact ⟨fun o => by rw [← same (bindEvents sh.next args) o]; exact next.2.1 o, next.2.2⟩
+      · have next := emit_quiet hm sid (activationEnd m sh.last) (by
+          intro k hk
+          obtain ⟨_, rfl⟩ := activationEnd_scope hk
+          simp [quiet])
+        rw [trace]
+        exact ⟨fun o => by rw [← same (activationEnd m sh.last) o]; exact next.2.1 o, next.2.2⟩
+    | honest hstep => ?_
     have shape := reached_strands hreal hrm
     cases src with
     | host s =>
@@ -939,14 +965,14 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
           cases hfr : st.frames with
           | nil => simp [hfr] at hss
           | cons f callers =>
-            have hrun : RunningFrame R.code R.env m s st f := ⟨hrm, hend, hs, hp, hxm, callers, hfr⟩
-            obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
             cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
             | stuck why => simp [hfr, hex] at hss
             | ok store evs ctl =>
+              have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hxm, callers, hfr⟩
+              obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
               rw [hex] at hrz
               simp only [hfr, hex] at hss
-              have hb : bounded m := (hWF C P R.code R.env m hrm).2.2.2.2.1
+              have hb : bounded m := (hWF _ _ _ R m hrm).2.2.2.2.1
               obtain ⟨ht, hb'⟩ := after_row hm hb st.id store evs
               exact control_ok ht hb' (stepRealizes_controls hrz) hss
         · exact joining_ok hm hend hs hcomp hexh hp hmode hss
@@ -970,9 +996,9 @@ end ReleaseTrace
 
 /-! ## The three remaining parts of block H -/
 
-namespace Realized
+namespace SeqRun
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
 
 /-- The frame invariant `allAgree_of_reached` gives, beside the second, available
 at every prefix before the concurrency proof uses the handle count. -/
@@ -980,9 +1006,9 @@ def ReachableFrames : Prop := ∀ m, R.Reached m → R.AllAgree m
 
 /-- The scope and return part proves both clauses on the row result. -/
 def ScopeAndReturn : Prop :=
-  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
-  ReturnedCopiesOwnNothing R →
+  SeqRun.MachinesWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  R.RowsKeepHandles → R.ExitsWalkTheirType → programReleasesOwners R.tc R.pr R.prog = true →
+  R.ReturnedCopiesOwnNothing →
   ∀ m, R.premises m → R.OwnersReleasedAtRows m
 
 /-- The independent count for `StepsFaithful.counted`. Part L2 owes the
@@ -990,22 +1016,22 @@ handle premises of the rows and their walks; the one on the host's values is
 `HostValuesHoldNoHandle`. The proof can use agreement at each passed machine via
 the first conjunct of `PassesThrough`, without assuming race freedom. -/
 def CountHandles : Prop :=
-  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R → ∀ m, R.Reached m →
-    ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀
+  SeqRun.MachinesWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType → ∀ m, R.Reached m →
+    ∀ m₀, R.PassesThrough m m₀ → HandlesCountedIn m₀
 
 /-- The terminal part can use the row result before a return and the count
 throughout the run. The balance gives equality for an object no state holds a
 handle of, including one whose lifetime has ended. -/
 def TerminalHandles : Prop :=
-  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
-  programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
+  SeqRun.MachinesWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType →
+  programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing → R.MembersEnded →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
-    (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) →
+    (∀ m₀, R.PassesThrough m m₀ → HandlesCountedIn m₀) →
     HandlesEndedOrKept (Code.entryStart (P := P) R.code) m
 
-end Realized
+end SeqRun
 
 end Kernel

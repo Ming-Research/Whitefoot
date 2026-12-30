@@ -123,7 +123,7 @@ theorem WritesNarrow.apart (h : WritesNarrow old new) {d : Place}
 /-! ## Strict separation when an update enters its callee -/
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
 /-- The argument and row comparisons at the last event both see the
 state after all preceding events. -/
@@ -213,8 +213,9 @@ theorem UpdatePush.selected (u : UpdatePush R) :
     resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
       some (.one u.dest) := by
   obtain ⟨_, _, hs⟩ := stepBy_next u.step.2.2.2.1
-  have run : RunningFrame R.code R.env u.before u.strand u.st u.caller :=
-    ⟨u.step.1.2.2.1, (stepStrand_next_shape hs).1, u.step.2.2.1, u.pending, u.mode, u.callers, u.frames⟩
+  have run : R.Running u.before u.strand u.st u.caller :=
+    ⟨⟨u.step.1.2.2.1, u.step.1.2.2.1.still u.step.2.2.2.1 u.step.2.2.1 u.pending u.mode u.frames⟩,
+      (stepStrand_next_shape hs).1, u.step.2.2.1, u.pending, u.mode, u.callers, u.frames⟩
   obtain ⟨fn, j, point, rz⟩ := realizes_at u.step.1.1 run
   rw [u.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
@@ -272,7 +273,7 @@ theorem within_writes {part : Body Ty} {s : Store} {act : ActId} :
 at the running strand's row. -/
 theorem row_narrow {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
     {ctl : Control P} (part : Body Ty) (a : ActId) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) :
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) :
     WritesNarrow (writeEntryPlaces m.store part a) (writeEntryPlaces u part a) :=
   narrow_of_within (within_writes.row reach run res)
 
@@ -289,14 +290,10 @@ theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : A
   rw [shape] at order
   obtain ⟨_, lower_order, across⟩ := List.pairwise_append.mp order
   have below := (List.pairwise_cons.mp lower_order).1
-  have pos : 0 < upper.2 := by
-    have lt := (below g List.mem_cons_self).2
-    rw [fa] at lt
-    exact Nat.lt_of_le_of_lt (Nat.zero_le _) lt
-  let w : CallScope.Call := ⟨waiting, (g :: older).length, upper, fn, .inl pos⟩
+  let w : CallScope.Call := ⟨waiting, (g :: older).length, upper, fn⟩
   obtain ⟨u, effects, hu⟩ := stepBy_next step
   have live₀ := (stepStrand_next_shape hu).1
-  have ids : ∀ {y : Strand P}, y ∈ m.strands → ∀ z ∈ y.frames, z.act.1 = y.id :=
+  have ids : ∀ {y : Strand P}, y ∈ m.strands → ∀ z ∈ y.frames, R.order.home z.act.1 = y.id :=
     fun hy => ExitHistory.frame_ids reach live₀ hy
   have loc : CallScope.Located w R.nodeOf m.strands := by
     refine ⟨⟨st₀, hs, younger, f, g :: older, shape, rfl, ?_, ?_, fa, j, point⟩, ?_⟩

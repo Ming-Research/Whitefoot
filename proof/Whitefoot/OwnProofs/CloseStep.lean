@@ -105,7 +105,7 @@ theorem dead_away {y : String} (dead : y ∉ d.output.live) :
     exact ⟨formed.1.2 e he, formed.1.1.1.1.1.2 e he, et.1⟩
   have live := (LiveTargets.pass_live pass form d.body nodes d.j lt).2
   have keys := (LiveSelectors.pass_selectors_live pass form d.body nodes d.j lt).2
-  have same := Option.some.inj (d.out.symm.trans (Realized.outAt_of (R := d.R) d.body (pass.atNode lt).after))
+  have same := Option.some.inj (d.out.symm.trans (SeqRun.outAt_of (R := d.R) d.body (pass.atNode lt).after))
   rw [← same] at live keys
   intro g hg valid held hheld
   exact ConsumeKeeps.heldAvoids_of_rootsOf (Q := (· ≠ Root.binding d.f.act y)) (fun _ h => h) fun ts hts =>
@@ -131,15 +131,15 @@ theorem caller_unread (frames : d.st.frames = d.f :: callers) {g : Frame P} (hg 
     ConsumeKeeps.FrameUnread (d.R.valuedAt d.m) (rowMachine d) (.binding d.f.act y) g := by
   have order := StackOrder.activationOrder d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
   rw [frames] at order
-  have older : g.act.2 < d.f.act.2 := ((List.pairwise_cons.mp order).1 g hg).2
+  have older : d.R.order.rank g.act < d.R.order.rank d.f.act := ((List.pairwise_cons.mp order).1 g hg).2
   have off : ∀ n, Root.binding g.act n ≠ .binding d.f.act y := fun n eq => by
     rw [(Root.binding.inj eq).1] at older
     exact Nat.lt_irrefl _ older
   have away : ∀ n, ConsumeKeeps.NamedAvoids (.binding d.f.act y) d.store g.act n := fun n held hheld =>
-    ConsumeKeeps.heldAvoids_of_rootsOf (Q := ExitFacts.accessible g.act)
+    ConsumeKeeps.heldAvoids_of_rootsOf (Q := ExitFacts.accessible d.R.order g.act)
       (fun r hr eq => by
         rw [eq] at hr
-        obtain ⟨_, le⟩ := hr
+        have le := ExitFacts.accessible.le hr
         exact Nat.not_le_of_lt older le)
       (fun ts hts => StackOrder.targetsAfterRow d.reached d.running d.ran hheld hts)
   have store : (rowMachine d).store = d.store := Machine.afterRow_store d.m d.strand d.store d.events
@@ -157,7 +157,7 @@ the frames that wait. -/
 theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {y : String}
     (pending : d.ctl.pendingDest = []) (released : d.ctl.releasedPlaces = [Place.binding d.f.act y])
-    (binder : d.ctl.waitingBinder d.node = none) (entry : ∀ z, y ≠ entryName z)
+    (binder : d.ctl.waitingBinder d.node = []) (entry : ∀ z, y ≠ entryName z)
     (dead : y ∉ d.output.live) (noRef : ConsumeKeeps.NoRef (.binding d.f.act y) d.store)
     (put : d.store.put (Place.binding d.f.act y) none = some m'.store)
     (events : ∃ evs : List Event, m'.trace = (rowMachine d).trace ++ evs.toArray ∧
@@ -175,7 +175,7 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
     obtain ⟨v, eq, empty, _⟩ := ConsumeKeeps.put_shape put
     show m'.store.root? (Place.binding d.f.act y).root = none
     rw [eq, Store.root?_setRoot_self, empty rfl]
-  have params : ExitFacts.parameterRoots d.store d.f.act d.b :=
+  have params : ExitFacts.parameterRoots d.R.order d.store d.f.act d.b :=
     StackOrder.parameterRootsAfterRow d.reached d.running d.ran _ _
   have avoid : ConsumeKeeps.ParamAvoid (.binding d.f.act y) d.store d.f.act d.b :=
     ConsumeKeeps.paramAvoid_of_parameterRoots params fun _ hr eq => hr.2 y eq
@@ -199,7 +199,7 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
   · have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
     have order := StackOrder.activationOrder d.reached mem
     rw [frames] at order
-    have older : ∀ g ∈ callers, g.act.2 < d.f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
+    have older : ∀ g ∈ callers, d.R.order.rank g.act < d.R.order.rank d.f.act := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
     have off : ∀ g ∈ callers, ∀ n, Root.binding g.act n ≠ .binding d.f.act y := fun g hg n eq => by
       have lt := older g hg
       rw [(Root.binding.inj eq).1] at lt
@@ -217,16 +217,16 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
       rw [eq] at reaches foreign
       rw [frames] at hg
       rcases List.mem_cons.mp hg with rfl | hg
-      · exact foreign y rfl
-      · obtain ⟨_, le⟩ := reaches
+      · exact Nat.lt_irrefl _ (foreign d.f.act y rfl)
+      · have le := ExitFacts.accessible.le reaches
         exact Nat.not_le_of_lt (older g hg) le
     · exact fun g hg => by rw [frames]; exact List.mem_cons_of_mem _ hg
     · exact fun g hg => caller_unread d frames hg y
 
 /-- `close_event`, in the terms of the machine the row ran on. -/
-theorem close_names {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+theorem close_names {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {store : Store} {evs : List RowEvent} {handle dest : Place} {n : P} (reach : R.Reached m)
-    (history : R.AgreedRun m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+    (history : R.AgreedRun m) (run : R.Running m s st f) (hfr : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.close handle dest n)) {fn j : Nat} {b : Body Ty} {node : Node Ty}
     {a out : AState Ty} (at' : SharesKept.At R m st f store evs (.close handle dest n) fn j b node a out) :
     ∃ x y, node.evs.getLast? = some (.close x y) ∧ handle = Place.binding f.act y ∧

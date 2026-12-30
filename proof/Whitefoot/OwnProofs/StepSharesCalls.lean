@@ -19,23 +19,25 @@ namespace StepShares
 open RowShares SharesKept
 
 section Named
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {st : Strand P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {st : Strand P}
   {v : Valuation} {u : Store} {frames : List (Frame P)} {g : Frame P}
 
 /-- A root a lower part of a reached stack types has that type in the whole
 stack. -/
-theorem taller_types (reach : R.Reached m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames) {r : Root}
+theorem taller_types {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m)
+    (binders : StatementBindings.BindersTyped R m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames) {r : Root}
     (typed : ∃ T, R.rootTy frames m.store r = some T) :
     R.rootTy st.frames m.store r = R.rootTy frames m.store r := by
   obtain ⟨T, typed⟩ := typed
   rw [typed]
-  exact WaitingKept.root_suffix reach mem suf typed
+  exact WaitingKept.root_suffix_of_typed reach binders mem suf typed
 
 /-- A frame keeps its shared targets in a taller reached stack. -/
-theorem taller (reach : R.Reached m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames)
+theorem taller {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m)
+    (binders : StatementBindings.BindersTyped R m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames)
     (wf : rangesWellFormed m.store = true) (keeps : Keeps R v m.store frames g) :
     Keeps R v m.store st.frames g :=
-  keeps.kept reach wf (.of_same fun _ => rfl) (fun _ _ => rfl) fun _ _ typed => taller_types reach mem suf typed
+  keeps.kept reach wf (.of_same fun _ => rfl) (fun _ _ => rfl) fun _ _ typed => taller_types reach binders mem suf typed
 
 end Named
 
@@ -50,6 +52,8 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have run := running_of hfrom hp hm hfr
   have sid := ExitOthers.strand_id hs
   have reached := hfrom.next_reached
+  have binders := StatementBindings.typed_step (src := .strand s) reach
+    (StatementBindings.bindersTyped_reached reach) hfrom.goes
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have stored := call_store step
   have strands := Strands.call_strands step
@@ -81,8 +85,10 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
       v.sel? = some z ∧ argPlaced R.tc store (R.rootTy st.frames store) cb x t z = true := refs
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at'
     (at'.unbegun fun _ _ _ eq => by cases eq)
-  have top := StateRuns.top_frame reach run
-  have fid : f.act.1 = s :=
+  have here : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have head : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
+  have lt := StackOrder.above reach here head
+  have fid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) f
       (by rw [hfr]; exact List.mem_cons_self)).trans sid
   have own := own_strand hfrom strands id
@@ -91,12 +97,10 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     intro r free
     rw [stored]
     exact bindArgs_other _ _ _ _ free
-  have above : ∀ r, ExitFacts.accessible f.act r → ∀ x, r ≠ .binding A x := by
+  have above : ∀ r, ExitFacts.accessible R.order f.act r → ∀ x, r ≠ .binding A x := by
     intro r acc x eq
     subst eq
-    have low : A.2 ≤ f.act.2 := acc.2
-    have lt := top.2.2
-    rw [top.1] at lt
+    have low : R.order.rank A ≤ R.order.rank f.act := acc.le
     rw [actEq] at low
     exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt low lt)
   have wf : rangesWellFormed (commit m1 e).store = true := by
@@ -112,7 +116,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     (by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self) callerAct callerPoint ended
     (u := (commit m1 e).store) (fun r acc _ => unread r (above r acc)) (by
       intro y held ts root _
-      exact (unread (.binding f.act y) (above (.binding f.act y) ⟨rfl, Nat.le_refl _⟩)).trans root)
+      exact (unread (.binding f.act y) (above (.binding f.act y) ExitFacts.accessible.self)).trans root)
   have low : R.rootTy (caller :: callers) = R.rootTy st.frames := by
     rw [hfr]
     exact rootTy_top callerAct at'.point callerPoint
@@ -121,31 +125,31 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
       R.rootTy X.frames (commit m1 e).store r = R.rootTy st.frames (commit m1 e).store r := by
     intro r typed
     rw [← low] at typed ⊢
-    exact taller_types reached memX suf typed
+    exact taller_types reached binders memX suf typed
   refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_) fun g mem => ?_
   · refine (unread r fun x eq => ?_).trans ((row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads)
     subst eq
-    have mine : A.1 = t := reads
+    have mine : R.order.home A.1 = t := reads
     rw [actEq] at mine
-    exact ne (mine.symm.trans (top.1.symm.trans fid))
+    exact ne (mine.symm.trans ((StackOrder.frameOrigin reach here f head).trans fid))
   rw [stack] at mem
   rcases List.mem_cons.mp mem with eq | mem
   · -- the callee, at its function's first node
     rw [eq]
     have calleePoint : R.nodeOf callee.point = some (fa, 0) := by rw [calleeEq]; exact enter
     have calleeAct : callee.act = A := by rw [calleeEq]
-    have start := entry_node reached ⟨reached.2.2.1, ended, own, pending, mode, _, stack⟩ calleePoint body
+    have start := hfrom.entryNodes ended own pending mode stack calleePoint body
     have types : R.rootTy st.frames (commit m1 e).store = R.rootTy st.frames store := by
       refine rootTy_same fun g hg n => ?_
       refine unread _ (above _ ?_)
       have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some hs)
       rw [hfr] at order hg
       rcases List.mem_cons.mp hg with rfl | hg
-      · exact ⟨rfl, Nat.le_refl _⟩
+      · exact ExitFacts.accessible.self
       · have lower := (List.pairwise_cons.mp order).1 g hg
-        exact ⟨lower.1, Nat.le_of_lt lower.2⟩
+        exact ⟨lower.1, .inr lower.2⟩
     obtain ⟨a', G', state, shared⟩ := entry_shares (v := R.val (commit m1 e) callee)
-      (rt := R.rootTy X.frames (commit m1 e).store) (act := callee.act) reached body start wf (by
+      (rt := R.rootTy X.frames (commit m1 e).store) (act := callee.act) (SeqRun.bodyChecks_of_realizes reached.1) body start wf (by
         intro x t param
         obtain ⟨v, z, one, two, sel, typed⟩ := refs x t param
         refine ⟨v, z, ?_, ?_, sel, ?_⟩
@@ -172,7 +176,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
           intro x v old
           have none : store.root? (.binding A x) = none := StatementBindings.fresh_root reach hres (fun inside => by
             rw [actEq] at inside
-            exact Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1).2.2.number _ inside)) x
+            exact Nat.lt_irrefl _ (reach.2.2.1.placed.2.2.number _ inside)) x
           unfold Store.root? at none
           have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
           simp at no
@@ -181,7 +185,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   rcases List.mem_cons.mp mem with eq | hg
   · -- the caller, at the node it resumes at
     rw [eq]
-    refine edge_lands (G := G) reach hfrom.2.2.2.1 hs own hfr
+    refine edge_lands (G := G) reach hfrom.carries hfrom.goes hfrom.goes_on hs own hfr
       (.inr ⟨callee, _, stack, List.mem_cons_self⟩) callerAct at'.body at'.atNode at'.left callerPoint edge wf
       (fun a' state y hy valid kept => ?_) apart
     exact (tops y hy valid ⟨a', state, kept⟩).kept (output_paths row at'.output y hy) wf (.of_same fun _ => rfl)
@@ -189,7 +193,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   · refine waiting_lands hfrom hfr own stack hg (List.mem_cons_of_mem _ hg) wf ?_
     have small : Keeps R (R.val m g) (commit m1 e).store (caller :: callers) g :=
       (keeps g hg).types (congrFun low _)
-    exact taller reached memX suf wf small
+    exact taller reached binders memX suf wf small
 
 end StepShares
 end Kernel

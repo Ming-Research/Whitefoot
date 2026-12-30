@@ -264,7 +264,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A place that fits type `T` and is a part of that type or a descriptor
 word [REF-1]. -/
-def Whole (d : RowContext C P Ty) (u : Store) (T : Ty) (Z : Place) : Prop :=
+def Whole (d : RowInput C P Ty) (u : Store) (T : Ty) (Z : Place) : Prop :=
   holdsFitExcept d.R.tc u T Z [] = true ∧ RowFormedStep.PlaceAt d.R.tc u (RowKept.startTy d) T Z
 
 /-- A placed position outside a constant is a part of a type or a word. -/
@@ -275,7 +275,7 @@ theorem placeAt_of_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
   · exact .inl (CallFill.address_of_typed nc typed)
   · exact .inr ⟨wordTyped_ty word, wordPos_of_typed nc word⟩
 
-variable {d : RowContext C P Ty}
+variable {d : RowInput C P Ty}
 
 theorem Whole.same {s u : Store} {T : Ty} {Z : Place} (r : u.root? Z.root = s.root? Z.root) (h : Whole d s T Z) :
     Whole d u T Z := by
@@ -374,7 +374,7 @@ theorem safe_of_protected {p q : Place} (h : RowKept.Protected p q) (c : p.cover
 
 /-- What holds at the boundary before an event of a node that begins no
 statement. -/
-structure Here (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store)
+structure Here (d : RowInput C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store)
     (prior : List RowEvent) : Prop where
   split : d.node.evs = pre ++ e :: post
   cut : d.boundary pre s prior
@@ -422,7 +422,7 @@ theorem types_at (noBegin : d.node.beginsAtomic = false) (x : RowAccess d.toRowR
 
 theorem kind_eq {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEvent pre e sa) :
     x.access.kind = sa.kind :=
-  (RowOwners.match_loc (x.positions.2 _ _ _ ev).2.1).1
+  (matched_kind (x.positions.2 _ _ _ ev).2.1).1
 
 /-- Reads leave the store as it is. -/
 theorem Here.reads_keep (H : Here d pre e post s prior) {u : Store} :
@@ -446,7 +446,7 @@ theorem Here.reads_keep (H : Here d pre e post s prior) {u : Store} :
 /-- The state and the store after some operands of the event. Every root is
 as the boundary left it but those of own-mode bindings no longer live and of
 the names the body does not declare, an event's temporaries among them. -/
-structure Mid (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (a : AState Ty) (u : Store) : Prop where
+structure Mid (d : RowInput C P Ty) (pre : List (Ev Ty)) (s : Store) (a : AState Ty) (u : Store) : Prop where
   restricts : FirstEvent.Restricts (d.captures pre).input a
   inv : RowOwners.RInv d.context a
   nodup : a.live.Nodup
@@ -508,7 +508,7 @@ theorem access_lookup (x : RowAccess d.toRowRun) {name : String} {sel : Sel}
   exact RowBinding.prefix_newest x.path (RowShares.access_claims x) d.f.act name get
 
 /-- The body's reference variables hold in `u` what they held in `s`. -/
-def RefsSame (d : RowContext C P Ty) (s u : Store) : Prop :=
+def RefsSame (d : RowInput C P Ty) (s u : Store) : Prop :=
   ∀ (n : String) (t : Ty), d.b.decl? n = some (t, .ref) →
     u.root? (.binding d.f.act n) = s.root? (.binding d.f.act n)
 
@@ -609,15 +609,17 @@ theorem source_stored {x : RowAccess d.toRowRun} {sa : SAccess Ty} (ev : x.atEve
   by_cases read : x.access.kind = .read
   · exact (x.read_source ev hp read).resolve_left fun h => Bool.false_ne_true (nl.symm.trans h)
   · have matched := (x.positions.2 _ _ _ ev).2.1
-    simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
-    obtain ⟨_, l, hl, _, _, stored⟩ := matched
+    obtain ⟨_, _, _, _, inside, _⟩ := ev
+    have found := matched_storage matched (placed_plain (by rw [inside]; simp) hp)
+    simp only [Bool.and_eq_true, List.any_eq_true] at found
+    obtain ⟨l, hl, _, _, stored⟩ := found
     exact ⟨l, hl, (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using read)⟩
 
 /-- The whole places a written place `p` of the event can lie under, where the
 bindings `names` are live: a live binding, a named constant, a reached entry
 target or the open statement's state, or what the valid reference `p` goes
 through selects. -/
-inductive Near (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (p : RPlace Ty) (names : List String) :
+inductive Near (d : RowInput C P Ty) (pre : List (Ev Ty)) (s : Store) (p : RPlace Ty) (names : List String) :
     Place → Prop where
   | live {n : String} (mem : n ∈ names) : Near d pre s p names (Place.binding d.f.act n)
   | constant (c : String) : Near d pre s p names ⟨.constant c, []⟩
@@ -629,7 +631,7 @@ inductive Near (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (p : RPl
 
 /-- A root that is no binding of the activation, or a declared one that is
 live where the binding owns its value. -/
-def RootLive (d : RowContext C P Ty) (names : List String) (R : Root) : Prop :=
+def RootLive (d : RowInput C P Ty) (names : List String) (R : Root) : Prop :=
   ∀ n, R = .binding d.f.act n → (d.b.decl? n).isSome = true ∧ (d.b.isOwn n = true → n ∈ names)
 
 theorem RootLive.outside {names : List String} {q : Place} (h : outsideAct d.f.act q = true) :
@@ -779,7 +781,7 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
     obtain ⟨v, hv, each⟩ := RowFormedStep.selFits_iff.mp (fits (RowFormedStep.all_outside ty hy0 oy))
     obtain ⟨v', hv', addr⟩ := RowFormedStep.placed_places ty
     obtain rfl : v = v' := Option.some.inj (hv.symm.trans hv')
-    by_cases opened : (⟨.state o, []⟩ : Place) ∈ (d.b.openState d.j d.m.store d.f.act).toList
+    by_cases opened : (⟨.state o, []⟩ : Place) ∈ d.b.openState d.j d.m.store d.f.act
     · obtain ⟨t', o', eq, hT, fit⟩ := RowFormedStep.open_at H.before opened
       rw [types] at hT
       exact ⟨t', ⟨.state o, []⟩, cover, ⟨fit, .inl (rooted rfl hT)⟩, .entry (List.mem_append_right _ opened),
@@ -788,10 +790,10 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
     · have apart : ∀ z ∈ rowEntryTargets d.m.store d.b d.f.act d.j, z.root ≠ y0.root := by
         intro z hz eq
         rw [yroot] at eq
-        have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hz
+        have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hz
         rcases List.mem_append.mp hz' with hz' | hz'
         · obtain ⟨name, u, v, param, _, saved, target⟩ := EntryOccupancy.entry_parts d hz'
-          exact StatesApart.at_access d x name u y o ks v z param binder bound saved (.inl target) eq
+          exact (StatesApart.at_access d x).1 name u y o ks v z param binder bound saved (.inl target) eq
         · obtain ⟨_, o', rfl, _⟩ := RowFormedStep.open_at H.before hz'
           obtain rfl : o' = o := Root.state.inj eq
           exact opened hz'
@@ -889,7 +891,7 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
 
 /-- What the value of an operand is: a literal's own, and at a place of type
 `t` one that fits `t`. -/
-def LeafGood (d : RowContext C P Ty) (l : Leaf Ty) (h : Option Held) : Prop :=
+def LeafGood (d : RowInput C P Ty) (l : Leaf Ty) (h : Option Held) : Prop :=
   (∀ v, l = .lit v → h = some (.owned v)) ∧
   ∀ w t, h = some w → leafTyped d.R.tc d.b t l = true → ∃ v m, w = .owned v ∧ fitsF d.R.tc m t v [] = true
 
@@ -952,7 +954,7 @@ theorem path_root {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act
     {acc : Access} {sa : SAccess Ty} (matched : accessMatches tc val entry now act dests acc sa = true)
     {p : RPlace Ty} (locs : sa.locs = [Loc.path p]) {y : String} (root : p.root = .binding y)
     (plain : .deref ∉ p.steps) : acc.place.root = .binding act y := by
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched (matched_plain matched (by rw [locs]; simp))
   rw [locs] at hl
   obtain rfl := List.mem_singleton.mp hl
   have nd : (Loc.path p).known.hasDeref = false := by

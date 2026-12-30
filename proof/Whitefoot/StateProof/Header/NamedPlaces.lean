@@ -115,6 +115,61 @@ theorem TagsFrom.here {a b c : Option Owned} {i : Nat} {q : Path} (m : TagsFrom 
   have at_ := m [] i q rfl
   cases a <;> cases b <;> cases c <;> exact at_
 
+/-- The tag at each proper prefix, including the root for a nonempty path. -/
+def TagsKept (a b : Option Owned) (q : Path) : Prop :=
+  ∀ r i s, q = r ++ i :: s →
+    (b.bind (·.at? r)).bind Owned.tag? = (a.bind (·.at? r)).bind Owned.tag?
+
+theorem TagsKept.refl (a : Option Owned) (q : Path) : TagsKept a a q := fun _ _ _ _ => rfl
+
+theorem TagsKept.symm {a b : Option Owned} {q : Path} (h : TagsKept a b q) : TagsKept b a q :=
+  fun r i s eq => (h r i s eq).symm
+
+theorem TagsKept.trans {a b c : Option Owned} {q : Path} (h : TagsKept a b q) (h' : TagsKept b c q) :
+    TagsKept a c q :=
+  fun r i s eq => (h' r i s eq).trans (h r i s eq)
+
+theorem TagsKept.part {hp k : Bool} {t u i : Nat} {ys xs : Parts} {q : Path}
+    (h : TagsKept (some (.agg hp t ys)) (some (.agg k u xs)) (i :: q)) :
+    TagsKept (ys.get? i).join (xs.get? i).join q := by
+  intro r j s eq
+  have at_ := h (i :: r) j s (by rw [eq]; rfl)
+  simp only [Option.bind_some] at at_
+  rw [at_cons, at_part, at_cons, at_part] at at_
+  exact at_
+
+/-- A content whose tags come from two that agree with a third agrees with it. -/
+theorem TagsFrom.agree {a b c d : Option Owned} {q : Path} (m : TagsFrom a b c q) (ha : TagsKept d a q)
+    (hb : TagsKept d b q) : TagsKept d c q :=
+  fun r i s eq => (m r i s eq).elim (fun e => e.trans (ha r i s eq)) fun e => e.trans (hb r i s eq)
+
+/-- All the contents have the same tags above the place. -/
+def TagsAgree (cs : List (Option Owned)) (q : Path) : Prop :=
+  ∀ c ∈ cs, ∀ d ∈ cs, TagsKept c d q
+
+theorem TagsAgree.nil (cs : List (Option Owned)) : TagsAgree cs [] := by
+  intro _ _ _ _ r i s eq
+  cases r <;> cases eq
+
+theorem TagsAgree.same {cs : List (Option Owned)} {c : Option Owned} (h : ∀ d ∈ cs, d = c) (q : Path) :
+    TagsAgree cs q := by
+  intro x hx y hy
+  rw [h x hx, h y hy]
+  exact .refl _ _
+
+theorem TagsAgree.mono {cs ds : List (Option Owned)} {q : Path} (h : TagsAgree cs q) (sub : ds ⊆ cs) :
+    TagsAgree ds q := fun c hc d hd => h c (sub hc) d (sub hd)
+
+theorem TagsAgree.cons {cs : List (Option Owned)} {c d : Option Owned} {q : Path} (h : TagsAgree cs q)
+    (hd : d ∈ cs) (same : TagsKept d c q) : TagsAgree (c :: cs) q := by
+  have each : ∀ e ∈ c :: cs, TagsKept d e q := by
+    intro e he
+    rcases List.mem_cons.1 he with eq | he
+    · rw [eq]
+      exact same
+    · exact h d hd e he
+  exact fun x hx y hy => (each x hx).symm.trans (each y hy)
+
 theorem tags_mixed {a b c : Option Owned} (m : OMix a b c) (q : Path) : TagsFrom a b c q := by
   intro r _ _ _
   rcases omix_at m r with e | e | ⟨u, v, w, ha, hb, hc, mix⟩
@@ -273,13 +328,12 @@ def trail (l : HeaderLoc) (T : SPath) : SPath :=
   l.storage ++ ((if l.cover then T ++ shapeStorage l.suffix else []) ++ lastOf l.mode)
 
 /-- The location names the place `q` of the content `w` along `T`: its steps
-lead there, to the type `el`. Of a run the place is one of its elements, which
-may be vacant. -/
+lead there, to the type `el`. Of a run the place is one of its elements. The
+place may be vacant. -/
 structure Named (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty : σ.Ty) (T : SPath) (el : σ.Ty)
     (q : Path) : Prop where
   along : (q, el) ∈ wildParts σ projected (some w) ty (trail l T)
   stands : Stands (some w) q
-  value : l.mode = none → (w.at? q).isSome = true
 
 /-- A content that mixes two that name a place alike names it. -/
 theorem Named.mixed {l : HeaderLoc} {projected : Bool} {a b c : Owned} {ty el : σ.Ty} {T : SPath} {q : Path}
@@ -287,14 +341,33 @@ theorem Named.mixed {l : HeaderLoc} {projected : Bool} {a b c : Owned} {ty el : 
     Named σ l projected c ty T el q := by
   have om : OMix (some a) (some b) (some c) := .inr (.inr ⟨a, b, c, rfl, rfl, rfl, m⟩)
   have stands := Stands.mixed om ha.stands hb.stands
-  refine ⟨wild_mixed _ (tags_mixed om _) stands ha.along hb.along, stands, fun one => ?_⟩
-  rcases m.at q with e | e | ⟨_, _, w, _, _, e, _⟩
-  · rw [e]
-    exact ha.value one
-  · rw [e]
-    exact hb.value one
-  · rw [e]
-    rfl
+  exact ⟨wild_mixed _ (tags_mixed om _) stands ha.along hb.along, stands⟩
+
+/-- A part that a path below a prefix leads to is among those listed, where
+each value above it is an aggregate. -/
+theorem parts_listed (laws : StateLaws σ) {R T : SPath} {projected : Bool} {w : Owned} {ty : σ.Ty}
+    {y : Path × σ.Ty} (hy : y ∈ wildParts σ projected (some w) ty (R ++ T)) (st : Stands (some w) y.1) :
+    y ∈ partsBelow σ projected w ty R := by
+  rcases List.eq_nil_or_concat T with rfl | ⟨T0, s, rfl⟩
+  · rw [List.append_nil] at hy
+    exact List.mem_append_left _ hy
+  · rw [List.concat_eq_append, ← List.append_assoc] at hy
+    obtain ⟨u, hu, z, hz, rfl⟩ := wildParts_append (R ++ T0) hy
+    have flag := stepsTo_isEmpty (wildParts_steps [s] _ _ _ z hz)
+    have present : ∃ v, w.at? u.1 = some v := by
+      cases eq : z.1 with
+      | nil =>
+        rw [eq] at flag
+        simp at flag
+      | cons i r =>
+        obtain ⟨_, _, _, e, _⟩ := st u.1 i r (show u.1 ++ z.1 = u.1 ++ i :: r by rw [eq])
+        exact ⟨_, e⟩
+    obtain ⟨v, hv⟩ := present
+    have e : ((some w).bind fun a => a.at? u.1) = some v := hv
+    rw [e, ← stepsTo_isEmpty (wildParts_steps _ _ _ _ u hu)] at hz
+    obtain ⟨t, ht, hz⟩ := step_listed laws hz
+    exact List.mem_append_right _ (List.mem_flatMap.2 ⟨(u.1, v, u.2), below_listed laws hu hv,
+      List.mem_flatMap.2 ⟨t, ht, List.mem_map.2 ⟨z, hz, rfl⟩⟩⟩)
 
 /-- The part following a cover includes the suffix added after the
 reference was saved. Only the intervening steps are arbitrary. -/
@@ -312,26 +385,13 @@ theorem Named.names_self (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool
     obtain ⟨y, hy, z, hz, eq⟩ := wildParts_append _ along
     have eq : (q, el) = (y.1 ++ z.1, z.2) := eq
     have split : q = y.1 ++ z.1 := congrArg Prod.fst eq
-    have present : (w.at? y.1).isSome = true := by
-      cases tail_ : z.1 with
-      | nil =>
-        have empty := stepsTo_isEmpty (wildParts_steps _ _ _ _ z hz)
-        rw [tail_, List.isEmpty_nil] at empty
-        have single : l.mode = none := by
-          cases mode : l.mode with
-          | none => rfl
-          | some k => simp [lastOf, mode] at empty
-        rw [tail_, List.append_nil] at split
-        rw [← split]
-        exact n.value single
-      | cons i r =>
-        obtain ⟨_, _, _, e, _⟩ := n.stands y.1 i r (by rw [split, tail_])
-        exact Option.isSome_iff_exists.2 ⟨_, e⟩
-    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 present
-    have e : ((some w).bind fun a => a.at? y.1) = some v := hv
+    have above : Stands (some w) y.1 := by
+      have h := n.stands
+      rw [split] at h
+      exact h.above
     have flag := stepsTo_isEmpty (wildParts_steps _ _ _ _ y hy)
-    rw [e, ← flag] at hz
-    exact List.mem_flatMap.2 ⟨(y.1, v, y.2), below_listed laws hy hv, List.mem_map.2 ⟨z, hz, eq.symm⟩⟩
+    rw [← flag] at hz
+    exact List.mem_flatMap.2 ⟨y, parts_listed laws hy above, List.mem_map.2 ⟨z, hz, eq.symm⟩⟩
   · rw [ite_eq_right cover]
     unfold trail at along
     rw [ite_eq_right cover, List.nil_append] at along
@@ -339,18 +399,15 @@ theorem Named.names_self (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool
 
 /-- A header discards the suffix of a covered location when joining it.
 The discarded steps become part of the witness below the common prefix. -/
-theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {w : Owned} {ty el : σ.Ty}
-    {T : SPath} {q : Path} (takes : l.takesIn d = true) (empty : l.suffix = [])
-    (n : Named σ d projected w ty T el q) : l.names σ projected w ty el q = true := by
+theorem trail_of_takes {l d : HeaderLoc} (takes : l.takesIn d = true) (empty : l.suffix = []) (T : SPath) :
+    l.mode = d.mode ∧ ∃ U, trail l U = trail d T := by
   unfold HeaderLoc.takesIn at takes
   rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at takes
   obtain ⟨⟨_, mode⟩, takes⟩ := takes
-  suffices path : ∃ U, trail l U = trail d T by
-    obtain ⟨U, he⟩ := path
-    exact Named.names_self laws (T := U) ⟨by rw [he]; exact n.along, n.stands, fun m => n.value (mode ▸ m)⟩
+  refine ⟨mode, ?_⟩
   by_cases cover : l.cover = true
   · rw [ite_eq_left cover] at takes
-    obtain ⟨X, steps⟩ := List.isPrefixOf_iff_prefix.1 takes
+    obtain ⟨X, steps⟩ := List.isPrefixOf_iff_prefix.1 (Bool.and_eq_true_iff.1 takes).1
     have storage : d.storage = l.storage ++ shapeStorage X := by
       unfold HeaderLoc.storage
       rw [← steps, storage_append]
@@ -359,12 +416,19 @@ theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {
   · rw [ite_eq_right cover, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at takes
     exact ⟨[], by simp [trail, HeaderLoc.storage, cover, takes.1, takes.2, mode]⟩
 
+theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {w : Owned} {ty el : σ.Ty}
+    {T : SPath} {q : Path} (takes : l.takesIn d = true) (empty : l.suffix = [])
+    (n : Named σ d projected w ty T el q) : l.names σ projected w ty el q = true := by
+  obtain ⟨_, U, he⟩ := trail_of_takes takes empty T
+  exact Named.names_self laws (T := U) ⟨by rw [he]; exact n.along, n.stands⟩
+
 /-! ## Parts of what a location names -/
 
 /-- The location of a place below an element of a run, or below a saved
-reference (`State.locationsIn`). -/
-def childLoc (l : HeaderLoc) (way : SPath) : HeaderLoc :=
-  if l.cover then { l with suffix := l.suffix ++ way.shape, mode := none }
+reference (`State.locationsIn`). A cover also says whether the place may be a
+length of selected entries, as `number` says of the part. -/
+def childLoc (l : HeaderLoc) (way : SPath) (number : Bool) : HeaderLoc :=
+  if l.cover then { l with suffix := l.suffix ++ way.shape, mode := none, lengths := l.lengths || number }
   else { l with steps := l.steps ++ way.shape, mode := none }
 
 /-- The location of a run taken of what the location names. -/
@@ -376,8 +440,8 @@ and the way below one place starts there. -/
 def Way (l : HeaderLoc) (way rest : SPath) : Prop :=
   (l.mode.isSome = true ∧ ∃ x, way = .index x :: rest) ∨ (l.mode = none ∧ way = rest)
 
-theorem trail_child {l : HeaderLoc} {way rest : SPath} (h : Way l way rest) (T : SPath) :
-    trail (childLoc l way) T = trail l T ++ rest.map star := by
+theorem trail_child {l : HeaderLoc} {way rest : SPath} (h : Way l way rest) (number : Bool) (T : SPath) :
+    trail (childLoc l way number) T = trail l T ++ rest.map star := by
   have last : way.map star = lastOf l.mode ++ rest.map star := by
     rcases h with ⟨run, x, rfl⟩ | ⟨one, rfl⟩
     · simp [lastOf, run, star]
@@ -398,8 +462,8 @@ theorem trail_run (l : HeaderLoc) (steps : List RangeStep) (m : RangeMode) (T : 
 theorem Named.child {l : HeaderLoc} {projected : Bool} {w : Owned} {ty el el' : σ.Ty} {T way rest : SPath}
     {q r : Path} (n : Named σ l projected w ty T el q) (h : Way l way rest)
     (steps : (r, el') ∈ wildParts σ (projected && q.isEmpty) (w.at? q) el rest) (stands : Stands (w.at? q) r)
-    (value : (w.at? (q ++ r)).isSome = true) : Named σ (childLoc l way) projected w ty T el' (q ++ r) := by
-  refine ⟨?_, Stands.join n.stands stands, fun _ => value⟩
+    (number : Bool) : Named σ (childLoc l way number) projected w ty T el' (q ++ r) := by
+  refine ⟨?_, Stands.join n.stands stands⟩
   rw [trail_child h]
   refine wild_join (trail l T) (y := (q, el)) (z := (r, el')) n.along ?_
   rw [wild_star, ← stepsTo_isEmpty (wildParts_steps _ _ _ _ _ n.along)]
@@ -409,14 +473,12 @@ theorem Named.child {l : HeaderLoc} {projected : Bool} {w : Owned} {ty el el' : 
 theorem Named.slice {l : HeaderLoc} {projected : Bool} {w : Owned} {ty el : σ.Ty} {T : SPath} {q : Path}
     (n : Named σ l projected w ty T el q) (run : l.mode.isSome = true) (steps : List RangeStep) (m : RangeMode) :
     Named σ (runLoc l steps (some m)) projected w ty T el q := by
-  refine ⟨?_, n.stands, fun none_ => ?_⟩
-  · have same : trail l T = trail { l with mode := none } T ++ [.index "*"] := by
-      unfold trail lastOf
-      simp [run, HeaderLoc.storage]
-    rw [trail_run, ← same]
-    exact n.along
-  · unfold runLoc at none_
-    split at none_ <;> cases none_
+  refine ⟨?_, n.stands⟩
+  have same : trail l T = trail { l with mode := none } T ++ [.index "*"] := by
+    unfold trail lastOf
+    simp [run, HeaderLoc.storage]
+  rw [trail_run, ← same]
+  exact n.along
 
 /-- The slots of a place a location names are named by the location of a run
 taken of it. -/
@@ -426,19 +488,17 @@ theorem Named.taken {l : HeaderLoc} {projected : Bool} {w s : Owned} {ty el e : 
     (stands : Stands (w.at? q) (slotsBelow σ (projected && q.isEmpty) el ++ [k])) (steps : List RangeStep)
     (m : RangeMode) :
     Named σ (runLoc l steps (some m)) projected w ty T e (q ++ (slotsBelow σ (projected && q.isEmpty) el ++ [k])) := by
-  refine ⟨?_, Stands.join n.stands stands, fun none_ => ?_⟩
-  · have same : ({ l with mode := none } : HeaderLoc) = l := by
-      cases l
-      cases one
-      rfl
-    rw [trail_run, same]
-    refine wild_join (trail l T) (y := (q, el)) (z := (_, e)) n.along ?_
-    rw [← stepsTo_isEmpty (wildParts_steps _ _ _ _ _ n.along)]
-    show _ ∈ wildParts σ (projected && q.isEmpty) (w.at? q) el [.index "*"]
-    rw [wildParts, element, slots]
-    exact List.mem_flatMap.2 ⟨k, listed, by simp [wildParts]⟩
-  · unfold runLoc at none_
-    split at none_ <;> cases none_
+  refine ⟨?_, Stands.join n.stands stands⟩
+  have same : ({ l with mode := none } : HeaderLoc) = l := by
+    cases l
+    cases one
+    rfl
+  rw [trail_run, same]
+  refine wild_join (trail l T) (y := (q, el)) (z := (_, e)) n.along ?_
+  rw [← stepsTo_isEmpty (wildParts_steps _ _ _ _ _ n.along)]
+  show _ ∈ wildParts σ (projected && q.isEmpty) (w.at? q) el [.index "*"]
+  rw [wildParts, element, slots]
+  exact List.mem_flatMap.2 ⟨k, listed, by simp [wildParts]⟩
 
 end NamedPlaces
 end StateProof

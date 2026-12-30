@@ -437,7 +437,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Where the state of an object a reference of the row uses comes from: the
 atomic begin of this node, an entry target, or a reference variable valid on
 entry. -/
-def StateNamed (d : RowContext C P Ty) (o : ObjId) : Prop :=
+def StateNamed (d : RowInput C P Ty) (o : ObjId) : Prop :=
   d.node.beginsAtomic = true ∨ (∃ x, ExitFacts.selectsState d.m.store d.f.act (entryName x) o) ∨
     ∃ g ∈ d.input.holders, g.invalid = none ∧ ExitFacts.selectsState d.m.store d.f.act g.name o
 
@@ -446,7 +446,7 @@ place of this activation, a constant, a reached entry target, the state an
 atomic begin of this node binds, a target of a reference variable valid
 on entry, or the length of selected entries, which has no entry target below
 it. -/
-def Traced (d : RowContext C P Ty) (q : Place) : Prop :=
+def Traced (d : RowInput C P Ty) (q : Place) : Prop :=
   outsideAct d.f.act q = false ∨
   (∃ c, q.root = .constant c) ∨
   (∃ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers q = true) ∨
@@ -456,7 +456,7 @@ def Traced (d : RowContext C P Ty) (q : Place) : Prop :=
   ((∀ e ∈ rowHoles d.m.store d.b d.f.act [], q.covers e = true → q = e) ∧
     ∀ o, q.root = .state o → StateNamed d o)
 
-theorem Traced.mono {d : RowContext C P Ty} {y q : Place} (h : Traced d y) (c : y.covers q = true) :
+theorem Traced.mono {d : RowInput C P Ty} {y q : Place} (h : Traced d y) (c : y.covers q = true) :
     Traced d q := by
   have same : q.root = y.root := (ov_covers_iff.mp c).1
   rcases h with h | ⟨k, hk⟩ | ⟨z, hz, zc⟩ | ⟨⟨o, ho⟩, hb⟩ | ⟨g, gm, gv, held, hr, t, ht, tc'⟩ |
@@ -475,13 +475,13 @@ theorem Traced.mono {d : RowContext C P Ty} {y q : Place} (h : Traced d y) (c : 
 
 /-- Every binding record of a user reference variable among `acc` selects
 traced places, and uses states that are named. -/
-def RecordsTraced (d : RowContext C P Ty) (acc : List RowEvent) : Prop :=
+def RecordsTraced (d : RowInput C P Ty) (acc : List RowEvent) : Prop :=
   ∀ r ts base, RowEvent.refBind (.binding d.f.act r) ts base ∈ acc → machineName r = false →
     (∀ q ∈ ts, Traced d q) ∧ ∀ o, ExitHistory.Selects ts base.base (.state o) → StateNamed d o
 
 /-- The target of a reference variable valid on entry is typed and fits
 with no exempt place. -/
-theorem held_fit_typed (d : RowContext C P Ty) {g : Holder Ty} (gm : g ∈ d.input.holders)
+theorem held_fit_typed (d : RowInput C P Ty) {g : Holder Ty} (gm : g ∈ d.input.holders)
     (gv : g.invalid = none) {held : Held} (hr : d.m.store.root? (.binding d.f.act g.name) = some held)
     {t : Place} (ht : t ∈ held.targets.getD []) :
     ∃ U, placeTyped d.R.tc d.m.store (RowKept.startTy d) U t = true ∧
@@ -506,7 +506,7 @@ theorem held_fit_typed (d : RowContext C P Ty) {g : Holder Ty} (gm : g ∈ d.inp
 on entry is counted as filled on entry: the window it is a slot of lies
 under that target, whose fit gives it the shape of [WIN-1], and the slot
 holds a value. -/
-theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
+theorem counted (d : RowInput C P Ty) {p q : Place} {j : Nat}
     (he : p.below [Layout.slots, j] ∈ rowHoles d.m.store d.b d.f.act [])
     (src : ∃ g ∈ d.input.holders, g.invalid = none ∧ ∃ held,
       d.m.store.root? (.binding d.f.act g.name) = some held ∧ ∃ t ∈ held.targets.getD [], t.covers q = true)
@@ -524,7 +524,7 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
     (ov_covers_trans tq qe) apart (entry_present d he)
 
 /-- The root of a formed place is a slot path's (`slotRootTyped`). -/
-theorem formed_root (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {name : String}
+theorem formed_root (d : RowInput C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {name : String}
     (bound : name ∈ e.boundRefs) {p : RPlace Ty} (place : e.formedPlace d.context name = some p) :
     ∃ p0 : RPlace Ty, slotRootTyped d.b p0 = true ∧ p0.root = p.root := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
@@ -572,7 +572,7 @@ theorem formed_root (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) 
   | _ => simp [Ev.boundRefs] at bound
 
 /-- A name an earlier event of the node binds has a capture. -/
-theorem captures_isSome (d : RowContext C P Ty) {pre : List (Ev Ty)} {name : String}
+theorem captures_isSome (d : RowInput C P Ty) {pre : List (Ev Ty)} {name : String}
     (h : name ∈ pre.flatMap Ev.boundRefs) : ((d.captures pre).refs.lookup name).isSome = true := by
   have names := nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
   apply lookup_isSome
@@ -584,7 +584,7 @@ theorem captures_isSome (d : RowContext C P Ty) {pre : List (Ev Ty)} {name : Str
 
 /-- A reference variable valid at an event boundary that no record before it
 binds was valid on entry. -/
-theorem valid_before (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem valid_before (d : RowInput C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) {g : Holder Ty} (gm : g ∈ (d.captures pre).input.holders)
     (valid : g.invalid = none) (free : ¬ BindsRoot (.binding d.f.act g.name) prior) : g ∈ d.input.holders := by
   have gmem : g ∈ (pre.foldl (fun st e => (evStep d.context st e).1) d.input).holders := by
@@ -598,7 +598,7 @@ theorem valid_before (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {p
   unfold refWrites at hw'
   rcases List.mem_append.mp hw' with hb | ha
   · have inPre : g.name ∈ pre.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, hb⟩
-    have same := ((rowPrefixBindings C P Ty d).2 pre s prior cut).1 g.name
+    have same := d.toRowRun.written_lookup (x := g.name) cut
       (List.mem_flatMap.mpr ⟨e, inNode, hb⟩)
     have isSome := captures_isSome d inPre
     rw [← same] at isSome
@@ -621,11 +621,11 @@ theorem valid_before (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {p
       obtain ⟨_, count', row', path', _⟩ := d.finalBoundary
       rw [(path.same_cut d.f.point path' (count.trans count'.symm)).2]
       exact d.toRowRun.binds_of_refWrites (List.mem_flatMap.mpr ⟨_, inNode, List.mem_append_right _ ha⟩)
-    | _ => simp at ha
+    | _ => simp [Ev.begun] at ha
 
 /-- The reference variable a formed place goes through is a user's, valid at
 the event. -/
-theorem formed_holder (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem formed_holder (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) {name : String} (bound : name ∈ e.boundRefs) {p : RPlace Ty}
     (place : e.formedPlace d.context name = some p) {r : String} (ref : holderOf d.context p = some r) :
     ∃ g ∈ (d.captures pre).input.holders, g.name = r ∧ g.invalid = none ∧ machineName r = false := by
@@ -643,7 +643,7 @@ theorem formed_holder (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
 /-- The states a formed selection uses are named, where those of the records
 before the event are: they are those of the selection the formation starts
 with (`RowOperands.resolved_with`). -/
-theorem formed_named (d : RowContext C P Ty) {acc : List RowEvent} (ih : RecordsTraced d acc)
+theorem formed_named (d : RowInput C P Ty) {acc : List RowEvent} (ih : RecordsTraced d acc)
     {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
     (sub : ∀ ev ∈ prior, ev ∈ acc) {name : String} (bound : name ∈ e.boundRefs) {p : RPlace Ty} {sel : Sel}
@@ -691,7 +691,7 @@ theorem formed_named (d : RowContext C P Ty) {acc : List RowEvent} (ih : Records
 
 /-- The length of selected entries is traced: no entry target, which a row
 keeps placed, is below a word. -/
-theorem length_traced (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem length_traced (d : RowInput C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) (noBegin : d.node.beginsAtomic = false) {q : Place}
     (len : RowEdit.lengthPlace d.R.tc s (d.R.rootTy d.st.frames s) q = true)
     (named : ∀ o, q.root = .state o → StateNamed d o) : Traced d q := by
@@ -727,7 +727,7 @@ records before the event are: its steps stay under where it starts
 (`fresh_under`), at a reached parameter's entry target, a binding or a
 constant, or through a reference variable, which an earlier record of the
 row binds or, unbound so far, holds what it held valid on entry. -/
-theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : RecordsTraced d acc)
+theorem formed_traced (d : RowInput C P Ty) {acc : List RowEvent} (ih : RecordsTraced d acc)
     {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
     (sub : ∀ ev ∈ prior, ev ∈ acc) {name : String} (bound : name ∈ e.boundRefs) {p : RPlace Ty} {sel : Sel}
@@ -851,7 +851,7 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
 /-- Every binding record of a user reference variable in the row selects
 traced places, by induction over the row's accesses: the source records
 read only the records before their event. -/
-theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
+theorem records_traced (d : RowInput C P Ty) : RecordsTraced d d.events := by
   refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result (fun _ acc => RecordsTraced d acc)
     (fun _ _ _ mem => absurd mem List.not_mem_nil) ?_
@@ -859,9 +859,10 @@ theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
   intro r ts base mem user
   rcases List.mem_append.mp mem with old | new
   · exact ih r ts base old user
-  rcases (rowPrefixBindings C P Ty d).1.2 ⟨row, u0, acc, a, added, next, t, path, step, rest⟩ _ ts base new with
+  rcases d.toRowRun.source_records.2 ⟨row, u0, acc, a, added, next, t, path, step, rest⟩ _ ts base new with
     atomic | ⟨pre, e, post, i, name, split, slot, _, source⟩
-  · obtain ⟨y, q0, g0, last, _⟩ := atomicBindMatches_root atomic
+  · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     obtain ⟨o, rfl, rfl⟩ := RowOccupied.atomic_shape atomic
     have begins : d.node.beginsAtomic = true := List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩
     refine ⟨fun q hq => ?_, fun _ _ => .inl begins⟩
@@ -876,7 +877,7 @@ theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
     subst s'
     have bound : name ∈ e.boundRefs := List.mem_of_getElem? slot
     obtain ⟨p, sel', reads', place, capture', _, _, _, _, fresh⟩ :=
-      (((rowPrefixBindings C P Ty d).2 pre s prior before).2 e post split) name bound
+      (d.toRowRun.formation_checked split before) name bound
     have eqSel : sel' = sel := congrArg (fun x : Store × Sel × List (Nat × Place) => x.2.1)
       (Option.some.inj (capture'.symm.trans capture))
     subst sel'
@@ -896,7 +897,7 @@ theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
 
 /-- What a reference variable valid at an event boundary selects there is
 traced: its last record of the row, or what it held valid on entry. -/
-theorem target_traced (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem target_traced (d : RowInput C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) {h : Holder Ty} (mem : h ∈ (d.captures pre).input.holders)
     (valid : h.invalid = none) {held : Held} {ts : List Place}
     (root : s.root? (.binding d.f.act h.name) = some held) (places : held.targets = some ts) :
@@ -924,7 +925,7 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
   have final : h ∈ (d.captures d.node.evs).input.holders := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
-  rcases target_traced d d.finalBoundary final valid selected.root selected.places q hq with h1 | ⟨c, hc⟩ | ⟨z, hz, zc⟩ |
+  rcases target_traced d.toInput d.finalBoundary final valid selected.root selected.places q hq with h1 | ⟨c, hc⟩ | ⟨z, hz, zc⟩ |
     ⟨⟨o, ho⟩, hb⟩ | src | ⟨free, _⟩
   · rw [outside] at h1
     cases h1
@@ -932,13 +933,13 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
   · rw [notUnder z hz] at zc
     cases zc
   · have eroot : e.root = .state o := (ov_covers_iff.mp qe).1.trans ho
-    have hb' := (d.entry_state he eroot).2
+    have hb' := (d.toInput.entry_state he eroot).2
     rw [hb] at hb'
     cases hb'
   · rcases slot_cases (tc := d.R.tc) e with filled | ⟨p, j, rfl⟩
     · exact filled _ _
-    · rw [occupancy_kept d d.finalBoundary he]
-      exact counted d he src qe ne nonconst
+    · rw [occupancy_kept d.toInput d.finalBoundary he]
+      exact counted d.toInput he src qe ne nonconst
   · exact absurd (free e he qe) ne
 
 end Kernel

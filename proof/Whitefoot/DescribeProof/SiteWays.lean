@@ -407,8 +407,8 @@ of the edge's walk, where no join is there, or that end is the input of its join
 that the edge's source has. -/
 theorem edge_joined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f)
-    (headed : headerOf e.passed = none) (notFirst : e.dst ≠ entryOf f) {sig : EntrySig (R.setting src)}
-    (entry : (R.stateParams src).entry f = some sig) {r}
+    (headed : headerOf e.passed = none) (_notFirst : e.dst ≠ entryOf f) {sig : EntrySig (R.setting src)}
+    (_entry : (R.stateParams src).entry f = some sig) {r}
     (is : joinedOf (R.params src) (R.source src) f
       (fnChains (R.params src) (R.stateParams src) (R.source src) f) e.dst = some r) :
     (r.1.2 = .step (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.1
@@ -426,61 +426,10 @@ theorem edge_joined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
     simp
   rcases joined_cases (R.params src) (R.source src) f _ is (List.mem_map.2 ⟨e, he, rfl⟩) goes with
     ⟨step, alone⟩ | ⟨j, fk, ins, n, es, join, at_, named, inputs⟩
-  · left
-    refine ⟨step, ?_⟩
-    refine SiteEdges.lookup_absent e.dst _ fun x hx same => ?_
-    obtain ⟨x, j⟩ := x
-    have same : x = e.dst := same
-    subst same
-    obtain ⟨r', es, made, some_, _⟩ := join_named reads hf dfn hx
-    rw [is] at made
-    cases made
-    rw [alone] at some_
-    cases some_
+  · exact .inl ⟨step, join_absent reads hf dfn is alone⟩
   · right
-    have hr := joined_mem _ _ _ f he headed notFirst is
-    have joinIn : (e.dst, j) ∈ (R.symbolic src).joins := by
-      have joins : (R.symbolic src).joins = (R.source src).fns.flatMap fun f => (partOf R src f).joins := by
-        change ((R.source src).fns.map (partOf R src)).flatMap (·.joins) = _
-        rw [List.flatMap_map]
-      rw [joins]
-      refine List.mem_flatMap.2 ⟨f, hf, ?_⟩
-      show _ ∈ (partOf R src f).joins
-      rw [(SiteEdges.part_opened R src reads hf).2]
-      exact List.mem_map.2 ⟨(e.dst, j, es), List.mem_filterMap.2 ⟨r, hr, named⟩, rfl⟩
-    have predsIn : (e.dst, ins.map (·.1.src)) ∈ (R.symbolic src).predecessors := by
-      have preds : (R.symbolic src).predecessors =
-          (R.source src).fns.flatMap fun f => (partOf R src f).preds := by
-        change ((R.source src).fns.map (partOf R src)).flatMap (·.preds) = _
-        rw [List.flatMap_map]
-      obtain ⟨settled', _, listed⟩ :=
-        settledFn_inputs (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
-      rw [preds]
-      refine List.mem_flatMap.2 ⟨f, hf, ?_⟩
-      show _ ∈ (settledFn (R.params src) (R.stateParams src) (R.source src) (stepBound f) f).preds
-      rw [listed, (buildFn_inputs _ _ _ f settled' entry).2]
-      exact List.mem_append_right _ (List.mem_map.2 ⟨r, hr, inputs⟩)
-    have joinOf : (R.symbolic src).joinOf e.dst = some j :=
-      lookup_unique joinIn fun w hw => by
-        obtain ⟨r', es', made, some_, _⟩ := join_named reads hf dfn hw
-        rw [is] at made
-        cases made
-        rw [named] at some_
-        cases some_
-        rfl
-    have predsOf : (R.symbolic src).preds e.dst = ins.map (·.1.src) := by
-      have found : (R.symbolic src).predecessors.lookup e.dst = some (ins.map (·.1.src)) :=
-        lookup_unique predsIn fun w hw => by
-          obtain ⟨r', made, eq'⟩ := preds_named reads hf he rfl headed hw
-          rw [is] at made
-          cases made
-          rw [inputs] at eq'
-          exact (congrArg Prod.snd eq').symm
-      unfold SrcCode.preds
-      rw [found]
-      rfl
-    have distinct : ((R.symbolic src).preds e.dst).Nodup :=
-      joinInputs_distinct (R.params src) (R.stateParams src) (R.source src) stepBound reads.functionKeys _ joinIn
+    obtain ⟨joinOf, predsOf, distinct⟩ := join_listed reads hf he headed is named
+    have predsOf : (R.symbolic src).preds e.dst = ins.map (·.1.src) := predsOf.trans (congrArg Prod.snd inputs)
     refine ⟨j, fk, ins.map (·.2.2.1), n, join, by rw [List.getElem?_map, at_, Option.map_some], joinOf, ?_⟩
     rw [predsOf] at distinct ⊢
     refine find_index _ _ _ distinct ?_

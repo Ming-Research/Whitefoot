@@ -1375,43 +1375,33 @@ section Row
 variable {C P : Type} [Code C P] [DecidableEq Ty]
 
 /-- The places the shape at a row's end leaves alone: the control's pending
-destinations, and the state the new begin binder waits for. -/
+destinations, and the state a new begin binder waits for. -/
 abbrev endHoles (d : RowContext C P Ty) (name : String) : List Place :=
   referentHoles (d.ctl.waitingBinder d.node) name d.ctl.pendingDest
 
 theorem dest_hole (d : RowContext C P Ty) (name : String) {z : Place} (hz : z ∈ d.ctl.pendingDest) :
-    z ∈ endHoles d name := by
-  unfold endHoles
-  cases hw : d.ctl.waitingBinder d.node with
-  | none => simpa only [referentHoles, hw] using hz
-  | some xq =>
-    obtain ⟨x, q⟩ := xq
-    simp only [referentHoles]
-    split
-    · exact List.mem_cons_of_mem _ hz
-    · exact hz
+    z ∈ endHoles d name :=
+  List.mem_append_right _ hz
 
 theorem end_hole (d : RowContext C P Ty) (name : String) {z : Place} (hz : z ∈ endHoles d name) :
     z ∈ d.ctl.pendingDest ∨ ∃ o, z = ⟨.state o, []⟩ := by
-  unfold endHoles at hz
-  cases hw : d.ctl.waitingBinder d.node with
-  | none => simp only [referentHoles, hw] at hz; exact .inl hz
-  | some xq =>
-    obtain ⟨x, q⟩ := xq
-    have shape : ∃ o, q = ⟨.state o, []⟩ := by
-      unfold Control.waitingBinder at hw
-      split at hw
-      · split at hw
-        · simp only [Option.some.injEq, Prod.mk.injEq] at hw
-          exact ⟨_, hw.2.symm⟩
-        · cases hw
-      · cases hw
-    simp only [referentHoles, hw] at hz
-    split at hz
-    · rcases List.mem_cons.mp hz with rfl | hz
-      · exact .inr shape
-      · exact .inl hz
-    · exact .inl hz
+  rcases List.mem_append.mp hz with waits | pending
+  · obtain ⟨⟨x, q⟩, mem, here⟩ := List.mem_filterMap.mp waits
+    dsimp only at here
+    split at here
+    · obtain rfl := Option.some.inj here
+      right
+      unfold Control.waitingBinder at mem
+      split at mem
+      · split at mem
+        · rcases List.mem_cons.mp mem with eq | mem
+          · exact ⟨_, (Prod.mk.inj eq).2⟩
+          · obtain ⟨_, _, eq⟩ := List.mem_map.mp mem
+            exact ⟨_, (Prod.mk.inj eq).2.symm⟩
+        · cases mem
+      · cases mem
+    · cases here
+  · exact .inl pending
 
 /-- The holes a selection carries through the row are the holes at its end
 and the entry targets. -/
@@ -1428,24 +1418,9 @@ theorem selection_holes (d : RowContext C P Ty) (name : String) {z : Place}
     · exact .inl h
     · exact .inr (List.mem_append_right _ h)
   have hR : ∀ y, y ∈ referentHoles (d.ctl.waitingBinder d.node) name
-      (d.b.openState d.j d.m.store d.f.act).toList →
-      y ∈ endHoles d name ∨ y ∈ (d.b.openState d.j d.m.store d.f.act).toList := by
-    intro y hy
-    unfold endHoles
-    cases hw : d.ctl.waitingBinder d.node with
-    | none =>
-      simp only [referentHoles, hw] at hy
-      exact .inr hy
-    | some xq =>
-      obtain ⟨x, q⟩ := xq
-      simp only [referentHoles, hw] at hy ⊢
-      split at hy
-      · rename_i hx
-        rw [ite_eq_left hx]
-        rcases List.mem_cons.mp hy with h | h
-        · exact .inl (List.mem_cons.mpr (.inl h))
-        · exact .inr h
-      · exact .inr hy
+      (d.b.openState d.j d.m.store d.f.act) →
+      y ∈ endHoles d name ∨ y ∈ d.b.openState d.j d.m.store d.f.act := by
+    exact fun y hy => (List.mem_append.mp hy).imp (List.mem_append_left _) id
   rcases List.mem_append.mp hz with h | h
   · rcases hE z h with h' | h'
     · exact List.mem_append_left _ (dest_hole d name h')
@@ -1456,7 +1431,7 @@ theorem selection_holes (d : RowContext C P Ty) (name : String) {z : Place}
 
 /-- The entry targets, and the open statement's state, lie outside the
 activation. -/
-theorem entry_outside (d : RowContext C P Ty) {z : Place}
+theorem entry_outside (d : RowInput C P Ty) {z : Place}
     (hz : z ∈ rowEntryTargets d.m.store d.b d.f.act d.j) : outsideAct d.f.act z = true := by
   unfold rowEntryTargets rowHoles at hz
   simp only [List.nil_append, List.mem_append] at hz
@@ -1476,17 +1451,8 @@ theorem entry_outside (d : RowContext C P Ty) {z : Place}
         simp only [Option.bind_some] at hin
         exact List.all_eq_true.mp h.1 z hin
     · simp at hin
-  · unfold Body.openState at hz
-    cases hb : d.b.openBinder d.j with
-    | none => simp [hb] at hz
-    | some y =>
-      simp only [hb, Option.bind_some] at hz
-      unfold boundState at hz
-      split at hz
-      · simp only [Option.toList_some, List.mem_singleton] at hz
-        subst hz
-        rfl
-      · simp at hz
+  · obtain ⟨_, _, _, _, rfl, _⟩ := Body.mem_openState hz
+    rfl
 
 theorem rootSel_param {s : Store} {act : ActId} {p : String} {sel : Sel}
     (h : rootSel s act (.refParam p) = some sel) :
@@ -1580,74 +1546,73 @@ theorem entry_target (d : RowDone C P Ty) (typed : RowEntriesTyped) {x : Place}
             rw [hr'] at held
             cases held
 
-/-- The state the statement open on entry holds fits, at the row's end, the
-statement binding's declared type, which the stack gives its object. -/
+omit [Code C P] [DecidableEq Ty] in
+/-- Each binding of the statement open on entry is a reference variable that
+references a whole state, which fits at the row's end the type the binding
+declares, but at the control's pending destinations (`openStateFit`). -/
+theorem open_fit {c : Ctx Ty} {entry after : Store} {act : ActId} {node : Node Ty} {ctl : Control P}
+    (fit : openStateFit c entry after act node ctl = true) {y : String} (hy : y ∈ c.body.openBinders c.node) :
+    ∃ t q, c.body.decl? y = some (t, .ref) ∧ boundState entry act y = some q ∧
+      holdsFitExcept c.tc after t q ctl.pendingDest = true := by
+  unfold Body.openBinders at hy
+  unfold openStateFit at fit
+  cases opens : c.body.openBinder c.node with
+  | none =>
+    rw [opens] at hy
+    cases hy
+  | some x =>
+    rw [opens] at hy
+    simp only [opens] at fit
+    have here := List.all_eq_true.mp fit y hy
+    split at here
+    case h_2 => cases here
+    rename_i t q decl bound
+    refine ⟨t, q, decl, bound, holdsFit_mono ?_ here⟩
+    intro z hz
+    revert hz
+    split
+    · rename_i heq
+      intro hz
+      rw [mem_ite_nil hz]
+      exact List.mem_singleton_self _
+    · rename_i heq
+      intro hz
+      rw [mem_ite_nil hz]
+      exact List.mem_singleton_self _
+    · intro hz
+      simp at hz
+
+/-- Each state the statement open on entry holds fits, at the row's end, the
+type its binding declares, which the stack gives its object. -/
 theorem open_target (d : RowDone C P Ty) (openTyped : OpenStateRootTyped) {x : Place}
-    (hx : x ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
+    (hx : x ∈ d.b.openState d.j d.m.store d.f.act) :
     ∃ tx o, x = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames d.store x.root = some tx ∧
       holdsFitExcept d.R.tc d.store tx x d.ctl.pendingDest = true := by
-  unfold Body.openState at hx
-  cases hb : d.b.openBinder d.j with
-  | none => simp [hb] at hx
-  | some y =>
-    cases hs : boundState d.m.store d.f.act y with
-    | none => simp [hb, hs] at hx
-    | some z =>
-      simp only [hb, hs, Option.bind_some, Option.toList_some, List.mem_singleton] at hx
-      subst hx
-      have shape : ∃ o, x = ⟨.state o, []⟩ := by
-        unfold boundState at hs
-        split at hs
-        · simp only [Option.some.injEq] at hs
-          exact ⟨_, hs.symm⟩
-        · cases hs
-      obtain ⟨o, rfl⟩ := shape
-      have ofit := d.open_state d.reached
-      unfold openStateFit at ofit
-      simp only [RowRun.context, ctxAt, hb, hs] at ofit
-      cases hd : d.b.decl? y with
-      | none => simp [hd] at ofit
-      | some dm =>
-        obtain ⟨t, m⟩ := dm
-        cases m with
-        | own => simp [hd] at ofit
-        | ref =>
-          simp only [hd] at ofit
-          refine ⟨t, o, rfl, openTyped C P Ty d y t _ hb hd hs, holdsFit_mono ?_ ofit⟩
-          intro z hz
-          revert hz
-          split
-          · rename_i heq
-            intro hz
-            rw [mem_ite_nil hz, heq]
-            exact List.mem_singleton_self _
-          · rename_i heq
-            intro hz
-            rw [mem_ite_nil hz, heq]
-            exact List.mem_singleton_self _
-          · intro hz
-            simp at hz
+  obtain ⟨y, hy, bound, o, rfl, _⟩ := Body.mem_openState hx
+  obtain ⟨t, q, decl, bound', fit⟩ := open_fit (d.open_state d.reached) hy
+  obtain rfl := Option.some.inj (bound.symm.trans bound')
+  exact ⟨t, o, rfl, openTyped C P Ty d y t _ hy decl bound, fit⟩
 
 /-- A named constant holds a value of its declared type's shape in a store
 with the constants of the one the row starts from: it did when the run
 started, and no step writes one. -/
-theorem constant_fit_of (d : RowContext C P Ty) {s : Store} (same : ConstantsKept.ConstsSame d.m.store s) {c : String} {T : Ty}
+theorem constant_fit_of (d : RowInput C P Ty) {s : Store} (same : ConstantsKept.ConstsSame d.m.store s) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.constant c) = some T) :
     holdsFitExcept d.R.tc s T ⟨.constant c, []⟩ [] = true :=
-  constantsHeld_fit (constantsHeld_same same (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1)) hT
+  constantsHeld_fit (constantsHeld_same same (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1)) hT
 
 /-- A named constant holds a value of its declared type's shape at a row's
 end. -/
 theorem constant_fit (d : RowDone C P Ty) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames d.store (.constant c) = some T) :
     holdsFitExcept d.R.tc d.store T ⟨.constant c, []⟩ [] = true :=
-  constant_fit_of d.toRowContext (ConstantsKept.execRow_consts d.st.reach _ d.result) hT
+  constant_fit_of d.toRowContext.toInput (ConstantsKept.execRow_consts d.st.reach _ d.result) hT
 
 /-- A binding of the running activation the stack's declarations give a type is
 an own-mode binding of the body, declared with that type. -/
-theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
+theorem own_of_typed (d : RowInput C P Ty) {s : Store} {x : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.binding d.f.act x) = some T) : d.b.decl? x = some (T, .own) := by
-  simp only [Realized.rootTy, stackRootTy] at hT
+  simp only [SeqRun.rootTy, stackRootTy] at hT
   cases hf : d.st.frames.find? (·.act == d.f.act) with
   | none =>
     obtain ⟨_, _, _, _, _, callers, stack⟩ := d.running
@@ -1695,7 +1660,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
     holdsFitExcept d.R.tc d.store u q (endHoles d.toRowContext h.name) = true := by
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesProgram at all
+    unfold SeqRun.RealizesOn at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   by_cases ex : (exemptUnder q (endHoles d.toRowContext h.name)).contains [] = true
   · exact holdsFit_of_exempt ex
@@ -1728,7 +1693,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       | _ => simp [hr] at hout
     obtain ⟨T, hT⟩ := root_typed tq
     rw [hroot] at hT
-    have declT := own_of_typed d.toRowContext hT
+    have declT := own_of_typed d.toRowContext.toInput hT
     have hown : d.b.isOwn x = true := by simp [Body.isOwn, declT]
     have hloc := hs.member
     obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
@@ -1752,7 +1717,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       simp [RowEdit.addressTy, Place.binding, hT, RowEdit.route]
     have cov : (Place.binding d.f.act x).covers q = true := ov_covers_iff.mpr ⟨hroot, List.nil_prefix⟩
     have occ := selected C P Ty d h w hm hv hs hfit q hq (.inl hout)
-      (fun hmem => by rw [entry_outside d.toRowContext hmem] at hout; contradiction) freeD
+      (fun hmem => by rw [entry_outside d.toRowContext.toInput hmem] at hout; contradiction) freeD
     exact toH (project law bf ta tq cov pre occ)
   | true =>
     -- outside the activation: the store holds a value at `q` or counts it filled
@@ -1761,7 +1726,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       by_cases inE : q ∈ rowHoles d.m.store d.b d.f.act []
       · obtain ⟨tx, fx, _⟩ := entry_target d typed inE
         exact .inl (holds_of_fit fx noD)
-      by_cases inO : q ∈ (d.b.openState d.j d.m.store d.f.act).toList
+      by_cases inO : q ∈ d.b.openState d.j d.m.store d.f.act
       · obtain ⟨tx, o, _, _, fx⟩ := open_target d openTyped inO
         exact .inl (holds_of_fit fx noD)
       have notIn : q ∉ rowEntryTargets d.m.store d.b d.f.act d.j := by
@@ -1803,7 +1768,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       have eq : u = tx := Option.some.inj (tq.symm.trans tax)
       rw [eq]
       exact toH fx
-    by_cases inO : q ∈ (d.b.openState d.j d.m.store d.f.act).toList
+    by_cases inO : q ∈ d.b.openState d.j d.m.store d.f.act
     · -- the open statement's whole state
       obtain ⟨tx, o, hqo, hT, fx⟩ := open_target d openTyped inO
       subst hqo
@@ -1912,7 +1877,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
     holdsFitExcept d.R.tc d.store d.R.tc.word q (endHoles d.toRowContext h.name) = true := by
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesProgram at all
+    unfold SeqRun.RealizesOn at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   by_cases ex : (exemptUnder q (endHoles d.toRowContext h.name)).contains [] = true
   · exact holdsFit_of_exempt ex
@@ -1947,7 +1912,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
       | _ => simp [hr] at hout
     obtain ⟨T, hT⟩ := root_typed tz
     rw [hroot] at hT
-    have declT := own_of_typed d.toRowContext hT
+    have declT := own_of_typed d.toRowContext.toInput hT
     have hown : d.b.isOwn x = true := by simp [Body.isOwn, declT]
     have hloc := hs.member
     obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body

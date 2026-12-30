@@ -85,7 +85,7 @@ theorem PlacesNamed.joined (laws : StateLaws σ) (formed : joinFormed j fork inp
     simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed
     obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed
     simpa using (names _ (List.mem_of_getElem? input)).1
-  obtain ⟨_, _, take⟩ := FormsProof.join_taken laws formed wfs input (by simp) after
+  obtain ⟨_, _, take, _⟩ := FormsProof.join_taken laws formed wfs input (by rw [after.1]; simp) after.2.2.1
   have parts := Extend.join_parts_wf laws (j := j) (fork := fork) (inputs := inputs)
     (Extend.wellFormed_iff.1 take.jwf)
   have more := Extend.readMeasures_more laws parts.2

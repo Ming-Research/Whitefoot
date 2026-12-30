@@ -37,13 +37,13 @@ theorem join_many (ds : List HeaderLoc) {ls : List HeaderLoc} (ok : EmptySuffixe
   | nil => exact ok
   | cons d ds ih => exact ih (join_empty ok d)
 
-theorem join_inputs (inputs : List (State σ)) (r : String) {ls : List HeaderLoc}
+theorem join_inputs (hs : List (SPt × HeaderInfo)) (inputs : List (State σ)) (r : String) {ls : List HeaderLoc}
     (ok : EmptySuffixes ls) :
     EmptySuffixes (inputs.foldl (fun acc st =>
-      ((st.rootVer r).toList.flatMap st.allLocations).foldl joinLoc acc) ls) := by
+      ((st.rootVer r).toList.flatMap (FnCode.locations hs st)).foldl joinLoc acc) ls) := by
   induction inputs generalizing ls with
   | nil => exact ok
-  | cons st inputs ih => exact ih (join_many ((st.rootVer r).toList.flatMap st.allLocations) ok)
+  | cons st inputs ih => exact ih (join_many ((st.rootVer r).toList.flatMap (FnCode.locations hs st)) ok)
 
 def SettledShapes (hs : List (SPt × HeaderInfo)) : Prop :=
   ∀ x ∈ hs, NoSuffix x.2
@@ -62,6 +62,6 @@ theorem round_shapes (c : FnCode σ) (gone : List (SPt × String)) {hs : List (S
   split at eq
   · cases eq
   · cases eq
-    exact join_inputs (c.headerInputs (c.statesWith hs) q) _ old
+    exact join_inputs hs (c.headerInputs (c.statesWith hs) q) _ old
 
 end Kernel.StateProof.SavedInput
