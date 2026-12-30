@@ -1302,6 +1302,35 @@ def operandTypes (cx : TCtx) (pt : Point) (c : CallW) : Option (List Ty) :=
 
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-5 3a7475cca875f430
+/-- The handle is borrowed, and its binding refers to the enclosed state.
+The handle judgment itself belongs to SHARE-2. -/
+def atomicState : Option MT → Option Ty
+  | some (.ref (.one (.named (.prelude n) [t] [] []))) =>
+    if n == "Shared" || n == "SharedRead" then some t else none
+  | _ => none
+
+theorem atomicState_source {m : Option MT} {t : Ty} (h : atomicState m = some t) :
+    ∃ n, m = some (.ref (.one (.named (.prelude n) [t] [] []))) := by
+  unfold atomicState at h
+  split at h
+  · split at h
+    · cases h
+      exact ⟨_, rfl⟩
+    · cases h
+  · cases h
+
+/-- All initializers are checked in the incoming context. Only the guard
+and body see the new references. -/
+def atomicTy (cx : TCtx) (i : Nat) (scope : List Nat) :
+    List Modules.HandleW → TM (List (LocalKey × LocalTy))
+  | [] => pure []
+  | h :: hs => do
+    let m ← exprTy cx (some i) (.atom (.borrow h.source))
+    let rest ← atomicTy cx i scope hs
+    match atomicState m with
+    | some t => pure (((h.name, some i, .block scope), { mt := .ref (.one t) }) :: rest)
+    | none => pure rest
+
 -- spec TYPE-5 60482e857a13aa07
 /-- A call's results: a construction's one value; a source function's
 results at its written arguments, which agree with its generic list in
@@ -1530,7 +1559,7 @@ def nextAfter (stmts : List StmtW) : Nat → List Nat → Nat → Option Nat
       (indexed stmts).findSome? fun (k, s) =>
         match s.kind with
         | .loop _ b | .forLoop _ _ _ _ b => if opens b s then some k else none
-        | .letValue _ b => if opens b s then nextAfter stmts fuel s.scope k else none
+        | .atomicS _ b | .letValue _ b => if opens b s then nextAfter stmts fuel s.scope k else none
         | .ifS _ a b => if opens a s || opens b s then nextAfter stmts fuel s.scope k else none
         | .matchS _ arms => if arms.any fun a => opens a.inner s then nextAfter stmts fuel s.scope k else none
         | _ => none
@@ -1556,7 +1585,7 @@ def successors (stmts : List StmtW) (i : Nat) (s : StmtW) : List Nat :=
   | .forLoop _ _ _ _ b => first b ++ past i s
   | .ifS _ a b => enter a ++ enter b
   | .matchS _ arms => arms.flatMap fun a => enter a.inner
-  | .letValue _ b => enter b
+  | .atomicS _ b | .letValue _ b => enter b
   | _ => past i s
 
 /-- The barriers of the reference bindings before each statement, `none` for
@@ -2027,6 +2056,13 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
         | none => pure ()
       cx := { cx with locals := cx.locals ++ [((x, pt, .loopHeader i), { mt := .owned Ty.u64 })] }
     | .brk l | .cont l => jumpTy cx i l s.site
+    | .atomicS hs inner =>
+      let ls ← atomicTy cx i (s.scope ++ [inner]) hs
+      cx := { cx with locals := cx.locals ++ ls }
+    | .guardS e =>
+      match ← exprTy cx pt e with
+      | some m => expect e (.owned Ty.bool) m
+      | none => pure ()
     | .ifS e _ _ => discard <| exprTy cx pt e
     | .matchS e arms =>
       let ls ← matchTy cx i s.scope e arms

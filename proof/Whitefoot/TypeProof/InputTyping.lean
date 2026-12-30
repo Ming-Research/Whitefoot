@@ -1353,6 +1353,26 @@ theorem selectionEq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : Opti
   | none => rfl
   | some m => exact selection_eq A h
 
+theorem atomicInputs (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    {i : Nat} {scope : List Nat} {hs : List Modules.HandleW}
+    (E : ∀ h ∈ hs, ExprSrc key a cx.sc (some i) (.atom (.borrow h.source))) :
+    atomicTy (lift a ia cx) i scope hs = atomicTy cx i scope hs ∧
+      Returns (atomicTy cx i scope hs) (KnownLocals key) := by
+  induction hs with
+  | nil => simp only [atomicTy]; exact ⟨rfl, returnsPure KnownLocals.nil⟩
+  | cons h hs ih =>
+    have first := E h List.mem_cons_self
+    obtain ⟨same, known⟩ := ih fun x hx => E x (List.mem_cons_of_mem _ hx)
+    refine ⟨by simp only [atomicTy, exprEq R L first, same], ?_⟩
+    rw [atomicTy]
+    refine returnsBind (exprKnown R L first) fun m ok => returnsBind known fun rest valid => ?_
+    split
+    · rename_i t eq
+      obtain ⟨n, rfl⟩ := atomicState_source eq
+      have state : Known key t := (known_named.mp ok).2 _ List.mem_cons_self
+      exact returnsPure (KnownLocals.append (KnownLocals.one state) valid)
+    · exact returnsPure valid
+
 set_option maxHeartbeats 2000000 in
 theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     {i : Nat} {scope : List Nat} {e : ExprW} {arms : List Modules.ArmW}
@@ -1989,6 +2009,22 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     apply sameBind
     intro u
     rfl
+  case atomicS hs inner =>
+    have facts := atomicInputs R' hL (i := i) (scope := s.scope ++ [inner]) (hs := hs)
+      fun h mem => E _ (List.mem_map.mpr ⟨h, mem, rfl⟩)
+    refine ⟨?_, returnsBind facts.2 fun _ valid => returnsPure ⟨hsc, hinv, hL.append valid⟩⟩
+    simp only [facts.1]
+    apply sameBind
+    intro ls
+    rfl
+  case guardS e =>
+    refine ⟨?_, ?_⟩
+    · simp only [exprEq R' hL (E e List.mem_cons_self)]
+      repeat' first | rfl | (apply sameBind; intro m) | split
+    · repeat' first
+        | exact returnsPure ⟨hsc, hinv, hL⟩
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | split
   case ifS e inner other =>
     have Ee := E e List.mem_cons_self
     refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
