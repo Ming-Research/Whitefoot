@@ -17,7 +17,7 @@ variable {c : Started SiteCode} {env : Env} {m u : Machine SourcePt} {src : Step
 
 def stackActs (x : Strand SourcePt) := (FrameReach.keys x).map Prod.fst
 
-def Below (m : Machine SourcePt) (a d : ActId) : Prop :=
+def LowerOnStack (m : Machine SourcePt) (a d : ActId) : Prop :=
   ∃ y ∈ m.strands, ∃ tail, d :: tail <:+ stackActs y ∧ a ∈ tail
 
 private theorem stripFresh {N : List Key} {A : List ActId}
@@ -54,12 +54,13 @@ private theorem wasAbove {new gone B} (turn : Turn m x y new gone B)
     rw [hy, List.map_cons] at sub
     rw [hx, List.map_cons]
     rcases List.suffix_cons_iff.mp sub with eq | smaller
-    · exact (fresh ((List.cons.inj eq).1 ▸ old)).elim
+    · rw [(List.cons.inj eq).1] at old
+      exact (fresh old).elim
     exact smaller.trans (List.suffix_cons _ _)
 
-theorem Below.before (reach : Reaches c env (Machine.start c) m)
-    (step : stepAt c env m src = some u) (old : Allocated m d) (below : Below u a d) :
-    Below m a d := by
+theorem LowerOnStack.before (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some u) (old : Allocated m d) (below : LowerOnStack u a d) :
+    LowerOnStack m a d := by
   obtain ⟨y, hy, rest, sub, mem⟩ := below
   have h := struct_reaches reach
   rcases taken h.inv h.nd h.org step with ⟨eq, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
@@ -75,7 +76,7 @@ theorem Below.before (reach : Reaches c env (Machine.start c) m)
   rw [eq] at old
   exact absurd old.2 fresh.fresh
 
-theorem Below.away (h : Struct m) (below : Below m a d) :
+theorem LowerOnStack.away (h : Struct m) (below : LowerOnStack m a d) :
     Allocated m a ∧ d ≠ a ∧ ∀ x ∈ m.strands, ∀ f fs, x.frames = f :: fs → a ≠ f.act := by
   obtain ⟨y, hy, rest, sub, mem⟩ := below
   have own : a ∈ owned y := List.mem_append_left _ (sub.subset (List.mem_cons_of_mem _ mem))
@@ -96,8 +97,26 @@ theorem Below.away (h : Struct m) (below : Below m a d) :
   have tail := suffix_below shorter (Nat.lt_of_succ_le lt)
   exact (List.nodup_cons.mp nd).1 (tail.subset (eq ▸ mem))
 
+/-- A frame that was already allocated when another was still fresh
+cannot later be above it. A push can install many frames at once, so
+this comparison deliberately uses different allocation times. -/
+theorem olderNotAbove (reach : Reaches c env (Machine.start c) m)
+    (path : Reaches c env m u) (old : Allocated m a) (fresh : ¬ Allocated m d) :
+    ¬ LowerOnStack u d a := by
+  suffices ∀ {z t : Machine SourcePt}, Reaches c env z t → Reaches c env (Machine.start c) z →
+      Allocated z a → LowerOnStack t d a → LowerOnStack z d a by
+    intro lower
+    exact fresh ((this path reach old lower).away (struct_reaches reach)).1
+  intro z t steps
+  induction steps with
+  | refl => exact fun _ _ h => h
+  | step z v t from_ step _ ih =>
+    intro ra known later
+    have now := allocated_grows (struct_reaches ra).inv step known
+    exact (ih (ra.tail step) now later).before ra step known
+
 def NoUp (m : Machine SourcePt) : Prop :=
-  ∀ a d, Below m a d → ∀ n v, m.store.root? (.binding a n) = some v →
+  ∀ a d, LowerOnStack m a d → ∀ n v, m.store.root? (.binding a n) = some v →
     ∀ p ∈ v.places, ∀ i, p.root ≠ .binding d i
 
 theorem NoUp.step (reach : Reaches c env (Machine.start c) m)

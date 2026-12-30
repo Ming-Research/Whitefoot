@@ -26,18 +26,18 @@ variable {m : Machine SourcePt} {x : Strand SourcePt} {pre post : Frames} {base 
 read that activation, but have no exchange of their own. -/
 structure Cut (x : Strand SourcePt) (base : ActId) (pre post : Frames) : Prop where
   split : x.frames = pre ++ post
-  has : base ∈ pre.map Frame.act
+  last : ∃ front, pre.map Frame.act = front ++ [base]
   reads : ∀ f ∈ pre, f.readAct = base
 
 private theorem cutFrames {fs : Frames} {g : Frame SourcePt} (stack : Stacked (Linked c) (g :: fs)) :
-    ∃ before after, g :: fs = before ++ after ∧ g.readAct ∈ before.map Frame.act ∧
+    ∃ before after, g :: fs = before ++ after ∧ (∃ front, before.map Frame.act = front ++ [g.readAct]) ∧
       ∀ f ∈ before, f.readAct = g.readAct
     by
     cases role : g.point.memberOf with
     | none =>
       refine ⟨[g], fs, rfl, ?_, ?_⟩
       · rw [readAct_of_none role]
-        exact List.mem_cons_self
+        exact ⟨[], rfl⟩
       · intro f hf
         cases List.mem_singleton.mp hf
         rfl
@@ -45,9 +45,9 @@ private theorem cutFrames {fs : Frames} {g : Frame SourcePt} (stack : Stacked (L
       obtain ⟨fn, p, act⟩ := data
       obtain ⟨f, rest, rfl, follows⟩ := stack.1 fn p act role
       have same := (readAct_of_some (f := g) role).trans (nextReads follows).symm
-      obtain ⟨before, after, eq, has, reads⟩ := cutFrames stack.2
+      obtain ⟨before, after, eq, ⟨front, last⟩, reads⟩ := cutFrames stack.2
       refine ⟨g :: before, after, congrArg (List.cons g) eq,
-        List.mem_cons_of_mem _ (same.symm ▸ has), ?_⟩
+        ⟨g.act :: front, by rw [List.map_cons, last, same, List.cons_append]⟩, ?_⟩
       intro z hz
       rcases List.mem_cons.mp hz with rfl | tail
       · rfl
@@ -61,6 +61,33 @@ theorem Located.cut (h : Located c m) (hx : x ∈ m.strands) {g : Frame SourcePt
   rw [head] at stack
   obtain ⟨before, after, eq, has, reads⟩ := cutFrames stack
   exact ⟨before, after, head.trans eq, has, reads⟩
+
+theorem Cut.has (cut : Cut x base pre post) : base ∈ pre.map Frame.act := by
+  obtain ⟨front, last⟩ := cut.last
+  rw [last]
+  exact List.mem_append_right _ List.mem_cons_self
+
+theorem Cut.older {b : Started SiteCode} {env : Env} {z : Machine SourcePt}
+    (cut : Cut x base pre post) (hx : x ∈ m.strands)
+    (reach : Reaches b env (Machine.start b) z) (path : Reaches b env z m)
+    (old : FrameStep.Allocated z a) (fresh : ¬ FrameStep.Allocated z base)
+    (frame : a ∈ x.frames.map Frame.act) : a ∈ post.map Frame.act := by
+  obtain ⟨front, last⟩ := cut.last
+  rw [cut.split, List.map_append, last] at frame
+  rcases List.mem_append.mp frame with upper | lower
+  · rcases List.mem_append.mp upper with above | same
+    · obtain ⟨before, after, split⟩ := List.append_of_mem above
+      exfalso
+      apply olderNotAbove reach path old fresh
+      refine ⟨x, hx, after ++ [base] ++ post.map Frame.act, ⟨before, ?_⟩, ?_⟩
+      · rw [stackActs, FrameReach.keys, List.map_map]
+        change _ = x.frames.map Frame.act
+        rw [cut.split, List.map_append, last, split]
+        simp only [List.append_assoc, List.cons_append]
+      · exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
+    · have eq := List.mem_singleton.mp same
+      exact (fresh (eq ▸ old)).elim
+  exact lower
 
 private theorem Cut.disjoint (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
     (upper : d ∈ pre.map Frame.act) (lower : d ∈ post.map Frame.act) : False := by
@@ -124,7 +151,7 @@ private theorem Cut.preimage (cut : Cut x base pre post) (h : Located c m) (hx :
   exact lower
 
 theorem Cut.below (cut : Cut x base pre post) (h : Located c m) (hx : x ∈ m.strands)
-    (lower : a ∈ post.map Frame.act) (family : Family m base d) : Below m a d := by
+    (lower : a ∈ post.map Frame.act) (family : Family m base d) : LowerOnStack m a d := by
   have upper := (cut.upper h hx family (by
     rw [cut.split, List.map_append]
     exact List.mem_append_left _ cut.has)).resolve_right
@@ -147,6 +174,25 @@ theorem InScope.lower {b : Started SiteCode} {env : Env} {g : Frame SourcePt}
   obtain ⟨t, ht, root⟩ := MemberInputs.namedPlace mem
   exact noUp reach rows z d below n v get t ht name root
 
+/-- A recorded place can outlive its activation. A dropped activation
+has neither a running exchange nor any remaining slot. -/
+theorem InScope.settled {b : Started SiteCode} {env : Env}
+    (h : Located b.code m) (reach : Reaches b env (Machine.start b) m)
+    (rows : RowsStayLocalIn b env m) (gone : FrameReach.Settled b m a)
+    (g : Frame SourcePt) (fn : SourceFn) (p : SPos) (pi : PosInfo) (n : String) :
+    InScope m g fn p pi a n := by
+  rcases gone with lent | ⟨_, absent⟩
+  · exact InScope.caller reach rows h lent g fn p pi n
+  refine .inr ⟨?_, ?_⟩
+  · rintro ⟨y, hy, f, hf, rfl, _⟩
+    exact absent (h.inv.alive y hy _ (owned_frame hf))
+  · intro q eq v get
+    have same := viewNames_injective m.running _ _ (eq.trans (h.absent absent n).symm)
+    subst q
+    exact False.elim (absent (h.inv.inv.bound a n (by rw [get]; rfl)))
+
+#print axioms Cut.older
+#print axioms InScope.settled
 #print axioms Located.cut
 #print axioms InScope.lower
 
