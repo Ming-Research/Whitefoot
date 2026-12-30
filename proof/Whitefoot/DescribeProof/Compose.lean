@@ -451,18 +451,16 @@ theorem all_viewed (known : CodeKnown R src)
 
 /-! ## Every ready strand is described -/
 
-/-- Read ready arrivals in the same machines as the strand descriptions.
-Both the original machines and their source readings keep the strand ids. -/
-theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+/-- Locate this occurrence before forgetting its index. Equal readings at
+different turns need evidence at their own execution prefixes. -/
+theorem ready_occurrence {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     (view : Machine SourcePt → Machine SourcePt)
     (keepsIds : ∀ m, (view m).strands.map (·.id) = m.strands.map (·.id))
-    (all : ∀ m prior, m :: prior <:+ ms → ∀ s f, Ready (view m) s f → R.InSource src f.point →
-      R.StrandDescribed src (view m) (prior.map view) s f) :
-    ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      (ms.map view) := by
-  intro x hx source
-  obtain ⟨i, v, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
+    (i : Nat) (v : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
+    (at_ : (fromStart (ms.map view))[i]? = some v) (pair : (s, f) ∈ readyOf v) :
+    ∃ (m : Machine SourcePt) (prior : List (Machine SourcePt)), v = view m ∧ prior.length = i ∧ m :: prior <:+ ms ∧ Ready (view m) s f ∧
+      (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
+        (fromStart (ms.map view)))[i]? = R.recordsOf src ((m :: prior).map view) := by
   obtain ⟨more, before, eq, size⟩ := machine_at _ i v at_
   obtain ⟨front, back, split_, rfl, rest⟩ := List.map_eq_append_iff.mp eq
   obtain ⟨m, prior, rfl, rfl, rfl⟩ := List.map_eq_cons_iff.mp rest
@@ -475,9 +473,7 @@ theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.start
   have ids : ((view m).strands.map (·.id)).Nodup := by
     rw [keepsIds]
     exact strandIds_nodup (execution_reaches ex _ _ there)
-  have ready : Ready (view m) s f := (readyOf_iff ids).mp ready
-  obtain ⟨inputs, traced, _⟩ := all m prior ⟨front, split_.symm⟩ s f ready source
-  refine ⟨inputs, ?_⟩
+  have ready : Ready (view m) s f := (readyOf_iff ids).mp pair
   have whole : fromStart (ms.map view) =
       fromStart ((m :: prior).map view) ++
         fromStart (front.map view) := by
@@ -491,6 +487,23 @@ theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.start
     show _ = (arrivalRecords _ _ _ (fromStart ((m :: prior).map view)))[
       ((m :: prior).map view).length - 1]?
     rw [List.length_map, List.length_cons, Nat.add_sub_cancel, size]
+  exact ⟨m, prior, rfl, size, ⟨front, split_.symm⟩, ready, records⟩
+
+/-- Read ready arrivals in the same machines as the strand descriptions.
+Both the original machines and their source readings keep the strand ids. -/
+theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (view : Machine SourcePt → Machine SourcePt)
+    (keepsIds : ∀ m, (view m).strands.map (·.id) = m.strands.map (·.id))
+    (all : ∀ m prior, m :: prior <:+ ms → ∀ s f, Ready (view m) s f → R.InSource src f.point →
+      R.StrandDescribed src (view m) (prior.map view) s f) :
+    ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
+      (ms.map view) := by
+  intro x hx source
+  obtain ⟨i, v, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
+  obtain ⟨m, prior, rfl, _, sub, atFrame, records⟩ := ready_occurrence ex view keepsIds i v s f at_ ready
+  obtain ⟨inputs, traced, _⟩ := all m prior sub s f atFrame source
+  refine ⟨inputs, ?_⟩
   rw [records]
   exact traced_run traced
 

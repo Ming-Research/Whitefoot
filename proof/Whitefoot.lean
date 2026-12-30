@@ -202,6 +202,7 @@ import Whitefoot.DescribeProof.MeasuredLoops
 import Whitefoot.DescribeProof.MeasuredEdges
 import Whitefoot.DescribeProof.MeasuredWalk
 import Whitefoot.DescribeProof.MeasuredTrace
+import Whitefoot.DescribeProof.MeasuredOccurrences
 import Whitefoot.StateProof.BoundReads
 import Whitefoot.StateProof.WholeMeasures
 import Whitefoot.StateProof.Header
