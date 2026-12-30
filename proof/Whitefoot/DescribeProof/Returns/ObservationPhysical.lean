@@ -178,9 +178,8 @@ private theorem along_store {σ : StateSetting} {st : State σ} {a b : ArrivalAt
       exact step (act :: pre) next post (congrArg (List.cons act) eq) quiet d e inputs
         (.known st act pre a b d prior x h inputs value here earlier)
 
-/-- Argument evaluation without direct or indirect stores preserves each
-ordinary saved subtree. Declarations can allocate fresh places, and atomic
-acts can change the store outside the caller's roots. -/
+/-- Argument evaluation without through-writes preserves each ordinary
+saved subtree. Direct writes reach only the caller's own bindings. -/
 theorem RowStart.argument_contents {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed}
     {g : SourceFn} {body : Body R.BodyTy} {id : ActId} {p : SPt}
@@ -191,7 +190,7 @@ theorem RowStart.argument_contents {R : Reader} {src : SourceProgram} {w : Witne
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
     (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (taken : ActsTaken (R.setting src) st acts a b prior out)
-    (noWrite : ∀ act ∈ acts, match act with | .write .. | .through .. => False | _ => True)
+    (noThrough : ∀ ref path wk ver, Act.through ref path wk ver ∉ acts)
     (given : out v) (cover : CoversUnder (R.setting src) (st.applyAll acts) b v)
     {r : String} {d : FormalReads} {z : Place} {keys : List Place}
     (formal : (st.applyAll acts).formal? r = some d) (cap : b.capture d = some (.ref z keys))
@@ -207,29 +206,46 @@ theorem RowStart.argument_contents {R : Reader} {src : SourceProgram} {w : Witne
   suffices same : ownedAt b.store z = ownedAt a.store z by rw [same]
   refine along_store (fun c => ownedAt c.store z = ownedAt a.store z) taken
     (fun _ _ _ => rfl) ?_ v given cover
-  intro pre act post eq change c next inputs earlier has old x y cov one _ _
-  rw [eq] at listed formed noWrite
-  have allowed := noWrite act (by simp)
+  intro pre act post eq change c next inputs earlier has old x y cov one output after
+  rw [eq] at listed formed noThrough
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   have here := S.acts h.laws formed.1 (known_along h hg listed name).2 earlier has
   rw [← (unplaced_kept earlier has).2.1] at saved
-  refine Eq.trans (saved_base_kept (b := next) h.laws here cov
-    (transfer_params h.accepts h.reads h.laws listed)
-    (fun f => transfer_versions h.accepts h.reads h.laws listed f) ?_ known saved) old
+  refine Eq.trans ?_ old
+  have off : (∀ root ∈ (st.applyAll pre).roots, ∀ q, c.place root.1 = some q →
+      ∀ dest, q.covers dest = true → next.store.get? dest = c.store.get? dest) →
+      ownedAt next.store z = ownedAt c.store z := fun kept =>
+    saved_base_kept (b := next) h.laws here cov (transfer_params h.accepts h.reads h.laws listed)
+      (fun f => transfer_versions h.accepts h.reads h.laws listed f) kept known saved
+  have ready := (Bool.and_eq_true_iff.mp (show (act.formedIn (st.applyAll pre) &&
+    ((st.applyAll pre).perform act).actsFormed post) = true from formed.2)).1
+  have named := listed_names h.accepts h.reads h.laws hg name listed act (by simp)
   cases act with
   | constant | leave =>
     have same := congrArg (fun t : ArrivalAt (R.setting src) => t.store) one.1
     change next.store = c.store at same
+    apply off
     intro _ _ _ _ _ _
     rw [same]
   | declare =>
     obtain ⟨_, _, put, _, _, _, _, fresh, _⟩ := one
-    exact fun root mem q placed _ below =>
+    exact off fun root mem q placed _ below =>
       get?_put_apart put (apart_of_covers (fresh root mem q placed) below)
   | atomic =>
     obtain ⟨_, placement, _, _, _, _, kept, _⟩ := one
-    exact atomic_observations_kept placement kept
-  | write | through => cases allowed
+    exact off (atomic_observations_kept placement kept)
+  | through ref path wk ver => exact (noThrough ref path wk ver (by simp)).elim
+  | write root path wk ver =>
+    have plain := write_beside h.accepts h.reads h.laws hg name listed named.1
+    obtain ⟨_, _, _, edit⟩ := edit_direct h.laws here.wf.wellFormed cov ready named.2 one output.1 after
+    have current : (st.applyAll pre).formal? r = some d := by
+      rw [Iterations.formal?_known here.wf.wellFormed r, here.knows, known]
+    obtain ⟨_, version⟩ := Option.isSome_iff_exists.mp
+      (transfer_versions h.accepts h.reads h.laws listed current)
+    have capture := (here.saved r d known).symm.trans saved
+    simp only [Act.formedIn, Bool.and_eq_true] at ready
+    have apart := edit.off_capture h.laws here ready.2 cov current version capture plain
+    rw [ownedAt_eq, ownedAt_eq, get?_put_apart edit.put apart]
   | _ => cases change
 
 theorem physical_prefix {acts rest : List (Act (R.setting src))} {prior out : SValuation → Prop}

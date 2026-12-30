@@ -110,7 +110,7 @@ theorem measures_after_arguments {R : Reader} {src : SourceProgram} {w : Witness
     (state : R.stateAt src (SPt.of f.point) = some st)
     (initial : RowStart (knownOf R src g) body act st (R.reading src made earlier s f))
     (taken : ActsTaken (R.setting src) st pre (R.reading src made earlier s f) a inputs args)
-    (noWrite : ∀ op ∈ pre, match op with | .write .. | .through .. => False | _ => True)
+    (noThrough : ∀ ref path wk ver, Act.through ref path wk ver ∉ pre)
     (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll pre) a v)
     (windows : ∀ r d z keys, (st.applyAll pre).formal? r = some d → a.capture d = some (.ref z keys) →
       ∀ e ∈ body.row, e.cat = .writes → e.path.param = d.parameter →
@@ -135,6 +135,6 @@ theorem measures_after_arguments {R : Reader} {src : SourceProgram} {w : Witness
     windows r d z keys formal cap e mem write param measured isolated
   refine ⟨c, j, t, word, slot, parameter, fixed, address, ?_⟩
   rw [← word]
-  exact initial.argument_contents h hg name listed taken noWrite given cover formal cap e.path.below
+  exact initial.argument_contents h hg name listed taken noThrough given cover formal cap e.path.below
 
 end Kernel.ReferentVersions
