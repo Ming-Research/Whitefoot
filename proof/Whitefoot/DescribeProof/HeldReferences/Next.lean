@@ -267,8 +267,8 @@ theorem aliveWith_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValua
     · exact present_move wS c.wf c.sub c.keeps (hasS old) (al.filled r ver old)
     · exact new.filled
 
-/-- A state with the same roots at the same arrival, under a valuation that keeps what the
-older one held. -/
+/-- What is alive carries over to the next arrival, where each root of the new state was
+carried or is renewed. -/
 theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation} {a b : ArrivalAt σ}
     (cover : CoversUnder σ S a u) {A B : Place → σ.Ty → Prop} (al : Alive σ S u a A) {P : Held → Prop}
     (c : Carried σ S u a A T w b B P) (aligned : Aligned σ b.store B)
@@ -284,6 +284,8 @@ theorem alive_next {S T : State σ} (wS : S.WellFormed = true) {u w : SValuation
     Alive σ T w b B := by
   exact aliveWith_next wS cover (fun _ => Inactive.tracked) al c aligned inside formals param valid roots
 
+/-- A state with the same roots at the same arrival, under a valuation that keeps what the
+older one held. -/
 theorem carried_same {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
     (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (roots : T.roots = S.roots) (formals : ∀ r, T.formal? r = S.formal? r)
     {u w : SValuation} (keeps : KeepsInputs S u w) (took : w.took = u.took) (place : w.place = u.place)
