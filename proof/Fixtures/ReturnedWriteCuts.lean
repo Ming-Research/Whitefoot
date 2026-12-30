@@ -38,6 +38,17 @@ example : EveryRun fun R src s id fn row _ _ history =>
   intro r d c old ty formal cap root type mode w x path
   exact S.projected_path h.laws (row.selected h hg listed name) call cover ret formal cap root type mode w path
 
+-- A present capture and an empty selection cannot change the version.
+-- The absence branch of Became requires its own presence argument.
+example {Q : Path → Prop} {input new old : Option Held} {p : Owned}
+    (fold : Became Q Q input new old) (actual : ownedOf input = some p)
+    (empty : ∀ q, ¬ Q q) : new = old := by
+  apply Classical.byContradiction
+  intro changed
+  obtain ⟨_, q, _, diff⟩ := differing_path_of_change fold actual changed
+  exact empty q diff.1
+
+#print axioms Kernel.ReferentVersions.RowStart.changed_range
 #print axioms Kernel.ReferentVersions.ReturnWrites.of_empty
 #print axioms Kernel.ReferentVersions.MeasuresKeptAtReturn.of_enclosing
 #print axioms Kernel.ReferentVersions.calls_of_stores
