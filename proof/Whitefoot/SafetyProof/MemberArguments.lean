@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.RowPrefix
 import Whitefoot.SourceRowsProof
 
@@ -89,5 +90,78 @@ theorem Arguments.member (same : Arguments k start marked) (w : MemberAt) (own :
 #print axioms Arguments.cut
 #print axioms argumentsOutside
 #print axioms Arguments.member
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open DescribeProof
+
+/-- Use the operation decomposition shared by infix, truth and call
+expressions. Relocating accesses does not change the operation key or
+the order in which its argument values reach the continuation. -/
+theorem operationOutside {r : StrandReach} {prm : RowParams} {src : Source} {act own : ActId}
+    {scope : List (String × String)} {fuel : Nat} {args : List Tree} {w : MemberAt}
+    {name : String} {targs : List String} {k : Held → Row SourcePt}
+    {s t : Store} {events : List RowEvent} {why : String}
+    (path : RowPrefix r (w.row own (withAtoms prm src act scope fuel args
+      (fun hs => operated prm name targs hs k))) s (.outside why) t events) :
+    let marked := argumentHomes w own
+      (withAtoms prm src act scope fuel args (fun hs => Row.finish (.goto hs)))
+    (∀ hs u pre, RowPrefix r marked s (.finish (.goto hs)) u pre →
+      ∃ vs v, ownedAll hs = some vs ∧ prm.operation name targs vs = .ok v) →
+    RowPrefix r marked s (.outside why) t events ∨
+      ∃ hs u pre rest vs v, events = pre ++ rest ∧
+        RowPrefix r marked s (.finish (.goto hs)) u pre ∧
+        ownedAll hs = some vs ∧ prm.operation name targs vs = .ok v ∧
+        RowPrefix r (w.row own (k (.owned v))) u (.outside why) t rest := by
+  intro marked domain
+  rcases (arguments.member w own).outsideCut path with before | ⟨hs,u,pre,rest,eq,cut,after⟩
+  · exact .inl before
+  obtain ⟨vs,v,owned,computed⟩ := domain hs u pre cut
+  have result : operated prm name targs hs k = k (.owned v) := by
+    simp only [operated, owned, computed, fromResult]
+  rw [result] at after
+  exact .inr ⟨hs,u,pre,rest,vs,v,eq,cut,owned,computed,after⟩
+
+/-- Domain evidence is requested only at the actual cut and in source
+operand order. A later failure must belong to the continuation. -/
+theorem infixOutside {r : StrandReach} {prm : RowParams} {src : Source} {act own : ActId}
+    {scope : List (String × String)} {fuel : Nat} {e a op b : Tree} {w : MemberAt}
+    {k : Held → Row SourcePt} {s t : Store} {events : List RowEvent} {why : String}
+    (kids : e.kids = [a, .node "infix_tail" [op,b]])
+    (path : RowPrefix r (w.row own (withExpr prm src act scope fuel e k)) s (.outside why) t events) :
+    let marked := argumentHomes w own
+      (withAtoms prm src act scope fuel [a,b] (fun hs => Row.finish (.goto hs)))
+    let name := String.join (op.tokens.map (·.text))
+    (∀ hs u pre, RowPrefix r marked s (.finish (.goto hs)) u pre →
+      ∃ vs v, ownedAll hs = some vs ∧ prm.operation name [] vs = .ok v) →
+    RowPrefix r marked s (.outside why) t events ∨
+      ∃ hs u pre rest vs v, events = pre ++ rest ∧
+        RowPrefix r marked s (.finish (.goto hs)) u pre ∧
+        ownedAll hs = some vs ∧ prm.operation name [] vs = .ok v ∧
+        RowPrefix r (w.row own (k (.owned v))) u (.outside why) t rest := by
+  have shape : withExpr prm src act scope fuel e k = withAtoms prm src act scope fuel [a,b]
+      (fun hs => operated prm (String.join (op.tokens.map (·.text))) [] hs k) := by
+    unfold withExpr
+    rw [kids] <;> rfl
+  rw [shape] at path
+  exact operationOutside path
+
+/-- Literal operands may expose an operation failure at entry. -/
+theorem literalOutside {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
+    {scope : List (String × String)} {fuel : Nat} {e a op b : Tree} {x y : Tok}
+    {k : Held → Row SourcePt} {s : Store} {why : String} {l h : Owned}
+    (kids : e.kids = [a, .node "infix_tail" [op,b]])
+    (left : a.kids = [.leaf x]) (right : b.kids = [.leaf y])
+    (lv : literalValue x = .ok l) (rv : literalValue y = .ok h)
+    (outside : prm.operation (String.join (op.tokens.map (·.text))) [] [l,h] = .error why) :
+    RowPrefix r (withExpr prm src act scope (fuel+1) e k) s (.outside why) s [] := by
+  simp only [withExpr, kids, withAtoms, withAtom, left, right, lv, rv, ownedAll,
+    Option.map_some, outside, fromResult]
+  exact .entry
+
+#print axioms operationOutside
+#print axioms infixOutside
+#print axioms literalOutside
 
 end Kernel.MemberEntry
