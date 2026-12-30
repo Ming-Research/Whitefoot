@@ -494,9 +494,13 @@ theorem actual_walk {actual label : String} {W : Owned} {base : σ.Ty}
     · change c = .held r hd at eq
       subst c
       rw [Cursor.measure, val, Option.bind_some]
+      intro _ _ impossible
+      cases impossible
     · change c = .value b at eq
       subst c
       rw [Cursor.measure, val, Option.bind_some]
+      intro _ _ impossible
+      cases impossible
 
 end Kernel.ContractMeasures
 
@@ -655,5 +659,188 @@ theorem checked_later (laws : StateLaws σ) {st s : State σ}
     rw [held_number later held entry now history m, number, Option.map_some] at defined
     exact ⟨W, q, u, y, sv, b, z, (Option.some.inj defined).symm, stored, walk, part, held,
       number, source, hy, sel, same⟩
+
+end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof ObligationProblem
+
+variable {σ : StateSetting} {idx : String → Option Int} {w : Owned} {base : σ.Ty}
+  {f : RelFrame σ.toRelSetting}
+
+/-- The rest of a successful walk can be performed on the part at
+the current cursor. Keeping the tail arbitrary lets us peel a path
+from the root even though the syntax grows at the other end. -/
+def ReadsPrefix (σ : StateSetting) (idx : String → Option Int) (w : Owned) (base : σ.Ty)
+    (path : SPath) (read : Option (ReadSoFar σ.toRelSetting)) : Prop :=
+  ∀ (rest : SPath) (q : Path) (ty : σ.Ty) (u : Owned),
+    walkPath σ idx w base (path ++ rest) = some (q, ty) → w.at? q = some u →
+    ∃ c t x r, read = some (c, t, false) ∧ Plain c ∧ c.value? = some x ∧
+      walkPath σ idx x t rest = some (r, ty) ∧ x.at? r = some u
+
+theorem ReadsPrefix.next {p : SPath} {read out : Option (ReadSoFar σ.toRelSetting)} {a : SStep}
+    (prior : ReadsPrefix σ idx w base p read)
+    (step : ∀ o, Writes.stepAt idx a = some o → out = read.bind (stepObs σ.toRelSetting o)) :
+    ReadsPrefix σ idx w base (p ++ [a]) out := by
+  intro rest q ty u walk got
+  rw [List.append_assoc, List.singleton_append] at walk
+  obtain ⟨c, t, x, r, readAt', plain, value, tail, part⟩ := prior _ _ _ _ walk got
+  rw [DescribeProof.ReferencesSelect.walk_cons] at tail
+  obtain ⟨⟨pt, el⟩, atPart, tail⟩ := Option.bind_eq_some_iff.1 tail
+  obtain ⟨o, atStep, selected⟩ := Option.bind_eq_some_iff.1 atPart
+  dsimp only at tail
+  cases child : x.at? pt with
+  | none =>
+    rw [child] at tail
+    dsimp only at tail
+    split at tail
+    · cases tail
+      rw [child] at part
+      cases part
+    · cases tail
+  | some y =>
+    rw [child] at tail
+    obtain ⟨⟨r', ty'⟩, walk', same⟩ := Option.map_eq_some_iff.1 tail
+    cases same
+    rw [rel_at?_append, child, Option.bind_some] at part
+    refine ⟨.value y, el, y, r', ?_, .inr ⟨y, rfl⟩, rfl, walk', part⟩
+    rw [step o atStep, readAt', Option.bind_some]
+    exact step_back false plain value selected child
+
+theorem pathFrom_read {actual : String}
+    (root : ReadsPrefix σ idx w base [] (readAt σ.toRelSetting f false (.name actual))) :
+    ∀ (t : Term) (path : SPath), pathFrom actual t = some path →
+      (∀ i ∈ path.subscripts, ∀ z, idx i = some z →
+        (evalVal σ.toRelSetting f (.name i)).bind Val.asInt = some z) →
+      ReadsPrefix σ idx w base path (readAt σ.toRelSetting f false t)
+  | .name y, _, found, _ => by
+    simp only [pathFrom] at found
+    split at found
+    · next h =>
+      cases found
+      rw [← eq_of_beq h]
+      exact root
+    · contradiction
+  | .field t fl, _, found, agree => by
+    rw [pathFrom] at found
+    obtain ⟨p, hp, rfl⟩ := rel_map_some found
+    rw [SPath.subscripts, List.filterMap_append] at agree
+    apply (pathFrom_read root t p hp (fun y hy => agree y (List.mem_append_left _ hy))).next
+    intro o ho
+    cases (show some (ObservationStep.field fl) = some o from ho)
+    exact rel_readAt_field _ _ _ _ _
+  | .payload t vn fl, _, found, agree => by
+    rw [pathFrom] at found
+    obtain ⟨p, hp, rfl⟩ := rel_map_some found
+    rw [SPath.subscripts, List.filterMap_append] at agree
+    apply (pathFrom_read root t p hp (fun y hy => agree y (List.mem_append_left _ hy))).next
+    intro o ho
+    cases (show some (ObservationStep.payload vn fl) = some o from ho)
+    exact rel_readAt_payload _ _ _ _ _ _
+  | .index t (.name i), _, found, agree => by
+    rw [pathFrom] at found
+    obtain ⟨p, hp, rfl⟩ := rel_map_some found
+    have subs : (p ++ [.index i] : SPath).subscripts = p.subscripts ++ [i] := by
+      rw [SPath.subscripts, List.filterMap_append]
+      rfl
+    rw [subs] at agree
+    apply (pathFrom_read root t p hp (fun y hy => agree y (List.mem_append_left _ hy))).next
+    intro o ho
+    obtain ⟨z, hz, rfl⟩ := rel_map_some (show (idx i).map ObservationStep.index = some o from ho)
+    exact rel_readAt_index_some _ _ (agree i (List.mem_append_right _ List.mem_cons_self) z hz)
+  | .index _ (.lit ..), _, h, _ => by cases h
+  | .index _ (.flt ..), _, h, _ => by cases h
+  | .index _ (.entry ..), _, h, _ => by cases h
+  | .index _ (.field ..), _, h, _ => by cases h
+  | .index _ (.payload ..), _, h, _ => by cases h
+  | .index _ (.deref ..), _, h, _ => by cases h
+  | .index _ (.index ..), _, h, _ => by cases h
+  | .index _ (.measure ..), _, h, _ => by cases h
+  | .index _ (.row ..), _, h, _ => by cases h
+  | .index _ (.add ..), _, h, _ => by cases h
+  | .index _ (.sub ..), _, h, _ => by cases h
+  | .index _ (.mul ..), _, h, _ => by cases h
+  | .lit .., _, h, _ | .flt .., _, h, _ | .entry .., _, h, _
+  | .deref .., _, h, _ | .measure .., _, h, _ | .add .., _, h, _
+  | .sub .., _, h, _ | .mul .., _, h, _ | .row .., _, h, _ => by cases h
+
+end Kernel.ContractMeasures
+
+namespace Kernel.ContractMeasures
+
+open StateProof StateProof.Growing
+
+variable {σ : StateSetting} {st s t : State σ} {v : SValuation}
+
+theorem position_read (well : t.WellFormed = true) {i : String} {z : Int}
+    (named : t.isVal i = true) (pos : contentIndex (evalAll σ v t) i = some z)
+    (entry now : Store) (history : σ.History) :
+    (evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+      (.name i)).bind Val.asInt = some z := by
+  obtain ⟨n, hn, rfl, sv, kind⟩ := isVal_mem named
+  unfold contentIndex at pos
+  split at pos
+  · next bits signed value got =>
+    obtain ⟨e, lookup, held, _⟩ := value_lookup well hn kind (contentValue_some got) entry now history
+    have empty : (frameOf σ t (evalAll σ v t) entry now history).bound = [] := rfl
+    simp only [evalVal, empty, List.lookup_nil, lookup, held]
+    exact pos
+  · contradiction
+
+/-- Any successful check also has its original numerical value. This
+direction needs neither a supplied batch nor a selection witness. -/
+theorem checked_original (laws : StateLaws σ) {versions : String → Option String}
+    {ref actual : String} {b : Binding} {path : SPath}
+    {entry now : Store} {history : σ.History} {base ty : σ.Ty} {result : Val}
+    (made : st.checkedBase versions ref actual path b.label = some (s, b.checked))
+    (found : pathFrom actual b.base = some path)
+    (well : st.WellFormed = true) (later : t.WellFormed = true) (more : Grow s t)
+    (named : st.isVal actual = true) (indices : path.subscripts.all st.isVal = true)
+    (typeOf : st.tyOf actual = some base) (partType : pathTy σ base (path.canonical st.canon) = some ty)
+    (absent : defaultHeld σ ty = none)
+    (defined : evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+      (.measure (.name b.checked) b.label) = some result) :
+    evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
+      (.measure b.base b.label) = some result := by
+  obtain ⟨W, q, u, y, sv, value, z, rfl, content, walk, part, _, number, _⟩ :=
+    checked_later laws made later more typeOf partType absent defined
+  have grow := (checkedBase_spec laws made).1.trans more
+  have has : ∀ i ∈ path.subscripts, st.isVal i = true := List.all_eq_true.1 indices
+  rw [canonical_self (f := st.canon) path (fun i hi => canon_of_has well (has_of_isVal (has i hi)))] at walk
+  have holds : Holds1 t v actual W base := by
+    obtain ⟨n, hn, eq, val⟩ := isVal_mem named
+    have decl := tyOf_of_mem (wf_parts well).1 hn
+    rw [eq, typeOf] at decl
+    exact ⟨⟨n, grow.mem _ hn, eq, (Option.some.inj decl).symm, val⟩, contentValue_some content⟩
+  let f := frameOf σ t (evalAll σ v t) entry now history
+  have root : ReadsPrefix σ (contentIndex (evalAll σ v t)) W base []
+      (readAt σ.toRelSetting f false (.name actual)) := by
+    obtain ⟨e, lookup, held, typed⟩ := holds1_lookup later holds entry now history
+    change f.lookup actual = some e at lookup
+    have empty : f.bound = [] := rfl
+    intro rest r el x hw hx
+    refine ⟨.held e.root (.owned W), base, W, r, ?_, .inl ⟨_, _, rfl⟩, rfl, hw, hx⟩
+    simp only [readAt, empty, List.lookup_nil, lookup, held, typed]
+  have pos : ∀ i ∈ path.subscripts, ∀ z, contentIndex (evalAll σ v t) i = some z →
+      (evalVal σ.toRelSetting f (.name i)).bind Val.asInt = some z := by
+    intro i hi _ hz
+    obtain ⟨n, hn, rfl, sv, kind⟩ := isVal_mem (has i hi)
+    exact position_read later (isVal_of_node (wf_parts later).1 (grow.mem _ hn) kind) hz entry now history
+  obtain ⟨c, el, x, r, read, plain, val, last, lastPart⟩ :=
+    pathFrom_read root b.base path found pos [] q ty u (by rw [List.append_nil]; exact walk) part
+  simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at last
+  obtain ⟨hr, he⟩ := last
+  subst r
+  subst el
+  cases (show some x = some u from lastPart)
+  change evalVal σ.toRelSetting f _ = _
+  rw [evalVal, read]
+  change (c.measure σ.toRelSetting ty b.label).map Val.int = _
+  have scalar : c.measure σ.toRelSetting ty b.label = some z := by
+    rcases plain with ⟨r, hd, rfl⟩ | ⟨a, rfl⟩ <;>
+      simp only [Cursor.measure, val, Option.bind_some, number]
+  rw [scalar]
+  rfl
 
 end Kernel.ContractMeasures
