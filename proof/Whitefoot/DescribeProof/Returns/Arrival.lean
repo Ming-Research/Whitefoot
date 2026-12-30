@@ -41,12 +41,12 @@ structure Restored (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
   replayed : KeptOutside (fun _ => True) D a1.store a2.store
   taken : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
     TakenAfter R src prior s made earlier g store events c
-      (callPlaces (R.setting src) st info v a1.store) a1 a2 (parameters act info passed) atEnd
+      (callPlaces (R.setting src) st info v a1.store) a1 a2 (parameters (g.origin, (made.counts g.origin).acts) info passed) atEnd
 
 /-- One valuation suffices to show that no edit can touch a vacated
 destination. Restore once, then compare with the writes listed by each
-valuation separately. The parameter entries and history both refer to
-the activation that executed the last row. -/
+valuation separately. Parameters name the initial activation. The physical
+history and the roots removed at delivery belong to the last row. -/
 theorem arrival {m : Machine SourcePt} {under : Strand SourcePt} {D : Place → Prop}
     (ends : CalleeEnds R src prior s g.act earlier h rs atEnd)
     (strand : atEnd.strand? s = some under)
@@ -90,7 +90,7 @@ theorem arrival {m : Machine SourcePt} {under : Strand SourcePt} {D : Place → 
       obtain ⟨⟨r, q⟩, hq, over⟩ := listed v hv covers d hd
       exact ⟨q, ⟨r, hq⟩, over⟩)
     refine takenAfter same (.body entry passed dests resume h rs ends
-      (at_entry (info := info) (passed := passed) h.act).1)
+      (at_entry (info := info) (passed := passed) (g.origin, (made.counts g.origin).acts)).1)
       (restore_cover away replayed kept inside ?_ changes) (separate v hv covers)
       (fun w hw => (parents v hv covers w hw).2.2) kept
       (fun w hw => ⟨(parents v hv covers w hw).1, (parents v hv covers w hw).2.1⟩)

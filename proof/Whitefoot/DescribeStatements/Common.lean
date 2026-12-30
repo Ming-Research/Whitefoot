@@ -587,7 +587,8 @@ inductive CallEnds (R : Reader) (src : SourceProgram) (ms : List (Machine Source
     Control SourcePt → Prop
   | body (entry : SourcePt) (passed : List (String × Held)) (dests : List Place) (resume : SourcePt)
       (h : Frame SourcePt) (rs : List Owned) :
-      CalleeEnds R src ms.tail s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
+      CalleeEnds R src ms.tail s g.act earlier h rs atEnd →
+      ParametersAtEntry (g.origin, (made.counts g.origin).acts) params →
       CallEnds R src ms s made earlier g store events params atEnd (.call entry passed dests resume)
   | joined (dest : Place) (next : SourcePt) (t : StrandId) (under : Strand SourcePt) (n : Machine SourcePt)
       (later : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned) :

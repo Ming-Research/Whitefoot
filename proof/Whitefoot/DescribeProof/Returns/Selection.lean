@@ -77,7 +77,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     (entries : EveryDescribed EntryComparedApart)
     (supplied : SuppliedAt R src g.point entry →
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
-      comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true) :
+      comparedApart (R.setting src) info.sig store (parameters (g.origin, (made.counts g.origin).acts) info passed) = true) :
     ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args ∧
     CallEdges.Given (R.stateParams src) before info ∧
     ((∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
@@ -92,7 +92,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       f.act = (g.origin, (made.counts g.origin).acts) ∧
       CallInterval R src env start received s made earlier strand store entry passed n later lastFrame next y f) ∧
     (∀ op, (R.setting src).rowOp info.callee = some op → ¬ R.InSource src lastFrame.point) ∧
-      comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
+      comparedApart (R.setting src) info.sig store (parameters (g.origin, (made.counts g.origin).acts) info passed) = true := by
   letI := R.bodyTypes src
   obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
     continuation_arguments h covered free so passes row at_ given
@@ -144,7 +144,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   have comparison : ((∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
       SuppliedAt R src g.point entry) ∧
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
-      comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
+      comparedApart (R.setting src) info.sig store (parameters (g.origin, (made.counts g.origin).acts) info passed) = true := by
     rcases origin with ⟨fn, mem, atEntry, _⟩ | ⟨offset, t, there, kind, eq⟩
     · have nodeName : fn.name = w.views.name fa :=
         (h.callees.functions entry fa 0 enter).source fn mem (by rw [atEntry]; exact (Formed.entry_point fn).1)
@@ -153,7 +153,6 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
         exact actual.trans nodeName.symm
       obtain ⟨sig, entrySig, _⟩ := h.reads.entry fn mem
       refine ⟨.inl ⟨fn, mem, atEntry, callee⟩, ⟨sig, .inl ⟨fn, mem, atEntry, callee.symm, entrySig⟩⟩, ?_⟩
-      rw [compared_parameters lastFrame.act f.act]
       exact source_compared (fn := fn) (strand := strand) (g := g) (events := events)
         (c := .call entry passed dests resume) (inputs := inputs) h free ex apart bound
         ⟨⟨row.ready, row.running, row.row, .inl ⟨dests, resume, by rw [atEntry]⟩,

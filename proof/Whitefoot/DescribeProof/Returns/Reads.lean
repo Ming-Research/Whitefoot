@@ -34,7 +34,7 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     (state : R.stateAt src (SPt.of g.point) = some st)
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (running : atEnd.strand? s = some under) :
-    ∀ e ∈ parameters k.act info passed, info.readsThrough e.name →
+    ∀ e ∈ parameters (g.origin, (made.counts g.origin).acts) info passed, info.readsThrough e.name →
       (∀ p ∈ heldPlaces e.held ++ e.held.support.places, KeptRoot s under.holding k.act p.root) ∧
       (∀ p ∈ heldPlaces e.held, ∀ d ∈ (Control.call entry passed dests resume).vacated store, d.overlaps p = false) ∧
       WaysKept.HeadsKept store atEnd.store e.held ∧
@@ -47,7 +47,7 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.mp refers
   have mem : (u.root, e.held) ∈ passed := by
     rw [name]
-    exact (at_entry (info := info) (passed := passed) k.act).2 e he
+    exact (at_entry (info := info) (passed := passed) (g.origin, (made.counts g.origin).acts)).2 e he
   have lands := h.lands free ex
   obtain ⟨first, f, sub, ready, act₁, bound, _, _, _, ts, _, targets, fit, selection, paths⟩ :=
     ClauseReads.read_passed lands code ex row into (fun _ => CalleeNames.source_of_node h)
@@ -107,7 +107,7 @@ theorem available (h : StaticPremises w permits src env start received) (check :
       u.available (R.setting src) (returnFrame (R.setting src) b.params (bodyResult b.info b.k.act b.rs)
         b.a1.store a2.store a2.history) := by
   have args : ReturnArgs (R.setting src) b.state b.info v b.params :=
-    return_args b.k.act run.bound.distinct (b.given.2.2.2.2.2 v hv cov)
+    return_args (b.g.origin, (b.made.counts b.g.origin).acts) run.bound.distinct (b.given.2.2.2.2.2 v hv cov)
   have plain : ∀ x ty z, (R.setting src).constant x = some (ty, z) → (R.setting src).referent ty = none :=
     fun x ty z hz => (h.reads.constants x ty z hz).1
   refine return_available h.laws plain (returnShape_of formed) args.1 args.2.1 rfl
@@ -117,9 +117,9 @@ theorem available (h : StaticPremises w permits src env start received) (check :
   obtain ⟨ty, ref, c, ok⟩ := check e he read
   obtain ⟨_, valid, counted, fit, _, _, _⟩ := read_passed h c read (fun _ => ok)
   refine ⟨?_, ty, ref, ?_⟩
-  · have saved := (at_entry (info := b.info) (passed := b.passed) b.k.act).1 e he
+  · have saved := (at_entry (info := b.info) (passed := b.passed) (b.g.origin, (b.made.counts b.g.origin).acts)).1 e he
       ((parameter_held formed args he).2 refers)
-    rw [restored.history, saved]
+    rw [restored.history, saved, ← run.act.trans run.initial]
     exact (h.validity _ _).1.trans valid
   · cases early with
     | true =>

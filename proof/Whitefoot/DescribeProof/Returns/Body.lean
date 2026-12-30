@@ -50,7 +50,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (entries : EveryDescribed EntryComparedApart)
     (supplied : SuppliedAt R src g.point entry →
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
-      comparedApart (R.setting src) info.sig store (parameters k.act info passed) = true)
+      comparedApart (R.setting src) info.sig store (parameters (g.origin, (made.counts g.origin).acts) info passed) = true)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     {last : Nat}
     (source : letI := R.bodyTypes src
@@ -78,7 +78,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (resolve : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
         ∀ w ∈ (R.setting src).rowWrites info.callee, info.actualWrite (st.applyAll before).canon w = some x →
-        ∀ e ∈ parameters k.act info passed, e.name = w.1 → ∀ t ty, (R.setting src).referent e.ty = some ty →
+        ∀ e ∈ parameters (g.origin, (made.counts g.origin).acts) info passed, e.name = w.1 → ∀ t ty, (R.setting src).referent e.ty = some ty →
           chosenTargets (st.applyAll before) v x = [t] →
           targetAt (R.setting src) (st.applyAll before) v a1.store t e.held ty = true →
           ∀ sig, R.SignatureOf src entry info.callee sig → ∀ p,
@@ -93,7 +93,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (layout : ∀ {D : Place → Prop} a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ∀ e ∈ parameters k.act info passed, info.readsThrough e.name → (R.setting src).refValid a2.history e.root = true →
+      ∀ e ∈ parameters (g.origin, (made.counts g.origin).acts) info passed, info.readsThrough e.name → (R.setting src).refValid a2.history e.root = true →
         ∀ ty, (R.setting src).referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt a2.store p).isSome = true) →
         ∀ r, info.refs.lookup e.name = some r → (st.applyAll before).readsTarget r = true →
         ∀ t, ((st.applyAll before).targetsOf (st.applyAll before).nodes.length r).filter
@@ -116,13 +116,13 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (entered : ∀ n later, (n :: later) <:+ prior → SuppliedEntered (R := R) src env start n)
     (transfer : SuppliedTableTransfer) :
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
-      info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
+      info a1 args a2 (parameters (g.origin, (made.counts g.origin).acts) info passed) (bodyResult info k.act rs) atEnd k rs := by
   letI := R.bodyTypes src
   obtain ⟨gives, declared, origin, site, ⟨sig, signature⟩, roots, distinct, interval, outside, compared⟩ :=
     row_compared h covered free so passes row at_ given ends entries supplied
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
-    fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)
+      ReturnArgs (R.setting src) (st.applyAll before) info v (parameters (g.origin, (made.counts g.origin).acts) info passed) :=
+    fun v hv cov => return_args (g.origin, (made.counts g.origin).acts) distinct (given.2.2.2.2.2 v hv cov)
   obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, sameComparison, initial⟩ :=
     selected_at_call h covered free so passes selects row at_ given values
   have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
@@ -161,7 +161,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨_, typedCapture⟩ := captured sig signature
     obtain ⟨_, found⟩ := EntryFrame.captured_present typedCapture p hp
     obtain ⟨root, clear⟩ := roots under running e.name e.held
-      ((at_entry (info := info) (passed := passed) k.act).2 e he) p hp
+      ((at_entry (info := info) (passed := passed) (g.origin, (made.counts g.origin).acts)).2 e he) p hp
     refine ⟨root, ?_, ?_⟩
     · intro d hd
       change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
@@ -211,11 +211,11 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   refine ⟨a2, ?_⟩
   have table : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ op, (R.setting src).rowOp info.callee = some op →
-        rowExecuted (R.setting src) info.callee (parameters k.act info passed)
+        rowExecuted (R.setting src) info.callee (parameters (g.origin, (made.counts g.origin).acts) info passed)
           (bodyResult info k.act rs) a1.store a2.store = true ∧
-        rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true := by
+        rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters (g.origin, (made.counts g.origin).acts) info passed) = true := by
     intro v hv cov op hop
-    obtain ⟨last, n, later, next, y, first, ret, _, actual⟩ := interval
+    obtain ⟨last, n, later, next, y, first, ret, firstAct, actual⟩ := interval
     have firstSo := soFar_before so (actual.prefixOfReturn.trans ret.before)
     have atEntry := entries R w permits src env start received h free next (made :: earlier) firstSo
     obtain ⟨_, _, _, inst, move⟩ := transfer R w permits src env start received h free m prior so s f.readAct
@@ -223,6 +223,10 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       at_ given k rs atEnd ends last n later ret next y first actual gives atEntry (entered n later ret.before)
       (outside op hop) op hop
     obtain ⟨actualSig, executed⟩ := supplied_table h ret actual inst
+    have rootsEq : parameters k.act info passed =
+        parameters (g.origin, (made.counts g.origin).acts) info passed :=
+      congrArg (fun id => parameters id info passed) (inst.act.trans firstAct)
+    rw [rootsEq] at move
     exact move actualSig executed v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
   have taken := restored.taken
   have kept := restored.kept
@@ -248,7 +252,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
            call := ?_
            ended := (taken u hu cu).ended
            history := restored.history
-           reads := reads_of_emptied (info := info) (params := parameters k.act info passed) (kept under running)
+           reads := reads_of_emptied (info := info) (params := parameters (g.origin, (made.counts g.origin).acts) info passed) (kept under running)
              fun e he read p hp => ⟨(places e he read).1 p (List.mem_append_left _ hp), (places e he read).2.1 p hp⟩
            written := fun v hv cov => (taken v hv cov).taken
            ends := ends
@@ -256,7 +260,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
            kept := kept }
   intro v hv cov available
   have checked : callCompared (R.setting src) (st.applyAll before) info v a1.store
-      (parameters k.act info passed) = true := by
+      (parameters (g.origin, (made.counts g.origin).acts) info passed) = true := by
     unfold callCompared
     rw [accesses]
     exact (sameComparison _).trans compared

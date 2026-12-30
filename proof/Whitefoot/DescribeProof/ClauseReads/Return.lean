@@ -191,7 +191,6 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
     refine return_available laws plain shape passed.1 passed.2.1 named ⟨w, held⟩ stand
       (fun e he none_ => (parameter_held formed passed he).1 none_) ?_
     have eq := direct_act lands ex (direct_before lands covered so) row callee
-    rw [eq] at atEntry
     exact there s act made earlier g strand store events entry given_ dests resume row q before after info st a1 a2
       inputs args params v into (select entry _ source) state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
       atEntry (fun _ _ => by rw [contractHistory, ite_eq_left eq]; exact history) same

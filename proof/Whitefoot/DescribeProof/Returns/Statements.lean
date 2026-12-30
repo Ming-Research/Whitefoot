@@ -195,7 +195,7 @@ def control (b : BodyReturn R src m prior) : Control SourcePt := .call b.entry b
 
 /-- The callee's parameters, at the bindings that keep what it was passed. -/
 def params (b : BodyReturn R src m prior) : List (RootEntry (R.setting src).toRelSetting) :=
-  parameters b.k.act b.info b.passed
+  parameters (b.g.origin, (b.made.counts b.g.origin).acts) b.info b.passed
 
 /-- The state at which the arguments are evaluated. -/
 def state (b : BodyReturn R src m prior) : State (R.setting src) := b.st.applyAll b.before

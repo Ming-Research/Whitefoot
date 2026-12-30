@@ -252,6 +252,7 @@ structure Run (b : BodyReturn R src m prior) (env : Env) (start : EntryStart) (r
   last : Machine SourcePt
   earlier : List (Machine SourcePt)
   strand : Strand SourcePt
+  initial : first.act = (b.g.origin, (b.made.counts b.g.origin).acts)
   target : SuppliedAt R src b.g.point b.entry
   interval : CallInterval R src env start received b.s b.made b.earlier b.strand b.store b.entry b.passed
     last earlier b.k next top first

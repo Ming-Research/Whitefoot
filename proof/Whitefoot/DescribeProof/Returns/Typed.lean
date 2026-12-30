@@ -189,7 +189,7 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
     (restored : Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd)
     {v : SValuation} (hv : args v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
-    (values : ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed))
+    (values : ReturnArgs (R.setting src) (st.applyAll before) info v (parameters (g.origin, (made.counts g.origin).acts) info passed))
     (one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon, ∃ t,
       chosenTargets (st.applyAll before) v x = [t])
     (listed : ListedAt D (st.applyAll before) info a1 v)
@@ -230,7 +230,7 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
     have eqn : e.name = name := eqn
     subst eqn
     have canon := Growing.canon_of_has well (has_of_tyOf tp)
-    have mem := (at_entry (info := info) (passed := passed) k.act).2 e he
+    have mem := (at_entry (info := info) (passed := passed) (g.origin, (made.counts g.origin).acts)).2 e he
     have param : (e.name, e.ty) ∈ info.ctx.params := by
       rw [← values.1]
       exact List.mem_map.2 ⟨e, he, rfl⟩
