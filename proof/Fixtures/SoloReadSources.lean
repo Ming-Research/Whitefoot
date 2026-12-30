@@ -324,3 +324,33 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   · exact made
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel CallProof MemberEntry
+
+/-- Only the prefix is assigned. The two visits must start at the ledger
+of the selected transition, even if the old assignment had an arbitrary
+value at its successor. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {permits : HostPermits} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+    {j : Nat} {f : Frame SourcePt} {p q : SitePlace} {k l : Nat}
+    (w : Witness R) (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
+    (prior : SelectedPrefix (R.started src start received) env ms ss j)
+    (history : Machine SourcePt → Ledger)
+    (a : SoloOffset.Visit (R.started src start received) env (ms j) f k p (history (ms j)))
+    (b : SoloOffset.Visit (R.started src start received) env (ms j) f l q (history (ms j))) :
+    let c := R.started src start received
+    ∃ path choices, SelectedPrefix c env path choices (j+1) ∧
+      (∀ i ≤ j, path i = ms i) ∧ (∀ i < j, choices i = ss i) ∧
+      ∃ later : Machine SourcePt → Ledger,
+        (∀ i ≤ j, later (path i) = history (ms i)) ∧
+        later (path (j+1)) = (history (ms j)).step c.code.base.params c.code.base.source
+          (ms j) (choices j) (path (j+1)) ∧
+        OffsetsSeen c env a.strand p.fn p.offsets a.first (later (path (j+1))) a.last a.seen a.ledger ∧
+        OffsetsSeen c env b.strand q.fn q.offsets b.first (later (path (j+1))) b.last b.seen b.ledger := by
+  obtain ⟨path, choices, cut, old, selected, first, second, st, es, cs, next, ka, kb, left,
+    right, chosen, _, _, _, _, _, _⟩ := a.paired prior b w accepted base
+  exact ⟨path, choices, cut, old, selected,
+    SoloOffset.Visit.extend_records cut old history a b left right chosen first second⟩
+
+end SoloReadSources
