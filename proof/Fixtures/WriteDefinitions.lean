@@ -114,3 +114,15 @@ example {ctx : MemberCtx} {outside : List String} {own : ActId} {name : String} 
   binds_at_cursor atCursor external reference
 
 end WriteDefinitions
+
+open Kernel Kernel.CallProof in
+example
+    {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
+    {m : SoloMember} {cells : List String} {within : List (List SoloMember)}
+    {outside : List String} {own : ActId} {name : String} {i : Nat}
+    (atCursor : ((boundRefs f m.region outside).filter
+      fun n => (Place.binding own n).outsideCopies)[i]? = some name)
+    (external : (MemberCtx.of prm src f outer m cells within).inner.contains name = false)
+    (reference : ∀ t, (MemberCtx.of prm src f outer m cells within).tys.lookup name ≠ some (.owned t)) :
+    memberOf prm src f outer m cells within = none :=
+  rejected_handback atCursor external reference
