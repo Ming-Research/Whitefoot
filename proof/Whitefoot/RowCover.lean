@@ -4,16 +4,20 @@ import Whitefoot.WrittenPaths
 /-!
 # What an activation reaches of the storage it was passed [EFF-2, EFF-5, PAR-1]
 
-A caller compares a call by the row its callee declares, with the actual paths
-put in, in the store the call begins in. `RowCoveredFromStart` says that this
-is enough: each access made for the activation, or for one begun from it, at a
-place the activation was passed (`PassedTo`), lies under a path of its
-function's row, a write under one of a `writes` entry, where the row is read in
-the store the activation first runs in with a last `next` as `free` and a last
-`last` as `filled` (`Loc.duringCall`). It is apart from the accesses only at the
-destinations of the activation's results, which its caller chose.
-`OtherAccesses` says where every other access is, and `NodesCoverAccesses` gives
-for the first kind the statement of the activation that names it.
+A caller compares a call by substituting actual paths into the callee's row
+in the store where the call begins. `RowCoveredFromStart` classifies accesses
+to places passed to an activation (`PassedTo`), including accesses made by
+activations begun from it. An access can be a member handback, fall in a
+result destination chosen by the caller, or lie under a declared row path.
+The handback case (`CallProof.ReturnLayer`) records the write at its access
+index and requires a member launch at the step that began the activation
+being checked. Across an ordinary call the result or row obligation remains.
+
+Row coverage reads the row in the store where the activation first runs,
+with a last `next` as `free` and a last `last` as `filled` (`Loc.duringCall`).
+A write requires a `writes` entry. `NodesCoverAccesses` keeps the handback
+and result cases separate from the statement that supplies a covering path.
+`OtherAccesses` classifies accesses outside the places passed to the activation.
 
 Each premise here speaks of the machines of one execution (`RunTo`). None names
 a kind of member or asks that every machine the code may reach realize the
@@ -518,8 +522,8 @@ inductive RunsFor [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realizat
       j < p → AtNode prog r g.point gn k gf gb →
       ((gb.node k).callSite? = none ∨ ∃ site facts, gb.node k = .tail site facts) → RunsFor c env prog r ms p A B
 
-/-- For each access that `RowCoveredFromStart` speaks of and that is in no
-destination of `A`'s results, the node of the statement that `A`, or one that
+/-- Apart from member handbacks and result destinations, for each access
+covered by `RowCoveredFromStart`, the node of the statement that `A`, or one that
 runs its function for it (`RunsFor`), executes contributes a path that covers it,
 read in the machine before the step that ran the node, up to an unknown
 descendant of a loop-header summary [EFF-2]. The path that covers a guard's read is read in the machine
