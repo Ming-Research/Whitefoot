@@ -502,6 +502,18 @@ private def staged (text : String) : Option Bool := do
 #guard staged (listProgram "n") == some false
 #guard staged stagedProgram == some true
 
+-- Check the old input on the machine too. An empty trace would also
+-- lack phase 22, so require the original return row to have run.
+private def unstagedPhases : Option (List Nat) := do
+  let tree ← treeOf (listProgram "n")
+  let code : SourceCode := { source := readSource tree, params := InPlaceResults.params }
+  let frames := (DeclaredPlaces.machines code).filterMap atPoint
+  let caller ← frames.find? fun f => f.point.fn == "both" && f.point.pos == [0] && f.point.phase == 0
+  let same := frames.filter fun f => f.point.fn == "both" && f.act == caller.act && f.point.pos == [0]
+  return same.map fun f => f.point.phase
+
+#guard unstagedPhases.any (fun phases => phases.contains 0 && !(phases.contains (afterListed 2 0)))
+
 -- The first call runs a body. Only the second stage evaluates an operation
 -- in place, and its edge must give the witness that same operation.
 private def listed : Option (List (String × Option String)) := do

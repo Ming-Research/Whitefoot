@@ -456,6 +456,87 @@ theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String
     (fun _ member => by cases member) Formed.within_nil (congrFun at_.place)
     along (.same stood.valid []) (fun _ member => member)
 
+/-- A discarded operation on a rewritten statement follows the ordinary
+successor of the statement. Only the lifted call appears in the program. -/
+theorem second_discard_returns {child : Tree} {rest : List Tree} {dc : DeclaredCall (R.setting src)}
+    {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    (phase : g.point.phase = afterPartMove)
+    (listed : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = none)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
+    (kind : move.stmt.prod = "expr_stmt") (kids : move.stmt.kids = child :: rest)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name (.node "expr" [child]) = some dc)
+    (inside : dc.endsRow = false)
+    (op : CalledInPlace R src made s g dc.callee targs u own r)
+    (spent : SecondSpent made s g move own) :
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  obtain ⟨pi, rd, fuel, opened, statement, scope, read⟩ :=
+    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+  have nonempty := opened.some_ (here.listed h.accepts h.reads).1
+  obtain ⟨before, info, edges⟩ := discard_edges (pt := opening g.point) (stmt := pi.stmt) (child := child) (rest := rest) rfl
+    (by rw [statement, kind]) (by rw [statement, kids]) decl inside nonempty
+  have lifted := opened.edges _ edges (by
+    intro d member
+    obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp member
+    rw [← eq]
+    rfl)
+  rw [edges] at nonempty
+  obtain ⟨d, mem⟩ := List.exists_mem_of_ne_nil _ nonempty
+  let saved := move.held.map fun z => binderName z.1 g.point.pos
+  let edge := leaving g.point saved d
+  have member : edge ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point := by
+    rw [lifted]
+    exact List.mem_map.2 ⟨d, mem, rfl⟩
+  obtain ⟨_, shape, _⟩ := resumed_edge mem
+  have dest : edge.dst = d.dst := by simp only [edge, leaving, shape]
+  have ending : edge.exit = none ∧ edge.dst.fn = g.point.fn ∧ edge.dst.caller = none ∧
+      SiteTargets.Came fn.body (edge.dst.pos, edge.dst.phase) := by
+    have built := mem
+    unfold mkEdge at built
+    obtain ⟨target, entry, eq⟩ := List.mem_map.mp built
+    obtain ⟨q, found, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_def.1 (Option.mem_toList.1 entry))
+    rw [Formed.stays here.stands (.inl found)] at eq
+    obtain ⟨⟨pos, ph⟩, passed⟩ := q
+    simp only [edge, leaving, shape]
+    rw [← eq]
+    exact ⟨rfl, rfl, rfl, following_came found⟩
+  have rowShape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct (move.names g.point.pos ++ scopeAt fn g.point.pos)
+        fuel (.node "expr" [child]) fun _ => assignmentEdge (R.params src) fn g.point g.readAct [] := by
+    have atRow := (here.row row.row ordinary).resolve_right (by simp [phase, afterPartMove])
+    have path := decl
+    rw [← here.named] at path
+    obtain ⟨call, object, library⟩ := operation_path path inside
+    obtain ⟨spawn, noStart, _⟩ := operation_unmarked path inside
+    rw [atRow, opened.row, here.own]
+    simp only [stmtRow, opening, Formed.early0, statement, kind, kids, call, spawn, object,
+      library, noStart, opened.next, scope, opened.fuels, ↓reduceIte] <;> rfl
+  have next : FollowsAt edge.dst ctl := by
+    rw [dest]
+    refine own_execRow_finishes strand.reach ?_ row.row
+    rw [rowShape]
+    exact RowFinishes.of_withExpr fun _ => following_finishes (pt := opening g.point) here.named rfl mem g.readAct []
+  obtain ⟨noExit, named, caller, came⟩ := ending
+  have empty := came_slots h.reads (d := edge.dst) caller (fn := fn) (by rw [named]; exact here.fn_) came f.act
+  have actual : ∃ call, edge.call = some call := by simp [edge, leaving, shape]
+  obtain ⟨call, called⟩ := actual
+  refine following_arrival h covered formed free known parts so reads ready arrives row here member called
+    noExit caller (by simp [phase, afterPartMove]) empty next ?_
+  intro live domain a args at_ current slots
+  have item : (rowExprs move.stmt).head? = some (.node "expr" [child]) := by simp [rowExprs, kind, kids]
+  exact second_discard_receives op spent read item rowShape rfl h free known so.execution ready arrives
+    row current kept writes mem rfl live called at_ slots
+
 end SecondArrival
 
 end Kernel.DescribeProof.InPlaceCalls

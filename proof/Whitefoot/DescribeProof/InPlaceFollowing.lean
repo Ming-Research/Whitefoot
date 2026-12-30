@@ -272,6 +272,55 @@ theorem stage_returns {w : Witness R} {permits : HostPermits} {env : Env}
 
 /-- The result-taking part can use any argument valuation admitted by
 the continuation. Its initial state is fixed by the point of the row. -/
+theorem following_arrival {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    {ed : SymEdge (R.setting src)} {c : SymCall (R.setting src)}
+    (mem : ed ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point)
+    (called : ed.call = some c)
+    (noExit : ed.exit = none) (caller : ed.dst.caller = none)
+    (away : Formed.prodAt fn.body g.point.pos = some "atomic_stmt" → g.point.phase ≠ 0)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) ed.dst f.act) ed.dst f.act = [])
+    (next : FollowsAt ed.dst ctl)
+    (take : ed ∈ Formed.liveEdges (R.params src) (R.stateParams src) (R.source src) fn →
+      ∀ {domain a args}, ArgumentsAt R src made earlier s g ed.callPoint ed.acts c.info
+        (walkLeaves ed c.after).2 st domain a args →
+      Here R src made earlier s g strand fn s0 st domain →
+      hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+        (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [] →
+      Receives R src m prior s f made earlier g ed c st a args) :
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  obtain ⟨hf, source, live⟩ := edge_live h.accepts h.reads here.caller here.state here.fn_ mem noExit
+  have into := (call_route h.accepts h.reads hf live called).1
+  rw [source] at into
+  have dst := following_point h free so.execution ready arrives row (caller.trans here.caller.symm) next
+  have closed : (R.symbolic src).opens (PointReading.statement g.point) = [] := by
+    rw [(SourcePt.reading_plain here.caller).2.1]
+    exact Opening.opens_away h.reads hf here.named away
+  have evaluates : ctl.evaluatesArguments = true := by
+    rcases next with rfl | ⟨_, _, rfl⟩
+    · simp only [Control.evaluatesArguments, caller]
+    · rfl
+  rw [dst] at caller empty
+  have own : f.readAct = f.act := (SourcePt.reading_plain caller).1 _
+  refine ⟨evaluates, _, _, _, _, into, ?_⟩
+  intro state domain a args at_ initial slots given
+  have stateIs := Option.some.inj (here.state.symm.trans at_.state)
+  subst state
+  have current := here_at_arguments h covered formed here at_ initial slots
+  refine operation_goes_on h covered formed free known parts so reads ready arrives row ?_ ?_ ?_
+    closed hf live source dst called at_ initial given (take live at_ current (by rw [own]; exact empty))
+  all_goals rcases next with rfl | ⟨_, _, rfl⟩ <;> intros <;> exact fun eq => by cases eq
+
 theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
@@ -305,9 +354,6 @@ theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}
     cases eq : ed.exit with
     | none => rfl
     | some x => cases continues_mk (allowed := none) ed built x eq
-  obtain ⟨hf, source, live⟩ := edge_live h.accepts h.reads here.caller here.state here.fn_ mem noExit
-  have into := (call_route h.accepts h.reads hf live called).1
-  rw [source] at into
   have landed : Landed fn g.point ed := by
     refine mk_landed ?_ ed built
     intro a eq
@@ -315,11 +361,10 @@ theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}
     split
     · exact .inr ⟨rfl, phase, .inr rfl⟩
     · exact .inl (following_came eq)
-  have dst := following_point h free so.execution ready arrives row (landed.2.1.trans here.caller.symm) next
   have empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) ed.dst f.act) ed.dst f.act = [] := by
     rcases route with passed | rfl
-    · exact plain_slots h.reads hf here.fn_ here.stands (fun _ => ⟨notReturn, passed, moved⟩) landed f.act
+    · exact plain_slots h.reads here.mem here.fn_ here.stands (fun _ => ⟨notReturn, passed, moved⟩) landed f.act
     · refine came_slots h.reads (d := ed.dst) landed.2.1 (fn := fn) (by rw [landed.1]; exact here.fn_) ?_ f.act
       unfold mkEdge at built
       obtain ⟨target, member, eq⟩ := List.mem_map.mp built
@@ -328,26 +373,11 @@ theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}
       obtain ⟨⟨pos, ph⟩, passed⟩ := q
       rw [← eq]
       cases call <;> exact following_came found
-  have caller := landed.2.1
-  rw [dst] at caller empty
-  have own : f.readAct = f.act := (SourcePt.reading_plain caller).1 _
-  have closed : (R.symbolic src).opens (PointReading.statement g.point) = [] := by
-    rw [(SourcePt.reading_plain here.caller).2.1]
-    apply Opening.opens_away h.reads hf here.named
-    intro atomic _
-    simp only [Formed.prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
-    exact plain atomic
-  refine ⟨?_, _, _, _, _, into, ?_⟩
-  · rcases next with rfl | ⟨_, _, rfl⟩
-    · simp only [Control.evaluatesArguments, landed.2.1]
-    · rfl
-  intro state domain a args at_ initial slots given
-  have stateIs := Option.some.inj (here.state.symm.trans at_.state)
-  subst state
-  have current := here_at_arguments h covered formed here at_ initial slots
-  refine operation_goes_on h covered formed free known parts so reads ready arrives row ?_ ?_ ?_
-    closed hf live source dst called at_ initial given (take live at_ current (by rw [own]; exact empty))
-  all_goals rcases next with rfl | ⟨_, _, rfl⟩ <;> intros <;> exact fun eq => by cases eq
+  refine following_arrival h covered formed free known parts so reads ready arrives row here mem called
+    noExit landed.2.1 ?_ empty next take
+  intro atomic _
+  simp only [Formed.prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
+  exact plain atomic
 
 theorem chosen_assignment {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
     {src : Source} {fn : SourceFn} {pt : SourcePt} {stmt p e : Tree} {rd : ActReads σ}
