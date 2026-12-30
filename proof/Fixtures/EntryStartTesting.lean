@@ -605,6 +605,37 @@ private def forwardedSource (a : EntryStart) (t : T) : Bool :=
 #guard !inheritedRead (lendsFrozen [("k", .handle ([], 1))]) "Shared"
 #guard !forwardedSource (lendsFrozen [("k", .handle ([], 1))]) "Shared"
 
+-- A local whole-range row exercises the entry boundary. Even with
+-- no selected slots, the base still needs the caller's handle type.
+private def rangeCells : TypeCells T :=
+  { cells with object := fun t => if t == "Shared" then some (.frozen, "Slots<u8>") else none }
+
+private def rangeBody : Body T := { bodyOf (readsAt 0) with row := [rowWrites "r"] }
+
+private def frozenRange (es : List Place) : EntryStart :=
+  { passesRange frozenValue es with
+    caller := [("k", .handle ([], 0))]
+    objects := [⟨.frozen, 1, storage 1 1 0 [some (.int 8 false 4)], releaseWalk rangeCells "Slots<u8>"⟩] }
+
+private def rangeSource (t : T) : Bool :=
+  let a := frozenRange []
+  let c : Ctx T := { tc := rangeCells, body := rangeBody, node := 0, pr := fun _ _ => false }
+  let nodes : NodeMap Pt T := { startTypes with caller := fun _ => some t }
+  let s : Store := { acts := a.acts, roots := a.roots }
+  sourceTyped c Sym.own s s (stackRootTy [rangeBody] nodes [] s) a.act [] (fun _ => none)
+    (via "r") "Range<u8>"
+
+#guard formedCheck (frozenRange [])
+#guard keptCheck rangeBody (frozenRange [])
+#guard startCheck rangeCells rangeBody (frozenRange []) (fun _ => "Shared") (fun _ => "Slots<u8>")
+#guard startCheck cells rangeBody (passesRange (lent "k") []) (fun _ => "Slots<u8>") (fun _ => "u64")
+#guard (startWrites rangeBody (frozenRange [])).isEmpty
+#guard startWrites rangeBody (frozenRange [frozenValue.below [Layout.slots, 0]]) ==
+  [frozenValue.below [Layout.slots, 0]]
+#guard (Sel.elems frozenValue.run []).inFrozen
+#guard rangeSource "Shared"
+#guard !rangeSource "u64"
+
 -- A write of the field beside the handle leaves it, and one of its own field
 -- ends it, so that the entry stops at its read [REF-2, EFF-5].
 def partCheck (L : Lowered) : Bool :=
