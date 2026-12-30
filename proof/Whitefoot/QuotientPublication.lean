@@ -122,3 +122,47 @@ theorem plain_publication
   exact division_holds table ha hb (.named fresh) va vb vq
 
 end Kernel.QuotientProof
+
+namespace Kernel.QuotientProof
+
+variable {σ : StateSetting} {j : String} {fork first : State σ} {inputs : List (State σ)}
+    {remaining live : List (Nat × State σ)} {f : Fact}
+
+theorem join_origin (mem : f ∈ (joinBase j fork inputs remaining live first).facts) :
+    f ∈ first.facts ∨ ∃ i st, (i, st) ∈ live ∧ ∃ g ∈ st.facts,
+      f = { g with cond := { join := j, input := i } :: g.cond } := by
+  rcases List.mem_append.mp mem with common | arm
+  · exact .inl (List.mem_filter.mp common).1
+  obtain ⟨⟨i, st⟩, member, mapped⟩ := List.mem_flatMap.mp arm
+  obtain ⟨g, kept, eq⟩ := List.mem_map.mp mapped
+  exact .inr ⟨i, st, member, g, (List.mem_filter.mp kept).1, eq.symm⟩
+
+theorem published_join (base : Published first.facts)
+    (arms : ∀ i st, (i, st) ∈ live → Published st.facts) :
+    Published (joinBase j fork inputs remaining live first).facts := by
+  intro fact mem c x q found
+  rcases join_origin mem with common | ⟨i, st, member, g, kept, rfl⟩
+  · exact base fact common c x q found
+  · exact arms i st member g kept c x q found
+
+theorem published_add {s : State σ} (old : Published s.facts)
+    (newFact : Published [f]) :
+    Published (s.addFact f.id f.cond f.stated f.source f.route).facts := by
+  unfold State.addFact
+  split
+  · exact old
+  intro g mem
+  rcases List.mem_append.mp mem with prev | added
+  · exact old g prev
+  · exact newFact g added
+
+theorem published_clause {a b q : Term} (ha : Argument a) (hb : Argument b) (hq : Argument q)
+    (id : String) (cond : Cond) (route : Option (String × String)) :
+    Published [⟨id, cond, .range (clause a b q), .row, route⟩] := by
+  intro g mem c x t found
+  obtain rfl := List.mem_singleton.mp mem
+  change some (clause a b q, idx, q) = some (c, x, t) at found
+  cases found
+  exact ⟨rfl, clause_ok ha hb hq⟩
+
+end Kernel.QuotientProof
