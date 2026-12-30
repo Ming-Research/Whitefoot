@@ -338,6 +338,25 @@ theorem after_ranges (d : RowInput C P Ty) (x : RowAccess d.toRowRun) : rangesWe
       simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
       omega) (RowPrefix.step x.path x.advance).storeBefore)).2
 
+/-- At the binding write itself the selection is known at its declared
+type, even if the same name is written again before the end of the row. -/
+theorem recorded_binding (d : RowInput C P Ty) {name : String} {T : Ty}
+    (mem : name ∈ d.node.evs.flatMap Ev.boundRefs) (decl : d.b.decl? name = some (T, .ref))
+    (x : RowAccess d.toRowRun) {ts : List Place} {support : RefSupport}
+    (record : .refBind (.binding d.f.act name) ts support ∈ x.added) :
+    EntriesTyped.FrozenBinding d.R.tc x.after (d.R.rootTy d.st.frames x.after) d.f.act name T := by
+  obtain ⟨_, _, _, _, _, _, source⟩ := RowFormedStep.record_event d mem x record
+  obtain ⟨_, _, _, _, z, _, _, _, pick, _⟩ := source
+  have stored : x.after.root? (.binding d.f.act name) = some (z.capture support.selectors) := by
+    rw [RowBinding.recorded_write x.advance record pick, Store.root?_setRoot_self]
+  refine EntriesTyped.FrozenBinding.of_selection stored (z := z) (by cases z <;> rfl) ?_ ?_
+  · cases z with
+    | one => rfl
+    | elems b es => exact List.all_eq_true.mp (after_ranges d x) _ (ov_root?_mem stored)
+  intro frozen
+  obtain ⟨_, _, _, pos, _⟩ := RowFormedStep.position_after_record d mem decl x record pick frozen
+  exact pos.current
+
 /-- After its last binding a reference has a sound selection, where the
 boundary before the binding's event is shaped and selected and the boundaries
 up to it are occupied. -/
@@ -488,6 +507,53 @@ theorem segment (d : RowRun C P Ty) {Q : Store → List RowEvent → Prop} {row0
         (by rw [RowShares.added_count x]; omega)
       rw [eqs, eqe]
       exact step x (by omega) (by omega) (ih (by omega) (by omega) x.row x.before x.prior x.path hx)
+
+/-- Carry the recorded handle of a surviving holder across a segment
+without a rebind. The selector check supplies clearance at each write,
+including sibling edits that change the enclosing root. -/
+theorem selector_segment (d : RowInput C P Ty) (noBegin : d.node.beginsAtomic = false)
+    {h : Holder Ty} {held : Held} {q : Place} {k : ObjId} {a t : Ty} {z : Sel}
+    {row : Row P} {s u : Store} {prior later tail : List RowEvent} {pre : List (Ev Ty)}
+    (path : RowPrefix d.st.reach d.start d.m.store row s prior)
+    (before : RowFrozen d.toRowRun h s prior held) (member : q ∈ held.selectors)
+    (position : EntriesTyped.PositionAt d.R.tc s (d.R.rootTy d.st.frames s) q k a t z)
+    (cut : d.boundary pre u later) (mem : h ∈ (d.captures pre).input.holders) (valid : h.invalid = none)
+    (whole : later = prior ++ tail) (free : ¬ BindsRoot (.binding d.f.act h.name) tail) :
+    RowFrozen d.toRowRun h u later held ∧
+      EntriesTyped.PositionAt d.R.tc u (d.R.rootTy d.st.frames u) q k a t z := by
+  obtain ⟨_, _, _, finish, rest⟩ := id cut
+  obtain ⟨_, all⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
+  refine segment d.toRowRun (Q := fun v es => RowFrozen d.toRowRun h v es held ∧
+    EntriesTyped.PositionAt d.R.tc v (d.R.rootTy d.st.frames v) q k a t z)
+    path ⟨before, position⟩ finish ?_ ?_ ?_
+  · intro x lo hi current
+    obtain ⟨middle, left⟩ := RowPrefix.prefix_of_le d.f.point path x.path lo
+    obtain ⟨suffix, right⟩ := RowPrefix.prefix_of_le d.f.point (RowPrefix.step x.path x.advance) finish
+      (by rw [RowShares.added_count x]; omega)
+    have parts : tail = middle ++ (x.added ++ suffix) := by
+      apply List.append_cancel_left (as := prior)
+      rw [← whole, ← right, ← left]
+      simp only [List.append_assoc]
+    rw [parts] at free
+    have unbound : ¬ BindsRoot (.binding d.f.act h.name) x.added := by
+      rintro ⟨ts, support, record⟩
+      exact free ⟨ts, support, List.mem_append_right _ (List.mem_append_left _ record)⟩
+    have survives : x.SurvivesTo h := by
+      refine ⟨pre, u, later, cut, mem, valid, suffix, right.symm, ?_⟩
+      rintro ⟨ts, support, record⟩
+      exact free ⟨ts, support, List.mem_append_right _ (List.mem_append_right _ record)⟩
+    have clear := RowKeySets.rowSelectorsApartFromInput C P Ty d x h held x.matched survives unbound current.1.root
+    refine ⟨(frozen_step d x h held survives unbound current.1 clear).1, ?_⟩
+    rcases RowKept.edit_of_advance x.advance with same | ⟨wr, edit, _⟩
+    · rw [← same]
+      exact current.2
+    have safe : x.access.place.covers q ≠ true := List.any_eq_false.mp (clear wr) q member
+    exact (current.2.edited (.of_roots (RowEdit.advance_frozen x.advance)) edit safe
+      (congrFun (RowShares.access_types d noBegin x) q.root)).2
+  · rw [whole]
+    simp [RowEvent.accesses]
+  · rw [all]
+    simp [RowEvent.accesses]
 
 /-- A reference valid after an event that records no binding of it was valid
 before the event. -/
