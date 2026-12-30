@@ -114,6 +114,61 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+## 发布给调用者的后置条件要能同时成立
+
+调用者会在同一次调用后取得这些保证。互相矛盾的保证不能发布。
+
+能过：
+
+```whitefoot
+fn measure(taken: Slots<u8, 4>) -> measured: u64 pure contract {
+  ensures measured <= taken.len;
+  ensures taken.len >= measured;
+} {
+  return 0_u64;
+}
+```
+
+被拒：第二条保证与第一条矛盾。
+
+```whitefoot reject CALL-6
+fn measure(taken: Slots<u8, 4>) -> measured: u64 pure contract {
+  ensures measured <= taken.len;
+  ensures taken.len < measured;
+} {
+  return 0_u64;
+}
+```
+
+## 契约可起别名，不能执行赋值
+
+`define` 给关系或值起一个只在契约中用的名字。
+
+能过：
+
+```whitefoot
+fn mutable_clause(x: i32) -> result: i32 pure contract {
+  define candidate = x;
+  define permitted = candidate == x;
+  requires permitted;
+} {
+  return x;
+}
+```
+
+被拒：在契约里加了赋值语句。
+
+```whitefoot reject REL-1
+fn mutable_clause(x: i32) -> result: i32 pure contract {
+  define candidate = x;
+  set candidate = candidate +wrap 1_i32;
+  define permitted = candidate == x;
+  requires permitted;
+} {
+  return x;
+}
+```
+
 ## 接受了也要看
 
 调用处可以依赖后置条件写下的保证。规格若漏掉调用者真正关心的结果，需要用行为测试核对。

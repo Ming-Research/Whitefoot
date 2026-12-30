@@ -517,6 +517,40 @@ fn double(x: u8) -> result: Result<u8, DivError> pure {
 }
 ```
 
+## 整数分支的标签与被匹配的值同型
+
+整数标签不从被匹配的类型自动转换。
+
+能过：
+
+```whitefoot
+fn selected(value: u64) -> result: unit pure {
+  match value {
+    1_u64 => {
+      return unit;
+    }
+    else => {
+      return unit;
+    }
+  }
+}
+```
+
+被拒：匹配的是 `u64`，标签却是 `u8`。
+
+```whitefoot reject GRAM-12
+fn selected(value: u64) -> result: unit pure {
+  match value {
+    1_u8 => {
+      return unit;
+    }
+    else => {
+      return unit;
+    }
+  }
+}
+```
+
 ## 接受了也要看
 
 - 静默（会不会停）：编译器不检查 `loop` 会停。没有 `break` 也没有 `return` 的 `loop` 照样被接受，程序会一直转。
