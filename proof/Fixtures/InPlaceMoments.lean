@@ -345,6 +345,59 @@ private def matchedChecks (binds : Bool) : Option (Bool × Bool × Bool × Bool)
 #eval expect "overflow enters the bare arm without a write, Ok selects the other arm"
   (matchedChecks false) (some (true, false, true, false))
 
+/-- A chained value_if is a separate row. Follow its true arm to
+the give and compare the result at the enclosing initializer. -/
+private def chainedChecks : Option (Bool × Bool × Bool × Bool) := do
+  let text := program "" [
+    "  let x = if below(a: 4_u64, b: 1_u64) {",
+    "    give 1_u64;",
+    "  } else if below(a: 4_u64, b: 5_u64) {",
+    "    give wrapped(a: 4_u64, b: 2_u64);",
+    "  } else {",
+    "    give 3_u64;",
+    "  }",
+    "  let y = x;"]
+  let tree ← treeOf text
+  let σ := sourceStateSettingOf (typeDeclsOf tree)
+  let src := readSource tree
+  let prm := InPlaceResults.params
+  let sp := InPlaceResults.reading tree
+  let code : SourceCode := { source := src, params := prm }
+  let facts : FactsSpec σ :=
+    { src, sym := Kernel.srcCode prm sp src, derives := srcDerives, hist := fun _ => ()
+      referent := referentBinding }
+  let [(first, second)] := successors code facts "main" [0] 0 | none
+  let f ← atPoint first.prev
+  let g ← atPoint second.prev
+  let firstStrand ← first.prev.strand? []
+  let (_, _, .bool false, _) ← evaluated code sp first.prev firstStrand f | none
+  let fn ← src.fn? "main"
+  let (stmt, _, _) ← statementRead prm src fn g.point
+  guard (g.act == f.act && g.point.phase == 0 && stmt.prod == "value_if")
+  let [(_, giveRow)] := successors code facts "main" g.point.pos 0 | none
+  let strand ← second.prev.strand? []
+  let (_, _, .bool true, _) ← evaluated code sp second.prev strand g | none
+  let .ok _ _ (.goto dst) := execRow strand.reach (Code.rowAt code g.point g.act) second.prev.store [] | none
+  let giving ← atPoint giveRow.prev
+  guard (giving.act == g.act && giving.point == dst && dst.phase == 0)
+  let [(_, later)] := successors code facts "main" dst.pos 0 | none
+  let giveStrand ← giveRow.prev.strand? []
+  let (_, _, result, _) ← evaluated code sp giveRow.prev giveStrand giving | none
+  guard (sameHeld (some (.owned result)) (some (.owned (.int 64 false 6))))
+  let last ← atPoint later.prev
+  guard (last.act == f.act && last.point.pos == [1] && last.point.phase == 0)
+  let st ← stateAt facts.sym facts.derives (SPt.of last.point)
+  let a := arrivalRead σ facts.hist facts.referent (some later.records) [] last later.prev
+  let v := witnessValuation src a last.act last.point ((later.wits.lookup last.act).getD { last := last.point })
+  let p := Place.binding last.act (binderName "x" f.point.pos)
+  guard (sameHeld (a.store.get? p) (some (.owned result)))
+  let wrong := { a with store := a.store.setRoot p.root (some (.owned (.int 64 false 3))) }
+  return (inBlock (g.point.pos ++ [0]) dst.pos, inBlock (g.point.pos ++ [1]) dst.pos,
+    coversB st a v, coversB st wrong v)
+
+#eval expect "chained operation condition, opposite arm and wrong give result"
+  chainedChecks (some (true, false, true, false))
+
 /-- The last statement updates n twice. At each backedge compare the
 same valuation with the actual store and with the previous n restored. -/
 private def loopChecks : Option (List (Bool × Bool)) := do
