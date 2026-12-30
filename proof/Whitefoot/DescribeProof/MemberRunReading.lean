@@ -39,7 +39,8 @@ def InScope (m : Machine SourcePt) (g : Frame SourcePt) (fn : SourceFn)
     ∀ v, m.store.root? (.binding (home n) n) = some v →
       ∀ d name, .binding d name ∈ v.rootsNamed → (d = base ∨ d = home name) →
         isReference fn ((fnPositions fn).length + 1) name = false ∧ name ∈ outside) ∨
-  (¬ Family m base a ∧ ∀ v, (m.asSource).store.root? (.binding a n) = some v → v.targets = none)
+  (¬ Family m base a ∧ ∀ q, viewNames m.running q = .binding a n →
+    ∀ v, m.store.root? q = some v → ∀ d name, .binding d name ∈ v.rootsNamed → ¬ Family m base d)
 
 open ViewedArrivals ReadyArrivalsProof
 
@@ -103,35 +104,35 @@ theorem runReading {ty : SourceTyping} {prior : ReadOrigins.History}
       obtain ⟨owned, seen⟩ := targets v get d name target hit
       rw [made]
       exact ⟨notKept owned, seenSlot seen⟩
-  · refine turn.externalRoot h post reach index inside base mem n bound (by rw [base]; exact outside) ?_
-    simpa only [Machine.asStatements, turn.sites, Bool.false_eq_true, ↓reduceIte] using plain
+  · refine turn.externalRoot (allocatedTargets entry rows reach) h post reach index inside base mem n bound (by rw [base]; exact outside) ?_
+    rw [base]
+    exact plain
 
 /-- Use the same indexed history for the saved arguments and the reader.
-The remaining scope
-condition refers to the old machine alone. -/
-theorem runReadingAt {Ty : Type} [DecidableEq Ty] {Q : SeqRun (Started SiteCode) SourcePt Ty}
+The remaining scope condition refers to the old machine alone. -/
+theorem runReadingAt
     {ms : Nat → Machine SourcePt} {j : Nat} {ty : SourceTyping}
-    (accepts : sourceRejections Q.code.code.base.params Q.code.code.base.source ty = []) (formed : SitesFormed Q.code.code)
-    (texts : ReaderTexts Q.code.code.base.params Q.code.code.base.source)
-    (once : ty.SettlesAsRows Q.code.code.base.params Q.code.code.base.source)
-    (entry : (Code.entryStart (P := SourcePt) Q.code).Formed)
-    (rows : RowsStayLocalIn Q.code Q.env (ms j)) (path : RunTo Q.code Q.env ms j)
-    {R : Reader} {src : SourceProgram} (step : stepAt Q.code Q.env (ms j) from_ = some u) (ordered : NoneTaken u)
-    (ready : Ready ((ms j).asStatements Q.code.code) s f) (run : Q.code.code.launchesRun f.point = true)
+    (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
+    (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
+    (entry : (Code.entryStart (P := SourcePt) b).Formed)
+    (rows : RowsStayLocalIn b env (ms j)) (path : RunTo b env ms j)
+    {R : Reader} {src : SourceProgram} (step : stepAt b env (ms j) from_ = some u) (ordered : NoneTaken u)
+    (ready : Ready ((ms j).asStatements b.code) s f) (run : b.code.launchesRun f.point = true)
     (changed : u.strand? s ≠ (ms j).strand? s)
     (scope : ∀ g : Frame SourcePt, f = g.asStatement (viewNames (ms j).running) → Ready (ms j) s g →
-      ∀ site, Q.code.code.siteAt g.point = some site → site.form = .run →
-      ∀ fn, Q.code.code.base.source.fn? site.fn = some fn → site.ready fn g.point = true →
+      ∀ site, b.code.siteAt g.point = some site → site.form = .run →
+      ∀ fn, b.code.base.source.fn? site.fn = some fn → site.ready fn g.point = true →
       ∀ p ∈ site.positions, ∀ pi, posInfo fn p = some pi →
-      ∀ a n, R.ReadsRoot src ((ms j).asStatements Q.code.code)
-        ((PrefixInduction.prior ms j).map (Machine.asStatements Q.code.code)) s f (.binding a n) →
+      ∀ a n, R.ReadsRoot src ((ms j).asStatements b.code)
+        ((PrefixInduction.prior ms j).map (Machine.asStatements b.code)) s f (.binding a n) →
         InScope (ms j) g fn p pi a n) :
-    (∀ r, R.ReadsRoot src ((ms j).asStatements Q.code.code)
-        ((PrefixInduction.prior ms j).map (Machine.asStatements Q.code.code)) s f r →
-      (u.asStatements Q.code.code).store.root? r = ((ms j).asStatements Q.code.code).store.root? r) ∧
-    (∀ a n, R.ReadsRoot src ((ms j).asStatements Q.code.code)
-        ((PrefixInduction.prior ms j).map (Machine.asStatements Q.code.code)) s f (.binding a n) →
-      (a ∈ (u.asStatements Q.code.code).store.acts ↔ a ∈ ((ms j).asStatements Q.code.code).store.acts)) := by
+    (∀ r, R.ReadsRoot src ((ms j).asStatements b.code)
+        ((PrefixInduction.prior ms j).map (Machine.asStatements b.code)) s f r →
+      (u.asStatements b.code).store.root? r = ((ms j).asStatements b.code).store.root? r) ∧
+    (∀ a n, R.ReadsRoot src ((ms j).asStatements b.code)
+        ((PrefixInduction.prior ms j).map (Machine.asStatements b.code)) s f (.binding a n) →
+      (a ∈ (u.asStatements b.code).store.acts ↔ a ∈ ((ms j).asStatements b.code).store.acts)) := by
   have reach := path.started (Nat.le_refl j)
   have before := ordered.before reach (.step _ _ _ from_ step (.refl _))
   have copies := (copiesAndTargets accepts formed texts once entry rows path before

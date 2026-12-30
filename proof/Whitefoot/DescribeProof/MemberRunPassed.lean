@@ -1,80 +1,57 @@
 import Whitefoot.DescribeProof.MemberRunPhysical
-import Whitefoot.OwnProofs.BegunFrames
 
 /-!
-# The actual call behind a fresh reference slot
+# References received by a newly allocated frame
 
-A new slot cannot have an earlier binding event. Recover the named
-argument of the control, ruling out a start, and compare the physical
-target with the new activation using the stack order.
+The binding did not exist before this step. Its row source is in the
+predecessor, as are the allocations of every target and support place.
 -/
 
 namespace Kernel.DescribeProof.MemberStacks
 
-open FrameSteps
+open FrameReach
 
-variable {Ty : Type} [DecidableEq Ty] {Q : SeqRun (Started SiteCode) SourcePt Ty}
-  {m u : Machine SourcePt} {src : StepSource} {b a : ActId} {x n : String}
+variable {c : Started SiteCode} {env : Env} {m u : Machine SourcePt} {src : StepSource}
+  {b a : ActId} {x n : String}
 
-def CallArgument (Q : SeqRun (Started SiteCode) SourcePt Ty) (m : Machine SourcePt)
-    (src : StepSource) (b : ActId) (x : String) (ts : List Place) (support : RefSupport) : Prop :=
-  ∃ s st f store es ctl args v, src = .strand s ∧ Q.Running m s st f ∧
-    Q.result m st f = .ok store es ctl ∧ b = (f.origin, (m.counts f.origin).acts) ∧
-    ((∃ entry dests next, ctl = .call entry args dests next) ∨
-     (∃ entry rel, ctl = .tail entry args rel)) ∧
-    (x, v) ∈ args ∧ v.targets = some ts ∧ v.support = support
-
-theorem freshArgument {v : Held} {ts : List Place}
-    (reach : Q.Reached m) (edge : Q.Edge m src u) (step : stepAt Q.code Q.env m src = some u)
-    (fresh : ¬ FrameStep.Allocated m b) (get : u.store.root? (.binding b x) = some v)
-    (targets : v.targets = some ts) : CallArgument Q m src b x ts v.support := by
-  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt edge.arrived _ _ _ get targets
-  have before := unrecorded reach b fresh
-  by_cases strand : ∃ s, src = .strand s
-  · obtain ⟨s, rfl⟩ := strand
-    obtain ⟨z, eff, raw⟩ := stepBy_next step
-    obtain rfl := ReplaySteps.commitOf step raw
-    rcases step_quiet_running reach raw b with quiet |
-        ⟨_, st, f, store, es, ctl, args, run, res, passes, passed⟩ | ⟨old, _⟩
-    · have absent := (quiet x).trans (before x)
-      rw [show lastBind z.trace (.binding b x) = _ from last] at absent
-      cases absent
-    · obtain ⟨w, mem, refs, support⟩ := passed before x i ts v.support last
-      rcases passes with ⟨e, ds, next, ctlEq, eq⟩ | ⟨_, _, _, _, rfl, _⟩ | ⟨e, rel, ctlEq, eq⟩
-      · exact ⟨s, st, f, store, es, ctl, args, w, rfl, run, res, eq,
-          .inl ⟨e, ds, next, ctlEq⟩, mem, refs, support⟩
-      · have outside := BegunFrames.row_arguments reach run res
-        have no : w.targets = none := outside _ mem
-        rw [no] at refs
-        cases refs
-      exact ⟨s, st, f, store, es, ctl, args, w, rfl, run, res, eq,
-        .inr ⟨e, rel, ctlEq⟩, mem, refs, support⟩
-    exact (fresh old).elim
-  have silent := other_binds reach step fun s eq => strand ⟨s, eq⟩
-  have absent := (silent (.binding b x)).trans (before x)
-  rw [last] at absent
-  cases absent
+theorem placeNamed {v : Held} {p : Place} (mem : p ∈ v.places) : p.root ∈ v.rootsNamed := by
+  cases v with
+  | owned => cases mem
+  | ref q ks =>
+    change p ∈ q :: ks at mem
+    rcases List.mem_cons.mp mem with rfl | key
+    · exact List.mem_cons_self
+    exact List.mem_cons_of_mem _ (List.mem_map_of_mem key)
+  | range base es ks =>
+    change p ∈ es ++ base.toPlace :: ks at mem
+    rcases List.mem_append.mp mem with element | rest
+    · exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map_of_mem element))
+    rcases List.mem_cons.mp rest with rfl | key
+    · exact List.mem_cons_self
+    exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_map_of_mem key))
 
 theorem freshSelection {p : Place}
-    (reach : Q.Reached m) (edge : Q.Edge m src u) (step : stepAt Q.code Q.env m src = some u)
-    (live : u.ended = none) (fresh : ¬ FrameStep.Allocated m b)
+    (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some u)
+    (rows : RowsStayLocalIn c env u) (fresh : ¬ FrameStep.Allocated m b)
     (points : Parameters.PointsTo u.store b x p) (root : p.root = .binding a n) :
-    Q.order.rank a < Q.order.rank b ∧
-      ∃ ts support, CallArgument Q m src b x ts support ∧ (p ∈ ts ∨ p ∈ support.places) := by
+    FrameStep.Allocated m a ∧ a ≠ b ∧
+      ∃ v, u.store.root? (.binding b x) = some v ∧ p ∈ v.places ∧ SuppliedBy c m src b v := by
   obtain ⟨v, ts, get, targets, selected⟩ := points
-  have mem := Parameters.points_place selected
-  refine ⟨?_, ts, v.support, freshArgument reach edge step fresh get targets, mem⟩
-  have outside := BegunFrames.begun_outside reach.bare edge.arrived step live fresh get targets
-  have allowed := StackOrder.targetsAt edge.arrived get targets
-  have both : outsideAct b p = true ∧ ExitFacts.accessible Q.order b p.root := by
-    rcases mem with h | h
-    · exact ⟨List.all_eq_true.mp outside.1 p h, allowed.1 p h⟩
-    exact ⟨List.all_eq_true.mp outside.2 p h, allowed.2 p h⟩
-  rw [outsideAct, root] at both
-  have ne : a ≠ b := bne_iff_ne.mp both.1
-  exact both.2.2.resolve_left ne
+  have mem : p ∈ v.places := by
+    rw [Held.places, targets, Option.getD_some]
+    exact List.mem_append.mpr (Parameters.points_place selected)
+  have prior := MemberRestriction.localRows (.step _ _ _ src step (.refl _)) rows
+  have refs := refs_reaches prior reach
+  have old := allocatedTargets (Code.entryStart_formed (P := SourcePt) c) prior reach
+  have named := placeNamed mem
+  rw [root] at named
+  have bound := old.before refs reach step (supplied rows refs reach step (.refl _)) get a n named
+  refine ⟨bound, fun eq => fresh (eq ▸ bound), v, get, mem, ?_⟩
+  apply (suppliedBy reach step rows get (fun e => by rw [e] at mem; cases mem)).resolve_left
+  intro same
+  have inv := (struct_reaches reach).inv
+  exact fresh (inv.acts _ (inv.bound b x (by rw [same]; rfl)))
 
-#print axioms freshArgument
 #print axioms freshSelection
 
 end Kernel.DescribeProof.MemberStacks

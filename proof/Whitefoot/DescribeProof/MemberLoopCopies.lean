@@ -9,7 +9,7 @@ namespace Kernel.DescribeProof.MemberStacks
 
 open MemberInputs
 
-variable {Ty : Type} [DecidableEq Ty] {R : SeqRun (Started SiteCode) SourcePt Ty}
+variable {b : Started SiteCode} {env : Env}
   {ms : Loop.History} {i j : Nat} {x : Strand SourcePt} {g : Frame SourcePt} {fs : Frames}
 
 theorem backSaved {s : Store} {a : ActId} {inside : Option MemberAt}
@@ -26,24 +26,24 @@ theorem backSaved {s : Store} {a : ActId} {inside : Option MemberAt}
     · intro v hv
       cases hv
 
-theorem loopCopies (run : RunTo R.code R.env ms j) (lt : i < j)
-    (live : (ms j).ended = none) (waits : Waiting R ms (i+1) j x.id)
-    (h : Located R.code.code (ms i))
+theorem loopCopies (run : RunTo b env ms j) (lt : i < j)
+    (live : (ms j).ended = none) (waits : Waiting b env ms (i+1) j x.id)
+    (h : Located b.code (ms i))
     {t : Store} {es : List RowEvent} {ctl : Control SourcePt}
-    (running : Launch.Running R.code R.env (ms i) x g fs t es ctl)
-    (step : stepBy R.code R.env (ms i) x.id = some (ms (i+1)))
+    (running : Launch.Running b env (ms i) x g fs t es ctl)
+    (step : stepBy b env (ms i) x.id = some (ms (i+1)))
     {fn : SourceFn} {pi : PosInfo} {lo hi : Int}
     (role : g.point.caller = none ∨
-      ∃ w, g.point.caller = some (.member w) ∧ R.code.code.hasMember w = true)
-    (phase : g.point.phase = 2) (body : R.code.code.base.source.fn? g.point.fn = some fn)
-    (site : R.code.code.isLoop g.point.fn g.point.pos = true)
+      ∃ w, g.point.caller = some (.member w) ∧ b.code.hasMember w = true)
+    (phase : g.point.phase = 2) (body : b.code.base.source.fn? g.point.fn = some fn)
+    (site : b.code.isLoop g.point.fn g.point.pos = true)
     (info : posInfo fn g.point.pos = some pi)
     (binder : (ms i).store.root? (Loop.slot g (loopBinder pi.stmt g.point.pos)) = some (Loop.number lo))
     (upper : (ms i).store.root? (Loop.slot g (hiddenName "upper" g.point.pos)) = some (Loop.number hi))
     (more : lo < hi) :
     ∃ y f, (ms j).strand? x.id = some y ∧ y.frames = f :: fs ∧
       Saved (ms j).store (homeIn f.point.inside f.act) f.point.refs := by
-  have row := (Loop.atHeader (b := R.code) (g := g) role (.inl phase) body site).2
+  have row := (Loop.atHeader (b := b) (g := g) role (.inl phase) body site).2
   rw [ite_eq_left phase] at row
   have plain := h.straight x (List.mem_of_find?_eq_some running.lookup)
   obtain ⟨_, refs, ⟨found, store, _⟩, _, reads⟩ :=

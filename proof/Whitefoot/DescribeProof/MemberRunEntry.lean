@@ -123,43 +123,41 @@ theorem firstTurn {m u : Machine SourcePt} {before : ReadOrigins.History}
 
 section Caller
 
-variable {Ty : Type} [DecidableEq Ty] {Q : SeqRun (Started SiteCode) SourcePt Ty}
-  {m : Machine SourcePt} {a : ActId} {n : String}
+variable {b : Started SiteCode} {m : Machine SourcePt} {a : ActId} {n : String}
 
-/-- No exchange touches the entry caller. This uses the absence of a
-frame, since the caller's activation can still be in the store. -/
-theorem InScope.caller {now : Prop} {K : Machine SourcePt → Prop}
-    (reach : Q.ReachedOver now K m) (here : Located Q.code.code m) (caller : CallerAct Q a)
+theorem lentOutside (reach : Reaches b env (Machine.start b) m)
+    (caller : FrameReach.Lends b a) : ∀ base, ¬ Family m base a := by
+  rintro base ⟨st, hs, f, hf, eq, _⟩
+  apply (FrameReach.lends_reaches reach caller).2.2 st hs
+  exact List.mem_append_left _ (List.mem_map.mpr ⟨FrameReach.key f, List.mem_map_of_mem hf, eq⟩)
+
+/-- A reference stored in the caller's activation can only name other
+caller bindings. Neither endpoint belongs to any running family. -/
+theorem InScope.caller (reach : Reaches b env (Machine.start b) m)
+    (rows : RowsStayLocalIn b env m) (here : Located b.code m) (caller : FrameReach.Lends b a)
     (g : Frame SourcePt) (fn : SourceFn) (p : SPos) (pi : PosInfo) (n : String) :
     InScope m g fn p pi a n := by
-  have away : ∀ base, ¬ Family m base a := by
-    rintro base ⟨st, hs, f, hf, eq, _⟩
-    exact StackOrder.callerAct_apart reach hs hf (eq.symm ▸ caller)
-  have fixed := here.unframed away n
+  have away := lentOutside reach caller
   refine .inr ⟨away _, ?_⟩
-  intro v get
-  have named := Store.root?_renamed (viewNames_injective m.running) m.store (.binding a n)
-  rw [fixed] at named
-  obtain ⟨h, old, rfl⟩ := Option.map_eq_some_iff.mp (named.symm.trans get)
-  have owned := FrameSteps.caller_owned reach caller old
-  cases h with
-  | owned => rfl
-  | ref | range => cases owned
+  intro q eq v get d name target
+  have same := viewNames_injective m.running _ _ (eq.trans (here.unframed away n).symm)
+  subst q
+  obtain ⟨z, hz, root⟩ := MemberInputs.namedPlace target
+  exact lentOutside reach ((FrameReach.refs_reaches rows reach).lent a n v caller get z hz d name root) _
 
-omit [DecidableEq Ty] in
 theorem initialCaller {x : String} {q : Place}
     (points : Parameters.PointsTo
-      ((Machine.start Q.code : Machine SourcePt).asStatements Q.code.code).store act x q)
-    (root : q.root = .binding a n) : CallerAct Q a := by
-  have plain : (Machine.start Q.code : Machine SourcePt).asSource = Machine.start Q.code := by
+      ((Machine.start b : Machine SourcePt).asStatements b.code).store act x q)
+    (root : q.root = .binding a n) : FrameReach.Lends b a := by
+  have plain : (Machine.start b : Machine SourcePt).asSource = Machine.start b := by
     apply Machine.asSource_plain
     intro st hs f hf
     cases List.mem_singleton.mp hs
     cases List.mem_singleton.mp hf
-    change (Code.entry Q.code.code : SourcePt).inside = none
-    simp only [SourcePt.inside, Q.code.code.entry_caller]
-  have same : ((Machine.start Q.code : Machine SourcePt).asStatements Q.code.code).store =
-      (Machine.start Q.code : Machine SourcePt).store := by
+    change (Code.entry b.code : SourcePt).inside = none
+    simp only [SourcePt.inside, b.code.entry_caller]
+  have same : ((Machine.start b : Machine SourcePt).asStatements b.code).store =
+      (Machine.start b : Machine SourcePt).store := by
     unfold Machine.asStatements
     rw [plain]
     split <;> rfl
