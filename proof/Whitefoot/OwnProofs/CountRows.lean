@@ -305,27 +305,20 @@ theorem cells_lawful {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOve
   unfold SeqRun.RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
-/-- A creation gives a walk that visits its state or value exactly, and nothing
-in a value that holds no handle. -/
-theorem creation_visits {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
+/-- The creation type and the walk come from the same executing point.
+For a supplied constructor, the value must fit the selected content type,
+just as the operand of a source share must fit its declared type. -/
+theorem creation_visits_of_fit {k : ObjKind} {w : Owned → List ObjId} {v : Owned}
+    {d : Place} {n : P} {ty : Ty} (law : LawfulCells R.tc) (walks : R.creationsWalkAt m)
     (running : R.Running m s st f)
-    (res : R.result m st f = .ok store evs (.create k w v d n)) :
+    (res : R.result m st f = .ok store evs (.create k w v d n))
+    (mapped : R.nodeOf.creationType R.prog f.point k = some ty)
+    (fit : fitsTy R.tc ty v = true) :
     Visits (w v) v ∧ ∀ u : Owned, u.handles = [] → w u = [] := by
-  obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
-  have hc := J.control
-  unfold controlMatches at hc
-  generalize nodeReleases _ a node.evs = pair at hc
-  obtain ⟨rels, ends⟩ := pair
-  have hk := (Bool.and_eq_true_iff.mp hc).2
-  refine ⟨?_, fun u none_ => ?_⟩
-  · split at hk
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hk
-      rw [hk.1.1.1.2]
-      exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
-    · contradiction
-  · have creates := (SeqRun.realizesAt_of (R := R) (m := m) reach.1 (.inr ⟨trivial, rfl⟩)).walks
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩ := creates s st f store evs k w v d n running res
-    exact ReleaseWalks.releaseWalk_bare none_
+  obtain ⟨actual, origin, walk⟩ := walks s st f store evs k w v d n running res
+  have same : actual = ty := Option.some.inj (origin.symm.trans mapped)
+  rw [walk, same]
+  exact ⟨ReleaseWalks.releaseWalk_perm law fit, fun _ bare => ReleaseWalks.releaseWalk_bare bare⟩
 
 /-- The places a row leaves to its control to write own nothing, where they
 are bindings of the running activation. -/
