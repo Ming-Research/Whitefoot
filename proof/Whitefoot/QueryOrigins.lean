@@ -55,7 +55,7 @@ theorem ordinary (pt : AtPoint st a u) (formation : Formation b j st a act val)
                 simp [contentIndex, contentValue, read]
               · contradiction
             · contradiction
-      · simp [symValue, symTerm, hn, he, cap, guard] at name
+      · simp [symValue, symTerm, hn, he, cap, guard, failure] at name
 
 /-- Drop a known prefix without losing the tags identifying the following step. -/
 theorem atStep {w old : Valuation} {l : Nat} {g : String} {root : SRoot}
@@ -195,7 +195,7 @@ theorem extent {ref x base es ks} (wf : st.WellFormed = true)
         have on : activeChoice u (evalAll σ u st) ts = true := by simp [activeChoice, active]
         have read : contentIn (evalAll σ u st) name = some (.owned (.int 64 false es.length)) := by
           refine h.trans ?_
-          simp only [evalNode, nodeContent, on, if_true, direct _ _ inside]
+          simp only [evalNode, nodeContent, on, ite_true, direct _ _ inside]
           exact filter_some_of fits
         simp [contentIndex, contentValue, read]
       · contradiction
@@ -213,7 +213,7 @@ theorem extent {ref x base es ks} (wf : st.WellFormed = true)
 
 /-- A range read through the path delivered by this holder. The original
 symbols survive even when no element of the range is selected. -/
-structure Saved (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (a : ArrivalAt σ) (u : SValuation)
+structure Saved [DecidableEq T] (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (a : ArrivalAt σ) (u : SValuation)
     (act : ActId) (val : Valuation) (l : Nat) (g head : String) (p : RPlace T) where
   incoming : RPlace T
   delivered : cut.delivered g = incoming
@@ -230,7 +230,7 @@ structure Saved (tc : TypeCells T) (cut : VisitAt σ T) (st : State σ) (a : Arr
   retained : contentIn (evalAll σ u st) (headSummary head g) = cut.arrival.store.get? (Place.binding act g)
   facts : ExtentFacts st u (headSummary head g) elements.length
 
-theorem count {cut : VisitAt σ T} {l g head p x} (wf : st.WellFormed = true)
+theorem count [DecidableEq T] {cut : VisitAt σ T} {l g head p x} (wf : st.WellFormed = true)
     (r : Saved tc cut st a u act val l g head p) (keys : KeyVals val v)
     (lookup : st.extentOf (headSummary head g) = some x) :
     ∃ z, contentIndex (evalAll σ u st) x = some z ∧ 0 ≤ z ∧ lenOf tc v a.store act p = some z.toNat := by
