@@ -161,8 +161,9 @@ theorem retained_not_shared :
 -- The entry copy has a generated name. It inherits the row use of r.
 example : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFrozen) ([], 0) := by
   obtain ⟨y, t, param, _, _, kept⟩ := keepsFrozen_startFormed.frozen_source rfl (by decide +kernel)
-    (x := entryName "r") (h := .ref frozenValue) (by exact List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ List.mem_cons_self)) rfl (p := frozenValue) (.inl List.mem_cons_self)
+    (x := entryName "r") (h := .ref frozenValue)
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) rfl
+      (p := frozenValue) (.inl List.mem_cons_self)
       (o := ([], 0)) rfl
   change (y, t, BindMode.ref) ∈ [("r", "u64", BindMode.ref), ("h", "Shared", BindMode.own)] at param
   rcases List.mem_cons.mp param with eq | rest
@@ -175,12 +176,13 @@ example : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFr
 private def writeOnly := { bodyOf readsAfterStore with row := [OwnFixture.rowWrites "q"] }
 
 example : HandleKept (lendsBoth []) [] ([], 0) ∧ lent "k" ∈ startWrites writeOnly (lendsBoth []) := by
-  have formed : StartFormed frozenCells (some writeOnly) (lendsBoth []) :=
+  have formed : StartFormed OwnFixture.EntryStartTesting.frozenCells (some writeOnly) (lendsBoth []) :=
     startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
       (by decide +kernel) (one_walk rfl)
   obtain ⟨y, t, param, which, _, kept⟩ := formed.frozen_source rfl (by decide +kernel)
-    (x := entryName "r") (h := .ref frozenValue) (by exact List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ List.mem_cons_self)) rfl (p := frozenValue) (.inl List.mem_cons_self)
+    (x := entryName "r") (h := .ref frozenValue)
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) rfl
+      (p := frozenValue) (.inl List.mem_cons_self)
       (o := ([], 0)) rfl
   refine ⟨?_, by decide +kernel⟩
   rcases List.mem_cons.mp param with eq | rest
