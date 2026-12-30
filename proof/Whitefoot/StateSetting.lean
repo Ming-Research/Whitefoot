@@ -682,6 +682,11 @@ def MeasureLink.relations (x y : Term) : MeasureLink → List Rel
     [.cmp .le y len, .truth2 .bor (.cmp .ne len zero) (.cmp .eq y zero),
       .truth2 .bor (.cmp .le len zero) (.cmp .lt zero y)]
 
+/-- The number of parts of a value. -/
+def Owned.partCount : Owned → Nat
+  | .agg _ _ ps => ps.length
+  | _ => 0
+
 /-- A position in this type's version selects the part at that offset.
 Only the element sequence is present, even in a partial version. -/
 def RelSetting.ListedLayout (σ : RelSetting) (ty : σ.Ty) : Prop :=

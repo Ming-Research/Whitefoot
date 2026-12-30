@@ -342,11 +342,6 @@ def EntriesWord.inMap (w : EntriesWord) (v : Owned) : Bool :=
   | some (.keyed (.nil (.map true))) => v.at? [Layout.lengths, w.count] == some w.value
   | _ => false
 
-/-- The number of parts of a value. -/
-def Owned.partCount : Owned → Nat
-  | .agg _ _ ps => ps.length
-  | _ => 0
-
 /-- Whether no value above the part at a path is a map. No step of a type
 leads through a map's entry: a type with elements holds them in a sequence
 [TYPE-12]. -/

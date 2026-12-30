@@ -155,6 +155,7 @@ import Whitefoot.StateProof.Extend.Reads
 import Whitefoot.StateProof.Extend.Writes
 import Whitefoot.StateProof.Extend.ValuesFor
 import Whitefoot.StateProof.Extend.Acts
+import Whitefoot.StateProof.Extend.Checked
 import Whitefoot.StateProof.Extend.Call
 import Whitefoot.StateProof.Extend.Entry
 import Whitefoot.StateProof.Extend.Header
@@ -172,7 +173,9 @@ import Whitefoot.StateProof.Frozen
 import Whitefoot.StateProof.FrozenValue
 import Whitefoot.StateProof.CheckedReads
 import Whitefoot.StateProof.CheckedOperands
+import Whitefoot.StateProof.CheckedPreparation
 import Whitefoot.StateProof.CheckedSources
+import Whitefoot.StateProof.CheckedTyping
 import Whitefoot.StateProof.ReadKey
 import Whitefoot.StateProof.PointReads
 import Whitefoot.StateProof.ValuesFor
@@ -233,6 +236,7 @@ import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Header.SummaryInputs
 import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.CallReadInputs
 import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.CallWrites.Observed
 import Whitefoot.StateProof.CallWrites.Mixed
