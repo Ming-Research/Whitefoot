@@ -303,3 +303,37 @@ fn repeated_nominal_symbols_follow_the_ordered_leaves() {
     let expected = first.union(&second).cloned().collect::<HashSet<_>>();
     assert_eq!(terminal(&[b, a, b], "struct Extra {\n}\n\n"), expected);
 }
+
+/// Each internal Pair adds eight punctuation/name bytes to its two children.
+/// The argument of Box straddles the byte limit by changing one leaf.
+#[test]
+fn type_argument_descriptions_start_after_one_thousand_bytes() {
+    fn tree(n: usize, wide: usize) -> String {
+        if n == 1 {
+            return if wide == 0 { "u8" } else { "u16" }.to_owned();
+        }
+        let left = tree(n / 2, wide.min(n / 2));
+        let right = tree(n - n / 2, wide.saturating_sub(n / 2));
+        format!("Pair<{left}, {right}>")
+    }
+    let refusal = |wide| {
+        let ty = tree(100, wide);
+        assert_eq!(ty.len(), 992 + wide);
+        let source = format!("struct Pair<A: copy, B: copy> {{\n  left: A;\n  right: B;\n}}\n\nfn bad(one: Box<{ty}>) -> result: u8 pure {{\n  return move one;\n}}\n");
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(matches!(&outcome, SemanticOutcome::SourceIssue { .. }));
+            let text = format!("{outcome:?}");
+            if wide == 8 {
+                assert!(text.contains(&format!("Box<{ty}>")), "{text}");
+                return String::new();
+            }
+            let (_, rest) = text.split_once("Box<‹arguments too long to write out, digest ").expect("outer Box is described");
+            rest.split_once("›>").unwrap().0.to_owned()
+        })
+    };
+    refusal(8);
+    let first = refusal(9);
+    assert_eq!(first.len(), 16);
+    assert_eq!(first, refusal(9));
+    assert_ne!(first, refusal(10));
+}
