@@ -1,5 +1,9 @@
 # Runner choice for eight formal Lean parts (#2375)
 
+The [four complete checks](#complete-checks-on-december-2930-2026)
+took 21 s and 3 s longer with a handoff in their two pairs. Keep the
+existing allocation.
+
 ## Question and decision rule
 
 Can a formal check finish earlier on the same eight assignments by giving
@@ -333,8 +337,8 @@ The engine's temporary workflow response listed Lean part (0) through
 (15), including the skipped jobs, and Lean model and proofs, with their
 conclusions. Neither run has a row in the engine's timed table. The
 mapping check and diagnostic check ran inside the trial's report.
-This leaves the formal Test results artifact, its ingestion and a
-real Lake join to verify. The 74 s observation also shows why setting
+These small trials did not exercise a real Lake join or formal
+result ingestion. The 74 s observation also shows why setting
 a job limit alone cannot enforce an inherited build deadline. The
 admission script counts incomplete jobs of fast.yml only. A waiting
 successor in proof.yml contributes zero to that query. Counting every
@@ -414,7 +418,7 @@ part, actual first placements, queues and the final job for changes
 large enough to explain the difference without the handoff. A result
 within that uncertainty is inconclusive. Four runs can inform the
 choice for this workload, without determining the general distribution
-of runner allocations. No full comparison has been made in this record yet.
+of runner allocations.
 
 ## Diagnostic upload control
 
@@ -468,3 +472,104 @@ at `ab2ba77aa7` reported the same split and digests. Both joins counted
 each. Jobs 10 through 13 took over parts 2 through 5. Jobs 11 and 13
 landed on 7763 again and built on that second host. Their deadlines
 matched their first jobs' 1798584132 (Unix seconds).
+
+## Complete checks on December 29–30, 2026
+
+All four attempts passed, with peak simultaneous part runners of eight
+in each. The [job records](lean-formal-hosts-2026-12-29.tsv) include
+every allocated job. Numbers in the job column stand for `Lean part (n)`.
+Job n ≥ 8 took over part n − 8. The short handoff jobs have no product,
+stage or build time. The remaining successors were skipped. The scope
+and report rows list the input and result IDs in the product column.
+CPU models were recorded on the parts and final Lean job. Times are
+UTC, with the end on the next day when it precedes the start. The
+report's end uses its start plus the duration returned by the engine.
+Queues and busy times are seconds. Build times come from the stage CSVs.
+
+| Run | Arm | Last part | Slowest logical (s) | Max command (s) | Final Lean job (s) | Elapsed (s) | Occupied (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [52602429945](https://github.com/Ming-Research/Whitefoot/actions/runs/52602429945) | A1 | 0 | 3268 | 3209.499 | 549 | 3851 | 19502 |
+| [52613880948](https://github.com/Ming-Research/Whitefoot/actions/runs/52613880948) | B1 | 5 | 3309 | 3251.465 | 525 | 3872 | 19860 |
+| [52624949770](https://github.com/Ming-Research/Whitefoot/actions/runs/52624949770) | B2 | 3 | 2915 | 2860.974 | 604 | 3566 | 18673 |
+| [52635551759](https://github.com/Ming-Research/Whitefoot/actions/runs/52635551759) | A2 | 5 | 3035 | 2980.563 | 488 | 3563 | 19603 |
+
+B2 at `2b96ba1b2b` used the same workflow as B1. A2 at `aab5af9a06`
+used the A1 matrix with the frozen input ID and digest. The three later
+scope jobs regenerated the same split byte for byte. All producers
+and joins checked the source, configuration, empty build directory and
+input digests. In every run the join found all 7, 13, 14, 13, 33, 64,
+43 and 190 target oleans in their respective products, with 3,047
+modules finished and 11 left. Coverage, the full build with warnings
+fatal, theorems, execution and syntax each exited 0. The cached label
+on the final build refers to the joined products. The cleanup regression
+ran in parallel. No formal cache was saved.
+
+The final jobs reported syntax above its 10 s budget in all four runs
+(14.179, 12.343, 17.371 and 11.762 s in run order). Execution exceeded
+its budget in A1, B1 and A2 (37.455/35, 32.227/30 and 30.781/30 s).
+The stages ran the same commands on the same source in both arms.
+Neither includes the handoff. The readings show variation across
+runners and give no grounds to change the budgets here.
+
+| Metric (s) | A range | B range | A1 − B1 | A2 − B2 | Median saving | Absolute difference |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Slowest logical | 3035–3268 | 2915–3309 | −41 | 120 | 39.5 | 161 |
+| Elapsed | 3563–3851 | 3566–3872 | −21 | −3 | −12 | 18 |
+| Occupied | 19502–19603 | 18673–19860 | −358 | 930 | 286 | 1288 |
+
+Median occupation fell from 19,552.5 to 19,266.5 runner seconds.
+Both elapsed differences were negative. The slowest part changed in
+opposite directions and its median saving was smaller than the spread.
+The handoff fails the adoption rule. These two pairs do not estimate
+how often a replacement helps on other workloads or restored builds.
+
+### Placement and final job
+
+The Built sums in the job records add plain module durations in seconds
+(including milliseconds converted to seconds). Modules can overlap.
+The collector hashed the sorted module names joined with newlines.
+The deciding comparisons below match the full name-set hashes on each
+corresponding part. Concurrent printing interleaved five other sums
+(A1 parts 1 and 7, A2 parts 2, 4 and 6), left blank as dashes.
+
+* In A1 the last part 0 ran on 9V74. In B1 it ran directly on 8573C.
+  Its 1,894 modules summed to 10,606.595 and 9,024.548 s respectively.
+  Part 5 went from 9V45 to a repeated 7763, with 1,582 modules summing
+  to 5,882.674 and 11,071.889 s. It finished last in B1. The four
+  successors waited 2–3 s each. No run shows how quickly those first
+  hosts would have built their assigned parts.
+* B2 moved parts 2 and 4 to 6975P-C and 9V74 after queues of 3 and 2 s.
+  The last part 3 ran directly on 8370C. Its 1,713 modules summed to
+  9,562.209 s against 8,496.968 s on A2's 8573C. A2 finished last on
+  part 5. Even on 9V74 in both runs that part's sum was 10,173.866 s
+  in A2 and 8,361.841 s in B2. Neither part changed hosts within B2.
+  The 120 s improvement therefore cannot be attributed to the moves.
+* Outside the slowest logical interval B2 spent 651 s against 528 s in
+  A2. The last Lean job alone took 116 s longer on 9V74 than on 9V45,
+  including a full build of 246.053 versus 179.761 s. B1's final job on
+  9V45 took 24 s less than A1's on 6975P-C. Host and transfer variation
+  matter at this scale. The trials include extra product checks and
+  input transfers in both arms, so elapsed times describe this experiment.
+
+### Result collection boundary
+
+The engine returned each temporary job name and conclusion. The trial
+join and report independently resolved the same mapping from run jobs
+and artifacts. For B the successful producer supplied both decimal IDs
+through job outputs. The collector checked the current run's listing,
+name, expiry, latest producer start and ID uniqueness. The join checked
+the checkout and logical identity in the product. The report checked
+the stage directory under the actual producer. For example B1's
+`Lean part (13)` supplied product 18187187439 and stage 18186174016.
+Its `proof.seconds.csv` contained `proof,proof-build-part,part-5,3251.465`
+and its budget was 5918. In result 18188263347 the report printed
+`<testsuite name="p13" tests="0" failures="0" errors="0" skipped="0">`.
+The [diagnostic control](#diagnostic-upload-control) covers rejection.
+
+None of the four trials or the diagnostic control appeared in the
+engine's `timed` table. Formal ingestion, mixed failures and reruns
+retaining jobs from older attempts remain unverified. The experiment
+checked the shared deadline before building and rejected late completion
+in the collector. A stalled successor upload still had its own Actions
+job timeout. The trial cannot establish a hard shared stop in that case.
+Production scheduling, time limits and result handling stay unchanged.
