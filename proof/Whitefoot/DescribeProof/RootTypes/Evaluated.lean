@@ -831,10 +831,10 @@ theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opt
           rw [hk, List.take_succ_cons, own] <;> rfl
         rw [formed_] at selected
         have firstRange : hasNode s.kids "range_tail" = true := by simpa using ranged
-        obtain ⟨initial, held, prefix, first, reach⟩ := place_initial made
+        obtain ⟨initial, held, priorSteps, first, reach⟩ := place_initial made
           (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no firstRange
         have start : RunStart p.prod x above step tail :=
-          ⟨_, s, rest, initial, held, prefix, whole.symm.trans cut, no, firstRange, reach, first, selected⟩
+          ⟨_, s, rest, initial, held, priorSteps, whole.symm.trans cut, no, firstRange, reach, first, selected⟩
         exact typed.run x above step tail rb path ty t u
           (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) whole))
           start (run_path hrun hb start (finalRange firstRange)) (finalRange firstRange) (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps) (offset ty has) hty ht hu

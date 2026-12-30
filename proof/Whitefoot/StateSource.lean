@@ -287,9 +287,9 @@ def runSuffix? (first : Tree) (rest : List Tree) : Option (Tree × List Tree) :=
 
 /-- The chosen borrow is a prefix of the same place, ending at a range.
 The remaining steps have neither been skipped nor copied. -/
-theorem runSuffix_parts {pr : String} {prefix rest tail : List Tree} {s last : Tree}
-    (cut : runSuffix? (.node pr (prefix ++ [s])) rest = some (last, tail)) :
-    ∃ mid t, s :: rest = mid ++ t :: tail ∧ last = .node pr ((prefix ++ mid) ++ [t]) ∧
+theorem runSuffix_parts {pr : String} {priorSteps rest tail : List Tree} {s last : Tree}
+    (cut : runSuffix? (.node pr (priorSteps ++ [s])) rest = some (last, tail)) :
+    ∃ mid t, s :: rest = mid ++ t :: tail ∧ last = .node pr ((priorSteps ++ mid) ++ [t]) ∧
       (hasNode s.kids "range_tail" = true → hasNode t.kids "range_tail" = true) := by
   unfold runSuffix? at cut
   split at cut

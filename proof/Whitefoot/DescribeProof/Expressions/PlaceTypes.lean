@@ -663,7 +663,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
       have isRest : ∀ k ∈ rest, k.prod = "psuffix" := fun k mem =>
         suffix k (List.mem_append_left _ (List.mem_append_right _ (List.mem_cons_of_mem _ mem)))
       have start := RunStart.of_place gives kids each
-      have prefix := run_path runs forms start range
+      have priorSteps := run_path runs forms start range
       rw [prod] at forms type
       obtain ⟨run', forms'⟩ := RootTypes.run_written (q' := "place") atoms isRun forms
       have made_ : mv.written (.node "place" (.node "pbase" [.leaf x] :: (above ++ [s1]))) =
@@ -682,7 +682,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
         intro i k rest' split_ step
         subst split_
         refine run_steps reads laws hf map typed (x := x) (above := above.map mv.written) (s := mv.written s1)
-          (next := mv.written k) (run := run') (i := i) ?_ here (prefix.written atoms isAbove)
+          (next := mv.written k) (run := run') (i := i) ?_ here (priorSteps.written atoms isAbove)
           ((range_written atoms isRun).trans range) (by rw [prod']; exact forms')
           (step.written atoms (isRest k List.mem_cons_self)) (by rw [prod']; exact type)
         · rw [shape]

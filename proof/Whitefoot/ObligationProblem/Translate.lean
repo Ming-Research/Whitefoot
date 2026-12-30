@@ -1413,7 +1413,7 @@ there in that version, and the fields the path starts with elsewhere. -/
 def Env.keptPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPath) :=
   (match E.indexedPath c n with
    | some k => some k
-   | none => (E.rowAt c n).map fun k =>
+   | none => (E.rowAt c n).map fun (k : String × RefTarget × SPath) =>
      (k.1, if k.2.1.path.all isField || (E.leads c n.ty k.2.1.path k.2.1.ver).contains k.1 then k.2.2
        else (fieldSteps k.2.1.path).map .field)).filter fun k =>
     (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && slotsBeside σ n.ty

@@ -166,7 +166,7 @@ def oneRun (field : String) : Bool :=
   match actions ("p^[k..j][k]." ++ field) with
   | some ([.read ref "p" [], .read lo "k" [], .read hi "j" [],
       .slice runName _ parent _ l h ty _, .read i "k" []], q) =>
-    ref == parent && lo == l && hi == h && decide (ty = leafRef) &&
+    ref == parent && lo == l && hi == h && runs.sameTy ty leafRef &&
       q.through == some runName && q.path == [.index i, .field field]
   | _ => false
 
@@ -178,9 +178,9 @@ def twoRuns : Bool :=
   | some ([.read ref "p" [], .read lo "k" [], .read hi "j" [],
       .slice first len parent _ l h ty _, .read i "k" [], .read lo' "k" [], .read hi' "j" [],
       .refPart base source path baseTy, .slice second len' parent' _ l' h' ty' _, .read j "k" []], q) =>
-    ref == parent && lo == l && hi == h && decide (ty = leafRef) &&
-      source == first && path == [.index i, .field "deep"] && decide (baseTy = pagedRef) &&
-      parent' == base && lo' == l' && hi' == h' && decide (ty' = pageRef) &&
+    ref == parent && lo == l && hi == h && runs.sameTy ty leafRef &&
+      source == first && path == [.index i, .field "deep"] && runs.sameTy baseTy pagedRef &&
+      parent' == base && lo' == l' && hi' == h' && runs.sameTy ty' pageRef &&
       first != second && len != len' && lo != lo' && hi != hi' && i != j &&
       q.through == some second && q.path == [.index j]
   | _ => false
