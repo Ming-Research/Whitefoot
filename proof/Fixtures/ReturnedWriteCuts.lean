@@ -120,6 +120,35 @@ example {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation
 
 #print axioms Kernel.ReferentVersions.RowStart.returned_whole_parameter
 
+-- A whole read may accompany partial writes. Only the original
+-- places actually selected require end-store occupancy.
+example {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+    {info : CallInfo σ}
+    {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {last : Store} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (windows : WindowCuts body.row st info v a)
+    (atEnd : ∀ w ∈ callPlaces σ st info v a.store, b.store.get? w.2 = last.get? w.2)
+    (kept : MeasuresKeptAtReturn body.row st info v a last)
+    (reads : ∀ r d, st.formal? r = some d → Tracked body.row alive r d →
+      ({ path := [] } : RowRegion) ∈ d.reads)
+    (stored : ∀ r d h, st.formal? r = some d → Tracked body.row alive r d → a.capture d = some h →
+      ∀ z ∈ heldPlaces h, (r, z) ∈ callPlaces σ st info v a.store → (ownedAt last z).isSome = true) :
+    ReturnWrites body.row alive st info v a b := by
+  refine S.return_writes laws selected formed cover ret before windows atEnd kept ?_
+  intro r d h old new ty formal tracked cap root type next changed
+  refine S.returned_observed_parameter laws selected formed cover ret before formal cap root type next
+    changed tracked ?_ atEnd (stored r d h formal tracked cap)
+  unfold FormalReads.regions
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr
+    ⟨{ path := [] }, List.mem_append_left _ (reads r d formal tracked), rfl⟩))
+
+#print axioms Kernel.ReferentVersions.RowStart.returned_observed_parameter
+
 -- A present capture and an empty selection cannot change the version.
 -- The absence branch of Became requires its own presence argument.
 example {Q : Path → Prop} {input new old : Option Held} {p : Owned}
