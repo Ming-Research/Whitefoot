@@ -226,13 +226,12 @@ theorem begun_back (run : RunTo c env ms (p + 1)) {a b : ActId} (h : BegunFrom c
         (mem_framed.mpr ⟨g, by rw [frames]; exact List.mem_cons_self, rfl⟩)))) begins less
 
 /-- Frames cannot reappear once their activation has been allocated. -/
-theorem framed_back (run : RunTo c env ms (p + 1)) {y : Strand P} (hy : y ∈ (ms (p + 1)).strands)
-    (ha : act ∈ framed y) (al : FrameStep.Allocated (ms p) act) :
-    ∃ z ∈ (ms p).strands, act ∈ framed z := by
+theorem framed_back_step {src : StepSource} (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) {y : Strand P} (hy : y ∈ n.strands)
+    (ha : act ∈ framed y) (al : FrameStep.Allocated m act) :
+    ∃ z ∈ m.strands, act ∈ framed z := by
   apply Classical.byContradiction
   intro was
-  have reach := run.started (Nat.le_succ p)
-  obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
   have w := FrameReach.struct_reaches reach
   rcases FrameReach.taken w.inv w.nd w.org step with ⟨same, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
   · rw [same] at hy
@@ -245,6 +244,24 @@ theorem framed_back (run : RunTo c env ms (p + 1)) {y : Strand P} (hy : y ∈ (m
       rw [bn.keys] at ha
       rw [List.mem_singleton.mp ha] at al
       exact bn.fresh al.2
+
+theorem framed_back (run : RunTo c env ms (p + 1)) {y : Strand P} (hy : y ∈ (ms (p + 1)).strands)
+    (ha : act ∈ framed y) (al : FrameStep.Allocated (ms p) act) :
+    ∃ z ∈ (ms p).strands, act ∈ framed z := by
+  obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
+  exact framed_back_step (run.started (Nat.le_succ p)) step hy ha al
+
+/-- Backwards survival for the ordinary, monotonically numbered machine. -/
+theorem framed_back_path (reach : Reaches c env (Machine.start c) m)
+    (path : Reaches c env m n) (al : FrameStep.Allocated m act)
+    (last : n.hasFrame act) : m.hasFrame act := by
+  induction path with
+  | refl => exact last
+  | step m m' n src step _ ih =>
+    have next := FrameReach.allocated_grows (FrameReach.struct_reaches reach).inv step al
+    obtain ⟨y, hy, mem⟩ := ih (reach.tail step) next last
+    obtain ⟨z, hz, kept⟩ := framed_back_step reach step hy (mem_framed.mpr mem) al
+    exact ⟨z, hz, mem_framed.mp kept⟩
 
 theorem frame_between (run : RunTo c env ms p) {e i q : Nat} (lo : e ≤ i) (hi : i ≤ q) (upto : q ≤ p)
     (first : (ms e).hasFrame act) (last : (ms q).hasFrame act) : (ms i).hasFrame act := by
