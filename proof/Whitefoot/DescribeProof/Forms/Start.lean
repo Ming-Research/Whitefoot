@@ -281,6 +281,14 @@ theorem ordinary (h : Here R src m prior s f strand fn s0 st0 inputs)
     .ok t evs (.goto q) at ran
   exact next s { f with point := q } (goto_ready h.ready h.at_ ran step)
 
+theorem later (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (first : f.point.phase ≠ 0) (header : f.point.phase ≠ 2) :
+    Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by
+  rcases h.shape with source | ⟨phase, _⟩ | ⟨phase, _⟩
+  · exact source
+  · exact absurd phase first
+  · exact absurd phase header
+
 theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : strand.reach.redirect = [] := by
   unfold Strand.reach
   split <;> exact h.plain
