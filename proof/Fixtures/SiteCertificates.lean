@@ -91,7 +91,7 @@ example (prm : RowParams) (src : Source) (pt : SourcePt) (rd : ActReads (siteSta
       s!"{pt.pos}.{pt.phase} value" e = some (acts, x))
     (laws : StateLaws (siteStateSetting src)) (wf : st.WellFormed = true)
     (formed : st.actsFormed acts = true)
-    (free : (siteActs st acts.dropLast).has "%quotient bound" = false)
+    (free : st.has "%quotient bound" = false)
     (prior : QuotientProof.Published st.facts) :
     QuotientProof.Published (siteActs st acts).facts := by
   refine SiteWithdrawal.published_infix prm src pt "value" rd fuel e a op b st acts x
