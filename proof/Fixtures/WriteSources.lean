@@ -1,5 +1,6 @@
 import Fixtures.SuppliedSites
-import Whitefoot.CallProof.WriteCalls
+import Fixtures.SuppliedCallStates
+import Whitefoot.CallProof.WriteSupplied
 
 /-! # Keep declared writes distinct at the same supplied parameter [PAR-1] -/
 
@@ -24,6 +25,13 @@ example : ¬ projectedWrite [{ cat := .reads, root := "window", steps := [.part 
 example {effects : List (Bool × String × RowRegion)} (h : projectedRow appendRow = some effects) :
     effects[1]? = some (true, "window", next) :=
   projectedWrite_at h (by decide)
+
+private def ring : SuppliedCallStates.Prog :=
+  { what := "place_back writes the free slot and length of the same ring"
+    text := SuppliedSites.ringProgram.1
+    picks := SuppliedSites.ringProgram.2
+    tys := [("r", .owned (Ty.prelude "Ring" [.int 8 false] [.lit 2]))]
+    env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => true } }
 
 -- One build and one execution. Look up the callee from the frame
 -- which actually emitted both accesses, before projecting any points.
@@ -54,6 +62,25 @@ private def appendStep (l : CallForms.Linked) (code : LinkedCode SourcePt)
   let beforeB ← rowStoreBefore code m st f k
   guard (beforeA.get? a.place == m.store.get? a.place && beforeB.get? b.place == m.store.get? b.place)
   guard ((a.place == length && b.place == slot) || (b.place == length && a.place == slot))
+  -- Only the arrival reader uses the projected frame. The dispatch,
+  -- the two row events and both prefix stores above are linked.
+  let declaration ← app.declared ring.setting some
+  let sig := declaration.sig d.fn.name
+  let frame := LinkedPoints.frameOf f
+  guard (frame.readAct == f.act)
+  let arrival := arrivalRead ring.setting ValidityDigest.ofTrace referentBinding none
+    st.id frame (LinkedPoints.machineOf m)
+  let roots := (entryFrame ring.setting sig arrival).roots
+  guard (roots.length == sig.params.length && roots.any fun e =>
+    e.name == "window" && e.held == Held.ref r)
+  let parts ← comparisonParts ring.setting sig m.store roots
+  let (lenWrite, slotWrite) := if a.place == length then (a, b) else (b, a)
+  let indices := List.range parts.length
+  let lenPart ← indices.find? fun idx => declaredPartAt row parts idx 0 lenWrite
+  let slotPart ← indices.find? fun idx => declaredPartAt row parts idx 1 slotWrite
+  guard (lenPart != slotPart && !declaredPartAt row parts lenPart 1 lenWrite &&
+    !declaredPartAt row parts slotPart 0 slotWrite &&
+    !declaredPartAt row parts lenPart 0 slotWrite && !declaredPartAt row parts slotPart 1 lenWrite)
   let main ← l.src.fn? "main"
   let ctx := MemberCtx.of l.prm l.src main [] (.statement [2] [2])
   guard (ctx.member.positions main == [[2]])
@@ -101,10 +128,9 @@ private def findAppend (l : CallForms.Linked) (code : LinkedCode SourcePt) (env 
     | none => findAppend l code env fuel post
 
 private def linkedAppend : Option Bool := do
-  let env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => true }
-  let l ← CallForms.link SuppliedSites.ringProgram.1 SuppliedSites.ringProgram.2 [] env
+  let l ← ring.linked
   let code := l.code.withSites l.src l.prm
-  findAppend l code env 200 (Machine.start code)
+  findAppend l code ring.env 200 (Machine.start code)
 
 #guard linkedAppend == some true
 
