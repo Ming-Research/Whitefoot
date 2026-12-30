@@ -1278,6 +1278,20 @@ def spawnInGive : String := textOf (giveBackLines ++ [
   "  return std::process::exit_status(code: r);",
   "}"])
 
+/-- A different SHARE-2 failure must not hide a missing guard write,
+waiting call or unused state binding. -/
+private def shareReason (text : String) : Option String := do
+  let src ← sourceOf text
+  let [r] := sourceRejections firstCaseParams src viewTyping | none
+  guard (r.rule == "SHARE-2")
+  return r.payload
+
+#guard shareReason shareNegGuardWrites == some "the guard writes through value; a guard only reads"
+#guard shareReason shareNegWaitingCallInBlock ==
+  some "the call pause is a waiting call inside an atomic statement; make it after the statement"
+#guard shareReason (atomicNaming "1_u8") ==
+  some "neither the guard nor the block names a binding; remove its handle or use its state"
+
 /-- The cases, each with the rules the views give it. -/
 def viewCases : List (String × String × SourceTyping × List String) := [
   ("wait3-pos-spawn-statement", (include_str "../../tests/conformance/cases/wait3-pos-spawn-statement.wf"), viewTyping, []),
