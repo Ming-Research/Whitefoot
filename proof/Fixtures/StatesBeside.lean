@@ -220,6 +220,25 @@ private def writeNodes (L : Lowered) (ordinal : Nat) : Option (List Nat) := do
 #guard (writeNodes readsBelow 2).isNone
 #guard (writeNodes { writesBelow with prog := writesBelow.prog.take 1 } 1).isNone
 
+private def writesAlias := guarded (stating head
+  [[.formRef "r" (fired "c")], [.assign (via "r") (.leaf (lit (bool true)))]]
+  (extra := [("r", "bool", .ref)]))
+
+#guard writeNodes writesAlias 1 == some [5]
+
+-- Check each operation at the same entry to the block, independently
+-- of whether the source has permission to perform it.
+private def touches (e : Ev T) (name : String) : Option Bool := do
+  let (c, st, _) ← nodeAt? cells cancelled.prog cancelled.pr 0 4
+  let ws ← ReadBodies.eventWrites writesBelow.prog c st e
+  return ws.any fun w => w.2.root == .state name
+
+#guard touches (.swap (via "v") (via "c")) "v" == some true
+#guard touches (.swap (via "v") (via "c")) "c" == some true
+#guard touches (.init "tmp" (.leaf (.use (via "c") .move))) "c" == some true
+#guard touches (.update (fired "c") 1 [] []) "c" == some true
+#guard (touches (.swap (via "missing") (via "c")) "c").isNone
+
 /-! ## The begin names the objects of the bindings -/
 
 /-- `controlMatches` of the begin at node `j` with its control changed. -/
