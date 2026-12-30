@@ -1231,7 +1231,34 @@ example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
     ∃ w, CoversUnder (R.setting src) (callContinuation (R.setting src) st info.withoutPosts) b w ∧
       FromCall st info.withoutPosts a b (.owned r) (· = v) w := by
   obtain ⟨w, covered, fromCall, _⟩ := SiteWithdrawal.in_place_without_posts reads laws wf cover folds
-    formed given args helds here ran (by simp only [rowExecuted, plain, Option.all_none])
+    formed given args helds here ran (by intro op linked; rw [plain] at linked; cases linked)
+  exact ⟨w, covered, fromCall⟩
+
+/-- A linked row with no entry clauses still has to deliver the
+operation's actual value, without a separate rowExecuted premise. -/
+example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a : ArrivalAt (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {events : List RowEvent}
+    {targs : List String} {ws : List Owned} {r : Owned}
+    (reads : R.Reads src) (laws : StateLaws (R.setting src)) (wf : st.WellFormed = true)
+    (cover : CoversUnder (R.setting src) st a v) (folds : StoresFold a)
+    (formed : info.formedIn st = true) (given : DescribeProof.CallEdges.Given (R.stateParams src) before info)
+    (args : ReturnArgs (R.setting src) st info v params) (helds : params.map (·.held) = ws.map Held.owned)
+    (here : CalledInPlace R src m s f info.callee targs a.store events r)
+    (ran : (R.params src).operation info.callee targs ws = .ok r)
+    {op : String} (linked : (R.setting src).rowOp info.callee = some op)
+    (empty : entryClauses (R.setting src) info.sig = []) :
+    let b := { a with history := R.history src (m.afterRow s a.store events).trace }
+    ∃ w, CoversUnder (R.setting src) (callContinuation (R.setting src) st info.withoutPosts) b w ∧
+      FromCall st info.withoutPosts a b (.owned r) (· = v) w := by
+  obtain ⟨w, covered, fromCall, _⟩ := SiteWithdrawal.in_place_without_posts reads laws wf cover folds
+    formed given args helds here ran (by
+      intro other found clause mem
+      rw [linked] at found
+      cases found
+      rw [empty] at mem
+      cases mem)
   exact ⟨w, covered, fromCall⟩
 
 /-- Only the callee's installed observations have been checked. The
