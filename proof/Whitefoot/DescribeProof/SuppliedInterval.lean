@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.SuppliedEntry
 
 /-!
@@ -10,6 +11,21 @@ last frame to identify the definition throughout that same interval.
 namespace Kernel.DescribeProof.EntryRows
 
 open ReadyArrivalsProof
+
+/-- Always start at the entering frame on this execution, including when
+checking an individual edit before the return. -/
+theorem supplied_from_entry {R : Reader} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed}
+    {m n : Machine SourcePt} {s t : StrandId} {x y : Strand SourcePt} {f g : Frame SourcePt}
+    {fn : String} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty}
+    {written : List (R.setting src).Ty} {before later : List (Machine SourcePt)}
+    (run : SuppliedRuns (R := R) src env start m s x f m s x f fn sig ty written)
+    (ex : Execution (R.started src start received) env (n :: later))
+    (sub : (m :: before) <:+ (n :: later))
+    (running : RunningFrom (R.code src) env (R.startOf src start) n t y g)
+    (same : g.act = f.act) (marked : (R.layout src).supplied g.point = some fn) :
+    SuppliedRuns (R := R) src env start m s x f n t y g fn sig ty written :=
+  run.later (reaches_started.1 (WaysKept.suffix_reaches later n ex sub)) running same marked
 
 theorem supplied_return {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
@@ -46,13 +62,13 @@ theorem supplied_return {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     ⟨reaches_started.1 (newest_reached ex), live, ret.running, pending, mode, rest, frames⟩
   obtain ⟨_, marked, _, kept⟩ := library_frame h free ex (List.mem_of_find?_eq_some ret.running)
     (f := k) (by rw [frames]; exact List.mem_cons_self) last
-  obtain ⟨since, points⟩ := kept next (made :: earlier) sub
+  obtain ⟨_, points⟩ := kept next (made :: earlier) sub
   obtain ⟨_, _, startFound, _, _, _, _, stack⟩ := id ready
   have entry := points _ (List.mem_of_find?_eq_some startFound) f (by rw [stack]; exact List.mem_cons_self)
     same.symm ⟨_, runs.entry⟩
   have named := Option.some.inj (entry.symm.trans runs.first)
   rw [named] at marked
-  exact ⟨sig, ty, written, signed, runs.later since running same marked,
+  exact ⟨sig, ty, written, signed, supplied_from_entry runs ex sub running same marked,
     fun _ _ mem plain => bound.argument (f := f) _ _ s (Others.read_ready (h.lands free first) ready) mem plain⟩
 
 end Kernel.DescribeProof.EntryRows
