@@ -1010,3 +1010,57 @@ def joinedEntries := bundle
     agrees "a" "b" true && agrees "b" "b" false) == some true
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+def directEntries := bundle
+  ("fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {\n" ++
+   "  return entries^.len;\n}\n" ++
+   "fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {\n" ++
+   "  return fill(entries: &m^[keys^], keys: keys);\n}\n" ++
+   "fn main() -> result: unit pure { return unit; }\n")
+
+def incomingEntries := processBundle
+  (include_str "../../tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf")
+
+/-- Compare the actual event and the independently read call at the same
+point, including the capture and the argument number of the selector. -/
+def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
+  let b := builtOf given src
+  let o := outerOf b
+  let data ← readCalls b o []
+  let f ← b.callables.find? (·.inst.fn.name == (if tail then "walk" else "call"))
+  let pt : SourcePt := { fn := f.name, pos := [0] }
+  let (_, j, prior) ← data.points.callOccurrence pt
+  let (part, _) ← data.points.bodies.nodesOf pt
+  let ev ← part.body.nodes[j]?
+  let .call _ args _ _ actualTail ← ev.evs[prior]? | none
+  let rd ← data.readings.lookup f.name
+  let site ← (rd.view.node j).callSite?
+  let r ← recordBody b (← b.source.fn? f.name)
+  let use ← data.points.callUse r o pt
+  let node := data.nodeStates f.name j
+  let index := if tail then 2 else 0
+  let .ref [path] ← site.args[index]? | none
+  let arg ← args[index]?
+  let [(k, _, _, _)] := part.captures | none
+  let .path ⟨.refParam "m", [.keys selected]⟩ ← node.resolve path | none
+  let callee ← boundaryOf data.functions site.callee
+  let self ← b.boundary? r.caller
+  let empty := { site with selectors := [] }
+  let keys : CodePath := ⟨.refParam "keys", []⟩
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  let atCall := node.withRow self
+  return actualTail == tail && selected == k && node.stepwise path &&
+    site.selectors == [(index, keys)] && node.sameArg use.state arg (.ref [path]) &&
+    node.sameSelectors use.state args site && !node.sameSelectors use.state args empty &&
+    (eff5Check atCall callee empty).isNone &&
+    eff5Check atCall callee site == (if tail then none else some ⟨⟨false, keys⟩, ⟨true, keys⟩⟩)
+
+#guard directSelection directEntries false == some true
+#guard callVerdicts directEntries == some ["EFF-5 fill(entries: &m^[keys^], keys: keys);"]
+#guard directSelection incomingEntries true == some true
+#guard callVerdicts incomingEntries == some []
+
+end Kernel.ReadProgram.Fixtures
