@@ -67,6 +67,12 @@ private theorem release_empty (each : ReleasesEach prm) (pt : SourcePt) (act : A
   simp only [mapped] at same other
   exact same.trans other.symm
 
+private theorem single_count {act : ActId} {pos : SPos} {v : Owned} {n : Nat}
+    (count : ¬ ([Held.owned v].length != ((List.range n).map (returnedSlot act pos)).length) = true) :
+    n = 1 := by
+  rw [List.length_map, List.length_range, bne_iff_ne] at count
+  exact (Classical.byContradiction count).symm
+
 /-- A single result which continues through cleanup, waiting or atomic
 completion has actually been written. Slot agreement alone would also
 accept an absent value. For a failed propagation `v` is the enclosing error. -/
@@ -107,9 +113,7 @@ theorem deferred_delivery {act : ActId} {reach : StrandReach} {u store : Store}
   · rw [execRow] at ran
     cases ran
   next count =>
-    have one : fn.results.length = 1 := by
-      simp only [List.length_map, List.length_range, bne_iff_ne, ne_eq, not_not] at count
-      exact count.symm
+    have one : fn.results.length = 1 := single_count count
     have single : ((List.range 1).map (returnedSlot act pt.pos)).zip [Held.owned v] =
         [(returnedSlot act pt.pos 0, .owned v)] := rfl
     rw [one, single, routeReturn] at ran
@@ -401,9 +405,7 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
     unfold returningRow at ran
     split at ran
     · cases ran
-    next count =>
-      simp only [List.length_map, List.length_range, bne_iff_ne, ne_eq, not_not] at count
-      exact count.symm
+    next count => exact single_count count
   have dest : f.point = { fn := g.point.fn, pos := g.point.pos, phase := p } := by
     simp only [mkEdge, Option.map_some, Formed.stays_here here.stands, Option.toList_some,
       List.map_cons, List.map_nil, List.mem_singleton] at built
@@ -421,7 +423,7 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
     (by rw [pos]; exact here.stands) target f.readAct
   have caller : f.point.caller = none := by rw [dest]
   have ownAct : f.readAct = f.act := (SourcePt.reading_plain caller).1 _
-  refine SlotsAfterLeaves.returned h.laws wf formed foundFn one (ReturnTarget.late target) ?_ ?_ ?_
+  refine SlotsAfterLeaves.returned (w := v) h.laws wf formed foundFn one (ReturnTarget.late target) ?_ ?_ ?_
   · rw [← ownAct]
     exact begins
   · rw [pos]
