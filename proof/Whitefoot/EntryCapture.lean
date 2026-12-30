@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.StateProof.Selections
@@ -85,5 +86,73 @@ theorem reference {h : Held} {z : Sel}
     refine ⟨(Bool.and_eq_true_iff.mp typed).2, e, elem, fun q mem => ?_⟩
     exact TargetAt.of_fit bound (addrs q mem)
       (occupied (I := I) (t := e) (Bool.and_eq_true_iff.mp (List.all_eq_true.mp all q mem)).2)
+
+end Kernel.EntryBindings
+
+namespace Kernel.EntryBindings
+
+local instance : DecidableEq Ty := Ty.decEq
+
+variable {I : ChapterInput} {C P : Type} [Code C P] {c : C} {b : Body Ty}
+  {rt : Root → Option Ty} {ct : String → Ty} {ot : Nat → Ty}
+
+/-- At the first arrival, the entry store and the current store coincide.
+Use the captured argument at its own binding. Selector occupancy has to
+come from formation, since capture reads only the selected elements. -/
+theorem values {sig : EntrySig I.chapterSetting} {a : ArrivalAt I.chapterSetting}
+    (typed : StartTyped I.cells (some b) (Code.entryStart (P := P) c) ct ot)
+    (meets : EntryMeets I.chapterSetting sig a)
+    (now : a.store = (Machine.start c : Machine P).store)
+    (first : a.entry = a.store)
+    (params : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      a.place x = some (Place.binding (Code.entryStart c).act x) ∧
+        ∃ u, (x, u, true) ∈ sig.params ∧ I.chapterSetting.referent u = some (.owned t))
+    (selections : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ h, (x, h) ∈ (Code.entryStart c).args →
+      ∃ z, h.sel? = some z ∧ argPlaced I.cells (Machine.start c : Machine P).store rt b x t z = true)
+    (keys : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ h, (x, h) ∈ (Code.entryStart c).args →
+      selectorRootsLive (Machine.start c : Machine P).store h = true) :
+    ArgumentValues I.cells (Machine.start c : Machine P).store rt b (Code.entryStart c).args := by
+  have ref (x : String) (t : Ty) (hp : (x, t, BindMode.ref) ∈ b.params)
+      (h : Held) (ha : (x, h) ∈ (Code.entryStart c).args) :
+      ReferenceAt I.cells (Machine.start c : Machine P).store rt t h := by
+    obtain ⟨place, u, param, referent⟩ := params x t hp
+    obtain ⟨p, v, found, get, _, _, isRef⟩ := meets.1 x u true param
+    obtain ⟨_, q, ty, _, tyEq, capture⟩ := isRef rfl
+    rw [place] at found
+    cases found
+    rw [now, Place.binding, Store.get?_root, Machine.start_arg ha] at get
+    cases get
+    rw [referent] at tyEq
+    cases tyEq
+    rw [first, now] at capture
+    obtain ⟨z, sel, ok⟩ := selections x t hp h ha
+    exact reference (I := I) (bound_start c) sel (SharesKept.arg_placed ok) capture
+  refine ⟨?_, ?_, keys, ?_⟩
+  · intro x t hp
+    obtain ⟨v, arg, check⟩ := typed.args b rfl x t hp
+    exact ⟨v, arg, startValue_fits check⟩
+  · intro x t hp h ha
+    refine ⟨ref x t hp h ha, ?_⟩
+    obtain ⟨z, sel, ok⟩ := selections x t hp h ha
+    cases h with
+    | owned | ref => rfl
+    | range base es ks =>
+      cases sel
+      have check := SharesKept.arg_placed ok
+      simp only [RowEdit.selectionPlaced, Bool.or_false] at check
+      obtain ⟨_, _, _, _, elem, _⟩ := RowEdit.range_types check
+      simp [Held.base, elem]
+  · intro x t hp writes q ks ha
+    obtain ⟨z, sel, ok⟩ := selections x t hp _ ha
+    cases sel
+    have addr : RowEdit.selectionTyped I.cells (Machine.start c : Machine P).store rt t (.one q) = true := by
+      simpa [argPlaced, writes] using ok
+    rcases ref x t hp _ ha with target | word
+    · exact target
+    · exact TargetAt.of_fit (bound_start c) (by
+        have equal : ∀ {U : Type} [DecidableEq U] {tc : TypeCells U} {s : Store} {roots : Root → Option U}
+            {u : U}, RowEdit.selectionTyped tc s roots u (.one q) = true →
+              RowEdit.addressTy tc s roots q = some u := fun h => beq_iff_eq.mp h
+        exact equal addr) word.fits
 
 end Kernel.EntryBindings
