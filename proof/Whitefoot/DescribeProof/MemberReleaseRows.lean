@@ -137,7 +137,7 @@ private theorem movedSlots (w : MemberAt) {r : Row SourcePt} (h : RowFinishes (L
     RowFinishes (ReleaseSlots a) (w.row a r) := by
   induction h with
   | read p k _ ih => exact .read _ _ ih
-  | consume p k mark _ ih => exact .consume _ _ ih
+  | consume p k _ ih => exact .consume _ _ ih
   | write p v n _ ih => exact .write _ _ _ ih
   | claim p u k _ ih => exact .claim _ _ _ ih
   | outside => exact .outside _
