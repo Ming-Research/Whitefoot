@@ -165,3 +165,16 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   launchedCellHome L batch lookup top atSite inside listed seen shared
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry
+
+/-- The call actually selected as the assignment's right side contributes
+its row before the target is evaluated. -/
+example {c : MemberCtx} {p : SPos} {n : Tree} {target : SRoot} {ck : List Tree}
+    (set : n.prod = "set_stmt")
+    (rhs : c.assigned? p n = some (target, .node "expr" [.node "call" ck])) :
+    ∃ depth, c.treeAccesses p (depth+1) true (.node "call" ck) ⊆ c.plainAccesses p n :=
+  assignedCallAccesses set rhs
+
+end Probe.MemberArguments
