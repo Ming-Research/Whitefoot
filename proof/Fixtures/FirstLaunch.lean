@@ -210,6 +210,20 @@ theorem returnAfterCuts
     (t.held f.act (child.redirect.map Prod.snd)).any Held.releaseWork = false :=
   edge.returnWork lookup frames (fun v h fresh => (fresh (left v h)).elim)
 
+/-- Even after a handback, every value still held by this frame
+was held at birth. No prior return by another member is required. -/
+theorem returnedClean
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (checks : WaitPoints.Checks (R.code src) (R.typing src))
+    (tells : ViewsTellWaits (R.code src) (R.views src))
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {vs : List Owned} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      b.store (.finish (.ret vs)) t events) :
+    vs = [] ∧ (t.held f.act (child.redirect.map Prod.snd)).any Held.releaseWork = false := by
+  obtain ⟨empty, kept⟩ := edge.returnHeld checks tells lookup frames path
+  exact ⟨empty, returnAfterCuts edge lookup frames kept⟩
+
 theorem releaseBindings
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (lookup : b.strand? y = some child)
