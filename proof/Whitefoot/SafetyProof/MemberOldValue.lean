@@ -807,3 +807,77 @@ theorem spoiledAlong {c : MemberCtx} {i : Nat} {p q r : SPos} {states : HeldStat
 #print axioms spoiledAlong
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- Follow one saved binding across a control edge, either keeping its
+name or copying the whole binding through an assignment or initializer.
+A direct read of the cell itself starts a different provenance. -/
+def SavedEdge (c : MemberCtx) (i : Nat) (a b : SPos × String) : Prop :=
+  b.2 ∈ c.kept ∧ (∃ t ∈ c.goesTo a.1, c.reaches t = some (some b.1)) ∧
+    ((a.2 = b.2 ∧ ∀ e, (c.stmt? a.1).bind (c.assigned? a.1) ≠ some (.binding b.2,e)) ∨
+     ∃ e ks, (c.stmt? a.1).bind (c.assigned? a.1) = some (.binding b.2,e) ∧
+       e.kids = [.node "atom" [.node "place" ks]] ∧
+       c.wholeAt a.1 (.node "place" ks) = some (.binding a.2) ∧
+       c.isCell (.binding a.2) ≠ some i)
+
+private theorem heldPut (σ : HeldState) (y : String) (v : CellValue) :
+    (σ.put y v).held y = v := by
+  unfold HeldState.put HeldState.held
+  split
+  · rename_i clean
+    rw [RelSubst.lookup_filter_self, beq_iff_eq.mp clean]
+    rfl
+  · simp [List.lookup]
+
+private theorem staleTransfer {c : MemberCtx} {i : Nat} {states : HeldStates}
+    (checked : c.holdsAlong i states = true) {a b : SPos × String}
+    (step : SavedEdge c i a b)
+    (start : ∃ σ, states.lookup a.1 = some σ ∧ σ.held a.2 ≠ .old ∧ ∀ how, σ.held a.2 ≠ .result how) :
+    ∃ τ, states.lookup b.1 = some τ ∧ τ.held b.2 ≠ .old ∧ ∀ how, τ.held b.2 ≠ .result how := by
+  obtain ⟨temp, route, same | copy⟩ := step
+  · rw [same.1] at start
+    exact staleStep checked temp start ⟨same.2, route⟩
+  obtain ⟨σ, atP, old, result⟩ := start
+  obtain ⟨edge, go, arrive⟩ := route
+  obtain ⟨e, ks, assigned, atom, whole, other⟩ := copy
+  have put : (c.after i (c.writesCell i a.1) a.1 σ).held b.2 =
+      (c.valueAt i σ a.1 e).getD .varied := by
+    have kept := List.contains_iff_mem.mpr temp
+    simp only [MemberCtx.after, assigned, kept, ite_true, heldPut]
+  unfold MemberCtx.holdsAlong at checked
+  have fromP := List.all_eq_true.mp (Bool.and_eq_true_iff.mp checked).2 (a.1,σ)
+    (DescribeProof.Opening.mem_of_lookup atP)
+  simp only [atP, bne_self_eq_false, Bool.false_or] at fromP
+  have next := List.all_eq_true.mp fromP edge go
+  simp only [arrive, Option.bind_some] at next
+  obtain ⟨τ,found,kept⟩ := (Option.any_eq_true _ _).mp next
+  refine ⟨τ,found,?_⟩
+  have status := List.all_eq_true.mp kept b.2 temp
+  simp only [Bool.or_eq_true, beq_iff_eq] at status
+  rcases status with eq | eq
+  · rw [eq, put]
+    cases clean : c.independent i σ a.1 e with
+    | true => simp [MemberCtx.valueAt, clean]
+    | false =>
+      have value : c.valueAt i σ a.1 e = some (σ.held a.2) := by
+        simp [MemberCtx.valueAt, clean, atom, MemberCtx.atomHolds, Tree.kids, whole,
+          MemberCtx.heldBy, other]
+      rw [value]
+      exact ⟨old, result⟩
+  · simp [eq]
+
+/-- A sequence of whole-binding copies and unchanged bindings cannot
+supply an old value or operation result after its provenance was lost. -/
+theorem staleTransfers {c : MemberCtx} {i : Nat} {states : HeldStates}
+    (checked : c.holdsAlong i states = true) {a b : SPos × String}
+    (path : Relation.TransGen (SavedEdge c i) a b)
+    (start : ∃ σ, states.lookup a.1 = some σ ∧ σ.held a.2 ≠ .old ∧ ∀ how, σ.held a.2 ≠ .result how) :
+    ∃ τ, states.lookup b.1 = some τ ∧ τ.held b.2 ≠ .old ∧ ∀ how, τ.held b.2 ≠ .result how := by
+  induction path with
+  | single step => exact staleTransfer checked step start
+  | tail _ step ih => exact staleTransfer checked step ih
+
+#print axioms staleTransfers
+
+end Kernel.MemberEntry
