@@ -201,8 +201,40 @@ inductive ReturnOrigin [DecidableEq T] (code : Started SiteCode) (sourceStep : S
       (machine : d.m = before) (act : d.f.act = own) (body : d.b = b)
       (targets : v.targets = some ts)
       (written : d.store.root? (.binding d.f.act x) = some v)
-      (ordinary : atomicBindMatches d.f.act d.node.evs (.binding d.f.act x) ts v.support = false)
+      (bound : x ∈ d.node.evs.flatMap Ev.boundRefs)
       (kinds : HolderKinds d.toRowRun runs) : ReturnOrigin code sourceStep fn b runs own x before v
+
+/-- If the row ends with this binder, recover its value from the last
+actual write. No lookup in the store before the declaration is needed. -/
+theorem ReturnOrigin.finalBinder [DecidableEq T] {before : Machine SourcePt}
+    {code : Started SiteCode} {sourceStep : StepSource}
+    (d : RowWhole (Started SiteCode) SourcePt T)
+    (program : d.R.code = code) (turn : sourceStep = .strand d.strand) (function : d.fn = fn)
+    (machine : d.m = before) (act : d.f.act = own) (body : d.b = b)
+    {pre : List (Ev T)} {ev : Ev T} {names : List String}
+    (last : d.node.evs = pre ++ [ev]) (binders : ev.boundRefs = names ++ [x])
+    (written : d.store.root? (.binding d.f.act x) = some v)
+    (kinds : HolderKinds d.toRowRun runs) :
+    ReturnOrigin code sourceStep fn b runs own x before v := by
+  have slot : ev.boundRefs[names.length]? = some x := by simp [binders]
+  obtain ⟨a, ts, support, _, index, record, _, sel, _, _, _, pick, _⟩ :=
+    d.toRowRun.source_records.1 pre ev [] last names.length x slot
+  have pos := d.toRowRun.position_of_boundary _ _ _ d.toRowRun.finalBoundary
+  have count := pos.2.1
+  rw [last] at count
+  have next := a.snapshot_after
+  have ends : (RowEvent.accesses a.prior).length + 1 = (RowEvent.accesses d.events).length := by
+    rw [index, count, binders, List.length_append, List.length_singleton]
+    omega
+  rw [ends, ← pos.2.1, pos.2.2.2.1] at next
+  have put := RowBinding.recorded_write a.advance record pick
+  have value := written
+  rw [← Option.some.inj next, put, Store.root?_setRoot_self] at value
+  obtain rfl := Option.some.inj value
+  have bound : x ∈ d.node.evs.flatMap Ev.boundRefs :=
+    List.mem_flatMap.mpr ⟨ev, by simp [last], List.mem_of_getElem? slot⟩
+  refine .form (ts := sel.places) d program turn function machine act body ?_ written bound kinds
+  cases sel <;> rfl
 
 private theorem capturedRef (z : Sel) (ks : List Place) : (z.capture ks).targets.isSome = true := by
   cases z <;> rfl
@@ -216,11 +248,17 @@ theorem ReturnOrigin.value [DecidableEq T] {code : Started SiteCode} {sourceStep
   | writeBack steps mem dest written log record =>
     subst own
     exact record.value log (steps.changedOwner mem changed written).1 (capturedRef _ _)
-  | form d _program _turn _function machine act same targets written ordinary kinds =>
+  | form d _program _turn _function machine act same targets written bound kinds =>
     subst b
     rw [← machine, ← act] at changed
     obtain ⟨access, record⟩ := changedAccess d.toRowRun targets changed written
-    exact returnAtAccess d.toRowRun formed body kinds access targets record ordinary
+    refine returnAtAccess d.toRowRun formed body kinds access targets record ?_
+    apply Bool.eq_false_iff.mpr
+    intro atomic
+    obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
+    rw [d.toRowRun.atomic_only (Ev.mem_of_getLast? last)] at bound
+    simp [Ev.boundRefs] at bound
 
 section Prefix
 
@@ -362,6 +400,7 @@ theorem Handed.returnAnswers {R : Reader} {wit : Witness R} {src : SourceProgram
   exact record.value log get ref
 
 #print axioms ReturnOrigin.value
+#print axioms ReturnOrigin.finalBinder
 #print axioms Handed.returnAnswers
 #print axioms lastValueChange
 #print axioms returnRecordAlong
