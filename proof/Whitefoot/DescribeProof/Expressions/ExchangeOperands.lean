@@ -122,6 +122,108 @@ private theorem bare_evaluated {Q : Type} {E : Prop} {K : Walking (R.setting src
   | gives events y z c out ends taken left _ alike stands =>
     exact .gives events y z c out ends taken left (fun _ _ _ => trivial) alike stands
 
+/-- A step translated as an ordinary offset was not a key-set selection. -/
+private theorem ordinary_steps {σ : StateSetting} {rd : ActReads σ} {name : String}
+    {s : Tree} {o c : Tok} {a : List Tree}
+    (kids : s.kids = [.leaf o, .node "atom" a, .leaf c]) (key : rd.key s = some .set) :
+    ∀ (fuel j : Nat) (steps : List Tree) (as : List (Act σ)) (path : SPath),
+      stepsActs rd name fuel j steps = some (as, path) → s ∉ steps
+  | 0, _, _, _, _, h => by unfold stepsActs at h; cases h
+  | _ + 1, _, [], _, _, _ => by simp
+  | fuel + 1, j, t :: rest, _, _, h => by
+    unfold stepsActs at h
+    split at h
+    · split at h
+      · split at h
+        · cases h
+        · next noKey =>
+          split at h
+          · next xs i ys path _ tail =>
+            intro mem
+            rcases List.mem_cons.mp mem with eq | later
+            · subst t
+              rw [key] at noKey
+              cases noKey
+            · exact ordinary_steps kids key fuel (j + 1) rest ys path tail later
+          · cases h
+      · split at h
+        · cases h
+        · cases h
+        · next st notIndex wild =>
+          obtain ⟨⟨ys, path⟩, tail, _⟩ := Option.map_eq_some_iff.1 h
+          intro mem
+          rcases List.mem_cons.mp mem with eq | later
+          · subst t
+            unfold wildStep at wild
+            rw [kids] at wild
+            dsimp only at wild
+            split at wild
+            · cases wild
+              exact notIndex _ rfl
+            · cases wild
+          · exact ordinary_steps kids key fuel (j + 1) rest ys path tail later
+    · cases h
+
+/-- A located operand cannot end at the selection of a whole set of
+entries. In the range case the last offset is after the range step. -/
+private theorem ordinary_operand {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel : Nat}
+    {p : Tree} {acts : List (Act σ)} {z : PlaceAt} (made : placeActs rd name fuel p = some (acts, z)) :
+    entriesBorrow? rd.key p = none := by
+  cases picked : entriesBorrow? rd.key p with
+  | none => rfl
+  | some pair =>
+  exfalso
+  obtain ⟨s, o, a, c, last, kids, key⟩ := entriesBorrow?_last picked
+  cases fuel with
+  | zero => unfold placeActs at made; cases made
+  | succ fuel =>
+  unfold placeActs at made
+  split at made
+  · next x steps hk =>
+    rw [hk] at last
+    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+    dsimp only at made
+    split at made
+    · next sub rest hd =>
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨⟨bs, path⟩, tail, _⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨cut, ranged⟩ := cut_first _ _ hd
+      rw [cut] at last
+      cases rest with
+      | nil =>
+        have eq : sub = s := by simpa using last
+        subst sub
+        rw [kids] at ranged
+        cases ranged
+      | cons t ts =>
+        rw [last_after] at last
+        exact ordinary_steps kids key _ _ _ _ _ tail (List.mem_of_getLast? last)
+    · cases steps with
+      | nil =>
+        have eq : Tree.node "pbase" [.leaf x] = s := Option.some.inj last
+        rw [← eq] at kids
+        cases kids
+      | cons t rest =>
+        dsimp only at made
+        split at made
+        · next ref =>
+          obtain ⟨⟨bs, path⟩, tail, _⟩ := Option.map_eq_some_iff.1 made
+          cases rest with
+          | nil =>
+            have eq : t = s := Option.some.inj last
+            subst t
+            unfold isReferentStep at ref
+            rw [kids] at ref
+            cases ref
+          | cons u us =>
+            have fin : (u :: us).getLast? = some s := by simpa using last
+            exact ordinary_steps kids key _ _ _ _ _ tail (List.mem_of_getLast? fin)
+        · obtain ⟨⟨bs, path⟩, tail, _⟩ := Option.map_eq_some_iff.1 made
+          have fin : (t :: rest).getLast? = some s := by simpa using last
+          exact ordinary_steps kids key _ _ _ _ _ tail (List.mem_of_getLast? fin)
+  · cases made
+
 /-- Either form of an operand is taken, and its value refers to the place
 the acts name. -/
 theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
@@ -134,7 +236,9 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm) (entri
       (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)) fn rd q written)
     {a p : Tree} (atom : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd q written a)
-    (refers : referredPlace? a = some p) (single : runBorrow? p = none)
+    (refers : referredPlace? a = some p)
+    (ordinary : runBorrow? p = none ∧ ∀ o, a = .node "atom" [.node "borrow_expr" [o, p]] →
+      measured? (R.params src) (R.source src) p = none)
     {fuel fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {z : PlaceAt}
     (made : placeActs rd name fuel' p = some (acts, z)) {later : List (Act (R.setting src))}
     {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
@@ -168,21 +272,19 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm) (entri
     have mem := typed
     rw [back] at mem
     obtain ⟨isPlace, direct⟩ := borrow_back h.reads hf held_ mem
-    obtain ⟨single', typedPlace⟩ := direct single
+    obtain ⟨_, typedPlace⟩ := direct ordinary.1
     rw [← back] at typedPlace
+    have one : entriesBorrow? ((R.params src).key (R.source src)) p = none := by
+      rw [← reading_key listed]
+      exact ordinary_operand made
     have measure : ∀ e, measured? (R.params src) (R.source src) p ≠ some (e, .entries) := by
       intro e is
-      obtain ⟨e', is⟩ := measured_same (m := mv) is
-      refine (h.reads.borrows fn hf _ mem).2 (mv.written p) ?_ e' is
-      have inner : mv.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [mv.written o, mv.written p] :=
-        written_node (by decide) (by decide)
-      rw [written_expr, written_single, inner]
-      show (if (runBorrow? (mv.written p)).isSome = true then none else some (mv.written p)) = _
-      rw [single'] <;> rfl
+      rw [ordinary.2 o rfl] at is
+      cases is
     have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
         (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row SourcePt) → Row SourcePt) =
         fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun y => k y.borrowed :=
-      funext fun k => withAtom_borrow rfl single measure k
+      funext fun k => withAtom_borrow (n := .node "atom" [.node "borrow_expr" [o, p]]) rfl ordinary.1 one measure k
     rw [walk] at row ⊢
     have fromRow : RowOrigin R src f fn rd q written p :=
       (origin.kid (u := .node "borrow_expr" [o, p]) List.mem_cons_self).kid (List.mem_cons_of_mem _ List.mem_cons_self)
@@ -267,8 +369,8 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm) (entri
             exact written_words fun a ha => ⟨_, List.mem_singleton.mp ha⟩
           · have eq := List.mem_singleton.mp hw
             subst word
-            cases below.leaf_inv
-            cases is
+            rw [below.leaf_inv] at is
+            simp [Tree.prod] at is
       have first := (operands_taken places forms entries selections given 3).1.places 3 (Nat.le_refl _) (bareReferent x) rfl (.inr (.inl rfl)) fromRow
         fuel' name _ z made later st b held acc _ edge placed cut
       have there : K.Ends b.store

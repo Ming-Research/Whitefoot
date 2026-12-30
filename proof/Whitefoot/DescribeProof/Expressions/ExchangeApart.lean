@@ -65,15 +65,17 @@ private theorem operand_read {d : RowPart C P Ty} {pre post : List (Ev Ty)} {p q
 
 /-- Where a row stands at an exchange of `a` and `b`, both hold owned values,
 and `a` is not strictly above `b`. -/
-theorem exchange_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem exchange_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
-    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) (listed : ExchangesAtTheirEvents d.R)
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) (listed : ∀ l r more,
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store (Row.exchange l r more) d.store d.events →
+      exchangeNext d.widths d.context d.made 0 0 d.input d.node.evs = true)
     (plain : d.st.reach.redirect = []) {a b : Place} {next : Row P} (row : d.row = Row.exchange a b next) :
     ∃ x y, d.store.get? a = some (.owned x) ∧ d.store.get? b = some (.owned y) ∧ (a.covers b = true → a = b) := by
   have path := d.path
   rw [row] at path
   obtain ⟨pre, p, q, post, split, size⟩ := exchange_event _ _ _ _ _ _ _
-    (listed _ _ _ _ _ _ _ _ _ d.running d.point d.nodeAtRow _ _ _ _ _ path)
+    (listed _ _ _ path)
   have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + (lead d pre p q).length := by
     have four : (accs d pre (.swap p q)).length = (lead d pre p q).length + 4 := by
       rw [exchange_shape, List.length_append]
@@ -149,9 +151,11 @@ theorem exchange_places_apart (h : DescribePremises w permits src env start rece
   obtain ⟨u, path, keeps, same⟩ := row.stands
   obtain ⟨good, run⟩ := row_runs (h.runsAt free reach) ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
-  obtain ⟨x, y, gx, gy, safe⟩ := EventCut.exchange_apart
-    (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path) (h.ownership.headers free)
-    h.ownership.named h.ownership.states (h.ownership.exchanges free) plain rfl
+  let part := RowPart.ofPrefix good (h.tries free).attempts run point body atNode state path
+  obtain ⟨x, y, gx, gy, safe⟩ := EventCut.exchange_apart part (h.tries free).headers
+    h.ownership.named h.ownership.states
+    (fun l r more prefix_ => h.ownership.exchanges free _ _ _ _ _ _ _ _ _
+      (Realized.run_running.mp run) point part.nodeAtRow l r more _ _ prefix_) plain rfl
   have owned : ∀ {o : Held} {v : Owned} {z : Place}, a.store.get? z = some o → u.get? z = some (.owned v) →
       ∃ v, o = .owned v := by
     intro o v z there here

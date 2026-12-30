@@ -32,6 +32,7 @@ theorem exchange_wrote (laws : StateLaws σ) (wf : st.WellFormed = true)
   have from_ : FromAct st i a b held z := by
     cases taken with
     | cons _ _ _ _ _ _ _ _ _ rest => cases rest; exact hz
+    | known _ _ _ _ _ _ _ _ _ _ _ _ rest => cases rest; exact hz.1
   obtain ⟨v, hv, before, keeps⟩ := FormsProof.fromAct_keeps from_
   have same := evalAll_kept (wellFormed_iff.1 wf) keeps
   have at_ := after.2.1.trans (places.trans before.2.1.symm)
