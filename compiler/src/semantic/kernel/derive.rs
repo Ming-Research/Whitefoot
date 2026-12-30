@@ -518,9 +518,9 @@ fn close_ranged(
         Closing::Alone | Closing::Clause(_) => Vec::new(),
     };
     let negated = negation.one_way(fails)?;
-    negation.open_families(&compared)?;
+    negation.open_values()?;
     negation.hold(negated.clone(), true);
-    let ceiling = negation.ceiling(clauses, most_atoms)?;
+    let ceiling = negation.ceiling(clauses, most_atoms, &compared)?;
     if negation.over_atoms {
         return Ok(Some(formed_over(&negation.problem, Ceiling::Atoms)));
     }
@@ -539,20 +539,20 @@ fn close_ranged(
         (Closing::Instance(clause, tuple), _) => former.instance_fails(clause, tuple)?,
         (_, held) => held.clone().unwrap_or_default(),
     };
-    former.open_families(&compared)?;
+    former.open_values()?;
     let ceiling = match closing {
         Closing::Alone => None,
         Closing::Relation(_) | Closing::Sides(_) => {
             former.hold(held.unwrap_or_default(), true);
-            former.ceiling(clauses, most_atoms)?
+            former.ceiling(clauses, most_atoms, &compared)?
         }
         Closing::Instance(clause, tuple) => {
             hold_written(&mut former, &[(clause, tuple)])?;
-            former.ceiling(clauses, most_atoms)?
+            former.ceiling(clauses, most_atoms, &compared)?
         }
         Closing::Clause(clause) => {
             let clauses = clauses.iter().cloned().chain([clause]).collect::<Vec<_>>();
-            former.ceiling(&clauses, most_atoms)?
+            former.ceiling(&clauses, most_atoms, &compared)?
         }
     };
     // One over a ceiling refutes nothing.
