@@ -230,6 +230,39 @@ theorem Continuing.waiting {d : RowDone C P Ty} {p : P} {start : Nat} {y : Stran
   · exact .inr ⟨d, p, start, z, rfl, turn, entry, past, saved, .inl (.retry wait turn step hit again)⟩
   · exact .inr ⟨d, p, start, y, rfl, turn, entry, past, saved, .inr ⟨wait, z, hit, run⟩⟩
 
+omit [PointReading P] in
+/-- Feed the restriction and fixed choices of the installed cut back
+into the next wait. At entry, start = i and both input equalities are
+reflexive. The top frame may have changed its list of children. -/
+theorem WaitingOn.saved_at_next {d : RowDone C P Ty} {p : P} {start : Nat} {y : Strand P}
+    {origins : Nat → ActId → Holder Ty → Loc Ty → Prop} {ws : Nat → ActId → Valuation}
+    (wait : WaitingOn d p ms ss start (i+1) y)
+    (entry : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (past : ∀ j, start < j → j < i+1 → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1)))
+    (saved : ∀ g ∈ d.st.frames, d.R.val d.m g = vs start g.act ∧
+      vs start g.act = vs i g.act ∧ tracks start g.act = tracks i g.act)
+    (earlier : ∀ j ≤ i, origins j = tracks j ∧ ws j = vs j)
+    (fixed : ∀ a, Outstanding d.R ms ss tracks vs i a →
+      ws (i+1) a = vs i a ∧ origins (i+1) a = tracks i a) :
+    ∀ g ∈ d.st.frames, d.R.val d.m g = ws start g.act ∧
+      ws start g.act = ws (i+1) g.act ∧ origins start g.act = origins (i+1) g.act := by
+  obtain ⟨lt, _, _, _, paused⟩ := wait.current
+  obtain ⟨f, rest, frames, act, _, stack⟩ := paused.stack
+  obtain ⟨track, value⟩ := earlier start (Nat.le_of_lt_succ lt)
+  intro g mem
+  obtain ⟨source, same, origin⟩ := saved g mem
+  have current : ∃ h ∈ y.frames, h.act = g.act := by
+    rw [frames]
+    rw [stack, List.mem_cons] at mem
+    rcases mem with rfl | below
+    · exact ⟨f, List.mem_cons_self, act⟩
+    · exact ⟨g, List.mem_cons_of_mem _ below, rfl⟩
+  obtain ⟨val, tr⟩ := fixed g.act
+    ⟨d, p, start, y, rfl, wait, entry, past, fun h hh => (saved h hh).1, same, origin, current⟩
+  rw [track, value, val, tr]
+  exact ⟨source, same, origin⟩
+
 def Installed (R : SeqRun C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource)
     (tracks : Nat → ActId → Holder Ty → Loc Ty → Prop) (reads : Nat → ActId → List (Nat × Nat))
     (vs : Nat → ActId → Valuation) (i : Nat) : Prop :=
