@@ -1,0 +1,83 @@
+name: Generic identity measurements
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [138cddfe619232851de2a0275d284eb538eb2a19, HEAD]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - shell: bash
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh start
+          git restore --source=${{ matrix.revision }} -- compiler
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("compiler/Cargo.toml")
+          manifest.write_text(manifest.read_text().replace("[dependencies]", '[dependencies]\nallocation-counter = "=0.8.1"'))
+          p = Path('compiler/src/semantic/check/generics.rs')
+          s = p.read_text()
+          for name in ['concrete_substitution_identity','substitution_order_key','stable_type_spelling','stable_instance_suffix']:
+              a = s.index('{',s.index('fn '+name+'('))+1
+              b = s.index('\n    }',a)
+              s = s[:a]+'\n        measured("'+name+'", || {'+s[a:b]+'\n        })'+s[b:]
+          s += '''
+          fn measured<T>(name: &str, f: impl FnOnce() -> T) -> T {
+              thread_local! { static INSIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+              if INSIDE.replace(true) { return f(); }
+              let mut value = None;
+              let counts = allocation_counter::measure(|| { value = Some(f()); });
+              INSIDE.set(false);
+              eprintln!("ALLOC {name} {}", counts.bytes_total);
+              value.unwrap()
+          }
+          '''
+          p.write_text(s)
+          PY
+          perl .github/run-check.pl identity/build cargo build --manifest-path compiler/Cargo.toml --config .github/fast-cargo.toml --profile gate --bin whitefootc
+          sh .github/host-toolchain.sh wait
+          cat > /tmp/probe.py <<'PY'
+          import subprocess as sp, collections, os, re
+          from pathlib import Path
+          cc = 'compiler/target/gate/whitefootc'
+          for depth in (5,10):
+              src = 'struct Pair<A: drop, B: drop> {\n  left: A;\n  right: B;\n}\n\n'
+              for i in range(depth):
+                  src += f'fn level{i}<T: drop>() -> result: u8 pure {{\n  return level{i+1}::<Pair<T, T>>();\n}}\n\n'
+              src += f'fn level{depth}<T: drop>() -> result: u8 pure {{\n  return 7_u8;\n}}\n\n'
+              src += 'fn main() -> status: std::process::ExitStatus pure {\n  let value = level0::<u8>();\n  return std::process::exit_status(code: value);\n}\n'
+              Path('chain.wf').write_text(src)
+              def invoke(*args):
+                  r = sp.run([cc,*args,'chain.wf'],capture_output=True,text=True)
+                  sums = collections.Counter()
+                  for line in r.stderr.splitlines():
+                      if line.startswith('ALLOC '):
+                          _, k, v = line.split()
+                          sums[k] += int(v)
+                      else: print(line)
+                  r.check_returncode()
+                  print(depth, args, sums, 'bytes',sum(sums.values()))
+                  assert sums['stable_instance_suffix'] > 0
+                  return r.stdout
+              def names():
+                  ll = invoke('--emit-llvm')
+                  symbols = sorted(set(re.findall(r'level[0-9]+[^" (\n]*',ll)))
+                  print(depth, symbols[:30])
+                  return symbols
+              first = names()
+              assert first == names()
+              invoke('-o','chain')
+              code = sp.run(['./chain']).returncode
+              print('exit',code)
+              assert code == 7
+          PY
+          perl .github/run-check.pl identity/native python3 /tmp/probe.py
