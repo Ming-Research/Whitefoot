@@ -3,7 +3,7 @@ import Whitefoot.ViewsStatements
 import Whitefoot.QueryAnswers
 import Fixtures.ProgramSource
 
-namespace Review2266
+namespace ParallelLaws
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 local instance : DecidableEq Ty := Ty.decEq
 
@@ -58,18 +58,17 @@ def enriched (r : Parallel) : Bool := Id.run do
   return false
 
 
--- The third clause is bodiesAgree. In all three programs no choice of
--- vm.node 0 0 can both equal main's entry and index its nodes.
+-- Every nonempty body must have an entry among its nodes.
 def outsideEntry (c : CallReading) : Bool :=
   (c.readings.lookup "main").any fun f =>
     !f.view.nodes.isEmpty && f.view.entry >= f.view.nodes.length
 
 #guard [pair,echo,times].all fun src => (readParallel given src).toOption.any fun r =>
-  r.unread.isEmpty && testViews r == [true,true,false,true,true,true,true,true,true,true,true,true,true,true,true] &&
-    outsideEntry r.calls && (readCalls r.built r.outer []).any outsideEntry
+  r.unread.isEmpty && testViews r == [true,true,true,true,true,true,true,true,true,true,true,true,true,true,true] &&
+    !outsideEntry r.calls && (readCalls r.built r.outer []).any fun c => !outsideEntry c
 
 #guard (readParallel given pair).toOption.any fun r =>
-  points r {fn := "main", pos := [0]} == some (0,0,17,true,false) &&
+  points r {fn := "main", pos := [0]} == some (0,0,0,true,true) &&
   points r {fn := "main", pos := [1]} == some (2,0,0,true,true) && !enriched r
 
 def launch : SourcePt := {fn := "main", pos := [0], phase := loopLaunchPhase, caller := some (.launch (some (2,4)) [] none)}
@@ -77,9 +76,9 @@ def resume := {launch with caller := none}
 def update := {resume with phase := 3}
 -- ReaderSites.same quantifies over all points. Node 7 cannot have both states.
 #guard (readParallel given times).toOption.any fun r =>
-  enriched r && points r launch == some (2,2,19,true,false) &&
-  points r resume == some (7,19,3,false,true) && points r update == some (7,3,3,true,true) &&
-  r.code.nodeOf r.calls.points.bodies resume == r.code.nodeOf r.calls.points.bodies update
+  enriched r && points r launch == some (2,2,2,true,true) &&
+  points r resume == some (7,19,19,false,false) && (points r update).isNone &&
+  r.code.nodeOf r.calls.points.bodies resume != r.code.nodeOf r.calls.points.bodies update
 
 theorem noCommonState {R : Reader} {p : SourceProgram} {node : SourcePt → Option (Nat × Nat)} {states heads}
     {i j : Nat} (a : node resume = some (i,j)) (b : node update = some (i,j))
@@ -122,5 +121,22 @@ def impossibleEntry (r : Parallel) : Bool := Id.run do
   let [f] := r.calls.functions | return false
   let some v := f.body | return false
   return f.name == "main" && !b.nodes.isEmpty && v.entry >= v.nodes.length
-#guard [pair,times].all fun src => (readParallel given src).toOption.any impossibleEntry
-end Review2266
+#guard [pair,times].all fun src => (readParallel given src).toOption.any fun r => !impossibleEntry r
+
+def emptyBody := bundle "fn main() -> result: unit pure {\n}\n"
+def firstInvariant := bundle "fn main() -> result: unit pure {\n  invariant first: 0_u64 <= 1_u64;\n  return unit;\n}\n"
+def entryCase (src : SourceProgram) := (readParallel given src).toOption.map fun r =>
+  (testViews r, r.calls.readings.map fun (_,b) =>
+    (b.view.entry,b.view.nodes.length,(fn11Check b.view).isSome))
+-- A body with no executable point remains unread. A leading invariant
+-- must remain reachable when the entry is the return node.
+#guard (entryCase emptyBody).isNone
+#guard (entryCase firstInvariant).any fun (checks, entries) =>
+  checks.all id && entries == [(0,1,false)]
+
+def firstStep := bundle "fn main() -> result: unit pure {\n  invariant first: 0_u64 <= 1_u64;\n  let x = 0_u64;\n  return unit;\n}\n"
+
+#guard (readParallel given firstStep).toOption.any fun r =>
+  (r.calls.readings.lookup "main").any fun b =>
+    b.view.entry == 0 && (fn11Check b.view).isNone && (b.view.succ 0).contains 1
+end ParallelLaws

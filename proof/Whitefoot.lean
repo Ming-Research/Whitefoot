@@ -1840,6 +1840,7 @@ import Whitefoot.CallPlacesProof
 import Whitefoot.ReadProgram.RegionProof
 import Whitefoot.ReadProgram.WindowProof
 import Whitefoot.ReadProgram.ComponentsProof
+import Whitefoot.ReadProgram.BoundaryInputs
 import Whitefoot.ReadProgram.BoundaryGraph
 import Whitefoot.CallOperands
 import Whitefoot.LocalRanges
@@ -2950,6 +2951,7 @@ import Whitefoot.ReadProgram.ParallelAccess
 import Whitefoot.ReadProgram.ParallelLaws
 import Whitefoot.ReadProgram.ParallelTransfers
 import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.MemberCalls
 import Whitefoot.SafetyProof.MemberTable
 import Whitefoot.SafetyProof.MemberActions
 import Whitefoot.ReadProgram.Occurrences

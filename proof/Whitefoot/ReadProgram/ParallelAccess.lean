@@ -9,12 +9,17 @@ open CallPlaces
 /-- Only paths representable in the symbolic language have a projection.
 The original call footprint is retained also when this projection fails. -/
 def symbolicPlace (p : CodePath) : Option SourcePlace := do
-  let .binding x := p.root | none
-  let path ← plainSteps p.steps
-  return (x, path)
+  let x ← match p.root with
+    | .binding x => some x
+    | .refParam x => some (referentName x)
+    | .constant _ | .state _ => none
+  return (x, ← plainSteps p.steps)
 
 def operandPath (p : SourcePlace) : CodePath :=
-  ⟨.binding p.1, p.2.map SStep.code⟩
+  let root := match referentBinding p.1 with
+    | some x => SRoot.refParam x
+    | none => .binding p.1
+  ⟨root, p.2.map SStep.code⟩
 
 variable {T K : Type} {σ : StateSetting}
 
@@ -197,30 +202,43 @@ def nodeKey (r : CallReading) (fn : String) (a : MemberAccess (Loc Ty)) : Option
   let pt ← r.points.sourcePoint i a.node
   return accessKey (a.foot.place.map fun p => (pt.pos, p.root)) a.foot.use
 
-/-- Match each occurrence once. The remaining accesses include writes
-of new bindings and reads of reference variables and cell temporaries. -/
-def account : List AccessKey → List AccessKey → Bool
-  | [], _ => true
-  | k :: ks, available => available.contains k && account ks (available.erase k)
+/-- Extras such as declaration writes and reads of reference variables
+must be distinguishable from every numbered occurrence. -/
+def spare (keys extra : List AccessKey) : Bool :=
+  extra.all fun k => k.forwarded.isNone && !keys.contains k
+
+def consumeKeys (all : List AccessKey) : List AccessKey → List AccessKey → Bool
+  | [], remaining => spare all remaining
+  | k :: ks, available => available.contains k && consumeKeys all ks (available.erase k)
+
+def account (keys available : List AccessKey) := consumeKeys keys keys available
 
 def accountsFor (r : CallReading) (ctx : MemberCtx) : Bool :=
   ((memberAccesses r ctx).bind (List.mapM (nodeKey r ctx.f.name))).any fun ks =>
     account ks (ctx.view.accesses.map viewKey)
 
-theorem account_perm {keys available : List AccessKey} (ok : account keys available = true) :
-    ∃ extra, (keys ++ extra).Perm available := by
+private theorem consumed {all keys available : List AccessKey} (ok : consumeKeys all keys available = true) :
+    ∃ extra, (keys ++ extra).Perm available ∧ spare all extra = true := by
   induction keys generalizing available with
-  | nil => exact ⟨available, .refl _⟩
+  | nil => exact ⟨available, .refl _, ok⟩
   | cons k ks ih =>
     obtain ⟨mem, rest⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨extra, perm⟩ := ih rest
+    obtain ⟨extra, perm, clean⟩ := ih rest
     exact ⟨extra, (List.Perm.cons k perm).trans
-      (List.perm_cons_erase (List.contains_iff_mem.mp mem)).symm⟩
+      (List.perm_cons_erase (List.contains_iff_mem.mp mem)).symm, clean⟩
+
+theorem account_perm {keys available : List AccessKey} (ok : account keys available = true) :
+    ∃ extra, (keys ++ extra).Perm available ∧ spare keys extra = true :=
+  consumed ok
+
+theorem noExtra {keys extra : List AccessKey} (ok : spare keys extra = true) {k : AccessKey}
+    (mem : k ∈ extra) : k.forwarded = none ∧ k ∉ keys := by
+  simpa using List.all_eq_true.mp ok k mem
 
 theorem accounted {r : CallReading} {ctx : MemberCtx} (ok : accountsFor r ctx = true) :
     ∃ accesses keys extra, memberAccesses r ctx = some accesses ∧
       accesses.mapM (nodeKey r ctx.f.name) = some keys ∧
-      (keys ++ extra).Perm (ctx.view.accesses.map viewKey) := by
+      (keys ++ extra).Perm (ctx.view.accesses.map viewKey) ∧ spare keys extra = true := by
   unfold accountsFor at ok
   cases h : memberAccesses r ctx with
   | none => simp [h] at ok
@@ -229,7 +247,7 @@ theorem accounted {r : CallReading} {ctx : MemberCtx} (ok : accountsFor r ctx = 
     | none => simp [h, mapped] at ok
     | some keys =>
       have test : account keys (ctx.view.accesses.map viewKey) = true := by simpa [h, mapped] using ok
-      obtain ⟨extra, perm⟩ := account_perm test
-      exact ⟨xs, keys, extra, rfl, mapped, perm⟩
+      obtain ⟨extra, perm, clean⟩ := account_perm test
+      exact ⟨xs, keys, extra, rfl, mapped, perm, clean⟩
 
 end Kernel.ReadProgram

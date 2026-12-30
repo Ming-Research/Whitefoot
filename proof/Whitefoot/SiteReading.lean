@@ -1185,7 +1185,7 @@ variable (c : MemberCtx)
 /-- The boundaries of the member's calls. A function the rows carry out as an
 operation is declared by the prelude or the host, and its operands and result
 here hold no cell. -/
-def boundaries : List BNode :=
+def standaloneBoundaries : List BNode :=
   c.nodes.flatMap fun (_, n) =>
     if n.prod != "call" then []
     else
@@ -1203,6 +1203,25 @@ def boundaries : List BNode :=
         if safe then [] else [.type 0]
       | .operation _ | .construction _ _ => []
       | _ => [.type 0]
+
+/-- Resolved callables in statement order. Operations and constructors
+have no declared call boundary. -/
+def boundaryNames : List String :=
+  (c.nodes.filterMap fun (_, n) =>
+    if n.prod != "call" then none else
+      match resolveCall c.prm c.src n with
+      | .function g => some g
+      | .external _ => some ((instanceAt c.prm c.f.name n).map (·.name) |>.getD "")
+      | .operation _ | .construction _ _ => none
+      | _ => some "").eraseDups
+
+def boundaries : List BNode :=
+  match c.prm.boundaries with
+  | none => c.standaloneBoundaries
+  | some graph => c.boundaryNames.map fun name =>
+    match graph.names.findIdx? (· == name) with
+    | some i => .callable i
+    | none => .type graph.words.length
 
 /-- Whether the member writes nothing that owes an obligation [DER-1]: no
 operation but by a row whose Domain is always [OP-17], no subscript or payload,

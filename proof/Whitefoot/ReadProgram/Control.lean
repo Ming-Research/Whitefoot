@@ -127,10 +127,20 @@ def Points.control (ps : Points) (r : RecordBody) (nodes : List (NodeView Ty))
   let sites := ps.code.sites.filter (·.fn == name)
   let all := edges ++ (← sites.mapM ps.starterEdge)
   let statements := (written.mergeSort fun a b => a.2.start <= b.2.start).map (·.1)
-  let entry ← first (.block [])
+  let block ← first (.block [])
+  -- The function starts at execution node zero. Keep any leading
+  -- invariant vertices reachable alongside the direct successors
+  -- required for the first executable row.
+  let entry := if nodes.isEmpty then block else 0
   let normalExit ← original (.exit [])
   let returnSink ← first .sink
-  let succ := fun j => all.filterMap fun (a, b) => if a == j then some b else none
+  let next := fun j => all.filterMap fun (a, b) => if a == j then some b else none
+  let leading := inserted.filterMap fun (t,j) => if original t == some 0 then some j else none
+  let succ := fun j =>
+    if nodes.isEmpty || leading.isEmpty then next j
+    else if j == 0 then next 0 ++ [block]
+    else if leading.getLast? == some j then next 0
+    else next j
   let view : BodyView Ty := { nodes, statements, entry, normalExit, returnSink, vertices, succ, contributes }
   guard view.numbered
   return (view, written)

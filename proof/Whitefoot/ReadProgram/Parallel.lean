@@ -10,7 +10,13 @@ of the very code whose launches and nodes are read here. -/
 namespace Kernel.ReadProgram
 
 def programSites (b : Built) (o : Outer) : List SourceSite :=
-  sitesOf (rowInputs b o (selectedOf b)) b.source
+  let prm := rowInputs b o (selectedOf b)
+  if prm.boundaries.isSome then sitesOf prm b.source else []
+
+theorem Points.readerSame (ps : Points) (R : Reader) (src : SourceProgram) :
+    ∀ p i j, ps.code.nodeOf ps.bodies p = some (i,j) →
+      ((ps.sourcePoint i j).bind fun pt => R.stateAt src (SPt.of pt)) = R.stateAt src (SPt.of p) :=
+  fun _ _ _ node => ps.stateAt (statesOf (R.symbolic src) (R.derives src)) node
 
 structure Parallel where
   built : Built
@@ -69,6 +75,17 @@ theorem noNode {pt : SourcePt} {name : String} (ended : r.memberEnd pt = some na
 
 end Parallel
 
+private def equalParams (a z : List (String × MT × Bool)) := decide (a = z)
+private def equalContext (a z : List (String × MT)) := decide (a = z)
+
+def entriesMatch (b : Built) (o : Outer) (prm : RowParams) (f : SourceFn) : Bool :=
+  let sp := stateParams b o prm (chapterInput b o prm)
+  match sp.entry f, (siteStateParams b.source prm).entry f with
+  | some a, some z =>
+    equalParams a.params z.params && a.fn == z.fn &&
+      equalContext a.ctx.params z.ctx.params
+  | _, _ => false
+
 def memberAccounted (b : Built) (o : Outer) (calls : CallReading) :
     SourceSite → SourceFn → SoloMember → Bool :=
   let c := calls.points.code
@@ -79,7 +96,7 @@ def memberAccounted (b : Built) (o : Outer) (calls : CallReading) :
   let path := s.outer ++ [m]
   let alone := path.foldl (fun acc member => member.code s.fn acc) code
   let site := soloCode prm c.base.source f path
-  accountsFor calls (MemberEntry.context c s f m) &&
+  (accountsFor calls (MemberEntry.context c s f m) && entriesMatch b o prm f) &&
     decide (memberTransfers id s.fn m alone = memberTransfers id s.fn m site)
 
 def siteAccounted (b : Built) (o : Outer) (calls : CallReading) : SourceSite → Bool :=
@@ -107,9 +124,13 @@ def readParallel (g : Given) (p : SourceProgram) : Except (List ReadBodies.Unrea
   let prm := calls.points.code.base.params
   let loops := certificates g p prm
   let changed := calls.points.code.sites != sitesOf prm calls.points.code.base.source
-  let extra := if changed then
+  let missing := (certifiedOf b.source).filterMap fun l =>
+    if entriesMatch b o prm l.f then none else
+      some ({ site := ((b.callable? l.f.name).map (·.site)).getD (programSite b.parts.raw)
+              form := .node "parallel entry signature" } : ReadRecords.Unread)
+  let extra := if changed || prm.boundaries.isNone then
       [({ site := programSite b.parts.raw, form := .node "parallel site numbering" } : ReadRecords.Unread)]
-    else []
+    else missing
   return ⟨b, o, calls, loops, unreadSource g p ++ b.unread o (selectedOf b) ++ loops.unread ++ (extra ++ unreadMembers b o calls)⟩
 
 theorem derivedCode {g : Given} {p : SourceProgram} {r : Parallel}
@@ -178,19 +199,21 @@ namespace Kernel.ReadProgram
 
 private theorem pointsAt {b : Built} {o : Outer} {sites : List SourceSite} {ps : Points}
     (read : readPointsChecked b o sites = .ok ps) :
-    ps.code.base.source = b.source ∧ ps.code.sites = sites := by
+    ps.code.base.source = b.source ∧ ps.code.sites = sites ∧
+      ps.code.base.params.boundaries = BoundaryGraph.read b o := by
   unfold readPointsChecked at read
   dsimp only at read
   split at read
   · rename_i inp _
     generalize h : Except.mapError _ _ = result at read
     cases result <;> cases read
-    exact ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl⟩
   · cases read
 
-theorem callsAtSites {b : Built} {o : Outer} {sites : List SourceSite} {calls : CallReading}
+theorem callsAtGraph {b : Built} {o : Outer} {sites : List SourceSite} {calls : CallReading}
     (read : readCallsChecked b o sites = .ok calls) :
-    calls.points.code.base.source = b.source ∧ calls.points.code.sites = sites := by
+    calls.points.code.base.source = b.source ∧ calls.points.code.sites = sites ∧
+      calls.points.code.base.params.boundaries = BoundaryGraph.read b o := by
   unfold readCallsChecked at read
   cases ps : readPointsChecked b o sites with
   | error e => rw [ps] at read; cases read
@@ -199,6 +222,39 @@ theorem callsAtSites {b : Built} {o : Outer} {sites : List SourceSite} {calls : 
     simp only [bind, Except.bind] at read
     split at read <;> cases read
     exact pointsAt ps
+
+theorem callsAtSites {b : Built} {o : Outer} {sites : List SourceSite} {calls : CallReading}
+    (read : readCallsChecked b o sites = .ok calls) :
+    calls.points.code.base.source = b.source ∧ calls.points.code.sites = sites := by
+  obtain ⟨src,sites,_⟩ := callsAtGraph read
+  exact ⟨src,sites⟩
+
+theorem parallelGraph {g : Given} {p : SourceProgram} {r : Parallel}
+    (read : readParallel g p = .ok r) (complete : r.unread = []) :
+    ∃ graph, BoundaryGraph.read r.built r.outer = some graph ∧
+      r.code.base.params.boundaries = some graph ∧
+      r.judges.nodes = graph.edges.map Prod.fst ∧
+      (∀ n, r.judges.next n = (graph.edges.lookup n).getD []) ∧
+      ∀ i, r.judges.oneWord i = graph.words[i]?.getD true := by
+  suffices r.code.base.params.boundaries = BoundaryGraph.read r.built r.outer ∧
+      r.code.base.params.boundaries.isSome = true by
+    obtain ⟨graph,h⟩ := Option.isSome_iff_exists.mp this.2
+    refine ⟨graph, this.1.symm.trans h, h, ?_⟩
+    unfold Parallel.judges judgesOf siteJudges
+    simp [h]
+  unfold readParallel at read
+  dsimp only at read
+  cases result : readCallsChecked (builtOf g p) (outerOf (builtOf g p))
+      (programSites (builtOf g p) (outerOf (builtOf g p))) with
+  | error e => rw [result] at read; cases read
+  | ok calls =>
+    rw [result] at read
+    cases read
+    refine ⟨(callsAtGraph result).2.2, ?_⟩
+    change calls.points.code.base.params.boundaries.isSome = true
+    cases h : calls.points.code.base.params.boundaries with
+    | some graph => rfl
+    | none => simp [h] at complete
 
 theorem parallelSource {g : Given} {p : SourceProgram} {r : Parallel}
     (read : readParallel g p = .ok r) :
@@ -308,13 +364,11 @@ namespace Kernel.ReadProgram
 /-- The program and the independent judgment have the same actions at
 the same positions and phases. Compare the typed observations, without
 identifying states or moving a proof from one state to another. -/
-theorem indexedReading {g : Given} {p : SourceProgram} {r : Parallel}
+theorem indexedChecks {g : Given} {p : SourceProgram} {r : Parallel}
     (read : readParallel g p = .ok r) (complete : r.unread = [])
     {pt : SourcePt} {s : SourceSite} {k : Nat} {f : SourceFn} {m : SoloMember}
     (h : MemberEntry.Indexed r.code pt s k f m) :
-    accountsFor r.calls (MemberEntry.context r.code s f m) = true ∧
-      memberTransfers id s.fn m (r.independent s m) =
-        memberTransfers id s.fn m (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])) := by
+    memberAccounted r.built r.outer r.calls s f m = true := by
   obtain ⟨_, _, _, _, _, clear⟩ := parallelSource read
   have no := (clear complete).2.2
   have mem : s ∈ r.code.sites := List.mem_of_find?_eq_some h.here
@@ -331,8 +385,40 @@ theorem indexedReading {g : Given} {p : SourceProgram} {r : Parallel}
     change (r.code.base.source.fn? s.fn).any _ = true at test
     rw [h.fn] at test
     exact test
-  obtain ⟨ok,eq⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp all m (List.mem_of_getElem? h.path))
-  exact ⟨ok, of_decide_eq_true eq⟩
+  exact List.all_eq_true.mp all m (List.mem_of_getElem? h.path)
+
+theorem indexedEntry {g : Given} {p : SourceProgram} {r : Parallel}
+    (read : readParallel g p = .ok r) (complete : r.unread = [])
+    {pt : SourcePt} {s : SourceSite} {k : Nat} {f : SourceFn} {m : SoloMember}
+    (h : MemberEntry.Indexed r.code pt s k f m) :
+    ∃ a z, r.params.entry f = some a ∧
+      (siteStateParams r.code.base.source r.code.base.params).entry f = some z ∧
+      (a.params : List (String × MT × Bool)) = z.params ∧ a.fn = z.fn ∧
+      (a.ctx.params : List (String × MT)) = z.ctx.params := by
+  have ok := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (indexedChecks read complete h)).1).2
+  change entriesMatch r.built r.outer r.code.base.params f = true at ok
+  have src : r.code.base.source = r.built.source := by
+    obtain ⟨b,_,s,_,_,_⟩ := parallelSource read
+    rw [b,s]
+    rfl
+  rw [src]
+  unfold entriesMatch at ok
+  dsimp only at ok
+  split at ok
+  · rename_i a z ha hz
+    simp only [equalParams, equalContext, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at ok
+    exact ⟨a,z,ha,hz,ok.1.1,ok.1.2,ok.2⟩
+  · contradiction
+
+theorem indexedReading {g : Given} {p : SourceProgram} {r : Parallel}
+    (read : readParallel g p = .ok r) (complete : r.unread = [])
+    {pt : SourcePt} {s : SourceSite} {k : Nat} {f : SourceFn} {m : SoloMember}
+    (h : MemberEntry.Indexed r.code pt s k f m) :
+    accountsFor r.calls (MemberEntry.context r.code s f m) = true ∧
+      memberTransfers id s.fn m (r.independent s m) =
+        memberTransfers id s.fn m (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])) := by
+  obtain ⟨ok,eq⟩ := Bool.and_eq_true_iff.mp (indexedChecks read complete h)
+  exact ⟨(Bool.and_eq_true_iff.mp ok).1, of_decide_eq_true eq⟩
 
 /-- Each numbered occurrence is represented separately in the member that
 the judges read. The node number and argument ordinal remain in accesses. -/
@@ -342,7 +428,7 @@ theorem indexedAccesses {g : Given} {p : SourceProgram} {r : Parallel}
     (h : MemberEntry.Indexed r.code pt s k f m) :
     ∃ accesses keys extra, r.accesses s k = some accesses ∧
       accesses.mapM (nodeKey r.calls f.name) = some keys ∧
-      (keys ++ extra).Perm (((r.views pt).member k).accesses.map viewKey) := by
+      (keys ++ extra).Perm (((r.views pt).member k).accesses.map viewKey) ∧ spare keys extra = true := by
   obtain ⟨xs, keys, extra, got, mapped, perm⟩ := accounted (indexedReading read complete h).1
   rw [r.accessesAt h, Parallel.views, h.member]
   exact ⟨xs, keys, extra, got, mapped, perm⟩
@@ -431,4 +517,39 @@ theorem programCall (read : readParallel g source = .ok r) (complete : r.unread 
 
 #print axioms programCall
 #print axioms programAction
+end Kernel.ReadProgram
+
+namespace Kernel.ReadProgram
+
+theorem memberBoundaries {ctx : MemberCtx} {g : BoundaryGraph} {xs : List BNode}
+    (graph : ctx.prm.boundaries = some g) (calls : g.calls ctx.boundaryNames = some xs) :
+    ctx.view.calls = xs := by
+  change ctx.boundaries = xs
+  unfold MemberCtx.boundaries
+  rw [graph]
+  unfold BoundaryGraph.calls at calls
+  generalize ctx.boundaryNames = names at *
+  induction names generalizing xs with
+  | nil => cases calls; rfl
+  | cons name names ih =>
+    rw [List.mapM_cons] at calls
+    cases h : g.names.findIdx? (· == name) with
+    | none => simp [h] at calls
+    | some i =>
+      simp only [h, Option.map_some, bind, Option.bind] at calls
+      split at calls
+      · cases calls
+      · rename_i tail found
+        cases calls
+        simp only [List.map_cons, h, ih found]
+
+theorem indexedBoundaries {r : Parallel} {pt : SourcePt} {s : SourceSite}
+    {k : Nat} {f : SourceFn} {m : SoloMember} {g : BoundaryGraph} {xs : List BNode}
+    (h : MemberEntry.Indexed r.code pt s k f m)
+    (graph : r.code.base.params.boundaries = some g)
+    (calls : g.calls (MemberEntry.context r.code s f m).boundaryNames = some xs) :
+    ((r.views pt).member k).calls = xs := by
+  rw [Parallel.views, h.member]
+  exact memberBoundaries graph calls
+
 end Kernel.ReadProgram

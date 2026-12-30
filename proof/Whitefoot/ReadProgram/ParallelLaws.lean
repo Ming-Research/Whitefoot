@@ -1,3 +1,4 @@
+import Whitefoot.ReadRecords.GraphsProof
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.ReadProgram.WindowProof
 import Whitefoot.SiteStates
@@ -235,5 +236,65 @@ theorem selectionAgreement (I : ChapterInput) (src : Source) (ty : MT) :
   | owned t =>
     exact (selectionShape _ t).trans ((congrArg (fun xs : List SubscriptCell =>
       !xs.contains .segmentOffset) (selectors (siteInput src).inv I.inv t).2).trans (selectionShape I t).symm)
+
+end Kernel.ReadProgram
+
+namespace Kernel.ReadProgram
+open WindowRecords
+
+/-- Check the records carried by a linked source against the window table.
+Non-window operations cannot return stored windows. -/
+def windowRecord (d : LinkedDecl) : Bool :=
+  d.operation.all fun name =>
+    (windowRows.find? (·.op.spelling == name)).all fun row =>
+      decide ((d.params.zipIdx.filterMap fun ((x, mode, _), i) =>
+        if mode == .owned then none else some (x, i)) = windowRefs row.op) &&
+      decide ((d.effects.filter Prod.fst).map Prod.snd = windowWrites row.op)
+
+def windowsRead (src : Source) := src.linked.all fun e => windowRecord e.2
+
+theorem siteRecords {src : Source} (ok : windowsRead src = true) :
+    RecordRows (siteStateSetting src) := by
+  intro fn name h
+  change (src.linked.lookup fn).bind (·.operation) = some name at h
+  obtain ⟨d, found, op⟩ := Option.bind_eq_some_iff.mp h
+  have check : windowRecord d = true :=
+    List.all_eq_true.mp ok (fn,d) (ReadRecords.mem_of_lookup found)
+  unfold windowRecord at check
+  rw [op] at check
+  cases row : windowRows.find? (·.op.spelling == name) with
+  | some w =>
+    simp only [Option.all_some, row, Bool.and_eq_true, decide_eq_true_eq] at check
+    have test := List.find?_some row
+    refine .inl ⟨w.op, (beq_iff_eq.mp test).symm, ?_, ?_⟩
+    · change ((src.linked.lookup fn).map fun d =>
+        d.params.zipIdx.filterMap fun ((x, mode, _), i) =>
+          if mode == .owned then none else some (x, i)).getD [] = _
+      rw [found]
+      exact check.1
+    · change (siteInput src).rowWrites fn = _
+      simp only [siteInput, found]
+      exact check.2
+  | none =>
+    right
+    intro os ws r stored
+    change (siteInput src).rowStored name os = some (ws,r) at stored
+    unfold ChapterInput.rowStored at stored
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp stored
+    rw [row] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    rfl
+
+theorem siteLawfulOfRecords (src : Source)
+    (variants : ∀ id d, (siteInput src).inv.find? id = some d → (d.variants.map (·.name)).Nodup)
+    (fields : ∀ id d, (siteInput src).inv.find? id = some d → (d.fields.map (·.name)).Nodup ∧
+      ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)
+    (checked : windowsRead src = true) : (siteInput src).Lawful :=
+  siteLawful src variants fields (siteRecords checked)
+
+theorem sourceRecords (g : Given) (p : SourceProgram) :
+    RecordRows (siteStateSetting (sourceOf g p)) :=
+  siteRecords (by rfl)
 
 end Kernel.ReadProgram

@@ -61,7 +61,7 @@ def certificates (g : Given) (p : SourceProgram) (prm : RowParams) : Certificate
   let found := (allApart g p).map fun a => (a, a.read prm src)
   { entries := found.filterMap Prod.snd
     unread := (writtenApart g p).2 ++ found.filterMap fun (a, result) =>
-      if result.isSome then none else
+      if result.isSome && !concreteOf g p a.loop.f.name then none else
         some { site := (a.origin.map Prod.snd).getD (programSite (typedProgram g p)), form := .unreadClause } }
 
 theorem writtenLoop {src : Source} {f : SourceFn} {pos : SPos} (hf : f ∈ src.fns)
@@ -102,7 +102,15 @@ theorem readOrUnread {g : Given} {p : SourceProgram} {prm : RowParams} {a : Apar
   | some e => exact .inl ⟨e, List.mem_filterMap.mpr ⟨_, row, h⟩, rfl⟩
   | none =>
     refine .inr ⟨rfl, List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, row, ?_⟩)⟩
-    simp only [h, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    simp only [h, Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+
+/-- Even when the concrete check succeeds the written judgment is owed. -/
+theorem concreteUnread {g : Given} {p : SourceProgram} {a : Apart}
+    (mem : a ∈ allApart g p) (concrete : concreteOf g p a.loop.f.name = true) (prm : RowParams) :
+    ({ site := (a.origin.map Prod.snd).getD (programSite (typedProgram g p)), form := .unreadClause } :
+        Unread) ∈ (certificates g p prm).unread := by
+  have row := List.mem_map_of_mem (f := fun a : Apart => (a, a.read prm (sourceOf g p))) mem
+  exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, row, by simp [concrete]⟩)
 
 theorem invariantUnread {a : Apart} (h : hasInvariant a.loop.f = true) (prm : RowParams) (src : Source) :
     a.read prm src = none := by

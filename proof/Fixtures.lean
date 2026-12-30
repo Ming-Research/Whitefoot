@@ -128,6 +128,10 @@ import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
 import Fixtures.SharedOffsets
 import Fixtures.ParallelReading
+import Fixtures.ParallelBoundary
+import Fixtures.ParallelEntry
+import Fixtures.ParallelCalls
+import Fixtures.ParallelLaws
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
