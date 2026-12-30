@@ -90,11 +90,17 @@ def observe : Except String Seen := do
   unless frame.retainedLength "r" == some 2 && (frame.bind "r" 7).retainedLength "r" == none &&
       (lost.retainedLength "r").isNone && (keyed.retainedLength "r").isNone do
     throw "the retained argument must be an unshadowed ordinary range"
+  let mixed := ExitOccurrence.ofList (owedFrom .postcondition 0
+    [.rel (.cmp .eq countOfR firstOfR)])
+  unless mixed.map (ExitOccurrence.readsHeld σ c frame) == [true, true, false, false, false] &&
+      !(ExitOccurrence.ofList owed).any (ExitOccurrence.readsHeld σ c lost) &&
+      !(ExitOccurrence.ofList owed).any (ExitOccurrence.readsHeld σ c keyed) do
+    throw "a count cannot justify an element, missing argument or invalid Entries read"
   return {
     count := evalInt σ.toRelSetting frame len
     emptyStore := evalInt σ.toRelSetting { frame with entry := empty, now := empty } len
     missing := evalInt σ.toRelSetting lost len
-    reads := owed.map (exitReads σ c frame)
+    reads := (ExitOccurrence.ofList owed).map (ExitOccurrence.readsHeld σ c frame)
     holds := owed.map fun o => match o with
       | .defined _ _ t => t.definedIn σ.toRelSetting frame
       | .holds _ _ s _ => decideStated σ.toRelSetting frame s

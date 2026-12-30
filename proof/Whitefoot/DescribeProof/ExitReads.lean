@@ -263,7 +263,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       exact places q formed eq
   cases routed : exitRoute sig.contract o with
   | none =>
-    simp only [exitReads, routed]
+    simp only [exitReads, exitCheck, routed]
     refine List.all_eq_true.2 fun t mem => ?_
     obtain ⟨x, name, sort⟩ := named.roots t mem
     cases look : f.lookup x with
@@ -314,7 +314,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
           rw [← name, ← paramNames]
           exact List.mem_map_of_mem (f := (·.name)) here
     have holds := evalRel_isV (f := f) (x := sig.contract.result) (by rw [bound]; rfl) resultHere variants content index
-    simp only [exitReads, routed, holds]
+    simp only [exitReads, exitCheck, routed, holds]
     by_cases same : tag = n
     · subst same
       obtain ⟨g, made, _⟩ := payloadFrame_made laws resultHere content typed fits variants index rfl free

@@ -446,14 +446,46 @@ def payloadFrame (σ : StateSetting) (f : RelFrame σ.toRelSetting) (result : St
 
 /-- Check outer reads at the actual return. Only an explicit different
 tag discharges a routed obligation without projecting its fields. -/
-def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation) : Bool :=
+def exitCheck (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation)
+    (check : RelFrame σ.toRelSetting → Bool) : Bool :=
   match exitRoute c o with
-  | none => frameReads σ f o.rootReads
+  | none => check f
   | some (_, rt) =>
     match evalRel σ.toRelSetting f (.isV (.name c.result) false rt.variant) with
     | some false => true
-    | some true => (payloadFrame σ f c.result rt).any fun g => frameReads σ g o.rootReads
+    | some true => (payloadFrame σ f c.result rt).any check
     | none => false
+
+/-- A check without information about the enclosing occurrence must
+justify every dereference in the usual way. -/
+def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation) : Bool :=
+  exitCheck σ c f o fun g => frameReads σ g o.rootReads
+
+/-- The runtime witness for a direct count must be an ordinary range
+parameter. In particular an Entries parameter cannot use its stored list
+of places as a substitute for reading its KeySet. -/
+def contractCount (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
+    (x : String) : Option Int := do
+  guard (c.params.contains x)
+  let e ← f.lookup x
+  let ty ← σ.referent e.ty
+  guard ((σ.entryElement ty).isNone && (σ.element ty).isSome)
+  f.retainedLength x
+
+/-- Check a root in its own clause or domain obligation. The entry and
+current versions use the same retained count, but their other reads
+remain separate. -/
+def ExitOccurrence.rootHeld (σ : StateSetting) (c : Contract) (g : RelFrame σ.toRelSetting)
+    (o : ExitOccurrence) (t : Term) : Bool :=
+  match t.throughParameter? with
+  | some (x, early) =>
+    if o.onlyLengths x early && (contractCount σ c g x).isSome then true
+    else readHolds σ.toRelSetting g t
+  | none => readHolds σ.toRelSetting g t
+
+def ExitOccurrence.readsHeld (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
+    (o : ExitOccurrence) : Bool :=
+  exitCheck σ c f o.obligation fun g => o.obligation.rootReads.all (o.rootHeld σ c g)
 
 -- spec CALL-6 0ab100b868d21ffc
 /-- The state an exit derives an obligation it owes in [REL-6], `r` naming
