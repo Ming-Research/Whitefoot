@@ -289,6 +289,31 @@ mod tests {
     }
 
     #[test]
+    fn least_spelling_respects_midpoints_and_decimal_decades() {
+        for (first, later) in [
+            // Spacing 16, odd significand. The first tenth above the
+            // lower midpoint needs 19 digits. The sign is a shared prefix.
+            ("-100000000000000008.1_f64", "-100000000000000016.0_f64"),
+            // Spacing 2, even significand. The lower midpoint is included.
+            ("10000000000000003.0_f64", "10000000000000004.0_f64"),
+            // Spacing 8, even significand. The upper midpoint 100000020
+            // permits an exponent spelling that wins the byte tie.
+            ("1.0000002e8_f32", "100000012.0_f32"),
+            // The second subnormal spans 1.5 to 2.5 units of 2^-1074.
+            // Its first two-digit coefficient lies in the earlier decade,
+            // but the next decade starts with a smaller ASCII digit.
+            ("1.0e-323_f64", "7.5e-324_f64"),
+        ] {
+            assert!(parse_float_literal(first.as_bytes()).is_ok(), "{first}");
+            assert_eq!(
+                parse_float_literal(later.as_bytes()).unwrap_err().as_deref(),
+                Some(first),
+                "{later}"
+            );
+        }
+    }
+
+    #[test]
     fn lexicographic_ties_are_not_delegated_to_the_host_formatter() {
         assert_eq!(canonical_f32(f32::MAX).as_deref(), Some("3.4028234e38"));
         assert_eq!(
