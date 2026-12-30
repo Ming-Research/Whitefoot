@@ -248,6 +248,33 @@ def HostSelections {R : Reader} (w : Witness R) (src : SourceProgram) (m : Machi
       (R.nodeStates src fn i).resolve path = some l ∧ u.targets = some ts ∧
       argLocHolds (R.cells src) (w.callVal m g) store g.act l ts u.base = true
 
+/-- An exact operand has a concrete selection in the row store.
+For a page the capture can be a prefix of the selected elements. -/
+theorem host_exact_stands {T : Type} [DecidableEq T] {tc : TypeCells T}
+    {val : Valuation} {store : Store} {act : ActId} {p : RPlace T} {u : Held}
+    {cap : Sel} {ts : List Place} (sel : u.sel? = some cap) (targets : u.targets = some ts)
+    (holds : argLocHolds tc val store act (.path p) ts u.base = true)
+    (saved : Nat × String → Option Sel) :
+    ∃ walk, LocStands tc val store act saved (.path p) walk ∧ cap.IsPrefix walk := by
+  have same : ts = cap.places ∧ u.base = cap.base? := by
+    cases u with
+    | owned => cases sel
+    | ref | range => cases sel; cases targets; exact ⟨rfl, rfl⟩
+  have plain := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
+    (Bool.and_eq_true_iff.mp holds).1).1).1
+  obtain ⟨selected, bounded⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp holds).2
+  have ready : p.heldAt tc val store act = true := by
+    change (!p.hasDeref && boundsHold tc val store act p && shapedAlong tc val store act p) = true
+    rw [Bool.and_eq_true, Bool.and_eq_true]
+    exact ⟨⟨plain, (Bool.and_eq_true_iff.mp bounded).1⟩, (Bool.and_eq_true_iff.mp bounded).2⟩
+  rw [same.1, same.2] at selected
+  unfold locSelects at selected
+  cases found : concretize tc val store act p with
+  | none => simp [found] at selected
+  | some walk =>
+    refine ⟨walk, ⟨ready, rfl, found⟩, Sel.matchesCapture_prefix (steps := p.steps) ?_⟩
+    simpa [found] using selected
+
 theorem host_node {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
