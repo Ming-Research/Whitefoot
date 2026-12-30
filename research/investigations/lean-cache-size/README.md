@@ -1,7 +1,7 @@
 # Which kept Lean builds are worth their room? (2026-12-25, item 2053)
 
 Exploratory; no criterion was written before the readings. The GitHub cache
-limit stays 30 GB and the budget 5 USD a month, about 1,700 GB-hours of cache a
+limit in this study was 30 GB and the budget 5 USD a month, about 1,700 GB-hours of cache a
 day. GitHub bills each hour's peak above 10 GB and evicts every hour, so saves
 made within an hour count on top of the limit.
 
@@ -72,3 +72,28 @@ Without `bin` it is 885 MB, and `lake build` relinks the five executables: 6 s
 against 4 s for an unchanged tree. Without the module `.so` files it is 987 MB
 and the build takes 32 s. Compressing the `.olean` files first at zstd level 9
 saves 47 MB for 38 s of compression, and at level 19 saves 151 MB for 671 s.
+
+## The limit on 2026-12-29
+
+On December 29 the owner raised the Actions cache limit from 30 to
+60 GB. The overseer reported applying it to the organization and
+Whitefoot, with the same 5 USD monthly budget and an estimated 3.50 USD
+per month at 60 GB (Whitefoot overseer message 974). This is a cost
+estimate, not a bill. The study above used the former limit.
+
+The overseer reported that under 30 GB an entry could be evicted after
+about 20 minutes without access. In three of 51 divided fast checks
+over three hours, the last job reportedly lost the starting build and
+rebuilt 2,360 to 3,053 modules, with about 50 minutes of extra work in
+the long cases. The engine recorded the following successful fast
+`proof` jobs. Times are seconds.
+
+| Run | Engine reading | Whole job | proof-build-cached |
+| --- | ---: | ---: | ---: |
+| [52608381872](https://github.com/Ming-Research/Whitefoot/actions/runs/52608381872) | 44954 | 3180 | 2972.618 |
+| [52606270074](https://github.com/Ming-Research/Whitefoot/actions/runs/52606270074) | 44903 | 3366 | no stage row |
+| [52612352599](https://github.com/Ming-Research/Whitefoot/actions/runs/52612352599) | 44946 | 1065 | 839.623 |
+
+These times confirm long joins. They do not independently identify
+the evicted keys, count rebuilt modules or measure time saved by the
+higher limit. The third job itself took less than 18 minutes.

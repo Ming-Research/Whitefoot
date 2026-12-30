@@ -26,12 +26,7 @@ theorem window_present {k : Nat} {t : TableTarget} {c : Held} (K : Captured st u
     (hrow : rowAgrees σ st info u a b params = true) (hx : (k, t) ∈ (tableCall st info op).windows)
     (active : t.target.selected u (evalAll σ u st) = true) (less : σ.changesLess info.callee = true) :
     ∃ p, captureContents b.store c = some p := by
-  have ok := hrow
-  unfold rowAgrees at ok
-  rw [hop, Option.all_some] at ok
-  dsimp only at ok
-  have lacks : (tableCall st info op).lacks σ u (evalAll σ u st) st.tyOf k t = false :=
-    by simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 ok).1 (k, t) hx
+  have lacks := window_full hop hrow hx
   unfold TableCall.lacks at lacks
   rw [active, Bool.true_and] at lacks
   have has := (Bool.or_eq_false_iff.1 lacks).2
@@ -40,7 +35,8 @@ theorem window_present {k : Nat} {t : TableTarget} {c : Held} (K : Captured st u
   obtain ⟨⟨z, q⟩, hp⟩ := Option.isSome_iff_exists.1 somePlace
   obtain ⟨⟨ws, value⟩, gives, h⟩ := CallWrites.any_some window
   obtain ⟨w, out⟩ := Option.isSome_iff_exists.1 (show (ws[k]?).isSome = true from h)
-  obtain ⟨path, wk, after, _⟩ := window_stored K hop hran hrow hx gives hp out
+  have path := window_path hx K hp
+  obtain ⟨wk, after, _⟩ := window_stored hop hran hrow hx gives hp out
   rw [← content_placeOf b.store path] at after
   obtain ⟨p, present, _⟩ := Option.bind_eq_some_iff.1 after
   exact ⟨p, present⟩

@@ -209,8 +209,9 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
         rw [root]
         cases hd0 : (st0.applyAll before).formal? z.1 with
         | none =>
-          exact ordinary_apart K.reach outside placed sep ⟨ver, mem⟩ ⟨ver0, mem0⟩ unknown
-            ((Iterations.formal?_known wf z.1).symm.trans hd0) same hq hp0
+          have once := K.reach.calledOnce start before info after st0 a held into state on v hv cover z hz
+          rw [root] at once
+          exact ordinary_apart K.reach outside placed ⟨ver, mem⟩ ⟨ver0, mem0⟩ hd hd0 same once hq hp0
         | some d0 =>
           exact sep.roots r ⟨ver, mem⟩ unknown q hq z.1 ⟨ver0, mem0⟩
             (by rw [← Iterations.formal?_known wf, hd0]; rfl) p0 hp0

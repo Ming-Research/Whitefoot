@@ -22,6 +22,10 @@ structure Produced (st : State σ) (prior : SValuation → Prop) (x : String) (t
   node : valueTy st x = some ty
   typed : st.readsVal x = true → ∀ v, prior v → ValueTyped st v x
 
+theorem Produced.restrict (made : Produced st prior x ty) (sub : ∀ v, out v → prior v) :
+    Produced st out x ty :=
+  ⟨made.node, fun read v h => made.typed read v (sub v h)⟩
+
 theorem Produced.grows {T : State σ} (made : Produced st prior x ty)
     (more : Grows st T) (inputs : ∀ w, out w → ∃ v, prior v ∧ KeepsInputs st v w) :
     Produced T out x ty := by
@@ -155,14 +159,15 @@ theorem Allocates.produced {act : Act σ} (alloc : Allocates x ty act)
 theorem allocated_in (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed acts = true)
     (taken : ActsTaken σ st acts a b prior out) {act : Act σ} (mem : act ∈ acts)
     (alloc : Allocates x ty act) : Produced (st.applyAll acts) out x ty := by
-  induction taken with
+  induction acts generalizing st a prior with
   | nil => cases mem
-  | cons s first rest a c b pre post _ tail ih =>
+  | cons first rest ih =>
+    obtain ⟨_, _, sub, tail⟩ := taken_cons taken
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have next := perform_wf laws wf formed.1
     rcases List.mem_cons.1 mem with rfl | later
-    · exact Produced.kept (st := s.perform act) (acts := rest) laws next formed.2 tail (alloc.produced formed.1 next)
-    · exact ih next formed.2 later
+    · exact Produced.kept (st := st.perform act) (acts := rest) laws next formed.2 tail ((alloc.produced formed.1 next).restrict sub)
+    · exact ih next formed.2 tail later
 
 /-- Packing a result list and forwarding a propagated error both build
 a single result. Only the propagated error selects a specific variant. -/

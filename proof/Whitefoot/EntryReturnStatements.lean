@@ -491,10 +491,12 @@ activation is left out: it has this from the trusted base.
 
 The signature comes from the source or the library declaration (`Reader.EntersWith`).
 `entryArgumentsApart` (`DescribeProof/EntryArguments.lean`) proves it in that store,
-from what chapter 9 says there of the function's own row and contract
+for source functions from what chapter 9 says there of the function's own row and contract
 (`DescribePremises.apart`, `ranges` and `own`). Of a range whose end is past the
 window's length, where chapter 9's path does not stand, `ranges` speaks of the
-elements the window has. -/
+elements the window has. A supplied function instead uses the comparison at
+the caller (`compared`), the actual declaration and operand reading
+(`suppliedRead`) and the transfer of the observations to the installed arguments. -/
 def EntryComparedApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   prior ≠ [] → ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →

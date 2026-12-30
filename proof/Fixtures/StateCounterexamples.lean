@@ -5536,8 +5536,8 @@ example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := b
     ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves, ?leaves⟩
   case leaves =>
     intro g eq
-    obtain rfl := Option.some.inj eq
-    exact ⟨u64, by cases r <;> rfl, by decide +kernel⟩
+    obtain rfl : o 9 = g := Option.some.inj eq
+    exact ⟨u64, by cases r <;> rfl, by cases r <;> rfl⟩
   case resolves =>
     intro none_ h t ty content type referent
     cases r <;> first
@@ -7690,9 +7690,13 @@ namespace SlicePositions
 open EqualExtents
 
 -- All four selections reach slot 1. Their resolved paths have one,
--- two, two and three range steps respectively.
+-- two, two and three range steps respectively. A run of a run is taken through
+-- the parent's value, as the code takes it of a reference that a join or a loop
+-- may have chosen: it keeps what the parent was chosen by.
 def cut (name : String) (c : Capture) (size : Int := 1) : Act cx :=
-  .formRange name (name ++ " len") "xs" [] refTy c (lit size)
+  match c with
+  | .interval mode lo hi (some parent) => .slice name (name ++ " len") parent mode lo hi refTy (lit size)
+  | _ => .formRange name (name ++ " len") "xs" [] refTy c (lit size)
 def childOf (p : String) := slice "i0" "i1" (some p)
 def acts : List (Act cx) :=
   [cut "p" right, .declare "p" "p" "p" "p0",
@@ -7959,7 +7963,7 @@ def layer (st : Cx) (j : String) : Cx × Bool :=
   let base := (st.applyAll reads).measureOf size p "len"
   let cuts : List (List (Act cx)) := ["i0", size].map fun hi =>
     let x := j ++ hi
-    [Act.formRange x (x ++ "len") "xs" [] refTy (slice "i0" hi (some p)) (n hi),
+    [Act.slice x (x ++ "len") p .contiguous "i0" hi refTy (n hi),
      .write "r" [] (.value x) (x ++ "ver")]
   let arms := cuts.map base.applyAll
   (join cx j base arms, st.actsFormed reads && base.WellFormed && cuts.all base.actsFormed && joinFormed j base arms)
