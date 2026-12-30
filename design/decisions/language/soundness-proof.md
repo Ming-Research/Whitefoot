@@ -1110,5 +1110,5 @@ The heap case separates the window model, the statements, the acceptance and exe
 - rejected: an agent proposed extending the provisional derivation for an earlier start; the architect rejected it for the owner, because the equality, length and version work would be discarded and part of the acceptance proof repeated.
 
 ### decision self-tail-contract-reads-use-the-activation-entry
-For a self-tail call that replaces an activation, the Lean proof reads that activation's contract through the references it received at its first ready turn. It proves separately that the selected places and their support survive the actual execution through return. A clause uses entry or returned contents as [MSR-3] specifies. An unreplaced activation uses the return history, and the caller continues with the real history.
-- rejected: an agent proposed a separate kind of reference for contract reads. The owner chose the ordinary reference judgment to avoid maintaining two invalidation rules and proving that they agree.
+A replaced activation's contract uses its ordinary references at first readiness. Lean separately proves that the selected places and their support survive through return.
+- rejected: an agent proposed a separate kind of reference for contract reads; the owner rejected it, because two invalidation rules would need maintenance and a proof that they agree.
