@@ -192,6 +192,36 @@ theorem keepsFrozen_not_shared_at_reference :
     ⟨.frozen, 2, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩ rfl
   cases kind
 
+namespace SoleLoan
+
+-- The caller keeps the only handle. No argument owns one.
+private def input : EntryStart :=
+  { args := passes "r" frozenValue
+    caller := [("keep", .handle ([], 0))]
+    objects := [{ object "u64" 1 (OwnFixture.u 9) with kind := .frozen }] }
+
+private def body : Body OwnFixture.T :=
+  { params := [("r", "u64", .ref)], row := [OwnFixture.rowReads "r"] }
+
+private theorem formed : StartFormed OwnFixture.EntryStartTesting.frozenCells (some body) input :=
+  startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+    (by decide +kernel) (one_walk rfl)
+
+example : HandleKept input (startWrites body input) ([], 0) := by
+  obtain ⟨y, _, param, _, _, kept⟩ := formed.frozen_source rfl (by decide +kernel)
+    (x := entryName "r") (h := .ref frozenValue) (List.mem_cons_of_mem _ List.mem_cons_self) rfl
+    (p := frozenValue) (.inl List.mem_cons_self) (o := ([], 0)) rfl
+  obtain rfl := (Prod.mk.inj (List.mem_singleton.mp param)).1
+  exact kept
+
+end SoleLoan
+
+-- Read the generated binding back from a realized machine.
+example : ∃ y t, (y, t, BindMode.ref) ∈ (bodyOf mixed).params ∧
+    (entryName "r" = y ∨ entryName "r" = entryName y) ∧ (y, Held.ref (lent "k")) ∈ mixedStart.args :=
+  EntryRealized.saved_parameter mixed_realized (b := bodyOf mixed) rfl
+    (x := "r") (h := .ref (lent "k")) rfl rfl
+
 -- The entry copy has a generated name. It inherits the row use of r.
 example : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFrozen) ([], 0) := by
   obtain ⟨_, _, y, t, param, _, _, kept⟩ := keepsFrozen_objects.frozen_argument

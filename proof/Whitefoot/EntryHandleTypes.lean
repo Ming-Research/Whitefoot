@@ -511,6 +511,48 @@ theorem caller_prefix [Code C P] [DecidableEq T] {R : SeqRun C P T} {n : Machine
 
 end HandleOrigin
 
+/-- Match the binding name before using its value. Different parameters
+may receive equal references and have different uses in the row. -/
+private theorem reference_parameter {start : EntryStart} {b : Body T}
+    (formed : start.Formed) (names : start.args.map Prod.fst = b.boundNames)
+    (copies : entriesPaired b start.args = true)
+    (owned : ∀ x t, (x, t, BindMode.own) ∈ b.params → ∃ v, (x, Held.owned v) ∈ start.args)
+    {x : String} {h : Held} (arg : (x, h) ∈ start.args) (ref : h.targets.isSome = true) :
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ start.args := by
+  have bound : x ∈ b.boundNames := by
+    rw [← names]
+    exact List.mem_map_of_mem arg
+  have unique := EntryStart.lookup_of_mem formed.args arg
+  rcases bound_name_cases bound with ⟨t, own⟩ | ⟨y, t, param, which⟩
+  · obtain ⟨v, mem⟩ := owned x t own
+    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.args mem))
+    subst h
+    cases ref
+  · obtain ⟨v, direct, copy, _⟩ := entry_pair names copies param
+    have same : (x, v) ∈ start.args := which.elim (fun e => e.symm ▸ direct) (fun e => e.symm ▸ copy)
+    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.args same))
+    subst v
+    exact ⟨y, t, param, which, direct⟩
+
+/-- The entry-frame supplier for an externally backed argument. The
+lookup is at the saved name in the actual machine, including empty ranges. -/
+theorem EntryRealized.saved_parameter [Code C P] [DecidableEq T] {c : C} {tc : TypeCells T}
+    {prog : OwnProgram T} {nodes : NodeMap P T} {b : Body T}
+    (real : EntryRealized c tc prog nodes) (entry : prog[0]? = some b)
+    {x : String} {h : Held}
+    (get : (Machine.start c : Machine P).store.root?
+      (.binding (Code.entryStart c).act (entryName x)) = some h)
+    (ref : h.targets.isSome = true) :
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (entryName x = y ∨ entryName x = entryName y) ∧
+      (y, h) ∈ (Code.entryStart c).args := by
+  have args := real.args b entry
+  obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.mp ref
+  have arg := (StartState.reference get targets).2.1
+  refine reference_parameter (Code.entryStart_formed c) args.names args.copies ?_ arg ref
+  intro name ty own
+  obtain ⟨v, mem, _⟩ := args.values.owned name ty own
+  exact ⟨v, mem⟩
+
 /-- Recover the actual parameter even when the binding is its entry copy.
 The caller protects the handle against the row's writes exactly when that
 row uses the parameter. An empty range still has its base in the support. -/
@@ -523,21 +565,13 @@ theorem StartFormed.frozen_source {tc : TypeCells T} [DecidableEq T] {b : Body T
     (root : p.root = .frozen o) :
     ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ start.args ∧
       HandleKept start (if b.inRow y then startWrites b start else []) o := by
-  have bound : x ∈ b.boundNames := by
-    rw [← names]
-    exact List.mem_map_of_mem arg
-  have unique := EntryStart.lookup_of_mem formed.formed.args arg
-  rcases bound_name_cases bound with ⟨t, own⟩ | ⟨y, t, param, which⟩
-  · obtain ⟨_, _, typed, _⟩ := formed.typed
-    obtain ⟨v, mem, _⟩ := typed.args b rfl x t own
-    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.formed.args mem))
-    subst h
-    cases ref
-  · obtain ⟨v, direct, copy, _⟩ := entry_pair names copies param
-    have same : (x, v) ∈ start.args := which.elim (fun e => e.symm ▸ direct) (fun e => e.symm ▸ copy)
-    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.formed.args same))
-    subst v
-    exact ⟨y, t, param, which, direct, formed.kept b rfl y t h param direct p part o root⟩
+  obtain ⟨_, _, typed, _⟩ := formed.typed
+  have owned : ∀ x t, (x, t, BindMode.own) ∈ b.params → ∃ v, (x, Held.owned v) ∈ start.args := by
+    intro name ty own
+    obtain ⟨v, mem, _⟩ := typed.args b rfl name ty own
+    exact ⟨v, mem⟩
+  obtain ⟨y, t, param, which, direct⟩ := reference_parameter formed.formed names copies owned arg ref
+  exact ⟨y, t, param, which, direct, formed.kept b rfl y t h param direct p part o root⟩
 
 /-- A frozen place of an entry argument has both a registered creation
 and a source at the original parameter. Use the object projection so this
