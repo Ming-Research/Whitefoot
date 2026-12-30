@@ -135,3 +135,26 @@ theorem different (w : RefFlow) (r : String) :
   simp
 
 end SoloReadSources.OrderedOuter
+
+namespace SoloReadSources.OrderedOuter
+open Kernel
+
+example (w : RefFlow) (L : Ledger) :
+    L.stepFrame (fun _ => some w) before launcher after =
+      L.stepIn (fun _ => some w) before (.strand []) after :=
+  Ledger.stepFrame_eq launch.2.2.1
+
+example (w : RefFlow) (L : Ledger) (holder key : String) (e : LastBound)
+    (saved : (L.leave w launcher).headers launcher.act key = some e)
+    (offset : e.values[0]? = some (some 7)) :
+    let next := L.stepFrame (fun _ => some w) before launcher after
+    next.refs child holder = (L.leave w launcher).refs launcher.act holder ∧
+      ((next.headers child key).bind fun record => record.values[0]?.join) = some 7 := by
+  have inherited := Ledger.inherited (L := L) (flow := fun _ => some w)
+    (f := launcher) (w := w) (act := child) (m := before) (n := after)
+    rfl (by decide +kernel) launch.2.2.2.2
+  refine ⟨inherited.1 holder, ?_⟩
+  rw [inherited.2 key, saved]
+  exact congrArg Option.join offset
+
+end SoloReadSources.OrderedOuter
