@@ -386,7 +386,29 @@ def laterRead : Source :=
   mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
     "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"])
 
+/-- The second dispatch depends on the first result. The only possible
+collision is between the first arm of p and the last of q [REF-1, PAR-1]. -/
+def crossedChoices (last : String) : Source :=
+  programOf ["fn paint(i: u64, a: u64, b: u64, c: u64, d: u64) -> result: unit pure {",
+    "  let p = match i {", "    0_u64 => {", "      give &a;", "    }",
+    "    else => {", "      give &b;", "    }", "  }",
+    "  let q = match p^ {", "    0_u64 => {", "      give &c;", "    }",
+    "    else => {", s!"      give &{last};", "    }", "  }",
+    "  set p^ = 1_u64;", "  set q^ = 2_u64;", "  return unit;", "}"]
+
+/-- Both payload paths start at the same opened state [SHARE-2, OWN-13]. -/
+def openedPayload (other : String) : Source :=
+  programOf ["enum Choice {", "  Both(left: u64, right: u64);", "}",
+    "fn paint(h: &Shared<Choice>) -> result: unit reads(h) waits {",
+    "  atomic s = &h^ {", "    match s^ {", "      Both(left: a, right: b) => {",
+    "        set a^ = 1_u64;", s!"        set {other}^ = 2_u64;",
+    "      }", "    }", "  }", "  return unit;", "}"]
+
 def expected : List (String × Source × List Listed) := [
+  ("all four target combinations apart", crossedChoices "d", [([2], 2, .run)]),
+  ("one off-diagonal target collision", crossedChoices "a", []),
+  ("sibling payloads in an opened state", openedPayload "b", [([0, 0, 0, 0, 0], 2, .run)]),
+  ("one payload twice in an opened state", openedPayload "a", []),
   ("the call never writes d", pickedCall "d", [([0], 3, .run), ([5], 1, .loop)]),
   ("the call can write a[0] without rebinding", pickedCall "a", [([0], 3, .run)]),
   ("the call can write b[0] after rebinding", pickedCall "b", [([0], 3, .run)]),
