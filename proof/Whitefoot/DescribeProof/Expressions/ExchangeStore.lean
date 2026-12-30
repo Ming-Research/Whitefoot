@@ -118,7 +118,8 @@ private theorem exchange_capture (led : OrdinaryExchangePaths R src m prior s f)
   exact way
 
 /-- The remaining address obligation for a write through a reference.
-Use the valuation and the validity at the cut between the two writes. -/
+At the cut between the writes, only the reference determines the
+destination. A root also known for reading is unused by PlaceAt.writing. -/
 def ExchangeThrough (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (acc : List RowEvent)
     (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop)
@@ -128,7 +129,7 @@ def ExchangeThrough (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       InRow R src m prior s f (acc ++ changeRecords p (some (.owned y))) [j, .lit result .unit ty] (st.perform i) b out →
       ∀ z, out z → CoversUnder (R.setting src) (st.perform i) b z →
       ∀ root old ty base path, Writes.Wrote st (st.perform i) a z root old ty base p path (some (.owned y)) →
-      r.through ≠ none → r.Is (st.perform i) b z q
+      r.through ≠ none → ({ r with root := none } : PlaceAt).Is (st.perform i) b z q
 
 /-- The first write takes the right value. Keep the left value by its
 name through that write. Only the right address must be checked again
@@ -166,14 +167,15 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
     Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp formed).1, rfl⟩
   have saved : Saved (st.perform i) b after left (.owned x) :=
     FormsProof.valued_kept h.laws taken wf fi (rootless_one (writing_rootless _ _ _ _ wi)) sx
-  have target : ∀ z, after z → CoversUnder (R.setting src) (st.perform i) b z → r.Is (st.perform i) b z q := by
+  have target : ∀ z, after z → CoversUnder (R.setting src) (st.perform i) b z →
+      Kernel.WrittenAt (st.perform i) z b q (some (.owned x)) j ∧ WriteStands (st.perform i) z b j := by
     intro z hz covers
     obtain ⟨v, hv, before, memo, same, _, root, address, old, t, base, path, change⟩ :=
       exchange_wrote h.laws wf wi (RootTypes.formed_one fi) taken places (p := p) (y := .owned y) (by rw [store]; exact one)
         (fun u hu cu => (FormsProof.writing_written wi (first u hu cu) (sy u hu cu)).1) hz covers
-    have remaining := second b after taken store places next z hz covers root old t base path change
     by_cases direct : r.through = none
-    · by_cases whole : r.path = []
+    · refine FormsProof.writing_written wj ?_ (saved z hz covers)
+      by_cases whole : r.path = []
       · exact exchange_whole h.laws wf before same change direct whole (other v hv before)
       by_cases here : r.root = some root
       · obtain ⟨found, own⟩ := (other v hv before).1 root here
@@ -198,10 +200,15 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
         have got : ownedAt a.store p = some x := by unfold ownedAt; rw [read]
         exact exchange_capture led on hv before memo validRef resolves only place change ordinary got
       exact exchange_direct_other wf change memo same direct here (other v hv before)
-    · exact remaining direct
+    · have through : ({ r with root := none } : PlaceAt).writing left snd = some j := by
+        cases hr : r.through with
+        | none => exact absurd hr direct
+        | some ref => simpa only [PlaceAt.writing, hr] using wj
+      exact FormsProof.writing_written through
+        (second b after taken store places next z hz covers root old t base path change direct)
+        (saved z hz covers)
   obtain ⟨c, out, written, final, placed, valid', done⟩ :=
-    exchange_write writes ready found next tj (fun z hz covers =>
-      FormsProof.writing_written wj (target z hz covers) (saved z hz covers))
+    exchange_write writes ready found next tj target
       made' kept' (by rw [store]; exact two)
   let S := (st.perform i).perform j
   obtain ⟨well, lit⟩ := done.1.formed h.accepts h.reads h.laws
