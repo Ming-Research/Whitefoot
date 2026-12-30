@@ -2,6 +2,7 @@ import Fixtures.FrozenBorrow
 import Fixtures.Examples
 import Whitefoot.Determinism
 import Whitefoot.ConcurrencyProof.BorrowCleanup
+import Whitefoot.SafetyProof.RowDeliveries
 import Whitefoot.OwnProofs.Overlap
 
 /-! # A retained path and a real writer [EXEC-4, PAR-1]
@@ -233,33 +234,42 @@ def closed : Env :=
 
 def initial : Machine Pt := Machine.start code
 
-theorem original : RowsNameTheirPlaces (P := Pt) code closed := by
+private theorem closedImpossible {m n : Machine Pt} {s : StepSource}
+    (reach : Reaches code closed initial m) (step : stepAt code closed m s = some n) : False := by
   have stopped {m : Machine Pt} {s : StepSource} (h : stepAt code closed initial s = some m) :
       False := by
     have no := stepAt_unexhausted h
     have yes : initial.exhausted closed = true := by decide +kernel
     exact Bool.noConfusion (yes.symm.trans no)
-  intro m n s reach _ step
   cases reach with
   | refl => exact (stopped step).elim
   | step _ _ _ _ first _ => exact (stopped first).elim
+
+theorem original : RowsNameTheirPlaces (P := Pt) code closed :=
+  fun _ _ _ reach _ step => (closedImpossible reach step).elim
 
 private def g : Frame Pt := { point := (0, 1), act := ([], 0), origin := [] }
 private def st : Strand Pt := { id := [], frames := [g], steps := 1 }
 private def ready : Machine Pt := { initial with strands := [st] }
 
-theorem opened : ¬ RowsNameTheirPlaces (P := Pt) code closed.unordered := by
-  intro localRows
+theorem openedDelivery :
+    ¬ AfterRaceFree code closed.unordered (CopiesUnnamed.Deliveries (P := Pt) code closed.unordered) := by
+  intro deliveries
   have first : stepAt code closed.unordered initial (.strand []) = some ready := by rfl
   have path : Reaches code closed.unordered initial ready := .step _ _ _ _ first (.refl _)
   have enabled : (stepBy code closed.unordered ready []).isSome = true := by decide +kernel
   obtain ⟨n, step⟩ := Option.isSome_iff_exists.mp enabled
   have free : ¬ Race ready.trace := by unfold Race; decide +kernel
-  have rows := localRows ready n (.strand []) path free step
+  have rows := deliveries ready n (.strand []) path free step
   have taken : StepTaken code closed.unordered n ready st.id := ⟨path, n, step, .refl _⟩
-  have row := rows.1 ready st g [] ready.store []
+  have row := rows.immediate ready st g [] ready.store []
     (.host "read" [] false (v g.act "r") [] (0, 2)) taken List.mem_cons_self rfl rfl rfl rfl
-  have bad : false = true := row.1
+  have bad : false = true := row
   cases bad
+
+theorem opened : ¬ RowsNameTheirPlaces (P := Pt) code closed.unordered := by
+  intro localRows
+  exact openedDelivery fun m n s reach free step =>
+    CopiesUnnamed.deliveries_of_local (localRows m n s reach free step)
 
 end Probe.OpenDelivery

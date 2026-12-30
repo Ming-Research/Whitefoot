@@ -1786,6 +1786,7 @@ import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.SafetyProof.RowDeliveries
 import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.SafetyProof.MemberOwnership
