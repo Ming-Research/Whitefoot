@@ -91,6 +91,36 @@ theorem second_test_receives {truth : Bool} {site : String} {k : Nat} {q : Arriv
 
 /-- Replacing operands keeps the conditional production. In a value
 initializer, the test is the same child of the let on both rows. -/
+private theorem original_value {x stmt v : Tree} {scope : List (String × String)}
+    (root : RootTypes.Root stmt) (moved : partMove? scope stmt = some move)
+    (kids : RowKids x stmt) (value : valueForm? move.stmt = some v) :
+    ∃ u, valueForm? stmt = some u ∧ u.prod = v.prod ∧ u.kids.find? (·.prod == "expr") = some x := by
+  have prod := Formed.partMove_prod moved
+  have kind := prod.symm.trans (RootTypes.value_right value).1
+  obtain ⟨g, shape, prods, _⟩ := let_moved root moved kind
+  rw [shape] at value
+  change (stmt.kids.map g).find? (fun k => k.prod == "value_if" || k.prod == "value_match") = some v at value
+  rw [List.find?_map] at value
+  obtain ⟨u, found, rfl⟩ := Option.map_eq_some_iff.1 value
+  have orig : valueForm? stmt = some u := by
+    simpa only [valueForm?, kind, BEq.rfl, ↓reduceIte, Function.comp_def, prods] using found
+  refine ⟨u, orig, (prods u).symm, ?_⟩
+  have is : u.prod ≠ "" := by
+    have right := (RootTypes.value_right orig).2.2
+    intro empty
+    rw [empty] at right
+    exact (by decide : "" ∉ letRights) right
+  have member := (RootTypes.value_right orig).2.1
+  clear root moved prod shape orig found
+  cases kids with
+  | lets a b c tag cs _ read _ =>
+    simp only [Tree.kids, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl <;> first | exact read | exact (is rfl).elim
+  | tests tag ks kinds _ =>
+    change tag = "let_stmt" at kind
+    simp [kind] at kinds
+  | _ => simp [Tree.prod] at kind
+
 private theorem original_test {x stmt : Tree} {scope : List (String × String)}
     (root : RootTypes.Root stmt) (moved : partMove? scope stmt = some move)
     (kids : RowKids x stmt)
@@ -107,27 +137,54 @@ private theorem original_test {x stmt : Tree} {scope : List (String × String)}
       rcases direct with kind | kind <;> simp only [rowExprs, kind] at rows <;>
         cases eq : stmt.kids.find? (·.prod == "expr") <;> simp [eq] at rows <;> simp [rows]
     rcases direct with kind | kind <;> simp [testKind?, valueForm?, kind, found]
-  have kind := prod.symm.trans (RootTypes.value_right value).1
-  obtain ⟨g, shape, prods, _⟩ := let_moved root moved kind
-  rw [shape] at value
-  change (stmt.kids.map g).find? (fun k => k.prod == "value_if" || k.prod == "value_match") = some v at value
-  rw [List.find?_map] at value
-  obtain ⟨u, found, rfl⟩ := Option.map_eq_some_iff.1 value
-  rw [prods] at is
-  have orig : valueForm? stmt = some u := by
-    simpa only [valueForm?, kind, BEq.rfl, ↓reduceIte, Function.comp_def, prods] using found
-  refine ⟨.inl (.inr (by rw [orig]; rfl)), by simp [testKind?, orig, is], ?_⟩
+  obtain ⟨u, orig, same, found⟩ := original_value root moved kids value
+  refine ⟨.inl (.inr (by rw [orig]; rfl)), by simp [testKind?, orig, same, is], ?_⟩
   rw [orig, Option.getD_some]
-  have member := (RootTypes.value_right orig).2.1
-  clear root moved prod shape orig found
-  cases kids with
-  | lets a b c tag cs _ read _ =>
-    simp only [Tree.kids, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl | rfl <;> first | exact read | cases is
-  | tests tag ks kinds _ =>
-    change tag = "let_stmt" at kind
-    simp [kind] at kinds
-  | _ => cases kind
+  exact found
+
+private theorem original_declaration {scope : List (String × String)} {stmt x cond : Tree} {dc : DeclaredCall (R.setting src)}
+    (root : RootTypes.Root stmt) (moved : partMove? scope stmt = some move)
+    (kids : RowKids x stmt) (item : (rowExprs move.stmt).head? = some cond)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc) :
+    ∃ d, declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name x = some d ∧ d.decl = dc.decl := by
+  have written := RootTypes.row_written root (e := x) (by rw [kids.rows]; exact List.mem_cons_self)
+  have head : (rowExprs move.stmt).headD x = cond := by
+    cases eq : rowExprs move.stmt <;> simp [eq] at item
+    exact item
+  exact ListCalls.moved_declaration (prm := R.params src) (sp := R.stateParams src)
+    (src := R.source src) (caller := fn.name) (dc := dc) moved kids written (by rw [head]; exact decl)
+
+/-- The rewritten scrutinee uses the original declaration and arm table.
+The held names change the operands, leaving arm indices and patterns intact. -/
+theorem second_match_table {x cond : Tree} {dc : DeclaredCall (R.setting src)}
+    (h : DescribePremises w permits src env start received)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
+    (kids : RowKids x s0.stmt) (item : (rowExprs move.stmt).head? = some cond)
+    (is : Matches move.stmt cond)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc) :
+    Matches s0.stmt x ∧ armsOf move.stmt = armsOf s0.stmt ∧
+    ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf move.stmt) dc.decl.resultTy ∧
+    ∀ v, (R.setting src).typed v dc.decl.resultTy = true →
+      SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf move.stmt) dc.decl.resultTy v := by
+  have root := RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)
+  have original : Matches s0.stmt x := by
+    have prod := Formed.partMove_prod moved
+    rcases is with ⟨kind, _⟩ | ⟨kind, _, v, value, test, _⟩
+    · have name := prod.symm.trans kind
+      refine .inl ⟨name, ?_⟩
+      have rows := kids.rows
+      simp only [rowExprs, name] at rows
+      cases eq : s0.stmt.kids.find? (·.prod == "expr") <;> simp [eq] at rows <;> simp [rows]
+    · obtain ⟨u, orig, same, found⟩ := original_value root moved kids value
+      have name := prod.symm.trans kind
+      exact .inr ⟨name, kids.form name, u, orig, same.trans test, found⟩
+  obtain ⟨d, old, same⟩ := original_declaration root moved kids item decl
+  have arms := row_arms h.reads here.mem here.stands (by rw [RootTypes.rowStmt_some moved]; exact is.testKind)
+  rw [RootTypes.rowStmt_some moved] at arms
+  refine ⟨original, arms, ?_⟩
+  rw [arms, ← same]
+  exact (operation_arm_table h.reads h.laws here.mem (here.listed h.accepts h.reads).2.2 here.stands original old).2
 
 /-- Select the local edge by the condition, then use its lifted call
 and the original machine jump to follow the rest of the execution. -/
@@ -161,12 +218,7 @@ theorem second_test_returns {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
   have root := RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)
   obtain ⟨original, kind, first⟩ := original_test root moved kids form
-  have written := RootTypes.row_written root (e := x) (by rw [kids.rows]; exact List.mem_cons_self)
-  have head : (rowExprs move.stmt).headD x = cond := by
-    cases eq : rowExprs move.stmt <;> simp [eq] at item
-    exact item
-  obtain ⟨d, old, same⟩ := ListCalls.moved_declaration (prm := R.params src) (sp := R.stateParams src)
-    (src := R.source src) (caller := fn.name) (dc := dc) moved kids written (by rw [head]; exact decl)
+  obtain ⟨d, old, same⟩ := original_declaration root moved kids item decl
   have type : dc.decl.resultTy = (R.setting src).truth := by
     rw [← same]
     exact test_type h.reads here.mem (here.listed h.accepts h.reads).2.2 here.stands original kind first old
