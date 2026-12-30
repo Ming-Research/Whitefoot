@@ -161,6 +161,25 @@ theorem whole_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     · rw [plain] at element
       cases element
 
+/-- A range's element type determines the types at all its places.
+Its base covers the elements by entry formation. Their values are
+taken from the copy in the current store, including after rebinding. -/
+theorem range_copy {entry now : Store} {base ty : σ.Ty} {mode : Option RangeMode} {p : Place}
+    {b b' : RunBase} {es keys selectors : List Place}
+    (entered : captureTyped σ base mode entry p (.range b es keys) = true)
+    (same : σ.element base = σ.element ty)
+    (there : ReferentThere σ now ty (.range b' es selectors)) :
+    (Held.range b es keys).typedPlaces base = (Held.range b' es selectors).typedPlaces ty ∧
+      ReferentThere σ now base (.range b es keys) := by
+  constructor
+  · simp only [Held.typedPlaces, same]
+  obtain ⟨_, _, nodup, _, el, element, values⟩ := there
+  refine ⟨projectRange now es, rfl, nodup, ?_, el, same.trans element, values⟩
+  simp only [captureTyped, Bool.and_eq_true] at entered
+  obtain ⟨_, _, all⟩ := (Option.any_eq_true _ _).1 entered.2
+  intro z hz
+  exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp all z hz)).1
+
 /-- Recover the typed places of the target's parent from the entry
 capture. Only the element type is needed from the entry store. -/
 private theorem parent_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}

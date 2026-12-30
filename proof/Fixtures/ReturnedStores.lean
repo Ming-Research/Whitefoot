@@ -304,7 +304,7 @@ example : ReferentThere stSetting pair arrayTy emptyRange := by
     ⟨_, rfl, List.nodup_nil, by simp, RelProbe.u64, rfl, by simp⟩
   exact (range_copy entered (show stSetting.element arrayTy = stSetting.element viewTy from rfl) now).2
 
-/-- A selector is not another element. Only the captured element
+/-- The selector supports validity. Only the captured element
 needs a typed value in the current store. -/
 example : ReferentThere stSetting pair arrayTy (.range container.run [count] [token]) := by
   have entered : captureTyped stSetting arrayTy (some .contiguous) pair container
@@ -322,7 +322,7 @@ example : ReferentThere stSetting pair arrayTy (.range container.run [count] [to
 example : ¬ ReferentThere stSetting (pair.emptied [count]) arrayTy (.range container.run [count] [token]) := by
   rintro ⟨_, _, _, _, _, _, each⟩
   obtain ⟨w, found, _⟩ := each count List.mem_cons_self
-  have gone : ownedAt (pair.emptied [count]) count = none := by decide +kernel
+  have gone : ownedAt (pair.emptied [count]) count = none := rfl
   rw [gone] at found
   cases found
 
