@@ -168,7 +168,8 @@ impl Checker<'_, '_> {
             // [SHARE-2] at most one target's state may change more than once:
             // the parts a statement changes together are one object's state. The other targets are only read, so two
             // of them may name one object and no pair of places is compared.
-            if !self.types.settles_once(state) {
+            let settles = self.types.settles_once(state);
+            if !settles {
                 if unsettled {
                     return self.types.declarations.issue_node(
                         SemanticRule::Share2,
@@ -213,7 +214,17 @@ impl Checker<'_, '_> {
             let local = block_bindings
                 .get_mut(&declaration.id())
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            local.read_only_state = read_only;
+            // Count targets by type, but judge each binding's authority at
+            // this instance, even for a sole or repeated handle [SHARE-2].
+            local.read_only_state = if read_only {
+                Some(super::super::StateRestriction::SharedRead)
+            } else if settles && !matches!(state, CheckedType::Nominal(id)
+                if self.types.nominal_module(id).is_some_and(|m| check_context.writing_module == Some(m)))
+            {
+                Some(super::super::StateRestriction::ExternalSettling)
+            } else {
+                None
+            };
             local.handle_watch.clone_from(&watch);
             watches.push(watch);
             if let Some(reference) = block_bindings
@@ -450,7 +461,7 @@ impl Checker<'_, '_> {
                 live: true,
                 loop_depth,
                 compiler_updated: false,
-                read_only_state: false,
+                read_only_state: None,
                 reference: Some(reference),
                 refinement_witnesses: Vec::new(),
                 handle_watch: None,
