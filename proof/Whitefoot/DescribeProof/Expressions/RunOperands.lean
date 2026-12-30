@@ -96,7 +96,6 @@ theorem RunOrigins.part_not_range (laws : StateLaws σ) (wf : st.WellFormed = tr
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
     cases cap : parent.capture with
     | plain => exact .inl cap
-    | element .. => exact .inr ⟨_, _, rfl⟩
     | _ => exact .inr ⟨_, _, rfl⟩
   · cases result
 
