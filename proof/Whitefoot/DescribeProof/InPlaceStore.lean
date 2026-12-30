@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.SecondOperands
 import Whitefoot.DescribeProof.Forms.HandleSlot
 import Whitefoot.DescribeProof.Forms.ReferencesHome
+import Whitefoot.DescribeProof.Forms.Returning.Aside
 import Whitefoot.DescribeProof.ReturnSlots
 import Whitefoot.DescribeProof.InPlaceScopes
 
@@ -180,6 +181,38 @@ theorem operation_store (h : DescribePremises w permits src env start received)
       (fun o no => kept.apart s g _ callers o foundZ frames no initial here.state) r hr p at_
 
 open _root_.Kernel.DescribeProof.Formed (liveEdges walkLeaves)
+
+/-- The marker for an outcome or a scrutinee is private at the cut
+immediately after the operation. Operand evaluation only removes references,
+and the plain store at this cut excludes both targets and support places in
+the reserved binding. Changing the history to the prefix history is harmless. -/
+theorem operation_spares (h : DescribePremises w permits src env start received)
+    (known : CodeKnown R src) (plain : made.Plain)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (others : OthersKeep R src env made earlier)
+    {q : SPt} {info : CallInfo (R.setting src)} {after : List (Act (R.setting src))}
+    (at_ : ArgumentsAt R src made earlier s g q first info after initial inputs a args)
+    (operands : OperandActs first) {next : Row SourcePt}
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) g.point g.act) made.store next a.store events)
+    {name : String} (reserved : name ∈ temporaryStarts) (pos : SPos) :
+    let b := { a with history := R.history src (made.afterRow s a.store events).trace }
+    b.place (binderName name pos) = some (Place.binding g.readAct (binderName name pos)) ∧
+    Spares (callContinuation (R.setting src) (initial.applyAll first) info) g.readAct b (binderName name pos) := by
+  change a.place (binderName name pos) = some (Place.binding g.readAct (binderName name pos)) ∧ _
+  refine ⟨by rw [at_.place]; exact reading_place (binder_own _ _), ?_⟩
+  obtain ⟨_, pre, formed, _⟩ := continuation_formed h.accepts h.reads known at_
+  have cov := acts_covered h.laws at_.taken here.wellFormed pre here.admits
+  have refs := eaten_references at_.taken operands cov.2
+  have before := caller_roots h.laws operands.rootless cov.1 formed
+  have clean := (prefix_plain (SiteCode.rowAt_plain h.contexts.names g.point g.act) plain.store path).2.1
+  intro y mem p atPlace v get ref
+  change a.place y.1 = some p at atPlace
+  obtain ⟨old, member, eq⟩ := before y mem
+  rw [at_.place, ← eq] at atPlace
+  have home := others.placed s g here.ready initial here.state old member p atPlace
+    (.inr ⟨v, refs p v get ref, ref⟩)
+  refine ⟨by rw [home, eq] <;> rfl, fun target inside => ?_⟩
+  exact open_root (acting_reserved reserved pos) (clean.get get target (List.mem_append.mpr inside))
 
 /-- At a listed operation the destination is the next stage of this
 activation. The operation walk fixes the value, and the shared stage rule
