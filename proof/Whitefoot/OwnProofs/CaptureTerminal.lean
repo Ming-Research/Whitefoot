@@ -14,7 +14,7 @@ theorem fixed_captures (tc : TypeCells Ty) (a : AState Ty) (v : Valuation)
     CapturesCarried tc [] a v v s act ∧ HeaderLayouts tc [] a v s rt act := by
   constructor
   · intro g _ _
-    exact ⟨fun h => by cases h, fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
+    exact ⟨fun h => (by cases h), fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
   · intro g _ _ h
     cases h
 
@@ -31,6 +31,7 @@ private theorem selected_of_located {tc : TypeCells Ty} {v : Valuation} {s : Sto
     | none => simp [he, ht] at located
     | some ts =>
       simp only [he, ht] at located
+      simp only [ht]
       obtain ⟨l, mem, both⟩ := List.any_eq_true.mp located
       exact List.any_eq_true.mpr ⟨l, mem, (Bool.and_eq_true_iff.mp both).1⟩
 
@@ -88,7 +89,7 @@ theorem terminal_captures (tc : TypeCells Ty) (a : AState Ty) (old : Valuation)
     obtain ⟨r, p, e, rfl⟩ := named g mem valid reb l hl i hi
     have h : ∃ x ∈ a.holders, x.name = g.name := ⟨g, mem, rfl⟩
     have eq := unique _ h.choose_spec.1 g mem h.choose_spec.2
-    simp only [v, ↓reduceIte, atName, dif_pos h, eq]
+    simp only [v, ↓reduceIte, atName, dite_eq_left h, eq]
   refine ⟨v, ?_, ?_⟩
   · intro g mem valid
     refine ⟨?_, fixed v same g mem⟩
@@ -102,6 +103,7 @@ theorem terminal_captures (tc : TypeCells Ty) (a : AState Ty) (old : Valuation)
       | none => simp [he, ht] at hit
       | some ts =>
         simp only [he, ht] at hit
+        simp only [ht]
         obtain ⟨l, hl, holds⟩ := List.any_eq_true.mp hit
         exact List.any_eq_true.mpr ⟨l, hl, (locHolds_congr l _ _ (agree g mem valid reb l hl)).trans holds⟩
   · intro g mem valid reb existsLoc
@@ -114,6 +116,7 @@ theorem terminal_captures (tc : TypeCells Ty) (a : AState Ty) (old : Valuation)
       | none => simp [he, ht] at hit
       | some ts =>
         simp only [he, ht] at hit
+        simp only [ht]
         obtain ⟨l, hl, holds⟩ := List.any_eq_true.mp hit
         refine List.any_eq_true.mpr ⟨l, hl, ?_⟩
         have syms := agree g mem valid reb l hl
