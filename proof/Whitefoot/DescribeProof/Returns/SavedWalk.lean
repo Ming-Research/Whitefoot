@@ -87,6 +87,43 @@ def SavedSlotWords (σ : StateSetting) (D : Place → Prop) (p : Place)
       ((∀ word, σ.measurePath el c "len" = some word → free word) ∨
         ∃ n m, σ.measure el "len" c = some n ∧ σ.measure el "len" d = some m ∧ z < n ∧ z < m)
 
+theorem saved_slots {Z : Root → Prop} {D : Place → Prop} {p : Place} {a b : Owned} {r : Path}
+    (laws : StateLaws σ) (kept : CallProof.KeptOutside Z D before after) (root : Z p.root)
+    (here : ownedAt before p = some a) (there : ownedAt after p = some b)
+    (heads : HeadsAbove a b r) (words : SavedSlotWords σ D p ty a b r) :
+    SlotsAbove σ ty a b r := by
+  intro u el c d z k leads left right element selected pre
+  have strict : u ≠ r := by
+    have le := pre.length_le
+    simp only [RelSetting.slotPath, List.length_append, List.length_singleton] at le
+    intro eq
+    rw [eq] at le
+    omega
+  have same := heads u ((List.prefix_append _ _).trans pre) strict
+  obtain ⟨d', at_, tag, count⟩ := headIn_some same left
+  have eq := Option.some.inj (at_.symm.trans right)
+  subst d'
+  have word_eq (word : Path)
+      (free : ∀ edit, D edit → edit.overlaps (p.below (u ++ word)) = false) :
+      c.at? word = d.at? word := by
+    have stable : ownedAt before (p.below (u ++ word)) = ownedAt after (p.below (u ++ word)) := by
+      unfold ownedAt
+      rw [kept.apart (q := p.below (u ++ word)) root free]
+    unfold Place.below at stable
+    rwa [ownedAt_suffix, ownedAt_suffix, here, there, Option.bind_some, Option.bind_some,
+      rel_at?_append, rel_at?_append, left, right, Option.bind_some, Option.bind_some] at stable
+  obtain ⟨support, length⟩ := words u el c d z k leads left right element selected pre
+  suffices fixed : σ.slot el c z = σ.slot el d z from fixed.symm.trans selected
+  rcases length with fixed | ⟨n, m, old, new, low, high⟩
+  · refine (laws.layout_stable el c d (.slot z) tag.symm count.symm ?_).2
+    intro word mem
+    apply word_eq
+    rcases List.mem_append.mp mem with len | layout
+    · exact fixed word (Option.mem_toList.mp len)
+    · exact support word layout
+  · exact laws.slot_within_both el c d z n m tag.symm count.symm
+      (fun word mem => word_eq word (support word mem)) old new low high
+
 /-- Recover the route using only strict ancestors. The last step can
 end at a vacant part. The slot premise concerns each actual offset,
 even when the length of the containing window has changed. -/
