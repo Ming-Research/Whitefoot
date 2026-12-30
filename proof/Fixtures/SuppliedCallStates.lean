@@ -261,6 +261,32 @@ private def suppliedAddresses : Bool := Id.run do
 
 #guard suppliedAddresses
 
+/-- The caller's creation walk and the callee's actual control must both
+use the release order of this run, even for the same specialization. -/
+private def mapCreation (order : EntryOrder) (expected : List ObjId) : Bool := Id.run do
+  let ty := Ty.prelude "ConcurrentHashMap" [shared u8]
+  let text := FirstCaseCorners.textOf [
+    "fn main(t: ConcurrentHashMap<Shared<u8>>) -> result: u8 pure {",
+    "  let cell = shared_new::<ConcurrentHashMap<Shared<u8>>>(value: move t);",
+    "  return 0_u8;", "}"]
+  let picks : List Pick := [("shared_new", [ty], [])]
+  let some l := CallForms.link text picks [] { inputs := { maps := { releases := order } } } | return false
+  let some [((caller, token), .supplied 0)] := namedCalls l.src false picks | return false
+  let some target := l.prm.target caller token | return false
+  let some (.create .shared declared) := target.object | return false
+  let value := fun n => some (Owned.agg false 1 (.full (.handle ([], n)) .nil))
+  let some v := (Owned.emptyMap 0).setAt [Layout.slots, 500] (value 1) | return false
+  let some w := v.setAt [Layout.slots, 16] (value 2) | return false
+  let a : ActId := ([], 1)
+  let store : Store := { roots := [(.binding a "value", .owned w)], acts := [a] }
+  let .ok _ _ (.create .shared actual saved dest (.resume 0)) :=
+    execRow {} (Code.rowAt l.code (.enter 0) a) store [] | return false
+  return target.name == "shared_new#0" && saved == w && dest == resultPlace a &&
+    actual saved == expected && declared w == expected
+
+#guard mapCreation {} [([], 2), ([], 1)]
+#guard mapCreation { arrange := List.reverse, perm := fun l => l.reverse_perm } [([], 1), ([], 2)]
+
 def Prog.run (p : Prog) (l : Linked) : List (Machine SourcePt) :=
   (FirstCaseCorners.picked l.code p.env 4000 (Machine.start l.code)).map machineOf
 
