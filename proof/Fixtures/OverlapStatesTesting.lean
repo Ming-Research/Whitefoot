@@ -670,4 +670,35 @@ example (tc : TypeCells Unit) :
     ReturnReads tc [body] (fun _ _ => none) {} child {} (Row.handBackEach (P := SourcePt) child owner []) :=
   .inl rfl
 
+/-- The common result control does not erase the first read or
+let a write to the child's binding stand in for the parent's. -/
+example (act : ActId) (u : Store) : execRow {} row (beforeRow act) [] ≠ .ok u [] (.ret []) := by
+  intro ran
+  have steps : HandBack.Steps child owner {} ["r"] (beforeRow act) [] u [] :=
+    (HandBack.stepsOfRun rfl (show execRow {} (Row.handBackEach (P := SourcePt) child owner ["r"])
+      (beforeRow act) [] = .ok u [] (.ret []) from ran)).2
+  cases steps with
+  | skip _ _ _ rest => cases rest
+  | put _ _ _ _ rest => cases rest
+
+example (u : Store) :
+    execRow {} row (beforeRow parent) [] ≠ .ok u
+      (reads ++ RowEvent.ofWrite (HandBack.write child "r") (Place.binding child "r") (target parent)) (.ret []) := by
+  intro wrong
+  have steps : HandBack.Steps child owner {} ["r"] (beforeRow parent) [] written events :=
+    .put (v := target parent) rfl rfl rfl rfl (.done _ _)
+  have right : execRow {} row (beforeRow parent) [] = .ok written events (.ret []) :=
+    HandBack.Steps.run rfl steps
+  have same := (RowResult.ok.inj (right.symm.trans wrong)).2.1
+  have owners := congrArg (fun es => (RowEvent.accesses es).map (fun a => a.place.root)) same
+  change [Root.binding child "r", Root.binding parent "r"] =
+    [Root.binding child "r", Root.binding child "r"] at owners
+  cases owners
+
+example (s u : Store) (es : List RowEvent) (pt : SourcePt) :
+    execRow {} row s [] ≠ .ok u es (.goto pt) := by
+  intro ran
+  have returned := shape.ends.exec ran
+  cases returned
+
 end HandBackChecks
