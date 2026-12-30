@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.MemberLayers
 import Whitefoot.SafetyProof.MemberArguments
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.ConcurrencyProof.OwedEdges
@@ -201,5 +202,104 @@ theorem formedIterationCut {code : Started SiteCode} {env : Env} {ms : Nat → M
 
 #print axioms iterationCut
 #print axioms formedIterationCut
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof StateProof StateProof.HeaderBinder StateProof.Extend StateProof.Growing StateProof.ValueActs
+
+/-- The independent header has no writes, summaries or invariant batch.
+Read both endpoints in the entering model, then supply the indexed argument
+at the version made by this header. No sequential iteration is required. -/
+theorem iterationHeaderModel {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    {witness : Witness R} {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues witness src start received run L)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {b : Counted} (counts : DescribeProof.RootTypes.Counts fn site.first h)
+    (counter : h.counted = some b) {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside)) :
+    let σ := siteStateSetting (R.code src).base.source
+    let c := soloCode (R.code src).base.params (R.code src).base.source fn
+      (site.outer ++ [.iteration site.first])
+    let clean := {h with writes := [], summaries := [], invariants := []}
+    StateLaws σ → ∀ (entering : State σ) (a : ArrivalAt σ) (w : SValuation)
+      (rl ru vl vu : String) (pl pu : Place),
+      let T := header σ (siteDerivationFor (R.code src).base.source c) entering clean
+      entering.WellFormed = true → clean.formedIn entering [] = true →
+      CountedOk entering [] clean b rl ru vl vu (σ.int 64 false) →
+      CoversUnder σ entering a w →
+      a.place rl = some pl → a.place ru = some pu →
+      a.store.get? pl = some (.owned (.int 64 false lower)) →
+      a.store.get? pu = some (.owned (.int 64 false upper)) →
+      entering.has (entryVerName b.root) = false →
+      (∀ n ∈ T.nodes, b.root ∉ n.placeRoots) →
+      (∀ r ∈ entering.roots, ∀ d, a.place r.1 = some d → (ms j).store.rootExists d.root = true) →
+      (∀ z : Int, 0 ≤ z → z < 2^64 → typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true) →
+      (es[k.index]'L.index).2.head? = some (b.root, Held.owned (.int 64 false (lower + k.index))) ∧
+      c.table.lookup {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts clean) ∧
+      c.nexts.lookup {fn := fn.name, pos := site.first, tag := "header"} = none ∧
+      ∃ model : ArrivalAt σ,
+        (b.root, b.ver) ∈ T.roots ∧
+        model.place b.root = some (.binding (y,0) b.root) ∧
+        model.store.root? (.binding (y,0) b.root) = some (.owned (.int 64 false (lower + k.index))) ∧
+        (ms (j+1)).store.root? (.binding (y,0) b.root) = some (.owned (.int 64 false (lower + k.index))) ∧
+        (∀ x, x ≠ b.root → model.place x = a.place x) ∧
+        (∀ r, r ≠ Root.binding (y,0) b.root → model.store.root? r = a.store.root? r) ∧
+        CoversUnder σ T model (({w with place := model.place} : SValuation).supply
+          [(b.value, some (.owned (.int 64 false (lower + k.index))))]) := by
+  intro σ c clean hl entering a w rl ru vl vu pl pu T hw formed ends prior
+    placeL placeU getL getU noEntry free live typed
+  obtain ⟨pi, info, _, _, table, noEdge⟩ := launchedHeader L atSite loop found lookup
+  obtain ⟨actual, here, _, _, row⟩ := sourceLaunchRow L
+  obtain rfl := Option.some.inj (here.symm.trans atSite)
+  obtain ⟨_, args⟩ := iterationAt found info loop caller row k.index L.index
+  refine ⟨?_, table, noEdge, ?_⟩
+  · simp only [args, List.head?_cons, countedRoot counts counter info]
+  let derives := siteDerivationFor (R.code src).base.source c
+  have published : T = headerValues σ derives entering clean := rfl
+  rw [published] at free ⊢
+  have hc : clean.counted = some b := counter
+  have base : headerSummaries entering clean = entering := rfl
+  have initial : CoversUnder σ (headerSummaries entering clean) a w := by
+    rw [base]
+    exact prior
+  obtain ⟨s, m, lo, hi, l, u, terms, read, unused, added, low, lv, high, uv, _⟩ :=
+    headerValues_counted hl derives hw formed hc ends initial placeL placeU getL getU
+  have kept : Kept entering s := by
+    have eq : Kept (headerSummaries entering clean) s := read.kept
+    rw [base] at eq
+    exact eq
+  have ok := headerOk_of formed
+  have wf := (headerValues_wf hl derives (wellFormed_iff.1 hw) ok).2.wellFormed
+  obtain ⟨⟨fv, _⟩, ⟨fr, _⟩, _⟩ := binder_new hl hw formed hc
+  have localRoot : ∀ e ∈ s.known, e.1 ≠ b.root := by
+    rw [kept.known]
+    exact ok.binder b hc
+  have absent : s.has (entryVerName b.root) = false := by
+    cases test : s.has (entryVerName b.root) with
+    | false => rfl
+    | true => exact absurd (noEntry.symm.trans (kept.entry _ test)) Bool.false_ne_true
+  have unchanged : ∀ n ∈ s.nodes, b.root ∉ n.placeRoots := by
+    intro n hn
+    apply free n
+    rw [added.nodes]
+    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hn)
+  have issued : ∀ r ∈ s.roots, ∀ d, a.place r.1 = some d → (ms j).store.rootExists d.root = true := by
+    rw [kept.roots]
+    exact live
+  obtain ⟨model, version, home, installed, physical, places, roots, _, covers⟩ :=
+    indexedBinder values atSite loop found hl read.wf.wellFormed wf added unused.new
+      (fresh_ne_entry fv) (fresh_ne_entry fr) localRoot absent low high lv uv read.covers
+      unchanged counts counter issued typed caller
+  exact ⟨model, version, home, installed, physical, places, roots, covers⟩
+
+#print axioms iterationHeaderModel
 
 end Kernel.MemberEntry
