@@ -414,7 +414,8 @@ theorem returnWindowKey {C : Type} [Code C P] (c : C) (before after : Store)
       · simp only [windowStrand, ite_eq_right stop, List.mem_cons] at mem
         rcases mem with rfl | old
         · have eq : g.origin = p.origin := by
-            by_contra diff
+            apply Classical.byContradiction
+            intro diff
             exact stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
           exact .inr ⟨p, ps, rfl, eq, rfl⟩
         · exact .inl (kept (List.mem_filter.mp old).1)

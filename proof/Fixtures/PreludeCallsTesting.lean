@@ -478,7 +478,8 @@ private def nestedMember (overlap : Bool) : Option Bool := do
 #guard nestedMember false == some true
 #guard nestedMember true == some true
 
-/-- A helper shortens one window and transfers its result destination
+/-- A generic machine control, independent of the source restriction to
+self-tail transfers. A helper shortens one window and transfers its result destination
 to a supplied take on the other. The receiving activation is unchanged
 by the tail transfer. Both final lengths must reach that activation. -/
 private def tailTake : Option (Owned × List WindowExtent) := do
