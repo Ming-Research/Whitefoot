@@ -6,6 +6,7 @@ import Whitefoot.LaunchKeys
 import Whitefoot.LaunchPrefix
 import Whitefoot.LaunchObservations
 import Whitefoot.LaunchHistory
+import Whitefoot.LaunchQuotients
 
 /-! # Reading a saved target at a launch [REF-1]
 
@@ -16,6 +17,20 @@ of the storage it visits. -/
 namespace FormedReferences.LaunchTargets
 
 open Kernel DerivedSites
+
+/-- Specialization cannot change a failed route into a selected one. -/
+example {σ : RelSetting} {fr : RelFrame σ} {f : Fact} (miss : ¬ f.Selected fr)
+    (c : RangeClause) (x : String) (j : Nat) :
+    ¬ (quotientInstance f c x j).Selected fr := miss
+
+example : LaunchQuotient.InRange (2 ^ 64 - 1) ∧ ¬ LaunchQuotient.InRange (2 ^ 64) := by
+  unfold LaunchQuotient.InRange
+  decide
+
+example {σ : StateSetting} {s : State σ}
+    (plain : ∀ f ∈ s.facts, rowFamily f = none) (o : Obligation) :
+    rowProblem s o = some s :=
+  LaunchQuotient.unchanged plain o
 
 /-- Both projections of the reading must use the ledger for this turn. -/
 example {c : Started SiteCode} {e : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
