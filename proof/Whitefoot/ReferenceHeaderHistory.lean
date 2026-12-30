@@ -93,6 +93,7 @@ theorem CheckedRoots.saved (ok : CheckedRoots c.code roots) (past : Followed c e
     · cases frame : rowFrame? u src with
       | none => exact ih a k
       | some f =>
+        dsimp only
         cases flow : flowOf c.code.base.params c.code.base.source f.point with
         | none => simp [ih]
         | some w => simp [rowSaved ok.outer ih flow]
