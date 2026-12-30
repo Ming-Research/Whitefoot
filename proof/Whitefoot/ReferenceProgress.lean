@@ -250,13 +250,13 @@ end Kernel
 
 namespace Kernel
 
-/-- At every enclosing member, an output of a nested site belongs to
+/-- At every strictly enclosing member, an output of a nested site belongs to
 that member's own output list. Check resolved names in the same function. -/
 def SiteCode.nestedOutputs (code : SiteCode) : Bool :=
   code.sites.all fun s => (code.base.source.fn? s.fn).any fun fn =>
     let reads := FnReads.of code.base.params code.base.source fn
     code.sites.all fun outer => outer.fn != s.fn || outer.solo.all fun parent =>
-      !parent.region.isPrefixOf s.first || s.solo.all fun child =>
+      parent.region == s.first || !parent.region.isPrefixOf s.first || s.solo.all fun child =>
         (reads.outputs child).all fun r => (reads.outputs parent).contains r
 
 /-- Source information to carry with a run member, even if it owes
@@ -270,7 +270,8 @@ theorem MemberAt.RunOrigin.parent {v : MemberAt} {code : SiteCode} {s : SourceSi
     {fn : SourceFn} {child : SoloMember} {r : String}
     (origin : v.RunOrigin code) (checked : code.nestedOutputs = true)
     (here : s ∈ code.sites) (found : code.base.source.fn? s.fn = some fn)
-    (same : v.fn = s.fn) (within : v.region <+: s.first) (member : child ∈ s.solo)
+    (same : v.fn = s.fn) (within : v.region <+: s.first) (strict : v.region ≠ s.first)
+    (member : child ∈ s.solo)
     (out : r ∈ (FnReads.of code.base.params code.base.source fn).outputs child) :
     r ∈ v.bound := by
   obtain ⟨outer, group, name, parent, listed, region, source, lookup, bound⟩ := origin
@@ -281,9 +282,73 @@ theorem MemberAt.RunOrigin.parent {v : MemberAt} {code : SiteCode} {s : SourceSi
   have part := List.all_eq_true.mp all outer group
   simp only [name, same, bne_self_eq_false, Bool.false_or] at part
   have included := List.all_eq_true.mp part parent listed
-  simp only [region, List.isPrefixOf_iff_prefix.mpr within, Bool.not_true, Bool.false_or] at included
+  have different : (v.region == s.first) = false := beq_eq_false_iff_ne.mpr strict
+  simp only [region, different, List.isPrefixOf_iff_prefix.mpr within, Bool.not_true,
+    Bool.false_or] at included
   rw [bound]
   exact List.contains_iff_mem.mp (List.all_eq_true.mp (List.all_eq_true.mp included child member) r out)
+
+/-- A preparation keeps the exclusion that siteAt checked on the
+member row. The launch row itself no longer tests the region. -/
+def SourcePt.RunPoint (pt : SourcePt) (code : SiteCode) : Prop :=
+  ∀ v, pt.inside = some v → v.RunOrigin code ∧ v.fn = pt.fn ∧ v.region <+: pt.pos ∧
+    ∀ refs, pt.caller = some (.launch none refs (some v)) → v.region ≠ pt.pos
+
+namespace SourcePt.RunPoint
+
+variable {code : SiteCode} {pt : SourcePt} {s : SourceSite}
+
+theorem enclosing (point : pt.RunPoint code) (site : code.siteAt pt = some s)
+    (form : s.form = .run) (v : MemberAt) (inside : pt.inside = some v) :
+    v.RunOrigin code ∧ v.fn = s.fn ∧ v.region <+: s.first ∧ v.region ≠ s.first := by
+  obtain ⟨origin, same, within, prepared⟩ := point v inside
+  have data := List.find?_some site
+  simp only [Bool.and_eq_true, beq_iff_eq] at data
+  rw [data.1.1, data.1.2]
+  refine ⟨origin, same, within, ?_⟩
+  have enabled := data.2
+  cases role : pt.caller with
+  | none => simp [SourcePt.inside, role] at inside
+  | some caller =>
+    cases caller with
+    | call _ => simp [SourcePt.inside, role] at inside
+    | member w =>
+      simp only [SourcePt.inside, role, Option.some.injEq] at inside
+      subst w
+      simp only [form, role, Bool.and_eq_true, bne_iff_ne, data.1.2] at enabled
+      exact enabled.2
+    | launch range refs outer =>
+      simp only [SourcePt.inside, role] at inside
+      subst outer
+      cases range with
+      | none => exact prepared refs role
+      | some _ => simp [form, role] at enabled
+
+theorem prepare (point : pt.RunPoint code) (site : code.siteAt pt = some s)
+    (form : s.form = .run) (refs : List (String × Held)) :
+    SourcePt.RunPoint {pt with caller := some (.launch none refs pt.inside)} code := by
+  intro v inside
+  change pt.inside = some v at inside
+  obtain ⟨origin, same, within, _⟩ := point v inside
+  have data := List.find?_some site
+  simp only [Bool.and_eq_true, beq_iff_eq] at data
+  refine ⟨origin, same, within, fun _ _ => ?_⟩
+  exact fun eq => (point.enclosing site form v inside).2.2.2 (eq.trans data.1.2.symm)
+
+theorem next {v : MemberAt} (origin : v.RunOrigin code) (plain : pt.caller = none) :
+    (v.next pt).RunPoint code := by
+  unfold MemberAt.next
+  split
+  · next within =>
+    rw [plain]
+    intro w inside
+    cases Option.some.inj (show some v = some w from inside)
+    exact ⟨origin, rfl, List.isPrefixOf_iff_prefix.mp within, fun _ h => by cases h⟩
+  · intro w inside
+    cases Option.some.inj (show some v = some w from inside)
+    exact ⟨origin, rfl, List.prefix_refl _, fun _ h => by cases h⟩
+
+end SourcePt.RunPoint
 
 /-- Information fixed at the actual indexed launch. The recipient is
 the starter of this launch, including when it is itself a member. -/
@@ -302,8 +367,7 @@ theorem ReferenceChecks.runOrigin {c : Started SiteCode} {env : Env} {m n : Mach
     (here : c.code.siteAt f.point = some s) (found : c.code.base.source.fn? s.fn = some fn)
     (form : s.form = .run) (source : s.solo[j]? = some (.statement s.first p))
     (info : posInfo fn p = some pi)
-    (parent : ∀ v, f.point.inside = some v →
-      v.RunOrigin c.code ∧ v.fn = s.fn ∧ v.region <+: s.first) :
+    (point : f.point.RunPoint c.code) :
     let v := runMember s.fn fn f.point.inside f.act p pi (f.point.refs.map (·.1))
     let a : ActId := (f.origin ++ [(m.counts f.origin).started + j], 0)
     v.RunOrigin c.code ∧ ∀ d, (L.step c.code m (.strand t.id) n).owed a = some d →
@@ -330,8 +394,8 @@ theorem ReferenceChecks.runOrigin {c : Started SiteCode} {env : Env} {m n : Mach
   obtain ⟨owner, _, plain⟩ := FnReads.agreesOnOutputs.direct agrees info s.fn f.point.inside
     f.act (f.origin ++ [(m.counts f.origin).started + j], 0) (f.point.refs.map (·.1)) out (by
       intro v inside
-      obtain ⟨origin, same, within⟩ := parent v inside
-      exact origin.parent nested mem found same within child out)
+      obtain ⟨origin, same, within, strict⟩ := point.enclosing here form v inside
+      exact origin.parent nested mem found same within strict child out)
   exact ⟨owner, plain⟩
 
 #print axioms ReferenceChecks.runOrigin
