@@ -18,7 +18,7 @@ variable {σ : StateSetting} {E : Env σ} {v : SValuation}
 
 /-- A write through an unmapped path stays inside aggregate parts. -/
 private theorem reaches_write {o w : Owned} {p : Path} {y : Option Owned}
-    (h : o.writeAt p y = some w) : Reaches o p := by
+    (h : o.writeAt p y = some w) : StateProof.Reaches o p := by
   obtain ⟨plain, put⟩ := writeAt_some h
   rintro q i ⟨r, eq⟩
   rw [List.append_assoc, List.singleton_append] at eq
@@ -52,7 +52,7 @@ private theorem beside_prefix {o w : Owned} {p t : Path} (h : Changed (· = p ++
 private theorem slot_leaf (laws : StateLaws σ) {L : Labels} (labels : L.Nodup) {ty : σ.Ty}
     (hs : SlotsBeside σ ty) {cs : List ChangedPlace} (ok : cs.any ChangedPlace.everyValue = false)
     {o w : Owned} {p : Path} (named : namedAt σ cs false ty (tagsTo (some o) p))
-    (reach : Reaches o p) (change : Changed (· = p) o w) {q : List PathVal}
+    (reach : StateProof.Reaches o p) (change : Changed (· = p) o w) {q : List PathVal}
     (hq : (cs.flatMap (changedShapes σ L ty)).any (·.covers (q.map PathVal.shape)) = false) :
     leaf σ L q w ty = leaf σ L q o ty := by
   obtain ⟨c, hc, _, _, eq, names⟩ := named
@@ -96,7 +96,7 @@ private theorem Base.slot_outside (B : Base E v entry now hist) {chosen old : St
     dsimp only at got
     by_cases empty : p = []
     · subst p
-      exact slot_leaf B.laws B.labels hs ok named (Reaches.nil o) (.whole rfl (.refl w)) hq
+      exact slot_leaf B.laws B.labels hs ok named (StateProof.Reaches.nil o) (.whole rfl (.refl w)) hq
     · have ne : ¬ p.isEmpty = true := fun h => empty (List.isEmpty_iff.1 h)
       rw [ite_eq_right ne] at got
       obtain ⟨_, put, eq⟩ := rel_map_some got

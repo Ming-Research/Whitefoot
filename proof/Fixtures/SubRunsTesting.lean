@@ -48,12 +48,7 @@ def behind (text : String) : Except String Bool := do
 The match proves the tag of the original scrutinee. After the write through
 `tail` and again after the join, the payload judgment asks for the tag on a
 new version of `b` when binding `x` and `last` respectively. -/
-def payloadRun :=
-  program crateDecl (lines (crate "5_u64" ++ ["let q = &b;"] ++ inPayload "q^.side"
-  (["let part = &p^[0_u64..3_u64];", "let x = &part^[0_u64..1_u64];"] ++ twice "i"
-  (["let tail = &part^[i..3_u64];", "set tail^[0_u64].left = 9_u64;", "set x = &tail^[0_u64..1_u64];"]) ++
-  ["if 0_u64 < x^.len {", "  let rest = &x^[0_u64..1_u64];", "  set rest^[0_u64].right = 5_u64;", "}",
-  "let last = &part^[1_u64..2_u64];", "set last^[0_u64].right = 4_u64;"]) ++ crateReads))
+def payloadRun := include_str "../../tests/programs/payload_subruns.wf"
 
 private def heldSites : List SPt :=
   [⟨"main", [5, 1, 2, 0, 2], 0, ""⟩, ⟨"main", [5, 1, 4], 0, ""⟩]
@@ -73,6 +68,9 @@ private def heldProblem {σ : StateSetting} (view : State σ) (base : Term) :
   guard E.sound
   return (E, g, goal, more)
 
+private def underived (problem : Der.Problem) : Bool :=
+  decide problem.WellFormed && !Der.provedBy problem
+
 /-- Make a fresh selection, even when a previously bound reference exists.
 An unreadable prefix is a failure in both positive and negative controls. -/
 private def selectsHeld {σ : StateSetting} (st : State σ) (root : String) (want : Bool) : Bool :=
@@ -85,7 +83,7 @@ private def selectsHeld {σ : StateSetting} (st : State σ) (root : String) (wan
       | [.obligation (.entails [] (.rel (.isV t false "Held")))] =>
         !want && base.beq t && (heldProblem view base).any fun (E, g, goal, more) =>
           let problem := E.problem E.st.facts [] g goal more
-          decide problem.WellFormed && !Der.provedBy problem
+          underived problem
       | _ => false
 
 /-- Write Bare to the enum itself. Either order of the two live versions must
@@ -127,7 +125,8 @@ private def frameCheck {σ : StateSetting} (st : State σ) (ver : String) (saved
     unless field == "right" && choice.any (savedParent st src) do return false
   else
     unless field == "left" && choice.isNone do return false
-  let seed : Env σ := { st, typed := [], vers := [.node ver],
+  let seed : Env σ := {
+    st, typed := [], vers := [.node ver],
     labels := [.field "side", .tag, .payload "Held" "cells", .field field] }
   let E := settleEach slotFrame seed.reached (settleEach verTr seed.reached seed)
   let .ok self := E.ver (.node ver) | return false
@@ -169,7 +168,7 @@ private def needsLocations {σ : StateSetting} (st : State σ) (root : String) :
   let cut := { E with st := { t with nodes } }
   let before := cut.problem t.facts [] g goal more
   return proves (E.problem t.facts [] g goal more) &&
-    decide before.WellFormed && !Der.provedBy before
+    underived before
 
 /-- Check the header version before the body write. At the second site,
 recover the actual input states before the join and inspect each live end. -/
