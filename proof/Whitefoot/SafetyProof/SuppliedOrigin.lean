@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.SupplySite
 import Whitefoot.SafetyProof.EntryTransfer
 import Whitefoot.CallProof.RowNodes
 import Whitefoot.DescribeProof.SuppliedEntry
@@ -226,15 +227,13 @@ def Installs (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
         Ready (history (j + 1)) s₀ f₀ ∧
         ∃ a ∈ stepArrivals (history j) (history (j + 1)), a.strand = s₀ ∧ a.frame = f₀) →
       DeclarationsAgree R src ∧
-      ∃ offset target before, ∃ info : CallInfo (R.setting src),
-        (R.params src).target g.point.fn offset = some target ∧
-        target.kind = .supplied f₀.point ∧ target.name = info.callee ∧
-        DescribeProof.CallEdges.Given (R.stateParams src) before info ∧
-        ∀ sig, DescribeProof.EntryRows.Signed R src f₀.point info sig →
+      ∃ i : Issue R src g.point g.act z.reach (history j).store ctl f₀.point,
+        ∀ sig, DescribeProof.EntryRows.Signed R src f₀.point i.info sig →
           ∃ t : EntryTransfer (R.setting src) (R.history src) (history (j + 1)) s₀ f₀ sig,
-            t.info = info ∧ DescribeProof.EntryRows.Entering ctl f₀.point t.args ∧
-            ∃ es, execRow z.reach (Code.rowAt (R.code src) g.point g.act) (history j).store [] =
-              .ok t.store es ctl
+            t.info = i.info ∧ t.args = i.args ∧ t.store = i.out ∧
+            ∃ st, ∃ a : ArrivalAt (R.setting src), ∃ inputs values, a.store = (history j).store ∧
+              ArgumentsGiven R src (history j) y g st i.before i.info a inputs
+                i.out i.events ctl t.caller values ∧ t.st = st.applyAll i.before ∧ values t.v
 
 /-- Reduce a non-source attempt to entry evidence on its own issuing
 edge. The callback sees the actual control even for an immediate attempt.
@@ -259,12 +258,12 @@ theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
   have seen := current (w := w) run laid paths placed (List.mem_of_find?_eq_some now.2.2.1) top outside
   obtain ⟨j, y, z, g, ctl, lt, edge, row, tail, site, initial⟩ := first run laid paths now seen
   obtain ⟨s₀, st₀, f₀, began, same⟩ := initial.runs
-  obtain ⟨decls, _, _, _, _, there, kind, named, given, transfer⟩ :=
+  obtain ⟨decls, i, transfer⟩ :=
     install j y z g ctl s₀ st₀ f₀ lt edge row tail site began same
       (installed edge row tail site began same)
   obtain ⟨sig, _, _, declared, entry, marked, signed⟩ :=
-    DescribeProof.EntryRows.supplied_signed decls given there kind named
-  obtain ⟨t, _, _, _⟩ := transfer sig signed
+    DescribeProof.EntryRows.supplied_signed decls i.given i.site.lookup i.site.kind i.site.named
+  obtain ⟨t, _⟩ := transfer sig signed
   exact through (w := w) (j := j) run base laid paths placed lt began now same outside
     entry marked declared t.meets
 

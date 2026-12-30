@@ -2847,6 +2847,7 @@ import Whitefoot.ConcurrencyProof.MemberComposition
 import Whitefoot.ConcurrencyProof.AttemptReplay
 import Whitefoot.ConcurrencyProof.RedirectAttempt
 import Whitefoot.SafetyProof.EntryTransfer
+import Whitefoot.SafetyProof.SupplySite
 import Whitefoot.SafetyProof.SuppliedOrigin
 
 /-!
