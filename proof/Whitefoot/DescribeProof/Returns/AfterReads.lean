@@ -61,19 +61,34 @@ theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
     (rooted : st.formalsRooted = true) (same : a.sameBut b)
     (changed : Changed (Listed ws) a.store b.store)
     (first : ∀ w ∈ ws, PhysicalApart st a w.1 w.2)
-    (checks : ∀ r ver d c ty, (r, ver) ∈ st.roots → st.formal? r = some d →
+    (crossing : ∀ r ver d c ty, (r, ver) ∈ st.roots → st.formal? r = some d →
+      a.capture d = some c → st.tyOf ver = some ty →
+      ∀ part ∈ observed st d (a.inputs d) a.entry ty
+        (captureContents (if ws.any (fun w => w.1 == r) then b.store else a.store) c),
+      ∀ z, placeOf c part.path = some z → ∀ i k, part.lookup = some (i, k) →
+      ∀ w ∈ ws, w.1 ≠ r → w.2.covers z = true →
+        w.2 = z ∧ lengthAdmits (ownedAt a.store z) i = lengthAdmits (ownedAt b.store z) i)
+    (separate : ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1)
+    (written : ∀ r ver d c ty, (r, ver) ∈ st.roots →
+      st.formal? r = some d → a.capture d = some c → st.tyOf ver = some ty →
+      (∃ y ∈ ws, y.1 = r) →
+      ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents b.store c), ∀ z,
+        placeOf c part.path = some z → part.lookup = none →
+        (∃ y ∈ ws, y.1 = r ∧ y.2.covers z = true) ∨
+        ∃ old ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c),
+          placeOf c old.path = some z ∧ old.lookup = none ∧ old.prefixOnly = part.prefixOnly) :
+    (∀ w ∈ ws, PhysicalApart st b w.1 w.2) ∧ lookupsKept st a b ws = true := by
+  have checks : ∀ r ver d c ty, (r, ver) ∈ st.roots → st.formal? r = some d →
       a.capture d = some c → st.tyOf ver = some ty →
       ∀ part ∈ observed st d (a.inputs d) a.entry ty
         (captureContents (if ws.any (fun w => w.1 == r) then b.store else a.store) c),
       ∀ z, placeOf c part.path = some z → part.lookup.isSome = true →
       (∀ w ∈ ws, w.1 = r → w.2.covers z ≠ true) →
-      partAlike (captureContents a.store c) (captureContents b.store c) part = true)
-    (written : ∀ w ∈ ws, ∀ r ver d c ty, (r, ver) ∈ st.roots → w.1 ≠ r →
-      st.formal? r = some d → a.capture d = some c → st.tyOf ver = some ty →
-      (∃ y ∈ ws, y.1 = r) →
-      ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents b.store c), ∀ z,
-        placeOf c part.path = some z → part.lookup = none → PartApart w.2 z part) :
-    (∀ w ∈ ws, PhysicalApart st b w.1 w.2) ∧ lookupsKept st a b ws = true := by
+      partAlike (captureContents a.store c) (captureContents b.store c) part = true := by
+    intro r ver d c ty mem hd cap ht part hp z hz marked off
+    obtain ⟨⟨i, k⟩, hl⟩ := Option.isSome_iff_exists.mp marked
+    exact lookup_at_word changed hz hl fun w hw over =>
+      crossing r ver d c ty mem hd cap ht part hp z hz i k hl w hw (fun eq => off w hw eq over) over
   have stable (r ver d c ty) (mem : (r, ver) ∈ st.roots) (hd : st.formal? r = some d)
       (cap : a.capture d = some c) (ht : st.tyOf ver = some ty) (off : ∀ w ∈ ws, w.1 ≠ r) :=
     unwritten_observed (b := b) laws cov rooted changed first mem hd cap ht off (by
@@ -94,7 +109,13 @@ theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
       unfold ArrivalAt.inputs at hp
       rw [same.1, same.2.1] at hp
       by_cases mine : ∃ y ∈ ws, y.1 = r
-      · exact written w hw r ver d c ty mem ne hd cap ht mine part hp z hz hl
+      · rcases written r ver d c ty mem hd cap ht mine part hp z hz hl with
+          ⟨y, hy, root, over⟩ | ⟨old, seen, loc, plain, prefixEq⟩
+        · exact apart_below_write separate hw hy (by rw [root]; exact ne) over
+        · have before := (first w hw).formal mem ne hd cap ht old seen z loc plain
+          unfold PartApart at before ⊢
+          rw [prefixEq] at before
+          exact before
       have eq := stable r ver d c ty mem hd cap ht fun y hy e => mine ⟨y, hy, e⟩
       refine (first w hw).formal mem ne hd cap ht part ?_ z hz hl
       rw [← eq]
@@ -145,11 +166,6 @@ theorem empty_lookups (laws : StateLaws σ) (cov : CoversUnder σ st a u)
     lookupsKept st a b [] = true := by
   have changed : Changed (Listed []) a.store b.store :=
     changed_at_return (fun p _ => outside p) (by simp)
-  refine (after_reads laws cov rooted same changed (by simp) ?_ ?_).2
-  · intro r ver d c ty _ _ _ _ part _ z _ marked _
-    rw [captureContents_agree (s := b.store) (t := a.store) c (fun p _ => outside p)]
-    obtain ⟨⟨i, k⟩, eq⟩ := Option.isSome_iff_exists.mp marked
-    simp [partAlike, eq]
-  · simp
+  exact (after_reads laws cov rooted same changed (by simp) (by simp) (by simp) (by simp)).2
 
 end Kernel.DescribeProof.Returns
