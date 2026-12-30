@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.EntryArguments
+import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.SafetyProof.SelectedLanding
 
 /-! # Comparing host references at the calling turn
@@ -72,7 +73,7 @@ theorem captures_before {σ : StateSetting} {sig : EntrySig σ} {info : CallInfo
     have mem : (e.name, e.ty, true) ∈ sig.params := by
       rw [← order]
       simp only [CallInfo.sig, ← ret.1, List.map_map, Function.comp_def]
-      exact List.mem_map.mpr ⟨e, he, by rw [ref]; rfl⟩
+      exact List.mem_map.mpr ⟨e, he, by simp [ref]⟩
     obtain ⟨other, _, _, found, _, cap, _⟩ := captured e.name e.ty mem ty ref
     have eq : other = e := eq_of_name (·.name) (List.nodup_cons.mp ret.2.1).2
       (List.mem_of_find?_eq_some found) he (eq_of_beq (List.find?_some found))
@@ -106,5 +107,37 @@ theorem compared_at_arguments {T K : Type} [DecidableEq T] [TypeSys T] [Contract
   unfold comparedApart at checked ⊢
   rw [← moves]
   exact checked
+
+/-- The call signature omits the range table. Transfer the comparison
+using the actual declaration and the clauses of its reference parameters. -/
+theorem compared_signature {R : Reader} {src : SourceProgram} {t : CallTarget}
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {d : DeclaredFn (R.setting src)} {info : CallInfo (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {store : Store}
+    {host : HostFn} {names : List String}
+    (agree : DeclarationAgrees R src t sig ty written d) (kind : t.kind = .host host names false)
+    (callee : info.callee = t.name) (contract : info.contract = d.contract) (ctx : info.ctx = d.ctx)
+    (clauses : ParameterClausesAgree sig d)
+    (checked : comparedApart (R.setting src) sig store params = true) :
+    comparedApart (R.setting src) info.sig store params [] = true := by
+  have order : info.sig.params = sig.params := by
+    unfold CallInfo.sig
+    simp only [ctx, agree.types, List.map_map]
+    refine (List.map_congr_left fun p hp => ?_).trans (List.map_id sig.params)
+    show (p.1, p.2.1, ((R.setting src).referent p.2.1).isSome) = p
+    rw [agree.referents p hp]
+  have same : info.contract = sig.contract := by
+    rw [contract, agree.contract, (agree.host host names false kind).2.1]
+    simp [Contract.promising]
+  unfold comparedApart at checked ⊢
+  rw [Returns.comparison_signature (other := info.sig) agree.formed order
+    (callee.trans agree.name.symm) same]
+  · exact checked
+  · rintro ⟨x, ty, ref⟩ mem flag k member
+    change ref = true at flag
+    subst ref
+    change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
+    rw [ctx]
+    exact clauses x ty mem k member
 
 end Kernel.DescribeProof.HostCalls
