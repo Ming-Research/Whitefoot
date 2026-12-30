@@ -3017,7 +3017,7 @@ fn target_layout_qualifies_both_the_outer_type_and_its_argument() {
         CompilerLimits::default(),
     ).unwrap();
     let records: &[(&str, &[u8])] = &[
-        ("data/module.wfm", b"public struct Packet {\n  byte: u8;\n}\n\npublic struct Giant<T: drop> {\n  words: Array<u64, 1152921504606846976>;\n}\n"),
+        ("data/module.wfm", b"public struct Packet {\n  public byte: u8;\n}\n\npublic struct Giant<T: drop> {\n  public words: Array<u64, 1152921504606846976>;\n}\n"),
         ("module.wfm", ROOT_INTERFACE),
         ("main.wf", b"fn main() -> status: std::process::ExitStatus pure {\n  let cells = box_slots_new::<pkg::data::Giant<pkg::data::Packet>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}\n"),
     ];
