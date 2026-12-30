@@ -1008,6 +1008,10 @@ private def capturedLayout (ty : ChapterSettingCases.σ.Ty) (walks : Bool) : Boo
     (if walks then actual == some (.owned u) else actual.isNone)
 
 #guard capturedLayout (.owned (.run false slotsT)) true
+#guard capturedLayout (.owned (.run true slotsT)) true
+#guard (ChapterSettingCases.σ.listedLayout (.owned (.run false slotsT))).isSome
+#guard (ChapterSettingCases.σ.listedLayout (.owned (.run true slotsT))).isSome
+#guard (ChapterSettingCases.σ.listedLayout (.owned (Ty.prelude "Slots" [slotsT]))).isNone
 #guard capturedLayout (.owned (Ty.prelude "Slots" [slotsT])) false
 
 /-- Compare a version with the store through a length-only row and through
