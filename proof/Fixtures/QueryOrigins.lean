@@ -258,12 +258,14 @@ example : generated rangeCells yes (afterSwap (.index "small" 0)) 0 (.ltLen 0 ot
   decide +kernel
 
 example : exchangedIndex.asks rangeCells yes (.ltLen 0 other) := by
-  refine ⟨⟨_, rfl, ?_⟩, ⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
+  refine ⟨⟨entryState swapped, by decide +kernel, ?_⟩,
+    ⟨entryState swapped, by decide +kernel, ?_⟩, rfl, by decide +kernel⟩
   · exact Or.inl (by decide +kernel)
   · exact Or.inl ⟨rfl, Or.inr (by decide +kernel)⟩
 
 example : exchangedRange.asks rangeCells yes (.leLen 1 other) := by
-  refine ⟨⟨_, rfl, ?_⟩, ⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
+  refine ⟨⟨entryState swapped, by decide +kernel, ?_⟩,
+    ⟨entryState swapped, by decide +kernel, ?_⟩, rfl, by decide +kernel⟩
   · exact Or.inl (by decide +kernel)
   · exact Or.inl ⟨rfl, Or.inr (by decide +kernel)⟩
 
