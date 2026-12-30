@@ -46,8 +46,8 @@ private theorem slot_ran {sub : Subscript} {p : Place} {i : Nat} {k : Place → 
 uses, including further subscript expressions inside that atom. -/
 def AtomWords (Q : Type) (r : StrandReach) (prm : RowParams) (src : Source)
     (act : ActId) (rd : ActReads σ) (fuel : Nat) : Prop :=
-  ∀ name depth ak as x, atomActs rd name depth (.node "atom" ak) = some (as, x) →
-    ∀ s u es h, Walks (Q := Q) r s (withAtom prm src act rd.names fuel (.node "atom" ak))
+  ∀ name depth a as x, atomActs rd name depth a = some (as, x) →
+    ∀ s u es h, Walks (Q := Q) r s (withAtom prm src act rd.names fuel a)
       (.gives u es h) → (∃ z, h = .owned (.int 64 false z)) → ExchangeWords act s u as
 
 private theorem run_ran {sub : Option Subscript} {base : Held} {lo hi : Int} {k : Held → Row Q}
@@ -82,12 +82,12 @@ private theorem run_ran {sub : Option Subscript} {base : Held} {lo hi : Int} {k 
 /-- Keep the lower endpoint across the upper endpoint's moves.
 Reading a ring's head and capacity adds events after both walks. -/
 theorem endpoints {fuel : Nat} (atoms : AtomWords Q r prm src act rd fuel)
-    {lower upper : List Tree} {ls us : List (Act σ)} {left right i j : String} {fl fu : Nat}
-    (one : atomActs rd left fl (.node "atom" lower) = some (ls, i))
-    (two : atomActs rd right fu (.node "atom" upper) = some (us, j))
+    {lower upper : Tree} {ls us : List (Act σ)} {left right i j : String} {fl fu : Nat}
+    (one : atomActs rd left fl lower = some (ls, i))
+    (two : atomActs rd right fu upper = some (us, j))
     {sub : Option Subscript} {base : Held} {k : Held → Row Q}
-    (ok : execRow r (withAtom prm src act rd.names fuel (.node "atom" lower) fun lo =>
-      withAtom prm src act rd.names fuel (.node "atom" upper) fun hi =>
+    (ok : execRow r (withAtom prm src act rd.names fuel lower fun lo =>
+      withAtom prm src act rd.names fuel upper fun hi =>
         withRun sub base lo hi k) s acc = .ok t evs c) :
     ∃ u run more, ExchangeWords act s u (ls ++ us) ∧ execRow r (k run) u more = .ok t evs c := by
   obtain ⟨mid, first, lo, low, next⟩ := atom_ran (rd := rd) ok
