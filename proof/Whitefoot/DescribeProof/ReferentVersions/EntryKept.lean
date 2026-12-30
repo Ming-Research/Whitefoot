@@ -117,13 +117,6 @@ theorem unplaced_kept {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ
     obtain ⟨entry, _, place⟩ := FormsProof.act_keeps one
     refine ⟨⟨v, holds⟩, entry'.trans entry, fun r none_ => ?_⟩
     exact (place' r fun x hx => none_ x (List.mem_cons_of_mem _ hx)).trans (place r (none_ act List.mem_cons_self))
-  | known st act acts a a' a'' prior y g out val here rest ih =>
-    obtain ⟨⟨w, from_⟩, entry', place'⟩ := ih some_
-    obtain ⟨v, holds, covers, _⟩ := FormsProof.fromAct_keeps from_.1
-    obtain ⟨batch, _, one, _⟩ := here v holds covers
-    obtain ⟨entry, _, place⟩ := FormsProof.act_keeps one
-    refine ⟨⟨v, holds⟩, entry'.trans entry, fun r none_ => ?_⟩
-    exact (place' r fun x hx => none_ x (List.mem_cons_of_mem _ hx)).trans (place r (none_ act List.mem_cons_self))
 
 end States
 

@@ -64,14 +64,6 @@ theorem EntryAt.acts (h : EntryAt st a prior params) (laws : StateLaws σ)
     obtain ⟨v, before, covered, kept⟩ := fromAct_keeps (from_one first u from_)
     obtain ⟨nodes, after⟩ := Identities.acts_ok laws acts _ next formed.2
     exact ((h.here v before covered).kept well next sub kept).kept next after nodes keeps
-  | known st act acts a a' b inputs _ _ out _ _ rest =>
-    intro _ _ _ w held _
-    simp only [State.actsFormed, Bool.and_eq_true] at formed
-    obtain ⟨sub, next⟩ := Identities.perform_ok laws well formed.1
-    obtain ⟨u, from_, keeps⟩ := Identities.acts_keep laws rest next formed.2 w held
-    obtain ⟨v, before, covered, kept⟩ := fromAct_keeps from_.1
-    obtain ⟨nodes, after⟩ := Identities.acts_ok laws acts _ next formed.2
-    exact ((h.here v before covered).kept well next sub kept).kept next after nodes keeps
 
 theorem EntryAt.call (h : EntryAt st a prior params) (laws : StateLaws σ)
     {info : CallInfo σ} (well : st.WellFormed = true) (formed : info.formedIn st = true)
