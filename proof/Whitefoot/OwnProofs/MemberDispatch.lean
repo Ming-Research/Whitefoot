@@ -101,7 +101,7 @@ theorem simulateGroups (limit : NoneTaken last)
   have running : Launch.Running R.code R.env u t f rest store events ctl :=
     ⟨runs.2.1, runs.2.2.1, active, ready, runs.2.2.2.1, runs.2.2.2.2.1, frames, ran⟩
   rcases checks t.id t f rest runs frames with
-    ⟨fn, j, c, _, node, found, body, ok⟩ | ⟨below, tail, rfl, ends⟩
+    ⟨fn, j, c, _, node, found, body, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
   · have top := atNode (by rw [found]; simp)
     rw [ran] at ok
     obtain ⟨seen, read, _⟩ := checked_control ok
@@ -134,5 +134,12 @@ theorem simulateGroups (limit : NoneTaken last)
     rw [endRow] at ran
     cases ran
     exact retire u t v start timed finish after f below tail running (expose below tail rfl ends) ends
+  · obtain ⟨kind, one⟩ := lib.ends ran
+    have top : speaks R.nodeOf f rest := .inl lib.own
+    have checked : SingleControl R.nodeOf f rest ctl := SingleControl.of_supplied lib.own kind one
+    obtain ⟨entry, continues⟩ := points store events ctl ran
+    refine .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ?_⟩)
+    exact row_scheduled R.nodeOf timed runs frames active ready top ran (no_extra R runs frames ran checked)
+      (same_checked _ _ _ _ _ _ _ _ _ top checked entry continues)
 
 end Kernel.InOrder

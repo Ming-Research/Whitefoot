@@ -85,7 +85,7 @@ theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
     have stand := (stood st (List.mem_of_find?_eq_some running.2.2.1)).1
     rw [frames] at stand
     exact .inl ⟨fn, j, c, a, node, at_, inBody, checked_of_read R.code stand inBody ok⟩
-  · exact .inr ends
+  · exact .inr (.inl ends)
 
 theorem points_of_read {u : Machine P}
     (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : PointsRead R u := by
@@ -342,7 +342,7 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles 
   have both := keep u s st f fn j store evs ctl ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) row
   have same : (control f.point (saved R.nodeOf f rest) ctl).carriedHandles = ctl.carriedHandles := by
     rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
-      ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+      ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
     · rw [row] at ok
       obtain ⟨_, read, _⟩ := checked_control ok
       cases ctl with
@@ -369,6 +369,7 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles 
           · contradiction
       | _ => rfl
     · exact (ends_silent k.top ends).elim
+    · cases lib.absent.symm.trans (k.node.symm.trans at_)
   rw [same, k.act]
   exact both
 
@@ -410,13 +411,14 @@ theorem Ordered.copies (h : Ordered R sizes last) (copies : ReturnedCopiesOwnNot
   have at' := k.node.symm.trans at_
   have here : f.readAct = f.act := by
     rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
-      ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+      ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
     · rw [row] at ok
       obtain ⟨_, read, _⟩ := checked_control ok
       apply Classical.byContradiction
       intro diff
       simp [MemberControl.read, beq_eq_false_iff_ne.mpr diff] at read
     · exact (ends_silent k.top ends).elim
+    · exact lib.own
   rw [k.act, here] at held
   exact copies u s st f fn j b store evs rs ⟨k.running, h.untaken p⟩ at' body row x ty value decl held
 

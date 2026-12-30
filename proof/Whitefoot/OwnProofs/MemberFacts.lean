@@ -742,10 +742,11 @@ theorem facts_of_runs
       ⟨reach, live, strand?_of_nodup (distinct_of_reaches reach).strands mem, pending, md, rest, frames⟩
     have top : ∀ {sizes : Extra}, Ordered R sizes last → speaks R.nodeOf f rest := by
       intro sizes h
-      rcases h.rows last reach (.refl _) limit st.id st f rest running frames with ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
+      rcases h.rows last reach (.refl _) limit st.id st f rest running frames with ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩ | lib
       · exact h.speaks_at h.passed_last running frames (by rw [at_]; simp)
       · rw [(MemberControl.handover ends).1] at row
         cases row
+      · exact .inl lib.own
     have typed : ∀ {sizes : Extra}, Ordered R sizes last → last.walks.any (·.1 == o) = true ∧
         ∀ t, (inOrder R sizes last).CreatedAs (project (ofExtra sizes) R.nodeOf last) o t →
           beginAtType R.tc R.prog R.nodeOf (readFrames R.nodeOf st.frames) { f with act := f.readAct } after o t = true := by
