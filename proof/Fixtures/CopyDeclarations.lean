@@ -59,4 +59,19 @@ example : ¬ CopySelection table (atCopy vacant) (part []) none none := by
   rintro ⟨_, _, _, eq, _⟩
   cases eq
 
+
+/-- Only the endpoints have to identify a live activation. There is no
+requirement that the store still hold the identity element. -/
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p i j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {pc : SourcePt} {y : StrandId} {k : MemberKey}
+    {rootTy : Machine SourcePt → Root → Option Ty}
+    {declared : Machine SourcePt → Root → Ty → Prop}
+    (run : RunTo c env ms p) (live : LiveRootTypes c env rootTy declared)
+    (L : MemberLaunch c env ms p i st g es cs pc y k)
+    (ij : i < j) (jp : j ≤ p) (present : (y,0) ∈ (ms j).store.acts)
+    (born : declared (ms (i+1)) (copyPlace (y,0) 0).root Ty.u64) :
+    rootTy (ms j) (copyPlace (y,0) 0).root = some Ty.u64 :=
+  L.keepBindingType run live ij jp present born
+
 end MemberProbe.CopyDeclarations
