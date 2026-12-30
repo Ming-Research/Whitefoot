@@ -665,12 +665,18 @@ fn repeated_state_order_ledger_and_receipts_stay_shared() {
         let (again, reused) = kept.check(&source);
         again.expect("the repeated check accepts");
         assert!(reused > 0 && kept.missed.lock().unwrap().is_empty());
+        let changed = repeated_leaf(depth, "u16", body);
+        kept.check(&changed).0.expect("the changed state checks");
+        assert!(!kept.missed.lock().unwrap().is_empty(), "the changed instance needs a new analysis");
         work
     });
     for (before, after) in [
         (small.atomic_nodes, large.atomic_nodes),
         (small.atomic_bytes, large.atomic_bytes),
+        (small.ledger_nodes, large.ledger_nodes),
+        (small.ledger_intermediate, large.ledger_intermediate),
         (small.ledger_bytes, large.ledger_bytes),
+        (small.receipt_nodes, large.receipt_nodes),
         (small.receipt_bytes, large.receipt_bytes),
     ] {
         assert!(before > 0 && after > 0 && after <= 3 * before, "{small:?} {large:?}");
@@ -693,7 +699,11 @@ fn repeated_frozen_content_reports_only_the_first_forbidden_path() {
         assert_eq!(cited, "T");
         let text = failure.to_string();
         assert!(text.contains("Pair<") && text.contains(&".left".repeat(depth)), "{text}");
-        [accepted.frozen_visits, refused.frozen_visits, refused.path_bytes, text.len()]
+        assert_eq!(accepted.path_intermediate, 0);
+        [
+            accepted.frozen_visits, refused.frozen_visits, refused.path_bytes,
+            refused.path_nodes, refused.path_intermediate, text.len(),
+        ]
     });
     for (before, after) in small.into_iter().zip(large) {
         assert!(before > 0 && after > 0 && after <= 3 * before, "{small:?} {large:?}");

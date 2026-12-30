@@ -239,9 +239,15 @@ impl Checker<'_, '_> {
                 node_path,
                 ledger_name: declaration.spelling().to_owned(),
                 ledger_state: {
+                    #[cfg(test)]
+                    let (nodes, bytes) = crate::semantic::instance_work::display_work();
                     let name = self.types.checked_type_name(state)?;
                     #[cfg(test)]
-                    crate::semantic::instance_work::add(|c| c.ledger_bytes += name.len());
+                    crate::semantic::instance_work::add(|c| {
+                        c.ledger_bytes += name.len();
+                        c.ledger_nodes += c.diagnostic - nodes;
+                        c.ledger_intermediate += c.display_bytes - bytes;
+                    });
                     name
                 },
                 binding,

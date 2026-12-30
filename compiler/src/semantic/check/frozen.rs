@@ -159,7 +159,14 @@ impl TypeContext<'_> {
             path.truncate(depth);
             path.push(step);
             if stops(self, ty)? {
+                #[cfg(test)]
+                let (nodes, bytes) = super::instance_work::display_work();
                 let mut text = self.checked_type_name(root)?;
+                #[cfg(test)]
+                super::instance_work::add(|c| {
+                    c.path_nodes += c.diagnostic - nodes;
+                    c.path_intermediate += c.display_bytes - bytes;
+                });
                 for step in path {
                     match step {
                         Step::Root => {}

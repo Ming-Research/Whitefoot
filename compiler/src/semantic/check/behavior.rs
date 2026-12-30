@@ -1875,7 +1875,13 @@ pub(crate) mod counted {
         pub(crate) atomic_bytes: usize,
         pub(crate) ledger_bytes: usize,
         pub(crate) receipt_bytes: usize,
-
+        pub(crate) receipt_nodes: usize,
+        pub(crate) ledger_nodes: usize,
+        pub(crate) ledger_intermediate: usize,
+        pub(crate) path_nodes: usize,
+        pub(crate) path_intermediate: usize,
+        pub(crate) recorder_nodes: usize,
+        pub(crate) recorder_bytes: usize,
     }
 
     thread_local! {
@@ -1886,6 +1892,11 @@ pub(crate) mod counted {
         let mut counts = COUNTS.get();
         change(&mut counts);
         COUNTS.set(counts);
+    }
+
+    pub(crate) fn display_work() -> (usize, usize) {
+        let counts = COUNTS.get();
+        (counts.diagnostic, counts.display_bytes)
     }
 
     pub(crate) fn take() -> Counts {

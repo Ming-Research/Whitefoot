@@ -727,7 +727,7 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             #[cfg(test)]
-            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            judged::record(*id, self.types)?;
             // [PROV-6] a type parameter written with no bound is linear at
             // the symbolic instance its function is checked at.
             let part =
@@ -789,7 +789,7 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             #[cfg(test)]
-            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            judged::record(*id, self.types)?;
             let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
                 .as_ref()
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
@@ -2238,15 +2238,25 @@ impl<'unit> TypeContext<'unit> {
 /// judge.
 #[cfg(test)]
 pub(in crate::semantic) mod judged {
-    use super::NominalId;
+    use super::{CheckStop, CheckedType, NominalId, TypeContext};
+    use crate::semantic::instance_work;
     use std::cell::RefCell;
 
     thread_local! {
         static JUDGED: RefCell<Vec<(NominalId, String)>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub(in crate::semantic) fn record(instance: NominalId, name: String) {
+    pub(super) fn record(instance: NominalId, types: &TypeContext<'_>) -> Result<(), CheckStop> {
+        let (nodes, bytes) = instance_work::display_work();
+        let name = types.checked_type_name(CheckedType::Nominal(instance))?;
+        instance_work::add(|c| {
+            c.recorder_nodes += c.diagnostic - nodes;
+            c.recorder_bytes += c.display_bytes - bytes;
+            c.diagnostic = nodes;
+            c.display_bytes = bytes;
+        });
         JUDGED.with(|judged| judged.borrow_mut().push((instance, name)));
+        Ok(())
     }
 
     /// Every judgment recorded on this thread since the last call.

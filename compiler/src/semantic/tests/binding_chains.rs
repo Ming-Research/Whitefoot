@@ -260,7 +260,14 @@ fn repeated_type_arguments_share_identity_work() {
         instance_work::take()
     });
     let [short, long] = counts;
-    assert!(short.identity_bytes > 0 && long.identity_bytes <= 3 * short.identity_bytes, "{counts:?}");
+    for (before, after) in [
+        (short.identity_bytes, long.identity_bytes),
+        (short.concrete, long.concrete),
+        (short.ordered, long.ordered),
+        (short.written, long.written),
+    ] {
+        assert!(before > 0 && after > 0 && after <= 3 * before, "{counts:?}");
+    }
 }
 
 #[test]

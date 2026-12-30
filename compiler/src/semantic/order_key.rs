@@ -55,6 +55,8 @@ impl fmt::Debug for OrderKey<String> {
         let mut list = f.debug_list();
         let mut index = 0;
         while let Some(&node) = nodes.get(index) {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.receipt_nodes += 1);
             let mut edges = Vec::with_capacity(node.children.len());
             for (at, child) in &node.children {
                 let id = ids.entry(Arc::as_ptr(child)).or_insert_with(|| {
