@@ -1,3 +1,4 @@
+import Whitefoot.MemberSteps
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.MemberRestrict
@@ -354,6 +355,50 @@ theorem PreparedReads.atRun {b : Started SiteCode} {env : Env}
 
 #print axioms PreparedReads.atRun
 
+/-- The source lookup must name this home's image. Recover the
+physical value, including range base and selectors, before the row runs. -/
+theorem PreparedReads.atSource {b : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {n : Nat} {id : StrandId}
+    {st : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunTo b env ms n) (frame : OrderedFrame b env (ms n) id st f)
+    (straight : Reaches b env (Machine.start b) (ms n) → NoneTaken (ms n) →
+      ∀ strand ∈ (ms n).strands, strand.reach.redirect = [])
+    (homes : ∀ x ∈ names, ∃ g ∈ st.frames, g.act = homeIn f.point.inside f.act x)
+    (mapped : ∀ x ∈ names, viewNames (ms n).running
+      (.binding (homeIn f.point.inside f.act x) x) = .binding f.readAct x)
+    (bound : ∀ x ∈ names, ∃ v, (ms n).asSource.store.root? (.binding f.readAct x) = some v ∧
+      v.targets.isSome = true) :
+    ∃ values, PreparedReads st.reach (ms n).store (homeIn f.point.inside f.act) names values ∧
+      ∀ x ∈ names, (ms n).asSource.store.root? (.binding f.readAct x) =
+        some ((values x).renamed (viewNames (ms n).running)) := by
+  let root := fun x => Root.binding (homeIn f.point.inside f.act x) x
+  let values := fun x => ((ms n).store.root? (root x)).getD (.ref (Place.binding f.act x))
+  have actual : ∀ x ∈ names, (ms n).store.root? (root x) = some (values x) ∧
+      (values x).targets.isSome = true ∧
+      (ms n).asSource.store.root? (.binding f.readAct x) =
+        some ((values x).renamed (viewNames (ms n).running)) := by
+    intro x hx
+    have eq : (ms n).asSource.store.root? (.binding f.readAct x) =
+        ((ms n).store.root? (root x)).map (Held.renamed (viewNames (ms n).running)) := by
+      rw [← mapped x hx]
+      exact Store.root?_renamed (viewNames_injective _) _ _
+    obtain ⟨v, hit, ref⟩ := bound x hx
+    rw [eq] at hit
+    obtain ⟨w, get, same⟩ := Option.map_eq_some_iff.mp hit
+    have val : values x = w := by simp [values, get]
+    rw [val, eq, get]
+    refine ⟨rfl, ?_, rfl⟩
+    rw [← same] at ref
+    cases w <;> exact ref
+  obtain ⟨fs, top⟩ := frame.1.2.2.2.2.2
+  have checked := PreparedReads.atRun (names := names) (value := values)
+    run (Nat.le_refl n) frame.2 frame.1.2.2.1 top straight
+    (by rw [← top]; exact homes) (fun x hx => (actual x hx).1)
+    (fun x hx => (actual x hx).2.1)
+  exact ⟨values, checked.2, fun x hx => (actual x hx).2.2⟩
+
+#print axioms PreparedReads.atSource
+
 /-- Recover the inputs of a later site after removing the member. A
 skipped name must already have an outer value. Names outside the
 hand-back list retain their old lookup. -/
@@ -521,11 +566,17 @@ theorem preparationsOfPrefixes {R : Reader} {src : SourceProgram} {env : Env}
       w.nodeOf f.point = some (fn, j) →
       nodeAt? (R.cells src) (R.bodies src) (R.answers src) fn j = some (c, a, node) →
       c.body.matchesPreparation ((R.code src).preparationNames f.point) node.evs = true)
+    (straight : ∀ m, Reaches (R.started src start received) env
+      (Machine.start (R.started src start received)) m → NoneTaken m →
+      ∀ strand ∈ m.strands, strand.reach.redirect = [])
     (inputs : ∀ ms n s st f names,
       RunTo (R.started src start received) env ms n →
       OrderedFrame (R.started src start received) env (ms n) s st f →
       (R.code src).preparationNames f.point = some names →
-      ∃ values, PreparedReads st.reach (ms n).store (homeIn f.point.inside f.act) names values) :
+      ∀ x ∈ names,
+        (∃ g ∈ st.frames, g.act = homeIn f.point.inside f.act x) ∧
+        viewNames (ms n).running (.binding (homeIn f.point.inside f.act x) x) = .binding f.readAct x ∧
+        ∃ v, (ms n).asSource.store.root? (.binding f.readAct x) = some v ∧ v.targets.isSome = true) :
     PreparationRows (w.realized src env start received) := by
   intro m s st f fn j c a node frame selected found
   have role := roles m s st f fn j c a node frame selected found
@@ -537,7 +588,10 @@ theorem preparationsOfPrefixes {R : Reader} {src : SourceProgram} {env : Env}
     obtain ⟨prior, execution⟩ := ReadyArrivalsProof.execution_of_reaches frame.1.1
     obtain ⟨ms, run, eq, _⟩ := PrefixInduction.indexed execution
     subst m
-    obtain ⟨values, reads⟩ := inputs ms prior.length s st f names run frame prep
+    have atName := inputs ms prior.length s st f names run frame prep
+    obtain ⟨_, reads, _⟩ := PreparedReads.atSource (names := names) run frame (straight _)
+      (fun x hx => (atName x hx).1) (fun x hx => (atName x hx).2.1)
+      (fun x hx => (atName x hx).2.2)
     right
     change Row.Prepared st.reach (ms prior.length).store (Code.rowAt (R.code src) f.point f.act)
     rw [DescribeProof.preparation_row prep]
