@@ -808,7 +808,7 @@ theorem supply_after_returns {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
 
 /-! ## Linking -/
 
-private theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List α} {ys : List β},
+theorem link_mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List α} {ys : List β},
     xs.mapM g = some ys → ∀ (i : Nat) (y : β), ys[i]? = some y → ∃ x, xs[i]? = some x ∧ g x = some y := by
   intro xs
   induction xs with
@@ -840,7 +840,7 @@ theorem linkDefinitions_at {inv : Inventory} {inputs : Inputs} {apps : List Appl
       d = { orig with fn := { orig.fn with name := app.id }, selected := some selected } := by
   unfold linkDefinitions at h
   obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨app, k⟩, at_, made⟩ := mapM_at linked i d hd
+  obtain ⟨⟨app, k⟩, at_, made⟩ := link_mapM_at linked i d hd
   rw [List.getElem?_zipIdx] at at_
   obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.mp at_
   have pos : k = i := by simpa using (congrArg Prod.snd eq).symm

@@ -335,8 +335,10 @@ private def concreteApplications : Bool := Id.run do
 isolated row executions. The guard machine still has to produce the
 installation and retirement history between them. -/
 private def filledPairs : Option (List Bool) := do
-  let app : Prelude.Application :=
-    { id := "filled", name := "array_filled", types := [Ty.u64], consts := [.lit 1] }
+  let entry : Modules.Inst := { fn := .decl bundleModule "main" }
+  let key : Modules.Inst := { fn := .prel "array_filled", tys := [Ty.u64.toTyRef 0, [.const 1]] }
+  let app ← Prelude.Application.ofKey ChapterSettingCases.input.inv entry key
+  guard (app.id == ReadRecords.unitName entry key)
   let c ← LinkedSites.ofSource ChapterSettingCases.input.inv {} (CallForms.params [])
     { aliases := [], fns := [] } [app] []
   let [defn] := c.definitions | none

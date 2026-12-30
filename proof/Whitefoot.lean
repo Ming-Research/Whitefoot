@@ -360,6 +360,7 @@ import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.Prelude.LinkedSites
 import Whitefoot.Prelude.LinkedLayout
 import Whitefoot.Prelude.ReaderCode
+import Whitefoot.Prelude.InstanceApplications
 import Whitefoot.Prelude.LinkInputs
 import Whitefoot.Prelude.LinkedWait
 import Whitefoot.Prelude.LinkedPlaces
