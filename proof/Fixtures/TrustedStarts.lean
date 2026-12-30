@@ -2,6 +2,7 @@ import Whitefoot.WalkRealizes
 import Whitefoot.ReadBodies.Body
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
+import Fixtures.SuppliedWaiting
 import Fixtures.EntryStartTesting
 import Fixtures.SafetyControls
 import Fixtures.ArgumentPaths
@@ -357,15 +358,16 @@ private def readyTurn (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) 
     | some a, .ok _ _ ctl =>
       if ok : privateEnd ctl = true then
         some ⟨f.point, rfl, absent, ⟨a, marked⟩, rfl, by
-          intro store events control done
-          rw [ran] at done
-          cases done
+          intro store events control same
+          rw [ran] at same
+          cases same
           exact privateEnd_spec ok⟩
       else none
     | _, _ => none
   else none
 
-private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP) : Bool := Id.run do
+private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP)
+    (edges : Linked → List (Machine SourcePt) → Bool) : Bool := Id.run do
   let some l := p.linked | return false
   let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
   let start : Machine LP := Machine.start c
@@ -376,7 +378,19 @@ private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP) : Boo
     match f.point with
     | .source _ => none
     | _ => some (u.val, s, f)
-  return expected.all (fun pt => frames.any fun (_,_,f) => f.point == pt) &&
+  -- Include suspended frames, especially the close receiver during cleanup.
+  let mapped := ms.all fun u => u.val.strands.all fun st => st.frames.all fun f =>
+    linkedAt (pointOf f.point) == f.point &&
+    match f.point with
+    | .source _ => (R.nodeOf.supplied f.point).isNone
+    | _ => (R.nodeOf.supplied f.point).any fun a =>
+      turnMatches l f.point a &&
+      (p.picks[a.instanceIndex]?).any fun (name, _, _) =>
+        (l.code.definitions[a.instanceIndex]?).any fun d =>
+          d.fn.name == s!"{name}#{a.instanceIndex}"
+  let projected := ms.map fun u => machineOf u.val
+  return mapped && edges l projected && !edges l projected.reverse &&
+    expected.all (fun pt => frames.any fun (_,_,f) => f.point == pt) &&
     frames.all fun (m,s,f) =>
       (m.strand? s).any fun st => ((turnMap l).supplied f.point).any fun a =>
         turnMatches l f.point a &&
@@ -386,7 +400,9 @@ private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP) : Boo
         (readyTurn R m st f).isSome && (readyTurn fake m st f).isNone
 
 #guard linkedTurns (placing 1) [.enter 0, .enter 1]
+  (_root_.SuppliedWaiting.windowEditAt (placing 1) none)
 #guard linkedTurns (test false) [.enter 0, .resume 0, .enter 1, .resume 1]
+  (fun l ms => _root_.SuppliedWaiting.closeTraceAt (test false) l ms == some true)
 
 private def Conflict (c : LC) (env : Env) (r : Realization Ty LP) : Prop :=
   ∀ (vm : ViewMap) (nodes : NodeMap LP Ty) val pr bodies,

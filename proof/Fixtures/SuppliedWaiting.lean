@@ -182,9 +182,8 @@ private def returnedStore (p : Prog) (m : Machine SourcePt) (st : Strand SourceP
     | _ => none
   else none
 
-private def windowEdit (p : Prog) (holder : Option String) : Bool :=
-  p.linked.any fun l =>
-  let ms := p.run l
+/-- Check the entering and returning edges of the same window edit. -/
+def windowEditAt (p : Prog) (holder : Option String) (l : Linked) (ms : List (Machine SourcePt)) : Bool :=
   ((ms.zip (ms.drop 1)).zip (ms.drop 2)).any fun ((before, m), n) => m.strands.any fun st =>
     match st.frames with
     | [f, g] =>
@@ -219,6 +218,9 @@ private def windowEdit (p : Prog) (holder : Option String) : Bool :=
               y.val.store.roots == n.store.roots && n.store.get? d == some (.owned .unit)
         | _ => false
     | _ => false
+
+private def windowEdit (p : Prog) (holder : Option String) : Bool :=
+  p.linked.any fun l => windowEditAt p holder l (p.run l)
 
 #guard windowEdit (placing 1) none
 #guard windowEdit SuppliedCallTesting.byVariable (some (binderName "r" [1]))
@@ -393,9 +395,8 @@ private def closed (p : Prog) (l : Linked) (m n : Machine SourcePt) (st : Strand
     return false
   | _, _, _ => return false
 
-private def closeTrace (p : Prog) : Option Bool := do
-  let l ← p.linked
-  let ms := p.run l
+/-- Check the waiting parent and the receiver through delivery on the given run. -/
+def closeTraceAt (p : Prog) (l : Linked) (ms : List (Machine SourcePt)) : Option Bool := do
   let edges := ms.zip (ms.drop 1)
   let name := "shared_close#1"
   let lay := CalleeNames.layoutOf l
@@ -435,6 +436,10 @@ private def closeTrace (p : Prog) : Option Bool := do
         match parent.mode with
         | .joining [i] [] _ => i == s && (joinedStore m parent i dest v).isSome
         | _ => false
+
+private def closeTrace (p : Prog) : Option Bool := do
+  let l ← p.linked
+  closeTraceAt p l (p.run l)
 
 #guard (forms.find? (·.what == "a started close")).bind closeTrace == some true
 
