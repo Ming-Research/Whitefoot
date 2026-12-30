@@ -644,6 +644,27 @@ example (values : Nat → Frame SourcePt → Valuation) :
   obtain ⟨i, lt, g, f, row, launch, _, old, saved, copy, changed⟩ := aliasTargets path
   exact ⟨history, val, path, assigned, i, lt, g, f, row, launch, old, saved, copy, changed⟩
 
+/-- Extend the chosen history by the very transition taking permission.
+Each fresh child receives the launcher's old records, including headers. -/
+example {history : Machine SourcePt → Ledger}
+    (path : Ledger.OnPrefix code env ms (fun _ => .strand []) turn history)
+    (child : ActId) (fresh : child ∉ (ms turn).store.acts)
+    (born : firstAmong ((ms (turn + 1)).members.drop (ms turn).members.length) child = true) :
+    ∃ later, Ledger.OnPrefix code env ms (fun _ => .strand []) (turn + 1) later ∧
+      (∀ i ≤ turn, later (ms i) = history (ms i)) ∧
+      (later (ms (turn + 1))).refs child = (launchLedger code env (ms turn) launchFrame history).refs launchFrame.act ∧
+      (later (ms (turn + 1))).headers child = (launchLedger code env (ms turn) launchFrame history).headers launchFrame.act := by
+  obtain ⟨later, ext, kept⟩ := path.extend boundary.2.2.1
+  obtain ⟨st, f, members, cells, next, _, _, row, receive⟩ := ext.handoff child fresh born
+  have same : f = launchFrame := Option.some.inj (row.symm.trans
+    (found (rowFrame? (ms turn) (.strand [])) (by decide +kernel)))
+  subst f
+  have flow : (flowOf code.code.base.params code.code.base.source launchFrame.point).isSome = true :=
+    by decide +kernel
+  have saved := receive _ (found _ flow)
+  rw [kept turn (Nat.le_refl _)] at saved
+  exact ⟨later, ext, kept, saved⟩
+
 end AliasRun
 
 end FormedReferences.LaunchTargets
