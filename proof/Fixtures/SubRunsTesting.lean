@@ -50,6 +50,28 @@ The match proves the tag of the original scrutinee. After the write through
 new version of `b` when binding `x` and `last` respectively. -/
 def payloadRun := include_str "../../tests/programs/payload_subruns.wf"
 
+/-- The same edits as the compiler's subrun test. Check formation separately
+so that a missing path cannot count as an unproved invariant. -/
+private def control (name text : String) (expected : Nat) : List String :=
+  match treeOf text with
+  | none => [s!"{name}: no tree"]
+  | some tree =>
+    let got := StateJudgmentsProbe.refusalsOf (declaredParams tree none) (readSource tree) (symOf tree) srcDerives
+    unfinished name text ++ (if got == { invariant := expected } then [] else [s!"{name}: {repr got}"])
+
+private def controls : List String :=
+  let last := "      set last^[0_u64].right = 4_u64;"
+  let tag := fun (name update : String) (n : Nat) =>
+    control name (payloadRun.replace last (last ++ "\n      let flag = make_pair(first: 1_u64);\n      " ++
+      update ++ "\n      invariant held_tag: b.side is Held;")) n
+  control "tail" (payloadRun.replace "        set rest^[0_u64].right = 5_u64;\n" "") 0 ++
+  control "rest" (payloadRun.replace "        set tail^[0_u64].left = 9_u64;\n" "") 0 ++
+  tag "kept" "" 0 ++ tag "bare" "set b.side = Side::Bare();" 1 ++
+  tag "first" "if 0_u64 < flag.left { set b.side = Side::Bare(); }" 1 ++
+  tag "second" "if 0_u64 < flag.left { } else { set b.side = Side::Bare(); }" 1
+
+#eval expect controls
+
 private def heldSites : List SPt :=
   [⟨"main", [5, 1, 2, 0, 2], 0, ""⟩, ⟨"main", [5, 1, 4], 0, ""⟩]
 

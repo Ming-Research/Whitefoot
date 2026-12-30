@@ -20,11 +20,11 @@ struct Crate {
 
 fn fill(count: u64) -> made: Side pure {
   if count == 0_u64 {
-    return Bare();
+    return Side::Bare();
   }
   let c = Pair(left: count, right: 3_u64);
   let v = array_filled::<Pair, 3>(value: c);
-  return Held(cells: v);
+  return Side::Held(cells: v);
 }
 
 fn main() -> status: std::process::ExitStatus pure {
