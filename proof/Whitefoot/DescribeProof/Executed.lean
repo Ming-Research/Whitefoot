@@ -78,6 +78,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
     (R.startOf src start).store start w.nodeOf.object
   creationSites : CreationSitesRead w src env start received
+  placed : PointsPlaced w src
   created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
     (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy),
     (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
@@ -131,6 +132,7 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   bindings := h.bindings
   started := h.started
   creationSites := h.creationSites
+  placed := h.placed
   created := h.created
   constantsSeen := h.constantsSeen
   base := h.base

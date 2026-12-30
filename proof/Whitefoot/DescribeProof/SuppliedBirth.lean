@@ -2,6 +2,8 @@ import Whitefoot.DescribeProof.CreatedStates
 import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.DescribeProof.ClauseReads.RootedReads
 import Whitefoot.StateProof.FramesAlike
+import Whitefoot.CallProof.CallWritten
+import Whitefoot.DescribeProof.Since
 
 /-! # The value installed by a supplied shared constructor -/
 
@@ -91,5 +93,149 @@ theorem installed_argument (laws : StateLaws σ)
   cases Option.some.inj (held.symm.trans get)
   exact ⟨typed, invariantsMet_store kept
     (entry_invariants laws plain formed params positions met same place get (.state o))⟩
+
+open ReadyArrivalsProof Others
+
+section Prefix
+
+variable {C P T : Type} [Code C P] [DecidableEq T] {A : Realized C P T}
+  {initial : Machine P} {earlier : List (Machine P)} {sid : StrandId}
+  {first : Frame P} {next : P}
+
+/-- Up to the creation the strand still has the argument it received. After
+creation its only remaining row returns, ending the activation. -/
+theorem until_create
+    (create : ∀ a reach store out events ctl,
+      execRow reach (Code.rowAt A.code first.point a) store [] = .ok out events ctl →
+      ∃ k walk v d, ctl = .create k walk v d next)
+    (returns : ∀ a reach store out events ctl,
+      execRow reach (Code.rowAt A.code next a) store [] = .ok out events ctl → ∃ vs, ctl = .ret vs)
+    {st : Strand P} (began : RunningFrame A.code A.env initial sid st first)
+    (x : String) (prior : List (Machine P)) (m : Machine P)
+    (ex : Execution A.code A.env (m :: prior)) (lands : A.Landed m)
+    (sub : (initial :: earlier) <:+ (m :: prior)) (live : m.ended = none)
+    (stays : ∀ n later, (initial :: earlier) <:+ (n :: later) → (n :: later) <:+ (m :: prior) →
+      ∃ y ∈ n.strands, ∃ g ∈ y.frames, g.act = first.act) :
+    ∃ z g, RunningFrame A.code A.env m sid z g ∧ g.act = first.act ∧
+      (g.point = next ∨ (g.point = first.point ∧
+        m.store.root? (.binding first.act x) = initial.store.root? (.binding first.act x))) := by
+  induction prior generalizing m with
+  | nil =>
+    have eq := sub.eq_of_length_le (by simp)
+    obtain ⟨rfl, _⟩ := List.cons.inj eq
+    exact ⟨st, first, began, rfl, .inr ⟨rfl, rfl⟩⟩
+  | cons n later ih =>
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact ⟨st, first, began, rfl, .inr ⟨rfl, rfl⟩⟩
+    obtain ⟨⟨src, step⟩, before⟩ := execution_tail ex
+    have reach := newest_reached before
+    obtain ⟨land, reached, agreed, edge⟩ := lands.back reach step
+    obtain ⟨z, g, run, act, atPoint⟩ := ih n before land shorter (running_of_stepAt step)
+      (fun u rest a b => stays u rest a (b.trans (List.suffix_cons _ _)))
+    obtain ⟨_, alive, found, pending, mode, callers, frames⟩ := id run
+    have now := newest_reached ex
+    by_cases mine : src = .strand sid
+    · subst src
+      have from_ := RootsLive.step_from lands reach found step
+      obtain ⟨h, rest, out, events, ctl, stack, row⟩ := row_of_stepFrom from_ pending mode
+      obtain ⟨rfl, rfl⟩ := List.cons.inj (stack.symm.trans frames)
+      have ran : execRow z.reach (Code.rowAt A.code g.point g.act) n.store [] =
+          .ok out events ctl := row
+      rcases atPoint with resumed | ⟨entry, _⟩
+      · have done := ran
+        rw [resumed] at done
+        obtain ⟨y, hy, k, hk, same⟩ := stays m (n :: later) (shorter.trans (List.suffix_cons _ _))
+          (List.suffix_refl _)
+        exact absurd (CallProof.mem_framed.mpr ⟨k, hk, same.trans act.symm⟩)
+          (CallProof.left_gone run step live ran (.inl (returns _ _ _ _ _ _ done)) y hy)
+      · have started := ran
+        rw [entry] at started
+        obtain ⟨k, walk, v, d, rfl⟩ := create _ _ _ _ _ _ started
+        have made := WaitingCreate.step_of from_ (Realized.run_running.mpr run) frames row
+        exact ⟨_, { g with point := next }, ⟨now, live, made.strand, pending, mode, callers, rfl⟩,
+          act, .inl rfl⟩
+    · have away := not_supplied (R := A.run) found (not_at_host mode) step
+      have same := record_kept reached found mine away step live
+      refine ⟨z, g, ⟨now, live, same.trans found, pending, mode, callers, frames⟩, act, ?_⟩
+      rcases atPoint with resumed | ⟨entry, value⟩
+      · exact .inl resumed
+      have busy : z.frames ≠ [] := by rw [frames]; exact List.cons_ne_nil _ _
+      have kept := source_keeps (R := A.run) reached agreed edge step mine away found busy
+      have owner : A.run.order.home first.act.1 = sid := by
+        rw [← act]
+        exact (ExitHistory.frame_ids reached alive (List.mem_of_find?_eq_some found) g
+          (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
+      exact .inr ⟨entry, (kept.root _ owner).trans value⟩
+
+end Prefix
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits} {m m' : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {o : ObjId}
+
+/-- At the actual creating frame, match the entry of this activation
+with its sole parameter and the value read by the constructor. -/
+theorem received_value (h : RunsAt w permits src env start received m)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (entered : LibraryEntered R src env start m prior)
+    {st : Strand SourcePt} (run : RunningFrame (R.started src start received) env m s st f)
+    {name : String} {signature : EntrySig (R.setting src)} {result t : (R.setting src).Ty}
+    {written : List (R.setting src).Ty} {v : Owned} {next : SourcePt}
+    (entry : (R.layout src).entry name = some f.point) (marked : (R.layout src).supplied f.point = some name)
+    (decl : R.declaration src name = some (signature, result, written))
+    (params : signature.params = [(x, t, false)])
+    (positions : ∀ c ∈ (R.setting src).carries t,
+      (x, c, PlaceKind.requirement) ∈ invariantPositions (R.setting src).toRelSetting signature.ctx)
+    (get : m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned v))
+    (distinct : f.point ≠ next)
+    (create : ∀ act reach store out events ctl,
+      execRow reach (Code.rowAt (R.code src) f.point act) store [] = .ok out events ctl →
+      ∃ k walk value d, ctl = .create k walk value d next)
+    (returns : ∀ act reach store out events ctl,
+      execRow reach (Code.rowAt (R.code src) next act) store [] = .ok out events ctl → ∃ vs, ctl = .ret vs)
+    (reach' : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m')
+    (id : ObjId) :
+    typedHeld (R.setting src) (.owned v) t = true ∧
+      InvariantsMet (R.setting src) (R.history src m'.trace) m'.store (.state id) v t := by
+  have running : RunningFrom (R.code src) env (R.startOf src start) m s st f :=
+    ⟨reaches_started.1 run.1, run.2⟩
+  obtain ⟨initial, earlier, sid, z, g, fn, sig₀, result₀, written₀, store, args, lib⟩ :=
+    entered s st f running (h.placed.supplied _ (by rw [marked]; rfl))
+  obtain rfl := Option.some.inj (lib.run.point.symm.trans marked)
+  cases lib.run.declared.symm.trans decl
+  have pt := Option.some.inj (lib.run.entry.symm.trans entry)
+  have atStart := h.suffix ex lib.within
+  have began : RunningFrame (R.started src start received) env initial sid z g :=
+    ⟨atStart.reaches, lib.run.began.2⟩
+  obtain ⟨y, k, now, same, phase⟩ := until_create (A := w.realized src env start received)
+    (next := next) (by rw [pt]; exact create) returns began x prior m ex h.landed lib.within run.2.1 lib.stays
+  have owner : ∀ (i : StrandId) (u : Strand SourcePt) (j : Frame SourcePt),
+      RunningFrame (R.started src start received) env m i u j → j.act.1 = i := by
+    rintro i u j ⟨_, live, found, _, _, fs, stack⟩
+    exact (ExitHistory.frame_ids h.source live (List.mem_of_find?_eq_some found) j
+      (by rw [stack]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
+  have strand : sid = s := (owner _ _ _ now).symm.trans
+    ((congrArg Prod.fst (same.trans lib.run.act.symm)).trans (owner _ _ _ run))
+  subst sid
+  obtain rfl := Option.some.inj (now.2.2.1.symm.trans run.2.2.1)
+  obtain ⟨_, stack⟩ := now.2.2.2.2.2
+  obtain ⟨_, top⟩ := run.2.2.2.2.2
+  obtain rfl := (List.cons.inj (stack.symm.trans top)).1
+  have value := (phase.resolve_left distinct).2
+  have straight := (exitStackOrigins _ _ _ (w.realized src env start received).run m s st h.source
+    run.2.1 run.2.2.1).1
+  change m.store.get? (st.reached (Place.binding f.act x)) = _ at get
+  rw [Strand.reached_nil straight, lib.run.act] at get
+  have atEntry : initial.store.get? (Place.binding g.act x) = some (.owned v) := value.symm.trans get
+  obtain ⟨_, frames⟩ := began.2.2.2.2.2
+  have read := read_own atStart.toLandsAt began.2.2.1
+    (f := g) (by rw [frames]; exact List.mem_cons_self)
+  have ordinary : referentBinding x = none := (lib.plain (x, t, false) (by simp [params])).1
+  refine installed_argument h.laws (fun y u c hc => (h.reads.constants y u c hc).1) lib.formed params
+    positions lib.run.meets rfl ?_ atEntry (constants_kept atStart.reaches reach') _ id
+  change placesAt initial.store [] g.readAct referentBinding x = _
+  rw [read]
+  simp [placesAt, ordinary]
 
 end Kernel.DescribeProof.SuppliedBirth
