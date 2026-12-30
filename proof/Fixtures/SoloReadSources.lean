@@ -256,3 +256,23 @@ example {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : Li
   exact ⟨u, prior, l, cut, f, r, frame, own, binding⟩
 
 end SoloReadSources
+
+namespace SoloReadSources
+open Kernel
+
+/-- A binding that has no earlier saved number and no literal at the
+requested position has to identify a concrete store read. -/
+example {w : RefFlow} {L : Ledger} {f : Frame SourcePt} {st : Store}
+    {r : String} {i z : Nat}
+    (hit : (w.binds (w.nodeAt f.point) st f (L.now w.reads f.act) r).values[i]?.join = some z)
+    (empty : ∀ x e, L.refs f.act x = some e → e.values[i]?.join ≠ some z)
+    (noLiteral : ∀ t base q, w.reads.readFrom (w.nodeAt f.point).1 t base = some q →
+      q.offsets[i]? ≠ some (.lit z)) :
+    ∃ root n, st.get? (memberBinding f root) = some (.owned (.int 64 false n)) ∧ n.toNat = z := by
+  rcases w.binding_source hit with ⟨x, _, e, old, value⟩ | ⟨t, q, _, formed, _, lit | read⟩
+  · exact False.elim (empty x e old value)
+  · exact False.elim (noLiteral t _ q formed lit)
+  · obtain ⟨root, _, n, _, stored, value⟩ := read
+    exact ⟨root, n, stored, value⟩
+
+end SoloReadSources
