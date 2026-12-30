@@ -347,6 +347,28 @@ theorem Received.frozen_source {i : Input R} {d : Reading R} (e : i.Received d)
   rw [found] at same
   exact same.frozen_source (e.args b found).names (e.args b found).copies arg ref part root
 
+/-- The saved binding uses the original formal's selection check. Its frozen
+root and the declaration used by that check have the same object index. -/
+theorem Received.frozen_selection {i : Input R} {d : Reading R} (e : i.Received d)
+    {b : Body R.BodyTy} (found : (R.bodies i.src)[0]? = some b)
+    {x : String} {h : Held} (arg : (x, h) ∈ i.start.args) (ref : h.targets.isSome = true)
+    {p : Place} (part : p ∈ h.targets.getD [] ∨ p ∈ h.support.places)
+    {o : ObjId} (root : p.root = .frozen o) :
+    ∃ ct ot k obj y t, StartTyped (R.cells i.src) (R.bodies i.src)[0]? i.start ct ot ∧
+      o = ([], k) ∧ i.start.objects[k]? = some obj ∧ obj.kind = .frozen ∧
+      d.nodes.object k = some (ot k) ∧ startRootTy ct ot p.root = some (ot k) ∧
+      (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ i.start.args ∧
+      startSelects (R.cells i.src) i.start ct ot b y t h = true ∧
+      HandleKept i.start (if b.inRow y then startWrites b i.start else []) o := by
+  obtain ⟨ct, ot, typed, _, _, objects⟩ := e.declarations
+  obtain ⟨y, t, param, which, direct, kept⟩ := e.frozen_source found arg ref part root
+  have admits := i.base.entry.2.formed.refs (x, h) arg p part
+  rw [root] at admits
+  obtain ⟨k, obj, index, get, kind⟩ := admits
+  refine ⟨ct, ot, k, obj, y, t, typed, index, get, kind, objects k obj get, ?_,
+    param, which, direct, typed.refs b found y t param h direct, kept⟩
+  simp only [root, index, startRootTy]
+
 /-- Both consumers take the same root evidence for the actual arguments. -/
 theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
     (stack : EntryStackRoots i.start) :
