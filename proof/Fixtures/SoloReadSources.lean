@@ -93,3 +93,45 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   a.paired prior b w accepted base
 
 end SoloReadSources
+
+/- A machine control for the source of the handoff. The outer group runs
+in order on [], then its first frame launches the inner group. This tests
+the ledger transition, without claiming source acceptance. -/
+namespace SoloReadSources.OrderedOuter
+open Kernel
+
+inductive Rows where | outer
+
+def point (i : Nat) : SourcePt := { fn := "probe", pos := [i] }
+
+instance : Code Rows SourcePt where
+  entry _ := point 0
+  rowAt _ p _ := match p.pos with
+    | [0] => .finish (.overlap [(point 1, []), (point 2, [])] [] (point 3))
+    | [1] => .finish (.overlap [(point 4, []), (point 5, [])] [] (point 6))
+    | _ => .finish (.ret [])
+
+def env : Env := { overlap := fun origin _ => origin == [0] }
+def start := Machine.start Rows.outer
+def before := (stepBy Rows.outer env start []).getD start
+def after := (stepBy Rows.outer env before []).getD before
+def launcher : Frame SourcePt := { point := point 1, act := ([0], 0), origin := [0] }
+def child : ActId := ([0, 0], 0)
+
+theorem launch :
+    stepBy Rows.outer env start [] = some before ∧
+    stepBy Rows.outer env before [] = some after ∧
+    rowFrame? before (.strand []) = some launcher ∧
+    rowFrame? before (.strand launcher.act.1) = none ∧
+    firstAmong (after.members.drop before.members.length) child = true :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+theorem different (w : RefFlow) (r : String) :
+    (Ledger.stepIn (fun _ => some w) before (.strand []) after {}).refs child r ≠
+    (Ledger.stepIn (fun _ => some w) before (.strand launcher.act.1) after {}).refs child r := by
+  have fresh : child ∉ before.store.acts := by decide +kernel
+  simp only [Ledger.stepIn, launch.2.2.1, launch.2.2.2.1, fresh, ↓reduceIte,
+    launch.2.2.2.2, Ledger.leave]
+  simp
+
+end SoloReadSources.OrderedOuter
