@@ -226,6 +226,28 @@ def matchesRecord (e : Example) (refs : List (String × Nat)) (writes : List (St
     return (positions, ← app.writes)
   read == some (refs, writes)
 
+-- Preserve the order of names even when two operands have the same
+-- type. The middle operand of split_off is a value between references.
+def declaredOrder (e : Example) : Option (List (String × Ty)) := do
+  let name := e.op.spelling
+  let ts ← e.args.mapM fun p => MT.ownedTy? p.1
+  let app ← Prelude.specializationOf name (← Prelude.operandTypes name ts)
+  let d ← app.declared input.chapterSetting some
+  return (d.sig name).params.map fun p => (p.1, Prelude.actualType p.2.1)
+
+#guard examples.any fun e => e.op == .splitOff &&
+  ((declaredOrder e).map (List.map Prod.snd) == some [ringT, Ty.u64, slotsT])
+#guard examples.any fun e => e.op == .append &&
+  declaredOrder e == some [("destination", ringT), ("source", slotsT)]
+
+example {sel : Prelude.Specialization} {d : DeclaredFn input.chapterSetting}
+    {a : ArrivalAt input.chapterSetting} {name : String}
+    (decl : sel.declared input.chapterSetting some = some d)
+    (met : EntryMeets input.chapterSetting (d.sig name) a) :
+    ((entryFrame input.chapterSetting (d.sig name) a).roots.map fun p =>
+      (p.name, Prelude.actualType p.ty)) = sel.fn.boundary.params.map fun p => (p.name, p.type) :=
+  ChapterInput.entry_operand_order decl met
+
 #guard examples.all fun e => matchesRecord e (windowRefs e.op) (windowWrites e.op)
 #guard examples.any fun e => e.op == .splitOff &&
   !matchesRecord e [("source", 2), ("destination", 0)] (windowWrites e.op)
