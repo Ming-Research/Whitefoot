@@ -142,6 +142,51 @@ theorem RunOrigins.root_target {name len : String} {tr : σ.Ty} {e : Term} {path
     rfl
   · exact (after.quiet.rootVer root).trans current
 
+/-- Reconstruct an ordinary storage interval from the taking of its
+producer. The capture, rather than the first element, identifies the
+physical base. This works also when the slot list is empty. -/
+theorem RunOrigins.direct_taken (laws : StateLaws σ)
+    {name len lo hi : String} {path : SPath} {mode : RangeMode} {tr : σ.Ty} {e : Term}
+    {b : RunBase} {es ks : List Place} {w : SValuation}
+    (own : st.formal? root = none)
+    (formed : (Act.formRange name len root path tr (.interval mode lo hi none) e).formedIn st = true)
+    (taken : ActTaken σ st v a a (.formRange name len root path tr (.interval mode lo hi none) e))
+    (after : Later st (st.perform (.formRange name len root path tr (.interval mode lo hi none) e)) v w)
+    (value : v.own name = some (.range b es ks)) (refers : σ.referent tr = some ty) :
+    let T := st.perform (.formRange name len root path tr (.interval mode lo hi none) e)
+    ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
+      t.root = root ∧ t.path = path.canonical st.canon ∧ T.rootVer t.root = some t.ver ∧
+      RunOrigins T w a t.root (.range b es ks) ty := by
+  obtain ⟨_, _, range, slots, _⟩ := taken
+  obtain ⟨slots, _, _⟩ := slots (fun _ _ _ _ impossible => by cases impossible)
+  rw [value] at slots
+  obtain ⟨base, _, _, _, _, type, _⟩ := id slots
+  rw [type] at slots
+  obtain ⟨ver, start, current, typed, walk⟩ := versionType_spec type
+  obtain ⟨_, ver', _, p, source, q, result, _, current', _, place, src, found, _, val,
+    _, _, _, _, capture⟩ := rangeAt_parts range
+  have same : ver' = ver := Option.some.inj (current'.symm.trans current)
+  subst ver'
+  have resultEq := Option.some.inj (val.symm.trans value)
+  subst result
+  simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at capture
+  have baseEq : q = b.toPlace := capture.1.1.1.2
+  subst q
+  simp only [rootSource, own, place, Option.map_some, Option.some.injEq] at src
+  subst source
+  have selected : selectedPlace σ a.store (contentIndex (evalAll σ v st)) start (.ref p [])
+      (path.canonical st.canon) = some b.toPlace := by
+    unfold runBase at found
+    cases hp : path.canonical st.canon with
+    | nil => simpa [hp, selectedPlace] using found
+    | cons x xs => simpa [hp, typed] using found
+  have pathType : pathTy σ start (path.canonical st.canon) = some base := by
+    rw [ValueActs.pathTy_canonical]
+    exact walk
+  have initial := RunOrigins.ordinary (v := v) (keys := []) own place current typed
+  have storage := initial.project laws (keys := []) selected pathType
+  exact RunOrigins.root_target formed after (storage.slots refers slots)
+
 /-- Selection after a slice retains the chosen parent's root even
 when the parent has several possible targets. The current version is
 read at this cut, independently of the parent's earlier version. -/
