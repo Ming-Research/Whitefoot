@@ -370,7 +370,7 @@ private def sharedBirthAt (candidate : LP) : Option Bool := do
     let f ← st.frames.head?
     guard (f.point == .enter 0 && r.site f.point == none &&
       r.supplied f.point == some "shared_new#0")
-    let .ok _ _ (.create .shared release v dest (.resume 0)) :=
+    let .ok _ _ (.create .shared release v dest resume) :=
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] | none
     guard (v == codeV 5 && (release v).isEmpty && dest == resultPlace f.act)
     let next ← stepBy c p.env m []
@@ -379,8 +379,14 @@ private def sharedBirthAt (candidate : LP) : Option Bool := do
     let obj ← next.obj? o
     let .shared := obj.kind | none
     guard (next.store.root? (.state o) == some (.owned v))
+    let resumed ← next.strand? []
+    let top ← resumed.frames.head?
+    guard (resume == .resume 0 && top.point == resume && top.act == f.act)
+    let .ok _ _ (.ret [.handle returned]) :=
+      execRow resumed.reach (Code.rowAt c top.point top.act) next.store [] | none
+    guard (returned == o)
     return strandCreation c [] points m st == some (o, byte) &&
-      r.supplied candidate == some "shared_new#0"
+      r.supplied candidate == some "shared_new#0" && candidate == resume && candidate != f.point
 
 private def sharedBirth := sharedBirthAt (.resume 0)
 

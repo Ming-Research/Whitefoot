@@ -2,7 +2,7 @@ import Fixtures.SuppliedCallStates
 import Whitefoot.DescribeProof.CalleeNames
 import Whitefoot.DescribeProof.Executed
 import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.WaitingKept
+import Whitefoot.OwnProofs.SuppliedWaiting
 import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Program
 
@@ -275,30 +275,6 @@ theorem described_excludes_running_supplied {R : Reader} {w : Witness R} {permit
     (layoutOf l).supplied x.2.point == some "place_back#1"
 
 /-! ## What a waiting caller can still read (#2261) -/
-
-open WaitingKept in
-/-- A waiting caller needs only the saved references of written parameters
-from the activation above it. Its declaration may have no nodes. Changing
-the contents of the caller's window is allowed. -/
-theorem waits_of_saved {T : Type} [DecidableEq T] {s t : Store} {act upper : ActId}
-    {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {tc : TypeCells T} {fn r fa : Nat}
-    {dests : List Place} {b ba : Body T} {a : AState T} (body : prog[fn]? = some b)
-    (above : prog[fa]? = some ba) (state : (analyzeBody tc (pr fn) b).pass.ins[r]? = some (some a))
-    (same : SameMachine s t act)
-    (holders : ∀ z ∈ a.holders, z.invalid = none → t.root? (.binding act z.name) = s.root? (.binding act z.name))
-    (saved : ∀ e ∈ ba.row, e.cat = .writes →
-      t.root? (.binding upper (entryName e.path.param)) = s.root? (.binding upper (entryName e.path.param)))
-    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
-    waitsHeld tc prog pr t fn r act fa upper dests = true := by
-  have narrow : ∀ part : Body T, (∀ e ∈ part.row, e ∈ ba.row) →
-      WritesNarrow (writeEntryPlaces s part upper) (writeEntryPlaces t part upper) := by
-    intro part sub q hq
-    obtain ⟨e, he, hw, mem⟩ := written_entry hq
-    rw [saved e (sub e he) hw] at mem
-    refine ⟨q, List.mem_flatMap.mpr ⟨e, he, ?_⟩, ov_covers_refl q⟩
-    simpa only [hw, beq_self_eq_true, ↓reduceIte] using mem
-  exact waits_same body above state same holders (narrow ba fun _ h => h)
-    (narrow (ba.structuralRow tc) fun _ h => (List.mem_filter.mp h).1) old
 
 -- The final row writes the caller's storage before the return control
 -- delivers its separate result. Both names of the parameter survive.
