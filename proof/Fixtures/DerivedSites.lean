@@ -240,6 +240,14 @@ def pickedPayload (other : String) : Source :=
     "    Empty() => {", "      give &fallback;", "    }", "  }",
     "  set r^ = 1_u64;", s!"  set {other} = 2_u64;", "  return unit;", "}"]
 
+/-- Neither arm reads a payload. Only dispatch reads the borrowed tag. -/
+def borrowedMatch (other : String) : Source :=
+  programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
+    "fn pick(c: Choice, spare: Choice, dst: Choice) -> result: u64 pure {",
+    "  let z = match &c {", "    Empty() => {", "      give 0_u64;", "    }",
+    "    Full(..) => {", "      give 1_u64;", "    }", "  }",
+    s!"  set {other} = spare;", "  return z;", "}"]
+
 def ownedMatch (other : String) : Source :=
   programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
     "fn pick(c: Choice, spare: u64, fallback: u64) -> result: u64 pure {",
@@ -684,6 +692,8 @@ def expected : List (String × Source × List Listed) := [
   ("write of the scrutinee", selectedValue "x", []),
   ("write of a value read in one arm", selectedValue "y", []),
   ("write of the delivered binding", selectedValue "z", []),
+  ("dispatch on a borrow beside an independent replacement", borrowedMatch "dst", [([0], 2, .run)]),
+  ("replacement of the borrowed enum whose tag dispatch reads", borrowedMatch "c", []),
   ("an owned enum payload delivered to a binding", ownedMatch "spare", [([0], 2, .run)]),
   ("a read confined to the second arm", ownedMatch "fallback", []),
   ("a reference delivered from a payload or a local", pickedPayload "spare", [([1], 2, .run)]),
@@ -805,6 +815,17 @@ def putOffsets (src : Source) : Option (List SiteOffset) := do
 /-- A scalar binding as seen at a standalone statement. -/
 def statementBinding (fn : String) (p : SPos) (r : String) : SitePlace :=
   { SitePlace.binding r with fn, here := p, path := [.statement p p] }
+
+/-- Inspect the first member alone so the replacement cannot supply the read. -/
+def readsBorrowedTag (other : String) : Bool := Id.run do
+  let src := borrowedMatch other
+  let some f := src.fn? "pick" | return false
+  let some (m, _) := memberOf params src f [] (.statement [0] [0]) | return false
+  return m.accesses.any fun a => !a.own && a.use == .read && a.place.any fun q =>
+    q.fn == "pick" && q.here == [0] && q.current.isNone && q.place == ⟨.binding "c", []⟩
+
+#guard readsBorrowedTag "dst"
+#guard readsBorrowedTag "c"
 
 def readsArgument (src : Source) : Bool := Id.run do
   let some f := src.fn? "main" | return false
