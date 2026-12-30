@@ -177,6 +177,59 @@ theorem orderedArgument {fs : List (Frame SourcePt)} {index : Nat} {entry : Sour
 
 #print axioms orderedArgument
 
+/-- The history needed just to copy a binding. A write starts a
+new history even when it writes the same value. No constructor asks
+whether the target survived. -/
+inductive HolderHistory (b : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
+    (x : String) : Nat → ActId → Held → Prop where
+  | parameter {j entry act args t s o prior rest v ts}
+      (site : ParameterSite b env ms j entry act args t s o)
+      (argsAt : args = prior ++ (x,v) :: rest) (last : x ∉ rest.map Prod.fst)
+      (targets : v.targets = some ts) : HolderHistory b env ms x j act v
+  | write {j st f fs store events ctl before prior p v next a added after act}
+      (running : Launch.Running b env (ms j) st f fs store events ctl)
+      (step : stepBy b env (ms j) st.id = some (ms (j+1)))
+      (cut : RowPrefix st.reach (Code.rowAt b f.point f.act) (ms j).store
+        (.write p v next) before prior)
+      (move : RowAdvance st.reach (.write p v next) before a added next after)
+      (dest : a.place = Place.binding act x) (ref : v.targets.isSome = true)
+      (kept : (ms (j+1)).store.root? (.binding act x) = after.root? (.binding act x)) :
+      HolderHistory b env ms x (j+1) act v
+  | install {j st g fs es cs q index entry args prior rest v}
+      (running : Launch.Running b env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+      (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+      (step : stepBy b env (ms j) st.id = some (ms (j+1)))
+      (member : es[index]? = some (entry, args ++ g.point.refs))
+      (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
+      (ref : v.targets.isSome = true) :
+      HolderHistory b env ms x (j+1) (g.origin ++ [((ms j).counts g.origin).started + index], 0) v
+  | keep {j act v} (earlier : HolderHistory b env ms x j act v)
+      (same : (ms (j+1)).store.root? (.binding act x) = (ms j).store.root? (.binding act x)) :
+      HolderHistory b env ms x (j+1) act v
+
+theorem HolderHistory.lookup {x : String} {act : ActId} {v : Held}
+    (history : HolderHistory code env ms x j act v) (run : RunTo code env ms p) (le : j ≤ p) :
+    (ms j).store.root? (.binding act x) = some v ∧ v.targets.isSome = true := by
+  induction history with
+  | parameter site argsAt last targets =>
+    exact ⟨(site.argument argsAt targets last).1, by rw [targets]; rfl⟩
+  | write _ _ _ move dest ref kept =>
+    refine ⟨kept.trans ?_, ref⟩
+    cases move with
+    | write _ _ put =>
+      rw [dest] at put
+      simp only [Store.put, Place.binding, Option.some.injEq] at put
+      rw [← put]
+      exact Store.root?_setRoot_same _ _ _
+  | install running choice step member saved last ref =>
+    have reach := run.started (Nat.le_of_succ_le le)
+    exact ⟨(orderedArgument (ms := ms) running choice step reach member saved last).2.2, ref⟩
+  | keep _ same ih =>
+    have h := ih (Nat.le_of_succ_le le)
+    exact ⟨same.trans h.1, h.2⟩
+
+#print axioms HolderHistory.lookup
+
 /-- Construct the copy edge at the instant the ordered member is installed.
 The index counts emitted records, including those of preceding frames. -/
 theorem Copies.installOrdered {fs : List (Frame SourcePt)} {index : Nat} {entry : SourcePt}
@@ -606,6 +659,20 @@ theorem preparationName_of {c : SiteCode} {pt : SourcePt} {x : String}
 
 #print axioms preparationName_of
 
+theorem HolderHistory.project {b : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {n : Nat} {act base : ActId} {x : String} {v : Held}
+    (history : HolderHistory b env ms x n act v) (run : RunTo b env ms n)
+    (mapped : viewNames (ms n).running (.binding act x) = .binding base x) :
+    ∃ w, (ms n).asSource.store.root? (.binding base x) = some w ∧ w.targets.isSome = true := by
+  obtain ⟨get, ref⟩ := history.lookup run (Nat.le_refl n)
+  refine ⟨v.renamed (viewNames (ms n).running), ?_, ?_⟩
+  · rw [← mapped]
+    exact (Store.root?_renamed (viewNames_injective (ms n).running) (ms n).store
+      (.binding act x)).trans (congrArg (Option.map (Held.renamed _)) get)
+  · cases v <;> exact ref
+
+#print axioms HolderHistory.project
+
 /-- Index the physical execution ending immediately before this attempt.
 No sequential ownership edge is required of an earlier physical launch. -/
 theorem preparationsOfPrefixes {R : Reader} {src : SourceProgram} {env : Env}
@@ -625,7 +692,8 @@ theorem preparationsOfPrefixes {R : Reader} {src : SourceProgram} {env : Env}
       ∀ x ∈ names, PreparationName (R.code src) f.point x →
         (∃ g ∈ st.frames, g.act = homeIn f.point.inside f.act x) ∧
         viewNames (ms n).running (.binding (homeIn f.point.inside f.act x) x) = .binding f.readAct x ∧
-        ∃ v, (ms n).asSource.store.root? (.binding f.readAct x) = some v ∧ v.targets.isSome = true) :
+        ∃ v, HolderHistory (R.started src start received) env ms x n
+          (homeIn f.point.inside f.act x) v) :
     PreparationRows (w.realized src env start received) := by
   intro m s st f fn j c a node frame selected found
   have role := roles m s st f fn j c a node frame selected found
@@ -641,7 +709,9 @@ theorem preparationsOfPrefixes {R : Reader} {src : SourceProgram} {env : Env}
       inputs ms prior.length s st f names run frame prep x hx (preparationName_of prep hx)
     obtain ⟨_, reads, _⟩ := PreparedReads.atSource (names := names) run frame (straight _)
       (fun x hx => (atName x hx).1) (fun x hx => (atName x hx).2.1)
-      (fun x hx => (atName x hx).2.2)
+      (fun x hx => by
+        obtain ⟨_, mapped, v, history⟩ := atName x hx
+        exact history.project run mapped)
     right
     change Row.Prepared st.reach (ms prior.length).store (Code.rowAt (R.code src) f.point f.act)
     rw [DescribeProof.preparation_row prep]
