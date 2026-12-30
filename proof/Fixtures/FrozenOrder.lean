@@ -1,3 +1,4 @@
+import Whitefoot.SafetyPremises.Common
 import Fixtures.FrozenBorrow
 import Fixtures.Examples
 import Whitefoot.Determinism
@@ -271,5 +272,97 @@ theorem opened : ¬ RowsNameTheirPlaces (P := Pt) code closed.unordered := by
   intro localRows
   exact openedDelivery fun m n s reach free step =>
     CopiesUnnamed.deliveries_of_local (localRows m n s reach free step)
+
+end Probe.OpenDelivery
+
+/-! ## Which closed assumptions constrain a later host outcome?
+
+This reduction keeps the Reader and its entry fixed. Instantiating it
+still requires an accepted source with the indicated open execution.
+-/
+
+namespace Probe.OpenDelivery
+
+open Kernel
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart}
+  {env : Env} {permits : HostPermits}
+
+/-- Only change the outcome stream and the exhaustion schedule. -/
+def stopped (env : Env) (p : Place) : Env :=
+  { env with exhaust := fun _ _ => true
+             inputs := { env.inputs with hostOutcome := fun _ _ => .ref p } }
+
+private theorem onlyStart {p : Place} {m : Machine SourcePt}
+    (path : Reaches (R.code src) (stopped env p) (R.startOf src start) m) :
+    m = R.startOf src start := by
+  cases path with
+  | refl => rfl
+  | step _ _ _ _ first _ =>
+    have full : (R.startOf src start).exhausted (stopped env p) = true := rfl
+    exact Bool.noConfusion (full.symm.trans (stepAt_unexhausted first))
+
+private theorem firstFrame {p : Place} {m : Machine SourcePt}
+    {s : StrandId} {x : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunningFrom (R.code src) (stopped env p) (R.startOf src start) m s x f) :
+    f.point = Code.entry (R.code src) := by
+  obtain ⟨path, _, look, _, _, rest, frames⟩ := run
+  rw [onlyStart path] at look
+  rw [List.mem_singleton.mp (List.mem_of_find?_eq_some look)] at frames
+  exact congrArg Frame.point (List.cons.inj frames).1.symm
+
+/-- A source entry which does not immediately invoke the host leaves
+the later outcome stream unconstrained when exhausted at entry. -/
+theorem stoppedBase (base : R.TrustedBase permits src env start)
+    (source : (R.layout src).supplied (Code.entry (R.code src)) = none)
+    (first : ∀ (r : StrandReach) a store out es fn args waits dest writes next,
+      execRow r (Code.rowAt (R.code src) (Code.entry (R.code src)) a) store [] ≠
+        .ok out es (.host fn args waits dest writes next)) (p : Place) :
+    R.TrustedBase permits src (stopped env p) start := by
+  refine ⟨base.entry, ?_, base.supplied, ?_, ?_⟩
+  · refine ⟨?_, ?_, ?_, base.host.status⟩
+    · intro m path
+      rw [onlyStart path]
+      exact base.host.histories _ (.refl _)
+    · intro m s x f store es fn args waits dest writes next sig ty written run row
+      rw [firstFrame run] at row
+      exact (first _ _ _ _ _ _ _ _ _ _ _ row).elim
+    · intro m s x f store es dest next ty run row declared
+      have path : Reaches (R.code src) env (R.startOf src start) m := by
+        rw [onlyStart run.1]
+        exact .refl _
+      exact base.host.inputs m s x f store es dest next ty ⟨path, run.2⟩ row declared
+  · intro m₀ m s₀ s x₀ x f₀ f fn sig ty written run _ supplied
+    rw [firstFrame run, source] at supplied
+    cases supplied
+  · intro m x f members cells next path site choice
+    have old : Reaches (R.code src) env (R.startOf src start) m := by
+      rw [onlyStart path]
+      exact .refl _
+    exact base.choice m x f members cells next old site choice
+
+/-- The remaining execution obligation for an accepted example is a
+successful immediate call with a race-free predecessor. No later
+execution, use of the result or violation of SAFE is required. -/
+theorem openHost {p : Place} {received : start.Formed}
+    {m n : Machine SourcePt} {x : Strand SourcePt} {f : Frame SourcePt}
+    {rest : List (Frame SourcePt)} {store : Store} {es : List RowEvent}
+    {fn : HostFn} {args : List Owned} {dest : Place} {writes : List Place} {next : SourcePt}
+    (path : Reaches (R.started src start received) (stopped env p).unordered
+      (Machine.start (R.started src start received)) m)
+    (free : ¬ Race m.trace)
+    (step : stepBy (R.started src start received) (stopped env p).unordered m x.id = some n)
+    (mem : x ∈ m.strands) (mode : x.mode = .run) (pending : x.pending = [])
+    (frames : x.frames = f :: rest)
+    (row : execRow x.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store es (.host fn args false dest writes next)) :
+    ¬ RowsNameTheirPlaces (P := SourcePt) (R.started src start received) (stopped env p).unordered := by
+  intro places
+  have rows := places m n (.strand x.id) path free step
+  have values := (CopiesUnnamed.deliveries_of_local rows).immediate
+    m x f rest store es (.host fn args false dest writes next)
+    ⟨path, n, step, .refl _⟩ mem mode pending frames row
+  have bad : false = true := values
+  cases bad
 
 end Probe.OpenDelivery
